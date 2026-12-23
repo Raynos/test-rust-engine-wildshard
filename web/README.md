@@ -49,8 +49,9 @@ repeats what they say.
 |                 |          | around gives way together                      |
 | `noclip`        | 1        | 0: the camera can't fly through things. Key N  |
 | `walk`          | 0        | 1 starts on foot. Key F                        |
-| `hero`          | 0        | 1: on foot one sees Rook from behind. Needs    |
-|                 |          | `data/rook.wshero`, loaded after PLAY is open  |
+| `hero`          | `spirit` | Whom one sees from behind on foot: `spirit`,   |
+|                 |          | `rook` (or 1), or 0 for one's own eyes. Loads  |
+|                 |          | `data/<name>.wshero` after PLAY is open        |
 | `aa`            | 4        | samples a pixel: 1, or 4 for smooth edges      |
 | `plants`        | 1        | how far fields stay full, 0 to 4; 0 hides them |
 | `bloom`         | 0        | 1 adds the glow round bright things            |
@@ -349,8 +350,8 @@ Space again in the air jumps once more. F in the air drops you, F again flies on
 and 20 elsewhere, less uphill, hovers over ground and water, and leans into curves. W A S D say where
 to go, as seen from the camera, S against the way it goes brakes, and Space jumps. To the side the
 camera comes round behind it. It stops at walls, before shapes that aren't here yet, and where the
-world ends. Stuck for 1.5 s with a key held, it hops back. B also shows Rook, even if the menu says
-off, because only then the water below is known: he and the board come as soon as his file is here.
+world ends. Stuck for 1.5 s with a key held, it hops back. With `?hero=0` B still shows the spirit,
+because only then the water below is known: rider and board come as soon as their file is here.
 
 All three need the zone's solid shapes, which come after the picture. A zone cooked before
 2026-12-22 has none: the page says so, nothing in it stops the camera, and F stays in flight.
@@ -382,8 +383,9 @@ results(brief?: boolean): Results1   // any time; true leaves out `series` and `
 reset(): void                        // settle and measure again
 overlay(on: boolean): void           // the numbers in the corner
 mouseSpeed(factor: number): void     // 1 is usual, 0.05 to 10
-hero(on?: boolean): string           // on foot: see Rook from behind, or not. Fetches `data/rook.wshero` the
-                                     // first time. Says "off", "loading", "on" or, if it can't be had, "failed"
+hero(who?: "spirit" | "rook" | "none"): string // whom one sees from behind on foot; true is Rook, false the
+                                     // spirit. Fetches `data/<who>.wshero` the first time. Says "off",
+                                     // "loading", "on" or, if it can't be had, "failed"
 push(right: number, ahead: number): void // a thumb, each -1 to 1; stays until the next call
 canFly(): boolean                    // good enough to fly, though more detail may still arrive;
                                      // false again after a pose far away, until it is so there

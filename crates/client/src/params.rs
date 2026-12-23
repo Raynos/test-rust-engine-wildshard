@@ -2,6 +2,23 @@
 
 use crate::share::Share;
 
+/// Whom one can be.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Who {
+    /// What one is before one is anybody.
+    #[default]
+    Spirit,
+    Rook,
+}
+impl Who {
+    pub fn url(self) -> &'static str {
+        match self {
+            Who::Spirit => "./data/spirit.wshero",
+            Who::Rook => "./data/rook.wshero",
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
     /// Only the moving picture.
@@ -56,8 +73,8 @@ pub struct Params {
     pub noclip: bool,
     /// Starts on foot. Key F.
     pub walk: bool,
-    /// On foot one sees somebody from behind, instead of through their eyes.
-    pub hero: bool,
+    /// Whom one sees from behind on foot, if one doesn't look through their eyes.
+    pub hero: Option<Who>,
     /// Samples a pixel: 1, or 4 for smooth edges.
     pub aa: u32,
     /// How many times as far out all plants of a field stand. 0 is no plants.
@@ -120,7 +137,7 @@ impl Default for Params {
             loading: true,
             noclip: true,
             walk: false,
-            hero: false,
+            hero: Some(Who::Spirit),
             aa: 4,
             plants: 1.0,
             detail: 1.0,
@@ -241,7 +258,14 @@ impl Params {
             "menu" => _ = on()?, // for web/menu.js
             "noclip" => self.noclip = on()?,
             "walk" => self.walk = on()?,
-            "hero" => self.hero = on()?,
+            "hero" => {
+                self.hero = match value {
+                    "0" => None,
+                    "1" | "rook" => Some(Who::Rook),
+                    "spirit" => Some(Who::Spirit),
+                    _ => return None,
+                }
+            }
             "aa" => self.aa = value.parse().ok().filter(|n| matches!(n, 1 | 4))?,
             "plants" => self.plants = between(value, 0.0, 4.0)?,
             "detail" => self.detail = between(value, 0.25, 2.0)?,
@@ -303,6 +327,15 @@ mod tests {
         assert_eq!(p.zones, ["glowfen.travel", "village"]);
         assert_eq!((p.live, p.bloom, p.copies), (Some(240.0), false, 3));
         assert!(!p.autopilot);
+    }
+
+    #[test]
+    fn one_is_a_spirit_unless_the_address_says_otherwise() {
+        let who = |s: &str| Params::parse(s).unwrap().hero;
+        assert_eq!(who(""), Some(Who::Spirit));
+        assert_eq!(who("?hero=1"), Some(Who::Rook));
+        assert_eq!(who("?hero=0"), None);
+        assert!(Params::parse("?hero=king").is_err());
     }
 
     #[test]

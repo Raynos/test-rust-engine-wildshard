@@ -1,6 +1,6 @@
-//! Somebody seen from behind while on foot, with `?hero=1` or `engine2.hero(true)`: loads the hero once the
-//! player is let in, plays it by how the walker moves, and says from where to look. Without it nothing
-//! here does anything.
+//! Somebody seen from behind while on foot: the spirit, or Rook with `?hero=1` or `engine2.hero("rook")`. Loads
+//! them once the player is let in, plays them by how the walker moves, and says from where to look. With
+//! `?hero=0` nothing here does anything.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -18,8 +18,8 @@ use web_sys::{DedicatedWorkerGlobalScope, Response};
 
 use crate::camera::WorldPos;
 use crate::feet::Feet;
+use crate::params::Who;
 
-const URL: &str = "./data/rook.wshero";
 /// Something this many metres off, on the way to the sun, still lays its shadow on it.
 const SUN: f32 = 80.0;
 /// Seconds in which it goes from the sun into a shadow.
@@ -75,6 +75,8 @@ pub struct OnFoot<'a> {
 
 #[derive(Default)]
 pub struct Walks {
+    /// Who is wanted. Until they are here, whoever was here before goes on.
+    who: Who,
     state: State,
     inbox: Inbox,
     file: Rc<Vec<u8>>,
@@ -90,11 +92,25 @@ struct Now {
 impl Walks {
     /// Every frame once the player is let in: takes the next step towards having it. Returns what went
     /// wrong, once. `soon`: the player waits for it.
-    pub fn load(&mut self, r: &mut Renderer, soon: bool) -> Option<String> {
+    pub fn load(&mut self, r: &mut Renderer, who: Who, soon: bool) -> Option<String> {
+        if who != self.who {
+            // The browser keeps the file of the one before, for the way back.
+            let now = self.now.take();
+            *self = Self {
+                who,
+                now,
+                ..Self::default()
+            };
+        }
         let news = self.inbox.borrow_mut().take();
         match news {
             Some(News::File(file)) => (self.file, self.state) = (Rc::new(file), State::Here),
-            Some(News::Painter(p)) => (r.hero, self.state) = (Some(*p), State::Ready),
+            Some(News::Painter(p)) => {
+                if let Some(now) = &mut self.now {
+                    now.player = Player::new(p.hero(), now.player.yaw());
+                }
+                (r.hero, self.state) = (Some(*p), State::Ready);
+            }
             Some(News::Failed(why)) => {
                 self.state = State::Failed;
                 return Some(format!("no hero: {why}"));
@@ -106,7 +122,9 @@ impl Walks {
                 self.state = State::Busy;
                 let inbox = self.inbox.clone();
                 spawn_local(async move {
-                    let news = fetch(soon).await.map_or_else(News::Failed, News::File);
+                    let news = fetch(who.url(), soon)
+                        .await
+                        .map_or_else(News::Failed, News::File);
                     *inbox.borrow_mut() = Some(news);
                 });
             }
@@ -140,11 +158,14 @@ impl Walks {
         };
     }
 
-    /// The place in `HAVE`, for who wants it or not.
-    pub fn have(&self, wanted: bool) -> usize {
+    /// The place in `HAVE`, for who is wanted.
+    pub fn have(&self, wanted: Option<Who>) -> usize {
+        let Some(who) = wanted else { return 0 };
+        if who != self.who {
+            return LOADS;
+        }
         match self.state {
             State::Failed => 3,
-            _ if !wanted => 0,
             State::Ready => 2,
             _ => LOADS,
         }
@@ -239,16 +260,16 @@ impl Walks {
 }
 
 /// After everything that the world still wants, unless the player waits for it.
-async fn fetch(soon: bool) -> Result<Vec<u8>, String> {
+async fn fetch(url: &str, soon: bool) -> Result<Vec<u8>, String> {
     let text = |e: JsValue| message(&e);
     let scope: DedicatedWorkerGlobalScope = js_sys::global().unchecked_into();
     let ask = obj(&[("priority", if soon { "high" } else { "low" }.into())]);
-    let response = JsFuture::from(scope.fetch_with_str_and_init(URL, ask.unchecked_ref()))
+    let response = JsFuture::from(scope.fetch_with_str_and_init(url, ask.unchecked_ref()))
         .await
         .map_err(text)?;
     let response: Response = response.unchecked_into();
     if !response.ok() {
-        return Err(format!("{URL}: status {}", response.status()));
+        return Err(format!("{url}: status {}", response.status()));
     }
     let bytes = response.array_buffer().map_err(text)?;
     let bytes = JsFuture::from(bytes).await.map_err(text)?;

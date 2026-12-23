@@ -186,10 +186,19 @@ struct Fallen {
   let behind = dot(HERO_MIDDLE - v.pos, hero.sun.xyz);
   let edge = 1.0 - smoothstep(0.85, 1.0, max(abs(at.x), abs(at.y)));
   let gone = (1.0 - smoothstep(0.5 * HERO_LONG, HERO_LONG, behind)) * smoothstep(0.0, 0.1, level) * edge;
-  let shade = (1.0 - hero_unshaded(vec3f(at.xy, min(at.z, 0.999)), 1.2 + max(behind - 1.0, 0.0) * 0.9)) * gone;
+  var shade = (1.0 - hero_unshaded(vec3f(at.xy, min(at.z, 0.999)), 1.2 + max(behind - 1.0, 0.0) * 0.9)) * gone;
   let all = max(sun + sky, vec3f(1e-4));
   // The body also keeps the sky from the ground right under it.
   sky *= 1.0 - 0.45 * exp(-dot(v.pos, v.pos) * 9.0);
-  let left = (sun * (1.0 - shade) + sky) / all;
+  // A spirit's shadow is thinner, and its heart lights the ground around it.
+  var glow = vec3f(0.0);
+  if (hero.heart.w > 0.0) {
+    let to = hero.heart.xyz - v.pos;
+    let d2 = dot(to, to);
+    let around = 1.0 - smoothstep(0.35, 0.9, length(at.xy));
+    glow = vec3f(1.0, 0.74, 0.42) * (0.3 * max(dot(n, to), 0.0) / (sqrt(d2) * (d2 + 0.2)) * around / max(z.sun_col.w, 1e-3));
+    shade *= 0.7;
+  }
+  let left = (sun * (1.0 - shade) + sky + glow) / all;
   return vec4f(mix(vec3f(1.0), left, hero.low.w), 1.0);
 }

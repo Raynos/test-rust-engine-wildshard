@@ -688,9 +688,9 @@
     return [...rows, ...savedRow()];
   }
 
-  /** Somebody to walk as, seen from behind. Comes after PLAY, and maybe not at all. */
+  /** Rook to walk as, in place of the spirit. Both are seen from behind, come after PLAY, and maybe not at all. */
   function heroRow() {
-    const on = saved.hero ?? new URLSearchParams(location.search).get("hero") === "1", help = make("p", "", "The graphics card or the server doesn't give us Rook this time. You walk as before.");
+    const on = saved.hero ?? new URLSearchParams(location.search).get("hero") === "1", help = make("p", "", "The graphics card or the server doesn't show anybody this time. You see through your own eyes.");
     help.hidden = true;
     const row = choices("Walk as Rook", on, [["On", true], ["Off", false]], (to) => { saved.hero = to; if (entered) engine()?.hero?.(to); save(); });
     void (async () => { do help.hidden = engine()?.hero?.() !== "failed", await sleep(1000); while (help.isConnected); })();

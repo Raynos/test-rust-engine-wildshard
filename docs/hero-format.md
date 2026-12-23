@@ -13,7 +13,8 @@ node packages/sdk/src/cli.ts hero rook --room <the game's folder> --also <Sky Re
   [--out file] [--png file]
 ```
 
-The recipe `packages/sdk/heroes/rook.ts` says what to take, and `rook-board.ts` the hoverboard out
+The recipe `packages/sdk/heroes/rook.ts` says what to take, `spirit.ts` puts another body on the same
+bones (it also wants `--from <folder>`, see there), and `rook-board.ts` takes the hoverboard out
 of a second game, with `--also`. The games' folders are only read. Their own code runs in Node, with its own animator, at fixed steps, and the bones are written down.
 
 `--png` draws the hero on the processor, standing and in every movement. It needs Google's
@@ -34,6 +35,18 @@ and stops if one is more than 1 mm off.
 | Picture | 1024 x 1280, 0.41 MB |
 | Movements | 0.29 MB |
 | Off from the game's bones | 0.006 mm |
+
+| Spirit | |
+| --- | ---: |
+| File | 1.13 MB, with the same board |
+| Triangles, near | 26,700 (the film's has 530,000) |
+| Triangles, from 20 m | 6,600 |
+| Corners | 24,700 |
+| Bones | 24: Rook's without face, scarf and fingers, then fingers, hair, heart and face |
+| Picture | 512 x 512 |
+
+Its body is brought into Rook's stance bone by bone, and his moves get a small turn on top: arms
+nearer to the body, bent elbows, closed hands. Its hair has moves of its own, by speed.
 
 The room's own mesh has 40,906 triangles once the armour he starts without is gone. The second
 level has small holes in it close up: use it only from 20 m.
@@ -109,6 +122,23 @@ metal   = 1 where nothing is painted, else the corner's
 A paint marked `cut` (hair and scarf) is different: leave out what has less than 0.45 alpha,
 take the rest as painted, and draw both sides.
 
+### A spirit
+
+A paint may say that it is part of a spirit, a body that is light and isn't lit. Then the colour isn't
+used, `crates/gpu/src/wgsl/spirit.wgsl` draws it, and the corner's free numbers mean something else:
+
+| Part | `metal` | `roughness` | `light` | place in the picture |
+| --- | --- | --- | --- | --- |
+| 1 skin | darker or lighter | how thick, of 0.3 m | head or not | to the heart, of 1.6 m; hair on it |
+| 2 cloth | darker or lighter | to the hem, of 0.25 m | 0 | to the heart, of 1.6 m; 0 |
+| 3 hair | which lock | from root to tip | 0 | a lock of strands |
+| 4 eye | 0.5 | 0 | 1 | which way it looks |
+| 5 brow | 0.5 | 0 | 1 | brows and lashes |
+
+Its light comes from two bones on which nothing hangs, `heart` and `face`. It is drawn after the sky:
+first its depth, then its light over what is behind it. `packages/sdk/src/spirit-look.ts` does the same
+for the export's pictures, so whoever changes one of the two changes both.
+
 ## 3. The bytes
 
 Sections start on multiples of 16, in this order: corners, indexes, levels, bones, paints,
@@ -152,7 +182,7 @@ Indexes are u16.
 | --- | ---: | --- |
 | Level | 16 | u32 first index, u32 how many, f32 metres off, u32 1 if it is of the board; those come after the body's |
 | Bone | 112 | name, u16 parent (0xffff: none), u16 joint (0xffff: none), move 3 f32, turn 4 f32 (x, y, z, w), scale 3 f32, inverse 12 f32 (three rows of four), u32 0 |
-| Paint | 16 | colour 3 f32, which may be above 1; u32 1 if it is `cut` |
+| Paint | 16 | colour 3 f32, which may be above 1; u32 1 if it is `cut`, and 256 x the part of a spirit |
 | Clip | 80 | name, u32 each: drive, added, samples, `from`, first track, tracks; f32 each: seconds, speed, strides, stride, `feet` (4); u32 0 twice |
 | Track | 8 | u16 bone, u16 kind, u32 where in the samples |
 

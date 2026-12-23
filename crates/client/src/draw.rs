@@ -25,7 +25,7 @@ use crate::flight::{POSE, Pose, Route, camera_at};
 use crate::hero::{LOADS, OnFoot, Walks};
 use crate::hiding::Hiding;
 use crate::loss;
-use crate::params::{Mode, Params};
+use crate::params::{Mode, Params, Who};
 use crate::report::{Now, flag, frame, job};
 use crate::share::{Share, Taken};
 use crate::shared::{In, Shared};
@@ -208,7 +208,7 @@ struct App {
     boards: bool,
     swings: f32,
     feet: Feet,
-    /// Only with `Params::hero`.
+    /// Unless `Params::hero` says nobody.
     hero: Walks,
     /// When somebody wanted to walk where nothing is solid.
     refused_at: f64,
@@ -528,11 +528,15 @@ impl App {
         }
     }
 
-    fn wants_hero(&self) -> bool {
-        match self.shared.load(In::Hero) {
+    /// Who is seen on foot. Whoever rides wants to see it, so then there is always somebody.
+    fn wants_hero(&self) -> Option<Who> {
+        let who = match self.shared.load(In::Hero) {
             0 => self.params.hero,
-            n => n == 2,
-        }
+            1 => None,
+            2 => Some(Who::Spirit),
+            _ => Some(Who::Rook),
+        };
+        who.or((self.boards && self.walking).then_some(Who::Spirit))
     }
 
     fn among_solids(&mut self, input: Input, raf: f64, dt: f32, height: f32) {
@@ -815,10 +819,11 @@ impl App {
         // Behind the hero, if there is one on foot.
         let (mut here, mut fov_y) = (self.camera.at, FOV_Y);
         self.shared.put(Now::Hero, self.hero.have(hero) as f64);
-        if !hero {
+        if hero.is_none() {
             self.hero.leave(r);
-        } else if self.flies || self.settled_at.is_some() {
-            if let Some(why) = self.hero.load(r, self.boards) {
+        }
+        if let Some(who) = hero.filter(|_| self.flies || self.settled_at.is_some()) {
+            if let Some(why) = self.hero.load(r, who, self.boards) {
                 tell(&self.scope, "warning", &why);
             }
             let (width, height) = r.size();

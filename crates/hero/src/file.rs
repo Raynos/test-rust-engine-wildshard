@@ -78,6 +78,9 @@ pub struct Paint {
     pub colour: [f32; 3],
     /// Hair and cloth: leave out what is clear, and draw both sides.
     pub cut: bool,
+    /// Part of a body of light, which is drawn in a way of its own: 1 skin, 2 cloth, 3 hair, 4 an eye, 5 brows.
+    /// 0: of any other body.
+    pub spirit: u8,
 }
 #[derive(Clone, Debug, PartialEq)]
 pub struct Level {
@@ -184,6 +187,8 @@ impl Bytes<'_> {
     }
 }
 
+/// Parts that a spirit has.
+const SPIRITS: u32 = 5;
 fn flag(v: u32) -> Result<bool> {
     match v {
         0 => Ok(false),
@@ -305,9 +310,15 @@ impl Hero {
         });
         let bones = bones.collect::<Result<Vec<_>>>()?;
         let paints = paint_part.step_by(PAINT).map(|p| {
+            let kind = b.u32(p + 12);
+            let spirit = kind >> 8;
+            if spirit > SPIRITS {
+                return Err(Error::Wrong("a part of a spirit"));
+            }
             Ok(Paint {
                 colour: b.vec3(p)?.to_array(),
-                cut: flag(b.u32(p + 12))?,
+                cut: flag(kind & 255)?,
+                spirit: spirit as u8,
             })
         });
 

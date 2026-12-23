@@ -19,6 +19,9 @@ export type Drive = (typeof DRIVES)[number];
 
 /** How a surface takes its colour: from paint over metal, or as hair whose clear parts are left out. */
 export const CUT = 1;
+/** Parts of a spirit: a body of light, which has a shader of its own. From the ninth bit on, a paint says which it is. */
+export const SPIRIT = ['skin', 'cloth', 'hair', 'eye', 'brow'] as const;
+export type SpiritPart = (typeof SPIRIT)[number];
 
 export interface HeroBone {
   name: string; parent: number; joint?: Joint;
@@ -27,7 +30,7 @@ export interface HeroBone {
   inverse: Matrix4;
 }
 /** Colours are linear. */
-export interface HeroPaint { name: string; colour: readonly [number, number, number]; cut?: boolean }
+export interface HeroPaint { name: string; colour: readonly [number, number, number]; cut?: boolean; spirit?: SpiritPart }
 export interface HeroSurface {
   position: Float32Array; normal: Float32Array; uv: Float32Array;
   bones: Uint8Array; weights: Float32Array;
@@ -143,7 +146,7 @@ export function encodeHero(hero: Hero): Buffer {
     w.u32(0);
   }
   at.push(w.even(16));
-  for (const p of paints) w.f32(...p.colour).u32(p.cut ? CUT : 0);
+  for (const p of paints) w.f32(...p.colour).u32((p.cut ? CUT : 0) | (p.spirit ? SPIRIT.indexOf(p.spirit) + 1 : 0) << 8);
   at.push(w.even(16));
   let track = 0;
   for (const c of clips) {
@@ -206,7 +209,7 @@ export function decodeHero(file: Uint8Array): Hero {
       const at = atBone + i * BONE, parent = u16(at + 16), joint = u16(at + 18), m = Array.from({ length: 12 }, (_, k) => f32(at + 60 + k * 4));
       return { name, parent: parent === NONE ? -1 : parent, joint: JOINTS[joint], move: three(at + 20), turn: new Quaternion(f32(at + 32), f32(at + 36), f32(at + 40), f32(at + 44)), scale: three(at + 48), inverse: new Matrix4().set(m[0]!, m[1]!, m[2]!, m[3]!, m[4]!, m[5]!, m[6]!, m[7]!, m[8]!, m[9]!, m[10]!, m[11]!, 0, 0, 0, 1) };
     }),
-    paints: Array.from({ length: paints }, (_, i) => { const at = atPaint + i * PAINT; return { name: '', colour: [f32(at), f32(at + 4), f32(at + 8)] as const, cut: (u32(at + 12) & CUT) !== 0 }; }),
+    paints: Array.from({ length: paints }, (_, i) => { const at = atPaint + i * PAINT; return { name: '', colour: [f32(at), f32(at + 4), f32(at + 8)] as const, cut: (u32(at + 12) & CUT) !== 0, ...(u32(at + 12) >> 8 ? { spirit: SPIRIT[(u32(at + 12) >> 8) - 1]! } : {}) }; }),
     clips: Array.from({ length: clips }, (_, i) => {
       const at = atClip + i * CLIP, samples = u32(at + 24), from = u32(at + 28), first = u32(at + 32), n = u32(at + 36);
       return {

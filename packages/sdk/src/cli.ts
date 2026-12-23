@@ -30,7 +30,7 @@ build, check   --variant travel   the easy-to-cross version, out/<slug>.travel.w
                --rough            draw shaders that aren't ported yet in grey
 build          --out <file>  --no-cook
 build, check   --accept           what is gone since the last good build is meant to be gone
-hero           --out <file>  --png <file>  --also <folder of a second game>
+hero           --out <file>  --png <file>  --also <folder of a second game>  --from <folder that the recipe asks for>
 inspect        --png <file> [--from x,y,z --to x,y,z --size 960x540 --seconds 0 --exposure 1]  --glb <file>
 compare        --within .1        metres a surface may be off (places: .2)
                --spot .5          square metres a spot may have before the run fails
@@ -207,9 +207,10 @@ async function hero(): Promise<number> {
   if (!flags.room) throw new Error('A hero comes out of a game.\n  Fix: add --room and the folder of the game');
   const [{ openRoom }, { encodeHero, decodeHero }] = await Promise.all([import('./hero-room.ts'), import('./hero.ts')]), recipe = ((await import(file)) as { default: HeroRecipe }).default, start = now();
   if (recipe.also && !flags.also) throw new Error(`Part of '${target}' comes out of a second game.\n  Fix: add --also and the folder of that game`);
+  if (recipe.from && !flags.from) throw new Error(`Part of '${target}' comes from somewhere else.\n  Fix: add --from and ${recipe.from}`);
   // The hero's own game last: files are asked for from the one that was opened last.
   const also = recipe.also ? await openRoom(flags.also!, recipe.also, flags.room) : undefined, room = await openRoom(flags.room, recipe.imports);
-  const made = await recipe.make(room, resolve(flags.room), also), bytes = encodeHero(made), out = resolve(flags.out ?? join(repoRoot(process.cwd()), 'out', 'heroes', `${target}.wshero`));
+  const made = await recipe.make(room, resolve(flags.room), also, flags.from && resolve(flags.from)), bytes = encodeHero(made), out = resolve(flags.out ?? join(repoRoot(process.cwd()), 'out', 'heroes', `${target}.wshero`));
   mkdirSync(dirname(out), { recursive: true });
   writeFileSync(out, bytes);
   console.log(`${made.name}: ${mb(bytes.length)}, ${made.levels.map((l) => thousands(l.index.length / 3)).join(' and ')} triangles, ${thousands(made.surface.paint.length)} corners, ${made.bones.length} bones, ${made.tall.toFixed(2)} m tall`);

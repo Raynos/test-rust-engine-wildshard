@@ -32,6 +32,8 @@ test('a hero comes back from its file as it went in', () => {
   assert.deepEqual([...back.levels[0]!.index], [...hero.levels[0]!.index]);
   const two = decodeHero(encodeHero({ ...hero, levels: [...hero.levels, { index: hero.levels[0]!.index.slice(0, 3), error: 0, board: true }] }));
   assert.deepEqual(two.levels.map((l) => [l.index.length, !!l.board]), [[hero.levels[0]!.index.length, false], [3, true]]);
+  const light = decodeHero(encodeHero({ ...hero, paints: [{ name: '', colour: [1, 1, 1], cut: true, spirit: 'hair' }, { name: '', colour: [1, 1, 1], spirit: 'skin' }, ...hero.paints] }));
+  assert.deepEqual(light.paints.map((p) => [p.cut, p.spirit]), [[true, 'hair'], [false, 'skin'], [false, undefined]]);
   assert.deepEqual({ ...back.picture, bytes: [...back.picture.bytes] }, { bytes: [1, 2, 3], width: 4, height: 8 });
   assert.deepEqual([clip.name, clip.drive, clip.samples, clip.from, clip.seconds, clip.speed, clip.strides, clip.stride, clip.feet], ['nod', 'stride', 8, 0, 2, 3, 2, 1.5, [0, 0.5, 0.25, 0.75]]);
   // The body travelled 8 m, and none of that is in the clip.

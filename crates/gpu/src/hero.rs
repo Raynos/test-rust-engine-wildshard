@@ -20,6 +20,7 @@ pub fn code() -> String {
         include_str!("wgsl/shade.wgsl"),
         include_str!("wgsl/hero_row.wgsl"),
         include_str!("wgsl/hero.wgsl"),
+        include_str!("wgsl/spirit.wgsl"),
     ]
     .concat()
 }
@@ -90,6 +91,8 @@ pub struct HeroRow {
     sun: [f32; 4],
     place: [u32; 4],
     sky: [f32; 4],
+    heart: [f32; 4],
+    face: [f32; 4],
     paints: [[f32; 4]; PAINTS],
     pub bones: [Matrix; MOST_BONES],
 }
@@ -105,7 +108,11 @@ impl HeroRow {
         row.size = hero.size.extend(0.0).into();
         for (to, p) in row.paints.iter_mut().zip(&hero.paints) {
             let [r, g, b] = p.colour;
-            *to = [r, g, b, p.cut as u8 as f32];
+            let of = match p.spirit {
+                0 => p.cut as u8,
+                part => part + 1,
+            };
+            *to = [r, g, b, of as f32];
         }
         Ok(row)
     }
@@ -121,15 +128,38 @@ impl HeroRow {
         self.place = [s.space, 0, 0, 0];
     }
 
-    /// The indexes to draw: the body, and its board if it is on one.
-    pub fn levels(&self, hero: &Hero) -> impl Iterator<Item = std::ops::Range<u32>> {
-        let far = Vec3::from_slice(&self.rel[..3]).length() > FAR;
-        let board = (self.sky[3] > 0.0).then_some(true);
-        [Some(false), board]
-            .into_iter()
-            .flatten()
-            .filter_map(move |board| Some(hero.level(board, far)?.indexes.clone()))
+    /// Puts a spirit's light where its bones are now. After `stand` and the bones.
+    pub fn shine(&mut self, hero: &Hero) {
+        if !is_spirit(hero) {
+            return;
+        }
+        let (cos, sin) = (self.at[3], self.rel[3]);
+        let at = |name: &str| {
+            let i = hero.bones.iter().position(|b| b.name == name).unwrap_or(0);
+            let rest = hero.bones[i].inverse.inverse().translation;
+            let [x, y, z] =
+                self.bones[i].map(|r| r[0] * rest.x + r[1] * rest.y + r[2] * rest.z + r[3]);
+            Vec3::new(cos * x + sin * z, y, cos * z - sin * x)
+        };
+        (self.heart, self.face) = (
+            at("heart").extend(hero.tall).into(),
+            at("face").extend(0.0).into(),
+        );
     }
+
+    /// The indexes of the body or of its board, if it is on one.
+    pub fn level(&self, hero: &Hero, board: bool) -> Option<std::ops::Range<u32>> {
+        let far = Vec3::from_slice(&self.rel[..3]).length() > FAR;
+        if board && self.sky[3] <= 0.0 {
+            return None;
+        }
+        Some(hero.level(board, far)?.indexes.clone())
+    }
+}
+
+/// It is made of light, with its shader in spirit.wgsl.
+pub fn is_spirit(hero: &Hero) -> bool {
+    hero.paints.iter().any(|p| p.spirit > 0)
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -209,6 +239,8 @@ mod card {
         sun_pass: Object,
         sun: GpuRenderPipeline,
         body: GpuRenderPipeline,
+        /// Its depth, and its light over what is behind. Only a spirit has them.
+        light: Option<[GpuRenderPipeline; 2]>,
         under: GpuRenderPipeline,
         ground: GpuRenderPipeline,
         falls: GpuBuffer,
@@ -423,6 +455,12 @@ mod card {
             ]);
             let darkens = obj(&[("format", t.light.into()), ("blend", blend.into())]);
             let nothing = obj(&[("format", t.light.into()), ("writeMask", 0.into())]);
+            // What it gives, over what is left of what is behind it. That keeps its own look.
+            let blend = obj(&[
+                ("color", blend_add("one", "one-minus-src-alpha").into()),
+                ("alpha", blend_add("zero", "one").into()),
+            ]);
+            let shines = obj(&[("format", t.light.into()), ("blend", blend.into())]);
             let step = |name: &'static str| {
                 Order::new(name, move || {
                     let m = t.module(&light_code());
@@ -435,7 +473,8 @@ mod card {
                     (p.unchecked_into(), m)
                 })
             };
-            let orders = vec![
+            let spirit = is_spirit(&hero);
+            let mut orders = vec![
                 order(
                     "hero in the sun",
                     "vs_sun",
@@ -452,7 +491,7 @@ mod card {
                     "under the hero's shadow",
                     "vs_fallen",
                     depth_state(true, "greater").into(),
-                    Some(("fs_nothing", nothing)),
+                    Some(("fs_nothing", nothing.clone())),
                 ),
                 order(
                     "hero's shadow",
@@ -474,8 +513,22 @@ mod card {
                 step("find"),
                 step("keep"),
             ];
+            if spirit {
+                orders.push(order(
+                    "spirit's depth",
+                    "vs_spirit",
+                    depth_state(true, "greater").into(),
+                    Some(("fs_spirit_depth", nothing)),
+                ));
+                orders.push(order(
+                    "spirit",
+                    "vs_spirit",
+                    depth_state(false, "equal").into(),
+                    Some(("fs_spirit", shines)),
+                ));
+            }
             // One after another, and without a word to the loading screen, which is long gone.
-            let mut done = Vec::with_capacity(7);
+            let mut done = Vec::with_capacity(orders.len());
             for order in orders {
                 let (promise, module) = (order.start)();
                 match JsFuture::from(promise).await {
@@ -487,10 +540,11 @@ mod card {
                 }
             }
             let mut done = done.into_iter();
-            let mut any = || done.next().expect_throw("seven pipelines");
+            let mut any = || done.next().expect_throw("as many pipelines as orders");
             let mut next = || any().unchecked_into::<GpuRenderPipeline>();
             let (sun, body, under, ground, halve) = (next(), next(), next(), next(), next());
             let (find, keep) = (any().unchecked_into(), any().unchecked_into());
+            let light = spirit.then(|| [any().unchecked_into(), any().unchecked_into()]);
 
             let smooth = t.sampler(&[
                 ("mipmapFilter", "linear".into()),
@@ -552,6 +606,7 @@ mod card {
                 sun_pass,
                 sun,
                 body,
+                light,
                 under,
                 ground,
                 falls: tools.falls,
@@ -580,6 +635,7 @@ mod card {
             if let Some(s) = at.filter(|_| self.stands) {
                 self.row.stand(&s);
                 bones(&self.hero, &mut self.row.bones);
+                self.row.shine(&self.hero);
                 pools.write(&self.rows, 0, std::slice::from_ref(&self.row));
             }
         }
@@ -609,11 +665,17 @@ mod card {
             }
         }
 
-        fn draw_with(&self, pass: &GpuRenderPassEncoder, pipeline: &GpuRenderPipeline) {
+        /// The body, the board, or both.
+        fn draw_with(
+            &self,
+            pass: &GpuRenderPassEncoder,
+            pipeline: &GpuRenderPipeline,
+            parts: &[bool],
+        ) {
             pass.set_pipeline(pipeline);
             pass.set_vertex_buffer(0, Some(&self.corners));
             pass.set_index_buffer(&self.indexes, GpuIndexFormat::Uint16);
-            for level in self.row.levels(&self.hero) {
+            for level in parts.iter().filter_map(|b| self.row.level(&self.hero, *b)) {
                 let count = level.end - level.start;
                 pass.draw_indexed_with_instance_count_and_first_index(count, 1, level.start);
             }
@@ -655,7 +717,7 @@ mod card {
             };
             pass.set_bind_group(0, Some(&pools.world));
             pass.set_bind_group(1, Some(&self.place));
-            self.draw_with(&pass, &self.sun);
+            self.draw_with(&pass, &self.sun, &[false, true]);
             pass.end();
         }
 
@@ -672,7 +734,25 @@ mod card {
                 main.set_pipeline(pipeline);
                 main.draw_indirect_with_u32(&self.falls_on, 0);
             }
-            self.draw_with(main, &self.body);
+            // Of a spirit only its board is solid.
+            let solid: &[bool] = match self.light {
+                Some(_) => &[true],
+                None => &[false, true],
+            };
+            self.draw_with(main, &self.body, solid);
+            main.set_index_buffer(&pools.indices, GpuIndexFormat::Uint32);
+        }
+
+        /// A spirit, through which one sees a little: after the sky, or that would be missing behind it.
+        pub fn draw_light(&self, main: &GpuRenderPassEncoder, pools: &Pools) {
+            let Some(both) = self.light.as_ref().filter(|_| self.stands) else {
+                return;
+            };
+            main.set_bind_group(1, Some(&self.place));
+            main.set_bind_group(2, Some(&self.looks));
+            for pipeline in both {
+                self.draw_with(main, pipeline, &[false]);
+            }
             main.set_index_buffer(&pools.indices, GpuIndexFormat::Uint32);
         }
     }

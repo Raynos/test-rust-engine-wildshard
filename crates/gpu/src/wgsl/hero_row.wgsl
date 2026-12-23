@@ -10,7 +10,9 @@ struct HeroRow {
   // this frame, 1 at first; z = 1 if nothing solid keeps the sun from the feet; w = on a board, how many metres
   // below it water is looked for, else 0.
   sky: vec4f,
-  paints: array<vec4f, 64>,   // w = 1 for hair and cloth
+  heart: vec4f,     // of a spirit, from the feet; w = how tall it is, or 0 for any other body
+  face: vec4f,
+  paints: array<vec4f, 64>,   // w = 1 for hair and cloth, from 2 on parts of a spirit
   bones: array<vec4f, 216>,   // three rows for each
 }
 // The light that the zone baked into the ground under them, as hero_light.wgsl keeps it.

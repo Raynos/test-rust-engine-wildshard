@@ -556,10 +556,6 @@ fn controls(document: &Document, window: &Window, canvas: &HtmlCanvasElement, sh
                 say_why(&w, &s);
             }
             "KeyB" => {
-                // Who rides wants to see it.
-                if s.get(Now::Rides) == 0.0 {
-                    s.store(In::Hero, 2);
-                }
                 s.add(In::Board, 1);
                 say_why(&w, &s);
             }
@@ -793,8 +789,15 @@ fn publish(page: &Rc<Page>) {
     speed.forget();
     let p = page.clone();
     let hero = Closure::<dyn FnMut(JsValue) -> JsValue>::new(move |on: JsValue| {
-        if let Some(on) = on.as_bool() {
-            p.shared.store(In::Hero, 1 + on as i32);
+        // The menu asks whether to walk as Rook.
+        let who = match (on.as_bool(), on.as_string().as_deref()) {
+            (_, Some("none")) => 1,
+            (Some(false), _) | (_, Some("spirit")) => 2,
+            (Some(true), _) | (_, Some("rook")) => 3,
+            _ => 0,
+        };
+        if who > 0 {
+            p.shared.store(In::Hero, who);
         }
         crate::hero::HAVE[p.shared.get(Now::Hero) as usize].into()
     });

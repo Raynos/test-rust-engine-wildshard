@@ -19,7 +19,9 @@ export interface HeroRecipe<Room = unknown> {
   imports: string;
   /** The same for a second game, if something comes from there: `--also <folder>`. */
   also?: string;
-  make(room: Room, folder: string, also: unknown): Promise<Hero>;
+  /** What to give as `--from <folder>`, if something comes from neither game. */
+  from?: string;
+  make(room: Room, folder: string, also: unknown, from?: string): Promise<Hero>;
 }
 
 /** A bone to record: where it is in the world now, and which one it hangs on in the hero. */

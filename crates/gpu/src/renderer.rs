@@ -765,7 +765,8 @@ impl Renderer {
         // Each covers so much of those before it that in the end all have their share.
         let draw_skies = || {
             // After everything solid. A picture of names has numbers for colours, so nobody is in it.
-            if let Some(hero) = self.hero.as_ref().filter(|_| !view.names) {
+            let hero = self.hero.as_ref().filter(|_| !view.names);
+            if let Some(hero) = hero {
                 hero.draw(&main, &self.pools);
             }
             let mut sum = 0.0;
@@ -785,6 +786,9 @@ impl Renderer {
                 main.draw_with_instance_count_and_first_vertex_and_first_instance(
                     3, 1, 0, i as u32,
                 );
+            }
+            if let Some(hero) = hero {
+                hero.draw_light(&main, &self.pools);
             }
         };
         let mut sky_done = false;

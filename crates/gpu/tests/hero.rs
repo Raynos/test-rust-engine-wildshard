@@ -1,12 +1,13 @@
 //! Draws a body with the real shader on this machine's own card. Without one the test says so and passes.
 //!
-//! For a picture: `HERO_LOOK=<folder> cargo test -p gpu --test hero look`. The folder holds `rook.wshero`
-//! and `rook.rgba`, the raw pixels of its picture, and gets `look.rgba`, 900 x 700.
+//! For a picture: `HERO_LOOK=<folder>/<hero> cargo test -p gpu --test hero look`. The folder holds `<hero>.wshero`
+//! and `<hero>.rgba`, the raw pixels of its picture, and gets `<hero>-look.rgba`, 700 x 700 five times.
 
 use bytemuck::Zeroable;
 use glam::{Quat, Vec3};
 use gpu::hero::{
-    CORNER, DIPS, FALLS, FALLS_ON, FOUND, HeroRow, KEPT, SUN_SIDE, Stand, WATER, code, light_code,
+    CORNER, DIPS, FALLS, FALLS_ON, FOUND, HeroRow, KEPT, SUN_SIDE, Stand, WATER, code, is_spirit,
+    light_code,
 };
 use gpu::rows::{InstanceRow, LampRow, SeenRow, SkyView, View, ZoneRow};
 use hero::{Hero, MOST_BONES, Matrix, Motion, Player};
@@ -86,9 +87,19 @@ struct Shot<'a> {
     turn: Quat,
     /// As in `squares`.
     levels: &'a [(f32, u8)],
+    /// How bright all is that isn't drawn on.
+    grey: f64,
+}
+/// What a pipeline does to what is there.
+#[derive(Clone, Copy, PartialEq)]
+enum Does {
+    Covers,
+    Nothing,
+    Multiplies,
+    LiesOver,
 }
 
-/// On squares that are grey, as is all else: whatever isn't drawn on stays 0.5.
+/// On squares that are grey, as is all else.
 fn shoot(s: &Shot) -> Option<Vec<[u8; 4]>> {
     let instance = wgpu::Instance::default();
     let adapter = pollster::block_on(instance.request_adapter(&Default::default())).ok()?;
@@ -119,20 +130,25 @@ fn shoot(s: &Shot) -> Option<Vec<[u8; 4]>> {
         attributes: &attributes,
     })];
     use wgpu::CompareFunction::{Equal, Greater, Less};
-    let pipeline = |vertex: &str, fragment: Option<(&str, bool)>, compare| {
-        let blend = fragment.is_some_and(|f| f.1).then_some(wgpu::BlendState {
+    let pipeline = |vertex: &str, fragment: Option<(&str, Does)>, compare| {
+        let does = fragment.map_or(Does::Nothing, |f| f.1);
+        let factors = match does {
+            Does::Multiplies => Some((wgpu::BlendFactor::Zero, wgpu::BlendFactor::Src)),
+            Does::LiesOver => Some((wgpu::BlendFactor::One, wgpu::BlendFactor::OneMinusSrcAlpha)),
+            _ => None,
+        };
+        let blend = factors.map(|(src_factor, dst_factor)| wgpu::BlendState {
             color: wgpu::BlendComponent {
-                src_factor: wgpu::BlendFactor::Zero,
-                dst_factor: wgpu::BlendFactor::Src,
+                src_factor,
+                dst_factor,
                 operation: wgpu::BlendOperation::Add,
             },
             alpha: wgpu::BlendComponent::OVER,
         });
-        let under = fragment.is_some_and(|f| f.0 == "fs_nothing");
         let targets = [Some(wgpu::ColorTargetState {
             format: LIGHT,
             blend,
-            write_mask: if under {
+            write_mask: if does == Does::Nothing {
                 wgpu::ColorWrites::empty()
             } else {
                 wgpu::ColorWrites::ALL
@@ -167,9 +183,25 @@ fn shoot(s: &Shot) -> Option<Vec<[u8; 4]>> {
         })
     };
     let sun = pipeline("vs_sun", None, Less);
-    let under = pipeline("vs_fallen", Some(("fs_nothing", false)), Greater);
-    let ground = pipeline("vs_fallen", Some(("fs_fallen", true)), Equal);
-    let body = pipeline("vs_body", Some(("fs_body", false)), Greater);
+    let under = pipeline("vs_fallen", Some(("fs_nothing", Does::Nothing)), Greater);
+    let ground = pipeline("vs_fallen", Some(("fs_fallen", Does::Multiplies)), Equal);
+    // The pipelines of the body, each with what it reads of the first three groups.
+    type Reads = [&'static [u32]; 3];
+    let body: Vec<(wgpu::RenderPipeline, Reads)> = if is_spirit(s.hero) {
+        let depth = Some(("fs_spirit_depth", Does::Nothing));
+        let light = Some(("fs_spirit", Does::LiesOver));
+        vec![
+            (pipeline("vs_spirit", depth, Greater), [&[0], &[0], &[0, 1]]),
+            (
+                pipeline("vs_spirit", light, Equal),
+                [&[0, 5], &[0, 1], &[0, 1]],
+            ),
+        ]
+    } else {
+        let all = Some(("fs_body", Does::Covers));
+        let reads: Reads = [&[0, 5, 7, 14], &[0, 1], &[0, 1, 2, 3]];
+        vec![(pipeline("vs_body", all, Greater), reads)]
+    };
 
     let buffer = |contents: &[u8], usage| {
         let mut whole = contents.to_vec();
@@ -189,6 +221,7 @@ fn shoot(s: &Shot) -> Option<Vec<[u8; 4]>> {
     let mut row = HeroRow::new(s.hero).unwrap();
     row.stand(&s.stand);
     row.bones = s.bones;
+    row.shine(s.hero);
     let row = buffer(bytemuck::bytes_of(&row), uniform);
     let kept = buffer(&[0; KEPT], uniform | storage);
     let found = buffer(&[255; FOUND], storage);
@@ -325,9 +358,9 @@ fn shoot(s: &Shot) -> Option<Vec<[u8; 4]>> {
     }
     {
         let grey = wgpu::Color {
-            r: 0.5,
-            g: 0.5,
-            b: 0.5,
+            r: s.grey,
+            g: s.grey,
+            b: s.grey,
             a: 1.0,
         };
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -352,13 +385,15 @@ fn shoot(s: &Shot) -> Option<Vec<[u8; 4]>> {
         pass.set_bind_group(1, &bind(&ground, 1, &[0, 2]), &[]);
         pass.set_bind_group(2, &bind(&ground, 2, &[2, 3]), &[]);
         pass.draw_indirect(&falls_on, 0);
-        pass.set_pipeline(&body);
-        pass.set_bind_group(0, &bind(&body, 0, &[0, 5, 7, 14]), &[]);
-        pass.set_bind_group(1, &bind(&body, 1, &[0, 1]), &[]);
-        pass.set_bind_group(2, &bind(&body, 2, &[0, 1, 2, 3]), &[]);
         pass.set_vertex_buffer(0, corners.slice(..));
         pass.set_index_buffer(indexes.slice(..), wgpu::IndexFormat::Uint16);
-        pass.draw_indexed(level, 0, 0..1);
+        for (pipeline, reads) in &body {
+            pass.set_pipeline(pipeline);
+            for (group, reads) in (0..).zip(reads) {
+                pass.set_bind_group(group, &bind(pipeline, group, reads), &[]);
+            }
+            pass.draw_indexed(level.clone(), 0, 0..1);
+        }
     }
     let wide = (s.size[0] * 4).next_multiple_of(256);
     let back = device.create_buffer(&wgpu::BufferDescriptor {
@@ -703,6 +738,7 @@ fn a_body_stands_where_it_should_and_lays_its_shadow() {
             size,
             turn,
             levels: &[(level, 255), (level - second, 255)],
+            grey: 0.5,
         })
     };
     let shot = |shows, up| over(shows, up, 2.0);
@@ -724,21 +760,59 @@ fn a_body_stands_where_it_should_and_lays_its_shadow() {
 }
 
 #[test]
+fn one_sees_through_a_spirit_and_once_only() {
+    let mut hero = Hero::read(POST).unwrap();
+    hero.paints.iter_mut().for_each(|p| p.spirit = 1);
+    let mut bones = [[[0.0; 4]; 3]; MOST_BONES];
+    Player::new(&hero, 0.0).matrices(&hero, &mut bones);
+    let over = |grey, shows| {
+        let (stand, turn) = stand(0.0, shows);
+        shoot(&Shot {
+            zone: morning(),
+            hero: &hero,
+            file: POST,
+            picture: (&[255; 16], [2, 2]),
+            bones,
+            stand,
+            size: [160, 120],
+            turn,
+            levels: &[(stand.from_camera.y - 50.0, 255)],
+            grey,
+        })
+    };
+    let Some(dark) = over(0.0, 1.0) else {
+        return eprintln!("no graphics card here: nothing checked");
+    };
+    let (bright, half) = (over(0.5, 1.0).unwrap(), over(0.0, 0.5).unwrap());
+    let nothing = bright[0];
+    let inside = |i: &usize| dark[*i][..3].iter().any(|v| *v > 20);
+    let body: Vec<usize> = (0..dark.len()).filter(inside).collect();
+    assert!(body.len() > 100, "only {} pixels", body.len());
+    let through = body.iter().filter(|&&i| bright[i][1] > dark[i][1]);
+    assert!(through.count() * 10 > body.len() * 9);
+    // It gives light in the dark, hides some of what is bright, and can fade.
+    let least = |p: &[[u8; 4]]| body.iter().map(|&i| p[i][0]).min().unwrap();
+    assert!(least(&bright) < nothing[0]);
+    let sum = |p: &[[u8; 4]]| body.iter().map(|&i| u32::from(p[i][2])).sum::<u32>();
+    assert!(sum(&half) < sum(&dark));
+}
+
+#[test]
 fn look() {
     let Ok(dir) = std::env::var("HERO_LOOK") else {
         return;
     };
-    let file = std::fs::read(format!("{dir}/rook.wshero")).unwrap();
-    let pixels = std::fs::read(format!("{dir}/rook.rgba")).unwrap();
+    let file = std::fs::read(format!("{dir}.wshero")).unwrap();
+    let pixels = std::fs::read(format!("{dir}.rgba")).unwrap();
     let hero = Hero::read(&file).unwrap();
     let mut out = Vec::new();
     use std::f32::consts::PI;
-    for (zone, yaw, speed) in [
-        (morning(), PI, 0.0),
-        (morning(), 3.6, 5.0),
-        (morning(), 0.5, 10.0),
-        (night(), PI, 0.0),
-        (night(), 0.5, 5.0),
+    for (zone, yaw, speed, grey) in [
+        (morning(), PI, 0.0, 0.3),
+        (morning(), 3.6, 5.0, 0.3),
+        (morning(), 0.5, 10.0, 0.3),
+        (night(), PI, 0.0, 0.01),
+        (night(), 0.5, 5.0, 0.01),
     ] {
         let mut p = Player::new(&hero, yaw);
         let velocity = Quat::from_rotation_y(yaw) * Vec3::Z * speed;
@@ -766,10 +840,11 @@ fn look() {
             size: [700, 700],
             turn,
             levels: &[(stand.from_camera.y, 255)],
+            grey,
         };
         out.extend(shoot(&shot).unwrap());
     }
-    std::fs::write(format!("{dir}/look.rgba"), out.as_flattened()).unwrap();
+    std::fs::write(format!("{dir}-look.rgba"), out.as_flattened()).unwrap();
 }
 
 #[test]
