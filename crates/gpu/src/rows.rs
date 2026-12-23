@@ -461,7 +461,7 @@ impl PoolSizes {
         // From here on each counts once, however many zones of its kind there are, and there are half
         // as many rows again as the kinds with a seat may take: `client::needs::BUDGETS`.
         models: 98_304,
-        part_shapes: 98_304,
+        part_shapes: 147_456,
         lamps: 12_288,
         instances: 262_144,
         // Every kind whose file is open has its spaces here, and the picture of its ground in the table.
