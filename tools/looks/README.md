@@ -13,11 +13,13 @@ node --test sums.test.ts
 ```
 
 It exits with 1 if a surface is over. The list says which, by the material's name, and in which picture it was
-worst. The pictures lie in `out/looks` (`--out`): `-own`, `-painted`, and `-names`, which tells the surface and
-the distance of each pixel (`ws_surface_name` in `crates/gpu/src/wgsl/entry.wgsl`).
+worst. The pictures lie in `out/looks` (`--out`): `-own`, `-painted`, and `-names` and `-behind`, which tell the
+surface and the distance of each of their pixels (`ws_surface_name` in `crates/gpu/src/wgsl/entry.wgsl`).
 
 - **What it does:** it stands at six places of each zone and takes both looks of the same moment from the same
   spot. It counts pixels 100 to 160 m off (`--from`, `--to`), since there the change happens in the game.
+- **What it leaves out:** pixels where the two looks don't show the same thing. A painted bough has no holes, so it
+  covers what one sees through its needles. Look at the pictures for that; the numbers don't tell it.
 - **Names** come from the zone's pack in `out` (`--packs`). Without one the list has numbers.
 - **It takes the card's turn**, like `tools/flight`, and runs headless.
 

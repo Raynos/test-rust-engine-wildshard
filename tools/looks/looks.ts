@@ -77,8 +77,9 @@ try {
     const near = await take(`${p.name}-own`, { live: 240 });
     const painted = await take(`${p.name}-painted`, { live: 1 });
     const names = await take(`${p.name}-names`, { live: 240, surfaces: true });
+    const behind = await take(`${p.name}-behind`, { live: 1, surfaces: true });
     const { detail, copy_detail } = await stream();
-    sums.add(p, near, painted, names, Math.min(1, detail, copy_detail));
+    sums.add(p, near, painted, names, behind, Math.min(1, detail, copy_detail));
   }
 } finally { await chrome.close(); own.close(); }
 const packs = v.packs ?? join(ROOT, "out");
