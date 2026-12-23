@@ -4,7 +4,7 @@ import { closeSync, existsSync, fstatSync, mkdirSync, openSync, readFileSync, re
 import { loadavg } from "node:os";
 import { join } from "node:path";
 import { openFilm } from "./film.ts";
-import { decodePng, encodePng, findHoles, findSlits, type Holes, type Picture } from "./picture.ts";
+import { decodePng, encodePng, findHoles, findSlits, isBack, type Holes, type Picture } from "./picture.ts";
 import { closeUp, counted, jumped, type Jumped, leapt, type Leapt, type Page, poseAt, toldJumped } from "./popfly.ts";
 import { Comparers, Finder, type Look, type Pop, type Work, sizeOf } from "./pops.ts";
 import { type Floating, Floats, floorOf, islands, LASTS, skyShare } from "./floats.ts";
@@ -15,8 +15,8 @@ import type { Delivery } from "./stepper.ts";
 
 /** Pictures kept before and after each part, because the finder can't judge the first and last few. */
 const ROUND = 6;
-interface Shot { t: number; pose: Pose; stream: Record<string, unknown>; /** Magenta in the picture as it was copied; missing where nobody looked. */ holes?: Holes; /** Slits thinner than a pixel; missing in older films. */ slits?: Holes }
-interface Part { name: string; first: number; pictures: number; file: string; width: number; height: number; /** Magenta pixels in its last view with the land left out on purpose. None: then holes can't be seen in this film. */ control?: number }
+interface Shot { t: number; pose: Pose; stream: Record<string, unknown>; /** Magenta in the picture as it was copied; missing where nobody looked. */ holes?: Holes; /** Slits thinner than a pixel; missing in older films. */ slits?: Holes; /** Back sides of closed rock; missing in older films. */ backs?: Holes }
+interface Part { name: string; first: number; pictures: number; file: string; width: number; height: number; /** Magenta pixels in its last view with the land left out on purpose. None: then holes can't be seen in this film. */ control?: number; /** Pixels of back sides in the same view with some groups of the land left out on purpose. None: the page has no such test, or it is broken. */ bared?: number }
 export interface Filmed { url: string; build: string; scenario: string; size: string; perSecond: number; /** Frames a second that the engine drew; missing in films where it was perSecond. */ frames?: number; delivery: Delivery | null; seconds: number; load: [number, number]; said: string; shots: Shot[]; parts: Part[] }
 
 /** Half as wide and high, each pixel the mean of four, without the fourth byte. */
@@ -30,7 +30,18 @@ export function half({ width, height, rgba }: Picture): Uint8Array {
 }
 /** What a film says of holes. It never says "none" unless a hole made on purpose was seen in each part. At half size
  *  a pixel is the mean of four, so a hole must be three pixels of the screen wide and high to be seen for sure. */
-export function toldHoles({ parts, shots }: Pick<Filmed, "parts" | "shots">): { ok: boolean; text: string } {
+export function toldHoles(film: Pick<Filmed, "parts" | "shots">): { ok: boolean; text: string } {
+  const holes = toldEmpty(film), backs = toldBacks(film);
+  return { ok: holes.ok && backs.ok, text: `${holes.text}; ${backs.text}` };
+}
+/** Where a piece of closed rock is missing one sees its inside, and no magenta. */
+function toldBacks({ parts, shots }: Pick<Filmed, "parts" | "shots">): { ok: boolean; text: string } {
+  const looked = shots.filter((s) => s?.backs), bad = looked.filter((s) => s.backs!.pixels), blind = parts.filter((p) => !p.bared).map((p) => p.name);
+  if (bad.length) return { ok: false, text: `ROCK OPEN, its inside to be seen, in ${bad.length} of ${looked.length} pictures: ${bad.slice(0, 12).map((s) => `${s.t.toFixed(2)} s ${s.backs!.pixels} pixels at ${s.backs!.box!.join(",")}`).join("; ")}` };
+  if (blind.length || parts.some((p) => Array.from({ length: p.pictures }, (_, i) => shots[p.first + i]).some((x) => !x?.backs))) return { ok: false, text: `the inside of rock: NOT CHECKED${blind.length < parts.length && blind.length ? `, a piece left out on purpose was not seen in ${blind.join("; ")}` : ""}` };
+  return { ok: true, text: `rock closed in ${looked.length} pictures (a piece left out on purpose was seen)` };
+}
+function toldEmpty({ parts, shots }: Pick<Filmed, "parts" | "shots">): { ok: boolean; text: string } {
   const blind = parts.filter((p) => !p.control).map((p) => p.name), looked = shots.filter((s) => s?.holes), bad = looked.filter((s) => s.holes!.pixels);
   // A few tinted pixels may be a flower; a slit has more of them.
   const thin = looked.filter((s) => (s.slits?.pixels ?? 0) >= 8), worst = thin.reduce((m, s) => (s.slits!.pixels > (m?.slits!.pixels ?? 0) ? s : m), thin[0]);
@@ -73,7 +84,7 @@ export async function flyFilm(page: Page, o: { scenario: Scenario; legs: Leg[]; 
   const files = parts.map((p) => openSync(join(o.folder, p.file), "w")), shots: Shot[] = [], part = o.whole ? 1 : 2, film = openFilm(join(o.folder, `${s.name}.mp4`), Math.floor(width / part), Math.floor(height / part), o.perSecond);
   try {
     await page.steps.release();
-    await page.mode("{ holes: true }");
+    await page.mode("{ holes: true, backs: true }");
     await steps.within("loading the first view", 125, () => page.settle(start / o.perSecond));
     await page.steps.delivery(o.delivery);
     steps.say(`filming ${s.name}: ${pictures - start} pictures of ${page.size}, ${every} frames of the engine to each`);
@@ -84,15 +95,16 @@ export async function flyFilm(page: Page, o: { scenario: Scenario; legs: Leg[]; 
       const pose = poseAt(s, i / o.perSecond), mine = parts.flatMap((p, k) => (i >= p.first && i < p.first + p.pictures ? [files[k]] : []));
       if (i > start && every > 1) await page.steps.along(Array.from({ length: every - 1 }, (_, k) => poseAt(s, (i - 1 + (k + 1) / every) / o.perSecond)), 1000 / o.perSecond / every);
       await page.steps.pose(pose);
-      let holes: Holes | undefined, slits: Holes | undefined;
+      let holes: Holes | undefined, slits: Holes | undefined, backs: Holes | undefined;
       if (mine.length) {
         const picture = await page.steps.step(1000 / o.perSecond / every, true, part), small = part === 1 ? half(picture) : bare(picture);
-        holes = findHoles(picture); slits = findSlits(picture);
+        holes = findHoles(picture); slits = findSlits(picture); backs = findHoles(picture, isBack);
+        if (backs.pixels && !shots.some((s) => s?.backs?.pixels)) writeFileSync(join(o.folder, "first-open-rock.png"), encodePng(picture));
         if (holes.pixels && !shots.some((s) => s?.holes?.pixels)) writeFileSync(join(o.folder, "first-hole.png"), encodePng(picture));
         await film.add(picture);
         for (const f of mine) writeSync(f, small);
       } else await page.steps.step(1000 / o.perSecond / every, false);
-      shots[i] = { t: i / o.perSecond, pose, stream: await page.stream(), ...(holes ? { holes, slits } : {}) };
+      shots[i] = { t: i / o.perSecond, pose, stream: await page.stream(), ...(holes ? { holes, slits, backs } : {}) };
       // Each part can be looked at as soon as it is there.
       if (parts.some((p) => i === p.first + p.pictures - 1)) writeFileSync(join(o.folder, "so-far.json"), JSON.stringify({ size: page.size, scenario: s.name, parts, shots }));
       if (Date.now() - told > 30_000) { told = Date.now(); steps.say(`picture ${i + 1} of ${pictures}, ${((told - began) / 1000 / (i - start + 1)).toFixed(2)} s each, load ${loadavg()[0].toFixed(0)}`); }
@@ -112,6 +124,9 @@ export async function flyFilm(page: Page, o: { scenario: Scenario; legs: Leg[]; 
         await page.steps.deliver(() => page.chrome.evaluate(`void ${page.call("{ holes: true, hide: 1 }")}`));
         await page.steps.step(1000 / 60, false);
         p.control = findHoles(await page.steps.step(1000 / 60, true, 2)).pixels;
+        await page.steps.deliver(() => page.chrome.evaluate(`void ${page.call("{ holes: true, backs: true, bare: 1 }")}`));
+        await page.steps.step(1000 / 60, false);
+        p.bared = findHoles(await page.steps.step(1000 / 60, true, 2), isBack).pixels;
         await page.steps.deliver(() => page.chrome.evaluate(`void ${page.call("{}")}`));
       });
     }

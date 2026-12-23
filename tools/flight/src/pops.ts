@@ -309,8 +309,13 @@ export interface Work {
   jump(frames: Ready[], j: number, patches: number[], at?: (Float32Array | undefined)[]): Promise<Float32Array>;
 }
 const here: Work = { compare: async (a, b) => residual(a, b), jump: async (f, j, p, at) => jumpAt(f, j, p, at) };
-/** Pairs of pictures compared at the same time, each on a thread of its own. */
-const THREADS = Math.min(8, availableParallelism() >> 1 || 1);
+/** Pairs of pictures compared at the same time, each on a thread of its own; as many again look for what was hidden.
+ *  Both together stay under RAYON_NUM_THREADS, which is what the line for heavy work hands out. */
+export function threadsFor(allowed: string | undefined, cores: number): number {
+  const most = Number(allowed);
+  return Math.max(1, Math.min(8, (most > 0 ? Math.min(most, cores) : cores) >> 1));
+}
+const THREADS = threadsFor(process.env.RAYON_NUM_THREADS, availableParallelism());
 
 /** Pairs in a row that one thread compares: what it learnt from one is right for the next, not for one eight pictures on. */
 const RUN = 6;

@@ -85,11 +85,14 @@ export function compare(a: Picture, b: Picture): Difference {
 /** Pure magenta, with a little room for the display's colour conversion. */
 export const isHole = (r: number, g: number, b: number) => r >= 245 && g <= 20 && b >= 245;
 
+/** Pure cyan: the back side of closed rock, in pages whose testMode knows `backs`. One sees it where a piece is missing. */
+export const isBack = (r: number, g: number, b: number) => r <= 20 && g >= 245 && b >= 245;
+
 export interface Holes { pixels: number; box: [number, number, number, number] | null }
-export function findHoles(p: Picture): Holes {
+export function findHoles(p: Picture, is = isHole): Holes {
   let pixels = 0, x0 = p.width, y0 = p.height, x1 = -1, y1 = -1;
   for (let i = 0; i < p.width * p.height; i++) {
-    if (!isHole(p.rgba[i * 4], p.rgba[i * 4 + 1], p.rgba[i * 4 + 2])) continue;
+    if (!is(p.rgba[i * 4], p.rgba[i * 4 + 1], p.rgba[i * 4 + 2])) continue;
     const x = i % p.width, y = (i - x) / p.width;
     pixels++;
     x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y);

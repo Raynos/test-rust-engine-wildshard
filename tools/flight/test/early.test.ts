@@ -10,7 +10,7 @@ test("whatever a command loads later is also loaded before the wait", () => {
   const early = JSON.parse(text.match(/const LATER = (\[.*?\]);/)![1]) as string[];
   assert.ok(later.size > 10);
   assert.deepEqual([...later].sort(), [...early].sort());
-  assert.ok(text.indexOf("LATER.map") < text.indexOf("takeTurn(running)"));
+  assert.ok(text.indexOf("LATER.map") < text.indexOf("takeTurn(running"));
 });
 test("loading them does nothing by itself", async () => {
   const text = readFileSync(join(import.meta.dirname, "..", "flight.ts"), "utf8"), early = JSON.parse(text.match(/const LATER = (\[.*?\]);/)![1]) as string[];

@@ -64,7 +64,7 @@ test("what the page says jumped is told by name, and never as nothing when it do
   assert.deepEqual(leapt({}, {}), []);
 });
 test("a film without holes is only called so when a hole made on purpose was seen, and every picture was looked at", () => {
-  const none = { pixels: 0, box: null }, film = (control: number | undefined, ...holes: unknown[]) => ({ parts: [{ name: "eye", first: 0, pictures: 2, control }], shots: holes.map((h, i) => ({ t: i, holes: h })) }) as unknown as Filmed;
+  const none = { pixels: 0, box: null }, film = (control: number | undefined, ...holes: unknown[]) => ({ parts: [{ name: "eye", first: 0, pictures: 2, control, bared: 500 }], shots: holes.map((h, i) => ({ t: i, holes: h, backs: none })) }) as unknown as Filmed;
   assert.equal(toldHoles(film(900, none, none)).ok, true);
   // Parts that follow each other directly share the pictures round their border.
   const twice = film(900, none, none); twice.parts.push(twice.parts[0]);
@@ -78,6 +78,13 @@ test("a film without holes is only called so when a hole made on purpose was see
   assert.match(toldHoles(film(900, none, none)).text, /slits thinner than a pixel: NOT CHECKED/);
   slit.shots[1]!.slits = { pixels: 20, box: [5, 6, 5, 25] };
   assert.deepEqual([toldHoles(slit).ok, /^SLITS thinner than a pixel in 1 of 2 .* 20 pixels at 5,6,5,25/.test(toldHoles(slit).text)], [false, true]);
+  // A missing piece of rock shows the rock's inside, and no magenta.
+  const open = film(900, none, none); open.shots[1]!.backs = { pixels: 700, box: [0, 85, 85, 350] };
+  assert.deepEqual([toldHoles(open).ok, /ROCK OPEN, .* 1 of 2 pictures: 1\.00 s 700 pixels at 0,85,85,350/.test(toldHoles(open).text)], [false, true]);
+  const blind = film(900, none, none); blind.parts[0].bared = 0;
+  assert.deepEqual([toldHoles(blind).ok, /inside of rock: NOT CHECKED/.test(toldHoles(blind).text)], [false, true]);
+  const old = film(900, none, none); for (const s of old.shots) delete s!.backs;
+  assert.match(toldHoles(old).text, /inside of rock: NOT CHECKED/);
   assert.deepEqual([bad.ok, /HOLES in 1 of 2 pictures: 1\.00 s 4 pixels at 1,2,3,4/.test(bad.text)], [false, true]);
 });
 test("floating pieces are told, and too little sky is never told as none", () => {
