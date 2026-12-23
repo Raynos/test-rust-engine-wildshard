@@ -15,8 +15,17 @@ test('a mesh hidden by its distance is named with where it goes wrong and what t
   assert.match(sparks, /from 35 to 50 m, but only with the least detail/);
 });
 
+test('a material with haze of its own is named with the lines that make it', () => {
+  const [fault] = hiddenFaults(readHidden(JSON.stringify([{ material: 'rock', shader: 'stone', kind: 'haze', shift: { 88: 21.4, 163: 12, 240: 6.6 }, lines: ['let far = exp(-p.air * 0.002);'] }])));
+  assert.match(fault, /material "rock" \(shader "stone"\).* by 21 at 88 m, 12 at 163 m, 7 at 240 m/);
+  assert.match(fault, /zone\.fog/);
+  assert.match(fault, /\n    let far = exp\(-p\.air \* 0\.002\);$/);
+});
+
 test('a broken answer of the tool is not taken for a clean zone', () => {
   assert.throws(() => readHidden(''));
   assert.throws(() => readHidden('{"mesh":"x"}'));
+  assert.throws(() => readHidden('[{"kind":"haze","material":"x"}]'));
+  assert.throws(() => readHidden('[{"mesh":"x","from":null}]'));
   assert.deepEqual(hiddenFaults(readHidden('[]')), []);
 });

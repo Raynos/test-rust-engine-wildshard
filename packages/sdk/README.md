@@ -288,6 +288,17 @@ With less detail it can be as near as 27 to 40 m, so there is no safe distance t
 - A thing that should leave with distance: use `far(object, 'none', { gone: ... })`.
 - A stand-in for a thing far away: leave it out. The cook makes the coarser shapes itself.
 
+## No haze of its own in a shader
+
+The cook paints a thing as its shader shows it from 400 m, without the haze between: the engine
+adds that near and far, from `zone.fog`. A shader that mixes in haze of its own, or puts right the
+engine's, has that in its colour at 100 m but another amount of it in the paint. So the thing jumps
+where the shader ends. Hand over the finished light, and fit `zone.fog` to the haze you want.
+
+`wshard check` also compares each material's mean colour at 88, 163 and 240 m with that at 400 m,
+and prints the shader's lines that use the distance if it changes by more than 6 of 255. Detail
+that is finer than a pixel may fade, but should be gone by 60 m.
+
 ## Things merged again and again
 
 A room often builds its props straight into a few large shapes. The cook then can't see that
