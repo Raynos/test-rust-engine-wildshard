@@ -211,7 +211,9 @@ lines("road-200", "Along a road at 200 m/s, 8 m up: late files show here first."
   writeFileSync(join(import.meta.dirname, "..", "scenarios", "legs", "return-line.json"), JSON.stringify(legs));
   // Backwards past the pines that `return` flies towards at 26 to 36 s, with the same view: here forms leave, not come.
   legs = []; points = [[0, edge, 1.7, 180, 0, 0]]; t = 0;
-  go("wait", 6, 0, 1.7, 0); go("away, 10 m/s", 14, -10, 1.7, 0); go("on", 0.5, -10, 1.7, 0);   // or the last pictures can't be judged
+  go("wait", 6, 0, 1.7, 0); go("away, 10 m/s", 14, -10, 1.7, 0);
+  go("farther, 10 m/s", 20, -10, 1.7, 0);         // twigs stay longer than they took to come: at 14 s hardly a pine has lost them
+  go("on", 0.5, -10, 1.7, 0);                     // or the last pictures can't be judged
   lines("away", "Backwards at 10 m/s from the pines of `return`, at eye height: things must not leave all at once either.", ...points);
   writeFileSync(join(import.meta.dirname, "..", "scenarios", "legs", "away.json"), JSON.stringify(legs));
 }
