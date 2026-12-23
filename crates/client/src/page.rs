@@ -956,7 +956,9 @@ fn publish(page: &Rc<Page>) {
             | ((get(&mode, "paint") == "crowns") as u32) << 22
             | on("backs") << 23
             | on("gaps") << 24
-            | on("surfaces") << 25;
+            | on("surfaces") << 25
+            | (n("shade") & 31) << 26
+            | on("suns") << 31;
         let from = get(&mode, "detailFrom");
         let from = if from.is_object() {
             Array::from(&from)

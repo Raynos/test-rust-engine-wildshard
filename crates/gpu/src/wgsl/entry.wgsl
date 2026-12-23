@@ -85,8 +85,8 @@ fn ws_point(at: u32) -> Stored {
                           dot(cross(inst.r0.xyz, inst.r1.xyz), n)));
   v.uv = c.uv_offset + own.uv * c.uv_step;
   var baked = vec4f(own.col.rgb * inst.tint.rgb, own.col.a);
-  // Finished light was painted for full sun. A copy in the shade of something else gets less.
-  if ((c.flags & UNLIT) != 0u) { baked = vec4f(baked.rgb * (1.0 - ws_dark(inst, v.nrm, z.sun_dir.xyz)), baked.a); }
+  // Trial: shade 1 is today's look.
+  if ((c.flags & UNLIT) != 0u && (ws_frame.cam_cell.w >> 3u) != 1u) { baked = vec4f(baked.rgb * (1.0 - ws_dark(inst, v.nrm, z.sun_dir.xyz)), baked.a); }
   v.col = vec4f(baked.rgb, inst.tint.a);
   var near = ws_near_page[placed.cluster / PAGE_WORDS];
   // For test tools: a fault on purpose, in one page of twenty.
@@ -206,7 +206,11 @@ fn ws_surface_name(material: u32, bare: bool, dist: f32, z: ZoneRow) -> vec4f {
 //@SURFACES
 //@ALPHA
   if (ws_frame.cam_cell.z == 1) { return vec4f(v.baked.rgb, 1.0); }
-  if (ws_frame.cam_cell.z != 0) { return ws_surface_name(v.ids.y, bare, p.dist, z); }
+  if (ws_frame.cam_cell.z == 2) { return ws_surface_name(v.ids.y, bare, p.dist, z); }
+  if (ws_frame.cam_cell.z != 0) {
+    let light = unpack4x8unorm(ws_instances[v.ids.w].space).zw;
+    return vec4f(light, select(0.0, select(0.5, 1.0, unlit), v.ids.w >= ws_frame.counts.z), 1.0);
+  }
   // For test tools: the tone pass turns this into cyan.
   if (bare && live > 0.0 && (ws_frame.cam_cell.w & 2) != 0) { return vec4f(0.0, 60000.0, 60000.0, 1.0); }
   if ((v.ids.z & NO_FOG) == 0u) { light = ws_fog(light, p, z); }
