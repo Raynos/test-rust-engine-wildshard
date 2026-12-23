@@ -483,6 +483,12 @@ async fn fetch_on(
     let response: Response = response.unchecked_into();
     let status = response.status();
     if status == 416 {
+        // With the version that is here it has nothing more to give, because all of it is here.
+        let whole = response.headers().get("content-range").ok().flatten();
+        let whole = whole.and_then(|r| r.strip_prefix("bytes */")?.parse().ok());
+        if whole == Some(file.size()) {
+            return Ok(());
+        }
         start_over(file, url, starts, None)?;
         return Err(Broken::Now("there is more of it here than there".into()));
     }
@@ -524,8 +530,13 @@ async fn fetch_on(
     watch.reads(&reader, quiet);
     let mut told = 0.0;
     loop {
-        let part = JsFuture::from(reader.read()).await.map_err(failed)?;
-        if let Some(why) = ended() {
+        // With its last byte here, a file is whole, whatever becomes of the line.
+        let is_whole = size == Some(file.size());
+        let part = match JsFuture::from(reader.read()).await {
+            Err(_) if is_whole => return Ok(()),
+            part => part.map_err(failed)?,
+        };
+        if let Some(why) = ended().filter(|_| !is_whole) {
             return Err(why);
         }
         watch.heard();
@@ -540,7 +551,7 @@ async fn fetch_on(
         if file.is_enough() {
             return Ok(());
         }
-        if is_stopped() {
+        if is_stopped() && size != Some(file.size()) {
             return Err(Broken::Stopped);
         }
         let time = now_ms();
