@@ -30,7 +30,9 @@ pages, so shard files take the same path.
 
 `http://127.0.0.1:8200/?mode=compile&rate=8&secs=30`
 
-A name or value the page doesn't know is an error, so a typing mistake can't spoil a run.
+A name or value the page doesn't know is an error, so a typing mistake can't spoil a run. But if none of
+the names is ours, they are ignored: others hang theirs on a shared link, as `?fbclid=…`. No report
+repeats what they say.
 
 | Option          | Default  | What it does                                   |
 |-----------------|----------|------------------------------------------------|

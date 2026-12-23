@@ -138,9 +138,22 @@ impl Params {
         self.world.is_some() || !self.zones.is_empty()
     }
 
-    /// Reads `?mode=compile&rate=8`. An option it doesn't know is an error, so a typing
-    /// mistake can't quietly spoil a measurement.
+    /// The options in an address, or nothing if none of them is ours: Facebook, mail programs and others
+    /// hang their own names on a link that somebody shares. What they say is nobody's business here, and
+    /// may stand for a person, so it doesn't go into a report either.
+    pub fn ours(query: &str) -> &str {
+        let known = |part: &str| {
+            let (name, value) = part.split_once('=').unwrap_or((part, "1"));
+            Params::default().set(name, value) != Some(false)
+        };
+        let mut parts = query.trim_start_matches('?').split('&');
+        if parts.any(known) { query } else { "" }
+    }
+
+    /// Reads `?mode=compile&rate=8`. Beside an option of ours, one it doesn't know is an error, so a
+    /// typing mistake can't quietly spoil a measurement.
     pub fn parse(query: &str) -> Result<Params, String> {
+        let query = Params::ours(query);
         let mut p = Params::default();
         let parts = || {
             let all = query.trim_start_matches('?').split('&');
@@ -158,13 +171,17 @@ impl Params {
         }
         for part in parts() {
             let (name, value) = part.split_once('=').unwrap_or((part, "1"));
-            p.set(name, value)
-                .ok_or_else(|| format!("can't use {name}={value}"))?;
+            match p.set(name, value) {
+                Some(true) => {}
+                Some(false) => return Err(format!("can't use {name}=…")),
+                None => return Err(format!("can't use {name}={value}")),
+            }
         }
         Ok(p)
     }
 
-    fn set(&mut self, name: &str, value: &str) -> Option<()> {
+    /// None: it can't have this value. `Some(false)`: nobody knows the name.
+    fn set(&mut self, name: &str, value: &str) -> Option<bool> {
         fn between<T: std::str::FromStr + PartialOrd>(v: &str, low: T, high: T) -> Option<T> {
             v.parse().ok().filter(|n| *n >= low && *n <= high)
         }
@@ -216,7 +233,7 @@ impl Params {
             "menu" => _ = on()?, // for web/menu.js
             "noclip" => self.noclip = on()?,
             "walk" => self.walk = on()?,
-            "aa" if matches!(value, "1" | "4") => self.aa = value.parse().ok()?,
+            "aa" => self.aa = value.parse().ok().filter(|n| matches!(n, 1 | 4))?,
             "plants" => self.plants = between(value, 0.0, 4.0)?,
             "detail" => self.detail = between(value, 0.25, 2.0)?,
             "back" => self.back = between(value, 0.0, 4.0)?,
@@ -239,9 +256,9 @@ impl Params {
                     _ => return None,
                 })
             }
-            _ => return None,
+            _ => return Some(false),
         }
-        Some(())
+        Some(true)
     }
 }
 
@@ -279,9 +296,46 @@ mod tests {
     }
 
     #[test]
+    fn a_shared_link_opens_the_world() {
+        for link in [
+            "?fbclid=abc",
+            "?utm_source=x&utm_medium=y",
+            "?x=1",
+            "?x",
+            "?=1",
+            "?&",
+            "?",
+        ] {
+            assert_eq!(Params::parse(link), Params::parse(""), "{link}");
+            assert_eq!(Params::ours(link), "", "{link}");
+        }
+        assert_eq!(Params::ours("?menu=0"), "?menu=0");
+        // What a stranger's option says isn't repeated.
+        let e = Params::parse("?world=world&fbclid=abc").unwrap_err();
+        assert!(e.contains("fbclid=") && !e.contains("abc"), "{e}");
+    }
+
+    /// `web/loading.js` writes only these into a report.
+    #[test]
+    fn the_page_knows_our_options() {
+        let page = include_str!("../../../web/loading.js");
+        let list = page.split("const OPTIONS = \"").nth(1).unwrap();
+        let list = list.split('"').next().unwrap();
+        for name in list.split(' ') {
+            let known = Params::default().set(name, "no such value") != Some(false);
+            assert!(known, "{name}");
+        }
+        assert!(list.split(' ').count() > 40);
+    }
+
+    #[test]
     fn refuses_mistakes() {
         for bad in [
-            "?mod=compile",
+            "?mod=compile&rate=8",
+            "?world=world&fbclid=1",
+            "?fbclid=1&menu=0",
+            "?aa=3",
+            "?aa=3&fbclid=1",
             "?rate=fast",
             "?rate=-1",
             "?shaders=9",

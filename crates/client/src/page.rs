@@ -936,7 +936,7 @@ pub fn start() -> Result<(), JsValue> {
         return Err(text.into());
     }
     let shared = Shared::new();
-    let query = window.location().search()?;
+    let query = Params::ours(&window.location().search()?).to_string();
     let page = Rc::new(Page {
         shared: shared.clone(),
         query: query.clone(),
