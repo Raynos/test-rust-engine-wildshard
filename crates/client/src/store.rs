@@ -17,9 +17,10 @@ use web_sys::{
     StorageManager,
 };
 
+use crate::front::Start;
 use crate::loader::Sink;
 use crate::steps::{let_go, within};
-use crate::zone::{Body, check_all, front_len};
+use crate::zone::{Body, check_all};
 
 const FOLDER: &str = "zones";
 /// Parts of a download are put into the blob once they are this large together.
@@ -132,11 +133,7 @@ impl Disk {
     /// Whether the file is as long as it should be, and its tables are right.
     pub fn whole(&self) -> bool {
         // The file's own header knows how long it has to be.
-        let mut len = [0; 8];
-        let at = std::mem::offset_of!(format::Header, file_len) as u64;
-        self.read(at, &mut len).is_ok()
-            && u64::from_le_bytes(len) == self.size()
-            && front_len(self).is_ok()
+        Start::read(self).is_ok_and(|s| s.size == self.size())
     }
 }
 

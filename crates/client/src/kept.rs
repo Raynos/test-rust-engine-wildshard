@@ -285,13 +285,15 @@ impl Reader {
         gone
     }
 
-    fn recall(&self, id: Id, out: &mut [u8]) -> bool {
+    /// Fills `out` from a piece in memory, from its byte `inside` on.
+    fn recall(&self, id: Id, inside: u64, out: &mut [u8]) -> bool {
         let memory = self.memory.borrow();
-        let found = memory.iter().find(|m| m.0 == id && m.1.len() == out.len());
-        if let Some((_, bytes)) = found {
+        let found = memory.iter().find(|m| m.0 == id);
+        let bytes = found.and_then(|m| m.1.get(inside as usize..)?.get(..out.len()));
+        if let Some(bytes) = bytes {
             out.copy_from_slice(bytes);
         }
-        found.is_some()
+        bytes.is_some()
     }
 }
 
@@ -301,8 +303,6 @@ pub struct Kept {
     reader: Rc<Reader>,
     pub pieces: Pieces,
     size: u64,
-    /// Everything before the pieces, while the zone is being opened.
-    front: RefCell<Vec<u8>>,
     /// By piece: its place on disk.
     places: RefCell<HashMap<u32, u64>>,
     /// The piece that was read last.
@@ -310,26 +310,15 @@ pub struct Kept {
 }
 
 impl Kept {
-    pub fn new(zone: usize, reader: Rc<Reader>, pieces: Pieces, size: u64, front: &[u8]) -> Kept {
+    pub fn new(zone: usize, reader: Rc<Reader>, pieces: Pieces, size: u64) -> Kept {
         Kept {
             zone: zone as u32,
             reader,
             pieces,
             size,
-            front: RefCell::new(front.to_vec()),
             places: RefCell::default(),
             last: Cell::new(None),
         }
-    }
-
-    /// The zone is open and has its own copy of the front.
-    pub fn is_open(&self) {
-        *self.front.borrow_mut() = Vec::new();
-    }
-
-    /// The file up to its pieces. Empty once the zone is open.
-    pub fn front(&self) -> Vec<u8> {
-        self.front.borrow().clone()
     }
 
     pub fn has(&self, piece: usize) -> bool {
@@ -352,35 +341,31 @@ impl Kept {
         self.last.set(None);
     }
 
-    /// What was read last is wrong. Returns the piece, and where it should have been on disk.
-    pub fn was_wrong(&self) -> Option<(usize, Option<u64>)> {
-        let piece = self.last.take()?;
+    /// The piece that was read last.
+    pub fn last_read(&self) -> Option<usize> {
+        self.last.take()
+    }
+
+    /// A piece is wrong. Returns where it should have been on disk.
+    pub fn forget(&self, piece: usize) -> Option<u64> {
         let id = (self.zone, piece as u32);
         self.reader.memory.borrow_mut().retain(|m| m.0 != id);
-        Some((piece, self.places.borrow_mut().remove(&(piece as u32))))
+        self.places.borrow_mut().remove(&(piece as u32))
     }
 }
 
 impl Body for Rc<Kept> {
-    fn is_whole(&self) -> bool {
-        false
-    }
     fn size(&self) -> u64 {
         self.size
     }
     fn read(&self, at: u64, out: &mut [u8]) -> Result<(), String> {
-        let front = self.front.borrow();
-        if let Some(part) = front.get(at as usize..at as usize + out.len()) {
-            out.copy_from_slice(part);
-            return Ok(());
-        }
-        let piece = self.pieces.at(at).ok_or("no piece begins there")?;
+        let (piece, inside) = self.pieces.at(at, out.len()).ok_or("no piece holds that")?;
         self.last.set(Some(piece));
-        if self.reader.recall((self.zone, piece as u32), out) {
+        if self.reader.recall((self.zone, piece as u32), inside, out) {
             return Ok(());
         }
         let place = self.places.borrow().get(&(piece as u32)).copied();
         let place = place.ok_or("a piece of the file isn't here")?;
-        self.reader.read(place, out)
+        self.reader.read(place + inside, out)
     }
 }

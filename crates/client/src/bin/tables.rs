@@ -12,13 +12,12 @@ use std::cell::RefCell;
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
-use std::rc::Rc;
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 use std::time::Instant;
 
+use client::front::Start;
 use client::links::{Links, WANTED};
-use client::zone::{Body, Zone};
-use format::Shard;
+use client::zone::{Body, Zone, check_all};
 
 /// The most that one zone may take of a loader's memory while it opens, with the facts it sends off.
 /// Measured on 2026-12-22 for the ten zones: up to MOST_NOW MB.
@@ -46,6 +45,8 @@ unsafe impl GlobalAlloc for Counting {
     }
 }
 
+// Built for the browser along with the page, which counts in a way of its own.
+#[cfg(not(target_arch = "wasm32"))]
 #[global_allocator]
 static ALLOCATOR: Counting = Counting;
 
@@ -71,7 +72,7 @@ fn check_memory(name: &str) -> Result<(), String> {
     let before = NOW.load(Relaxed);
     MOST.store(before, Relaxed);
     let tables = std::fs::read(path.with_extension("tables")).map_err(|e| e.to_string())?;
-    let (zone, facts, codes) = Zone::open(body, Some(&tables), Rc::default())?;
+    let (zone, facts, codes) = Zone::open(body, Some(&tables))?;
     drop(tables);
     let mut sent = 0;
     facts.pack(&mut |bytes| sent += bytes.len());
@@ -99,19 +100,13 @@ fn check_memory(name: &str) -> Result<(), String> {
 fn write(name: &str, only_check: bool) -> Result<(), String> {
     let path = Path::new(name);
     let file = std::fs::read(path).map_err(|e| e.to_string())?;
-    // Records inside must start on a 4-byte boundary.
-    let mut words = vec![0u32; file.len().div_ceil(4)];
-    bytemuck::cast_slice_mut::<u32, u8>(&mut words)[..file.len()].copy_from_slice(&file);
-    let bytes = &bytemuck::cast_slice::<u32, u8>(&words)[..file.len()];
-    let shard = Shard::parse(bytes).map_err(|e| e.to_string())?;
-    let (root, groups) = (
-        shard.root.header.root_hash,
-        shard.tables.groups.len() as u32,
-    );
+    // Both kinds of files: see `front.rs`.
+    let mut start = Start::read(&file)?;
+    check_all(&file)?;
     let to = path.with_extension("tables");
     let old = std::fs::read(&to).unwrap_or_default();
     let began = Instant::now();
-    let out = Links::of(&shard)?.to_bytes(&root);
+    let out = Links::of(&mut start, &file)?.to_bytes(&start.hash);
     if old == out {
         println!("{}: still right", to.display());
         return Ok(());
@@ -119,7 +114,7 @@ fn write(name: &str, only_check: bool) -> Result<(), String> {
     if only_check {
         return Err("its tables are missing, or of another file or program: make them anew".into());
     }
-    if Links::from_bytes(&old, &root, groups).is_some() {
+    if Links::for_start(&old, &start).is_ok() {
         return Err("the tables came out different, but not their version: see build.rs".into());
     }
     // Under another name first, so that nobody ever reads half a file.

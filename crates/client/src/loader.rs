@@ -15,7 +15,6 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use format::{Root, Shard};
 use gpu::js::{get, message, now_ms, obj};
 use js_sys::{Array, Float64Array, Function, Promise, Uint8Array, Uint32Array};
 use wasm_bindgen::prelude::*;
@@ -25,18 +24,23 @@ use web_sys::{
     ReadableStreamDefaultReader, Response,
 };
 
+use format::Shard;
+
 use crate::fetcher::{Fetcher, eye_in, pieces_out, says, tells};
+use crate::front::{self, Start};
+use crate::jobs::{Jobs, Ready};
 use crate::kept::{FRONT, Keeper, Kept, Reader, TABLES, sealed, unsealed};
 use crate::layout::{self, KindFile, Layout};
-use crate::links::Making;
+use crate::links::{Links, Making};
 use crate::moved;
 use crate::order::Cutter;
 use crate::packed::{message_of, to_message};
-use crate::pieces::{Ask, Pieces, unpacked, unpacked_words};
+use crate::pieces::{Ask, Pieces, pages_of, unpacked, unpacked_words};
+use crate::plan::Wrong;
 use crate::steps::{self, Steps, Watch, let_go, part_in, within};
 use crate::store::{self, Hash};
 use crate::tally::Tally;
-use crate::zone::{Body, Facts, Unpacker, Zone};
+use crate::zone::{Body, Facts, Zone};
 
 /// In place of a number of tiles: asks for solid shapes.
 pub const SOLID: u32 = u32::MAX;
@@ -258,42 +262,30 @@ impl InParts {
     }
 }
 
-/// `bytes` at an address that records can start at.
-fn aligned(bytes: &[u8]) -> Vec<u32> {
-    let mut words = vec![0u32; bytes.len().div_ceil(4)];
-    bytemuck::cast_slice_mut(&mut words)[..bytes.len()].copy_from_slice(bytes);
-    words
-}
-
 /// The front of a zone's file, and its coarse look behind it.
 struct Front<'a> {
     steps: &'a Steps,
     bytes: Vec<u8>,
-    /// Bytes of the front, and of all that is wanted.
-    sizes: Option<[u64; 2]>,
+    /// The front once it is here, and how many bytes are wanted in all.
+    start: Option<(Start, Pieces)>,
+    front: usize,
+    wanted: u64,
 }
 
 impl Front<'_> {
-    fn look(&mut self) -> Result<(), format::Error> {
-        if self.sizes.is_some() || self.bytes.len() < 16 {
+    fn look(&mut self) -> Result<(), String> {
+        if self.start.is_some() {
             return Ok(());
         }
-        let root = Root::len_from_prefix(&self.bytes)?;
-        let Some(root) = self.bytes.get(..root) else {
+        let front = front::front_len(&self.bytes).map_err(|e| e.to_string())?;
+        let Some((front, bytes)) = front.and_then(|n| Some((n, self.bytes.get(..n)?))) else {
             return Ok(());
         };
-        let root = aligned(root);
-        let root = Root::parse(bytemuck::cast_slice(&root))?;
-        let front = root.front_len();
-        let Some(bytes) = self.bytes.get(..front as usize) else {
-            return Ok(());
-        };
-        let words = aligned(bytes);
-        let shard = Shard::parse_front(&bytemuck::cast_slice(&words)[..bytes.len()])?;
-        let end = Pieces::of(&shard).map_or(front, |p| p.first_end(front));
-        let whole = shard.root.header.file_len.get();
-        self.sizes = Some([front, end]);
-        self.steps.tell("size", (whole as f64).into());
+        let start = Start::of(bytes)?;
+        let pieces = Pieces::of(&start)?;
+        (self.front, self.wanted) = (front, pieces.first_end(front as u64));
+        self.steps.tell("size", (start.size as f64).into());
+        self.start = Some((start, pieces));
         Ok(())
     }
 }
@@ -303,18 +295,18 @@ impl Sink for Front<'_> {
         self.bytes.len() as u64
     }
     fn start_over(&mut self, _: Option<u64>) -> Result<(), String> {
-        (self.bytes, self.sizes) = (Vec::new(), None);
+        (self.bytes, self.start) = (Vec::new(), None);
         Ok(())
     }
     fn add(&mut self, bytes: &Uint8Array) -> Result<(), String> {
         self.bytes.add(bytes)?;
-        self.look().map_err(|e| e.to_string())
+        self.look()
     }
     fn only_start(&self) -> bool {
         true
     }
     fn is_enough(&self) -> bool {
-        self.sizes.is_some_and(|s| self.size() >= s[1])
+        self.start.is_some() && self.size() >= self.wanted
     }
 }
 
@@ -363,12 +355,10 @@ async fn make_tables(
     steps: &Steps,
     kind: usize,
     url: &str,
+    start: &Start,
     kept: &Rc<Kept>,
 ) -> Result<Vec<u8>, String> {
-    let front = kept.front();
-    let words = aligned(&front);
-    let shard = Shard::parse_front(&bytemuck::cast_slice(&words)[..front.len()]);
-    let shard = shard.map_err(|e| e.to_string())?;
+    let shard = start.shard()?;
     let mut making = Making::new(&shard);
     let count = kept.pieces.of_pages();
     let mut from = 0;
@@ -398,7 +388,7 @@ async fn make_tables(
         return Err("its pages end too early".into());
     }
     let links = pages.making.end(&shard)?;
-    Ok(links.to_bytes(&shard.root.header.root_hash))
+    Ok(links.to_bytes(&start.hash))
 }
 
 /// Loads a file, and goes on where it stopped if the connection breaks. Returns which version
@@ -616,17 +606,21 @@ fn response_url(scope: &DedicatedWorkerGlobalScope, url: &str) -> String {
 
 /// The `.tables` of a zone, on their way beside its front.
 #[derive(Default)]
-struct Tables(Vec<u8>);
+struct Tables {
+    bytes: Vec<u8>,
+    /// Nobody can do without them.
+    must_come: bool,
+}
 
 impl Sink for Tables {
     fn size(&self) -> u64 {
-        self.0.len() as u64
+        self.bytes.len() as u64
     }
     fn start_over(&mut self, size: Option<u64>) -> Result<(), String> {
-        self.0.start_over(size)
+        self.bytes.start_over(size)
     }
     fn add(&mut self, bytes: &Uint8Array) -> Result<(), String> {
-        self.0.add(bytes)
+        self.bytes.add(bytes)
     }
     fn is_kept_elsewhere(&self) -> bool {
         true
@@ -635,18 +629,26 @@ impl Sink for Tables {
         true
     }
     fn is_help(&self) -> bool {
-        true
+        !self.must_come
     }
 }
 
 /// Begins to load what the `tables` program wrote for a zone. Null if there is no such file.
-fn ask_for_tables(scope: &DedicatedWorkerGlobalScope, steps: &Steps, name: &str) -> Promise {
+fn ask_for_tables(
+    scope: &DedicatedWorkerGlobalScope,
+    steps: &Steps,
+    name: &str,
+    must_come: bool,
+) -> Promise {
     let (scope, steps) = (scope.clone(), steps.clone());
     let url = format!("./data/{name}.tables");
     future_to_promise(async move {
-        let mut file = Tables::default();
+        let mut file = Tables {
+            must_come,
+            ..Tables::default()
+        };
         match fetch(&scope, &url, &steps, &mut file).await {
-            Ok(_) => Ok(Uint8Array::from(&file.0[..]).into()),
+            Ok(_) => Ok(Uint8Array::from(&file.bytes[..]).into()),
             Err(e) if e.ends_with(&format!("{STATUS}404")) => Ok(JsValue::NULL),
             Err(e) => Err(e.into()),
         }
@@ -658,10 +660,12 @@ async fn tables(asked: Promise) -> Result<Option<Vec<u8>>, String> {
     Ok(said.dyn_ref::<Uint8Array>().map(Uint8Array::to_vec))
 }
 
-struct Held {
-    zone: Zone,
+pub struct Held {
+    pub zone: Zone,
+    /// The zone's number in jobs. Nobody else gives out the same.
+    pub id: u32,
     /// None: the whole file is here.
-    kept: Option<Rc<Kept>>,
+    pub kept: Option<Rc<Kept>>,
 }
 
 struct Opened {
@@ -693,23 +697,20 @@ async fn open_front(
     };
     let url = format!("./data/{name}.wshard");
     // From an earlier visit.
-    let old = unsealed(FRONT, on_disk).and_then(|front| {
-        let words = aligned(&front);
-        let shard = Shard::parse_front(&bytemuck::cast_slice(&words)[..front.len()]).ok()?;
-        let pieces = Pieces::of(&shard).ok()?;
-        let head = &shard.root.header;
-        let size = head.file_len.get();
-        (head.root_hash == *hash).then_some((front, pieces, size))
+    let old = unsealed(FRONT, on_disk).and_then(|cut| {
+        let len = cut.len() as u64;
+        let start = Start::of(&front::mended(cut)).ok()?;
+        let pieces = Pieces::of(&start).ok()?;
+        (start.hash == *hash).then_some((start, pieces, len))
     });
     let old_tables = unsealed(TABLES, on_disk);
     let ask_now = old_tables
         .is_none()
-        .then(|| ask_for_tables(scope, steps, name));
+        .then(|| ask_for_tables(scope, steps, name, false));
     let cached = old.is_some();
-    let (kept, bytes, version) = match old {
-        Some((front, pieces, size)) => {
-            let kept = Kept::new(kind, reader.clone(), pieces, size, &front);
-            let mut bytes = front.len() as u64;
+    let (start, kept, bytes, version) = match old {
+        Some((start, pieces, mut bytes)) => {
+            let kept = Kept::new(kind, reader.clone(), pieces, start.size);
             for (&number, &(at, len)) in there.iter().filter(|p| *p.0 < FRONT) {
                 kept.place(number, Some(at));
                 let first = kept
@@ -719,79 +720,84 @@ async fn open_front(
                     .is_some_and(|p| p.first);
                 bytes += if first { len as u64 } else { 0 };
             }
-            (kept, bytes, None)
+            (start, kept, bytes, None)
         }
         None => {
             let mut file = Front {
                 steps,
                 bytes: Vec::new(),
-                sizes: None,
+                start: None,
+                front: 0,
+                wanted: 0,
             };
             steps.at(&format!("loading the front of {name}"));
             let version = fetch(scope, &url, steps, &mut file).await?;
-            let [front, _] = file.sizes.ok_or_else(|| format!("{url} ends too early"))?;
-            let (front, came) = file.bytes.split_at(front as usize);
-            let words = aligned(front);
-            let shard = Shard::parse_front(&bytemuck::cast_slice(&words)[..front.len()]);
-            let shard = shard.map_err(|e| format!("{url}: {e}"))?;
-            if shard.root.header.root_hash != *hash {
+            let (start, pieces) = file.start.ok_or_else(|| format!("{url} ends too early"))?;
+            if start.hash != *hash {
                 return Err(changed(&url));
             }
-            let size = shard.root.header.file_len.get();
-            let kept = Kept::new(kind, reader.clone(), Pieces::of(&shard)?, size, front);
-            for (number, part) in sealed(FRONT, front) {
+            let kept = Kept::new(kind, reader.clone(), pieces, start.size);
+            for (number, part) in sealed(FRONT, &front::cut(&file.bytes[..file.front])) {
                 loader.keep(kind, number, &part);
             }
             for (i, p) in (0..).zip(&kept.pieces.list) {
-                let at = (p.at - front.len() as u64) as usize;
-                let Some(piece) = came.get(at..at + p.len as usize) else {
+                let Some(piece) = file
+                    .bytes
+                    .get(p.at as usize..p.at as usize + p.len as usize)
+                else {
                     break;
                 };
                 // A damaged one is found when it is read, and fetched again.
                 loader.keep(kind, i, piece);
                 loader.remember(kind, i, piece.to_vec());
             }
-            (kept, file.bytes.len() as u64, version)
+            (start, kept, file.bytes.len() as u64, version)
         }
     };
     let kept = Rc::new(kept);
-    let open = |tables: &[u8]| {
+    let fits = |tables: &[u8]| {
         let tables = unpacked(tables.to_vec())?;
-        Zone::open(
-            Box::new(kept.clone()),
-            Some(&tables),
-            loader.unpacker.clone(),
-        )
+        Links::for_start(&tables, &start)
     };
-    let mut opened = old_tables.and_then(|t| open(&t).ok());
-    if opened.is_none() {
-        let asked = ask_now.unwrap_or_else(|| ask_for_tables(scope, steps, name));
-        steps.at(&format!("loading the tables of {name}"));
-        // They may be missing, or belong to another version of the file or of this page.
-        let came = tables(asked)
-            .await
-            .and_then(|t| t.ok_or("there are none".into()));
-        let fits = came.and_then(|t| Ok((open(&t)?, t)));
-        let (all, tables) = match fits {
-            Ok(all) => all,
-            Err(e) => {
+    let links = match old_tables.and_then(|t| fits(&t).ok()) {
+        Some(links) => links,
+        None => {
+            let asked = ask_now.unwrap_or_else(|| ask_for_tables(scope, steps, name, false));
+            steps.at(&format!("loading the tables of {name}"));
+            // They may be missing, or belong to another version of the file or of this page.
+            let came = |t: Option<Vec<u8>>| t.ok_or("there are none".into());
+            let with = |t: Vec<u8>| Ok((fits(&t)?, t));
+            let mut all = tables(asked).await.and_then(came).and_then(with);
+            if let (Err(e), Some(_)) = (&all, &start.today) {
+                // Its packs lie in no order that tables could be worked out in on the way.
                 web_sys::console::warn_1(&format!("the tables of {url}: {e}").into());
-                steps.at(&format!("working out the tables of {name}"));
-                let tables = make_tables(loader, steps, kind, &url, &kept).await;
-                let tables = tables.map_err(|e| format!("{url}: {e}"))?;
-                (open(&tables).map_err(|e| format!("{url}: {e}"))?, tables)
+                let asked = ask_for_tables(scope, steps, name, true);
+                all = tables(asked).await.and_then(came).and_then(with);
+                all = all.map_err(|e| format!("the tables of {url}: {e}"));
+                all.as_ref().map_err(String::clone)?;
             }
-        };
-        for (number, part) in sealed(TABLES, &tables) {
-            loader.keep(kind, number, &part);
+            let (links, tables) = match all {
+                Ok(all) => all,
+                Err(e) => {
+                    web_sys::console::warn_1(&format!("the tables of {url}: {e}").into());
+                    steps.at(&format!("working out the tables of {name}"));
+                    let tables = make_tables(loader, steps, kind, &url, &start, &kept).await;
+                    let tables = tables.map_err(|e| format!("{url}: {e}"))?;
+                    (fits(&tables).map_err(|e| format!("{url}: {e}"))?, tables)
+                }
+            };
+            for (number, part) in sealed(TABLES, &tables) {
+                loader.keep(kind, number, &part);
+            }
+            links
         }
-        opened = Some(all);
-    }
-    kept.is_open();
-    let (zone, facts, codes) = opened.ok_or("no tables")?;
+    };
+    let opened = Zone::from_start(start, Box::new(kept.clone()), links);
+    let (zone, facts, codes) = opened.map_err(|e| format!("{url}: {e}"))?;
     Ok(Opened {
         size: kept.size(),
         held: Held {
+            id: loader.jobs.new_zone(),
             zone,
             kept: Some(kept),
         },
@@ -809,13 +815,13 @@ fn changed(url: &str) -> String {
 
 /// Opens a zone from its whole file.
 async fn open_whole(
-    scope: &DedicatedWorkerGlobalScope,
-    unpacker: Rc<RefCell<Unpacker>>,
+    loader: &Loader,
     steps: &Steps,
     name: &str,
     hash: Option<&Hash>,
 ) -> Result<Opened, String> {
     let url = format!("./data/{name}.wshard");
+    let scope = &loader.scope;
     steps.at(&format!("looking for {name} on the disk"));
     let (body, cached) = match store::find(hash).await {
         Some(body) => (body, true),
@@ -834,14 +840,18 @@ async fn open_whole(
     };
     let bytes = body.size();
     steps.at(&format!("loading the tables of {name}"));
-    let tables = tables(ask_for_tables(scope, steps, name)).await;
+    let tables = tables(ask_for_tables(scope, steps, name, false)).await;
     let tables = tables.ok().flatten();
     let tables = tables.and_then(|t| unpacked(t).ok());
     steps.at(&format!("unpacking {name}"));
-    let zone = Zone::open(body, tables.as_deref(), unpacker);
+    let zone = Zone::open(body, tables.as_deref());
     let (zone, facts, codes) = zone.map_err(|e| format!("{url}: {e}"))?;
     Ok(Opened {
-        held: Held { zone, kept: None },
+        held: Held {
+            id: loader.jobs.new_zone(),
+            zone,
+            kept: None,
+        },
         size: bytes,
         facts,
         codes,
@@ -861,13 +871,18 @@ struct Waiting {
 /// By number of a piece: its place on disk, and how long it is.
 type Places = HashMap<u32, (u64, u32)>;
 
+/// Whether all loaders work on the answers of a shard too, or only the one that has it open. A zone file's
+/// are always shared: they take longer to make.
+const SHARE_SHARDS: bool = option_env!("SHARE_SHARDS").is_some();
+
 /// One loading worker.
-struct Loader {
-    scope: DedicatedWorkerGlobalScope,
-    zones: RefCell<Vec<Option<Held>>>,
+pub struct Loader {
+    pub scope: DedicatedWorkerGlobalScope,
+    /// Those of this loader, by kind.
+    pub zones: RefCell<HashMap<usize, Held>>,
     waiting: RefCell<Vec<Waiting>>,
     reader: Rc<Reader>,
-    unpacker: Rc<RefCell<Unpacker>>,
+    pub jobs: Jobs,
     /// To the fetcher, in the first of the workers.
     line: MessagePort,
     /// Takes the list of files, which the first worker sends to the others.
@@ -922,8 +937,7 @@ impl Loader {
         let zones = self.zones.borrow();
         for (kind, piece) in gone {
             let (kind, piece) = (kind as usize, piece as usize);
-            let zone = zones.get(kind).and_then(Option::as_ref);
-            let kept = zone.and_then(|z| z.kept.as_ref());
+            let kept = zones.get(&kind).and_then(|z| z.kept.as_ref());
             if kept.is_some_and(|k| !k.has(piece)) {
                 self.tell_line(says::GONE, kind, None, &[piece]);
             }
@@ -943,8 +957,7 @@ impl Loader {
         let place = |p: f64| (p >= 0.0).then_some(p as u64);
         let kept = |kind: usize| {
             let zones = self.zones.borrow();
-            let zone = zones.get(kind).and_then(Option::as_ref);
-            zone.and_then(|z| z.kept.clone())
+            zones.get(&kind).and_then(|z| z.kept.clone())
         };
         match n(0) as u32 {
             tells::CAME => {
@@ -1039,7 +1052,7 @@ impl Loader {
             (tiles, _) => Ask::Tiles(what, tiles),
         };
         let mut zones = self.zones.borrow_mut();
-        let Some(Held { zone, kept }) = zones.get_mut(kind).and_then(Option::as_mut) else {
+        let Some(Held { zone, kept, .. }) = zones.get_mut(&kind) else {
             return self.answer(ask, Err("no such zone".into()));
         };
         if n(4) == MAP {
@@ -1054,8 +1067,9 @@ impl Loader {
                 .borrow_mut()
                 .push(Waiting { ask, kind, missing });
         };
+        let mut place = 0;
         if let Some(kept) = kept {
-            let needs = match kept.pieces.needs(zone.shard(), &wants) {
+            let needs = match kept.pieces.needs(zone.shard(), zone.today(), &wants) {
                 Ok(needs) => needs,
                 Err(e) => return self.answer(ask, Err(e)),
             };
@@ -1065,31 +1079,76 @@ impl Loader {
                 self.tell_line(says::WANT, kind, Some(rank), &missing);
                 return wait(missing);
             }
+            let first = needs.iter().map(|&p| kept.pieces.list[p].at).min();
+            place = first.unwrap_or(0);
             let mut used = self.used.borrow_mut();
             used.extend(needs.into_iter().map(|p| (kind, p)));
-            kept.nothing_read();
         }
-        let bytes = match wants {
-            Ask::Group(group) => zone.answer(group),
-            Ask::Near(group, which) => zone.near_pages(group, which),
-            Ask::Tiles(first, count) => zone.tiles(first, count),
-            Ask::Solid(what) => zone.solid(what),
-        };
-        let wrong = kept.as_ref().filter(|_| bytes.is_err());
-        if let Some((piece, place)) = wrong.and_then(|k| k.was_wrong()) {
-            // The fetcher finds out whether it only moved, and gives it up after a few times.
-            let place = place.map_or(-1.0, |p| p as f64);
-            let (kind_, piece_) = ((kind as u32).into(), (piece as u32).into());
-            let say = Array::of4(&says::DAMAGED.into(), &kind_, &piece_, &place.into());
-            let _ = self.line.post_message(&say);
-            self.tell_line(says::WANT, kind, Some(0.0), &[piece]);
-            return wait(vec![piece]);
+        if let Ask::Solid(what) = wants {
+            if let Some(kept) = kept {
+                kept.nothing_read();
+            }
+            let bytes = zone.solid(what);
+            let kept = kept.clone().filter(|_| bytes.is_err());
+            let Some(piece) = kept.as_ref().and_then(|k| k.last_read()) else {
+                return self.answer(ask, bytes.as_deref().map_err(String::clone));
+            };
+            drop(zones);
+            return self.is_damaged(ask, kind, piece, kept.as_deref());
         }
-        self.answer(ask, bytes);
+        let shares = zone.today().is_some() || SHARE_SHARDS;
+        let pages = pages_of(zone.shard(), &wants).map_or(0, |p| p.len() as u32);
+        drop(zones);
+        if self.jobs.is_given_up(kind, wants) {
+            return self.refuse_left(ask, kind, wants);
+        }
+        match shares {
+            true => self.jobs.push(Ready::new(ask, kind, wants, place, pages)),
+            false => self.make(ask, kind, &wants),
+        }
     }
 
-    fn answer(&self, ask: &Array, bytes: Result<Vec<u8>, String>) {
-        self.send(ask, bytes.map(|b| Uint8Array::from(&b[..])));
+    /// An answer couldn't be made.
+    pub fn failed(&self, ask: &Array, kind: usize, wrong: Wrong) {
+        let zones = self.zones.borrow();
+        let Some(held) = zones.get(&kind) else {
+            drop(zones);
+            return self.answer(ask, Err("no such zone".into()));
+        };
+        let kept = held.kept.clone();
+        let piece = |k: &Rc<Kept>| k.pieces.at(wrong.at?, 1).map(|p| p.0);
+        if let Some(piece) = kept.as_ref().and_then(piece) {
+            drop(zones);
+            if kept.as_ref().is_some_and(|k| !k.has(piece)) {
+                return self.hear_ask(ask); // it went before its turn came
+            }
+            return self.is_damaged(ask, kind, piece, kept.as_deref());
+        }
+        if wrong.at.is_some() {
+            held.zone.is_broken();
+        }
+        drop(zones);
+        self.answer(ask, Err(wrong.why));
+    }
+
+    /// A piece isn't what it should be. The question waits until it has come again.
+    fn is_damaged(&self, ask: &Array, kind: usize, piece: usize, kept: Option<&Kept>) {
+        // The fetcher finds out whether it only moved, and gives it up after a few times.
+        let place = kept.and_then(|k| k.forget(piece));
+        let place = place.map_or(-1.0, |p| p as f64);
+        let (kind_, piece_) = ((kind as u32).into(), (piece as u32).into());
+        let say = Array::of4(&says::DAMAGED.into(), &kind_, &piece_, &place.into());
+        let _ = self.line.post_message(&say);
+        self.tell_line(says::WANT, kind, Some(0.0), &[piece]);
+        self.waiting.borrow_mut().push(Waiting {
+            ask: ask.clone(),
+            kind,
+            missing: vec![piece],
+        });
+    }
+
+    pub fn answer(&self, ask: &Array, bytes: Result<&[u8], String>) {
+        self.send(ask, bytes.map(Uint8Array::from));
     }
 
     /// Gives the bytes away. The last part of an answer says that it is a map.
@@ -1186,7 +1245,7 @@ fn files_in(said: &JsValue) -> Vec<KindFile> {
     names.zip(hashes.as_chunks().0).map(file).collect()
 }
 
-fn hear(port: &MessagePort, mut take: impl FnMut(&JsValue) + 'static) {
+pub fn hear(port: &MessagePort, mut take: impl FnMut(&JsValue) + 'static) {
     let hear = Closure::<dyn FnMut(MessageEvent)>::new(move |e: MessageEvent| take(&e.data()));
     port.set_onmessage(Some(hear.as_ref().unchecked_ref()));
     hear.forget(); // lives as long as the worker
@@ -1265,7 +1324,6 @@ async fn open(
         }
         steps.tell("kinds", names.into());
     }
-    loader.zones.borrow_mut().resize_with(files.len(), || None);
     for (kind, KindFile { name, hash, .. }) in files.iter().enumerate() {
         if kind % shares != share {
             continue;
@@ -1274,10 +1332,7 @@ async fn open(
         let url = format!("./data/{name}.wshard");
         let opened = match hash.as_ref().filter(|_| world.is_some()) {
             Some(hash) => open_front(loader, &steps, kind, name, hash).await?,
-            None => {
-                let unpacker = loader.unpacker.clone();
-                open_whole(scope, unpacker, &steps, name, hash.as_ref()).await?
-            }
+            None => open_whole(loader, &steps, name, hash.as_ref()).await?,
         };
         let fetched = [
             ("bytes", (opened.bytes as f64).into()),
@@ -1316,7 +1371,7 @@ async fn open(
             &pieces_out(pieces),
         );
         add.push(&Uint8Array::from(&here[..]));
-        loader.zones.borrow_mut()[kind] = Some(opened.held);
+        loader.zones.borrow_mut().insert(kind, opened.held);
         if world.is_some() {
             let _ = loader.line.post_message(&add);
         }
@@ -1373,7 +1428,7 @@ pub async fn start(data: &JsValue) {
         zones: RefCell::default(),
         waiting: RefCell::default(),
         reader: Rc::default(),
-        unpacker: Rc::default(),
+        jobs: Jobs::new(data),
         line,
         files: RefCell::default(),
         asked: RefCell::default(),
@@ -1385,6 +1440,7 @@ pub async fn start(data: &JsValue) {
     // The list of files may come before anybody waits for it, so it is waited for first.
     let files = Promise::new(&mut |go, _| drop(loader.files.borrow_mut().replace(go)));
     hear(&loader.line, move |said| l.hear_line(said));
+    loader.hear_jobs();
     let (answer, given, fetcher) = match open(&loader, data, lines, files).await {
         Ok(all) => all,
         Err(e) => {

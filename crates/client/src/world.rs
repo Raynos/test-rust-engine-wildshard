@@ -230,6 +230,7 @@ impl Loading {
         let zones: Array = p.zones.iter().map(|z| JsValue::from_str(z)).collect();
         let ports = steps.dyn_ref::<MessagePort>().map(split);
         let (mut workers, first) = (Vec::new(), Array::new());
+        let board = crate::jobs::board();
         // The first one downloads for all, and has a way to each of the others.
         let more = (1..shares).map(|_| MessageChannel::new());
         let lines = more.collect::<Result<Vec<_>, _>>();
@@ -254,6 +255,7 @@ impl Loading {
                 ("steps", port.into()),
                 ("line", line.into()),
                 ("lines", all.into()),
+                ("board", board.clone()),
             ];
             let worker = spawn_worker("zone", &fields, &given);
             let worker = worker.map_err(|e| message(&e))?;
