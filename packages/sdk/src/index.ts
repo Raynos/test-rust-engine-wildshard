@@ -19,6 +19,7 @@ export { shareRepeats } from './repeats.ts';
 export type { RepeatOptions, RepeatReport } from './repeats.ts';
 export { outsideRoads, Road } from './road.ts';
 export type { RoadOptions, RoadSpot } from './road.ts';
+export { fadesOut } from './fade.ts';
 export { keepShade, lightOn } from './shade.ts';
 export type { PointLight, ShadeOptions, ShadeReport } from './shade.ts';
 export { LiveValue, surface, SurfaceMaterial, wgsl } from './shader.ts';
