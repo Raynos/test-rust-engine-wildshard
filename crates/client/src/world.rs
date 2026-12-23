@@ -307,6 +307,10 @@ pub struct World {
     /// `Rooms::moves` after the last time rooms were given, and who asked then.
     asked: (u32, Vec<Want>),
     news: News,
+    /// Zones whose models went at once because a nearer one needed the room, and zones whose models came
+    /// late, since the start. Where the camera has just jumped to nobody saw either.
+    pub sent_away: u32,
+    pub came_late: u32,
     /// By place: `CellRow::late` and `CellRow::came`.
     late: Vec<(u32, f32)>,
     /// The world's clock, as shaders see it.
@@ -548,6 +552,8 @@ impl World {
             wants: Vec::new(),
             asked: Default::default(),
             news: News::default(),
+            sent_away: 0,
+            came_late: 0,
             late: Vec::new(),
             time: 0.0,
             warnings: Vec::new(),
@@ -1522,6 +1528,10 @@ impl World {
         );
         self.rooms = rooms;
         self.no_room = news.without.len() as u32;
+        if !self.jumped {
+            self.sent_away += news.sent_away;
+            self.came_late += news.took.iter().filter(|t| t.late_from.is_some()).count() as u32;
+        }
         for &i in &news.less {
             r.pools.write_cells(i, &[self.cell_row(i as usize)]);
         }

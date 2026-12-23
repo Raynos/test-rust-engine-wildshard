@@ -1085,6 +1085,8 @@ impl App {
             (Now::RowsVisited, w.visited() as f64),
             (Now::ModelRooms, w.rooms_used() as f64),
             (Now::ModelRoomsShort, w.no_room as f64),
+            (Now::ModelRoomsSentAway, w.sent_away as f64),
+            (Now::ModelRoomsLate, w.came_late as f64),
             (Now::ModelParts, w.rooms_rows()[0] as f64),
             (Now::ModelMovers, w.rooms_rows()[1] as f64),
             (Now::Loosened, s.quality_frames as f64),
