@@ -61,6 +61,8 @@ pub struct ZoneRow {
     pub box_min: [f32; 4],
     /// `w` is ours: how much of that picture shows, 0 to 1.
     pub box_max: [f32; 4],
+    /// What the fog's colour turns to towards the sun. `w`: power, 0 for one colour all round.
+    pub sun_fog: [f32; 4],
 }
 
 #[repr(C)]

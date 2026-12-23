@@ -372,7 +372,7 @@ function fogOf(space: Space): PackSpace['fog'] {
   const o = space.fogOptions, f = space.scene.fog as (FogExp2 & Fog) | null;
   // Linear fog matches where both are half thick; the curve is then 94% at the far end.
   const fit = (near: number, far: number): number => (2 * Math.sqrt(Math.LN2)) / Math.max(1e-3, far - near);
-  if (o) return { color: linear(o.colour), density: o.density ?? (o.end !== undefined ? fit(o.start ?? 0, o.end) : 0), start: o.start ?? 0, ...(o.low ? { low: { density: o.low.density, height: o.low.height } } : {}), ...(o.most !== undefined ? { most: share(space.name, 'fog most', o.most) } : {}) };
+  if (o) return { color: linear(o.colour), density: o.density ?? (o.end !== undefined ? fit(o.start ?? 0, o.end) : 0), start: o.start ?? 0, ...(o.low ? { low: { density: o.low.density, height: o.low.height } } : {}), ...(o.most !== undefined ? { most: share(space.name, 'fog most', o.most) } : {}), ...(o.sun ? { sun: { color: linear(o.sun.colour), power: o.sun.power } } : {}) };
   if (!f) return { color: [0, 0, 0], density: 0, start: 0 };
   return (f as FogExp2).isFogExp2 ? { color: linear(f.color), density: f.density, start: 0 } : { color: linear(f.color), density: fit(f.near, f.far), start: f.near };
 }

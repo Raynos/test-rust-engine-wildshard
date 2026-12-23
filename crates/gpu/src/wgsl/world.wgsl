@@ -26,6 +26,7 @@ struct ZoneRow {
   // The engine's own; zones don't know of them. The `w`s are for the picture of the ground:
   // 1 + where its row starts in the texture table, or 0, and how much of it shows.
   box_min: vec4f, box_max: vec4f,
+  sun_fog: vec4f,            // what the fog's colour turns to towards the sun; w = power, 0 = it doesn't
 }
 struct MaterialRow { p: array<vec4f, 8>, tex: array<u32, 16> }
 // `space` is the first space of its zone, then baked sun and sky << 16 and << 24. Whole numbers in

@@ -166,7 +166,8 @@ pub fn fill(
             box_max: [s.bounds[3], s.bounds[4], s.bounds[5]],
             sky_material: opt(s.sky.material),
             grade,
-            reserved: [0.0; 19],
+            sun_fog: s.fog.sun.as_ref().map_or([0.0; 4], |f| with(f.color, f.power)),
+            reserved: [0.0; 15],
         });
     }
     for o in &j.openings {

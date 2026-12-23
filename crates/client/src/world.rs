@@ -392,6 +392,7 @@ fn space_row(s: &format::Space, bounds: &[f32; 6]) -> ZoneRow {
     let mut row = ZoneRow {
         box_min: [a, b, c, 0.0],
         box_max: [d, e, f, 0.0],
+        sun_fog: s.sun_fog,
         ..Default::default()
     };
     bytemuck::bytes_of_mut(&mut row)[..FIXED].copy_from_slice(&bytemuck::bytes_of(s)[..FIXED]);
@@ -798,7 +799,14 @@ impl World {
         let facts = self.kinds.iter().map(|k| &k.facts);
         let rows = facts.filter_map(|f| Some(space_row(f.spaces.first()?, &f.head.bounds)));
         let mut sum = [0.0f32; size_of::<ZoneRow>() / 4];
-        for row in rows {
+        let mut warm = 0.0;
+        for mut row in rows {
+            // A zone whose haze has one colour has it towards the sun too, and no say in the power.
+            if row.sun_fog[3] > 0.0 {
+                warm += 1.0;
+            } else {
+                row.sun_fog[..3].copy_from_slice(&row.fog[..3]);
+            }
             for (to, from) in sum.iter_mut().zip(bytemuck::cast_slice::<_, f32>(&[row])) {
                 *to += from / self.kinds.len() as f32;
             }
@@ -808,6 +816,7 @@ impl World {
         let sun = glam::Vec3::new(x, y, z).normalize_or(glam::Vec3::Y);
         row.sun_dir = sun.extend(w).into();
         row.amb_down[3] = 0.0;
+        row.sun_fog[3] *= self.kinds.len() as f32 / f32::max(warm, 1.0);
         for k in [0, 2] {
             row.box_max[k] = side * CELL_METRES * 0.5;
             row.box_min[k] = -row.box_max[k];
