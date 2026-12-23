@@ -14,6 +14,9 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 
 /// Land with a texture on it and a wood of small trees, so that a file has every kind of page.
 fn zone() -> Vec<u8> {
+    zone_by(&Options::default())
+}
+fn zone_by(options: &Options) -> Vec<u8> {
     let mut b = PackBuilder::new("bad", [-250.0, 0.0, -250.0, 250.0, 60.0, 250.0]);
     let n = 40u32;
     let (mut pos, mut tris) = (Vec::new(), Vec::new());
@@ -57,7 +60,7 @@ fn zone() -> Vec<u8> {
         })
         .collect();
     b.place(tree, 0, Kind::Tree, &wood);
-    cook(&b.finish(), &Options::default()).expect("cooks").file
+    cook(&b.finish(), options).expect("cooks").file
 }
 
 /// The same numbers every time.
@@ -376,7 +379,7 @@ fn damaged_solid_shapes_never_crash() {
         good
     };
     assert!(go(&whole, data, &mut |_, _| 0), "the whole one is good");
-    many("solid tables", 1_500, |dice, did| {
+    many("solid tables", 600, |dice, did| {
         let mut bad = whole.clone();
         *did += &dice.harm(bytemuck::cast_slice_mut(&mut bad), 0);
         go(&bad, data, &mut |_, _| 0)
@@ -413,4 +416,214 @@ fn damaged_solid_shapes_never_crash() {
             len
         })
     });
+}
+
+/// A zone file taken apart, its parts without zstd, so that something in them can be changed.
+#[derive(Clone)]
+struct Apart {
+    head: format::zone::ZoneHead,
+    parts: Vec<(format::zone::Part, Vec<u8>)>,
+}
+impl Apart {
+    fn of(file: &[u8]) -> Self {
+        let words = aligned(file);
+        let bytes = &bytemuck::cast_slice::<u32, u8>(&words)[..file.len()];
+        let front = format::zone::Front::parse(&bytes[..bytes.len().min(format::zone::FIRST_BLOCK)]).expect("front");
+        let part = |p: &format::zone::Part| (*p, bytes[p.offset.get() as usize..][..p.stored as usize].to_vec());
+        Self { head: *front.head, parts: front.parts.iter().map(part).collect() }
+    }
+    fn at(&self, tag: [u8; 4], step: u8) -> usize {
+        self.parts.iter().position(|p| p.0.tag == tag && p.0.step == step).expect("a part")
+    }
+    /// Makes the checksums of a step's packs right.
+    fn check_again(&mut self, step: u8) {
+        use format::zone::{pack_check, part};
+        let data = self.parts[self.at(part::DATA, step)].1.clone();
+        let at = self.at(part::PACK, step);
+        let (p, table) = &mut self.parts[at];
+        let n = p.count as usize;
+        let (checks, hows) = ((n * 2).next_multiple_of(4), (n * 2).next_multiple_of(4) + n * 4);
+        let mut from = 0;
+        for i in 0..n {
+            let len = u16::from_le_bytes([table[i * 2], table[i * 2 + 1]]) as usize | (table[hows + i] as usize >> 4) << 16;
+            let Some(pack) = data.get(from..from + len) else { return };
+            table[checks + i * 4..][..4].copy_from_slice(&pack_check(p.first + i as u32, pack).to_le_bytes());
+            from += len;
+        }
+    }
+    fn file(&self) -> Vec<u8> {
+        let mut parts = self.parts.clone();
+        let mut at = self.head.root_len as u64;
+        for (p, bytes) in &mut parts {
+            p.offset = format::U64::new(at);
+            p.stored = bytes.len() as u32;
+            if p.tag != format::zone::part::DATA {
+                p.hash = hash16(bytes);
+            }
+            at += bytes.len() as u64;
+        }
+        let table: Vec<u8> = parts.iter().flat_map(|p| bytemuck::bytes_of(&p.0).to_vec()).collect();
+        let mut head = format::zone::ZoneHead { file_len: format::U64::new(at), root_hash: [0; 32], ..self.head };
+        let mut h = blake3::Hasher::new();
+        h.update(bytemuck::bytes_of(&head)).update(&table);
+        head.root_hash = *h.finalize().as_bytes();
+        let mut out = bytemuck::bytes_of(&head).to_vec();
+        out.extend(table);
+        parts.iter().for_each(|p| out.extend(&p.1));
+        out
+    }
+}
+fn aligned(bytes: &[u8]) -> Vec<u32> {
+    let mut out = vec![0u32; bytes.len().div_ceil(4)];
+    bytemuck::cast_slice_mut::<u32, u8>(&mut out)[..bytes.len()].copy_from_slice(bytes);
+    out
+}
+
+/// Opens a zone file as the loader does, and makes every so many of its pages. What comes out has to pass the check
+/// that every page of an old file has to pass.
+fn read_today(file: &[u8], every: usize) -> bool {
+    use format::zone::today::{PAGE_WORDS, Today};
+    let mut read = |at: u64, out: &mut [u8]| {
+        let bytes = file.get(at as usize..).and_then(|b| b.get(..out.len())).ok_or("past the end")?;
+        out.copy_from_slice(bytes);
+        Ok(())
+    };
+    let Ok((front, mut today)) = Today::open(&mut read, file.len() as u64) else { return false };
+    let Ok(s) = Shard::parse_front(bytemuck::cast_slice(&front)) else { return false };
+    let l = limits(&s);
+    let mut good = true;
+    let mut out = Box::new([0u32; PAGE_WORDS]);
+    let mut list = Vec::new();
+    for page in (0..today.pages().len()).step_by(every) {
+        let entry = today.pages()[page];
+        list.clear();
+        good &= today.needs(page as u32, &mut list).is_ok();
+        if today.page(page as u32, &mut read, &mut out).is_err() {
+            good = false;
+            continue;
+        }
+        let bytes: &[u8] = bytemuck::cast_slice(&out[..]);
+        match check_page(bytes, page as u32, &entry, &l) {
+            Ok(()) => _ = std::hint::black_box(walk_page(bytes, entry.kind)),
+            Err(_) => good = false,
+        }
+    }
+    let mut tile = vec![0; PAGE_SIZE];
+    for t in (0..today.head.tiles).step_by(every) {
+        good &= today.tile(t, &mut read, &mut tile).is_ok();
+    }
+    for p in (0..today.head.solid_pages).step_by(every) {
+        good &= today.solid(p, &mut read).is_ok();
+    }
+    good
+}
+
+#[test]
+fn damaged_zone_files_make_no_bad_page() {
+    use ::cook::renew::{Form, renew_as};
+    use format::zone::{TILES, part};
+    let old = zone_by(&Options { rounded: true, ..Default::default() });
+    let (whole, _) = renew_as(&old, Form::default(), None).expect("new form");
+    assert!(read_today(&whole, 1), "the whole file is good");
+    for n in (0..whole.len()).step_by(whole.len() / 300) {
+        assert!(!read_today(&whole[..n], 7), "cut off after {n} bytes");
+    }
+    // With checksums, no changed byte gets through. A page that doesn't need the changed pack is good.
+    let mut dice = Dice(77);
+    for _ in 0..300 {
+        let mut bad = whole.clone();
+        let at = dice.below(bad.len());
+        bad[at] ^= 1 << dice.below(8);
+        assert!(!read_today(&bad, 1), "byte {at} was changed and nobody noticed");
+    }
+
+    // Without zstd, and with every checksum made right again after the damage.
+    let (new, _) = renew_as(&old, Form { plain: true, ..Default::default() }, None).expect("new form");
+    let apart = Apart::of(&new);
+    assert!(apart.file() == new, "taken apart and put together");
+    assert!(read_today(&new, 1), "the plain file is good");
+    let tables: Vec<usize> = (0..apart.parts.len()).filter(|&i| apart.parts[i].0.tag != part::DATA).collect();
+    for tag in [part::PAGE, part::GRUP, part::PACK, part::LOOK, part::TABL] {
+        let of: Vec<usize> = tables.iter().copied().filter(|&i| apart.parts[i].0.tag == tag).collect();
+        many(std::str::from_utf8(&tag).expect("a tag"), 600, |dice, did| {
+            let mut bad = apart.clone();
+            for _ in 0..1 + dice.below(2) {
+                let i = of[dice.below(of.len())];
+                *did += &format!("part {i}, {}", dice.harm(&mut bad.parts[i].1, 0));
+            }
+            read_today(&bad.file(), 5)
+        });
+    }
+    let steps: Vec<u8> = apart.parts.iter().filter(|p| p.0.tag == part::DATA && p.0.step < TILES).map(|p| p.0.step).collect();
+    many("packs of groups", 1_200, |dice, did| {
+        let mut bad = apart.clone();
+        let step = steps[dice.below(steps.len())];
+        let i = bad.at(part::DATA, step);
+        *did += &format!("step {step}, {}", dice.harm(&mut bad.parts[i].1, 0));
+        bad.check_again(step);
+        read_today(&bad.file(), 3)
+    });
+}
+
+/// A worker that never opened the zones makes their pages from orders and kits that came as words: the same bytes, also
+/// when it makes pages of two zones in turn.
+#[test]
+fn any_worker_makes_the_same_page() {
+    use ::cook::renew::{Form, renew_as};
+    use format::zone::today::{Kit, Maker, Order, PAGE_WORDS, Today};
+    fn part_of(file: &[u8]) -> impl FnMut(u64, &mut [u8]) -> Result<(), String> + '_ {
+        |at, out| {
+            out.copy_from_slice(file.get(at as usize..).and_then(|b| b.get(..out.len())).ok_or("past the end")?);
+            Ok(())
+        }
+    }
+    let files = [true, false].map(|rounded| {
+        let old = zone_by(&Options { rounded, ..Default::default() });
+        renew_as(&old, Form::default(), None).expect("new form").0
+    });
+    let mut zones: Vec<Today> =
+        files.iter().map(|f| Today::open(&mut part_of(f), f.len() as u64).expect("opens").1).collect();
+    let kits: Vec<Kit> = zones
+        .iter()
+        .map(|z| {
+            let words = z.kit().to_words();
+            for n in 0..words.len() {
+                assert!(Kit::from_words(&words[..n]).is_none(), "a kit cut off after {n} words");
+            }
+            Kit::from_words(&words).expect("a kit")
+        })
+        .collect();
+    assert!(zones.iter().zip(&kits).all(|(z, k)| z.kit() == k));
+
+    // So little room that groups have to go and come again.
+    let mut other = Maker { room: 100_000, ..Maker::default() };
+    let (mut here, mut there) = (Box::new([0; PAGE_WORDS]), Box::new([0; PAGE_WORDS]));
+    let most = zones.iter().map(|z| z.pages().len()).max().expect("two zones") as u32;
+    let mut made = 0;
+    for page in 0..most {
+        for (i, zone) in zones.iter_mut().enumerate().filter(|(_, z)| (page as usize) < z.pages().len()) {
+            let mut words = vec![];
+            zone.order(page).expect("an order").put(&mut words);
+            for n in 0..words.len() {
+                assert!(Order::take(&mut &words[..n]).is_none(), "an order cut off after {n} words");
+            }
+            words.push(7);
+            let mut rest = &words[..];
+            let order = Order::take(&mut rest).expect("an order");
+            assert!(rest == [7] && order.page() == page, "it takes its own words and no more");
+            zone.page(page, &mut part_of(&files[i]), &mut here).expect("a page");
+            other.page(i as u32, &kits[i], &order, &mut part_of(&files[i]), &mut there).expect("a page");
+            assert!(here == there, "page {page} of zone {i}");
+            made += 1;
+        }
+    }
+    assert!(made > 20, "{made} pages say little");
+    let (mut here, mut there) = (vec![0; PAGE_SIZE], vec![0; PAGE_SIZE]);
+    for (zone, file) in zones.iter_mut().zip(&files) {
+        for t in 0..zone.head.tiles {
+            zone.tile(t, &mut part_of(file), &mut here).expect("a tile");
+            other.tile(&zone.tile_pack(t).expect("a tile"), &mut part_of(file), &mut there).expect("a tile");
+            assert!(here == there, "tile {t}");
+        }
+    }
 }

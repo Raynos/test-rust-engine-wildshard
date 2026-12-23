@@ -160,6 +160,14 @@ fn canonical(t: Tri) -> Option<Tri> {
 
 impl Prover {
     pub fn new(file: &[u8]) -> Result<Self, String> {
+        Self::open(file, true)
+    }
+    /// For pages made from a zone file. They hold the same light in other shares of colour, sun and sky, so at
+    /// weight 0 only places have to be the same. `back::ends_meet` measures the light.
+    pub fn of_made(file: &[u8]) -> Result<Self, String> {
+        Self::open(file, false)
+    }
+    fn open(file: &[u8], looks: bool) -> Result<Self, String> {
         let s = Shard::parse(file).map_err(|e| e.to_string())?;
         let bytes = s.decode_all_pages().map_err(|e| e.to_string())?;
         let groups: Vec<Group> = s.tables.groups.iter().copied().collect();
@@ -256,15 +264,15 @@ impl Prover {
             stats: Stats::default(),
             whole: vec![],
         };
-        p.check_ends()?;
+        p.check_ends(looks)?;
         p.check_strays()?;
         p.stats = Stats::default();
         Ok(p)
     }
 
     /// At weight 0 every group must be its coarser form exactly: the same triangles with
-    /// the same places, colours, normals and light.
-    fn check_ends(&self) -> Result<(), String> {
+    /// the same places, colours, normals and light. Without `looks` only places count.
+    fn check_ends(&self, looks: bool) -> Result<(), String> {
         for tree in &self.trees {
             type Full = [(Corner, [u32; 2]); 3];
             let mut ends: FxHashMap<u32, (Vec<Full>, Vec<Full>)> = FxHashMap::default();
@@ -302,7 +310,7 @@ impl Prover {
                 // In the far record a triangle may have lost its way of shading.
                 let strip = |v: &mut Vec<Full>| {
                     for p in v.iter_mut().flatten() {
-                        p.1[1] &= 0xffff_0000;
+                        p.1 = if looks { [p.1[0], p.1[1] & 0xffff_0000] } else { [0; 2] };
                     }
                     v.sort_unstable();
                 };

@@ -6,7 +6,7 @@ use crate::types::*;
 use crate::{BAKED, MAX_CLUSTER_POINTS, MAX_CLUSTER_TRIANGLES, NONE};
 
 /// What page contents may refer to.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct PageLimits {
     pub groups: u32,
     pub materials: u32,

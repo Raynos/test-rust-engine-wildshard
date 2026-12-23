@@ -85,7 +85,7 @@ impl Default for Options {
 }
 
 /// A group as the cook sees it. Its number is its place in `Dag::groups`.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct GroupOut {
     pub clusters: Vec<Cluster>,
     /// What each point of each cluster becomes in the coarser form.
@@ -116,7 +116,7 @@ pub fn tier_of(error: f32) -> u8 {
     (0..11).find(|&t| error <= tier_error(t + 1)).unwrap_or(11)
 }
 
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 pub struct Dag {
     pub grid: Grid,
     pub groups: Vec<GroupOut>,
