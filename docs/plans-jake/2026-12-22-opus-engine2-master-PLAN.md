@@ -799,6 +799,36 @@ Nothing is open. All settled on 2026-12-22:
 
 Newest first. Each line says what the plan said, what happened, and what replaced it.
 
+- **2026-12-22, a release is judged by counting jumps in films.** Jake: "The trees jump and some
+  of the pop in or transition is super fucking whack". `flight film` flies the same path with two
+  builds over the same zone files and finds every change in one picture; `ten-zones` does it past
+  all ten zones at two heights. The engine that is online jumps 5 times in 9.3 s in Pine Hollow.
+- **2026-12-22, trees jump when their batch parts from the land.** The first cure let a copy slide
+  from the land's form to its own. A replay counted 64 of 474 batches with a step before and 6
+  after, yet the film still shows the same pine jumping: its cone probably stays in the land and
+  its twigs have no form to slide from. Not released. A cure now has to pass a test with the real
+  pine on the real card first, then every kind of copy in all ten zones.
+- **2026-12-22, everything that can jump gets a fade and a count:** textures, painted look to live
+  shader, near pages and skies. In a second build, not flown yet.
+- **2026-12-22, a stand-in was lit as if it stood in the shade of what it stands in for.** So dark
+  rocks and trees show when the full shape leaves: 13,441 pairs of copies in Pine Hollow, 2,044 in
+  Nalati. The cure is in the cook and costs nothing; every zone needs one more cook for it.
+- **2026-12-22, the painted look and the live shader differ in colour** in Nalati and Pine Hollow.
+  It gets measured for all ten zones; the goal is under 6 of 255 where they change over. Phones
+  hold live shaders to at least 80 m instead of 40.
+- **2026-12-22, a request that never got an answer held a phone for 30 s.** The loader waits that
+  long before it asks again. It becomes 5, 10, 20, 30 s, going on where it stopped.
+- **2026-12-22, the loader keeps every downloaded piece in memory,** about 240 MB. The cure is
+  written and waits for its browser test. On an iPhone-like start the graphics process also grows
+  by about 600 MB while shaders compile and the first full pictures are drawn. Filling the pools
+  isn't the cause; which of the two it is gets measured.
+- **2026-12-22, "Fly early" waits for a view worth seeing.** With only the simple form of each zone
+  the trees were green boxes and the path was missing. New rule: all ten kinds in simple form, and
+  the view from the start no coarser than a few pixels, textures included.
+- **2026-12-22, engine and page files are named by their content,** so that an update can't pair a
+  new page with an old engine. Built and tested, goes out with the next release.
+- **2026-12-22, two surfaces in one plane are found by the build.** Driftwood had 162 m2 of floor
+  exactly on the land. `wshard compare` lists such places now.
 - **2026-12-22, the new file form isn't proven after all.** It stores a shader's extra numbers in
   1,023 steps over each group's range, so dim lamp light beside a flame is rounded away, and the
   comparison allowed errors in proportion to that range. The comparison becomes absolute, wide
