@@ -522,7 +522,7 @@ impl Renderer {
         let row = [
             counting as u32
                 | (view.holes.is_some() as u32) << 1
-                | ((view.names || view.surfaces) as u32) << 2
+                | ((view.names || view.surfaces || view.suns) as u32) << 2
                 | (view.show_missing as u32) << 3,
             if counting { number } else { 0 },
             self.counter,
@@ -782,7 +782,10 @@ impl Renderer {
         // Each covers so much of those before it that in the end all have their share.
         let draw_skies = || {
             // After everything solid. A picture of names has numbers for colours, so nobody is in it.
-            let heroes = || self.heroes.iter().flatten().filter(|_| !view.names && !view.surfaces);
+            let heroes = || {
+                let shown = !view.names && !view.surfaces && !view.suns;
+                self.heroes.iter().flatten().filter(move |_| shown)
+            };
             for hero in heroes() {
                 hero.draw(&main, &self.pools);
             }

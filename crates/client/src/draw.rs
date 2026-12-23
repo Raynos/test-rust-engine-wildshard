@@ -271,6 +271,8 @@ struct App {
     names: bool,
     /// `View::surfaces`, and how far off zones' own shaders draw at most, whatever the address says.
     surfaces: bool,
+    suns: bool,
+    shade: u32,
     live: Option<f32>,
     /// Colours that a zone's own shader lacks: `View::show_missing` and `View::lose_near`.
     show_missing: bool,
@@ -353,6 +355,8 @@ impl App {
             self.show_hidden = mode >> 13 & 1 != 0;
             self.names = mode >> 14 & 1 != 0;
             self.surfaces = mode >> 25 & 1 != 0;
+            self.shade = mode >> 26 & 31;
+            self.suns = mode >> 31 != 0;
             self.live = n("live").filter(|&m| m > 0.0).map(|m| m as f32);
             self.show_missing = mode >> 23 & 1 != 0;
             self.lose_near = mode >> 24 & 1 != 0;
@@ -922,6 +926,8 @@ impl App {
             crowns: self.crowns,
             names: self.names,
             surfaces: self.surfaces,
+            suns: self.suns,
+            shade: self.shade,
             show_missing: self.show_missing,
             lose_near: self.lose_near,
             detail_from,
@@ -1604,6 +1610,8 @@ async fn run(
         show_hidden: false,
         names: false,
         surfaces: false,
+        suns: false,
+        shade: 0,
         live: None,
         show_missing: false,
         lose_near: false,
