@@ -2,6 +2,7 @@
 const CELLS_AT = 12296u;     // after the 8 baked lists and the bits of 12,288 materials
 const CELL_WORDS = 16u;
 const MODELS_AT = 135176u;   // after 7,680 cells
+const SHAPES_FROM = 921608u; // after 98,304 models
 struct Cell {
   instance: u32, spaces: u32,
   materials: u32,    // 0xffffffff: it has no seat, and is drawn with the baked look
@@ -12,6 +13,7 @@ struct Cell {
   open: u32,         // 1 while the zone shows more than its far shape
   late: u32,         // not 0: models with so many parts or later ones had no room until `came`
   came: f32,
+  shapes: u32,       // where the parts of its kind start: `ws_part_error`
 }
 
 fn ws_cell_row(row: u32) -> Cell {
@@ -20,5 +22,13 @@ fn ws_cell_row(row: u32) -> Cell {
               ws_tables[at + 4u], ws_tables[at + 5u], ws_tables[at + 6u], ws_tables[at + 7u],
               ws_tables[at + 8u], vec2i(vec2u(ws_tables[at + 9u], ws_tables[at + 10u])),
               ws_tables[at + 11u], ws_tables[at + 12u], ws_tables[at + 13u],
-              bitcast<f32>(ws_tables[at + 14u]));
+              bitcast<f32>(ws_tables[at + 14u]), ws_tables[at + 15u]);
+}
+// Of a part of a kind, counted over all of its models: metres of error, and the ball round it.
+fn ws_part_error(cell: Cell, part: u32) -> f32 {
+  return bitcast<f32>(ws_tables[SHAPES_FROM + (cell.shapes + part) * 5u + 4u]);
+}
+fn ws_part_sphere(cell: Cell, part: u32) -> vec4f {
+  let at = SHAPES_FROM + (cell.shapes + part) * 5u;
+  return bitcast<vec4f>(vec4u(ws_tables[at], ws_tables[at + 1u], ws_tables[at + 2u], ws_tables[at + 3u]));
 }

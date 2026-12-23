@@ -400,7 +400,8 @@ still downloaded ahead at full speed, seen or not.
 | Materials, live values; spaces *(0)* | 8,192, 680; 4,096 | 136, 1; 4 |
 | Models *(3)*, lamps | 65,536, 8,192 | 3,523, 550 |
 | Words about textures; final colours | 131,072; 16 tables | 9,148; 1 |
-| Movers' poses, parts of models | as today, by cell in reach | |
+| Shapes of models' parts *(3)* | 98,304 | 9,334 |
+| Movers' poses; which parts are on | by cell in reach: `rooms.rs` | |
 | *2:* plants' fields, shapes, pages | 128, 2,048, 128 | 9, 108, 10 |
 | *2:* blocks of field maps | 767 | **256, too many** (191 a zone) |
 | *4:* own pipelines with a draw list; *2:* skies | 80; 12 | 20; 1 |

@@ -15,7 +15,7 @@ use gpu::renderer::{DrawList, Renderer};
 use gpu::rows::{
     CELL_METRES, CellRow, EntryRow, FIELD_BLOCK_ROWS, FIELD_BLOCK_WORDS, FIELD_BLOCKS_AT,
     FIELD_MAPS, FIELD_ROWS, FieldJob, InstanceRow, LampRow, Looks, MaterialRow, ModelRow, NONE,
-    PAGE_BYTES, PageUse, PartRow, PlacedRow, PlantShapeRow, SKIES, SkyView, TILE_BYTES, ZoneRow,
+    PAGE_BYTES, PageUse, PlacedRow, PlantShapeRow, SKIES, SkyView, TILE_BYTES, ZoneRow,
 };
 use gpu::scheduler::{Handle, State};
 use gpu::timers::GpuSample;
@@ -63,7 +63,7 @@ const TICKETS: usize = 1024;
 /// Entries this close together are sent in one go.
 const GAP: u32 = 16;
 /// Bytes for zones that get a room, in one picture. The rest waits for the next.
-const ROOM_BYTES: u32 = 1 << 20;
+const ROOM_BYTES: u32 = 1 << 18;
 /// Movers up to so many zones away get a new pose in every frame, others in one of so many.
 const NEAR_CELLS: i32 = 3;
 const FAR_TURNS: usize = 16;
@@ -1703,10 +1703,8 @@ impl World {
                 Some(from) if !self.still => (from + 1, self.time),
                 _ => (0, 0.0),
             };
+            // Nobody has to write its parts: `PartRow`.
             r.pools.write_cells(place, &[self.cell_row(i)]);
-            let rows: &[PartRow] = &self.facts_of(i).parts;
-            let rows = &rows[..room.parts.len as usize];
-            r.pools.write_parts(room.parts.first, rows);
             if !grew {
                 self.pose_movers(r, i, room);
             }

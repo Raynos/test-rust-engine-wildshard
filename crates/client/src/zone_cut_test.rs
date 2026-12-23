@@ -8,7 +8,7 @@ use crate::links::kid_words;
 use bytemuck::Zeroable;
 use format::read::Split;
 use format::{Cluster, Group, Model};
-use gpu::rows::{CellRow, FrameRow, InstanceRow, TABLE_CELLS, TABLE_MODELS};
+use gpu::rows::{CellRow, FrameRow, InstanceRow, PartRow, TABLE_CELLS, TABLE_MODELS, TABLE_SHAPES};
 use std::collections::BTreeMap;
 use wgpu::util::DeviceExt as _;
 
@@ -17,6 +17,8 @@ const REACH: f32 = 400.0;
 const FRAME: u32 = 7;
 /// Rows in use by zones before this one.
 const FIRST_PART: u32 = 37;
+/// And of its kind.
+const FIRST_SHAPE: u32 = 11;
 const FIRST_MODEL: u32 = 5;
 const FIRST_COPY: u32 = 3;
 const CARRIER: u32 = 1;
@@ -98,8 +100,9 @@ fn every_model_of_a_zone_is_cut_by_its_own_groups() {
     // Models that are seen from furthest away get the first parts, whatever their numbers.
     let far = [0.0, 1.0, 3.0, 2.0];
     let errors = tables.groups.iter().map(|g| far[g.model as usize]);
-    let (models, mut parts, first_part, _) = models(&tables, &errors.collect::<Vec<_>>());
+    let (models, shapes, first_part, _) = models(&tables, &errors.collect::<Vec<_>>());
 
+    let mut parts = vec![PartRow::default(); shapes.len()];
     // A page for every group: a cluster that nothing replaces, and one for each finer group.
     let mut pages = vec![0u32; (own + 1) * PAGE];
     for (&(m, step), &group) in &number {
@@ -167,16 +170,19 @@ fn every_model_of_a_zone_is_cut_by_its_own_groups() {
         }
     }
 
-    let mut words = vec![0u32; TABLE_MODELS as usize + 64 * 8];
+    let mut words = vec![0u32; TABLE_SHAPES as usize + (FIRST_SHAPE as usize + 64) * 5];
     let cell = CellRow {
         models: FIRST_MODEL,
         parts: FIRST_PART,
+        shapes: FIRST_SHAPE,
         part_count: parts.len() as u32,
         ..Default::default()
     };
     words[TABLE_CELLS as usize..][..16].copy_from_slice(cast_slice(&[cell]));
     let first = (TABLE_MODELS + FIRST_MODEL * 8) as usize;
     words[first..first + models.len() * 8].copy_from_slice(cast_slice(&models));
+    let first = TABLE_SHAPES as usize + FIRST_SHAPE as usize * 5;
+    words[first..first + shapes.len() * 5].copy_from_slice(cast_slice(&shapes));
     let mut rows = vec![PartRow::default(); FIRST_PART as usize];
     rows.extend(parts);
 
@@ -256,8 +262,8 @@ fn on_the_card(
     let pages_there = store(cast_slice(pages));
     let (tables, parts) = (store(cast_slice(tables)), store(cast_slice(parts)));
     let (copies, done) = (store(cast_slice(spots)), store(cast_slice(&done)));
-    let group = |pipeline: &wgpu::ComputePipeline, own: [&wgpu::Buffer; 7]| {
-        let own = own.into_iter().zip(3..);
+    let group = |pipeline: &wgpu::ComputePipeline, own: &[&wgpu::Buffer]| {
+        let own = own.iter().copied().zip(3..);
         let all = [(&frame, 0), (&pages_there, 1)].into_iter().chain(own);
         let entries = all.map(|(b, binding)| wgpu::BindGroupEntry {
             binding,
@@ -269,15 +275,7 @@ fn on_the_card(
             entries: &entries.collect::<Vec<_>>(),
         })
     };
-    let first = [
-        &copies,
-        &tables,
-        &parts,
-        &chores,
-        &instances,
-        &chores_next,
-        &done,
-    ];
+    let first = [&copies, &tables, &chores, &instances, &chores_next, &done];
     let then = [
         &chores,
         &tables,
@@ -287,7 +285,7 @@ fn on_the_card(
         &next,
         &chores_next,
     ];
-    let (first, then) = (group(&place, first), group(&choose, then));
+    let (first, then) = (group(&place, &first), group(&choose, &then));
     // What hides others: nothing, and `soft.w` is 0, so nobody asks.
     let nothing = device.create_texture(&wgpu::TextureDescriptor {
         label: None,
