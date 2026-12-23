@@ -41,7 +41,7 @@ test("one magenta pixel is a hole; pink and purple are not", () => {
   assert.deepEqual(findHoles(p), { pixels: 1, box: [20, 30, 20, 30] });
   assert.equal(findHoles(wavy).pixels, 0);
   p.rgba.set([0, 255, 255, 255], (31 * p.width + 21) * 4);
-  assert.deepEqual([findHoles(p).pixels, findHoles(p, isBack)], [1, { pixels: 1, box: [21, 31, 21, 31] }], "the inside of rock is counted apart");
+  assert.deepEqual([findHoles(p).pixels, findHoles(p, isBack)], [1, { pixels: 1, box: [21, 31, 21, 31] }], "what has no colours is counted apart");
   p.rgba.set([255, 0, 0, 255], (31 * p.width + 21) * 4);
 });
 test("a slit thinner than a pixel is seen by its tint; broad pink things aren't slits", () => {

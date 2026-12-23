@@ -15,8 +15,8 @@ import type { Delivery } from "./stepper.ts";
 
 /** Pictures kept before and after each part, because the finder can't judge the first and last few. */
 const ROUND = 6;
-interface Shot { t: number; pose: Pose; stream: Record<string, unknown>; /** Magenta in the picture as it was copied; missing where nobody looked. */ holes?: Holes; /** Slits thinner than a pixel; missing in older films. */ slits?: Holes; /** Back sides of closed rock; missing in older films. */ backs?: Holes }
-interface Part { name: string; first: number; pictures: number; file: string; width: number; height: number; /** Magenta pixels in its last view with the land left out on purpose. None: then holes can't be seen in this film. */ control?: number; /** Pixels of back sides in the same view with some groups of the land left out on purpose. None: the page has no such test, or it is broken. */ bared?: number }
+interface Shot { t: number; pose: Pose; stream: Record<string, unknown>; /** Magenta in the picture as it was copied; missing where nobody looked. */ holes?: Holes; /** Slits thinner than a pixel; missing in older films. */ slits?: Holes; /** Surfaces drawn without their colours; missing in older films. */ backs?: Holes }
+interface Part { name: string; first: number; pictures: number; file: string; width: number; height: number; /** Magenta pixels in its last view with the land left out on purpose. None: then holes can't be seen in this film. */ control?: number; /** Pixels marked in the same view with some near pages left out on purpose. None: the page has no such test, or it is broken. */ bared?: number }
 export interface Filmed { url: string; build: string; scenario: string; size: string; perSecond: number; /** Frames a second that the engine drew; missing in films where it was perSecond. */ frames?: number; delivery: Delivery | null; seconds: number; load: [number, number]; said: string; shots: Shot[]; parts: Part[] }
 
 /** Half as wide and high, each pixel the mean of four, without the fourth byte. */
@@ -34,12 +34,13 @@ export function toldHoles(film: Pick<Filmed, "parts" | "shots">): { ok: boolean;
   const holes = toldEmpty(film), backs = toldBacks(film);
   return { ok: holes.ok && backs.ok, text: `${holes.text}; ${backs.text}` };
 }
-/** Where a piece of closed rock is missing one sees its inside, and no magenta. */
+/** Near the eye a zone's own shader draws, and needs a near page with the zone's colours. Without one the surface is
+ *  there but nearly black: no hole, and no magenta. The page marks such places in cyan. */
 function toldBacks({ parts, shots }: Pick<Filmed, "parts" | "shots">): { ok: boolean; text: string } {
   const looked = shots.filter((s) => s?.backs), bad = looked.filter((s) => s.backs!.pixels), blind = parts.filter((p) => !p.bared).map((p) => p.name);
-  if (bad.length) return { ok: false, text: `ROCK OPEN, its inside to be seen, in ${bad.length} of ${looked.length} pictures: ${bad.slice(0, 12).map((s) => `${s.t.toFixed(2)} s ${s.backs!.pixels} pixels at ${s.backs!.box!.join(",")}`).join("; ")}` };
-  if (blind.length || parts.some((p) => Array.from({ length: p.pictures }, (_, i) => shots[p.first + i]).some((x) => !x?.backs))) return { ok: false, text: `the inside of rock: NOT CHECKED${blind.length < parts.length && blind.length ? `, a piece left out on purpose was not seen in ${blind.join("; ")}` : ""}` };
-  return { ok: true, text: `rock closed in ${looked.length} pictures (a piece left out on purpose was seen)` };
+  if (bad.length) return { ok: false, text: `WITHOUT THEIR COLOURS: surfaces in ${bad.length} of ${looked.length} pictures: ${bad.slice(0, 12).map((s) => `${s.t.toFixed(2)} s ${s.backs!.pixels} pixels at ${s.backs!.box!.join(",")}`).join("; ")}` };
+  if (blind.length || parts.some((p) => Array.from({ length: p.pictures }, (_, i) => shots[p.first + i]).some((x) => !x?.backs))) return { ok: false, text: `surfaces without their colours: NOT CHECKED${blind.length < parts.length && blind.length ? `, one made on purpose was not seen in ${blind.join("; ")}` : ""}` };
+  return { ok: true, text: `every surface with its colours in ${looked.length} pictures (one without, made on purpose, was seen)` };
 }
 function toldEmpty({ parts, shots }: Pick<Filmed, "parts" | "shots">): { ok: boolean; text: string } {
   const blind = parts.filter((p) => !p.control).map((p) => p.name), looked = shots.filter((s) => s?.holes), bad = looked.filter((s) => s.holes!.pixels);
@@ -99,7 +100,7 @@ export async function flyFilm(page: Page, o: { scenario: Scenario; legs: Leg[]; 
       if (mine.length) {
         const picture = await page.steps.step(1000 / o.perSecond / every, true, part), small = part === 1 ? half(picture) : bare(picture);
         holes = findHoles(picture); slits = findSlits(picture); backs = findHoles(picture, isBack);
-        if (backs.pixels && !shots.some((s) => s?.backs?.pixels)) writeFileSync(join(o.folder, "first-open-rock.png"), encodePng(picture));
+        if (backs.pixels && !shots.some((s) => s?.backs?.pixels)) writeFileSync(join(o.folder, "first-without-colours.png"), encodePng(picture));
         if (holes.pixels && !shots.some((s) => s?.holes?.pixels)) writeFileSync(join(o.folder, "first-hole.png"), encodePng(picture));
         await film.add(picture);
         for (const f of mine) writeSync(f, small);

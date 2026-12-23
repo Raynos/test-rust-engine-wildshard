@@ -85,7 +85,7 @@ export function compare(a: Picture, b: Picture): Difference {
 /** Pure magenta, with a little room for the display's colour conversion. */
 export const isHole = (r: number, g: number, b: number) => r >= 245 && g <= 20 && b >= 245;
 
-/** Pure cyan: the back side of closed rock, in pages whose testMode knows `backs`. One sees it where a piece is missing. */
+/** Pure cyan: a surface drawn without its colours, in pages whose testMode knows `backs`. */
 export const isBack = (r: number, g: number, b: number) => r <= 20 && g >= 245 && b >= 245;
 
 export interface Holes { pixels: number; box: [number, number, number, number] | null }
