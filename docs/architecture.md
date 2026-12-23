@@ -414,7 +414,7 @@ between 9 and 1,000 kinds, or between 33 x 33 and 81 x 81 cells.
 | Errors, warnings, waiting calls | page | 10,000 in: 8 kept |
 | Lists by kind, costs, sweeps of cells | streamer | deep bytes, visits: same |
 | Who sits | streamer | sharp turn at 500 m/s; four heavy at a corner |
-| Whole files, disk, cache, Blobs | loaders | never over 1 GB (250 MB later), or if refused |
+| Whole files, disk, cache, Blobs | loaders | never over 1 GB, or if refused |
 | Fronts, links, handles, scratch, segments | loaders | two tours: same bytes |
 | Late answers without a limit | loaders | under way: 8 MB a loader |
 | World file read five times and kept | loaders | one request; bytes kept |
