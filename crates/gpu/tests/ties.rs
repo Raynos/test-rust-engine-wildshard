@@ -97,6 +97,27 @@ fn ties(pages: &[u32], seeds: &[f32], placed: &[(u32, u32)]) -> Option<BTreeMap<
         layout: &pipeline.get_bind_group_layout(0),
         entries: &entries,
     });
+    // Nothing is hidden in this frame, but the step wants to have what would tell.
+    let cover = device.create_texture(&wgpu::TextureDescriptor {
+        label: None,
+        size: Default::default(),
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::R32Float,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING,
+        view_formats: &[],
+        texture_binding_view_dimension: None,
+    });
+    let cover = cover.create_view(&Default::default());
+    let hidden = device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: None,
+        layout: &pipeline.get_bind_group_layout(1),
+        entries: &[wgpu::BindGroupEntry {
+            binding: 0,
+            resource: wgpu::BindingResource::TextureView(&cover),
+        }],
+    });
     let back = device.create_buffer(&wgpu::BufferDescriptor {
         label: None,
         size: seen.size(),
@@ -108,6 +129,7 @@ fn ties(pages: &[u32], seeds: &[f32], placed: &[(u32, u32)]) -> Option<BTreeMap<
         let mut pass = encoder.begin_compute_pass(&Default::default());
         pass.set_pipeline(&pipeline);
         pass.set_bind_group(0, &group, &[]);
+        pass.set_bind_group(1, &hidden, &[]);
         pass.dispatch_workgroups(1, 1, 1);
     }
     encoder.copy_buffer_to_buffer(&seen, 0, &back, 0, seen.size());

@@ -45,12 +45,14 @@ fn ws_rank(cell: vec2i, copies: bool) -> u32 {
 }
 
 // For each draw list, the indices it needs, then where its next ones go.
+// `hidden`: clusters that `cull` left out because something hides them, and their triangles.
 // `sheet`: blended clusters near by, for `sheets`. `list` has the triangles in its upper half, and `name` comes
 // from the file. `rings`: how many there are at which distance. Those in the first `rings_in_order` get an
 // order, at most `IN_ORDER` of them.
 struct Sheet { far: f32, name: u32, list: u32, start: u32 }
 struct Lists {
-  rows: array<atomic<u32>, 256>, seen: atomic<u32>, lost: atomic<u32>, sheets: atomic<u32>, rings_in_order: u32,
+  rows: array<atomic<u32>, 256>, seen: atomic<u32>, lost: atomic<u32>, hidden: array<atomic<u32>, 2>,
+  sheets: atomic<u32>, rings_in_order: u32,
   rings: array<atomic<u32>, RINGS>,
   sheet: array<Sheet, SHEETS>,
 }

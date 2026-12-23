@@ -224,7 +224,7 @@ pub const SHEETS: u32 = 8192;
 /// So many of them, the nearest, are drawn from far to near.
 pub const SHEETS_IN_ORDER: u32 = 2048;
 /// `Lists` in wgsl/cut.wgsl, in words.
-pub const LIST_WORDS: u32 = 260 + 64 + 4 * SHEETS;
+pub const LIST_WORDS: u32 = 262 + 64 + 4 * SHEETS;
 
 /// A cluster in view, as the GPU writes them. The first ones are ours, for hidden draws.
 #[repr(C)]
@@ -726,7 +726,7 @@ mod tests {
         for line in [
             format!("const SHEETS = {SHEETS}u;"),
             format!("const IN_ORDER = {SHEETS_IN_ORDER}u;"),
-            format!("const RINGS = {}u;", LIST_WORDS - 260 - 4 * SHEETS),
+            format!("const RINGS = {}u;", LIST_WORDS - 262 - 4 * SHEETS),
         ] {
             assert!(code.contains(&line), "{line}");
         }

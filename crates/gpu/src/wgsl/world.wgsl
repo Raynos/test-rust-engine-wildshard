@@ -59,7 +59,7 @@ const MISSING = 0xfffffffeu;   // in `ws_near_page`: it has one, which isn't her
 struct Cluster {
   center: vec3f, radius: f32, origin: vec3f, step: f32,
   uv_offset: vec2f, uv_step: vec2f,
-  cone: vec4f, first_point: u32, points_at: u32, triangles_at: u32, triangles: u32, flags: u32,
+  cone: vec4f, first_point: u32, points_at: u32, triangles_at: u32, triangles: u32, points: u32, flags: u32,
   page_points: u32, space: u32, material: u32,
 }
 const PAGE_WORDS = 4096u;
@@ -91,8 +91,15 @@ fn ws_cluster(at: u32) -> Cluster {
   c.points_at = c.page_points + c.first_point * 5u;
   c.triangles_at = page + triangles / 4u + (w11 >> 16u);
   c.triangles = (w12 >> 8u) & 0xffu;
+  c.points = w12 & 0xffu;
   c.flags = ws_pages[at + 15u];
   c.space = w7 >> 24u;
   c.material = w12 >> 16u;
   return c;
+}
+// Where a point stands in its cluster, in steps of its grid.
+fn ws_grid(at: u32) -> vec3f {
+  let w0 = ws_pages[at];
+  let w1 = ws_pages[at + 1u];
+  return vec3f(vec3u(w0 & 0x3ffffu, (w0 >> 18u) | ((w1 & 15u) << 14u), (w1 >> 4u) & 0x3ffffu));
 }

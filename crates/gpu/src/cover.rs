@@ -23,6 +23,8 @@ pub const HIDERS: u32 = 8_192;
 /// Points of a cluster with all its 96 triangles.
 const POINTS: u32 = 288;
 const LEVELS: u32 = 4;
+/// To each pixel of the small depth picture, which is a quarter of the screen's. pyramid.wgsl counts on 4.
+const SAMPLES: u32 = 4;
 /// Radius as a share of half the screen's height: hardly worth it, large, and no limit.
 const SIZES: [f64; 3] = [0.02, 0.08, 1e9];
 const DRAW_BYTES: u32 = 16;
@@ -156,7 +158,10 @@ impl Cover {
         let parts = [(&hiders, ro), (&pools.instances, ro)];
         let (draw_layout, draw_group) = world_group(gpu, pools, VERTEX, &parts);
 
-        let depth = obj(&[("sampleType", "depth".into())]);
+        let depth = obj(&[
+            ("sampleType", "depth".into()),
+            ("multisampled", true.into()),
+        ]);
         let mut parts = vec![(COMPUTE, "texture", depth.into())];
         for _ in 0..LEVELS {
             let d = obj(&[
@@ -188,6 +193,7 @@ impl Cover {
                 ("layout", layout_of(&draw_layout).into()),
                 ("vertex", obj(&[("module", (&m).into())]).into()),
                 ("primitive", obj(&[("cullMode", "back".into())]).into()),
+                ("multisample", obj(&[("count", SAMPLES.into())]).into()),
                 (
                     "depthStencil",
                     obj(&[
@@ -236,25 +242,27 @@ impl Cover {
         width: u32,
         height: u32,
     ) -> Result<Screen, String> {
-        let texture = |label: &str, format: &str, size: [u32; 2], usage: u32, levels: u32| {
-            let d = obj(&[
-                ("label", label.into()),
-                ("size", Array::of2(&size[0].into(), &size[1].into()).into()),
-                ("format", format.into()),
-                ("usage", usage.into()),
-                ("mipLevelCount", levels.into()),
-            ]);
-            let t = gpu.device.create_texture(d.unchecked_ref());
-            t.map_err(|e| message(&e))
-        };
+        let texture =
+            |label: &str, format: &str, size: [u32; 2], usage: u32, [levels, samples]: [u32; 2]| {
+                let d = obj(&[
+                    ("label", label.into()),
+                    ("size", Array::of2(&size[0].into(), &size[1].into()).into()),
+                    ("format", format.into()),
+                    ("usage", usage.into()),
+                    ("mipLevelCount", levels.into()),
+                    ("sampleCount", samples.into()),
+                ]);
+                let t = gpu.device.create_texture(d.unchecked_ref());
+                t.map_err(|e| message(&e))
+            };
         let half = [width.div_ceil(2), height.div_ceil(2)];
         let usage = RENDER_ATTACHMENT | TEXTURE_BINDING;
-        let depth = texture("hiders' depth", "depth32float", half, usage, 1)?;
+        let depth = texture("hiders' depth", "depth32float", half, usage, [1, SAMPLES])?;
         // Whole squares at every level: 32 pixels of the depth picture.
         let groups = half.map(|n| n.div_ceil(32));
         let usage = STORAGE_BINDING | TEXTURE_BINDING;
         let size = groups.map(|n| n * 8);
-        let grid = texture("hidden beyond", "r32float", size, usage, LEVELS)?;
+        let grid = texture("hidden beyond", "r32float", size, usage, [LEVELS, 1])?;
         let view = |t: &GpuTexture| -> Result<JsValue, String> {
             Ok(t.create_view().map_err(|e| message(&e))?.into())
         };

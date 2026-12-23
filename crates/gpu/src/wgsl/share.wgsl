@@ -1,6 +1,6 @@
 // `share` gives each draw list its part of the index buffer, now that their sizes are known.
 struct DrawArgs { count: u32, instances: u32, first: u32, base: u32, first_instance: u32 }
-const LISTS = 254u;   // the last two rows of the draws are notes for the CPU
+const LISTS = 253u;   // the last three rows of the draws are notes for the CPU
 
 @group(0) @binding(3) var<storage, read_write> ws_lists: Lists;
 @group(0) @binding(4) var<storage, read_write> ws_args: array<DrawArgs>;
@@ -39,4 +39,5 @@ fn share() {
   ws_fill_next.y = (groups + FILL_ROW - 1u) / FILL_ROW;
   ws_args[LISTS] = DrawArgs(ws_clusters_done[6], ws_clusters_done[7], ws_chores_done[7], 0u, ws_spots_done[6]);
   ws_args[LISTS + 1u] = DrawArgs(ws_spots_done[3], atomicLoad(&ws_lists.seen), lost, ws_clusters_done[3], ws_chores_done[4]);
+  ws_args[LISTS + 2u] = DrawArgs(atomicLoad(&ws_lists.hidden[0]), atomicLoad(&ws_lists.hidden[1]), 0u, 0u, 0u);
 }

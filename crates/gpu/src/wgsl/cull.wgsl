@@ -31,6 +31,38 @@ fn ws_tie(at: u32, material: u32, seed: f32) -> u32 {
   return select(((material & 15u) << 4u) | (which & 15u), (which * 0x9e3779b1u) >> 24u, material == BAKED);
 }
 
+// The same for the points themselves. A ball round a flat piece of ground reaches far above it and past its ends, so
+// most of what is hidden showed over the edge of what hides it. `inst` and `base` put them where entry.wgsl does, and
+// a shader may move them `room` metres from there.
+fn ws_points_hidden(c: Cluster, inst: InstanceRow, base: vec3f, weight: u32, room: f32) -> bool {
+  if (ws_frame.soft.w == 0.0) { return false; }   // off in this frame
+  var lo = vec2f(1e9);
+  var hi = vec2f(-1e9);
+  var near = 1e9;
+  let wide = room / vec2f(length(ws_frame.right.xyz), length(ws_frame.up.xyz));
+  // While it slides, a point is somewhere between its two places, so both count.
+  let ends = select(2u, 1u, weight == 65535u);
+  let points = min(c.points, 64u);
+  for (var i = 0u; i < points; i++) {
+    let own = c.points_at + i * 5u;
+    for (var k = 0u; k < ends; k++) {
+      var at = own;
+      if (k == 1u) { at = c.page_points + (ws_pages[own + 1u] >> 22u) * 5u; }
+      let local = vec4f(c.origin + ws_grid(at) * c.step, 1.0);
+      let rel = vec3f(dot(inst.r0, local), dot(inst.r1, local), dot(inst.r2, local)) + base;
+      let clip = ws_frame.view_proj * vec4f(rel, 1.0);
+      if (clip.w - room < 1.0) { return false; }
+      let ends = ws_ends(clip.xy, wide, clip.w - room, clip.w + room);
+      lo = min(lo, ends.xy);
+      hi = max(hi, ends.zw);
+      near = min(near, clip.w - room);
+      // One point in the open is enough. Most clusters that show end here, at their first.
+      if (i % 8u == 0u && !ws_covered(ends.xy, ends.zw, clip.w - room)) { return false; }
+    }
+  }
+  return points > 0u && ws_covered(lo, hi, near);
+}
+
 @compute @workgroup_size(64)
 fn cull(@builtin(global_invocation_id) id: vec3u) {
   if (id.x >= min(ws_clusters_done[3], arrayLength(&ws_placed))) { return; }
@@ -58,17 +90,20 @@ fn cull(@builtin(global_invocation_id) id: vec3u) {
       bits = ws_tables[8u + material];
     }
   }
-  let moves = (bits & 8u) != 0u;
 
   let centre = vec4f(c.center, 1.0);
   let stands = vec3f(dot(inst.r0, centre), dot(inst.r1, centre), dot(inst.r2, centre));
   let cell = vec2f(inst.cell - ws_frame.cam_cell.xy) * CELL;
-  let at = stands + vec3f(cell.x, 0.0, cell.y) - ws_frame.cam_pos.xyz;
+  let base = vec3f(cell.x, 0.0, cell.y) - ws_frame.cam_pos.xyz;
+  let at = stands + base;
   let sx = vec3f(inst.r0.x, inst.r1.x, inst.r2.x);
   let sy = vec3f(inst.r0.y, inst.r1.y, inst.r2.y);
   let sz = vec3f(inst.r0.z, inst.r1.z, inst.r2.z);
   let grow = sqrt(max(dot(sx, sx), max(dot(sy, sy), dot(sz, sz))));
-  let radius = c.radius * grow + select(0.0, 2.0, moves);
+  // Nothing moves past the blend: see `keep` in entry.wgsl.
+  let moves = (bits & 8u) != 0u && length(at) - c.radius * grow < ws_frame.blend.y;
+  let room = select(0.0, 2.0, moves);
+  let radius = c.radius * grow + room;
   for (var i = 0; i < 5; i++) {
     if (dot(ws_frame.planes[i], vec4f(at, 1.0)) <= -radius) { return; }
   }
@@ -78,6 +113,13 @@ fn cull(@builtin(global_invocation_id) id: vec3u) {
                                dot(cross(inst.r2.xyz, inst.r0.xyz), c.cone.xyz),
                                dot(cross(inst.r0.xyz, inst.r1.xyz), c.cone.xyz)));
     if (dot(at, axis) >= c.cone.w * length(at) + radius) { return; }
+  }
+  // Behind near ground and buildings. The steps before asked for ground with 2 m to spare, and for copies and plants
+  // as a whole. Here each cluster is asked for by itself, and has room to move only if a shader moves it.
+  if (ws_hidden(at, radius) || ws_points_hidden(c, inst, base, placed.material >> 16u, room)) {
+    atomicAdd(&ws_lists.hidden[0], 1u);
+    atomicAdd(&ws_lists.hidden[1], triangles);
+    return;
   }
   // Past the blend its own shader would do nothing, so the cheap baked one draws it. But what one sees
   // through is drawn in the order of the lists, and a sheet must not be on one with half of its clusters

@@ -472,6 +472,8 @@ interface Results1 {
             copies_looked_at: number;    // near enough to be tested, of 262,144 at most
             // left out because near ground or buildings hide them; copies counts plants too
             clusters_hidden: number; copies_hidden: number;
+            // left out after that, each for its own ball: clusters of all kinds, and their triangles
+            clusters_hidden_in_cull: number; triangles_hidden_in_cull: number;
             hiders: number;       // clusters large enough to hide others; the first 8,192 are used
             left_out: number;
             // 1 is full detail. When those lists would fill, everything changes to coarser

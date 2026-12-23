@@ -955,7 +955,7 @@ impl App {
             self.triangles = s.triangles;
             let full = s.full(&r.pools.sizes, r.pools.sizes.triangles());
             self.hiding
-                .counted(s.frame, s.hidden, s.hidden_copies, full);
+                .counted(s.frame, s.hidden + s.hidden_in_cull, s.hidden_copies, full);
             newest = Some(s);
             for (now, v) in [
                 (Now::LookedAt, s.looked_at),
@@ -964,6 +964,8 @@ impl App {
                 (Now::CopiesLookedAt, s.copies_looked_at),
                 (Now::Hidden, s.hidden),
                 (Now::HiddenCopies, s.hidden_copies),
+                (Now::HiddenInCull, s.hidden_in_cull),
+                (Now::HiddenTriangles, s.hidden_triangles),
                 (Now::Hiders, s.hiders),
                 (Now::LeftOut, s.lost),
             ] {

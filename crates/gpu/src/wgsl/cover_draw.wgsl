@@ -3,11 +3,6 @@
 @group(0) @binding(3) var<storage, read> ws_hiders: array<PlacedRow>;
 @group(0) @binding(4) var<storage, read> ws_instances: array<InstanceRow>;
 
-fn ws_grid(at: u32) -> vec3f {
-  let w0 = ws_pages[at];
-  let w1 = ws_pages[at + 1u];
-  return vec3f(vec3u(w0 & 0x3ffffu, (w0 >> 18u) | ((w1 & 15u) << 14u), (w1 >> 4u) & 0x3ffffu));
-}
 @vertex fn vs(@builtin(vertex_index) n: u32, @builtin(instance_index) which: u32) -> @builtin(position) vec4f {
   let nowhere = vec4f(0.0, 0.0, 0.0, 1.0);
   if (which >= arrayLength(&ws_hiders)) { return nowhere; }

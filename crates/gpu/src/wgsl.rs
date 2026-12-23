@@ -205,7 +205,7 @@ pub fn cut_steps(sizes: &crate::rows::PoolSizes) -> [(&'static str, String); 9] 
             "grow",
             format!("{WORLD}{HELPERS}{CUT}{HIDDEN}{CELL_TABLE}{OFFER}{PLANT}{GROW}"),
         ),
-        ("cull", format!("{WORLD}{CUT}{CELL_TABLE}{CULL}")),
+        ("cull", format!("{WORLD}{CUT}{HIDDEN}{CELL_TABLE}{CULL}")),
         ("crowd", format!("{sizes}{WORLD}{CUT}{CROWD}")),
         ("share", format!("{sizes}{WORLD}{CUT}{SHARE}")),
         ("sheets", format!("{WORLD}{CUT}{IN_ORDER}")),
@@ -214,7 +214,7 @@ pub fn cut_steps(sizes: &crate::rows::PoolSizes) -> [(&'static str, String); 9] 
 }
 
 /// Which steps of the cut ask what is hidden, and so have a second bind group.
-pub const ASKS: [bool; 9] = [true, true, false, true, false, false, false, false, false];
+pub const ASKS: [bool; 9] = [true, true, false, true, true, false, false, false, false];
 
 /// Picks what hides other things.
 pub fn cover() -> String {

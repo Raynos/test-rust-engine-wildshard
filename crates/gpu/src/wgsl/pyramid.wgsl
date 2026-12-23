@@ -1,7 +1,8 @@
 // From the depth picture, the farthest depth in squares of 4, 8, 16 and 32 of its pixels. Each
-// square of 4 also looks one pixel past its edges: the picture has one sample to a pixel and may
-// say that something is covered to the edge that isn't.
-@group(0) @binding(0) var ws_depth: texture_depth_2d;
+// square of 4 also looks one pixel past its edges: what lies between two samples may be covered in
+// both and still be open. There are four samples to a pixel, as many as the finished picture has
+// pixels there. With one, single pixels at the edge of a hill went missing.
+@group(0) @binding(0) var ws_depth: texture_depth_multisampled_2d;
 @group(0) @binding(1) var ws_level0: texture_storage_2d<r32float, write>;
 @group(0) @binding(2) var ws_level1: texture_storage_2d<r32float, write>;
 @group(0) @binding(3) var ws_level2: texture_storage_2d<r32float, write>;
@@ -19,7 +20,8 @@ fn pyramid(@builtin(global_invocation_id) id: vec3u, @builtin(local_invocation_i
   var far = 1.0;
   for (var y = -1; y <= 4; y++) {
     for (var x = -1; x <= 4; x++) {
-      far = min(far, textureLoad(ws_depth, clamp(first + vec2i(x, y), vec2i(0), last), 0));
+      let at = clamp(first + vec2i(x, y), vec2i(0), last);
+      for (var i = 0; i < 4; i++) { far = min(far, textureLoad(ws_depth, at, i)); }
     }
   }
   textureStore(ws_level0, id.xy, vec4f(far));
