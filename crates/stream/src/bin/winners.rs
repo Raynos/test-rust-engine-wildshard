@@ -329,7 +329,9 @@ fn main() {
     let say = |rig: &Rig, card: &Card| {
         let s = &rig.brain.stats;
         format!(
-            "want {:.1} px{}, rough {:.1} %, near {:.0?} seen {:.0?}; pages {:5} ({:.0}%), tiles {:5}, spare {:?}, detail {:.2} and {:.2}, margin {:.2}, outside -{:.1}, sharp {:.2}, waiting {:4}, cancelled {:5}, full: pages, tiles, nodes, entries, finer, textures, view {:.0?}; wrong by over {WRONG_PX:?} px: {} %, worst {:.0} px",
+            "lacks {:?} near {} want {:.1} px{}, rough {:.1} %, near {:.0?} seen {:.0?}; pages {:5} ({:.0}%), tiles {:5}, spare {:?}, detail {:.2} and {:.2}, margin {:.2}, outside -{:.1}, sharp {:.2}, waiting {:4}, cancelled {:5}, full: pages, tiles, nodes, entries, finer, textures, view {:.0?}; wrong by over {WRONG_PX:?} px: {} %, worst {:.0} px",
+            stream::check::near_lacks(&rig.brain),
+            stream::check::near_held(&rig.brain),
             rig.brain.wanted_px(),
             if rig.brain.fit_to_fly() { ", fit" } else { "" },
             s.rough * 100.0,
@@ -465,10 +467,13 @@ fn main() {
     if args.has("--turn") {
         for (name, yaw, frames) in [("a quarter", yaw + PI * 0.5, 180), ("half round from there", yaw + PI * 1.5, 180), ("and back", yaw + PI * 0.5, 120)] {
             let before = rig.host.wire_bytes;
+            let (mut near, flips) = ([0; 2], rig.brain.stats.near_flips);
             for f in 1..=frames {
                 card.every = 1;
                 card.frame(&mut rig, at, yaw, pitch);
                 rig.frame(at, [0.0; 3], false, &mut |f| f());
+                let lacks = stream::check::near_lacks(&rig.brain)[0];
+                near = [near[0].max(lacks), near[1] + u32::from(lacks > 0)];
                 if [1, 3, 6, 12, 18, 30, 60, 120, 180].contains(&f) {
                     println!("  {name}, frame {f:3}: {}; {:.1} MB", say(&rig, &card), (rig.host.wire_bytes - before) / 1e6);
                 }
@@ -477,6 +482,7 @@ fn main() {
                     break;
                 }
             }
+            println!("  {name}: at most {} pages in view lacked their near pages, in {} frames; {} changed their look", near[0], near[1], rig.brain.stats.near_flips - flips);
         }
         return;
     }

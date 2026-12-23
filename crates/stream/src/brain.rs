@@ -222,6 +222,8 @@ pub const ZONE_RECORD: u8 = 1;
 pub const BLOCK_RECORD: u8 = 2;
 pub const SUPER_RECORD: u8 = 3;
 pub const NO_SLOT: u16 = u16::MAX;
+/// In [`NearChange::near`]: the page should have a near page, but it isn't there. The painted look has to do.
+pub const NEAR_LACKS: u16 = u16::MAX - 1;
 
 /// One thing the GPU may draw. Entries stay in place; only changed ones are listed in
 /// [`Brain::changed`]. A cluster is drawn when bit `finer` of `hidden` is clear, where
@@ -321,7 +323,7 @@ impl Soft {
 pub struct NearChange {
     /// The slot of the geometry page.
     pub slot: u16,
-    /// The slot of its near page, or `NO_SLOT`.
+    /// The slot of its near page, [`NEAR_LACKS`], or `NO_SLOT` if it has none in its file.
     pub near: u16,
 }
 
@@ -502,6 +504,8 @@ pub struct Stats {
     pub late_pages: u32,
     /// Groups that came on late only because a coarser one was late or work was put off.
     pub late_after: u32,
+    /// Those that had their shape in time and waited for their near pages alone.
+    pub late_near: u32,
     pub late_tiles: u32,
     /// The most pixels anything was wrong by when it finally came on.
     pub late_px: f32,
@@ -514,6 +518,12 @@ pub struct Stats {
     /// a shape or a texture. Twice a second, roughly, by balls round the groups. Hills hide nothing, and
     /// the parts of models that are drawn in copies don't count.
     pub rough: f32,
+    /// Pages in view that a zone's own shader would draw, if their near pages were there. The painted look
+    /// does it until then. Counted a few times a second, and 0 at rest.
+    pub near_lacks: u32,
+    /// Pages in view that changed their look so far, because their near pages came or went while the
+    /// zone's own shader draws them. Such a change has no slide.
+    pub near_flips: u32,
     /// Halvings of their distances that things outside the view have lost, with `Config::view_first`.
     pub behind: f32,
     pub quality_frames: u32,
@@ -673,6 +683,8 @@ pub struct Brain {
     pub(crate) copies: Vec<CopyIn>,
     pub(crate) tile_changes: Vec<TileChange>,
     pub(crate) near_changes: Vec<NearChange>,
+    /// The last frame in which there was no room to ask for some.
+    pub(crate) near_refused: u32,
     pub(crate) drops: Vec<u32>,
     warnings: Vec<String>,
     // This frame.
@@ -697,6 +709,8 @@ pub struct Brain {
     snap_until: f64,
     /// Since a jump, until all is there: nobody has seen this place yet, so quality needn't slide.
     pub(crate) settling: bool,
+    /// Was the picture good enough to fly once since the last jump?
+    pub(crate) landed: bool,
     /// Seconds since the frame before, at most a tenth.
     pub(crate) dt: f32,
     /// Where `down` really is on its way. It is put to use in steps too small to see.
@@ -922,6 +936,7 @@ impl Brain {
             copies: Vec::with_capacity((cfg.open_bytes.max(cfg.frame_bytes * MOST_PACE as u32) / PAGE_BYTES) as usize + MAX_PAGES),
             tile_changes: Vec::with_capacity(1024 + tiles_named),
             near_changes: Vec::with_capacity(16_384),
+            near_refused: 0,
             drops: Vec::with_capacity(TICKETS * 2),
             places,
             zones,
@@ -956,6 +971,7 @@ impl Brain {
             blur: 0.0,
             blur_at: 0.0,
             settling: true,
+            landed: false,
             dt: 0.0,
             glide: 0.0,
             rows: [cfg.rows; 2],
@@ -1093,8 +1109,8 @@ impl Brain {
         }
     }
     pub fn forget_history(&mut self) {
-        let Stats { quality, models, goal, margin, near_px, seen_px, sharp, rough, behind, .. } = self.stats;
-        self.stats = Stats { near_px, seen_px, rough, behind, sharp, sharp_min: sharp, slack_min: f32::MAX, quality, models, goal, quality_min: quality, margin, margin_min: margin, ..Stats::default() };
+        let Stats { quality, models, goal, margin, near_px, seen_px, sharp, rough, near_lacks, behind, .. } = self.stats;
+        self.stats = Stats { near_px, seen_px, rough, near_lacks, behind, sharp, sharp_min: sharp, slack_min: f32::MAX, quality, models, goal, quality_min: quality, margin, margin_min: margin, ..Stats::default() };
         self.shaders.stats = Default::default();
     }
     /// What `new` let in although a full world wouldn't, in plain words for the console.
@@ -1241,6 +1257,7 @@ impl Brain {
         self.dt = dt.clamp(0.0, 0.1);
         self.now = i.now;
         self.jump = i.jump || first;
+        self.landed = !self.jump && (self.landed || self.fit_to_fly());
         if self.jump {
             self.snap_until = i.now + SNAP_S;
             self.settling = true;
@@ -1378,7 +1395,9 @@ impl Brain {
             self.stats.late_px = self.stats.late_px.max(px.min(9999.0));
             self.stats.late_seen += 1;
         }
-        if n.is(WAITED) {
+        if self.near_came_last(n) {
+            self.stats.late_near += 1;
+        } else if n.is(WAITED) {
             self.stats.late_pages += 1;
         } else {
             self.stats.late_after += 1;
@@ -1492,6 +1511,13 @@ impl Brain {
         if !settled && self.cfg.sabotage != Sabotage::DontWaitForParents {
             return; // a coarser group wakes it on settling
         }
+        // The coarser one stays until its look is there too. In the first picture only if that has its own look:
+        // there, a shape comes first.
+        if !n.is(FIXED) && d <= self.live[0] && !self.snap && self.waits_for_near(&n, d) && (self.landed || self.parents_live(&n)) {
+            self.nodes[id as usize].flags |= WAITED;
+            self.want_due.push(id);
+            return; // copying them wakes this node, and asking for them does
+        }
         if !n.is(FIXED) && self.sizes.no_room(self.cfg.view_tris, self.cfg.lists_drop) {
             return; // the end of the sweep wakes it
         }
@@ -1532,6 +1558,7 @@ impl Brain {
             self.show(p >> 5);
         }
         self.show(id);
+        self.look_at_near(&n, id, d);
         if self.nodes[id as usize].w == 1.0 {
             self.wake_kids(id);
         }
@@ -1579,6 +1606,9 @@ impl Brain {
             if w == 1.0 {
                 self.wake_kids(id);
             }
+            if w == 1.0 || n.w == 1.0 {
+                self.look_at_near(&n, id, d);
+            }
         }
     }
 
@@ -1599,6 +1629,7 @@ impl Brain {
             self.cut_due.push(p >> 5);
         }
         self.show(id);
+        self.look_at_near(&n, id, box_dist(self.local(n.cell), &n.bx));
         if !n.is(FIXED) {
             self.seats.count(self.places[n.cell as usize].content, n.needing(), false);
             let a = &mut self.pages.assets[n.asset as usize];
@@ -1611,6 +1642,18 @@ impl Brain {
             }
             self.nodes[id as usize].entry = NONE;
             self.want_due.push(id);
+        }
+    }
+
+    /// A group came on or went, or begins to, `d` metres off. So it may need its near pages now, and those that it takes the
+    /// place of may not, or the other way round.
+    fn look_at_near(&mut self, n: &Node, id: u32, d: f32) {
+        if n.is(FIXED) || d > self.live[1] + self.live_lead {
+            return;
+        }
+        self.want_due.push(id);
+        for &p in n.parents() {
+            self.want_due.push(p >> 5);
         }
     }
 

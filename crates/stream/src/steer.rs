@@ -125,6 +125,8 @@ struct Curves {
     entries_outside: Levels,
     /// Pages whose record hasn't come, so nobody knows yet what they lead to.
     blind: Levels,
+    /// For [`crate::Stats::near_lacks`].
+    lacks: u32,
 }
 
 /// Marks a level in [`Asset::counted`] of something seen.
@@ -152,6 +154,7 @@ impl Curves {
         nodes_outside: [[0.0; LEVELS]; 2],
         entries_outside: [0.0; LEVELS],
         blind: [0.0; LEVELS],
+        lacks: 0,
     };
 }
 
@@ -535,6 +538,9 @@ impl Brain {
             if !self.sizes.here {
                 return work + self.kids_ahead(id, &n);
             }
+            if d <= self.live[0] && self.lacks_near(&n, d) && self.bare_in_view(&n) {
+                self.sizes.sum.lacks += u32::from(n.pages);
+            }
             let sweep = self.sizes.sweep;
             let a = &mut self.pages.assets[n.asset as usize];
             for m in 0..2 {
@@ -589,8 +595,7 @@ impl Brain {
             let pages = t.count() as f32;
             for m in 0..2 {
                 if let Some(away) = away {
-                    let k = if d <= 0.0 { LEVELS - 1 } else { ((LIVE_AT * LIVE_MORE / d).log2() * PER_HALVING) as usize };
-                    *self.sizes.sum.page_sum(m, k.min(away[m])) += pages;
+                    *self.sizes.sum.page_sum(m, away[m]) += pages; // they go with the group
                 } else if let Some(k) = own[m] && let Some(live) = self.sizes.live.partition_point(|&l| l >= d).checked_sub(1) {
                     *self.sizes.sum.page_sum(m, k.min(live) + SEEN) += pages;
                 }
@@ -842,6 +847,7 @@ impl Brain {
             z.drawn[which][k] = full([z.must_fit(&at_level[0], c.turn_share), z.must_fit(&at_level[1], c.turn_share)]) * z.true_tris;
         }
         if z.here {
+            self.stats.near_lacks = z.sum.lacks;
             z.view_now = worst(&z.now_sum[0]);
             z.full_now = full(if z.dir == [0.0; 3] { [z.view_now, worst(&z.now_sum[1])] } else { [z.now_sum[0][EYE], z.now_sum[1][EYE]] });
             z.expected = [z.now_sum[0][EYE], z.now_sum[1][EYE]];
@@ -1219,7 +1225,8 @@ impl Brain {
     fn slide_live(&mut self) {
         let reach = self.cfg.reach();
         let now = live_until(reach, detail_at(self.glide.max(self.down)));
-        let up = if self.settling { f32::MAX } else { self.live[0] * (1.0 + LIVE_RISES * self.dt) };
+        // What it takes in must have its near pages by then.
+        let up = if self.settling && !self.landed { f32::MAX } else { self.live[0] * (1.0 + LIVE_RISES * self.dt) };
         self.live[0] = now.min(up);
         self.live[1] = live_until(reach, detail_at(self.aims.min(self.down))).max(self.live[0]) * LIVE_MORE;
     }

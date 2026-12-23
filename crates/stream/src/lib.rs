@@ -26,7 +26,7 @@ mod steer;
 pub mod view;
 pub mod wheel;
 
-pub use brain::{Brain, Config, DrawEntry, FrameInput, Sabotage, Stall, Stats, TileChange, NearChange, Softness, NEAR_POWER, WHOLE_WITHIN};
+pub use brain::{Brain, Config, DrawEntry, FrameInput, Sabotage, Stall, Stats, TileChange, NearChange, NEAR_LACKS, Softness, NEAR_POWER, WHOLE_WITHIN};
 pub use costs::Costs;
 pub use meta::{ChildRef, NEAR, Record, TexRef, WorldSource, ZoneInfo};
 pub use pos::WorldPos;

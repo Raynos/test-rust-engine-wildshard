@@ -385,6 +385,8 @@ fn a_calm_flight_is_never_late() {
     fly(&mut rig, &Flight { name: "calm", stops, laps: 1 }, 3000).unwrap();
     let s = rig.brain.stats;
     assert_eq!((s.late_pages, s.late_after, s.overdue_pages, s.quality_frames), (0, 0, 0, 0), "{s:?}");
+    // At rest near pages are held for what is near alone. This starts at full speed from one frame to the next.
+    assert!(s.late_near <= 3 && s.late_px < 2.0, "{s:?}");
 }
 
 #[test]

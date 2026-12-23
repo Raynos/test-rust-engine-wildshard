@@ -1,6 +1,6 @@
 //! What to have loaded, in what order, and where it goes.
 
-use crate::brain::{Ask, Brain, CopyIn, MOST_PACE, NEAR_BY, NO_CAP, Node, NO_SLOT, Sabotage, NearChange, ON, PAGE_BYTES, TICKETS, Ticket, TileChange, UNSEEN, USED, FIXED, key};
+use crate::brain::{Ask, Brain, CopyIn, MOST_PACE, NEAR_BY, NO_CAP, Node, NEAR_LACKS, NO_SLOT, Sabotage, NearChange, ON, PAGE_BYTES, TICKETS, Ticket, TileChange, UNSEEN, USED, FIXED, WAITED, key};
 use crate::seats::{Needing, loads_to, tighter};
 use crate::meta::{self, BAND, ChildRef, MAX_KIDS, MAX_PAGES, MAX_PARENTS, MAX_TEX, NEAR, PICTURE, Record, SKY, TexRef};
 use crate::pool::{Asset, Pool, State};
@@ -44,6 +44,8 @@ const BLUR_COUNTS: f32 = 0.125;
 const SKY_PX: [f32; 2] = [16.0, 4.0];
 /// Something lost that is asked for again is refused within so many seconds, if it is still lost.
 const REFUSED_S: f64 = 1.0;
+/// So many frames after there was no room to ask for near pages, nobody waits for any.
+const NO_ROOM_FOR: u32 = 60;
 /// The first picture is there once nothing in view is this many pixels off.
 const OPEN_PX: f32 = 4.0;
 
@@ -124,22 +126,107 @@ impl Brain {
     pub(crate) fn is_shape(&self, h: u32) -> bool {
         h & TILE == 0 && !self.is_near(h)
     }
-    /// Says which geometry pages now have near pages, or no longer do. `h` is either of the
-    /// two, and nothing is said until both are there.
-    fn pair(&mut self, h: u32, loaded: bool) {
+    /// The near pages that a loaded group should have: their place in its list, and what the list says.
+    pub(crate) fn near_ref(&self, asset: u32) -> Option<(u32, TexRef)> {
+        let a = &self.pages.assets[asset as usize];
+        let mut at = a.tex;
+        let count = if a.has_record { usize::from(a.tex_n) } else { 0 };
+        (0..count).map(|i| (i as u32, self.tex_lists.step(&mut at, i))).find(|(_, t)| t.is_near())
+    }
+    /// Is the group drawn at `d` metres by its zone's own shader without its near pages? Then the painted look
+    /// has to do. Not where finer groups have taken the place of all of it.
+    pub(crate) fn lacks_near(&self, n: &Node, d: f32) -> bool {
+        self.drawn_live(n, d)
+            && self.pages.table.get(self.pages.assets[n.asset as usize].key ^ u64::from(NEAR)).is_none_or(|m| self.pages.assets[m as usize].state != State::Live)
+    }
+    /// Is it drawn at `d` metres by its zone's own shader, and does that need near pages?
+    fn drawn_live(&self, n: &Node, d: f32) -> bool {
+        n.is(ON) && !n.is(FIXED) && d <= self.live[0] && !self.replaced(n) && self.near_ref(n.asset).is_some()
+    }
+    /// Is some of it in view that no finer group has taken the place of?
+    pub(crate) fn bare_in_view(&self, n: &Node) -> bool {
+        let a = &self.pages.assets[n.asset as usize];
+        let mut at = a.kids;
+        self.sees(n.cell, &n.bx) && (a.kids_n == 0 || (0..usize::from(a.kids_n)).any(|i| {
+            let k = self.kid_lists.step(&mut at, i);
+            n.kids_on >> i & 1 == 0 && self.sees(n.cell, &k.bounds())
+        }))
+    }
+    /// Have finer groups taken the place of all of it?
+    fn replaced(&self, n: &Node) -> bool {
+        let kids = self.pages.assets[n.asset as usize].kids_n;
+        kids > 0 && n.kids_on.count_ones() == u32::from(kids)
+    }
+    /// Does it lack near pages that may still come, `d` metres off? Also if they aren't loaded because the goal
+    /// lies lower than what is shown: then this one isn't meant to come on either.
+    pub(crate) fn waits_for_near(&self, n: &Node, d: f32) -> bool {
+        let near = || self.pages.table.get(self.pages.assets[n.asset as usize].key ^ u64::from(NEAR)).map(|m| &self.pages.assets[m as usize]);
+        self.near_ref(n.asset).is_some()
+            && near().map_or(self.frame >= self.near_refused + NO_ROOM_FOR, |m| m.state != State::Live && !m.lost)
+            // Without its zone's tables it is drawn in the painted look anyway.
+            && self.looked_at(n) && d < loads_to(self.held_worn(n, false))
+    }
+    /// Did its near pages come just now?
+    pub(crate) fn near_came_last(&self, n: &Node) -> bool {
+        !n.is(FIXED) && self.near_ref(n.asset).is_some()
+            && self.pages.table.get(self.pages.assets[n.asset as usize].key ^ u64::from(NEAR)).is_some_and(|m| {
+                let m = &self.pages.assets[m as usize];
+                m.state == State::Live && self.now - m.sharp_from <= 2.0 * f64::from(self.dt) + 1.0e-6
+            })
+    }
+    /// Is any coarser one drawn by its zone's own shader, with all that needs?
+    pub(crate) fn parents_live(&self, n: &Node) -> bool {
+        n.parents().iter().map(|p| &self.nodes[(p >> 5) as usize]).any(|p| {
+            !p.is(FIXED) && self.near_ref(p.asset).is_some() && !self.lacks_near(p, 0.0)
+        })
+    }
+    /// Have they, and is none of them on its way out? Its near pages have to be there before that is gone.
+    fn stays_replaced(&self, n: &Node) -> bool {
+        let a = &self.pages.assets[n.asset as usize];
+        let mut at = a.kids;
+        self.replaced(n) && (0..usize::from(a.kids_n)).all(|i| {
+            let k = self.kid_lists.step(&mut at, i);
+            self.by_key.get(key(n.cell, k.group)).is_some_and(|k| self.nodes[k as usize].w == 1.0)
+        })
+    }
+    /// Says for the pages of a shape which near page each has now. `h` is the shape or its near pages, which
+    /// just came or are about to go.
+    fn pair(&mut self, h: u32, coming: bool) {
         let a = &self.pages.assets[h as usize];
-        let Some(b) = self.pages.table.get(a.key ^ u64::from(NEAR)).map(|b| &self.pages.assets[b as usize]) else { return };
-        if a.state != State::Live || b.state != State::Live {
-            return;
-        }
-        let (shape, near) = if a.key as u32 & NEAR == 0 { (a, b) } else { (b, a) };
-        let which = near.first;
-        let mut k = 0;
+        let is_near = a.key as u32 & NEAR != 0;
+        let other = self.pages.table.get(a.key ^ u64::from(NEAR));
+        let live = |x: Option<u32>| x.filter(|&x| self.pages.assets[x as usize].state == State::Live);
+        let Some(shape) = live(if is_near { other } else { Some(h) }) else { return };
+        let Some((_, t)) = self.near_ref(shape) else { return };
+        let near = live(if is_near { coming.then_some(h) } else { other });
+        let shape = self.pages.assets[shape as usize];
+        let mut slots = near.map(|x| self.pages.assets[x as usize].slots.into_iter());
         for (i, &slot) in shape.slots[..usize::from(shape.n)].iter().enumerate() {
-            if which >> i & 1 == 1 {
-                self.near_changes.push(NearChange { slot, near: if loaded { near.slots[k] } else { NO_SLOT } });
-                k += 1;
+            if t.tiles >> (16 + i) & 1 == 1 {
+                let near = slots.as_mut().and_then(Iterator::next).unwrap_or(NEAR_LACKS);
+                self.near_changes.push(NearChange { slot, near: if is_near || coming { near } else { NO_SLOT } });
             }
+        }
+        if is_near {
+            let mut user = shape.users;
+            while user != NONE {
+                let n = &self.nodes[user as usize];
+                let at = self.local(n.cell);
+                if self.drawn_live(n, box_dist(at, &n.bx).max(self.nearest(at, n.cell, n.group, false))) && self.bare_in_view(n) {
+                    self.stats.near_flips += u32::from(n.pages);
+                }
+                user = n.same_next;
+            }
+            if coming {
+                self.wake_users(shape.users);
+            }
+        }
+    }
+    /// Whoever waits to be drawn with something that came, or that won't come.
+    fn wake_users(&mut self, mut user: u32) {
+        while user != NONE {
+            self.cut_due.push(user);
+            user = self.nodes[user as usize].same_next;
         }
     }
     fn number(&self, ticket: u32) -> u32 {
@@ -188,6 +275,9 @@ impl Brain {
             self.stats.retries += 1;
             self.ask_again(h);
             self.asset_mut(h).lost = true;
+            if self.is_near(h) && let Some(shape) = self.pages.table.get(self.asset(h).key ^ u64::from(NEAR)) {
+                self.wake_users(self.pages.assets[shape as usize].users);
+            }
             return false;
         };
         if let Payload::Pages(sizes) = data && let Some(b) = &mut self.pages.slots.blocks {
@@ -290,23 +380,27 @@ impl Brain {
     }
 
     /// The same for the near pages of a group. They count where some of it is drawn by its zone's own
-    /// shaders: further off than the reach of the finer groups that stand in for it. `bare` comes from
+    /// shaders: within `live`, and not where finer groups stand in for all of it. `bare` comes from
     /// [`TexRef::near`]. They stay all round, because without them a surface looks wrong, not coarse.
     fn near_wanted(&self, at: V3, n: &Node, bare: f32, have: bool) -> (bool, f32) {
         if !self.looked_at(n) {
             return (false, LONG); // winning a pixel wakes it
         }
         let seen = !n.is(UNSEEN) || !self.winners.by_view;
-        let own = self.far(&self.soft_load, [n.reach, n.cap], seen).min(loads_to(self.held_worn(n, false)));
-        let live = self.live[1] * if seen { 1.0 } else { (-self.winners.behind).exp2() };
+        let on = n.is(ON);
+        // What is drawn needs them, whatever it is held for.
+        let own = if on { f32::MAX } else { self.far(&self.soft_load, [n.reach, n.cap], seen).min(loads_to(self.held_worn(n, false))) };
+        let live = self.live[1];
         let (gap, lead) = (box_dist(at, &n.bx).max(self.nearest(at, n.cell, n.group, false)), self.live_lead);
         let gap = gap - live.min(own) - lead - if have { 4.0 } else { 0.0 };
         let (want, slack) = (gap <= 0.0, gap.abs());
-        if bare <= 0.0 {
-            return (want, slack);
+        if bare <= 0.0 || !self.stays_replaced(n) {
+            return (want, slack); // a finer group that comes or goes wakes it
         }
         let cap = if n.cap == NO_CAP { NO_CAP } else { n.cap * 0.98 };
-        let finer = self.soften(&self.soft_least, (bare * self.reach).min(n.reach * BAND), cap);
+        let true_finer = (bare * self.reach).min(n.reach * BAND);
+        let finer = self.soften(&self.soft_least, true_finer, cap);
+        let finer = if seen { finer } else { finer.min(true_finer * (-self.winners.behind).exp2()) };
         if finer > live + lead {
             return (false, LONG); // a change of detail wakes it
         }
@@ -393,6 +487,9 @@ impl Brain {
         }
         // The finer groups may be copies.
         slack = slack.min(self.seats.nap(Needing::Tables)).min(self.seats.nap(Needing::Models));
+        if n.is(WAITED) && !n.is(ON) && self.near_ref(n.asset).is_some() && !self.waits_for_near(&n, box_dist(at, &n.bx)) {
+            self.cut_due.push(id); // there is no room for its near pages, or they won't come
+        }
         self.want_wheel.sleep(id, slack);
     }
 
@@ -534,7 +631,10 @@ impl Brain {
         let pool = self.pool_mut(flag);
         let have = pool.table.get(key(content, t.block));
         if want {
-            let Some(a) = have.or_else(|| pool.add(key(content, t.block), first, t.count() as u8)) else { return };
+            let Some(a) = have.or_else(|| pool.add(key(content, t.block), first, t.count() as u8)) else {
+                self.near_refused = if t.is_near() { self.frame } else { self.near_refused };
+                return;
+            };
             pool.assets[a as usize].picture = flag == TILE && t.tiles & PICTURE != 0;
             self.nodes[id as usize].tex_on |= 1 << i;
             let reach = if t.is_near() {
@@ -834,7 +934,7 @@ impl Brain {
         }
         let near = self.is_near(h);
         let a = self.asset(h);
-        let mut user = a.users;
+        let user = a.users;
         let s = &mut self.stats;
         s.delay_max = s.delay_max.max(delay);
         s.delay_sum += f64::from(delay) * f64::from(n);
@@ -846,10 +946,7 @@ impl Brain {
             s.copied_tiles += n;
             s.late_tiles += if slack < 0.0 { n } else { 0 };
         }
-        while user != NONE {
-            self.cut_due.push(user);
-            user = self.nodes[user as usize].same_next;
-        }
+        self.wake_users(user);
     }
 
     /// Will it stay away, by all that is known? The last answer brought nothing, and what was given up is
