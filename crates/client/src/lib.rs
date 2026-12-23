@@ -14,6 +14,7 @@ pub mod brief;
 pub mod camera;
 pub mod change;
 pub mod closing;
+pub mod crowd;
 pub mod desk;
 pub mod feet;
 pub mod fit;
@@ -26,6 +27,7 @@ pub mod layout;
 pub mod links;
 pub mod lives;
 pub mod loss;
+pub mod made_up;
 pub mod maps;
 pub mod mover;
 pub mod needs;
@@ -54,6 +56,8 @@ pub mod zone;
 
 #[cfg(target_arch = "wasm32")]
 mod alloc;
+#[cfg(target_arch = "wasm32")]
+mod company;
 #[cfg(target_arch = "wasm32")]
 mod draw;
 #[cfg(target_arch = "wasm32")]

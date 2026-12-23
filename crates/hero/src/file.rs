@@ -436,6 +436,11 @@ impl Hero {
         let first = own.next();
         if simple { own.next().or(first) } else { first }
     }
+    /// The same by number, the finest first. If there are fewer, the last.
+    pub fn nth_level(&self, board: bool, n: usize) -> Option<&Level> {
+        let own = || self.levels.iter().filter(|l| l.board == board);
+        own().nth(n).or_else(|| own().next_back())
+    }
     pub fn joint(&self, joint: Joint) -> Option<usize> {
         self.joints[joint as usize].map(|b| b as usize)
     }

@@ -26,7 +26,8 @@ struct Spirit {
   @location(4) rest: vec3f,         // on the resting body
   @location(5) @interpolate(flat) part: f32,
 }
-@vertex fn vs_spirit(v: Corner) -> Spirit {
+@vertex fn vs_spirit(v: Corner) -> Spirit { return spirit_vertex(v); }
+fn spirit_vertex(v: Corner) -> Spirit {
   let s = hero_skin(v);
   var o: Spirit;
   o.clip = ws_frame.view_proj * vec4f(s.pos + hero.rel.xyz, 1.0);
@@ -36,11 +37,12 @@ struct Spirit {
   o.uv = v.uv;
   o.finish = v.finish.xyz;
   o.rest = hero.low.xyz + vec3f(v.place.xyz) / 65535.0 * hero.size.xyz;
-  o.part = hero.paints[min(v.place.w, 63u)].w;
+  o.part = hero_paint(v.place.w).w;
   return o;
 }
 struct SpiritDepth { @location(0) none: vec4f, @builtin(sample_mask) mask: u32 }
-@fragment fn fs_spirit_depth(v: Spirit) -> SpiritDepth {
+@fragment fn fs_spirit_depth(v: Spirit) -> SpiritDepth { return spirit_depth(v); }
+fn spirit_depth(v: Spirit) -> SpiritDepth {
   let cover = textureSample(hero_picture, hero_smooth, v.uv).a;
   var o: SpiritDepth;
   o.none = vec4f(0.0);
@@ -53,7 +55,7 @@ struct SpiritDepth { @location(0) none: vec4f, @builtin(sample_mask) mask: u32 }
     o.mask = select(select(select(select(0u, one, some >= 1u), one | 1u, some >= 2u), 15u ^ (10u - one), some >= 3u), 15u, some >= 4u);
     if (o.mask == 0u) { discard; }
   }
-  if (hero_there(v.pos.y) < 1.0) { discard; }
+  if (hero_leaves_out(v.pos.y, v.clip.xy)) { discard; }
   return o;
 }
 
@@ -209,5 +211,5 @@ fn spirit_light(v: Spirit, front: bool, seen: vec4f) -> vec4f {
   p.air = ws_air(at, view, dist, z.box_min.xyz, z.box_max.xyz);
   let haze = ws_fog(vec3f(0.0), p, z);
   let clear = ws_fog(vec3f(1.0), p, z) - haze;
-  return vec4f(c.rgb * clear + haze * z.sun_col.w * c.w, c.w) * hero.low.w;
+  return vec4f(c.rgb * clear + haze * z.sun_col.w * c.w, c.w) * hero_clear();
 }

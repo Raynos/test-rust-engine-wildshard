@@ -1,5 +1,6 @@
 //! Chooses and mixes clips from how somebody moves. It plays on its own: nobody has to tell it that a
-//! jump begins, so it works the same for the player and for others seen from afar.
+//! jump begins, so it works the same for the player and for others seen from afar. `Steps` says which clips
+//! go together in a frame, and `Player` makes a body of that; for a crowd the card does it (`crowd.rs`).
 
 use crate::file::{Drive, Hero, Joint, MOST_BONES};
 use crate::pose::{Matrix, Pose};
@@ -77,7 +78,7 @@ const BANKS_GLIDING: f32 = 6.0;
 const MOUNTS: f32 = 0.3;
 const RIDES: f32 = 0.07;
 /// Where the board comes from: behind the feet.
-const COMES: Vec3 = Vec3::new(0.0, -0.2, -1.5);
+pub const COMES: Vec3 = Vec3::new(0.0, -0.2, -1.5);
 /// Radians it leans in the sharpest curve, and at most with the ground. The chest stays more upright.
 const BANKS: f32 = 0.42;
 const TILTS: f32 = 0.5;
@@ -119,13 +120,78 @@ struct Known {
     wheel: Option<usize>,
 }
 
-/// One body that is being played.
+/// A moment of a clip, and how much of it.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Take {
+    pub clip: usize,
+    /// It may lie between two.
+    pub sample: f32,
+    pub part: f32,
+}
+
+/// What the slide into something else begins from.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Begins {
+    #[default]
+    No,
+    /// From what it looks like now.
+    Now,
+    /// The same, and a board comes from behind.
+    Board,
+}
+
+/// How both lean on a board.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Tilt {
+    /// With the ground, or along the way it flies: round this axis, so many radians.
+    pub axis: Vec3,
+    pub angle: f32,
+    /// Radians into the curve.
+    pub bank: f32,
+    pub wheel: f32,
+}
+impl Tilt {
+    pub fn turn(&self) -> Quat {
+        Quat::from_axis_angle(self.axis, self.angle) * Quat::from_rotation_z(self.bank)
+    }
+}
+
+/// What a body looks like in a frame.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Recipe {
+    /// The first is all of it, and each after that takes its part of what is there. None: at rest.
+    pub takes: [Take; 3],
+    pub many: usize,
+    /// These go on top.
+    pub adds: [Take; 4],
+    pub added: usize,
+    /// Radians into a turn, on foot.
+    pub lean: f32,
+    /// Radians into a turn in a glide. It lies on the air, so it leans round the way it goes and not round its own
+    /// back.
+    pub flies: f32,
+    pub tilt: Option<Tilt>,
+    /// Something else begins with this frame. And how much of it is there, 0 to 1: the rest is what was before.
+    pub begins: Begins,
+    pub shows: f32,
+}
+impl Recipe {
+    fn take(&mut self, clip: usize, sample: f32, part: f32) {
+        self.takes[self.many] = Take { clip, sample, part };
+        self.many += 1;
+    }
+    fn add(&mut self, clip: usize, sample: f32, part: f32) {
+        self.adds[self.added] = Take { clip, sample, part };
+        self.added += 1;
+    }
+}
+
+/// How somebody goes on from frame to frame.
 #[derive(Clone, Debug)]
-pub struct Player {
+pub struct Steps {
     known: Known,
-    out: Pose,
-    /// What it looked like when the last change began, and how much of that is over.
-    from: Pose,
+    begins: Begins,
+    /// How much of the last change is over.
     over: f32,
     takes: f32,
     air: Air,
@@ -177,7 +243,7 @@ fn highest(hero: &Hero, clip: usize) -> f32 {
         .unwrap_or(0.0)
 }
 
-impl Player {
+impl Steps {
     /// Standing, and facing `yaw`: 0 is +Z, and a quarter turn is +X.
     pub fn new(hero: &Hero, yaw: f32) -> Self {
         let one = |name: &str, drive: Drive, added: bool| {
@@ -210,11 +276,9 @@ impl Player {
             board: hero.bones.iter().position(|b| b.name == "board"),
             wheel: hero.bones.iter().position(|b| b.name == "board wheel"),
         };
-        let out = Pose::new(hero);
         Self {
             known,
-            out,
-            from: out,
+            begins: Begins::No,
             over: 1.0,
             takes: INTO_GROUND,
             air: Air::No,
@@ -235,35 +299,45 @@ impl Player {
         }
     }
 
-    /// Another body that goes on in the middle of the step, the jump or the curve that this one is in. Both must
-    /// know the same clips, or it looks as if it slid into its own.
-    pub fn becomes(&self, own: &Hero, next: &Hero) -> Self {
-        let now = Self::new(next, self.yaw);
+    /// The same step in another body.
+    pub fn becomes(&self, next: &Hero) -> Self {
         Self {
-            known: now.known,
-            out: self.out.on(own, next),
-            from: self.from.on(own, next),
+            known: Self::new(next, self.yaw).known,
             ..self.clone()
         }
     }
 
+    /// In a crowd not everybody breathes and steps at once: so many seconds and strides ahead.
+    pub fn ahead(mut self, seconds: f32, strides: f32) -> Self {
+        (self.idle, self.phase) = (self.idle + seconds, self.phase + strides);
+        self
+    }
+
     /// Goes on for `dt` seconds.
-    pub fn go(&mut self, hero: &Hero, motion: Motion, dt: f32) {
+    pub fn go(&mut self, hero: &Hero, motion: Motion, dt: f32) -> Recipe {
         let dt = dt.clamp(0.0, 0.25);
+        self.begins = Begins::No;
+        let mut r = Recipe::default();
+        if let Some(ride) = motion.ride {
+            self.ride(hero, ride, motion, dt, &mut r);
+        } else {
+            self.on_foot(hero, motion, dt, &mut r);
+        }
+        self.over = (self.over + dt / self.takes).min(1.0);
+        (r.begins, r.shows) = (self.begins, smooth(0.0, 1.0, self.over));
+        r
+    }
+
+    fn on_foot(&mut self, hero: &Hero, motion: Motion, dt: f32, r: &mut Recipe) {
         let (up, level) = (motion.velocity.y, motion.velocity.with_y(0.0));
         let speed = level.length();
-        if let Some(ride) = motion.ride {
-            let pose = self.ride(hero, ride, motion, dt);
-            return self.show(hero, pose, dt);
-        }
         if self.ride.take().is_some() {
             (self.air, self.aloft, self.up) = (Air::No, 0.0, up);
             (self.gait, self.lean) = (0.0, 0.0);
             self.slide(MOUNTS);
         }
         if let Some(climb) = motion.climb {
-            let pose = self.climb(hero, climb, dt);
-            return self.show(hero, pose, dt);
+            return self.climb(hero, climb, dt, r);
         }
         if std::mem::take(&mut self.climbs) {
             (self.air, self.aloft, self.up) = (Air::No, 0.0, up);
@@ -276,52 +350,38 @@ impl Player {
         self.gait += (speed - self.gait) * closes(dt, GAIT);
         self.idle += dt;
         self.landed = (self.landed + dt).min(1e6);
-        let mut pose = match self.air {
-            Air::No => self.ground(hero, speed, dt),
-            Air::Up(began, again) => self.rise(hero, up, began, again),
-            Air::Down => self.fall(hero, up, dt),
-            Air::Glide => self.glide(hero),
+        match self.air {
+            Air::No => self.ground(hero, speed, dt, r),
+            Air::Up(began, again) => self.rise(hero, up, began, again, r),
+            Air::Down => self.fall(hero, up, dt, r),
+            Air::Glide => self.glide(hero, r),
         };
         if self.air == Air::No {
-            self.lean(hero, &mut pose);
+            r.lean = self.lean;
             if let Some(land) = self.known.land {
                 let clip = &hero.clips[land];
                 if self.landed < clip.seconds {
                     let sample = self.landed / clip.seconds * (clip.samples - 1) as f32;
-                    pose.add(hero, land, sample, self.knees);
+                    r.add(land, sample, self.knees);
                 }
             }
         }
-        self.show(hero, pose, dt);
     }
 
     /// From what it looks like now, something else begins.
     fn slide(&mut self, takes: f32) {
-        (self.from, self.over, self.takes) = (self.out, 0.0, takes);
-    }
-
-    /// Whatever it was doing slides into what it does now, so nothing ever jumps.
-    fn show(&mut self, hero: &Hero, mut pose: Pose, dt: f32) {
-        self.over = (self.over + dt / self.takes).min(1.0);
-        if self.over < 1.0 {
-            let mut mixed = self.from;
-            mixed.mix(&pose, smooth(0.0, 1.0, self.over), hero.bones.len());
-            pose = mixed;
-        }
-        self.out = pose;
+        (self.begins, self.over, self.takes) = (Begins::Now, 0.0, takes);
     }
 
     /// Sideways on the board. Both lean together.
-    fn ride(&mut self, hero: &Hero, to: Ride, motion: Motion, dt: f32) -> Pose {
+    fn ride(&mut self, hero: &Hero, to: Ride, motion: Motion, dt: f32, r: &mut Recipe) {
         let mut to = to;
         if !motion.on_ground {
             to.low = to.low.max(IN_AIR);
         }
         let mut now = self.ride.unwrap_or_else(|| {
             self.slide(MOUNTS);
-            if let Some(b) = self.known.board {
-                self.from.steps[b] = COMES;
-            }
+            self.begins = Begins::Board;
             self.aside = apart(to.yaw, self.yaw);
             Ride { bank: 0.0, ..to }
         });
@@ -338,15 +398,15 @@ impl Player {
         self.wheel = (self.wheel + (WHEEL[0] + WHEEL[1] * now.speed) * dt) % TAU;
 
         let Some(ride) = self.known.ride else {
-            return self.standing(hero);
+            return self.standing(hero, r);
         };
         let clip = &hero.clips[ride];
         let sample = (self.idle / clip.seconds).fract() * clip.samples as f32;
-        let mut pose = Pose::at(hero, ride, sample);
+        r.take(ride, sample, 1.0);
         let how = [-now.bank, now.bank, now.speed, now.low];
         for (clip, part) in self.known.on_ride.iter().zip(how) {
             if let Some(clip) = clip.filter(|_| part > 0.001) {
-                pose.add(hero, clip, 0.0, part.min(1.0));
+                r.add(clip, 0.0, part.min(1.0));
             }
         }
         // With the ground, or in the air along the way it flies.
@@ -356,37 +416,23 @@ impl Player {
             ground *= Quat::from_rotation_x((-motion.velocity.y * NOSE_UP).clamp(-0.3, 0.3));
         }
         let (axis, angle) = ground.to_axis_angle();
-        let ground = Quat::from_axis_angle(axis, angle.min(TILTS));
-        let tilt = ground * Quat::from_rotation_z(now.bank * BANKS);
-        for (i, _) in hero
-            .bones
-            .iter()
-            .enumerate()
-            .filter(|b| b.1.parent.is_none())
-        {
-            pose.turns[i] = tilt * pose.turns[i];
-            pose.steps[i] = tilt * pose.steps[i];
-        }
-        if let (Some(hips), Some(spine)) = (hero.joint(Joint::Hips), hero.joint(Joint::Spine)) {
-            let back = Quat::from_axis_angle(axis, -angle.min(TILTS) * UPRIGHT);
-            let hips = pose.turns[hips];
-            pose.turns[spine] = hips.inverse() * back * hips * pose.turns[spine];
-        }
-        if let Some(wheel) = self.known.wheel {
-            pose.turns[wheel] *= Quat::from_rotation_z(self.wheel);
-        }
-        pose
+        r.tilt = Some(Tilt {
+            axis,
+            angle: angle.min(TILTS),
+            bank: now.bank * BANKS,
+            wheel: self.wheel,
+        });
     }
 
     /// Face to the wall and reaching up.
-    fn climb(&mut self, hero: &Hero, to: Climb, dt: f32) -> Pose {
+    fn climb(&mut self, hero: &Hero, to: Climb, dt: f32, r: &mut Recipe) {
         if !std::mem::replace(&mut self.climbs, true) {
             self.slide(INTO_AIR);
         }
         self.yaw = apart(0.0, self.yaw + apart(self.yaw, to.yaw) * closes(dt, TURN));
         match self.known.reach {
-            Some((clip, sample)) => Pose::at(hero, clip, sample),
-            None => self.standing(hero),
+            Some((clip, sample)) => r.take(clip, sample, 1.0),
+            None => self.standing(hero, r),
         }
     }
 
@@ -443,20 +489,23 @@ impl Player {
         self.air = next;
     }
 
-    fn standing(&self, hero: &Hero) -> Pose {
-        let Some(idle) = self.known.idle else {
-            return Pose::new(hero);
-        };
+    fn standing(&self, hero: &Hero, r: &mut Recipe) {
+        if let Some((clip, sample)) = self.stands(hero) {
+            r.take(clip, sample, 1.0);
+        }
+    }
+    fn stands(&self, hero: &Hero) -> Option<(usize, f32)> {
+        let idle = self.known.idle?;
         let clip = &hero.clips[idle];
         let sample = (self.idle / clip.seconds).fract() * clip.samples as f32;
-        Pose::at(hero, idle, sample)
+        Some((idle, sample))
     }
 
-    fn ground(&mut self, hero: &Hero, speed: f32, dt: f32) -> Pose {
+    fn ground(&mut self, hero: &Hero, speed: f32, dt: f32, r: &mut Recipe) {
         let list = &self.known.strides[..self.known.many];
         let moving = smooth(STANDS, WALKS, self.gait);
         let (Some(&first), Some(&last)) = (list.first(), list.last()) else {
-            return self.standing(hero);
+            return self.standing(hero, r);
         };
         let at = list.iter().position(|&c| hero.clips[c].speed >= self.gait);
         let (slow, fast) = match at {
@@ -476,82 +525,54 @@ impl Player {
         if moving <= 0.0 {
             // The next step begins with a foot that comes down.
             self.phase = 0.0;
-            return self.standing(hero);
+            return self.standing(hero, r);
         }
-        let one = |clip: usize| {
+        let sample = |clip: usize| {
             let c = &hero.clips[clip];
-            Pose::at(
-                hero,
-                clip,
-                (self.phase / c.strides).fract() * c.samples as f32,
-            )
+            (self.phase / c.strides).fract() * c.samples as f32
         };
-        let mut pose = one(slow);
+        r.take(slow, sample(slow), 1.0);
         if slow != fast {
-            pose.mix(&one(fast), part, hero.bones.len());
+            r.take(fast, sample(fast), part);
         }
-        if moving < 1.0 {
-            let mut still = self.standing(hero);
-            still.mix(&pose, moving, hero.bones.len());
-            pose = still;
+        if let Some((still, sample)) = self.stands(hero).filter(|_| moving < 1.0) {
+            r.take(still, sample, 1.0 - moving);
         }
-        pose
     }
 
-    fn rise(&self, hero: &Hero, up: f32, began: f32, again: bool) -> Pose {
+    fn rise(&self, hero: &Hero, up: f32, began: f32, again: bool, r: &mut Recipe) {
         let second = self.known.again.filter(|_| again);
         let Some(jump) = second.or(self.known.jump) else {
-            return self.standing(hero);
+            return self.standing(hero, r);
         };
         let gone = 1.0 - (up / began).clamp(0.0, 1.0);
-        Pose::at(hero, jump, gone * (hero.clips[jump].samples - 1) as f32)
+        r.take(jump, gone * (hero.clips[jump].samples - 1) as f32, 1.0);
     }
 
-    fn fall(&mut self, hero: &Hero, up: f32, dt: f32) -> Pose {
+    fn fall(&mut self, hero: &Hero, up: f32, dt: f32, r: &mut Recipe) {
         let Some(fall) = self.known.fall else {
-            return self.standing(hero);
+            return self.standing(hero, r);
         };
         let clip = &hero.clips[fall];
         let (from, all) = (clip.from.unwrap_or(0) as f32, clip.samples as f32);
         let sinks = -up / clip.speed;
         // Once in the loop it stays there, even if something slows it.
         if sinks < 1.0 && self.falling == 0.0 {
-            return Pose::at(hero, fall, sinks.max(0.0) * from);
+            return r.take(fall, sinks.max(0.0) * from, 1.0);
         }
         self.falling += dt;
         let loops = (self.falling * all / clip.seconds) % (all - from);
-        Pose::at(hero, fall, from + loops)
+        r.take(fall, from + loops, 1.0);
     }
 
-    fn glide(&self, hero: &Hero) -> Pose {
+    fn glide(&self, hero: &Hero, r: &mut Recipe) {
         let Some(glide) = self.known.glide else {
-            return self.standing(hero);
+            return self.standing(hero, r);
         };
         let clip = &hero.clips[glide];
         let sample = (self.idle / clip.seconds).fract() * clip.samples as f32;
-        let mut pose = Pose::at(hero, glide, sample);
-        // It lies on the air, so it leans round the way it goes and not round its own back.
-        let tilt = Quat::from_rotation_z(self.lean * BANKS_GLIDING);
-        for (i, _) in (hero.bones.iter().enumerate()).filter(|b| b.1.parent.is_none()) {
-            pose.turns[i] = tilt * pose.turns[i];
-            pose.steps[i] = tilt * pose.steps[i];
-        }
-        pose
-    }
-
-    fn lean(&self, hero: &Hero, pose: &mut Pose) {
-        let parts = [
-            (Joint::Hips, 0.6),
-            (Joint::Spine, 0.25),
-            (Joint::Chest, 0.15),
-            // The eyes stay level.
-            (Joint::Head, -0.6),
-        ];
-        for (joint, part) in parts {
-            if let Some(b) = hero.joint(joint) {
-                pose.turns[b] *= Quat::from_rotation_z(self.lean * part);
-            }
-        }
+        r.take(glide, sample, 1.0);
+        r.flies = self.lean * BANKS_GLIDING;
     }
 
     /// Radians it faces: 0 is +Z, and a quarter turn is +X.
@@ -561,6 +582,134 @@ impl Player {
     /// It is on a board, which is to be drawn.
     pub fn rides(&self) -> bool {
         self.ride.is_some()
+    }
+}
+
+/// One body that is being played.
+#[derive(Clone, Debug)]
+pub struct Player {
+    steps: Steps,
+    out: Pose,
+    /// What it looked like when the last change began.
+    from: Pose,
+    /// Nobody has seen it yet, so there is nothing to slide out of.
+    new: bool,
+}
+
+impl Player {
+    /// Standing, and facing `yaw`: 0 is +Z, and a quarter turn is +X.
+    pub fn new(hero: &Hero, yaw: f32) -> Self {
+        Self::at(hero, Steps::new(hero, yaw))
+    }
+    /// In the middle of a step.
+    pub fn at(hero: &Hero, steps: Steps) -> Self {
+        let out = Pose::new(hero);
+        let from = out;
+        let new = true;
+        Self {
+            steps,
+            out,
+            from,
+            new,
+        }
+    }
+
+    /// Another body that goes on in the middle of the step, the jump or the curve that this one is in. Both must
+    /// know the same clips, or it looks as if it slid into its own.
+    pub fn becomes(&self, own: &Hero, next: &Hero) -> Self {
+        Self {
+            steps: self.steps.becomes(next),
+            out: self.out.on(own, next),
+            from: self.from.on(own, next),
+            new: self.new,
+        }
+    }
+
+    /// Goes on for `dt` seconds.
+    pub fn go(&mut self, hero: &Hero, motion: Motion, dt: f32) {
+        let recipe = self.steps.go(hero, motion, dt);
+        self.show(hero, &recipe);
+    }
+
+    /// Whatever it was doing slides into what it does now, so nothing ever jumps.
+    pub fn show(&mut self, hero: &Hero, r: &Recipe) {
+        if r.begins != Begins::No {
+            self.from = self.out;
+        }
+        if let Some(b) = self.steps.known.board.filter(|_| r.begins == Begins::Board) {
+            self.from.steps[b] = COMES;
+        }
+        let bones = hero.bones.len();
+        let mut takes = r.takes[..r.many]
+            .iter()
+            .map(|t| (Pose::at(hero, t.clip, t.sample), t.part));
+        let mut pose = takes.next().map_or_else(|| Pose::new(hero), |t| t.0);
+        for (take, part) in takes {
+            pose.mix(&take, part, bones);
+        }
+        for a in &r.adds[..r.added] {
+            pose.add(hero, a.clip, a.sample, a.part);
+        }
+        if let Some(tilt) = r.tilt {
+            self.tilt(hero, &mut pose, tilt);
+        } else if r.lean != 0.0 {
+            Self::lean(hero, &mut pose, r.lean);
+        } else if r.flies != 0.0 {
+            Self::all(hero, &mut pose, Quat::from_rotation_z(r.flies));
+        }
+        if std::mem::take(&mut self.new) && r.begins == Begins::No {
+            self.from = pose;
+        }
+        if r.shows < 1.0 {
+            let mut mixed = self.from;
+            mixed.mix(&pose, r.shows, bones);
+            pose = mixed;
+        }
+        self.out = pose;
+    }
+
+    /// Turns all of it round its feet.
+    fn all(hero: &Hero, pose: &mut Pose, turn: Quat) {
+        for (i, _) in (hero.bones.iter().enumerate()).filter(|b| b.1.parent.is_none()) {
+            pose.turns[i] = turn * pose.turns[i];
+            pose.steps[i] = turn * pose.steps[i];
+        }
+    }
+
+    fn tilt(&self, hero: &Hero, pose: &mut Pose, tilt: Tilt) {
+        Self::all(hero, pose, tilt.turn());
+        if let (Some(hips), Some(spine)) = (hero.joint(Joint::Hips), hero.joint(Joint::Spine)) {
+            let back = Quat::from_axis_angle(tilt.axis, -tilt.angle * UPRIGHT);
+            let hips = pose.turns[hips];
+            pose.turns[spine] = hips.inverse() * back * hips * pose.turns[spine];
+        }
+        if let Some(wheel) = self.steps.known.wheel {
+            pose.turns[wheel] *= Quat::from_rotation_z(tilt.wheel);
+        }
+    }
+
+    fn lean(hero: &Hero, pose: &mut Pose, lean: f32) {
+        let parts = [
+            (Joint::Hips, 0.6),
+            (Joint::Spine, 0.25),
+            (Joint::Chest, 0.15),
+            // The eyes stay level.
+            (Joint::Head, -0.6),
+        ];
+        for (joint, part) in parts {
+            if let Some(b) = hero.joint(joint) {
+                pose.turns[b] *= Quat::from_rotation_z(lean * part);
+            }
+        }
+    }
+
+    /// Radians it faces: 0 is +Z, and a quarter turn is +X.
+    pub fn yaw(&self) -> f32 {
+        self.steps.yaw()
+    }
+    /// It is on a board, which is to be drawn.
+    pub fn rides(&self) -> bool {
+        self.steps.rides()
     }
     pub fn pose(&self) -> &Pose {
         &self.out

@@ -291,7 +291,11 @@ fn it_is_never_in_a_wall() {
             let sees = s
                 .touch
                 .sweep(&HERE, &Body::ball(0.05), shot.eye, chest - shot.eye);
-            dropped = if s.walker.velocity().y < -3.0 { 0 } else { dropped + 1 };
+            dropped = if s.walker.velocity().y < -3.0 {
+                0
+            } else {
+                dropped + 1
+            };
             blind = if sees.is_some() { blind + 1 } else { 0 };
             hidden += (blind > 0) as u32;
             assert!(

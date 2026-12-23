@@ -9,7 +9,7 @@ use crate::params::Choice;
 /// So many are drawn at the most.
 pub const MOST: usize = 200;
 
-/// Somebody else, at the time of this frame. Whoever is in the list is there, and whoever isn't is gone at once.
+/// Somebody else, at the time of this frame. Whoever isn't in the list is gone at once.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Other {
     /// The same for as long as they are there. Nobody else gets it within a minute.
@@ -27,4 +27,6 @@ pub struct Other {
     pub on_ground: bool,
     /// On a board. `face` may be straight up everywhere.
     pub ride: Option<Ride>,
+    /// How much of them is there, 0 to 1: they fade when they come, when they go, and to be somewhere else at once.
+    pub shows: f32,
 }

@@ -19,12 +19,16 @@ use wasm_bindgen::prelude::*;
 use web_sys::{DedicatedWorkerGlobalScope, ImageBitmap, MessageEvent, OffscreenCanvas, Worker};
 
 use crate::camera::{Camera, Input, WorldPos, keys};
+use crate::company::Company;
+use crate::crowd::Sight;
 use crate::feet::{Feet, Known, Way};
 use crate::fit::{Pace, within};
 use crate::flight::{POSE, Pose, Route, camera_at};
 use crate::hero::{LOADS, OnFoot, Walks};
 use crate::hiding::Hiding;
 use crate::loss;
+use crate::made_up::MadeUp;
+use crate::others::Other;
 use crate::params::{Choice, Mode, Params};
 use crate::report::{Now, Parts, flag, frame, job, part};
 use crate::share::{Share, Taken};
@@ -213,6 +217,8 @@ struct App {
     winds: crate::winds::Coming,
     /// Unless `Params::hero` says nobody.
     hero: Walks,
+    company: Company,
+    made_up: MadeUp,
     /// When somebody wanted to walk where nothing is solid.
     refused_at: f64,
     solid_ms: [f64; 2],
@@ -853,6 +859,18 @@ impl App {
             return false;
         }
         r.look_at_card();
+        let lets_in = self.flies || self.settled_at.is_some();
+        let others: &[Other] = if lets_in && self.params.crowd > 0 {
+            let feet = self.camera.at.moved(Vec3::NEG_Y * touch::EYES);
+            let (solid, base) = (&self.feet, self.feet.middle());
+            let ground = |at: WorldPos, far: f32| {
+                let hit = solid.sweep(0.05, at.from(base), Vec3::NEG_Y * far)?;
+                Some(hit.part * far + 0.05)
+            };
+            self.made_up.go(self.params.crowd, feet, dt, ground)
+        } else {
+            &[]
+        };
         // Behind the hero, if there is one on foot.
         let (mut here, mut fov_y) = (self.camera.at, FOV_Y);
         let mut turn = self.camera.rotation();
@@ -860,15 +878,16 @@ impl App {
         if choice == Choice::Nobody {
             self.hero.leave(r);
         }
-        if choice != Choice::Nobody && (self.flies || self.settled_at.is_some()) {
+        if (choice != Choice::Nobody || !others.is_empty()) && lets_in {
             let (width, height) = r.size();
             let world = self.world.as_ref();
             let hero_of = |cell| world.and_then(|w| w.hero_of(cell));
             let way = (self.camera.at, self.camera.velocity());
-            if let Some(why) = self.hero.load(r, choice, way, hero_of, self.boards) {
+            if let Some(why) = (self.hero).load(r, choice, way, hero_of, self.boards, others) {
                 tell(&self.scope, "warning", &why);
             }
             let on_foot = self.feet.way == Way::Walking && !self.autopilot;
+            let on_foot = on_foot && choice != Choice::Nobody;
             let on_foot = world.filter(|_| on_foot).map(|w| OnFoot {
                 feet: &self.feet,
                 eyes: self.camera.at,
@@ -879,6 +898,28 @@ impl App {
             });
             if let Some(seat) = self.hero.go(r, on_foot, dt, self.params.change) {
                 (here, turn, fov_y) = (seat.at, seat.turn, seat.fov);
+            }
+            let sight = Sight {
+                eye: here,
+                turn: self.camera.rotation(),
+                fov_y,
+                size: [width, height],
+            };
+            let (company, seated) = (&mut self.company, self.hero.seated());
+            let wrong = world.and_then(|w| {
+                company.go(
+                    r,
+                    seated,
+                    others,
+                    sight,
+                    w,
+                    &self.feet,
+                    dt,
+                    self.params.change,
+                )
+            });
+            if let Some(why) = wrong {
+                tell(&self.scope, "warning", &why);
             }
         }
         if let Some(w) = &mut self.world
@@ -1407,6 +1448,7 @@ async fn restart(app: Rc<RefCell<App>>) {
             a.renderer = Some(r);
             a.feet.forget();
             a.hero.new_card();
+            a.company.new_card();
             a.done_seen = 0; // it counts its submits from 1 again
             let loading = a.settled_at.is_none();
             let most_in_flight = a.params.ahead.min(a.taken.share.ahead());
@@ -1589,6 +1631,8 @@ async fn run(
         feet: Feet::default(),
         winds: crate::winds::Coming::default(),
         hero: Walks::default(),
+        company: Company::default(),
+        made_up: MadeUp::default(),
         refused_at: f64::NEG_INFINITY,
         solid_ms: [0.0; 2],
         resets: 0,

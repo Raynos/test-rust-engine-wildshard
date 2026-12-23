@@ -5,6 +5,7 @@
 
 use bytemuck::Zeroable;
 use glam::{Quat, Vec3};
+use gpu::crowd::{Asks, CrowdKind, CrowdRow};
 use gpu::hero::{
     CORNER, DIPS, FALLS, FALLS_ON, FOUND, HeroRow, KEPT, Part, SUN_SIDE, Stand, WATER, code,
     is_spirit, light_code,
@@ -497,6 +498,7 @@ fn stand(yaw: f32, shows: f32) -> (Stand, Quat) {
         shows,
         board: 0.0,
         part: Part::ALL,
+        other: false,
     };
     (stand, turn)
 }
@@ -507,6 +509,9 @@ fn the_shaders_are_valid() {
         (code(), "HeroRow", size_of::<HeroRow>()),
         (code(), "HeroLight", KEPT),
         (light_code(), "Found", FOUND),
+        (gpu::crowd::code(), "CrowdRow", size_of::<CrowdRow>()),
+        (gpu::crowd::code(), "CrowdKind", size_of::<CrowdKind>()),
+        (gpu::crowd::steps_code(), "CrowdAsks", size_of::<Asks>()),
     ] {
         let module = naga::front::wgsl::parse_str(&code)
             .unwrap_or_else(|e| panic!("{}", e.emit_to_string(&code)));

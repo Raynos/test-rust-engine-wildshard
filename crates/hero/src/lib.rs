@@ -3,12 +3,14 @@
 //!
 //! `docs/hero-format.md` describes the file. [`Follow`] is the camera behind such a body.
 
+mod crowd;
 mod file;
 mod follow;
 mod play;
 mod pose;
 
+pub use crowd::{Library, MOMENTS, Mix, Moment, Walker};
 pub use file::{Bone, Clip, Drive, Error, Hero, JOINTS, Joint, Level, MOST_BONES, Paint, VERTEX};
 pub use follow::{Follow, LENS, Look, Shot};
-pub use play::{Climb, Motion, Player, Ride};
+pub use play::{Begins, COMES, Climb, Motion, Player, Recipe, Ride, Steps, Take, Tilt};
 pub use pose::{Matrix, Pose};
