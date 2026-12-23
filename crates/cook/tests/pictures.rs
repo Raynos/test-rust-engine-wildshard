@@ -57,6 +57,9 @@ fn pack(shade: u8) -> Vec<u8> {
         })
         .collect();
     b.texture("smoke", side as u32, side as u32, &smoke);
+    // A rough relief: two channels that have nothing to do with each other, more than blocks can hold.
+    let relief: Vec<[u8; 4]> = (0..side * side).map(|_| [40 + noise() / 2, 40 + noise() / 2, 255, 255]).collect();
+    b.texture("relief", side as u32, side as u32, &relief);
     b.finish()
 }
 
@@ -64,13 +67,21 @@ fn pack(shade: u8) -> Vec<u8> {
 /// between, opacity is at most 24 of 255 off, or 8 more than before; the colour of what is solid 48, or 16 more.
 fn looks(zone: &[u8], before: &[u8], sources: &[Texels]) {
     let (before, zone) = (texels(before, sources), texels(zone, sources));
-    let (mut clear, mut half) = (0, 0);
+    let (mut clear, mut half, mut rough) = (0, 0, 0);
     for (i, t) in sources.iter().enumerate() {
         clear += t.source.iter().zip(&t.used).all(|(p, used)| !used || p[3] == 0) as u32;
+        let solid = t.used.iter().zip(&t.source).all(|(used, p)| !used || p[3] == 255) && t.used.contains(&true);
+        let sum = |tile: &[[u8; 4]]| -> f64 {
+            let used = (0..tile.len()).filter(|at| t.used[*at]);
+            used.flat_map(|at| (0..3).map(move |k| (tile[at][k] as f64 - t.source[at][k] as f64).powi(2))).sum()
+        };
+        let db = |tile: &[[u8; 4]]| 10.0 * (65025.0 * 3.0 * t.used.iter().filter(|u| **u).count() as f64 / sum(tile)).log10();
+        rough += (solid && db(&before[i]) < 27.9) as u32;
         // A tile in its old form is as the cook made it before.
         if zone[i] == before[i] {
             continue;
         }
+        assert!(!solid || db(&zone[i]) > 27.9, "tile {i}: {:.1} dB, {:.1} before", db(&zone[i]), db(&before[i]));
         let used = || (0..t.used.len()).filter(|at| t.used[*at]);
         let off = |tile: &[[u8; 4]], at: usize| tile[at][3].abs_diff(t.source[at][3]);
         let most = used().map(|at| off(&before[i], at)).max().unwrap_or(0).saturating_add(8).max(24);
@@ -87,6 +98,7 @@ fn looks(zone: &[u8], before: &[u8], sources: &[Texels]) {
             }
         }
     }
+    assert!(rough > 3, "{rough} tiles that blocks can't hold, too few to test");
     assert!(clear > 3, "{clear} tiles with nothing in them");
     assert!(half > 20_000, "{half} texels that are half transparent");
 }

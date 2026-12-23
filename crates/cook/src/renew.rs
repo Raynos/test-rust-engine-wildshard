@@ -1336,7 +1336,7 @@ pub fn same_from(old: &[u8], new: &[u8], sources: Option<&[picture::Texels]>) ->
     let pictures = match sources {
         Some(_) => format!(
             "Every texture tile was held against its source: {others} with loss, within 1 dB of before or at 42 dB, \
-             opacity off by {} of 255 at most where it is none or all, a fourth channel by {} anywhere and by {:.2} on \
+             none under 28 dB, opacity off by {} of 255 at most where it is none or all, a fourth channel by {} anywhere and by {:.2} on \
              average in the worst tile; \
              {kept} kept as they were, {coarse} of which are further off than 4 there. ",
             worst.edge, worst.most, worst.mean

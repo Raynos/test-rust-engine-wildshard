@@ -631,7 +631,8 @@ of 20 bits), and where every 256th pack starts
   that nothing is lost twice. Each tile is as small as it can be while it keeps to these rules, and stays as it
   was if it can't:
   - Its error against the source is at most 1 dB above that of the tile before, or 42 dB. Colour counts as much
-    as it can be seen. No solid texel's colour is more than 48 of 255 off, or 16 more than before.
+    as it can be seen. It is never under 28 dB: blocks hold some reliefs no better than 23 dB, and a second loss
+    as large makes another pattern of them, which shows from 1.5 m. No solid texel's colour is more than 48 of 255 off, or 16 more than before.
   - The fourth channel is held to rules of its own, over every texel of the picture, seen or not. Where the
     source is 0 or 255 it is at most 4 off; if it isn't opacity but, say, roughness, as far as before if that
     was more, but no more texels than before turn from clear to solid or back. Anywhere it is at most 24 off, or 8 more than before, and on average at most 1 more than before.
