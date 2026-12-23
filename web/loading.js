@@ -923,12 +923,19 @@
     return [card && `${mb(card)} on the card`, n.wasmBytes && `${mb(n.wasmBytes)} in the drawing worker`, heap && `${mb(heap)} in the page's scripts`].filter(Boolean).join(", ") || "not known";
   }
 
+  /** The address with our own options only. What others hang on a shared link may stand for a person. */
+  const OPTIONS = "mode zone world copies secs warmup rate pipelines shaders ops props seed cold live swap w h scale pools cap cam ahead overlay loading menu noclip walk aa plants detail back view hiding clock ms hide within bloom lose lose_at lose_why";
+  function address() {
+    const named = [...query].filter(([name]) => OPTIONS.split(" ").includes(name)).map((option) => option.join("="));
+    return location.origin + location.pathname + (named.length ? `?${named.join("&")}` : "");
+  }
+
   /** Everything that helps to find out what went wrong, as text. */
   function report(error) {
     const line = ([at, text]) => `${(at / 1000).toFixed(3).padStart(8)} ${text}`;
     const latest = log.slice(0, 8), start = oldest.filter((l) => !latest.includes(l));
     const running = every().filter((s) => s.state === "on").map((s) => s.name);
-    return [`build    ${build}`, ...(engine ? [`engine   ${engine}`] : []), `card     ${cardName || "not opened"}`, `address  ${location.href}`, `browser  ${navigator.userAgent}`,
+    return [`build    ${build}`, ...(engine ? [`engine   ${engine}`] : []), `card     ${cardName || "not opened"}`, `address  ${address()}`, `browser  ${navigator.userAgent}`,
       `window   ${innerWidth} x ${innerHeight} at ${devicePixelRatio}`,
       `time     ${new Date().toISOString()}, after ${took(clock())}`, `doing    ${gone ? "flying" : running.join(", ") || "starting"}`,
       `quiet    ${took(clock() - news)} since anything new`, ...[...heard.values()].map(([when, text]) => `heard    ${text}, ${took(clock() - when)} ago`),
