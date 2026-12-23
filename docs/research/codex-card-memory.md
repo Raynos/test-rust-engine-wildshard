@@ -303,3 +303,33 @@ A scheduling pause interrupted the first skim pair. Its exact update was unmarke
 I also timed the cut, load selection and demand sweep on the update thread. Summing those three durations **within each update** before taking p99 gives speedups of 1.25× in corner dive, 1.17× in the high section, 1.40× in skim dive and 1.07× in reversals. This falls short of 3×. The high section still exceeds the streamer's 1.5 ms mean and 3 ms p99 targets in this test. A native replay cannot establish browser frame pacing.
 
 To rank the next changes I apportioned each update’s instructions by its thread CPU shares. These are estimates. In the high section the cut accounts for 3.79 million instructions, choosing loads 3.94 million and the sweep 2.81 million. On the 15 slowest updates by average user time across the three optimized runs these become 8.70, 8.50 and 2.53 million. I fixed those 15 update indices before trying further changes.
+
+### Three more changes, tested separately
+
+Starting with `sprint-direct2`, I ran one A/B pair per change. The decision rule was to stop a change below both 3% on the mean of the high section and 5% on its 15 previously selected slow updates. The high section is corner dive from 28 s inclusive to 40 s exclusive, 1,440 updates. The all-flight column weights every update equally. Each row compares with the previous retained build.
+
+| Change in test order | High mean, million instructions | High saving | Slow saving | All-flight saving | Decision |
+|---|---:|---:|---:|---:|---|
+| 2. Load selection | 12.237 → 11.273 | 7.87% | 10.26% | 8.39% | Keep |
+| 3. Demand sweep | 11.242 → 10.835 | 3.62% | 1.03% | 2.55% | Keep separately |
+| 1. Cut and slide | 10.833 → 10.710 | 1.14% | 1.64% | 1.04% | Stop |
+
+**Load selection** computes the two leads once during a pass with no path, unit lead multiplier, nonnegative leads, unrestricted seats and visibility priority off. The two distances are equal, so the all-round threshold wins. The ordinary land case reuses its own reach and does no key lookup for a rejected child. The far rejection, wake distance and child charge are preserved. Model and lasting children still take the general path.
+
+**The sweep** shares end distance, near floor and the reach-only logarithm within one visit. Distinct reaches get distinct calculations. Each distance retains its own division and logarithm. An unlinked child rejected at the current margin already returns one work unit. Computing the other two levels there would produce unused answers. The sweep clears only the high-section mean threshold. It would miss a 3% threshold across all flights.
+
+**The cut trial** deferred the movement allowance, skipped estimating pixels when the duration bounds coincide and wrote only the weight on ordinary active slides. It touched the same entries in the same order, even when the quantized weight stayed the same. It passed the replay but saved too little to keep.
+
+### Final stack against sprint-direct2
+
+Three new pairs, A/B, B/A, A/B, compared the baseline with changes 2 and 3 together. All six runs matched the same **2,537,305,599 reference bytes per run**, including the initial cut and lead-ins. All five work counts and ordered changes matched every frame. No holes were reported. The retained stack passed 26 unit tests, Clippy and the Wasm client check. Reapplying the patches to a fresh frozen source tree reproduced the tested sources byte for byte.
+
+| Flight | Million instructions per update | Saving | User ms before, mean / p99 / max | User ms after, mean / p99 / max |
+|---|---:|---:|---:|---:|
+| Corner dive | 10.731 → 9.763 | 9.02% | 0.953 / 2.167 / 3.425 | 0.927 / 2.081 / 2.985 |
+| Corner dive 28–40 s | 12.208 → 10.852 | 11.10% | 1.132 / 2.199 / 3.141 | 1.089 / 2.136 / 2.797 |
+| Skim dive | 11.475 → 10.185 | 11.24% | 1.240 / 2.472 / 3.637 | 1.172 / 2.418 / 3.401 |
+| Reversals | 11.159 → 9.882 | 11.44% | 1.337 / 2.771 / 4.602 | 1.191 / 2.418 / 4.157 |
+| All 31,812 updates per run | 11.108 → 9.905 | 10.83% | 1.227 / 2.630 / 4.602 | 1.123 / 2.366 / 4.157 |
+
+On the fixed slow steps the mean fell from 21.821 to 19.393 million instructions (11.13%). High-section instruction p99 fell from 22.364 to 19.855 million. The three all-flight savings were 10.86%, 10.89% and 10.75%. The machine was less busy during these final pairs than during the earlier tests. The baseline itself now meets the high-section mean and p99 goals. Compare times only within the same pairs. Skim dive and reversals still have individual updates over 3 ms, and neither the browser worker budget nor steady 120 Hz presentation has been demonstrated.
