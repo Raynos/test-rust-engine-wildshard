@@ -21,7 +21,7 @@ use crate::spawn_worker;
 /// How often the page looks whether the worker still gets frames, and how many such looks without
 /// one mean that it doesn't.
 const LOOK_MS: i32 = 250;
-const ASLEEP_LOOKS: u32 = 4;
+const ASLEEP_LOOKS: u32 = 10;
 const OVERLAY_MS: i32 = 250;
 /// How long leaving the page may wait for the graphics card, in milliseconds.
 const LEAVE_MS: f64 = 250.0;
@@ -541,12 +541,16 @@ fn controls(document: &Document, window: &Window, canvas: &HtmlCanvasElement, sh
     let s = shared.clone();
     listen(window, "blur", move |_: web_sys::Event| {
         held.set(0);
-        s.store(In::Keys, 0);
+        for place in [In::Keys, In::PushRight, In::PushAhead] {
+            s.store(place, 0);
+        }
     });
     let ignore = Closure::<dyn FnMut(JsValue)>::new(|_| {});
     let (c, d) = (canvas.clone(), document.clone());
-    listen(canvas, "click", move |_: MouseEvent| {
-        if d.pointer_lock_element().is_none() {
+    listen(canvas, "click", move |e: MouseEvent| {
+        // A touch has no place while the mouse is captured, so thumbs would do nothing.
+        let finger = get(&e, "pointerType") == "touch";
+        if !finger && d.pointer_lock_element().is_none() {
             // Chrome gives a promise, and refuses in some windows. Dragging still works then.
             let ask: js_sys::Function = get(&c, "requestPointerLock").unchecked_into();
             if let Ok(p) = ask.call0(&c)
@@ -746,6 +750,15 @@ fn publish(page: &Rc<Page>) {
     });
     set(&api, "mouseSpeed", speed.as_ref());
     speed.forget();
+    let p = page.clone();
+    let push = Closure::<dyn FnMut(f64, f64)>::new(move |right: f64, ahead: f64| {
+        for (place, v) in [(In::PushRight, right), (In::PushAhead, ahead)] {
+            // What isn't a number becomes 0.
+            p.shared.store(place, (v.clamp(-1.0, 1.0) * 1000.0) as i32);
+        }
+    });
+    set(&api, "push", push.as_ref());
+    push.forget();
     let p = page.clone();
     let pose = Closure::<dyn FnMut(JsValue) -> JsValue>::new(move |pose: JsValue| {
         let poses = Float64Array::new(&pose).into();
@@ -1089,7 +1102,8 @@ pub fn start() -> Result<(), JsValue> {
 }
 
 /// When its graphics process has died, Chrome may never give the drawing worker a frame again, nor
-/// show what it draws, while the page itself goes on. Only a new page helps then.
+/// show what it draws, while the page itself goes on. Only a new page helps then. The page can't
+/// see why there are no frames, and a busy computer may hold them back for a while too.
 fn watch_frames(window: &Window, document: &Document, page: &Rc<Page>) -> Result<(), JsValue> {
     let (d, p) = (document.clone(), page.clone());
     let (last, still, asleep) = (Cell::new(0.0), Cell::new(0), Cell::new(0.0));
@@ -1107,7 +1121,7 @@ fn watch_frames(window: &Window, document: &Document, page: &Rc<Page>) -> Result
         }
         if says >= asleep.get() + ASLEEP_LOOKS as f64 {
             asleep.set(f64::INFINITY);
-            p.again("Chrome's graphics process ended, and the page gets no pictures any more");
+            p.again("the browser stopped asking for pictures, though the page still answers");
         }
     });
     window.set_interval_with_callback_and_timeout_and_arguments_0(

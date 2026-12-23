@@ -117,7 +117,7 @@ impl Default for Params {
             aa: 4,
             plants: 1.0,
             detail: 1.0,
-            back: 0.0,
+            back: 0.8,
             view: false,
             hiding: true,
             clock: false,

@@ -54,10 +54,28 @@ pub mod keys {
     pub const RUN: i32 = 64;
 }
 
+impl Input {
+    /// Where it wants to go as seen by the eye: right, up and back. Never longer than 1, and shorter
+    /// where a thumb pushes only a little.
+    pub fn way(&self) -> Vec3 {
+        let axis = |plus: i32, minus: i32| {
+            (self.keys & plus != 0) as i32 as f32 - (self.keys & minus != 0) as i32 as f32
+        };
+        let [right, ahead] = self.push;
+        Vec3::new(
+            axis(keys::RIGHT, keys::LEFT) + right,
+            axis(keys::UP, keys::DOWN),
+            axis(keys::BACK, keys::FORWARD) - ahead,
+        )
+    }
+}
+
 /// What the player did since the last frame.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Input {
     pub keys: i32,
+    /// A thumb's push to the right and ahead, each from -1 to 1.
+    pub push: [f32; 2],
     /// Mouse movement in pixels.
     pub look: [f32; 2],
     /// Wheel steps; up is faster.
@@ -148,17 +166,15 @@ impl Camera {
         goes: impl FnOnce(WorldPos, Vec3) -> Vec3,
     ) {
         self.look(input);
-        let axis = |plus: i32, minus: i32| {
-            (input.keys & plus != 0) as i32 as f32 - (input.keys & minus != 0) as i32 as f32
-        };
-        let ahead = Vec3::new(
-            axis(keys::RIGHT, keys::LEFT),
-            0.0,
-            axis(keys::BACK, keys::FORWARD),
-        );
-        let push = self.rotation() * ahead + Vec3::Y * axis(keys::UP, keys::DOWN);
+        let way = input.way();
+        let push = self.rotation() * way.with_y(0.0) + Vec3::Y * way.y;
         let top = top_speed(height);
-        let wanted = push.normalize_or_zero() * top * self.share;
+        let push = if input.push == [0.0; 2] {
+            push.normalize_or_zero()
+        } else {
+            push.clamp_length_max(1.0)
+        };
+        let wanted = push * top * self.share;
         let keep = (-dt / EASE).exp();
         // Coming down fast, the limit drops faster than the easing would.
         self.velocity = (wanted + (self.velocity - wanted) * keep).clamp_length_max(top);
@@ -175,6 +191,28 @@ impl Camera {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_thumb_pushes_as_far_as_it_is_moved() {
+        let speed = |push, keys| {
+            let mut c = Camera::new(WorldPos::default(), 0.4, -0.2);
+            for _ in 0..600 {
+                let input = Input {
+                    push,
+                    keys,
+                    ..Input::default()
+                };
+                c.step(input, 1.0 / 120.0, 100.0);
+            }
+            c.velocity
+        };
+        let whole = speed([0.0, 0.0], keys::FORWARD);
+        assert!(speed([0.0, 1.0], 0).distance(whole) < 0.01 * whole.length());
+        assert!(speed([0.0, 0.5], 0).distance(whole * 0.5) < 0.01 * whole.length());
+        // Not faster aslant, nor with a key as well.
+        assert!(speed([1.0, 1.0], 0).length() < 1.01 * whole.length());
+        assert!(speed([0.0, 1.0], keys::FORWARD).distance(whole) < 0.01 * whole.length());
+    }
 
     fn fly(c: &mut Camera, held: i32, seconds: f32, height: f32) {
         for _ in 0..(seconds * 120.0) as i32 {
@@ -223,6 +261,7 @@ mod tests {
             let mut some = |n: usize| rng.below(n) as f32;
             let input = Input {
                 keys: some(64) as i32,
+                push: [0.0; 2],
                 look: [some(41) - 20.0, some(41) - 20.0],
                 wheel: (some(9) - 4.0) * 0.25,
             };

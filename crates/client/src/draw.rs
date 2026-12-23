@@ -522,17 +522,10 @@ impl App {
         }
         if self.walking {
             self.camera.look(input);
-            let axis = |plus: i32, minus: i32| {
-                (input.keys & plus != 0) as i32 as f32 - (input.keys & minus != 0) as i32 as f32
-            };
-            let (x, z) = (
-                axis(keys::RIGHT, keys::LEFT),
-                axis(keys::BACK, keys::FORWARD),
-            );
             let jumps = self.shared.load(In::Jump);
             let jump = std::mem::replace(&mut self.presses[2], jumps) != jumps;
-            let way = Quat::from_rotation_y(self.camera.yaw) * Vec3::new(x, 0.0, z);
-            let way = way.normalize_or_zero();
+            let way = Quat::from_rotation_y(self.camera.yaw) * input.way().with_y(0.0);
+            let way = way.clamp_length_max(1.0);
             let run = input.keys & keys::RUN != 0;
             self.camera.at = feet.walk(at, Wish { way, run, jump }, dt);
             self.camera.moving(feet.velocity());
@@ -809,7 +802,7 @@ impl App {
         // Pictures for comparing are always whole.
         let part = if self.still { 1.0 } else { self.pace.part };
         r.set_part(self.part.unwrap_or(part));
-        let [land, copies] = world.as_deref().map_or([1.0; 2], World::detail);
+        let [_, copies] = world.as_deref().map_or([1.0; 2], World::detail);
         // Shapes from this error on only know the painted look. They come nearer as detail gives way,
         // and the live look has to be gone by then, or the change would show.
         let mut far = self.params.live.unwrap_or(1e9);

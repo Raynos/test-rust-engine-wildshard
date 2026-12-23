@@ -42,6 +42,7 @@ A name or value the page doesn't know is an error, so a typing mistake can't spo
 | `overlay`       | 1        | 0 hides the numbers                            |
 | `loading`       | 1        | 0: no loading screen                           |
 | `menu`          | 1        | 0: no main menu. Off by itself for test tools  |
+| `back`          | 0.8      | Pixels of error by which detail returns a second |
 | `noclip`        | 1        | 0: the camera can't fly through things. Key N  |
 | `walk`          | 0        | 1 starts on foot. Key F                        |
 | `aa`            | 4        | samples a pixel: 1, or 4 for smooth edges      |
@@ -104,8 +105,8 @@ twice, or when the last visit died while loading, and the next visit starts with
 
 When the card goes away the page waits 1.5 s, opens it again (`crates/client/src/loss.rs`) and
 compiles one shader at a time from then on. The first time it only stops
-timing passes. After that it takes less each time (`Taken` in share.rs): first the smaller sizes,
-then it goes without transient targets, warm draws, own shaders and hiding, one more each time. A
+timing passes. After that it takes less each time (`Taken` in share.rs): first one sample for
+each pixel, then the smaller sizes, then it goes without transient targets, warm draws, own shaders and hiding, one more each time. A
 minute without a loss, with all loaded, starts the count again. While loading, the first loss blames no shader, and one for want of
 memory never does. A shader that was blamed, or refused, draws in its baked look.
 `results().device_lost` has a line for each loss: why, when, what was being made, what the page
@@ -256,6 +257,7 @@ results(brief?: boolean): Results1   // any time; true leaves out `series` and `
 reset(): void                        // settle and measure again
 overlay(on: boolean): void           // the numbers in the corner
 mouseSpeed(factor: number): void     // 1 is usual, 0.05 to 10
+push(right: number, ahead: number): void // a thumb, each -1 to 1; stays until the next call
 canFly(): boolean                    // good enough to fly, though more detail may still arrive;
                                      // false again after a pose far away, until it is so there
 ```
