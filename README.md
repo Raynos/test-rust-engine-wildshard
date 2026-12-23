@@ -79,6 +79,9 @@ that comes after the one online:
 `tools/pages/browsers.ts` tries Chrome, Safari's engine and Firefox again, on a
 computer and in phone sizes. `tools/pages/publish.sh` uploads nothing that fails it.
 
+`tools/leaving` is the last check of a cooked zone before it goes into a world:
+does everything in it show when you stand at it?
+
 It runs on Jake's laptop, in the browser. The VPS comes later, and so do the
 spirit, the heroes, the hoverboard and the rest of the movement.
 
