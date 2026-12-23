@@ -231,6 +231,43 @@ lines("road-200", "Along a road at 200 m/s, 8 m up: late files show here first."
   writeFileSync(join(import.meta.dirname, "..", "scenarios", "legs", "forest.json"), JSON.stringify(legs));
 }
 
+// From where people begin, in the middle village, towards Nalati in the next cell to the east: still, on at 10 m/s, and
+// then over the border at 40 m/s, rising. What changes in the far mountains and at the border shows here.
+{
+  const legs: { name: string; from: number; to: number; rest?: boolean; look?: boolean }[] = [], [x0, z0] = [-74, 88], d = Math.hypot(CELL - x0, z0), yaw = Math.atan2(x0 - CELL, z0);
+  const points: Point[] = [[0, x0, 2.4, z0, yaw, 0]];
+  let gone = 0, y = 2.4, pitch = 0;
+  for (const [name, seconds, speed, up, down] of [["wait", 4, 0, 2.4, 0], ["start, still", 2, 0, 2.4, 0], ["village, 10 m/s", 8, 10, 12, 0], ["to Nalati, 40 m/s", 10, 40, 120, -0.2], ["on", 0.5, 40, 120, -0.2]] as const) {
+    const from = points.at(-1)![0];
+    for (let i = 1; i <= seconds * 10; i++) {
+      const k = i / (seconds * 10), s = k * k * (3 - 2 * k), m = gone + speed * i / 10;
+      points.push([+(from + i / 10).toFixed(4), x0 + (CELL - x0) * m / d, y + (up - y) * s, z0 - z0 * m / d, yaw, pitch + (down - pitch) * s]);
+    }
+    gone += speed * seconds; y = up; pitch = down;
+    legs.push({ name, from, to: +(from + seconds).toFixed(4), ...(name === "wait" ? { rest: true } : name === "on" ? {} : { look: true }) });
+  }
+  lines("nalati", "From the start in the village towards Nalati: still, at 10 m/s, and over the border at 40 m/s.", ...points);
+  writeFileSync(join(import.meta.dirname, "..", "scenarios", "legs", "nalati.json"), JSON.stringify(legs));
+}
+
+// Trees that leave with distance, seen while flying backwards away from them: Pine Hollow's (cell 0, -1; the cook lets
+// them go at 1,100 to 1,200 m) and Driftwood's palms (cell 1, 1; at 4,000 m). For a small screen, `--size 1476x830`.
+{
+  const legs: { name: string; from: number; to: number; rest?: boolean; look?: boolean }[] = [], points: Point[] = [];
+  let t = 0;
+  for (const [name, x, z, from, to, speed, y, pitch] of [["pines", 0, -CELL, 250, 1250, 50, 120, -0.1], ["palms", CELL, CELL, 900, 3000, 100, 250, -0.12]] as const) {
+    points.push([t, x, y, z + from, 0, pitch]);
+    const rest = 6, seconds = (to - from) / speed;
+    points.push([+(t + rest).toFixed(4), x, y, z + from, 0, pitch]);
+    legs.push({ name: `${name}, wait`, from: t, to: +(t + rest).toFixed(4), rest: true }); t += rest;
+    for (let i = 1; i <= (seconds + 0.5) * 10; i++) points.push([+(t + i / 10).toFixed(4), x, y, z + from + speed * i / 10, 0, pitch]);
+    legs.push({ name: `${name}, ${speed} m/s`, from: t, to: +(t + seconds).toFixed(4), look: true }, { name: `${name}, on`, from: +(t + seconds).toFixed(4), to: +(t + seconds + 0.5).toFixed(4) });
+    t = +(t + seconds + 0.6).toFixed(4);                          // and the next trees, somewhere else, at once
+  }
+  lines("trees-leave", "Backwards away from Pine Hollow's trees and from Driftwood's palms, to see at what distance they leave.", ...points);
+  writeFileSync(join(import.meta.dirname, "..", "scenarios", "legs", "trees-leave.json"), JSON.stringify(legs));
+}
+
 // The standing list of jumps: past every zone of the ten-zone world (seed 81), two at a time, one on each side of the
 // road. Each stretch begins low and fast, so that detail has just given way and comes back while it is filmed.
 {
