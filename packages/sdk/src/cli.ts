@@ -9,6 +9,7 @@ import { parseArgs } from 'node:util';
 import { comparePacks, touching, type Look, type Move, type Spot } from './compare.ts';
 import { compareWithLast } from './fingerprint.ts';
 import { comparePlaces, compareThings, GROUND, type Change, type Most, type Place } from './places.ts';
+import type { HeroRecipe } from './hero-kit.ts';
 import { writePack, type Variant, type Vec3 } from './pack.ts';
 import { checkPack, checkTravel, closeSheets, countPack, overRoads, plantsIn, readPack, type OpenPack } from './read.ts';
 import { buildZone, findZone, repoRoot, reopen } from './run.ts';
@@ -23,11 +24,13 @@ wshard check <zone>     builds twice in fresh processes and compares; checks the
 wshard inspect <pack>   lists what a pack holds
 wshard compare <old pack> <new pack>   finds surface that is gone, new or moved, for a zone that was made lighter
 wshard places <old pack> <new pack> <places.json>   finds named places that moved or were covered, and what went from where
+wshard hero <name> --room <folder>   records a body of a game with its movements, out/heroes/<name>.wshero (docs/hero-format.md)
 
 build, check   --variant travel   the easy-to-cross version, out/<slug>.travel.wspack
                --rough            draw shaders that aren't ported yet in grey
 build          --out <file>  --no-cook
 build, check   --accept           what is gone since the last good build is meant to be gone
+hero           --out <file>  --png <file>
 inspect        --png <file> [--from x,y,z --to x,y,z --size 960x540 --seconds 0 --exposure 1]  --glb <file>
 compare        --within .1        metres a surface may be off (places: .2)
                --spot .5          square metres a spot may have before the run fails
@@ -44,7 +47,7 @@ const { values: flags, positionals } = parseArgs({
   allowPositionals: true,
   options: {
     variant: { type: 'string', default: 'full' }, rough: { type: 'boolean', default: false }, out: { type: 'string' }, 'no-cook': { type: 'boolean', default: false }, accept: { type: 'boolean', default: false },
-    png: { type: 'string' }, glb: { type: 'string' }, within: { type: 'string' }, spot: { type: 'string' }, only: { type: 'string' }, ground: { type: 'string' }, from: { type: 'string' }, to: { type: 'string' }, size: { type: 'string' }, seconds: { type: 'string' }, exposure: { type: 'string' }, help: { type: 'boolean', short: 'h' },
+    png: { type: 'string' }, glb: { type: 'string' }, within: { type: 'string' }, spot: { type: 'string' }, only: { type: 'string' }, room: { type: 'string' }, ground: { type: 'string' }, from: { type: 'string' }, to: { type: 'string' }, size: { type: 'string' }, seconds: { type: 'string' }, exposure: { type: 'string' }, help: { type: 'boolean', short: 'h' },
   },
 });
 const [command, target] = positionals, now = performance.now.bind(performance);
@@ -198,8 +201,23 @@ function create(): number {
   return 0;
 }
 
+async function hero(): Promise<number> {
+  const file = fileURLToPath(new URL(`../heroes/${target}.ts`, import.meta.url));
+  if (!/^[a-z][a-z0-9-]*$/.test(target) || !existsSync(file)) throw new Error(`There is no recipe for '${target}'.\n  Fix: write packages/sdk/heroes/${target}.ts, as rook.ts does it`);
+  if (!flags.room) throw new Error('A hero comes out of a game.\n  Fix: add --room and the folder of the game');
+  const [{ openRoom }, { encodeHero, decodeHero }] = await Promise.all([import('./hero-room.ts'), import('./hero.ts')]), recipe = ((await import(file)) as { default: HeroRecipe }).default, start = now();
+  const made = await recipe.make(await openRoom(flags.room, recipe.imports), resolve(flags.room)), bytes = encodeHero(made), out = resolve(flags.out ?? join(repoRoot(process.cwd()), 'out', 'heroes', `${target}.wshero`));
+  mkdirSync(dirname(out), { recursive: true });
+  writeFileSync(out, bytes);
+  console.log(`${made.name}: ${mb(bytes.length)}, ${made.levels.map((l) => thousands(l.index.length / 3)).join(' and ')} triangles, ${thousands(made.surface.paint.length)} corners, ${made.bones.length} bones, ${made.tall.toFixed(2)} m tall`);
+  for (const c of made.clips) console.log(`  ${c.name}: ${c.samples} samples in ${c.seconds.toFixed(2)} s by ${c.drive}${c.speed ? `, ${c.speed} m/s` : ''}${c.stride ? `, ${c.stride.toFixed(2)} m a stride` : ''}${c.added ? ', on top of another' : ''}`);
+  console.log(`  wrote ${out} in ${((now() - start) / 1000).toFixed(1)} s, sha256 ${createHash('sha256').update(bytes).digest('hex').slice(0, 16)}`);
+  if (flags.png) writeFileSync(resolve(flags.png), (await import('./hero-picture.ts')).heroSheet(decodeHero(bytes)));
+  return 0;
+}
+
 // `watch` goes here: keep this process alive, rerun buildZone in a child on each save, and hand changed parts to the cook.
-const commands: Record<string, () => number | Promise<number>> = { new: create, build, check, inspect, compare, places };
+const commands: Record<string, () => number | Promise<number>> = { new: create, build, check, inspect, compare, places, hero };
 try {
   const run = commands[command ?? ''];
   if (flags.help || !run || !target) { console.log(HELP); process.exitCode = flags.help ? 0 : 1; }

@@ -17,6 +17,7 @@ a zone that depends on the SDK. `<zone>` is a folder or a slug.
 | `wshard inspect <pack>` | Lists what a pack holds |
 | `wshard compare <old> <new>` | Finds surface that is gone, new or moved |
 | `wshard places <old> <new> <list>` | Finds named places that moved or were covered |
+| `wshard hero <name> --room <folder>` | Records a body and its movements ([format](../../docs/hero-format.md)) |
 
 - `--variant travel` builds the easy-to-cross version into `out/<slug>.travel.wspack`. With
   `check` it also tests the travel rules. It then lists everything drawn on a
