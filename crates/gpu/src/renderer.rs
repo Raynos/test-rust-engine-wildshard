@@ -569,7 +569,7 @@ impl Renderer {
         let row = [
             counting as u32
                 | (view.holes.is_some() as u32) << 1
-                | (view.names as u32) << 2
+                | ((view.names || view.surfaces) as u32) << 2
                 | (view.show_missing as u32) << 3,
             if counting { number } else { 0 },
             self.counter,
@@ -937,11 +937,11 @@ impl Renderer {
                 let near = self.others.iter().flatten();
                 let near = near.chain(self.steeds.iter().flatten());
                 let all = self.heroes.iter().flatten().chain(near).chain(&self.mount);
-                all.filter(|_| !view.names)
+                all.filter(|_| !view.names && !view.surfaces)
             };
             let crowds = || {
                 let all = self.crowds.iter().chain(&self.herds).flatten();
-                all.filter(|_| !view.names)
+                all.filter(|_| !view.names && !view.surfaces)
             };
             for hero in heroes() {
                 hero.draw(&main, &self.pools);
