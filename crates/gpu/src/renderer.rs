@@ -131,6 +131,9 @@ pub struct Renderer {
     targets: Targets,
     timers: Timers,
     lists: Vec<DrawList>,
+    /// Lists from here on are drawn in this order: see `set_order`.
+    in_order_from: usize,
+    order: Vec<u32>,
     /// The shaders of the skies in `View::skies`.
     skies: [Option<Handle>; SKIES],
     /// Pages in the cut, or 0 while somebody else has placed the clusters.
@@ -299,6 +302,8 @@ impl Renderer {
             targets,
             timers,
             lists: Vec::with_capacity(sizes.draw_lists as usize),
+            in_order_from: usize::MAX,
+            order: Vec::with_capacity(sizes.draw_lists as usize),
             skies: [None; SKIES],
             entries: 0,
             first_copy: 0,
@@ -398,6 +403,14 @@ impl Renderer {
         self.lists.clear();
         self.lists.extend_from_slice(lists);
         Ok(())
+    }
+
+    /// Lists from `from` on are drawn in this order, and after all others. Those that aren't named aren't
+    /// drawn.
+    pub fn set_order(&mut self, from: u32, order: impl Iterator<Item = u32>) {
+        self.in_order_from = from as usize;
+        self.order.clear();
+        self.order.extend(order);
     }
 
     /// Gives a list to another shader. It must not change from solid to see-through.
@@ -702,7 +715,7 @@ impl Renderer {
         let pass = encoder.begin_compute_pass_with_descriptor(timed.unchecked_ref());
         pass.set_bind_group(1, Some(&self.targets.cover.seen));
         // The first five again, for the frame in which not everything fitted: `crowd` says so.
-        const ORDER: [(usize, bool); 13] = [
+        const ORDER: [(usize, bool); 14] = [
             (0, false),
             (1, false),
             (2, false),
@@ -716,6 +729,7 @@ impl Renderer {
             (4, true),
             (6, false),
             (7, false),
+            (8, false),
         ];
         for (step, again) in ORDER {
             let placed = self.entries == 0 && (step < 3 || step == 5 || again);
@@ -733,6 +747,7 @@ impl Renderer {
                 3 => pass.dispatch_workgroups(self.jobs),
                 4 => pass.dispatch_workgroups_indirect_with_u32(&steps.clusters, 0),
                 5 | 6 => pass.dispatch_workgroups(1),
+                7 => pass.dispatch_workgroups(SHEETS / 64),
                 _ => pass.dispatch_workgroups_indirect_with_u32(&steps.fill, 0),
             }
         }
@@ -792,7 +807,9 @@ impl Renderer {
             }
         };
         let mut sky_done = false;
-        for (i, l) in self.lists.iter().enumerate() {
+        let free = 0..self.lists.len().min(self.in_order_from);
+        for i in free.chain(self.order.iter().map(|&i| i as usize)) {
+            let l = &self.lists[i];
             if matches!(l.variant.alpha, Alpha::Blend | Alpha::Add) && !sky_done {
                 draw_skies();
                 sky_done = true;

@@ -219,6 +219,13 @@ impl PlacedRow {
     }
 }
 
+/// Room for blended clusters of the camera's zone and its neighbours.
+pub const SHEETS: u32 = 8192;
+/// So many of them, the nearest, are drawn from far to near.
+pub const SHEETS_IN_ORDER: u32 = 2048;
+/// `Lists` in wgsl/cut.wgsl, in words.
+pub const LIST_WORDS: u32 = 260 + 64 + 4 * SHEETS;
+
 /// A cluster in view, as the GPU writes them. The first ones are ours, for hidden draws.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Pod, Zeroable)]
@@ -229,7 +236,7 @@ pub struct SeenRow {
     pub bits: u32,
     pub lamps: [u32; 2],
     pub lamp_base: u32,
-    pub spare: u32,
+    pub tie: u32,
 }
 
 /// One page of the cut. The same 16 bytes as `stream::DrawEntry`.
@@ -708,6 +715,18 @@ mod tests {
             format!("const HAS_UV = {}u;", cluster_flags::HAS_UV),
             format!("const BAKED = {:#x}u;", format::BAKED),
             format!("const CELL = {GROUND_CELL};"),
+        ] {
+            assert!(code.contains(&line), "{line}");
+        }
+    }
+
+    #[test]
+    fn the_card_has_as_many_sheets_as_we_think() {
+        let code = include_str!("wgsl/cut.wgsl");
+        for line in [
+            format!("const SHEETS = {SHEETS}u;"),
+            format!("const IN_ORDER = {SHEETS_IN_ORDER}u;"),
+            format!("const RINGS = {}u;", LIST_WORDS - 260 - 4 * SHEETS),
         ] {
             assert!(code.contains(&line), "{line}");
         }
