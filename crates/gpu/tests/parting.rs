@@ -1,0 +1,270 @@
+//! A copy that parts from the land starts in the form the land showed, and gets finer from there
+//! without a jump, checked on this machine's own card. Without one the tests say so and pass.
+
+use bytemuck::Zeroable;
+use gpu::rows::{CellRow, FrameRow, InstanceRow, PartRow, PlacedRow, PoolSizes};
+use wgpu::util::DeviceExt as _;
+
+const PAGE: usize = 4096;
+const FRAME: u32 = 7;
+/// From cells.wgsl.
+const CELLS_AT: usize = 12_296;
+const MODELS_AT: usize = 135_176;
+/// Metres from which each form is wanted: the coarsest always, the next from 160 m on.
+const REACH: [f32; 4] = [f32::INFINITY, 160.0, 80.0, 40.0];
+const PARTS: usize = REACH.len();
+
+/// One picture: how much of the batch's weight is there, how far its only copy stands, and how
+/// much each form has come in by itself.
+#[derive(Clone, Copy)]
+struct Shot {
+    weight: f32,
+    far: f32,
+    came: [f32; PARTS],
+}
+
+/// What is drawn of the copy: forms, each with how far it has slid from its coarser shape.
+type Drawn = Vec<(usize, f32)>;
+
+fn shoot(shots: &[Shot]) -> Option<Vec<Drawn>> {
+    let instance = wgpu::Instance::default();
+    let adapter = pollster::block_on(instance.request_adapter(&Default::default())).ok()?;
+    let (device, queue) = pollster::block_on(adapter.request_device(&Default::default())).ok()?;
+    let steps = gpu::wgsl::cut_steps(&PoolSizes::LAPTOP);
+    let pipelines = ["place", "choose"].map(|name| {
+        let (entry, code) = steps.iter().find(|s| s.0 == name).unwrap();
+        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: None,
+            source: wgpu::ShaderSource::Wgsl(code.clone().into()),
+        });
+        device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            label: None,
+            layout: None,
+            module: &module,
+            entry_point: Some(entry),
+            compilation_options: Default::default(),
+            cache: None,
+        })
+    });
+    let buffer = |contents: &[u8], usage| {
+        device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: None,
+            contents,
+            usage: usage | wgpu::BufferUsages::COPY_SRC,
+        })
+    };
+    let store = |words: &[u32]| buffer(bytemuck::cast_slice(words), wgpu::BufferUsages::STORAGE);
+    let cover = device
+        .create_texture(&wgpu::TextureDescriptor {
+            label: None,
+            size: wgpu::Extent3d {
+                width: 8,
+                height: 8,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 4,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+            texture_binding_view_dimension: None,
+        })
+        .create_view(&Default::default());
+
+    let mut tables = vec![0u32; MODELS_AT + 64];
+    let cell = CellRow {
+        part_count: PARTS as u32,
+        ..Zeroable::zeroed()
+    };
+    tables[CELLS_AT..][..16].copy_from_slice(bytemuck::cast_slice(bytemuck::bytes_of(&cell)));
+    tables[MODELS_AT + 1] = PARTS as u32;
+    tables[MODELS_AT + 7] = 2f32.to_bits(); // a ball of 2 m
+    let mut all = Vec::new();
+    for shot in shots {
+        // The first page holds the batch: one run at 16, its only placement at 64.
+        let mut pages = vec![0u32; PAGE * (PARTS + 1)];
+        pages[64] = shot.far.to_bits();
+        pages[64 + 5] = 0x3c00_3c00; // its size: 1, 1, 1
+        pages[64 + 6] = 0x3c00;
+        let mut parts = [PartRow::zeroed(); PARTS];
+        for k in 0..PARTS {
+            // Then a page for each form, with one cluster that the next form replaces.
+            let page = &mut pages[PAGE * (k + 1)..][..PAGE];
+            page[3] = 1 << 16;
+            page[4] = 64;
+            let finer = k + 1 < PARTS;
+            page[16 + 12] = 1 << 8;
+            page[16 + 13] = k as u32 + 1;
+            page[16 + 14] = if finer { 0 } else { u32::MAX };
+            parts[k] = PartRow {
+                sphere: [0., 0., 0., 1.],
+                error: REACH[k],
+                slot_morph: (k as u32 + 1) | ((shot.came[k] * 65_535.0) as u32) << 16,
+                hidden: finer as u32,
+                frame: FRAME,
+            };
+        }
+        let mut frame = FrameRow {
+            counts: [FRAME, 0, 1, 0],
+            ..Zeroable::zeroed()
+        };
+        frame.cut = [1.0, 1.0, 1.0, 0.0]; // a metre away for a metre of error
+        frame.soft = [1.0, 0.0, 1.0, 0.0];
+        let carrier = InstanceRow {
+            transform: [1., 0., 0., 0., 0., 1., 0., 0., 0., 0., 1., 0.],
+            ..Zeroable::zeroed()
+        };
+        let weight = (shot.weight * 65_535.0).round() as u32;
+        let frame = buffer(bytemuck::bytes_of(&frame), wgpu::BufferUsages::UNIFORM);
+        let (pages, tables) = (store(&pages), store(&tables));
+        let spots = store(&[64, 16, 0, weight << 16]);
+        let parts = store(bytemuck::cast_slice(&parts));
+        let instances = [carrier, Zeroable::zeroed(), Zeroable::zeroed()];
+        let instances = store(bytemuck::cast_slice(&instances));
+        let chores = store(&[0; 64]);
+        let done = store(&[0, 0, 0, 1, 0, 0, 0, 0]);
+        let (chores_next, clusters_next) = (store(&[0; 136]), store(&[0; 136]));
+        let placed = store(&[0; 64]);
+        let own: [&[(u32, &wgpu::Buffer)]; 2] = [
+            &[
+                (0, &frame),
+                (1, &pages),
+                (3, &spots),
+                (4, &tables),
+                (5, &parts),
+                (6, &chores),
+                (7, &instances),
+                (8, &chores_next),
+                (9, &done),
+            ],
+            &[
+                (0, &frame),
+                (1, &pages),
+                (3, &chores),
+                (4, &tables),
+                (5, &parts),
+                (6, &placed),
+                (7, &instances),
+                (8, &clusters_next),
+                (9, &done),
+            ],
+        ];
+        let back = device.create_buffer(&wgpu::BufferDescriptor {
+            label: None,
+            size: 32 + 256,
+            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let mut encoder = device.create_command_encoder(&Default::default());
+        for (i, (pipeline, own)) in pipelines.iter().zip(own).enumerate() {
+            let entries = own.iter().map(|&(binding, b)| wgpu::BindGroupEntry {
+                binding,
+                resource: b.as_entire_binding(),
+            });
+            let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: None,
+                layout: &pipeline.get_bind_group_layout(0),
+                entries: &entries.collect::<Vec<_>>(),
+            });
+            let mut pass = encoder.begin_compute_pass(&Default::default());
+            pass.set_pipeline(pipeline);
+            pass.set_bind_group(0, &group, &[]);
+            if i == 0 {
+                let hidden = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: None,
+                    layout: &pipeline.get_bind_group_layout(1),
+                    entries: &[wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: wgpu::BindingResource::TextureView(&cover),
+                    }],
+                });
+                pass.set_bind_group(1, &hidden, &[]);
+            }
+            pass.dispatch_workgroups(1, 1, 1);
+        }
+        encoder.copy_buffer_to_buffer(&clusters_next, 0, &back, 0, 32);
+        encoder.copy_buffer_to_buffer(&placed, 0, &back, 32, 256);
+        queue.submit([encoder.finish()]);
+        back.slice(..)
+            .map_async(wgpu::MapMode::Read, |r| r.expect("map"));
+        device
+            .poll(wgpu::PollType::wait_indefinitely())
+            .expect("poll");
+        let view = back.slice(..).get_mapped_range().expect("mapped");
+        let words: Vec<u32> = bytemuck::pod_collect_to_vec(&view[..]);
+        let placed: &[PlacedRow] = bytemuck::cast_slice(&words[8..]);
+        let form = |p: &PlacedRow| {
+            (
+                p.cluster as usize / PAGE - 1,
+                (p.material >> 16) as f32 / 65_535.0,
+            )
+        };
+        all.push(placed[..words[3] as usize].iter().map(form).collect());
+    }
+    Some(all)
+}
+
+const ALL: [f32; PARTS] = [1.0; PARTS];
+
+/// Forms count from the coarsest: 1.25 is the second, a quarter of the way in.
+fn fineness(drawn: &Drawn) -> f32 {
+    let [(form, slid)] = drawn[..] else {
+        panic!("one form is drawn, never none or two: {drawn:?}")
+    };
+    if form == 0 {
+        0.0
+    } else {
+        form as f32 - 1.0 + slid
+    }
+}
+
+#[test]
+fn a_copy_leaves_the_land_in_the_lands_own_form_and_never_jumps() {
+    const STEPS: usize = 240; // two seconds
+    for far in [3.0, 12.0, 30.0, 70.0, 150.0, 500.0] {
+        let shot = |i: usize| Shot {
+            weight: i as f32 / STEPS as f32,
+            far,
+            came: ALL,
+        };
+        let shots: Vec<Shot> = (0..=STEPS).map(shot).collect();
+        let Some(all) = shoot(&shots) else {
+            return eprintln!("no graphics card, so nothing was tested");
+        };
+        let fine: Vec<f32> = all.iter().map(fineness).collect();
+        assert!(fine[0] < 0.01, "{far} m: starts at {}", fine[0]);
+        // In the end it is what its distance asks for, as if it had always been there.
+        let own = REACH[1..]
+            .iter()
+            .map(|r| ((r - (far - 1.0)) / r / 0.25).clamp(0.0, 1.0));
+        let own: f32 = own.sum();
+        assert!(
+            (fine[STEPS] - own).abs() < 0.01,
+            "{far} m: {} and {own}",
+            fine[STEPS]
+        );
+        let steps = fine.windows(2).map(|w| w[1] - w[0]);
+        let (least, most) = steps.fold((0f32, 0f32), |(a, b), s| (a.min(s), b.max(s)));
+        println!(
+            "{far} m: from {} to {}, at most {most} in a picture",
+            fine[0], fine[STEPS]
+        );
+        assert!(least > -0.01, "{far} m: goes back by {least}");
+    }
+}
+
+#[test]
+fn a_form_that_has_only_just_come_is_drawn_in_its_coarser_shape() {
+    let late = |came| Shot {
+        weight: 1.0,
+        far: 30.0,
+        came: [1.0, 1.0, came, 0.0],
+    };
+    let mut shots = [late(0.0), late(0.5), late(1.0)];
+    shots.iter_mut().for_each(|s| s.far = 50.0);
+    let Some(all) = shoot(&shots) else { return };
+    assert_eq!(all[0], [(2, 0.0)]);
+    assert!((fineness(&all[1]) - 1.5).abs() < 0.01);
+    assert_eq!(all[2], [(2, 1.0)]);
+}

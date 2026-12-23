@@ -67,7 +67,20 @@ fn place(@builtin(global_invocation_id) id: vec3u) {
   ws_instances[mine] = small;
   // Parts come with the largest error first, and no part of it is nearer than this: the first few
   // are all it can want.
-  let nearest = length(at - ws_frame.detail.xyz) - ball.w * big;
+  var nearest = length(at - ws_frame.detail.xyz) - ball.w * big;
+  // The land shows its copies in their coarsest form. Where they part from it, or go back, they
+  // pass through all forms in between: as if they stood further off, down to where they are.
+  var away = 1.0;
+  if (gone_at <= 0.0 && batch < 1.0) {
+    var top = 0u;
+    while (top < parts && ws_parts[first_part + top].error > 1e30) { top++; }
+    if (top < parts) {
+      nearest = max(nearest, NEAREST);
+      let coarsest = ws_reach(ws_parts[first_part + top].error, big);
+      away = clamp(mix(coarsest / nearest, 1.0, batch), 1.0, 60000.0);
+      nearest *= away;
+    }
+  }
   var few = 0u;
   var most = parts;
   while (few < most) {
@@ -86,10 +99,11 @@ fn place(@builtin(global_invocation_id) id: vec3u) {
   if (start + chores > end) { atomicAdd(&ws_chores_next.lost, min(start + chores - end, chores)); }
   if (end <= start) { return; }
   atomicMax(&ws_chores_next.x, (end - 1u) / THREADS + 1u);
-  let shrunk = row | (u32(round(grow * 65535.0)) << 16u);
+  let shrunk = row | (select(u32(round(grow * 65535.0)), pack2x16float(vec2f(away, 0.0)), away > 1.0) << 16u);
+  let leaves = select(0u, AWAY, away > 1.0);
   for (var i = start; i < end; i++) {
     let past = (i - start) * CHORE;
-    ws_chores[i] = Chore(mine, (first_part + past) | ((min(few - past, CHORE) - 1u) << 24u), shrunk, big);
+    ws_chores[i] = Chore(mine, (first_part + past) | ((min(few - past, CHORE) - 1u) << 24u) | leaves, shrunk, big);
   }
 }
 fn ws_f32_of(at: u32) -> f32 { return bitcast<f32>(ws_tables[at]); }
