@@ -350,11 +350,12 @@ still downloaded ahead at full speed, seen or not.
 
 - *Who decides:* the streamer, by the seats it gives anyway. The draw worker sends `open` when a seat
   is given. `close`, when it goes, means "may go": the loader sends nothing more for that rung.
-- *What a loader drops* is its own affair, and the page isn't told. The one closed longest ago goes
-  first. A question or an `open` for a dropped kind opens it again.
+- *What a loader drops* is its own affair, and the page isn't told. The one unused longest goes first,
+  even if it has a seat: up to 640 kinds have one on rung 0. What the seat has on the card stays. A
+  question or an `open` for a dropped kind opens it again.
 - *How much stays open* in all loaders is fixed by the page's size: 48 MB on phones, 96 MB on
   computers. None of the 3 x 3 round the camera is dropped, even over the limit; the report says when
-  that happens.
+  that happens and by how much.
 - *How long opening takes:* a whole zone 47 to 86 ms from disk with its tables, in Safari's engine
   (nine zones, one run), and 4.5 MB on average. No frame waits for it: the far record stands in.
   Without a disk, front and tables are downloaded again, and the loading screen says so.
