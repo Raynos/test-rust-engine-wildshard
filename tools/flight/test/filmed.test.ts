@@ -3,7 +3,7 @@ import { appendFileSync, existsSync, mkdtempSync, rmSync, writeFileSync } from "
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { half, lookAt, toldLook, whole } from "../src/filmed.ts";
+import { half, layerOf, lookAt, toldLook, whole } from "../src/filmed.ts";
 
 const W = 256, H = 192, N = 40;
 /** A still view: a pattern, on which something may change. */
@@ -40,4 +40,10 @@ test("a step in a film is found at its time, and a slide over a second isn't one
   assert.match(toldLook(step), /eye, still: step at 0\.67 s/);
   const slide = await look((i) => view((x, y) => (inBox(x, y) ? 40 * Math.min(1, Math.max(0, (i - 5) / 30)) : 0)));
   assert.deepEqual([slide.legs[0].pops, slide.legs[0].flashes, slide.legs[0].unsteady], [0, 0, 0]);
+});
+test("a box belongs to the layer without which it looks different", () => {
+  const grey = view(() => 0), noLand = view((x, y) => (inBox(x, y) ? 60 : 0)), noCopies = view((x, y) => (x < 64 ? 60 : 0));
+  assert.match(layerOf([96, 64, 160, 128], grey, noLand, noCopies), /^land \(land 100%, copies 0%/);
+  assert.match(layerOf([0, 0, 32, 32], grey, noLand, noCopies), /^copies/);
+  assert.equal(layerOf([200, 150, 232, 182], grey, noLand, noCopies), "neither");
 });

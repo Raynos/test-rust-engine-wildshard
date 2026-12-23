@@ -79,19 +79,21 @@ export const HOOK = `(() => {
     for (const a of s.asks.filter((a) => a.e)) { s.asks.splice(s.asks.indexOf(a), 1); s.hand(a.e); }
     kick();
   };
-  s.step = async (ms, picture) => { await s.deliver(s.clock + ms); return s.draw(ms, picture); };
-  s.draw = (ms, picture) => new Promise((done, fail) => real(() => {
+  s.step = async (ms, picture, part) => { await s.deliver(s.clock + ms); return s.draw(ms, picture, part); };
+  s.draw = (ms, picture, part = 1) => new Promise((done, fail) => real(() => {
     try {
       const f = s.app;
       if (!f) throw new Error("the engine asked for no frame");
       s.app = null; s.clock += ms;
       f(s.clock);
       if (!picture) return done("");
-      const c = s.canvas, copy = s.copy ??= new OffscreenCanvas(c.width, c.height);
+      const c = s.canvas, w = c.width / part | 0, h = c.height / part | 0;
+      if (s.copy?.width !== w || s.copy.height !== h) { s.copy = new OffscreenCanvas(w, h); s.two = null; }
+      const copy = s.copy;
       const two = s.two ??= copy.getContext("2d", { willReadFrequently: true });
-      two.drawImage(c, 0, 0);
-      const p = two.getImageData(0, 0, c.width, c.height).data;
-      done(c.width + " " + c.height + " " + new Uint8Array(p.buffer).toBase64());
+      two.drawImage(c, 0, 0, w * part, h * part, 0, 0, w, h);
+      const p = two.getImageData(0, 0, w, h).data;
+      done(w + " " + h + " " + new Uint8Array(p.buffer).toBase64());
     } catch (e) { fail(e); }
   }));
 })()`;
@@ -137,10 +139,11 @@ export class Stepper {
   }
 
   /** One step of the clock and one frame. */
-  async step(ms: number, picture: true): Promise<Picture>;
+  /** `part` 2: the picture at half its width and height, for a quarter of the copying. */
+  async step(ms: number, picture: true, part?: number): Promise<Picture>;
   async step(ms: number, picture?: false): Promise<null>;
-  async step(ms: number, picture = false): Promise<Picture | null> {
-    const text = await run<string>(this.#chrome, this.#worker, `self.__steps.step(${ms}, ${picture})`);
+  async step(ms: number, picture = false, part = 1): Promise<Picture | null> {
+    const text = await run<string>(this.#chrome, this.#worker, `self.__steps.step(${ms}, ${picture}, ${part})`);
     if (!picture) return null;
     const [w, h, data] = text.split(" ");
     return { width: +w, height: +h, rgba: Buffer.from(data, "base64") };

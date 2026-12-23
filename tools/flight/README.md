@@ -208,8 +208,10 @@ loads whole files before it starts, so a delivery is stricter than what it does 
 **A film of detail coming back.** `flight film <url> --scenario return` flies low and fast until detail has to give
 way, and then stands still, or goes on at 10 m/s and at 60 m/s. The parts where people look (`look` in
 `scenarios/legs/return.json`) come one after the other in `return.mp4`, at the flight's own speed however long the Mac
-took, and at a whole screen of 3024 x 1964: a small picture needs fewer pages, and nothing gives way. They are also kept
-at half size, some 4.5 MB a picture. Then the card is free. `flight film-look <folder>` searches those parts for pops without a browser and
+took, and at a whole screen of 3024 x 1964: a small picture needs fewer pages, and nothing gives way. The pictures are
+copied at half size, as copying a whole one takes a second; `--whole` films every pixel. The end of each part is also
+taken without the zones' own shapes and without copies, to tell which of them a pop lies in. `return-line` is short, for
+files that come slowly. Then the card is free. `flight film-look <folder>` searches those parts for pops without a browser and
 deletes the pictures. It can take an hour. It doesn't fly anything again, so it can't tell the cause of a pop; compare with a
 film of the build before, over the same path.
 
