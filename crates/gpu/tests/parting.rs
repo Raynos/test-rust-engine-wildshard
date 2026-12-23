@@ -13,6 +13,8 @@ const MODELS_AT: usize = 135_176;
 /// Metres from which each form is wanted: the coarsest always, the next from 160 m on.
 const REACH: [f32; 4] = [f32::INFINITY, 160.0, 80.0, 40.0];
 const PARTS: usize = REACH.len();
+/// The world's clock, in seconds.
+const NOW: f32 = 100.0;
 /// Bytes read back of the counts and of three copies.
 const COPY: u64 = 32 + 3 * size_of::<InstanceRow>() as u64;
 
@@ -30,6 +32,8 @@ struct Shot {
     tree: bool,
     /// The radius of the ball round its model.
     ball: f32,
+    /// Seconds since its zone got room for its models, if it had to wait for that.
+    room: Option<f32>,
 }
 
 /// What is drawn of the copy: forms, each with how far it has slid from its coarser shape.
@@ -88,17 +92,18 @@ fn shoot_all(shots: &[Shot]) -> Option<Vec<(Drawn, Stands)>> {
         .create_view(&Default::default());
 
     let mut tables = vec![0u32; MODELS_AT + 64];
-    let cell = CellRow {
+    let mut cell = CellRow {
         part_count: PARTS as u32,
         ..Zeroable::zeroed()
     };
-    tables[CELLS_AT..][..16].copy_from_slice(bytemuck::cast_slice(bytemuck::bytes_of(&cell)));
     tables[MODELS_AT + 1] = PARTS as u32;
     let mut all = Vec::new();
     for shot in shots {
         // The first page holds the batch: one run at 16, its only placement at 64.
         let mut pages = vec![0u32; PAGE * (PARTS + 1)];
         pages[64] = shot.far.to_bits();
+        (cell.late, cell.came) = shot.room.map_or((0, 0.0), |since| (1, NOW - since));
+        tables[CELLS_AT..][..16].copy_from_slice(bytemuck::cast_slice(bytemuck::bytes_of(&cell)));
         tables[MODELS_AT + 2] = u32::from(shot.tree);
         tables[MODELS_AT + 7] = shot.ball.to_bits();
         pages[64 + 5] = 0x3c00_3c00; // its size: 1, 1, 1
@@ -128,6 +133,7 @@ fn shoot_all(shots: &[Shot]) -> Option<Vec<(Drawn, Stands)>> {
             counts: [FRAME, 0, 1, 0],
             ..Zeroable::zeroed()
         };
+        frame.cam_pos[3] = NOW;
         frame.cut = [1.0, 1.0, 1.0, 0.0]; // a metre away for a metre of error
         frame.soft = [1.0, 0.0, 1.0, 0.0];
         let carrier = InstanceRow {
@@ -264,6 +270,7 @@ fn a_copy_leaves_the_land_in_the_lands_own_form_and_never_jumps() {
             rank: 0.0,
             tree: false,
             ball: 2.0,
+            room: None,
         };
         let shots: Vec<Shot> = (0..=STEPS).map(shot).collect();
         let Some(all) = shoot(&shots) else {
@@ -301,6 +308,7 @@ fn a_form_that_has_only_just_come_is_drawn_in_its_coarser_shape() {
         rank: 0.0,
         tree: false,
         ball: 2.0,
+        room: None,
     };
     let mut shots = [late(0.0), late(0.5), late(1.0)];
     shots.iter_mut().for_each(|s| s.far = 50.0);
@@ -325,6 +333,7 @@ fn a_copy_that_nothing_replaces_grows_over_the_whole_slide() {
             rank,
             tree,
             ball: 2.0,
+            room: None,
         };
         let shots: Vec<Shot> = (0..=STEPS).map(shot).collect();
         let Some(all) = shoot_all(&shots) else {
@@ -352,6 +361,33 @@ fn a_copy_that_nothing_replaces_grows_over_the_whole_slide() {
     }
 }
 
+/// Its zone had no room for its models until now, and they aren't all there at once.
+#[test]
+fn a_copy_whose_zone_got_room_late_grows_in() {
+    for leaves in [[0.0; 2], [120.0, 340.0]] {
+        let shot = |room| Shot {
+            weight: 1.0,
+            far: 20.0,
+            came: ALL,
+            leaves,
+            rank: 0.0,
+            tree: false,
+            ball: 2.0,
+            room,
+        };
+        let since = [Some(0.0), Some(0.125), Some(0.25), Some(0.5), Some(60.0), None];
+        // And the clock was put back for a picture that is compared.
+        let shots: Vec<Shot> = since.into_iter().chain([Some(-7.0)]).map(shot).collect();
+        let Some(all) = shoot_all(&shots) else { return };
+        let sizes = all.iter().map(|a| a.1.map_or(0.0, |s| s[0]));
+        let want = [0.0, 0.25, 0.5, 1.0, 1.0, 1.0, 1.0];
+        for (size, want) in sizes.zip(want) {
+            assert!((size - want).abs() < 0.01, "{size} and not {want}");
+        }
+        assert_eq!(all[4].0, all[5].0, "in the end it is like any other");
+    }
+}
+
 /// By distance alone they still leave one by one, and are gone where the zone says.
 #[test]
 fn copies_that_nothing_replaces_still_leave_one_by_one() {
@@ -363,6 +399,7 @@ fn copies_that_nothing_replaces_still_leave_one_by_one() {
         rank,
         tree: false,
         ball: 2.0,
+        room: None,
     };
     let shots = [
         shot(100.0, 0.9),
@@ -393,6 +430,7 @@ fn joining_near_a_model_does_not_skip_its_smaller_parts() {
                 rank: 0.0,
                 tree: false,
                 ball: 2.0,
+                room: None,
             })
             .collect();
         let all = shoot(&shots).expect("native GPU required to verify the reverse cut");
@@ -449,6 +487,7 @@ fn giants_get_wider_gently_as_one_flies_towards_them() {
             rank,
             tree: true,
             ball,
+            room: None,
         };
         let shots: Vec<Shot> = (0..=count).map(shot).collect();
         let Some(all) = shoot_all(&shots) else {
