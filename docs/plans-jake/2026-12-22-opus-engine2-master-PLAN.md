@@ -799,6 +799,17 @@ Nothing is open. All settled on 2026-12-22:
 
 Newest first. Each line says what the plan said, what happened, and what replaced it.
 
+- **2026-12-23, world 26 is online: a new zone on the engine that was there.** Only Nalati, its side
+  file and the world file changed. The replay said land detail falls by 15 points at the worst
+  corner; the page itself showed 2 to 4 points more than before. It had been run at more rows than
+  the page. A replay decides about a zone only at the page's own size and settings.
+- **2026-12-23, no origin moves by itself.** The SDK put every origin into the middle of its shape
+  for a few minutes. That takes crowns off trunks and breaks things that share one origin on
+  purpose. Now a zone asks for it: `from: 'own middle'`, or `shares` for a common origin.
+  `tools/leaving` checks each cooked file; Mossgate went from 758 missing things to none.
+- **2026-12-23, floating islands have gaps.** From a neighbour you look between Sky Reach's islands
+  and out under the far border. Walls of mist close the sides. A floor that only shows from outside
+  needs shaders that run at every distance, so it waits for that mark.
 - **2026-12-23, release 25 is online, and the next one changes only the world.** Pines no longer
   jump, forwards or backwards. New zones and a new engine used to go out together, and one late
   part held all the others. Now zones go out on a proven engine, and the engine by itself.
