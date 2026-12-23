@@ -138,8 +138,10 @@ struct Sheet {
 }
 
 impl Picture {
-    fn tile(&self, sheet: &Sheet) -> Vec<u8> {
+    /// A tile's texels, and which of them belong to a picture. The others are zeros and never show.
+    fn texels(&self, sheet: &Sheet) -> (Vec<[u8; 4]>, Vec<bool>) {
         let mut rgba = vec![[0u8; 4]; TILE * TILE];
+        let mut used = vec![false; TILE * TILE];
         for &(mip, layer, at, first) in &sheet.parts {
             let m = &self.mips[mip];
             let size = [(m.w - first[0]).min(USEFUL), (m.h - first[1]).min(USEFUL)];
@@ -149,24 +151,21 @@ impl Picture {
                     let t = self.texel(mip, layer, from(0, x), from(1, y));
                     let c = |v: f32| if self.srgb { to_srgb(v) } else { v };
                     let to = (at[1] - GUTTER + y) * TILE + at[0] - GUTTER + x;
+                    used[to] = true;
                     rgba[to] = [c(t.x), c(t.y), c(t.z), t.w]
                         .map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8);
                 }
             }
         }
-        let mut out = Vec::with_capacity(TILE * TILE);
-        for y in (0..TILE).step_by(4) {
-            for x in (0..TILE).step_by(4) {
-                let block = std::array::from_fn(|i| rgba[(y + i / 4) * TILE + x + i % 4]);
-                out.extend(crate::astc::encode(&block));
-            }
-        }
-        out
+        (rgba, used)
+    }
+    fn tile(&self, sheet: &Sheet) -> Vec<u8> {
+        blocks(&self.texels(sheet).0).flatten().collect()
     }
 }
 
-/// Cuts every texture into tiles and packs them.
-pub fn tiles(pictures: &Pictures, pack: &Pack, out: &mut ShardParts) {
+/// Cuts every texture into tiles, and says in `out` where they are. In the order of the file.
+fn cut(pictures: &Pictures, pack: &Pack, out: &mut ShardParts) -> Vec<Sheet> {
     let mut sheets: Vec<Sheet> = Vec::new();
     // For each mip record, its first sheet and where it is on it.
     let mut places: Vec<(usize, [usize; 2])> = Vec::new();
@@ -235,9 +234,6 @@ pub fn tiles(pictures: &Pictures, pack: &Pack, out: &mut ShardParts) {
             ..Default::default()
         });
     }
-    if sheets.is_empty() {
-        return;
-    }
     let mut order: Vec<usize> = (0..sheets.len()).collect();
     order.sort_by_key(|&i| (sheets[i].order, i));
     let mut number = vec![0u32; sheets.len()];
@@ -248,12 +244,46 @@ pub fn tiles(pictures: &Pictures, pack: &Pack, out: &mut ShardParts) {
         // A mip's tiles were made together, and stay together since they sort alike.
         m.first_tile = number[*first];
     }
-    out.tile_segments = order
+    order.iter().map(|&i| sheets[i].clone()).collect()
+}
+
+/// The blocks that a tile gets here, row after row.
+fn blocks(texels: &[[u8; 4]]) -> impl Iterator<Item = [u8; 16]> {
+    let at = |b: usize, i: usize| (b / (TILE / 4) * 4 + i / 4) * TILE + b % (TILE / 4) * 4 + i % 4;
+    (0..TILE * TILE / 16).map(move |b| crate::astc::encode(&std::array::from_fn(|i| texels[at(b, i)])))
+}
+/// Was this tile made from these texels?
+pub fn is_tile(texels: &[[u8; 4]], tile: &[u8]) -> bool {
+    blocks(texels).flatten().eq(tile.iter().copied())
+}
+/// [`sources`] of a pack's bytes.
+pub fn sources_of(pack: &[u8]) -> Result<Vec<crate::picture::Texels>> {
+    let pack = Pack::read(pack)?;
+    Ok(sources(&Pictures::new(&pack)?, &pack))
+}
+/// The texels of every tile of a zone, in the order of its file.
+pub fn sources(pictures: &Pictures, pack: &Pack) -> Vec<crate::picture::Texels> {
+    let sheets = cut(pictures, pack, &mut ShardParts::default());
+    let one = |s: &Sheet| {
+        let p = &pictures.0[s.texture];
+        let (source, used) = p.texels(s);
+        crate::picture::Texels { source, used, opacity: p.srgb }
+    };
+    sheets.par_iter().map(one).collect()
+}
+
+/// Cuts every texture into tiles and packs them.
+pub fn tiles(pictures: &Pictures, pack: &Pack, out: &mut ShardParts) {
+    let sheets = cut(pictures, pack, out);
+    if sheets.is_empty() {
+        return;
+    }
+    out.tile_segments = sheets
         .par_chunks(format::SEGMENT_PAGES)
         .map(|run| {
             let raw: Vec<u8> = run
                 .iter()
-                .flat_map(|&s| pictures.0[sheets[s].texture].tile(&sheets[s]))
+                .flat_map(|s| pictures.0[s.texture].tile(s))
                 .collect();
             let packed = zstd::bulk::compress(&raw, 17).expect("zstd into memory");
             let small = packed.len() < raw.len();

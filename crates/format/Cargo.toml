@@ -12,3 +12,6 @@ workspace = true
 bytemuck = { workspace = true, features = ["min_const_generics"] }
 blake3 = { version = "1.8", default-features = false, features = ["pure"] }
 ruzstd = { version = "0.9", default-features = false, features = ["std"] }
+
+[dev-dependencies]
+astc-decode = "0.3.1"

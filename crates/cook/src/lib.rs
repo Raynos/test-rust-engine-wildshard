@@ -16,6 +16,7 @@ pub mod mesh;
 pub mod needs;
 pub mod pages;
 pub mod pieces;
+pub mod picture;
 pub mod prove;
 pub mod records;
 pub mod renew;

@@ -3,11 +3,11 @@
 //!   crates/format/examples/alike.sh <zone.wshard>...
 //!
 //! Hashes what comes out of every pack in a list from `cook`'s example `tables --packs`: for each its kind
-//! (0 group, 1 near part of the group before it, 2 solid page) and its length, a u32 each, then its bytes,
+//! (0 group, 1 near part of the group before it, 2 solid page; 3 is a tile, from the example `pictures --packs`) and its length, a u32 each, then its bytes,
 //! filled up to 4. `alike.mjs` runs the same code in node, writes its hashes beside the list, and this
 //! compares them with its own.
 
-use format::coder::{Tables, solid};
+use format::coder::{Tables, picture, solid};
 use format::group::Group;
 
 /// A hash for each pack.
@@ -29,6 +29,11 @@ fn open(b: &[u8]) -> Vec<[u8; 16]> {
             1 => {
                 t.read(pack, Some(&base), &mut near).expect("a near part");
                 of(&near)
+            }
+            3 => {
+                let mut tile = vec![];
+                picture::Opener::ours().open(t, pack, &mut tile).expect("a tile");
+                format::hash16(&tile)
             }
             _ => {
                 let p = solid::unpack(t, pack).expect("a solid page");

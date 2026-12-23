@@ -56,14 +56,18 @@ fn run(args: &[String]) -> Result<(), String> {
             println!("{input}: {} bytes, {output}: {} bytes", old.len(), new.len());
             Ok(())
         }
-        [cmd, input, output] if cmd == "renew" => {
+        [cmd, input, output, pack @ ..] if cmd == "renew" && pack.len() < 2 => {
             let old = read(input)?;
-            let (new, report) = cook::renew::renew(&old)?;
+            let sources = match pack {
+                [pack] => Some(cook::texture::sources_of(&read(pack)?)?),
+                _ => None,
+            };
+            let (new, report) = cook::renew::renew_from(&old, sources.as_deref())?;
             let shard = format::Shard::parse(&old).map_err(|e| e.to_string())?;
             for (name, n) in cook::needs::NAMES.iter().zip(cook::needs::needs(&shard)?) {
                 println!("  needs {n:>8} {name}");
             }
-            println!("{report}{}", cook::renew::same(&old, &new)?);
+            println!("{report}{}", cook::renew::same_from(&old, &new, sources.as_deref())?);
             write(output, &new)
         }
         [cmd, input, more @ ..] if cmd == "size" && more.len() < 2 => {
@@ -100,7 +104,7 @@ fn run(args: &[String]) -> Result<(), String> {
         }
         _ => Err("usage: cook <in.wspack> <out.wshard> [rounded] | cook check <file.wshard> \
                   | cook world <layout.json> <out.wsworld> | cook pieces <in.wspack> \
-                  | cook repack <in.wshard> <out.wshard> [alone] | cook renew <in.wshard> <out.wshard> \
+                  | cook repack <in.wshard> <out.wshard> [alone] | cook renew <in.wshard> <out.wshard> [its pack, for smaller pictures] \
                   | cook size <in.wspack> [its shard] | cook size <in.wshard>".into()),
     }
 }

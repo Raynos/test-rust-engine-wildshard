@@ -2,7 +2,7 @@
 //! what the cook has in memory, so whatever the proof said about them holds for what goes in here, and
 //! [`same`] compares what comes out with them, point by point.
 
-use crate::half;
+use crate::{half, picture};
 use format::batch::Batch;
 use format::coder::write::Written;
 use format::coder::{self, Loss};
@@ -933,6 +933,10 @@ fn half_up(v: f32) -> u16 {
 
 /// The bytes of a zone file with everything that the shard `file` has, and a few lines about it.
 pub fn renew(file: &[u8]) -> Result<(Vec<u8>, String), String> {
+    renew_from(file, None)
+}
+/// The same. With `sources`, those of the shard's texture tiles, tiles are packed anew from them, with loss.
+pub fn renew_from(file: &[u8], sources: Option<&[picture::Texels]>) -> Result<(Vec<u8>, String), String> {
     let text = |e: format::Error| e.to_string();
     let old = aligned(file);
     let file = &bytemuck::cast_slice::<u128, u8>(&old)[..file.len()];
@@ -1004,7 +1008,22 @@ pub fn renew(file: &[u8]) -> Result<(Vec<u8>, String), String> {
     let groups: Vec<GroupPacks> = done.into_iter().map(|d| d.0).collect();
 
     let tiles = s.decode_all_tiles().map_err(text)?;
-    let tiles: Vec<Pack> = tiles.par_chunks(PAGE_SIZE).map(pack).collect();
+    let small = match sources {
+        Some(sources) => picture::pack_all(&tiles, sources)?,
+        None => vec![None; tiles.len() / PAGE_SIZE],
+    };
+    let tiles: Vec<Pack> = tiles
+        .par_chunks(PAGE_SIZE)
+        .zip(small)
+        .map(|(t, small)| {
+            // A picture that repeats may be smaller as it is.
+            let plain = pack(t);
+            match small {
+                Some(stored) if stored.len() < plain.stored.len() => Pack { packing: packing::PICTURE, stored },
+                _ => plain,
+            }
+        })
+        .collect();
     let (solids, solid_tables) = solids(s).map_err(text)?;
 
     let mut models = s.tables.models.to_vec();
@@ -1119,6 +1138,10 @@ pub(crate) fn aligned(file: &[u8]) -> Vec<u128> {
 /// of the one is a proof of the other. Also that every ball and box holds what it should, and that no finer
 /// group can be wanted without the coarser ones above it.
 pub fn same(old: &[u8], new: &[u8]) -> Result<String, String> {
+    same_from(old, new, None)
+}
+/// The same. Texture tiles that are packed with loss are held against `sources`.
+pub fn same_from(old: &[u8], new: &[u8], sources: Option<&[picture::Texels]>) -> Result<String, String> {
     let text = |e: format::Error| e.to_string();
     let copy = aligned(old);
     let file = &bytemuck::cast_slice::<u128, u8>(&copy)[..old.len()];
@@ -1174,9 +1197,26 @@ pub fn same(old: &[u8], new: &[u8]) -> Result<String, String> {
         .collect::<Result<_, String>>()?;
     let mut u = format::zone::Unpacker::default();
     let tiles = src.s.decode_all_tiles().map_err(text)?;
+    let (mut others, mut kept, mut coarse, mut worst) = (0, 0, 0, picture::Opacity::default());
     for (i, t) in tiles.chunks(PAGE_SIZE).enumerate() {
-        if z.pack(format::zone::TILES, i, &mut u).map_err(text)? != t {
-            return Err(format!("texture tile {i} is another"));
+        let new = z.pack(format::zone::TILES, i, &mut u).map_err(text)?;
+        match sources {
+            // Its own form. How far it is off is only said, since the cook made it like that before.
+            Some(sources) if new == t && i < sources.len() => {
+                kept += 1;
+                let tile = picture::Tile::new(&sources[i]);
+                coarse += (tile.opacity && tile.opacity(t).edge > 4) as u32;
+            }
+            _ if new == t => {}
+            Some(sources) if i < sources.len() => {
+                let o = picture::good(i, t, new, &sources[i])?;
+                if sources[i].opacity {
+                    worst.edge = worst.edge.max(o.edge);
+                }
+                (worst.most, worst.mean) = (worst.most.max(o.most), worst.mean.max(o.mean));
+                others += 1;
+            }
+            _ => return Err(format!("texture tile {i} is another")),
         }
     }
     let solid_pages = same_solids(&src.s, &z)?;
@@ -1187,7 +1227,17 @@ pub fn same(old: &[u8], new: &[u8]) -> Result<String, String> {
     (0..under.len()).for_each(|g| above(g).for_each(|p| under[p] += 1));
     let most = [(0..under.len()).map(|g| above(g).count()).max().unwrap_or(0), under.iter().copied().max().unwrap_or(0)];
     let [triangles, points] = counts.iter().fold([0, 0], |a, b| [a[0] + b[0], a[1] + b[1]]);
-    Ok(format!(
+    let pictures = match sources {
+        Some(_) => format!(
+            "Every texture tile was held against its source: {others} with loss, within 1 dB of before or at 42 dB, \
+             opacity off by {} of 255 at most where it is none or all, a fourth channel by {} anywhere and by {:.2} on \
+             average in the worst tile; \
+             {kept} kept as they were, {coarse} of which are further off than 4 there. ",
+            worst.edge, worst.most, worst.mean
+        ),
+        None => String::new(),
+    };
+    Ok(pictures + &format!(
         "The zone file holds the same as the shard: {} groups, {triangles} triangles and {points} points at both ends \
          of their change, {} texture tiles, {} solid pages. No finer group is wanted without its coarser ones. \
          A group has at most {} coarser ones above it and {} finer ones below.",

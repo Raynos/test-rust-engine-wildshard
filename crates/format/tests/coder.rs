@@ -8,6 +8,7 @@ use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 
 use format::coder::write::Written;
+use format::coder::picture::{self, Opener, Picture, SIDE};
 use format::coder::{Loss, TABLES_FILE, TABLES_HASH, Tables, VERSION, model, solid};
 use format::group::{Group, Kind, NO_CONE, NO_SOURCE, Cluster, Point, parts};
 use format::solid::{LAND, LEAF};
@@ -325,4 +326,62 @@ fn changed_bits_and_noise_never_crash() {
         }
     }
     assert!(refused > 5000 && taken > 50 && by_chance < 1000, "{refused} refused, {taken} taken, {by_chance}");
+}
+
+/// A tile with small numbers near the start of each square, and now and then a large one.
+fn tile(rng: &mut Rng, size: u8) -> Picture {
+    let alpha = rng.below(2) == 0;
+    let mut p = Picture { size, alpha, edges: if alpha { rng.below(4) as u8 } else { 0 }, axes: rng.below(16) as u8, step: rng.below(48) as u8, numbers: vec![] };
+    p.numbers = vec![0; p.channels() * SIDE * SIDE];
+    let square = picture::SIZES[size as usize].pow(2);
+    for list in p.numbers.chunks_mut(square) {
+        list[0] = rng.below(40) as i16 - 20;
+        for _ in 0..rng.below(6) {
+            list[rng.below(square as u64) as usize] = rng.below(9) as i16 - 4;
+        }
+        if rng.below(200) == 0 {
+            list[rng.below(square as u64) as usize] = rng.below(60_000) as i32 as i16;
+        }
+    }
+    p.numbers.iter_mut().for_each(|v| *v = (*v).max(-32767));
+    p
+}
+
+#[test]
+fn tiles_come_back_as_they_were() {
+    assert_eq!(format::hash16(picture::FILE).map(|b| format!("{b:02x}")).concat(), picture::HASH, "a new file needs its hash, and a new number once files are online");
+    let (mut rng, o, mut out) = (Rng(5), Opener::ours(), vec![]);
+    for round in 0..24 {
+        let p = tile(&mut rng, round % 3);
+        let (w, same, levels) = Written::picture(&p, o.learnt()).unwrap();
+        assert!(same == p);
+        let bytes = w.pack_picture(Tables::ours()).unwrap();
+        assert!(o.read(Tables::ours(), &bytes).unwrap() == (p, levels));
+        o.open(Tables::ours(), &bytes, &mut out).unwrap();
+        assert_eq!(out.len(), 16384);
+    }
+}
+
+/// A tile has no lengths in it that could ask for memory, so what is left is to end, and to say no.
+#[test]
+fn damaged_tiles_are_harmless() {
+    let (mut rng, o, t, mut out) = (Rng(6), Opener::ours(), Tables::ours(), vec![]);
+    for round in 0..6 {
+        let p = tile(&mut rng, round % 3);
+        let bytes = Written::picture(&p, o.learnt()).unwrap().0.pack_picture(t).unwrap();
+        for _ in 0..200 {
+            let cut = rng.below(bytes.len() as u64) as usize;
+            assert!(o.read(t, &bytes[..cut]).is_err(), "cut to {cut} of {}", bytes.len());
+        }
+        assert!(o.read(t, &[&bytes[..], &[0]].concat()).is_err(), "a byte too many");
+        for _ in 0..400 {
+            let mut bad = bytes.clone();
+            for _ in 0..1 + rng.below(3) {
+                let at = if rng.below(3) == 0 { rng.below(24) } else { rng.below(bad.len() as u64) };
+                bad[at as usize] = rng.next() as u8;
+            }
+            let took = most(|| o.open(t, &bad, &mut out).is_ok());
+            assert!(took < 1 << 21, "{took} bytes of memory");
+        }
+    }
 }

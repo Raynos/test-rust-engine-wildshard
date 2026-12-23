@@ -576,11 +576,30 @@ of 20 bits), and where every 256th pack starts
 - **No pack is over 1,048,575 bytes**, and nearly all are under 45,000. The largest so far has 66,423.
 - **Way of packing:** 0 plain, 1 zstd, 2 a solid page as in section 9, 3 the coder of
   [coder.rs](../crates/format/src/coder.rs), for groups and near parts. A solid page by that coder
-  has 3 as its first byte. A reader refuses a number it doesn't know, so a new packer is a new number
+  has 3 as its first byte. 4 is a texture tile by
+  [picture.rs](../crates/format/src/coder/picture.rs), as below. A reader refuses a number it doesn't know,
+  so a new packer is a new number
   and no new format.
 - **The coder's tables are in the reader**, not in the file: how often each number occurs, learnt once
   from all zones. New tables or new guesses need a new number as soon as a file with 3 is online; until
   then the files are cooked again. A near part can only be opened with its group's shape.
+- **Tiles of packing 4** are pictures with loss. A tile's channels are turned onto axes of their own, cut
+  into squares of 4, 8 or 16 texels and those into cosines, rounded to whole steps and packed by the coder.
+  The reader makes the ASTC blocks from that ([astc.rs](../crates/format/src/coder/astc.rs)), 16,384 bytes as for
+  every other tile. `cook renew` packs them like that if it gets the zone's pack as well: from the source, so
+  that nothing is lost twice. Each tile is as small as it can be while it keeps to these rules, and stays as it
+  was if it can't:
+  - Its error against the source is at most 1 dB above that of the tile before, or 42 dB. Colour counts as much
+    as it can be seen. No solid texel's colour is more than 48 of 255 off, or 16 more than before.
+  - The fourth channel is held to rules of its own, over every texel of the picture, seen or not. Where the
+    source is 0 or 255 it is at most 4 off; if it isn't opacity but, say, roughness, as far as before if that
+    was more, but no more texels than before turn from clear to solid or back. Anywhere it is at most 24 off, or 8 more than before, and on average at most 1 more than before.
+
+  Cosines ripple beside an edge, so a tile says how near to 0 or 255 opacity is taken for those (`edges`), and
+  blocks with such texels keep them exactly. The cook opens every tile of the finished file again and refuses
+  the file if one breaks a rule. Transparent black in a source is a picture like any other: only the cook's
+  layout says which texels of a tile belong to none. What was learnt for it is in `picture.bin`, by the cook's
+  example `pictures`. A better way of making blocks needs no new number, only new pictures to compare with.
 - **Textures** say how their tiles are stored in `Texture::form`. 0 is ASTC 4 x 4 in tiles of
   128 x 128.
 

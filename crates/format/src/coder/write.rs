@@ -1,6 +1,6 @@
 //! For the cook: packs with tables. The tables themselves are made by `crates/cook/examples/tables.rs`.
 
-use super::{BITS, CONTEXTS, Coder, FAMILIES, Loss, OF_GROUPS, OF_SOLIDS, SCALE, SETS, TOKENS, Tables, first, model, solid};
+use super::{BITS, CONTEXTS, Coder, FAMILIES, Loss, OF_GROUPS, OF_PICTURES, OF_SOLIDS, SCALE, SETS, TOKENS, Tables, first, model, picture, solid};
 use crate::group::Group;
 use crate::read::{Error, Result};
 use std::ops::Range;
@@ -58,6 +58,13 @@ impl Written {
         Ok(w)
     }
 
+    /// A tile. Also what readers get: its numbers, and the level of each.
+    pub fn picture<S: picture::Source>(s: S, learnt: &picture::Learnt) -> Result<(Self, picture::Picture, Vec<u8>)> {
+        let mut w = Self::default();
+        let (p, levels) = picture::picture(&mut w, s, learnt)?;
+        Ok((w, p, levels))
+    }
+
     /// The best set for each kind of number.
     pub fn choose(&self, t: &Tables, families: Range<usize>) -> Vec<u8> {
         let mut count = vec![0u32; CONTEXTS * TOKENS];
@@ -109,6 +116,11 @@ impl Written {
     pub fn pack_group(self, t: &Tables) -> Result<Vec<u8>> {
         let mut out = vec![];
         self.pack(t, OF_GROUPS, &mut out)?;
+        Ok(out)
+    }
+    pub fn pack_picture(self, t: &Tables) -> Result<Vec<u8>> {
+        let mut out = vec![];
+        self.pack(t, OF_PICTURES, &mut out)?;
         Ok(out)
     }
     /// With its mark, as `Solid::unpack` takes it.

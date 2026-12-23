@@ -9,7 +9,9 @@
 //! - **Every machine must guess alike.** So nothing here may use `exp`, `ln`, `log2`, `powf`, `sin` or a
 //!   fused multiply and add: they differ in the last bit. `+ - * /`, `sqrt` and `round` don't.
 
+pub mod astc;
 pub mod model;
+pub mod picture;
 pub mod solid;
 pub mod write;
 
@@ -19,10 +21,11 @@ use std::sync::OnceLock;
 
 /// How many contexts the numbers of one kind have. A pack picks a set of tables for each kind.
 /// Groups: triangles, places, normals, baked colours, light, uv, aims, author's values, heads, finished
-/// light. Then solid pages: triangles, places.
-pub const FAMILIES: [usize; 12] = [24, 18, 9, 22, 14, 22, 18, 38, 34, 22, 16, 10];
+/// light. Then solid pages: triangles, places. Then tiles: heads, numbers.
+pub const FAMILIES: [usize; 14] = [24, 18, 9, 22, 14, 22, 18, 38, 34, 22, 16, 10, 64, 102];
 pub const OF_GROUPS: std::ops::Range<usize> = 0..10;
 pub const OF_SOLIDS: std::ops::Range<usize> = 10..12;
+pub const OF_PICTURES: std::ops::Range<usize> = 12..14;
 /// The first context of a kind.
 pub const fn first(family: usize) -> usize {
     let (mut i, mut sum) = (0, 0);
@@ -133,30 +136,44 @@ pub const VERSION: u8 = crate::zone::packing::TABLES;
 pub const TABLES_HASH: &str = "a7cfaef0b0d0dfb17156461e8dbb2913";
 pub const TABLES_FILE: &[u8] = include_bytes!("coder/tables.bin");
 
+/// How many of `SCALE` each token of a context has.
+pub type Shares = [u16; TOKENS];
+/// `count` of them out of zstd.
+fn unpack_shares(packed: &[u8], count: usize) -> Result<Vec<Shares>> {
+    let mut raw = vec![0; count * TOKENS * 2];
+    let n = ruzstd::decoding::FrameDecoder::new().decode_all(packed, &mut raw).map_err(|_| BAD)?;
+    if n != raw.len() {
+        return Err(BAD);
+    }
+    let all: Vec<u16> = raw.as_chunks::<2>().0.iter().map(|b| u16::from_le_bytes(*b)).collect();
+    Ok(all.as_chunks::<TOKENS>().0.to_vec())
+}
+
 impl Tables {
     /// Those that the numbers in `packing` stand for.
     pub fn ours() -> &'static Self {
         static OURS: OnceLock<Tables> = OnceLock::new();
-        OURS.get_or_init(|| Self::parse(TABLES_FILE).expect("tested"))
+        OURS.get_or_init(|| {
+            let pictures = picture::Opener::ours().shares();
+            Self::parse(TABLES_FILE, pictures).expect("tested")
+        })
     }
 
-    /// A file of tables: the version of the coder, then zstd of all shares as u16s, by set and context.
-    pub fn parse(file: &[u8]) -> Result<Self> {
-        const COUNT: usize = SETS * CONTEXTS * TOKENS;
+    /// The version of the coder, then zstd of the shares of all tokens but those of pictures, as u16s by set
+    /// and context. `pictures`: theirs, for fewer sets.
+    pub fn parse(file: &[u8], pictures: &[Shares]) -> Result<Self> {
+        const OTHERS: usize = first(OF_PICTURES.start);
         let (version, packed) = file.split_at_checked(4).ok_or(BAD)?;
-        if version != [VERSION, 0, 0, 0] {
+        if version != [VERSION, 0, 0, 0] || pictures.is_empty() || !pictures.len().is_multiple_of(CONTEXTS - OTHERS) {
             return Err(BAD);
         }
-        let mut raw = vec![0; COUNT * 2];
-        let n = ruzstd::decoding::FrameDecoder::new().decode_all(packed, &mut raw).map_err(|_| BAD)?;
-        if n != raw.len() {
-            return Err(BAD);
-        }
-        let shares: Vec<u16> = raw.as_chunks::<2>().0.iter().map(|b| u16::from_le_bytes(*b)).collect();
-        Self::from_shares(shares.as_chunks::<TOKENS>().0)
+        let others = unpack_shares(packed, SETS * OTHERS)?;
+        let sets = others.chunks(OTHERS).zip(pictures.chunks(CONTEXTS - OTHERS).cycle());
+        let all: Vec<Shares> = sets.flat_map(|(a, b)| a.iter().chain(b).copied()).collect();
+        Self::from_shares(&all)
     }
 
-    pub fn from_shares(shares: &[[u16; TOKENS]]) -> Result<Self> {
+    pub fn from_shares(shares: &[Shares]) -> Result<Self> {
         if shares.len() != SETS * CONTEXTS {
             return Err(BAD);
         }
@@ -180,6 +197,11 @@ impl Tables {
             of.push(n as u16);
         }
         Ok(Self { of, different })
+    }
+
+    /// Bits that a token costs.
+    pub fn cost(&self, set: u8, context: usize, token: usize) -> f32 {
+        (SCALE as f32 / (self.table(set, context).token[token & 127] & 0xffff).max(1) as f32).log2()
     }
 
     fn table(&self, set: u8, context: usize) -> &Table {

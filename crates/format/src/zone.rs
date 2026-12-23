@@ -62,6 +62,8 @@ pub mod packing {
     /// A group or a near part by [`crate::coder`], whose tables are part of the reader. Whoever changes its
     /// guesses or its tables takes the next free number, and files with this one are cooked again.
     pub const TABLES: u8 = 3;
+    /// A tile by [`crate::coder::picture`]: opens to its 16,384 bytes. A number of its own, for the same reason.
+    pub const PICTURE: u8 = 4;
 }
 /// `Texture::form`.
 pub mod texture_form {
@@ -225,17 +227,23 @@ pub fn join_lanes(lanes: &[u8], stride: usize, out: &mut [u8]) {
 /// Opens packs. Keep one for each worker: its buffer is reused.
 pub struct Unpacker {
     room: Vec<u8>,
+    tile: Vec<u8>,
     zstd: ruzstd::decoding::FrameDecoder,
 }
 impl Default for Unpacker {
     fn default() -> Self {
-        Self { room: Vec::new(), zstd: ruzstd::decoding::FrameDecoder::new() }
+        Self { room: Vec::new(), tile: Vec::new(), zstd: ruzstd::decoding::FrameDecoder::new() }
     }
 }
 impl Unpacker {
     fn open<'a>(&'a mut self, how: u8, stored: &'a [u8], most: usize) -> Result<&'a [u8]> {
         match how {
             packing::PLAIN | packing::SOLID => Ok(stored),
+            packing::PICTURE => {
+                let coder = crate::coder::picture::Opener::ours();
+                coder.open(crate::coder::Tables::ours(), stored, &mut self.tile)?;
+                Ok(&self.tile)
+            }
             packing::ZSTD => {
                 if self.room.len() < most {
                     self.room.resize(most, 0);

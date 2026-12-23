@@ -8,7 +8,7 @@
 //! New tables, or a new guess, need a new number in `format::zone::packing` once files are online.
 
 use format::coder::write::Written;
-use format::coder::{CONTEXTS, FAMILIES, Loss, OF_GROUPS, OF_SOLIDS, SCALE, SETS, TOKENS, Tables, first, model, solid};
+use format::coder::{CONTEXTS, FAMILIES, Loss, OF_GROUPS, OF_PICTURES, OF_SOLIDS, picture::Opener, SCALE, SETS, TOKENS, Tables, first, model, solid};
 use format::group::Group;
 use format::solid::{COPIES, LEAF, SLOT};
 use format::zone::{NO_NEAR, SOLIDS, Unpacker, ZoneFile, packing, part};
@@ -49,7 +49,9 @@ fn main() {
             .flat_map(|t| t.written.iter().map(|w| (w, matches!(t.what, What::Solid(_)))))
             .collect();
         let shares = learn(&from);
-        let raw: Vec<u8> = shares.iter().flatten().flat_map(|v| v.to_le_bytes()).collect();
+        // Those for pictures are in a file of their own: example `pictures`.
+        let ours = shares.chunks(CONTEXTS).flat_map(|s| &s[..first(OF_PICTURES.start)]);
+        let raw: Vec<u8> = ours.flatten().flat_map(|v| v.to_le_bytes()).collect();
         let mut file = vec![packing::TABLES, 0, 0, 0];
         file.extend(zstd::bulk::compress(&raw, 19).expect("zstd into memory"));
         let hash = format::hash16(&file).map(|b| format!("{b:02x}")).concat();
@@ -57,7 +59,7 @@ fn main() {
         if let Some(out) = after("--out") {
             std::fs::write(out, &file).expect("writes the tables");
         }
-        made = Tables::parse(&file).expect("the tables just made");
+        made = Tables::parse(&file, Opener::ours().shares()).expect("the tables just made");
         &made
     };
 
