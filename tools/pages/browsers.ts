@@ -244,11 +244,17 @@ async function standIn(v: Visit) {
   await v.check('pause', ['#menu .mark'], ENTRIES);
   v.say('no errors', v.errors.splice(0));
   for (const [what, fault] of [['no card', 'no graphics card is available'], ['no WebGPU', 'this browser has no WebGPU'], ['no shared memory', 'this browser gives no shared memory'], ['anything else', 'something nobody thought of']] as const) {
+    const before = p.viewportSize(), wide = !v.phone && what === 'anything else';
+    if (wide) await p.setViewportSize({ width: 1728, height: 1117 });
     await p.goto(`${base}?fault=${encodeURIComponent(fault)}`);
     await v.until(`document.querySelector('#loading .fault')`, 8000);
-    // On a computer the report may lie over it, on a busy one a good while later.
-    await p.locator('#menu-report .back').click({ timeout: v.phone ? 700 : 4000 }).catch(() => {});
-    await v.check(`error, ${what}`, ['#loading .mark', '#loading .fault h1'], v.phone ? [] : ['#loading .fault button']);
+    // The report opens by itself where it has room beside the error, on a busy computer a good while later.
+    const beside: boolean = await p.evaluate(`matchMedia('(min-width: 1500px) and (min-height: 501px)').matches`);
+    const came = await v.until(`document.getElementById('menu-report')`, beside ? 8000 : 1500);
+    if (!came === beside) v.say(`the report beside ${what}`, [beside ? 'it never came' : 'it lies over the error']);
+    await v.check(`error, ${what}`, ['#loading .mark', '#loading .fault h1', ...(came ? ['#menu-report .sheet'] : [])], v.phone ? [] : ['#loading .fault button']);
+    if (came) await p.locator('#menu-report .back').click();
+    if (wide) await p.setViewportSize(before!);
     const reason: string = await p.evaluate(REASON);
     if (!reason.includes(fault)) v.say(`the reason for ${what}`, [reason]);
     const text: string = await p.evaluate(`document.querySelector('#loading .fault ol')?.innerText ?? ''`);

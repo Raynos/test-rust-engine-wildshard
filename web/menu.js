@@ -786,8 +786,8 @@
       loading.fail = (error) => {
         leave();
         fail(error);
-        // On a phone it would lie over the error, and that one has the details to copy as well.
-        if (matchMedia("(max-width: 760px), (max-height: 500px)").matches) return;
+        // Only where `menu.css` has room for it beside the error. That one has the details to copy as well.
+        if (!matchMedia("(min-width: 1500px) and (min-height: 501px)").matches) return;
         window.benchmark?.facts(error).then((report) => {
           showReport(report);
           document.getElementById("menu-report").className = "beside";
