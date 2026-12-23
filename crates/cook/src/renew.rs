@@ -7,10 +7,11 @@ use format::batch::Batch;
 use format::coder::write::Written;
 use format::coder::{self, Loss};
 use format::group::{self, Cluster, Group, Kind, NO_AIM, NO_SOURCE, OWN, Point, Worn, aim, aim_parts, parts};
-use format::point::{decode_channel, decode_glow, decode_normal};
-use format::read::{Things, write_bundle};
+use format::zone::light::{falling, finish, lamps_near};
+use format::point::decode_normal;
+use format::read::write_bundle;
 use format::solid::{SLOT, Solid, SolidPage};
-use format::types::{cluster_flags, group_flags, page_kind};
+use format::types::{alpha, cluster_flags, group_flags, page_kind};
 use format::zone::{
     GroupPacks, Look, Pack, Reach, Record, ZoneFile, ZoneHead, ZoneParts, packing, record_flags, slot_for, table,
 };
@@ -25,7 +26,7 @@ const LIT_STEP: u8 = 3;
 /// From this one on their live values are in the near part.
 const FAR_STEP: u8 = 4;
 /// Metres within which live values may show. Beyond it everything wears its finished light.
-const LIVE_REACH: f32 = 240.0;
+pub const LIVE_REACH: f32 = 240.0;
 /// How coarse detail may get while a finer group still never needs a coarser one that isn't wanted: this
 /// share of the finest rule's distances, which is 27 pixels of error.
 const LEAST_DETAIL: f32 = 1.0 / 16.0;
@@ -36,7 +37,7 @@ const STRETCH: f64 = 2.0;
 pub(crate) struct Old<'a> {
     pub c: &'a format::Cluster,
     pub points: &'a [format::Point],
-    near: Option<&'a [NearPoint]>,
+    pub near: Option<&'a [NearPoint]>,
     pub tris: &'a [[u8; 4]],
     /// Nothing coarser takes its group's place, so its points never move.
     still: bool,
@@ -46,17 +47,17 @@ impl<'a> Old<'a> {
         &self.points[self.c.first_point as usize..][..self.c.point_count as usize]
     }
     /// What an own point becomes: its number among all points of the page.
-    fn target(&self, i: usize) -> usize {
+    pub fn target(&self, i: usize) -> usize {
         if self.still { self.c.first_point as usize + i } else { self.own()[i].target() as usize }
     }
-    fn uv(&self, p: usize) -> [f64; 2] {
+    pub fn uv(&self, p: usize) -> [f64; 2] {
         let uv = self.points[p].uv();
         std::array::from_fn(|k| self.c.uv_offset[k] as f64 + uv[k] as f64 * 2f64.powi(-(self.c.uv_log2[k] as i32)))
     }
-    fn has_uv(&self) -> bool {
+    pub fn has_uv(&self) -> bool {
         self.c.flags & cluster_flags::HAS_UV != 0
     }
-    fn near(&self, p: usize) -> [f32; 8] {
+    pub fn near(&self, p: usize) -> [f32; 8] {
         self.near.map_or([0.0; 8], |n| {
             let n = n[p];
             std::array::from_fn(|k| half::decode(if k < 4 { n.color[k] } else { n.extra[k - 4] }))
@@ -64,9 +65,19 @@ impl<'a> Old<'a> {
     }
 }
 
+/// What `renew` may leave out, and how it packs.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Form {
+    /// Leaves the baked colour out of steps 0 to 2 where the author gave one. Only for a renderer that never draws
+    /// a page of those steps before its near page is there.
+    pub near_first: bool,
+    /// Every part but the packs without zstd, for tests that change something in it.
+    pub plain: bool,
+}
+
 /// Everything of the old file, with its pages unpacked.
 pub(crate) struct Source<'a> {
-    s: Shard<'a>,
+    pub s: Shard<'a>,
     pub groups: Vec<format::Group>,
     pub by_group: Vec<Vec<Old<'a>>>,
     /// Pages of placements, by group.
@@ -75,6 +86,7 @@ pub(crate) struct Source<'a> {
     reach: Vec<Reach>,
     /// Coarser groups as the old file has them, then the top groups of the models that a batch places.
     parents: Vec<Vec<u16>>,
+    form: Form,
 }
 
 impl<'a> Source<'a> {
@@ -142,21 +154,36 @@ impl<'a> Source<'a> {
                 *r = Reach::default();
             }
         }
-        Ok(Self { s, groups, by_group, batches, reach, parents })
+        Ok(Self { s, groups, by_group, batches, reach, parents, form: Form::default() })
     }
     /// Copies of it stand in many places, so nothing about its light can be finished.
     fn copied(&self, g: u32) -> bool {
         self.groups[g as usize].model > 0
     }
     /// From how near a cluster can be seen, in metres.
-    fn from(&self, c: &format::Cluster) -> f32 {
-        match c.source {
-            NONE => 0.0,
-            s => {
-                let g = &self.groups[s as usize];
-                let size = if g.model > 0 { self.reach[g.model as usize].big } else { 1.0 };
-                g.error * size * format::lod::K_OVER_LIMIT
+    pub fn from(&self, c: &format::Cluster) -> f32 {
+        if c.source == NONE { 0.0 } else { self.until(c.source) }
+    }
+    /// How far away a group's coarser form takes its place, in metres.
+    pub fn until(&self, g: u32) -> f32 {
+        let g = &self.groups[g as usize];
+        let size = if g.model > 0 { self.reach[g.model as usize].big } else { 1.0 };
+        g.error * size * format::lod::K_OVER_LIMIT
+    }
+    /// A cluster's material and flags in the zone file. One that is seen only from where all shapes have the baked
+    /// look comes without what its own look needs. That would be wrong while finer steps load, so it says it has the
+    /// baked look.
+    fn shown(&self, g: u32, o: &Old<'_>) -> (u16, u32) {
+        let own = (o.c.material, o.c.flags);
+        let step = self.groups[g as usize].tier;
+        let apart = if self.copied(g) { step >= FAR_STEP } else { step > LIT_STEP };
+        let far = apart && self.from(o.c) >= LIVE_REACH;
+        match self.s.materials.get(o.c.material as usize) {
+            // Without finished light, a plain surface looks no different.
+            Some(m) if far && (m.alpha == alpha::OPAQUE || m.alpha == alpha::MASK) && (!self.copied(g) || o.has_uv() || m.kind != 0) => {
+                (BAKED, o.c.flags & !(cluster_flags::HAS_UV | cluster_flags::MASK))
             }
+            _ => own,
         }
     }
     /// The parts of a cluster in its group's pack, and in the near part.
@@ -176,8 +203,8 @@ impl<'a> Source<'a> {
             let base = NORMAL | LIGHT | COLOR;
             return if step < FAR_STEP { [base | live, 0] } else { [base, if seen_near { live } else { 0 }] };
         }
-        // An author's colour stands in for the baked one.
-        let live = live | NORMAL | LIGHT | if author { 0 } else { COLOR };
+        // From step 3 on the finished light holds the baked colour too.
+        let live = live | NORMAL | LIGHT | if author && (step >= LIT_STEP || self.form.near_first) { 0 } else { COLOR };
         match step {
             ..LIT_STEP => [live, 0],
             LIT_STEP => [live | LIT, 0],
@@ -186,75 +213,55 @@ impl<'a> Source<'a> {
     }
     /// The light that leaves a point for good: sun, sky and lamps on a matt surface, and what glows. As
     /// `shade.wgsl` has it, with exposure and before fog. Highlights are left out: they follow the eye.
-    fn finished(&self, o: &Old<'_>, p: usize, lamps: &[&format::Light]) -> [u8; 4] {
+    pub fn finished(&self, o: &Old<'_>, p: usize, lamps: &[&format::Light]) -> [u8; 4] {
+        self.finished_as(o, o.c.material, p, lamps)
+    }
+    /// The same if the point had another material.
+    pub fn finished_as(&self, o: &Old<'_>, material: u16, p: usize, lamps: &[&format::Light]) -> [u8; 4] {
         let s = &self.s.spaces[o.c.space as usize];
         let q = &o.points[p];
-        let n = Vec3::from(decode_normal(q.normal()));
-        let [r, g, b, glow] = q.color();
-        let color = Vec3::from([r, g, b].map(decode_channel));
-        let glow = decode_glow(glow);
-        let rgb = |v: [f32; 4]| Vec3::new(v[0], v[1], v[2]);
-        let light = if o.c.flags & cluster_flags::UNLIT != 0 {
-            color * glow
+        let (falls, metal) = if o.c.flags & cluster_flags::UNLIT != 0 {
+            ([0.0; 3], 0.0)
         } else {
-            let metal = match self.s.materials.get(o.c.material as usize) {
-                Some(m) if o.c.material != BAKED && m.kind == 0 => m.metal,
+            let metal = match self.s.materials.get(material as usize) {
+                Some(m) if material != BAKED && m.kind == 0 => m.metal,
                 _ => 0.0,
             };
-            let [sun, sky] = q.light().map(|v| v as f32 / 255.0);
-            let mut falls = rgb(s.amb_down).lerp(rgb(s.amb_up), n.y * 0.5 + 0.5) * sky;
-            falls += rgb(s.sun_col) * (n.dot(rgb(s.sun_dir)).max(0.0) * sun);
             let at = Vec3::from(o.c.origin) + Vec3::from(q.pos().map(|v| v as f32)) * 2f32.powi(-(o.c.grid_log2 as i32));
-            falls += lamps.iter().map(|l| lamp(l, at, n, &self.s.things)).sum::<Vec3>();
-            color * (1.0 - metal) * falls / std::f32::consts::PI + color * glow
+            (falling(s, lamps.iter().copied(), self.s.live, at.into(), q.normal(), q.light()), metal)
         };
-        let v = (light * s.sun_col[3].max(0.01)).max(Vec3::ZERO);
-        let seen = (v / (v + 1.0)).to_array().map(|v| (v.sqrt() * 63.0).round() as u8);
+        let [r, g, b] = finish(q.color(), falls, metal, s.sun_col[3]);
         // A surface without a look of its own says in u how much it is ground.
         let ground = if o.c.material == BAKED && !o.has_uv() { o.uv(p)[0].clamp(0.0, 1.0) } else { 0.0 };
-        [seen[0], seen[1], seen[2], (ground * 63.0).round() as u8]
+        [r, g, b, (ground * 63.0).round() as u8]
     }
     /// Lamps that reach a cluster and stand still.
-    fn lamps(&self, o: &Old<'_>) -> Vec<&format::Light> {
-        let mid = Vec3::from(o.c.center);
-        let near = |l: &&format::Light| {
-            l.mover < 0 && l.space == o.c.space as u32 && Vec3::from(l.pos).distance(mid) < l.range + o.c.radius
-        };
-        self.s.lights.iter().filter(near).collect()
+    pub fn lamps(&self, o: &Old<'_>) -> Vec<&format::Light> {
+        let [x, y, z] = o.c.center;
+        lamps_near(self.s.lights, o.c.space, [x, y, z, o.c.radius]).collect()
     }
-}
-
-/// `ws_lamp` without its highlight. One that pulses counts with its mean.
-fn lamp(l: &format::Light, at: Vec3, n: Vec3, things: &Things<'_>) -> Vec3 {
-    let away = Vec3::from(l.pos) - at;
-    let d2 = away.length_squared();
-    let near = d2 / (l.range * l.range);
-    if near >= 1.0 {
-        return Vec3::ZERO;
-    }
-    let to = away / d2.max(1e-6).sqrt();
-    let edge = 1.0 - near * near;
-    let mut v = Vec3::from(l.color) * (edge * edge / d2.max(0.01)) * n.dot(to).max(0.0);
-    if l.cone_outer > 0.0 {
-        let (inner, outer) = (l.cone_inner.cos(), l.cone_outer.cos());
-        let t = (((-to).dot(Vec3::from(l.cone_dir)) - outer) / (inner - outer).max(1e-4)).clamp(0.0, 1.0);
-        v *= t * t * (3.0 - 2.0 * t);
-    }
-    if l.pulse_period > 0.0 {
-        v *= 0.5 + 0.5 * l.pulse_min;
-    }
-    v * things.live.get(l.live.max(0) as usize).filter(|_| l.live >= 0).map_or(1.0, |v| v.value)
 }
 
 fn color6(c: [u8; 4]) -> [u8; 4] {
     c.map(|v| ((v as u32 * 63 + 127) / 255) as u8)
 }
 
-/// Lowest and highest of the values that a shader reads as they are. Whole numbers stay whole.
-fn ranges<'a>(points: impl Iterator<Item = (u8, [f32; 8])> + 'a) -> [[f32; 2]; 8] {
+/// How far a value that a zone's shader reads may be from the author's: what it means nobody knows here, so it
+/// goes by its own size.
+pub fn told(v: f32) -> f32 {
+    (v.abs() * 0.01).max(0.002)
+}
+
+/// Lowest and highest of the values that a shader reads as they are, or for the extra ones a finer range where
+/// even steps would lose small values beside large ones. Whole numbers stay whole.
+fn ranges(points: impl Iterator<Item = (u8, [f32; 8])>) -> [[f32; 2]; 8] {
     let mut r = [[f32::MAX, f32::MIN]; 8];
     let mut whole = [true; 8];
+    let mut extras: Vec<[f32; 4]> = Vec::new();
     for (has, v) in points {
+        if has & parts::EXTRA != 0 {
+            extras.push([v[4], v[5], v[6], v[7]]);
+        }
         for k in 0..8 {
             if has & if k < 4 { parts::AUTHOR } else { parts::EXTRA } != 0 {
                 r[k] = [r[k][0].min(v[k]), r[k][1].max(v[k])];
@@ -267,9 +274,37 @@ fn ranges<'a>(points: impl Iterator<Item = (u8, [f32; 8])> + 'a) -> [[f32; 2]; 8
             r[k] = [0.0; 2];
         } else if k >= 4 && whole[k] && r[k][1] - r[k][0] <= 1023.0 {
             r[k][1] = r[k][0] + 1023.0;
+        } else if k >= 4 {
+            r[k] = range(r[k], whole[k], extras.iter().map(|v| v[k - 4]));
         }
     }
     r
+}
+/// The range for the values of one kind that go from `even[0]` to `even[1]`: that, if it is fine enough for each.
+fn range(even: [f32; 2], whole: bool, values: impl Iterator<Item = f32> + Clone) -> [f32; 2] {
+    let off = |v: f32, r: [f32; 2]| (group::extra(put(v, r), r) - v).abs();
+    if values.clone().all(|v| off(v, even) <= if whole { 0.0 } else { told(v) }) {
+        return even;
+    }
+    // Never worse than the even steps would be, whatever the value is for: a place, say, needs the same everywhere.
+    let step = (even[1] - even[0]) / 1023.0 * 0.5;
+    let least = values.clone().map(group::half_order).min().unwrap_or(0);
+    let fine = |shift: u32| {
+        let r = group::halves(shift, least >> shift);
+        values.clone().all(|v| off(v, r) <= if whole { 0.0 } else { told(v).min(step) }).then_some(r)
+    };
+    (1..=group::MAX_SHIFT).rev().find_map(fine).unwrap_or(group::halves(0, least))
+}
+/// The number that stands for an extra value: the other way round is `group::extra`.
+fn put(v: f32, range: [f32; 2]) -> u16 {
+    match range {
+        [lo, hi] if lo <= hi => (share(v, range) * 1023.0).round() as u16,
+        [shift, base] => {
+            let (shift, base) = (shift as u32, (-base) as u32 - 1);
+            let order = (group::half_order(v) as u32 + (1 << shift >> 1)).min(0xfbff) >> shift;
+            order.saturating_sub(base) as u16
+        }
+    }
 }
 fn share(v: f32, [lo, hi]: [f32; 2]) -> f32 {
     if hi > lo { ((v - lo) / (hi - lo)).clamp(0.0, 1.0) } else { 0.0 }
@@ -283,6 +318,8 @@ struct There {
     look: [u32; 2],
     uv: [f32; 2],
     material: u16,
+    /// What the zone's shader reads there.
+    near: [f32; 8],
 }
 
 /// What came out of the change that is worth a line in the report.
@@ -513,7 +550,7 @@ fn look(src: &Source<'_>, o: &Old<'_>, p: usize, has: u8, uv: i8, r: &[[f32; 2];
             out.author = std::array::from_fn(|k| (share(v[k], r[k]).sqrt() * 255.0).round() as u8);
         }
         if on(parts::EXTRA) {
-            out.extra = std::array::from_fn(|k| (share(v[4 + k], r[4 + k]) * 1023.0).round() as u16);
+            out.extra = std::array::from_fn(|k| put(v[4 + k], r[4 + k]));
         }
     }
     out
@@ -594,7 +631,7 @@ fn renew_group(src: &Source<'_>, plans: &[Vec<Plan>], g: u32) -> Result<(Group, 
     let mut there: FxHashMap<[u32; 3], Vec<There>> = FxHashMap::default();
     if row.error != NEVER {
         let coarse = src.parents[g as usize].iter().filter(|&&p| src.groups[p as usize].model == row.model);
-        for group in coarse.copied().chain([g as u16]) {
+        for group in std::iter::once(g as u16).chain(coarse.copied()) {
             for (ci, (o, p)) in src.by_group[group as usize].iter().zip(&plans[group as usize]).enumerate() {
                 for (pi, &was) in p.order.points.iter().enumerate() {
                     let at = o.c.first_point as usize + was as usize;
@@ -606,6 +643,7 @@ fn renew_group(src: &Source<'_>, plans: &[Vec<Plan>], g: u32) -> Result<(Group, 
                         look: [q.0[2], q.0[3]],
                         uv: o.uv(at).map(|v| v as f32),
                         material: o.c.material,
+                        near: o.near(at),
                     });
                 }
             }
@@ -666,7 +704,8 @@ fn renew_group(src: &Source<'_>, plans: &[Vec<Plan>], g: u32) -> Result<(Group, 
                 sums.aims += 1;
                 let want = [to.0[2], to.0[3]];
                 let uv = o.uv(t).map(|v| v as f32);
-                let apart = |a: &There| -> ([u32; 3], u32) {
+                let read = o.near(t);
+                let apart = |a: &There| -> ([u32; 4], u32) {
                     let d = |a: u32, b: u32| a.to_le_bytes().iter().zip(b.to_le_bytes()).map(|(a, b)| a.abs_diff(b) as u32).max().unwrap_or(0);
                     let color = d(a.look[0], want[0]).max(d(a.look[1] >> 16, want[1] >> 16));
                     let n = Vec3::from(decode_normal([a.look[1] as i8, (a.look[1] >> 8) as i8]));
@@ -675,9 +714,12 @@ fn renew_group(src: &Source<'_>, plans: &[Vec<Plan>], g: u32) -> Result<(Group, 
                     let slid = if o.has_uv() { (a.uv[0] - uv[0]).hypot(a.uv[1] - uv[1]).min(1e3) } else { 0.0 };
                     // The look counts first. Coordinates of another material mean nothing.
                     let other = a.material != c.material;
-                    ([color + turned, other as u32, if other { 0 } else { (slid * 1024.0) as u32 }], color)
+                    let by = a.near.iter().zip(&read).map(|(a, b)| (a - b).abs() / told(*b) * 16.0).fold(0.0, f32::max);
+                    let same = |v: f32| if other { 0 } else { v as u32 };
+                    ([color + turned, other as u32, same(by), same(slid * 1024.0)], color)
                 };
-                // The nearest look. Of equals the first, which is in the coarser form if it can be.
+                // The nearest look. Of equals the first, which is in its own group if it can be: a page then has one
+                // point less.
                 let best = there.get(&to.pos()).and_then(|l| l.iter().map(|a| (apart(a), a)).min_by_key(|a| a.0.0));
                 // The far record is in no group. And pieces that vanish may shrink to a spot of their own.
                 let fits = best.as_ref().is_some_and(|b| !top || b.1.look == want);
@@ -700,6 +742,7 @@ fn renew_group(src: &Source<'_>, plans: &[Vec<Plan>], g: u32) -> Result<(Group, 
             }
             points.push(q);
         }
+        let (material, flags) = src.shown(g, o);
         let mut cluster = Cluster {
             first_point: out.points.len() as u32,
             first_corner: out.corners.len() as u32,
@@ -707,11 +750,11 @@ fn renew_group(src: &Source<'_>, plans: &[Vec<Plan>], g: u32) -> Result<(Group, 
             triangles: p.order.tris.len() as u8,
             parts: p.parts[0] | if moves { parts::AIM } else { 0 },
             space: c.space,
-            material: c.material,
+            material,
             source: if c.source == NONE { NO_SOURCE } else { c.source as u16 },
             unit,
             uv_unit: uv,
-            flags: c.flags,
+            flags,
             cone: cone(c.cone),
             ..Default::default()
         };
@@ -933,16 +976,62 @@ fn half_up(v: f32) -> u16 {
 
 /// The bytes of a zone file with everything that the shard `file` has, and a few lines about it.
 pub fn renew(file: &[u8]) -> Result<(Vec<u8>, String), String> {
-    renew_from(file, None)
+    renew_as(file, Form::default(), None)
 }
 /// The same. With `sources`, those of the shard's texture tiles, tiles are packed anew from them, with loss.
 pub fn renew_from(file: &[u8], sources: Option<&[picture::Texels]>) -> Result<(Vec<u8>, String), String> {
+    renew_as(file, Form::default(), sources)
+}
+pub fn renew_as(file: &[u8], form: Form, sources: Option<&[picture::Texels]>) -> Result<(Vec<u8>, String), String> {
+    let tiles = tiles(file, sources)?;
+    renew_with(file, form, &tiles)
+}
+
+/// The shard's texture tiles, each packed as small as it comes out.
+fn tiles(file: &[u8], sources: Option<&[picture::Texels]>) -> Result<Vec<Pack>, String> {
+    let tiles = {
+        let room = aligned(file);
+        let s = Shard::parse(&bytemuck::cast_slice::<u128, u8>(&room)[..file.len()]);
+        s.and_then(|s| s.decode_all_tiles()).map_err(|e| e.to_string())?
+    };
+    let small = match sources {
+        Some(sources) => picture::pack_all(&tiles, sources)?,
+        None => vec![None; tiles.len() / PAGE_SIZE],
+    };
+    let pack = |(t, small): (&[u8], Option<Vec<u8>>)| {
+        // A picture that repeats may be smaller as it is.
+        let plain = pack(t);
+        match small {
+            Some(stored) if stored.len() < plain.stored.len() => Pack { packing: packing::PICTURE, stored },
+            _ => plain,
+        }
+    };
+    Ok(tiles.par_chunks(PAGE_SIZE).zip(small).map(pack).collect())
+}
+
+/// As it lies in memory, which is how the page passes it between its workers.
+fn top_words(k: &stream::ChildRef) -> [u32; 8] {
+    let b = k.bounds.map(|v| v as u16 as u32);
+    [
+        b[0] | b[1] << 16,
+        b[2] | b[3] << 16,
+        b[4] | b[5] << 16,
+        k.group,
+        k.first_page,
+        k.error.to_bits(),
+        k.tris as u32 | (k.pages as u32) << 16 | (k.parents as u32) << 24,
+        u32::from_le_bytes([k.coarse, k.space, k.shader, k.tier]),
+    ]
+}
+
+fn renew_with(file: &[u8], form: Form, tiles: &[Pack]) -> Result<(Vec<u8>, String), String> {
     let text = |e: format::Error| e.to_string();
     let old = aligned(file);
     let file = &bytemuck::cast_slice::<u128, u8>(&old)[..file.len()];
     let pages = Shard::parse(file).and_then(|s| s.decode_all_pages()).map_err(text)?;
     let pages = aligned(&pages);
-    let src = Source::new(file, bytemuck::cast_slice(&pages))?;
+    let mut src = Source::new(file, bytemuck::cast_slice(&pages))?;
+    src.form = form;
     let s = &src.s;
     let n = src.groups.len();
     let plans: Vec<Vec<Plan>> = (0..n as u32).into_par_iter().map(|g| plan(&src, g)).collect();
@@ -1007,23 +1096,6 @@ pub fn renew_from(file: &[u8], sources: Option<&[picture::Texels]>) -> Result<(V
     done.iter().for_each(|d| sums.add(&d.1));
     let groups: Vec<GroupPacks> = done.into_iter().map(|d| d.0).collect();
 
-    let tiles = s.decode_all_tiles().map_err(text)?;
-    let small = match sources {
-        Some(sources) => picture::pack_all(&tiles, sources)?,
-        None => vec![None; tiles.len() / PAGE_SIZE],
-    };
-    let tiles: Vec<Pack> = tiles
-        .par_chunks(PAGE_SIZE)
-        .zip(small)
-        .map(|(t, small)| {
-            // A picture that repeats may be smaller as it is.
-            let plain = pack(t);
-            match small {
-                Some(stored) if stored.len() < plain.stored.len() => Pack { packing: packing::PICTURE, stored },
-                _ => plain,
-            }
-        })
-        .collect();
     let (solids, solid_tables) = solids(s).map_err(text)?;
 
     let mut models = s.tables.models.to_vec();
@@ -1078,11 +1150,15 @@ pub fn renew_from(file: &[u8], sources: Option<&[picture::Texels]>) -> Result<(V
         look.ground_mips[..mips.len()].copy_from_slice(mips);
     }
     let h = s.root.header;
+    let top = stream::real::RealZone::read(s.bytes)?.info.top;
+    let of_models = |g: &&format::Group| g.model > 0 && g.flags & group_flags::BATCH == 0;
     let mut needs = [0; 16];
     let now = crate::needs::needs(s)?;
     needs[..now.len()].copy_from_slice(&now);
     let head = ZoneHead {
         needs,
+        top: top_words(&top),
+        model_pages: s.tables.groups.iter().filter(of_models).map(|g| g.page_count as u32).sum(),
         flags: h.flags,
         zone_id: h.zone_id,
         bounds_min: h.bounds_min,
@@ -1096,9 +1172,32 @@ pub fn renew_from(file: &[u8], sources: Option<&[picture::Texels]>) -> Result<(V
         cook_changed: h.cook_changed,
         ..Default::default()
     };
-    let parts = ZoneParts { head, look, groups, tiles, solids, tables, more, fields: s.fields.to_vec() };
-    let new = parts.write(&|b| zstd::bulk::compress(b, 19).expect("zstd into memory")).map_err(text)?;
-    let report = report(&new, &sums).map_err(text)?;
+    let pages = crate::back::part(&src);
+    let mut parts = ZoneParts { head, look, groups, tiles: tiles.to_vec(), solids, tables, more, fields: s.fields.to_vec(), pages };
+    let zip = |b: &[u8]| if form.plain { b.to_vec() } else { zstd::bulk::compress(b, 19).expect("zstd into memory") };
+    // Only a reader knows how many points a page of its own has. Pages with more than fit are spread over two
+    // until all fit, then the file is written with the right counts.
+    let mut more = 0;
+    loop {
+        let first = parts.write(&zip).map_err(text)?;
+        let full = crate::back::count(&first, &mut parts.pages)?;
+        if full.is_empty() {
+            let [page, count] = crate::back::pages_of(&first, top.group)?;
+            parts.head.top[4] = page;
+            parts.head.top[6] = parts.head.top[6] & !(0xff << 16) | count << 16;
+            break;
+        }
+        more += full.len();
+        crate::back::split(&mut parts.pages, &full, &src.groups)?;
+        let pages = crate::back::model_pages(&parts.pages, &src.groups);
+        parts.head.needs[13] = parts.head.needs[13] + pages - parts.head.model_pages;
+        parts.head.model_pages = pages;
+    }
+    let new = parts.write(&zip).map_err(text)?;
+    let mut report = report(&new, &sums).map_err(text)?;
+    if more > 0 {
+        let _ = writeln!(report, "{more} pages more than the shard has, since points that become different ones need room");
+    }
     Ok((new, report))
 }
 
@@ -1379,7 +1478,10 @@ fn compare(
                 return Err(format!("a point of cluster {ci} is outside its group's box"));
             }
         }
-        if (c.flags, c.material, c.space) != (o.c.flags, o.c.material, o.c.space)
+        // Its own look is never wrong: groups on full pages keep it.
+        let look = (c.material, c.flags);
+        if look != src.shown(g, o) && look != (o.c.material, o.c.flags)
+            || c.space != o.c.space
             || c.source as u32 != if o.c.source == NONE { NO_SOURCE as u32 } else { o.c.source }
         {
             return Err(format!("cluster {ci} has other flags, material or source"));
@@ -1426,7 +1528,7 @@ fn looks(
             && (!on(parts::UV) || (0..2).all(|k| (p.uv[k] as f64 * unit - uv[k]).abs() <= unit * 0.501))
             && (!on(parts::LIT) || p.lit == src.finished(o, q, &lamps))
             && (0..4).all(|k| !on(parts::AUTHOR) || (p.author[k] as f32 / 255.0 - share(v[k], r[k]).sqrt()).abs() <= 0.51 / 255.0)
-            && (4..8).all(|k| !on(parts::EXTRA) || (p.extra[k - 4] as f32 / 1023.0 - share(v[k], r[k])).abs() <= 0.51 / 1023.0)
+            && (4..8).all(|k| !on(parts::EXTRA) || (group::extra(p.extra[k - 4], r[k]) - v[k]).abs() <= told(v[k]) * 1.001)
     };
     let live = near.map(|(c, g)| (c, g, g.points_of(c)));
     for (i, p) in points.iter().enumerate() {
@@ -1439,4 +1541,58 @@ fn looks(
         there.iter().find(good).ok_or_else(|| format!("point {i} of cluster {ci} looks different"))?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn through(list: &[f32]) -> ([f32; 2], Vec<f32>) {
+        let r = ranges(list.iter().map(|&v| (parts::EXTRA, [0.0, 0.0, 0.0, 0.0, v, 0.0, 0.0, 0.0])))[4];
+        (r, list.iter().map(|&v| group::extra(put(v, r), r)).collect())
+    }
+    fn halved(v: f32) -> f32 {
+        half::decode(half::encode(v))
+    }
+
+    #[test]
+    fn small_values_beside_a_flame_stay() {
+        let dim: Vec<f32> = (0..200).map(|i| halved(0.02 + 0.003 * i as f32)).chain([halved(1101.0), 0.0]).collect();
+        // Even steps of 1.08 make 0 or 1.08 of all of them.
+        let even = [0.0, 1101.0];
+        assert!(dim[..200].iter().all(|&v| (group::extra(put(v, even), even) - v).abs() > told(v)));
+        let (r, now) = through(&dim);
+        assert!(r[0] > r[1], "{r:?}");
+        for (v, w) in dim.iter().zip(&now) {
+            assert!((v - w).abs() <= told(*v), "{v} became {w}");
+        }
+        assert_eq!((now[200], now[201]), (halved(1101.0), 0.0));
+    }
+    #[test]
+    fn others_keep_even_steps() {
+        for list in [vec![0.0, 0.3, 1.0], vec![-1.0, 0.25, 1.0], vec![0.0, 7.0, 900.0], vec![5.0; 3]] {
+            let (r, now) = through(&list);
+            assert!(r[0] <= r[1], "{list:?} pays for finer steps");
+            assert!(list.iter().zip(&now).all(|(v, w)| (v - w).abs() <= told(*v)));
+        }
+    }
+    #[test]
+    fn whole_numbers_and_signs_stay() {
+        for list in [vec![0.0, 1.0, 2047.0, 1500.0], vec![-3000.0, -0.25, 0.0, 0.25, 3000.0], vec![-1101.0, -0.3, -0.31], vec![65504.0, -65504.0, 0.01]] {
+            let (_, now) = through(&list);
+            for (&v, &w) in list.iter().zip(&now) {
+                if v.fract() == 0.0 && list.iter().all(|v| v.fract() == 0.0) { assert_eq!(v, w); }
+                assert!((halved(v) - w).abs() <= told(v), "{v} became {w} in {list:?}");
+            }
+        }
+    }
+    /// A place in metres needs the same everywhere: it gets no worse than even steps would make it.
+    #[test]
+    fn never_worse_than_even_steps() {
+        let list: Vec<f32> = (0..500).map(|i| halved(0.1 + i as f32 * 0.4)).collect();
+        let step = (list[499] - list[0]) / 1023.0 * 0.5;
+        let (r, now) = through(&list);
+        assert!(r[0] > r[1]);
+        assert!(list.iter().zip(&now).all(|(v, w)| (v - w).abs() <= step.min(told(*v))));
+    }
 }

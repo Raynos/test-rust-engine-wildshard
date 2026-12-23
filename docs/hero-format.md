@@ -1,0 +1,148 @@
+# Heroes and the `.wshero` file
+
+> Written by: Claude. The layout is written by `packages/sdk/src/hero.ts` and read by
+> `crates/hero`. Whoever changes one changes both, and the version.
+
+One file holds one body: its surface, its bones, its movements and its picture. Nothing in it
+is code, and the game reads no JSON.
+
+## 1. Making one
+
+```text
+node packages/sdk/src/cli.ts hero rook --room <the game's folder> [--out file] [--png file]
+```
+
+The recipe `packages/sdk/heroes/rook.ts` says what to take. The game's folder is only read. Its
+own code runs in Node, with its own animator, at fixed steps, and the bones are written down.
+
+`--png` draws the hero on the processor, standing and in every movement. It needs Google's
+WebP tools (`brew install webp`), as the making does.
+
+While it records, it compares the body at each speed with the game's own, corner by corner,
+and stops if one is more than 1 mm off.
+
+| Rook | |
+| --- | ---: |
+| File | 1.66 MB |
+| Triangles, near | 28,000 |
+| Triangles, from 20 m | 8,000 |
+| Corners | 26,363 |
+| Bones | 48, of which 7 are the scarf |
+| Picture | 1024 x 1280, 0.41 MB |
+| Movements | 0.29 MB |
+| Off from the game's bones | 0.006 mm |
+
+The room's own mesh has 40,906 triangles once the armour he starts without is gone. The second
+level has small holes in it close up: use it only from 20 m.
+
+`crates/hero` plays it: `Hero::read(file)`, then for each body a `Player`, which is told each
+frame how fast it goes and whether it stands (`go`), and gives a matrix for each bone
+(`matrices`). It allocates nothing. The small file `crates/hero/tests/post.wshero` is written by
+the SDK's tests and read by the crate's, so the two can't drift apart.
+
+## 2. What the numbers mean
+
+Metres, seconds, Y up, little-endian. The body stands with its feet at 0 and faces **+Z**. His
+left is +X. Colours are linear; the picture is sRGB.
+
+### A bone's place
+
+```text
+place of a bone  = place of its parent x (move, turn, scale)
+corner on screen = sum of weight x place of the bone x inverse of the bone x corner
+```
+
+A bone always comes after its parent. `scale` never changes in a clip. One of the 17 shared
+joints may be named: hips, spine, chest, neck, head, then left and right of upper arm, forearm,
+hand, thigh, shin and foot.
+
+### A clip
+
+Samples stand evenly. Between two of them, draw a straight line and make the turn's length 1
+again: neighbours never lie on opposite sides. A bone without a track keeps its own `move` and
+`turn`.
+
+| Drive | What moves it on |
+| --- | --- |
+| 0 time | seconds |
+| 1 stride | ground covered: `stride` metres are one stride |
+| 2 rise | speed upwards: from the start's (sample 0) to none (the last) |
+| 3 fall | speed downwards, up to `speed` (sample `from`); then seconds |
+
+So a jump fits any height, and feet don't slide.
+
+- **`from`**: after the last sample it goes on from this one. Without it (0xffffffff), it stops
+  at the last.
+- **`added`**: the clip goes on top of another pose. Turns are multiplied on the right, moves
+  are added. A bone without a track adds nothing.
+- **`speed`**: metres a second at which it was recorded. Between two strides, blend by speed,
+  and blend the length of the stride by the same part. All strides start as the left foot comes
+  down, so they can be blended at the same place.
+- **`feet`**: in parts of a stride, when the left and the right foot come down, and when the
+  left and the right foot lift.
+
+Strides are recorded four at a time, 32 samples each, because the scarf doesn't do the same
+twice. Only the idle clip moves the face.
+
+### Colour
+
+```text
+painted = smoothstep(0.02, 0.9, the picture's alpha)
+colour  = the picture's colour x mix(1, paint, painted)
+metal   = 1 where nothing is painted, else the corner's
+```
+
+A paint marked `cut` (hair and scarf) is different: leave out what has less than 0.45 alpha,
+take the rest as painted, and draw both sides.
+
+## 3. The bytes
+
+Sections start on multiples of 16, in this order: corners, indexes, levels, bones, paints,
+clips, tracks, samples, picture.
+
+### Head, 128 bytes
+
+| At | | |
+| ---: | --- | --- |
+| 0 | u32 | `HERO` |
+| 4 | u32 | version, 1 |
+| 8 | u32 | length of the file |
+| 12 | u32 | 0 |
+| 16 | 16 bytes | name, filled up with zeros |
+| 32 | 3 f32 | lowest corner of the box round the resting surface |
+| 44 | 3 f32 | size of that box |
+| 56 | f32 | metres from the feet to the top of the head |
+| 60 | 9 u32 | how many: corners, indexes, levels, bones, paints, clips, tracks; then bytes of samples and of the picture |
+| 96 | 2 u16 | the picture's width and height |
+| 100 | 6 u32 | where these start: corners, indexes, levels, bones, paints, clips |
+
+Tracks follow the clips, then samples, then the picture, each on the next multiple of 16.
+
+### Corner, 28 bytes
+
+| At | | |
+| ---: | --- | --- |
+| 0 | 3 u16 | place in the box, 0 to 65535 |
+| 6 | u16 | paint |
+| 8 | 2 i16 | which way it faces, folded onto a square (octahedron) |
+| 12 | 2 u16 | place in the picture, 0 to 65535, from the top left |
+| 16 | 4 u8 | bones |
+| 20 | 4 u8 | their weights, 255 in all |
+| 24 | 4 u8 | metal, roughness, light of its own, 0 |
+
+Indexes are u16.
+
+### The other records
+
+| Record | Bytes | Holds |
+| --- | ---: | --- |
+| Level | 16 | u32 first index, u32 how many, f32 metres off, u32 0 |
+| Bone | 112 | name, u16 parent (0xffff: none), u16 joint (0xffff: none), move 3 f32, turn 4 f32 (x, y, z, w), scale 3 f32, inverse 12 f32 (three rows of four), u32 0 |
+| Paint | 16 | colour 3 f32, which may be above 1; u32 1 if it is `cut` |
+| Clip | 80 | name, u32 each: drive, added, samples, `from`, first track, tracks; f32 each: seconds, speed, strides, stride, `feet` (4); u32 0 twice |
+| Track | 8 | u16 bone, u16 kind, u32 where in the samples |
+
+Kind 0 is turns, four i16 a sample, 32767 for 1. Kind 1 is moves, three f32 a sample. With 2
+added, there is one sample only, which holds for the whole clip.
+
+The picture is a WebP file with alpha.

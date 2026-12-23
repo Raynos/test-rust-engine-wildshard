@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -58,6 +58,30 @@ test("who asked first comes first, unless they are gone or have stopped asking",
   rmSync(file);
   writeFileSync(first, `${Date.now() - 60_000} swaps x`);
   assert.equal(takeTurn(file, () => false), null, "is gone");
+});
+test("two films that share the card run side by side, and whoever wants it alone waits for both", async () => {
+  const file = join(temp(), "running"), steps = join(import.meta.dirname, "../src/steps.ts"), wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  // Takes the place, says so, and keeps it until it is told to end.
+  const run = async (shares: boolean) => {
+    const p = spawn(process.execPath, ["--input-type=module", "-e", `import { takeTurn } from ${JSON.stringify(steps)}; const r = takeTurn(${JSON.stringify(file)}, undefined, ${shares}); console.log(r ? "busy" : "mine"); if (r) process.exit(); process.stdin.on("data", () => process.exit()); setInterval(() => {}, 1000);`]);
+    const gone = new Promise<void>((r) => p.on("exit", () => r())), said = await new Promise<string>((r) => p.stdout.once("data", (d) => r(String(d).trim())));
+    return { said, pid: p.pid!, end: () => { p.stdin.write("x"); return gone; }, kill: () => { p.kill("SIGKILL"); return gone; } };
+  };
+  const holder = (f = file) => parseInt(readFileSync(f, "utf8"));
+  const a = await run(true), b = await run(true);
+  assert.deepEqual([a.said, b.said, holder(), holder(`${file}.2`)], ["mine", "mine", a.pid, b.pid]);
+  assert.deepEqual([(await run(true)).said, (await run(false)).said], ["busy", "busy"], "never three");
+  await a.end();
+  assert.deepEqual([holder(), existsSync(`${file}.2`)], [b.pid, false], "who is left holds the place that everybody knows");
+  assert.equal((await run(false)).said, "busy");
+  const c = await run(true);
+  await b.kill(); await wait(1500);
+  assert.deepEqual([c.said, holder(), existsSync(`${file}.2`)], ["mine", c.pid, false], "also when the first was killed");
+  await c.end();
+  assert.equal(existsSync(file), false);
+  const alone = await run(false);
+  assert.deepEqual([alone.said, (await run(true)).said], ["mine", "busy"], "nobody comes in beside a run that doesn't share");
+  await alone.end();
 });
 test("the place is free again when the run ends", () => {
   const file = join(temp(), "running"), steps = join(import.meta.dirname, "../src/steps.ts");

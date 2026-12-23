@@ -481,6 +481,10 @@ number, a space, the command; made only if it isn't there, and removed at the en
 (`out/flight/running.line/`) and gets the place in the order of asking; after 20 s without asking they are
 out of the line. A program that only looks at the file jumps the line.
 
+`film --share` lets one other film with `--share` run beside it, which stands in `out/flight/running.2`. It
+refuses `--delivery 0`: then files come as fast as the Mac gives them, and a film would depend on its
+neighbour. When the first ends, the second takes over `running`, so whoever wants the card alone waits for both.
+
 ## Does a world of more different zones cost more?
 
     node tools/zonegen/kinds.ts --kinds 9,32,100     # makes the worlds, once; 600,1000 take about 17 GB

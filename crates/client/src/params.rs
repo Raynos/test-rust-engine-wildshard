@@ -54,6 +54,8 @@ pub struct Params {
     pub noclip: bool,
     /// Starts on foot. Key F.
     pub walk: bool,
+    /// On foot one sees somebody from behind, instead of through their eyes.
+    pub hero: bool,
     /// Samples a pixel: 1, or 4 for smooth edges.
     pub aa: u32,
     /// How many times as far out all plants of a field stand. 0 is no plants.
@@ -65,7 +67,7 @@ pub struct Params {
     /// in flight. `Config::back_px_per_s`.
     pub back: f32,
     /// When the pages are full, what lies outside the view gives way first: `Config::view_first`.
-    /// With `view=0` everything around gives way together.
+    /// Off until nothing is ever missing at the edge of a turning view.
     pub view: bool,
     /// Leave out what near ground and buildings hide.
     pub hiding: bool,
@@ -115,11 +117,12 @@ impl Default for Params {
             loading: true,
             noclip: true,
             walk: false,
+            hero: false,
             aa: 4,
             plants: 1.0,
             detail: 1.0,
             back: 0.8,
-            view: true,
+            view: false,
             hiding: true,
             clock: false,
             ms: 6.0,
@@ -234,6 +237,7 @@ impl Params {
             "menu" => _ = on()?, // for web/menu.js
             "noclip" => self.noclip = on()?,
             "walk" => self.walk = on()?,
+            "hero" => self.hero = on()?,
             "aa" => self.aa = value.parse().ok().filter(|n| matches!(n, 1 | 4))?,
             "plants" => self.plants = between(value, 0.0, 4.0)?,
             "detail" => self.detail = between(value, 0.25, 2.0)?,
@@ -283,7 +287,7 @@ mod tests {
         let p = Params::parse("").unwrap();
         assert_eq!(p, Params::parse("?world=world").unwrap());
         assert!(p.real() && Params::parse("?menu=0").unwrap().real());
-        assert!(p.view && !Params::parse("?view=0").unwrap().view);
+        assert!(!p.view && Params::parse("?view=1").unwrap().view);
         let p = Params::parse("?mode=compile&rate=12&secs=60&live=240&cam=free&cold").unwrap();
         assert_eq!((p.mode, p.rate, p.secs), (Mode::Compile, 12.0, 60.0));
         assert_eq!((p.live, p.autopilot, p.cold), (Some(240.0), false, true));

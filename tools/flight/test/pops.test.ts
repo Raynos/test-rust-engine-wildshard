@@ -5,7 +5,7 @@ import { test } from "node:test";
 import { JUMP } from "../src/filmed.ts";
 import { decodePng } from "../src/picture.ts";
 import type { Picture } from "../src/picture.ts";
-import { AROUND, Comparers, Finder, PATCH, popsAt, ready, residual, sizeOf, type Look, type Pop } from "../src/pops.ts";
+import { AROUND, Comparers, Finder, PATCH, popsAt, ready, residual, sizeOf, threadsFor, type Look, type Pop } from "../src/pops.ts";
 import type { Pose } from "../src/scenario.ts";
 
 const W = 320, H = 208, F = H / 2 / Math.tan(Math.PI / 6);
@@ -159,4 +159,8 @@ test("twigs that a pine loses at once are a jump, as in online's film at 19.80 s
   const size = sizeOf(pop, a, b, JUMP.change) * 2;           // the film is kept at half size
   assert.ok(size > JUMP.pixels, `${size} pixels of the screen`);
   assert.equal(sizeOf(pop, a, a, JUMP.change), 0);
+});
+test("the threads that compare stay under what the line for heavy work allows", () => {
+  assert.deepEqual(["2", "4", "1", undefined, "", "64"].map((n) => 2 * threadsFor(n, 16)), [2, 4, 2, 16, 16, 16]);
+  assert.equal(threadsFor(undefined, 1), 1);
 });

@@ -22,6 +22,7 @@ use crate::camera::{Camera, Input, WorldPos, keys};
 use crate::feet::{Feet, Known, Way};
 use crate::fit::{Pace, within};
 use crate::flight::{POSE, Pose, Route, camera_at};
+use crate::hero::{OnFoot, Walks};
 use crate::hiding::Hiding;
 use crate::loss;
 use crate::params::{Mode, Params};
@@ -200,6 +201,8 @@ struct App {
     /// Presses of N, F and Space so far.
     presses: [i32; 3],
     feet: Feet,
+    /// Only with `Params::hero`.
+    hero: Walks,
     /// When somebody wanted to walk where nothing is solid.
     refused_at: f64,
     solid_ms: [f64; 2],
@@ -765,13 +768,34 @@ impl App {
             return false;
         }
         r.look_at_card();
+        // Behind the hero, if there is one on foot.
+        let (mut here, mut fov_y) = (self.camera.at, FOV_Y);
+        if self.params.hero && (self.flies || self.settled_at.is_some()) {
+            if let Some(why) = self.hero.load(r) {
+                tell(&self.scope, "hero", &why);
+            }
+            let (width, height) = r.size();
+            let world = self.world.as_ref();
+            let on_foot = self.feet.way == Way::Walking && !self.autopilot;
+            let on_foot = world.filter(|_| on_foot).map(|w| OnFoot {
+                feet: &self.feet,
+                eyes: self.camera.at,
+                yaw: self.camera.yaw,
+                turn: self.camera.rotation(),
+                aspect: width as f32 / height as f32,
+                light: w.light_at(self.camera.at.cell),
+            });
+            if let Some(seat) = self.hero.go(r, on_foot, dt) {
+                (here, fov_y) = (seat.at, seat.fov);
+            }
+        }
         if let Some(w) = &mut self.world
             && r.has_room()
         {
             w.still = self.still;
             w.look(self.camera.rotation() * Vec3::NEG_Z);
-            let eye = self.detail_from.unwrap_or(self.camera.at);
-            w.update(r, self.camera.at, eye, raf / 1000.0, self.time);
+            let eye = self.detail_from.unwrap_or(here);
+            w.update(r, here, eye, raf / 1000.0, self.time);
         }
         let mut world = self.world.as_mut();
         let cells = world.as_deref().map_or(scene::CELLS, World::cells);
@@ -789,7 +813,6 @@ impl App {
             0.0,
         );
         let (skies, sky_look) = world.as_deref().map_or(one, World::skies);
-        let here = self.camera.at;
         let detail_from = self.detail_from.map_or(Vec3::ZERO, |eye| eye.from(here));
         // Somewhere else, or a view from the side of the last one: more than 3 degrees in a frame.
         let looks = self.camera.rotation() * Vec3::NEG_Z;
@@ -815,10 +838,10 @@ impl App {
         let pays = self.hiding.now(r.frame_number() + 1) || self.still;
         let hiding = self.params.hiding && self.taken.hiding() && !self.show_hidden && pays;
         let view = View {
-            cell: self.camera.at.cell,
-            pos: self.camera.at.pos,
+            cell: here.cell,
+            pos: here.pos,
             rotation: self.camera.rotation(),
-            fov_y: FOV_Y,
+            fov_y,
             near: NEAR,
             skies,
             sky_look,
@@ -841,7 +864,7 @@ impl App {
             let (width, height) = r.size();
             let planes = view.row(width, height).planes;
             let px = height as f32 * 0.5 / (view.fov_y * 0.5).tan();
-            w.grow(r, self.camera.at, detail_from, planes, px, view.plants.1);
+            w.grow(r, here, detail_from, planes, px, view.plants.1);
         }
         let world = self.world.as_ref();
         let report = r.draw(&view, self.sent + 1);
@@ -1258,6 +1281,7 @@ async fn restart(app: Rc<RefCell<App>>) {
         Ok(r) => {
             a.renderer = Some(r);
             a.feet.forget();
+            a.hero.new_card();
             a.done_seen = 0; // it counts its submits from 1 again
             let loading = a.settled_at.is_none();
             let most_in_flight = a.params.ahead.min(a.taken.share.ahead());
@@ -1435,6 +1459,7 @@ async fn run(
         walking: params.walk,
         presses: [In::Noclip, In::Walk, In::Jump].map(|k| shared.load(k)),
         feet: Feet::default(),
+        hero: Walks::default(),
         refused_at: f64::NEG_INFINITY,
         solid_ms: [0.0; 2],
         resets: 0,

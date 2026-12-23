@@ -1029,6 +1029,15 @@ impl World {
         Camera::new(WorldPos::new(cell, at), h.facing, 0.0)
     }
 
+    /// The space that lights whoever is in this cell, and the way to its sun.
+    pub fn light_at(&self, cell: [i32; 2]) -> (u32, glam::Vec3) {
+        let place = self.place_at.get(&cell).map_or(self.here, |&p| p as usize);
+        let kind = &self.kinds[self.layout.places[place].kind as usize];
+        let own = kind.at.spaces().zip(kind.spaces.first());
+        let (space, row) = own.unwrap_or((self.shared_space(), &self.shared[0]));
+        (space, glam::Vec3::from_slice(&row.sun_dir[..3]))
+    }
+
     /// The first and last cell that hold a zone.
     pub fn places(&self) -> &[Place] {
         &self.layout.places

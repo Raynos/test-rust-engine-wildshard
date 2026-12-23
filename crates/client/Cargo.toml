@@ -16,6 +16,7 @@ bytemuck = { workspace = true }
 format = { workspace = true }
 glam = { workspace = true }
 gpu = { workspace = true }
+hero = { workspace = true }
 ruzstd = { version = "0.9", default-features = false, features = ["std"] }
 stream = { workspace = true }
 touch = { package = "physics", path = "../physics" }

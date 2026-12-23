@@ -1,0 +1,342 @@
+//! Plays the small post that packages/sdk/test/hero.test.ts writes, and Rook himself if he was made.
+
+use glam::{Quat, Vec3};
+use hero::{Error, Hero, Joint, MOST_BONES, Matrix, Motion, Player, Pose};
+use std::alloc::{GlobalAlloc, Layout, System};
+use std::cell::Cell;
+
+struct Counting;
+thread_local!(static COUNT: Cell<u64> = const { Cell::new(0) });
+// SAFETY: every call goes straight to the system allocator with the same arguments.
+unsafe impl GlobalAlloc for Counting {
+    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        COUNT.with(|c| c.set(c.get() + 1));
+        unsafe { System.alloc(layout) }
+    }
+    unsafe fn dealloc(&self, at: *mut u8, layout: Layout) {
+        unsafe { System.dealloc(at, layout) }
+    }
+}
+#[global_allocator]
+static ALLOCATOR: Counting = Counting;
+
+const POST: &[u8] = include_bytes!("post.wshero");
+const POSES: &[u8] = include_bytes!("post.poses");
+const DT: f32 = 1.0 / 120.0;
+const NOTHING: [Matrix; MOST_BONES] = [[[0.0; 4]; 3]; MOST_BONES];
+
+fn post() -> Hero {
+    Hero::read(POST).unwrap()
+}
+fn ahead(speed: f32) -> Motion {
+    Motion {
+        velocity: Vec3::Z * speed,
+        on_ground: true,
+    }
+}
+fn aloft(up: f32) -> Motion {
+    Motion {
+        velocity: Vec3::new(0.0, up, 3.0),
+        on_ground: false,
+    }
+}
+/// The largest turn of any bone between two poses, in radians.
+fn turned(hero: &Hero, a: &Pose, b: &Pose) -> f32 {
+    (0..hero.bones.len())
+        .map(|i| a.turns[i].angle_between(b.turns[i]))
+        .fold(0.0, f32::max)
+}
+
+#[test]
+fn bones_go_where_the_writer_says() {
+    let hero = post();
+    let f = |i: usize| f32::from_le_bytes(POSES[i * 4..i * 4 + 4].try_into().unwrap());
+    let one = 2 + 12 * hero.bones.len();
+    assert_eq!(POSES.len() / 4 / one, hero.clips.len() * 4);
+    for k in (0..POSES.len() / 4).step_by(one) {
+        let (clip, sample, mut out) = (f(k) as usize, f(k + 1), NOTHING);
+        let mut pose = Pose::new(&hero);
+        if hero.clips[clip].added {
+            pose.add(&hero, clip, sample, 1.0);
+        } else {
+            pose = Pose::at(&hero, clip, sample);
+        }
+        pose.matrices(&hero, &mut out);
+        for (i, v) in out[..hero.bones.len()]
+            .as_flattened()
+            .as_flattened()
+            .iter()
+            .enumerate()
+        {
+            let want = f(k + 2 + i);
+            let name = &hero.clips[clip].name;
+            assert!(
+                (v - want).abs() < 1e-3,
+                "{name} at {sample}, number {i}: {v} and {want}"
+            );
+        }
+    }
+}
+
+#[test]
+fn no_damage_gets_through() {
+    assert_eq!(Hero::read(&POST[1..]).unwrap_err(), Error::NotAHero);
+    assert_eq!(
+        Hero::read(&POST[..POST.len() - 16]).unwrap_err(),
+        Error::CutShort
+    );
+    let mut other = POST.to_vec();
+    other[4] = 9;
+    assert_eq!(Hero::read(&other).unwrap_err(), Error::Version(9));
+    // Any one byte may be anything: it is refused, or it plays without going wrong.
+    for at in 0..POST.len() {
+        for to in [0, 1, 0x7f, 0xff] {
+            let mut file = POST.to_vec();
+            file[at] = to;
+            let Ok(hero) = Hero::read(&file) else {
+                continue;
+            };
+            let mut p = Player::new(&hero, 0.0);
+            for m in [
+                ahead(0.0),
+                ahead(4.0),
+                aloft(5.0),
+                aloft(-20.0),
+                ahead(20.0),
+            ] {
+                for _ in 0..3 {
+                    p.go(&hero, m, 0.07);
+                }
+            }
+            p.matrices(&hero, &mut NOTHING.clone());
+        }
+    }
+}
+
+/// Through all it can do, from one frame to the next no bone may jump.
+fn never_jumps(hero: &Hero, most: f32) {
+    let mut p = Player::new(hero, 0.0);
+    let mut before = *p.pose();
+    let mut worst = (0.0, 0.0);
+    let mut now = 0.0;
+    let (mut up, mut speed) = (0.0_f32, 0.0_f32);
+    while now < 12.0 {
+        let to = [0.0, 2.0, 5.0, 10.0, 6.0, 0.0][(now / 2.0) as usize];
+        speed += (to - speed) * 0.13;
+        // A jump every two seconds, and another in the air every four.
+        let t = now % 2.0;
+        if t < DT || (now % 4.0 >= 2.3 && now % 4.0 < 2.3 + DT) {
+            up = 7.6;
+        }
+        let flies = t < 0.7 || (now % 4.0 >= 2.0 && t < 1.0);
+        up = if flies { up - 22.0 * DT } else { 0.0 };
+        let m = Motion {
+            velocity: Vec3::new(0.0, up, speed),
+            on_ground: !flies,
+        };
+        p.go(hero, m, DT);
+        let far = turned(hero, &before, p.pose());
+        if far > worst.0 {
+            worst = (far, now);
+        }
+        before = *p.pose();
+        now += DT;
+    }
+    let (far, when) = worst;
+    println!(
+        "{}: at most {:.1} degrees in a frame, at {when:.2} s",
+        hero.name,
+        far.to_degrees()
+    );
+    assert!(far < most, "{far} radians at {when} s");
+}
+#[test]
+fn nothing_jumps_from_one_frame_to_the_next() {
+    never_jumps(&post(), 0.2);
+}
+
+#[test]
+fn it_faces_where_it_goes_by_the_short_way() {
+    let hero = post();
+    let mut p = Player::new(&hero, 3.0);
+    let to = |yaw: f32| Motion {
+        velocity: Quat::from_rotation_y(yaw) * Vec3::Z * 5.0,
+        on_ground: true,
+    };
+    let mut before = p.yaw();
+    for _ in 0..120 {
+        p.go(&hero, to(-3.0), DT);
+        assert!(
+            p.yaw().abs() >= 2.99,
+            "it goes round by the back, not by the front: {}",
+            p.yaw()
+        );
+        before = p.yaw();
+    }
+    assert!((before + 3.0).abs() < 0.01, "{before}");
+    // Standing still it keeps its face.
+    for _ in 0..60 {
+        p.go(&hero, ahead(0.0), DT);
+    }
+    assert_eq!(p.yaw(), before);
+}
+
+#[test]
+fn a_lower_jump_goes_through_the_whole_clip_too() {
+    let hero = post();
+    let high = hero.clip("jump").map(|c| Pose::at(&hero, c, 7.0)).unwrap();
+    for began in [3.0, 7.6, 12.0] {
+        let mut p = Player::new(&hero, 0.0);
+        let mut up: f32 = began;
+        while up > 0.05 {
+            p.go(&hero, aloft(up), DT);
+            up -= 22.0 * DT;
+        }
+        // The top of the jump is the end of its clip, however high that is.
+        assert!(
+            turned(&hero, p.pose(), &high) < 0.05,
+            "a jump at {began} m/s"
+        );
+    }
+}
+
+#[test]
+fn a_small_step_down_is_no_fall_and_a_long_one_bends_the_knees() {
+    let hero = post();
+    let mut p = Player::new(&hero, 0.0);
+    let step = |p: &mut Player, m: Motion, n: usize| (0..n).for_each(|_| p.go(&hero, m, DT));
+    let mut twin = p.clone();
+    step(&mut p, ahead(0.0), 60);
+    step(&mut twin, ahead(0.0), 60);
+    let short = Motion {
+        velocity: Vec3::Y * -1.0,
+        on_ground: false,
+    };
+    step(&mut p, short, 6);
+    step(&mut twin, ahead(0.0), 6);
+    assert!(turned(&hero, p.pose(), twin.pose()) < 1e-3);
+    step(
+        &mut p,
+        Motion {
+            velocity: Vec3::Y * -9.0,
+            on_ground: false,
+        },
+        60,
+    );
+    step(&mut p, ahead(0.0), 60);
+    step(&mut twin, ahead(0.0), 120);
+    assert!(
+        turned(&hero, p.pose(), twin.pose()) > 0.03,
+        "the knees give half a second after"
+    );
+    step(&mut p, ahead(0.0), 120);
+    step(&mut twin, ahead(0.0), 120);
+    assert!(
+        turned(&hero, p.pose(), twin.pose()) < 1e-3,
+        "and are straight again later"
+    );
+}
+
+#[test]
+fn a_frame_allocates_nothing() {
+    let hero = post();
+    let (mut p, mut out) = (Player::new(&hero, 0.0), NOTHING);
+    let before = COUNT.with(Cell::get);
+    for i in 0..2000 {
+        let m = match i / 250 % 4 {
+            0 => ahead(0.0),
+            1 => ahead(i as f32 % 11.0),
+            2 => aloft(7.6 - (i % 250) as f32 * 0.1),
+            _ => aloft(-12.0),
+        };
+        p.go(&hero, m, DT);
+        p.matrices(&hero, &mut out);
+    }
+    assert_eq!(COUNT.with(Cell::get), before);
+}
+
+/// Rook isn't in the repository. `wshard hero rook --room <folder>` makes him.
+fn rook() -> Option<Hero> {
+    let at = concat!(env!("CARGO_MANIFEST_DIR"), "/../../out/heroes/rook.wshero");
+    let Ok(file) = std::fs::read(at) else {
+        println!("no Rook here, so he isn't tried");
+        return None;
+    };
+    Some(Hero::read(&file).unwrap())
+}
+
+#[test]
+fn rook_never_jumps_from_one_frame_to_the_next() {
+    if let Some(hero) = rook() {
+        // At the start of a jump his arm goes from his side to above his head in a tenth of a second.
+        never_jumps(&hero, 0.8);
+    }
+}
+
+/// The least speed at which either foot goes over the ground, at each moment: 0 if one of them stands.
+#[test]
+fn rooks_feet_stand_while_they_are_down() {
+    let Some(hero) = rook() else {
+        return;
+    };
+    let feet = [Joint::FootLeft, Joint::FootRight].map(|j| hero.joint(j).unwrap());
+    for speed in [1.5, 2.0, 3.0, 4.2, 5.0, 6.6, 8.0, 10.0] {
+        let mut p = Player::new(&hero, 0.0);
+        for _ in 0..240 {
+            p.go(&hero, ahead(speed), DT);
+        }
+        let place = |p: &Player| feet.map(|f| p.pose().places(&hero)[f].translation);
+        let (mut slides, mut down, mut before) = (0.0, 0, place(&p));
+        for _ in 0..960 {
+            p.go(&hero, ahead(speed), DT);
+            let now = place(&p);
+            for (a, b) in before.iter().zip(&now) {
+                // Low, and not on its way up or down.
+                if b.y < 0.125 && (a.y - b.y).abs() < 0.004 {
+                    slides += (b.z - a.z) / DT + speed;
+                    down += 1;
+                }
+            }
+            before = now;
+        }
+        let mean = slides / down.max(1) as f32;
+        println!("{speed} m/s: feet down in {down} of 1920, they slide at {mean:.2} m/s");
+        assert!(
+            down > 100 && mean.abs() < speed * 0.12,
+            "at {speed} m/s they slide at {mean}"
+        );
+    }
+}
+
+/// Matrices of a small film, for a picture of it: HERO_FILM=<file> cargo test -p hero film
+#[test]
+fn film() {
+    let (Some(hero), Ok(to)) = (rook(), std::env::var("HERO_FILM")) else {
+        return;
+    };
+    let (mut p, mut out, mut film) = (Player::new(&hero, 0.0), NOTHING, Vec::new());
+    let mut speed = 0.0_f32;
+    for i in 0..12 * 60 {
+        let now = i as f32 / 60.0;
+        let want = [0.0, 5.0, 5.0, 10.0, 10.0, 5.0, 0.0, 0.0, 5.0, 5.0, 0.0, 0.0][now as usize];
+        speed += (want - speed) * 0.2;
+        let t = [3.0, 6.5, 8.5]
+            .iter()
+            .map(|b| now - b)
+            .find(|&t| (0.0..0.69).contains(&t));
+        let up = t.map_or(0.0, |t| 7.6 - 22.0 * t);
+        p.go(
+            &hero,
+            Motion {
+                velocity: Vec3::new(0.0, up, speed),
+                on_ground: t.is_none(),
+            },
+            1.0 / 60.0,
+        );
+        p.matrices(&hero, &mut out);
+        for v in out[..hero.bones.len()].as_flattened().as_flattened() {
+            film.extend_from_slice(&v.to_le_bytes());
+        }
+    }
+    std::fs::write(to, film).unwrap();
+}

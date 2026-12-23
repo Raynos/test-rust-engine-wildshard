@@ -4,7 +4,7 @@ use crate::read::{Result, Shard, root_hash};
 use crate::types::*;
 use crate::world::FarRecord;
 use crate::{FAR_TIER, PAGE_SIZE, hash16};
-use bytemuck::{Pod, bytes_of, cast_slice};
+use bytemuck::{Pod, bytes_of, cast_slice, cast_slice_mut};
 
 /// A segment packed by the caller, since packing needs a C library this crate avoids.
 #[derive(Clone, Debug)]
@@ -128,11 +128,21 @@ impl ShardParts {
     /// The parts of a finished file. Written again they give the same bytes, unless the file
     /// holds chunks that this code doesn't know: compare before you trust it.
     pub fn of(shard: &Shard) -> Result<Self> {
-        let (t, h) = (&shard.tables, shard.root.header);
+        let t = &shard.tables;
         let packed = |s: &Segment| {
             let stored = shard.segment_bytes(s)?.to_vec();
             Ok(PackedSegment { stored, codec: s.codec, page_count: s.page_count, tier: s.tier })
         };
+        Ok(Self {
+            segments: t.segments.iter().map(packed).collect::<Result<_>>()?,
+            tile_segments: shard.tile_segments.iter().map(packed).collect::<Result<_>>()?,
+            solid_pages: shard.solid_pages.to_vec(),
+            ..Self::of_tables(shard)?
+        })
+    }
+    /// The same without what a front doesn't have: segments, tiles and solid pages.
+    pub fn of_tables(shard: &Shard) -> Result<Self> {
+        let (t, h) = (&shard.tables, shard.root.header);
         let list = |tag| shard.root.chunk_in_file::<RoutePoint>(tag, 0, shard.bytes);
         Ok(Self {
             header: *h,
@@ -142,8 +152,8 @@ impl ShardParts {
             edges: t.edges.iter().copied().collect(),
             far_edges: h.far_edges,
             pages: t.pages.iter().copied().collect(),
-            segments: t.segments.iter().map(packed).collect::<Result<_>>()?,
-            tile_segments: shard.tile_segments.iter().map(packed).collect::<Result<_>>()?,
+            segments: vec![],
+            tile_segments: vec![],
             spaces: shard.spaces.to_vec(),
             grades: shard.grades.to_vec(),
             openings: shard.openings.to_vec(),
@@ -167,12 +177,26 @@ impl ShardParts {
             collider_indices: shard.root.chunk_in_file(tag::COLI, 0, shard.bytes)?.to_vec(),
             fields: shard.fields.to_vec(),
             solid: shard.solid.to_vec(),
-            solid_pages: shard.solid_pages.to_vec(),
+            solid_pages: vec![],
         })
     }
 
     /// The file's bytes. Reads them back and checks them before returning.
     pub fn write(&self) -> Result<Vec<u8>> {
+        let out = self.put_together(self.solid_pages.len() as u64)?;
+        Shard::parse(&out)?;
+        Ok(out)
+    }
+    /// The first [`Root::front_len`] bytes of a file whose segments and solid pages aren't here: `solid_len`
+    /// says how long the latter are. For `today`.
+    pub(crate) fn write_front(&self, solid_len: u64) -> Result<Vec<u32>> {
+        let out = self.put_together(solid_len)?;
+        let mut words = vec![0u32; out.len().div_ceil(4)];
+        cast_slice_mut::<u32, u8>(&mut words)[..out.len()].copy_from_slice(&out);
+        Shard::parse_front(&cast_slice(&words)[..out.len()])?;
+        Ok(words)
+    }
+    fn put_together(&self, solid_len: u64) -> Result<Vec<u8>> {
         let far = |t: u8| t >= FAR_TIER;
         let far_groups = self.groups.partition_point(|g| far(g.tier));
         let far_pages = self.pages.partition_point(|p| far(p.tier));
@@ -263,7 +287,7 @@ impl ShardParts {
         let mut chunks = build(&segs, &tile_segs);
         let data = [(tag::GEOM, &self.segments), (tag::TEXD, &self.tile_segments)];
         let data: Vec<_> = data.into_iter().filter(|d| !d.1.is_empty()).collect();
-        let root_len = size_of::<Header>() + (chunks.len() + data.len() + usize::from(!self.solid_pages.is_empty())) * size_of::<ChunkEntry>();
+        let root_len = size_of::<Header>() + (chunks.len() + data.len() + usize::from(solid_len > 0)) * size_of::<ChunkEntry>();
         let mut at = root_len as u64;
         for c in &mut chunks {
             at = at.next_multiple_of(16);
@@ -292,8 +316,8 @@ impl ShardParts {
         }
         // Last, since a picture doesn't need them.
         let solid_at = at.next_multiple_of(16);
-        if !self.solid_pages.is_empty() {
-            let len = self.solid_pages.len() as u32;
+        if solid_len > 0 {
+            let len = solid_len as u32;
             let offset = U64::new(solid_at);
             let tag = tag::SOLD;
             data_entries.push(ChunkEntry { tag, offset, len, count: len, stride: 1, ..Default::default() });
@@ -313,7 +337,9 @@ impl ShardParts {
             chunks.iter().map(|c| c.entry).chain(data_entries.iter().copied()).collect();
         h.root_hash = root_hash(bytes_of(&h), cast_slice(&entries));
 
-        let mut out = vec![0u8; at as usize];
+        // A front ends before its solid pages.
+        let here = if self.solid_pages.len() as u64 == solid_len { at } else { solid_at };
+        let mut out = vec![0u8; here as usize];
         let mut put = |at: u64, bytes: &[u8]| {
             out[at as usize..at as usize + bytes.len()].copy_from_slice(bytes)
         };
@@ -330,7 +356,6 @@ impl ShardParts {
         if !self.solid_pages.is_empty() {
             out[solid_at as usize..][..self.solid_pages.len()].copy_from_slice(&self.solid_pages);
         }
-        Shard::parse(&out)?;
         Ok(out)
     }
 }

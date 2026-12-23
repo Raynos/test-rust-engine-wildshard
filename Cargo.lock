@@ -142,6 +142,7 @@ dependencies = [
  "format",
  "glam 0.34.4",
  "gpu",
+ "hero",
  "js-sys",
  "naga",
  "physics",
@@ -401,6 +402,7 @@ dependencies = [
  "bytemuck",
  "format",
  "glam 0.34.4",
+ "hero",
  "js-sys",
  "naga",
  "pollster",
@@ -459,6 +461,16 @@ checksum = "0bfb9eb618601c89945a70e254898da93b13be0388091d42117462b265bb3fad"
 dependencies = [
  "hash32",
  "stable_deref_trait",
+]
+
+[[package]]
+name = "hero"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "format",
+ "glam 0.34.4",
+ "physics",
 ]
 
 [[package]]

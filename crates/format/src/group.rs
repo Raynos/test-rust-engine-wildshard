@@ -45,9 +45,45 @@ pub mod parts {
     pub const LIT: u8 = 32;
     /// The author's colour: square roots in 255ths over the group's range.
     pub const AUTHOR: u8 = 64;
-    /// The shader's extra values, in 1023rds of the group's range.
+    /// The shader's extra values: see [`super::extra`].
     pub const EXTRA: u8 = 128;
 }
+
+/// The extra value that `v` stands for. A group has one range for each of the four. Mostly that is lowest and
+/// highest, with 1,023 even steps between. Where small values stand beside very large ones, such steps would lose
+/// the small ones. Then the range is one of [`halves`], whose second number is below the first.
+pub fn extra(v: u16, range: [f32; 2]) -> f32 {
+    match range {
+        [lo, hi] if lo <= hi => lo + (hi - lo) * v as f32 / 1023.0,
+        [shift, base] => {
+            let order = ((v as u32 + (-base) as u32 - 1) << (shift as u32 & 15)).min(0xffff) as i32 - 0x8000;
+            let size = order.unsigned_abs().min(0x7bff) as u16;
+            crate::zone::half::decode(if order < 0 { size | 0x8000 } else { size })
+        }
+    }
+}
+/// The range for 16-bit floats, numbered by size with 0 at 32,768. `shift` low bits are left out, and `base` is the
+/// lowest number that is left then: values count from there.
+pub fn halves(shift: u32, base: u16) -> [f32; 2] {
+    [shift as f32, -(base as f32) - 1.0]
+}
+/// The number of a value by size, before `shift` and `base`.
+pub fn half_order(v: f32) -> u16 {
+    let h = crate::zone::half::encode(v);
+    let size = (h & 0x7fff) as i32;
+    (0x8000 + if h & 0x8000 != 0 { -size } else { size }) as u16
+}
+/// The most that a value may be, or None for a range that means nothing.
+fn most_extra(range: [f32; 2]) -> Option<u16> {
+    let [lo, hi] = range;
+    if lo <= hi {
+        return Some(1023);
+    }
+    let good = lo.fract() == 0.0 && (0.0..=MAX_SHIFT as f32).contains(&lo) && hi.fract() == 0.0 && (-65536.0..=-1.0).contains(&hi);
+    good.then(|| (0xffffu32 >> lo as u32).checked_sub((-hi) as u32 - 1).map(|v| v as u16))?
+}
+/// Low bits of a half that may be left out.
+pub const MAX_SHIFT: u32 = 6;
 pub const PARTS: usize = 8;
 /// Bits of each number of a part where it is stored whole, in a palette.
 const FULL: [[u32; 4]; PARTS] =
@@ -184,8 +220,7 @@ impl Point {
             || self.normal[1] == i8::MIN
             || self.normal[0].abs().max(self.normal[1].abs()) > 63
             || (self.light[0] | self.light[1]) > 31
-            || (word(self.color) | word(self.lit)) & 0xc0c0_c0c0 != 0
-            || extra > 1023;
+            || (word(self.color) | word(self.lit)) & 0xc0c0_c0c0 != 0;
         let more = no(parts::NORMAL) && self.normal != [0; 2]
             || no(parts::LIGHT) && self.light != [0; 2]
             || no(parts::UV) && self.uv != [0; 2]
@@ -233,7 +268,8 @@ pub struct Group {
     pub corners: Vec<u8>,
     pub textures: Vec<Worn>,
     pub slots: Vec<Slot>,
-    /// Lowest and highest of the author's four colours, then of the four extra values.
+    /// Lowest and highest of the author's four colours, then a range for each of the four extra values: see
+    /// [`extra`].
     pub ranges: [[f32; 2]; 8],
 }
 
@@ -301,6 +337,11 @@ impl Group {
     pub fn points_of(&self, c: &Cluster) -> &[Point] {
         &self.points[c.first_point as usize..][..c.points as usize]
     }
+    /// Middle and radius in metres of the ball round a cluster at every moment of its change.
+    pub fn ball(&self, c: &Cluster) -> [f32; 4] {
+        let (lo, hi) = box_of(self.points_of(c));
+        ball(c.ball, lo, std::array::from_fn(|k| width(lo[k], hi[k])), c.unit)
+    }
     pub fn corners_of(&self, c: &Cluster) -> &[u8] {
         &self.corners[c.first_corner as usize..][..c.triangles as usize * 3]
     }
@@ -317,16 +358,23 @@ impl Group {
         if self.ranges.iter().flatten().any(|v| !v.is_finite()) || !self.ranged() && self.ranges != [[0.0; 2]; 8] {
             return Err(Error::Bad("group's ranges"));
         }
+        if self.ranges[..4].iter().any(|r| r[0] > r[1]) {
+            return Err(Error::Bad("group's ranges"));
+        }
+        let mut most = [0; 4];
+        for (m, r) in most.iter_mut().zip(&self.ranges[4..]) {
+            *m = most_extra(*r).ok_or(Error::Bad("group's ranges"))?;
+        }
         let (mut points, mut corners) = (0u32, 0u32);
         for c in &self.clusters {
             if c.first_point != points || c.first_corner != corners {
                 return Err(BAD);
             }
             let some = (1..=MAX_CLUSTER_POINTS).contains(&(c.points as usize));
-            let most = if self.kind == Kind::Near { 0 } else { MAX_CLUSTER_TRIANGLES };
+            let triangles = if self.kind == Kind::Near { 0 } else { MAX_CLUSTER_TRIANGLES };
             // A near part has nothing of a cluster that needs none.
             let none = self.kind == Kind::Near && c.points == 0 && c.parts == 0;
-            if !(some || none) || c.triangles as usize > most || !(-20..=20).contains(&c.unit) || !(-20..=20).contains(&c.uv_unit) {
+            if !(some || none) || c.triangles as usize > triangles || !(-20..=20).contains(&c.unit) || !(-20..=20).contains(&c.uv_unit) {
                 return Err(BAD);
             }
             points += c.points as u32;
@@ -346,7 +394,7 @@ impl Group {
                 return Err(Error::Bad("place"));
             }
             for p in list {
-                if !p.good(c.parts) {
+                if !p.good(c.parts) || (0..4).any(|k| p.extra[k] > most[k]) {
                     return Err(Error::Bad("point"));
                 }
                 // What it points at inside another group only that group can tell.
@@ -681,11 +729,14 @@ impl Coded {
             }
         }
         c.widths = std::array::from_fn(|i| width(c.lo[i], hi[i]));
+        // Extra values of more than 10 bits don't go into a palette, whose entries all have the same bits.
+        let large = k == 7 && hi.iter().any(|&v| v > 1023);
+        let bits = if large { [16; 4] } else { FULL[k] };
         // One number for each value, in the same order: no part has more than 64 bits.
         let mut keys = [(0u64, 0u8); MAX_CLUSTER_POINTS];
         let keys = &mut keys[..list.len()];
         for (i, (key, v)) in keys.iter_mut().zip(&c.values).enumerate() {
-            let one = (0..4).fold(0u64, |a, d| a << FULL[k][d] | v[d].wrapping_sub(c.lo[d]) as u32 as u64);
+            let one = (0..4).fold(0u64, |a, d| a << bits[d] | v[d].wrapping_sub(c.lo[d]) as u32 as u64);
             *key = (one, i as u8);
         }
         if keys.iter().any(|v| v.0 != keys[0].0) {
@@ -703,7 +754,7 @@ impl Coded {
         let index = (n as u32 * full).next_multiple_of(32) + list.len() as u32 * width(0, n as i32 - 1);
         // Widths over 31 bits don't fit a head: only u and v can have them, and a list holds those.
         let wide = c.widths.iter().any(|&w| w > 31);
-        if wide || index < BASE_WORDS[k] as u32 * 32 + list.len() as u32 * c.widths.iter().sum::<u32>() {
+        if !large && (wide || index < BASE_WORDS[k] as u32 * 32 + list.len() as u32 * c.widths.iter().sum::<u32>()) {
             c.count = n;
         }
         c

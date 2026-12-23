@@ -90,7 +90,7 @@ struct Zone {
     movers: Vec<BigMover>,
     lights: Vec<BigLight>,
     /// For zones in the new form: what stands in for them, and what they need of a seat.
-    look: Option<(Box<Look>, [u32; 13])>,
+    look: Option<(Box<Look>, Kind)>,
 }
 
 fn turned(p: DVec3, turn: u8) -> DVec3 {
@@ -279,8 +279,21 @@ fn zone(name: &str, file: &[u8]) -> Result<Zone, String> {
     if !matches!(Front::parse(file), Err(format::Error::Version { .. })) {
         let z = ZoneFile::read(file).map_err(say)?;
         let h = z.front.head;
-        let mut needs = [0; 13];
-        needs.copy_from_slice(&h.needs[..13]);
+        let things = z.things().map_err(say)?;
+        let kind = Kind {
+            root_hash: h.root_hash,
+            file_len: u32::try_from(h.file_len.get()).map_err(|_| format!("{name} is over 4 GB"))?,
+            flags: h.flags,
+            bounds_min: h.bounds_min,
+            bounds_max: h.bounds_max,
+            ground: h.ground,
+            top: h.top,
+            shader_groups: things.shader_groups.len() as u32,
+            model_pages: h.model_pages,
+            movers: things.movers.len() as u32,
+            needs: h.needs,
+            ..Default::default()
+        };
         let entry = WorldShard {
             root_hash: h.root_hash,
             bounds_min: h.bounds_min,
@@ -289,8 +302,8 @@ fn zone(name: &str, file: &[u8]) -> Result<Zone, String> {
             flags: h.flags,
             ..Default::default()
         };
-        let zone = seen(name, file.len(), entry, z.look.far, &z.things().map_err(say)?, &|m| load_color_new(&z, m).map_err(say))?;
-        return Ok(Zone { look: Some((z.look, needs)), ..zone });
+        let zone = seen(name, file.len(), entry, z.look.far, &things, &|m| load_color_new(&z, m).map_err(say))?;
+        return Ok(Zone { look: Some((z.look, kind)), ..zone });
     }
     let s = Shard::parse(file).map_err(say)?;
     let h = &s.root.header;
@@ -604,19 +617,9 @@ pub fn cook_world(layout: &Layout, files: &[Vec<u8>]) -> Result<CookedWorld, Str
 fn new_form(w: WorldParts, zones: &[Zone], layout: &Layout, report: String) -> Result<CookedWorld, String> {
     let mut parts = WorldFileParts { side: w.side, pitch: w.pitch, seed: w.seed, ..Default::default() };
     for (z, name) in zones.iter().zip(&layout.shards) {
-        let (look, needs) = z.look.as_ref().ok_or_else(|| format!("{name} is in the old form, and others aren't"))?;
-        let e = &z.entry;
-        parts.kinds.push(Kind {
-            root_hash: e.root_hash,
-            file_len: u32::try_from(e.file_len.get()).map_err(|_| format!("{name} is over 4 GB"))?,
-            flags: e.flags,
-            bounds_min: e.bounds_min,
-            bounds_max: e.bounds_max,
-            ground: e.ground,
-            needs: *needs,
-            ..Default::default()
-        });
-        parts.names.push(String::from_utf8_lossy(&e.name).trim_end_matches('\0').to_string());
+        let (look, kind) = z.look.as_ref().ok_or_else(|| format!("{name} is in the old form, and others aren't"))?;
+        parts.kinds.push(*kind);
+        parts.names.push(String::from_utf8_lossy(&z.entry.name).trim_end_matches('\0').to_string());
         parts.pieces.push(Piece { look: **look, morph: z.morph });
     }
     // Kinds in the order in which a curve through all cells first meets them.

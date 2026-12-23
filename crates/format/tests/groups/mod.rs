@@ -76,6 +76,14 @@ pub fn any(rng: &mut Rng, kind: Kind) -> Group {
             g.ranges = std::array::from_fn(|k| [-(k as f32), k as f32 * 2.5 + 1.0]);
         }
     }
+    // Some hold an extra value as 16-bit floats, which take more bits.
+    if g.ranges[6] != [0.0; 2] && rng.below(3) == 0 {
+        g.ranges[6] = halves(2, 100);
+        for c in g.clusters.iter().filter(|c| c.parts & parts::EXTRA != 0) {
+            let first = c.first_point as usize;
+            g.points[first..first + c.points as usize].iter_mut().for_each(|p| p.extra[2] = rng.below(16284) as u16);
+        }
+    }
     g.slots = (0..3 + rng.below(13)).map(|i| Slot { group: i as u16 * 4000, bank: rng.below(4) as u8 }).collect();
     g.textures = (0..rng.below(4)).map(|i| Worn { texture: i as u16 * 300, mip: 3 }).collect();
     g

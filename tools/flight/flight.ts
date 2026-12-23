@@ -39,8 +39,11 @@ const HELP = `flight: does Engine 2 really hold 120 FPS?
   flight shoot <url> --scenario <name> --at <s,s,...>
                                     pictures at those times of the scenario
       --holes                       in holes mode, and count the magenta
-  flight film <url> --scenario return [--size 3024x1964] [--per-second 30] [--delivery 40]
+  flight film <url> --scenario return [--size 3024x1964] [--per-second 30] [--delivery 2000]
                                     film it in fixed steps, and keep the parts where people look
+      --delivery <MB/s>             let files in so fast (2000), by the engine's clock; 0: as fast as
+                                    the Mac gives them
+      --share                       may film beside one other film that also says --share
   flight film-look <folder> ...     search those parts for things that pop in; needs no browser
       --keep                        keep the raw pictures, some GB
   flight film-floats <new> <old>    pieces that float in one searched film and not in the other
@@ -112,7 +115,7 @@ const { values: v, positionals } = parseArgs({
     headed: { type: "boolean" }, "jake-agreed": { type: "boolean" }, fullscreen: { type: "boolean" }, holes: { type: "boolean" }, overlay: { type: "boolean" },
     "trace-only": { type: "boolean" }, trace: { type: "boolean" }, "no-control": { type: "boolean" }, anyway: { type: "boolean" }, help: { type: "boolean" },
     seconds: { type: "string" }, scenario: { type: "string" }, laps: { type: "string" }, checks: { type: "string" },
-    size: { type: "string" }, at: { type: "string" }, from: { type: "string" }, worst: { type: "string" }, "per-second": { type: "string" }, fault: { type: "string", multiple: true }, moving: { type: "boolean" }, edges: { type: "boolean" }, movie: { type: "boolean" }, whole: { type: "boolean" }, parts: { type: "string" }, against: { type: "string" }, save: { type: "boolean" }, keep: { type: "boolean" }, "jumps-ok": { type: "boolean" }, frames: { type: "string" }, bare: { type: "boolean" }, leaves: { type: "boolean" }, mode: { type: "string" }, times: { type: "string" }, small: { type: "boolean" }, poor: { type: "boolean" }, first: { type: "string" }, busy: { type: "string" }, line: { type: "string" }, slower: { type: "string" }, flight: { type: "string" }, wait: { type: "boolean" }, data: { type: "string" }, server: { type: "string" }, delivery: { type: "string" }, unpack: { type: "string" }, only: { type: "string" }, set: { type: "string" }, most: { type: "string" }, cells: { type: "string" },
+    size: { type: "string" }, at: { type: "string" }, from: { type: "string" }, worst: { type: "string" }, "per-second": { type: "string" }, fault: { type: "string", multiple: true }, moving: { type: "boolean" }, edges: { type: "boolean" }, movie: { type: "boolean" }, whole: { type: "boolean" }, parts: { type: "string" }, against: { type: "string" }, save: { type: "boolean" }, keep: { type: "boolean" }, "jumps-ok": { type: "boolean" }, frames: { type: "string" }, bare: { type: "boolean" }, leaves: { type: "boolean" }, mode: { type: "string" }, times: { type: "string" }, small: { type: "boolean" }, poor: { type: "boolean" }, first: { type: "string" }, busy: { type: "string" }, line: { type: "string" }, slower: { type: "string" }, flight: { type: "string" }, wait: { type: "boolean" }, share: { type: "boolean" }, data: { type: "string" }, server: { type: "string" }, delivery: { type: "string" }, unpack: { type: "string" }, only: { type: "string" }, set: { type: "string" }, most: { type: "string" }, cells: { type: "string" },
   },
 });
 const [command, ...rest] = positionals;
@@ -157,6 +160,10 @@ function scenario() {
 /** What the commands below load only when they need it. test/early.test.ts keeps the list whole. */
 const LATER = ["filmed", "floats", "jumplist", "kinds", "light", "load", "own", "phone", "popfly", "popprove", "prove", "report", "ride", "run", "series", "serve", "shoot", "swaps", "tours", "twin", "weigh"];
 
+/** Files at 2,000 MB/s and unpacked at 300, unless told otherwise. 0: as fast as the Mac gives them, so that a film
+ *  depends on what else the Mac is doing. All films before 24 December 2026 without --delivery were made that way. */
+const filmDelivery = () => (v.delivery === "0" ? null : { wire: (number("delivery", v.delivery) ?? 2000) * 1e6, unpack: (number("unpack", v.unpack) ?? 300) * 1e6 });
+
 async function main(): Promise<number> {
   if (!command || command === "help" || v.help) { console.log(HELP); return 0; }
   if (v["jake-agreed"]) allowWindows();
@@ -167,10 +174,13 @@ async function main(): Promise<number> {
     if (v.scenario) for (const name of v.scenario.split(",")) loadScenario(name);
     // All parts are loaded before the wait: one that is changed meanwhile wouldn't fit those that were loaded at the start.
     await Promise.all(LATER.map((part) => import(`./src/${part}.ts`)));
+    // Only a film whose files are held back by the engine's own clock doesn't care what else the Mac is doing.
+    const shares = !!v.share;
+    if (shares && !(command === "film" && filmDelivery())) throw new Error("--share is only for film, and not with --delivery 0");
     const running = join(OUT, "running");
-    let busy = heldByParent(running) ? null : takeTurn(running);
+    let busy = heldByParent(running) ? null : takeTurn(running, undefined, shares);
     if (busy && v.wait) console.log(`waiting for another flight to end (process ${busy.other})`);
-    while (busy && v.wait) { await new Promise((r) => setTimeout(r, 2000)); busy = takeTurn(running); }
+    while (busy && v.wait) { await new Promise((r) => setTimeout(r, 2000)); busy = takeTurn(running, undefined, shares); }
     if (busy) throw new Error(`another flight is open, and two would spoil each other (process ${busy.other})`);
   }
   if (command === "run" || command === "series") {
@@ -256,8 +266,7 @@ async function main(): Promise<number> {
   }
   if (command === "film") {
     const { Page } = await import("./src/popfly.ts"), { flyFilm, toldHoles } = await import("./src/filmed.ts"), steps = new Steps(), s = scenario();
-    const legs = JSON.parse(readFileSync(join(import.meta.dirname, "scenarios", "legs", `${s.name}.json`), "utf8"));
-    const speed = number("delivery", v.delivery), delivery = speed ? { wire: speed * 1e6, unpack: (number("unpack", v.unpack) ?? 300) * 1e6 } : null;
+    const legs = JSON.parse(readFileSync(join(import.meta.dirname, "scenarios", "legs", `${s.name}.json`), "utf8")), delivery = filmDelivery();
     for (const i of rest.keys()) {
       const page = await Page.open(await address(i), v.size ?? "3024x1964", steps);
       const r = await flyFilm(page, { scenario: s, legs, perSecond: number("per-second", v["per-second"]) ?? 30, seconds: number("seconds", v.seconds), folder: join(folder, String(i + 1)), steps, delivery, frames: number("frames", v.frames) ?? undefined, from: number("from", v.from) ?? undefined, whole: v.whole, only: v.parts?.split(";").map((p) => p.trim()) }).finally(() => page.close());

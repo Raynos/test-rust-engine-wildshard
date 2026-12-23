@@ -45,10 +45,12 @@ repeats what they say.
 | `loading`       | 1        | 0: no loading screen                           |
 | `menu`          | 1        | 0: no main menu. Off by itself for test tools  |
 | `back`          | 0.8      | Pixels of error by which detail returns a second |
-| `view`          | 1        | what is out of view gives way first; 0: all    |
-|                 |          | around gives way together                      |
+| `view`          | 0        | 1: what is out of view gives way first, not    |
+|                 |          | all around together                            |
 | `noclip`        | 1        | 0: the camera can't fly through things. Key N  |
 | `walk`          | 0        | 1 starts on foot. Key F                        |
+| `hero`          | 0        | 1: on foot one sees Rook from behind. Needs    |
+|                 |          | `data/rook.wshero`, loaded after PLAY is open  |
 | `aa`            | 4        | samples a pixel: 1, or 4 for smooth edges      |
 | `plants`        | 1        | how far fields stay full, 0 to 4; 0 hides them |
 | `bloom`         | 0        | 1 adds the glow round bright things            |

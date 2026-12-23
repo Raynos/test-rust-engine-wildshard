@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { deflateSync } from "node:zlib";
-import { compare, decodePng, encodePng, findHoles, findSlits, flatness, type Picture } from "../src/picture.ts";
+import { compare, decodePng, encodePng, findHoles, findSlits, flatness, isBack, type Picture } from "../src/picture.ts";
 
 const picture = (w: number, h: number, at: (x: number, y: number) => [number, number, number]): Picture => {
   const rgba = new Uint8Array(w * h * 4);
@@ -40,6 +40,9 @@ test("one magenta pixel is a hole; pink and purple are not", () => {
   const p = picture(50, 50, (x, y) => (x === 20 && y === 30 ? [255, 0, 255] : x === 5 ? [255, 60, 255] : [200, 0, 255]));
   assert.deepEqual(findHoles(p), { pixels: 1, box: [20, 30, 20, 30] });
   assert.equal(findHoles(wavy).pixels, 0);
+  p.rgba.set([0, 255, 255, 255], (31 * p.width + 21) * 4);
+  assert.deepEqual([findHoles(p).pixels, findHoles(p, isBack)], [1, { pixels: 1, box: [21, 31, 21, 31] }], "what has no colours is counted apart");
+  p.rgba.set([255, 0, 0, 255], (31 * p.width + 21) * 4);
 });
 test("a slit thinner than a pixel is seen by its tint; broad pink things aren't slits", () => {
   const tinted = [151, 33, 164] as const, ground = (x: number) => [60 + x, 70, 50] as const;

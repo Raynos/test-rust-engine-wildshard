@@ -1678,6 +1678,98 @@ fn a_block_that_ends_is_painted_in_place() {
     assert!(seen > 0);
 }
 
+/// The zone's shader reads the light of lamps from each point. One flame among dim corners mustn't cost the dim
+/// ones their light, in any step of detail.
+#[test]
+fn dim_corners_beside_a_flame_keep_their_light() {
+    use ::cook::wspack::{Material, ShaderModule, SurfaceUse};
+    let mut b = PackBuilder::new("flame", [-60.0, -30.0, -60.0, 60.0, 90.0, 60.0]);
+    b.json.shaders.push(ShaderModule {
+        name: "lamps".into(),
+        wgsl: "fn surface_lamps(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface { return Surface(vec3f(0.5), 1.0, p.nrm, 1.0, vec3f(0.0), p.extra.x, 0.0); }".into(),
+        hash: "lamps".into(),
+        nodes: 10,
+        textures: 0,
+        max_offset: 0.0,
+        uses_extra: vec!["lamps".into()],
+        animated: false,
+    });
+    let look = Material {
+        name: "lamps".into(),
+        standard: None,
+        surface: Some(SurfaceUse { shader: 0, params: vec![], textures: vec![] }),
+        ..b.json.materials[0].clone()
+    };
+    b.json.materials.push(look);
+    let (pos, tris, col) = ground(60);
+    let mesh = b.mesh("land", &pos, &tris, &col);
+    let bright = pos.len() / 2;
+    let light: Vec<f32> = pos.iter().enumerate().map(|(i, p)| if i == bright { 1101.0 } else { 0.3 + 0.25 * (p[0] * 0.2).sin() }).collect();
+    b.extra(mesh, "lamps", &light);
+    b.place(mesh, b.json.materials.len() - 1, Kind::Static, &[IDENTITY]);
+    let file = cook_pack(&b.finish(), &Options { rounded: true, ..Default::default() }).expect("cook").file;
+    let (new, _) = ::cook::renew::renew(&file).expect("new form");
+    let made = ::cook::back::back(&new).expect("pages");
+    let told = ::cook::back::same_pages(&file, &made).expect("the same");
+    let steps = ::cook::back::steps(&new).expect("steps");
+    println!("{told}{steps}");
+    let line = told.lines().find(|l| l.contains("extra 1 before a change")).expect("it has lamp light");
+    assert!(line.contains(": 0 of ") && line.contains("the largest is 1101"), "{line}");
+    if let Some(line) = told.lines().find(|l| l.contains("extra 1 at the end of one")) {
+        assert!(line.contains(": 0 of "), "{line}");
+    }
+    // Only the group with the flame pays for it.
+    let line = steps.lines().find(|l| l.contains("extra 1")).expect("steps");
+    assert!(line.contains("; 1 of "), "{line}");
+}
+
+/// The boat of a ride that has one at each gate is in the file once. A boat with another deck is another model.
+#[test]
+fn movers_that_carry_the_same_share_a_model() {
+    let mut b = PackBuilder::new("rides", [-160.0, -30.0, -160.0, 160.0, 90.0, 160.0]);
+    let (pos, tris, col) = ground(40);
+    let land = b.mesh("land", &pos, &tris, &col);
+    b.place(land, 0, Kind::Static, &[IDENTITY]);
+    let (pos, tris, col) = ball(20, |d| d * (4.0 + noise(d * 5.0)));
+    let hull = b.mesh("hull", &pos, &tris, &col);
+    let (pos, tris, col) = ball(12, |d| d * 2.0 + Vec3::Y * 4.0);
+    let deck = b.mesh("deck", &pos, &tris, &col);
+    for k in 0..4 {
+        let at = |x: f32| [x / 8.0, x, 30.0, k as f32 * 30.0 - 45.0, 0.0, 0.0, 0.0, 1.0];
+        let keys = b.floats(&[at(0.0), at(8.0)]);
+        b.json.movers.push(::cook::wspack::Mover {
+            name: format!("boat {k}"),
+            kind: ::cook::wspack::MoverKind::Track,
+            parent: -1,
+            period: 10.0,
+            phase: 0.0,
+            keys,
+            ease: ::cook::wspack::Ease::Linear,
+            spin: None,
+            wave: None,
+        });
+        let turned = [0., 0., 1., 0., 0., 1., 0., 0., -1., 0., 0., 0.];
+        for (part, to) in [(hull, IDENTITY), (deck, if k == 3 { turned } else { IDENTITY })] {
+            let i = b.place(part, 0, Kind::Static, &[to]);
+            b.json.instances[i].mover = Some(k);
+        }
+    }
+    let file = cook_pack(&b.finish(), &Options::default()).expect("cook").file;
+    let shard = format::Shard::parse(&file).expect("file");
+    assert_eq!(shard.tables.models.len(), 3, "the zone, a boat for three movers and one for the fourth");
+    // Each mover still places its own, and the one with the turned deck another model.
+    let pages = shard.decode_all_pages().expect("pages");
+    let mut placed = vec![0; 4];
+    for (p, e) in pages.as_chunks::<{ format::PAGE_SIZE }>().0.iter().zip(shard.tables.pages.iter()) {
+        if e.kind == format::page_kind::INSTANCES {
+            let (runs, _) = format::Page::parse_instances(p).expect("placements");
+            placed[format::Page::header(p).expect("head").mover as usize] = runs[0].model;
+        }
+    }
+    assert!(placed[0] > 0 && placed[1] == placed[0] && placed[2] == placed[0] && placed[3] != placed[0], "{placed:?}");
+    Prover::new(&file).expect("file").run(60, 7).expect("proof");
+}
+
 /// Files of older cooks hold up to 16 pages in a segment. Packed anew they're what this cook
 /// would have written.
 #[test]
@@ -1736,6 +1828,15 @@ fn the_new_form_holds_the_same() {
     assert!(new == renew(&file).expect("again").0, "not the same bytes twice");
     println!("{}", same(&file, &new).expect("the same"));
 
+    // And back to pages, as the loader makes them.
+    use cook::back::{back, same_pages};
+    let made = back(&new).expect("pages from the new form");
+    println!("{}", same_pages(&file, &made).expect("the same pages"));
+    println!("{}", ::cook::prove::Prover::of_made(&made).expect("file").run(60, 3).expect("no crack in those pages"));
+    let [was, is] = [&file, &made].map(|f| ::cook::back::ends_meet(f).expect("light"));
+    println!("before: {was}after: {is}");
+    assert!(is.over[1] <= was.over[1], "light jumps where a group gives way to its coarser form");
+
     let shard = format::Shard::parse(&file).expect("file");
     let finest = ShardParts::of(&shard).expect("parts").pages;
     let which = finest.iter().rposition(|p| p.kind == format::page_kind::GEOMETRY).expect("a page");
@@ -1752,7 +1853,11 @@ fn the_new_form_holds_the_same() {
             format::codec::filter_page(&pages[i * format::PAGE_SIZE..][..format::PAGE_SIZE], &mut raw);
         }
         parts.segments[s].stored = zstd::bulk::compress(&raw, 17).unwrap();
-        same(&parts.write().expect("file"), &new)
+        let changed = parts.write().expect("file");
+        let there = same_pages(&changed, &made);
+        let was = same_pages(&file, &made);
+        assert_eq!(there != was, bits != 0, "byte {byte} of a page: {there:?} and {was:?}");
+        same(&changed, &new)
     };
     changed(0, 0).expect("nothing has changed");
     let e = changed(0, 1).expect_err("a point one step to the side");

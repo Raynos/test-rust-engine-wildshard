@@ -5,6 +5,8 @@
 //! - `source`: a worker that supplies made-up shaders, for tests.
 //! - `loader`: a worker that loads a zone. `world` takes it from there.
 //!
+//! `hero` shows somebody from behind on foot, for who asks for it.
+//!
 //! The modules above those have no browser in them and are tested natively.
 
 pub mod brief;
@@ -47,6 +49,8 @@ mod alloc;
 mod draw;
 #[cfg(target_arch = "wasm32")]
 mod fetcher;
+#[cfg(target_arch = "wasm32")]
+mod hero;
 #[cfg(target_arch = "wasm32")]
 mod kept;
 #[cfg(target_arch = "wasm32")]

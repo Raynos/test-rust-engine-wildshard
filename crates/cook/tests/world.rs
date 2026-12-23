@@ -111,7 +111,12 @@ fn a_world_of_new_zones_comes_in_pieces() {
     for k in 0..2 {
         let zone = format::zone::ZoneFile::read(&new[k]).expect("zone");
         assert_eq!(front.kinds[k].root_hash, zone.front.head.root_hash);
-        assert_eq!(front.kinds[k].needs[..], zone.front.head.needs[..13]);
+        assert_eq!(front.kinds[k].needs, zone.front.head.needs);
+        // The coarsest group, as the streamer finds it in the old file.
+        let real = stream::real::RealZone::read(&old[k]).expect("old zone").info;
+        let top = front.kinds[k].top;
+        assert_eq!((top[3], f32::from_bits(top[5]), top[6] >> 24), (real.top.group, real.top.error, 1));
+        assert_eq!(front.kinds[k].shader_groups, real.shader_groups as u32);
         let e = front.entries().unwrap().get(front.kinds[k].piece as usize).expect("piece");
         let stored = &file[e.offset as usize..][..e.len as usize];
         let piece = front.piece(k, stored, &mut u).expect("piece");

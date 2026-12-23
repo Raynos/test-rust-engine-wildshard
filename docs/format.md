@@ -585,7 +585,7 @@ itself, with `Front::unpack`. There is no `.tables` beside the file.
 | 5 | `TABL` | all tables that drawing needs |
 | 6 | `GRUP` 5 to 0 | records of the fine steps |
 | 7 | `PACK` 5 to 0, tiles, solid pages | where those packs lie |
-| 8 | `MORE`, `FELD` | what only the game needs; fields of plants |
+| 8 | `PAGE`, `MORE`, `FELD` | how pages are made (below); what only the game needs; fields of plants |
 | 9 | `DATA` 5 to 0, tiles, solid pages | those packs |
 
 So parts 1 to 4 are one range: the whole zone from afar. A part whose tag a reader doesn't know is
@@ -666,6 +666,45 @@ early; they wait for their parents, so the picture is coarser there and never op
 
 `FINEST` in the flags says that some clusters have nothing finer, so they show at any distance.
 
+### Pages for a renderer that has no packs yet
+
+Until the renderer draws packs, the loader makes today's pages of 16 KiB from them, with
+[today.rs](../crates/format/src/zone/today.rs). `Today::open` returns a front that `Shard::parse_front`
+reads, with the same numbers of groups and pages as the shard that the zone file was made from.
+`Today::needs` says which packs a page wants, and `Today::page` makes it. A page needs its own group
+and those that it turns into, each with its near part.
+
+What packs don't say is in the part `PAGE`:
+
+- **For each page that isn't a near page, 10 bytes:** how many groups start on it (0: it goes on with
+  the group before), clusters, points, triangles, space, and whether it has a near page.
+- **For each group its ball**, 4 x f32, the high halves of all numbers first.
+- **For each material** the baked colour as a multiple of the author's, 4 x f16, the last its glow.
+  It stands in where a file leaves the baked colour out.
+
+The pages show the same as the old ones, with these differences. All are in the rounding:
+
+- **Places, triangles, both ends of every change, placements, tiles and solid shapes** are the same.
+- **Normals, light and colours** are off by no more than the coarser steps of a pack: 1.9 degrees,
+  4 and 2 of 255.
+- **From step 4 on** a shape seen from afar has its finished light instead of colour, normal, sun and
+  sky. On the page it is a cluster without light of its own (`UNLIT`), or, if it can come close, one
+  whose colour is worked out so that the renderer arrives at the same light.
+- **At the end of a change** a point looks as the coarser shape does there. In old files a metal loses
+  its shine only after the change, with a jump.
+- **Where a page would be too full**, its clusters write their texture places in one common frame, and points
+  become one that lie in one place and look the same: at most 2 degrees apart, 8 of 255 in light and in
+  colour, 2% in a value that a shader reads. If that isn't enough, the cook spreads the page's clusters over
+  two pages. So a zone file can have a few pages more than the shard that it was made from.
+
+`cook back <zone file> <shard> [old shard]` writes the whole shard that a loader would make, and
+compares it with the old one. It also measures how far the light jumps where a group gives way to its
+coarser form. `cook check-made` runs the crack proof on such a shard. Places have to be the same to the
+bit there; colour, sun and sky needn't be, since the same light may come in other shares of them.
+
+`cook renew --near-first` leaves the baked colour out of steps 0 to 2 where the author gave one. Only a
+renderer that never draws such a page without its near page may take such a file. None does so far.
+
 ### Numbers of a point
 
 Which parts a cluster has is in its `parts`:
@@ -679,11 +718,13 @@ Which parts a cluster has is in its `parts`:
 | 4 | baked colour, glow | 4 x 6, square roots | live |
 | 5 | finished light, share of ground | 4 x 6 | 3 up |
 | 6 | author's colour | 4 x 8, square roots over a range | live |
-| 7 | extra values | 4 x 10 over a range | live |
+| 7 | extra values | 4 x 10 over a range, 4 x 16 at most | live |
 
 - **Live** parts are in steps 0 to 3. From step 4 on (half a metre) they are in the near part, and
   only for clusters that can be seen from within 240 m. So step 3 has both, and the picture can
   go from one to the other.
+- **A cluster that is only seen from further away** than that names the baked look as its material, since
+  what its own look needs isn't in the file.
 - **What stands more than once has no finished light**, since each copy has light of its own. Its
   normal, light and baked colour stay in the base at every step.
 - **Without an author's colour** the baked one is meant. Extra values that aren't there are 0.
@@ -692,6 +733,13 @@ Which parts a cluster has is in its `parts`:
   eye. A lamp that pulses counts with its mean.
 - **Ranges** belong to the group: lowest and highest of each of the 8 values. Whole numbers stay
   whole.
+- **Where even steps would lose small extra values beside large ones**, such as a lamp's light beside a
+  flame, that value's range in that group is `[shift, -1 - base]`: the second number is below the first.
+  Its numbers are then 16-bit floats in the order of their size: 32,768 + the float's lower 15 bits, or
+  minus them for a negative one. `shift` low bits are left out (0 to 6), and `base` is taken off. The cook
+  does so where an even step would move any value by more than 1% of itself and more than 0.002, and
+  takes the largest shift that keeps every value within that and no worse than even steps.
+  `group::extra` reads both kinds.
 
 **Places** are whole numbers of 2^`unit` m from the middle of the model, one unit a cluster. A
 point that must stay as fine as a neighbour has it carries up to 16 more bits (`fine`). The cook
@@ -765,7 +813,7 @@ parts. All numbers of one part lie side by side.
 - **Head of a part**, kind 0: 4 widths of 5 bits from bit 2 on, then the lowest values as 16-bit
   halves (u, v: two whole words). Each point has its differences from them.
 - **Kind 1:** width of an index 5 bits, number of entries 7, then the entries, packed. Each point
-  has an index. The writer takes the shorter kind.
+  has an index. The writer takes the shorter kind, but extra values over 1,023 are always kind 0.
 - The step of u and v is a word of its own behind their head.
 - **Near run:** the same head, then one word a cluster: where its words start 16, words of heads
   16, 0 for none. The first of those words has its parts and points.
@@ -773,7 +821,7 @@ parts. All numbers of one part lie side by side.
 ## 13. World files: the new form
 
 > Since 2026-12-22. `cook world` writes it when the layout says `"new_form": true`, and then refuses
-> zones in the old form. Same magic, version 2. The code is
+> zones in the old form. Same magic, version 3 (2 had a shorter `Kind`). The code is
 > [worldfile.rs](../crates/format/src/worldfile.rs).
 
 ```text
@@ -784,8 +832,10 @@ parts. All numbers of one part lie side by side.
 ```
 
 **The front** is what a page needs at the start, in one range: `WorldFront::read` checks and opens
-it. Its records are those of section 7, but for `Kind`: the zone's root hash, length, bounds, and
-the first 13 of its `needs`, so that a page knows before it fetches a zone whether it has room.
+it. Its records are those of section 7, but for `Kind`, 192 bytes: the zone's root hash, length and
+bounds, all 16 of its `needs`, its coarsest group as the streamer knows it (`top`), and how many
+shader groups, pages of models and movers it has. So a page knows before it fetches a zone whether it
+has room, and the streamer can plan with zones whose files nobody has opened.
 
 **A piece** stands in for a zone without a seat: its far shape, first space and ground picture
 (`Look`, the same as in the zone file), and what each far point becomes in the block of 3 x 3
