@@ -695,7 +695,7 @@
     let bytes = 0;
     for (const name of SHELVES) {
       const folder = await top.getDirectoryHandle(name).catch(() => null);
-      if (folder) for await (const file of folder.values()) if (file.kind === "file") bytes += (await file.getFile()).size;
+      if (folder) for await (const file of folder.values()) if (file.kind === "file") bytes += await file.getFile().then((f) => f.size, () => 0); // the engine may remove one meanwhile
     }
     return bytes;
   }
