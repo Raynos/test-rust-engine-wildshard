@@ -521,7 +521,7 @@ impl World {
             if let Some(&place) = self.place_at.get(&[at.cell[0] + x, at.cell[1] + z]) {
                 *near = (
                     x.abs() + z.abs(),
-                    self.layout.places[place as usize].kind as u32,
+                    self.layout.places[place as usize].kind,
                 );
             }
         }
