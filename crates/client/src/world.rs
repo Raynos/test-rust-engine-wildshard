@@ -25,7 +25,9 @@ use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::{JsFuture, spawn_local};
 use web_sys::{MessageChannel, MessageEvent, MessagePort, Worker};
 
-use stream::meta::{ChildRef, MAX_TEX, Placement, Record, TexRef, WorldSource, ZoneInfo};
+use stream::meta::{
+    ChildRef, MAX_PARENTS, MAX_TEX, Placement, Record, TexRef, WorldSource, ZoneInfo,
+};
 use stream::seats::{FILE, Needs, PLANTS, SHADERS};
 use stream::{Brain, Config, Costs, DrawEntry, FrameInput};
 
@@ -43,7 +45,7 @@ use crate::rooms::{Room, Rooms, Rows};
 use crate::skies::{Skies, shares_of_light};
 use crate::spawn_worker;
 use crate::steps::group_name;
-use crate::zone::{Facts, Job, MOST_KIDS, PAGES_AT, SKY, TEXTURES_AT, kid_from};
+use crate::zone::{COARSER_AT, Facts, Job, MOST_KIDS, PAGES_AT, SKY, TEXTURES_AT, kid_from};
 
 /// Where a page's header says what it is for.
 /// Its use, and then for a model's page its part.
@@ -314,6 +316,9 @@ pub struct World {
     page_part: Vec<u32>,
     /// `Params::detail`.
     detail: f32,
+    /// `Params::back` and `Params::view`.
+    back: f32,
+    view: bool,
     grades: Grades,
     /// How far away each table's nearest zone is, in cells, squared.
     grades_far: Vec<u32>,
@@ -496,7 +501,7 @@ impl World {
             zones_of[p.kind as usize].push(i as u32);
         }
         let shapes = shape_slots(&layout, kinds.len());
-        let brain = new_brain(&source, r, shapes, p.detail)?;
+        let brain = new_brain(&source, r, shapes, p.detail, (p.back, p.view))?;
         let entries = brain.entries().len();
         let here = layout.places.iter().position(|p| p.cell == [0, 0]);
         let mut world = World {
@@ -536,6 +541,8 @@ impl World {
             stuck_for: 0.0,
             idle_for: 0.0,
             detail: p.detail,
+            back: p.back,
+            view: p.view,
             page_part: vec![NO_PART; brain.cfg.page_slots as usize],
             grades: Grades::default(),
             grades_far: Vec::new(),
@@ -585,7 +592,7 @@ impl World {
         self.inbox.borrow_mut().clear();
         self.solid_inbox.borrow_mut().clear();
         let shapes = shape_slots(&self.layout, self.kinds.len());
-        self.brain = new_brain(&self.source, r, shapes, self.detail)?;
+        self.brain = new_brain(&self.source, r, shapes, self.detail, (self.back, self.view))?;
         self.most_rows = r.pools.sizes.rows();
         self.tables = Tables::new(&r.pools.sizes, plant_slots(r));
         for k in &mut self.kinds {
@@ -1336,12 +1343,19 @@ impl World {
                     tiles,
                 };
             }
+            let mut ups = [ChildRef::default(); MAX_PARENTS];
+            let coarser = (head[2] as usize).min(MAX_PARENTS);
+            let words = head[COARSER_AT / 4..].as_chunks::<8>().0;
+            for (up, words) in ups[..coarser].iter_mut().zip(words) {
+                *up = kid_from(words);
+            }
             self.held[place] = Some((a.ticket, bytes));
             let record = Record {
                 kids: &kids[..count],
                 tex: &tex[..blocks],
             };
-            self.brain.arrived(a.ticket, Some(record));
+            self.brain
+                .arrived_with(a.ticket, Some(record), &ups[..coarser]);
         }
     }
 
@@ -1588,7 +1602,13 @@ fn set_picture(brain: &mut Brain, (width, height): (u32, u32), most: f32) {
 }
 
 /// `shapes`: pages that never leave. They get the last slots.
-fn new_brain(source: &Source, r: &Renderer, shapes: u32, detail: f32) -> Result<Brain, String> {
+fn new_brain(
+    source: &Source,
+    r: &Renderer,
+    shapes: u32,
+    detail: f32,
+    (back, view): (f32, bool),
+) -> Result<Brain, String> {
     let sizes = r.pools.sizes;
     let page_slots = sizes.pages.saturating_sub(shapes);
     let part = |n: u32| (n as f32 * 0.85) as u32;
@@ -1599,6 +1619,8 @@ fn new_brain(source: &Source, r: &Renderer, shapes: u32, detail: f32) -> Result<
         tile_slots: sizes.tiles,
         tile_limit: part(sizes.tiles),
         limit_px: usual.limit_px / detail,
+        back_px_per_s: back,
+        view_first: view,
         // Nine tenths of the card's own lists. When they are full all the same, they leave out the
         // farthest things by themselves.
         view_tris: 0.9 * 96.0 * sizes.placed as f32,

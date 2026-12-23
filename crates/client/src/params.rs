@@ -61,6 +61,11 @@ pub struct Params {
     /// The share of its full distance out to which every step of detail is shown, land, copies
     /// and plants alike.
     pub detail: f32,
+    /// Pixels of error by which detail comes back in a second where there is room. 0: slowly, and only
+    /// in flight. `Config::back_px_per_s`.
+    pub back: f32,
+    /// When the pages are full, what lies outside the view gives way first. `Config::view_first`.
+    pub view: bool,
     /// Leave out what near ground and buildings hide.
     pub hiding: bool,
     /// The card times its passes, once all is loaded. Some Macs lose the card by that.
@@ -112,6 +117,8 @@ impl Default for Params {
             aa: 4,
             plants: 1.0,
             detail: 1.0,
+            back: 0.0,
+            view: false,
             hiding: true,
             clock: false,
             ms: 6.0,
@@ -212,6 +219,8 @@ impl Params {
             "aa" if matches!(value, "1" | "4") => self.aa = value.parse().ok()?,
             "plants" => self.plants = between(value, 0.0, 4.0)?,
             "detail" => self.detail = between(value, 0.25, 2.0)?,
+            "back" => self.back = between(value, 0.0, 4.0)?,
+            "view" => self.view = on()?,
             "hiding" => self.hiding = on()?,
             "clock" => self.clock = on()?,
             "ms" => self.ms = between(value, 0.0, 100.0)?,

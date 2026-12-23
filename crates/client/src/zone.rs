@@ -19,19 +19,21 @@ use format::{
 };
 use gpu::rows::{LampRow, MaterialRow, ModelRow, PageUse, PartRow, PlacedRow, SKIP};
 use gpu::wgsl::{self, GROUP_SIZE, Variant, ZoneShader};
-use stream::meta::MAX_TEX;
+use stream::meta::{MAX_PARENTS, MAX_TEX};
 use stream::{ChildRef, ZoneInfo};
 
 use crate::links::Links;
 use crate::plants::{self, Tile};
+use crate::ups::Ups;
 
 /// Stands in for `Variant::bits` for a sky.
 pub const SKY: u32 = 8;
-/// An answer starts with how many finer groups and texture blocks there are, and room for the
-/// most there can be; then come the pages.
+/// An answer starts with how many finer groups, texture blocks and coarser groups there are, and
+/// room for the most there can be; then come the pages.
 pub const MOST_KIDS: usize = 32;
 pub const TEXTURES_AT: usize = 16 + MOST_KIDS * 32;
-pub const PAGES_AT: usize = TEXTURES_AT + MAX_TEX * 12;
+pub const COARSER_AT: usize = TEXTURES_AT + MAX_TEX * 12;
+pub const PAGES_AT: usize = COARSER_AT + MAX_PARENTS * 32;
 const TILE: usize = gpu::rows::TILE_BYTES as usize;
 /// Unpacked segments of a zone kept in case a neighbour is asked for next: up to 4 MiB.
 const KEPT_SEGMENTS: usize = 16;
@@ -319,6 +321,7 @@ pub struct Zone {
     /// A segment as the file has it.
     stored: Vec<u8>,
     links: Links,
+    ups: Ups,
     limits: PageLimits,
     /// By group number: the first of its parts, or `NONE` for the zone's own shape.
     first_part: Vec<u32>,
@@ -358,6 +361,7 @@ impl Zone {
                 Links::of(file, &Shard::parse(file).map_err(|e| e.to_string())?)?
             }
         };
+        let ups = Ups::of(&links, groups);
         let mut errors = vec![f32::INFINITY; groups as usize];
         let top = kid_from(&links.top);
         errors[top.group as usize] = top.error;
@@ -407,6 +411,7 @@ impl Zone {
             body,
             stored: Vec::new(),
             links,
+            ups,
             limits,
             first_part,
             decoder: Decoder::new(),
@@ -434,6 +439,11 @@ impl Zone {
         for (i, t) in tex.iter().enumerate() {
             let at = TEXTURES_AT / 4 + i * 3;
             out[at..at + 3].copy_from_slice(t);
+        }
+        for (i, up) in self.ups.of_group(&self.links, group).enumerate() {
+            let at = COARSER_AT / 4 + i * 8;
+            out[at..at + 8].copy_from_slice(up);
+            out[2] = i as u32 + 1;
         }
         for part in 0..g.page_count as u32 {
             let number = g.first_page + part;
@@ -1166,9 +1176,15 @@ mod tests {
                 .unwrap_or_else(|e| panic!("job {}: {}", job.kind, e.emit_to_string(code)));
         }
         let groups = zone.shard.tables.groups.len() as u32;
+        let real = stream::real::RealZone::read(&file).unwrap();
         for g in 0..groups {
             let answer = zone.answer(g).unwrap_or_else(|e| panic!("group {g}: {e}"));
             assert!(answer.len() > PAGES_AT);
+            let head: Vec<u32> = self::words(&answer[..PAGES_AT]);
+            let coarser = &head[COARSER_AT / 4..].as_chunks::<8>().0[..head[2] as usize];
+            let mut same: Vec<[u32; 8]> = real.ups(g).iter().map(kid_words).collect();
+            same.sort_unstable_by_key(|k| k[3]);
+            assert_eq!(coarser, same, "the coarser groups of {g}");
             let shard = &zone.shard;
             let group = shard.tables.groups.get(g).unwrap();
             let pages = &shard.tables.pages;
