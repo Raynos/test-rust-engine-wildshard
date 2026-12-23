@@ -50,6 +50,7 @@ struct Lists { rows: array<atomic<u32>, 256>, seen: atomic<u32>, lost: atomic<u3
 const NO_SLOT = 0xffffu;
 const BAKED = 0xffffu;
 const DOUBLE_SIDED = 1u;
+const SEE_THROUGH = 48u;   // blended or added
 const THREADS = 64u;
 // The second word of `ws_use`, which the loader writes into every page's header.
 const USE_SHAPE = 0u;    // part of the zone's own shape

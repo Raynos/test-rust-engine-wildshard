@@ -131,6 +131,9 @@ pub struct Renderer {
     targets: Targets,
     timers: Timers,
     lists: Vec<DrawList>,
+    /// Lists from here on are drawn in this order: see `set_order`.
+    in_order_from: usize,
+    order: Vec<u32>,
     /// The shaders of the skies in `View::skies`.
     skies: [Option<Handle>; SKIES],
     /// Pages in the cut, or 0 while somebody else has placed the clusters.
@@ -299,6 +302,8 @@ impl Renderer {
             targets,
             timers,
             lists: Vec::with_capacity(sizes.draw_lists as usize),
+            in_order_from: usize::MAX,
+            order: Vec::with_capacity(sizes.draw_lists as usize),
             skies: [None; SKIES],
             entries: 0,
             first_copy: 0,
@@ -398,6 +403,14 @@ impl Renderer {
         self.lists.clear();
         self.lists.extend_from_slice(lists);
         Ok(())
+    }
+
+    /// Lists from `from` on are drawn in this order, and after all others. Those that aren't named aren't
+    /// drawn.
+    pub fn set_order(&mut self, from: u32, order: impl Iterator<Item = u32>) {
+        self.in_order_from = from as usize;
+        self.order.clear();
+        self.order.extend(order);
     }
 
     /// Gives a list to another shader. It must not change from solid to see-through.
@@ -792,7 +805,9 @@ impl Renderer {
             }
         };
         let mut sky_done = false;
-        for (i, l) in self.lists.iter().enumerate() {
+        let free = 0..self.lists.len().min(self.in_order_from);
+        for i in free.chain(self.order.iter().map(|&i| i as usize)) {
+            let l = &self.lists[i];
             if matches!(l.variant.alpha, Alpha::Blend | Alpha::Add) && !sky_done {
                 draw_skies();
                 sky_done = true;

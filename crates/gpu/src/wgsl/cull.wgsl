@@ -74,8 +74,12 @@ fn cull(@builtin(global_invocation_id) id: vec3u) {
                                dot(cross(inst.r0.xyz, inst.r1.xyz), c.cone.xyz)));
     if (dot(at, axis) >= c.cone.w * length(at) + radius) { return; }
   }
-  // Past the blend its own shader would do nothing, so the cheap baked one draws it.
-  if (placed.bits == FROM_TABLE && !baked && length(at) - radius > ws_frame.blend.y) {
+  // Past the blend its own shader would do nothing, so the cheap baked one draws it. But what one sees
+  // through is drawn in the order of the lists, and a sheet must not be on one with half of its clusters
+  // and on another with the rest. So there the whole zone changes, once it is no neighbour any more.
+  let beside = all(abs(inst.cell - ws_frame.cam_cell.xy) <= vec2i(1));
+  if (placed.bits == FROM_TABLE && !baked && length(at) - radius > ws_frame.blend.y
+      && !(beside && (c.flags & SEE_THROUGH) != 0u)) {
     bits = (bits & ~0x3ff0u) | (ws_baked_list(c.flags) << 4u);
   }
 

@@ -17,8 +17,11 @@ const PICTURES_AT: u32 = BUDGETS[TABLES][needs::TEX_WORDS] / 2 * ROWS_FOR_TWO;
 /// The picture's tiles and its row: see `ws_ground`.
 const PICTURE_TILES: u32 = 6;
 const PICTURE_WORDS: u32 = PICTURE_TILES + 4;
-/// Draw lists for zones' own shaders, as many for solid things as for those one can see through.
-const OWN_LISTS: u32 = BUDGETS[SHADERS][0];
+/// Draw lists for zones' own shaders: for solid things, and for see-through materials. Of those nearly
+/// each has its own.
+const OWN_LISTS: [u32; 2] = [BUDGETS[SHADERS][0], 160];
+/// The first of the lists for see-through materials. The baked ones stand before all own ones of their sort.
+const FIRST_THROUGH: u32 = 8 + OWN_LISTS[0];
 /// Blocks of field maps that go to the card in one frame: 2 MB.
 const BLOCKS_A_FRAME: usize = 32;
 /// With more zones to write than this, all are written at once.
@@ -134,7 +137,7 @@ impl Tables {
         // The solid baked lists come first, then as many of the zones' own as may be, and then the same
         // for what one sees through.
         let mut baked = [0; 8];
-        let mut next = [0, 4 + OWN_LISTS];
+        let mut next = [0, 4 + OWN_LISTS[0]];
         for bits in 0..8 {
             let next = &mut next[!solid(Variant::from_bits(bits)) as usize];
             baked[bits as usize] = *next;
@@ -187,7 +190,7 @@ impl Tables {
                 [needs::MODEL_ROWS, needs::PART_SHAPES].map(|n| rows(BUDGETS[MODELS][n])),
             ),
             blocks: (0..blocks).rev().collect(),
-            lists: next.map(|first| (first..first + OWN_LISTS).rev().collect()),
+            lists: [0, 1].map(|i| (next[i]..next[i] + OWN_LISTS[i]).rev().collect()),
             baked,
             filling: maps::Waits::new(SEATS[PLANTS] as usize),
             quiet: 0,
@@ -218,7 +221,8 @@ impl Tables {
                 variant: own,
                 idle: true,
             };
-            lists.extend(std::iter::repeat_n(own, OWN_LISTS as usize));
+            let own_lists = OWN_LISTS[see_through as usize];
+            lists.extend(std::iter::repeat_n(own, own_lists as usize));
         }
         lists
     }
@@ -463,20 +467,36 @@ impl World {
 
     fn open_shaders(&mut self, r: &mut Renderer, n: usize) -> Option<()> {
         let k = &mut self.kinds[n];
-        let of = |j: &&Job| j.kind != SKY;
-        let through = |j: &Job| !solid(Variant::from_bits(j.kind as u8)) as usize;
+        let through = |kind: u32| !solid(Variant::from_bits(kind as u8)) as usize;
         let mut count = [0; 2];
-        k.facts
-            .jobs
-            .iter()
-            .filter(of)
-            .for_each(|j| count[through(j)] += 1);
-        if (0..2).any(|i| self.tables.lists[i].len() < count[i]) {
+        let own = k.facts.jobs.iter().filter(|j| j.kind != SKY);
+        own.for_each(|j| count[through(j.kind)] += 1);
+        let lists = &mut self.tables.lists;
+        if (0..2).any(|i| lists[i].len() < count[i]) {
             return None;
         }
         k.request(r, self.own_shaders, |kind| kind != SKY);
-        for (i, job) in k.facts.jobs.iter().enumerate().filter(|j| j.1.kind != SKY) {
-            k.lists[i] = self.tables.lists[through(job)].pop()?;
+        // The lowest numbers come first, so that they follow the order of the file.
+        lists[1].sort_unstable_by(|a, b| b.cmp(a));
+        let sheets = k.facts.looks.iter().enumerate();
+        let sheets = sheets.filter(|(_, l)| through(l.variant) == 1);
+        // When there are too few for that, those with one shader share a list.
+        let each = sheets.clone().count() <= lists[1].len();
+        for (i, look) in sheets.filter(|_| each) {
+            k.through[i] = lists[1].pop()?;
+            let job = k.jobs.get(look.job as usize);
+            let list = DrawList {
+                group: job.copied().filter(|&h| h != Handle::NONE),
+                variant: Variant::from_bits(look.variant as u8),
+                idle: false,
+            };
+            r.set_list(k.through[i], list);
+        }
+        for (i, job) in k.facts.jobs.iter().enumerate() {
+            if job.kind == SKY || each && through(job.kind) == 1 {
+                continue;
+            }
+            k.lists[i] = lists[through(job.kind)].pop()?;
             let list = DrawList {
                 group: Some(k.jobs[i]).filter(|&h| h != Handle::NONE),
                 variant: Variant::from_bits(job.kind as u8),
@@ -487,6 +507,40 @@ impl World {
         k.at.shaders = true;
         k.write_bits(r, &self.tables.baked);
         Some(())
+    }
+
+    /// What one sees through is drawn zone by zone, the farthest first: a line of sight that leaves the
+    /// camera's zone only ever gets to zones that are more steps away. So the order changes only when the
+    /// camera crosses a border, and from there nobody sees both sides at once. Within a zone it is
+    /// the order of materials in its file.
+    pub(super) fn order_lists(&self, r: &mut Renderer) {
+        let Some(at) = self.last_at else { return };
+        let mut near = [(0, NONE); 9];
+        for (i, near) in near.iter_mut().enumerate() {
+            let [x, z] = [i as i32 % 3 - 1, i as i32 / 3 - 1];
+            if let Some(&place) = self.place_at.get(&[at.cell[0] + x, at.cell[1] + z]) {
+                *near = (
+                    x.abs() + z.abs(),
+                    self.layout.places[place as usize].kind as u32,
+                );
+            }
+        }
+        near.sort_unstable();
+        // A kind that stands here more than once goes by its nearest zone.
+        let steps = |kind: u32| near.iter().find(|n| n.1 == kind).map_or(3, |n| n.0);
+        let sits = &self.tables.sits[SHADERS];
+        let lists = (0..4).rev().flat_map(|far| {
+            let kinds = sits.iter().filter(move |&&k| steps(k) == far);
+            kinds.flat_map(|&k| {
+                let k = &self.kinds[k as usize];
+                let sheets = k
+                    .through
+                    .iter()
+                    .chain(k.lists.iter().filter(|&&l| l >= FIRST_THROUGH));
+                sheets.copied().filter(|&l| l != NONE)
+            })
+        });
+        r.set_order(FIRST_THROUGH, lists);
     }
 
     /// Nothing is drawn from this seat any more, from this frame on.
@@ -543,6 +597,18 @@ impl World {
                         },
                     );
                     self.tables.lists[!solid(variant) as usize].push(list);
+                }
+                for (list, look) in k.through.iter_mut().zip(&k.facts.looks) {
+                    let list = std::mem::replace(list, NONE);
+                    if list != NONE {
+                        let list_of_none = DrawList {
+                            group: None,
+                            variant: Variant::from_bits(look.variant as u8),
+                            idle: true,
+                        };
+                        r.set_list(list, list_of_none);
+                        self.tables.lists[1].push(list);
+                    }
                 }
                 self.forget_shaders(r, n, false);
             }
@@ -677,16 +743,19 @@ impl Kind {
         let Some(tables) = self.at.tables else {
             return;
         };
-        let own = |job: u32| {
-            self.lists
-                .get(job as usize)
-                .filter(|&&l| self.at.shaders && l != NONE)
+        let own = |list: Option<&u32>| {
+            let list = list.copied().filter(|&l| l != NONE);
+            list.filter(|_| self.at.shaders)
         };
         let bits = self
             .facts
             .looks
             .iter()
-            .map(|l| l.bits | own(l.job).unwrap_or(&baked[l.variant as usize & 7]) << 4);
+            .zip(&self.through)
+            .map(|(l, sheet)| {
+                let list = own(Some(sheet)).or_else(|| own(self.lists.get(l.job as usize)));
+                l.bits | list.unwrap_or(baked[l.variant as usize & 7]) << 4
+            });
         r.pools
             .write_material_bits(tables.materials, &bits.collect::<Vec<_>>());
     }
@@ -784,7 +853,7 @@ const fn rows_fit() -> bool {
         && BUDGETS[FILE][needs::SPACES] / 2 * ROWS_FOR_TWO + 2 <= sizes.spaces
         && BUDGETS[MODELS][needs::MODEL_ROWS] / 2 * ROWS_FOR_TWO <= sizes.models
         && BUDGETS[MODELS][needs::PART_SHAPES] / 2 * ROWS_FOR_TWO <= sizes.part_shapes
-        && 8 + 2 * OWN_LISTS + 2 <= sizes.draw_lists
+        && 8 + OWN_LISTS[0] + OWN_LISTS[1] + 2 <= sizes.draw_lists
         && FIELD_BLOCK_ROWS / ROWS_FOR_TWO * 2 >= BUDGETS[PLANTS][needs::MAP_BLOCKS]
 }
 
