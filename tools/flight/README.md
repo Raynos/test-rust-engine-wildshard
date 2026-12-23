@@ -221,7 +221,7 @@ and land fell to 14% where the rides had 42 to 60%. The end of each part is also
 taken without the zones' own shapes and without copies, to tell which of them a pop lies in. `return-line` is short, for
 files that come slowly. `return` only flies forwards; `away` flies backwards from the same pines, with the same view; `forest` looks down on Pine Hollow from 60 m, at 10 and at 50 m/s. `nalati` goes from the start in the village over the
 border to Nalati. `trees-leave` (`--size 1476x830`) flies backwards from Pine Hollow's trees, 250 to 1,250 m, and from
-Driftwood's palms, 900 to 3,000 m, to show at what distance trees go. `look-around` stands where four heavy zones meet, at two corners of the ten-zone world, and turns: a circle at 30 degrees a second and back, then 20 degrees to and fro within a second. Give it `--delivery 2000 --unpack 300`, or what was given away is back at once.
+Driftwood's palms, 900 to 3,000 m, to show at what distance trees go. `look-around` stands where four heavy zones meet, at two corners of the ten-zone world, and turns: a circle at 30 degrees a second and back, then 20 degrees to and fro within a second. `half-turn` turns round at once at three such corners and then stands still. Give both `--delivery 2000 --unpack 300`, or what was given away is back at once.
 A film also looks for holes, and says "no hole" only if one made on purpose showed up.
 It also names slits and pinholes thinner than a pixel, which only tint the picture; the page shows them as fine lines or dots.
 `film-look` also counts pieces that float: small dark islands in front of the sky that touch nothing and stay longer

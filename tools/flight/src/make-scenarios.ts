@@ -330,6 +330,23 @@ lines("road-200", "Along a road at 200 m/s, 8 m up: late files show here first."
   writeFileSync(join(import.meta.dirname, "..", "scenarios", "legs", "look-around.json"), JSON.stringify(legs));
 }
 
+// Half a turn within a quarter of a second, at three such corners, and then nothing moves: what still looks coarse, and
+// for how long. The way it turns to is the one with the heavy zones; the last picture shows how it should be.
+{
+  const legs: { name: string; from: number; to: number; rest?: boolean; look?: boolean }[] = [], points: Point[] = [], to = Math.PI / 4;
+  let t = 0;
+  for (const [name, x, z] of [["20,-25", 20, -25], ["-11,-8", -11, -8], ["34,35", 34, 35]] as const) {
+    const go = (what: string, seconds: number, yaw: (at: number) => number, kind: { rest?: boolean; look?: boolean } = {}) => {
+      for (let i = points.length && points.at(-1)![0] === t ? 1 : 0; i <= seconds * 20; i++) points.push([+(t + i / 20).toFixed(4), cell(x) + 281, 2, cell(z) + 281, yaw(i / 20), 0]);
+      legs.push({ name: `${name}, ${what}`, from: t, to: +(t + seconds).toFixed(4), ...kind }); t = +(t + seconds).toFixed(4);
+    };
+    go("wait", 20, () => to + Math.PI, { rest: true }); go("half turn", 3.75, (s) => to + Math.PI * Math.max(0, 1 - s / 0.25), { look: true }); go("on", 0.5, () => to);
+    t = +(t + 0.1).toFixed(4);
+  }
+  lines("half-turn", "Half a turn in a quarter of a second at three corners of heavy zones, and then three and a half seconds of standing still.", ...points);
+  writeFileSync(join(import.meta.dirname, "..", "scenarios", "legs", "half-turn.json"), JSON.stringify(legs));
+}
+
 // The standing list of jumps: past every zone of the ten-zone world (seed 81), two at a time, one on each side of the
 // road. Each stretch begins low and fast, so that detail has just given way and comes back while it is filmed.
 {
