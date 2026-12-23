@@ -19,6 +19,17 @@ impl Who {
     }
 }
 
+/// Whom one wants to be on foot.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Choice {
+    /// Nobody: one sees with one's own eyes.
+    Nobody,
+    Always(Who),
+    /// The spirit on the roads, and in each zone its hero.
+    #[default]
+    Zones,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
     /// Only the moving picture.

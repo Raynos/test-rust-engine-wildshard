@@ -30,6 +30,7 @@ pub mod mover;
 pub mod needs;
 pub mod openings;
 pub mod order;
+pub mod others;
 pub mod packed;
 pub mod params;
 pub mod pieces;
