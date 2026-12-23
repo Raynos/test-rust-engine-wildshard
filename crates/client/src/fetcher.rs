@@ -15,7 +15,7 @@ use web_sys::{
 };
 
 use crate::kept::{FRONT, Keeper};
-use crate::order::{Cutter, Fetch, Line, Piece};
+use crate::order::{Cutter, Fetch, Line, Piece, cell_of};
 use crate::steps::{Steps, Watch, let_go, part_in};
 use crate::tally::{Limit, Tally, Why};
 
@@ -541,7 +541,7 @@ impl Fetcher {
             let (eye, speed) = self.eye.get();
             let anew = |old: [f32; 3]| {
                 let moved = (0..3).map(|k| (old[k] - eye[k]).powi(2)).sum::<f32>();
-                moved > MOVED * MOVED
+                moved > MOVED * MOVED || cell_of(&old) != cell_of(&eye)
             };
             if self.aimed.get().is_none_or(anew) {
                 self.aimed.set(Some(eye));

@@ -147,8 +147,9 @@ Up to four workers load the zones side by side, each its own. The first one also
 
 - It fetches the pieces (`order.rs`, `fetcher.rs`). First comes the coarse look of every kind of
   zone, so that nothing is ever a hole. Then comes what the picture waits for, then all of the 5 x 5
-  cells round the player, then what lies further out. What is seen only decides the order:
-  everything comes, at full speed, without waiting for anybody to look or fly there. A request that
+  cells round the player. What is seen only decides the order: all 25 come, at full speed, without
+  waiting for anybody to look or fly there. Further out only what the picture asks for is loaded, or
+  a world of 100 kinds would come whole. A request that
   breaks off is made again for as long as it takes, for what is still missing.
 - It keeps them in one file in the browser's store on disk (`shelf.rs`, `kept.rs`), with room for
   the whole world up to 1 GB, or for as much as the browser allows. So the next visit downloads
