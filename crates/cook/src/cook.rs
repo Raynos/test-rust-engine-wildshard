@@ -385,6 +385,7 @@ pub fn cook(bytes: &[u8], options: &Options) -> Result<Cooked> {
     (shard.solid, shard.solid_pages) = (solids.tables, solids.pages);
     lap("what is solid");
     let mut report = Report::new(&pack_file, &dags, &packed, &all, &src);
+    report.notes.push(format!("switches of this cook: {}", crate::compare::switches(options)));
     report.notes.push(dags[0].note.clone());
     report.notes.extend(solids.notes);
     shard.groups = packed.groups;

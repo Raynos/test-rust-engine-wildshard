@@ -3,6 +3,7 @@
 //! that proof alone: every step by itself, and where the zone's edges are open. `cook pieces <in.wspack>` lists the props that
 //! a zone holds many times over without saying that they are copies.
 //! `cook <in.wspack> <out.wshard> rounded` keeps places only as fine as they can be seen, for the new form.
+//! `cook compare <old.wshard> <new.wshard>` sets their sizes and costs side by side, and warns if they weren't cooked alike.
 //! `cook renew <in.wshard> <out.wshard>` writes a finished file in the new form and compares the two.
 //! `cook repack <in.wshard> <out.wshard>` packs a finished file's pages as this cook would,
 //! without cooking it again; with `alone` behind it, each page and tile by itself.
@@ -48,6 +49,10 @@ fn run(args: &[String]) -> Result<(), String> {
         }
         [cmd, path] if cmd == "border" => {
             println!("{}", cook::prove::Prover::new(&read(path)?)?.run(0, 1)?);
+            Ok(())
+        }
+        [cmd, old, new] if cmd == "compare" => {
+            print!("{}", cook::compare::compare(&read(old)?, &read(new)?)?);
             Ok(())
         }
         [cmd, path] if cmd == "pieces" => {
@@ -115,6 +120,7 @@ fn run(args: &[String]) -> Result<(), String> {
             Ok(())
         }
         _ => Err("usage: cook <in.wspack> <out.wshard> [rounded] | cook check <file.wshard> | cook border <file.wshard> \
+                  | cook compare <old.wshard> <new.wshard> \
                   | cook world <layout.json> <out.wsworld> | cook pieces <in.wspack> \
                   | cook repack <in.wshard> <out.wshard> [alone] | cook renew <in.wshard> <out.wshard> [its pack, for smaller pictures] \
                   | cook light <in.wspack> <its shard> [one face in how many [x y z metres]] \

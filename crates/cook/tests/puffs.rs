@@ -12,7 +12,8 @@ struct Found {
     report: String,
 }
 
-fn cooked(alpha: Alpha, corners_differ: bool, options: &Options) -> Found {
+/// `open` is how many metres wide and high the squares are at rest; at 0 each is folded to an upright line of 1 m.
+fn cooked(alpha: Alpha, corners_differ: bool, open: f32, options: &Options) -> Found {
     let mut b = PackBuilder::new("puffs", [-250.0, 0.0, -250.0, 250.0, 60.0, 250.0]);
     let n = 24u32;
     let (mut pos, mut tris) = (Vec::new(), Vec::new());
@@ -45,7 +46,7 @@ fn surface_puff(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface { return Surf
         for p in at {
             let first = pos.len() as u32;
             for (side, up) in [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)] {
-                pos.push([p[0], p[1] + up, p[2]]);
+                pos.push([p[0] + side * open, p[1] + if open > 0.0 { up * open } else { up }, p[2]]);
                 col.push([if corners_differ { side } else { 0.5 }, 0.5, 0.5, 1.0]);
             }
             tris.extend([[first, first + 1, first + 2], [first, first + 2, first + 3]]);
@@ -79,7 +80,9 @@ fn surface_puff(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface { return Surf
             let first = c.first_triangle as usize;
             for t in &page.triangles[first..][..c.triangle_count as usize] {
                 let [p, q, r] = [t[0], t[1], t[2]].map(|v| page.points[c.first_point as usize + v as usize]);
-                assert!([p, q, r].iter().all(|v| v.pos()[0] == p.pos()[0]), "it is folded, not opened");
+                // The grid's step is 1/64 m or finer, so this leaves room for rounding only.
+                let wide = [p, q, r].iter().map(|v| v.pos()[0].abs_diff(p.pos()[0])).max().unwrap_or(0) as f32;
+                assert!(wide * 2f32.powi(-i32::from(c.grid_log2)) <= open * 1.5, "it is folded, not opened");
                 assert!(t[0] != t[1] && t[1] != t[2] && t[2] != t[0], "corners of their own");
                 ends.push(groups[c.group as usize].error);
             }
@@ -90,10 +93,11 @@ fn surface_puff(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface { return Surf
 
 #[test]
 fn folded_triangles_stay_until_no_shader_runs() {
-    for (alpha, rounded) in [(Alpha::Blend, false), (Alpha::Add, false), (Alpha::Blend, true)] {
-        let found = cooked(alpha, true, &Options { rounded, ..Default::default() });
+    // The last ones are folded to 1 cm: they have some area at rest, and must close before they end.
+    for (alpha, rounded, open) in [(Alpha::Blend, false, 0.0), (Alpha::Add, false, 0.0), (Alpha::Blend, true, 0.0), (Alpha::Blend, false, 0.01), (Alpha::Add, true, 0.01)] {
+        let found = cooked(alpha, true, open, &Options { rounded, ..Default::default() });
         // Once in the file each: 800 in one shape, and 6 in each of two models. No step has fewer.
-        assert_eq!(found.ends.len(), 800 + 6 + 6, "{alpha:?}, rounded {rounded}");
+        assert_eq!(found.ends.len(), 800 + 6 + 6, "{alpha:?}, rounded {rounded}, {open} m open");
         // The engine runs shaders up to 240 m.
         assert!(found.ends.iter().all(|e| *e * format::lod::K_OVER_LIMIT > 240.0), "{:?}", found.ends);
         assert!(!found.report.contains("can't open them"), "{}", found.report);
@@ -102,12 +106,12 @@ fn folded_triangles_stay_until_no_shader_runs() {
 
 #[test]
 fn elsewhere_they_still_go() {
-    assert_eq!(cooked(Alpha::Opaque, true, &Options::default()).ends.len(), 0);
+    assert_eq!(cooked(Alpha::Opaque, true, 0.0, &Options::default()).ends.len(), 0);
 }
 
 #[test]
 fn a_puff_that_nothing_can_open_is_named() {
-    let found = cooked(Alpha::Blend, false, &Options::default());
+    let found = cooked(Alpha::Blend, false, 0.0, &Options::default());
     assert!(found.ends.is_empty());
     assert!(found.report.lines().any(|w| w.contains("'smoke'") && w.contains("can't open them")), "{}", found.report);
 }

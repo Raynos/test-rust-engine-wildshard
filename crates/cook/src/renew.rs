@@ -1079,7 +1079,8 @@ pub fn renew_from(file: &[u8], sources: Option<&[picture::Texels]>) -> Result<(V
     }
     let h = s.root.header;
     let mut needs = [0; 16];
-    needs[..13].copy_from_slice(&crate::needs::needs(s)?);
+    let now = crate::needs::needs(s)?;
+    needs[..now.len()].copy_from_slice(&now);
     let head = ZoneHead {
         needs,
         flags: h.flags,

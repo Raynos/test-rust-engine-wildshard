@@ -8,7 +8,7 @@ use format::{NONE, Shard};
 use rustc_hash::FxHashSet;
 
 /// In the order of `ZoneHead::needs`.
-pub const NAMES: [&str; 13] = [
+pub const NAMES: [&str; 14] = [
     "materials",
     "spaces",
     "lamps",
@@ -22,10 +22,11 @@ pub const NAMES: [&str; 13] = [
     "shaders of its own",
     "skies of its own",
     "models",
+    "shapes of parts of models",
 ];
 /// How many there are for all seats. A zone may take a ninth, so that 3 x 3 can always sit, or a quarter
 /// of what only the nearest four get.
-const BUDGET: [u32; 13] = [8192, 1024, 8192, 1024, 131_072, 32 << 20, 128, 2048, 128, 767, 80, 12, 65_536];
+const BUDGET: [u32; 14] = [8192, 1024, 8192, 1024, 131_072, 32 << 20, 128, 2048, 128, 767, 80, 12, 65_536, 98_304];
 const QUARTER: std::ops::RangeInclusive<usize> = 6..=11;
 
 /// Samples of a field map that one block on the card adds: it shares its last row and column with the next.
@@ -42,7 +43,7 @@ pub fn blocks(w: u32, h: u32) -> u32 {
     w.saturating_sub(1).div_ceil(BLOCK[0]).max(1) * h.saturating_sub(1).div_ceil(BLOCK[1]).max(1)
 }
 
-pub fn needs(s: &Shard) -> Result<[u32; 13]> {
+pub fn needs(s: &Shard) -> Result<[u32; 14]> {
     let (materials, spaces) = (s.materials.len(), s.spaces.len());
     let odd = |e: format::Error| format!("fields: {e}");
     let fields = Fields::parse(s.fields, materials as u32, spaces as u32).map_err(odd)?;
@@ -67,13 +68,16 @@ pub fn needs(s: &Shard) -> Result<[u32; 13]> {
     let real = stream::real::RealZone::read(s.bytes)?;
     let costs = stream::costs::Costs::of(s)?.to_words();
     let shaped = |g: &&format::Group| g.model != 0 && g.flags & group_flags::BATCH == 0;
+    let parts = s.tables.groups.iter().filter(shaped).count();
+    // The page draws pages: a part of a model is one of its group's pages.
+    let part_shapes = s.tables.groups.iter().filter(|g| g.model != 0).map(|g| g.page_count as usize).sum::<usize>();
     let kept = spaces * size_of_val(&NONE)
         + materials * LOOK
         + (own.len() + skies.len()) * JOB
         + s.lights.len() * (LAMP + 4)
         + size_of_val(s.movers)
         + size_of_val(s.clip_keys)
-        + s.tables.groups.iter().filter(shaped).count() * PART
+        + parts * PART
         + size_of_val(fields.rows)
         + fields.rows.iter().map(field_tiles).sum::<usize>() * FIELD_TILE
         + real.field_blocks.len() * 8
@@ -93,14 +97,15 @@ pub fn needs(s: &Shard) -> Result<[u32; 13]> {
         own.len(),
         skies.len(),
         s.tables.models.len(),
+        part_shapes,
     ]
     .map(|n| n as u32))
 }
 
 /// A line for each thing that a zone needs too much of.
-pub fn over(needs: &[u32; 13]) -> Vec<String> {
+pub fn over(needs: &[u32; 14]) -> Vec<String> {
     let share = |i: usize| BUDGET[i] / if QUARTER.contains(&i) { 4 } else { 9 };
-    let over = (0..13).filter(|&i| needs[i] > share(i));
+    let over = (0..BUDGET.len()).filter(|&i| needs[i] > share(i));
     over.map(|i| format!("{} {}, where a zone may have {}", needs[i], NAMES[i], share(i))).collect()
 }
 
@@ -116,7 +121,7 @@ mod tests {
 
     #[test]
     fn what_is_over_its_share_is_named() {
-        let mut n = [0; 13];
+        let mut n = [0; 14];
         assert!(over(&n).is_empty());
         (n[9], n[0]) = (191, 910);
         assert!(over(&n).is_empty());

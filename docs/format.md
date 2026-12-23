@@ -297,11 +297,13 @@ It belongs to a group with the `BATCH` flag.
   within its box and is as high to 5%.
 - `Instance::light` is how much sun and sky reach that spot, measured just above the top. It multiplies the points'
   own, which know only the model's shade on itself. If no light at all comes there, the top lies inside something, and
-  the copy has the mean light on its faces.
+  the copy has the mean light on its faces. This is so in every zone, not only where one asks for it: files cooked
+  before 1a2a3e6 have such copies black, so the same pack gives other bytes since then.
 - **Puffs.** Smoke, flames and mist are often squares folded to a line, which only their shader opens. The cook drops
   triangles without area, but not those of a puff: a material that blends or adds, whose shader moves points, and whose
   triangles are all closed at rest (area under 1/10,000 of the square of `max_offset`). They stay as they are, with their
-  near data, up to the first painted step, and end there. Two corners in one place must differ in `uv` or `extra` that the
+  near data, up to the first painted step, and end there. One that is folded to next to nothing closes for good on the
+  way there: the shortest side of each of its triangles goes to one point. Two corners in one place must differ in `uv` or `extra` that the
   shader reads; if they don't, the report names the material.
 - **Corners inside something.** Where a corner lies in a post or under a rib, no light comes to it, and it would darken
   the whole face. In a space with `faceLight: true` the light of corners isn't that at the corner alone: it is what
@@ -598,7 +600,7 @@ that `Model::first_root` counts in.
 loaded ([architecture.md](architecture.md), section 7): materials, spaces, lamps, live values,
 words about textures, bytes that stay in main memory, fields, shapes and pages of plants, blocks of
 field maps (128 x 64 samples, which share their last row and column), own shaders, own skies,
-models. `cook check` warns past a ninth of the budget, or a quarter for plants and shaders.
+models, shapes of parts of models (one for each page of a model's groups). `cook check` warns past a ninth of the budget, or a quarter for plants and shaders.
 
 ### Packs
 

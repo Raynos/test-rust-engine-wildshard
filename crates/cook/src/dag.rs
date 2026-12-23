@@ -326,6 +326,10 @@ impl Builder<'_> {
         };
         loop {
             for j in joining.iter_mut().filter(|j| j.step <= step) {
+                // No shader opens the puffs of copies that merge once all is painted.
+                if step >= BAKED_STEP {
+                    j.clusters.retain(|c| !self.surfaces.is_puff(c.surface));
+                }
                 if far_record {
                     source.extend(j.clusters.iter().cloned());
                 }
@@ -2025,6 +2029,7 @@ impl Builder<'_> {
             rest.extend(puffs);
             return (done, rest);
         }
+        let shut = shut_ends(&puffs);
         let mut sets = gather(&puffs, group_room(step.tier), step.tier, self.wide(step.error));
         spread.settle(&puffs, &mut sets);
         for set in sets.into_iter().filter(|s| !s.is_empty()) {
@@ -2032,7 +2037,10 @@ impl Builder<'_> {
             let before = members.iter().map(|c| c.source_error).fold(0.0, f32::max);
             let limit = if step.error.is_finite() { step.error } else { 0.0 };
             let r = Result_ {
-                targets: members.iter().map(|c| c.verts.clone()).collect(),
+                targets: members
+                    .iter()
+                    .map(|c| c.verts.iter().map(|v| Vert { pos: shut.get(&v.pos).copied().unwrap_or(v.pos), ..*v }).collect())
+                    .collect(),
                 coarse: vec![],
                 error: limit.max(2.0002 * before).max(step.least),
                 own_error: members.iter().map(|c| c.own_error).fold(0.0, f32::max),
@@ -2378,6 +2386,35 @@ impl Builder<'_> {
             own_error,
         })
     }
+}
+
+/// Where the places of puffs go before they end. One that is folded to next to nothing still has some area at rest,
+/// and what has area may not go at once: the shortest side of each such triangle closes. Its length stays.
+fn shut_ends(puffs: &[Cluster]) -> FxHashMap<[u32; 3], [u32; 3]> {
+    fn end(to: &FxHashMap<[u32; 3], [u32; 3]>, mut p: [u32; 3]) -> [u32; 3] {
+        while let Some(&q) = to.get(&p) {
+            p = q;
+        }
+        p
+    }
+    let mut tris: Vec<[[u32; 3]; 3]> =
+        puffs.iter().flat_map(|c| c.tris.iter().map(|t| t.map(|v| c.verts[v as usize].pos))).collect();
+    // The same whichever cluster a triangle has come to lie in.
+    tris.iter_mut().for_each(|t| t.sort_unstable());
+    tris.sort_unstable();
+    let mut to = FxHashMap::default();
+    for t in tris {
+        let [a, b, c] = t.map(|p| end(&to, p));
+        if a == b || b == c || c == a {
+            continue;
+        }
+        let long = |s: &([u32; 3], [u32; 3])| (0..3).map(|k| (s.0[k] as i64 - s.1[k] as i64).pow(2)).sum::<i64>();
+        let sides = [(a, b), (b, c), (a, c)];
+        if let Some((p, q)) = sides.into_iter().min_by_key(|s| (long(s), *s)) {
+            to.insert(p.max(q), p.min(q));
+        }
+    }
+    to.keys().map(|&p| (p, end(&to, p))).collect()
 }
 
 /// A sphere around another and those of some groups.

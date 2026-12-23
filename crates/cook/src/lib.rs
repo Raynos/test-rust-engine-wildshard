@@ -4,6 +4,7 @@ pub mod across;
 pub mod astc;
 pub mod bvh;
 pub mod cluster;
+pub mod compare;
 pub mod cook;
 pub mod dag;
 pub mod evaluate;
