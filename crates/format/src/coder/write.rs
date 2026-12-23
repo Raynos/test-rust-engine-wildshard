@@ -41,8 +41,8 @@ impl Written {
         let mut w = Self { loss, ..Default::default() };
         let mut to = Group::default();
         match base {
-            None => model::group(&mut w, Some(g), &mut to)?,
-            Some(b) => model::near(&mut w, Some(g), b, &mut to)?,
+            None => drop(model::group(&mut w, Some(g), &mut to)?),
+            Some(b) => model::near(&mut w, Some(g), b, &model::walk(b)?, &mut to)?,
         }
         // `to` is what readers will have. A near part's clusters have parts, points and a uv unit, no more.
         let all = (&to.clusters, &to.corners, &to.textures, &to.slots, to.ranges, to.points.len());

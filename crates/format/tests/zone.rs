@@ -228,6 +228,24 @@ fn groups_with_tables_are_read_like_the_others() {
         let tables = g.near.as_ref().map(|n| n.packing == packing::TABLES);
         let of = |tables: bool| if tables { bare(g.record.step) } else { group(g.record.step, true) };
         assert!(tables.is_none_or(|t| near == of(t)));
+        // The quicker way, in which the base leaves something for its near part.
+        let r = z.groups.records[i as usize];
+        let p = z.front.find(part::GRUP, r.step).unwrap();
+        let list = z.entries(r.step).unwrap();
+        let stored = |k: u32| (list.first + k, list.get(k as usize).unwrap());
+        let bytes = |e: &Entry| &file[e.offset as usize..][..e.len as usize];
+        let ((n, e), mut again) = (stored(i - p.first), Group::default());
+        let ways = u.base(n, &e, bytes(&e), &mut again).unwrap();
+        assert!(again == base && ways.is_some() == (e.packing == packing::TABLES));
+        assert!(u.base(n + 1, &e, bytes(&e), &mut again).is_err());
+        if g.near.is_some() {
+            let (n, e) = stored(p.count + r.near as u32);
+            for w in [ways.as_ref(), None] {
+                u.near(n, &e, bytes(&e), (&base, w), &mut again).unwrap();
+                assert!(again == near);
+                assert!(u.near(n + 1, &e, bytes(&e), (&base, w), &mut again).is_err());
+            }
+        }
         // It has no line form.
         assert_eq!(z.group(i, false, &mut u).is_ok(), g.base.packing != packing::TABLES);
     }

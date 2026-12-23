@@ -9,7 +9,7 @@ use std::cell::Cell;
 
 use format::coder::write::Written;
 use format::coder::picture::{self, Opener, Picture, SIDE};
-use format::coder::{Loss, TABLES_FILE, TABLES_HASH, Tables, VERSION, model, solid};
+use format::coder::{Loss, TABLES_FILE, TABLES_HASH, Tables, VERSION, Ways, model, solid};
 use format::group::{Group, Kind, NO_CONE, NO_SOURCE, Cluster, Point, parts};
 use format::solid::{LAND, LEAF};
 use groups::{Rng, any};
@@ -165,6 +165,27 @@ fn groups_and_near_parts_come_back_as_they_were() {
         let near = near_of(&mut rng, &g);
         Tables::ours().read(&pack(&near, Some(&g)), Some(&g), &mut back).unwrap();
         assert!(back == near, "round {round}: a near part differs");
+    }
+}
+
+/// What the reader finds on its way is what a walk over the group finds, so a near part comes out alike.
+#[test]
+fn near_parts_open_with_what_their_base_left() {
+    let (mut rng, t) = (Rng(7), Tables::ours());
+    let (mut base, mut back, mut other) = (Group::default(), Group::default(), None);
+    for round in 0..200 {
+        let g = if round % 3 == 0 { ground(&mut rng) } else { small(&mut rng, Kind::Base) };
+        let near = near_of(&mut rng, &g);
+        let ways = t.read_base(&pack(&g, None), &mut base).unwrap();
+        assert!(base == g && ways == Ways::of(&g).unwrap());
+        assert_eq!(ways.bytes(), g.points.len() * 8);
+        let bytes = pack(&near, Some(&g));
+        t.read_near(&bytes, &base, &ways, &mut back).unwrap();
+        assert!(back == near);
+        // Those of another group are refused or give nonsense, but never crash.
+        if let Some(o) = other.replace(ways) {
+            _ = t.read_near(&bytes, &base, &o, &mut back);
+        }
     }
 }
 

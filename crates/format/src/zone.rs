@@ -5,6 +5,7 @@
 //! was fetched. Groups, near parts, texture tiles and solid pages are packs, one each: [`Entries`] says
 //! where they lie. [`ZoneFile`] does it all for a whole file, for tools and tests.
 
+use crate::coder::{Tables, Ways};
 use crate::group::{BANK, Group, MAX_GROUP_SLOTS, MAX_LINE, OWN, Slot};
 use crate::read::{Bundle, Error, Result, Things, cast, finite, slice};
 use crate::solid::Solid;
@@ -268,6 +269,23 @@ impl Unpacker {
             return crate::coder::Tables::ours().read(stored, base, to);
         }
         to.read_line(self.pack(number, e, stored)?)
+    }
+    /// As [`Unpacker::group`] without a base, and says what [`Unpacker::near`] can use. None where the
+    /// group is packed in another way.
+    pub fn base(&mut self, number: u32, e: &Entry, stored: &[u8], to: &mut Group) -> Result<Option<Ways>> {
+        if e.packing == packing::TABLES {
+            e.check(number, stored)?;
+            return Tables::ours().read_base(stored, to).map(Some);
+        }
+        self.group(number, e, stored, None, to).map(|()| None)
+    }
+    /// As [`Unpacker::group`] for a near part, sooner with the ways of its base.
+    pub fn near(&mut self, number: u32, e: &Entry, stored: &[u8], base: (&Group, Option<&Ways>), to: &mut Group) -> Result<()> {
+        if let (packing::TABLES, (base, Some(ways))) = (e.packing, base) {
+            e.check(number, stored)?;
+            return Tables::ours().read_near(stored, base, ways, to);
+        }
+        self.group(number, e, stored, Some(base.0), to)
     }
 }
 

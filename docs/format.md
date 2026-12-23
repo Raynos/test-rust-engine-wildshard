@@ -620,7 +620,8 @@ of 20 bits), and where every 256th pack starts
   and no new format.
 - **The coder's tables are in the reader**, not in the file: how often each number occurs, learnt once
   from all zones. New tables or new guesses need a new number as soon as a file with 3 is online; until
-  then the files are cooked again. A near part can only be opened with its group's shape.
+  then the files are cooked again. A near part can only be opened with its group's shape. What reading the
+  group finds on its way can be kept for that (`Ways`, 8 bytes a point); otherwise the reader walks over it again.
 - **Tiles of packing 4** are pictures with loss. A tile's channels are turned onto axes of their own, cut
   into squares of 4, 8 or 16 texels and those into cosines, rounded to whole steps and packed by the coder.
   The reader makes the ASTC blocks from that ([astc.rs](../crates/format/src/coder/astc.rs)), 16,384 bytes as for
@@ -637,7 +638,8 @@ of 20 bits), and where every 256th pack starts
   blocks with such texels keep them exactly. The cook opens every tile of the finished file again and refuses
   the file if one breaks a rule. Transparent black in a source is a picture like any other: only the cook's
   layout says which texels of a tile belong to none. What was learnt for it is in `picture.bin`, by the cook's
-  example `pictures`. A better way of making blocks needs no new number, only new pictures to compare with.
+  example `pictures`. Readers open a tile alike everywhere, but the cook chooses with logarithms, so two kinds of
+  machine may write different tiles from the same picture. A better way of making blocks needs no new number, only new pictures to compare with.
 - **Textures** say how their tiles are stored in `Texture::form`. 0 is ASTC 4 x 4 in tiles of
   128 x 128.
 

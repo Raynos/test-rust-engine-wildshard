@@ -70,8 +70,8 @@ fn two_to(n: i8) -> f64 {
 const NO: u8 = u8::MAX;
 const NONE: u32 = u32::MAX;
 /// How a point was come to.
-#[derive(Clone, Copy)]
-struct Way {
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Way {
     /// Points of its cluster: the edge it was found over, and the third point of the triangle behind
     /// that edge. Or `a` twice if it is joined to one point only. `NO` where there is none.
     a: u8,
@@ -152,15 +152,15 @@ impl<'a> Places<'a> {
     }
 }
 
-pub fn group<C: Coder>(c: &mut C, s: Option<&Group>, to: &mut Group) -> Result<()> {
+pub(super) fn group<C: Coder>(c: &mut C, s: Option<&Group>, to: &mut Group) -> Result<Vec<Way>> {
     to.clear();
     let ways = shape(c, s, to)?;
     looks(c, s, to, &ways, None);
-    Ok(())
+    Ok(ways)
 }
 
-/// `base` is the group whose near part this is, as the reader has it. It has passed [`Group::check`].
-pub fn near<C: Coder>(c: &mut C, s: Option<&Group>, base: &Group, to: &mut Group) -> Result<()> {
+/// The ways of a group that is there: those that its reader found.
+pub(super) fn walk(group: &Group) -> Result<Vec<Way>> {
     struct Walk;
     impl Coder for Walk {
         const HEADS: bool = false;
@@ -173,7 +173,18 @@ pub fn near<C: Coder>(c: &mut C, s: Option<&Group>, base: &Group, to: &mut Group
             v
         }
     }
-    let of_base = shape(&mut Walk, Some(base), &mut Group::default())?;
+    shape(&mut Walk, Some(group), &mut Group::default())
+}
+
+/// `base` is the group whose near part this is, as the reader has it, and `of_base` its ways. It has passed
+/// [`Group::check`].
+pub(super) fn near<C: Coder>(
+    c: &mut C,
+    s: Option<&Group>,
+    base: &Group,
+    of_base: &[Way],
+    to: &mut Group,
+) -> Result<()> {
     to.clear();
     to.kind = Kind::Near;
     ranges(c, s, to);
@@ -210,8 +221,8 @@ pub fn near<C: Coder>(c: &mut C, s: Option<&Group>, base: &Group, to: &mut Group
 pub fn as_read(s: &Group, base: Option<&Group>, loss: Loss) -> Result<Group> {
     let mut to = Group::default();
     match base {
-        None => group(&mut Echo(loss), Some(s), &mut to)?,
-        Some(b) => near(&mut Echo(loss), Some(s), b, &mut to)?,
+        None => drop(group(&mut Echo(loss), Some(s), &mut to)?),
+        Some(b) => near(&mut Echo(loss), Some(s), b, &walk(b)?, &mut to)?,
     }
     to.check()?;
     Ok(to)

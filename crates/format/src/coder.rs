@@ -211,13 +211,56 @@ impl Tables {
     /// Reads a group, or a near part if `base` is there: the group whose near part it is, which
     /// [`Group::check`] has passed. `to` is empty or half full after an error.
     pub fn read(&self, pack: &[u8], base: Option<&Group>, to: &mut Group) -> Result<()> {
-        let mut d = Decoder::new(self, pack, OF_GROUPS)?;
         match base {
-            None => model::group(&mut d, None, to)?,
-            Some(b) => model::near(&mut d, None, b, to)?,
+            None => self.read_base(pack, to).map(drop),
+            Some(b) => self.read_near(pack, b, &Ways::of(b)?, to),
         }
+    }
+
+    /// Reads a group, and says how its points were come to, for [`Tables::read_near`].
+    pub fn read_base(&self, pack: &[u8], to: &mut Group) -> Result<Ways> {
+        let mut d = Decoder::new(self, pack, OF_GROUPS)?;
+        let ways = model::group(&mut d, None, to)?;
+        d.end()?;
+        to.check()?;
+        Ok(Ways::new(ways, to))
+    }
+
+    /// Reads a near part as [`Tables::read`] does, but needn't walk over its whole base again. `ways` are
+    /// those of this very base: others are refused, or give another near part.
+    pub fn read_near(&self, pack: &[u8], base: &Group, ways: &Ways, to: &mut Group) -> Result<()> {
+        if ways.of != Ways::sign(base) || ways.list.len() != base.points.len() {
+            return Err(BAD);
+        }
+        let mut d = Decoder::new(self, pack, OF_GROUPS)?;
+        model::near(&mut d, None, base, &ways.list, to)?;
         d.end()?;
         to.check()
+    }
+}
+
+/// How each point of a group was come to. Whoever keeps a group open may keep this beside it, so that
+/// its near part opens sooner.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Ways {
+    list: Box<[model::Way]>,
+    /// Which clusters these are for: a way names points by their number in a cluster.
+    of: u32,
+}
+impl Ways {
+    fn new(list: Vec<model::Way>, group: &Group) -> Self {
+        Self { list: list.into(), of: Self::sign(group) }
+    }
+    fn sign(group: &Group) -> u32 {
+        group.clusters.iter().fold(0, |a: u32, c| (a ^ c.points as u32).wrapping_mul(0x9e37_79b1).rotate_left(13))
+    }
+    /// Those of a group that is open already, by a walk over all of it. It has passed [`Group::check`].
+    pub fn of(group: &Group) -> Result<Self> {
+        Ok(Self::new(model::walk(group)?, group))
+    }
+    /// How much memory they take.
+    pub fn bytes(&self) -> usize {
+        size_of_val(&*self.list)
     }
 }
 
