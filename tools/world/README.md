@@ -38,6 +38,7 @@ Cook it like any other. Use the travel version, which has four gates.
 - **Cliffs:** one stands wherever the verge can't climb to the land's edge. Where the zone has a closed
   wall of its own there, the ring builds none; where that wall is only partly closed, the cliff stands
   0.4 m behind it. This goes by stretches of 2.5 m.
+  Where two cliffs meet at a corner they share one upright, 2 cm outside both lines, so no slit stays open there.
 - **The check:** `ring` looks for holes under the land's edge, seen from the road, and for parts of the
   ring within 20 cm of a zone surface that faces the same way (`src/faults.ts`). If it finds any, it
   lists them and leaves the pack as `<out>.faulty`. `--anyway` lists them and goes on.

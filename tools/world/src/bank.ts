@@ -52,8 +52,9 @@ export interface Beside {
  */
 export function bankFor(side: Side, edge: readonly (readonly [number, number, (number | null)?])[], { ground, cliff, wall, below }: Beside, joined: (a: readonly [number, number], b: readonly [number, number]) => boolean = () => false): Bank {
   const wide = side === 'west' || side === 'east', sign = side === 'west' || side === 'north' ? -1 : 1, held = (v: number): number => Math.max(0.02 - SIDE, Math.min(SIDE - 0.02, v));
-  // A side stops just short of the corner, or its end would lie on the other side's line.
-  const place = (along: number, inwards: number): [number, number] => { const d = SIDE - inwards, end = SIDE - (inwards > 0 ? IN : 0), a = Math.max(-end, Math.min(end, along)); return wide ? [sign * d, a] : [a, sign * d]; };
+  // A side stops just short of the corner, or its end would lie on the other side's line. What stands out over the verge goes on past the
+  // corner by as much, to where the other side's cliff stands: there the two share their last upright, or a slit would stay open between them.
+  const place = (along: number, inwards: number): [number, number] => { const d = SIDE - inwards, end = SIDE - (inwards > 0 ? IN : inwards), a = Math.abs(along) > SIDE - 1e-3 ? Math.sign(along) * end : Math.max(-end, Math.min(end, along)); return wide ? [sign * d, a] : [a, sign * d]; };
   const land = (along: number, inwards: number): number | null => { const [x, z] = place(held(along), Math.max(0.02, inwards)); return ground(x, z); };
 
   // The edge's points, and more where the land bends or crosses the ring.
@@ -94,6 +95,8 @@ export function bankFor(side: Side, edge: readonly (readonly [number, number, (n
   const ends = (i: number): boolean => i > 0 && [[i - 1, i], [i, i - 1]].some(([a, b]) => Math.abs(stops[a].top - stops[a].ring) > UP && !stops[b].own && Math.abs(stops[b].top - stops[b].ring) < 1e-6);
 
   // Cliffs: up or down from the verge, with as many rows as they are tall, filled between columns of unlike length.
+  // At a corner a cliff steps out over the verge within a hand's breadth, and in again at its top: the other side's has other rows, and would step out elsewhere.
+  const steps = (s: number, rows: number, tall: number): number[] => { const even = Array.from({ length: rows + 1 }, (_, k) => k / rows), hand = 0.1 / tall; return Math.abs(s) > SIDE - 1e-3 && hand < 0.5 / rows ? [0, hand, ...even.slice(1, -1), 1 - hand, 1] : even; };
   let last: number[] | null = null;
   stops.forEach(({ s, ring, top, back, body, neck: leaning = LEAN }, i) => {
     const stands = (k: number): boolean => k >= 0 && k < stops.length && Math.abs(stops[k].top - stops[k].ring) > 1e-6, here = stands(i);
@@ -101,9 +104,9 @@ export function bankFor(side: Side, edge: readonly (readonly [number, number, (n
     const tall = Math.abs(top - ring), rows = Math.max(1, stops[i].own ? 2 : 1, Math.min(ROWS, Math.round(tall / ROW)));
     // Behind a wall of the zone's own it stands straight, on a ledge of its own depth.
     // It leans out at the top where the land's own edge is on the line, and ends in that edge's point.
-    const neck = top - Math.sign(top - ring) * leaning, column = here && body ? [point(out.cliff, s, 0, ring, [s, 0]), ...Array.from({ length: rows }, (_, k) => point(out.cliff, s, body, ring + (neck - ring) * k / (rows - 1), [s, k / rows])), point(out.cliff, s, 0, top, [s, 1])] : here ? [...(back > IN ? [point(out.cliff, s, 0, ring, [s, 0])] : []), ...Array.from({ length: rows + 1 }, (_, k) => {
-      const t = k / rows, rough = back > IN ? 0 : Math.sin(Math.PI * t) * Math.min(1, (SIDE - Math.abs(s)) / 5) * Math.min(1, tall / BULGE);
-      return point(out.cliff, s, (back > IN || k === rows ? back : k ? -IN : 0) - rough * Math.abs(0.7 * Math.sin(s * 0.9 + t * 9) + 0.5 * Math.sin(s * 0.37 - t * 17)), ring + (top - ring) * t, [s, t]);
+    const neck = top - Math.sign(top - ring) * leaning, column = here && body ? [point(out.cliff, s, 0, ring, [s, 0]), ...Array.from({ length: rows }, (_, k) => point(out.cliff, s, body, ring + (neck - ring) * k / (rows - 1), [s, k / rows])), point(out.cliff, s, 0, top, [s, 1])] : here ? [...(back > IN ? [point(out.cliff, s, 0, ring, [s, 0])] : []), ...steps(s, rows, tall).map((t, k, all) => {
+      const rough = back > IN ? 0 : Math.sin(Math.PI * t) * Math.min(1, (SIDE - Math.abs(s)) / 5) * Math.min(1, tall / BULGE);
+      return point(out.cliff, s, (back > IN || k === all.length - 1 ? back : k ? -IN : 0) - rough * Math.abs(0.7 * Math.sin(s * 0.9 + t * 9) + 0.5 * Math.sin(s * 0.37 - t * 17)), ring + (top - ring) * t, [s, t]);
     })] : [point(out.cliff, s, 0, ring, [s, 0])];
     if (last && !ends(i)) for (let a = 0, b = 0; a + 1 < last.length || b + 1 < column.length;) {
       if (b + 1 >= column.length || (a + 1 < last.length && (a + 1) * (column.length - 1) <= (b + 1) * (last.length - 1))) { face(out.cliff, last[a], last[a + 1], column[b], 'out'); a++; } else { face(out.cliff, last[a], column[b + 1], column[b], 'out'); b++; }

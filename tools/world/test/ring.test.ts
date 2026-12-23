@@ -225,3 +225,15 @@ test('A cliff that stands back leans out to the land\'s edge, and as steeply as 
   assert.equal(lean(), 1.5);
   assert.equal(lean(6), 6);
 });
+test('two cliffs share the upright they meet in at a corner, also where one is taller, so no slit stays open between them', () => {
+  // The last column of a side's cliff at the south-east corner: how far out along x and along z, and how high.
+  const ends = (side: 'east' | 'south', top: number): number[][] => {
+    const p = bankFor(side, Array.from({ length: 21 }, (_, i) => [200 + i * 2.5, 12] as const), { ground: () => null, cliff: () => ({ top, back: 0.02 }), wall: () => false, below: () => null }).cliff.pos;
+    return Array.from({ length: p.length / 3 }, (_, i) => p.slice(i * 3, i * 3 + 3)).filter(([x, , z]) => x > SIDE - 0.1 && z > SIDE - 0.1).sort((a, b) => a[1] - b[1]);
+  };
+  for (const [a, b] of [[60, 60], [60, 31], [-60, -40]]) {
+    const [east, south] = [ends('east', a), ends('south', b)], out = (l: number[][]): number[][] => l.filter(([x, , z]) => x > SIDE + 1e-3 || z > SIDE + 1e-3);
+    for (const l of [east, south]) { assert.ok(out(l).length >= 3); for (const [x, , z] of out(l)) assert.ok(Math.abs(x - SIDE - 0.02) < 1e-6 && Math.abs(z - SIDE - 0.02) < 1e-6, `${x} ${z}`); }
+    const first = (l: number[][]): number => (a > 0 ? Math.min : Math.max)(...out(l).map((v) => v[1])); assert.ok(Math.abs(first(east) - first(south)) < 1e-6);
+  }
+});
