@@ -44,6 +44,7 @@ struct SeenRow { cluster: u32, instance: u32, material: u32, bits: u32, lamps: v
 
 const CELL = 562.5;
 const NO_FOG = 0x4000u;
+const WAITS = 32u;           // from corner to pixel only: its near page is still to come
 const PI = 3.14159265;
 const NONE = 0xffffffffu;
 

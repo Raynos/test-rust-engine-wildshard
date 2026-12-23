@@ -455,8 +455,16 @@ impl Zone {
                 .map_err(|e| format!("page {number}: {e}"))?;
             let first = self.first_part[group as usize];
             let part = if first == NONE { NONE } else { first + part };
-            patch(to, group, part, self.links.kids(group), &self.first_part)
-                .map_err(|e| format!("page {number}: {e}"))?;
+            let near = entry.near_page != NONE;
+            patch(
+                to,
+                group,
+                part,
+                near,
+                self.links.kids(group),
+                &self.first_part,
+            )
+            .map_err(|e| format!("page {number}: {e}"))?;
             note_ball(to, self.shard.tables.models);
         }
         Ok(cast_slice(&out).to_vec())
@@ -572,7 +580,8 @@ fn add_fields(shard: &Shard, facts: &mut Facts) -> Result<(), String> {
 }
 
 /// Changes a page so that it stands on its own:
-/// - its header says what it is for (`PageUse`) and, for a model, which part it is;
+/// - its header says what it is for (`PageUse`), for a model which part it is, and if it has a near
+///   page, so that the baked look can stand in until that is there;
 /// - a cluster's `source` becomes its place in the group's list of finer groups, which is the
 ///   number of its bit in `DrawEntry::hidden`;
 /// - its `group`, which we know, becomes the part that `source` was, for models;
@@ -581,6 +590,7 @@ fn patch(
     page: &mut [u32],
     group: u32,
     part: u32,
+    near: bool,
     kids: &[[u32; 8]],
     first_part: &[u32],
 ) -> Result<(), String> {
@@ -593,6 +603,7 @@ fn patch(
         k => return Err(format!("a group has a page of kind {k}")),
     };
     head.stamp = U64([what as u32, part]);
+    head.reserved[0] = near as u32;
     if what == PageUse::Copies {
         return Ok(());
     }
@@ -1132,16 +1143,27 @@ mod tests {
 
         let mut page = page_with(&clusters);
         let kids = kids.map(|k| kid_words(&k));
-        patch(&mut page, 4, 20, &kids, &first_part).unwrap();
+        patch(&mut page, 4, 20, true, &kids, &first_part).unwrap();
         let head: &PageHeader = &cast_slice(&page[..16])[0];
         assert_eq!(head.stamp.0, [PageUse::Model as u32, 20]);
+        assert_eq!(head.reserved[0], 1);
         let c: &[Cluster] = cast_slice(&page[16..64]);
         assert_eq!((c[0].source, c[0].group, c[0].triangle_count), (1, 21, 5));
         assert_eq!((c[1].source, c[1].space), (NONE, 0));
         assert_eq!((c[2].source, c[2].triangle_count), (SKIP, 0));
 
         // A finer group nobody listed would never be hidden, so the page is refused.
-        assert!(patch(&mut page_with(&clusters), 4, NONE, &kids[..1], &first_part).is_err());
+        assert!(
+            patch(
+                &mut page_with(&clusters),
+                4,
+                NONE,
+                false,
+                &kids[..1],
+                &first_part
+            )
+            .is_err()
+        );
     }
 
     /// `ZONE_FILE=/path/x.wshard cargo test -p client` also tries a real one.

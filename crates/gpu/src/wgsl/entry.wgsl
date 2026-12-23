@@ -91,6 +91,8 @@ fn ws_point(at: u32) -> Stored {
     v.col = vec4f(unpack2x16float(ws_pages[e]), unpack2x16float(ws_pages[e + 1u])) * inst.tint;
     v.extra = vec4f(unpack2x16float(ws_pages[e + 2u]), unpack2x16float(ws_pages[e + 3u]));
   }
+  // Its own shader would draw wrong colours without the page, so the baked look stands in.
+  let waits = near == NONE && c.material != BAKED && ws_pages[(placed.cluster & ~(PAGE_WORDS - 1u)) + 10u] != 0u;
   v.origin = vec3f(inst.r0.w, inst.r1.w, inst.r2.w);
   v.seed = inst.seed;
   v.time = ws_frame.cam_pos.w;
@@ -104,7 +106,7 @@ fn ws_point(at: u32) -> Stored {
 //@MOVES
       default: {}
     }
-    let keep = 1.0 - smoothstep(ws_frame.blend.x, ws_frame.blend.y, length(v.pos + base));
+    let keep = select(1.0 - smoothstep(ws_frame.blend.x, ws_frame.blend.y, length(v.pos + base)), 0.0, waits);
     let far = length(offset);
     v.pos += offset * keep * min(1.0, 2.0 / max(far, 1e-4));   // never more than 2 m
   }
@@ -142,7 +144,7 @@ fn ws_point(at: u32) -> Stored {
     o.uv = local.xz / CELL + 0.5;
   }
   // The draw list isn't needed any more; bit 4 now says the material has standard numbers.
-  let bits = (placed.bits & 0xffc00fu) | select(0u, 16u, (placed.bits & STANDARD) != 0u);
+  let bits = (placed.bits & 0xffc00fu) | select(0u, 16u, (placed.bits & STANDARD) != 0u) | select(0u, WAITS, waits);
   o.ids = vec4u(space, look, bits | (c.flags << 24u), placed.instance);
   o.lamps = vec3u(placed.lamps, placed.lamp_base);
   if (ws_frame.cam_cell.z != 0) {
@@ -181,7 +183,7 @@ fn ws_pixel(v: Varying, front: bool, ddx: vec2f, ddy: vec2f, dx: vec3f, dy: vec3
   let unlit = ((v.ids.z >> 24u) & UNLIT) != 0u;
   let z = ws_zones[v.ids.x];
   ws_first_live = ws_own(z).x;
-  let keep = 1.0 - smoothstep(ws_frame.blend.x, ws_frame.blend.y, p.dist);
+  let keep = select(1.0 - smoothstep(ws_frame.blend.x, ws_frame.blend.y, p.dist), 0.0, (v.ids.z & WAITS) != 0u);
   ws_lamps_here = v.lamps;
   ws_ground(select(0.0, v.extra.x, v.ids.y == BAKED), v.uv, p.dist, z);
 //@SCREEN

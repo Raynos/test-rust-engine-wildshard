@@ -802,7 +802,7 @@ impl App {
         // Pictures for comparing are always whole.
         let part = if self.still { 1.0 } else { self.pace.part };
         r.set_part(self.part.unwrap_or(part));
-        let [land, copies] = world.as_deref().map_or([1.0; 2], World::detail);
+        let [_, copies] = world.as_deref().map_or([1.0; 2], World::detail);
         // Shapes from this error on only know the painted look. They come nearer as detail gives way,
         // and the live look has to be gone by then, or the change would show.
         let mut far = self.params.live.unwrap_or(1e9);

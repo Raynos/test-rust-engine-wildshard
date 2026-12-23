@@ -118,6 +118,7 @@ fn every_model_of_a_zone_is_cut_by_its_own_groups() {
             &mut page,
             group,
             part,
+            false,
             &kids.iter().map(kid_words).collect::<Vec<_>>(),
             &first_part,
         )

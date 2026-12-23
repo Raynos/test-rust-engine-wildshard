@@ -495,6 +495,7 @@ mod tests {
         assert_eq!(offset_of!(Cluster, source), 56);
         assert_eq!(offset_of!(PageHeader, mover), 28);
         assert_eq!(offset_of!(PageHeader, stamp), 32);
+        assert_eq!(offset_of!(PageHeader, reserved), 40);
         assert_eq!(offset_of!(Cluster, flags), 60);
         assert_eq!((size_of::<Point>(), size_of::<NearPoint>()), (20, 16));
         assert_eq!((cluster_flags::FLAT, cluster_flags::UNLIT), (2, 4));
