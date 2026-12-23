@@ -81,7 +81,7 @@ impl Brain {
 
     /// Is the zone here there with at least its first group? In the first frames nobody knows yet that
     /// anything is missing.
-    fn stands_on_something(&self) -> bool {
+    pub fn stands_on_something(&self) -> bool {
         let here = |c: &u32| self.local(*c)[0].abs().max(self.local(*c)[2].abs()) <= PITCH * 0.5;
         (0..self.places.len() as u32).filter(here).all(|c| {
             let top = self.zones[self.places[c as usize].content as usize].top;

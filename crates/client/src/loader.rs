@@ -1280,9 +1280,9 @@ async fn open(
 /// of that group which are wanted, with a bit for each page that has one. With `SOLID` for
 /// `tiles`, `what` is what `Zone::solid` takes.
 ///
-/// The first worker also takes what `eye_out` makes, and sends four numbers now and then while
+/// The first worker also takes what `eye_out` makes, and sends five numbers now and then while
 /// something comes: bytes a second, bytes missing of the coarse looks, 1 if nothing at all is
-/// missing, and seconds until an answer begins.
+/// missing, seconds until an answer begins, and bytes missing of all that comes by itself.
 pub async fn start(data: &JsValue) {
     let scope: DedicatedWorkerGlobalScope = js_sys::global().unchecked_into();
     let _ = scope.post_message(&obj(&[("started", true.into())]));
