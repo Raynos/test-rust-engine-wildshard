@@ -45,8 +45,8 @@ repeats what they say.
 | `loading`       | 1        | 0: no loading screen                           |
 | `menu`          | 1        | 0: no main menu. Off by itself for test tools  |
 | `back`          | 0.8      | Pixels of error by which detail returns a second |
-| `view`          | 1        | what is out of view gives way first; 0: all    |
-|                 |          | around gives way together                      |
+| `view`          | 0        | 1: what is out of view gives way first, not    |
+|                 |          | all around together                            |
 | `noclip`        | 1        | 0: the camera can't fly through things. Key N  |
 | `walk`          | 0        | 1 starts on foot. Key F                        |
 | `aa`            | 4        | samples a pixel: 1, or 4 for smooth edges      |
