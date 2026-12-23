@@ -15,6 +15,7 @@ a zone that depends on the SDK. `<zone>` is a folder or a slug.
 | `wshard build <zone>` | Writes `out/<slug>.wspack`, then cooks it |
 | `wshard check <zone>` | Builds twice in fresh processes, compares |
 | `wshard inspect <pack>` | Lists what a pack holds |
+| `wshard compare <old> <new>` | Finds surface that is gone, new or moved |
 
 - `--variant travel` builds the easy-to-cross version into `out/<slug>.travel.wspack`. With
   `check` it also tests the travel rules. It then lists everything drawn on a
@@ -304,6 +305,27 @@ in names are read as `#`, except in textures.
 - A good build takes in what is new or has grown. It never lowers a number, so small losses
   can't add up. With `--out`, or in `check`, only `--accept` writes the file.
 - `--rough` builds aren't compared.
+
+## After making a zone lighter
+
+`wshard compare old.wspack new.wspack` puts points on every surface of the old pack, one for each
+quarter of a square metre and at least one on each triangle, and looks for a surface of the new pack
+within 10 cm. Then it does the same the other way round. It prints the ten largest spots that are
+gone, new or moved, for what is drawn and for what is solid.
+
+- **No slimmed zone goes into a world without a clean run.** The command fails when a spot is over
+  half a square metre. `--spot` and `--within` change the limits: say so when you use others, and why.
+- Surface nobody can look at is only added up: no way out of it is longer than 4 m.
+- `--only 'built'` looks for the surfaces whose mesh or material fits. Run what may move further, such
+  as land, by itself with a wider `--within`, and all the rest with 10 cm.
+- A side that is only seen from its front must be found facing the same way.
+- "Moved" is a guess: something went here, and something of its size and material is new there.
+- Plants and `leaves()` aren't compared, since their leaves are dealt out anew. Look at pictures.
+- Colours, pictures and light aren't compared either.
+
+Two faults it was made for, neither seen in the counts: meshoptimizer's simplifier with 'Permissive'
+folds a sheet with a front and a back up to nothing, as such a sheet has no rim; and a repeated
+piece cut out of a block needs the block's place in its matrix.
 
 ## Tests
 

@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { comparePacks, type Look, type Move, type Spot } from './compare.ts';
 import { compareWithLast } from './fingerprint.ts';
 import { writePack, type Variant, type Vec3 } from './pack.ts';
 import { checkPack, checkTravel, closeSheets, countPack, overRoads, plantsIn, readPack, type OpenPack } from './read.ts';
@@ -17,12 +18,16 @@ const HELP = `wshard new <slug>       makes a small working zone in zones/<slug>
 wshard build <zone>     runs the zone, writes out/<slug>.wspack, then cooks it if the cook exists
 wshard check <zone>     builds twice in fresh processes and compares; checks the travel rules too
 wshard inspect <pack>   lists what a pack holds
+wshard compare <old pack> <new pack>   finds surface that is gone, new or moved, for a zone that was made lighter
 
 build, check   --variant travel   the easy-to-cross version, out/<slug>.travel.wspack
                --rough            draw shaders that aren't ported yet in grey
 build          --out <file>  --no-cook
 build, check   --accept           what is gone since the last good build is meant to be gone
-inspect        --png <file> [--from x,y,z --to x,y,z --size 960x540 --seconds 0 --exposure 1]  --glb <file>`;
+inspect        --png <file> [--from x,y,z --to x,y,z --size 960x540 --seconds 0 --exposure 1]  --glb <file>
+compare        --within .1        metres a surface may be off
+               --spot .5          square metres a spot may have before the run fails
+               --only <words>     only surfaces whose "mesh, material" fits this pattern`;
 // In `--from -40,8,10` the value starts with a dash, which parseArgs would take for another flag, so join the two.
 const given: string[] = [];
 for (const word of process.argv.slice(2)) {
@@ -34,7 +39,7 @@ const { values: flags, positionals } = parseArgs({
   allowPositionals: true,
   options: {
     variant: { type: 'string', default: 'full' }, rough: { type: 'boolean', default: false }, out: { type: 'string' }, 'no-cook': { type: 'boolean', default: false }, accept: { type: 'boolean', default: false },
-    png: { type: 'string' }, glb: { type: 'string' }, from: { type: 'string' }, to: { type: 'string' }, size: { type: 'string' }, seconds: { type: 'string' }, exposure: { type: 'string' }, help: { type: 'boolean', short: 'h' },
+    png: { type: 'string' }, glb: { type: 'string' }, within: { type: 'string' }, spot: { type: 'string' }, only: { type: 'string' }, from: { type: 'string' }, to: { type: 'string' }, size: { type: 'string' }, seconds: { type: 'string' }, exposure: { type: 'string' }, help: { type: 'boolean', short: 'h' },
   },
 });
 const [command, target] = positionals, now = performance.now.bind(performance);
@@ -126,6 +131,26 @@ function inspect(): number {
   return faults.length ? 1 : 0;
 }
 
+/** Fails if a spot larger than `--spot` is gone, new or moved, in what is drawn or in what is solid. */
+function compare(): number {
+  if (!positionals[2]) throw new Error('compare needs two packs.\n  Fix: wshard compare <old pack> <new pack>');
+  const within = Number(flags.within ?? .1), spot = Number(flags.spot ?? .5), start = now(); if (!(within > 0) || !(spot >= 0)) throw new Error('--within and --spot take a number.\n  Fix: --within .1 --spot .5');
+  const { drawn, solid, plants } = comparePacks(readPack(resolve(target)), readPack(resolve(positionals[2])), { within, ...(flags.only ? { only: new RegExp(flags.only) } : {}) }), at = (v: readonly number[]): string => v.map((n) => n.toFixed(1)).join(', ');
+  const line = (s: Spot | Move): string => `${s.area.toFixed(2)} m2, ${s.size.map((n) => n.toFixed(1)).join(' x ')} m at ${at(s.at)}${'to' in s ? `, now at ${at(s.to)}` : ''} (${s.space}): ${s.mesh.length > 70 ? `${s.mesh.slice(0, 67)}...` : s.mesh}, ${s.material}`;
+  let large = 0;
+  for (const [what, l] of [['Drawn', drawn], ['Solid', solid]] as [string, Look][]) {
+    console.log(`${what}: ${thousands(l.old)} m2 before, ${thousands(l.now)} m2 now; ${thousands(l.hidden[0])} m2 went and ${thousands(l.hidden[1])} m2 came where nobody can look`);
+    for (const [how, list] of [['gone', l.gone], ['new', l.fresh], ['moved', l.moved]] as [string, Spot[]][]) {
+      const over = list.filter((s) => s.area > spot).length; large += over;
+      if (list.length) print(`  ${how}: ${list.reduce((s, o) => s + o.area, 0).toFixed(1)} m2 in ${thousands(list.length)} spots, ${thousands(over)} of them over ${spot} m2${list.length > 10 ? '; the ten largest:' : ''}`, list.slice(0, 10).map(line)); else console.log(`  ${how}: nothing`);
+    }
+  }
+  if (plants[0] || plants[1]) console.log(`Plants and leaves aren't compared: ${thousands(plants[0])} triangles before, ${thousands(plants[1])} now`);
+  const how = `${within} m, ${((now() - start) / 1000).toFixed(0)} s`;
+  console.log(large ? `NOT CLEAN: ${thousands(large)} spots over ${spot} m2 (${how})` : `Clean: nothing over ${spot} m2 is gone, new or moved (${how})`);
+  return large ? 1 : 0;
+}
+
 function create(): number {
   if (!/^[a-z][a-z0-9-]*$/.test(target)) throw new Error(`'${target}' can't name a zone.\n  Fix: use small letters, digits and dashes`);
   const root = repoRoot(process.cwd()), folder = join(root, 'zones', target), template = fileURLToPath(new URL('../template/', import.meta.url));
@@ -137,7 +162,7 @@ function create(): number {
 }
 
 // `watch` goes here: keep this process alive, rerun buildZone in a child on each save, and hand changed parts to the cook.
-const commands: Record<string, () => number | Promise<number>> = { new: create, build, check, inspect };
+const commands: Record<string, () => number | Promise<number>> = { new: create, build, check, inspect, compare };
 try {
   const run = commands[command ?? ''];
   if (flags.help || !run || !target) { console.log(HELP); process.exitCode = flags.help ? 0 : 1; }
