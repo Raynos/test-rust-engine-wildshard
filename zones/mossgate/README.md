@@ -12,22 +12,21 @@ node_modules/.bin/wshard check .                              # add --variant tr
 Heights: the room runs from 0 to 500 m with its gates at 250. The zone takes 250 off, so the
 gates are at 0. The time is always half past eight on a clear morning.
 
-## How it stands (2026-12-22)
+## How it stands (2026-12-23)
 
-Newest pack: `out/mossgate.travel.wspack`, sha256 `99ca3ec5d276388d`. The full version hasn't been built or
-checked for some time.
+For world 29 the travel version of commit 2077b8e is cooked: its pack has sha256 `ab79a3425fde4cb2`, with its
+roads `ac5d39563a23373d`, and the cooked file `e6afaebe3d3eb6ca` (cook 155b4bb). In the tighter file form
+it takes 32.2 MB. The full version hasn't been built or checked for some time.
 
-In a full grid it takes 75% of the budget from 400 m up and 70% from the ground, so it fits (the goal
-is 85%); before, it was 1.30 and 1.01 times too heavy. Measured with its road ring, by `cost --limits`,
-cook 433e7a7. From 430 m on one closed skin stands for each broad crown (`crownSkin` in
-`src/small.ts`). No crack. At the 8 m step, seen from 12.7 km, 118 m of the south border is open, up
-to 11 m high.
+In a full grid it takes 75% of the triangles and 63% of the clusters a zone may have from 400 m up, and
+89% and 92% from the ground at full detail. From 430 m on one closed skin stands for each broad crown (`crownSkin` in
+`src/small.ts`). No crack, and no gap at the border.
 
 Open, most worth first:
 
-1. **Look at it in the engine,** above all the Walking Hill's walk and the Great Oak's boughs. So far
-   they were seen in the zone's own viewer and in a plain drawing.
-2. **The next pack:** the painted ranges have soft edges now (`src/heavens.ts`), which isn't in the pack yet.
+1. **The mountains end at the border like a board,** up to 170 m high in the north and 162 m in the west. They are
+   to fall away as faces of rock, as Nalati's do.
+2. **Look at it in the engine,** above all the Walking Hill's walk and the Great Oak's boughs.
 3. **The crowns' far skins** haven't been looked at in the engine yet.
 4. **The underground** is in and was compared with the room in eight places. The pool at the mill is paler than the
    room's, and the big mushrooms' stems have a sandy grain where the room's is streaked.
