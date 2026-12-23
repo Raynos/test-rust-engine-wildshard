@@ -811,8 +811,10 @@ Newest first. Each line says what the plan said, what happened, and what replace
 - **2026-12-22, everything that can jump gets a fade and a count:** textures, painted look to live
   shader, near pages and skies. In a second build, not flown yet.
 - **2026-12-22, a stand-in was lit as if it stood in the shade of what it stands in for.** So dark
-  rocks and trees show when the full shape leaves: 13,441 pairs of copies in Pine Hollow, 2,044 in
-  Nalati. The cure is in the cook and costs nothing; every zone needs one more cook for it.
+  cliffs show in Nalati when the full shape leaves. The first cure (4384c23) is wrong for trees made
+  of crown and trunk: it took the shaded trunk's light and darkened good far trees. No zone may be
+  cooked with it. The mend takes the light of the whole group that leaves, and counts only after a
+  real Nalati. The first counts of pairs (13,441 and 2,044) were too high and are withdrawn.
 - **2026-12-22, the painted look and the live shader differ in colour** in Nalati and Pine Hollow.
   It gets measured for all ten zones; the goal is under 6 of 255 where they change over. Phones
   hold live shaders to at least 80 m instead of 40.
