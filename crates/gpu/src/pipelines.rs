@@ -295,6 +295,11 @@ impl PipelineManager {
         self.scheduler.state(h)
     }
 
+    /// Compiled, and nobody needs it yet: see `Scheduler::rests`.
+    pub fn rests(&self, h: Handle) -> bool {
+        self.scheduler.rests(h)
+    }
+
     /// The pipeline, if it is ready, marked as used this frame.
     pub fn draw_with(&mut self, h: Handle, frame: u64) -> Option<&GpuRenderPipeline> {
         if self.scheduler.state(h) != State::Ready {

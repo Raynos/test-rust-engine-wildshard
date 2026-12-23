@@ -30,6 +30,7 @@ fn cull(@builtin(global_invocation_id) id: vec3u) {
   var lamps_at = 0u;
   var lamps = 0u;
   var baked = c.material == BAKED;
+  var far = false;
   if (bits == FROM_TABLE) {
     let cell = ws_cell_row(material);
     lamps_at = cell.lamps;
@@ -39,7 +40,8 @@ fn cull(@builtin(global_invocation_id) id: vec3u) {
       bits = (ws_baked_list(c.flags) << 4u) | select(0u, 0x800000u, (c.flags & 8u) != 0u);
       material = 0u;
     } else {
-      material = cell.materials + c.material;
+      material = (cell.materials & ~FAR_LOOK) + c.material;
+      far = (cell.materials & FAR_LOOK) != 0u;
       bits = ws_tables[8u + material];
     }
   }
@@ -65,7 +67,9 @@ fn cull(@builtin(global_invocation_id) id: vec3u) {
     if (dot(at, axis) >= c.cone.w * length(at) + radius) { return; }
   }
   // Past the blend its own shader would do nothing, so the cheap baked one draws it.
-  if (placed.bits == FROM_TABLE && !baked && (bits & LIVE_LOOK) == 0u && length(at) - radius > ws_frame.blend.y) {
+  // Nobody asks for the lists of a zone that is far as a whole.
+  if (placed.bits == FROM_TABLE && !baked && (bits & LIVE_LOOK) == 0u
+      && (far || length(at) - radius > ws_frame.blend.y)) {
     bits = (bits & ~0x3ff0u) | (ws_baked_list(c.flags) << 4u);
   }
 

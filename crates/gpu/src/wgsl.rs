@@ -434,6 +434,7 @@ mod tests {
         let has = |text: &str, line: String| assert!(text.contains(&line), "{line}");
         has(CELL_TABLE, format!("CELLS_AT = {TABLE_CELLS}u"));
         has(CELL_TABLE, format!("MODELS_AT = {TABLE_MODELS}u"));
+        has(CELL_TABLE, format!("FAR_LOOK = {:#x}u", CellRow::FAR_LOOK));
         has(CUT, format!("SKIP = {SKIP:#x}u"));
         has(
             GROW,
@@ -483,9 +484,10 @@ mod tests {
             "only ws_keep asks"
         );
         assert_eq!(code.matches("= ws_keep(").count(), 2);
-        assert!(
-            CULL.contains("(bits & LIVE_LOOK) == 0u && length(at) - radius > ws_frame.blend.y")
-        );
+        assert!(CULL.contains(
+            "(bits & LIVE_LOOK) == 0u
+      && (far || length(at) - radius > ws_frame.blend.y)"
+        ));
         // No other use of the bit, nor of the one that `vs` hands to `fs`.
         let all = PlacedRow::bits(7, true, 1023, 255)
             | PlacedRow::MIRROR

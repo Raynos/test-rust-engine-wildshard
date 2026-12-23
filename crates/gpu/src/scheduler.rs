@@ -436,12 +436,21 @@ impl Scheduler {
         Finish::Keep
     }
 
+    /// Compiled, but without a first draw, since nobody needs it yet: its deadline is infinite. On
+    /// some cards the first draw takes megabytes that never come back.
+    pub fn rests(&self, h: Handle) -> bool {
+        self.get(h).is_some_and(|e| {
+            e.state == State::Warming && !e.warm_sent && e.deadline == f64::INFINITY
+        })
+    }
+
     /// The next compiled group that needs its hidden first draw. At most once a frame.
     pub fn next_warm(&mut self) -> Option<Ticket> {
         let mut best: Option<usize> = None;
         for (i, e) in self.entries.iter().enumerate() {
             if e.state == State::Warming
                 && !e.warm_sent
+                && e.deadline < f64::INFINITY
                 && best.is_none_or(|b| {
                     let b = &self.entries[b];
                     (e.deadline, e.order) < (b.deadline, b.order)
@@ -584,6 +593,25 @@ mod tests {
         assert_eq!(s.totals().late, 0);
         assert!(s.cancel(h));
         assert_eq!(s.state(h), State::Dropped);
+    }
+
+    #[test]
+    fn what_nobody_needs_yet_is_compiled_last_and_not_drawn() {
+        let mut s = Scheduler::new(Limits::default());
+        let far = s.request(1, 0, f64::INFINITY).unwrap();
+        let near = s.request(2, 0, 7.0).unwrap();
+        let [first, second] = [0; 2].map(|_| s.next_start(1).unwrap().ticket);
+        assert_eq!([first.handle, second.handle], [near, far]);
+        assert!(!s.rests(far), "it isn't compiled yet");
+        for t in [first, second] {
+            assert_eq!(s.finish(t, true), Finish::Keep);
+        }
+        let w = s.next_warm().unwrap();
+        assert_eq!(w.handle, near);
+        assert!(s.next_warm().is_none() && s.rests(far) && !s.rests(near));
+        s.set_deadline(far, 8.0);
+        assert!(!s.rests(far));
+        assert_eq!(s.next_warm().unwrap().handle, far);
     }
 
     #[test]

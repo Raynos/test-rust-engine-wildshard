@@ -2,9 +2,12 @@
 const CELLS_AT = 12296u;     // after the 8 baked lists and the bits of 12,288 materials
 const CELL_WORDS = 16u;
 const MODELS_AT = 135176u;   // after 7,680 cells
+const FAR_LOOK = 0x80000000u;
 struct Cell {
   instance: u32, spaces: u32,
-  materials: u32,    // 0xffffffff: it has no seat, and is drawn with the baked look
+  // 0xffffffff: it has no seat, and is drawn with the baked look. FAR_LOOK on it: too far away for
+  // its own shaders, but for those that keep theirs.
+  materials: u32,
   models: u32,
   parts: u32, movers: u32, lamps: u32, lamp_count: u32, record: u32,
   cell: vec2i,

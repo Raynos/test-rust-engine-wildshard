@@ -7,6 +7,7 @@ use stream::seats::{MODELS, RUNGS, Seat, TABLES};
 use super::*;
 use crate::held::{Held, ROWS_FOR_TWO};
 use crate::needs::{BUDGETS, SEATS};
+use crate::zone::Look;
 
 /// Page slots for the shapes of plants, after the far records.
 pub(super) const PLANT_SLOTS: u32 = BUDGETS[PLANTS][needs::PLANT_PAGES] / 2 * ROWS_FOR_TWO;
@@ -405,7 +406,8 @@ impl World {
             blocks: self.tables.blocks.split_off(left as usize),
         };
         write_plants(&r.pools, f, &rows);
-        k.request(r, self.own_shaders, |kind| kind == SKY);
+        let now = gpu::js::now_ms() / 1000.0;
+        k.request(r, self.own_shaders, |kind| kind == SKY, now);
         self.tables.filling.push(Filling {
             seat: s,
             rows,
@@ -464,13 +466,13 @@ impl World {
         if (0..2).any(|i| self.tables.lists[i].len() < count[i]) {
             return None;
         }
-        k.request(r, self.own_shaders, |kind| kind != SKY);
+        k.request(r, self.own_shaders, |kind| kind != SKY, f64::INFINITY);
         for (i, job) in k.facts.jobs.iter().enumerate().filter(|j| j.1.kind != SKY) {
             k.lists[i] = self.tables.lists[through(job)].pop()?;
             let list = DrawList {
                 group: Some(k.jobs[i]).filter(|&h| h != Handle::NONE),
                 variant: Variant::from_bits(job.kind as u8),
-                idle: false,
+                idle: true, // `rest_lists` decides, in this same frame
             };
             r.set_list(k.lists[i], list);
         }
@@ -540,6 +542,58 @@ impl World {
         }
     }
 
+    /// Which places may show shaders of their own from here. True if that has changed.
+    pub(super) fn look_near(&mut self, r: &Renderer, eye: WorldPos, speed: f32) -> bool {
+        let reach = self.live.map_or(1e9, |l| l.min(self.brain.live_reach()));
+        let sight = if Near::everywhere(reach) {
+            0.0
+        } else {
+            Near::sight(reach, speed)
+        };
+        let cells = (sight / CELL_METRES + 0.5).ceil() as i32;
+        let (kinds, places, place_at) = (&self.kinds, &self.layout.places, &self.place_at);
+        let around = (-cells..=cells).flat_map(|z| (-cells..=cells).map(move |x| [x, z]));
+        let around = around.filter_map(|[x, z]| {
+            let &i = place_at.get(&[eye.cell[0] + x, eye.cell[1] + z])?;
+            let bounds = kinds[places[i as usize].kind as usize].facts.head.bounds;
+            let [x, z] = [x, z].map(|n| n as f32 * CELL_METRES);
+            Some((
+                i,
+                near::away(bounds, [eye.pos.x - x, eye.pos.y, eye.pos.z - z]),
+            ))
+        });
+        let different = self.near.update(reach, speed, around);
+        for n in 0..self.near.changed.len() {
+            let i = self.near.changed[n];
+            r.pools.write_cells(i, &[self.cell_row(i as usize)]);
+        }
+        different
+    }
+
+    /// Lists of zones that are too far away rest, and their shaders wait for the first draw.
+    pub(super) fn rest_lists(&mut self, r: &mut Renderer) {
+        let now = gpu::js::now_ms() / 1000.0;
+        let places = &self.layout.places;
+        // Two kinds may share a shader, so those that nobody needs yet go first.
+        for wanted in [false, true] {
+            for &n in self.tables.sits(SHADERS) {
+                let k = &self.kinds[n as usize];
+                let [shows, soon] = self.near.kind(|p| places[p as usize].kind == n);
+                for (i, &list) in k.lists.iter().enumerate().filter(|l| *l.1 != NONE) {
+                    let keeps = |l: &Look| l.job == i as u32 && l.bits & PlacedRow::LIVE != 0;
+                    let keeps = k.facts.looks.iter().any(keeps);
+                    if !wanted {
+                        r.rest_list(list, !(shows || keeps));
+                    }
+                    if (soon || keeps) == wanted {
+                        let by = if wanted { now } else { f64::INFINITY };
+                        r.pipelines.set_deadline(k.jobs[i], by);
+                    }
+                }
+            }
+        }
+    }
+
     /// Shaders that nobody has begun needn't be made, unless another kind waits for the same one.
     fn forget_shaders(&mut self, r: &mut Renderer, n: usize, skies: bool) {
         for i in 0..self.kinds[n].jobs.len() {
@@ -591,10 +645,15 @@ impl World {
         let kind = self.layout.places[place].kind;
         let (k, room) = (&self.kinds[kind as usize], self.rooms.of(place));
         let tables = k.at.tables;
+        let far = if self.near.shows(place as u32) {
+            0
+        } else {
+            CellRow::FAR_LOOK
+        };
         CellRow {
             instance: place as u32,
             spaces: self.spaces_of(place),
-            materials: tables.map_or(NONE, |t| t.materials),
+            materials: tables.map_or(NONE, |t| t.materials | far),
             models: k.at.models.map_or(0, |m| m.first),
             parts: room.map_or(NONE, |r| r.parts.first),
             part_count: room.map_or(0, |r| r.parts.len),
@@ -681,16 +740,21 @@ impl Kind {
 
     /// Asks for those of its shaders. One that is refused, because it was blamed for a lost card or
     /// because the list is full, draws as baked.
-    fn request(&mut self, r: &mut Renderer, own_shaders: bool, which: impl Fn(u32) -> bool) {
-        let now = gpu::js::now_ms() / 1000.0;
+    fn request(
+        &mut self,
+        r: &mut Renderer,
+        own_shaders: bool,
+        which: impl Fn(u32) -> bool,
+        by: f64,
+    ) {
         let jobs = self.facts.jobs.iter().zip(&self.codes).enumerate();
         for (i, (job, code)) in jobs.filter(|j| own_shaders && which(j.1.0.kind)) {
             let hash = content(job);
             let handle = if job.kind == SKY {
-                r.pipelines.request_sky(hash, code, now)
+                r.pipelines.request_sky(hash, code, by)
             } else {
                 let variant = Variant::from_bits(job.kind as u8);
-                r.pipelines.request(hash, variant, code, now)
+                r.pipelines.request(hash, variant, code, by)
             };
             self.jobs[i] = handle.unwrap_or(Handle::NONE);
         }

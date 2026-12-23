@@ -51,7 +51,7 @@ pub struct DrawList {
     /// The zone's shaders. Without them, or until they are ready, the baked look is drawn.
     pub group: Option<Handle>,
     pub variant: Variant,
-    /// Nobody has this list just now, so there is nothing on it.
+    /// Nobody has this list just now, or whoever has it is too far away, so there is nothing on it.
     pub idle: bool,
 }
 
@@ -403,6 +403,13 @@ impl Renderer {
         }
     }
 
+    /// While a list rests, nothing may be on it, and it isn't drawn.
+    pub fn rest_list(&mut self, list: u32, rests: bool) {
+        if let Some(l) = self.lists.get_mut(list as usize) {
+            l.idle = rests;
+        }
+    }
+
     /// Draws clusters that somebody has placed: the first `placed` rows of
     /// `Pools::write_placed`.
     pub fn show_placed(&mut self, placed: u32) {
@@ -523,6 +530,11 @@ impl Renderer {
 
     pub fn lists(&self) -> usize {
         self.lists.len()
+    }
+
+    /// Lists that aren't drawn just now.
+    pub fn resting(&self) -> usize {
+        self.lists.iter().filter(|l| l.idle).count()
     }
 
     pub fn frame_number(&self) -> u64 {

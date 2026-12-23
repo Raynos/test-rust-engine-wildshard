@@ -19,6 +19,7 @@ pub mod links;
 pub mod loss;
 pub mod maps;
 pub mod mover;
+pub mod near;
 pub mod needs;
 pub mod params;
 pub mod plants;

@@ -38,6 +38,7 @@ use crate::layout::{Layout, Place};
 use crate::loader::SOLID;
 use crate::maps;
 use crate::mover::{Pose, pose};
+use crate::near::{self, Near};
 use crate::needs::{self, BUDGETS, SEATS};
 use crate::params::Params;
 use crate::plants::{self, Eye, Tile};
@@ -267,6 +268,9 @@ fn split(to: &MessagePort) -> impl Fn() -> MessagePort {
 pub struct World {
     /// Otherwise everything is drawn with its baked look.
     pub own_shaders: bool,
+    /// `Params::live`.
+    live: Option<f32>,
+    near: Near,
     kinds: Vec<Kind>,
     layout: Layout,
     source: Source,
@@ -507,6 +511,8 @@ impl World {
         let here = layout.places.iter().position(|p| p.cell == [0, 0]);
         let mut world = World {
             own_shaders,
+            live: p.live,
+            near: Near::new(),
             here: here.unwrap_or(0),
             tables: Tables::new(&r.pools.sizes, plant_slots(r)),
             zones_of,
@@ -1088,7 +1094,9 @@ impl World {
 
     /// Whoever has a seat has all of it, down to the shaders.
     fn has_shaders(&self, r: &Renderer) -> bool {
-        let done = |&j: &Handle| matches!(r.pipelines.state(j), State::Ready | State::Dropped);
+        let done = |&j: &Handle| {
+            matches!(r.pipelines.state(j), State::Ready | State::Dropped) || r.pipelines.rests(j)
+        };
         let mut kinds = [PLANTS, SHADERS]
             .into_iter()
             .flat_map(|r| self.tables.sits(r));
@@ -1201,8 +1209,13 @@ impl World {
         }
         let seats = [FILE, PLANTS].map(|rung| self.tables.sits(rung).len() as u32);
         self.visited = seats[0] + seats[1];
-        if self.seat(r) {
+        let nears = self.look_near(r, eye, vel.length());
+        let seated = self.seat(r);
+        if seated {
             self.busy_at = now;
+        }
+        if nears || seated {
+            self.rest_lists(r);
         }
         self.write_tiles(r);
         for &i in self.tables.sits(FILE) {

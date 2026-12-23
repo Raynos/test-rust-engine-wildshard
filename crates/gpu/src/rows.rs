@@ -237,6 +237,12 @@ pub struct SeenRow {
 #[derive(Clone, Copy, Debug, PartialEq, Pod, Zeroable)]
 pub struct EntryRow(pub [u32; 4]);
 
+impl CellRow {
+    /// Add this to `materials` while the zone is too far away for its own shaders to show. Only those
+    /// marked `PlacedRow::LIVE` still do.
+    pub const FAR_LOOK: u32 = 1 << 31;
+}
+
 impl EntryRow {
     /// An entry that draws nothing.
     pub const NOTHING: EntryRow = EntryRow([0xffff, 0, 0, 0]);
