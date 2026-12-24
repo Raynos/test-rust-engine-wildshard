@@ -11,6 +11,8 @@ const cage = (shut: boolean): Carry => ({
     ...[-1, 1].map((s) => ({ at: [s * (HW - .06), H / 2, 0], size: [.12, H, 2 * HW] }) as const),
     ...shut ? [{ at: [0, H / 2, HW - .06], size: [2 * HW, H, .12] } as const] : [],
   ],
+  // The blind sides are bars that one sees through, and the camera mustn't sit on the roof and look at its tin.
+  sight: [{ at: [0, -.12, 0], size: [2 * HW + .1, .24, 2 * HW + .1] }, { at: [0, H + .26, 0], size: [2 * HW + .3, .52, 2 * HW + .3] }],
   surface: 'metal',
 });
 

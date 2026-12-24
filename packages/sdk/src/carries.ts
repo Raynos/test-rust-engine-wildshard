@@ -20,6 +20,8 @@ export interface Carry {
   coarse?: readonly [number, number];
   /** Boxes in the mover's own metres: their middle and size. */
   boxes?: readonly { at: Vec3; size: Vec3 }[];
+  /** What the camera behind somebody meets, in place of all that: boxes again. It looks between bars that hold people, and a roof may be air for them. */
+  sight?: readonly { at: Vec3; size: Vec3 }[];
   surface?: string;
 }
 /** By the mover's name; `lift *` is every one whose name begins like that. `zones/<slug>/src/carries.ts` exports one as `carries`. */
@@ -124,14 +126,19 @@ export function carriesOf(open: OpenPack, list: CarryList): string | undefined {
     for (const i of found) {
       const m = open.pack.movers[i]!, at = new Vector3().setFromMatrixPosition(moverMatrix(movers, i, 0)), parts = skins(open, i, carry);
       if (!parts.length) throw new ZoneError(`what carries people, '${m.name}'`, 'nothing of it is solid', 'give it boxes, or take its shape from what is drawn');
-      const points = new Map<string, number>();
-      const number = (p: Vec3): number => { const k = key(p); if (!points.has(k)) points.set(k, points.size); return points.get(k)!; };
-      const faces = parts.map((s) => {
-        const whole = s.tris.map((t) => t.map(number)).filter(([a, b, c]) => a !== b && b !== c && c !== a);
-        return `faces ${s.surface} ${s.both ? 2 : 1} ${whole.flat().join(' ')}`;
-      });
+      const written = (parts: Skin[], sight: string): string[] => {
+        const points = new Map<string, number>();
+        const number = (p: Vec3): number => { const k = key(p); if (!points.has(k)) points.set(k, points.size); return points.get(k)!; };
+        const faces = parts.map((s) => {
+          const whole = s.tris.map((t) => t.map(number)).filter(([a, b, c]) => a !== b && b !== c && c !== a);
+          return `${sight}faces ${s.surface} ${s.both ? 2 : 1} ${whole.flat().join(' ')}`;
+        });
+        return [`${sight}points ${[...points.keys()].join(' ')}`, ...faces];
+      };
+      const sees = carry.sight?.flatMap((b) => boxOf(b.at, b.size));
       const place = at.toArray().map((v) => +v.toFixed(3) || 0).join(' ');
-      lines.push(`mover ${m.name.trim().replace(/\s+/g, '-')} ${m.period} ${place}`, `points ${[...points.keys()].join(' ')}`, ...faces);
+      lines.push(`mover ${m.name.trim().replace(/\s+/g, '-')} ${m.period} ${place}`, ...written(parts, ''));
+      if (sees) lines.push(...written([{ surface: carry.surface ?? 'other', both: false, tris: sees }], 'sight-'));
     }
   }
   return lines.length ? `carries 1\n${lines.join('\n')}\n` : undefined;

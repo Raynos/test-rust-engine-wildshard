@@ -599,7 +599,7 @@ impl Walks {
             },
         };
         let shot = now.follow.go(look, dt, |from, way| {
-            o.feet.sweep(LENS, from, way).map_or(1.0, |h| h.part)
+            o.feet.looks(LENS, from, way).map_or(1.0, |h| h.part)
         });
         let eye = base.moved(shot.eye);
 

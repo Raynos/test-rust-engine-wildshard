@@ -879,6 +879,14 @@ impl Feet {
             .sweep(near, &Body::ball(radius), from, way)
     }
 
+    /// The same for the camera behind them.
+    pub fn looks(&self, radius: f32, from: Vec3, way: Vec3) -> Option<Hit> {
+        let near = &self.near[..self.count];
+        self.touch
+            .as_ref()?
+            .looks(near, &Body::ball(radius), from, way)
+    }
+
     /// Metres a second, on foot.
     pub fn velocity(&self) -> Vec3 {
         match &self.rider {
