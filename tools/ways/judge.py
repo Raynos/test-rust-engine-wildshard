@@ -4,6 +4,9 @@ The flood goes half a metre at a time and misses by a hair now and then. So each
 long, is walked 24 times in both files from starts up to a quarter metre aside. What walks in the old file and never in
 the new one is listed as SHUT. Places the new file lets one into and not out of again are listed as TRAP, if running and
 jumping to sixteen sides doesn't help either and it did in the old file. Ends with 1 if there is anything to look at.
+
+DIR/look.txt gets one line for each of those: x y z, how many places, and what. Look at them once, and give the list as
+WAYS_KNOWN the next time: what is on it at the same place and isn't larger is only counted then.
 """
 import collections, os, re, struct, subprocess, sys
 
@@ -125,7 +128,7 @@ rows += ['%s %s %s' % (v[0], *k) for k, v in long.items()]
 walk = run('again', rows)
 pair = lambda s: [int(v) for v in s.split()]
 
-shut, unsure = [], []
+shut, unsure, look = [], [], []
 for k, g in enumerate(gone):
     best = [[0, 0], [0, 0]]
     for v in (0, 1):
@@ -135,6 +138,7 @@ for k, g in enumerate(gone):
     line = '%4d places at %s: up to %d of 24 got there in the old file, %d in the new one' % (len(g), a.middle(g), best[0][0], best[1][0])
     if best[0][0] >= 6 and best[1][0] * 4 < best[0][0]:
         shut.append(line)
+        look.append((a.middle(g), len(g), 'SHUT ' + line))
     elif best[0][0] < 6:
         unsure.append(line)
 print('%d groups of places gone, %d of them of 3 places or more, %d of those SHUT:' % (len(every), len(gone), len(shut)))
@@ -148,6 +152,7 @@ for (x, y), (n, was, now) in long.items():
     for q, d in ((0, 'there'), (1, 'back')):
         if o[q] >= 6 and w[q] * 4 < o[q]:
             ways.append('  SHUT way %s: from %s to %s, %d of 24, now %d; round %s m, was %s' % (d, x, y, o[q], w[q], 'none' if now == '999.0' else now, was))
+            look.append((x.replace(',', ' '), 1, ways[-1].strip()))
 print('%d ways more than 4 m longer, %d of them SHUT:' % (len(long), len(ways)))
 print('\n'.join(ways))
 
@@ -163,6 +168,8 @@ for k, g in enumerate(held):
         free = [sum(int(q) for q in re.findall(r'(?:walk|jump) (\d+)', left[v]['t%d_%d' % (k, j)])) for v in (0, 1)]
         if not free[1]:
             (traps if free[0] else same).append('%4d places round %s' % (len(g), b.text(n)))
+            if free[0]:
+                look.append((b.text(n).replace(',', ' '), len(g), 'TRAP ' + traps[-1]))
 print('%d new spots the flood finds no way out of, %d of them a TRAP:' % (len(held), len(traps)))
 print('\n'.join('  TRAP ' + l for l in traps))
 print('%d without a way out in either file: %s' % (len(same), '; '.join(same)))
@@ -171,7 +178,25 @@ note = 'NOT TRIED: %d single places or pairs (%d places) at the edge of somethin
 if small:
     print(note)
     print('  the first of them: ' + '; '.join(a.text(g[0]) for g in small[:12]))
-look = len(shut) + len(ways) + len(traps)
+open(DIR + '/look.txt', 'w').write(''.join('%s %d %s\n' % l for l in look))
+known = []
+if os.environ.get('WAYS_KNOWN'):
+    for l in open(os.environ['WAYS_KNOWN']):
+        if l.strip() and l[0] != '#':
+            w = l.split()
+            known.append(([float(v) for v in w[:3]], int(w[3]), w[4]))
+
+
+def is_known(l):
+    at = [float(v) for v in l[0].split()]
+    return any(k[2] == l[2].split()[0] and l[1] <= k[1] + 2 and sum((p - q) ** 2 for p, q in zip(at, k[0])) < 1.5 ** 2 for k in known)
+
+
+new = [l for l in look if not is_known(l)]
+if known:
+    print('%d of the %d are known. NEW:' % (len(look) - len(new), len(look)))
+    print('\n'.join('  %s: %s' % (l[0], l[2]) for l in new))
+look = len(new)
 print('TO LOOK AT: %d. A top one can no longer climb onto is fine; a floor, room, stair, ladder, bridge, gate or path is not, nor a trap.' % look
-      if look else 'ALL WAYS OPEN' + (', of those tried. ' + note if small else ''))
+      if look else 'ALL WAYS OPEN' + (', but for %d known things' % (len(known)) if known else '') + (', of those tried. ' + note if small else ''))
 sys.exit(1 if look else 0)

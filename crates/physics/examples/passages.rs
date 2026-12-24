@@ -5,6 +5,7 @@
 //! passages again ZONE WAYS x,z      each way there and back, 24 times from starts up to 0.25 m aside; JUMP=1: with jumps
 //! passages leave ZONE POINTS x,z    from each point to 16 sides, walking and then running with a jump: how many get away
 //! BREAK=x,y,z,size puts a box into NEW, to see that `diff` and `flood` find it. `tools/ways/ways.sh` runs all of it.
+//! passages same OLD NEW x,z         ends with 0 if what is solid is the same in both, byte for byte, and else with 1
 //! passages compare NEWZONE A B x,z what A has and B lacks: places, steps, and how far round it is now
 use format::solid::{DOUBLE, LAND, SLOT, Solid, SolidPage, write_tables, write_triangles};
 use glam::Vec3;
@@ -313,7 +314,7 @@ fn main() {
         (Vec3::new(n[0], n[1], n[2]), extra(n[3] * 0.5))
     });
     // BREAK belongs to the new file.
-    let path = if args[0] == "diff" { &args[2] } else { &args[1] };
+    let path = if ["diff", "same"].contains(&args[0].as_str()) { &args[2] } else { &args[1] };
     let (file, pages, top, low) = open(path);
     let new_eye = || {
         let mut near = vec![Near { zone: 0, at: Vec3::ZERO }];
@@ -324,6 +325,12 @@ fn main() {
         e
     };
     match args[0].as_str() {
+        "same" => {
+            let (old_file, old_pages, ..) = open(&args[1]);
+            let same = old_file.tables() == file.tables() && old_pages == pages;
+            println!("what is solid is {} in both", if same { "the same byte for byte" } else { "not the same" });
+            std::process::exit(i32::from(!same));
+        }
         "diff" => {
             let (old_file, old_pages, old_top, old_low) = open(&args[1]);
             let (top, low) = (top.max(old_top), low.min(old_low));
