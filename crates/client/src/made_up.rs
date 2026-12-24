@@ -170,6 +170,8 @@ fn one(id: u32, middle: WorldPos, time: f32) -> Other {
         yaw,
         on_ground,
         stance: Default::default(),
+        waves: None,
+        name: None,
         steed: None,
         empty: false,
         ride: rides.then_some(Ride {

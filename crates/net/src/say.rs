@@ -12,7 +12,7 @@ const WELCOME: u8 = 128;
 const NEWS: u8 = 129;
 const ANSWER: u8 = 130;
 
-fn u16_at(b: &[u8], at: usize) -> Option<u16> {
+pub(crate) fn u16_at(b: &[u8], at: usize) -> Option<u16> {
     Some(u16::from_le_bytes(b.get(at..at + 2)?.try_into().ok()?))
 }
 fn u32_at(b: &[u8], at: usize) -> Option<u32> {
@@ -114,6 +114,9 @@ pub struct Mine {
     /// Metres a second along x and z that they mean to go, as long as there is something near that they may push. Who
     /// pushes is slower than that.
     pub goes: Option<[f32; 2]>,
+    /// Goes up when the page has lost what it knew, since it slept or the line was new. Then it hears again of all that
+    /// is told only once: of crates and of names.
+    pub begun: u8,
 }
 impl Mine {
     const HEAD: usize = 12;
@@ -126,7 +129,7 @@ impl Mine {
         // A deck counts only in the cell that it was told for, so the state itself is packed.
         let packed = self.state.pack(Id(0), 0);
         let len = Mine::HEAD + packed.bytes().len();
-        b[1] = 0;
+        b[1] = self.begun;
         b[0] = if self.watches { WATCHES } else { WALKS };
         b[2..4].copy_from_slice(&self.heard.to_le_bytes());
         b[4..8].copy_from_slice(&self.time.to_le_bytes());
@@ -156,6 +159,7 @@ impl Mine {
             time,
             state: State::unpack(&packed, cell).2,
             goes,
+            begun: b[1],
         })
     }
 }
@@ -266,6 +270,7 @@ mod tests {
             time: 4_000_000_000,
             state,
             goes: Some([-3.25, 15.0]),
+            begun: 7,
         };
         let mut b = [0; Mine::MOST_BYTES];
         assert_eq!(mine.write(&mut b), Mine::MOST_BYTES);
@@ -329,6 +334,7 @@ mod tests {
             time: 0,
             state: State::default(),
             goes: None,
+            begun: 7,
         };
         let mut b = [0; Mine::MOST_BYTES];
         let mine_len = mine.write(&mut b);

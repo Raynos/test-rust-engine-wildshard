@@ -309,7 +309,7 @@ mod tests {
             dir: dir.canonicalize().unwrap(),
             data,
             throttle: Throttle::new(None, Duration::ZERO),
-            live: Some(live::Live::open("no folder".into())),
+            live: Some(live::Live::open("no folder".into(), None)),
         }
     }
 

@@ -420,6 +420,9 @@ colour. Drag it, zoom with the wheel or two fingers, click a place and press "Go
 over what stands there, on foot on the ground. The small map turns with the camera, so left on it is left on
 the screen. `map.js` comes last, and until it is there M does nothing. Its pictures: `tools/map/README.md`.
 
+**V**, or WAVE on a phone, waves to others for 2.4 s, on foot or on a ride. What one is called stands in the menu's
+settings, but only on a page from this computer, since only that one looks for others: `docs/people.md`.
+
 **H** calls the zone's own mount, and sends it away again: in Signal Dunes its camel, in Mossgate its boar, in Pine
 Hollow its elk, and Nalati's horse wherever a zone has none (`crates/client/src/steeds.rs`). All have four paces. With
 a key held the horse canters (8.6 m/s), with Shift he gallops (14.8); the camel does 7.5 and 11.5, the boar 12.5 and
@@ -476,6 +479,8 @@ results(brief?: boolean): Results1   // any time; true leaves out `series` and `
 reset(): void                        // settle and measure again
 overlay(on: boolean): void           // the numbers in the corner
 mouseSpeed(factor: number): void     // 1 is usual, 0.05 to 10
+callMe?(name: string): string | undefined // what others read over one's head: what the rules leave of it.
+                                     // Only there on a page from this computer
 heroes: string                       // whom one can be, a line for each: name, text for the menu, zone
 hero(who?: "auto" | "none" | name): string // whom one sees from behind on foot; "auto": the
                                      // spirit on the roads, and in each zone its hero. true is Rook, false the

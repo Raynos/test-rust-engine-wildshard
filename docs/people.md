@@ -1,7 +1,7 @@
 # How people see each other
 
 One server on this computer, 127.0.0.1 and nowhere else, and any number of pages up to 1,024. No
-accounts and no names: a number for each visit. The page that is online asks for no connection.
+accounts: a number for each visit, and a name that anybody may choose. The page that is online asks for no connection.
 
 - `crates/net` has the messages and the smoothing. The server, the page and the program that plays a
   crowd run the same code.
@@ -29,6 +29,24 @@ of them lately.
   never faster than 20 m/s on top of how they move.
 - Only more than 20 m at once is another place. There they fade out and in, as when they come and go.
 
+## Names and waving
+
+What somebody is called stands over their head. The menu makes up two words, one can write something else there,
+and it is kept in that browser only.
+
+- `Name::of` in `crates/net/src/name.rs` has the rules, for the page and the server alike: at most 16 letters,
+  digits, spaces and `- ' . _`. It drops line breaks, unseen characters and whatever draws over others.
+- The server passes a name on once to each page that sees that person, and again when it is new, at most once a
+  second. No name is ever written into a log or a report; `Debug` prints "a name".
+- Only bots are called "Bot …". A bot is who knows the 16 bytes that `server --bot-key <file>` writes into that file
+  at its start.
+
+**V** waves. It goes with the place (`Stance::Waves`), and is shown by the newest word and not as late as the rest,
+so that it is seen within 0.2 s.
+
+A page that slept, or whose line was new, says so in `Mine::begun`. It then hears all of it again: names, and the
+crates that aren't at home.
+
 ## Crates and barrels
 
 Loose things are the same for everybody. The server moves them by the page's own code
@@ -43,7 +61,7 @@ Loose things are the same for everybody. The server moves them by the page's own
 - Who comes later hears first of everything in the cell that isn't at home. Something goes home when it fell off
   the world, or when nobody was within 120 m for 5 minutes.
 - Of each kind of zone the nearest cell counts, among the nine round a page.
-- Nobody pushes while they stand on a lift or a ship.
+- Whoever stands on a lift or a ship pushes like everybody else: their place in the world counts.
 
 Without a server, or after 5 s without a word from it, each page has its own crates again. If the server can't
 read the zone files it says so once, and goes on without shared crates.

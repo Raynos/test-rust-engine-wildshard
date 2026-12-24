@@ -129,6 +129,7 @@
 #menu .choice[aria-pressed=true] { background: var(--cyan); color: var(--navy); }
 #menu .slide { display: flex; align-items: center; gap: 14px; }
 #menu .slide input { width: 210px; accent-color: var(--cyan); }
+#menu .setting .name { box-sizing: border-box; width: 210px; min-height: 36px; padding: 0 12px; border: 1px solid var(--line); border-radius: 0; background: var(--faint); color: inherit; font: inherit; font-size: 16px; user-select: text; -webkit-user-select: text; }
 #menu .slide output { min-width: 44px; text-align: right; }
 #menu .sheet p, #menu-report .sheet p { margin: 18px 0 8px; color: var(--dim); }
 #menu .again, #menu-report .again { margin-top: 14px; min-height: 44px; padding: 8px 22px; border: 1px solid var(--cyan); color: var(--cyan); }
@@ -262,7 +263,7 @@
 /* What a finger has to meet, and no line about keys where there are none. */
 @media (hover: none) {
   #menu .sheet .back, #menu-report .sheet .back, #menu .choice { min-width: 44px; min-height: 44px; }
-  #menu .slide input { height: 44px; }
+  #menu .slide input, #menu .setting .name { height: 44px; }
   #menu h2 small { display: none; }
   #menu .play:focus-visible { filter: none; box-shadow: 0 0 34px rgba(143, 227, 255, .34), 0 14px 44px rgba(0, 0, 0, .4); }
 }

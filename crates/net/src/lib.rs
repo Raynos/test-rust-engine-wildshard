@@ -6,22 +6,25 @@
 //! - [`Mine`] goes to the server, [`News`] comes back ([`say`]).
 //! - [`Company`] is everybody in sight, a little in the past ([`company`]).
 //! - [`Things`] is where the crates of a cell lie that somebody has pushed ([`things`]).
+//! - [`Called`] is what one is called, and [`Names`] what others are ([`name`]).
 //! - [`Ask`] and [`Answer`] make one clock for all, so that a ferry is at the same place for everybody ([`clock`]).
 
 pub mod clock;
 pub mod company;
+pub mod name;
 pub mod say;
 pub mod state;
 pub mod things;
 
 pub use clock::{Follows, Shared};
 pub use company::{Company, LATE_MS, Person};
+pub use name::{Called, IsBot, MOST_LETTERS, Name, Names};
 pub use say::{Answer, Ask, Hello, Mine, News, Welcome};
 pub use state::{Deck, Id, Packed, Stance, State};
 pub use things::{Lies, MOST_THINGS, Thing, Things, Yard};
 
 /// Changes whenever a message does. A page and a server with different numbers have nothing to say to each other.
-pub const VERSION: u8 = 4;
+pub const VERSION: u8 = 5;
 /// People at once on one server: a number has ten bits.
 pub const MOST_PEOPLE: usize = 1024;
 /// Others that one page hears of at once.

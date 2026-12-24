@@ -648,6 +648,7 @@ fn controls(document: &Document, window: &Window, canvas: &HtmlCanvasElement, sh
                 s.add(In::Horse, 1);
                 say_why(&w, &s);
             }
+            "KeyV" => s.add(In::Wave, 1),
             "Space" => {
                 // Else the browser scrolls, or presses whatever was clicked last.
                 e.prevent_default();
@@ -876,6 +877,19 @@ fn publish(page: &Rc<Page>) {
     });
     set(&api, "mouseSpeed", speed.as_ref());
     speed.forget();
+    // What others read over one's head. Where nobody is looked for, it isn't there.
+    let host = page.window.location().hostname();
+    if host.is_ok_and(|h: String| crate::people::may_ask(&h)) {
+        let p = page.clone();
+        let call = Closure::<dyn FnMut(String) -> Option<String>>::new(move |name: String| {
+            // The rules cut it, and refuse what only bots may be called.
+            let name = net::Name::of(&name).filter(|n| !n.is_a_bots())?;
+            p.shared.call(&name);
+            Some(name.as_str().to_string())
+        });
+        set(&api, "callMe", call.as_ref());
+        call.forget();
+    }
     let p = page.clone();
     let hero = Closure::<dyn FnMut(JsValue) -> JsValue>::new(move |on: JsValue| {
         let who = match (on.as_bool(), on.as_string().as_deref()) {

@@ -3,7 +3,8 @@
 use glam::{Quat, Vec3};
 use hero::Ride;
 use net::{
-    Answer, Company, Deck, Id, Mine, News, Person, Shared, Stance, State, Things, Welcome, Yard,
+    Answer, Company, Deck, Id, MOST_PEOPLE, Mine, Name, Names, News, Person, Shared, Stance, State,
+    Things, Welcome, Yard,
 };
 use touch::mover::Pose;
 
@@ -86,6 +87,11 @@ pub struct People {
     /// The crates of the cells around, and when anything last came.
     yards: Vec<Yard>,
     came: f64,
+    /// `Mine::begun`.
+    begun: u8,
+    /// What others are called, by their number's place, and since when they wave.
+    names: Vec<Option<(Id, Name)>>,
+    waving: Vec<(Id, f64)>,
 }
 
 /// Somebody's flying ship, as long as they are there: the server tells of people only, so each page remembers
@@ -112,10 +118,13 @@ impl Ship {
 const SILENCE_MS: f64 = 5000.0;
 
 impl People {
-    /// What came is no longer known in full: from here on only what comes next counts.
+    /// What came is no longer known in full: from here on only what comes next counts. The server hears of it, and
+    /// tells again what it tells only once.
     pub fn begin(&mut self) {
         self.company.clear();
         self.yards.clear();
+        self.names.clear();
+        self.begun = self.begun.wrapping_add(1);
     }
 
     /// A message, and when it came. `cell`: the one that one is in oneself. What can't be read is left out.
@@ -127,6 +136,13 @@ impl People {
         } else if let Some(things) = Things::read(said) {
             self.came = when;
             self.hear_things(&things, when, cell);
+        } else if let Some(names) = Names::read(said) {
+            self.names.resize(MOST_PEOPLE, None);
+            for (id, name) in names.list() {
+                if let Some(of) = self.names.get_mut(id.number()) {
+                    *of = Some((id, name));
+                }
+            }
         } else if let Some(Answer { time, sent }) = Answer::read(said) {
             self.shared.answer(time.into(), sent - self.began, when);
         } else if let Some(welcome) = Welcome::read(said) {
@@ -147,7 +163,10 @@ impl People {
         self.yards.retain(|y| y.cell().is_some_and(|c| far(c) <= 2));
         // Until its clock is known, a page can't say what is late.
         let now = self.shared.at(when).unwrap_or(things.time.into());
-        let known = self.yards.iter_mut().find(|y| y.cell() == Some(things.cell));
+        let known = self
+            .yards
+            .iter_mut()
+            .find(|y| y.cell() == Some(things.cell));
         match known {
             // What was told while one was away isn't known, so it begins anew.
             Some(y) => y.hear(things, now, when),
@@ -163,7 +182,10 @@ impl People {
     /// The crates of the cells around that a server decides about, and its clock in milliseconds.
     pub fn yards(&self, now: f64) -> Option<(f64, &[Yard])> {
         let is_there = !self.yards.is_empty() && now - self.came < SILENCE_MS;
-        self.shared.at(now).filter(|_| is_there).map(|t| (t, &self.yards[..]))
+        self.shared
+            .at(now)
+            .filter(|_| is_there)
+            .map(|t| (t, &self.yards[..]))
     }
 
     /// The server's clock in seconds, once it is known: the same for everybody.
@@ -181,6 +203,7 @@ impl People {
             time: now as u64 as u32,
             state: state(me, &mut self.yaw, self.id),
             goes: me.goes,
+            begun: self.begun,
         }
         .write(b)
     }
@@ -204,7 +227,23 @@ impl People {
                 Some(ship?.deck(cell))
             }
         };
-        self.others.extend(people.iter().map(|p| other(p, &decks)));
+        let waving = &mut self.waving;
+        waving.retain(|w| people.iter().any(|p| p.id == w.0 && p.waves));
+        for p in people.iter().filter(|p| p.waves) {
+            if !waving.iter().any(|w| w.0 == p.id) {
+                waving.push((p.id, now));
+            }
+        }
+        let names = &self.names;
+        self.others.extend(people.iter().map(|p| {
+            let name = names.get(p.id.number()).copied().flatten();
+            let since = waving.iter().find(|w| w.0 == p.id);
+            Other {
+                waves: since.map(|w| ((now - w.1) / 1000.0) as f32),
+                name: name.filter(|n| n.0 == p.id).map(|n| n.1),
+                ..other(p, &decks)
+            }
+        }));
         let left = ships.iter().filter(|s| s.empty).map(|s| Other {
             id: LEFT | u32::from(s.id.0),
             choice: Choice::Always(Who::SPIRIT),
@@ -213,6 +252,8 @@ impl People {
             yaw: s.ride.yaw,
             on_ground: true,
             stance: Stance::Plain,
+            waves: None,
+            name: None,
             steed: Some(s.steed),
             ride: Some(s.ride),
             empty: true,
@@ -361,6 +402,8 @@ fn other(p: &Person, decks: Decks) -> Other {
         yaw,
         on_ground: s.on_ground,
         stance: s.stance,
+        waves: None,
+        name: None,
         steed,
         // What a newer page rides and this one doesn't know looks like on foot.
         ride: ride_as_told(s, yaw, steed),
@@ -403,6 +446,7 @@ mod tests {
         let p = Person {
             id,
             state,
+            waves: false,
             shows: 1.0,
         };
         other(&p, &|_, _| None)
@@ -436,6 +480,7 @@ mod tests {
         let new = Person {
             id: Id(1),
             state: new,
+            waves: false,
             shows: 1.0,
         };
         let new = other(&new, &|_, _| None);
@@ -485,6 +530,7 @@ mod tests {
         let told = |id: u16, state: State| Person {
             id: Id(id),
             state,
+            waves: false,
             shows: 1.0,
         };
         let mut ships = Vec::new();
@@ -543,6 +589,7 @@ mod tests {
         let p = Person {
             id: Id(1),
             state: told,
+            waves: false,
             shows: 1.0,
         };
         // It has turned by a quarter meanwhile.
@@ -885,6 +932,63 @@ mod tests {
                     .to_vec(),
             )
         }
+    }
+
+    #[test]
+    fn a_wave_is_seen_within_a_fifth_of_a_second_and_a_name_before_it() {
+        let mut room = Room::new();
+        // 60 ms there and back for each.
+        let mut one = Tab::open(&mut room, 0, 5_000.0, 30.0, 1);
+        let mut other = Tab::open(&mut room, 0, -31_000.0, 30.0, 2);
+        let name = Name::of("Quiet Otter").unwrap();
+        let mut b = [0; net::Called::MOST_BYTES];
+        let len = net::Called { name }.write(&mut b);
+        one.to_room.push_back((31.0, b[..len].to_vec()));
+        let camel = Steed::told(3);
+        for (rides, from) in [(false, 5_000u32), (true, 12_000)] {
+            let (mut seen, mut ends, mut most) = (None, 0, 0.0f32);
+            for ms in from - 5_000..from + 5_000 {
+                let real = f64::from(ms);
+                one.carry(real);
+                other.carry(real);
+                if ms % 50 == 0 {
+                    room.go(ms);
+                }
+                if ms * 3 % 25 >= 3 {
+                    continue;
+                }
+                let waves = (from..from + 2_400).contains(&ms);
+                let at = |x: f32| Me {
+                    at: WorldPos::new([0, 0], Vec3::new(x, 0.0, 0.0)),
+                    velocity: Vec3::ZERO,
+                    ..me()
+                };
+                one.draw(real, |_| Me {
+                    stance: if waves { Stance::Waves } else { Stance::Plain },
+                    steed: camel.filter(|_| rides),
+                    ride: rides.then_some([0.5, 0.0, 0.0]),
+                    ..at(0.0)
+                });
+                let sees = other.draw(real, |_| at(3.0)).1;
+                if ms < from - 1_000 {
+                    continue;
+                }
+                let o = sees.first().expect("somebody");
+                assert!(o.name == Some(name) && o.stance == Stance::Plain);
+                assert_eq!(o.steed.is_some(), rides);
+                if let Some(t) = o.waves {
+                    seen.get_or_insert(ms);
+                    (ends, most) = (ms, most.max(t));
+                }
+            }
+            let late = [seen.expect("no wave") - from, ends - from - 2_400];
+            eprintln!(
+                "a wave is seen after {} ms and ends after {} ms, {most:.2} s long",
+                late[0], late[1]
+            );
+            assert!(late.iter().all(|l| *l < 200) && (2.2..2.6).contains(&most));
+        }
+        assert_eq!(room.stats.refused, 0);
     }
 
     #[test]

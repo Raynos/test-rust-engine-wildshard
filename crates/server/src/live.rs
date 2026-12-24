@@ -32,11 +32,12 @@ pub struct Live {
 
 impl Live {
     /// `data`: the folder with the zone files, for the crates that people push. Without them every page has its own.
-    pub fn open(data: PathBuf) -> Live {
+    /// `bot_key`: who says it is a bot.
+    pub fn open(data: PathBuf, bot_key: Option<[u8; 16]>) -> Live {
         let (door, comes) = sync_channel(DOOR);
         let told = Arc::new(Mutex::new(Told::default()));
         let tell = told.clone();
-        std::thread::spawn(move || run(&comes, &tell, data));
+        std::thread::spawn(move || run(&comes, &tell, data, bot_key));
         Live { door, told }
     }
 
@@ -83,15 +84,22 @@ impl Live {
 /// What the world is called whose crates everybody shares.
 const WORLD: &str = "world";
 
-fn run(comes: &Receiver<Box<dyn Wire>>, told: &Mutex<Told>, data: PathBuf) {
+fn run(
+    comes: &Receiver<Box<dyn Wire>>,
+    told: &Mutex<Told>,
+    data: PathBuf,
+    bot_key: Option<[u8; 16]>,
+) {
     let (tick, start) = (Duration::from_millis(TICK_MS.into()), Instant::now());
     let mut room = Room::new();
+    room.bot_key = bot_key;
     let mut now = Told::default();
     let mut next = start;
     // It takes a second, and nobody waits for it.
     let (read, yards) = sync_channel(1);
     std::thread::spawn(move || {
-        let _ = read.send(Yards::open(&data, WORLD).inspect_err(|e| println!("no shared crates: {e}")));
+        let _ =
+            read.send(Yards::open(&data, WORLD).inspect_err(|e| println!("no shared crates: {e}")));
     });
     loop {
         // With nobody here it sleeps until somebody comes.

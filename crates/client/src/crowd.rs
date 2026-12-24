@@ -647,7 +647,8 @@ impl One {
         }
         let mut spot = self.near.map(|place| &mut near[place]);
         match o.stance {
-            Stance::Plain => {}
+            // `Other::waves` says it.
+            Stance::Plain | Stance::Waves => {}
             Stance::Again => motion.again = true,
             Stance::Glides => motion.glides = true,
             Stance::Climbs => motion.climb = Some(Climb::reaches(o.yaw)),
@@ -716,6 +717,8 @@ mod tests {
             yaw: 0.0,
             on_ground: true,
             stance: Default::default(),
+            waves: None,
+            name: None,
             steed: None,
             ride: None,
             empty: false,

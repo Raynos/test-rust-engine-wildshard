@@ -6,7 +6,7 @@ mod made;
 
 use glam::{Quat, Vec3};
 use made::{HERE, Tri, block, land};
-use net::{Hello, Mine, News, Packed, State, Things, VERSION, Yard};
+use net::{Deck, Hello, Mine, News, Packed, State, Things, VERSION, Yard};
 use server::room::Room;
 use server::wire::{Gone, Wire};
 use server::yards::Yards;
@@ -77,6 +77,9 @@ struct Page {
     /// The most metres that any thing went in one picture.
     leapt: f32,
     last: Vec<(usize, Vec3)>,
+    /// `Mine::begun`, and what carries them.
+    begun: u8,
+    deck: Option<Deck>,
 }
 
 impl Page {
@@ -96,6 +99,8 @@ impl Page {
             heard: 0,
             leapt: 0.0,
             last: Vec::new(),
+            begun: 0,
+            deck: None,
         }
     }
     fn draw(&mut self, ms: f64, says: bool, way: Vec3) {
@@ -112,7 +117,10 @@ impl Page {
             self.hear_news(&m);
             if let Some(things) = Things::read(&m) {
                 self.bytes += m.len();
-                assert!(self.yard.is_some() || things.is_all);
+                if self.yard.is_none() && !things.is_all {
+                    assert!(self.begun > 0);
+                    continue;
+                }
                 self.yard.get_or_insert_default().hear(&things, ms, ms);
             }
         }
@@ -155,6 +163,7 @@ impl Page {
                 feet: self.who.feet().to_array(),
                 velocity: (way * 4.0).to_array(),
                 on_ground: true,
+                deck: self.deck,
                 ..State::default()
             };
             let goes = (self.tumble.counts()[0] > 0).then_some([who.going.x, who.going.z]);
@@ -164,6 +173,7 @@ impl Page {
                 time: ms as u32,
                 state,
                 goes,
+                begun: self.begun,
             };
             let mut b = [0; Mine::MOST_BYTES];
             let len = mine.write(&mut b);
@@ -278,6 +288,34 @@ fn who_pushes_sees_it_at_once_and_all_find_it_at_the_same_place() {
 }
 
 #[test]
+fn from_a_moving_deck_one_pushes_for_everybody() {
+    let mut w = World::new(&[(-1.2, 0.0, 40.0), (-6.0, 6.0, 5.0)]);
+    w.pages[0].deck = Some(Deck {
+        number: 4,
+        feet: [1.0, 0.0, 2.0],
+        turn: 0.5,
+    });
+    w.go(1.0, &[], |_, _| {});
+    w.go(2.5, &[Vec3::NEG_X], |_, _| {});
+    w.go(3.0, &[], |_, _| {});
+    let [a, b] = [0, 1].map(|i| w.pages[i].at(0).expect("the crate"));
+    assert!(a.distance(HOME) > 2.0 && a.distance(b) < 0.005, "{a} {b}");
+}
+
+#[test]
+fn a_page_that_slept_finds_the_crates_where_they_lie_and_follows_them_again() {
+    let mut w = World::new(&[(-1.2, 0.0, 40.0), (-6.0, 6.0, 5.0)]);
+    w.go(1.0, &[], |_, _| {});
+    w.go(1.0, &[Vec3::NEG_X], |_, _| {});
+    // In the middle of a push it forgets everything, as `People::begin` does.
+    (w.pages[1].yard, w.pages[1].begun) = (None, 1);
+    w.go(1.5, &[Vec3::NEG_X], |_, _| {});
+    w.go(3.0, &[], |_, _| {});
+    let [a, b] = [0, 1].map(|i| w.pages[i].at(0).expect("the crate"));
+    assert!(a.distance(HOME) > 2.0 && a.distance(b) < 0.005, "{a} {b}");
+}
+
+#[test]
 fn two_who_push_the_same_crate_agree_in_the_end() {
     let mut w = World::new(&[(-1.2, 0.0, 40.0), (-4.8, 0.15, 60.0)]);
     w.go(1.0, &[], |_, _| {});
@@ -324,6 +362,7 @@ fn it_goes_home_once_nobody_was_near_for_five_minutes() {
                 time,
                 state: state(0.0),
                 goes: None,
+                begun: 0,
             };
             let mut b = [0; Mine::MOST_BYTES];
             let len = mine.write(&mut b);
