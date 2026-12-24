@@ -20,6 +20,8 @@ export interface SolidOptions {
   shape?: 'mesh' | 'box' | 'none';
   /** What it is made of, for footsteps and grip: 'stone', 'wood', 'ice' and so on. */
   surface?: string;
+  /** The cook makes solid what is drawn, not this shape. With `always` this very shape holds people, whatever is drawn there: for a bridge of light, or a floor of a stuff that is soft elsewhere. */
+  always?: boolean;
 }
 export interface Pulse { /** Seconds for one beat. */ period: number; /** The dimmest it gets, 0 to 1. */ min: number }
 export interface Marks { solid?: Required<SolidOptions>; kind?: Kind; far?: Far; leaving?: Leaving; shade?: boolean; takes?: boolean; motion?: Motion; pulse?: Pulse; live?: LiveValue }
@@ -29,7 +31,7 @@ const mark = <T extends Object3D>(o: T, more: Marks): T => { MARKS.set(o, { ...M
 
 /** People can stand on it and bump into it. On a group, it covers everything inside. Hidden objects can be solid too. */
 export function solid<T extends Object3D>(object: T, options: SolidOptions = {}): T {
-  return mark(object, { solid: { shape: options.shape ?? 'mesh', surface: options.surface ?? 'default' } });
+  return mark(object, { solid: { shape: options.shape ?? 'mesh', surface: options.surface ?? 'default', always: options.always ?? false } });
 }
 /** Says what something is, so far copies can thin out: small copies on the ground can give their colour to it as they go. */
 export const kind = <T extends Object3D>(object: T, is: Kind): T => mark(object, { kind: is });
