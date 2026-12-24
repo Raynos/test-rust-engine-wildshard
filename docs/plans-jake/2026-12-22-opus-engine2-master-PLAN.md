@@ -817,6 +817,22 @@ Nothing is open. All settled on 2026-12-22:
 
 Newest first. Each line says what the plan said, what happened, and what replaced it.
 
+- **2026-12-23, release 35 online (22:18).** Pine Hollow's mines and Cratefall's four halls, bridges that
+  hold, winds home, gliding, climbing, the camera at walls, a map around you. 451 MB for ten zones.
+  The trees' cure costs 2% of a picture at Pine Hollow in the undisturbed round (19.92 to 20.32 ms at 2234
+  rows, on a busy Mac); the first round said 28%, while another pass was disturbed too. It counts again
+  in the quiet. The Undercroft stayed out: two missing brackets in its shader. Chrome refuses the line,
+  naga takes it. Every zone's shaders now go through Chrome's own compiler before a file is made small.
+- **2026-12-23, tests in the cloud.** Tests, clippy and random walks run in Claude Code cloud sessions on
+  Linux. The laptop keeps what needs its card, the page builds and the cooks. The cloud can't reach the
+  online page, so each job takes the heroes and Glowfen along.
+- **2026-12-23, release 36 is one big release.** Water, lifts, horse, camel and two tabs in one world. The
+  server gives everybody one clock, or two people would see the same ferry in different places.
+- **2026-12-23, half the bytes with the same look: weighed, and not in sight yet.** Goals were Cratefall 40 MB,
+  Sky Reach 35, Driftwood 30. Shapes are 307 of 416 MB, 137.5 of them in the half-metre step. Texture
+  places were stored twice there (12.7 MB, lossless, out next). Working them out from the place comes with
+  37. One normal per flat face saves under 1 MB, because nearly every face has its own baked light. In
+  sight: Sky Reach 65, Cratefall 55 to 59, Driftwood 41. Next: better prediction of colours and places.
 - **2026-12-23, the small zones are online (21:34).** Nine of ten in the new form: 449 MB instead of 697.
   Cratefall stays large until 35: its new firs showed as whole squares in a small window.
 - **2026-12-23, trees as paper plates: the engine's far look knew no pictures.** Past a zone's own look (84 m
