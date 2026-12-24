@@ -1,16 +1,21 @@
 //! Answers what bots ask for by the ways that were worked out beforehand, at once and without looking at any ground.
 
+use crate::data::{World, plain, texts, told};
 use crate::finder::{Answer, Ask};
 use crate::paths::{Found, Goal};
-use crate::ways::{Place, Ways, What};
+use crate::ways::{Place, Stamp, Way, Ways, What, one};
 use glam::Vec3;
 use std::cell::RefCell;
+use std::path::Path;
 use std::sync::Arc;
 
 /// Somebody this near a way is on it: metres level, and up or down.
 const ON: [f32; 2] = [4.0, 1.6];
-/// Of the ways that somebody is on, so many are tried.
-const TRIES: usize = 6;
+/// Of the ways that somebody is on, so many are tried. At a gate there may be more than twenty side by side, half of
+/// which lead back to the gate.
+const TRIES: usize = 48;
+/// So far from a gate a way cuts the corner that comes by it: metres.
+const CUTS: f32 = 10.0;
 /// A goal this far over the ground is one for whoever wants to look about: as high up there as one gets.
 const HIGH: f32 = 30.0;
 /// What a net says that knows much ground, but no way.
@@ -28,6 +33,20 @@ fn beside(at: Vec3, a: Vec3, b: Vec3) -> (Vec3, f32) {
     (there, level(at - there))
 }
 
+/// Leaves out all of a way that comes after it has reached the goal.
+fn until_met(points: &mut Vec<Vec3>, goal: &Goal) {
+    for i in 1..points.len() {
+        let (a, b) = (points[i - 1], points[i]);
+        let parts = (a.distance(b) / 0.5).ceil().max(1.0) as usize;
+        let on = (1..=parts).map(|k| a.lerp(b, k as f32 / parts as f32));
+        if let Some(there) = on.into_iter().find(|p| goal.is_met(*p)) {
+            points.truncate(i);
+            points.push(there);
+            return;
+        }
+    }
+}
+
 /// The ways of all kinds of zones that are here.
 pub struct Known {
     /// By the number of the kind, with how many stops each of its lifts has.
@@ -41,6 +60,32 @@ impl Known {
             zones: Vec::new(),
             rng: RefCell::new(crate::Rng(seed)),
         }
+    }
+
+    /// Those of the file that a page takes, `name.ways`, for each zone of the world that it was made for. The notes say
+    /// for which it wasn't.
+    pub fn of_file(data: &Path, name: &str, world: &World) -> (Known, Vec<String>) {
+        let (mut known, mut notes) = (Known::new(5), Vec::new());
+        let Ok(file) = plain(&data.join(format!("{name}.ways"))) else {
+            return (
+                known,
+                vec![format!("no {name}.ways: all ways are looked for")],
+            );
+        };
+        let texts = texts(data, name);
+        let texts = [&*texts[0], &*texts[1], &*texts[2]];
+        for (n, kind) in world.kinds.iter().enumerate() {
+            let Some(root) = kind.root else { continue };
+            let its = |w: &Ways| w.stamp == Stamp(root, told(texts, &kind.name));
+            match one(&file, &kind.name).and_then(Ways::read).filter(its) {
+                Some(ways) => {
+                    let stops = kind.spots.lifts.iter().map(|l| l.stops.len()).collect();
+                    known.put(n, ways, stops);
+                }
+                None => notes.push(format!("{}: its ways are looked for", kind.name)),
+            }
+        }
+        (known, notes)
     }
 
     pub fn put(&mut self, kind: usize, ways: Ways, stops: Vec<usize>) {
@@ -104,7 +149,7 @@ impl Ways {
             let mut points = vec![from];
             points.extend(&w.points[k + 1..]);
             for n in on {
-                points.extend(&self.ways[n].points[1..]);
+                self.goes_on(&mut points, &self.ways[n]);
             }
             let long = points.windows(2).map(|p| p[0].distance(p[1])).sum::<f32>() + far * 4.0;
             if best.as_ref().is_none_or(|b| long < b.0) {
@@ -112,6 +157,32 @@ impl Ways {
             }
         }
         best.map(|b| b.1)
+    }
+
+    /// Puts a way behind another. Nobody goes up to a gate that isn't where it wants to: who rides turns so wide that it
+    /// is out by it, and who has just come in would go back first.
+    fn goes_on(&self, points: &mut Vec<Vec3>, by: &Way) {
+        let place = &self.places[usize::from(by.from)];
+        let mut skip = 1;
+        if matches!(place.what, What::Gate(_)) {
+            let far = |p: &Vec3| level(*p - place.at);
+            let mut cut = None;
+            while points.len() > 1 && points.last().is_some_and(|p| far(p) < CUTS) {
+                cut = points.pop();
+            }
+            let mut here = points.last().map_or(0.0, far);
+            // From farther off it keeps to its way until it is as near as that.
+            if let (Some(cut), Some(&last)) = (cut, points.last())
+                && here > CUTS * 2.0
+            {
+                points.push(last.lerp(cut, (here - CUTS) / (here - far(&cut))));
+                here = CUTS;
+            }
+            let on = by.points.iter().position(|p| far(p) > CUTS.max(here + 3.0));
+            // The last one is where it wants to, whatever lies before it.
+            skip = on.unwrap_or(by.points.len() - 1);
+        }
+        points.extend(&by.points[skip..]);
     }
 
     /// `stops`: of each lift of the zone. `roll`: from 0 to 1, by chance.
@@ -122,7 +193,11 @@ impl Ways {
                     return Some(Answer::Way(Found::Way(vec![from])));
                 }
                 let to = self.meant(from, &goal);
-                let way = to.and_then(|to| self.from_here(from, to, need.rides));
+                let mut way = to.and_then(|to| self.from_here(from, to, need.rides));
+                // It ends where the goal is reached, as one that is looked for does: behind a gate begins another zone.
+                if let Some(p) = &mut way {
+                    until_met(p, &goal);
+                }
                 Answer::Way(way.map_or(Found::Shut(SOME), Found::Way))
             }
             Ask::Swim { from, within } => {
@@ -155,7 +230,6 @@ impl Ways {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ways::Way;
 
     fn at(x: f32, z: f32) -> Vec3 {
         Vec3::new(x, 0.0, z)
@@ -204,15 +278,108 @@ mod tests {
     }
 
     #[test]
+    fn a_way_ends_where_its_goal_is_reached() {
+        let mut way = vec![at(0.0, 0.0), at(10.0, 0.0), at(20.0, 0.0)];
+        let goal = |x: f32| Goal {
+            at: at(x, 0.0),
+            near: 2.5,
+            level: true,
+        };
+        until_met(&mut way, &goal(18.0));
+        assert_eq!(way, [at(0.0, 0.0), at(10.0, 0.0), at(15.5, 0.0)]);
+        until_met(&mut way, &goal(60.0));
+        assert_eq!(way.len(), 3);
+    }
+
+    #[test]
     fn it_goes_on_from_the_middle_of_a_way() {
         let from = at(70.0, 2.0);
         // Not back to the gate first, although a way leads there, too.
-        let to_middle = vec![from, at(50.0, 0.0), at(0.0, 0.0)];
-        assert_eq!(found(from, at(0.5, 0.0), true), Found::Way(to_middle));
+        let Found::Way(p) = found(from, at(0.5, 0.0), true) else {
+            panic!("no way to the middle");
+        };
+        assert_eq!(p[..2], [from, at(50.0, 0.0)]);
+        // It ends as soon as it is near enough.
+        assert!(p.len() == 3 && (0.5..2.0).contains(&p[2].x), "{p:?}");
         let Found::Way(p) = found(from, Vec3::new(10.0, 60.0, -90.0), false) else {
             panic!("no way up");
         };
         assert_eq!(p.last(), Some(&Vec3::new(0.0, 9.0, -50.0)));
+    }
+
+    #[test]
+    fn who_comes_in_by_a_gate_does_not_go_back_to_it_first() {
+        let place = |x, z| Place {
+            what: What::Middle(0),
+            at: at(x, z),
+            aboard: vec![],
+        };
+        let mut all = Ways {
+            places: vec![place(100.0, 0.0)],
+            ..Ways::default()
+        };
+        // Those that lead to the gate come first, and all lie side by side there.
+        for n in 1..=12u16 {
+            all.places.push(place(0.0, f32::from(n) * 5.0));
+            let points = vec![all.places[n as usize].at, at(80.0, 0.0), at(100.0, 0.0)];
+            all.ways.push(Way {
+                from: n,
+                to: 0,
+                rides: true,
+                points,
+            });
+        }
+        for n in 0..12 {
+            let mut points = all.ways[n].points.clone();
+            points.reverse();
+            all.ways.push(Way {
+                from: 0,
+                to: n as u16 + 1,
+                rides: true,
+                points,
+            });
+        }
+        let way = all.from_here(at(92.0, 1.0), 12, true).unwrap();
+        assert!(way.iter().all(|p| p.x < 95.0), "{way:?}");
+    }
+
+    #[test]
+    fn by_a_gate_it_cuts_the_corner() {
+        let place = |what, at| Place {
+            what,
+            at,
+            aboard: vec![],
+        };
+        let mut all = Ways {
+            places: vec![
+                place(What::Gate(0), at(100.0, 0.0)),
+                place(What::Middle(0), at(0.0, 0.0)),
+                place(What::View, at(60.0, 60.0)),
+            ],
+            ..Ways::default()
+        };
+        // Nothing leads to the view but a way that begins at the gate, and leaves it aslant.
+        let to_gate = [(0.0, 0.0), (50.0, 0.0), (97.0, 0.0), (100.0, 0.0)];
+        let to_view = [(100.0, 0.0), (98.0, 2.0), (80.0, 20.0), (60.0, 60.0)];
+        for (from, to, points) in [(1, 0, to_gate), (0, 2, to_view)] {
+            let points = points.map(|p| at(p.0, p.1)).to_vec();
+            let rides = true;
+            all.ways.push(Way {
+                from,
+                to,
+                rides,
+                points,
+            });
+        }
+        let way = |x: f32, to| all.from_here(at(x, 0.0), to, true).unwrap();
+        let (corner, view) = (at(80.0, 20.0), at(60.0, 60.0));
+        // Whoever has just come in, and whoever comes from the middle.
+        assert_eq!(way(90.0, 2), [at(90.0, 0.0), corner, view]);
+        let on = [at(20.0, 0.0), at(50.0, 0.0), at(90.0, 0.0), corner, view];
+        let near = way(20.0, 2).into_iter().zip(on);
+        assert!(near.clone().count() == 5 && near.clone().all(|p| p.0.distance(p.1) < 0.1));
+        // To the gate itself it goes all the way.
+        assert_eq!(way(90.0, 0).last(), Some(&at(100.0, 0.0)));
     }
 
     #[test]

@@ -10,6 +10,7 @@ use bots::crowd::Crowd;
 use bots::data::World;
 use bots::day::{Places, Thing};
 use bots::finder::Finder;
+use bots::known::Known;
 use bots::line::{Pipe, Talk};
 use net::TICK_MS;
 use server::room::Room;
@@ -40,7 +41,11 @@ fn main() {
     }
     let began = Instant::now();
     let world = Arc::new(World::open(&data, "world", [0, 0], 1).expect("a world"));
-    let finder = Finder::new(world.clone(), 1.0);
+    let (known, notes) = Known::of_file(&data, "world", &world);
+    for n in notes {
+        println!("note: {n}");
+    }
+    let finder = Finder::with(world.clone(), 1.0, Some(known));
     let mut places = Places::default();
     places.learn(&world, &finder);
     let mut crowd = Crowd::new(world, finder, places, people, 512);

@@ -2,9 +2,10 @@
 //! was least in, does a few things there that belong to the zone, comes back, and rests with the others.
 
 use crate::bot::{Bot, Now, Pace, SIDES, Todo, gate, level};
-use crate::data::{PITCH, World};
+use crate::data::{PITCH, Spots, World};
 use crate::finder::{Answer, Ask, Finder};
 use crate::paths::{Found, Goal, Need};
+use crate::ways::{Ways, What};
 use client::steeds::Steed;
 use client::who::Who;
 use glam::Vec3;
@@ -117,6 +118,31 @@ impl Places {
         self.0.get(&(kind, thing, number)).is_none_or(|t| now > *t)
     }
 
+    /// Nobody tries what no known way leads to, nor a lift with no stop that one gets to on foot.
+    pub fn keep_to(&mut self, kind: usize, spots: &Spots, ways: &Ways) {
+        let count = |is: &dyn Fn(What) -> bool| ways.places.iter().filter(|p| is(p.what)).count();
+        for n in 0..spots.ladders.len() {
+            if count(&|w| w == What::Ladder(n as u16)) == 0 {
+                self.shun(kind, Thing::Ladder, n, f64::INFINITY);
+            }
+        }
+        for n in 0..spots.crates.len() {
+            if count(&|w| w == What::Crate(n as u16)) == 0 {
+                self.shun(kind, Thing::Crate, n, f64::INFINITY);
+            }
+        }
+        for (n, lift) in spots.lifts.iter().enumerate() {
+            if count(&|w| matches!(w, What::Lift(l, _) if usize::from(l) == n)) == 0 {
+                let thing = if lift.goes_far() {
+                    Thing::Ferry
+                } else {
+                    Thing::Lift
+                };
+                self.shun(kind, thing, n, f64::INFINITY);
+            }
+        }
+    }
+
     /// Before anybody comes in: the ways between the gates, and which things one gets to. Else all would stand and
     /// wait for that in their first minutes. What nobody gets to is told in the notes.
     pub fn learn(&mut self, world: &World, finder: &Finder) -> Vec<String> {
@@ -136,6 +162,20 @@ impl Places {
             asked.push((kind, about, at));
         };
         for &kind in &kinds {
+            // The far end of most lifts is where only they lead, so they are looked at in any case.
+            for (i, l) in world.kinds[kind].spots.lifts.iter().enumerate() {
+                let thing = if l.goes_far() {
+                    Thing::Ferry
+                } else {
+                    Thing::Lift
+                };
+                let at = l.stops[0].pose.pos;
+                ask(kind, Some((thing, i)), at, Ask::Lift { number: i });
+            }
+            if let Some(ways) = finder.ways_of(kind) {
+                self.keep_to(kind, &world.kinds[kind].spots, ways);
+                continue;
+            }
             let to = |at: Vec3, near, rides, level| Ask::Way {
                 from: first,
                 goal: Goal { at, near, level },
@@ -160,15 +200,6 @@ impl Places {
                     *at,
                     to(*at, 1.4, false, true),
                 );
-            }
-            for (i, l) in spots.lifts.iter().enumerate() {
-                let thing = if l.goes_far() {
-                    Thing::Ferry
-                } else {
-                    Thing::Lift
-                };
-                let at = l.stops[0].pose.pos;
-                ask(kind, Some((thing, i)), at, Ask::Lift { number: i });
             }
         }
         let mut notes = Vec::new();

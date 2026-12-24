@@ -1,19 +1,20 @@
 //! Plays bots against the server on this computer: see `lib.rs`.
 //!
-//! `bots --port 8200 [--data out] [--world world] [--people 20] [--home 0,0] [--wide 1] [--seconds 0] [--share 0.2]
+//! `bots --port 8200 [--data out] [--world world] [--people 20] [--home 0,0] [--wide 1] [--seconds 0] [--share 0.5]
 //! [--key file]`
 //!
 //! `home` is the cell that they stay round, `wide` how many cells they go from there, and `share` the part of a
 //! processor that looking for ways may take. `key` is the file into which the server
 //! has written its secret (`server --bot-key file`): without it they have no names. Without `seconds` they stay for good. Each minute it says what they have
-//! done and what that cost, and at once where one of them is stuck. Before they come in it looks for the ways between
-//! the gates and to all that there is to do, which takes a minute or two.
+//! done and what that cost, and at once where one of them is stuck. The ways are those of `<world>.ways`, as in a page.
+//! For zones that aren't in there it looks for them before anybody comes in, which takes minutes.
 
 use bots::bot::{Bot, STUCK, Tally};
 use bots::crowd::Crowd;
 use bots::data::World;
 use bots::day::{Places, Thing};
 use bots::finder::Finder;
+use bots::known::Known;
 use bots::line::Talk;
 use net::TICK_MS;
 use server::wire::WebSocket;
@@ -50,7 +51,7 @@ fn options(mut args: impl Iterator<Item = String>) -> Result<Options, String> {
         home: [0, 0],
         wide: 1,
         seconds: 0.0,
-        share: 0.2,
+        share: 0.5,
         key: None,
     };
     while let Some(name) = args.next() {
@@ -310,7 +311,11 @@ fn main() {
         );
     }
     let world = Arc::new(world);
-    let finder = Finder::new(world.clone(), o.share);
+    let (known, notes) = Known::of_file(&o.data, &o.world, &world);
+    for n in notes {
+        println!("note: {n}");
+    }
+    let finder = Finder::with(world.clone(), o.share, Some(known));
     let mut places = Places::default();
     for n in places.learn(&world, &finder) {
         println!("note: {n}");
@@ -371,7 +376,7 @@ fn main() {
             println!(
                 "{:.0} s: {} of {} there, {:.1} km, {} cells crossed ({} riding), {}, \
                  {} waves, {} rests; {}; stuck {}, left {}, turned back {}, put back {}, ways {} (none {}); longest stuck {:.1} s, for a way {:.1} s, stood {:.1} s; \
-                 {:.1} % of a processor, {:.0} MB, a tick {late:.0} ms late, lines lost {}; {} thousand places known, {} zones forgotten, {} pages",
+                 {:.1} % of a processor, {:.0} MB, a tick {late:.0} ms late, lines lost {}; {} thousand places known, {} ways at once, {} zones forgotten, {} pages",
                 now / 1000.0,
                 lines.iter().filter(|l| l.wire.is_some()).count(),
                 crowd.bots.len(),
@@ -395,6 +400,7 @@ fn main() {
                 is[1],
                 lines.iter().map(|l| l.lost).sum::<u32>(),
                 crowd.finder.known()[0] / 1000,
+                crowd.finder.at_once(),
                 crowd.finder.known()[1],
                 crowd.touch.stats().pages,
             );
