@@ -11,6 +11,7 @@ pub mod dag;
 pub mod evaluate;
 pub mod fields;
 pub mod ground;
+pub mod levels;
 pub mod light;
 pub mod lit;
 pub mod look;
@@ -37,6 +38,7 @@ pub mod solid;
 pub mod stand_ins;
 pub mod tables;
 pub mod texture;
+pub mod thin;
 pub mod world;
 pub mod wspack;
 

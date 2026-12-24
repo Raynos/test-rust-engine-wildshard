@@ -763,6 +763,37 @@ impl<'a> ZoneFile<'a> {
         let above: Vec<Above> = above.iter().map(|(number, group)| Above { number: *number, group }).collect();
         u.base(number, &e, stored, &above, to).map(drop)
     }
+    /// All of it as `ZoneParts::write` takes it, every pack as it is stored. For writing it again with some packed anew.
+    pub fn parts(&self) -> Result<ZoneParts> {
+        let stored = |step: u8, i: usize| -> Result<Pack> {
+            let e = self.entries(step).and_then(|l| l.get(i)).ok_or(Error::Bad("number of a pack"))?;
+            Ok(Pack { packing: e.packing, stored: slice(self.bytes, e.offset, e.len as u64, "pack")?.to_vec() })
+        };
+        let group = |(g, r): (usize, &Record)| -> Result<GroupPacks> {
+            let of = |near| self.place(g as u32, near).and_then(|(step, i)| stored(step, i));
+            let near = if r.near == NO_NEAR { None } else { Some(of(true)?) };
+            Ok(GroupPacks { record: *r, parents: self.groups.parents(g as u32).to_vec(), base: of(false)?, near })
+        };
+        let list = |step, n: u32| (0..n as usize).map(|i| stored(step, i)).collect::<Result<Vec<_>>>();
+        let bytes = |words: &[u32]| cast_slice::<u32, u8>(words).to_vec();
+        let mut pages = (0, vec![]);
+        if let Some(p) = self.front.find(part::PAGE, 0) {
+            let mut raw = Vec::new();
+            self.front.unpack(p, slice(self.bytes, p.offset.get(), p.stored as u64, "part")?, &mut Unpacker::default(), &mut raw)?;
+            pages = (p.count, bytes(&raw));
+        }
+        Ok(ZoneParts {
+            head: *self.front.head,
+            look: *self.look,
+            groups: self.groups.records.iter().enumerate().map(group).collect::<Result<_>>()?,
+            tiles: list(TILES, self.front.head.tiles)?,
+            solids: list(SOLIDS, self.front.head.solid_pages)?,
+            tables: bytes(&self.tables),
+            more: bytes(&self.more),
+            fields: fields_of(&self.fields).to_vec(),
+            pages,
+        })
+    }
     /// The step whose packs hold it, and which of them it is.
     fn place(&self, group: u32, near: bool) -> Result<(u8, usize)> {
         let r = self.groups.records.get(group as usize).ok_or(Error::Bad("number of a group"))?;

@@ -1131,6 +1131,60 @@ fn pack_linked(g: &Group, base: Option<&Group>, above: Option<&[Above]>) -> Resu
     })
 }
 
+/// A finished zone file with its groups packed by `packing::LEARNT` and `packing::LINKED` where that is worth it, and
+/// everything else as it is stored: opened, it's the same to the last bit.
+pub fn relink(file: &[u8]) -> Result<Vec<u8>, String> {
+    let text = |e: format::Error| e.to_string();
+    let words = aligned(file);
+    let z = format::zone::ZoneFile::read(&bytemuck::cast_slice(&words)[..file.len()]).map_err(text)?;
+    let mut parts = z.parts().map_err(text)?;
+    let zip = |b: &[u8]| zstd::bulk::compress(b, 19).expect("zstd into memory");
+    let n = parts.groups.len();
+    let shapes: Vec<Option<Shape>> = (0..n)
+        .into_par_iter()
+        .map(|g| {
+            let p = &parts.groups[g];
+            if p.record.flags & group_flags::BATCH != 0 {
+                return Ok(None);
+            }
+            let read = |base: Option<&Group>| {
+                let mut to = Group::default();
+                z.read_group(g as u32, base, &mut format::zone::Unpacker::default(), &mut to).map(|_| to).map_err(|e| format!("group {g}: {e}"))
+            };
+            let base = read(None)?;
+            let near = p.near.is_some().then(|| read(Some(&base))).transpose()?;
+            Ok(Some((base, near)))
+        })
+        .collect::<Result<_, String>>()?;
+    let mut led = vec![false; n];
+    parts.groups.iter().flat_map(|g| &g.parents).for_each(|p| led[*p as usize] = true);
+    let linked = link(&shapes, &led)?;
+    take_smaller(&mut parts.groups, linked);
+    parts.write(&zip).map_err(text)
+}
+/// Every group and its near part in the new packing. Those that nothing finer leads into have their coarser ones in view.
+fn link(shapes: &[Option<Shape>], led: &[bool]) -> Result<Vec<Option<(Pack, Option<Pack>)>>, String> {
+    let one = |(g, shape): (usize, &Option<Shape>)| {
+        let Some((base, near)) = shape else { return Ok(None) };
+        let above: Vec<Above> = base.slots.iter().filter_map(|s| Some(Above { number: s.group, group: &shapes[s.group as usize].as_ref()?.0 })).collect();
+        let above = (!led[g] && !above.is_empty()).then_some(&above[..]);
+        let near = near.as_ref().map(|n| pack_linked(n, Some(base), None)).transpose()?;
+        Ok(Some((pack_linked(base, None, above)?, near)))
+    };
+    shapes.par_iter().enumerate().map(one).collect()
+}
+/// Opening the new packing takes a little longer, so it has to be worth it. Both parts of a group go the same way.
+fn take_smaller(groups: &mut [GroupPacks], linked: Vec<Option<(Pack, Option<Pack>)>>) {
+    let size = |base: &Pack, near: &Option<Pack>| base.stored.len() + near.as_ref().map_or(0, |n| n.stored.len());
+    for (to, l) in groups.iter_mut().zip(linked) {
+        if let Some((base, near)) = l
+            && size(&base, &near) * 100 < size(&to.base, &to.near) * (100 - WORTH)
+        {
+            (to.base, to.near) = (base, near);
+        }
+    }
+}
+
 /// The solid pages by whichever packer makes them shorter, and the tables that say so.
 fn solids(s: &Shard<'_>) -> format::read::Result<(Vec<Pack>, Vec<u8>)> {
     if s.solid.is_empty() {
@@ -1381,31 +1435,12 @@ fn renew_with(file: &[u8], form: Form, tiles: &[Pack]) -> Result<(Vec<u8>, Strin
         .collect::<Result<_, String>>()?;
     let mut sums = Sums::default();
     done.iter().for_each(|d| sums.add(&d.1));
-    let shapes: Vec<&Option<Shape>> = done.iter().map(|d| &d.2).collect();
+    let (mut groups, shapes): (Vec<GroupPacks>, Vec<Option<Shape>>) = done.into_iter().map(|d| (d.0, d.2)).unzip();
     let mut led = vec![false; n];
     src.parents.iter().flatten().for_each(|p| led[*p as usize] = true);
-    // Now that all groups are there, those that nothing finer leads into are written with their coarser ones in view.
-    let linked: Vec<Option<(Pack, Option<Pack>)>> = shapes
-        .par_iter()
-        .enumerate()
-        .map(|(g, shape)| {
-            let Some((base, near)) = shape else { return Ok(None) };
-            let above: Vec<Above> = base.slots.iter().filter_map(|s| Some(Above { number: s.group, group: &shapes[s.group as usize].as_ref()?.0 })).collect();
-            let above = (!led[g] && !above.is_empty()).then_some(&above[..]);
-            let near = near.as_ref().map(|n| pack_linked(n, Some(base), None)).transpose()?;
-            Ok(Some((pack_linked(base, None, above)?, near)))
-        })
-        .collect::<Result<_, String>>()?;
-    let mut groups: Vec<GroupPacks> = done.into_iter().map(|d| d.0).collect();
-    for (to, l) in groups.iter_mut().zip(linked) {
-        // Opening the new packing takes a little longer, so it has to be worth it. Both parts of a group go the same way.
-        let size = |base: &Pack, near: &Option<Pack>| base.stored.len() + near.as_ref().map_or(0, |n| n.stored.len());
-        if let Some((base, near)) = l
-            && size(&base, &near) * 100 < size(&to.base, &to.near) * (100 - WORTH)
-        {
-            (to.base, to.near) = (base, near);
-        }
-    }
+    // Now that all groups are there, those that nothing finer leads into can have their coarser ones in view.
+    let linked = link(&shapes, &led)?;
+    take_smaller(&mut groups, linked);
 
     let (solids, solid_tables) = solids(s).map_err(text)?;
 
