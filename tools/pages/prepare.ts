@@ -75,13 +75,14 @@ const empty = names.filter((n) => n.endsWith('.wshard') && !ways.includes(rootOf
 if (empty.length) console.log(`no ways in ${world}.ways for ${empty.join(' ')}: nobody will live there. \`cargo run --release -p bots --bin ways -- --data ${data}\` makes them, after \`tables\``);
 if (!names.some((n) => n.endsWith('.wshard'))) throw new Error(`${names[0]} names none of the shards in ${data}`);
 let bytes = 0;
-const pack = promisify(zstdCompress), { ZSTD_c_compressionLevel: LEVEL, ZSTD_c_checksumFlag: SUM } = constants;
+const pack = promisify(zstdCompress), { ZSTD_c_compressionLevel: LEVEL, ZSTD_c_checksumFlag: SUM, ZSTD_c_windowLog: BACK } = constants;
 await Promise.all(names.map(async (name) => {
   const to = join(out, 'data', name);
   if (/\.(wsworld|tables)$/.test(name)) {
     // GitHub Pages packs with gzip, which looks back 32 KB, and these repeat themselves over much longer stretches: the
-    // world file is 2.4 MB so, and 0.4 with zstd. The engine unpacks it, and has to be told the length.
-    const plain = readFileSync(join(data, name)), packed = await pack(plain, { params: { [LEVEL]: 19, [SUM]: 1 }, pledgedSrcSize: plain.length });
+    // world file is 2.4 MB so, and 0.4 with zstd. The engine unpacks it, and has to be told the length. Whoever unpacks
+    // needs memory for as far as it looks back: 2 MB of that cost 40 KB more, and save a phone 12 MB.
+    const plain = readFileSync(join(data, name)), packed = await pack(plain, { params: { [LEVEL]: 19, [SUM]: 1, [BACK]: 21 }, pledgedSrcSize: plain.length });
     if (!zstdDecompressSync(packed).equals(plain)) throw new Error(`${name} doesn't come out of its packing as it went in`);
     writeFileSync(to, packed);
   } else copyFileSync(join(data, name), to);
