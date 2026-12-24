@@ -1923,12 +1923,12 @@ fn a_dark_place_that_only_shows_from_near_stays_dark() {
     let (pos, tris, col) = ground(60);
     let land = b.mesh("land", &pos, &tris, &col);
     b.place(land, 0, Kind::Static, &[IDENTITY]);
-    // Flat, 30 m wide and 6 m high, in squares of a metre.
-    let at = |x: u32, y: u32| [x as f32 - 15.0, y as f32 + 20.0, 0.0];
-    let pos: Vec<[f32; 3]> = (0..=6).flat_map(|y| (0..=30).map(move |x| at(x, y))).collect();
-    let tris: Vec<[u32; 3]> = (0..6)
-        .flat_map(|y| (0..30).map(move |x| y * 31 + x))
-        .flat_map(|a| [[a, a + 1, a + 32], [a, a + 32, a + 31]])
+    // Flat, 32 m wide and 8 m high, in squares of 25 cm.
+    let at = |x: u32, y: u32| [x as f32 / 4.0 - 16.0, y as f32 / 4.0 + 20.0, 0.0];
+    let pos: Vec<[f32; 3]> = (0..=32).flat_map(|y| (0..=128).map(move |x| at(x, y))).collect();
+    let tris: Vec<[u32; 3]> = (0..32)
+        .flat_map(|y| (0..128).map(move |x| y * 129 + x))
+        .flat_map(|a| [[a, a + 1, a + 130], [a, a + 130, a + 129]])
         .collect();
     let col: Vec<[f32; 4]> = pos.iter().map(|p| [if p[0].abs() < 4.5 { 0.03 } else { 0.3 }; 3]).map(|c| [c[0], c[1], c[2], 1.0]).collect();
     let wall = b.mesh("wall", &pos, &tris, &col);
@@ -1946,8 +1946,8 @@ fn a_dark_place_that_only_shows_from_near_stays_dark() {
         let p = format::Page::parse(page(i)).expect("page");
         let near = format::Page::parse_near(page(e.near_page as usize)).expect("near page");
         for c in p.clusters.iter().filter(|c| c.material == 1) {
-            let step = shard.tables.groups[c.group as usize].tier;
-            for k in c.first_point as usize..(c.first_point + c.point_count) as usize {
+            let step = shard.tables.groups.get(c.group).expect("a group").tier;
+            for k in c.first_point as usize..c.first_point as usize + c.point_count as usize {
                 let x = c.origin[0] + p.points[k].pos()[0] as f32 * 2f32.powi(-(c.grid_log2 as i32));
                 let seen = middle.entry(step).or_default();
                 if x.abs() < 4.5 {
