@@ -119,8 +119,9 @@ impl Brain {
     /// A finer group of the one that is being looked at would be there if it were in view. Without it that is off by `px`
     /// pixels. Returns after how many metres it may come into view.
     pub(crate) fn waits_for_view(&mut self, cell: u32, bx: &Box3, px: f32) -> f32 {
-        if !self.winners.by_view || self.cfg.sabotage == Sabotage::ForgetGaps {
-            return f32::MAX; // the card names what it sees
+        // Otherwise the card names what it sees.
+        if !self.winners.by_view || !self.cfg.fill_gaps || self.cfg.sabotage == Sabotage::ForgetGaps {
+            return f32::MAX;
         }
         let at = self.local(cell);
         let c: V3 = std::array::from_fn(|k| (bx[k] + bx[k + 3]) * 0.5 - at[k]);

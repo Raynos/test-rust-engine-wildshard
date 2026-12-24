@@ -149,6 +149,9 @@ pub struct Config {
     /// When the page pool is full, what lies outside the view gives way first. Needs
     /// [`Brain::arrived_with`], and [`Brain::look`] in every frame. `winners` takes its place.
     pub view_first: bool,
+    /// With that: whoever a finer group hangs from that was let go behind the camera looks again before it can come into
+    /// view. Without, it comes back only once the camera has moved. See [`crate::gaps`].
+    pub fill_gaps: bool,
     /// The least and the most halvings of its distance that it gives.
     pub behind: [f32; 2],
     pub sabotage: Sabotage,
@@ -202,6 +205,7 @@ impl Config {
             seats_ahead_s: 2.0,
             winners: false,
             view_first: false,
+            fill_gaps: true,
             behind: crate::winners::BEHIND,
             sabotage: Sabotage::None,
         }
