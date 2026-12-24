@@ -295,6 +295,7 @@ fn main() {
                 let top = e.w.feet();
                 e.rest(world, m, 30);
                 let stays = up && e.stands() && e.w.feet().y > m.head.y - 0.4;
+                e.fastest = 0.0;
                 for _ in 0..if stays { most } else { 0 } {
                     down = e.down(world, m);
                     if down {
