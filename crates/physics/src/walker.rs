@@ -66,6 +66,12 @@ const LEANS: f32 = 0.4;
 const TRIES: u8 = 6;
 /// Room that a step up must leave above the head: else it gets in where it can't get out.
 const HEADROOM: f32 = 0.08;
+/// Seconds inside something after which it goes back to where it was free. If that is no further
+/// than this, in metres, the eyes ease there.
+const INSIDE: f32 = 0.5;
+const CLOSE_BY: f32 = 0.3;
+/// Metres to the walls of what it may be inside of.
+const WALLS: f32 = 12.0;
 /// Put back this near to where it was put back before is the same place, in metres.
 const AGAIN: f32 = 3.0;
 
@@ -91,8 +97,10 @@ pub struct Counts {
     pub held: u32,
     /// Times it was put back after falling below everything.
     pub rescued: u32,
-    /// Times it was put back after getting nowhere in a hole.
+    /// Times it was put back after getting nowhere in a hole, or out of the inside of something.
     pub freed: u32,
+    /// Steps not taken because they led into something that is open there.
+    pub kept: u32,
 }
 
 /// All places are its feet, in metres from the same point as `Near::at`.
@@ -126,6 +134,10 @@ pub struct Walker {
     trail: [Option<Vec3>; 2],
     /// The pit it is getting out of.
     pit: Option<Vec3>,
+    /// The last place where it stood or swam with its head in nothing, and for how many seconds its
+    /// head has been in something since.
+    clear: Option<Vec3>,
+    within: f32,
     /// The last walk that led nowhere: from where, how fast, on what ground, and how many
     /// shapes there were then.
     nowhere: Option<([Vec3; 3], u32)>,
@@ -147,6 +159,9 @@ pub struct Walker {
 
 pub(crate) fn body() -> Body {
     Body::capsule(RADIUS, TALL)
+}
+fn head(feet: Vec3) -> Vec3 {
+    feet + Vec3::Y * (TALL - RADIUS)
 }
 fn middle(feet: Vec3) -> Vec3 {
     feet + Vec3::Y * (TALL * 0.5)
@@ -234,6 +249,8 @@ impl Walker {
             tries: 0,
             trail: [None; 2],
             pit: None,
+            clear: None,
+            within: 0.0,
             nowhere: None,
             sure: None,
             began: feet,
@@ -333,6 +350,7 @@ impl Walker {
         self.hangs -= by;
         self.anchor -= by;
         self.pit = self.pit.map(|p| p - by);
+        self.clear = self.clear.map(|p| p - by);
         self.trail = self.trail.map(|t| t.map(|p| p - by));
         self.began -= by;
         self.back = self.back.map(|(p, n)| (p - by, n));
@@ -692,12 +710,38 @@ impl Walker {
                 }
             }
         }
+        if self.within > 0.0 {
+            self.within += STEP;
+            if self.within > INSIDE {
+                self.get_out(touch, near);
+                return;
+            }
+        } else if !self.carried.is_on() && (swims || self.ground.is_some() && self.settled) {
+            self.clear = Some(self.feet);
+        }
         if touch
             .lowest(near)
             .is_some_and(|low| self.feet.y < low - LOST)
             || touch.air.is_deep(near, self.feet)
         {
             self.rescue(touch, near);
+        }
+    }
+
+    /// Its head has been in something for too long: back to where it was last free, if it is still free there.
+    fn get_out(&mut self, touch: Here, near: &[Near]) {
+        self.within = STEP;
+        let places = [self.clear, self.trail[0], self.trail[1], self.firm];
+        let free = |p: &Vec3| !touch.is_closed_in(near, head(*p), WALLS);
+        let Some(to) = places.into_iter().flatten().find(free) else {
+            return;
+        };
+        let (was, lag) = (self.feet, self.lag);
+        self.backtrack(to);
+        if was.distance(to) < CLOSE_BY {
+            self.before = was;
+            self.lag = lag + was.y - to.y;
+            self.lag_before = lag;
         }
     }
 
@@ -746,6 +790,7 @@ impl Walker {
 
     fn motion(&mut self, touch: Here, near: &[Near], mut velocity: Vec3, face: Option<Vec3>) {
         let start = self.feet;
+        let asked = velocity;
         let now = ([start, velocity, face.unwrap_or_default()], touch.changes());
         if self.nowhere == Some(now) {
             self.velocity = Vec3::ZERO;
@@ -842,6 +887,31 @@ impl Walker {
             self.feet += out;
             if out.length_squared() > 0.0001 {
                 self.feet += touch.out_of(near, &body(), middle(self.feet));
+            }
+        }
+        // A shape may be open underneath, as a rock is that hangs out over a slope. No surface stops a head
+        // that comes in from there.
+        if self.carried.is_on() || self.blown.is_carried() {
+            self.within = 0.0;
+        } else if self.feet != start {
+            if !touch.is_closed_in(near, head(self.feet), WALLS) {
+                self.within = 0.0;
+            } else if self.within > 0.0 || touch.is_closed_in(near, head(start), WALLS) {
+                self.within = self.within.max(STEP);
+            } else if face.is_some() {
+                self.counts.kept += 1;
+                (self.feet, self.ground) = (start, face);
+                self.carried.under = under;
+                velocity = Vec3::ZERO;
+            } else if asked.y > 0.0 || asked.with_y(0.0) != Vec3::ZERO {
+                // In the air it goes straight down from there.
+                self.counts.kept += 1;
+                self.feet = start;
+                self.carried.under = under;
+                self.motion(touch, near, Vec3::Y * asked.y.min(0.0), None);
+                return;
+            } else {
+                self.within = STEP;
             }
         }
         if face.is_some() {

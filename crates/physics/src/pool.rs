@@ -862,40 +862,107 @@ impl Pages {
     }
 
     /// Whether a place is inside something: most lines from it meet the back of a surface
-    /// first.
+    /// first. Under the open sky two lines tell.
     pub fn inside(&self, near: &[Near], at: Vec3) -> bool {
-        const LONG: f32 = 150.0;
-        let up = [[0.3, 1.0, 0.2], [-0.5, 1.0, 0.4], [0.1, 1.0, -0.6]];
-        let level = [
-            [1.0, 0.1, 0.2],
-            [-0.3, 0.12, 1.0],
-            [-1.0, 0.08, -0.25],
-            [0.2, 0.15, -1.0],
-        ];
-        let down = [[0.4, -1.0, 0.1], [-0.3, -1.0, 0.5], [-0.2, -1.0, -0.4]];
-        let (mut backs, mut fronts) = (0, 0);
-        for d in up.iter().chain(&level).chain(&down) {
-            let way = Vec3::from(*d).normalize() * LONG;
-            let line = Line {
-                from: at,
-                way,
-                wide: Vec3::splat(0.001),
-            };
-            let close = self.close(near, &line);
-            let mut back = None;
-            self.triangles(near, &close, &line, &mut |(tri, ..), most| {
-                if let Some((t, b)) = ray(at, way, tri).filter(|h| h.0 < *most) {
-                    *most = t;
-                    back = Some(b);
-                }
-            });
-            match back {
-                Some(true) => backs += 1,
-                Some(false) => fronts += 1,
-                None => {}
+        let (mut fronts, mut nothing) = (0, 0);
+        for d in UP.iter().chain(&LEVEL).chain(&DOWN) {
+            match self.meets(near, at, Vec3::from(*d).normalize() * 150.0) {
+                Some(met) if met.back => {}
+                Some(_) => fronts += 1,
+                None => nothing += 1,
+            }
+            // Under open land the lines downwards meet nothing.
+            if nothing > 1 || fronts + nothing > 4 {
+                return false;
             }
         }
-        // Under open land the lines downwards meet nothing.
-        backs >= 6 && backs + fronts >= 9
+        true
+    }
+    /// Whether a head is inside something that is closed on every side and above, no further off
+    /// than `far` metres, whatever is below. Where a way leads on it is never so, even among
+    /// things that are open underneath, as trees and houses are. Mostly the first line tells.
+    pub(crate) fn is_closed_in(&self, near: &[Near], head: Vec3, far: f32) -> bool {
+        let mut lines = UP.iter().chain(&LEVEL).chain(&BETWEEN);
+        lines.all(|d| self.is_shut(near, head, Vec3::from(*d).normalize(), far))
+    }
+    /// Whether the way on ends at the back of a surface. Where the ground comes up it goes on over it.
+    fn is_shut(&self, near: &[Near], head: Vec3, way: Vec3, far: f32) -> bool {
+        let (mut from, mut left) = (head, far);
+        while left > 0.0 {
+            match self.meets(near, from, way * left) {
+                Some(met) if met.back => return true,
+                Some(met) if met.up > GROUND_LIKE && way.y < 0.5 => {
+                    let ground = from + way * (left * met.part - 0.01);
+                    if let Some(over) = self.meets(near, ground, Vec3::Y * OVER) {
+                        return over.back;
+                    }
+                    // At least so much, or a steep place would take many lines.
+                    left -= (left * met.part).max(1.0);
+                    from = ground + Vec3::Y * OVER;
+                }
+                _ => return false,
+            }
+        }
+        false
+    }
+
+    /// What a line meets first. What is solid from both sides has no back, be it one sheet or
+    /// two, back to back.
+    fn meets(&self, near: &[Near], from: Vec3, way: Vec3) -> Option<Met> {
+        let line = Line {
+            from,
+            way,
+            wide: Vec3::splat(0.001),
+        };
+        let behind = 0.002 / way.length();
+        let close = self.close(near, &line);
+        let mut met = None;
+        self.triangles(near, &close, &line, &mut |(tri, double, _), most| {
+            let Some((part, back)) = ray(from, way, tri) else {
+                return;
+            };
+            let back = back && !double;
+            let part = if back { part + behind } else { part };
+            if part < *most {
+                *most = part;
+                let face = (tri[1] - tri[0]).cross(tri[2] - tri[0]).normalize_or_zero();
+                let up = if double { face.y.abs() } else { face.y };
+                met = Some(Met { part, back, up });
+            }
+        });
+        met
     }
 }
+
+struct Met {
+    /// So much of the line is before it.
+    part: f32,
+    back: bool,
+    /// 1 faces up, 0 is a wall.
+    up: f32,
+}
+/// What faces up more than this is ground to go on over, so many metres above it.
+const GROUND_LIKE: f32 = 0.5;
+const OVER: f32 = 1.5;
+
+/// Ways in which to look whether a place is inside something.
+const UP: [[f32; 3]; 3] = [[0.3, 1.0, 0.2], [-0.5, 1.0, 0.4], [0.1, 1.0, -0.6]];
+const LEVEL: [[f32; 3]; 4] = [
+    [1.0, 0.1, 0.2],
+    [-0.3, 0.12, 1.0],
+    [-1.0, 0.08, -0.25],
+    [0.2, 0.15, -1.0],
+];
+/// Among thin sheets the others may meet nothing but backs by chance.
+const BETWEEN: [[f32; 3]; 9] = [
+    [0.0, 1.0, 0.0],
+    [0.7, 0.1, 0.7],
+    [-0.7, 0.12, 0.7],
+    [-0.7, 0.1, -0.7],
+    [0.7, 0.13, -0.7],
+    [0.8, 0.7, 0.0],
+    [-0.8, 0.7, 0.1],
+    [0.0, 0.7, 0.8],
+    [0.1, 0.7, -0.8],
+];
+const DOWN: [[f32; 3]; 3] = [[0.4, -1.0, 0.1], [-0.3, -1.0, 0.5], [-0.2, -1.0, -0.4]];
