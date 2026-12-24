@@ -189,7 +189,7 @@ export function convert(room: Room, zone: Zone, land: Land, ground: SurfaceMater
     steps.forEach((s, k) => {
       if (k) run += Math.hypot(s.x - steps[k - 1].x, s.z - steps[k - 1].z);
       const first = pos.length / 3, [own, other] = [s.l, s.r].map((e) => ownShare(s.t, s.x, s.z, e)), cut = (e: readonly number[], f: number): number[] => [s.x + (e[0] - s.x) * f, s.z + (e[1] - s.z) * f], l = cut(s.l, own), r = cut(s.r, other);
-      for (let c = 0; c <= COLS; c++) { const t = c / COLS, x = l[0] + (r[0] - l[0]) * t, z = l[1] + (r[1] - l[1]) * t; const out = Math.min(own < 1 ? COLS : c, other < 1 ? COLS : COLS - c), y = s.t < .06 ? s.y : Math.min(s.y, H.h(x, z) + (out > 1 ? s.t < WEIR_FOOT - .025 ? Infinity : BROOK : out ? 1 : .3)); pos.push(x, y, z); uv.push(run, t * (s.wl + s.wr)); deep.push(Math.max(-1, y - H.h(x, z)), s.murk, s.speed); }
+      for (let c = 0; c <= COLS; c++) { const t = c / COLS, x = l[0] + (r[0] - l[0]) * t, z = l[1] + (r[1] - l[1]) * t; const out = Math.min(own !== 1 ? COLS : c, other !== 1 ? COLS : COLS - c), y = s.t < .06 ? s.y : Math.min(s.y, H.h(x, z) + (out > 1 ? s.t < WEIR_FOOT - .025 ? Infinity : BROOK : out ? 1 : .3)); pos.push(x, y, z); uv.push(run, t * (s.wl + s.wr)); deep.push(Math.max(-1, y - H.h(x, z)), s.murk, s.speed); }
       if (before >= 0) for (let c = 0; c < COLS; c++) { const a = before + c, b = first + c; index.push(a, b, a + 1, a + 1, b, b + 1); }
       before = first;
     });

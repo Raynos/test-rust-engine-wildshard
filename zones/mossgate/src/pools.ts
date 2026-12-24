@@ -20,9 +20,11 @@ export function poolOf(h: (x: number, z: number) => number, [mx, mz]: readonly n
 /** Bends of the mill stream sharper than a right angle, by how far along it they lie. */
 const BENDS = STREAM.flatMap(([x, z], i) => { const a = STREAM[i - 1], b = STREAM[i + 1]; return a && b && (x - a[0]) * (b[0] - x) + (z - a[1]) * (b[1] - z) < 0 ? [i / (STREAM.length - 1)] : []; });
 
-/** How much of the way from the stream's middle out to an edge is this reach's own: inside a sharp bend it ends half way to the next reach, or the ribbon would lie on itself. */
+/** How much of the way from the stream's middle out to an edge is this reach's own: inside a sharp bend it ends half way to the next reach, or the ribbon would lie on itself.
+ *  Where only a little is missing to there it is more than all of the way, so that no gap is left. */
 export function ownShare(t: number, x: number, z: number, [ex, ez]: readonly number[]): number {
-  const bend = BENDS.find((b) => Math.abs(b - t) < .1), N = 80; if (bend === undefined) return 1;
-  for (let k = 1; k <= N; k++) { const there = streamDist(x + (ex - x) * k / N, z + (ez - z) * k / N)[1]; if ((there - bend) * (t - bend) < 0 && Math.abs(there - bend) > .002) return (k - 1) / N; }
+  const bend = BENDS.find((b) => Math.abs(b - t) < .1), side = bend === undefined ? 0 : Math.sign(t - bend); if (!side) return 1;
+  const mine = (f: number): boolean => (streamDist(x + (ex - x) * f, z + (ez - z) * f)[1] - bend!) * side > -1e-6, N = 40;
+  for (let k = 1; k <= N * 1.25; k++) if (!mine(k / N)) { let a = (k - 1) / N, b = k / N; for (let n = 0; n < 12; n++) { const m = (a + b) / 2; if (mine(m)) a = m; else b = m; } return b; }
   return 1;
 }
