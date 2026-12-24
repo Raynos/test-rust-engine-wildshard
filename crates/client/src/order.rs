@@ -42,14 +42,16 @@ const ENOUGH: f64 = 0.4;
 const ENOUGH_LEAST: u64 = 1 << 20;
 /// Bytes between two pieces of a request that nobody asked for, and that come along rather than asking twice: before one
 /// can fly, for what is wanted later, and for what is loaded ahead. They would come by themselves too, but until then
-/// they hold up what somebody waits for. Tried with four whole visits on a line of 50 Mbit/s: with these, the last piece
-/// that the first view wants comes up to a second later than with 8 KB and a third of the requests go out.
-const GAPS: [u64; 3] = [8 << 10, 96 << 10, 256 << 10];
-/// The same for what is wanted where nothing is kept on disk. The pieces are smaller there, so there are more of them.
-const GAP_IN_MEMORY: u64 = 128 << 10;
-/// Among so many of the most urgent wanted pieces the one goes first whose request brings the most of them. One that lies
-/// alone waits a little, and by then its neighbours are often wanted too.
-const CHOICE: usize = 128;
+/// they hold up what somebody waits for.
+const GAPS: [u64; 3] = [8 << 10, 128 << 10, 256 << 10];
+/// The same for what is missing in the picture, and where nothing is kept on disk: there the pieces are smaller, and
+/// there are more of them. Tried with four whole visits on a line of 50 Mbit/s: the picture is sharp a second later than
+/// with 8 KB and twice as many requests, and two seconds later with 96 KB.
+const GAPS_IN_VIEW: [u64; 2] = [40 << 10, 64 << 10];
+/// Of the pieces that nobody sees missing yet, among so many of the most urgent the one goes first whose request brings
+/// the most of them. One that lies alone waits a little, and by then its neighbours are often wanted too. In the picture
+/// that would leave the lonely ones to the very end, so there the most urgent one goes first.
+const CHOICE: usize = 300;
 /// Metres at which a metre of error is wanted away. As in the streamer.
 const REACH: f32 = 1_000.0;
 /// Metres a second that the flight ahead is planned for, at least.
@@ -633,7 +635,7 @@ impl Line {
                 let (z, i) = stashed.next().copied()?;
                 return self.ask(z, i, true);
             }
-            let (z, i) = match hurries(&(z, i)) || files[z].stashed[i] {
+            let (z, i) = match files[z].wanted[i] < 0.0 || files[z].stashed[i] {
                 true => (z, i),
                 false => {
                     let all = self.waiting.iter().filter(may).filter(by_line);
@@ -773,7 +775,7 @@ impl Line {
             // From the second store nothing comes along that nobody wants.
             (true, ..) => 0,
             (_, true, _) => self.gaps[0],
-            (_, _, true) if self.room == 0 => GAP_IN_MEMORY,
+            (_, _, true) if f.wanted[piece] < 0.0 => GAPS_IN_VIEW[(self.room == 0) as usize],
             (_, _, true) => self.gaps[1],
             _ => self.gaps[2],
         };
@@ -2071,10 +2073,29 @@ mod tests {
         let mut l = scattered(5_000.0, |i| i == 0 || (50..60).contains(&i));
         assert_eq!(l.next(0.0).unwrap().pieces, 50..60);
         assert_eq!(l.next(0.0).unwrap().pieces, 0..1, "and then the other one");
-        // What one has to see to fly waits for nobody.
-        let mut l = scattered(5_000.0, |i| (50..60).contains(&i));
-        l.want(0, 0, 2.0 * HURRIES);
-        assert_eq!(l.next(0.0).unwrap().pieces, 0..1);
+        // What is missing in the picture waits for nobody.
+        for rank in [-1.0, 2.0 * HURRIES] {
+            let mut l = scattered(5_000.0, |i| (50..60).contains(&i));
+            l.want(0, 0, rank);
+            assert_eq!(l.next(0.0).unwrap().pieces, 0..1);
+        }
+    }
+
+    #[test]
+    fn less_comes_along_with_what_is_missing_in_the_picture() {
+        // Of 20 KB each, so many lie between the first piece and the next one that is wanted.
+        let asked = |between: usize, rank: f32, room: u64| {
+            let mut l = scattered(5_000.0, |_| false);
+            l.set_room(room);
+            [0, between + 1].map(|i| l.want(0, i, rank));
+            l.next(0.0).unwrap().pieces.len()
+        };
+        let disk = 1 << 30;
+        assert_eq!([2, 3].map(|n| asked(n, -5.0, disk)), [4, 1]);
+        assert_eq!([3, 4].map(|n| asked(n, -5.0, 0)), [5, 1], "without a disk");
+        for room in [disk, 0] {
+            assert_eq!([6, 7].map(|n| asked(n, 5.0, room)), [8, 1], "later");
+        }
     }
 
     #[test]
