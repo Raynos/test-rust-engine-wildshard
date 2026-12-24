@@ -22,7 +22,8 @@ fn ws_sea_level(d: vec3f, share: f32) -> vec3f { return normalize(vec3f(d.x, min
 fn ws_sea_heaps(q: vec2f, size: f32, wide: f32) -> f32 {
   let clear = 1.0 - smoothstep(0.12, 0.4, wide / size);
   if (clear <= 0.0) { return 0.36; }
-  return mix(0.36, abs(ws_noise2(q / size) * 2.0 - 1.0), clear);
+  let n = ws_noise2(q / size) * 2.0 - 1.0;
+  return mix(0.36, sqrt(n * n + 0.004), clear);
 }
 fn ws_sea_broad(q: vec2f, wide: f32) -> f32 {
   let r = vec2f(0.8 * q.x + 0.6 * q.y, 0.8 * q.y - 0.6 * q.x);
@@ -36,11 +37,15 @@ fn ws_sea_fine(q: vec2f, wide: f32) -> f32 {
 fn ws_sea(sky: vec3f, d: vec3f, share: f32, z: ZoneRow) -> vec3f {
   if (share <= 0.0) { return sky; }
   let down = max(-d.y, 1e-6);
+  // Far off it goes over into the zone's one colour of the horizon. Its sky itself has towers, mountains and the sun
+  // there, which would hang down as stripes, so only the last three degrees are that.
+  let air = z.sky_horizon.rgb;
+  let haze = mix(sky, air, smoothstep(0.0, 0.05, down) * share);
   let over = ws_frame.cam_pos.y - SEA_TOP;
   let first = over / down;
   // The last degrees are haze from any height, or somebody on the road would see a hard line there.
-  let near = exp(-first / SEA_FAR) * (1.0 - smoothstep(0.6 * SEA_ENDS, SEA_ENDS, first)) * smoothstep(0.0, 0.08, down);
-  if (near <= 0.0) { return sky; }
+  let near = exp(-first / SEA_FAR) * (1.0 - smoothstep(0.6 * SEA_ENDS, SEA_ENDS, first)) * smoothstep(0.0, 0.06, down);
+  if (near <= 0.0) { return haze; }
   let pixel = 2.0 * length(ws_frame.up.xyz) * ws_frame.screen.w;
   let wide = first * pixel / down;
   let time = ws_frame.cam_pos.w;
@@ -57,9 +62,10 @@ fn ws_sea(sky: vec3f, d: vec3f, share: f32, z: ZoneRow) -> vec3f {
   // Light from the side that the sun is on, and less of it down in the creases.
   let flat = z.sun_dir.xz / max(length(z.sun_dir.xz), 1e-3);
   let slope = broad - ws_sea_broad(at + flat * 38.0, wide);
-  let lit = saturate(0.5 + slope * 2.2) * smoothstep(0.08, 0.62, high);
+  let lit = saturate(0.5 + slope * 2.2 + (small - 0.36) * 0.3) * smoothstep(0.08, 0.62, high);
   let sun = z.sun_col.rgb * max(z.sun_dir.y, 0.15);
-  let bright = (sun + z.amb_up.rgb) * (0.95 / PI) + z.sky_horizon.rgb * 0.25;
-  let shade = z.sky_horizon.rgb * 0.55 + z.amb_up.rgb * (0.3 / PI);
-  return mix(sky, mix(shade, bright, lit), near * share);
+  let tint = mix(vec3f(1.0), air / max(max(air.r, max(air.g, air.b)), 1e-4), 0.35);
+  let bright = (sun + z.amb_up.rgb) * tint * (0.95 / PI) + air * 0.25;
+  let shade = air * 0.55 + z.amb_up.rgb * (0.3 / PI);
+  return mix(haze, mix(shade, bright, lit), near * share);
 }

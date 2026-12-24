@@ -39,7 +39,8 @@ fn seen(frame: &FrameRow, zone: &ZoneRow, ways: &[Vec3]) -> Option<Vec<[f32; 4]>
   var d = looks;
   let sea = ws_sea_share(looks);
   if (sea > 0.0) { d = ws_sea_level(looks, sea); }
-  let sky = zone.sky_horizon.rgb * (1.0 + 0.2 * d);
+  // `blend.x` puts towers onto the horizon.
+  let sky = zone.sky_horizon.rgb * (1.0 + 0.2 * d + ws_frame.blend.x * step(0.5, fract(d.z * 9.0)));
   out[id.x] = vec4f(ws_sea(sky, looks, sea, zone), sea);
 }",
     ]
@@ -231,6 +232,22 @@ fn it_neither_swims_nor_flickers() {
         // But it drifts.
         assert!(worst(&now, &look(up, 130.0).unwrap()) > 0.05, "it stands still, from {up} m");
     }
+}
+
+#[test]
+fn what_stands_on_the_horizon_hangs_no_stripes_into_it() {
+    let (ways, zone) = (outwards(), driftwood());
+    let mut towers = at_the_edge(300.0);
+    towers.blend[0] = -0.6;
+    let Some(with) = seen(&towers, &zone, &ways) else { return eprintln!("{NO_CARD}") };
+    let without = seen(&at_the_edge(300.0), &zone, &ways).unwrap();
+    let mut on_the_horizon = 0.0f32;
+    for ((d, a), b) in ways.iter().zip(&with).zip(&without) {
+        let down = -d.normalize().y;
+        assert!(down < 0.051 || apart(a, b) < 0.002, "a stripe towards {d}");
+        on_the_horizon = on_the_horizon.max(apart(a, b));
+    }
+    assert!(on_the_horizon > 0.3, "it has to end in the sky");
 }
 
 #[test]
