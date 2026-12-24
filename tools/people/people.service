@@ -1,4 +1,5 @@
-# The people's server on a machine of its own, for systemd (docs/people.md). `put-up.sh` puts it there.
+# An example of a service for the people's server (docs/people.md). Nothing here puts it on a machine: whoever looks
+# after one takes it over by hand. `current` is a link to the release that runs.
 [Unit]
 Description=Where the people of the world see each other
 After=network.target
@@ -6,7 +7,7 @@ After=network.target
 [Service]
 # PEOPLE_PAGES=https://<name of the page>
 EnvironmentFile=/etc/people.env
-ExecStart=/opt/people/server --page no --behind yes --pages ${PEOPLE_PAGES} --data /opt/people/data --port 8200
+ExecStart=/srv/people/current/server --page no --behind yes --pages ${PEOPLE_PAGES} --data /srv/people/current/data --port 8200
 Restart=always
 RestartSec=2
 # It reads its own files and talks to this computer, and may do nothing else.
