@@ -201,6 +201,18 @@ mod native {
         vel: [f32; 3],
         /// Bytes of pages and tiles that came, unpacked.
         came: f64,
+        /// Nanoseconds of processor time that the streamer took for each frame.
+        cpu: Vec<u64>,
+    }
+
+    fn cpu_ns() -> u64 {
+        unsafe extern "C" {
+            fn clock_gettime(clock: i32, out: *mut [i64; 2]) -> i32;
+        }
+        let mut t = [0i64; 2];
+        // SAFETY: a POSIX call that writes one timespec. 16 is this thread's processor time on macOS.
+        assert_eq!(unsafe { clock_gettime(if cfg!(target_os = "macos") { 16 } else { 3 }, &mut t) }, 0);
+        t[0] as u64 * 1_000_000_000 + t[1] as u64
     }
 
     impl<'w> Try<'w> {
@@ -239,6 +251,7 @@ mod native {
                 trace: tries.trace,
                 vel: [0.0; 3],
                 came: 0.0,
+                cpu: Vec::with_capacity(1 << 16),
             })
         }
 
@@ -290,6 +303,7 @@ mod native {
         pub fn frame(&mut self, at: WorldPos, dir: [f32; 3], jump: bool) {
             self.now += FRAME;
             self.answers();
+            let from = cpu_ns();
             self.brain.look(dir);
             let kind = self.world.kind_at(at.cell).unwrap_or(0);
             let ground = self.world.briefs[kind].head.ground;
@@ -302,6 +316,7 @@ mod native {
                 pose_bytes: 24_000,
                 jump,
             });
+            self.cpu.push(cpu_ns() - from);
             for s in self.brain.tables_gone() {
                 self.line.tables.retain(|t| t.1 != *s);
             }
@@ -498,14 +513,16 @@ mod native {
             let given = text(name).map(|t| t.parse::<f64>());
             given.unwrap_or(Ok(or)).map_err(|e| format!("{name}: {e}"))
         };
-        let small = PoolSizes::SMALL;
+        // A computer's pools and picture, or a phone's.
+        let desktop = args.iter().any(|a| a == "--desktop");
+        let small = if desktop { PoolSizes::LAPTOP } else { PoolSizes::SMALL };
         let sizes = PoolSizes {
             pages: num("--pages", f64::from(small.pages))? as u32,
             tiles: num("--tiles", f64::from(small.tiles))? as u32,
             ..small
         };
-        let rows = num("--rows", 960.0)? as f32;
-        let aspect = num("--aspect", 402.0 / 874.0)? as f32;
+        let rows = num("--rows", if desktop { 1964.0 } else { 960.0 })? as f32;
+        let aspect = num("--aspect", if desktop { 1.547 } else { 402.0 / 874.0 })? as f32;
         let (turn, mb_s) = (num("--turn", 0.5)?, num("--mb-s", 60.0)?);
         let given = |name: &str| -> Result<Option<f32>, String> {
             let n = text(name).map(|_| num(name, 0.0)).transpose()?;
@@ -574,6 +591,33 @@ mod native {
                 }
                 for (name, m, pitch) in places {
                     let at = WorldPos { cell, m };
+                    if args.iter().any(|a| a == "--swing") {
+                        // Four rounds at half a turn a second, then one slow one: what a frame costs while the view turns,
+                        // and what is missing right after.
+                        let mut t = Try::new(&world, &sizes, [rows, aspect], mb_s, tries)?;
+                        t.settle(at, dir(0.8, pitch), 60.0, true);
+                        for (what, a_second, frames) in [("still", 0.0, 480), ("fast", std::f32::consts::PI, 480), ("slow", 0.5, 754)] {
+                            let woken = t.brain.view_woken;
+                            t.cpu.clear();
+                            for k in 0..frames {
+                                t.frame(at, dir(0.8 + k as f32 / 60.0 * a_second, pitch), false);
+                            }
+                            t.cpu.sort_unstable();
+                            let n = t.cpu.len();
+                            println!("SWING {} {cell:?} {name} {what}: mean {:.0} p99 {:.0} most {:.0} us, {:.1} woken a frame", world.names[kind],
+                                t.cpu.iter().sum::<u64>() as f64 / n as f64 / 1e3, t.cpu[n * 99 / 100] as f64 / 1e3, t.cpu[n - 1] as f64 / 1e3, (t.brain.view_woken - woken) as f64 / f64::from(frames));
+                            t.settle(at, dir(0.8, pitch), 10.0, false);
+                            println!("ABSENT {} {cell:?} {name}: at rest after {what} {:?}, behind {:.2}, pages full {:.2}", world.names[kind], check::absent(&t.brain), t.brain.stats.behind, t.brain.stats.full[0]);
+                        }
+                        // Half a turn and back, as somebody does who looks round.
+                        for half in [std::f32::consts::PI, 0.0] {
+                            let from = if half == 0.0 { std::f32::consts::PI } else { 0.0 };
+                            (0..30).for_each(|k| t.frame(at, dir(0.8 + from + (half - from) * k as f32 / 30.0, pitch), false));
+                            let calm = t.settle(at, dir(0.8 + half, pitch), 10.0, false);
+                            println!("ABSENT {} {cell:?} {name}: at rest after a half turn {:?}, behind {:.2}, pages full {:.2}, still after {calm:.1?}", world.names[kind], check::absent(&t.brain), t.brain.stats.behind, t.brain.stats.full[0]);
+                        }
+                        continue;
+                    }
                     if takeoffs > 0 {
                         // Several take-offs, each its own way and after a rest of its own length: one alone says little.
                         let mut t = Try::new(&world, &sizes, [rows, aspect], mb_s, tries)?;

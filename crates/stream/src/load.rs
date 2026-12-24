@@ -469,6 +469,8 @@ impl Brain {
             return;
         }
         self.lacks_view[id as usize / 64] &= !(1 << (id % 64));
+        self.turn_slack = f32::MAX;
+        self.turn_wheel.remove(id);
         let mut slack = LONG;
         if n.is(FIXED) {
             let b = (id - self.supers) as usize;
@@ -480,6 +482,7 @@ impl Brain {
                 }
             }
             self.want_wheel.sleep(id, slack.min(self.seats.nap(Needing::File)));
+            self.sleep_until_turned(id);
             return;
         }
         let at = self.local(n.cell);
@@ -559,6 +562,13 @@ impl Brain {
             self.cut_due.push(id); // there is no room for its near pages, or they won't come
         }
         self.want_wheel.sleep(id, slack);
+        self.sleep_until_turned(id);
+    }
+
+    fn sleep_until_turned(&mut self, id: u32) {
+        if self.turn_slack < f32::MAX {
+            self.turn_wheel.sleep(id, self.turn_slack);
+        }
     }
 
     /// A finer group's reach, and the cap on it if it's a part of a model.
@@ -597,12 +607,27 @@ impl Brain {
         let (want, slack) = self.wanted(distances, [reach, cap, held], self.cfg.lead_s, [false, seen]);
         if !want {
             if !seen && self.wanted(distances, [reach, cap, held], self.cfg.lead_s, [false, true]).0 {
-                self.lacks_view[parent as usize / 64] |= 1 << (parent % 64);
+                return slack.min(self.waits_for_view(parent, cell, &bx));
             }
             return slack;
         }
         if visible { there = lookup(); }
         self.link_kid([parent, bit, cell], k, bx, [reach, cap, tight], there, seen)
+    }
+
+    /// A finer group that would be there if it were in view. Whoever it hangs from looks again before it can be: after
+    /// so many metres, which this returns, or so many degrees. Half of the way each, because they add up.
+    fn waits_for_view(&mut self, parent: u32, cell: u32, bx: &Box3) -> f32 {
+        self.lacks_view[parent as usize / 64] |= 1 << (parent % 64);
+        if self.cfg.trial & 64 == 0 || !self.winners.by_view {
+            return LONG;
+        }
+        let at = self.local(cell);
+        let c: V3 = std::array::from_fn(|k| (bx[k] + bx[k + 3]) * 0.5 - at[k]);
+        let (far, radius) = (len(c), 0.5 * len(std::array::from_fn(|k| bx[k + 3] - bx[k])));
+        let half = 0.5 * self.sizes.degrees_off(c, radius + crate::winners::MARGIN * far);
+        self.turn_slack = self.turn_slack.min(half);
+        far * half.to_radians().sin()
     }
 
     /// `consider` with `round_leads`, for someone who may sleep for `slack` metres. Returns what is left of that.
@@ -637,7 +662,7 @@ impl Brain {
         let (want, sleep) = if seen { (want, sleep) } else { self.round_wanted(d, [reach, cap], page, [false, false]) };
         if !want {
             if in_view {
-                self.lacks_view[parent as usize / 64] |= 1 << (parent % 64);
+                return slack.min(sleep).min(self.waits_for_view(parent, cell, &bx));
             }
             return slack.min(sleep);
         }
@@ -735,6 +760,7 @@ impl Brain {
         self.by_key.remove(key(n.cell, n.group));
         self.cut_wheel.remove(id);
         self.want_wheel.remove(id);
+        self.turn_wheel.remove(id);
         self.nodes[id as usize] = Node::EMPTY;
         self.occupied[id as usize / 64] &= !(1 << (id % 64));
         self.free_nodes.push(id);

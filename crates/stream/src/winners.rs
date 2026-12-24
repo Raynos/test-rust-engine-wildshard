@@ -27,7 +27,7 @@ const FULL: [f32; 2] = [0.9, 0.6];
 const ANSWERED: u32 = 8;
 
 /// What lies this much outside the view, as a share of its distance, counts as in it.
-const MARGIN: f32 = 0.15;
+pub(crate) const MARGIN: f32 = 0.15;
 /// After a turn by so much, as a cosine, it is asked what isn't there: 5 degrees, less than that margin.
 const ASKS_AT: f32 = 0.9962;
 /// Or after so many metres.
@@ -291,7 +291,7 @@ impl Brain {
     fn ask_view(&mut self) {
         let dir = self.sizes.dir();
         let far = self.cfg.trial & 128 != 0 && len(self.cam.rel(&self.lacks_from)) > ASKS_WAY;
-        if self.cfg.trial & 64 == 0 || !far && (dir == self.lacks_dir || self.sizes.turned() && dot(dir, self.lacks_dir) > ASKS_AT) {
+        if self.cfg.trial & 256 == 0 || !far && (dir == self.lacks_dir || self.sizes.turned() && dot(dir, self.lacks_dir) > ASKS_AT) {
             return;
         }
         (self.lacks_dir, self.lacks_from) = (dir, self.cam);
@@ -299,6 +299,7 @@ impl Brain {
             let mut bits = self.lacks_view[i];
             while bits != 0 {
                 self.want_due.push(i as u32 * 64 + bits.trailing_zeros());
+                self.view_woken += 1;
                 bits &= bits - 1;
             }
         }

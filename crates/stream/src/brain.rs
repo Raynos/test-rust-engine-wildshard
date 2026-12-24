@@ -754,6 +754,12 @@ pub struct Brain {
     /// Where the camera looked when those were last asked again.
     pub(crate) lacks_dir: V3,
     pub(crate) lacks_from: WorldPos,
+    /// Wakes a group once the view has turned so far that a finer one, which isn't there for being out of view, could
+    /// come into it. In degrees.
+    pub(crate) turn_wheel: Wheel,
+    /// The least of those degrees, while one group is being looked at.
+    pub(crate) turn_slack: f32,
+    pub view_woken: u64,
     /// Metres of reach for each metre of error.
     pub(crate) reach: f32,
     /// From the quality: the share of its reach that everything keeps, and how many more
@@ -1018,6 +1024,9 @@ impl Brain {
             lacks_view: vec![0; cfg.nodes as usize / 64 + 1],
             lacks_dir: [0.0; 3],
             lacks_from: WorldPos::default(),
+            turn_wheel: Wheel::new(count),
+            turn_slack: f32::MAX,
+            view_woken: 0,
         };
         for n in 0..fixed as u32 {
             b.cut_due.push(n);
@@ -1339,6 +1348,11 @@ impl Brain {
         let grew = ((self.top - old_top).abs() * self.cfg.lead_s.max(self.cfg.tile_lead_s)).max((self.live_lead - old_lead).abs());
         self.cut_wheel.advance(f64::from(self.moved), &mut self.cut_due);
         self.want_wheel.advance(f64::from(self.moved.max(end) + grew), &mut self.want_due);
+        if self.cfg.trial & 64 != 0 {
+            let was = self.want_due.len();
+            self.turn_wheel.advance(f64::from(self.sizes.swung()), &mut self.want_due);
+            self.view_woken += (self.want_due.len() - was) as u64;
+        }
     }
 
     // ---- The cut ----
