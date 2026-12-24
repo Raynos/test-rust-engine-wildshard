@@ -3,7 +3,7 @@
 //! The land is known group by group. A model isn't: its groups load once, but the graphics card
 //! cuts it anew for every copy, by that copy's own distance. So each model gets a curve, what one
 //! copy costs at every error allowed, and the copies in a batch are gathered into clumps, one for
-//! each model and size.
+//! each model, size and patch of land.
 
 use crate::pos::{V3, len};
 use crate::real::{each_segment, half_to_f32};
@@ -14,6 +14,10 @@ use format::{NEVER, NONE, PAGE_SIZE, Page, Segment, Shard, page_kind};
 pub const STEPS: usize = 40;
 const PER_DOUBLING: f32 = 2.0;
 const FIRST: f32 = -14.0;
+
+/// Copies further apart than this many metres don't count as one clump. By `nearest.rs` a model counts by the nearest
+/// clump, so whoever stands inside a wide one needs all of its detail, however far off each copy is.
+const PATCH: f32 = 48.0;
 
 /// Clusters and triangles of one copy at each step.
 pub type Curve = [[f32; 2]; STEPS];
@@ -43,6 +47,8 @@ pub struct Clump {
     /// They thin out from here, and the last is gone there. 0 for never.
     pub thin_from: f32,
     pub gone_at: f32,
+    /// The mover that carries all of them, counted from 1. 0: they stand still.
+    pub rides: u32,
 }
 
 /// The costs of one zone file. Empty if nobody said: then every model counts as one copy.
@@ -175,7 +181,9 @@ impl Making {
                     self.out.close(&mut self.open);
                     self.open.0 = e.first_group;
                 }
-                let carrier = usize::try_from(Page::header(page).map_err(bad)?.mover).ok().and_then(|m| self.on.get(m)).copied().unwrap_or(STILL);
+                let mover = usize::try_from(Page::header(page).map_err(bad)?.mover).ok().filter(|&m| m < self.on.len());
+                let carrier = mover.map_or(STILL, |m| self.on[m]);
+                let rides = mover.map_or(0, |m| m as u32 + 1);
                 let (runs, placed) = Page::parse_instances(page).map_err(bad)?;
                 for r in runs {
                     let ball = self.balls.get(usize::from(r.model)).ok_or("copies of a model that isn't there")?;
@@ -185,8 +193,8 @@ impl Making {
                         let size = i.scale.map(half_to_f32);
                         let rows = chain(&carrier, &turned([x, y, z, w], size, i.pos));
                         let big = size.into_iter().fold(0.0, f32::max).max(1.0e-3);
-                        let like = Like { model: u32::from(r.model), octave: (big.log2() * 2.0).round() as i32, thins: [r.thin_from.to_bits(), r.gone_at.to_bits()] };
                         let at = carry(&rows, [ball[0], ball[1], ball[2]]);
+                        let like = Like { model: u32::from(r.model), patch: [0; 2], octave: (big.log2() * 2.0).round() as i32, thins: [r.thin_from.to_bits(), r.gone_at.to_bits()], rides };
                         gather(&mut self.open.1, like, at, ball[3] * big, big.log2());
                     }
                 }
@@ -245,6 +253,7 @@ impl Costs {
                 big: g.big / n,
                 thin_from: f32::from_bits(g.like.thins[0]),
                 gone_at: f32::from_bits(g.like.thins[1]),
+                rides: g.like.rides,
             });
         }
     }
@@ -283,8 +292,10 @@ impl Costs {
 #[derive(Clone, Copy, PartialEq)]
 struct Like {
     model: u32,
+    patch: [i32; 2],
     octave: i32,
     thins: [u32; 2],
+    rides: u32,
 }
 
 struct Gathered {
@@ -296,6 +307,7 @@ struct Gathered {
 }
 
 fn gather(all: &mut Vec<Gathered>, like: Like, at: V3, radius: f32, big: f32) {
+    let like = Like { patch: [at[0], at[2]].map(|m| (m / PATCH).floor() as i32), ..like };
     let k = all.iter().position(|g| g.like == like).unwrap_or_else(|| {
         all.push(Gathered { like, low: at, high: at, big: 0.0, balls: Vec::new() });
         all.len() - 1
@@ -310,6 +322,20 @@ fn gather(all: &mut Vec<Gathered>, like: Like, at: V3, radius: f32, big: f32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Whoever stands inside a wide clump needs every detail of its model, however far off each copy is.
+    #[test]
+    fn copies_far_apart_are_no_clump() {
+        let like = Like { model: 1, patch: [0; 2], octave: 0, thins: [0; 2], rides: 0 };
+        let mut all = Vec::new();
+        for at in [[-200.0, 0.0, 10.0], [200.0, 0.0, 10.0], [205.0, 0.0, 12.0]] {
+            gather(&mut all, like, at, 3.0, 0.0);
+        }
+        let mut c = Costs { groups: vec![GroupCost::default()], ..Costs::default() };
+        c.close(&mut (0, all));
+        assert_eq!(c.clumps.iter().map(|c| c.count).collect::<Vec<_>>(), [1.0, 2.0]);
+        assert!(c.clumps.iter().all(|c| c.radius < PATCH), "{:?}", c.clumps);
+    }
 
     #[test]
     fn words_there_and_back() {

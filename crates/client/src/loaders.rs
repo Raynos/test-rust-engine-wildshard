@@ -38,13 +38,19 @@ pub struct Loading {
     workers: Vec<Worker>,
     /// What each says once its zones are open: see `loader::start`. Refused if it fails.
     pub first: Array,
+    /// What they said after that, before there was a [`Loaders`], and who said it.
+    later: Later,
 }
+
+type Later = Rc<RefCell<Vec<(usize, JsValue)>>>;
 
 /// What every loader is told at its start.
 struct Start {
     world: JsValue,
     zones: Array,
     copies: i32,
+    packs: Option<u32>,
+    gap: Option<u32>,
     shares: u32,
     /// Where they leave work for each other.
     board: JsValue,
@@ -71,6 +77,8 @@ impl Start {
             ("world", self.world.clone()),
             ("zones", self.zones.clone().into()),
             ("copies", self.copies.into()),
+            ("packs", self.packs.into()),
+            ("gap", self.gap.into()),
             ("share", share.into()),
             ("shares", self.shares.into()),
             ("steps", port.into()),
@@ -93,11 +101,14 @@ impl Loading {
             world: world.map_or(JsValue::NULL, |w| format!("./data/{w}.wsworld").into()),
             zones: p.zones.iter().map(|z| JsValue::from_str(z)).collect(),
             copies: p.copies,
+            packs: p.packs,
+            gap: p.gap,
             shares: shares.clamp(1, p.loaders),
             board: crate::jobs::board(),
             steps: steps.dyn_ref::<MessagePort>().map(split),
         };
         let (mut workers, first) = (Vec::new(), Array::new());
+        let later = Later::default();
         // The first one downloads for all, and has a way to each of the others.
         let more = (1..start.shares).map(|_| MessageChannel::new());
         let lines = more.collect::<Result<Vec<_>, _>>();
@@ -109,13 +120,14 @@ impl Loading {
                 _ => Array::new(),
             };
             let worker = start.spawn(share, line, all, None)?;
-            first.push(&opened(&worker, share));
+            first.push(&opened(&worker, share, later.clone()));
             workers.push(worker);
         }
         Ok(Loading {
             start,
             workers,
             first,
+            later,
         })
     }
 }
@@ -127,8 +139,9 @@ const LOOKS: u32 = 6;
 
 /// Settles with the message that a loader sends once its zones are open. Without somebody who
 /// listens for errors, one that fails for lack of memory would leave the page waiting for ever.
-fn opened(worker: &Worker, share: u32) -> js_sys::Promise {
+fn opened(worker: &Worker, share: u32, later: Later) -> js_sys::Promise {
     js_sys::Promise::new(&mut |done, refuse| {
+        let later = later.clone();
         let fail = Rc::new(move |why: &str| {
             let text = format!("loader {share} {why}");
             let _ = refuse.call1(&JsValue::NULL, &text.into());
@@ -146,6 +159,8 @@ fn opened(worker: &Worker, share: u32) -> js_sys::Promise {
             }
             if let Some(why) = get(&data, "error").as_string() {
                 failed(&format!("stopped: {why}"));
+            } else if heard.get().is_none() {
+                later.borrow_mut().push((share as usize, data));
             } else if get(&data, "started").is_undefined() {
                 heard.set(None);
                 let _ = done.call1(&JsValue::NULL, &data);
@@ -260,6 +275,9 @@ impl Loaders {
             is_over: Cell::default(),
         });
         (0..count).for_each(|i| all.listen(i));
+        for (i, said) in l.later.take() {
+            all.says(i, said);
+        }
         all
     }
 
@@ -269,17 +287,9 @@ impl Loaders {
         worker.set_onmessage(Some(&gpu::js::callback(move |e| {
             me.lives.borrow_mut().heard(i);
             let said = get(&e, "data");
-            if said == ALIVE {
-                return;
+            if said != ALIVE {
+                me.says(i, said);
             }
-            if let Some(answer) = said.dyn_ref::<Array>() {
-                let n = |i| answer.get(i).as_f64().unwrap_or(0.0) as u32;
-                me.asked.borrow_mut().remove(&(n(0), n(1)));
-            } else if let Some(kinds) = get(&said, "kinds").dyn_ref::<Array>() {
-                let kinds = kinds.iter().filter_map(|k| get(&k, "kind").as_f64());
-                me.open.borrow_mut().extend(kinds.map(|k| k as u32));
-            }
-            (me.hear)(i, said);
         })));
         let me = self.clone();
         worker.set_onerror(Some(&gpu::js::callback(move |e| {
@@ -288,6 +298,19 @@ impl Loaders {
             let why = why.unwrap_or("no reason given".into());
             me.lives.borrow_mut().broke(i, &why);
         })));
+    }
+
+    fn says(&self, i: usize, said: JsValue) {
+        if let Some(answer) = said.dyn_ref::<Array>() {
+            let n = |i| answer.get(i).as_f64().unwrap_or(0.0) as u32;
+            self.asked.borrow_mut().remove(&(n(0), n(1)));
+        } else if let Some(kinds) = get(&said, "kinds").dyn_ref::<Array>() {
+            // One without its plants counts only when they are there, so whoever takes over opens it anew.
+            let kinds = kinds.iter().filter(|k| !get(k, "bare").is_truthy());
+            let kinds = kinds.filter_map(|k| get(&k, "kind").as_f64());
+            self.open.borrow_mut().extend(kinds.map(|k| k as u32));
+        }
+        (self.hear)(i, said);
     }
 
     /// Sends a question about a kind of zone, as `loader::start` has it, to whoever has that kind.
@@ -407,7 +430,7 @@ impl Loaders {
         let sent =
             self.workers.borrow()[0].post_message_with_transfer(&news, &Array::of1(&line.port1()));
         sent.map_err(|e| message(&e))?;
-        let begun = JsFuture::from(opened(&worker, i as u32));
+        let begun = JsFuture::from(opened(&worker, i as u32, Later::default()));
         self.workers.borrow_mut()[i] = worker;
         let me = self.clone();
         spawn_local(async move {

@@ -2,7 +2,7 @@
 //!
 //! What comes late slides in where everybody sees it. So on a slow line it's better to want less: then
 //! the whole picture is a little coarser, and what is wanted is there in time. After a jump the wanted
-//! error starts at up to [`FLY_PX`], and one can fly as soon as all in view is that good. From there it
+//! error starts at up to [`Brain::fly_px`], and one can fly as soon as all in view is that good. From there it
 //! gets finer, but only while little is still on its way.
 //!
 //! It works by pretending that the canvas has fewer rows, see `slide_rows` in `steer.rs`, because
@@ -11,16 +11,20 @@
 //! Without [`Brain::line_brings`] nothing of this happens.
 
 use crate::brain::{Brain, FIXED, NO_CAP, ON, PAGE_BYTES, USED, key};
+use crate::load::LADDER_PX;
 use crate::meta::{BAND, MODEL, SKY};
 use crate::pool::State;
 use crate::pos::{Box3, PITCH, V3, box_dist, dot, len};
 use crate::seats::{Needing, tighter};
 
-/// So many pixels may be wrong anywhere in view when flying begins, and so many are the most that a slow
-/// line may cost.
-pub const FLY_PX: f32 = 13.6;
+/// So many pixels are the most that a slow line may cost in flight, and that a far shape may be wrong by.
+pub const SLOW_PX: f32 = 13.6;
 /// Halvings from `Config::limit_px` to that.
 const MOST: f32 = 3.0;
+/// So much of the picture's height may be wrong anywhere in view when flying begins, but never more than
+/// [`SLOW_PX`]: 6.8 pixels of 1117. With twice as much, a tree in the village was a green box and a far crystal a
+/// yellow tent. By height, because a phone has many more pixels on each millimetre.
+const FLY_SHARE: f32 = 0.0061;
 /// Bytes on the line for each byte of a page or a tile, about.
 const PACKED: f32 = 0.5;
 /// About so much makes a first picture with every detail. A line that brings it in a second starts there.
@@ -42,8 +46,12 @@ pub(crate) struct Follow {
     answer_s: f32,
     /// Halvings that detail stands below what the canvas could show.
     pub down: f32,
+    /// Zones are being opened that the first picture needs: see [`Brain::wait_for_zones`].
+    waits: bool,
     /// Still on the way to the first picture with every detail.
     first: bool,
+    /// Only what the first picture lacks is asked for: see [`Brain::only_to_fly`].
+    pub only: bool,
     /// Pages and tiles that were asked for or wait for it: those for what is in view, and all that are
     /// due or will be soon.
     pub waiting: [u32; 2],
@@ -94,8 +102,87 @@ impl Brain {
         })
     }
 
+    /// Do the zones whose files aren't open look good enough from here? Their far shapes stand there, which are as
+    /// wrong as the coarsest that they have. In the picture that may be what a flight begins with, and elsewhere
+    /// what a sudden turn may show. Beyond `within` metres a far shape will always do.
+    pub fn closed_are_fit(&self, within: f32) -> bool {
+        (0..self.places.len()).all(|c| {
+            let content = self.places[c].content as usize;
+            if self.closed[content] == 0 {
+                return true;
+            }
+            let (at, top) = (self.local(c as u32), self.zones[content].top);
+            let b = self.in_its_cell(content);
+            if box_dist(at, &b) > within {
+                return true;
+            }
+            let px = self.cfg.limit_px * self.whole(top.error * self.reach) / box_dist(at, &b).max(1.5);
+            let middle = std::array::from_fn(|k| (b[k] + b[k + 3]) * 0.5 - at[k]);
+            let radius = 0.5 * len(std::array::from_fn(|k| b[k + 3] - b[k]));
+            px < if self.sizes.in_view_soon(middle, radius, self.vel) { SLOW_PX } else { LADDER_PX }
+        })
+    }
+
+    /// The box of a zone, no wider than its cell. What sticks out is little, and the box of its top group reaches so
+    /// far that each neighbour would stand right here.
+    fn in_its_cell(&self, content: usize) -> Box3 {
+        let (b, half) = (self.zones[content].bounds, PITCH * 0.5);
+        std::array::from_fn(|k| if k % 3 == 1 { b[k] } else { b[k].clamp(-half, half) })
+    }
+
+    /// While this is so, nothing is asked for but what one has to see to fly, as long as any of that is on its way.
+    /// All else would take its share of the line and make the wait longer.
+    pub fn only_to_fly(&mut self, only: bool) {
+        self.follow.only = only;
+    }
+
+    /// Nothing gets finer while this is so.
+    pub fn wait_for_zones(&mut self, waits: bool) {
+        self.follow.waits = waits;
+    }
+
+    /// Is any of a ball in the picture? `c` as seen from the camera.
+    pub fn sees_ball(&self, c: V3, radius: f32) -> bool {
+        self.sizes.in_view_soon(c, radius, self.vel)
+    }
+
+    /// The kinds that aren't open, stand in the picture as it is now, and whose far shapes are wrong there by more than
+    /// `share` of its height. The worst first. `errors`: by kind, how many metres its far shape is off.
+    pub fn closed_in_view(&self, share: f32, errors: &[f32]) -> Vec<u32> {
+        let mut found: Vec<(f32, u32)> = Vec::new();
+        for (c, place) in self.places.iter().enumerate() {
+            let content = place.content;
+            if self.closed[content as usize] == 0 {
+                continue;
+            }
+            let (at, b) = (self.local(c as u32), self.in_its_cell(content as usize));
+            let error = errors.get(content as usize).copied().unwrap_or(0.0);
+            let px = self.cfg.limit_px * self.whole(error * self.reach) / box_dist(at, &b).max(1.5);
+            if px < share * self.rows[0] || !self.sizes.sees_box(std::array::from_fn(|k| b[k] - at[k % 3])) {
+                continue;
+            }
+            match found.iter_mut().find(|f| f.1 == content) {
+                Some(f) => f.0 = f.0.max(px),
+                None => found.push((px, content)),
+            }
+        }
+        found.sort_unstable_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
+        found.into_iter().map(|f| f.1).collect()
+    }
+
     fn good_enough(&self) -> bool {
-        self.stats.near_px.iter().chain(&self.stats.seen_px).all(|&px| px < FLY_PX * 1.02)
+        let most = self.fly_px() * 1.02;
+        self.stats.near_px.iter().chain(&self.stats.seen_px).all(|&px| px < most)
+    }
+
+    /// So many pixels may be wrong anywhere in view when flying begins.
+    pub fn fly_px(&self) -> f32 {
+        (self.rows[1] * FLY_SHARE).clamp(self.cfg.limit_px, SLOW_PX.max(self.cfg.limit_px))
+    }
+
+    /// What is wrong by more pixels than this goes before all else.
+    pub(crate) fn hurry_px(&self) -> f32 {
+        if self.follow.first { self.fly_px() } else { SLOW_PX }
     }
 
     /// The error in pixels that is wanted now. `Config::limit_px` at best.
@@ -112,8 +199,13 @@ impl Brain {
     pub(crate) fn start_coarse(&mut self) {
         if self.follow.rate > 0.0 {
             let seconds = FIRST_BYTES / (self.follow.rate * PAGE_BYTES as f32 * PACKED);
-            (self.follow.down, self.follow.first) = (seconds.log2().clamp(0.0, MOST), true);
+            (self.follow.down, self.follow.first) = (seconds.log2().clamp(0.0, self.most_down(true)), true);
         }
+    }
+
+    /// So many halvings a slow line may cost. The canvas may say its size after the line did.
+    fn most_down(&self, first: bool) -> f32 {
+        if first { (self.fly_px() / self.cfg.limit_px).log2().min(MOST) } else { MOST }
     }
 
     /// A little coarser or finer, by how long the line has to go on for what waits.
@@ -126,7 +218,7 @@ impl Brain {
         let late = (view / LATE_S).max(all / (LATE_S + self.cfg.lead_s));
         let step = if f.first {
             // What was asked for just now hasn't told yet what it leads to.
-            let known = self.want_due.len() < 256 && (self.good_enough() || f.waiting[0] == 0);
+            let known = !f.waits && self.want_due.len() < 256 && (self.good_enough() || f.waiting[0] == 0);
             let fast = FINER[usize::from(self.moved > 0.0)];
             if known { -fast * (1.0 - view / FEW_S).max(0.0) } else { 0.0 }
         } else if self.moved == 0.0 {
@@ -139,7 +231,7 @@ impl Brain {
         } else {
             0.0
         };
-        self.follow.down = (f.down + step * self.dt).clamp(0.0, MOST);
+        self.follow.down = (f.down + step * self.dt).clamp(0.0, self.most_down(f.first));
         self.follow.first &= self.follow.down > 0.0;
     }
 }

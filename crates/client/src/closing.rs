@@ -137,6 +137,14 @@ impl Closing {
         self.sizes[kind as usize] = bytes.clamp(1, u32::MAX as u64) as u32;
     }
 
+    /// It holds so many bytes more than when it was opened.
+    pub fn grown(&mut self, kind: u32, by: u64) {
+        if let Some(o) = self.open.iter_mut().find(|o| o.kind == kind) {
+            o.bytes += by;
+            self.sizes[kind as usize] = o.bytes.clamp(1, u32::MAX as u64) as u32;
+        }
+    }
+
     pub fn bytes(&self) -> u64 {
         self.coming + self.open.iter().map(|o| o.bytes).sum::<u64>()
     }

@@ -53,13 +53,23 @@ extern "C" {
     fn call_after(f: &js_sys::Function, ms: i32);
 }
 
+/// Settles after so many milliseconds.
+fn after(ms: i32) -> js_sys::Promise {
+    js_sys::Promise::new(&mut |done, _| call_after(&done, ms))
+}
+
 /// Waits without holding up the frames.
 pub async fn sleep(ms: i32) {
     if ms > 0 {
-        let wait = js_sys::Promise::new(&mut |done, _| call_after(&done, ms));
-        let _ = JsFuture::from(wait).await;
+        let _ = JsFuture::from(after(ms)).await;
     }
 }
+
+/// `Gpu::rest` waits no longer than that. It only keeps work from piling up, and a browser may lose the answer.
+const REST_MS: i32 = 10_000;
+/// But so many times in a row without any answer is a card that does nothing. While a page starts, nobody else would
+/// notice that: each wait is news to its loading screen.
+const MOST_SILENT: u32 = 3;
 
 pub struct Gpu {
     pub device: GpuDevice,
@@ -78,6 +88,8 @@ pub struct Gpu {
     lost_reason: Rc<RefCell<String>>,
     /// The longest the card has kept us waiting for something we sent, in milliseconds.
     pub(crate) longest_wait: Rc<Cell<f64>>,
+    /// How often in a row `rest` got no answer.
+    silent: Cell<u32>,
     pub errors: Rc<RefCell<ErrorLog>>,
 }
 
@@ -249,6 +261,7 @@ impl Gpu {
             lost,
             lost_reason,
             longest_wait: Rc::default(),
+            silent: Cell::default(),
             errors: errors.clone(),
         })
     }
@@ -271,14 +284,22 @@ impl Gpu {
         self.longest_wait.get()
     }
 
-    /// Waits until the card has done everything it was sent. Returns the milliseconds that took.
+    /// Waits until the card has done everything it was sent, or says nothing for `REST_MS`. Returns the milliseconds
+    /// that took.
     pub async fn rest(&self) -> Result<f64, String> {
         let began = now_ms();
-        let _ = JsFuture::from(self.queue.on_submitted_work_done()).await;
+        let both = js_sys::Array::of2(&self.queue.on_submitted_work_done(), &after(REST_MS));
+        let _ = JsFuture::from(js_sys::Promise::race(&both)).await;
         let ms = now_ms() - began;
         self.longest_wait.set(self.longest_wait.get().max(ms));
+        let silent = if ms < REST_MS as f64 * 0.99 { 0 } else { self.silent.get() + 1 };
+        self.silent.set(silent);
         match self.lost() {
             Some(why) => Err(format!("the graphics card was lost: {why}")),
+            None if silent >= MOST_SILENT => Err(format!(
+                "the graphics card hasn't answered for {} seconds",
+                silent * REST_MS as u32 / 1000
+            )),
             None => Ok(ms),
         }
     }

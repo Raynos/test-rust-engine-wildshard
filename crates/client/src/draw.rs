@@ -10,6 +10,7 @@ use std::rc::Rc;
 use glam::{Quat, Vec2, Vec3};
 use gpu::js::{get, now_ms, obj};
 use gpu::renderer::{DrawList, Renderer};
+use gpu::reports::Silence;
 use gpu::rows::{CELL_METRES, InstanceRow, Looks, MaterialRow, PlacedRow, SkyView, View, ZoneRow};
 use gpu::scheduler::{Blame, Handle, Limits, State};
 use gpu::wgsl::Variant;
@@ -67,7 +68,7 @@ const LOADING: f64 = 0.0;
 const RUNNING: f64 = 1.0;
 const DONE: f64 = 2.0;
 pub const FAILED: f64 = 3.0;
-const RESTARTING: f64 = 4.0;
+pub const RESTARTING: f64 = 4.0;
 
 struct Text {
     hash: u64,
@@ -272,6 +273,8 @@ struct App {
     new_size: (u32, u32),
     size_held: u32,
     losses: u32,
+    /// Those because it answered nothing any more.
+    silences: u32,
     /// When the last of them were.
     lost_at: [f64; MANY_LOSSES],
     /// The page is being left, so no new device any more.
@@ -598,6 +601,8 @@ impl App {
             // Nothing to stand on here: on through the air.
             (self.walking, self.refused_at) = (false, raf);
             self.choose(raf);
+        } else if self.walking {
+            self.refused_at = f64::NEG_INFINITY; // what was said about it isn't so any more
         }
     }
 
@@ -870,12 +875,16 @@ impl App {
             if all_ready {
                 self.settled_at = Some(now);
                 if let Some(r) = &mut self.renderer {
+                    r.pipelines.make_way();
                     r.most_in_flight = self.params.ahead.min(self.taken.share.ahead());
                 }
                 let all = [ready, ("sharp", true.into())];
                 let _ = self.scope.post_message(&obj(&all[self.flies as usize..]));
             } else if !self.flies && fit {
                 self.flies = true;
+                if let Some(r) = &mut self.renderer {
+                    r.pipelines.make_way();
+                }
                 self.put(Now::FliesAt, now);
                 let _ = self
                     .scope
@@ -992,7 +1001,19 @@ impl App {
         if r.gpu.lost().is_some() {
             return false;
         }
-        r.look_at_card();
+        // A browser may lose the card's word that a picture is finished. Nobody waits for that for ever.
+        match r.look_at_card(dt) {
+            Silence::None => {}
+            Silence::LetGo => {
+                let text = format!("The graphics card is silent: {}", r.standing());
+                tell(&self.scope, "silent", &text);
+            }
+            Silence::Dead => {
+                let reason = format!("silent: {}", r.standing());
+                r.gpu.lose(Some(&reason));
+                return false;
+            }
+        }
         let lets_in = self.flies || self.settled_at.is_some();
         // Less than nobody: the server has said why. See the small map.
         let refused = f64::from(self.live.refused());
@@ -1506,6 +1527,8 @@ const WELL_MS: f64 = 60_000.0;
 /// So many losses in so many milliseconds are too many to go on.
 const MANY_LOSSES: usize = 4;
 const LOSSES_MS: f64 = 60_000.0;
+/// A card that answers nothing is opened again so often in one visit. It takes too long each time to count by the minute.
+const MANY_SILENCES: u32 = 3;
 /// So long the card has peace after a loss.
 const PEACE_MS: i32 = 1_500;
 
@@ -1536,9 +1559,12 @@ async fn restart(app: Rc<RefCell<App>>) {
     let (state, params, groups, blame) = {
         let mut a = app.borrow_mut();
         let loading = a.settled_at.is_none();
-        let blame = loss::blame(&reason, loading, a.losses);
+        // The first silence may be the browser's own fault. It costs this player no shader and no sharpness.
+        a.silences += loss::silent(&reason) as u32;
+        let excused = loss::silent(&reason) && a.silences == 1;
+        let blame = if excused { Blame::Nobody } else { loss::blame(&reason, loading, a.losses) };
         // A card that goes away by itself may be unable to bear all we take, so take less.
-        let less = a.taken.less().filter(|_| !on_purpose);
+        let less = a.taken.less().filter(|_| !on_purpose && !excused);
         a.losses += !switching as u32;
         let busy = match &a.world {
             Some(w) => w.busy_shaders(&old),
@@ -1556,9 +1582,13 @@ async fn restart(app: Rc<RefCell<App>>) {
             false => std::mem::replace(&mut a.lost_at[slot], now),
         };
         // While there is something to give up, that is tried first.
-        if now - first < LOSSES_MS && less.is_none() {
+        if now - first < LOSSES_MS && less.is_none() && !excused {
             let text =
                 format!("{MANY_LOSSES} times in a minute the graphics card was lost: {reason}");
+            return fail(&a.scope, &a.shared, &text);
+        }
+        if a.silences > MANY_SILENCES {
+            let text = format!("{} times the graphics card was lost: {reason}", a.silences);
             return fail(&a.scope, &a.shared, &text);
         }
         a.put(Now::DeviceLosses, a.losses as f64);
@@ -1672,6 +1702,7 @@ async fn run(
     let mut taken = Taken::new(share, params.clock, known.as_deref());
     let limits = Limits {
         live: params.cap,
+        outstanding: params.compiles,
         ..Limits::default()
     };
     // The files come in while the card gets ready.
@@ -1840,6 +1871,7 @@ async fn run(
         new_size: size,
         size_held: 0,
         losses: 0,
+        silences: 0,
         lost_at: [f64::NEG_INFINITY; MANY_LOSSES],
         leaving: false,
         sent: 0,

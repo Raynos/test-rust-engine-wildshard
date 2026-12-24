@@ -84,6 +84,7 @@ fn kept(f: &Facts) -> usize {
         + size_of_val(&f.field_tiles[..])
         + size_of_val(&f.field_blocks[..])
         + size_of_val(&f.costs[..])
+        + size_of_val(&f.stands[..])
 }
 
 /// Which budgets all kinds of a world together would break. Where they don't, everybody sits wherever one is, and

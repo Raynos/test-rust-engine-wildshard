@@ -20,8 +20,9 @@
 # these two isn't put through them again; delete out/browsers/passed.txt to have them run. `back.ts` comes back
 # to it: after the browser's cache has run out, and from the page that is online now. `waterfall.ts` sees that
 # the start doesn't get worse. `early.ts` opens the finished page with the real engine, in Chrome and in Safari's
-# engine, and presses "Fly early": it is the only one here that needs the graphics card, waits for its turn there, and
-# is left out with --no-card. `tools/whole` compares each zone's file with its source: rooms, movers, places, walks.
+# engine, and presses "Fly early": it needs the graphics card, waits for its turn there, and
+# is left out with --no-card. `alone.ts` opens every zone alone and in the world, on the card too.
+# `tools/whole` compares each zone's file with its source: rooms, movers, places, walks.
 # All of it in braces: bash reads a script while it runs, and somebody may change this one meanwhile.
 {
 set -euo pipefail
@@ -112,8 +113,13 @@ fi
 node "$work/commit/tools/pages/prepare.ts" "$work/page" "$work/in" "$world" "$work"
 
 # Every room, every mover, every named place and every walk of the zones' source has to be in these files.
-CARGO_TARGET_DIR=$root/target-whole cargo build -q --release --locked --manifest-path "$work/commit/tools/whole/Cargo.toml" &&
-  REPO=$root "$root/target-whole/release/whole" "$work"/data/*.wshard || {
+# rustup's cargo takes the compiler that rust-toolchain.toml names. Homebrew's own one may be older and stand first in PATH.
+if [ -d /opt/homebrew/opt/rustup/bin ]; then PATH=/opt/homebrew/opt/rustup/bin:$PATH; fi
+(cd "$root" && CARGO_TARGET_DIR=$root/target-whole cargo build -q --release --locked --manifest-path "$work/commit/tools/whole/Cargo.toml") || {
+  echo "Not uploaded: tools/whole, which compares the files with their source, didn't build. Why stands above."
+  exit 1
+}
+REPO=$root "$root/target-whole/release/whole" "$work"/data/*.wshard || {
   echo "Not uploaded: a zone's file lacks something of its source. What it is stands above."
   exit 1
 }
@@ -152,6 +158,11 @@ elif ! node "$work/commit/tools/pages/early.ts" "$work/site" "$work/data" --turn
   echo "Not uploaded: a first visit goes wrong. The page's own words stand above, the pictures are in out/early."
   exit 1
 fi
+# Every zone alone and in the whole world, with the real engine on the real card, and no error in any console.
+REPO=$root node "$work/commit/tools/pages/alone.ts" "$work/site" "$work/data" || {
+  echo "Not uploaded: a zone doesn't stay well alone or in the world. What is wrong stands above."
+  exit 1
+}
 if [ -n "$try" ]; then echo "Only tried: nothing is uploaded."; exit 0; fi
 
 ls "$work/data" > "$work/site/files.txt"

@@ -345,3 +345,15 @@ fn a_bump_in_a_wall_lets_nobody_fall_and_a_gap_before_the_ladder_neither() {
         assert!(w.feet().y < 0.02, "{marks}: {w:?}");
     }
 }
+
+#[test]
+fn whoever_takes_hold_at_the_edge_under_a_bulge_gets_up_too() {
+    // It juts out 2 m over the left part, and leaves the middle free.
+    let bulge = block(Vec3::new(1.0, 4.0, -3.0), Vec3::new(3.0, 4.6, -0.32));
+    let t = tower("wall a 3 0 0 3 8 0 -1 0 0.6", bulge);
+    for z in [-0.6, -0.4, 0.0, 0.6] {
+        let mut w = on(Vec3::new(1.5, 0.0, z));
+        up(&mut w, &t, 600);
+        assert!(w.feet().y > 7.9 && w.climbing().is_none(), "{z}: {w:?}");
+    }
+}

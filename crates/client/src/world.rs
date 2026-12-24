@@ -16,7 +16,8 @@ use gpu::renderer::{DrawList, Renderer};
 use gpu::rows::{
     CELL_METRES, CellRow, EntryRow, FIELD_BLOCK_ROWS, FIELD_BLOCK_WORDS, FIELD_BLOCKS_AT,
     FIELD_MAPS, FIELD_ROWS, FieldJob, InstanceRow, LampRow, Looks, MaterialRow, ModelRow, NONE,
-    PAGE_BYTES, PageUse, PlacedRow, PlantShapeRow, SKIES, SkyView, TILE_BYTES, ZoneRow,
+    PAGE_BYTES, PageUse, PlacedRow, PlantShapeRow, SHUT_SPACES, SKIES, SkyView, TILE_BYTES,
+    ZoneRow,
 };
 use gpu::scheduler::{Handle, State};
 use gpu::timers::GpuSample;
@@ -45,6 +46,7 @@ use crate::loaders::{LOADERS, Loaders};
 use crate::maps;
 use crate::mover::{Pose, pose};
 use crate::needs::{self, BUDGETS, SEATS};
+use crate::openings::BESIDE;
 use crate::order::AROUND;
 use crate::packed::Message;
 use crate::params::Params;
@@ -66,6 +68,9 @@ use seated::{At, PLANT_SLOTS, Tables};
 
 pub use crate::loaders::Loading;
 
+/// A zone whose far shape is wrong by more than this share of the picture's height has to be open when a flight
+/// begins, however far it is. From the village's start that is all on the horizon that has a form of its own.
+const SHOWN: f32 = 0.075;
 /// Tickets the streamer has: an answer's place is its number, modulo this.
 const TICKETS: usize = 1024;
 /// Maps of fields that may come between two frames without a longer list for them.
@@ -142,6 +147,8 @@ struct Kind {
     /// Its file is open. Until then `facts` has only the head, there are no shaders, and its far shape
     /// stands wherever it is.
     is_open: bool,
+    /// Its file was opened without its fields of plants. They come once one can fly.
+    is_bare: bool,
     facts: Facts,
     codes: Vec<JsString>,
     /// What it has on the card.
@@ -237,14 +244,16 @@ pub struct World {
     /// Frames since the camera was put where it is, and whether one could fly there since.
     frames_here: u32,
     fit_here: bool,
+    /// See `Params::only`.
+    only: bool,
     /// What the poses of movers took of the last frame's uploads.
     pose_bytes: u32,
     /// Seconds without anything new, though something is on its way.
     stuck_for: f32,
     /// When the loaders last said that bytes come, and when they last heard of the camera.
     line_at: Rc<Cell<f64>>,
-    /// Some zone's coarse look isn't here yet.
-    coarse_waits: Rc<Cell<bool>>,
+    /// Zones right beside the camera are being opened, or will be.
+    some_open: Rc<Cell<bool>>,
     /// Since when all that comes by itself has been here, and since when the camera has been where it
     /// was put. In milliseconds; infinite until then.
     all_here_at: Rc<Cell<f64>>,
@@ -253,6 +262,7 @@ pub struct World {
     line_brings: Rc<Cell<Option<[f32; 2]>>>,
     told_at: f64,
     told_from: Option<WorldPos>,
+    told_fit: bool,
     /// The cell whose neighbours the loaders keep open, and how many bytes all of them together.
     told_near: Option<([i32; 2], u32)>,
     keep_open: u32,
@@ -404,7 +414,7 @@ impl World {
             }
         }
         let layout = layout.ok_or(odd)?;
-        if found.is_empty() {
+        if found.is_empty() && briefs.is_none() {
             return Err("the server gives none of the zones near the start".into());
         }
         found.sort_by_key(|o| o.kind);
@@ -433,9 +443,9 @@ impl World {
         let to_maps = map_inbox.clone();
         let line_at = Rc::new(Cell::new(f64::NEG_INFINITY));
         let line = line_at.clone();
-        // Until the fetcher has said so. Without a world file there is none.
-        let coarse_waits = Rc::new(Cell::new(p.world.is_some()));
-        let coarse = coarse_waits.clone();
+        // Until the fetcher says how many. Without a world file there is none.
+        let opens = Rc::new(Cell::new(p.world.is_some()));
+        let some_open = opens.clone();
         let all_here_at = Rc::new(Cell::new(f64::INFINITY));
         let all_here = all_here_at.clone();
         let line_brings = Rc::new(Cell::new(None));
@@ -455,9 +465,9 @@ impl World {
                 // Bytes come, though no page is whole yet.
                 line.set(now_ms());
                 let said: js_sys::Float64Array = data.unchecked_into();
-                let [rate, first, whole, answer, missing] =
-                    [0, 1, 2, 3, 4].map(|i| said.get_index(i));
-                coarse.set(first > 0.0);
+                let [rate, whole, answer, missing, opens] =
+                    [0, 2, 3, 4, 5].map(|i| said.get_index(i));
+                some_open.set(opens > 0.0);
                 all_here.set(if missing > 0.0 {
                     f64::INFINITY
                 } else {
@@ -557,15 +567,17 @@ impl World {
             jumped: false,
             frames_here: 0,
             fit_here: false,
+            only: p.only,
             pose_bytes: 0,
             stuck_for: 0.0,
             line_at,
-            coarse_waits,
+            some_open: opens,
             all_here_at,
             placed_at: f64::INFINITY,
             line_brings,
             told_at: 0.0,
             told_from: None,
+            told_fit: false,
             told_near: None,
             keep_open: keep_open(r),
             idle_for: 0.0,
@@ -622,6 +634,13 @@ impl World {
     /// few megabytes.
     fn take_opened(&mut self, at: WorldPos) {
         let next = self.just_open.borrow_mut().pop_front();
+        let is_bare = |o: &Opened| self.kinds.get(o.kind).is_some_and(|k| k.is_bare);
+        if next.as_ref().is_some_and(is_bare) {
+            if let Some(o) = next.filter(|o| !o.bare) {
+                self.kinds[o.kind].dress(o);
+            }
+            return;
+        }
         // One that took over from another loader opens again what it is asked about.
         let is_new = |o: &Opened| self.kinds.get(o.kind).is_some_and(|k| !k.is_open);
         let Some(o) = next.filter(is_new) else {
@@ -813,6 +832,15 @@ impl World {
             }
             r.pools.write_spaces(first, &k.spaces);
         }
+        // Last, so that they never take a look from a zone that is open.
+        let kinds = self.kinds.iter().take(SHUT_SPACES as usize);
+        let shut = kinds.map(|k| {
+            let mut row = space_row(&k.brief.space, &k.brief.head.bounds);
+            row.sky_ground[3] = looks.code(0, row.sky_ground[3]);
+            row
+        });
+        r.pools
+            .write_spaces(first - SHUT_SPACES, &shut.collect::<Vec<_>>());
         r.write_looks(looks);
     }
 
@@ -866,6 +894,12 @@ impl World {
     /// next is for 9 x 9.
     fn shared_space(&self) -> u32 {
         self.first_shared
+    }
+
+    /// The light of a kind's first space, which the list of kinds knows before its file is open.
+    fn shut_space(&self, kind: usize) -> Option<u32> {
+        let has = kind < SHUT_SPACES as usize && self.kinds[kind].brief.spaces > 0;
+        has.then(|| self.first_shared - SHUT_SPACES + kind as u32)
     }
 
     /// Between all the zones' own light, for shapes that belong to `side` x `side` of them.
@@ -950,10 +984,15 @@ impl World {
     /// The space that lights whoever is in this cell, and the way to its sun.
     pub fn light_at(&self, cell: [i32; 2]) -> (u32, glam::Vec3) {
         let place = self.place_at.get(&cell).map_or(self.here, |&p| p as usize);
-        let kind = &self.kinds[self.layout.places[place].kind as usize];
+        let n = self.layout.places[place].kind as usize;
+        let kind = &self.kinds[n];
         let own = kind.at.spaces().zip(kind.spaces.first());
-        let (space, row) = own.unwrap_or((self.shared_space(), &self.shared[0]));
-        (space, glam::Vec3::from_slice(&row.sun_dir[..3]))
+        let own = own.map(|(space, row)| (space, row.sun_dir));
+        // The same as the land there has.
+        let shut = || Some((self.shut_space(n)?, kind.brief.space.sun_dir));
+        let shared = (self.shared_space(), self.shared[0].sun_dir);
+        let (space, sun_dir) = own.or_else(shut).unwrap_or(shared);
+        (space, glam::Vec3::from_slice(&sun_dir[..3]))
     }
 
     /// The first and last cell that hold a zone.
@@ -1038,9 +1077,11 @@ impl World {
                 continue;
             };
             let k = &self.kinds[kind as usize];
-            // Until it sits, the engine's own sky in the light of its surroundings.
+            // Until it sits, the engine's own sky in the light that its land has.
+            let shut = self.shut_space(kind as usize);
             let own = k.sky();
-            let (space, material) = own.unwrap_or((k.at.spaces().unwrap_or(first_shared), 0));
+            let space = || k.at.spaces().or(shut).unwrap_or(first_shared);
+            let (space, material) = own.unwrap_or_else(|| (space(), 0));
             self.sky_views[i] = SkyView {
                 space,
                 material,
@@ -1050,11 +1091,13 @@ impl World {
             let job = k.facts.skies.first().filter(|_| own.is_some());
             let job = job.and_then(|&j| k.jobs.get(j as usize)).copied();
             shaders[i] = job.filter(|&h| h != Handle::NONE);
+            let shut = shut.map(|_| space_row(&k.brief.space, &k.brief.head.bounds));
+            let other = shut.as_ref().unwrap_or(&self.shared[0]);
             let look = match k.spaces.first() {
                 Some(row) => row.sky_ground[3],
-                None => self.looks.code(0, self.shared[0].sky_ground[3]),
+                None => self.looks.code(0, other.sky_ground[3]),
             };
-            let row = k.spaces.first().unwrap_or(&self.shared[0]);
+            let row = k.spaces.first().unwrap_or(other);
             looks[i] = (look, s.share);
             let both = [row.sky_zenith, row.sky_horizon].map(|c| c[0] + 2.0 * c[1] + c[2]);
             light[i] = (both[0] + both[1]) * row.sun_col[3];
@@ -1169,19 +1212,37 @@ impl World {
         s.queued + s.in_flight + s.easing + s.cut_left + s.want_left
     }
 
-    /// Good enough to fly at the place where the camera was last put: every shader and the coarse
-    /// look of every zone are there, and nothing in view is far off. The rest gets sharp in flight.
+    /// Good enough to fly at the place where the camera was last put: the shaders of the zones around the camera are
+    /// there, and nothing in view is far off. Zones further away may still be their far shapes, and open once this is
+    /// true. The rest gets sharp in flight.
     /// But nobody waits for that longer than `PATIENCE`.
     /// True once, it stays so until the camera is put elsewhere.
     pub fn fit_to_fly(&mut self, r: &Renderer) -> bool {
-        if self.coarse_waits.get() && !self.fit_here {
+        // A file that can't be had now may never come.
+        let soon = now_ms() - self.placed_at < PATIENCE[1];
+        let shows = || !self.closed_in_view().is_empty();
+        let waits =
+            || soon && self.some_open.get() && (!self.brain.closed_are_fit(BESIDE) || shows());
+        let waits = !self.fit_here && waits();
+        // Finer detail would only take the line from the zones that one waits for.
+        self.brain.wait_for_zones(waits);
+        self.brain.only_to_fly(self.only && !self.fit_here);
+        if waits {
             return false;
         }
         let good = self.brain.fit_to_fly();
         self.fit_here = self.fit_here
-            || self.frames_here > 3 && (good || self.idle_for > NO_MORE[0]) && self.has_shaders(r)
+            || self.frames_here > 3
+                && (good || self.idle_for > NO_MORE[0])
+                && self.has_near_shaders(r)
             || self.frames_here > 3 && self.waited_enough();
         self.fit_here
+    }
+
+    /// The kinds that the first picture shows large and that aren't open, the worst first.
+    fn closed_in_view(&self) -> Vec<u32> {
+        let far = self.layout.far.iter().map(|f| f.header.error);
+        self.brain.closed_in_view(SHOWN, &far.collect::<Vec<_>>())
     }
 
     fn waited_enough(&self) -> bool {
@@ -1191,11 +1252,37 @@ impl World {
 
     /// Whoever has a seat has all of it, down to the shaders.
     fn has_shaders(&self, r: &Renderer) -> bool {
+        self.has_shaders_within(r, f32::MAX)
+    }
+
+    /// The same for the zones beside the camera. Those further away show their baked look until their own shaders
+    /// are ready, as all do that have no seat.
+    fn has_near_shaders(&self, r: &Renderer) -> bool {
+        self.has_shaders_within(r, BESIDE)
+    }
+
+    fn has_shaders_within(&self, r: &Renderer, metres: f32) -> bool {
         let done = |&j: &Handle| matches!(r.pipelines.state(j), State::Ready | State::Dropped);
-        let mut kinds = [PLANTS, SHADERS]
-            .into_iter()
-            .flat_map(|r| self.tables.sits(r));
+        let kinds = [PLANTS, SHADERS].into_iter();
+        let mut kinds = kinds
+            .flat_map(|r| self.tables.sits(r))
+            .filter(|&&k| self.kind_away(k) <= metres);
         self.tables.calm() && kinds.all(|&k| self.kinds[k as usize].jobs.iter().all(done))
+    }
+
+    /// In how many metres the camera would be in a zone of this kind.
+    fn kind_away(&self, kind: u32) -> f32 {
+        let Some(at) = self.last_at else {
+            return 0.0;
+        };
+        let places = self.layout.places.iter().filter(|p| p.kind == kind);
+        let away = places.map(|p| {
+            let from = |k: usize| (p.cell[k] - at.cell[k]) as f32 * CELL_METRES;
+            let [x, z] = [(0, at.pos.x), (1, at.pos.z)]
+                .map(|(k, v)| ((v - from(k)).abs() - CELL_METRES / 2.0).max(0.0));
+            x.hypot(z)
+        });
+        away.fold(f32::MAX, f32::min)
     }
 
     /// True once nothing more is on its way for this view, and that for a while: after a jump
@@ -1323,7 +1410,10 @@ impl World {
                     let mut number = [0; 4];
                     let at = from + std::mem::offset_of!(format::PageHeader, page) as u32;
                     bytes.subarray(at, at + 4).copy_to(&mut number);
-                    [self.asked_of[c.ticket as usize % TICKETS], u32::from_le_bytes(number)]
+                    [
+                        self.asked_of[c.ticket as usize % TICKETS],
+                        u32::from_le_bytes(number),
+                    ]
                 });
                 self.pushed.came(c.slot as u32, page);
             }
@@ -1403,9 +1493,11 @@ impl World {
     fn tell_line(&mut self, at: WorldPos) {
         let now = now_ms();
         let time = (now - self.told_at) / 1000.0;
-        if time < 0.5 {
+        // That one can fly now is said at once: the other zones wait for it.
+        if time < 0.5 && self.told_fit == self.fit_here {
             return;
         }
+        self.told_fit = self.fit_here;
         let from = |p: WorldPos| {
             let [x, z] = p.cell.map(|c| c as f32 * CELL_METRES);
             p.pos + glam::Vec3::new(x, 0.0, z)
@@ -1415,7 +1507,12 @@ impl World {
             .told_from
             .map_or(0.0, |old| (eye - from(old)).length() / time as f32);
         (self.told_at, self.told_from) = (now, Some(at));
-        let news = eye_out(eye.into(), speed.min(1_000.0), self.fit_here);
+        // Once one can fly, all open anyway.
+        let shown = match self.fit_here {
+            true => Vec::new(),
+            false => self.closed_in_view(),
+        };
+        let news = eye_out(eye.into(), speed.min(1_000.0), self.fit_here, &shown);
         self.loaders.tell_first(&news);
         let near = Some((at.cell, self.keep_open));
         if self.told_near != near {
@@ -1859,6 +1956,8 @@ struct Opened {
     name: String,
     facts: Facts,
     codes: Vec<JsString>,
+    /// Without its fields of plants: see `Kind::is_bare`.
+    bare: bool,
 }
 
 impl Opened {
@@ -1871,6 +1970,7 @@ impl Opened {
             name: get(k, "name").as_string().unwrap_or_default(),
             facts: Facts::from_packed(&mut packed)?,
             codes: codes.iter().map(|c| c.unchecked_into()).collect(),
+            bare: get(k, "bare").is_truthy(),
         })
     }
 
@@ -1887,6 +1987,7 @@ impl Kind {
             name,
             brief,
             is_open: false,
+            is_bare: false,
             facts: Facts {
                 head: brief.head,
                 ..Facts::default()
@@ -1916,6 +2017,16 @@ impl Kind {
         self.through = vec![NONE; facts.looks.len()];
         self.poses = vec![Pose::NONE; facts.movers.len()];
         (self.facts, self.codes, self.is_open) = (facts, o.codes, true);
+        self.is_bare = o.bare;
+    }
+
+    /// Its plants are here now.
+    fn dress(&mut self, o: Opened) {
+        self.facts.take_plants(o.facts);
+        let to = &self.facts;
+        let bare = |n| to.field_blocks.iter().all(|b| b[0] != n) as u32 as f32;
+        self.spread = (0..to.fields.len() as u32).map(bare).collect();
+        self.is_bare = false;
     }
 }
 

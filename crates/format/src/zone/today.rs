@@ -10,6 +10,8 @@
 //! in any worker makes it from that, the packs and the zone's [`Kit`].
 
 use crate::batch::Batch;
+use crate::coder::Ways;
+use crate::coder::linked::Above;
 use crate::group::{self, Group, NO_AIM, NO_SOURCE, OWN, aim_parts, parts};
 use super::light::{SHOWN, falling, lamps_shown, unfinish};
 use crate::point::{TARGET_MAX, decode_channel, encode_channel, encode_glow};
@@ -18,7 +20,7 @@ use crate::types::*;
 use crate::write::{PackedSegment, ShardParts, segment_runs};
 use crate::zone::{
     Entries, Entry, FIRST_BLOCK, Front, Groups, Look, NO_NEAR, SOLIDS, STEPS, TILES, Unpacker, ZoneHead,
-    fields_of, part, record_flags,
+    fields_of, packing, part, record_flags,
 };
 use super::half;
 use crate::{BAKED, NONE, NearPoint, PAGE_SIZE, PageLimits, Point};
@@ -108,10 +110,16 @@ struct Held {
     used: u64,
     bytes: usize,
     group: Group,
+    /// How its points were come to, for its near part.
+    ways: Option<Ways>,
+    /// By `packing::LINKED`: no other group may be read with this one in view.
+    linked: bool,
 }
 
 pub struct Today {
     pub head: ZoneHead,
+    /// The file has fields of plants, but `read` had none yet: it was opened without them.
+    pub lacks_plants: bool,
     pieces: Vec<Piece>,
     /// By group: the pieces of its shape and of its near part, or `NONE`.
     of_group: Vec<[u32; 2]>,
@@ -414,7 +422,12 @@ impl Today {
         }
         let page = front.find(part::PAGE, 0).ok_or(Error::MissingChunk(part::PAGE))?;
         let rows = open(part::PAGE, 0)?;
-        let (tables, more, fields) = (open(part::TABL, 0)?, open(part::MORE, 0)?, open(part::FELD, 0)?);
+        let (tables, more) = (open(part::TABL, 0)?, open(part::MORE, 0)?);
+        // They come last, and nobody sees them from afar.
+        let (fields, lacks_plants) = match open(part::FELD, 0) {
+            Err(Trouble::Read(_)) => (Vec::new(), true),
+            fields => (fields?, false),
+        };
         // Each is as large as the largest part. An opened zone lives as long as the visit, so it keeps no room
         // that it doesn't need.
         drop((unpacker, stored));
@@ -450,6 +463,7 @@ impl Today {
         made.first_cluster.shrink_to_fit();
         let today = Self {
             head: *front.head,
+            lacks_plants,
             pieces,
             of_group,
             first_tile,
@@ -621,21 +635,36 @@ impl Maker {
         self.stored.resize(e.len as usize, 0);
         read(e.offset, &mut self.stored).map_err(Trouble::Read)?;
         let mut to = self.spare.pop().unwrap_or_default();
-        let base = near.then(|| self.held.iter().find(|h| (h.zone, h.key) == (zone, key - 1)).map(|h| &h.group)).flatten();
-        let good = self.unpacker.group(piece, &e, &self.stored, base, &mut to);
-        let good = good.and_then(|()| {
+        let base = near.then(|| self.held.iter().find(|h| (h.zone, h.key) == (zone, key - 1))).flatten();
+        let good = match base {
+            Some(b) => self.unpacker.near(piece, &e, &self.stored, (&b.group, b.ways.as_ref()), &mut to).map(|()| None),
+            None if near => Err(Error::Bad("order")),
+            None => {
+                let own = |h: &&Held| h.zone == zone && h.key & 1 == 0 && !h.linked;
+                let above: Vec<Above> = match e.packing {
+                    packing::LINKED => self.held.iter().filter(own).map(|h| Above { number: (h.key / 2) as u16, group: &h.group }).collect(),
+                    _ => vec![],
+                };
+                self.unpacker.base(piece, &e, &self.stored, &above, &mut to)
+            }
+        };
+        let base = base.map(|b| &b.group);
+        let good = good.and_then(|ways| {
             let same = base.is_none_or(|b| {
                 let pairs = b.clusters.iter().zip(&to.clusters);
                 b.clusters.len() == to.clusters.len() && pairs.into_iter().all(|(b, n)| n.points == 0 || n.points == b.points)
             });
-            if same && (to.kind == group::Kind::Near) == near { Ok(()) } else { Err(Error::Bad("near part")) }
+            if same && (to.kind == group::Kind::Near) == near { Ok(ways) } else { Err(Error::Bad("near part")) }
         });
-        if let Err(e) = good {
-            self.spare.push(to);
-            return Err(Trouble::Piece(piece, e));
-        }
-        let bytes = to.points.capacity() * size_of::<group::Point>() + to.corners.capacity() + 1024;
-        self.held.push(Held { zone, key, used: self.clock, bytes, group: to });
+        let ways = match good {
+            Ok(ways) => ways,
+            Err(e) => {
+                self.spare.push(to);
+                return Err(Trouble::Piece(piece, e));
+            }
+        };
+        let bytes = to.points.capacity() * size_of::<group::Point>() + to.corners.capacity() + ways.as_ref().map_or(0, Ways::bytes) + 1024;
+        self.held.push(Held { zone, key, used: self.clock, bytes, group: to, ways, linked: e.packing == packing::LINKED });
         Ok(())
     }
     /// Lets go of what was used longest ago, but never of what this page needs.
@@ -662,6 +691,28 @@ impl Maker {
             return self.placements(order, read, out);
         }
         self.clock += 1;
+        // Linked groups are read with those that they lead into in view, so those come first.
+        let linked = |m: &Member| order.packs.get(m.packs[0] as usize).is_some_and(|p| p.entry().packing == packing::LINKED);
+        let mut first = vec![];
+        if own.iter().any(linked) {
+            first.extend(order.members.iter().filter(|m| m.flags & NOT_COPIES != 0 && !linked(m)));
+        }
+        // More than they can name are none of theirs.
+        if first.len() > own.len() * (group::MAX_GROUP_SLOTS + 1) {
+            return Err(Error::Bad("order").into());
+        }
+        let good = first.into_iter().try_for_each(|m| self.hold(zone, order, m, false, read));
+        let good = good.and_then(|()| self.members(zone, order, own, read));
+        // Also after a fault: a zone full of them would fill the memory.
+        self.let_go();
+        good?;
+        let mut w = std::mem::take(&mut self.work);
+        let done = Sheet { zone, kit, order, held: &self.held }.gather(&mut w).and_then(|()| lay(&mut w, order, out));
+        self.work = w;
+        Ok(done?)
+    }
+    /// The groups of a page, and those that they turn into.
+    fn members(&mut self, zone: u32, order: &Order, own: &[Member], read: &mut Read<'_>) -> Done<()> {
         for m in own {
             self.whole(zone, order, m, read)?;
             // What it turns into. A group names them itself, so nothing is read in vain.
@@ -673,11 +724,7 @@ impl Maker {
                 self.whole(zone, order, coarser, read)?;
             }
         }
-        self.let_go();
-        let mut w = std::mem::take(&mut self.work);
-        let done = Sheet { zone, kit, order, held: &self.held }.gather(&mut w).and_then(|()| lay(&mut w, order, out));
-        self.work = w;
-        Ok(done?)
+        Ok(())
     }
     /// A group with its near part, if it has one.
     fn whole(&mut self, zone: u32, order: &Order, m: &Member, read: &mut Read<'_>) -> Done<()> {

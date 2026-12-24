@@ -5,7 +5,8 @@
 //! itself, with a [`Reader`], from the places that the keeper names. Whoever reads looks at the
 //! checksum, so a wrong place costs a download and never a wrong page.
 //!
-//! Where the disk can't be used, or while another page uses it, the last few pieces stay in memory.
+//! Where the disk can't be used, or while another page uses it, the keeper has a small store of the same
+//! kind in its memory. No other worker can read there, so they get bytes, as from a disk that they can't read.
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -35,6 +36,9 @@ const LEAVE_FREE: u64 = 50 << 20;
 const IN_MEMORY: usize = 16 << 20;
 /// So many of them may be for open questions. The rest is for what comes back soon.
 const FOR_OPEN: usize = 12 << 20;
+/// Bytes that the keeper has in memory where there is no disk, for all workers. Until 2026-12-23 each worker
+/// had only its own few MB, and without a disk Safari's engine downloaded 925 MB of a world of 470.
+const FOR_ALL: u64 = 64 << 20;
 
 const FOLDER: &str = "shelf";
 const FILE: &str = "pieces";
@@ -80,10 +84,58 @@ pub fn unsealed(first: u32, part: impl Fn(u32) -> Option<Vec<u8>>) -> Option<Vec
     Some(all)
 }
 
+/// Where the blocks lie.
+enum Ground {
+    /// The file, and the one that says whose turn it is. That only has to stay open.
+    Disk(Disk, #[allow(dead_code)] Disk),
+    /// Each block takes its memory when something is first written there.
+    Memory(Vec<Vec<u8>>),
+}
+
+impl Ground {
+    /// The block in memory that holds this byte, and which of its bytes that is.
+    fn within(at: u64) -> (usize, usize) {
+        let block = BLOCK as u64;
+        ((at / block) as usize, (at % block) as usize)
+    }
+
+    fn read(&self, at: u64, out: &mut [u8]) -> bool {
+        let blocks = match self {
+            Ground::Disk(disk, _) => return disk.read(at, out).is_ok(),
+            Ground::Memory(blocks) => blocks,
+        };
+        let (block, from) = Ground::within(at);
+        let block = blocks.get(block).and_then(|b| b.get(from..));
+        let bytes = block.and_then(|b| b.get(..out.len()));
+        if let Some(bytes) = bytes {
+            out.copy_from_slice(bytes);
+        }
+        bytes.is_some()
+    }
+
+    fn write(&mut self, at: u64, bytes: &[u8]) -> bool {
+        let blocks = match self {
+            Ground::Disk(disk, _) => return disk.write(at, bytes),
+            Ground::Memory(blocks) => blocks,
+        };
+        let (block, from) = Ground::within(at);
+        let Some(block) = blocks.get_mut(block) else {
+            return false;
+        };
+        if block.is_empty() {
+            if block.try_reserve_exact(BLOCK as usize).is_err() {
+                return false;
+            }
+            block.resize(BLOCK as usize, 0);
+        }
+        let to = block.get_mut(from..).and_then(|b| b.get_mut(..bytes.len()));
+        to.map(|to| to.copy_from_slice(bytes)).is_some()
+    }
+}
+
 pub struct Keeper {
     shelf: Shelf,
-    disk: Disk,
-    _turn: Disk,
+    ground: Ground,
     /// Pieces that lie one after another, on their way to the disk: from which byte.
     waiting: (u64, Vec<u8>),
     /// Nothing more can be written.
@@ -136,18 +188,35 @@ impl Keeper {
         shelf.go_on();
         let keeper = Keeper {
             shelf,
-            disk,
-            _turn: turn,
+            ground: Ground::Disk(disk, turn),
             waiting: (0, Vec::new()),
             full: false,
         };
         Ok((keeper, (bytes < most).then_some(bytes)))
     }
 
+    /// Without a disk. What it holds is gone with the page.
+    pub fn in_memory(zones: &[Hash]) -> Keeper {
+        let mut shelf = Shelf::new(FOR_ALL, BLOCK, zones);
+        shelf.go_on();
+        let blocks = vec![Vec::new(); shelf.blocks()];
+        Keeper {
+            shelf,
+            ground: Ground::Memory(blocks),
+            waiting: (0, Vec::new()),
+            full: false,
+        }
+    }
+
+    pub fn is_on_disk(&self) -> bool {
+        matches!(self.ground, Ground::Disk(..))
+    }
+
     /// Bytes for what is loaded ahead: fronts and tables stay, two blocks are empty, and a little
-    /// is lost at the end of each. None if nothing can be written.
+    /// is lost at the end of each. None if nothing can be written, and none in memory: that is only for what
+    /// somebody has asked for.
     pub fn room(&self) -> u64 {
-        if self.full {
+        if self.full || !self.is_on_disk() {
             return 0;
         }
         let stays = self.shelf.all().filter(|(id, _)| id.1 >= FRONT);
@@ -158,11 +227,16 @@ impl Keeper {
     }
     /// Its full length, before anybody else opens it.
     pub fn is_moved(&mut self) {
-        self.full |= self.disk.size() < self.shelf.size() && !self.disk.cut(self.shelf.size());
+        if let Ground::Disk(disk, _) = &self.ground {
+            self.full |= disk.size() < self.shelf.size() && !disk.cut(self.shelf.size());
+        }
     }
     /// Bytes the file has now.
     pub fn length(&self) -> u64 {
-        self.disk.size()
+        match &self.ground {
+            Ground::Disk(disk, _) => disk.size(),
+            Ground::Memory(_) => 0,
+        }
     }
     /// More can be put without anything having to go.
     pub fn has_free(&self) -> bool {
@@ -175,7 +249,7 @@ impl Keeper {
         self.shelf.forget(id);
     }
     pub fn read(&self, at: u64, out: &mut [u8]) -> bool {
-        self.disk.read(at, out).is_ok()
+        self.ground.read(at, out)
     }
     /// Number, place and length of all that is here of a zone.
     pub fn of(&self, zone: u32) -> Vec<(u32, u64, u32)> {
@@ -206,7 +280,7 @@ impl Keeper {
     /// nothing more is written.
     pub fn flush(&mut self) -> bool {
         if !self.waiting.1.is_empty() {
-            self.full |= !self.disk.write(self.waiting.0, &self.waiting.1);
+            self.full |= !self.ground.write(self.waiting.0, &self.waiting.1);
             self.waiting.0 += self.waiting.1.len() as u64;
             self.waiting.1.clear();
         }
@@ -222,7 +296,7 @@ impl Keeper {
         let mut bytes = Vec::new();
         for m in &leaving.moves {
             bytes.resize(m.len as usize, 0);
-            if self.disk.read(m.from, &mut bytes).is_ok() {
+            if self.ground.read(m.from, &mut bytes) {
                 self.write(m.to, &bytes);
             }
         }
@@ -239,10 +313,13 @@ impl Keeper {
         if !self.flush() {
             return;
         }
+        let Ground::Disk(disk, _) = &self.ground else {
+            return;
+        };
         for (start, head, end, list) in self.shelf.unsaved() {
-            self.full |= !self.disk.write(end, &list) || !self.disk.write(start, &head);
+            self.full |= !disk.write(end, &list) || !disk.write(start, &head);
         }
-        self.disk.flush();
+        disk.flush();
     }
 }
 
@@ -342,10 +419,12 @@ impl Kept {
         self.places.borrow().contains_key(&(piece as u32)) || memory()
     }
 
-    /// The keeper says where a piece lies. None: nowhere any more.
+    /// The keeper says where a piece lies. None: nowhere any more. It tells everybody when something moves, also
+    /// who can't read there: they have what they need in memory, and a place would only make them call a good
+    /// piece damaged.
     pub fn place(&self, piece: u32, at: Option<u64>) {
         let mut places = self.places.borrow_mut();
-        match at {
+        match at.filter(|_| self.reader.has_disk()) {
             Some(at) => places.insert(piece, at),
             None => places.remove(&piece),
         };
@@ -382,5 +461,26 @@ impl Body for Rc<Kept> {
         let place = self.places.borrow().get(&(piece as u32)).copied();
         let place = place.ok_or("a piece of the file isn't here")?;
         self.reader.read(place + inside, out)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Without a disk the keeper's store is in the memory of another worker. When it tidies up there, whoever
+    /// believed the new places called all that had moved damaged, and it came over the line again and again.
+    #[test]
+    fn who_cannot_read_the_disk_believes_no_place() {
+        let kept = Kept::new(0, Rc::default(), Pieces::default(), 100);
+        kept.place(3, Some(27_578_015));
+        assert!(!kept.has(3), "it can't be read there");
+        assert_eq!(kept.forget(3), None);
+        kept.reader.remember((0, 3), vec![1; 8]);
+        kept.place(3, Some(27_578_015));
+        assert!(
+            kept.has(3) && kept.forget(3).is_none(),
+            "what is in memory is good"
+        );
     }
 }
