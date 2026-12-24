@@ -5,6 +5,7 @@
 //! was fetched. Groups, near parts, texture tiles and solid pages are packs, one each: [`Entries`] says
 //! where they lie. [`ZoneFile`] does it all for a whole file, for tools and tests.
 
+use crate::coder::linked::Above;
 use crate::coder::{Tables, Ways};
 use crate::group::{BANK, Group, MAX_GROUP_SLOTS, MAX_LINE, OWN, Slot};
 use crate::read::{Bundle, Error, Result, Things, cast, finite, slice};
@@ -71,6 +72,12 @@ pub mod packing {
     pub const TABLES: u8 = 3;
     /// A tile by [`crate::coder::picture`]: opens to its 16,384 bytes. A number of its own, for the same reason.
     pub const PICTURE: u8 = 4;
+    /// A group or a near part by [`crate::coder::linked`], with tables of its own. Whoever changes its guesses or its
+    /// tables takes the next free number.
+    pub const LEARNT: u8 = 5;
+    /// A group by the same, written with the coarser groups in view that its slots name. No other group leads into
+    /// one of these, so a reader never has to open more than those first.
+    pub const LINKED: u8 = 6;
 }
 /// `Texture::form`.
 pub mod texture_form {
@@ -268,22 +275,36 @@ impl Unpacker {
         }
     }
     /// Checks and opens a pack: the line form of a group, of a near part or of placements, or a tile.
-    /// Refuses `packing::TABLES`, which has no line form: see [`Unpacker::group`].
+    /// Refuses packs with tables, which have no line form: see [`Unpacker::group`].
     pub fn pack<'a>(&'a mut self, number: u32, e: &Entry, stored: &'a [u8]) -> Result<&'a [u8]> {
         e.check(number, stored)?;
         self.open(e.packing, stored, MAX_LINE)
     }
-    /// Checks and reads a group, however it is packed. For a near part `base` is its group.
+    /// Checks and reads a group, however it is packed. For a near part `base` is its group. Not for `packing::LINKED`: see
+    /// [`Unpacker::base`].
     pub fn group(&mut self, number: u32, e: &Entry, stored: &[u8], base: Option<&Group>, to: &mut Group) -> Result<()> {
         if e.packing == packing::TABLES {
             e.check(number, stored)?;
             return crate::coder::Tables::ours().read(stored, base, to);
         }
+        if e.packing == packing::LEARNT {
+            e.check(number, stored)?;
+            let t = Tables::linked();
+            return match base {
+                None => t.read_linked(stored, None, to).map(drop),
+                Some(b) => t.read_near_linked(stored, b, &Ways::of_linked(b)?, to),
+            };
+        }
         to.read_line(self.pack(number, e, stored)?)
     }
     /// As [`Unpacker::group`] without a base, and says what [`Unpacker::near`] can use. None where the
-    /// group is packed in another way.
-    pub fn base(&mut self, number: u32, e: &Entry, stored: &[u8], to: &mut Group) -> Result<Option<Ways>> {
+    /// group is packed in another way. `above` has the coarser groups for `packing::LINKED`, more or none do no harm.
+    pub fn base(&mut self, number: u32, e: &Entry, stored: &[u8], above: &[Above], to: &mut Group) -> Result<Option<Ways>> {
+        if matches!(e.packing, packing::LEARNT | packing::LINKED) {
+            e.check(number, stored)?;
+            let above = (e.packing == packing::LINKED).then_some(above);
+            return Tables::linked().read_linked(stored, above, to).map(Some);
+        }
         if e.packing == packing::TABLES {
             e.check(number, stored)?;
             return Tables::ours().read_base(stored, to).map(Some);
@@ -292,9 +313,19 @@ impl Unpacker {
     }
     /// As [`Unpacker::group`] for a near part, sooner with the ways of its base.
     pub fn near(&mut self, number: u32, e: &Entry, stored: &[u8], base: (&Group, Option<&Ways>), to: &mut Group) -> Result<()> {
-        if let (packing::TABLES, (base, Some(ways))) = (e.packing, base) {
+        if let (packing::TABLES, (base, Some(ways))) = (e.packing, base)
+            && !ways.are_linked()
+        {
             e.check(number, stored)?;
             return Tables::ours().read_near(stored, base, ways, to);
+        }
+        if let (packing::LEARNT, (base, Some(ways))) = (e.packing, base) {
+            e.check(number, stored)?;
+            // Its group may be packed another way, and then has other ways.
+            if ways.are_linked() {
+                return Tables::linked().read_near_linked(stored, base, ways, to);
+            }
+            return Tables::linked().read_near_linked(stored, base, &Ways::of_linked(base)?, to);
         }
         self.group(number, e, stored, Some(base.0), to)
     }
@@ -715,7 +746,22 @@ impl<'a> ZoneFile<'a> {
         let (step, i) = self.place(group, base.is_some())?;
         let list = self.entries(step).ok_or(Error::Bad("step"))?;
         let e = list.get(i).ok_or(Error::Bad("number of a pack"))?;
-        u.group(list.first + i as u32, &e, slice(self.bytes, e.offset, e.len as u64, "pack")?, base, to)
+        let (number, stored) = (list.first + i as u32, slice(self.bytes, e.offset, e.len as u64, "pack")?);
+        if e.packing != packing::LINKED || base.is_some() {
+            return u.group(number, &e, stored, base, to);
+        }
+        let mut above = vec![];
+        for &p in self.groups.parents(group) {
+            let (step, i) = self.place(p as u32, false)?;
+            let list = self.entries(step).ok_or(Error::Bad("step"))?;
+            // One that is linked itself would never end.
+            let e = list.get(i).filter(|e| e.packing != packing::LINKED).ok_or(Error::Bad("a group that leads into a linked one"))?;
+            let mut g = Group::default();
+            u.group(list.first + i as u32, &e, slice(self.bytes, e.offset, e.len as u64, "pack")?, None, &mut g)?;
+            above.push((p as u16, g));
+        }
+        let above: Vec<Above> = above.iter().map(|(number, group)| Above { number: *number, group }).collect();
+        u.base(number, &e, stored, &above, to).map(drop)
     }
     /// The step whose packs hold it, and which of them it is.
     fn place(&self, group: u32, near: bool) -> Result<(u8, usize)> {

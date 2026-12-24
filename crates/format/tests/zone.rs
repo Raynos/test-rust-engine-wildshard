@@ -1,5 +1,6 @@
 //! A whole zone file: written, read back, and damaged in every way that a test can think of.
 
+use format::coder::linked::Above;
 use format::coder::write::Written;
 use format::coder::{Loss, Tables};
 use format::group::*;
@@ -235,9 +236,9 @@ fn groups_with_tables_are_read_like_the_others() {
         let stored = |k: u32| (list.first + k, list.get(k as usize).unwrap());
         let bytes = |e: &Entry| &file[e.offset as usize..][..e.len as usize];
         let ((n, e), mut again) = (stored(i - p.first), Group::default());
-        let ways = u.base(n, &e, bytes(&e), &mut again).unwrap();
+        let ways = u.base(n, &e, bytes(&e), &[], &mut again).unwrap();
         assert!(again == base && ways.is_some() == (e.packing == packing::TABLES));
-        assert!(u.base(n + 1, &e, bytes(&e), &mut again).is_err());
+        assert!(u.base(n + 1, &e, bytes(&e), &[], &mut again).is_err());
         if g.near.is_some() {
             let (n, e) = stored(p.count + r.near as u32);
             for w in [ways.as_ref(), None] {
@@ -248,6 +249,52 @@ fn groups_with_tables_are_read_like_the_others() {
         }
         // It has no line form.
         assert_eq!(z.group(i, false, &mut u).is_ok(), g.base.packing != packing::TABLES);
+    }
+}
+
+/// `packing::LEARNT` and `packing::LINKED`, mixed with the older ways: whoever reads a group opens those that it was
+/// written in view of, and a near part opens over a base of any packing.
+#[test]
+fn linked_groups_are_read_like_the_others() {
+    let mut parts = zone(1);
+    let bare = |step: u8| {
+        let mut g = group(step, true);
+        g.clusters[0] = Cluster { points: 3, parts: parts::COLOR, ..Default::default() };
+        g
+    };
+    let mut led = vec![false; parts.groups.len()];
+    parts.groups.iter().flat_map(|g| &g.parents).for_each(|p| led[*p as usize] = true);
+    let steps: Vec<u8> = parts.groups.iter().map(|g| g.record.step).collect();
+    let mut seen = [0; 7];
+    for (i, g) in parts.groups.iter_mut().enumerate().filter(|g| g.1.record.flags & group_flags::BATCH == 0) {
+        let (step, base) = (g.record.step, group(g.record.step, false));
+        let up: Vec<(u16, Group)> = g.parents.iter().map(|p| (*p, group(steps[*p as usize], false))).collect();
+        let above: Vec<Above> = up.iter().map(|(number, group)| Above { number: *number, group }).collect();
+        let linked = !led[i] && !above.is_empty();
+        let pack = |g: &Group, base: Option<&Group>, above: Option<&[Above]>| Pack {
+            packing: if above.is_some() { packing::LINKED } else { packing::LEARNT },
+            stored: Written::linked(g, base, above).unwrap().pack_linked(Tables::linked()).unwrap(),
+        };
+        if linked || i % 3 > 0 {
+            g.base = pack(&base, None, linked.then_some(&above));
+        }
+        if i % 2 > 0 && g.near.is_some() {
+            g.near = Some(pack(&bare(step), Some(&base), None));
+        }
+        seen[g.base.packing as usize] += 1;
+    }
+    assert!(seen[packing::LINKED as usize] > 0 && seen[packing::LEARNT as usize] > 0, "{seen:?}");
+    let file = parts.write(&zstd_off).unwrap();
+    let room = aligned(&file);
+    let z = ZoneFile::read(&bytemuck::cast_slice::<u32, u8>(&room)[..file.len()]).unwrap();
+    let (mut u, mut base, mut near) = (Unpacker::default(), Group::default(), Group::default());
+    for (i, g) in (0..).zip(&parts.groups).filter(|g| g.1.record.flags & group_flags::BATCH == 0) {
+        z.read_group(i, None, &mut u, &mut base).unwrap();
+        assert!(base == group(g.record.step, false), "group {i}");
+        assert_eq!(z.read_group(i, Some(&base), &mut u, &mut near).is_ok(), g.near.is_some());
+        let learnt = g.near.as_ref().map(|n| n.packing == packing::LEARNT);
+        assert!(learnt.is_none_or(|l| near == if l { bare(g.record.step) } else { group(g.record.step, true) }), "group {i}");
+        assert_eq!(z.group(i, false, &mut u).is_ok(), g.base.packing < packing::LEARNT);
     }
 }
 

@@ -8,7 +8,7 @@
 //! New tables, or a new guess, need a new number in `format::zone::packing` once files are online.
 
 use format::coder::write::Written;
-use format::coder::{CONTEXTS, FAMILIES, Loss, OF_GROUPS, OF_PICTURES, OF_SOLIDS, picture::Opener, SCALE, SETS, TOKENS, Tables, first, model, solid};
+use format::coder::{FAMILIES, Loss, OF_GROUPS, OF_PICTURES, OF_SOLIDS, picture::Opener, SCALE, SETS, TOKENS, Tables, first, model, solid};
 use format::group::Group;
 use format::solid::{COPIES, LEAF, SLOT};
 use format::zone::{NO_NEAR, SOLIDS, Unpacker, ZoneFile, packing, part};
@@ -16,6 +16,9 @@ use rayon::prelude::*;
 
 type Shares = Vec<[u16; TOKENS]>;
 /// A group with its near part, or a solid page. `old`: bytes in the file.
+/// The kinds of `packing::TABLES`. Those of `linked` have an example of their own.
+const KINDS: usize = OF_PICTURES.end;
+const CONTEXTS: usize = first(KINDS);
 struct Thing {
     zone: usize,
     what: What,
@@ -210,13 +213,13 @@ fn pack(t: &Thing, tables: &Tables, loss: Loss) -> Vec<Vec<u8>> {
 /// Groups go to the set of tables that suits them, the sets are made anew from their groups, and so on.
 fn learn(from: &[(&Written, bool)]) -> Shares {
     let mut family = [0; CONTEXTS];
-    (0..FAMILIES.len()).for_each(|f| family[first(f)..][..FAMILIES[f]].fill(f));
+    (0..KINDS).for_each(|f| family[first(f)..][..FAMILIES[f]].fill(f));
     let families = |solid: bool| if solid { OF_SOLIDS } else { OF_GROUPS };
     // At first by the mean of their tokens.
-    let mean: Vec<[f32; FAMILIES.len()]> = from
+    let mean: Vec<[f32; KINDS]> = from
         .par_iter()
         .map(|(w, _)| {
-            let mut sum = [(0f32, 0f32); FAMILIES.len()];
+            let mut sum = [(0f32, 0f32); KINDS];
             for &(c, v) in &w.tokens {
                 let s = &mut sum[family[c as usize]];
                 *s = (s.0 + v as f32, s.1 + 1.0);
@@ -224,7 +227,7 @@ fn learn(from: &[(&Written, bool)]) -> Shares {
             sum.map(|s| s.0 / s.1.max(1.0))
         })
         .collect();
-    let mut sets = vec![[0u8; FAMILIES.len()]; from.len()];
+    let mut sets = vec![[0u8; KINDS]; from.len()];
     for solid in [false, true] {
         let mut of: Vec<usize> = (0..from.len()).filter(|i| from[*i].1 == solid).collect();
         for f in families(solid) {
@@ -249,11 +252,11 @@ fn learn(from: &[(&Written, bool)]) -> Shares {
             a
         });
         shares = count.iter().map(share).collect();
-        let tables = Tables::from_shares(&shares).expect("shares add up");
+        let tables = Tables::from_shares(&shares, 0..KINDS).expect("shares add up");
         sets = from
             .par_iter()
             .map(|(w, solid)| {
-                let mut to = [0; FAMILIES.len()];
+                let mut to = [0; KINDS];
                 to[families(*solid)].copy_from_slice(&w.choose(&tables, families(*solid)));
                 to
             })
