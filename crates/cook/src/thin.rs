@@ -68,11 +68,13 @@ pub struct Step {
 struct Net {
     pos: Vec<Vec3>,
     beside: Vec<Vec<u32>>,
+    /// Each triangle's corners.
+    tris: Vec<[u32; 3]>,
 }
 impl Net {
     fn new(tris: &[[Vec3; 3]]) -> Self {
         let mut ids = FxHashMap::default();
-        let mut net = Net { pos: Vec::new(), beside: Vec::new() };
+        let mut net = Net { pos: Vec::new(), beside: Vec::new(), tris: Vec::with_capacity(tris.len()) };
         for t in tris {
             let k = t.map(|p| {
                 *ids.entry((p * 512.0).round().as_ivec3()).or_insert_with(|| {
@@ -81,6 +83,7 @@ impl Net {
                     net.pos.len() as u32 - 1
                 })
             });
+            net.tris.push(k);
             for (a, b) in [(k[0], k[1]), (k[1], k[2]), (k[2], k[0])] {
                 net.beside[a as usize].push(b);
                 net.beside[b as usize].push(a);
@@ -157,7 +160,8 @@ fn sizes(points: &[Vec3]) -> (f32, f32, Vec3) {
     (s.0 as f32, s.1 as f32, s.2.as_vec3())
 }
 
-fn places(tris: &[[Vec3; 3]]) -> (Vec<Place>, u32) {
+/// The places, how many parts there are, and by triangle the part that it belongs to, or `u32::MAX`.
+fn places(tris: &[[Vec3; 3]]) -> (Vec<Place>, u32, Vec<u32>) {
     let net = Net::new(tris);
     let slim: Vec<_> = (0..net.pos.len() as u32).into_par_iter().map(|p| net.slim(p)).collect();
     let mut part = vec![u32::MAX; slim.len()];
@@ -194,31 +198,63 @@ fn places(tris: &[[Vec3; 3]]) -> (Vec<Place>, u32) {
             }
         }
     }
-    (out, count)
+    let of = net.tris.iter().map(|t| t.iter().map(|&p| part[p as usize]).min().unwrap_or(u32::MAX)).collect();
+    (out, count, of)
 }
 
 /// How wide something looks from `side`, across `over`, within so much around a place.
-fn seen(tree: &Bvh, at: Vec3, side: Vec3, over: Vec3, half: f32, deep: f32, gap: f32) -> f32 {
+/// Only what `counts` says by its triangle and by the point on it.
+fn seen(tree: &Bvh, at: Vec3, [side, over]: [Vec3; 2], half: f32, deep: f32, gap: f32, counts: &dyn Fn(u32, Vec3) -> bool) -> f32 {
     let n = (half / gap).ceil() as i32;
-    let ray = |i: &i32| tree.hit(at + over * (*i as f32 * gap) - side * deep, side, 2.0 * deep).is_some();
+    let ray = |i: &i32| {
+        let from = at + over * (*i as f32 * gap) - side * deep;
+        tree.hit(from, side, 2.0 * deep).is_some_and(|(far, t)| counts(t, from + side * far))
+    };
     (-n..=n).filter(ray).count() as f32 * gap
 }
 
-/// The width of a place at the finest step and as drawn, if too little is left of it from either side.
-fn judge(source: &Bvh, tree: &Bvh, p: &Place, error: f32) -> Option<[f32; 2]> {
+/// The finest step, and which of its triangles belong to which slim part.
+struct Fine {
+    tree: Bvh,
+    /// By triangle: its part, or `u32::MAX`.
+    of: Vec<u32>,
+    /// The slim parts alone, and which triangles these are.
+    parts: Bvh,
+    ids: Vec<u32>,
+}
+/// Metres: as far as rounding to a coarser grid may put a point nearer to something else.
+const ROUNDED: f32 = 0.004;
+impl Fine {
+    fn new(tris: &[[Vec3; 3]], tree: Bvh, of: Vec<u32>) -> Self {
+        let ids: Vec<u32> = (0..tris.len() as u32).filter(|&t| of[t as usize] != u32::MAX).collect();
+        let parts = Bvh::new(&ids.iter().map(|&t| tris[t as usize]).collect::<Vec<_>>());
+        Self { tree, of, parts, ids }
+    }
+    /// Whether something drawn at `at` can stand for a part: only if nothing else is nearer. Water behind a post that is
+    /// gone is no post.
+    fn stands_for(&self, part: u32, at: Vec3, reach: f32) -> bool {
+        let Some((d, t)) = self.parts.nearest(at, reach) else { return false };
+        self.of[self.ids[t as usize] as usize] == part && self.tree.nearest(at, reach).is_none_or(|o| d <= o.0 + ROUNDED)
+    }
+}
+
+/// The width of a place at the finest step and as drawn, if too little is left of it from either side. Of the finest
+/// step only the part itself counts, and only where nothing stands before it: a foot in the ground looks wider or
+/// narrower with the ground, which isn't its own.
+fn judge(fine: &Fine, tree: &Bvh, p: &Place, error: f32) -> Option<[f32; 2]> {
     let (u, v) = p.along.any_orthonormal_pair();
     let (half, gap) = (p.width * 0.75, p.width / 12.0);
     let deep = p.width + error;
     let mut worst: Option<[f32; 2]> = None;
     for (side, over) in [(u, v), (v, u)] {
-        let was = seen(source, p.at, side, over, half, deep, gap);
+        let was = seen(&fine.tree, p.at, [side, over], half, deep, gap, &|t, _| fine.of[t as usize] == p.part);
         if was < 3.0 * gap {
             continue;
         }
         // It may have moved by an error, along itself too: an end that is a millimetre shorter is no hole.
         let gap = gap.max((half + error) / 60.0);
         let now = [0.0, -error, error]
-            .map(|by| seen(tree, p.at + p.along * by, side, over, half + error, deep + error, gap))
+            .map(|by| seen(tree, p.at + p.along * by, [side, over], half + error, deep + error, gap, &|_, at| fine.stands_for(p.part, at, deep + 2.0 * error)))
             .into_iter()
             .fold(0f32, f32::max);
         if now < LEFT * was - gap && worst.is_none_or(|w| now / was < w[1] / w[0]) {
@@ -230,7 +266,7 @@ fn judge(source: &Bvh, tree: &Bvh, p: &Place, error: f32) -> Option<[f32; 2]> {
 
 /// A model at its finest step, with everything on it that has to stay.
 pub struct Source {
-    tree: Bvh,
+    fine: Fine,
     places: Vec<Place>,
     /// How long each part is.
     long: Vec<f32>,
@@ -240,13 +276,13 @@ impl Source {
     pub fn new(finest: &[[Vec3; 3]]) -> Self {
         let tree = Bvh::new(finest);
         let ridges = Ridges::new(finest, &tree);
-        let (places, parts) = places(finest);
+        let (places, parts, of) = places(finest);
         let mut boxes = vec![(Vec3::MAX, Vec3::MIN, 0f32); parts as usize];
         for p in &places {
             let b = &mut boxes[p.part as usize];
             *b = (b.0.min(p.at), b.1.max(p.at), b.2.max(p.width));
         }
-        Source { tree, places, long: boxes.iter().map(|b| (b.1 - b.0).length() + b.2).collect(), ridges }
+        Source { fine: Fine::new(finest, tree, of), places, long: boxes.iter().map(|b| (b.1 - b.0).length() + b.2).collect(), ridges }
     }
     pub fn is_empty(&self) -> bool {
         self.places.is_empty() && self.ridges.is_empty()
@@ -255,14 +291,14 @@ impl Source {
     pub fn look(&self, drawn: &[[Vec3; 3]], error: f32, model: u32, copies: u32, step: &mut Step) {
         let tree = Bvh::new(drawn);
         if !self.ridges.is_empty() {
-            step.ridges.push((model, self.ridges.sunk(&self.tree, &tree, error)));
+            step.ridges.push((model, self.ridges.sunk(&self.fine.tree, &tree, error)));
         }
         // One place every two errors is enough. A part shorter than an error may be gone, if it's gone whole.
         let mut taken = FxHashSet::default();
         let cell = |p: &Place| -> IVec3 { (p.at / (2.0 * error)).floor().as_ivec3() };
         let made_out = |p: &Place| p.width >= if error > FAR { FAR_FAINTEST } else { FAINTEST } * error && self.long[p.part as usize] >= error;
         let list: Vec<&Place> = self.places.iter().filter(|p| made_out(p) && taken.insert((cell(p), p.part))).collect();
-        let found: Vec<Option<[f32; 2]>> = list.par_iter().map(|p| judge(&self.tree, &tree, p, error)).collect();
+        let found: Vec<Option<[f32; 2]>> = list.par_iter().map(|p| judge(&self.fine, &tree, p, error)).collect();
         let mut parts: std::collections::BTreeMap<u32, Option<Broken>> = Default::default();
         for (p, worst) in list.iter().zip(&found) {
             let e = parts.entry(p.part).or_default();
@@ -366,7 +402,7 @@ mod tests {
 
     #[test]
     fn a_post_is_slim_and_a_wall_or_a_board_is_not() {
-        let (list, parts) = places(&post(0.0, 0.1, 0.0, 6.0, 4));
+        let (list, parts, _) = places(&post(0.0, 0.1, 0.0, 6.0, 4));
         assert_eq!(parts, 1);
         assert!(list.len() > 20 && list.iter().all(|p| p.along.y.abs() > 0.9 && (p.width - 0.1414).abs() < 0.05), "{} {:?}", list.len(), list.first().map(|p| (p.along, p.width)));
         assert!(list.iter().all(|p| (p.at - Vec3::new(0.05, p.at.y, 0.05)).length() < 0.03));
@@ -380,7 +416,7 @@ mod tests {
             let tree = Bvh::new(now);
             let source = Bvh::new(&post(0.0, 0.1, 0.0, 6.0, 4));
             let at = Vec3::new(0.05, 3.0, 0.05);
-            [&source, &tree].map(|t| seen(t, at, Vec3::X, Vec3::Z, 0.2, 0.3, 0.01))
+            [&source, &tree].map(|t| seen(t, at, [Vec3::X, Vec3::Z], 0.2, 0.3, 0.01, &|_, _| true))
         };
         let whole = look(&post(0.0, 0.1, 0.0, 6.0, 1));
         assert!((whole[0] - whole[1]).abs() < 0.02 && whole[0] > 0.08, "{whole:?}");
@@ -393,8 +429,8 @@ mod tests {
     fn a_post_that_moved_by_less_than_an_error_is_whole() {
         let error = 0.035;
         let fine = post(0.0, 0.1, 0.0, 6.0, 4);
-        let (list, _) = places(&fine);
-        let source = Bvh::new(&fine);
+        let (list, _, of) = places(&fine);
+        let source = Fine::new(&fine, Bvh::new(&fine), of);
         let broken = |now: &[[Vec3; 3]]| {
             let tree = Bvh::new(now);
             list.iter().filter(|p| judge(&source, &tree, p, error).is_some()).count()
@@ -406,5 +442,43 @@ mod tests {
         // But not without its middle, nor as thin as a wire.
         assert!(broken(&[post(0.0, 0.1, 0.0, 2.0, 1), post(0.0, 0.1, 4.0, 6.0, 1)].concat()) > 5);
         assert!(broken(&post(0.0, 0.02, 0.0, 6.0, 1)) > list.len() / 2);
+    }
+
+    #[test]
+    fn a_board_that_lies_in_the_ground_is_whole_when_the_ground_moves() {
+        // 14 cm wide and 1 cm above the ground, which then rises by 2 cm.
+        let floor = |y: f32| {
+            let v = |x: f32, z: f32| Vec3::new(x, y, z);
+            vec![[v(-9.0, -9.0), v(9.0, 9.0), v(9.0, -9.0)], [v(-9.0, -9.0), v(-9.0, 9.0), v(9.0, 9.0)]]
+        };
+        let board: Vec<_> = post(0.0, 0.14, 0.0, 6.0, 4).iter().map(|t| t.map(|p| Vec3::new(p.x, p.z - 0.14, p.y))).collect();
+        let broken = |ground: f32, board: &[[Vec3; 3]], error: f32| {
+            let mut step = Step::default();
+            Source::new(&[floor(-0.01), board.to_vec()].concat()).look(&[floor(ground), board.to_vec()].concat(), error, 0, 1, &mut step);
+            assert_eq!(step.parts, 1);
+            step.broken
+        };
+        assert_eq!(broken(-0.01, &board, 0.035), 0);
+        assert_eq!(broken(0.01, &board, 0.035), 0);
+    }
+
+    #[test]
+    fn what_stands_behind_a_post_is_no_post() {
+        let wall = |x: f32| {
+            let v = |y: f32, z: f32| Vec3::new(x, y, z);
+            vec![[v(-9.0, -9.0), v(9.0, 9.0), v(9.0, -9.0)], [v(-9.0, -9.0), v(-9.0, 9.0), v(9.0, 9.0)]]
+        };
+        let post = post(0.0, 0.1, 0.0, 6.0, 4);
+        // Walls a hand's width from it on either side, well within the error.
+        let walls = [wall(-0.15), wall(0.25), wall(-0.15).iter().map(|t| t.map(|p| Vec3::new(p.z, p.y, p.x))).collect()].concat();
+        let source = Source::new(&[post.clone(), walls.clone()].concat());
+        let broken = |now: &[[Vec3; 3]]| {
+            let mut step = Step::default();
+            source.look(now, 0.25, 0, 1, &mut step);
+            assert_eq!(step.parts, 1);
+            step.broken
+        };
+        assert_eq!(broken(&[post, walls.clone()].concat()), 0);
+        assert_eq!(broken(&walls), 1);
     }
 }

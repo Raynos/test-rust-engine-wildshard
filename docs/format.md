@@ -164,6 +164,22 @@ group with more of them than that lets colour, light and normals count for less,
 tenth, until few enough are left. Shape counts in full, mean colours stay, and so do strong
 edges between colours.
 
+### What a coarser step has to keep
+
+A step may be coarser, but it has no holes that the author didn't make. An error is 1.7 pixels at 1,964 rows, and an
+error of 1 m begins to be drawn 1,000.5 m away.
+
+- **Up to 1 km** whatever is narrower than four errors keeps its width: at least 0.6 of what it showed from each side,
+  and 0.9 if it lies flat, as floors, bridges and stairs do. A side lower than a pixel may close.
+- **From 1 km on** what is slimmer than half a pixel may go, but nothing that would vanish as a whole or fall in two by
+  it. A group with anything slim in it takes such a step at 1 km at the earliest, and only once all that leaves with it
+  is half a pixel. It leaves in the slow transition, like everything else.
+- **Boards** keep both faces, **ridges** their height.
+- **Light:** up to 4 km a group waits for a larger step if its light would jump by more than 8 of 255.
+
+`cook thin` counts what is slim and broken at each step, `cook check` finds cracks, and `cook levels` writes every step
+as plain numbers.
+
 ### Borders between cells
 
 Neighbours are cooked apart and drawn at different steps, so nothing may open between
