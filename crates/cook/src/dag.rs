@@ -2350,6 +2350,7 @@ impl Builder<'_> {
             whole: step.whole,
             carry: !step.whole,
             rough: false,
+            parts: true,
         };
         let is_locked = |k| locked.binary_search(&k).is_ok();
         // The far record has a number of points to reach, whatever the error.

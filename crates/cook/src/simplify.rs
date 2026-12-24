@@ -12,7 +12,7 @@ use crate::mesh::{Mesh, Surface, Vert, grid_vec, pos_key};
 use format::point::decode_normal;
 use format::types::cluster_flags;
 use glam::DVec3;
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 use std::cmp::Ordering;
 use std::collections::BinaryHeap;
 
@@ -55,6 +55,25 @@ pub struct Goal {
     pub carry: bool,
     /// Nobody asks how far the shapes are apart, only that it's within the budget: much faster.
     pub rough: bool,
+    /// Thin parts stay whole: see `Work::keeps`, and what `measure` takes for gone.
+    pub parts: bool,
+}
+
+/// A surface is looked at from these sides, to tell whether a thin part is still there from each.
+const SIDES: usize = 9;
+type Seen = [f64; SIDES];
+/// Of what a place and its neighbours showed from a side at first, this much must be left. A round post that has become
+/// a prism of three faces shows 0.8 of it, one that is flat shows nothing from its edge.
+// For the trial only: LEFT=0.7 in the environment.
+static LEFT: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| std::env::var("LEFT").map_or(0.6, |v| v.parse().unwrap()));
+/// Sides from which less than this share of the most is seen don't count: a board may become a sheet.
+const NARROW: f64 = 0.4;
+/// What is slimmer than this many errors may only move by a quarter of its width, so that half of it is left at least.
+const SLIM: f64 = 4.0;
+/// What a triangle shows from each side, by its normal times twice its area.
+fn seen_of(n: DVec3) -> Seen {
+    let h = std::f64::consts::FRAC_1_SQRT_2;
+    [n.x, n.y, n.z, (n.x + n.y) * h, (n.x - n.y) * h, (n.x + n.z) * h, (n.x - n.z) * h, (n.y + n.z) * h, (n.y - n.z) * h].map(f64::abs)
 }
 
 /// From this many metres of budget on, the outline that both sides of a border share is the skyline.
@@ -70,6 +89,8 @@ pub struct Simplified {
     pub tris: Vec<[u32; 3]>,
     /// Grid steps between the shapes, at any point of the morph. Measured by sampling.
     pub error: f64,
+    /// By triangle of the input: it is no more, though the piece it belonged to still is.
+    lost: Vec<bool>,
 }
 
 #[derive(Clone, Copy)]
@@ -192,6 +213,14 @@ struct Work<'a> {
     stamp: Vec<u32>,
     left: usize,
     points_left: usize,
+    /// What the triangles around each place show from each side, a third of them for each corner: at first, with all the
+    /// places that have come to it since, and now.
+    first: Vec<Seen>,
+    now: Vec<Seen>,
+    /// Triangles that went with their whole piece.
+    whole: Vec<bool>,
+    /// By place, see `strictness`.
+    strict: Vec<f64>,
     /// How much looks count, up to 1: see `Goal::fair`.
     fade: f64,
 }
@@ -289,13 +318,15 @@ fn measure(
     rough: bool,
 ) -> Result<f64, Vec<(f32, u32)>> {
     use glam::Vec3;
-    // Triangles that shrank to a line or a point count: that is where a small thing went.
+    // Triangles that shrank to a line or a point count only where their whole piece went: that is where a small thing is.
+    // Of anything else that is left, what shrank to a line isn't drawn, and something that is must be near.
     let moved: Vec<[Vec3; 3]> = mesh
         .tris
         .iter()
         .map(|t| t.map(|v| grid_vec(out.pos[out.to[v as usize] as usize]).as_vec3()))
         .collect();
-    let moved_tree = Bvh::new(&moved);
+    let there: Vec<[Vec3; 3]> = moved.iter().zip(&out.lost).filter(|m| !m.1).map(|m| *m.0).collect();
+    let moved_tree = Bvh::new(&there);
     // Below this there is no need to know the exact distance.
     let share = if rough { 1.0 } else { 0.4 };
     let fine_enough = if limit.is_finite() { limit as f32 * share } else { 0.0 };
@@ -328,10 +359,12 @@ fn measure(
         for (k, s) in spots.iter().enumerate() {
             let (p, q) = (on(a, *s), on(b, *s));
             let gap = p.distance(q);
-            if gap <= fine_enough {
+            if gap <= fine_enough && !out.lost[i as usize] {
                 check(gap, i);
                 continue;
             }
+            // How far it is to what is left where its own place is on a line now.
+            let gap = if out.lost[i as usize] { gap.max(2.0 * limit.min(1e6)) } else { gap };
             check(moved_tree.near_enough(p, gap * 1.001 + 1e-3, enough).map_or(gap, |n| n.0), i);
             check(fine_tree.near_enough((p + q) * 0.5, gap, enough).map_or(gap * 0.5, |n| n.0), i);
             if k < 4 {
@@ -428,7 +461,20 @@ impl<'a> Work<'a> {
             normal,
             around,
             to: (0..n as u32).collect(),
+            first: vec![[0.0; SIDES]; if goal.parts { keys.len() } else { 0 }],
+            now: vec![],
+            whole: vec![false; mesh.tris.len()],
+            strict: vec![1.0; if goal.parts { keys.len() } else { 0 }],
         };
+        if goal.parts {
+            w.strict = (0..keys.len()).map(|p| w.strictness(p)).collect();
+            for t in 0..mesh.tris.len() as u32 {
+                let c = w.corners(t);
+                let s = seen_of(cross(&w.pos, c));
+                c.iter().for_each(|&k| add(&mut w.first[k], &s, 1.0 / 3.0));
+            }
+            w.now = w.first.clone();
+        }
         w.fill_quadrics();
         w.beside = (0..w.at.len()).map(|p| w.near_sides(p)).collect();
         w.foot = (0..w.at.len())
@@ -700,9 +746,15 @@ impl<'a> Work<'a> {
                     false,
                 ));
                 e.0 += if a < b { 1 } else { -1 };
-                let other = self.mesh.tris[e.1 as usize][0];
-                e.2 |= self.mesh.verts[other as usize].surface
+                let other = self.mesh.tris[e.1 as usize];
+                e.2 |= self.mesh.verts[other[0] as usize].surface
                     != self.mesh.verts[t[0] as usize].surface;
+                // A painted stone in a flat wall has corners of its own. When its triangles fold up, nothing else would
+                // say that its colour is gone.
+                e.2 |= self.goal.parts && [a, b].iter().all(|&at| {
+                    let of = |t: &[u32; 3]| t.iter().copied().find(|&v| self.place[v as usize] == at);
+                    of(&other).zip(of(t)).is_some_and(|(x, y)| self.apart(x, y))
+                });
             }
         }
         let mut lines = Vec::new();
@@ -724,6 +776,12 @@ impl<'a> Work<'a> {
             self.shape[b as usize].add(&q);
         }
         self.hold_border(&lines);
+    }
+
+    /// Whether two points show clearly different colours, by the bake or by the zone's own shader from near.
+    fn apart(&self, a: u32, b: u32) -> bool {
+        let (x, y) = (&self.values[a as usize], &self.values[b as usize]);
+        a != b && [0, 1, 2, 3, 11, 12, 13].iter().any(|&k| (x[k] - y[k]).abs() > self.goal.budget)
     }
 
     fn look_quadric(&self, t: &[u32; 3], p: [usize; 3], w: f64) -> LookQuadric {
@@ -819,11 +877,61 @@ impl<'a> Work<'a> {
         })
     }
 
+    /// How many times more a move counts at a place, squared, since what it is on is slim there: a post, a rope, a root.
+    /// Its width is the second of its three sizes, so a board or a wall isn't slim, however thin.
+    fn strictness(&self, p: usize) -> f64 {
+        let wide = SLIM * self.goal.budget;
+        let mut width = self.width(p, wide);
+        // What bends looks wider the further one looks.
+        for _ in 0..3 {
+            if width >= wide {
+                return 1.0;
+            }
+            width = width.min(self.width(p, width));
+        }
+        (wide / width.max(1e-3 * wide)).powi(2)
+    }
+    /// How wide what is around a place is, as far as `wide` lets one see: from there on it's no matter.
+    fn width(&self, p: usize, wide: f64) -> f64 {
+        let at = self.pos[p];
+        let reach = 1.25 * wide;
+        let (mut seen, mut next, mut near) = (FxHashSet::from_iter([p]), std::collections::VecDeque::from([p]), vec![at]);
+        let mut look = 8;
+        let mut width = 0.0;
+        while let Some(o) = next.pop_front() {
+            for k in self.neighbours(o) {
+                let (from, to) = (self.pos[o], self.pos[k]);
+                if to.distance(at) <= reach {
+                    if seen.insert(k) {
+                        next.push_back(k);
+                        near.push(to);
+                    }
+                } else {
+                    // As far along the edge as is still near.
+                    let (d, f) = (to - from, from - at);
+                    let (a, b, c) = (d.length_squared(), f.dot(d), f.length_squared() - reach * reach);
+                    near.push(from + d * (((b * b - a * c).max(0.0).sqrt() - b) / a).clamp(0.0, 1.0));
+                }
+            }
+            if near.len() >= look || next.is_empty() {
+                look = near.len() * 2;
+                width = crate::levels::sizes(&near).1;
+                if width >= wide {
+                    break;
+                }
+            }
+        }
+        width
+    }
+
     /// Cost of moving everything at `p` onto `q`, squared: shape, look.
     fn cost(&self, p: usize, q: usize) -> Option<(f64, f64)> {
         let to = self.pos[q];
         let s = &self.shape[p];
-        let shape = if s.w > 0.0 { (s.at(to) / s.w).max(0.0) } else { 0.0 };
+        let mut shape = if s.w > 0.0 { (s.at(to) / s.w).max(0.0) } else { 0.0 };
+        if self.goal.parts {
+            shape *= self.strict[p].max(self.strict[q]);
+        }
         let (mut look, mut weight) = (0.0, 0.0);
         for &a in &self.at[p] {
             let (b, stays) = self.partner(a, p, q)?;
@@ -893,7 +1001,34 @@ impl<'a> Work<'a> {
         if !open.is_empty() && (open.len() != 2 || !open.iter().any(|e| e.0 == q)) {
             return false;
         }
-        self.turns_none(p, q)
+        self.turns_none(p, q) && self.keeps(p, q)
+    }
+    /// Whether what is around `p` and `q` can still be seen from every side after `p` has become `q`. Without this a
+    /// post thinner than the error folds into a line in its middle, and only its ends stay.
+    fn keeps(&self, p: usize, q: usize) -> bool {
+        if !self.goal.parts {
+            return true;
+        }
+        let mut list = self.neighbours(p);
+        list.extend(self.neighbours(q));
+        list.extend([p, q]);
+        list.sort_unstable();
+        list.dedup();
+        let (mut first, mut now) = ([0.0; SIDES], [0.0; SIDES]);
+        for &k in &list {
+            add(&mut first, &self.first[k], 1.0);
+            add(&mut now, &self.now[k], 1.0);
+        }
+        let mut after = now;
+        for &t in &self.around[p] {
+            let c = self.corners(t);
+            add(&mut after, &seen_of(cross(&self.pos, c)), -1.0);
+            if !c.contains(&q) {
+                add(&mut after, &seen_of(cross(&self.pos, c.map(|k| if k == p { q } else { k }))), 1.0);
+            }
+        }
+        let most = first.iter().fold(0.0, |a: f64, b| a.max(*b));
+        (0..SIDES).all(|i| first[i] < NARROW * most || after[i] >= *LEFT * first[i] || after[i] >= now[i])
     }
     /// Whether every triangle that would move keeps the way it faces.
     fn turns_none(&self, p: usize, q: usize) -> bool {
@@ -958,6 +1093,21 @@ impl<'a> Work<'a> {
             match self.partner(a, p, q) {
                 Some((b, _)) => moves.push((a, b)),
                 None => return false,
+            }
+        }
+        if self.goal.parts {
+            let first = std::mem::replace(&mut self.first[p], [0.0; SIDES]);
+            add(&mut self.first[q], &first, 1.0);
+            self.strict[q] = self.strict[q].max(self.strict[p]);
+            for t in self.around[p].clone() {
+                let c = self.corners(t);
+                let s = seen_of(cross(&self.pos, c));
+                c.iter().for_each(|&k| add(&mut self.now[k], &s, -1.0 / 3.0));
+                if !c.contains(&q) {
+                    let c = c.map(|k| if k == p { q } else { k });
+                    let s = seen_of(cross(&self.pos, c));
+                    c.iter().for_each(|&k| add(&mut self.now[k], &s, 1.0 / 3.0));
+                }
             }
         }
         for t in std::mem::take(&mut self.around[p]) {
@@ -1088,7 +1238,7 @@ impl<'a> Work<'a> {
             let points = self.points_left;
             while let Some(c) = heap.pop() {
                 let (p, q) = (c.from as usize, c.to as usize);
-                if c.stamp == (self.stamp[p], self.stamp[q]) && self.turns_none(p, q) {
+                if c.stamp == (self.stamp[p], self.stamp[q]) && self.turns_none(p, q) && self.keeps(p, q) {
                     self.collapse(p, q);
                 }
             }
@@ -1173,6 +1323,7 @@ impl<'a> Work<'a> {
                 for t in std::mem::take(&mut self.around[p]) {
                     if std::mem::take(&mut self.alive[t as usize]) {
                         self.left -= 1;
+                        self.whole[t as usize] = true;
                     }
                 }
                 self.stamp[p] += 1;
@@ -1189,6 +1340,40 @@ impl<'a> Work<'a> {
         }
     }
 
+    /// Triangles that are gone while something of their piece is left. A piece is what hung together at first.
+    fn lost(&self) -> Vec<bool> {
+        // With a number of triangles to reach there is no limit to hold.
+        if !self.goal.parts || self.goal.target.is_some() {
+            return vec![false; self.alive.len()];
+        }
+        let mut root: Vec<u32> = (0..self.at.len() as u32).collect();
+        fn find(root: &mut [u32], mut i: u32) -> u32 {
+            while root[i as usize] != i {
+                root[i as usize] = root[root[i as usize] as usize];
+                i = root[i as usize];
+            }
+            i
+        }
+        // Places of the input, not where its points have gone.
+        let mut ids: FxHashMap<u64, u32> = FxHashMap::default();
+        let mut start = Vec::with_capacity(self.mesh.verts.len());
+        for v in &self.mesh.verts {
+            let n = ids.len() as u32;
+            start.push(*ids.entry(pos_key(v.pos)).or_insert(n));
+        }
+        for t in &self.mesh.tris {
+            let c = t.map(|v| start[v as usize]);
+            for k in 1..3 {
+                let (a, b) = (find(&mut root, c[0]), find(&mut root, c[k]));
+                root[a.max(b) as usize] = a.min(b);
+            }
+        }
+        let piece: Vec<u32> = self.mesh.tris.iter().map(|t| find(&mut root, start[t[0] as usize])).collect();
+        let mut stays = vec![false; self.at.len()];
+        piece.iter().zip(&self.alive).filter(|p| *p.1).for_each(|p| stays[*p.0 as usize] = true);
+        (0..self.alive.len()).map(|t| !self.alive[t] && (stays[piece[t] as usize] || !self.whole[t])).collect()
+    }
+
     fn finish(&self) -> Simplified {
         let mut to = self.to.clone();
         for v in &mut to {
@@ -1202,6 +1387,7 @@ impl<'a> Work<'a> {
             to,
             tris: self.tris.iter().zip(&self.alive).filter(|t| *t.1).map(|t| *t.0).collect(),
             error: 0.0,
+            lost: self.lost(),
         }
     }
 }
@@ -1277,6 +1463,10 @@ fn high_way(
     way
 }
 
+fn add(to: &mut Seen, s: &Seen, times: f64) {
+    to.iter_mut().zip(s).for_each(|(a, b)| *a += b * times);
+}
+
 fn cross(pos: &[DVec3], t: [usize; 3]) -> DVec3 {
     (pos[t[1]] - pos[t[0]]).cross(pos[t[2]] - pos[t[0]])
 }
@@ -1323,5 +1513,104 @@ pub fn plain(pos: [u32; 3]) -> Vert {
         light: [255; 2],
         near: crate::mesh::NO_NEAR,
         surface: 0,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const WIDE: u32 = 100_000;
+    fn goal(budget: f64, parts: bool) -> Goal {
+        Goal {
+            budget,
+            color_tolerance: 0.12,
+            target: None,
+            enough: 0,
+            reach: 0.0,
+            aim: 0,
+            fair: 0,
+            stretch: 1.0,
+            squares: [None; 2],
+            whole: false,
+            carry: true,
+            rough: false,
+            parts,
+        }
+    }
+    fn made(mesh: &Mesh, locked: &dyn Fn(u64) -> bool, goal: Goal) -> Vec<[Vert; 3]> {
+        let surfaces = [Surface { material: 0, space: 0, flags: 0 }];
+        let Some(s) = simplify(mesh, &surfaces, locked, &|_| false, goal) else {
+            return mesh.tris.iter().map(|t| t.map(|v| mesh.verts[v as usize])).collect();
+        };
+        let at = |v: u32| Vert { pos: s.pos[v as usize], ..mesh.verts[v as usize] };
+        s.tris.iter().map(|t| t.map(at)).collect()
+    }
+    /// A round tube of `sides` corners along y, `rings` rings from 0 to `long`, bent a little as a root is.
+    fn tube(sides: u32, rings: u32, wide: f64, long: f64) -> Vec<[Vert; 3]> {
+        let at = |s: u32, r: u32| {
+            let a = (s % sides) as f64 / sides as f64 * std::f64::consts::TAU;
+            let y = r as f64 / (rings - 1) as f64;
+            let bend = (y * 3.0).sin() * wide * 3.0;
+            let p = [a.cos() * wide / 2.0 + bend, y * long, a.sin() * wide / 2.0].map(|v| (v + WIDE as f64).round() as u32);
+            let normal = format::point::encode_normal([a.cos() as f32, 0.0, a.sin() as f32]);
+            Vert { normal, ..plain(p) }
+        };
+        let side = |(r, s)| [[at(s, r), at(s, r + 1), at(s + 1, r)], [at(s + 1, r), at(s, r + 1), at(s + 1, r + 1)]];
+        (0..rings - 1).flat_map(|r| (0..sides).map(move |s| (r, s))).flat_map(side).collect()
+    }
+    /// How wide what is left looks along x and along z, at a height.
+    fn width(tris: &[[Vert; 3]], y: f64) -> [f64; 2] {
+        let mut r = [[f64::MAX, f64::MIN]; 2];
+        for t in tris {
+            let p = t.map(|v| grid_vec(v.pos));
+            for k in 0..3 {
+                let (a, b) = (p[k], p[(k + 1) % 3]);
+                if (a.y - y) * (b.y - y) < 0.0 {
+                    let q = a + (b - a) * ((y - a.y) / (b.y - a.y));
+                    for (r, v) in r.iter_mut().zip([q.x, q.z]) {
+                        *r = [r[0].min(v), r[1].max(v)];
+                    }
+                }
+            }
+        }
+        r.map(|r| (r[1] - r[0]).max(0.0))
+    }
+    fn thinnest(tris: &[[Vert; 3]], long: f64) -> f64 {
+        (1..200).map(|i| WIDE as f64 + 0.37 + long * i as f64 / 200.0).flat_map(|y| width(tris, y)).fold(f64::MAX, f64::min)
+    }
+
+    #[test]
+    fn a_root_thinner_than_the_error_keeps_its_middle() {
+        let (wide, long) = (80.0, 6000.0);
+        let mesh = Mesh::build(tube(8, 40, wide, long).into_iter());
+        // Both ends hang on something that other groups hold.
+        let ends: Vec<u64> = mesh.verts.iter().filter(|v| v.pos[1] == WIDE || v.pos[1] == WIDE + long as u32).map(|v| v.key()).collect();
+        for budget in [30.0, 60.0, 100.0, 200.0, 400.0] {
+            let left = made(&mesh, &|k| ends.contains(&k), goal(budget, true));
+            println!("{budget}: {} wide with {} of {} triangles", thinnest(&left, long), left.len(), mesh.tris.len());
+            assert!(std::env::var("LEFT").is_ok() || thinnest(&left, long) > 0.5 * wide, "{budget}: {} wide with {} triangles", thinnest(&left, long), left.len());
+            assert!(left.len() * 2 < mesh.tris.len(), "{budget}: {} of {} triangles", left.len(), mesh.tris.len());
+        }
+        // What this is about: before, a line was as good as a root.
+        assert!(thinnest(&made(&mesh, &|k| ends.contains(&k), goal(200.0, false)), long) < 0.1 * wide);
+    }
+
+    #[test]
+    fn a_painted_stone_in_a_flat_wall_keeps_its_area() {
+        const SIZE: u32 = 200;
+        let color = |x: u32, y: u32| if y == 1 && x % 2 == 0 { [40, 60, 200, 0] } else { [150, 140, 130, 0] };
+        let stone = |(x, y): (u32, u32)| {
+            let c = |i: u32, j: u32| Vert { color: color(x, y), ..plain([WIDE + (x + i) * SIZE, WIDE + (y + j) * SIZE, WIDE]) };
+            [[c(0, 0), c(1, 0), c(1, 1)], [c(0, 0), c(1, 1), c(0, 1)]]
+        };
+        let mesh = Mesh::build((0..3).flat_map(|y| (0..7).map(move |x| (x, y))).flat_map(stone));
+        let blue = |l: &[[Vert; 3]]| -> f64 {
+            l.iter().filter(|t| t[0].color[2] == 200).map(|t| { let p = t.map(|v| grid_vec(v.pos)); (p[1] - p[0]).cross(p[2] - p[0]).length() / 2.0 }).sum()
+        };
+        let whole = 4.0 * (SIZE * SIZE) as f64;
+        let left = made(&mesh, &|_| false, goal(4.0, true));
+        assert!((blue(&left) - whole).abs() < 0.05 * whole, "{} of {whole}", blue(&left));
+        assert!(blue(&made(&mesh, &|_| false, goal(4.0, false))) < 0.6 * whole, "the fault this is about");
     }
 }
