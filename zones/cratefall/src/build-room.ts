@@ -79,7 +79,7 @@ export async function buildRoom() {
     const saved = { flags: {}, pbs: {}, found: {}, quests: {}, inv: {}, kills: {}, contracts: {}, trophies: [], titles: [], upgrades: {}, weapons: [], loadout: [null, null], settings: { quality: 'high' }, hour: HOUR, level: 1 };
     const state = answering({ d: saved, flag: (k: string) => (travel.on ? FAR_IN[k] ?? 0 : 0), setFlag() {}, up: () => 0, world: 'built' });
     const parts: Record<string, any> = {
-      scene: new Scene(), camera: new PerspectiveCamera(60, 16 / 9, .3, 840), state, systems: [] as { update(dt: number, rdt: number): void }[], floors: [], pois: [], safeSpots: [], plateFns: [], interior: null, started: true, time: 0, simTime: 0,
+      scene: new Scene(), camera: new PerspectiveCamera(60, 16 / 9, .3, 840), state, systems: [] as { update(dt: number, rdt: number): void }[], floors: [], climbs: [], pois: [], safeSpots: [], plateFns: [], interior: null, started: true, time: 0, simTime: 0,
       activeCourse: null, cratefall: null, audio: null, dev: false, zoneName: '', hooks: {}, travelling: false, paused: false,
       player: answering({ pos: new Vector3(-30, 0, 6), vel: new Vector3(), yaw: 0, mode: null, dead: false, controllable: true, radius: .36 }),
       mobs: answering({ list: [], camps: [], inCombat: 0 }), renderer: answering({ frame: answering({ water: new Scene() }), quality: { name: 'high', shadowDist: 120, shadowSize: 2048, shadowFarEvery: 1, grass: 1 } }),

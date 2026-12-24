@@ -99,6 +99,7 @@ class FaceClimb implements MoveMode {
  * top, and a player who runs (or jumps) into one takes hold of it.
  */
 export function climbFaces(game: Game, faces: ClimbFace[], near: () => boolean) {
+  (game as any).climbs.push(...faces);
   const pl = game.player;
   let hinted = false;
   const hint = () => { if (!hinted) { hinted = true; game.hud.toast('Climbing', 'info', 'Stick to climb · Jump to let go'); } };

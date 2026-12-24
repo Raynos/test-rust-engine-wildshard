@@ -1,7 +1,7 @@
 //! Plays the small post that packages/sdk/test/hero.test.ts writes, and Rook himself if he was made.
 
 use glam::{Quat, Vec3};
-use hero::{Error, Hero, Joint, MOST_BONES, Matrix, Motion, Player, Pose, Ride};
+use hero::{Climb, Error, Hero, Holds, Joint, MOST_BONES, Matrix, Motion, Player, Pose, Ride};
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 
@@ -623,7 +623,7 @@ fn a_pull_over_an_edge_faces_the_wall_and_ends_on_the_ground() {
     let mut p = Player::new(&hero, 0.0);
     let climb = Motion {
         velocity: Vec3::Y * 2.0,
-        climb: Some(hero::Climb { yaw: 1.5 }),
+        climb: Some(Climb::reaches(1.5)),
         ..Default::default()
     };
     for _ in 0..60 {
@@ -773,4 +773,73 @@ fn whoever_learns_to_swim_lies_in_the_water_as_the_teacher_does() {
         "{at:?}"
     );
     assert!(most < 0.8, "{most}");
+}
+
+fn hands(hero: &Hero, p: &Player) -> [Vec3; 2] {
+    let places = p.pose().places(hero);
+    let turn = Quat::from_rotation_y(p.yaw());
+    [Joint::HandLeft, Joint::HandRight]
+        .map(|j| turn * Vec3::from(places[hero.joint(j).unwrap()].translation))
+}
+fn climbs(yaw: f32, ahead: f32, holds: Holds) -> Motion {
+    Motion {
+        climb: Some(Climb { yaw, ahead, holds }),
+        ..Default::default()
+    }
+}
+
+#[test]
+fn hands_stay_on_the_edge_in_a_pull() {
+    let Some(hero) = rook() else {
+        return;
+    };
+    let mut p = Player::new(&hero, 1.0);
+    for _ in 0..60 {
+        p.go(&hero, climbs(1.5, 0.34, Holds::Edge(1.5)), DT);
+    }
+    assert!((p.yaw() - 1.5).abs() < 0.02, "{}", p.yaw());
+    let held = hands(&hero, &p);
+    // Up by 0.4 m: the hands are as much lower beside the body.
+    for i in 1..=20 {
+        let up = 1.5 - 0.02 * i as f32;
+        p.go(&hero, climbs(1.5, 0.34, Holds::Edge(up)), DT);
+    }
+    for (a, b) in held.into_iter().zip(hands(&hero, &p)) {
+        assert!((a - b).distance(Vec3::Y * 0.4) < 0.03, "{a} {b}");
+    }
+    // And on the top they stand as somebody who never climbed.
+    let mut other = Player::new(&hero, 1.5);
+    p.go(&hero, climbs(1.5, 0.0, Holds::Edge(0.0)), DT);
+    for _ in 0..240 {
+        p.go(&hero, ahead(0.0), DT);
+        other.go(&hero, ahead(0.0), DT);
+    }
+    assert!(turned(&hero, p.pose(), other.pose()) < 0.2);
+}
+
+#[test]
+fn a_hand_on_a_rung_stays_there_until_it_moves_on() {
+    let Some(hero) = rook() else {
+        return;
+    };
+    let mut p = Player::new(&hero, 0.0);
+    for _ in 0..60 {
+        p.go(&hero, climbs(0.0, 0.31, Holds::Rungs(1.0)), DT);
+    }
+    // In the world, over one round of 0.6 m: each hand is still for more than half of it.
+    let mut last = hands(&hero, &p);
+    let mut still = [0; 2];
+    for i in 1..=60 {
+        p.go(
+            &hero,
+            climbs(0.0, 0.31, Holds::Rungs(1.0 + 0.01 * i as f32)),
+            DT,
+        );
+        let now = hands(&hero, &p);
+        for k in 0..2 {
+            still[k] += u32::from((now[k] + Vec3::Y * 0.01).distance(last[k]) < 0.004);
+        }
+        last = now;
+    }
+    assert!(still.iter().all(|&n| n >= 33), "{still:?}");
 }

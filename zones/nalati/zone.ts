@@ -57,6 +57,20 @@ export default defineZone({ slug: 'nalati', name: 'Nalati', seed: 2026, source: 
     const hide = surface(paint, { noise: T.noise, clouds: T.clouds, brush: .04, sheen: .3, wrap: .2 });
     for (const [name, x, z, facing, coat, points] of spots) { const craft = new Group(), body = new Mesh(horse(coat, points), hide); body.name = 'horse'; craft.add(body); zone.ride(`horse ${name}`, { kind: 'animal', at: [x, top(x, z), z], facing, cruise: 25, boost: 40, craft }); }
   }
+  // The two crags that the room climbs are round: three flat strips beside each other. The snow crag is as wide on top as
+  // at its foot. The eagle's is a pile of blocks that gets narrower, so its strips lean, and stand where no block juts out
+  // too far to climb round. [angle from where the climb begins, metres from the middle at the foot, and at the head]
+  const { EYRIE, SNOW_CRAG, climbRoutes } = await import('./src/room/game/data/climbs.ts');
+  for (const r of climbRoutes(height)) {
+    const crag = { eyrie: EYRIE, snow: SNOW_CRAG }[r.id];
+    if (!crag) continue;   // the wall behind the waterfall leans back too unevenly
+    const begins = Math.atan2(r.foot.x - crag.x, r.foot.z - crag.z);
+    const strips = r.id === 'eyrie' ? [[-1.17, 3.2, 1.4], [-.77, 3.2, 1.4], [.36, 3.2, 1.4]] as const : [-.36, 0, .36].map((turn) => [turn, crag.r, crag.r] as const);
+    for (const [k, [turn, low, high]] of strips.entries()) {
+      const out = [Math.sin(begins + turn), Math.cos(begins + turn)] as const, at = (far: number) => [crag.x + out[0] * far, crag.z + out[1] * far] as const, [x, z] = at(low), [hx, hz] = at(high);
+      zone.winds.wall(`${r.id} ${k + 1}`, { foot: [x, height(x + out[0] * .4, z + out[1] * .4), z], head: [hx, r.top.y, hz], out, width: 1.2 });
+    }
+  }
   if (process.env.NALATI_TELL) console.table(report);
 });
 
