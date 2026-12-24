@@ -165,9 +165,9 @@ fn ws_mist(cell: vec2i, p: PixelIn) -> f32 {
   if (any(at < vec2i(0)) || any(at > vec2i(15))) { return 0.0; }
   let i = u32(at.y * 16 + at.x);
   let amount = f32((ws_frame.mist[i >> 4u][(i >> 2u) & 3u] >> ((i & 3u) * 8u)) & 255u) / 255.0;
-  let from = -p.view * p.dist - ws_frame.mist_eye.xyz;
-  let away = length(from);
-  return amount * smoothstep(-0.01, 0.02, from.y / max(away, 1.0)) * smoothstep(150.0, 300.0, away);
+  let rel = -p.view * p.dist - ws_frame.mist_eye.xyz;
+  let away = length(rel);
+  return amount * smoothstep(-0.01, 0.02, rel.y / max(away, 1.0)) * smoothstep(150.0, 300.0, away);
 }
 // The sky behind a pixel, with its look in alpha.
 fn ws_sky_behind(at: vec2f) -> vec4f {
