@@ -57,6 +57,17 @@ export default defineZone({ slug: 'nalati', name: 'Nalati', seed: 2026, source: 
     const hide = surface(paint, { noise: T.noise, clouds: T.clouds, brush: .04, sheen: .3, wrap: .2 });
     for (const [name, x, z, facing, coat, points] of spots) { const craft = new Group(), body = new Mesh(horse(coat, points), hide); body.name = 'horse'; craft.add(body); zone.ride(`horse ${name}`, { kind: 'animal', at: [x, top(x, z), z], facing, cruise: 25, boost: 40, craft }); }
   }
+  // The two crags that the room climbs are round: three flat strips beside each other, where each climb begins.
+  const { EYRIE, SNOW_CRAG, climbRoutes } = await import('./src/room/game/data/climbs.ts');
+  for (const r of climbRoutes(height)) {
+    const crag = { eyrie: EYRIE, snow: SNOW_CRAG }[r.id];
+    if (!crag) continue;   // the wall behind the waterfall leans back too unevenly
+    const begins = Math.atan2(r.foot.x - crag.x, r.foot.z - crag.z);
+    for (const [k, turn] of [-.36, 0, .36].entries()) {
+      const out = [Math.sin(begins + turn), Math.cos(begins + turn)] as const, x = crag.x + out[0] * crag.r, z = crag.z + out[1] * crag.r;
+      zone.winds.wall(`${r.id} ${k + 1}`, { foot: [x, height(x + out[0] * .4, z + out[1] * .4), z], head: [x, r.top.y, z], out, width: 1.2 });
+    }
+  }
   if (process.env.NALATI_TELL) console.table(report);
 });
 
