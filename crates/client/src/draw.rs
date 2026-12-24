@@ -41,6 +41,7 @@ use crate::shared::{In, Shared};
 use crate::shown::Shown;
 use crate::source::Recipe;
 use crate::steeds::Steed;
+use crate::waiting::Call;
 use crate::who::Who;
 use crate::world::{Loading, World};
 use crate::{alloc, scene, spawn_worker};
@@ -588,9 +589,9 @@ impl App {
                 let who = world.and_then(|w| w.hero_of(self.camera.at.cell));
                 let ahead = self.camera.yaw + std::f32::consts::PI;
                 self.steed = Steed::of(who, |s| self.feet.can_have(s.mount, ahead));
-                if let Some(w) = &mut self.world {
-                    w.take_mount(self.camera.at, self.steed.told_as());
-                }
+                let (at, told) = (self.camera.at, self.steed.told_as());
+                let waiting = self.world.as_mut().and_then(|w| w.take_mount(at, told));
+                self.feet.gets_on_at(waiting);
             }
             (self.walking, self.boards) = (true, false);
         }
@@ -1179,8 +1180,13 @@ impl App {
             w.still = self.still;
             w.look(turn * Vec3::NEG_Z);
             // If its file fails, nobody comes, and the one that stands there stays.
-            let rides = self.horses && self.walking && self.hero.have_horse(self.steed) != GONE;
-            w.mind_mount(here, turn * Vec3::NEG_Z, rides);
+            let wants = self.horses && self.walking && self.hero.have_horse(self.steed) != GONE;
+            let call = match self.feet.is_on_horse() {
+                _ if !wants => Call::Over,
+                true => Call::Rides,
+                false => Call::Comes,
+            };
+            w.mind_mount(here, turn * Vec3::NEG_Z, call);
             let eye = self.detail_from.unwrap_or(here);
             self.parts.was(part::MOVE, now_ms());
             let times = [raf / 1000.0, self.shown_time, self.clock];

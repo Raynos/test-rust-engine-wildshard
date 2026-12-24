@@ -27,13 +27,29 @@ fn ground(from: f32, to: f32) -> Vec<Tri> {
     vec![[a, b, c], [a, c, d]]
 }
 fn wall() -> Vec<Tri> {
+    wall_at(20.0, 30.0)
+}
+/// One metre thick.
+fn wall_at(from: f32, high: f32) -> Vec<Tri> {
     let p = |x, y, z| Vec3::new(x, y, z);
     let side = |x: f32, s: f32| {
         let (a, b) = (p(x, 0.0, -50.0 * s), p(x, 0.0, 50.0 * s));
-        let (c, d) = (b + Vec3::Y * 30.0, a + Vec3::Y * 30.0);
+        let (c, d) = (b + Vec3::Y * high, a + Vec3::Y * high);
         [[a, b, c], [a, c, d]]
     };
-    [side(20.0, 1.0), side(21.0, -1.0)].concat()
+    let top = |x: f32, z: f32| p(x, high, z);
+    let [a, b, c, d] = [
+        top(from, -50.0),
+        top(from, 50.0),
+        top(from + 1.0, 50.0),
+        top(from + 1.0, -50.0),
+    ];
+    [
+        side(from, 1.0),
+        side(from + 1.0, -1.0),
+        [[a, b, c], [a, c, d]],
+    ]
+    .concat()
 }
 
 /// How a page answers: after how many seconds, and whether it is there, each time it is asked.
@@ -380,6 +396,43 @@ fn the_board_stops_where_the_world_ends() {
     // And it rides away again.
     g.go(-Vec3::X, 4.0);
     assert!(g.at.pos.x < 260.0, "{:?}", g.at);
+}
+
+#[test]
+fn whoever_calls_a_horse_that_waits_beside_them_is_on_that_one() {
+    let answers: Answers = |_, _| (0.02, true);
+    // On open ground, far from it by now, with a wall between, and with its legs in a rock that one sees over.
+    let (open, low) = (zone(), [ground(-90.0, 90.0), wall_at(7.9, 1.0)]);
+    let ways = [
+        (&open[..], 0.0, 8.0, true),
+        (&open[..], 0.0, 30.0, false),
+        (&open[..], 16.0, 24.0, false),
+        (&low[..], 0.0, 8.0, false),
+    ];
+    for (shapes, from, to, takes) in ways {
+        let mut g = Game::new(shapes, Vec3::new(from, 1.7, 0.0), answers);
+        g.press(Way::Walking);
+        g.go(Vec3::ZERO, 0.5);
+        let stands = WorldPos::new([0, 0], Vec3::new(to, 0.0, 3.0));
+        g.feet.gets_on_at(Some((stands, 2.0)));
+        g.feet.mount(Some(&touch::HORSE));
+        g.frame(Vec3::ZERO, false);
+        assert_eq!(g.feet.took(), takes, "{from} to {to}");
+        g.go(Vec3::ZERO, 0.5);
+        let x = if takes { to } else { from };
+        assert!((g.at.pos.x - x).abs() < 0.3, "{:?} for {x}", g.at);
+        assert!(g.feet.is_on_horse() && !g.feet.took());
+        if takes {
+            let yaw = g.feet.riding().unwrap().yaw;
+            assert!((yaw - 2.0).abs() < 0.05, "{yaw}");
+        }
+        // It waits there for nobody who calls one the next time.
+        g.feet.mount(None);
+        g.go(Vec3::ZERO, 0.5);
+        g.feet.mount(Some(&touch::HORSE));
+        g.frame(Vec3::ZERO, false);
+        assert!(!g.feet.took());
+    }
 }
 
 #[test]

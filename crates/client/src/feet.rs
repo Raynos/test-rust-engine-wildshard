@@ -15,6 +15,7 @@ use crate::crowd::Sight;
 use crate::layout::Place;
 use crate::others::Other;
 use crate::steeds::{Steed, ride_of};
+use crate::waiting::REACH;
 
 /// The flying camera is a ball this large, in metres.
 const BALL: Body = Body::ball(0.5);
@@ -165,6 +166,9 @@ pub struct Feet {
     /// On the hoverboard or the horse, in place of the walker, as soon as `mount` says so and it has found its feet.
     rider: Option<Rider>,
     mount: Option<&'static Mount>,
+    /// Where the one waits that they have called, and the way it looks. And whether they got on it there just now.
+    waiting: Option<(WorldPos, f32)>,
+    took: bool,
     /// The ship that they have left. It comes to rest, and hovers there until they take its helm or call another.
     ship: Option<Rider>,
     /// Radians: where they looked in the last `walk`.
@@ -241,6 +245,14 @@ impl Feet {
     pub fn mount(&mut self, on: Option<&'static Mount>) {
         self.strands &= on == self.mount;
         self.mount = on;
+    }
+    /// The one that they call waits there, and looks that way: they get on it where it is. None: it comes to them.
+    pub fn gets_on_at(&mut self, waiting: Option<(WorldPos, f32)>) {
+        self.waiting = waiting;
+    }
+    /// In the last `walk` they got on one that had waited for them.
+    pub fn took(&self) -> bool {
+        self.took
     }
     fn lose_ship(&mut self) {
         self.ship = None;
@@ -788,6 +800,7 @@ impl Feet {
             return at;
         };
         (self.goes, self.water, self.looks) = (wish.way, water, yaw);
+        self.took = false;
         let near = &self.near[..self.count];
         // From one mount to another it gets off first.
         if let Some(r) = self.rider.filter(|r| self.mount != Some(r.mount())) {
@@ -822,6 +835,23 @@ impl Feet {
             }
         } else if let Some(mount) = comes {
             let mut feet = w.feet();
+            let middle = WorldPos::new(self.cell.unwrap_or(at.cell), Vec3::ZERO);
+            let there = (self.waiting.take().filter(|_| mount.has_body))
+                .map(|(at, looks)| (at.from(middle), looks))
+                .filter(|(at, _)| {
+                    // Not through a wall, nor where rock is beside its saddle, nor after they have gone away from it:
+                    // then it comes to them.
+                    let (head, way) = (feet + Vec3::Y * (TALL - HEAD), *at - feet);
+                    let body = *at + Vec3::Y * (mount.hovers + TALL * 0.5);
+                    way.length() < REACH + EYES
+                        && touch.sweep(near, &Body::ball(HEAD), head, way).is_none()
+                        && touch.out_of(near, &Body::capsule(HEAD, TALL), body) == Vec3::ZERO
+                        && !touch.inside(near, body)
+                });
+            if let Some((at, _)) = there {
+                feet = at;
+                self.took = true;
+            }
             if mount.has_body {
                 // Up into the saddle at once, or he would grow out of the ground. As far as there is room.
                 let head = Body::ball(HEAD);
@@ -830,7 +860,11 @@ impl Feet {
                 feet += way * hit.map_or(1.0, |h| (h.part - 0.05).max(0.0));
                 self.ship = None;
             }
-            let rider = Rider::on(mount, feet, w.velocity(), yaw);
+            let (velocity, yaw) = match there {
+                Some((_, looks)) => (Vec3::ZERO, looks),
+                None => (w.velocity(), yaw),
+            };
+            let rider = Rider::on(mount, feet, velocity, yaw);
             self.rider = Some(rider.with_home(w.home()).with_ride(w.ride()));
         }
         // What flies belongs to its zone, and goes to no other.
