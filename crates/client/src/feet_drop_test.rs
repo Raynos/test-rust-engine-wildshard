@@ -74,12 +74,18 @@ impl Page<'_> {
             .load(&places, self.at, self.velocity, calm, DT, &mut |a| {
                 new.push(ticket(a))
             });
+        if self.feet.idle() {
+            let send = &mut |a| new.push(ticket(a));
+            self.feet
+                .look_below(&places, self.at, self.velocity, 50.0, send);
+            self.at = self.at.moved(self.velocity * DT);
+        }
         let due = now + self.wait;
         self.under_way.extend(new.into_iter().map(|t| (due, t)));
         if self.feet.way == Way::Walking {
             self.at = self.feet.walk(self.at, Wish::default(), 0.0, None, DT);
             self.velocity = self.feet.velocity();
-        } else {
+        } else if !self.feet.idle() {
             self.feet.fly(self.at, Vec3::ZERO);
         }
     }
@@ -116,9 +122,12 @@ fn drops_in_zones() {
                 ("0.03 s", false, 0.03, speeds[0]),
                 ("0.15 s", false, 0.15, speeds[0]),
                 ("0.5 s", false, 0.5, speeds[0]),
+                // They flew there low for four seconds.
+                ("low 0.15 s", false, 0.15, speeds[0]),
+                ("low 0.5 s", false, 0.5, speeds[0]),
             ] {
                 let mut sums = [0.0f32; 4];
-                let mut track = vec![];
+                let (mut track, mut pages) = (vec![], 0);
                 let mut n = 0.0;
                 for (x, z) in [(0.0, 0.0), (40.0, 30.0), (-60.0, 20.0), (25.0, -70.0)] {
                     // The ground there.
@@ -135,6 +144,13 @@ fn drops_in_zones() {
                     if all {
                         p.feet.set(Way::Solid, p.at, Vec3::ZERO);
                         (0..1200).for_each(|_| p.frame(true));
+                    }
+                    if name.starts_with("low") {
+                        p.velocity = Vec3::X * 20.0;
+                        p.at = p.at.moved(p.velocity * -4.0);
+                        (0..240).for_each(|_| p.frame(true));
+                        p.at = WorldPos::new([0, 0], from);
+                        pages = pages.max(p.feet.stats().pages);
                     }
                     p.velocity = speed;
                     p.feet.set(Way::Walking, p.at, speed);
@@ -176,8 +192,13 @@ fn drops_in_zones() {
                     _ => "none",
                 };
                 println!(
-                    "  {high:4.0}  {way:6}  {name:10}  {moves:5.2}  {lands:5.2}  {top:5.1}  {held:4.0}  {}",
-                    track.join(" ")
+                    "  {high:4.0}  {way:6}  {name:10}  {moves:5.2}  {lands:5.2}  {top:5.1}  {held:4.0}  {}{}",
+                    track.join(" "),
+                    if pages > 0 {
+                        format!(", {pages} pages before, {} KB", pages * SLOT as u32 * 4 / 1024)
+                    } else {
+                        String::new()
+                    }
                 );
             }
         }
