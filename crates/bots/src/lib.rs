@@ -8,6 +8,7 @@
 //! - `body`: somebody on foot or riding, by the page's own walker
 //! - `crates`: what they push about
 //! - `bot`: what one of them is up to
+//! - `ways`: the same ways worked out beforehand, for a page without a server
 //! - `day`: where it goes, and what it wants to do there
 
 pub mod body;
@@ -17,6 +18,7 @@ pub mod data;
 pub mod day;
 pub mod finder;
 pub mod paths;
+pub mod ways;
 
 /// The same numbers every time.
 #[derive(Clone, Debug)]

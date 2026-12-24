@@ -270,6 +270,34 @@ fn part<'a>(text: &'a str, name: &str) -> Option<&'a str> {
     all.split("\nzone ").find_map(one).map(|t| t.1)
 }
 
+/// The kinds of zones of a world, each with the first cell that has it.
+pub fn homes(data: &Path, name: &str) -> Result<Vec<(String, [i32; 2])>, String> {
+    let file = data.join(format!("{name}.wsworld"));
+    let bytes = std::fs::read(&file).map_err(|e| format!("{}: {e}", file.display()))?;
+    let (names, cells) = plan(&bytes).map_err(|e| format!("{name}.wsworld: {e}"))?;
+    let side = (cells.len() as f64).sqrt() as i32;
+    let home = |(kind, zone): (usize, &String)| {
+        let i = cells.iter().position(|c| *c as usize == kind)? as i32;
+        let cell = [i % side - side / 2, i / side - side / 2];
+        Some((zone.trim_end_matches(".wshard").to_string(), cell))
+    };
+    Ok(names.iter().enumerate().filter_map(home).collect())
+}
+
+/// `hash16` of what the world's texts say of a zone: its ladders, winds, water and lifts.
+pub fn told(data: &Path, name: &str, zone: &str) -> [u8; 16] {
+    let mut all = String::new();
+    for ending in ["winds", "water", "carries"] {
+        let text = std::fs::read_to_string(data.join(format!("{name}.{ending}")));
+        // An empty line at the end, by the zone's place in the file, is no change.
+        all += part(&text.unwrap_or_default(), zone)
+            .unwrap_or_default()
+            .trim_end();
+        all.push('\0');
+    }
+    format::hash16(all.as_bytes())
+}
+
 impl World {
     /// From the folder with the zone files. Bots stay `wide` cells round `home`, and only in so many kinds of zone at
     /// once as the physics keeps open.
