@@ -83,8 +83,21 @@ The slowest corner is the place (34,35) on the grid, next to Pine Hollow.
 
 ## Mac app
 
-- [ ] **Everything the page can do:** heroes, rides, water, lifts, map, music
-      and other people. Proof: the page's own film, taken in the app.
+- [ ] **An app with an icon** that starts with a double click, with the world
+      inside. Proof: it starts on this Mac with the network off. For other
+      Macs it needs a signing key, which only Jake can give.
+- [ ] **It remembers** where you stood, as whom, the window and the settings.
+      Proof: closed and opened again at five places, once by a crash.
+- [ ] **Heroes, rides, water, lifts, gliding, crates and board.** Proof: the
+      page's own film, taken in the app, next to the page's.
+- [ ] **Other people, names and waving.** Proof: the app and a tab meet.
+- [ ] **Menu, map with travel, settings, hints, hero sheet, "Fly by itself" and
+      credits.** Proof: one picture of each, and each does what it says.
+- [ ] **Music.** Proof: every zone's piece plays, checked without sound.
+- [ ] **It says what went wrong** and starts again after the graphics card is
+      lost. Proof: both faults made on purpose.
+- [ ] **Smooth:** 120 pictures a second without a late one for 10 minutes over
+      all ten zones. Proof: the app's own log, on a quiet Mac.
 - [ ] **At least as fast as Chrome** in the slowest corner. Proof: both
       measured in the same quiet slot.
 
