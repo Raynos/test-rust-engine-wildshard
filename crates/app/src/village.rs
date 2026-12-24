@@ -10,6 +10,7 @@ use std::rc::Rc;
 
 use bots::life::{Eyes, Life, Zone};
 use client::camera::WorldPos;
+use client::pieces::unpacked;
 use glam::Vec3;
 use stand::{
     Closure, DedicatedWorkerGlobalScope, Float32Array, Function, Int32Array, JsCast, JsValue,
@@ -61,8 +62,12 @@ fn begin(first: &JsValue) {
     let hears = callback(move |e| to.borrow_mut().push(get(&e, "data")));
     scope.set_onmessage(Some(&hears));
 
-    let Some(mut village) = Village::new(first, news, scope.clone()) else {
-        return Line::of(first).set(THERE, -1);
+    let mut village = match Village::new(first, news, scope.clone()) {
+        Ok(v) => v,
+        Err(why) => {
+            eprintln!("warning: nobody lives here: {why}");
+            return Line::of(first).set(THERE, -1);
+        }
     };
     let every = number(first, "every");
     let timer = Rc::new(RefCell::new(None));
@@ -113,18 +118,24 @@ impl Village {
         first: &JsValue,
         news: Rc<RefCell<Vec<JsValue>>>,
         scope: DedicatedWorkerGlobalScope,
-    ) -> Option<Village> {
+    ) -> Result<Village, String> {
         let line = Line::of(first);
-        let world = get(first, "world").as_string()?;
-        let read = |end: &str| std::fs::read(stand::path_of(&format!("{world}.{end}"))?).ok();
+        let world = get(first, "world").as_string().unwrap_or_default();
+        // As they go online, most of them are packed.
+        let read = |end: &str| {
+            let name = format!("{world}.{end}");
+            let path = stand::path_of(&name).ok_or("no such file")?;
+            let bytes = std::fs::read(path).map_err(|e| format!("{name}: {e}"))?;
+            unpacked(bytes).map_err(|e| format!("{name}: {e}"))
+        };
         let text = |end| String::from_utf8(read(end).unwrap_or_default()).unwrap_or_default();
-        let (names, cells) = server::yards::plan(&read("wsworld")?).ok()?;
+        let (names, cells) = server::yards::plan(&read("wsworld")?).map_err(|e| e.to_string())?;
         let of = |n: &String| n.trim_end_matches(".wshard").to_string();
         let names: Vec<String> = names.iter().map(of).collect();
         let (began, seed) = (number(first, "began"), number(first, "seed") as u32);
         let mut life = Life::new(&names, cells, began, seed);
-        life.hear(&line.hello).ok()?;
-        Some(Village {
+        life.hear(&line.hello).map_err(|_| "it ended at once")?;
+        Ok(Village {
             life,
             news,
             scope,

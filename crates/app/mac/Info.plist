@@ -18,8 +18,9 @@
 	<string>@VERSION@</string>
 	<key>CFBundleVersion</key>
 	<string>@VERSION@</string>
-	<key>WildshardBuild</key>
-	<string>@BUILD@</string>
+	<!-- "About Wildshard" shows this line. -->
+	<key>NSHumanReadableCopyright</key>
+	<string>Build @BUILD@</string>
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleDevelopmentRegion</key>

@@ -121,8 +121,9 @@ fn stages(web: u32) -> ShaderStages {
     ShaderStages::from_bits_truncate(bits)
 }
 
-const FORMATS: [(&str, TextureFormat); 14] = [
+const FORMATS: [(&str, TextureFormat); 15] = [
     ("r8unorm", TextureFormat::R8Unorm),
+    ("rg8unorm", TextureFormat::Rg8Unorm),
     ("rgba8unorm", TextureFormat::Rgba8Unorm),
     ("rgba8unorm-srgb", TextureFormat::Rgba8UnormSrgb),
     ("bgra8unorm", TextureFormat::Bgra8Unorm),
@@ -2095,5 +2096,34 @@ mod dark_tests {
         // Another wind takes over before it was light.
         d.turn(true, at(2175));
         assert!(near(d.level(at(2175)), 0.5) && near(d.level(at(2205)), 0.75));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A new one in the engine would otherwise end the drawing thread, and only where it is first used.
+    #[test]
+    fn every_format_that_the_engine_names_is_known() {
+        let mut found = 0;
+        for f in std::fs::read_dir("../gpu/src").unwrap() {
+            let Ok(text) = std::fs::read_to_string(f.unwrap().path()) else {
+                continue; // a folder
+            };
+            for word in text.split('"') {
+                let bits = ["rgba", "bgra", "rg", "r", "depth"]
+                    .iter()
+                    .find_map(|c| word.strip_prefix(c));
+                let is_one = bits.is_some_and(|b| b.starts_with(|c: char| c.is_ascii_digit()))
+                    && word.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+                    && !word.ends_with("-renderable");
+                if is_one {
+                    found += 1;
+                    assert!(FORMATS.iter().any(|f| f.0 == word), "{word}");
+                }
+            }
+        }
+        assert!(found > 5, "{found}");
     }
 }

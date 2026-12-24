@@ -45,11 +45,12 @@ sort!(OffscreenCanvasRenderingContext2d: Object, |v| v.as_host::<Paper>().is_som
 fn colour(s: &str) -> Option<[f64; 3]> {
     let s = s.strip_prefix('#')?;
     let (n, most) = match s.len() {
-        3 => (1, 15.0),
+        3 => (1usize, 15.0),
         6 => (2, 255.0),
         _ => return None,
     };
-    let one = |i| Some(f64::from(u8::from_str_radix(s.get(i * n..(i + 1) * n)?, 16).ok()?) / most);
+    let one =
+        |i: usize| Some(f64::from(u8::from_str_radix(s.get(i * n..(i + 1) * n)?, 16).ok()?) / most);
     Some([one(0)?, one(1)?, one(2)?])
 }
 /// The size in `600 42px system-ui`.
@@ -407,7 +408,9 @@ mod tests {
         let c: OffscreenCanvasRenderingContext2d = JsValue::host(Paper::new(64, 64)).into();
         c.set_fill_style_str("#ff0033");
         c.begin_path();
-        [(8.0, 4.0), (24.0, 4.0), (24.0, 14.0), (8.0, 14.0)].map(|(x, y)| c.line_to(x, y));
+        for (x, y) in [(8.0, 4.0), (24.0, 4.0), (24.0, 14.0), (8.0, 14.0)] {
+            c.line_to(x, y);
+        }
         c.close_path();
         c.fill();
         let all = c.get_image_data(0, 0, 64, 64).unwrap().data().0;

@@ -691,7 +691,8 @@ impl Menu {
             self.shows_credits = !self.shows_credits;
         }
         if self.shows_credits {
-            for part in [CREDITS, OWN_CREDITS] {
+            let own = format!("Wildshard {}\n\n", crate::window::build());
+            for part in [&own, CREDITS, OWN_CREDITS] {
                 let t = Type(Face::Mono, 10.5, 0.0);
                 let g = look::laid(rows.ui.painter(), part, t, dim(), room.width());
                 let tall = g.size().y;
