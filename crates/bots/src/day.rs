@@ -19,7 +19,7 @@ const TURNS: u8 = 6;
 /// Seconds for which nobody tries again what couldn't be got to.
 const SHUNS: f64 = 900.0;
 /// Seconds that somebody waits for a lift or a ferry to come.
-const PATIENCE: f64 = 100.0;
+pub(crate) const PATIENCE: f64 = 100.0;
 /// All ways are to be known after so many seconds, or the bots come in without them.
 const LEARNS: u64 = 240;
 /// Bots have numbers below this.
