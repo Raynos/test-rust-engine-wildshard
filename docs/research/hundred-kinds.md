@@ -244,8 +244,40 @@ wrong by more than 1.7 / 5 / 20 pixels.
   kinds that comes within 30 minutes, with 100 after about 21. The cure counts what came by way of flying apart
   from what came twice for nothing. It is written, and no page uses it yet.
 - The design brings about 11 GB in 30 minutes at 100 kinds, 7.6 of them a second time.
-- Still missing: 100 kinds that are truly different files, memory over the whole flight, and any browser.
+- Still missing: memory over the whole flight, and any browser. What that takes stands in section 5.
 
 A corner of four zones also has to fit the card's tables: at most about 176 blocks of plants' maps and 18
 shaders for each zone fit whatever stands beside it. Nalati has 256 blocks, and fits because its neighbours
 need less. The program `tables` will refuse a world that doesn't fit.
+
+## 5. What the proof still needs
+
+**No new zones have to be cooked for flat memory.** 100 files that share nothing are there since 22
+December: twenty variants each of five made zones, 16 MB on the mean (`out/honest/kinds`, made by `vary`,
+world `kinds-100`). There are 1,000 of them in all.
+
+- **Ten zones prove nothing here, however different they are.** With ten kinds all of them stand in the 5 x 5
+  nearly all the time, so nothing is ever closed. A proof needs more kinds than can be open at once: 49
+  cells in the 7 x 7, and 96 open fronts on computers. So 100, and a flight that meets them all.
+- **For memory only the files must differ, not their build.** Variants of one zone have the same tree of
+  detail. That doesn't matter for what is held and let go, but it does for the order of loading.
+- **They are in the old form.** Each needs `cook renew` and new tables first. How long that takes for 100
+  isn't measured; time one of each source before the rest.
+- **It comes after the cure.** Today's page never lets go of a kind's facts, so it must fail: about 1.6 MB
+  more for each new kind of our size. Fly it before and after, or the proof shows nothing.
+- **Our zones are heavier,** 41.5 MB on the mean. The variants show that memory stays flat, not how high. The
+  height comes from our ten.
+
+What cooking would add is loading with other patterns. Eight made zones of eight lands are cooked, and with
+our ten that is 18 patterns. If that isn't enough, 24 more (seeds 9 to 32) will do, not 92. The eight took
+98 s of processor time each (48 to 219), on a busy Mac 31 to 291 s by the clock with four threads. So 24 take
+from half an hour to an hour and a half. `tools/zonegen/hundred.sh` in the branch `hundred-kinds` makes them
+in stages and goes on where it was after a stop. It was tried with stand-in programs only.
+
+**In the line after the recook, in this order:**
+
+1. Renew the 100 variants and make their tables. Four threads, no card.
+2. Replay 30 minutes over them, as they are and with the design. Four threads, no card.
+3. The page over `kinds-100`, before and after the cure for the facts: memory once a second for 30 minutes.
+   This needs the card, twice.
+4. Only if step 2 differs much from section 4: the 24 cooks.
