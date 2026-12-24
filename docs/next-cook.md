@@ -7,10 +7,11 @@
 After that nobody touches the cook's code or a zone's source until all ten zones are
 cooked and photographed. Trials run on numbers and in the cloud.
 
-**The hard stop.** The cook takes no pack whose source isn't on main. Whoever builds a pack
-stamps it with its commit, and the recook refuses a pack without a stamp, with another sum,
-with a commit that isn't on main, or if main has changed since in what the pack is made
-from. None of the ten packs that lie ready has one: all are built anew after the freeze.
+**The hard stop.** The cook takes no pack whose source isn't on main. Whoever builds a
+pack stamps it with its commit, and the recook refuses a pack without a stamp, with
+another sum, with a commit that isn't on main, or if main has changed since in what the
+pack is made from. None of the ten packs that lie ready has one: all are built anew after
+the freeze.
 
 A yes names its proof with three numbers: what was counted, in how many places, in how
 many of the ten zones. "Proven" is about the change itself. The pictures of the
@@ -382,13 +383,14 @@ barrow's first room and door still 0.6 m lower.
 in two places, and the water for swimming, which has a file of its own. This is by
 comparing the sources with the folder in which the pack was built.
 
-**Rebuilt in the cloud, Nalati:** with that one line put back, 5984069 gives the online pack
-to the byte: same hash, 0 of 2,383 arrays differ. One zone of ten. The state in main's folder
-differs in 1,046 arrays and has 795,841 triangles against 1,380,069.
+**Rebuilt in the cloud, Nalati:** with that one line put back, 5984069 gives the online
+pack to the byte: same hash, 0 of 2,383 arrays differ. One zone of ten. The state in
+main's folder differs in 1,046 arrays and has 795,841 triangles against 1,380,069.
 
 **Rebuilt in the cloud, Pine Hollow:** not proven yet. The room's pictures and models were
-missing there. All that doesn't need them agrees: the settings, lamps, movers, rides, all 27
-shaders, and every array of the mines once the coals are put back. It runs again with them.
+missing there. All that doesn't need them agrees: the settings, lamps, movers, rides, all
+27 shaders, and every array of the mines once the coals are put back. It runs again with
+them.
 
 ## 19. Sources that wait and were never cooked
 
@@ -397,51 +399,52 @@ cooked. Brasscap's needs floors marked `always`. Cratefall's wasn't built on its
 
 ## 20. Mossgate: three finds of the play test on 37
 
-All causes are worked out from the pack and the shaders. No cure has been seen in a picture
-yet, and the cloud trial is still to come.
+All causes are worked out from the pack and the shaders. No cure has been seen in a
+picture yet, and the cloud trial is still to come.
 
 **20a, white lines in the race before the mill wheel.** It isn't foam at an edge. The
-water's shader pushes its ripples by time times the speed at each point. Where the speed changes
-along the stream, the ripples are squeezed closer with every second the page runs. Between
-z 60 and 75 the speed grows by up to 5.5 m/s within a metre. After five minutes the finer
-pattern, 3.2 m wide at the start, repeats there every few millimetres. A fresh page looks
-right, so short tests miss it.
+water's shader pushes its ripples by time times the speed at each point. Where the speed
+changes along the stream, the ripples are squeezed closer with every second the page runs.
+Between z 60 and 75 the speed grows by up to 5.5 m/s within a metre. After five minutes
+the finer pattern, 3.2 m wide at the start, repeats there every few millimetres. A fresh
+page looks right, so short tests miss it.
 
 - **Cure:** all running water is pushed at one speed, and the pattern itself is stretched
   where the stream is faster, up to three times.
 - **Other zones:** see 20e and 20f. A first, quicker search had missed both.
 
-**20b, the second sheet.** The millpond's sheet goes on over the race, 0.18 to 0.42 m above
-it, on about 76 m2, x 117 to 126, z 51 to 62.5, and then ends in the air.
+**20b, the second sheet.** The millpond's sheet goes on over the race, 0.18 to 0.42 m
+above it, on about 76 m2, x 117 to 126, z 51 to 62.5, and then ends in the air.
 
 - **Cure:** the pond ends just under the stream's surface.
 
 **20c, green points on the rock by the road.** The ground's shader chooses rock or turf by
-the normals at the corners. A corner at the foot of a wall has the flat land in its normal, so
-the grass runs up the triangle in a point. It is all over the zone, on edges of 3.7 m on
-average. On ground steeper than 53 degrees 4,016 of 168,996 m2 are green.
+the normals at the corners. A corner at the foot of a wall has the flat land in its
+normal, so the grass runs up the triangle in a point. It is all over the zone, on edges of
+3.7 m on average. On ground steeper than 53 degrees 4,016 of 168,996 m2 are green.
 
-- **Cure:** on steep triangles the triangle's own slope counts. By the same count 89 m2 stay
-  green. The rock's shading on walls changes a little with it, which needs a picture.
+- **Cure:** on steep triangles the triangle's own slope counts. By the same count 89 m2
+  stay green. The rock's shading on walls changes a little with it, which needs a picture.
 
-**20e and 20f, the same fault as 20a in other zones.** Every use of time in the shaders of all
-ten zones, and in the engine's own, was read: water, foam, lava, mist, smoke, flames, wind,
-cloth and clouds. Where time is multiplied by a number that comes with the shape, the packs
-were asked whether that number differs inside a triangle. Flames, puffs, winds, bushes and
-falling water carry one number per triangle, so they are sound. Three zones have the fault:
-Mossgate, Brasscap and Pine Hollow. The other seven don't.
+**20e and 20f, the same fault as 20a in other zones.** Every use of time in the shaders of
+all ten zones, and in the engine's own, was read: water, foam, lava, mist, smoke, flames,
+wind, cloth and clouds. Where time is multiplied by a number that comes with the shape,
+the packs were asked whether that number differs inside a triangle. Flames, puffs, winds,
+bushes and falling water carry one number per triangle, so they are sound. Three zones
+have the fault: Mossgate, Brasscap and Pine Hollow. The other seven don't.
 
 | Zone | Where | Water squeezed to under half |
 | --- | --- | --- |
-| Brasscap | the river's bends | 91% of its ripples after 10 min, 0% after 10 s |
+| Brasscap | the river's bends | 0% after 10 s, 91% after 10 min |
 | Pine Hollow | bands across the river | 5.1% after 10 s, 6.4% after 10 min |
 
-- **Brasscap:** the ripples are pushed along each corner's own way. After ten minutes half of
-  the river is squeezed 8.6 times or more. **Cure:** the pattern lies on metres along and
-  across the river, which the room already counts. It costs nothing.
+- **Brasscap:** the ripples are pushed along each corner's own way. After ten minutes half
+  of the river is squeezed 8.6 times or more. **Cure:** the pattern lies on metres along
+  and across the river, which the room already counts. It costs nothing.
 - **Pine Hollow:** the river runs one way in each stretch, so the fault sits where two
-  stretches meet, and at the foot of the waterfall. **Cure:** there two patterns take turns,
-  4 s each. It costs more work for the card on those bands only; how much is being measured.
+  stretches meet, and at the foot of the waterfall. **Cure:** there two patterns take
+  turns, 4 s each. It costs more work for the card on those bands only; how much is being
+  measured.
 - **Why no picture showed it:** still pictures always stand at second 100. a25825e (branch
   `clock`) lets the test page set another second, so a pair at 10 s and at 10 min needs no
   waiting. It changes the page, so it waits for a word from the lead.
