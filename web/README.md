@@ -164,6 +164,12 @@ that file nothing gets darker; one of another version of the zone is refused. It
 `world.winds`, which goes online. The page asks for it when somebody first walks or takes noclip off (`winds.rs`).
 Without that file nothing carries anybody. `crates/physics/src/wind.rs` says what the lines mean.
 
+**Loose things.** `name.loose` beside a zone names the crates and barrels that can be pushed over. `wshard loose
+<zone>` writes it without a cook, from the shapes that the zone calls loose. `tables` looks up which copies in the
+zone's file draw them and puts all of it into the same `world.winds`; it stops if one isn't drawn there, so the list
+and the zone file have to be of the same build. `crates/physics/src/tumble.rs` moves them, and `pushed.rs` writes
+their places into the pages of copies on the card. They stand at home again once nobody is within 120 m.
+
 **Which zones open when.** Given a world file too, named last, the same program writes `name.kinds`
 beside `name.wsworld`: under 1 KB for each kind, with what the page has to know of it before its file is
 open (`brief.rs`). With that only the kinds in the 5 x 5 cells round the start open at the start. In flight

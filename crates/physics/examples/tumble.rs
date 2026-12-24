@@ -68,7 +68,7 @@ fn main() {
     let me = Body::capsule(0.3, TALL);
     let only = args.get(2).zip(args.get(3)).map(|(a, b)| (a.parse().expect("a thing"), b.parse().expect("a side")));
     let (mut trips, mut wrong, mut moved) = (0, 0, 0);
-    let (mut slowest, mut sum, mut frames) = (0.0f64, 0.0f64, 0u32);
+    let mut took = Vec::new();
     for thing in 0..loose.len() {
         let home = loose.place(thing);
         for side in 0..8 {
@@ -88,7 +88,9 @@ fn main() {
             trips += 1;
             let mut who = Walker::new(feet + Vec3::Y * EYES, Vec3::ZERO);
             let mut tumble = Tumble::new();
-            let (mut fastest, mut last, mut rested) = (0.0f32, Vec::<Shown>::new(), None);
+            let tops: Vec<_> = (0..loose.len()).map(|i| w.below(loose.place(i) + Vec3::Y * 0.3)).collect();
+            let (mut fastest, mut last, mut rested) = (0.0f32, Vec::<Shown>::new(), 0);
+            let mut stood = Vec::new();
             for i in 0..720 {
                 let way = if i < 120 { -out } else { Vec3::ZERO };
                 w.fetch(who.feet());
@@ -96,7 +98,7 @@ fn main() {
                 let from = Instant::now();
                 tumble.step(&mut w.touch, &w.near, Some(Pusher::new(who.feet(), way * 4.0, &me)), None, DT);
                 let ms = from.elapsed().as_secs_f64() * 1e3;
-                (slowest, sum, frames) = (slowest.max(ms), sum + ms, frames + 1);
+                took.push(ms);
                 let now: Vec<Shown> = tumble.all_shown(&w.touch).collect();
                 for s in &now {
                     if let Some(b) = last.iter().find(|b| b.thing == s.thing) {
@@ -108,10 +110,9 @@ fn main() {
                     let at: Vec<_> = last.iter().map(|s| (s.thing, s.at, s.turn * Vec3::Y)).collect();
                     println!("{t}/{d} {i} {ms:.2} ms, feet {:.2}, {:?} {at:.2?}", who.feet(), tumble.counts());
                 }
-                if tumble.counts()[1] > 0 {
-                    rested = None;
-                } else if rested.is_none() {
-                    rested = Some(i as f32 * DT);
+                let same = |s: &Shown| stood.iter().any(|b: &Shown| b.thing == s.thing && b.at.distance(s.at) < 0.003);
+                if last.len() != stood.len() || !last.iter().all(same) {
+                    (stood, rested) = (last.clone(), i);
                 }
             }
             let mut faults = Vec::new();
@@ -119,7 +120,7 @@ fn main() {
             if fastest > 9.0 && !falls {
                 faults.push(format!("{fastest:.1} m/s"));
             }
-            if rested.is_none() && !falls {
+            if rested > 600 && !falls {
                 faults.push("no rest".into());
             }
             let stuck = w.touch.out_of(&w.near, &me, who.feet() + Vec3::Y * 0.95).length();
@@ -136,9 +137,8 @@ fn main() {
                     faults.push(format!("{} went through the ground", s.thing));
                 }
                 let others = last.iter().any(|o| o.at.distance(from) < 1.3);
-                if gone > 1.3 && !others && w.below(from + Vec3::Y * 0.3).is_some_and(|y| y > from.y + 0.3) {
-                    let y = w.below(from + Vec3::Y * 0.3).unwrap_or(0.0) - from.y;
-                    faults.push(format!("{} is still solid at home, {y:.2} m up", s.thing));
+                if gone > 1.3 && !others && w.below(from + Vec3::Y * 0.3).zip(tops[s.thing]).is_some_and(|(y, top)| (0.3..1.1).contains(&(top - from.y)) && (y - top).abs() < 0.02) {
+                    faults.push(format!("{} is still solid at home", s.thing));
                 }
             }
             if only.is_some() {
@@ -162,5 +162,9 @@ fn main() {
         }
     }
     println!("{} things, {trips} trips, {moved} moved, {wrong} wrong", loose.len());
-    println!("a step: {:.3} ms in the mean, {slowest:.2} ms at most", sum / f64::from(frames.max(1)));
+    took.push(0.0);
+    took.sort_by(f64::total_cmp);
+    let part = |p: f64| took[((took.len() - 1) as f64 * p) as usize];
+    let mean = took.iter().sum::<f64>() / took.len() as f64;
+    println!("a frame: {mean:.3} ms in the mean, {:.2} at p99, {:.2} at p99.9, {:.2} at most", part(0.99), part(0.999), part(1.0));
 }

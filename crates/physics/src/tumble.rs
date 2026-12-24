@@ -33,12 +33,19 @@ const PUSHES: [f32; 2] = [420.0, 4_000.0];
 const REACHES: f32 = 0.06;
 /// Somebody pushes a thing at this part of the pace they mean to go.
 const PACE: f32 = 0.6;
+/// And never faster than somebody who goes at so many metres a second.
+const PACE_AT_MOST: f32 = 12.0;
 /// What is inside somebody leaves them at so many metres a second for each metre, and at most so fast.
 const LEAVES: f32 = 10.0;
 const LEAVES_AT_MOST: f32 = 1.5;
 /// A thing that hardly moves any more is slowed down, or a barrel would sway on its rim for ever.
 const SWAYS: [f32; 2] = [0.6, 2.5];
-const DAMPS: [f32; 2] = [0.4, 5.0];
+const SLOWS: f32 = 0.1;
+const DAMPS: [f32; 2] = [1.0, 5.0];
+/// What stays within so many metres, and within this cosine of half a turn, for so many seconds, is held still: it
+/// leans on something and trembles.
+const TREMBLES: [f32; 3] = [0.05, 0.99, 2.0];
+const HOLDS: f32 = 40.0;
 /// The height of the hands, as a part of a thing's own: a crate slides, and a barrel tips.
 const HANDS: [f32; 2] = [0.45, 0.8];
 /// Nobody within so many metres of where it is and where it was: it goes home unseen.
@@ -325,6 +332,8 @@ struct Live {
     ground: Option<ColliderHandle>,
     round: Vec3,
     seen: u32,
+    /// Where it was when it last got somewhere else, and the steps since then.
+    stood: (Vec3, Quat, u32),
 }
 
 /// The loose things that somebody has come close to.
@@ -540,7 +549,7 @@ impl Tumble {
             let bit = Group::from_bits_retain(1 << free);
             let body = RigidBodyBuilder::dynamic()
                 .pose(b.pose())
-                .linear_damping(0.1)
+                .linear_damping(SLOWS)
                 .angular_damping(DAMPS[0])
                 .sleeping(true);
             let body = self.world.insert_body(body);
@@ -562,6 +571,7 @@ impl Tumble {
                 ground: None,
                 round: Vec3::INFINITY,
                 seen: 0,
+                stood: (b.at, b.turn, 0),
             });
             for j in 0..loose.len() {
                 let q = loose.things[j].at;
@@ -618,13 +628,19 @@ impl Tumble {
                 return false;
             }
         }
-        for l in self.live.iter().flatten() {
+        for l in self.live.iter_mut().flatten() {
             let b = &self.world.bodies[l.body];
+            let (at, turn) = (g(b.translation()), Quat::from_array(b.rotation().to_array()));
+            let far = at.distance(l.stood.0) > TREMBLES[0] || turn.dot(l.stood.1).abs() < TREMBLES[1];
+            l.stood = if far { (at, turn, 0) } else { (l.stood.0, l.stood.1, l.stood.2 + 1) };
+            let trembles = l.stood.2 as f32 * STEP > TREMBLES[2];
             let sways = b.linvel().length() < SWAYS[0] && b.angvel().length() < SWAYS[1];
-            let damps = DAMPS[sways as usize];
+            let damps = if trembles { HOLDS } else { DAMPS[sways as usize] };
             // Whoever takes a body to change it wakes it.
             if !b.is_sleeping() && b.angular_damping() != damps {
-                self.world.bodies[l.body].set_angular_damping(damps);
+                let b = &mut self.world.bodies[l.body];
+                b.set_angular_damping(damps);
+                b.set_linear_damping(if trembles { HOLDS } else { SLOWS });
             }
         }
         if let Some(w) = water {
@@ -713,7 +729,7 @@ impl Tumble {
             let mut at = g(hit.point2);
             at.y = hands.clamp(w.feet.y + 0.1, w.feet.y + 1.4);
             let b = &mut self.world.bodies[l.body];
-            let slow = going.length() * PACE - g(b.velocity_at_point(v(at))).dot(way);
+            let slow = going.length().min(PACE_AT_MOST) * PACE - g(b.velocity_at_point(v(at))).dot(way);
             if slow > 0.0 {
                 let most = (b.mass() * slow * 0.5).min(w.force * STEP);
                 b.apply_impulse_at_point(v(way * most), v(at), true);
@@ -748,8 +764,27 @@ impl Tumble {
         let close = pages.close(&one, &line);
         self.corners.clear();
         let (live, zone, corners) = (&self.live, self.zone, &mut self.corners);
+        // Things that stand at home are simple here too: what is drawn of one has a thousand triangles.
+        let mut homes = [None; MOST];
+        let loose = pages.things.zones.iter().find(|z| z.0 == zone).map(|z| &z.1);
+        let all = loose.iter().flat_map(|l| (0..l.len()).map(move |i| (i, l)));
+        let is_close = |b: &Block| (b.at - at).abs().cmplt(b.wide() + wide).all();
+        let is_away = |i: usize| pages.things.away.iter().any(|a| a.zone == zone && a.thing == i);
+        let close_by = all.filter(|(i, l)| l.things[*i].at.distance_squared(at) < 36.0 && !is_away(*i));
+        let close_by = close_by.map(|(i, l)| l.block(i)).filter(is_close);
+        for (to, b) in homes.iter_mut().zip(close_by) {
+            b.triangles(&mut |t| corners.extend(t.map(v)));
+            *to = Some(b);
+        }
+        let is_home = |t: &[Vec3; 3]| {
+            homes.iter().map_while(|b| b.as_ref()).any(|b| t.iter().all(|p| b.has(*p, 0.03)))
+        };
         pages.still(&one, &close, &line, &mut |([a, b, c], double, _), _| {
-            let [a, b, c] = [a, b, c].map(|p| v(p - near.at));
+            let own = [a, b, c].map(|p| p - near.at);
+            if is_home(&own) {
+                return;
+            }
+            let [a, b, c] = own.map(v);
             if a.min(b).min(c).cmpgt(v(at + wide)).any() || a.max(b).max(c).cmplt(v(at - wide)).any() {
                 return;
             }
