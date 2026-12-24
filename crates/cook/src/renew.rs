@@ -1076,12 +1076,15 @@ fn keep_lamps(src: &Source<'_>, o: &Old<'_>, c: &mut Cluster, points: &[Point], 
         seed as f32 / u32::MAX as f32 * 2.0 - 1.0
     };
     let mut around = (Vec3::from(o.c.center), o.c.radius);
-    for i in 0..5000 {
-        if best.0 <= 0.5 {
+    for i in 0..60_000 {
+        // What is too far off after that would be refused, so then balls count too that are up to twice as wide.
+        let far = i >= 5000;
+        if best.0 <= if far { LAMPS_OFF * 0.75 } else { 0.5 } {
             break;
         }
-        let step = around.1 * [0.15, 0.05, 0.015][i % 3];
-        let (at, wide) = (around.0 + Vec3::new(dice(), dice(), dice()) * step, o.c.radius * (1.05 + dice() * 0.2));
+        let step = around.1 * [0.15, 0.05, 0.015][i % 3] * if far { 3.0 } else { 1.0 };
+        let wide = o.c.radius * if far { 1.4 + dice() * 0.6 } else { 1.05 + dice() * 0.2 };
+        let at = around.0 + Vec3::new(dice(), dice(), dice()) * step;
         if c.enclose_round(points, ends.clone(), Some([at.x as f64, at.y as f64, at.z as f64, wide as f64])).is_some() {
             let off = src.lamps_off(o, c.ball_with(points));
             if off < best.0 {
