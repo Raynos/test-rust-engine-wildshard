@@ -2,9 +2,11 @@
 
 use glam::Vec3;
 use hero::Ride;
+use net::Stance;
 
 use crate::camera::WorldPos;
 use crate::params::Choice;
+use crate::steeds::Steed;
 
 /// So many are drawn at the most.
 pub const MOST: usize = 200;
@@ -17,15 +19,20 @@ pub struct Other {
     /// Whom they want to be; who that is in this place is found out here, as for oneself. Never `Nobody`: they
     /// are left out.
     pub choice: Choice,
-    /// The soles of the feet, also on a board.
+    /// The soles of the feet, also on a board; on a steed, the ground below its hooves. What carries them is
+    /// counted in: they are where this page has that lift.
     pub at: WorldPos,
-    /// Metres a second, y up. Steps, jumps and falls follow from it, and from `on_ground`.
+    /// Metres a second, y up, by themselves: on a lift, by what it is without the lift's own. Steps, jumps and falls follow from it, and from `on_ground`.
     pub velocity: Vec3,
-    /// Where the body looks: 0 is +Z, and a quarter turn is +X.
+    /// Where the body looks: 0 is +Z, and a quarter turn is +X. Whoever climbs looks at the wall.
     pub yaw: f32,
     /// On a board: it hovers over something.
     pub on_ground: bool,
-    /// On a board. `face` may be straight up everywhere.
+    /// What the body does, as far as that isn't in the rest. How steeply a diver lies follows from `velocity`.
+    pub stance: Stance,
+    /// Whom they sit on. Then `ride` tells how that goes, and there is no board.
+    pub steed: Option<&'static Steed>,
+    /// On a board, or on `steed`. `face` may be straight up everywhere.
     pub ride: Option<Ride>,
     /// How much of them is there, 0 to 1: they fade when they come, when they go, and to be somewhere else at once.
     pub shows: f32,

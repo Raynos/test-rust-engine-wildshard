@@ -6,12 +6,15 @@
 use glam::{Quat, Vec3};
 use gpu::crowd::{ASKED, Crowd, Share, Stands};
 use gpu::hero::{Part, SEATS};
-use hero::{Hero, Library, Motion, Player, Steps, Walker};
+use hero::{Climb, Hero, Library, Motion, Player, Ride, Saddle, Steps, Walker};
+use net::Stance;
 
 use crate::camera::WorldPos;
 use crate::change::{Place, Worn};
 use crate::others::{MOST, Other};
 use crate::params::Choice;
+use crate::steeds::{KINDS, Steed};
+use crate::under::Under;
 use crate::who::Who;
 
 /// Bodies like one's own, the lighter ones that come in three levels, and none.
@@ -19,6 +22,8 @@ const NEAR: usize = 0;
 const GONE: usize = 4;
 /// Metres up to which each of the first three is wanted, as one sees with the usual lens.
 const OUT: [f32; 3] = [15.0, 32.0, 75.0];
+/// The same for whoever rides a mount, as long as there is room: farther off they still have no lighter body.
+const RIDERS: f32 = 250.0;
 /// So many of each at the most, nearest first. The rest have the lightest.
 const ROOM: [usize; 3] = [3, 12, 56];
 /// Whoever has a level keeps it a little longer: metres as a part more, and places in the order.
@@ -90,11 +95,53 @@ struct One {
     pixels: f32,
 }
 
+/// The mount of one of the nearest.
+pub struct Mounted<'a> {
+    /// Among all kinds of them.
+    pub kind: usize,
+    pub at: WorldPos,
+    pub yaw: f32,
+    pub tilt: Quat,
+    pub shows: f32,
+    pub player: &'a Player,
+}
+
 /// One of the places for the nearest.
 #[derive(Clone, Debug, Default)]
 struct Spot {
     taken: bool,
     players: [Option<Player>; SEATS],
+    /// What they ride, or got off a moment ago.
+    steed: Option<&'static Steed>,
+    under: Under,
+}
+impl Spot {
+    /// Goes on with the mount under them. `steeds`: the bodies that are here, by kind. Returns its saddle.
+    fn mount(
+        &mut self,
+        o: &Other,
+        steeds: &[Option<&Hero>; KINDS],
+        motion: Motion,
+        dt: f32,
+    ) -> Option<Saddle> {
+        let same = |a: &'static Steed, b: &'static Steed| std::ptr::eq(a, b);
+        if let Some(steed) = o.steed
+            && !self.steed.is_some_and(|s| same(s, steed))
+        {
+            (self.steed, self.under) = (Some(steed), Under::default());
+        }
+        let hero = steeds[self.steed?.number()];
+        // Whoever knows nothing of how it goes still says which way it looks.
+        let still = Ride {
+            yaw: o.yaw,
+            bank: 0.0,
+            speed: 0.0,
+            low: 0.0,
+            face: Vec3::Y,
+        };
+        let rides = (o.steed).map(|_| (o.ride.unwrap_or(still), o.at));
+        self.under.go(hero, rides, motion, dt)
+    }
 }
 
 #[derive(Debug)]
@@ -131,7 +178,7 @@ fn own_time(id: u32) -> [f32; 2] {
 }
 
 /// The level for somebody so far away, with so many nearer than them.
-fn level_for(now: usize, off: f32, pixels: f32, rank: usize) -> usize {
+fn level_for(now: usize, off: f32, pixels: f32, rank: usize, rides: bool) -> usize {
     if pixels < PIXELS * if now == GONE { STAYS } else { 1.0 } {
         return GONE;
     }
@@ -140,7 +187,8 @@ fn level_for(now: usize, off: f32, pixels: f32, rank: usize) -> usize {
         .find(|&l| {
             let stays = now <= l;
             most += ROOM[l];
-            off < OUT[l] * if stays { STAYS } else { 1.0 }
+            let out = if rides && l == NEAR { RIDERS } else { OUT[l] };
+            off < out * if stays { STAYS } else { 1.0 }
                 && rank < most + if stays { STAYS_BY } else { 0 }
         })
         .unwrap_or(OUT.len())
@@ -181,13 +229,14 @@ impl Others {
         self.all.is_empty()
     }
 
-    /// Goes on for `dt` seconds and fills the crowds. `takes`: seconds in which one body turns into another.
+    /// Goes on for `dt` seconds and fills the crowds. `steeds`: the mounts that are here, by kind. `takes`: seconds in which one body turns into another.
     #[allow(clippy::too_many_arguments)]
     pub fn go(
         &mut self,
         others: &[Other],
         sight: Sight,
         kinds: &mut [Option<Kind>; SEATS],
+        steeds: &[Option<&Hero>; KINDS],
         hero_of: impl Fn([i32; 2]) -> Option<Who>,
         space_of: impl Fn([i32; 2]) -> u32,
         dt: f32,
@@ -213,7 +262,7 @@ impl Others {
             one.wear(&o, kinds, &hero_of, dt, takes);
             let Some(worn) = one.worn else { continue };
             one.grow(rank, near, dt);
-            one.step(&o, kinds, near, dt);
+            one.step(&o, kinds, steeds, near, dt);
             // Out of the picture nobody is drawn, but they go on.
             let from_camera = o.at.from(sight.eye);
             let along = from_camera.dot(ahead);
@@ -295,6 +344,11 @@ impl Others {
                     continue;
                 };
                 let rides = w.steps.rides();
+                // Their shadow is in their mount's.
+                let part = Part {
+                    shade: part.shade * (1.0 - self.near[place].under.shows),
+                    ..part
+                };
                 each(
                     place,
                     k,
@@ -309,6 +363,30 @@ impl Others {
                         rides,
                     },
                 );
+            }
+        }
+    }
+
+    /// What those ride: their place, and where it stands.
+    pub fn mounts(&self, mut each: impl FnMut(usize, Mounted)) {
+        for one in &self.all {
+            let (Some(o), Some(place)) = (one.now, one.near) else {
+                continue;
+            };
+            let Spot { steed, under, .. } = &self.near[place];
+            let share = one.shares().iter().find(|s| s.0 == NEAR).map(|s| s.1.to);
+            if let (Some(share), Some(steed)) = (share, steed)
+                && let (Some(player), Some((at, yaw))) = (&under.player, under.stands)
+            {
+                let mounted = Mounted {
+                    kind: steed.number(),
+                    at,
+                    yaw,
+                    tilt: under.tilt,
+                    shows: share * under.shows * o.shows.clamp(0.0, 1.0),
+                    player,
+                };
+                each(place, mounted);
             }
         }
     }
@@ -443,7 +521,8 @@ impl One {
             return;
         }
         let first = self.walkers.iter().all(Option::is_none);
-        let mut to = level_for(self.level, self.off, self.pixels, rank);
+        let rides = self.now.is_some_and(|o| o.steed.is_some());
+        let mut to = level_for(self.level, self.off, self.pixels, rank, rides);
         if to == self.level {
             return;
         }
@@ -469,17 +548,28 @@ impl One {
         &mut self,
         o: &Other,
         kinds: &[Option<Kind>; SEATS],
+        steeds: &[Option<&Hero>; KINDS],
         near: &mut [Spot; PLACES],
         dt: f32,
     ) {
         let Some(worn) = self.worn else { return };
-        let motion = Motion {
+        let mut motion = Motion {
             velocity: o.velocity,
             on_ground: o.on_ground,
-            ride: o.ride,
             ..Default::default()
         };
         let mut spot = self.near.map(|place| &mut near[place]);
+        let saddle = (spot.as_mut()).and_then(|spot| spot.mount(o, steeds, motion, dt));
+        match o.stance {
+            Stance::Plain => {}
+            Stance::Again => motion.again = true,
+            Stance::Glides => motion.glides = true,
+            Stance::Climbs => motion.climb = Some(Climb { yaw: o.yaw }),
+            Stance::Swims => motion.swims = Some(false),
+            Stance::Dives => motion.swims = Some(true),
+        }
+        // Until their mount is here they are on foot.
+        (motion.sits, motion.ride) = (saddle, o.ride.filter(|_| o.steed.is_none()));
         for (k, kind) in kinds.iter().enumerate() {
             let Some(kind) = kind.as_ref().filter(|kind| worn.part(kind.who).is_some()) else {
                 self.walkers[k] = None;
@@ -537,6 +627,8 @@ mod tests {
             velocity: Vec3::ZERO,
             yaw: 0.0,
             on_ground: true,
+            stance: Default::default(),
+            steed: None,
             ride: None,
             shows: 1.0,
         }
@@ -572,8 +664,16 @@ mod tests {
                 };
                 let east = |cell: [i32; 2]| (cell == [1, 0]).then_some(Who::ROOK);
                 let kinds = &mut [kind(Who::SPIRIT, a), kind(Who::ROOK, b), None];
-                self.people
-                    .go(others, sight(), kinds, east, |_| 0, DT, TAKES);
+                self.people.go(
+                    others,
+                    sight(),
+                    kinds,
+                    &[None; KINDS],
+                    east,
+                    |_| 0,
+                    DT,
+                    TAKES,
+                );
             }
         }
         /// How many bodies are drawn in each level, the nearest first.
@@ -700,7 +800,8 @@ mod tests {
                 };
                 let east = |cell: [i32; 2]| (cell == [1, 0]).then_some(Who::ROOK);
                 let kinds = &mut [kind(Who::SPIRIT, a), kind(Who::ROOK, b), None];
-                t.people.go(&[at(x)], s, kinds, east, |_| 0, DT, TAKES);
+                t.people
+                    .go(&[at(x)], s, kinds, &[None; KINDS], east, |_| 0, DT, TAKES);
             }
             bodies(&t)
         };
@@ -728,7 +829,16 @@ mod tests {
                     crowd,
                 };
                 let kinds = &mut [Some(kind(Who::SPIRIT, a)), Some(kind(who, b)), None];
-                (t.people).go(&[one], sight(), kinds, |_| None, |_| 0, DT, TAKES);
+                (t.people).go(
+                    &[one],
+                    sight(),
+                    kinds,
+                    &[None; KINDS],
+                    |_| None,
+                    |_| 0,
+                    DT,
+                    TAKES,
+                );
             }
             [0, 1].map(|k| t.crowds[k].rows().len())
         };
@@ -757,6 +867,97 @@ mod tests {
         one.shows = 0.1;
         t.go(&[one], 1);
         assert_eq!(t.levels(), [0, 1, 0, 0]);
+    }
+
+    /// What speed alone doesn't tell is told: somebody at an edge reaches up instead of falling, and a diver lies in
+    /// the water.
+    #[test]
+    fn what_a_body_does_is_seen_from_afar() {
+        let seen = |stance| {
+            let mut t = Two::new();
+            let one = Other {
+                on_ground: false,
+                velocity: Vec3::new(0.0, -2.0, 3.0),
+                stance,
+                ..person(1, Vec3::new(0.0, 0.0, -30.0))
+            };
+            t.go(&[one], 60);
+            let body = t.people.all[0].walkers.iter().flatten().next().unwrap();
+            (body.mix().list()[0].which, body.turn())
+        };
+        let (falls, upright) = seen(Stance::Plain);
+        assert_ne!(seen(Stance::Climbs).0, falls);
+        let lies = seen(Stance::Dives).1.angle_between(upright);
+        assert!(lies > 0.3, "{lies}");
+    }
+
+    /// The mounts aren't in the repository. `wshard hero horse` makes one.
+    #[test]
+    fn whoever_rides_sits_on_their_mount_and_it_goes_when_they_get_off() {
+        let at = concat!(env!("CARGO_MANIFEST_DIR"), "/../../out/heroes/horse.wshero");
+        let horse = std::fs::read(at)
+            .ok()
+            .map(|file| Hero::read(&file).unwrap());
+        if horse.is_none() {
+            println!("no horse here, so nobody sits on one");
+        }
+        let horse = horse.as_ref();
+        // How much of a mount is there and how fast it goes, and whether anybody sits, after so many frames.
+        let mut t = Two::new();
+        let mut after = |other: Other, steeds: &[Option<&Hero>; KINDS], frames: usize| {
+            for _ in 0..frames {
+                let [a, b] = &mut t.crowds;
+                let kind = |who, crowd| Kind {
+                    who,
+                    hero: &t.hero,
+                    library: &t.library,
+                    crowd,
+                };
+                let kinds = &mut [Some(kind(Who::SPIRIT, a)), Some(kind(Who::ROOK, b)), None];
+                (t.people).go(&[other], sight(), kinds, steeds, |_| None, |_| 0, DT, TAKES);
+            }
+            let (mut mount, mut sits) = (None, false);
+            t.people
+                .mounts(|_, m| mount = Some((m.kind, m.shows, m.at)));
+            for w in t.people.all[0].walkers.iter().flatten() {
+                sits |= w.steps.sits();
+            }
+            (mount, sits)
+        };
+        let ride = Ride {
+            yaw: 0.5,
+            bank: 0.0,
+            speed: 0.6,
+            low: 0.0,
+            face: Vec3::Y,
+        };
+        let rider = Other {
+            velocity: Vec3::new(4.0, 0.0, 7.0),
+            yaw: 0.5,
+            ride: Some(ride),
+            steed: Steed::numbered(0),
+            ..person(1, Vec3::new(0.0, 0.0, -40.0))
+        };
+        let mut steeds = [None; KINDS];
+        assert_eq!(
+            after(rider, &steeds, 30),
+            (None, false),
+            "it isn't here yet"
+        );
+        steeds[0] = horse;
+        let there = horse.map(|_| (0, 1.0, rider.at));
+        assert_eq!(after(rider, &steeds, 60), (there, horse.is_some()));
+        let gone = Other {
+            ride: None,
+            steed: None,
+            ..person(1, Vec3::new(1.0, 0.0, -40.0))
+        };
+        let (mount, sits) = after(gone, &steeds, 10);
+        assert!(!sits);
+        // It fades where they got off.
+        let fades = mount.is_some_and(|m| m.2 == rider.at && (0.2..0.8).contains(&m.1));
+        assert_eq!(fades, horse.is_some(), "{mount:?}");
+        assert_eq!(after(gone, &steeds, 30), (None, false));
     }
 
     #[test]

@@ -928,7 +928,8 @@ impl App {
                 let hit = solid.sweep(0.05, at.from(base), Vec3::NEG_Y * far)?;
                 Some(hit.part * far + 0.05)
             };
-            self.made_up.go(self.params.crowd, feet, dt, ground)
+            let many = (self.params.crowd, self.params.riders);
+            self.made_up.go(many, feet, dt, ground)
         } else {
             &[]
         };

@@ -867,14 +867,14 @@ mod card {
         /// Two passes of its own, after the lists of what is seen are written and before the world is drawn:
         /// what the zone says of the light there and of what is under the shadow, and the depth picture as the sun sees it.
         pub fn prepare(&self, encoder: &GpuCommandEncoder, pools: &Pools) {
-            self.prepare_with(encoder, pools, &[]);
+            self.prepare_with(encoder, pools, []);
         }
         /// Of a mount: `riders` stand on the same point, and lay one shadow with it.
-        pub fn prepare_with(
+        pub fn prepare_with<'a>(
             &self,
             encoder: &GpuCommandEncoder,
             pools: &Pools,
-            riders: &[Option<HeroPainter>],
+            riders: impl IntoIterator<Item = &'a HeroPainter>,
         ) {
             if !self.stands {
                 return;
@@ -910,7 +910,7 @@ mod card {
             pass.set_bind_group(0, Some(&pools.world));
             pass.set_bind_group(1, Some(&self.place));
             self.draw_with(&pass, &self.kind.sun, &[false, true]);
-            for rider in riders.iter().flatten().filter(|r| r.stands) {
+            for rider in riders.into_iter().filter(|r| r.stands) {
                 pass.set_bind_group(1, Some(&rider.place));
                 rider.draw_with(&pass, &rider.kind.sun, &[false]);
             }

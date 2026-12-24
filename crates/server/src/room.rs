@@ -1,5 +1,5 @@
 //! Everybody who has the page open, in one table that one thread owns. 20 times a second it hears what all
-//! have said, works out who sees whom, and passes each person's 16 bytes on to those who are near.
+//! have said, works out who sees whom, and passes each person's few bytes on to those who are near.
 //!
 //! All its memory is taken at the start and is the same for one person and for 1,024. Whoever reads too
 //! slowly misses what was old by then, and nobody waits for them.
@@ -8,7 +8,7 @@ use crate::check::{Check, Verdict};
 use crate::wire::{Gone, Wire};
 use net::say::Writer;
 use net::state::{OLDEST, Packed};
-use net::{Hello, Id, MOST_PEOPLE, MOST_SEEN, Mine, News, State, VERSION, Welcome};
+use net::{Answer, Ask, Hello, Id, MOST_PEOPLE, MOST_SEEN, Mine, News, State, VERSION, Welcome};
 use std::collections::VecDeque;
 
 /// Metres at which somebody comes into sight, and goes out of it again.
@@ -187,6 +187,14 @@ impl Slot {
             (self.sent, self.heard) = (now, now as u16);
             return hello.version == VERSION && answer.is_ok();
         }
+        if let Some(Ask { sent }) = Ask::read(said) {
+            // Behind something else it would come late, and be worth nothing.
+            return match wire.is_free() {
+                Ok(true) => say(wire, &Answer { time: now, sent }.write()).is_ok(),
+                Ok(false) => true,
+                Err(_) => false,
+            };
+        }
         let Some(mine) = Mine::read(said) else {
             return false;
         };
@@ -251,7 +259,7 @@ impl Room {
             wires: (0..MOST_PEOPLE).map(|_| None).collect(),
             slots: (0..MOST_PEOPLE).map(|_| Slot::empty()).collect(),
             free: (0..MOST_PEOPLE as u16).collect(),
-            packed: vec![[0; 16]; MOST_PEOPLE],
+            packed: vec![Packed::NONE; MOST_PEOPLE],
             first: [NOBODY; LISTS],
             next: vec![NOBODY; MOST_PEOPLE],
             around: Vec::with_capacity(MOST_PEOPLE),
@@ -545,7 +553,9 @@ mod tests {
                 state,
             };
             let mut l = self.end.0.lock().unwrap();
-            l.to_room.push_back(mine.write().to_vec());
+            let mut b = [0; Mine::MOST_BYTES];
+            let len = mine.write(&mut b);
+            l.to_room.push_back(b[..len].to_vec());
         }
         fn hear(&mut self, now: u32, near: [i32; 2]) {
             let came: Vec<_> = self.end.0.lock().unwrap().to_page.drain(..).collect();

@@ -136,6 +136,8 @@ pub struct Renderer {
     /// Everybody else, by the same seats: the nearest few, and all others in one. Empty until somebody is there.
     pub others: [Vec<HeroPainter>; SEATS],
     pub crowds: [Option<CrowdPainter>; SEATS],
+    /// What the nearest few ride: by kind, and for each of them in the order of `others`. Empty until somebody does.
+    pub steeds: Vec<Vec<HeroPainter>>,
     canvas: OffscreenCanvas,
     context: GpuCanvasContext,
     engine: Engine,
@@ -311,6 +313,7 @@ impl Renderer {
             ridden: false,
             others: Default::default(),
             crowds: Default::default(),
+            steeds: Vec::new(),
             canvas,
             context,
             engine,
@@ -686,8 +689,14 @@ impl Renderer {
             hero.prepare(&encoder, &self.pools);
         }
         if let Some(mount) = &self.mount {
-            let riders: &[_] = if self.ridden { &self.heroes } else { &[] };
+            let riders = self.heroes.iter().flatten().filter(|_| self.ridden);
             mount.prepare_with(&encoder, &self.pools, riders);
+        }
+        for kind in &self.steeds {
+            for (place, mount) in kind.iter().enumerate() {
+                let riders = self.others.iter().filter_map(|seat| seat.get(place));
+                mount.prepare_with(&encoder, &self.pools, riders);
+            }
         }
         for crowd in self.crowds.iter().flatten() {
             crowd.prepare(&encoder, &self.pools);
@@ -809,6 +818,7 @@ impl Renderer {
             // After everything solid. A picture of names has numbers for colours, so nobody is in it.
             let heroes = || {
                 let near = self.others.iter().flatten();
+                let near = near.chain(self.steeds.iter().flatten());
                 let all = self.heroes.iter().flatten().chain(near).chain(&self.mount);
                 all.filter(|_| !view.names)
             };
