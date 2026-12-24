@@ -338,6 +338,8 @@ mod native {
     struct Stay {
         /// After 1, 2, 3, 5 and 8 seconds.
         by: [Look; 5],
+        /// The same moments, and at rest: how many pixels the land in view is wrong by, on average.
+        off: [f32; 6],
         rest: Look,
         /// Seconds until nothing changed any more.
         still: Option<f64>,
@@ -354,12 +356,14 @@ mod native {
         }
 
         fn stay(&mut self, at: WorldPos, yaw: f32, pitch: f32, jump: bool) -> Stay {
-            let mut by = [[0.0; 3]; 5];
+            let (mut by, mut off) = ([[0.0; 3]; 5], [0.0; 6]);
+            let wrong = |b: &Brain| check::bands(b).iter().map(|o| o[0] * o[1] / 100.0).sum::<f32>();
             let (mut was, mut ways, mut last) = (self.look()[0], [0, 0], 0);
             for n in 0..3600u32 {
                 self.frame(at, dir(yaw, pitch), jump && n == 0);
                 if let Some(k) = [60, 120, 180, 300, 480].iter().position(|&m| m == n + 1) {
                     by[k] = self.look();
+                    off[k] = wrong(&self.brain);
                 }
                 let now = self.look()[0];
                 if now != was {
@@ -369,13 +373,14 @@ mod native {
                 was = now;
             }
             let rest = self.look();
+            off[5] = wrong(&self.brain);
             let mut turned = rest[0];
             for n in 0..600 {
                 let part = if n < 300 { n as f32 / 30.0 } else { (600 - n) as f32 / 30.0 };
                 self.frame(at, dir(yaw + part.min(1.0) * 0.35, pitch), false);
                 turned = turned.min(self.look()[0]);
             }
-            Stay { by, rest, still: (last < 3300).then_some(f64::from(last) * FRAME), ways, turned }
+            Stay { by, off, rest, still: (last < 3300).then_some(f64::from(last) * FRAME), ways, turned }
         }
     }
 
@@ -604,7 +609,7 @@ mod native {
                             100.0 * (landed.rest[0] / jumped.rest[0] - 1.0),
                         );
                         for (how, s) in [("landed", landed), ("jumped", jumped)] {
-                            println!("    {how}: at 1, 2, 3, 5, 8 s {:.2?}, rest {:.2?}, still after {:.1?} s, {} up {} down, turned {:.2}", s.by, s.rest, s.still, s.ways[0], s.ways[1], s.turned);
+                            println!("    {how}: at 1, 2, 3, 5, 8 s {:.2?}, rest {:.2?}, still after {:.1?} s, {} up {} down, turned {:.2}, off by {:.2?} px", s.by, s.rest, s.still, s.ways[0], s.ways[1], s.turned, s.off);
                         }
                         let there = |p: WorldPos| -> Result<_, String> {
                             let mut f = Try::new(&world, &sizes, [rows, aspect], mb_s, tries)?;

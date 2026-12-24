@@ -1382,12 +1382,14 @@ impl Brain {
 
     /// Is there next to nothing left to load or to ease in?
     fn still(&self) -> bool {
-        self.loaded() && self.easing.len() < 32
+        self.queued.len() + self.held.len() + self.want_due.len() + self.easing.len() < 32
     }
 
-    /// The same without what only eases in: a slide itself starts that all the time, and must not wait for it.
-    fn loaded(&self) -> bool {
-        self.queued.len() + self.held.len() + self.want_due.len() < 32
+    /// Is all in view there that belongs to so much detail? What is most wrong loads first, so detail can come as fast
+    /// as the pages do, and nobody waits for the last of them.
+    fn shows(&self, down: f32) -> bool {
+        let [land, models] = detail_at(down);
+        self.stats.seen_px[0] * land.max(models) <= self.cfg.limit_px * 1.02
     }
 
     /// Lets detail follow the size of the canvas. All distances go by the same share, so what is
@@ -1480,8 +1482,7 @@ impl Brain {
         let room = if !self.stands() {
             ((MUCH_ROOM[1] - full) / (MUCH_ROOM[1] - MUCH_ROOM[0])).clamp(0.0, 1.0)
         } else {
-            // Nothing of it is seen before all of it is there, for it may yet be too much.
-            f32::from(pools <= POOL_BRIM[0] && self.loaded())
+            f32::from(pools <= POOL_BRIM[0] && self.shows((self.glide - SHOWN).max(self.aims)))
         };
         let back = if coarser { 0.0 } else { room * self.cfg.back_px_per_s };
         if self.moved == 0.0 && !self.sizes.turned && !urgent && back == 0.0 {
