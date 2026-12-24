@@ -817,6 +817,30 @@ Nothing is open. All settled on 2026-12-22:
 
 Newest first. Each line says what the plan said, what happened, and what replaced it.
 
+- **2026-12-24, release 39.1 online (18:34), engine `63bc7c7f`: when GitHub refuses, the page waits and goes on.** All
+  zones share one pause (5, 10, 20, 40 s, with one single byte as the question whether it goes on), the people's files
+  and the page's own files have one each, and the page says that it was asked to slow down. Whoever was here before gets
+  the page from what the browser kept. Until the picture is sharp, small requests, after that larger ones.
+  **Proof.** Whole visits at 50 Mbit/s until all of the world was there: 2,600 to 2,920 requests in Chrome and 2,480 to
+  2,540 in Safari's engine, none refused. With a server that refuses after 1,500 in 60 s: 16 refused requests in 75 s,
+  nobody asked twice within their pause, and all of the world came. Refused at seven different moments, in both engines:
+  each time it waited, said so and went on. Somebody played the finished page for 162 s: after 30 s, everything near was
+  sharp within 1.3 s of each landing, turn and jump.
+  **Known faults.** In the first seconds after "Fly early" near things still get denser. The played visit made 6,030
+  requests, twice a plain one; why is being counted. Whoever flies into a hill and mounts there falls under the land, as
+  in 39.
+  **What the checks taught.** Three of its reds were the check's own: it refused without being asked to, a name was
+  wrong that only a real visit reads, and it took a refused request for a whole file. A type check over the page's tools
+  is one of the tests from release 40 on.
+- **2026-12-24, the recooked zones may not get heavier.** Closing holes and keeping thin parts also kept what nobody
+  sees: Mossgate's daisies had 274,000 triangles at 250 m instead of 15,000, Nalati's shrubs 1.6 million at 500 m instead
+  of 0.6. The first alarm was wrong by its measure: `cook compare` adds up a world of 6,561 copies of one zone, hidden
+  things included, so its "261 % of the limit" for Sky Reach isn't what a card draws (37's: 13 %). The gate is now one
+  zone alone, all round, at 250, 500 and 1,000 m: at most 15 % more triangles or clusters than 37, and more only after the
+  card has measured it. A ring that opened from 64 m on brought a check for every ring-shaped thing.
+- **2026-12-24, the card's room for hiders is too small, also online.** What hides other things has 8,192 places. Dense
+  spots want 10,000 to 15,000, and the surplus was dropped at random. With room for all, Brasscap's middle draws 32,700
+  clusters instead of 45,400 to 66,400. For 40, with the largest kept first should it ever be full again.
 - **2026-12-24, GitHub refused the page (429), and the first cure made it slower.** After many scripted visits in a row
   GitHub Pages answered this Mac with "Rate limit exceeded" for about five minutes, also for `index.html`. A first
   visit with release 39 makes 6,200 (Chrome) to 7,700 (Safari's engine) requests in its first minute, counted at the
@@ -833,9 +857,9 @@ Newest first. Each line says what the plan said, what happened, and what replace
 - **2026-12-24, "nobody gets stuck" has a yardstick.** At the end of a walk and wherever somebody counts as inside, eight
   directions are tried with and without a jump, for 10 s in all. Who doesn't get 3 m away is stuck, and none may be. In
   600 walks a zone, today's files: 0 in Brasscap, Glowfen, Mossgate, Nalati, the Village and Signal Dunes (the bottom of
-  a cleft there is still looked at), 2 in Cratefall (plant cards that were solid by their name, cured in the zone), 6 in
-  Pine Hollow (cliffs open at the back, 0 on the new file), 4 in Sky Reach (whoever fell before they ever stood hung in
-  the air; with the walker's cure 0). Driftwood has to be walked again: the test had no water. F frees everybody.
+  a cleft there is a trap that none of the walks reached; it gets a stone), 2 in Cratefall (plant cards that were solid by their name, cured in the zone), 6 in
+  Pine Hollow (cliffs open at the back, 0 on the new file; by the final rule 3, all one walk), 4 in Sky Reach (whoever
+  fell before they ever stood hung in the air; with the walker's cure 0), 0 in Driftwood with water. F frees everybody.
 - **2026-12-24, the recook's gates.** Every model is compared with its source from twelve distances, worst first. A zone
   passes with fewer red things than release 37's file and none nearer than 200 m that isn't as red there. What is nearer
   than 60 m and no worse than online today goes on the list for afterwards; what is visibly worse is looked at. Pictures
