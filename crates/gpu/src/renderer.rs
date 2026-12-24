@@ -448,8 +448,8 @@ impl Renderer {
 
     /// Once at the start of each frame, `seconds` after the last: is the card keeping up, and does it still answer?
     pub fn look_at_card(&mut self, seconds: f32) -> Silence {
-        let made = self.pipelines.scheduler().totals();
-        self.reports.pass(seconds, made.finished + made.failed, now_ms())
+        let (made, now) = (self.pipelines.scheduler().totals(), self.pipelines.scheduler().in_browser());
+        self.reports.pass(seconds, made.finished + made.failed, now > 0, now_ms())
     }
 
     /// How it stands with the card, for a report.

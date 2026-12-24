@@ -13,8 +13,9 @@ pub const KEPT: usize = 64;
 const SLOW_CARD: f64 = 250.0;
 /// Seconds of drawing without a report after which one more picture goes out all the same.
 const QUIET_S: f32 = 3.0;
-/// And seconds without any sign of life, after which the card counts as lost.
-const DEAD_S: f32 = 10.0;
+/// And seconds without any sign of life, after which the card counts as lost: when nothing else is being made, and
+/// while shaders are. A slow computer may need long for a single one.
+const DEAD_S: [f32; 2] = [10.0, 25.0];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Silence {
@@ -99,15 +100,15 @@ impl Reports {
     }
 
     /// Once at the start of each frame. `seconds`: of drawing, so a page that nobody sees loses no time. `signs`: a
-    /// number that grows with whatever else the card finishes. A card that makes a large shader is only busy.
-    pub fn pass(&self, seconds: f32, signs: u64, now: f64) -> Silence {
+    /// number that grows with whatever else the card finishes. `makes`: it is making shaders, so it may only be busy.
+    pub fn pass(&self, seconds: f32, signs: u64, makes: bool, now: f64) -> Silence {
         let (heard, mut quiet) = (self.heard.replace([self.done.get(), signs]), self.quiet.get());
         let said = heard[0] != self.done.get() || self.in_flight() == 0;
         quiet[0] = if said { 0.0 } else { quiet[0] + seconds };
         quiet[1] = if said || heard[1] != signs { 0.0 } else { quiet[1] + seconds };
         self.quiet.set(quiet);
         let mut says = Silence::None;
-        if quiet[1] >= DEAD_S {
+        if quiet[1] >= DEAD_S[makes as usize] {
             self.quiet.set([0.0; 2]);
             says = Silence::Dead;
         } else if quiet[0] >= QUIET_S && self.let_go.get() <= self.done.get() {
@@ -136,7 +137,7 @@ mod tests {
 
     /// A card that takes `takes` frames for each picture and never reports those in `lost`. Returns the frames in
     /// which a picture went out, and what was said when.
-    fn play(frames: u64, most: u64, takes: u64, lost: impl Fn(u64) -> bool, signs: impl Fn(u64) -> u64) -> (Vec<u64>, Vec<(u64, Silence)>) {
+    fn play(frames: u64, most: u64, takes: u64, lost: impl Fn(u64) -> bool, signs: impl Fn(u64) -> u64, makes: bool) -> (Vec<u64>, Vec<(u64, Silence)>) {
         let (r, dt) = (Reports::default(), 1.0 / 60.0);
         let (mut due, mut out, mut said) = (Vec::new(), Vec::new(), Vec::new());
         for f in 0..frames {
@@ -148,7 +149,7 @@ mod tests {
                 }
                 at > f
             });
-            let s = r.pass(dt as f32, signs(f), now);
+            let s = r.pass(dt as f32, signs(f), makes, now);
             if s != Silence::None {
                 said.push((f, s));
             }
@@ -172,7 +173,7 @@ mod tests {
     #[test]
     fn a_card_that_reports_is_never_doubted() {
         for (most, takes) in [(1, 1), (1, 9), (4, 1), (4, 6), (1, 170)] {
-            let (out, said) = play(3000, most, takes, |_| false, |_| 0);
+            let (out, said) = play(3000, most, takes, |_| false, |_| 0, false);
             assert!(said.is_empty(), "{most} {takes}: {said:?}");
             assert!(out.len() as u64 >= 3000 / (takes + 1), "{most} {takes}: {}", out.len());
         }
@@ -182,7 +183,7 @@ mod tests {
     #[test]
     fn a_lost_report_costs_three_seconds_and_no_more() {
         for (most, lost) in [(1, 1), (1, 40), (4, 1)] {
-            let (out, said) = play(3000, most, 2, |n| n == lost, |_| 0);
+            let (out, said) = play(3000, most, 2, |n| n == lost, |_| 0, false);
             let longest = out.windows(2).map(|w| w[1] - w[0]).max().unwrap();
             // With four under way the next report speaks for the lost one, and nobody notices.
             assert!(if most == 1 { (180..185).contains(&longest) } else { longest < 5 }, "{most} {lost}: {longest}");
@@ -193,16 +194,18 @@ mod tests {
 
     #[test]
     fn a_dead_card_gets_one_more_picture_and_is_given_up() {
-        let (out, said) = play(3000, 1, 2, |n| n >= 5, |_| 0);
-        let [(first, Silence::LetGo), (last, Silence::Dead)] = said[..] else { panic!("{said:?}") };
-        assert!(out.contains(&first) && out.last() == Some(&first), "one more, and no other: {out:?}");
-        assert!((595..610).contains(&(last - out[4])), "{last}");
+        for (makes, frames) in [(false, 595..610), (true, 1495..1510)] {
+            let (out, said) = play(3000, 1, 2, |n| n >= 5, |_| 0, makes);
+            let [(first, Silence::LetGo), (last, Silence::Dead)] = said[..] else { panic!("{said:?}") };
+            assert!(out.contains(&first) && out.last() == Some(&first), "one more, and no other: {out:?}");
+            assert!(frames.contains(&(last - out[4])), "{last}");
+        }
     }
 
-    /// A slow computer makes a shader for a long time. Its card isn't taken away.
+    /// A slow computer makes one shader after the other, each for 20 s. Its card isn't taken away.
     #[test]
     fn a_busy_card_is_not_given_up() {
-        let (_, said) = play(3000, 1, 2, |n| n >= 5, |f| f / 300);
+        let (_, said) = play(9000, 1, 2, |n| n >= 5, |f| f / 1200, true);
         assert_eq!(said.iter().map(|s| s.1).collect::<Vec<_>>(), [Silence::LetGo], "{said:?}");
     }
 
@@ -213,7 +216,7 @@ mod tests {
         let (_, first) = r.send(0.0);
         let mut said = Silence::None;
         while said == Silence::None {
-            said = r.pass(0.1, 0, 5000.0);
+            said = r.pass(0.1, 0, false, 5000.0);
         }
         assert!(said == Silence::LetGo && r.has_room(1) && r.in_flight() == 1);
         let (two, second) = r.send(5000.0);

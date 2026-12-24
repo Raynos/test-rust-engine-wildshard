@@ -263,6 +263,8 @@ struct App {
     new_size: (u32, u32),
     size_held: u32,
     losses: u32,
+    /// Those because it answered nothing any more.
+    silences: u32,
     /// When the last of them were.
     lost_at: [f64; MANY_LOSSES],
     /// The page is being left, so no new device any more.
@@ -1463,6 +1465,8 @@ const WELL_MS: f64 = 60_000.0;
 /// So many losses in so many milliseconds are too many to go on.
 const MANY_LOSSES: usize = 4;
 const LOSSES_MS: f64 = 60_000.0;
+/// A card that answers nothing is opened again so often in one visit. It takes too long each time to count by the minute.
+const MANY_SILENCES: u32 = 3;
 /// So long the card has peace after a loss.
 const PEACE_MS: i32 = 1_500;
 
@@ -1516,6 +1520,11 @@ async fn restart(app: Rc<RefCell<App>>) {
         if now - first < LOSSES_MS && less.is_none() {
             let text =
                 format!("{MANY_LOSSES} times in a minute the graphics card was lost: {reason}");
+            return fail(&a.scope, &a.shared, &text);
+        }
+        a.silences += loss::silent(&reason) as u32;
+        if a.silences > MANY_SILENCES {
+            let text = format!("{} times the graphics card was lost: {reason}", a.silences);
             return fail(&a.scope, &a.shared, &text);
         }
         a.put(Now::DeviceLosses, a.losses as f64);
@@ -1792,6 +1801,7 @@ async fn run(
         new_size: size,
         size_held: 0,
         losses: 0,
+        silences: 0,
         lost_at: [f64::NEG_INFINITY; MANY_LOSSES],
         leaving: false,
         sent: 0,

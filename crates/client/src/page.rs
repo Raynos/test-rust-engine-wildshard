@@ -146,7 +146,7 @@ impl Page {
     }
 
     /// Loads the page once more, because it can't go on. Too often in a minute, and it says so.
-    fn again(&self, why: &str) {
+    fn again(&self, why: &str, within_ms: f64) {
         let now = js_sys::Date::now();
         let before = store(&self.window, "sessionStorage", "getItem", &[AGAIN_MARK]);
         let mut times: Vec<f64> = before
@@ -154,7 +154,7 @@ impl Page {
             .unwrap_or_default()
             .split(' ')
             .filter_map(|t| t.parse().ok())
-            .filter(|t| now - t < AGAIN_MS)
+            .filter(|t| now - t < within_ms)
             .collect();
         if times.len() < MANY_AGAIN {
             times.push(now);
@@ -166,7 +166,7 @@ impl Page {
             return;
         }
         let text = format!(
-            "The graphics card was lost {} times in a minute: {why}. Please close other programs \
+            "The graphics card was lost {} times: {why}. Please close other programs \
              and tabs, and load the page again.",
             times.len() + 1
         );
@@ -1031,6 +1031,8 @@ const KNOWN_MARK: &str = "engine2.pools";
 const AGAIN_MARK: &str = "engine2.again";
 const MANY_AGAIN: usize = 3;
 const AGAIN_MS: f64 = 60_000.0;
+/// The same for a page that waited 30 s for its card each time.
+const AGAIN_SLOW_MS: f64 = 600_000.0;
 
 /// Calls the browser's small store for this address. Some pages may not have one, and then nothing
 /// is remembered.
@@ -1169,7 +1171,7 @@ pub fn start() -> Result<(), JsValue> {
             p.fail(&why);
         }
         if let Some(why) = text("again") {
-            p.again(&why);
+            p.again(&why, AGAIN_MS);
         }
         for (name, place) in [
             ("seed", &p.seed),
@@ -1277,7 +1279,7 @@ fn watch_frames(window: &Window, document: &Document, page: &Rc<Page>) -> Result
         let waits = p.shared.get(Now::State) == crate::draw::RESTARTING && !d.hidden();
         opens.set(if waits { opens.get() + 1 } else { 0 });
         if opens.get() == REOPEN_LOOKS {
-            p.again("the graphics card went away and doesn't come back");
+            p.again("the graphics card went away and doesn't come back", AGAIN_SLOW_MS);
         }
         let stands = last.replace(beat) == beat && beat > 0.0 && !d.hidden();
         still.set(if stands { still.get() + 1 } else { 0 });
@@ -1290,7 +1292,7 @@ fn watch_frames(window: &Window, document: &Document, page: &Rc<Page>) -> Result
         }
         if says >= asleep.get() + ASLEEP_LOOKS as f64 {
             asleep.set(f64::INFINITY);
-            p.again("the browser stopped asking for pictures, though the page still answers");
+            p.again("the browser stopped asking for pictures, though the page still answers", AGAIN_MS);
         }
     });
     window.set_interval_with_callback_and_timeout_and_arguments_0(
