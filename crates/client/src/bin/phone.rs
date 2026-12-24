@@ -187,7 +187,7 @@ mod native {
         /// `Config::trial`.
         rule: u32,
         /// `Config::gaps_most` and `gaps_floor`.
-        gaps: (usize, f32),
+        gaps: (usize, f32, f32),
         /// Prints how it comes to rest.
         trace: bool,
         /// `Config::back_px_per_s`.
@@ -236,7 +236,7 @@ mod native {
                 config.page_limit = (config.page_slots as f32 * f) as u32;
                 config.tile_limit = (config.tile_slots as f32 * f) as u32;
             }
-            (config.gaps_most, config.gaps_floor) = tries.gaps;
+            (config.gaps_most, config.gaps_floor, config.gaps_up_to) = tries.gaps;
             // Rule 0: as before the cure. 1: in turns. 2: at rest, from free pages.
             config.fill_gaps = [stream::Fill::Moved, stream::Fill::InTurns, stream::Fill::AtRest][tries.rule.min(2) as usize];
             let mut brain = Brain::new(config, world)?;
@@ -586,7 +586,7 @@ mod native {
             trace: args.iter().any(|a| a == "--trace"),
             back: num("--back", 0.8)? as f32,
             rule: num("--trial", 0.0)? as u32,
-            gaps: (num("--most", 256.0)? as usize, num("--floor", 0.0)? as f32),
+            gaps: (num("--most", 256.0)? as usize, num("--floor", 0.0)? as f32, num("--up-to", 0.965)? as f32),
         };
         let fly = num("--fly", 0.0)? as f32;
         let quick = args.iter().any(|a| a == "--quick");

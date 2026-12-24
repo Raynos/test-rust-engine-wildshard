@@ -154,6 +154,7 @@ pub struct Config {
     /// Trial: so many look again in a picture, and the least degrees that one sleeps.
     pub gaps_most: usize,
     pub gaps_floor: f32,
+    pub gaps_up_to: f32,
     /// The least and the most halvings of its distance that it gives.
     pub behind: [f32; 2],
     pub sabotage: Sabotage,
@@ -210,6 +211,7 @@ impl Config {
             fill_gaps: Fill::InTurns,
             gaps_most: 256,
             gaps_floor: 0.0,
+            gaps_up_to: 0.95,
             behind: crate::winners::BEHIND,
             sabotage: Sabotage::None,
         }
