@@ -301,13 +301,22 @@ impl Walker {
     pub fn rides_on(&self) -> Option<On> {
         self.carried.on()
     }
+    /// It belongs to the place that `feet` gives, and not to what `eyes` show.
     pub fn ride(&self) -> Ride {
-        Ride(self.carried)
+        Ride {
+            carried: self.carried,
+            rest: self.rest,
+            last: [self.before - self.feet, Vec3::ZERO],
+        }
     }
     /// The same, for somebody who already rode along in another way. Their speed counts from the carrier too.
     pub fn with_ride(self, ride: Ride) -> Self {
+        let [before, feet] = ride.last.map(|p| self.feet + p);
         Self {
-            carried: ride.0,
+            carried: ride.carried,
+            rest: ride.rest,
+            before,
+            feet,
             ..self
         }
     }
