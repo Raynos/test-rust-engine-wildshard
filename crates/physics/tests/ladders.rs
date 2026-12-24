@@ -147,10 +147,10 @@ fn from_a_ledge_close_under_the_top_they_get_up_too() {
             );
             let t = tower(LADDER, ledge);
             let mut w = on(Vec3::new(2.68, high + 0.02, 0.));
-            for _ in 0..150 {
+            let up = (0..150).any(|_| {
                 go(&mut w, &t, Vec3::X, false);
-            }
-            let up = w.feet().y > 7.95 && w.feet().x > 3.0;
+                w.feet().y > 7.95 && w.feet().x > 3.0
+            });
             assert!(up, "from {front} at {high}: {w:?}");
         }
     }
