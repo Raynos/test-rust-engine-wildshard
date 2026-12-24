@@ -26,9 +26,7 @@ pub const FOCAL: f32 = 1701.0;
 pub const DISTANCES: usize = 12;
 /// Samples to a pixel each way, unless the thing is so near that the picture would get larger than `WIDEST`.
 const SAMPLES: f32 = 3.0;
-const WIDEST: f32 = 288.0;
-/// Points at a distance that are worth a second look.
-const DOUBT: f32 = 10.0;
+const WIDEST: f32 = 576.0;
 /// The same for the second look at what is red: with less than a sample to a pixel thin things seem torn.
 const FINEST: f32 = 1600.0;
 /// Metres: what is larger is looked at by cells of `CELL`.
@@ -89,7 +87,7 @@ pub struct Zone {
     copies: Vec<Copy>,
     /// Leaves out this share of all coarser clusters, to see that the score notices.
     pub break_one_in: u32,
-    /// Skips no distance: slow, to prove that nothing is missed otherwise.
+    /// Everything gets the second look: slow, to prove that nothing is missed otherwise.
     pub all: bool,
 }
 
@@ -1007,7 +1005,7 @@ fn look(
 ) -> (Look, [Mask; 2]) {
     let long = (box_.1 - box_.0).length().max(1e-3);
     // Land is many cells, and what tears there is large.
-    let (samples, widest) = if list == List::Land { (SAMPLES * 0.67, widest * 0.4) } else { (SAMPLES, widest) };
+    let (samples, widest) = if list == List::Land { (SAMPLES * 0.67, widest * 0.2) } else { (SAMPLES, widest) };
     let scale = (samples * FOCAL / away).min(widest / long);
     let dot = scale * away / FOCAL;
     let view = View::new(angle, box_.0, box_.1, scale);
@@ -1168,9 +1166,6 @@ impl Thing {
                     // The source itself.
                     continue;
                 }
-                if !z.all && first.is_some_and(|f| f.looks.iter().any(|l| l.distance == away && l.score < DOUBT)) {
-                    continue;
-                }
                 let tree = tree.get_or_insert_with(|| Bvh::new(&self.tris));
                 let inside = |q: Vec3| !self.cut || q.cmpge(self.lo).all() && q.cmple(self.hi).all();
                 // A model has nothing beside it.
@@ -1241,7 +1236,7 @@ impl Thing {
                     count_added,
                     front,
                     widest,
-                    if z.all || first.is_some() { 1 } else { 3 },
+                    if first.is_some() || matches!(self.list, List::Land | List::Water) { 1 } else { 3 },
                 );
                 l.distance = away;
                 if only.is_some() {
@@ -1306,7 +1301,7 @@ pub fn sheet(z: &Zone, shots: usize, cleared: usize) -> (Vec<Row>, Vec<Shot>) {
     // its leaves there, and a tree at a cliff isn't taken for the cliff.
     let score = |t: &Thing| {
         let first = t.row(z, &whole, None, None, &mut None)?;
-        let again = first.worst.score > RED && matches!(t.list, List::Things | List::Crowns);
+        let again = (z.all || first.worst.score > RED) && matches!(t.list, List::Things | List::Crowns);
         Some(if again { (t.row(z, &whole, Some(&first), None, &mut None)?, Some(first)) } else { (first, None) })
     };
     let scored = list.par_iter().enumerate().filter_map(|(i, t)| score(t).map(|(r, first)| (r, (i, first))));
@@ -1325,7 +1320,9 @@ pub fn sheet(z: &Zone, shots: usize, cleared: usize) -> (Vec<Row>, Vec<Shot>) {
         };
         Some(Shot { row, cleared, size: [s.w, s.h], source: plain(&s), drawn: plain(&d) })
     };
-    let well = |(_, (r, (_, first))): &(usize, &(Row, (usize, Option<Row>)))| first.is_some() && r.worst.score <= RED;
+    let well = |(_, (r, (_, first))): &(usize, &(Row, (usize, Option<Row>)))| {
+        first.as_ref().is_some_and(|f| f.worst.score > RED) && r.worst.score <= RED
+    };
     let all: Vec<_> = rows.iter().enumerate().filter(well).collect();
     for (row, (_, (i, first))) in all.iter().step_by((all.len() / cleared.max(1)).max(1)).take(cleared) {
         let Some(f) = first else { continue };

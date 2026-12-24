@@ -1,6 +1,6 @@
 //! models <zone file> <out.json> [--break <one in so many>] [--shots <of each list>] [--all] [--cleared <so many>]: every thing of a zone, scored,
-//! worst first, and whether the zone may go out like that. `--break` leaves out clusters, to see that it's noticed. `--all` skips no distance, to see
-//! that nothing is missed.
+//! worst first, and whether the zone may go out like that. `--break` leaves out clusters, to see that it's noticed. `--all` gives
+//! everything the fine second look, to see that nothing is missed.
 fn main() {
     let a: Vec<String> = std::env::args().skip(1).collect();
     let file = std::fs::read(&a[0]).expect("the zone file");
