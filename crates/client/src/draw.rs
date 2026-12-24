@@ -22,7 +22,7 @@ use crate::camera::{Camera, Input, WorldPos, keys};
 use crate::feet::{Feet, Known, Way};
 use crate::fit::{Pace, within};
 use crate::flight::{POSE, Pose, Route, camera_at};
-use crate::hero::{FAILED, LOADS, OnFoot, Walks};
+use crate::hero::{GONE, LOADS, OnFoot, Walks};
 use crate::hiding::Hiding;
 use crate::loss;
 use crate::params::{Choice, Mode, Params};
@@ -550,7 +550,7 @@ impl App {
         let horses = self.horses && self.walking;
         let horse = self.hero.have_horse(self.steed);
         let comes = horses && (horse == LOADS || self.hero.have(self.choice()) == LOADS);
-        let fails = horses && horse == FAILED;
+        let fails = horses && horse == GONE;
         self.put(Now::HorseWaits, if fails { 2 } else { comes as u8 } as f64);
         self.feet.mount(match () {
             _ if boards && !waits => Some(&touch::BOARD),

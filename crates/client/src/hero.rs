@@ -40,7 +40,7 @@ const HURRIES: f32 = 60.0;
 pub const HAVE: [&str; 4] = ["off", "loading", "on", "failed"];
 pub const LOADS: usize = 1;
 const ON: usize = 2;
-pub const FAILED: usize = 3;
+pub const GONE: usize = 3;
 
 /// Seconds in which he is there, or gone again.
 const COMES: f32 = 0.35;
@@ -304,7 +304,7 @@ impl Walks {
     pub fn have_horse(&self, steed: &'static Steed) -> usize {
         match self.horse.body.state {
             _ if !self.horse.is(steed) => LOADS,
-            _ if self.horse.failed => FAILED,
+            _ if self.horse.failed => GONE,
             State::Ready => ON,
             _ => LOADS,
         }
