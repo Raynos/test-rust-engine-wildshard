@@ -325,6 +325,11 @@ export function surfaceHeight(x: number, z: number): number {
     // (it cuts the bank down to the ramp out to 3 m beside it, and builds the ramp itself up where the bank dips)
     if (h > y) h += (y - h) * k; else h += (y - h) * (1 - smoothstep(hw - 0.4, hw + 0.4, d)) * fade;
   }
+  // travel: the cut of the wide east road takes away the bank that holds the millpond in the north-west. An earth dam along the road holds it.
+  if (travel.on) {
+    const r = Math.hypot(x - P.millpond[0], z - P.millpond[1]);
+    if (r < 46) { const { d } = wideRoad(x, z); h = Math.max(h, MILLPOND_Y + 0.7 - Math.max(0, 20 - d) - Math.max(0, d - 22.5) * 0.9 - Math.max(0, r - 28) * 0.6); }
+  }
   return h;
 }
 /** Ramps cut into a steep bank, as [x0, z0, x1, z1, half width]: straight from the ground at one end to the ground at
