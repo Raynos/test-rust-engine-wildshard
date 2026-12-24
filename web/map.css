@@ -15,7 +15,7 @@
 
 /* On a phone the download's little line stands up there too: under the map, or beside it. */
 @media (max-width: 760px) and (max-aspect-ratio: 1/1) { html:has(#minimap:not([hidden])) #sharpening { top: calc(env(safe-area-inset-top, 0px) + 172px); } }
-@media (max-height: 500px) and (min-aspect-ratio: 1/1) { html:has(#minimap:not([hidden])) #sharpening { right: calc(env(safe-area-inset-right, 0px) + 214px); max-width: calc(100vw - 330px); } }
+@media (max-height: 500px) and (min-aspect-ratio: 1/1) { html:has(#minimap:not([hidden])) #sharpening { right: calc(env(safe-area-inset-right, 0px) + 288px); max-width: calc(100vw - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px) - 368px); } }
 
 /* The big one. */
 #map { position: fixed; inset: 0; z-index: 22; overflow: hidden; background: #08121c; outline: none; }
@@ -48,8 +48,8 @@
   #map .card b { font-size: 24px; }
 }
 @media (max-height: 500px) and (min-aspect-ratio: 1/1) {
-  /* Beside the buttons, which reach almost to the top here. */
-  #minimap { right: calc(env(safe-area-inset-right, 0px) + 96px); top: 12px; width: 104px; height: 134px; }
+  /* Beside both rows of buttons, which reach almost to the top here: RIDE ends 144 px from the edge. */
+  #minimap { right: calc(env(safe-area-inset-right, 0px) + 172px); top: 12px; width: 104px; height: 134px; }
   #map .tools { bottom: var(--bottom); }
   #map .card { right: auto; width: 300px; }
   #map .go { height: 46px; line-height: 46px; margin-top: 9px; }
