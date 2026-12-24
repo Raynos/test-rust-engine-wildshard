@@ -29,6 +29,8 @@ pub enum Step {
     Go(Box<[f64; 8]>),
     /// `shot:/some/where.png`
     Shot(PathBuf),
+    /// `still`: from now on wind, water and light stand still
+    Still,
     /// `say`: a line of numbers
     Say,
 }
@@ -54,6 +56,7 @@ fn step(s: &str) -> Option<Step> {
             Step::Go(Box::new(all.try_into().ok()?))
         }
         "shot" => Step::Shot(with.into()),
+        "still" => Step::Still,
         "say" => Step::Say,
         _ => return None,
     })
@@ -164,6 +167,11 @@ impl Player {
                 Step::Go(pose) => {
                     self.asked += 1;
                     engine.go(self.asked, &pose);
+                    self.waits = Waits::Request;
+                }
+                Step::Still => {
+                    self.asked += 1;
+                    engine.hold_still(self.asked);
                     self.waits = Waits::Request;
                 }
                 Step::Shot(to) => self.waits = Waits::Shot(to, canvas.shoot()),
