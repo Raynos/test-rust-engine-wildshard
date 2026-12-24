@@ -164,6 +164,10 @@ that file nothing gets darker; one of another version of the zone is refused. It
 `world.winds`, which goes online. The page asks for it when somebody first walks or takes noclip off (`winds.rs`).
 Without that file nothing carries anybody. `crates/physics/src/wind.rs` says what the lines mean.
 
+**Moves.** `wshard moves out/heroes` takes swimming, diving and gliding out of the castaway's file and writes
+`moves.wshero`, 44 KB, which goes online beside the heroes. The page asks for it after the first hero is here, and
+every hero who can't do these learns them, fitted to their own bones (`crates/hero/src/learn.rs`, `moves.rs`).
+
 **Water.** `name.water` says in the same way where people swim, `wshard water <zone>`, `world.water`. It is still
 water: its height every 2 m, and how far down it goes. Without that file everybody walks on the bed
 (`crates/physics/src/water.rs`, `swim.rs`).

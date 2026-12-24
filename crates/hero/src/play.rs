@@ -124,6 +124,41 @@ struct Known {
     wheel: Option<usize>,
 }
 
+impl Known {
+    fn of(hero: &Hero) -> Self {
+        let one = |name: &str, drive: Drive, added: bool| {
+            let fits = |&i: &usize| hero.clips[i].drive == drive && hero.clips[i].added == added;
+            hero.clip(name).filter(fits)
+        };
+        let (mut strides, mut many) = ([0; 4], 0);
+        for (i, c) in hero.clips.iter().enumerate() {
+            if c.drive == Drive::Stride && many < strides.len() {
+                strides[many] = i;
+                many += 1;
+            }
+        }
+        strides[..many]
+            .sort_unstable_by(|&a, &b| hero.clips[a].speed.total_cmp(&hero.clips[b].speed));
+        Known {
+            idle: one("idle", Drive::Time, false),
+            strides,
+            many,
+            jump: one("jump", Drive::Rise, false),
+            again: one("second jump", Drive::Rise, false),
+            fall: one("fall", Drive::Fall, false),
+            glide: one("glide", Drive::Time, false),
+            swim: [["tread", "swim"], ["hover", "dive"]]
+                .map(|names| names.map(|name| one(name, Drive::Time, false))),
+            land: one("land", Drive::Time, true),
+            ride: one("ride", Drive::Time, false),
+            on_ride: ["ride left", "ride right", "ride fast", "ride low"]
+                .map(|name| one(name, Drive::Time, true)),
+            board: hero.bones.iter().position(|b| b.name == "board"),
+            wheel: hero.bones.iter().position(|b| b.name == "board wheel"),
+        }
+    }
+}
+
 /// One body that is being played.
 #[derive(Clone, Debug)]
 pub struct Player {
@@ -131,6 +166,9 @@ pub struct Player {
     out: Pose,
     /// What it looked like when the last change began, and how much of that is over.
     from: Pose,
+    /// Where it slides to, by turns on the same side from frame to frame: q and -q are the same turn, but the ways
+    /// there aren't.
+    to: Pose,
     over: f32,
     takes: f32,
     air: Air,
@@ -174,41 +212,13 @@ fn apart(from: f32, to: f32) -> f32 {
 impl Player {
     /// Standing, and facing `yaw`: 0 is +Z, and a quarter turn is +X.
     pub fn new(hero: &Hero, yaw: f32) -> Self {
-        let one = |name: &str, drive: Drive, added: bool| {
-            let fits = |&i: &usize| hero.clips[i].drive == drive && hero.clips[i].added == added;
-            hero.clip(name).filter(fits)
-        };
-        let (mut strides, mut many) = ([0; 4], 0);
-        for (i, c) in hero.clips.iter().enumerate() {
-            if c.drive == Drive::Stride && many < strides.len() {
-                strides[many] = i;
-                many += 1;
-            }
-        }
-        strides[..many]
-            .sort_unstable_by(|&a, &b| hero.clips[a].speed.total_cmp(&hero.clips[b].speed));
-        let known = Known {
-            idle: one("idle", Drive::Time, false),
-            strides,
-            many,
-            jump: one("jump", Drive::Rise, false),
-            again: one("second jump", Drive::Rise, false),
-            fall: one("fall", Drive::Fall, false),
-            glide: one("glide", Drive::Time, false),
-            swim: [["tread", "swim"], ["hover", "dive"]]
-                .map(|names| names.map(|name| one(name, Drive::Time, false))),
-            land: one("land", Drive::Time, true),
-            ride: one("ride", Drive::Time, false),
-            on_ride: ["ride left", "ride right", "ride fast", "ride low"]
-                .map(|name| one(name, Drive::Time, true)),
-            board: hero.bones.iter().position(|b| b.name == "board"),
-            wheel: hero.bones.iter().position(|b| b.name == "board wheel"),
-        };
+        let known = Known::of(hero);
         let out = Pose::new(hero);
         Self {
             known,
             out,
             from: out,
+            to: out,
             over: 1.0,
             takes: INTO_GROUND,
             air: Air::No,
@@ -231,6 +241,11 @@ impl Player {
         }
     }
 
+    /// Its hero has learnt more clips since.
+    pub fn looks_again(&mut self, hero: &Hero) {
+        self.known = Known::of(hero);
+    }
+
     /// Another body that goes on in the middle of the step, the jump or the curve that this one is in. Both must
     /// know the same clips, or it looks as if it slid into its own.
     pub fn becomes(&self, own: &Hero, next: &Hero) -> Self {
@@ -239,6 +254,7 @@ impl Player {
             known: now.known,
             out: self.out.on(own, next),
             from: self.from.on(own, next),
+            to: self.to.on(own, next),
             ..self.clone()
         }
     }
@@ -285,16 +301,22 @@ impl Player {
 
     /// From what it looks like now, something else begins.
     fn slide(&mut self, takes: f32) {
-        (self.from, self.over, self.takes) = (self.out, 0.0, takes);
+        (self.from, self.to, self.over, self.takes) = (self.out, self.out, 0.0, takes);
     }
 
     /// Whatever it was doing slides into what it does now, so nothing ever jumps.
     fn show(&mut self, hero: &Hero, mut pose: Pose, dt: f32) {
         self.over = (self.over + dt / self.takes).min(1.0);
         if self.over < 1.0 {
-            let mut mixed = self.from;
-            mixed.mix(&pose, smooth(0.0, 1.0, self.over), hero.bones.len());
-            pose = mixed;
+            let bones = hero.bones.len();
+            // An arm that swings while it goes to the other side would jump from one way round to the other.
+            for (q, last) in pose.turns[..bones].iter_mut().zip(&self.to.turns) {
+                if q.dot(*last) < 0.0 {
+                    *q = -*q;
+                }
+            }
+            self.to = pose;
+            pose = self.from.slid(&pose, smooth(0.0, 1.0, self.over), bones);
         }
         self.out = pose;
     }
