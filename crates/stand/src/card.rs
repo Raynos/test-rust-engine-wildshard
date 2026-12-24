@@ -2064,3 +2064,29 @@ fn read_webp(file: Vec<u8>) -> Result<(u32, u32, Load), String> {
     };
     Ok((width, height, pixels))
 }
+
+#[cfg(test)]
+mod dark_tests {
+    use super::*;
+
+    #[test]
+    fn it_gets_dark_and_light_without_a_jump() {
+        let began = Instant::now();
+        let at = |ms| began + Duration::from_millis(ms);
+        let near = |a: f32, b: f32| (a - b).abs() < 0.01;
+        let mut d = Dark::default();
+        d.turn(false, at(0));
+        assert_eq!(d.level(at(500)), 0.0);
+        d.turn(true, at(1000));
+        assert!(near(d.level(at(1060)), 0.5));
+        assert_eq!(d.level(at(1200)), 1.0);
+        // It is told again and again.
+        d.turn(true, at(1300));
+        assert_eq!(d.level(at(1300)), 1.0);
+        d.turn(false, at(2000));
+        assert!(near(d.level(at(2175)), 0.5));
+        // Another wind takes over before it was light.
+        d.turn(true, at(2175));
+        assert!(near(d.level(at(2175)), 0.5) && near(d.level(at(2205)), 0.75));
+    }
+}
