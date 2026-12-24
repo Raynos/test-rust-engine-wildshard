@@ -431,7 +431,7 @@ impl Zone {
     pub fn plan(&self, ask: &Ask) -> Result<Plan, String> {
         let (tiles, around) = match *ask {
             Ask::Tiles(first, count) => (Some((first, count)), None),
-            Ask::Group(group) => (None, Some(self.around(group))),
+            Ask::Group(group) => (None, Some(self.around(group)?)),
             Ask::Near(..) => (None, None),
             Ask::Solid(_) => return Err("solid pages come as they are".into()),
         };
@@ -444,17 +444,20 @@ impl Zone {
         Ok(Plan::Pages { around, pages })
     }
 
-    fn around(&self, group: u32) -> Around {
+    fn around(&self, group: u32) -> Result<Around, String> {
+        if group >= self.shard.tables.groups.len() as u32 {
+            return Err("no such group".into());
+        }
         let kids = self.links.kids(group);
         let part = |k: &[u32; 8]| self.first_part[kid_from(k).group as usize];
-        Around {
+        Ok(Around {
             group,
             first_part: self.first_part[group as usize],
             kids: kids.to_vec(),
             kid_parts: kids.iter().map(part).collect(),
             textures: self.links.tex(group).to_vec(),
             coarser: self.ups.of_group(&self.links, group).copied().collect(),
-        }
+        })
     }
 
     fn sheet(&self, number: u32) -> Result<(PageEntry, Sheet), String> {
@@ -1219,6 +1222,13 @@ mod tests {
         let bench = &mut Bench::default();
         let groups = zone.shard.tables.groups.len() as u32;
         let coarser_of = coarser_groups(&file, zone.today().is_some());
+        // What it doesn't have is refused, and ends nothing.
+        let tiles = zone.shard.root.header.tile_count;
+        for g in [groups, groups + 137, NONE] {
+            let asks = [Ask::Group(g), Ask::Near(g, 1), Ask::Tiles(tiles, 1)];
+            assert!(asks.iter().all(|a| zone.answer(bench, a).is_err()), "{g}");
+            assert!(zone.solid(g).is_err() && zone.map(g).is_err(), "{g}");
+        }
         for g in 0..groups {
             let answer = zone.answer(bench, &Ask::Group(g));
             let answer = answer.unwrap_or_else(|e| panic!("group {g}: {e}"));
