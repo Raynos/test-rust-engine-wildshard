@@ -173,7 +173,9 @@ export function convert(room: Room, zone: Zone, land: Land, ground: SurfaceMater
     const H = w.H, pos: number[] = [], uv: number[] = [], deep: number[] = [], index: number[] = [];
     const sheet = (x0: number, z0: number, x1: number, z1: number, y: number, murk: number, inside: (x: number, z: number) => boolean): void => {
       const seen = new Map<string, number>(), I = (v: number): number => Math.round((v + HALF) / CELL);
-      const corner = (i: number, j: number): number => { const k = `${i} ${j}`; let c = seen.get(k); if (c === undefined) { const x = i * CELL - HALF, z = j * CELL - HALF; seen.set(k, (c = pos.length / 3)); pos.push(x, y, z); uv.push(x, z); deep.push(Math.min(9, y - H.h(x, z)), murk, 0); } return c; };
+      // At the lip of a shaft the water lies on the land, or its edge would stand in open air. The shader still gets the depth it had, or it would paint a shore there.
+      const lip = (i: number, j: number): boolean => [[i - 1, j - 1], [i, j - 1], [i - 1, j], [i, j]].some(([a, b]) => H.hole[b * (GRID_N - 1) + a]);
+      const corner = (i: number, j: number): number => { const k = `${i} ${j}`; let c = seen.get(k); if (c === undefined) { const x = i * CELL - HALF, z = j * CELL - HALF; seen.set(k, (c = pos.length / 3)); pos.push(x, lip(i, j) ? Math.min(y, H.h(x, z) + .03) : y, z); uv.push(x, z); deep.push(Math.min(9, y - H.h(x, z)), murk, 0); } return c; };
       for (let j = I(z0); j < I(z1); j++) for (let i = I(x0); i < I(x1); i++) {
         const x = i * CELL - HALF, z = j * CELL - HALF; if (!inside(x + CELL / 2, z + CELL / 2)) continue;
         if (Math.min(H.h(x, z), H.h(x + CELL, z), H.h(x, z + CELL), H.h(x + CELL, z + CELL)) > y + .02) continue;
