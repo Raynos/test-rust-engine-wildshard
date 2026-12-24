@@ -31,6 +31,7 @@ pub mod wheel;
 
 pub use brain::{Brain, Config, DrawEntry, FrameInput, Sabotage, Stall, Stats, TileChange, NearChange, NEAR_LACKS, Softness, NEAR_POWER, WHOLE_WITHIN};
 pub use costs::Costs;
+pub use gaps::Fill;
 pub use meta::{ChildRef, NEAR, Record, TexRef, WorldSource, ZoneInfo};
 pub use pos::WorldPos;
 pub use seats::{Needs, RUNGS, Seat};

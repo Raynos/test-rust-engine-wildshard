@@ -1321,7 +1321,7 @@ impl Brain {
 
     /// Does what is shown stay, though less would be better? Nothing gets coarser before the eyes of somebody who
     /// stands still, unless it is about to overflow.
-    fn holds(&self) -> bool {
+    pub(crate) fn holds(&self) -> bool {
         self.moved == 0.0 && !self.sizes.turned && !self.settling && self.brims() == 0.0
     }
 
@@ -1391,7 +1391,7 @@ impl Brain {
 
     /// How full the fullest of the first so many of [`crate::Stats::full`] is, without the tiles: those
     /// never cost the land anything.
-    fn fullest(&self, of: usize) -> f32 {
+    pub(crate) fn fullest(&self, of: usize) -> f32 {
         self.stats.full[..of].iter().enumerate().filter(|(i, _)| *i != TILES).map(|(_, f)| *f).fold(0.0, f32::max)
     }
 

@@ -275,7 +275,7 @@ impl Brain {
     }
 
     /// Is something in the view, or a little outside it?
-    fn around_view(&self, cell: u32, bx: &Box3) -> bool {
+    pub(crate) fn around_view(&self, cell: u32, bx: &Box3) -> bool {
         let at = self.local(cell);
         let c: V3 = std::array::from_fn(|k| (bx[k] + bx[k + 3]) * 0.5 - at[k]);
         let radius = 0.5 * len(std::array::from_fn(|k| bx[k + 3] - bx[k]));
