@@ -45,6 +45,7 @@ fn ws_own(z: ZoneRow) -> vec2u {
 // The first two begin on a multiple of four, so each is one read. Reads that wait for each other are most of what a
 // leaf costs.
 // While a tile is missing, the next smaller mip stands in.
+var<private> ws_no_reads: bool = false;
 fn ws_tile_slot(at: u32) -> u32 { return ws_tex_table[at >> 2u][at & 3u]; }
 fn ws_tile(first_mip: u32, mips: u32, flags: u32, uv: vec2f, want: u32) -> vec4f {
   for (var mip = want; mip < min(mips, 16u); mip++) {
@@ -64,6 +65,7 @@ fn ws_tile(first_mip: u32, mips: u32, flags: u32, uv: vec2f, want: u32) -> vec4f
   return vec4f(0.5, 0.5, 0.5, 1.0);
 }
 fn ws_tex(m: MaterialRow, slot: u32, uv: vec2f, ddx: vec2f, ddy: vec2f) -> vec4f {
+  if (ws_no_reads) { return vec4f(0.5, 0.5, 0.5, 1.0); }
   let id = m.tex[min(slot, 15u)];
   if (id == NONE) { return vec4f(1.0); }
   let row = ws_tex_table[id];

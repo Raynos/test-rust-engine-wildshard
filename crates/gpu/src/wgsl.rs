@@ -139,8 +139,11 @@ pub fn group_under(sky: Option<&ZoneShader>, shaders: &[ZoneShader], alpha: Alph
         Alpha::Solid | Alpha::Mask => "  alpha = z.sky_ground.w;\n",
         Alpha::Blend | Alpha::Add => "",
     };
+    let probe = "  if ((ws_frame.cam_cell.w & 16) != 0) { return vec4f(v.baked.rgb, 1.0); }\n  ws_no_reads = (ws_frame.cam_cell.w & 32) != 0;\n";
     if alpha == Alpha::Mask {
-        surfaces = format!("{}{surfaces}", hole(shaders));
+        surfaces = format!("{}{probe}{surfaces}", hole(shaders));
+    } else {
+        surfaces = format!("{probe}{surfaces}");
     }
     let screen = if uses_screen(shaders) {
         "  ws_space = v.ids.x;\n  ws_mirrors = (v.ids.z & 0x8000u) != 0u;\n"

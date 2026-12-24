@@ -913,6 +913,7 @@ fn publish(page: &Rc<Page>) {
             | on("names") << 14
             | grow << 15
             | ((get(&mode, "paint") == "crowns") as u32) << 22
+            | (get(&mode, "skip").as_f64().unwrap_or(0.0) as u32) << 15
             | on("backs") << 23
             | on("gaps") << 24;
         let from = get(&mode, "detailFrom");

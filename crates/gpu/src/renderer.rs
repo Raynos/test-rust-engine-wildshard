@@ -781,7 +781,11 @@ impl Renderer {
             *to = Some(ready.unwrap_or(&self.engine.sky).clone());
         }
         // Each covers so much of those before it that in the end all have their share.
+        let skip = view.crowns;
         let draw_skies = || {
+            if skip & 16 != 0 {
+                return;
+            }
             // After everything solid. A picture of names has numbers for colours, so nobody is in it.
             let heroes = || self.heroes.iter().flatten().filter(|_| !view.names);
             for hero in heroes() {
@@ -817,7 +821,7 @@ impl Renderer {
                 draw_skies();
                 sky_done = true;
             }
-            if l.idle {
+            if l.idle || skip >> l.variant.alpha as u32 & 1 != 0 {
                 continue;
             }
             let comes = |g| self.pipelines.state(g) != State::Dropped;
