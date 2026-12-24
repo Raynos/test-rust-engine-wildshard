@@ -89,6 +89,8 @@ pub struct Zone {
     copies: Vec<Copy>,
     /// Leaves out this share of all coarser clusters, to see that the score notices.
     pub break_one_in: u32,
+    /// Skips no distance: slow, to prove that nothing is missed otherwise.
+    pub all: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Hash, PartialOrd, Ord)]
@@ -197,7 +199,7 @@ impl Zone {
                 });
             }
         }
-        Ok(Self { groups, models, copies, break_one_in: 0 })
+        Ok(Self { groups, models, copies, break_one_in: 0, all: false })
     }
 
     /// Whether a group is drawn, seen from `eye` in the metres of its model. The way to its ball and its error grow
@@ -1001,6 +1003,7 @@ fn look(
     count_added: bool,
     front: Option<Front>,
     widest: f32,
+    block: usize,
 ) -> (Look, [Mask; 2]) {
     let long = (box_.1 - box_.0).length().max(1e-3);
     // Land is many cells, and what tears there is large.
@@ -1021,9 +1024,15 @@ fn look(
     // Whose the surface in sight is: asked once for a sample, and not for every triangle over it.
     let ours = |own: &dyn Fn(Vec3) -> bool| {
         let mut o = c.clone();
+        let ask = |i: usize| own(view.at(i, c.depth[i]));
+        // The first look asks once for `block` samples each way, and again only where another surface begins.
+        let mut asked: Vec<Option<bool>> = vec![None; if block > 1 { c.depth.len() } else { 0 }];
         for i in (0..o.depth.len()).filter(|&i| c.has(i)) {
-            let q = view.at(i, c.depth[i]);
-            if !(inside(q) && own(q)) {
+            let (x, y) = (i % c.w, i / c.w);
+            let one = (y / block * block + block / 2).min(c.h - 1) * c.w + (x / block * block + block / 2).min(c.w - 1);
+            let same = block > 1 && c.has(one) && (c.depth[one] - c.depth[i]).abs() < 2.0 * block as f32 / scale;
+            let mine = if same { *asked[one].get_or_insert_with(|| ask(one)) } else { ask(i) };
+            if !(mine && inside(view.at(i, c.depth[i]))) {
                 (o.depth[i], o.color[i]) = (f32::MIN, [0.0; 3]);
             }
         }
@@ -1139,7 +1148,7 @@ impl Thing {
             let away = near * (far / near).powf(k as f32 / (DISTANCES - 1) as f32);
             let reach = REACH * away / K_OVER_LIMIT / self.size + 0.01;
             let mut worst = Look { distance: away, ..Look::default() };
-            for angle in 0..3 {
+            for (angle, last) in last.iter_mut().enumerate() {
                 if only.is_some_and(|o| o != (away, angle as u8)) {
                     continue;
                 }
@@ -1162,11 +1171,11 @@ impl Thing {
                     continue;
                 }
                 let steps: Vec<usize> = there.iter().map(|t| t.0).collect();
-                if self.veils.is_empty() && only.is_none() && steps == last[angle] {
+                if !z.all && self.veils.is_empty() && only.is_none() && steps == *last {
                     continue;
                 }
-                last[angle] = steps;
-                if first.is_some_and(|f| f.looks.iter().any(|l| l.distance == away && l.score < DOUBT)) {
+                *last = steps;
+                if !z.all && first.is_some_and(|f| f.looks.iter().any(|l| l.distance == away && l.score < DOUBT)) {
                     continue;
                 }
                 let tree = tree.get_or_insert_with(|| Bvh::new(&self.tris));
@@ -1239,6 +1248,7 @@ impl Thing {
                     count_added,
                     front,
                     widest,
+                    if z.all || first.is_some() { 1 } else { 3 },
                 );
                 l.distance = away;
                 if only.is_some() {
@@ -1361,6 +1371,7 @@ mod tests {
                     true,
                     None,
                     WIDEST,
+                    1,
                 )
                 .0
             })
@@ -1412,6 +1423,7 @@ mod tests {
                     true,
                     Some(Front::Leaves([of(&crown), of(leaves)])),
                     WIDEST,
+                    1,
                 )
                 .0
             };
@@ -1454,6 +1466,7 @@ mod tests {
                     true,
                     Some(front),
                     WIDEST,
+                    1,
                 )
                 .0
             };
