@@ -195,12 +195,15 @@ function deck(d: Dresser, x0: number, x1: number, z0: number, z1: number, y: num
         }
       }
       // joists and the struts that carry them back to the rock
+      // The hoist's pier is shorter than the small strut is long: there it would stand in the shaft, and hold up whoever
+      // rides down. Its joists end with its planks for the same reason.
+      const pier = z1 - z0 < 3.8;
       const nj = Math.max(2, Math.round((x1 - x0) / 1.9));
       for (let j = 0; j <= nj; j++) {
         const x = x0 + 0.25 + (j / nj) * (x1 - x0 - 0.5);
-        tbox(m, lx(x), -0.24, lz(cz) + 0.1, 0.2, 0.3, z1 - z0 + 0.4, TIM_D);
+        tbox(m, lx(x), -0.24, lz(cz) + (pier ? -0.05 : 0.1), 0.2, 0.3, z1 - z0 + (pier ? 0.1 : 0.4), TIM_D);
         trod(m, [lx(x), -0.36, lz(z1 - 0.3)], [lx(x), -4.6, lz(z0 + 2.2)], 0.11, 0.1, TIM);
-        trod(m, [lx(x), -0.36, lz(z0 + 3.8)], [lx(x), -2.5, lz(z0 + 2.9)], 0.07, 0.07, TIM_D);
+        if (!pier) trod(m, [lx(x), -0.36, lz(z0 + 3.8)], [lx(x), -2.5, lz(z0 + 2.9)], 0.07, 0.07, TIM_D);
       }
       tbox(m, lx(cx), -0.46, lz(z1 - 0.25), x1 - x0 + 0.3, 0.2, 0.2, TIM);
       // hatch coaming
