@@ -759,6 +759,16 @@ Then the spirit and the hoverboard, once 1 and 2 are online.
   27 ms a step today: several cores or fewer steps), then online for real.
 - **A native app:** the same engine without a browser, on the Mac first, after the first demo.
 
+**Only after the recook has closed the cliffs: getting off in tight places.** Whoever gets off a mount
+is put to its left or right, behind or before it, or where the saddle was. If none of these has
+room they stay up, and the page says "No room to get off here." On an elk in Pine Hollow that
+happens in 1 of 100 tries, nearly always without need. A wider search (eight ways round, sliding
+down a slope, under rock that is open behind) brought the refusals from 104 to 6 in 10,300 tries.
+But more riders then passed a wall (13 instead of 4) or were trapped (14 instead of 8). They got off
+in pockets in the rock, where they had been refused before. When the cliffs are closed there are
+fewer such pockets, so the traps should shrink by themselves. Then look at the wide search again
+(`a436ec84`), not before.
+
 Who owns which folder, and the formats between them: [architecture.md](../architecture.md).
 
 ## 11. Who builds it (settled)
