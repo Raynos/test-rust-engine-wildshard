@@ -5,7 +5,7 @@
 use glam::{Quat, Vec3};
 use hero::Ride;
 use touch::mover::Pose;
-use touch::{BOAR, BOAT, CAMEL, ELK, HORSE, Mount, SHIP};
+use touch::{BOAR, BOAT, CAMEL, ELK, HORSE, Mount, OnWater, SHIP};
 
 use crate::who::Who;
 
@@ -159,6 +159,14 @@ impl Steed {
     pub fn told(n: u8) -> Option<&'static Steed> {
         STEEDS.iter().find(|s| s.told == n)
     }
+    /// What a zone's file calls its kind: `format::Ride`.
+    pub fn told_as(&self) -> i32 {
+        match self.mount {
+            m if m.water == OnWater::Floats => 2,
+            m if m.flies.is_some() => 3,
+            _ => 1,
+        }
+    }
     /// The one that moves like that. None for the board.
     pub fn on(mount: &Mount) -> Option<&'static Steed> {
         STEEDS.iter().find(|s| s.mount == mount)
@@ -168,7 +176,6 @@ impl Steed {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use touch::OnWater;
 
     #[test]
     fn some_zones_have_their_own_and_who_has_nothing_gets_the_horse() {
