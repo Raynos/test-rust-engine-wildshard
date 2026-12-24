@@ -18,6 +18,7 @@
 //! frames late, corrects it: up at once, down slowly. It never steers by itself.
 
 use crate::brain::{BLOCK_TRIS, Brain, Config, NO_CAP, Node, Soft, FAR_PAGE_TRIS, FIXED, MARGIN_MIN, NEAR_ERROR, NEAR_POWER, NO_SLOT, ON, UNSEEN, USED, WHOLE_WITHIN, ZONE_TRIS, key};
+use crate::load::LEAD_GIVES;
 use crate::pool::State;
 use crate::seats::{Needing, loads_to, tighter};
 use crate::shaders::{LIVE_AT, live_until};
@@ -96,6 +97,8 @@ const LIVE_MORE: f32 = 1.15;
 
 /// Detail that must go again within this many seconds came back too soon.
 const TAKEN_BACK: f64 = 6.0;
+/// What came back outside the view, or in textures, less than so many seconds before a pool overflows was too much.
+const BEHIND_FAILS: f64 = 3.0;
 /// Metres of flight after which that says nothing any more.
 const ELSEWHERE: f32 = 200.0;
 
@@ -183,7 +186,6 @@ pub(crate) struct Sizes {
     here: bool,
     /// Where the camera looked when the last sweep for here began, and what it said of that view.
     dir: V3,
-    /// `aims` when it was last asked how far they turned.
     old_aims: [[V3; 4]; 3],
     swept_dir: V3,
     expected: Two<f32>,
@@ -242,6 +244,13 @@ pub(crate) struct Sizes {
     barred: f32,
     /// Where the camera was when it had to go again.
     taken_at: WorldPos,
+    /// The same outside the view: what came back last and when, how many halvings it has to stay below that, and where.
+    behind_tried: (f32, f64),
+    behind_least: f32,
+    behind_at: WorldPos,
+    /// And of textures: how much blur they lost last and when, and what they have to keep.
+    blur_tried: (f32, f64),
+    blur_least: f32,
 }
 
 /// Turns "needs level x or finer" into "in use at level x".
@@ -316,6 +325,11 @@ impl Sizes {
             raised_by: 0.0,
             barred: 0.0,
             taken_at: WorldPos::default(),
+            behind_tried: (0.0, f64::MIN),
+            behind_least: 0.0,
+            behind_at: WorldPos::default(),
+            blur_tried: (0.0, f64::MIN),
+            blur_least: 0.0,
         }
     }
     /// After a jump a whole new place can come in at once, before a sweep has seen any of it.
@@ -430,9 +444,10 @@ impl Sizes {
         if radius >= far {
             return 0.0;
         }
-        let ball = (radius / far).asin();
-        let off = |view: &[V3; 4]| view.iter().map(|p| (-dot(*p, c) / far).clamp(-1.0, 1.0).asin() - ball).fold(0.0, f32::max);
-        self.aims.iter().map(off).fold(f32::MAX, f32::min).to_degrees()
+        // Of the sines first, because this is asked for every group out of view.
+        let off = |view: &[V3; 4]| view.iter().map(|p| -dot(*p, c)).fold(0.0, f32::max);
+        let least = self.aims.iter().map(off).fold(f32::MAX, f32::min) / far;
+        (least.min(1.0).asin() - (radius / far).asin()).max(0.0).to_degrees()
     }
 
     pub fn dir(&self) -> V3 {
@@ -901,6 +916,9 @@ impl Brain {
         if self.jump || len(self.cam.rel(&self.sizes.taken_at)) > ELSEWHERE {
             (self.sizes.patience, self.sizes.raise, self.sizes.barred) = (0.0, RAISE, 0.0);
         }
+        if self.jump || len(self.cam.rel(&self.sizes.behind_at)) > ELSEWHERE {
+            self.sizes.behind_least = 0.0;
+        }
         if self.jump {
             let now = self.now;
             // It might all be in one view.
@@ -1161,7 +1179,11 @@ impl Brain {
             if now > POOLS_FULL {
                 behind = behind.max(fits);
             } else if now < ROOMY && behind > 0.0 && real <= POOLS_FULL {
-                behind = fits;
+                // Only what has loaded says what it leads to, so this may be far too much, over and over again.
+                behind = if self.quiet_behind() { fits.max(self.sizes.behind_least).min(behind) } else { fits };
+                if behind < self.winners.behind {
+                    self.sizes.behind_tried = (behind, self.now);
+                }
             }
             behind = behind.max(self.cfg.behind[0]);
         }
@@ -1289,17 +1311,19 @@ impl Brain {
         if (self.rows[0] != to || self.follow.down > 0.0) && share.log2().abs() < step {
             return;
         }
-        let blunter = line / self.line_share;
-        self.line_share = line;
         self.cfg.rows = want;
         self.reach = self.cfg.reach();
+        self.line_share = line;
+        let share_now = self.cfg.tex_share(self.rows[0], line);
+        let blunter = share_now / self.tex_share;
+        self.tex_share = share_now;
         for n in &mut self.nodes {
             (n.reach, n.cap) = (n.reach * share, if n.cap == NO_CAP { NO_CAP } else { n.cap * share });
         }
         for a in &mut self.pages.assets {
             a.reach *= share;
         }
-        // Textures are made for one size of picture, but they follow the line. Skies have no reach.
+        // Textures too. Skies have no reach.
         for a in self.tiles.assets.iter_mut().filter(|a| a.reach > 0.0) {
             a.reach *= blunter;
         }
@@ -1310,6 +1334,10 @@ impl Brain {
             self.shifted = 0;
             self.wake(false, true);
         }
+    }
+
+    fn quiet_behind(&self) -> bool {
+        self.cfg.trial & 4 != 0 || self.cfg.trial & 8 != 0 && self.calm_s > 0.0
     }
 
     /// From 0 to 1: how near something is to overflowing.
@@ -1394,18 +1422,73 @@ impl Brain {
         self.stats.full[..of].iter().enumerate().filter(|(i, _)| *i != TILES).map(|(_, f)| *f).fold(0.0, f32::max)
     }
 
-    /// When the textures don't fit, they alone get less sharp, slowly. Half as far out they need up
+    /// When the textures don't fit, they load less far ahead, and then they alone get less sharp, slowly. Half as far out they need up
     /// to a quarter of the tiles.
     fn slide_blur(&mut self) {
         let full = self.stats.full[TILES];
         let waited = (self.now - self.blur_at) as f32;
         let too_full = full > POOLS_FULL;
-        if waited < if self.settling { 0.1 } else { 0.5 } || self.want_due.len() > 64 || !(too_full || self.blur > 0.0 && full < 0.8) {
+        let calm = self.cfg.trial & 2 != 0 && self.calm_s > 0.0 && (self.lead_down > 0.0 || self.calm_s >= 1.0 && self.all_seen());
+        if !calm {
+            self.sizes.blur_least = 0.0;
+            self.sizes.blur_tried.1 = f64::MIN;
+            if self.lead_down > 0.0 {
+                // 32: comes back within a few seconds, so that it doesn't fill the line all at once.
+                let back = if self.cfg.trial & 32 != 0 { 0.5 * self.dt } else { LEAD_GIVES };
+                let was = self.lead_down;
+                self.lead_down = (was - back).max(0.0);
+                if (was * 8.0).ceil() != (self.lead_down * 8.0).ceil() {
+                    self.wake(false, true);
+                }
+            }
+        }
+        // So much sharpness nobody sees on a picture with so few rows, so at rest it goes before all else.
+        let unseen = if calm && self.cfg.trial & 16 != 0 {
+            let mut rows = self.cfg;
+            rows.trial |= 1;
+            -rows.tex_share(self.rows[0], 1.0).log2()
+        } else {
+            0.0
+        };
+        let total = self.lead_down + self.blur;
+        let room = full < 0.8 && total > self.sizes.blur_least;
+        // Whoever comes to rest before a blur gets the room of what lies all round.
+        let trade = calm && self.blur > unseen + 0.01 && self.lead_down < LEAD_GIVES;
+        if waited < if self.settling { 0.1 } else { 0.5 } || self.want_due.len() > 64 || !(too_full || room || trade) {
             return;
         }
         let step = 0.5 * (full.max(0.01) / POOLS_GOAL).log2();
-        let most = if self.settling { 1.0 } else if full > POOL_BRIM[1] { HURRIES * waited } else { self.cfg.coarser_per_s * waited };
-        self.blur = (self.blur + step.clamp(-most, most)).clamp(0.0, COARSEST);
+        let most = if self.settling || calm && room {
+            1.0
+        } else if full > POOL_BRIM[1] {
+            HURRIES * waited
+        } else {
+            self.cfg.coarser_per_s * waited
+        };
+        let mut step = step.clamp(-most, most);
+        if !calm {
+            self.blur = (self.blur + step).clamp(0.0, COARSEST);
+        } else if too_full {
+            if self.now - self.sizes.blur_tried.1 < BEHIND_FAILS {
+                // Half as much the next time, until it isn't worth a try.
+                let tried = self.sizes.blur_tried.0;
+                self.sizes.blur_least = if tried - total < 0.1 { tried } else { 0.5 * (tried + total) };
+                self.sizes.blur_tried.1 = f64::MIN;
+            }
+            let first = step.min((unseen - self.blur).max(0.0));
+            let gives = (step - first).min(LEAD_GIVES - self.lead_down);
+            self.lead_down += gives;
+            self.blur = (self.blur + step - gives).min(COARSEST);
+        } else if room {
+            step = step.max(self.sizes.blur_least - total);
+            self.sizes.blur_tried = (total, self.now);
+            let sharper = step.max((unseen - self.blur).min(0.0));
+            let lead = (step - sharper).max(-self.lead_down);
+            self.lead_down += lead;
+            self.blur = (self.blur + step - lead).max(0.0);
+        } else {
+            self.lead_down = (self.lead_down + 1.0).min(LEAD_GIVES);
+        }
         self.blur_at = self.now;
         self.stats.sharp = (-self.blur).exp2();
         self.stats.sharp_min = self.stats.sharp_min.min(self.stats.sharp);
@@ -1445,6 +1528,12 @@ impl Brain {
         let (q, m) = (self.aims, self.stats.margin);
         if pools > 0.98 && self.winners.by_view && self.winners.behind < self.cfg.behind[1] {
             if self.now - self.sizes.changed_at > 0.1 {
+                let (tried, when) = self.sizes.behind_tried;
+                if self.quiet_behind() && self.now - when < BEHIND_FAILS {
+                    // Half as much the next time, so a place comes to rest after a few tries.
+                    self.sizes.behind_least = 0.5 * (tried + self.cfg.behind[1]);
+                    (self.sizes.behind_tried.1, self.sizes.behind_at) = (f64::MIN, self.cam);
+                }
                 self.set_behind((self.winners.behind + 0.25).min(self.cfg.behind[1]));
             }
         } else if pools > 0.98 && m > MARGIN_MIN && self.now - self.sizes.changed_at > 0.25 {

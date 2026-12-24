@@ -234,8 +234,8 @@ mod native {
                 config.page_limit = (config.page_slots as f32 * f) as u32;
                 config.tile_limit = (config.tile_slots as f32 * f) as u32;
             }
-            // Rule 0: as before the cure.
-            config.sabotage = if tries.rule == 0 { stream::Sabotage::ForgetGaps } else { stream::Sabotage::None };
+            // On top of the cure for gaps.
+            config.trial = tries.rule;
             let mut brain = Brain::new(config, world)?;
             brain.set_picture(rows, aspect);
             Ok(Try {
