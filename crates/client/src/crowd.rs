@@ -1103,17 +1103,20 @@ mod tests {
         assert!(lies > 0.3, "{lies}");
     }
 
-    /// The mounts aren't in the repository. `wshard hero horse` makes one.
+    /// The mounts aren't in git, and without this one the tests fail.
+    fn horse() -> Hero {
+        let here = concat!(env!("CARGO_MANIFEST_DIR"), "/../../out/heroes");
+        let folder = std::env::var("HEROES").unwrap_or_else(|_| here.into());
+        let path = format!("{folder}/horse.wshero");
+        let file = std::fs::read(&path).unwrap_or_else(|e| {
+            panic!("{path}: {e}. `wshard hero horse` makes it, or HEROES=<folder> says where it is")
+        });
+        Hero::read(&file).unwrap()
+    }
+
     #[test]
     fn whoever_rides_sits_on_their_mount_and_it_goes_when_they_get_off() {
-        let at = concat!(env!("CARGO_MANIFEST_DIR"), "/../../out/heroes/horse.wshero");
-        let horse = std::fs::read(at)
-            .ok()
-            .map(|file| Hero::read(&file).unwrap());
-        if horse.is_none() {
-            println!("no horse here, so nobody sits on one");
-        }
-        let horse = horse.as_ref();
+        let horse = &horse();
         // How much of a mount is there and how fast it goes, and whether anybody sits, after so many frames.
         let mut t = Two::new();
         let mut after = |other: Other, steeds: &[Option<&Hero>; KINDS], frames: usize| {
@@ -1163,9 +1166,9 @@ mod tests {
             (None, false),
             "it isn't here yet"
         );
-        steeds[0] = horse;
-        let there = horse.map(|_| (0, 1.0, rider.at));
-        assert_eq!(after(rider, &steeds, 60), (there, horse.is_some()));
+        steeds[0] = Some(horse);
+        let there = Some((0, 1.0, rider.at));
+        assert_eq!(after(rider, &steeds, 60), (there, true));
         let gone = Other {
             ride: None,
             empty: false,
@@ -1176,7 +1179,7 @@ mod tests {
         assert!(!sits);
         // It fades where they got off.
         let fades = mount.is_some_and(|m| m.2 == rider.at && (0.2..0.8).contains(&m.1));
-        assert_eq!(fades, horse.is_some(), "{mount:?}");
+        assert!(fades, "{mount:?}");
         assert_eq!(after(gone, &steeds, 30), (None, false));
     }
 
@@ -1195,12 +1198,7 @@ mod tests {
     /// Once a mount can be drawn as one of many, whoever is far off on one is, and so is it.
     #[test]
     fn far_off_the_mounts_are_a_crowd_too() {
-        let at = concat!(env!("CARGO_MANIFEST_DIR"), "/../../out/heroes/horse.wshero");
-        let Ok(file) = std::fs::read(at) else {
-            println!("no horse here, so nobody sits on one");
-            return;
-        };
-        let horse = Hero::read(&file).unwrap();
+        let horse = horse();
         let mut filling = gpu::crowd::Filling::new(&horse);
         while filling.next(&horse).is_some() {}
         assert_eq!(filling.seats.len(), filling.library.len());

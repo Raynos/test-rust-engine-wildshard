@@ -1,5 +1,7 @@
 //! A wave: the hand goes up and down again, near and far off alike, and never when the arm is needed.
 
+mod files;
+
 use glam::{Quat, Vec3, Vec3A};
 use hero::{
     Climb, Hero, Joint, Library, Matrix, Motion, Player, Pose, Saddle, Steps, WAVES, Walker,
@@ -7,16 +9,8 @@ use hero::{
 
 const DT: f32 = 1.0 / 60.0;
 
-fn read(name: &str) -> Option<Hero> {
-    let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/../../out/heroes");
-    let file = std::fs::read(format!("{folder}/{name}.wshero")).ok();
-    if file.is_none() {
-        println!("no {name} here");
-    }
-    file.map(|f| Hero::read(&f).unwrap())
-}
 fn heroes() -> impl Iterator<Item = Hero> {
-    ["rook", "spirit", "castaway"].into_iter().filter_map(read)
+    ["rook", "spirit", "castaway"].into_iter().map(files::read)
 }
 
 fn stands() -> Motion {
@@ -124,10 +118,8 @@ fn joint_of(hero: &Hero, all: &[Matrix], w: &Walker, joint: Joint) -> Vec3A {
 
 #[test]
 fn a_wave_far_off_is_the_wave_nearby() {
-    let mount = read("horse");
-    let saddle = mount
-        .as_ref()
-        .and_then(|m| Saddle::of(m, &Pose::idle(m), Quat::IDENTITY, 0.0, 0.0));
+    let mount = files::read("horse");
+    let saddle = Saddle::of(&mount, &Pose::idle(&mount), Quat::IDENTITY, 0.0, 0.0);
     for hero in heroes() {
         let mut library = Library::new(&hero);
         let mut all = Vec::new();

@@ -1,4 +1,6 @@
-//! Plays the small post that packages/sdk/test/hero.test.ts writes, and Rook himself if he was made.
+//! Plays the small post that packages/sdk/test/hero.test.ts writes, and Rook himself.
+
+mod files;
 
 use glam::{Quat, Vec3};
 use hero::{Climb, Error, Hero, Holds, Joint, MOST_BONES, Matrix, Motion, Player, Pose, Ride};
@@ -261,22 +263,14 @@ fn a_frame_allocates_nothing() {
     assert_eq!(COUNT.with(Cell::get), before);
 }
 
-/// Rook isn't in the repository. `wshard hero rook --room <folder>` makes him.
-fn rook() -> Option<Hero> {
-    let at = concat!(env!("CARGO_MANIFEST_DIR"), "/../../out/heroes/rook.wshero");
-    let Ok(file) = std::fs::read(at) else {
-        println!("no Rook here, so he isn't tried");
-        return None;
-    };
-    Some(Hero::read(&file).unwrap())
+fn rook() -> Hero {
+    files::read("rook")
 }
 
 #[test]
 fn rook_never_jumps_from_one_frame_to_the_next() {
-    if let Some(hero) = rook() {
-        // At the start of a jump his arm goes from his side to above his head in a tenth of a second.
-        never_jumps(&hero, 0.8);
-    }
+    // At the start of a jump his arm goes from his side to above his head in a tenth of a second.
+    never_jumps(&rook(), 0.8);
 }
 
 /// A corner's place at rest, and its bones with their weights.
@@ -316,18 +310,9 @@ fn soles(hero: &Hero, file: &[u8]) -> [Vec<Corner>; 2] {
 /// that: a foot rolls over its toes.
 #[test]
 fn feet_stand_while_they_are_down() {
-    let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/../../out/heroes");
-    let mut files: Vec<_> = (std::fs::read_dir(folder).into_iter().flatten())
-        .map(|f| f.unwrap().path())
-        .filter(|p| p.extension().is_some_and(|e| e == "wshero"))
-        // Nobody walks about in that one.
-        .filter(|p| p.file_stem().is_some_and(|n| n != "moves"))
-        .collect();
-    files.sort();
     let mut wrong = String::new();
-    for path in files {
-        let file = std::fs::read(&path).unwrap();
-        let hero = Hero::read(&file).unwrap();
+    for (name, hero) in files::all() {
+        let file = files::bytes(&name);
         if hero.joint(Joint::FootLeft).is_none() {
             continue;
         }
@@ -402,9 +387,7 @@ fn riding(yaw: f32, bank: f32, speed: f32, on_ground: bool) -> Motion {
 
 #[test]
 fn rook_stands_on_the_board_and_steps_on_and_off_without_a_jump() {
-    let Some(hero) = rook() else {
-        return;
-    };
+    let hero = rook();
     assert!(hero.level(true, false).is_some() && hero.level(false, true).is_some());
     let board = hero.bones.iter().position(|b| b.name == "board").unwrap();
     let feet = [Joint::FootLeft, Joint::FootRight].map(|j| hero.joint(j).unwrap());
@@ -443,9 +426,7 @@ fn rook_stands_on_the_board_and_steps_on_and_off_without_a_jump() {
 /// Who comes to a place on a board was never seen without it: no board swings in from behind them, out of the ground.
 #[test]
 fn who_is_first_seen_on_the_board_is_on_it_at_once() {
-    let Some(hero) = rook() else {
-        return;
-    };
+    let hero = rook();
     let board = hero.bones.iter().position(|b| b.name == "board").unwrap();
     let mut p = Player::new(&hero, 0.0);
     p.go(&hero, riding(0.0, 0.0, 0.0, true), DT);
@@ -459,12 +440,12 @@ fn who_is_first_seen_on_the_board_is_on_it_at_once() {
 #[test]
 fn another_body_goes_on_in_the_same_step() {
     let same = post();
-    let at = |n: &str| format!("{}/../../out/heroes/{n}.wshero", env!("CARGO_MANIFEST_DIR"));
-    let read = |n: &str| std::fs::read(at(n)).ok().map(|f| Hero::read(&f).unwrap());
-    let mut pairs = vec![(same.clone(), same)];
-    if let (Some(spirit), Some(rook)) = (read("spirit"), read("rook")) {
-        pairs.extend([(spirit.clone(), rook.clone()), (rook, spirit)]);
-    }
+    let [spirit, rook] = ["spirit", "rook"].map(files::read);
+    let pairs = [
+        (same.clone(), same),
+        (spirit.clone(), rook.clone()),
+        (rook, spirit),
+    ];
     let moves = |i: usize| match i {
         0..100 => ahead(i as f32 * 0.09),
         100..130 => aloft(6.0 - (i - 100) as f32 * 0.4),
@@ -503,9 +484,10 @@ fn another_body_goes_on_in_the_same_step() {
 /// Matrices of a small film, for a picture of it: HERO_FILM=<file> cargo test -p hero film
 #[test]
 fn film() {
-    let (Some(hero), Ok(to)) = (rook(), std::env::var("HERO_FILM")) else {
+    let Ok(to) = std::env::var("HERO_FILM") else {
         return;
     };
+    let hero = rook();
     let (mut p, mut out, mut film) = (Player::new(&hero, 0.0), NOTHING, Vec::new());
     let mut speed = 0.0_f32;
     for i in 0..12 * 60 {
@@ -591,18 +573,9 @@ fn who_has_no_glide_falls_and_jumps_the_same_way_twice() {
     }
 }
 
-/// The castaway isn't in the repository either. `wshard hero castaway` makes them.
 #[test]
 fn the_castaway_turns_over_and_spreads_out() {
-    let at = concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../out/heroes/castaway.wshero"
-    );
-    let Ok(file) = std::fs::read(at) else {
-        println!("no castaway here, so they aren't tried");
-        return;
-    };
-    let hero = Hero::read(&file).unwrap();
+    let hero = files::read("castaway");
     let clip = |name: &str, at: f32| Pose::at(&hero, hero.clip(name).unwrap(), at);
     let mut p = Player::new(&hero, 0.0);
     let (mut before, mut most) = (*p.pose(), 0.0f32);
@@ -706,15 +679,8 @@ fn swum(hero: &Hero, at: &[f32]) -> (Vec<Vec3>, f32) {
 
 #[test]
 fn whoever_swims_lies_in_the_water_and_stands_up_in_it_and_dives_head_down() {
-    let castaway = concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../out/heroes/castaway.wshero"
-    );
-    let castaway = std::fs::read(castaway)
-        .ok()
-        .map(|f| Hero::read(&f).unwrap());
     // Rook has no clips for it.
-    for hero in [castaway, rook()].into_iter().flatten() {
+    for hero in ["castaway", "rook"].map(files::read) {
         let (at, most) = swum(&hero, &[0.9, 2.9, 3.9, 4.9, 6.9, 8.9]);
         let name = &hero.name;
         println!(
@@ -733,11 +699,9 @@ fn whoever_swims_lies_in_the_water_and_stands_up_in_it_and_dives_head_down() {
     }
 }
 
-/// The clips that heroes teach each other. `wshard moves out/heroes` makes them.
-fn moves() -> Option<Vec<Hero>> {
-    let at = concat!(env!("CARGO_MANIFEST_DIR"), "/../../out/heroes/moves.wshero");
-    let file = std::fs::read(at).ok()?;
-    Some(Hero::read_all(&file).unwrap())
+/// The clips that heroes teach each other.
+fn moves() -> Vec<Hero> {
+    Hero::read_all(&files::bytes("moves")).unwrap()
 }
 
 #[test]
@@ -753,10 +717,7 @@ fn a_hero_learns_from_themselves_what_they_do_already() {
 
 #[test]
 fn whoever_learns_to_swim_lies_in_the_water_as_the_teacher_does() {
-    let (Some(moves), Some(mut rook)) = (moves(), rook()) else {
-        println!("no moves or no rook here, so it isn't tried");
-        return;
-    };
+    let (moves, mut rook) = (moves(), rook());
     let teacher = &moves[0];
     let mut late = Player::new(&rook, 0.0);
     assert_eq!(rook.learn(teacher), teacher.clips.len());
@@ -805,9 +766,7 @@ fn climbs(yaw: f32, ahead: f32, holds: Holds) -> Motion {
 
 #[test]
 fn hands_stay_on_the_edge_in_a_pull() {
-    let Some(hero) = rook() else {
-        return;
-    };
+    let hero = rook();
     let mut p = Player::new(&hero, 1.0);
     for _ in 0..60 {
         p.go(&hero, climbs(1.5, 0.34, Holds::Edge(1.5)), DT);
@@ -834,9 +793,7 @@ fn hands_stay_on_the_edge_in_a_pull() {
 
 #[test]
 fn a_hand_on_a_rung_stays_there_until_it_moves_on() {
-    let Some(hero) = rook() else {
-        return;
-    };
+    let hero = rook();
     let mut p = Player::new(&hero, 0.0);
     for _ in 0..60 {
         p.go(&hero, climbs(0.0, 0.31, Holds::Rungs(1.0)), DT);

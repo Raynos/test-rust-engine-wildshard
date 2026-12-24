@@ -1,46 +1,26 @@
-//! Every hero on every mount. Their files are not in git: `HEROES=<folder>` says where they are, and without it this does
-//! nothing.
+//! Every hero on every mount.
+
+mod files;
 
 use glam::{Quat, Vec3};
 use hero::Joint::{FootLeft, FootRight, HandLeft, HandRight};
 use hero::{Drive, Hero, Motion, Player};
-use std::path::Path;
 
 #[test]
 fn every_hero_reaches_the_reins_and_the_stirrups() {
-    let Ok(folder) = std::env::var("HEROES") else {
-        return;
-    };
-    let folder = Path::new(&folder);
-    let mut seen = 0;
+    let all = files::all();
     for mount in ["horse", "camel", "boar", "elk", "boat", "ship"] {
-        let file = folder.join(format!("{mount}.wshero"));
-        if !file.exists() {
-            println!("no {mount} here");
-            continue;
-        }
-        seen += all_sit_on(&read(&file), folder);
+        assert!(all_sit_on(&files::read(mount), &all) > 0);
     }
-    assert!(seen > 0);
 }
 
 /// In a boat one sits with the tiller or the sheet in hand, and on a ship one stands at the helm: no reins hang there.
 #[test]
 fn every_hero_holds_the_boats_and_the_ships_helm() {
-    let Ok(folder) = std::env::var("HEROES") else {
-        return;
-    };
-    let folder = Path::new(&folder);
-    let mut seen = 0;
-    for name in ["boat.wshero", "ship.wshero"] {
-        let mount = read(&folder.join(name));
-        for entry in std::fs::read_dir(folder).unwrap() {
-            let path = entry.unwrap().path();
-            let who = path.file_name().unwrap().to_string_lossy().into_owned();
-            if !who.ends_with(".wshero") {
-                continue;
-            }
-            let hero = read(&path);
+    let (all, mut seen) = (files::all(), 0);
+    for name in ["boat", "ship"] {
+        let mount = files::read(name);
+        for (who, hero) in &all {
             // Neither another mount nor a post.
             let is_mount = hero.bones.iter().any(|b| b.name == "seat");
             if is_mount || hero.joint(hero::Joint::ThighLeft).is_none() {
@@ -48,7 +28,7 @@ fn every_hero_holds_the_boats_and_the_ships_helm() {
             }
             seen += 1;
             let mut under = Player::new(&mount, 0.0);
-            let mut over = Player::new(&hero, 0.0);
+            let mut over = Player::new(hero, 0.0);
             let mut on = None;
             for _ in 0..120 {
                 let motion = Motion {
@@ -57,10 +37,10 @@ fn every_hero_holds_the_boats_and_the_ships_helm() {
                 };
                 under.go(&mount, motion, 1.0 / 60.0);
                 on = under.saddle(&mount, Quat::IDENTITY, 0.0);
-                over.go(&hero, Motion { sits: on, ..motion }, 1.0 / 60.0);
+                over.go(hero, Motion { sits: on, ..motion }, 1.0 / 60.0);
             }
             let on = on.unwrap();
-            let places = over.pose().places(&hero);
+            let places = over.pose().places(hero);
             let at = |j| Vec3::from(places[hero.joint(j).unwrap()].translation);
             let hands = [HandLeft, HandRight].into_iter().zip(on.reins);
             let hands = hands.map(|(j, to)| at(j).distance(to));
@@ -78,31 +58,21 @@ fn every_hero_holds_the_boats_and_the_ships_helm() {
     assert!(seen > 0);
 }
 
-fn read(p: &Path) -> Hero {
-    Hero::read(&std::fs::read(p).unwrap()).unwrap()
-}
-
 /// How many heroes there are.
-fn all_sit_on(mount: &Hero, folder: &Path) -> u32 {
+fn all_sit_on(mount: &Hero, all: &[(String, Hero)]) -> u32 {
     let mut paces = vec![0.0];
     let strides = mount.clips.iter().filter(|c| c.drive == Drive::Stride);
     paces.extend(strides.map(|c| c.speed));
     let fastest = paces.iter().copied().fold(0.0, f32::max);
     let mut seen = 0;
-    for entry in std::fs::read_dir(folder).unwrap() {
-        let path = entry.unwrap().path();
-        let name = path.file_name().unwrap().to_string_lossy().into_owned();
-        if !name.ends_with(".wshero") {
-            continue;
-        }
-        let hero = read(&path);
+    for (name, hero) in all {
         if hero.bones.iter().any(|b| b.name == "seat") {
             continue;
         }
         seen += 1;
         for speed in paces.iter().copied() {
             let mut under = Player::new(mount, 0.0);
-            let mut over = Player::new(&hero, 0.0);
+            let mut over = Player::new(hero, 0.0);
             for i in 0..240 {
                 let motion = Motion {
                     velocity: Vec3::Z * speed,
@@ -113,13 +83,13 @@ fn all_sit_on(mount: &Hero, folder: &Path) -> u32 {
                 let on = under.saddle(mount, Quat::IDENTITY, speed / fastest);
                 let on = on.unwrap();
                 let sits = Some(on);
-                over.go(&hero, Motion { sits, ..motion }, 1.0 / 60.0);
+                over.go(hero, Motion { sits, ..motion }, 1.0 / 60.0);
                 assert!(over.pose().turns.iter().all(|q| q.is_finite()), "{name}");
                 // Until then they swing into the saddle.
                 if i < 60 {
                     continue;
                 }
-                let places = over.pose().places(&hero);
+                let places = over.pose().places(hero);
                 let at = |j| Vec3::from(places[hero.joint(j).unwrap()].translation);
                 // Short arms hold the reins nearer to the saddle, anywhere on the strap.
                 let knot = on.seat.transform_point3(Vec3::new(0.0, 0.1, 0.14));
