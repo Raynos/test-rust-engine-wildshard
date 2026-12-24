@@ -1291,14 +1291,16 @@ pub fn verdict(rows: &[Row]) -> (bool, Vec<(f32, &Row)>) {
 /// the points have them. Black is nothing.
 pub struct Shot {
     pub row: usize,
+    /// Of a thing that only the first look finds broken: which look this is, 1 or 2.
+    pub cleared: Option<u8>,
     pub size: [usize; 2],
     pub source: Vec<[u8; 3]>,
     pub drawn: Vec<[u8; 3]>,
 }
 
 /// Every thing of a zone, worst first, and pictures of the worst of each list. Of a model and its copies the worst
-/// stands for all.
-pub fn sheet(z: &Zone, shots: usize) -> (Vec<Row>, Vec<Shot>) {
+/// stands for all. `cleared`: pictures of so many, evenly spread, that were red at the first look and aren't any more.
+pub fn sheet(z: &Zone, shots: usize, cleared: usize) -> (Vec<Row>, Vec<Shot>) {
     let (list, whole) = things(z);
     // What is red is looked at again, finer, with what stands beside it and in front of it: a tree that stands once has
     // its leaves there, and a tree at a cliff isn't taken for the cliff.
@@ -1314,20 +1316,29 @@ pub fn sheet(z: &Zone, shots: usize) -> (Vec<Row>, Vec<Shot>) {
     rows.retain(|(r, _)| r.model == 0 || seen.insert(r.model));
     let (mut kinds, mut each) = (rustc_hash::FxHashSet::default(), FxHashMap::<List, usize>::default());
     let mut out = vec![];
+    let picture = |row, i: usize, first: Option<&Row>, at: &Look, cleared| {
+        let mut shot = None;
+        list[i].row(z, &whole, first, Some((at.distance, at.angle)), &mut shot);
+        let [s, d] = shot?;
+        let plain = |m: &Mask| {
+            (0..m.h * m.w).map(|i| if m.has(i) { m.color[i].map(|v| (v as u8).max(40)) } else { [0; 3] }).collect()
+        };
+        Some(Shot { row, cleared, size: [s.w, s.h], source: plain(&s), drawn: plain(&d) })
+    };
+    let well = |(_, (r, (_, first))): &(usize, &(Row, (usize, Option<Row>)))| first.is_some() && r.worst.score <= RED;
+    let all: Vec<_> = rows.iter().enumerate().filter(well).collect();
+    for (row, (_, (i, first))) in all.iter().step_by((all.len() / cleared.max(1)).max(1)).take(cleared) {
+        let Some(f) = first else { continue };
+        out.extend(picture(*row, *i, None, &f.worst, Some(1)));
+        out.extend(picture(*row, *i, Some(f), &f.worst, Some(2)));
+    }
     for (row, (r, (i, first))) in rows.iter().enumerate() {
         let n = each.entry(r.list).or_default();
         if *n >= shots || !kinds.insert(r.like) {
             continue;
         }
         *n += 1;
-        let mut shot = None;
-        list[*i].row(z, &whole, first.as_ref(), Some((r.worst.distance, r.worst.angle)), &mut shot);
-        if let Some([s, d]) = shot {
-            let plain = |m: &Mask| {
-                (0..m.h * m.w).map(|i| if m.has(i) { m.color[i].map(|v| (v as u8).max(40)) } else { [0; 3] }).collect()
-            };
-            out.push(Shot { row, size: [s.w, s.h], source: plain(&s), drawn: plain(&d) });
-        }
+        out.extend(picture(row, *i, first.as_ref(), &r.worst, None));
     }
     (rows.into_iter().map(|r| r.0).collect(), out)
 }

@@ -1,4 +1,4 @@
-//! models <zone file> <out.json> [--break <one in so many>] [--shots <of each list>] [--all]: every thing of a zone, scored,
+//! models <zone file> <out.json> [--break <one in so many>] [--shots <of each list>] [--all] [--cleared <so many>]: every thing of a zone, scored,
 //! worst first, and whether the zone may go out like that. `--break` leaves out clusters, to see that it's noticed. `--all` skips no distance, to see
 //! that nothing is missed.
 fn main() {
@@ -13,8 +13,9 @@ fn main() {
     }
     zone.all = a.iter().any(|v| v == "--all");
     let start = std::time::Instant::now();
-    let shots = a.iter().position(|v| v == "--shots").map_or(0, |i| a[i + 1].parse().expect("a number"));
-    let (rows, shots) = cook::sheet::sheet(&zone, shots);
+    let number =
+        |name: &str| a.iter().position(|v| v == name).map_or(0, |i| a[i + 1].parse::<usize>().expect("a number"));
+    let (rows, shots) = cook::sheet::sheet(&zone, number("--shots"), number("--cleared"));
     for s in shots {
         // Upside up, the source on the left.
         let mut out = format!("P6 {} {} 255\n", s.size[0] * 2 + 4, s.size[1]).into_bytes();
@@ -23,7 +24,11 @@ fn main() {
             out.extend([255; 12]);
             out.extend(s.drawn[line].as_flattened());
         }
-        std::fs::write(format!("{}.{:05}.ppm", a[1], s.row), out).unwrap();
+        let name = match s.cleared {
+            Some(look) => format!("{}-cleared.{:05}-{look}.ppm", a[1], s.row),
+            None => format!("{}.{:05}.ppm", a[1], s.row),
+        };
+        std::fs::write(name, out).unwrap();
     }
     std::fs::write(&a[1], serde_json::to_vec(&rows).unwrap()).unwrap();
     use cook::sheet::{List, RED};
