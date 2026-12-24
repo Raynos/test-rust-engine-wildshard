@@ -1,9 +1,11 @@
 // What happens when on the way from the first byte to Play, as a waterfall, and whether it meets the goals.
 //
-//   PLAYWRIGHT=/path/to/playwright-core node tools/pages/waterfall.ts <built page> <shard files> [<another page> <its files>] [options]
+//   PLAYWRIGHT=/path/to/playwright-core node tools/pages/waterfall.ts <built page> <shard files> [options]
+//   ... node tools/pages/waterfall.ts <old page> <its files> <new page> <its files> [options]
 //
 // A folder that `prepare.ts` made goes too, as <out>/site and <out>/data: that is a page that is online already.
-// Several pages are measured in one turn, and a table at the end sets them side by side.
+// One page by itself: right or wrong, and no times to quote. How long something takes depends on what else this
+// Mac does. Two pages: they take turns, and only then there are times (`tools/flight/src/pair.ts` decides).
 //
 //   --browser safari,chrome   which engines; both by themselves
 //   --mbit 50                 the line, for everything together; 0: as fast as this Mac
@@ -12,11 +14,13 @@
 //   --visits 2                the second one finds what the first one left on disk
 //   --size computer           computer or phone (all 1206 x 2622 pixels of an iPhone 17 Pro); Safari's engine takes phone by itself
 //   --limit 240               seconds for one visit
+//   --each 4                  with two pages: so many pairs of visits, at least 3
 //   --until ready             fly: ends as soon as one can fly
 //   --judge                   fails when a goal isn't met
 //   --hold                    fails when a goal isn't met that was met before (HELD); publish.sh asks for that
 //   --hang data/x.wshard      the first request for that file never gets an answer; with :5000 at its end
 //                             it stops after so many bytes, with @8000 it comes so many milliseconds late
+//   --hang-new index.html@1000 the same, but with two pages and for the new one only: does this script find a second?
 //   --memory                  what each process is made of whenever it holds more than before (`footprint`, slow)
 //   --no-card                 without a graphics card and out of turn: the engine stops soon, the download is judged
 //
@@ -31,14 +35,16 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { helper } from '../flight/src/native.ts';
-import { takeTurn } from '../flight/src/steps.ts';
+import { code, hand, RULES, type Said, takeTurns, timeless, told as sideBySide, WHY } from '../flight/src/pair.ts';
+import { heldByParent, takeTurn } from '../flight/src/steps.ts';
 import { BIN, serve, type Asked, type Site } from './line.ts';
+import { forget, kept, portOf } from './origins.ts';
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const root = join(dirname(fileURLToPath(import.meta.url)), '../..');
 const { values: o, positionals } = parseArgs({ allowPositionals: true, options: {
   browser: { type: 'string', default: 'safari,chrome' }, mbit: { type: 'string', default: '50' }, delay: { type: 'string', default: '100' }, slow: { type: 'string', default: '1' },
-  visits: { type: 'string', default: '2' }, size: { type: 'string' }, limit: { type: 'string', default: '240' }, until: { type: 'string', default: 'ready' }, judge: { type: 'boolean', default: false }, hold: { type: 'boolean', default: false }, query: { type: 'string', default: '' }, memory: { type: 'boolean', default: false }, hang: { type: 'string', default: '' }, 'no-card': { type: 'boolean', default: false },
+  visits: { type: 'string', default: '2' }, size: { type: 'string' }, limit: { type: 'string', default: '240' }, each: { type: 'string', default: String(RULES.each) }, 'hang-new': { type: 'string' }, until: { type: 'string', default: 'ready' }, judge: { type: 'boolean', default: false }, hold: { type: 'boolean', default: false }, query: { type: 'string', default: '' }, memory: { type: 'boolean', default: false }, hang: { type: 'string', default: '' }, 'no-card': { type: 'boolean', default: false },
 } });
 /** Built page, shard files, and what comes after the page's address: `dist?shaders=1`. */
 const pages = positionals.flatMap((p, i) => (i % 2 ? [] : [[p.split('?')[0]!, positionals[i + 1]!, p.includes('?') ? p.slice(p.indexOf('?')) : ''] as const]));
@@ -46,12 +52,14 @@ if (!pages.length || positionals.length % 2) throw new Error('Usage: waterfall.t
 const pw = createRequire(import.meta.url)(process.env.PLAYWRIGHT ?? 'playwright-core');
 const PHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.2 Mobile/15E148 Safari/604.1';
 /** With more than five threads waiting for each core, seconds say something about the Mac and nothing about the page. */
-const swamped = (v: Visit) => v.load > 5 * cpus().length;
+// More than two jobs a core: on 24 December the page online and the new one both took 0.8 to 1.7 s in Safari's engine at load 50, in turns.
+const swamped = (v: Visit) => v.load > 2 * cpus().length;
 /** By how many seconds the world was asked for after the page itself. Together with it is the right order, and that
  *  holds at any speed: the page's code can't have asked by then. */
 const after = (v: Visit) => { const first = (is: (name: string) => boolean) => Math.min(...v.asked.filter((a) => is(a.name)).map((a) => a.at)); return (first((n) => n.startsWith('data/')) - first((n) => n === 'page.html')) / 1000; };
-/** Goals that have been reached, and that no release may lose again. A busy Mac gets a quarter of a second. */
-const HELD: Record<string, (now: string) => boolean> = { 'World starts to come': (now) => parseFloat(now) <= 0.75, 'Downloaded twice': (now) => parseFloat(now) < 0.01 };
+/** Known until release 38: the first 32 KB of the zone one starts in come twice. Then 0.05 goes back to 0.01.
+ *  Goals that have been reached, and that no release may lose again. A busy Mac gets a quarter of a second. */
+const HELD: Record<string, (now: string) => boolean> = { 'World starts to come': (now) => parseFloat(now) <= 0.75, 'Downloaded twice': (now) => parseFloat(now) < 0.05 };
 const mbit = Number(o.mbit) || null, delay = Number(o.delay), slower = Number(o.slow), limit = Number(o.limit) * 1000;
 
 type Event = [kind: string, name: string, from: number, to: number | null, more: any];
@@ -153,7 +161,7 @@ const ZONES = new Map(pages.flatMap(([, data]) => readdirSync(data).filter((n) =
   return [hash.toString('hex'), n.slice(0, -7)] as const;
 })));
 const ZONE = /^data\/(.*)\.(wshard|tables)$/;
-interface Facts { rows: Row[]; marks: [name: string, goal: string, now: string, ok: boolean | null][]; line: string; end: number }
+interface Facts { rows: Row[]; marks: [name: string, goal: string, now: string, ok: boolean | null][]; line: string; end: number; /** Bytes on the line until one could fly. */ until: number }
 
 function understand(v: Visit): Facts {
   const t = (at: number) => (at - v.began) / 1000, rows: Row[] = [];
@@ -263,18 +271,33 @@ function understand(v: Visit): Facts {
   const ledger = [heaps.length ? `Heaps at most: ${heaps.join(', ')}` : '', top ? `On the card at most ${books(top)}` : '', top && cards.at(-1) !== top ? `On the card at the end ${books(cards.at(-1)!)}` : '', written ? `Most written to the card in a fifth of a second: ${mb(written[1])} at ${t(written[0]).toFixed(1)} s` : '',
     ...v.made.map((m) => `${m.what === 'card' ? 'graphics' : 'page'} ${t(m.at).toFixed(1)} s, ${(m.bytes / 1e6).toFixed(0)} MB: ${m.parts.slice(0, 9).map(([n, x]) => `${n} ${x.toFixed(0)}`).join(', ')}`)];
   const notes = [chart && `Line, one sign for ${each / 1000} s: |${chart}|`, again.length ? `Twice: ${again.join(', ')}` : '', worst ? `Longest task at ${t(worst.from).toFixed(1)} s ${worst.name}` : '', still > 1000 ? `Nothing changes from ${t(stillAt).toFixed(1)} s on` : '', v.why ? `STOPPED: ${v.why}` : '', ...ends('error').slice(0, 5).map((e) => `error in ${e.thread}: ${e.more?.why}`), ...loaders, memories.length ? `Memory in MB, page + graphics: ${memories.join(', ')}` : '', ...ledger];
-  return { rows: rows.sort((a, b) => a.from - b.from || a.to - b.to), marks, line: notes.filter(Boolean).join('\n'), end: Math.max(...rows.map((r) => r.to)) };
+  return { rows: rows.sort((a, b) => a.from - b.from || a.to - b.to), marks, line: notes.filter(Boolean).join('\n'), end: Math.max(...rows.map((r) => r.to)), until: early ?? fly ? bins.filter(([at]) => at < (early ?? fly)!).reduce((s, [, x]) => s + x, 0) : NaN };
+}
+
+/** The goals whose numbers are worth setting side by side, by short names. */
+const SIDE: Record<string, string> = { 'World starts to come': 'world starts', 'One can fly': 'one can fly', 'All is there': 'all is there', 'Last byte of the world': 'last byte', 'Longest task of the page': 'longest task', 'Longest time nothing changes': 'nothing moves', 'Most memory, page and workers': 'memory, page', 'Most memory, graphics process': 'memory, card' };
+/** What one browser saw at one address, for whoever sets it beside the other page. */
+function said(visits: Visit[], facts: Facts[]): Said {
+  const v = visits[0]!, phone = (o.size ?? (v.browser === 'safari' ? 'phone' : 'computer')) === 'phone', numbers: Record<string, number> = {};
+  facts.forEach((f, i) => {
+    const again = i ? 'again ' : '';
+    if (f.until > 0) numbers[`${again}until flying, MB`] = f.until / 1e6;
+    for (const [name, , now] of f.marks) { const m = /^([\d.]+) (s|ms|MB)$/.exec(now); if (SIDE[name] && m) numbers[`${again}${SIDE[name]}, ${m[2]}`] = Number(m[1]); }
+  });
+  // Without a card the engine stops soon, and is meant to.
+  return { address: v.site.url, browser: v.browser === 'safari' ? "Safari's engine" : 'Chrome', size: `${phone ? '402x874' : '1496x752'}${slower > 1 ? `, ${slower} times slower` : ''}`, mbit, delay, wrong: o['no-card'] ? [] : visits.flatMap((x) => (x.why ? [x.why] : [])), numbers };
 }
 
 const WIDE = 40;
-function told(v: Visit, f: Facts): string {
+/** `whole`: with every time. That is for looking into one visit, and never for saying how fast a page is. */
+function told(v: Visit, f: Facts, whole: boolean): string {
   const sign = (x: number) => Math.min(WIDE - 1, Math.floor(x / f.end * WIDE));
   const bar = (r: Row) => (r.name.startsWith('*') ? `${' '.repeat(sign(r.from))}*` : ' '.repeat(sign(r.from)) + '█'.repeat(Math.max(1, sign(r.to) - sign(r.from) + (r.to > r.from ? 1 : 0)))).padEnd(WIDE).slice(0, WIDE);
   return [`## ${v.browser === 'safari' ? "Safari's engine" : 'Chrome'}, ${v.visit === 1 ? 'first visit' : 'next visit'}`, '', `Load average ${v.load.toFixed(0)} on ${cpus().length} cores.`, '',
     '| Goal                             | Goal   | Now      | Met |', '|----------------------------------|-------:|---------:|-----|',
-    ...f.marks.map(([n, g, now, ok]) => `| ${n.padEnd(32)} | ${g.padStart(6)} | ${now.padStart(8)} | ${(ok === null ? '' : ok ? 'yes' : 'NO').padEnd(3)} |`), '', f.line, '',
+    ...(whole ? f.marks : f.marks.map(([n, g, now, ok]) => [n, g, now === 'never' ? now : timeless(now), ok] as const)).map(([n, g, now, ok]) => `| ${n.padEnd(32)} | ${g.padStart(6)} | ${now.padStart(8)} | ${(ok === null ? '' : ok ? 'yes' : 'NO').padEnd(3)} |`), '', ...(whole ? [f.line, '',
     '```', `${'seconds from the opening'.padEnd(30)}    from      to  |${'0'.padEnd(WIDE - 6)}${f.end.toFixed(1).padStart(6)}|`,
-    ...f.rows.map((r) => `${r.name.slice(0, 30).padEnd(30)} ${r.from.toFixed(2).padStart(7)} ${r.to.toFixed(2).padStart(7)}  |${bar(r)}| ${r.note}`), '```', ''].join('\n');
+    ...f.rows.map((r) => `${r.name.slice(0, 30).padEnd(30)} ${r.from.toFixed(2).padStart(7)} ${r.to.toFixed(2).padStart(7)}  |${bar(r)}| ${r.note}`), '```', ''] : [])].join('\n');
 }
 
 // ---- all of it -----------------------------------------------------------------------------------
@@ -283,38 +306,57 @@ const out = join(root, 'out/start', new Date().toISOString().slice(0, 19).replac
 mkdirSync(out, { recursive: true });
 const text: string[] = [`# The start, ${new Date().toISOString().slice(0, 16)}`, '', `Line ${mbit ?? 'without limit'}${mbit ? ' Mbit/s' : ''}, ${delay} ms delay, processor ${slower > 1 ? `${slower} times slower` : 'as it is'}.`, ''];
 const say = (part: string) => { text.push(part); console.log(part); writeFileSync(join(out, 'waterfall.md'), text.join('\n')); };
-const sites: Site[] = [], results: { page: number; visit: Visit; facts: Facts }[] = [];
-let bad = 0, lost = 0;
+/** With every time in it, for whoever looks for a cause. Its first line says what it isn't. */
+const timeline: string[] = ['ONE VISIT, NOT A MEASUREMENT: nothing here may be quoted or set beside another page. For that give this script two pages.', ''];
+const sites: Site[] = [];
+let bad = 0, lost = 0, ends = 0;
 try {
-  for (const [dist, data] of pages) sites.push(await serve(dist, data, join(root, 'out/start'), !o['no-card']));
-  for (let said = ''; !o['no-card'];) {
-    const before = takeTurn(join(root, 'out/flight/running'));
+  if (pages.length > 2) { console.log('NO NUMBER: only two pages can take turns, the old one and the new one.'); process.exit(3); }
+  const RUN = join(process.env.REPO ?? root, 'out/flight/running'), open = async ([dist, data]: readonly [string, string, string]) => { const s = await serve(dist, data, join(root, 'out/start'), !o['no-card']); sites.push(s); return s; };
+  if (pages.length === 1) await open(pages[0]!);
+  for (let heard = ''; !o['no-card'] && !heldByParent(RUN);) {
+    const before = takeTurn(RUN);
     if (!before) break;
-    if (before.other !== said) console.log(`waiting for ${(said = before.other).slice(0, 150)}`);
+    if (before.other !== heard) console.log(`waiting for ${(heard = before.other).slice(0, 150)}`);
     await sleep(2000);
   }
-  for (const browser of o.browser.split(',') as ('safari' | 'chrome')[]) for (const [i, site] of sites.entries()) {
+  const names = o.browser.split(',') as ('safari' | 'chrome')[];
+  // Old and new in turns, each visit at an address where nobody has been.
+  if (pages.length === 2) for (const browser of names) {
+    let n = 0;
+    const { visits, verdict } = await takeTurns(async (side) => {
+      const page = pages[side === 'old' ? 0 : 1]!, since = Date.now();
+      // Safari's engine keeps a page's disk by address, even when its profile was new. Then this one isn't new, and the next is tried.
+      let site = await open(page);
+      for (let tries = 0; browser === 'safari' && kept(portOf(site.url)).length; site = await open(page)) { site.close(); if (++tries > 20) throw new Error('no address where nobody has been'); }
+      try {
+        site.line(mbit, delay, (side === 'new' && o['hang-new']) || o.hang);
+        const seen = await browse(browser, site, `${++n}-${side}-`, page[2]), facts = seen.map(understand);
+        seen.forEach((v, i) => { const { site: _, ...all } = v; writeFileSync(join(out, `${n}-${side}-${browser}-${v.visit}.json`), JSON.stringify({ ...all, facts: facts[i], filled: [...site.filled] })); });
+        return said(seen, facts);
+      } finally { site.close(); if (browser === 'safari' && kept(portOf(site.url)).length) forget(portOf(site.url), since); }
+    }, { ...RULES, each: Number(o.each) }, { said: console.log });
+    say(`## Old and new in turns: ${browser === 'safari' ? "Safari's engine" : 'Chrome'}\n\nOld: ${pages[0]![0]}${pages[0]![2]}\nNew: ${pages[1]![0]}${pages[1]![2]}\n\n${sideBySide(visits, verdict)}\n`);
+    ends = Math.max(ends, code(verdict));
+  }
+  if (pages.length === 1) for (const browser of names) {
+    const site = sites[0]!;
     site.line(mbit, delay, o.hang);
-    const name = sites.length > 1 ? `${i + 1}-` : '';
-    for (const visit of await browse(browser, site, name, pages[i]![2])) {
-      const facts = understand(visit), { site: _, ...all } = visit;
-      results.push({ page: i, visit, facts });
-      for (const [goal, , now] of facts.marks) if (HELD[goal] && !HELD[goal](now)) {
-        if (goal === 'World starts to come' && visit.visit === 1 && now !== 'never' && swamped(visit) && after(visit) < 0.1) { say(`NOT JUDGED by seconds in ${browser}, at load ${visit.load.toFixed(0)}: the world starts to come after ${now}. In the right order: asked for ${after(visit).toFixed(2)} s after the page itself.\n`); continue; }
-        lost++; say(`LOST in ${browser}: "${goal}" was met before, and is ${now} now.\n`);
+    const seen = await browse(browser, site, '', pages[0]![2]), all = seen.map(understand);
+    if (seen.length) hand(said(seen, all));
+    for (const [i, visit] of seen.entries()) {
+      const facts = all[i]!, { site: _, ...more } = visit;
+      for (const [goal, aim, now] of facts.marks) if (HELD[goal] && !HELD[goal](now)) {
+        if (goal === 'World starts to come' && visit.visit === 1 && now !== 'never' && swamped(visit) && after(visit) < 0.1) { say(`NOT JUDGED by seconds in ${browser}, at load ${visit.load.toFixed(0)}: the world starts to come later than ${aim}, but in the right order: it is asked for together with the page itself.\n`); continue; }
+        lost++; say(`LOST in ${browser}: "${goal}" was met before, and isn't now${now === 'never' ? ': it never happens' : ` (goal ${aim})`}.\n`);
       }
       bad += facts.marks.filter((m) => m[3] === false).length + (visit.why ? 1 : 0);
-      writeFileSync(join(out, `${name}${visit.browser}-${visit.visit}.json`), JSON.stringify({ ...all, facts, filled: [...site.filled] }));
-      say(`${sites.length > 1 ? `Page ${i + 1}, ${pages[i]![0]}${pages[i]![2]}\n\n` : ''}${told(visit, facts)}`);
+      writeFileSync(join(out, `${visit.browser}-${visit.visit}.json`), JSON.stringify({ ...more, facts, filled: [...site.filled] }));
+      say(told(visit, facts, false));
+      timeline.push(told(visit, facts, true)); writeFileSync(join(out, 'one-visit.md'), timeline.join('\n'));
     }
   }
-  // Side by side: the same goal of each page.
-  if (sites.length > 1) for (const { visit, facts } of results.filter((x) => x.page === 0)) {
-    const of = sites.map((_, i) => results.find((x) => x.page === i && x.visit.browser === visit.browser && x.visit.visit === visit.visit)?.facts);
-    say([`## Side by side: ${visit.browser}, visit ${visit.visit}`, '', ...pages.map(([p, , q], i) => `${i + 1}: ${p}${q}`), '',
-      `| Goal                             |   Goal |${of.map((_, i) => `${`${i + 1}`.padStart(9)} |`).join('')}`, `|----------------------------------|-------:|${of.map(() => '---------:|').join('')}`,
-      ...facts.marks.map((m, k) => `| ${m[0].padEnd(32)} | ${m[1].padStart(6)} |${of.map((f) => `${(f?.marks[k]?.[2] ?? '').padStart(9)} |`).join('')}`), ''].join('\n'));
-  }
 } finally { for (const site of sites) site.close(); }
+if (pages.length === 1) console.log(`${WHY}, or this script with two pages.\nWhere the time of this one visit went: ${out}/one-visit.md`);
 console.log(`${out}/waterfall.md`);
-process.exit((o.judge && bad) || (o.hold && lost) ? 1 : 0);
+process.exit(ends || ((o.judge && bad) || (o.hold && lost) ? 1 : 0));

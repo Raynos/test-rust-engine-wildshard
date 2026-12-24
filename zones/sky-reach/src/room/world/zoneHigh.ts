@@ -3,6 +3,7 @@
  * shrines and the Gale Ring that carries you between them, the kite
  * pirates' camp and Crow's Perch.
  */
+import { travel } from '../../travel.ts';
 import { echoCatch } from './heights/echoCatch.ts';
 import { kiteMast, rack, tentWing } from './heights/kites.ts';
 import { stakes } from './heights/stockade.ts';
@@ -179,13 +180,14 @@ function kiteCamp(z: Zone): void {
   // the way in: a glow bridge from Heights Dock, down across the gap
   const kc = z.isl(id).def;
   const a = z.rim('heights_dock', kc.x, kc.z - 30, 0.93);
-  const b = z.rim(id, kc.x + 16, kc.z - 23, 0.9);
+  // travel version: the camp lies nearer and the whale keeps 24 m off, so the light goes straight to its near rim
+  const b = travel.on ? z.rim(id, a.x, a.z, 0.9) : z.rim(id, kc.x + 16, kc.z - 23, 0.9);
   a.y += 0.25;
   b.y += 0.25;
   // His back cuts diagonally across this gap on the way out of the
   // eastern berth. Leave space for the tents and the rider at full bob.
   const arc = (t: number, y: number) => a.clone().lerp(b, t).setY(y);
-  z.glow([a, arc(.21, 370.2), arc(.39, 375.3), arc(.57, 375.4), arc(.69, 371.8), b],
+  z.glow(travel.on ? [a, arc(.5, (a.y + b.y) / 2 + 1.5), b] : [a, arc(.21, 370.2), arc(.39, 375.3), arc(.57, 375.4), arc(.69, 371.8), b],
     3.4, { from: 'heights_dock', to: id, id: 'glow:heights_dock-kite_camp' });
 }
 

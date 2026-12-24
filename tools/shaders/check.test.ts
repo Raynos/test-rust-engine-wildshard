@@ -1,0 +1,30 @@
+// node --test tools/shaders/check.test.ts      needs neither Chrome nor naga, and takes less than a second
+//
+// The check puts zones' shaders together as the engine does, from the engine's own text. If the engine's text gets a new marker and
+// packages/shader/src/check/engine.ts isn't told, the check of every zone stops: that must be seen with the change, not at a cook.
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+import { groupWgsl } from '../../packages/shader/src/check/engine.ts';
+
+const read = (name: string): string => readFileSync(new URL(`../../crates/gpu/src/${name}`, import.meta.url), 'utf8'), LOOKS = ['opaque', 'mask', 'blend', 'add'] as const;
+const entry = read('wgsl/entry.wgsl'), rust = read('wgsl.rs'), group = rust.slice(rust.indexOf('pub fn group('), rust.indexOf('fn hole('));
+const own = [{ module: { name: 'own', maxOffset: 1, wgsl: 'fn move_own() {}\nfn surface_own() { ws_screen(); }' }, info: { state: { alpha: 'opaque' } } }] as unknown as Parameters<typeof groupWgsl>[0];
+
+test('the check fills every marker in entry.wgsl, with and without a shader of the zone, for every way to be seen through', () => {
+  assert.ok((entry.match(/\/\/@\w+/g) ?? []).length >= 5, 'entry.wgsl has hardly any markers: was it read?');
+  for (const alpha of LOOKS) for (const list of [[], own]) assert.doesNotMatch(groupWgsl(list, alpha), /\/\/@\w/, alpha);
+});
+test('it knows the same markers as `group` in wgsl.rs', () => {
+  const sorted = (found: Iterable<string>): string[] => [...new Set(found)].sort();
+  assert.deepEqual(sorted(entry.match(/\/\/@\w+/g) ?? []), sorted([...group.matchAll(/\.replace\(\s*"(\/\/@\w+)/g)].map((m) => m[1]!)));
+});
+test('the mist is the engine\'s, line by line', () => {
+  for (const [line, alpha] of [
+    ['let sky = ws_sky_behind(v.clip.xy);', 'opaque'], ['light = mix(sky.rgb, mix(ws_fog_color(p.view, z) * z.sun_col.w, light, clear), clear);', 'mask'],
+    ['if (ws_grain(v.clip.xy) >= clear) { alpha = sky.a; }', 'opaque'], ['alpha *= clear;', 'blend'],
+  ] as const) {
+    assert.ok(group.includes(line), `wgsl.rs no longer says '${line}': change packages/shader/src/check/engine.ts with it`);
+    assert.ok(groupWgsl([], alpha).includes(line), `engine.ts doesn't say '${line}'`);
+  }
+});

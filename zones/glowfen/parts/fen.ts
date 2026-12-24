@@ -2,11 +2,11 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { far, kind, pulse, solid, surface, type LiveValue, type Zone } from '@engine2/sdk';
-import { drift, rise, water as waterShader } from '../shaders/index.ts';
+import { drift, glowing, rise, tree as treeShader, water as waterShader } from '../shaders/index.ts';
 import { channelX, LANTERNS, lerp, mangroveSpots, SHRINE, SPAWN, stream, WATER_LEVEL, WATER_RADIUS, type Land } from './land.ts';
 
-export function materials() {
-  return {
+export function materials(travel = false) {
+  const M = {
     bark: new THREE.MeshStandardMaterial({ name: 'bark', color: '#2b2219', roughness: 0.9 }),
     leaf: new THREE.MeshStandardMaterial({ name: 'leaf', color: '#1f3d2a', roughness: 0.85, flatShading: true }),
     capCyan: new THREE.MeshStandardMaterial({ name: 'cap-cyan', color: '#3ff2e0', emissive: '#3ff2e0', emissiveIntensity: 2.2, roughness: 0.5 }),
@@ -18,7 +18,13 @@ export function materials() {
     rune: new THREE.MeshStandardMaterial({ name: 'rune', color: '#7fe8ff', emissive: '#5fd8ff', emissiveIntensity: 1.6, roughness: 0.4 }),
     lantern: new THREE.MeshStandardMaterial({ name: 'lantern', color: '#ffcf7a', emissive: '#ffb347', emissiveIntensity: 4, roughness: 0.4 }),
     reed: new THREE.MeshStandardMaterial({ name: 'reed', color: '#2c4a2a', roughness: 0.8, side: THREE.DoubleSide }),
+    litBark: surface(treeShader, { colour: '#2b2219', rough: 0.9 }, { name: 'bark' }), litLeaf: surface(treeShader, {}, { name: 'leaf' }),
   };
+  if (travel) for (const name of ['capCyan', 'capPink', 'lotus', 'rune', 'lantern'] as const) {
+    const m = M[name] as THREE.MeshStandardMaterial;
+    M[name] = surface(glowing, { colour: '#' + m.color.getHexString(), light: '#' + m.emissive.getHexString(), bright: m.emissiveIntensity, rough: m.roughness }, { name: m.name, fog: false }) as never;
+  }
+  return M;
 }
 export type Materials = ReturnType<typeof materials>;
 
@@ -38,9 +44,39 @@ const flicker = <T extends THREE.PointLight>(lamp: T, rate: number, amount: numb
   return pulse(lamp, { period: (2 * Math.PI) / (rate * 2.1), min: (1 - amount) / (1 + amount) });
 };
 
+/** The caps at the trees' feet: which tree, where, how large, and whether they are clear of the roads. */
+function capRows(land: Land): { pink: boolean; tree: number; x: number; z: number; s: number; lift: number; clear: boolean }[] {
+  const rand = stream(19), spots = mangroveSpots();
+  return Array.from({ length: 420 }, (_, i) => {
+    const tree = Math.floor(rand() * spots.length), [sx, sz] = spots[tree]!, a = rand() * Math.PI * 2, r = 1 + rand() * 3, s = 0.5 + rand() * 1.4;
+    const x = sx + Math.cos(a) * r, z = sz + Math.sin(a) * r;
+    return { pink: i % 3 === 0, tree, x, z, s, lift: rand() * 0.7, clear: land.toRoad(sx, sz) >= 13 && land.toRoad(x, z) >= 10 };
+  });
+}
+/**
+ * The light of the caps on a tree, as colours of its points: each side gets what shines on it from below. Many times what so small
+ * lamps would give, or it wouldn't show at all; never more than MOST, so the fen stays dark.
+ */
+const CAPLIGHT = 0.35, MOST = 0.028;
+function litFromBelow(geometry: THREE.BufferGeometry, tree: THREE.Object3D, caps: readonly { at: THREE.Vector3; colour: THREE.Color; s: number }[], flat: boolean): THREE.BufferGeometry {
+  const g = flat && geometry.index ? geometry.toNonIndexed() : geometry; if (flat) g.computeVertexNormals(); tree.updateMatrix();
+  const pos = g.attributes.position!, nrm = g.attributes.normal!, out = new Float32Array(pos.count * 3), p = new THREE.Vector3(), n = new THREE.Vector3(), to = new THREE.Vector3(), sum = new THREE.Color();
+  for (let i = 0; i < pos.count; i++) {
+    p.fromBufferAttribute(pos, i).applyMatrix4(tree.matrix); n.fromBufferAttribute(nrm, i); sum.setRGB(0, 0, 0);
+    for (const c of caps) {
+      const d2 = to.copy(c.at).sub(p).lengthSq(), k = Math.max(0, (to.divideScalar(Math.sqrt(d2)).dot(n) + 0.35) / 1.35);
+      sum.r += c.colour.r * k * c.s * c.s / (d2 + 4); sum.g += c.colour.g * k * c.s * c.s / (d2 + 4); sum.b += c.colour.b * k * c.s * c.s / (d2 + 4);
+    }
+    const all = CAPLIGHT / 1.35, top = Math.max(sum.r, sum.g, sum.b) * all, ease = top > 0 ? all * (1 - Math.exp(-top / MOST)) * MOST / top : 0;
+    out[i * 3] = sum.r * ease; out[i * 3 + 1] = sum.g * ease; out[i * 3 + 2] = sum.b * ease;
+  }
+  g.setAttribute('color', new THREE.BufferAttribute(out, 3));
+  return g;
+}
+
 /** Mangroves: arched stilt roots, a leaning trunk, a dark canopy. Every tree is its own shape, as in the live zone. */
 export function mangroves(part: THREE.Group, M: Materials, land: Land): void {
-  const rand = stream(13);
+  const rand = stream(13), rows = land.travel ? capRows(land) : [];
   kind(part, 'tree');
   mangroveSpots().forEach(([x, z, s], n) => {
     const top = new THREE.Vector3(lerp(-0.6, 0.6, rand()), 3.2, lerp(-0.6, 0.6, rand())), bark: THREE.BufferGeometry[] = [], leaf: THREE.BufferGeometry[] = [];
@@ -62,7 +98,9 @@ export function mangroves(part: THREE.Group, M: Materials, land: Land): void {
     tree.name = `mangrove-${n + 1}`;
     tree.position.set(x, land.height(x, z) - 0.1, z);
     tree.scale.setScalar(s);
-    const trunkMesh = new THREE.Mesh(joined(bark), M.bark), crown = new THREE.Mesh(joined(leaf), M.leaf);
+    const mine = rows.filter((c) => c.tree === n && c.clear).map((c) => ({ at: new THREE.Vector3(c.x, Math.max(WATER_LEVEL, land.height(c.x, c.z)) + c.lift, c.z), colour: new THREE.Color(c.pink ? '#ff4fd8' : '#3ff2e0'), s: c.s }));
+    const lit = (g: THREE.BufferGeometry, flat: boolean): THREE.BufferGeometry => (land.travel ? litFromBelow(g, tree, mine, flat) : g);
+    const trunkMesh = new THREE.Mesh(lit(joined(bark), false), land.travel ? M.litBark : M.bark), crown = new THREE.Mesh(lit(joined(leaf), true), land.travel ? M.litLeaf : M.leaf);
     trunkMesh.name = 'bark'; crown.name = 'crown';
     tree.add(trunkMesh, crown);
     const post = hiddenSolid(new THREE.CylinderGeometry(1.2 * s, 1.2 * s, 3, 8), M.bark, 'wood');
@@ -74,12 +112,7 @@ export function mangroves(part: THREE.Group, M: Materials, land: Land): void {
 
 /** Glowing caps at the mangrove feet, two thirds cyan and one third pink. */
 export function caps(zone: Zone, M: Materials, land: Land): void {
-  const rand = stream(19), spots = mangroveSpots(), shape = new THREE.SphereGeometry(0.22, 8, 4, 0, Math.PI * 2, 0, Math.PI / 2);
-  const rows = Array.from({ length: 420 }, (_, i) => {
-    const [sx, sz] = spots[Math.floor(rand() * spots.length)], a = rand() * Math.PI * 2, r = 1 + rand() * 3, s = 0.5 + rand() * 1.4;
-    const x = sx + Math.cos(a) * r, z = sz + Math.sin(a) * r;
-    return { pink: i % 3 === 0, x, z, s, lift: rand() * 0.7, clear: land.toRoad(sx, sz) >= 13 && land.toRoad(x, z) >= 10 };
-  });
+  const shape = new THREE.SphereGeometry(0.22, 8, 4, 0, Math.PI * 2, 0, Math.PI / 2), rows = capRows(land);
   for (const [name, pink, material] of [['caps-cyan', false, M.capCyan], ['caps-pink', true, M.capPink]] as const) {
     const mine = rows.filter((c) => c.pink === pink);
     zone.scatter(name, new THREE.Mesh(shape, material), mine.length, (at, i) => {

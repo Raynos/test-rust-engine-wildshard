@@ -1,5 +1,5 @@
 // Chimney smoke and flames. The room throws particles; here each is one upright ribbon that turns to face you.
-import { shader } from './common.ts';
+import { NOISE_ASIDE, shader } from './common.ts';
 
 /** uv.x is -1 to 1 across, uv.y 0 at the foot to 1 at the top. aWide: half the width here in metres, and a number of its own. */
 export const vapour = shader({
@@ -14,8 +14,8 @@ fn move_vapour(v: VertexIn, m: MaterialRow, z: ZoneRow) -> vec3f {
 fn surface_vapour(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let u = vec2f(p.uv.x * .11 + p.extra.y * .37, p.uv.y * $tall - p.time * $rise);
   let k = vec2f(.11, $tall);
-  let a = ws_tex(m, $noise, u, p.ddx_uv * k, p.ddy_uv * k).r;
-  let b = ws_tex(m, $noise, u * 2.3 + vec2f(.31, -p.time * $rise * .7), p.ddx_uv * k * 2.3, p.ddy_uv * k * 2.3).g;
+  let a = ws_tex(m, $noise, u - ${NOISE_ASIDE}, p.ddx_uv * k, p.ddy_uv * k).r;
+  let b = ws_tex(m, $noise, u * 2.3 + vec2f(.31, -p.time * $rise * .7) - ${NOISE_ASIDE}, p.ddx_uv * k * 2.3, p.ddy_uv * k * 2.3).g;
   let puff = a * .6 + b * .4;
   let n = normalize(p.view + vec3f(0.0, .6, 0.0));
   if ($flame > .5) {

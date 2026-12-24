@@ -18,6 +18,15 @@ test('what is solid of a mover, what is drawn of it, and boxes all become the sa
   }
 });
 
+test('what the camera meets stands beside what is solid', async () => {
+  const open = await build((zone) => { zone.mover('lift', box('b'), lift); });
+  const roof = { at: [0, 3, 0], size: [2, 1, 2] } as const, lines = (carry: object): string[] => carriesOf(open, { lift: { from: 'drawn', surface: 'wood', ...carry } })!.trimEnd().split('\n');
+  const [without, both] = [lines({}), lines({ sight: [roof] })];
+  assert.deepEqual(both.slice(0, 4), without);
+  assert.deepEqual(both.slice(4).map((l) => l.split(' ')[0]), ['sight-points', 'sight-faces']);
+  assert.match(both[4]!, /^sight-points( -?\d+){24}$/); assert.match(both[4]!, / 350 /); assert.match(both[5]!, /^sight-faces wood 1( \d){36}$/);
+});
+
 test('planks side by side are one box, and loose bits are left out', async () => {
   const open = await build((zone) => {
     const deck = new Group();

@@ -16,6 +16,7 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { extname, join, normalize } from 'node:path';
 import { loadavg } from 'node:os';
+import { zstdDecompressSync } from 'node:zlib';
 import { Chrome, sleep } from '../flight/src/chrome.ts';
 import { takeTurn } from '../flight/src/steps.ts';
 
@@ -43,7 +44,9 @@ const pose = ([x, z]: number[], [, from, to]: (typeof PLACES)[number]) => {
 };
 
 /** The world's zones by name, and the cell nearest its middle where each one stands. */
-function cells(file: Buffer): Map<string, number[]> {
+function cells(sent: Buffer): Map<string, number[]> {
+  // As it goes online the world file is packed; its first four bytes say so.
+  const file = sent.readUInt32LE(0) === 0xfd2fb528 ? zstdDecompressSync(sent) : sent;
   const table = (name: string) => {
     for (let i = 128; i < file.readUInt32LE(12); i += 32) if (file.toString('latin1', i, i + 4) === name) return [4, 8, 12].map((k) => file.readUInt32LE(i + k));
     throw new Error(`the world file has no ${name}`);

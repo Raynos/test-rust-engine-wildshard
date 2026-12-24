@@ -15,7 +15,7 @@ import { noiseTexture } from './room/render/noiseTex.ts';
 import { strataTexture } from './room/world/terrain.ts';
 
 type Room = Awaited<ReturnType<typeof buildRoom>>;
-interface Bins { name: string; g: BufferGeometry; plant: boolean; wind: number; wrap: number; past: number; at: Matrix4[]; tints: Color[] }
+interface Bins { /** How far each point's paint is drawn in, as @pale in shaders/things.ts does it. */ drawn: number[]; name: string; g: BufferGeometry; plant: boolean; wind: number; wrap: number; past: number; at: Matrix4[]; tints: Color[] }
 export interface Report { [what: string]: { shapes: number; copies: number; stored: number; placed: number } }
 export const pictures = (): Record<string, Texture> => ({ noise: noiseTexture(), detail: detailTexture(), cloud: cloudTexture(), strata: strataTexture() });
 
@@ -212,13 +212,17 @@ export function convert(room: Room, world: Object3D, T: Record<string, Texture>)
   // The room keeps a shape's copies in squares of ground for its own culling; here all of a shape's copies are one list.
   function shapeOf(g: BufferGeometry, name: string, tint: number, plant: boolean, past: number): { bins: Bins } {
     const P = g.attributes.position, id = `${name} ${P.count} ${P.getX(0)} ${P.getY(P.count >> 1)} ${g.index!.count}`; let e = shapes.get(id); if (e) return e;
-    const C = g.attributes.color, s = new Shape(plant ? [...PLACE, ['color', 4]] : [...PLACE, ['color', 4], ['uv', 2], ['aKind', 1]]);
-    faces(g, (tri, n, lay, w, end) => { const face = `${near(n[0], 50)} ${near(n[1], 50)} ${near(n[2], 50)} ${w}`; s.index.push(...tri.map((i) => s.point(`${i} ${face}`, () => { const k = tint * (1 - end * .22 * w), a = C.itemSize > 3 ? C.getW(i) : 0, x = P.getX(i), y = P.getY(i), z = P.getZ(i), base = [x, y, z, ...n, C.getX(i) * k, C.getY(i) * k, C.getZ(i) * k, a]; return plant ? base : [...base, ...lay(x, y, z), w]; }))); });
+    const drawn: number[] = [], C = g.attributes.color, s = new Shape(plant ? [...PLACE, ['color', 4]] : [...PLACE, ['color', 4], ['uv', 2], ['aKind', 1]]);
+    faces(g, (tri, n, lay, w, end) => { const face = `${near(n[0], 50)} ${near(n[1], 50)} ${near(n[2], 50)} ${w}`; s.index.push(...tri.map((i) => s.point(`${i} ${face}`, () => { const k = tint * (1 - end * .22 * w), a = C.itemSize > 3 ? C.getW(i) : 0, x = P.getX(i), y = P.getY(i), z = P.getZ(i), base = [x, y, z, ...n, C.getX(i) * k, C.getY(i) * k, C.getZ(i) * k, a];
+      drawn.push(1 / (Math.max([.2126, .7152, .0722].reduce((l, w, c) => l + w * Math.min(1, C.getComponent(i, c) * tint), 0) - .3, 0) * 2 + 1)); return plant ? base : [...base, ...lay(x, y, z), w]; }))); });
     const wind = name.startsWith('dead') ? .006 : /^(grass|bunch|sage)/.test(name) ? .5 : .035;
-    shapes.set(id, (e = { bins: { name, g: s.geometry(), plant, wind, wrap: wind === .006 ? .3 : .35, past, at: [], tints: [] } })); return e;
+    shapes.set(id, (e = { bins: { drawn, name, g: s.geometry(), plant, wind, wrap: wind === .006 ? .3 : .35, past, at: [], tints: [] } })); return e;
   }
   for (const { bins: b } of shapes.values()) {
-    const mesh = new InstancedMesh(b.g, b.plant ? material(things.plant, { wind: b.wind, wrap: b.wrap }, { side: b.wind === .006 ? 'front' : 'double' }) : material(things.copy), b.at.length);
+    // What is a light, or is made far brighter than its paint, stays as it was.
+    const paint = b.g.attributes.color, calm = !b.plant && !(paint.array as Float32Array).some((v) => v > 1) && b.tints.every((t) => t.r <= 2);
+    if (calm) b.drawn.forEach((k, i) => paint.setXYZ(i, paint.getX(i) * k, paint.getY(i) * k, paint.getZ(i) * k));
+    const mesh = new InstancedMesh(b.g, b.plant ? material(things.plant, { wind: b.wind, wrap: b.wrap }, { side: b.wind === .006 ? 'front' : 'double' }) : material(things.copy, { drawn: calm ? 1 : 0 }), b.at.length);
     b.at.forEach((m, i) => { mesh.setMatrixAt(i, m); if (b.tints.length) mesh.setColorAt(i, b.tints[i] ?? new Color(1, 1, 1)); });
     mesh.name = b.name; world.add(mesh); tell(b.plant ? 'plants' : 'copies of things', b.g.index!.count / 3, b.at.length);
     if (!b.plant && b.past < 1e8) far(mesh, 'none');
@@ -226,12 +230,15 @@ export function convert(room: Room, world: Object3D, T: Record<string, Texture>)
   }
 
   function river(o: Mesh): void {
-    const g = o.geometry, P = g.attributes.position, F = g.attributes.flow, u = (o.material as any).uniforms, box = u.uBed.value, bed = u.tBed.value.image as { data: Uint8Array; width: number; height: number }, rgba = new Uint8Array(bed.width * bed.height * 4).fill(255);
+    const g = o.geometry, P = g.attributes.position, F = g.attributes.flow, U = g.attributes.uv, u = (o.material as any).uniforms, box = u.uBed.value, bed = u.tBed.value.image as { data: Uint8Array; width: number; height: number }, rgba = new Uint8Array(bed.width * bed.height * 4).fill(255);
     for (let i = 0; i < bed.data.length; i++) rgba[i * 4] = rgba[i * 4 + 1] = rgba[i * 4 + 2] = bed.data[i];
-    const s = new Shape([...PLACE, ['uv', 2], ['aFlow', 2], ['aSky', 1]]), I = g.index!.array;
+    const s = new Shape([...PLACE, ['uv', 2], ['aFlow', 2], ['aSky', 1]]), I = g.index!.array, ACROSS = 13;     // corners in a row of the room's river
     // (the room draws it from both sides, and its triangles look down)
-    for (const i of Array.from(I, (_, k) => I[k - (k % 3) + [0, 2, 1][k % 3]])) s.index.push(s.point(String(i), () => { const x = P.getX(i), y = P.getY(i), z = P.getZ(i); return [x - MIDDLE, y - MIDDLE, z - MIDDLE, 0, 1, 0, (x - box.x) * box.z, (z - box.y) * box.w, F.getX(i), F.getY(i), sky(x, y, z)]; }));
-    add('river', s.clip().geometry(), material(things.river, { bed: table(rgba, bed.width, bed.height, 'bed') }, { alpha: 'blend' }));
+    for (const i of Array.from(I, (_, k) => I[k - (k % 3) + [0, 2, 1][k % 3]])) s.index.push(s.point(String(i), () => { const x = P.getX(i), y = P.getY(i), z = P.getZ(i); 
+      // uv: the room counts metres against the current, and across it from -1 to 1. The middle of each row is halfway between its ends.
+      const row = i - (i % ACROSS), wide = Math.hypot(P.getX(row + ACROSS - 1) - P.getX(row), P.getZ(row + ACROSS - 1) - P.getZ(row)) / 2;
+      return [x - MIDDLE, y - MIDDLE, z - MIDDLE, 0, 1, 0, -U.getY(i), -U.getX(i) * wide, F.getX(i), F.getY(i), sky(x, y, z)]; }));
+    add('river', s.clip().geometry(), material(things.river, { bed: table(rgba, bed.width, bed.height, 'bed'), bedAt: [box.x - MIDDLE, box.y - MIDDLE, box.z, box.w] }, { alpha: 'blend' }));
   }
   return { report, rock };
 }

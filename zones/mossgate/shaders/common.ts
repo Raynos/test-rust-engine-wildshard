@@ -3,6 +3,8 @@
 // A zone's helpers must carry the shader's own name, so `@` becomes `<name>_`.
 import { wgsl, type WgslOptions } from '@engine2/sdk';
 
+/** The noise is drawn twice as large as the room's (src/maps.ts), which puts it a quarter of the room's 128 texels aside. Every look at it takes this off. */
+export const NOISE_ASIDE = 0.25 / 128;
 /** The room at half past eight in the morning, read from its running sky in the Hollow. Its light has no 1/pi in it. */
 export const DAY = {
   sun: [2.5783, 2.3527, 1.8294], towards: [.684, .6032, .4101], sky: [.2548, .4426, .7518], ground: [.0818, .1261, .0376],
@@ -32,7 +34,7 @@ const F0 = fill(0), F1 = add(fill(1), by(F0, -1));
 const PIECES = {
   /** One look at the room's painter's noise. `f`: metres a pixel covers, times the scale of `uv`. */
   nz: `
-fn @nz(m: MaterialRow, uv: vec2f, f: f32) -> vec4f { return ws_tex(m, $noise, uv, vec2f(f, 0.0), vec2f(0.0, f)); }
+fn @nz(m: MaterialRow, uv: vec2f, f: f32) -> vec4f { return ws_tex(m, $noise, uv - ${NOISE_ASIDE}, vec2f(f, 0.0), vec2f(0.0, f)); }
 fn @foot(p: PixelIn) -> f32 { return max(length(p.ddx_pos), length(p.ddy_pos)); }`,
   luma: `
 fn @luma(c: vec3f) -> f32 { return dot(c, vec3f(.299, .587, .114)); }`,

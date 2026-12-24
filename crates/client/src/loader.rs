@@ -563,7 +563,7 @@ fn points(why: &str) -> usize {
 /// often it came from its start.
 ///
 /// A file with another length is another file. The server's marks (ETag, Last-Modified) say nothing: GitHub Pages keeps
-/// each file on several servers, each with marks of its own, and which one answers changes every two minutes.
+/// each file on several servers, each with marks of its own, and which one answers changes every few minutes.
 async fn fetch_on(
     scope: &DedicatedWorkerGlobalScope,
     url: &str,

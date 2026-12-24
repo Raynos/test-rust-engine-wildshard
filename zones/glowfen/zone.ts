@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { defineZone, surface } from '@engine2/sdk';
 import { caps, glows, jetty, lanterns, mangroves, materials, motes, pads, raft, shrine, water } from './parts/fen.ts';
-import { FEN, SPAWN } from './parts/land.ts';
+import { FEN, HAZE, SPAWN } from './parts/land.ts';
 import { addRoads, layRoads, roadLand } from './parts/travel.ts';
 import { MOON_DIRECTION, SKY, sky } from './shaders/index.ts';
 
@@ -10,7 +10,7 @@ export default defineZone({
   slug: 'glowfen', name: 'Glowfen', seed: 1,
   source: 'shard-glowfen@60f89a861375dd10aff9a1a766d66e6c94d73817',
 }, (zone) => {
-  const M = materials(), land = zone.travel ? roadLand(zone) : FEN;
+  const M = materials(zone.travel), land = zone.travel ? roadLand(zone) : FEN;
   if (zone.travel) layRoads(zone);
 
   // The night: a cold moon over the shrine, a little light from the sky, and mist.
@@ -20,7 +20,8 @@ export default defineZone({
   zone.ambient('#4a6fa8', '#0b1a14', 0.55);
   // The live zone also lights things with a picture of its sky, at 0.35. Matte things get pi times its average colour.
   zone.ambient(SKY.mid, new THREE.Color(0.04, 0.1, 0.08), 0.35 * Math.PI);
-  zone.fog({ colour: '#14243a', density: zone.travel ? 0.003 : 0.02 });
+  // Travelling, the room's mist would hide the fen from its neighbours. So it lies low, between the trunks, and what glows shines through it.
+  zone.fog({ colour: '#14243a', ...(zone.travel ? { density: 0.003, low: HAZE } : { density: 0.02 }) });
   zone.halo('#1b2a4a');
   zone.exposure(1.15);
   zone.glow(0.9);
@@ -40,6 +41,7 @@ export default defineZone({
   if (zone.travel) addRoads(zone, M);
   zone.spawn([SPAWN.x, 1, SPAWN.z]);
 
+  if (zone.travel) zone.loss('trees: a faint light from the caps at their feet lies on them, which the live zone doesn\'t have: before a bright neighbour they stood there pure black');
   zone.loss('bloom: same strength as the live zone (0.9), but there anything over 0.55 glows and here only light brighter than white');
   zone.loss('water: where the engine has no mirror picture (far off, or a second mirror in view) it shows plain sky, without the moon or trees');
   zone.loss('fireflies and spores: 1,200 soft round dots that face you became small glowing beads');

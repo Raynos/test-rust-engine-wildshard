@@ -1,0 +1,743 @@
+# The one recook of all ten zones
+
+> Written by: Claude, 2026-12-24. All ten zones are cooked anew once, together, so
+> that nobody downloads a zone twice. This is the list of what goes in.
+
+**The rule.** Only what says **yes** under "Proven" when the list is frozen goes in. What
+says **on the file** goes in too, and is checked on the recook's own file (see below).
+After that nobody touches the cook's code or a zone's source until all ten zones are
+cooked and photographed. Trials run on numbers, without a cook. The cloud is off; what is
+marked as built or proven there was read before that.
+
+**The hard stops.** The recook's script refuses a zone unless all five hold. The script
+has not run on a zone yet.
+
+1. **The source is on main.** Whoever builds a pack stamps it with its commit. A pack is
+   refused without a stamp, with another sum, with a commit that isn't on main, or if main
+   has changed since in what the pack is made from. None of the ten packs that lie ready
+   has one: all are built anew after the freeze.
+2. **The ground reaches out to 281 m** on all four sides, so the ring of roads is in it.
+3. **No slim part is broken** (see 9). Whether none at all can be reached isn't known. If
+   not, the lead sets another limit.
+4. **600 walks end no worse** than in the file that is online.
+5. **All side files are there** and stamped: every kind that the zone has online.
+
+**On the file.** Three changes can only be judged once a zone is cooked, and there are no
+trial cooks for them. Their checks run right after the zone comes out, as hard stops. So
+these zones are cooked first: Pine Hollow, Sky Reach, Nalati.
+
+| No. | Zone | Has to hold on the finished file |
+| --- | --- | --- |
+| 5a | Pine Hollow | nobody gets in behind the 170 cliffs; no trap for riders |
+| 5b | Pine Hollow | rays into the hollow: 0; the way down can be walked |
+| 14 | Sky Reach | every bridge walked both ways; each wind ends on land |
+| all | all three | walls and ways of 37 all open; 600 walks no worse |
+
+If one fails, the zone gets its old cliffs, crag or bridges back, and only that zone is
+cooked again. Each of the three is a commit of its own, so it can be taken back alone.
+Nalati has none of the three. It comes early for its hall (10) and its brook (17), if they
+are in.
+
+A yes names its proof with three numbers: what was counted, in how many places, in how
+many of the ten zones. "Proven" is about the change itself. The pictures of the
+finished files come on top, for every zone.
+
+**Two times.** Every zone's picture check has one pair at 10 seconds of page time and one
+at 10 minutes. Some faults only grow while a page runs (see 20).
+
+## What, where, who
+
+**Frozen on the zones' side on 24 December, about 09:00.** In and on main: 2, 3, 4a, 4b,
+5a, 5b with its tree, 12 to 15, 18, 20a, 20b, 20c, 20e, 20f and the new Signal Dunes.
+Out: 7, 8, 16, 17, 19a to 19d and 20d. The cook's side is still open: 1, 9, 10 and 11.
+**One exception** came in at 09:46 by the lead's word: 6, since people get left behind
+there. Each pack carries the commit that it was built from.
+
+"blocks" is the coder's own branch and "always" holds older zone sources; neither is on
+main. All other commits named here are, unless it says "cure".
+Who: **zones** (sources and picture blocks), **cook** (cook and file form), **graphics**
+(renderer and pictures), **streamer**, **rocks** (walkers and rides).
+
+| No. | What | Zones | Who | Commit |
+| --- | --- | --- | --- | --- |
+| 1 | Truer blocks for pictures | all | zones | blocks bc45049 |
+| 2 | Painter's noise twice as large | Mossgate | zones | 00a68e3, 765a633 |
+| 3 | Pond floors hold people | Sky Reach | zones | c85a5b3 |
+| 4a | Ragged foot of the wall | Sky Reach | zones | d4bc8228 |
+| 4b | The wall under all four gates | Sky Reach | zones | ecccc2d, 5fb2c58 |
+| 5a | Closed cliffs | Pine Hollow | zones | 10417dd |
+| 5b | Holes in the gate's crag, tree | Pine Hollow | zones | 782a77f, dc04360 |
+| 6 | Struts in the Powder Hoist's way | Brasscap | rocks | c96ebba9 |
+| 7 | Leaves from behind keep the sun | six zones | graphics | none |
+| 8 | Ridge of the long dark roof | Cratefall | cook | none |
+| 9 | Thin parts keep their width | all | cook | cure ab49c9af |
+| 10 | Painted stones stay | Nalati, all | cook | cure ab49c9af |
+| 11 | Nine clusters off by 4.96 | Driftwood | cook | cure 1f237956 |
+| 12 | Dark places stay dark from far | all | cook | a7a7c741 |
+| 13 | New coder, packing 5 and 6 | all | cook | 17590414 |
+| 14 | Bridges of light, winds home | Sky Reach | zones | 21f7f6c7 |
+| 15a | No floating water | Mossgate | zones | 4e6d7225 |
+| 15b | No floating water | Cratefall | zones | d7ff5d6b |
+| 15c | A search for more of it | all | zones | check 37ae5934 |
+| 15d | Bog's edge at the sinkhole | Mossgate | zones | 0ce7b9b |
+| 16 | Crowns | three zones | streamer | 26e536a, 3ee5ed6 |
+| 17 | Brook on the slope, not white | Nalati | zones | always a55621a |
+| 18a | Leaves wound along their normal | Village | zones | ee902787 |
+| 18b | Source of the file in 36 | Nalati | zones | 702ee03f |
+| 18c | Trees of 36; coals 2 cm higher | Pine Hollow | zones | 67140fdd |
+| 19a | Islands' paint, lighter shelves | Driftwood | zones | always a8f52a6 |
+| 19b | Winzes for the travel version | Brasscap | zones | always eb5e58a |
+| 19c | Firs, solids, room at the lift | Cratefall | zones | always 9f185eb |
+| 19d | Cloud noise only where seen | Pine Hollow | zones | always 021f55e |
+| 20a | No white lines in the mill race | Mossgate | zones | ca7bf9a |
+| 20b | No second sheet over the race | Mossgate | zones | b856f80 |
+| 20c | No grass in points up the rock | Mossgate | zones | ca7bf9a |
+| 20e | The river's ripples in bends | Brasscap | zones | f74b9fa |
+| 20f | The river's ripples at joints | Pine Hollow | zones | f8f4e4b, 334f1c4 |
+| 20d | The mill wheel doesn't turn | Mossgate | zones | none, stays out |
+| 21 | Border without holes, lighter | Brasscap | zones | 809a796 to f7fd40b |
+| 22 | Off the course lift at the top | Cratefall | zones | 791ea465 |
+| 23 | Trees no longer pure black | Glowfen | zones | 091917f8 |
+| 24 | Pale things as dull as the room's | Brasscap | zones | 220d1fa7 |
+
+## Proof, and what it costs
+
+MB are for the files that people download, more (+) or less (-). "est." is worked out
+and not measured.
+
+| No. | Proof it needs | Proven | MB |
+| --- | --- | --- | --- |
+| 1 | No channel worse; 8 tests on a card | no | +0.35 |
+| 2 | Error of the blocks; pair of the dam | numbers yes | +0.07 |
+| 3 | A walk through both ponds | **yes** | 0 |
+| 4a | 12 pairs of pictures, 1 zone | **yes** | +0.02 est. |
+| 4b | Ring and rays; pairs at 4 gates | numbers yes | +0.02 est. |
+| 5a | Walkers at 158 openings; rides | on the file | +0.01 est. |
+| 5b | Rays into the hollow; the way down | on the file | 0 |
+| 6 | Only these shapes differ; a ride down | on the file | 0 |
+| 7 | Test build, then the strip of 3 trees | no | 0 |
+| 8 | Outline moves under a pixel | no | ? |
+| 9 | Count against the source, 10 zones | no | ? |
+| 10 | Test wall of 21 stones; the hall | no | ? |
+| 11 | The writer takes Driftwood's file | no | ? |
+| 12 | Tests on a card; stairwell, 8 distances | **yes** | in the files |
+| 13 | Every page and tile the same, 10 zones | **yes** | -26.1 for 10 |
+| 14 | A walk over each bridge; the winds | on the file | 0 |
+| 15a | No water in the shaft or at the weir | in 37 | 0 |
+| 15b | No water in the ditch | in 37 | 0 |
+| 15c | The check over all ten zones | done, see 15 | 0 |
+| 15d | No open edge there; pair of pictures | numbers yes | 0 |
+| 16 | To come from the streamer's lane | no | ? |
+| 17 | Pairs of the brook, near and far | no | 0 |
+| 18a | A rebuild gives the recook's pack | **yes** | 0 |
+| 18b | A rebuild gives the online pack | **yes** | 0 |
+| 18c | A rebuild gives the online pack | **yes** | 0 |
+| 19a | Cook; pairs from 80 to 400 m | no | ? |
+| 19b | Cook; a walk down each winze | no | ? |
+| 19c | Build, cook, walk and ride | no | ? |
+| 19d | Pair of the sky, no pixel off | no | 0 |
+| 20a | Same pattern after 1 hour; pair | numbers yes | 0 |
+| 20b | No gap from pond to race; pair | numbers yes, pair no | 0 |
+| 20c | Green on steep rock; pairs of 3 walls | numbers yes | 0 |
+| 20e | Same pattern after 1 hour; pair | numbers yes | 0 |
+| 20f | The same; costs less at the pond | numbers yes, pair no | 0 |
+| 20d | Not a fault: it stands in the room too | out | 0 |
+| 21 | Border check; 30 pairs of pictures | **yes** | in the files |
+| 22 | Off the lift at the top; 600 walks; one pair | **yes**, pair due | 0 |
+| 23 | Pairs with the glow on; at most 0.5 MB more | on the file | open |
+| 24 | Nearer to the room in 4 views; 3 other things | **yes** | 0 est. |
+
+11 blocks everything else: the writer rightly refuses Driftwood's file as it is, and all
+ten zones have to pass that check. 12 is in tonight's files already.
+
+## 1. Truer blocks for pictures
+
+A block of 4 x 4 texels has one line through all four channels. Where channels
+have nothing to do with each other, such as the two slopes of a relief, the block
+shows as a flat square. `cook renew` now writes such blocks in whichever way is
+nearest, mostly with a line of its own for one channel. The page's reader stays
+as it is.
+
+- **Place:** every tile that is under 28 dB in the cook's own blocks. Strongest in
+  Cratefall's rock, dirt and grass reliefs and in Brasscap's `texture-1`.
+- **Proof:** `cargo run --release -p cook --example blocks -- <packs>` finds no
+  tile with a channel further off than before by more than 1 of 255. The tests
+  `bends`, `cracks` and `puffs` pass on a Mac, as 8 of theirs need a graphics card.
+  All others pass, and the page's reader gives the same 2,000,000 blocks as before. Then
+  pairs of pictures of those reliefs from near by.
+- **Megabytes:** 0.35 MB more over all zones, of which Signal Dunes 0.12, Cratefall
+  0.11 and Brasscap 0.05. Measured on all pictures with such tiles, the large ones too.
+
+## 2. Mossgate: the painter's noise twice as large
+
+Its four channels are four noises, more than any block can hold, so entry 1 alone
+leaves the squares. With twice the texels a block covers half as much ground. Every
+other texel is the old one and those between are the mean. That puts the picture a
+quarter of an old texel aside, and the shaders take this off again (765a633). Without
+that the finest noise would be off by 27 of 255.
+
+Measured at 200,000 places in the finest mip, against the noise as it was painted, root
+mean square of 255. The last column is the share of blocks in which a channel went flat
+although the noise there ranges over more than 24.
+
+| Picture | Four channels | Flat |
+| --- | --- | --- |
+| as it is online | 7.9, 8.6, 15.8, 5.3 | 30% |
+| with entry 1 alone | 7.2, 7.7, 10.9, 5.8 | 29% |
+| twice as large | 3.7, 4.0, 7.1, 4.1 | 7% |
+
+- **Place:** the dam at the pond, where the squares are 43 cm wide.
+- **Proof:** a pair of pictures of the dam from near by without squares, and one of
+  the meadow in which nothing else has changed.
+
+## 3. Sky Reach: pond floors hold people
+
+In the room one wades 18 cm deep on a hidden floor. The cook took it away, since
+only water is drawn there, and people walk on the bed, up to 3.9 m down.
+
+- **Place:** The Windfall, around 18, 19.4, -70, 577 m2; and the pond of Lowmere,
+  around 20, -190.8, -150.
+- **Proven in the cloud**, Sky Reach cooked with and without the cure, 80 walks from five
+  places in each of the two ponds. Upper pond: people sank up to 3.69 m below the floor
+  before, 0.00 now. Lower pond: 0.23 m before, 0 now, so the cure hardly matters there. On
+  a grid of 25 cm no floor has a hole (17,761 and 9,601 places).
+- **Out on foot:** 75 of 80 ways at the upper pond, 80 of 80 at the lower. Five are
+  stopped by something solid. From the same three starts five are stopped without the cure
+  as well.
+- The walk doesn't check what it looks like; nothing drawn was changed.
+
+The cook's warnings about `roots` (188 m2) and `root stems` (123 m2) need no cure:
+nearly all of that is the underside of the islands' rock.
+
+## 4. Sky Reach: the foot of the wall under the roads
+
+Where the zone has no land at its edge, the rock under the road ended in a straight
+cut. It now hangs in ledges and ends unevenly.
+
+- **Place:** the border on all four sides, for one the north-east corner, from 190,
+  -15, -190 towards 250, -30, -250.
+- **Proof:** the twelve pairs of pictures already looked at, once more on the new
+  file, and one from the road.
+- **Better still, but no worse than online now:** in full sun the east wall looks
+  like cut paper there.
+
+**The same wall under the four gates.** It stops on both sides of each gate and never
+closes below it. From below, one looks through under the road into the clouds. Now the
+ledged wall goes on there, 25 cm out from the border, behind the gate's island and the
+sill.
+
+- **Place:** the middle of each side, x or z = 250 or -250, from just under the road to
+  the wall's foot. The opening along the side, 12 m down: north -22.5 to 10.4, east
+  -13.1 to 10.6, south -7.5 to 7.9, west -10.5 to 10.4. Only the north gate has been
+  seen open in pictures, from about y -13 to -58.
+- **Proven on the real pack,** cut down to what lies near the border: 14,168 level rays at
+  each gate, y -0.5 to -44, 40 m to either side. With the old wall 3,765 go through in the
+  north, 1,485 in the south, 1,728 in the west and 2,174 in the east; now none. Looking up
+  from below, none reaches the sky between road and wall either. All 17 ring tests pass.
+- **Two complaints of the ring are gone** and none is new: the south gate at 8.7, -3.8,
+  250.2, and the dark wedge on the sill of the east gate at 249, -0.1, -8.1. The wedge
+  needed a cure of its own (5fb2c58): a low bank stood up to 1.9 m inside the border, and
+  its shelf lay right on the sill.
+- **Left as it is:** at the east gate one tuft of grass near 250.25, -0.8, -11.1 sticks
+  up to 7 cm out through the wall. It can be seen from outside, not from the road.
+- **Still to do:** pictures of all four gates, old and new, from the zone's side and
+  from the road's, 80 and 250 m away and below the road: no sky between the road and the
+  foot, and on today's file the north gate shows its hole. A flight past all four.
+- **Which zones change:** only Sky Reach, by the ten packs for the recook. It alone has a
+  wall down to -60 m on both sides of a gate. The next deepest is Brasscap's west side
+  with -28 m, too shallow for the rule.
+
+## 5. Pine Hollow: cliffs open at the back
+
+Each of the 170 placed cliffs is a scanned shell without a back, and people and mounts
+get in behind: test walkers behind 157 of them. All come from three scans in `cover()`
+(`src/cover.ts`): `mountainside`, `namaqualand_cliff_01` and `rock_face_02`.
+
+- **Cure:** each scan has one rim, and a cone from it to a point
+  behind the rock closes it (`src/closed.ts`), drawn and solid, with about 115 more
+  triangles for each scan. Checked on the shapes alone: no open edge is left, no road is
+  nearer than 12 m to its middle line, and only loose rocks, stumps and trunks end up
+  inside. Built and cooked as bare shapes in the cloud. In 1,200 random walks the old
+  shapes had 5 traps, 8 falls out of the world and 6 walks that ended inside something;
+  the new ones 0, 1 and 0. How many of the 170 copies still let somebody in behind them
+  isn't known: that job ended before its answer was read. It is checked on the finished
+  file.
+- **Place, two traps for riders:** -64.67, -0.25, 144.73 and -100.39, 19.67, -81.78;
+  nearly one more at -179.95, 38.87, -100.57.
+- **Place, the easiest openings on foot:** -64.7, 2.4, 142.7; -165.8, 51.0, -189.0;
+  -126.9, 68.6, -136.5; 89.1, 9.0, -229.4; 102.9, 21.7, -226.7.
+- **Another cause, the crag over the gate** at 121.3, 13.1, -120.2. The stair's passage is
+  cut out of it, and the cut edge, 59 m long, showed the hollow inside. **Cure:** the
+  sides of the cut that lie in the rock are walls now, 156 triangles, 196 m2. By rays on
+  the shape alone, 4,099 from outside and 2,393 from the passage: 648 saw the inside
+  before, 0 now. One crag in one zone. It is walked on the finished file.
+- **The giant tree beside that stair has the same fault** and wasn't on this list: the
+  stair cuts its roots too, and they are open there. 2,147 of 3,569 lines from the passage
+  that end on this wood see its back. The same cure closes it (dc04360). In the built
+  pack 79 lines are left; all start under the tree's open foot at 6.0 m, in the ground.
+  From above that it was 1,405 lines, and is 0 now. One tree in one zone. Goes with 5b.
+- **The built pack:** against the online pack, shape by shape, only these differ:
+  the three cliffs, the crag, this tree, the coals and the river's shader. Chrome takes
+  it.
+- **The check on the finished file has run on 37's:** it finds 168 of 170 cliffs open, 672
+  of 18,696 lines that see into the crag, and the trap at -100.39, 19.67, -81.78. Nalati's
+  6 climbing walls, Sky Reach's winds and all named ways of the three zones pass.
+- **Proof:** the same walkers, and the rides of boar, elk and horse, on the new file: no
+  trap, and nobody behind a cliff's face. Pictures of the cliffs from the front stay as
+  they are; from the side and from behind they show rock where one saw through it.
+
+## 6. Brasscap: a strut of the Powder Hoist
+
+Three struts and three joists of the hoist's pier stand in the shaft. Whoever rides down
+gets caught on them and is left behind.
+
+- **Place:** x -147.5, -146 and -144.5, y -113.1 to -110.6, z 41.0 to 42.1, under the
+  pier's deck (`src/room/world/places/houses.ts`).
+- **Cure:** the three thin struts are gone, and the joists end with the planks, 0.3 m
+  earlier.
+- **Proof:** in the pack only these differ. On the finished file people ride down, ten
+  rounds from each place. Whoever starts within 0.8 m of the middle has to arrive. Of 66
+  places 55 got down standing and 47 walking in 37's file; expected are 59 and 65, worked
+  out on 37's file with the struts moved away in memory. The other 7 stand on the pier's
+  edge.
+
+## 7. Leaves seen from behind lose the sun far off
+
+In the Village leaves are now wound along their normals, which cured the sunny side.
+Seen from the shaded side, two of three trees get darker between 80 and 160 m, by 26
+and 33% of their light. The likely cause, read in the code and not yet proven by a
+picture: the engine turns the normal of a face seen from behind (`ws_pixel` in
+`entry.wgsl`). The leaf's own shader turns it back, so near by a leaf keeps its light
+from either side. The painted far look doesn't, so the sunny leaves on a crown's far
+side, seen from behind through its gaps, lose the sun.
+
+The cure is one for all zones whose shaders turn it back: Village, Nalati, Mossgate,
+Cratefall, Driftwood and Sky Reach. The cook marks such materials, and the painted
+look of a marked one keeps its normal. That needs a change in the renderer too.
+Missing light from behind isn't the cause: the painted look has it, and what it lacks
+costs only 3% on a round crown.
+
+To settle before it is written:
+
+- The mark needs one bit in a cluster's flags. The low eight are taken, and bits 8 to
+  31 hold a leaf's number of points and its width, which an older reader must not
+  misread.
+- Marked and unmarked surfaces must not end up in one painted cluster. The cook keeps
+  surfaces with different flags apart, but the farthest steps join several into one;
+  what the mark does there is open.
+- Clusters that light themselves need no change.
+
+| Tree at x, z | 10 m | 40 m | 80 m | 160 m |
+| --- | --- | --- | --- | --- |
+| oak, 51.3, -157.3 | 112 | 115 | 116 | 96 |
+| linden, 47, -17 | 128 | 132 | 131 | 114 |
+| linden, 112.1, -28 | 119 | 128 | 130 | 122 |
+
+- **Place:** the trees above; the numbers are their mean green, of 255.
+- **Proof:** first a test build that leaves out the turn for painted leaves, to prove
+  the cause. Then, on the new file, the same strip of pictures (20 degrees above the
+  crown's middle, on the line of the sun, 1964 rows): no step over 10 on either side.
+
+## 8. Cratefall: the ridge of the long dark roof
+
+At step 5 the roof's ridge sinks to y 9.03 at its near end, while the narrow cap on
+it (y 9.12 to 9.34) stays. From about 270 m on, at 982 rows, the edge shimmers
+faintly. Cap and roof as one shape would cure it in the zone's source.
+
+- **Place:** from 38.38, 9.19, 99.94 to 44.62, 9.19, 116.50.
+- **Proof:** still pictures from 270 to 400 m at 982 rows differ nowhere along the
+  ridge.
+- **State:** nothing is written yet. It is another fault than 9: the ridge sinks as a
+  whole, by less than the error that is allowed.
+
+## 9. Thin parts keep their width
+
+Posts, ropes, rails, roots and walkways lose pieces in coarser steps. The cook counts a
+triangle that has shrunk to a line as still there, so it sees no error.
+
+- **Place:** the posts of a watchtower and a hanging root in Sky Reach; the crane's tip
+  and the jetty's walkway in Cratefall. In Glowfen, stilt roots at -79.5, 2, 122.5;
+  -126.5, 2.5, -68.5; and -50, 2, -105, where the crown floats. In Pine Hollow a whole
+  lamp post at 7, 3, -228.5. Seen in pictures, 8 places in 4 zones; none in 19 views of
+  the Village and 25 of Signal Dunes. The other four zones weren't looked at.
+- **More places:** ring lamps in the Village at 225, 5, 273, and in Pine Hollow at -75.5,
+  5.5, 273.5.
+- **Cure:** what is slimmer than four errors keeps at least half its width. Shown on one
+  made-up root at five sizes of error, in none of the ten zones yet.
+- **Proof:** every thin part at every step counted against its source, in all ten
+  zones, and none broken; those eight places again; megabytes for each zone.
+
+## 10. Painted stones stay
+
+A painted patch that lies flat in a wall folds into a line at no cost, because corners
+whose triangles all vanish aren't counted. It is gone from near by too.
+
+- **Place:** the painted band in Nalati's Hall of the Forty, south wall, z 51, x 122 to
+  144, y -4.30 to -3.85, seen from 143, -4.6, 44 towards 123, -6, 47. The source has 15
+  painted stones there and 6 worn ones. By rays, 2 of 3 painted ones are gone in the
+  finest step. Not searched in the other nine zones.
+- **State:** the test wall of 21 stones passes with the cure. The hall isn't cooked yet.
+- **Proof:** a test wall of 21 stones; the same view with all 15 painted stones and a
+  straight band; megabytes for Nalati and for the zone with the most painted corners.
+
+## 11. Driftwood: nine clusters
+
+Nine clusters come back from the small form with a value for the zone's own shader that
+is off by up to 4.96, where 2 is rounding.
+
+- **Cause:** a lamp whose colour goes up to 27.2 shares its group with things at 2.4 or
+  less. All colours of a group share 255 steps, so the dark ones become too coarse.
+- **Cure:** lights above 4 get groups of their own. It compiles; nothing more is shown.
+- **Proof:** the writer takes Driftwood's file, and those of the other nine.
+
+## 15. Water that floats
+
+Two searches, both on 24 December.
+
+**Water that is drawn**, in the ten packs for the recook: every half metre along the rim
+of all water, whether land or a wall within half a metre holds it. A place counts as
+open if the ground is over a metre lower. The Village has no water by that name.
+
+| Zone | Places at the rim | In open air |
+| --- | --- | --- |
+| Mossgate | 3,837 | 44 |
+| Pine Hollow | 2,607 | 10 |
+| Nalati, with 1756f8d7 | 3,598 | 0 |
+| Nalati, online | 3,591 | 8 |
+| Brasscap | 3,112 | 0 |
+| Glowfen | 2,352 | 0 |
+| Cratefall | 615 | 0 |
+| Signal Dunes | 212 | 0 |
+| Sky Reach | 150 | 0 |
+| Driftwood, with corals | 20,844 | 0 |
+
+- **Mossgate, real:** where the bog meets the sinkhole, x 139 to 146, z 180 to 190, its
+  water ends at the shaft's lip in open air. Over 10.9 m of the rim it stands more than
+  5 cm above the land, at most 58 cm at 143.0, -37.6, 179.7. That is 15d. The cure lays
+  the water on the land at the lip and leaves the depth for the shader. Built in the
+  cloud: no rim stands more than 5 cm up any more, at most 3 cm, by 7 lowered points, and
+  nothing else in the pack differs. The price: on 0.58 m2 beside the lip the water now
+  runs up to 10 cm under the land.
+- **Mossgate, the other places** are banks steeper than the search can see, by the
+  four that were looked at one by one.
+- **Pine Hollow:** all ten lie at the head and the foot of the waterfall, x 164 to 170,
+  z -173 to -168. Not looked at in a picture.
+
+**Water that one can swim in**, in release 37's files of the three zones that have any:
+
+| Zone | Cells of 2 m | End in open air | Where |
+| --- | --- | --- | --- |
+| Mossgate | 1,864 | 17 | steps of the brook; 1 at the sinkhole |
+| Pine Hollow | 3,265 | 2 | foot of the waterfall |
+| Driftwood | 34,386 | 126 | the Maelstrom, meant to be open |
+
+Whoever walks off a step of Mossgate's brook may swim in the air for one cell.
+
+## 17. Nalati: the brook's edge
+
+In the file cooked last night the edge of the brook is wider and whiter than online,
+most clearly near the foot of the hill.
+
+- **Cause:** the pack for the recook was built with 1756f8d7, which isn't on main. It lays
+  the brook on the slope where a bank falls away: 3,095 of the water's 7,614 points lie
+  lower, by up to 1.31 m. The depth for the shader shrinks with them, at -53.8, 6.8, -44.1
+  from 1.36 m to 5 cm, and the shader paints foam where water is shallow. The water is
+  the only thing in which that pack differs from the online one. The numbers are
+  measured; that the foam comes from the depth is read in the shader, not seen.
+- **For the recook:** 1756f8d7 stays out, and Nalati's pack has to be built again. The one
+  that lies ready must not be used.
+- **The online brook has a fault too:** round -56.2, 7.6, -45.8 it stands more than a
+  metre over the falling bank, in 8 of 3,591 places looked at. 1756f8d7 cured that.
+- **Cure:** a55621a lowers the same points and leaves the depth for the shader as it was.
+  If it isn't proven before the freeze, the brook stays as it is online. Built in the
+  cloud: only the water's points and normals differ from the online pack, apart from 18b's
+  wooden solid, and its depth is the same to the byte.
+- **Still to prove:** pairs of the brook at the foot of the hill and at -56, 8, -46, near
+  and from afar: no wider edge.
+
+## 18. Sources of finished files
+
+All three are on main since this morning. Without them the recook would have lost what is
+already in the files. Shown for the Village: in the pack for the recook all 193,048 leaf
+triangles are wound along their normals, and the old source on main didn't do that. The
+hashes below are those of the branch they came from.
+
+**Nalati:** 5984069 is the source of the online file, but for one solid. The folder in
+which the online pack was built is the same as the commit, file for file. After that
+pack one line changed (`props.ts`, "facing up"): some triangles of the wooden solid
+now face up, so that they hold people. It is the only one of 2,383 arrays that differs.
+The uncommitted changes in main's folder are an older state: older mountains, and the
+barrow's first room and door still 0.6 m lower.
+
+**Pine Hollow:** 7530a68 is the source of the online file, but for the coals, and for the
+water to swim in, which has a file of its own.
+
+**The coals lie 2 cm higher on purpose.** Two beds of coals, in `mines.ts`, are 2 cm
+higher in the source than in the file that is online. That is wanted, not a fault: after
+the recook the two files differ there.
+
+**Rebuilt in the cloud, Nalati:** with that one line put back, 5984069 gives the online
+pack to the byte: same hash, 0 of 2,383 arrays differ. One zone of ten. The state in
+main's folder differs in 1,046 arrays and has 795,841 triangles against 1,380,069.
+
+**Rebuilt in the cloud, Pine Hollow:** with the coals put back 2 cm lower, 7530a68 gives
+the online pack to the byte: same hash, 0 of 12,026 arrays differ. As committed, 38 arrays
+differ, all of them the coals.
+
+**Rebuilt in the cloud, the Village:** 6f2bfb7 gives the pack that lay ready for the
+recook, to the byte: same hash without the ring of roads, 0 of 2,071 arrays differ. **It
+isn't the source of the file that is online**, which was made from a pack of 22 December.
+The new one differs from that in two things, and in nothing else:
+
+- The triangles of 12 kinds of leaves are wound along their normals. That is wanted.
+- The wood of the cart, of the five hives and of the three haystacks is solid. The likely
+  cause is a change in the SDK: what a zone says of a thing's parts now holds for its
+  copies too. People no longer walk through them; nobody has walked there yet.
+
+**On today's main:** with the three commits on top of main, Nalati still gives the online
+pack to the byte once the wooden solid's one line is undone, and its six climbing walls
+are written.
+
+**Known and left:** Pine Hollow's typecheck shows 17 errors on main, with these commits or
+without. All lie in the room's own files.
+
+## 19. Sources that wait and were never cooked
+
+They stay out. Driftwood's is built but not
+cooked. Brasscap's needs floors marked `always`. Cratefall's wasn't built on its commit.
+
+## 20. Mossgate: three finds of the play test on 37
+
+All causes are worked out from the pack and the shaders. No cure has been seen in a
+picture yet.
+
+**20a, white lines in the race before the mill wheel.** It isn't foam at an edge. The
+water's shader pushes its ripples by time times the speed at each point. Where the speed
+changes along the stream, the ripples are squeezed closer with every second the page runs.
+Between z 60 and 75 the speed grows by up to 5.5 m/s within a metre. After five minutes
+the finer pattern, 3.2 m wide at the start, repeats there every few millimetres. A fresh
+page looks right, so short tests miss it.
+
+- **Cure:** all running water is pushed at one speed, and the pattern itself is stretched
+  where the stream is faster, up to three times.
+- **Built in the cloud:** all points are pushed alike. Along the current the pattern is as
+  large after an hour as at the start, 1.3 to 87 m and 0.55 to 37 m for the two sizes.
+  Before, it had shrunk to a millimetre in places. Chrome takes the shaders.
+- **Other zones:** see 20e and 20f. A first, quicker search had missed both.
+
+**20b, the second sheet.** The millpond's sheet goes on over the race, 0.18 to 0.42 m
+above it, on about 76 m2, x 117 to 126, z 51 to 62.5, and then ends in the air.
+
+- **First cure, ca7bf9a, not good enough:** built in the cloud, the pond still lay up to
+  34 cm over the race on 19 m2, and 1.6 m2 at the shore had lost its water.
+- **Second cure, b856f80:** the pond ends at the race's drawn edge and runs down to it
+  over the last 1.2 m. Built here and laid on a 5 cm grid, only what lies above the land:
+  over the race by more than 2 cm on 73.2 m2 before, 1.0 m2 now, there at most 15 cm in
+  strips up to 25 cm wide where the pond runs over the edge. 2.0 m2 of the bank between
+  both waters, along 27 m, was under the old sheet and is bare now. No open edges in the
+  sheet. Of the pack's 2,316 shapes only the water and the land's ring differ. One pond in
+  one zone. A picture pair has to show that the bank and the strips look right.
+
+**20c, green points on the rock by the road.** The ground's shader chooses rock or turf by
+the normals at the corners. A corner at the foot of a wall has the flat land in its
+normal, so the grass runs up the triangle in a point. It is all over the zone, on edges of
+3.7 m on average. On ground steeper than 53 degrees 4,016 of 168,996 m2 are green.
+
+- **Cure:** on steep triangles the triangle's own slope counts. By the same count 89 m2
+  stay green. The rock's shading on walls changes a
+  little with it, which needs a picture. The rebuild in the cloud gave the same count.
+
+**20e and 20f, the same fault as 20a in other zones.** Every use of time in the shaders of
+all ten zones, and in the engine's own, was read: water, foam, lava, mist, smoke, flames,
+wind, cloth and clouds. Where time is multiplied by a number that comes with the shape,
+the packs were asked whether that number differs inside a triangle. Flames, puffs, winds,
+bushes and falling water carry one number per triangle, so they are sound. Three zones
+have the fault: Mossgate, Brasscap and Pine Hollow. The other seven don't.
+
+| Zone | Where | Water squeezed to under half |
+| --- | --- | --- |
+| Brasscap | the river's bends | 0% after 10 s, 91% after 10 min |
+| Pine Hollow | bands across the river | 5.1% after 10 s, 6.4% after 10 min |
+
+- **Brasscap:** the ripples are pushed along each corner's own way. After ten minutes half
+  of the river is squeezed 8.6 times or more. **Cure:** the pattern lies on metres along
+  and across the river, which the room already counts. It costs nothing. Built
+  in the cloud and run there as the shader itself: in the bends the slopes of the ripples
+  had grown from 1.26 to 6.7 after an hour, and stay at 1.3 now.
+- **Pine Hollow:** the river runs one way in each stretch, so the fault sits where two
+  stretches meet, and at the foot of the waterfall. **First cure, f74b9fa, not good
+  enough:** there two patterns took turns, 4 s each, on marked triangles. The cook joins
+  triangles without looking at such marks. In the cooked file 4,040 m2 of the river, a
+  quarter, ran different ways at their corners without the mark. **Second cure:** two
+  patterns take turns on the whole river. As first written that cost 4.5 ms at the pond.
+  **Now 334f1c4:** the slope is worked out instead of felt for by three samples, and both
+  patterns together read the noise 18 times, where one read it 27 times. On the card in
+  37's page, the shader swapped while it loads, 3456x1964, four runs each in turns: at the
+  pond the quickest tenth of the frames took 10.6 to 10.9 ms new and 10.9 to 11.1 old in
+  the Mac's quiet moments, up to 16 and 19 in others. From the slowest corner no river can
+  be seen; there both lie between 9.4 and 15 ms with the Mac busy, so 0.1 ms can't be told
+  from noise there. After 90 s the old pond has folds, the new one none. One pond in one
+  zone looked at. The pack is built and Chrome takes its shaders; still open is a picture
+  pair of the pond and the big river at 10 s and 10 min.
+- **Why no picture showed it:** still pictures always stand at second 100. a25825e (branch
+  `clock`) lets the test page set another second, so a pair at 10 s and at 10 min needs no
+  waiting. It changes the page, so it waits for a word from the lead.
+
+**20d, the wheel.** The room's own source calls this wheel static, and its spilling water
+and its solid are made for a wheel that stands. The one that turns is the Sunken Mill's,
+underground. Making this one turn would be something new, for after the recook.
+
+## 21. Brasscap: the border, on main since 23 December
+
+This was missing from the list, though the pack for the recook has always held it. Three
+commits, none of them online yet: 809a7969, 199a15d2 and f7fd40bf.
+
+- **What differs from the file online:** corners share their points, so nearly all shapes
+  are written anew but look the same; the wall at the border has no slits; ten openings
+  under the road, 47 m2 together, are closed by eleven plates; fires and smoke fade by
+  250 m.
+- **Proven on 23 and 24 December** on its own cooked file: no open place under the road
+  from inside, and the border passes its check. 30 pairs of pictures beside the file
+  online were taken, 10 of them looked at one by one. They got a yes.
+
+## 22. Cratefall: the course lift at the top
+
+**A change that people can see, and wanted.** The beam with the sign "LIFT" hung 1.5 m
+over the platform at its upper stop, right across it. A walker is 1.8 m tall, so whoever
+waited until the lift stood couldn't get from one half to the other. Found in the play
+test of 38, and let in after the freeze by the lead's word.
+
+- **Cure:** posts, guide strips, beam and sign reach 0.5 m higher. 2.0 m are free now.
+- **Proof,** on what the cook makes solid of the old and the new pack, with nothing else
+  cooked: a walker rides up from each of 164 places on the platform, waits a second at the
+  top and walks off. From the east half to the west 1 of 87 got off before, 87 of 87 now.
+  From the west half to the east 0 of 77 before, 77 of 77 now. Straight north or south
+  from the middle line 8 of 164 stop at a post, as somebody should.
+- **600 walks:** 1 ended inside something before, 0 now; no falls and no traps in either.
+- **The rest of the pack** is the same: shapes, places, shaders, lifts and winds.
+- **Pictures:** one pair from the ground and one from the platform at the top belong on
+  the recook's sheet. The routes of the walkers in Cratefall have to be made again.
+- **Every other thing that carries people,** in all ten zones: at a stop no other platform
+  is cut in two. In Brasscap's Powder Hoist the rock comes up through the floor at the
+  bottom, on a third of it, and one walks up over it. Three zones have nothing
+  that carries.
+
+## 23. Glowfen: the black trees
+
+**A change that people can see, and wanted.** Jake named them: "black blocky spheres". In
+the original the crowns are dark too, but its mist and the wide glow round the caps show
+their shape. Our travel version has much thinner mist, 0.003 for 0.02, so that the fen can
+be seen from its neighbours, and before a bright sky the trees stood there pure black.
+
+- **Cure:** the original's mist comes back, but low: it is down to a third 8 m up. What
+  glows (caps, lotus, runes, lanterns) shines through it with today's thin haze. The caps
+  at a tree's feet light its trunk and crown from below, faintly, stored at each point.
+- **Colour of a crown,** drawn on the processor without the page's glow, one tree:
+
+| From | Original | Before | Now |
+| --- | --- | --- | --- |
+| 20 m | 7, 7, 18 | 0, 0, 0 | 7, 6, 15 |
+| 60 m | 7, 21, 44 | 0, 0, 0 | 3, 9, 23 |
+| 150 m | 4, 21, 46 | 0, 4, 10 | 3, 16, 37 |
+
+- **Seen from afar:** as many bright points as before, within 2%, from 60, 100 and 150 m
+  and from two sides outside the zone. From outside, fainter points are 10 to 16% fewer.
+- **The same as before:** shapes and places of everything but the trees' stored colours,
+  walls, lifts. The room's own version is the same byte for byte. Chrome takes the
+  shaders.
+- **On the finished file, two conditions:** it is at most 0.5 MB larger than the one
+  online, and pairs from the real page, with the glow of lamps and caps, are right from
+  12, 40 and 150 m and from a neighbour. If not, 091917f8 is taken back alone.
+- **The crowns' corners stay.** The original has them.
+
+## 24. Brasscap: pale things that shone
+
+**A change that people can see, and wanted.** The crosses of the graveyard shone in the
+sun, and small stones in the shade looked orange.
+
+- **Why:** the room first tones pale paint down and then applies each copy's own
+  brightness. Ours did it the other way round. A dull copy was then no longer pale enough
+  to be toned down, and came out too bright.
+- **Cure:** the paint is toned down when the zone is built. It changes 7 shapes: small
+  stones, crosses, headstone hats, three kinds of skull and bones, tin crates. Plants and
+  what glows stay as they were. All places are the same.
+- **Proof:** the room, the old pack and the new one, drawn from the same places at the
+  same hour. Brightness goes to 255, and only what the cure changes is counted:
+
+| View | Room | Before | Now | Now nearer in |
+| --- | --- | --- | --- | --- |
+| Crosses, 5 m | 189 | 202 | 196 | 89% |
+| Crosses, 16 m | 188 | 200 | 194 | 93% |
+| Crosses, 45 m | 170 | 191 | 184 | 90% |
+| Crosses, from the side | 146 | 176 | 167 | 98% |
+| Small stones in shade | 59 | 78 | 55 | 76% |
+| Wall of skulls | 193 | 200 | 196 | 79% |
+
+  A view of the tin crates didn't change at all. The room's eye (see the known losses)
+  stood at 1.0 for the crosses and the stones, and at 0.97 for the skulls.
+- **What is left:** the crosses are still 6 to 21 brighter than the room's. Their thin
+  shadows are missing in part, since the cook stores sunlight at the corners of the
+  ground. The big rock behind them is lighter on its shaded side. Its cause isn't proven;
+  the room's evening glow, which follows the player there, is the likely one.
+
+## The ten packs
+
+Built from main on 24 December, about 10:00, with Chrome's check of the shaders, and held
+against the packs behind the files online, list by list: shapes, places, solids, shaders,
+pictures, movers. Everything that differs:
+
+| Zone | What differs from online | Entry |
+| --- | --- | --- |
+| Village, Driftwood | nothing, byte for byte | |
+| Glowfen | low mist, light on 70 trees, own shader for what glows | 23 |
+| Nalati | the wooden solid faces up | 18b |
+| Cratefall | lift's mast 0.5 m higher; 81 unused lake points gone | 22 |
+| Signal Dunes | two spaces in one shader | |
+| Sky Reach | the wall round the zone; the ponds' floor holds | 3, 4b |
+| Mossgate | water, noise, 11 shaders that read it | 2, 15d, 20 |
+| Pine Hollow | 3 cliffs, crag, tree, coals, river's shader | 5, 18c, 20f |
+| Brasscap | river, hoist's pier, border, paint of 7 shapes | 6, 20e, 21, 24 |
+
+Signal Dunes is held against the pack of its new file. In Cratefall all 3,318 triangles
+of the lake are the same. The lists beside the packs are those online, but for the
+camera's lines in Brasscap's lifts and new names in three of them, which nothing reads.
+
+## Known losses, for a decision
+
+**The eye that adapts.** Some rooms make the whole picture darker in glare and brighter
+in the dark, as an eye does. Our page doesn't. It is a decision about the look of all
+zones, not a repair.
+
+| Room | Darkest | Brightest | Named in our zone's losses |
+| --- | --- | --- | --- |
+| Brasscap | 0.66 | 1.7 underground | yes |
+| Cratefall | 0.75 | 1.5 | yes |
+| Mossgate | 0.625 | never brighter | no |
+
+These are the limits in the rooms' code. **Measured** in Brasscap's room, in 7 views: 1.0
+at the graveyard and the stones, all five views, so no darker at all. 0.68 before the
+tin crates and at first before the wall of skulls, which is about a third darker; at the
+skulls it was 0.97 in a second run. So it changes with where one came from. None was
+measured in the other two rooms. No such eye was found in the code of Pine Hollow, Sky
+Reach, Nalati, Driftwood, Signal Dunes and the Village. Glowfen wasn't searched.
+
+## After the recook
+
+- **Nalati, lighter:** the 47 stone warriors as copies of one shape instead of welded into
+  the camp. Main's folder held a first try (`camp-kit.ts`, `copies.ts`, `slim.ts`), never
+  finished. What it saves wasn't measured.
+- **Signal Dunes, the well:** from high up, the well in the Sink (64, -24, 94) shows a
+  bright square where its dark floor should be.
+  **Why:** everything in the Undercroft shrinks towards its own middle between 180 and
+  260 m (`INDOORS` in `zones/signal-dunes/src/undercroft.ts`), and the well stands open
+  above it. Straight above, that begins at a height of about 120 m.
+  **Seen** in pictures of 37's Signal Dunes: the well is dark from 90 m up, bright from
+  125, 140, 160 and 220 m, and bright from the side, 110 m up and 156 m south of it. In a
+  picture of the online page, taken 218 m from its middle, the Undercroft fits its own
+  plan at 27% of its size. One well in one zone. The new Signal Dunes has the same code,
+  so the same is expected, but no picture of its file was taken.
+  **Cure, not built:** a dark pit of about eight triangles that never leaves. It has a
+  floor just under the Undercroft's own (y about -39.2, on to z 126 under the hall), and
+  sheets outside the stairwell's west, north and east walls. Close up the real walls hide
+  it. **Proof it needs:** the same pictures, and a walk down the stair and back on which
+  no sheet shows.

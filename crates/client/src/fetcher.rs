@@ -931,7 +931,7 @@ impl Fetcher {
         }
         let from = cutter.at();
         // Not "only if the file is still the same one" (If-Range): GitHub Pages keeps each file on several servers, each
-        // with a time and a mark (ETag) of its own, and which one answers changes every ten minutes. Then it would send
+        // with a time and a mark (ETag) of its own, and which one answers changes every few minutes. Then it would send
         // the whole file. That it is the same one, its size below and the checksum of each piece tell.
         let headers = obj(&[("Range", format!("bytes={from}-{to}").into())]);
         // The browser's cache would keep it a second time.

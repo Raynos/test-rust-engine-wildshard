@@ -4,6 +4,10 @@ One box for each thing. A box is ticked only when its proof has run, and then
 it names the commit. "Quiet" means that nothing else heavy runs on the Mac.
 The slowest corner is the place (34,35) on the grid, next to Pine Hollow.
 
+Every proof says three things beside its result: how many places were looked
+at, in how many of the ten zones, and for loading whether each visit really
+was a first one. Four times in one night a yes came from too few looks.
+
 ## Speed
 
 - [ ] **120 FPS in the slowest corner.** Proof: at most 7.0 ms on the graphics
@@ -13,24 +17,43 @@ The slowest corner is the place (34,35) on the grid, next to Pine Hollow.
       ten zones in a visible Chrome window on the M5 Max, with at most 1 frame
       in 1,000 late. Needs Jake's yes for the window.
 - [ ] **200 other players.** Proof: at most 1.0 ms on the card in Glowfen and
-      in the village, quiet. Now 2.65 and 0.80 ms.
+      in the village, quiet. Now 1.67 ms in Glowfen with release 38's hero
+      files, 2.49 with the old ones. The village had 0.80 before them.
 - [ ] **No jumps between models.** Proof: the film of a half turn and of a fast
       flight in every zone, looked at frame by frame, shows no change.
+      The first visit to every zone shows no step in the sky either; in
+      Brasscap its clouds still come up to 5 seconds late (`64750a32`).
+- [ ] **No holes in thin things.** Posts, ropes, masts, rails, roots and
+      walkways may get coarser far away, but never lose a piece. Proof: the
+      cook counts every thin part at every step against its source, in all
+      ten zones, and finds none broken. Today Sky Reach and Cratefall have
+      some.
 - [ ] **No flicker in leaves, smoke and mist.** Proof: ten still seconds in
       each zone differ only where something moves.
 
 ## Size and loading
 
 - [ ] **All ten zones under 240 MB.** Proof: the sum of the files online. Now
-      419 MB. About 380 is possible without any change of the picture. The rest
+      388 MB. About 360 is possible without any change of the picture. The rest
       changes the zones, so Jake sees each pair of pictures first.
-- [ ] **"Fly early" within 6 seconds** at 50 Mbit/s, in Chrome and in Safari's
-      engine at phone size. Proof: the first-visit timeline, quiet. Now 11.7
-      and 12.7 seconds.
-- [ ] **Everything in view sharp within 25 seconds** on the same visits. Now
-      23.0 and 26.5 seconds.
-- [ ] **Private windows in Safari.** Proof: 10 minutes of flight, no piece
-      loaded more than twice, and the page never pauses itself.
+- [x] **"Fly early" within 6 seconds** at 50 Mbit/s, in Chrome and in Safari's
+      engine at phone size. Proof: the first-visit timeline, quiet. `06a76f31`:
+      5.4 seconds in Chrome and 5.0 in Safari's engine, the slowest of three
+      each, with somebody living in the world every time. All six were first
+      visits, with an empty cache and shaders new to this Mac, at a load of 11
+      at most. 1 place in 1 of 10 zones: the start.
+- [x] **Everything in view sharp within 25 seconds** on the same visits.
+      `64750a32`: 20.6 seconds in Chrome and 22.8 in Safari's engine, the
+      slowest of three each. All six were first visits, at a load of 11 at
+      most. 1 place in 1 of 10 zones: the start.
+      From the next release on the sky counts too.
+- [x] **Private windows in Safari.** Proof: 10 minutes of flight, no piece
+      loaded more than twice, and the page never pauses itself. `64750a32`:
+      two flights of 10.4 minutes by two routes, in Safari's engine at phone
+      size without a disk, both first visits, through 10 of 10 zones. No
+      pause, no error. Counted by single bytes: 343.98 and 354.52 MB came
+      once, 0.69 and 0.94 MB twice, nothing more often. At the end of the
+      second one 5,771 pieces lay in the browser's cache.
 - [ ] **32 kinds of zones.** Proof: a world with 32 different zone files flies
       with the same memory on the card, and downloads only what is around you.
 - [ ] **100 kinds of zones.** Proof: the same with 100, and the numbers differ
@@ -50,17 +73,24 @@ The slowest corner is the place (34,35) on the grid, next to Pine Hollow.
 ## On foot
 
 - [ ] **All 28 ladders, up and down,** on and off at both ends, for the spirit
-      and every hero. Proof: one table from the cloud test, no gap in it: each
+      and every hero. Proof: one table from the ladder test, no gap in it: each
       taken at its left edge, right edge and middle, standing and running, and
       a film from the page. Since release 37 all but one work from the middle.
       From an edge many stop just under the top.
 - [ ] **Lifts keep you,** wherever you stand on them. Proof: ten rounds each in
       the real zones from places all over the deck, its edges too: standing,
       walking, running, on the board and jumping on late; no head in a beam;
-      and a film from the page. Cratefall's course lift is right in release 37.
+      and a film from the page. Cratefall's course lift keeps 95 of 96 standing
+      places in release 37; at x -78.90, z 97.86 a beam pushes the rider off.
       Brasscap's Powder Hoist leaves behind whoever stands in its middle.
+      In release 38, played once: on at the bottom, up and down, off while it
+      still rises. Who waits until it stands at the top can't get off.
 - [ ] **Nobody gets stuck.** Proof: 600 random walks in each zone end free, and
-      no open passage is closed.
+      no open passage is closed. Release 38, on the files online, all ten zones:
+      6 of 6,000 end inside something and 4 stay stuck for good (3 in Sky
+      Reach, 1 in Driftwood), the same ones as with 37. In Sky Reach 478 of
+      600 run off the islands, also as with 37: there is no floor below. No
+      passage is closed (`3ba5dcb9`).
 - [ ] **The pond in Mossgate** ends at its bank. Proof: no water over open
       ground in any zone, and pictures from below. Mossgate's pond and
       Cratefall's lake are right in release 37. Nalati's brook and Mossgate's
@@ -69,21 +99,29 @@ The slowest corner is the place (34,35) on the grid, next to Pine Hollow.
 ## Rides
 
 - [ ] **The elk** in Pine Hollow. Proof: tests, and a film of riding it.
+      In release 38. Played once: H calls it, and it carries. No film yet.
 - [ ] **The flying ship** in Sky Reach. Proof: it lands at three islands, and
-      never flies through one.
+      never flies through one. In release 38. Played once: H calls it in the
+      air, it flies, and it stops at a rock. Landing isn't proven.
 
 ## Other people
 
 - [ ] **Shared crates.** Proof: two tabs, one pushes, the other sees it, and
-      somebody who comes later finds it in the same place.
+      somebody who comes later finds it in the same place. In the engine since
+      release 38, tested with a server on this Mac, not yet in two real tabs.
 - [ ] **Others look right:** boats follow the waves, riders lean, and nobody
       starts as a pale figure. Proof: pictures from two tabs.
 - [ ] **Names over heads.** Proof: two tabs, readable at 40 m, hidden behind
       a wall, and still at most 1.0 ms for 200 players.
+      Not yet: 200 people with names cost 1.67 ms on the card in Glowfen with
+      release 38's hero files, and 2.49 ms with those before (24 December).
 - [ ] **Waving.** Proof: two tabs, on foot and from a mount, on a computer and
-      with the button at phone size.
+      with the button at phone size. In the engine since release 38, not yet
+      seen in two real tabs. The inhabitants wave.
 - [ ] **20 bots walk around with you.** Proof: one hour, none stuck for more
-      than 10 seconds, at most half a core together.
+      than 10 seconds, at most half a core together. In the page since release
+      38, without a server: 20 of them, 6 on a phone. The hour isn't proven, and
+      they stand for long at Mossgate's lift and Sky Reach's ferry.
 - [ ] **Online for everyone.** Proof: two people on two networks meet on the
       public page. Needs Jake's yes for the server.
 
@@ -117,14 +155,37 @@ The slowest corner is the place (34,35) on the grid, next to Pine Hollow.
 ## The end
 
 - [ ] **No unknown error report** for 48 hours after the last release.
-- [ ] **All tests green** in the cloud on the last commit, and the README says
+- [ ] **All tests green** on this Mac on the last commit, and the README says
       how to build a zone. Proof: somebody new follows it once.
+
+## Online, but not proven
+
+These four were ticked until 24 December. They are online and played, but too
+few places were looked at.
+
+- [ ] **Ten zones in one world of 81 × 81, at full detail.** The seven test
+      flights went over 2 of the 10 zones, and trees and props fell to 60% in
+      them. Films of four zones show sky only in Sky Reach, and sky between
+      and under Sky Reach's islands doesn't count. What counts there: the
+      wall under its roads ends in a straight edge, and is open under the
+      north gate. Proof: a flight over all ten zones without a hole, and
+      land, trees and props at full detail in each.
+- [ ] **Gliding, climbing, map, music, the spirit and eight heroes.** Only the
+      music was counted: 11 pieces, tested on a stand-in page. Proof: glides
+      and climbs in all ten zones, the map and the music in each on the real
+      page, and every hero walking, jumping, climbing and gliding.
+- [ ] **Swimming, diving, ferries, horse, camel, boar and sailboat.** Each was
+      filmed in one zone, one ferry was ridden for 79 m, and only the spirit
+      was filmed diving. Proof: swims in every zone with deep water, rides on
+      each animal and the boat from many places, every ferry for a whole
+      round, and every hero diving.
+- [ ] **Two tabs in one world on one computer.** One run in 3 of the 10 zones,
+      and on Cratefall's lift it came out wrong. Proof: two tabs see each
+      other in all ten zones, on foot, on a mount, in the water and on a lift.
 
 ## Done
 
-- [x] Ten zones in one world of 81 × 81, at full detail (`166ec32`)
-- [x] Pine Hollow's mines and Cratefall's four halls (`166ec32`)
-- [x] Gliding, climbing, map, music, the spirit and eight heroes (`166ec32`)
-- [x] The Undercroft below Signal Dunes (`5a6e9da`)
-- [x] Swimming, diving, ferries, horse, camel, boar and sailboat (`5a6e9da`)
-- [x] Two tabs in one world on one computer (`5a6e9da`)
+- [x] Pine Hollow's mines and Cratefall's four halls (`5a6e9da`; 18 places in
+      2 zones, 64 walks, on the files of the morning release)
+- [x] The Undercroft below Signal Dunes (`5a6e9da`; 9 places in 1 zone,
+      14 walks, on the files of the morning release)

@@ -4,7 +4,7 @@ import { join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { encodePack, PackData, type Pack } from '../../../packages/sdk/src/pack.ts';
 import { checkPack, openPack, readPack, type OpenPack } from '../../../packages/sdk/src/read.ts';
-import { BANK, SIDE } from '../../../zones/roads/bend.ts';
+import { BANK, SIDE, VOID } from '../../../zones/roads/bend.ts';
 import { holes, LEEWAY, overlaps } from '../src/faults.ts';
 import { addRing, gatesOf, HALF, landOf, lift, type Colours, type Pieces } from '../src/ring.ts';
 import { GATE_STEP, SIDES } from '../src/solid.ts';
@@ -235,5 +235,27 @@ test('two cliffs share the upright they meet in at a corner, also where one is t
     const [east, south] = [ends('east', a), ends('south', b)], out = (l: number[][]): number[][] => l.filter(([x, , z]) => x > SIDE + 1e-3 || z > SIDE + 1e-3);
     for (const l of [east, south]) { assert.ok(out(l).length >= 3); for (const [x, , z] of out(l)) assert.ok(Math.abs(x - SIDE - 0.02) < 1e-6 && Math.abs(z - SIDE - 0.02) < 1e-6, `${x} ${z}`); }
     const first = (l: number[][]): number => (a > 0 ? Math.min : Math.max)(...out(l).map((v) => v[1])); assert.ok(Math.abs(first(east) - first(south)) < 1e-6);
+  }
+});
+
+test('where rock hangs free on both sides of a gate, the wall goes on under it, and stays behind the sill', () => {
+  const edge = Array.from({ length: 201 }, (_, i) => [i * 2.5 - 250, 0] as const), wide = 9.6, deep = 4;
+  // How wide Sky Reach's own land is at each gate.
+  for (const [side, a, b] of [['north', -22.5, 10], ['east', -12.5, 10], ['south', -7.5, 7.5], ['west', -10, 10]] as const) {
+    const along = side === 'east' || side === 'west' ? 2 : 0, sign = side === 'east' || side === 'south' ? 1 : -1, on = (s: number): boolean => s > a && s < b;
+    const wall = (free: boolean): number[][] => {
+      const { pos, tris } = bankFor(side, edge, { ground: (x, z) => (on(along ? z : x) ? 0 : null), cliff: (s) => (on(s) || !free && s > 0 ? null : { top: VOID, back: 0.02 }), wall: () => false, below: () => null }).cliff;
+      return Array.from({ length: tris.length / 3 }, (_, t) => [0, 1, 2].flatMap((k) => { const i = tris[t * 3 + k] * 3; return [pos[i + along], pos[i + 1], sign * pos[i + 2 - along] - SIDE]; })).filter((p) => Math.min(p[0], p[3], p[6]) < 40 && Math.max(p[0], p[3], p[6]) > -40);
+    };
+    const closed = (faces: number[][], s: number, y: number): boolean => faces.some((p) => { const c = (i: number, j: number): number => (p[j] - p[i]) * (y - p[i + 1]) - (p[j + 1] - p[i + 1]) * (s - p[i]), q = [c(0, 3), c(3, 6), c(6, 0)]; return q.every((v) => v >= 0) || q.every((v) => v <= 0); });
+    const faces = wall(true); let open = 0;
+    // Down to where its ragged foot may begin.
+    for (let s = -39.87; s < 40; s += 0.5) for (let y = -0.27; y > -44; y -= 0.5) if (!closed(faces, s, y)) open++;
+    assert.equal(open, 0, `${side}: ${open} looks go through under the road`);
+    for (const p of faces) for (let i = 0; i <= 10; i++) for (let j = 0; i + j <= 10; j++) {
+      const at = (k: number): number => (p[k] * i + p[3 + k] * j + p[6 + k] * (10 - i - j)) / 10;
+      if (Math.abs(at(0)) < wide && at(1) > -deep) assert.ok(Math.abs(at(2) - 0.02) > 0.2, `${side}: the wall is within 20 cm of the sill at ${at(0).toFixed(1)}, ${at(1).toFixed(1)}`);
+    }
+    assert.ok(!closed(wall(false), 0, -20), `${side}: with free rock on one side only, nothing hangs under the gate`);
   }
 });

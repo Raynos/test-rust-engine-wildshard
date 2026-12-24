@@ -631,6 +631,12 @@ of 20 bits), and where every 256th pack starts
   from all zones. New tables or new guesses need a new number as soon as a file with 3 is online; until
   then the files are cooked again. A near part can only be opened with its group's shape. What reading the
   group finds on its way can be kept for that (`Ways`, 8 bytes a point); otherwise the reader walks over it again.
+- **5 and 6** are groups and near parts with better guesses and a table of their own
+  ([linked.rs](../crates/format/src/coder/linked.rs)), about a tenth smaller than with 3. A group of packing 6
+  is written with the coarser groups in view that its slots name, since most of its points are theirs too. No
+  other group may lead into such a group, so a reader opens at most those first, and every page needs them
+  anyway. `cook renew --linked` writes them, where a group gets at least 2 % smaller by it. With more than 1,024 of the
+  coarser points in one place none is looked at.
 - **Tiles of packing 4** are pictures with loss. A tile's channels are turned onto axes of their own, cut
   into squares of 4, 8 or 16 texels and those into cosines, rounded to whole steps and packed by the coder.
   The reader makes the ASTC blocks from that ([astc.rs](../crates/format/src/coder/astc.rs)), 16,384 bytes as for

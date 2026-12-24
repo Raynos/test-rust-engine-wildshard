@@ -817,6 +817,93 @@ Nothing is open. All settled on 2026-12-22:
 
 Newest first. Each line says what the plan said, what happened, and what replaced it.
 
+- **2026-12-24, release 38.1 online (13:19), engine `c6ba4d2b`: zones load to their end.** Twenty minutes after 38 went
+  up, a visit to the public page found that it gave up Pine Hollow and Signal Dunes after a minute and said that a new
+  version of the world was there. There was none. GitHub Pages keeps each file on several servers, each with a time and
+  a mark (ETag) of its own, and every few minutes another one answers: four of the ten zone files changed their mark
+  at 12:43:48, with the same bytes. The page asked for each piece "only if the file still has this mark" (`If-Range`,
+  since `875606c5`), so the server sent whole files instead of pieces. 37 has the same fault. No check had seen it,
+  because our own test server never changed a mark. Now the length of the whole file and the checksum of each piece
+  decide. Proof: `early.ts` gives all files other marks from the first moment on. 38 gets 95 of 95 parts as whole
+  files in Chrome and 112 of 112 in Safari's engine, 38.1 none. The rest of the page and the world's files are those of 38.
+- **2026-12-24, release 38 online (12:20), engine `06a76f31`: life around you.** Up to 20 inhabitants walk, ride and
+  climb in the zones around you, on a phone up to 6. Each has a name over their head and a small house beside it,
+  which says that the computer plays them. They live in the page itself and wave. One can't talk with them yet. Real
+  people don't meet yet either: that needs a server and Jake's yes. H calls an elk in Pine Hollow and a flying ship in
+  Sky Reach. Who travels on the map while on the hoverboard stays on it. The board slides along a wall and no longer
+  stops there, the ship and the boat no longer stop dead on level ground, and whoever hangs on a ladder beside the
+  flying ship stays there. If the graphics card never answers at the start, the page opens itself again, and after
+  three times it says what is wrong. The ten zone files are those of the release before.
+  **Proof.** 334 tests of the parts that the last commit touched, and clippy, on `06a76f31`; all 911 on the commit
+  before it, `3ba5dcb9`. The page's own program for the inhabitants takes the packed files that go online, and
+  somebody is alive after half a minute. Played on those files: 20 inhabitants counted in the Village and in Mossgate,
+  20 and later 14 in Brasscap, 6 at phone size; about eleven minutes of play in nine zones, the first five of them,
+  with elk, horse and camel, on `3ba5dcb9`. 600 random walks in each of the ten zones end as with 37, number for
+  number and at the same places: 6 inside something, 4 stuck for good. "Fly early" against 37, in turns on a
+  busy Mac at 50 Mbit/s: 5.6 and 5.8 s instead of 9.0 to 9.7 in Chrome, 4.8 and 5.5 s instead of 6.9 to 10.2 in Safari's
+  engine at phone size. 200 people cost 1.67 ms on the card in Glowfen,
+  2.49 with the old hero files; the goal of 1.0 is missed.
+  **Known faults.** Sky Reach has no floor: 478 of 600 random walkers run off its islands, the same as in 37. One can
+  hang between steep rocks, most often there: jump while walking, or F, fly a little aside, F. A train in Brasscap can
+  still push somebody through the track, 3 of 4,000 tries. On Cratefall's course lift, who waits until it stands at
+  the top can't get off, probably because of the beam with its sign; walk while it still rises. After a jump on the
+  map the sky is plain for up to 2.7 s in six zones. Inhabitants stand for long at Mossgate's lift and at Sky Reach's
+  ferry. After looking round, distant mountains and islands can stay coarse until one moves: clear to see in Sky Reach
+  from 60 m up, where far islands are loose triangles, and not in Cratefall. Leaves flicker. On a phone the loading text covers part of the WAVE button until all is here,
+  and the inhabitants' program takes 36 MB there.
+- **2026-12-24, release 38 was stopped twice before its upload.** First by the whole-zone check: all tests were green,
+  but its walker couldn't go 8 ways in Brasscap, Driftwood and Sky Reach that 37 walks on the same files. A new rule
+  that no train pushes anybody through a wall (`c89568fc`) also barred the way out of rock where nothing moves. Cured
+  in `3ba5dcb9`, with a test. Then by the play test: with the files as they go online nobody lived in the world. They
+  are packed, the engine unpacks the world file, and the inhabitants' own program refused it and ended without a word.
+  All films of them had used the plain file. Cured in `06a76f31`: the program unpacks it, the page says so if it ever
+  can't start, and the check before an upload looks whether somebody is alive. That check is red on the page from
+  before.
+  A third stop was the check's own mistake: `early.ts` took "the engine can fly" for "all is here". Cured in
+  `38abff7f`.
+  **What follows:** before a release everything is tried, filmed and played on the very files that go online, and the
+  whole-zone check runs with every change of how somebody walks.
+- **2026-12-24, three things stayed out of 38.** The cure for who hangs in the air: with it more people stay stuck in
+  Sky Reach than without. The inhabitants' newest ways: more of them stand for long at the lifts. Mist before far land
+  that hasn't its right outline yet: it is in, but off.
+- **2026-12-24, tried and dropped: trees that hide what stands behind them.** Today only near ground and buildings hide
+  things. A second small depth pass drew trunks, buildings and the leaf clusters seen in the last picture as well, and
+  then sorted out once more. Measured in the wood of Pine Hollow, cell (34,35), 3456 x 1964, 8 rounds in turns, on a
+  busy Mac (load 55 to 67), milliseconds on the card:
+  - at 0.85 size: 10.16 without it, 11.99 with it. The main pass falls from 7.54 to 6.16, but culling with the new
+    pass rises from 1.77 to 4.92. It saves 1.38 and costs 3.15.
+  - at 0.25 size: 5.96 without it, 5.77 with it. It saves 2.03 and costs 1.83.
+  - The best case was 1.70, measured with a list worked out beforehand, so without any price. The real pass reaches
+    1.38 of it, as its list comes from the last picture and ends at 250 m. Its price, 0.76 million triangles, a second
+    pyramid and a second round of culling, is larger than the best case at either size. How the price divides among
+    the three wasn't measured.
+  - The pictures were the same in 8 scenes at 3 places (wind, half turn, jumps, spoiled lists).
+  Don't build it again unless its price falls below 1 ms at 0.85. The code is on the local branch `leaves-hide`,
+  2842427d97afb87305dff4fdd989b0476d09118f, never pushed, off by default. Its last card test was never compiled.
+- **2026-12-24, open: the list of zones and blocks still grows with the world.** The plan promises a fixed size for
+  any number of zones. This list doesn't keep it. It has 7,680 rows, one for each zone and each block of 3 x 3 and
+  9 x 9. Our 81 x 81 zones take 7,371, 82 x 82 would take 7,608, and 83 x 83 (7,773) doesn't start. So today's limit
+  is 82 x 82. Nothing drops out below it, and a world above it is refused where it is packed. **The way out, not built:**
+  a window of 81 x 81 zones that moves with the camera; a zone's row is what is left of its cell after dividing by 81.
+  The card needs no more memory. The start, the rows of zones and blocks and the list of what is drawn all change. Not
+  solved yet: which rows the far blocks of 9 x 9 beyond the window get. Not in 38.
+- **2026-12-24, the morning release online.** The real horizon stands from the start: no coarse islands and no grey
+  wedges. Three first visits a side, old and new in turns, 50 Mbit/s, medians: first picture 8.1 to 1.5 s in Chrome
+  and 8.1 to 1.6 s in Safari's engine at phone size, "Fly early" 12.8 to 8.7 and 13.4 to 6.8 s, 77 to 50 and 80 to
+  37 MB until then. Private windows keep what they loaded. The zones are 388 instead of 415 MB, by the small form
+  alone. The Village's cart, haystacks and beehives are solid. The new Signal Dunes stayed behind: its check for
+  places one can't leave wasn't finished in time, so 37's is online, and the new one comes with the recook.
+  Known faults, all in 37 too: one can get stuck between steep rocks in Driftwood, Pine Hollow and Sky Reach; a train
+  in Brasscap can push somebody through the track (268 of 4,000 tries; the cure for 38 leaves 3); the climber stops
+  at the top of one ladder in Cratefall and at one edge of a ladder in Nalati; Brasscap's Powder Hoist can leave one
+  behind; water gets folds after long play; thin things have gaps from far away; the board sticks to slopes.
+- **2026-12-24, no cloud.** Cloud runs took old commits, piled up and lost their results with a change of login. All
+  tests run on one Mac now, three heavy jobs at most, in one line.
+- **2026-12-24, a check of all ways before every upload.** Old and new zone file are compared every half metre. Where
+  they differ, a walker tries every step in both, and every narrow way there and back. With 600 random walks and a play
+  test by hand it is the last gate.
+- **2026-12-24, numbers only in turns.** A time for the start is written down only when old and new took turns at least
+  three times in the same run. Otherwise the tool prints no number.
 - **2026-12-24, release 37 online (01:31).** Ladders work up and down if you take them in the middle, Cratefall's course lift no longer loses you, and Mossgate's pond ends at its bank, and so does the lake in Cratefall. 415 MB for ten zones.
   Not in it: private windows in Safari, a faster "Fly early". Known faults: Brasscap's Powder Hoist leaves you behind if you stand in its middle (as in 36); ladders are right only if taken in the middle: from an edge 8 of 10 in Cratefall and 10 of 12 in Brasscap have starts that stop 2 cm under the top, and two climbs on Nalati's crag stop 1 to 2.5 m up; Nalati's brook still stands over its slope and Mossgate's mill
   wheel has water in the air (both cured in tonight's recook); after a very long fall one may hang in the air in parts of Driftwood and Sky Reach (F frees you); on Brasscap's trains the board slides off the tender, the flatcar and the coach.

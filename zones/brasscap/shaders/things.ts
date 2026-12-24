@@ -50,8 +50,8 @@ fn @across(x: vec3f, n: vec3f, a: vec3f) -> vec3f {
   return select(a * -sign(q), b * sign(p), abs(p) > abs(q));
 }`;
 
-const thing = (name: string, uses: Piece[], extra: string[], air: string, laid: string, more = '') => shader({
-  name, uses: ['clouds', 'ambient', 'sun', 'end', ...uses], textures: ['cloud', 'detail'], extra, params: { lamp: [1, .4, .1] },
+const thing = (name: string, uses: Piece[], extra: string[], air: string, laid: string, more = '', drawn = false) => shader({
+  name, uses: ['clouds', 'ambient', 'sun', 'end', ...uses], textures: ['cloud', 'detail'], extra, params: { lamp: [1, .4, .1], ...(drawn ? { drawn: 0 } : {}) },
   code: PAINT + BUILT + more + /* wgsl */ `
 fn surface_${name}(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
 ${air}
@@ -59,10 +59,10 @@ ${air}
   let gloss = clamp(p.col.a, 0.0, 1.0);
   let dull = 1.0 - smoothstep(.12, .4, gloss);
 ${laid}
-  let alb = @pale(p.col.rgb * end) * (@mottle(m, at, g) * @built(m, uv, dx, dy, kind, dull, select(.2, 0.0, abs(p.nrm.y) > .7), g));
+  let alb = ${drawn ? 'select(@pale(p.col.rgb * end), max(p.col.rgb, vec3f(0.0)), $drawn > .5)' : '@pale(p.col.rgb * end)'} * (@mottle(m, at, g) * @built(m, uv, dx, dy, kind, dull, select(.2, 0.0, abs(p.nrm.y) > .7), g));
   let n = p.nrm;
   let light = @ambient(n, n, sky, 0.0) + @sun(n, p.sun, shade, sky, @clouds(p, m)) + lamp;
-  return @end(alb * light + max(p.col.rgb - 1.0, vec3f(0.0)) * 5.0 + @rim(p, sky, .25), 1.0, n, p, z);
+  return @end(alb * light + max(p.col.rgb - 1.0, vec3f(0.0)) * ${drawn ? 'select(5.0, 0.0, $drawn > .5)' : '5.0'} + @rim(p, sky, .25), 1.0, n, p, z);
 }`,
 });
 /** Everything that stands once. Extra, in whole steps (src/grain.ts `whole`): what it is made of and how its other numbers are kept, sky seen, shade of a far cliff, lamp light. */
@@ -97,7 +97,8 @@ export const built = thing('built', [], ['aKind', 'aSky', 'aShade', 'aLamp'], `
     dx = vec2f(dot(p.ddx_pos, e1), dot(p.ddx_pos, e2));
     dy = vec2f(dot(p.ddy_pos, e1), dot(p.ddy_pos, e2));
   }`, LAID);
-/** What stands in many copies, which reads the air where it stands. */
+/** What stands in many copies, which reads the air where it stands. The room draws the pale paint in first, and then makes each copy darker or lighter:
+ *  `drawn` is 1 where src/convert.ts has drawn it in. Done here, after the copy's own brightness, a dark copy no longer counted as pale and shone. */
 export const copy = thing('copy', ['air'], ['aKind'], `
   let at = p.pos - p.origin;
   let a = @air(p, m, p.pos);
@@ -108,7 +109,7 @@ export const copy = thing('copy', ['air'], ['aKind'], `
   let dx = p.ddx_uv;
   let dy = p.ddy_uv;
   let kind = p.extra.x;
-  let end = 1.0;`)
+  let end = 1.0;`, '', true)
 
 /** Brush, grass, trees and cactus: light gets round a leaf, and it leans with the gusts. */
 export const plant = shader({
@@ -151,25 +152,31 @@ fn surface_sign(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
 }`,
 });
 
-/** The Sorrow: snowmelt green, foam on the shallows, and the canyon walls thrown back from it. Extra: which way it runs, sky seen, depth of water. */
+/** The Sorrow: snowmelt green, foam on the shallows, and the canyon walls thrown back from it. Extra: which way it runs, sky seen. uv: metres along that way
+ *  and to its left. The ripples lie on those: pushed along each corner's own way over the map, they were squeezed together in the bends, more with every second
+ *  the page ran. `bedAt`: the bed's picture on the map. */
 export const river = shader({
-  name: 'river', uses: ['fall', 'end', 'dome'], textures: ['bed'], extra: ['aFlow', 'aSky'],
+  name: 'river', uses: ['fall', 'end', 'dome'], textures: ['bed'], extra: ['aFlow', 'aSky'], params: { bedAt: [0, 0, 1, 1] },
   code: /* wgsl */ `
-fn @ripple(p: vec2f, f: vec2f, t: f32) -> f32 {
+fn @ripple(p: vec2f, t: f32) -> f32 {
+  let f = vec2f(1.0, 0.0);
   let q = p - f * (t * 1.6);
   return ws_noise2(q * .55 + vec2f(0.0, t * .12)) * .55 + ws_noise2(q * 1.7 - f * (t * .9) + 7.3) * .3 + ws_noise2(q * 4.3 + vec2f(t * .5, t * -.4)) * .15;
 }
 fn surface_river(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
-  let w = p.pos.xz + 250.0;
-  let f = normalize(p.extra.xy + 1e-4);
+  let w = p.uv;
+  let f = vec2f(1.0, 0.0);
+  let way = normalize(p.extra.xy + 1e-4);
   let t = p.time;
   let sky = p.extra.z;
-  let raw = 6.5 - ws_tex(m, $bed, p.uv, p.ddx_uv, p.ddy_uv).r * 8.0;
+  let bedAt = $bedAt;
+  let raw = 6.5 - ws_tex(m, $bed, (p.pos.xz - bedAt.xy) * bedAt.zw, p.ddx_pos.xz * bedAt.zw, p.ddy_pos.xz * bedAt.zw).r * 8.0;
   let d = max(raw, 0.0);
   let near = 1.0 - smoothstep(80.0, 230.0, p.dist);
-  let h0 = @ripple(w, f, t);
+  let h0 = @ripple(w, t);
   let amp = smoothstep(0.0, 1.2, d) * .55 / .35 * near;
-  let n = normalize(vec3f((h0 - @ripple(w + vec2f(.35, 0.0), f, t)) * amp, 1.0, (h0 - @ripple(w + vec2f(0.0, .35), f, t)) * amp));
+  let lean = vec2f(h0 - @ripple(w + vec2f(.35, 0.0), t), h0 - @ripple(w + vec2f(0.0, .35), t)) * amp;
+  let n = normalize(vec3f(way.x * lean.x - way.y * lean.y, 1.0, way.y * lean.x + way.x * lean.y));
   let v = p.view;
   let fres = pow(1.0 - max(dot(n, v), 0.0), 5.0) * .97 + .03;
   let sh = smoothstep(.55, .9, sky);
@@ -188,8 +195,8 @@ fn surface_river(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let edge = @fall(.05, .9, d);
   let lace = ws_noise2(w * 2.6 - f * (t * 1.3)) * .7 + ws_noise2(w * 7.0 + t * .4) * .3;
   let foam = edge * smoothstep(.42, .8, lace + edge * .45);
-  let along = dot(w, f);
-  let across = dot(w, vec2f(-f.y, f.x));
+  let along = w.x;
+  let across = w.y;
   let streak = smoothstep(.72, .9, ws_noise2(vec2f(across * .7, along * .09 - t * .45))) * smoothstep(.5, 1.6, d) * .22;
   let cq = vec2f(across * .55, along * .2 - t * .5);
   let bent = cq * 2.2 + (vec2f(ws_noise2(cq * 1.3 + 7.7), ws_noise2(cq.yx * 1.1 + 2.3)) - .5) * 1.6;
