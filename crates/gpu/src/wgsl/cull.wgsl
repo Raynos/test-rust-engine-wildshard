@@ -9,8 +9,9 @@
 @group(0) @binding(9) var<storage, read_write> ws_lists: Lists;
 
 // The draw list for a cluster with the baked look, by how it is blended and its sides.
+const CUT_OUT = 8u;
 fn ws_baked_list(flags: u32) -> u32 {
-  var variant = select(0u, 1u, (flags & 8u) != 0u);
+  var variant = select(0u, 1u, (flags & CUT_OUT) != 0u);
   variant = select(variant, 2u, (flags & 16u) != 0u);
   variant = select(variant, 3u, (flags & 32u) != 0u);
   return ws_tables[variant + select(0u, 4u, (flags & DOUBLE_SIDED) != 0u)];
@@ -83,7 +84,7 @@ fn cull(@builtin(global_invocation_id) id: vec3u) {
     lamps = cell.lamp_count;
     baked = baked || cell.materials == NONE;
     if (baked) {
-      bits = (ws_baked_list(c.flags) << 4u) | select(0u, 0x800000u, (c.flags & 8u) != 0u);
+      bits = (ws_baked_list(c.flags) << 4u) | select(0u, 0x800000u, (c.flags & CUT_OUT) != 0u);
       material = 0u;
     } else {
       material = cell.materials + c.material;
@@ -124,8 +125,9 @@ fn cull(@builtin(global_invocation_id) id: vec3u) {
   // Past the blend its own shader would do nothing, so the cheap baked one draws it. But what one sees
   // through is drawn in the order of the lists, and a sheet must not be on one with half of its clusters
   // and on another with the rest. So there the whole zone changes, once it is no neighbour any more.
+  // What its shader cuts out by a picture stays there too: the baked one would draw whole squares.
   let beside = all(abs(ws_home(inst) - ws_frame.cam_cell.xy) <= vec2i(1));
-  if (placed.bits == FROM_TABLE && !baked && length(at) - radius > ws_frame.blend.y
+  if (placed.bits == FROM_TABLE && !baked && length(at) - radius > ws_frame.blend.y && (c.flags & CUT_OUT) == 0u
       && !(beside && (c.flags & SEE_THROUGH) != 0u)) {
     bits = (bits & ~0x3ff0u) | (ws_baked_list(c.flags) << 4u);
   }
