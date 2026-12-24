@@ -1959,7 +1959,10 @@ fn new_brain(
 ) -> Result<Brain, String> {
     let sizes = r.pools.sizes;
     let page_slots = sizes.pages.saturating_sub(shapes);
-    let part = |n: u32| (n as f32 * 0.85) as u32;
+    // What may be needed at once. The rest is for what is on its way. A phone has too little to leave so much idle:
+    // with 0.85, 5,000 of its 24,000 pages never got used while its land went down to a few percent.
+    let share = if sizes.pages <= gpu::rows::PoolSizes::SMALL.pages { 0.95 } else { 0.85 };
+    let part = |n: u32| (n as f32 * share) as u32;
     let usual = Config::laptop();
     let config = Config {
         page_slots,
