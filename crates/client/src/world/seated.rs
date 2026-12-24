@@ -16,7 +16,9 @@ pub(super) const PLANT_SLOTS: u32 = BUDGETS[PLANTS][needs::PLANT_PAGES] / 2 * RO
 const PICTURES_AT: u32 = BUDGETS[TABLES][needs::TEX_WORDS] / 2 * ROWS_FOR_TWO;
 /// The picture's tiles and its row: see `ws_ground`.
 const PICTURE_TILES: u32 = 6;
-const PICTURE_WORDS: u32 = PICTURE_TILES + 4;
+/// Its row begins on a multiple of four, since the card reads the table in fours.
+const PICTURE_ROW: u32 = PICTURE_TILES.next_multiple_of(4);
+const PICTURE_WORDS: u32 = PICTURE_ROW + 4;
 /// Draw lists for zones' own shaders: for solid things, and for see-through materials. Of those nearly
 /// each has its own.
 const OWN_LISTS: [u32; 2] = [BUDGETS[SHADERS][0], 160];
@@ -333,8 +335,8 @@ impl World {
         if f.head.picture[0] != NONE {
             let mut words = [NONE; PICTURE_WORDS as usize];
             let [_, light @ ..] = f.head.picture_row;
-            words[PICTURE_TILES as usize] = picture;
-            words[PICTURE_TILES as usize + 1..].copy_from_slice(&light);
+            words[PICTURE_ROW as usize] = picture;
+            words[PICTURE_ROW as usize + 1..].copy_from_slice(&light);
             r.pools.write_tex_table(picture, &words);
         }
         k.at.file = Some(File {
@@ -720,7 +722,7 @@ impl Kind {
         let rows = f.spaces.iter().zip(&f.skies).map(|(s, &sky)| {
             let mut row = space_row(s, &f.head.bounds);
             if f.head.picture[0] != NONE {
-                row.box_min[3] = (file.picture + PICTURE_TILES + 1) as f32;
+                row.box_min[3] = (file.picture + PICTURE_ROW + 1) as f32;
                 row.box_max[3] = shows;
             }
             // Mirrors only know the first space's sky shader.
@@ -835,6 +837,7 @@ fn model_rows(seat: Option<[Rows; 2]>, room: Option<Room>) -> [u32; 4] {
     }
 }
 
+const _: () = assert!(PICTURES_AT.is_multiple_of(4) && PICTURE_WORDS.is_multiple_of(4));
 const _: () =
     assert!(PICTURES_AT + SEATS[FILE] * PICTURE_WORDS <= gpu::rows::PoolSizes::LAPTOP.tex_table);
 const _: () = assert!(rows_fit());

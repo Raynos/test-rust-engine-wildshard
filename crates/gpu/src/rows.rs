@@ -219,7 +219,7 @@ impl PlacedRow {
     pub const STANDARD: u32 = 1 << 27;
 
     pub fn bits(function: u32, moves: bool, list: u32, cutoff: u8) -> u32 {
-        debug_assert!(function < 8 && list < 1024);
+        debug_assert!(function < 8 && list < 256);
         function | (moves as u32) << 3 | list << 4 | (cutoff as u32) << 16
     }
 }
@@ -229,7 +229,9 @@ pub const SHEETS: u32 = 8192;
 /// So many of them, the nearest, are drawn from far to near.
 pub const SHEETS_IN_ORDER: u32 = 2048;
 /// `Lists` in wgsl/cut.wgsl, in words.
-pub const LIST_WORDS: u32 = 262 + 64 + 4 * SHEETS;
+pub const LIST_WORDS: u32 = 262 + 64 + 4 * SHEETS + LIST_STEPS;
+/// Draw lists, and steps of distance in each.
+const LIST_STEPS: u32 = 256 * 4;
 
 /// A cluster in view, as the GPU writes them. The first ones are ours, for hidden draws.
 #[repr(C)]
@@ -733,7 +735,10 @@ mod tests {
         for line in [
             format!("const SHEETS = {SHEETS}u;"),
             format!("const IN_ORDER = {SHEETS_IN_ORDER}u;"),
-            format!("const RINGS = {}u;", LIST_WORDS - 262 - 4 * SHEETS),
+            format!(
+                "const RINGS = {}u;",
+                LIST_WORDS - 262 - 4 * SHEETS - LIST_STEPS
+            ),
         ] {
             assert!(code.contains(&line), "{line}");
         }
