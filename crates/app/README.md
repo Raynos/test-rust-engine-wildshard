@@ -48,7 +48,4 @@ window, which then stays invisible. Neither makes a sound.
 
 `MUSIC=FOLDER cargo test` also renders a loop into memory and looks at its seam.
 
-## What the page has and this doesn't
-
-The menu, the map, the loading screen, touch, the benchmark, saved settings, and
-loading from the net: the world has to lie in a folder.
+What it lacks against the page is listed in `docs/mac-app.md`.
