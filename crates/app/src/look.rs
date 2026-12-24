@@ -51,6 +51,11 @@ const REST: [&str; 2] = [
     "/System/Library/Fonts/SFNS.ttf",
     "/System/Library/Fonts/Menlo.ttc",
 ];
+/// And for the small house of who lives here, which the system's own font doesn't have either.
+const SIGNS: [&str; 2] = [
+    "/System/Library/Fonts/Menlo.ttc",
+    "/System/Library/Fonts/Apple Symbols.ttf",
+];
 
 fn fonts() -> FontDefinitions {
     let mut all = FontDefinitions::empty();
@@ -68,6 +73,8 @@ fn fonts() -> FontDefinitions {
     add(FontFamily::Monospace, &MONO);
     add(FontFamily::Proportional, &REST);
     add(FontFamily::Monospace, &REST);
+    add(FontFamily::Proportional, &SIGNS);
+    add(FontFamily::Monospace, &SIGNS);
     all
 }
 
