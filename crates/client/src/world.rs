@@ -840,8 +840,9 @@ impl World {
         self.rooms = Rooms::new(places as usize, all, self.poses);
         self.late = vec![(0, 0.0); places as usize];
         self.warnings = self.brain.warnings().to_vec();
+        let tight = needs::tight(&self.source.needs);
         for (k, needs) in self.kinds.iter().zip(&self.source.needs) {
-            let much = needs::too_much(needs).into_iter();
+            let much = needs::too_much(needs, &tight).into_iter();
             self.warnings
                 .extend(much.map(|m| format!("{}: {m}", k.name)));
         }
