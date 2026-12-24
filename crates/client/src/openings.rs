@@ -48,6 +48,10 @@ pub struct Openings {
     cells: Vec<Vec<[i32; 2]>>,
     /// The disk holds the whole world. Then what the picture wants comes from everywhere.
     fits: bool,
+    /// What an opening usually brings.
+    usual: f64,
+    /// By kind: it has come near, and wasn't left since.
+    is_round: Vec<bool>,
 }
 
 impl Openings {
@@ -68,7 +72,35 @@ impl Openings {
             near,
             cells: cells.collect(),
             fits: false,
+            usual: USUAL,
+            is_round: vec![false; places.len()],
         }
+    }
+
+    /// Kinds that have come into the 5 x 5 since this was last asked. A kind is left only when it is two cells further
+    /// out, or whoever goes to and fro over a border would meet it again and again.
+    pub fn comes(&mut self, eye: [f32; 3]) -> Vec<usize> {
+        let here = cell_of(&eye);
+        let within = |cells: &[[i32; 2]], most: i32| {
+            let away = |c: &[i32; 2]| (c[0] - here[0]).abs().max((c[1] - here[1]).abs());
+            cells.iter().any(|c| away(c) <= most)
+        };
+        let mut new = Vec::new();
+        for (kind, cells) in self.cells.iter().enumerate() {
+            let is = &mut self.is_round[kind];
+            if !*is && within(cells, AROUND) {
+                new.push(kind);
+                *is = true;
+            } else if *is && !within(cells, AROUND + 1) {
+                *is = false;
+            }
+        }
+        new
+    }
+
+    /// What an opening usually brings, tables and all.
+    pub fn bring(&mut self, bytes: f64) {
+        self.usual = bytes;
     }
 
     pub fn all_fit(&mut self, fits: bool) {
@@ -128,7 +160,7 @@ impl Openings {
         let flies = speed > FLIES;
         let slow = flies && rate > 0.0;
         let most = match slow {
-            true => (1 + (rate / USUAL) as usize).min(self.loaders),
+            true => (1 + (rate / self.usual) as usize).min(self.loaders),
             false => self.loaders,
         };
         let away = |cell: &[i32; 2], from: [i32; 2]| {
@@ -148,7 +180,7 @@ impl Openings {
         };
         // How many cells the flight goes on until those are open that are asked for now.
         let gone = match slow {
-            true => (most as f64 * USUAL / rate) as f32 * speed / CELL_METRES,
+            true => (most as f64 * self.usual / rate) as f32 * speed / CELL_METRES,
             false => 0.0,
         };
         // The line can't keep up. Then those go first that the flight comes to, or close by, and that can be
@@ -513,5 +545,18 @@ mod tests {
         near.iter().for_each(|&k| o.opened(k as usize));
         assert!(o.is_all());
         assert_eq!(o.look([900.0, 0.0, 900.0], [500.0, 0.0], 1e3, 0.0), []);
+    }
+
+    #[test]
+    fn a_kind_comes_near_once_until_it_is_left() {
+        let at = |x: i32| vec![[x as f32 * CELL_METRES, 0.0, 0.0]];
+        let mut o = Openings::new(&[at(0), at(3)], &[0], 4);
+        let mut look = |x: f32| o.comes([x * CELL_METRES, 0.0, 0.0]);
+        assert_eq!(look(0.0), [0]);
+        assert_eq!(look(1.0), [1], "three cells off is outside, two inside");
+        assert_eq!(look(0.0), [0usize; 0]);
+        assert_eq!(look(1.0), [0usize; 0], "to and fro over a border");
+        assert_eq!(look(-1.0), [0usize; 0]);
+        assert_eq!(look(1.0), [1], "it was left meanwhile");
     }
 }

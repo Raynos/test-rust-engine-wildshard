@@ -218,6 +218,58 @@ pub struct Line {
     view_until: f64,
     /// Until then zones are being opened, and nothing is loaded ahead beside that.
     open_until: f64,
+    /// The most that the line brought lately, bytes a second. While little is asked for `rate` says little.
+    best: f64,
+    /// What comes ahead is planned by need: then it lies scattered.
+    by_need: bool,
+}
+
+/// How the eye travels: metres a second, east and south.
+pub type Way = [f32; 2];
+/// How many pixels a shape may be wrong by: the streamer's own limit first, and then what a line that can't keep up
+/// makes of it, step by step.
+pub const LIMITS: [f32; 9] = [1.7, 2.4, 3.0, 4.0, 5.0, 7.0, 10.0, 14.0, 20.0];
+/// So many metres round the eye the first of them always holds.
+pub const SHARP: f32 = 150.0;
+/// This share of the line may be planned for. The rest is for whatever nobody foresaw.
+const PLANNED: f64 = 0.8;
+/// Requests at once, of one sort, while they are too small to fill the line. HTTP/2 takes a hundred.
+const SCATTERED: usize = 48;
+/// So many times what the line brings until an answer begins is on its way at once.
+const WAITING: f64 = 4.0;
+/// Of the best that a line has shown this much still counts after half a second: half of it after a minute.
+const FADES: f64 = 0.994;
+/// The plan takes so much of the disk. A block is emptied only if a quarter of it may go: with more, that would be
+/// pieces that are needed.
+const HELD: f64 = 0.7;
+/// So many seconds before it is needed a piece should be there.
+const EARLY: f32 = 3.0;
+/// What is due already may take so many seconds, and further ahead than so many nobody plans.
+const GRACE: f64 = 4.0;
+const HORIZON: f32 = 30.0;
+/// What isn't due within so many seconds comes only if the disk holds all of the 5 x 5.
+const SOON: f32 = 60.0;
+/// Below this, in metres a second, nobody can say where the way goes.
+const GOES: f32 = 5.0;
+
+/// In how many seconds something is needed: `rel` from the eye to its middle, needed within `reach` metres of that. What
+/// the way never comes near to is due after everything that it does.
+fn due(rel: [f32; 3], reach: f32, way: Way) -> f32 {
+    let away = rel.iter().map(|v| v * v).sum::<f32>();
+    if away <= reach * reach {
+        return 0.0;
+    }
+    let speed = way[0].hypot(way[1]);
+    let left = away.sqrt() - reach;
+    if speed < GOES {
+        return left / SPEED;
+    }
+    let along = (rel[0] * way[0] + rel[2] * way[1]) / speed;
+    let inside = reach * reach - (away - along * along);
+    match along > 0.0 && inside > 0.0 {
+        true => (along - inside.sqrt()).max(0.0) / speed,
+        false => SOON + left / speed.max(SPEED),
+    }
 }
 
 /// The cell that a place lies in, east and south from the middle one. On the border between two it's the
@@ -432,6 +484,108 @@ impl Line {
         self.order.reverse();
     }
 
+    /// Plans by need: each piece of the zones around has a moment from which the picture is wrong without it by more
+    /// pixels than it may be, and the soonest comes first. How many pixels that are is worked out here: as few as the
+    /// line can bring in time. Returns them, for the streamer has to go by the same.
+    pub fn aim_by_need(&mut self, eye: [f32; 3], way: Way) -> f32 {
+        if self.room == 0 {
+            return LIMITS[0];
+        }
+        self.by_need = true;
+        let here = cell_of(&eye);
+        // Zone, piece, the metres to it by place, its reach at the sharpest, its bytes if they have to come.
+        let mut all: Vec<(usize, usize, [f32; 3], f32, u32)> = Vec::new();
+        let mut whole = 0u64;
+        for (z, f) in self.files.iter_mut().enumerate() {
+            let flat = |p: &[f32; 3]| (p[0] - eye[0]).hypot(p[2] - eye[2]) / CELL_METRES;
+            f.away = f.places.iter().map(flat).fold(f32::INFINITY, f32::min);
+            let around = |p: &&[f32; 3]| {
+                let cell = cell_of(p);
+                (0..2).all(|k| (cell[k] - here[k]).abs() <= AROUND)
+            };
+            let places: Vec<[f32; 3]> = f.places.iter().filter(around).copied().collect();
+            f.is_around = !places.is_empty();
+            f.ahead.fill(f32::INFINITY);
+            f.fits.fill(false);
+            for (i, p) in f.pieces.iter().enumerate().filter(|_| !places.is_empty()) {
+                whole += p.len as u64;
+                let missing = matches!(f.states[i], State::Missing | State::Asked);
+                for place in &places {
+                    let rel = [0, 1, 2].map(|k| place[k] + p.ball[k] - eye[k]);
+                    all.push((z, i, rel, REACH * p.error, if missing { p.len } else { 0 }));
+                }
+            }
+        }
+        let files = &self.files;
+        let when = |a: &(usize, usize, [f32; 3], f32, u32), limit: f32| {
+            let sharp = a.3.min(SHARP);
+            let reach = (a.3 * LIMITS[0] / limit).max(sharp);
+            (due(a.2, reach + files[a.0].pieces[a.1].ball[3], way) - EARLY).max(0.0)
+        };
+        let keeps_up = |limit: &f32| {
+            // By second: bytes that have to be there by then.
+            let mut by = [0u64; HORIZON as usize + 1];
+            for a in all.iter().filter(|a| a.4 > 0) {
+                let t = when(a, *limit);
+                if t < HORIZON {
+                    by[t as usize] += a.4 as u64;
+                }
+            }
+            let mut sum = 0;
+            by.iter().enumerate().all(|(t, bytes)| {
+                sum += bytes;
+                sum as f64 <= PLANNED * self.best * (t as f64 + GRACE)
+            })
+        };
+        let last = LIMITS[LIMITS.len() - 1];
+        let limit = match self.rate > 0.0 {
+            true => LIMITS.iter().copied().find(keeps_up).unwrap_or(last),
+            false => LIMITS[0],
+        };
+        let mut order: Vec<(f32, f32, usize, usize)> = Vec::with_capacity(all.len());
+        // What the pixels allow to come later follows as soon as the line has time for it.
+        let sharp = |a| HORIZON + when(a, LIMITS[0]);
+        let times: Vec<f32> = all.iter().map(|a| when(a, limit).min(sharp(a))).collect();
+        for (a, t) in all.iter().zip(times) {
+            let ahead = &mut self.files[a.0].ahead[a.1];
+            *ahead = ahead.min(t);
+        }
+        all.dedup_by_key(|a| (a.0, a.1));
+        for a in &all {
+            let f = &self.files[a.0];
+            order.push((f.ahead[a.1], f.pieces[a.1].error, a.0, a.1));
+        }
+        // Of two that are needed at the same time the coarser one comes first: without it the finer one can't show.
+        order.sort_unstable_by(|a, b| a.0.total_cmp(&b.0).then(b.1.total_cmp(&a.1)));
+        let room = (self.room as f64 * HELD) as u64;
+        let holds_all = whole <= room;
+        let mut left = room;
+        self.order.clear();
+        for (t, _, z, i) in order {
+            let f = &mut self.files[z];
+            left = left.saturating_sub(f.pieces[i].len as u64);
+            f.fits[i] = left > 0 && (t <= SOON || holds_all);
+            let again = self.limit != Limit::None && f.came[i] && t > HORIZON;
+            if f.fits[i] && !again && matches!(f.states[i], State::Missing | State::Asked) {
+                self.order.push((z, i));
+            }
+        }
+        self.order.reverse();
+        limit
+    }
+
+    /// Bytes that are due within so many seconds and aren't here.
+    pub fn due_within(&self, seconds: f32) -> u64 {
+        let all = self
+            .files
+            .iter()
+            .filter(|f| f.is_around)
+            .flat_map(|f| f.pieces.iter().zip(&f.states).zip(&f.ahead));
+        let due =
+            all.filter(|((_, s), t)| **t <= seconds && matches!(s, State::Missing | State::Asked));
+        due.map(|((p, _), _)| p.len as u64).sum()
+    }
+
     /// How many bytes it takes to open a zone, without its tables. None: it isn't open.
     pub fn opening(&self, zone: usize) -> Option<u64> {
         let pieces = &self.files[zone].pieces;
@@ -486,6 +640,8 @@ impl Line {
         match (f.fits.get(piece), f.used.get(piece)) {
             // What only looks better from afar goes first, and of that the farthest.
             (Some(true), _) if !f.is_around => 0.5 + 0.4 / (1.0 + f.away),
+            // What is needed soonest stays longest. Above all that nobody plans for.
+            (Some(true), _) if self.by_need => 0.6 + 0.4 / (1.0 + f.ahead[piece] / 10.0),
             (Some(true), _) => 1.0,
             (_, Some(&at)) if at >= 0.0 => 0.5 / (1.0 + (now as f32 - at).max(0.0) / 60.0),
             _ => 0.0,
@@ -547,7 +703,8 @@ impl Line {
         if let Some(&(z, i)) = soonest {
             return self.ask(z, i, true);
         }
-        if now < self.open_until {
+        // An opening is small then, and has its place in the plan.
+        if now < self.open_until && !self.by_need {
             return None;
         }
         let enough = (self.rate * self.first_byte * FULL).max(LEAST as f64);
@@ -625,7 +782,13 @@ impl Line {
     /// Fills a request with the neighbours of a piece that are needed about as soon. None if there is
     /// no free request.
     fn ask(&mut self, zone: usize, piece: usize, wanted: bool) -> Option<Fetch> {
-        if self.running[!wanted as usize] >= REQUESTS[!wanted as usize] {
+        // Scattered pieces make small requests, and four of those leave the line empty most of the time.
+        let enough = (self.best * self.first_byte * WAITING).max(LEAST as f64);
+        let most = match self.by_need && (self.on_way as f64) < enough {
+            true => SCATTERED,
+            false => REQUESTS[!wanted as usize],
+        };
+        if self.running[!wanted as usize] >= most {
             return None;
         }
         let left = self.left.saturating_sub(self.on_way);
@@ -705,6 +868,7 @@ impl Line {
             }
         };
         self.rate = mix(self.rate, rate);
+        self.best = (self.best * FADES).max(self.rate);
         self.first_byte = mix(self.first_byte, first_byte);
     }
 
@@ -1884,5 +2048,93 @@ mod tests {
         assert_eq!(line.next(0.0), None);
         line.want(0, 3, 1.0);
         assert!(line.next(0.0).is_some_and(|f| f.wanted));
+    }
+
+    /// A file of `n` pieces, 1,000 bytes each, that lie one after another to the east, 100 m apart, and are wrong by so
+    /// many metres. The disk holds them all.
+    fn eastward(n: usize, error: f32) -> Line {
+        let mut l = Line::new(1);
+        let piece = |i: usize| Piece {
+            at: i as u64 * 1000,
+            len: 1000,
+            ball: [100.0 * i as f32, 0.0, 0.0, 0.0],
+            error,
+            first: false,
+        };
+        l.add(0, (0..n).map(piece).collect(), &[], vec![[0.0; 3]]);
+        l.set_room(1 << 30);
+        l
+    }
+
+    #[test]
+    fn the_way_says_when_something_is_needed() {
+        let east = [40.0, 0.0];
+        assert_eq!(due([90.0, 0.0, 0.0], 100.0, east), 0.0, "near enough now");
+        assert_eq!(due([500.0, 0.0, 0.0], 100.0, east), 10.0, "straight ahead");
+        let aside = due([500.0, 0.0, 99.0], 100.0, east);
+        assert!(aside > 11.0 && aside < 12.5, "just touched: {aside}");
+        assert!(
+            due([500.0, 0.0, 101.0], 100.0, east) > SOON,
+            "passed too far off"
+        );
+        assert!(due([-500.0, 0.0, 0.0], 100.0, east) > SOON, "behind");
+        let stands = |x: f32| due([x, 0.0, 0.0], 100.0, [0.0; 2]);
+        assert!(stands(300.0) < stands(400.0) && stands(400.0) < SOON);
+    }
+
+    #[test]
+    fn what_the_way_comes_to_first_is_planned_first() {
+        let mut l = eastward(10, 0.05);
+        l.measured(1e6, 0.06);
+        assert_eq!(l.aim_by_need([450.0, 0.0, 0.0], [40.0, 0.0]), LIMITS[0]);
+        let order: Vec<usize> = l.order.iter().rev().map(|o| o.1).collect();
+        assert_eq!(order[..2], [4, 5], "beside the eye: {order:?}");
+        assert!(order.iter().position(|&i| i == 9) < order.iter().position(|&i| i == 3));
+        assert_eq!(order.len(), 10, "there is room for all of it");
+        assert_eq!(
+            l.due_within(0.0),
+            3000,
+            "those two, and the one that is reached in 2.5 s"
+        );
+        assert_eq!(l.due_within(1e9), 10_000);
+    }
+
+    #[test]
+    fn a_slow_line_gets_coarser_shapes_but_never_near_the_eye() {
+        // Needed within 1,000 m at the usual limit: far more than such a line can bring.
+        let mut l = eastward(40, 1.0);
+        l.measured(500.0, 0.06);
+        assert_eq!(
+            l.aim_by_need([0.0; 3], [40.0, 0.0]),
+            LIMITS[LIMITS.len() - 1]
+        );
+        let ahead = &l.files[0].ahead;
+        assert_eq!(ahead[1], 0.0, "within {SHARP} m");
+        assert!(
+            ahead[9] > 0.0 && ahead[9] >= ahead[3],
+            "may wait: {ahead:?}"
+        );
+        l.measured(1e9, 0.06);
+        l.aim_by_need([0.0; 3], [40.0, 0.0]);
+        assert_eq!(l.files[0].ahead[9], 0.0, "a fast line brings it now");
+    }
+
+    #[test]
+    fn of_the_plan_the_disk_gives_up_last_what_is_needed_soonest() {
+        let mut l = eastward(40, 0.05);
+        l.measured(1e6, 0.06);
+        // Room for a part of it only.
+        l.set_room(20_000);
+        l.aim_by_need([0.0; 3], [40.0, 0.0]);
+        let planned = l.files[0].fits.iter().filter(|f| **f).count();
+        assert_eq!(planned, 13, "seven tenths of the room");
+        let worth = |i: usize| l.worth(0, i, 0.0);
+        assert!(
+            worth(0) > worth(8) && worth(8) > 0.6,
+            "{} {}",
+            worth(0),
+            worth(8)
+        );
+        assert!(worth(39) < 0.6);
     }
 }

@@ -1,0 +1,17 @@
+# Its own workspace, so that nothing here slows the engine's build or changes its lock file.
+[workspace]
+
+[package]
+name = "visit"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+format = { path = "../../crates/format" }
+gpu = { path = "gpu" }
+bytemuck = { version = "1.25", features = ["derive"] }
+ruzstd = { version = "0.9", default-features = false, features = ["std"] }
+
+[profile.release]
+opt-level = 3
