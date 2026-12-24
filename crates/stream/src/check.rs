@@ -579,6 +579,41 @@ pub fn uses(b: &Brain) -> [[[f32; 3]; 2]; 3] {
     out
 }
 
+/// Who needs the tiles, zone by zone: what the zones' top groups wear, their skies, their pictures, and the rest: what is
+/// seen to 2 m, to 8, and further. A tile counts once, for the first of these.
+pub fn tiles_by(b: &Brain) -> Vec<(u32, [u32; 6])> {
+    let mut of: HashMap<u32, usize> = HashMap::new();
+    for n in b.nodes.iter().filter(|n| n.is(USED) && n.tex_on != 0) {
+        let content = b.places[n.cell as usize].content;
+        let a = &b.pages.assets[n.asset as usize];
+        let mut at = a.tex;
+        for i in 0..usize::from(a.tex_n) {
+            let t = b.tex_lists.step(&mut at, i);
+            if n.tex_on >> i & 1 == 0 || t.is_near() {
+                continue;
+            }
+            let Some(h) = b.tiles.table.get(crate::brain::key(content, t.block)) else { continue };
+            let kind = if t.tiles & crate::meta::SKY != 0 {
+                1
+            } else if n.group == b.zones[content as usize].top.group {
+                0
+            } else if t.tiles & crate::meta::PICTURE != 0 {
+                2
+            } else {
+                { let far = t.reach * b.stats.sharp * b.tex_share; 3 + usize::from(far > 2.0) + usize::from(far > 8.0) }
+            };
+            let was = of.entry(h).or_insert(kind);
+            *was = (*was).min(kind);
+        }
+    }
+    let mut out: std::collections::BTreeMap<u32, [u32; 6]> = Default::default();
+    for (h, kind) in of {
+        let a = &b.tiles.assets[h as usize];
+        out.entry((a.key >> 32) as u32).or_default()[kind] += u32::from(a.n);
+    }
+    out.into_iter().collect()
+}
+
 /// What is on: zone, group, pages, and the finer groups that stand in for a part of it.
 pub fn standing(b: &Brain) -> Vec<([u32; 3], Vec<u32>)> {
     let on = (0..b.nodes.len()).filter(|&i| b.nodes[i].is(USED) && b.nodes[i].is(ON) && !b.nodes[i].is(FIXED));

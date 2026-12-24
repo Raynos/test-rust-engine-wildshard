@@ -429,6 +429,7 @@ mod native {
                         let first = start < 1.0;
                         settled &= t.settle(at, dir(start, pitch), 60.0, first).is_some();
                         let s = t.brain.stats;
+                        println!("TILES {name} {:?} sharp {:.2}: {} needed: {:?}", cell, s.sharp, s.tiles_needed, check::tiles_by(&t.brain));
                         needed = needed.max(s.pages_needed);
                         spare = spare.max(s.pages_spare);
                         tiles = tiles.max(s.tiles_needed);
