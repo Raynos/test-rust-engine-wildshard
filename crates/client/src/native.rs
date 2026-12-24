@@ -120,9 +120,10 @@ pub enum Said {
 }
 
 /// The words that may be of use to somebody.
-const WORDS: [&str; 11] = [
+const WORDS: [&str; 12] = [
     "warning",
     "silent",
+    "nobody",
     "lost",
     "again",
     "gpu_error",
