@@ -790,6 +790,11 @@ some 40 to 70 m of the player as near shade, and leaves it dark. Ours counts onl
 
 ## After the recook
 
+- **All zones, the order in the file:** pieces that are seen together should lie side by
+  side. Today what the first view wants is scattered over the file, so a first visit at
+  50 Mbit/s asks for 1,200 to 1,600 runs of pieces, although each may skip 96 KB (four
+  recorded visits, replayed with 39.1's planner). GitHub Pages refuses everything after
+  some thousands of requests in a few minutes. The aim is 600. Not tried.
 - **Nalati, lighter:** the 47 stone warriors as copies of one shape instead of welded into
   the camp. Main's folder held a first try (`camp-kit.ts`, `copies.ts`, `slim.ts`), never
   finished. What it saves wasn't measured.
