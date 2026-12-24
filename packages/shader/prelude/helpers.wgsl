@@ -50,10 +50,9 @@ fn ws_fbm2(p: vec2f, octaves: i32) -> f32 {
   var sum = 0.0;
   var weight = 0.5;
   var total = 0.0;
-  for (var i = 0; i < 8; i++) {
-    let on = select(0.0, weight, i < octaves);
-    sum += on * ws_noise2(q);
-    total += on;
+  for (var i = 0; i < min(octaves, 8); i++) {
+    sum += weight * ws_noise2(q);
+    total += weight;
     q = vec2f(1.616 * q.x + 1.212 * q.y, 1.616 * q.y - 1.212 * q.x) + vec2f(17.1, 9.2);
     weight *= 0.5;
   }
