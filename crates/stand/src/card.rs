@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use wgpu::*;
 
-use crate::brush::{Brush, Drawing};
+use crate::brush::{self, Brush};
 use crate::bytes::{ArrayBuffer, Uint8Array, View, buffer_of};
 use crate::files::Blob;
 use crate::paper::Paper;
@@ -1576,7 +1576,7 @@ pub struct Canvas {
 pub const LAYERS: usize = 2;
 #[derive(Default)]
 struct Over {
-    new: Option<Drawing>,
+    new: Option<brush::Drawing>,
     /// For the device and format it was made with.
     brush: Option<(Device, TextureFormat, Brush)>,
 }
@@ -1650,7 +1650,7 @@ impl Canvas {
         *self.drawer.lock().unwrap() = Some(inbox);
     }
     /// From the next picture on this lies over it. An empty drawing takes away what was there.
-    pub fn lay(&self, layer: usize, d: Drawing) {
+    pub fn lay(&self, layer: usize, d: brush::Drawing) {
         let new = &mut self.over.lock().unwrap()[layer].new;
         match new {
             Some(waits) => waits.follow(d),

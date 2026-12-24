@@ -66,7 +66,7 @@ impl Default for Saved {
             name: String::new(),
             mouse: 1.0,
             music: crate::music::VOLUME,
-            numbers: false,
+            numbers: true,
             window: None,
             is_full: false,
         }
@@ -110,7 +110,6 @@ impl Saved {
 
     /// Where the player is now.
     pub fn look(&mut self, engine: &Engine) {
-        self.hero = engine.who().into();
         let Some([_, at @ ..]) = engine.pose() else {
             return;
         };
@@ -218,7 +217,7 @@ mod tests {
             name: "Quiet Heron".into(),
             mouse: 1.5,
             music: 0.0,
-            numbers: true,
+            numbers: false,
             window: Some(Frame {
                 at: [-1200.0, 40.0],
                 size: [1280.0, 800.0],

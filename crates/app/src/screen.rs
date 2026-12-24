@@ -17,7 +17,7 @@ use objc2_foundation::{NSRunLoop, NSRunLoopCommonModes, NSString};
 use objc2_metal::MTLDrawable;
 use objc2_quartz_core::{
     CAAction, CAAutoresizingMask, CACurrentMediaTime, CADisplayLink, CALayer, CAMetalDrawable,
-    CAMetalLayer,
+    CAMetalLayer, CATransaction,
 };
 use stand::Canvas;
 use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
@@ -176,9 +176,19 @@ fn view(window: &Window) -> Result<Retained<NSObject>, String> {
     view.ok_or("the window has no view".into())
 }
 
+fn surface(layer: &CAMetalLayer) -> Result<stand::Surface<'static>, String> {
+    let layer = std::ptr::from_ref(layer).cast_mut().cast();
+    let target = stand::SurfaceTargetUnsafe::CoreAnimationLayer(layer);
+    // SAFETY: it is a CAMetalLayer, and wgpu holds on to it.
+    unsafe { stand::instance().create_surface_unsafe(target) }.map_err(|e| e.to_string())
+}
+
 /// The place in the window where the pictures go. Only on the window's own thread.
 pub struct Screen {
     layer: Retained<Layer>,
+    /// Before it, for the menu. Hidden while there is none, so that the system can hand the picture
+    /// straight to the screen.
+    glass: Retained<CAMetalLayer>,
     view: Retained<NSObject>,
 }
 impl Screen {
@@ -194,7 +204,12 @@ impl Screen {
         let both = CAAutoresizingMask::LayerWidthSizable | CAAutoresizingMask::LayerHeightSizable;
         layer.setAutoresizingMask(both);
         below.addSublayer(&layer);
-        let screen = Screen { layer, view };
+        let glass = CAMetalLayer::new();
+        glass.setAutoresizingMask(both);
+        glass.setOpaque(false);
+        glass.setHidden(true);
+        below.addSublayer(&glass);
+        let screen = Screen { layer, glass, view };
         screen.fit(window.scale_factor());
         Ok(screen)
     }
@@ -202,14 +217,28 @@ impl Screen {
     pub fn fit(&self, scale: f64) {
         // SAFETY: a message of NSView with the signature of its header.
         let bounds: CGRect = unsafe { msg_send![&*self.view, bounds] };
-        self.layer.setFrame(bounds);
-        self.layer.setContentsScale(scale);
+        // Not in a slow way of the system's own.
+        CATransaction::begin();
+        CATransaction::setDisableActions(true);
+        for layer in [&**self.layer, &self.glass] {
+            layer.setFrame(bounds);
+            layer.setContentsScale(scale);
+        }
+        CATransaction::commit();
+    }
+    pub fn show_glass(&self, on: bool) {
+        if self.glass.isHidden() == on {
+            CATransaction::begin();
+            CATransaction::setDisableActions(true);
+            self.glass.setHidden(!on);
+            CATransaction::commit();
+        }
     }
     pub fn surface(&self) -> Result<stand::Surface<'static>, String> {
-        let layer = Retained::as_ptr(&self.layer).cast_mut().cast();
-        let target = stand::SurfaceTargetUnsafe::CoreAnimationLayer(layer);
-        // SAFETY: it is a CAMetalLayer, and wgpu holds on to it.
-        unsafe { stand::instance().create_surface_unsafe(target) }.map_err(|e| e.to_string())
+        surface(&self.layer)
+    }
+    pub fn glass(&self) -> Result<stand::Glass, String> {
+        stand::Glass::new(surface(&self.glass)?)
     }
     /// From now on the canvas hears each beat of whatever screen the window is on. While nobody can see
     /// the window there are none.

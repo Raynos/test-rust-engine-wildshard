@@ -660,6 +660,11 @@ impl MessageChannel {
     }
 }
 
+thread_local! {
+    /// The threads that this one has started. They end with it, as in a browser.
+    static CHILDREN: RefCell<Vec<Arc<Inbox>>> = const { RefCell::new(Vec::new()) };
+}
+
 /// What a worker does with the first message it gets.
 pub type Main = fn(JsValue) -> Future;
 
@@ -684,6 +689,7 @@ pub fn spawn(name: &str, main: Main) -> Result<Worker, JsValue> {
             listen(&scope, Some(&first.into()));
             live(|| false);
         });
+        CHILDREN.with(|c| c.take().iter().for_each(|i| i.end()));
         if let Err(why) = ran {
             let why = why
                 .downcast_ref::<String>()
@@ -698,6 +704,7 @@ pub fn spawn(name: &str, main: Main) -> Result<Worker, JsValue> {
         .spawn(body);
     thread.map_err(|e| JsValue::from(e.to_string()))?;
     let inbox = told.recv().map_err(|e| JsValue::from(e.to_string()))?;
+    CHILDREN.with(|c| c.borrow_mut().push(inbox.clone()));
     let _ = port(&worker).thread.set(inbox);
     Ok(worker.into())
 }

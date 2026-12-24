@@ -8,16 +8,23 @@
 //!     [--people PORT]      see others through the server at this port of this computer; 0 is nobody
 //!     [--volume 0.7]       of the music, up to 1; 0 is none
 //!     [--play "STEPS"]     no window: does these steps, draws out of sight, and ends
+//!     [--menu]             with --play: begins at the menu, and shows all that a player sees
+//!     [--scale 2]          with --play: so many pixels make a point
 //!     [--hidden]           with a window that nobody sees, for tests; also takes --play
 //! ```
 //!
 //! `FOLDER` is what a page would have under `data/`: `world.wsworld` and its zones.
 
+mod lands;
+mod look;
+mod map;
+mod menu;
 mod music;
 mod people;
 mod play;
 mod saved;
 mod screen;
+mod ui;
 mod window;
 
 use std::path::PathBuf;
@@ -33,6 +40,8 @@ pub struct Asked {
     play: Option<Vec<play::Step>>,
     hidden: bool,
     ghost: bool,
+    menu: bool,
+    scale: f64,
     people: Option<u16>,
     /// None: as it is remembered.
     volume: Option<f32>,
@@ -53,6 +62,7 @@ fn asked() -> Result<Asked, String> {
     let (mut data, mut store, mut play) = (None, None, None);
     let (mut query, mut size, mut hidden) = ("world=world".to_string(), [1280, 800], false);
     let (mut people, mut volume, mut saved, mut ghost) = (None, None, None, false);
+    let (mut menu, mut scale) = (false, 1.0);
     while let Some(name) = all.next() {
         let mut value = || all.next().ok_or(format!("{name} needs a value"));
         match &name[..] {
@@ -71,6 +81,12 @@ fn asked() -> Result<Asked, String> {
             "--play" => play = Some(play::steps(&value()?)?),
             "--hidden" => hidden = true,
             "--ghost" => ghost = true,
+            "--menu" => menu = true,
+            "--scale" => {
+                let v = value()?;
+                let given = v.parse().ok().filter(|v| (0.5..=4.0).contains(v));
+                scale = given.ok_or(format!("{v} is no scale from 0.5 to 4"))?;
+            }
             "--people" => {
                 let v = value()?;
                 people = Some(v.parse::<u16>().map_err(|_| format!("{v} is no port"))?);
@@ -109,6 +125,8 @@ fn asked() -> Result<Asked, String> {
         play,
         hidden,
         ghost,
+        menu: menu || !is_test,
+        scale,
         people,
         volume,
     })
