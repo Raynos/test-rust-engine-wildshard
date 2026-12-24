@@ -98,6 +98,8 @@
   // ---- playing ---------------------------------------------------------------------------------
 
   let sound = null, all = null;
+  /** The volume that `all` was told last: some browsers may keep every word that they were told. */
+  let told = NaN;
   /** What plays: `{ name, source, level }`. Two during a change, `[old, new]`. */
   let playing = [], busy = false, changed = 0;
   let stood = 0, stoodAt = 0;
@@ -115,6 +117,7 @@
         sound = new AudioContext({ latencyHint: "playback" });
         all = sound.createGain();
         all.gain.value = 0;
+        told = 0;
         all.connect(sound.destination);
         playing = [];
         changed = 0;
@@ -207,7 +210,12 @@
       }
       // The benchmark measures the engine, so nothing else works meanwhile.
       const flies = mode === "flying" || mode === "touring", still = mode === "measuring" || mode === "gone";
-      all.gain.setTargetAtTime(still ? 0 : volume ** 2 * (flies ? 1 : QUIET), sound.currentTime, 0.3);
+      const loud = still ? 0 : volume ** 2 * (flies ? 1 : QUIET);
+      // Nobody hears a hundredth, a tenth of a decibel.
+      if (loud !== told && !(Math.abs(loud - told) < told / 100)) {
+        all.gain.setTargetAtTime(loud, sound.currentTime, 0.3);
+        told = loud;
+      }
       if (still) return;
       look(now);
       const come = window.loadingScreen?.progress?.();
