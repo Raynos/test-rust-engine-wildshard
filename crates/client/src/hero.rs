@@ -22,16 +22,17 @@ use crate::change::{Place, Worn, ahead};
 use crate::feet::Feet;
 use crate::floats::floats;
 use crate::moves::Moves;
+use crate::others::Other;
 use crate::params::Choice;
 use crate::steeds::Steed;
 use crate::who::Who;
 
 /// Something this many metres off, on the way to the sun, still lays its shadow on it.
-const SUN: f32 = 80.0;
+pub const SUN: f32 = 80.0;
 /// Seconds in which it goes from the sun into a shadow.
-const EASE: f32 = 0.12;
+pub const EASE: f32 = 0.12;
 /// Seconds in which the zone's baked light follows the ground.
-const BAKED: f32 = 0.35;
+pub const BAKED: f32 = 0.35;
 /// How much of the sky gets under a roof, until the ground there is in view.
 const UNDER_ROOF: f32 = 0.55;
 
@@ -197,6 +198,35 @@ struct Now {
     floats: f32,
 }
 
+/// Whoever of the others may have a seat that is left. First the spirit, who stands in for all who have none, then
+/// those who sit already.
+fn crowd_wants(
+    wants: &mut [Option<Who>; SEATS],
+    others: &[Other],
+    hero_of: impl Fn([i32; 2]) -> Option<Who>,
+    seated: impl Fn(Who) -> bool,
+) {
+    if others.is_empty() {
+        return;
+    }
+    let of = |o: &Other| match o.choice {
+        Choice::Nobody => None,
+        Choice::Always(who) => Some(who),
+        Choice::Zones => hero_of(o.at.cell),
+    };
+    let sits = others.iter().filter_map(of).filter(|who| seated(*who));
+    let rest = others.iter().filter_map(of);
+    for who in [Who::SPIRIT].into_iter().chain(sits).chain(rest) {
+        if wants.contains(&Some(who)) {
+            continue;
+        }
+        let Some(empty) = wants.iter_mut().find(|w| w.is_none()) else {
+            return;
+        };
+        *empty = Some(who);
+    }
+}
+
 /// The seat that somebody has.
 fn seat(bodies: &[Body; SEATS], who: Who) -> Option<usize> {
     bodies.iter().position(|b| b.who == Some(who))
@@ -205,7 +235,9 @@ fn seat(bodies: &[Body; SEATS], who: Who) -> Option<usize> {
 impl Walks {
     /// Every frame once the player is let in: finds out who is wanted there, and takes the next step towards
     /// having them, and then whoever may be wanted soon. Whoever isn't gives up their seat for that. Returns what went
-    /// wrong, once. `way`: where one is, and metres a second. `soon`: the player waits for it.
+    /// wrong, once. `way`: where one is, and metres a second. `soon`: the player waits for it. `others`: whom one sees
+    /// of everybody else. They get the seats that are left.
+    #[allow(clippy::too_many_arguments)]
     pub fn load(
         &mut self,
         r: &mut Renderer,
@@ -213,11 +245,12 @@ impl Walks {
         way: (WorldPos, Vec3),
         hero_of: impl Fn([i32; 2]) -> Option<Who>,
         soon: bool,
+        others: &[Other],
     ) -> Option<String> {
         let (at, velocity) = way;
         let mut wants = [None; SEATS];
         match choice {
-            Choice::Nobody => return None,
+            Choice::Nobody => {}
             Choice::Always(who) => wants[0] = Some(who),
             Choice::Zones => {
                 let who = self.place.who(at, self.now.is_none(), &hero_of);
@@ -234,7 +267,11 @@ impl Walks {
                 }
             }
         }
-        self.wanted = wants[0]?;
+        if let Some(who) = wants[0] {
+            self.wanted = who;
+        }
+        let seated = |who| seat(&self.bodies, who).is_some();
+        crowd_wants(&mut wants, others, &hero_of, seated);
         // Nobody begins to come to a place that is passed in a moment.
         let calm = soon || velocity.length() < HURRIES;
         let mut wrong = None;
@@ -250,7 +287,7 @@ impl Walks {
             let body = &mut self.bodies[own];
             if rests || !body.rests() {
                 let card = (&r.gpu, &r.pools);
-                let soon = soon && who == self.wanted;
+                let soon = soon && Some(who) == wants[0];
                 let why = body.load(card, &mut r.heroes[own], who.url(), soon);
                 if why.is_some() {
                     self.failed |= 1 << who.number();
@@ -295,8 +332,10 @@ impl Walks {
             let idle = |b: &Body| b.who.is_some_and(|w| !wants.contains(&Some(w)) && !worn(w));
             self.bodies.iter().position(idle)
         })?;
-        // With the painter goes all that it has on the card, and with the inbox whatever is still on its way.
+        // With the painters goes all that they have on the card, and with the inbox whatever is still on its way.
         r.heroes[own] = None;
+        r.others[own].clear();
+        r.crowds[own] = None;
         self.bodies[own] = Body {
             who: Some(who),
             ..Default::default()
@@ -366,6 +405,16 @@ impl Walks {
             Choice::Zones if self.bodies.iter().any(ready) => ON,
             Choice::Zones => of(self.wanted).min(of(Who::SPIRIT)),
         }
+    }
+
+    /// Who has each seat, once their body is on the card and has learnt all that it ever will: whoever is drawn
+    /// like it knows the same clips.
+    pub fn seated(&self) -> [Option<Who>; SEATS] {
+        std::array::from_fn(|i| {
+            let b = &self.bodies[i];
+            let learnt = b.learnt || self.moves.over();
+            b.who.filter(|_| matches!(b.state, State::Ready) && learnt)
+        })
     }
 
     /// The height of the water around whoever is on foot, in metres of the zone's cell.
@@ -556,6 +605,7 @@ impl Walks {
                 shows: shot.shows,
                 board: if player.rides() { DIPS } else { 0.0 },
                 part,
+                other: false,
             };
             heroes[i]
                 .as_mut()?

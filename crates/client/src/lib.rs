@@ -14,6 +14,7 @@ pub mod brief;
 pub mod camera;
 pub mod change;
 pub mod closing;
+pub mod crowd;
 pub mod desk;
 pub mod feet;
 pub mod fit;
@@ -27,6 +28,7 @@ pub mod layout;
 pub mod links;
 pub mod lives;
 pub mod loss;
+pub mod made_up;
 pub mod maps;
 pub mod needs;
 pub mod openings;
@@ -58,6 +60,7 @@ pub use touch::mover;
 mod alloc;
 #[cfg(target_arch = "wasm32")]
 mod carries;
+mod company;
 #[cfg(target_arch = "wasm32")]
 mod draw;
 #[cfg(target_arch = "wasm32")]
@@ -85,8 +88,8 @@ mod source;
 #[cfg(target_arch = "wasm32")]
 mod start;
 #[cfg(target_arch = "wasm32")]
-mod world;
-#[cfg(target_arch = "wasm32")]
 mod winds;
+#[cfg(target_arch = "wasm32")]
+mod world;
 #[cfg(target_arch = "wasm32")]
 use start::spawn_worker;

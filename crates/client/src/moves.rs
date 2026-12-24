@@ -59,6 +59,16 @@ impl Moves {
         None
     }
 
+    /// It won't come any more, or it is here and nobody can learn from it.
+    pub fn over(&self) -> bool {
+        self.teachers.is_empty()
+            && match &*self.state.borrow() {
+                State::Off => self.tries >= TRIES,
+                State::Done => true,
+                _ => false,
+            }
+    }
+
     /// None until it is here.
     pub fn teachers(&self) -> Option<&[Hero]> {
         (!self.teachers.is_empty()).then_some(&self.teachers)

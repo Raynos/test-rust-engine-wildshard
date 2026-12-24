@@ -5,8 +5,8 @@ use format::GROUND_CELL;
 use format::solid::SLOT;
 use glam::Vec3;
 use touch::{
-    Ask, Body, Carries, Climbing, EYES, Hit, Mount, Near, Rider, Riding, Stats, TALL, Touch, Walker,
-    Water, Winds, Wish,
+    Ask, Body, Carries, Climbing, EYES, Hit, Mount, Near, Rider, Riding, Stats, TALL, Touch,
+    Walker, Water, Winds, Wish,
 };
 
 use crate::camera::WorldPos;

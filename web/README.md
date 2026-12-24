@@ -56,6 +56,7 @@ repeats what they say.
 |                 |          | the card: the spirit, and the nearest two.     |
 |                 |          | Loads `data/<name>.wshero` after PLAY is open  |
 | `change`        | 0.45     | seconds in which one body turns into another   |
+| `crowd`         | 0        | so many made-up people around, up to 200       |
 | `aa`            | 4        | samples a pixel: 1, or 4 for smooth edges      |
 | `plants`        | 1        | how far fields stay full, 0 to 4; 0 hides them |
 | `bloom`         | 0        | 1 adds the glow round bright things            |

@@ -657,7 +657,10 @@ impl Walker {
                 self.rescue(touch, near);
                 return;
             }
-            if !rides && !swims && self.settled && !self.blown.is_no_home(&touch.air, near, self.feet)
+            if !rides
+                && !swims
+                && self.settled
+                && !self.blown.is_no_home(&touch.air, near, self.feet)
             {
                 self.firm = Some(self.feet);
                 // Away from there, it is no longer the same fall.

@@ -182,8 +182,8 @@ impl Follow {
     }
 
     /// Goes on for `dt` seconds. `free` says which part of a way, 0 to 1, a ball of radius `LENS` gets from
-    /// a place. It is asked up to five times, up to eleven more for each of three ways if something is in them,
-    /// up to twelve times for a better place above, and once more in water. The places may count from another point
+    /// a place. It is asked up to six times, up to eleven more for each of four ways if something is in them,
+    /// up to twelve times for a better place above, now and where they will be soon, and once more in water. The places may count from another point
     /// each time, but not in height.
     pub fn go(&mut self, look: Look, dt: f32, mut free: impl FnMut(Vec3, Vec3) -> f32) -> Shot {
         let dt = dt.max(0.0);
@@ -268,7 +268,19 @@ impl Follow {
         let line = Vec3::new(mix(SIDE, tall) / mix(FAR, tall), 0.0, 1.0).normalize();
         let straight = looks(&mut gets, aim, turn(0.0) * line * far);
         let ahead = (look.turn * Vec3::NEG_Z).with_y(0.0).normalize_or_zero();
-        let over = if straight < ENOUGH || self.tilt > 0.0 {
+        // Where they will be soon: whoever runs back towards a wall sees it rise before they are there.
+        let way = (look.velocity.with_y(0.0) * AHEAD).clamp_length_max(MOST_AHEAD);
+        let step = if way.length_squared() > 1.0 {
+            way.normalize() * gets(aim, way)
+        } else {
+            Vec3::ZERO
+        };
+        let straight_soon = if step == Vec3::ZERO {
+            far
+        } else {
+            looks(&mut gets, aim + step, turn(0.0) * line * far)
+        };
+        let over = if straight.min(straight_soon) < ENOUGH || self.tilt > 0.0 {
             gets(aim, ahead * OVER)
         } else {
             0.0
@@ -277,6 +289,9 @@ impl Follow {
         let wants = above(look.turn, straight, |tilt| {
             gets(hangs(tilt), turn(tilt) * line * ENOUGH)
         });
+        let wants = wants.max(above(look.turn, straight_soon, |tilt| {
+            gets(hangs(tilt) + step, turn(tilt) * line * ENOUGH)
+        }));
         let takes = TILTS[(wants < self.tilt) as usize];
         self.tilt += (wants - self.tilt) * if first { 1.0 } else { part(dt, takes) };
         if self.tilt < 1e-3 {
@@ -292,10 +307,8 @@ impl Follow {
             looks(&mut gets, aim, back * far)
         };
         // The same from where they will be soon.
-        let way = (look.velocity.with_y(0.0) * AHEAD).clamp_length_max(MOST_AHEAD);
-        let soon = if way.length_squared() > 1.0 {
-            let there = aim + way.normalize() * gets(aim, way);
-            looks(&mut gets, there, back * far)
+        let soon = if step != Vec3::ZERO {
+            looks(&mut gets, aim + step, back * far)
         } else {
             far
         };

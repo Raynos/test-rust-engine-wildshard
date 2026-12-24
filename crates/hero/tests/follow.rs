@@ -291,7 +291,11 @@ fn it_is_never_in_a_wall() {
             let sees = s
                 .touch
                 .sweep(&HERE, &Body::ball(0.05), shot.eye, chest - shot.eye);
-            dropped = if s.walker.velocity().y < -3.0 { 0 } else { dropped + 1 };
+            dropped = if s.walker.velocity().y < -3.0 {
+                0
+            } else {
+                dropped + 1
+            };
             blind = if sees.is_some() { blind + 1 } else { 0 };
             hidden += (blind > 0) as u32;
             assert!(
@@ -400,4 +404,34 @@ fn nobody_loses_sight_of_themselves_at_a_wall() {
             }
         }
     }
+}
+
+/// Whoever backs into a wall, at a walk or a run, sees themselves all the way, never fainter than half: it begins
+/// to rise before they are there.
+#[test]
+fn nobody_loses_sight_of_themselves_on_the_way_to_a_wall() {
+    let mut list = floor(0.0);
+    list.extend(block(Vec3::new(-20.0, 0.0, 2.0), Vec3::new(20.0, 9.0, 3.0)));
+    let mut worst = 1.0_f32;
+    for (run, aside) in [(false, 0.0), (true, 0.0), (true, 0.7), (true, -0.7)] {
+        for (yaw, pitch) in [(0.0, -0.35), (0.0, -0.1), (0.4, -0.2)] {
+            let mut s = Scene::new(&list, Vec3::new(0.0, 0.0, -8.0));
+            (s.yaw, s.pitch) = (yaw, pitch);
+            let mut before = s.go(Vec3::ZERO, false);
+            let (mut least, mut near, mut most) = (1.0_f32, f32::INFINITY, 0.0_f32);
+            for _ in 0..300 {
+                let shot = s.go(Vec3::new(aside, 0.0, 1.0).normalize(), run);
+                assert!(!s.touch.inside(&HERE, shot.eye), "{shot:?}");
+                least = least.min(shot.shows);
+                near = near.min(shot.eye.distance(s.feet() + Vec3::Y * 1.2));
+                most = most.max(shot.turn.angle_between(before.turn));
+                before = shot;
+            }
+            println!(
+                "run {run} aside {aside} yaw {yaw} pitch {pitch}: shows at least {least:.2}, {near:.2} m, turns {most:.3}"
+            );
+            worst = worst.min(least);
+        }
+    }
+    assert!(worst > 0.55, "{worst}");
 }
