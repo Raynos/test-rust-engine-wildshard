@@ -34,10 +34,10 @@ pub fn part_in(header: &str) -> Option<(u64, Option<u64>)> {
     fits.then_some((from, all))
 }
 
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", feature = "native"))]
 pub use browser::{Steps, Watch, let_go, sleep, within};
 
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", feature = "native"))]
 mod browser {
     use std::cell::{Cell, RefCell};
     use std::rc::Rc;
@@ -342,7 +342,7 @@ mod browser {
     }
 }
 
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", feature = "native"))]
 pub use browser::cached;
 
 #[cfg(test)]

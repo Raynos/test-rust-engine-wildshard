@@ -194,10 +194,10 @@ pub fn is_spirit(hero: &Hero) -> bool {
     hero.paints.iter().any(|p| p.spirit > 0)
 }
 
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", feature = "native"))]
 pub use card::{HeroPainter, Tools};
 
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", feature = "native"))]
 mod card {
     use super::*;
     use crate::device::Gpu;
