@@ -7,6 +7,7 @@ use std::os::unix::fs::{FileExt, MetadataExt};
 use std::path::{Component, Path, PathBuf};
 use std::rc::Rc;
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::bytes::{ArrayBuffer, Uint8Array, buffer_of};
 use crate::promise::Promise;
@@ -19,6 +20,17 @@ type Said = Result<JsValue, JsValue>;
 static DATA: OnceLock<PathBuf> = OnceLock::new();
 /// Where the program may keep files of its own.
 static STORE: OnceLock<PathBuf> = OnceLock::new();
+
+/// Bytes that `fetch` has brought.
+static FETCHED: AtomicU64 = AtomicU64::new(0);
+
+/// How many bytes came from the data folder so far. What lies in the store isn't among them.
+pub fn fetched() -> u64 {
+    FETCHED.load(Ordering::Relaxed)
+}
+fn count(bytes: &[u8]) {
+    FETCHED.fetch_add(bytes.len() as u64, Ordering::Relaxed);
+}
 
 /// Before any thread asks for a file. Without `store` nothing is written to disk.
 pub fn use_folders(data: PathBuf, store: Option<PathBuf>) {
@@ -145,7 +157,10 @@ impl Response {
         };
         Ok(Promise::done(match read() {
             None => Ok(buffer_of(Vec::new())),
-            Some(Ok(all)) => Ok(buffer_of(all)),
+            Some(Ok(all)) => {
+                count(&all);
+                Ok(buffer_of(all))
+            }
             Some(Err(e)) => Err(says(&e)),
         }))
     }
@@ -171,6 +186,7 @@ impl Stream {
         self.file
             .read_exact_at(&mut part, at)
             .map_err(|e| says(&e))?;
+        count(&part);
         self.at.set(at + part.len() as u64);
         let is_done = part.is_empty();
         let said = JsValue::from(Object::new()).with("done", is_done);
