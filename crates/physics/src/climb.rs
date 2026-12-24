@@ -31,6 +31,8 @@ const IN: [f32; 2] = [0.32, 0.17];
 /// The wall is this near when they push against it, and when they come up a ladder.
 const TOUCHES: f32 = 0.1;
 const HANGS: f32 = 0.8;
+/// From a ladder the floor is felt for at so many places, each a `TRY` further on.
+const LIPS: usize = 11;
 /// Seconds after a jump off a ladder in which nobody takes hold again.
 const FREE: f32 = 0.35;
 /// Kept free of the edge on the way round it.
@@ -196,7 +198,8 @@ impl Climb {
             Goes::Over(to) => {
                 // Hands on the edge: from there it is a pull like any other.
                 let (into, high) = (held.towards(), [LOW_IN_AIR, HIGH]);
-                self.pull = find(touch, near, body, to, into, high, Some(into));
+                let head = held.high() * (1.0 - held.part(to));
+                self.pull = find(touch, near, body, to, into, high, Some(head));
                 to
             }
             Goes::Off => {
@@ -339,7 +342,7 @@ fn find(
     feet: Vec3,
     ahead: Vec3,
     [low, high]: [f32; 2],
-    ladder: Option<Vec3>,
+    ladder: Option<f32>,
 ) -> Option<Pull> {
     let r = body.radius;
     let up = Vec3::Y * body_middle(body);
@@ -349,8 +352,8 @@ fn find(
     if !touch.has(near, feet - Vec3::Y * 0.3, Vec3::Y * (tall + 0.3), wide) {
         return None;
     }
-    let into = if let Some(into) = ladder {
-        into
+    let into = if ladder.is_some() {
+        ahead
     } else {
         let wall = touch.sweep(near, body, feet + up, ahead * TOUCHES)?;
         -wall.normal.with_y(0.0).try_normalize()?
@@ -390,7 +393,7 @@ fn find(
         if lip < r - 0.25 {
             continue;
         }
-        let Some(pull) = over(
+        let found = over(
             touch,
             near,
             body,
@@ -399,12 +402,18 @@ fn find(
             [from.y, lip],
             [low, high],
             &fits,
-        ) else {
-            continue;
-        };
-        return Some(pull);
+        );
+        if found.is_some() {
+            return found;
+        }
     }
-    None
+    // Behind the rungs there may be nothing until the floor begins that they lead to.
+    let above = feet.y + ladder? + TRY;
+    (0..LIPS).find_map(|i| {
+        let lip = r + TRY * i as f32;
+        let high = [0.0, high];
+        over(touch, near, body, feet, into, [above, lip], high, &fits)
+    })
 }
 
 /// The way over an edge at `lip` metres ahead whose top lies a little lower than `above`.

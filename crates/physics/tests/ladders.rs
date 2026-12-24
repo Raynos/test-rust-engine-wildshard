@@ -12,7 +12,7 @@ fn go(w: &mut Walker, t: &Touch, way: Vec3, jump: bool) {
     let wish = Wish {
         way,
         jump,
-        run: false,
+        ..Default::default()
     };
     w.go(t, &HERE, wish, DT);
 }

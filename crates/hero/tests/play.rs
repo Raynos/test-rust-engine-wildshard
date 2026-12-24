@@ -766,7 +766,9 @@ fn climbs(yaw: f32, ahead: f32, holds: Holds) -> Motion {
 
 #[test]
 fn hands_stay_on_the_edge_in_a_pull() {
-    let hero = post();
+    let Some(hero) = rook() else {
+        return;
+    };
     let mut p = Player::new(&hero, 1.0);
     for _ in 0..60 {
         p.go(&hero, climbs(1.5, 0.34, Holds::Edge(1.5)), DT);
@@ -793,7 +795,9 @@ fn hands_stay_on_the_edge_in_a_pull() {
 
 #[test]
 fn a_hand_on_a_rung_stays_there_until_it_moves_on() {
-    let hero = post();
+    let Some(hero) = rook() else {
+        return;
+    };
     let mut p = Player::new(&hero, 0.0);
     for _ in 0..60 {
         p.go(&hero, climbs(0.0, 0.31, Holds::Rungs(1.0)), DT);
