@@ -1579,7 +1579,7 @@ mod tests {
         let three = [far.clone(), far.clone(), far.clone(), land];
         assert!(verdict(&three).0 && verdict(&three).1.len() == 3);
         assert!(!verdict(&[far.clone(), far.clone(), far.clone(), far.clone()]).0);
-        assert!(!verdict(&[near.clone()]).0);
+        assert!(!verdict(std::slice::from_ref(&near)).0);
         assert_eq!(verdict(&[far, near]).1[0].0, 300.0);
     }
 
