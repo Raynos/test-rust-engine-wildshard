@@ -124,8 +124,9 @@ pub(crate) struct Held {
     aside: f32,
     /// How far beside that it is, to get round something.
     dodge: f32,
-    /// On their way from the floor over the edge.
+    /// On their way from the floor over the edge, and how high.
     over: bool,
+    rim: f32,
     /// Metres a second, up.
     pace: f32,
     /// Metres a second, up and along the wall.
@@ -260,6 +261,7 @@ impl Held {
             aside: aside.clamp(-face.half, face.half),
             dodge: 0.0,
             over: false,
+            rim: 0.0,
             pace: who.velocity.y.clamp(-LADDER[1], LADDER[0]),
             speed: [0.0; 2],
             looked: [f32::MIN, 0.0],
@@ -305,6 +307,7 @@ impl Held {
                         aside: aside.clamp(-face.half, face.half),
                         dodge: 0.0,
                         over: true,
+                        rim: high,
                         pace: 0.0,
                         speed: [0.0; 2],
                         looked: [f32::MIN, 0.0],
@@ -319,7 +322,7 @@ impl Held {
     fn goes_over(&mut self, touch: Here, near: &[Near], own: &Body, feet: Vec3, dt: f32) -> Goes {
         let face = &self.face;
         let place = face.side() * self.aside + face.out * self.out;
-        let over = (face.at(face.head.y) + place).with_y(face.head.y + STEPS);
+        let over = (face.at(face.head.y) + place).with_y(self.rim);
         let level = (over - feet).with_y(0.0);
         let middle = Vec3::Y * (own.half.y + own.radius);
         let across = face.side() * level.dot(face.side());
@@ -343,6 +346,7 @@ impl Held {
         self.face.foot -= by;
         self.face.head -= by;
         self.looked[0] -= by.y;
+        self.rim -= by.y;
         self.stalls.from[0] -= by.y;
         self.stalls.high -= by.y;
     }
