@@ -15,15 +15,16 @@ const HELP = `honest: a world where every zone is another one
       with sizes and times. Zones that are there already are left alone. One at a time, four threads, at the
       lowest priority. --queue is a script that runs "script command args" once this Mac has room for it. Each
       zone waits there once, and the wait isn't counted.
-  node honest.ts world --size 9 --out <folder> [--cook <program>] [--seeds 1-81] [--heavy x,z] [--name <name>]
+  node honest.ts world --size 9 --out <folder> [--cook <program>] [--tables <program>] [--seeds 1-81] [--heavy x,z] [--name <name>]
       Every zone once in a grid of so many cells each way. --heavy puts the nine largest files round one cell.
+      --tables is the program built with the page. It fails at a world that the page has no room for.
   node honest.ts world --size 7 --zones <folder> [--kinds 32] [--heavy x,z] [--name <name>]
       The same from every .wshard in a folder, such as those that vary makes. With --kinds only so many of them,
       used again and again until the grid is full: for finding what a number of kinds does.
   node honest.ts sum   --out <folder>
       What the zones took and weigh, and what more of them would.`;
 
-const ROOT = resolve(import.meta.dirname, '../..'), { values: v, positionals: [command] } = parseArgs({ allowPositionals: true, options: { seeds: { type: 'string' }, out: { type: 'string' }, cook: { type: 'string' }, queue: { type: 'string' }, size: { type: 'string' }, heavy: { type: 'string' }, name: { type: 'string' }, zones: { type: 'string' }, kinds: { type: 'string' }, 'no-roads': { type: 'boolean' }, again: { type: 'boolean' } } });
+const ROOT = resolve(import.meta.dirname, '../..'), { values: v, positionals: [command] } = parseArgs({ allowPositionals: true, options: { seeds: { type: 'string' }, out: { type: 'string' }, cook: { type: 'string' }, tables: { type: 'string' }, queue: { type: 'string' }, size: { type: 'string' }, heavy: { type: 'string' }, name: { type: 'string' }, zones: { type: 'string' }, kinds: { type: 'string' }, 'no-roads': { type: 'boolean' }, again: { type: 'boolean' } } });
 const slugOf = (seed: number): string => `gen-${String(seed).padStart(5, '0')}`, sha = (file: string): string => createHash('sha256').update(readFileSync(file)).digest('hex').slice(0, 16);
 const seedsOf = (text: string): number[] => { const [a, b = a] = text.split('-').map(Number); if (!(a >= 1 && b >= a)) throw new Error('--seeds is a range such as 1-81'); return Array.from({ length: b - a + 1 }, (_, i) => a + i); };
 
@@ -74,7 +75,8 @@ async function world(out: string, cook: string): Promise<void> {
   for (let i = 0; i < need; i++) if (cells[i] < 0) cells[i] = order.shift()!;
   const name = v.name ?? `honest-${kinds}`, layout = join(folder, `${name}.json`);
   writeFileSync(layout, `${JSON.stringify({ seed: size, half, shards: list.map((r) => r.file), cells: cells.map((shard) => ({ shard })) })}\n`);
-  const c = await run(cook, ['world', layout, join(folder, `${name}.wsworld`)]); console.log(c.text.trim()); console.log(`${name}: ${need} cells, ${kinds} kinds, ${(list.reduce((s, r) => s + r.bytes, 0) / 1e9).toFixed(2)} GB, made in ${(c.ms / 1000).toFixed(0)} s with ${c.peakMB.toFixed(0)} MB`); process.exitCode = c.code;
+  const c = await run(cook, ['world', layout, join(folder, `${name}.wsworld`)]); console.log(c.text.trim()); console.log(`${name}: ${need} cells, ${kinds} kinds, ${(list.reduce((s, r) => s + r.bytes, 0) / 1e9).toFixed(2)} GB, made in ${(c.ms / 1000).toFixed(0)} s with ${c.peakMB.toFixed(0)} MB`); process.exitCode = c.code; if (c.code) return;
+  const t = await run(resolve(v.tables ?? join(ROOT, 'target-gpu/release/tables')), [...list.map((r) => join(folder, r.file)), join(folder, `${name}.wsworld`)]); console.log(t.text.trim()); process.exitCode = t.code;
 }
 
 function sum(out: string): void {
