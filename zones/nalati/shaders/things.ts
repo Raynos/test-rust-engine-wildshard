@@ -2,27 +2,32 @@
 import { hex, shader } from './common.ts';
 
 /** Props, cloth and reeds: painted colour with strokes of tone (the room: gfx/materials.ts). aData: how freely it sways, how much it glows. */
-export const paint = shader({
-  name: 'paint', uses: ['shade', 'gust', 'lit', 'end'], textures: ['noise'], extra: ['aData'], maxOffset: 1.2, params: { sway: 0, wrap: .3, sheen: .1, brush: .16, scale: 1, glow: 0 },
+const painted = (name: string, colour: string, more = {}) => shader({
+  name, uses: ['shade', 'gust', 'lit', 'end'], textures: ['noise'], extra: ['aData'], maxOffset: 1.2, params: { sway: 0, wrap: .3, sheen: .1, brush: .16, scale: 1, glow: 0, ...more },
   code: /* wgsl */ `
-fn move_paint(v: VertexIn, m: MaterialRow, z: ZoneRow) -> vec3f {
+fn move_${name}(v: VertexIn, m: MaterialRow, z: ZoneRow) -> vec3f {
   let ph = v.origin.x * .31 + v.origin.z * .17;
   let g = .125 + @gust(v.origin.xz, v.time) * .375;
   let s = vec2f(g, 0.0) + vec2f(sin(v.time * 1.7 + ph), cos(v.time * 1.3 + ph * 1.3)) * .2 + vec2f(sin(v.time * 5.1 + v.pos.y * 2.0 + ph * 3.0), cos(v.time * 4.3 + v.pos.x * 2.0)) * .035;
   return vec3f(s.x, 0.0, s.y) * (v.extra.x * $sway);
 }
-fn surface_paint(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
+fn surface_${name}(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
+  let own = ${colour};
   let q = p.pos * $scale;
   let b = ws_tex(m, $noise, q.xz * .11 + q.y * .07, p.ddx_pos.xz * .11, p.ddy_pos.xz * .11).g * .6 + ws_tex(m, $noise, q.zy * .13 + q.x * .05, p.ddx_pos.zy * .13, p.ddy_pos.zy * .13).b * .4;
-  let c = p.col.rgb * (1.0 + (smoothstep(.3, .7, b) - .5) * $brush * 2.0);
+  let c = own * (1.0 + (smoothstep(.3, .7, b) - .5) * $brush * 2.0);
   let lit = @lit(c, p.nrm, $wrap, 0.0, $sheen, 1.0, p.sun * @clouds(p, m), 0.0, p, z);
-  return @end(lit + p.col.rgb * (max(p.extra.y, 0.0) * $glow), 1.0, p.nrm, p, z);
+  return @end(lit + own * (max(p.extra.y, 0.0) * $glow), 1.0, p.nrm, p, z);
 }`,
 });
+export const paint = painted('paint', 'p.col.rgb');
+/** A horse. Where its colour's fourth number is 1, the others say how much of the coat, the dark points and the white there is (src/horse.ts). */
+export const hide = painted('hide', 'mix(p.col.rgb, $coat * p.col.r + $points * p.col.g + vec3f(.72, .69, .64) * p.col.b, p.col.a)', { coat: [1, 1, 1], points: [0, 0, 0] });
 
-/** The camp's felt, wool, wood, rope, stone and reed (the room: world/camp-kit.ts). aKit: sky, which stuff, wear. */
+/** The camp's felt, wool, wood, rope, stone and reed (the room: world/camp-kit.ts). aKit: sky, which stuff, wear.
+ *  `own` 1: a copy whose points bring the shade of its own parts, sun in aKit's fourth number and sky in the colour's (src/copies.ts). */
 export const camp = shader({
-  name: 'camp', uses: ['lit', 'end'], textures: ['noise'], extra: ['aKit'],
+  name: 'camp', uses: ['lit', 'end'], textures: ['noise'], extra: ['aKit'], params: { own: 0 },
   code: /* wgsl */ `
 fn @nz(m: MaterialRow, p: PixelIn, s: vec2f, o: f32) -> f32 { return ws_tex(m, $noise, p.uv * s + o, p.ddx_uv * s, p.ddy_uv * s).g; }
 fn @is(k: f32, a: f32, b: f32) -> f32 { return step(a, k) * step(k, b); }
@@ -57,7 +62,9 @@ fn surface_camp(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
     let d = abs(fract(uv.x / .42) - .5) + abs(uv.y / .6 - .5);
     c = select(select(select(c, vec3f(.8, .58, .2), d < .4), vec3f(.12, .25, .45), d < .34), vec3f(.55, .1, .08), d < .22) * (.82 + .36 * abs(fract(uv.x * 55.0) - .5));
   }
-  return @end(@lit(c, p.nrm, soft * .3, 0.0, soft * .4, mix(.35, 1.0, p.extra.x), p.sun, 0.0, p, z), 1.0, p.nrm, p, z);
+  var q = p;
+  q.sky *= mix(1.0, p.col.a, $own);
+  return @end(@lit(c, p.nrm, soft * .3, 0.0, soft * .4, mix(.35, 1.0, p.extra.x), p.sun * mix(1.0, p.extra.w, $own), 0.0, q, z), 1.0, p.nrm, p, z);
 }`,
 });
 

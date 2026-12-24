@@ -138,6 +138,9 @@ export function campPalette(over: Partial<Record<keyof typeof CAMP_MAT, number>>
   return p;
 }
 
+/** The stone warriors as they were placed: 47 of one shape, which the zone draws as copies (src/convert.ts), not welded into the camp. */
+export const balbals: { m: THREE.Matrix4; tone: number }[] = [];
+
 /** Placed pieces merged into one geometry. */
 export class CampBuilder {
   // (typed arrays that double as they fill, where they were number arrays pushed onto: eight bytes a value, grown by
@@ -190,6 +193,10 @@ export class CampBuilder {
 
   /** Place a piece by a matrix (any: a rail is stretched span to span and sheared up a slope), in these colours. */
   add(name: CampPiece, m: THREE.Matrix4, pal: CampPalette, tone = 1): void {
+    if (name === 'balbal') balbals.push({ m: m.clone(), tone });
+    else this.weld(name, m, pal, tone);
+  }
+  weld(name: CampPiece, m: THREE.Matrix4, pal: CampPalette, tone = 1): void {
     const pc = kit?.[this.level][name];
     if (!pc) return;
     this.room(pc.verts, pc.idx.length);

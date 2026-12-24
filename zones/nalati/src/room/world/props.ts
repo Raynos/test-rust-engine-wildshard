@@ -1204,7 +1204,7 @@ export class Props {
       }
       if (i < cs) {
         const a = i * 2;
-        tris.set([a, a + 1, a + 2, a + 1, a + 3, a + 2], i * 6);   // facing up: only that side holds anybody
+        tris.set([a, a + 2, a + 1, a + 1, a + 2, a + 3], i * 6);
         const tm = (i + 0.5) / cs;
         for (const sd of [-1, 1]) this.boxCol(ax + ux * L * tm + nx * half * sd, at(tm) + 0.55, az + uz * L * tm + nz * half * sd, 0.09, 0.7, L / cs / 2 + 0.05, yaw);
       }

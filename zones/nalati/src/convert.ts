@@ -14,6 +14,9 @@ import { HALF_ROAD, isMain, travel } from './travel.ts';
 import { LAKE_Y, ROADS } from './room/world/layout.ts';
 import { DAY } from '../shaders/common.ts';
 import { roomGrade } from './grade.ts';
+import { shared } from './copies.ts';
+import { slim } from './slim.ts';
+import { balbals, CampBuilder, campPalette } from './room/world/camp-kit.ts';
 import { halved } from './far-cards.ts';
 import { plainRock } from './plain-rock.ts';
 import { vapours } from './vapours.ts';
@@ -30,7 +33,7 @@ const LEAVES: Record<string, { gone: number; thin: number }> = {
  *  The cook closes its cards to a shape of four triangles, a spruce's by 2 km and a broad tree's by 4, so it never has to leave. */
 const FULL = { thin: 180, gone: 430 }, FAR_SHOWN = 24;
 /** A full cliff leaves, and how many points the plain one has that stays. */
-const CLIFF = { thin: 250, gone: 500 }, SINKS = { thin: 250, gone: 400 }, SKYLINE = 80, PLAIN = 140, ROCK = { thin: 130, gone: 300 }, ROCK_LAST = { thin: 600, gone: 1100 };
+const CLIFF = { thin: 250, gone: 500 }, PLAIN = 140, ROCK = { thin: 130, gone: 300 }, ROCK_LAST = { thin: 600, gone: 1100 };
 const HALF = 250, f32 = (n: number): Float32Array => new Float32Array(n);
 export interface Report { [what: string]: { shapes: number; copies: number; triangles: number } }
 
@@ -115,28 +118,15 @@ export async function convert(room: Room, zone: Zone, maps: Meadow, world: Objec
   const whole = !!process.env.NALATI_WHOLE, height = (x: number, z: number): number => (inside(x, z, 1) ? w.zone.heightAt(x, z) : -Infinity);   // (no ground past the edge to hide anything)
   // They have no backs. Those that stand along the zone's edge are seen from the road behind them as well.
   const both = material(land.rock, {}, { side: 'double' }), RIM = 16;
-  // The walls on the outer face, where the mountains end at the border, stand there only near by: the land is painted as the same rock and has the
-  // big folds itself. They sink into it one by one, for each wall's origin is in the hill. The highest stay to the end, for they are the skyline.
-  const outer = (m: Matrix4): boolean => {
-    if (!travel.on) return false;
-    const x = m.elements[12], z = m.elements[14], wide = Math.abs(x) > Math.abs(z), sx = wide ? Math.sign(x) : 0, sz = wide ? 0 : Math.sign(z);
-    return !inside(x, z, 60) && w.zone.heightAt(x - sx * 5, z - sz * 5) - w.zone.heightAt(x + sx * 5, z + sz * 5) > 5;
-  };
-  const crest = (m: Matrix4): number => m.elements[13] + 8 - Math.max(...[0, 4, 8, 12, 16].map((r) => { const x = m.elements[12], z = m.elements[14], k = 1 - r / (Math.hypot(x, z) || 1); return w.zone.heightAt(x * k, z * k); }));
-  const face: Matrix4[] = w.cliffs.sets.flatMap((s: any) => s.places.map((p: any) => p.m)).filter((m: Matrix4) => inside(m.elements[12], m.elements[14]) && outer(m));
-  const skyline = new Set(face.filter((m) => m.elements[13] > 25 && crest(m) > 0).sort((a, b) => crest(b) - crest(a)).slice(0, SKYLINE)), sinks = new Set(face.filter((m) => !skyline.has(m)));
-  if (process.env.NALATI_COUNT) console.log(`rock walls: ${face.length} on the outer face, ${skyline.size} of them stay to the end`);
-  for (const s of w.cliffs.sets) for (const part of travel.on ? ['own', 'rim', 'sinks', 'skyline'] : ['own', 'rim']) {
-    const rim = part !== 'own', list = s.places.map((p: any) => p.m).filter((m: Matrix4) => inside(m.elements[12], m.elements[14])
-      && (part === 'sinks' ? sinks.has(m) : part === 'skyline' ? skyline.has(m) : !sinks.has(m) && !skyline.has(m) && inside(m.elements[12], m.elements[14], RIM) !== rim));
+  for (const s of w.cliffs.sets) for (const rim of [false, true]) {
+    const list = s.places.map((p: any) => p.m).filter((m: Matrix4) => inside(m.elements[12], m.elements[14]) && inside(m.elements[12], m.elements[14], RIM) !== rim);
     const wall = CLIFF_NAMES.some(name => s.near.geometry === kit[name]?.near);
     if (list.length) for (const { g, at } of unburied(plain(s.near.geometry, 'aColor'), list, whole ? 0 : rim ? 4 : 8, height)) {
-      const full = copies(part === 'sinks' ? 'outer cliffs' : 'cliffs', g, rim ? both : stone, at);
-      if (full && wall) kind(full, 'rock');
-      if (!full || !travel.on) continue;
-      if (part === 'sinks') { far(full, 'none', SINKS); continue; }
+      const part = copies('cliffs', g, rim ? both : stone, at);
+      if (part && wall) kind(part, 'rock');
+      if (!part || !travel.on) continue;
       // A cliff leaves, and a plain rock stays in its place.
-      far(full, 'none', CLIFF); const rest = copies('far cliffs', await plainRock(g, part === 'skyline' ? 35 : PLAIN), rim ? both : stone, at); if (rest) throwsShade(rest, false);
+      far(part, 'none', CLIFF); const rest = copies('far cliffs', await plainRock(g, PLAIN), rim ? both : stone, at); if (rest) throwsShade(rest, false);
     }
   }
   // (the room never draws these from more than its middle build)
@@ -168,8 +158,11 @@ export async function convert(room: Room, zone: Zone, maps: Meadow, world: Objec
     const put = (name: string, g: BufferGeometry, m: Material): void => { const mesh = add(name, openMiddle(g.applyMatrix4(o.matrixWorld)), m); if (name === 'barrow') under.add(mesh); };
     if (o === w.props.barrowDoor || o === (room.barrow as any).goldDoor) { door(o, u); return; }
     if (u.uLamp) put('barrow', plain(o.geometry, 'aColor', ['aData']), material(things.cave, { laid: 'MASONRY' in defines ? 1 : 0 }, { fog: false }));
-    else if (a.aKit && a.aColor) put('camp', plain(o.geometry, 'aColor', ['uv', 'aKit']), material(things.camp));
-    else if (a.aData && u.uBrush) put(u.uSway.value ? 'cloth' : 'props', plain(o.geometry, 'aColor', ['aData']), material(things.paint, { sway: u.uSway.value, wrap: u.uWrap.value, sheen: u.uSheen.value, brush: u.uBrush.value.x, scale: u.uBrush.value.y, glow: u.uEmissive.value }, { side: o.material.side === 2 ? 'double' : 'front' }));
+    else if (a.aKit && a.aColor) put('camp', slim(plain(o.geometry, 'aColor', ['uv', 'aKit']), .008), material(things.camp));
+    else if (a.aData && u.uBrush) {
+      const name = u.uSway.value ? 'cloth' : 'props', look = { sway: u.uSway.value, wrap: u.uWrap.value, sheen: u.uSheen.value, brush: u.uBrush.value.x, scale: u.uBrush.value.y, glow: u.uEmissive.value }, how = { side: o.material.side === 2 ? 'double' : 'front' } as const;
+      put(name, plain(o.geometry, 'aColor', ['aData']), material(things.paint, look, how));
+    }
     else if (u.uMode) water(o, u);
   });
 
@@ -238,6 +231,14 @@ export async function convert(room: Room, zone: Zone, maps: Meadow, world: Objec
     const g = new BufferGeometry(); g.setAttribute('position', new BufferAttribute(Float32Array.from(pos), 3)); g.setAttribute('uv', new BufferAttribute(Float32Array.from(uv), 2));
     g.setAttribute(mode === 2 ? 'aDown' : 'aDepth', new BufferAttribute(Float32Array.from(extra), mode === 2 ? 1 : 3)); g.setIndex(index.length ? index : [...(o.geometry.index!.array as ArrayLike<number> as number[])]); if (mode === 0) g.setAttribute('normal', new BufferAttribute(Float32Array.from(pos, (_, i) => (i % 3 === 1 ? 1 : 0)), 3)); else g.computeVertexNormals();
     add('water', g, material(mode === 2 ? land.fall : land.water, mode === 2 ? {} : { ...set, brook: mode, shut: mode === 0 && Math.abs(src.getY(0) - LAKE_Y) < .5 ? 1 : 0 }, { alpha: 'blend', side: 'double' }));
+  }
+
+  // The stone warriors, 47 of one shape (src/copies.ts).
+  {
+    const one = new CampBuilder('near'); one.weld('balbal', new Matrix4(), campPalette(), 1); world.updateMatrixWorld(true);
+    const shape = slim(plain(one.build(), 'aColor', ['uv', 'aKit']), .006);
+    const alone = material(things.camp, { own: 0 });
+    for (const { g, at, own } of shared(shape, balbals, DAY.towards, 'aKit')) { const mesh = copies('balbals', g, material(things.camp, { own: own ? 1 : 0 }), at.map((p) => p.m), (i, c) => c.setScalar(at[i].tone)); if (mesh && own) mesh.userData.alone = alone; }
   }
 
   vapours(zone, barrow, room, material, (g, m) => tell('smoke and fire', g.index!.count / 3, 1));

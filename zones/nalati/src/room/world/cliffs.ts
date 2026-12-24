@@ -209,13 +209,6 @@ export function cliffPlaces(zone: Zone, keepOut: (x: number, z: number) => boole
       // and no wall stands over the brink it is under: its top comes down to the ground behind it
       const over = o.y + u.y * WALL * s - zone.heightAt(x + u.x * WALL * 0.5 * s - h.x * 2.2 * s, z + u.z * WALL * 0.5 * s - h.z * 2.2 * s) - 0.5;
       if (over > 0) o.y -= Math.min(over, WALL * 0.45 * s);
-      // travel: where the mountains end inside the square, the crest is narrow, and from the valley a wall that stands over it shows its hollow
-      // back. So where the land falls away again behind a wall, its top comes down under the crest. On the face itself the land behind only climbs
-      if (travel.on && Math.max(Math.abs(x), Math.abs(z)) > 195 && h.x * x + h.z * z > 0) {
-        const top = o.y + u.y * WALL * s, tx = o.x + u.x * WALL * s, tz = o.z + u.z * WALL * s, behind = (d: number): number => zone.heightAt(tx - h.x * d * s, tz - h.z * d * s);
-        const crest = Math.max(behind(1), behind(2.5), behind(4), behind(6));
-        if (Math.min(behind(9), behind(13)) < crest - 1 && top > crest - 0.4) o.y -= top - crest + 0.4;
-      }
       m.makeBasis(a, u, f);
       q.setFromRotationMatrix(m);
       m.compose(o, q, new THREE.Vector3(s, s, deep));

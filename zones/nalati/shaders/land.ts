@@ -80,16 +80,6 @@ fn surface_ground(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
     s2 = mix(s2, w2.r, wall);
   }
   var stone = @earth(s1.r, mix(s1.g, s2, near), ${hex(78, 74, 70)}, ${hex(122, 116, 106)}, ${hex(138, 112, 80)});
-  // On the outer face, where the mountains end, it has the beds, partings and streaks of the rock walls (below): from afar it stands there alone.
-  let outer = wall * smoothstep(192.0, 204.0, max(abs(p.pos.x), abs(p.pos.z)));
-  if (outer > 0.0) {
-    let dip = p.pos.y + p.pos.x * .11 + p.pos.z * .05 + (s1.r - .5) * 1.4;
-    let tone = ws_noise2(vec2f(dip * .7, .37));
-    stone *= mix(1.0, mix(.8, 1.16, smoothstep(.3, .7, tone)), outer * .8);
-    stone *= 1.0 - .3 * (1.0 - smoothstep(0.0, .07, abs(fract(dip * .31 + tone * .9) - .5))) * outer;
-    let along = dot(p.pos.xz, normalize(vec2f(-p.nrm.z, p.nrm.x) + .0001));
-    stone = mix(stone, stone * vec3f(.26, .29, .28), smoothstep(.5, .78, ws_noise2(vec2f(along * 4.0, p.pos.y * .12))) * outer * .4);
-  }
   stone = mix(stone, ${hex(106, 112, 84)}, smoothstep(.6, .85, p.nrm.y + (s1.g - .5) * .4) * .6) * mix(.5, 1.0, smoothstep(.5, .88, p.nrm.y));
   c = mix(c, stone, rock);
   let snow = @q(.47, what.a + e * .3) * @q(.52, p.nrm.y);

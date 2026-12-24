@@ -1,14 +1,15 @@
 // Nalati: a river meadow under snow ranges, late on a clear afternoon.
-import { BufferAttribute, BufferGeometry, Color, Group, Mesh } from 'three';
-import { defineZone, solid, surface, type Space, type Zone } from '@engine2/sdk';
+import { BufferAttribute, BufferGeometry, Color, Group, Mesh, type Material } from 'three';
+import { defineZone, keepShade, lightOn, solid, splitFlat, surface, thinLand, type Space, type Zone } from '@engine2/sdk';
 import source from './source.json' with { type: 'json' };
 import { horse } from './src/horse.ts';
+import { slim } from './src/slim.ts';
 import { roomGrade } from './src/grade.ts';
 import { HALF_ROAD, MAIN, travel } from './src/travel.ts';
 import { AIR, DAY } from './shaders/common.ts';
 import { ground } from './shaders/land.ts';
 import { sky } from './shaders/sky.ts';
-import { paint } from './shaders/things.ts';
+import { hide } from './shaders/things.ts';
 
 /** The room's light has no 1/pi in it, so the same light in the pack is pi times larger. */
 const light = (c: readonly number[]): Color => new Color(c[0], c[1], c[2]).multiplyScalar(Math.PI);
@@ -54,8 +55,8 @@ export default defineZone({ slug: 'nalati', name: 'Nalati', seed: 2026, source: 
     }
     // One at each gate, 27 m in and looking along the road, and one by the cairn. Each its own coat.
     const spots = [['south', 3, 223, 0, '#7a4526', '#15100d'], ['north', -3, -223, Math.PI, '#9c8468', '#2a2018'], ['east', 223, 3, Math.PI / 2, '#1c1a1b', '#0a0909'], ['west', -223, -3, -Math.PI / 2, '#d8d6d0', '#8a8886'], ['middle', 12.5, 11, .6, '#9a5a2c', '#8a5028']] as const;
-    const hide = surface(paint, { noise: T.noise, clouds: T.clouds, brush: .04, sheen: .3, wrap: .2 });
-    for (const [name, x, z, facing, coat, points] of spots) { const craft = new Group(), body = new Mesh(horse(coat, points), hide); body.name = 'horse'; craft.add(body); zone.ride(`horse ${name}`, { kind: 'animal', at: [x, top(x, z), z], facing, cruise: 25, boost: 40, craft }); }
+    const shape = slim(horse(), .005), dyed = (coat: string, points: string): Material => surface(hide, { noise: T.noise, clouds: T.clouds, brush: .04, sheen: .3, wrap: .2, coat: new Color(coat), points: new Color(points) });
+    for (const [name, x, z, facing, coat, points] of spots) { const craft = new Group(), body = new Mesh(shape, dyed(coat, points)); body.name = 'horse'; craft.add(body); zone.ride(`horse ${name}`, { kind: 'animal', at: [x, top(x, z), z], facing, cruise: 25, boost: 40, craft }); }
   }
   // The two crags that the room climbs are round: three flat strips beside each other. The snow crag is as wide on top as
   // at its foot. The eagle's is a pile of blocks that gets narrower, so its strips lean, and stand where no block juts out
@@ -71,7 +72,12 @@ export default defineZone({ slug: 'nalati', name: 'Nalati', seed: 2026, source: 
       zone.winds.wall(`${r.id} ${k + 1}`, { foot: [x, height(x + out[0] * .4, z + out[1] * .4), z], head: [hx, r.top.y, hz], out, width: 1.2 });
     }
   }
-  if (process.env.NALATI_TELL) console.table(report);
+  // Large triangles where the land is even, unless a shadow's edge lies there: its light is stored at its points.
+  land.geometry = thinLand(land.geometry, { light: lightOn(zone, land, Math.round(Math.sqrt(land.geometry.getAttribute('position').count))) });
+  for (const s of zone.spaces) splitFlat(s.scene);
+  // A warrior with the edge of a shadow across it can't be a copy, which has one light for all of it.
+  const shade = keepShade(zone, { only: (m) => !!m.userData.alone, carries: () => true, weldedAs: (m) => m.userData.alone });
+  if (process.env.NALATI_TELL) { console.table(report); console.log(JSON.stringify(shade)); }
 });
 
 /** What the room's physics stood on besides the land, as hidden shapes, one for each surface. Its unseen edge walls stay behind. */
