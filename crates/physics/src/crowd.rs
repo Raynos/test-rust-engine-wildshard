@@ -3,7 +3,7 @@
 //! Everybody has their own scene of the triangles round them. So a walk is the same on any number of
 //! threads, and the triangles are gathered only every few steps.
 
-use crate::pool::{Here, Near, Pages};
+use crate::pool::{Near, Pages};
 use crate::scene::Scene;
 use crate::walker::{Walker, Wish};
 use std::cell::RefCell;
@@ -33,10 +33,7 @@ impl One {
     }
 
     fn go(&mut self, pages: &Pages, dt: f32) {
-        let here = Here {
-            pages,
-            scene: &self.scene,
-        };
+        let here = pages.with(&self.scene);
         self.walker.go_on(here, &self.near, self.wish, dt);
         self.wish.jump = false;
     }

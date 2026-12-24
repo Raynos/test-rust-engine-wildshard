@@ -33,7 +33,7 @@ function add(address: string, file: string): void {
   served.set(address, { file, size: s.size, tag: `${Math.floor(s.mtimeMs / 1000).toString(16)}-${s.size.toString(16)}`, changed: s.mtime.toUTCString() });
 }
 for (const n of readdirSync(dist)) add(`/${n}`, join(dist, n));
-for (const n of readdirSync(data)) if (/\.(wshard|wsworld|kinds|winds|tables|wshero|m4a|json|bin)$/.test(n)) add(`/data/${n}`, join(data, n));
+for (const n of readdirSync(data)) if (/\.(wshard|wsworld|kinds|winds|carries|tables|wshero|m4a|json|bin)$/.test(n)) add(`/data/${n}`, join(data, n));
 for (const [name, text] of Object.entries(online(dist, data))) served.set(`/${name}`, { ...served.get('/index.html')!, file: undefined, text: Buffer.from(text), size: Buffer.byteLength(text) });
 served.set('/', served.get('/index.html')!);
 

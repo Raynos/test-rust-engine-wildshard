@@ -61,6 +61,8 @@ else {
 }
 // Air that carries whoever gets into it: `wshard winds` writes a zone's, and `tables` puts them together. A world may do without.
 if (existsSync(join(data, `${world}.winds`))) names.push(`${world}.winds`);
+// Solid shapes for lifts and ferries: `wshard carries` writes a zone's.
+if (existsSync(join(data, `${world}.carries`))) names.push(`${world}.carries`);
 if (!names.some((n) => n.endsWith('.wshard'))) throw new Error(`${names[0]} names none of the shards in ${data}`);
 let bytes = 0;
 for (const name of names) {

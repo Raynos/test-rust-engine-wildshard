@@ -36,13 +36,19 @@ impl Coming {
         names: impl FnOnce() -> String,
         feet: &mut Feet,
     ) -> Option<String> {
+        let text = self.come(p, "winds")?;
+        give(&text, &names(), feet).err()
+    }
+
+    /// Asks for `name.what` when it is first called, and gives its text once it is there.
+    pub fn come(&mut self, p: &Params, what: &str) -> Option<String> {
         match &*self.state.borrow() {
             State::Off if self.tries < TRIES => {}
             State::Here(_) => {}
             _ => return None,
         }
         if let State::Here(text) = self.state.replace(State::Done) {
-            return give(&text, &names(), feet).err();
+            return Some(text);
         }
         // A page of one zone alone takes that one's own list.
         let name = p.world.as_ref().or(match &p.zones[..] {
@@ -51,7 +57,7 @@ impl Coming {
         })?;
         self.tries += 1;
         self.state.replace(State::Coming);
-        let (url, state) = (format!("./data/{name}.winds"), self.state.clone());
+        let (url, state) = (format!("./data/{name}.{what}"), self.state.clone());
         spawn_local(async move {
             let got = match crate::hero::fetch(&url, false).await {
                 Ok(bytes) => State::Here(String::from_utf8_lossy(&bytes).into_owned()),

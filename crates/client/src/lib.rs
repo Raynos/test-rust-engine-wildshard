@@ -27,7 +27,6 @@ pub mod links;
 pub mod lives;
 pub mod loss;
 pub mod maps;
-pub mod mover;
 pub mod needs;
 pub mod openings;
 pub mod order;
@@ -51,9 +50,12 @@ pub mod tally;
 pub mod ups;
 pub mod who;
 pub mod zone;
+pub use touch::mover;
 
 #[cfg(target_arch = "wasm32")]
 mod alloc;
+#[cfg(target_arch = "wasm32")]
+mod carries;
 #[cfg(target_arch = "wasm32")]
 mod draw;
 #[cfg(target_arch = "wasm32")]

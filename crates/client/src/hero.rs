@@ -336,6 +336,13 @@ impl Walks {
             }),
         };
 
+        // A ship that turns under them turns them too, and a lift takes the camera along.
+        let [turned, lifted] = o.feet.moved_by_it();
+        now.follow.rise(lifted);
+        for player in now.players.iter_mut().flatten() {
+            player.turn_by(turned);
+        }
+
         // Who comes takes over the step from who was there, and what is known of the water.
         let mut comes = [false; SEATS];
         // What of each seat's body is there now.

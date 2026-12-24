@@ -4,7 +4,9 @@
 use format::GROUND_CELL;
 use format::solid::SLOT;
 use glam::Vec3;
-use touch::{Ask, Body, Climbing, Hit, Near, Rider, Riding, Stats, Touch, Walker, Winds, Wish};
+use touch::{
+    Ask, Body, Carries, Climbing, Hit, Near, Rider, Riding, Stats, Touch, Walker, Winds, Wish,
+};
 
 use crate::camera::WorldPos;
 use crate::layout::Place;
@@ -129,6 +131,8 @@ pub struct Feet {
     waits: bool,
     /// Seconds since what couldn't be had was asked for again.
     since: f32,
+    /// Radians and metres upwards by which a lift or a ship moved them in the last `walk`.
+    moved: [f32; 2],
     /// Times it was held for want of ground, and put back after a fall, on earlier walks.
     held: u32,
     rescued: u32,
@@ -205,6 +209,24 @@ impl Feet {
         };
         let near = &self.near[..self.count];
         at.zip(self.touch.as_ref()).is_some_and(|(at, t)| t.is_dark(near, at))
+    }
+
+    /// What carries people in a kind of zone, which stays from then on. Only once `idle` was false.
+    pub fn put_carries(&mut self, zone: u32, carries: Carries) {
+        if let Some(touch) = &mut self.touch {
+            touch.put_carries(zone, carries);
+        }
+    }
+    /// The world's time in this frame, by which movers go. Call it before moving.
+    pub fn set_time(&mut self, seconds: f64) {
+        self.moved = [0.0; 2];
+        if let Some(touch) = &mut self.touch {
+            touch.set_time(seconds);
+        }
+    }
+    /// Radians to the left by which something that carries them turned in this frame, and metres that it rose.
+    pub fn moved_by_it(&self) -> [f32; 2] {
+        self.moved
     }
 
     pub fn stats(&self) -> Stats {
@@ -488,10 +510,12 @@ impl Feet {
             r.go(touch, near, wish, water, dt);
             let [low, high] = ends(touch, near);
             r.keep_in(low, high);
+            self.moved = r.moved_by_it();
             (r.eyes(), r.counts.held > held)
         } else {
             let held = w.counts.held;
             w.go(touch, near, wish, dt);
+            self.moved = w.moved_by_it();
             (w.eyes(), w.counts.held > held)
         };
         self.holds = holds;

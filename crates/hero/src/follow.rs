@@ -171,6 +171,11 @@ impl Follow {
         Self::default()
     }
 
+    /// They were carried upwards by so many metres: the camera goes along at once.
+    pub fn rise(&mut self, by: f32) {
+        self.level = self.level.map(|l| l + by);
+    }
+
     /// 1 under a roof, 0 in the open, and between on the way.
     pub fn roof(&self) -> f32 {
         self.roof

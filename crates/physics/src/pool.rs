@@ -1,5 +1,6 @@
 //! The pages round the camera, in slots of a fixed size, and what a body meets in them.
 
+use crate::carry::{Carries, Moves};
 use crate::ray;
 use crate::scene::Scene;
 use crate::walk::{Line, Tri, copies, land};
@@ -109,7 +110,7 @@ impl Touch {
         self.pages
     }
     pub(crate) fn here(&self) -> Here<'_> {
-        Here { pages: &self.pages, scene: &self.scene }
+        self.pages.with(&self.scene)
     }
 }
 impl Deref for Touch {
@@ -124,11 +125,23 @@ impl DerefMut for Touch {
     }
 }
 
+/// What counts as solid.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Sees {
+    All,
+    /// Only what stands still, or only movers.
+    Still,
+    Movers,
+}
+
 /// The pages, which any number of threads may look at, with the scene of one body.
 #[derive(Clone, Copy)]
 pub(crate) struct Here<'a> {
     pub pages: &'a Pages,
     pub scene: &'a RefCell<Scene>,
+    /// The time that movers have here, if there are any.
+    pub moves: Option<Moves>,
+    pub sees: Sees,
 }
 impl Deref for Here<'_> {
     type Target = Pages;
@@ -159,6 +172,8 @@ pub struct Pages {
     /// Goes up with everything that comes.
     changes: u32,
     pub(crate) air: Air,
+    pub(crate) carries: Vec<(u32, Carries)>,
+    pub(crate) moves: Option<Moves>,
 }
 
 fn below(at: Vec3, wide: f32, down: f32) -> Line {
@@ -222,6 +237,18 @@ impl Pages {
             missed: AtomicU32::new(0),
             changes: 0,
             air: Air::default(),
+            carries: Vec::new(),
+            moves: None,
+        }
+    }
+
+    pub(crate) fn with<'a>(&'a self, scene: &'a RefCell<Scene>) -> Here<'a> {
+        let moves = self.moves.filter(|_| !self.carries.is_empty());
+        Here {
+            pages: self,
+            scene,
+            moves,
+            sees: Sees::All,
         }
     }
 

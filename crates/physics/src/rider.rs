@@ -4,7 +4,8 @@
 //! swept. Nor does it outrun the shapes: all of the way that it needs to stop on must be here, else it brakes.
 
 use crate::body::Body;
-use crate::pool::{Near, Touch};
+use crate::carry::Carried;
+use crate::pool::{Here, Near, Touch};
 use crate::walker::{Counts, EYES, STEP, TALL, Wish};
 use crate::wind::{Blown, Goes};
 use glam::Vec3;
@@ -108,6 +109,7 @@ pub struct Rider {
     /// The last such place from which there is a way on.
     home: Option<Vec3>,
     blown: Blown,
+    carried: Carried,
     /// For so many seconds it has been partly in something.
     stuck: f32,
     /// For so many seconds it was pushed and stayed here.
@@ -127,6 +129,7 @@ struct Floor {
     high: f32,
     face: Vec3,
     kind: u8,
+    on: Option<crate::carry::On>,
 }
 
 fn body() -> Body {
@@ -174,6 +177,7 @@ impl Rider {
             trail: [None; 2],
             home: None,
             blown: Blown::default(),
+            carried: Carried::default(),
             stuck: 0.0,
             stalled: 0.0,
             hops: 0,
@@ -196,6 +200,14 @@ impl Rider {
     /// The air carries it.
     pub fn is_carried(&self) -> bool {
         self.blown.is_carried()
+    }
+
+    /// See `Walker::rides_along` and `Walker::moved_by_it`.
+    pub fn rides_along(&self) -> bool {
+        self.carried.is_on()
+    }
+    pub fn moved_by_it(&self) -> [f32; 2] {
+        [self.carried.turned, self.carried.lifted]
     }
 
     /// The board as it is shown.
@@ -245,6 +257,7 @@ impl Rider {
         self.trail = self.trail.map(|t| t.map(|p| p - by));
         self.home = self.home.map(|p| p - by);
         self.blown.shift(by);
+        self.carried.shift(by);
     }
 
     /// What `Touch::has` wants to know: a place, the way that it needs to stop on, and how far round it.
@@ -259,6 +272,7 @@ impl Rider {
     /// Goes on for `dt` seconds. `water` is the height of the water that it is over, or in.
     pub fn go(&mut self, touch: &Touch, near: &[Near], wish: Wish, water: Option<f32>, dt: f32) {
         self.rest = (self.rest + dt.max(0.0)).min(STEP * 12.0);
+        (self.carried.turned, self.carried.lifted) = (0.0, 0.0);
         if wish.jump && (self.rides || self.jumps < JUMPS) {
             // Riding off an edge uses up the first jump. A ramp adds to it.
             (self.jumps, self.velocity.y) = if self.rides {
@@ -270,12 +284,20 @@ impl Rider {
         }
         while self.rest >= STEP {
             self.rest -= STEP;
-            self.step(touch, near, wish.way, water);
+            self.step(touch.here().at_rest(self.rest), near, wish.way, water);
         }
     }
 
-    fn step(&mut self, touch: &Touch, near: &[Near], wish: Vec3, water: Option<f32>) {
+    fn step(&mut self, touch: Here, near: &[Near], wish: Vec3, water: Option<f32>) {
         self.before = self.at;
+        if let Some(by) =
+            (self.carried).along(touch, near, &body(), middle(Vec3::ZERO), &mut self.at)
+        {
+            self.velocity = by.turn(self.velocity);
+            self.yaw = apart(0.0, self.yaw + by.yaw());
+            (self.anchor, self.hangs) = (by.of(self.anchor), by.of(self.hangs));
+        }
+        let touch = self.carried.seen(touch);
         let [at, way, wide] = self.needs();
         if !touch.has(near, at, Vec3::ZERO, wide) {
             // Not a step into what isn't here.
@@ -288,7 +310,7 @@ impl Rider {
         let goes = if self.rides { Goes::Rides } else { Goes::Soars };
         if (self.blown).blow(&touch.air, near, self.at, &mut self.velocity, wish, goes) {
             self.go_with_the_air();
-            if (self.blown).is_through(touch.here(), near, &body(), middle(self.at)) {
+            if (self.blown).is_through(touch, near, &body(), middle(self.at)) {
                 self.at += self.velocity * STEP;
                 return;
             }
@@ -298,11 +320,14 @@ impl Rider {
             self.keep_off(touch, near);
         }
         self.glide(touch, near);
+        self.carried.under = floor.as_ref().and_then(|f| f.on);
+        let floats = !self.blown.is_carried();
+        (self.carried).after(touch, near, self.at, self.rides, floats, &mut self.velocity);
         self.after(touch, near, floor, wish != Vec3::ZERO);
     }
 
     /// The higher of ground and water below.
-    fn floor(&self, touch: &Touch, near: &[Near], water: Option<f32>) -> Option<Floor> {
+    fn floor(&self, touch: Here, near: &[Near], water: Option<f32>) -> Option<Floor> {
         let ball = Body::ball(RADIUS * 0.8);
         let down = Vec3::Y * -(TALL * 0.5 + HOVERS + HOLDS + 2.0 - ball.radius);
         let solid = touch.sweep(near, &ball, middle(self.at), down);
@@ -310,12 +335,14 @@ impl Rider {
             high: h.point.y,
             face: h.normal,
             kind: h.kind,
+            on: h.on,
         });
         let reach = self.at.y - HOVERS - HOLDS - 2.0..self.at.y + 4.0;
         let wet = water.filter(|w| reach.contains(w)).map(|high| Floor {
             high,
             face: Vec3::Y,
             kind: 0,
+            on: None,
         });
         match (solid, wet) {
             (Some(s), Some(w)) => Some(if s.high > w.high { s } else { w }),
@@ -377,7 +404,7 @@ impl Rider {
     }
 
     /// Up and down: over the ground on a spring, else it falls.
-    fn rise(&mut self, touch: &Touch, near: &[Near], floor: Option<&Floor>) {
+    fn rise(&mut self, touch: Here, near: &[Near], floor: Option<&Floor>) {
         self.leapt += STEP;
         self.rides = false;
         let v = self.velocity.y;
@@ -443,7 +470,7 @@ impl Rider {
     }
 
     /// The nose stays out of walls, softly.
-    fn keep_off(&mut self, touch: &Touch, near: &[Near]) {
+    fn keep_off(&mut self, touch: Here, near: &[Near]) {
         let ahead = way_of(self.yaw);
         let along = self.velocity.dot(ahead).max(0.0);
         let long = NOSE + along * 0.15;
@@ -472,7 +499,7 @@ impl Rider {
         }
     }
 
-    fn glide(&mut self, touch: &Touch, near: &[Near]) {
+    fn glide(&mut self, touch: Here, near: &[Near]) {
         let start = self.at;
         let way = self.velocity * STEP;
         let kcc = KinematicCharacterController {
@@ -485,7 +512,7 @@ impl Rider {
             ..Default::default()
         };
         let centre = middle(start);
-        let moved = touch.here().control(near, &body(), centre, way, &kcc, &mut |_| {});
+        let moved = touch.control(near, &body(), centre, way, &kcc, &mut |_| {});
         self.at = start + (moved.to - centre);
         // A correction mustn't push it through something thin.
         let out = touch.out_of(near, &body(), middle(self.at));
@@ -525,14 +552,17 @@ impl Rider {
         }
     }
 
-    fn after(&mut self, touch: &Touch, near: &[Near], floor: Option<Floor>, pushed: bool) {
+    fn after(&mut self, touch: Here, near: &[Near], floor: Option<Floor>, pushed: bool) {
         self.low *= 1.0 - part(0.22);
         // Before this place becomes the one to be put back to.
-        let astray = self.rides && self.blown.is_astray(&touch.air, near, self.at, self.home);
+        let astray = self.rides
+            && !self.carried.is_on()
+            && self.blown.is_astray(&touch.air, near, self.at, self.home);
         if self.rides {
             self.wedged = 0.0;
             let far = |p: Vec3| p.distance(self.at) > 2.0;
             if self.stuck == 0.0
+                && !self.carried.is_on()
                 && floor.is_some_and(|f| f.face.y > 0.8)
                 && self.trail[0].is_none_or(far)
             {

@@ -211,6 +211,7 @@ struct App {
     swings: f32,
     feet: Feet,
     winds: crate::winds::Coming,
+    carries: crate::carries::Coming,
     /// Unless `Params::hero` says nobody.
     hero: Walks,
     /// When somebody wanted to walk where nothing is solid.
@@ -584,6 +585,12 @@ impl App {
         {
             web_sys::console::warn_1(&e.into());
         }
+        if !feet.idle()
+            && let Some(e) = self.carries.step(&self.params, w, feet)
+        {
+            web_sys::console::warn_1(&e.into());
+        }
+        feet.set_time(self.time);
         feet.load(w.places(), at, self.camera.velocity(), calm, dt, &mut |a| {
             w.ask_solid(a)
         });
@@ -608,6 +615,9 @@ impl App {
             let water = self.renderer.as_ref().and_then(|r| self.hero.water(r));
             self.camera.at = feet.walk(at, wish, ahead, water, dt);
             self.camera.moving(feet.velocity());
+            // On a ship that turns, what they look at turns along.
+            self.camera.yaw =
+                (self.camera.yaw + feet.moved_by_it()[0]).rem_euclid(std::f32::consts::TAU);
             if let Some(r) = feet.riding() {
                 // To the side it comes round behind the board, slowly, so one can steer with one hand.
                 let aside = way.cross(Quat::from_rotation_y(ahead) * Vec3::Z).y;
@@ -1119,6 +1129,7 @@ impl App {
         self.put(Now::WorldY, at.pos.y as f64);
         self.put(Now::WorldZ, world(1, at.pos.z));
         self.put(Now::Heading, self.camera.yaw as f64);
+        self.put(Now::Clock, self.time);
         let kind = w.kind_at(at.cell).map_or(0, |k| k + 1);
         self.put(Now::KindHere, kind as f64);
     }
@@ -1588,6 +1599,7 @@ async fn run(
         swings: 0.0,
         feet: Feet::default(),
         winds: crate::winds::Coming::default(),
+        carries: crate::carries::Coming::default(),
         hero: Walks::default(),
         refused_at: f64::NEG_INFINITY,
         solid_ms: [0.0; 2],

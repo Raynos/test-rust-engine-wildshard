@@ -164,6 +164,13 @@ that file nothing gets darker; one of another version of the zone is refused. It
 `world.winds`, which goes online. The page asks for it when somebody first walks or takes noclip off (`winds.rs`).
 Without that file nothing carries anybody. `crates/physics/src/wind.rs` says what the lines mean.
 
+**Lifts and ferries.** `name.carries` beside a zone holds solid shapes for what moves along a path and carries
+people. `zones/<slug>/src/carries.ts` names the movers, and `wshard carries <pack>` writes the file from a built pack,
+without a cook. `tables` joins them to `world.carries`, and the page asks for that when somebody first walks
+(`carries.rs`). A shape finds its mover by the length of its round and its place at time 0; if the zone file has none
+like that, the shape stays away and the console says so. Without the file one falls through whatever moves.
+`cargo run --release -p physics --example carries -- zone.wshard zone.carries` rides each for a whole round.
+
 **Which zones open when.** Given a world file too, named last, the same program writes `name.kinds`
 beside `name.wsworld`: under 1 KB for each kind, with what the page has to know of it before its file is
 open (`brief.rs`). With that only the kinds in the 5 x 5 cells round the start open at the start. In flight
@@ -429,9 +436,10 @@ hero(who?: "auto" | "none" | name): string // whom one sees from behind on foot;
                                      // spirit. Fetches `data/<who>.wshero` when it may be wanted. Says "off",
                                      // "loading", "on" or, if it can't be had, "failed"
 push(right: number, ahead: number): void // a thumb, each -1 to 1; stays until the next call
-place(): { x, y, z, heading, cell: [i, j], kind, walking, riding } | null // where the eye is, as of the last frame, so
+place(): { x, y, z, heading, cell: [i, j], kind, walking, riding, clock } | null // where the eye is, as of the last frame, so
                                      // it may be asked in every one; null while there is no world. x and z are metres
-                                     // from the middle of the cell, heading is as in a pose: 0 north, growing to the left
+                                     // from the middle of the cell, heading is as in a pose: 0 north, growing to the left.
+                                     // clock is the time in seconds by which lifts, ferries and all else move
 canFly(): boolean                    // good enough to fly, though more detail may still arrive;
                                      // false again after a pose far away, until it is so there
 ```
