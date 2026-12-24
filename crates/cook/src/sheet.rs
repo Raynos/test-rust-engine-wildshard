@@ -7,7 +7,7 @@
 //! that hang free. Land, walls of rock and water are lists of their own.
 //!
 //! The wood of a tree is looked at together with its leaves: what they hide in the source isn't missed. Whatever else is
-//! red is looked at a second time with all that stands right in front of it. What is cut out of a picture hides nothing
+//! red is looked at a second time, finer and with all that stands beside it and in front of it. What is cut out of a picture hides nothing
 //! here, so what stands behind that can score worse than it looks. How things slide from step to step isn't looked at.
 
 use crate::bvh::Bvh;
@@ -26,6 +26,8 @@ pub const DISTANCES: usize = 12;
 /// Samples to a pixel each way, unless the thing is so near that the picture would get larger than `WIDEST`.
 const SAMPLES: f32 = 3.0;
 const WIDEST: f32 = 288.0;
+/// The same for the second look at what is red: with less than a sample to a pixel thin things seem torn.
+const FINEST: f32 = 1600.0;
 /// Metres: what is larger is looked at by cells of `CELL`.
 const LARGE: f32 = 12.0;
 const CELL: f32 = 8.0;
@@ -229,6 +231,8 @@ struct Thing {
     size: f32,
     /// A copy that the zone's own shape takes over from this batch.
     batch: Option<u32>,
+    /// Which of the zone's copies it is then.
+    place: Option<(u32, Affine3A)>,
     gone: f32,
     /// Only a tree's wood has some.
     veils: Vec<Veil>,
@@ -289,7 +293,7 @@ struct Whole {
     tris: Vec<Tri>,
     colors: Vec<Colors>,
     owner: Vec<u32>,
-    /// By owner: whether one can't see through it.
+    /// By triangle: whether it hides what is behind it, for certain.
     solid: Vec<bool>,
     /// The triangles in each cube of `BLOCK` metres, and those that are in too many.
     blocks: FxHashMap<IVec3, Vec<u32>>,
@@ -304,9 +308,10 @@ fn apart(a: (Vec3, Vec3), b: (Vec3, Vec3)) -> bool {
 }
 
 impl Whole {
-    fn new(z: &Zone, tris: Vec<Tri>, colors: Vec<Colors>, owner: Vec<u32>, solid: Vec<bool>) -> Self {
+    /// `clear`: by owner, whether one can see through it.
+    fn new(z: &Zone, tris: Vec<Tri>, colors: Vec<Colors>, owner: Vec<u32>, clear: &[bool], solid: Vec<bool>) -> Self {
         let (mut blocks, mut large) = (FxHashMap::<IVec3, Vec<u32>>::default(), vec![]);
-        for (i, t) in tris.iter().enumerate().filter(|t| solid[owner[t.0] as usize]) {
+        for (i, t) in tris.iter().enumerate().filter(|t| !clear[owner[t.0] as usize]) {
             let (a, b) = bounds(std::slice::from_ref(t));
             let (a, b) = ((a / BLOCK).floor().as_ivec3(), (b / BLOCK).floor().as_ivec3());
             if (b - a + 1).as_vec3().element_product() > 64.0 {
@@ -331,36 +336,44 @@ impl Whole {
         Self { tree: Bvh::new(&tris), tris, colors, owner, solid, blocks, large, copies }
     }
 
-    /// What stands in a box besides one owner: in the source, or as the engine draws it for an eye.
-    fn front<'a>(&'a self, z: &'a Zone, box_: (Vec3, Vec3), but: u32, eye: Option<Vec3>) -> Drawn<'a> {
-        let mut out = vec![];
-        let solid = |p: &Part| !see_through(p) && p.flags & cluster_flags::MASK == 0;
-        if let Some(eye) = eye {
-            for p in z.models[0].iter().filter(|p| solid(p) && !apart((p.lo, p.hi), box_) && z.shown(p, eye)) {
-                out.extend(p.tris.iter().copied().zip(&p.colors));
+    /// What stands in a box besides one thing, in the source, and whether it hides what is behind it. Through water and
+    /// glass one can see: they are left out.
+    fn beside<'a>(&'a self, z: &'a Zone, box_: (Vec3, Vec3), but: &Thing) -> Vec<(Tri, &'a Colors, bool)> {
+        let (a, b) = ((box_.0 / BLOCK).floor().as_ivec3(), (box_.1 / BLOCK).floor().as_ivec3());
+        let mut list = self.large.clone();
+        for x in a.x..=b.x {
+            for y in a.y..=b.y {
+                let line = (a.z..=b.z).filter_map(|z| self.blocks.get(&IVec3::new(x, y, z)));
+                line.for_each(|l| list.extend(l));
             }
-        } else {
-            let (a, b) = ((box_.0 / BLOCK).floor().as_ivec3(), (box_.1 / BLOCK).floor().as_ivec3());
-            let mut list = self.large.clone();
-            for x in a.x..=b.x {
-                for y in a.y..=b.y {
-                    let line = (a.z..=b.z).filter_map(|z| self.blocks.get(&IVec3::new(x, y, z)));
-                    line.for_each(|l| list.extend(l));
-                }
-            }
-            list.sort_unstable();
-            list.dedup();
-            let beside = list.into_iter().map(|i| i as usize).filter(|&i| self.owner[i] != but);
-            out.extend(beside.map(|i| (self.tris[i], &self.colors[i])));
         }
+        list.sort_unstable();
+        list.dedup();
+        let list = list.into_iter().map(|i| i as usize).filter(|&i| self.owner[i] != but.owner);
+        let mut out: Vec<_> = list.map(|i| (self.tris[i], &self.colors[i], self.solid[i])).collect();
         for (c, _) in z.copies.iter().zip(&self.copies).filter(|c| !apart(*c.1, box_)) {
-            // Once its batch isn't drawn any more, the zone's own shape has it.
-            if eye.is_some_and(|eye| !z.drawn(c.batch, eye)) {
+            if but.place == Some((c.model, c.to)) {
                 continue;
             }
-            let from = eye.map(|eye| c.to.inverse().transform_point3(eye));
-            let there = |p: &&Part| solid(p) && from.map_or(p.source == NONE, |from| z.shown(p, from));
-            for p in z.models[c.model as usize].iter().filter(there) {
+            for p in z.models[c.model as usize].iter().filter(|p| p.source == NONE && !see_through(p)) {
+                let tris = p.tris.iter().map(|t| t.map(|p| c.to.transform_point3(p)));
+                out.extend(tris.zip(&p.colors).map(|(t, paint)| (t, paint, solid(p))));
+            }
+        }
+        out
+    }
+
+    /// All that hides something in a box, as the engine draws it for an eye.
+    fn front<'a>(&'a self, z: &'a Zone, box_: (Vec3, Vec3), eye: Vec3) -> Drawn<'a> {
+        let mut out = vec![];
+        for p in z.models[0].iter().filter(|p| solid(p) && !apart((p.lo, p.hi), box_) && z.shown(p, eye)) {
+            out.extend(p.tris.iter().copied().zip(&p.colors));
+        }
+        // Once its batch isn't drawn any more, the zone's own shape has a copy.
+        let there = |c: &(&Copy, &(Vec3, Vec3))| !apart(*c.1, box_) && z.drawn(c.0.batch, eye);
+        for (c, _) in z.copies.iter().zip(&self.copies).filter(there) {
+            let from = c.to.inverse().transform_point3(eye);
+            for p in z.models[c.model as usize].iter().filter(|p| solid(p) && z.shown(p, from)) {
                 out.extend(p.tris.iter().map(|t| t.map(|p| c.to.transform_point3(p))).zip(&p.colors));
             }
         }
@@ -370,8 +383,8 @@ impl Whole {
 
 fn things(z: &Zone) -> (Vec<Thing>, Whole) {
     let mut out: Vec<Thing> = vec![];
-    let (mut whole, mut paints, mut owner, mut solid, mut like) =
-        (Vec::<Tri>::new(), Vec::<Colors>::new(), Vec::<u32>::new(), vec![], z.models.len() as u32);
+    let (mut whole, mut paints, mut owner, mut clear, mut firm, mut like) =
+        (Vec::<Tri>::new(), Vec::<Colors>::new(), Vec::<u32>::new(), vec![], vec![], z.models.len() as u32);
     // Models: each once, as large as most of its copies are. Then a few of its copies, for what the zone's own
     // shape makes of them.
     let mut of: FxHashMap<u32, Vec<&Copy>> = FxHashMap::default();
@@ -430,6 +443,7 @@ fn things(z: &Zone) -> (Vec<Thing>, Whole) {
             count: list.len() as u32,
             size: sizes[sizes.len() / 2],
             batch: None,
+            place: None,
             gone,
             veils,
             tris: tris.clone(),
@@ -455,6 +469,7 @@ fn things(z: &Zone) -> (Vec<Thing>, Whole) {
                 count: list.len() as u32,
                 size: 1.0,
                 batch: Some(c.batch),
+                place: Some((c.model, c.to)),
                 gone: 0.0,
                 veils,
                 tris,
@@ -475,6 +490,7 @@ fn things(z: &Zone) -> (Vec<Thing>, Whole) {
             .collect();
         let tris: Vec<Tri> = of_it.iter().flat_map(|p| p.tris.iter().copied()).collect();
         let colors: Vec<Colors> = of_it.iter().flat_map(|p| p.colors.iter().copied()).collect();
+        let hiding: Vec<bool> = of_it.iter().flat_map(|p| p.tris.iter().map(|_| solid(p))).collect();
         let (piece, n) = pieces(&tris);
         let mut boxes = vec![(Vec3::MAX, Vec3::MIN); n];
         for (t, &k) in tris.iter().zip(&piece) {
@@ -501,17 +517,19 @@ fn things(z: &Zone) -> (Vec<Thing>, Whole) {
             } else {
                 List::Things
             };
-            let name = solid.len() as u32;
+            let name = clear.len() as u32;
             whole.extend(&own);
             paints.extend(&paint);
             owner.resize(whole.len(), name);
-            solid.push(!see);
+            clear.push(see);
+            firm.extend(list.iter().map(|&t| hiding[t as usize]));
             let thing = |tris, colors, lo, hi, cut| Thing {
                 list: kind,
                 model: 0,
                 count: 1,
                 size: 1.0,
                 batch: None,
+                place: None,
                 gone: 0.0,
                 veils: vec![],
                 tris,
@@ -580,11 +598,16 @@ fn things(z: &Zone) -> (Vec<Thing>, Whole) {
             }
         }
     }
-    (out, Whole::new(z, whole, paints, owner, solid))
+    (out, Whole::new(z, whole, paints, owner, &clear, firm))
 }
 
 fn hides(p: &Part) -> bool {
     p.leaves && !see_through(p) && p.flags & cluster_flags::MASK == 0
+}
+
+/// Whether it hides for certain what is behind it.
+fn solid(p: &Part) -> bool {
+    !see_through(p) && p.flags & cluster_flags::MASK == 0
 }
 
 fn see_through(p: &Part) -> bool {
@@ -950,10 +973,10 @@ type Drawn<'a> = Vec<(Tri, &'a Colors)>;
 enum Front<'a> {
     Leaves([Drawn<'a>; 2]),
     /// Anything, and how far a surface may stray.
-    All([Drawn<'a>; 2], f32),
+    All(&'a [(Tri, &'a Colors, bool)], Drawn<'a>, f32),
 }
 
-/// Draws and judges one thing from one side.
+/// Draws and judges one thing from one side. `widest`: samples across the picture, at most.
 #[allow(clippy::too_many_arguments)]
 fn look(
     source: &[Tri],
@@ -968,10 +991,11 @@ fn look(
     list: List,
     count_added: bool,
     front: Option<Front>,
+    widest: f32,
 ) -> (Look, [Mask; 2]) {
     let long = (box_.1 - box_.0).length().max(1e-3);
     // Land is many cells, and what tears there is large.
-    let (samples, widest) = if list == List::Land { (SAMPLES * 0.67, WIDEST * 0.4) } else { (SAMPLES, WIDEST) };
+    let (samples, widest) = if list == List::Land { (SAMPLES * 0.67, widest * 0.4) } else { (SAMPLES, widest) };
     let scale = (samples * FOCAL / away).min(widest / long);
     let dot = scale * away / FOCAL;
     let view = View::new(angle, box_.0, box_.1, scale);
@@ -980,12 +1004,10 @@ fn look(
     let mut round = view.empty();
     source.iter().zip(paint).for_each(|(t, p)| view.draw(&mut round, t, p, &|q| near(q, true)));
     drawn.iter().for_each(|(t, p, sure)| view.draw(&mut c, t, p, &|q| near(q, *sure)));
-    let masks = |two: [Drawn; 2]| {
-        two.map(|l| {
-            let mut m = view.empty();
-            l.iter().for_each(|(t, p)| view.draw(&mut m, t, p, &|_| true));
-            m
-        })
+    let mask = |l: &Drawn| {
+        let mut m = view.empty();
+        l.iter().for_each(|(t, p)| view.draw(&mut m, t, p, &|_| true));
+        m
     };
     let ours = |own: &dyn Fn(Vec3) -> bool| {
         let mut o = view.empty();
@@ -993,15 +1015,17 @@ fn look(
         o
     };
     let (mut l, c) = match (front, own) {
-        (Some(Front::Leaves(leaves)), _) => {
-            let [before, after] = masks(leaves);
+        (Some(Front::Leaves(leaves)), own) => {
+            let [before, after] = leaves.map(|l| mask(&l));
             let ((seen, whole), (left, drawn)) = (s.behind(&before), c.behind(&after));
+            let left = own.map_or(left, |own| ours(own).behind(&after).0);
             let l = judge(&seen, &whole, &drawn, &left, dot, list, count_added, Some([&whole, &drawn]));
             s = whole;
             (l, drawn)
         }
-        (Some(Front::All(all, reach)), Some(own)) => {
-            let ([before, after], o) = (masks(all), ours(own));
+        (Some(Front::All(beside, front, reach)), Some(own)) => {
+            let (mut before, after, o) = (view.empty(), mask(&front), ours(own));
+            beside.iter().filter(|b| b.2).for_each(|(t, p, _)| view.draw(&mut before, t, p, &|_| true));
             let (seen, left) = (s.under(&before), o.under(&after));
             // Where the thing was, something may stand in front now that didn't quite before.
             let mut drawn = c.clone();
@@ -1055,12 +1079,13 @@ impl Thing {
         out
     }
 
-    /// With `only`, the two pictures at that distance and angle. With `all`, behind what stands in front of it.
+    /// With `only`, the two pictures at that distance and angle. With `again`, finer, behind what stands in front of it,
+    /// and with nothing taken for it that is nearer to something beside it.
     fn row(
         &self,
         z: &Zone,
         whole: &Whole,
-        all: bool,
+        again: bool,
         only: Option<(f32, u8)>,
         shot: &mut Option<[Mask; 2]>,
     ) -> Option<Row> {
@@ -1079,6 +1104,13 @@ impl Thing {
             .collect();
         let see = self.list == List::Water;
         let mut tree = None;
+        let (widest, again) = (if again { FINEST } else { WIDEST }, again && (self.model == 0 || self.batch.is_some()));
+        let room = |reach: f32| {
+            let room = Vec3::splat((long / 2.0).max(2.0).max(2.0 * reach));
+            (self.lo - room, self.hi + room)
+        };
+        let beside = if again { whole.beside(z, room(most), self) } else { vec![] };
+        let others = again.then(|| Bvh::new(&beside.iter().map(|b| b.0).collect::<Vec<_>>()));
         let mut looks = vec![];
         for k in 0..DISTANCES {
             let away = near * (far / near).powf(k as f32 / (DISTANCES - 1) as f32);
@@ -1131,17 +1163,22 @@ impl Thing {
                         .nearest(q, d + 1e-3)
                         .is_none_or(|n| whole.owner[n.1 as usize] == self.owner || n.0 > d - 1e-3)
                 };
-                let own: Option<&dyn Fn(Vec3) -> bool> = if self.model == 0 { Some(&mine) } else { None };
+                let nearest = |q: Vec3| {
+                    let Some((d, _)) = tree.nearest(q, reach) else { return false };
+                    others.as_ref().is_none_or(|o| o.nearest(q, d + 1e-3).is_none_or(|n| n.0 > d - 1e-3))
+                };
+                let own: Option<&dyn Fn(Vec3) -> bool> = match self.model {
+                    _ if again => Some(&nearest),
+                    0 => Some(&mine),
+                    _ => None,
+                };
                 // Beside a copy that the zone's own shape has taken over stand other copies, which are in no tree.
                 let count_added = self.batch.is_none();
                 let front = if !self.veils.is_empty() {
                     let source = self.leaves(None, eye, away, z);
                     Some(Front::Leaves([source, self.leaves(Some(reach * 2.0), eye, away, z)]))
-                } else if all {
-                    let room = Vec3::splat((long / 2.0).max(2.0));
-                    let box_ = (self.lo - room, self.hi + room);
-                    let source = whole.front(z, box_, self.owner, None);
-                    Some(Front::All([source, whole.front(z, box_, self.owner, Some(eye))], reach))
+                } else if again {
+                    Some(Front::All(&beside, whole.front(z, room(reach), eye), reach))
                 } else {
                     None
                 };
@@ -1158,6 +1195,7 @@ impl Thing {
                     self.list,
                     count_added,
                     front,
+                    widest,
                 );
                 l.distance = away;
                 if only.is_some() {
@@ -1216,10 +1254,11 @@ pub struct Shot {
 /// stands for all.
 pub fn sheet(z: &Zone, shots: usize) -> (Vec<Row>, Vec<Shot>) {
     let (list, whole) = things(z);
-    // What is red is looked at again with all that stands in front of it: a tree that stands once has its leaves there.
+    // What is red is looked at again, finer, with what stands beside it and in front of it: a tree that stands once has
+    // its leaves there, and a tree at a cliff isn't taken for the cliff.
     let score = |t: &Thing| {
         let bare = t.row(z, &whole, false, None, &mut None)?;
-        let again = bare.worst.score > RED && t.model == 0 && t.batch.is_none() && t.list == List::Things;
+        let again = bare.worst.score > RED && matches!(t.list, List::Things | List::Crowns);
         if again { Some((t.row(z, &whole, true, None, &mut None)?, true)) } else { Some((bare, false)) }
     };
     let scored: Vec<(Row, bool, usize)> =
@@ -1267,8 +1306,22 @@ mod tests {
         let all = |_: Vec3| true;
         (0..3)
             .map(|a| {
-                look(source, &paint, &list, &|_, _| true, None, &all, bounds(source), a, away, List::Things, true, None)
-                    .0
+                look(
+                    source,
+                    &paint,
+                    &list,
+                    &|_, _| true,
+                    None,
+                    &all,
+                    bounds(source),
+                    a,
+                    away,
+                    List::Things,
+                    true,
+                    None,
+                    WIDEST,
+                )
+                .0
             })
             .max_by(|a, b| a.score.total_cmp(&b.score))
             .unwrap()
@@ -1317,6 +1370,7 @@ mod tests {
                     List::Things,
                     true,
                     Some(Front::Leaves([of(&crown), of(leaves)])),
+                    WIDEST,
                 )
                 .0
             };
@@ -1341,10 +1395,26 @@ mod tests {
             let list: Vec<_> = drawn.iter().zip(&paint).map(|(t, c)| (t, c, true)).collect();
             let all = |_: Vec3| true;
             let one = |a| {
-                let front = Front::All(front.map(|l| l.iter().copied().zip(&paint).collect()), 0.05);
+                let beside: Vec<_> = front[0].iter().zip(&paint).map(|(t, c)| (*t, c, true)).collect();
+                let front = Front::All(&beside, front[1].iter().copied().zip(&paint).collect(), 0.05);
                 let box_ = bounds(&whole);
                 let own: Option<&dyn Fn(Vec3) -> bool> = Some(&all);
-                look(&whole, &paint, &list, &|_, _| true, own, &all, box_, a, 100.0, List::Things, true, Some(front)).0
+                look(
+                    &whole,
+                    &paint,
+                    &list,
+                    &|_, _| true,
+                    own,
+                    &all,
+                    box_,
+                    a,
+                    100.0,
+                    List::Things,
+                    true,
+                    Some(front),
+                    WIDEST,
+                )
+                .0
             };
             (0..3).map(one).max_by(|a, b| a.score.total_cmp(&b.score)).unwrap()
         };
