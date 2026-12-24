@@ -1,5 +1,10 @@
-//! models <zone file> <out.json> [--break <one in so many>] [--shots <of each list>]: every thing of a zone, scored,
-//! worst first, and whether the zone may go out like that. `--break` leaves out clusters, to see that it's noticed.
+//! models <zone file> <out.json> [--shots <of each list>] [--cleared <so many>] [--break <one in so many>] [--all]
+//!     [--check <so many>]
+//!
+//! Every thing of a zone, scored, worst first, and whether the zone may go out like that. `--shots` and `--cleared`
+//! make pictures: of the worst, and of what was red only at the first look. `--break` leaves out clusters, to see that
+//! it's noticed. `--all` gives everything the fine second look, to see that nothing is missed without it, and
+//! `--check` gives it to so many that are well at the first look.
 fn main() {
     let a: Vec<String> = std::env::args().skip(1).collect();
     let file = std::fs::read(&a[0]).expect("the zone file");
@@ -10,9 +15,12 @@ fn main() {
     if let Some(i) = a.iter().position(|v| v == "--break") {
         zone.break_one_in = a[i + 1].parse().expect("a number");
     }
+    zone.all = a.iter().any(|v| v == "--all");
     let start = std::time::Instant::now();
-    let shots = a.iter().position(|v| v == "--shots").map_or(0, |i| a[i + 1].parse().expect("a number"));
-    let (rows, shots) = cook::sheet::sheet(&zone, shots);
+    let number =
+        |name: &str| a.iter().position(|v| v == name).map_or(0, |i| a[i + 1].parse::<usize>().expect("a number"));
+    zone.check = number("--check");
+    let (rows, shots, checked) = cook::sheet::sheet(&zone, number("--shots"), number("--cleared"));
     for s in shots {
         // Upside up, the source on the left.
         let mut out = format!("P6 {} {} 255\n", s.size[0] * 2 + 4, s.size[1]).into_bytes();
@@ -21,7 +29,11 @@ fn main() {
             out.extend([255; 12]);
             out.extend(s.drawn[line].as_flattened());
         }
-        std::fs::write(format!("{}.{:05}.ppm", a[1], s.row), out).unwrap();
+        let name = match s.cleared {
+            Some(look) => format!("{}-cleared.{:05}-{look}.ppm", a[1], s.row),
+            None => format!("{}.{:05}.ppm", a[1], s.row),
+        };
+        std::fs::write(name, out).unwrap();
     }
     std::fs::write(&a[1], serde_json::to_vec(&rows).unwrap()).unwrap();
     use cook::sheet::{List, RED};
@@ -54,6 +66,9 @@ fn main() {
                 w.tier
             );
         }
+    }
+    if checked[0] > 0 {
+        println!("CHECKED {} that were well at the first look: {} red after all", checked[0], checked[1]);
     }
     let (good, red) = cook::sheet::verdict(&rows);
     println!("{}: {} red things and crowns", if good { "GOOD" } else { "NOT GOOD" }, red.len());
