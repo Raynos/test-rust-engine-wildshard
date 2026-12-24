@@ -207,6 +207,11 @@ for at most 10 s. When the line has nothing else to do, the other kinds open too
 those comes only the coarse look, unless the whole world fits on the disk. Without a `.kinds` file that belongs to the world file and to this code, all kinds open
 at the start, and the console says so.
 
+**Who lives there.** `cargo run --release -p bots --bin ways -- --data <folder>` writes `name.ways` beside
+`name.kinds`, about 3 minutes and 260 KB for ten zones: the ways that the inhabitants of a page without a server
+walk by. It comes last, after `tables` and once the zone files and `name.winds`, `name.water` and `name.carries` are
+final: ways count for exactly one zone file. `tools/pages/prepare.ts` packs it and names the zones that have none.
+
 Up to four workers load the zones side by side, each its own. The first one also does this for all:
 
 - It fetches the pieces (`order.rs`, `fetcher.rs`). First comes what one has to see to fly: whatever
