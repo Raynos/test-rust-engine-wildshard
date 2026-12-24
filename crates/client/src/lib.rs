@@ -60,6 +60,7 @@ pub use touch::mover;
 mod alloc;
 #[cfg(target_arch = "wasm32")]
 mod carries;
+#[cfg(target_arch = "wasm32")]
 mod company;
 #[cfg(target_arch = "wasm32")]
 mod draw;
