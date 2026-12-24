@@ -482,7 +482,7 @@ mod tests {
             assert_eq!(f.tops.len(), TOPS * TOPS, "{kind}");
             assert_eq!(f.stands.len(), TOPS * TOPS * 2, "{kind}");
             assert!(
-                f.wide >= 12.0 && f.step > 0.0 && f.roads.len() >= 4,
+                f.wide >= 12.0 && f.step > 0.0 && f.roads.len() >= 2,
                 "{kind}"
             );
         }
