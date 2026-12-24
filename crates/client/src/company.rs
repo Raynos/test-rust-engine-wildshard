@@ -85,16 +85,25 @@ impl Company {
         self.seated = seated;
     }
 
-    /// The next step towards having a kind's painters. Returns what went wrong, once.
+    /// The next step towards having a kind's painters. Returns what went wrong or is missing, once.
     fn make(&mut self, r: &mut Renderer) -> Option<String> {
         if let Some((k, inbox)) = &self.comes {
             let (k, news) = (*k, inbox.borrow_mut().take());
             let news = news?;
             self.comes = None;
             match news {
-                Ok(painter) if k < SEATS => r.crowds[k] = Some(painter),
-                // Unless nobody rides one any more.
-                Ok(painter) => r.herds[k - SEATS] = Stable::has(r, k - SEATS).then_some(painter),
+                Ok(painter) => {
+                    let heavy = painter.heavy();
+                    if k < SEATS {
+                        r.crowds[k] = Some(painter);
+                    } else {
+                        // Unless nobody rides one any more.
+                        r.herds[k - SEATS] = Stable::has(r, k - SEATS).then_some(painter);
+                    }
+                    if heavy.is_some() {
+                        return heavy;
+                    }
+                }
                 Err(why) => {
                     if k < SEATS {
                         self.failed[k] = true;

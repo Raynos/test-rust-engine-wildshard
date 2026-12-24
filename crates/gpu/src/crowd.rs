@@ -639,6 +639,10 @@ mod card {
             let at = first * hero.bones.len();
             pools.write(&self.moments, at as u32, &some);
         }
+        /// What to say if it lacks light levels for those far away.
+        pub fn heavy(&self) -> Option<String> {
+            self.kind.hero.lacks_levels(1 + LEVELS)
+        }
         /// None until all moments are on the card.
         pub fn library(&self) -> Option<&Library> {
             self.filling.whole().then_some(&self.filling.library)

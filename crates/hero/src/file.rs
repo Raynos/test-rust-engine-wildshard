@@ -441,6 +441,22 @@ impl Hero {
         let own = || self.levels.iter().filter(|l| l.board == board);
         own().nth(n).or_else(|| own().next_back())
     }
+    /// What to say if the body, or the board that it has, comes in fewer levels than somebody wants. A heavier one
+    /// is then drawn instead (`nth_level`), which nobody would see but by the time it takes.
+    pub fn lacks_levels(&self, wanted: usize) -> Option<String> {
+        let has = |board| self.levels.iter().filter(|l| l.board == board).count();
+        let few = |(what, n): (&str, usize)| {
+            (n > 0 && n < wanted).then(|| format!("{what} has {n} of {wanted} levels"))
+        };
+        let all: Vec<_> = [("body", has(false)), ("board", has(true))]
+            .into_iter()
+            .filter_map(few)
+            .collect();
+        (!all.is_empty()).then(|| {
+            let (name, what) = (&self.name, all.join(", "));
+            format!("{name} is heavier from afar than it should be: {what}")
+        })
+    }
     pub fn joint(&self, joint: Joint) -> Option<usize> {
         self.joints[joint as usize].map(|b| b as usize)
     }
