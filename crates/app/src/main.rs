@@ -17,6 +17,7 @@ mod music;
 mod people;
 mod play;
 mod saved;
+mod screen;
 mod window;
 
 use std::path::PathBuf;
@@ -31,6 +32,7 @@ pub struct Asked {
     saved: Option<PathBuf>,
     play: Option<Vec<play::Step>>,
     hidden: bool,
+    ghost: bool,
     people: Option<u16>,
     /// None: as it is remembered.
     volume: Option<f32>,
@@ -50,7 +52,7 @@ fn asked() -> Result<Asked, String> {
     let mut all = std::env::args().skip(1);
     let (mut data, mut store, mut play) = (None, None, None);
     let (mut query, mut size, mut hidden) = ("world=world".to_string(), [1280, 800], false);
-    let (mut people, mut volume, mut saved) = (None, None, None);
+    let (mut people, mut volume, mut saved, mut ghost) = (None, None, None, false);
     while let Some(name) = all.next() {
         let mut value = || all.next().ok_or(format!("{name} needs a value"));
         match &name[..] {
@@ -68,6 +70,7 @@ fn asked() -> Result<Asked, String> {
             }
             "--play" => play = Some(play::steps(&value()?)?),
             "--hidden" => hidden = true,
+            "--ghost" => ghost = true,
             "--people" => {
                 let v = value()?;
                 people = Some(v.parse::<u16>().map_err(|_| format!("{v} is no port"))?);
@@ -89,7 +92,7 @@ fn asked() -> Result<Asked, String> {
         return Err(format!("{} is no folder", data.display()));
     }
     // Tests neither see what a player keeps, nor write over it, nor meet anybody by chance.
-    let is_test = hidden || play.is_some();
+    let is_test = hidden || ghost || play.is_some();
     let saved = match saved {
         Some(s) if s.as_os_str() == "none" => None,
         Some(s) => Some(s),
@@ -105,6 +108,7 @@ fn asked() -> Result<Asked, String> {
         size,
         play,
         hidden,
+        ghost,
         people,
         volume,
     })
@@ -116,7 +120,7 @@ fn main() {
         if let Some(port) = a.people {
             people::use_port(port);
         }
-        match (&a.play, a.hidden) {
+        match (&a.play, a.hidden || a.ghost) {
             (Some(steps), false) => play::unseen(&a, steps),
             _ => window::open(a),
         }

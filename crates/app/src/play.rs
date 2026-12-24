@@ -38,6 +38,8 @@ pub enum Step {
     Size(f64),
     /// `say`: a line of numbers
     Say,
+    /// `shown`: what the screen showed since the last time. Only with a window that is on it.
+    Shown,
 }
 
 pub fn steps(all: &str) -> Result<Vec<Step>, String> {
@@ -65,6 +67,7 @@ fn step(s: &str) -> Option<Step> {
         "still" => Step::Still,
         "size" => Step::Size(with.parse().ok()?),
         "say" => Step::Say,
+        "shown" => Step::Shown,
         _ => return None,
     })
 }
@@ -191,6 +194,7 @@ impl Player {
                 Step::Shot(to) => self.waits = Waits::Shot(to, canvas.shoot()),
                 Step::Hero => println!("on foot now: {}", engine.next_hero()),
                 Step::Say => self.say(engine),
+                Step::Shown => println!("{}", crate::screen::report()),
             }
         }
     }

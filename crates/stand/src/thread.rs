@@ -70,6 +70,12 @@ impl Inbox {
         self.mail.lock().unwrap().push_back(m);
         self.wake();
     }
+    /// Has the thread look again whether there is something to do.
+    pub fn nudge(&self) {
+        // The lock is the one that the waiting thread sleeps on.
+        drop(self.mail.lock().unwrap());
+        self.wake();
+    }
     fn wake(&self) {
         self.bell.notify_one();
         if let Some(ring) = self.ring.get() {
@@ -78,8 +84,7 @@ impl Inbox {
     }
     fn end(&self) {
         self.is_over.store(true, Ordering::Relaxed);
-        drop(self.mail.lock().unwrap());
-        self.wake();
+        self.nudge();
     }
 }
 
@@ -90,9 +95,7 @@ struct Task {
 impl Wake for Task {
     fn wake(self: Arc<Self>) {
         self.inbox.ready.lock().unwrap().push_back(self.id);
-        // The lock is the one that the waiting thread sleeps on.
-        drop(self.inbox.mail.lock().unwrap());
-        self.inbox.wake();
+        self.inbox.nudge();
     }
 }
 
@@ -116,6 +119,9 @@ struct Home {
     ports: RefCell<HashMap<u64, JsValue>>,
     frame: RefCell<Option<Function>>,
     frame_at: Cell<Option<Instant>>,
+    /// The number of the screen's beat that had its picture, and the time that one was given.
+    beat: Cell<u64>,
+    told: Cell<f64>,
     canvas: RefCell<Option<Arc<Canvas>>>,
 }
 
@@ -226,13 +232,27 @@ fn round() -> bool {
     did
 }
 
+/// A screen that says nothing for so long shows nothing. Then pictures come by our own clock.
+const SILENCE: Duration = Duration::from_millis(100);
+
+/// When the next picture is to be drawn. None: nobody wants one.
+fn picture_at() -> Option<Instant> {
+    HOME.with(|h| {
+        h.frame.borrow().as_ref()?;
+        let now = Instant::now();
+        let own = h.frame_at.get().unwrap_or(now);
+        let canvas = h.canvas.borrow();
+        Some(match canvas.as_ref().and_then(|c| c.last_beat()) {
+            Some((n, _)) if n != h.beat.get() => now,
+            Some((_, at)) => own.max(at + SILENCE),
+            None => own,
+        })
+    })
+}
+
 /// Has the next picture drawn if it is time for one.
 fn picture() -> bool {
-    let is_due = HOME.with(|h| {
-        let waits = h.frame.borrow().is_some();
-        waits && h.frame_at.get().is_none_or(|at| at <= Instant::now())
-    });
-    if !is_due {
+    if picture_at().is_none_or(|at| at > Instant::now()) {
         return false;
     }
     let canvas = HOME.with(|h| h.canvas.borrow().clone());
@@ -241,10 +261,26 @@ fn picture() -> bool {
         && !c.begin()
     {
         // Nobody can see it.
-        let at = began + Duration::from_millis(100);
-        HOME.with(|h| h.frame_at.set(Some(at)));
+        HOME.with(|h| {
+            h.frame_at.set(Some(began + SILENCE));
+            if let Some((n, _)) = canvas.as_ref().and_then(|c| c.last_beat()) {
+                h.beat.set(n);
+            }
+        });
         return true;
     }
+    // It may have waited there for the card, so only now is it known for which beat this one is.
+    let beat = canvas.as_ref().and_then(|c| c.last_beat());
+    let is_new = |n: u64| HOME.with(|h| h.beat.replace(n)) != n;
+    let time = match beat {
+        // The beats are even, and so is how the world moves from one picture to the next.
+        Some((n, at)) if is_new(n) => at.saturating_duration_since(START.0).as_secs_f64() * 1000.0,
+        _ => now_ms(),
+    };
+    let time = HOME.with(|h| {
+        h.told.set(time.max(h.told.get()));
+        h.told.get()
+    });
     let period = canvas.as_ref().map_or(crate::card::PERIOD, |c| c.period());
     let f = HOME.with(|h| {
         let due = h.frame_at.get().unwrap_or(began);
@@ -254,7 +290,7 @@ fn picture() -> bool {
         h.frame.take()
     });
     if let Some(f) = f {
-        let _ = f.call1(&JsValue::UNDEFINED, &now_ms().into());
+        let _ = f.call1(&JsValue::UNDEFINED, &time.into());
     }
     if let Some(c) = &canvas {
         c.present();
@@ -266,10 +302,8 @@ fn picture() -> bool {
 fn next_due() -> Option<Instant> {
     HOME.with(|h| {
         let timer = h.timers.borrow().first_key_value().map(|t| t.0.0);
-        let waits = h.frame.borrow().is_some();
-        let frame = h.frame_at.get().filter(|_| waits);
         let card = crate::card::next_look();
-        [timer, frame, card].into_iter().flatten().min()
+        [timer, picture_at(), card].into_iter().flatten().min()
     })
 }
 
@@ -295,6 +329,8 @@ pub fn live(is_done: impl Fn() -> bool) {
         let mail = inbox.mail.lock().unwrap();
         let is_idle = mail.is_empty()
             && inbox.ready.lock().unwrap().is_empty()
+            // A beat that came just now has rung already.
+            && picture_at().is_none_or(|at| at > Instant::now())
             && !inbox.is_over.load(Ordering::Relaxed);
         if !is_idle {
             continue;
@@ -816,7 +852,24 @@ pub(crate) fn call_after(f: &Function, ms: i32) {
 
 /// This thread draws on this canvas: its pictures come when the canvas can take one.
 pub(crate) fn draws_on(c: Arc<Canvas>) {
+    c.drawn_by(inbox());
     HOME.with(|h| h.canvas.replace(Some(c)));
+}
+
+/// Tells the system that a person sees at once if this thread comes late: it goes before others, on the
+/// fast cores.
+pub fn hurry() {
+    #[cfg(target_os = "macos")]
+    {
+        unsafe extern "C" {
+            fn pthread_set_qos_class_self_np(class: u32, less: i32) -> i32;
+        }
+        /// `QOS_CLASS_USER_INTERACTIVE` of <sys/qos.h>.
+        const FIRST: u32 = 0x21;
+        // SAFETY: it only takes numbers, and changes nothing but this thread.
+        let refused = unsafe { pthread_set_qos_class_self_np(FIRST, 0) };
+        debug_assert_eq!(refused, 0);
+    }
 }
 
 pub struct WorkerLocation;
@@ -828,5 +881,73 @@ impl WorkerLocation {
     pub fn hostname(&self) -> String {
         let asks = script("./live.js").is_some();
         if asks { "localhost" } else { "" }.into()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Asks for a picture, and says when it was drawn for, if it was.
+    fn drawn() -> Option<f64> {
+        let time = Rc::new(Cell::new(None));
+        let to = time.clone();
+        let f = JsValue::call(move |_, with| {
+            to.set(with.first().and_then(JsValue::as_f64));
+            Ok(JsValue::UNDEFINED)
+        });
+        HOME.with(|h| h.frame.replace(Some(f)));
+        while round() {}
+        time.get()
+    }
+
+    #[test]
+    fn pictures_come_with_the_beats_of_the_screen() {
+        let canvas = Canvas::new(None, [16, 16], Duration::from_millis(1));
+        draws_on(canvas.clone());
+        assert!(drawn().is_some(), "without a screen by our own clock");
+        std::thread::sleep(Duration::from_millis(5));
+        let first = Instant::now();
+        canvas.beat(first);
+        let one = drawn().expect("a beat");
+        assert!(drawn().is_none(), "no second one for the same beat");
+        // Drawn late, but for the time of the beat.
+        let long = Duration::from_millis(8);
+        std::thread::sleep(long * 2);
+        canvas.beat(first + long);
+        let two = drawn().expect("the next beat");
+        assert!((two - one - 8.0).abs() < 1e-6, "{one} {two}");
+        // Two beats while one picture was drawn are one picture.
+        canvas.beat(first + long * 2);
+        canvas.beat(first + long * 3);
+        let three = drawn().expect("the last of both");
+        assert!((three - two - 16.0).abs() < 1e-6, "{two} {three}");
+        assert!(drawn().is_none());
+        // The screen went off.
+        std::thread::sleep(SILENCE + long * 3);
+        assert!(drawn().expect("by our own clock again") > three);
+    }
+
+    #[test]
+    fn a_beat_wakes_the_thread_that_draws() {
+        let canvas = Canvas::new(None, [16, 16], Duration::from_secs(9));
+        draws_on(canvas.clone());
+        canvas.beat(Instant::now());
+        assert!(drawn().is_some());
+        let is_drawn = Rc::new(Cell::new(false));
+        let done = is_drawn.clone();
+        let f = JsValue::call(move |_, _| {
+            done.set(true);
+            Ok(JsValue::UNDEFINED)
+        });
+        HOME.with(|h| h.frame.replace(Some(f)));
+        let began = Instant::now();
+        let screen = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(20));
+            canvas.beat(Instant::now());
+        });
+        live(|| is_drawn.get());
+        assert!(began.elapsed() < SILENCE);
+        screen.join().unwrap();
     }
 }

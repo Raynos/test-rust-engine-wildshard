@@ -42,7 +42,10 @@ pub fn spawn_worker(
 
 async fn play(data: JsValue) {
     match get(&data, "role").as_string().as_deref() {
-        Some("draw") => crate::draw::start(data).await,
+        Some("draw") => {
+            stand::hurry();
+            crate::draw::start(data).await
+        }
         Some("zone") => crate::loader::start(&data).await,
         Some("shaders") => crate::source::start(&data),
         _ => {}

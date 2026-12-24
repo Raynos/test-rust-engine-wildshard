@@ -15,7 +15,7 @@ use crate::bytes::{ArrayBuffer, Uint8Array, View, buffer_of};
 use crate::files::Blob;
 use crate::paper::Paper;
 use crate::promise::{Promise, Teller};
-use crate::thread::{Mail, inbox};
+use crate::thread::{Inbox, Mail, inbox};
 use crate::value::{Array, Function, JsCast, JsValue, Object, sort};
 
 mod writes;
@@ -1560,6 +1560,10 @@ pub struct Canvas {
     /// Black goes over every picture.
     is_dark: AtomicBool,
     state: Mutex<Showing>,
+    /// How often the screen has said that it shows the next picture, and when it did last.
+    beat: Mutex<(u64, Option<Instant>)>,
+    /// The thread that draws here.
+    drawer: OnceLock<Arc<Inbox>>,
 }
 
 #[derive(Default)]
@@ -1602,6 +1606,8 @@ impl Canvas {
             period: AtomicU64::new(period.as_nanos() as u64),
             is_dark: AtomicBool::new(false),
             state: Mutex::default(),
+            beat: Mutex::default(),
+            drawer: OnceLock::new(),
         })
     }
     /// As a value that a worker can be given.
@@ -1610,6 +1616,22 @@ impl Canvas {
     }
     pub fn set_period(&self, p: Duration) {
         self.period.store(p.as_nanos() as u64, Ordering::Relaxed);
+    }
+    /// The screen shows a new picture from this moment on, so the one after it can be drawn. While it goes
+    /// on saying that, pictures come in its time and not every `period`.
+    pub fn beat(&self, at: Instant) {
+        let beat = &mut *self.beat.lock().unwrap();
+        *beat = (beat.0 + 1, Some(at));
+        if let Some(d) = self.drawer.get() {
+            d.nudge();
+        }
+    }
+    pub(crate) fn last_beat(&self) -> Option<(u64, Instant)> {
+        let (n, at) = *self.beat.lock().unwrap();
+        Some((n, at?))
+    }
+    pub(crate) fn drawn_by(&self, inbox: Arc<Inbox>) {
+        let _ = self.drawer.set(inbox);
     }
     /// From the next picture on nothing but black is seen, or again what is drawn.
     pub fn set_dark(&self, on: bool) {
