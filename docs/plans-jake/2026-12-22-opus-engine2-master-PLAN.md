@@ -817,6 +817,24 @@ Nothing is open. All settled on 2026-12-22:
 
 Newest first. Each line says what the plan said, what happened, and what replaced it.
 
+- **2026-12-24, release 39 online (14:27), engine `81cb582c`: what stands behind you is there when you turn round.**
+  On a computer, shapes that were let go behind the camera now come back when one looks that way again: in eight zones
+  41 of 160 looks round had gaps before, none now. Phones and computers with little memory don't have it yet, because
+  there it takes distance from other things. After a jump on the map the right sky comes soon, also where it was plain for
+  up to 2.7 s. The people played by the computer ride lifts and no longer wait there for long. The list of the world
+  takes 7 MB of memory instead of 36. Whoever got a coarser picture after a lost graphics card gets one fresh try at
+  full quality. If a file of a zone is missing online, the page names the zone, goes on, and sends one report with the
+  file's name. The ten zone files are those of the release before.
+  **Proof.** 939 tests without the card on `81cb582c`, 42 on the card, 548 again after main was joined. 600 random walks
+  in each zone, beside 38: 7 end inside something (38: 6), none is stuck for good (38: 1, in Driftwood; the 4 and 3
+  counted in Sky Reach fell off right at the start and hung in the air), 94 put back out of a hole (75; 9 of these 19
+  more in the Village, being looked at). `early.ts` in both engines, with marks that change all the time: no whole
+  file. Three lost cards in a row, and a zone's file that is gone, the latter with 20 inhabitants after 23 to 25 s.
+  Played for four minutes: no gap, no message, no error.
+  **Known faults.** Turning slowly in Signal Dunes costs 0.8 ms more on the mean, 0.3 at the 99th percentile. In
+  Brasscap's Long Drop one sees only the cage's roof (the other half comes with the recook), and its Powder Hoist leaves
+  without whoever stands in the middle. Who mounts the boar sees a second one until they look away. One hitch of
+  233 ms after a fast flight.
 - **2026-12-24, release 38.1 online (13:19), engine `c6ba4d2b`: zones load to their end.** Twenty minutes after 38 went
   up, a visit to the public page found that it gave up Pine Hollow and Signal Dunes after a minute and said that a new
   version of the world was there. There was none. GitHub Pages keeps each file on several servers, each with a time and

@@ -86,11 +86,11 @@ was a first one. Four times in one night a yes came from too few looks.
       In release 38, played once: on at the bottom, up and down, off while it
       still rises. Who waits until it stands at the top can't get off.
 - [ ] **Nobody gets stuck.** Proof: 600 random walks in each zone end free, and
-      no open passage is closed. Release 38, on the files online, all ten zones:
-      6 of 6,000 end inside something and 4 stay stuck for good (3 in Sky
-      Reach, 1 in Driftwood), the same ones as with 37. In Sky Reach 478 of
-      600 run off the islands, also as with 37: there is no floor below. No
-      passage is closed (`3ba5dcb9`).
+      no open passage is closed. Release 39, on the files online, all ten zones:
+      7 of 6,000 end inside something (38: 6), none stays stuck for good (38:
+      1, in Driftwood). The ones counted in Sky Reach before had fallen off at
+      the start. There 478 of 600 run off the islands: there is no floor
+      below. No passage is closed (`3ba5dcb9`).
 - [ ] **The pond in Mossgate** ends at its bank. Proof: no water over open
       ground in any zone, and pictures from below. Mossgate's pond and
       Cratefall's lake are right in release 37. Nalati's brook and Mossgate's
@@ -120,8 +120,10 @@ was a first one. Four times in one night a yes came from too few looks.
       seen in two real tabs. The inhabitants wave.
 - [ ] **20 bots walk around with you.** Proof: one hour, none stuck for more
       than 10 seconds, at most half a core together. In the page since release
-      38, without a server: 20 of them, 6 on a phone. The hour isn't proven, and
-      they stand for long at Mossgate's lift and Sky Reach's ferry.
+      38, without a server: 20 of them, 6 on a phone. The first hour, on a test
+      server on this Mac: 14 % of a core and 123 MB, 16.6 of 20 moving; but 8
+      got stuck for 10 s and were taken away, and 128 stood longer than 10 s,
+      most of them waiting for a way. The cure is being tested.
 - [ ] **Online for everyone.** Proof: two people on two networks meet on the
       public page. Needs Jake's yes for the server.
 
