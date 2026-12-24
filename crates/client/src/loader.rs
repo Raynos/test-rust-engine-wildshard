@@ -2136,26 +2136,28 @@ pub async fn start(data: &JsValue) {
         if let Some((room, near)) = near_in(&e.data()) {
             return loader.closing.borrow_mut().look_from(room, near);
         }
-        match (eye_in(&e.data()), &fetcher) {
-            (Some((eye, speed, flies, shown)), Some(fetcher)) => {
+        // Each message is known by its own form. Zones that are opened without a world have no fetcher, and
+        // what is said to one means nothing there: it must never be taken for a question.
+        if let Some((eye, speed, flies, shown)) = eye_in(&e.data()) {
+            if let Some(fetcher) = &fetcher {
                 fetcher.look_from(eye, speed, flies, &shown);
             }
-            (None, Some(fetcher)) if !Array::is_array(&e.data()) => {
-                let said = |name| get(&e.data(), name);
-                if !said("stuck").is_undefined() {
-                    return loader.steps.tell("stuck", said("stuck"));
-                }
-                let share = said("share").as_f64().unwrap_or(0.0) as usize;
-                let open = said("open").unchecked_into::<Uint32Array>().to_vec();
-                fetcher.replaced(share, said("line").unchecked_into(), &open);
-            }
-            _ => {
-                let ask: Array = e.data().unchecked_into();
-                match ask.length() {
-                    2 => loader.forget(question(&ask)),
-                    _ => loader.hear_ask(&ask),
-                }
-            }
+            return;
+        }
+        if let Some(ask) = e.data().dyn_ref::<Array>() {
+            return match ask.length() {
+                2 => loader.forget(question(ask)),
+                _ => loader.hear_ask(ask),
+            };
+        }
+        let said = |name| get(&e.data(), name);
+        if !said("stuck").is_undefined() {
+            return loader.steps.tell("stuck", said("stuck"));
+        }
+        if let Some(fetcher) = &fetcher {
+            let share = said("share").as_f64().unwrap_or(0.0) as usize;
+            let open = said("open").unchecked_into::<Uint32Array>().to_vec();
+            fetcher.replaced(share, said("line").unchecked_into(), &open);
         }
     });
     scope.set_onmessage(Some(on_message.as_ref().unchecked_ref()));
