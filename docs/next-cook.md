@@ -87,7 +87,7 @@ Who: **zones** (sources and picture blocks), **cook** (cook and file form), **gr
 | 20b | No second sheet over the race | Mossgate | zones | being rewritten |
 | 20c | No grass in points up the rock | Mossgate | zones | branch 13493f9 |
 | 20e | The river's ripples in bends | Brasscap | zones | branch e51b51e |
-| 20f | The river's ripples at joints | Pine Hollow | zones | being rewritten |
+| 20f | The river's ripples at joints | Pine Hollow | zones | c5cddfa |
 | 20d | The mill wheel doesn't turn | Mossgate | zones | none, stays out |
 
 ## Proof, and what it costs
@@ -130,7 +130,7 @@ and not measured.
 | 20b | No gap from pond to race; pair | no | 0 |
 | 20c | Green on steep rock; pairs of 3 walls | numbers yes | 0 |
 | 20e | Same pattern after 1 hour; pair | numbers yes | 0 |
-| 20f | The same; at most 0.1 ms on the card | no | 0 |
+| 20f | The same; costs less at the pond | card yes, pack no | 0 |
 | 20d | Not a fault: it stands in the room too | out | 0 |
 
 11 blocks everything else: the writer rightly refuses Driftwood's file as it is, and all
@@ -534,9 +534,14 @@ have the fault: Mossgate, Brasscap and Pine Hollow. The other seven don't.
   enough:** there two patterns took turns, 4 s each, on marked triangles. The cook joins
   triangles without looking at such marks. In the cooked file 4,040 m2 of the river, a
   quarter, ran different ways at their corners without the mark. **Second cure:** two
-  patterns take turns on the whole river. It costs the card more on all of the river that
-  is near. **The limit:** 0.1 ms in the slowest corner. If it costs more, or isn't
-  measured by the freeze, the river stays as it is in 37. Not built yet.
+  patterns take turns on the whole river. As first written that cost 4.5 ms at the pond.
+  **Now c5cddfa:** the slope is worked out instead of felt for by three samples, and both
+  patterns together read the noise 18 times, where one read it 27 times. On the card in
+  37's page, the shader swapped while it loads, 3456x1964, four runs each in turns: at the
+  pond the quickest tenth of the frames took 10.6 to 10.9 ms new, 10.9 to 11.1 old. From
+  the slowest corner no river can be seen; there both lie between 9.4 and 15 ms with the
+  Mac busy, so 0.1 ms can't be told from noise there. After 90 s the old pond has folds,
+  the new one none. One pond in one zone looked at. Its pack isn't built yet.
 - **Why no picture showed it:** still pictures always stand at second 100. a25825e (branch
   `clock`) lets the test page set another second, so a pair at 10 s and at 10 min needs no
   waiting. It changes the page, so it waits for a word from the lead.
