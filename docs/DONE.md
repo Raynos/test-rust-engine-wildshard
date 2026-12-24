@@ -31,11 +31,11 @@ was a first one. Four times in one night a yes came from too few looks.
 ## Size and loading
 
 - [ ] **All ten zones under 240 MB.** Proof: the sum of the files online. Now
-      419 MB. About 380 is possible without any change of the picture. The rest
+      388 MB. About 360 is possible without any change of the picture. The rest
       changes the zones, so Jake sees each pair of pictures first.
 - [ ] **"Fly early" within 6 seconds** at 50 Mbit/s, in Chrome and in Safari's
-      engine at phone size. Proof: the first-visit timeline, quiet. Now 11.7
-      and 12.7 seconds.
+      engine at phone size. Proof: the first-visit timeline, quiet. Now 8.7
+      and 6.8 seconds, three visits each on a busy Mac.
 - [ ] **Everything in view sharp within 25 seconds** on the same visits. Now
       23.0 and 26.5 seconds.
 - [ ] **Private windows in Safari.** Proof: 10 minutes of flight, no piece
@@ -59,7 +59,7 @@ was a first one. Four times in one night a yes came from too few looks.
 ## On foot
 
 - [ ] **All 28 ladders, up and down,** on and off at both ends, for the spirit
-      and every hero. Proof: one table from the cloud test, no gap in it: each
+      and every hero. Proof: one table from the ladder test, no gap in it: each
       taken at its left edge, right edge and middle, standing and running, and
       a film from the page. Since release 37 all but one work from the middle.
       From an edge many stop just under the top.
@@ -127,7 +127,7 @@ was a first one. Four times in one night a yes came from too few looks.
 ## The end
 
 - [ ] **No unknown error report** for 48 hours after the last release.
-- [ ] **All tests green** in the cloud on the last commit, and the README says
+- [ ] **All tests green** on this Mac on the last commit, and the README says
       how to build a zone. Proof: somebody new follows it once.
 
 ## Online, but not proven

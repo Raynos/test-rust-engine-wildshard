@@ -817,6 +817,23 @@ Nothing is open. All settled on 2026-12-22:
 
 Newest first. Each line says what the plan said, what happened, and what replaced it.
 
+- **2026-12-24, the morning release online.** The real horizon stands from the start: no coarse islands and no grey
+  wedges. Three first visits a side, old and new in turns, 50 Mbit/s, medians: first picture 8.1 to 1.5 s in Chrome
+  and 8.1 to 1.6 s in Safari's engine at phone size, "Fly early" 12.8 to 8.7 and 13.4 to 6.8 s, 77 to 50 and 80 to
+  37 MB until then. Private windows keep what they loaded. The zones are 388 instead of 415 MB, by the small form
+  alone. The Village's cart, haystacks and beehives are solid. The new Signal Dunes stayed behind: its check for
+  places one can't leave wasn't finished in time, so 37's is online, and the new one comes with the recook.
+  Known faults, all in 37 too: one can get stuck between steep rocks in Driftwood, Pine Hollow and Sky Reach; a train
+  in Brasscap can push somebody through the track (268 of 4,000 tries; the cure for 38 leaves 3); the climber stops
+  at the top of one ladder in Cratefall and at one edge of a ladder in Nalati; Brasscap's Powder Hoist can leave one
+  behind; water gets folds after long play; thin things have gaps from far away; the board sticks to slopes.
+- **2026-12-24, no cloud.** Cloud runs took old commits, piled up and lost their results with a change of login. All
+  tests run on one Mac now, three heavy jobs at most, in one line.
+- **2026-12-24, a check of all ways before every upload.** Old and new zone file are compared every half metre. Where
+  they differ, a walker tries every step in both, and every narrow way there and back. With 600 random walks and a play
+  test by hand it is the last gate.
+- **2026-12-24, numbers only in turns.** A time for the start is written down only when old and new took turns at least
+  three times in the same run. Otherwise the tool prints no number.
 - **2026-12-24, release 37 online (01:31).** Ladders work up and down if you take them in the middle, Cratefall's course lift no longer loses you, and Mossgate's pond ends at its bank, and so does the lake in Cratefall. 415 MB for ten zones.
   Not in it: private windows in Safari, a faster "Fly early". Known faults: Brasscap's Powder Hoist leaves you behind if you stand in its middle (as in 36); ladders are right only if taken in the middle: from an edge 8 of 10 in Cratefall and 10 of 12 in Brasscap have starts that stop 2 cm under the top, and two climbs on Nalati's crag stop 1 to 2.5 m up; Nalati's brook still stands over its slope and Mossgate's mill
   wheel has water in the air (both cured in tonight's recook); after a very long fall one may hang in the air in parts of Driftwood and Sky Reach (F frees you); on Brasscap's trains the board slides off the tender, the flatcar and the coach.
