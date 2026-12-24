@@ -637,3 +637,55 @@ fn what_no_mover_fits_stays_away_and_odd_lists_say_so() {
         .collect();
     assert_eq!(names, ["a", "b"]);
 }
+
+#[test]
+fn a_lift_takes_its_rider_down_past_a_strut_that_it_passes_through_itself() {
+    // Brasscap's Powder Hoist has one 0.4 m under its top stop, below its middle.
+    let keys = way(Vec3::new(0., 12.2, 0.), Vec3::new(0., 0.2, 0.));
+    let mut world = floor(0.0);
+    world.extend(block(Vec3::new(-0.1, 9.0, -1.0), Vec3::new(0.1, 11.8, 1.0)));
+    // And a landing beside it, which holds whoever stands on it with half a foot.
+    world.extend(block(
+        Vec3::new(2.05, 11.9, -3.0),
+        Vec3::new(6.0, 12.2, 3.0),
+    ));
+    for (x, z) in [
+        (0.0, 0.0),
+        (0.3, 0.0),
+        (-0.25, 0.9),
+        (0.0, 1.2),
+        (1.2, 0.0),
+        (-1.5, -1.5),
+    ] {
+        let mut t = zone(&world, mover(&keys), &keys, false);
+        let mut w = on(Vec3::new(x, 12.3, z));
+        let mut now = 0.0f64;
+        while now < 40.0 {
+            now += DT as f64;
+            t.set_time(now);
+            w.go(&t, &HERE, Wish::default(), DT);
+            let deck = place(&keys, now);
+            // On the way up its head may give way to the strut, once.
+            let by = w.feet() - deck;
+            assert!(
+                now < 0.5 || w.rides_along() && by.y.abs() < 0.1 && by.x.abs() < 1.9,
+                "from {x} {z} at {now}, deck {deck}: {w:?}"
+            );
+        }
+        assert!(w.counts.rescued + w.counts.freed == 0, "{w:?}");
+    }
+    // Half over the landing: never pulled through it.
+    let still = land(&world, false);
+    let mut t = zone(&world, mover(&keys), &keys, false);
+    let mut w = on(Vec3::new(1.95, 12.3, 2.5));
+    let mut now = 0.0f64;
+    while now < 9.0 {
+        now += DT as f64;
+        t.set_time(now);
+        w.go(&t, &HERE, Wish::default(), DT);
+        let body = Body::capsule(0.29, TALL);
+        let deep = still.out_of(&HERE, &body, w.feet() + Vec3::Y * TALL * 0.5);
+        let deep = deep.length();
+        assert!(deep < 0.02, "{deep} at {now}: {w:?}");
+    }
+}

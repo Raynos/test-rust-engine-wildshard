@@ -40,6 +40,10 @@ const SQUEEZES: u8 = 6;
 const SEES_AHEAD: f32 = 0.8;
 const ASIDE: [f32; 5] = [0.15, 0.3, 0.45, 0.6, 0.8];
 const GIVES_WAY: [f32; 2] = [0.5, 14.0];
+/// Whoever a lift carries down goes with it past what it passes through itself, if it is at least so many metres
+/// further down after one of these numbers of seconds. Else that is the floor where it comes to rest.
+const GOES_ON: f32 = 0.6;
+const GOES_ON_IN: [f64; 4] = [0.5, 1.0, 1.5, 2.0];
 
 /// Which one: its zone, where that is, and its place in the zone's list.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -441,6 +445,8 @@ pub(crate) struct Carried {
     /// It rides under something so low that its head is in it. Then that gives way, or it would be pressed through
     /// what carries it.
     low: bool,
+    /// It sinks past something that its carrier passes through too.
+    past: bool,
     squeezed: u8,
     /// Movers are near.
     pub awake: bool,
@@ -517,6 +523,7 @@ impl Carried {
     pub fn lets_go(&mut self) {
         (self.on, self.under) = (None, None);
         (self.speed, self.drift) = (Vec3::ZERO, Vec3::ZERO);
+        (self.low, self.past) = (false, false);
     }
 
     /// Before a step: moves the body on with what carries it, and out of the way of what comes at it. `middle` is the
@@ -538,6 +545,7 @@ impl Carried {
         self.seconds = now;
         let mut by = None;
         let (mut rose, mut sinks) = (self.low, false);
+        let mut passes = false;
         if let Some(on) = self.on {
             // Backwards too: the clock may be put right.
             let passed = (now - was) as f32;
@@ -555,7 +563,21 @@ impl Carried {
                     sinks = way.y < 0.0;
                     let ahead = now + SEES_AHEAD as f64;
                     let rises = self.by(touch, near, on, now, ahead);
-                    *feet = if long > PAUSE {
+                    passes = sinks
+                        && long <= PAUSE
+                        && if self.past {
+                            let out = touch.still().out_of(near, body, *feet + middle + way);
+                            out.length() > TOUCHES
+                        } else {
+                            let goes_on = || {
+                                let after = |s| self.by(touch, near, on, now, now + s);
+                                let lower = |b: By| b.of(*feet).y - feet.y < -GOES_ON;
+                                GOES_ON_IN.iter().any(|&s| after(s).is_some_and(lower))
+                            };
+                            self.is_in_its_way(touch, near, body, *feet + middle, way, on)
+                                && goes_on()
+                        };
+                    *feet = if long > PAUSE || passes {
                         *feet + way
                     } else {
                         past(touch.still(), near, body, *feet + middle, way) - middle
@@ -570,15 +592,17 @@ impl Carried {
                 _ => (self.on, self.speed) = (None, Vec3::ZERO),
             }
         }
-        self.low = rose && self.on.is_some() && {
-            let (still, at) = (touch.still(), *feet + middle);
-            let out = still.out_of(near, body, at);
-            // On the way down again the head is free first, and the landing may still be in the way: it would lift them
-            // off.
-            let lands = self.low && sinks;
-            is_ceiling(out)
-                || out.length() > TOUCHES && (lands || is_overhead(still, near, body, at))
-        };
+        self.past = passes;
+        self.low = passes
+            || rose && self.on.is_some() && {
+                let (still, at) = (touch.still(), *feet + middle);
+                let out = still.out_of(near, body, at);
+                // On the way down again the head is free first, and the landing may still be in the way: it would
+                // lift them off.
+                let lands = self.low && sinks;
+                is_ceiling(out)
+                    || out.length() > TOUCHES && (lands || is_overhead(still, near, body, at))
+            };
         let out = if self.awake {
             touch.movers().out_of(near, body, *feet + middle)
         } else {
@@ -595,6 +619,33 @@ impl Carried {
             self.squeezed = 0;
         }
         by
+    }
+
+    /// Whether what stands still and stops the body on its way down is in the way of its carrier too.
+    fn is_in_its_way(
+        &self,
+        touch: Here,
+        near: &[Near],
+        body: &Body,
+        at: Vec3,
+        way: Vec3,
+        on: On,
+    ) -> bool {
+        if way.y > -0.7 * way.length() {
+            return false;
+        }
+        // A little further than it goes, as it stands that far over the floor.
+        let down = way - Vec3::Y * TOUCHES;
+        let Some(hit) = touch.still().sweep(near, body, at, down) else {
+            return false;
+        };
+        touch.pages.carrier(on).is_some_and(|c| {
+            let pose = c.pose(self.seconds);
+            let p = pose.turn.inverse() * (hit.point - on.at - pose.pos);
+            let edge = Vec3::splat(TOUCHES);
+            let (min, max) = (c.min + edge, c.max - edge);
+            (min.x..max.x).contains(&p.x) && (min.z..max.z).contains(&p.z)
+        })
     }
 
     /// After a step: what the body stands on now, or that it is in the air. `floats` says that nothing but gravity

@@ -2,8 +2,8 @@
 //! `cargo run --release -p physics --example carries -- zone.wshard zone.carries`
 //!
 //! Each is ridden standing, walking to and fro, running in circles, jumping, and on the board. It fails if somebody is
-//! left behind, slides, is in something solid, or is put back. The same if one stands still on its middle or round
-//! that from any of its stops on. Then it says where one can walk off it while it rests, and back on. With `ONE=name` only those whose name begins so, and
+//! left behind, slides, is in something solid, or is put back. The same if one stands still anywhere on it from
+//! any of its stops on. Then it says where one can walk off it while it rests, and back on. With `ONE=name` only those whose name begins so, and
 //! with `SAY=0.5` where the rider is every half second. `ROUNDS=10` rides ten rounds.
 //! `LADDER="ladder a x y z x y z nx nz half"`: somebody takes this one from the highest stop, and must stay on it.
 
@@ -164,7 +164,7 @@ impl World<'_> {
             Err(said)
         }
     }
-    /// Stands still on its middle and round that for a round, from each of its stops on. Gives how many did, and those
+    /// Stands still on 25 places all over it for a round, from each of its stops on. Gives how many did, and those
     /// who didn't end where they began: from which height, where on it, when they were off, and where they are then.
     fn stays(&mut self, index: usize, period: f64) -> (u32, Vec<String>) {
         let pose = |w: &Self, s: f64| w.touch.carries(0).expect("its movers").list(s)[index].2;
@@ -173,15 +173,19 @@ impl World<'_> {
             let s = 1000.0 + period * k as f64 / 160.0;
             let at = pose(self, s);
             let rests = at.pos.distance(pose(self, s + 1.5).pos) < 0.05;
-            if !rests || stops.iter().any(|y| (y - at.pos.y).abs() < 1.0) {
+            // What never rests begins somewhere.
+            let last = k == 159 && stops.is_empty();
+            if !(rests || last) || stops.iter().any(|y| (y - at.pos.y).abs() < 1.0) {
                 continue;
             }
             stops.push(at.pos.y);
             let own = |p: Vec3| at.turn.inverse() * (p - at.pos);
             let places = self.places(index, s);
             let mut done: Vec<Vec3> = Vec::new();
-            for to in [[0.0, 0.0], [0.7, 0.0], [-0.7, 0.0], [0.0, 0.7], [0.0, -0.7]] {
-                let to = Vec3::new(to[0], 0.0, to[1]);
+            let [min, max] = self.touch.carries(0).expect("its movers").list(s)[index].3;
+            for i in 0..25 {
+                let part = |i: i32| (i as f32 + 0.5) / 5.0;
+                let to = min + (max - min) * Vec3::new(part(i % 5), 0.0, part(i / 5));
                 let far = |p: &Vec3| (own(*p) - to).with_y(0.0).length();
                 let near = places.iter().min_by(|a, b| far(a).total_cmp(&far(b)));
                 let Some(&place) = near.filter(|p| !done.contains(p)) else {
@@ -485,7 +489,7 @@ fn main() {
         let (all, lost) = world.stays(i, *period as f64);
         bad += lost.len() as u32;
         println!(
-            "{name:26} stands still from its stops on: {} of {all} stay on it",
+            "{name:26} stands still all over it, from its stops on: {} of {all} stay",
             all as usize - lost.len()
         );
         lost.iter().for_each(|l| println!("   {l}  <--"));
