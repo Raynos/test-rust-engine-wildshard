@@ -6,10 +6,9 @@
 
 use js_sys::{Array, Promise};
 use wasm_bindgen::prelude::*;
-use wasm_bindgen_futures::JsFuture;
 use web_sys::{GpuBuffer, GpuShaderModule, GpuTexture};
 
-use crate::device::Gpu;
+use crate::device::{Gpu, heard};
 use crate::js::{message, now_ms, obj, piece};
 use crate::pipelines::compile_messages;
 use crate::pools::{COPY_DST, COPY_SRC, buffer};
@@ -38,6 +37,9 @@ impl<'a> Order<'a> {
     }
 }
 
+/// A shader may take long on a slow machine: 90 s, and then the card won't answer any more.
+const COMPILE_WAITS: u32 = 9;
+
 /// Compiles them a few at a time. `before` have been compiled already, of `all`.
 pub(crate) async fn compile(
     orders: Vec<Order<'_>>,
@@ -52,7 +54,7 @@ pub(crate) async fn compile(
             return Ok(done);
         }
         for (name, began, (promise, module)) in lot {
-            match JsFuture::from(promise).await {
+            match heard(promise, COMPILE_WAITS).await? {
                 Ok(p) => done.push(p),
                 Err(e) => {
                     let detail = compile_messages(&module).await;
