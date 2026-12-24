@@ -76,8 +76,9 @@ fn a_level_floor_holds_nobody() {
     }
 }
 
-/// Its first form was withdrawn: it let go of everybody who hung for half a second, wherever that led, and 138 of
-/// 1,756 were caught at Brasscap's trains. Old branches still have it, and a merge brings it back without a conflict.
+/// Its first form was withdrawn: it let go of everybody who hung for half a second, wherever that led, and more people
+/// went through something solid at Brasscap's trains and lifts than without it. Old branches still have it, and a merge
+/// brings it back without a conflict.
 #[test]
 fn the_withdrawn_cure_for_who_hangs_in_rock_is_not_back() {
     let walker = include_str!("../src/walker.rs");
