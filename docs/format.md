@@ -715,9 +715,22 @@ numbers can't be as fine as its step (1/256 of a picture or twice what the old
 page did at most), and an author's colour beside one in its
 group that is many times brighter than white, or below 0 (4 of 255 at most).
 
+Then it compares both files as the eye sees them ([sheen.rs](../crates/cook/src/sheen.rs), alone with `cook
+check-screen <old shard> <new shard>`): the stored look with highlights, haze and the zone's final colours, from
+24 sides. It refuses a file in which two clusters part by more than 3 of 255 where they meet and were the same
+before, or in which more than one cluster in twenty is off by over 8 of 255 on the mean. It looks at one
+border corner in eight. It doesn't see what a zone's own shaders draw nearer than 160 m.
+
 `cook renew --frozen` stores finished light from step 4 on instead. Such files are
-smaller and **wrong**: a wall has the light of its front from behind too, a shader finds a made-up sun at the
-end of a change, and the share of ground is lost. The comparison refuses such a file.
+smaller and only **nearly** the same: a wall has the light of its front from behind too, a shader finds a
+made-up sun at the end of a change, and the share of ground is lost. So the comparison refuses such a file
+unless `cook back <new> <out> <old> --frozen` says that it is meant. The check on the screen holds for it too,
+and all ten zones failed that: finished light has no highlights, and even matt ground has a dull sheen under a
+low sun. So a cluster without it stands out against its neighbour (Village: up to 126 of 255).
+In one way finished light is truer than what it stands for. The renderer mixes colour and glow
+separately across a triangle and multiplies them at each pixel. Between a dark corner that glows much and a
+bright one that doesn't, that makes light which neither corner has: on the big pillar of Signal Dunes 131 of 255
+where both corners say 70. Finished light has no glow to mix, so such streaks are gone.
 
 `cook renew --near-first` leaves the baked colour out of steps 0 to 2 where the author gave one. Only a
 renderer that never draws such a page without its near page may take such a file. None does so far.

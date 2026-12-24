@@ -82,12 +82,17 @@ fn run(args: &[String]) -> Result<(), String> {
             for (name, n) in cook::needs::NAMES.iter().zip(cook::needs::needs(&shard)?) {
                 println!("  needs {n:>8} {name}");
             }
-            println!("{report}{}", cook::renew::same_from(&old, &new, sources.as_deref())?);
+            println!("{report}{}", cook::renew::same_from(&old, &new, form, sources.as_deref())?);
             write(output, &new)
         }
         // For files that are there already. The zone file says how fine its steps are.
         [cmd, old, zone, made] if cmd == "check-back" => {
             print!("{}{}", cook::back::same_pages(&read(old)?, &read(made)?)?, cook::back::steps(&read(zone)?)?);
+            Ok(())
+        }
+        // How far its stored look is off on the screen, and whether clusters part where they meet.
+        [cmd, old, made] if cmd == "check-screen" => {
+            print!("{}", cook::sheen::screens(&read(old)?, &read(made)?)?);
             Ok(())
         }
         // The crack proof for what `back` wrote.
@@ -96,11 +101,13 @@ fn run(args: &[String]) -> Result<(), String> {
             Ok(())
         }
         // The shard that a zone file stands for, as the loader makes its pages. Compared with the one it came from.
-        [cmd, input, output, more @ ..] if cmd == "back" && more.len() < 2 => {
+        // `--frozen`: it was made with finished light, which never is rounding alone.
+        [cmd, input, output, more @ ..] if cmd == "back" && more.iter().filter(|m| *m != "--frozen").count() < 2 => {
+            let light = more.iter().any(|m| m == "--frozen");
             let shard = cook::back::back(&read(input)?)?;
-            if let [old] = more {
+            if let Some(old) = more.iter().find(|m| *m != "--frozen") {
                 let old = read(old)?;
-                print!("{}", cook::back::same_pages(&old, &shard)?);
+                print!("{}", if light { cook::back::same_but_light(&old, &shard)? } else { cook::back::same_pages(&old, &shard)? });
                 print!("{}", cook::back::steps(&read(input)?)?);
                 print!("Before: {}", cook::back::ends_meet(&old)?);
             }
@@ -156,7 +163,7 @@ fn run(args: &[String]) -> Result<(), String> {
                   | cook compare <old.wshard> <new.wshard> \
                   | cook world <layout.json> <out.wsworld> | cook pieces <in.wspack> \
                   | cook repack <in.wshard> <out.wshard> [alone] | cook renew <in.wshard> <out.wshard> [its pack, for smaller pictures] [--near-first] \
-                  | cook back <in.wshard, new form> <out.wshard> [the old shard] | cook check-back <old shard> <in.wshard, new form> <what back wrote> \
+                  | cook back <in.wshard, new form> <out.wshard> [the old shard] [--frozen] | cook check-back <old shard> <in.wshard, new form> <what back wrote> | cook check-screen <old shard> <what back wrote> \
                   | cook check-made <what back wrote> \
                   | cook light <in.wspack> <its shard> [one face in how many [x y z metres]] \
                   | cook size <in.wspack> [its shard] | cook size <in.wshard>".into()),

@@ -94,7 +94,7 @@ const worked = (voices: readonly (readonly number[])[]): Shader => wgsl({
   code: /* wgsl */ `${COMMON('under_worked', false)}
 fn surface_under_worked(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {${BEGIN(true)}
   var s: under_worked_Made; s.metal = vec3f(1.0); s.extra = vec3f(0.0); s.reveal = 0.0; s.grain = clamp(1.0 + gritK * 0.85 + (spall.a - 0.5) * 0.71 + (vein.a - 0.5) * 0.69, 0.32, 1.46); s.rough = 0.62; s.spec = 0.08; s.ao = 1.0; s.bump = tooth; s.albedo = vec3f(0.056, 0.04, 0.032);
-  if (kind == 4 || kind >= 16 && kind <= 28 || kind >= 32) {
+  if (kind == 4 || (kind >= 16 && kind <= 28) || kind >= 32) {
     let nn = p.nrm; let eye = p.view; let none = vec2f(0.0);
     if (kind == 4) {
       // Silvered facets over a darker core, whose bands move on ways of their own.
