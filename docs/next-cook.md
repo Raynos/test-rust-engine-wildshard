@@ -85,8 +85,8 @@ cut. It now hangs in ledges and ends unevenly.
 
 ## 7. Leaves seen from behind lose the sun far off
 
-In the Village leaves are now wound along their normals, which cured the sunny side. Seen from the
-shaded side, two of three trees get darker between 80 and 160 m, by 26 and 33% of
+In the Village leaves are now wound along their normals, which cured the sunny side.
+Seen from the shaded side, two of three trees get darker between 80 and 160 m, by 26 and 33% of
 their light. The likely cause, read in the code and not yet proven by a picture: the
 engine turns the normal of a face seen from behind (`ws_pixel` in `entry.wgsl`). The
 leaf's own shader turns it back, so near by a leaf keeps its light from either side.
@@ -99,6 +99,14 @@ look of a marked one keeps its normal. That needs a change in the renderer too.
 Missing light from behind isn't the cause: the painted look has it, and what it lacks
 costs only 3% on a round crown.
 
+To settle before it is written:
+
+- The mark needs one bit in a cluster's flags. The low eight are taken, and bits 8 to
+  31 hold a leaf's number of points and its width, which an older reader must not
+  misread.
+- Marked and unmarked surfaces must not end up in one painted cluster. Not checked yet.
+- Clusters that light themselves need no change.
+
 | Tree at x, z | 10 m | 40 m | 80 m | 160 m |
 | --- | --- | --- | --- | --- |
 | oak, 51.3, -157.3 | 112 | 115 | 116 | 96 |
@@ -106,7 +114,8 @@ costs only 3% on a round crown.
 | linden, 112.1, -28 | 119 | 128 | 130 | 122 |
 
 - **Place:** the trees above; the numbers are their mean green, of 255.
-- **Proof:** the same strip of pictures (20 degrees above the crown's middle, on the
+- **Proof:** first a test build that leaves out the turn for painted leaves, to prove
+  the cause; then, on the new file, the same strip of pictures (20 degrees above the crown's middle, on the
   line of the sun, 1964 rows): no step over 10 on either side.
 
 ## 8. Cratefall: the ridge of the long dark roof
