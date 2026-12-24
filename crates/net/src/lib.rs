@@ -5,20 +5,23 @@
 //! - [`State`] is one person at one moment, 17 bytes on the way, or 25 ([`state`]).
 //! - [`Mine`] goes to the server, [`News`] comes back ([`say`]).
 //! - [`Company`] is everybody in sight, a little in the past ([`company`]).
+//! - [`Things`] is where the crates of a cell lie that somebody has pushed ([`things`]).
 //! - [`Ask`] and [`Answer`] make one clock for all, so that a ferry is at the same place for everybody ([`clock`]).
 
 pub mod clock;
 pub mod company;
 pub mod say;
 pub mod state;
+pub mod things;
 
 pub use clock::{Follows, Shared};
 pub use company::{Company, LATE_MS, Person};
 pub use say::{Answer, Ask, Hello, Mine, News, Welcome};
 pub use state::{Deck, Id, Packed, Stance, State};
+pub use things::{Lies, MOST_THINGS, Thing, Things, Yard};
 
 /// Changes whenever a message does. A page and a server with different numbers have nothing to say to each other.
-pub const VERSION: u8 = 3;
+pub const VERSION: u8 = 4;
 /// People at once on one server: a number has ten bits.
 pub const MOST_PEOPLE: usize = 1024;
 /// Others that one page hears of at once.

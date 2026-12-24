@@ -5,6 +5,12 @@
 //! the walker, the hoverboard and the camera meet them as they meet all else, and need to know nothing of them.
 //!
 //! All places are the zone's own. Every cell with the same kind of zone shows the same things, moved or not.
+//!
+//! With others in the world a server decides. It runs this same code, for each cell alone ([`Strewn`]), and a page
+//! follows what it says ([`Tumble::follow`]).
+
+mod follow;
+pub use follow::Told;
 
 use crate::body::{Body, g, v};
 use crate::pool::{Near, Pages};
@@ -28,6 +34,8 @@ const ROUND: f32 = 0.6;
 /// For so many bodies in one frame: a whole stack that wakes takes a few frames, and none of them is long.
 const GATHERS: u32 = 3;
 const STEP: f32 = 1.0 / 60.0;
+/// Of more people in one cell, the first so many push.
+const PUSHERS: usize = 32;
 /// Steps in one frame. A slower frame sees them move slower.
 const STEPS: u32 = 4;
 /// Newtons that somebody pushes with on foot and on the board, and how close they have to be.
@@ -261,6 +269,42 @@ impl Block {
     }
 }
 
+/// Who decides when a thing goes home.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Homes {
+    /// It does as soon as nobody is near.
+    #[default]
+    Alone,
+    /// Only what fell off the world goes by itself. The rest is up to whoever calls `Tumble::home`.
+    Fallen,
+    /// Somebody else says so.
+    Told,
+}
+
+/// The things of one cell that aren't at home, for whoever has many cells and only one [`Pages`].
+#[derive(Default)]
+pub struct Strewn(Vec<Away>);
+
+impl Strewn {
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+    /// Forgets what somebody came close to and nobody moved.
+    pub fn forget_homes(&mut self) {
+        self.0.retain(|a| a.now != a.home);
+    }
+    /// Changes places with those that `pages` knows.
+    pub fn swap(&mut self, pages: &mut Pages) {
+        std::mem::swap(&mut self.0, &mut pages.things.away);
+        pages.changed();
+    }
+    /// Each with its number, the place and turn of its middle unless it stands at home, and the `Tumble::clock` at
+    /// which it last moved.
+    pub fn each(&self) -> impl Iterator<Item = (usize, Option<(Vec3, Quat)>, u32)> + Clone + '_ {
+        self.0.iter().map(|a| (a.thing, (a.now != a.home).then_some((a.now.at, a.now.turn)), a.moved))
+    }
+}
+
 /// A thing that is away from home, or may be soon.
 #[derive(Clone, Copy, Debug)]
 struct Away {
@@ -350,6 +394,12 @@ pub struct Tumble {
     gathered: u32,
     shown: Vec<Shown>,
     corners: Vec<Vector>,
+    homes: Homes,
+    follows: follow::Follows,
+    /// Something fell off the world, and stands at home again.
+    fell: bool,
+    /// The last step had to wait for ground.
+    waits: bool,
 }
 
 impl Default for Tumble {
@@ -359,6 +409,9 @@ impl Default for Tumble {
 }
 
 impl Tumble {
+    /// Seconds that one step takes.
+    pub const STEP: f32 = STEP;
+
     pub fn new() -> Self {
         let mut world = PhysicsWorld::new();
         world.integration_parameters.dt = STEP;
@@ -373,6 +426,51 @@ impl Tumble {
             gathered: 0,
             shown: Vec::new(),
             corners: Vec::new(),
+            homes: Homes::default(),
+            follows: Default::default(),
+            fell: false,
+            waits: false,
+        }
+    }
+
+    /// For a server: things stay where they lie until it calls `home`.
+    pub fn for_all() -> Self {
+        Self { homes: Homes::Fallen, ..Self::new() }
+    }
+
+    /// Goes up with each `step`.
+    pub fn clock(&self) -> u32 {
+        self.clock
+    }
+    /// So that what moves from now on counts as later than all that moved before in another one.
+    pub fn go_on_from(&mut self, clock: u32) {
+        self.clock = clock;
+    }
+
+    /// Whether something fell off the world since the last call, and is back at home.
+    pub fn fell(&mut self) -> bool {
+        std::mem::take(&mut self.fell)
+    }
+    /// Whether all stands still since the ground below something isn't here.
+    pub fn waits(&self) -> bool {
+        self.waits
+    }
+    /// Where the bodies are that move.
+    pub fn moving(&self) -> impl Iterator<Item = Vec3> + '_ {
+        let bodies = self.live.iter().flatten().map(|l| &self.world.bodies[l.body]);
+        bodies.filter(|b| !b.is_sleeping()).map(|b| g(b.translation()))
+    }
+
+    /// Puts a thing back where the zone has it.
+    pub fn home(&mut self, pages: &mut Pages, zone: u32, thing: usize) {
+        if zone == self.zone {
+            self.forget(thing);
+        }
+        let is_it = |a: &Away| a.zone == zone && a.thing == thing;
+        if let Some(i) = pages.things.away.iter().position(is_it) {
+            let a = pages.things.away.swap_remove(i);
+            self.shown.extend(pages.things.show(&Away { now: a.home, ..a }));
+            pages.changed();
         }
     }
 
@@ -398,24 +496,26 @@ impl Tumble {
         things.away.iter().filter_map(|a| things.show(a))
     }
 
-    /// Moves everything on by `dt` seconds. `near` as for the walker, and `water` is the height of the water that
-    /// somebody is in or over, counted as they are.
+    /// Moves everything on by `dt` seconds. `near` as for the walker. `who`: everybody who may push something; the
+    /// things of the zone that the first of them is in become bodies. `water` is the height of the water that
+    /// somebody is in or over, counted as they are, for a zone whose own water isn't known.
     pub fn step(
         &mut self,
         pages: &mut Pages,
         near: &[Near],
-        who: Option<Pusher>,
+        who: &[Pusher],
         water: Option<f32>,
         dt: f32,
     ) {
         self.clock += 1;
         self.gathered = 0;
+        self.waits = false;
         if pages.things.zones.is_empty() {
             return;
         }
         self.send_home(pages, near, who);
         let half = format::GROUND_CELL * 0.5;
-        let here = who.and_then(|w| {
+        let here = who.first().and_then(|w| {
             let mut near = near.iter();
             near.find(|n| (w.feet - n.at).with_y(0.0).abs().max_element() <= half)
         });
@@ -423,12 +523,21 @@ impl Tumble {
         if let Some(n) = here.filter(|n| n.zone != self.zone && !busy) {
             self.leave(n.zone);
         }
-        let who = who.zip(here.filter(|n| n.zone == self.zone));
-        let who = who.map(|(w, n)| Pusher { feet: w.feet - n.at, ..w });
         // Who only looks on touches nothing.
-        let who = who.filter(|w| w.force > 0.0);
-        if let Some(w) = who {
-            self.wake(pages, &w);
+        let here = here.filter(|n| n.zone == self.zone);
+        let mut own = [Pusher::default(); PUSHERS];
+        let mut count = 0;
+        if let Some(n) = here {
+            let half = half + 1.0;
+            let push = who.iter().filter(|w| w.force > 0.0 && (w.feet - n.at).with_y(0.0).abs().max_element() <= half);
+            for (to, w) in own.iter_mut().zip(push) {
+                *to = Pusher { feet: w.feet - n.at, ..*w };
+                count += 1;
+            }
+        }
+        let who = &own[..count];
+        for w in who {
+            self.wake(pages, w);
         }
         self.left = (self.left + dt.max(0.0)).min(STEP * STEPS as f32);
         while self.left >= STEP {
@@ -437,6 +546,7 @@ impl Tumble {
                 let at = near.iter().find(|n| n.zone == self.zone);
                 let Some(at) = at else { return self.leave(u32::MAX) };
                 if !self.once(pages, at, who, water.map(|w| w - at.at.y)) {
+                    self.waits = true;
                     return;
                 }
             }
@@ -444,25 +554,27 @@ impl Tumble {
     }
 
     /// Those that nobody is near go back. A copy of the same kind of zone may be near in more than one cell.
-    fn send_home(&mut self, pages: &mut Pages, near: &[Near], who: Option<Pusher>) {
-        let (things, zone) = (&mut pages.things, self.zone);
+    fn send_home(&mut self, pages: &mut Pages, near: &[Near], who: &[Pusher]) {
+        let (things, zone, homes) = (&mut pages.things, self.zone, self.homes);
         let far = |zone: u32, p: Vec3| {
-            let Some(w) = who else { return false };
-            let mut near = near.iter().filter(|n| n.zone == zone);
-            near.all(|n| (n.at + p).distance(w.feet) > FORGETS)
+            let near = near.iter().filter(|n| n.zone == zone);
+            let mut all = near.flat_map(|n| who.iter().map(move |w| (n.at + p).distance(w.feet)));
+            !who.is_empty() && all.all(|d| d > FORGETS)
         };
-        let full = things.away.len() > AWAY - MOST;
+        let full = homes == Homes::Alone && things.away.len() > AWAY - MOST;
         let oldest = things.away.iter().map(|a| a.moved).min().unwrap_or(0);
         let mut changed = false;
         for i in (0..things.away.len()).rev() {
             let a = things.away[i];
-            let sinks = a.now.at.y < a.home.at.y - FALLS;
-            let gone = far(a.zone, a.now.at) || sinks || full && a.moved == oldest;
+            let sinks = homes != Homes::Told && a.now.at.y < a.home.at.y - FALLS;
+            let alone = homes == Homes::Alone && far(a.zone, a.now.at);
+            let gone = alone || sinks || full && a.moved == oldest;
             let is_live = a.zone == zone && self.live.iter().flatten().any(|l| l.thing == a.thing);
             if gone && (far(a.zone, a.home.at) || sinks || full) && (!is_live || sinks) {
                 if is_live {
                     self.forget(a.thing);
                 }
+                self.fell |= sinks;
                 things.away.swap_remove(i);
                 let home = Away { now: a.home, ..a };
                 self.shown.extend(things.show(&home));
@@ -498,6 +610,7 @@ impl Tumble {
     /// It is no body any more, and stays where it lies.
     fn forget(&mut self, thing: usize) {
         let of = |l: &Option<Live>| l.as_ref().is_some_and(|l| l.thing == thing);
+        self.follows.let_go(thing);
         let Some(i) = self.live.iter().position(of) else { return };
         if let Some(l) = self.live[i].take() {
             self.world.remove_body(l.body);
@@ -627,13 +740,14 @@ impl Tumble {
         &mut self,
         pages: &mut Pages,
         near: &Near,
-        who: Option<Pusher>,
+        who: &[Pusher],
         water: Option<f32>,
     ) -> bool {
-        if let Some(w) = who {
-            self.give_way(&w);
-            self.push(&w);
+        for w in who {
+            self.give_way(w);
+            self.push(w);
         }
+        self.mend();
         for i in 0..self.live.len() {
             if !self.ground(pages, near, i) {
                 return false;
@@ -654,12 +768,15 @@ impl Tumble {
                 b.set_linear_damping(if trembles { HOLDS } else { SLOWS });
             }
         }
-        if let Some(w) = water {
-            self.float(w);
-        }
+        self.float(pages, near, water);
         self.world.step();
+        self.find_mine();
         let mut changed = false;
         for l in self.live.iter().flatten() {
+            // Where the others are is said elsewhere.
+            if self.homes == Homes::Told && !self.follows.is_mine(l.thing) {
+                continue;
+            }
             let b = &self.world.bodies[l.body];
             let find = |a: &&mut Away| a.zone == self.zone && a.thing == l.thing;
             let Some(a) = pages.things.away.iter_mut().find(find) else { continue };
@@ -685,6 +802,7 @@ impl Tumble {
     fn give_way(&mut self, w: &Pusher) {
         let capsule = Capsule::new_y((w.tall * 0.5 - w.radius).max(0.01), w.radius);
         let me = Pose::from_translation(v(w.feet + Vec3::Y * (w.tall * 0.5)));
+        let follows = self.homes == Homes::Told;
         for l in self.live.iter().flatten() {
             let b = &self.world.bodies[l.body];
             let Some(co) = b.colliders().first().filter(|_| !b.is_sleeping()) else { continue };
@@ -697,6 +815,9 @@ impl Tumble {
             let to = if to.y < 0.0 { to.with_y(0.0) } else { to };
             let Some(to) = to.try_normalize() else { continue };
             let b = &mut self.world.bodies[l.body];
+            if follows {
+                self.follows.touched(l.thing, b);
+            }
             let slow = (-hit.dist * LEAVES).min(LEAVES_AT_MOST) - g(b.velocity_at_point(at)).dot(to);
             if slow > 0.02 {
                 let most = (b.mass() * slow * 0.5).min(w.force * STEP);
@@ -705,11 +826,19 @@ impl Tumble {
         }
     }
 
-    fn float(&mut self, water: f32) {
+    fn float(&mut self, pages: &Pages, near: &Near, water: Option<f32>) {
+        let own = pages.waters.has(near.zone);
         for l in self.live.iter().flatten() {
             let b = &mut self.world.bodies[l.body];
             let Some(co) = b.colliders().first().filter(|_| !b.is_sleeping()) else { continue };
             let aabb = self.world.colliders[*co].compute_aabb();
+            let water = if own {
+                let low = g(b.translation()).with_y(aabb.mins.y) + near.at;
+                pages.waters.over(&[*near], low).map(|y| y - near.at.y)
+            } else {
+                water
+            };
+            let Some(water) = water else { continue };
             let part = ((water - aabb.mins.y) / (aabb.maxs.y - aabb.mins.y)).clamp(0.0, 1.0);
             if part > 0.0 {
                 let up = Vec3::Y * (9.81 * STEP * part / SINKS);
@@ -725,6 +854,7 @@ impl Tumble {
         let Some(way) = going.try_normalize() else { return };
         let capsule = Capsule::new_y((w.tall * 0.5 - w.radius).max(0.01), w.radius);
         let me = Pose::from_translation(v(w.feet + Vec3::Y * (w.tall * 0.5)));
+        let follows = self.homes == Homes::Told;
         for l in self.live.iter().flatten() {
             let Some(co) = self.world.bodies[l.body].colliders().first().copied() else { continue };
             let co = &self.world.colliders[co];
@@ -741,6 +871,9 @@ impl Tumble {
             let mut at = g(hit.point2);
             at.y = hands.clamp(w.feet.y + 0.1, w.feet.y + 1.4);
             let b = &mut self.world.bodies[l.body];
+            if follows {
+                self.follows.touched(l.thing, b);
+            }
             let slow = going.length().min(PACE_AT_MOST) * PACE - g(b.velocity_at_point(v(at))).dot(way);
             if slow > 0.0 {
                 let most = (b.mass() * slow * 0.5).min(w.force * STEP);
@@ -753,7 +886,8 @@ impl Tumble {
     fn ground(&mut self, pages: &Pages, near: &Near, i: usize) -> bool {
         let Some(l) = &mut self.live[i] else { return true };
         let b = &self.world.bodies[l.body];
-        if b.is_sleeping() {
+        // What only follows meets no ground.
+        if b.is_sleeping() || b.is_kinematic() {
             return true;
         }
         let at = g(b.translation());

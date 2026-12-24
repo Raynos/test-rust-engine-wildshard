@@ -7,6 +7,7 @@ pub mod live;
 pub mod room;
 pub mod throttle;
 pub mod wire;
+pub mod yards;
 
 use std::path::PathBuf;
 

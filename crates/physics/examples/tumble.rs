@@ -96,7 +96,7 @@ fn main() {
                 w.fetch(who.feet());
                 who.go(&w.touch, &w.near, Wish { way, ..Default::default() }, DT);
                 let from = Instant::now();
-                tumble.step(&mut w.touch, &w.near, Some(Pusher::new(who.feet(), way * 4.0, &me)), None, DT);
+                tumble.step(&mut w.touch, &w.near, &[Pusher::new(who.feet(), way * 4.0, &me)], None, DT);
                 let ms = from.elapsed().as_secs_f64() * 1e3;
                 took.push(ms);
                 longest.push((ms, tumble.gathered(), thing, side, i));
@@ -161,7 +161,7 @@ fn main() {
             }
             let far = Pusher::new(home + Vec3::Y * 1000.0, Vec3::ZERO, &me);
             for _ in 0..3 {
-                tumble.step(&mut w.touch, &w.near, Some(far), None, DT);
+                tumble.step(&mut w.touch, &w.near, &[far], None, DT);
             }
             // Those that still moved are put away with their world.
             w.touch.put_loose(0, loose.clone());

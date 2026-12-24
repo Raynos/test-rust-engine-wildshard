@@ -7,7 +7,7 @@
 
 use gpu::js::{CLOCK_START, callback, obj};
 use js_sys::{Atomics, Float64Array, Int32Array, SharedArrayBuffer, Uint8Array};
-use net::{Ask, Hello, Mine, News, VERSION};
+use net::{Ask, Hello, Mine, News, Things, VERSION};
 use wasm_bindgen::prelude::*;
 use web_sys::{DedicatedWorkerGlobalScope, Event, Worker, WorkerOptions};
 
@@ -23,6 +23,7 @@ const COUNTERS: u32 = 16;
 const PLACES: u32 = 32;
 const PLACE: u32 = 8192;
 const _: () = assert!(News::MOST_BYTES <= PLACE as usize);
+const _: () = assert!(Things::MOST_BYTES <= PLACE as usize);
 /// More than this many behind, the page was asleep, and begins anew with the last.
 const BEHIND: i32 = PLACES as i32 - 8;
 /// Own states, so that the one that is being sent isn't written over.
@@ -158,6 +159,11 @@ impl Live {
         let _ = Atomics::store(&line.counters, SAID, said);
 
         self.people.others(now, decks)
+    }
+
+    /// See `People::yards`.
+    pub fn yards(&self, now: f64) -> Option<(f64, &[net::Yard])> {
+        self.people.yards(now)
     }
 
     /// The server's clock at that time, in seconds, once it is known. Whatever has a path goes by it.

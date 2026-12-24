@@ -10,4 +10,10 @@ default-run = "server"
 workspace = true
 
 [dependencies]
+bytemuck = { workspace = true }
+format = { workspace = true }
 net = { path = "../net" }
+touch = { package = "physics", path = "../physics" }
+
+[dev-dependencies]
+glam = { workspace = true }

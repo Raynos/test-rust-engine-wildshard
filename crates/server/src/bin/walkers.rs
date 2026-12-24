@@ -252,6 +252,7 @@ impl Page {
                 heard: self.company.heard(),
                 time: (now + self.ahead) as u32,
                 state: me,
+                goes: None,
             };
             let mut b = [0; Mine::MOST_BYTES];
             let len = mine.write(&mut b);

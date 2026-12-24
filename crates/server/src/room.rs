@@ -6,9 +6,12 @@
 
 use crate::check::{Check, Verdict};
 use crate::wire::{Gone, Wire};
+use crate::yards::{CELLS, Knows, Walks, Yards};
 use net::say::Writer;
 use net::state::{OLDEST, Packed};
-use net::{Answer, Ask, Hello, Id, MOST_PEOPLE, MOST_SEEN, Mine, News, State, VERSION, Welcome};
+use net::{
+    Answer, Ask, Hello, Id, MOST_PEOPLE, MOST_SEEN, Mine, News, PITCH, State, VERSION, Welcome,
+};
 use std::collections::VecDeque;
 
 /// Metres at which somebody comes into sight, and goes out of it again.
@@ -44,6 +47,8 @@ const CREEPS: f32 = 1.0;
 /// Cells whose last three bits are the same share a list, eight cells apart, far beyond sight.
 const LISTS: usize = 64;
 const NOBODY: u16 = u16::MAX;
+/// More metres than this in a tick are no way but another place.
+const LEAP: f32 = 5.0;
 
 /// What is known of somebody's place.
 #[derive(Clone, Copy, Default)]
@@ -54,6 +59,8 @@ struct Known {
     /// When that was, on our clock, and when they last moved.
     at: u32,
     moved: u32,
+    /// `Mine::goes`.
+    goes: [f32; 2],
 }
 
 impl Known {
@@ -88,6 +95,9 @@ struct Slot {
     /// The nearest first `near` of them are told of in each tick.
     seen: Vec<Seen>,
     near: usize,
+    /// Where they were at the end of the last tick, and of which crates they have heard.
+    walked: Option<([i32; 2], [f32; 3])>,
+    knows: [Option<Knows>; CELLS],
 }
 
 /// What has happened since the start, and how long the last ticks took.
@@ -125,6 +135,9 @@ pub struct Room {
     page: Vec<u8>,
     tick: u32,
     pub stats: Stats,
+    /// The crates that they push, once the zone files are read. Without them every page has its own.
+    pub yards: Option<Yards>,
+    walks: Vec<(u16, Walks)>,
 }
 
 impl Default for Room {
@@ -161,6 +174,8 @@ impl Slot {
             // Who comes stands beside who was there for a moment.
             seen: Vec::with_capacity(2 * MOST_SEEN),
             near: 0,
+            walked: None,
+            knows: [None; CELLS],
         }
     }
 
@@ -240,6 +255,7 @@ impl Slot {
             watches: mine.watches,
             at,
             moved,
+            goes: mine.goes.unwrap_or_default(),
         });
         true
     }
@@ -268,6 +284,8 @@ impl Room {
             page: vec![0; News::MOST_BYTES],
             tick: 0,
             stats: Stats::default(),
+            yards: None,
+            walks: Vec::with_capacity(MOST_PEOPLE),
         }
     }
 
@@ -289,6 +307,7 @@ impl Room {
         (slot.sent, slot.near) = (now, 0);
         slot.check = Check::new();
         slot.seen.clear();
+        (slot.walked, slot.knows) = (None, [None; CELLS]);
     }
 
     fn leave(&mut self, i: usize) {
@@ -301,8 +320,10 @@ impl Room {
     pub fn go(&mut self, now: u32) {
         self.hear(now);
         self.sort_in(now);
+        self.push(now);
         for i in 0..MOST_PEOPLE {
-            if self.wires[i].is_some() && self.tell(i, now).is_err() {
+            let is_there = self.wires[i].is_some();
+            if is_there && self.tell(i, now).and_then(|()| self.tell_things(i, now)).is_err() {
                 self.leave(i);
             }
         }
@@ -333,6 +354,65 @@ impl Room {
                 }
             }
         }
+    }
+
+    /// Lets everybody push what they stand against.
+    fn push(&mut self, now: u32) {
+        let Some(yards) = &mut self.yards else { return };
+        self.walks.clear();
+        for (i, slot) in self.slots.iter_mut().enumerate() {
+            let state = slot.shown().map(|k| (k.state, k.goes));
+            // On a deck nothing is loose, and it isn't known here where that is.
+            let Some((s, goes)) = state.filter(|s| s.0.deck.is_none()) else {
+                slot.walked = None;
+                continue;
+            };
+            let was = slot.walked.replace((s.cell, s.feet));
+            let from = was.map_or(s.feet, |(cell, feet)| {
+                let by = |i: usize| (cell[i] - s.cell[i]) as f32 * PITCH;
+                [feet[0] + by(0), feet[1], feet[2] + by(1)]
+            });
+            // Another place at once isn't a way there.
+            let is_leap = (0..3).any(|i| (from[i] - s.feet[i]).abs() > LEAP);
+            self.walks.push((
+                i as u16,
+                Walks {
+                    cell: s.cell,
+                    from: if is_leap { s.feet } else { from },
+                    to: s.feet,
+                    goes,
+                    rides: s.rides != 0,
+                },
+            ));
+        }
+        yards.go(now, self.walks.iter().copied());
+    }
+
+    /// What has moved of the crates round `i`. If the line is busy they hear it with the next tick's.
+    fn tell_things(&mut self, i: usize, now: u32) -> Result<(), Gone> {
+        let (Some(yards), Some(wire)) = (&mut self.yards, &mut self.wires[i]) else {
+            return Ok(());
+        };
+        let slot = &mut self.slots[i];
+        let Some(k) = &slot.known else { return Ok(()) };
+        if !slot.takes(now) {
+            return Ok(());
+        }
+        let yours = slot.time.map_or(0, |t| t.0);
+        for (knows, cell) in slot.knows.iter_mut().zip(yards.around(k.state.cell, k.state.feet)) {
+            let Some(cell) = cell else {
+                *knows = None;
+                continue;
+            };
+            if !wire.is_free()? {
+                break;
+            }
+            if let Some(len) = yards.tell(i as u16, knows, cell, [now, yours], &mut self.page) {
+                self.stats.bytes_out += len as u64;
+                say(&mut **wire, &self.page[..len])?;
+            }
+        }
+        Ok(())
     }
 
     /// Packs everybody once, and puts them into the list of their cell.
@@ -551,6 +631,7 @@ mod tests {
                 heard: self.heard,
                 time,
                 state,
+                goes: None,
             };
             let mut l = self.end.0.lock().unwrap();
             let mut b = [0; Mine::MOST_BYTES];

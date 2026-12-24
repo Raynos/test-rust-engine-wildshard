@@ -515,6 +515,9 @@ impl App {
             }
         }
         if let Some(w) = &mut self.world {
+            let kind_at = |cell| w.kind_at(cell);
+            let (told, at) = (self.live.yards(raf), self.camera.at);
+            self.feet.follow(told, &kind_at, at, raf, dt);
             let mut show = |kind, drawn: &[[u32; 3]], at, turn| w.pushed.put(kind, drawn, at, turn);
             self.feet.tumble(self.camera.at, dt, &mut show);
         }
@@ -719,6 +722,7 @@ impl App {
             deck: (feet.deck())
                 .map(|(on, middle, pose)| (on.number() as u16, middle.moved(Vec3::ZERO), pose)),
             turned: feet.moved_by_it()[0],
+            goes: feet.pushes(),
             choice,
         }
     }

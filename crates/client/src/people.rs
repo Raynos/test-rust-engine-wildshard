@@ -2,7 +2,9 @@
 
 use glam::{Quat, Vec3};
 use hero::Ride;
-use net::{Answer, Company, Deck, Mine, News, Person, Shared, Stance, State, Welcome};
+use net::{
+    Answer, Company, Deck, Mine, News, Person, Shared, Stance, State, Things, Welcome, Yard,
+};
 use touch::mover::Pose;
 
 use crate::camera::WorldPos;
@@ -41,6 +43,8 @@ pub struct Me {
     pub deck: Option<(u16, WorldPos, Pose)>,
     /// Radians by which that turned them since the last frame.
     pub turned: f32,
+    /// `Mine::goes`.
+    pub goes: Option<[f32; 2]>,
     pub choice: Choice,
 }
 
@@ -70,12 +74,19 @@ pub struct People {
     /// Where one's own body looked last.
     yaw: Option<f32>,
     others: Vec<Other>,
+    /// The crates of the cells around, and when anything last came.
+    yards: Vec<Yard>,
+    came: f64,
 }
+
+/// Without a word for so many milliseconds the server is gone, and one's own page decides about crates again.
+const SILENCE_MS: f64 = 5000.0;
 
 impl People {
     /// What came is no longer known in full: from here on only what comes next counts.
     pub fn begin(&mut self) {
         self.company.clear();
+        self.yards.clear();
     }
 
     /// A message, and when it came. `cell`: the one that one is in oneself. What can't be read is left out.
@@ -83,6 +94,10 @@ impl People {
         if let Some(news) = News::read(said) {
             self.shared.hear(news.time.into(), when);
             self.company.hear(&news, when, cell);
+            self.came = when;
+        } else if let Some(things) = Things::read(said) {
+            self.came = when;
+            self.hear_things(&things, when, cell);
         } else if let Some(Answer { time, sent }) = Answer::read(said) {
             self.shared.answer(time.into(), sent - self.began, when);
         } else if let Some(welcome) = Welcome::read(said) {
@@ -94,6 +109,31 @@ impl People {
             }
         }
         Said::Right
+    }
+
+    /// `cell` as in `hear`. A cell that is told of for the first time comes whole.
+    fn hear_things(&mut self, things: &Things, when: f64, cell: [i32; 2]) {
+        let far = |c: [i32; 2]| (c[0] - cell[0]).abs().max((c[1] - cell[1]).abs());
+        self.yards.retain(|y| y.cell().is_some_and(|c| far(c) <= 2));
+        // Until its clock is known, a page can't say what is late.
+        let now = self.shared.at(when).unwrap_or(things.time.into());
+        let known = self.yards.iter_mut().find(|y| y.cell() == Some(things.cell));
+        match known {
+            // What was told while one was away isn't known, so it begins anew.
+            Some(y) => y.hear(things, now, when),
+            None if things.is_all => {
+                let mut y = Yard::default();
+                y.hear(things, now, when);
+                self.yards.push(y);
+            }
+            None => {}
+        }
+    }
+
+    /// The crates of the cells around that a server decides about, and its clock in milliseconds.
+    pub fn yards(&self, now: f64) -> Option<(f64, &[Yard])> {
+        let is_there = !self.yards.is_empty() && now - self.came < SILENCE_MS;
+        self.shared.at(now).filter(|_| is_there).map(|t| (t, &self.yards[..]))
     }
 
     /// The server's clock in seconds, once it is known: the same for everybody.
@@ -110,6 +150,7 @@ impl People {
             heard: self.company.heard(),
             time: now as u64 as u32,
             state: state(me, &mut self.yaw),
+            goes: me.goes,
         }
         .write(b)
     }
@@ -239,6 +280,7 @@ mod tests {
             steed: None,
             deck: None,
             turned: 0.0,
+            goes: None,
             choice: Choice::Always(Who::ROOK),
         }
     }
