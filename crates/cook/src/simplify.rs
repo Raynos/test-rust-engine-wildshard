@@ -72,7 +72,11 @@ type Seen = [f64; SIDES];
 /// Of what a place and its neighbours showed from a side at first, this much must be left. A round post that has become
 /// a prism of three faces shows 0.8 of it, one that is flat shows nothing from its edge.
 const LEFT: f64 = 0.6;
+/// The same near by for what lies flat, which is a floor, a bridge or a stair more often than not. Planks that may lose
+/// more become wedges, and all together a floor full of slits.
+const FLAT: f64 = 0.9;
 /// Sides from which less than this share of the most is seen don't count: a board may become a sheet.
+/// Near by only if what goes is lower than a pixel, too.
 const NARROW: f64 = 0.4;
 /// What is slimmer than this many errors may only move by a quarter of its width, so that half of it is left at least.
 const SLIM: f64 = 4.0;
@@ -99,6 +103,10 @@ pub struct Simplified {
     pub tris: Vec<[u32; 3]>,
     /// Grid steps between the shapes, at any point of the morph. Measured by sampling.
     pub error: f64,
+    /// Whether anything of it was slim, and could be made out.
+    pub slim: bool,
+    /// The widest that went because it's faint, in grid steps: see `Goal::faint`.
+    pub let_go: f64,
     /// By triangle of the input: it is no more, though the piece it belonged to still is.
     lost: Vec<bool>,
 }
@@ -233,6 +241,8 @@ struct Work<'a> {
     strict: Vec<f64>,
     /// By place: what is around it is too slim to be made out.
     faint: Vec<bool>,
+    /// How wide what is around each place is, by `strictness`.
+    wide: Vec<f64>,
     /// Half as wide as that, and nothing holds it.
     dust: Vec<bool>,
     /// Whether anything of it is slim.
@@ -568,6 +578,7 @@ impl<'a> Work<'a> {
             whole: vec![false; mesh.tris.len()],
             strict: vec![1.0; if goal.parts { keys.len() } else { 0 }],
             faint: vec![false; if goal.parts { keys.len() } else { 0 }],
+            wide: vec![],
             dust: Vec::new(),
             some_slim: false,
             slim: vec![false; if goal.parts { keys.len() } else { 0 }],
@@ -576,6 +587,7 @@ impl<'a> Work<'a> {
             let all: Vec<(f64, f64, bool)> = (0..keys.len()).map(|p| w.strictness(p)).collect();
             w.strict = all.iter().map(|a| a.0).collect();
             let limit = goal.faint * goal.budget;
+            w.wide = all.iter().map(|a| a.1).collect();
             w.some_slim = all.iter().any(|a| a.0 > 1.0);
             w.faint = all.iter().map(|a| a.1 < limit).collect();
             w.dust = all.iter().map(|a| a.1 < 0.5 * limit).collect();
@@ -1246,7 +1258,14 @@ impl<'a> Work<'a> {
             }
         }
         let most = first.iter().fold(0.0, |a: f64, b| a.max(*b));
-        (0..SIDES).all(|i| first[i] < NARROW * most || after[i] >= LEFT * first[i] || after[i] >= now[i])
+        let (left, narrow) = if self.goal.near {
+            // The steps of a stair are a fifth as high as they are deep, and without them one looks through it.
+            let pixel = self.goal.budget / 1.7 * 2.0 * (most / 2.0).sqrt();
+            (if first[1] >= most { FLAT } else { LEFT }, pixel.min(NARROW * most))
+        } else {
+            (LEFT, NARROW * most)
+        };
+        (0..SIDES).all(|i| first[i] < narrow || after[i] >= left * first[i] || after[i] >= now[i])
     }
     /// Whether every triangle that would move keeps the way it faces.
     fn turns_none(&self, p: usize, q: usize) -> bool {
@@ -1607,8 +1626,17 @@ impl<'a> Work<'a> {
             to,
             tris: self.tris.iter().zip(&self.alive).filter(|t| *t.1).map(|t| *t.0).collect(),
             error: 0.0,
+            slim: self.some_slim,
+            let_go: self.let_go(),
             lost: self.lost(),
         }
+    }
+    fn let_go(&self) -> f64 {
+        if !self.goal.parts || self.goal.target.is_some() {
+            return 0.0;
+        }
+        let gone = (0..self.alive.len()).filter(|&t| !self.alive[t]).map(|t| self.mesh.tris[t].map(|v| self.place[v as usize] as usize));
+        gone.filter(|c| c.iter().all(|&p| self.faint[p])).flatten().map(|p| self.wide[p]).fold(0.0, f64::max)
     }
 }
 
@@ -1849,6 +1877,48 @@ mod tests {
             }
             println!("board at {budget}: {:.2} and {:.2} of its faces with {} triangles", sides[0] / whole, sides[1] / whole, left.len());
             assert!(sides.iter().all(|s| *s > 0.6 * whole), "{budget}: {sides:?} of {whole}");
+        }
+    }
+
+    /// Boxes, each from a corner to a corner.
+    fn boxes(list: &[[[u32; 3]; 2]]) -> Mesh {
+        const FACES: [[usize; 4]; 6] = [[0, 2, 3, 1], [4, 5, 7, 6], [0, 1, 5, 4], [2, 6, 7, 3], [0, 4, 6, 2], [1, 3, 7, 5]];
+        let faces = list.iter().flat_map(|b| {
+            let v = |i: usize| plain(std::array::from_fn(|k| WIDE + b[i >> k & 1][k]));
+            FACES.iter().flat_map(move |f| [[f[0], f[1], f[2]], [f[0], f[2], f[3]]].map(|t| t.map(v)))
+        });
+        Mesh::build(faces)
+    }
+    /// How much of a rectangle has something in front of it along x (0), y (1) or z (2), looked at every so many steps.
+    fn shut(tris: &[[Vert; 3]], along: usize, size: [u32; 2], every: u32) -> f64 {
+        let (u, v) = ((along + 1) % 3, (along + 2) % 3);
+        let (nu, nv) = (size[0] / every, size[1] / every);
+        let seen = |i: u32, k: u32| {
+            let c = [i, k].map(|n| (WIDE + n * every + every / 2) as f64 + 0.31);
+            tris.iter().any(|t| {
+                let p = t.map(|q| [q.pos[u] as f64 - c[0], q.pos[v] as f64 - c[1]]);
+                let s: [f64; 3] = std::array::from_fn(|n| p[n][0] * p[(n + 1) % 3][1] - p[n][1] * p[(n + 1) % 3][0]);
+                s.iter().all(|x| *x >= 0.0) || s.iter().all(|x| *x <= 0.0)
+            })
+        };
+        (0..nu * nv).filter(|n| seen(n % nu, n / nu)).count() as f64 / (nu * nv) as f64
+    }
+
+    #[test]
+    fn a_floor_of_planks_gets_no_slits_and_a_stair_no_gaps() {
+        // 16 planks, 257 wide, 6 m long and 140 thick, one beside the other, then what is left of them at twice the error.
+        let planks: Vec<_> = (0..16).map(|i| [[i * 257, 0, 0], [(i + 1) * 257, 140, 6000]]).collect();
+        // Five steps, 420 high and 2 m deep and 10 m wide, each on the one before.
+        let steps: Vec<_> = (0..5).map(|i| [[i * 2000, i * 420, 0], [10_000, (i + 1) * 420, 10_000]]).collect();
+        for (what, list, along, size, least) in [("floor", planks, 1, [6000, 16 * 257], 0.97), ("stair", steps, 0, [5 * 420, 10_000], 0.97)] {
+            let mut mesh = boxes(&list);
+            for budget in [125.0, 250.0, 500.0] {
+                let left = made(&mesh, &|_| false, Goal { near: true, stays: false, ..goal(budget, true) });
+                let shut = shut(&left, along, size, 50);
+                println!("{what} at {budget}: {shut:.3} shut with {} triangles", left.len());
+                assert!(shut > least, "{what} at {budget}: only {shut:.3} of it is left with {} triangles", left.len());
+                mesh = Mesh::build(left.into_iter());
+            }
         }
     }
 

@@ -868,6 +868,54 @@ fn nothing_has_steps_past_where_it_is_gone() {
     Prover::new(&file).and_then(|mut p| p.run(20, 9)).expect("no crack");
 }
 
+/// Rails of all widths, each on a thick block: up to 1 km all of them are there, and further away those that are half a pixel
+/// wide or more. Whatever is slimmer may go, and does, or a zone would have twice the triangles from 2 km.
+#[test]
+fn a_rail_stays_until_it_is_half_a_pixel() {
+    let mut b = PackBuilder::new("rails", [-281.25, -40.0, -281.25, 281.25, 80.0, 281.25]);
+    let (pos, tris, col) = cell();
+    let land = b.mesh("land", &pos, &tris, &col);
+    b.place(land, 0, Kind::Static, &[IDENTITY]);
+    let (mut pos, mut tris): (Vec<[f32; 3]>, Vec<[u32; 3]>) = (vec![], vec![]);
+    let wide = |r: usize| 0.06 * 1.09f32.powi(r as i32);
+    let at = |r: usize| Vec3::new((r % 6) as f32 * 40.0 - 100.0, 30.0, (r / 6) as f32 * 40.0 - 100.0);
+    const RAILS: usize = 36;
+    for r in 0..RAILS {
+        let first = pos.len() as u32;
+        let ends: Vec<(f32, f32)> = [(0.0, 1.5), (2.0, 1.5)].into_iter().chain((0..9).map(|k| (2.01 + k as f32, wide(r)))).collect();
+        for &(x, w) in &ends {
+            pos.extend([[-0.5, -0.5], [0.5, -0.5], [0.5, 0.5], [-0.5, 0.5]].map(|s| (at(r) + Vec3::new(x, s[0] * w, s[1] * w)).to_array()));
+        }
+        for k in 0..ends.len() as u32 - 1 {
+            tris.extend((0..4u32).flat_map(|s| {
+                let l = (s + 1) % 4;
+                [[s, l, l + 4], [s, l + 4, s + 4]].map(|t| t.map(|v| first + 4 * k + v))
+            }));
+        }
+        let last = first + 4 * (ends.len() as u32 - 1);
+        tris.extend([[first, first + 2, first + 1], [first, first + 3, first + 2], [last, last + 1, last + 2], [last, last + 2, last + 3]]);
+    }
+    let mesh = b.mesh("rails", &pos, &tris, &[]);
+    b.place(mesh, 0, Kind::Static, &[IDENTITY]);
+    let file = cook_pack(&b.finish(), &Options::default()).expect("cook").file;
+    let (levels, _) = ::cook::levels::read(&file).expect("levels");
+    let mut went = 0;
+    for step in 0..60 {
+        let d = 200.0 * 1.05f32.powi(step);
+        let half = 0.5 * d / 1700.9;
+        let drawn: Vec<&[Vec3; 3]> = levels.iter().filter(|l| l.model == 0 && (l.from..l.to).contains(&d)).flat_map(|l| &l.tris).collect();
+        for r in 0..RAILS {
+            let end = at(r) + Vec3::X * 10.0;
+            let there = drawn.iter().any(|t| t.iter().any(|p| p.distance(end) < 1.5));
+            assert!(there || d >= 995.0 && wide(r) < 1.02 * half, "a rail {:.2} m wide is gone from {d:.0} m, where half a pixel is {half:.2} m", wide(r));
+            went += (!there && d < 3000.0) as usize;
+        }
+    }
+    println!("{went} times one of {RAILS} rails is gone nearer than 3 km");
+    assert!(went > 20, "what is too slim to be made out stays: {went}");
+    Prover::new(&file).and_then(|mut p| p.run(20, 9)).expect("no crack");
+}
+
 /// Where the land ends and the ring begins the two must also meet in height. A ring that shares
 /// the land's edge does so at every step. One with points of its own, and a lip that closes the
 /// slit up close, doesn't: far away the lip is gone, and the sky shows.

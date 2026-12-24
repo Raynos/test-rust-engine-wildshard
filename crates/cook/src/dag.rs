@@ -41,11 +41,14 @@ fn most_triangles(error: f32) -> usize {
 /// How far the zone's far record may be from the shape before it, in metres: what a large world
 /// allows (`stream`'s limit for a zone's last group).
 const FAR_STRAY: f32 = 36.0;
-/// Of a pixel: what is slimmer needn't be kept.
+/// Of an error, which is 1.7 pixels: what is slimmer needn't be kept.
 const FAINT: f64 = 0.05;
-/// The same further away, from 1 km on: half a pixel. Kept at a tenth, Sky Reach showed twice the triangles from 2 km, and
-/// six in ten of them were lower than half a pixel: planks, rails, roots.
-const FAR_FAINT: f64 = 0.5;
+/// The same from `FAR_FROM` on: half a pixel. Kept at a tenth of an error, Sky Reach showed twice the triangles from 2 km,
+/// and most of them were too low to be made out: planks, rails, roots.
+const FAR_FAINT: f64 = 0.5 / 1.7;
+/// The error that is seen from 1 km on. Steps past `NEAR` keep less of what is slim, so a group with anything slim waits
+/// until then, and until all that it lets go is half a pixel.
+const FAR_FROM: f32 = 1.0;
 /// Metres: steps with a larger error don't look after slim parts, since hardly any are wide enough to be seen. A zone may
 /// have a few hundred triangles then.
 const OLD_RULES: f32 = 2.0;
@@ -2485,7 +2488,10 @@ impl Builder<'_> {
         }
         let moved = (s.error * grid) as f32;
         let own_error = own + moved;
-        let error = own_error.max(2.0002 * before).max(step.least);
+        let mut error = own_error.max(2.0002 * before).max(step.least);
+        if goal.parts && !near && s.slim {
+            error = error.max(FAR_FROM / self.scale).max((s.let_go * grid / FAR_FAINT) as f32);
+        }
         Some(Result_ {
             targets,
             coarse,

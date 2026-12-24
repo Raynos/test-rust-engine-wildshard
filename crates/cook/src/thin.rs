@@ -17,11 +17,11 @@ use rustc_hash::{FxHashMap, FxHashSet};
 const WIDEST: f32 = 1.0;
 /// It is this many times as long as it's wide, at least as far as one looks.
 const LONG: f32 = 3.0;
-/// Of an error: what is slimmer can't be made out, and isn't looked at.
+/// Of an error, which is 1.7 pixels: what is slimmer can't be made out, and isn't looked at.
 const FAINTEST: f32 = 0.1;
 /// The same from 1 km on, where the cook lets go what is slimmer than half a pixel.
-const FAR_FAINTEST: f32 = 0.5;
-const FAR: f32 = 0.55;
+const FAR_FAINTEST: f32 = 0.5 / 1.7;
+const FAR: f32 = 0.99;
 /// Of the width at the finest step, so much has to be left.
 const LEFT: f32 = 0.5;
 
@@ -251,7 +251,7 @@ impl Source {
     pub fn is_empty(&self) -> bool {
         self.places.is_empty() && self.ridges.is_empty()
     }
-    /// Adds to `step` what is left of it in what is drawn. `error` is a pixel at 1,964 rows, in metres.
+    /// Adds to `step` what is left of it in what is drawn. `error` is 1.7 pixels at 1,964 rows, in metres.
     pub fn look(&self, drawn: &[[Vec3; 3]], error: f32, model: u32, copies: u32, step: &mut Step) {
         let tree = Bvh::new(drawn);
         if !self.ridges.is_empty() {

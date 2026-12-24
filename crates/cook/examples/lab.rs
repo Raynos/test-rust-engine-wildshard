@@ -39,8 +39,9 @@ fn main() {
                 let drawn: Vec<[Vec3; 3]> = now.iter().map(|t| t.map(|v| Vec3::from(v.pos.map(|c| c as f32)) * STEP + zero)).collect();
                 let mut step = Step::default();
                 source.look(&drawn, error, model, 1, &mut step);
+                let lost = lost(&fine, &drawn, error / 1.7);
                 let r = step.ridges.first().map_or(Default::default(), |r| r.1.clone());
-                line += &format!("  {error:5.2} m: {:5} tris, {:3}/{:3} broken, ridges {:.1} worst {:3}>1 {:3}>2;\n", now.len(), step.broken, step.parts, r.worst.0, r.over[0], r.over[1]);
+                line += &format!("  {error:5.2} m: {:5} tris, {:3}/{:3} broken, ridges {:.1} worst {:3}>1 {:3}>2; lost to the eye {:.1} % from {}\n", now.len(), step.broken, step.parts, r.worst.0, r.over[0], r.over[1], lost.0, lost.1);
                 if parts {
                     for b in &step.worst {
                         line += &format!("      {:.3} m wide, {:.3} left, in {} places, {:.2} to {:.2}\n", b.width[0], b.width[1], b.places, b.at, b.to);
@@ -50,4 +51,37 @@ fn main() {
             print!("{}\n{line}", if parts { " new rules" } else { " old rules" });
         }
     }
+}
+
+/// How much of what the source covers has nothing drawn within a pixel of it, in hundredths, and from which side that is most.
+fn lost(source: &[[Vec3; 3]], drawn: &[[Vec3; 3]], pixel: f32) -> (f32, Vec3) {
+    let sides = [Vec3::X, Vec3::Y, Vec3::Z, Vec3::new(1.0, 1.0, 0.0), Vec3::new(1.0, 0.2, 0.0), Vec3::new(0.0, 0.2, 1.0), Vec3::new(1.0, 0.3, 1.0), Vec3::new(1.0, 0.3, -1.0)];
+    let mut worst = (0.0, Vec3::ZERO);
+    for side in sides {
+        let (u, v) = side.normalize().any_orthonormal_pair();
+        let cover = |tris: &[[Vec3; 3]]| {
+            let mut m = std::collections::HashSet::new();
+            for t in tris {
+                let p = t.map(|p| glam::Vec2::new(p.dot(u), p.dot(v)) / pixel);
+                let (lo, hi) = (p[0].min(p[1]).min(p[2]).floor(), p[0].max(p[1]).max(p[2]).ceil());
+                let area = (p[1] - p[0]).perp_dot(p[2] - p[0]);
+                for y in lo.y as i32..hi.y as i32 {
+                    for x in lo.x as i32..hi.x as i32 {
+                        let c = glam::Vec2::new(x as f32 + 0.5, y as f32 + 0.5);
+                        if area.abs() > 1e-6 && (0..3).all(|k| (p[(k + 1) % 3] - p[k]).perp_dot(c - p[k]) * area.signum() >= 0.0) {
+                            m.insert((x, y));
+                        }
+                    }
+                }
+            }
+            m
+        };
+        let (a, b) = (cover(source), cover(drawn));
+        let gone = a.iter().filter(|c| !(-1..=1).any(|x| (-1..=1).any(|y| b.contains(&(c.0 + x, c.1 + y))))).count();
+        let share = 100.0 * gone as f32 / a.len().max(1) as f32;
+        if share > worst.0 {
+            worst = (share, side);
+        }
+    }
+    worst
 }
