@@ -36,6 +36,7 @@ pub mod order;
 pub mod others;
 pub mod packed;
 pub mod params;
+pub mod people;
 pub mod pieces;
 pub mod plan;
 pub mod plants;
@@ -74,6 +75,8 @@ mod hero;
 mod jobs;
 #[cfg(target_arch = "wasm32")]
 mod kept;
+#[cfg(target_arch = "wasm32")]
+mod live;
 #[cfg(target_arch = "wasm32")]
 mod loader;
 #[cfg(target_arch = "wasm32")]

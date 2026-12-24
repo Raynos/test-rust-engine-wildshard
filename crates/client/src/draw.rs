@@ -14,6 +14,7 @@ use gpu::rows::{CELL_METRES, InstanceRow, Looks, MaterialRow, PlacedRow, SkyView
 use gpu::scheduler::{Blame, Handle, Limits, State};
 use gpu::wgsl::Variant;
 use js_sys::{Array, Float64Array, JsString};
+use net::{Follows, Stance};
 use touch::Wish;
 use wasm_bindgen::prelude::*;
 use web_sys::{DedicatedWorkerGlobalScope, ImageBitmap, MessageEvent, OffscreenCanvas, Worker};
@@ -26,10 +27,12 @@ use crate::fit::{Pace, within};
 use crate::flight::{POSE, Pose, Route, camera_at};
 use crate::hero::{GONE, LOADS, OnFoot, Walks};
 use crate::hiding::Hiding;
+use crate::live::Live;
 use crate::loss;
 use crate::made_up::MadeUp;
 use crate::others::Other;
 use crate::params::{Choice, Mode, Params};
+use crate::people::Me;
 use crate::report::{Now, Parts, flag, frame, job, part};
 use crate::share::{Share, Taken};
 use crate::shared::{In, Shared};
@@ -227,6 +230,7 @@ struct App {
     hero: Walks,
     company: Company,
     made_up: MadeUp,
+    live: Live,
     /// When somebody wanted to walk where nothing is solid.
     refused_at: f64,
     solid_ms: [f64; 2],
@@ -236,7 +240,7 @@ struct App {
     /// The time by which all that has a path is in its place, drawn and stood on, and seconds that it is ahead of
     /// `time`: 0 for whoever is alone. Only `frame` sets the clock.
     clock: f64,
-    ahead: f64,
+    ahead: Follows,
     route_time: f64,
     last_raf: f64,
     /// Where the time of this frame went.
@@ -687,6 +691,35 @@ impl App {
         self.solid_ms = [ms, self.solid_ms[1].max(ms)];
     }
 
+    /// As others see one: on foot, or not at all.
+    fn me(&self, choice: Choice) -> Me {
+        let (feet, at) = (&self.feet, self.camera.at);
+        let walks = feet.way == Way::Walking && !self.autopilot;
+        let wall = feet.climbing().map(|c| c.into.x.atan2(c.into.z));
+        Me {
+            watches: !walks,
+            at: at.moved(Vec3::NEG_Y * if walks { feet.over() } else { 0.0 }),
+            velocity: feet.velocity(),
+            // The body faces +z without a turn, the camera -z.
+            looks: wall.unwrap_or(self.camera.yaw + std::f32::consts::PI),
+            on_ground: feet.stands(),
+            stance: match feet.swims() {
+                _ if wall.is_some() => Stance::Climbs,
+                Some(true) => Stance::Dives,
+                Some(false) => Stance::Swims,
+                None if feet.glides() => Stance::Glides,
+                None if feet.jumped_again() => Stance::Again,
+                None => Stance::Plain,
+            },
+            ride: feet.riding().map(|r| [r.yaw, r.bank, r.low]),
+            steed: feet.mounted().and_then(Steed::on),
+            deck: (feet.deck())
+                .map(|(on, middle, pose)| (on.number() as u16, middle.moved(Vec3::ZERO), pose)),
+            turned: feet.moved_by_it()[0],
+            choice,
+        }
+    }
+
     /// Metres to the nearest surface, near enough for the camera's speed.
     fn height_above(&self, at: WorldPos) -> f32 {
         match &self.world {
@@ -902,7 +935,8 @@ impl App {
         self.clock = if self.still {
             STILL_AT
         } else {
-            self.time + self.ahead
+            let server = self.live.time(raf);
+            self.ahead.go(self.time, dt.into(), server)
         };
 
         if self.renderer.is_none() {
@@ -912,6 +946,7 @@ impl App {
         self.fly(raf, dt);
         let first_use = self.shaders(start);
         let choice = self.choice();
+        let me = self.me(choice);
 
         let Some(r) = &mut self.renderer else {
             return true;
@@ -930,9 +965,14 @@ impl App {
             };
             let many = (self.params.crowd, self.params.riders);
             self.made_up.go(many, feet, dt, ground)
+        } else if lets_in && let Some(w) = &self.world {
+            let feet = &self.feet;
+            let decks = |cell, number| feet.deck_of(w.kind_at(cell)?, number);
+            self.live.go(raf, &me, &decks)
         } else {
             &[]
         };
+        self.shared.put(Now::Others, others.len() as f64);
         // Behind the hero, if there is one on foot.
         let (mut here, mut fov_y) = (self.camera.at, FOV_Y);
         let mut turn = self.camera.rotation();
@@ -1707,12 +1747,13 @@ async fn run(
         hero: Walks::default(),
         company: Company::default(),
         made_up: MadeUp::default(),
+        live: Live::default(),
         refused_at: f64::NEG_INFINITY,
         solid_ms: [0.0; 2],
         resets: 0,
         time: 0.0,
         clock: 0.0,
-        ahead: 0.0,
+        ahead: Follows::default(),
         route_time: 0.0,
         last_raf: now_ms(),
         parts: Parts::default(),

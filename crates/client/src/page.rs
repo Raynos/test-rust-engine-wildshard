@@ -301,6 +301,7 @@ impl Page {
             ("walking", (now(Now::Way) == 2.0).into()),
             ("riding", (now(Now::Rides) == 1.0).into()),
             ("clock", now(Now::Clock).into()),
+            ("people", (now(Now::Others) + 1.0).into()),
         ])
         .into()
     }
@@ -966,6 +967,7 @@ fn publish(page: &Rc<Page>) {
             ("stands", n(Now::Stands)),
             ("rides", n(Now::Rides)),
             ("horse", n(Now::Horse)),
+            ("others", n(Now::Others)),
             ("solidWaits", n(Now::SolidWaits)),
             (
                 "cell",
