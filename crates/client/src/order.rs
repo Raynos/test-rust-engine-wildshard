@@ -791,6 +791,7 @@ impl Line {
             return false; // Said before, and it is on its way again or given up.
         }
         f.damaged[piece] += 1;
+        f.often[piece].0 = 0; // It was of no use, so it doesn't wait: `DAMAGED` counts these.
         if f.damaged[piece] >= DAMAGED {
             f.states[piece] = State::Broken;
         } else {
