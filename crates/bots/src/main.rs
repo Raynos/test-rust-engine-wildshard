@@ -29,6 +29,8 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const _: () = assert!(Things::MOST_BYTES <= ROOM && News::MOST_BYTES <= ROOM);
 const ROOM: usize = 8192;
+/// Pages of solid shapes that all bots together keep, at 16 KiB each.
+const PAGES: usize = 1000;
 /// Milliseconds between two looks at who is near, and before a lost line is tried again.
 const LOOKS: f64 = 400.0;
 const AGAIN: f64 = 3000.0;
@@ -394,6 +396,7 @@ fn main() {
     }
     let _ = std::io::stdout().flush();
     let mut touch = world.touch(true);
+    touch.at_most(PAGES);
     let start = Instant::now();
     let since_1970 = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -503,7 +506,7 @@ fn main() {
             println!(
                 "{:.0} s: {} of {} there, {:.1} km, {} cells crossed ({} riding), {}, \
                  {} waves, {} rests; {}; stuck {}, left {}, put back {}, ways {} (none {}); longest stuck {:.1} s, for a way {:.1} s, stood {:.1} s; \
-                 {:.1} % of a processor, {:.0} MB, a tick {late:.0} ms late, lines lost {}",
+                 {:.1} % of a processor, {:.0} MB, a tick {late:.0} ms late, lines lost {}; {} thousand places known, {} zones forgotten, {} pages",
                 now / 1000.0,
                 lines.iter().filter(|l| l.wire.is_some()).count(),
                 bots.len(),
@@ -525,6 +528,9 @@ fn main() {
                 (is[0] - before[0]) / (now - told).max(1.0) * 100_000.0,
                 is[1],
                 lines.iter().map(|l| l.lost).sum::<u32>(),
+                finder.known()[0] / 1000,
+                finder.known()[1],
+                touch.stats().pages,
             );
             (told, before, late) = (now, is, 0.0);
             let _ = std::io::stdout().flush();

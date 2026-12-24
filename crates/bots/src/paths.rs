@@ -239,6 +239,11 @@ impl Net {
         self.nodes.get(n).map(|n| n.at)
     }
 
+    /// How many places it knows. Each takes 60 to 110 bytes.
+    pub fn places(&self) -> usize {
+        self.nodes.len()
+    }
+
     fn put(&mut self, at: Vec3) -> u32 {
         let k = key(at);
         for y in [0, -1, 1] {

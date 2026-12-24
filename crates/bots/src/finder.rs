@@ -13,6 +13,8 @@ use touch::{Near, Touch};
 
 /// Pages of solid shapes that it keeps, at 16 KiB each, and as many again for lifts.
 const PAGES: [usize; 2] = [640, 192];
+/// Places that it knows in all zones together. Beyond that it forgets the zone that nobody asked about for longest.
+const PLACES: usize = 500_000;
 /// Seconds that it works at a time, before it lets others.
 const SLICE: f64 = 0.004;
 /// When so many wait for a way it takes so many times its share: at first nobody knows any ground.
@@ -51,6 +53,8 @@ pub enum Answer {
 
 pub struct Finder {
     waiting: Arc<AtomicUsize>,
+    /// Places that it knows, and how often it has forgotten a zone.
+    known: Arc<[AtomicUsize; 2]>,
     asks: Option<Sender<(usize, usize, Ask)>>,
     pub answers: Receiver<(usize, Answer)>,
     thread: Option<JoinHandle<()>>,
@@ -61,6 +65,9 @@ type Boards = HashMap<(usize, usize), Arc<Vec<Option<Vec<Vec3>>>>>;
 struct Looks {
     world: Arc<World>,
     nets: Vec<Net>,
+    /// By which ask each of them was last needed.
+    last: Vec<u64>,
+    count: u64,
     still: Touch,
     moves: Touch,
     boards: Boards,
@@ -74,6 +81,8 @@ impl Finder {
         let (tells, answers) = channel();
         let waiting = Arc::new(AtomicUsize::new(0));
         let waits = waiting.clone();
+        let known = Arc::new([AtomicUsize::new(0), AtomicUsize::new(0)]);
+        let knows = known.clone();
         let thread = std::thread::spawn(move || {
             let mut looks = Looks::new(world);
             let mut began = Instant::now();
@@ -93,6 +102,8 @@ impl Finder {
                 rest();
                 let answer = looks.answer(kind, ask, &mut rest);
                 waits.fetch_sub(1, Relaxed);
+                knows[1].fetch_add(looks.forgets(kind), Relaxed);
+                knows[0].store(looks.places(), Relaxed);
                 if let Some(answer) = answer
                     && tells.send((who, answer)).is_err()
                 {
@@ -102,10 +113,16 @@ impl Finder {
         });
         Finder {
             waiting,
+            known,
             asks: Some(asks),
             answers,
             thread: Some(thread),
         }
+    }
+
+    /// How many places it knows, and how often it has forgotten all of a zone.
+    pub fn known(&self) -> [usize; 2] {
+        [self.known[0].load(Relaxed), self.known[1].load(Relaxed)]
     }
 
     /// `kind`: of the zone that all its places count in. All but `Ask::Shut` are answered, in their order.
@@ -133,12 +150,34 @@ impl Looks {
         moves.at_most(PAGES[1]);
         Looks {
             nets: world.kinds.iter().map(|_| Net::default()).collect(),
+            last: vec![0; world.kinds.len()],
+            count: 0,
             still,
             moves,
             boards: HashMap::new(),
             rng: crate::Rng(77),
             world,
         }
+    }
+
+    fn places(&self) -> usize {
+        self.nets.iter().map(Net::places).sum()
+    }
+
+    /// So that its memory stays as it is. How many zones it has forgotten.
+    fn forgets(&mut self, kind: usize) -> usize {
+        self.count += 1;
+        self.last[kind] = self.count;
+        let mut many = 0;
+        while self.places() > PLACES {
+            let old = (0..self.nets.len())
+                .filter(|k| *k != kind && self.nets[*k].places() > 0)
+                .min_by_key(|k| self.last[*k]);
+            let Some(old) = old else { break };
+            self.nets[old] = Net::default();
+            many += 1;
+        }
+        many
     }
 
     fn answer(&mut self, kind: usize, ask: Ask, rest: &mut dyn FnMut()) -> Option<Answer> {

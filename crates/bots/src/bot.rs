@@ -369,13 +369,14 @@ impl Bot {
         let mut wish = Wish::default();
         let mut wants = false;
         let waits = self.asked.is_some() && self.ahead == 0;
-        if waits && self.waves.is_none() {
+        let halts = self.waves.is_some() && !self.body.rides();
+        if waits && !halts {
             // On its feet, that is, and not at once.
             let long = self.asked.is_some_and(|a| a > PACES);
             if let Some(w) = self.paces(false).filter(|_| long) {
                 (wish, wants) = (w, true);
             }
-        } else if self.waves.is_none() {
+        } else if !halts {
             let first = self.script.front().cloned();
             let goes = match first {
                 Some(Todo::Cross(..)) | None => self.does(first, now),
@@ -402,7 +403,7 @@ impl Bot {
                 }
             }
         }
-        if let Some((_, to)) = self.waves {
+        if let Some((_, to)) = self.waves.filter(|_| halts) {
             self.body.looks = to.x.atan2(to.z);
         }
         self.last = self.body.feet();
@@ -566,10 +567,11 @@ impl Bot {
             self.waves = None;
         }
         let b = &self.body;
-        let free = b.stands() && !b.rides() && !b.climbs() && !b.swims() && !b.is_carried();
+        // From the saddle, too: then it rides on.
+        let free = b.stands() && !b.climbs() && !b.swims() && !b.is_carried();
         let doing = matches!(
             self.script.front(),
-            Some(Todo::Along(..) | Todo::Wait(..) | Todo::Rest(_))
+            Some(Todo::Along(..) | Todo::Cross(..) | Todo::Wait(..) | Todo::Rest(_))
         );
         self.known.retain(|k| now.time - k.1 < KNOWS);
         // Nobody stands for ever because so many come by.
