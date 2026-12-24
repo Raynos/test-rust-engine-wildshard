@@ -551,7 +551,14 @@ impl Held {
                 break;
             }
         }
-        if up < 0.0 && !found && (above < NEAR_TOP || stands()) {
+        // Beside the middle a ledge may jut into a wall that is free there: past it.
+        let past = self.face.wall && self.aside.abs() > STALLS[2] && self.stalls.tries < 3;
+        if up < 0.0 && !found && above >= NEAR_TOP && past {
+            let s = &mut self.stalls;
+            if s.tries < 2 {
+                (s.high, s.waits, s.tries) = (feet.y, STALLS[1], 1);
+            }
+        } else if up < 0.0 && !found && (above < NEAR_TOP || stands()) {
             // Down where the ground slants, or on a ledge that is too wide to climb round.
             return if above < NEAR_TOP {
                 Goes::Off

@@ -274,7 +274,14 @@ impl World<'_> {
                     // At its end a lift's floor may lie a little below the one that it comes to.
                     // The ground there may reach into it, and a board hovers half a metre over what is below it.
                     let most = if how == "board" { 1.7 } else { 1.1 };
-                    let gone = by.with_y(0.0).length() > 1.6 || !(-0.7..most).contains(&by.y);
+                    // It may lead them further onto its floor, but not over its edge.
+                    let on_it = first + by;
+                    let over = on_it
+                        .clamp(min, max)
+                        .with_y(0.0)
+                        .distance(on_it.with_y(0.0))
+                        > 0.25;
+                    let gone = over || !(-0.7..most).contains(&by.y);
                     // Where it rests its floor may lie just under the one that they stand on.
                     let rests = pose(self, s + t - DT as f64).pos.distance(p.pos) < 1e-4;
                     away = if rides || rests { 0.0 } else { away + DT };
