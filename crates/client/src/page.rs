@@ -26,6 +26,8 @@ use crate::who::Who;
 const LOOK_MS: i32 = 250;
 /// How often it is looked whether the player still waits for solid shapes.
 const WAITS_MS: i32 = 100;
+/// Milliseconds between two looks whether the picture has to go dark. A wind goes 1.5 m in that time.
+const DARK_MS: i32 = 50;
 const ASLEEP_LOOKS: u32 = 10;
 const OVERLAY_MS: i32 = 250;
 /// How long leaving the page may wait for the graphics card, in milliseconds.
@@ -530,6 +532,49 @@ fn say_waits(window: &Window, shared: &Shared) -> Result<(), JsValue> {
     window.set_interval_with_callback_and_timeout_and_arguments_0(
         look.as_ref().unchecked_ref(),
         WAITS_MS,
+    )?;
+    look.forget(); // lives as long as the page
+    Ok(())
+}
+
+/// A black sheet over the picture while the air carries somebody through rock.
+fn go_dark(window: &Window, shared: &Shared) -> Result<(), JsValue> {
+    let (w, shared, sheet) = (window.clone(), shared.clone(), RefCell::new(None));
+    let sheet: RefCell<Option<web_sys::Element>> = sheet;
+    let was = Cell::new(false);
+    let look = Closure::<dyn FnMut()>::new(move || {
+        let dark = shared.get(Now::Dark) == 1.0;
+        if dark == was.replace(dark) {
+            return;
+        }
+        let mut sheet = sheet.borrow_mut();
+        let sheet = match &*sheet {
+            Some(s) => s,
+            None => {
+                let Some(s) = w.document().and_then(|d| {
+                    let s = d.create_element("div").ok()?;
+                    s.set_id("dark");
+                    d.body()?.append_child(&s).ok()?;
+                    Some(s)
+                }) else {
+                    return;
+                };
+                sheet.insert(s)
+            }
+        };
+        let _ = sheet.set_attribute(
+            "style",
+            &format!(
+                "position:fixed;inset:0;background:#000;pointer-events:none;z-index:1;\
+                 opacity:{};transition:opacity {}ms linear",
+                dark as u8,
+                if dark { 120 } else { 350 },
+            ),
+        );
+    });
+    window.set_interval_with_callback_and_timeout_and_arguments_0(
+        look.as_ref().unchecked_ref(),
+        DARK_MS,
     )?;
     look.forget(); // lives as long as the page
     Ok(())
@@ -1158,6 +1203,7 @@ pub fn start() -> Result<(), JsValue> {
 
     watch_frames(&window, &document, &page)?;
     say_waits(&window, &page.shared)?;
+    go_dark(&window, &page.shared)?;
     let show = Params::parse(&query).map_or(true, |p| p.overlay);
     if show {
         let panel = Panel::new(&window)?;

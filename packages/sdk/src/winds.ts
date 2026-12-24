@@ -28,6 +28,9 @@ export interface BlastOptions { from: Point; to: Point; /** Metres that the arc 
 /** Ground without a way on. Somebody who falls there is back where they came from after 4 seconds; somebody who flew there stays. */
 export interface LostOptions { at: Point; radius: number; /** Metres above and below that belong to it. */ high: number }
 
+/** A shaft through rock, from its middle at the bottom up to `top`. */
+export interface DarkOptions { at: Point; top: number; radius: number }
+
 /** What a zone says of its air. `zone.winds` is one. */
 export class Winds {
   private readonly lines: string[] = [];
@@ -63,6 +66,11 @@ export class Winds {
   }
   /** A fall ends at this height, and whoever fell is back where they came from. Without it that is 5 m below the lowest solid thing. */
   deep(y: number): void { this.add('deep', 'here', [y]); }
+  /** Rock that a wind carries people through: the picture is black while they are in it. */
+  dark(name: string, o: DarkOptions): void {
+    const at = triple(o.at); this.above('dark', name, { radius: o.radius, height: o.top - at[1] });
+    this.add('dark', name, [...at, o.top, o.radius]);
+  }
   /** The text of `name.winds`, or nothing if there is nothing to say. */
   text(): string | undefined { return this.lines.length ? `winds 1\n${this.lines.join('\n')}\n` : undefined; }
 }

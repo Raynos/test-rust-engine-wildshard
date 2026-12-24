@@ -188,6 +188,17 @@ impl Feet {
         }
     }
 
+    /// The air carries somebody through rock.
+    pub fn is_dark(&self) -> bool {
+        let at = match (&self.rider, &self.walker) {
+            (Some(r), _) => r.is_carried().then(|| r.eyes()),
+            (None, Some(w)) => w.is_carried().then(|| w.eyes()),
+            _ => None,
+        };
+        let near = &self.near[..self.count];
+        at.zip(self.touch.as_ref()).is_some_and(|(at, t)| t.is_dark(near, at))
+    }
+
     pub fn stats(&self) -> Stats {
         self.touch
             .as_ref()

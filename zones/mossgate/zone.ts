@@ -47,6 +47,7 @@ export default defineZone({ slug: 'mossgate', name: 'Mossgate', seed: 2026, sour
   // Up from the Updraft Hall through the chimney in the rock, high over the quarry's pit and down onto its west rim.
   const rim = H.h(RIM.x, RIM.z) - UP;
   zone.winds.lift('updraft hall', { at: [FOOT.x, H.floorAt(FOOT.x, FOOT.z) - UP, FOOT.z], top: rim + 14, radius: 2.6, speed: 30, lands: [RIM.x, rim, RIM.z] });
+  zone.winds.dark('updraft hall', { at: [FOOT.x, H.ceilAt(FOOT.x, FOOT.z) - UP - 3, FOOT.z], top: H.h(FOOT.x, FOOT.z) - UP + 3, radius: 6 });
   zone.spawn([3, H.h(3, 236) - UP + .1, 236], 0);
   if (zone.travel) {
     const y = (x: number, z: number): number => H.h(x, z) - UP, turn = RING.length - 1;

@@ -1144,6 +1144,7 @@ impl App {
                 Now::SolidWaits,
                 (self.feet.waits() && !self.autopilot) as u8 as f64,
             ),
+            (Now::Dark, self.feet.is_dark() as u8 as f64),
             (
                 Now::WalkRefused,
                 (self.last_raf - self.refused_at < 5000.0) as u8 as f64,

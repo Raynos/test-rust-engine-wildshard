@@ -306,6 +306,8 @@ pub enum Now {
     SolidWaits,
     /// Somebody wanted to walk where nothing is solid, a moment ago.
     WalkRefused,
+    /// The air carries somebody through rock.
+    Dark,
     /// Milliseconds that solid shapes took in the last frame, and the most ever.
     SolidMs,
     SolidMsMost,
