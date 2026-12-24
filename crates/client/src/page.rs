@@ -309,10 +309,11 @@ impl Page {
         let now = |n| self.shared.get(n);
         let way = now(Now::Way) as u32;
         let keys = match way {
-            0 => "noclip on    N off, F walk, B hoverboard",
-            1 => "noclip off   N on, F walk, B hoverboard",
+            0 => "noclip on    N off, F walk, B hoverboard, H horse",
+            1 => "noclip off   N on, F walk, B hoverboard, H horse",
+            _ if now(Now::Horse) == 1.0 => "riding       H walk, F fly, Shift gallop, Space jump",
             _ if now(Now::Rides) == 1.0 => "riding       B walk, F fly, Space jump",
-            _ => "walking      F fly, B hoverboard, Shift run, Space jump, twice and held: glide",
+            _ => "walking      F fly, B hoverboard, H horse, Shift run, Space jump, twice and held: glide",
         };
         let solid = match now(Now::SolidHere) as u32 {
             _ if now(Now::WalkRefused) == 1.0 => {
@@ -521,6 +522,11 @@ fn say_waits(window: &Window, shared: &Shared) -> Result<(), JsValue> {
         });
         let comes = shared.get(Now::BoardWaits) == 1.0;
         let text = text.or(comes.then_some("The hoverboard is on its way."));
+        let text = text.or(match shared.get(Now::HorseWaits) as u32 {
+            1 => Some("The horse is on its way."),
+            2 => Some("The horse can't come: the graphics card or the server doesn't show it."),
+            _ => None,
+        });
         let line = &mut *line.borrow_mut();
         if line.as_ref().map(|(said, _)| *said) == text {
             return;
@@ -632,6 +638,10 @@ fn controls(document: &Document, window: &Window, canvas: &HtmlCanvasElement, sh
             }
             "KeyB" => {
                 s.add(In::Board, 1);
+                say_why(&w, &s);
+            }
+            "KeyH" => {
+                s.add(In::Horse, 1);
                 say_why(&w, &s);
             }
             "Space" => {
@@ -952,6 +962,7 @@ fn publish(page: &Rc<Page>) {
             ("rescued", n(Now::WalkRescued)),
             ("stands", n(Now::Stands)),
             ("rides", n(Now::Rides)),
+            ("horse", n(Now::Horse)),
             ("solidWaits", n(Now::SolidWaits)),
             (
                 "cell",

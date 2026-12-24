@@ -6,12 +6,13 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use glam::{Quat, Vec3};
+use gpu::device::Gpu;
 use gpu::hero::{DIPS, HeroPainter, Part, Stand, Tools};
 use gpu::js::{message, obj};
+use gpu::pools::Pools;
 use gpu::renderer::Renderer;
-use hero::{Follow, Hero, LENS, Look, Motion, Player, Ride};
+use hero::{Follow, Hero, LENS, Look, Motion, Player, Ride, Saddle};
 use js_sys::Uint8Array;
-use touch::EYES;
 use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::{JsFuture, spawn_local};
 use web_sys::{DedicatedWorkerGlobalScope, Response};
@@ -38,6 +39,18 @@ const HURRIES: f32 = 60.0;
 pub const HAVE: [&str; 4] = ["off", "loading", "on", "failed"];
 pub const LOADS: usize = 1;
 const ON: usize = 2;
+pub const FAILED: usize = 3;
+
+/// The horse's file, `packages/sdk/heroes/horse.ts`. Whoever is on foot can call him, in every zone.
+const HORSE: &str = "./data/horse.wshero";
+/// Seconds in which he is there, or gone again.
+const COMES: f32 = 0.35;
+/// The camera looks so many metres higher at somebody on a horse, and is as far off as on a board at this part of
+/// its speed: slow, and what a gallop adds.
+const HIGHER: f32 = 0.75;
+const FARTHER: [f32; 2] = [0.4, 0.4];
+/// Radians that he goes up and down with the ground at most.
+const CLIMBS: f32 = 0.45;
 
 #[derive(Default)]
 enum State {
@@ -88,13 +101,18 @@ struct Body {
 
 impl Body {
     /// The next step towards having it. Returns what went wrong, once.
-    fn load(&mut self, r: &mut Renderer, seat: usize, soon: bool) -> Option<String> {
-        let who = self.who?;
+    fn load(
+        &mut self,
+        (gpu, pools): (&Gpu, &Pools),
+        to: &mut Option<HeroPainter>,
+        url: String,
+        soon: bool,
+    ) -> Option<String> {
         let news = self.inbox.borrow_mut().take();
         match news {
             Some(News::File(file)) => (self.file, self.state) = (Rc::new(file), State::Here),
             Some(News::Painter(p)) => {
-                (r.heroes[seat], self.state) = (Some(*p), State::Ready);
+                (*to, self.state) = (Some(*p), State::Ready);
             }
             Some(News::Failed(why)) => return Some(format!("no hero: {why}")),
             None => {}
@@ -104,7 +122,7 @@ impl Body {
                 self.state = State::Busy;
                 let inbox = self.inbox.clone();
                 spawn_local(async move {
-                    let news = fetch(&who.url(), soon)
+                    let news = fetch(&url, soon)
                         .await
                         .map_or_else(News::Failed, News::File);
                     *inbox.borrow_mut() = Some(news);
@@ -114,7 +132,7 @@ impl Body {
                 self.state = State::Busy;
                 let made = Hero::read(&self.file)
                     .map_err(|e| e.to_string())
-                    .and_then(|h| Ok((Tools::new(&r.gpu, &r.pools, &h, &self.file)?, h)));
+                    .and_then(|h| Ok((Tools::new(gpu, pools, &h, &self.file)?, h)));
                 let (inbox, file) = (self.inbox.clone(), self.file.clone());
                 spawn_local(async move {
                     let made = match made {
@@ -149,6 +167,19 @@ pub struct Walks {
     wanted: Who,
     /// Goes on from frame to frame while on foot.
     now: Option<Now>,
+    horse: Horse,
+}
+/// He comes under whoever calls him.
+#[derive(Default)]
+struct Horse {
+    body: Body,
+    failed: bool,
+    player: Option<Player>,
+    /// How much of him is there, and how he is turned with the ground.
+    shows: f32,
+    tilt: Quat,
+    /// Where he was last, for as long as he fades.
+    stands: Option<(WorldPos, f32)>,
 }
 struct Now {
     worn: Worn,
@@ -210,7 +241,9 @@ impl Walks {
             let Some(own) = own else { continue };
             let body = &mut self.bodies[own];
             if rests || !body.rests() {
-                let why = body.load(r, own, soon && who == self.wanted);
+                let card = (&r.gpu, &r.pools);
+                let soon = soon && who == self.wanted;
+                let why = body.load(card, &mut r.heroes[own], who.url(), soon);
                 if why.is_some() {
                     self.failed |= 1 << who.number();
                     *body = Body::default();
@@ -242,9 +275,31 @@ impl Walks {
         Some(own)
     }
 
+    /// The next step towards having the horse, once somebody wants him. Returns what went wrong, once.
+    pub fn load_horse(&mut self, r: &mut Renderer, wanted: bool) -> Option<String> {
+        let horse = &mut self.horse;
+        // After a failure he is asked for again when he is called again.
+        horse.failed &= wanted;
+        if horse.failed || !wanted && horse.body.rests() {
+            return None;
+        }
+        let card = (&r.gpu, &r.pools);
+        let why = (horse.body).load(card, &mut r.mount, HORSE.into(), true)?;
+        (horse.failed, horse.body) = (true, Body::default());
+        Some(why)
+    }
+    /// The place in `HAVE`, once he is wanted.
+    pub fn have_horse(&self) -> usize {
+        match self.horse.body.state {
+            _ if self.horse.failed => FAILED,
+            State::Ready => ON,
+            _ => LOADS,
+        }
+    }
+
     /// The card was lost, and with it all that was on it. Answers from the old one go nowhere.
     pub fn new_card(&mut self) {
-        for body in &mut self.bodies {
+        for body in (self.bodies.iter_mut()).chain([&mut self.horse.body]) {
             body.inbox = Inbox::default();
             body.state = if body.file.is_empty() {
                 State::Off
@@ -279,7 +334,8 @@ impl Walks {
     /// Nobody is on foot, or they don't want to see anybody.
     pub fn leave(&mut self, r: &mut Renderer) {
         self.now = None;
-        for painter in r.heroes.iter_mut().flatten() {
+        (self.horse.player, self.horse.shows) = (None, 0.0);
+        for painter in r.heroes.iter_mut().flatten().chain(&mut r.mount) {
             painter.stand(&r.pools, None, |_, _| {});
         }
     }
@@ -318,19 +374,26 @@ impl Walks {
         }
         let now = self.now.as_mut()?;
         let (pools, heroes) = (&r.pools, &mut r.heroes);
-        let motion = Motion {
+        let mut motion = Motion {
             velocity: o.feet.velocity(),
             on_ground: o.feet.stands(),
             again: o.feet.jumped_again(),
             glides: o.feet.glides(),
-            ride: o.feet.riding().map(|r| Ride {
+            ..Default::default()
+        };
+        // The ground under the feet, or under the hooves.
+        let ground = o.eyes.moved(Vec3::NEG_Y * o.feet.over());
+        let on_horse = o.feet.is_on_horse();
+        motion.sits = (self.horse).go(r.mount.as_ref(), on_horse, &o, motion, ground, dt);
+        if !on_horse {
+            motion.ride = o.feet.riding().map(|r| Ride {
                 yaw: r.yaw,
                 bank: r.bank,
                 speed: r.speed,
                 low: r.low,
                 face: r.face,
-            }),
-        };
+            });
+        }
 
         // Who comes takes over the step from who was there, and what is known of the water.
         let mut comes = [false; SEATS];
@@ -368,18 +431,21 @@ impl Walks {
 
         // Solid things count from the middle of the cell that the feet keep, until they look round again.
         let base = o.feet.middle();
-        let feet = o.eyes.moved(Vec3::NEG_Y * EYES);
+        let feet = ground;
         let at = feet.from(base);
         let water = heroes[seat(&self.bodies, now.worn.who())?]
             .as_ref()?
             .water();
         let look = Look {
-            feet: at,
+            feet: at + Vec3::Y * if on_horse { HIGHER } else { 0.0 },
             velocity: motion.velocity,
             turn: o.turn,
             aspect: o.aspect,
             water: water.filter(|_| !first),
-            fast: motion.ride.map_or(0.0, |r| r.speed),
+            fast: match motion.sits {
+                Some(s) if on_horse => FARTHER[0] + FARTHER[1] * s.fast,
+                _ => motion.ride.map_or(0.0, |r| r.speed),
+            },
         };
         let shot = now.follow.go(look, dt, |from, way| {
             o.feet.sweep(LENS, from, way).map_or(1.0, |h| h.part)
@@ -395,9 +461,13 @@ impl Walks {
         let feet_lit = o.feet.sweep(0.05, low, to_sun * SUN).is_none();
         let sky = 1.0 + (UNDER_ROOF - 1.0) * now.follow.roof();
         for i in 0..SEATS {
-            let (Some(player), Some(part)) = (&now.players[i], parts[i]) else {
+            let (Some(player), Some(mut part)) = (&now.players[i], parts[i]) else {
                 continue;
             };
+            if on_horse {
+                // From then on their shadow is in his.
+                part.shade *= 1.0 - self.horse.shows;
+            }
             let stand = Stand {
                 feet: feet.pos,
                 from_camera: feet.from(eye),
@@ -421,12 +491,78 @@ impl Walks {
                     player.matrices(hero, bones)
                 });
         }
+        r.ridden = on_horse;
+        if let Some(painter) = &mut r.mount {
+            let (player, stands) = (&self.horse.player, self.horse.stands);
+            let stand = player.as_ref().zip(stands).map(|(p, (at, yaw))| {
+                let stand = Stand {
+                    feet: at.pos,
+                    from_camera: at.from(eye),
+                    yaw,
+                    space,
+                    light: [now.sun, sky],
+                    follow: 1.0 - (-dt / BAKED).exp(),
+                    feet_lit,
+                    to_sun,
+                    shows: shot.shows * self.horse.shows,
+                    board: 0.0,
+                    part: Part::ALL,
+                };
+                (p, stand)
+            });
+            let tilt = self.horse.tilt;
+            painter.stand(pools, stand.map(|s| s.1), |hero, bones| {
+                if let Some((player, _)) = stand {
+                    player.matrices_on(hero, tilt, bones);
+                }
+            });
+        }
         Some(Seat {
             at: eye,
             fov: shot.fov,
         })
     }
 }
+
+impl Horse {
+    /// Goes on for `dt` seconds under somebody, or fades where he was left. Returns his saddle.
+    fn go(
+        &mut self,
+        painter: Option<&HeroPainter>,
+        ridden: bool,
+        o: &OnFoot,
+        motion: Motion,
+        ground: WorldPos,
+        dt: f32,
+    ) -> Option<Saddle> {
+        let step = dt / COMES;
+        self.shows = (self.shows + if ridden { step } else { -step }).clamp(0.0, 1.0);
+        let hero = painter.map(|p| p.hero());
+        let (Some(hero), true) = (hero, ridden || self.shows > 0.0) else {
+            (self.player, self.stands) = (None, None);
+            return None;
+        };
+        let Some(riding) = o.feet.riding().filter(|_| ridden) else {
+            // Nobody holds him any more. He stands where he was, and is gone in a moment.
+            return None;
+        };
+        let new = || Player::new(hero, riding.yaw);
+        let player = self.player.get_or_insert_with(new);
+        player.go(hero, motion, dt);
+        player.face(riding.yaw);
+        // Uphill his head goes up. To the side his legs make up for the slope.
+        let face = riding.face.normalize_or(Vec3::Y);
+        let ahead = Vec3::new(riding.yaw.sin(), 0.0, riding.yaw.cos());
+        let climb = (face.dot(ahead) / face.y.max(0.3)).atan();
+        let lean = Quat::from_rotation_z(riding.bank * LEANS * riding.speed);
+        let to = Quat::from_rotation_x(climb.clamp(-CLIMBS, CLIMBS)) * lean;
+        self.tilt = self.tilt.slerp(to, 1.0 - (-dt / 0.1).exp());
+        self.stands = Some((ground, riding.yaw));
+        player.saddle(hero, self.tilt, riding.speed)
+    }
+}
+/// Radians that he leans into the sharpest curve at a gallop.
+const LEANS: f32 = 0.16;
 
 /// After everything that the world still wants, unless the player waits for it.
 pub async fn fetch(url: &str, soon: bool) -> Result<Vec<u8>, String> {

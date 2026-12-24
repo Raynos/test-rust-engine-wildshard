@@ -7,8 +7,10 @@ mod file;
 mod follow;
 mod play;
 mod pose;
+mod sit;
 
 pub use file::{Bone, Clip, Drive, Error, Hero, JOINTS, Joint, Level, MOST_BONES, Paint, VERTEX};
 pub use follow::{Follow, LENS, Look, Shot};
 pub use play::{Motion, Player, Ride};
 pub use pose::{Matrix, Pose};
+pub use sit::Saddle;

@@ -4,7 +4,9 @@
 use format::GROUND_CELL;
 use format::solid::SLOT;
 use glam::Vec3;
-use touch::{Ask, Body, Hit, Near, Rider, Riding, Stats, Touch, Walker, Winds, Wish};
+use touch::{
+    Ask, Body, EYES, Hit, Mount, Near, Rider, Riding, Stats, TALL, Touch, Walker, Winds, Wish,
+};
 
 use crate::camera::WorldPos;
 use crate::layout::Place;
@@ -84,6 +86,8 @@ fn ends(touch: &Touch, near: &[Near]) -> [Vec3; 2] {
 const AGAIN: f32 = 5.0;
 /// Metres a second, over the ground, that somebody keeps who flew and now is on foot.
 const RUNS: f32 = 10.0;
+/// Half as wide as somebody's box, in metres.
+const HEAD: f32 = 0.3;
 /// Metres below somebody in the air from which the shapes are asked for first.
 const DROP: f32 = 300.0;
 /// Who flies lower and slower than this may soon want to walk: so many shapes at a time are fetched ahead,
@@ -106,9 +110,9 @@ pub struct Feet {
     /// How it is meant to. Noclip only goes off once the shapes round the camera are here.
     wish: Way,
     walker: Option<Walker>,
-    /// On the hoverboard, in place of the walker, as soon as `board` says so and it has found its feet.
+    /// On the hoverboard or the horse, in place of the walker, as soon as `mount` says so and it has found its feet.
     rider: Option<Rider>,
-    board: bool,
+    mount: Option<&'static Mount>,
     /// Zones round `cell`, whose middle all places count from.
     near: [Near; CELLS],
     count: usize,
@@ -170,9 +174,16 @@ impl Feet {
         }
     }
 
-    /// On foot: onto the hoverboard, or off it.
-    pub fn board(&mut self, on: bool) {
-        self.board = on;
+    /// On foot: onto the hoverboard or the horse, or off it.
+    pub fn mount(&mut self, on: Option<&'static Mount>) {
+        self.mount = on;
+    }
+    /// What somebody rides, if they do.
+    pub fn mounted(&self) -> Option<&'static Mount> {
+        self.rider.map(|r| r.mount())
+    }
+    pub fn is_on_horse(&self) -> bool {
+        self.mounted().is_some_and(|m| m.paces.is_some())
     }
     /// How somebody stands on it, if they do.
     pub fn riding(&self) -> Option<Riding> {
@@ -204,7 +215,8 @@ impl Feet {
             _ => None,
         };
         let near = &self.near[..self.count];
-        at.zip(self.touch.as_ref()).is_some_and(|(at, t)| t.is_dark(near, at))
+        at.zip(self.touch.as_ref())
+            .is_some_and(|(at, t)| t.is_dark(near, at))
     }
 
     pub fn stats(&self) -> Stats {
@@ -461,21 +473,27 @@ impl Feet {
         let (Some(w), Some(touch)) = (&mut self.walker, &self.touch) else {
             return at;
         };
-        match self.rider {
-            None if self.board && self.ready => {
-                self.rider = Some(Rider::new(w.feet(), w.velocity(), yaw).with_home(w.home()));
-            }
-            Some(r) if !self.board => {
-                let counts = w.counts;
-                *w = Walker::new(r.eyes(), r.velocity()).with_home(r.home());
-                w.counts = counts;
-                w.counts.held += r.counts.held;
-                w.counts.rescued += r.counts.rescued;
-                self.rider = None;
-            }
-            _ => {}
-        }
         let near = &self.near[..self.count];
+        // From one mount to another it gets off first.
+        if let Some(r) = self.rider.filter(|r| self.mount != Some(r.mount())) {
+            let counts = w.counts;
+            *w = Walker::new(r.eyes(), r.velocity()).with_home(r.home());
+            w.counts = counts;
+            w.counts.held += r.counts.held;
+            w.counts.rescued += r.counts.rescued;
+            self.rider = None;
+        }
+        if let Some(mount) = self.mount.filter(|_| self.rider.is_none() && self.ready) {
+            let mut feet = w.feet();
+            if mount.paces.is_some() {
+                // Up into the saddle at once, or he would grow out of the ground. As far as there is room.
+                let head = Body::ball(HEAD);
+                let way = Vec3::Y * mount.hovers;
+                let hit = touch.sweep(near, &head, feet + Vec3::Y * (TALL - HEAD), way);
+                feet += way * hit.map_or(1.0, |h| (h.part - 0.05).max(0.0));
+            }
+            self.rider = Some(Rider::on(mount, feet, w.velocity(), yaw).with_home(w.home()));
+        }
         let (eyes, holds) = if let Some(r) = &mut self.rider {
             let held = r.counts.held;
             r.go(touch, near, wish, water, dt);
@@ -493,6 +511,12 @@ impl Feet {
         to
     }
 
+    /// Metres that the eyes are over the ground, or over where it would be while they are in the air.
+    pub fn over(&self) -> f32 {
+        EYES + self
+            .mounted()
+            .map_or(0.0, |m| if m.paces.is_some() { m.hovers } else { 0.0 })
+    }
     /// Whose middle `sweep` counts from.
     pub fn middle(&self) -> WorldPos {
         WorldPos::new(self.cell.unwrap_or_default(), Vec3::ZERO)

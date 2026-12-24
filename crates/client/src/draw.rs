@@ -7,7 +7,7 @@ use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::rc::Rc;
 
-use glam::{Quat, Vec3};
+use glam::{Quat, Vec2, Vec3};
 use gpu::js::{get, now_ms, obj};
 use gpu::renderer::{DrawList, Renderer};
 use gpu::rows::{CELL_METRES, InstanceRow, Looks, MaterialRow, PlacedRow, SkyView, View, ZoneRow};
@@ -22,7 +22,7 @@ use crate::camera::{Camera, Input, WorldPos, keys};
 use crate::feet::{Feet, Known, Way};
 use crate::fit::{Pace, within};
 use crate::flight::{POSE, Pose, Route, camera_at};
-use crate::hero::{LOADS, OnFoot, Walks};
+use crate::hero::{FAILED, LOADS, OnFoot, Walks};
 use crate::hiding::Hiding;
 use crate::loss;
 use crate::params::{Choice, Mode, Params};
@@ -34,8 +34,10 @@ use crate::who::Who;
 use crate::world::{Loading, World};
 use crate::{alloc, scene, spawn_worker};
 
-/// What the keys N, F, Space and B count.
-const PRESSES: [In; 4] = [In::Noclip, In::Walk, In::Jump, In::Board];
+/// What the keys N, F, Space, B and H count.
+const PRESSES: [In; 5] = [In::Noclip, In::Walk, In::Jump, In::Board, In::Horse];
+/// So far a thumb is at the edge of its stick.
+const EDGE: f32 = 0.97;
 /// Radians a second at most in which the camera comes round behind the hoverboard.
 const COMES_ROUND: f32 = 1.1;
 pub const FOV_Y: f32 = std::f32::consts::FRAC_PI_3;
@@ -205,9 +207,11 @@ struct App {
     walking: bool,
     phone: bool,
     /// Presses of N, F and Space so far.
-    presses: [i32; 4],
+    presses: [i32; 5],
     /// On foot, on the hoverboard. And radians a second in which the camera comes round behind it.
     boards: bool,
+    /// Or on the horse. Never both.
+    horses: bool,
     swings: f32,
     feet: Feet,
     winds: crate::winds::Coming,
@@ -494,13 +498,19 @@ impl App {
         }
     }
 
-    /// Keys N, F, Space and B.
+    /// Keys N, F, Space, B and H.
     fn choose(&mut self, raf: f64) {
         let presses = PRESSES.map(|k| self.shared.load(k));
         let new = |i: usize| presses[i] != self.presses[i];
-        let (n, f, jump, b) = (new(0), new(1), new(2), new(3));
+        let (n, f, jump, b, h) = (new(0), new(1), new(2), new(3), new(4));
         // A jump waits for `among_solids`.
-        self.presses = [presses[0], presses[1], self.presses[2], presses[3]];
+        self.presses = [
+            presses[0],
+            presses[1],
+            self.presses[2],
+            presses[3],
+            presses[4],
+        ];
         if !self.walking && jump {
             self.presses[2] = presses[2];
         }
@@ -509,12 +519,16 @@ impl App {
         }
         if f {
             self.walking = !self.walking;
-            self.boards = false;
+            (self.boards, self.horses) = (false, false);
         }
         if b {
             // Out of the air, too: it is under the feet when they land.
             self.boards = !(self.walking && self.boards);
-            self.walking = true;
+            (self.walking, self.horses) = (true, false);
+        }
+        if h {
+            self.horses = !(self.walking && self.horses);
+            (self.walking, self.boards) = (true, false);
         }
         let way = match (self.walking, self.noclip) {
             (true, _) => Way::Walking,
@@ -525,8 +539,18 @@ impl App {
         // It comes with who rides it, not before.
         let boards = self.boards && self.walking;
         let waits = boards && self.hero.have(self.choice()) == LOADS;
-        self.feet.board(boards && !waits);
         self.put(Now::BoardWaits, waits as u8 as f64);
+        // The horse, too, and he is fetched at the first H. Until then one goes on as one was.
+        let horses = self.horses && self.walking;
+        let horse = self.hero.have_horse();
+        let comes = horses && (horse == LOADS || self.hero.have(self.choice()) == LOADS);
+        let fails = horses && horse == FAILED;
+        self.put(Now::HorseWaits, if fails { 2 } else { comes as u8 } as f64);
+        self.feet.mount(match () {
+            _ if boards && !waits => Some(&touch::BOARD),
+            _ if horses && !comes && !fails => Some(&touch::HORSE),
+            _ => None,
+        });
         if self.walking && self.feet.known() == Known::Nothing {
             // Nothing to stand on here: on through the air.
             (self.walking, self.refused_at) = (false, raf);
@@ -539,7 +563,9 @@ impl App {
         let said = Choice::numbered(self.shared.load(In::Hero) as usize);
         let choice = said.unwrap_or(self.params.hero);
         match choice {
-            Choice::Nobody if self.boards && self.walking => Choice::Always(Who::SPIRIT),
+            Choice::Nobody if (self.boards || self.horses) && self.walking => {
+                Choice::Always(Who::SPIRIT)
+            }
             choice => choice,
         }
     }
@@ -596,7 +622,9 @@ impl App {
             let jump = std::mem::replace(&mut self.presses[2], jumps) != jumps;
             let way = Quat::from_rotation_y(self.camera.yaw) * input.way().with_y(0.0);
             let way = way.clamp_length_max(1.0);
-            let run = input.keys & keys::RUN != 0;
+            // A phone has no Shift: there a thumb at the edge of its stick gallops.
+            let edge = feet.is_on_horse() && Vec2::from(input.push).length() > EDGE;
+            let run = input.keys & keys::RUN != 0 || edge;
             let wish = Wish {
                 way,
                 run,
@@ -864,7 +892,10 @@ impl App {
             let world = self.world.as_ref();
             let hero_of = |cell| world.and_then(|w| w.hero_of(cell));
             let way = (self.camera.at, self.camera.velocity());
-            if let Some(why) = self.hero.load(r, choice, way, hero_of, self.boards) {
+            let soon = self.boards || self.horses;
+            let why = self.hero.load(r, choice, way, hero_of, soon);
+            let horse = self.hero.load_horse(r, self.horses && self.walking);
+            for why in why.into_iter().chain(horse) {
                 tell(&self.scope, "warning", &why);
             }
             let on_foot = self.feet.way == Way::Walking && !self.autopilot;
@@ -1169,6 +1200,7 @@ impl App {
             (Now::WalkRescued, self.feet.counts()[1] as f64),
             (Now::Stands, self.feet.stands() as u8 as f64),
             (Now::Rides, self.feet.riding().is_some() as u8 as f64),
+            (Now::Horse, self.feet.is_on_horse() as u8 as f64),
             (
                 Now::SolidWaits,
                 (self.feet.waits() && !self.autopilot) as u8 as f64,
@@ -1584,6 +1616,7 @@ async fn run(
         phone,
         presses: PRESSES.map(|k| shared.load(k)),
         boards: false,
+        horses: false,
         swings: 0.0,
         feet: Feet::default(),
         winds: crate::winds::Coming::default(),
