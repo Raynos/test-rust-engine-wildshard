@@ -129,7 +129,7 @@ mod card {
 
     /// Pixels of the letters, and of the edge round them to both sides together.
     const LETTERS: f64 = 42.0;
-    const EDGE: f64 = 9.0;
+    const EDGE: f64 = 13.0;
 
     type Inbox = Rc<RefCell<Option<Result<NamesPainter, String>>>>;
 
