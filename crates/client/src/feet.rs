@@ -17,6 +17,7 @@ const CELLS: usize = 9;
 /// somebody waits for them.
 const BUSY: u32 = 1;
 const CALM: u32 = 6;
+const WAITED_FOR: u32 = 16;
 
 /// How the camera moves.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -81,6 +82,10 @@ fn ends(touch: &Touch, near: &[Near]) -> [Vec3; 2] {
 
 /// Seconds after which what couldn't be had is asked for again.
 const AGAIN: f32 = 5.0;
+/// Metres a second, over the ground, that somebody keeps who flew and now is on foot.
+const RUNS: f32 = 10.0;
+/// Metres below somebody in the air from which the shapes are asked for first.
+const DROP: f32 = 300.0;
 /// Seconds of waiting that nobody needs to be told of.
 const SHORT: f32 = 0.3;
 
@@ -148,6 +153,9 @@ impl Feet {
         }
         self.touch.get_or_insert_with(|| Box::new(Touch::new()));
         if way == Way::Walking {
+            // Whoever flew falls from here: they don't rise first, nor go on further than a run would.
+            let level = velocity.with_y(0.0).clamp_length_max(RUNS);
+            let velocity = level.with_y(velocity.y.min(0.0));
             self.walker = Some(Walker::new(eyes.pos, velocity));
             self.cell = Some(eyes.cell);
             self.count = 0;
@@ -269,7 +277,7 @@ impl Feet {
             touch.try_again();
         }
         let near = &self.near[..self.count];
-        let mut asks = [Ask::Tables { zone: 0 }; CALM as usize];
+        let mut asks = [Ask::Tables { zone: 0 }; WAITED_FOR as usize];
         // What somebody waits for comes first, and not one after the other.
         let (here, wide, down) = match (&self.walker, self.ahead) {
             (Some(w), _) => w.needs(),
@@ -282,7 +290,10 @@ impl Feet {
             Some([from, way, wide]) => !touch.has(near, from, way, wide),
             None => !touch.ready(near, here, wide, down),
         };
-        let most = if calm || short || rides.is_some() {
+        let falls = self.walker.is_some_and(|w| w.stands_on().is_none());
+        let most = if short {
+            WAITED_FOR
+        } else if calm || falls || rides.is_some() {
             CALM
         } else {
             BUSY
@@ -294,6 +305,10 @@ impl Feet {
                 Some(needs) => touch.plan_way(near, needs, asks),
                 None => touch.plan_here(near, here, wide, down, asks),
             };
+        }
+        // Who falls needs all that is below, long before they are there.
+        if falls && rides.is_none() {
+            n += touch.plan_here(near, here, wide, DROP, &mut asks[n..]);
         }
         if n == 0 {
             n = touch.plan(near, at.pos, velocity, asks);
@@ -435,6 +450,9 @@ impl Feet {
     }
 }
 
+#[cfg(test)]
+#[path = "feet_drop_test.rs"]
+mod drops;
 #[cfg(test)]
 #[path = "feet_test.rs"]
 mod tests;

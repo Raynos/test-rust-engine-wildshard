@@ -299,3 +299,24 @@ fn it_is_never_in_a_wall() {
     }
     println!("nearer than 1.5 m in {close} of {n} pictures");
 }
+
+#[test]
+fn it_gives_after_a_fall_but_not_after_a_jump() {
+    let sinks = |high: f32| {
+        let mut s = Scene::new(&floor(0.0), Vec3::Y * high);
+        let mut eye = f32::NAN;
+        let mut before = f32::INFINITY;
+        while !s.walker.stands_on().is_some() {
+            before = s.go(Vec3::ZERO, false).eye.y;
+        }
+        let mut low = before;
+        for _ in 0..60 {
+            eye = s.go(Vec3::ZERO, false).eye.y;
+            low = low.min(eye);
+        }
+        eye - low
+    };
+    assert!(sinks(1.3) < 0.02, "{}", sinks(1.3));
+    let [low, high] = [sinks(5.0), sinks(20.0)];
+    assert!(low > 0.005 && high > 0.12 && high < 0.45, "{low} {high}");
+}

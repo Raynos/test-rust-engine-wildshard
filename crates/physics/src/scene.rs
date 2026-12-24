@@ -303,6 +303,28 @@ impl Here<'_> {
             depth: 0.,
         })
     }
+    /// Somebody on foot goes from `at` along `way`, and gives the part of it that is free with a
+    /// skin's width to spare, and what they meet. `seen` is where the controller looked from: what
+    /// was behind a surface there is left out here as well.
+    pub(crate) fn feel(self, seen: Vec3, at: Vec3, way: Vec3) -> (f32, Option<Vec3>) {
+        let scene = self.scene.borrow();
+        let mut queries = scene.queries();
+        let p = v(seen - scene.origin);
+        let keep = |_: ColliderHandle, c: &Collider| front(c, p);
+        queries.filter = QueryFilter::default().predicate(&keep);
+        let hit = queries.cast_shape(
+            &Pose::from_translation(v(at - scene.origin)),
+            v(way),
+            &crate::walker::body().shape(),
+            query::ShapeCastOptions {
+                target_distance: SKIN,
+                max_time_of_impact: 1.,
+                stop_at_penetration: false,
+                ..Default::default()
+            },
+        );
+        hit.map_or((1., None), |(_, h)| (h.time_of_impact, Some(g(h.normal1))))
+    }
     // At the lip of a step the capsule normal points out diagonally.
     // Ask Parry for the touching tread before deciding it is too steep.
     pub(crate) fn support(self, at: Vec3, normal: Vec3) -> Vec3 {

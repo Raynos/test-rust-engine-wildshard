@@ -321,7 +321,7 @@ fn what_somebody_waits_for_comes_first_and_not_one_by_one() {
         stood += g.dt;
     }
     // The tables, and then what is under it all at once.
-    assert!(g.most == 6 && stood < 1.5, "{} {stood}", g.most);
+    assert!(g.most == 16 && stood < 1.5, "{} {stood}", g.most);
 }
 
 #[test]
@@ -346,4 +346,48 @@ fn the_board_stops_where_the_world_ends() {
     // And it rides away again.
     g.go(-Vec3::X, 4.0);
     assert!(g.at.pos.x < 260.0, "{:?}", g.at);
+}
+
+#[test]
+fn whoever_presses_f_in_the_air_falls_at_once_and_as_fast_as_things_fall() {
+    // The ground comes late, piece by piece, or is here; and they stood, flew up or flew on.
+    let strips: Vec<_> = (-40..40)
+        .map(|i| ground(i as f32, i as f32 + 1.0))
+        .collect();
+    let answers: [Answers; 2] = [|_, _| (0.0, true), |_, _| (0.15, true)];
+    for (answers, late) in answers.into_iter().zip([0.05, 0.45]) {
+        for speed in [Vec3::ZERO, Vec3::Y * 60.0, Vec3::X * 10.0] {
+            let mut g = Game::new(&strips, Vec3::Y * 21.7, answers);
+            g.feet.set(Way::Walking, g.at, speed);
+            let mut fell = 0.0;
+            while !g.feet.stands() && fell < 9.0 {
+                g.frame(Vec3::ZERO, false);
+                assert!(g.at.pos.y < 21.71, "{speed}: rises to {}", g.at.pos.y);
+                fell += g.dt;
+            }
+            // 20 m at 22 m/s2 take 1.35 s.
+            assert!(
+                fell > 1.3 && fell < 1.37 + late,
+                "{speed}, {late}: {fell} s"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_fall_that_waited_for_the_ground_goes_on_as_fast_as_it_was() {
+    let late = |a: Ask, _: usize| match a {
+        Ask::Page { .. } => (3.0, true),
+        _ => (0.0, true),
+    };
+    let mut g = Game::new(&zone(), Vec3::Y * 41.7, late);
+    g.press(Way::Walking);
+    let [low, _] = g.go(Vec3::ZERO, 2.9);
+    assert!(low > 4.0 && g.feet.waits(), "{low}");
+    let mut fell = 0.0;
+    while !g.feet.stands() && fell < 9.0 {
+        g.frame(Vec3::ZERO, false);
+        fell += g.dt;
+    }
+    assert!(fell < 0.4, "{fell} s for the last {low} m");
 }

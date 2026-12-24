@@ -35,6 +35,10 @@ const EASES_IN: f32 = 0.25;
 /// Seconds that it lags behind in height, and the most it does, in metres.
 const HEIGHT: f32 = 0.09;
 const MOST_LAG: f32 = 0.6;
+/// After a fall it sinks and comes up again, deepest after so many seconds: so many metres for each metre
+/// a second above the first number, which a jump doesn't reach, and no more than the last.
+const GIVES: f32 = 0.09;
+const HARD: [f32; 3] = [8.0, 0.016, 0.4];
 /// It looks past what is narrower than about this, a trunk or a post, instead of coming in.
 const PAST: f32 = 0.6;
 /// Kept free in front of what it meets.
@@ -81,6 +85,10 @@ pub struct Follow {
     /// Metres that it is lifted to stay dry.
     lift: f32,
     fast: f32,
+    /// Metres a second downwards in the last picture.
+    falls: f32,
+    /// How deep it sinks after a fall, and the seconds since then.
+    sinks: [f32; 2],
 }
 
 /// The part of the way there after `dt` seconds, if it takes about `takes`.
@@ -172,6 +180,14 @@ impl Follow {
         let level = level + (look.feet.y - level) * part(dt, HEIGHT);
         let lag = (level - look.feet.y).clamp(-MOST_LAG, MOST_LAG);
         self.level = Some(look.feet.y + lag);
+        let falls = -look.velocity.y;
+        self.sinks[1] += dt;
+        if self.falls > HARD[0] && falls < self.falls * 0.2 {
+            self.sinks = [((self.falls - HARD[0]) * HARD[1]).min(HARD[2]), 0.0];
+        }
+        self.falls = falls;
+        let late = self.sinks[1] / GIVES;
+        let lag = lag - self.sinks[0] * late * (1.0 - late).exp();
 
         let rise = Vec3::Y * (mix(AIM, self.roof) - CHEST + lag);
         let aim = chest + rise.normalize_or_zero() * gets(chest, rise);
