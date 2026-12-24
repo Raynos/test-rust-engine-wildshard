@@ -34,6 +34,16 @@ const STANDS: f32 = 0.6428;
 const GRIP: f32 = 0.06;
 const AIR: f32 = 0.35;
 const EYE_EASE: f32 = 0.07;
+/// The furthest that the eyes stay behind: two steps soon after each other.
+const EYES_WAIT: f32 = 0.7;
+/// Before a step up that Rapier's own step-up refuses it goes back so far, to get past a riser that
+/// leans out or a tread that juts out; and so far in, or so far, it must stand on top.
+const BACKS: f32 = 0.06;
+const FITS: [f32; 2] = [RADIUS * 0.5, RADIUS];
+/// It goes along a wall that it meets at less than this, the sine of 30 degrees, and so far aside if
+/// only its shoulder is in the way.
+const BRUSHES: f32 = 0.5;
+const SHOULDER: f32 = 0.1;
 /// Kept free around it.
 const SKIN: f32 = 0.002;
 /// Metres below the lowest solid thing where a fall ends.
@@ -126,6 +136,64 @@ pub(crate) fn body() -> Body {
 }
 fn middle(feet: Vec3) -> Vec3 {
     feet + Vec3::Y * (TALL * 0.5)
+}
+
+/// The next bit of a way up a step that Rapier's own step-up refuses, if there is one. Rapier's goes
+/// straight up from where it stands by all that it may climb, then straight ahead. It refuses if the
+/// riser leans out by a few millimetres, if a kerb stands before the step, under a lintel that a lower
+/// step leaves room for, and where a shoulder brushes a wall or the next flight's riser. So this
+/// goes back a little, up as far as there is room, ahead along what it brushes, and down. It counts
+/// only if there is ground to stand on.
+fn step_up(touch: Here, from: Vec3, level: Vec3) -> Option<Vec3> {
+    let long = level.length();
+    let ahead = level.try_normalize()?;
+    let feel = |at, way| touch.feel(from, at, way);
+    let back = ahead * -BACKS;
+    let at = from + back * feel(from, back).0;
+    let up = CLIMB * feel(at, Vec3::Y * CLIMB).0;
+    let at = at + Vec3::Y * up;
+    let lands = |to: Vec3| {
+        let (part, ground) = feel(to, Vec3::Y * -up);
+        let ground = ground.filter(|n| part > 0.0 && up * (1.0 - part) > 0.02 && n.y > 0.0);
+        ground.map(|n| (up * (1.0 - part), n))
+    };
+    // So far in there may only be the edge of the next step. Then there is ground a little further on.
+    for fits in FITS {
+        let straight = from + ahead * (long + fits) + Vec3::Y * up;
+        let mut to = straight;
+        // Along a wall that it brushes, but not round one that it faces.
+        if let (_, Some(n)) = feel(at, to - at) {
+            let n = n.with_y(0.0).normalize_or_zero();
+            if n.dot(ahead) < -BRUSHES {
+                return None;
+            }
+            to += n * (SKIN - (to - at).dot(n)).max(0.0);
+            if feel(at, to - at).1.is_some() {
+                return None;
+            }
+        }
+        let (high, n) = lands(to)?;
+        if n.y >= STANDS {
+            let on = Vec3::new(to.x, from.y + high, to.z);
+            if feel(on, Vec3::Y * HEADROOM).1.is_some() {
+                return None;
+            }
+            let on = level + (to - straight).with_y(0.0);
+            return Some(on.clamp_length_max(long) + Vec3::Y * high);
+        }
+        // A shoulder is on something higher than the feet: aside, if that is all. No faster than it
+        // walks; the step comes when the shoulder is free.
+        let aside = (n - ahead * n.dot(ahead)).with_y(0.0);
+        if aside.length() > 0.3 * n.with_y(0.0).length() {
+            let aside = aside.normalize() * SHOULDER;
+            let free = feel(to, aside).1.is_none();
+            if free && lands(to + aside).is_some_and(|(_, n)| n.y >= STANDS) {
+                let aside = aside.clamp_length_max(long);
+                return feel(from, aside).1.is_none().then_some(aside);
+            }
+        }
+    }
+    None
 }
 
 impl Walker {
@@ -355,7 +423,13 @@ impl Walker {
 
     fn hold(&mut self) {
         self.counts.held += 1;
-        self.velocity = Vec3::ZERO;
+        // A fall goes on as fast as it was once the ground is known.
+        let falls = if self.ground.is_none() {
+            self.velocity.y.min(0.0)
+        } else {
+            0.0
+        };
+        self.velocity = Vec3::Y * falls;
     }
 
     fn stride(&mut self, touch: Here, near: &[Near], wish: Wish) {
@@ -553,6 +627,15 @@ impl Walker {
         let centre = middle(start);
         let movement = touch.control(near, &body(), centre, way, &kcc, &mut |_| {});
         self.feet = start + (movement.to - centre);
+        let level = way.with_y(0.0);
+        if face.is_some()
+            && movement.touched.is_some()
+            && self.feet.y < start.y + way.y.max(0.0) + 0.02
+            && (self.feet - start).dot(level) < 0.5 * level.length_squared()
+            && let Some(way) = step_up(touch, centre, level)
+        {
+            self.feet = start + way;
+        }
         if face.is_some()
             && self.feet.y > start.y + way.y + 0.05
             && touch
@@ -595,7 +678,7 @@ impl Walker {
             }
         }
         if face.is_some() {
-            let most = self.lag.abs().max(CLIMB);
+            let most = self.lag.abs().max(EYES_WAIT);
             self.lag = (self.lag - (self.feet.y - start.y - way.y)).clamp(-most, most);
             // Two opposite contacts can leave a few micrometres of
             // solver noise. Reuse only a stationary, supported result.
