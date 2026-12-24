@@ -7,10 +7,11 @@ use std::rc::Rc;
 
 use js_sys::{Array, Function, Object};
 use wasm_bindgen::prelude::*;
+use wasm_bindgen_futures::{JsFuture, spawn_local};
 use web_sys::{
     GpuBindGroup, GpuBindGroupLayout, GpuBuffer, GpuCanvasContext, GpuColorDict,
-    GpuComputePipeline, GpuIndexFormat, GpuPipelineLayout, GpuRenderPipeline, GpuSampler,
-    GpuTexture, OffscreenCanvas,
+    GpuComputePipeline, GpuErrorFilter, GpuIndexFormat, GpuPipelineLayout, GpuRenderPipeline,
+    GpuSampler, GpuTexture, OffscreenCanvas,
 };
 
 use crate::cover::{self, Cover};
@@ -240,6 +241,9 @@ impl Renderer {
         .await?;
         fresh.frame = frame;
         fresh.most_in_flight = ahead;
+        if gently {
+            fresh.reports.be_patient();
+        }
         Ok(fresh)
     }
 
@@ -468,7 +472,18 @@ impl Renderer {
         let (made, now) = (shaders.totals(), shaders.counts());
         // The first draw of a new one may take as long as making it.
         let makes = shaders.in_browser() > 0 || now.warming > 0;
-        self.reports.pass(seconds, made.finished + made.failed, makes, now_ms())
+        let says = self.reports.pass(seconds, made.finished + made.failed, makes, now_ms());
+        if let Some(question) = self.reports.asks() {
+            // Whether there was an error: the browser knows that without the card.
+            self.gpu.device.push_error_scope(GpuErrorFilter::OutOfMemory);
+            let (answer, reports) = (self.gpu.device.pop_error_scope(), self.reports.clone());
+            spawn_local(async move {
+                if JsFuture::from(answer).await.is_ok() {
+                    reports.answers(question);
+                }
+            });
+        }
+        says
     }
 
     /// How it stands with the card, for a report.
