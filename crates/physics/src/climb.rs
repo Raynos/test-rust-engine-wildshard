@@ -52,10 +52,17 @@ pub struct Climbing {
 const ROUND: usize = 5;
 const POINTS: usize = ROUND + 3;
 
-/// A way up, all places the feet.
+/// A way up.
 #[derive(Clone, Copy, Debug)]
 struct Pull {
-    points: [Vec3; POINTS],
+    /// Where the feet were, and from there: metres to the edge, on from it to where they stand in the
+    /// end, and up to there.
+    feet: Vec3,
+    lip: f32,
+    deep: f32,
+    rise: f32,
+    /// How far they keep from the edge on the way round it.
+    round: f32,
     long: f32,
     into: Vec3,
     high: f32,
@@ -86,16 +93,31 @@ fn ease(t: f32) -> f32 {
 }
 
 impl Pull {
+    /// All places of the feet, with straight ways between them.
+    fn points(&self) -> [Vec3; POINTS] {
+        let place = |x: f32, y: f32| self.feet + self.into * x + Vec3::Y * y;
+        let mut points = [self.feet; POINTS];
+        // The ground may rise behind them.
+        points[1] = place(self.lip - self.round, SPARE);
+        for (i, p) in points[2..2 + ROUND].iter_mut().enumerate() {
+            let turn = i as f32 / (ROUND - 1) as f32 * std::f32::consts::FRAC_PI_2;
+            let y = self.rise + SPARE - self.round * (1.0 - turn.sin());
+            *p = place(self.lip - self.round * turn.cos(), y.max(SPARE));
+        }
+        points[POINTS - 1] = place(self.lip + self.deep, self.rise);
+        points
+    }
     fn at(&self, part: f32) -> Vec3 {
+        let points = self.points();
         let mut left = part.clamp(0.0, 1.0) * self.long;
-        for p in self.points.windows(2) {
+        for p in points.windows(2) {
             let long = p[0].distance(p[1]);
             if left <= long && long > 0.0 {
                 return p[0].lerp(p[1], left / long);
             }
             left -= long;
         }
-        self.points[POINTS - 1]
+        points[POINTS - 1]
     }
 }
 
@@ -110,7 +132,7 @@ impl Climb {
 
     pub fn shift(&mut self, by: Vec3) {
         if let Some(p) = &mut self.pull {
-            p.points = p.points.map(|p| p - by);
+            p.feet -= by;
         }
     }
 
@@ -324,22 +346,19 @@ fn over(
         if flat < crate::walker::STANDS || !(low..=high).contains(&tall) {
             continue;
         }
-        let round = r + SPARE;
-        let start = lip - round;
-        let y = most + 0.012;
-        let place = |x: f32, y: f32| (feet + into * x).with_y(y);
-        let mut points = [feet; POINTS];
-        // The ground may rise behind them.
-        let above = feet.y + SPARE;
-        points[1] = place(start, above);
-        for (i, p) in points[2..2 + ROUND].iter_mut().enumerate() {
-            let turn = i as f32 / (ROUND - 1) as f32 * std::f32::consts::FRAC_PI_2;
-            *p = place(
-                lip - round * turn.cos(),
-                (y - r + round * turn.sin()).max(above),
-            );
-        }
-        points[POINTS - 1] = place(lip + deep, y);
+        let mut pull = Pull {
+            feet,
+            lip,
+            deep,
+            rise: most + 0.012 - feet.y,
+            round: r + SPARE,
+            long: 0.0,
+            into,
+            high: tall,
+            takes: TAKES + TAKES_MORE * tall,
+            since: 0.0,
+        };
+        let points = pull.points();
         // Where it stands in the end there must be room above the head as well.
         let last = points[POINTS - 1];
         // Nor may a sheet that is solid from its other side only stand across the body.
@@ -355,15 +374,8 @@ fn over(
             && fits(last, last + Vec3::Y * 0.08)
             && free()
         {
-            let long = points.windows(2).map(|p| p[0].distance(p[1])).sum();
-            return Some(Pull {
-                points,
-                long,
-                into,
-                high: tall,
-                takes: TAKES + TAKES_MORE * tall,
-                since: 0.0,
-            });
+            pull.long = points.windows(2).map(|p| p[0].distance(p[1])).sum();
+            return Some(pull);
         }
     }
     None
