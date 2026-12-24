@@ -157,6 +157,8 @@ pub(crate) enum Goes {
     Over(Vec3),
     /// Down on the ground.
     Off,
+    /// On a ledge on the way down, or something came in between. They may take hold again at once.
+    Ledge,
 }
 
 impl Held {
@@ -240,6 +242,14 @@ impl Held {
         // Not through something that stands between.
         let to = -face.out * (out - OUT[0]).clamp(0.0, 0.3);
         let middle = Vec3::Y * (body.half.y + body.radius);
+        if behind && out < OUT[0] {
+            let own = if face.wall { body } else { &SLIM };
+            let from = who.feet + Vec3::Y * (own.half.y + own.radius);
+            let there = face.out * (OUT[1] - out);
+            if touch.sweep(near, own, from, there).is_some() {
+                return Self::from_top(touch, near, body, face, who.feet, aside);
+            }
+        }
         let blocked = touch.sweep(near, body, who.feet + middle, to);
         if blocked.is_some_and(|h| h.part * to.length() < out - REACH) {
             return None;
@@ -283,7 +293,12 @@ impl Held {
                 let over =
                     (face.at(face.head.y) + face.side() * aside + face.out * out).with_y(high);
                 let down = Vec3::Y * -(STEPS + BELOW);
-                if free(feet, up - feet) && free(up, over - up) && free(over, down) {
+                // Straight there, or between its rails first and then out.
+                let across = face.side() * (over - up).dot(face.side());
+                let gets = || {
+                    free(up, over - up) || free(up, across) && free(up + across, over - up - across)
+                };
+                if free(feet, up - feet) && gets() && free(over, down) {
                     return Some(Held {
                         face,
                         out,
@@ -306,15 +321,18 @@ impl Held {
         let place = face.side() * self.aside + face.out * self.out;
         let over = (face.at(face.head.y) + place).with_y(face.head.y + STEPS);
         let level = (over - feet).with_y(0.0);
+        let middle = Vec3::Y * (own.half.y + own.radius);
+        let across = face.side() * level.dot(face.side());
         let leg = if level.length() > 0.02 && feet.y < over.y - 0.01 {
             Vec3::Y * (over.y - feet.y)
+        } else if across.length() > 0.01 && touch.sweep(near, own, feet + middle, level).is_some() {
+            across
         } else {
             level
         };
         let leg = leg.clamp_length_max(COMES * dt);
-        let middle = Vec3::Y * (own.half.y + own.radius);
         if touch.sweep(near, own, feet + middle, leg).is_some() {
-            return Goes::Off;
+            return Goes::Ledge;
         }
         self.over = level.length() > leg.length() + 0.005 || leg.y > 0.0;
         self.speed = [leg.y / dt, 0.0];
@@ -531,7 +549,11 @@ impl Held {
         }
         if up < 0.0 && !found && (above < NEAR_TOP || stands()) {
             // Down where the ground slants, or on a ledge that is too wide to climb round.
-            return Goes::Off;
+            return if above < NEAR_TOP {
+                Goes::Off
+            } else {
+                Goes::Ledge
+            };
         }
         self.out = self.face.off(to)[0].max(OUT[0]);
         let by = to - feet;
