@@ -442,8 +442,14 @@ pub(crate) struct Carried {
 }
 
 /// How something carries somebody, for whoever steps from their feet onto the board on it, or back.
+/// With the part of a step that is still to be shown: the carrier goes on in a picture that has no step, too.
 #[derive(Clone, Copy, Debug)]
-pub struct Ride(pub(crate) Carried);
+pub struct Ride {
+    pub(crate) carried: Carried,
+    pub(crate) rest: f32,
+    /// From the place that it tells of itself to where it was before its last step, and after that.
+    pub(crate) last: [Vec3; 2],
+}
 
 /// A way from one place on a mover to where that is now.
 #[derive(Clone, Copy, Debug)]

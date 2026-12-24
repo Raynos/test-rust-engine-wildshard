@@ -260,13 +260,22 @@ impl Rider {
     pub fn rides_on(&self) -> Option<On> {
         self.carried.on()
     }
+    /// It belongs to the place that `feet` and `eyes` give.
     pub fn ride(&self) -> Ride {
-        Ride(self.carried)
+        Ride {
+            carried: self.carried,
+            rest: self.rest,
+            last: [self.before, self.at].map(|p| p - self.feet()),
+        }
     }
     /// The same, for somebody who already rode along in another way. Their speed counts from the carrier too.
     pub fn with_ride(self, ride: Ride) -> Self {
+        let [before, at] = ride.last.map(|p| self.at + p);
         Self {
-            carried: ride.0,
+            carried: ride.carried,
+            rest: ride.rest,
+            before,
+            at,
             ..self
         }
     }
