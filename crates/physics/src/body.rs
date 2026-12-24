@@ -48,7 +48,7 @@ use crate::{
 };
 use rapier3d::math::{Pose, Vector};
 use rapier3d::parry::{
-    query::{Ray, RayCast, ShapeCastHit, ShapeCastOptions, ShapeCastStatus, details},
+    query::{Ray, RayCast, ShapeCastHit, ShapeCastOptions, ShapeCastStatus, contact, details},
     shape::{Ball, Capsule, HalfSpace, Triangle},
 };
 
@@ -62,6 +62,14 @@ pub(crate) fn g(p: Vector) -> Vec3 {
 impl Body {
     pub(crate) fn shape(&self) -> Capsule {
         Capsule::new(-v(self.half), v(self.half), self.radius)
+    }
+
+    /// Whether it is in a triangle by more than `deep` metres, whichever side of that shows.
+    pub(crate) fn is_in(&self, at: Vec3, tri: [Vec3; 3], deep: f32) -> bool {
+        let [a, b, c] = tri.map(|p| v(p - at));
+        let (here, t) = (Pose::IDENTITY, Triangle::new(a, b, c));
+        let hit = contact(&here, &t, &here, &self.shape(), 0.0);
+        hit.is_ok_and(|h| h.is_some_and(|h| h.dist < -deep))
     }
 
     /// Where it meets a triangle on its way, if that is before the part `most` of it, which then gets less.
