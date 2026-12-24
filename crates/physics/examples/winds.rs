@@ -7,6 +7,11 @@
 //!
 //! With `falls 400` at the end, so many people fall from random places of the zone instead, whose home is `x y z`, the
 //! three numbers after that. It says who is still away from home after 25 s on ground without a wind or a way on.
+//!
+//! With `hard x y z` at the end, people whose home that is fall 60 m onto each island that is hard to leave, and others
+//! come down from 8 m. With `stand`, people stand for 6 s all over the islands that have a way
+//! on, and none may be put back. With `jumps file`, somebody jumps along chains of stones, one in a line: a name and x y z radius
+//! for each stone, the islands at its ends as well.
 
 use format::solid::{SLOT, Solid};
 use glam::Vec3;
@@ -188,6 +193,17 @@ fn main() {
     if args.get(3).is_some_and(|a| a == "falls") {
         return falls(&mut world, &numbers(&args[4..].iter().map(String::as_str).collect::<Vec<_>>()), &places, &winds);
     }
+    match args.get(3).map(String::as_str) {
+        Some("hard") => {
+            let home = Vec3::from_slice(&numbers(&args[4..].iter().map(String::as_str).collect::<Vec<_>>()));
+            return hard(&mut world, &text, home);
+        }
+        Some("stand") => {
+            return stand(&mut world, places.iter().filter(|p| !text.contains(&format!("lost {} ", p.0))));
+        }
+        Some("jumps") => return jumps(&mut world, &std::fs::read_to_string(&args[4]).expect("chains")),
+        _ => {}
+    }
 
     let mut bad = 0;
     println!("{:32} {:16} {:>5} {:>5}  {:>22}  {:>5}  on", "wind", "how", "s", "off", "comes to rest at", "from");
@@ -218,7 +234,7 @@ fn main() {
                 Who::Foot(Walker::new(start + Vec3::Y * EYES, Vec3::ZERO))
             };
             let (mut t, mut caught, mut off, mut rest, mut went) = (0.0f32, None, 0.0f32, 0.0f32, 0.0f32);
-            let mut reached = false;
+            let (mut reached, mut in_rock) = (false, 0);
             while t < 60.0 && rest < 1.0 {
                 // To its mouth, and from there on the way that it goes.
                 reached |= w.what == "stream" && ((who.at() - mouth).with_y(0.0).length() < 1.5 || t > 4.0);
@@ -245,6 +261,7 @@ fn main() {
                         (p[0] + by * k).distance(who.at())
                     });
                     went = t;
+                    in_rock += world.touch.inside(&world.near, who.at() + Vec3::Y * 0.95) as u32;
                     if w.what == "stream" && t - caught.unwrap_or(t) > 1.0 {
                         off = off.max(line.reduce(f32::min).unwrap_or(0.0));
                     }
@@ -267,7 +284,7 @@ fn main() {
                 w.name, went - caught.unwrap_or(went), at.x, at.y, at.z, here(&places, at),
                 other.map_or(String::new(), |b| format!(", by {}", b.name)),
                 if caught.is_none() { "  NOT CAUGHT" } else if rest < 1.0 { "  NO REST" } else { "" },
-                if who.put_back() > 0 { "  PUT BACK" } else { "" },
+                if who.put_back() > 0 { "  PUT BACK" } else if in_rock > 0 { "  THROUGH ROCK" } else { "" },
                 if fine { "" } else { "  <--" },
             );
         }
@@ -311,4 +328,126 @@ fn falls(world: &mut World, n: &[f32], places: &[Place], winds: &[Wind]) {
         roads += 1;
     }
     println!("{back} put back, the slowest after {slowest:.1} s; {roads} still there, {stuck} of them on none of the islands");
+}
+
+fn hard(world: &mut World, text: &str, home: Vec3) {
+    let mut wrong = 0;
+    let home = world.ground(home).expect("ground at home");
+    for l in text.lines().filter(|l| l.starts_with("hard ") && !l.contains("stone-")) {
+        let w: Vec<&str> = l.split(' ').collect();
+        let n = numbers(&w[2..]);
+        let (mut back, mut stays, mut other) = (0, 0, 0);
+        for k in 0..16 {
+            let a = k as f32 * 2.4;
+            let over = Vec3::from_slice(&n) + Vec3::new(a.cos(), 0.0, a.sin()) * n[3] / 1.45 * 0.8 * (k as f32 / 16.0).sqrt();
+            let Some(top) = world.ground(over) else { continue };
+            for (high, falls) in [(60.0, true), (8.0, false)] {
+                for board in [false, true] {
+                    let from = top + Vec3::Y * high;
+                    world.fetch(from, Vec3::ZERO);
+                    // A tree or a roof in between is another fall.
+                    let hit = world.touch.sweep(&world.near, &Body::ball(0.5), from, Vec3::Y * -(high - 1.0));
+                    if hit.is_some() || world.touch.inside(&world.near, from) {
+                        other += 1;
+                        continue;
+                    }
+                    let mut who = if board {
+                        Who::Board(Rider::new(from, Vec3::ZERO, 0.0).with_home(Some(home)))
+                    } else {
+                        Who::Foot(Walker::new(from + Vec3::Y * EYES, Vec3::ZERO).with_home(Some(home)))
+                    };
+                    if board && k > 3 {
+                        continue;
+                    }
+                    for _ in 0..540 {
+                        world.step(&mut who, Wish::default());
+                    }
+                    let is_home = who.at().distance(home) < 3.0;
+                    if is_home != falls {
+                        wrong += 1;
+                        println!("  {} from {high} m, board {board}: at {:.1}, put back {}", w[1], who.at(), who.put_back());
+                    } else if falls {
+                        back += 1;
+                    } else {
+                        stays += 1;
+                    }
+                }
+            }
+        }
+        println!("{:10} {back} fell and are home, {stays} came down softly and stay, {other} not tried", w[1]);
+    }
+    println!("{wrong} wrong");
+}
+
+fn stand<'p>(world: &mut World, places: impl Iterator<Item = &'p Place>) {
+    let (mut all, mut wrong) = (0, 0);
+    for (name, middle, wide) in places {
+        let mut back = 0;
+        for k in 0..60 {
+            let (a, far) = (k as f32 * 2.4, wide * (k as f32 / 60.0).sqrt());
+            let at = *middle + Vec3::new(a.cos(), 0.0, a.sin()) * far;
+            let Some(feet) = world.ground(at).filter(|g| (*g - at).with_y(0.0).length() < 2.0) else { continue };
+            let mut who = Who::Foot(Walker::new(feet + Vec3::Y * EYES, Vec3::ZERO).with_home(Some(feet)));
+            for _ in 0..360 {
+                world.step(&mut who, Wish::default());
+            }
+            (all, back) = (all + 1, back + who.put_back().min(1));
+        }
+        wrong += back;
+        if back > 0 {
+            println!("{name}: {back} put back");
+        }
+    }
+    println!("{all} stood on good ground, {wrong} wrong");
+}
+
+/// Whether somebody gets from one stone to the next, with some ways to time the two jumps.
+fn leap(world: &mut World, from: (Vec3, f32), to: (Vec3, f32), board: bool) -> Option<Vec3> {
+    let on = (to.0 - from.0).with_y(0.0).normalize();
+    for before in [0.4, 1.0, 1.8, 3.0] {
+        for second in [3.0, 0.0, -4.0, -8.0] {
+            let Some(start) = world.ground(from.0 + on * (from.1 - 6.0).max(0.0)) else { continue };
+            let mut who = if board {
+                Who::Board(Rider::new(start, on * 6.0, 0.0))
+            } else {
+                Who::Foot(Walker::new(start + Vec3::Y * EYES, on * 6.0))
+            };
+            let mut leaps = 0;
+            for _ in 0..480 {
+                let (at, stands) = (who.at(), who.stands());
+                let left = (to.0 - at).with_y(0.0);
+                if leaps > 0 && stands && left.length() < to.1 * 1.3 && (at.y - to.0.y).abs() < to.1 + 6.0 {
+                    return Some(at);
+                }
+                if at.y < from.0.y.min(to.0.y) - 25.0 || who.put_back() > 0 {
+                    break;
+                }
+                let ahead = at + left.normalize_or_zero() * before + Vec3::Y * 0.6;
+                let edge = || world.touch.sweep(&world.near, &Body::ball(0.2), ahead, Vec3::Y * -3.0).is_none();
+                let jump = if stands { leaps == 0 && edge() } else { leaps == 1 && who.velocity().y < second };
+                leaps += jump as u32;
+                let way = (left / to.1.max(2.0)).clamp_length_max(1.0);
+                world.step(&mut who, Wish { way, run: true, jump, ..Default::default() });
+            }
+        }
+    }
+    None
+}
+
+fn jumps(world: &mut World, text: &str) {
+    for l in text.lines() {
+        let w: Vec<&str> = l.split(' ').collect();
+        let stones: Vec<(Vec3, f32)> =
+            numbers(&w[1..]).as_chunks::<4>().0.iter().map(|n| (Vec3::from_slice(n), n[3])).collect();
+        for back in [false, true] {
+            let line: Vec<_> = if back { stones.iter().rev().copied().collect() } else { stones.clone() };
+            for board in [false, true] {
+                let got: String = line
+                    .windows(2)
+                    .map(|p| if leap(world, p[0], p[1], board).is_some() { '+' } else { '-' })
+                    .collect();
+                println!("{:34} {} {} {got}", w[0], if back { "back " } else { "there" }, if board { "board" } else { "foot " });
+            }
+        }
+    }
 }

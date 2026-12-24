@@ -527,6 +527,8 @@ impl Rider {
 
     fn after(&mut self, touch: &Touch, near: &[Near], floor: Option<Floor>, pushed: bool) {
         self.low *= 1.0 - part(0.22);
+        // Before this place becomes the one to be put back to.
+        let astray = self.rides && self.blown.is_astray(&touch.air, near, self.at, self.home);
         if self.rides {
             self.wedged = 0.0;
             let far = |p: Vec3| p.distance(self.at) > 2.0;
@@ -535,7 +537,7 @@ impl Rider {
                 && self.trail[0].is_none_or(far)
             {
                 self.trail = [Some(self.at), self.trail[0]];
-                if !touch.air.is_lost(near, self.at) {
+                if !self.blown.is_no_home(&touch.air, near, self.at) {
                     self.home = Some(self.at);
                 }
             }
@@ -550,7 +552,6 @@ impl Rider {
             }
         }
         let lowest = touch.lowest(near).is_some_and(|low| self.at.y < low - LOST);
-        let astray = self.rides && self.blown.is_astray(&touch.air, near, self.at);
         if lowest || touch.air.is_deep(near, self.at) || astray && self.home.is_some() {
             self.counts.rescued += 1;
             return self.put_back(self.home.or(self.trail[0]));
