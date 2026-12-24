@@ -522,6 +522,7 @@ mod native {
         let fly = num("--fly", 0.0)? as f32;
         let quick = args.iter().any(|a| a == "--quick");
         let first = args.iter().any(|a| a == "--first");
+        let (takeoffs, shift) = (num("--takeoffs", 0.0)? as u32, num("--shift", 0.0)?);
         let world = World::read(Path::new(folder))?;
         println!(
             "{} pages, {} of them for what never leaves, {} tiles, {rows} rows, {aspect:.2} wide, half a turn in {turn} s, {mb_s} MB/s",
@@ -556,6 +557,9 @@ mod native {
                 if quick {
                     places.truncate(1);
                 }
+                if let Some(only) = text("--place") {
+                    places.retain(|p| p.0 == only);
+                }
                 if let Some(heights) = text("--heights") {
                     places.clear();
                     for up in heights.split(',').filter_map(|h| h.parse::<f32>().ok()) {
@@ -570,6 +574,40 @@ mod native {
                 }
                 for (name, m, pitch) in places {
                     let at = WorldPos { cell, m };
+                    if takeoffs > 0 {
+                        // Several take-offs, each its own way and after a rest of its own length: one alone says little.
+                        let mut t = Try::new(&world, &sizes, [rows, aspect], mb_s, tries)?;
+                        let p0 = at.moved([0.0, (h.ground + 60.0 - at.m[1]).max(0.0), 0.0]);
+                        let mut told = String::new();
+                        for k in 0..takeoffs {
+                            let yaw = 0.8 + k as f32 * std::f32::consts::TAU / takeoffs as f32;
+                            t.vel = [0.0; 3];
+                            t.settle(p0, dir(yaw, pitch), 20.0, true);
+                            for _ in 0..((shift + 0.7 * f64::from(k)) * 60.0) as u32 {
+                                t.frame(p0, dir(yaw, pitch), false);
+                            }
+                            let from = t.brain.stats;
+                            let (mut p, way) = (p0, dir(yaw, 0.0));
+                            t.vel = way.map(|x| x * fly);
+                            let (mut sum, mut low, mut most, mut bad) = (0.0f32, 1.0f32, 0.0f32, 0u32);
+                            for n in 0..480 {
+                                p = p.moved(way.map(|x| x * fly * FRAME as f32));
+                                t.frame(p, dir(yaw, pitch), false);
+                                let (_, px) = check::off(&t.brain, WRONG_PX);
+                                most = most.max(px);
+                                bad += u32::from(px > WRONG_PX);
+                                if n % 4 == 3 {
+                                    let [have, all] = check::sharp_in_view(&t.brain);
+                                    let part = have as f32 / all.max(1) as f32;
+                                    (sum, low) = (sum + part / 120.0, low.min(part));
+                                }
+                            }
+                            let s = t.brain.stats;
+                            told += &format!(" {sum:.4}/{low:.4}/{}/{most:.2}/{bad}/{:.3}/{:.3}", s.late_tiles - from.late_tiles, from.sharp, s.sharp);
+                        }
+                        println!("TAKE {} {cell:?} {name}: avg/low/late/px/bad/sharp before/after{told}", world.names[kind]);
+                        continue;
+                    }
                     if first {
                         // Until nothing in view is off by more than 16 pixels, then 4, and until all is there.
                         let mut t = Try::new(&world, &sizes, [rows, aspect], mb_s, tries)?;
@@ -673,6 +711,15 @@ mod native {
                         t.vel = [0.0; 3];
                         t.settle(p, dir(0.8, pitch), 10.0, false);
                         let from = t.brain.stats;
+                        let watch: Vec<[u32; 2]> = text("--watch").map_or(Vec::new(), |w| {
+                            let n: Vec<u32> = w.split(',').filter_map(|n| n.parse().ok()).collect();
+                            n.chunks_exact(2).map(|c| [c[0], c[1]]).collect()
+                        });
+                        for w in &watch {
+                            println!("WATCH {w:?} at rest: {}", check::tell_group(&t.brain, *w));
+                        }
+                        let s = &t.brain.stats;
+                        println!("BEFORE pages {} spare {} tiles {} behind {:.2} full {:.2?} still {:?}", s.pages_needed, s.pages_spare, s.tiles_needed, s.behind, s.full, check::waiting(&t.brain));
                         t.vel = way.map(|x| x * fly);
                         let (mut most, mut wrong, mut lowest, mut low_models) =
                             (0.0f32, 0u32, 1.0f32, 1.0f32);
@@ -702,6 +749,20 @@ mod native {
                             let [have, all] = check::sharp_in_view(&t.brain);
                             let part = have as f32 / all.max(1) as f32;
                             (worst_sharp, sum_sharp) = (worst_sharp.min(part), sum_sharp + part);
+                            if (n < 90 || n < 480 && n % 20 == 0) && text("--watch").is_some() {
+                                let [mut pages, mut tiles] = [0u32; 2];
+                                for a in &t.line.on_way {
+                                    *if a.1.tiles { &mut tiles } else { &mut pages } += u32::from(a.1.pages);
+                                }
+                                let s = &t.brain.stats;
+                                println!(
+                                    "LINE frame {n}: on the way {pages} pages {tiles} tiles, {:.0} ms; queued/held pages, tiles {:?}; behind {:.2} margin {:.2} lead {:.2} sharp {:.2} tiles full {:.2}; worst {:?}",
+                                    (t.line.free - t.now).max(0.0) * 1000.0, check::waiting(&t.brain), s.behind, s.margin, check::lead(&t.brain), s.sharp, s.full[1], check::worst_of(&t.brain)
+                                );
+                                for w in &watch {
+                                    println!("  {w:?} {}", check::tell_group(&t.brain, *w));
+                                }
+                            }
                             let (many, px) = check::off(&t.brain, WRONG_PX);
                             wrong += u32::from(many > 0);
                             most_now = most_now.max(px);

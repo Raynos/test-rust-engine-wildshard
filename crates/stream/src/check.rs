@@ -865,3 +865,62 @@ pub fn stand_behind(b: &Brain) -> [u32; 2] {
     }
     out
 }
+
+/// The group in view that is off by the most pixels: its cell and number.
+pub fn worst_of(b: &Brain) -> Option<([u32; 2], f32)> {
+    let mut out: Option<([u32; 2], f32)> = None;
+    for n in b.nodes.iter().filter(|n| n.is(USED) && !n.is(FIXED)) {
+        let at = b.local(n.cell);
+        let d = box_dist(at, &n.bx).max(b.nearest(at, n.cell, n.group, false));
+        if b.sees(n.cell, &n.bx) && d < b.far(&b.soft, [n.reach, n.cap], true).min(b.held(n)) * 0.9 {
+            let by = if n.is(ON) { 1.0 - n.w } else { 1.0 } * b.change_px(n, n.reach, d);
+            if out.is_none_or(|(_, most)| by > most) {
+                out = Some(([n.cell, n.group], by));
+            }
+        }
+    }
+    out
+}
+
+/// All about one group: is it there, how far off, what does it wait for.
+pub fn tell_group(b: &Brain, [cell, group]: [u32; 2]) -> String {
+    let Some((id, n)) = b.nodes.iter().enumerate().find(|(_, n)| n.is(USED) && !n.is(FIXED) && n.cell == cell && n.group == group) else {
+        return "no node".into();
+    };
+    let at = b.local(n.cell);
+    let d = box_dist(at, &n.bx).max(b.nearest(at, n.cell, n.group, false));
+    let part = |a: &crate::pool::Asset| format!("{:?}{} due {:.2} rank {:.2} asked {:.2} ago", a.state, if a.lost { " LOST" } else { "" }, a.need_at - b.now, a.rank, b.now - a.asked_at);
+    let a = &b.pages.assets[n.asset as usize];
+    let near = b.pages.table.get(a.key ^ u64::from(NEAR)).map_or("none".into(), |m| part(&b.pages.assets[m as usize]));
+    format!(
+        "{} {} w {:.2} at {d:.0} m, drawn within {:.0}, loaded within {:.0} (in view {:.0}), {} pages: {}; near pages: {near}",
+        if b.sees(n.cell, &n.bx) { "in view" } else { "OUT of view" },
+        if n.is(ON) { "on" } else { "OFF" },
+        n.w,
+        b.far(&b.soft, [n.reach, n.cap], true).min(b.held(n)),
+        b.far(&b.soft_load, [n.reach, n.cap], !n.is(crate::brain::UNSEEN)).min(b.held(n)),
+        b.far(&b.soft_load, [n.reach, n.cap], true).min(b.held(n)),
+        a.n,
+        part(a),
+    ) + &format!(" #{id}")
+}
+
+/// What waits in the line and before it: pages and tiles queued, in memory waiting for their copy.
+pub fn waiting(b: &Brain) -> [u32; 4] {
+    let mut out = [0; 4];
+    for (k, p) in [&b.pages, &b.tiles].into_iter().enumerate() {
+        for a in &p.assets {
+            match a.state {
+                State::Queued => out[k] += u32::from(a.n),
+                State::Held => out[2 + k] += u32::from(a.n),
+                _ => {}
+            }
+        }
+    }
+    out
+}
+
+/// How many halvings less far ahead tiles load now.
+pub fn lead(b: &Brain) -> f32 {
+    b.lead_down
+}
