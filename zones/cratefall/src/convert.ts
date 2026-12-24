@@ -229,6 +229,13 @@ export function convert(room: Room, maps: Maps, worlds: Record<Place, Object3D>)
       if (bed && Math.min(terrain.h(xs[i], zs[j]), terrain.h(xs[i + 1], zs[j]), terrain.h(xs[i], zs[j + 1]), terrain.h(xs[i + 1], zs[j + 1])) > y + .06) continue;
       const a = id(xs[i], zs[j]), c = id(xs[i + 1], zs[j]), d = id(xs[i], zs[j + 1]), e = id(xs[i + 1], zs[j + 1]); I.push(a, d, c, c, d, e);
     }
+    if (bed) {
+      // Low ground beside the lake, as the ditch along the race track, lies under its level too, but behind the bank. Only the largest piece is the lake.
+      const up = D.map((_, i) => i), top = (i: number): number => { while (up[i] !== i) i = up[i] = up[up[i]]; return i; }, size = new Map<number, number>();
+      for (let k = 0; k < I.length; k += 3) { up[top(I[k + 1])] = top(I[k]); up[top(I[k + 2])] = top(I[k]); }
+      for (let k = 0; k < I.length; k += 3) size.set(top(I[k]), (size.get(top(I[k])) ?? 0) + 1);
+      const lake = [...size].sort((q, r) => r[1] - q[1])[0]?.[0], kept = I.filter((_, k) => top(I[k - (k % 3)]) === lake); I.length = 0; for (const i of kept) I.push(i);
+    }
     const g = new BufferGeometry(); g.setAttribute('position', new BufferAttribute(Float32Array.from(P), 3)); g.setAttribute('aDeep', new BufferAttribute(Float32Array.from(D), 1)); g.setAttribute('uv', new BufferAttribute(new Float32Array(P.length / 3 * 2), 2)); g.setIndex(I); g.computeVertexNormals();
     const mesh = new Mesh(g, material(things.water, { shallow: tuple(u.uA.value), bed: tuple(u.uB.value), dye: u.uAbsorb.value.toArray(), ...(bed ? { bank: [.3, .25, .17], banks: .46 } : o.name === 'Movers Run coolant' ? { bank: [.2, .22, .19], banks: .3 } : {}) }, { alpha: 'blend' })); mesh.name = 'water'; worlds[at].add(mesh); tell('water', I.length / 3, 1);
   }
