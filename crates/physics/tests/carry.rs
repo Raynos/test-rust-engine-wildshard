@@ -240,12 +240,12 @@ fn a_lift_keeps_who_walks_about_on_it_under_a_low_beam() {
 
 #[test]
 fn a_lift_takes_nobodys_head_into_a_beam() {
-    // As fast as Cratefall's course lift, with its beam 1.5 m over where it rests.
+    // As fast as Cratefall's course lift. Under a beam this wide and low, all three got 0.3 to 0.5 m into it.
     let keys = way(Vec3::new(0., 0.2, 0.), Vec3::new(0., 12.2, 0.));
     let mut world = floor(0.0);
     world.extend(block(
-        Vec3::new(-0.2, 13.7, -2.15),
-        Vec3::new(0.2, 14.1, 2.15),
+        Vec3::new(-0.6, 13.55, -2.15),
+        Vec3::new(0.6, 13.95, 2.15),
     ));
     let body = Body::capsule(0.3, TALL);
     for how in ["stands", "walks", "runs"] {
