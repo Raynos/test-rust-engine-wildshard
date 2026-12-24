@@ -67,14 +67,14 @@ fn ws_tile(first_mip: u32, mips: u32, flags: u32, uv: vec2f, want: u32) -> vec4f
 // second time, or each pixel of a leaf that stays would look everything up again.
 const WS_KEEPS = false;
 var<private> ws_kept: vec4f;
-var<private> ws_kept_from: vec4u;   // 1 + the texture, or 0 for none yet; then the texture's place and its step in x
-var<private> ws_kept_step: vec2f;
+var<private> ws_kept_from: vec4u;   // 1 + the texture, or 0 for none yet; then the place in it, and the first of its four steps
+var<private> ws_kept_step: vec3f;
 fn ws_tex(m: MaterialRow, slot: u32, uv: vec2f, ddx: vec2f, ddy: vec2f) -> vec4f {
   let id = m.tex[min(slot, 15u)];
   if (id == NONE) { return vec4f(1.0); }
   if (!WS_KEEPS) { return ws_tex_read(id, uv, ddx, ddy); }
   let from_here = vec4u(id + 1u, bitcast<vec2u>(uv), bitcast<u32>(ddx.x));
-  let step = vec2f(ddx.y, ddy.x + ddy.y);
+  let step = vec3f(ddx.y, ddy);
   if (all(from_here == ws_kept_from) && all(step == ws_kept_step)) { return ws_kept; }
   let seen = ws_tex_read(id, uv, ddx, ddy);
   if (ws_kept_from.x == 0u) {
