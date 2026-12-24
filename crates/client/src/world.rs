@@ -45,16 +45,18 @@ use crate::loader::{MAP, SOLID, near_out};
 use crate::loaders::{LOADERS, Loaders};
 use crate::maps;
 use crate::mover::{Pose, pose};
-use crate::needs::{self, BUDGETS, SEATS};
+use crate::needs::{self, SEATS};
 use crate::openings::BESIDE;
 use crate::order::AROUND;
 use crate::packed::Message;
 use crate::params::Params;
+use crate::patches;
 use crate::plants::{self, Eye, Tile};
 use crate::pushed::{Pushed, WIDE, WIDE_AT};
 use crate::report::{Parts, part};
 use crate::rooms::{News, Room, Rooms, Rows, Took, Want};
 use crate::skies::{Skies, shares_of_light};
+use crate::steering;
 use crate::steps::group_name;
 use crate::zone::{
     COARSER_AT, Facts, Job, MOST_KIDS, PAGES_AT, PART_STEPS, SKY, TEXTURES_AT, record_page,
@@ -1016,7 +1018,7 @@ impl World {
     }
 
     /// Asks the loader for the map of a field.
-    fn ask_map(&self, ticket: u32, kind: u32, field: u32) {
+    fn ask_map(&self, ticket: u32, kind: u32, field: u32, blocks: &[u32]) {
         let ask = Array::of5(
             &self.turn.into(),
             &ticket.into(),
@@ -1024,6 +1026,7 @@ impl World {
             &field.into(),
             &MAP.into(),
         );
+        ask.set(7, js_sys::Uint32Array::from(blocks).into());
         self.loaders.ask(kind, ask);
     }
 
@@ -1563,7 +1566,10 @@ impl World {
                 more,
             };
             let mut first = 0;
+            let maps = k.at.maps().filter(|_| self.tables.near_only());
+            let mut map = 0..0;
             for (n, f) in k.facts.fields.iter().enumerate() {
+                map = map.end..map.end + maps::blocks([f.w, f.h]) as usize;
                 let (_, size) = plants::grid(f);
                 let count = (size[0] * size[1]) as usize;
                 let tiles: &[Tile] = &k.facts.field_tiles[first..first + count];
@@ -1576,7 +1582,8 @@ impl World {
                     ..*f
                 };
                 let row = (first_field + n as u32, i);
-                self.plants_lost += plants::blocks(f, tiles, &eye, row, &mut self.jobs);
+                let has = |tile| maps.is_none_or(|m| patches::has_tile(f, &m[map.clone()], tile));
+                self.plants_lost += plants::blocks(f, tiles, &eye, row, has, &mut self.jobs);
             }
         }
         r.grow(&self.jobs);
@@ -2069,35 +2076,7 @@ fn new_brain(
     (back, view): (f32, bool),
 ) -> Result<Brain, String> {
     let sizes = r.pools.sizes;
-    let page_slots = sizes.pages.saturating_sub(shapes);
-    // What may be needed at once. The rest is for what is on its way. A phone has too little to leave so much idle:
-    // with 0.85, 5,000 of its 24,000 pages never got used while its land went down to a few percent.
-    let share = if sizes.pages <= gpu::rows::PoolSizes::SMALL.pages { 0.95 } else { 0.85 };
-    let part = |n: u32| (n as f32 * share) as u32;
-    let usual = Config::laptop();
-    let config = Config {
-        page_slots,
-        page_limit: part(page_slots),
-        tile_slots: sizes.tiles,
-        tile_limit: part(sizes.tiles),
-        limit_px: usual.limit_px / detail,
-        back_px_per_s: back,
-        view_first: view,
-        // Nine tenths of the card's own lists. When they are full all the same, they leave out the
-        // farthest things by themselves.
-        view_tris: 0.9 * 96.0 * sizes.placed as f32,
-        seen_tris: 0.9 * sizes.triangles() as f32,
-        lists_drop: true,
-        // A page can take as long as its download. The loaders answer every question in the end.
-        timeout_s: f64::INFINITY,
-        // The rest is for the zones' records and what comes and goes.
-        entries: sizes.entries / 8 * 7,
-        // A zone with a hundred textures fills a quarter of this by itself. 52 bytes each.
-        tex_chunks: 131_072,
-        seats: SEATS,
-        budgets: BUDGETS,
-        ..usual
-    };
+    let config = steering::config(&sizes, shapes, detail, (back, view));
     let mut brain = Brain::new(config, source)?;
     set_picture(&mut brain, r.size(), sizes.rows());
     if brain.entries().len() > sizes.entries as usize {
