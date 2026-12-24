@@ -106,6 +106,13 @@ pub fn moves(fields: &[FieldRow], blocks: &[u32], eyes: &[[f32; 2]]) -> [Vec<u32
     [gone, wanted.into_iter().map(|w| w.1).collect()]
 }
 
+/// The ones to load now, in order, when only so many fit. `wanted` has the nearest first.
+pub fn that_fit(mut wanted: Vec<u32>, room: usize) -> Vec<u32> {
+    wanted.truncate(room);
+    wanted.sort_unstable();
+    wanted
+}
+
 /// The part of some blocks that is each field's, counted from the field's first. They come in order.
 pub fn by_field(fields: &[FieldRow], which: &[u32]) -> Vec<Vec<u32>> {
     let mut first = 0;
@@ -220,6 +227,34 @@ mod tests {
             wanted.iter().for_each(|&n| blocks[n as usize] = n);
         }
         assert_eq!(loaded, blocks.iter().filter(|b| is_here(**b)).count());
+    }
+
+    /// A kind that opens where the room is short gets the ground nearest to the camera, and the rest as soon as
+    /// others have given some back.
+    #[test]
+    fn with_little_room_the_nearest_blocks_come_first() {
+        let f = [field([501, 501], 1.0, 100.0)];
+        let eye = [10.0, 20.0];
+        let mut blocks = vec![AWAY; maps::blocks([501, 501]) as usize];
+        let all = moves(&f, &blocks, &[eye])[1].len();
+        assert!(all > 6);
+        let mut held = 0;
+        for room in [5, 0, all] {
+            let [_, wanted] = moves(&f, &blocks, &[eye]);
+            let which = that_fit(wanted, room);
+            assert!(which.is_sorted());
+            assert_eq!(which.len(), room.min(all - held));
+            which.iter().for_each(|&n| blocks[n as usize] = n);
+            held += which.len();
+            let far = |here: bool| {
+                let some =
+                    (0..blocks.len() as u32).filter(|&n| is_here(blocks[n as usize]) == here);
+                some.map(|n| away(&f[0], n, eye)).collect::<Vec<_>>()
+            };
+            let most = far(true).into_iter().fold(0.0, f32::max);
+            assert!(far(false).into_iter().all(|m| m >= most), "{held} held");
+        }
+        assert_eq!(held, all);
     }
 
     #[test]
