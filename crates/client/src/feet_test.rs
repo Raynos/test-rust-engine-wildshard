@@ -584,3 +584,44 @@ fn a_ship_stays_where_one_leaves_it_until_one_is_back_at_its_helm_or_calls_anoth
     let deck = g.feet.own_deck([0, 0]).expect("a ship");
     assert!(deck.pos.distance(g.at.pos) < 6.0 && deck.pos.distance(there.pos) > 6.0);
 }
+
+#[test]
+fn whoever_has_no_room_to_get_off_stays_up_until_there_is_some() {
+    // Walls on all four sides, 70 and 80 cm apart.
+    let p = |x, y, z| Vec3::new(x, y, z);
+    let slab = |a: Vec3, b: Vec3| {
+        let (c, d) = (b + Vec3::Y * 9.0, a + Vec3::Y * 9.0);
+        [[a, b, c], [a, c, d]]
+    };
+    let walls = [
+        slab(p(-0.35, 0.0, 9.0), p(-0.35, 0.0, -9.0)),
+        slab(p(0.35, 0.0, -9.0), p(0.35, 0.0, 9.0)),
+        slab(p(-9.0, 0.0, -0.4), p(9.0, 0.0, -0.4)),
+        slab(p(9.0, 0.0, 0.4), p(-9.0, 0.0, 0.4)),
+    ]
+    .concat();
+    let shut = [ground(-99.0, 99.0), walls].concat();
+    let mut g = Game::new(&[shut], Vec3::Y * 1.7, |_, _| (0.0, true));
+    g.press(Way::Walking);
+    sail(&mut g, Vec3::ZERO, false, 0.5);
+    let elk = Some(&touch::ELK);
+    g.feet.mount(elk);
+    sail(&mut g, Vec3::ZERO, false, 0.5);
+    assert!(g.feet.is_on_horse() && g.feet.stays_on().is_none());
+    g.feet.mount(None);
+    sail(&mut g, Vec3::ZERO, false, 0.1);
+    assert!(g.feet.is_on_horse());
+    assert_eq!(g.feet.stays_on(), elk);
+    // It is said once.
+    assert_eq!(g.feet.stays_on(), None);
+
+    let mut g = Game::new(&zone(), Vec3::Y * 1.7, |_, _| (0.0, true));
+    g.press(Way::Walking);
+    g.feet.mount(elk);
+    sail(&mut g, Vec3::ZERO, false, 0.5);
+    let up = g.at.pos;
+    g.feet.mount(None);
+    sail(&mut g, Vec3::ZERO, false, 0.3);
+    assert!(!g.feet.is_on_horse() && g.feet.stays_on().is_none());
+    assert!((0.6..1.5).contains(&(g.at.pos - up).with_y(0.0).length()));
+}

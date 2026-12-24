@@ -52,6 +52,8 @@ const PRESSES: [In; 5] = [In::Noclip, In::Walk, In::Jump, In::Board, In::Horse];
 const EDGE: f32 = 0.97;
 /// Radians a second at most in which the camera comes round behind the hoverboard.
 const COMES_ROUND: f32 = 1.1;
+/// For so many milliseconds the page says that there is no room to get off.
+const NO_ROOM: f64 = 3000.0;
 /// Seconds that one waves after a press.
 const WAVES_S: f32 = 2.4;
 pub const FOV_Y: f32 = std::f32::consts::FRAC_PI_3;
@@ -227,6 +229,8 @@ struct App {
     boards: bool,
     /// Or on the horse, or what else the zone has to ride where H was pressed. Never both.
     horses: bool,
+    /// When somebody last wanted to get off and had no room.
+    no_room_at: f64,
     steed: &'static Steed,
     swings: f32,
     feet: Feet,
@@ -611,7 +615,13 @@ impl App {
         let horse = self.hero.have_horse(self.steed);
         let comes = horses && (horse == LOADS || self.hero.have(self.choice()) == LOADS);
         let fails = horses && horse == GONE;
-        self.put(Now::HorseWaits, if fails { 2 } else { comes as u8 } as f64);
+        let waits_for = match () {
+            _ if fails => 2,
+            _ if comes => 1,
+            _ if self.walking && raf - self.no_room_at < NO_ROOM => 3,
+            _ => 0,
+        };
+        self.put(Now::HorseWaits, f64::from(waits_for));
         self.feet.mount(match () {
             _ if boards && !waits => Some(&touch::BOARD),
             _ if horses && !comes && !fails => Some(self.steed.mount),
@@ -717,6 +727,11 @@ impl App {
             let water = self.renderer.as_ref().and_then(|r| self.hero.water(r));
             self.camera.at = feet.walk(at, wish, ahead, water, dt);
             self.camera.moving(feet.velocity());
+            if let Some(on) = feet.stays_on() {
+                // They still ride, and at once: else what waited in the zone would stand there again beside it.
+                (self.boards, self.horses) = (!on.has_body, on.has_body);
+                self.no_room_at = raf;
+            }
             // On a ship that turns, what they look at turns along.
             self.camera.yaw =
                 (self.camera.yaw + feet.moved_by_it()[0]).rem_euclid(std::f32::consts::TAU);
@@ -1905,6 +1920,7 @@ async fn run(
         presses: PRESSES.map(|k| shared.load(k)),
         boards: false,
         horses: false,
+        no_room_at: f64::NEG_INFINITY,
         steed: Steed::of(None, |_| true),
         swings: 0.0,
         feet: Feet::default(),

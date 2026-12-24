@@ -149,6 +149,8 @@ fn main() {
     let (mut on_time, mut fast, mut freed) = (0.0, 0, 0);
     // How often somebody got off, was inside something then or fell out of the world, and how often it leapt.
     let (mut offs, mut off_inside, mut off_fell, mut leaps) = (0, 0, 0, 0);
+    // How often there was no room, and the longest that anybody looked for some, in seconds.
+    let (mut stay, mut off_slow) = (0, 0.0f64);
     // Metres up, and the deepest water that it stood in.
     let (mut climbed, mut deepest) = (0.0f32, 0.0f32);
     for ride in 0..rides {
@@ -192,37 +194,43 @@ fn main() {
             if mount.paces.is_some() && t > gets_off {
                 gets_off = t + 4.0 + rng.next() * 4.0;
                 offs += 1;
-                let (eyes, velocity) = r.gets_off(&touch, &near);
-                let mut w = Walker::new(eyes, velocity);
-                let way = Vec3::new(heading.cos(), 0.0, -heading.sin());
-                let mut was_in = false;
-                for s in 0..(1.5 / DT) as u32 {
-                    let wish = Wish {
-                        way,
-                        ..Default::default()
-                    };
-                    w.go(&touch, &near, wish, DT + 1e-6);
-                    let at = w.feet();
-                    if s % 6 == 0 && !was_in && touch.inside(&near, at + Vec3::Y * (TALL * 0.5)) {
-                        was_in = true;
-                        println!(
-                            "  gets off into something at {at:.2}, off at {:.2}",
-                            r.feet()
-                        );
+                let clock = std::time::Instant::now();
+                let place = r.gets_off(&touch, &near);
+                off_slow = off_slow.max(clock.elapsed().as_secs_f64());
+                stay += place.is_none() as u32;
+                if let Some((eyes, velocity)) = place {
+                    let mut w = Walker::new(eyes, velocity);
+                    let way = Vec3::new(heading.cos(), 0.0, -heading.sin());
+                    let mut was_in = false;
+                    for s in 0..(1.5 / DT) as u32 {
+                        let wish = Wish {
+                            way,
+                            ..Default::default()
+                        };
+                        w.go(&touch, &near, wish, DT + 1e-6);
+                        let at = w.feet();
+                        if s % 6 == 0 && !was_in && touch.inside(&near, at + Vec3::Y * (TALL * 0.5))
+                        {
+                            was_in = true;
+                            println!(
+                                "  gets off into something at {at:.2}, off at {:.2}",
+                                r.feet()
+                            );
+                        }
                     }
+                    off_inside += was_in as u32;
+                    off_fell += w.counts.rescued;
+                    // Up into the saddle as in the game: as far as there is room.
+                    let head = Body::ball(0.3);
+                    let up = Vec3::Y * mount.hovers;
+                    let hit = touch.sweep(&near, &head, w.feet() + Vec3::Y * (TALL - 0.3), up);
+                    let feet = w.feet() + up * hit.map_or(1.0, |h| (h.part - 0.05).max(0.0));
+                    let counts = r.counts;
+                    r = Rider::on(mount, feet, w.velocity(), heading);
+                    r.counts = counts;
+                    (anchor, since) = (feet, 0.0);
+                    free = (!touch.inside(&near, mid(&r))).then_some((feet, t));
                 }
-                off_inside += was_in as u32;
-                off_fell += w.counts.rescued;
-                // Up into the saddle as in the game: as far as there is room.
-                let head = Body::ball(0.3);
-                let up = Vec3::Y * mount.hovers;
-                let hit = touch.sweep(&near, &head, w.feet() + Vec3::Y * (TALL - 0.3), up);
-                let feet = w.feet() + up * hit.map_or(1.0, |h| (h.part - 0.05).max(0.0));
-                let counts = r.counts;
-                r = Rider::on(mount, feet, w.velocity(), heading);
-                r.counts = counts;
-                (anchor, since) = (feet, 0.0);
-                free = (!touch.inside(&near, mid(&r))).then_some((feet, t));
             }
             if t > next {
                 next = t + 0.3 + rng.next() * 2.5;
@@ -359,7 +367,9 @@ fn main() {
     if mount.paces.is_some() {
         println!(
             "{leaps} jumps, {climbed:.0} m up, {deepest:.2} m of water at most; got off and on {offs} times: \
-             {off_inside} into something, {off_fell} fell out of the world"
+             {off_inside} into something, {off_fell} fell out of the world, {stay} found no room and stayed up, \
+             {:.1} ms at most to look for it",
+            off_slow * 1e3
         );
     }
     println!(

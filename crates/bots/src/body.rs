@@ -23,6 +23,9 @@ const RUNS: f32 = 6.5;
 /// Before it touches the ground again, so much of that has to be here, in metres to each side, and up and down.
 const GROUND: Vec3 = Vec3::new(3.0, 5.0, 3.0);
 
+/// Seconds until somebody who found no room to get off looks for it again.
+const ROOM: f32 = 2.0;
+
 /// The ground is so far above or below a known way at most.
 const UP: f32 = 1.2;
 const DOWN: f32 = 1.5;
@@ -34,6 +37,8 @@ pub struct Body {
     rider: Option<Rider>,
     /// What it wants to ride.
     pub mount: Option<&'static Mount>,
+    /// Seconds until it looks again for room to get off.
+    waits: f32,
     /// Where it looks while it stands still.
     pub looks: f32,
     turned: f32,
@@ -58,6 +63,7 @@ impl Body {
             walker: Walker::new(feet + Vec3::Y * EYES, Vec3::ZERO),
             rider: None,
             mount: None,
+            waits: 0.0,
             looks: 0.0,
             turned: 0.0,
             going: Vec3::ZERO,
@@ -148,7 +154,18 @@ impl Body {
     fn change_mount(&mut self, touch: &Touch) {
         let near = &self.near[..];
         if let Some(r) = self.rider.filter(|r| self.mount != Some(r.mount())) {
-            let (eyes, velocity) = r.gets_off(touch, near);
+            let place = match self.glides {
+                Some(_) => Some((r.eyes(), r.velocity())),
+                None if self.waits > 0.0 => None,
+                None => r.gets_off(touch, near),
+            };
+            let Some((eyes, velocity)) = place else {
+                // No room: it rides on, and tries again elsewhere.
+                if self.waits <= 0.0 {
+                    self.waits = ROOM;
+                }
+                return;
+            };
             let counts = self.walker.counts;
             self.old = [self.old[0] + r.counts.rescued, self.old[1] + r.counts.freed];
             self.walker = Walker::new(eyes, velocity)
@@ -229,6 +246,7 @@ impl Body {
     /// Goes on for `dt` seconds.
     pub fn go(&mut self, touch: &mut Touch, world: &World, wish: Wish, dt: f32) {
         (self.going, self.goes) = (wish.way * WALKS, None);
+        self.waits = (self.waits - dt).max(0.0);
         let feet = self.feet();
         world.near(self.cell, feet, &mut self.near);
         self.wakes(touch, world);
