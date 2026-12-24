@@ -204,6 +204,12 @@ fn ws_shade(s: Surface, p: PixelIn, z: ZoneRow) -> vec3f {
 }
 // The baked look: what the build painted onto the points. `baked.a` is glow.
 // `finish` is how rough and how metallic it is.
+// A trial: leaves in the painted look keep the normal of their points, from whichever side they are seen.
+fn ws_unturned(ids: vec4u, p: PixelIn) -> PixelIn {
+  var q = p;
+  if (((ids.z >> 24u) & 128u) != 0u) { q.nrm *= select(-1.0, 1.0, p.front); }
+  return q;
+}
 fn ws_baked(baked: vec4f, alpha: f32, unlit: bool, finish: vec2f, p: PixelIn) -> Surface {
   let glow = baked.rgb * baked.a;
   let ground = ws_ground_seen;

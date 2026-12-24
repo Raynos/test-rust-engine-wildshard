@@ -103,11 +103,11 @@ pub fn group_under(sky: Option<&ZoneShader>, shaders: &[ZoneShader], alpha: Alph
     let mut moves = String::new();
     let mut surfaces = String::new();
     if shaders.is_empty() {
-        surfaces.push_str("  let baked = ws_baked(v.baked, v.col.a, unlit, ws_finish(v.ids), p);\n  light = ws_shade(baked, p, z);\n");
+        surfaces.push_str("  let baked = ws_baked(v.baked, v.col.a, unlit, ws_finish(v.ids), ws_unturned(v.ids, p));\n  light = ws_shade(baked, p, z);\n");
         surfaces.push_str("  alpha = baked.alpha;\n");
     } else {
         surfaces.push_str(
-            "  if (keep < 1.0) {\n    let baked = ws_baked(v.baked, v.col.a, unlit, ws_finish(v.ids), p);\n    \
+            "  if (keep < 1.0) {\n    let baked = ws_baked(v.baked, v.col.a, unlit, ws_finish(v.ids), ws_unturned(v.ids, p));\n    \
              light = ws_shade(baked, p, z);\n    alpha = baked.alpha;\n  }\n  \
              if (keep > 0.0) {\n    let m = ws_materials[v.ids.y];\n    var s: Surface;\n    \
              switch (v.ids.z & 7u) {\n",
@@ -129,7 +129,7 @@ pub fn group_under(sky: Option<&ZoneShader>, shaders: &[ZoneShader], alpha: Alph
             }
         }
         surfaces.push_str(
-            "      default: { s = ws_baked(v.baked, v.col.a, unlit, ws_finish(v.ids), p); }\n    }\n    \
+            "      default: { s = ws_baked(v.baked, v.col.a, unlit, ws_finish(v.ids), ws_unturned(v.ids, p)); }\n    }\n    \
              light = mix(light, ws_shade(s, p, z), keep);\n    \
              alpha = mix(alpha, s.alpha, keep);\n  }\n",
         );
@@ -160,7 +160,7 @@ pub fn group_under(sky: Option<&ZoneShader>, shaders: &[ZoneShader], alpha: Alph
 /// whole square. Of such a square most is hole. So a pixel first asks only how opaque it is, for which the
 /// compiler keeps little more than a look at the picture, and a hole ends there, before colour, light and haze.
 fn hole(shaders: &[ZoneShader]) -> String {
-    let baked = "ws_baked(v.baked, v.col.a, unlit, ws_finish(v.ids), p).alpha";
+    let baked = "ws_baked(v.baked, v.col.a, unlit, ws_finish(v.ids), ws_unturned(v.ids, p)).alpha";
     let mut out = String::from("  var there = 1.0;\n");
     if shaders.is_empty() {
         writeln!(out, "  there = {baked};").unwrap();
