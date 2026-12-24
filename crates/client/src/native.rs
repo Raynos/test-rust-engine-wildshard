@@ -17,6 +17,9 @@ use crate::report::{FrameRow, Now, frame};
 use crate::shared::{In, Shared};
 use crate::who::Who;
 
+/// Which code made the tables that this engine takes. Another number, and a world doesn't fit it.
+pub const FITS: &str = concat!(env!("TABLES_MADE_BY"), "-", env!("KINDS_MADE_BY"));
+
 /// In a browser each worker has a memory of its own and counts in it. Here all threads share one.
 pub mod alloc {
     pub fn count() -> u64 {

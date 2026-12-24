@@ -1,6 +1,7 @@
 //! `fetch` from a folder, and a folder in place of the browser's own store.
 
 use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 use std::fs::{self, File};
 use std::io;
 use std::os::unix::fs::{FileExt, MetadataExt};
@@ -18,6 +19,8 @@ type Said = Result<JsValue, JsValue>;
 
 /// What the page would find under `./data/`.
 static DATA: OnceLock<PathBuf> = OnceLock::new();
+/// Files that are taken instead of those with the same names there.
+static INSTEAD: OnceLock<HashMap<String, PathBuf>> = OnceLock::new();
 /// Where the program may keep files of its own.
 static STORE: OnceLock<PathBuf> = OnceLock::new();
 
@@ -40,6 +43,20 @@ pub fn use_folders(data: PathBuf, store: Option<PathBuf>) {
     }
 }
 
+/// Also before any thread asks: these files take the place of those in the data folder.
+pub fn use_instead(files: HashMap<String, PathBuf>) {
+    let _ = INSTEAD.set(files);
+}
+/// Where the file with this name lies.
+pub fn path_of(name: &str) -> Option<PathBuf> {
+    let is_inside = Path::new(name)
+        .components()
+        .all(|c| matches!(c, Component::Normal(_)));
+    let other = INSTEAD.get().and_then(|i| i.get(name)).cloned();
+    let own = || DATA.get().map(|d| d.join(name));
+    is_inside.then(|| other.or_else(own))?
+}
+
 fn says(e: &io::Error) -> JsValue {
     JsValue::from(Object::new()).with("message", e.to_string())
 }
@@ -48,9 +65,7 @@ fn says(e: &io::Error) -> JsValue {
 const CHUNK: u64 = 256 << 10;
 
 fn file_of(url: &str) -> Option<PathBuf> {
-    let name = Path::new(url.strip_prefix("./data/")?);
-    let is_inside = name.components().all(|c| matches!(c, Component::Normal(_)));
-    is_inside.then(|| DATA.get().map(|d| d.join(name)))?
+    path_of(url.strip_prefix("./data/")?)
 }
 
 struct Answer {

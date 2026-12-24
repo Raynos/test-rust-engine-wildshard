@@ -349,8 +349,9 @@ pub fn leave(engine: &Engine) {
 pub fn lands(a: &Asked) -> Lands {
     let world = a.query.split('&').find_map(|o| o.strip_prefix("world="));
     let world = world.unwrap_or("world");
-    let file = std::fs::read(a.data.join(format!("{world}.wsworld")));
-    let lands = file.ok().and_then(|f| Lands::read(&f, world));
+    let file = stand::path_of(&format!("{world}.wsworld"));
+    let file = file.and_then(|f| std::fs::read(f).ok());
+    let lands = file.and_then(|f| Lands::read(&f, world));
     lands.unwrap_or_default()
 }
 

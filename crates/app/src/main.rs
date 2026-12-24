@@ -11,6 +11,8 @@
 //!     [--menu]             with --play: begins at the menu, and shows all that a player sees
 //!     [--scale 2]          with --play: so many pixels make a point
 //!     [--hidden]           with a window that nobody sees, for tests; also takes --play
+//! app --update FROM        gets the files of a newer world, from a folder or an address, and ends
+//! app --list FOLDER        writes the list of a world's files into its folder, and ends
 //! ```
 //!
 //! `FOLDER` is what a page would have under `data/`: `world.wsworld` and its zones.
@@ -26,6 +28,7 @@ mod saved;
 mod screen;
 mod ui;
 mod window;
+mod world;
 
 use std::path::PathBuf;
 
@@ -132,9 +135,40 @@ fn asked() -> Result<Asked, String> {
     })
 }
 
+/// Where newer files of the world lie, beside those in the .app.
+fn beside() -> Option<PathBuf> {
+    saved::folder().map(|f| f.join("world"))
+}
+/// What isn't playing: the command's name, and its value.
+fn errand(name: &str, value: &str) -> Result<(), String> {
+    if name == "--list" {
+        let made = std::time::UNIX_EPOCH.elapsed();
+        return world::write_list(value.as_ref(), made.map_or(0, |d| d.as_secs()));
+    }
+    let own = own_world().ok_or("only an .app has a world to update")?;
+    let beside = beside().ok_or("there is no home folder")?;
+    let (files, bytes) = world::update(&own, &beside, value)?;
+    println!("{files} files came, {:.1} MB", bytes as f64 / 1e6);
+    Ok(())
+}
+
 fn main() {
+    let said: Vec<String> = std::env::args().skip(1).collect();
+    if let [name, value] = &said[..]
+        && ["--list", "--update"].contains(&&name[..])
+    {
+        if let Err(e) = errand(name, value) {
+            eprintln!("app: {e}");
+            std::process::exit(1);
+        }
+        return;
+    }
     let done = asked().and_then(|a| {
         stand::use_folders(a.data.clone(), a.store.clone());
+        // Only for the world of the .app: a folder that somebody names is what they get.
+        if let (Some(own), Some(beside)) = (own_world().filter(|o| *o == a.data), beside()) {
+            stand::use_instead(world::newer(&own, &beside));
+        }
         if let Some(port) = a.people {
             people::use_port(port);
         }
