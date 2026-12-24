@@ -54,6 +54,9 @@ const WALL: [f32; 3] = [2.5, 3.2, 2.2];
 const COMES: f32 = 3.0;
 /// Metres a second by which it gets faster and slower in each second.
 const HASTE: f32 = 40.0;
+/// Whoever gets no higher than this many metres in so many seconds moves to its middle, if they are so far beside
+/// it. There the way up is known to be free.
+const STALLS: [f32; 3] = [0.1, 0.3, 0.08];
 /// Somebody pushes at least so much of the way, or they hold still.
 const PUSHES: f32 = 0.25;
 
@@ -123,6 +126,10 @@ pub(crate) struct Held {
     pub speed: [f32; 2],
     /// The height at which they last looked for the top.
     looked: f32,
+    /// How high they were when they last got on, and seconds since.
+    rose: [f32; 2],
+    /// Seconds for which they still move to its middle.
+    homes: f32,
 }
 
 pub(crate) enum Goes {
@@ -227,6 +234,8 @@ impl Held {
             pace: who.velocity.y.clamp(-LADDER[1], LADDER[0]),
             speed: [0.0; 2],
             looked: f32::MIN,
+            rose: [f32::MIN, 0.0],
+            homes: 0.0,
         })
     }
 
@@ -266,6 +275,8 @@ impl Held {
                         pace: 0.0,
                         speed: [0.0; 2],
                         looked: f32::MIN,
+                        rose: [f32::MIN, 0.0],
+                        homes: 0.0,
                     });
                 }
             }
@@ -297,6 +308,7 @@ impl Held {
         self.face.foot -= by;
         self.face.head -= by;
         self.looked -= by.y;
+        self.rose[0] -= by.y;
     }
     pub fn towards(&self) -> Vec3 {
         -self.face.out
@@ -318,6 +330,26 @@ impl Held {
         self.face.head.y - self.face.foot.y
     }
 
+    /// Whether they get on no more on their way up, and move to its middle instead.
+    fn homes(&mut self, feet: Vec3, rises: bool, dt: f32) -> bool {
+        if !rises || feet.y > self.rose[0] + STALLS[0] {
+            (self.rose, self.homes) = ([feet.y, 0.0], 0.0);
+            return false;
+        }
+        self.rose[1] += dt;
+        self.homes -= dt;
+        if self.homes <= 0.0 && self.rose[1] > STALLS[1] {
+            let aside = self.face.off(feet)[1];
+            self.rose[1] = 0.0;
+            if aside.abs() > STALLS[2] {
+                self.homes = aside.abs() / WALL[2] + dt;
+                self.aside = aside.clamp(-self.face.half, self.face.half);
+                (self.dodge, self.pace) = (0.0, 0.0);
+            }
+        }
+        self.homes > 0.0
+    }
+
     pub fn go(
         &mut self,
         touch: Here,
@@ -330,7 +362,14 @@ impl Held {
         let speeds = if self.face.wall { WALL } else { LADDER };
         let much = |n: f32| if n.abs() < PUSHES { 0.0 } else { n };
         let up = much(-way.dot(self.face.out));
-        let along = much(way.dot(self.face.side()));
+        let along = much(way.dot(self.face.side())) * speeds[2];
+        let homes = !self.over && self.homes(feet, up > 0.0 && along == 0.0, dt);
+        let (up, along) = if homes {
+            let left = self.aside / dt;
+            (0.0, -left.clamp(-WALL[2], WALL[2]))
+        } else {
+            (up, along)
+        };
         let want = up * if up > 0.0 { speeds[0] } else { speeds[1] };
         let body = if self.face.wall { body } else { &SLIM };
         if self.over {
@@ -355,8 +394,8 @@ impl Held {
             self.face.foot.y.min(feet.y),
             (self.face.head.y - 0.02).max(feet.y),
         );
-        let aside = (self.aside + along * speeds[2] * dt).clamp(-self.face.half, self.face.half);
-        let most = (COMES + rise.abs() + (along * speeds[2]).abs()) * dt;
+        let aside = (self.aside + along * dt).clamp(-self.face.half, self.face.half);
+        let most = (COMES + rise.abs() + along.abs()) * dt;
         // As close as it goes, and out round whatever juts out of it.
         let nearer = (self.out - 0.6 * dt).max(OUT[0]);
         let free = |from: Vec3, leg: Vec3| {

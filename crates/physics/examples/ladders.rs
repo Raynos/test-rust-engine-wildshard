@@ -1,6 +1,6 @@
 //! Climbs every ladder and wall that is marked in a zone, on what is solid there: on from the ground, up, off at the
-//! top, on again up there, down, and off at the bottom. Then on by a jump from either side, off by a jump half way,
-//! and two at once who meet. `cargo run --release -p physics --example ladders -- a.wshard a.winds`
+//! top, on again up there, down, and off at the bottom. Then up from where they walk straight at its left or right
+//! edge, on by a jump from either side, off by a jump half way, and two at once who meet. `cargo run --release -p physics --example ladders -- a.wshard a.winds`
 
 #[allow(dead_code)] // Nothing moves here.
 mod zone;
@@ -194,8 +194,8 @@ fn main() {
     };
     let (mut all, mut good, mut why) = (0, 0, Vec::new());
     println!("{path}");
-    println!("| what | m | on | up | off | on top | down | off | side | let go | two |");
-    println!("|---|---|---|---|---|---|---|---|---|---|---|");
+    println!("| what | m | on | up | off | on top | down | off | edges | side | let go | two |");
+    println!("|---|---|---|---|---|---|---|---|---|---|---|---|");
     for line in text.lines() {
         let mut parts = line.split_whitespace();
         let (Some(what @ ("ladder" | "wall")), Some(name)) = (parts.next(), parts.next()) else {
@@ -253,8 +253,35 @@ fn main() {
         let last = one.w.feet();
         let whole = one.whole();
 
-        // On by a jump from either side, if there is room to come from there.
+        // Straight at it, from before its left part to before its right. Who takes hold gets up.
         let side = Vec3::new(-m.out.z, 0.0, m.out.x);
+        let mut edges = Vec::new();
+        for part in [-1.2, -0.9, -0.6, -0.3, 0.3, 0.6, 0.9, 1.2] {
+            for far in [0.8, 1.3] {
+                let from = m.foot + m.out * far + side * m.half * part;
+                let mut e = One::at(world, from + Vec3::Y * 0.4);
+                e.rest(world, m, 30);
+                let (mut held, mut up) = (None, false);
+                for _ in 0..most {
+                    e.go(world, m, -m.out, false);
+                    if held.is_none() && e.w.climbing().is_some_and(|c| c.how != How::Ledge) {
+                        held = Some(e.w.feet());
+                    }
+                    up = e.stands() && e.w.feet().y > m.head.y - 0.4;
+                    if up {
+                        break;
+                    }
+                }
+                if let Some(held) = held {
+                    let good = up && e.whole();
+                    edges.push((good, part, far, held, e.w.feet(), e.through, e.inside));
+                }
+            }
+        }
+        let tries = edges.len();
+        edges.retain(|e| !e.0);
+
+        // On by a jump from either side, if there is room to come from there.
         let (mut jumps, mut told) = (Vec::new(), Vec::new());
         for s in [side, -side] {
             // They jump at its nearest part.
@@ -344,12 +371,13 @@ fn main() {
             && off
             && on_top
             && bottom
+            && edges.is_empty()
             && jumps.iter().all(|j| *j)
             && lets
             && two;
         good += u32::from(fine);
         println!(
-            "| {name}{} | {long:.1} | {} | {} | {} | {} | {} | {} | {from} | {} | {} |",
+            "| {name}{} | {long:.1} | {} | {} | {} | {} | {} | {} | {} of {tries} | {from} | {} | {} |",
             if m.wall { " (wall)" } else { "" },
             say(on),
             say(reached),
@@ -357,13 +385,14 @@ fn main() {
             say(on_top),
             say(on_top && slow),
             say(bottom),
+            tries - edges.len(),
             say(lets),
             say(two),
         );
         if !fine {
             why.push(format!(
                 "WRONG {what} {name}: {}foot {:.2} head {:.2} out {:.2}; begins {begins:.2}, up {secs:.1} s to \
-                 {top:.2}, down {back:.1} s to {last:.2} at most {:.1} m/s, through {}, inside {:.3}; jumps {told:.2?}; \
+                 {top:.2}, down {back:.1} s to {last:.2} at most {:.1} m/s, through {}, inside {:.3}; edges {edges:.2?}; jumps {told:.2?}; \
                  let go {half} at {:.2} deep {:.3} {:?}; two {a_up} {a_down} {b_up} met {met} {:.1} m/s, a {:.2} {:?}, b {:.2} {:?}; {:?}; over them {}; a stands {:?}, over a {}, over b {}",
                 if bare { "NOTHING SOLID THERE, " } else { "" },
                 m.foot,
