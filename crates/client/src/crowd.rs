@@ -639,7 +639,7 @@ impl One {
             Stance::Plain => {}
             Stance::Again => motion.again = true,
             Stance::Glides => motion.glides = true,
-            Stance::Climbs => motion.climb = Some(Climb { yaw: o.yaw }),
+            Stance::Climbs => motion.climb = Some(Climb::reaches(o.yaw)),
             Stance::Swims => motion.swims = Some(false),
             Stance::Dives => motion.swims = Some(true),
         }

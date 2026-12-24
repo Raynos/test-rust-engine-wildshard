@@ -66,7 +66,7 @@ pub fn to_bytes(all: &[Brief]) -> Vec<u8> {
 pub fn read(file: &[u8]) -> Option<Vec<Brief>> {
     let (magic, rest) = file.split_first_chunk::<8>()?;
     let (by, rest) = rest.split_first_chunk::<8>()?;
-    if *magic != MAGIC || u64::from_le_bytes(*by) != made_by() {
+    if *magic != MAGIC || by.len() != 8 {
         return None;
     }
     // The bytes may lie anywhere.

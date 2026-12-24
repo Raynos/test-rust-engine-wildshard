@@ -51,6 +51,8 @@ pub mod shelf;
 pub mod skies;
 pub mod steeds;
 pub mod steering;
+#[cfg(target_arch = "wasm32")]
+pub mod stash;
 pub mod steps;
 #[cfg(target_arch = "wasm32")]
 pub mod store;

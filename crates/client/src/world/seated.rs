@@ -2,6 +2,7 @@
 //! says who sits: `stream::seats`. "One seat for each kind of zone" in `docs/architecture.md` says
 //! what each rung holds, and what stands in for a kind without it.
 
+use stream::nearest::Stands;
 use stream::seats::{MODELS, RUNGS, Seat, TABLES};
 
 use super::*;
@@ -48,9 +49,9 @@ pub(super) struct Tables {
     /// The draw list of each baked look, by `Variant::bits`.
     baked: [u32; 8],
     /// Plants whose maps are on their way to the card.
-    filling: maps::Waits<Filling, Blocks>,
-    /// The card has no room for the maps of all kinds that sit, only for what is near the camera.
-    near: bool,
+    filling: maps::Waits<(Seat, Plants), Blocks>,
+    /// Seats for plants whose zone was opened without them, and hasn't got them yet.
+    bare: Vec<Seat>,
     /// Frames since a seat was last filled.
     quiet: u32,
     /// Kinds whose zones have to be written again, and whether their light has changed.
@@ -189,7 +190,7 @@ impl Tables {
                 SEATS[FILE] as usize,
                 [Rows {
                     first: 0,
-                    len: sizes.spaces - 2,
+                    len: sizes.spaces - 2 - gpu::rows::SHUT_SPACES,
                 }],
             ),
             kinds: Held::new(
@@ -226,8 +227,8 @@ impl Tables {
             blocks: (0..blocks).rev().collect(),
             lists: [0, 1].map(|i| (next[i]..next[i] + OWN_LISTS[i]).rev().collect()),
             baked,
-            filling: maps::Waits::new(2 * SEATS[PLANTS] as usize),
-            near: blocks < p[needs::MAP_BLOCKS],
+            filling: maps::Waits::new(SEATS[PLANTS] as usize),
+            bare: Vec::new(),
             quiet: 0,
             sits: SEATS.map(|n| Vec::with_capacity(n as usize)),
             stale: Vec::with_capacity(most),
@@ -311,15 +312,29 @@ impl World {
                 self.seats_filled += 1;
                 self.tables.quiet = 0;
             }
-            let costs = || Costs::from_words(&self.kinds[s.content as usize].facts.costs);
+            let facts = &self.kinds[s.content as usize].facts;
+            let costs = || Costs::from_words(&facts.costs);
             let costs = match usize::from(s.rung) {
                 _ if !there => None,
                 MODELS => costs(),
                 _ => Some(Costs::default()),
             };
+            if costs.is_some() && usize::from(s.rung) == MODELS {
+                // Without these a part of a model counts by one box round all its copies.
+                let stands = Stands::from_words(&facts.stands);
+                self.brain.set_stands(s.content, stands.unwrap_or_default());
+            }
             self.brain.tables(s, costs);
         }
-        self.move_maps();
+        // Whose plants have come since then gets them now.
+        let kinds = &self.kinds;
+        let is_here = |s: &mut Seat| !kinds[s.content as usize].is_bare;
+        let dressed: Vec<Seat> = self.tables.bare.extract_if(.., is_here).collect();
+        for s in dressed {
+            if self.open_plants(r, s).is_none() {
+                self.brain.tables(s, None);
+            }
+        }
         self.fill_maps(r);
         if std::mem::take(&mut self.tables.light) {
             self.write_spaces(r);
@@ -445,7 +460,10 @@ impl World {
     }
 
     fn open_plants(&mut self, r: &mut Renderer, s: Seat) -> Option<()> {
-        let eyes = self.eyes_in(s.content);
+        if self.kinds[s.content as usize].is_bare {
+            self.tables.bare.push(s);
+            return Some(());
+        }
         let k = &mut self.kinds[s.content as usize];
         let f = &k.facts;
         let n = needs::of(f, 0)[PLANTS];
@@ -700,12 +718,10 @@ impl World {
                 self.tables.kinds.leave(s.seat, s.turn);
             }
             PLANTS => {
-                while let Some(part) = self.tables.filling.remove(|f| f.seat == s) {
-                    self.tables.blocks.extend(part.to);
-                }
-                if let Some(rows) = k.at.plants.take() {
-                    let here = rows.blocks.into_iter().filter(|&b| is_here(b));
-                    self.tables.blocks.extend(here);
+                self.tables.bare.retain(|b| *b != s);
+                let part = self.tables.filling.remove(|f| f.0 == s);
+                if let Some(rows) = part.map(|f| f.1).or_else(|| k.at.plants.take()) {
+                    self.tables.blocks.extend(rows.blocks);
                 }
                 self.tables.plants.leave(s.seat, s.turn);
                 self.forget_shaders(r, n, true);
@@ -798,10 +814,12 @@ impl World {
         )
     }
 
-    /// The first row of a zone's own light. While its file isn't open, that of all zones together.
+    /// The first row of a zone's own light. While its file isn't open, that of its first space, or of all zones
+    /// together if there are too many kinds.
     pub(super) fn spaces_of(&self, place: usize) -> u32 {
         let kind = self.layout.places[place].kind as usize;
-        self.kinds[kind].at.spaces().unwrap_or(self.shared_space())
+        let own = self.kinds[kind].at.spaces();
+        own.or(self.shut_space(kind)).unwrap_or(self.shared_space())
     }
 
     pub(super) fn cell_row(&self, place: usize) -> CellRow {
@@ -992,7 +1010,7 @@ const fn rows_fit() -> bool {
         // `ZoneRow::own` packs the first live value into ten bits.
         && t[needs::LIVE] / 2 * ROWS_FOR_TWO <= sizes.live
         && sizes.live <= 1024
-        && BUDGETS[FILE][needs::SPACES] / 2 * ROWS_FOR_TWO + 2 <= sizes.spaces
+        && BUDGETS[FILE][needs::SPACES] / 2 * ROWS_FOR_TWO + 2 + gpu::rows::SHUT_SPACES <= sizes.spaces
         && BUDGETS[MODELS][needs::MODEL_ROWS] / 2 * ROWS_FOR_TWO <= sizes.models
         && BUDGETS[MODELS][needs::PART_SHAPES] / 2 * ROWS_FOR_TWO <= sizes.part_shapes
         && 8 + OWN_LISTS[0] + OWN_LISTS[1] + 3 <= sizes.draw_lists

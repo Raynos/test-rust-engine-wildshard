@@ -957,7 +957,7 @@ impl Brain {
         let ladder = self.ladder(reach);
         let soon = f64::from((away - ladder) / self.top);
         let rank = if missing && shape && px >= LADDER_PX {
-            if seen || !self.winners.on || !self.opening() { LADDER + worst } else { LADDER_LATER + worst }
+            if seen || !self.winners.on || !self.opening() || self.follow.round { LADDER + worst } else { LADDER_LATER + worst }
         } else if missing && seen {
             IN_VIEW + worst
         } else if shape && soon < f64::from(self.cfg.lead_s) {
@@ -1166,6 +1166,7 @@ impl Brain {
         // Without room for one, smaller ones that matter less must not take what comes free. But a
         // full pool of tiles keeps no page waiting, nor the other way round.
         let mut shut = [false; 2];
+        let hurry = self.hurry_px();
         for &mut (_, h) in best {
             let pool = usize::from(h & TILE != 0);
             if h == NONE || shut == [true; 2] {
@@ -1173,7 +1174,20 @@ impl Brain {
             }
             // What nobody sees yet only fills up the line. A long queue of it would hold up every step
             // on the way down to what is in view.
-            let full = if self.follow.rate == 0.0 || self.asset(h).rank < LADDER_LATER { room } else { (room / 2).max(Line::LEAST as u32) };
+            let rank = self.asset(h).rank;
+            let full = if self.follow.rate == 0.0 || rank < LADDER_LATER { room } else { (room / 2).max(Line::LEAST as u32) };
+            // Without what one has to see to fly nothing begins, and the loaders bring the most urgent first. So
+            // that never waits until older questions are answered, and all others leave it some room.
+            let hurries = self.follow.rate > 0.0 && rank < IN_VIEW - f64::from(hurry.log2());
+            if self.follow.only && !hurries && self.ring_used > 0 {
+                continue;
+            }
+            let full = if hurries { self.cfg.ring_pages } else { full.min(self.cfg.ring_pages / 2) };
+            if !hurries && self.free_tickets.len() < TICKETS / 4 {
+                shut[pool] = true;
+                self.line.pressed = true;
+                continue;
+            }
             if !shut[pool] && !self.send(h, full) {
                 shut[pool] = true;
                 self.line.pressed = true;

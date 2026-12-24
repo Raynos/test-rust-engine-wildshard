@@ -19,8 +19,9 @@ use format::{
 };
 use gpu::rows::{LampRow, MaterialRow, ModelRow, PageUse, PartShape, PlacedRow, SKIP};
 use gpu::wgsl::{self, GROUP_SIZE, Variant, ZoneShader};
-use stream::ZoneInfo;
 use stream::meta::{MAX_PARENTS, MAX_TEX};
+use stream::nearest::Stands;
+use stream::{Costs, ZoneInfo};
 
 use crate::front::Start;
 use crate::links::{Links, kid_from};
@@ -157,6 +158,8 @@ pub struct Facts {
     pub field_blocks: Vec<[u32; 2]>,
     /// What its shapes cost to draw: `Costs::to_words`.
     pub costs: Vec<u32>,
+    /// Where the copies of its models stand: `Stands::to_words`.
+    pub stands: Vec<u32>,
 }
 
 #[repr(C)]
@@ -200,6 +203,14 @@ pub(crate) fn words<T: Pod>(bytes: &[u8]) -> Vec<T> {
 }
 
 impl Facts {
+    /// Takes over all that is there of plants, for a zone that was opened without its fields.
+    pub fn take_plants(&mut self, from: Facts) {
+        self.fields = from.fields;
+        self.field_tiles = from.field_tiles;
+        self.plant_shapes = from.plant_shapes;
+        self.plant_pages = from.plant_pages;
+    }
+
     /// Hands over each part as its length in bytes and then its bytes.
     pub fn pack(&self, out: &mut dyn FnMut(&[u8])) {
         let mut put = |bytes: &[u8]| {
@@ -229,6 +240,7 @@ impl Facts {
         put(cast_slice(&self.field_tiles));
         put(cast_slice(&self.field_blocks));
         put(cast_slice(&self.costs));
+        put(cast_slice(&self.stands));
     }
 
     /// Reads what `pack` handed over, or nothing if it is something else.
@@ -262,6 +274,7 @@ impl Facts {
             field_tiles: take(b)?,
             field_blocks: take(b)?,
             costs: take(b)?,
+            stands: take(b)?,
         })
     }
 }
@@ -363,6 +376,8 @@ impl Zone {
         }
         facts.field_blocks = links.field_blocks.clone();
         facts.costs = links.costs.clone();
+        let costs = Costs::from_words(&facts.costs);
+        facts.stands = costs.map_or(Vec::new(), |c| Stands::of(&shard, &c).to_words());
         let limits = PageLimits {
             groups: shard.tables.groups.len() as u32,
             materials: shard.materials.len() as u32,
@@ -384,6 +399,11 @@ impl Zone {
             first_part,
         };
         Ok((zone, facts, codes))
+    }
+
+    /// It was opened without its fields of plants, which the file has.
+    pub fn lacks_plants(&self) -> bool {
+        self.today.as_ref().is_some_and(|t| t.lacks_plants)
     }
 
     /// The map of one of its fields.
@@ -1047,12 +1067,37 @@ mod cut_test;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::front::{cut, front_len, mended};
+    use crate::front::{cut, front_len, mended, way};
     use crate::links::kid_words;
     use crate::pieces::Pieces;
     use crate::plan::{self, Bench};
     use format::Model;
     use stream::ChildRef;
+
+    /// The page looks up a field's tiles by its rows, so a part that stays behind ends the flight.
+    #[test]
+    fn a_zone_whose_plants_come_later_has_all_that_one_has_with_them() {
+        use crate::plants::Tile;
+        let whole = Facts {
+            head: Head {
+                pages: 7,
+                ..Head::default()
+            },
+            fields: vec![format::field::FieldRow::default(); 2],
+            field_tiles: vec![Tile::default(); 3],
+            plant_shapes: vec![bytemuck::Zeroable::zeroed()],
+            plant_pages: vec![5; 4],
+            field_blocks: vec![[0, 9]],
+            ..Facts::default()
+        };
+        let mut late = Facts {
+            head: whole.head,
+            field_blocks: whole.field_blocks.clone(),
+            ..Facts::default()
+        };
+        late.take_plants(whole.clone());
+        assert!(late == whole, "something of the plants stayed behind");
+    }
 
     #[test]
     fn a_step_ends_with_a_model_and_is_never_much_too_large() {
@@ -1185,7 +1230,7 @@ mod tests {
         assert!(patch(&mut page_with(&clusters), &fewer, NONE).is_err());
     }
 
-    /// `ZONE_FILE=/path/x.wshard cargo test -p client` also tries a real one.
+    /// `ZONE_FILE=/path/x.wshard cargo test -p client` also tries a real one, of either form.
     #[test]
     fn a_real_file_is_ready_to_draw() {
         let Ok(path) = std::env::var("ZONE_FILE") else {
@@ -1218,16 +1263,20 @@ mod tests {
         }
         let bench = &mut Bench::default();
         let groups = zone.shard.tables.groups.len() as u32;
-        let real = stream::real::RealZone::read(&file).unwrap();
+        let coarser_of = coarser_groups(&file, zone.today().is_some());
         for g in 0..groups {
             let answer = zone.answer(bench, &Ask::Group(g));
             let answer = answer.unwrap_or_else(|e| panic!("group {g}: {e}"));
             assert!(answer.len() > PAGES_AT);
             let head: Vec<u32> = self::words(&answer[..PAGES_AT]);
             let coarser = &head[COARSER_AT / 4..].as_chunks::<8>().0[..head[2] as usize];
-            let mut same: Vec<[u32; 8]> = real.ups(g).iter().map(kid_words).collect();
-            same.sort_unstable_by_key(|k| k[3]);
-            assert_eq!(coarser, same, "the coarser groups of {g}");
+            let numbers: Vec<u32> = coarser.iter().map(|k| k[3]).collect();
+            let (same, all) = coarser_of(g, &numbers);
+            assert_eq!(numbers, same, "the coarser groups of {g}");
+            assert!(
+                all.is_none_or(|all| coarser == all),
+                "what is said of the coarser groups of {g}"
+            );
             let shard = &zone.shard;
             let group = shard.tables.groups.get(g).unwrap();
             let pages = &shard.tables.pages;
@@ -1253,6 +1302,57 @@ mod tests {
             codes.len(),
             facts.fields.len()
         );
+    }
+
+    /// The coarser groups of each group as somebody else reads them out of the file, their numbers in order. A shard
+    /// says more of them than that. A zone file names none for the last groups of a model: the page hangs those from a
+    /// group of the land, and `named`, what it says, only has to be one such group that reaches further.
+    #[expect(clippy::type_complexity, reason = "one use")]
+    fn coarser_groups(
+        file: &[u8],
+        is_zone_file: bool,
+    ) -> Box<dyn Fn(u32, &[u32]) -> (Vec<u32>, Option<Vec<[u32; 8]>>)> {
+        if !is_zone_file {
+            let real = stream::real::RealZone::read(file).unwrap();
+            return Box::new(move |g, _| {
+                let mut all: Vec<[u32; 8]> = real.ups(g).iter().map(kid_words).collect();
+                all.sort_unstable_by_key(|k| k[3]);
+                (all.iter().map(|k| k[3]).collect(), Some(all))
+            });
+        }
+        let mut words = vec![0u32; file.len().div_ceil(4)];
+        cast_slice_mut::<u32, u8>(&mut words)[..file.len()].copy_from_slice(file);
+        let zone = format::zone::ZoneFile::read(&cast_slice(&words)[..file.len()]).unwrap();
+        let top = zone.models().unwrap()[0].top;
+        let reaches = zone.reaches().unwrap().to_vec();
+        let groups = zone.groups;
+        Box::new(move |g, named| {
+            // Those of other models too: placements wait for the top groups of the models they place.
+            let mut numbers: Vec<u32> = groups.parents(g).iter().map(|&p| p as u32).collect();
+            numbers.sort_unstable();
+            if !numbers.is_empty() || g == top {
+                return (numbers, None);
+            }
+            let &[at] = named else {
+                panic!("{g} hangs from {named:?}, and not from one group");
+            };
+            let [own, home] = [g, at].map(|g| &groups.records[g as usize]);
+            let reach = &reaches[own.model as usize];
+            assert!(
+                own.model != 0 && home.model == 0,
+                "{g} hangs from {named:?}"
+            );
+            assert_eq!(
+                home.flags & format::group_flags::BATCH,
+                0,
+                "{g} hangs from copies"
+            );
+            assert!(
+                reach.error <= 0.75 * home.error,
+                "{g} is seen from further off than {named:?}"
+            );
+            (vec![at], None)
+        })
     }
 
     /// `BOTH_FORMS=/path/x.new,/path/x.wshard cargo test -p client` compares a zone file with the shard
@@ -1380,6 +1480,11 @@ mod tests {
         let whole = Start::read(&file.to_vec()).unwrap();
         let pieces = Pieces::of(&whole).unwrap();
         let stored = cut(front);
+        // What a loader asks for of a zone file is just that.
+        if let Some(w) = way(&file[..20_000]).unwrap() {
+            assert_eq!(w.end, len);
+            assert!([&file[..w.hole.start], &file[w.hole.end..w.end]].concat() == stored);
+        }
         for front in [front.to_vec(), mended(stored.clone())] {
             let s = Start::of(&front).unwrap();
             assert!(

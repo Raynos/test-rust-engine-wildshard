@@ -1,8 +1,9 @@
-//! How long it takes from the key F to the ground, in a cooked zone:
+//! How long it takes from the key F to the ground in a cooked zone, of either form that zone files have, and whether
+//! all who fall there land on it: not through it, not put back, and not for ever in the air.
 //! `ZONES=a.wshard,b.wshard cargo test --release -p client drops_in_zones -- --ignored --nocapture`
 
-use bytemuck::{cast_slice, cast_slice_mut};
-use format::solid::{SLOT, Solid};
+use bytemuck::cast_slice;
+use format::solid::SLOT;
 use glam::Vec3;
 use touch::{Ask, EYES, Wish};
 
@@ -10,7 +11,24 @@ use super::{Feet, Way, ask_of, ticket};
 use crate::camera::WorldPos;
 use crate::layout::Place;
 
+#[allow(dead_code)] // Nothing moves here.
+#[path = "../../physics/examples/zone/mod.rs"]
+mod file;
+
 const DT: f32 = 1.0 / 60.0;
+/// Whoever is in the air for so many seconds doesn't land.
+const LONGEST: f32 = 30.0;
+/// As wide as their feet are, and half as wide as what goes their way again to see what they went through.
+const WIDE: f32 = 0.3;
+const THIN: f32 = 0.02;
+/// Known: whoever falls so far onto such a place, x and z, hangs in the air under a rock that is open from above. A third
+/// place is a fault, and so is anything else at these two.
+const HANGS: [(&str, [f32; 2], f32); 2] = [
+    ("driftwood", [127.0, 182.8], 60.0),
+    ("sky-reach", [0.0, 0.0], 200.0),
+];
+/// Places all over a zone from which they fall.
+const PLACES: u32 = 40;
 
 struct Zone {
     tables: Vec<u32>,
@@ -18,23 +36,16 @@ struct Zone {
 }
 
 fn read(path: &str) -> Zone {
-    let bytes = std::fs::read(path).expect("the file");
-    let mut words = vec![0u128; bytes.len().div_ceil(16)];
-    cast_slice_mut::<u128, u8>(&mut words)[..bytes.len()].copy_from_slice(&bytes);
-    let shard = format::Shard::parse(&cast_slice::<u128, u8>(&words)[..bytes.len()]).unwrap();
-    let solid = Solid::parse(shard.solid, shard.solid_pages.len() as u64).unwrap();
-    let page = |i: usize| {
-        let e = &solid.pages[i];
+    let file = file::Zone::open(path);
+    let solid = file.solid();
+    let page = |(i, stored): (usize, &Vec<u8>)| {
         let mut out = [0u32; SLOT];
-        let stored = &shard.solid_pages[e.offset as usize..][..e.stored as usize];
         solid.unpack(i, stored, &mut out).unwrap();
         out.to_vec()
     };
-    let mut tables = vec![0u32; shard.solid.len() / 4];
-    cast_slice_mut(&mut tables).copy_from_slice(shard.solid);
     Zone {
-        tables,
-        pages: (0..solid.pages.len()).map(page).collect(),
+        tables: cast_slice(file.tables()).to_vec(),
+        pages: file.pages.iter().enumerate().map(page).collect(),
     }
 }
 
@@ -91,116 +102,272 @@ impl Page<'_> {
     }
 }
 
-#[test]
-#[ignore = "needs ZONES"]
-fn drops_in_zones() {
-    let Ok(zones) = std::env::var("ZONES") else {
-        return;
-    };
-    for path in zones.split(',') {
-        let zone = read(path);
-        let new = |at: Vec3, wait: f32| Page {
-            zone: &zone,
+impl<'a> Page<'a> {
+    fn new(zone: &'a Zone, at: Vec3, wait: f32) -> Page<'a> {
+        Page {
+            zone,
             feet: Feet::default(),
             at: WorldPos::new([0, 0], at),
             velocity: Vec3::ZERO,
             wait,
             now: 0.0,
             under_way: vec![],
-        };
+        }
+    }
+}
+
+/// Where the highest ground is at a place, if there is any.
+fn ground(zone: &Zone, x: f32, z: f32) -> Option<Vec3> {
+    let mut p = Page::new(zone, Vec3::new(x, 60.0, z), 0.0);
+    p.feet.set(Way::Solid, p.at, Vec3::ZERO);
+    (0..600).for_each(|_| p.frame(true));
+    let hit = p
+        .feet
+        .sweep(0.3, Vec3::new(x, 200.0, z), Vec3::Y * -250.0)?;
+    Some(Vec3::new(x, hit.point.y, z))
+}
+
+#[derive(Clone, Copy)]
+struct Case {
+    name: &'static str,
+    /// Their feet are so far over the ground.
+    high: f32,
+    /// All that is near is here before the key, or it comes after `wait` seconds, one at a time.
+    all: bool,
+    wait: f32,
+    speed: Vec3,
+    /// They flew there low for four seconds.
+    low: bool,
+}
+
+struct Fall {
+    moves: Option<f32>,
+    lands: Option<f32>,
+    top: f32,
+    held: u32,
+    /// Metres down, each 0.25 s.
+    track: Vec<f32>,
+    /// Pages that were there before the key.
+    pages: u32,
+    put_back: u32,
+    /// At the end: metres aside from where they began, and over the ground there.
+    aside: f32,
+    over: f32,
+    /// The middle of their feet went through something solid, which may have come only later.
+    through: bool,
+}
+
+impl Fall {
+    /// Whoever flew aside may miss an island. All others have ground under them.
+    fn fault(&self, case: &Case) -> Option<String> {
+        if case.speed.with_y(0.0) != Vec3::ZERO {
+            return None;
+        }
+        match self {
+            Fall { lands: None, .. } => Some("doesn't land".into()),
+            f if f.put_back > 0 => Some("is put back".into()),
+            // Off an edge or a steep side that the ball in `ground` stays on, they slide to what is lower beside it.
+            f if f.aside < 1.0 && f.over < -1.0 && f.through => {
+                Some(format!("is {:.1} m under it", -f.over))
+            }
+            _ => None,
+        }
+    }
+}
+
+fn fall(zone: &Zone, ground: Vec3, case: &Case) -> Fall {
+    let from = ground + Vec3::Y * (case.high + EYES);
+    let mut p = Page::new(zone, from, case.wait);
+    if case.all {
+        p.feet.set(Way::Solid, p.at, Vec3::ZERO);
+        (0..1200).for_each(|_| p.frame(true));
+    }
+    let mut pages = 0;
+    if case.low {
+        p.velocity = Vec3::X * 20.0;
+        p.at = p.at.moved(p.velocity * -4.0);
+        (0..240).for_each(|_| p.frame(true));
+        p.at = WorldPos::new([0, 0], from);
+        pages = p.feet.stats().pages;
+    }
+    p.velocity = case.speed;
+    p.feet.set(Way::Walking, p.at, case.speed);
+    let (mut moves, mut lands, mut top, mut track) = (None, None, 0.0f32, vec![]);
+    let middle = |p: &Page| p.at.pos - Vec3::Y * (EYES - WIDE);
+    let mut way = vec![middle(&p)];
+    for i in 1..(LONGEST / DT) as u32 {
+        p.frame(case.all);
+        way.push(middle(&p));
+        let y = p.at.pos.y - from.y;
+        top = top.max(y);
+        if y < -0.05 && moves.is_none() {
+            moves = Some(i as f32 * DT);
+        }
+        if i % 15 == 0 {
+            track.push(y);
+        }
+        if p.feet.stands() {
+            lands = Some(i as f32 * DT);
+            break;
+        }
+    }
+    let [held, put_back] = p.feet.counts();
+    let by = p.at.pos - from;
+    let through = (way.windows(2)).any(|w| p.feet.sweep(THIN, w[0], w[1] - w[0]).is_some());
+    Fall {
+        moves,
+        lands,
+        top,
+        held,
+        track,
+        pages,
+        put_back,
+        aside: by.with_y(0.0).length(),
+        over: by.y + case.high,
+        through,
+    }
+}
+
+/// Always the same places, up to 230 m from the middle.
+fn places() -> impl Iterator<Item = [f32; 2]> {
+    let mut luck = 0x9e37_79b9u32;
+    let mut dice = move || {
+        luck ^= luck << 13;
+        luck ^= luck >> 17;
+        luck ^= luck << 5;
+        (luck >> 8) as f32 / (1 << 24) as f32 * 460.0 - 230.0
+    };
+    (0..PLACES).map(move |_| [dice(), dice()])
+}
+
+#[test]
+#[ignore = "needs ZONES"]
+fn drops_in_zones() {
+    let zones = std::env::var("ZONES").expect("ZONES, with commas between the files");
+    let mut faults = vec![];
+    for path in zones.split(',') {
+        let zone = read(path);
         println!("{path}: {} pages", zone.pages.len());
-        println!(
-            "  from  speed   shapes       moves  lands  rises  held  way down, m, each 0.25 s"
-        );
-        let speeds = [Vec3::ZERO, Vec3::Y * 60.0, Vec3::X * 60.0];
-        for high in [5.0f32, 20.0, 60.0, 200.0] {
-            // All that is near is here before the key, or it comes after so many seconds, one at a time.
-            for (name, all, wait, speed) in [
-                ("here", true, 0.0, speeds[0]),
-                ("here", true, 0.0, speeds[1]),
-                ("here", true, 0.0, speeds[2]),
-                ("0.03 s", false, 0.03, speeds[0]),
-                ("0.15 s", false, 0.15, speeds[0]),
-                ("0.5 s", false, 0.5, speeds[0]),
-                // They flew there low for four seconds.
-                ("low 0.15 s", false, 0.15, speeds[0]),
-                ("low 0.5 s", false, 0.5, speeds[0]),
-            ] {
-                let mut sums = [0.0f32; 4];
-                let (mut track, mut pages) = (vec![], 0);
-                let mut n = 0.0;
-                for (x, z) in [(0.0, 0.0), (40.0, 30.0), (-60.0, 20.0), (25.0, -70.0)] {
-                    // The ground there.
-                    let mut p = new(Vec3::new(x, 60.0, z), 0.0);
-                    p.feet.set(Way::Solid, p.at, Vec3::ZERO);
-                    (0..600).for_each(|_| p.frame(true));
-                    let down = Vec3::Y * -250.0;
-                    let Some(h) = p.feet.sweep(0.3, Vec3::new(x, 200.0, z), down) else {
-                        continue;
-                    };
-                    let ground = h.point.y;
-                    let from = Vec3::new(x, ground + high + EYES, z);
-                    let mut p = new(from, wait);
-                    if all {
-                        p.feet.set(Way::Solid, p.at, Vec3::ZERO);
-                        (0..1200).for_each(|_| p.frame(true));
-                    }
-                    if name.starts_with("low") {
-                        p.velocity = Vec3::X * 20.0;
-                        p.at = p.at.moved(p.velocity * -4.0);
-                        (0..240).for_each(|_| p.frame(true));
-                        p.at = WorldPos::new([0, 0], from);
-                        pages = pages.max(p.feet.stats().pages);
-                    }
-                    p.velocity = speed;
-                    p.feet.set(Way::Walking, p.at, speed);
-                    let (mut moves, mut top, mut ys) = (None, 0.0f32, vec![]);
-                    let mut lands = 30.0;
-                    for i in 1..1800 {
-                        p.frame(all);
-                        let t = i as f32 * DT;
-                        let y = p.at.pos.y - from.y;
-                        top = top.max(y);
-                        if y < -0.05 && moves.is_none() {
-                            moves = Some(t);
-                        }
-                        if i % 15 == 0 {
-                            ys.push(y);
-                        }
-                        if p.feet.stands() {
-                            lands = t;
-                            break;
-                        }
-                    }
-                    let held = p.feet.counts()[0] as f32;
-                    for (s, v) in sums
-                        .iter_mut()
-                        .zip([moves.unwrap_or(30.0), lands, top, held])
-                    {
-                        *s += v;
-                    }
-                    n += 1.0;
-                    if track.is_empty() {
-                        track = ys;
-                    }
+        let known = HANGS.iter().filter(|h| path.contains(h.0));
+        let known: Vec<_> = known.map(|&(_, at, high)| (at, high)).collect();
+        let mut hung = 0;
+        let mut note = |case: &Case, at: Vec3, fall: &Fall| {
+            let Some(why) = fall.fault(case) else { return };
+            let is_here = |&([x, z], high): &([f32; 2], f32)| {
+                high == case.high && Vec3::new(at.x - x, 0.0, at.z - z).length() < 0.1
+            };
+            if fall.lands.is_none() && known.iter().any(is_here) {
+                hung += 1;
+                return;
+            }
+            let Case { high, name, .. } = case;
+            let fault = format!("{path}: over {at:.1}, {high} m high, {name}: {why}");
+            println!("  FAULT {fault}");
+            faults.push(fault);
+        };
+        how_long(&zone, &mut note);
+        all_over(&zone, &mut note);
+        match (known.len(), hung) {
+            (0, _) => {}
+            (_, 0) => println!("  KNOWN: nobody hangs here any more, take it out of HANGS"),
+            _ => println!("  KNOWN: {hung} falls hang in the air, see HANGS"),
+        }
+    }
+    assert!(faults.is_empty(), "{} faults: {faults:#?}", faults.len());
+}
+
+/// Four places near the middle, in all ways that somebody comes there.
+fn how_long(zone: &Zone, note: &mut impl FnMut(&Case, Vec3, &Fall)) {
+    let near = [[0.0, 0.0], [40.0, 30.0], [-60.0, 20.0], [25.0, -70.0]];
+    let near: Vec<Vec3> = (near.iter())
+        .filter_map(|&[x, z]| ground(zone, x, z))
+        .collect();
+    println!("  from  speed   shapes       moves  lands  rises  held  way down, m, each 0.25 s");
+    let case = |name, wait, speed| Case {
+        name,
+        high: 0.0,
+        all: wait == 0.0,
+        wait,
+        speed,
+        low: name.starts_with("low"),
+    };
+    let cases = [
+        case("here", 0.0, Vec3::ZERO),
+        case("here", 0.0, Vec3::Y * 60.0),
+        case("here", 0.0, Vec3::X * 60.0),
+        case("0.03 s", 0.03, Vec3::ZERO),
+        case("0.15 s", 0.15, Vec3::ZERO),
+        case("0.5 s", 0.5, Vec3::ZERO),
+        case("low 0.15 s", 0.15, Vec3::ZERO),
+        case("low 0.5 s", 0.5, Vec3::ZERO),
+    ];
+    for high in [5.0f32, 20.0, 60.0, 200.0] {
+        for case in cases {
+            let case = Case { high, ..case };
+            let falls: Vec<Fall> = near.iter().map(|&at| fall(zone, at, &case)).collect();
+            falls
+                .iter()
+                .zip(&near)
+                .for_each(|(f, &at)| note(&case, at, f));
+            let Some(first) = falls.first() else { continue };
+            let mean =
+                |of: &dyn Fn(&Fall) -> f32| falls.iter().map(of).sum::<f32>() / falls.len() as f32;
+            let track = first.track.iter().take(14).map(|y| format!("{y:.0}"));
+            let way = match case.speed {
+                s if s.y > 0.0 => "up 60",
+                s if s.x > 0.0 => "on 60",
+                _ => "none",
+            };
+            let pages = falls.iter().map(|f| f.pages).max().unwrap_or(0);
+            println!(
+                "  {high:4.0}  {way:6}  {:10}  {:5.2}  {:5.2}  {:5.1}  {:4.0}  {}{}",
+                case.name,
+                mean(&|f| f.moves.unwrap_or(LONGEST)),
+                mean(&|f| f.lands.unwrap_or(LONGEST)),
+                mean(&|f| f.top),
+                mean(&|f| f.held as f32),
+                track.collect::<Vec<_>>().join(" "),
+                if pages > 0 {
+                    format!(
+                        ", {pages} pages before, {} KB",
+                        pages * SLOT as u32 * 4 / 1024
+                    )
+                } else {
+                    String::new()
                 }
-                let [moves, lands, top, held] = sums.map(|s| s / n);
-                let track: Vec<_> = track.iter().take(14).map(|y| format!("{y:.0}")).collect();
-                let way = match speed {
-                    s if s.y > 0.0 => "up 60",
-                    s if s.x > 0.0 => "on 60",
-                    _ => "none",
+            );
+        }
+    }
+}
+
+/// Falls from all over the zone, with everything here and with pages that come later than the shortest fall takes.
+fn all_over(zone: &Zone, note: &mut impl FnMut(&Case, Vec3, &Fall)) {
+    let (mut falls, mut bare, mut longest) = (0, 0, 0.0f32);
+    for [x, z] in places() {
+        let Some(at) = ground(zone, x, z) else {
+            bare += 1;
+            continue;
+        };
+        for high in [5.0f32, 60.0] {
+            for (name, wait) in [("here", 0.0), ("0.5 s", 0.5)] {
+                let case = Case {
+                    name,
+                    high,
+                    all: wait == 0.0,
+                    wait,
+                    speed: Vec3::ZERO,
+                    low: false,
                 };
-                println!(
-                    "  {high:4.0}  {way:6}  {name:10}  {moves:5.2}  {lands:5.2}  {top:5.1}  {held:4.0}  {}{}",
-                    track.join(" "),
-                    if pages > 0 {
-                        format!(", {pages} pages before, {} KB", pages * SLOT as u32 * 4 / 1024)
-                    } else {
-                        String::new()
-                    }
-                );
+                let f = fall(zone, at, &case);
+                note(&case, at, &f);
+                falls += 1;
+                longest = longest.max(f.lands.unwrap_or(LONGEST));
             }
         }
     }
+    println!(
+        "  {falls} falls from {} of {PLACES} places, {bare} have no ground; the longest took {longest:.2} s",
+        PLACES - bare
+    );
+    assert!(falls > 0, "no ground anywhere");
 }

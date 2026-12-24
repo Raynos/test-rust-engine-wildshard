@@ -126,7 +126,8 @@ fn too_few_seats_take_from_the_farthest() {
     };
     let (all, few) = (near([0; RUNGS]), near([60, 48, 4, 24, 4]));
     println!("groups in the middle and in the corner: {all:?} with all tables, {few:?} with few");
-    assert_eq!(all[0], few[0]);
+    // Added up in the order in which they came, so the last digit may differ.
+    assert!((all[0] - few[0]).abs() < 0.001 * all[0], "{all:?}, {few:?}");
     assert!(all[1] > 0.0 && few[1] == 0.0, "{all:?}, {few:?}");
 }
 

@@ -450,6 +450,38 @@ impl RealZone {
         })
     }
 
+    /// From lists that were worked out before, as `name.tables` holds them. For replays that have no pages.
+    pub fn of_lists(shard: &Shard<'_>, top: ChildRef, kids: Vec<Vec<ChildRef>>, tex: Vec<Vec<TexRef>>, picture: Option<[u32; 3]>, field_blocks: Vec<[u32; 2]>) -> Self {
+        let h = shard.root.header;
+        let mut told = vec![None; kids.len()];
+        for k in kids.iter().flatten().chain([&top]) {
+            told[k.group as usize] = Some(*k);
+        }
+        let mut parents = vec![Vec::new(); kids.len()];
+        for (g, list) in kids.iter().enumerate() {
+            for k in list {
+                parents[k.group as usize].push(g as u32);
+            }
+        }
+        let ups = parents.iter().map(|p: &Vec<u32>| p.iter().filter_map(|&g| told[g as usize]).collect()).collect();
+        let bounds = std::array::from_fn(|k| if k < 3 { h.bounds_min[k] } else { h.bounds_max[k - 3] });
+        Self {
+            info: ZoneInfo { bounds, top, far_pages: 0, shader_groups: shard.shader_groups.len() as u8 },
+            ground: h.ground,
+            pages: h.page_count,
+            kids,
+            ups,
+            tex,
+            tiles: h.tile_count,
+            unlisted: 0,
+            parents,
+            group_pages: shard.tables.groups.iter().map(|g| g.page_count as u8).collect(),
+            picture,
+            field_blocks,
+            hung: 0,
+        }
+    }
+
     /// Finer groups, in the order of the bits in [`crate::DrawEntry::hidden`].
     pub fn kids(&self, group: u32) -> &[ChildRef] {
         &self.kids[group as usize]

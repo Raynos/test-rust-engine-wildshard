@@ -4,9 +4,13 @@
 //! Turns, dives, comes up, jumps, and walks on where it comes to land. It counts swims that are put back or freed,
 //! and steps inside something, and says how often a swim ends without reaching the shore in the zone's own water.
 
-use format::solid::{SLOT, Solid};
+#[allow(dead_code)]
+mod zone;
+
+use format::solid::SLOT;
 use glam::Vec3;
 use physics::{Ask, Body, EYES, Near, TALL, Touch, Walker, Water, Wish};
+use zone::Zone;
 
 const CELL: f32 = format::GROUND_CELL;
 const DT: f32 = 1.0 / 60.0;
@@ -29,12 +33,8 @@ fn main() {
     let count: u32 = args
         .next()
         .map_or(200, |n| n.parse().expect("a number of swims"));
-    let bytes = std::fs::read(&path).expect("the file");
-    let mut words = vec![0u128; bytes.len().div_ceil(16)];
-    bytemuck::cast_slice_mut::<u128, u8>(&mut words)[..bytes.len()].copy_from_slice(&bytes);
-    let shard = format::Shard::parse(&bytemuck::cast_slice::<u128, u8>(&words)[..bytes.len()]);
-    let shard = shard.expect("a shard");
-    let solid = Solid::parse(shard.solid, shard.solid_pages.len() as u64).expect("its shapes");
+    let file = Zone::open(&path);
+    let solid = file.solid();
     // The zone with itself all round, so nobody comes to an end of the world.
     let mut near: Vec<Near> = (-1..=1)
         .flat_map(|x| (-1..=1).map(move |z| Vec3::new(x as f32, 0.0, z as f32) * CELL))
@@ -55,10 +55,9 @@ fn main() {
             quiet = if n == 0 { quiet + 1 } else { 0 };
             for a in &asks[..n] {
                 match *a {
-                    Ask::Tables { zone } => touch.put_tables(zone, shard.solid),
+                    Ask::Tables { zone } => touch.put_tables(zone, file.tables()),
                     Ask::Page { zone, page: p } => {
-                        let e = &solid.pages[p as usize];
-                        let stored = &shard.solid_pages[e.offset as usize..][..e.stored as usize];
+                        let stored = &file.pages[p as usize];
                         solid.unpack(p as usize, stored, &mut page).expect("a page");
                         touch.put_page(zone, p, Some(&page[..]));
                     }

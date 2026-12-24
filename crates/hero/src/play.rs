@@ -3,9 +3,10 @@
 //! go together in a frame, and `Player` makes a body of that; for a crowd the card does it (`crowd.rs`).
 
 use crate::file::{Drive, Hero, Joint, MOST_BONES};
+use crate::hold::{self, Climb, Grip, Holds};
 use crate::pose::{Matrix, Pose};
 use crate::sit::{Saddle, sit};
-use glam::{Quat, Vec3};
+use glam::{Quat, Vec2, Vec3};
 use std::f32::consts::{PI, TAU};
 
 /// What a body does at this moment.
@@ -24,17 +25,10 @@ pub struct Motion {
     pub ride: Option<Ride>,
     /// On a mount with a saddle. Whatever else they do, they sit.
     pub sits: Option<Saddle>,
-    /// Pulls up over an edge. Not on a board or a mount.
+    /// Climbs. Not on a board or a mount.
     pub climb: Option<Climb>,
     /// A boat: how far the helm is over and where the sail stands, each to the left, 1, or right, -1.
     pub trim: [f32; 2],
-}
-
-/// How somebody climbs.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Climb {
-    /// Which way the wall is from them.
-    pub yaw: f32,
 }
 
 /// How somebody stands on a board.
@@ -77,6 +71,9 @@ const LEAN: f32 = 0.125;
 /// Radians of lean for a turn of 1 radian a second at a run, at most this much.
 const LEANS: f32 = 0.0216;
 const MOST_LEAN: f32 = 0.24;
+/// Seconds to take hold of something and to let go of it.
+const HOLDS_ON: f32 = 0.12;
+const LETS_GO: f32 = 0.16;
 /// Seconds to spread out for a glide and to fold up again, and how much more it leans there.
 const SPREADS: f32 = 0.22;
 const BANKS_GLIDING: f32 = 6.0;
@@ -239,6 +236,8 @@ pub struct Recipe {
     pub tilt: Option<Tilt>,
     /// Then all that stands here sits on this.
     pub sits: Option<Saddle>,
+    /// Hands and feet are on this.
+    pub grip: Option<Grip>,
     /// Something else begins with this frame. And how much of it is there, 0 to 1: the rest is what was before.
     pub begins: Begins,
     pub shows: f32,
@@ -279,8 +278,10 @@ pub struct Steps {
     /// How it rides, a little later. None on foot.
     ride: Option<Ride>,
     sits: bool,
-    /// Pulls itself up over an edge.
-    pulls: bool,
+    /// Hands and feet are on what it climbs.
+    holds: bool,
+    /// Along a wall: rounds of the hands, and the way they go, to their left and up.
+    along: (f32, Vec2),
     /// Radians: how far it still has to turn after stepping on, and how far the wheel is round.
     aside: f32,
     wheel: f32,
@@ -290,7 +291,7 @@ pub struct Steps {
     climbs: f32,
 }
 
-fn smooth(a: f32, b: f32, v: f32) -> f32 {
+pub(crate) fn smooth(a: f32, b: f32, v: f32) -> f32 {
     let t = ((v - a) / (b - a)).clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
 }
@@ -339,7 +340,8 @@ impl Steps {
             lean: 0.0,
             ride: None,
             sits: false,
-            pulls: false,
+            holds: false,
+            along: (0.0, Vec2::Y),
             aside: 0.0,
             wheel: 0.0,
             strokes: 0.0,
@@ -403,10 +405,10 @@ impl Steps {
         if let Some(climb) = motion.climb {
             return self.climb(hero, climb, dt, r);
         }
-        if std::mem::take(&mut self.pulls) {
+        if std::mem::take(&mut self.holds) {
             (self.air, self.aloft, self.up) = (Air::No, 0.0, up);
             (self.gait, self.lean) = (speed, 0.0);
-            self.slide(INTO_GROUND);
+            self.slide(LETS_GO);
         }
         self.turn(level, speed, dt);
         self.change(motion, up, dt);
@@ -495,16 +497,48 @@ impl Steps {
         });
     }
 
-    /// Face to the wall and reaching up.
+    /// Face to what they climb. Where the hands and feet go is worked out once the body is there.
     fn climb(&mut self, hero: &Hero, to: Climb, dt: f32, r: &mut Recipe) {
-        if !std::mem::replace(&mut self.pulls, true) {
-            self.slide(INTO_AIR);
+        if !std::mem::replace(&mut self.holds, true) {
+            self.slide(HOLDS_ON);
+            self.along = (0.0, Vec2::Y);
         }
         self.yaw = apart(0.0, self.yaw + apart(self.yaw, to.yaw) * closes(dt, TURN));
-        match self.known.reach {
-            Some((clip, sample)) => r.take(clip, sample, 1.0),
-            None => self.standing(hero, r),
-        }
+        let ahead = to.ahead;
+        r.grip = match to.holds {
+            Holds::Reach => {
+                return match self.known.reach {
+                    Some((clip, sample)) => r.take(clip, sample, 1.0),
+                    None => self.standing(hero, r),
+                };
+            }
+            Holds::Edge(up) => Some(Grip::Edge { ahead, up }),
+            Holds::Rungs(above) => Some(Grip::Climbs {
+                ahead,
+                gone: above / hold::round(Vec2::Y),
+                way: Vec2::Y,
+                wide: 1.0,
+            }),
+            Holds::Wall(speed) => {
+                let (gone, way) = &mut self.along;
+                let fast = speed.length();
+                if fast > 0.05 {
+                    // Back the way they came the hands go backwards. Else they turn to the new way.
+                    let back = speed.dot(*way) < -0.2 * fast;
+                    let new = speed / if back { -fast } else { fast };
+                    *way = way.lerp(new, closes(dt, 0.12)).normalize_or(Vec2::Y);
+                }
+                *gone = (*gone + speed.dot(*way) * dt / hold::round(*way)).rem_euclid(64.0);
+                Some(Grip::Climbs {
+                    ahead,
+                    gone: *gone,
+                    way: *way,
+                    wide: 1.4,
+                })
+            }
+        };
+        self.idle += dt;
+        self.standing(hero, r);
     }
 
     fn turn(&mut self, level: Vec3, speed: f32, dt: f32) {
@@ -798,6 +832,9 @@ impl Player {
         }
         if let Some(saddle) = r.sits {
             sit(hero, &mut pose, &saddle);
+        }
+        if let Some(grip) = r.grip {
+            hold::hold(hero, &mut pose, &grip);
         }
         if std::mem::take(&mut self.new) && r.begins == Begins::No {
             (self.from, self.to) = (pose, pose);

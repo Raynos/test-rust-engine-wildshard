@@ -218,6 +218,8 @@ pub struct PipelineManager {
     warming: Vec<(Ticket, u64)>,
     log: VecDeque<JobRecord>,
     last_error: Option<String>,
+    /// Nobody flies yet, so a frame may be late.
+    hurries: bool,
 }
 
 impl PipelineManager {
@@ -231,6 +233,7 @@ impl PipelineManager {
             warming: Vec::with_capacity(limits.live),
             log: VecDeque::with_capacity(JOB_LOG),
             last_error: None,
+            hurries: true,
         }
     }
 
@@ -282,6 +285,14 @@ impl PipelineManager {
     /// Call it as the camera turns, so the soonest needed group always goes first.
     pub fn set_deadline(&mut self, h: Handle, deadline: f64) {
         self.scheduler.set_deadline(h, deadline);
+    }
+
+    /// From now on somebody flies: no more at once than a frame can stand beside it.
+    pub fn make_way(&mut self) {
+        let most = Limits::default().outstanding;
+        let now = self.scheduler.limits().outstanding;
+        self.scheduler.set_outstanding(now.min(most));
+        self.hurries = false;
     }
 
     pub fn cancel(&mut self, h: Handle) {
@@ -379,10 +390,17 @@ impl PipelineManager {
         }
     }
 
-    /// Starts one compile if any is due. Call it after the frame is submitted. Measured in
+    /// Starts one compile if any is due, or all that may run at once while nobody flies yet.
+    pub(crate) fn start(&mut self, frame: u64) -> bool {
+        let any = self.start_one(frame);
+        while any && self.hurries && self.start_one(frame) {}
+        any
+    }
+
+    /// Call it after the frame is submitted. Measured in
     /// headless Chrome 159 on 2026-12-22: started before the submit, 10 of about 240 starts
     /// made the frame late; started after it, 4 of 720, the same rate as other frames.
-    pub(crate) fn start_one(&mut self, frame: u64) -> bool {
+    fn start_one(&mut self, frame: u64) -> bool {
         let begin = now_ms();
         let Some(job) = self.browser.jobs.iter().position(|j| j.ticket.is_none()) else {
             return false;

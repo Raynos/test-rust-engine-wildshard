@@ -822,6 +822,38 @@ fn a_body_stands_where_it_should_and_lays_its_shadow() {
     assert!(top(&shot(1.0, 0.3).unwrap()) < top(&there));
 }
 
+/// The ground in view ends where no light gets to, and a pixel on that edge must not take what lies beyond for light
+/// below zero: glowing dots stood along the edges of a house when somebody got off a mount.
+#[test]
+fn outside_the_shadow_nothing_changes_at_the_edge_of_a_surface_either() {
+    let hero = Hero::read(POST).unwrap();
+    let mut bones = [[[0.0; 4]; 3]; MOST_BONES];
+    Player::new(&hero, 0.0).matrices(&hero, &mut bones);
+    // Towards the side of the square where the baked sun is 0, a little askew. The body stands behind the camera, and
+    // its shadow ends there too. It is so near the middle that `find` lists both triangles: the one at that side counts.
+    let turn = Quat::from_rotation_y(1.4) * Quat::from_rotation_x(-0.25);
+    let (mut stand, _) = stand(0.0, 1.0);
+    stand.from_camera = Vec3::new(3.0, -2.5, 1.0);
+    let shot = shoot(&Shot {
+        zone: morning(),
+        hero: &hero,
+        file: POST,
+        picture: (&[255; 16], [2, 2]),
+        bones,
+        stand,
+        size: [160, 120],
+        turn,
+        levels: &[(stand.from_camera.y, 0)],
+        grey: 0.5,
+    });
+    let Some(there) = shot else {
+        return eprintln!("no graphics card here: nothing checked");
+    };
+    let off = |p: &&[u8; 4]| p[1].abs_diff(there[0][1]) > 2;
+    let off = there.iter().filter(off).count();
+    assert_eq!(off, 0, "pixels that changed though no shadow falls on them");
+}
+
 #[test]
 fn an_outline_shows_one_side_and_lays_no_shadow() {
     let hero = Hero::read(POST).unwrap();

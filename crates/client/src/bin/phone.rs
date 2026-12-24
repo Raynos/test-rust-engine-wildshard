@@ -41,6 +41,7 @@ mod native {
         links: Links,
         ups: Ups,
         costs: Costs,
+        stands: stream::nearest::Stands,
     }
 
     pub struct World {
@@ -66,6 +67,8 @@ mod native {
         }
     }
 
+    static STANDS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
     impl World {
         pub fn read(folder: &Path) -> Result<World, String> {
             let file = |name: &str| {
@@ -90,10 +93,19 @@ mod native {
                 let groups = (len / 4).saturating_sub(1);
                 let links = Links::from_bytes(&tables, &b.hash, groups)
                     .ok_or(format!("{name}.tables: {}", client::links::WANTED))?;
-                let costs = Costs::from_words(&links.costs).ok_or("no costs")?;
+                let mut costs = Costs::from_words(&links.costs).ok_or("no costs")?;
+                let mut stands = stream::nearest::Stands::default();
+                if STANDS.load(std::sync::atomic::Ordering::Relaxed)
+                    && let Ok(body) = std::fs::read(folder.join(format!("{name}.wshard")))
+                {
+                    let (_, facts, _) = client::zone::Zone::open(Box::new(body), None)?;
+                    costs = Costs::from_words(&facts.costs).ok_or("no costs")?;
+                    stands = stream::nearest::Stands::from_words(&facts.stands).ok_or("no stands")?;
+                    println!("STANDS of {name}: {} clumps, {} of them ride", costs.clumps.len(), costs.clumps.iter().filter(|c| c.rides > 0).count());
+                }
                 let ups = Ups::of(&links, groups);
                 names.push(name);
-                zones.push(Zone { links, ups, costs });
+                zones.push(Zone { links, ups, costs, stands });
             }
             let place = |p: &layout::Place| Placement {
                 origin: WorldPos {
@@ -254,7 +266,11 @@ mod native {
             let (come, wait) = self.line.tables.iter().partition(|t| t.0 <= now);
             self.line.tables = wait;
             for (_, s) in come {
-                let costs = self.world.zones[s.content as usize].costs.clone();
+                let zone = &self.world.zones[s.content as usize];
+                let costs = zone.costs.clone();
+                if usize::from(s.rung) == stream::seats::MODELS {
+                    self.brain.set_stands(s.content, zone.stands.clone());
+                }
                 self.brain.tables(s, Some(costs));
             }
             let (come, wait) = self.line.shaders.iter().partition(|t| t.0 <= now);
@@ -410,6 +426,8 @@ mod native {
     pub fn run() -> Result<(), String> {
         let args: Vec<String> = std::env::args().skip(1).collect();
         let folder = args.first().ok_or("phone <folder> [--pages N] …")?;
+        STANDS.store(args.iter().any(|a| a == "--stands"), std::sync::atomic::Ordering::Relaxed);
+        stream::nearest::OLD_RIDES.store(args.iter().any(|a| a == "--old-rides"), std::sync::atomic::Ordering::Relaxed);
         let text = |name: &str| {
             let at = args.iter().position(|a| a == name)?;
             args.get(at + 1)
@@ -548,7 +566,7 @@ mod native {
                         full.map(|f| format!("{:.2}: {:.0}", f.0, f.1)).join(", "),
                         s.sharp,
                     );
-                    println!("BANDS {} {cell:?} {name} {:.0} m up: {detail:.2}/{models:.2}, {:.1?}", world.names[kind], m[1] - h.ground, check::bands(&t.brain));
+                    println!("BANDS {} {cell:?} {name} {:.0} m up: {detail:.2}/{models:.2}, {:.1?}, full {:.2?}", world.names[kind], m[1] - h.ground, check::bands(&t.brain), s.full);
                     sum.needed = sum.needed.max(needed);
                     sum.tiles = sum.tiles.max(tiles);
                     sum.detail = sum.detail.min(detail);

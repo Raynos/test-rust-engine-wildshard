@@ -206,6 +206,35 @@ fn on_foot_nobody_falls_before_the_ground_is_here() {
     assert!(low > 1.6 && g.feet.stands(), "{low} {:?}", g.at);
 }
 
+/// A flight may begin before the zone's file has told anything of its solid shapes, and what else the picture needs
+/// may keep them waiting for long.
+#[test]
+fn nobody_walks_until_all_ground_round_the_feet_is_here() {
+    fn late(a: Ask, _: usize) -> (f32, bool) {
+        match a {
+            Ask::Tables { .. } => (6.0, true),
+            Ask::Page { page: FAR, .. } => (5.0, true),
+            Ask::Page { .. } => (2.0, true),
+        }
+    }
+    // Right beside the border of two pages: one of them alone isn't enough.
+    let mut g = Game::new(&zone(), Vec3::new(9.95, 3.0, 0.0), late);
+    g.press(Way::Walking);
+    let mut asked = 0;
+    for _ in 0..(20.0 / g.dt) as u32 {
+        let whole = g.now > 11.1;
+        g.frame(Vec3::ZERO, false);
+        asked = asked.max(g.asked.len());
+        if g.now < 10.9 {
+            assert!(g.at.pos.y > 2.99, "falls after {} s", g.now);
+            assert!(g.now < 1.0 || g.feet.waits(), "nobody says why");
+        }
+        assert!(!whole || g.at.pos.y > 1.6, "{:?}", g.at);
+    }
+    assert!(asked >= 3 && g.feet.stands() && !g.feet.waits());
+    assert!((g.at.pos.y - 1.7).abs() < 0.02, "{:?}", g.at);
+}
+
 #[test]
 fn noclip_goes_off_only_once_the_shapes_are_here() {
     let mut g = Game::new(&zone(), Vec3::Y * 0.9, after_three_seconds);

@@ -658,7 +658,7 @@ impl Renderer {
             ..Default::default()
         };
         if !self.has_room() {
-            report.work.started = self.pipelines.start_one(frame);
+            report.work.started = self.pipelines.start(frame);
             return report;
         }
         let mut row = view.row(self.targets.width, self.targets.height);
@@ -727,7 +727,7 @@ impl Renderer {
         done.tell(&self.on_done, &self.on_done);
         self.timers.submitted();
         report.drawn = true;
-        report.work.started = self.pipelines.start_one(frame);
+        report.work.started = self.pipelines.start(frame);
         report
     }
 

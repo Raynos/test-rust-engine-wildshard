@@ -113,6 +113,9 @@ fn hangs_on(tile: u32) -> usize {
     if PICTURE_MIPS.iter().zip([4, 1, 1]).any(|(m, n)| (*m..m + n).contains(&tile)) { FILE } else { TABLES }
 }
 
+/// Bytes that an ask brings over the line.
+pub type WireOf = Box<dyn FnMut(&crate::brain::Ask) -> f64>;
+
 pub struct Host {
     pub net: Net,
     pub gpu: Gpu,
@@ -123,7 +126,7 @@ pub struct Host {
     segments: HashMap<(u32, u32, bool), f64>,
     /// What came over the line once stays on disk.
     on_disk: HashSet<(u32, u32, bool)>,
-    line_free: f64,
+    pub line_free: f64,
     unpack_free: f64,
     compiling: Vec<(f64, u32, u32)>,
     lists: Lists,
@@ -152,6 +155,10 @@ pub struct Host {
     /// Pages arrive packed, 3 to 16 KiB each.
     pub packed: bool,
     pub short: bool,
+    /// What an ask brings over the line that didn't come before, in bytes.
+    pub wire_of: Option<WireOf>,
+    /// If there is a list, asks are only put into it: somebody else plays the line, and says [`Host::bring`].
+    pub parked: Option<Vec<crate::brain::Ask>>,
 }
 
 impl Host {
@@ -194,6 +201,8 @@ impl Host {
             in_vain: 0,
             packed: false,
             short: false,
+            wire_of: None,
+            parked: None,
         }
     }
 
@@ -261,6 +270,12 @@ impl Host {
                 k += 1;
             }
         }
+    }
+
+    /// All of a parked ask is there.
+    pub fn bring(&mut self, a: &crate::brain::Ask, now: f64) {
+        let answer = Answer { ticket: a.ticket, content: a.content, what: a.what, tiles: a.tiles, near: a.near, good: true, pages: a.pages };
+        self.answers.push(Reverse((Time(now), answer)));
     }
 
     /// The last frame the GPU has finished when frame `frame` is being decided.
@@ -336,6 +351,21 @@ impl Host {
         for a in brain.asks() {
             let mut ready = 0.0f64;
             let n = self.net;
+            if let Some(parked) = &mut self.parked {
+                parked.push(*a);
+                self.asked[a.ticket as usize % 1024] = [a.ticket, a.content, if a.near { NEAR | a.what } else { a.what }];
+                continue;
+            }
+            if let Some(wire_of) = &mut self.wire_of {
+                let wire = wire_of(a);
+                self.wire_bytes += wire;
+                self.line_free = self.line_free.max(now) + wire / n.bytes_per_s;
+                let ready = if wire > 0.0 { self.line_free + n.latency_s } else { now + 0.005 };
+                self.asked[a.ticket as usize % 1024] = [a.ticket, a.content, if a.near { NEAR | a.what } else { a.what }];
+                let answer = Answer { ticket: a.ticket, content: a.content, what: a.what, tiles: a.tiles, near: a.near, good: true, pages: a.pages };
+                self.answers.push(Reverse((Time(ready), answer)));
+                continue;
+            }
             // The file's segments that hold what was asked for.
             let mut near = Vec::new();
             if let (true, Some(file)) = (a.near, self.near_pages.get(a.content as usize)) {
