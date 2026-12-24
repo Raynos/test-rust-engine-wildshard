@@ -66,6 +66,15 @@ const VN = `
 fn @vn(m: MaterialRow, p: PixelIn, s: f32, o: f32) -> f32 { return ws_tex(m, $noise, (p.pos.xz * s + o) / 32.0, p.ddx_pos.xz * s / 32.0, p.ddy_pos.xz * s / 32.0).b; }`;
 /** Port Barnacle's quay: a level pad on a wall of dressed stone (the room: tiles.ts QUAY). */
 const [QX, QZ] = on('port', 0, -192), PORT = on('port', 0, -212);
+/** Its paving ends 40 m from its middle. The room looks for it out to 66 m, but here the atoll's pale sand lies 61 m off. */
+export const PAVED = 50;
+export type Paint = 'paved' | 'earth' | 'grass' | 'sand';
+/** What the shader below lays on bare land of this colour, without the noise that bends its edges: for src/paint-check.ts. Change both together. */
+export function paintOf(r: number, g: number, b: number, overSea: number, byPort: boolean): Paint {
+  const bright = .3 * r + .55 * g + .15 * b; if (g - Math.max(r, b) > .08) return 'grass';
+  if (bright < .36 || (g > .86 * r && bright < .6)) return 'earth';
+  return byPort && !(overSea < 1.6 && bright < .6) && bright < .75 && r - b < .48 * r ? 'paved' : 'sand';
+}
 const QUAY = { x: QX, z: QZ, hx: 15.5, hz: 10.5, top: 3.7 };
 
 export const land = shader({
@@ -149,7 +158,7 @@ fn surface_land(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let stone = rock > .5 || quay;
   let grass = !stone && own.g - max(own.r, own.b) > .08 + (@vn(m, p, .35, 0.0) - .5) * .06;
   let earth = lum < .36 || (own.g > .86 * own.r && lum < .6);
-  let paved = !stone && !grass && !earth && !(sea < 1.6 && lum < .6) && lum < .75 && own.r - own.b < .48 * own.r && length(p.pos.xz - vec2f(${n(PORT[0])}, ${n(PORT[1])})) < 66.0;
+  let paved = !stone && !grass && !earth && !(sea < 1.6 && lum < .6) && lum < .75 && own.r - own.b < .48 * own.r && length(p.pos.xz - vec2f(${n(PORT[0])}, ${n(PORT[1])})) < ${n(PAVED)};
   var t = select(${at(AIR, 'sand')}, ${at(AIR, 'sandwet')}, sea < .42);
   if (paved) { t = ${at(AIR, 'paving')}; }
   if (earth) { t = select(${at(AIR, 'path')}, ${at(AIR, 'sandwet')}, sea < 1.6); }
@@ -301,4 +310,4 @@ fn surface_roots(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
 }`,
 });
 export const AIR_TILES = AIR, BED_TILES = BED, LOW_TILES = LOW;
-export { QUAY, TRENCH };
+export { PORT, QUAY, TRENCH };

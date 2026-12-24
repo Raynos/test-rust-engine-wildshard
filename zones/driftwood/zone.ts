@@ -13,8 +13,8 @@ const light = (c: readonly number[]): Color => plain(c).multiplyScalar(Math.PI);
 
 export default defineZone({ slug: 'driftwood', name: 'Driftwood', seed: 1717, source: source.commit, ground: 0 }, async (zone) => {
   travel.on = zone.travel;
-  const [{ buildRoom }, { pictures }, { convert, craft, maker, missing }, { skyPicture }, { sail }, { headroom }, { swimming }] = await Promise.all([import('./src/build-room.ts'), import('./src/pictures.ts'), import('./src/convert.ts'), import('./src/sky-picture.ts'), import('./src/ways.ts'), import('./src/causeway.ts'), import('./src/sea-mesh.ts')]);
-  const room = await buildRoom(), { T, shore, kitHigh } = await pictures(room); T.panorama = await skyPicture(room.world.env);
+  const [{ buildRoom }, { pictures }, { convert, craft, maker, missing }, { skyPicture }, { sail }, { headroom }, { roomPaint }, { swimming }] = await Promise.all([import('./src/build-room.ts'), import('./src/pictures.ts'), import('./src/convert.ts'), import('./src/sky-picture.ts'), import('./src/ways.ts'), import('./src/causeway.ts'), import('./src/paint-check.ts'), import('./src/sea-mesh.ts')]);
+  const painted = roomPaint(), room = await buildRoom(), { T, shore, kitHigh } = await pictures(room); T.panorama = await skyPicture(room.world.env);
   const make = maker(T), dome = surface(sky, { panorama: T.panorama, noise: T.noise } as any);
   zone.sun({ towards: DAY.towards, colour: light(DAY.sun) });
   zone.ambient(light(DAY.ambSky), light(DAY.ambGround));
@@ -40,7 +40,7 @@ export default defineZone({ slug: 'driftwood', name: 'Driftwood', seed: 1717, so
   zone.opening({ from: 'sea', to: 'trench', quad: [[TRENCH.x - TRENCH.rx, CEIL, TRENCH.z - TRENCH.rz], [TRENCH.x - TRENCH.rx, CEIL, TRENCH.z + TRENCH.rz], [TRENCH.x + TRENCH.rx, CEIL, TRENCH.z + TRENCH.rz], [TRENCH.x + TRENCH.rx, CEIL, TRENCH.z - TRENCH.rz]] });
   zone.opening({ from: 'sea', to: 'dry deep', quad: [[-250, CEIL, -250], [-250, CEIL, 250], [250, CEIL, 250], [250, CEIL, -250]] });
 
-  const { report, solids, gull } = convert(room, { air: zone, sea, trench, deep }, make, shore, kitHigh, zone.travel ? calm : undefined);
+  const { report, solids, gull } = convert(room, { air: zone, sea, trench, deep }, make, shore, kitHigh, await painted, zone.travel ? calm : undefined);
   for (const m of solids) solid(m, { surface: 'stone' });
   zone.mover('the Grinning Gull', gull, { ...sail(room.world), samples: 432 });
   if (zone.travel) {
