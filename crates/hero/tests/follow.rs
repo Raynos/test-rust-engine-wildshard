@@ -251,8 +251,8 @@ fn it_looks_past_a_trunk_but_not_past_a_wall() {
     assert!((trunk - 4.6).abs() < 0.02 && wall < 3.0, "{trunk} {wall}");
 }
 
-/// A town of blocks, walked through at random while the mouse turns: the lens is never in anything, and
-/// always sees the chest.
+/// A town of blocks, walked through and over at random while the mouse turns: the lens is never in anything,
+/// and sees the chest, but for a moment after a drop, as it comes down a little later.
 #[test]
 fn it_is_never_in_a_wall() {
     let mut rng = Rng(7);
@@ -269,8 +269,9 @@ fn it_is_never_in_a_wall() {
             list.extend(block(at + low, at + low + size));
         }
     }
-    let (mut close, mut n) = (0, 0);
+    let (mut close, mut n, mut hidden) = (0, 0, 0);
     for walk in 0..12 {
+        let (mut blind, mut dropped) = (0, 99);
         let mut s = Scene::new(&list, Vec3::ZERO);
         let (mut way, mut turn) = (Vec3::X, 0.0);
         for i in 0..900 {
@@ -290,15 +291,18 @@ fn it_is_never_in_a_wall() {
             let sees = s
                 .touch
                 .sweep(&HERE, &Body::ball(0.05), shot.eye, chest - shot.eye);
+            dropped = if s.walker.velocity().y < -3.0 { 0 } else { dropped + 1 };
+            blind = if sees.is_some() { blind + 1 } else { 0 };
+            hidden += (blind > 0) as u32;
             assert!(
-                sees.is_none(),
-                "walk {walk}, {i}: {shot:?} doesn't see {chest}, {sees:?}"
+                blind == 0 || blind < 12 && dropped < 30,
+                "walk {walk}, {i}: {shot:?} doesn't see {chest} for {blind} pictures, {dropped} after a drop, {sees:?}"
             );
             close += (s.far(&shot) < 1.5) as u32;
             n += 1;
         }
     }
-    println!("nearer than 1.5 m in {close} of {n} pictures");
+    println!("nearer than 1.5 m in {close} of {n} pictures, chest hidden in {hidden}");
 }
 
 #[test]
