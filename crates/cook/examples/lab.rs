@@ -41,6 +41,11 @@ fn main() {
                 source.look(&drawn, error, model, 1, &mut step);
                 let r = step.ridges.first().map_or(Default::default(), |r| r.1.clone());
                 line += &format!("  {error:5.2} m: {:5} tris, {:3}/{:3} broken, ridges {:.1} worst {:3}>1 {:3}>2;\n", now.len(), step.broken, step.parts, r.worst.0, r.over[0], r.over[1]);
+                if parts {
+                    for b in &step.worst {
+                        line += &format!("      {:.3} m wide, {:.3} left, in {} places, {:.2} to {:.2}\n", b.width[0], b.width[1], b.places, b.at, b.to);
+                    }
+                }
             }
             print!("{}\n{line}", if parts { " new rules" } else { " old rules" });
         }
