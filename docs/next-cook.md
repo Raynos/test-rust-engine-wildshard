@@ -1,23 +1,77 @@
-# What waits for the next cook
+# The one recook of all ten zones
 
-> Written by: Claude, 2026-12-24. All zones are cooked anew together, so that
-> nobody downloads a zone twice. Whoever finds something for that cook adds it
-> here, with its place and with what will prove it.
+> Written by: Claude, 2026-12-24. All ten zones are cooked anew once, together, so
+> that nobody downloads a zone twice. This is the list of what goes in.
 
-**Ready** means that the change is written; "branch" means that it isn't on main
-yet. An entry leaves this list when its proof has run on the new file.
+**The rule.** Only what says **yes** under "Proven" when the list is frozen goes in.
+After that nobody touches the cook's code or a zone's source until all ten zones are
+cooked and photographed. Trials run on numbers and in the cloud.
 
-| No. | Zone | What | State |
+A yes names its proof with three numbers: what was counted, in how many places, in how
+many of the ten zones. "Proven" is about the change itself. The pictures of the
+finished files come on top, for every zone.
+
+## What, where, who
+
+"branch" is `next` and "blocks" is the coder's own branch; neither is on main yet.
+Who: **zones** (sources and picture blocks), **cook** (cook and file form), **graphics**
+(renderer and pictures), **streamer**, **rocks** (walkers and rides).
+
+| No. | What | Zones | Who | Commit |
+| --- | --- | --- | --- | --- |
+| 1 | Truer blocks for pictures | all | zones | blocks bc45049 |
+| 2 | Painter's noise twice as large | Mossgate | zones | branch a57bd96 |
+| 3 | Pond floors hold people | Sky Reach | zones | branch 367148f |
+| 4a | Ragged foot of the wall | Sky Reach | zones | d4bc8228 |
+| 4b | The wall under all four gates | Sky Reach | zones | branch 66242b7 |
+| 5a | Closed cliffs | Pine Hollow | zones | branch 569af80 |
+| 5b | The hole in the gate's crag | Pine Hollow | zones | none |
+| 6 | A strut of the Powder Hoist | Brasscap | zones | none |
+| 7 | Leaves from behind keep the sun | six zones | graphics | none |
+| 8 | Ridge of the long dark roof | Cratefall | cook | none |
+| 9 | Thin parts keep their width | all | cook | none |
+| 10 | Painted stones stay | Nalati, all | cook | none |
+| 11 | Nine clusters off by 4.96 | Driftwood | cook | none |
+| 12 | Dark places stay dark from far | all | cook | a7a7c741 |
+| 13 | New coder, packing 5 and 6 | all | cook | 17590414 |
+| 14 | Bridges of light, winds home | Sky Reach | zones | 21f7f6c7 |
+| 15a | No floating water | Mossgate | zones | 4e6d7225 |
+| 15b | No floating water | Cratefall | zones | d7ff5d6b |
+| 15c | A search for more of it | all | zones | check 37ae5934 |
+| 16 | Crowns | three zones | streamer | 26e536a, 3ee5ed6 |
+| 17 | The brook's edge, wider and whiter | Nalati | graphics | none |
+
+## Proof, and what it costs
+
+MB are for the files that people download, more (+) or less (-). "est." is worked out
+and not measured.
+
+| No. | Proof it needs | Proven | MB |
 | --- | --- | --- | --- |
-| 1 | all | Truer blocks for pictures | ready, branch |
-| 2 | Mossgate | Painter's noise twice as large | ready, branch |
-| 3 | Sky Reach | Pond floors hold people | ready, branch |
-| 4 | Sky Reach | The wall under the roads: its foot | main, d4bc8228 |
-| 4 | Sky Reach | The same wall under the gates | ready, branch |
-| 5 | Pine Hollow | Cliffs open at the back | ready but for one, branch |
-| 6 | Brasscap | A strut of the Powder Hoist | to do |
-| 7 | six zones | Leaves seen from behind, far off | cause to prove |
-| 8 | Cratefall | Ridge of the long dark roof | to do |
+| 1 | No channel worse; 8 tests on a card | no | +0.35 |
+| 2 | Error of the blocks; pair of the dam | no | +0.1 est. |
+| 3 | A walk through both ponds | no | 0 |
+| 4a | 12 pairs of pictures, 1 zone | **yes** | +0.02 est. |
+| 4b | Ring without complaint; pairs, 4 gates | no | +0.02 est. |
+| 5a | Walkers at 158 openings; rides | no | +0.01 est. |
+| 5b | The same walkers | no | 0 |
+| 6 | Not known what is wrong there | no | ? |
+| 7 | Test build, then the strip of 3 trees | no | 0 |
+| 8 | Outline moves under a pixel | no | ? |
+| 9 | Count against the source, 10 zones | no | ? |
+| 10 | Test wall of 21 stones; the hall | no | ? |
+| 11 | The writer takes Driftwood's file | no | 0 |
+| 12 | Tests on a card; stairwell, 8 distances | **yes** | in the files |
+| 13 | Every page and tile the same, 10 zones | no, 8 of 10 | -17.6 for 8 |
+| 14 | A walk over each bridge; the winds | no | 0 |
+| 15a | No water in the shaft or at the weir | in 37 | 0 |
+| 15b | No water in the ditch | in 37 | 0 |
+| 15c | The check over all ten zones | no | 0 |
+| 16 | To come from the streamer's lane | no | ? |
+| 17 | The cause, first | no | ? |
+
+11 blocks everything else: the writer rightly refuses Driftwood's file as it is, and all
+ten zones have to pass that check. 12 is in tonight's files already.
 
 ## 1. Truer blocks for pictures
 
@@ -167,3 +221,38 @@ faintly. Cap and roof as one shape would cure it in the zone's source.
 - **Place:** from 38.38, 9.19, 99.94 to 44.62, 9.19, 116.50.
 - **Proof:** still pictures from 270 to 400 m at 982 rows differ nowhere along the
   ridge.
+
+## 9. Thin parts keep their width
+
+Posts, ropes, rails, roots and walkways lose pieces in coarser steps. The cook counts a
+triangle that has shrunk to a line as still there, so it sees no error.
+
+- **Place:** the posts of a watchtower and a hanging root in Sky Reach; the crane's tip
+  and the jetty's walkway in Cratefall. Seen in pictures, 4 places in 2 zones.
+- **Proof:** every thin part at every step counted against its source, in all ten
+  zones, and none broken; those four places again; megabytes for each zone.
+
+## 10. Painted stones stay
+
+A painted patch that lies flat in a wall folds into a line at no cost, because corners
+whose triangles all vanish aren't counted. It is gone from near by too.
+
+- **Place:** the painted band in Nalati's Hall of the Forty, south wall, z 51, x 122 to
+  144, y -4.30 to -3.85, seen from 143, -4.6, 44 towards 123, -6, 47. The source has 15
+  painted stones there and 6 worn ones. By rays, 2 of 3 painted ones are gone in the
+  finest step. Not searched in the other nine zones.
+- **Proof:** a test wall of 21 stones; the same view with all 15 painted stones and a
+  straight band; megabytes for Nalati and for the zone with the most painted corners.
+
+## 11. Driftwood: nine clusters
+
+Nine clusters come back from the small form with a value for the zone's own shader that
+is off by up to 4.96, where 2 is rounding. The cause isn't known yet.
+
+- **Proof:** the writer takes Driftwood's file, and those of the other nine.
+
+## 17. Nalati: the brook's edge
+
+In the file cooked last night the edge of the brook is wider and whiter than online,
+most clearly near the foot of the hill. Nalati isn't cooked again before the cause is
+known.
