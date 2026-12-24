@@ -1039,8 +1039,8 @@ fn look(
         } else {
             vec![1.0; c.depth.len()]
         };
-        for i in (0..c.depth.len()).filter(|&i| asked[i] > 0.0 && c.has(i) && !stands.has(i)) {
-            if its(view.at(i, c.depth[i])) {
+        for i in (0..c.depth.len()).filter(|&i| asked[i] > 0.0 && c.has(i)) {
+            if !stands.has(i) && its(view.at(i, c.depth[i])) {
                 (stands.depth[i], stands.color[i]) = (c.depth[i], c.color[i]);
             }
         }
