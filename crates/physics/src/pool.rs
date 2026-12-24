@@ -218,6 +218,11 @@ impl Pages {
         self.air.put(zone, winds);
     }
 
+    /// Whether a place lies in rock that a wind carries people through: there is nothing to see there.
+    pub fn is_dark(&self, near: &[Near], at: Vec3) -> bool {
+        self.air.is_dark(near, at)
+    }
+
     pub fn bytes(&self) -> usize {
         ZONES * 32 * 1024
             + self.words.len() * 4

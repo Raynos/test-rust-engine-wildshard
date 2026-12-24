@@ -192,6 +192,17 @@ fn one_text_holds_the_winds_of_many_zones() {
 }
 
 #[test]
+fn a_shaft_through_rock_is_dark_and_nothing_beside_it() {
+    let mut touch = Touch::new();
+    touch.put_winds(3, Winds::read("winds 1\ndark shaft 5 -20 0 -8 2\n").expect("one"));
+    let near = [Near { zone: 3, at: Vec3::new(562.5, 0.0, 0.0) }];
+    let dark = |x: f32, y: f32| touch.is_dark(&near, Vec3::new(562.5 + x, y, 0.0));
+    assert!(dark(5.0, -10.0) && dark(6.5, -19.0));
+    assert!(!dark(5.0, -7.0) && !dark(5.0, -21.0) && !dark(8.0, -10.0));
+    assert!(Winds::read("winds 1\ndark shaft 5 -20 0\n").is_err());
+}
+
+#[test]
 fn a_list_with_a_fault_says_so_and_unknown_words_are_left_out() {
     assert_eq!(Winds::read(WINDS).map(|w| w.counts()), Ok([1, 2, 1]));
     assert!(Winds::read("<!DOCTYPE html>").is_err());

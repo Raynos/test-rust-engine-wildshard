@@ -105,6 +105,8 @@ pub struct Winds {
     lost: Vec<(Vec3, f32, f32)>,
     /// A fall ends at this height.
     deep: Option<f32>,
+    /// The bottom of a shaft through rock, its top and how wide it is.
+    dark: Vec<(Vec3, f32, f32)>,
 }
 
 impl Winds {
@@ -116,6 +118,7 @@ impl Winds {
     /// - `blast name x y z x y z high seconds [x y z]`, from, to, and what it goes round
     /// - `lost name x y z radius high`: ground without a way on
     /// - `deep name y`: a fall ends here
+    /// - `dark name x y z top radius`: rock that a wind carries people through. The picture goes dark there
     pub fn read(text: &str) -> Result<Winds, String> {
         let mut lines = text.lines();
         if lines.next().map(str::trim) != Some("winds 1") {
@@ -153,7 +156,8 @@ impl Winds {
                 }),
                 ("lost", 5) => all.lost.push((at(0), n[3], n[4])),
                 ("deep", 1) => all.deep = Some(n[0]),
-                ("stream" | "lift" | "blast" | "lost" | "deep", _) => return Err(odd()),
+                ("dark", 5) => all.dark.push((at(0), n[3], n[4])),
+                ("stream" | "lift" | "blast" | "lost" | "deep" | "dark", _) => return Err(odd()),
                 _ => {}
             }
         }
@@ -319,6 +323,14 @@ impl Air {
             w.lost.iter().any(|(q, wide, high)| {
                 let by = p - *q;
                 by.with_y(0.0).length() < *wide && by.y.abs() < *high
+            })
+        })
+    }
+    /// Whether it lies in rock that a wind goes through.
+    pub fn is_dark(&self, near: &[Near], at: Vec3) -> bool {
+        self.under(near, at).is_some_and(|(w, p)| {
+            w.dark.iter().any(|(foot, top, wide)| {
+                p.y > foot.y && p.y < *top && (p - *foot).with_y(0.0).length() < *wide
             })
         })
     }

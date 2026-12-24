@@ -76,6 +76,7 @@ export default defineZone({ slug: 'pine-watch', name: 'Pine Watch', seed: 7 }, (
 | `zone.winds.lift(name, { at, top, ... })` | A column of air that lifts |
 | `zone.winds.blast(name, { from, to, ... })` | Throws people in an arc |
 | `zone.winds.lost(name, { at, ... })` | No way on: a fall there is undone |
+| `zone.winds.dark(name, { at, top, radius })` | Rock on a wind's way: black |
 | `zone.winds.deep(y)` | A fall ends at this height |
 | `zone.random(name)`, `zone.noise(name)` | Seeded chance |
 | `zone.swapMaterials((m, object) => ...)` | Replace materials in one place |
