@@ -350,6 +350,78 @@ mod tests {
     }
 
     /// Rendered into memory: no device is opened, and nothing sounds.
+    /// The player goes from place to place as in play, but into a buffer: an engine that renders by hand has no
+    /// device, so nothing sounds.
+    #[test]
+    fn every_place_plays_its_own_piece() {
+        let folder = std::env::var("MUSIC").unwrap_or_default();
+        if !Path::new(&folder).join("music-roads.m4a").is_file() {
+            eprintln!("skipped: MUSIC doesn't say where the files are");
+            return;
+        }
+        let mut m = Music::new(Path::new(&folder), 1.0);
+        // SAFETY: plain calls; the pointers are to buffers that live here, read within their length.
+        let (engine, out) = unsafe {
+            let engine = AVAudioEngine::new();
+            let format = AVAudioFormat::initStandardFormatWithSampleRate_channels(
+                AVAudioFormat::alloc(),
+                32_000.0,
+                2,
+            )
+            .unwrap();
+            let offline = AVAudioEngineManualRenderingMode::Offline;
+            engine
+                .enableManualRenderingMode_format_maximumFrameCount_error(offline, &format, 4096)
+                .unwrap();
+            let out = AVAudioPCMBuffer::initWithPCMFormat_frameCapacity(
+                AVAudioPCMBuffer::alloc(),
+                &format,
+                4096,
+            )
+            .unwrap();
+            (engine, out)
+        };
+        m.engine = Some(engine.clone());
+        let mut now = Instant::now();
+        let mut names: Vec<_> = loops().into_keys().collect();
+        names.sort_unstable();
+        for name in names {
+            let at = match name {
+                ROADS => place("village", 300.0, 0.0),
+                zone => place(zone, 0.0, 0.0),
+            };
+            let mut rounds = 0;
+            while m.tracks.len() != 1 || m.tracks[0].name != name {
+                now += Duration::from_millis(50);
+                m.go_on(now, Some(&at), true, 1.0);
+                std::thread::sleep(Duration::from_millis(2));
+                rounds += 1;
+                assert!(rounds < 10_000, "{name} never comes");
+            }
+            m.go_on(now + FADE, Some(&at), true, 1.0);
+            now += FADE;
+            let (mut sum, mut n) = (0.0, 0);
+            while n < 320_000 {
+                // SAFETY: as above.
+                unsafe {
+                    let how: AVAudioEngineManualRenderingStatus = objc2::msg_send![
+                        &engine,
+                        renderOffline: 4096_u32,
+                        toBuffer: &*out,
+                        error: std::ptr::null_mut::<*mut NSError>()
+                    ];
+                    assert_eq!(how, AVAudioEngineManualRenderingStatus::Success);
+                    let left = (*out.floatChannelData()).as_ptr();
+                    let part = std::slice::from_raw_parts(left, out.frameLength() as usize);
+                    sum += part.iter().map(|v| f64::from(v * v)).sum::<f64>();
+                    n += part.len();
+                }
+            }
+            let loud = (sum / n as f64).sqrt();
+            println!("{name}: loudness {loud:.4} over ten seconds");
+            assert!(loud > 0.005, "{name} is silent: {loud}");
+        }
+    }
     #[test]
     fn a_loop_comes_goes_on_without_a_seam_and_isnt_silent() {
         let folder = std::env::var("MUSIC").unwrap_or_default();
