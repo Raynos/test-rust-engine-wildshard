@@ -8,7 +8,7 @@
 //! | 3 x 16 | the soles of the feet in the cell: 9 mm level, 1 cm up |
 //! | 3 x 11 | speed, in sixteenths of a metre a second |
 //! | 9 | where the body looks |
-//! | 5 + 2 | on a board: leaning into a curve, and how deep in the knees |
+//! | 5 + 2 | on a board: leaning into a curve, and how deep in the knees. On foot the 2 are `Moves` |
 //! | 1 + 1 | on the ground, on a board |
 //! | 4 | who one wants to be |
 //! | 6 | how old this is |
@@ -40,6 +40,23 @@ impl Id {
     }
 }
 
+/// What speed and ground don't tell of somebody on foot.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Moves {
+    #[default]
+    Plain,
+    /// In the air by a second jump.
+    Again,
+    Glides,
+    /// Pulls up over an edge.
+    Climbs,
+}
+impl Moves {
+    fn told(bits: u32) -> Moves {
+        [Moves::Plain, Moves::Again, Moves::Glides, Moves::Climbs][bits as usize & 3]
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct State {
     pub cell: [i32; 2],
@@ -55,6 +72,8 @@ pub struct State {
     /// On a board: it hovers over something.
     pub on_ground: bool,
     pub rides: bool,
+    /// On foot. On a board it is always plain.
+    pub moves: Moves,
     /// Who one wants to be, 0 to 15. Only the pages know what that means.
     pub choice: u8,
 }
@@ -117,7 +136,8 @@ impl State {
             9,
         );
         b.put(whole(s.bank * 15.0, -15.0, 15.0) as u32, 5);
-        b.put(whole(s.low * 3.0, 0.0, 3.0) as u32, 2);
+        let low = whole(s.low * 3.0, 0.0, 3.0) as u32;
+        b.put(if s.rides { low } else { s.moves as u32 }, 2);
         b.put(s.on_ground.into(), 1);
         b.put(s.rides.into(), 1);
         b.put(s.choice.into(), 4);
@@ -147,15 +167,18 @@ impl State {
         let velocity = [0; 3].map(|_| signed(11) / SPEEDS);
         let yaw = signed(9) / 512.0 * TAU;
         let bank = signed(5) / 15.0;
+        let low = b.take(2);
+        let (on_ground, rides) = (b.take(1) == 1, b.take(1) == 1);
         let state = State {
             cell,
             feet,
             velocity,
             yaw,
             bank,
-            low: b.take(2) as f32 / 3.0,
-            on_ground: b.take(1) == 1,
-            rides: b.take(1) == 1,
+            low: if rides { low as f32 / 3.0 } else { 0.0 },
+            on_ground,
+            rides,
+            moves: Moves::told(if rides { 0 } else { low }),
             choice: b.take(4) as u8,
         };
         (id, age_in(b.take(6)), state)
@@ -201,6 +224,7 @@ mod tests {
                 low: r.next(),
                 on_ground: i % 2 == 0,
                 rides: i % 3 == 0,
+                moves: Moves::told(if i % 3 == 0 { 0 } else { i / 3 }),
                 choice: (i % 16) as u8,
             };
             let id = Id::new(i as usize % 1024, i / 1024);
@@ -210,7 +234,10 @@ mod tests {
             ];
             let (who, age, t) = State::unpack(&s.pack(id, i % 300), near);
             assert_eq!((who, t.cell, t.choice), (id, s.cell, s.choice));
-            assert_eq!((t.on_ground, t.rides), (s.on_ground, s.rides));
+            assert_eq!(
+                (t.on_ground, t.rides, t.moves),
+                (s.on_ground, s.rides, s.moves)
+            );
             let off = t.from(&s).map(f32::abs);
             assert!(
                 off[0] < 0.0045 && off[1] < 0.0051 && off[2] < 0.0045,
@@ -221,7 +248,8 @@ mod tests {
             }
             let turn = (t.yaw - s.yaw + TAU * 2.5).rem_euclid(TAU) - TAU / 2.0;
             assert!(turn.abs() < 0.0062, "{turn}");
-            assert!((t.bank - s.bank).abs() < 0.034 && (t.low - s.low).abs() < 0.168);
+            let low = if s.rides { s.low } else { 0.0 };
+            assert!((t.bank - s.bank).abs() < 0.034 && (t.low - low).abs() < 0.168);
             let real = (i % 300).min(OLDEST);
             assert!(age.abs_diff(real) <= COARSE / 2 && (real > FINE || age == real));
         }

@@ -3,7 +3,7 @@
 
 use crate::MOST_SEEN;
 use crate::say::News;
-use crate::state::{Id, State};
+use crate::state::{Id, Moves, State};
 
 /// Milliseconds that others are behind at the least: two ticks. How much it is for each follows from how long
 /// one had to wait for news of them lately, at most this much.
@@ -377,7 +377,8 @@ impl Track {
         let (sin, cos) = (turn * on * 0.5).sin_cos();
         s.feet[0] += (vx * cos + vz * sin) * on;
         s.feet[2] += (vz * cos - vx * sin) * on;
-        let falls = !s.on_ground;
+        // Whoever glides or climbs goes on as they went.
+        let falls = !s.on_ground && matches!(s.moves, Moves::Plain | Moves::Again);
         if falls {
             let known = &self.moments[..self.many];
             let low = known.iter().map(|m| m.1.feet[1] - s.feet[1]);

@@ -79,6 +79,7 @@ fn truth(n: usize, wide: f32, ms: f64) -> State {
         on_ground: true,
         rides,
         choice: 0,
+        ..State::default()
     }
     .settled()
 }
