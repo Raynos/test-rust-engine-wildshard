@@ -34,6 +34,8 @@ const REACH: f32 = 0.8;
 const BESIDE: f32 = 0.2;
 /// Cosine of how far aside of it they may walk: 45 degrees. And seconds of it, on the ground.
 const TOWARDS: f32 = 0.7;
+/// The same in the air: whoever jumps at it from its side means it.
+const JUMPS_AT: f32 = 0.3;
 const WANTS: f32 = 0.12;
 /// Metres below the top at which nobody takes hold from below any more: they walk over it.
 const NEAR_TOP: f32 = 0.5;
@@ -150,8 +152,9 @@ impl Held {
                     continue;
                 }
                 let into = -who.way.dot(face.out);
+                let means = if who.ground { TOWARDS } else { JUMPS_AT };
                 let front =
-                    into > TOWARDS && (-0.2..REACH).contains(&out) && p.y < face.head.y - NEAR_TOP;
+                    into > means && (-0.2..REACH).contains(&out) && p.y < face.head.y - NEAR_TOP;
                 // Over the edge at its head or off a ledge in it, to climb down.
                 let behind = who.steps_off
                     && !who.ground
@@ -350,17 +353,18 @@ impl Held {
         let first = first
             .into_iter()
             .filter(|f| self.dodge == 0.0 && f.1 < SLANTS);
-        let sides = if self.face.wall { 1 } else { DODGES.len() };
         // The nearest place first.
         let mut others = [(0.0, 0.0, false); DODGES.len() * ROUND.len()];
         for (i, o) in others.iter_mut().enumerate() {
-            *o = (
-                DODGES[i / ROUND.len()],
-                OUT[0] + ROUND[i % ROUND.len()],
-                false,
-            );
+            // On a wall no further aside than it goes.
+            let most = if self.face.wall {
+                self.face.half
+            } else {
+                f32::MAX
+            };
+            let dodge = (aside + DODGES[i / ROUND.len()]).clamp(-most, most) - aside;
+            *o = (dodge, OUT[0] + ROUND[i % ROUND.len()], false);
         }
-        let others = &mut others[..sides * ROUND.len()];
         others.sort_unstable_by(|a, b| (a.0.abs() + a.1).total_cmp(&(b.0.abs() + b.1)));
         for (dodge, out, straight) in first.chain(others.iter().copied()) {
             let place = self.face.side() * (aside + dodge) + self.face.out * out;
@@ -380,8 +384,8 @@ impl Held {
                 break;
             }
         }
-        if up < 0.0 && !found && stands() {
-            // On a ledge that is too wide to climb round.
+        if up < 0.0 && !found && (above < NEAR_TOP || stands()) {
+            // Down where the ground slants, or on a ledge that is too wide to climb round.
             return Goes::Off;
         }
         self.out = self.face.off(to)[0].max(OUT[0]);

@@ -2,14 +2,16 @@
 //! top, on again up there, down, and off at the bottom. Then on by a jump from either side, off by a jump half way,
 //! and two at once who meet. `cargo run --release -p physics --example ladders -- a.wshard a.winds`
 
+#[allow(dead_code)] // Nothing moves here.
 mod zone;
 
 use format::solid::SLOT;
 use glam::Vec3;
-use physics::{Ask, Body, CELL, EYES, Near, TALL, Touch, Walker, Winds, Wish};
+use physics::{Ask, Body, EYES, Near, TALL, Touch, Walker, Winds, Wish};
 use zone::Zone;
 
 const DT: f32 = 1.0 / 60.0;
+const CELL: f32 = format::GROUND_CELL;
 /// Hand over hand is no faster than this, and a fall is.
 const FALLS: f32 = 7.0;
 
@@ -41,6 +43,22 @@ impl World<'_> {
     }
     fn hits(&self, body: &Body, a: Vec3, b: Vec3) -> bool {
         self.touch.sweep(&self.near, body, a, b - a).is_some()
+    }
+}
+
+impl World<'_> {
+    /// What is in the way up from there, for a wide and for a slim body.
+    fn stops(&self, feet: Vec3) -> String {
+        let hits = [0.3, 0.12].map(|r| {
+            let from = feet + Vec3::Y * TALL * 0.5;
+            let hit = self
+                .touch
+                .sweep(&self.near, &Body::capsule(r, TALL), from, Vec3::Y * 0.5);
+            hit.map_or("free".into(), |h| {
+                format!("{:.2} m, facing {:.2}", h.part * 0.5, h.normal)
+            })
+        });
+        hits.join("; ")
     }
 }
 
@@ -318,7 +336,7 @@ fn main() {
             why.push(format!(
                 "WRONG {what} {name}: {}foot {:.2} head {:.2} out {:.2}; begins {begins:.2}, up {secs:.1} s to \
                  {top:.2}, down {back:.1} s to {last:.2} at most {:.1} m/s, through {}, inside {:.3}; jumps {jumps:?}; \
-                 let go {half} at {:.2} deep {:.3} {:?}; two {a_up} {a_down} {b_up} met {met} {:.1} m/s; {:?}",
+                 let go {half} at {:.2} deep {:.3} {:?}; two {a_up} {a_down} {b_up} met {met} {:.1} m/s, a {:.2} {:?}, b {:.2} {:?}; {:?}; over them {}",
                 if bare { "NOTHING SOLID THERE, " } else { "" },
                 m.foot,
                 m.head,
@@ -330,7 +348,12 @@ fn main() {
                 deep.length(),
                 l.w.climbing().is_some(),
                 a.fastest,
+                a.w.feet(),
+                a.w.climbing(),
+                b.w.feet(),
+                b.w.climbing(),
                 one.w.climbing(),
+                world.stops(one.w.feet()),
             ));
         }
     }

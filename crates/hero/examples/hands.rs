@@ -22,7 +22,7 @@ fn main() {
         let hands = [Joint::HandLeft, Joint::HandRight];
         let feet = [Joint::FootLeft, Joint::FootRight];
         let mut p = Player::new(&hero, 0.0);
-        let mut go = |p: &mut Player, ahead: f32, holds: Holds| {
+        let go = |p: &mut Player, ahead: f32, holds: Holds| {
             let climb = Some(Climb {
                 yaw: 0.0,
                 ahead,
@@ -60,23 +60,27 @@ fn main() {
             }
             last = now;
         }
-        let mut edge = 0.0f32;
+        let mut edge = (0.0f32, 0.0);
         for i in 0..=12 {
             let up = 1.9 - 0.075 * i as f32;
             for _ in 0..30 {
                 go(&mut p, 0.33, Holds::Edge(up));
             }
             for hand in places(&hero, &p, hands).unwrap() {
-                edge = edge.max(Vec3::new(0.0, hand.y - up, hand.z - 0.33).length());
+                let far = Vec3::new(0.0, hand.y - up, hand.z - 0.33).length();
+                if far > edge.0 {
+                    edge = (far, up);
+                }
             }
         }
         println!(
-            "| {short} | {:.2} | {:.1} | {:.1} | {:.1} | {:.1} |",
+            "| {short} | {:.2} | {:.1} | {:.1} | {:.1} | {:.1} at {:.2} m |",
             hero.tall,
             slip * 100.0,
             hands_off * 100.0,
             feet_off * 100.0,
-            edge * 100.0,
+            edge.0 * 100.0,
+            edge.1,
         );
     }
 }
