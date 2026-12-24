@@ -50,6 +50,8 @@ pub(crate) struct Follow {
     waits: bool,
     /// Still on the way to the first picture with every detail.
     first: bool,
+    /// Only what the first picture lacks is asked for: see [`Brain::only_to_fly`].
+    pub only: bool,
     /// Pages and tiles that were asked for or wait for it: those for what is in view, and all that are
     /// due or will be soon.
     pub waiting: [u32; 2],
@@ -128,9 +130,20 @@ impl Brain {
         std::array::from_fn(|k| if k % 3 == 1 { b[k] } else { b[k].clamp(-half, half) })
     }
 
+    /// While this is so, nothing is asked for but what one has to see to fly, as long as any of that is on its way.
+    /// All else would take its share of the line and make the wait longer.
+    pub fn only_to_fly(&mut self, only: bool) {
+        self.follow.only = only;
+    }
+
     /// Nothing gets finer while this is so.
     pub fn wait_for_zones(&mut self, waits: bool) {
         self.follow.waits = waits;
+    }
+
+    /// Is any of a ball in the picture? `c` as seen from the camera.
+    pub fn sees_ball(&self, c: V3, radius: f32) -> bool {
+        self.sizes.in_view_soon(c, radius, self.vel)
     }
 
     /// The kinds that aren't open, stand in the picture as it is now, and whose far shapes are wrong there by more than

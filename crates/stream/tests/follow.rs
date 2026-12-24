@@ -201,3 +201,28 @@ fn a_flight_begins_as_sharp_on_every_screen() {
     let (wanted, most) = (rig.brain.wanted_px(), rig.brain.fly_px());
     assert!(wanted <= most * 1.01, "{wanted} of {most}");
 }
+
+#[test]
+fn a_flight_begins_with_fewer_bytes_when_nothing_else_is_asked_for() {
+    let world = small_world(3);
+    let net = Net { bytes_per_s: 3.0e6, latency_s: 0.05, jitter_s: 0.01, segment: 1, ..Net::local() };
+    let bytes = |only: bool| {
+        let mut rig = Rig::new(small(), net, &world, 1);
+        rig.brain.line_brings(net.bytes_per_s as f32, 0.06);
+        rig.brain.look([1.0, 0.0, 0.0]);
+        let mut fit = None;
+        for _ in 0..60 * 120 {
+            rig.brain.only_to_fly(only && fit.is_none());
+            rig.frame(WorldPos::new(0, 0, HERE), [0.0; 3], false, &mut |work| work());
+            rig.check().unwrap();
+            if fit.is_none() && rig.brain.fit_to_fly() {
+                fit = Some(rig.host.wire_bytes);
+            }
+        }
+        assert!(rig.brain.wanted_px() < 1.8, "all else comes after it");
+        assert_eq!(rig.brain.stats.rough, 0.0);
+        fit.expect("one can fly")
+    };
+    let (few, usual) = (bytes(true), bytes(false));
+    assert!(few < usual, "{few} bytes, and without it {usual}");
+}
