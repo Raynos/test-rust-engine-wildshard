@@ -353,9 +353,9 @@ mod hard {
     use crate::{Config, check};
 
     /// Jumps, losses, damage and a budget far below the slots; then a rest in which all must come in.
-    fn storm(seed: u64, full_pages: u32, slots: u32, view_first: bool, lost: f32) -> bool {
+    fn storm(seed: u64, full_pages: u32, slots: u32, (view_first, even_most): (bool, f32), lost: f32) -> bool {
         let world = World::nine_kinds(5, seed, true, 650);
-        let cfg = Config { page_slots: slots, page_limit: slots * 85 / 100, view_first, ..Config::laptop() };
+        let cfg = Config { page_slots: slots, page_limit: slots * 85 / 100, view_first, even_most, ..Config::laptop() };
         let net = Net { lost, broken: lost, latency_s: 0.03, jitter_s: 0.05, bytes_per_s: 60.0e6, ..Net::local() };
         let mut rig = Rig::new(cfg, net, &world, seed);
         rig.host.packed = true;
@@ -366,6 +366,7 @@ mod hard {
         let flight = jumpy(seed, 12, 4);
         let mut cam = Camera::new(&flight);
         let (mut refused, mut fullest, mut least, mut n) = (0, 0.0f32, 1.0f32, 0);
+        let mut land_alone = 0;
         while !cam.done && n < 6000 {
             cam.step(world.surface(&cam.pos));
             let (pos, vel, jump) = (cam.pos, cam.vel, cam.jumped);
@@ -378,6 +379,9 @@ mod hard {
             refused += rig.brain.pages.slots.blocks.as_ref().map_or(0, |l| u32::from(l.free < GROUP));
             fullest = fullest.max(rig.brain.stats.full[0]);
             least = least.min(rig.brain.stats.quality);
+            // The land alone goes on only once all things together have given what they may.
+            let b = &rig.brain;
+            land_alone += u32::from(even_most > 0.0 && b.aims > crate::steer::FLOOR && b.even[1] < even_most);
             n += 1;
         }
         let pos = cam.pos;
@@ -403,18 +407,18 @@ mod hard {
         let s = &rig.brain.stats;
         let (free, spare) = rig.brain.pages.slots.blocks.as_ref().map_or((0, 0), |l| (l.free, l.spare));
         println!(
-            "seed {seed} pages {full_pages} view {view_first} lost {lost}: {n} frames, {refused} without room for a group, fullest {fullest:.3}, detail least {least:.2}; at rest {took:.1} s, queued {} in flight {} detail {:.2} free {} spare {} slots needed {} of {slots}, easing {} due {} {}",
-            s.queued, s.in_flight, s.quality, free, spare, rig.brain.pages.needed, s.easing, s.cut_left, s.want_left
+            "seed {seed} pages {full_pages} view {view_first} lost {lost}: {n} frames, {refused} without room for a group, fullest {fullest:.3}, detail least {least:.2}; at rest {took:.1} s, queued {} in flight {} detail {:.2} of {:.2}, land alone in {land_alone}, free {} spare {} slots needed {} of {slots}, easing {} due {} {}",
+            s.queued, s.in_flight, s.quality, s.even, free, spare, rig.brain.pages.needed, s.easing, s.cut_left, s.want_left
         );
-        took < 60.0 && s.queued == 0 && s.in_flight == 0
+        land_alone == 0 && took < 60.0 && s.queued == 0 && s.in_flight == 0
     }
 
     /// Few blocks for many slots, and for few: what fits must not hang on that.
-    fn storms(slots: u32, view_first: bool) {
+    fn storms(slots: u32, how: (bool, f32)) {
         let mut busy = Vec::new();
         for seed in 1..=4 {
             for pages in [900, 2000, 3500] {
-                if !storm(seed, pages, slots, view_first, 0.04) {
+                if !storm(seed, pages, slots, how, 0.04) {
                     busy.push((seed, pages));
                 }
             }
@@ -425,23 +429,32 @@ mod hard {
     #[ignore = "for looking"]
     fn looking() {
         let n = |k: &str| std::env::var(k).ok().and_then(|v| v.parse().ok()).unwrap_or(0);
-        let rests = storm(n("SEED").into(), n("PAGES"), n("SLOTS"), n("VIEW") == 1, 0.04);
+        let rests = storm(n("SEED").into(), n("PAGES"), n("SLOTS"), (n("VIEW") == 1, n("EVEN") as f32), 0.04);
         assert!(rests);
     }
     #[test]
     fn a_storm_with_many_slots() {
-        storms(9000, false);
+        storms(9000, (false, 0.0));
     }
     #[test]
     fn a_storm_with_few_slots() {
-        storms(3000, false);
+        storms(3000, (false, 0.0));
     }
     #[test]
     fn many_slots_and_the_view_first() {
-        storms(9000, true);
+        storms(9000, (true, 0.0));
     }
     #[test]
     fn few_slots_and_the_view_first() {
-        storms(3000, true);
+        storms(3000, (true, 0.0));
+    }
+    /// What a phone does where its pages run out: see `Config::even_most`.
+    #[test]
+    fn many_slots_and_all_give_way_together() {
+        storms(9000, (true, 1.0));
+    }
+    #[test]
+    fn few_slots_and_all_give_way_together() {
+        storms(3000, (true, 1.0));
     }
 }
