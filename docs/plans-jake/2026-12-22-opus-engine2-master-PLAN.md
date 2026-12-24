@@ -877,8 +877,8 @@ Newest first. Each line says what the plan said, what happened, and what replace
   with elk, horse and camel, on `3ba5dcb9`. 600 random walks in each of the ten zones end as with 37, number for
   number and at the same places: 6 inside something, 4 stuck for good. "Fly early" against 37, in turns on a
   busy Mac at 50 Mbit/s: 5.6 and 5.8 s instead of 9.0 to 9.7 in Chrome, 4.8 and 5.5 s instead of 6.9 to 10.2 in Safari's
-  engine at phone size. 200 people cost 1.67 ms on the card in Glowfen,
-  2.49 with the old hero files; the goal of 1.0 is missed.
+  engine at phone size. What 200 people cost on the card has no number: the
+  ones written here (1.67 ms, 2.49 with the old hero files) were taken while the card ran at a low clock.
   **Known faults.** Sky Reach has no floor: 478 of 600 random walkers run off its islands, the same as in 37. One can
   hang between steep rocks, most often there: jump while walking, or F, fly a little aside, F. A train in Brasscap can
   still push somebody through the track, 3 of 4,000 tries. On Cratefall's course lift, who waits until it stands at
