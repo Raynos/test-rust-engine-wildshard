@@ -1030,10 +1030,17 @@ impl App {
                 return false;
             }
         }
+        // Up to the picture before: the list of all others belongs to this one.
+        for (i, ms) in self.live.most().into_iter().enumerate() {
+            self.shared
+                .now
+                .set_index((Now::OthersStep as usize + i) as u32, ms);
+        }
         let lets_in = self.flies || self.settled_at.is_some();
         // Less than nobody: the server has said why. See the small map.
         let refused = f64::from(self.live.refused());
         let began = now_ms();
+        self.parts.was(part::MOVE, began);
         let others: &[Other] = if lets_in && self.params.crowd > 0 {
             let feet = self.camera.at.moved(Vec3::NEG_Y * touch::EYES);
             let (solid, base) = (&self.feet, self.feet.middle());
@@ -1069,7 +1076,9 @@ impl App {
         } else {
             &[]
         };
-        self.others_ms = self.others_ms.max(now_ms() - began);
+        let heard = now_ms();
+        self.others_ms = self.others_ms.max(heard - began);
+        self.parts.was(part::OTHERS, heard);
         self.feet.put_ships(others);
         // Only people: nobody who is played by the computer is told of as one.
         let is_person = |o: &&Other| !o.empty && o.name.is_none_or(|n| !n.is_a_bots());

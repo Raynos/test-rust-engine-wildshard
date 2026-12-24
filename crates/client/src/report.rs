@@ -35,9 +35,9 @@ pub mod frame {
     /// Milliseconds of `CPU` in each of [`PARTS`]. Together they are nearly all of it.
     pub const PART: usize = 16;
     pub const COLUMNS: usize = PART + PARTS.len();
-    /// What a frame does on the drawing worker, in order.
-    pub const PARTS: [&str; 8] = [
-        "move", "stream", "pages", "tables", "list", "things", "draw", "rest",
+    /// What a frame does on the drawing worker, in order. Only `others`, whom one hears of, comes before `stream`.
+    pub const PARTS: [&str; 9] = [
+        "move", "stream", "pages", "tables", "list", "things", "draw", "rest", "others",
     ];
     /// The last 18 minutes at 120 frames a second.
     pub const ROWS: usize = 1 << 17;
@@ -60,6 +60,19 @@ pub mod part {
     pub const THINGS: usize = 5;
     pub const DRAW: usize = 6;
     pub const REST: usize = 7;
+    pub const OTHERS: usize = 8;
+}
+
+/// What is done for everybody else in a picture, in order.
+pub mod heard {
+    /// `shapes`: handing one on to the page's own inhabitants.
+    pub const STEPS: [&str; 6] = ["opens", "tells", "news", "says", "places", "shapes"];
+    pub const OPENS: usize = 0;
+    pub const TELLS: usize = 1;
+    pub const NEWS: usize = 2;
+    pub const SAYS: usize = 3;
+    pub const PLACES: usize = 4;
+    pub const SHAPES: usize = 5;
 }
 
 impl Parts {
@@ -335,10 +348,17 @@ pub enum Now {
     /// Others in sight, who have the page open too.
     Others,
     /// How many who are played by the computer are known, metres to the nearest of them in the picture's middle
-    /// half or -1, and the most milliseconds that hearing of everybody else ever took.
+    /// half or -1, and the most milliseconds that hearing of everybody else ever took. Then the most that each of
+    /// `heard::STEPS` ever took.
     Bots,
     BotAhead,
     OthersMsMost,
+    OthersStep,
+    OthersStep2,
+    OthersStep3,
+    OthersStep4,
+    OthersStep5,
+    OthersStep6,
     /// Metres that crates and barrels are from home, all together.
     Pushed,
     Count,
@@ -838,6 +858,11 @@ pub fn results(f: &Facts) -> String {
     ] {
         j.key(k).number(now(n));
     }
+    j.key("others_steps_ms_most").open('{');
+    for (i, k) in heard::STEPS.iter().enumerate() {
+        j.key(k).number(f.now[Now::OthersStep as usize + i]);
+    }
+    j.close('}');
     j.close('}');
     j.close('}');
     j.key("device_losses").number(now(Now::DeviceLosses));

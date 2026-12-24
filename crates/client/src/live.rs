@@ -8,10 +8,10 @@
 //! server answers they go, one after the other and where the player doesn't see it.
 
 use glam::Vec3;
-use gpu::js::{CLOCK_START, callback, get, obj, set};
+use gpu::js::{CLOCK_START, callback, get, now_ms, obj, set};
 use js_sys::{Atomics, Float32Array, Float64Array, Int32Array, SharedArrayBuffer, Uint8Array};
 use net::{Ask, Called, Hello, Mine, Name, News, Things};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::rc::Rc;
 use wasm_bindgen::prelude::*;
@@ -20,6 +20,7 @@ use web_sys::{DedicatedWorkerGlobalScope, Event, Worker, WorkerOptions};
 use crate::camera::WorldPos;
 use crate::others::Other;
 use crate::people::{Decks, Me, People, SERVER, Said, may_ask};
+use crate::report::heard;
 use crate::world::World;
 
 /// Counters: messages that have come, own states that were written, and 1 to never connect again.
@@ -67,6 +68,24 @@ const WITHOUT: f32 = 10.0;
 const GONE: f64 = 10_000.0;
 /// In `Other::id`: this page's own.
 const OWN: u32 = 1 << 29;
+
+/// The most milliseconds that each of `heard::STEPS` ever took.
+#[derive(Default)]
+struct Watch {
+    last: Cell<f64>,
+    most: [Cell<f64>; heard::STEPS.len()],
+}
+impl Watch {
+    fn begin(&self) {
+        self.last.set(now_ms());
+    }
+    /// All since the last call was this step.
+    fn was(&self, step: usize) {
+        let now = now_ms();
+        self.most[step].update(|m| m.max(now - self.last.get()));
+        self.last.set(now);
+    }
+}
 
 struct Line {
     /// Kept, or the browser may end it.
@@ -143,6 +162,7 @@ pub struct Live {
     others: Vec<Other>,
     /// Whose crates counted last: a real server's, or the page's own.
     decided: Option<bool>,
+    watch: Watch,
 }
 
 fn scope() -> DedicatedWorkerGlobalScope {
@@ -239,7 +259,7 @@ impl Side {
     }
 
     /// Hears what has come, and says how things are here.
-    fn go(&mut self, now: f64, me: &Me, page: &mut [u8], name: Option<Name>) {
+    fn go(&mut self, now: f64, me: &Me, page: &mut [u8], name: Option<Name>, watch: &Watch) {
         let Side { line, people, .. } = self;
         let began = CLOCK_START.with(|v| *v);
         people.began = began;
@@ -266,6 +286,7 @@ impl Side {
             }
         }
 
+        watch.was(heard::NEWS);
         if let Some(name) = name.filter(|_| !self.is_told) {
             self.is_told = true;
             let mut b = [0; Called::MOST_BYTES];
@@ -284,6 +305,7 @@ impl Side {
             .subarray(at + 1, at + 1 + len as u32)
             .copy_from(&own[..len]);
         let _ = Atomics::store(&line.counters, SAID, said);
+        watch.was(heard::SAYS);
     }
 
     /// It is there: its time is known, and it still speaks.
@@ -411,15 +433,22 @@ impl Live {
         self.server.iter_mut().flatten().chain(home)
     }
 
+    /// See `heard::STEPS`.
+    pub fn most(&self) -> [f64; heard::STEPS.len()] {
+        std::array::from_fn(|i| self.watch.most[i].get())
+    }
+
     /// Everybody else at the time of this frame, on this worker's clock. Call it once a frame, as soon as the
     /// player is let in.
     pub fn go(&mut self, now: f64, me: &Me, decks: Decks, around: &Around) -> &[Other] {
+        self.watch.begin();
         self.server.get_or_insert_with(|| {
             let is_here = may_ask(&scope().location().hostname());
             let line = is_here.then(|| Line::open("live", &[]).ok()).flatten();
             line.map(|l| Side::new(l.0, now))
         });
         self.page.resize(PLACE as usize, 0);
+        self.watch.was(heard::OPENS);
         let server = self.server.as_ref().and_then(Option::as_ref);
         let answers = server.is_some_and(|s| s.answers(now));
         // One that hasn't said anything yet may still do so.
@@ -429,11 +458,12 @@ impl Live {
         let (page, name) = (&mut self.page[..], self.name);
         self.others.clear();
         if let Some(Some(s)) = &mut self.server {
-            s.go(now, me, page, name);
+            s.go(now, me, page, name, &self.watch);
             self.others.extend(s.people.others(now, decks));
+            self.watch.was(heard::PLACES);
         }
         if let Village::Here(h) = &mut self.village {
-            h.side.go(now, me, page, name);
+            h.side.go(now, me, page, name, &self.watch);
             let own = |o: &Other| Other {
                 id: o.id | OWN,
                 ..*o
@@ -441,6 +471,7 @@ impl Live {
             // Who looks through a camera isn't among them, nor is the player's own ship.
             self.others
                 .extend(h.side.people.others(now, decks).iter().map(own));
+            self.watch.was(heard::PLACES);
         }
         &self.others
     }
@@ -458,6 +489,7 @@ impl Live {
                         Village::Failed
                     }
                 };
+                self.watch.was(heard::OPENS);
             }
             Village::Here(h) => {
                 h.yields(a.dt);
@@ -475,6 +507,7 @@ impl Live {
                     return;
                 }
                 h.tell(a);
+                self.watch.was(heard::TELLS);
             }
             _ => {}
         }
@@ -489,6 +522,7 @@ impl Live {
             touch::Ask::Tables { zone } => (zone, 0),
             touch::Ask::Page { zone, page } => (zone, page + 1),
         };
+        self.watch.begin();
         let words = bytes.map_or(JsValue::UNDEFINED, Into::into);
         let said = obj(&[
             ("kind", kind.into()),
@@ -496,6 +530,7 @@ impl Live {
             ("words", words),
         ]);
         let _ = h.side.line._worker.post_message(&said);
+        self.watch.was(heard::SHAPES);
     }
 
     fn known<R>(&self, f: impl Fn(&People) -> Option<R>) -> Option<R> {
