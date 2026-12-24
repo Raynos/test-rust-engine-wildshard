@@ -25,7 +25,7 @@ use crate::tally::{Limit, Tally, Why};
 
 /// What a worker says to the fetcher, as the first thing in a list. A kind comes next.
 pub mod says {
-    /// Address, version or null, the pieces, and which of them the worker has in memory. Without
+    /// Address, null, the pieces, and which of them the worker has in memory. Without
     /// pieces the worker has the whole file already. Then perhaps a byte of the file and what begins there: the start
     /// of a piece, which came along with the front.
     pub const ADD: u32 = 0;
@@ -164,7 +164,6 @@ impl<T: Into<String>> From<T> for Ended {
 #[derive(Clone, Default)]
 struct Source {
     url: String,
-    version: Option<String>,
 }
 
 pub struct Fetcher {
@@ -408,7 +407,6 @@ impl Fetcher {
             says::ADD => {
                 self.sources.borrow_mut()[kind] = Source {
                     url: said.get(2).as_string().unwrap_or_default(),
-                    version: said.get(3).as_string(),
                 };
                 let pieces = pieces_in(&said.get(4).unchecked_into());
                 if !pieces.is_empty() {
@@ -920,7 +918,7 @@ impl Fetcher {
         mut cutter: Cutter,
     ) -> Result<(), Ended> {
         let failed = |e: JsValue| watch.why().unwrap_or_else(|| message(&e));
-        let Source { url, version } = self.sources.borrow()[fetch.zone].clone();
+        let Source { url } = self.sources.borrow()[fetch.zone].clone();
         let to = fetch.bytes.end - 1;
         // What the front brought along of it isn't asked for again.
         if let Entry::Occupied(e) = self.ahead.borrow_mut().entry(fetch.zone)
@@ -929,10 +927,10 @@ impl Fetcher {
             cutter.add(&e.remove().1, |_, _| {});
         }
         let from = cutter.at();
+        // Not "only if the file is still the same one" (If-Range): GitHub Pages keeps each file on several servers, each
+        // with a time and a mark (ETag) of its own, and which one answers changes every ten minutes. Then it would send
+        // the whole file. That it is the same one, its size below and the checksum of each piece tell.
         let headers = obj(&[("Range", format!("bytes={from}-{to}").into())]);
-        if let Some(v) = &version {
-            set(&headers, "If-Range", &v.as_str().into());
-        }
         // The browser's cache would keep it a second time.
         let ask = obj(&[("headers", headers.into()), ("cache", "no-store".into())]);
         set(&ask, "signal", &watch.signal());

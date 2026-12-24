@@ -13,10 +13,9 @@ pub fn group_name(code: &str) -> String {
     }
 }
 
-/// What to ask for to go on in the middle of the same version of a file, from the headers its
-/// first part came with. A weak tag doesn't promise the same bytes.
-pub fn version(tag: Option<String>, changed: Option<String>) -> Option<String> {
-    tag.filter(|t| !t.starts_with("W/")).or(changed)
+/// Whether the server has another file than before, from the length of the whole one then and now.
+pub fn is_another(before: Option<u64>, now: Option<u64>) -> bool {
+    before.zip(now).is_some_and(|(before, now)| before != now)
 }
 
 /// Where the part begins that an answer brings, and how long the whole file is if the server knows:
@@ -358,11 +357,10 @@ mod tests {
     }
 
     #[test]
-    fn only_a_sure_version_lets_a_file_go_on() {
-        let s = |t: &str| Some(t.to_string());
-        assert_eq!(version(s("\"a1\""), s("Tue")), s("\"a1\""));
-        assert_eq!(version(s("W/\"a1\""), s("Tue")), s("Tue"));
-        assert_eq!(version(s("W/\"a1\""), None), None);
+    fn a_file_of_another_length_is_another_file() {
+        assert!(is_another(Some(7), Some(8)));
+        assert!(!is_another(Some(7), Some(7)));
+        assert!(!is_another(Some(7), None) && !is_another(None, Some(7)));
     }
 
     #[test]
