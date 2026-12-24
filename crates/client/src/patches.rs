@@ -4,9 +4,13 @@
 use std::ops::RangeInclusive;
 
 use format::field::{FieldRow, TILE};
-use gpu::rows::NONE;
+use gpu::rows::{FIELD_BLOCK, FIELD_BLOCK_WORDS, NONE};
 
-use crate::maps::{self, STEP};
+use crate::maps::{self, CutMap};
+
+/// Samples from the start of one block to the start of the next.
+const STEP: [u32; 2] = [FIELD_BLOCK[0] - 1, FIELD_BLOCK[1] - 1];
+const BLOCK_BYTES: u32 = FIELD_BLOCK_WORDS * 4;
 
 /// Metres beyond the plants' reach within which blocks are loaded: eight tenths of a second at
 /// 100 m/s.
@@ -23,6 +27,23 @@ pub const COMES: u32 = NONE - 1;
 /// Whether plants may be drawn from it.
 pub fn is_here(block: u32) -> bool {
     block < COMES
+}
+
+/// Hands over some blocks of a map, which come in order, and says how many bytes that will be. `None` if it
+/// has no such block. (`maps.rs` stays as it is, because `world.kinds` goes by its fingerprint.)
+pub fn some_of(map: &CutMap, which: &[u32]) -> Option<(u32, impl FnOnce(&mut dyn FnMut(&[u8])))> {
+    let all = map.bytes() / BLOCK_BYTES;
+    let good = which.is_sorted_by(|a, b| a < b) && which.last().is_none_or(|&n| n < all);
+    let pack = |out: &mut dyn FnMut(&[u8])| {
+        let (mut n, mut left) = (0, which.iter().peekable());
+        map.pack(&mut |block| {
+            if left.next_if_eq(&&n).is_some() {
+                out(block);
+            }
+            n += 1;
+        });
+    };
+    good.then_some((which.len() as u32 * BLOCK_BYTES, pack))
 }
 
 /// Metres from a place in the zone, along the ground, to where the block's samples lie.
@@ -197,6 +218,22 @@ mod tests {
             wanted.iter().for_each(|&n| blocks[n as usize] = n);
         }
         assert_eq!(loaded, blocks.iter().filter(|b| is_here(**b)).count());
+    }
+
+    #[test]
+    fn a_message_holds_just_the_blocks_asked_for() {
+        let sample = |i: u32| format::field::Sample {
+            height: i as u16,
+            ..Default::default()
+        };
+        let map = CutMap::new([130, 65], (0..130 * 65).map(sample).collect());
+        let (mut all, mut two) = (Vec::new(), Vec::new());
+        map.pack(&mut |b| all.push(b.to_vec()));
+        let (bytes, pack) = some_of(&map, &[1, 3]).unwrap();
+        pack(&mut |b| two.push(b.to_vec()));
+        assert_eq!(bytes as usize, two.iter().map(Vec::len).sum::<usize>());
+        assert!(two == [all[1].clone(), all[3].clone()]);
+        assert!(some_of(&map, &[4]).is_none() && some_of(&map, &[3, 1]).is_none());
     }
 
     #[test]

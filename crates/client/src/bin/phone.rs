@@ -1,7 +1,8 @@
 //! What a screen needs of the pools, for every kind of zone in a real world, without a graphics card:
 //!
 //! `phone <folder with world.wsworld, world.kinds and the .tables> [--pages N] [--tiles N] [--rows R]
-//! [--aspect A] [--turn SECONDS] [--mb-s N] [--behind HALVINGS] [--quick]`
+//! [--aspect A] [--turn SECONDS] [--mb-s N] [--behind HALVINGS]
+//! [--behind-most HALVINGS] [--fill SHARE] [--quick]`
 //!
 //! For each kind it takes the place nearest to the middle and the one among the heaviest neighbours, stands
 //! at the start of the zone, at a corner of four and high above, looks round, and then turns by half a circle.
@@ -158,6 +159,16 @@ mod native {
         shaders: Vec<(f64, u32, u32)>,
     }
 
+    /// What a run changes of the page's own setup.
+    #[derive(Clone, Copy)]
+    pub struct Tries {
+        /// `Config::behind`: both numbers, or only the most.
+        behind: Option<f32>,
+        behind_most: Option<f32>,
+        /// The share of the slots that may be needed at once.
+        fill: Option<f32>,
+    }
+
     pub struct Try<'w> {
         world: &'w World,
         pub brain: Brain,
@@ -171,11 +182,17 @@ mod native {
             sizes: &PoolSizes,
             [rows, aspect]: [f32; 2],
             mb_s: f64,
-            behind: Option<f32>,
+            tries: Tries,
         ) -> Result<Try<'w>, String> {
             let mut config = steering::config(sizes, world.shapes(), 1.0, (0.8, true));
-            if let Some(b) = behind {
+            if let Some(b) = tries.behind {
                 config.behind = [b; 2];
+            }
+            if let Some(b) = tries.behind_most {
+                config.behind[1] = b;
+            }
+            if let Some(f) = tries.fill {
+                config.page_limit = (config.page_slots as f32 * f) as u32;
             }
             let mut brain = Brain::new(config, world)?;
             brain.set_picture(rows, aspect);
@@ -344,8 +361,15 @@ mod native {
         let rows = num("--rows", 960.0)? as f32;
         let aspect = num("--aspect", 402.0 / 874.0)? as f32;
         let (turn, mb_s) = (num("--turn", 0.5)?, num("--mb-s", 60.0)?);
-        let behind = text("--behind").map(|_| num("--behind", 0.0)).transpose()?;
-        let behind = behind.map(|b| b as f32);
+        let given = |name: &str| -> Result<Option<f32>, String> {
+            let n = text(name).map(|_| num(name, 0.0)).transpose()?;
+            Ok(n.map(|n| n as f32))
+        };
+        let tries = Tries {
+            behind: given("--behind")?,
+            behind_most: given("--behind-most")?,
+            fill: given("--fill")?,
+        };
         let quick = args.iter().any(|a| a == "--quick");
         let world = World::read(Path::new(folder))?;
         println!(
@@ -376,7 +400,7 @@ mod native {
                 }
                 for (name, m, pitch) in places {
                     let at = WorldPos { cell, m };
-                    let mut t = Try::new(&world, &sizes, [rows, aspect], mb_s, behind)?;
+                    let mut t = Try::new(&world, &sizes, [rows, aspect], mb_s, tries)?;
                     let (mut needed, mut spare, mut tiles) = (0, 0, 0);
                     let mut settled = true;
                     let (mut px, mut groups, mut after) = (0.0f32, 0, 0.0f64);

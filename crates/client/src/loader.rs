@@ -38,6 +38,7 @@ use crate::links::{Links, Making};
 use crate::moved;
 use crate::order::Cutter;
 use crate::packed::{message_of, to_message};
+use crate::patches;
 use crate::pieces::{Ask, Pieces, pages_of, unpacked, unpacked_words};
 use crate::plan::Wrong;
 use crate::steps::{self, Steps, Watch, let_go, part_in, sleep, within};
@@ -1135,13 +1136,12 @@ impl Loader {
             // It lies in the front, so it is always here.
             let map = zone.map(what);
             let bytes = map.and_then(|m| {
-                let some = ask.get(7).dyn_into::<Uint32Array>();
-                let which = some.map_or_else(|_| (0..m.blocks()).collect(), |w| w.to_vec());
-                if which.iter().any(|&n| n >= m.blocks()) {
-                    return Err("no such block of a map".into());
-                }
-                let size = which.len() as u32 * gpu::rows::FIELD_BLOCK_WORDS * 4;
-                Ok(message_of(size, |out| m.pack(&which, out)))
+                let Ok(which) = ask.get(7).dyn_into::<Uint32Array>() else {
+                    return Ok(message_of(m.bytes(), |out| m.pack(out)));
+                };
+                let which = which.to_vec();
+                let some = patches::some_of(&m, &which).ok_or("no such block of a map")?;
+                Ok(message_of(some.0, some.1))
             });
             return self.send(ask, bytes);
         }
