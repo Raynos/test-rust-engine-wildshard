@@ -43,6 +43,7 @@ const GIVES_WAY: [f32; 2] = [0.5, 14.0];
 /// Whoever a lift carries down goes with it past what it passes through itself, if it is at least so many metres
 /// further down after one of these numbers of seconds. Else that is the floor where it comes to rest.
 const GOES_ON: f32 = 0.6;
+const HIGHER: f32 = 0.05;
 const GOES_ON_IN: [f64; 4] = [0.5, 1.0, 1.5, 2.0];
 
 /// Which one: its zone, where that is, and its place in the zone's list.
@@ -563,20 +564,20 @@ impl Carried {
                     sinks = way.y < 0.0;
                     let ahead = now + SEES_AHEAD as f64;
                     let rises = self.by(touch, near, on, now, ahead);
+                    let goes_on = || {
+                        let after = |s| self.by(touch, near, on, now, now + s);
+                        let lower = |b: By| b.of(*feet).y - feet.y < -GOES_ON;
+                        GOES_ON_IN.iter().any(|&s| after(s).is_some_and(lower))
+                    };
+                    let is_in_it = || {
+                        let out = touch.still().out_of(near, body, *feet + middle + way);
+                        out.length() > TOUCHES
+                    };
                     passes = sinks
                         && long <= PAUSE
-                        && if self.past {
-                            let out = touch.still().out_of(near, body, *feet + middle + way);
-                            out.length() > TOUCHES
-                        } else {
-                            let goes_on = || {
-                                let after = |s| self.by(touch, near, on, now, now + s);
-                                let lower = |b: By| b.of(*feet).y - feet.y < -GOES_ON;
-                                GOES_ON_IN.iter().any(|&s| after(s).is_some_and(lower))
-                            };
-                            self.is_in_its_way(touch, near, body, *feet + middle, way, on)
-                                && goes_on()
-                        };
+                        && (self.past && is_in_it()
+                            || self.is_in_its_way(touch, near, body, *feet + middle, way, on)
+                                && goes_on());
                     *feet = if long > PAUSE || passes {
                         *feet + way
                     } else {
@@ -634,9 +635,11 @@ impl Carried {
         if way.y > -0.7 * way.length() {
             return false;
         }
-        // A little further than it goes, as it stands that far over the floor.
-        let down = way - Vec3::Y * TOUCHES;
-        let Some(hit) = touch.still().sweep(near, body, at, down) else {
+        // From a little higher, as it may touch that already, and a little further than it goes.
+        let from = at + Vec3::Y * HIGHER;
+        let down = way - Vec3::Y * (HIGHER + TOUCHES);
+        let hit = touch.still().sweep(near, body, from, down);
+        let Some(hit) = hit.filter(|h| h.normal.y > 0.0) else {
             return false;
         };
         touch.pages.carrier(on).is_some_and(|c| {
@@ -665,7 +668,9 @@ impl Carried {
             Some((p.turn.inverse() * (feet - on.at - p.pos), c.min, c.max))
         };
         if stands {
-            let under = self.under.filter(|_| touch.moves.is_some());
+            // On its way past something it still rides.
+            let under = if self.past { self.on } else { self.under };
+            let under = under.filter(|_| touch.moves.is_some());
             self.drift = Vec3::ZERO;
             if under != self.on {
                 *velocity += self.speed.with_y(0.0);

@@ -428,6 +428,8 @@ fn main() {
             // How far they shift in the first round, and from then on.
             let (mut settled, mut stays, mut drifts) = (None, None, 0.0f32);
             let mut off = None;
+            // Seconds for which it has been in something. A lift may take them past what it passes through itself.
+            let mut is_in = 0.0f32;
             let clock = std::time::Instant::now();
             let mut work = std::time::Duration::ZERO;
             while t < *period as f64 * rounds + 2.0 {
@@ -507,8 +509,15 @@ fn main() {
                         let body = stood.unwrap_or(feet);
                         let here = [world.without_head(body), world.in_things(body)];
                         world.touch.set_time(now + DT as f64 * 0.5);
-                        deep = deep.max(here[0].min(world.without_head(body)));
-                        head = head.max(here[1].min(world.in_things(body)));
+                        let now_in = [
+                            here[0].min(world.without_head(body)),
+                            here[1].min(world.in_things(body)),
+                        ];
+                        is_in = if now_in[1] > 0.05 { is_in + DT } else { 0.0 };
+                        if is_in == 0.0 || is_in > 0.6 {
+                            deep = deep.max(now_in[0]);
+                            head = head.max(now_in[1]);
+                        }
                         world.touch.set_time(now);
                     }
                 }
