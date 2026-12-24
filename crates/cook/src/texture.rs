@@ -252,6 +252,10 @@ fn blocks(texels: &[[u8; 4]]) -> impl Iterator<Item = [u8; 16]> {
     let at = |b: usize, i: usize| (b / (TILE / 4) * 4 + i / 4) * TILE + b % (TILE / 4) * 4 + i % 4;
     (0..TILE * TILE / 16).map(move |b| crate::astc::encode(&std::array::from_fn(|i| texels[at(b, i)])))
 }
+/// A whole tile as the cook writes it.
+pub fn cooked(texels: &[[u8; 4]]) -> Vec<u8> {
+    blocks(texels).flatten().collect()
+}
 /// Was this tile made from these texels?
 pub fn is_tile(texels: &[[u8; 4]], tile: &[u8]) -> bool {
     blocks(texels).flatten().eq(tile.iter().copied())
@@ -270,6 +274,11 @@ pub fn sources(pictures: &Pictures, pack: &Pack) -> Vec<crate::picture::Texels> 
         crate::picture::Texels { source, used, opacity: p.srgb }
     };
     sheets.par_iter().map(one).collect()
+}
+
+/// Which texture each of those tiles is from.
+pub fn textures_of(pictures: &Pictures, pack: &Pack) -> Vec<usize> {
+    cut(pictures, pack, &mut ShardParts::default()).iter().map(|s| s.texture).collect()
 }
 
 /// Cuts every texture into tiles and packs them.

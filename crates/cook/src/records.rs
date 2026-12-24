@@ -128,6 +128,42 @@ fn text<const N: usize>(s: &str) -> [u8; N] {
     out
 }
 
+/// What the light at a point follows from, beside its own looks.
+#[derive(Default)]
+pub struct Lamps {
+    pub lights: Vec<Light>,
+    pub live: Vec<LiveValue>,
+    /// Exposure, by space.
+    pub exposure: Vec<f32>,
+}
+/// All lamps of a zone, in the order of the file.
+pub fn lamps(j: &crate::wspack::Json) -> Lamps {
+    let signed = |v: Option<usize>| v.map_or(-1, |v| v as i32);
+    let mut lights = Vec::with_capacity(j.lights.len());
+    for l in &j.lights {
+        let (cone, pulse) = (l.cone.as_ref(), l.pulse.as_ref());
+        lights.push(Light {
+            pos: l.pos,
+            range: l.range,
+            color: l.color,
+            space: l.space as u32,
+            cone_dir: cone.map_or([0.0; 3], |c| c.dir),
+            cone_inner: cone.map_or(0.0, |c| c.inner),
+            cone_outer: cone.map_or(0.0, |c| c.outer),
+            pulse_period: pulse.map_or(0.0, |p| p.period),
+            pulse_min: pulse.map_or(1.0, |p| p.min),
+            mover: signed(l.mover),
+            live: signed(l.live),
+            ..Default::default()
+        });
+    }
+    Lamps {
+        lights,
+        live: j.live.iter().map(|l| LiveValue { name: text(&l.name), value: l.value }).collect(),
+        exposure: j.spaces.iter().map(|s| zone_row(s)[1][3]).collect(),
+    }
+}
+
 pub fn fill(
     pack: &Pack,
     pictures: &Pictures,
@@ -136,7 +172,6 @@ pub fn fill(
 ) -> Result<()> {
     let j = &pack.json;
     let opt = |v: Option<usize>| v.map_or(NONE, |v| v as u32);
-    let signed = |v: Option<usize>| v.map_or(-1, |v| v as i32);
     let shaders = group_shaders(pack, out)?;
     for s in &j.spaces {
         let r = zone_row(s);
@@ -254,24 +289,9 @@ pub fn fill(
             rot: [k[4], k[5], k[6], k[7]],
         }));
     }
-    for l in &j.lights {
-        let (cone, pulse) = (l.cone.as_ref(), l.pulse.as_ref());
-        out.lights.push(Light {
-            pos: l.pos,
-            range: l.range,
-            color: l.color,
-            space: l.space as u32,
-            cone_dir: cone.map_or([0.0; 3], |c| c.dir),
-            cone_inner: cone.map_or(0.0, |c| c.inner),
-            cone_outer: cone.map_or(0.0, |c| c.outer),
-            pulse_period: pulse.map_or(0.0, |p| p.period),
-            pulse_min: pulse.map_or(1.0, |p| p.min),
-            mover: signed(l.mover),
-            live: signed(l.live),
-            ..Default::default()
-        });
-    }
-    out.live.extend(j.live.iter().map(|l| LiveValue { name: text(&l.name), value: l.value }));
+    let lamps = lamps(j);
+    out.lights.extend(lamps.lights);
+    out.live.extend(lamps.live);
     out.spawns.extend(j.spawns.iter().map(|s| Spawn { pos: s.pos, facing: s.facing }));
     out.rides.extend(j.rides.iter().map(|r| Ride {
         name: name_hash(&r.name),
