@@ -53,6 +53,9 @@ const SHOULDER: f32 = 0.1;
 const SKIN: f32 = 0.002;
 /// Metres below the lowest solid thing where a fall ends.
 const LOST: f32 = 5.0;
+/// Seconds in one place in the air, touching nothing, after which they go on whichever way leads out, if that is no
+/// further than so many metres. And seconds after which they do anyway.
+const HANGS: [f32; 3] = [0.1, 0.3, 0.5];
 /// Seconds in the air without getting anywhere, after which it may stand: it is wedged.
 const WEDGED: f32 = 0.25;
 /// Out of a pit whose sides are all too steep it scrambles: up what is less steep than this,
@@ -151,6 +154,17 @@ pub(crate) fn body() -> Body {
 }
 fn middle(feet: Vec3) -> Vec3 {
     feet + Vec3::Y * (TALL * 0.5)
+}
+
+/// Whether a body is free at `to`, and comes there from `from` without going through anything from the side on which
+/// somebody can be: not with its middle, nor with its head or its feet.
+fn leads_out(touch: Here, near: &[Near], from: Vec3, to: Vec3) -> bool {
+    let (body, thin) = (body(), Body::ball(0.05));
+    touch.out_of(near, &body, to) == Vec3::ZERO
+        && [-1.0, 0.0, 1.0].iter().all(|high| {
+            let at = from + body.half * *high;
+            touch.sweep(near, &thin, at, to - from).is_none()
+        })
 }
 
 /// The next bit of a way up a step that Rapier's own step-up refuses, if there is one. Rapier's goes
@@ -862,13 +876,25 @@ impl Walker {
         // controller impact. Stop a correction from pushing us through
         // a thin wall if the previous position was already clear.
         let out = touch.out_of(near, &body(), middle(self.feet));
+        // Whoever falls through rock that is open from above meets its underside from behind, where nothing stops
+        // them. Put back again and again they would hang there for ever.
+        let [soon, near_by, late] = HANGS;
+        let falls_through = face.is_none()
+            && velocity.y <= 0.0
+            && movement.touched.is_none()
+            && (self.wedged > late || self.wedged > soon && out.length() < near_by)
+            && leads_out(touch, near, middle(start), middle(self.feet + out));
+        let mut held = false;
         if out.length_squared() > 0.01 * 0.01
+            && !falls_through
             && touch.out_of(near, &body(), middle(start)) == Vec3::ZERO
         {
+            held = true;
             self.feet = start;
             self.ground = face;
             self.carried.under = under;
-        } else if out.length() <= RADIUS
+        } else if falls_through
+            || out.length() <= RADIUS
             || (touch.still().sweep(near, &body(), middle(self.feet), out)).is_none()
         {
             // Never out of a mover and through a wall.
@@ -891,15 +917,19 @@ impl Walker {
             if self.feet.distance(self.hangs) > 0.05 {
                 (self.wedged, self.hangs) = (0., self.feet);
             }
-            if self.ground.is_none()
-                && let Some((kind, n)) = movement.touched
-            {
-                if n.y < -0.1 && velocity.y > 0. {
+            if self.ground.is_none() {
+                if let Some((_, n)) = movement.touched
+                    && n.y < -0.1
+                    && velocity.y > 0.
+                {
                     velocity.y = 0.;
                 }
-                if self.wedged > WEDGED {
+                // What holds them in the air without a touch and lets them out nowhere is ground too, or they could
+                // neither walk nor jump.
+                let hangs = held && self.wedged > HANGS[2];
+                if self.wedged > WEDGED && movement.touched.is_some() || hangs {
                     self.ground = Some(Vec3::Y);
-                    self.kind = kind;
+                    self.kind = movement.touched.map_or(self.kind, |t| t.0);
                     self.pit = Some(self.feet);
                     velocity = Vec3::ZERO;
                 }
