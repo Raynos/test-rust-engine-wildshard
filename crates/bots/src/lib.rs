@@ -9,6 +9,7 @@
 //! - `crates`: what they push about
 //! - `bot`: what one of them is up to
 //! - `ways`: the same ways worked out beforehand, for a page without a server
+//! - `known`: answers by them what bots ask for
 //! - `day`: where it goes, and what it wants to do there
 
 pub mod body;
@@ -17,6 +18,7 @@ pub mod crates;
 pub mod data;
 pub mod day;
 pub mod finder;
+pub mod known;
 pub mod paths;
 pub mod ways;
 
