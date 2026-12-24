@@ -3,8 +3,10 @@
 The aim: 6,561 zones by different people. You fly, only what is around you comes down, memory stays
 flat and nobody waits. Memory, disk and start are the same with 10, 32, 100 or 1,000 kinds.
 
-Written on 2026-12-24. *Measured* means read from the ten zone files that go online next, or from a
-world file that exists. *Worked out* means calculated from those. No engine ran for this page.
+Written on 2026-12-24. *Measured* means read from the ten zone files that are online since release 37, or
+from a world file that exists. *Worked out* means calculated from those. No engine ran for this page. The
+line numbers were put right the same day: at first models counted as needed at any distance, and tables at
+their unpacked size.
 
 ## 1. What grows with the number of kinds
 
@@ -17,7 +19,7 @@ One kind, the mean of our ten, in MB (measured):
 | Part of a kind                         | Mean | Most |
 |----------------------------------------|-----:|-----:|
 | Whole file                             | 41.5 | 78.1 |
-| Opening: front, tables, coarse look    |  5.0 |  7.5 |
+| Opening: front, tables, coarse look    |  3.9 |  5.6 |
 | Kept by the drawing worker once opened | 1.58 | 2.33 |
 
 "Different" kinds are laid out so that no two neighbours are alike. MB unless it says otherwise:
@@ -29,7 +31,7 @@ One kind, the mean of our ten, in MB (measured):
 | World file, packed (2)           | 2.42 | 2.47 | 2.63 |    4.7 |
 | List of kinds, `.kinds`          | 0.01 | 0.02 | 0.07 |   0.65 |
 | Whole files of the 5 x 5         |  415 |  770 |  945 |  1,030 |
-| Far openings on an idle line     |    0 |   67 |  300 |    300 |
+| Far openings on an idle line     |    0 |   52 |  230 |    230 |
 | First walk: carries, water, wind | 0.10 | 0.32 |  1.0 |     10 |
 | **Seconds at 50 Mbit/s**         |      |      |      |        |
 | Until the 5 x 5 is there, whole  |   66 |  123 |  151 |    165 |
@@ -54,8 +56,8 @@ What is wrong today, the worst first:
    holds six whole kinds.
 3. **Walk texts are for the whole world.** The first step on foot loads carries, water and wind of all
    kinds: 10 MB packed at 1,000.
-4. **Without a fitting `.kinds` the page opens every kind at the start:** 160 MB at 32 kinds, 500 MB at
-   100. `prepare.ts` only prints a line when the list is missing. It has to stop there.
+4. **Without a fitting `.kinds` the page opens every kind at the start:** 125 MB at 32 kinds, 390 MB at
+   100. `prepare.ts` only prints a line when the list is missing. The change that stops it is ready.
 5. **The world file and the list of kinds** grow slowly. That is harmless at 100, and 0.45 s more at
    1,000.
 6. **The first loader's lists of pieces** stay for every kind that was ever open. Size not measured.
@@ -69,30 +71,24 @@ with 9, 32 and 100 kinds. The whole browser held 3,899, 5,019 and 5,430 MB.
 ## 2. The number that decides it
 
 **With a different kind in every cell, 50 Mbit/s carries the hoverboard only just, and not the
-flight.** Each 562.5 m a new row of five kinds comes into the 5 x 5. All worked out:
+flight.** Each 562.5 m a new row of five kinds comes into the 5 x 5. With today's openings, worked out:
 
 | Mbit/s needed for                  | Mean kinds | Heaviest kind x 5 |
 |------------------------------------|-----------:|------------------:|
-| Board off the road, 20 m/s         |         24 |                45 |
-| **Board on the road, 40 m/s**      |     **48** |            **90** |
-| Flight 333 m up, 100 m/s           |         90 |               179 |
-| Flight 1,000 m up, 300 m/s         |        178 |               282 |
-| Flight 3,000 m up, 900 m/s         |        380 |               694 |
-| Flight 6,667 m up, 2,000 m/s (top) |        776 |             1,472 |
+| Board off the road, 20 m/s         |         20 |                42 |
+| **Board on the road, 40 m/s**      |     **40** |            **83** |
+| Flight 333 m up, 100 m/s           |         70 |               159 |
+| Flight 1,000 m up, 300 m/s         |        108 |               162 |
+| Flight 6,667 m up, 2,000 m/s (top) |        612 |               922 |
 
-- This already counts only what the eye needs on the way past: a shape comes when its coarser form
-  would be more than 1.7 pixels wrong. At 1 pixel the board needs 59 Mbit/s with mean kinds.
-- Whole files, as today, need 118 Mbit/s for the board. 50 Mbit/s carries them at 17 m/s.
-- Not a full replay: the order of arrival, lost time between requests and the way back are missing.
-  The share of texture tiles is a guess: all of them below 300 m, 30% above.
+- This counts only what the eye needs on the way past, at the streamer's own limit: a shape comes when
+  its coarser form would be more than 1.7 pixels wrong. Whole files, as today, need 118 Mbit/s for the
+  board; 50 Mbit/s carries them at 17 m/s.
+- Counted by single groups. The page fetches pieces of up to 64 KB, and a whole piece comes when any part of it
+  is needed: standing among 25 different kinds that is about 1.6 times as much as with pieces of 4 KB.
+- It is not a replay. The order of arrival, time lost between requests, plants' maps for later and the
+  way back are missing. The share of texture tiles is a guess: all of the kind right below, fewer the
+  higher one flies.
 
-So this is what one kind may cost at 50 Mbit/s, if nobody is to wait:
-
-| Speed     | One row of five | One kind |
-|-----------|----------------:|---------:|
-| 40 m/s    |           88 MB |  17.6 MB |
-| 100 m/s   |           35 MB |   7.0 MB |
-| 300 m/s   |         11.7 MB |   2.3 MB |
-| 2,000 m/s |          1.8 MB |  0.35 MB |
-
-An opening is 5.0 MB today. Above about 140 m/s even the openings alone come too late.
+What one kind may cost at 50 Mbit/s if nobody is to wait: 17.6 MB at 40 m/s, 7.0 at 100, 2.3 at 300 and
+0.35 at 2,000 m/s. An opening alone has 3.9 MB, so above 180 m/s even openings come too late.
