@@ -112,6 +112,8 @@ struct Held {
     group: Group,
     /// How its points were come to, for its near part.
     ways: Option<Ways>,
+    /// By `packing::LINKED`: no other group may be read with this one in view.
+    linked: bool,
 }
 
 pub struct Today {
@@ -630,7 +632,7 @@ impl Maker {
             Some(b) => self.unpacker.near(piece, &e, &self.stored, (&b.group, b.ways.as_ref()), &mut to).map(|()| None),
             None if near => Err(Error::Bad("order")),
             None => {
-                let own = |h: &&Held| h.zone == zone && h.key & 1 == 0;
+                let own = |h: &&Held| h.zone == zone && h.key & 1 == 0 && !h.linked;
                 let above: Vec<Above> = match e.packing {
                     packing::LINKED => self.held.iter().filter(own).map(|h| Above { number: (h.key / 2) as u16, group: &h.group }).collect(),
                     _ => vec![],
@@ -654,7 +656,7 @@ impl Maker {
             }
         };
         let bytes = to.points.capacity() * size_of::<group::Point>() + to.corners.capacity() + ways.as_ref().map_or(0, Ways::bytes) + 1024;
-        self.held.push(Held { zone, key, used: self.clock, bytes, group: to, ways });
+        self.held.push(Held { zone, key, used: self.clock, bytes, group: to, ways, linked: e.packing == packing::LINKED });
         Ok(())
     }
     /// Lets go of what was used longest ago, but never of what this page needs.
@@ -683,11 +685,26 @@ impl Maker {
         self.clock += 1;
         // Linked groups are read with those that they lead into in view, so those come first.
         let linked = |m: &Member| order.packs.get(m.packs[0] as usize).is_some_and(|p| p.entry().packing == packing::LINKED);
+        let mut first = vec![];
         if own.iter().any(linked) {
-            for m in order.members.iter().filter(|m| m.flags & NOT_COPIES != 0 && !linked(m)) {
-                self.hold(zone, order, m, false, read)?;
-            }
+            first.extend(order.members.iter().filter(|m| m.flags & NOT_COPIES != 0 && !linked(m)));
         }
+        // More than they can name are none of theirs.
+        if first.len() > own.len() * (group::MAX_GROUP_SLOTS + 1) {
+            return Err(Error::Bad("order").into());
+        }
+        let good = first.into_iter().try_for_each(|m| self.hold(zone, order, m, false, read));
+        let good = good.and_then(|()| self.members(zone, order, own, read));
+        // Also after a fault: a zone full of them would fill the memory.
+        self.let_go();
+        good?;
+        let mut w = std::mem::take(&mut self.work);
+        let done = Sheet { zone, kit, order, held: &self.held }.gather(&mut w).and_then(|()| lay(&mut w, order, out));
+        self.work = w;
+        Ok(done?)
+    }
+    /// The groups of a page, and those that they turn into.
+    fn members(&mut self, zone: u32, order: &Order, own: &[Member], read: &mut Read<'_>) -> Done<()> {
         for m in own {
             self.whole(zone, order, m, read)?;
             // What it turns into. A group names them itself, so nothing is read in vain.
@@ -699,11 +716,7 @@ impl Maker {
                 self.whole(zone, order, coarser, read)?;
             }
         }
-        self.let_go();
-        let mut w = std::mem::take(&mut self.work);
-        let done = Sheet { zone, kit, order, held: &self.held }.gather(&mut w).and_then(|()| lay(&mut w, order, out));
-        self.work = w;
-        Ok(done?)
+        Ok(())
     }
     /// A group with its near part, if it has one.
     fn whole(&mut self, zone: u32, order: &Order, m: &Member, read: &mut Read<'_>) -> Done<()> {

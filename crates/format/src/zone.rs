@@ -758,7 +758,7 @@ impl<'a> ZoneFile<'a> {
             let e = list.get(i).filter(|e| e.packing != packing::LINKED).ok_or(Error::Bad("a group that leads into a linked one"))?;
             let mut g = Group::default();
             u.group(list.first + i as u32, &e, slice(self.bytes, e.offset, e.len as u64, "pack")?, None, &mut g)?;
-            above.push((p as u16, g));
+            above.push((p, g));
         }
         let above: Vec<Above> = above.iter().map(|(number, group)| Above { number: *number, group }).collect();
         u.base(number, &e, stored, &above, to).map(drop)

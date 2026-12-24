@@ -11,7 +11,7 @@ use format::coder::write::Written;
 use format::coder::picture::{self, Opener, Picture, SIDE};
 use format::coder::linked::Above;
 use format::coder::{LINKED_FILE, LINKED_HASH, LINKED_VERSION, Loss, TABLES_FILE, TABLES_HASH, Tables, VERSION, Ways, model, solid};
-use format::group::{Group, Kind, NO_CONE, NO_SOURCE, Cluster, Point, parts};
+use format::group::{Cluster, Group, Kind, NO_CONE, NO_SOURCE, Point, Slot, parts};
 use format::solid::{LAND, LEAF};
 use groups::{Rng, any};
 
@@ -541,4 +541,19 @@ fn broken_linked_packs_are_harmless() {
     }
     println!("{tried} changed packs, {refused} refused");
     assert!(tried > 9000 && refused > tried / 2);
+}
+
+#[test]
+fn a_crowd_in_one_place_takes_no_time() {
+    let t = Tables::linked();
+    let cluster = |i: u32| Cluster { first_point: i * 64, first_corner: i * 3, triangles: 1, points: 64, parts: parts::LIT, source: NO_SOURCE, cone: [0, 0, NO_CONE], ..Default::default() };
+    let many = |n: u32| Group { clusters: (0..n).map(cluster).collect(), corners: [0, 1, 2].repeat(n as usize), points: vec![Point::default(); n as usize * 64], ..Default::default() };
+    let (up, mut g) = (many(252), many(252));
+    g.slots = (0..4).map(|bank| Slot { group: 7, bank }).collect();
+    let above = [Above { number: 7, group: &up }];
+    let bytes = linked(&g, None, Some(&above));
+    let (start, mut back) = (std::time::Instant::now(), Group::default());
+    t.read_linked(&bytes, Some(&above), &mut back).unwrap();
+    assert!(back == g);
+    assert!(start.elapsed().as_secs_f32() < 0.5, "{:?}", start.elapsed());
 }

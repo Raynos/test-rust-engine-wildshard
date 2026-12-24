@@ -16,7 +16,7 @@ use crate::{MAX_CLUSTER_POINTS, MAX_CLUSTER_TRIANGLES};
 
 // First context of each kind: see `FAMILIES`.
 const AT: usize = OF_LINKED.start;
-const TRIANGLES: usize = first(AT + 0);
+const TRIANGLES: usize = first(AT);
 const PLACES: usize = first(AT + 1);
 const NORMALS: usize = first(AT + 2);
 const COLORS: usize = first(AT + 3);
@@ -227,6 +227,10 @@ impl<'u> Coarse<'u> {
         all.iter_mut().for_each(|k| k.cell = to.cell(k.at));
         let hashes: Vec<u32> = all.iter().map(|k| Self::hash(k.cell) & (size as u32 - 1)).collect();
         hashes.iter().for_each(|h| to.begin[*h as usize + 1] += 1);
+        // Each look goes through a whole bucket. A made-up file could have all its points in one and take a second to read.
+        if to.begin.iter().any(|n| *n > CROWD) {
+            return Self::default();
+        }
         (0..size).for_each(|i| to.begin[i + 1] += to.begin[i]);
         let mut next = to.begin.clone();
         to.points = all.clone();
@@ -317,6 +321,8 @@ impl<'u> Coarse<'u> {
 }
 /// How many times their usual distance the cells of the coarser form's places are wide.
 const WIDE: f64 = 2.5;
+/// With more points than this in one bucket the coarser form isn't looked at.
+const CROWD: u32 = 1024;
 
 /// `above` has to have every group that a slot names, or be None: then none is looked at.
 pub(super) fn group<C: Coder>(c: &mut C, s: Option<&Group>, above: Option<&[Above]>, to: &mut Group) -> Result<Vec<Way>> {
