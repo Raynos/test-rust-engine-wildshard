@@ -1,5 +1,5 @@
-//! A canvas for writing, as far as the engine writes: one line of text in the system's font, its edge and
-//! its filling. CoreText draws it.
+//! A canvas for writing, as far as the engine writes: one line of text in the system's font, or a shape of
+//! straight lines, its edge and its filling. CoreText and CoreGraphics draw it.
 
 use std::cell::RefCell;
 
@@ -18,6 +18,8 @@ struct State {
     edge: f64,
     /// Red, green and blue, of the line and of the filling.
     colours: [[f64; 3]; 2],
+    /// The corners of a shape.
+    path: Vec<[f64; 2]>,
     /// Rows from the top down. The colours are multiplied by the last of the four.
     pixels: Vec<u8>,
 }
@@ -30,6 +32,7 @@ impl Paper {
                 letters: 10.0,
                 edge: 1.0,
                 colours: [[0.0; 3]; 2],
+                path: Vec::new(),
                 pixels: vec![0; width as usize * height as usize * 4],
             }),
         }
@@ -38,11 +41,16 @@ impl Paper {
 
 sort!(OffscreenCanvasRenderingContext2d: Object, |v| v.as_host::<Paper>().is_some());
 
-/// `#fff`
+/// `#fff` or `#ffffff`
 fn colour(s: &str) -> Option<[f64; 3]> {
-    let mut all = s.strip_prefix('#')?.chars().map(|c| c.to_digit(16));
-    let mut one = || Some(f64::from(all.next()??) / 15.0);
-    Some([one()?, one()?, one()?])
+    let s = s.strip_prefix('#')?;
+    let (n, most) = match s.len() {
+        3 => (1, 15.0),
+        6 => (2, 255.0),
+        _ => return None,
+    };
+    let one = |i| Some(f64::from(u8::from_str_radix(s.get(i * n..(i + 1) * n)?, 16).ok()?) / most);
+    Some([one(0)?, one(1)?, one(2)?])
 }
 /// The size in `600 42px system-ui`.
 fn pixels(font: &str) -> Option<f64> {
@@ -101,6 +109,28 @@ impl OffscreenCanvasRenderingContext2d {
         let colour = s.colours[usize::from(!is_edge)];
         draw::write(&mut s.pixels, paper.size, text, s.letters, at, line, colour)
     }
+    pub fn begin_path(&self) {
+        self.set(|s| s.path.clear());
+    }
+    pub fn line_to(&self, x: f64, y: f64) {
+        self.set(|s| s.path.push([x, y]));
+    }
+    /// It always is.
+    pub fn close_path(&self) {}
+    pub fn stroke(&self) {
+        self.shape(true);
+    }
+    pub fn fill(&self) {
+        self.shape(false);
+    }
+    fn shape(&self, is_edge: bool) {
+        let paper = self.paper();
+        let s = &mut *paper.state.borrow_mut();
+        let line = is_edge.then_some(s.edge);
+        let colour = s.colours[usize::from(!is_edge)];
+        // As in a browser nobody hears of it: then the shape is missing.
+        let _ = draw::shape(&mut s.pixels, paper.size, &s.path, line, colour);
+    }
     /// All of it. The colours are as they were given, not multiplied.
     pub fn get_image_data(&self, _: i32, _: i32, _: i32, _: i32) -> Done<ImageData> {
         let mut all = self.paper().state.borrow().pixels.clone();
@@ -146,6 +176,9 @@ mod draw {
         _: Option<f64>,
         _: [f64; 3],
     ) -> Done {
+        Err(NOBODY.into())
+    }
+    pub fn shape(_: &mut [u8], _: [u32; 2], _: &[[f64; 2]], _: Option<f64>, _: [f64; 3]) -> Done {
         Err(NOBODY.into())
     }
 }
@@ -213,6 +246,11 @@ mod draw {
         fn CGContextSetRGBStrokeColor(on: Ref, r: f64, g: f64, b: f64, a: f64);
         fn CGContextSetRGBFillColor(on: Ref, r: f64, g: f64, b: f64, a: f64);
         fn CGContextSetTextPosition(on: Ref, x: f64, y: f64);
+        fn CGContextBeginPath(on: Ref);
+        fn CGContextMoveToPoint(on: Ref, x: f64, y: f64);
+        fn CGContextAddLineToPoint(on: Ref, x: f64, y: f64);
+        fn CGContextClosePath(on: Ref);
+        fn CGContextDrawPath(on: Ref, mode: i32);
         fn CGContextFlush(on: Ref);
     }
     const UTF8: u32 = 0x0800_0100;
@@ -223,6 +261,8 @@ mod draw {
     const FILL: i32 = 0;
     const STROKE: i32 = 1;
     const ROUND: i32 = 1;
+    /// `kCGPathFill` and `kCGPathStroke`
+    const PATH: [i32; 2] = [0, 2];
 
     /// Something of the system's that we have made, and give back.
     struct Own(NonNull<c_void>);
@@ -276,17 +316,14 @@ mod draw {
         Ok(long(&line(text, letters)?))
     }
 
-    /// Writes one line round `at`, whose y goes down. With `edge` only the edge, that wide.
-    pub fn write(
+    /// Lets `f` draw on the pixels, in this colour and with an edge that wide. The y there goes up.
+    fn on(
         pixels: &mut [u8],
         [wide, high]: [u32; 2],
-        text: &str,
-        letters: f64,
-        at: [f64; 2],
         edge: Option<f64>,
         [r, g, b]: [f64; 3],
+        f: impl FnOnce(Ref),
     ) -> Done {
-        let line = line(text, letters)?;
         let [w, h] = [wide, high].map(|n| n as usize);
         assert_eq!(pixels.len(), w * h * 4);
         // SAFETY: the pixels are as many as said, and nobody else has them until the canvas is given back
@@ -296,18 +333,58 @@ mod draw {
             let to = pixels.as_mut_ptr().cast();
             let on = CGBitmapContextCreate(to, w, h, 8, w * 4, space.get(), RGBA);
             let on = Own::of(on)?;
-            CGContextSetTextDrawingMode(on.get(), if edge.is_some() { STROKE } else { FILL });
             CGContextSetLineWidth(on.get(), edge.unwrap_or(0.0));
             CGContextSetLineJoin(on.get(), ROUND);
             CGContextSetRGBStrokeColor(on.get(), r, g, b, 1.0);
             CGContextSetRGBFillColor(on.get(), r, g, b, 1.0);
-            // Its y goes up.
-            let (x, y) = (at[0] - long(&line) / 2.0, f64::from(high) - at[1]);
-            CGContextSetTextPosition(on.get(), x, y);
-            CTLineDraw(line.get(), on.get());
+            f(on.get());
             CGContextFlush(on.get());
         }
         Ok(())
+    }
+
+    /// Writes one line round `at`, whose y goes down. With `edge` only the edge, that wide.
+    pub fn write(
+        pixels: &mut [u8],
+        size: [u32; 2],
+        text: &str,
+        letters: f64,
+        at: [f64; 2],
+        edge: Option<f64>,
+        colour: [f64; 3],
+    ) -> Done {
+        let line = line(text, letters)?;
+        let (x, y) = (at[0] - long(&line) / 2.0, f64::from(size[1]) - at[1]);
+        // SAFETY: a canvas and a line, both there until the end.
+        on(pixels, size, edge, colour, |on| unsafe {
+            CGContextSetTextDrawingMode(on, if edge.is_some() { STROKE } else { FILL });
+            CGContextSetTextPosition(on, x, y);
+            CTLineDraw(line.get(), on);
+        })
+    }
+
+    /// The same for a shape with these corners.
+    pub fn shape(
+        pixels: &mut [u8],
+        size: [u32; 2],
+        corners: &[[f64; 2]],
+        edge: Option<f64>,
+        colour: [f64; 3],
+    ) -> Done {
+        let Some((&first, rest)) = corners.split_first() else {
+            return Ok(());
+        };
+        let up = |y| f64::from(size[1]) - y;
+        // SAFETY: a canvas that is there until the end, and otherwise only numbers.
+        on(pixels, size, edge, colour, |on| unsafe {
+            CGContextBeginPath(on);
+            CGContextMoveToPoint(on, first[0], up(first[1]));
+            for c in rest {
+                CGContextAddLineToPoint(on, c[0], up(c[1]));
+            }
+            CGContextClosePath(on);
+            CGContextDrawPath(on, PATH[usize::from(edge.is_some())]);
+        })
     }
 }
 
@@ -320,7 +397,29 @@ mod tests {
         assert_eq!(pixels("600 42px system-ui, sans-serif"), Some(42.0));
         assert_eq!(colour("#fff"), Some([1.0; 3]));
         assert_eq!(colour("#000"), Some([0.0; 3]));
+        assert_eq!(colour("#cc0033"), colour("#c03"));
         assert_eq!(colour("white"), None);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_shape_lies_where_its_corners_are() {
+        let c: OffscreenCanvasRenderingContext2d = JsValue::host(Paper::new(64, 64)).into();
+        c.set_fill_style_str("#ff0033");
+        c.begin_path();
+        [(8.0, 4.0), (24.0, 4.0), (24.0, 14.0), (8.0, 14.0)].map(|(x, y)| c.line_to(x, y));
+        c.close_path();
+        c.fill();
+        let all = c.get_image_data(0, 0, 64, 64).unwrap().data().0;
+        let red = all.as_chunks::<4>().0.iter().enumerate();
+        let red: Vec<usize> = red
+            .filter(|p| *p.1 == [255, 0, 51, 255])
+            .map(|p| p.0)
+            .collect();
+        assert_eq!(
+            (red.len(), red[0], red[159]),
+            (160, 4 * 64 + 8, 13 * 64 + 23)
+        );
     }
 
     #[cfg(target_os = "macos")]

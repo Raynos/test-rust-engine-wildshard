@@ -33,10 +33,12 @@ const IN: [f32; 2] = [0.32, 0.17];
 const TOUCHES: f32 = 0.1;
 const HANGS: f32 = 0.8;
 /// From a ladder the floor is felt for at so many places, each a `TRY` further on, from so many metres
-/// over its head. They stand further in there, clear of the rails.
+/// over its head. They stand further in there, clear of the rails: where they can walk on for `ON` metres, if they
+/// can anywhere. Between rails that are as far apart as somebody is wide they could not.
 const LIPS: usize = 11;
 const OVER_HEAD: [f32; 2] = [0.1, 0.4];
 const IN_FROM_LADDER: [f32; 3] = [0.36, 0.5, 0.7];
+const ON: f32 = 0.1;
 /// Seconds after a jump off a ladder in which nobody takes hold again.
 const FREE: f32 = 0.35;
 /// Kept free of the edge on the way round it.
@@ -261,6 +263,19 @@ impl Climb {
     /// On a ladder or a marked wall. Those stand in the world, whatever carried them there.
     pub fn is_held(&self) -> bool {
         self.held.is_some()
+    }
+
+    /// Something that moves pushed whoever hangs there. False if they hold on and it has to go through them. Past
+    /// the end of a ladder they let go.
+    pub fn is_pushed(&mut self, from: Vec3, to: Vec3) -> bool {
+        let Some(held) = &self.held else { return true };
+        if !held.bears(from, to) {
+            return false;
+        }
+        if held.loses(from, to) {
+            (self.held, self.free) = (None, FREE);
+        }
+        true
     }
 
     /// What they climb on moved on: where its places are now, and its directions.
@@ -531,6 +546,7 @@ fn over(
     } else {
         &IN
     };
+    let mut first = None;
     'depth: for &deep in ins {
         let stands = feet + into * (lip + deep);
         let Some((y, flat)) = top(stands, above, 2.0 * TRY + UNEVEN) else {
@@ -592,8 +608,12 @@ fn over(
             && (ladder.is_none() || has_room(touch, near, body, last))
         {
             pull.long = points.windows(2).map(|p| p[0].distance(p[1])).sum();
-            return Some(pull);
+            let from = last + Vec3::Y * (body_middle(body) + SPARE);
+            if ladder != Some(true) || touch.sweep(near, body, from, into * ON).is_none() {
+                return Some(pull);
+            }
+            first.get_or_insert(pull);
         }
     }
-    None
+    first
 }

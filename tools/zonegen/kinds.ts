@@ -57,6 +57,8 @@ async function main(): Promise<void> {
     const files = Array.from({ length: kinds }, (_, k) => fileOf(k, set)), name = worldOf(kinds, set, size), layout = join(out, `${name}.json`);
     writeFileSync(layout, `${JSON.stringify({ seed: size, half: (size - 1) / 2, shards: files, cells: cellsOf(kinds, size).map((shard) => ({ shard })) })}\n`);
     console.log((await run(join(bin, 'cook'), ['world', layout, join(out, `${name}.wsworld`)])).trim());
+    // Its list of kinds. This stops at a world whose neighbours need more than the page has room for.
+    console.log((await run(tables, [join(out, `${name}.wsworld`)])).trim());
     console.log(`${name}: ${size} x ${size} cells, ${(files.reduce((s, f) => s + statSync(join(out, f)).size, 0) / 1e9).toFixed(2)} GB`);
   }
 }

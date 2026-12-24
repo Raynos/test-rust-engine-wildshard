@@ -27,6 +27,8 @@ give.
   card. In flight the sheet is hidden. The small map, the numbers and the notes
   are painted into the engine's own picture.
 - **Other people** only through a server on the same Mac (127.0.0.1:8200).
+- **Who lives here.** Without a server twenty inhabitants, as in the page, on a
+  thread of their own and without any network (`village.rs`).
 - **After a lost card** that the engine can't mend itself, a new engine begins
   where one was. So it is when the engine waits 30 s for a new card. After the
   fourth time in a minute, or in ten if it had to wait, it says so, with a report
@@ -96,6 +98,7 @@ at on a Mac yet.
 | controls, settings, credits                | test compares the words       |
 | "Finer detail is still arriving"           | The same                      |
 | Small map, big map, number of people       | The same                      |
+| Inhabitants when there is no server        | The same twenty               |
 | Why a key changed nothing, what one waits  | The same lines                |
 | for                                        |                               |
 | Black while the air carries one through    | The same, in the same time    |

@@ -9,6 +9,7 @@
 // A lamp, in the metres of its zone. `cone` holds the cosines of the inner and outer half angles;
 // an outer one of -2 means it shines all round.
 struct LampRow { pos: vec3f, range: f32, color: vec3f, live: i32, dir: vec3f, pulse_min: f32, cone: vec2f, pulse_rate: f32, spare: f32 }
+@group(0) @binding(12) var ws_sky_picture: texture_2d<f32>;   // a small picture of nothing but the sky, while there is mist
 @group(0) @binding(14) var<storage, read> ws_lamps: array<LampRow>;
 var<private> ws_lamps_here: vec3u;   // the lamps that reach this cluster, as in SeenRow
 
@@ -156,6 +157,26 @@ fn ws_fog_color(view: vec3f, z: ZoneRow) -> vec3f {
   if (z.sun_fog.w <= 0.0 || toward <= 0.0) { return z.fog.rgb; }
   return mix(z.fog.rgb, z.sun_fog.rgb, min(pow(toward, z.sun_fog.w), 1.0));
 }
+// How much mist lies on something of the zone in this cell. Only what rises above the eye can have the sky behind it,
+// so the land below stays, and it goes over into mist as a mountain does. Near by there is none. The eye is where it
+// was when the flight began: what was seen from there never goes back into mist.
+fn ws_mist(cell: vec2i, p: PixelIn) -> f32 {
+  let at = cell - ws_frame.mist_from.xy;
+  if (any(at < vec2i(0)) || any(at > vec2i(15))) { return 0.0; }
+  let i = u32(at.y * 16 + at.x);
+  let amount = f32((ws_frame.mist[i >> 4u][(i >> 2u) & 3u] >> ((i & 3u) * 8u)) & 255u) / 255.0;
+  let rel = -p.view * p.dist - ws_frame.mist_eye.xyz;
+  let away = length(rel);
+  return amount * smoothstep(-0.01, 0.02, rel.y / max(away, 1.0)) * smoothstep(150.0, 300.0, away);
+}
+// The sky behind a pixel, with its look in alpha.
+fn ws_sky_behind(at: vec2f) -> vec4f {
+  let edge = 0.5 / vec2f(textureDimensions(ws_sky_picture));
+  let sky = textureSampleLevel(ws_sky_picture, ws_linear, clamp(at * ws_frame.screen.zw, edge, 1.0 - edge), 0.0);
+  return vec4f(sky.rgb, ws_frame.blend.z);
+}
+// Evenly spread over neighbouring pixels, 0 to 1.
+fn ws_grain(at: vec2f) -> f32 { return fract(52.9829189 * fract(dot(floor(at), vec2f(0.06711056, 0.00583715)))); }
 fn ws_fog(color: vec3f, p: PixelIn, z: ZoneRow) -> vec3f {
   let depth = z.fog.w * max(0.0, p.air - z.sun_dir.w);
   let low = ws_low_fog(p.pos.y + p.view.y * p.air, p.pos.y, p.air, z.sky_zenith.w, z.sky_horizon.w);

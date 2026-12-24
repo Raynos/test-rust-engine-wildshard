@@ -439,6 +439,22 @@ impl Here<'_> {
             });
         best
     }
+    /// Whether a surface of a mover goes through a body there, whichever side of it shows.
+    fn is_in_mover(self, near: &[Near], body: &Body, at: Vec3) -> bool {
+        let Some(moves) = self.moves else {
+            return false;
+        };
+        let line = Line {
+            from: at,
+            way: Vec3::ZERO,
+            wide: body.half.abs() + Vec3::splat(body.radius),
+        };
+        let mut is_in = false;
+        self.pages.moving(moves, near, &line, &mut |_, (tri, ..)| {
+            is_in = is_in || body.is_in(at, tri, TOUCHES);
+        });
+        is_in
+    }
     /// Whether a mover may come here at any time.
     pub fn has_movers(self, near: &[Near], at: Vec3) -> bool {
         let mut has = false;
@@ -555,6 +571,25 @@ impl Carried {
         (self.speed, self.drift) = (Vec3::ZERO, Vec3::ZERO);
     }
 
+    /// It holds on to something, or a wall is in the way, and it can't be pushed on: movers go through it until it is
+    /// free.
+    pub fn is_held_back(&mut self) {
+        (self.through, self.squeezed) = (true, SQUEEZES);
+    }
+
+    /// Whether what moves pushed it into what doesn't, if only by a little: step by step that would be through a floor.
+    /// Then movers go through it.
+    pub fn is_pressed(&mut self, touch: Here, near: &[Near], body: &Body, at: Vec3) -> bool {
+        let is_pressed = self.awake
+            && !self.through
+            && !self.low
+            && touch.still().out_of(near, body, at).length() > TOUCHES;
+        if is_pressed {
+            self.is_held_back();
+        }
+        is_pressed
+    }
+
     /// Before a step: moves the body on with what carries it, and out of the way of what comes at it. `middle` is the
     /// height of its middle over `feet`. Gives how all that is fixed to the carrier has moved.
     pub fn along(
@@ -625,12 +660,22 @@ impl Carried {
         } else {
             Vec3::ZERO
         };
-        self.through = out.length() > TOUCHES;
+        // Halfway through a mover the ways out to its sides may cancel. It is still in them then, and would throw them
+        // out through a wall, or take them along.
+        self.through = out.length() > TOUCHES
+            || self.squeezed >= SQUEEZES && touch.is_in_mover(near, body, *feet + middle);
         if self.through && self.squeezed < SQUEEZES {
-            *feet = past(touch.still(), near, body, *feet + middle, out) - middle;
-            let left = touch.movers().out_of(near, body, *feet + middle);
-            self.through = left.length() > SQUEEZED;
-            self.squeezed += 1;
+            // So far in one step they may be behind a wall, where nothing is in the way any more.
+            let jumps = out.length() > body.radius
+                && (touch.still().sweep(near, body, *feet + middle, out)).is_some();
+            if jumps {
+                self.is_held_back();
+            } else {
+                *feet = past(touch.still(), near, body, *feet + middle, out) - middle;
+                let left = touch.movers().out_of(near, body, *feet + middle);
+                self.through = left.length() > SQUEEZED;
+                self.squeezed += 1;
+            }
         }
         if !self.through {
             self.squeezed = 0;

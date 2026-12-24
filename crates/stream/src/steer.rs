@@ -26,7 +26,6 @@ use crate::meta::MODEL;
 use crate::pos::{Box3, V3, WorldPos, box_dist, dot, len, scale};
 use crate::view::{EYE, WIDE, PerView, VIEWS, Views, add, add_times, axes_of, planes, sees, worst};
 use crate::wheel::NONE;
-use crate::winners::BEHIND_MOST;
 use std::cell::Cell;
 
 /// Levels of quality, eight to each halving, from 1 down to 1/64.
@@ -1040,7 +1039,7 @@ impl Brain {
         let z = &self.sizes;
         let drawn: Levels = std::array::from_fn(|k| z.drawn[0][k].max(z.drawn[1][k]));
         // The picture itself gives way only when the rest has given all it may.
-        let last = z.entries_outside.map(|o| at(&o, BEHIND_MOST));
+        let last = z.entries_outside.map(|o| at(&o, self.cfg.behind[1]));
         let entries: Levels = std::array::from_fn(|k| (z.entries[0][k] + last[0]).max(z.entries[1][k] + last[1]));
         // Judged by what is shown, not by a goal set some sweeps ago: a heavy moment may be over
         // before it has cost anything.
@@ -1056,7 +1055,7 @@ impl Brain {
         let steady = self.want_due.len() < 64;
         let real = self.fullest(6);
         let scale = if steady && said > 0.01 { (real / said).clamp(0.5, 4.0) } else { 1.0 };
-        let least = [outside(0, BEHIND_MOST), outside(1, BEHIND_MOST)];
+        let least = [outside(0, self.cfg.behind[1]), outside(1, self.cfg.behind[1])];
         let (pools, pools_least) = ((at(&z.pools[0], halvings) + least[0]) * scale, (at(&z.pools[1], halvings) + least[1]) * scale);
         let mut share = POOLS_GOAL;
         if pools > POOLS_FULL && m > MARGIN_MIN {
@@ -1125,10 +1124,15 @@ impl Brain {
                 (z.outside[which][k] * scale + seen).max(drawn[0] + z.entries_outside[0][k]).max(drawn[1] + z.entries_outside[1][k])
             });
             let now = at(&rest, behind);
-            // While a pool is full, `steer` lets go of more. Asking for it back here would go on for ever.
-            if now > POOLS_FULL || now < ROOMY && behind > 0.0 && real <= POOLS_FULL {
-                behind = fit(&rest, POOLS_GOAL.min(RAISE_TO)).min(BEHIND_MOST);
+            // While a pool is full, `steer` lets go of more. Asking for it back here would go on for ever, also where
+            // nothing behind the camera has anything left to give.
+            let fits = fit(&rest, POOLS_GOAL.min(RAISE_TO)).min(self.cfg.behind[1]);
+            if now > POOLS_FULL {
+                behind = behind.max(fits);
+            } else if now < ROOMY && behind > 0.0 && real <= POOLS_FULL {
+                behind = fits;
             }
+            behind = behind.max(self.cfg.behind[0]);
         }
         // Such a goal would only throw out what comes next, and with that room load it again, for ever.
         if new > halvings && self.holds() {
@@ -1408,9 +1412,9 @@ impl Brain {
         ];
         let pools = self.fullest(6);
         let (q, m) = (self.aims, self.stats.margin);
-        if pools > 0.98 && self.winners.by_view && self.winners.behind < BEHIND_MOST {
+        if pools > 0.98 && self.winners.by_view && self.winners.behind < self.cfg.behind[1] {
             if self.now - self.sizes.changed_at > 0.1 {
-                self.set_behind((self.winners.behind + 0.25).min(BEHIND_MOST));
+                self.set_behind((self.winners.behind + 0.25).min(self.cfg.behind[1]));
             }
         } else if pools > 0.98 && m > MARGIN_MIN && self.now - self.sizes.changed_at > 0.25 {
             self.set_goal(q, (m * 0.8).max(MARGIN_MIN));

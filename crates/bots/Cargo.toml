@@ -1,0 +1,19 @@
+[package]
+name = "bots"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+default-run = "bots"
+
+[lints]
+workspace = true
+
+[dependencies]
+bytemuck = { workspace = true }
+client = { path = "../client", default-features = false }
+format = { workspace = true }
+glam = { workspace = true }
+net = { path = "../net" }
+server = { path = "../server" }
+touch = { package = "physics", path = "../physics" }

@@ -14,8 +14,9 @@ use crate::brain::{Brain, FIXED, NO_CAP, ON, PAGE_BYTES, USED, key};
 use crate::load::LADDER_PX;
 use crate::meta::{BAND, MODEL, SKY};
 use crate::pool::State;
-use crate::pos::{Box3, PITCH, V3, box_dist, dot, len};
+use crate::pos::{Box3, PITCH, V3, WorldPos, box_dist, dot, len};
 use crate::seats::{Needing, tighter};
+use crate::skyline::Sight;
 
 /// So many pixels are the most that a slow line may cost in flight, and that a far shape may be wrong by.
 pub const SLOW_PX: f32 = 13.6;
@@ -52,6 +53,8 @@ pub(crate) struct Follow {
     first: bool,
     /// Only what the first picture lacks is asked for: see [`Brain::only_to_fly`].
     pub only: bool,
+    /// So many times as much counts what is wrong with an outline against the sky: see [`Brain::sky_counts`]. 0 as 1.
+    pub sky: f32,
     /// Pages and tiles that were asked for or wait for it: those for what is in view, and all that are
     /// due or will be soon.
     pub waiting: [u32; 2],
@@ -84,7 +87,7 @@ impl Brain {
     /// Is everything in view good enough to begin a flight?
     pub fn fit_to_fly(&self) -> bool {
         // Something must have come at all, and what it leads to must have been looked at.
-        !self.jump && self.want_due.len() < 64 && self.good_enough() && self.stands_on_something()
+        !self.jump && self.want_due.len() < 64 && self.good_enough() && self.stands_on_something() && (self.follow.sky <= 1.0 || self.skyline.known())
     }
 
     /// Is the zone here there with at least its first group? In the first frames nobody knows yet that
@@ -134,6 +137,12 @@ impl Brain {
     /// All else would take its share of the line and make the wait longer.
     pub fn only_to_fly(&mut self, only: bool) {
         self.follow.only = only;
+    }
+
+    /// How many times as much something counts that is wrong with an outline against the sky. For the wait until one can
+    /// fly, and 1 after that: the picture wants all that is as wrong as this from the start, and lets go of nothing.
+    pub fn sky_counts(&mut self, times: f32) {
+        self.follow.sky = times;
     }
 
     /// Nothing gets finer while this is so.
@@ -205,7 +214,9 @@ impl Brain {
 
     /// So many halvings a slow line may cost. The canvas may say its size after the line did.
     fn most_down(&self, first: bool) -> f32 {
-        if first { (self.fly_px() / self.cfg.limit_px).log2().min(MOST) } else { MOST }
+        // What counts more against the sky has to be wanted at all.
+        let finest = self.fly_px() / self.follow.sky.max(1.0);
+        if first { (finest / self.cfg.limit_px).log2().clamp(0.0, MOST) } else { MOST }
     }
 
     /// A little coarser or finer, by how long the line has to go on for what waits.
@@ -236,6 +247,13 @@ impl Brain {
     }
 }
 
+impl Follow {
+    /// The next round of [`Brain::judge`] begins with the first node.
+    pub(crate) fn judge_anew(&mut self) {
+        (self.at, self.areas) = (0, [0.0; 2]);
+    }
+}
+
 /// Seconds in which the whole picture is judged once.
 const JUDGE_S: f32 = 0.5;
 
@@ -250,6 +268,16 @@ impl Brain {
         for id in self.follow.at..end {
             let n = self.nodes[id];
             if n.is(ON) && n.is(USED) {
+                // The skyline is only needed until one can fly, and as long as there is mist.
+                if (self.follow.sky > 1.0 || self.mist.is_on()) && !n.is(FIXED) {
+                    let (at, bx, content) = (self.local(n.cell), n.bx, self.places[n.cell as usize].content as usize);
+                    if !self.costs[content].is_model(n.group) {
+                        self.skyline.add(at, &bx);
+                    }
+                }
+                if self.mist.is_on() && self.skyline.known() {
+                    self.look_for_mist(id as u32);
+                }
                 let [rough, all] = if n.is(FIXED) { self.judge_zones(id as u32) } else { self.judge_group(id as u32) };
                 self.follow.areas[0] += rough;
                 self.follow.areas[1] += all;
@@ -257,6 +285,10 @@ impl Brain {
         }
         self.follow.at = end;
         if end == self.nodes.len() {
+            if self.follow.sky > 1.0 || self.mist.is_on() {
+                self.mist.done(self.skyline.known());
+                self.skyline.done();
+            }
             let [rough, all] = std::mem::take(&mut self.follow.areas);
             self.stats.rough = if all > 0.0 { rough / all } else { 0.0 };
             self.follow.at = 0;
@@ -273,6 +305,101 @@ impl Brain {
         let up = (self.cfg.fov_y * 0.5).tan();
         let away = (dot(c, c) - r * r).max(1.0e-3);
         (std::f32::consts::PI * r * r / (away * 4.0 * up * up * self.cfg.aspect)).min(1.0)
+    }
+
+    /// Far zones may wait in mist until no outline of theirs that has the sky behind it is wrong by more than `share` of
+    /// the picture's height: see `mist.rs`. 0: none does. `errors`: by kind, how many metres its far shape is off.
+    pub fn mist_over(&mut self, share: f32, errors: Vec<f32>) {
+        self.mist = crate::mist::Mist::new(share, errors, self.places.len());
+        self.mist.jumped(self.cam.cell, self.cam.m);
+    }
+
+    /// From the moment the player flies, mist only lifts.
+    pub fn flies(&mut self, flies: bool) {
+        self.mist.flies(flies);
+    }
+
+    /// Where the player waited, the cell of the first byte, and for 16 x 16 cells, row by row to the south, how much
+    /// mist lies on the zone that stands there: 0 to 255. None if there is none anywhere.
+    pub fn mist(&self) -> Option<(WorldPos, [i32; 2], crate::mist::Table)> {
+        if !self.mist.is_on() {
+            return None;
+        }
+        let first = self.mist.start.map(|c| c - crate::mist::AROUND);
+        let (mut table, side) = (crate::mist::Table::default(), crate::mist::SIDE);
+        for (i, place) in self.places.iter().enumerate() {
+            let [x, z] = [0, 1].map(|k| place.origin.cell[k] - first[k]);
+            if (0..side).contains(&x) && (0..side).contains(&z) {
+                let at = (z * side + x) as usize;
+                table[at / 16][at / 4 % 4] |= u32::from(self.mist.amount(i)) << (at % 4 * 8);
+            }
+        }
+        Some((WorldPos { cell: self.mist.start, m: self.mist.eye }, first, table))
+    }
+
+    /// How a zone stands in the round, if it may have mist: not near by, and not so far off that it is part of a block.
+    fn sight(&self, cell: u32) -> Option<Sight> {
+        let place = &self.places[cell as usize];
+        if (0..2).any(|k| (place.origin.cell[k] - self.mist.start[k]).abs() > crate::mist::AROUND) {
+            return None;
+        }
+        let (at, bx) = (self.local(cell), self.in_its_cell(place.content as usize));
+        let flat = |b: &Box3| std::array::from_fn(|k| if k % 3 == 1 { 0.0 } else { b[k] });
+        let far = box_dist([at[0], 0.0, at[2]], &flat(&bx)) >= crate::mist::FROM_M;
+        Sight::of(at, &bx).filter(|_| far)
+    }
+
+    pub(crate) fn lift_mist(&mut self) {
+        if self.mist.is_on() {
+            let sights: Vec<_> = (0..self.places.len() as u32).map(|c| self.sight(c)).collect();
+            self.mist.step(self.dt, self.rows[0], &sights);
+        }
+        self.mist.here = self.cam.cell;
+    }
+
+    /// Tells the mist by how many pixels the outlines of something drawn are wrong, where the sky is behind them.
+    fn look_for_mist(&mut self, id: u32) {
+        let n = &self.nodes[id as usize];
+        let px = |reach: f32, away: f32| self.cfg.limit_px * self.whole(reach) / away.max(1.5);
+        let mut found: Vec<(u32, f32)> = Vec::new();
+        if n.is(FIXED) {
+            // Zones that show only their far shape.
+            if id < self.supers {
+                return;
+            }
+            for (_, &cell) in self.members[(id - self.supers) as usize].iter().enumerate().filter(|(bit, _)| n.kids_on >> bit & 1 == 0) {
+                let content = self.places[cell as usize].content as usize;
+                let (at, bx) = (self.local(cell), self.in_its_cell(content));
+                if !self.mist.is_clear(cell as usize) && self.skyline.is_behind(at, &bx) {
+                    let error = self.mist.errors.get(content).copied().unwrap_or(0.0);
+                    found.push((cell, px(error * self.reach, box_dist(at, &bx))));
+                }
+            }
+        } else if !self.mist.is_clear(n.cell as usize) {
+            let a = &self.pages.assets[n.asset as usize];
+            let (mut kid, count, at) = (a.kids, usize::from(a.kids_n), self.local(n.cell));
+            let model = self.costs[self.places[n.cell as usize].content as usize].is_model(n.group);
+            let nearest = if model { self.nearest(at, n.cell, n.group, false) } else { 0.0 };
+            let mut worst = 0.0f32;
+            for bit in 0..count {
+                let k = self.kid_lists.step(&mut kid, bit);
+                // What stands on it isn't drawn at all before it comes, so it has no outline.
+                if n.kids_on >> bit & 1 == 1 || !model && k.tier & MODEL != 0 {
+                    continue;
+                }
+                let bx = k.bounds();
+                let wrong = px(self.reach_of(&k, n.reach, n.cap).0, if model { nearest } else { box_dist(at, &bx) });
+                if wrong > worst && (model || self.skyline.is_behind(at, &bx)) {
+                    worst = wrong;
+                }
+            }
+            if worst > 0.0 && (!model || self.has_sky_behind(at, n.cell, n.group, &n.bx)) {
+                found.push((n.cell, worst));
+            }
+        }
+        for (cell, px) in found {
+            self.mist.wrong(cell as usize, px);
+        }
     }
 
     /// Zones that show only their record.

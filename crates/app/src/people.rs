@@ -13,9 +13,9 @@ use server::wire::{Gone, WebSocket, Wire};
 use stand::{Atomics, Float64Array, Int32Array, JsCast, JsValue, Reflect, Uint8Array, now_ms};
 
 const CAME: u32 = 0;
-const SAID: u32 = 1;
+pub const SAID: u32 = 1;
 const STOP: u32 = 2;
-const CALLED: u32 = 3;
+pub const CALLED: u32 = 3;
 const NOBODY: u32 = 6;
 const WHY: u32 = 7;
 /// What the server says at the end if it can't take this program, what the engine calls that, and after how many
@@ -48,7 +48,8 @@ pub fn use_port(port: u16) {
     });
 }
 
-struct Line {
+/// The memory that the engine and this side share.
+pub struct Line {
     counters: Int32Array,
     times: Float64Array,
     lengths: Int32Array,
@@ -57,19 +58,19 @@ struct Line {
     /// The message with one's own name, its length in front.
     name: Uint8Array,
     /// Bytes for one message.
-    place: u32,
+    pub place: u32,
     /// Bytes for one own state, with its length in front.
     say: u32,
     ask: u8,
     tick: f64,
-    hello: Vec<u8>,
+    pub hello: Vec<u8>,
     seed: Cell<u32>,
     /// The server's number for why it ended the last line, or 0.
     ended: Cell<u16>,
 }
 
 impl Line {
-    fn of(shared: &JsValue) -> Line {
+    pub fn of(shared: &JsValue) -> Line {
         let get = |name: &str| Reflect::get(shared, &name.into()).unwrap_or_default();
         let number = |name| get(name).as_f64().unwrap_or(0.0);
         let mine: Uint8Array = get("mine").unchecked_into();
@@ -89,13 +90,13 @@ impl Line {
             ended: Cell::new(0),
         }
     }
-    fn count(&self, which: u32) -> i32 {
+    pub fn count(&self, which: u32) -> i32 {
         Atomics::load(&self.counters, which).unwrap_or(0)
     }
-    fn set(&self, which: u32, to: i32) {
+    pub fn set(&self, which: u32, to: i32) {
         let _ = Atomics::store(&self.counters, which, to);
     }
-    fn is_over(&self) -> bool {
+    pub fn is_over(&self) -> bool {
         self.count(STOP) != 0
     }
     /// From 0 to 1. Nobody asks in step with the server, or each would wait equally long there.
@@ -161,9 +162,7 @@ impl Line {
                 asks_at = now + pause + self.chance() * self.tick;
                 asked += 1;
                 if wire.is_free()? {
-                    let mut ask = [self.ask; 9];
-                    ask[1..].copy_from_slice(&stand::unix_ms().to_le_bytes());
-                    send(&mut wire, &ask)?;
+                    send(&mut wire, &self.what_time())?;
                 }
             }
             if now >= says_at {
@@ -172,8 +171,7 @@ impl Line {
                 let names = self.count(CALLED);
                 if names != called && wire.is_free()? {
                     called = names;
-                    let len = u32::from(self.name.get_index(0)).min(self.name.length() - 1);
-                    send(&mut wire, &self.name.subarray(1, 1 + len).to_vec())?;
+                    send(&mut wire, &self.own_name())?;
                 }
                 let n = self.count(SAID);
                 // What doesn't get away now is old when it does.
@@ -191,7 +189,7 @@ impl Line {
     }
 
     /// A message has come.
-    fn put(&self, said: &[u8]) {
+    pub fn put(&self, said: &[u8]) {
         let n = self.count(CAME);
         let place = n as u32 % self.times.length();
         let (at, len) = (place * self.place, said.len() as u32);
@@ -201,8 +199,19 @@ impl Line {
         let _ = Atomics::store(&self.counters, CAME, n.wrapping_add(1));
     }
 
+    /// The message that asks for the other side's time.
+    pub fn what_time(&self) -> [u8; 9] {
+        let mut ask = [self.ask; 9];
+        ask[1..].copy_from_slice(&stand::unix_ms().to_le_bytes());
+        ask
+    }
+    /// The message with one's own name.
+    pub fn own_name(&self) -> Vec<u8> {
+        let len = u32::from(self.name.get_index(0)).min(self.name.length() - 1);
+        self.name.subarray(1, 1 + len).to_vec()
+    }
     /// The player's own state with this number.
-    fn own(&self, n: i32) -> Vec<u8> {
+    pub fn own(&self, n: i32) -> Vec<u8> {
         let from = n as u32 % (self.mine.length() / self.say) * self.say + 1;
         let len = u32::from(self.mine.get_index(from - 1)).min(self.say - 1);
         self.mine.subarray(from, from + len).to_vec()

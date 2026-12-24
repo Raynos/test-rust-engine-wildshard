@@ -32,6 +32,7 @@ pub mod crowd;
 pub mod desk;
 pub mod feet;
 pub mod fit;
+pub mod fits;
 pub mod flight;
 pub mod floats;
 pub mod front;
@@ -51,6 +52,7 @@ pub mod order;
 pub mod others;
 pub mod packed;
 pub mod params;
+pub mod patches;
 pub mod people;
 pub mod pieces;
 pub mod plan;
@@ -67,6 +69,7 @@ pub mod skies;
 pub mod steeds;
 #[cfg(target_arch = "wasm32")]
 pub mod stash;
+pub mod steering;
 pub mod steps;
 #[cfg(any(target_arch = "wasm32", feature = "native"))]
 pub mod store;
@@ -114,6 +117,7 @@ mod source;
 #[cfg(any(target_arch = "wasm32", feature = "native"))]
 mod stable;
 #[cfg(target_arch = "wasm32")]
+#[cfg_attr(not(feature = "page"), allow(dead_code))]
 mod start;
 #[cfg(any(target_arch = "wasm32", feature = "native"))]
 mod winds;

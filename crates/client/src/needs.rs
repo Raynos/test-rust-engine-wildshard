@@ -2,7 +2,7 @@
 //! each kind of zone" in `docs/architecture.md`; the streamer adds them up and says who sits.
 
 use format::field::FieldRow;
-use stream::seats::{FILE, MODELS, Needs, PLANTS, RUNGS, SHADERS, TABLES, most_of};
+use stream::seats::{FILE, MODELS, Needs, PLANTS, RUNGS, SHADERS, TABLES};
 
 use crate::maps;
 use crate::zone::{Facts, SKY};
@@ -87,42 +87,8 @@ fn kept(f: &Facts) -> usize {
         + size_of_val(&f.stands[..])
 }
 
-/// Which budgets all kinds of a world together would break. Where they don't, everybody sits wherever one is, and
-/// nothing is ever missing, however much one of them takes.
-pub fn tight(all: &[Needs]) -> [[bool; 8]; RUNGS] {
-    std::array::from_fn(|rung| {
-        std::array::from_fn(|k| {
-            let sum: u64 = all.iter().map(|needs| u64::from(needs[rung][k])).sum();
-            let budget = BUDGETS[rung][k];
-            budget > 0 && sum > u64::from(most_of(budget))
-        })
-    })
-}
-
-/// Which budget a zone takes too much of, in plain words: over a ninth, so that 3 x 3 zones always sit,
-/// or over a quarter where four at a corner are enough. Only of those that are `tight`.
-pub fn too_much(needs: &Needs, tight: &[[bool; 8]; RUNGS]) -> Vec<String> {
-    let mut out = Vec::new();
-    for (rung, (needs, budgets)) in needs.iter().zip(&BUDGETS).enumerate() {
-        let part = if matches!(rung, PLANTS | SHADERS) {
-            4
-        } else {
-            9
-        };
-        for (what, (&need, &budget)) in needs.iter().zip(budgets).enumerate() {
-            if tight[rung][what] && need > budget / part {
-                out.push(format!(
-                    "{need} {}, and a zone may have {}",
-                    NAMES[rung][what],
-                    budget / part
-                ));
-            }
-        }
-    }
-    out
-}
-
-const NAMES: [[&str; 8]; RUNGS] = [
+/// What the numbers count, in plain words.
+pub const NAMES: [[&str; 8]; RUNGS] = [
     ["spaces", "", "", "", "", "", "", ""],
     [
         "materials",
@@ -153,7 +119,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_zone_as_heavy_as_nalati_is_named_for_its_maps_only_where_there_is_no_room() {
+    fn all_that_a_heavy_zone_takes_has_a_name() {
         let map = FieldRow {
             w: 501,
             h: 501,
@@ -167,14 +133,10 @@ mod tests {
         f.lamps.resize(550, bytemuck::Zeroable::zeroed());
         let needs = of(&f, 500_000);
         assert_eq!(needs[PLANTS][MAP_BLOCKS], 256);
-        // 704 blocks can be taken: two of them fit, wherever they stand, and three don't.
-        assert!(too_much(&needs, &tight(&[needs; 2])).is_empty());
-        let tight = tight(&[needs; 3]);
-        assert_eq!(
-            too_much(&needs, &tight),
-            ["256 blocks of field maps, and a zone may have 191"]
-        );
-        f.fields.truncate(5);
-        assert!(too_much(&of(&f, 500_000), &tight).is_empty());
+        for (rung, needs) in needs.iter().enumerate() {
+            for (what, &need) in needs.iter().enumerate() {
+                assert!(need == 0 || !NAMES[rung][what].is_empty(), "{rung} {what}");
+            }
+        }
     }
 }

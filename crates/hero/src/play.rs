@@ -869,7 +869,8 @@ impl Player {
         if let Some(grip) = r.grip {
             hold::hold(hero, &mut pose, &grip);
         }
-        if std::mem::take(&mut self.new) && r.begins == Begins::No {
+        // Who is first seen on a board has not stepped on it here.
+        if std::mem::take(&mut self.new) && r.begins != Begins::Now {
             (self.from, self.to) = (pose, pose);
         }
         if r.shows < 1.0 {

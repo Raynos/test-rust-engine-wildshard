@@ -950,6 +950,10 @@ impl Brain {
         // What something seen waits for counts as seen, wherever it lies.
         let called = self.winners.on && self.winners.fresh(n.called);
         let seen = called || !n.is(UNSEEN) && self.in_view_soon(middle, radius);
+        // Before a flight begins, an outline against the sky counts for more, where that makes a difference. Not
+        // for what nobody sees: that would take the line from the picture.
+        let sky = self.follow.sky;
+        let px = if sky > 1.0 && seen && shape && px * sky >= self.fly_px() && self.has_sky_behind(at, n.cell, n.group, &n.bx) { px * sky } else { px };
         // A coarser group always hurts more than the finer ones inside it, so the way down to what
         // is at one's feet comes in the right order.
         let missing = need_at <= self.now;

@@ -58,8 +58,8 @@ fn hovers_and_is_twice_as_fast_on_a_road() {
 fn a_thin_wall_stops_it_at_full_speed_from_any_side() {
     let mut list = floor(0.0);
     list.extend(block(
-        Vec3::new(30.0, 0.0, -90.0),
-        Vec3::new(30.05, 6.0, 90.0),
+        Vec3::new(30.0, 0.0, -99.0),
+        Vec3::new(30.05, 6.0, 99.0),
     ));
     let t = road(&list);
     for k in -5..=5 {
@@ -82,7 +82,7 @@ fn a_thin_wall_stops_it_at_full_speed_from_any_side() {
                 None,
                 DT,
             );
-            assert!(r.feet().x < 29.75, "{a}: at {}", r.feet());
+            assert!(r.feet().x < 29.75, "{a}, {i}: at {}", r.feet());
         }
         // The nose is out of it, too.
         go(&t, &mut r, ride(Vec3::X), 1.5);
@@ -303,4 +303,54 @@ fn does_not_creep_into_the_corner_of_a_pier() {
     }
     // The body is 0.3 thick, so its middle stays away from every side.
     assert!(worst.0 < -0.2, "{worst:?}");
+}
+
+/// Whoever goes on steering into a wall slides along it: they lose what points into it, and no more.
+#[test]
+fn slides_along_a_wall_that_it_is_steered_into() {
+    // The wall is at x = 0 and faces -x, once smooth, and once like rock: every 2 m its face turns by 11 degrees.
+    let smooth = vec![[0.0, -200.0], [0.0, 200.0]];
+    let rough: Vec<_> = (-100..=100)
+        .map(|i: i32| [0.4 * i.rem_euclid(2) as f32, i as f32 * 2.0])
+        .collect();
+    for (name, line) in [("smooth", smooth), ("rough", rough)] {
+        let mut list = Vec::new();
+        for x in [-200.0, -100.0] {
+            for z in [-200.0, 0.0] {
+                let [a, b] = [Vec3::new(x, 0.0, z), Vec3::new(x + 101.0, 0.0, z + 200.0)];
+                let [c, d] = [Vec3::new(a.x, 0.0, b.z), Vec3::new(b.x, 0.0, a.z)];
+                list.extend([[a, c, b], [a, b, d]]);
+            }
+        }
+        for w in line.windows(2) {
+            let [a, b] = [w[0], w[1]].map(|[x, z]| Vec3::new(x, -1.0, z));
+            let up = Vec3::Y * 9.0;
+            list.extend([[a, b, b + up], [a, b + up, a + up]]);
+        }
+        let t = land(&list, false);
+        for angle in [10.0f32, 20.0, 30.0, 45.0, 60.0] {
+            let (into, along) = angle.to_radians().sin_cos();
+            let way = Vec3::new(into, 0.0, along);
+            let at = Vec3::new(-4.0 * into - 1.0, HOVERS, -190.0);
+            let mut r = Rider::new(at, way * 20.0, way.x.atan2(way.z));
+            let mut least = f32::MAX;
+            for _ in 0..360 {
+                r.go(&t, &HERE, ride(way), None, DT);
+                least = least.min(r.velocity().z);
+                assert!(
+                    r.feet().x < 0.4,
+                    "{name} {angle}: through it at {}",
+                    r.feet()
+                );
+            }
+            let part = if name == "smooth" { 0.85 } else { 0.6 };
+            let keeps = 20.0 * along * part;
+            assert!(
+                least > keeps,
+                "{name} {angle}: {least} m/s of {}",
+                20.0 * along
+            );
+            assert_eq!(r.counts.freed + r.counts.rescued, 0, "{name} {angle}");
+        }
+    }
 }

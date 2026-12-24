@@ -365,6 +365,43 @@ fn main() {
                 }
             }
         }
+        // Straight up and straight back down again, wherever they came to rest up there: nobody steers at all.
+        for part in [-1.0, -0.75, -0.5, -0.35, -0.2, 0.0, 0.2, 0.35, 0.5, 0.75, 1.0] {
+            for late in [0, 12, 24] {
+                let from = m.foot + m.out * 1.3 + side * m.half * part + Vec3::Y * 0.3;
+                let mut e = One::at(world, from);
+                e.rest(world, m, 60);
+                let mut left = late;
+                for _ in 0..most {
+                    e.go(world, m, -m.out, false);
+                    left -= i32::from(e.stands() && e.w.feet().y > m.head.y - 0.4);
+                    if left < 0 {
+                        break;
+                    }
+                }
+                e.rest(world, m, 60);
+                let top = e.w.feet();
+                let (mut low, mut since, mut held) = (top.y, 0, false);
+                while since < 300 && low > m.foot.y + 0.8 {
+                    e.go(world, m, m.out, false);
+                    held |= e.w.climbing().is_some_and(|c| c.how != How::Ledge);
+                    since += 1;
+                    if e.w.feet().y < low - 0.05 {
+                        (low, since) = (e.w.feet().y, 0);
+                    }
+                }
+                // Whoever didn't get up or doesn't come back to it says nothing about the way down.
+                if left < 0 && held && low > m.foot.y + 0.8 {
+                    let why = format!(
+                        "straight at {part}, {late} frames on: from {top:.2} no lower than {:.2} m over its foot, \
+                         then at {:.2}",
+                        low - m.foot.y,
+                        e.w.feet()
+                    );
+                    edges.push((false, why));
+                }
+            }
+        }
         let wrong = edges.iter().filter(|e| !e.0).count();
 
         // On by a jump from either side, if there is room to come from there.

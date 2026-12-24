@@ -40,7 +40,11 @@ fn deck(at: Vec3, wall: bool) -> String {
     if wall {
         list.extend(block(Vec3::new(-2., 0., -2.), Vec3::new(-1.7, 2., 2.)));
     }
-    let points: Vec<String> = list
+    listed(at, &list)
+}
+/// The list of a mover of that shape.
+fn listed(at: Vec3, shape: &[Tri]) -> String {
+    let points: Vec<String> = shape
         .iter()
         .flatten()
         .map(|p| format!("{} {} {}", p.x * 100.0, p.y * 100.0, p.z * 100.0))
@@ -492,6 +496,46 @@ fn a_train_pushes_whoever_stands_in_its_way() {
     let mut w = on(Vec3::new(0., 0.01, 0.));
     go(&mut t, &mut w, Wish::default(), 0.0, 9.9, |_, _| {});
     assert!(w.feet().x < -17.0 && w.feet().y.abs() < 0.1, "{w:?}");
+}
+
+#[test]
+fn whoever_stands_between_a_mover_and_a_wall_or_a_floor_stays_on_their_side() {
+    // A truck 0.8 m high that goes on through a thin wall, and a lift that comes down a little into the floor. Each
+    // has its front, or its underside, at its middle.
+    let truck = block(Vec3::new(-4., 0.05, -2.), Vec3::new(0., 0.8, 2.));
+    let lift = block(Vec3::new(-2., 0., -2.), Vec3::new(2., 0.3, 2.));
+    let wall = block(Vec3::new(0., -1., -20.), Vec3::new(0.1, 9., 20.));
+    let slab = block(Vec3::new(-20., 2.8, -20.), Vec3::new(20., 3., 20.));
+    for (shape, thing, to, back, at) in [
+        (&truck, &wall, Vec3::X * 3., -Vec3::X, Vec3::X * -0.8),
+        (
+            &lift,
+            &slab,
+            Vec3::Y * 2.85,
+            Vec3::Y,
+            Vec3::new(-0.5, 3.01, 0.),
+        ),
+    ] {
+        for speed in [1.0, 3.0, 8.0, 15.0] {
+            for more in 0..8 {
+                let keys = way(to + back * (8.0 * speed + 0.02 * more as f32), to);
+                let mut t = land(&[floor(0.0), thing.clone()].concat(), false);
+                let mut c = Carries::read(&listed(keys[0].pos.into(), shape)).expect("a list");
+                assert!(c.tie(&[mover(&keys)], &keys).is_empty());
+                t.put_carries(HERE[0].zone, c);
+                let mut w = on(at);
+                go(&mut t, &mut w, Wish::default(), 0.0, 20.0, |w, now| {
+                    let feet = w.feet();
+                    let stays = if to.y > 0.0 {
+                        feet.y > 2.9
+                    } else {
+                        feet.x < -0.2
+                    };
+                    assert!(stays, "{speed} m/s, {more}, at {now}: {w:?}");
+                });
+            }
+        }
+    }
 }
 
 #[test]

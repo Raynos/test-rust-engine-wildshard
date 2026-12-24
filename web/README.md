@@ -207,6 +207,11 @@ for at most 10 s. When the line has nothing else to do, the other kinds open too
 those comes only the coarse look, unless the whole world fits on the disk. Without a `.kinds` file that belongs to the world file and to this code, all kinds open
 at the start, and the console says so.
 
+**Who lives there.** `cargo run --release -p bots --bin ways -- --data <folder>` writes `name.ways` beside
+`name.kinds`, about 3 minutes and 260 KB for ten zones: the ways that the inhabitants of a page without a server
+walk by. It comes last, after `tables` and once the zone files and `name.winds`, `name.water` and `name.carries` are
+final: ways count for exactly one zone file. `tools/pages/prepare.ts` packs it and names the zones that have none.
+
 Up to four workers load the zones side by side, each its own. The first one also does this for all:
 
 - It fetches the pieces (`order.rs`, `fetcher.rs`). First comes what one has to see to fly: whatever
@@ -537,11 +542,19 @@ Whoever flies looks on, and nobody sees them.
   clock counts. Waves, wind and clouds always go by the page's own.
 - **On a lift** one is told of by the place on it, and each page puts them on its own. That needs the same
   zone files on both pages, and a page that has been on foot once: before that it doesn't know what carries.
+- **Without a server** the page has inhabitants of its own: 20, and 6 on a phone. `village.js` (from
+  `web/life/` and `crates/life`) is a worker that plays the server for them, by the same messages. It comes
+  once nothing else is on its way, and opens no connection. They walk on the real ground near the player and
+  glide along known ways further off, come and go only where the player doesn't see it, and have a small house
+  at their name. A phone that gets slow has fewer, down to none. When a real server answers they go, one after
+  the other. Their ways are in `world.ways` (`ways` in `crates/bots`), made for exactly one zone file each:
+  with another one nobody goes to that zone. Without that file, or if the worker fails, there is just nobody.
 - **To try it:** open the page twice, in two windows side by side. A window that is hidden draws
   nothing, so its walker stands still for the others.
 - **A lost line** stops nothing. The others go after 5 s, and the page tries again after 1 s, then more
   and more slowly, up to every 30 s. A line that says nothing for 5 s counts as lost.
-- With somebody in sight, which is about 1 km, "2 people here" stands on the small map.
+- With somebody in sight, which is about 1 km, "2 people here" stands on the small map. Whoever is
+  played by the computer doesn't count.
 
 ### `results()`, schema 1
 

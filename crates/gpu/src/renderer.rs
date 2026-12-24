@@ -83,6 +83,17 @@ struct Targets {
     glow: Vec<GlowPass>,
     glow_textures: Vec<GpuTexture>,
     cover: cover::Screen,
+    /// While there is mist: a picture of nothing but the sky.
+    sky: Option<SkyPicture>,
+}
+
+/// So many times narrower and lower than the light picture. The sky has no fine lines, and what shows is mist.
+const SKY_SMALLER: u32 = 4;
+
+struct SkyPicture {
+    pass: Object,
+    light: GpuTexture,
+    passing: Vec<GpuTexture>,
 }
 
 struct GlowPass {
@@ -370,6 +381,7 @@ impl Renderer {
             width,
             height,
         )?;
+        self.drop_sky_picture();
         let old = std::mem::replace(&mut self.targets, fresh);
         old.light.destroy();
         old.cover.destroy();
@@ -693,6 +705,7 @@ impl Renderer {
         let mut row = view.row(self.targets.width, self.targets.height);
         let [w, h] = self.picture().map(|n| n as f32);
         row.screen = [w, h, 1.0 / w, 1.0 / h];
+        row.mist_from[2] = self.make_sky_picture(view.mist.is_some()) as i32;
         let scaled = [
             w,
             h,
@@ -713,6 +726,7 @@ impl Renderer {
         let encoder = self.gpu.device.create_command_encoder();
         self.cut(&encoder, hiding);
         self.prepare_people(&encoder);
+        self.draw_sky_picture(&encoder, view, frame);
         self.draw_world(&encoder, view, frame, &mut report);
         self.draw_glow(&encoder);
         self.draw_tone(&encoder);
@@ -802,6 +816,91 @@ impl Renderer {
         pass.end();
     }
 
+    /// The shaders of the skies in view, those that are ready.
+    fn skies_now(
+        &mut self,
+        view: &View,
+        frame: u64,
+        missing: &mut u32,
+    ) -> [Option<GpuRenderPipeline>; SKIES] {
+        let mut skies = [const { None }; SKIES];
+        for ((to, &own), s) in skies.iter_mut().zip(&self.skies).zip(&view.skies) {
+            if s.share <= 0.0 {
+                break;
+            }
+            let ready = own.and_then(|h| self.pipelines.draw_with(h, frame));
+            *missing += (own.is_some() && ready.is_none()) as u32;
+            *to = Some(ready.unwrap_or(&self.engine.sky).clone());
+        }
+        skies
+    }
+
+    /// Each covers so much of those before it that in the end all have their share.
+    fn lay_skies(
+        whole: &GpuColorDict,
+        pass: &web_sys::GpuRenderPassEncoder,
+        skies: &[Option<GpuRenderPipeline>; SKIES],
+        view: &View,
+    ) {
+        let mut sum = 0.0;
+        for (i, (sky, s)) in skies.iter().zip(&view.skies).enumerate() {
+            let Some(sky) = sky else { break };
+            sum += s.share;
+            let k = (s.share / sum) as f64;
+            let new;
+            let blend = if i == 0 {
+                whole
+            } else {
+                new = GpuColorDict::new(k, k, k, k);
+                &new
+            };
+            let _ = pass.set_blend_constant_with_gpu_color_dict(blend);
+            pass.set_pipeline(sky);
+            pass.draw_with_instance_count_and_first_vertex_and_first_instance(3, 1, 0, i as u32);
+        }
+    }
+
+    /// While there is mist, whatever waits in it has the colours of the sky behind it, from a picture of its own.
+    /// Without mist that is gone. Is it there?
+    fn make_sky_picture(&mut self, wanted: bool) -> bool {
+        if !wanted {
+            self.drop_sky_picture();
+        } else if self.targets.sky.is_none() {
+            let size = [self.targets.width, self.targets.height].map(|n| n.div_ceil(SKY_SMALLER));
+            let Ok(new) = SkyPicture::new(&self.gpu, size) else { return false };
+            let Ok(seen) = new.light.create_view() else { return false };
+            self.pools.show_sky(&self.gpu, Some(seen.into()));
+            self.targets.sky = Some(new);
+        }
+        wanted
+    }
+
+    fn drop_sky_picture(&mut self) {
+        if let Some(old) = self.targets.sky.take() {
+            self.pools.show_sky(&self.gpu, None);
+            old.destroy();
+        }
+    }
+
+    fn draw_sky_picture(
+        &mut self,
+        encoder: &web_sys::GpuCommandEncoder,
+        view: &View,
+        frame: u64,
+    ) {
+        if self.targets.sky.is_none() {
+            return;
+        }
+        let skies = self.skies_now(view, frame, &mut 0);
+        let Some(sky) = &self.targets.sky else { return };
+        let Ok(pass) = encoder.begin_render_pass(sky.pass.unchecked_ref()) else {
+            return;
+        };
+        pass.set_bind_group(0, Some(&self.pools.world_plain));
+        Self::lay_skies(&self.engine.whole, &pass, &skies, view);
+        pass.end();
+    }
+
     fn draw_world(
         &mut self,
         encoder: &web_sys::GpuCommandEncoder,
@@ -816,16 +915,7 @@ impl Renderer {
         let [w, h] = self.picture().map(|n| n as f32);
         main.set_viewport(0.0, 0.0, w, h, 0.0, 1.0);
         main.set_index_buffer(&self.pools.indices, GpuIndexFormat::Uint32);
-        let mut skies = [const { None }; SKIES];
-        for ((to, &own), s) in skies.iter_mut().zip(&self.skies).zip(&view.skies) {
-            if s.share <= 0.0 {
-                break;
-            }
-            let ready = own.and_then(|h| self.pipelines.draw_with(h, frame));
-            report.baked_lists += (own.is_some() && ready.is_none()) as u32;
-            *to = Some(ready.unwrap_or(&self.engine.sky).clone());
-        }
-        // Each covers so much of those before it that in the end all have their share.
+        let skies = self.skies_now(view, frame, &mut report.baked_lists);
         let draw_skies = || {
             // After everything solid. A picture of names has numbers for colours, so nobody is in it.
             let heroes = || {
@@ -844,24 +934,7 @@ impl Renderer {
             for crowd in crowds() {
                 crowd.draw(&main, &self.pools);
             }
-            let mut sum = 0.0;
-            for (i, (sky, s)) in skies.iter().zip(&view.skies).enumerate() {
-                let Some(sky) = sky else { break };
-                sum += s.share;
-                let k = (s.share / sum) as f64;
-                let new;
-                let blend = if i == 0 {
-                    &self.engine.whole
-                } else {
-                    new = GpuColorDict::new(k, k, k, k);
-                    &new
-                };
-                let _ = main.set_blend_constant_with_gpu_color_dict(blend);
-                main.set_pipeline(sky);
-                main.draw_with_instance_count_and_first_vertex_and_first_instance(
-                    3, 1, 0, i as u32,
-                );
-            }
+            Self::lay_skies(&self.engine.whole, &main, &skies, view);
             for crowd in crowds() {
                 crowd.draw_light(&main, &self.pools);
             }
@@ -1072,6 +1145,24 @@ fn tone_bind(
     Ok(bind(gpu, &engine.tone_layout, &parts))
 }
 
+impl SkyPicture {
+    fn new(gpu: &Gpu, [width, height]: [u32; 2]) -> Result<SkyPicture, String> {
+        let usage = RENDER_ATTACHMENT | TEXTURE_BINDING;
+        let light = texture(gpu, "sky", gpu.light_format, width, height, usage)?;
+        let (pass, passing) = world_pass(gpu, &light)?;
+        Ok(SkyPicture {
+            pass,
+            light,
+            passing,
+        })
+    }
+
+    fn destroy(&self) {
+        self.light.destroy();
+        self.passing.iter().for_each(GpuTexture::destroy);
+    }
+}
+
 impl Targets {
     fn new(
         gpu: &Gpu,
@@ -1137,6 +1228,7 @@ impl Targets {
             glow,
             glow_textures,
             cover: cover.screen(gpu, &engine.asked, width, height)?,
+            sky: None,
         })
     }
 }

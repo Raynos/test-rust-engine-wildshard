@@ -61,6 +61,10 @@ pub struct Pools {
     tile_size: GpuExtent3dDict,
     pub(crate) world_layout: GpuBindGroupLayout,
     pub(crate) world: GpuBindGroup,
+    /// The same without a picture of the sky, to draw that picture with.
+    pub(crate) world_plain: GpuBindGroup,
+    /// What is in it, but for that picture.
+    world_parts: Vec<(u32, JsValue)>,
     /// Layout and buffers of each of `wgsl::cut_steps`.
     pub(crate) cut: Vec<(GpuBindGroupLayout, GpuBindGroup)>,
 }
@@ -128,6 +132,9 @@ pub(crate) fn bind(
     let d = obj(&[("layout", layout.into()), ("entries", all.into())]);
     gpu.device.create_bind_group(d.unchecked_ref())
 }
+
+/// The binding of the sky's own picture.
+const SKY_PICTURE: u32 = 12;
 
 impl Pools {
     /// The buffers that `crowd.rs` reads: the frame, the pages, what is seen, the copies, and for its light the
@@ -251,7 +258,7 @@ impl Pools {
         ]);
         let sampler = gpu.device.create_sampler_with_descriptor(d.unchecked_ref());
 
-        // Room for the solid picture and the mirror, which `ws_screen` will read. The layout
+        // Room for the sky's picture, and for the mirror, which `ws_screen` will read. The layout
         // is part of every compiled shader, so it has to hold them from the start.
         let d = obj(&[
             ("label", "no picture".into()),
@@ -288,10 +295,7 @@ impl Pools {
             ],
         );
         let whole = |b: &GpuBuffer| JsValue::from(obj(&[("buffer", b.into())]));
-        let world = bind(
-            gpu,
-            &world_layout,
-            &[
+        let mut world_parts = vec![
                 (0, whole(&frame)),
                 (1, whole(&pages)),
                 (2, whole(&near_pages)),
@@ -304,11 +308,12 @@ impl Pools {
                 (9, tiles_plain.into()),
                 (10, sampler.into()),
                 (11, tiles_srgb.into()),
-                (12, empty_picture.clone()),
-                (13, empty_picture),
+                (13, empty_picture.clone()),
                 (14, whole(&lamps)),
-            ],
-        );
+        ];
+        world_parts.push((SKY_PICTURE, empty_picture));
+        let world_plain = bind(gpu, &world_layout, &world_parts);
+        world_parts.pop();
         // What each step reads (`ro`) and writes, from binding 3 on; 0 and 1 are the frame
         // and the pages. The buffer that says how much work a step has may only be read by it.
         let rw = "storage";
@@ -425,9 +430,23 @@ impl Pools {
             tile_layout: tile_layout.unchecked_into(),
             tile_size: tile_size.unchecked_into(),
             world_layout,
-            world,
+            world: world_plain.clone(),
+            world_plain,
+            world_parts,
             cut,
         })
+    }
+
+    /// Shaders see this picture of the sky from now on, or none.
+    pub(crate) fn show_sky(&mut self, gpu: &Gpu, sky: Option<JsValue>) {
+        self.world = match sky {
+            None => self.world_plain.clone(),
+            Some(view) => {
+                let mut parts = self.world_parts.clone();
+                parts.push((SKY_PICTURE, view));
+                bind(gpu, &self.world_layout, &parts)
+            }
+        };
     }
 
     /// Bytes sent to the card so far.
