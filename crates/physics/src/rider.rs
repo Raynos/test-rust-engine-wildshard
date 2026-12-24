@@ -5,7 +5,7 @@
 //! swept. Nor does it outrun the shapes: all of the way that it needs to stop on must be here, else it brakes.
 
 use crate::body::Body;
-use crate::carry::Carried;
+use crate::carry::{Carried, On, Ride};
 use crate::pool::{Here, Near, Touch};
 use crate::walker::{Counts, EYES, STEP, TALL, Wish};
 use crate::wind::{Blown, Goes};
@@ -169,7 +169,7 @@ struct Floor {
     high: f32,
     face: Vec3,
     kind: u8,
-    on: Option<crate::carry::On>,
+    on: Option<On>,
 }
 
 fn body() -> Body {
@@ -256,6 +256,19 @@ impl Rider {
     /// See `Walker::rides_along` and `Walker::moved_by_it`.
     pub fn rides_along(&self) -> bool {
         self.carried.is_on()
+    }
+    pub fn rides_on(&self) -> Option<On> {
+        self.carried.on()
+    }
+    pub fn ride(&self) -> Ride {
+        Ride(self.carried)
+    }
+    /// The same, for somebody who already rode along in another way. Their speed counts from the carrier too.
+    pub fn with_ride(self, ride: Ride) -> Self {
+        Self {
+            carried: ride.0,
+            ..self
+        }
     }
     pub fn moved_by_it(&self) -> [f32; 2] {
         [self.carried.turned, self.carried.lifted]
@@ -513,6 +526,8 @@ impl Rider {
         let from = self.at + ahead * far + Vec3::Y * (up + ball.radius);
         let down = Vec3::Y * -(up + self.on.hovers + 1.5 + (slope * far).abs());
         let next = touch.sweep(near, &ball, from, down);
+        // Whoever stands on a lift goes down with it, though the landing stays before them.
+        let next = next.filter(|h| speed > 0.5 || floor.on.is_none() || h.on == floor.on);
         let next = next.filter(|h| h.normal.y > STANDS).map(|h| h.point.y);
         // Over water the ground ahead only counts if it comes out of it.
         let next = next.filter(|n| floor.face != Vec3::Y || *n > floor.high || floor.kind != 0);
@@ -682,6 +697,11 @@ impl Rider {
             self.stalled = 0.0;
         }
         if self.stuck > STUCK || self.stalled > STALLED && self.hops >= HOPS {
+            if self.carried.is_on() {
+                // The places it came from are far behind by now. It rides along as it is, and one may get off it.
+                (self.stuck, self.stalled, self.hops) = (0.0, 0.0, 0);
+                return;
+            }
             self.counts.freed += 1;
             self.put_back(self.trail[1].or(self.trail[0]));
         } else if self.stalled > STALLED {

@@ -45,7 +45,11 @@ pub struct On {
 }
 
 impl On {
-    /// Its place in `Carries::list`.
+    /// The kind of zone it belongs to, and where that one's middle is.
+    pub fn zone(&self) -> (u32, Vec3) {
+        (self.zone, self.at)
+    }
+    /// Its place in `Carries::list`: the same on every page that has the same files.
     pub fn number(&self) -> usize {
         self.index as usize
     }
@@ -279,13 +283,14 @@ impl Pages {
         self.moves = Some(Moves { seconds });
     }
 
+    /// Where one of a zone is at the time last set, by its `On::number`, in the zone's own metres.
+    pub fn deck(&self, zone: u32, number: usize) -> Option<Pose> {
+        let c = self.carries(zone)?.all.get(number)?;
+        Some(c.pose(self.moves?.seconds))
+    }
+
     fn carrier(&self, on: On) -> Option<&Carrier> {
-        self.carries
-            .iter()
-            .find(|c| c.0 == on.zone)?
-            .1
-            .all
-            .get(on.index as usize)
+        self.carries(on.zone)?.all.get(on.number())
     }
 
     /// Each one that may be within `wide` of a line.
@@ -436,6 +441,10 @@ pub(crate) struct Carried {
     pub lifted: f32,
 }
 
+/// How something carries somebody, for whoever steps from their feet onto the board on it, or back.
+#[derive(Clone, Copy, Debug)]
+pub struct Ride(pub(crate) Carried);
+
 /// A way from one place on a mover to where that is now.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct By(Pose, Pose);
@@ -455,6 +464,9 @@ impl By {
 impl Carried {
     pub fn is_on(&self) -> bool {
         self.on.is_some()
+    }
+    pub fn on(&self) -> Option<On> {
+        self.on
     }
 
     /// Counts its places from another point, `by` away from the old one.
@@ -507,18 +519,20 @@ impl Carried {
         let mut by = None;
         let mut rose = self.low;
         if let Some(on) = self.on {
+            // Backwards too: the clock may be put right.
             let passed = (now - was) as f32;
+            let long = passed.abs();
             let found = self.by(touch, near, on, was, now);
             let goes = found.map(|b| b.of(*feet) - *feet);
             match (found, goes) {
-                (Some(b), Some(way)) if passed >= 0.0 && way.length() < FASTEST * passed + 0.5 => {
-                    if passed > 1e-4 {
+                (Some(b), Some(way)) if way.length() < FASTEST * long + 0.5 => {
+                    if long > 1e-4 {
                         self.speed = way / passed;
                     }
                     self.turned += b.yaw();
                     self.lifted += way.y;
                     rose |= way.y > 0.0;
-                    *feet = if passed > PAUSE {
+                    *feet = if long > PAUSE {
                         *feet + way
                     } else {
                         past(touch.still(), near, body, *feet + middle, way) - middle

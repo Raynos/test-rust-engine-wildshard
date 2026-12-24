@@ -4,7 +4,7 @@
 //! goes the same way and as smoothly at any number of pictures a second.
 
 use crate::body::Body;
-use crate::carry::Carried;
+use crate::carry::{Carried, On, Ride};
 use crate::climb::{Climb, Climbing, Leads};
 use crate::glide::Glide;
 use crate::pool::{Here, Near, Touch};
@@ -297,6 +297,19 @@ impl Walker {
     /// Something that moves carries it, and its speed counts from that.
     pub fn rides_along(&self) -> bool {
         self.carried.is_on()
+    }
+    pub fn rides_on(&self) -> Option<On> {
+        self.carried.on()
+    }
+    pub fn ride(&self) -> Ride {
+        Ride(self.carried)
+    }
+    /// The same, for somebody who already rode along in another way. Their speed counts from the carrier too.
+    pub fn with_ride(self, ride: Ride) -> Self {
+        Self {
+            carried: ride.0,
+            ..self
+        }
     }
     /// Radians by which that turned it in the last `go`, and metres by which it lifted it.
     pub fn moved_by_it(&self) -> [f32; 2] {
