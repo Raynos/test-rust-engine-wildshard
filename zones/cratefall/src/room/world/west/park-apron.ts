@@ -3,6 +3,10 @@ import type { Geo } from '../../gfx/geo.ts';
 import { T } from '../../gfx/textures.ts';
 import { Raw } from '../props.ts';
 import { PARK } from './kitB.ts';
+import { travel } from '../../../travel.ts';
+
+/** The slab under the flags, as its joints show it, and the flags' mean colour. */
+export const SLAB=0x706a60,FLAGS=0xb3aa97;
 
 type Rect=[number,number,number,number];
 const road:Rect=[PARK.sx0,177.65,PARK.sx1,181.48];
@@ -39,6 +43,15 @@ export function parkFloor(g:Geo) {
     }
     for(let i=1;i<top.length-1;i++)raw.tri(top[0],top[i],top[i+1]);
     for(let i=0;i<top.length;i++){const k=(i+1)%top.length;raw.quad(top[i],edge[i],edge[k],top[k]);}
+    // The travel version closes the joints: from far away the slab below would come up through the flags, so it has their colour there.
+    if(!travel.on)return;
+    raw.mat(SLAB,layer);
+    const rim=corners.map(([x,z],i)=>i===0||i===7?[x,r[1]]:i===1||i===2?[r[0],z]:i===3||i===4?[x,r[3]]:[r[2],z])
+      .map(([x,z])=>raw.v(x,y-.018,z,0,1,0,u+cs*(x-xc)-sn*(z-zc),v+sn*(x-xc)+cs*(z-zc)));
+    const ends=[[r[0],r[1]],[r[0],r[3]],[r[2],r[3]],[r[2],r[1]]]
+      .map(([x,z])=>raw.v(x,y-.018,z,0,1,0,u+cs*(x-xc)-sn*(z-zc),v+sn*(x-xc)+cs*(z-zc)));
+    for(let i=0;i<8;i++){const k=(i+1)%8;raw.quad(edge[i],rim[i],rim[k],edge[k]);}
+    for(let i=0;i<4;i++)raw.tri(rim[i*2],ends[i],rim[i*2+1]);
   }
   const w=PARK.sx1-PARK.sx0,d=PARK.sz1-PARK.sz0,cols=Math.round(w/4.8),rows=Math.round(d/4.8);
   for(let j=0;j<rows;j++)for(let i=0;i<cols;i++){

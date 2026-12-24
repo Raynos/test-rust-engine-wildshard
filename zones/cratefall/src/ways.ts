@@ -12,14 +12,14 @@ import { ARENA, WORKINGS } from './room/world/layout.ts';
 type Inside = 'vault' | 'locks' | 'workings' | 'arena';
 /** Sides of a shaft as they lie before it is turned: north, east, south, west. The stair starts at the corner where the gate is. */
 type Side = 0 | 1 | 2 | 3;
-interface Shaft { place: Inside; name: string; x: number; z: number; top: number; bottom: number; enter: Side; exit: Side; /** Turned like the yard it stands in. */ yaw?: number; /** Half its width inside, and half that of its collar. */ half?: number; collar?: number }
+interface Shaft { place: Inside; name: string; x: number; z: number; top: number; bottom: number; enter: Side; exit: Side; /** Turned like the yard it stands in. */ yaw?: number; /** Half its width inside, and half that of its collar. */ half?: number; collar?: number; /** Metres kept clear before its gate, from the wall round the drop. */ clear?: number }
 const W = 2.8, WALL = .8, THICK = 3;
 const YAW = TITAN_YARD.yaw;
 const SHAFTS: Shaft[] = [
   { place: 'vault', name: 'TRAINING VAULT', x: 214, z: 8, top: .75, bottom: -57, enter: 0, exit: 2 },
   { place: 'locks', name: 'DROWNED LOCKS', x: 98, z: 108, top: .55, bottom: -57.6, enter: 2, exit: 0 },
-  { place: 'workings', name: 'HIGH WORKINGS', x: 148, z: 94, top: 7, bottom: WORKINGS.y, enter: 0, exit: 2 },
-  { place: 'arena', name: 'TEST HALL', x: TITAN_YARD.x, z: TITAN_YARD.z, top: .62, bottom: -124, enter: 2, exit: 0, yaw: YAW, half: 5.2, collar: 10 },
+  { place: 'workings', name: 'HIGH WORKINGS', x: 148, z: 94, top: 7, bottom: WORKINGS.y, enter: 2, exit: 2 },
+  { place: 'arena', name: 'TEST HALL', x: TITAN_YARD.x, z: TITAN_YARD.z, top: .62, bottom: -124, enter: 2, exit: 0, yaw: YAW, half: 5.2, collar: 10, clear: 0 },
 ];
 const STYLE: Record<Inside, { wall: number; layer: number; floor: number; band: number; lamp: number; rgb: [number, number, number] }> = {
   vault: { wall: 0xb2aa99, layer: T.BRICK, floor: 0x8f8676, band: 0x716e65, lamp: 0xffcd85, rgb: [1, .74, .42] },
@@ -33,9 +33,16 @@ const IRON = 0x544f43, BRONZE = 0x9c8053, N = { col: 'none' } as const;
 export function mouth(x: number, z: number, more = 0): boolean {
   return travel.on && SHAFTS.some((s) => { if (!OPEN.includes(s.place)) return false; const c = Math.cos(s.yaw ?? 0), n = Math.sin(s.yaw ?? 0), dx = x - s.x, dz = z - s.z; return Math.max(Math.abs(dx * c - dz * n), Math.abs(dx * n + dz * c)) <= (s.yaw ? 7 : 8) + more; });
 }
-/** Whether a thing of the yard's would stand over a shaft, or in front of its gate. */
+/** Whether what stands at a place, `pad` across, would touch a shaft's collar or the way to its gate. For the yard's dressing, which leaves out whole things. */
+export function onStairs(x: number, z: number, pad = 0): boolean {
+  return travel.on && SHAFTS.some((s) => {
+    if (!OPEN.includes(s.place) || s.clear === 0) return false; const t = (s.yaw ?? 0) - s.enter * Math.PI / 2, c = Math.cos(t), n = Math.sin(t), dx = x - s.x, dz = z - s.z, u = dx * c - dz * n, v = dx * n + dz * c, C = s.collar ?? 8.6;
+    return Math.max(Math.abs(u), Math.abs(v)) < C + pad || Math.abs(u + (s.half ?? 6) - W / 2) < 2.2 + pad && v < 0 && v > -C - 3.5 - pad;
+  });
+}
+/** Whether a thing of the yard's would stand over a shaft, or in front of its gate. (The arena's stairs lie in the Titan's yard, whose own gate stands before them: nothing is cleared there.) */
 export function inWay(x: number, z: number): boolean {
-  return travel.on && SHAFTS.some((s) => { if (!OPEN.includes(s.place)) return false; const t = (s.yaw ?? 0) - s.enter * Math.PI / 2, c = Math.cos(t), n = Math.sin(t), dx = x - s.x, dz = z - s.z, u = dx * c - dz * n, v = dx * n + dz * c, R = (s.half ?? 6) + .6; return Math.max(Math.abs(u), Math.abs(v)) < R || Math.abs(u + R - .6 - W / 2) < 2.2 && v < -R && v > -R - 5.5; });
+  return travel.on && SHAFTS.some((s) => { if (!OPEN.includes(s.place)) return false; const t = (s.yaw ?? 0) - s.enter * Math.PI / 2, c = Math.cos(t), n = Math.sin(t), dx = x - s.x, dz = z - s.z, u = dx * c - dz * n, v = dx * n + dz * c, R = (s.half ?? 6) + .6; return Math.max(Math.abs(u), Math.abs(v)) < R || Math.abs(u + R - .6 - W / 2) < 2.2 && v < -R && v > -R - (s.clear ?? 5.5); });
 }
 /** Whether a triangle of the land goes: all of it in a straight shaft's square, or any of it in a turned one's. */
 export function cut(...points: readonly (readonly [number, number])[]): boolean {
@@ -44,16 +51,36 @@ export function cut(...points: readonly (readonly [number, number])[]): boolean 
 }
 
 /** A slab with steps on it, going down from the origin along +x: `run` metres on, `drop` down, `wide` across. */
-function flight(g: Geo, run: number, drop: number, wide: number, color: number): void {
+function flight(g: Geo, run: number, drop: number, wide: number, color: number, layer: number = T.FREESTONE): void {
   const n = Math.max(1, Math.round(drop / .26)), points: [number, number][] = [[0, 0]];
   for (let i = 1; i <= n; i++) points.push([run * (i - 1) / n, -drop * i / n], [run * i / n, -drop * i / n]);
   points.push([run, -drop - .45], [0, -.6]);
-  g.extrude(points.filter((p, i) => !i || p[0] !== points[i - 1][0] || p[1] !== points[i - 1][1]), wide, { color, layer: T.FREESTONE, uvScale: .4, ...N });
+  g.extrude(points.filter((p, i) => !i || p[0] !== points[i - 1][0] || p[1] !== points[i - 1][1]), wide, { color, layer, uvScale: layer === T.PLATE ? .5 : .4, ...N });
 }
 function rail(g: Geo, a: [number, number, number], b: [number, number, number]): void {
   for (const h of [1.02, .55]) g.beam([a[0], a[1] + h, a[2]], [b[0], b[1] + h, b[2]], .07, .07, { color: h > 1 ? BRONZE : IRON, layer: T.METAL, ...N });
   const n = Math.max(1, Math.round(Math.hypot(b[0] - a[0], b[2] - a[2]) / 2.1));
   for (let i = 0; i <= n; i++) { const t = i / n; g.box(.09, 1.04, .09, { at: [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t + .5, a[2] + (b[2] - a[2]) * t], color: IRON, layer: T.METAL, ...N }); }
+}
+
+/**
+ * Where the land beside a straight shaft's square stands higher than its collar, a wall holds it back: nobody walks in under a hill.
+ * It follows the land's edge, `CUT` m out, from corner to corner of the land's 2 m squares; the shaft's side is the one the origin looks at.
+ */
+const CUT = 8, SQUARE = 2;
+function holdBack(game: any, c: Geo, s: Shaft, k: number, turn: number): void {
+  const cos = Math.cos(turn), sin = Math.sin(turn), over = (u: number): number => game.terrain.h(s.x + u * cos - CUT * sin, s.z - u * sin - CUT * cos) - s.top;
+  const more = k % 2 ? 0 : .55, points: { u: number; h: number }[] = []; for (let u = -CUT; u <= CUT; u += SQUARE) points.push({ u, h: over(u) });
+  points[0].u -= more; points[points.length - 1].u += more;     // (round the corner)
+  // a low edge only gets a kerb, which one steps over; a high one a wall with a cap, 30 cm above the land
+  const LOW = .4, z = -CUT - .25, top = (h: number): number => h + (h > LOW ? .3 : .03), foot = -THICK / 2;
+  for (let a = 0; a < points.length - 1;) {
+    if (Math.max(points[a].h, points[a + 1].h) < -.05) { a++; continue; }
+    let b = a + 1; while (b < points.length - 1 && Math.max(points[b].h, points[b + 1].h) >= -.05) b++;
+    const run = points.slice(a, b + 1); c.extrude([[run[0].u, foot], [run[run.length - 1].u, foot], ...run.toReversed().map((p): [number, number] => [p.u, Math.max(top(p.h), foot + .05)])], .6, { at: [0, 0, z], color: 0xb2aa99, layer: T.BRICK, uvScale: .36, ...N });
+    for (let i = 1; i < run.length; i++) if (Math.max(run[i - 1].h, run[i].h) > LOW) c.beam([run[i - 1].u, top(run[i - 1].h) + .04, z], [run[i].u, top(run[i].h) + .04, z], .78, .16, { color: 0xc3bba7, layer: T.CONCRETE, ...N });
+    a = b;
+  }
 }
 
 function shaft(game: any, s: Shaft): void {
@@ -83,6 +110,7 @@ function shaft(game: any, s: Shaft): void {
     const long = k % 2 ? 2 * IN : 2 * COLLAR;
     c.box(long, THICK, wide, { at: [0, -THICK / 2, -(IN + wide / 2)], color: 0xb4a995, layer: T.PAVER, uvScale: .34, ...N });
     c.box(long + (k % 2 ? 0 : .3), .3, .3, { at: [0, -.32, -COLLAR], color: 0x9f988c, layer: T.CONCRETE, ...N });
+    if (!s.yaw) holdBack(game, c, s, k, turn(k));
     const gate = k === s.enter, x0 = gate ? -R + W + .1 : -R - .3, w = R + .3 - x0;
     c.box(w, 1.05, .55, { at: [x0 + w / 2, .52, -R - .3], color: 0xb2aa99, layer: T.BRICK, uvScale: .36, grad: .75, ...N });
     c.box(w + .1, .16, .72, { at: [x0 + w / 2, 1.12, -R - .3], color: 0xc3bba7, layer: T.CONCRETE, ...N });
@@ -159,6 +187,6 @@ export function build(game: any): void {
   tunnel(game, 'vault', [[214, -57, 14], [214, -57, 58], [214, -70, 80], [214, -70, 86], [200, -70, 86], [200, -70, 79.6]]);
   // the vault's ascent: in the room only its shuttles and lifts go up, so two iron stairs on the west side join floor, balcony and top landing
   const g: Geo = game.chunks.named('vault_way'), X = 200, Y = -70, iron = 0x66706c;
-  g.at(X - 8.6, Y + 12.6, -15.95, Math.PI / 2, () => flight(g, 16.8, 12.6, 2, iron)); rail(g, [X - 7.5, Y, -33], [X - 7.5, Y + 12.6, -16.2]);
-  g.at(X - 5.67, Y + 16, -38.55, -Math.PI / 2, () => flight(g, 22.4, 3.4, 2, iron)); rail(g, [X - 4.72, Y + 16, -38.4], [X - 4.72, Y + 12.6, -16]);
+  g.at(X - 8.6, Y + 12.6, -15.95, Math.PI / 2, () => flight(g, 16.8, 12.6, 2, iron, T.PLATE)); rail(g, [X - 7.5, Y, -33], [X - 7.5, Y + 12.6, -16.2]);
+  g.at(X - 5.67, Y + 16, -38.55, -Math.PI / 2, () => flight(g, 22.4, 3.4, 2, iron, T.PLATE)); rail(g, [X - 4.72, Y + 16, -38.4], [X - 4.72, Y + 12.6, -16]);
 }
