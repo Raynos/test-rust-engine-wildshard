@@ -28,6 +28,6 @@ export { image, paint, pixels } from './texture.ts';
 export type { TextureOptions } from './texture.ts';
 export type { LooseOptions } from './loose.ts';
 export type { Water, WaterOptions } from './water.ts';
-export type { BlastOptions, LiftOptions, LostOptions, StreamOptions, Winds } from './winds.ts';
+export type { BlastOptions, ClimbOptions, LiftOptions, LostOptions, StreamOptions, Winds } from './winds.ts';
 export { thinLand } from './thin-land.ts';
 export type { ThinLand } from './thin-land.ts';

@@ -1,0 +1,195 @@
+//! Ladders and walls to climb: up, down, sideways, off, and over the top.
+
+mod made;
+
+use glam::Vec3;
+use made::{HERE, Tri, block, floor, land};
+use physics::{EYES, How, Touch, Walker, Winds, Wish};
+
+const DT: f32 = 1.0 / 60.0;
+
+fn go(w: &mut Walker, t: &Touch, way: Vec3, jump: bool) {
+    let wish = Wish {
+        way,
+        jump,
+        run: false,
+    };
+    w.go(t, &HERE, wish, DT);
+}
+fn on(at: Vec3) -> Walker {
+    Walker::new(at + Vec3::Y * EYES, Vec3::ZERO)
+}
+/// A tower with its front at x = 3, 8 m high, and what is marked on it.
+fn tower(marks: &str, more: Vec<Tri>) -> Touch {
+    let tower = block(Vec3::new(3.0, -1.0, -5.0), Vec3::new(12.0, 8.0, 5.0));
+    let mut t = land(&[floor(0.0), tower, more].concat(), false);
+    t.put_winds(0, Winds::read(&format!("winds 1\n{marks}\n")).unwrap());
+    t
+}
+const LADDER: &str = "ladder a 2.9 0 0 2.9 8 0 -1 0 0.4";
+const WALL: &str = "wall a 3 0 0 3 8 0 -1 0 3";
+
+/// Rungs, as many ladders have them, each a solid bar.
+fn rungs() -> Vec<Tri> {
+    (1..26)
+        .flat_map(|i| {
+            let y = i as f32 * 0.3;
+            block(Vec3::new(2.86, y, -0.35), Vec3::new(2.92, y + 0.05, 0.35))
+        })
+        .collect()
+}
+
+#[test]
+fn up_a_ladder_over_the_top_and_down_again() {
+    for more in [vec![], rungs()] {
+        let t = tower(LADDER, more);
+        let mut w = on(Vec3::ZERO);
+        let (mut secs, mut jerk, mut was) = (0.0f32, 0.0f32, [0.0f32; 2]);
+        while w.feet().x < 3.2 {
+            let before = w.eyes().y;
+            go(&mut w, &t, Vec3::X, false);
+            let rise = w.eyes().y - before;
+            jerk = jerk.max((rise - was[0]).abs());
+            was = [rise, before];
+            secs += DT;
+            assert!(secs < 5.0, "{w:?}");
+        }
+        assert!((w.feet().y - 8.0).abs() < 0.05, "{w:?}");
+        assert!(secs > 2.0, "{secs} s for 8 m");
+        assert!(jerk < 0.045, "{jerk}");
+        // Back over the edge, and down with the same key.
+        let mut held = 0;
+        for _ in 0..240 {
+            go(&mut w, &t, -Vec3::X, false);
+            if let Some(c) = w.climbing() {
+                assert_eq!(c.how, How::Ladder);
+                assert!(c.into.distance(Vec3::X) < 0.01);
+                held += 1;
+            }
+            // It never falls: nobody climbs faster than 5 m/s.
+            assert!(w.velocity().y > -7.0, "{w:?}");
+        }
+        assert!(held > 60, "{held}");
+        assert!(w.feet().y < 0.02 && w.feet().x < 2.0, "{w:?}");
+    }
+}
+
+#[test]
+fn a_ladder_holds_whoever_does_nothing_and_a_jump_leads_off() {
+    let t = tower(LADDER, rungs());
+    let mut w = on(Vec3::ZERO);
+    while w.feet().y < 4.0 {
+        go(&mut w, &t, Vec3::X, false);
+    }
+    go(&mut w, &t, Vec3::ZERO, false);
+    let at = w.feet();
+    for _ in 0..120 {
+        go(&mut w, &t, Vec3::ZERO, false);
+    }
+    assert!((w.feet().y - at.y).abs() < 0.03, "{at} {w:?}");
+    // Sideways nothing happens on a ladder.
+    for _ in 0..60 {
+        go(&mut w, &t, Vec3::Z, false);
+    }
+    assert!((w.feet().z - at.z).abs() < 0.03, "{at} {w:?}");
+    go(&mut w, &t, Vec3::ZERO, true);
+    assert!(w.climbing().is_none() && w.velocity().x < -2.0, "{w:?}");
+    for _ in 0..120 {
+        go(&mut w, &t, Vec3::ZERO, false);
+        assert!(w.climbing().is_none());
+    }
+    assert!(w.feet().y < 0.02 && w.feet().x < 2.0, "{w:?}");
+}
+
+#[test]
+fn whoever_walks_past_a_ladder_or_off_beside_it_does_not_take_it() {
+    let t = tower(LADDER, vec![]);
+    for way in [
+        Vec3::Z,
+        Vec3::new(0.6, 0.0, 0.8),
+        Vec3::new(-0.3, 0.0, 0.95),
+    ] {
+        let mut w = on(Vec3::new(2.5, 0.0, -3.0));
+        for _ in 0..90 {
+            go(&mut w, &t, way, false);
+            assert!(w.climbing().is_none(), "{way}: {w:?}");
+        }
+    }
+    // Over the edge 2 m beside it one falls, and with a jump one gets over it.
+    let mut w = on(Vec3::new(5.0, 8.0, 2.0));
+    for _ in 0..180 {
+        go(&mut w, &t, -Vec3::X, false);
+        assert!(w.climbing().is_none(), "{w:?}");
+    }
+    let mut w = on(Vec3::new(5.0, 8.0, 0.0));
+    for i in 0..180 {
+        go(&mut w, &t, -Vec3::X, i == 20);
+        assert!(w.climbing().is_none(), "{w:?}");
+    }
+    assert!(w.feet().y < 0.02, "{w:?}");
+}
+
+#[test]
+fn a_wall_is_climbed_sideways_too_as_far_as_it_is_marked() {
+    let t = tower(WALL, vec![]);
+    let mut w = on(Vec3::new(0.0, 0.0, 1.0));
+    while w.feet().y < 3.0 {
+        go(&mut w, &t, Vec3::X, false);
+    }
+    for (way, end) in [(Vec3::Z, 3.0), (-Vec3::Z, -3.0)] {
+        for _ in 0..240 {
+            go(&mut w, &t, way, false);
+            assert_eq!(w.climbing().unwrap().how, How::Wall);
+        }
+        assert!((w.feet().z - end).abs() < 0.05, "{w:?}");
+        assert!((w.feet().y - 3.0).abs() < 0.1, "{w:?}");
+    }
+    for _ in 0..240 {
+        go(&mut w, &t, Vec3::X, false);
+    }
+    assert!((w.feet().y - 8.0).abs() < 0.05, "{w:?}");
+}
+
+#[test]
+fn a_ceiling_stops_a_climb_and_nothing_is_passed_through() {
+    let lid = block(Vec3::new(0.0, 5.0, -5.0), Vec3::new(3.0, 5.3, 5.0));
+    let t = tower(LADDER, lid);
+    let mut w = on(Vec3::new(1.0, 0.0, 0.0));
+    for _ in 0..300 {
+        go(&mut w, &t, Vec3::X, false);
+        assert!(w.feet().y + 1.8 < 5.01 && w.feet().x < 2.71, "{w:?}");
+    }
+    assert!(w.feet().y > 2.5, "{w:?}");
+}
+
+#[test]
+fn a_ladder_that_leans_is_climbed() {
+    // 2 m high for each metre in.
+    let p = |x: f32, y: f32, z: f32| Vec3::new(x, y, z);
+    let bank = vec![
+        [p(3.0, 0.0, -5.0), p(3.0, 0.0, 5.0), p(6.0, 6.0, 5.0)],
+        [p(3.0, 0.0, -5.0), p(6.0, 6.0, 5.0), p(6.0, 6.0, -5.0)],
+        [p(6.0, 6.0, -5.0), p(6.0, 6.0, 5.0), p(15.0, 6.0, 5.0)],
+        [p(6.0, 6.0, -5.0), p(15.0, 6.0, 5.0), p(15.0, 6.0, -5.0)],
+    ];
+    let mut t = land(&[floor(0.0), bank].concat(), false);
+    let marks = "winds 1\nladder a 2.9 0 0 5.9 6 0 -1 0 0.4\n";
+    t.put_winds(0, Winds::read(marks).unwrap());
+    let mut w = on(Vec3::ZERO);
+    for _ in 0..300 {
+        go(&mut w, &t, Vec3::X, false);
+    }
+    assert!((w.feet().y - 6.0).abs() < 0.05 && w.feet().x > 6.0, "{w:?}");
+}
+
+#[test]
+fn what_is_written_wrong_is_said() {
+    assert!(Winds::read("winds 1\nladder a 0 0 0 0 5 0 1 0 0.4").is_ok());
+    for bad in [
+        "ladder a 0 0 0 0 5 0 1 0",
+        "wall a 0 5 0 0 5 0 1 0 1",
+        "ladder a 0 0 0 0 5 0 0 0 1",
+    ] {
+        assert!(Winds::read(&format!("winds 1\n{bad}")).is_err(), "{bad}");
+    }
+}

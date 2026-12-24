@@ -332,6 +332,7 @@ export function start(game: Game) {
     { id: 'ladderS', kind: 'ladder', x: S.x, z: S.z + S.half + 0.14, nx: 0, nz: 1, half: 0.3, y0: sLadderY + 0.2, y1: Y + S.h },
     { id: 'boulder', kind: 'wall', x: BOULDER.x + BOULDER.d / 2 + 0.13, z: BOULDER.z, nx: 1, nz: 0, half: BOULDER.w / 2 - 0.4, y0: Y, y1: Y + BOULDER.h + 0.12, onGrab: () => { if (!hinted) { hinted = true; game.hud.toast('Climbing', 'info', 'Stick to climb · Jump to let go'); } } },
   ];
+  (game as any).climbs.push(...surfaces);
   for (const s of surfaces) {
     const fz = -s.nz, fx = -s.nx;
     const uOf = () => (pl.pos.x - s.x) * fz + (pl.pos.z - s.z) * -fx;

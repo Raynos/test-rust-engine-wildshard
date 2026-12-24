@@ -10,6 +10,8 @@ import { OPEN, travel, ROUTES, WIDTH } from './src/travel.ts';
 
 /** Takes whatever is hung in a place that is left out. */
 const NOWHERE = { add() {}, mover() {} } as unknown as Space;
+/** What the room lets somebody climb. */
+type Climb = { id: string; kind: 'wall' | 'ladder'; x: number; z: number; nx: number; nz: number; half: number; y0: number; y1: number };
 const plain = (c: readonly number[]): Color => new Color(c[0], c[1], c[2]);
 
 export default defineZone({ slug: 'cratefall', name: 'Cratefall', seed: 5447, source: source.commit, ground: 0 }, async (zone) => {
@@ -49,6 +51,7 @@ export default defineZone({ slug: 'cratefall', name: 'Cratefall', seed: 5447, so
     for (const [name, x, z, facing] of [['west', -225, 5.6, -Math.PI / 2], ['east', 225, -5.6, Math.PI / 2], ['north', -6.6, -226, Math.PI], ['south', .2, 226, 0], ['Mainspring', -29.4, 3.2, -2.2]] as const)
       zone.ride(`hoverboard ${name}`, { kind: 'board', at: [x, top(x, z) + .42, z], facing, cruise: 25, boost: 40, craft: board() });
   }
+  for (const c of room.game.climbs as Climb[]) zone.winds[c.kind](c.id, { foot: [c.x, c.y0, c.z], head: [c.x, c.y1, c.z], out: [c.nx, c.nz], width: c.half * 2 });
   zone.loss('people, robots, enemies, quests and what they need');
   zone.loss('the eye that adapts, sun shafts, vignette, sharpening, grain and shade in creases drawn over the finished picture');
   zone.loss('worn pale edges on what is built; streaks of lamps on wet ground in the open');
