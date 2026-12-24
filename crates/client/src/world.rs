@@ -244,6 +244,8 @@ pub struct World {
     /// Frames since the camera was put where it is, and whether one could fly there since.
     frames_here: u32,
     fit_here: bool,
+    /// See `Params::only`.
+    only: bool,
     /// What the poses of movers took of the last frame's uploads.
     pose_bytes: u32,
     /// Seconds without anything new, though something is on its way.
@@ -565,6 +567,7 @@ impl World {
             jumped: false,
             frames_here: 0,
             fit_here: false,
+            only: p.only,
             pose_bytes: 0,
             stuck_for: 0.0,
             line_at,
@@ -1222,6 +1225,7 @@ impl World {
         let waits = !self.fit_here && waits();
         // Finer detail would only take the line from the zones that one waits for.
         self.brain.wait_for_zones(waits);
+        self.brain.only_to_fly(self.only && !self.fit_here);
         if waits {
             return false;
         }

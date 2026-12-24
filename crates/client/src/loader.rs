@@ -1956,7 +1956,7 @@ async fn open(
                 lines,
                 (keeper, stash),
                 tally,
-                (&now, known),
+                (&now, known, get(data, "gap").as_f64()),
             ));
             (files, Some(layout))
         }

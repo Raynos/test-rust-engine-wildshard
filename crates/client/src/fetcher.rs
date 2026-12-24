@@ -226,7 +226,7 @@ impl Fetcher {
         workers: Vec<MessagePort>,
         (keeper, stash): (Keeper, Option<Stash>),
         tally: Tally,
-        (first, files): (&[u32], JsValue),
+        (first, files, gap): (&[u32], JsValue, Option<f64>),
     ) -> Rc<Fetcher> {
         let kinds = places.len();
         let mut line = Line::new(kinds);
@@ -235,6 +235,9 @@ impl Fetcher {
         line.open_first(f64::INFINITY);
         line.set_left(tally.left());
         line.set_room(keeper.room());
+        if let Some(kb) = gap {
+            line.set_gap((kb as u64) << 10);
+        }
         let mut openings = Openings::new(&places, first, workers.len());
         if !first.is_empty() {
             openings.alone();

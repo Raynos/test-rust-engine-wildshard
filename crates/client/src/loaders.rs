@@ -50,6 +50,7 @@ struct Start {
     zones: Array,
     copies: i32,
     packs: Option<u32>,
+    gap: Option<u32>,
     shares: u32,
     /// Where they leave work for each other.
     board: JsValue,
@@ -77,6 +78,7 @@ impl Start {
             ("zones", self.zones.clone().into()),
             ("copies", self.copies.into()),
             ("packs", self.packs.into()),
+            ("gap", self.gap.into()),
             ("share", share.into()),
             ("shares", self.shares.into()),
             ("steps", port.into()),
@@ -100,6 +102,7 @@ impl Loading {
             zones: p.zones.iter().map(|z| JsValue::from_str(z)).collect(),
             copies: p.copies,
             packs: p.packs,
+            gap: p.gap,
             shares: shares.clamp(1, p.loaders),
             board: crate::jobs::board(),
             steps: steps.dyn_ref::<MessagePort>().map(split),

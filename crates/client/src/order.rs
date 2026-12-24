@@ -229,6 +229,8 @@ pub struct Line {
     first_byte: f64,
     /// Bytes on disk for what is loaded ahead. 0: nothing is.
     room: u64,
+    /// Bytes between two wanted pieces that are fetched with them: `GAP`, or what a test asks for.
+    gap: u64,
     /// The visit has downloaded too much.
     limit: Limit,
     /// Requests made so far.
@@ -266,6 +268,7 @@ impl Line {
         Line {
             files: (0..zones).map(|_| File::default()).collect(),
             left: u64::MAX,
+            gap: GAP,
             ..Line::default()
         }
     }
@@ -339,6 +342,11 @@ impl Line {
             self.waiting.push((zone, piece));
         }
         f.wanted[piece] = f.wanted[piece].min(rank);
+    }
+
+    /// Fetches at most so many bytes that nobody wants between two pieces.
+    pub fn set_gap(&mut self, bytes: u64) {
+        self.gap = bytes;
     }
 
     /// How much of what is loaded ahead has room on disk.
@@ -686,7 +694,7 @@ impl Line {
         // From the second store nothing comes along that nobody wants.
         let (most, gap) = match (stashed, self.room > 0) {
             (true, _) => (LEAST, 0),
-            (false, true) => (self.request_bytes(wanted).min(left), GAP),
+            (false, true) => (self.request_bytes(wanted).min(left), self.gap),
             (false, false) => (self.request_bytes(wanted).min(left), GAP_IN_MEMORY),
         };
         let f = &mut self.files[zone];
@@ -1799,9 +1807,10 @@ mod tests {
             at += p.len as u64;
             p
         });
-        let asked = |room: u64| {
+        let asked = |room: u64, gap: u64| {
             let mut l = Line::new(1);
             l.set_room(room);
+            l.set_gap(gap);
             l.add(0, pieces.to_vec(), &[], vec![[0.0; 3]]);
             for i in [0, 2, 4] {
                 l.want(0, i, 0.0);
@@ -1809,8 +1818,9 @@ mod tests {
             let all = std::iter::from_fn(|| l.next(0.0)).map(|f| f.pieces);
             all.collect::<Vec<_>>()
         };
-        assert_eq!(asked(u64::MAX), [0..3, 4..5], "40 KB between, then 100 KB");
-        assert_eq!(asked(0), [0..1, 2..3, 4..5], "nothing is kept on disk");
+        assert_eq!(asked(u64::MAX, GAP), [0..3, 4..5], "40 KB between, then 100 KB");
+        assert_eq!(asked(u64::MAX, 8 << 10), [0..1, 2..3, 4..5], "a test asks for less");
+        assert_eq!(asked(0, GAP), [0..1, 2..3, 4..5], "nothing is kept on disk");
     }
 
     #[test]

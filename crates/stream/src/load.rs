@@ -1179,7 +1179,8 @@ impl Brain {
             // Without what one has to see to fly nothing begins, and the loaders bring the most urgent first. So
             // that never waits until older questions are answered, and all others leave it some room.
             let hurries = self.follow.rate > 0.0 && rank < IN_VIEW - f64::from(hurry.log2());
-            if self.follow.only && !hurries && self.ring_used > 0 {
+            // Before anybody knows the line nothing hurries, and all may come: from the disk it does at once.
+            if self.follow.only && self.follow.rate > 0.0 && !hurries && self.ring_used > 0 {
                 continue;
             }
             let full = if hurries { self.cfg.ring_pages } else { full.min(self.cfg.ring_pages / 2) };
