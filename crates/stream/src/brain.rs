@@ -1285,7 +1285,7 @@ impl Brain {
             self.skyline.forget();
             // Or half a round would count as one.
             self.follow.judge_anew();
-            self.mist.jumped(i.cam.cell);
+            self.mist.jumped(i.cam.cell, i.cam.m);
             self.start_coarse();
         }
         self.snap = i.now < self.snap_until;

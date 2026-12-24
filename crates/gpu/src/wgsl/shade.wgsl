@@ -158,13 +158,16 @@ fn ws_fog_color(view: vec3f, z: ZoneRow) -> vec3f {
   return mix(z.fog.rgb, z.sun_fog.rgb, min(pow(toward, z.sun_fog.w), 1.0));
 }
 // How much mist lies on something of the zone in this cell. Only what rises above the eye can have the sky behind it,
-// so the land below stays, and it goes over into mist as a mountain does. Near by there is none.
+// so the land below stays, and it goes over into mist as a mountain does. Near by there is none. The eye is where it
+// was when the flight began: what was seen from there never goes back into mist.
 fn ws_mist(cell: vec2i, p: PixelIn) -> f32 {
   let at = cell - ws_frame.mist_from.xy;
   if (any(at < vec2i(0)) || any(at > vec2i(15))) { return 0.0; }
   let i = u32(at.y * 16 + at.x);
   let amount = f32((ws_frame.mist[i >> 4u][(i >> 2u) & 3u] >> ((i & 3u) * 8u)) & 255u) / 255.0;
-  return amount * smoothstep(-0.01, 0.02, -p.view.y) * smoothstep(150.0, 300.0, p.dist);
+  let from = -p.view * p.dist - ws_frame.mist_eye.xyz;
+  let away = length(from);
+  return amount * smoothstep(-0.01, 0.02, from.y / max(away, 1.0)) * smoothstep(150.0, 300.0, away);
 }
 // The sky behind a pixel, with its look in alpha.
 fn ws_sky_behind(at: vec2f) -> vec4f {

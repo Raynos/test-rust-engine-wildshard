@@ -818,7 +818,7 @@ impl Renderer {
 
     /// The shaders of the skies in view, those that are ready.
     fn skies_now(
-        &self,
+        &mut self,
         view: &View,
         frame: u64,
         missing: &mut u32,
@@ -837,7 +837,7 @@ impl Renderer {
 
     /// Each covers so much of those before it that in the end all have their share.
     fn lay_skies(
-        &self,
+        whole: &GpuColorDict,
         pass: &web_sys::GpuRenderPassEncoder,
         skies: &[Option<GpuRenderPipeline>; SKIES],
         view: &View,
@@ -849,7 +849,7 @@ impl Renderer {
             let k = (s.share / sum) as f64;
             let new;
             let blend = if i == 0 {
-                &self.engine.whole
+                whole
             } else {
                 new = GpuColorDict::new(k, k, k, k);
                 &new
@@ -882,13 +882,22 @@ impl Renderer {
         }
     }
 
-    fn draw_sky_picture(&self, encoder: &web_sys::GpuCommandEncoder, view: &View, frame: u64) {
+    fn draw_sky_picture(
+        &mut self,
+        encoder: &web_sys::GpuCommandEncoder,
+        view: &View,
+        frame: u64,
+    ) {
+        if self.targets.sky.is_none() {
+            return;
+        }
+        let skies = self.skies_now(view, frame, &mut 0);
         let Some(sky) = &self.targets.sky else { return };
         let Ok(pass) = encoder.begin_render_pass(sky.pass.unchecked_ref()) else {
             return;
         };
         pass.set_bind_group(0, Some(&self.pools.world_plain));
-        self.lay_skies(&pass, &self.skies_now(view, frame, &mut 0), view);
+        Self::lay_skies(&self.engine.whole, &pass, &skies, view);
         pass.end();
     }
 
@@ -925,7 +934,7 @@ impl Renderer {
             for crowd in crowds() {
                 crowd.draw(&main, &self.pools);
             }
-            self.lay_skies(&main, &skies, view);
+            Self::lay_skies(&self.engine.whole, &main, &skies, view);
             for crowd in crowds() {
                 crowd.draw_light(&main, &self.pools);
             }

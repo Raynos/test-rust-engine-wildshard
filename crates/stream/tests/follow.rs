@@ -260,11 +260,11 @@ fn mist_only_lifts_once_one_flies_and_is_gone_in_the_end() {
     let world = small_world(3);
     let net = Net { bytes_per_s: 3.0e6, latency_s: 0.05, jitter_s: 0.01, segment: 1, ..Net::local() };
     let mut rig = Rig::new(small(), net, &world, 1);
-    rig.brain.mist_over(0.01, vec![5.0; 64]);
+    rig.brain.mist_over(0.005, vec![5.0; 64]);
     rig.brain.line_brings(net.bytes_per_s as f32, 0.06);
     rig.brain.look([1.0, 0.0, 0.0]);
     let bytes = |b: &stream::Brain| -> Vec<u8> {
-        let table = b.mist().map_or([[0; 4]; 16], |m| m.1);
+        let table = b.mist().map_or([[0; 4]; 16], |m| m.2);
         table.iter().flatten().flat_map(|w| w.to_le_bytes()).collect()
     };
     let (mut flies, mut before) = (false, Vec::new());
@@ -277,7 +277,10 @@ fn mist_only_lifts_once_one_flies_and_is_gone_in_the_end() {
             assert!(now.iter().zip(&before).all(|(n, b)| n <= b && b - n <= 4), "it lifts slowly and never comes back");
         }
         before = now;
-        flies |= rig.brain.fit_to_fly();
+        if !flies && rig.brain.fit_to_fly() {
+            flies = true;
+            assert!(before.contains(&255), "some of it isn't ready yet");
+        }
     }
     assert!(flies && rig.brain.mist().is_none());
 }

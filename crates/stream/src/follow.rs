@@ -14,7 +14,7 @@ use crate::brain::{Brain, FIXED, NO_CAP, ON, PAGE_BYTES, USED, key};
 use crate::load::LADDER_PX;
 use crate::meta::{BAND, MODEL, SKY};
 use crate::pool::State;
-use crate::pos::{Box3, PITCH, V3, box_dist, dot, len};
+use crate::pos::{Box3, PITCH, V3, WorldPos, box_dist, dot, len};
 use crate::seats::{Needing, tighter};
 use crate::skyline::Sight;
 
@@ -311,7 +311,7 @@ impl Brain {
     /// the picture's height: see `mist.rs`. 0: none does. `errors`: by kind, how many metres its far shape is off.
     pub fn mist_over(&mut self, share: f32, errors: Vec<f32>) {
         self.mist = crate::mist::Mist::new(share, errors, self.places.len());
-        (self.mist.start, self.mist.here) = (self.cam.cell, self.cam.cell);
+        self.mist.jumped(self.cam.cell, self.cam.m);
     }
 
     /// From the moment the player flies, mist only lifts.
@@ -319,9 +319,9 @@ impl Brain {
         self.mist.flies(flies);
     }
 
-    /// The cell of the first byte, and for 16 x 16 cells, row by row to the south, how much mist lies on the zone that
-    /// stands there: 0 to 255. None if there is none anywhere.
-    pub fn mist(&self) -> Option<([i32; 2], crate::mist::Table)> {
+    /// Where the player waited, the cell of the first byte, and for 16 x 16 cells, row by row to the south, how much
+    /// mist lies on the zone that stands there: 0 to 255. None if there is none anywhere.
+    pub fn mist(&self) -> Option<(WorldPos, [i32; 2], crate::mist::Table)> {
         if !self.mist.is_on() {
             return None;
         }
@@ -334,7 +334,7 @@ impl Brain {
                 table[at / 16][at / 4 % 4] |= u32::from(self.mist.amount(i)) << (at % 4 * 8);
             }
         }
-        Some((first, table))
+        Some((WorldPos { cell: self.mist.start, m: self.mist.eye }, first, table))
     }
 
     /// How a zone stands in the round, if it may have mist: not near by, and not so far off that it is part of a block.
@@ -349,7 +349,7 @@ impl Brain {
         Sight::of(at, &bx).filter(|_| far)
     }
 
-    fn lift_mist(&mut self) {
+    pub(crate) fn lift_mist(&mut self) {
         if self.mist.is_on() {
             let sights: Vec<_> = (0..self.places.len() as u32).map(|c| self.sight(c)).collect();
             self.mist.step(self.dt, self.rows[0], &sights);

@@ -37,6 +37,7 @@ pub struct FrameRow {
     pub detail: [f32; 4],
     pub skies: [[f32; 4]; SKIES],
     pub mist_from: [i32; 4],
+    pub mist_eye: [f32; 4],
     pub mist: [[u32; 4]; 16],
 }
 
@@ -572,6 +573,18 @@ pub struct SkyView {
     pub share: f32,
 }
 
+/// What waits in front of the sky until it has its right shape.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Mist {
+    /// From where it was hidden: a cell, and metres in it. That goes on being so wherever the camera is.
+    pub cell: [i32; 2],
+    pub eye: Vec3,
+    /// The first of 16 x 16 cells, and row by row to the south how much mist lies on the zone in each: a byte, 255
+    /// being nothing but sky.
+    pub first: [i32; 2],
+    pub amounts: [[u32; 4]; 16],
+}
+
 /// Where the camera is and how it looks.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct View {
@@ -585,9 +598,8 @@ pub struct View {
     pub skies: [SkyView; SKIES],
     /// The code of their look, from [`Looks::sky`].
     pub sky_look: f32,
-    /// The first of 16 x 16 cells, and row by row to the south how much mist lies on the zone in each: a byte, 255 being
-    /// nothing but sky. None if there is none anywhere.
-    pub mist: Option<([i32; 2], [[u32; 4]; 16])>,
+    /// None if there is none anywhere.
+    pub mist: Option<Mist>,
     /// Seconds.
     pub time: f32,
     /// The real shaders are fully in at `.0` metres and gone at `.1`.
@@ -682,8 +694,15 @@ impl View {
             skies: self
                 .skies
                 .map(|s| [s.space as f32, s.material as f32, s.from[0], s.from[1]]),
-            mist_from: self.mist.map_or([0; 4], |([x, z], _)| [x, z, 1, 0]),
-            mist: self.mist.map_or([[0; 4]; 16], |m| m.1),
+            mist_from: self
+                .mist
+                .map_or([0; 4], |m| [m.first[0], m.first[1], 1, 0]),
+            mist_eye: self.mist.map_or([0.0; 4], |m| {
+                let [x, z] =
+                    [0, 1].map(|k| (m.cell[k] - self.cell[k]) as f32 * CELL_METRES);
+                (Vec3::new(x, 0.0, z) + m.eye - self.pos).extend(0.0).into()
+            }),
+            mist: self.mist.map_or([[0; 4]; 16], |m| m.amounts),
         }
     }
 }

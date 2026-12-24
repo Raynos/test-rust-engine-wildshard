@@ -15,9 +15,9 @@ use gpu::pools::Pools;
 use gpu::renderer::{DrawList, Renderer};
 use gpu::rows::{
     CELL_METRES, CellRow, EntryRow, FIELD_BLOCK_ROWS, FIELD_BLOCK_WORDS, FIELD_BLOCKS_AT,
-    FIELD_MAPS, FIELD_ROWS, FieldJob, InstanceRow, LampRow, Looks, MaterialRow, ModelRow, NONE,
-    PAGE_BYTES, PageUse, PlacedRow, PlantShapeRow, SHUT_SPACES, SKIES, SkyView, TILE_BYTES,
-    ZoneRow,
+    FIELD_MAPS, FIELD_ROWS, FieldJob, InstanceRow, LampRow, Looks, MaterialRow, Mist, ModelRow,
+    NONE, PAGE_BYTES, PageUse, PlacedRow, PlantShapeRow, SHUT_SPACES, SKIES, SkyView,
+    TILE_BYTES, ZoneRow,
 };
 use gpu::scheduler::{Handle, State};
 use gpu::timers::GpuSample;
@@ -691,7 +691,9 @@ impl World {
         let shapes = shape_slots(&self.layout, self.kinds.len());
         self.brain = new_brain(&self.source, r, shapes, self.detail, (self.back, self.view))?;
         shut_out(&mut self.brain, &self.kinds);
-        self.brain.mist_over(self.mist, far_errors(&self.layout));
+        // Whoever flies already has seen it all.
+        let mist = if self.fit_here { 0.0 } else { self.mist };
+        self.brain.mist_over(mist, far_errors(&self.layout));
         self.most_rows = r.pools.sizes.rows();
         self.keep_open = keep_open(r);
         self.tables = Tables::new(&r.pools.sizes, plant_slots(r));
@@ -1132,8 +1134,14 @@ impl World {
     }
 
     /// The mist in the next picture: see `View::mist`.
-    pub fn mist(&self) -> Option<([i32; 2], stream::mist::Table)> {
-        self.brain.mist()
+    pub fn mist(&self) -> Option<Mist> {
+        let (from, first, amounts) = self.brain.mist()?;
+        Some(Mist {
+            cell: from.cell,
+            eye: from.m.into(),
+            first,
+            amounts,
+        })
     }
 
     pub fn config(&self) -> &Config {
