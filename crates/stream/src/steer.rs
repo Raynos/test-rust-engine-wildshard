@@ -1154,8 +1154,11 @@ impl Brain {
             });
             let now = at(&rest, behind);
             // While a pool is full, `steer` lets go of more. Asking for it back here would go on for ever.
-            if now > POOLS_FULL || now < ROOMY && behind > 0.0 && real <= POOLS_FULL {
-                behind = fit(&rest, POOLS_GOAL.min(RAISE_TO)).min(self.cfg.behind[1]);
+            let fits = fit(&rest, POOLS_GOAL.min(RAISE_TO)).min(self.cfg.behind[1]);
+            if now > POOLS_FULL {
+                behind = behind.max(fits);
+            } else if now < ROOMY && behind > 0.0 && real <= POOLS_FULL {
+                behind = fits;
             }
             behind = behind.max(self.cfg.behind[0]);
         }
