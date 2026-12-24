@@ -5,7 +5,9 @@ mod made;
 use glam::{Quat, Vec3};
 use made::{HERE, block, land};
 use physics::mover::Pose;
-use physics::{ADRIFT, BOARD, Body, EYES, Rider, Riding, SHIP, Touch, Walker, Winds, Wish};
+use physics::{
+    ADRIFT, BOARD, Body, EYES, Rider, Riding, SHIP, Touch, Walker, Winds, Wish, ship_deck,
+};
 
 const DT: f32 = 1.0 / 60.0;
 /// As one looks from behind at the horizon: 0.2 radians down.
@@ -259,17 +261,25 @@ fn one_jumps_off_onto_an_island_and_the_ship_stays_there() {
     assert!(!a.walker.rides_along() && a.ship.feet() == there);
 }
 
-/// From a ship whose bow touches a cliff with a ladder up it, somebody jumps to the ladder. `helm`: what the ship
-/// does meanwhile.
-fn to_the_ladder(helm: Wish) -> Aboard {
+/// From a ship before a cliff with a ladder up it, somebody jumps to the ladder. `touches`: its bow is at the cliff,
+/// and so where they will hang. Else it lies along the cliff, clear of them. `helm`: what the ship does meanwhile.
+fn to_the_ladder(touches: bool, helm: Wish) -> Aboard {
     let mut t = zone();
     let marks = "winds 1\nladder a 39.9 0 0 39.9 60 0 -1 0 0.4\n";
     t.put_winds(HERE[0].zone, Winds::read(marks).unwrap());
-    let there = (Vec3::new(25., 20., 0.), Vec3::ZERO);
-    let ahead = std::f32::consts::FRAC_PI_2;
+    let there = (Vec3::new(35.5, 20., 0.), Vec3::ZERO);
+    let (ahead, way, x) = if touches {
+        (std::f32::consts::FRAC_PI_2, Vec3::X, 37.0)
+    } else {
+        (0.0, Vec3::ZERO, 35.5)
+    };
     let mut r = Rider::called(&SHIP, &t, &HERE, there, ahead).expect("a ship");
-    go(&t, &mut r, level(Vec3::X), 4.0);
-    assert!(r.feet().x > 36.0 && r.feet().z.abs() < 0.3, "{}", r.feet());
+    go(&t, &mut r, level(way), 4.0);
+    let feet = r.feet();
+    assert!(
+        (feet.x - x).abs() < 0.1 && feet.z.abs() < 0.1,
+        "it stops at {feet}"
+    );
     let mut a = Aboard::let_go(t, r);
     a.go(ADRIFT, Wish::default(), 0.5);
     a.go(helm, Wish::default(), 0.5);
@@ -300,17 +310,20 @@ fn rises(part: f32) -> Wish {
 #[test]
 fn whoever_takes_a_ladder_from_a_moving_deck_hangs_there_and_the_ship_goes_on() {
     for helm in [ADRIFT, rises(0.3), rises(-0.3)] {
-        let mut a = to_the_ladder(helm);
+        let mut a = to_the_ladder(false, helm);
         // The rest of the grip, while the ship goes on as it did.
         a.go(helm, Wish::default(), 0.5);
         let (there, ship) = (a.walker.feet(), a.ship.feet());
-        // Then it leaves.
-        a.go(level(-Vec3::X), Wish::default(), 2.0);
+        // Then it leaves. Whoever turns round before a cliff comes nearer to it first.
+        for _ in 0..120 {
+            a.go(level(Vec3::Z), Wish::default(), DT);
+            let feet = a.walker.feet();
+            assert!(a.walker.climbing().is_some() && !a.walker.rides_along());
+            assert!(feet.distance(there) < 0.02, "{there} and then {feet}");
+        }
         let feet = a.walker.feet();
         assert!(a.ship.feet().distance(ship) > 5.0);
-        assert!(a.walker.climbing().is_some() && !a.walker.rides_along());
-        assert!(feet.distance(there) < 0.02, "{there} and then {feet}");
-        assert!(a.walker.velocity().length() < 0.1);
+        assert!(a.walker.velocity().length() < 0.01);
         let climbs = Wish {
             way: Vec3::X,
             ..Default::default()
@@ -324,7 +337,7 @@ fn whoever_takes_a_ladder_from_a_moving_deck_hangs_there_and_the_ship_goes_on() 
 #[test]
 fn whoever_jumps_off_a_ladder_onto_a_deck_rides_along_at_once() {
     for helm in [ADRIFT, rises(0.3), rises(-0.3)] {
-        let mut a = to_the_ladder(ADRIFT);
+        let mut a = to_the_ladder(true, ADRIFT);
         a.go(ADRIFT, Wish::default(), 0.5);
         let leaps = Wish {
             way: -Vec3::X,
@@ -332,9 +345,13 @@ fn whoever_jumps_off_a_ladder_onto_a_deck_rides_along_at_once() {
             ..Default::default()
         };
         a.go(helm, leaps, DT);
-        a.go(helm, Wish::default(), 1.5);
+        let mut steps = 0;
+        while a.walker.stands_on().is_none() && steps < 90 {
+            a.go(helm, Wish::default(), DT);
+            steps += 1;
+        }
         let at = a.on_deck();
-        println!("on deck at {at}");
+        println!("on deck after {steps} steps, at {at}");
         assert!(
             a.walker.climbing().is_none() && a.walker.rides_along(),
             "{at}"
@@ -346,6 +363,48 @@ fn whoever_jumps_off_a_ladder_onto_a_deck_rides_along_at_once() {
             a.walker.rides_along() && now.distance(at) < 0.15,
             "{at}, {now}"
         );
+    }
+}
+
+/// Metres to the side from where somebody hangs on the ladder of `to_the_ladder`.
+fn off_the_ladder(w: &Walker) -> f32 {
+    w.feet().with_y(0.0).distance(Vec3::new(39.59, 0.0, 0.0))
+}
+
+#[test]
+fn a_ship_that_touches_who_hangs_on_a_ladder_takes_them_nowhere() {
+    // Its bow comes up under them, lifts them, and flies off.
+    let mut a = to_the_ladder(true, rises(0.3));
+    let start = a.walker.feet();
+    a.go(rises(0.3), Wish::default(), 0.6);
+    assert!(a.walker.feet().y > start.y + 0.5, "{}", a.walker.feet());
+    for _ in 0..120 {
+        a.go(level(-Vec3::X), Wish::default(), DT);
+        let off = off_the_ladder(&a.walker);
+        assert!(a.walker.climbing().is_some() && off < 0.35, "{off}");
+    }
+    assert!(off_the_ladder(&a.walker) < 0.02 && a.walker.velocity().length() < 0.01);
+    // One flies past along the cliff, with a fan through the place where they hang.
+    for fast in [5.0f32, 21.0] {
+        let there = a.walker.feet();
+        let start = a.seconds;
+        let long = 20.0 / fast;
+        while a.seconds < start + long as f64 {
+            a.seconds += DT as f64;
+            let z = -10.0 + fast * (a.seconds - start) as f32;
+            let at = Vec3::new(37.2, there.y + 0.6, z);
+            a.touch.set_time(a.seconds);
+            (a.touch).put_ship(OWN, a.seconds, ship_deck(at, Vec3::Z * fast, 0.0, 0.0));
+            a.walker.go(&a.touch, &HERE, Wish::default(), DT);
+            let off = off_the_ladder(&a.walker);
+            assert!(
+                a.walker.climbing().is_some() && off < 0.35,
+                "{off} at {fast}"
+            );
+        }
+        let feet = a.walker.feet();
+        assert!(feet.distance(there) < 0.3, "{there} and then {feet}");
+        assert!(off_the_ladder(&a.walker) < 0.02 && a.walker.velocity().length() < 0.01);
     }
 }
 
