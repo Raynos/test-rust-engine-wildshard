@@ -120,9 +120,9 @@
     const list = file === WORLD && document.getElementById("zones");
     if (!list) return null;
     try {
-      const { names, cells } = JSON.parse(list.textContent);
+      const { names, cells, turns } = JSON.parse(list.textContent);
       const stands = Int32Array.from(cells, (letter) => (letter === "." ? -1 : parseInt(letter, 36)));
-      if (names.length && Number.isInteger(Math.sqrt(stands.length)) && stands.every((kind) => kind >= -1 && kind < names.length)) return { names, stands };
+      if (names.length && Number.isInteger(Math.sqrt(stands.length)) && stands.every((kind) => kind >= -1 && kind < names.length)) return { names, stands, turns };
     } catch { /* not ours: the world file says it as well */ }
     return null;
   }
@@ -161,10 +161,11 @@
       const kind = view.getUint32(places.from + i * places.stride, true);
       return kind < shards.rows ? kind : -1;
     });
-    return { names: Array.from({ length: shards.rows }, (_, i) => text(shards.from + i * shards.stride + 40, 40)), stands };
+    const turns = Array.from(stands, (_, i) => bytes[places.from + i * places.stride + 4] & 3);
+    return { names: Array.from({ length: shards.rows }, (_, i) => text(shards.from + i * shards.stride + 40, 40)), stands, turns };
   }
 
-  function useZones({ names, stands }, file) {
+  function useZones({ names, stands, turns }, file) {
     const side = Math.round(Math.sqrt(stands.length)), half = Math.floor(side / 2);
     const many = new Uint32Array(names.length);
     let cells = 0;
@@ -174,7 +175,7 @@
       cells++;
     }
     const name = (kind) => kindOf(names[kind], file);
-    world = { stands, many, cells, side, half, name };
+    world = window.menuWorld.world = { stands, turns, many, cells, side, half, name };
     row = line([0, 0]);
     const near = nearest([0, 0]);
     kinds = window.menuWorld.kinds = new Map(row.slice(0, CARDS).map((kind) => [name(kind), [near[kind]]]));
@@ -378,7 +379,7 @@
   function setMode(next) {
     mode = root.dataset.mode = next;
     const open = next === "title" || next === "paused";
-    root.hidden = ["flying", "touring", "measuring"].includes(next);
+    root.hidden = ["flying", "touring", "measuring", "map"].includes(next);
     page.inert = !open;
     document.getElementById("loading")?.toggleAttribute("inert", next === "title");
     engine()?.overlay?.((next === "flying" || next === "touring") && numbers());
@@ -454,7 +455,7 @@
   }
 
   /** Puts the camera into a zone, behind its still picture until the zone is all there. */
-  async function arrive(kind, from) {
+  async function arrive(kind, from, pose = spot(kind, from)) {
     const mine = ++turn;
     setMode("arriving");
     root.classList.remove("live");
@@ -463,7 +464,7 @@
     await untilItSteers();
     if (mine !== turn) return;
     engine().stop();
-    await stand(spot(kind, from));
+    await stand(pose);
     if (mine !== turn) return;
     root.classList.add("live");
     await fade();
@@ -496,6 +497,16 @@
     if (world) fillCards();
     mark(kind);
     play.focus({ preventScroll: true });
+  }
+
+  /** For `web/map.js`: opens or closes it, if one can now. It hears the keys itself. */
+  function map(on) {
+    if (mode !== (on ? "flying" : "map")) return false;
+    if (!on) return fly(), true;
+    window.dispatchEvent(new Event("blur"));                 // lets go of all keys, as in the pause
+    setMode("map");
+    if (document.pointerLockElement) document.exitPointerLock();
+    return true;
   }
 
   function resume() { fly(); }
@@ -641,11 +652,11 @@
     // What `web/touch.js` puts on the picture, by the names it has there.
     const keys = touch && document.querySelector('script[src*="touch.js"]') ? [
       [["Left half"], "move: put a thumb down and push"], [["Right half"], "look around"], [["UP", "DOWN"], "higher, lower: hold it"], [["+", "−"], "faster, slower"],
-      [["NOCLIP"], "on or off: fly through everything, or not"], [["WALK"], "walk, or fly again"], [["BOARD"], "onto the hoverboard, or off it"], [["UP"], "on foot and on the board: jump"], [["MENU"], "this menu"],
+      [["NOCLIP"], "on or off: fly through everything, or not"], [["WALK"], "walk, or fly again"], [["BOARD"], "onto the hoverboard, or off it"], [["MAP"], "the world, and where to go"], [["UP"], "on foot and on the board: jump"], [["MENU"], "this menu"],
     ] : [
       [["Mouse"], "look; click the picture first"], [["W", "A", "S", "D"], "fly"], [["Q", "E"], "down, up"],
       [["Wheel"], "how fast"], [["N"], "noclip on or off: fly through everything, or not"], [["F"], "walk, or fly again"], [["B"], "onto the hoverboard, or off it"],
-      [["Shift"], "run, on foot"], [["Space"], "jump, on foot and on the board"], ...(tour() ? [[["P"], "let the camera fly by itself"]] : []), [["Esc"], "this menu"],
+      [["Shift"], "run, on foot"], [["Space"], "jump, on foot and on the board"], [["M"], "the map: click a place to go there"], ...(tour() ? [[["P"], "let the camera fly by itself"]] : []), [["Esc"], "this menu"],
     ];
     const list = make("dl", "keys");
     for (const [names, what] of keys) list.append(make("dt", "", ...names.map((k) => make("kbd", "", k))), make("dd", "", what));
@@ -806,6 +817,7 @@
     if (e.metaKey || e.ctrlKey || e.altKey || document.getElementById("menu-report")) return;
     // "Downloading is paused" lies over the menu too, and has keys of its own.
     if (e.target.closest?.("#panels") || window.loadingScreen?.pausedKey?.(e)) return;
+    if (mode === "map") return;
     if (mode === "measuring") {
       e.stopImmediatePropagation();
       if (e.code === "Escape") window.benchmark.stop();
@@ -926,7 +938,7 @@
   }
 
   /** For the loading screen's own button, after PLAY was pressed too soon. */
-  window.menu = { fly: () => go(true) };
+  window.menu = { fly: () => go(true), map, mode: () => mode, goTo: (kind, pose) => arrive(kind, null, pose) };
 
   set(cardsName, "Where do you want to start?");
   set(cardsHelp, "← → to choose, Enter to play");
