@@ -26,7 +26,7 @@ stand-in there: it has to lie inside what it stands for.
 |---|---:|---|---|
 | Trees | 340 m | middle crown to 490 m, far crown of one cluster | one sheet over all of them |
 | Young ones | 340 m | far crown to 600 m | the same sheet |
-| Giants | 500 m | middle crown to 1 km | far crown and trunk, for good |
+| Giants | 500 m | middle crown to 850 m | far crown and trunk, for good |
 
 - **Far crown:** rings of boughs, one above the other, that hang together. Separate sprays took five
   to seven clusters a tree.
@@ -82,11 +82,19 @@ The dwarves' town, forge, foundry and caves, from 34 m to 222 m below zero. No p
 - **The great tree's boughs** (`src/fronds.ts`) are cut along the outline in their picture. Far away the
   engine draws no pictures, and there whole cards stood as pale sheets. Costs 0.8 MB and 5% of the
   triangles from 400 m.
+- **The great tree's crown from afar:** each spray of 8 triangles has a twin of 3, with its corners. The 28 inner boughs change
+  over between 240 and 400 m, the 15 that reach out furthest between 600 and 1,000 m; what bend is lost is a pixel wide, two for
+  the largest. Without it the cook kept all 59,500 triangles up to 1.45 km, and 11,200 of them up to 5 to 8 km: sprays this wide
+  have no step of their own before the closed shape. `cook check` doesn't say so.
 - **The other giants' sprays** are cut along the needles too, with as many triangles as their cards had: the
   outline is off by 3 to 9% of the room's instead of 15 to 29%. Near by the shader opens each up until all
-  its twigs are in. The middle crown is some of these sprays, a little bigger. The last one is about 100 triangles
-  along the same sprays, tied into one piece: a plain shape there showed through the finer crowns, and the
-  cook gives a tall crown of 100 loose pieces a shell of its own.
+  its twigs are in. The middle crown is some of these sprays, a little bigger. The last one is the same sprays
+  with one triangle each, which covers a bough almost as well as eight. From 1 to 1.5 km a giant shows 89 to 94%
+  of the green it shows from the side at 500 m, and at 3 km 89 to 114%. The cook thins this crown as loose
+  leaves and lets the rest grow, once its largest spray is small enough on screen. The three big ones of a
+  tree's top would hold that up, so they are a shape of their own. The 4 to 11 sprays of a tree that stand out
+  most are pulled in by 1.3 m in the mean: from about 2 km on the cook puts seven whorls in a crown's place, and
+  only if no spray is far from them do the giants join the zone's far shape in time to get simpler with it.
 
 ## Open, in order of worth
 
