@@ -399,7 +399,14 @@ camera comes round behind it. It stops at walls, before shapes that aren't here 
 world ends. Stuck for 1.5 s with a key held, it hops back. With `?hero=0` B still shows the spirit,
 because only then the water below is known: rider and board come as soon as their file is here.
 
-All three need the zone's solid shapes, which come after the picture. A zone cooked before
+**H** calls the zone's own mount, and sends it away again: in Signal Dunes its camel, and Nalati's horse wherever a
+zone has none (`crates/client/src/steeds.rs`). Both have four paces. With a key held the horse canters (8.6 m/s), with
+Shift he gallops (14.8); the camel does 7.5 and 11.5. On a phone the thumb chooses, at the edge of its stick the gallop.
+They jump about a metre high, once, go into water up to the belly and no further, and stop at walls. The files,
+`data/horse.wshero` (0.8 MB) and `data/camel.wshero` (1.3 MB), are fetched at the first H that needs them. Without one
+the page says so, and one stays on foot. Any hero sits on them: `crates/hero/src/sit.rs`.
+
+All four need the zone's solid shapes, which come after the picture. A zone cooked before
 2026-12-22 has none: the page says so, nothing in it stops the camera, and F stays in flight.
 Scripts' poses and flights, and P, always switch noclip on.
 

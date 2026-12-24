@@ -3,6 +3,7 @@
 
 use crate::file::{Drive, Hero, Joint, MOST_BONES};
 use crate::pose::{Matrix, Pose};
+use crate::sit::{Saddle, sit};
 use glam::{Quat, Vec3};
 use std::f32::consts::{PI, TAU};
 
@@ -20,6 +21,8 @@ pub struct Motion {
     pub swims: Option<bool>,
     /// On a board. Then `on_ground` says that it hovers over something.
     pub ride: Option<Ride>,
+    /// On a mount with a saddle. Whatever else they do, they sit.
+    pub sits: Option<Saddle>,
 }
 
 /// How somebody stands on a board.
@@ -78,6 +81,8 @@ const BENDS: f32 = 1.1;
 
 /// Seconds to step on a board and off again, and in which everything on it follows.
 const MOUNTS: f32 = 0.3;
+/// Seconds to swing into a saddle.
+const SWINGS: f32 = 0.45;
 const RIDES: f32 = 0.07;
 /// Where the board comes from: behind the feet.
 const COMES: Vec3 = Vec3::new(0.0, -0.2, -1.5);
@@ -187,6 +192,7 @@ pub struct Player {
     lean: f32,
     /// How it rides, a little later. None on foot.
     ride: Option<Ride>,
+    sits: bool,
     /// Radians: how far it still has to turn after stepping on, and how far the wheel is round.
     aside: f32,
     wheel: f32,
@@ -233,6 +239,7 @@ impl Player {
             yaw,
             lean: 0.0,
             ride: None,
+            sits: false,
             aside: 0.0,
             wheel: 0.0,
             strokes: 0.0,
@@ -264,11 +271,22 @@ impl Player {
         let dt = dt.clamp(0.0, 0.25);
         let (up, level) = (motion.velocity.y, motion.velocity.with_y(0.0));
         let speed = level.length();
+        if let Some(saddle) = motion.sits {
+            if !self.sits {
+                self.slide(SWINGS);
+                (self.sits, self.ride) = (true, None);
+            }
+            (self.yaw, self.idle) = (saddle.yaw, self.idle + dt);
+            let mut pose = self.standing(hero);
+            sit(hero, &mut pose, &saddle);
+            return self.show(hero, pose, dt);
+        }
         if let Some(ride) = motion.ride {
+            self.sits = false;
             let pose = self.ride(hero, ride, motion, dt);
             return self.show(hero, pose, dt);
         }
-        if self.ride.take().is_some() {
+        if self.ride.take().is_some() | std::mem::take(&mut self.sits) {
             (self.air, self.aloft, self.up) = (Air::No, 0.0, up);
             (self.gait, self.lean) = (0.0, 0.0);
             self.slide(MOUNTS);
@@ -604,6 +622,19 @@ impl Player {
         }
     }
 
+    /// It faces this way whatever it does. Call it after `go`: a mount turns without going anywhere.
+    pub fn face(&mut self, yaw: f32) {
+        self.yaw = yaw;
+    }
+    /// It sits on a mount.
+    pub fn sits(&self) -> bool {
+        self.sits
+    }
+    /// Where this body has the places of a rider, if it is a mount. `tilt` as in `matrices_on`.
+    pub fn saddle(&self, hero: &Hero, tilt: Quat, fast: f32) -> Option<Saddle> {
+        Saddle::of(hero, &self.out, tilt, self.yaw, fast)
+    }
+
     /// Radians it faces: 0 is +Z, and a quarter turn is +X.
     pub fn yaw(&self) -> f32 {
         self.yaw
@@ -618,5 +649,14 @@ impl Player {
     /// The matrices that move the surface, from the resting body to one that stands at its feet and faces +Z.
     pub fn matrices(&self, hero: &Hero, out: &mut [Matrix; MOST_BONES]) {
         self.out.matrices(hero, out);
+    }
+    /// The same, with all of the body turned by `tilt` about its feet.
+    pub fn matrices_on(&self, hero: &Hero, tilt: Quat, out: &mut [Matrix; MOST_BONES]) {
+        self.matrices(hero, out);
+        for m in out.iter_mut() {
+            let column = |c: usize| tilt * Vec3::new(m[0][c], m[1][c], m[2][c]);
+            let all = [0, 1, 2, 3].map(column);
+            *m = std::array::from_fn(|r| all.map(|c| c[r]));
+        }
     }
 }

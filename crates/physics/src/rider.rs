@@ -1,4 +1,5 @@
-//! Somebody on a hoverboard, on the shapes of [`Touch`]: fast, a little above ground and water.
+//! Somebody on a hoverboard, on the shapes of [`Touch`]: fast, a little above ground and water. Or on another
+//! [`Mount`], such as the horse of `horse.rs`: the same body with other numbers.
 //!
 //! Like the walker it moves in steps of a fixed length, and nothing goes through a wall: every step is
 //! swept. Nor does it outrun the shapes: all of the way that it needs to stop on must be here, else it brakes.
@@ -11,20 +12,11 @@ use glam::Vec3;
 use rapier3d::control::{CharacterLength::Absolute, KinematicCharacterController};
 use std::f32::consts::{PI, TAU};
 
-/// Metres a second at most: on a road, and anywhere else.
+/// Metres a second at most, on a road.
 pub const FASTEST: f32 = 40.0;
-const OFF_ROAD: f32 = 20.0;
 /// The place of "road" in `format::solid::KINDS`.
 const ROAD: u8 = 6;
-/// Metres a second, each second: speeding up, letting go (at rest, and more for each metre a second),
-/// against the way it goes, back on slower ground, and for want of shapes ahead.
-const SPEEDS_UP: f32 = 13.0;
-const COASTS: [f32; 2] = [4.5, 0.25];
-const BRAKES: f32 = 24.0;
-const EASES_OFF: f32 = 12.0;
-const STOPS: f32 = 32.0;
-/// Radians a second it turns at most, slow and at full speed, and how soon it follows.
-const TURNS: [f32; 2] = [4.4, 1.5];
+/// Seconds in which a turn follows.
 const STEERS: f32 = 0.09;
 /// Parts of a slip to the side that go each second.
 const GRIPS: f32 = 7.0;
@@ -45,8 +37,8 @@ const LIFTS: [f32; 2] = [-9.0, 14.0];
 const FOLLOWS: f32 = 0.05;
 const GRAVITY: f32 = 22.0;
 const FALL: f32 = 60.0;
-const JUMP: f32 = 8.8;
-const JUMPS: u8 = 2;
+/// Legs come down so many seconds before they touch. Until then a jump goes on, over a fence and not onto it.
+const TOUCHES: f32 = 0.12;
 /// Seconds after a jump in which nothing holds it down.
 const LEAVES: f32 = 0.25;
 /// Cosine of 50 degrees. Steeper is a wall.
@@ -56,8 +48,7 @@ const HALVES: f32 = 0.55;
 const RADIUS: f32 = 0.3;
 const SKIN: f32 = 0.002;
 const THIN: f32 = 0.03;
-/// The board reaches so far ahead of its rider, and is kept off walls softly.
-const NOSE: f32 = 0.6;
+/// It is kept off walls softly.
 const SOFT: f32 = 0.08;
 const PUSHES: f32 = 1.5;
 /// Seconds partly in something, wedged in a gap, after which it goes back to where it rode freely.
@@ -68,8 +59,56 @@ const STALLED: f32 = 1.5;
 const STAYS: f32 = 0.5;
 const HOPS_BACK: f32 = 5.0;
 const HOPS: u8 = 2;
+/// Legs hop back only this part of a jump high.
+const SHIES: f32 = 0.4;
 /// Metres below the lowest solid thing where a fall ends.
 const LOST: f32 = 5.0;
+
+/// What one rides, in numbers.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Mount {
+    /// Metres a second at most: on a road, and anywhere else.
+    pub fastest: f32,
+    pub off_road: f32,
+    /// Metres a second, each second: speeding up, letting go (at rest, and more for each metre a second),
+    /// against the way it goes, back on slower ground, and for want of shapes ahead.
+    pub speeds_up: f32,
+    pub coasts: [f32; 2],
+    pub brakes: f32,
+    pub eases_off: f32,
+    pub stops: f32,
+    /// Radians a second it turns at most, slow and at full speed.
+    pub turns: [f32; 2],
+    /// Metres from the ground to the rider's box: a board hovers so high, and legs reach down from there.
+    pub hovers: f32,
+    /// Metres a second upwards, and how often before it lands.
+    pub jump: f32,
+    pub jumps: u8,
+    /// It reaches so far ahead of its rider.
+    pub nose: f32,
+    /// Legs. Those have four paces of their own, in metres a second, and nothing between them for long. Without:
+    /// it glides at any speed.
+    pub paces: Option<[f32; 4]>,
+    /// It goes so many metres deep into water and no deeper. Without: over it.
+    pub wades: Option<f32>,
+}
+
+pub static BOARD: Mount = Mount {
+    fastest: FASTEST,
+    off_road: 20.0,
+    speeds_up: 13.0,
+    coasts: [4.5, 0.25],
+    brakes: 24.0,
+    eases_off: 12.0,
+    stops: 32.0,
+    turns: [4.4, 1.5],
+    hovers: HOVERS,
+    jump: 8.8,
+    jumps: 2,
+    nose: 0.6,
+    paces: None,
+    wades: None,
+};
 
 /// How somebody stands on it: what a body with bones needs to know.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -89,6 +128,7 @@ pub struct Riding {
 /// All places are the middle of the board, in metres from the same point as `Near::at`.
 #[derive(Clone, Copy, Debug)]
 pub struct Rider {
+    on: &'static Mount,
     at: Vec3,
     before: Vec3,
     velocity: Vec3,
@@ -151,8 +191,11 @@ fn way_of(yaw: f32) -> Vec3 {
 }
 
 impl Rider {
-    /// Steps on where a walker's feet are, who looks along `yaw`.
+    /// Steps on the board where a walker's feet are, who looks along `yaw`.
     pub fn new(feet: Vec3, velocity: Vec3, yaw: f32) -> Self {
+        Self::on(&BOARD, feet, velocity, yaw)
+    }
+    pub fn on(on: &'static Mount, feet: Vec3, velocity: Vec3, yaw: f32) -> Self {
         let level = velocity.with_y(0.0);
         let yaw = if level.length() > 1.0 {
             level.x.atan2(level.z)
@@ -160,9 +203,10 @@ impl Rider {
             yaw
         };
         Self {
+            on,
             at: feet,
             before: feet,
-            velocity: velocity.clamp_length_max(FASTEST),
+            velocity: velocity.clamp_length_max(on.fastest),
             yaw,
             turns: 0.0,
             face: Vec3::Y,
@@ -198,6 +242,14 @@ impl Rider {
         self.blown.is_carried()
     }
 
+    pub fn mount(&self) -> &'static Mount {
+        self.on
+    }
+    /// The ground under it, or where that would be while it is in the air: a horse is shown there.
+    pub fn ground(&self) -> Vec3 {
+        self.feet() - Vec3::Y * self.on.hovers
+    }
+
     /// The board as it is shown.
     pub fn feet(&self) -> Vec3 {
         self.before.lerp(self.at, self.rest / STEP)
@@ -217,7 +269,7 @@ impl Rider {
         Riding {
             yaw: self.yaw,
             bank: (-self.turns / 2.2 * (speed / 8.0).min(1.0)).clamp(-1.0, 1.0),
-            speed: (speed / FASTEST).min(1.0),
+            speed: (speed / self.on.fastest).min(1.0),
             low: self.low,
             face: self.face,
         }
@@ -252,29 +304,30 @@ impl Rider {
         let level = self.velocity.with_y(0.0);
         let falls = -self.velocity.y.min(0.0) * 0.1;
         let wide = Vec3::new(RADIUS + 1.0, TALL * 0.5 + 1.5 + falls, RADIUS + 1.0);
-        let way = level * (level.length() / (2.0 * STOPS) + 0.05);
+        let way = level * (level.length() / (2.0 * self.on.stops) + 0.05);
         [middle(self.at), way, wide]
     }
 
     /// Goes on for `dt` seconds. `water` is the height of the water that it is over, or in.
     pub fn go(&mut self, touch: &Touch, near: &[Near], wish: Wish, water: Option<f32>, dt: f32) {
         self.rest = (self.rest + dt.max(0.0)).min(STEP * 12.0);
-        if wish.jump && (self.rides || self.jumps < JUMPS) {
+        if wish.jump && (self.rides || self.jumps < self.on.jumps) {
             // Riding off an edge uses up the first jump. A ramp adds to it.
             (self.jumps, self.velocity.y) = if self.rides {
-                (1, JUMP + self.velocity.y.clamp(0.0, 4.0))
+                (1, self.on.jump + self.velocity.y.clamp(0.0, 4.0))
             } else {
-                (self.jumps.max(1) + 1, JUMP)
+                (self.jumps.max(1) + 1, self.on.jump)
             };
             (self.leapt, self.rides) = (0.0, false);
         }
         while self.rest >= STEP {
             self.rest -= STEP;
-            self.step(touch, near, wish.way, water);
+            self.step(touch, near, wish, water);
         }
     }
 
-    fn step(&mut self, touch: &Touch, near: &[Near], wish: Vec3, water: Option<f32>) {
+    fn step(&mut self, touch: &Touch, near: &[Near], wish: Wish, water: Option<f32>) {
+        let (wish, run) = (wish.way, wish.run);
         self.before = self.at;
         let [at, way, wide] = self.needs();
         if !touch.has(near, at, Vec3::ZERO, wide) {
@@ -283,7 +336,10 @@ impl Rider {
             self.velocity = Vec3::ZERO;
             return;
         }
-        let short = way != Vec3::ZERO && !touch.has(near, at, way, wide);
+        // It floats rather than drowns, but it doesn't go there.
+        let water = water.map(|w| w - self.on.wades.unwrap_or(0.0));
+        let deep = self.on.wades.is_some() && self.is_deep_ahead(touch, near, water);
+        let short = deep || way != Vec3::ZERO && !touch.has(near, at, way, wide);
         let floor = self.floor(touch, near, water);
         let goes = if self.rides { Goes::Rides } else { Goes::Soars };
         if (self.blown).blow(&touch.air, near, self.at, &mut self.velocity, wish, goes) {
@@ -293,25 +349,26 @@ impl Rider {
                 return;
             }
         } else {
-            self.steer(wish, short);
+            self.steer(wish, run, short);
             self.rise(touch, near, floor.as_ref());
             self.keep_off(touch, near);
         }
         self.glide(touch, near);
-        self.after(touch, near, floor, wish != Vec3::ZERO);
+        // At deep water it waits, and isn't stuck.
+        self.after(touch, near, floor, wish != Vec3::ZERO && !deep);
     }
 
     /// The higher of ground and water below.
     fn floor(&self, touch: &Touch, near: &[Near], water: Option<f32>) -> Option<Floor> {
         let ball = Body::ball(RADIUS * 0.8);
-        let down = Vec3::Y * -(TALL * 0.5 + HOVERS + HOLDS + 2.0 - ball.radius);
+        let down = Vec3::Y * -(TALL * 0.5 + self.on.hovers + HOLDS + 2.0 - ball.radius);
         let solid = touch.sweep(near, &ball, middle(self.at), down);
         let solid = solid.map(|h| Floor {
             high: h.point.y,
             face: h.normal,
             kind: h.kind,
         });
-        let reach = self.at.y - HOVERS - HOLDS - 2.0..self.at.y + 4.0;
+        let reach = self.at.y - self.on.hovers - HOLDS - 2.0..self.at.y + 4.0;
         let wet = water.filter(|w| reach.contains(w)).map(|high| Floor {
             high,
             face: Vec3::Y,
@@ -323,7 +380,22 @@ impl Rider {
         }
     }
 
-    fn steer(&mut self, wish: Vec3, short: bool) {
+    /// The way ahead leads into water that is too deep. `water`: the lowest ground at which it still stands.
+    fn is_deep_ahead(&self, touch: &Touch, near: &[Near], water: Option<f32>) -> bool {
+        let Some(least) = water.filter(|w| *w > self.at.y - self.on.hovers - 1.0) else {
+            return false;
+        };
+        let speed = self.velocity.with_y(0.0).length();
+        let far = self.on.nose + speed * speed / (2.0 * self.on.stops);
+        let ball = Body::ball(RADIUS * 0.8);
+        let from = middle(self.at);
+        let down = Vec3::Y * -(from.y - least).max(0.1);
+        let deep = |from| touch.sweep(near, &ball, from, down).is_none();
+        // Who is in it already may go anywhere, or they would never get out.
+        deep(from + way_of(self.yaw) * far) && !deep(from)
+    }
+
+    fn steer(&mut self, wish: Vec3, run: bool, short: bool) {
         let level = self.velocity.with_y(0.0);
         let speed = level.length();
         let wish = wish.with_y(0.0).clamp_length_max(1.0);
@@ -334,8 +406,9 @@ impl Rider {
             0.0
         };
         let back = off.abs() > BACK && speed > 3.0;
-        let fast = (speed / FASTEST).min(1.0);
-        let most = TURNS[0] + (TURNS[1] - TURNS[0]) * fast.sqrt();
+        let fast = (speed / self.on.fastest).min(1.0);
+        let [slow, quick] = self.on.turns;
+        let most = slow + (quick - slow) * fast.sqrt();
         let to = if back {
             0.0
         } else {
@@ -347,32 +420,45 @@ impl Rider {
         let ahead = way_of(self.yaw);
         let mut along = level.dot(ahead);
         let slip = (level - ahead * along) * (-GRIPS * STEP).exp();
-        let top = if self.road { FASTEST } else { OFF_ROAD };
+        let top = if self.road {
+            self.on.fastest
+        } else {
+            self.on.off_road
+        };
         // Uphill it gets slower. Downhill it doesn't get faster.
         let climb = (-self.face.dot(ahead) / self.face.y.max(0.2)).max(0.0) / HALVES;
         let top = top / (1.0 + climb * climb);
         let goal = if back {
             0.0
+        } else if let Some([walk, trot, canter, gallop]) = self.on.paces {
+            let pace = match push {
+                _ if run && push > 0.01 => gallop,
+                p if p > 0.75 => canter,
+                p if p > 0.4 => trot,
+                p if p > 0.01 => walk,
+                _ => 0.0,
+            };
+            top.min(pace) * off.cos().max(0.35)
         } else {
             top * push * off.cos().max(0.35)
         };
         let by = if short {
-            STOPS
+            self.on.stops
         } else if along < goal {
-            SPEEDS_UP
+            self.on.speeds_up
         } else if back {
-            BRAKES
+            self.on.brakes
         } else if push > 0.01 {
-            EASES_OFF
+            self.on.eases_off
         } else if self.blown.just_let_go() {
             // With hands off it comes to rest where the air put it, and doesn't glide on over the edge.
-            BRAKES
+            self.on.brakes
         } else {
-            COASTS[0] + COASTS[1] * along.abs()
+            self.on.coasts[0] + self.on.coasts[1] * along.abs()
         };
         let goal = if short { 0.0 } else { goal };
         along = toward(along, goal, by * STEP);
-        let level = (ahead * along + slip).clamp_length_max(FASTEST);
+        let level = (ahead * along + slip).clamp_length_max(self.on.fastest);
         self.velocity = level.with_y(self.velocity.y);
     }
 
@@ -399,7 +485,7 @@ impl Rider {
         let ball = Body::ball(RADIUS * 0.8);
         let up = CLIMBS + (slope * far).max(0.0);
         let from = self.at + ahead * far + Vec3::Y * (up + ball.radius);
-        let down = Vec3::Y * -(up + HOVERS + 1.5 + (slope * far).abs());
+        let down = Vec3::Y * -(up + self.on.hovers + 1.5 + (slope * far).abs());
         let next = touch.sweep(near, &ball, from, down);
         let next = next.filter(|h| h.normal.y > STANDS).map(|h| h.point.y);
         // Over water the ground ahead only counts if it comes out of it.
@@ -407,11 +493,14 @@ impl Rider {
         let next = next.unwrap_or(floor.high);
         // What stands out of the slope that it is on.
         let bump = (next - floor.high - slope * far).max(0.0);
-        let over = self.at.y - floor.high - bump - HOVERS;
-        if over > HOLDS {
+        let over = self.at.y - floor.high - bump - self.on.hovers;
+        let legs = self.on.paces.is_some();
+        if over > HOLDS || legs && self.jumps > 0 && over > -v * TOUCHES {
             self.velocity.y = falls;
             return;
         }
+        // A board hops over a step. Legs only go up it.
+        let over = if legs { over + bump } else { over };
         let follow = ((next - floor.high) / far).clamp(-1.0, 1.2) * speed;
         let least = LIFTS[0].min(follow);
         let to = (follow - over * SPRINGS).clamp(least, LIFTS[1].max(follow + 2.0));
@@ -432,7 +521,8 @@ impl Rider {
     fn go_with_the_air(&mut self) {
         let level = self.velocity.with_y(0.0);
         let to = if level.length() > 2.0 {
-            (apart(self.yaw, level.x.atan2(level.z)) * 3.2).clamp(-TURNS[0], TURNS[0])
+            (apart(self.yaw, level.x.atan2(level.z)) * 3.2)
+                .clamp(-self.on.turns[0], self.on.turns[0])
         } else {
             0.0
         };
@@ -446,7 +536,7 @@ impl Rider {
     fn keep_off(&mut self, touch: &Touch, near: &[Near]) {
         let ahead = way_of(self.yaw);
         let along = self.velocity.dot(ahead).max(0.0);
-        let long = NOSE + along * 0.15;
+        let long = self.on.nose + along * 0.15;
         let rise = if along > 0.5 {
             (self.velocity.y / along).clamp(-0.5, 1.2)
         } else {
@@ -464,7 +554,7 @@ impl Rider {
         if h.normal.y.abs() > STANDS || meets < 0.1 {
             return;
         }
-        let left = (h.part * long - NOSE) * meets;
+        let left = (h.part * long - self.on.nose) * meets;
         let most = (left / SOFT).max(-PUSHES);
         let into = -self.velocity.dot(n);
         if into > most {
@@ -485,7 +575,9 @@ impl Rider {
             ..Default::default()
         };
         let centre = middle(start);
-        let moved = touch.here().control(near, &body(), centre, way, &kcc, &mut |_| {});
+        let moved = touch
+            .here()
+            .control(near, &body(), centre, way, &kcc, &mut |_| {});
         self.at = start + (moved.to - centre);
         // A correction mustn't push it through something thin.
         let out = touch.out_of(near, &body(), middle(self.at));
@@ -515,7 +607,7 @@ impl Rider {
             let (had, got) = (self.velocity, (self.at - start) / STEP);
             let level = got.with_y(0.0);
             if level.length() < 0.98 * had.with_y(0.0).length() {
-                self.velocity = level.clamp_length_max(FASTEST);
+                self.velocity = level.clamp_length_max(self.on.fastest);
             }
             self.velocity.y = if had.y > 0.0 {
                 had.y.min(got.y.max(0.0))
@@ -575,7 +667,8 @@ impl Rider {
                 .map(|p| (*p - self.at).with_y(0.0));
             let back = came.find(|b| b.length() > STAYS);
             let back = back.map_or(-way_of(self.yaw), |b| b.normalize());
-            self.velocity = back * HOPS_BACK + Vec3::Y * JUMP;
+            let up = self.on.jump * if self.on.paces.is_some() { SHIES } else { 1.0 };
+            self.velocity = back * HOPS_BACK + Vec3::Y * up;
             (self.leapt, self.rides, self.jumps) = (0.0, false, 1);
         }
     }
@@ -586,7 +679,7 @@ impl Rider {
             trail: [to, None],
             began: self.began,
             home: self.home,
-            ..Self::new(to.unwrap_or(self.began), Vec3::ZERO, self.yaw)
+            ..Self::on(self.on, to.unwrap_or(self.began), Vec3::ZERO, self.yaw)
         };
     }
 }

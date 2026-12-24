@@ -127,6 +127,10 @@ pub struct Renderer {
     /// The bodies on this card. Only those that stand somewhere are drawn: one, and two while the one turns
     /// into the other.
     pub heroes: [Option<HeroPainter>; SEATS],
+    /// What whoever is on foot rides, if that is a body of its own.
+    pub mount: Option<HeroPainter>,
+    /// They sit on it, and lay one shadow with it.
+    pub ridden: bool,
     canvas: OffscreenCanvas,
     context: GpuCanvasContext,
     engine: Engine,
@@ -298,6 +302,8 @@ impl Renderer {
             pools,
             pipelines,
             heroes: Default::default(),
+            mount: None,
+            ridden: false,
             canvas,
             context,
             engine,
@@ -667,6 +673,10 @@ impl Renderer {
         for hero in self.heroes.iter().flatten() {
             hero.prepare(&encoder, &self.pools);
         }
+        if let Some(mount) = &self.mount {
+            let riders: &[_] = if self.ridden { &self.heroes } else { &[] };
+            mount.prepare_with(&encoder, &self.pools, riders);
+        }
         self.draw_world(&encoder, view, frame, &mut report);
         self.draw_glow(&encoder);
         self.draw_tone(&encoder);
@@ -782,7 +792,10 @@ impl Renderer {
         // Each covers so much of those before it that in the end all have their share.
         let draw_skies = || {
             // After everything solid. A picture of names has numbers for colours, so nobody is in it.
-            let heroes = || self.heroes.iter().flatten().filter(|_| !view.names);
+            let heroes = || {
+                let all = self.heroes.iter().flatten().chain(&self.mount);
+                all.filter(|_| !view.names)
+            };
             for hero in heroes() {
                 hero.draw(&main, &self.pools);
             }

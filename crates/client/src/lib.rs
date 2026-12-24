@@ -45,6 +45,7 @@ pub mod shadergen;
 pub mod share;
 pub mod shelf;
 pub mod skies;
+pub mod steeds;
 pub mod steps;
 #[cfg(target_arch = "wasm32")]
 pub mod store;
