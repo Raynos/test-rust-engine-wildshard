@@ -26,9 +26,18 @@ fn rock() -> Touch {
     land(&[floor(0.0), block(Vec3::new(-3., 5., -3.), Vec3::new(3., 80., 3.))].concat(), false)
 }
 
+/// Only its underside: rock that is open from above and at its sides, as under the islands. Out of rock that is closed
+/// all round no jump leads.
+fn shell() -> Touch {
+    let mut under = block(Vec3::new(-3., 5., -3.), Vec3::new(3., 80., 3.));
+    under.retain(|t| t.iter().all(|p| p.y == 5.0));
+    assert_eq!(under.len(), 2);
+    land(&[floor(0.0), under].concat(), false)
+}
+
 #[test]
 fn whoever_hangs_under_rock_hops_and_gets_out_with_a_key() {
-    let t = rock();
+    let t = shell();
     for way in [Vec3::X, -Vec3::Z] {
         let mut w = on(Vec3::Y * 20.0);
         go(&t, &mut w, Wish::default(), 4.0);
@@ -108,9 +117,11 @@ fn whoever_holds_a_ladder_or_is_carried_by_the_air_does_not_hop() {
     t.put_winds(HERE[0].zone, Winds::read(marks).expect("winds"));
     let mut w = on(Vec3::ZERO);
     go(&t, &mut w, walk(Vec3::X), 1.5);
+    // What they had begun comes to its end first.
+    go(&t, &mut w, Wish::default(), 1.0);
     let high = w.feet().y;
     go(&t, &mut w, Wish::default(), 5.0);
-    assert!(w.climbing().is_some() && w.counts.hopped == 0, "{w:?}");
+    assert!(high > 1.0 && w.climbing().is_some() && w.counts.hopped == 0, "{w:?}");
     assert!((w.feet().y - high).abs() < 0.1, "{high}: {w:?}");
     let mut w = on(Vec3::new(-20., 0.01, 0.));
     let mut carried = 0;
