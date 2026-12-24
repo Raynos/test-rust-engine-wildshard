@@ -51,6 +51,16 @@ pub struct Lift {
     pub stops: Vec<Stop>,
 }
 
+impl Lift {
+    /// Rather a ferry: somewhere it is far from its first stop, and not only above it.
+    pub fn goes_far(&self) -> bool {
+        let first = self.stops[0].pose.pos;
+        self.stops
+            .iter()
+            .any(|s| (s.pose.pos - first).with_y(0.0).length() > 15.0)
+    }
+}
+
 /// What there is in a zone, in its own metres.
 #[derive(Clone, Debug, Default)]
 pub struct Spots {
@@ -311,7 +321,8 @@ impl World {
                 kind.carries = Carries::read(t).map_err(|e| odd("carries", e)).ok();
             }
             // The whole file is read, and only what is solid is kept.
-            let solid = read(format!("{}.wshard", kind.name)).and_then(|b| kind.read(&b, &mut world.notes));
+            let solid =
+                read(format!("{}.wshard", kind.name)).and_then(|b| kind.read(&b, &mut world.notes));
             if let Err(e) = solid {
                 world.notes.push(format!("{}: {e}", kind.name));
             }
@@ -368,6 +379,15 @@ impl World {
         let inside = (0..side).contains(&x) && (0..side).contains(&z);
         let k = *self.cells.get(inside.then_some((z * side + x) as usize)?)? as usize;
         (k < self.kinds.len()).then_some(k)
+    }
+
+    /// The cell where all of them come together.
+    pub fn village(&self) -> Option<[i32; 2]> {
+        let is_one = |c: &&[i32; 2]| {
+            let k = self.kind(**c);
+            k.is_some_and(|k| self.kinds[k].name.starts_with("village"))
+        };
+        self.allowed.iter().find(is_one).copied()
     }
 
     pub fn is_allowed(&self, cell: [i32; 2]) -> bool {

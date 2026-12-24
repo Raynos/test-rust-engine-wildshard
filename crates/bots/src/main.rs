@@ -6,14 +6,17 @@
 //! `home` is the cell that they stay round, `wide` how many cells they go from there, and `share` the part of a
 //! processor that looking for ways may take. `key` is the file into which the server
 //! has written its secret (`server --bot-key file`): without it they have no names. Without `seconds` they stay for good. Each minute it says what they have
-//! done and what that cost, and at once where one of them is stuck.
+//! done and what that cost, and at once where one of them is stuck. Before they come in it looks for the ways between
+//! the gates and to all that there is to do, which takes a minute or two.
 
-use bots::bot::{Bot, Now, STUCK, Tally};
+use bots::bot::{Bot, GREETS, Now, STUCK, Tally};
 use bots::crates::Yards;
 use bots::data::World;
+use bots::day::{Places, Thing};
 use bots::finder::Finder;
 use client::camera::WorldPos;
 use client::people::{People, Said};
+use glam::Vec3;
 use net::{Ask, Called, Hello, IsBot, Mine, Name, News, TICK_MS, Things, VERSION};
 use server::wire::{Gone, WebSocket, Wire};
 use std::collections::VecDeque;
@@ -260,13 +263,9 @@ fn sum(bots: &[Bot]) -> Tally {
         all.metres += t.metres;
         for (to, one) in [
             (&mut all.crossed, t.crossed),
-            (&mut all.climbed, t.climbed),
             (&mut all.rode, t.rode),
-            (&mut all.lifted, t.lifted),
-            (&mut all.swam, t.swam),
-            (&mut all.pushed, t.pushed),
             (&mut all.waved, t.waved),
-            (&mut all.gathered, t.gathered),
+            (&mut all.rested, t.rested),
             (&mut all.stuck, t.stuck),
             (&mut all.left, t.left),
             (&mut all.fell, t.fell),
@@ -275,10 +274,83 @@ fn sum(bots: &[Bot]) -> Tally {
         ] {
             *to += one;
         }
+        for i in 0..all.did.len() {
+            all.did[i] += t.did[i];
+            all.failed[i] += t.failed[i];
+        }
+        all.stood = all.stood.max(t.stood);
         all.longest = all.longest.max(t.longest);
         all.waited = all.waited.max(t.waited);
     }
     all
+}
+
+/// What was done, and how often that failed.
+fn things(t: &Tally) -> String {
+    let one = |thing: Thing| {
+        let i = thing as usize;
+        let (did, failed) = (t.did[i], t.failed[i]);
+        format!("{did} {} (not {failed})", thing.name())
+    };
+    Thing::ALL.map(one).join(", ")
+}
+
+/// How many of them get about, looked at once a second.
+#[derive(Default)]
+struct Moves {
+    next: f64,
+    looks: [u32; 2],
+    /// Of the last minute and of all.
+    moved: [u32; 2],
+    enough: [u32; 2],
+    rested: [u32; 2],
+    least: usize,
+}
+impl Moves {
+    fn look(&mut self, now: f64, bots: &[Bot]) {
+        if now < self.next {
+            return;
+        }
+        self.next = now + 1000.0;
+        let many = bots.iter().filter(|b| b.moves).count();
+        let rests = bots.iter().filter(|b| b.rests()).count();
+        self.least = if self.looks[0] == 0 {
+            many
+        } else {
+            self.least.min(many)
+        };
+        for i in 0..2 {
+            self.looks[i] += 1;
+            self.moved[i] += many as u32;
+            self.rested[i] += rests as u32;
+            self.enough[i] += u32::from(many * 10 >= bots.len() * 7);
+        }
+    }
+
+    /// A minute's words, after which the next one begins.
+    fn told(&mut self, people: usize) -> String {
+        let part = |all: [u32; 2], i: usize| f64::from(all[i]) / f64::from(self.looks[i].max(1));
+        let text = format!(
+            "{:.1} of {people} move (least {}, 14 of 20 for {:.0} % of the time), {:.1} rest; since the start \
+             {:.1} move ({:.0} %), {:.1} rest",
+            part(self.moved, 0),
+            self.least,
+            part(self.enough, 0) * 100.0,
+            part(self.rested, 0),
+            part(self.moved, 1),
+            part(self.enough, 1) * 100.0,
+            part(self.rested, 1),
+        );
+        for all in [
+            &mut self.looks,
+            &mut self.moved,
+            &mut self.enough,
+            &mut self.rested,
+        ] {
+            all[0] = 0;
+        }
+        text
+    }
 }
 
 fn main() {
@@ -316,6 +388,11 @@ fn main() {
     }
     let world = Arc::new(world);
     let finder = Finder::new(world.clone(), o.share);
+    let mut places = Places::default();
+    for n in places.learn(&world, &finder) {
+        println!("note: {n}");
+    }
+    let _ = std::io::stdout().flush();
     let mut touch = world.touch(true);
     let start = Instant::now();
     let since_1970 = SystemTime::now()
@@ -324,7 +401,8 @@ fn main() {
     let mut bots: Vec<Bot> = (0..o.people).map(|n| Bot::new(n, &world)).collect();
     let mut lines: Vec<Line> = (0..o.people).map(|n| Line::new(n, since_1970)).collect();
     let mut yards = Yards::default();
-    let mut nearest = vec![None; o.people];
+    let mut others: Vec<Vec<(u32, Vec3)>> = vec![Vec::new(); o.people];
+    let mut moves = Moves::default();
     let (mut last, mut next, mut told, mut before) = (0.0, 0.0, 0.0, cost());
     let (mut late, mut log) = (0.0f64, Vec::new());
     loop {
@@ -361,10 +439,10 @@ fn main() {
                 let decks = |cell: [i32; 2], number: u16| {
                     touch.deck(world.kind(cell)? as u32, number as usize)
                 };
-                let others = line.people.others(now, &decks).iter();
-                let others = others.filter(|p| !p.empty).map(|p| (p.id, p.at.from(me)));
-                nearest[i] =
-                    others.min_by(|a, b| a.1.length_squared().total_cmp(&b.1.length_squared()));
+                let all = line.people.others(now, &decks).iter();
+                let all = all.filter(|p| !p.empty).map(|p| (p.id, p.at.from(me)));
+                others[i] = all.filter(|o| o.1.length() < GREETS).collect();
+                others[i].sort_by(|a, b| a.1.length_squared().total_cmp(&b.1.length_squared()));
             }
         }
         let mut cells: Vec<[i32; 2]> = bots.iter().map(|b| b.body.cell).collect();
@@ -374,7 +452,7 @@ fn main() {
         let dt = dt.min(bots::body::MOST);
         for cell in cells {
             let mut here: Vec<&mut Bot> = bots.iter_mut().filter(|b| b.body.cell == cell).collect();
-            let places = yards.places(&world, &touch, cell);
+            let crates = yards.places(&world, &touch, cell);
             yards.with(&world, &mut touch, cell, |touch| {
                 for bot in &mut here {
                     let i = bot.number;
@@ -384,8 +462,9 @@ fn main() {
                         finder: &finder,
                         time: now / 1000.0,
                         clock,
-                        other: nearest[i],
-                        crates: &places,
+                        others: &others[i],
+                        crates: &crates,
+                        places: &mut places,
                         log: &mut log,
                     };
                     while let Some(k) = answers.iter().position(|a| a.0 == i) {
@@ -414,6 +493,7 @@ fn main() {
                 (line.wire, line.tries_at, line.lost) = (None, now + AGAIN, line.lost + 1);
             }
         }
+        moves.look(now, &bots);
         for l in log.drain(..) {
             println!("{l}");
         }
@@ -421,8 +501,8 @@ fn main() {
         if now - told >= 60_000.0 || over {
             let (t, is) = (sum(&bots), cost());
             println!(
-                "{:.0} s: {} of {} there, {:.1} km, {} cells crossed ({} riding), {} ladders, {} lifts, {} swims, {} crates, \
-                 {} waves, {} gathered; stuck {}, left {}, put back {}, ways {} (none {}); longest in one place {:.1} s, for a way {:.1} s; \
+                "{:.0} s: {} of {} there, {:.1} km, {} cells crossed ({} riding), {}, \
+                 {} waves, {} rests; {}; stuck {}, left {}, put back {}, ways {} (none {}); longest stuck {:.1} s, for a way {:.1} s, stood {:.1} s; \
                  {:.1} % of a processor, {:.0} MB, a tick {late:.0} ms late, lines lost {}",
                 now / 1000.0,
                 lines.iter().filter(|l| l.wire.is_some()).count(),
@@ -430,12 +510,10 @@ fn main() {
                 t.metres / 1000.0,
                 t.crossed,
                 t.rode,
-                t.climbed,
-                t.lifted,
-                t.swam,
-                t.pushed,
+                things(&t),
                 t.waved,
-                t.gathered,
+                t.rested,
+                moves.told(bots.len()),
                 t.stuck,
                 t.left,
                 t.fell,
@@ -443,6 +521,7 @@ fn main() {
                 t.no_way,
                 t.longest,
                 t.waited,
+                t.stood,
                 (is[0] - before[0]) / (now - told).max(1.0) * 100_000.0,
                 is[1],
                 lines.iter().map(|l| l.lost).sum::<u32>(),
@@ -451,7 +530,11 @@ fn main() {
             let _ = std::io::stdout().flush();
             if over {
                 // So that a test run can fail by it.
-                std::process::exit(if t.longest > STUCK { 3 } else { 0 });
+                std::process::exit(if t.longest > STUCK || t.stood > STUCK {
+                    3
+                } else {
+                    0
+                });
             }
         }
     }

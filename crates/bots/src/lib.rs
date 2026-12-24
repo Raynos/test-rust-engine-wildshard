@@ -8,11 +8,13 @@
 //! - `body`: somebody on foot or riding, by the page's own walker
 //! - `crates`: what they push about
 //! - `bot`: what one of them is up to
+//! - `day`: where it goes, and what it wants to do there
 
 pub mod body;
 pub mod bot;
 pub mod crates;
 pub mod data;
+pub mod day;
 pub mod finder;
 pub mod paths;
 

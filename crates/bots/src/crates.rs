@@ -82,6 +82,7 @@ impl Yards {
 
     /// One moment of a cell in which `bots` are. `told`: the server's clock in milliseconds and what one of them has
     /// heard. `now`: milliseconds, by the clock that they tell the server.
+    #[allow(clippy::too_many_arguments, reason = "one place calls it")]
     pub fn go(
         &mut self,
         world: &World,

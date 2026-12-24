@@ -1,19 +1,17 @@
 //! What a bot is up to. It has a list of things to do, does one after the other, and thinks of new ones when there is
-//! none left: a stroll, a run along the road, the next zone, a ladder, a lift, a swim, a crate, the others in the
-//! village. It never does more than push the keys: the body is the player's.
+//! none left (see `day`). It never does more than push the keys: the body is the player's.
 
 use crate::Rng;
 use crate::body::Body;
 use crate::data::{Ladder, PITCH, World};
+use crate::day::{Day, Places, Thing, off_by, opens, soonest};
 use crate::finder::{Answer, Ask, Finder};
 use crate::paths::{Found, Goal, Need};
-use client::steeds::Steed;
-use client::who::Who;
 use glam::Vec3;
 use net::Stance;
 use std::collections::VecDeque;
 use std::sync::Arc;
-use touch::{BOARD, Mount, OnWater, Touch, Wish};
+use touch::{Mount, Touch, Wish};
 
 /// Seconds in one place, while it wants to get on, that count as stuck; and those after which it gives up what it
 /// was about, and after which it comes in anew elsewhere, as somebody would who loads the page again.
@@ -26,13 +24,17 @@ const GETS_ON: f32 = 1.5;
 const DODGES: f32 = 0.8;
 const JUMPS: f32 = 1.8;
 const ASKS_ANEW: f32 = 3.0;
-/// It gathers with the others so many seconds at the start of each round.
-const ROUND: f64 = 900.0;
-const GATHERS: f64 = 170.0;
 /// Somebody this near is waved at, for so long, and not again for a while. In metres and seconds.
-const GREETS: f32 = 7.0;
+pub const GREETS: f32 = 10.0;
 const WAVES: f64 = 2.4;
 const KNOWS: f64 = 120.0;
+/// Whoever waits for longer walks to and fro on its last steps: so many, so far apart, at this part of its speed.
+const PACES: f32 = 1.5;
+const STEPS: usize = 8;
+const APART: f32 = 0.8;
+const SLOWLY: f32 = 0.4;
+/// Seconds that it stands on a lift at most before that goes.
+const EARLY: f64 = 6.0;
 /// Nobody rides faster among people, in metres a second.
 const RIDES: f32 = 22.0;
 const BRAKES: f32 = 6.0;
@@ -47,28 +49,36 @@ pub enum Pace {
 
 /// One thing to do. All places are in the metres of the cell that it is in.
 #[derive(Clone, Debug)]
-enum Todo {
+pub(crate) enum Todo {
     Way(Goal, Pace, usize),
     Swim(f32),
     Along(Vec<Vec3>, Pace),
     /// Over the edge of the cell, through the gate on that side.
     Cross([i32; 2], Pace),
     Wait(f32, Option<Vec3>),
+    /// With the others in the village.
+    Rest(f32),
+    /// As near to there as one gets, and it is no matter how near that is.
+    View(Goal, Pace, usize),
     Up(Ladder),
     Down(Ladder),
     /// A ride on this lift.
     Lift(usize),
-    /// Until the lift is at a stop with enough time left to get on, or off.
-    At(usize, usize, f64),
+    /// Until the lift is at a stop with enough time left to get on (then true), or off.
+    At(usize, usize, f64, bool),
     /// Against this crate, wherever it is now.
     Push(usize),
+    /// What it was about is done.
+    Did(Thing),
 }
 
 impl Todo {
     fn name(&self) -> &'static str {
         match self {
             Todo::Way(_, Pace::Rides(_), _) | Todo::Along(_, Pace::Rides(_)) => "rides",
-            Todo::Way(..) | Todo::Along(..) => "walks",
+            Todo::Way(..) | Todo::Along(..) | Todo::View(..) => "walks",
+            Todo::Rest(_) => "rests",
+            Todo::Did(_) => "is done",
             Todo::Swim(_) => "swims",
             Todo::Cross(..) => "crosses",
             Todo::Wait(..) => "waits",
@@ -85,13 +95,13 @@ impl Todo {
 pub struct Tally {
     pub metres: f64,
     pub crossed: u32,
-    pub climbed: u32,
     pub rode: u32,
-    pub lifted: u32,
-    pub swam: u32,
-    pub pushed: u32,
+    /// How often it did each `Thing`, and couldn't.
+    pub did: [u32; 6],
+    pub failed: [u32; 6],
+    /// Rests in the village.
+    pub rested: u32,
     pub waved: u32,
-    pub gathered: u32,
     pub stuck: u32,
     /// It came in anew elsewhere.
     pub left: u32,
@@ -102,6 +112,8 @@ pub struct Tally {
     /// The longest time in one place while it wanted to get on, and for which it waited for a way.
     pub longest: f32,
     pub waited: f32,
+    /// The longest time in one place, whatever for, but for rests in the village.
+    pub stood: f32,
 }
 
 /// What it sees and needs in one moment.
@@ -113,10 +125,11 @@ pub struct Now<'a> {
     pub time: f64,
     /// The server's clock in seconds, by which everything moves.
     pub clock: Option<f64>,
-    /// The nearest other person: their number, and where they are seen from this bot's feet.
-    pub other: Option<(u32, Vec3)>,
+    /// Other people near it, the nearest first: their number, and where they are seen from this bot's feet.
+    pub others: &'a [(u32, Vec3)],
     /// Where the crates of its cell are, by their number.
     pub crates: &'a [Vec3],
+    pub places: &'a mut Places,
     pub log: &'a mut Vec<String>,
 }
 
@@ -124,16 +137,19 @@ pub struct Bot {
     pub number: usize,
     pub body: Body,
     pub tally: Tally,
-    rng: Rng,
-    script: VecDeque<Todo>,
+    pub(crate) rng: Rng,
+    pub(crate) day: Day,
+    pub(crate) script: VecDeque<Todo>,
     /// The first of the script has begun: when, and in which cell.
-    began: Option<(f64, [i32; 2])>,
+    pub(crate) began: Option<(f64, [i32; 2])>,
     /// Seconds that it has waited for a way, if it does.
     asked: Option<f32>,
+    /// For which one of the script that is: while it rests it asks for the way after that.
+    ahead: usize,
     /// So many answers come that it doesn't want any more.
     stale: u32,
     /// How often it has asked for another way to the same place.
-    tries: u8,
+    pub(crate) tries: u8,
     /// How far along its way it is.
     leg: usize,
     /// Where it was last seen to get on, and for how long it hasn't since.
@@ -149,7 +165,15 @@ pub struct Bot {
     /// Whom it has greeted, and when.
     known: VecDeque<(u32, f64)>,
     fell: u32,
-    gathered: i64,
+    /// Its last steps, and where on them it walks to and fro, if it does: to which one, and whether ahead.
+    steps: VecDeque<Vec3>,
+    paced: Option<(usize, bool)>,
+    /// Where it stands, and since how many seconds.
+    spot: Vec3,
+    stood: f32,
+    /// Where it was a second ago, how long ago that is, and whether it had moved then.
+    was: (Vec3, f32),
+    pub moves: bool,
 }
 
 /// What came of a moment of doing something.
@@ -162,16 +186,16 @@ enum Goes {
     Fails(&'static str),
 }
 
-const SIDES: [[i32; 2]; 4] = [[1, 0], [0, 1], [-1, 0], [0, -1]];
+pub(crate) const SIDES: [[i32; 2]; 4] = [[1, 0], [0, 1], [-1, 0], [0, -1]];
 
-fn level(v: Vec3) -> Vec3 {
+pub(crate) fn level(v: Vec3) -> Vec3 {
     v.with_y(0.0)
 }
 fn flat(side: [i32; 2]) -> Vec3 {
     Vec3::new(side[0] as f32, 0.0, side[1] as f32)
 }
 /// The middle of a gate, a little inside.
-fn gate(side: [i32; 2], inside: f32) -> Vec3 {
+pub(crate) fn gate(side: [i32; 2], inside: f32) -> Vec3 {
     flat(side) * (PITCH * 0.5 - inside)
 }
 
@@ -184,12 +208,14 @@ impl Bot {
         let body = Self::comes_in(&mut rng, world, number);
         Bot {
             number,
+            day: Day::at(body.cell),
             body,
             tally: Tally::default(),
             rng,
             script: VecDeque::new(),
             began: None,
             asked: None,
+            ahead: 0,
             stale: 0,
             tries: 0,
             leg: 0,
@@ -203,7 +229,12 @@ impl Bot {
             waves: None,
             known: VecDeque::new(),
             fell: 0,
-            gathered: -1,
+            steps: VecDeque::new(),
+            paced: None,
+            spot: Vec3::ZERO,
+            stood: 0.0,
+            was: (Vec3::ZERO, 0.0),
+            moves: false,
         }
     }
 
@@ -219,10 +250,16 @@ impl Bot {
         self.waves.is_some()
     }
 
+    /// Whether it is among the others in the village just now.
+    pub fn rests(&self) -> bool {
+        matches!(self.script.front(), Some(Todo::Rest(_)))
+    }
+
     /// Drops all that it was about.
     fn forget(&mut self) {
         self.script.clear();
         self.began = None;
+        self.ahead = 0;
         self.stale += u32::from(self.asked.take().is_some());
     }
 
@@ -236,50 +273,69 @@ impl Bot {
             return;
         };
         self.tally.waited = self.tally.waited.max(waited);
-        let first = self.script.pop_front();
-        self.began = None;
-        match (first, answer) {
+        let i = std::mem::take(&mut self.ahead);
+        let what = self.script.remove(i);
+        if i == 0 {
+            self.began = None;
+        }
+        match (what, answer) {
             (Some(Todo::Way(goal, pace, _)), Answer::Way(found)) => {
-                self.found(found, pace, Some(goal), now)
+                self.found(i, found, pace, goal, now)
             }
-            (Some(Todo::Swim(_)), Answer::Way(found)) => {
-                if matches!(found, Found::Way(_)) {
-                    self.tally.swam += 1;
-                }
-                self.found(found, Pace::Walks(1.0), None, now);
+            (Some(Todo::View(_, pace, _)), Answer::Way(Found::Way(p) | Found::Near(p))) => {
+                self.script.insert(i, Todo::Along(p, pace));
+            }
+            (Some(Todo::View(goal, pace, _)), Answer::Way(found)) => {
+                self.found(i, found, pace, goal, now)
+            }
+            (Some(Todo::Swim(_)), Answer::Way(Found::Way(p))) => {
+                self.script.insert(i, Todo::Along(p, Pace::Walks(1.0)));
+            }
+            (Some(Todo::Swim(_)), Answer::Way(_)) => {
+                self.script.truncate(i);
+                self.fails(now, "no water that it gets to");
             }
             (Some(Todo::Lift(number)), Answer::Lift(ways)) => self.takes(number, &ways, now),
             _ => self.script.clear(),
         }
     }
 
-    fn found(&mut self, found: Found, pace: Pace, goal: Option<Goal>, now: &mut Now) {
+    fn found(&mut self, i: usize, found: Found, pace: Pace, goal: Goal, now: &mut Now) {
+        // Without the way what comes after it can't be done.
         match found {
-            Found::Way(points) => self.script.push_front(Todo::Along(points, pace)),
-            // As near as it got is a walk, too, but what was to come there can't be done.
+            Found::Way(points) => return self.script.insert(i, Todo::Along(points, pace)),
+            // As near as it got is a walk, too.
             Found::Near(points) => {
-                self.script.clear();
-                self.script.push_front(Todo::Along(points, pace));
+                self.script.truncate(i);
+                let end = points.last().map_or(0.0, |p| p.distance(goal.at));
+                self.script.push_back(Todo::Along(points, pace));
+                self.fails(now, &format!("the way ends {end:.0} m short"));
             }
             Found::Shut(places) => {
                 self.tally.no_way += 1;
-                self.script.clear();
+                self.script.truncate(i);
                 // Ground that leads nowhere at all is a trap, or the net has a hole there.
                 if places < 40 {
-                    let to = goal.map_or(String::new(), |g| format!(" to {:.1}", g.at));
                     self.says(
                         now,
-                        &format!("finds no way{to}, only {places} places round it"),
+                        &format!(
+                            "finds no way to {:.1}, only {places} places round it",
+                            goal.at
+                        ),
                     );
                     // After a few of them it leaves.
                     self.still = self.still.max(STUCK) + 4.0;
                 }
+                self.fails(now, "no way");
             }
-            Found::Nothing => self.script.clear(),
+            Found::Nothing => {
+                self.script.truncate(i);
+                self.fails(now, "nothing there");
+            }
         }
     }
 
-    fn says(&self, now: &mut Now, what: &str) {
+    pub(crate) fn says(&self, now: &mut Now, what: &str) {
         let (cell, at) = (self.body.cell, self.body.feet());
         let kind = now
             .world
@@ -304,11 +360,22 @@ impl Bot {
         let (_, home) = *self.began.get_or_insert_with(|| {
             (self.leg, self.returns, self.jumped) = (0, false, false);
             self.before = self.still;
+            // Whoever has walked to and fro goes on from there.
+            if let Some((i, _)) = self.paced.take() {
+                self.steps.truncate(i + 1);
+            }
             (now.time, cell)
         });
         let mut wish = Wish::default();
         let mut wants = false;
-        if self.waves.is_none() && self.asked.is_none() {
+        let waits = self.asked.is_some() && self.ahead == 0;
+        if waits && self.waves.is_none() {
+            // On its feet, that is, and not at once.
+            let long = self.asked.is_some_and(|a| a > PACES);
+            if let Some(w) = self.paces(false).filter(|_| long) {
+                (wish, wants) = (w, true);
+            }
+        } else if self.waves.is_none() {
             let first = self.script.front().cloned();
             let goes = match first {
                 Some(Todo::Cross(..)) | None => self.does(first, now),
@@ -323,14 +390,15 @@ impl Bot {
                     self.script.pop_front();
                     self.began = None;
                     self.tries = 0;
+                    self.ahead = 0;
                 }
                 Goes::Fails(why) => {
                     if !why.is_empty() {
                         let what = self.script.front().map_or("", Todo::name);
                         self.says(now, &format!("{what}, but {why}"));
                     }
-                    self.script.clear();
-                    self.began = None;
+                    self.forget();
+                    self.fails(now, why);
                 }
             }
         }
@@ -348,12 +416,23 @@ impl Bot {
         let cell = self.body.cell;
         let by = [cell[0] - before[0], cell[1] - before[1]];
         let shift = flat(by) * PITCH;
-        (self.anchor, self.last) = (self.anchor - shift, self.last - shift);
+        for p in [
+            &mut self.anchor,
+            &mut self.last,
+            &mut self.spot,
+            &mut self.was.0,
+        ] {
+            *p -= shift;
+        }
         let at = self.body.feet();
         self.tally.metres += f64::from(level(at - self.last).length().min(5.0));
         if by != [0, 0] {
             self.tally.crossed += 1;
+            self.day.tries = 0;
+            self.steps.clear();
+            self.paced = None;
         }
+        self.stands(now, dt);
         let [fell, freed] = self.body.put_back();
         if fell + freed > self.fell {
             self.fell = fell + freed;
@@ -363,6 +442,7 @@ impl Bot {
                 "was put back after a fall, or out of a hole, to where it stands now",
             );
             self.forget();
+            self.fails(now, "");
         }
         if at.distance(self.anchor) > GETS_ON {
             (self.anchor, self.still, self.told) = (at, 0.0, false);
@@ -388,17 +468,97 @@ impl Bot {
         }
         if self.still >= GIVES_UP && self.still - dt < GIVES_UP {
             self.forget();
+            self.fails(now, "it got stuck");
         }
         if self.still >= LEAVES {
             self.tally.left += 1;
             let n = (self.rng.roll() * 1000.0) as usize;
             self.says(now, "leaves and comes in anew");
             self.body = Self::comes_in(&mut self.rng, now.world, n);
+            self.day = Day::at(self.body.cell);
             self.fell = 0;
             self.forget();
             (self.still, self.before, self.told) = (0.0, 0.0, false);
+            self.steps.clear();
+            (self.paced, self.stood) = (None, 0.0);
             self.anchor = self.body.feet();
+            (self.spot, self.was) = (self.anchor, (self.anchor, 0.0));
         }
+    }
+
+    /// There is no way on from here: it leaves, as if it had been stuck for long.
+    pub(crate) fn goes_away(&mut self) {
+        self.still = LEAVES;
+        self.script.push_back(Todo::Wait(1.0, None));
+    }
+
+    /// For how long it stands, whatever for, whether it gets anywhere, and what its last steps were.
+    fn stands(&mut self, now: &mut Now, dt: f32) {
+        let at = self.body.feet();
+        self.was.1 += dt;
+        if self.was.1 >= 1.0 {
+            self.moves = at.distance(self.was.0) > 0.4;
+            self.was = (at, 0.0);
+        }
+        if self.rests() || at.distance(self.spot) > GETS_ON {
+            (self.spot, self.stood) = (at, 0.0);
+        } else {
+            self.stood += dt;
+            if self.stood >= STUCK && self.stood - dt < STUCK {
+                let what = match self.script.front() {
+                    _ if self.asked.is_some() && self.ahead == 0 => "waits for a way",
+                    Some(t) => t.name(),
+                    None => "does nothing",
+                };
+                self.says(now, &format!("STANDS for {STUCK} s, {what}"));
+            }
+            self.tally.stood = self.tally.stood.max(self.stood);
+        }
+        let b = &self.body;
+        if b.climbs() || b.swims() || b.is_carried() {
+            self.steps.clear();
+            self.paced = None;
+        } else if self.paced.is_none()
+            && b.stands()
+            && self.steps.back().is_none_or(|p| off_by(*p, at) > APART)
+        {
+            self.steps.push_back(at);
+            if self.steps.len() > STEPS {
+                self.steps.pop_front();
+            }
+        }
+    }
+
+    /// To and fro on its last steps, as people do who wait. `home`: to the last of them, and then nothing.
+    fn paces(&mut self, home: bool) -> Option<Wish> {
+        let last = self.steps.len().checked_sub(1).filter(|n| *n > 1)?;
+        if self.body.rides() || !self.body.stands() {
+            return None;
+        }
+        if self.still - self.before > 2.0 {
+            // It can't get back there.
+            self.steps.clear();
+            self.paced = None;
+            return None;
+        }
+        let at = self.body.feet();
+        let (mut i, mut ahead) = self.paced.unwrap_or((last, false));
+        ahead |= home;
+        if off_by(self.steps[i], at) < 0.35 {
+            if home && i == last {
+                self.paced = Some((i, true));
+                return None;
+            }
+            ahead = if i == last { false } else { ahead || i == 0 };
+            i = if ahead { i + 1 } else { i - 1 };
+        }
+        self.paced = Some((i, ahead));
+        let way = level(self.steps[i] - at).normalize_or_zero() * SLOWLY;
+        Some(Wish {
+            way,
+            look: way.normalize_or_zero(),
+            ..Wish::default()
+        })
     }
 
     fn greet(&mut self, now: &mut Now) {
@@ -407,214 +567,23 @@ impl Bot {
         }
         let b = &self.body;
         let free = b.stands() && !b.rides() && !b.climbs() && !b.swims() && !b.is_carried();
-        let doing = matches!(self.script.front(), Some(Todo::Along(..) | Todo::Wait(..)));
+        let doing = matches!(
+            self.script.front(),
+            Some(Todo::Along(..) | Todo::Wait(..) | Todo::Rest(_))
+        );
         self.known.retain(|k| now.time - k.1 < KNOWS);
-        let Some((who, off)) = now
-            .other
-            .filter(|o| free && doing && self.waves.is_none() && o.1.length() < GREETS)
-        else {
-            return;
-        };
-        if self.known.iter().any(|k| k.0 == who) {
+        // Nobody stands for ever because so many come by.
+        if !free || !doing || self.waves.is_some() || self.stood > STUCK * 0.6 {
             return;
         }
+        let new =
+            |o: &&(u32, Vec3)| o.1.length() < GREETS && !self.known.iter().any(|k| k.0 == o.0);
+        let Some(&(who, off)) = now.others.iter().find(new) else {
+            return;
+        };
         self.known.push_back((who, now.time));
         self.waves = Some((now.time + WAVES, off));
         self.tally.waved += 1;
-    }
-
-    /// What next?
-    fn think(&mut self, now: &mut Now) {
-        let (cell, world) = (self.body.cell, now.world);
-        self.began = None;
-        self.tries = 0;
-        let Some(kind) = world.kind(cell).filter(|_| world.is_allowed(cell)) else {
-            // It got out of where bots are.
-            self.still = LEAVES;
-            return self.script.push_back(Todo::Wait(1.0, None));
-        };
-        let zone = &world.kinds[kind];
-        if let Some(clock) = now.clock {
-            let round = (clock / ROUND) as i64;
-            if clock.rem_euclid(ROUND) < GATHERS
-                && self.gathered != round
-                && self.gather(now, zone.name.starts_with("village"))
-            {
-                if zone.name.starts_with("village") {
-                    self.gathered = round;
-                }
-                return;
-            }
-        }
-        let spots = &zone.spots;
-        let has = |b: bool, w: f32| if b { w } else { 0.0 };
-        let water = world.water_of(kind).is_some();
-        let weights = [
-            3.0, // a stroll
-            1.5, // along the road
-            3.0, // the next zone
-            has(!spots.ladders.is_empty(), 2.0),
-            has(!spots.lifts.is_empty() && now.clock.is_some(), 2.0),
-            has(water, 1.5),
-            has(!spots.crates.is_empty(), 1.5),
-            1.0, // a rest
-        ];
-        let mut left = self.rng.roll() * weights.iter().sum::<f32>();
-        let pick = weights.iter().position(|w| {
-            left -= w;
-            left < 0.0
-        });
-        let pace = Pace::Walks(self.rng.upto(0.35, 0.9));
-        match pick.unwrap_or(7) {
-            0 => {
-                let (turn, far) = (
-                    self.rng.upto(0.0, std::f32::consts::TAU),
-                    self.rng.upto(20.0, 90.0),
-                );
-                let most = Vec3::splat(PITCH * 0.5 - 8.0);
-                let at = (self.body.feet() + Vec3::new(turn.sin(), 0.0, turn.cos()) * far)
-                    .clamp(-most, most);
-                self.walks(at, pace, 2.0, 4000);
-                self.rests();
-            }
-            1 => {
-                let along = self.rng.upto(-0.45, 0.45) * PITCH;
-                let at = if self.rng.roll() < 0.5 {
-                    Vec3::X
-                } else {
-                    Vec3::Z
-                } * along;
-                let pace = if self.rng.roll() < 0.5 {
-                    Pace::Runs
-                } else {
-                    pace
-                };
-                self.walks(at, pace, 5.0, 30_000);
-                self.rests();
-            }
-            2 => {
-                let open = |s: &&[i32; 2]| world.is_allowed([cell[0] + s[0], cell[1] + s[1]]);
-                let sides: Vec<[i32; 2]> = SIDES.iter().filter(open).copied().collect();
-                if let Some(&side) = self.rng.one(&sides) {
-                    self.crosses(side, &zone.name);
-                }
-            }
-            3 => {
-                if let Some(&l) = self.rng.one(&spots.ladders) {
-                    let goal = Goal {
-                        at: l.foot + l.out * 0.9,
-                        near: 0.6,
-                        level: true,
-                    };
-                    self.script.push_back(Todo::Way(goal, pace, 20_000));
-                    self.script.push_back(Todo::Up(l));
-                    self.rests();
-                    self.script.push_back(Todo::Down(l));
-                }
-            }
-            4 => {
-                let n = (self.rng.roll() * spots.lifts.len() as f32) as usize;
-                self.script.push_back(Todo::Lift(n));
-            }
-            5 => {
-                self.script.push_back(Todo::Swim(120.0));
-                self.script.push_back(Todo::Swim(20.0));
-                self.script.push_back(Todo::Wait(3.0, None));
-            }
-            6 => {
-                let n = (self.rng.roll() * now.crates.len() as f32) as usize;
-                if let Some(&at) = now.crates.get(n) {
-                    let turn = self.rng.upto(0.0, std::f32::consts::TAU);
-                    let aside = Vec3::new(turn.sin(), 0.0, turn.cos()) * 1.5;
-                    let goal = Goal {
-                        at: at + aside,
-                        near: 0.7,
-                        level: true,
-                    };
-                    self.script.push_back(Todo::Way(goal, pace, 12_000));
-                    self.script.push_back(Todo::Push(n));
-                }
-            }
-            _ => self.rests(),
-        }
-        if self.script.is_empty() {
-            self.rests();
-        }
-    }
-
-    fn rests(&mut self) {
-        let secs = self.rng.upto(2.0, 9.0);
-        self.script.push_back(Todo::Wait(secs, None));
-    }
-
-    fn walks(&mut self, at: Vec3, pace: Pace, near: f32, most: usize) {
-        let goal = Goal {
-            at,
-            near,
-            level: false,
-        };
-        self.script.push_back(Todo::Way(goal, pace, most));
-    }
-
-    /// Rides to a gate and through it: the zone's own mount, or the board.
-    fn crosses(&mut self, side: [i32; 2], zone: &str) {
-        let board = self.rng.roll() < 0.4;
-        let steed = Steed::of(Who::of_zone(zone), |s| {
-            s.mount.water != OnWater::Floats && s.mount.flies.is_none()
-        });
-        let pace = if board {
-            Pace::Rides(&BOARD)
-        } else {
-            Pace::Rides(steed.mount)
-        };
-        let goal = Goal {
-            at: gate(side, 2.0),
-            near: 2.5,
-            level: true,
-        };
-        self.script.push_back(Todo::Way(goal, pace, 60_000));
-        self.script.push_back(Todo::Cross(side, pace));
-    }
-
-    /// To the village, or into the ring there. Whether there is one.
-    fn gather(&mut self, now: &Now, is_there: bool) -> bool {
-        let cell = self.body.cell;
-        if is_there {
-            let turn = self.number as f32 * 2.4;
-            let at = Vec3::new(turn.sin(), 0.0, turn.cos()) * self.rng.upto(5.0, 9.0);
-            self.walks(at, Pace::Walks(0.8), 1.5, 30_000);
-            let secs = self.rng.upto(40.0, 80.0);
-            self.script.push_back(Todo::Wait(secs, Some(Vec3::ZERO)));
-            self.tally.gathered += 1;
-            return true;
-        }
-        let far = |c: &[i32; 2]| (c[0] - cell[0]).abs() + (c[1] - cell[1]).abs();
-        let is_village = |c: &&[i32; 2]| {
-            let k = now.world.kind(**c);
-            k.is_some_and(|k| now.world.kinds[k].name.starts_with("village"))
-        };
-        let Some(to) = now
-            .world
-            .allowed
-            .iter()
-            .filter(is_village)
-            .min_by_key(|c| far(c))
-        else {
-            return false;
-        };
-        let nearer = |s: &&[i32; 2]| {
-            let c = [cell[0] + s[0], cell[1] + s[1]];
-            now.world.is_allowed(c) && (to[0] - c[0]).abs() + (to[1] - c[1]).abs() < far(to)
-        };
-        let Some(&side) = SIDES.iter().find(nearer) else {
-            return false;
-        };
-        let name = now
-            .world
-            .kind(cell)
-            .map_or("", |k| &now.world.kinds[k].name);
-        self.crosses(side, name);
-        true
     }
 
     /// Chooses where to get on and off a lift.
@@ -628,7 +597,17 @@ impl Bot {
             return;
         };
         let good: Vec<usize> = (0..ways.len()).filter(|i| ways[*i].is_some()).collect();
-        let Some(&on) = self.rng.one(&good) else {
+        let Some(clock) = now.clock else { return };
+        // The one at which it is time soonest, if it walks there at once.
+        let at = self.body.feet();
+        let far = |i: &usize| {
+            let start = ways[*i].as_ref().map_or(at, |w| w[0]);
+            (*i, f64::from(start.distance(at)) / 3.5 + 1.0)
+        };
+        let far: Vec<(usize, f64)> = good.iter().map(far).collect();
+        let Some(on) = soonest(lift, &far, clock) else {
+            // It isn't its fault, and another time it may come sooner.
+            self.day.now = None;
             return;
         };
         // The next stop where one can get off, and which is another place.
@@ -637,7 +616,9 @@ impl Bot {
             let far = lift.stops[*i].pose.pos.distance(lift.stops[on].pose.pos);
             far > 2.0 && good.contains(i)
         });
-        let Some(off) = off else { return };
+        let Some(off) = off else {
+            return self.fails(now, "it leads nowhere else");
+        };
         let (Some(get_on), Some(mut get_off)) = (ways[on].clone(), ways[off].clone()) else {
             return;
         };
@@ -652,12 +633,14 @@ impl Bot {
         let pace = Pace::Walks(0.9);
         self.script.extend([
             Todo::Way(goal, pace, 20_000),
-            Todo::At(number, on, first),
+            Todo::At(number, on, first, true),
             Todo::Along(get_on, pace),
-            Todo::At(number, off, last),
+            Todo::At(number, off, last, false),
             Todo::Along(get_off, pace),
         ]);
-        self.rests();
+        if let Some((thing, _)) = self.day.now {
+            self.script.push_back(Todo::Did(thing));
+        }
     }
 
     fn asks(&mut self, now: &Now, ask: Ask) {
@@ -680,7 +663,7 @@ impl Bot {
             self.body.mount = None;
         }
         match todo {
-            Todo::Way(goal, pace, most) => {
+            Todo::Way(goal, pace, most) | Todo::View(goal, pace, most) => {
                 let need = Need {
                     rides: matches!(pace, Pace::Rides(_)),
                     most,
@@ -736,9 +719,35 @@ impl Bot {
                     Goes::Rests
                 }
             }
+            Todo::Rest(secs) => {
+                let by = -at;
+                self.body.looks = by.x.atan2(by.z);
+                if since > f64::from(secs) {
+                    self.tally.rested += 1;
+                    return Goes::Done;
+                }
+                // The way on is there by then.
+                if let (None, Some(&Todo::Way(goal, pace, most))) = (self.asked, self.script.get(1))
+                {
+                    let need = Need {
+                        rides: matches!(pace, Pace::Rides(_)),
+                        most,
+                    };
+                    let from = at;
+                    self.asks(now, Ask::Way { from, goal, need });
+                    self.ahead = 1;
+                }
+                Goes::Rests
+            }
+            Todo::Did(thing) => {
+                self.tally.did[thing as usize] += 1;
+                self.day.left = self.day.left.saturating_sub(1);
+                self.day.now = None;
+                Goes::Done
+            }
             Todo::Up(l) => self.up(&l, since),
             Todo::Down(l) => self.down(&l, since),
-            Todo::At(number, stop, needs) => {
+            Todo::At(number, stop, needs, gets_on) => {
                 let kind = now.world.kind(self.body.cell);
                 let lift = kind.and_then(|k| now.world.kinds[k].spots.lifts.get(number));
                 let (Some(lift), Some(clock)) = (lift, now.clock) else {
@@ -746,26 +755,40 @@ impl Bot {
                 };
                 let s = &lift.stops[stop];
                 let part = clock.rem_euclid(lift.period);
-                // At the end of its round it may stand on into the next one.
-                let time = |p: f64| p >= s.from + 0.3 && p + needs < s.until;
-                if time(part) || time(part + lift.period) {
-                    self.tally.lifted += u32::from(self.body.is_carried());
-                    return Goes::Done;
-                }
                 if since > lift.period * 1.5 + 10.0 {
                     return Goes::Fails("the lift never comes, or not for long enough");
                 }
-                Goes::Rests
+                let lead = if gets_on { EARLY } else { f64::INFINITY };
+                let wait = opens(s, lift.period, part, needs, lead);
+                // Not on it any more, or not yet.
+                if !gets_on && !self.body.is_carried() && since > 3.0 {
+                    return Goes::Fails("isn't on the lift");
+                }
+                let ready = if !gets_on {
+                    None
+                } else if wait > 4.0 {
+                    self.paces(false)
+                } else {
+                    self.paces(true)
+                };
+                match ready {
+                    Some(w) => Goes::On(w),
+                    None if wait <= 0.0 => Goes::Done,
+                    None => Goes::Rests,
+                }
             }
             Todo::Push(n) => {
                 // Somebody else may have pushed it away meanwhile.
                 let Some(place) = now.crates.get(n).filter(|p| p.distance(at) < 4.0) else {
-                    return Goes::Done;
+                    return Goes::Fails("the crate is gone");
                 };
                 let by = level(*place - at);
                 if since > 3.5 {
-                    self.tally.pushed += 1;
-                    return Goes::Done;
+                    return if place.distance(self.day.crate_at) > 0.3 {
+                        Goes::Done
+                    } else {
+                        Goes::Fails("the crate doesn't move")
+                    };
                 }
                 let way = by.normalize_or(Vec3::Z);
                 // It may stand against a wall, and that isn't its fault.
@@ -914,7 +937,6 @@ impl Bot {
         let at = self.body.feet();
         let free = !self.body.climbs();
         if free && self.body.stands() && at.y > l.head.y - 0.4 {
-            self.tally.climbed += 1;
             return Goes::Done;
         }
         if since > 6.0 + f64::from(l.head.y - l.foot.y) {
@@ -970,6 +992,7 @@ mod tests {
         finder: Finder,
         time: f64,
         log: Vec<String>,
+        places: Places,
     }
     impl Play {
         fn new(world: World) -> Play {
@@ -980,6 +1003,7 @@ mod tests {
                 world,
                 time: 0.0,
                 log: Vec::new(),
+                places: Places::default(),
             }
         }
         fn go(&mut self, bot: &mut Bot) {
@@ -995,9 +1019,10 @@ mod tests {
                 touch: &mut self.touch,
                 finder: &self.finder,
                 time: self.time,
-                clock: Some(self.time + ROUND * 0.5),
-                other: None,
+                clock: Some(self.time),
+                others: &[],
                 crates: &[],
+                places: &mut self.places,
                 log: &mut self.log,
             };
             if let Some((_, answer)) = answer {
@@ -1094,6 +1119,53 @@ mod tests {
     }
 
     #[test]
+    fn it_looks_about_and_rests_and_begins_again() {
+        let mut play = Play::new(made::world(&made::floor()));
+        let mut bot = at(&play.world, 0.0, 0.1, 0.0);
+        let (mut rested, mut moved, mut all) = (0, 0, 0);
+        for _ in 0..20 * 400 {
+            play.go(&mut bot);
+            rested += u32::from(bot.rests());
+            moved += u32::from(bot.moves);
+            all += 1;
+        }
+        let t = &bot.tally;
+        assert!(
+            t.did[Thing::View as usize] > 3 && t.rested > 1,
+            "{t:?} {:?}",
+            play.log
+        );
+        assert!(t.stood < STUCK && t.left == 0, "{t:?} {:?}", play.log);
+        assert!(
+            moved * 2 > all - rested,
+            "{moved} of {all}, {rested} rested"
+        );
+    }
+
+    #[test]
+    fn who_waits_walks_to_and_fro() {
+        let mut play = Play::new(made::world(&made::floor()));
+        let mut bot = at(&play.world, 0.0, 0.1, 0.0);
+        bot.steps = (0..6)
+            .map(|i| Vec3::new(i as f32 - 5.0, 0.0, 0.0))
+            .collect();
+        let mut far = 0.0f32;
+        for _ in 0..20 * 20 {
+            if let Some(w) = bot.paces(false) {
+                bot.body.go(&mut play.touch, &play.world, w, 0.05);
+            }
+            far = far.max(-bot.body.feet().x);
+            assert!(bot.body.feet().x.abs() < 6.0);
+        }
+        assert!(far > 4.0, "{far}");
+        for _ in 0..20 * 6 {
+            let Some(w) = bot.paces(true) else { break };
+            bot.body.go(&mut play.touch, &play.world, w, 0.05);
+        }
+        assert!(bot.body.feet().length() < 0.6, "{:?}", bot.body.feet());
+    }
+
+    #[test]
     fn it_waves_once_at_who_comes_near() {
         let mut play = Play::new(made::world(&made::floor()));
         let mut bot = at(&play.world, 0.0, 0.1, 0.0);
@@ -1110,8 +1182,9 @@ mod tests {
                 finder: &play.finder,
                 time: play.time,
                 clock: None,
-                other: Some((5, Vec3::new(3.0, 0.0, 0.0))),
+                others: &[(5, Vec3::new(3.0, 0.0, 0.0))],
                 crates: &[],
+                places: &mut play.places,
                 log: &mut play.log,
             };
             bot.go(&mut now, 0.05);
