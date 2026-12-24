@@ -1839,6 +1839,64 @@ fn every_cluster_keeps_its_lamps() {
     ::cook::back::same_pages(&file, &made).expect("the same lamps in its pages");
 }
 
+/// A reader has a group open before its near part. So what stands more than once has its places on the texture in the
+/// group, and only the author's values in the near part.
+#[test]
+fn a_near_part_leaves_out_what_its_group_has() {
+    use ::cook::wspack::{Material, ShaderModule, SurfaceUse};
+    use format::group::{Group, parts};
+    use format::zone::{NO_NEAR, Unpacker, ZoneFile};
+    let mut b = PackBuilder::new("marked", [-60.0, -30.0, -60.0, 60.0, 90.0, 60.0]);
+    b.json.shaders.push(ShaderModule {
+        name: "marks".into(),
+        wgsl: "fn surface_marks(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface { return Surface(vec3f(fract(p.uv), 0.5), 1.0, p.nrm, 1.0, vec3f(0.0), p.extra.x, 0.0); }".into(),
+        hash: "marks".into(),
+        nodes: 10,
+        textures: 0,
+        max_offset: 0.0,
+        uses_extra: vec!["lamps".into()],
+        animated: false,
+    });
+    let look = Material {
+        name: "marks".into(),
+        standard: None,
+        surface: Some(SurfaceUse { shader: 0, params: vec![], textures: vec![] }),
+        ..b.json.materials[0].clone()
+    };
+    b.json.materials.push(look);
+    let (pos, tris, col) = ground(60);
+    let land = b.mesh("land", &pos, &tris, &col);
+    b.place(land, 0, Kind::Static, &[IDENTITY]);
+    let (pos, tris, col) = ball(24, |d| d * (3.0 + noise(d * 9.0) * 0.8));
+    let rock = b.mesh("rock", &pos, &tris, &col);
+    let uv: Vec<[f32; 2]> = pos.iter().map(|p| [p[0] * 0.3 + p[1], p[2] * 0.3]).collect();
+    b.json.meshes[rock].uv = Some(b.floats(&uv));
+    b.extra(rock, "lamps", &pos.iter().map(|p| 0.5 + 0.1 * p[1]).collect::<Vec<_>>());
+    let at = |i: u32| [(i % 8) as f32 * 14.0 - 49.0, (i / 8) as f32 * 20.0 - 40.0];
+    let rocks: Vec<[f32; 12]> =
+        (0..40).map(at).map(|[x, z]| [1.0, 0.0, 0.0, x, 0.0, 1.0, 0.0, 0.6, 0.0, 0.0, 1.0, z]).collect();
+    b.place(rock, b.json.materials.len() - 1, Kind::Rock, &rocks);
+    let file = cook_pack(&b.finish(), &Options { rounded: true, ..Default::default() }).expect("cook").file;
+    let (new, _) = ::cook::renew::renew(&file).expect("new form");
+    let mut words = vec![0u128; new.len().div_ceil(16)];
+    bytemuck::cast_slice_mut::<u128, u8>(&mut words)[..new.len()].copy_from_slice(&new);
+    let zone = ZoneFile::read(&bytemuck::cast_slice(&words)[..new.len()]).expect("zone");
+    let mut u = Unpacker::default();
+    let (mut base, mut near) = (Group::default(), Group::default());
+    let mut textured = 0;
+    for (g, r) in (0..).zip(&zone.groups.records).filter(|(_, r)| r.near != NO_NEAR) {
+        zone.read_group(g, None, &mut u, &mut base).expect("a group");
+        zone.read_group(g, Some(&base), &mut u, &mut near).expect("a near part");
+        for (b, n) in base.clusters.iter().zip(&near.clusters) {
+            assert_eq!(b.parts & n.parts, 0, "group {g} of step {} has something twice", r.step);
+            textured += (b.parts & parts::UV != 0 && n.parts & parts::AUTHOR != 0) as usize;
+        }
+    }
+    assert!(textured > 0, "no textured copy has a near part");
+    let made = ::cook::back::back(&new).expect("pages");
+    ::cook::back::same_pages(&file, &made).expect("the same pages");
+}
+
 /// The boat of a ride that has one at each gate is in the file once. A boat with another deck is another model.
 #[test]
 fn movers_that_carry_the_same_share_a_model() {
