@@ -76,6 +76,7 @@ fn last_give() -> usize {
     ((FLOOR + third()) * PER_HALVING) as usize + 1
 }
 /// Pages needed go with about this power of the distances of all things. Measured with ten zones on a phone's screen.
+const EVEN_FROM: f32 = 25.0;
 const EVEN_YIELDS: f32 = 0.4;
 /// Halvings of them to give in one go, at least and at most.
 const EVEN_STEP: [f32; 2] = [0.05, 0.3];
@@ -267,6 +268,8 @@ pub(crate) struct Sizes {
     even_at: f64,
     even_back_at: f64,
     even_bar: f32,
+    /// When it last flew fast.
+    flew_at: f64,
 }
 
 /// Turns "needs level x or finer" into "in use at level x".
@@ -343,6 +346,7 @@ impl Sizes {
             even_at: 0.0,
             even_back_at: f64::MIN,
             even_bar: 0.0,
+            flew_at: f64::MIN,
         }
     }
     /// After a jump a whole new place can come in at once, before a sweep has seen any of it.
@@ -1177,6 +1181,19 @@ impl Brain {
         let most = self.cfg.even_most;
         if most == 0.0 {
             return new;
+        }
+        if self.cfg.even_flying {
+            if self.speed > EVEN_FROM {
+                self.sizes.flew_at = self.now;
+            }
+            if self.now - self.sizes.flew_at > 0.5 {
+                // In its own time, whether there is room or not: then the land gives instead.
+                let known = steady && now == to && self.sizes.begun >= self.sizes.even_at;
+                if to > 0.0 && known {
+                    (self.even[1], self.sizes.even_bar) = ((to - EVEN_STEP[1]).max(0.0), 0.0);
+                }
+                return new;
+            }
         }
         // The next step waits for a sweep that has seen all of the last one. Not for `changed_at`: with a full pool
         // the detail behind the camera may change at every sweep.

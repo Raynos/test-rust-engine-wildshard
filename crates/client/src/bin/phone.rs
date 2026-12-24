@@ -171,6 +171,7 @@ mod native {
         hiding: Option<f32>,
         /// `Config::even_most`.
         even: Option<f32>,
+        even_flying: bool,
     }
 
     pub struct Try<'w> {
@@ -202,6 +203,7 @@ mod native {
                 config.tile_limit = (config.tile_slots as f32 * f) as u32;
             }
             config.even_most = tries.even.unwrap_or(0.0);
+            config.even_flying = tries.even_flying;
             let mut brain = Brain::new(config, world)?;
             brain.set_picture(rows, aspect);
             Ok(Try {
@@ -385,6 +387,7 @@ mod native {
             fill: given("--fill")?,
             hiding: given("--hiding")?,
             even: given("--even")?,
+            even_flying: args.iter().any(|a| a == "--even-flying"),
         };
         // Copies of models may go down to this share before the land goes on.
         let least = num("--models-to", 0.6)? as f32;
@@ -408,7 +411,11 @@ mod native {
             "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|"
         );
         let mut worst = vec![Worst::default(); world.names.len()];
+        let only = text("--zones");
         for (kind, sum) in worst.iter_mut().enumerate() {
+            if only.is_some_and(|z| !z.split(',').any(|z| z == world.names[kind])) {
+                continue;
+            }
             (sum.detail, sum.models, sum.sharp) = (1.0, 1.0, 1.0);
             (sum.fly[0], sum.fly[1]) = (1.0, 1.0);
             for cell in world.cells(kind) {
@@ -499,10 +506,17 @@ mod native {
                         let mut p = at.moved([0.0, (h.ground + 60.0 - at.m[1]).max(0.0), 0.0]);
                         let (mut most, mut wrong, mut lowest, mut low_models) = (0.0f32, 0u32, 1.0f32, 1.0f32);
                         let (mut pages, mut bare) = (0u32, 0usize);
-                        for _ in 0..480 {
+                        let (mut trace, mut low_at) = (String::new(), None);
+                        for n in 0..480 {
                             p = p.moved(way.map(|x| x * fly * FRAME as f32));
                             t.frame(p, dir(0.8, pitch), false);
                             let s = &t.brain.stats;
+                            if s.quality * s.even < lowest - 0.01 {
+                                low_at = Some((n, p, check::bands(&t.brain, 8.0), check::held_for(&t.brain).0, check::near_uses(&t.brain), check::uses(&t.brain)));
+                            }
+                            if n % 30 == 0 {
+                                trace += &format!(" {:.2}/{:.2}/{:.2}/{:.2}", s.quality * s.even, s.models * s.even, s.even, s.full[6]);
+                            }
                             (lowest, low_models) = (lowest.min(s.quality * s.even), low_models.min(s.models * s.even));
                             pages = pages.max(s.pages_needed + s.pages_spare + s.in_flight);
                             bare = bare.max(check::without_parents(&t.brain));
@@ -510,8 +524,23 @@ mod native {
                             wrong += u32::from(many > 0);
                             most = most.max(px);
                         }
+                        let after = t.brain.stats;
                         t.vel = [0.0; 3];
-                        let s = &t.brain.stats;
+                        // The same place, come to by flying and by a jump. Then the one where detail was lowest.
+                        let calm = t.settle(p, dir(0.8, pitch), 60.0, false);
+                        let landed = t.brain.stats;
+                        let there = |p: WorldPos| -> Result<_, String> {
+                            let mut f = Try::new(&world, &sizes, [rows, aspect], mb_s, tries)?;
+                            let calm = f.settle(p, dir(0.8, pitch), 60.0, true).is_some();
+                            let s = f.brain.stats;
+                            Ok(format!("{:.2}/{:.2}{}", s.quality * s.even, s.models * s.even, if calm { "" } else { " restless" }))
+                        };
+                        println!("REST {} {cell:?} {name}: landed {:.2}/{:.2}/{:.2} after {calm:?} s, jumped there {}", world.names[kind], landed.quality * landed.even, landed.models * landed.even, landed.even, there(p)?);
+                        if let Some((n, at, bands, held, near, uses)) = low_at {
+                            println!("LOW {} {cell:?} {name}: at {:.1} s over {:?} at {:.0?}, at rest there {}. Bands {bands:.0?}. Held {held:?}, near {near:?}, uses {uses:.0?}", world.names[kind], f64::from(n) * FRAME, at.cell, at.m, there(at)?);
+                        }
+                        println!("TRACE land/models/even/full each 0.5 s:{trace}");
+                        let s = &after;
                         let f = &mut sum.fly;
                         f[0] = f[0].min(lowest);
                         f[1] = f[1].min(low_models);

@@ -127,6 +127,8 @@ pub struct Config {
     /// halvings of theirs before the land alone gives more. Alone it frees next to nothing: what takes the room
     /// then is near by. 0: it goes on alone.
     pub even_most: f32,
+    /// Only in flight: at rest the land gives alone, and what all gave comes back.
+    pub even_flying: bool,
     /// Once the renderer says where the camera looks, its lists are reckoned for that view. A
     /// share of what a view sees with so many degrees more on each side has to fit as well, and
     /// a share of the worst of all directions. Turned to at once, the rest is too much for a
@@ -196,6 +198,7 @@ impl Config {
             seen_tris: 9.9e6,
             lists_drop: false,
             even_most: 0.0,
+            even_flying: false,
             turn_deg: 30.0,
             turn_share: [0.6, 0.5],
             timeout_s: 4.0,

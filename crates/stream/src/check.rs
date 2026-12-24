@@ -621,6 +621,33 @@ pub fn off_full(b: &Brain, px: f32) -> [(f32, f32); 2] {
     out.map(|(all, wrong, most)| (wrong as f32 / all.max(1) as f32, most))
 }
 
+/// The land in view against full detail, by how far away it is: to 30 m, 100, 300, 1,000, 3,000, and further. How much of
+/// the picture it takes up, roughly, how much of that is over `px` pixels wrong, and the most pixels.
+pub fn bands(b: &Brain, px: f32) -> [[f32; 3]; 6] {
+    let mut out = [[0.0f32; 3]; 6];
+    let even = b.stats.even;
+    for (id, n) in b.nodes.iter().enumerate().filter(|(_, n)| n.is(USED) && n.is(ON) && !n.is(FIXED) && !n.is(COPIES) && b.sees(n.cell, &n.bx)) {
+        let at = b.local(n.cell);
+        for (bit, k, reach) in finer(b, id).filter(|(_, k, _)| k.tier & crate::meta::MODEL == 0) {
+            if n.kids_on >> bit & 1 == 1 {
+                continue;
+            }
+            let bx = k.bounds();
+            let d = box_dist(at, &bx).max(b.nearest(at, n.cell, k.group, false));
+            let by = b.cfg.limit_px * reach / even / d.max(0.05);
+            let size = (0..3).map(|i| (bx.max[i] - bx.min[i]).powi(2)).sum::<f32>().sqrt() * 0.5;
+            let share = (size / d.max(size)).powi(2);
+            let band = [30.0, 100.0, 300.0, 1000.0, 3000.0].iter().take_while(|m| d > **m).count();
+            let o = &mut out[band];
+            o[0] += share;
+            o[1] += if by > px { share } else { 0.0 };
+            o[2] = o[2].max(by);
+        }
+    }
+    let all = out.iter().map(|o| o[0]).sum::<f32>().max(1.0e-6);
+    out.map(|o| [100.0 * o[0] / all, 100.0 * o[1] / all, o[2]])
+}
+
 /// What is on: zone, group, pages, and the finer groups that stand in for a part of it.
 pub fn standing(b: &Brain) -> Vec<([u32; 3], Vec<u32>)> {
     let on = (0..b.nodes.len()).filter(|&i| b.nodes[i].is(USED) && b.nodes[i].is(ON) && !b.nodes[i].is(FIXED));
