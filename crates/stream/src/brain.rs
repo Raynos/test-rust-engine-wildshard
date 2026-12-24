@@ -286,6 +286,14 @@ pub struct Ask {
     pub px: f32,
 }
 
+/// An [`Ask`] that is more urgent now than when it was made.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Sooner {
+    pub ticket: u32,
+    /// As in [`Ask`], and never 0.
+    pub px: f32,
+}
+
 /// Copy one 16 KiB page or tile into its slot, before drawing this frame.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct CopyIn {
@@ -712,6 +720,7 @@ pub struct Brain {
     fixed_pages: u32,
     pub(crate) sizes: Sizes,
     pub(crate) asks: Vec<Ask>,
+    pub(crate) sooner: Vec<Sooner>,
     pub(crate) copies: Vec<CopyIn>,
     pub(crate) tile_changes: Vec<TileChange>,
     pub(crate) near_changes: Vec<NearChange>,
@@ -968,6 +977,7 @@ impl Brain {
             far_slot,
             sizes: Sizes::new(&cfg),
             asks: Vec::with_capacity(TICKETS),
+            sooner: Vec::with_capacity(TICKETS),
             copies: Vec::with_capacity((cfg.open_bytes.max(cfg.frame_bytes * MOST_PACE as u32) / PAGE_BYTES) as usize + MAX_PAGES),
             tile_changes: Vec::with_capacity(1024 + tiles_named),
             near_changes: Vec::with_capacity(16_384),
@@ -1052,6 +1062,10 @@ impl Brain {
     }
     pub fn asks(&self) -> &[Ask] {
         &self.asks
+    }
+    /// What was asked for earlier and is missing in view since the camera has turned.
+    pub fn sooner(&self) -> &[Sooner] {
+        &self.sooner
     }
     /// What a shader needs to soften reaches just as the brain does.
     pub fn softness(&self) -> Softness {
@@ -1183,6 +1197,7 @@ impl Brain {
         self.frame += 1;
         self.changed.clear();
         self.asks.clear();
+        self.sooner.clear();
         self.copies.clear();
         self.tile_changes.clear();
         self.near_changes.clear();

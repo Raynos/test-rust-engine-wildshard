@@ -1,6 +1,6 @@
 //! What to have loaded, in what order, and where it goes.
 
-use crate::brain::{Ask, Brain, CopyIn, MOST_PACE, NEAR_BY, NO_CAP, Node, NEAR_LACKS, NO_SLOT, Sabotage, NearChange, ON, PAGE_BYTES, TICKETS, Ticket, TileChange, UNSEEN, USED, FIXED, WAITED, key};
+use crate::brain::{Ask, Brain, CopyIn, MOST_PACE, NEAR_BY, NO_CAP, Node, NEAR_LACKS, NO_SLOT, Sabotage, NearChange, ON, Sooner, PAGE_BYTES, TICKETS, Ticket, TileChange, UNSEEN, USED, FIXED, WAITED, key};
 use crate::seats::{Needing, loads_to, tighter};
 use crate::meta::{self, BAND, ChildRef, MAX_KIDS, MAX_PAGES, MAX_PARENTS, MAX_TEX, NEAR, PICTURE, Record, SKY, TexRef};
 use crate::pool::{Asset, Pool, State};
@@ -1018,6 +1018,23 @@ impl Brain {
         }
     }
 
+    /// After a turn: what is on its way and wasn't in view when it was asked for may be missing in the picture now, and
+    /// the loaders may have put it behind everything else.
+    fn ask_sooner(&mut self) {
+        for t in 0..TICKETS {
+            let h = self.tickets[t].asset;
+            if !self.tickets[t].open || self.asset(h).state != State::Sent || !self.nodes[self.asset(h).who as usize].is(USED) {
+                continue;
+            }
+            let (who, reach, was) = (self.asset(h).who, self.asset(h).reach, self.asset(h).off);
+            let off = self.score_of(h, who, reach).2;
+            self.asset_mut(h).off = off;
+            if was == 0.0 && off != 0.0 {
+                self.sooner.push(Sooner { ticket: self.number(t as u32), px: off.abs() });
+            }
+        }
+    }
+
     /// Where something stands in the order of loading if it is looked at now.
     pub(crate) fn rank_now(&self, a: &Asset, shape: bool) -> f64 {
         let waited_for = !shape && self.cfg.sabotage != Sabotage::NearLast && !self.nodes[a.who as usize].is(ON);
@@ -1153,6 +1170,9 @@ impl Brain {
         for _ in 0..if all { self.queued.len() } else { self.queued.len().min(self.paced(192) as usize) } {
             self.rescore = (self.rescore + 1) % self.queued.len();
             self.rescore(self.queued[self.rescore]);
+        }
+        if all {
+            self.ask_sooner();
         }
         const PICK: usize = 32;
         let mut most = [(f64::MAX, NONE); PICK * MOST_PACE as usize];

@@ -1847,6 +1847,14 @@ impl Loader {
         }
     }
 
+    /// An older question is more urgent now, or less. If its bytes are here already, that changes nothing.
+    fn sooner(&self, key: Key, rank: &JsValue) {
+        for w in self.waiting.borrow().iter().filter(|w| w.key == key) {
+            w.ask.set(6, rank.clone());
+            self.tell_line(says::WANT, w.kind, rank.as_f64(), &w.missing);
+        }
+    }
+
     pub fn answer(&self, ask: &Array, bytes: Result<&[u8], String>) {
         self.send(ask, bytes.map(Uint8Array::from));
     }
@@ -2154,6 +2162,7 @@ async fn open(
 /// `instead` says why another worker is gone, if this one takes over from it. The first worker then gets
 /// `{line, share, open}`: see `Fetcher::replaced`.
 ///
+/// `[turn, ticket, rank]` is the new rank of a question that was asked earlier.
 /// The first worker also takes `{stuck: [count, seconds]}` for the page's report, and what `eye_out` makes, and sends six numbers now and then while
 /// something comes: bytes a second, bytes missing of the coarse looks, 1 if nothing at all is
 /// missing, seconds until an answer begins, bytes missing of all that comes by itself, and how many
@@ -2248,6 +2257,7 @@ pub async fn start(data: &JsValue) {
         if let Some(ask) = e.data().dyn_ref::<Array>() {
             return match ask.length() {
                 2 => loader.forget(question(ask)),
+                3 => loader.sooner(question(ask), &ask.get(2)),
                 _ => loader.hear_ask(ask),
             };
         }

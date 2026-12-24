@@ -1557,6 +1557,9 @@ impl World {
             self.asked_of[a.ticket as usize % TICKETS] = a.content;
             self.loaders.ask(a.content, ask);
         }
+        for s in self.brain.sooner() {
+            self.loaders.sooner([self.turn, s.ticket], -s.px);
+        }
         self.order_lists(r);
         parts.was(part::LIST, now_ms());
         self.move_things(r, clock);
