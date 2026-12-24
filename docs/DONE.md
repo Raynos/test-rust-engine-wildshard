@@ -44,8 +44,13 @@ was a first one. Four times in one night a yes came from too few looks.
       slowest of three each. All six were first visits, at a load of 11 at
       most. 1 place in 1 of 10 zones: the start.
       From the next release on the sky counts too.
-- [ ] **Private windows in Safari.** Proof: 10 minutes of flight, no piece
-      loaded more than twice, and the page never pauses itself.
+- [x] **Private windows in Safari.** Proof: 10 minutes of flight, no piece
+      loaded more than twice, and the page never pauses itself. `64750a32`:
+      two flights of 10.4 minutes by two routes, in Safari's engine at phone
+      size without a disk, both first visits, through 10 of 10 zones. No
+      pause, no error. Counted by single bytes: 343.98 and 354.52 MB came
+      once, 0.69 and 0.94 MB twice, nothing more often. At the end of the
+      second one 5,771 pieces lay in the browser's cache.
 - [ ] **32 kinds of zones.** Proof: a world with 32 different zone files flies
       with the same memory on the card, and downloads only what is around you.
 - [ ] **100 kinds of zones.** Proof: the same with 100, and the numbers differ
