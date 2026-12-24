@@ -854,6 +854,41 @@ fn outside_the_shadow_nothing_changes_at_the_edge_of_a_surface_either() {
     assert_eq!(off, 0, "pixels that changed though no shadow falls on them");
 }
 
+/// Across the same edge, where the baked sun is 0: light read from beyond it would be below zero, and taking that away
+/// would add light.
+#[test]
+fn a_shadow_over_the_edge_of_a_surface_makes_nothing_brighter() {
+    let hero = Hero::read(POST).unwrap();
+    let mut bones = [[[0.0; 4]; 3]; MOST_BONES];
+    Player::new(&hero, 0.0).matrices(&hero, &mut bones);
+    let (mut stand, _) = stand(0.0, 1.0);
+    // A few steps along the edge, since where in a pixel it lies counts.
+    for step in 0..6 {
+        stand.from_camera = Vec3::new(-9.0 - 0.07 * step as f32, -2.5, 1.0);
+        let shot = shoot(&Shot {
+            zone: morning(),
+            hero: &hero,
+            file: POST,
+            // Black, or the body itself would be what is brighter.
+            picture: (&[0, 0, 0, 255].repeat(4), [2, 2]),
+            bones,
+            stand,
+            size: [320, 240],
+            turn: Quat::from_rotation_y(1.55) * Quat::from_rotation_x(-0.25),
+            levels: &[(stand.from_camera.y, 0)],
+            grey: 0.2,
+        });
+        let Some(there) = shot else {
+            return eprintln!("no graphics card here: nothing checked");
+        };
+        let grey = there[0][1];
+        let darker = there.iter().filter(|p| p[1] + 2 < grey).count();
+        assert!(darker > 50, "no shadow in the picture: {darker}");
+        let brighter = there.iter().filter(|p| p[1] > grey + 2).count();
+        assert_eq!(brighter, 0, "step {step}");
+    }
+}
+
 #[test]
 fn an_outline_shows_one_side_and_lays_no_shadow() {
     let hero = Hero::read(POST).unwrap();
