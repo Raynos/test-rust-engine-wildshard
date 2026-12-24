@@ -36,6 +36,7 @@ pub mod order;
 pub mod others;
 pub mod packed;
 pub mod params;
+pub mod patches;
 pub mod people;
 pub mod pieces;
 pub mod plan;

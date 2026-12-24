@@ -48,6 +48,7 @@ use crate::needs::{self, SEATS};
 use crate::order::AROUND;
 use crate::packed::Message;
 use crate::params::Params;
+use crate::patches;
 use crate::plants::{self, Eye, Tile};
 use crate::pushed::{Pushed, WIDE, WIDE_AT};
 use crate::report::{Parts, part};
@@ -978,7 +979,7 @@ impl World {
     }
 
     /// Asks the loader for the map of a field.
-    fn ask_map(&self, ticket: u32, kind: u32, field: u32) {
+    fn ask_map(&self, ticket: u32, kind: u32, field: u32, blocks: &[u32]) {
         let ask = Array::of5(
             &self.turn.into(),
             &ticket.into(),
@@ -986,6 +987,7 @@ impl World {
             &field.into(),
             &MAP.into(),
         );
+        ask.set(7, js_sys::Uint32Array::from(blocks).into());
         self.loaders.ask(kind, ask);
     }
 
@@ -1467,7 +1469,10 @@ impl World {
                 more,
             };
             let mut first = 0;
+            let maps = k.at.maps().filter(|_| self.tables.near_only());
+            let mut map = 0..0;
             for (n, f) in k.facts.fields.iter().enumerate() {
+                map = map.end..map.end + maps::blocks([f.w, f.h]) as usize;
                 let (_, size) = plants::grid(f);
                 let count = (size[0] * size[1]) as usize;
                 let tiles: &[Tile] = &k.facts.field_tiles[first..first + count];
@@ -1480,7 +1485,8 @@ impl World {
                     ..*f
                 };
                 let row = (first_field + n as u32, i);
-                self.plants_lost += plants::blocks(f, tiles, &eye, row, &mut self.jobs);
+                let has = |tile| maps.is_none_or(|m| patches::has_tile(f, &m[map.clone()], tile));
+                self.plants_lost += plants::blocks(f, tiles, &eye, row, has, &mut self.jobs);
             }
         }
         r.grow(&self.jobs);

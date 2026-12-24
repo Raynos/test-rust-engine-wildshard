@@ -8,7 +8,7 @@ use format::field::Sample;
 use gpu::rows::{FIELD_BLOCK, FIELD_BLOCK_WORDS};
 
 /// Samples from the start of one block to the start of the next.
-const STEP: [u32; 2] = [FIELD_BLOCK[0] - 1, FIELD_BLOCK[1] - 1];
+pub const STEP: [u32; 2] = [FIELD_BLOCK[0] - 1, FIELD_BLOCK[1] - 1];
 
 /// Blocks along x and z for a map of so many samples.
 pub fn grid(samples: [u32; 2]) -> [u32; 2] {
@@ -49,15 +49,15 @@ impl CutMap {
         CutMap { size, samples }
     }
 
-    /// How long all blocks are together.
-    pub fn bytes(&self) -> u32 {
-        blocks(self.size) * FIELD_BLOCK_WORDS * 4
+    /// How many blocks there are.
+    pub fn blocks(&self) -> u32 {
+        blocks(self.size)
     }
 
-    /// Hands over block after block.
-    pub fn pack(&self, out: &mut dyn FnMut(&[u8])) {
+    /// Hands over these blocks, one after another. Each is `FIELD_BLOCK_WORDS` long.
+    pub fn pack(&self, which: &[u32], out: &mut dyn FnMut(&[u8])) {
         let mut block = vec![Sample::default(); SAMPLES];
-        for n in 0..blocks(self.size) {
+        for &n in which {
             block.fill(Sample::default());
             cut(&self.samples, self.size, n, &mut block);
             out(bytemuck::cast_slice(&block));
@@ -237,8 +237,11 @@ mod tests {
         };
         let map = CutMap::new([130, 65], (0..130 * 65).map(sample).collect());
         let mut out: Vec<Vec<u8>> = Vec::new();
-        map.pack(&mut |b| out.push(b.to_vec()));
-        assert_eq!((out.len(), map.bytes()), (4, 4 * FIELD_BLOCK_WORDS * 4));
+        map.pack(&[0, 1, 2, 3], &mut |b| out.push(b.to_vec()));
+        assert_eq!((out.len(), map.blocks()), (4, 4));
+        let mut two: Vec<Vec<u8>> = Vec::new();
+        map.pack(&[3, 1], &mut |b| two.push(b.to_vec()));
+        assert!(two[0] == out[3] && two[1] == out[1]);
         let height = |block: usize, x: usize, z: usize| {
             let at = (z * 128 + x) * 8;
             u16::from_le_bytes([out[block][at], out[block][at + 1]]) as usize
