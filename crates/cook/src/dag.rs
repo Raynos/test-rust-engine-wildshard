@@ -5,6 +5,7 @@
 //! again. Groups are different each time, so what was locked once is free the next time.
 
 use stream::meta::{MAX_KIDS, MAX_PARENTS};
+use crate::rim::Rim;
 use crate::cluster::{GROUP_BYTES, GROUP_VANISHED, Spread, clusterize, clusterize_leaves, gather};
 use crate::mesh::{Cluster, Grid, Mesh, Piece, Plan, Surface, Vert, grid_vec, pos_key, sphere_around};
 use crate::simplify::{Goal, gathered_looks, Squares, simplify};
@@ -77,10 +78,12 @@ pub struct Options {
     pub progress: bool,
     /// Keep places only as fine as they can be seen: see `round`. For the new form of the files.
     pub rounded: bool,
+    /// Where the outline along the border and the road ring has to stay by the finest one: see `rim`.
+    pub open: Vec<crate::prove::Gap>,
 }
 impl Default for Options {
     fn default() -> Self {
-        Self { source_error: 0.002, color_tolerance: 0.12, progress: false, rounded: false }
+        Self { source_error: 0.002, color_tolerance: 0.12, progress: false, rounded: false, open: vec![] }
     }
 }
 
@@ -147,6 +150,8 @@ pub struct Builder<'a> {
     pub scale: f32,
     /// For a zone's own shape: lines that its outlines keep to, see `Goal`.
     pub squares: Squares,
+    /// What of those outlines has to stay at which step.
+    pub rim: Rim,
     /// The zone's ground, for its own shape. Models have none.
     pub ground: Option<&'a Ground>,
     /// A model that stands in a few batches at most: its last group has room for more finer ones.
@@ -591,16 +596,25 @@ impl Builder<'_> {
         // they are joined: first the ways of shading, then the spaces. Next goes the line
         // where the road ring begins, but never the cell's border.
         let squares = [self.squares, [self.squares[0], None]];
-        let ways = squares.iter().flat_map(|&s| (1..4).map(move |join| (s, join)));
+        // With the outline held where it opened, or without if so many points don't leave room.
+        let rim = self.rim.far(last);
+        let seeds = if rim.is_empty() { vec![vec![]] } else { vec![rim, vec![]] };
+        let ways = squares.iter().flat_map(|&s| seeds.iter().flat_map(move |rim| (1..4).map(move |join| (s, rim, join))));
         let mut best: Option<(f32, Result_)> = None;
-        for (s, join) in ways {
+        let mut with = &seeds[0];
+        for (s, rim, join) in ways {
+            // What holds the outline is better than what doesn't, if it is made at all.
+            if best.is_some() && rim != with {
+                break;
+            }
+            with = rim;
             // Giving up that line opens it from end to end, which no peak is worth.
             if best.is_some() && s != self.squares {
                 break;
             }
             // Left to itself this may flatten a mountain, since each slide down its side looks
             // cheap. So what would be left furthest behind is held, and the rest tried again.
-            let mut held: Vec<u64> = Vec::new();
+            let mut held: Vec<u64> = rim.clone();
             for round in 0..FAR_ROUNDS {
                 let step = Step { join, squares: Some(s), whole: true, ..step };
                 let Some(r) = self.simplify_group(&all, &held, &step).filter(&fits) else { break };
@@ -2329,7 +2343,10 @@ impl Builder<'_> {
             rough: false,
         };
         let is_locked = |k| locked.binary_search(&k).is_ok();
-        let s = simplify(&mesh, &self.surfaces.list, &is_locked, goal)?;
+        // The far record has a number of points to reach, whatever the error.
+        let bound = step.target.is_none();
+        let is_held = |k| bound && self.rim.holds(k, nominal);
+        let s = simplify(&mesh, &self.surfaces.list, &is_locked, &is_held, goal)?;
         let mut verts = mesh.verts.clone();
         for (v, &pos) in verts.iter_mut().zip(&s.pos) {
             v.pos = pos;

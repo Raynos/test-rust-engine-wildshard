@@ -115,6 +115,8 @@ pub struct Prover {
     whole: Vec<f32>,
     pub sabotage: Sabotage,
     pub stats: Stats,
+    /// Where the last `run` found a border open.
+    pub gaps: Vec<Gap>,
 }
 
 pub struct Rng(pub u64);
@@ -255,6 +257,7 @@ impl Prover {
             sabotage: Sabotage::None,
             stats: Stats::default(),
             whole: vec![],
+            gaps: vec![],
         };
         p.check_ends()?;
         p.check_strays()?;
@@ -572,6 +575,7 @@ impl Prover {
         let step = 2.0 * self.trees[0].step;
         // All of them are named at the end, after the proof has followed every cut.
         let mut parted: Vec<String> = Vec::new();
+        self.gaps.clear();
         // What the finest shape shows, for who looks across a place. Made when the first one is found.
         let mut whole: Option<Sight> = None;
         // The pack itself may be open. That too is looked at, or heights alone would excuse gaps in later steps.
@@ -606,6 +610,7 @@ impl Prover {
                 if error <= 16.0 && let Err(e) = shut(&slits, finest, most, half, tops) {
                     let from = if i == 0 { 0.0 } else { away(i as i32 - 1) };
                     parted.push(format!("\n  {error} m of error, seen from {from:.0} m above: {e}"));
+                    self.gaps.extend(gaps(&slits, finest, most, half, error));
                 }
             }
         }
@@ -915,6 +920,33 @@ impl Outline {
         };
         self.tops.iter().zip(&finest.tops).enumerate().map(spot).collect()
     }
+}
+
+/// A stretch of a line where the sky shows between its two sides.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Gap {
+    /// Metres from the middle to the line.
+    pub half: f32,
+    /// West, east, north, south.
+    pub side: usize,
+    /// From where to where along it.
+    pub along: [f32; 2],
+    /// The step's error.
+    pub error: f32,
+}
+
+/// The stretches where a line is open by more than `most` past what the finest shape already is.
+fn gaps(slits: &[f32], finest: &[f32], most: f32, half: f32, error: f32) -> Vec<Gap> {
+    let n = slits.len() / 4;
+    let mut out: Vec<Gap> = Vec::new();
+    for k in (0..slits.len()).filter(|&k| slits[k] - finest[k] > most) {
+        let (side, at) = (k / n, ((k % n) as f32 + 0.73) * SPOTS - half);
+        match out.last_mut() {
+            Some(g) if g.side == side && at - g.along[1] < PLACES_APART => g.along[1] = at,
+            _ => out.push(Gap { half, side, along: [at, at], error }),
+        }
+    }
+    out
 }
 
 /// Says where a line is open by more than `most` past what the finest shape already is, and by

@@ -898,6 +898,65 @@ fn land_and_ring_meet_in_height() {
     assert!(apart.contains("different heights"), "{apart}");
 }
 
+/// The ring has points of its own on the land's edge, never the same ones. The finest shapes meet within 2 cm, but each
+/// side gets simpler in its own way, and somewhere the sky shows. Held there, both stay by the finest outline.
+#[test]
+fn an_outline_that_opens_is_held_there() {
+    let turn = |side: usize, along: f32, out: f32, y: f32| match side {
+        0 => [along, y, out],
+        1 => [out, y, -along],
+        2 => [-along, y, -out],
+        _ => [-out, y, along],
+    };
+    let (mut pos, mut tris): (Vec<[f32; 3]>, Vec<[u32; 3]>) = (vec![], vec![]);
+    let mut quad = |p: [[f32; 3]; 4]| {
+        let i = pos.len() as u32;
+        pos.extend(p);
+        tris.extend([[i, i + 1, i + 2], [i, i + 2, i + 3]]);
+    };
+    let n = 100;
+    for side in 0..4 {
+        // Under a metre in all, which is what the last steps may be off: the far record has its own way to choose.
+        let edge = |s: f32| {
+            let at = s * 250.0 + 500.0 * side as f32;
+            (0.5 * (at * 0.11).sin() + 0.4 * (at * 0.045 + 1.0).cos()) * (1.0 - s.powi(4))
+        };
+        for k in 0..n {
+            let (a, b) = (k as f32 / n as f32 * 2.0 - 1.0, (k + 1) as f32 / n as f32 * 2.0 - 1.0);
+            for r in 0..25 {
+                let (i, o) = (r as f32 * 10.0, (r + 1) as f32 * 10.0);
+                let y = |s: f32, d: f32| edge(s) * (d / 250.0).powi(2);
+                quad([turn(side, a * i, i, y(a, i)), turn(side, a * o, o, y(a, o)), turn(side, b * o, o, y(b, o)), turn(side, b * i, i, y(b, i))]);
+            }
+            // From the middle of one strip of land to the middle of the next, and the corners.
+            let half = 1.0 / n as f32;
+            for (p, q) in [(if k == 0 { a } else { a - half }, a + half), (b - half, b)].into_iter().take(1 + (k + 1 == n) as usize) {
+                quad([turn(side, p * 250.0, 250.0, edge(p)), turn(side, p * 281.25, 281.25, 0.0), turn(side, q * 281.25, 281.25, 0.0), turn(side, q * 250.0, 250.0, edge(q))]);
+            }
+        }
+    }
+    let col = pos.iter().map(|&p| paint(p.into())).collect();
+    let pack = pack(&[(pos, tris, col)], 0);
+    let plain = cook_pack(&pack, &Options::default()).expect("square");
+    let said = Prover::new(&plain.file).expect("file").run(4, 5).expect_err("this one has to open, or it tests nothing");
+    assert!(said.contains("different heights") && !said.contains("WARNING"), "{said}");
+    let (held, report) = ::cook::rim::cook_shut(&pack, &Options::default(), None).expect("square");
+    // The first cook may be one that is there already.
+    let again = ::cook::rim::cook_shut(&pack, &Options::default(), Some(plain.file.clone())).expect("square");
+    assert!(held == again.0, "another file when the first cook was given");
+    // What holds the outline takes the place of other points: no more of anything, within 1%.
+    let size = |f: &[u8]| {
+        let s = format::Shard::parse(f).expect("file");
+        let shapes: usize = s.tables.segments.iter().map(|s| s.stored as usize).sum();
+        let clusters: usize = s.tables.pages.iter().map(|p| p.cluster_count as usize).sum();
+        [shapes, clusters]
+    };
+    let ([a, b], [c, d]) = (size(&plain.file), size(&held));
+    println!("{said}\n{report}{a} bytes of shapes in {b} clusters, then {c} in {d}");
+    assert!(c * 100 <= a * 101 && d * 100 <= b * 101, "{a} bytes and {b} clusters, then {c} and {d}");
+    println!("{}", Prover::new(&held).expect("file").run(30, 5).expect("shut at every step"));
+}
+
 /// Where the land ends high above the ring a wall closes the gap. Its top row is the land's own
 /// edge, but its foot ends in the ground a little outside the line, on an open edge. In long
 /// steps that foot may not run off along its edge, or the wall leans in under the land.

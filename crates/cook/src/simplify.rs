@@ -196,11 +196,12 @@ struct Work<'a> {
     fade: f64,
 }
 
-/// `locked` says which positions (by `pos_key`) must stay.
+/// `locked` says which positions (by `pos_key`) must stay since other groups use them, `held` which others must.
 pub fn simplify(
     mesh: &Mesh,
     surfaces: &[Surface],
     locked: &dyn Fn(u64) -> bool,
+    held: &dyn Fn(u64) -> bool,
     goal: Goal,
 ) -> Option<Simplified> {
     let mut extra: Vec<bool> = Vec::new();
@@ -209,6 +210,9 @@ pub fn simplify(
     let fine_tree = Bvh::new(&fine);
     for round in 0..8 {
         let mut w = Work::new(mesh, surfaces, locked, Goal { budget, ..goal });
+        for p in 0..w.at.len() {
+            w.locked[p] |= held(pos_key(mesh.verts[w.at[p][0] as usize].pos));
+        }
         for (l, e) in w.locked.iter_mut().zip(&extra) {
             *l |= e;
         }

@@ -25,6 +25,7 @@ pub mod records;
 pub mod renew;
 pub mod repack;
 pub mod report;
+pub mod rim;
 pub mod round;
 pub mod scene;
 pub mod shader;

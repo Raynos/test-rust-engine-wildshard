@@ -199,6 +199,12 @@ them. Two squares are lines the cook keeps to: the cell's border at 281.25 m, an
   What is reported is what a step opens past the finest shape, with that one's own opening
   beside it, at the three highest places of each step, and from which height up.
   `cook border <file.wshard>` runs only this and the steps by themselves, in about a minute.
+- **Where a line still opens, `cook <in> <out> shut` holds it.** The two sides get simpler in groups of their own, so
+  either may be off by the step's error, and which way depends on everything else that was grouped. After a cook the
+  proof looks for gaps. Up to 12 m past each of them, the places of the finest outline that matter more than 1/64 of the
+  error, or 2.5 cm if that is more, stay on both sides, and the zone is cooked again: up to four times. Holding the
+  whole of both lines instead would cost about 5% more triangles at 2 m of error and 40% at 8 m
+  ([rim.rs](../crates/cook/src/rim.rs)). What the pack itself leaves open stays open.
 - The far record has few points. It holds one unbroken path along each side. If that is
   still too much it gives up the 250 m line, never the border. It never does so for the sake
   of a peak: `cook check` refuses a zone that is open there. A zone whose border needs
