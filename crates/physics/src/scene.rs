@@ -276,7 +276,9 @@ impl Here<'_> {
         }
         let kcc = KinematicCharacterController {
             max_slope_climb_angle: std::f32::consts::PI,
-            min_slope_slide_angle: 0.,
+            // Below 0: at 0 level ground still counts as one that nothing slips on, and where its normal is rounded
+            // to a little less than 1, whoever goes down onto it at all stops dead.
+            min_slope_slide_angle: -1.,
             offset: CharacterLength::Absolute(SKIN),
             snap_to_ground: None,
             normal_nudge_factor: 0.00002,
