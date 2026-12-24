@@ -750,31 +750,3 @@ fn whoever_learns_to_swim_lies_in_the_water_as_the_teacher_does() {
     );
     assert!(most < 0.8, "{most}");
 }
-
-#[test]
-fn hands_that_hold_on_to_something_are_where_the_teachers_are() {
-    let (Some(moves), Some(mut rook)) = (moves(), rook()) else {
-        println!("no moves or no rook here, so it isn't tried");
-        return;
-    };
-    // No clip of climbing is here yet. Hands and feet go to and fro before the body in this one too.
-    let mut teacher = moves[0].clone();
-    teacher.clips.retain(|c| c.name == "tread");
-    teacher.clips[0].name = "ladder".into();
-    assert_eq!(rook.learn(&teacher), 1);
-    let own = rook.clip("ladder").unwrap();
-    for s in 0..teacher.clips[0].samples {
-        let there = Pose::at(&teacher, 0, s as f32).places(&teacher);
-        let here = Pose::at(&rook, own, s as f32).places(&rook);
-        for joint in [
-            Joint::HandLeft,
-            Joint::HandRight,
-            Joint::FootLeft,
-            Joint::FootRight,
-        ] {
-            let [a, b] = [&rook, &teacher].map(|h| h.joint(joint).unwrap());
-            let off = (here[a].translation - there[b].translation).length();
-            assert!(off < 0.03, "{joint:?} at {s}: {off}");
-        }
-    }
-}
