@@ -2,7 +2,8 @@
 //! that name once the picture is whole. It plays the server for `crates/client/src/live.rs`, on a thread of its own and
 //! without any network.
 //!
-//! Whatever goes wrong here ends this thread, and the world is as empty as it would be without it.
+//! Whatever goes wrong here ends this thread, and the world is as empty as it would be without it. If they can't come
+//! at all, it says why.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -65,7 +66,8 @@ fn begin(first: &JsValue) {
     let mut village = match Village::new(first, news, scope.clone()) {
         Ok(v) => v,
         Err(why) => {
-            eprintln!("warning: nobody lives here: {why}");
+            // The engine tells it to whoever writes a report.
+            let _ = scope.post_message(&why.as_str().into());
             return Line::of(first).set(THERE, -1);
         }
     };
