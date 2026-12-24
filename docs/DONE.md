@@ -130,11 +130,30 @@ was a first one. Four times in one night a yes came from too few looks.
 - [ ] **All tests green** in the cloud on the last commit, and the README says
       how to build a zone. Proof: somebody new follows it once.
 
+## Online, but not proven
+
+These four were ticked until 24 December. They are online and played, but too
+few places were looked at.
+
+- [ ] **Ten zones in one world of 81 × 81, at full detail.** The seven test
+      flights went over 2 of the 10 zones, and trees and props fell to 60% in
+      them. A later film over all ten, before release 35, had holes in 6 of
+      326 pictures. Proof: a flight over all ten zones without a hole, and
+      land, trees and props at full detail in each.
+- [ ] **Gliding, climbing, map, music, the spirit and eight heroes.** Only the
+      music was counted: 11 pieces, tested on a stand-in page. Proof: glides
+      and climbs in all ten zones, the map and the music in each on the real
+      page, and every hero walking, jumping, climbing and gliding.
+- [ ] **Swimming, diving, ferries, horse, camel, boar and sailboat.** Each was
+      filmed in one zone, one ferry was ridden for 79 m, and only the spirit
+      was filmed diving. Proof: swims in every zone with deep water, rides on
+      each animal and the boat from many places, every ferry for a whole
+      round, and every hero diving.
+- [ ] **Two tabs in one world on one computer.** One run in 3 of the 10 zones,
+      and on Cratefall's lift it came out wrong. Proof: two tabs see each
+      other in all ten zones, on foot, on a mount, in the water and on a lift.
+
 ## Done
 
-- [x] Ten zones in one world of 81 × 81, at full detail (`166ec32`)
 - [x] Pine Hollow's mines and Cratefall's four halls (`166ec32`)
-- [x] Gliding, climbing, map, music, the spirit and eight heroes (`166ec32`)
 - [x] The Undercroft below Signal Dunes (`5a6e9da`)
-- [x] Swimming, diving, ferries, horse, camel, boar and sailboat (`5a6e9da`)
-- [x] Two tabs in one world on one computer (`5a6e9da`)
