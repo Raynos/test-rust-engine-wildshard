@@ -13,6 +13,8 @@ const STARTS: f32 = 250.0;
 const LEAST: f32 = 0.3;
 /// The same for one that comes late, before everybody's eyes.
 const LATE: f32 = 1.5;
+/// And for one that comes late after a jump: there all else in the picture is new too.
+const JUMPED: f32 = 0.45;
 /// After so many seconds a sky comes without its clouds, if all else of it is there: a tile may be broken for good.
 const PATIENCE: f32 = 20.0;
 
@@ -41,6 +43,8 @@ pub struct Skies {
     missing: u32,
     /// One came late and is still on its way in.
     late: bool,
+    /// The camera was put elsewhere, and the skies of that place aren't all in yet.
+    jumped: bool,
     /// Seconds since something of them is missing.
     waited: f32,
 }
@@ -107,6 +111,11 @@ impl Skies {
         self.missing.max(self.late as u32)
     }
 
+    /// Somebody has put the camera elsewhere. The very start is none: there one looks on.
+    pub fn jump(&mut self) {
+        self.jumped = self.shown[0].share > 0.0;
+    }
+
     /// What the camera should see until all that belongs to the place is whole: those of them that are, or else what
     /// it saw before.
     fn until_then(&self, wanted: [Sky; 4], is_whole: impl Fn([i32; 2]) -> bool) -> [Sky; 4] {
@@ -143,7 +152,11 @@ impl Skies {
             wanted = self.until_then(wanted, is_whole);
             self.late = true;
         }
-        let takes = if self.late { LATE } else { LEAST };
+        let takes = match (self.late, self.jumped) {
+            (false, _) => LEAST,
+            (true, true) => JUMPED,
+            (true, false) => LATE,
+        };
         let most = dt.map_or(2.0, |dt| dt / takes);
         let mut all = [Sky::default(); 8];
         let mut used = 0;
@@ -167,7 +180,9 @@ impl Skies {
         }
         all.sort_unstable_by(|a, b| b.share.total_cmp(&a.share));
         self.shown = whole([all[0], all[1], all[2], all[3]]);
-        self.late &= moves || self.missing > 0;
+        let is_on_its_way = moves || self.missing > 0;
+        self.late &= is_on_its_way;
+        self.jumped &= is_on_its_way;
         moves
     }
 }
@@ -222,6 +237,27 @@ mod tests {
         let most = steps(&mut s, [5, 5], |_| true, 2.0);
         assert!(most > 0.0 && most < 0.012, "{most}");
         assert!((share(&s, [5, 5]) - 1.0).abs() < 1e-3 && s.unsettled() == 0);
+    }
+
+    #[test]
+    fn after_a_jump_a_late_sky_is_in_soon_and_over_a_border_slowly() {
+        let secs_to_come_in = |jumps: bool| {
+            let mut s = at([0, 0], 0.0, 0.0);
+            if jumps {
+                s.jump();
+            }
+            assert_eq!(steps(&mut s, [1, 0], |c| c == [0, 0], 3.0), 0.0);
+            let mut frames = 1;
+            while s.step([1, 0], [0.0; 2], |_| true, |_| Own::Whole, Some(1.0 / 60.0)) {
+                frames += 1;
+            }
+            // The next late one, with no jump before it, takes its time again.
+            assert!(!s.jumped && !s.late);
+            frames as f32 / 60.0
+        };
+        let (jumped, flown) = (secs_to_come_in(true), secs_to_come_in(false));
+        assert!((0.4..=0.5).contains(&jumped), "{jumped}");
+        assert!((1.4..=1.6).contains(&flown), "{flown}");
     }
 
     #[test]

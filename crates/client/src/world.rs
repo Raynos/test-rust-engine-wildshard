@@ -1097,6 +1097,9 @@ impl World {
     /// Moves the skies to where the camera is and gives them to the renderer.
     fn move_skies(&mut self, r: &mut Renderer, at: WorldPos, dt: Option<f32>) {
         self.keep_skies(r);
+        if self.jumped {
+            self.skies.jump();
+        }
         let (places, place_at) = (&self.layout.places, &self.place_at);
         let kind_of = |cell| Some(places[*place_at.get(&cell)? as usize].kind);
         let has_own = |cell| {
