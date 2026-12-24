@@ -17,7 +17,8 @@ was a first one. Four times in one night a yes came from too few looks.
       ten zones in a visible Chrome window on the M5 Max, with at most 1 frame
       in 1,000 late. Needs Jake's yes for the window.
 - [ ] **200 other players.** Proof: at most 1.0 ms on the card in Glowfen and
-      in the village, quiet. Now 2.65 and 0.80 ms.
+      in the village, quiet. Now 1.67 ms in Glowfen with release 38's hero
+      files, 2.49 with the old ones. The village had 0.80 before them.
 - [ ] **No jumps between models.** Proof: the film of a half turn and of a fast
       flight in every zone, looked at frame by frame, shows no change.
       The first visit to every zone shows no step in the sky either; in
@@ -84,8 +85,14 @@ was a first one. Four times in one night a yes came from too few looks.
       and a film from the page. Cratefall's course lift keeps 95 of 96 standing
       places in release 37; at x -78.90, z 97.86 a beam pushes the rider off.
       Brasscap's Powder Hoist leaves behind whoever stands in its middle.
+      In release 38, played once: on at the bottom, up and down, off while it
+      still rises. Who waits until it stands at the top can't get off.
 - [ ] **Nobody gets stuck.** Proof: 600 random walks in each zone end free, and
-      no open passage is closed.
+      no open passage is closed. Release 38, on the files online, all ten zones:
+      6 of 6,000 end inside something and 4 stay stuck for good (3 in Sky
+      Reach, 1 in Driftwood), the same ones as with 37. In Sky Reach 478 of
+      600 run off the islands, also as with 37: there is no floor below. No
+      passage is closed (`3ba5dcb9`).
 - [ ] **The pond in Mossgate** ends at its bank. Proof: no water over open
       ground in any zone, and pictures from below. Mossgate's pond and
       Cratefall's lake are right in release 37. Nalati's brook and Mossgate's
@@ -94,13 +101,16 @@ was a first one. Four times in one night a yes came from too few looks.
 ## Rides
 
 - [ ] **The elk** in Pine Hollow. Proof: tests, and a film of riding it.
+      In release 38. Played once: H calls it, and it carries. No film yet.
 - [ ] **The flying ship** in Sky Reach. Proof: it lands at three islands, and
-      never flies through one.
+      never flies through one. In release 38. Played once: H calls it in the
+      air, it flies, and it stops at a rock. Landing isn't proven.
 
 ## Other people
 
 - [ ] **Shared crates.** Proof: two tabs, one pushes, the other sees it, and
-      somebody who comes later finds it in the same place.
+      somebody who comes later finds it in the same place. In the engine since
+      release 38, tested with a server on this Mac, not yet in two real tabs.
 - [ ] **Others look right:** boats follow the waves, riders lean, and nobody
       starts as a pale figure. Proof: pictures from two tabs.
 - [ ] **Names over heads.** Proof: two tabs, readable at 40 m, hidden behind
@@ -108,9 +118,12 @@ was a first one. Four times in one night a yes came from too few looks.
       Not yet: 200 people with names cost 1.67 ms on the card in Glowfen with
       release 38's hero files, and 2.49 ms with those before (24 December).
 - [ ] **Waving.** Proof: two tabs, on foot and from a mount, on a computer and
-      with the button at phone size.
+      with the button at phone size. In the engine since release 38, not yet
+      seen in two real tabs. The inhabitants wave.
 - [ ] **20 bots walk around with you.** Proof: one hour, none stuck for more
-      than 10 seconds, at most half a core together.
+      than 10 seconds, at most half a core together. In the page since release
+      38, without a server: 20 of them, 6 on a phone. The hour isn't proven, and
+      they stand for long at Mossgate's lift and Sky Reach's ferry.
 - [ ] **Online for everyone.** Proof: two people on two networks meet on the
       public page. Needs Jake's yes for the server.
 

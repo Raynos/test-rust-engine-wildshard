@@ -817,6 +817,44 @@ Nothing is open. All settled on 2026-12-22:
 
 Newest first. Each line says what the plan said, what happened, and what replaced it.
 
+- **2026-12-24, release 38 online (12:20), engine `06a76f31`: life around you.** Up to 20 inhabitants walk, ride and
+  climb in the zones around you, on a phone up to 6. Each has a name over their head and a small house beside it,
+  which says that the computer plays them. They live in the page itself and wave. One can't talk with them yet. Real
+  people don't meet yet either: that needs a server and Jake's yes. H calls an elk in Pine Hollow and a flying ship in
+  Sky Reach. Who travels on the map while on the hoverboard stays on it. The board slides along a wall and no longer
+  stops there, the ship and the boat no longer stop dead on level ground, and whoever hangs on a ladder beside the
+  flying ship stays there. If the graphics card never answers at the start, the page opens itself again, and after
+  three times it says what is wrong. The ten zone files are those of the release before.
+  **Proof.** 334 tests of the parts that the last commit touched, and clippy, on `06a76f31`; all 911 on the commit
+  before it, `3ba5dcb9`. The page's own program for the inhabitants takes the packed files that go online, and
+  somebody is alive after half a minute. Played on those files: 20 inhabitants counted in the Village and in Mossgate,
+  20 and later 14 in Brasscap, 6 at phone size; about eleven minutes of play in nine zones, the first five of them,
+  with elk, horse and camel, on `3ba5dcb9`. 600 random walks in each of the ten zones end as with 37, number for
+  number and at the same places: 6 inside something, 4 stuck for good. 200 people cost 1.67 ms on the card in Glowfen,
+  2.49 with the old hero files; the goal of 1.0 is missed.
+  **Known faults.** Sky Reach has no floor: 478 of 600 random walkers run off its islands, the same as in 37. One can
+  hang between steep rocks, most often there: jump while walking, or F, fly a little aside, F. A train in Brasscap can
+  still push somebody through the track, 3 of 4,000 tries. On Cratefall's course lift, who waits until it stands at
+  the top can't get off, probably because of the beam with its sign; walk while it still rises. After a jump on the
+  map the sky is plain for up to 2.7 s in six zones. Inhabitants stand for long at Mossgate's lift and at Sky Reach's
+  ferry. After looking round quickly some pieces are missing for a moment: found by counting only, not visible at the
+  place we looked at. Leaves flicker. On a phone the loading text covers part of the WAVE button until all is here,
+  and the inhabitants' program takes 36 MB there.
+- **2026-12-24, release 38 was stopped twice before its upload.** First by the whole-zone check: all tests were green,
+  but its walker couldn't go 8 ways in Brasscap, Driftwood and Sky Reach that 37 walks on the same files. A new rule
+  that no train pushes anybody through a wall (`c89568fc`) also barred the way out of rock where nothing moves. Cured
+  in `3ba5dcb9`, with a test. Then by the play test: with the files as they go online nobody lived in the world. They
+  are packed, the engine unpacks the world file, and the inhabitants' own program refused it and ended without a word.
+  All films of them had used the plain file. Cured in `06a76f31`: the program unpacks it, the page says so if it ever
+  can't start, and the check before an upload looks whether somebody is alive. That check is red on the page from
+  before.
+  A third stop was the check's own mistake: `early.ts` took "the engine can fly" for "all is here". Cured in
+  `38abff7f`.
+  **What follows:** before a release everything is tried, filmed and played on the very files that go online, and the
+  whole-zone check runs with every change of how somebody walks.
+- **2026-12-24, three things stayed out of 38.** The cure for who hangs in the air: with it more people stay stuck in
+  Sky Reach than without. The inhabitants' newest ways: more of them stand for long at the lifts. Mist before far land
+  that hasn't its right outline yet: it is in, but off.
 - **2026-12-24, tried and dropped: trees that hide what stands behind them.** Today only near ground and buildings hide
   things. A second small depth pass drew trunks, buildings and the leaf clusters seen in the last picture as well, and
   then sorted out once more. Measured in the wood of Pine Hollow, cell (34,35), 3456 x 1964, 8 rounds in turns, on a
