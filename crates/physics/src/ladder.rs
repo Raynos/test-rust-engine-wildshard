@@ -17,11 +17,14 @@ pub(crate) const SLIM: Body = Body::capsule(0.12, crate::walker::TALL);
 /// From the floor at its head they climb down who come this near to it. They step so high over its frame, and
 /// there must be so much room below.
 const FROM_TOP: f32 = 0.55;
+/// The same if there is a gap between that floor and the ladder.
+const OVER_GAP: f32 = 1.1;
 const STEPS: f32 = 0.18;
 const BELOW: f32 = 0.6;
 /// Round what stands in the way it feels for room so many metres further out and, on a ladder, aside. A way
 /// round counts if it leads on for `LOOKS` metres from there.
-const ROUND: [f32; 9] = [0.0, 0.01, 0.04, 0.1, 0.2, 0.35, 0.5, 0.7, 0.95];
+const ROUND: [f32; 9] = [0.0, 0.07, 0.15, 0.25, 0.35, 0.47, 0.6, 0.75, 0.95];
+const STRAIGHT: [f32; 3] = [0.0, 0.01, 0.04];
 const DODGES: [f32; 5] = [0.0, 0.25, -0.25, 0.5, -0.5];
 const LOOKS: f32 = 0.25;
 /// They take hold this near to it, and this far beside it.
@@ -39,6 +42,8 @@ const LADDER: [f32; 3] = [3.2, 4.4, 0.0];
 const WALL: [f32; 3] = [2.5, 3.2, 2.2];
 /// Metres a second at which it comes to its place, on top of its climb.
 const COMES: f32 = 3.0;
+/// Metres a second by which it gets faster and slower in each second.
+const HASTE: f32 = 40.0;
 /// Somebody pushes at least so much of the way, or they hold still.
 const PUSHES: f32 = 0.25;
 
@@ -102,6 +107,8 @@ pub(crate) struct Held {
     dodge: f32,
     /// On their way from the floor over the edge.
     over: bool,
+    /// Metres a second, up.
+    pace: f32,
     /// Metres a second, up and along the wall.
     pub speed: [f32; 2],
     /// The height at which they last looked for the top.
@@ -137,23 +144,31 @@ impl Held {
                     continue;
                 }
                 let [out, aside] = face.off(p);
-                if aside.abs() > face.half + BESIDE || !(-FROM_TOP..1.2).contains(&out) {
+                if aside.abs() > face.half + BESIDE || !(-OVER_GAP..1.2).contains(&out) {
                     continue;
                 }
                 let into = -who.way.dot(face.out);
                 let front =
                     into > TOWARDS && (-0.2..REACH).contains(&out) && p.y < face.head.y - NEAR_TOP;
-                // Over the edge at its head, to climb down.
+                // Over the edge at its head or off a ledge in it, to climb down.
                 let behind = who.steps_off
                     && !who.ground
                     && into < -PUSHES
-                    && out > 0.0
-                    && p.y > face.head.y - 1.6;
+                    && p.y > face.foot.y + 1.0
+                    && (out > 0.0 || p.y > face.head.y - 1.0);
                 if front && who.velocity.y > -FALLS || behind {
                     close = Some((*face, n.at, out, aside, behind, false));
                 }
                 // Or on the floor there, on their way to it.
                 let on_top = who.ground && into < -TOWARDS && (p.y - face.head.y).abs() < 0.4;
+                let on_top = on_top
+                    && (out > -FROM_TOP || {
+                        let edge = face.at(face.head.y) - face.out * FROM_TOP + n.at;
+                        let finger = Body::ball(0.04);
+                        touch
+                            .sweep(near, &finger, edge + Vec3::Y * 0.4, Vec3::Y * -0.9)
+                            .is_none()
+                    });
                 if on_top && aside.abs() < face.half + 0.1 {
                     close = Some((*face, n.at, out, aside, false, true));
                 }
@@ -164,7 +179,8 @@ impl Held {
             return None;
         };
         *wants += dt;
-        if who.ground && !behind && *wants < WANTS {
+        let wait = if on_top { WANTS * 0.4 } else { WANTS };
+        if who.ground && !behind && *wants < wait {
             return None;
         }
         *wants = 0.0;
@@ -185,6 +201,7 @@ impl Held {
             aside: aside.clamp(-face.half, face.half),
             dodge: 0.0,
             over: false,
+            pace: who.velocity.y.clamp(-LADDER[1], LADDER[0]),
             speed: [0.0; 2],
             looked: f32::MIN,
         })
@@ -223,6 +240,7 @@ impl Held {
                         aside: aside.clamp(-face.half, face.half),
                         dodge: 0.0,
                         over: true,
+                        pace: 0.0,
                         speed: [0.0; 2],
                         looked: f32::MIN,
                     });
@@ -290,7 +308,7 @@ impl Held {
         let much = |n: f32| if n.abs() < PUSHES { 0.0 } else { n };
         let up = much(-way.dot(self.face.out));
         let along = much(way.dot(self.face.side()));
-        let rise = up * if up > 0.0 { speeds[0] } else { speeds[1] };
+        let want = up * if up > 0.0 { speeds[0] } else { speeds[1] };
         let body = if self.face.wall { body } else { &SLIM };
         if self.over {
             if up > 0.0 {
@@ -299,12 +317,16 @@ impl Held {
             return self.goes_over(touch, near, body, feet, dt);
         }
         let middle = Vec3::Y * (body.half.y + body.radius);
-        // Down on something: they stand. Not on the edge that they came over.
-        if rise < 0.0 && feet.y < self.face.head.y - NEAR_TOP {
+        self.pace += (want - self.pace).clamp(-HASTE * dt, HASTE * dt);
+        let rise = self.pace;
+        let stands = || {
             let below = touch.sweep(near, body, feet + middle, Vec3::Y * -0.06);
-            if feet.y <= self.face.foot.y + 0.02 || below.is_some_and(|h| h.normal.y > 0.7) {
-                return Goes::Off;
-            }
+            below.is_some_and(|h| h.normal.y > 0.7)
+        };
+        // Down on the ground.
+        let above = feet.y - self.face.foot.y;
+        if up < 0.0 && (above <= 0.02 || above < NEAR_TOP && stands()) {
+            return Goes::Off;
         }
         let y = (feet.y + rise * dt).clamp(
             self.face.foot.y.min(feet.y),
@@ -318,39 +340,46 @@ impl Held {
             touch.sweep(near, body, from + middle, leg).is_none()
                 && touch.sweep(near, body, from + middle + leg, -leg).is_none()
         };
-        let on = Vec3::Y * LOOKS * rise.signum() * f32::from(rise != 0.0);
+        let on = Vec3::Y * LOOKS * if up == 0.0 { 0.0 } else { up.signum() };
         let mut to = feet;
-        'found: for dodge in DODGES {
-            if dodge != 0.0 && self.face.wall {
+        let mut found = false;
+        // As long as nothing is in the way it comes nearer and goes on at once. Else to where there is room.
+        let first = STRAIGHT.map(|more| (0.0, nearer + more, true));
+        let first = first.into_iter().filter(|_| self.dodge == 0.0);
+        let sides = if self.face.wall { 1 } else { DODGES.len() };
+        let others = DODGES[..sides].iter();
+        let others = others.flat_map(|&d| ROUND.iter().map(move |more| (d, OUT[0] + more, false)));
+        for (dodge, out, straight) in first.chain(others) {
+            let place = self.face.side() * (aside + dodge) + self.face.out * out;
+            let goal = self.face.at(y) + place;
+            let level = goal.with_y(feet.y) - feet;
+            let there = level.length() < 0.06;
+            let leg = if straight || there {
+                goal - feet
+            } else {
+                level
+            };
+            let leg = leg.clamp_length_max(most);
+            if free(feet, leg) && (straight || free(feet, level) && free(feet + level, on)) {
+                to = feet + leg;
+                (self.aside, self.dodge) = (aside, dodge);
+                found = true;
                 break;
             }
-            for more in ROUND {
-                let out = nearer + more;
-                if out > OUT[2] {
-                    break;
-                }
-                let place = self.face.side() * (aside + dodge) + self.face.out * out;
-                let goal = self.face.at(y) + place;
-                let level = goal.with_y(feet.y) - feet;
-                // As long as nothing is in the way it comes nearer and goes on at once.
-                let straight = more <= 0.04 && dodge == 0.0 && self.dodge == 0.0;
-                let there = level.length() < 0.06;
-                let leg = if straight || there {
-                    goal - feet
-                } else {
-                    level
-                };
-                let leg = leg.clamp_length_max(most);
-                if free(feet, leg) && (straight || free(feet, level) && free(feet + level, on)) {
-                    to = feet + leg;
-                    (self.out, self.aside, self.dodge) = (out, aside, dodge);
-                    break 'found;
-                }
-            }
         }
+        if up < 0.0 && !found && stands() {
+            // On a ledge that is too wide to climb round.
+            return Goes::Off;
+        }
+        self.out = self.face.off(to)[0].max(OUT[0]);
         let by = to - feet;
         self.speed = [by.y / dt, by.dot(self.face.side()) / dt];
-        if rise > 0.0 && to.y > self.face.head.y - 1.5 && (to.y - self.looked).abs() > 0.08 {
+        if by.y.abs() < (rise * dt).abs() {
+            self.pace = by.y / dt;
+        }
+        let top = self.face.head.y - 0.025;
+        let looks = (to.y - self.looked).abs() > 0.08 || to.y > top && self.looked <= top;
+        if up > 0.0 && to.y > self.face.head.y - 1.5 && looks {
             self.looked = to.y;
             return Goes::Over(to);
         }

@@ -121,7 +121,11 @@ fn main() {
             }
             let to = (head - w.feet()).with_y(0.0);
             let aside = to - out * to.dot(out);
-            let way = (out + aside * 2.0 * f32::from(w.climbing().is_none())).normalize();
+            let beyond = (w.feet() - head).dot(out) > 0.35
+                && w.climbing().is_none()
+                && w.feet().y > head.y - 0.3;
+            let ahead = if beyond { -out } else { out };
+            let way = (ahead + aside * 2.0 * f32::from(w.climbing().is_none())).normalize();
             go(&mut w, &mut touch, way);
             back += DT;
             held_down += u32::from(w.climbing().is_some());

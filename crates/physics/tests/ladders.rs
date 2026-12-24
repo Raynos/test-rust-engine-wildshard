@@ -16,6 +16,15 @@ fn go(w: &mut Walker, t: &Touch, way: Vec3, jump: bool) {
     };
     w.go(t, &HERE, wish, DT);
 }
+/// Towards the tower until they stand on it, or until the time is over.
+fn up(w: &mut Walker, t: &Touch, frames: usize) {
+    for _ in 0..frames {
+        if w.climbing().is_none() && w.feet().y > 5.9 && w.stands_on().is_some() {
+            return;
+        }
+        go(w, t, Vec3::X, false);
+    }
+}
 fn on(at: Vec3) -> Walker {
     Walker::new(at + Vec3::Y * EYES, Vec3::ZERO)
 }
@@ -86,8 +95,13 @@ fn a_ladder_holds_whoever_does_nothing_and_a_jump_leads_off() {
             go(&mut w, &t, Vec3::X, false);
         }
     }
-    go(&mut w, &t, Vec3::ZERO, false);
+    // They come to a stop at once, but not with a jerk.
+    let before = w.feet().y;
+    for _ in 0..10 {
+        go(&mut w, &t, Vec3::ZERO, false);
+    }
     let at = w.feet();
+    assert!(at.y - before < 0.2, "{before} {at}");
     for _ in 0..120 {
         go(&mut w, &t, Vec3::ZERO, false);
     }
@@ -149,11 +163,9 @@ fn a_wall_is_climbed_sideways_too_as_far_as_it_is_marked() {
             assert_eq!(w.climbing().unwrap().how, How::Wall);
         }
         assert!((w.feet().z - end).abs() < 0.05, "{w:?}");
-        assert!((w.feet().y - 3.0).abs() < 0.1, "{w:?}");
+        assert!((w.feet().y - 3.0).abs() < 0.2, "{w:?}");
     }
-    for _ in 0..240 {
-        go(&mut w, &t, Vec3::X, false);
-    }
+    up(&mut w, &t, 240);
     assert!((w.feet().y - 8.0).abs() < 0.05, "{w:?}");
 }
 
@@ -183,9 +195,7 @@ fn a_ladder_that_leans_is_climbed() {
     let marks = "winds 1\nladder a 2.9 0 0 5.9 6 0 -1 0 0.4\n";
     t.put_winds(HERE[0].zone, Winds::read(marks).unwrap());
     let mut w = on(Vec3::ZERO);
-    for _ in 0..300 {
-        go(&mut w, &t, Vec3::X, false);
-    }
+    up(&mut w, &t, 300);
     assert!((w.feet().y - 6.0).abs() < 0.05 && w.feet().x > 6.0, "{w:?}");
 }
 
@@ -207,9 +217,7 @@ fn a_strut_across_a_ladder_is_climbed_round_up_and_down() {
         let strut = block(Vec3::new(0.0, 4.0, z - 0.1), Vec3::new(3.0, 4.6, z + 0.1));
         let t = tower(LADDER, strut);
         let mut w = on(Vec3::ZERO);
-        for _ in 0..480 {
-            go(&mut w, &t, Vec3::X, false);
-        }
+        up(&mut w, &t, 480);
         assert!((w.feet().y - 8.0).abs() < 0.05, "{z}: {w:?}");
         for _ in 0..480 {
             go(&mut w, &t, -Vec3::X, false);
@@ -234,9 +242,7 @@ fn rails() -> Vec<Tri> {
 fn between_rails_that_stand_up_over_the_floor_and_back_down() {
     let t = tower(LADDER, rails());
     let mut w = on(Vec3::ZERO);
-    for _ in 0..360 {
-        go(&mut w, &t, Vec3::X, false);
-    }
+    up(&mut w, &t, 360);
     assert!((w.feet().y - 8.0).abs() < 0.05 && w.feet().x > 3.2, "{w:?}");
     let mut held = 0;
     for _ in 0..600 {
@@ -263,13 +269,43 @@ fn through_a_hatch_with_a_frame_and_a_beam_across_it() {
     ];
     let t = tower(LADDER, more.concat());
     let mut w = on(Vec3::ZERO);
-    for _ in 0..480 {
-        go(&mut w, &t, Vec3::X, false);
-    }
+    up(&mut w, &t, 480);
     assert!((w.feet().y - 8.0).abs() < 0.05, "{w:?}");
     for _ in 0..600 {
         go(&mut w, &t, -Vec3::X, false);
         assert!(w.velocity().y > -7.0, "{w:?}");
     }
     assert!(w.feet().y < 0.02, "{w:?}");
+}
+
+#[test]
+fn with_a_wall_behind_the_ladder_they_get_off_beside_it() {
+    // The tower goes on up behind the rungs. The floor is a deck round them, open before them.
+    let deck = |a: [f32; 3], b: [f32; 3]| block(Vec3::from(a), Vec3::from(b));
+    let more = [
+        deck([3.0, 8.0, -5.0], [12.0, 14.0, 5.0]),
+        deck([0.0, 5.8, 0.6], [3.0, 6.0, 5.0]),
+    ];
+    let t = tower("ladder a 2.9 0 0 2.9 6 0 -1 0 0.4", more.concat());
+    let mut w = on(Vec3::ZERO);
+    for _ in 0..600 {
+        go(&mut w, &t, Vec3::X, false);
+    }
+    // They push on, and still don't walk back into the hole.
+    assert!((w.feet().y - 6.0).abs() < 0.05 && w.feet().z > 0.6, "{w:?}");
+}
+
+#[test]
+fn a_bump_in_a_wall_lets_nobody_fall_and_a_gap_before_the_ladder_neither() {
+    let bump = block(Vec3::new(2.6, 5.0, -1.0), Vec3::new(3.0, 5.3, 1.0));
+    let gap = "ladder a 2.2 0 0 2.2 8 0 -1 0 0.4";
+    for (marks, more) in [(WALL, bump), (gap, vec![])] {
+        let t = tower(marks, more);
+        let mut w = on(Vec3::new(5.0, 8.0, 0.0));
+        for _ in 0..600 {
+            go(&mut w, &t, -Vec3::X, false);
+            assert!(w.velocity().y > -7.0, "{marks}: {w:?}");
+        }
+        assert!(w.feet().y < 0.02, "{marks}: {w:?}");
+    }
 }

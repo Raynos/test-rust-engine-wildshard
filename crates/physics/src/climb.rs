@@ -94,6 +94,9 @@ struct Pull {
     round: f32,
     long: f32,
     into: Vec3,
+    /// Where they push, which is another way if they get off a ladder to its side. And how fast they come.
+    pushes: Vec3,
+    begins: f32,
     high: f32,
     takes: f32,
     since: f32,
@@ -122,9 +125,10 @@ pub(crate) enum Leads {
     Jumps(Vec3),
 }
 
-fn ease(t: f32) -> f32 {
-    // Quick to start, and as fast at the end as a walk goes on.
-    t * t * (1.6 - 0.6 * t)
+/// How much of a way is done. It begins as fast as they came, 1 for as fast as all of it on average, and
+/// ends as fast as a walk goes on.
+fn ease(t: f32, begins: f32) -> f32 {
+    t * (1.0 - t) * (1.0 - t) * begins + t * t * (1.6 - 0.6 * t)
 }
 
 impl Pull {
@@ -148,6 +152,9 @@ impl Pull {
         };
         points[POINTS - 1] = place(end, self.rise);
         points
+    }
+    fn part(&self) -> f32 {
+        ease((self.since / self.takes).min(1.0), self.begins)
     }
     fn at(&self, part: f32) -> Vec3 {
         let points = self.points();
@@ -177,7 +184,7 @@ impl Climb {
         }
         self.pull.map(|p| Climbing {
             how: How::Ledge,
-            part: ease(p.since / p.takes),
+            part: p.part(),
             high: p.high,
             speed: [0.0; 2],
             into: p.into,
@@ -213,7 +220,19 @@ impl Climb {
                 let (into, high) = (held.towards(), [LOW_IN_AIR, HIGH]);
                 let head = held.high() * (1.0 - held.part(to));
                 let ladder = Some((head, !held.is_wall()));
-                self.pull = find(touch, near, body, to, into, high, ladder);
+                let side = Vec3::new(-into.z, 0.0, into.x);
+                // With a wall behind the ladder they get off to a side, or backwards. That only at its head.
+                let ways = [into, side, -side, -into];
+                let ways = if head < 0.1 { &ways[..] } else { &ways[..1] };
+                self.pull = ways.iter().find_map(|&d| {
+                    let pull = find(touch, near, body, to, d, high, ladder)?;
+                    let begins = (held.speed[0] * pull.takes / pull.long).clamp(0.0, 2.0);
+                    Some(Pull {
+                        pushes: into,
+                        begins,
+                        ..pull
+                    })
+                });
                 to
             }
             Goes::Off => {
@@ -239,6 +258,7 @@ impl Climb {
         if let Some(p) = &mut self.pull {
             p.feet = place(p.feet);
             p.into = turn(p.into);
+            p.pushes = turn(p.pushes);
         }
         self.drop = self.drop.map(turn);
     }
@@ -272,18 +292,22 @@ impl Climb {
         }
         let pull = self.pull.as_mut()?;
         pull.since += dt;
-        let part = pull.since / pull.takes;
-        let to = pull.at(ease(part.min(1.0)));
-        let lets_go = way.dot(pull.into) < -0.5;
+        let to = pull.at(pull.part());
+        let lets_go = way.dot(pull.pushes) < -0.5;
         let up = Vec3::Y * body_middle(body);
         let own = if pull.slim { &SLIM } else { body };
         if lets_go || touch.sweep(near, own, feet + up, to - feet).is_some() {
             *self = Self::default();
             return Some(Leads::Off);
         }
-        if part >= 1.0 {
-            let into = pull.into;
+        if pull.since >= pull.takes {
+            let (into, pushes) = (pull.into, pull.pushes);
             *self = Self::default();
+            if into != pushes {
+                // They would walk back over the ladder.
+                self.drop = Some(pushes);
+                return Some(Leads::Up(to));
+            }
             let far = into * 1.2;
             let open = touch.sweep(near, body, to + up + Vec3::Y * 0.1, far);
             let deep = [0.6, 1.0].iter().any(|k| {
@@ -525,6 +549,8 @@ fn over(
             round: r + SPARE,
             long: 0.0,
             into,
+            pushes: into,
+            begins: 0.0,
             high: tall,
             takes: TAKES + TAKES_MORE * tall,
             since: 0.0,
