@@ -560,7 +560,7 @@ pub fn held_for(b: &Brain) -> ([u32; 5], [u32; 6]) {
 pub fn uses(b: &Brain) -> [[[f32; 3]; 2]; 3] {
     let mut of: HashMap<u32, (usize, bool, f32)> = HashMap::new();
     for n in b.nodes.iter().filter(|n| n.is(USED) && !n.is(FIXED)) {
-        let sort = if n.tier & crate::meta::COPIES != 0 { 2 } else { usize::from(n.tier & crate::meta::MODEL != 0) };
+        let sort = if !n.is(COPIES) { 0 } else if n.cap != NO_CAP { 1 } else { 2 };
         let drawn = if n.is(ON) { (n.net / f32::from(n.tris.max(1))).clamp(0.0, 1.0) } else { 0.0 };
         let (_, seen, most) = of.entry(n.asset).or_insert((sort, false, 0.0));
         (*seen, *most) = (*seen || !n.is(crate::brain::UNSEEN), most.max(drawn));

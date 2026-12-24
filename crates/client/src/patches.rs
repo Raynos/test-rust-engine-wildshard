@@ -29,21 +29,23 @@ pub fn is_here(block: u32) -> bool {
     block < COMES
 }
 
-/// Hands over some blocks of a map, which come in order, and says how many bytes that will be. `None` if it
-/// has no such block. (`maps.rs` stays as it is, because `world.kinds` goes by its fingerprint.)
-pub fn some_of(map: &CutMap, which: &[u32]) -> Option<(u32, impl FnOnce(&mut dyn FnMut(&[u8])))> {
+/// How many bytes some blocks of a map are. `None` if it has no such block, or they aren't in order.
+pub fn bytes_of(map: &CutMap, which: &[u32]) -> Option<u32> {
     let all = map.bytes() / BLOCK_BYTES;
     let good = which.is_sorted_by(|a, b| a < b) && which.last().is_none_or(|&n| n < all);
-    let pack = |out: &mut dyn FnMut(&[u8])| {
-        let (mut n, mut left) = (0, which.iter().peekable());
-        map.pack(&mut |block| {
-            if left.next_if_eq(&&n).is_some() {
-                out(block);
-            }
-            n += 1;
-        });
-    };
-    good.then_some((which.len() as u32 * BLOCK_BYTES, pack))
+    good.then_some(which.len() as u32 * BLOCK_BYTES)
+}
+
+/// Hands them over, one after another. (`maps.rs` stays as it is, because `world.kinds` goes by its
+/// fingerprint.)
+pub fn pack_some(map: &CutMap, which: &[u32], out: &mut dyn FnMut(&[u8])) {
+    let (mut n, mut left) = (0, which.iter().peekable());
+    map.pack(&mut |block| {
+        if left.next_if_eq(&&n).is_some() {
+            out(block);
+        }
+        n += 1;
+    });
 }
 
 /// Metres from a place in the zone, along the ground, to where the block's samples lie.
@@ -229,11 +231,11 @@ mod tests {
         let map = CutMap::new([130, 65], (0..130 * 65).map(sample).collect());
         let (mut all, mut two) = (Vec::new(), Vec::new());
         map.pack(&mut |b| all.push(b.to_vec()));
-        let (bytes, pack) = some_of(&map, &[1, 3]).unwrap();
-        pack(&mut |b| two.push(b.to_vec()));
-        assert_eq!(bytes as usize, two.iter().map(Vec::len).sum::<usize>());
+        pack_some(&map, &[1, 3], &mut |b| two.push(b.to_vec()));
+        let bytes = two.iter().map(Vec::len).sum::<usize>();
+        assert_eq!(bytes_of(&map, &[1, 3]), Some(bytes as u32));
         assert!(two == [all[1].clone(), all[3].clone()]);
-        assert!(some_of(&map, &[4]).is_none() && some_of(&map, &[3, 1]).is_none());
+        assert!(bytes_of(&map, &[4]).is_none() && bytes_of(&map, &[3, 1]).is_none());
     }
 
     #[test]

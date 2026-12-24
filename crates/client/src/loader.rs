@@ -1140,8 +1140,8 @@ impl Loader {
                     return Ok(message_of(m.bytes(), |out| m.pack(out)));
                 };
                 let which = which.to_vec();
-                let some = patches::some_of(&m, &which).ok_or("no such block of a map")?;
-                Ok(message_of(some.0, some.1))
+                let bytes = patches::bytes_of(&m, &which).ok_or("no such block of a map")?;
+                Ok(message_of(bytes, |out| patches::pack_some(&m, &which, out)))
             });
             return self.send(ask, bytes);
         }
