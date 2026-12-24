@@ -21,12 +21,10 @@ const LONGEST: f32 = 30.0;
 /// As wide as their feet are, and half as wide as what goes their way again to see what they went through.
 const WIDE: f32 = 0.3;
 const THIN: f32 = 0.02;
-/// Known: whoever falls so far onto such a place, x and z, hangs in the air under a rock that is open from above. A third
-/// place is a fault, and so is anything else at these two.
-const HANGS: [(&str, [f32; 2], f32); 2] = [
-    ("driftwood", [127.0, 182.8], 60.0),
-    ("sky-reach", [0.0, 0.0], 200.0),
-];
+/// Known: whoever falls so far onto such a place, x and z, hangs in the air under a rock that is open from above. There
+/// is none any more, so every fall that hangs is a fault. Release 37 had two: Driftwood at 127.0, 182.8 from 60 m, and
+/// Sky Reach at 0, 0 from 200 m.
+const HANGS: [(&str, [f32; 2], f32); 0] = [];
 /// Places all over a zone from which they fall.
 const PLACES: u32 = 40;
 
