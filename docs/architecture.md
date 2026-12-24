@@ -358,8 +358,11 @@ A world of 9, 32, 100 or 1,000 kinds takes the same memory, disk and time. So:
    `tables(turn, kind, rung, bytes)`. Tiles without rung 1 are ignored, but for the ground's.
    Far records come from the first loader: `records(turn, kinds)`, then `record(turn, kind, bytes)`
    for each. An answer without bytes means broken for good; none yet means a slow line.
-9. **The cook refuses a zone that takes over a ninth of a budget,** so that 3 x 3 always sit, or
-   over a quarter on rungs 2 and 4: four meet at a corner. A sky is one pipeline.
+9. **`tables` refuses a world whose neighbours need more of a budget than there is:** 3 x 3 zones
+   always sit, and 2 x 2 on rungs 2 and 4, where four meet at a corner. It also counts zones, blocks,
+   parts and movers against their rows. Then `name.kinds` is missing, and no page is packed without
+   it. The cook only warns of a zone over a ninth of a budget, or a quarter on rungs 2 and 4: such a
+   zone is fine while its neighbours take less. A sky is one pipeline.
 10. **Known gaps:** a zone without `.tables` that fit opens late: its pages come first, and the loader
     works the tables out from them. Until the new files, rung 0 reads whole fronts and links, again
     and again from disk if many kinds are asked about. With the disk refused, a front may be
