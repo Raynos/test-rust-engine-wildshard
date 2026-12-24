@@ -1,0 +1,563 @@
+//! The world as far as bots need it: what is solid in each kind of zone, and what there is to do there.
+
+use format::solid::{SLOT, Solid};
+use format::worldfile::{WORLD_MAJOR, WorldFront};
+use format::zone::{SOLIDS, Unpacker, ZONE_MAJOR, ZoneFile};
+use glam::Vec3;
+use std::path::Path;
+use touch::mover::Pose;
+use touch::{Ask, Carries, Loose, Near, Pages, Touch, Water, Winds, ZONES};
+
+/// Metres between the middles of two cells.
+pub const PITCH: f32 = format::GROUND_CELL;
+/// So near to a cell's end, what is solid in the next one matters.
+const EDGE: f32 = 60.0;
+/// A lift waits at least so many seconds, or nobody gets on.
+const WAITS: f64 = 3.0;
+/// Seconds between two looks at where a lift is.
+const LOOKS: f64 = 0.25;
+/// Metres round a place that throws people into the air which nobody walks over by chance.
+const THROWS: f32 = 3.0;
+
+/// Something to climb hand over hand.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Ladder {
+    pub foot: Vec3,
+    pub head: Vec3,
+    /// Level, from the wall to whoever climbs.
+    pub out: Vec3,
+}
+
+/// Where a lift stands still.
+#[derive(Clone, Copy, Debug)]
+pub struct Stop {
+    /// Seconds of its round.
+    pub from: f64,
+    pub until: f64,
+    pub pose: Pose,
+}
+
+/// Something that moves and stops, so people can get on and off.
+#[derive(Clone, Debug)]
+pub struct Lift {
+    /// Its number for `Touch::deck`.
+    pub number: usize,
+    pub name: String,
+    pub period: f64,
+    /// The box round its shape, from its own middle.
+    pub ends: [Vec3; 2],
+    pub stops: Vec<Stop>,
+}
+
+/// What there is in a zone, in its own metres.
+#[derive(Clone, Debug, Default)]
+pub struct Spots {
+    pub ladders: Vec<Ladder>,
+    pub lifts: Vec<Lift>,
+    pub crates: Vec<Vec3>,
+    /// Places, and how far round each and how high over it nobody goes: what throws people, and ground without a way on.
+    pub shun: Vec<(Vec3, f32, f32)>,
+}
+
+pub struct Kind {
+    /// Of the zone's file, without its ending.
+    pub name: String,
+    /// The tables of what is solid, and each page of it. Empty if nothing is, or the file isn't here.
+    tables: Vec<u32>,
+    packs: Vec<Box<[u8]>>,
+    /// The pages aren't packed: for tests.
+    raw: bool,
+    pub spots: Spots,
+    winds: Option<Winds>,
+    water: Option<Water>,
+    carries: Option<Carries>,
+}
+
+pub struct World {
+    pub kinds: Vec<Kind>,
+    cells: Vec<u32>,
+    half: i32,
+    /// The cells that bots go to.
+    pub allowed: Vec<[i32; 2]>,
+    /// What went wrong and doesn't matter much.
+    pub notes: Vec<String>,
+}
+
+fn aligned(bytes: &[u8]) -> Vec<u128> {
+    let mut words = vec![0u128; bytes.len().div_ceil(16)];
+    bytemuck::cast_slice_mut::<_, u8>(&mut words)[..bytes.len()].copy_from_slice(bytes);
+    words
+}
+
+/// The names of the kinds, and which one each cell has.
+fn plan(bytes: &[u8]) -> Result<(Vec<String>, Vec<u32>), format::Error> {
+    let words = aligned(bytes);
+    let bytes = &bytemuck::cast_slice::<_, u8>(&words)[..bytes.len()];
+    let of = |cells: &[format::world::WorldCell]| cells.iter().map(|c| c.shard).collect();
+    if bytes.get(8..10) == Some(&WORLD_MAJOR.to_le_bytes()) {
+        let front = WorldFront::read(bytes)?;
+        return Ok((front.names, of(&front.cells)));
+    }
+    let world = format::world::World::parse(bytes)?;
+    let name = |s: &format::world::WorldShard| {
+        String::from_utf8_lossy(&s.name)
+            .trim_end_matches('\0')
+            .to_string()
+    };
+    Ok((world.shards.iter().map(name).collect(), of(world.cells)))
+}
+
+impl Kind {
+    pub fn empty(name: &str) -> Kind {
+        Kind {
+            name: name.into(),
+            tables: Vec::new(),
+            packs: Vec::new(),
+            raw: false,
+            spots: Spots::default(),
+            winds: None,
+            water: None,
+            carries: None,
+        }
+    }
+
+    /// What is solid in a zone file of the new form, and what moves in it is tied to what carries people.
+    fn read(&mut self, file: &[u8]) -> Result<(), String> {
+        let words = aligned(file);
+        let bytes = &bytemuck::cast_slice::<_, u8>(&words)[..file.len()];
+        if bytes.get(8..10) != Some(&ZONE_MAJOR.to_le_bytes()) {
+            return Err("this zone file is of the old form".into());
+        }
+        let say = |e: format::Error| e.to_string();
+        let z = ZoneFile::read(bytes).map_err(say)?;
+        let Some(solid) = z.solid().map_err(say)? else {
+            return Err("nothing is solid in it".into());
+        };
+        let mut u = Unpacker::default();
+        let packs =
+            (0..solid.pages.len()).map(|i| Ok(z.pack(SOLIDS, i, &mut u).map_err(say)?.into()));
+        self.packs = packs.collect::<Result<_, String>>()?;
+        let four = z.solid_bytes().map_err(say)?.as_chunks::<4>().0;
+        self.tables = four.iter().map(|w| u32::from_le_bytes(*w)).collect();
+        if let Some(c) = &mut self.carries {
+            let things = z.things().map_err(say)?;
+            c.tie(things.movers, things.clip_keys);
+            self.spots.lifts = lifts(c);
+        }
+        Ok(())
+    }
+
+    /// Shapes that are made up, for tests: tables, and pages as `Solid::finish` takes them.
+    pub fn made(name: &str, tables: Vec<u32>, packs: Vec<Box<[u8]>>) -> Kind {
+        Kind {
+            tables,
+            packs,
+            raw: true,
+            ..Kind::empty(name)
+        }
+    }
+
+    pub fn is_solid(&self) -> bool {
+        !self.packs.is_empty()
+    }
+}
+
+/// Where each mover of a zone stands still, if it does so in two places at least.
+fn lifts(c: &Carries) -> Vec<Lift> {
+    let mut all = Vec::new();
+    for (number, (name, period, first, ends)) in c.list(0.0).into_iter().enumerate() {
+        let period = f64::from(period);
+        let count = (period / LOOKS).floor() as usize;
+        if !(4.0..600.0).contains(&period) {
+            continue;
+        }
+        let pose = |k: usize| c.list(k as f64 * LOOKS)[number].2;
+        let mut stops: Vec<Stop> = Vec::new();
+        let (mut since, mut at) = (0, first);
+        for k in 1..=count {
+            let now = pose(k);
+            if k < count && now.pos.distance(at.pos) < 0.02 && now.turn.dot(at.turn).abs() > 0.99999
+            {
+                continue;
+            }
+            let (from, until) = (since as f64 * LOOKS, (k - 1) as f64 * LOOKS);
+            if until - from >= WAITS {
+                stops.push(Stop {
+                    from,
+                    until,
+                    pose: at,
+                });
+            }
+            (since, at) = (k, now);
+        }
+        let apart = |s: &Stop| s.pose.pos.distance(stops[0].pose.pos) > 2.0;
+        if stops.len() > 1 && stops.iter().any(apart) {
+            all.push(Lift {
+                number,
+                name,
+                period,
+                ends,
+                stops,
+            });
+        }
+    }
+    all
+}
+
+/// From the text of the winds: what the physics keeps to itself.
+fn read_winds(text: &str, spots: &mut Spots) {
+    for line in text.lines() {
+        let mut words = line.split_ascii_whitespace();
+        let (Some(what), Some(_)) = (words.next(), words.next()) else {
+            continue;
+        };
+        let n: Vec<f32> = words.filter_map(|w| w.parse().ok()).collect();
+        let at = |i: usize| Vec3::from_slice(&n[i..i + 3]);
+        match (what, n.len()) {
+            ("ladder", 9) => {
+                let out = Vec3::new(n[6], 0.0, n[7]).normalize_or(Vec3::Z);
+                spots.ladders.push(Ladder {
+                    foot: at(0),
+                    head: at(3),
+                    out,
+                });
+            }
+            ("blast", 8..) => spots.shun.push((at(0) - Vec3::Y, THROWS, 4.0)),
+            ("lift", 6..) => spots
+                .shun
+                .push((at(0) - Vec3::Y, n[4] + 1.0, n[3] - n[1] + 2.0)),
+            ("stream", 12..) => {
+                let places = n[6..].as_chunks::<3>().0;
+                let one = |p: &[f32; 3]| {
+                    (
+                        Vec3::from(*p) - Vec3::Y * (n[0] + 1.0),
+                        n[0] + 0.5,
+                        2.0 * n[0] + 1.0,
+                    )
+                };
+                spots.shun.extend(places.iter().map(one));
+            }
+            ("lost" | "hard", 5) => spots.shun.push((at(0), n[3], n[4])),
+            _ => {}
+        }
+    }
+}
+
+/// The part of a text of many zones that is about one.
+fn part<'a>(text: &'a str, name: &str) -> Option<&'a str> {
+    let all = text.strip_prefix("zone ")?;
+    let one = |t: &'a str| t.split_once('\n').filter(|t| t.0.trim() == name);
+    all.split("\nzone ").find_map(one).map(|t| t.1)
+}
+
+impl World {
+    /// From the folder with the zone files. Bots stay `wide` cells round `home`, and only in so many kinds of zone at
+    /// once as the physics keeps open.
+    pub fn open(data: &Path, name: &str, home: [i32; 2], wide: i32) -> Result<World, String> {
+        let read =
+            |name: String| std::fs::read(data.join(&name)).map_err(|e| format!("{name}: {e}"));
+        let text = |ending: &str| {
+            let bytes = std::fs::read(data.join(format!("{name}.{ending}")));
+            bytes.map_or(String::new(), |b| String::from_utf8_lossy(&b).into_owned())
+        };
+        let file = read(format!("{name}.wsworld"))?;
+        let (names, cells) = plan(&file).map_err(|e| format!("{name}.wsworld: {e}"))?;
+        drop(file);
+        let mut world = World::of(
+            names
+                .iter()
+                .map(|n| Kind::empty(n.trim_end_matches(".wshard")))
+                .collect(),
+            cells,
+        );
+        world.stay(home, wide);
+        let (winds, water, carries) = (text("winds"), text("water"), text("carries"));
+        let used: Vec<usize> = world
+            .allowed
+            .iter()
+            .filter_map(|c| world.kind(*c))
+            .collect();
+        for (_, kind) in world
+            .kinds
+            .iter_mut()
+            .enumerate()
+            .filter(|k| used.contains(&k.0))
+        {
+            let mut odd =
+                |what: &str, e: String| world.notes.push(format!("{}: {what}: {e}", kind.name));
+            if let Some(t) = part(&winds, &kind.name) {
+                read_winds(t, &mut kind.spots);
+                kind.winds = Winds::read(t).map_err(|e| odd("winds", e)).ok();
+                let loose = Loose::read_all(&format!("zone {}\n{t}", kind.name));
+                for (_, l) in loose.map_err(|e| odd("crates", e)).unwrap_or_default() {
+                    kind.spots.crates = (0..l.len()).map(|i| l.place(i)).collect();
+                }
+            }
+            if let Some(t) = part(&water, &kind.name) {
+                kind.water = Water::read(t).map_err(|e| odd("water", e)).ok();
+            }
+            if let Some(t) = part(&carries, &kind.name) {
+                kind.carries = Carries::read(t).map_err(|e| odd("carries", e)).ok();
+            }
+            // The whole file is read, and only what is solid is kept.
+            let solid = read(format!("{}.wshard", kind.name)).and_then(|b| kind.read(&b));
+            if let Err(e) = solid {
+                world.notes.push(format!("{}: {e}", kind.name));
+            }
+        }
+        world.allowed = world
+            .allowed
+            .iter()
+            .copied()
+            .filter(|c| world.kind(*c).is_some_and(|k| world.kinds[k].is_solid()))
+            .collect();
+        if world.allowed.is_empty() {
+            return Err(format!(
+                "nothing to stand on round {home:?}: {}",
+                world.notes.join("; ")
+            ));
+        }
+        Ok(world)
+    }
+
+    /// A world of these cells, row by row from north to south.
+    pub fn of(kinds: Vec<Kind>, cells: Vec<u32>) -> World {
+        let side = (cells.len() as f64).sqrt() as i32;
+        World {
+            kinds,
+            cells,
+            half: side / 2,
+            allowed: Vec::new(),
+            notes: Vec::new(),
+        }
+    }
+
+    /// Chooses the cells that bots go to: the nearest first, as long as there aren't too many kinds.
+    pub fn stay(&mut self, home: [i32; 2], wide: i32) {
+        let mut near: Vec<[i32; 2]> = (-wide..=wide)
+            .flat_map(|x| (-wide..=wide).map(move |z| [home[0] + x, home[1] + z]))
+            .collect();
+        near.sort_by_key(|c| (c[0] - home[0]).pow(2) + (c[1] - home[1]).pow(2));
+        let mut open: Vec<usize> = Vec::new();
+        for c in near {
+            let Some(k) = self.kind(c) else { continue };
+            if !open.contains(&k) {
+                if open.len() == ZONES {
+                    continue;
+                }
+                open.push(k);
+            }
+            self.allowed.push(c);
+        }
+    }
+
+    pub fn kind(&self, cell: [i32; 2]) -> Option<usize> {
+        let side = 2 * self.half + 1;
+        let [x, z] = cell.map(|c| c + self.half);
+        let inside = (0..side).contains(&x) && (0..side).contains(&z);
+        let k = *self.cells.get(inside.then_some((z * side + x) as usize)?)? as usize;
+        (k < self.kinds.len()).then_some(k)
+    }
+
+    pub fn is_allowed(&self, cell: [i32; 2]) -> bool {
+        self.allowed.contains(&cell)
+    }
+
+    /// Empty shapes, but with everything that isn't solid in them.
+    pub fn touch(&self, moves: bool) -> Touch {
+        let mut touch = Touch::new();
+        for (i, k) in self.kinds.iter().enumerate() {
+            let zone = i as u32;
+            if let Some(w) = &k.winds {
+                touch.put_winds(zone, w.clone());
+            }
+            if let Some(w) = &k.water {
+                touch.put_water(zone, w.clone());
+            }
+            if let (true, Some(c)) = (moves, &k.carries) {
+                touch.put_carries(zone, c.clone());
+            }
+        }
+        touch
+    }
+
+    /// The zones that somebody at a place of a cell may touch: its own first.
+    pub fn near(&self, cell: [i32; 2], at: Vec3, to: &mut Vec<Near>) {
+        to.clear();
+        let mut put = |x: i32, z: i32| {
+            let c = [cell[0] + x, cell[1] + z];
+            if let Some(k) = self.kind(c).filter(|_| self.is_allowed(c)) {
+                to.push(Near {
+                    zone: k as u32,
+                    at: Vec3::new(x as f32, 0.0, z as f32) * PITCH,
+                });
+            }
+        };
+        put(0, 0);
+        let side = |v: f32| match v {
+            v if v > PITCH * 0.5 - EDGE => 1,
+            v if v < EDGE - PITCH * 0.5 => -1,
+            _ => 0,
+        };
+        let (x, z) = (side(at.x), side(at.z));
+        if x != 0 {
+            put(x, 0);
+        }
+        if z != 0 {
+            put(0, z);
+        }
+        if x != 0 && z != 0 {
+            put(x, z);
+        }
+    }
+
+    /// Brings what was asked for.
+    fn bring(&self, pages: &mut Pages, asks: &[Ask]) {
+        for ask in asks {
+            match *ask {
+                Ask::Tables { zone } => pages.put_tables(
+                    zone,
+                    bytemuck::cast_slice(&self.kinds[zone as usize].tables),
+                ),
+                Ask::Page { zone, page } => {
+                    let kind = &self.kinds[zone as usize];
+                    let mut to = Box::new([0; SLOT]);
+                    let solid = Solid::trusted(bytemuck::cast_slice(&kind.tables)).ok();
+                    let both = solid.zip(kind.packs.get(page as usize));
+                    let made = both.and_then(|(s, p)| {
+                        if kind.raw {
+                            bytemuck::cast_slice_mut(&mut to[..])[..p.len()].copy_from_slice(p);
+                            return s.finish(page as usize, p.len(), &mut to).ok();
+                        }
+                        s.unpack(page as usize, p, &mut to).ok()
+                    });
+                    pages.put_page(zone, page, made.map(|()| &to[..]));
+                }
+            }
+        }
+    }
+
+    /// All that is solid in a box of `wide` metres to each side of a place, and on a way from there.
+    pub fn fetch(&self, pages: &mut Pages, near: &[Near], at: Vec3, way: Vec3, wide: Vec3) {
+        let mut asks = [Ask::Tables { zone: 0 }; 16];
+        for _ in 0..64 {
+            // Each answer may ask for more, and tables come before their pages.
+            let mut n = pages.plan_tables(near, at, &mut asks);
+            n += pages.plan_way(near, [at, way, wide], &mut asks[n..]);
+            if n == 0 {
+                return;
+            }
+            self.bring(pages, &asks[..n]);
+        }
+    }
+
+    pub fn water_of(&self, kind: usize) -> Option<&Water> {
+        self.kinds[kind].water.as_ref()
+    }
+}
+
+/// Small zones made by hand.
+#[cfg(test)]
+pub mod made {
+    use super::*;
+    use format::solid::{LAND, SolidPage, write_tables, write_triangles};
+
+    type Tri = [Vec3; 3];
+
+    fn quad([a, b, c, d]: [Vec3; 4]) -> [Tri; 2] {
+        [[a, b, c], [a, c, d]]
+    }
+    /// A floor of 180 m a side.
+    pub fn floor() -> Vec<Tri> {
+        let p = |x: f32, z: f32| Vec3::new(x * 90.0, 0.0, z * 90.0);
+        quad([p(-1., -1.), p(-1., 1.), p(1., 1.), p(1., -1.)]).into()
+    }
+    /// A box with its front outside.
+    pub fn block(min: [f32; 3], max: [f32; 3]) -> Vec<Tri> {
+        let ends = [min, max];
+        let p = |i: usize| Vec3::new(ends[i & 1][0], ends[i >> 1 & 1][1], ends[i >> 2][2]);
+        let quads = [
+            [0, 4, 6, 2],
+            [1, 3, 7, 5],
+            [0, 1, 5, 4],
+            [2, 6, 7, 3],
+            [0, 2, 3, 1],
+            [4, 5, 7, 6],
+        ];
+        quads.iter().flat_map(|q| quad(q.map(p))).collect()
+    }
+
+    /// A world of one cell.
+    pub fn world(list: &[Tri]) -> World {
+        let all = || list.iter().flatten().copied();
+        let page = SolidPage {
+            min: all().reduce(Vec3::min).unwrap().to_array(),
+            max: all().reduce(Vec3::max).unwrap().to_array(),
+            kind: LAND,
+            ..Default::default()
+        };
+        let step = 1.0 / 128.0;
+        let (mut points, mut tris) = (vec![], vec![]);
+        for t in list {
+            tris.push([0, 1, 2].map(|i| (points.len() + i) as u16));
+            points.extend(t.map(|p| ((p + 200.0) / step).to_array().map(|v| v.round() as u16)));
+        }
+        tris.resize(tris.len().next_multiple_of(8), [0; 3]);
+        let kinds = vec![2; tris.len()];
+        let raw = write_triangles(LAND, [-200.0; 3], step, &points, &tris, &kinds);
+        let tables = write_tables(0.05, &[page], &[], &[]);
+        let four = tables.as_chunks::<4>().0.iter();
+        let tables = four.map(|b| u32::from_le_bytes(*b)).collect();
+        let mut world = World::of(vec![Kind::made("made", tables, vec![raw.into()])], vec![0]);
+        world.stay([0, 0], 0);
+        world
+    }
+
+    /// A wall across the floor at z = 10 with a door of 1.2 m at x = 20, and steps up to a terrace behind it.
+    pub fn yard() -> World {
+        let mut all = floor();
+        all.extend(block([-90.0, -1.0, 9.8], [19.4, 3.0, 10.2]));
+        all.extend(block([20.6, -1.0, 9.8], [90.0, 3.0, 10.2]));
+        for k in 0..10 {
+            let z = 30.0 + k as f32 * 0.3;
+            all.extend(block([-5.0, -1.0, z], [5.0, 0.2 * (k + 1) as f32, z + 0.3]));
+        }
+        all.extend(block([-5.0, -1.0, 33.0], [5.0, 2.0, 45.0]));
+        world(&all)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_text_of_many_zones_falls_into_its_parts() {
+        let text = "zone a\nwinds 1\nladder l 1 0 2 1 5 2 0 1 0.3\nzone b\nwinds 1\nblast x 1 2 3 4 5 6 7 8";
+        let mut spots = Spots::default();
+        read_winds(part(text, "a").unwrap(), &mut spots);
+        assert_eq!(spots.ladders.len(), 1);
+        assert_eq!(spots.ladders[0].out, Vec3::Z);
+        assert!(spots.shun.is_empty());
+        read_winds(part(text, "b").unwrap(), &mut spots);
+        assert_eq!(spots.shun.len(), 1);
+        assert!(part(text, "c").is_none());
+    }
+
+    #[test]
+    fn bots_stay_where_the_physics_has_room_for_all_kinds() {
+        let kinds = (0..25).map(|k| Kind::empty(&k.to_string())).collect();
+        let mut world = World::of(kinds, (0..25).collect());
+        world.stay([0, 0], 2);
+        assert_eq!(world.allowed.len(), ZONES);
+        assert_eq!(world.allowed[0], [0, 0]);
+        assert!(world.is_allowed([1, 1]) && !world.is_allowed([2, 2]));
+        assert_eq!(world.kind([-2, -2]), Some(0));
+        assert_eq!(world.kind([3, 0]), None);
+        let mut near = Vec::new();
+        world.near([0, 0], Vec3::ZERO, &mut near);
+        assert_eq!(near.len(), 1);
+        world.near([0, 0], Vec3::new(270.0, 0.0, -270.0), &mut near);
+        assert_eq!(near.len(), 4);
+    }
+}

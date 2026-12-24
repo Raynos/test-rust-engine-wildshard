@@ -1,0 +1,239 @@
+//! The thread that looks for ways, so that nobody who walks waits for it. It works for only a part of the time.
+
+use crate::data::World;
+use crate::paths::{DOWN, Feeler, Found, Goal, Need, Net, aboard};
+use glam::Vec3;
+use std::collections::HashMap;
+use std::sync::Arc;
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
+use touch::{Near, Touch};
+
+/// Pages of solid shapes that it keeps, at 16 KiB each, and as many again for lifts.
+const PAGES: [usize; 2] = [640, 192];
+/// Seconds that it works at a time, before it lets others.
+const SLICE: f64 = 0.004;
+
+#[derive(Clone, Copy, Debug)]
+pub enum Ask {
+    Way {
+        from: Vec3,
+        goal: Goal,
+        need: Need,
+    },
+    /// To water that is deep enough to swim, somewhere within so many metres.
+    Swim {
+        from: Vec3,
+        within: f32,
+    },
+    /// How one gets onto a lift at each of its stops.
+    Lift {
+        number: usize,
+    },
+    /// See `Net::shut`.
+    Shut {
+        from: Vec3,
+        to: Vec3,
+    },
+}
+
+#[derive(Clone, Debug)]
+pub enum Answer {
+    Way(Found),
+    /// For each stop the way from still ground onto the lift, if there is one.
+    Lift(Arc<Vec<Option<Vec<Vec3>>>>),
+}
+
+pub struct Finder {
+    asks: Option<Sender<(usize, usize, Ask)>>,
+    pub answers: Receiver<(usize, Answer)>,
+    thread: Option<JoinHandle<()>>,
+}
+
+type Boards = HashMap<(usize, usize), Arc<Vec<Option<Vec<Vec3>>>>>;
+
+struct Looks {
+    world: Arc<World>,
+    nets: Vec<Net>,
+    still: Touch,
+    moves: Touch,
+    boards: Boards,
+    rng: crate::Rng,
+}
+
+impl Finder {
+    /// `share`: the part of a processor that it may use.
+    pub fn new(world: Arc<World>, share: f64) -> Finder {
+        let (asks, asked) = channel::<(usize, usize, Ask)>();
+        let (tells, answers) = channel();
+        let thread = std::thread::spawn(move || {
+            let mut looks = Looks::new(world);
+            let mut began = Instant::now();
+            let mut rest = move || {
+                let worked = began.elapsed().as_secs_f64();
+                if worked >= SLICE {
+                    // Whoever waited for something to do hasn't worked.
+                    let pause = worked.min(0.05) * (1.0 / share.clamp(0.01, 1.0) - 1.0);
+                    std::thread::sleep(Duration::from_secs_f64(pause));
+                    began = Instant::now();
+                }
+            };
+            while let Ok((who, kind, ask)) = asked.recv() {
+                rest();
+                if let Some(answer) = looks.answer(kind, ask, &mut rest)
+                    && tells.send((who, answer)).is_err()
+                {
+                    return;
+                }
+            }
+        });
+        Finder {
+            asks: Some(asks),
+            answers,
+            thread: Some(thread),
+        }
+    }
+
+    /// `kind`: of the zone that all its places count in. All but `Ask::Shut` are answered, in their order.
+    pub fn ask(&self, who: usize, kind: usize, ask: Ask) {
+        if let Some(a) = &self.asks {
+            let _ = a.send((who, kind, ask));
+        }
+    }
+}
+
+impl Drop for Finder {
+    fn drop(&mut self) {
+        self.asks = None;
+        if let Some(t) = self.thread.take() {
+            let _ = t.join();
+        }
+    }
+}
+
+impl Looks {
+    fn new(world: Arc<World>) -> Looks {
+        let (mut still, mut moves) = (world.touch(false), world.touch(true));
+        still.at_most(PAGES[0]);
+        moves.at_most(PAGES[1]);
+        Looks {
+            nets: world.kinds.iter().map(|_| Net::default()).collect(),
+            still,
+            moves,
+            boards: HashMap::new(),
+            rng: crate::Rng(77),
+            world,
+        }
+    }
+
+    fn answer(&mut self, kind: usize, ask: Ask, rest: &mut dyn FnMut()) -> Option<Answer> {
+        let world = self.world.clone();
+        let near = [Near {
+            zone: kind as u32,
+            at: Vec3::ZERO,
+        }];
+        if let Ask::Lift { number } = ask {
+            let old = self.boards.get(&(kind, number)).cloned();
+            let known = old.unwrap_or_else(|| {
+                let new = Arc::new(self.boards(kind, number, rest));
+                self.boards.insert((kind, number), new.clone());
+                new
+            });
+            return Some(Answer::Lift(known));
+        }
+        let net = &mut self.nets[kind];
+        let mut f = Feeler {
+            touch: &mut self.still,
+            near,
+            world: &world,
+            down: DOWN,
+            rest,
+        };
+        Some(Answer::Way(match ask {
+            Ask::Way { from, goal, need } => net.way(&mut f, from, goal, need),
+            Ask::Swim { from, within } => {
+                let need = Need {
+                    rides: false,
+                    most: 6000,
+                };
+                match pool(&mut f, &mut self.rng, from, within) {
+                    Some(at) => {
+                        let goal = Goal {
+                            at,
+                            near: 2.0,
+                            level: false,
+                        };
+                        net.way(&mut f, from, goal, need)
+                    }
+                    None => Found::Nothing,
+                }
+            }
+            Ask::Shut { from, to } => {
+                net.shut(from, to);
+                return None;
+            }
+            Ask::Lift { .. } => return None,
+        }))
+    }
+
+    fn boards(
+        &mut self,
+        kind: usize,
+        number: usize,
+        rest: &mut dyn FnMut(),
+    ) -> Vec<Option<Vec<Vec3>>> {
+        let world = self.world.clone();
+        let Some(lift) = world.kinds[kind].spots.lifts.get(number) else {
+            return Vec::new();
+        };
+        let one = |stop: &crate::data::Stop| {
+            self.moves.set_time((stop.from + stop.until) * 0.5);
+            // Its box as it stands there now.
+            let corners = (0..8).map(|k| {
+                let pick = |i: usize| lift.ends[k >> i & 1][i];
+                stop.pose.pos + stop.pose.turn * Vec3::new(pick(0), pick(1), pick(2))
+            });
+            let ends = corners.fold([Vec3::INFINITY, Vec3::NEG_INFINITY], |[a, b], p| {
+                [a.min(p), b.max(p)]
+            });
+            let mut f = Feeler {
+                touch: &mut self.moves,
+                near: [Near {
+                    zone: kind as u32,
+                    at: Vec3::ZERO,
+                }],
+                world: &world,
+                // It is walked the other way round, too.
+                down: 0.42,
+                rest: &mut *rest,
+            };
+            aboard(&mut f, &mut self.still, (ends[0] + ends[1]) * 0.5, ends)
+        };
+        lift.stops.iter().map(one).collect()
+    }
+}
+
+/// A place in open water, at its surface.
+fn pool(f: &mut Feeler, rng: &mut crate::Rng, from: Vec3, within: f32) -> Option<Vec3> {
+    let water = f.world.water_of(f.near[0].zone as usize)?;
+    for _ in 0..60 {
+        let (turn, far) = (rng.upto(0.0, std::f32::consts::TAU), rng.upto(5.0, within));
+        let at = from + Vec3::new(turn.cos(), 0.0, turn.sin()) * far;
+        if at.abs().with_y(0.0).max_element() > crate::data::PITCH * 0.5 - 4.0 {
+            continue;
+        }
+        let Some(high) = water.level(at).filter(|h| (h - from.y).abs() < 25.0) else {
+            continue;
+        };
+        let top = at.with_y(high - crate::paths::FLOATS);
+        f.fetch(top);
+        (f.rest)();
+        // Nothing solid from the feet of a swimmer up.
+        let clear = f.ground(top + Vec3::Y * 0.4, 0.5);
+        if clear.is_some_and(|g| (g.at.y - top.y).abs() < 0.05) && water.over(top).is_some() {
+            return Some(top);
+        }
+    }
+    None
+}
