@@ -234,7 +234,8 @@ fn main() {
                 Who::Foot(Walker::new(start + Vec3::Y * EYES, Vec3::ZERO))
             };
             let (mut t, mut caught, mut off, mut rest, mut went) = (0.0f32, None, 0.0f32, 0.0f32, 0.0f32);
-            let (mut reached, mut in_rock) = (false, 0);
+            let (mut reached, mut in_rock) = (false, Vec::new());
+            let mut dark = 0;
             while t < 60.0 && rest < 1.0 {
                 // To its mouth, and from there on the way that it goes.
                 reached |= w.what == "stream" && ((who.at() - mouth).with_y(0.0).length() < 1.5 || t > 4.0);
@@ -261,7 +262,10 @@ fn main() {
                         (p[0] + by * k).distance(who.at())
                     });
                     went = t;
-                    in_rock += world.touch.inside(&world.near, who.at() + Vec3::Y * 0.95) as u32;
+                    if world.touch.inside(&world.near, who.at() + Vec3::Y * 0.95) {
+                        in_rock.push(who.at());
+                        dark += world.touch.is_dark(&world.near, who.at()) as u32;
+                    }
                     if w.what == "stream" && t - caught.unwrap_or(t) > 1.0 {
                         off = off.max(line.reduce(f32::min).unwrap_or(0.0));
                     }
@@ -284,9 +288,12 @@ fn main() {
                 w.name, went - caught.unwrap_or(went), at.x, at.y, at.z, here(&places, at),
                 other.map_or(String::new(), |b| format!(", by {}", b.name)),
                 if caught.is_none() { "  NOT CAUGHT" } else if rest < 1.0 { "  NO REST" } else { "" },
-                if who.put_back() > 0 { "  PUT BACK" } else if in_rock > 0 { "  THROUGH ROCK" } else { "" },
+                if who.put_back() > 0 { "  PUT BACK" } else { "" },
                 if fine { "" } else { "  <--" },
             );
+            if let (Some(a), Some(b)) = (in_rock.first(), in_rock.last()) {
+                println!("  {:.2} s of that inside something solid, {:.2} s in the dark, from {a:.1} to {b:.1}", in_rock.len() as f32 * DT, dark as f32 * DT);
+            }
         }
     }
     println!("{bad} wrong");
