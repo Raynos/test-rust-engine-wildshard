@@ -69,7 +69,7 @@ pub struct Day {
     turns: u8,
     /// Tries to get out of this cell.
     pub tries: u8,
-    by: Travels,
+    pub(crate) by: Travels,
     /// What it is about, and which one of them. Of a crate, where it lay.
     pub now: Option<(Thing, usize)>,
     pub crate_at: Vec3,
