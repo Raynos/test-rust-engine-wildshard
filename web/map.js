@@ -273,8 +273,10 @@
       g.fillRect(Math.round(c - wide / 2), Math.round(top), Math.round(wide), high);
       g.fillStyle = "#e6f2f8";
       g.fillText(text, c, top + high * 0.54, frame.width - 8 * dots);
-      if (people > 1) {
-        const who = `${people} people here`, low = 17 * dots, over = top - low - 3 * dots;
+      // The server's word that this page can't come in: another release, or it is full.
+      const word = { "-1": "load again to see others", "-2": "too many people" }[people];
+      if (people > 1 || word) {
+        const who = word ?? `${people} people here`, low = 17 * dots, over = top - low - 3 * dots;
         g.font = `600 ${(narrow ? 11 : 12.5) * dots}px ${WIDE}`;
         if ("letterSpacing" in g) g.letterSpacing = "0px";
         const wide = Math.min(frame.width, g.measureText(who).width + 12 * dots);

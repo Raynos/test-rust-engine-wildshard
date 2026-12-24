@@ -10,7 +10,7 @@
 //! Everybody's way is known here, so it can be said for each of those that a page shows how far they are from
 //! where they really were, how long ago that was, and by how much a picture's step was too long or too short.
 
-use net::{Company, Hello, Id, MOST_PEOPLE, Mine, News, State, TICK_MS, VERSION, Welcome};
+use net::{Company, Hello, Id, MOST_PEOPLE, Mine, News, State, TICK_MS, Welcome};
 use server::wire::{WebSocket, Wire};
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -169,10 +169,10 @@ fn join(port: u16) -> std::io::Result<WebSocket> {
         return Err(std::io::Error::other(text));
     }
     let mut wire = WebSocket::new(s, true)?;
-    let hello = Hello { version: VERSION }.write();
+    let hello = Hello::OURS.write();
     let _ = wire.send(&mut |to| {
-        to[..2].copy_from_slice(&hello);
-        2
+        to[..hello.len()].copy_from_slice(&hello);
+        hello.len()
     });
     Ok(wire)
 }
@@ -252,6 +252,8 @@ impl Page {
                 heard: self.company.heard(),
                 time: (now + self.ahead) as u32,
                 state: me,
+                goes: None,
+                begun: 0,
             };
             let mut b = [0; Mine::MOST_BYTES];
             let len = mine.write(&mut b);

@@ -6,6 +6,7 @@ use crate::file::{Drive, Hero, Joint, MOST_BONES};
 use crate::hold::{self, Climb, Grip, Holds};
 use crate::pose::{Matrix, Pose};
 use crate::sit::{Saddle, sit};
+use crate::wave::{self, RAISES, WAVES, Wave};
 use glam::{Quat, Vec2, Vec3};
 use std::f32::consts::{PI, TAU};
 
@@ -29,6 +30,8 @@ pub struct Motion {
     pub climb: Option<Climb>,
     /// A boat: how far the helm is over and where the sail stands, each to the left, 1, or right, -1.
     pub trim: [f32; 2],
+    /// Waves, since so many seconds. After `WAVES` the hand goes down by itself, and sooner if the arm is needed.
+    pub waves: Option<f32>,
 }
 
 /// How somebody stands on a board.
@@ -74,6 +77,8 @@ const MOST_LEAN: f32 = 0.24;
 /// Seconds to take hold of something and to let go of it.
 const HOLDS_ON: f32 = 0.12;
 const LETS_GO: f32 = 0.16;
+/// Metres a second above which both arms run.
+const BOTH_ARMS: f32 = 3.0;
 /// Seconds to spread out for a glide and to fold up again, and how much more it leans there.
 const SPREADS: f32 = 0.22;
 const BANKS_GLIDING: f32 = 6.0;
@@ -238,6 +243,7 @@ pub struct Recipe {
     pub sits: Option<Saddle>,
     /// Hands and feet are on this.
     pub grip: Option<Grip>,
+    pub wave: Wave,
     /// Something else begins with this frame. And how much of it is there, 0 to 1: the rest is what was before.
     pub begins: Begins,
     pub shows: f32,
@@ -289,6 +295,9 @@ pub struct Steps {
     strokes: f32,
     swims: f32,
     climbs: f32,
+    /// How far the hand is up for a wave, evenly from 0 to 1, and the seconds of that wave.
+    raised: f32,
+    waves: f32,
 }
 
 pub(crate) fn smooth(a: f32, b: f32, v: f32) -> f32 {
@@ -347,6 +356,8 @@ impl Steps {
             strokes: 0.0,
             swims: 0.0,
             climbs: 0.0,
+            raised: 0.0,
+            waves: 0.0,
         }
     }
 
@@ -374,15 +385,34 @@ impl Steps {
         let dt = dt.clamp(0.0, 0.25);
         self.begins = Begins::No;
         let mut r = Recipe::default();
+        if motion.ride.is_some() || motion.sits.is_some() {
+            // Whoever gets off later comes from there, and from no wall.
+            self.holds = false;
+        }
         if let Some(ride) = motion.ride.filter(|_| motion.sits.is_none()) {
             self.sits = false;
             self.ride(hero, ride, motion, dt, &mut r);
         } else {
             self.on_foot(hero, motion, dt, &mut r);
         }
+        r.wave = self.wave(motion.waves, dt);
         self.over = (self.over + dt / self.takes).min(1.0);
         (r.begins, r.shows) = (self.begins, smooth(0.0, 1.0, self.over));
         r
+    }
+
+    /// The hand goes up and down in its own time, whatever begins or ends meanwhile.
+    fn wave(&mut self, waves: Option<f32>, dt: f32) -> Wave {
+        let stands = self.air == Air::No && self.gait < BOTH_ARMS;
+        let free = self.sits || (stands && self.ride.is_none() && !self.holds);
+        let goes = waves.is_some_and(|t| t < WAVES) && free;
+        self.waves = waves.unwrap_or(self.waves + dt);
+        let by = if goes { dt } else { -dt } / RAISES;
+        self.raised = (self.raised + by).clamp(0.0, 1.0);
+        Wave {
+            up: smooth(0.0, 1.0, self.raised),
+            swing: wave::swing(self.waves),
+        }
     }
 
     fn on_foot(&mut self, hero: &Hero, motion: Motion, dt: f32, r: &mut Recipe) {
@@ -833,10 +863,14 @@ impl Player {
         if let Some(saddle) = r.sits {
             sit(hero, &mut pose, &saddle);
         }
+        if r.wave.up > 0.0 {
+            wave::wave(hero, &mut pose, r.wave);
+        }
         if let Some(grip) = r.grip {
             hold::hold(hero, &mut pose, &grip);
         }
-        if std::mem::take(&mut self.new) && r.begins == Begins::No {
+        // Who is first seen on a board has not stepped on it here.
+        if std::mem::take(&mut self.new) && r.begins != Begins::Now {
             (self.from, self.to) = (pose, pose);
         }
         if r.shows < 1.0 {

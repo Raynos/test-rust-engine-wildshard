@@ -14,6 +14,7 @@
 //! No browser code here: the fetcher does what this says.
 
 use std::collections::HashMap;
+use std::hash::{BuildHasherDefault, Hasher};
 
 /// Bytes at a block's start: magic, turn, count of pieces, count of zones, checksum of the list.
 pub const HEAD: usize = 64;
@@ -25,6 +26,34 @@ const NAME: usize = 16;
 
 /// Zone and number of a piece.
 pub type Id = (u32, u32);
+
+/// Nobody chooses those numbers to do harm, and there are tens of thousands of them.
+#[derive(Default)]
+struct Quick(u64);
+
+impl Hasher for Quick {
+    fn write(&mut self, bytes: &[u8]) {
+        bytes.iter().for_each(|&b| self.write_u32(b as u32));
+    }
+    fn write_u32(&mut self, n: u32) {
+        self.0 = (self.0.rotate_left(29) ^ n as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+    }
+    fn finish(&self) -> u64 {
+        self.0 ^ self.0 >> 32
+    }
+}
+
+/// What the zones with these hashes are called in the store when their packs are cut into pieces of so many bytes at
+/// most. Pieces go by their number, and with another size the same number is another piece.
+pub fn names(hashes: &[[u8; 32]], packs: u32) -> Vec<[u8; 32]> {
+    let mut names = hashes.to_vec();
+    for name in &mut names {
+        // Until release 37 it was the hash, with 64 KB.
+        let differs = (packs ^ 64 << 10).to_le_bytes();
+        name.iter_mut().zip(differs).for_each(|(n, d)| *n ^= d);
+    }
+    names
+}
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Entry {
@@ -54,7 +83,7 @@ pub struct Shelf {
     open: usize,
     turn: u64,
     /// Block and place in its list.
-    places: HashMap<Id, (u32, u32)>,
+    places: HashMap<Id, (u32, u32), BuildHasherDefault<Quick>>,
     names: Vec<[u8; NAME]>,
     numbers: HashMap<[u8; NAME], u32>,
 }
@@ -88,7 +117,7 @@ impl Shelf {
             blocks: vec![Block::default(); count],
             open: 0,
             turn: 0,
-            places: HashMap::new(),
+            places: HashMap::default(),
             numbers: names.iter().copied().zip(0..).collect(),
             names,
         }
@@ -428,6 +457,20 @@ mod tests {
             shelf.go_on();
             self.shelf = shelf;
         }
+    }
+
+    #[test]
+    fn pieces_of_another_size_are_not_taken_for_these() {
+        let mut t = Test::new(4);
+        t.zones = names(&t.zones, 64 << 10);
+        assert_eq!(t.zones, [[1; 32], [2; 32]], "as release 37 wrote them");
+        assert!(t.put((0, 0), 700) && t.put((1, 3), 900));
+        t.save();
+        t.open_again();
+        assert_eq!(t.check(), 2);
+        t.zones = names(&t.zones, 16 << 10);
+        t.open_again();
+        assert_eq!(t.check(), 0);
     }
 
     #[test]

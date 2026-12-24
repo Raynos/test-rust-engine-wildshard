@@ -58,6 +58,7 @@ repeats what they say.
 | `change`        | 0.45     | seconds in which one body turns into another   |
 | `crowd`         | 0        | so many made-up people around, up to 200       |
 | `riders`        | 0        | so many of the crowd ride a mount, close by    |
+| `names`         | 0        | `1`: the made-up crowd has names over them     |
 | `aa`            | 4        | samples a pixel: 1, or 4 for smooth edges      |
 | `plants`        | 1        | how far fields stay full, 0 to 4; 0 hides them |
 | `bloom`         | 0        | 1 adds the glow round bright things            |
@@ -131,6 +132,14 @@ nothing it draws is shown. The page notices within about 2 s and loads itself ag
 within a minute was the last: then it stops with a message (`Page::again` in
 `crates/client/src/page.rs`). `device_losses` starts at 0 again with each load.
 
+**A card that says nothing.** The next picture waits until the card has reported the last one as finished. Safari's
+engine was once seen to stop for good after the first picture, most likely because that report never came. So after 3 s
+of drawing without a report one more picture goes out all the same, up to three times in a row, and the report
+`silent-card` has the numbers. If
+nothing at all comes from the card for 10 s, or for 25 s while shaders are being made, it counts as lost and is opened
+again, at most three times. The first time takes nothing away from the picture. If it isn't open after 30 s, the page loads itself again, at most three times in ten minutes
+(`crates/gpu/src/reports.rs`). After that a message says so.
+
 With `middle` the card may be two frames behind. With `small` it is one, and the picture has one
 sample for each pixel instead of four, whatever `ahead` and `aa` say.
 
@@ -171,7 +180,8 @@ Without that file nothing carries anybody. `crates/physics/src/wind.rs` says wha
 <zone>` writes it without a cook, from the shapes that the zone calls loose. `tables` looks up which copies in the
 zone's file draw them and puts all of it into the same `world.winds`; it stops if one isn't drawn there, so the list
 and the zone file have to be of the same build. `crates/physics/src/tumble.rs` moves them, and `pushed.rs` writes
-their places into the pages of copies on the card. They stand at home again once nobody is within 120 m.
+their places into the pages of copies on the card. They stand at home again once nobody is within 120 m. With a
+server on the same computer they are the same for everybody: `docs/people.md`.
 **Moves.** `wshard moves out/heroes` takes swimming, diving and gliding out of the castaway's file and writes
 `moves.wshero`, 44 KB, which goes online beside the heroes. The page asks for it after the first hero is here, and
 every hero who can't do these learns them, fitted to their own bones (`crates/hero/src/learn.rs`, `moves.rs`).
@@ -196,6 +206,11 @@ their far shape from the world file stands there. While kinds open in flight not
 for at most 10 s. When the line has nothing else to do, the other kinds open too, the nearest first; of
 those comes only the coarse look, unless the whole world fits on the disk. Without a `.kinds` file that belongs to the world file and to this code, all kinds open
 at the start, and the console says so.
+
+**Who lives there.** `cargo run --release -p bots --bin ways -- --data <folder>` writes `name.ways` beside
+`name.kinds`, about 3 minutes and 260 KB for ten zones: the ways that the inhabitants of a page without a server
+walk by. It comes last, after `tables` and once the zone files and `name.winds`, `name.water` and `name.carries` are
+final: ways count for exactly one zone file. `tools/pages/prepare.ts` packs it and names the zones that have none.
 
 Up to four workers load the zones side by side, each its own. The first one also does this for all:
 
@@ -427,13 +442,17 @@ colour. Drag it, zoom with the wheel or two fingers, click a place and press "Go
 over what stands there, on foot on the ground. The small map turns with the camera, so left on it is left on
 the screen. `map.js` comes last, and until it is there M does nothing. Its pictures: `tools/map/README.md`.
 
-**H** calls the zone's own mount, and sends it away again: in Signal Dunes its camel, in Mossgate its boar, and
-Nalati's horse wherever a zone has none (`crates/client/src/steeds.rs`). All have four paces. With a key held the
-horse canters (8.6 m/s), with Shift he gallops (14.8); the camel does 7.5 and 11.5, the boar 12.5 and 16.5. On a
-phone the thumb chooses, at the edge of its stick the gallop. They jump about a metre high, once, the boar more
-than two, go into water up to the belly and no further, and stop at walls. The files, `data/horse.wshero` (0.8 MB),
-`data/camel.wshero` (1.3 MB) and `data/boar.wshero` (0.5 MB), are fetched at the first H that needs them. Without
-one the page says so, and one stays on foot. Any hero sits on them: `crates/hero/src/sit.rs`.
+**V**, or WAVE on a phone, waves to others for 2.4 s, on foot or on a ride. What one is called stands in the menu's
+settings, but only on a page from this computer, since only that one looks for others: `docs/people.md`.
+
+**H** calls the zone's own mount, and sends it away again: in Signal Dunes its camel, in Mossgate its boar, in Pine
+Hollow its elk, and Nalati's horse wherever a zone has none (`crates/client/src/steeds.rs`). All have four paces. With
+a key held the horse canters (8.6 m/s), with Shift he gallops (14.8); the camel does 7.5 and 11.5, the boar 12.5 and
+16.5, the elk 7.3 and 9.5. On a phone the thumb chooses, at the edge of its stick the gallop. They jump about a metre
+high, once, the elk two and the boar more, go into water up to the belly and no further, and stop at walls. The files,
+`data/horse.wshero` (0.8 MB), `data/camel.wshero` (1.3 MB), `data/boar.wshero` (0.5 MB) and `data/elk.wshero` (0.5
+MB), are fetched at the first H that needs them. Without one the page says so, and one stays on foot. Any hero sits on
+them: `crates/hero/src/sit.rs`.
 
 In Driftwood, H within 40 m of deep water, or in it, brings the Sandpiper (`data/boat.wshero`, 0.6 MB) and seats one at
 her helm; further inland it brings the horse. She only goes on the still water of `driftwood.water`, and is drawn on the
@@ -441,7 +460,18 @@ waves. She does 13 m/s, 16 with Shift, about half of that against the wind, turn
 rocks stop her, and a jetty's posts. Between the posts she passes under a high deck, and her mast goes through it. H again gets off: onto dry ground within 6 m, or else into the water beside her. Her numbers are
 in `crates/physics/src/boat.rs`.
 
-All four need the zone's solid shapes, which come after the picture. A zone cooked before
+In Sky Reach, H brings the Kestrel (`data/ship.wshero`, 0.4 MB), a small flying ship. She comes under whoever calls,
+also in the middle of a fall, but not under a low roof. She does 21 m/s, 27 with Shift. She climbs and sinks where one
+looks, and with Space and Q. Rock stops her, her sail and her fans, so she fits through no low bridge, the wind
+tunnels let her in nowhere, and she never leaves her zone. H again lets go of the helm: she comes to rest and hovers
+there, and one stands on her deck, may jump off onto an island, and finds her where she was. H within 6 m of her takes
+the helm again; from further off it calls her. Others can stand on her deck while she flies
+(`crates/physics/src/aboard.rs`). Her numbers are in `crates/physics/src/ship.rs`.
+
+Where the sail of the boat or the ship would hide whoever the camera follows, one sees through it
+(`hero_is_in_the_way` in `crates/gpu/src/wgsl/hero_own.wgsl`).
+
+All of these need the zone's solid shapes, which come after the picture. A zone cooked before
 2026-12-22 has none: the page says so, nothing in it stops the camera, and F stays in flight.
 Scripts' poses and flights, and P, always switch noclip on.
 
@@ -471,6 +501,8 @@ results(brief?: boolean): Results1   // any time; true leaves out `series` and `
 reset(): void                        // settle and measure again
 overlay(on: boolean): void           // the numbers in the corner
 mouseSpeed(factor: number): void     // 1 is usual, 0.05 to 10
+callMe?(name: string): string | undefined // what others read over one's head: what the rules leave of it.
+                                     // Only there on a page from this computer
 heroes: string                       // whom one can be, a line for each: name, text for the menu, zone
 hero(who?: "auto" | "none" | name): string // whom one sees from behind on foot; "auto": the
                                      // spirit on the roads, and in each zone its hero. true is Rook, false the
@@ -502,18 +534,27 @@ where everybody is in each frame, `crates/net` has the messages and `crates/serv
 Whoever flies looks on, and nobody sees them.
 
 - **Only here:** a page asks only if its address is `localhost` or `127.0.0.1`, and only if the server's
-  own answer says `Server-Timing: live`. Anywhere else, the page online too, it tries nothing.
+  own answer says `Server-Timing: live`. Anywhere else, the page online too, it tries nothing. Only a page that
+  was built with `PEOPLE_SERVER` asks that server, from anywhere: `docs/people.md`.
 - **One clock:** lifts, ferries and ships go by the server's clock, so they are at the same place for
   everybody. The page asks what time it is and takes the way there and back off. The clock jumps once, on
   joining, and after a pause; else it runs at most 3 % faster or slower. Without a server the page's own
   clock counts. Waves, wind and clouds always go by the page's own.
 - **On a lift** one is told of by the place on it, and each page puts them on its own. That needs the same
   zone files on both pages, and a page that has been on foot once: before that it doesn't know what carries.
+- **Without a server** the page has inhabitants of its own: 20, and 6 on a phone. `village.js` (from
+  `web/life/` and `crates/life`) is a worker that plays the server for them, by the same messages. It comes
+  once nothing else is on its way, and opens no connection. They walk on the real ground near the player and
+  glide along known ways further off, come and go only where the player doesn't see it, and have a small house
+  at their name. A phone that gets slow has fewer, down to none. When a real server answers they go, one after
+  the other. Their ways are in `world.ways` (`ways` in `crates/bots`), made for exactly one zone file each:
+  with another one nobody goes to that zone. Without that file, or if the worker fails, there is just nobody.
 - **To try it:** open the page twice, in two windows side by side. A window that is hidden draws
   nothing, so its walker stands still for the others.
 - **A lost line** stops nothing. The others go after 5 s, and the page tries again after 1 s, then more
   and more slowly, up to every 30 s. A line that says nothing for 5 s counts as lost.
-- With somebody in sight, which is about 1 km, "2 people here" stands on the small map.
+- With somebody in sight, which is about 1 km, "2 people here" stands on the small map. Whoever is
+  played by the computer doesn't count.
 
 ### `results()`, schema 1
 

@@ -383,6 +383,22 @@ fn the_board_stops_where_the_world_ends() {
 }
 
 #[test]
+fn whoever_comes_on_the_board_is_on_it_while_the_ground_is_still_on_its_way() {
+    let mut g = Game::new(&[ground(-20.0, 40.0)], Vec3::Y * 1.7, |_, _| (0.4, true));
+    g.press(Way::Walking);
+    g.feet.mount(Some(&touch::BOARD));
+    for i in 0..256 {
+        g.frame(Vec3::ZERO, false);
+        assert!(g.feet.riding().is_some(), "on foot in frame {i}");
+    }
+    assert!(g.feet.mounted().is_some() && g.feet.stands());
+    // And off it they are on foot.
+    g.feet.mount(None);
+    g.go(Vec3::ZERO, 0.5);
+    assert!(g.feet.riding().is_none() && g.feet.stands());
+}
+
+#[test]
 fn whoever_presses_f_in_the_air_falls_at_once_and_as_fast_as_things_fall() {
     // The ground comes late, piece by piece, or is here; and they stood, flew up or flew on.
     let strips: Vec<_> = (-40..40)
@@ -464,4 +480,54 @@ fn who_flies_low_falls_at_once_and_who_flies_high_fetches_nothing() {
         fell += g.dt;
     }
     assert!(fell < 1.4 && g.feet.counts()[0] == 0, "{fell}");
+}
+
+/// Goes on as `Game::go` does, with a clock, by which decks go.
+fn sail(g: &mut Game, way: Vec3, jump: bool, seconds: f32) {
+    for i in 0..(seconds / g.dt).round() as u32 {
+        g.feet.set_time(f64::from(g.now));
+        g.frame(way, jump && i == 0);
+    }
+}
+
+#[test]
+fn a_ship_stays_where_one_leaves_it_until_one_is_back_at_its_helm_or_calls_another() {
+    let mut g = Game::new(&zone(), Vec3::Y * 1.7, |_, _| (0.0, true));
+    g.press(Way::Walking);
+    sail(&mut g, Vec3::ZERO, false, 0.5);
+    let ship = Some(&touch::SHIP);
+    g.feet.mount(ship);
+    sail(&mut g, -Vec3::X, false, 1.0);
+    assert!(g.feet.is_on_horse() && g.feet.left_ship().is_none());
+    // They let go of the helm on the way, and stand on the deck.
+    g.feet.mount(None);
+    sail(&mut g, Vec3::ZERO, false, 4.0);
+    let (_, there, _, velocity) = g.feet.left_ship().expect("a ship");
+    assert!(!g.feet.is_on_horse() && velocity.length() < 0.01);
+    let (on, ..) = g.feet.deck().expect("a deck");
+    assert!(on.is_ship() && on.number() == usize::from(super::OWN_SHIP));
+    assert!(g.feet.stands() && g.at.pos.distance(there.pos) < 2.5);
+    // Back at the helm it is the same ship.
+    g.feet.mount(ship);
+    sail(&mut g, Vec3::ZERO, false, 0.2);
+    assert!(g.feet.is_on_horse() && g.feet.left_ship().is_none());
+    let deck = g.feet.own_deck([0, 0]).expect("a ship");
+    assert!(deck.pos.distance(there.pos) < 0.1, "{}", deck.pos);
+    // Off it, over the side, and away.
+    g.feet.mount(None);
+    sail(&mut g, Vec3::ZERO, false, 0.5);
+    for _ in 0..3 {
+        sail(&mut g, Vec3::Z, true, 0.4);
+    }
+    sail(&mut g, Vec3::Z, false, 3.0);
+    assert!(g.feet.deck().is_none() && g.feet.stands());
+    assert!(g.at.pos.y < 1.75 && g.at.pos.z > 8.0, "{}", g.at.pos);
+    let (_, stays, ..) = g.feet.left_ship().expect("a ship");
+    assert!(stays.pos.distance(there.pos) < 0.1);
+    // From there one calls it, and there is only one.
+    g.feet.mount(ship);
+    sail(&mut g, Vec3::ZERO, false, 0.3);
+    assert!(g.feet.is_on_horse() && g.feet.left_ship().is_none());
+    let deck = g.feet.own_deck([0, 0]).expect("a ship");
+    assert!(deck.pos.distance(g.at.pos) < 6.0 && deck.pos.distance(there.pos) > 6.0);
 }

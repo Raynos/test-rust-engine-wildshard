@@ -53,13 +53,47 @@ extern "C" {
     fn call_after(f: &js_sys::Function, ms: i32);
 }
 
+/// Settles after so many milliseconds.
+fn after(ms: i32) -> js_sys::Promise {
+    js_sys::Promise::new(&mut |done, _| call_after(&done, ms))
+}
+
 /// Waits without holding up the frames.
 pub async fn sleep(ms: i32) {
     if ms > 0 {
-        let wait = js_sys::Promise::new(&mut |done, _| call_after(&done, ms));
-        let _ = JsFuture::from(wait).await;
+        let _ = JsFuture::from(after(ms)).await;
     }
 }
+
+/// How the message begins when the card says nothing for too long: a new page may help.
+pub const NO_ANSWER: &str = "the graphics card hasn't answered";
+
+/// What the card says to this, or an error if it says nothing for so many times `REST_MS`. Several short waits, because
+/// after a sleep of the computer the clock rings before the card can have answered. The outer error is the silence.
+pub(crate) async fn heard(
+    answer: js_sys::Promise,
+    waits: u32,
+) -> Result<Result<JsValue, JsValue>, String> {
+    for _ in 0..waits {
+        let both = js_sys::Array::of2(&answer, &after(REST_MS));
+        let first = JsFuture::from(js_sys::Promise::race(&both)).await;
+        // The clock says `undefined`, and the card never does.
+        if !matches!(&first, Ok(v) if v.is_undefined()) {
+            return Ok(first);
+        }
+    }
+    Err(no_answer(waits))
+}
+
+fn no_answer(waits: u32) -> String {
+    format!("{NO_ANSWER} for {} seconds", waits * REST_MS as u32 / 1000)
+}
+
+/// `Gpu::rest` waits no longer than that. It only keeps work from piling up, and a browser may lose the answer.
+const REST_MS: i32 = 10_000;
+/// But so many times in a row without any answer is a card that does nothing. While a page starts, nobody else would
+/// notice that: each wait is news to its loading screen.
+const MOST_SILENT: u32 = 3;
 
 pub struct Gpu {
     pub device: GpuDevice,
@@ -78,6 +112,8 @@ pub struct Gpu {
     lost_reason: Rc<RefCell<String>>,
     /// The longest the card has kept us waiting for something we sent, in milliseconds.
     pub(crate) longest_wait: Rc<Cell<f64>>,
+    /// How often in a row `rest` got no answer.
+    silent: Cell<u32>,
     pub errors: Rc<RefCell<ErrorLog>>,
 }
 
@@ -130,14 +166,16 @@ impl Gpu {
         setup: Setup,
     ) -> Result<Gpu, String> {
         let adapter = match early_adapter() {
-            Some(asked) => JsFuture::from(asked).await,
+            Some(asked) => asked,
             None => {
                 let ask = obj(&[("powerPreference", "high-performance".into())]);
                 let asked = gpu.request_adapter_with_options(ask.unchecked_ref());
-                JsFuture::from(asked).await.map(Into::into)
+                asked.unchecked_into()
             }
         };
-        let adapter: JsValue = adapter.map_err(|_| NO_CARD)?;
+        let adapter = heard(adapter, MOST_SILENT)
+            .await?
+            .map_err(|_| NO_CARD)?;
         if adapter.is_null() {
             crate::machine::tell(None);
             return Err(NO_CARD.into());
@@ -197,8 +235,9 @@ impl Gpu {
             ),
             ("requiredLimits", limits.into()),
         ]);
-        let device = JsFuture::from(adapter.request_device_with_descriptor(ask.unchecked_ref()))
-            .await
+        let asked = adapter.request_device_with_descriptor(ask.unchecked_ref());
+        let device = heard(asked.unchecked_into(), MOST_SILENT)
+            .await?
             .map_err(|e| format!("the graphics card refused to open: {}", message(&e)))?;
         let device: GpuDevice = device.unchecked_into();
 
@@ -249,6 +288,7 @@ impl Gpu {
             lost,
             lost_reason,
             longest_wait: Rc::default(),
+            silent: Cell::default(),
             errors: errors.clone(),
         })
     }
@@ -259,7 +299,8 @@ impl Gpu {
     }
 
     pub(crate) async fn had_room(&self, bytes: f64) -> Result<(), String> {
-        let refused = JsFuture::from(self.device.pop_error_scope()).await;
+        let asked = self.device.pop_error_scope();
+        let refused = heard(asked.unchecked_into(), MOST_SILENT).await?;
         if refused.is_ok_and(|e| !e.is_null() && !e.is_undefined()) {
             let mb = (bytes / 1048576.0).ceil();
             return Err(format!("{NO_ROOM} of {mb} MB"));
@@ -271,14 +312,19 @@ impl Gpu {
         self.longest_wait.get()
     }
 
-    /// Waits until the card has done everything it was sent. Returns the milliseconds that took.
+    /// Waits until the card has done everything it was sent, or says nothing for `REST_MS`. Returns the milliseconds
+    /// that took.
     pub async fn rest(&self) -> Result<f64, String> {
         let began = now_ms();
-        let _ = JsFuture::from(self.queue.on_submitted_work_done()).await;
+        let both = js_sys::Array::of2(&self.queue.on_submitted_work_done(), &after(REST_MS));
+        let _ = JsFuture::from(js_sys::Promise::race(&both)).await;
         let ms = now_ms() - began;
         self.longest_wait.set(self.longest_wait.get().max(ms));
+        let silent = if ms < REST_MS as f64 * 0.99 { 0 } else { self.silent.get() + 1 };
+        self.silent.set(silent);
         match self.lost() {
             Some(why) => Err(format!("the graphics card was lost: {why}")),
+            None if silent >= MOST_SILENT => Err(no_answer(silent)),
             None => Ok(ms),
         }
     }

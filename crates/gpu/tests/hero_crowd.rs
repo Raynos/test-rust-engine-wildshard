@@ -55,6 +55,7 @@ fn view(rotation: Quat) -> View {
         near: 0.1,
         skies: [SkyView::default(); 4],
         sky_look: 0.0,
+        mist: None,
         time: 0.0,
         blend: (0.0, 0.0),
         holes: None,
@@ -824,6 +825,72 @@ fn look() {
         let (picture, took) = shoot(&scene, &groups).unwrap();
         println!("{name}: bones {:.3} ms, drawn {:.3} ms", took[0], took[1]);
         std::fs::write(format!("{dir}/crowd-{name}.rgba"), picture.as_flattened()).unwrap();
+    }
+}
+
+/// Two steps side by side, the same body in the same pose, from where one grows into the other: nobody may see
+/// that. `CROWD_LOOK`: as above.
+#[test]
+fn look_at_the_steps() {
+    let Ok(dir) = std::env::var("CROWD_LOOK") else {
+        return;
+    };
+    let read = |n: &str| std::fs::read(format!("{dir}/{n}")).unwrap();
+    let files =
+        ["rook", "spirit"].map(|n| (read(&format!("{n}.wshero")), read(&format!("{n}.rgba"))));
+    let heroes = [&files[0].0, &files[1].0].map(|f| Hero::read(f).unwrap());
+    let libraries = heroes.each_ref().map(Library::new);
+    for (metres, heavy) in [(32.0, 0), (75.0, 1)] {
+        let mut crowds = [Crowd::default(), Crowd::default()];
+        for i in 0..12 {
+            let who = i % 2;
+            let speed = [0.0, 1.6, 4.2, 6.6, 9.8, 9.8][i / 2];
+            let on = i > 9;
+            let ride = Ride {
+                yaw: 0.6,
+                bank: -0.8,
+                speed: 0.7,
+                low: 0.2,
+                face: Vec3::Y,
+            };
+            let motion = Motion {
+                velocity: Vec3::new(speed * 0.55, 0.0, speed * 0.83),
+                on_ground: true,
+                ride: on.then_some(ride),
+                ..Default::default()
+            };
+            let phase = i as f32 * 0.37;
+            let w = walked(&heroes[who], &libraries[who], motion, 80, phase);
+            for side in 0..2 {
+                // As close together as the picture allows, so that both are seen from the same side.
+                let x = (i as f32 - 5.5) * 2.9 + side as f32 * 1.4 - 0.7;
+                let at = Vec3::new(x, -2.2, -metres);
+                let row = crowds[who].add(&stands(&w, at, Part::ALL)).unwrap();
+                crowds[who].draw(row, 0, heavy + side, Share::ALL, on);
+                crowds[who].spot(row, 0, 1.0);
+            }
+        }
+        for (name, zone, grey) in [("day", morning(), 0.35), ("night", night(), 0.012)] {
+            let scene = Scene {
+                zone,
+                size: [1600, 900],
+                turn: Quat::IDENTITY,
+                ground: -2.2,
+                grey,
+            };
+            let sizes = [[1024, 1280], [512, 512]];
+            let groups: Vec<_> = (0..2)
+                .map(|i| Group {
+                    hero: &heroes[i],
+                    file: &files[i].0,
+                    picture: (&files[i].1, sizes[i]),
+                    crowd: &crowds[i],
+                })
+                .collect();
+            let (picture, _) = shoot(&scene, &groups).unwrap();
+            let to = format!("{dir}/steps-{metres}-{name}.rgba");
+            std::fs::write(to, picture.as_flattened()).unwrap();
+        }
     }
 }
 

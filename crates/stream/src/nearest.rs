@@ -3,9 +3,9 @@
 //! detail of every model would be needed at once.
 
 use crate::brain::Brain;
-use crate::costs::Costs;
+use crate::costs::{Clump, Costs};
 use crate::pos::{Box3, V3, box_dist, len, sub};
-use format::{NONE, Shard};
+use format::{Mover, NONE, Shard};
 use std::cell::Cell;
 
 /// One zone's. The clumps are those of its [`Costs`].
@@ -22,6 +22,18 @@ pub struct Stands {
 }
 
 const MOVES: u32 = 1 << 31;
+
+/// A mover's way, and where the clump stands now. Not all of a clump need ride on it.
+fn all_along(way: Box3, c: &Clump) -> Box3 {
+    std::array::from_fn(|k| if k < 3 { way[k].min(c.at[k] - c.radius) } else { way[k].max(c.at[k - 3] + c.radius) })
+}
+
+/// All the places where a clump may ever be, if something carries it. Who only stands in the way of something that
+/// moves, as a village does under a great animal's round, stands still.
+fn ridden(c: &Clump, movers: &[Mover]) -> Option<Box3> {
+    let m = movers.get((c.rides as usize).checked_sub(1)?)?;
+    Some(all_along(std::array::from_fn(|k| if k < 3 { m.swept_min[k] } else { m.swept_max[k - 3] }), c))
+}
 
 impl Stands {
     pub fn of(shard: &Shard<'_>, costs: &Costs) -> Self {
@@ -40,15 +52,11 @@ impl Stands {
         }
         let mut next = first.clone();
         let mut clumps = vec![0; costs.clumps.len()];
-        // What moves is counted where it starts, so then all of its way counts. A mover's box holds all that
-        // it carries. Who else stands in there isn't known to stand still.
-        let ways: Vec<Box3> = shard.movers.iter().map(|m| std::array::from_fn(|k| if k < 3 { m.swept_min[k] } else { m.swept_max[k - 3] })).collect();
+        // A clump is counted where it starts, so for one that rides all of its mover's way counts.
         let mut boxes = Vec::new();
         for (i, c) in costs.clumps.iter().enumerate() {
-            let on = ways.iter().filter(|w| box_dist(c.at, w) <= 0.1);
-            let way = on.copied().reduce(|a, b| std::array::from_fn(|k| if k < 3 { a[k].min(b[k]) } else { a[k].max(b[k]) }));
-            clumps[next[c.curve as usize] as usize] = way.map_or(i as u32, |w| {
-                boxes.push(w);
+            clumps[next[c.curve as usize] as usize] = ridden(c, shard.movers).map_or(i as u32, |way| {
+                boxes.push(way);
                 MOVES | (boxes.len() - 1) as u32
             });
             next[c.curve as usize] += 1;
@@ -99,6 +107,14 @@ impl Stands {
             costs.clumps.get(i as usize).map_or(0.0, |c| (len(sub(c.at, at)) - c.radius).max(0.0))
         };
         self.clumps[from..to].iter().map(away).fold(f32::MAX, f32::min)
+    }
+
+    /// The boxes round the copies of a model within so many metres. Those that move are left out.
+    fn within<'a>(&'a self, costs: &'a Costs, model: usize, at: V3, metres: f32) -> impl Iterator<Item = Box3> + 'a {
+        let all = &self.clumps[self.first[model] as usize..self.first[model + 1] as usize];
+        let stand = all.iter().filter(|&&i| i & MOVES == 0).filter_map(|&i| costs.clumps.get(i as usize));
+        let near = stand.filter(move |c| len(sub(c.at, at)) - c.radius <= metres);
+        near.map(|c| std::array::from_fn(|k| if k < 3 { c.at[k] - c.radius } else { c.at[k - 3] + c.radius }))
     }
 }
 
@@ -160,6 +176,19 @@ impl Brain {
         away
     }
 
+    /// Does a group stand against the sky, or one of the copies of its model that are about as near as the nearest?
+    pub(crate) fn has_sky_behind(&self, at: V3, cell: u32, group: u32, bx: &Box3) -> bool {
+        let content = self.places[cell as usize].content as usize;
+        let stands = &self.stands[content];
+        match stands.model(group) {
+            0 => self.skyline.is_behind(at, bx),
+            model => {
+                let metres = self.nearest(at, cell, group, false) * 1.2 + 1.0;
+                stands.within(&self.costs[content], model, at, metres).any(|b| self.skyline.is_behind(at, &b))
+            }
+        }
+    }
+
     /// Where the copies of a kind's models stand. They go with its costs, and count only with them.
     pub fn set_stands(&mut self, content: u32, stands: Stands) {
         self.stands[content as usize] = stands;
@@ -171,7 +200,6 @@ impl Brain {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::costs::Clump;
 
     /// Two models. The first stands at three places, the second rides on a mover.
     fn wood() -> (Stands, Costs) {
@@ -189,6 +217,30 @@ mod tests {
         assert_eq!(s.nearest(&costs, 2, [150.0, 0.0, 0.0]), 0.0, "it may be there by now");
         assert_eq!(s.nearest(&costs, 2, [0.0, 0.0, 0.0]), 10.0);
         assert_eq!(s.nearest(&Costs::default(), 1, [60.0, 0.0, 0.0]), 0.0, "without the clumps nobody knows");
+    }
+
+    /// In Glowfen one stood 15.7 m nearer than it counted.
+    #[test]
+    fn who_stands_still_beside_a_movers_way_counts_from_where_they_stand() {
+        let (mut s, mut costs) = wood();
+        let way = [10.0, -5.0, -5.0, 14.0, 5.0, 5.0];
+        costs.clumps[3] = Clump { at: [12.0, 0.0, 0.0], radius: 24.0, ..costs.clumps[3] };
+        s.boxes = vec![all_along(way, &costs.clumps[3])];
+        // One of its copies may stand at x = 36.
+        assert!(s.nearest(&costs, 2, [40.0, 0.0, 0.0]) <= 4.0);
+        assert_eq!(all_along([0.0, 0.0, 0.0, 90.0, 9.0, 9.0], &Clump { at: [5.0; 3], radius: 2.0, ..Clump::default() }), [0.0, 0.0, 0.0, 90.0, 9.0, 9.0]);
+    }
+
+    /// In Sky Reach two thirds of all clumps stand still in the box that Old Mossback flies round in, 600 m wide. They
+    /// counted as near from everywhere, and brought every detail.
+    #[test]
+    fn a_village_under_a_great_animals_round_stands_still() {
+        let whale = Mover { swept_min: [-299.0, -69.0, -292.0], swept_max: [299.0, 246.0, 292.0], ..bytemuck::Zeroable::zeroed() };
+        let house = Clump { at: [100.0, 0.0, 0.0], radius: 5.0, ..Clump::default() };
+        assert_eq!(ridden(&house, &[whale]), None);
+        let garden = Clump { rides: 1, ..house };
+        assert_eq!(ridden(&garden, &[whale]), Some([-299.0, -69.0, -292.0, 299.0, 246.0, 292.0]));
+        assert_eq!(ridden(&Clump { rides: 2, ..house }, &[whale]), None, "a mover that isn't there");
     }
 
     #[test]

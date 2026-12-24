@@ -10,6 +10,7 @@ use std::rc::Rc;
 use glam::{Quat, Vec2, Vec3};
 use gpu::js::{get, now_ms, obj};
 use gpu::renderer::{DrawList, Renderer};
+use gpu::reports::Silence;
 use gpu::rows::{CELL_METRES, InstanceRow, Looks, MaterialRow, PlacedRow, SkyView, View, ZoneRow};
 use gpu::scheduler::{Blame, Handle, Limits, State};
 use gpu::wgsl::Variant;
@@ -22,14 +23,15 @@ use web_sys::{DedicatedWorkerGlobalScope, ImageBitmap, MessageEvent, OffscreenCa
 use crate::camera::{Camera, Input, WorldPos, keys};
 use crate::company::Company;
 use crate::crowd::Sight;
-use crate::feet::{Feet, Known, Way};
+use crate::feet::{Feet, Known, OWN_SHIP, Way};
 use crate::fit::{Pace, within};
 use crate::flight::{POSE, Pose, Route, camera_at};
 use crate::hero::{GONE, LOADS, OnFoot, Walks};
 use crate::hiding::Hiding;
-use crate::live::Live;
+use crate::live::{Around, Live};
 use crate::loss;
 use crate::made_up::MadeUp;
+use crate::names::{NamesOnCard, Scale};
 use crate::others::Other;
 use crate::params::{Choice, Mode, Params};
 use crate::people::Me;
@@ -48,6 +50,8 @@ const PRESSES: [In; 5] = [In::Noclip, In::Walk, In::Jump, In::Board, In::Horse];
 const EDGE: f32 = 0.97;
 /// Radians a second at most in which the camera comes round behind the hoverboard.
 const COMES_ROUND: f32 = 1.1;
+/// Seconds that one waves after a press.
+const WAVES_S: f32 = 2.4;
 pub const FOV_Y: f32 = std::f32::consts::FRAC_PI_3;
 const NEAR: f32 = 0.1;
 /// How much more error a plant in a field may have than anything else. They stand close together,
@@ -57,6 +61,7 @@ const PLANT_ERROR: f32 = 6.0;
 const DEADLINE: f64 = 5.35;
 /// Groups of shader text kept ready to use.
 const STOCK: usize = 24;
+/// Where the time stands in a still picture, in seconds, unless `testMode` says `stillAt`: some faults only grow with the time a page runs.
 const STILL_AT: f64 = 100.0;
 /// Frames a new window size must hold still before the screen targets are made again.
 const RESIZE_AFTER: u32 = 12;
@@ -64,7 +69,7 @@ const LOADING: f64 = 0.0;
 const RUNNING: f64 = 1.0;
 const DONE: f64 = 2.0;
 pub const FAILED: f64 = 3.0;
-const RESTARTING: f64 = 4.0;
+pub const RESTARTING: f64 = 4.0;
 
 struct Text {
     hash: u64,
@@ -229,11 +234,20 @@ struct App {
     /// Unless `Params::hero` says nobody.
     hero: Walks,
     company: Company,
+    /// From where the last picture was taken.
+    saw: Option<Sight>,
     made_up: MadeUp,
     live: Live,
+    over_heads: NamesOnCard,
+    /// How many names one had, and presses of V, and when one began to wave, by `time`.
+    named: i32,
+    wavings: i32,
+    waved: Option<f64>,
     /// When somebody wanted to walk where nothing is solid.
     refused_at: f64,
     solid_ms: [f64; 2],
+    /// The most that hearing of others ever took.
+    others_ms: f64,
     resets: i32,
     /// Seconds of flight, and of the route.
     time: f64,
@@ -262,6 +276,8 @@ struct App {
     new_size: (u32, u32),
     size_held: u32,
     losses: u32,
+    /// Those because it answered nothing any more.
+    silences: u32,
     /// When the last of them were.
     lost_at: [f64; MANY_LOSSES],
     /// The page is being left, so no new device any more.
@@ -287,8 +303,9 @@ struct App {
     test: (u32, u32),
     crowns: u32,
     bare: bool,
-    /// The time stands at `STILL_AT`, so that two pictures can be compared.
+    /// The time stands at `still_at`, so that two pictures can be compared.
     still: bool,
+    still_at: f64,
     /// Draw also what is hidden.
     show_hidden: bool,
     names: bool,
@@ -370,6 +387,7 @@ impl App {
             self.crowns = mode >> 15 & 255;
             self.bare = mode & 16 != 0;
             self.still = mode >> 12 & 1 != 0;
+            self.still_at = n("stillAt").filter(|s| (0.0..1e6).contains(s)).unwrap_or(STILL_AT);
             self.show_hidden = mode >> 13 & 1 != 0;
             self.names = mode >> 14 & 1 != 0;
             self.show_missing = mode >> 23 & 1 != 0;
@@ -515,8 +533,15 @@ impl App {
             }
         }
         if let Some(w) = &mut self.world {
+            let kind_at = |cell| w.kind_at(cell);
+            if self.live.has_changed(raf) {
+                self.feet.new_server();
+            }
+            let (told, at) = (self.live.yards(raf), self.camera.at);
+            self.feet.follow(told, &kind_at, at, raf, dt, self.saw);
             let mut show = |kind, drawn: &[[u32; 3]], at, turn| w.pushed.put(kind, drawn, at, turn);
             self.feet.tumble(self.camera.at, dt, &mut show);
+            self.shared.put(Now::Pushed, self.feet.pushed().into());
         }
     }
 
@@ -584,6 +609,8 @@ impl App {
             // Nothing to stand on here: on through the air.
             (self.walking, self.refused_at) = (false, raf);
             self.choose(raf);
+        } else if self.walking {
+            self.refused_at = f64::NEG_INFINITY; // what was said about it isn't so any more
         }
     }
 
@@ -604,7 +631,11 @@ impl App {
         let (Some(w), feet) = (&self.world, &mut self.feet) else {
             return;
         };
+        let live = &self.live;
         w.solid_answers(|ticket, bytes| {
+            if ticket & crate::feet::VILLAGE != 0 {
+                return live.solid(crate::feet::ask_of(ticket), bytes);
+            }
             let len = bytes.as_ref().map(|b| b.byte_length() as usize);
             feet.arrived(ticket, len, |to| {
                 if let Some(b) = bytes {
@@ -694,6 +725,18 @@ impl App {
         self.solid_ms = [ms, self.solid_ms[1].max(ms)];
     }
 
+    /// After a press of V, once and to the end.
+    fn wave(&mut self) {
+        let presses = self.shared.load(In::Wave);
+        let is_new = std::mem::replace(&mut self.wavings, presses) != presses;
+        if self.waves().is_some_and(|t| t > WAVES_S) {
+            self.waved = None;
+        }
+        if is_new && self.waved.is_none() {
+            self.waved = Some(self.time);
+        }
+    }
+
     /// As others see one: on foot, or not at all.
     fn me(&self, choice: Choice) -> Me {
         let (feet, at) = (&self.feet, self.camera.at);
@@ -712,15 +755,23 @@ impl App {
                 Some(false) => Stance::Swims,
                 None if feet.glides() => Stance::Glides,
                 None if feet.jumped_again() => Stance::Again,
+                None if self.waves().is_some() => Stance::Waves,
                 None => Stance::Plain,
             },
             ride: feet.riding().map(|r| [r.yaw, r.bank, r.low]),
             steed: feet.mounted().and_then(Steed::on),
             deck: (feet.deck())
                 .map(|(on, middle, pose)| (on.number() as u16, middle.moved(Vec3::ZERO), pose)),
+            left: feet.left_ship().map(|(_, at, riding, _)| (at, riding.yaw)),
             turned: feet.moved_by_it()[0],
+            goes: feet.pushes(),
             choice,
         }
+    }
+
+    /// Seconds since one began to wave, while one does.
+    fn waves(&self) -> Option<f32> {
+        self.waved.map(|at| (self.time - at) as f32)
     }
 
     /// Metres to the nearest surface, near enough for the camera's speed.
@@ -935,12 +986,12 @@ impl App {
         self.last_raf = raf;
         self.parts.begin(start);
         self.time = if self.still {
-            STILL_AT
+            self.still_at
         } else {
             self.time + dt as f64
         };
         self.clock = if self.still {
-            STILL_AT
+            self.still_at
         } else {
             let server = self.live.time(raf);
             self.ahead.go(self.time, dt.into(), server)
@@ -951,9 +1002,11 @@ impl App {
         }
         self.resize();
         self.fly(raf, dt);
+        self.wave();
         let first_use = self.shaders(start);
         let choice = self.choice();
         let me = self.me(choice);
+        self.take_solids();
 
         let Some(r) = &mut self.renderer else {
             return true;
@@ -961,8 +1014,23 @@ impl App {
         if r.gpu.lost().is_some() {
             return false;
         }
-        r.look_at_card();
+        // A browser may lose the card's word that a picture is finished. Nobody waits for that for ever.
+        match r.look_at_card(dt) {
+            Silence::None => {}
+            Silence::LetGo => {
+                let text = format!("The graphics card is silent: {}", r.standing());
+                tell(&self.scope, "silent", &text);
+            }
+            Silence::Dead => {
+                let reason = format!("silent: {}", r.standing());
+                r.gpu.lose(Some(&reason));
+                return false;
+            }
+        }
         let lets_in = self.flies || self.settled_at.is_some();
+        // Less than nobody: the server has said why. See the small map.
+        let refused = f64::from(self.live.refused());
+        let began = now_ms();
         let others: &[Other] = if lets_in && self.params.crowd > 0 {
             let feet = self.camera.at.moved(Vec3::NEG_Y * touch::EYES);
             let (solid, base) = (&self.feet, self.feet.middle());
@@ -971,15 +1039,52 @@ impl App {
                 Some(hit.part * far + 0.05)
             };
             let many = (self.params.crowd, self.params.riders);
+            if self.params.names {
+                self.made_up.are_called();
+            }
             self.made_up.go(many, feet, dt, ground)
         } else if lets_in && let Some(w) = &self.world {
             let feet = &self.feet;
-            let decks = |cell, number| feet.deck_of(w.kind_at(cell)?, number);
-            self.live.go(raf, &me, &decks)
+            let decks = |cell, number| match number {
+                OWN_SHIP => feet.own_deck(cell),
+                _ => feet.deck_of(w.kind_at(cell)?, number),
+            };
+            if let Some(name) = self.shared.called(&mut self.named) {
+                self.live.call(name);
+            }
+            let around = Around {
+                world: w,
+                name: self.params.world.as_deref(),
+                eyes: self.camera.at,
+                ahead: self.camera.rotation() * Vec3::NEG_Z,
+                is_phone: self.phone,
+                is_quiet: self.settled_at.is_some() && w.unsettled() == 0,
+                dt,
+                clock: self.clock,
+            };
+            self.live.go(raf, &me, &decks, &around)
         } else {
             &[]
         };
-        self.shared.put(Now::Others, others.len() as f64);
+        self.others_ms = self.others_ms.max(now_ms() - began);
+        self.feet.put_ships(others);
+        // Only people: nobody who is played by the computer is told of as one.
+        let is_person = |o: &&Other| !o.empty && o.name.is_none_or(|n| !n.is_a_bots());
+        let people = others.iter().filter(is_person).count();
+        let (eyes, ahead) = (self.camera.at, self.camera.rotation() * Vec3::NEG_Z);
+        let (mut bots, mut nearest) = (0, f32::INFINITY);
+        for o in others.iter().filter(|o| !o.empty && !is_person(o)) {
+            let to = (o.at.from(eyes) + Vec3::Y).normalize_or_zero();
+            bots += 1;
+            if to.dot(ahead) > 0.87 {
+                nearest = nearest.min(o.at.from(eyes).length());
+            }
+        }
+        let nearest = if nearest.is_finite() { f64::from(nearest) } else { -1.0 };
+        self.shared.put(Now::Bots, f64::from(bots));
+        self.shared.put(Now::BotAhead, nearest);
+        self.shared.put(Now::OthersMsMost, self.others_ms);
+        self.shared.put(Now::Others, if refused > 0.0 { -1.0 - refused } else { people as f64 });
         // Behind the hero, if there is one on foot.
         let (mut here, mut fov_y) = (self.camera.at, FOV_Y);
         let mut turn = self.camera.rotation();
@@ -1009,6 +1114,7 @@ impl App {
                 turn,
                 aspect: width as f32 / height as f32,
                 light: w.light_at(self.camera.at.cell),
+                waves: self.waved.map(|at| (self.time - at) as f32),
             });
             if let Some(seat) = self.hero.go(r, on_foot, dt, self.params.change) {
                 (here, turn, fov_y) = (seat.at, seat.turn, seat.fov);
@@ -1018,7 +1124,9 @@ impl App {
                 turn: self.camera.rotation(),
                 fov_y,
                 size: [width, height],
+                follows: self.camera.at.from(here),
             };
+            self.saw = Some(sight);
             let (company, seated) = (&mut self.company, self.hero.seated());
             let wrong = world.and_then(|w| {
                 company.go(
@@ -1035,6 +1143,16 @@ impl App {
             if let Some(why) = wrong {
                 tell(&self.scope, "warning", &why);
             }
+        }
+        let [_, high] = r.picture().map(|n| n as f32);
+        // The picture may have fewer pixels than the screen.
+        let less = high / self.shared.load(In::Height).max(1) as f32;
+        let scale = Scale {
+            metre: high * 0.5 / (fov_y * 0.5).tan(),
+            point: self.shared.load(In::Ratio).max(100) as f32 / 100.0 * less,
+        };
+        if let Some(why) = self.over_heads.go(r, others, here, scale) {
+            tell(&self.scope, "warning", &why);
         }
         if let Some(w) = &mut self.world
             && r.has_room()
@@ -1094,6 +1212,7 @@ impl App {
             near: NEAR,
             skies,
             sky_look,
+            mist: world.as_deref().and_then(World::mist),
             time: self.time as f32,
             blend: (far * 160.0 / 240.0, far),
             holes: self.show_holes.then_some(cells),
@@ -1440,7 +1559,9 @@ fn tell(scope: &DedicatedWorkerGlobalScope, name: &str, text: &str) {
 }
 
 fn fail(scope: &DedicatedWorkerGlobalScope, shared: &Shared, text: &str) {
-    tell(scope, "error", text);
+    // Where this page gets no answer, a new one may.
+    let silent = text.contains(gpu::device::NO_ANSWER);
+    tell(scope, if silent { "unanswered" } else { "error" }, text);
     shared.put(Now::State, FAILED);
 }
 
@@ -1450,6 +1571,8 @@ const WELL_MS: f64 = 60_000.0;
 /// So many losses in so many milliseconds are too many to go on.
 const MANY_LOSSES: usize = 4;
 const LOSSES_MS: f64 = 60_000.0;
+/// A card that answers nothing is opened again so often in one visit. It takes too long each time to count by the minute.
+const MANY_SILENCES: u32 = 3;
 /// So long the card has peace after a loss.
 const PEACE_MS: i32 = 1_500;
 
@@ -1480,9 +1603,12 @@ async fn restart(app: Rc<RefCell<App>>) {
     let (state, params, groups, blame) = {
         let mut a = app.borrow_mut();
         let loading = a.settled_at.is_none();
-        let blame = loss::blame(&reason, loading, a.losses);
+        // The first silence may be the browser's own fault. It costs this player no shader and no sharpness.
+        a.silences += loss::silent(&reason) as u32;
+        let excused = loss::silent(&reason) && a.silences == 1;
+        let blame = if excused { Blame::Nobody } else { loss::blame(&reason, loading, a.losses) };
         // A card that goes away by itself may be unable to bear all we take, so take less.
-        let less = a.taken.less().filter(|_| !on_purpose);
+        let less = a.taken.less().filter(|_| !on_purpose && !excused);
         a.losses += !switching as u32;
         let busy = match &a.world {
             Some(w) => w.busy_shaders(&old),
@@ -1500,9 +1626,13 @@ async fn restart(app: Rc<RefCell<App>>) {
             false => std::mem::replace(&mut a.lost_at[slot], now),
         };
         // While there is something to give up, that is tried first.
-        if now - first < LOSSES_MS && less.is_none() {
+        if now - first < LOSSES_MS && less.is_none() && !excused {
             let text =
                 format!("{MANY_LOSSES} times in a minute the graphics card was lost: {reason}");
+            return fail(&a.scope, &a.shared, &text);
+        }
+        if a.silences > MANY_SILENCES {
+            let text = format!("{} times the graphics card was lost: {reason}", a.silences);
             return fail(&a.scope, &a.shared, &text);
         }
         a.put(Now::DeviceLosses, a.losses as f64);
@@ -1566,6 +1696,7 @@ async fn restart(app: Rc<RefCell<App>>) {
             a.feet.forget();
             a.hero.new_card();
             a.company.new_card();
+            a.over_heads.new_card();
             a.done_seen = 0; // it counts its submits from 1 again
             let loading = a.settled_at.is_none();
             let most_in_flight = a.params.ahead.min(a.taken.share.ahead());
@@ -1754,10 +1885,16 @@ async fn run(
         carries: crate::carries::Coming::default(),
         hero: Walks::default(),
         company: Company::default(),
+        saw: None,
         made_up: MadeUp::default(),
         live: Live::default(),
+        over_heads: NamesOnCard::default(),
+        named: 0,
+        wavings: shared.load(In::Wave),
+        waved: None,
         refused_at: f64::NEG_INFINITY,
         solid_ms: [0.0; 2],
+        others_ms: 0.0,
         resets: 0,
         time: 0.0,
         clock: 0.0,
@@ -1779,6 +1916,7 @@ async fn run(
         new_size: size,
         size_held: 0,
         losses: 0,
+        silences: 0,
         lost_at: [f64::NEG_INFINITY; MANY_LOSSES],
         leaving: false,
         sent: 0,
@@ -1796,6 +1934,7 @@ async fn run(
         crowns: 0,
         bare: false,
         still: false,
+        still_at: STILL_AT,
         show_hidden: false,
         names: false,
         show_missing: false,

@@ -6,9 +6,13 @@
 
 use crate::check::{Check, Verdict};
 use crate::wire::{Gone, Wire};
+use crate::yards::{CELLS, Knows, Walks, Yards};
 use net::say::Writer;
 use net::state::{OLDEST, Packed};
-use net::{Answer, Ask, Hello, Id, MOST_PEOPLE, MOST_SEEN, Mine, News, State, VERSION, Welcome};
+use net::{
+    Answer, Ask, Called, Hello, Id, IsBot, MOST_PEOPLE, MOST_SEEN, Mine, Name, Names, News, PITCH,
+    State, VERSION, Welcome, Why,
+};
 use std::collections::VecDeque;
 
 /// Metres at which somebody comes into sight, and goes out of it again.
@@ -38,12 +42,19 @@ const QUIET_MS: u32 = 500;
 const SILENT_MS: u32 = 10_000;
 /// Messages that are read of one person in one tick. More wait in their own line.
 const HEARS: usize = 8;
+/// Whoever was refused has so long to hang up by themselves, and so many at once may take it.
+const GOES_MS: u32 = 2_000;
+const GOING: usize = 256;
 /// Milliseconds a second by which a page's clock may seem to fall behind, before we believe it.
 const CREEPS: f32 = 1.0;
 
 /// Cells whose last three bits are the same share a list, eight cells apart, far beyond sight.
 const LISTS: usize = 64;
 const NOBODY: u16 = u16::MAX;
+/// Milliseconds between two names of the same person: each goes to everybody who sees them.
+const NAMES_MS: u32 = 1000;
+/// More metres than this in a tick are no way but another place.
+const LEAP: f32 = 5.0;
 
 /// What is known of somebody's place.
 #[derive(Clone, Copy, Default)]
@@ -54,6 +65,8 @@ struct Known {
     /// When that was, on our clock, and when they last moved.
     at: u32,
     moved: u32,
+    /// `Mine::goes`.
+    goes: [f32; 2],
 }
 
 impl Known {
@@ -67,6 +80,8 @@ struct Seen {
     id: Id,
     /// Ticks since they were told of. `NEW`: never.
     waits: u8,
+    /// Which of their names was told: `Slot::names`.
+    named: u8,
 }
 const NEW: u8 = u8::MAX;
 
@@ -88,6 +103,20 @@ struct Slot {
     /// The nearest first `near` of them are told of in each tick.
     seen: Vec<Seen>,
     near: usize,
+    /// Where they were at the end of the last tick, and of which crates they have heard.
+    walked: Option<([i32; 2], [f32; 3], Option<net::Deck>)>,
+    knows: [Option<Knows>; CELLS],
+    /// `Mine::begun`, by its last word.
+    begun: u8,
+    is_bot: bool,
+    /// They heard why, and are to go.
+    is_refused: bool,
+    /// What they are called, the how manieth of their names that is (0: none yet), since when, and whether the
+    /// last one has still to be passed on.
+    name: Option<Name>,
+    names: u8,
+    named: u32,
+    is_new_name: bool,
 }
 
 /// What has happened since the start, and how long the last ticks took.
@@ -119,12 +148,19 @@ pub struct Room {
     next: Vec<u16>,
     /// While it is looked whom one sees: how near and who, and what was known of those seen before.
     around: Vec<(f32, u16)>,
-    was: Vec<Option<u8>>,
+    was: Vec<Option<(u8, u8)>>,
     gone: Vec<Id>,
     /// The news that is being written.
     page: Vec<u8>,
     tick: u32,
     pub stats: Stats,
+    /// The crates that they push, once the zone files are read. Without them every page has its own.
+    pub yards: Option<Yards>,
+    walks: Vec<(u16, Walks)>,
+    /// Who knows it is a bot, and may be called one.
+    pub bot_key: Option<[u8; 16]>,
+    /// Whoever was refused, and since when.
+    going: Vec<(Box<dyn Wire>, u32)>,
 }
 
 impl Default for Room {
@@ -161,6 +197,15 @@ impl Slot {
             // Who comes stands beside who was there for a moment.
             seen: Vec::with_capacity(2 * MOST_SEEN),
             near: 0,
+            walked: None,
+            knows: [None; CELLS],
+            begun: 0,
+            is_bot: false,
+            is_refused: false,
+            name: None,
+            names: 0,
+            named: 0,
+            is_new_name: false,
         }
     }
 
@@ -170,13 +215,25 @@ impl Slot {
     }
 
     /// False: they are to go.
-    fn hear(&mut self, wire: &mut dyn Wire, said: &[u8], now: u32, stats: &mut Stats) -> bool {
+    fn hear(
+        &mut self,
+        wire: &mut dyn Wire,
+        said: &[u8],
+        now: u32,
+        bot_key: Option<[u8; 16]>,
+        stats: &mut Stats,
+    ) -> bool {
         let quiet = now.wrapping_sub(self.spoke);
         if !self.has_said_hello {
             let Some(hello) = Hello::read(said) else {
                 return false;
             };
-            // Another version hears ours, and then the end.
+            // It wouldn't understand half of what is said here.
+            if hello != Hello::OURS {
+                wire.end(Why::OTHER_RELEASE);
+                self.is_refused = true;
+                return false;
+            }
             self.has_said_hello = true;
             self.spoke = now;
             let welcome = Welcome {
@@ -185,7 +242,7 @@ impl Slot {
             };
             let answer = say(wire, &welcome.write());
             (self.sent, self.heard) = (now, now as u16);
-            return hello.version == VERSION && answer.is_ok();
+            return answer.is_ok();
         }
         if let Some(Ask { sent }) = Ask::read(said) {
             // Behind something else it would come late, and be worth nothing.
@@ -194,6 +251,19 @@ impl Slot {
                 Ok(false) => true,
                 Err(_) => false,
             };
+        }
+        if let Some(bot) = IsBot::read(said) {
+            self.is_bot |= bot_key == Some(bot.key);
+            return true;
+        }
+        if let Some(called) = Called::read(said) {
+            // Whoever isn't allowed a name keeps the one they had.
+            let name = called.map(|c| c.name);
+            if let Some(name) = name.filter(|n| self.is_bot || !n.is_a_bots()) {
+                self.is_new_name |= self.name != Some(name);
+                self.name = Some(name);
+            }
+            return true;
         }
         let Some(mine) = Mine::read(said) else {
             return false;
@@ -213,6 +283,12 @@ impl Slot {
             None => ahead,
         };
         self.time = Some((mine.time, ahead));
+        // They have forgotten everything that is told only once.
+        if self.begun != mine.begun {
+            self.begun = mine.begun;
+            self.knows = [None; CELLS];
+            self.seen.iter_mut().for_each(|s| s.named = 0);
+        }
         let at = mine.time.wrapping_add(ahead as i32 as u32);
         let at = now.wrapping_sub(now.wrapping_sub(at).min(OLDEST));
         let was = self.known.filter(|k| k.watches == mine.watches);
@@ -240,8 +316,17 @@ impl Slot {
             watches: mine.watches,
             at,
             moved,
+            goes: mine.goes.unwrap_or_default(),
         });
         true
+    }
+
+    /// Lets others hear of a new name, if the last one isn't too fresh.
+    fn name_goes_out(&mut self, now: u32) {
+        if self.is_new_name && (self.names == 0 || now.wrapping_sub(self.named) >= NAMES_MS) {
+            (self.is_new_name, self.named) = (false, now);
+            self.names = self.names.wrapping_add(1).max(1);
+        }
     }
 
     /// Whether news would come there, and not only wait.
@@ -255,30 +340,41 @@ impl Slot {
 
 impl Room {
     pub fn new() -> Self {
+        Self::of(MOST_PEOPLE)
+    }
+
+    /// A smaller one, for at most so many.
+    pub fn of(people: usize) -> Self {
+        let people = people.min(MOST_PEOPLE);
         Self {
-            wires: (0..MOST_PEOPLE).map(|_| None).collect(),
-            slots: (0..MOST_PEOPLE).map(|_| Slot::empty()).collect(),
-            free: (0..MOST_PEOPLE as u16).collect(),
-            packed: vec![Packed::NONE; MOST_PEOPLE],
+            wires: (0..people).map(|_| None).collect(),
+            slots: (0..people).map(|_| Slot::empty()).collect(),
+            free: (0..people as u16).collect(),
+            packed: vec![Packed::NONE; people],
             first: [NOBODY; LISTS],
-            next: vec![NOBODY; MOST_PEOPLE],
-            around: Vec::with_capacity(MOST_PEOPLE),
-            was: vec![None; MOST_PEOPLE],
+            next: vec![NOBODY; people],
+            around: Vec::with_capacity(people),
+            was: vec![None; people],
             gone: Vec::with_capacity(MOST_SEEN),
             page: vec![0; News::MOST_BYTES],
             tick: 0,
             stats: Stats::default(),
+            yards: None,
+            walks: Vec::with_capacity(people),
+            bot_key: None,
+            going: Vec::new(),
         }
     }
 
     pub fn is_empty(&self) -> bool {
-        self.free.len() == MOST_PEOPLE
+        self.free.len() == self.wires.len() && self.going.is_empty()
     }
 
-    /// Somebody new. If all numbers are taken they hear the end at once.
-    pub fn enter(&mut self, wire: Box<dyn Wire>, now: u32) {
+    /// Somebody new. If all numbers are taken they hear that at once.
+    pub fn enter(&mut self, mut wire: Box<dyn Wire>, now: u32) {
         let Some(number) = self.free.pop_front() else {
-            return;
+            wire.end(Why::FULL);
+            return self.goes(wire, now);
         };
         let slot = &mut self.slots[usize::from(number)];
         slot.times += 1;
@@ -289,31 +385,54 @@ impl Room {
         (slot.sent, slot.near) = (now, 0);
         slot.check = Check::new();
         slot.seen.clear();
+        (slot.walked, slot.knows, slot.begun) = (None, [None; CELLS], 0);
+        (slot.is_bot, slot.name, slot.names, slot.is_new_name) = (false, None, 0, false);
+        slot.is_refused = false;
+    }
+
+    /// The last word is said. If the line were cut now, what is still coming in would take it away again.
+    fn goes(&mut self, wire: Box<dyn Wire>, now: u32) {
+        if self.going.len() < GOING {
+            self.going.push((wire, now));
+        }
     }
 
     fn leave(&mut self, i: usize) {
-        self.wires[i] = None;
+        let wire = self.wires[i].take();
         self.slots[i].known = None;
         self.free.push_back(i as u16);
+        if let Some(wire) = wire.filter(|_| self.slots[i].is_refused) {
+            self.goes(wire, self.slots[i].spoke);
+        }
     }
 
     /// `now`: milliseconds, `TICK_MS` after the last time.
     pub fn go(&mut self, now: u32) {
         self.hear(now);
         self.sort_in(now);
-        for i in 0..MOST_PEOPLE {
-            if self.wires[i].is_some() && self.tell(i, now).is_err() {
+        self.push(now);
+        for i in 0..self.wires.len() {
+            let is_there = self.wires[i].is_some();
+            if !is_there {
+                continue;
+            }
+            let told = self.tell(i, now).and_then(|()| self.tell_names(i, now));
+            if told.and_then(|()| self.tell_things(i, now)).is_err() {
                 self.leave(i);
             }
         }
         self.tick = self.tick.wrapping_add(1);
         self.stats.ticks += 1;
-        self.stats.people = (MOST_PEOPLE - self.free.len()) as u32;
+        self.stats.people = (self.wires.len() - self.free.len()) as u32;
     }
 
     fn hear(&mut self, now: u32) {
         let mut said = [0; 128];
-        for i in 0..MOST_PEOPLE {
+        self.going.retain_mut(|(wire, since)| {
+            let more = (0..HEARS).try_for_each(|_| wire.hear(&mut said).map(drop));
+            more.is_ok() && now.wrapping_sub(*since) < GOES_MS
+        });
+        for i in 0..self.wires.len() {
             for _ in 0..HEARS {
                 let slot = &mut self.slots[i];
                 let Some(wire) = &mut self.wires[i] else {
@@ -323,7 +442,13 @@ impl Room {
                     Ok(Some(len)) => {
                         self.stats.bytes_in += len as u64;
                         self.stats.messages_in += 1;
-                        slot.hear(&mut **wire, &said[..len], now, &mut self.stats)
+                        slot.hear(
+                            &mut **wire,
+                            &said[..len],
+                            now,
+                            self.bot_key,
+                            &mut self.stats,
+                        )
                     }
                     Ok(None) if now.wrapping_sub(slot.spoke) <= SILENT_MS => break,
                     _ => false,
@@ -332,7 +457,110 @@ impl Room {
                     self.leave(i);
                 }
             }
+            self.slots[i].name_goes_out(now);
         }
+    }
+
+    /// Lets everybody push what they stand against.
+    fn push(&mut self, now: u32) {
+        let Some(yards) = &mut self.yards else { return };
+        self.walks.clear();
+        for (i, slot) in self.slots.iter_mut().enumerate() {
+            let state = slot.shown().map(|k| (k.state, k.goes));
+            // Also from a deck that moves: `feet` is where they are in the world, or what this world has of it.
+            let Some((s, goes)) = state else {
+                slot.walked = None;
+                continue;
+            };
+            let was = slot.walked.replace((s.cell, s.feet, s.deck));
+            let from = was.map_or(s.feet, |(cell, feet, _)| {
+                let by = |i: usize| (cell[i] - s.cell[i]) as f32 * PITCH;
+                [feet[0] + by(0), feet[1], feet[2] + by(1)]
+            });
+            // Another place at once isn't a way there.
+            let is_leap = (0..3).any(|i| (from[i] - s.feet[i]).abs() > LEAP);
+            self.walks.push((
+                i as u16,
+                Walks {
+                    cell: s.cell,
+                    from: if is_leap { s.feet } else { from },
+                    to: s.feet,
+                    goes,
+                    rides: s.rides != 0,
+                    deck: s.deck.map(|d| {
+                        let old = was.and_then(|w| w.2).filter(|w| w.number == d.number);
+                        let near =
+                            |o: &net::Deck| (0..3).all(|i| (o.feet[i] - d.feet[i]).abs() < LEAP);
+                        let from = old.filter(near).map_or(d.feet, |o| o.feet);
+                        (d.number, from, d.feet)
+                    }),
+                },
+            ));
+        }
+        yards.go(now, self.walks.iter().copied());
+    }
+
+    /// What has moved of the crates round `i`. If the line is busy they hear it with the next tick's.
+    fn tell_things(&mut self, i: usize, now: u32) -> Result<(), Gone> {
+        let (Some(yards), Some(wire)) = (&mut self.yards, &mut self.wires[i]) else {
+            return Ok(());
+        };
+        let slot = &mut self.slots[i];
+        let Some(k) = &slot.known else { return Ok(()) };
+        if !slot.takes(now) {
+            return Ok(());
+        }
+        let yours = slot.time.map_or(0, |t| t.0);
+        for (knows, cell) in slot
+            .knows
+            .iter_mut()
+            .zip(yards.around(k.state.cell, k.state.feet))
+        {
+            let Some(cell) = cell else {
+                *knows = None;
+                continue;
+            };
+            if !wire.is_free()? {
+                break;
+            }
+            if let Some(len) = yards.tell(i as u16, knows, cell, [now, yours], &mut self.page) {
+                self.stats.bytes_out += len as u64;
+                say(&mut **wire, &self.page[..len])?;
+            }
+        }
+        Ok(())
+    }
+
+    /// What those are called whom `i` sees, the nearest first. Each name is told once.
+    fn tell_names(&mut self, i: usize, now: u32) -> Result<(), Gone> {
+        let Some(wire) = &mut self.wires[i] else {
+            return Ok(());
+        };
+        if !self.slots[i].takes(now) || !wire.is_free()? {
+            return Ok(());
+        }
+        let mut seen = std::mem::take(&mut self.slots[i].seen);
+        let mut many = 0;
+        let list = seen.iter_mut().filter_map(|s| {
+            let slot = &self.slots[s.id.number()];
+            let name = slot
+                .name
+                .filter(|_| slot.id == s.id && slot.names != s.named)?;
+            // A newer one waits until it may go out.
+            if slot.names == 0 || slot.is_new_name {
+                return None;
+            }
+            s.named = slot.names;
+            many += 1;
+            Some((s.id, name))
+        });
+        let len = Names::write(&mut self.page, list);
+        self.slots[i].seen = seen;
+        if many == 0 {
+            return Ok(());
+        }
+        self.stats.bytes_out += len as u64;
+        say(&mut **wire, &self.page[..len])
     }
 
     /// Packs everybody once, and puts them into the list of their cell.
@@ -353,7 +581,7 @@ impl Room {
             return;
         };
         for s in &self.slots[i].seen {
-            self.was[s.id.number()] = Some(s.waits);
+            self.was[s.id.number()] = Some((s.waits, s.named));
         }
         self.around.clear();
         for dz in -2..=2 {
@@ -402,9 +630,9 @@ impl Room {
         let mut seen = std::mem::take(&mut self.slots[i].seen);
         let old = seen.len();
         for &(_, k) in &self.around {
-            let waits = self.was[usize::from(k)].take().unwrap_or(NEW);
+            let (waits, named) = self.was[usize::from(k)].take().unwrap_or((NEW, 0));
             let id = self.slots[usize::from(k)].id;
-            seen.push(Seen { id, waits });
+            seen.push(Seen { id, waits, named });
         }
         for s in &seen[..old] {
             if self.was[s.id.number()].take().is_some() {
@@ -493,6 +721,7 @@ mod tests {
         to_page: VecDeque<Vec<u8>>,
         is_shut: bool,
         is_stuck: bool,
+        last_word: Option<Why>,
     }
     #[derive(Clone, Default)]
     struct End(Arc<Mutex<Line>>);
@@ -518,6 +747,9 @@ mod tests {
             self.0.lock().unwrap().to_page.push_back(b);
             Ok(())
         }
+        fn end(&mut self, why: Why) {
+            self.0.lock().unwrap().last_word = Some(why);
+        }
     }
 
     struct Page {
@@ -528,11 +760,13 @@ mod tests {
         bytes: usize,
         gone: Vec<Id>,
         company: Company,
+        begun: u8,
+        names: Vec<(Id, String)>,
     }
     impl Page {
         fn enter(room: &mut Room, now: u32) -> Page {
             let end = End::default();
-            let hello = Hello { version: VERSION }.write().to_vec();
+            let hello = Hello::OURS.write().to_vec();
             end.0.lock().unwrap().to_room.push_back(hello);
             room.enter(Box::new(end.clone()), now);
             Page {
@@ -543,7 +777,20 @@ mod tests {
                 bytes: 0,
                 gone: Vec::new(),
                 company: Company::new(),
+                begun: 0,
+                names: Vec::new(),
             }
+        }
+        fn call(&self, name: &str) {
+            let name = Name::of(name).unwrap();
+            let mut b = [0; Called::MOST_BYTES];
+            let len = Called { name }.write(&mut b);
+            self.end
+                .0
+                .lock()
+                .unwrap()
+                .to_room
+                .push_back(b[..len].to_vec());
         }
         fn say(&self, time: u32, state: State, watches: bool) {
             let mine = Mine {
@@ -551,6 +798,8 @@ mod tests {
                 heard: self.heard,
                 time,
                 state,
+                goes: None,
+                begun: self.begun,
             };
             let mut l = self.end.0.lock().unwrap();
             let mut b = [0; Mine::MOST_BYTES];
@@ -562,6 +811,11 @@ mod tests {
             for m in came {
                 if let Some(w) = Welcome::read(&m) {
                     self.id = w.id;
+                    continue;
+                }
+                if let Some(n) = Names::read(&m) {
+                    self.names
+                        .extend(n.list().map(|(id, n)| (id, n.as_str().to_string())));
                     continue;
                 }
                 let news = News::read(&m).unwrap();
@@ -741,6 +995,59 @@ mod tests {
     }
 
     #[test]
+    fn a_name_is_told_once_and_again_when_it_is_new_or_forgotten() {
+        let mut room = Room::new();
+        room.bot_key = Some([5; 16]);
+        let mut pages = [0; 3].map(|_| Page::enter(&mut room, 0));
+        let mut go = |from: u32, to: u32, pages: &mut [Page; 3]| {
+            for t in from..to {
+                let now = t * TICK_MS;
+                for (k, p) in pages.iter().enumerate() {
+                    p.say(now, at(k as f32 * 3.0, 0.0), false);
+                }
+                room.go(now);
+                pages.iter_mut().for_each(|p| p.hear(now, [0, 0]));
+            }
+            pages.each_mut().map(|p| std::mem::take(&mut p.names))
+        };
+        pages[0].call("Quiet Otter");
+        pages[1].call("Bot Ada");
+        let told = go(1, 10, &mut pages);
+        let ids = pages.each_ref().map(|p| p.id);
+        let otter = |s: &str| vec![(ids[0], s.to_string())];
+        assert_eq!(told, [vec![], otter("Quiet Otter"), otter("Quiet Otter")]);
+        // With the key it is a bot. A wrong one changes nothing.
+        for key in [[4; 16], [5; 16]] {
+            let l = &pages[1].end.0;
+            l.lock()
+                .unwrap()
+                .to_room
+                .push_back(IsBot { key }.write().to_vec());
+            pages[1].call("Bot Ada");
+            let told = go(
+                if key[0] == 4 { 10 } else { 15 },
+                if key[0] == 4 { 15 } else { 20 },
+                &mut pages,
+            );
+            assert_eq!(told[0].len(), usize::from(key[0] == 5));
+        }
+        // Nobody can shout with names: of many in a second the last one counts.
+        go(20, 40, &mut pages);
+        for k in 0..6 {
+            pages[0].call(&format!("Otter {k}"));
+        }
+        assert_eq!(go(40, 45, &mut pages)[1], otter("Otter 5"));
+        pages[0].call("Badger");
+        pages[0].call("Fox");
+        assert_eq!(go(45, 50, &mut pages)[1], []);
+        assert_eq!(go(50, 70, &mut pages)[1], otter("Fox"));
+        // A page that has slept hears all of them again, and only that page.
+        pages[2].begun = 1;
+        let told = go(70, 80, &mut pages);
+        assert_eq!(told.map(|t| t.len()), [0, 0, 2]);
+    }
+
+    #[test]
     fn a_slow_reader_misses_the_old_and_holds_up_nobody() {
         crowd(30, 50.0, 200, |t, room, pages| {
             let is_stuck = (20..120).contains(&t);
@@ -775,11 +1082,31 @@ mod tests {
         let silent = Page::enter(&mut room, 0);
         let odd = Page::enter(&mut room, 0);
         let mut old = Page::enter(&mut room, 0);
-        old.end.0.lock().unwrap().to_room[0] = Hello { version: 0 }.write().to_vec();
+        let mut newer = Page::enter(&mut room, 0);
+        for (page, hello) in [
+            (&old, vec![0, 5]),
+            (
+                &newer,
+                Hello {
+                    release: 1,
+                    ..Hello::OURS
+                }
+                .write()
+                .to_vec(),
+            ),
+        ] {
+            page.end.0.lock().unwrap().to_room[0] = hello;
+        }
         room.go(50);
         assert_eq!(room.stats.people, 2);
-        old.hear(50, [0, 0]);
-        assert_ne!(old.id, Id(0), "it hears which version is spoken here");
+        for page in [&mut old, &mut newer] {
+            page.hear(50, [0, 0]);
+            assert_eq!(page.id, Id(0), "it isn't let in");
+            assert_eq!(
+                page.end.0.lock().unwrap().last_word,
+                Some(Why::OTHER_RELEASE)
+            );
+        }
         odd.end.0.lock().unwrap().to_room.push_back(vec![1, 2, 3]);
         room.go(100);
         assert_eq!(room.stats.people, 1);
@@ -794,5 +1121,7 @@ mod tests {
             .collect();
         room.go(20_000);
         assert_eq!((room.stats.people, all.len()), (1024, 1029));
+        let is_full = |p: &&Page| p.end.0.lock().unwrap().last_word == Some(Why::FULL);
+        assert_eq!(all.iter().filter(is_full).count(), 5);
     }
 }

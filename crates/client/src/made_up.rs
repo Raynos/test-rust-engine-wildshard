@@ -5,6 +5,7 @@ use std::f32::consts::TAU;
 
 use glam::Vec3;
 use hero::Ride;
+use net::Name;
 
 use crate::camera::WorldPos;
 use crate::others::{MOST, Other};
@@ -46,11 +47,20 @@ pub struct MadeUp {
     all: Vec<Other>,
     turn: usize,
     time: f32,
+    names: Vec<Name>,
 }
 
 impl MadeUp {
-    /// `many` of them after `dt` more seconds, the first few on mounts. `feet`: where one stands oneself. `ground`: metres from there up to what is
-    /// first met on the way down so far, if anything is known there.
+    /// Everybody has a name from now on.
+    pub fn are_called(&mut self) {
+        if self.names.is_empty() {
+            let name = |i| Name::of(&format!("Made Up {i}"));
+            self.names = (1..=MOST).filter_map(name).collect();
+        }
+    }
+
+    /// `many` of them after `dt` more seconds, the first few on mounts. `feet`: where one stands oneself. `ground`:
+    /// metres from there up to what is first met on the way down so far, if anything is known there.
     pub fn go(
         &mut self,
         (many, riders): (usize, usize),
@@ -83,6 +93,7 @@ impl MadeUp {
             }
             *now += (*to - *now) * (1.0 - (-dt / EASE).exp());
             o.at = o.at.moved(Vec3::Y * *now);
+            o.name = self.names.get(i).copied();
             self.all.push(o);
         }
         self.turn = (self.turn + LOOK) % many.max(1);
@@ -109,6 +120,7 @@ fn rider(id: u32, middle: WorldPos, time: f32) -> Other {
         velocity,
         yaw,
         on_ground: true,
+        empty: false,
         ride: Some(Ride {
             yaw,
             bank: -0.3,
@@ -169,7 +181,10 @@ fn one(id: u32, middle: WorldPos, time: f32) -> Other {
         yaw,
         on_ground,
         stance: Default::default(),
+        waves: None,
+        name: None,
         steed: None,
+        empty: false,
         ride: rides.then_some(Ride {
             yaw,
             bank: way * -0.25,
@@ -213,5 +228,10 @@ mod tests {
         }
         assert!(before.iter().filter(|o| o.ride.is_some()).count() > 5);
         assert!(crowd.go((0, 0), middle, dt, ground).is_empty());
+        assert!(before.iter().all(|o| o.name.is_none()));
+        crowd.are_called();
+        let named = crowd.go((200, 9), middle, dt, ground);
+        let differ = |i: usize| named[i].name.is_some() && named[i].name != named[i / 2].name;
+        assert!((1..200).all(differ));
     }
 }

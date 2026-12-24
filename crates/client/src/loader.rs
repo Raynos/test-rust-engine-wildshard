@@ -38,8 +38,10 @@ use crate::links::{Links, Making};
 use crate::moved;
 use crate::order::Cutter;
 use crate::packed::{message_of, to_message};
+use crate::patches;
 use crate::pieces::{Ask, PACKS, PACKS_IN_MEMORY, Pieces, pages_of, unpacked, unpacked_words};
 use crate::plan::Wrong;
+use crate::shelf;
 use crate::stash::Stash;
 use crate::steps::{self, Steps, Watch, let_go, part_in, sleep, within};
 use crate::store::{self, Hash};
@@ -48,7 +50,8 @@ use crate::zone::{Body, Facts, Zone};
 
 /// In place of a number of tiles: asks for solid shapes.
 pub const SOLID: u32 = u32::MAX;
-/// In place of a number of tiles: asks for the map of a field, cut into the card's blocks.
+/// In place of a number of tiles: asks for the map of a field, cut into the card's blocks. Which of them
+/// may stand at place 7.
 pub const MAP: u32 = u32::MAX - 1;
 
 /// What the last part of an answer says.
@@ -280,6 +283,11 @@ impl InParts {
 /// The first request for a front. The list of its parts is in there, and says what else to ask for.
 const FIRST_PART: u64 = 32 << 10;
 
+/// Where the first answer ends for a zone file: what is left out begins within it, and that far it comes along.
+fn first_stop(hole: &std::ops::Range<usize>) -> usize {
+    hole.start.max(hole.end.min(FIRST_PART as usize))
+}
+
 /// The front of a zone's file. In a shard its coarse look comes behind it. In a zone file that lies in the middle
 /// of the front, and is left out: those packs come as pieces like all others, when it is their turn.
 struct Front<'a> {
@@ -291,6 +299,8 @@ struct Front<'a> {
     /// For a zone file: what is left out, and whether that lies behind us.
     way: Option<Way>,
     passed: bool,
+    /// The start of what is left out, as far as the first request brought it along.
+    ahead: Vec<u8>,
     /// Its fields of plants wait.
     bare: bool,
     /// The front once it is here, and how many bytes are wanted in all.
@@ -311,9 +321,10 @@ impl Front<'_> {
             }
         }
         if let Some(Way { hole, end, .. }) = &self.way {
-            if !self.passed && self.bytes.len() >= hole.start {
+            if !self.passed && self.bytes.len() >= first_stop(hole) {
                 // Where the answer goes on, what lies behind them may be here too.
-                self.bytes.drain(hole.start..hole.end.min(self.bytes.len()));
+                let along = self.bytes.drain(hole.start..hole.end.min(self.bytes.len()));
+                self.ahead = along.collect();
                 self.passed = true;
             }
             let all = hole.start + end - hole.end;
@@ -349,7 +360,7 @@ impl Sink for Front<'_> {
     }
     fn start_over(&mut self, _: Option<u64>) -> Result<(), String> {
         (self.bytes, self.start) = (Vec::new(), None);
-        (self.way, self.passed) = (None, false);
+        (self.way, self.passed, self.ahead) = (None, false, Vec::new());
         Ok(())
     }
     fn until(&self) -> Option<u64> {
@@ -358,7 +369,7 @@ impl Sink for Front<'_> {
         Some(match &self.way {
             _ if self.start.is_some() => self.wanted,
             Some(way) if self.passed => way.end as u64,
-            Some(way) => way.hole.start as u64,
+            Some(way) => first_stop(&way.hole) as u64,
             None if here < FIRST_PART => FIRST_PART,
             None => match front::front_len(&self.bytes) {
                 Ok(Some(front)) => front as u64,
@@ -804,9 +815,10 @@ struct Opened {
     cached: bool,
     /// See `steps::version`.
     version: Option<String>,
+    /// The start of a piece that came along with the front, and where in the file that is.
+    ahead: Option<(u64, Vec<u8>)>,
 }
 
-/// Opens a zone from the front of its file.
 /// Milliseconds until plants that couldn't be had are asked for again.
 const DRESS_AGAIN_MS: i32 = 10_000;
 
@@ -830,6 +842,7 @@ async fn bring_plants(loader: &Loader, bare: &Bare, name: &str) -> Result<(Zone,
         bytes: bare.bytes.clone(),
         way,
         passed: true,
+        ahead: Vec::new(),
         bare: false,
         start: None,
         front: 0,
@@ -849,6 +862,7 @@ async fn bring_plants(loader: &Loader, bare: &Bare, name: &str) -> Result<(Zone,
     Ok((zone, facts))
 }
 
+/// Opens a zone from the front of its file.
 async fn open_front(
     loader: &Loader,
     steps: &Steps,
@@ -876,7 +890,7 @@ async fn open_front(
         .is_none()
         .then(|| ask_for_tables(scope, steps, name, false));
     let cached = old.is_some();
-    let mut rest = None;
+    let (mut rest, mut ahead) = (None, None);
     let (start, kept, bytes, version) = match old {
         Some((start, pieces, mut bytes)) => {
             let kept = Kept::new(kind, reader.clone(), pieces, start.size);
@@ -898,6 +912,7 @@ async fn open_front(
                 bytes: Vec::new(),
                 way: None,
                 passed: false,
+                ahead: Vec::new(),
                 bare: loader.bare.borrow().contains(&kind),
                 start: None,
                 front: 0,
@@ -935,7 +950,18 @@ async fn open_front(
                 loader.keep(kind, i, piece);
                 loader.remember(kind, i, piece.to_vec());
             }
-            (start, kept, file.bytes.len() as u64, version)
+            let mut bytes = file.bytes.len() as u64;
+            if let Some(way) = &file.way {
+                let from = way.hole.start as u64;
+                let mut cutter = Cutter::from(from, &kept.pieces.list);
+                cutter.add(&file.ahead, |i, piece| {
+                    bytes += piece.len() as u64;
+                    loader.keep(kind, i as u32, piece);
+                    loader.remember(kind, i as u32, piece.to_vec());
+                });
+                ahead = cutter.begun();
+            }
+            (start, kept, bytes, version)
         }
     };
     let kept = Rc::new(kept);
@@ -1006,6 +1032,7 @@ async fn open_front(
         bytes,
         cached,
         version,
+        ahead,
     })
 }
 
@@ -1053,6 +1080,7 @@ async fn open_whole(
             zone,
             kept: None,
         },
+        ahead: None,
         size: bytes,
         facts,
         codes,
@@ -1327,7 +1355,14 @@ impl Loader {
         if n(4) == MAP {
             // It lies in the front, so it is always here.
             let map = zone.map(what);
-            let bytes = map.map(|m| message_of(m.bytes(), |out| m.pack(out)));
+            let bytes = map.and_then(|m| {
+                let Ok(which) = ask.get(7).dyn_into::<Uint32Array>() else {
+                    return Ok(message_of(m.bytes(), |out| m.pack(out)));
+                };
+                let which = which.to_vec();
+                let bytes = patches::bytes_of(&m, &which).ok_or("no such block of a map")?;
+                Ok(message_of(bytes, |out| patches::pack_some(&m, &which, out)))
+            });
             return self.send(ask, bytes);
         }
         let wait = |missing| {
@@ -1642,6 +1677,10 @@ impl Loader {
             &pieces_out(pieces),
         );
         add.push(&Uint8Array::from(&here[..]));
+        if let Some((at, begun)) = &opened.ahead {
+            add.push(&(*at as f64).into());
+            add.push(&Uint8Array::from(&begun[..]));
+        }
         let bytes = opened.held.bytes;
         let mut closing = self.closing.borrow_mut();
         closing.opened(kind as u32, bytes, now_ms());
@@ -1808,12 +1847,12 @@ fn places(kinds: usize, layout: &Layout) -> Vec<Vec<[f32; 3]>> {
 
 /// Opens the disk for writing, and tells the loading screen if there is none or little of it. Without one,
 /// pieces are kept in memory.
-async fn keeper(files: &[KindFile], steps: &Steps) -> Keeper {
+async fn keeper(files: &[KindFile], packs: u32, steps: &Steps) -> Keeper {
     let hashes: Vec<Hash> = files.iter().map(|f| f.hash.unwrap_or_default()).collect();
     // For whoever comes back from release 25 or before, with the two lines below: see there.
     let old = moved::old_files(&hashes).await;
     let bytes = files.iter().map(|f| f.size).sum();
-    match Keeper::open(&hashes, bytes, !old.is_empty()).await {
+    match Keeper::open(&shelf::names(&hashes, packs), bytes, !old.is_empty()).await {
         Ok((mut keeper, short)) => {
             moved::take_over(&mut keeper, old, &hashes, steps).await;
             keeper.is_moved();
@@ -1918,7 +1957,8 @@ async fn open(
             near = briefs.as_ref().map(|_| layout.kinds_round([0, 0]));
             has_list = briefs.is_some();
             steps.at("opening the disk");
-            let keeper = keeper(&files, &steps).await;
+            let packs = get(data, "packs").as_f64().map(|kb| (kb as u32) << 10);
+            let keeper = keeper(&files, packs.unwrap_or(PACKS), &steps).await;
             let on_disk = keeper.is_on_disk();
             crate::stash::sweep(scope).await;
             let stash = match on_disk {
@@ -1956,7 +1996,7 @@ async fn open(
                 lines,
                 (keeper, stash),
                 tally,
-                (&now, known),
+                (&now, known, get(data, "gap").as_f64()),
             ));
             (files, Some(layout))
         }

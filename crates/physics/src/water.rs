@@ -131,6 +131,10 @@ impl Waters {
         let (near, water) = self.of(near, at)?;
         Some(water.over(at - near.at)? + near.at.y)
     }
+    /// Whether the water of a kind of zone is known.
+    pub fn has(&self, zone: u32) -> bool {
+        self.zones.iter().any(|z| z.0 == zone)
+    }
     /// The height of the water at a place, over it or under it.
     pub fn level(&self, near: &[Near], at: Vec3) -> Option<f32> {
         let (near, water) = self.of(near, at)?;

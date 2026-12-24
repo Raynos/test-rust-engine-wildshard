@@ -83,6 +83,17 @@ pub struct Params {
     pub compiles: usize,
     /// KB of a piece, only to measure what the size is good for: on a visit with an empty disk.
     pub packs: Option<u32>,
+    /// KB that nobody wants between two pieces of one request, at most.
+    pub gap: Option<u32>,
+    /// Until one can fly, only what that needs is asked for.
+    pub only: bool,
+    /// Until one can fly, so many times as much counts an outline that is wrong against the sky.
+    pub sky: f32,
+    /// Percent of the picture's height that the far shape of a zone may be wrong by when a flight begins.
+    pub shown: f32,
+    /// Percent of the picture's height that an outline of a far zone may be wrong by against the sky when a flight
+    /// begins. A zone with a worse one waits in mist until it's right. 0: none does.
+    pub mist: f32,
     pub autopilot: bool,
     pub overlay: bool,
     /// The loading screen; `web/loading.js` reads it for itself.
@@ -99,6 +110,8 @@ pub struct Params {
     pub crowd: usize,
     /// So many of them ride, close by.
     pub riders: usize,
+    /// The made-up crowd has names over their heads.
+    pub names: bool,
     /// Samples a pixel: 1, or 4 for smooth edges.
     pub aa: u32,
     /// How many times as far out all plants of a field stand. 0 is no plants.
@@ -158,6 +171,11 @@ impl Default for Params {
             cap: 192,
             compiles: 4,
             packs: None,
+            gap: None,
+            only: false,
+            sky: 1.0,
+            shown: 7.5,
+            mist: 0.0,
             autopilot: true,
             overlay: true,
             loading: true,
@@ -167,6 +185,7 @@ impl Default for Params {
             change: crate::change::TAKES,
             crowd: 0,
             riders: 0,
+            names: false,
             aa: 4,
             plants: 1.0,
             detail: 1.0,
@@ -275,6 +294,11 @@ impl Params {
             "cap" => self.cap = between(value, 48, 192)?,
             "compiles" => self.compiles = between(value, 1, 48)?,
             "packs" => self.packs = Some(between(value, 1, 64)?),
+            "gap" => self.gap = Some(between(value, 0, 64)?),
+            "only" => self.only = on()?,
+            "sky" => self.sky = between(value, 1.0, 4.0)?,
+            "mist" => self.mist = between(value, 0.0, 10.0)?,
+            "shown" => self.shown = between(value, 0.5, 100.0)?,
             "cam" => {
                 self.autopilot = match value {
                     "auto" => true,
@@ -300,6 +324,7 @@ impl Params {
             "change" => self.change = between(value, 0.0, 60.0)?,
             "crowd" => self.crowd = between(value, 0, crate::others::MOST)?,
             "riders" => self.riders = between(value, 0, crate::others::MOST)?,
+            "names" => self.names = on()?,
             "aa" => self.aa = value.parse().ok().filter(|n| matches!(n, 1 | 4))?,
             "plants" => self.plants = between(value, 0.0, 4.0)?,
             "detail" => self.detail = between(value, 0.25, 2.0)?,

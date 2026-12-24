@@ -1,7 +1,6 @@
 //! What to have loaded, in what order, and where it goes.
 
 use crate::brain::{Ask, Brain, CopyIn, MOST_PACE, NEAR_BY, NO_CAP, Node, NEAR_LACKS, NO_SLOT, Sabotage, NearChange, ON, PAGE_BYTES, TICKETS, Ticket, TileChange, UNSEEN, USED, FIXED, WAITED, key};
-use crate::follow::FLY_PX;
 use crate::seats::{Needing, loads_to, tighter};
 use crate::meta::{self, BAND, ChildRef, MAX_KIDS, MAX_PAGES, MAX_PARENTS, MAX_TEX, NEAR, PICTURE, Record, SKY, TexRef};
 use crate::pool::{Asset, Pool, State};
@@ -951,6 +950,10 @@ impl Brain {
         // What something seen waits for counts as seen, wherever it lies.
         let called = self.winners.on && self.winners.fresh(n.called);
         let seen = called || !n.is(UNSEEN) && self.in_view_soon(middle, radius);
+        // Before a flight begins, an outline against the sky counts for more, where that makes a difference. Not
+        // for what nobody sees: that would take the line from the picture.
+        let sky = self.follow.sky;
+        let px = if sky > 1.0 && seen && shape && px * sky >= self.fly_px() && self.has_sky_behind(at, n.cell, n.group, &n.bx) { px * sky } else { px };
         // A coarser group always hurts more than the finer ones inside it, so the way down to what
         // is at one's feet comes in the right order.
         let missing = need_at <= self.now;
@@ -1167,6 +1170,7 @@ impl Brain {
         // Without room for one, smaller ones that matter less must not take what comes free. But a
         // full pool of tiles keeps no page waiting, nor the other way round.
         let mut shut = [false; 2];
+        let hurry = self.hurry_px();
         for &mut (_, h) in best {
             let pool = usize::from(h & TILE != 0);
             if h == NONE || shut == [true; 2] {
@@ -1178,7 +1182,11 @@ impl Brain {
             let full = if self.follow.rate == 0.0 || rank < LADDER_LATER { room } else { (room / 2).max(Line::LEAST as u32) };
             // Without what one has to see to fly nothing begins, and the loaders bring the most urgent first. So
             // that never waits until older questions are answered, and all others leave it some room.
-            let hurries = self.follow.rate > 0.0 && rank < IN_VIEW - f64::from(FLY_PX.log2());
+            let hurries = self.follow.rate > 0.0 && rank < IN_VIEW - f64::from(hurry.log2());
+            // Before anybody knows the line nothing hurries, and all may come: from the disk it does at once.
+            if self.follow.only && self.follow.rate > 0.0 && !hurries && self.ring_used > 0 {
+                continue;
+            }
             let full = if hurries { self.cfg.ring_pages } else { full.min(self.cfg.ring_pages / 2) };
             if !hurries && self.free_tickets.len() < TICKETS / 4 {
                 shut[pool] = true;

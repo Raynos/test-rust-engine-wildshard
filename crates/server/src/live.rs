@@ -1,9 +1,12 @@
 //! The thread that owns the [`Room`], and the way into it for whoever comes by the page's own address.
 
+use crate::door::Pass;
 use crate::room::{Room, Stats};
 use crate::wire::{WebSocket, Wire};
+use crate::yards::{self, Yards};
 use net::TICK_MS;
 use std::net::TcpStream;
+use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -16,6 +19,7 @@ const DOOR: usize = 256;
 #[derive(Clone, Copy, Debug, Default)]
 struct Told {
     stats: Stats,
+    yards: yards::Stats,
     /// Seconds since the start, of the thread's work in all, and the longest tick of the last second.
     up: f64,
     work: f64,
@@ -27,24 +31,21 @@ pub struct Live {
     told: Arc<Mutex<Told>>,
 }
 
-impl Default for Live {
-    fn default() -> Self {
-        Self::open()
-    }
-}
-
 impl Live {
-    pub fn open() -> Live {
+    /// `data`: the folder with the zone files, for the crates that people push. Without them every page has its own.
+    /// `bot_key`: who says it is a bot.
+    pub fn open(data: PathBuf, bot_key: Option<[u8; 16]>) -> Live {
         let (door, comes) = sync_channel(DOOR);
         let told = Arc::new(Mutex::new(Told::default()));
         let tell = told.clone();
-        std::thread::spawn(move || run(&comes, &tell));
+        std::thread::spawn(move || run(&comes, &tell, data, bot_key));
         Live { door, told }
     }
 
     /// After the handshake. The stream belongs to the room from now on.
-    pub fn enter(&self, stream: TcpStream) {
-        if let Ok(wire) = WebSocket::new(stream, false) {
+    pub fn enter(&self, stream: TcpStream, pass: Option<Pass>) {
+        if let Ok(mut wire) = WebSocket::new(stream, false) {
+            wire.keep(pass);
             let _ = self.door.try_send(Box::new(wire));
         }
     }
@@ -55,7 +56,9 @@ impl Live {
         format!(
             "{{\"people\":{},\"seconds\":{:.3},\"ticks\":{},\"work_ms\":{:.3},\"longest_tick_ms\":{:.3},\
              \"bytes_in\":{},\"bytes_out\":{},\"messages_in\":{},\"states_out\":{},\
-             \"old\":{},\"refused\":{},\"leaps\":{},\"skipped\":{}}}",
+             \"old\":{},\"refused\":{},\"leaps\":{},\"skipped\":{},\
+             \"yards\":{},\"yard_steps\":{},\"moved\":{},\"crates_ms\":{:.3},\"longest_yard_ms\":{:.3},\
+             \"crates_out\":{},\"held\":{}}}",
             s.people,
             t.up,
             s.ticks,
@@ -68,16 +71,38 @@ impl Live {
             s.old,
             s.refused,
             s.leaps,
-            s.skipped
+            s.skipped,
+            t.yards.yards,
+            t.yards.steps,
+            t.yards.moved,
+            t.yards.work * 1000.0,
+            t.yards.longest * 1000.0,
+            t.yards.bytes_out,
+            t.yards.held
         )
     }
 }
 
-fn run(comes: &Receiver<Box<dyn Wire>>, told: &Mutex<Told>) {
+/// What the world is called whose crates everybody shares.
+const WORLD: &str = "world";
+
+fn run(
+    comes: &Receiver<Box<dyn Wire>>,
+    told: &Mutex<Told>,
+    data: PathBuf,
+    bot_key: Option<[u8; 16]>,
+) {
     let (tick, start) = (Duration::from_millis(TICK_MS.into()), Instant::now());
     let mut room = Room::new();
+    room.bot_key = bot_key;
     let mut now = Told::default();
     let mut next = start;
+    // It takes a second, and nobody waits for it.
+    let (read, yards) = sync_channel(1);
+    std::thread::spawn(move || {
+        let _ =
+            read.send(Yards::open(&data, WORLD).inspect_err(|e| println!("no shared crates: {e}")));
+    });
     loop {
         // With nobody here it sleeps until somebody comes.
         if room.is_empty() {
@@ -90,6 +115,9 @@ fn run(comes: &Receiver<Box<dyn Wire>>, told: &Mutex<Told>) {
         next = (next + tick).max(Instant::now());
         let began = Instant::now();
         let ms = start.elapsed().as_millis() as u32;
+        if let Ok(Ok(yards)) = yards.try_recv() {
+            room.yards = Some(yards);
+        }
         for wire in comes.try_iter() {
             room.enter(wire, ms);
         }
@@ -98,6 +126,7 @@ fn run(comes: &Receiver<Box<dyn Wire>>, told: &Mutex<Told>) {
         now.work += took;
         now.longest = now.longest.max(took);
         (now.stats, now.up) = (room.stats, start.elapsed().as_secs_f64());
+        now.yards = room.yards.as_ref().map(|y| y.stats).unwrap_or_default();
         if now.stats.ticks.is_multiple_of(20) || room.is_empty() {
             *told.lock().unwrap_or_else(|e| e.into_inner()) = now;
             now.longest = 0.0;

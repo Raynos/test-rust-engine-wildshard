@@ -1,7 +1,8 @@
 # How people see each other
 
-One server on this computer, 127.0.0.1 and nowhere else, and any number of pages up to 1,024. No
-accounts and no names: a number for each visit. The page that is online asks for no connection.
+One server, and any number of pages up to 1,024. No accounts: a number for each visit, and a name that anybody
+may choose. By default the server is on this computer, 127.0.0.1 and nowhere else, and the page that is online asks
+for no connection. What it takes to have it on a machine of its own stands near the end.
 
 - `crates/net` has the messages and the smoothing. The server, the page and the program that plays a
   crowd run the same code.
@@ -29,6 +30,52 @@ of them lately.
   never faster than 20 m/s on top of how they move.
 - Only more than 20 m at once is another place. There they fade out and in, as when they come and go.
 
+## Names and waving
+
+What somebody is called stands over their head. The menu makes up two words, one can write something else there,
+and it is kept in that browser only.
+
+- `Name::of` in `crates/net/src/name.rs` has the rules, for the page and the server alike: at most 16 letters,
+  digits, spaces and `- ' . _`. It drops line breaks, unseen characters and whatever draws over others.
+- The server passes a name on once to each page that sees that person, and again when it is new, at most once a
+  second. No name is ever written into a log or a report; `Debug` prints "a name".
+- Only bots are called "Bot …". A bot is who knows the 16 bytes that `server --bot-key <file>` writes into that file
+  at its start.
+
+The nearest 30 within 45 m are drawn, fading from 40 m on and hidden by whatever stands in front of them. Each name
+is painted once, on a canvas, into its row of one texture (`crates/client/src/names.rs`); after that all of them are
+one draw of 30 small pictures (`crates/gpu/src/names.rs`), 20 to 34 points high with their dark edge. Nothing of it
+is made before somebody with a name is there.
+
+**V** waves. It goes with the place (`Stance::Waves`), and is shown by the newest word and not as late as the rest,
+so that it is seen within 0.2 s.
+
+A page that slept, or whose line was new, says so in `Mine::begun`. It then hears all of it again: names, and the
+crates that aren't at home.
+
+## Crates and barrels
+
+Loose things are the same for everybody. The server moves them by the page's own code
+(`crates/physics/src/tumble.rs`, with Rapier) on the solid shapes of the same zone files, in each cell alone:
+`crates/server/src/yards.rs`.
+
+- Only what somebody is within 2.5 m of, or what still moves, is worked on and told of, in 16 bytes. What lies
+  still costs nothing.
+- Who pushes moves the thing on their own page at once, and says which way they mean to go. The server's answer says
+  which of their words it counts, so the page compares the server's place with its own at that same moment and
+  goes over at 2.5 m/s at most. All others see it 150 to 400 ms late.
+- Who comes later hears first of everything in the cell that isn't at home. Something goes home when it fell off
+  the world, or when nobody was within 120 m for 5 minutes.
+- Of each kind of zone the nearest cell counts, among the nine round a page.
+- Whoever stands on a lift or a ship pushes like everybody else: their place in the world counts.
+- What is pushed onto a lift, a ferry or a train goes along with it (`crates/physics/src/tumble/decks.rs`). There its
+  place counts in the deck's own metres. Everybody knows from the clock where the deck is, so a crate that rests on it
+  costs nothing and isn't told of again, however far the deck goes. It carries people as its deck does.
+- The ship that a player steers takes no crates: they aren't held up by it.
+
+Without a server, or after 5 s without a word from it, each page has its own crates again. If the server can't
+read the zone files it says so once, and goes on without shared crates.
+
 ## What the server believes
 
 It checks how far somebody can have come since their last word: 42 m/s level, 17 up, 62 down, with
@@ -37,6 +84,43 @@ there or was put back after a fall. What isn't possible isn't passed on.
 
 **Open: the height over the ground.** The server doesn't know the ground yet, so somebody who hangs in
 the air is believed. That ends when it has the solid shapes and walks everybody by itself.
+
+## Who comes in
+
+- **The same release.** The first word of a page has a number for the code that it shares with the server: all of
+  `crates/net` and `crates/physics`, worked out by `crates/net/build.rs`. A page with another one hears
+  "another release: load the page again" (4001) and stays out; the small map says "load again to see others". It
+  asks again after 5 minutes. If all 1,024 places are taken it hears so (4002), and asks again after a minute.
+- **Not too much.** A page says about 22 messages a second. Whoever says more than 40 a second for long, or more
+  than 200 at once, is cut off (1008), and whoever says more than 512 bytes at once (1009). 10 s of silence end a
+  line too.
+
+## On another machine
+
+Nothing here is online, and no name or address of a server is in this repository. Three things make it one, and
+the machine may do other work beside it:
+
+- **The server** still listens on 127.0.0.1 alone. Caddy stands in front of it on the same machine, speaks https
+  and wss, and says in `X-Real-IP` who asks. `tools/people/Caddyfile` and `people.service` are examples. Whoever
+  looks after the machine takes them over by hand, beside what is there.
+  - `--page no`: it hands out no page and no files, only the room. `/live/stats` is for the machine itself.
+  - `--pages https://example.org`: only that page may come in. A list has commas. Browsers say truly whose page is
+    open.
+  - `--behind yes`: `X-Real-IP` is believed, and one address gets 32 lines at once (`--per-address`), and 40 new
+    ones and then one every 2 s. A long address (IPv6) counts by its network.
+- **The page** is built with `PEOPLE_SERVER=wss://people.example.org/live web/build.sh`. Without that it looks
+  for nobody but on localhost. `tools/pages/publish.sh` only takes such a page with `--people`.
+- **Its files** come from `tools/people/put-up.sh`: `--build` makes the server for Linux, and `--send` puts it into
+  one new folder there, named by the commit, with the zone files that it reads.
+  - It doesn't come as root, starts and stops nothing, and changes nothing outside that folder. It takes no old
+    release away: each has about 120 MB.
+  - It stops if a Caddy file is in the target folder or above it, or anything in the target folder that it didn't
+    make, and if the disk would have less than 2 GB left.
+  - Pointing the service at the new folder and starting it again is the machine's own affair. It comes right before
+    the page of the same release.
+
+`tools/people/try.ts` tries the whole way in real browsers on one computer: a page on https, a program in front
+that speaks wss, and the server as above. `tools/people/put-up.test.ts` tries `--send` with a stand-in for ssh.
 
 ## Measured
 

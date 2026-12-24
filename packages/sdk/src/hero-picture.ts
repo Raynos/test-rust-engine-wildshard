@@ -24,7 +24,7 @@ export function drawHero(hero: Hero, bones: readonly Matrix4[] = poseHero(hero),
   const from = new Vector3(Math.sin(a) * distance, eye, -Math.cos(a) * distance), ahead = new Vector3(0, at, 0).sub(from).normalize(), right = new Vector3().crossVectors(ahead, new Vector3(0, 1, 0)).normalize(), up = new Vector3().crossVectors(right, ahead);
   const zoom = H / 2 / Math.tan((open * Math.PI) / 360), n = hero.surface.paint.length, sx = new Float32Array(n), sy = new Float32Array(n), sz = new Float32Array(n), p = new Vector3();
   for (let i = 0; i < n; i++) { p.fromArray(position, i * 3).sub(from); sz[i] = 1 / p.dot(ahead); sx[i] = W / 2 + p.dot(right) * zoom * sz[i]!; sy[i] = H / 2 - p.dot(up) * zoom * sz[i]!; }
-  const depth = new Float32Array(W * H), colour = new Float32Array(W * H * 3).fill(0.32), { uv, paint, finish } = hero.surface, index = [...hero.levels[level]!.index, ...((rides && hero.levels.find((l) => l.board)?.index) || [])];
+  const depth = new Float32Array(W * H), colour = new Float32Array(W * H * 3).fill(0.32), { uv, paint, finish } = hero.surface, index = [...hero.levels.filter((l) => !l.board)[level]!.index, ...((rides && hero.levels.find((l) => l.board)?.index) || [])];
   const back = (y: number): number => (night ? 0.012 + 0.012 * (y / H) : 0.2 + 0.25 * (y / H));
   const sits = (name: string): Vector3 => { const i = hero.bones.findIndex((b) => b.name === name); return i < 0 ? new Vector3() : new Vector3().applyMatrix4(hero.bones[i]!.inverse.clone().invert()).applyMatrix4(bones[i]!).sub(from); }, heart = sits('heart'), face = sits('face'), ray = new Vector3(), n3 = new Vector3();
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) for (let k = 0; k < 3; k++) colour[(y * W + x) * 3 + k] = back(y);

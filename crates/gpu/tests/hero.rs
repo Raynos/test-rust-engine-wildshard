@@ -10,6 +10,7 @@ use gpu::hero::{
     CORNER, DIPS, FALLS, FALLS_ON, FOUND, HeroRow, KEPT, Part, SUN_SIDE, Stand, WATER, code,
     is_spirit, light_code,
 };
+use gpu::names::NameRow;
 use gpu::rows::{InstanceRow, LampRow, SeenRow, SkyView, View, ZoneRow};
 use hero::{Hero, MOST_BONES, Matrix, Motion, Player};
 use wgpu::util::DeviceExt as _;
@@ -49,6 +50,7 @@ fn view(rotation: Quat) -> View {
         near: 0.1,
         skies: [SkyView::default(); 4],
         sky_look: 0.0,
+        mist: None,
         time: 0.0,
         blend: (0.0, 0.0),
         holes: None,
@@ -512,6 +514,7 @@ fn the_shaders_are_valid() {
         (gpu::crowd::code(), "CrowdRow", size_of::<CrowdRow>()),
         (gpu::crowd::code(), "CrowdKind", size_of::<CrowdKind>()),
         (gpu::crowd::steps_code(), "CrowdAsks", size_of::<Asks>()),
+        (gpu::names::code(), "NameRow", size_of::<NameRow>()),
     ] {
         let module = naga::front::wgsl::parse_str(&code)
             .unwrap_or_else(|e| panic!("{}", e.emit_to_string(&code)));

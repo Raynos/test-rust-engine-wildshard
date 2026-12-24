@@ -8,7 +8,7 @@ import type { HeroLevel } from '../src/hero.ts';
 import type { Hero, HeroBone, HeroClip, HeroPaint, HeroRecipe, Joint, Shot, Watched } from '../src/hero-kit.ts';
 import { fromAfar } from '../src/hero-far.ts';
 import { BOARD_IMPORTS, boardBones, boardSurface, offPads, ride, type BoardRoom, type Riding } from './rook-board.ts';
-import { beyond, blank, clipOf, joinSurfaces, lighter, loop, offBy, readWebp, Recorder, soften, surfaceOf, tallOf, tidy, usedPaints, writeWebp } from '../src/hero-kit.ts';
+import { beyond, blank, clipOf, joinSurfaces, lighter, loop, offBy, readWebp, Recorder, soften, surfaceOf, tallOf, tidyBehind, writeWebp } from '../src/hero-kit.ts';
 
 interface Motion { time: number; locomotion: 'ground' | 'air'; speed: number; moveZ: number; vy: number; landT: number; jumpT: number; [more: string]: unknown }
 interface Gait { phase: number; out: { footPos: Vector3[] }; lastLoco: string }
@@ -39,8 +39,9 @@ const PICTURE = [1024, 1280] as const, TRIANGLES = [28_000, 8_000];
 /** A white spot in the same free corner, for what has paint and no pattern: left, top, width and height in pixels. */
 const WHITE = [600, 0, 40, 10] as const;
 const BOARD_TRIANGLES = [6_000, 1_500];
-/** For a crowd, from some 15 m and from some 60 m on: him and the board as one closed skin (`hero-far.ts`), and how many paints of its own each gets. */
-const FAR = { body: [1_600, 320], board: [300, 80], paints: [13, 4] } as const;
+/** For a crowd, from some 15 m and from some 60 m on: him and the board as one closed skin (`hero-far.ts`), and how many paints of its own each gets:
+ *  a page takes 64, he has 56, and none of those may change its number. */
+const FAR = { body: [1_600, 320], board: [300, 80], paints: [6, 2] } as const;
 /** Speeds over the ground: slow enough to only walk, half way to a run, a run and a sprint. */
 const STRIDES = [['walk', 2], ['jog', 4.2], ['run', 6.6], ['sprint', 9.8]] as const;
 const SAMPLES = 32, ROUNDS = 4;
@@ -171,12 +172,12 @@ export { cycleLength, SK } from './src/entities/humanoid/anim';`,
     for (let y = WHITE[1]; y < WHITE[1] + WHITE[3]; y++) for (let x = WHITE[0]; x < WHITE[0] + WHITE[2]; x++) all.data.fill(255, (y * all.width + x) * 4, (y * all.width + x) * 4 + 4);
 
     // ---- from afar
-    const colours = { picture: all, paints, white: [(WHITE[0] + WHITE[2] / 2) / PICTURE[0], (WHITE[1] + WHITE[3] / 2) / PICTURE[1]] } as const;
+    const colours = { picture: all, paints, white: [(WHITE[0] + WHITE[2] / 2) / PICTURE[0], (WHITE[1] + WHITE[3] / 2) / PICTURE[1]], reuse: true } as const;
     const him = await fromAfar(whole.surface, levels[0]!.index, rest, FAR.body, colours, paints.length, FAR.paints[0]), its = await fromAfar(whole.surface, levels.find((l) => l.board)!.index, rest, FAR.board, colours, paints.length + him.paints.length, FAR.paints[1]);
     const more = [...him.levels, ...its.levels], every = joinSurfaces([{ surface: whole.surface, index: new Uint32Array() }, ...more]);
     let after = whole.surface.paint.length;
     const lightest = more.map((l, i) => { const index = l.index.map((v) => v + after); after += l.surface.paint.length; return { index, error: l.error, ...(i >= him.levels.length ? { board: true } : {}) }; });
-    const { surface, levels: light } = tidy(every.surface, [...levels.filter((l) => !l.board), ...lightest.filter((l) => !l.board), ...levels.filter((l) => l.board), ...lightest.filter((l) => l.board)]);
+    const { surface, levels: light } = tidyBehind(every.surface, levels, lightest);
     paints.push(...him.paints, ...its.paints);
 
     // ---- the movements
@@ -244,7 +245,7 @@ export { cycleLength, SK } from './src/entities/humanoid/anim';`,
       add({ name, drive: 'time', seconds: 1, speed: 0, added: true }, beyond([on], [plainly]));
     }
 
-    return { name: recipe.name, tall: tallOf(body.surface, rest), bones: rest, paints: usedPaints(surface, paints), surface, levels: light, clips, picture: writeWebp(all, 90) };
+    return { name: recipe.name, tall: tallOf(body.surface, rest), bones: rest, paints, surface, levels: light, clips, picture: writeWebp(all, 90) };
   },
 };
 export default recipe;

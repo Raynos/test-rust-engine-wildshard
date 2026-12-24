@@ -479,7 +479,7 @@ pub async fn compile_messages(module: &web_sys::GpuShaderModule) -> String {
         return String::new();
     };
     let promise: js_sys::Promise = promise.unchecked_into();
-    let Ok(info) = wasm_bindgen_futures::JsFuture::from(promise).await else {
+    let Ok(Ok(info)) = crate::device::heard(promise, 1).await else {
         return String::new();
     };
     let all: js_sys::Array = get(&info, "messages").unchecked_into();

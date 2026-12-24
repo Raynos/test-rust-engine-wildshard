@@ -12,6 +12,11 @@ pub fn no_memory(reason: &str) -> bool {
     reason.to_lowercase().contains("memory")
 }
 
+/// It answered nothing any more, and we gave it up: see `gpu::reports`.
+pub fn silent(reason: &str) -> bool {
+    reason.starts_with("silent")
+}
+
 /// Which shaders stay switched off. `loading`: not everything is there yet, so every shader is
 /// new and being new says nothing. `before`: losses before this one.
 pub fn blame(reason: &str, loading: bool, before: u32) -> Blame {
@@ -94,6 +99,7 @@ mod tests {
         assert_eq!(blame("unknown: hang", true, 0), Blame::Nobody);
         assert_eq!(blame("unknown: hang", true, 1), Blame::Warming);
         assert_eq!(blame("unknown: hang", false, 0), Blame::New);
+        assert!(silent("silent: 3 pictures sent") && !silent(METAL) && !on_purpose("silent: 3"));
     }
 
     #[test]

@@ -358,8 +358,11 @@ A world of 9, 32, 100 or 1,000 kinds takes the same memory, disk and time. So:
    `tables(turn, kind, rung, bytes)`. Tiles without rung 1 are ignored, but for the ground's.
    Far records come from the first loader: `records(turn, kinds)`, then `record(turn, kind, bytes)`
    for each. An answer without bytes means broken for good; none yet means a slow line.
-9. **The cook refuses a zone that takes over a ninth of a budget,** so that 3 x 3 always sit, or
-   over a quarter on rungs 2 and 4: four meet at a corner. A sky is one pipeline.
+9. **`tables` refuses a world whose neighbours need more of a budget than there is:** 3 x 3 zones
+   always sit, and 2 x 2 on rungs 2 and 4, where four meet at a corner. It also counts zones, blocks,
+   parts and movers against their rows. Then `name.kinds` is missing, and no page is packed without
+   it. The cook only warns of a zone over a ninth of a budget, or a quarter on rungs 2 and 4: such a
+   zone is fine while its neighbours take less. A sky is one pipeline.
 10. **Known gaps:** a zone without `.tables` that fit opens late: its pages come first, and the loader
     works the tables out from them. Until the new files, rung 0 reads whole fronts and links, again
     and again from disk if many kinds are asked about. With the disk refused, a front may be
@@ -369,8 +372,9 @@ A world of 9, 32, 100 or 1,000 kinds takes the same memory, disk and time. So:
 
 - *At the start:* the kind that the player stands in, with any within 150 m, and with it the picture begins. It has
   the line for itself at first. Then come the kinds whose far shape is wrong by more than 7.5% of the picture's
-  height where the camera looks, however far off they are. They open without their fields of plants (`FELD`), which
-  nobody sees from there. One can fly once these are in the picture. Then the plants follow, and the others in the
+  height where the camera looks, however far off they are, the largest first. For this a kind counts as wide as its
+  cell, and as wrong as its far record says. Nothing gets finer until they are there. They open without their fields of plants (`FELD`), which
+  nobody sees from there; if those can't be had, they are asked for again every 10 s. One can fly once these are in the picture. Then the plants follow, and the others in the
   5 x 5 cells, one for each loader, the nearest first. All of these come whole and at full line speed. PLAY waits
   for them all.
 - *In flight:* also those that will stand in the 5 x 5 one cell further. They get the line first, for at
@@ -432,7 +436,7 @@ still downloaded ahead at full speed, seen or not.
 | Shapes of models' parts *(3)* | 98,304 | 9,334 |
 | Movers' poses; which parts are on | by cell in reach: `rooms.rs` | |
 | *2:* plants' fields, shapes, pages | 128, 2,048, 128 | 9, 108, 10 |
-| *2:* blocks of field maps | 767 | **256, too many** (191 a zone) |
+| *2:* blocks of field maps | 767 | **256, over 191**; all ten zones: 585 |
 | *4:* own pipelines with a draw list; *2:* skies | 80; 12 | 20; 1 |
 | *0 and 1:* fronts and links, four loaders | 64 MB, 96 on computers | 5.4 MB |
 

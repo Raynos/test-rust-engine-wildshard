@@ -3,12 +3,15 @@
 //! - [`scheduler`]: which zone shader group compiles next, and which ones are kept.
 //! - [`wgsl`]: the shader code round a zone's own functions.
 //! - [`rows`]: the fixed-size records and pools the shaders read.
+//! - [`reports`]: which pictures the card has finished, and what to do when it says nothing.
 //!
-//! Those three have no browser in them and are tested natively. The rest only exists in
+//! Those four have no browser in them and are tested natively. The rest only exists in
 //! WebAssembly: the device, the pools, the pipeline manager, the timers and the renderer.
 
 pub mod crowd;
 pub mod hero;
+pub mod names;
+pub mod reports;
 pub mod rows;
 pub mod scheduler;
 pub mod wgsl;

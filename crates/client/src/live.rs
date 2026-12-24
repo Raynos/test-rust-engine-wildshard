@@ -2,27 +2,45 @@
 //! the connection; both write into memory that they share, so nothing here ever waits, and a frame only reads
 //! what has come and works out where everybody is.
 //!
-//! Only a page from this computer asks for it, and only from a server that says it can. Anywhere else, and
-//! without such a server, nothing happens at all.
+//! Only a page from this computer asks for it, and only from a server that says it can, or a page that was built
+//! for a server (`people::SERVER`). Anywhere else, and without such a server, the page has inhabitants of its own:
+//! `web/life/village.js` plays the server for them, in the same way and without any network. As soon as a real
+//! server answers they go, one after the other and where the player doesn't see it.
 
-use gpu::js::{CLOCK_START, callback, obj};
-use js_sys::{Atomics, Float64Array, Int32Array, SharedArrayBuffer, Uint8Array};
-use net::{Ask, Hello, Mine, News, VERSION};
+use glam::Vec3;
+use gpu::js::{CLOCK_START, callback, get, obj, set};
+use js_sys::{Atomics, Float32Array, Float64Array, Int32Array, SharedArrayBuffer, Uint8Array};
+use net::{Ask, Called, Hello, Mine, Name, News, Things};
+use std::cell::RefCell;
+use std::collections::VecDeque;
+use std::rc::Rc;
 use wasm_bindgen::prelude::*;
 use web_sys::{DedicatedWorkerGlobalScope, Event, Worker, WorkerOptions};
 
+use crate::camera::WorldPos;
 use crate::others::Other;
-use crate::people::{Decks, Me, People, Said, may_ask};
+use crate::people::{Decks, Me, People, SERVER, Said, may_ask};
+use crate::world::World;
 
 /// Counters: messages that have come, own states that were written, and 1 to never connect again.
 const CAME: u32 = 0;
 const SAID: u32 = 1;
 const STOP: u32 = 2;
+/// How often one had a new name.
+const CALLED: u32 = 3;
+/// How many inhabitants there should be, and how many there are: -1 if there can't be any.
+const WANTED: u32 = 4;
+const THERE: u32 = 5;
+/// 1: there is no server here.
+const NOBODY: u32 = 6;
+/// Why the server doesn't let this page in: 1 for another release, 2 if it is full.
+const WHY: u32 = 7;
 const COUNTERS: u32 = 16;
 /// Messages that are kept, each in a place of this many bytes. A second's worth is 20.
 const PLACES: u32 = 32;
 const PLACE: u32 = 8192;
 const _: () = assert!(News::MOST_BYTES <= PLACE as usize);
+const _: () = assert!(Things::MOST_BYTES <= PLACE as usize);
 /// More than this many behind, the page was asleep, and begins anew with the last.
 const BEHIND: i32 = PLACES as i32 - 8;
 /// Own states, so that the one that is being sent isn't written over.
@@ -30,6 +48,25 @@ const SAYS: u32 = 4;
 /// Each has its length in the first byte.
 const SAY: u32 = 64;
 const _: () = assert!(Mine::MOST_BYTES < SAY as usize);
+/// The message with one's own name, its length in the first byte.
+const NAME: u32 = 1 + Called::MOST_BYTES as u32;
+/// The cell of the camera, its place in there, and where it looks.
+const EYES: u32 = 8;
+
+/// So many inhabitants a world has, and one on a phone, and milliseconds between two of their steps.
+const PEOPLE: [i32; 2] = [20, 6];
+const EVERY: [u32; 2] = [50, 100];
+/// They come once nothing else is on its way, or after so many seconds, since that may never be.
+const WAITS: f64 = 20.0;
+/// On a phone they are fewer when a picture takes longer than this, on average over so many seconds.
+const SLOW: f32 = 1.0 / 56.0;
+const LOOKS: f32 = 2.0;
+/// If it is as slow without them for so many seconds, it isn't their fault.
+const WITHOUT: f32 = 10.0;
+/// A server that has said nothing for so many milliseconds is gone.
+const GONE: f64 = 10_000.0;
+/// In `Other::id`: this page's own.
+const OWN: u32 = 1 << 29;
 
 struct Line {
     /// Kept, or the browser may end it.
@@ -40,15 +77,72 @@ struct Line {
     lengths: Int32Array,
     mine: Uint8Array,
     news: Uint8Array,
+    name: Uint8Array,
+}
+
+/// Either server: what it says, and what is known by that.
+struct Side {
+    line: Line,
+    read: i32,
+    people: People,
+    /// When it last said something, and at first when it was asked.
+    heard: f64,
+    /// It knows the player's name.
+    is_told: bool,
+}
+
+/// The page's own inhabitants.
+struct Home {
+    side: Side,
+    eyes: Float32Array,
+    /// Kinds of zones that they know of.
+    zones: Vec<u32>,
+    /// Solid shapes that they need: the kind of zone, and which one.
+    asks: Rc<RefCell<VecDeque<[u32; 2]>>>,
+    /// So many there should be, and what the last pictures took: seconds, and how many.
+    people: i32,
+    took: [f32; 2],
+    /// Seconds for which nobody has been there although it is slow, and whether that has shown whose fault it isn't.
+    without: f32,
+    is_free: bool,
+}
+
+#[derive(Default)]
+enum Village {
+    /// Since when it could have come.
+    #[default]
+    Waits,
+    Since(f64),
+    Here(Box<Home>),
+    /// It didn't work, and isn't tried again.
+    Failed,
+}
+
+/// What the inhabitants need of the page.
+pub struct Around<'a> {
+    pub world: &'a World,
+    /// The world file's name.
+    pub name: Option<&'a str>,
+    pub eyes: WorldPos,
+    pub ahead: Vec3,
+    pub is_phone: bool,
+    /// The picture is whole, and nothing is on its way.
+    pub is_quiet: bool,
+    /// Seconds of this picture, and by which everything moves.
+    pub dt: f32,
+    pub clock: f64,
 }
 
 #[derive(Default)]
 pub struct Live {
     /// None inside: this page doesn't ask.
-    line: Option<Option<Line>>,
-    read: i32,
-    people: People,
+    server: Option<Option<Side>>,
+    village: Village,
     page: Vec<u8>,
+    name: Option<Name>,
+    others: Vec<Other>,
+    /// Whose crates counted last: a real server's, or the page's own.
+    decided: Option<bool>,
 }
 
 fn scope() -> DedicatedWorkerGlobalScope {
@@ -56,17 +150,20 @@ fn scope() -> DedicatedWorkerGlobalScope {
 }
 
 impl Line {
-    fn open() -> Result<Line, JsValue> {
+    /// `script`: whose worker it is. `more` goes to it, too. Also gives the eyes, which only the inhabitants need.
+    fn open(script: &str, more: &[(&str, JsValue)]) -> Result<(Line, Float32Array), JsValue> {
         let sizes = [
             COUNTERS * 4,
+            EYES * 4,
             PLACES * 8,
             PLACES * 4,
             SAYS * SAY,
             PLACES * PLACE,
+            NAME,
         ];
         let memory = SharedArrayBuffer::new(sizes.iter().sum());
         let mut at = 0;
-        let [counters, times, lengths, mine, news] = sizes.map(|size| {
+        let [counters, eyes, times, lengths, mine, news, name] = sizes.map(|size| {
             at += size;
             at - size
         });
@@ -74,34 +171,44 @@ impl Line {
         let line = Line {
             _worker: {
                 let options = WorkerOptions::new();
-                options.set_name("live");
-                Worker::new_with_options("./live.js", &options)?
+                options.set_name(script);
+                Worker::new_with_options(&format!("./{script}.js"), &options)?
             },
             counters: ints(counters, COUNTERS),
             times: Float64Array::new_with_byte_offset_and_length(&memory, times, PLACES),
             lengths: ints(lengths, PLACES),
             mine: Uint8Array::new_with_byte_offset_and_length(&memory, mine, SAYS * SAY),
             news: Uint8Array::new_with_byte_offset_and_length(&memory, news, PLACES * PLACE),
+            name: Uint8Array::new_with_byte_offset_and_length(&memory, name, NAME),
         };
-        // An error there is no reason to stop the engine: unheard, it would reach the page.
-        let heard = callback(|e| e.unchecked_into::<Event>().prevent_default());
+        // An error there is no reason to stop the engine: unheard, it would reach the page. Nobody comes from there.
+        let counters = line.counters.clone();
+        let heard = callback(move |e| {
+            e.unchecked_into::<Event>().prevent_default();
+            let _ = Atomics::store(&counters, THERE, -1);
+        });
         line._worker.set_onerror(Some(&heard));
-        line._worker.post_message(&obj(&[
+        let eyes = Float32Array::new_with_byte_offset_and_length(&memory, eyes, EYES);
+        let first = obj(&[
             ("counters", (&line.counters).into()),
             ("times", (&line.times).into()),
             ("lengths", (&line.lengths).into()),
             ("mine", (&line.mine).into()),
             ("news", (&line.news).into()),
+            ("name", (&line.name).into()),
             ("place", PLACE.into()),
             ("says", SAYS.into()),
             ("ask", Ask::KIND.into()),
+            ("server", SERVER.into()),
             ("tick", net::TICK_MS.into()),
-            (
-                "hello",
-                Uint8Array::from(&Hello { version: VERSION }.write()[..]).into(),
-            ),
-        ]))?;
-        Ok(line)
+            ("hello", Uint8Array::from(&Hello::OURS.write()[..]).into()),
+            ("eyes", (&eyes).into()),
+        ]);
+        for (name, value) in more {
+            set(&first, name, value);
+        }
+        line._worker.post_message(&first)?;
+        Ok((line, eyes))
     }
 
     fn count(&self, which: u32) -> i32 {
@@ -109,59 +216,309 @@ impl Line {
     }
 }
 
-impl Live {
-    /// Everybody else at the time of this frame, on this worker's clock. Call it once a frame, as soon as the
-    /// player is let in.
-    pub fn go(&mut self, now: f64, me: &Me, decks: Decks) -> &[Other] {
-        let line = self.line.get_or_insert_with(|| {
-            let is_here = may_ask(&scope().location().hostname());
-            self.page = vec![0; if is_here { PLACE as usize } else { 0 }];
-            is_here.then(|| Line::open().ok()).flatten()
-        });
-        let Some(line) = line else {
-            return &[];
-        };
+impl Side {
+    fn new(line: Line, now: f64) -> Side {
+        Side {
+            line,
+            read: 0,
+            people: People::default(),
+            heard: now,
+            is_told: false,
+        }
+    }
 
+    /// Hears what has come, and says how things are here.
+    fn go(&mut self, now: f64, me: &Me, page: &mut [u8], name: Option<Name>) {
+        let Side { line, people, .. } = self;
         let began = CLOCK_START.with(|v| *v);
-        self.people.began = began;
+        people.began = began;
         let mut came = line.count(CAME);
         while self.read != came {
             if came.wrapping_sub(self.read) > BEHIND {
-                self.people.begin();
+                people.begin();
                 self.read = came.wrapping_sub(1);
             }
             let place = self.read as u32 % PLACES;
-            let len = (line.lengths.get_index(place) as usize).min(self.page.len());
+            let len = (line.lengths.get_index(place) as usize).min(page.len());
             let from = place * PLACE;
             let bytes = line.news.subarray(from, from + len as u32);
-            bytes.copy_to(&mut self.page[..len]);
+            bytes.copy_to(&mut page[..len]);
             let when = line.times.get_index(place) - began;
             came = line.count(CAME);
             if came.wrapping_sub(self.read) >= PLACES as i32 {
                 continue; // written over meanwhile
             }
             self.read = self.read.wrapping_add(1);
-            let said = &self.page[..len];
-            if self.people.hear(said, when, me.at.cell) == Said::OtherVersion {
+            self.heard = now;
+            if people.hear(&page[..len], when, me.at.cell) == Said::OtherVersion {
                 let _ = Atomics::store(&line.counters, STOP, 1);
             }
+        }
+
+        if let Some(name) = name.filter(|_| !self.is_told) {
+            self.is_told = true;
+            let mut b = [0; Called::MOST_BYTES];
+            let len = Called { name }.write(&mut b);
+            line.name.set_index(0, len as u8);
+            line.name.subarray(1, 1 + len as u32).copy_from(&b[..len]);
+            let _ = Atomics::add(&line.counters, CALLED, 1);
         }
 
         let said = line.count(SAID).wrapping_add(1);
         let at = said as u32 % SAYS * SAY;
         let mut own = [0; Mine::MOST_BYTES];
-        let len = self.people.say(me, now, &mut own);
+        let len = people.say(me, now, &mut own);
         line.mine.set_index(at, len as u8);
         line.mine
             .subarray(at + 1, at + 1 + len as u32)
             .copy_from(&own[..len]);
         let _ = Atomics::store(&line.counters, SAID, said);
+    }
 
-        self.people.others(now, decks)
+    /// It is there: its time is known, and it still speaks.
+    fn answers(&self, now: f64) -> bool {
+        self.people.time(now).is_some() && now - self.heard < GONE
+    }
+}
+
+impl Home {
+    fn open(now: f64, a: &Around) -> Result<Home, JsValue> {
+        let phone = usize::from(a.is_phone);
+        // Their clock goes on from the page's, or all lifts would jump.
+        let began = CLOCK_START.with(|v| *v) + now - a.clock * 1000.0;
+        let more = [
+            ("world", a.name.unwrap_or_default().into()),
+            ("began", began.into()),
+            ("every", EVERY[phone].into()),
+            ("phone", a.is_phone.into()),
+            ("seed", (began as u64 as u32).into()),
+        ];
+        let (line, eyes) = Line::open("village", &more)?;
+        let asks = Rc::<RefCell<VecDeque<[u32; 2]>>>::default();
+        let to = asks.clone();
+        let hears = callback(move |e| {
+            let said: Int32Array = Int32Array::new(&get(&e, "data"));
+            to.borrow_mut()
+                .push_back([0, 1].map(|i| said.get_index(i) as u32));
+        });
+        line._worker.set_onmessage(Some(&hears));
+        Ok(Home {
+            side: Side::new(line, now),
+            eyes,
+            zones: Vec::new(),
+            asks,
+            people: PEOPLE[phone],
+            took: [0.0; 2],
+            without: 0.0,
+            is_free: !a.is_phone,
+        })
+    }
+
+    /// Tells them where the player is, and of one zone that is open now and wasn't.
+    fn tell(&mut self, a: &Around) {
+        let (at, to) = (a.eyes, a.ahead);
+        let all = [
+            at.cell[0] as f32,
+            at.cell[1] as f32,
+            at.pos.x,
+            at.pos.y,
+            at.pos.z,
+            to.x,
+            to.y,
+            to.z,
+        ];
+        self.eyes.copy_from(&all);
+        for (x, z) in (-1..=1).flat_map(|x| (-1..=1).map(move |z| (x, z))) {
+            let cell = [at.cell[0] + x, at.cell[1] + z];
+            let Some(kind) = a.world.kind_at(cell).filter(|k| !self.zones.contains(k)) else {
+                continue;
+            };
+            let Some((name, root, movers, keys)) = a.world.file_of(kind) else {
+                continue;
+            };
+            self.zones.push(kind);
+            let bytes = |b: &[u8]| -> JsValue { Uint8Array::from(b).into() };
+            let zone = obj(&[
+                ("zone", name.into()),
+                ("kind", kind.into()),
+                ("root", bytes(&root[..16])),
+                ("movers", bytes(bytemuck::cast_slice(movers))),
+                ("keys", bytes(bytemuck::cast_slice(keys))),
+            ]);
+            let _ = self.side.line._worker.post_message(&zone);
+            break;
+        }
+        if let Some([kind, what]) = self.asks.borrow_mut().pop_front() {
+            let ask = match what.checked_sub(1) {
+                None => touch::Ask::Tables { zone: kind },
+                Some(page) => touch::Ask::Page { zone: kind, page },
+            };
+            a.world.ask_solid_for_village(ask);
+        }
+    }
+
+    /// On a phone the pictures come first: fewer of them, down to none. If it is as slow then, it wasn't them.
+    fn yields(&mut self, dt: f32) {
+        if self.is_free || dt > 0.25 {
+            return;
+        }
+        self.took = [self.took[0] + dt, self.took[1] + 1.0];
+        if self.took[0] < LOOKS {
+            return;
+        }
+        let is_slow = self.took[0] / self.took[1] > SLOW;
+        let took = std::mem::take(&mut self.took)[0];
+        if is_slow && self.people > 0 {
+            self.people = if self.people > 2 { self.people / 2 } else { 0 };
+        } else if self.people == 0 && self.side.line.count(THERE) == 0 {
+            self.without = if is_slow { self.without + took } else { 0.0 };
+            if self.without > WITHOUT {
+                (self.people, self.is_free) = (PEOPLE[1] / 2, true);
+            }
+        }
+    }
+}
+
+impl Live {
+    /// One's own name from now on. The rules are `Name::of`'s, and the server looks once more.
+    pub fn call(&mut self, name: Name) {
+        self.name = Some(name);
+        for side in self.sides() {
+            side.is_told = false;
+        }
+    }
+
+    fn sides(&mut self) -> impl Iterator<Item = &mut Side> {
+        let home = match &mut self.village {
+            Village::Here(h) => Some(&mut h.side),
+            _ => None,
+        };
+        self.server.iter_mut().flatten().chain(home)
+    }
+
+    /// Everybody else at the time of this frame, on this worker's clock. Call it once a frame, as soon as the
+    /// player is let in.
+    pub fn go(&mut self, now: f64, me: &Me, decks: Decks, around: &Around) -> &[Other] {
+        self.server.get_or_insert_with(|| {
+            let is_here = may_ask(&scope().location().hostname());
+            let line = is_here.then(|| Line::open("live", &[]).ok()).flatten();
+            line.map(|l| Side::new(l.0, now))
+        });
+        self.page.resize(PLACE as usize, 0);
+        let server = self.server.as_ref().and_then(Option::as_ref);
+        let answers = server.is_some_and(|s| s.answers(now));
+        // One that hasn't said anything yet may still do so.
+        let none = server.is_none_or(|s| s.line.count(NOBODY) != 0 || now - s.heard > GONE);
+        self.inhabit(now, around, answers, none);
+
+        let (page, name) = (&mut self.page[..], self.name);
+        self.others.clear();
+        if let Some(Some(s)) = &mut self.server {
+            s.go(now, me, page, name);
+            self.others.extend(s.people.others(now, decks));
+        }
+        if let Village::Here(h) = &mut self.village {
+            h.side.go(now, me, page, name);
+            let own = |o: &Other| Other {
+                id: o.id | OWN,
+                ..*o
+            };
+            // Who looks through a camera isn't among them, nor is the player's own ship.
+            self.others
+                .extend(h.side.people.others(now, decks).iter().map(own));
+        }
+        &self.others
+    }
+
+    /// Whether the page has inhabitants of its own, and how many.
+    fn inhabit(&mut self, now: f64, a: &Around, answers: bool, none: bool) {
+        match &mut self.village {
+            Village::Waits if none && a.name.is_some() => self.village = Village::Since(now),
+            Village::Since(_) if answers => self.village = Village::Waits,
+            Village::Since(at) if a.is_quiet || now - *at > WAITS * 1000.0 => {
+                self.village = match Home::open(now, a) {
+                    Ok(h) => Village::Here(Box::new(h)),
+                    Err(_) => Village::Failed,
+                };
+            }
+            Village::Here(h) => {
+                h.yields(a.dt);
+                let wanted = if answers { 0 } else { h.people };
+                let counters = &h.side.line.counters;
+                let _ = Atomics::store(counters, WANTED, wanted);
+                let there = h.side.line.count(THERE);
+                if there < 0 || answers && there == 0 {
+                    let _ = Atomics::store(counters, STOP, 1);
+                    self.village = if there < 0 {
+                        Village::Failed
+                    } else {
+                        Village::Waits
+                    };
+                    return;
+                }
+                h.tell(a);
+            }
+            _ => {}
+        }
+    }
+
+    /// A solid shape that the inhabitants have asked for: `World::ask_solid_for_village`.
+    pub fn solid(&self, ask: touch::Ask, bytes: Option<Uint8Array>) {
+        let Village::Here(h) = &self.village else {
+            return;
+        };
+        let (kind, what) = match ask {
+            touch::Ask::Tables { zone } => (zone, 0),
+            touch::Ask::Page { zone, page } => (zone, page + 1),
+        };
+        let words = bytes.map_or(JsValue::UNDEFINED, Into::into);
+        let said = obj(&[
+            ("kind", kind.into()),
+            ("what", what.into()),
+            ("words", words),
+        ]);
+        let _ = h.side.line._worker.post_message(&said);
+    }
+
+    fn known<R>(&self, f: impl Fn(&People) -> Option<R>) -> Option<R> {
+        let home = match &self.village {
+            Village::Here(h) => Some(&h.side),
+            _ => None,
+        };
+        let server = self.server.iter().flatten();
+        server.chain(home).find_map(|s| f(&s.people))
+    }
+
+    /// The server has said that this page can't come in: 1 for another release, 2 if it is full, or 0.
+    pub fn refused(&self) -> i32 {
+        let server = self.server.iter().flatten().next();
+        server.map_or(0, |s| s.line.count(WHY))
+    }
+
+    /// See `People::yards`: a real server's as soon as it has said something about them, and never both.
+    pub fn yards(&self, now: f64) -> Option<(f64, &[net::Yard])> {
+        let home = match &self.village {
+            Village::Here(h) => h.side.people.yards(now),
+            _ => None,
+        };
+        let server = self.server.iter().flatten();
+        server.filter_map(|s| s.people.yards(now)).next().or(home)
+    }
+
+    /// Whether from now on another one than before decides where the crates are. Ask once a frame, before `yards`.
+    pub fn has_changed(&mut self, now: f64) -> bool {
+        let sides = self.server.iter().flatten();
+        let is_real = sides.filter_map(|s| s.people.yards(now)).next().is_some();
+        if !is_real && self.yards(now).is_none() {
+            return false;
+        }
+        self.decided
+            .replace(is_real)
+            .is_some_and(|was| was != is_real)
     }
 
     /// The server's clock at that time, in seconds, once it is known. Whatever has a path goes by it.
     pub fn time(&self, now: f64) -> Option<f64> {
-        self.people.time(now)
+        self.known(|p| p.time(now))
     }
 }

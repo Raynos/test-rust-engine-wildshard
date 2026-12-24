@@ -48,7 +48,7 @@ use crate::{
 };
 use rapier3d::math::{Pose, Vector};
 use rapier3d::parry::{
-    query::{Ray, RayCast, ShapeCastHit, ShapeCastOptions, ShapeCastStatus, details},
+    query::{Ray, RayCast, ShapeCastHit, ShapeCastOptions, ShapeCastStatus, contact, details},
     shape::{Ball, Capsule, HalfSpace, Triangle},
 };
 
@@ -62,6 +62,14 @@ pub(crate) fn g(p: Vector) -> Vec3 {
 impl Body {
     pub(crate) fn shape(&self) -> Capsule {
         Capsule::new(-v(self.half), v(self.half), self.radius)
+    }
+
+    /// Whether it is in a triangle by more than `deep` metres, whichever side of that shows.
+    pub(crate) fn is_in(&self, at: Vec3, tri: [Vec3; 3], deep: f32) -> bool {
+        let [a, b, c] = tri.map(|p| v(p - at));
+        let (here, t) = (Pose::IDENTITY, Triangle::new(a, b, c));
+        let hit = contact(&here, &t, &here, &self.shape(), 0.0);
+        hit.is_ok_and(|h| h.is_some_and(|h| h.dist < -deep))
     }
 
     /// Where it meets a triangle on its way, if that is before the part `most` of it, which then gets less.
@@ -133,13 +141,21 @@ pub(crate) fn cast(
     if normal.dot(relative.translation) < 0. {
         normal = -normal;
     }
-    let mut plane = details::cast_shapes_halfspace_support_map(
-        &relative,
-        way,
-        &HalfSpace { normal },
-        shape,
-        options,
-    );
+    let (low, high) = (shape.segment.a, shape.segment.b);
+    // One that lies has no lower cap. If it is on both sides of the face's plane, that says nothing.
+    let lies = low.x != high.x || low.z != high.z;
+    let spans = lies && normal.dot(relative.translation) < normal.dot(low).abs();
+    let mut plane = if spans {
+        None
+    } else {
+        details::cast_shapes_halfspace_support_map(
+            &relative,
+            way,
+            &HalfSpace { normal },
+            shape,
+            options,
+        )
+    };
     if let Some(h) = &mut plane {
         h.witness1 += t.a;
         if way.dot(normal) < 0. && normal.dot(shape.segment.a) == 0. && !holds(t, h.witness1) {
@@ -161,14 +177,10 @@ pub(crate) fn cast(
     // Where only one cap can reach, Parry can cast its centre against
     // the rounded edges. This avoids GJK noise along flat tessellations.
     let end = pos.translation + way * options.max_time_of_impact;
-    let low = shape.segment.a;
-    let high = shape.segment.b;
     // A vertical sweep adds only the volume swept by the leading cap.
     // In particular the side already resting against a riser cannot
     // block an upward cast because of a noisy grazing GJK normal.
     let vertical = way.x == 0. && way.z == 0.;
-    // One that lies has no lower cap.
-    let lies = low.x != high.x || low.z != high.z;
     let cap = if !lies && vertical && way.y > 0. {
         high
     } else if !lies

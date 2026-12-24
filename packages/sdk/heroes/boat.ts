@@ -12,6 +12,7 @@ import type { BufferAttribute, BufferGeometry, Mesh, Object3D } from 'three';
 import { Euler, Matrix4, Quaternion, Vector3 } from 'three';
 import type { HeroLevel } from '../src/hero.ts';
 import { blank, clipOf, lighter, tallOf, tidy, usedPaints, writeWebp, type Hero, type HeroBone, type HeroClip, type HeroPaint, type HeroRecipe, type HeroSurface, type Shot } from '../src/hero-kit.ts';
+import { Plain, type Rib } from '../src/hero-plain.ts';
 import type { Pixels } from '../src/png.ts';
 
 interface View { sail: Mesh; jib: Mesh; flag: Mesh; rudder: Mesh; tiller: Mesh }
@@ -53,6 +54,36 @@ const CLOTH = 0.004, SUN = 0.022;
 /** From afar: the part of a piece's triangles that stays, how many stay in any case, and metres below which a piece is left out. */
 interface Farther { part: number; few: number; least: number }
 const FARTHER: Farther = { part: 0.3, few: 60, least: 0.2 }, CROWD: Farther = { part: 0.06, few: 60, least: 0.7 };
+
+/** Its hull from afar: the bottom, the red, the white and the rail. */
+const RIBS: readonly Rib[] = [
+  { z: -2.44, out: [[0, -0.32], [0.57, -0.1], [0.7, 0.15], [0.71, 0.5], [0.76, 0.64]] },
+  { z: -1.5, out: [[0, -0.5], [0.74, -0.3], [0.96, 0.15], [0.98, 0.48], [1.05, 0.62]] },
+  { z: -0.3, out: [[0, -0.59], [0.76, -0.4], [1.04, 0.15], [1.05, 0.46], [1.11, 0.6]] },
+  { z: 1, out: [[0, -0.54], [0.66, -0.33], [0.9, 0.15], [0.91, 0.5], [0.99, 0.65]] },
+  { z: 1.8, out: [[0, -0.42], [0.46, -0.2], [0.57, 0.18], [0.58, 0.62], [0.66, 0.77]] },
+  { z: 2.35, out: [[0, -0.25], [0.18, -0.06], [0.24, 0.27], [0.25, 0.72], [0.34, 0.88]] },
+  { z: 2.8, out: [[0, 0.12], [0.03, 0.2], [0.04, 0.48], [0.04, 0.85], [0.07, 1.02]] },
+];
+/** The boat from afar. */
+function plain(p: Plain): void {
+  p.hull(RIBS, { y: 0.45, in: 0.2, looks: [0.2, 0.9, 0.2] });
+  p.post([0, 0.45, 0.55], [0, 5.75, 0.55], 0.2, 4, [0.2, 1.8, 0.6]);
+  p.post([0, 0.82, 2.2], [0, 1.36, 3.74], 0.13, 3, [0.1, 1.2, 3.3]);
+  p.post([0, 1.18, 0.6], [0, 1.18, -2.1], 0.12, 3, [0.2, 1.15, -0.6]);
+  // The big sail with its red band and its sun.
+  const rows = [[1.2, -1.95], [2.63, -1.12], [3.35, -0.7], [5.5, 0.55]] as const, FORE = 0.55;
+  rows.slice(0, 3).forEach(([y, z], i) => {
+    const [up, back] = rows[i + 1]!, half = (a: number): number => (a + FORE) / 2, looks = [0, (y + up) / 2, FORE - 0.12] as const, both = 0.03;
+    p.face([[0, y, z], [0, y, half(z)], [0, up, half(back)], ...(i < 2 ? [[0, up, back] as const] : [])], { looks, both });
+    p.face([[0, y, half(z)], [0, y, FORE], [0, up, FORE], ...(i < 2 ? [[0, up, half(back)] as const] : [])], { looks, both });
+  });
+  p.face(Array.from({ length: 6 }, (_, i) => { const a = (i * Math.PI) / 3; return [0, 2.3 + 0.42 * Math.sin(a), -0.4 + 0.42 * Math.cos(a)] as const; }), { both: 0.09, looks: [0.1, 2.3, -0.4] });
+  p.face([[0, 1.05, 0.8], [0, 1, 3], [0, 3.2, 1.65], [0, 4.9, 0.6]], { both: 0.03 });
+  p.face([[0, 5.7, -0.35], [0, 5.62, 0.55], [0, 6.02, 0.55], [0, 5.94, -0.35]], { both: 0.03 });
+  p.face([[0, 5.78, -1.25], [0, 5.7, -0.35], [0, 5.94, -0.35], [0, 5.86, -1.25]], { both: 0.03 });
+  p.face([[0, -0.44, -2.89], [0, -0.44, -2.42], [0, 0.54, -2.42], [0, 0.54, -2.75]], { both: 0.05 });
+}
 /** Only the hull has more triangles than this. */
 const HULL = 1_000;
 const PAINTS_APART = 4, SIZE = 64, SAMPLES = 48;
@@ -180,7 +211,8 @@ export { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.j
     };
     const levels: HeroLevel[] = [{ index: whole.index, error: 0 }, await farther(FARTHER), await farther(CROWD)];
     levels[2]!.error = Math.max(levels[2]!.error, levels[1]!.error * 1.5);
-    const { surface, levels: light } = tidy(whole.surface, levels);
+    const last = new Plain({ ...whole, kind: (v) => whole.surface.paint[v]! }); plain(last);
+    const far = last.behind(levels), { surface, levels: light } = tidy(far.surface, far.levels);
 
     // ---- the movements
     /** What of it isn't at rest. `side`: 1 the sail stands out to the left, -1 to the right, 0 amidships. */
