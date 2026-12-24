@@ -67,6 +67,9 @@ pub async fn sleep(ms: i32) {
 
 /// `Gpu::rest` waits no longer than that. It only keeps work from piling up, and a browser may lose the answer.
 const REST_MS: i32 = 10_000;
+/// But so many times in a row without any answer is a card that does nothing. While a page starts, nobody else would
+/// notice that: each wait is news to its loading screen.
+const MOST_SILENT: u32 = 3;
 
 pub struct Gpu {
     pub device: GpuDevice,
@@ -85,6 +88,8 @@ pub struct Gpu {
     lost_reason: Rc<RefCell<String>>,
     /// The longest the card has kept us waiting for something we sent, in milliseconds.
     pub(crate) longest_wait: Rc<Cell<f64>>,
+    /// How often in a row `rest` got no answer.
+    silent: Cell<u32>,
     pub errors: Rc<RefCell<ErrorLog>>,
 }
 
@@ -256,6 +261,7 @@ impl Gpu {
             lost,
             lost_reason,
             longest_wait: Rc::default(),
+            silent: Cell::default(),
             errors: errors.clone(),
         })
     }
@@ -286,8 +292,14 @@ impl Gpu {
         let _ = JsFuture::from(js_sys::Promise::race(&both)).await;
         let ms = now_ms() - began;
         self.longest_wait.set(self.longest_wait.get().max(ms));
+        let silent = if ms < REST_MS as f64 { 0 } else { self.silent.get() + 1 };
+        self.silent.set(silent);
         match self.lost() {
             Some(why) => Err(format!("the graphics card was lost: {why}")),
+            None if silent >= MOST_SILENT => Err(format!(
+                "the graphics card hasn't answered for {} seconds",
+                silent * REST_MS as u32 / 1000
+            )),
             None => Ok(ms),
         }
     }
