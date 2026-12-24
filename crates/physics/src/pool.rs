@@ -148,6 +148,8 @@ pub(crate) struct Here<'a> {
     /// The time that movers have here, if there are any.
     pub moves: Option<Moves>,
     pub sees: Sees,
+    /// Asks about bodies that the scene was gathered for.
+    pub gathered: bool,
 }
 impl Deref for Here<'_> {
     type Target = Pages;
@@ -268,6 +270,7 @@ impl Pages {
             scene,
             moves,
             sees: Sees::All,
+            gathered: false,
         }
     }
 

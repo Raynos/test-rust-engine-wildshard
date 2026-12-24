@@ -115,3 +115,29 @@ fn whoever_is_in_rock_that_stands_still_comes_out_and_walks_on() {
         }
     }
 }
+
+/// Beside the seam of two triangles each pushed them out over the seam and into the other one, to and fro, and they
+/// stayed there. A rounding step that came out differently each time had let some of them go.
+#[test]
+fn nobody_stays_in_a_floor_where_two_triangles_meet() {
+    let t = land(&made::floor(0.0), true);
+    let mut stuck = vec![];
+    for cm in 0..120 {
+        for k in 0..12 {
+            let deep = cm as f32 * 0.01;
+            let at = Vec3::new(k as f32 * 0.137, 0.0, k as f32 * -0.211);
+            let mut w = Walker::new(at + Vec3::Y * (EYES - deep), Vec3::ZERO);
+            for _ in 0..90 {
+                let wish = Wish {
+                    way: Vec3::Z,
+                    ..Default::default()
+                };
+                w.go(&t, &HERE, wish, DT);
+            }
+            if w.feet().z < at.z + 4.0 {
+                stuck.push((deep, k, w.feet()));
+            }
+        }
+    }
+    assert!(stuck.is_empty(), "{} stay: {stuck:?}", stuck.len());
+}
