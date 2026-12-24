@@ -12,8 +12,8 @@
 //                        `REQUESTS`
 //   --private            a private window, which keeps nothing on disk. Its pieces are smaller, so there are more requests
 //   --refuse 1500:60     the server refuses everything (status 429) after so many requests in so many seconds. Without
-//                        it, it never does. The page has to say so, to wait, to ask once, and to go on by itself until
-//                        all of the world is here
+//                        it, it never does. The page has to say so and to wait. Each of its loaders may only try once in
+//                        a while (`pauses.ts`), and all of the world has to be here in the end
 //   --turn <file>        where one stands in line for the card, if this copy of the tools isn't the repository
 //   --stand-in           a stand-in for the engine and the world, without a card: tries this check, not the page.
 //                        <built page> is web/ then, and there are no shard files
@@ -32,6 +32,7 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { takeTurn } from '../flight/src/steps.ts';
 import { serve, type Site } from './line.ts';
+import { askerOf, pausesIn } from './pauses.ts';
 
 const { values: o, positionals } = parseArgs({ allowPositionals: true, options: {
   at: { type: 'string' }, mbit: { type: 'string', default: '200' }, limit: { type: 'string', default: '40' }, watch: { type: 'string', default: '5' },
@@ -238,18 +239,19 @@ async function counted(site: Site, came: string, look: () => Promise<Look | null
   for (const a of all) sums.set(sort(a), (sums.get(sort(a)) ?? 0) + 1);
   const mb = all.reduce((sum, a) => sum + a.sent, 0) / 1e6, cut = all.filter((a) => a.cut).length;
   console.log(`      ${all.length} requests for ${mb.toFixed(0)} MB, ${before} of them before "Fly early", ${cut} broken off, ${refused.length} refused; ${[...sums].map(([what, n]) => `${what} ${n}`).join(', ')}`);
-  // Each group of refusals: when it came, and how many. After the first ones there may only be single tries.
-  const groups: number[][] = [];
-  for (const a of refused) (groups.length && a.at - began - groups.at(-1)![0]! < 2000 ? groups.at(-1)! : (groups.push([a.at - began]), groups.at(-1)!)).push(a.at);
-  if (refused.length) console.log(`      refused after ${groups.map((g) => `${(g[0]! / 1000).toFixed(1)} s (${g.length - 1})`).join(', ')}; the last request that was answered came after ${((all.findLast((a) => a.status !== 429)!.at - began) / 1000).toFixed(1)} s`);
+  // All that was asked for from the first refusal until the server answered again, and by whom.
+  const pauses = pausesIn(all), after = (at: number) => `${((at - began) / 1000).toFixed(1)} s`;
+  if (o.refuse) writeFileSync(join(out, `${name}-asked.json`), JSON.stringify({ began, asked: all }));
+  for (const p of pauses) {
+    console.log(`      refused from ${after(p.from)} on, and answered again ${p.to < Infinity ? `after ${after(p.to)}` : 'never'}. Asked for meanwhile:`);
+    for (const a of p.asked) console.log(`        ${after(a.at)} ${askerOf(a.name)}: ${a.name} ${a.range || 'whole'}, ${a.status}`);
+  }
   if (!now?.ready) return `not all of the world is here ${REST} s later`;
   const most = Number(o.requests ?? REQUESTS[name]![Number(o.private)]);
   if (!o.refuse) return refused.length ? `the server refused ${refused.length} requests, after ${all.indexOf(refused[0]!)}` : all.length > most ? `the visit took ${all.length} requests, and ${most} are allowed` : '';
-  // The first refusals come together. Then nobody may ask for anything, until one tries.
-  const starts = refused.filter((a, i) => !i || a.at - refused[i - 1]!.at > 2000);
-  const early = starts.flatMap((s) => all.filter((a) => a.at > s.at + 1000 && a.at < s.at + 3900 && !/music/.test(a.name)));
   if (!refused.length) return 'the server never had to refuse anything, which says nothing';
-  if (early.length) return `the server asked for a pause, and ${early.length} requests came in the middle of it: ${early.slice(0, 5).map((a) => a.name).join(', ')}`;
+  const early = pauses.flatMap((p) => p.wrong);
+  if (early.length) return `the server asked for a pause, and ${early.length} requests came in the middle of it: ${early.slice(0, 5).join('; ')}`;
   return says ? '' : 'the server asked for a pause, and the page never said so';
 }
 
