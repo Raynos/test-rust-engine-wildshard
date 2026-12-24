@@ -6,11 +6,11 @@
 use glam::{Quat, Vec3};
 use gpu::crowd::{ASKED, Crowd, Share, Stands};
 use gpu::hero::{Part, SEATS};
-use hero::{Hero, Library, Motion, Player, Steps, Walker};
+use hero::{Climb, Hero, Library, Motion, Player, Steps, Walker};
 
 use crate::camera::WorldPos;
 use crate::change::{Place, Worn};
-use crate::others::{MOST, Other};
+use crate::others::{MOST, Moves, Other};
 use crate::params::Choice;
 use crate::who::Who;
 
@@ -474,8 +474,10 @@ impl One {
         let motion = Motion {
             velocity: o.velocity,
             on_ground: o.on_ground,
+            again: o.moves == Moves::Again,
+            glides: o.moves == Moves::Glides,
             ride: o.ride,
-            ..Default::default()
+            climb: (o.moves == Moves::Climbs).then_some(Climb { yaw: o.yaw }),
         };
         let mut spot = self.near.map(|place| &mut near[place]);
         for (k, kind) in kinds.iter().enumerate() {
@@ -535,6 +537,7 @@ mod tests {
             velocity: Vec3::ZERO,
             yaw: 0.0,
             on_ground: true,
+            moves: Moves::Plain,
             ride: None,
             shows: 1.0,
         }
@@ -755,6 +758,24 @@ mod tests {
         one.shows = 0.1;
         t.go(&[one], 1);
         assert_eq!(t.levels(), [0, 1, 0, 0]);
+    }
+
+    /// What speed alone doesn't tell is told: somebody at an edge reaches up instead of falling.
+    #[test]
+    fn whoever_pulls_up_over_an_edge_is_seen_to() {
+        let made_of = |moves| {
+            let mut t = Two::new();
+            let one = Other {
+                on_ground: false,
+                moves,
+                ..person(1, Vec3::new(0.0, 0.0, -30.0))
+            };
+            t.go(&[one], 60);
+            let body = t.people.all[0].walkers.iter().flatten().next().unwrap();
+            body.mix().list()[0].which
+        };
+        assert_ne!(made_of(Moves::Climbs), made_of(Moves::Plain));
+        assert_eq!(made_of(Moves::Plain), made_of(Moves::Plain));
     }
 
     #[test]

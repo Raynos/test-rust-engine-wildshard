@@ -7,7 +7,7 @@ use glam::Vec3;
 use hero::Ride;
 
 use crate::camera::WorldPos;
-use crate::others::{MOST, Other};
+use crate::others::{MOST, Moves, Other};
 use crate::params::Choice;
 use crate::who::Who;
 
@@ -131,6 +131,7 @@ fn one(id: u32, middle: WorldPos, time: f32) -> Other {
         velocity,
         yaw,
         on_ground,
+        moves: Moves::Plain,
         ride: rides.then_some(Ride {
             yaw,
             bank: way * -0.25,
