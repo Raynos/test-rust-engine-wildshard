@@ -838,7 +838,8 @@ fn model_rows(seat: Option<[Rows; 2]>, room: Option<Room>) -> [u32; 4] {
 }
 
 const _: () = assert!(PICTURES_AT.is_multiple_of(4) && PICTURE_WORDS.is_multiple_of(4));
-assert!(PICTURES_AT + SEATS[FILE] * PICTURE_WORDS <= gpu::rows::PoolSizes::LAPTOP.tex_table);
+const _: () =
+    assert!(PICTURES_AT + SEATS[FILE] * PICTURE_WORDS <= gpu::rows::PoolSizes::LAPTOP.tex_table);
 const _: () = assert!(rows_fit());
 
 /// Every table on the card holds what the budgets allow, and half as much again.
