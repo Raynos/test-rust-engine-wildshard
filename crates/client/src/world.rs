@@ -1323,7 +1323,7 @@ impl World {
                 self.pushed.came(c.slot as u32, page);
             }
             if c.last {
-                self.came.let_go(c.ticket);
+                self.came.done(c.ticket);
             }
         }
         let copied = now_ms();
