@@ -991,6 +991,10 @@ impl Things {
 }
 
 impl Pages {
+    /// Metres that all loose things together are from home, so that two pages can be compared.
+    pub fn pushed(&self) -> f32 {
+        self.things.away.iter().map(|a| a.now.at.distance(a.home.at)).sum()
+    }
     pub fn loose(&self, zone: u32) -> Option<&Loose> {
         self.things.zones.iter().find(|z| z.0 == zone).map(|z| &z.1)
     }

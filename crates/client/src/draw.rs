@@ -520,6 +520,7 @@ impl App {
             self.feet.follow(told, &kind_at, at, raf, dt);
             let mut show = |kind, drawn: &[[u32; 3]], at, turn| w.pushed.put(kind, drawn, at, turn);
             self.feet.tumble(self.camera.at, dt, &mut show);
+            self.shared.put(Now::Pushed, self.feet.pushed().into());
         }
     }
 

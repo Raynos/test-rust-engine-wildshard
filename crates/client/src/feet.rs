@@ -248,6 +248,10 @@ impl Feet {
             self.tumble.get_or_insert_default();
         }
     }
+    /// Metres that crates and barrels are from home, all together.
+    pub fn pushed(&self) -> f32 {
+        self.touch.as_ref().map_or(0.0, |t| t.pushed())
+    }
     pub fn pushes(&self) -> Option<[f32; 2]> {
         self.pushes
     }
