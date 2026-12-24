@@ -23,6 +23,8 @@ pub struct Mist {
     /// By place: 1 is all mist, 0 is none.
     veils: Vec<f32>,
     lifts: Vec<bool>,
+    /// By place: it was seen, or began to come out. A short jump, back onto the road or so, doesn't change that.
+    seen: Vec<bool>,
     /// By place: the most that an outline was wrong by, in pixels, so far in this round and in the last one.
     worst: Vec<f32>,
     said: Vec<Option<f32>>,
@@ -30,20 +32,32 @@ pub struct Mist {
     flown: Option<f32>,
     /// The cell where the player waited.
     pub(crate) start: [i32; 2],
+    /// And the one where they are.
+    pub(crate) here: [i32; 2],
 }
 
 impl Mist {
     pub fn new(share: f32, errors: Vec<f32>, places: usize) -> Mist {
         let mut m = Mist { share, errors, ..Default::default() };
         (m.lifts, m.worst) = (vec![false; places], vec![0.0; places]);
-        m.forget([0; 2]);
+        m.anew([0; 2]);
         m
     }
 
-    /// The player waits somewhere else.
-    pub fn forget(&mut self, start: [i32; 2]) {
+    /// The player was put into this cell. If that is close by, they still see what they saw before.
+    pub fn jumped(&mut self, to: [i32; 2]) {
+        if self.seen.contains(&true) && (0..2).all(|k| (to[k] - self.here[k]).abs() <= 1) {
+            self.said.fill(None);
+            self.worst.fill(0.0);
+        } else {
+            self.anew(to);
+        }
+    }
+
+    fn anew(&mut self, start: [i32; 2]) {
         let places = self.worst.len();
-        (self.flown, self.start) = (None, start);
+        (self.flown, self.start, self.here) = (None, start, start);
+        self.seen = vec![false; places];
         self.veils = vec![if self.share > 0.0 { 1.0 } else { 0.0 }; places];
         self.said = vec![None; places];
         self.lifts.fill(false);
@@ -92,7 +106,7 @@ impl Mist {
         });
         let mut hidden: Vec<Sight> = Vec::new();
         for i in order {
-            let is_out = self.flown.is_some() && self.lifts[i];
+            let is_out = self.seen[i];
             let free = is_out || fits[i] && sights[i].is_none_or(|s| hidden.iter().all(|h| !h.meets(&s)));
             match self.flown {
                 None => self.veils[i] = if free { 0.0 } else { 1.0 },
@@ -104,6 +118,9 @@ impl Mist {
         }
         if let Some(flown) = &mut self.flown {
             *flown += dt;
+            for i in 0..sights.len() {
+                self.seen[i] |= self.lifts[i] || self.veils[i] == 0.0;
+            }
             for (veil, _) in self.veils.iter_mut().zip(&self.lifts).filter(|(_, lifts)| **lifts) {
                 *veil = (*veil - dt / LIFTS_S).max(0.0);
             }
@@ -182,6 +199,27 @@ mod tests {
     }
 
     #[test]
+    fn a_short_jump_hides_nothing_that_was_seen() {
+        let (sights, mut m) = three();
+        round(&mut m, [0.0, 0.0, 50.0]);
+        m.step(DT, ROWS, &sights);
+        m.flies(true);
+        m.step(DT, ROWS, &sights);
+        m.jumped([1, 0]);
+        m.flies(false);
+        m.step(DT, ROWS, &sights);
+        assert_eq!([0, 1, 2].map(|i| m.amount(i)), [0, 0, 255], "what waited goes on waiting");
+        round(&mut m, [0.0, 90.0, 0.0]);
+        m.step(DT, ROWS, &sights);
+        m.flies(true);
+        m.step(DT, ROWS, &sights);
+        assert_eq!([1, 2].map(|i| m.amount(i)), [0, 0]);
+        m.jumped([5, 0]);
+        m.step(DT, ROWS, &sights);
+        assert_eq!([1, 2].map(|i| m.amount(i)), [255, 255], "far off all is new");
+    }
+
+    #[test]
     fn whatever_is_behind_mist_comes_after_it() {
         let (mut sights, mut m) = three();
         sights[2] = sight(-0.7, 0.0, 900.0);
@@ -209,7 +247,7 @@ mod tests {
             m.step(DT, ROWS, &sights);
         }
         assert_eq!([1, 2].map(|i| m.amount(i)), [0, 0]);
-        m.forget([4, 4]);
+        m.jumped([4, 4]);
         m.step(DT, ROWS, &sights);
         assert_eq!([0, 1, 2].map(|i| m.amount(i)), [0, 255, 255]);
         let mut off = Mist::new(0.0, vec![], 3);

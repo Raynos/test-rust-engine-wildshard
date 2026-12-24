@@ -1281,7 +1281,7 @@ impl Brain {
             self.snap_until = i.now + SNAP_S;
             self.settling = true;
             self.skyline.forget();
-            self.mist.forget(self.cam.cell);
+            self.mist.jumped(i.cam.cell);
             self.start_coarse();
         }
         self.snap = i.now < self.snap_until;

@@ -304,7 +304,7 @@ impl Brain {
     /// the picture's height: see `mist.rs`. 0: none does. `errors`: by kind, how many metres its far shape is off.
     pub fn mist_over(&mut self, share: f32, errors: Vec<f32>) {
         self.mist = crate::mist::Mist::new(share, errors, self.places.len());
-        self.mist.start = self.cam.cell;
+        (self.mist.start, self.mist.here) = (self.cam.cell, self.cam.cell);
     }
 
     /// From the moment the player flies, mist only lifts.
@@ -345,6 +345,7 @@ impl Brain {
             let sights: Vec<_> = (0..self.places.len() as u32).map(|c| self.sight(c)).collect();
             self.mist.step(self.dt, self.rows[0], &sights);
         }
+        self.mist.here = self.cam.cell;
     }
 
     /// Tells the mist by how many pixels the outlines of something drawn are wrong, where the sky is behind them.
