@@ -205,6 +205,7 @@ fn main() {
                             way: left.normalize(),
                             run,
                             jump: false,
+                            ..Default::default()
                         },
                         DT,
                     );
@@ -267,6 +268,7 @@ fn main() {
                                 way,
                                 run,
                                 jump: false,
+                                ..Default::default()
                             },
                             DT,
                         );

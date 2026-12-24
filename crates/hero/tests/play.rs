@@ -394,6 +394,7 @@ fn riding(yaw: f32, bank: f32, speed: f32, on_ground: bool) -> Motion {
         velocity: Vec3::new(yaw.sin(), 0.0, yaw.cos()) * speed * 40.0,
         on_ground,
         ride: Some(ride),
+        ..Default::default()
     }
 }
 
@@ -534,4 +535,82 @@ fn film() {
         }
     }
     std::fs::write(to, film).unwrap();
+}
+
+/// A second jump, a glide out of it, and the ground.
+fn glides(i: usize) -> Motion {
+    let t = i as f32 * DT;
+    let (up, glides) = match t {
+        _ if t < 0.25 => (7.6 - 22.0 * t, false),
+        _ if t < 0.6 => (7.6 - 22.0 * (t - 0.25), false),
+        _ => (-2.0, true),
+    };
+    Motion {
+        velocity: Vec3::new(0.0, up, 10.0),
+        on_ground: t > 2.0,
+        again: (0.25..2.0).contains(&t),
+        glides: glides && t <= 2.0,
+        ..Default::default()
+    }
+}
+
+#[test]
+fn who_has_no_glide_falls_and_jumps_the_same_way_twice() {
+    let hero = post();
+    let (mut p, mut plain) = (Player::new(&hero, 0.0), Player::new(&hero, 0.0));
+    for i in 0..360 {
+        let m = glides(i);
+        p.go(&hero, m, DT);
+        plain.go(
+            &hero,
+            Motion {
+                again: false,
+                glides: false,
+                ..m
+            },
+            DT,
+        );
+        assert!(turned(&hero, p.pose(), plain.pose()) < 2e-3);
+    }
+}
+
+/// The castaway isn't in the repository either. `wshard hero castaway` makes them.
+#[test]
+fn the_castaway_turns_over_and_spreads_out() {
+    let at = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../out/heroes/castaway.wshero"
+    );
+    let Ok(file) = std::fs::read(at) else {
+        println!("no castaway here, so they aren't tried");
+        return;
+    };
+    let hero = Hero::read(&file).unwrap();
+    let clip = |name: &str, at: f32| Pose::at(&hero, hero.clip(name).unwrap(), at);
+    let mut p = Player::new(&hero, 0.0);
+    let (mut before, mut most) = (*p.pose(), 0.0f32);
+    for i in 0..360 {
+        p.go(&hero, glides(i), DT);
+        // The first picture comes from the resting body.
+        if i > 0 {
+            most = most.max(turned(&hero, &before, p.pose()));
+        }
+        before = *p.pose();
+        let hips = hero.joint(Joint::Hips).unwrap();
+        let up = p.pose().places(&hero)[hips].transform_vector3(Vec3::Y).y;
+        let t = i as f32 * DT;
+        if (0.42..0.44).contains(&t) {
+            assert!(up < 0.0, "head down in the middle of the second jump: {up}");
+        }
+        if (1.0..2.0).contains(&t) {
+            let near = (0..60).map(|s| turned(&hero, p.pose(), &clip("glide", s as f32)));
+            let near = near.fold(f32::MAX, f32::min);
+            assert!(near < 0.1, "it glides at {t}: {near}");
+        }
+    }
+    println!(
+        "the most that a bone turns in a frame: {:.1} degrees",
+        most.to_degrees()
+    );
+    assert!(most < 0.8);
 }

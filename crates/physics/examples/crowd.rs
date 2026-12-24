@@ -52,7 +52,7 @@ fn wish(w: usize, k: usize) -> Wish {
     r.next();
     let (turn, what) = (r.next() * std::f32::consts::TAU, r.next());
     let way = if what < 0.15 { Vec3::ZERO } else { Vec3::new(turn.cos(), 0.0, turn.sin()) };
-    Wish { way, run: what > 0.6, jump: what > 0.8 && (k + w % 60) % 60 == 20 }
+    Wish { way, run: what > 0.6, jump: what > 0.8 && (k + w % 60) % 60 == 20, ..Default::default() }
 }
 
 fn times(name: &str, mut ms: Vec<f64>, places: &[Vec3], cpu: f64) {

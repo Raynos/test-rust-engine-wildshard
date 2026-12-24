@@ -42,6 +42,7 @@ impl Scene {
                 way,
                 run,
                 jump: false,
+                ..Default::default()
             },
             DT,
         );

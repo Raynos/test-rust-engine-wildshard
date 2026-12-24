@@ -150,6 +150,7 @@ impl Game {
                 way: velocity.clamp_length_max(1.0),
                 run: false,
                 jump,
+                ..Default::default()
             };
             self.at = self.feet.walk(self.at, wish, 0.0, None, self.dt);
         } else {

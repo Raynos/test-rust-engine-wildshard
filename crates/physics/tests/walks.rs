@@ -544,3 +544,149 @@ fn asks_for_nine_different_zones_at_once() {
     }
     assert_eq!(seen.len(), 9);
 }
+
+/// Jumps, jumps again at the top and holds it for `secs`, looking along `look`.
+fn glides(t: &Touch, mut w: Walker, wish: Wish, secs: f32) -> Walker {
+    let press = Wish {
+        jump: true,
+        holds: true,
+        ..wish
+    };
+    go(t, &mut w, press, DT);
+    go(
+        t,
+        &mut w,
+        Wish {
+            holds: false,
+            ..wish
+        },
+        0.3,
+    );
+    assert!(!w.glides(), "a first jump isn't a glide");
+    go(t, &mut w, press, secs);
+    w
+}
+
+#[test]
+fn a_jump_held_in_the_air_glides_where_the_eyes_look() {
+    let t = land(&floor(0.0), false);
+    let wish = Wish {
+        look: Vec3::X,
+        ..Default::default()
+    };
+    let high = Vec3::new(-15.0, 100.0, 0.0);
+    let mut w = glides(&t, on(high), wish, 6.0);
+    let v = w.velocity();
+    assert!(
+        w.glides() && near(v, Vec3::new(10.0, -2.0, 0.0), 0.1),
+        "{v}"
+    );
+    // The way it goes follows the eyes, but not at once.
+    let round = Wish {
+        look: Vec3::Z,
+        holds: true,
+        ..Default::default()
+    };
+    go(&t, &mut w, round, 0.2);
+    assert!(w.velocity().x > 5.0);
+    go(&t, &mut w, round, 2.0);
+    let v = w.velocity();
+    assert!(near(v, Vec3::new(0.0, -2.0, 10.0), 0.1), "{v}");
+    // Down at the ground it is faster, and sinks faster.
+    let down = Wish {
+        look: Vec3::new(0.0, -0.9, 0.436),
+        ..round
+    };
+    go(&t, &mut w, down, 4.0);
+    let v = w.velocity();
+    assert!(v.z > 15.0 && (-6.1..-5.9).contains(&v.y), "{v}");
+    // Let go, it falls.
+    go(&t, &mut w, Wish::default(), 0.5);
+    assert!(!w.glides() && w.velocity().y < -12.0);
+    // Held again without a press it goes on falling; with one it glides at once, though no jump is left.
+    go(&t, &mut w, round, 0.1);
+    assert!(!w.glides());
+    go(
+        &t,
+        &mut w,
+        Wish {
+            jump: true,
+            ..round
+        },
+        0.05,
+    );
+    assert!(
+        w.glides() && w.velocity().y < -5.0,
+        "a fall is caught softly"
+    );
+}
+
+#[test]
+fn a_glide_ends_on_the_ground_and_needs_a_new_press() {
+    let t = land(&floor(0.0), false);
+    let wish = Wish {
+        look: Vec3::X,
+        ..Default::default()
+    };
+    let mut w = on(Vec3::new(-15.0, 0.1, 0.0));
+    go(&t, &mut w, Wish::default(), 0.2);
+    let mut w = glides(&t, w, wish, 0.6);
+    let top = w.feet().y;
+    assert!(w.glides() && top > 1.5, "{top}");
+    let still = Wish {
+        holds: true,
+        ..wish
+    };
+    go(&t, &mut w, still, 1.6);
+    assert!(!w.glides() && w.stands_on().is_some(), "{}", w.feet());
+    go(
+        &t,
+        &mut w,
+        Wish {
+            jump: true,
+            ..still
+        },
+        0.5,
+    );
+    assert!(!w.glides(), "held from the ground on it is only a jump");
+}
+
+#[test]
+fn a_short_second_press_is_only_a_jump() {
+    let t = land(&floor(0.0), false);
+    let mut w = on(Vec3::Y * 0.1);
+    go(&t, &mut w, Wish::default(), 0.2);
+    for _ in 0..2 {
+        go(
+            &t,
+            &mut w,
+            Wish {
+                jump: true,
+                holds: true,
+                ..Default::default()
+            },
+            0.1,
+        );
+        go(&t, &mut w, Wish::default(), 0.15);
+    }
+    assert!(w.jumped_again() && !w.glides());
+    go(&t, &mut w, Wish::default(), 2.0);
+    assert!(!w.jumped_again() && w.stands_on().is_some());
+}
+
+#[test]
+fn a_glide_meets_a_wall_and_sinks_along_it() {
+    let mut shapes = floor(0.0);
+    shapes.extend(block(Vec3::new(5.0, 0.0, -9.0), Vec3::new(7.0, 60.0, 9.0)));
+    let t = land(&shapes, false);
+    let wish = Wish {
+        look: Vec3::X,
+        ..Default::default()
+    };
+    let w = glides(&t, on(Vec3::new(-5.0, 30.0, 0.0)), wish, 6.0);
+    let at = w.feet();
+    assert!(
+        w.glides() && at.x < 4.8 && (15.0..25.0).contains(&at.y),
+        "{at}"
+    );
+}

@@ -188,6 +188,7 @@ fn main() {
                 way: Vec3::new(heading.sin(), 0.0, heading.cos()) * push,
                 run: false,
                 jump: rng.next() < 0.002,
+                ..Default::default()
             };
             let before = r;
             let clock = std::time::Instant::now();
@@ -248,6 +249,7 @@ fn main() {
                             way: Vec3::new(a.sin(), 0.0, a.cos()),
                             run: false,
                             jump: k % 2 == 1 && s % 60 == 10,
+                            ..Default::default()
                         };
                         other.go(&touch, &near, wish, water, DT + 1e-6);
                         other.feet().with_y(0.0).distance(r.feet().with_y(0.0)) > 1.5

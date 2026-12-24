@@ -138,8 +138,8 @@
     let timer = 0;
     return [() => { speed(by); timer = setInterval(speed, AGAIN_MS, by); }, () => clearInterval(timer)];
   };
-  // On foot nobody goes up without a jump, and in the air nobody jumps.
-  button("UP", "Up, or jump", { right: 14, bottom: 138 }, () => { tap("Space"); key("KeyE", true); }, () => key("KeyE", false));
+  // On foot nobody goes up without a jump, and in the air nobody jumps. Held on foot in the air, it is a glide.
+  button("UP", "Up, or jump", { right: 14, bottom: 138 }, () => { key("Space", true); key("KeyE", true); }, () => { key("Space", false); key("KeyE", false); });
   button("DOWN", "Down", { right: 14, bottom: 78 }, ...hold("KeyQ"));
   button("+", "Faster", { right: 82, bottom: 138 }, ...steps(1));
   button("−", "Slower", { right: 82, bottom: 78 }, ...steps(-1));

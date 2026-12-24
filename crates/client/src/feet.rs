@@ -213,6 +213,13 @@ impl Feet {
             self.rescued + walks.rescued + rides.rescued,
         ]
     }
+    pub fn glides(&self) -> bool {
+        self.rider.is_none() && self.walker.is_some_and(|w| w.glides())
+    }
+    /// In the air by a second jump.
+    pub fn jumped_again(&self) -> bool {
+        self.rider.is_none() && self.walker.is_some_and(|w| w.jumped_again())
+    }
     pub fn stands(&self) -> bool {
         match &self.rider {
             Some(r) => r.rides(),

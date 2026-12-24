@@ -74,6 +74,7 @@ fn around(
                     way: if going { way } else { Vec3::ZERO },
                     run: false,
                     jump: false,
+                    ..Default::default()
                 };
                 fetch(touch, w.feet(), w.velocity(), false);
                 w.go(touch, near, wish, DT);
@@ -332,7 +333,7 @@ fn main() {
             let before = w.feet();
             let way = Vec3::new(turn.cos(), 0.0, turn.sin());
             let start = std::time::Instant::now();
-            w.go(&touch, &near, Wish { way, run, jump }, DT);
+            w.go(&touch, &near, Wish { way, run, jump, ..Default::default() }, DT);
             let ms = start.elapsed().as_secs_f64() * 1e3;
             spent += ms;
             times.push(ms as f32);
@@ -379,6 +380,7 @@ fn main() {
                                     way,
                                     run: false,
                                     jump,
+                                    ..Default::default()
                                 },
                                 DT,
                             );
