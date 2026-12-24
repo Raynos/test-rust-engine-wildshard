@@ -29,8 +29,12 @@ pub enum Step {
     Go(Box<[f64; 8]>),
     /// `shot:/some/where.png`
     Shot(PathBuf),
+    /// `hero`: the next one
+    Hero,
     /// `still`: from now on wind, water and light stand still
     Still,
+    /// `size:0.85`: from now on the world is drawn that large each way, and not as large as the card can
+    Size(f64),
     /// `say`: a line of numbers
     Say,
 }
@@ -56,7 +60,9 @@ fn step(s: &str) -> Option<Step> {
             Step::Go(Box::new(all.try_into().ok()?))
         }
         "shot" => Step::Shot(with.into()),
+        "hero" => Step::Hero,
         "still" => Step::Still,
+        "size" => Step::Size(with.parse().ok()?),
         "say" => Step::Say,
         _ => return None,
     })
@@ -72,6 +78,8 @@ pub struct Player {
     since: Instant,
     began: Instant,
     asked: u32,
+    is_still: bool,
+    size: Option<f64>,
     frames: (f64, Instant),
 }
 enum Waits {
@@ -110,6 +118,8 @@ impl Player {
             since: now,
             began: now,
             asked: 0,
+            is_still: false,
+            size: None,
             frames: (0.0, now),
         }
     }
@@ -170,14 +180,24 @@ impl Player {
                     self.waits = Waits::Request;
                 }
                 Step::Still => {
-                    self.asked += 1;
-                    engine.hold_still(self.asked);
-                    self.waits = Waits::Request;
+                    self.is_still = true;
+                    self.test(engine);
+                }
+                Step::Size(size) => {
+                    self.size = Some(size);
+                    self.test(engine);
                 }
                 Step::Shot(to) => self.waits = Waits::Shot(to, canvas.shoot()),
+                Step::Hero => println!("on foot now: {}", engine.next_hero()),
                 Step::Say => self.say(engine),
             }
         }
+    }
+
+    fn test(&mut self, engine: &Engine) {
+        self.asked += 1;
+        engine.test(self.asked, self.is_still, self.size);
+        self.waits = Waits::Request;
     }
 
     fn say(&mut self, engine: &Engine) {
@@ -187,6 +207,8 @@ impl Player {
         let rate = new / (now - self.frames.1).as_secs_f64();
         let rows = engine.frames((new as usize).min(frame::ROWS / 2));
         let (cpu, card) = (spread(&rows, frame::CPU), spread(&rows, frame::GPU));
+        let parts = [frame::CULL, frame::MAIN, frame::BLOOM, frame::TONE];
+        let parts = parts.map(|p| spread(&rows, p)).join(", ");
         // They are known once the card has drawn the frame.
         let counted = rows.iter().rev().map(|r| r[frame::TRIANGLES]);
         let millions = counted.into_iter().find(|t| *t > 0.0).unwrap_or(0.0) / 1e6;
@@ -205,11 +227,11 @@ impl Player {
         self.frames = (frames, now);
         println!(
             "{:.1} s: state {}, {frames} frames, {rate:.0} a second, {gaps} ms apart, {}x{}, at {:.1} {:.1} {:.1}, \
-             {:.1} above the ground, speed {:.1}, way {}, processor {cpu} ms, card {card} ms, done \
+             {:.1} above the ground, speed {:.1}, way {}, processor {cpu} ms, card {card} ms (cull, main, bloom, tone: {parts}), done \
              after {done} ms, \
              {millions:.2} M triangles, \
              {} shaders ready, {} failed, {} errors, {} losses, \
-             body {}, could fly at {:.0} ms, {:.1} MB loaded",
+             body {}, could fly at {:.0} ms, {} others, in {}, waits for {}, {:.1} MB loaded",
             self.began.elapsed().as_secs_f64(),
             n(Now::State),
             n(Now::Width),
@@ -226,6 +248,9 @@ impl Player {
             n(Now::DeviceLosses),
             engine.hero(),
             n(Now::FliesAt),
+            n(Now::Others),
+            engine.place().map_or(String::new(), |p| p.kind),
+            engine.hint().unwrap_or("nothing"),
             stand::fetched() as f64 / 1e6,
         );
     }
