@@ -98,6 +98,7 @@ Who: **zones** (sources and picture blocks), **cook** (cook and file form), **gr
 | 21 | Border without holes, lighter | Brasscap | zones | 809a796 to f7fd40b |
 | 22 | Off the course lift at the top | Cratefall | zones | 791ea465 |
 | 23 | Trees no longer pure black | Glowfen | zones | 091917f8 |
+| 24 | Pale things as dull as the room's | Brasscap | zones | 220d1fa7 |
 
 ## Proof, and what it costs
 
@@ -144,6 +145,7 @@ and not measured.
 | 21 | Border check; 30 pairs of pictures | **yes** | in the files |
 | 22 | Off the lift at the top; 600 walks; one pair | **yes**, pair due | 0 |
 | 23 | Pairs with the glow on; at most 0.5 MB more | on the file | open |
+| 24 | Nearer to the room in 4 views; 3 other things | **yes** | 0 est. |
 
 11 blocks everything else: the writer rightly refuses Driftwood's file as it is, and all
 ten zones have to pass that check. 12 is in tonight's files already.
@@ -602,8 +604,8 @@ commits, none of them online yet: 809a7969, 199a15d2 and f7fd40bf.
 
 **A change that people can see, and wanted.** The beam with the sign "LIFT" hung 1.5 m
 over the platform at its upper stop, right across it. A walker is 1.8 m tall, so whoever
-waited until the lift stood couldn't get from one half to the other. Found in the play test of
-38, and let in after the freeze by the lead's word.
+waited until the lift stood couldn't get from one half to the other. Found in the play
+test of 38, and let in after the freeze by the lead's word.
 
 - **Cure:** posts, guide strips, beam and sign reach 0.5 m higher. 2.0 m are free now.
 - **Proof,** on what the cook makes solid of the old and the new pack, with nothing else
@@ -648,6 +650,36 @@ be seen from its neighbours, and before a bright sky the trees stood there pure 
   12, 40 and 150 m and from a neighbour. If not, 091917f8 is taken back alone.
 - **The crowns' corners stay.** The original has them.
 
+## 24. Brasscap: pale things that shone
+
+**A change that people can see, and wanted.** The crosses of the graveyard shone in the
+sun, and small stones in the shade looked orange.
+
+- **Why:** the room first tones pale paint down and then applies each copy's own
+  brightness. Ours did it the other way round. A dull copy was then no longer pale enough
+  to be toned down, and came out too bright.
+- **Cure:** the paint is toned down when the zone is built. It changes 7 shapes: small
+  stones, crosses, headstone hats, three kinds of skull and bones, tin crates. Plants and
+  what glows stay as they were. All places are the same.
+- **Proof:** the room, the old pack and the new one, drawn from the same places at the
+  same hour. Brightness goes to 255, and only what the cure changes is counted:
+
+| View | Room | Before | Now | Now nearer in |
+| --- | --- | --- | --- | --- |
+| Crosses, 5 m | 189 | 202 | 196 | 89% |
+| Crosses, 16 m | 188 | 200 | 194 | 93% |
+| Crosses, 45 m | 170 | 191 | 184 | 90% |
+| Crosses, from the side | 146 | 176 | 167 | 98% |
+| Small stones in shade | 59 | 78 | 55 | 76% |
+| Wall of skulls | 193 | 200 | 196 | 79% |
+
+  A view of the tin crates didn't change at all. The room's eye (see the known losses)
+  stood at 1.0 for the crosses and the stones, and at 0.97 for the skulls.
+- **What is left:** the crosses are still 6 to 21 brighter than the room's. Their thin
+  shadows are missing in part, since the cook stores sunlight at the corners of the
+  ground. The big rock behind them is lighter on its shaded side. Its cause isn't proven;
+  the room's evening glow, which follows the player there, is the likely one.
+
 ## The ten packs
 
 Built from main on 24 December, about 10:00, with Chrome's check of the shaders, and held
@@ -664,11 +696,30 @@ pictures, movers. Everything that differs:
 | Sky Reach | the wall round the zone; the ponds' floor holds | 3, 4b |
 | Mossgate | water, noise, 11 shaders that read it | 2, 15d, 20 |
 | Pine Hollow | 3 cliffs, crag, tree, coals, river's shader | 5, 18c, 20f |
-| Brasscap | river, hoist's pier, border | 6, 20e, 21 |
+| Brasscap | river, hoist's pier, border, paint of 7 shapes | 6, 20e, 21, 24 |
 
 Signal Dunes is held against the pack of its new file. In Cratefall all 3,318 triangles
 of the lake are the same. The lists beside the packs are those online, but for the
 camera's lines in Brasscap's lifts and new names in three of them, which nothing reads.
+
+## Known losses, for a decision
+
+**The eye that adapts.** Some rooms make the whole picture darker in glare and brighter
+in the dark, as an eye does. Our page doesn't. It is a decision about the look of all
+zones, not a repair.
+
+| Room | Darkest | Brightest | Named in our zone's losses |
+| --- | --- | --- | --- |
+| Brasscap | 0.66 | 1.7 underground | yes |
+| Cratefall | 0.75 | 1.5 | yes |
+| Mossgate | 0.625 | never brighter | no |
+
+These are the limits in the rooms' code. **Measured** in Brasscap's room, in 7 views: 1.0
+at the graveyard and the stones, all five views, so no darker at all. 0.68 before the
+tin crates and at first before the wall of skulls, which is about a third darker; at the
+skulls it was 0.97 in a second run. So it changes with where one came from. None was
+measured in the other two rooms. No such eye was found in the code of Pine Hollow, Sky
+Reach, Nalati, Driftwood, Signal Dunes and the Village. Glowfen wasn't searched.
 
 ## After the recook
 
