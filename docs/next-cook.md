@@ -17,6 +17,9 @@ A yes names its proof with three numbers: what was counted, in how many places, 
 many of the ten zones. "Proven" is about the change itself. The pictures of the
 finished files come on top, for every zone.
 
+**Two times.** Every zone's picture check has one pair at 10 seconds of page time and one at
+10 minutes. Some faults only grow while a page runs (see 20).
+
 ## What, where, who
 
 "branch" is `next`, "blocks" is the coder's own branch and "always" holds older zone
