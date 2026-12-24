@@ -3,17 +3,15 @@
 extern crate touch as physics;
 #[path = "../../physics/tests/made/mod.rs"]
 mod made;
+mod pages;
 
 use format::{ClipKey, Mover};
-use glam::{Quat, Vec3};
+use glam::Vec3;
 use made::{HERE, Tri, block, land};
-use net::{Deck, Hello, Mine, News, Packed, State, Things, VERSION, Yard};
-use server::room::Room;
-use server::wire::{Gone, Wire};
+use net::{Deck, Mine, State, Things};
+use pages::{Page, World};
 use server::yards::Yards;
-use std::collections::VecDeque;
-use std::sync::{Arc, Mutex};
-use touch::{Body, Carries, EYES, Lie, Loose, Pusher, TALL, Told, Touch, Tumble, Walker, Wish};
+use touch::{Carries, EYES, Loose, Touch, Walker};
 
 /// A crate, two on top of each other, and barrels in a row.
 fn island(barrels: usize) -> (Touch, usize) {
@@ -74,231 +72,21 @@ fn lift() -> Carries {
     all
 }
 
-#[derive(Clone, Default)]
-struct End(Arc<Mutex<[VecDeque<Vec<u8>>; 2]>>);
-impl Wire for End {
-    fn hear(&mut self, into: &mut [u8]) -> Result<Option<usize>, Gone> {
-        let said = self.0.lock().unwrap()[0].pop_front();
-        Ok(said.map(|m| {
-            into[..m.len()].copy_from_slice(&m);
-            m.len()
-        }))
+/// Everybody stands at an x and z, and their line takes so many milliseconds each way.
+fn world(takes: &[(f32, f32, f64)]) -> World {
+    let mut w = World::of(Yards::made(island(0).0, HERE[0].zone, 9));
+    for &(x, z, t) in takes {
+        let page = Page::open(&mut w.room, island(0).0, Vec3::new(x, 0.0, z), 0.0, t);
+        w.pages.push(page);
     }
-    fn is_free(&mut self) -> Result<bool, Gone> {
-        Ok(true)
-    }
-    fn send(&mut self, write: &mut dyn FnMut(&mut [u8]) -> usize) -> Result<(), Gone> {
-        let mut b = vec![0; net::News::MOST_BYTES];
-        let len = write(&mut b);
-        b.truncate(len);
-        self.0.lock().unwrap()[1].push_back(b);
-        Ok(())
-    }
-}
-
-const FRAME: f64 = 1000.0 / 120.0;
-
-struct Page {
-    touch: Touch,
-    tumble: Tumble,
-    who: Walker,
-    yard: Option<Yard>,
-    end: End,
-    /// Milliseconds each way, and what is on it: when it comes, and what.
-    takes: f64,
-    lines: [VecDeque<(f64, Vec<u8>)>; 2],
-    bytes: usize,
-    /// `Mine::heard`: without it the server takes the line for a stuck one, and says little.
-    heard: u16,
-    /// The most metres that any thing went in one picture.
-    leapt: f32,
-    last: Vec<(usize, Vec3)>,
-    /// `Mine::begun`, and what carries them.
-    begun: u8,
-    deck: Option<Deck>,
-}
-
-impl Page {
-    fn open(room: &mut Room, at: Vec3, ms: f64, takes: f64) -> Page {
-        let end = End::default();
-        end.0.lock().unwrap()[0].push_back(Hello { version: VERSION }.write().to_vec());
-        room.enter(Box::new(end.clone()), ms as u32);
-        Page {
-            touch: island(0).0,
-            tumble: Tumble::new(),
-            who: Walker::new(at + Vec3::Y * EYES, Vec3::ZERO),
-            yard: None,
-            end,
-            takes,
-            lines: Default::default(),
-            bytes: 0,
-            heard: 0,
-            leapt: 0.0,
-            last: Vec::new(),
-            begun: 0,
-            deck: None,
-        }
-    }
-    fn draw(&mut self, ms: f64, says: bool, way: Vec3) {
-        {
-            let mut end = self.end.0.lock().unwrap();
-            let came: Vec<_> = end[1].drain(..).collect();
-            self.lines[1].extend(came.into_iter().map(|m| (ms + self.takes, m)));
-            while self.lines[0].front().is_some_and(|m| m.0 <= ms) {
-                end[0].extend(self.lines[0].pop_front().map(|m| m.1));
-            }
-        }
-        while self.lines[1].front().is_some_and(|m| m.0 <= ms) {
-            let m = self.lines[1].pop_front().unwrap().1;
-            self.hear_news(&m);
-            if let Some(things) = Things::read(&m) {
-                self.bytes += m.len();
-                if self.yard.is_none() && !things.is_all {
-                    assert!(self.begun > 0);
-                    continue;
-                }
-                self.yard.get_or_insert_default().hear(&things, ms, ms);
-            }
-        }
-        let dt = (FRAME / 1000.0) as f32;
-        self.touch.set_time(ms / 1000.0);
-        self.who.go(
-            &self.touch,
-            &HERE,
-            Wish {
-                way,
-                ..Default::default()
-            },
-            dt,
-        );
-        // What carries them, as `Me::deck` says it.
-        let on = self.who.rides_on().map(|on| on.number() as u16);
-        if let Some(number) = on {
-            let deck = self
-                .touch
-                .deck(HERE[0].zone, number.into())
-                .expect("a deck");
-            let feet = deck.turn.inverse() * (self.who.feet() - deck.pos);
-            self.deck = Some(Deck {
-                number,
-                feet: feet.to_array(),
-                turn: 0.0,
-            });
-        } else if self.deck.is_some_and(|d| d.number == 0) {
-            self.deck = None;
-        }
-        let who = Pusher {
-            on,
-            ..Pusher::new(self.who.feet(), way * 4.0, &Body::capsule(0.3, TALL))
-        };
-        if let Some(yard) = &self.yard {
-            let lies = |l: net::Lies| Lie {
-                on: l.on.map(u16::from),
-                at: l.at.into(),
-                turn: Quat::from_array(l.turn),
-            };
-            let told = yard.seen(ms).map(|s| Told {
-                thing: s.number,
-                late: Some(lies(s.late)),
-                last: Some(lies(s.last)),
-                moves: s.moves,
-            });
-            self.tumble
-                .follow(&mut self.touch, HERE[0].zone, told, yard.yours(), ms, dt);
-        }
-        self.tumble.step(&mut self.touch, &HERE, &[who], None, dt);
-        let now: Vec<_> = self
-            .tumble
-            .all_shown(&self.touch)
-            .map(|s| (s.thing, s.at))
-            .collect();
-        for (thing, at) in &now {
-            if let Some((_, was)) = self.last.iter().find(|l| l.0 == *thing) {
-                self.leapt = self.leapt.max(at.distance(*was));
-            }
-        }
-        self.last = now;
-        if says {
-            let state = State {
-                feet: self.who.feet().to_array(),
-                velocity: (way * 4.0).to_array(),
-                on_ground: true,
-                deck: self.deck,
-                ..State::default()
-            };
-            let goes = (self.tumble.counts()[0] > 0).then_some([who.going.x, who.going.z]);
-            let mine = Mine {
-                watches: false,
-                heard: self.heard,
-                time: ms as u32,
-                state,
-                goes,
-                begun: self.begun,
-            };
-            let mut b = [0; Mine::MOST_BYTES];
-            let len = mine.write(&mut b);
-            assert!(len <= Mine::MOST_BYTES && Packed::MOST > 0);
-            self.lines[0].push_back((ms + self.takes, b[..len].to_vec()));
-        }
-    }
-    fn hear_news(&mut self, m: &[u8]) {
-        if let Some(news) = News::read(m) {
-            self.heard = news.time as u16;
-        }
-    }
-    /// Where a thing lies: its place, or nothing if it stands at home.
-    fn at(&self, thing: usize) -> Option<Vec3> {
-        self.last.iter().find(|l| l.0 == thing).map(|l| l.1)
-    }
-}
-
-struct World {
-    room: Room,
-    pages: Vec<Page>,
-    frame: u32,
-    ticked: u32,
-}
-impl World {
-    fn new(takes: &[(f32, f32, f64)]) -> World {
-        let mut room = Room::new();
-        room.yards = Some(Yards::made(island(0).0, HERE[0].zone, 9));
-        let pages = takes
-            .iter()
-            .map(|&(x, z, t)| Page::open(&mut room, Vec3::new(x, 0.0, z), 0.0, t));
-        let pages = pages.collect();
-        World {
-            room,
-            pages,
-            frame: 0,
-            ticked: 0,
-        }
-    }
-    fn ms(&self) -> f64 {
-        f64::from(self.frame) * FRAME
-    }
-    fn go(&mut self, secs: f32, ways: &[Vec3], mut each: impl FnMut(f64, &World)) {
-        for _ in 0..(secs * 120.0) as u32 {
-            self.frame += 1;
-            let ms = self.ms();
-            while f64::from(self.ticked) * 50.0 <= ms {
-                self.room.go(self.ticked * 50 + 1);
-                self.ticked += 1;
-            }
-            for (i, p) in self.pages.iter_mut().enumerate() {
-                // Each at another moment of the tick.
-                let says = (self.frame + i as u32 * 2) % 6 == 3;
-                p.draw(ms, says, ways.get(i).copied().unwrap_or(Vec3::ZERO));
-            }
-            each(ms, self);
-        }
-    }
+    w
 }
 
 const HOME: Vec3 = Vec3::new(-3.0, 0.0, 0.0);
 
 #[test]
 fn who_pushes_sees_it_at_once_and_all_find_it_at_the_same_place() {
-    let mut w = World::new(&[(-1.2, 0.0, 40.0), (-6.0, 6.0, 5.0)]);
+    let mut w = world(&[(-1.2, 0.0, 40.0), (-6.0, 6.0, 5.0)]);
     w.go(1.0, &[], |_, _| {});
     let gone = |p: &Page| p.at(0).map_or(0.0, |at| at.distance(HOME));
     let (mut touched, mut first, mut apart) = (None, [None; 2], 0.0f32);
@@ -334,7 +122,7 @@ fn who_pushes_sees_it_at_once_and_all_find_it_at_the_same_place() {
     let (steps, bytes) = (w.room.yards.as_ref().unwrap().stats, w.pages[1].bytes);
     w.pages[0].who = Walker::new(Vec3::new(20.0, EYES, 20.0), Vec3::ZERO);
     let ms = w.ms();
-    let late = Page::open(&mut w.room, Vec3::new(8.0, 0.0, 8.0), ms, 20.0);
+    let late = Page::open(&mut w.room, island(0).0, Vec3::new(8.0, 0.0, 8.0), ms, 20.0);
     w.pages.push(late);
     w.go(2.0, &[], |_, _| {});
     let c = w.pages[2].at(0).expect("the crate");
@@ -349,7 +137,7 @@ fn who_pushes_sees_it_at_once_and_all_find_it_at_the_same_place() {
 
 #[test]
 fn from_a_moving_deck_one_pushes_for_everybody() {
-    let mut w = World::new(&[(-1.2, 0.0, 40.0), (-6.0, 6.0, 5.0)]);
+    let mut w = world(&[(-1.2, 0.0, 40.0), (-6.0, 6.0, 5.0)]);
     w.pages[0].deck = Some(Deck {
         number: 4,
         feet: [1.0, 0.0, 2.0],
@@ -364,7 +152,7 @@ fn from_a_moving_deck_one_pushes_for_everybody() {
 
 #[test]
 fn a_crate_on_a_lift_goes_up_for_everybody() {
-    let mut w = World::new(&[(-1.2, 0.0, 40.0), (-9.0, 6.0, 5.0)]);
+    let mut w = world(&[(-1.2, 0.0, 40.0), (-9.0, 6.0, 5.0)]);
     let lift = |w: &World, i: usize| {
         w.pages[i]
             .touch
@@ -415,7 +203,7 @@ fn a_crate_on_a_lift_goes_up_for_everybody() {
     );
     // Who comes later finds it up there, though nothing has moved on the deck.
     let ms = w.ms();
-    let late = Page::open(&mut w.room, Vec3::new(8.0, 0.0, 8.0), ms, 20.0);
+    let late = Page::open(&mut w.room, island(0).0, Vec3::new(8.0, 0.0, 8.0), ms, 20.0);
     w.pages.push(late);
     w.go(1.0, &[], |_, _| {});
     let c = w.pages[2].at(0).expect("the crate") - lift(&w, 2);
@@ -424,7 +212,7 @@ fn a_crate_on_a_lift_goes_up_for_everybody() {
 
 #[test]
 fn a_page_that_slept_finds_the_crates_where_they_lie_and_follows_them_again() {
-    let mut w = World::new(&[(-1.2, 0.0, 40.0), (-6.0, 6.0, 5.0)]);
+    let mut w = world(&[(-1.2, 0.0, 40.0), (-6.0, 6.0, 5.0)]);
     w.go(1.0, &[], |_, _| {});
     w.go(1.0, &[Vec3::NEG_X], |_, _| {});
     // In the middle of a push it forgets everything, as `People::begin` does.
@@ -437,7 +225,7 @@ fn a_page_that_slept_finds_the_crates_where_they_lie_and_follows_them_again() {
 
 #[test]
 fn two_who_push_the_same_crate_agree_in_the_end() {
-    let mut w = World::new(&[(-1.2, 0.0, 40.0), (-4.8, 0.15, 60.0)]);
+    let mut w = world(&[(-1.2, 0.0, 40.0), (-4.8, 0.15, 60.0)]);
     w.go(1.0, &[], |_, _| {});
     w.go(3.0, &[Vec3::NEG_X, Vec3::X], |_, _| {});
     w.go(4.0, &[], |_, _| {});
@@ -460,7 +248,7 @@ fn two_who_push_the_same_crate_agree_in_the_end() {
 
 #[test]
 fn it_goes_home_once_nobody_was_near_for_five_minutes() {
-    let mut w = World::new(&[(-1.2, 0.0, 10.0)]);
+    let mut w = world(&[(-1.2, 0.0, 10.0)]);
     w.go(1.0, &[], |_, _| {});
     w.go(2.0, &[Vec3::NEG_X], |_, _| {});
     w.go(2.0, &[], |_, _| {});

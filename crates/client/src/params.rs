@@ -295,7 +295,7 @@ impl Params {
             "change" => self.change = between(value, 0.0, 60.0)?,
             "crowd" => self.crowd = between(value, 0, crate::others::MOST)?,
             "riders" => self.riders = between(value, 0, crate::others::MOST)?,
-            "names" => self.names = between(value, 0, 1)? == 1,
+            "names" => self.names = on()?,
             "aa" => self.aa = value.parse().ok().filter(|n| matches!(n, 1 | 4))?,
             "plants" => self.plants = between(value, 0.0, 4.0)?,
             "detail" => self.detail = between(value, 0.25, 2.0)?,
