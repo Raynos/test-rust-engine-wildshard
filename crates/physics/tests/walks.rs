@@ -377,6 +377,28 @@ fn waits_for_the_ground_and_comes_back_from_below() {
 }
 
 #[test]
+fn whoever_falls_from_the_same_place_again_and_again_is_put_back_further() {
+    let t = land(
+        &block(Vec3::new(-5., -2., -5.), Vec3::new(5., 0., 5.)),
+        false,
+    );
+    let mut w = on(Vec3::ZERO);
+    let (mut falls, mut homes) = (0, vec![]);
+    for _ in 0..900 {
+        go(&t, &mut w, walk(Vec3::X), DT);
+        if w.counts.rescued > falls {
+            falls = w.counts.rescued;
+            homes.push(w.feet().x);
+        }
+    }
+    assert!(
+        homes.len() > 3 && homes[0] > 4.0 && homes[1] > 4.0,
+        "{homes:?}"
+    );
+    assert!(homes[2] < homes[1] - 1.0, "{homes:?}");
+}
+
+#[test]
 fn whoever_falls_through_rock_from_behind_does_not_hang_under_it() {
     // Inside the rock, as where it is open from above. Its underside stops nobody who comes from there.
     let rock = block(Vec3::new(-6., 5., -6.), Vec3::new(6., 80., 6.));
