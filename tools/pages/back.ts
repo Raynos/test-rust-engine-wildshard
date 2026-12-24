@@ -10,6 +10,9 @@
 //   one: none of those may be used;
 // - the drawing worker's code stops coming in the middle, and the page is loaded again: nobody may wait for the
 //   first answer then;
+// - the server refuses everything (status 429) for seven seconds, as GitHub Pages does after too many requests: from
+//   the second answer of a first visit on, and when the page is loaded again. The first time the page comes by itself
+//   afterwards, and the second time at once, from what is kept here;
 // - somebody was on the page that is online now, with its service worker, and comes back to the new one;
 // - the same, but the old page stays open in its tab, the new one comes in another tab, and then the old tab is
 //   loaded again;
@@ -45,13 +48,17 @@ const STAND_IN: Record<string, string> = { 'client.js': ENGINE, 'worker.js': 'po
 const BROWSERS = [['chrome', 'chromium', { channel: 'chrome', args: ['--mute-audio', '--use-mock-keychain', '--password-store=basic', '--disable-gpu'] }], ['safari', 'webkit', {}], ['firefox', 'firefox', {}]] as const;
 
 /** The new site with other engine code, as after the next release. */
-const NEXT = 'next', LOST = 'loaded again after a file stopped coming', SOON = 'a release while the old files are still in the cache', LEFT = 'beside a tab left open on the page that is online now';
+const NEXT = 'next', LOST = 'loaded again after a file stopped coming', SOON = 'a release while the old files are still in the cache', LEFT = 'beside a tab left open on the page that is online now', BUSY = 'while the server refuses';
 let bad = 0;
-for (const [name, engine, how] of BROWSERS) for (const [what, sites] of [['loaded again', [now, now, now]], [SOON, [now, NEXT, NEXT]], [LOST, [now, now]], ...(was ? [['from the page that is online now', [was, now, now]], [LEFT, [was, now, now]], ['back to the page that is online now', [now, was, was]]] : [])] as [string, string[]][]) {
-  let site = sites[0]!, release = 1, lost = what === LOST;
+for (const [name, engine, how] of BROWSERS) for (const [what, sites] of [['loaded again', [now, now, now]], [SOON, [now, NEXT, NEXT]], [LOST, [now, now]], [BUSY, [now, now]], ...(was ? [['from the page that is online now', [was, now, now]], [LEFT, [was, now, now]], ['back to the page that is online now', [now, was, was]]] : [])] as [string, string[]][]) {
+  let site = sites[0]!, release = 1, lost = what === LOST, busy = 0;
+  /** The server's own words, on the page. */
+  let words = '';
   const own: string[] = [];
   const server = createServer((ask, answer) => {
     const file = decodeURIComponent(new URL(ask.url!, 'http://x').pathname).slice(1) || 'index.html', path = file.startsWith('data/') ? join(site, '..', file) : join(site, file);
+    if (what === BUSY && file !== 'index.html') busy ||= Date.now() + 7000;
+    if (Date.now() < busy) return void answer.writeHead(429, { 'retry-after': '0', 'content-type': 'text/html' }).end('Rate limit exceeded');
     if (!existsSync(path) || statSync(path).isDirectory()) return void answer.writeHead(404).end('no such file');
     const s = statSync(path), tag = `W/"${s.mtimeMs.toString(16)}-${s.size.toString(16)}"`;
     if (file === WORLD || /\.(js|css|wasm|webp)$/.test(file) && file !== 'isolate.js') own.push(file);
@@ -90,7 +97,8 @@ for (const [name, engine, how] of BROWSERS) for (const [what, sites] of [['loade
       [site, release] = one === NEXT ? [now, 2] : [one, 1];
       loads = 0;
       own.length = 0;
-      const began = Date.now();
+      const began = Date.now(), patience = what === BUSY && !i ? 40_000 : what === BUSY ? 5000 : 12_000;
+      if (what === BUSY && i) busy = began + 7000;
       if (what === LEFT && i) p = i === 1 ? await tab() : tabs[0];
       // Somebody who comes back, and not one who loads again: only then the browser would take the old page.
       if (what === SOON && i === 1) { p = await tab(); await tabs[0].close(); }
@@ -98,13 +106,15 @@ for (const [name, engine, how] of BROWSERS) for (const [what, sites] of [['loade
       if (what === LOST && !i) { await sleep(6000); lost = false; continue; }
       let there: any = null;
       const fine = () => there?.isolated && there.said === 'runs' && there.zones === 10 && there.release === release && there.world === release;
-      while (!fine() && Date.now() - began < 12_000) {
+      while (!fine() && Date.now() - began < patience) {
         await sleep(300);
+        if (what === BUSY) words ||= /Rate limit[^<]*/.exec(await p.content().catch(() => ''))?.[0] ?? '';
         there = await p.evaluate(`({ isolated: crossOriginIsolated, said: window.said ?? 'no engine', release: window.release, world: window.world, zones: document.querySelectorAll('#menu .card').length })`).catch(() => null);
       }
-      const visit = ['first visit', 'second visit', 'third visit'][i], most = i ? 1 : 2;
+      const visit = ['first visit', 'second visit', 'third visit'][i], most = i ? 1 : what === BUSY ? 9 : 2;
       if (!fine()) wrong.push(`${visit}: ${there ? `shared memory ${there.isolated ? 'yes' : 'no'}, ${there.zones} of 10 zones in the menu, worker ${there.said}, code of release ${there.release} and world of release ${there.world} on the page of ${release}` : 'the page gives no answer'}`);
       await sleep(1500);                         // a page that loads itself once more, and the cache runs out
+      if (words) wrong.push(`${visit}: the server's own words stand there: ${words}`);
       if (loads > most) wrong.push(`${visit}: ${loads} loads`);
       if (what === 'loaded again' && i && own.length) wrong.push(`${visit}: asks again for ${[...new Set(own)].join(', ')}`);
     }

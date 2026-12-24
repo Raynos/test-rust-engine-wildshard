@@ -26,13 +26,20 @@
     set: () => { try { sessionStorage.setItem(tried, "1"); } catch { window.name = tried; } },
     clear: () => { try { sessionStorage.removeItem(tried); } catch { if (window.name === tried) window.name = ""; } },
   };
-  /** Puts the real page here without another load. If there is no shared memory, its loading screen says so. */
-  const here = async (why) => {
-    mark.clear();
-    const html = await (await fetch("page.html")).text();
+  /** What stands here while the server refuses to send more: `wait.html`. */
+  const WAIT = "";
+  const show = (html) => {
     document.open();
     document.write(html);
     document.close();
+  };
+  const refused = (answer) => answer && [429, 503].includes(answer.status);
+  /** Puts the real page here without another load. If there is no shared memory, its loading screen says so. */
+  const here = async (why) => {
+    mark.clear();
+    const page = await fetch("page.html");
+    if (refused(page)) return show(WAIT);
+    show(await page.text());
     if (!why) return;
     const say = setInterval(() => {
       if (!window.loadingScreen?.fail) return;
@@ -55,7 +62,11 @@
     };
     worker.addEventListener("statechange", look);
     look();
-  }).catch((e) => here(String(e?.message ?? e)));
+  }).catch(async (e) => {
+    // The browser doesn't say why it has no service worker.
+    if (refused(await fetch("isolate.js", { cache: "no-store" }).catch(() => null))) return show(WAIT);
+    return here(String(e?.message ?? e));
+  });
 })();
 </script>
 </head>

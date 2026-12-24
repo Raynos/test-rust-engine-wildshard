@@ -626,14 +626,18 @@ impl Line {
             return self.ask(z, i, false);
         }
         if let Some(&(z, i)) = soonest {
+            let by_line = |&&(z, i): &&(usize, usize)| !files[z].stashed[i];
             if !self.may_ask(z, i, true) {
-                return None;
+                // What the second store has needs no line.
+                let mut stashed = self.waiting.iter().filter(may).filter(|w| !by_line(w));
+                let (z, i) = stashed.next().copied()?;
+                return self.ask(z, i, true);
             }
-            let (z, i) = match hurries(&(z, i)) {
+            let (z, i) = match hurries(&(z, i)) || files[z].stashed[i] {
                 true => (z, i),
                 false => {
-                    let all = self.waiting.iter().filter(may).copied().collect();
-                    self.best_of(all).unwrap_or((z, i))
+                    let all = self.waiting.iter().filter(may).filter(by_line);
+                    self.best_of(all.copied().collect()).unwrap_or((z, i))
                 }
             };
             return self.ask(z, i, true);
@@ -2076,24 +2080,29 @@ mod tests {
     #[test]
     fn while_enough_is_under_way_what_is_wanted_collects_into_one_request() {
         let mut l = scattered(5_000.0, |i| i < 60);
-        let first: Vec<Fetch> = std::iter::from_fn(|| l.next(0.0)).collect();
-        assert_eq!(first.len(), 5, "240 KB each");
+        // 240 KB each.
+        let first = [0; 5].map(|_| l.next(0.0).unwrap());
+        assert!(first.iter().all(|f| f.wanted && f.pieces.len() == 12));
         // One more at a time is wanted, and none of them goes alone.
         for i in 90..96 {
             l.want(0, i, 0.0);
             assert_eq!(l.next(0.0), None);
         }
+        // Only what the second store has needs no line.
+        l.stashed(0, 95, true);
+        let f = l.next(0.0).unwrap();
+        assert!(f.stashed && f.pieces == (95..96));
         finish(&mut l, &first[0]);
-        assert!(l.next(0.0).unwrap().pieces.len() >= 6);
+        assert_eq!(l.next(0.0).unwrap().pieces, 90..95);
     }
 
     #[test]
     fn a_pause_that_the_server_asked_for_stops_all_but_the_second_store() {
         let mut l = alike(4, false);
         l.aim([0.0; 3], 0.0);
-        l.stashed(0, 2, true);
         l.pause(true);
         assert_eq!(l.next(0.0), None, "nothing ahead");
+        l.stashed(0, 2, true);
         l.want(0, 0, 0.0);
         l.want(0, 2, 1.0);
         let f = l.next(0.0).unwrap();

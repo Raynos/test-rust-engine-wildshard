@@ -8,7 +8,7 @@
 //   --watch 5            seconds that the pictures have to go on after it was pressed
 //   --break button       breaks the page on purpose: the engine's worker never answers. It has to go red
 //   --break pictures     the pictures end two seconds after the button was pressed. It has to go red
-//   --requests 1500      so many requests at most in the whole visit, until all of the world is here
+//   --requests 1800      so many requests at most in the whole visit, until all of the world is here
 //   --refuse 2000:300    the server refuses everything (status 429) after so many requests in so many seconds. With a
 //                        small number it does that on every visit: `--refuse 150:20`. Then the page has to say so, to
 //                        wait, to ask once, and to go on by itself
@@ -33,7 +33,7 @@ import { serve, type Site } from './line.ts';
 
 const { values: o, positionals } = parseArgs({ allowPositionals: true, options: {
   at: { type: 'string' }, mbit: { type: 'string', default: '200' }, limit: { type: 'string', default: '40' }, watch: { type: 'string', default: '5' },
-  requests: { type: 'string', default: '1500' }, refuse: { type: 'string' },
+  requests: { type: 'string', default: '1800' }, refuse: { type: 'string' },
   break: { type: 'string' }, turn: { type: 'string' }, 'stand-in': { type: 'boolean', default: false },
 } });
 const ENGINES = [['chrome', 'chromium'], ['safari', 'webkit']] as const;

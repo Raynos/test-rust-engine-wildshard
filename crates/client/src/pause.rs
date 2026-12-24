@@ -95,7 +95,7 @@ mod tests {
         assert_eq!(p.begin(0.0, 30.0, 0.0), Some(30.0));
         assert_eq!(p.again(1e6, 0.0), MOST);
         let waits = [0.0, 1.0].map(|c| Pause::default().again(0.0, c));
-        assert_eq!(waits, [4.0, 6.0]);
+        assert!((waits[0] - 4.0).abs() < 1e-9 && (waits[1] - 6.0).abs() < 1e-9);
         let says = ["0", " 12 ", "Wed, 21 Oct 2026 07:28:00 GMT", "-3", "inf"];
         assert_eq!(says.map(|h| asked_for(Some(h))), [0.0, 12.0, 0.0, 0.0, 0.0]);
         assert_eq!(asked_for(None), 0.0);

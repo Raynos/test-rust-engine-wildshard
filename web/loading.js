@@ -411,11 +411,12 @@
     /** After `broken`, something came again. */
     flows() { hint("", true); },
     /** The server refused a request, and everybody waits for `wait` seconds. `requests`: so many were made before. */
-    slower({ wait, requests }) {
+    slower({ wait, requests, quiet }) {
       slower = clock() + wait * 1000;
       news = clock();
       const text = `${HOST} has asked us to slow down. It goes on by itself in about ${count(Math.ceil(wait))} s.`;
       if (gone) note(text); else hint(text, true);
+      if (quiet) return;                     // before the engine is here nobody knows how many there were
       const made = requests ?? "a few";
       send("slower", `build ${build}, engine ${engine}\nThe server refused after ${made} requests for the world, ${took(clock())} after the page was opened. The first pause: ${wait.toFixed(1)} s`);
     },
@@ -659,6 +660,12 @@
     if (gone && !faulty && ["rest", "part", "too_much", "changed", "back", "left", "replaced", "slower", "faster"].includes(data.step)) LOADER[data.step](data.value, zones[data.zone]);
     if (!gone && !faulty) LOADER[data.step]?.(data.value, zones[data.zone] ?? reading());
   };
+  // The service worker waits for the page's own files (`tools/pages/isolate.js`).
+  navigator.serviceWorker?.addEventListener("message", ({ data }) => {
+    if (typeof data?.slower !== "number") return;
+    if (data.slower) LOADER.slower({ wait: data.slower, quiet: true }); else if (slower) LOADER.faster();
+  });
+  navigator.serviceWorker?.startMessages();
   function goOn() {
     if (slower) return;                      // it would end what is under way, and ask for it once more
     waits = false;
