@@ -203,12 +203,23 @@ fn places(tris: &[[Vec3; 3]]) -> (Vec<Place>, u32, Vec<u32>) {
 }
 
 /// How wide something looks from `side`, across `over`, within so much around a place.
-/// Only what `counts` says by its triangle and by the point on it.
-fn seen(tree: &Bvh, at: Vec3, [side, over]: [Vec3; 2], half: f32, deep: f32, gap: f32, counts: &dyn Fn(u32, Vec3) -> bool) -> f32 {
+/// Only what `counts` says by its triangle and by the point on it, and if `first`, only where nothing stands before it.
+fn seen(tree: &Bvh, at: Vec3, [side, over]: [Vec3; 2], half: f32, deep: f32, gap: f32, first: bool, counts: &dyn Fn(u32, Vec3) -> bool) -> f32 {
     let n = (half / gap).ceil() as i32;
     let ray = |i: &i32| {
         let from = at + over * (*i as f32 * gap) - side * deep;
-        tree.hit(from, side, 2.0 * deep).is_some_and(|(far, t)| counts(t, from + side * far))
+        let mut gone = 0.0;
+        while let Some((far, t)) = tree.hit(from + side * gone, side, 2.0 * deep - gone) {
+            gone += far;
+            if counts(t, from + side * gone) {
+                return true;
+            }
+            if first {
+                return false;
+            }
+            gone += 1e-4;
+        }
+        false
     };
     (-n..=n).filter(ray).count() as f32 * gap
 }
@@ -218,23 +229,14 @@ struct Fine {
     tree: Bvh,
     /// By triangle: its part, or `u32::MAX`.
     of: Vec<u32>,
-    /// The slim parts alone, and which triangles these are.
-    parts: Bvh,
-    ids: Vec<u32>,
 }
 /// Metres: as far as rounding to a coarser grid may put a point nearer to something else.
 const ROUNDED: f32 = 0.004;
 impl Fine {
-    fn new(tris: &[[Vec3; 3]], tree: Bvh, of: Vec<u32>) -> Self {
-        let ids: Vec<u32> = (0..tris.len() as u32).filter(|&t| of[t as usize] != u32::MAX).collect();
-        let parts = Bvh::new(&ids.iter().map(|&t| tris[t as usize]).collect::<Vec<_>>());
-        Self { tree, of, parts, ids }
-    }
     /// Whether something drawn at `at` can stand for a part: only if nothing else is nearer. Water behind a post that is
-    /// gone is no post.
+    /// gone is no post. Where parts touch, both are as near.
     fn stands_for(&self, part: u32, at: Vec3, reach: f32) -> bool {
-        let Some((d, t)) = self.parts.nearest(at, reach) else { return false };
-        self.of[self.ids[t as usize] as usize] == part && self.tree.nearest(at, reach).is_none_or(|o| d <= o.0 + ROUNDED)
+        self.tree.nearest(at, reach).is_some_and(|(d, t)| self.of[t as usize] == part || self.tree.any_near(at, d + ROUNDED, |t| self.of[t as usize] == part))
     }
 }
 
@@ -247,14 +249,14 @@ fn judge(fine: &Fine, tree: &Bvh, p: &Place, error: f32) -> Option<[f32; 2]> {
     let deep = p.width + error;
     let mut worst: Option<[f32; 2]> = None;
     for (side, over) in [(u, v), (v, u)] {
-        let was = seen(&fine.tree, p.at, [side, over], half, deep, gap, &|t, _| fine.of[t as usize] == p.part);
+        let was = seen(&fine.tree, p.at, [side, over], half, deep, gap, true, &|t, _| fine.of[t as usize] == p.part);
         if was < 3.0 * gap {
             continue;
         }
         // It may have moved by an error, along itself too: an end that is a millimetre shorter is no hole.
         let gap = gap.max((half + error) / 60.0);
         let now = [0.0, -error, error]
-            .map(|by| seen(tree, p.at + p.along * by, [side, over], half + error, deep + error, gap, &|_, at| fine.stands_for(p.part, at, deep + 2.0 * error)))
+            .map(|by| seen(tree, p.at + p.along * by, [side, over], half + error, deep + error, gap, false, &|_, at| fine.stands_for(p.part, at, deep + 2.0 * error)))
             .into_iter()
             .fold(0f32, f32::max);
         if now < LEFT * was - gap && worst.is_none_or(|w| now / was < w[1] / w[0]) {
@@ -282,7 +284,7 @@ impl Source {
             let b = &mut boxes[p.part as usize];
             *b = (b.0.min(p.at), b.1.max(p.at), b.2.max(p.width));
         }
-        Source { fine: Fine::new(finest, tree, of), places, long: boxes.iter().map(|b| (b.1 - b.0).length() + b.2).collect(), ridges }
+        Source { fine: Fine { tree, of }, places, long: boxes.iter().map(|b| (b.1 - b.0).length() + b.2).collect(), ridges }
     }
     pub fn is_empty(&self) -> bool {
         self.places.is_empty() && self.ridges.is_empty()
@@ -416,7 +418,7 @@ mod tests {
             let tree = Bvh::new(now);
             let source = Bvh::new(&post(0.0, 0.1, 0.0, 6.0, 4));
             let at = Vec3::new(0.05, 3.0, 0.05);
-            [&source, &tree].map(|t| seen(t, at, [Vec3::X, Vec3::Z], 0.2, 0.3, 0.01, &|_, _| true))
+            [&source, &tree].map(|t| seen(t, at, [Vec3::X, Vec3::Z], 0.2, 0.3, 0.01, true, &|_, _| true))
         };
         let whole = look(&post(0.0, 0.1, 0.0, 6.0, 1));
         assert!((whole[0] - whole[1]).abs() < 0.02 && whole[0] > 0.08, "{whole:?}");
@@ -430,7 +432,7 @@ mod tests {
         let error = 0.035;
         let fine = post(0.0, 0.1, 0.0, 6.0, 4);
         let (list, _, of) = places(&fine);
-        let source = Fine::new(&fine, Bvh::new(&fine), of);
+        let source = Fine { tree: Bvh::new(&fine), of };
         let broken = |now: &[[Vec3; 3]]| {
             let tree = Bvh::new(now);
             list.iter().filter(|p| judge(&source, &tree, p, error).is_some()).count()
@@ -480,5 +482,20 @@ mod tests {
         };
         assert_eq!(broken(&[post, walls.clone()].concat()), 0);
         assert_eq!(broken(&walls), 1);
+    }
+
+    #[test]
+    fn what_didnt_change_isnt_broken() {
+        // Two bars that cross and stand a little off a wall, as in a window: the look from behind goes through the wall.
+        let up = post(0.0, 0.1, 0.0, 6.0, 4);
+        let bar: Vec<_> = post(3.0, 0.1, -3.0, 3.0, 4).iter().map(|t| t.map(|p| Vec3::new(p.y, p.x, p.z))).collect();
+        let v = |x: f32, y: f32| Vec3::new(x, y, -0.12);
+        let wall = vec![[v(-9.0, -9.0), v(9.0, 9.0), v(9.0, -9.0)], [v(-9.0, -9.0), v(-9.0, 9.0), v(9.0, 9.0)]];
+        let all = [up, bar, wall].concat();
+        for error in [0.02, 0.06, 0.2] {
+            let mut step = Step::default();
+            Source::new(&all).look(&all, error, 0, 1, &mut step);
+            assert!(step.parts >= 2 && step.broken == 0, "{error} m: {} parts, {:?}", step.parts, step.worst);
+        }
     }
 }

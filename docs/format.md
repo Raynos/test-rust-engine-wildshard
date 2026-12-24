@@ -170,7 +170,7 @@ A step may be coarser, but it has no holes that the author didn't make. An error
 error of 1 m begins to be drawn 1,000.5 m away.
 
 - **Up to 1 km** whatever is narrower than four errors keeps its width: at least 0.6 of what it showed from each side,
-  and 0.9 if it lies flat, as floors, bridges and stairs do. A side lower than a pixel may close.
+  and 0.9 if it lies flat, as floors, bridges and stairs do. A side lower than half a pixel may close.
 - **From 1 km on** what is slimmer than half a pixel may go, but nothing that would vanish as a whole or fall in two by
   it. A group with anything slim in it takes such a step at 1 km at the earliest, and only once all that leaves with it
   is half a pixel. It leaves in the slow transition, like everything else.

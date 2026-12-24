@@ -76,7 +76,7 @@ const LEFT: f64 = 0.6;
 /// more become wedges, and all together a floor full of slits.
 const FLAT: f64 = 0.9;
 /// Sides from which less than this share of the most is seen don't count: a board may become a sheet.
-/// Near by only if what goes is lower than a pixel, too.
+/// Near by only if what goes is lower than half a pixel, too.
 const NARROW: f64 = 0.4;
 /// What is slimmer than this many errors may only move by a quarter of its width, so that half of it is left at least.
 const SLIM: f64 = 4.0;
@@ -1259,8 +1259,9 @@ impl<'a> Work<'a> {
         }
         let most = first.iter().fold(0.0, |a: f64, b| a.max(*b));
         let (left, narrow) = if self.goal.near {
-            // The steps of a stair are a fifth as high as they are deep, and without them one looks through it.
-            let pixel = self.goal.budget / 1.7 * 2.0 * (most / 2.0).sqrt();
+            // The steps of a stair are a fifth as high as they are deep, and without them one looks through it. From half a
+            // pixel on, since at a whole one the stones along a house's wall lost their edge at 35 m.
+            let pixel = 0.6 * self.goal.budget * (most / 2.0).sqrt();
             (if first[1] >= most { FLAT } else { LEFT }, pixel.min(NARROW * most))
         } else {
             (LEFT, NARROW * most)
