@@ -64,8 +64,7 @@ const SIDES: usize = 9;
 type Seen = [f64; SIDES];
 /// Of what a place and its neighbours showed from a side at first, this much must be left. A round post that has become
 /// a prism of three faces shows 0.8 of it, one that is flat shows nothing from its edge.
-// For the trial only: LEFT=0.7 in the environment.
-static LEFT: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| std::env::var("LEFT").map_or(0.6, |v| v.parse().unwrap()));
+const LEFT: f64 = 0.6;
 /// Sides from which less than this share of the most is seen don't count: a board may become a sheet.
 const NARROW: f64 = 0.4;
 /// What is slimmer than this many errors may only move by a quarter of its width, so that half of it is left at least.
@@ -1028,7 +1027,7 @@ impl<'a> Work<'a> {
             }
         }
         let most = first.iter().fold(0.0, |a: f64, b| a.max(*b));
-        (0..SIDES).all(|i| first[i] < NARROW * most || after[i] >= *LEFT * first[i] || after[i] >= now[i])
+        (0..SIDES).all(|i| first[i] < NARROW * most || after[i] >= LEFT * first[i] || after[i] >= now[i])
     }
     /// Whether every triangle that would move keeps the way it faces.
     fn turns_none(&self, p: usize, q: usize) -> bool {
@@ -1589,7 +1588,7 @@ mod tests {
         for budget in [30.0, 60.0, 100.0, 200.0, 400.0] {
             let left = made(&mesh, &|k| ends.contains(&k), goal(budget, true));
             println!("{budget}: {} wide with {} of {} triangles", thinnest(&left, long), left.len(), mesh.tris.len());
-            assert!(std::env::var("LEFT").is_ok() || thinnest(&left, long) > 0.5 * wide, "{budget}: {} wide with {} triangles", thinnest(&left, long), left.len());
+            assert!(thinnest(&left, long) > 0.5 * wide, "{budget}: {} wide with {} triangles", thinnest(&left, long), left.len());
             assert!(left.len() * 2 < mesh.tris.len(), "{budget}: {} of {} triangles", left.len(), mesh.tris.len());
         }
         // What this is about: before, a line was as good as a root.

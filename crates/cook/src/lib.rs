@@ -24,6 +24,7 @@ pub mod picture;
 pub mod prove;
 pub mod records;
 pub mod renew;
+pub mod ridges;
 pub mod repack;
 pub mod report;
 pub mod rim;

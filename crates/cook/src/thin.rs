@@ -6,6 +6,7 @@
 
 use crate::bvh::Bvh;
 use crate::levels::Level;
+use crate::ridges::{DEEP, Ridges, Sunk};
 use format::lod::K_OVER_LIMIT;
 use format::types::{cluster_flags, group_flags};
 use glam::{IVec3, Vec3};
@@ -53,6 +54,8 @@ pub struct Step {
     pub places: u32,
     pub broken_places: u32,
     pub worst: Vec<Broken>,
+    /// Upper edges by model, those that sank most first.
+    pub ridges: Vec<(u32, Sunk)>,
 }
 
 /// The points of the finest step and what hangs together.
@@ -233,10 +236,11 @@ pub fn count(file: &[u8]) -> Result<Vec<Step>, String> {
     for (&model, clusters) in &models {
         let finest: Vec<[Vec3; 3]> = clusters.iter().filter(|c| c.from <= 0.0).flat_map(|c| c.tris.iter().copied()).collect();
         let (places, parts) = places(&finest);
-        if places.is_empty() {
+        let source = Bvh::new(&finest);
+        let ridges = Ridges::new(&finest, &source);
+        if places.is_empty() && ridges.is_empty() {
             continue;
         }
-        let source = Bvh::new(&finest);
         // How long each part is. What is shorter than an error may be gone, if it's gone whole.
         let mut boxes = vec![(Vec3::MAX, Vec3::MIN, 0f32); parts as usize];
         for p in &places {
@@ -248,6 +252,9 @@ pub fn count(file: &[u8]) -> Result<Vec<Step>, String> {
         for step in &mut steps {
             let error = step.distance / K_OVER_LIMIT;
             let tree = Bvh::new(&drawn(clusters, step.distance));
+            if !ridges.is_empty() {
+                step.ridges.push((model, ridges.sunk(&tree, error)));
+            }
             // One place every two errors is enough.
             let mut taken = FxHashSet::default();
             let cell = |p: &Place| -> IVec3 { (p.at / (2.0 * error)).floor().as_ivec3() };
@@ -278,6 +285,7 @@ pub fn count(file: &[u8]) -> Result<Vec<Step>, String> {
         }
     }
     for s in &mut steps {
+        s.ridges.sort_by(|a, b| b.1.over[1].cmp(&a.1.over[1]).then(b.1.worst.0.total_cmp(&a.1.worst.0)));
         // The most to be seen first.
         s.worst.sort_by(|a, b| (b.places as f32 * b.width[0]).total_cmp(&(a.places as f32 * a.width[0])));
     }
@@ -294,6 +302,22 @@ pub fn told(steps: &[Step], places: usize) -> String {
             let _ = writeln!(t, "    {:.2} m wide, {:.2} left, in {} places, {:.1} to {:.1}, model {} x{}", b.width[0], b.width[1], b.places, b.at, b.to, b.model, b.copies);
         }
     }
+    let mut all = Sunk::default();
+    for s in steps {
+        let mut sum = Sunk::default();
+        for (_, r) in &s.ridges {
+            sum.places += r.places;
+            (0..3).for_each(|k| sum.over[k] += r.over[k]);
+        }
+        let _ = writeln!(t, "from {:.0} m: {} places on upper edges, sunk by over 1 pixel {}, 2 {}, 4 {}", s.distance, sum.places, sum.over[0], sum.over[1], sum.over[2]);
+        for (model, r) in s.ridges.iter().filter(|r| r.1.over[1] > 0).take(places) {
+            let more = if r.worst.0 >= DEEP - 0.01 { " or more" } else { "" };
+            let _ = writeln!(t, "    model {model}: {} of {} over 2 pixels, worst {:.1}{more} at {:.1}", r.over[1], r.places, r.worst.0, r.worst.1);
+        }
+        all.places += sum.places;
+        (0..3).for_each(|k| all.over[k] += sum.over[k]);
+    }
+    let _ = writeln!(t, "upper edges over all {} steps: {} places, sunk by over 1 pixel {}, 2 {}, 4 {}", steps.len(), all.places, all.over[0], all.over[1], all.over[2]);
     let (p, b) = steps.iter().fold((0, 0), |a, s| (a.0 + s.parts, a.1 + s.broken));
     let _ = writeln!(t, "slim parts over all {} steps: {p} looked at, {b} broken", steps.len());
     t
