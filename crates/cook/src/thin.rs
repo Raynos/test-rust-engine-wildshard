@@ -24,6 +24,9 @@ const LEFT: f32 = 0.5;
 
 /// Leaves grow as they get fewer, and light and mist have no width.
 const NOT_LOOKED_AT: u32 = cluster_flags::LOOSE | cluster_flags::BLEND | cluster_flags::ADD;
+pub fn looked_at(l: &Level) -> bool {
+    l.flags & NOT_LOOKED_AT == 0 && l.group_flags & group_flags::LEAVES as u32 == 0
+}
 
 /// Where a slim part is looked at.
 #[derive(Clone, Copy)]
@@ -222,74 +225,94 @@ fn judge(source: &Bvh, tree: &Bvh, p: &Place, error: f32) -> Option<[f32; 2]> {
     worst
 }
 
-/// Every step of a large file against its finest shapes, from 35 m to 9 km.
-pub fn count(file: &[u8]) -> Result<Vec<Step>, String> {
-    let (mut all, copies) = crate::levels::read(file)?;
-    all.retain(|l| l.flags & NOT_LOOKED_AT == 0 && l.group_flags & group_flags::LEAVES as u32 == 0);
-    let mut models: std::collections::BTreeMap<u32, Vec<Level>> = Default::default();
-    for c in all {
-        models.entry(c.model).or_default().push(c);
-    }
-    let distances: Vec<f32> = (0..17).map(|k| 35.0 * 2f32.powf(k as f32 / 2.0)).collect();
-    let mut steps: Vec<Step> = distances.iter().map(|&distance| Step { distance, ..Default::default() }).collect();
-    let drawn = |v: &[Level], d: f32| -> Vec<[Vec3; 3]> { v.iter().filter(|c| c.from <= d && d < c.to).flat_map(|c| c.tris.iter().copied()).collect() };
-    for (&model, clusters) in &models {
-        let finest: Vec<[Vec3; 3]> = clusters.iter().filter(|c| c.from <= 0.0).flat_map(|c| c.tris.iter().copied()).collect();
-        let (places, parts) = places(&finest);
-        let source = Bvh::new(&finest);
-        let ridges = Ridges::new(&finest, &source);
-        if places.is_empty() && ridges.is_empty() {
-            continue;
-        }
-        // How long each part is. What is shorter than an error may be gone, if it's gone whole.
+/// A model at its finest step, with everything on it that has to stay.
+pub struct Source {
+    tree: Bvh,
+    places: Vec<Place>,
+    /// How long each part is.
+    long: Vec<f32>,
+    ridges: Ridges,
+}
+impl Source {
+    pub fn new(finest: &[[Vec3; 3]]) -> Self {
+        let tree = Bvh::new(finest);
+        let ridges = Ridges::new(finest, &tree);
+        let (places, parts) = places(finest);
         let mut boxes = vec![(Vec3::MAX, Vec3::MIN, 0f32); parts as usize];
         for p in &places {
             let b = &mut boxes[p.part as usize];
             *b = (b.0.min(p.at), b.1.max(p.at), b.2.max(p.width));
         }
-        let size = |p: &Place| { let b = &boxes[p.part as usize]; (b.1 - b.0).length() + b.2 };
-        let copies = if model == 0 { 1 } else { copies.get(&model).copied().unwrap_or(0) };
-        for step in &mut steps {
-            let error = step.distance / K_OVER_LIMIT;
-            let tree = Bvh::new(&drawn(clusters, step.distance));
-            if !ridges.is_empty() {
-                step.ridges.push((model, ridges.sunk(&tree, error)));
-            }
-            // One place every two errors is enough.
-            let mut taken = FxHashSet::default();
-            let cell = |p: &Place| -> IVec3 { (p.at / (2.0 * error)).floor().as_ivec3() };
-            let list: Vec<&Place> = places.iter().filter(|p| p.width >= FAINTEST * error && size(p) >= error && taken.insert((cell(p), p.part))).collect();
-            let found: Vec<(u32, Option<[f32; 2]>)> = list
-                .par_iter()
-                .map(|p| (p.part, judge(&source, &tree, p, error)))
-                .collect();
-            let mut parts: std::collections::BTreeMap<u32, (u32, Option<Broken>)> = Default::default();
-            for (p, (part, worst)) in list.iter().zip(&found) {
-                let e = parts.entry(*part).or_default();
-                e.0 += 1;
-                if let Some(w) = worst {
-                    let b = e.1.get_or_insert(Broken { model, copies, at: p.at, to: p.at, width: *w, places: 0 });
-                    (b.at, b.to, b.places) = (b.at.min(p.at), b.to.max(p.at), b.places + 1);
-                    if w[1] / w[0] < b.width[1] / b.width[0] {
-                        b.width = *w;
-                    }
+        Source { tree, places, long: boxes.iter().map(|b| (b.1 - b.0).length() + b.2).collect(), ridges }
+    }
+    pub fn is_empty(&self) -> bool {
+        self.places.is_empty() && self.ridges.is_empty()
+    }
+    /// Adds to `step` what is left of it in what is drawn. `error` is a pixel at 1,964 rows, in metres.
+    pub fn look(&self, drawn: &[[Vec3; 3]], error: f32, model: u32, copies: u32, step: &mut Step) {
+        let tree = Bvh::new(drawn);
+        if !self.ridges.is_empty() {
+            step.ridges.push((model, self.ridges.sunk(&tree, error)));
+        }
+        // One place every two errors is enough. A part shorter than an error may be gone, if it's gone whole.
+        let mut taken = FxHashSet::default();
+        let cell = |p: &Place| -> IVec3 { (p.at / (2.0 * error)).floor().as_ivec3() };
+        let made_out = |p: &Place| p.width >= FAINTEST * error && self.long[p.part as usize] >= error;
+        let list: Vec<&Place> = self.places.iter().filter(|p| made_out(p) && taken.insert((cell(p), p.part))).collect();
+        let found: Vec<Option<[f32; 2]>> = list.par_iter().map(|p| judge(&self.tree, &tree, p, error)).collect();
+        let mut parts: std::collections::BTreeMap<u32, Option<Broken>> = Default::default();
+        for (p, worst) in list.iter().zip(&found) {
+            let e = parts.entry(p.part).or_default();
+            if let Some(w) = worst {
+                let b = e.get_or_insert(Broken { model, copies, at: p.at, to: p.at, width: *w, places: 0 });
+                (b.at, b.to, b.places) = (b.at.min(p.at), b.to.max(p.at), b.places + 1);
+                if w[1] / w[0] < b.width[1] / b.width[0] {
+                    b.width = *w;
                 }
             }
-            step.parts += parts.len() as u32;
-            step.places += list.len() as u32;
-            for b in parts.into_values().filter_map(|p| p.1) {
-                step.broken += 1;
-                step.broken_places += b.places;
-                step.worst.push(b);
-            }
+        }
+        step.parts += parts.len() as u32;
+        step.places += list.len() as u32;
+        for b in parts.into_values().flatten() {
+            step.broken += 1;
+            step.broken_places += b.places;
+            step.worst.push(b);
+        }
+    }
+}
+
+/// Every step of a large file against its finest shapes, from 35 m to 9 km.
+pub fn count(file: &[u8]) -> Result<Vec<Step>, String> {
+    let (mut all, copies) = crate::levels::read(file)?;
+    all.retain(looked_at);
+    let mut models: std::collections::BTreeMap<u32, Vec<Level>> = Default::default();
+    for c in all {
+        models.entry(c.model).or_default().push(c);
+    }
+    let mut steps: Vec<Step> = (0..17).map(|k| Step { distance: 35.0 * 2f32.powf(k as f32 / 2.0), ..Default::default() }).collect();
+    let drawn = |v: &[Level], d: f32| -> Vec<[Vec3; 3]> { v.iter().filter(|c| c.from <= d && d < c.to).flat_map(|c| c.tris.iter().copied()).collect() };
+    for (&model, clusters) in &models {
+        let finest: Vec<[Vec3; 3]> = clusters.iter().filter(|c| c.from <= 0.0).flat_map(|c| c.tris.iter().copied()).collect();
+        let source = Source::new(&finest);
+        if source.is_empty() {
+            continue;
+        }
+        let copies = if model == 0 { 1 } else { copies.get(&model).copied().unwrap_or(0) };
+        for step in &mut steps {
+            source.look(&drawn(clusters, step.distance), step.distance / K_OVER_LIMIT, model, copies, step);
         }
     }
     for s in &mut steps {
-        s.ridges.sort_by(|a, b| b.1.over[1].cmp(&a.1.over[1]).then(b.1.worst.0.total_cmp(&a.1.worst.0)));
-        // The most to be seen first.
-        s.worst.sort_by(|a, b| (b.places as f32 * b.width[0]).total_cmp(&(a.places as f32 * a.width[0])));
+        s.sort();
     }
     Ok(steps)
+}
+impl Step {
+    /// The most to be seen first.
+    pub fn sort(&mut self) {
+        self.ridges.sort_by(|a, b| b.1.over[1].cmp(&a.1.over[1]).then(b.1.worst.0.total_cmp(&a.1.worst.0)));
+        self.worst.sort_by(|a, b| (b.places as f32 * b.width[0]).total_cmp(&(a.places as f32 * a.width[0])));
+    }
 }
 
 /// The count in lines, with the first few places of each step.

@@ -69,6 +69,8 @@ const LEFT: f64 = 0.6;
 const NARROW: f64 = 0.4;
 /// What is slimmer than this many errors may only move by a quarter of its width, so that half of it is left at least.
 const SLIM: f64 = 4.0;
+/// An edge is a ridge if both sides together go down from it by this much, as a slope.
+const RIDGE: f64 = 0.35;
 /// What a triangle shows from each side, by its normal times twice its area.
 fn seen_of(n: DVec3) -> Seen {
     let h = std::f64::consts::FRAC_1_SQRT_2;
@@ -236,8 +238,10 @@ pub fn simplify(
     let mut budget = goal.budget;
     let fine: Vec<_> = mesh.tris.iter().map(|t| corner_places(mesh, *t)).collect();
     let fine_tree = Bvh::new(&fine);
+    let ridges = if goal.parts { ridges(mesh) } else { Vec::new() };
     for round in 0..8 {
         let mut w = Work::new(mesh, surfaces, locked, Goal { budget, ..goal });
+        w.hold_up(&ridges);
         for p in 0..w.at.len() {
             w.locked[p] |= held(pos_key(mesh.verts[w.at[p][0] as usize].pos));
         }
@@ -281,7 +285,7 @@ pub fn simplify(
         }
         let out = w.finish();
         let limit = if goal.target.is_some() { f64::INFINITY } else { goal.budget * stretch };
-        match measure(mesh, &fine, &fine_tree, &out, limit, goal.rough) {
+        match measure(mesh, &fine, &fine_tree, &ridges, &out, limit, goal.rough) {
             Ok(error) => return Some(Simplified { error, ..out }),
             Err(mut misses) => {
                 extra.resize(w.at.len(), false);
@@ -308,10 +312,66 @@ fn corner_places(mesh: &Mesh, t: [u32; 3]) -> [glam::Vec3; 3] {
 
 /// Largest distance between the two shapes and halfway between them, or the triangles
 /// where it passes `limit`.
+/// Edges from which both sides go down, or one while the other is level, and a triangle of each. Against the sky one sees
+/// how far they sink. The nearest surface doesn't tell: a ridge that comes down between two slopes is close to both.
+fn ridges(mesh: &Mesh) -> Vec<[u32; 3]> {
+    let mut edges: FxHashMap<[u64; 2], ([u32; 3], Vec<u32>)> = FxHashMap::default();
+    for (i, t) in mesh.tris.iter().enumerate() {
+        for k in 0..3 {
+            let (a, b, c) = (t[k], t[(k + 1) % 3], t[(k + 2) % 3]);
+            let mut key = [a, b].map(|v| mesh.verts[v as usize].key());
+            key.sort_unstable();
+            edges.entry(key).or_insert(([a, b, i as u32], Vec::new())).1.push(c);
+        }
+    }
+    let at = |v: u32| grid_vec(mesh.verts[v as usize].pos);
+    let mut list: Vec<[u32; 3]> = edges
+        .into_values()
+        .filter(|([a, b, _], thirds)| {
+            let &[c, d] = &thirds[..] else { return false };
+            let way = at(*b) - at(*a);
+            if way.y.abs() > 0.7 * way.length() || way.length() < 1e-9 {
+                return false;
+            }
+            let along = way.normalize();
+            let over = along.cross(DVec3::Y).normalize();
+            let side = |v: u32| {
+                let f = at(v) - at(*a);
+                let f = (f - along * f.dot(along)).normalize_or_zero();
+                (f.dot(over), -f.y)
+            };
+            let (c, d) = (side(c), side(d));
+            c.0 * d.0 <= 1e-3 && c.1 >= -0.01 && d.1 >= -0.01 && c.1 + d.1 >= RIDGE
+        })
+        .map(|v| v.0)
+        .collect();
+    // Fixed order, since sums depend on it in the last bits.
+    list.sort_unstable();
+    list
+}
+/// How far the highest thing around a place is below it, no further than `limit` aside. Not known exactly past two limits.
+fn sinks(tree: &Bvh, p: glam::Vec3, limit: f32) -> f32 {
+    let mut least = 3.05 * limit;
+    for ring in [0.0, 0.1, 0.5, 1.0] {
+        for k in 0..if ring == 0.0 { 1 } else { 8 } {
+            let (s, c) = (k as f32 * std::f32::consts::FRAC_PI_4 + 0.2).sin_cos();
+            let from = p + glam::Vec3::new(c * ring, 1.05, s * ring) * limit;
+            if let Some((d, _)) = tree.hit(from, glam::Vec3::NEG_Y, least) {
+                least = least.min(d);
+            }
+            if least <= 2.05 * limit {
+                return least - 1.05 * limit;
+            }
+        }
+    }
+    least - 1.05 * limit
+}
+
 fn measure(
     mesh: &Mesh,
     fine: &[[glam::Vec3; 3]],
     fine_tree: &Bvh,
+    ridges: &[[u32; 3]],
     out: &Simplified,
     limit: f64,
     rough: bool,
@@ -398,7 +458,28 @@ fn measure(
         })
         .collect();
     let worst = parts.iter().map(|p| p.0).fold(0f32, f32::max);
-    let misses: Vec<(f32, u32)> = parts.into_iter().flat_map(|p| p.1).collect();
+    let mut misses: Vec<(f32, u32)> = parts.into_iter().flat_map(|p| p.1).collect();
+    if limit.is_finite() {
+        let sunk = |&[a, b, t]: &[u32; 3]| -> Option<(f32, u32)> {
+            let went = |v: u32| (grid_vec(mesh.verts[v as usize].pos).as_vec3(), grid_vec(out.pos[out.to[v as usize] as usize]).as_vec3());
+            let ((a, na), (b, nb)) = (went(a), went(b));
+            // A small thing may go as a whole.
+            let m = &moved[t as usize];
+            if (m[1] - m[0]).cross(m[2] - m[0]).length_squared() == 0.0 && !out.lost[t as usize] {
+                return None;
+            }
+            let worst = [0.02f32, 0.25, 0.5, 0.75, 0.98]
+                .into_iter()
+                .map(|s| {
+                    let (p, q) = (a.lerp(b, s), na.lerp(nb, s));
+                    let stays = !out.lost[t as usize] && p.y - q.y <= limit && (p - q).with_y(0.0).length() <= limit;
+                    if stays { 0.0 } else { sinks(&moved_tree, p, limit) }
+                })
+                .fold(0f32, f32::max);
+            (worst > limit * 1.001).then_some((worst, t))
+        };
+        misses.extend(ridges.par_iter().filter_map(sunk).collect::<Vec<_>>());
+    }
     if misses.is_empty() { Ok(worst as f64) } else { Err(misses) }
 }
 
@@ -775,6 +856,20 @@ impl<'a> Work<'a> {
             self.shape[b as usize].add(&q);
         }
         self.hold_border(&lines);
+    }
+
+    /// Ridges cost what they sink, straight down.
+    fn hold_up(&mut self, ridges: &[[u32; 3]]) {
+        for &[a, b, _] in ridges {
+            let (a, b) = (self.place[a as usize] as usize, self.place[b as usize] as usize);
+            let (pa, pb) = (self.pos[a], self.pos[b]);
+            // Level across the edge, so that what slides along a sloping ridge costs nothing.
+            let along = (pb - pa).normalize();
+            let up = (DVec3::Y - along * along.y).normalize();
+            let q = Quadric::plane(up, -up.dot(pa), (pb - pa).length_squared());
+            self.shape[a].add(&q);
+            self.shape[b].add(&q);
+        }
     }
 
     /// Whether two points show clearly different colours, by the bake or by the zone's own shader from near.
@@ -1593,6 +1688,44 @@ mod tests {
         }
         // What this is about: before, a line was as good as a root.
         assert!(thinnest(&made(&mesh, &|k| ends.contains(&k), goal(200.0, false)), long) < 0.1 * wide);
+    }
+
+    #[test]
+    fn a_roof_keeps_the_height_of_its_ridge() {
+        // A slab as Cratefall's roof is, closed all round: 24 rows along 7,200 steps, each slope 3,000 wide and 3,600 high.
+        const ROWS: u32 = 24;
+        const THICK: u32 = 160;
+        let v = |k: i64, low: bool, z: u32| {
+            plain([(WIDE as i64 + k * 750) as u32, WIDE + 3600 - k.unsigned_abs() as u32 * 900 - if low { THICK } else { 0 }, WIDE + z * 300])
+        };
+        let mut tris: Vec<[Vert; 3]> = Vec::new();
+        let mut face = |a, b, c, d| tris.extend([[a, b, c], [a, c, d]]);
+        for k in -4..4i64 {
+            for z in 0..ROWS {
+                face(v(k, false, z), v(k, false, z + 1), v(k + 1, false, z + 1), v(k + 1, false, z));
+                face(v(k, true, z), v(k + 1, true, z), v(k + 1, true, z + 1), v(k, true, z + 1));
+            }
+            face(v(k, false, 0), v(k + 1, false, 0), v(k + 1, true, 0), v(k, true, 0));
+            face(v(k, false, ROWS), v(k, true, ROWS), v(k + 1, true, ROWS), v(k + 1, false, ROWS));
+        }
+        for z in 0..ROWS {
+            face(v(-4, false, z), v(-4, true, z), v(-4, true, z + 1), v(-4, false, z + 1));
+            face(v(4, false, z), v(4, false, z + 1), v(4, true, z + 1), v(4, true, z));
+        }
+        let mesh = Mesh::build(tris.into_iter());
+        assert!(ridges(&mesh).len() >= ROWS as usize);
+        for budget in [200.0, 400.0, 600.0, 900.0, 1200.0, 1600.0, 2400.0] {
+            let sunk = |parts| {
+                let left = made(&mesh, &|_| false, goal(budget, parts));
+                let tree = Bvh::new(&left.iter().map(|t| t.map(|v| grid_vec(v.pos).as_vec3())).collect::<Vec<_>>());
+                let p = |z: u32| glam::Vec3::new(WIDE as f32, (WIDE + 3600) as f32, WIDE as f32 + 150.0 + z as f32 * 300.0);
+                let most = (0..ROWS).map(|z| sinks(&tree, p(z), budget as f32)).fold(0f32, f32::max);
+                (most / budget as f32, left.len())
+            };
+            let (with, without) = (sunk(true), sunk(false));
+            println!("{budget}: sinks by {:.2} errors with {} triangles, before {:.2} with {}, of {}", with.0, with.1, without.0, without.1, mesh.tris.len());
+            assert!(with.0 <= 1.001, "{budget}: {with:?}");
+        }
     }
 
     #[test]
