@@ -282,6 +282,11 @@ impl InParts {
 /// The first request for a front. The list of its parts is in there, and says what else to ask for.
 const FIRST_PART: u64 = 32 << 10;
 
+/// Where the first answer ends for a zone file: what is left out begins within it, and that far it comes along.
+fn first_stop(hole: &std::ops::Range<usize>) -> usize {
+    hole.start.max(hole.end.min(FIRST_PART as usize))
+}
+
 /// The front of a zone's file. In a shard its coarse look comes behind it. In a zone file that lies in the middle
 /// of the front, and is left out: those packs come as pieces like all others, when it is their turn.
 struct Front<'a> {
@@ -293,6 +298,8 @@ struct Front<'a> {
     /// For a zone file: what is left out, and whether that lies behind us.
     way: Option<Way>,
     passed: bool,
+    /// The start of what is left out, as far as the first request brought it along.
+    ahead: Vec<u8>,
     /// Its fields of plants wait.
     bare: bool,
     /// The front once it is here, and how many bytes are wanted in all.
@@ -313,9 +320,10 @@ impl Front<'_> {
             }
         }
         if let Some(Way { hole, end, .. }) = &self.way {
-            if !self.passed && self.bytes.len() >= hole.start {
+            if !self.passed && self.bytes.len() >= first_stop(hole) {
                 // Where the answer goes on, what lies behind them may be here too.
-                self.bytes.drain(hole.start..hole.end.min(self.bytes.len()));
+                let along = self.bytes.drain(hole.start..hole.end.min(self.bytes.len()));
+                self.ahead = along.collect();
                 self.passed = true;
             }
             let all = hole.start + end - hole.end;
@@ -351,7 +359,7 @@ impl Sink for Front<'_> {
     }
     fn start_over(&mut self, _: Option<u64>) -> Result<(), String> {
         (self.bytes, self.start) = (Vec::new(), None);
-        (self.way, self.passed) = (None, false);
+        (self.way, self.passed, self.ahead) = (None, false, Vec::new());
         Ok(())
     }
     fn until(&self) -> Option<u64> {
@@ -360,7 +368,7 @@ impl Sink for Front<'_> {
         Some(match &self.way {
             _ if self.start.is_some() => self.wanted,
             Some(way) if self.passed => way.end as u64,
-            Some(way) => way.hole.start as u64,
+            Some(way) => first_stop(&way.hole) as u64,
             None if here < FIRST_PART => FIRST_PART,
             None => match front::front_len(&self.bytes) {
                 Ok(Some(front)) => front as u64,
@@ -806,9 +814,10 @@ struct Opened {
     cached: bool,
     /// See `steps::version`.
     version: Option<String>,
+    /// The start of a piece that came along with the front, and where in the file that is.
+    ahead: Option<(u64, Vec<u8>)>,
 }
 
-/// Opens a zone from the front of its file.
 /// Milliseconds until plants that couldn't be had are asked for again.
 const DRESS_AGAIN_MS: i32 = 10_000;
 
@@ -832,6 +841,7 @@ async fn bring_plants(loader: &Loader, bare: &Bare, name: &str) -> Result<(Zone,
         bytes: bare.bytes.clone(),
         way,
         passed: true,
+        ahead: Vec::new(),
         bare: false,
         start: None,
         front: 0,
@@ -851,6 +861,7 @@ async fn bring_plants(loader: &Loader, bare: &Bare, name: &str) -> Result<(Zone,
     Ok((zone, facts))
 }
 
+/// Opens a zone from the front of its file.
 async fn open_front(
     loader: &Loader,
     steps: &Steps,
@@ -878,7 +889,7 @@ async fn open_front(
         .is_none()
         .then(|| ask_for_tables(scope, steps, name, false));
     let cached = old.is_some();
-    let mut rest = None;
+    let (mut rest, mut ahead) = (None, None);
     let (start, kept, bytes, version) = match old {
         Some((start, pieces, mut bytes)) => {
             let kept = Kept::new(kind, reader.clone(), pieces, start.size);
@@ -900,6 +911,7 @@ async fn open_front(
                 bytes: Vec::new(),
                 way: None,
                 passed: false,
+                ahead: Vec::new(),
                 bare: loader.bare.borrow().contains(&kind),
                 start: None,
                 front: 0,
@@ -937,7 +949,18 @@ async fn open_front(
                 loader.keep(kind, i, piece);
                 loader.remember(kind, i, piece.to_vec());
             }
-            (start, kept, file.bytes.len() as u64, version)
+            let mut bytes = file.bytes.len() as u64;
+            if let Some(way) = &file.way {
+                let from = way.hole.start as u64;
+                let mut cutter = Cutter::from(from, &kept.pieces.list);
+                cutter.add(&file.ahead, |i, piece| {
+                    bytes += piece.len() as u64;
+                    loader.keep(kind, i as u32, piece);
+                    loader.remember(kind, i as u32, piece.to_vec());
+                });
+                ahead = cutter.begun();
+            }
+            (start, kept, bytes, version)
         }
     };
     let kept = Rc::new(kept);
@@ -1008,6 +1031,7 @@ async fn open_front(
         bytes,
         cached,
         version,
+        ahead,
     })
 }
 
@@ -1055,6 +1079,7 @@ async fn open_whole(
             zone,
             kept: None,
         },
+        ahead: None,
         size: bytes,
         facts,
         codes,
@@ -1651,6 +1676,10 @@ impl Loader {
             &pieces_out(pieces),
         );
         add.push(&Uint8Array::from(&here[..]));
+        if let Some((at, begun)) = &opened.ahead {
+            add.push(&(*at as f64).into());
+            add.push(&Uint8Array::from(&begun[..]));
+        }
         let bytes = opened.held.bytes;
         let mut closing = self.closing.borrow_mut();
         closing.opened(kind as u32, bytes, now_ms());

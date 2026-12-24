@@ -983,6 +983,20 @@ impl Cutter {
         }
     }
 
+    /// For all that begin at this byte of the file or behind it.
+    pub fn from(at: u64, all: &[Piece]) -> Cutter {
+        let first = all.partition_point(|p| p.at < at);
+        Cutter {
+            at,
+            ..Cutter::of(first..all.len(), all)
+        }
+    }
+
+    /// The start of a piece whose end hasn't come, and where in the file it is.
+    pub fn begun(self) -> Option<(u64, Vec<u8>)> {
+        (!self.held.is_empty()).then_some((self.at, self.held))
+    }
+
     /// The byte of the file that it takes next.
     pub fn at(&self) -> u64 {
         self.at + self.held.len() as u64
@@ -1025,6 +1039,43 @@ impl Cutter {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_a_front_brought_along_is_taken_from_the_next_request() {
+        let piece = |at, len| Piece {
+            at,
+            len,
+            ..Piece::default()
+        };
+        let all = [piece(2, 1), piece(10, 5), piece(16, 6), piece(22, 4)];
+        let file: Vec<u8> = (0..30).collect();
+        let is_right = |i: usize, bytes: &[u8]| {
+            let from = all[i].at as usize;
+            assert_eq!(bytes, &file[from..from + all[i].len as usize]);
+        };
+        let mut had = Vec::new();
+        let mut front = Cutter::from(10, &all);
+        front.add(&file[10..20], |i, bytes| {
+            is_right(i, bytes);
+            had.push(i);
+        });
+        let (at, begun) = front.begun().unwrap();
+        assert_eq!((at, &begun[..]), (16, &file[16..20]));
+        let mut next = Cutter::of(2..4, &all);
+        next.add(&begun, |_, _| panic!("none is whole yet"));
+        assert_eq!(next.at(), 20);
+        next.add(&file[20..26], |i, bytes| {
+            is_right(i, bytes);
+            had.push(i);
+        });
+        assert_eq!((had, next.is_done()), (vec![1, 2, 3], true));
+        // Up to the end of a piece, or into the bytes between two, there is no start of one.
+        for end in [15, 16] {
+            let mut front = Cutter::from(10, &all);
+            front.add(&file[10..end], is_right);
+            assert!(front.begun().is_none());
+        }
+    }
 
     #[test]
     fn a_request_is_cut_into_its_pieces_however_it_comes() {
