@@ -230,6 +230,83 @@ fn a_wall_on_a_moving_deck_is_climbed_as_if_it_stood_still() {
 }
 
 #[test]
+fn whoever_steps_onto_the_board_on_a_moving_deck_and_off_it_stays_in_place() {
+    let keys = way(Vec3::new(-40., 1., 0.), Vec3::new(40., 1., 0.));
+    let mut t = zone(&floor(0.0), mover(&keys), &keys, false);
+    let mut w = on(Vec3::new(-40., 1.1, 0.));
+    go(&mut t, &mut w, Wish::default(), 0.0, 4.0, |_, _| {});
+    let (on, mut now) = (w.rides_on().expect("the deck"), 4.0);
+    let mut deck = |t: &mut Touch| {
+        now += DT as f64;
+        t.set_time(now);
+        t.deck(on.zone().0, on.number()).expect("the deck").pos.x
+    };
+    let mut r = Rider::new(w.feet(), w.velocity(), 0.0).with_ride(w.ride());
+    for i in 0..60 {
+        let x = deck(&mut t);
+        r.go(&t, &HERE, Wish::default(), None, DT);
+        let off = r.eyes().x - x;
+        assert!(
+            off.abs() < 0.03 && r.velocity().x.abs() < 0.1,
+            "{off} at {i}: {r:?}"
+        );
+    }
+    let mut w = Walker::new(r.eyes(), r.velocity()).with_ride(r.ride());
+    for i in 0..60 {
+        let x = deck(&mut t);
+        w.go(&t, &HERE, Wish::default(), DT);
+        let off = w.eyes().x - x;
+        assert!(
+            off.abs() < 0.03 && w.velocity().x.abs() < 0.1,
+            "{off} at {i}: {w:?}"
+        );
+    }
+    assert!(w.rides_along() && w.stands_on().is_some());
+}
+
+#[test]
+fn whoever_rides_when_the_clock_is_put_right_goes_with_the_deck() {
+    let keys = way(Vec3::new(-40., 1., 0.), Vec3::new(40., 1., 0.));
+    let mut t = zone(&floor(0.0), mover(&keys), &keys, false);
+    let mut w = on(Vec3::new(-39.5, 1.1, 0.));
+    go(&mut t, &mut w, Wish::default(), 0.0, 4.0, |_, _| {});
+    for start in [1005.0, 2.5, 2.4, 700_013.0] {
+        go(
+            &mut t,
+            &mut w,
+            Wish::default(),
+            start,
+            start + 1.0,
+            |w, now| {
+                let off = w.eyes().x - place(&keys, now).x;
+                assert!(
+                    (off - 0.5).abs() < 0.05 && w.rides_along(),
+                    "{off} at {now}: {w:?}"
+                );
+            },
+        );
+    }
+    assert!(w.counts.rescued + w.counts.freed == 0, "{w:?}");
+}
+
+#[test]
+fn a_lift_goes_down_with_the_board_that_stands_before_its_landing() {
+    let keys = way(Vec3::new(0., 5., 0.), Vec3::new(0., 0.3, 0.));
+    let mut world = floor(0.0);
+    // It looks 0.7 m ahead, and the edge of the landing is nearer than that.
+    world.extend(block(Vec3::new(-3., 4., -6.), Vec3::new(3., 5., -0.5)));
+    let mut t = zone(&world, mover(&keys), &keys, false);
+    let mut r = Rider::new(Vec3::new(0., 5.45, 0.), Vec3::ZERO, 0.0);
+    let mut now = 0.0;
+    while now < 10.0 {
+        now += DT as f64;
+        t.set_time(now);
+        r.go(&t, &HERE, Wish::default(), None, DT);
+    }
+    assert!(r.rides_along() && r.feet().y < 1.0, "{r:?}");
+}
+
+#[test]
 fn a_train_pushes_whoever_stands_in_its_way() {
     let keys = way(Vec3::new(-20., 0.5, 0.), Vec3::new(20., 0.5, 0.));
     let mut t = zone(&floor(0.0), mover(&keys), &keys, false);

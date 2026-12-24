@@ -1206,14 +1206,14 @@ impl World {
     /// Call it before each frame that will be drawn, and only then: the streamer counts its
     /// frames against the graphics card's.
     ///
-    /// `now` is the real clock and `time` the world's, both in seconds.
+    /// `now` is the real clock, `time` the one of the picture and `clock` that of all that has a path, in seconds.
     ///
     /// `eye` is where detail is judged from: the camera, but for tests.
     pub fn update(
         &mut self,
         r: &mut Renderer,
         [at, eye]: [WorldPos; 2],
-        [now, time]: [f64; 2],
+        [now, time, clock]: [f64; 3],
         parts: &mut Parts,
     ) {
         self.take_answers();
@@ -1393,7 +1393,7 @@ impl World {
         }
         self.order_lists(r);
         parts.was(part::LIST, now_ms());
-        self.move_things(r, time);
+        self.move_things(r, clock);
         let known = !self.still && self.skies.shown[0].share > 0.0;
         self.move_skies(r, at, known.then_some(dt.clamp(0.0, 0.1)));
     }

@@ -233,6 +233,10 @@ struct App {
     resets: i32,
     /// Seconds of flight, and of the route.
     time: f64,
+    /// The time by which all that has a path is in its place, drawn and stood on, and seconds that it is ahead of
+    /// `time`: 0 for whoever is alone. Only `frame` sets the clock.
+    clock: f64,
+    ahead: f64,
     route_time: f64,
     last_raf: f64,
     /// Where the time of this frame went.
@@ -635,7 +639,7 @@ impl App {
         {
             web_sys::console::warn_1(&e.into());
         }
-        feet.set_time(self.time);
+        feet.set_time(self.clock);
         feet.load(w.places(), at, self.camera.velocity(), calm, dt, &mut |a| {
             w.ask_solid(a)
         });
@@ -895,6 +899,11 @@ impl App {
         } else {
             self.time + dt as f64
         };
+        self.clock = if self.still {
+            STILL_AT
+        } else {
+            self.time + self.ahead
+        };
 
         if self.renderer.is_none() {
             return true; // a new device is on its way
@@ -986,7 +995,8 @@ impl App {
             w.look(turn * Vec3::NEG_Z);
             let eye = self.detail_from.unwrap_or(here);
             self.parts.was(part::MOVE, now_ms());
-            w.update(r, [here, eye], [raf / 1000.0, self.time], &mut self.parts);
+            let times = [raf / 1000.0, self.time, self.clock];
+            w.update(r, [here, eye], times, &mut self.parts);
         }
         let mut world = self.world.as_mut();
         let cells = world.as_deref().map_or(scene::CELLS, World::cells);
@@ -1217,7 +1227,7 @@ impl App {
         self.put(Now::WorldY, at.pos.y as f64);
         self.put(Now::WorldZ, world(1, at.pos.z));
         self.put(Now::Heading, self.camera.yaw as f64);
-        self.put(Now::Clock, self.time);
+        self.put(Now::Clock, self.clock);
         let kind = w.kind_at(at.cell).map_or(0, |k| k + 1);
         self.put(Now::KindHere, kind as f64);
     }
@@ -1700,6 +1710,8 @@ async fn run(
         solid_ms: [0.0; 2],
         resets: 0,
         time: 0.0,
+        clock: 0.0,
+        ahead: 0.0,
         route_time: 0.0,
         last_raf: now_ms(),
         parts: Parts::default(),

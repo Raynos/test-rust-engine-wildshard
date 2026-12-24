@@ -4,9 +4,10 @@
 use format::GROUND_CELL;
 use format::solid::SLOT;
 use glam::{Quat, Vec3};
+use touch::mover::Pose;
 use touch::{
-    Ask, Body, Carries, Climbing, EYES, Hit, Loose, Mount, Near, Pusher, Rider, Riding, Stats, TALL,
-    Touch, Tumble, Walker, Water, Winds, Wish,
+    Ask, Body, Carries, Climbing, EYES, Hit, Loose, Mount, Near, On, Pusher, Rider, Riding, Stats,
+    TALL, Touch, Tumble, Walker, Water, Winds, Wish,
 };
 
 use crate::camera::WorldPos;
@@ -288,6 +289,20 @@ impl Feet {
     pub fn moved_by_it(&self) -> [f32; 2] {
         self.moved
     }
+    /// What carries them now, the middle of its zone, and where it is in that at the time last set.
+    pub fn deck(&self) -> Option<(On, WorldPos, Pose)> {
+        let on = match &self.rider {
+            Some(r) => r.rides_on(),
+            None => self.walker.as_ref()?.rides_on(),
+        }?;
+        let (kind, middle) = on.zone();
+        let pose = self.touch.as_ref()?.deck(kind, on.number())?;
+        Some((on, WorldPos::new(self.cell?, middle), pose))
+    }
+    /// Where a deck of a kind of zone is, at the same time. Makes nothing, so it may be asked for many people.
+    pub fn deck_of(&self, kind: u32, number: u16) -> Option<Pose> {
+        self.touch.as_ref()?.deck(kind, number as usize)
+    }
 
     pub fn stats(&self) -> Stats {
         self.touch
@@ -565,7 +580,8 @@ impl Feet {
         // From one mount to another it gets off first.
         if let Some(r) = self.rider.filter(|r| self.mount != Some(r.mount())) {
             let counts = w.counts;
-            *w = Walker::new(r.eyes(), r.velocity()).with_home(r.home());
+            let walker = Walker::new(r.eyes(), r.velocity());
+            *w = walker.with_home(r.home()).with_ride(r.ride());
             w.counts = counts;
             w.counts.held += r.counts.held;
             w.counts.rescued += r.counts.rescued;
@@ -580,7 +596,8 @@ impl Feet {
                 let hit = touch.sweep(near, &head, feet + Vec3::Y * (TALL - HEAD), way);
                 feet += way * hit.map_or(1.0, |h| (h.part - 0.05).max(0.0));
             }
-            self.rider = Some(Rider::on(mount, feet, w.velocity(), yaw).with_home(w.home()));
+            let rider = Rider::on(mount, feet, w.velocity(), yaw);
+            self.rider = Some(rider.with_home(w.home()).with_ride(w.ride()));
         }
         let (eyes, holds) = if let Some(r) = &mut self.rider {
             let held = r.counts.held;
