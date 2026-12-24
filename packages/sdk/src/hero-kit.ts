@@ -172,6 +172,16 @@ export function tidy(surface: HeroSurface, levels: readonly HeroLevel[]): { surf
   return { surface: s, levels: out };
 }
 
+/** `tidy` for a hero that others know already: far steps are added behind what is there, and no byte of its near steps changes. So the
+ *  near ones get the first corners, and a far corner outside of their box, in which places are rounded, goes to its edge (some mm). */
+export function tidyBehind(surface: HeroSurface, near: readonly HeroLevel[], far: readonly HeroLevel[]): { surface: HeroSurface; levels: HeroLevel[] } {
+  const out = tidy(surface, [...near, ...far]), at = out.surface.position, lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+  const own = 1 + out.levels.slice(0, near.length).reduce((most, l) => l.index.reduce((m, v) => Math.max(m, v), most), -1);
+  for (let i = 0; i < own * 3; i++) { lo[i % 3] = Math.min(lo[i % 3]!, at[i]!); hi[i % 3] = Math.max(hi[i % 3]!, at[i]!); }
+  for (let i = own * 3; i < at.length; i++) at[i] = Math.max(lo[i % 3]!, Math.min(hi[i % 3]!, at[i]!));
+  return out;
+}
+
 const tool = (name: string, args: string[]): void => {
   const run = spawnSync(name, args, { encoding: 'utf8' });
   if (run.error || run.status !== 0) throw new Error(`${name} didn't work: ${run.error?.message ?? run.stderr}\n  Fix: install Google's WebP tools, such as with \`brew install webp\``);

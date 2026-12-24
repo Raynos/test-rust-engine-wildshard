@@ -85,16 +85,25 @@ impl Company {
         self.seated = seated;
     }
 
-    /// The next step towards having a kind's painters. Returns what went wrong, once.
+    /// The next step towards having a kind's painters. Returns what went wrong or is missing, once.
     fn make(&mut self, r: &mut Renderer) -> Option<String> {
         if let Some((k, inbox)) = &self.comes {
             let (k, news) = (*k, inbox.borrow_mut().take());
             let news = news?;
             self.comes = None;
             match news {
-                Ok(painter) if k < SEATS => r.crowds[k] = Some(painter),
-                // Unless nobody rides one any more.
-                Ok(painter) => r.herds[k - SEATS] = Stable::has(r, k - SEATS).then_some(painter),
+                Ok(painter) => {
+                    let heavy = painter.heavy();
+                    if k < SEATS {
+                        r.crowds[k] = Some(painter);
+                    } else {
+                        // Unless nobody rides one any more.
+                        r.herds[k - SEATS] = Stable::has(r, k - SEATS).then_some(painter);
+                    }
+                    if heavy.is_some() {
+                        return heavy;
+                    }
+                }
                 Err(why) => {
                     if k < SEATS {
                         self.failed[k] = true;
@@ -230,6 +239,7 @@ impl Company {
             let far = own.and_then(CrowdPainter::herd);
             Some(Herd {
                 hero: steeds.get(k).filter(|_| ready[k])?[0].hero(),
+                water: std::array::from_fn(|place| steeds[k].get(place)?.water()),
                 far: far.map(|(library, seats, crowd)| (Moments { library, seats }, crowd)),
             })
         });
@@ -264,9 +274,14 @@ impl Company {
             mounted,
             ..
         } = self;
+        let cone = sight.cone();
         people.nearest(sight.eye, |place, k, n| {
             let new = !stood.iter().any(|s| s[place] == n.id);
             let (space, to_sun) = world.light_at(n.at.cell);
+            // Whoever comes back into the picture is as new here.
+            if !cone.sees_near(n.from_camera, to_sun, n.round) {
+                return;
+            }
             if new || *turn == place {
                 let chest = n.at.from(base) + Vec3::Y * 1.2;
                 lit[place] = feet.sweep(0.05, chest, to_sun * SUN).is_none();
@@ -308,8 +323,11 @@ impl Company {
             let Some(painter) = steeds.get_mut(m.kind).and_then(|s| s.get_mut(place)) else {
                 return;
             };
-            here[m.kind][place] = true;
             let (space, to_sun) = world.light_at(m.at.cell);
+            if !cone.sees_near(m.at.from(sight.eye), to_sun, m.round) {
+                return;
+            }
+            here[m.kind][place] = true;
             let at = Stand {
                 feet: m.at.pos,
                 from_camera: m.at.from(sight.eye),
@@ -324,7 +342,8 @@ impl Company {
                 feet_lit: lit[place],
                 to_sun,
                 shows: m.shows,
-                board: 0.0,
+                // What floats is over water too, and between two waves that is below it.
+                board: if m.floats { DIPS } else { 0.0 },
                 part: Part::ALL,
                 other: true,
             };

@@ -27,11 +27,13 @@ fn crowd_turned(q: vec4f, m: Three) -> Three {
 fn crowd_bones(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) bone: u32) {
   let bones = u32(crowd_kind.low.w);
   if (bone >= bones) { return; }
-  let row = crowd_rows[wg.x];
+  // Not the whole row at once: that would be as much as all of a bone's moments.
+  let many = min(crowd_rows[wg.x].place.y, 16u);
   var m = Three(vec4f(0.0), vec4f(0.0), vec4f(0.0));
-  for (var i = 0u; i < min(row.place.y, 16u); i++) {
-    let first_of = (row.moments[i].x * bones + bone) * 3u;
-    let weight = bitcast<f32>(row.moments[i].y);
+  for (var i = 0u; i < many; i++) {
+    let moment = crowd_rows[wg.x].moments[i];
+    let first_of = (moment.x * bones + bone) * 3u;
+    let weight = bitcast<f32>(moment.y);
     m.x += crowd_moments[first_of] * weight;
     m.y += crowd_moments[first_of + 1u] * weight;
     m.z += crowd_moments[first_of + 2u] * weight;
@@ -39,8 +41,8 @@ fn crowd_bones(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index
   if (f32(bone) == crowd_kind.wheel.w) {
     // First it turns round its axle, on the resting board.
     let k = crowd_kind.axle.xyz;
-    let c = row.board.y;
-    let s = row.board.z;
+    let c = crowd_rows[wg.x].board.y;
+    let s = crowd_rows[wg.x].board.z;
     let a = vec3f(c, 0.0, 0.0) + k.x * k * (1.0 - c) + vec3f(0.0, -k.z, k.y) * s;
     let b = vec3f(0.0, c, 0.0) + k.y * k * (1.0 - c) + vec3f(k.z, 0.0, -k.x) * s;
     let d = vec3f(0.0, 0.0, c) + k.z * k * (1.0 - c) + vec3f(-k.y, k.x, 0.0) * s;
@@ -52,23 +54,26 @@ fn crowd_bones(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index
               m.z.x * r.x + m.z.y * r.y + m.z.z * r.z + m.z.w * last);
   }
   if (f32(bone) == crowd_kind.on.y || f32(bone) == crowd_kind.wheel.w) {
-    m.y.w += BOARD_COMES.y * row.board.x;
-    m.z.w += BOARD_COMES.z * row.board.x;
+    let comes = crowd_rows[wg.x].board.x;
+    m.y.w += BOARD_COMES.y * comes;
+    m.z.w += BOARD_COMES.z * comes;
   }
-  m = crowd_turned(row.turn, m);
+  m = crowd_turned(crowd_rows[wg.x].turn, m);
   let first = crowd_first(wg.x, bones);
   crowd_out[first + bone * 3u] = m.x;
   crowd_out[first + bone * 3u + 1u] = m.y;
   crowd_out[first + bone * 3u + 2u] = m.z;
   // As seen from the feet, in the world's directions: `hero_turned`.
-  if (f32(bone) == crowd_kind.on.x) { crowd_out[first + bones * 3u] = crowd_place(row, m, crowd_kind.heart.xyz); }
-  if (f32(bone) == crowd_kind.face.w) { crowd_out[first + bones * 3u + 1u] = crowd_place(row, m, crowd_kind.face.xyz); }
+  if (f32(bone) == crowd_kind.on.x) { crowd_out[first + bones * 3u] = crowd_place(wg.x, m, crowd_kind.heart.xyz); }
+  if (f32(bone) == crowd_kind.face.w) { crowd_out[first + bones * 3u + 1u] = crowd_place(wg.x, m, crowd_kind.face.xyz); }
 }
 const BOARD_COMES = vec3f(0.0, -0.2, -1.5);
-fn crowd_place(row: CrowdRow, m: Three, rest: vec3f) -> vec4f {
+fn crowd_place(row: u32, m: Three, rest: vec3f) -> vec4f {
+  let cosine = crowd_rows[row].at.w;
+  let sine = crowd_rows[row].rel.w;
   let p = vec4f(rest, 1.0);
   let v = vec3f(dot(m.x, p), dot(m.y, p), dot(m.z, p));
-  return vec4f(row.at.w * v.x + row.rel.w * v.z, v.y, row.at.w * v.z - row.rel.w * v.x, 0.0);
+  return vec4f(cosine * v.x + sine * v.z, v.y, cosine * v.z - sine * v.x, 0.0);
 }
 
 // ---- the ground under some of them, as hero_light.wgsl finds it for one, but at fewer points and without water ----

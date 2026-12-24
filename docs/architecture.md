@@ -359,7 +359,8 @@ A world of 9, 32, 100 or 1,000 kinds takes the same memory, disk and time. So:
    Far records come from the first loader: `records(turn, kinds)`, then `record(turn, kind, bytes)`
    for each. An answer without bytes means broken for good; none yet means a slow line.
 9. **The cook refuses a zone that takes over a ninth of a budget,** so that 3 x 3 always sit, or
-   over a quarter on rungs 2 and 4: four meet at a corner. A sky is one pipeline.
+   over a quarter on rungs 2 and 4: four meet at a corner. A sky is one pipeline. The page names
+   such a zone only if all kinds of its world together break that budget: else everybody sits.
 10. **Known gaps:** a zone without `.tables` that fit opens late: its pages come first, and the loader
     works the tables out from them. Until the new files, rung 0 reads whole fronts and links, again
     and again from disk if many kinds are asked about. With the disk refused, a front may be
@@ -427,7 +428,7 @@ still downloaded ahead at full speed, seen or not.
 | Shapes of models' parts *(3)* | 98,304 | 9,334 |
 | Movers' poses; which parts are on | by cell in reach: `rooms.rs` | |
 | *2:* plants' fields, shapes, pages | 128, 2,048, 128 | 9, 108, 10 |
-| *2:* blocks of field maps | 767 | **256, too many** (191 a zone) |
+| *2:* blocks of field maps | 767 | **256, over 191**; all ten zones: 585 |
 | *4:* own pipelines with a draw list; *2:* skies | 80; 12 | 20; 1 |
 | *0 and 1:* fronts and links, four loaders | 64 MB, 96 on computers | 5.4 MB |
 

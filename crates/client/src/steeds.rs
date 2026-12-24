@@ -24,10 +24,15 @@ pub struct Steed {
     pub farther: [f32; 2],
     /// Radians that it leans at full speed: into the sharpest curve, and away from the wind in its sail.
     pub leans: [f32; 2],
+    /// All of it and of whoever sits on it is within so many metres of the ground under it.
+    pub round: f32,
     /// What of it is higher than so many metres over its feet never hides its rider: one sees through it there. 0: it
     /// has no sail.
     pub clears: f32,
 }
+
+/// `Steed::round` of what stands on four legs, with antlers.
+pub const LIKE_A_HORSE: f32 = 3.6;
 
 /// Radians that it goes up and down with the ground at most.
 const CLIMBS: f32 = 0.45;
@@ -41,6 +46,7 @@ static STEEDS: [Steed; 6] = [
         higher: 0.75,
         farther: [0.4, 0.4],
         leans: [0.16, 0.0],
+        round: LIKE_A_HORSE,
         clears: 0.0,
     },
     Steed {
@@ -51,6 +57,7 @@ static STEEDS: [Steed; 6] = [
         higher: 1.25,
         farther: [0.4, 0.4],
         leans: [0.16, 0.0],
+        round: LIKE_A_HORSE,
         clears: 0.0,
     },
     Steed {
@@ -62,6 +69,7 @@ static STEEDS: [Steed; 6] = [
         // Her mast is 6 m high.
         farther: [1.3, 0.6],
         leans: [0.2, 0.06],
+        round: 7.0,
         clears: 1.0,
     },
     Steed {
@@ -72,6 +80,7 @@ static STEEDS: [Steed; 6] = [
         higher: 0.65,
         farther: [0.4, 0.4],
         leans: [0.16, 0.0],
+        round: LIKE_A_HORSE,
         clears: 0.0,
     },
     Steed {
@@ -83,6 +92,7 @@ static STEEDS: [Steed; 6] = [
         // His antlers are over 3 m high.
         farther: [0.6, 0.4],
         leans: [0.16, 0.0],
+        round: LIKE_A_HORSE,
         clears: 0.0,
     },
     Steed {
@@ -95,6 +105,7 @@ static STEEDS: [Steed; 6] = [
         // Its wings are 6 m wide.
         farther: [1.4, 0.5],
         leans: [0.6, 0.0],
+        round: 6.0,
         clears: 1.0,
     },
 ];
