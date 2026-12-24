@@ -817,6 +817,22 @@ Nothing is open. All settled on 2026-12-22:
 
 Newest first. Each line says what the plan said, what happened, and what replaced it.
 
+- **2026-12-24, GitHub refused the page (429), and the first cure made it slower.** After many scripted visits in a row
+  GitHub Pages answered this Mac with "Rate limit exceeded" for about five minutes, also for `index.html`. A first
+  visit with release 39 makes 4,400 (Chrome) to 5,300 (Safari's engine) requests, because every small gap between two
+  wanted pieces splits a request. What replaces it, for 39.1: all loaders share one pause when the server refuses, and
+  the page itself is kept on the computer and says that it waits. The third part, fewer and larger requests, halved
+  their number, but in ten clean visits in turns the picture was sharp after 20.3 instead of 16.2 s in Chrome and after
+  26.5 instead of 18.6 s in Safari's engine: 29 and 47 MB came along that nobody needed yet. The replay had not shown
+  it. So: small gaps until the picture is sharp, large ones after that, and a real visit decides, not the replay.
+- **2026-12-24, "nobody gets stuck" has a yardstick.** At the end of a walk and wherever somebody counts as inside, eight
+  directions are tried with and without a jump, for 10 s in all. Who doesn't get 3 m away is stuck, and none may be. In
+  600 walks a zone: 0 in six zones, 2 in Cratefall (tall crossed sheets are solid), 6 in Pine Hollow (cliffs open at the
+  back; the walker puts people back to another place inside the same rock). F frees everybody. Two zones still run.
+- **2026-12-24, the recook's gates.** Every model is compared with its source from twelve distances, worst first. A zone
+  passes with fewer red things than release 37's file and none nearer than 200 m that isn't as red there. What is nearer
+  than 60 m and no worse than online today goes on the list for afterwards; what is visibly worse is looked at. The first
+  two final files pass that gate: Pine Hollow 37 red things (231 before), Nalati 23 (150).
 - **2026-12-24, release 39 online (14:27), engine `81cb582c`: what stands behind you is there when you turn round.**
   On a computer, shapes that were let go behind the camera now come back when one looks that way again: in eight zones
   41 of 160 looks round had gaps before, none now. Phones and computers with little memory don't have it yet, because
@@ -834,7 +850,9 @@ Newest first. Each line says what the plan said, what happened, and what replace
   **Known faults.** Turning slowly in Signal Dunes costs 0.8 ms more on the mean, 0.3 at the 99th percentile. In
   Brasscap's Long Drop one sees only the cage's roof (the other half comes with the recook), and its Powder Hoist leaves
   without whoever stands in the middle. Who mounts the boar sees a second one until they look away. The mouse
-  stands still for 175 ms when the music starts (two longer hitches in the play test came from its own screenshots).
+  stands still for 175 ms when the music starts. A hitch of about 0.2 s soon after the start has another cause than we
+  wrote at first: when Chrome paints the small map for the very first time on a computer, it builds its own drawing
+  programs and holds the graphics process for 207 ms.
 - **2026-12-24, release 38.1 online (13:19), engine `c6ba4d2b`: zones load to their end.** Twenty minutes after 38 went
   up, a visit to the public page found that it gave up Pine Hollow and Signal Dunes after a minute and said that a new
   version of the world was there. There was none. GitHub Pages keeps each file on several servers, each with a time and
