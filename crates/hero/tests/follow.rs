@@ -359,16 +359,41 @@ fn it_rises_at_a_wall_and_at_a_slope() {
     };
     for (list, gap, least) in [
         (bank(1.0), 0.5, 1.7),
-        (bank(2.0), 0.8, 1.6),
+        (bank(2.0), 0.8, 1.5),
         (wall, 1.0, 1.3),
     ] {
         let (far, down, shows, most) = backs(&list, -0.1, gap);
         assert!(far > least && shows == 1.0, "{far} m away, shows {shows}");
-        assert!(down > 0.2 && down < 0.96 && most < 0.09, "{down} {most}");
+        assert!(down > 0.15 && down < 1.25 && most < 0.09, "{down} {most}");
     }
     // Who looks at the sky sees it, though the ground is behind them.
     let (_, down, ..) = backs(&floor(0.0), 0.5, 1.0);
     assert!((down + 0.5).abs() < 1e-3, "{down}");
     let (far, down, ..) = backs(&floor(0.0), -0.1, 1.0);
     assert!((down - 0.1).abs() < 1e-3 && far > 4.5, "{down} {far}");
+}
+
+/// With their back to a wall they always see themselves, whole and in the picture, from wherever they come: as in
+/// Cratefall's town at 12, 200, where the wall is 0.8 m behind them.
+#[test]
+fn nobody_loses_sight_of_themselves_at_a_wall() {
+    let mut list = floor(0.0);
+    list.extend(block(Vec3::new(-20.0, 0.0, 2.0), Vec3::new(20.0, 9.0, 3.0)));
+    for gap in [0.0, 0.05, 0.1, 0.2, 0.35, 0.5, 0.8, 1.2] {
+        for (yaw, pitch) in [(0.0, -0.35), (0.0, 0.0), (0.4, -0.2), (-0.7, -0.35)] {
+            for high in [0.0, 6.0] {
+                // They are 0.3 m wide, and end that far from it.
+                let mut s = Scene::new(&list, Vec3::new(0.0, high, 1.69 - gap));
+                (s.yaw, s.pitch) = (yaw, pitch);
+                let shot = (0..240).map(|_| s.go(Vec3::ZERO, false)).last().unwrap();
+                let chest = shot.turn.inverse() * (s.feet() + Vec3::Y * 1.2 - shot.eye);
+                let half = (shot.fov * 0.5).tan();
+                let at = Vec3::new(chest.x / 1.78, chest.y, 0.0) / (-chest.z * half);
+                assert!(
+                    shot.shows > 0.9 && chest.z < -0.9 && at.x.abs() < 0.5 && at.y.abs() < 0.8,
+                    "{gap} m before the wall, yaw {yaw}, pitch {pitch}: {chest}, in the picture at {at}, {shot:?}"
+                );
+            }
+        }
+    }
 }

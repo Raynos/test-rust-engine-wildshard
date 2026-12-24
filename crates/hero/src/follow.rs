@@ -49,12 +49,19 @@ const RISES: f32 = 5.0;
 const SINKS: f32 = 1.5;
 /// Nearer to the chest than the first, the body isn't drawn; from the second on, all of it is.
 const SHOWS: [f32; 2] = [0.8, 1.3];
+/// But who stands still always sees at least so much of themselves. It takes about so many seconds.
+const STANDS: f32 = 0.5;
+const SETTLES: f32 = 0.3;
 /// With a wall or a slope behind them it rises and looks down on them, instead of coming in to their neck: just
 /// so far that it gets this many metres away, but never steeper than this. It tries every so many radians. From
 /// `BOWS` on it only goes up: it looks down no more, and they are lower in the picture.
-const ENOUGH: f32 = 1.9;
-const STEEP: f32 = 1.35;
-const BOWS: f32 = 0.95;
+const ENOUGH: f32 = 1.7;
+const STEEP: f32 = 1.45;
+const BOWS: f32 = 1.24;
+/// The higher it rises, the nearer it stays, down to this, and the more it comes over them: so many metres ahead
+/// of where it hangs from otherwise, for whoever has their back flat against a wall.
+const ABOVE: f32 = 2.1;
+const OVER: f32 = 0.3;
 const TRIES: f32 = 0.2;
 /// Where that is never enough it takes the best, unless it is less than the first distance, or the gain less than
 /// the second. From there on it takes another so many metres until it rises all the way.
@@ -104,6 +111,8 @@ pub struct Follow {
     fast: f32,
     /// Radians that it looks down more than the player does.
     tilt: f32,
+    /// 1 for somebody who stands still, 0 on the way, and between.
+    still: f32,
     /// Metres a second downwards in the last picture.
     falls: f32,
     /// How deep it sinks after a fall, and the seconds since then.
@@ -169,7 +178,7 @@ impl Follow {
 
     /// Goes on for `dt` seconds. `free` says which part of a way, 0 to 1, a ball of radius `LENS` gets from
     /// a place. It is asked up to five times, up to eleven more for each of three ways if something is in them,
-    /// up to ten times for a better place above, and once more in water. The places may count from another point
+    /// up to twelve times for a better place above, and once more in water. The places may count from another point
     /// each time, but not in height.
     pub fn go(&mut self, look: Look, dt: f32, mut free: impl FnMut(Vec3, Vec3) -> f32) -> Shot {
         let dt = dt.max(0.0);
@@ -253,8 +262,15 @@ impl Follow {
         let turn = |tilt: f32| look.turn * Quat::from_rotation_x(-tilt);
         let line = Vec3::new(mix(SIDE, tall) / mix(FAR, tall), 0.0, 1.0).normalize();
         let straight = looks(&mut gets, aim, turn(0.0) * line * far);
+        let ahead = (look.turn * Vec3::NEG_Z).with_y(0.0).normalize_or_zero();
+        let over = if straight < ENOUGH || self.tilt > 0.0 {
+            gets(aim, ahead * OVER)
+        } else {
+            0.0
+        };
+        let hangs = |tilt: f32| aim + ahead * over * (tilt / STEEP).clamp(0.0, 1.0);
         let wants = above(look.turn, straight, |tilt| {
-            gets(aim, turn(tilt) * line * ENOUGH)
+            gets(hangs(tilt), turn(tilt) * line * ENOUGH)
         });
         let takes = TILTS[(wants < self.tilt) as usize];
         self.tilt += (wants - self.tilt) * if first { 1.0 } else { part(dt, takes) };
@@ -263,6 +279,8 @@ impl Follow {
         }
         let back = turn(self.tilt) * line;
         let turn = turn(self.tilt.min((BOWS - downwards(look.turn)).max(0.0)));
+        let far = mix([far, far.min(ABOVE)], (self.tilt * 2.0).min(1.0));
+        let aim = hangs(self.tilt);
         let now = if self.tilt == 0.0 {
             straight
         } else {
@@ -295,11 +313,14 @@ impl Follow {
         let up = Vec3::Y * self.lift;
         let eye = eye + up.normalize_or_zero() * gets(eye, up);
         let near = eye.distance(chest);
+        let still = look.velocity.length_squared() < 0.1;
+        self.still +=
+            (still as u8 as f32 - self.still) * if first { 1.0 } else { part(dt, SETTLES) };
         Shot {
             eye,
             turn,
             fov: (mix(OPEN, tall) + ROOF_OPEN * self.roof + FAST_OPEN * self.fast).to_radians(),
-            shows: ((near - SHOWS[0]) / (SHOWS[1] - SHOWS[0])).clamp(0.0, 1.0),
+            shows: ((near - SHOWS[0]) / (SHOWS[1] - SHOWS[0])).clamp(STANDS * self.still, 1.0),
         }
     }
 }
