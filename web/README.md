@@ -208,8 +208,11 @@ Up to four workers load the zones side by side, each its own. The first one also
   nothing. Where not everything fits, the coarse looks and what is nearest stay, and the block of
   4 MB that is worth least goes. The others read from it. A piece that comes back damaged is
   fetched again.
-- Where the browser gives no disk, as in some private windows, each worker holds the last 16 MB of
-  its pieces in memory, and fetches more often.
+- Where the browser gives no disk, as in some private windows, that worker keeps 64 MB of them in
+  memory for all, in the same way, and nothing is loaded ahead. Each of the others holds what it is
+  working on, up to 16 MB, as in every window of Safari's engine.
+- A piece that comes for the third time within two minutes waits a second before, and then twice as
+  long each time, up to 32 s: so nothing that is thrown away at once can fill the line.
 
 Whole files (`store.rs`) go straight to disk, named by the hash the world file asks for, and only
 the few MB before the pages into memory. One that broke off goes on from there. Without a disk the

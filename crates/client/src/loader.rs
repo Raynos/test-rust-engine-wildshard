@@ -1532,8 +1532,9 @@ fn places(kinds: usize, layout: &Layout) -> Vec<Vec<[f32; 3]>> {
     all
 }
 
-/// Opens the disk for writing, and tells the loading screen if there is none or little of it.
-async fn keeper(files: &[KindFile], steps: &Steps) -> Option<Keeper> {
+/// Opens the disk for writing, and tells the loading screen if there is none or little of it. Without one,
+/// pieces are kept in memory.
+async fn keeper(files: &[KindFile], steps: &Steps) -> Keeper {
     let hashes: Vec<Hash> = files.iter().map(|f| f.hash.unwrap_or_default()).collect();
     // For whoever comes back from release 25 or before, with the two lines below: see there.
     let old = moved::old_files(&hashes).await;
@@ -1545,11 +1546,11 @@ async fn keeper(files: &[KindFile], steps: &Steps) -> Option<Keeper> {
             if let Some(bytes) = short {
                 steps.tell("short", (bytes as f64).into());
             }
-            Some(keeper)
+            keeper
         }
         Err(why) => {
             steps.tell("not_kept", why.into());
-            None
+            Keeper::in_memory(&hashes)
         }
     }
 }
@@ -1636,13 +1637,14 @@ async fn open(
             has_list = briefs.is_some();
             steps.at("opening the disk");
             let keeper = keeper(&files, &steps).await;
+            let on_disk = keeper.is_on_disk();
             for port in &lines[1..] {
-                let said = files_out(&files, keeper.is_some(), &now, has_list);
+                let said = files_out(&files, on_disk, &now, has_list);
                 let _ = port.post_message(&said);
             }
             // Whoever takes over later opens only what it is asked about.
-            let known = files_out(&files, keeper.is_some(), &[], has_list);
-            if keeper.is_some() {
+            let known = files_out(&files, on_disk, &[], has_list);
+            if on_disk {
                 loader.reader.open().await;
             }
             let (scope, steps) = (scope.clone(), steps.clone());

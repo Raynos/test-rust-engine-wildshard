@@ -395,7 +395,8 @@ still downloaded ahead at full speed, seen or not.
   sharp (2026-12-23).
 - *How long opening takes:* a whole zone 47 to 86 ms from disk with its tables, in Safari's engine
   (nine zones, one run), and 4.5 MB on average. No frame waits for it: the far record stands in.
-  Without a disk, front and tables are downloaded again, and the loading screen says so.
+  Without a disk, front and tables come from the 64 MB that the first loader keeps in memory, or are
+  downloaded again, and the loading screen says so.
 - *The disk, now:* never over 1 GB, whatever the number of cells or kinds, and less if the browser
   gives less. Below that it takes 108% of the files that the 5 x 5 cells round the player need. With
   more kinds than fit, the one left longest ago goes, and is downloaded again when it comes near.

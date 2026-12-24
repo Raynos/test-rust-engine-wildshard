@@ -50,6 +50,11 @@ const OTHERS: u8 = 2;
 const AT_ONCE: f64 = 0.5;
 /// So often may a piece come damaged.
 const DAMAGED: u8 = 5;
+/// One that comes again and again is thrown away sooner than it is of use, and the line has better to do. The
+/// first time it comes again at once, and then after so many seconds and always twice as many, up to the last.
+const REPEATS: [f64; 2] = [1.0, 32.0];
+/// After so many seconds without coming it counts as new.
+const NEW_AGAIN: f64 = 120.0;
 /// So often in a row may answers for a piece end as if all were well, and bring none.
 const SHORT: u8 = 5;
 /// And so often may that happen to a file of which nothing at all comes in between. Twice as often:
@@ -103,6 +108,8 @@ struct File {
     used: Vec<f32>,
     /// By piece: it was here at some time on this visit, so to load it would be to load it again.
     came: Vec<bool>,
+    /// By piece: how often it came lately, and when last, in seconds.
+    often: Vec<(u8, f64)>,
     /// By piece: the number of the request that has it now, or had it last.
     asked_by: Vec<u32>,
     /// How often the server didn't have the file that it should, and when that last was.
@@ -147,6 +154,13 @@ impl File {
         }
         pieces.retain(|&i| std::mem::replace(&mut self.wanted[i], f32::INFINITY) < f32::INFINITY);
         pieces
+    }
+
+    /// It came so often lately that it has to wait.
+    fn rests(&self, piece: usize, now: f64) -> bool {
+        let (times, last) = self.often[piece];
+        let [first, most] = REPEATS;
+        times > 1 && now < last + (first * f64::from(times - 2).exp2()).min(most)
     }
 
     /// The smallest piece that a trial can ask for: of the coarse look, if that isn't whole.
@@ -214,6 +228,9 @@ pub struct Line {
     full: bool,
     /// Something that was loaded ahead isn't here any more, and is in no line.
     lacks: bool,
+    /// When `next` was last asked, in seconds, and whether something had to wait because it came too often.
+    now: f64,
+    held_back: bool,
     /// Until then somebody waits for the first view.
     view_until: f64,
     /// Until then zones are being opened, and nothing is loaded ahead beside that.
@@ -256,6 +273,7 @@ impl Line {
             fits: vec![false; n],
             used: vec![-1.0; n],
             came: (0..n).map(|i| here.get(i) == Some(&true)).collect(),
+            often: vec![(0, 0.0); n],
             asked_by: vec![0; n],
             pieces,
             places,
@@ -509,7 +527,7 @@ impl Line {
 
     /// What to ask for now, if there is a free request for it. `now` is in seconds.
     pub fn next(&mut self, now: f64) -> Option<Fetch> {
-        self.full = false;
+        (self.full, self.now, self.held_back) = (false, now, false);
         if self.limit == Limit::Stop {
             return None;
         }
@@ -521,10 +539,13 @@ impl Line {
             .retain(|&(z, i)| files[z].states[i] == State::Missing);
         let ready = |z: usize| files[z].not_before <= now;
         let left = self.left.saturating_sub(self.on_way);
-        let too_much = Cell::new(false);
+        let (too_much, held_back) = (Cell::new(false), Cell::new(false));
         // Near the limit a small piece may still come where a larger one can't.
         let may = |&&(z, i): &&(usize, usize)| {
             let asks = files[z].states[i] == State::Missing && ready(z);
+            let rests = asks && files[z].rests(i, now);
+            held_back.set(held_back.get() || rests);
+            let asks = asks && !rests;
             let small = files[z].pieces[i].len as u64 <= left;
             too_much.set(too_much.get() || asks && !small);
             asks && small
@@ -544,6 +565,7 @@ impl Line {
             let rank = |w: &&(usize, usize)| files[w.0].wanted[w.1];
             rank(a).total_cmp(&rank(b))
         });
+        self.held_back = held_back.get();
         if let Some(&(z, i)) = soonest {
             return self.ask(z, i, true);
         }
@@ -566,6 +588,11 @@ impl Line {
         self.full = next.is_none() && too_much.get();
         let (z, i) = next?;
         self.ask(z, i, false)
+    }
+
+    /// Something is wanted that came too often lately, so somebody has to look again soon.
+    pub fn holds_back(&self) -> bool {
+        self.held_back
     }
 
     /// Is this request only to see whether a file that was given up is back?
@@ -628,7 +655,7 @@ impl Line {
         if self.running[!wanted as usize] >= REQUESTS[!wanted as usize] {
             return None;
         }
-        let left = self.left.saturating_sub(self.on_way);
+        let (left, now) = (self.left.saturating_sub(self.on_way), self.now);
         let most = self.request_bytes(wanted).min(left);
         let f = &mut self.files[zone];
         let soon = f.ahead[piece] + TOGETHER;
@@ -645,7 +672,7 @@ impl Line {
             let again = once && f.came[i] && f.wanted[i] == f32::INFINITY;
             // One in which an answer ended goes alone, or it would hold up its neighbours.
             let alone = f.short[i] > 0 || f.short[piece] > 0;
-            f.states[i] == State::Missing && !again && !alone
+            f.states[i] == State::Missing && !again && !alone && !f.rests(i, now)
         };
         let mut i = to;
         while i < f.pieces.len() && missing(i) && end(i) - f.pieces[from].at <= most {
@@ -721,6 +748,12 @@ impl Line {
         }
         f.states[piece] = State::Here;
         f.came[piece] = true;
+        let (times, last) = &mut f.often[piece];
+        *times = match self.now - *last > NEW_AGAIN {
+            true => 1,
+            false => times.saturating_add(1),
+        };
+        *last = self.now;
         f.failed = 0;
         f.short[piece] = 0;
         f.all_short = 0;
@@ -1058,6 +1091,40 @@ mod tests {
         assert_eq!(l.next(0.0).unwrap().pieces, 1..2);
         l.damaged(0, 3);
         assert!(l.lacks());
+    }
+
+    #[test]
+    fn what_comes_again_and_again_waits_longer_each_time() {
+        let mut l = alike(2, false);
+        let (mut now, mut waits) = (100.0, Vec::new());
+        for _ in 0..9 {
+            l.want(0, 0, 0.0);
+            let from = now;
+            let f = loop {
+                if let Some(f) = l.next(now) {
+                    break f;
+                }
+                assert!(l.holds_back(), "somebody has to look again");
+                now += 0.5;
+            };
+            waits.push(now - from);
+            finish(&mut l, &f);
+            l.gone(0, 0);
+        }
+        assert_eq!(waits, [0.0, 0.0, 1.0, 2.0, 4.0, 8.0, 16.0, 32.0, 32.0]);
+        // The others don't wait for it, and don't take it along.
+        l.want(0, 0, 0.0);
+        l.want(0, 1, 5.0);
+        let f = l.next(now).unwrap();
+        assert_eq!(f.pieces, 1..2);
+        finish(&mut l, &f);
+        // Much later it is as good as new.
+        now += 1_000.0;
+        let f = l.next(now).unwrap();
+        finish(&mut l, &f);
+        l.gone(0, 0);
+        l.want(0, 0, 0.0);
+        assert!(l.next(now).is_some() && !l.holds_back());
     }
 
     #[test]
