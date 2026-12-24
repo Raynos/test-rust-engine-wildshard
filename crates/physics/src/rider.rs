@@ -210,6 +210,21 @@ pub struct Riding {
     pub helm: f32,
 }
 
+impl Riding {
+    /// On level ground, and at rest.
+    pub fn still(yaw: f32) -> Self {
+        Self {
+            yaw,
+            bank: 0.0,
+            speed: 0.0,
+            low: 0.0,
+            face: Vec3::Y,
+            sail: 0.0,
+            helm: 0.0,
+        }
+    }
+}
+
 /// All places are the middle of the board, in metres from the same point as `Near::at`.
 #[derive(Clone, Copy, Debug)]
 pub struct Rider {

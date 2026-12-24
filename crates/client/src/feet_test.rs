@@ -383,6 +383,22 @@ fn the_board_stops_where_the_world_ends() {
 }
 
 #[test]
+fn whoever_comes_on_the_board_is_on_it_while_the_ground_is_still_on_its_way() {
+    let mut g = Game::new(&[ground(-20.0, 40.0)], Vec3::Y * 1.7, |_, _| (0.4, true));
+    g.press(Way::Walking);
+    g.feet.mount(Some(&touch::BOARD));
+    for i in 0..256 {
+        g.frame(Vec3::ZERO, false);
+        assert!(g.feet.riding().is_some(), "on foot in frame {i}");
+    }
+    assert!(g.feet.mounted().is_some() && g.feet.stands());
+    // And off it they are on foot.
+    g.feet.mount(None);
+    g.go(Vec3::ZERO, 0.5);
+    assert!(g.feet.riding().is_none() && g.feet.stands());
+}
+
+#[test]
 fn whoever_presses_f_in_the_air_falls_at_once_and_as_fast_as_things_fall() {
     // The ground comes late, piece by piece, or is here; and they stood, flew up or flew on.
     let strips: Vec<_> = (-40..40)

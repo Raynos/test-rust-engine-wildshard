@@ -440,6 +440,21 @@ fn rook_stands_on_the_board_and_steps_on_and_off_without_a_jump() {
     assert!(worst < 0.8, "a bone turns {worst} in one step");
 }
 
+/// Who comes to a place on a board was never seen without it: no board swings in from behind them, out of the ground.
+#[test]
+fn who_is_first_seen_on_the_board_is_on_it_at_once() {
+    let Some(hero) = rook() else {
+        return;
+    };
+    let board = hero.bones.iter().position(|b| b.name == "board").unwrap();
+    let mut p = Player::new(&hero, 0.0);
+    p.go(&hero, riding(0.0, 0.0, 0.0, true), DT);
+    let first = *p.pose();
+    (0..60).for_each(|_| p.go(&hero, riding(0.0, 0.0, 0.0, true), DT));
+    let off = first.steps[board].distance(p.pose().steps[board]);
+    assert!(off < 0.05, "the board is {off} m from where it goes");
+}
+
 /// Whoever takes over in the middle of a movement goes on in it, as if they had been there all the time.
 #[test]
 fn another_body_goes_on_in_the_same_step() {
