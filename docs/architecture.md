@@ -369,8 +369,9 @@ A world of 9, 32, 100 or 1,000 kinds takes the same memory, disk and time. So:
 
 - *At the start:* the kind that the player stands in, with any within 150 m, and with it the picture begins. It has
   the line for itself at first. Then come the kinds whose far shape is wrong by more than 7.5% of the picture's
-  height where the camera looks, however far off they are. They open without their fields of plants (`FELD`), which
-  nobody sees from there. One can fly once these are in the picture. Then the plants follow, and the others in the
+  height where the camera looks, however far off they are, the largest first. For this a kind counts as wide as its
+  cell, and as wrong as its far record says. Nothing gets finer until they are there. They open without their fields of plants (`FELD`), which
+  nobody sees from there; if those can't be had, they are asked for again every 10 s. One can fly once these are in the picture. Then the plants follow, and the others in the
   5 x 5 cells, one for each loader, the nearest first. All of these come whole and at full line speed. PLAY waits
   for them all.
 - *In flight:* also those that will stand in the 5 x 5 one cell further. They get the line first, for at
