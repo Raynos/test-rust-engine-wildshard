@@ -1,58 +1,82 @@
-# The Mac app against the page
+# The Mac app
 
-`crates/app` is the engine without a browser. This is what it has, what it lacks
-against the page of release 36, and how each point is proven. "Out of sight"
-means steps with `--play`, drawn into a picture.
+`crates/app` is the engine without a browser, as `Wildshard.app`. The same engine
+draws the same world as in the page, and the menu has the page's words, colours
+and order.
 
-## There and proven, on release 35's world
+    crates/app/mac/bundle.sh DATA Wildshard.app [VERSION]
 
-- **Flying, noclip, walking, jumping, sprinting:** steps out of sight, by the
-  numbers of `say` and by pictures.
-- **The window:** opened hidden, with the world in it. Nobody has held a real
-  mouse and keyboard yet.
-- **The disk store:** two starts on an empty folder load 727 MB, then 16 MB.
-- **The browser loses nothing:** its .wasm with and without the feature, compared
-  section by section on `ae4c3a6`. The same code; nine line numbers differ.
+builds it: the program, the icon, and the world (about 440 MB) inside. `MUSIC`
+names the folder of the music if that lies apart. It is signed for the Mac it was
+made on. For others it needs a Developer ID (`SIGN`), which only the owner can
+give.
 
-## Written and compiled, not yet proven
+## How it is made
 
-- **Release 36 as a whole** (crowd, water, lifts, rides, gliding): clippy is
-  clean. To prove: the same steps on 36's world, beside the page's pictures.
-- **Heroes (C), mounts and boats (H), hoverboard (B):** on foot, ride and swim
-  out of sight, a picture of each.
-- **Other people (`--people PORT`):** `crates/server` with its `walkers` beside
-  the app; `say` counts them and the picture shows them.
-- **Music (+ and - for the volume):** `MUSIC=FOLDER cargo test` renders a loop
-  into memory. Its sound, by somebody who listens.
-- **The browser loses nothing on 36:** both .wasm built there and compared.
+- **The world lies in the .app** and is read from there. A start needs no line,
+  and nothing is stored a second time.
+- **A newer world** is a folder with a `files.json`: size and checksum of each
+  file, and which engine it fits. `Wildshard --update FROM` gets only the files
+  that differ, goes on after a break, and checks each. The next start takes them,
+  or the world in the .app if anything is wrong with them. No address is built in.
+- **What it remembers** (place, view, way, hero, name, window, settings) is
+  written every 5 s and at the end, always as a whole file:
+  `~/Library/Application Support/Wildshard/saved.json`.
+- **The menu lies on a sheet of glass** before the picture, with a device of its
+  own. It is there before the engine is, and stays when the engine has lost the
+  card. In flight the sheet is hidden. The small map, the numbers and the notes
+  are painted into the engine's own picture.
+- **Other people** only through a server on the same Mac (127.0.0.1:8200).
+- **After a lost card** that the engine can't mend itself, a new engine begins
+  where one was. After the fourth time in a minute it says so, with a report to
+  copy. The report goes nowhere by itself.
 
-## Missing
+## What it can do and the page can't
 
-- **Loading from the net, going on after a break:** proven when a start with an
-  empty folder, cut off halfway, ends with every file's checksum right.
-- **The loading screen and "Fly early":** pictures at a slowed line; one can fly
-  before all is there.
-- **The main menu and pause:** every point of the page's menu by keys, a picture
-  of each sheet.
-- **The map (M), and travel from it:** one picks a zone and `say` is there.
-- **The cards of the zones:** a click on each leads to its zone.
-- **Settings** (look speed, music, hero, numbers in the corner, saved world):
-  changed, closed, opened again: still so.
-- **Hints on the picture:** they stand in the window's title now. A picture shows
-  one over the game.
-- **The hero sheet with names and homes:** C only goes to the next one.
-- **The benchmark and the numbers in the corner:** its result file beside the
-  page's, on the same way.
-- **The calm way over all zones ("Fly by itself"):** P is the engine's own
-  autopilot. The page's way flown to its end.
-- **Starting again after the graphics card is lost:** a loss made on purpose; the
-  picture comes back and the place is kept.
-- **The report of what went wrong:** a broken file on purpose; the report names it.
-- **Full screen:** one key there and back, with no late frames in `say`.
-- **Credits:** the page's text, opened from the menu.
-- **One signed .app with its icon:** started by a double click on a Mac that has
-  never seen it. Needs a signing key, which only the owner can give.
-- **How fast it is against Chrome:** milliseconds on the card at the corner
-  (34,35), 3456x1964, app and Chrome in turns. The script is ready.
+- **The screen's own beat.** The page draws when the browser asks. The app hears
+  each beat of the screen on a thread of its own, draws one picture for it, and
+  moves the world by the even time between two beats. It counts the pictures that
+  were really shown (`shown`).
+- **A thread that goes first.** Drawing and the beat run at the highest class of
+  the system, and in full screen the Mac's Game Mode puts them before all else.
+- **Metal without a step between.** No second process that checks and passes on
+  every command.
+- **Loading beside drawing.** Files can go straight into memory that the card
+  reads. The page has to pass them through its own memory.
+- **Larger pools.** No limit of a browser on one buffer or on all of them.
 
-Touch and the phone's sheets are left out on purpose: this is a Mac.
+Two bring most: the beat with its fast thread, which is built, and loading taken
+off the drawing thread, which waits for a new measurement.
+
+## How each point is proven
+
+Out of sight means steps with `--play`, drawn into a picture. `--menu` begins
+them at the menu and shows all that a player sees. `--ghost` is a real window that
+nobody sees and that takes neither mouse nor keyboard.
+
+| What                      | Proof                                       |
+|---------------------------|---------------------------------------------|
+| Starts by a double click  | With the network off                        |
+| Remembers                 | Five places, once after a crash             |
+| Heroes, rides, water,     | The page's own film beside the app's        |
+| lifts, gliding, board     |                                             |
+| Other people              | App and tab see each other wave             |
+| Menu, map, settings,      | A picture of each, and `say` after each way |
+| hints, heroes, credits    |                                             |
+| Music                     | Rendered into memory: `MUSIC=FOLDER cargo   |
+|                           | test`. By ear only by somebody who listens  |
+| Trouble                   | A broken file, and a lost card, on purpose  |
+| Smooth                    | No late picture in 10 minutes over all      |
+|                           | zones at 120 a second                       |
+| Fast                      | Milliseconds against Chrome at the corner   |
+|                           | (34,35), in turns                           |
+| The page loses nothing    | Its .wasm with and without all this         |
+
+Proven so far, on the world of release 35 and without the menu: flying, noclip,
+walking, jumping, sprinting, and a hidden window. Everything else is written and
+waits for its proof.
+
+## Left out on purpose
+
+The benchmark (`--play` measures more), touch, and "Saved world" in the settings:
+there is nothing to remove. New is "Full screen" in the settings and Ctrl+Cmd+F.

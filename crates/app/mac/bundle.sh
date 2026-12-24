@@ -38,6 +38,9 @@ for f in "$data"/* ${MUSIC:+"$MUSIC"/*}; do
   esac
 done
 
+# What the world is made of, so that a newer one only has to bring what differs.
+"$new/Contents/MacOS/Wildshard" --list "$new/Contents/Resources/world"
+
 codesign --force --sign "${SIGN:--}" ${SIGN:+--options runtime --timestamp} "$new"
 codesign --verify --strict "$new"
 rm -rf "$app"

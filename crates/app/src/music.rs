@@ -188,7 +188,8 @@ impl Music {
             return;
         }
         let (to, from) = channel();
-        let file = self.folder.join(format!("music-{next}.m4a"));
+        let name = format!("music-{next}.m4a");
+        let file = stand::path_of(&name).unwrap_or(self.folder.join(&name));
         let seconds = self.follow.loops[next];
         std::thread::spawn(move || to.send(unpacked(&file, seconds)));
         self.comes = Some((next, from));
