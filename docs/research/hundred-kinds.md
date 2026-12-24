@@ -181,7 +181,9 @@ at 50 Mbit/s; what is in view and near comes first.
 PLAY waits until everything that is due in the next ten seconds is there, and not for whole files. On paper
 that was at most 95 MB and 15 s at 50 Mbit/s with 25 different kinds. **The replay says 75 to 79 s**
 (section 4), because pieces of 64 KB bring much that nobody asked for. "Fly early" is the shorter way: with
-pieces of 4 KB, and nothing but what take-off needs, the mean of ten starts is 24 MB instead of 50.
+pieces of 16 KB the mean of ten starts is 30 MB instead of 38, and 5.9 s instead of 7.3 (replayed at 50
+Mbit/s and 40 ms, zones only). Asking for nothing but what take-off needs saves half a second more at best, and
+a quick turn then shows more coarse shapes. So that stays out.
 
 ### What closes again
 
