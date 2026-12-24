@@ -26,6 +26,8 @@ pub struct Motion {
     pub sits: Option<Saddle>,
     /// Pulls up over an edge. Not on a board or a mount.
     pub climb: Option<Climb>,
+    /// A boat: how far the helm is over and where the sail stands, each to the left, 1, or right, -1.
+    pub trim: [f32; 2],
 }
 
 /// How somebody climbs.
@@ -136,6 +138,8 @@ struct Known {
     /// On a board, and what goes on top of it: a curve to the left and right, speed, and bent knees.
     ride: Option<usize>,
     on_ride: [Option<usize>; 4],
+    /// On top of what a boat does: the helm to the left and right, and the sail.
+    on_boat: [Option<usize>; 4],
     /// Bones: the board and its wheel.
     board: Option<usize>,
     wheel: Option<usize>,
@@ -171,6 +175,8 @@ impl Known {
             reach: jump.map(|clip| (clip, highest(hero, clip))),
             ride: one("ride", Drive::Time, false),
             on_ride: ["ride left", "ride right", "ride fast", "ride low"]
+                .map(|name| one(name, Drive::Time, true)),
+            on_boat: ["turn left", "turn right", "sail left", "sail right"]
                 .map(|name| one(name, Drive::Time, true)),
             board: hero.bones.iter().position(|b| b.name == "board"),
             wheel: hero.bones.iter().position(|b| b.name == "board wheel"),
@@ -423,6 +429,12 @@ impl Steps {
                     let sample = self.landed / clip.seconds * (clip.samples - 1) as f32;
                     r.add(land, sample, self.knees);
                 }
+            }
+        }
+        let [helm, sail] = motion.trim;
+        for (clip, part) in self.known.on_boat.iter().zip([helm, -helm, sail, -sail]) {
+            if let Some(clip) = clip.filter(|_| part > 0.001) {
+                r.add(clip, 0.0, part.min(1.0));
             }
         }
     }

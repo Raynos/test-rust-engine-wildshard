@@ -130,7 +130,8 @@ impl Spot {
         {
             (self.steed, self.under) = (Some(steed), Under::default());
         }
-        let hero = steeds[self.steed?.number()];
+        let steed = self.steed?;
+        let hero = steeds[steed.number()];
         // Whoever knows nothing of how it goes still says which way it looks.
         let still = Ride {
             yaw: o.yaw,
@@ -140,7 +141,12 @@ impl Spot {
             face: Vec3::Y,
         };
         let rides = (o.steed).map(|_| (o.ride.unwrap_or(still), o.at));
-        self.under.go(hero, rides, motion, dt)
+        // Nobody says how a boat's helm and sail stand. The curve and the wind do.
+        let sail = (steed.mount.sails).map_or(0.0, |s| s.over(self.under.sail, o.yaw, dt));
+        let helm = o.ride.map_or(0.0, |r| -r.bank);
+        let trim = [helm, sail];
+        self.under
+            .go(hero, steed, rides, Motion { trim, ..motion }, dt)
     }
 }
 

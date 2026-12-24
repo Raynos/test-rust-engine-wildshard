@@ -313,7 +313,7 @@ impl Page {
         let keys = match way {
             0 => "noclip on    N off, F walk, B hoverboard, H ride",
             1 => "noclip off   N on, F walk, B hoverboard, H ride",
-            _ if now(Now::Horse) == 1.0 => "riding       H walk, F fly, Shift gallop, Space jump",
+            _ if now(Now::Horse) == 1.0 => "riding       H off, F fly, Shift faster, Space jump",
             _ if now(Now::Rides) == 1.0 => "riding       B walk, F fly, Space jump",
             _ => {
                 "walking      F fly, B hoverboard, H ride, Shift run, Space jump, twice and held: glide"

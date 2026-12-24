@@ -167,14 +167,17 @@ pub(crate) fn cast(
     // In particular the side already resting against a riser cannot
     // block an upward cast because of a noisy grazing GJK normal.
     let vertical = way.x == 0. && way.z == 0.;
-    let cap = if vertical && way.y > 0. {
+    // One that lies has no lower cap.
+    let lies = low.x != high.x || low.z != high.z;
+    let cap = if !lies && vertical && way.y > 0. {
         high
-    } else if vertical
-        || low == high
-        || t.a.y.max(t.b.y).max(t.c.y) <= pos.translation.y.min(end.y) + low.y
+    } else if !lies
+        && (vertical
+            || low == high
+            || t.a.y.max(t.b.y).max(t.c.y) <= pos.translation.y.min(end.y) + low.y)
     {
         low
-    } else if t.a.y.min(t.b.y).min(t.c.y) >= pos.translation.y.max(end.y) + high.y {
+    } else if !lies && t.a.y.min(t.b.y).min(t.c.y) >= pos.translation.y.max(end.y) + high.y {
         high
     } else {
         let mut hit = details::cast_shapes_support_map_support_map(pos, way, t, shape, options)?;

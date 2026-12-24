@@ -1,9 +1,11 @@
 //! Rapier queries over streamed solid pages.
+mod boat;
 mod body;
 mod carry;
 pub mod mover;
 mod pool;
 mod walk;
+pub use boat::BOAT;
 pub use body::{Body, Hit, ray};
 pub use carry::{Carries, On, Ride};
 pub use pool::{Ask, Near, Pages, Stats, TABLES, Touch, ZONES};
@@ -18,7 +20,7 @@ mod index;
 mod rider;
 mod scene;
 pub use horse::{CAMEL, HORSE};
-pub use rider::{BOARD, FASTEST, HOVERS, Mount, Rider, Riding};
+pub use rider::{BOARD, FASTEST, HOVERS, Hull, Mount, OnWater, Rider, Riding, Sails};
 pub use scene::Moved;
 mod climb;
 pub use climb::Climbing;
