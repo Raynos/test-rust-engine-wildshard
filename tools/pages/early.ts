@@ -156,7 +156,9 @@ async function visit(name: 'chrome' | 'safari', engine: string, site: Site | nul
     void p.goto(address, { waitUntil: 'commit' }).catch((e: Error) => said.push(`it can't be opened: ${e.message.split('\n')[0]}`));
 
     let here: Look | null = null;
-    for (; Date.now() - began < limit * 1000; await sleep(100)) {
+    // GitHub Pages gives a file another mark (ETag) every few minutes, with the same bytes. Here it happens all the time.
+    for (let turn = 1; Date.now() - began < limit * 1000; turn++, await sleep(100)) {
+      if (!standIn && turn % 3 === 0) site?.another();
       here = await look();
       if (here?.fault || said.includes('the page crashed')) return await red(`it stopped after ${since()} s, before "Fly early" came`);
       if (here?.button) break;
@@ -173,9 +175,9 @@ async function visit(name: 'chrome' | 'safari', engine: string, site: Site | nul
 
     // The engine's own count, second by second, and one look at what is really on the screen.
     const each: number[] = [];
-    let before = flies.frames;
+    let before = flies.frames, changed = 0;
     for (let s = 1; s <= watch; s++) {
-      if (s === 2) site?.another();
+      if (s === 2 && !standIn) { site?.another(); changed = Date.now(); }
       await sleep(1000);
       const now = await look();
       if (!now) return await red(`it flies, and in second ${s} the page doesn't answer any more`);
@@ -190,8 +192,10 @@ async function visit(name: 'chrome' | 'safari', engine: string, site: Site | nul
     if (shot.length < 12_000) return await red(`it counts pictures, but the middle of the screen is empty (${shot.length} bytes)`);
     if (said.some((s) => s.startsWith('error') || s.startsWith('the page crashed'))) return await red('it flies, but not without errors');
     // The files were given other marks on the way, as online. What comes after that has to come all the same.
-    if (said.some((s) => /not a part|can't be had/.test(s))) return await red('it flies, but a file could not be loaded to its end');
-    console.log(`ok    ${name}: "Fly early" came after ${came} s, and then ${each.join(', ')} pictures a second. ${join(out, `${name}.png`)}`);
+    const after = changed && site ? site.asked.filter((a) => a.at > changed && a.name.endsWith('.wshard')) : [], whole = after.filter((a) => a.status !== 206 && !(a.status === 404 && site!.has(a.name)));
+    if (whole.length || said.some((s) => /not a part|can't be had/.test(s))) return await red(`it flies, but the server's files got another mark, and then ${whole.length} of ${after.length} parts of zones came as whole files`);
+    if (changed && site && !after.length) return await red('it flies, but no part of a zone was asked for after the files got another mark. That says nothing: --mbit has to be less');
+    console.log(`ok    ${name}: "Fly early" came after ${came} s, and then ${each.join(', ')} pictures a second${changed && site ? `, and ${after.length} parts of zones after the files got another mark` : ''}. ${join(out, `${name}.png`)}`);
     return true;
   } catch (e) {
     console.log(`WRONG ${name}: broke off: ${String((e as Error).message).replace(/\s+/g, ' ').slice(0, 500)}`);
