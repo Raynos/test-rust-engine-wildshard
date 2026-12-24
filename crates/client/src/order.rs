@@ -7,7 +7,8 @@
 //! unloaded on a slow line. Zones further out aren't loaded ahead, or a world of 100 kinds would come
 //! whole.
 //!
-//! First comes the coarse look of every zone, then what is wanted, then the rest of the zones around.
+//! First comes what one has to see to fly, then the coarse look of every zone, then what else is wanted, then the
+//! rest of the zones around. That one waits until one can fly.
 //! Wanted pieces and the others have requests of their own, so none waits behind a long line of
 //! others, and nothing new is loaded ahead while something wanted has no request yet.
 //!
@@ -41,9 +42,6 @@ const SPEED: f32 = 100.0;
 pub const AROUND: i32 = 2;
 /// Pieces ahead go into one request if they are needed within so many seconds of each other.
 const TOGETHER: f32 = 4.0;
-/// While somebody waits for the first view, the line counts as full once so many times the bytes are under
-/// way that it brings until an answer begins.
-const FULL: f64 = 2.0;
 /// Before trying again after a request that failed, in seconds.
 const PAUSES: [f64; 5] = [1.0, 2.0, 4.0, 8.0, 15.0];
 /// So often may a server say that it has another file or none. Answers within so many seconds of
@@ -55,6 +53,9 @@ const DAMAGED: u8 = 5;
 /// One that comes again and again is thrown away sooner than it is of use, and the line has better to do. The
 /// first time it comes again at once, and then after so many seconds and always twice as many, up to the last.
 const REPEATS: [f64; 2] = [1.0, 32.0];
+/// What leaves the picture so many pixels wrong goes even before the coarse look of other zones: it is what one
+/// has to see to fly. The streamer gives such pixels as a negative rank.
+const HURRIES: f32 = -stream::follow::FLY_PX;
 /// After so many seconds without coming it counts as new.
 const NEW_AGAIN: f64 = 120.0;
 /// So often in a row may answers for a piece end as if all were well, and bring none.
@@ -360,7 +361,7 @@ impl Line {
     }
 
     /// Until then, in seconds, somebody waits for the first view. What it shows gets the whole line, and
-    /// something is loaded ahead only where the line would run empty.
+    /// something is loaded ahead only while nothing at all is under way.
     pub fn view_first(&mut self, until: f64) {
         self.view_until = until;
     }
@@ -560,30 +561,30 @@ impl Line {
             too_much.set(too_much.get() || asks && !small);
             asks && small
         };
-        // The coarse look of every zone comes before anything fine.
+        // The coarse look of every zone comes before anything fine, but not before what one has to see to fly.
         let mut coarse = self
             .order
             .iter()
             .rev()
             .take_while(|&&(z, i)| files[z].pieces[i].first);
         let coarse = coarse.find(may);
-        if let Some(&(z, i)) = coarse {
-            return self.ask(z, i, false);
-        }
         let soonest = self.waiting.iter().filter(may);
         let soonest = soonest.min_by(|a, b| {
             let rank = |w: &&(usize, usize)| files[w.0].wanted[w.1];
             rank(a).total_cmp(&rank(b))
         });
         self.held_back = held_back.get();
+        let hurries = |&(z, i): &(usize, usize)| files[z].wanted[i] <= HURRIES;
+        if let Some(&(z, i)) = coarse.filter(|_| !soonest.is_some_and(hurries)) {
+            return self.ask(z, i, false);
+        }
         if let Some(&(z, i)) = soonest {
             return self.ask(z, i, true);
         }
         if now < self.open_until {
             return None;
         }
-        let enough = (self.rate * self.first_byte * FULL).max(LEAST as f64);
-        if now < self.view_until && self.running[0] > 0 && self.on_way as f64 >= enough {
+        if now < self.view_until && self.running != [0, 0] {
             return None;
         }
         // One that is only asked for stays: if its request fails, it has to come again by itself.
@@ -1692,6 +1693,18 @@ mod tests {
     }
 
     #[test]
+    fn what_one_has_to_see_to_fly_comes_before_the_coarse_looks() {
+        let mut l = line_of(140);
+        l.aim([0.0; 3], 100.0);
+        l.want(0, 30, 1.01 * HURRIES);
+        l.want(0, 60, 0.99 * HURRIES);
+        let a = l.next(0.0).unwrap();
+        assert!(a.wanted && a.pieces.contains(&30));
+        assert_eq!(l.next(0.0).unwrap().pieces, 0..2, "the coarse look");
+        assert!(l.next(0.0).unwrap().pieces.contains(&60));
+    }
+
+    #[test]
     fn what_is_wanted_jumps_the_queue_and_holds_up_the_rest() {
         let mut l = line_of(140);
         l.aim([0.0; 3], 100.0);
@@ -1713,8 +1726,7 @@ mod tests {
     }
 
     #[test]
-    fn the_first_view_gets_the_line_and_what_lies_ahead_only_fills_it() {
-        // 6 MB/s and 0.1 s until an answer begins: full with 1.2 MB under way.
+    fn the_first_view_gets_the_line_and_what_lies_ahead_comes_when_nothing_else_does() {
         let line = |wanted: usize| {
             let mut l = line_of(200);
             l.measured(6e6, 0.1);
@@ -1732,13 +1744,13 @@ mod tests {
             let wanted = all.iter().filter(|&&w| w).count();
             (wanted, all.len() - wanted)
         };
-        assert_eq!(kinds(&mut line(14), 1.0), (14, 0), "1.4 MB under way");
-        let (wanted, ahead) = kinds(&mut line(4), 1.0);
-        assert!(
-            wanted == 4 && (1..REQUESTS[1]).contains(&ahead),
-            "{ahead} fill it"
+        assert_eq!(kinds(&mut line(14), 1.0), (14, 0), "all of the line");
+        assert_eq!(
+            kinds(&mut line(4), 1.0),
+            (4, 0),
+            "what they lead to is next"
         );
-        assert_eq!(kinds(&mut line(0), 1.0), (0, REQUESTS[1]), "nobody asks");
+        assert_eq!(kinds(&mut line(0), 1.0), (0, 1), "nobody asks");
         let mut l = line(14);
         assert_eq!(kinds(&mut l, 1.0).1, 0);
         assert_eq!(kinds(&mut l, 30.0).1, REQUESTS[1], "never for longer");

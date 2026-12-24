@@ -9,9 +9,9 @@
 
 use format::solid::Solid;
 use format::zone::today::{Of, Today};
-use format::{FAR_TIER, NONE, PageEntry, Segment, Shard, page_kind, tag};
+use format::{NONE, PageEntry, Segment, Shard, page_kind, tag};
 
-use crate::front::Start;
+use crate::front::{COARSE, Start};
 use crate::order::Piece;
 
 /// Pages of this step and coarser are a zone's first look: an error of some 4 m and more.
@@ -93,7 +93,7 @@ fn packs(shard: &Shard, today: &Today, most: u32) -> Vec<Piece> {
             len: e.len,
             ball,
             error: group.map_or(0.0, |g| g.error),
-            first: group.is_some_and(|g| g.tier > FAR_TIER),
+            first: group.is_some_and(|g| g.tier >= COARSE),
         };
         let sort = (
             std::mem::discriminant(&p.of),
@@ -204,7 +204,6 @@ impl Pieces {
     /// Up to here the file is worth fetching in one go before anything else.
     pub fn first_end(&self, front: u64) -> u64 {
         let first = self.list.iter().take_while(|p| p.first).last();
-        // A zone file has it inside its front.
         let end = first.map_or(front, |p| p.at + p.len as u64).max(front);
         if end - front > WITH_FRONT { front } else { end }
     }

@@ -367,12 +367,14 @@ A world of 9, 32, 100 or 1,000 kinds takes the same memory, disk and time. So:
 
 **Which kinds open, and when** (`openings.rs`; it needs `name.kinds` beside the world file):
 
-- *At the start:* the kinds in the 5 x 5 cells round the player, whole and at full line speed. PLAY waits
-  for these only.
+- *At the start:* the kind that the player stands in, with any within 150 m, and with it the picture begins. It has
+  the line for itself until one can fly. Then the others in the 5 x 5 cells round it follow, one for each loader,
+  the nearest first. All of these come whole and
+  at full line speed. PLAY waits for these only.
 - *In flight:* also those that will stand in the 5 x 5 one cell further. They get the line first, for at
   most 10 s.
 - *When the line is idle:* the others, the nearest first, two at a time, up to 300 MB of openings
-  together, and 80 MB without a disk. An opening is a kind's front, its tables and its coarse look. No
+  together, and 80 MB without a disk. An opening is a kind's front, its tables and its coarse look, step 7 and up. No
   detail comes for a kind that hasn't been in the 5 x 5, unless the files of the whole world fit on the
   disk. When the disk is full, these openings go before anything of the 5 x 5, the farthest first.
 - *Until then* the kind's far record from the world file stands there, and `Brain::shut` keeps the

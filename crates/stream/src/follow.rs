@@ -11,6 +11,7 @@
 //! Without [`Brain::line_brings`] nothing of this happens.
 
 use crate::brain::{Brain, FIXED, NO_CAP, ON, PAGE_BYTES, USED, key};
+use crate::load::LADDER_PX;
 use crate::meta::{BAND, MODEL, SKY};
 use crate::pool::State;
 use crate::pos::{Box3, PITCH, V3, box_dist, dot, len};
@@ -92,6 +93,51 @@ impl Brain {
             // Nobody knows yet what stands in a closed one.
             self.closed[content] == 0 && (top.pages == 0 || box_dist(self.local(c), &top.bounds()) >= near || self.by_key.get(key(c, top.group)).is_some_and(there))
         })
+    }
+
+    /// Do the zones whose files aren't open look good enough from here? Their far shapes stand there, which are as
+    /// wrong as the coarsest that they have. In the picture that may be what a flight begins with, and elsewhere
+    /// what a sudden turn may show. Beyond `within` metres a far shape will always do.
+    pub fn closed_are_fit(&self, within: f32) -> bool {
+        (0..self.places.len()).all(|c| {
+            let content = self.places[c].content as usize;
+            if self.closed[content] == 0 {
+                return true;
+            }
+            let (at, top) = (self.local(c as u32), self.zones[content].top);
+            let b = top.bounds();
+            if box_dist(at, &b) > within {
+                return true;
+            }
+            let px = self.cfg.limit_px * self.whole(top.error * self.reach) / box_dist(at, &b).max(1.5);
+            let middle = std::array::from_fn(|k| (b[k] + b[k + 3]) * 0.5 - at[k]);
+            let radius = 0.5 * len(std::array::from_fn(|k| b[k + 3] - b[k]));
+            px < if self.sizes.in_view_soon(middle, radius, self.vel) { FLY_PX } else { LADDER_PX }
+        })
+    }
+
+    /// The kinds that aren't open, stand in the picture as it is now, and whose far shapes are wrong there by more than
+    /// `share` of its height. The worst first.
+    pub fn closed_in_view(&self, share: f32) -> Vec<u32> {
+        let mut found: Vec<(f32, u32)> = Vec::new();
+        for (c, place) in self.places.iter().enumerate() {
+            let content = place.content;
+            if self.closed[content as usize] == 0 {
+                continue;
+            }
+            let (at, top) = (self.local(c as u32), self.zones[content as usize].top);
+            let b = top.bounds();
+            let px = self.cfg.limit_px * self.whole(top.error * self.reach) / box_dist(at, &b).max(1.5);
+            if px < share * self.rows[0] || !self.sizes.sees_box(std::array::from_fn(|k| b[k] - at[k % 3])) {
+                continue;
+            }
+            match found.iter_mut().find(|f| f.1 == content) {
+                Some(f) => f.0 = f.0.max(px),
+                None => found.push((px, content)),
+            }
+        }
+        found.sort_unstable_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
+        found.into_iter().map(|f| f.1).collect()
     }
 
     fn good_enough(&self) -> bool {

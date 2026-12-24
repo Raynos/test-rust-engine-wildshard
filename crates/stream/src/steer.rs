@@ -343,6 +343,13 @@ impl Sizes {
         self.dir == [0.0; 3] || sees(&self.aims[0], c, radius)
     }
 
+    /// The same for a box, given by its least and its greatest corner, seen from the camera. A ball round a whole zone
+    /// reaches far beyond it. Before the first view nobody knows, so it says no.
+    pub fn sees_box(&self, b: [f32; 6]) -> bool {
+        let reaches = |n: &V3| dot(*n, std::array::from_fn(|k| b[k + if n[k] > 0.0 { 3 } else { 0 }])) >= 0.0;
+        self.dir != [0.0; 3] && self.aims[0].iter().all(reaches)
+    }
+
     /// And will it in a moment, if it goes on turning and moves by `vel` a second?
     pub fn in_view_soon(&self, c: V3, radius: f32, vel: V3) -> bool {
         self.in_view(c, radius) || self.aims[1..].iter().zip(SOON_S).any(|(a, s)| sees(a, std::array::from_fn(|k| c[k] - vel[k] * s), radius))

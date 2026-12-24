@@ -386,6 +386,11 @@ impl Zone {
         Ok((zone, facts, codes))
     }
 
+    /// It was opened without its fields of plants, which the file has.
+    pub fn lacks_plants(&self) -> bool {
+        self.today.as_ref().is_some_and(|t| t.lacks_plants)
+    }
+
     /// The map of one of its fields.
     pub fn map(&self, field: u32) -> Result<CutMap, String> {
         let s = &self.shard;
@@ -1047,7 +1052,7 @@ mod cut_test;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::front::{cut, front_len, mended};
+    use crate::front::{cut, front_len, mended, way};
     use crate::links::kid_words;
     use crate::pieces::Pieces;
     use crate::plan::{self, Bench};
@@ -1380,6 +1385,11 @@ mod tests {
         let whole = Start::read(&file.to_vec()).unwrap();
         let pieces = Pieces::of(&whole).unwrap();
         let stored = cut(front);
+        // What a loader asks for of a zone file is just that.
+        if let Some(w) = way(&file[..20_000]).unwrap() {
+            assert_eq!(w.end, len);
+            assert!([&file[..w.hole.start], &file[w.hole.end..w.end]].concat() == stored);
+        }
         for front in [front.to_vec(), mended(stored.clone())] {
             let s = Start::of(&front).unwrap();
             assert!(

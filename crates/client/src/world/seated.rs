@@ -48,6 +48,8 @@ pub(super) struct Tables {
     baked: [u32; 8],
     /// Plants whose maps are on their way to the card.
     filling: maps::Waits<(Seat, Plants), Blocks>,
+    /// Seats for plants whose zone was opened without them, and hasn't got them yet.
+    bare: Vec<Seat>,
     /// Frames since a seat was last filled.
     quiet: u32,
     /// Kinds whose zones have to be written again, and whether their light has changed.
@@ -195,6 +197,7 @@ impl Tables {
             lists: [0, 1].map(|i| (next[i]..next[i] + OWN_LISTS[i]).rev().collect()),
             baked,
             filling: maps::Waits::new(SEATS[PLANTS] as usize),
+            bare: Vec::new(),
             quiet: 0,
             sits: SEATS.map(|n| Vec::with_capacity(n as usize)),
             stale: Vec::with_capacity(most),
@@ -280,6 +283,15 @@ impl World {
                 _ => Some(Costs::default()),
             };
             self.brain.tables(s, costs);
+        }
+        // Whose plants have come since then gets them now.
+        let kinds = &self.kinds;
+        let is_here = |s: &mut Seat| !kinds[s.content as usize].is_bare;
+        let dressed: Vec<Seat> = self.tables.bare.extract_if(.., is_here).collect();
+        for s in dressed {
+            if self.open_plants(r, s).is_none() {
+                self.brain.tables(s, None);
+            }
         }
         self.fill_maps(r);
         if std::mem::take(&mut self.tables.light) {
@@ -406,6 +418,10 @@ impl World {
     }
 
     fn open_plants(&mut self, r: &mut Renderer, s: Seat) -> Option<()> {
+        if self.kinds[s.content as usize].is_bare {
+            self.tables.bare.push(s);
+            return Some(());
+        }
         let k = &mut self.kinds[s.content as usize];
         let f = &k.facts;
         let n = needs::of(f, 0)[PLANTS];
@@ -560,6 +576,7 @@ impl World {
                 self.tables.kinds.leave(s.seat, s.turn);
             }
             PLANTS => {
+                self.tables.bare.retain(|b| *b != s);
                 let part = self.tables.filling.remove(|f| f.0 == s);
                 if let Some(rows) = part.map(|f| f.1).or_else(|| k.at.plants.take()) {
                     self.tables.blocks.extend(rows.blocks);

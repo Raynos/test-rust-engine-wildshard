@@ -61,10 +61,14 @@ pub mod tells {
     pub const LEFT: u32 = 3;
     /// In place of a kind 1: the visit has downloaded too much, so nobody loads anything. 0: go on.
     pub const STOPPED: u32 = 4;
-    /// A kind to open, and how the worker is to say that it's done: `ADD` or `FAILED`.
+    /// A kind to open, and 1 if its fields of plants wait until `PLANTS`. The worker says that it's done with `ADD`
+    /// or `FAILED`.
     pub const OPEN: u32 = 5;
+    /// One can fly, so the plants of the zones that were opened without them may come.
+    pub const PLANTS: u32 = 6;
 }
-
+/// Seconds after which the other zones open although one can't fly yet.
+const ALONE: f64 = 30.0;
 /// For so many seconds at most the first view goes before everything that is loaded ahead.
 const FIRST_VIEW: f64 = 30.0;
 /// Metres the camera has to move before what lies ahead is sorted anew.
@@ -180,12 +184,14 @@ pub struct Fetcher {
     /// What a worker has to know of the world's files, for one that takes over from another.
     files: JsValue,
     openings: RefCell<Openings>,
-    /// The zones round the start are open. Nothing is loaded ahead before that.
+    /// The zones round the start are open. Before that only their coarse looks are loaded ahead.
     begun: Cell<bool>,
     /// The camera and its speed, and where it was when `order` was last told.
     eye: Cell<([f32; 3], f32)>,
     /// Until when the first view goes first, in seconds. None: nobody has said yet where the camera is.
     view_until: Cell<Option<f64>>,
+    /// Since when the first zone is open, while the other zones wait for the one at the start.
+    alone_from: Cell<Option<f64>>,
     /// When it was last said, in seconds.
     looked: Cell<Option<f64>>,
     /// Metres a second, east and south.
@@ -204,6 +210,8 @@ pub struct Fetcher {
     lost: Cell<(usize, f64)>,
     /// The drawing worker has said where the camera is, so it listens.
     heard: Cell<bool>,
+    /// Zones right beside the camera that aren't open yet, as it was last told.
+    beside: Cell<usize>,
     /// Bytes that were still to come when the loading screen was last told.
     told: Cell<u64>,
     /// Nobody may load anything just now.
@@ -223,9 +231,14 @@ impl Fetcher {
         let kinds = places.len();
         let mut line = Line::new(kinds);
         first.iter().for_each(|&k| line.opens(k as usize, true));
+        // Beside the fronts only coarse looks come: see `has_opened`.
+        line.open_first(f64::INFINITY);
         line.set_left(tally.left());
         line.set_room(keeper.room());
         let mut openings = Openings::new(&places, first, workers.len());
+        if !first.is_empty() {
+            openings.alone();
+        }
         openings.all_fit((0..kinds).map(|k| tally.size(k)).sum::<u64>() <= MOST);
         let fetcher = Rc::new(Fetcher {
             scope,
@@ -244,6 +257,7 @@ impl Fetcher {
             begun: Cell::new(false),
             eye: Cell::new(([0.0; 3], 0.0)),
             view_until: Cell::new(None),
+            alone_from: Cell::new(None),
             looked: Cell::new(None),
             way: Cell::default(),
             aimed: Cell::new(None),
@@ -255,6 +269,7 @@ impl Fetcher {
             beats: Rc::default(),
             lost: Cell::default(),
             heard: Cell::new(false),
+            beside: Cell::new(0),
             told: Cell::new(0),
             is_stopped: Cell::default(),
         });
@@ -287,6 +302,8 @@ impl Fetcher {
         let _ = fetcher
             .scope
             .set_interval_with_callback_and_timeout_and_arguments_0(save.unchecked_ref(), SAVE_MS);
+        // The zone at the start has the line for itself: see `Openings`.
+        fetcher.open_ahead();
         fetcher
     }
 
@@ -364,6 +381,12 @@ impl Fetcher {
         if lacks || due {
             self.pump();
         }
+        // Nobody says where the camera is while the page is hidden, and the others can't wait for that.
+        let long = |from| now_ms() / 1000.0 - from > ALONE;
+        if self.openings.borrow().holds() && self.alone_from.get().is_some_and(long) {
+            self.go_on(&mut self.openings.borrow_mut());
+            self.open_ahead();
+        }
         self.open_far();
     }
 
@@ -396,7 +419,9 @@ impl Fetcher {
             says::FAILED => {
                 line.opens(kind, false);
                 let now = now_ms() / 1000.0;
-                self.openings.borrow_mut().failed(kind, now);
+                let mut openings = self.openings.borrow_mut();
+                openings.failed(kind, now);
+                self.go_on(&mut openings);
             }
             says::WANT => {
                 let mut there = Vec::new();
@@ -500,10 +525,17 @@ impl Fetcher {
 
     /// One zone less is being opened.
     fn has_opened(&self) {
+        let from = self.alone_from.get().unwrap_or(now_ms() / 1000.0);
+        self.alone_from.set(Some(from));
         self.aimed.set(None);
         // Its loader is free for the next one.
         self.open_ahead();
-        if self.openings.borrow().is_busy() {
+        let busy = match self.begun.get() {
+            true => self.openings.borrow().is_busy(),
+            // Whoever flies off at once always has something ahead that is being opened.
+            false => self.openings.borrow().coming() > 0,
+        };
+        if busy {
             return;
         }
         let mut line = self.line.borrow_mut();
@@ -515,9 +547,6 @@ impl Fetcher {
 
     /// Has the zones opened that come near: whenever the camera has moved, and when a loader is free again.
     fn open_ahead(&self) {
-        if !self.begun.get() {
-            return;
-        }
         let now = now_ms() / 1000.0;
         let ((eye, _), way) = (self.eye.get(), self.way.get());
         let rate = self.line.borrow().rate();
@@ -526,7 +555,11 @@ impl Fetcher {
             return;
         }
         let mut line = self.line.borrow_mut();
-        line.open_first(now + OPENING);
+        let until = match self.begun.get() {
+            true => now + OPENING,
+            false => f64::INFINITY,
+        };
+        line.open_first(until);
         for kind in kinds {
             line.opens(kind as usize, true);
             self.tell_open(kind);
@@ -550,8 +583,21 @@ impl Fetcher {
         }
     }
 
+    /// The first picture is here, or nobody waits for it any longer: all else may come.
+    fn go_on(&self, openings: &mut Openings) {
+        if !openings.holds() {
+            return;
+        }
+        openings.go_on();
+        for w in &self.workers {
+            let plants = Array::of1(&tells::PLANTS.into());
+            let _ = w.borrow().post_message(&plants);
+        }
+    }
+
     fn tell_open(&self, kind: u32) {
-        let open = Array::of2(&tells::OPEN.into(), &kind.into());
+        let bare = self.openings.borrow().holds() as u32;
+        let open = Array::of3(&tells::OPEN.into(), &kind.into(), &bare.into());
         let _ = self.worker_of(kind as usize).post_message(&open);
     }
 
@@ -669,8 +715,9 @@ impl Fetcher {
         let _ = self.worker_of(kind).post_message(&lost);
     }
 
-    /// The camera: metres from the middle of the world, and metres a second. `flies`: one can fly there.
-    pub fn look_from(self: &Rc<Self>, eye: [f32; 3], speed: f32, flies: bool) {
+    /// The camera: metres from the middle of the world, and metres a second. `flies`: one can fly there. `shown`:
+    /// see `Openings::begins`.
+    pub fn look_from(self: &Rc<Self>, eye: [f32; 3], speed: f32, flies: bool, shown: &[u32]) {
         let (old, _) = self.eye.replace((eye, speed));
         let now = now_ms() / 1000.0;
         let since = self.looked.replace(Some(now)).map_or(0.0, |at| now - at);
@@ -678,6 +725,17 @@ impl Fetcher {
         let jumped = way[0].hypot(way[1]) > JUMP || since <= 0.0;
         let way = way.map(|m| if jumped { 0.0 } else { m / since as f32 });
         self.way.set(way);
+        {
+            let mut openings = self.openings.borrow_mut();
+            if openings.holds() {
+                openings.begins(shown);
+                let from = self.alone_from.get().unwrap_or(now);
+                self.alone_from.set(Some(from));
+                if flies || now - from > ALONE {
+                    self.go_on(&mut openings);
+                }
+            }
+        }
         self.open_ahead();
         // Only the first time: later nobody waits for a whole view.
         let until = match self.view_until.get() {
@@ -688,7 +746,8 @@ impl Fetcher {
         self.view_until.set(Some(until));
         self.line.borrow_mut().view_first(until);
         self.pump();
-        if !self.heard.replace(true) {
+        let beside = self.openings.borrow().coming_beside(eye);
+        if !self.heard.replace(true) || self.beside.get() != beside {
             self.tell_rest(0.0);
         }
     }
@@ -697,16 +756,14 @@ impl Fetcher {
     fn pump(self: &Rc<Self>) {
         let now = now_ms() / 1000.0;
         let mut line = self.line.borrow_mut();
-        if self.begun.get() {
-            let (eye, speed) = self.eye.get();
-            let anew = |old: [f32; 3]| {
-                let moved = (0..3).map(|k| (old[k] - eye[k]).powi(2)).sum::<f32>();
-                moved > MOVED * MOVED || cell_of(&old) != cell_of(&eye)
-            };
-            if self.aimed.get().is_none_or(anew) {
-                self.aimed.set(Some(eye));
-                line.aim(eye, speed);
-            }
+        let (eye, speed) = self.eye.get();
+        let anew = |old: [f32; 3]| {
+            let moved = (0..3).map(|k| (old[k] - eye[k]).powi(2)).sum::<f32>();
+            moved > MOVED * MOVED || cell_of(&old) != cell_of(&eye)
+        };
+        if self.aimed.get().is_none_or(anew) {
+            self.aimed.set(Some(eye));
+            line.aim(eye, speed);
         }
         while let Some(fetch) = line.next(now) {
             if self.running.replace(self.running.get() + 1) == 0 {
@@ -1042,9 +1099,6 @@ impl Fetcher {
 
     /// Tells the loading screen and `World` how much is still to come, and that the line lives.
     fn tell_rest(&self, rate: f64) {
-        if !self.begun.get() {
-            return;
-        }
         self.told.set(self.missing());
         let mut zones = Vec::new();
         let mut coarse = 0.0;
@@ -1060,37 +1114,47 @@ impl Fetcher {
             ("rate", rate.into()),
             ("zones", Float64Array::from(&zones[..]).into()),
         ];
-        self.steps.tell("rest", obj(&all).into());
+        // Before all of the 5 x 5 are open nobody knows how much it is.
+        if self.begun.get() {
+            self.steps.tell("rest", obj(&all).into());
+        }
         if self.heard.get() {
             let answers = self.answers.borrow();
             let quickest = answers.iter().map(|a| a[1]).fold(1.0, f64::min);
             let openings = self.openings.borrow();
             let whole = openings.is_all() && self.line.borrow().is_whole();
-            // Of one that is just being opened nobody knows yet how much it is. PLAY waits for these only.
+            // Of one that is just being opened nobody knows yet how much it is. PLAY waits for these only. One can fly
+            // before that if its far shape is good enough.
             let opens = openings.coming() as f64;
+            let beside = openings.coming_beside(self.eye.get().0);
+            self.beside.set(beside);
             let news = [
                 rate,
-                coarse + opens,
+                coarse,
                 whole as u8 as f64,
                 quickest,
                 missing + opens,
+                beside as f64,
             ];
             let _ = self.scope.post_message(&Float64Array::from(&news[..]));
         }
     }
 }
 
-/// The message that tells the first loading worker where the camera is, and whether one can fly there.
-pub fn eye_out(eye: [f32; 3], speed: f32, flies: bool) -> JsValue {
-    let numbers = [eye[0], eye[1], eye[2], speed, flies as u8 as f32];
+/// The message that tells the first loading worker where the camera is, whether one can fly there, and which kinds
+/// the first picture needs.
+pub fn eye_out(eye: [f32; 3], speed: f32, flies: bool, shown: &[u32]) -> JsValue {
+    let mut numbers = vec![eye[0], eye[1], eye[2], speed, flies as u8 as f32];
+    numbers.extend(shown.iter().map(|&k| k as f32));
     Float32Array::from(&numbers[..]).into()
 }
 
 /// None if the message is something else.
-pub fn eye_in(data: &JsValue) -> Option<([f32; 3], f32, bool)> {
+pub fn eye_in(data: &JsValue) -> Option<([f32; 3], f32, bool, Vec<u32>)> {
     let numbers = data.dyn_ref::<Float32Array>()?.to_vec();
-    let &[x, y, z, speed, flies] = &numbers[..] else {
+    let &[x, y, z, speed, flies, ref shown @ ..] = &numbers[..] else {
         return None;
     };
-    Some(([x, y, z], speed, flies > 0.0))
+    let shown = shown.iter().map(|&k| k as u32).collect();
+    Some(([x, y, z], speed, flies > 0.0, shown))
 }
