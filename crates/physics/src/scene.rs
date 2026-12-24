@@ -75,7 +75,14 @@ impl Scene {
             && self.near == near
             && ((from - self.origin).abs() + wide).cmple(self.wide).all()
     }
-    fn prepare_still(&mut self, pool: &Pages, near: &[Near], origin: Vec3, wide: Vec3, gathered: bool) {
+    fn prepare_still(
+        &mut self,
+        pool: &Pages,
+        near: &[Near],
+        origin: Vec3,
+        wide: Vec3,
+        gathered: bool,
+    ) {
         let is = (self.origin, self.wide, self.gathered) == (origin, wide, gathered);
         if is && self.revision == pool.changes() && self.near == near {
             return;
@@ -379,23 +386,38 @@ impl Here<'_> {
         scene.prepare_still(self.pages, near, cell(at, MORE), wide, true);
         scene.prepare_all(self, near);
         drop(scene);
-        Self { gathered: true, ..self }
+        Self {
+            gathered: true,
+            ..self
+        }
     }
 
     pub(crate) fn out_of(self, near: &[Near], body: &Body, at: Vec3) -> Vec3 {
+        // Beside the seam of two triangles the shortest way out of each may lead into the other, to and fro and never
+        // out of both. Then whoever is stuck through a face comes out straight, if that leads out.
+        self.comes_out(near, body, at, false)
+            .or_else(|to_and_fro| self.comes_out(near, body, at, true).map_err(|_| to_and_fro))
+            .unwrap_or_else(|to_and_fro| to_and_fro)
+    }
+    /// The way out, or as an error where the pushes led that didn't get it out.
+    fn comes_out(self, near: &[Near], body: &Body, at: Vec3, straight: bool) -> Result<Vec3, Vec3> {
         let mut out = Vec3::ZERO;
         for _ in 0..8 {
-            let (deepest, correction) = self.deepest(near, body, at + out);
+            let (deepest, correction) = self.deepest_by(near, body, at + out, straight);
             if deepest >= -0.00001 {
-                break;
+                return Ok(out);
             }
             out += correction;
         }
-        out
+        Err(out)
     }
 
     /// How far the body is in what it is deepest in, below 0, and the way out of that.
     pub(crate) fn deepest(self, near: &[Near], body: &Body, at: Vec3) -> (f32, Vec3) {
+        self.deepest_by(near, body, at, false)
+    }
+    /// `straight`: out of a face that the body's line goes through the way is along its normal, never past its edge.
+    fn deepest_by(self, near: &[Near], body: &Body, at: Vec3, straight: bool) -> (f32, Vec3) {
         let mut scene = self.scene.borrow_mut();
         let capsule = body.shape();
         let ball = Ball::new(body.radius);
@@ -433,18 +455,22 @@ impl Here<'_> {
             let plane = rapier3d::parry::shape::HalfSpace {
                 normal: if side < 0. { -normal } else { normal },
             };
-            if query::details::contact_halfspace_support_map(
+            let of_plane = query::details::contact_halfspace_support_map(
                 &Pose::from_translation(rel),
                 &plane,
                 &capsule,
                 0.,
-            )
-            .is_some()
+            );
+            if let Some(of_plane) = of_plane
                 && let Ok(Some(hit)) = query::contact(co.position(), co.shape(), &pose, shape, 0.)
                 && hit.dist < deepest
             {
                 deepest = hit.dist;
-                correction = g(hit.normal1) * (SKIN - hit.dist);
+                correction = if straight && of_plane.dist < -body.radius {
+                    g(plane.normal) * (SKIN - of_plane.dist)
+                } else {
+                    g(hit.normal1) * (SKIN - hit.dist)
+                };
             }
         }
         (deepest, correction)
