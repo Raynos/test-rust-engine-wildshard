@@ -65,6 +65,8 @@ impl On {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Moves {
     pub seconds: f64,
+    /// What the camera meets, instead of what bodies do.
+    pub sight: bool,
     /// Which places of the ships that people steer: see `Ships::version`. 0: they don't matter here.
     pub ships: u32,
 }
@@ -79,12 +81,16 @@ struct Carrier {
     boxes: Vec<[Vec3; 2]>,
     min: Vec3,
     max: Vec3,
+    /// What the camera meets, if that is something else: triangles, the box round each, and round all.
+    sight: Option<Sight>,
     /// Its mover, then whatever carries that, and their keys. None before `tie`.
     chain: Vec<Mover>,
     keys: Vec<ClipKey>,
     /// All that it ever reaches.
     reach: [Vec3; 2],
 }
+
+type Sight = (Vec<Tri>, Vec<[Vec3; 2]>, [Vec3; 2]);
 
 /// All of one zone.
 #[derive(Clone, Debug, Default)]
@@ -98,6 +104,7 @@ impl Carries {
     /// - `mover name period x y z`: its round in seconds and its place at time 0, in zone metres
     /// - `points x y z x y z ...`, in centimetres from its middle
     /// - `faces kind sides a b c a b c ...`: a surface by name, 1 or 2 solid sides, and numbers of points
+    /// - `sight-points` and `sight-faces`, the same: what the camera meets of it, if that is something else
     ///
     /// Lines with other words are left out.
     pub fn read(text: &str) -> Result<Carries, String> {
@@ -128,14 +135,14 @@ impl Carries {
                     });
                     points.clear();
                 }
-                "points" => {
+                "points" | "sight-points" => {
                     let n = numbers(rest.split_ascii_whitespace()).ok_or_else(odd)?;
                     let (three, []) = n.as_chunks::<3>() else {
                         return Err(odd());
                     };
                     points = three.iter().map(|p| Vec3::from_array(*p) * 0.01).collect();
                 }
-                "faces" => {
+                "faces" | "sight-faces" => {
                     let mut words = rest.split_ascii_whitespace();
                     let kind = words.next().ok_or_else(odd)?;
                     let kind = KINDS.iter().position(|k| *k == kind).unwrap_or(0) as u8;
@@ -156,8 +163,17 @@ impl Carries {
                             *to = *points.get(*i).ok_or_else(odd)?;
                         }
                         let [a, b, z] = t;
-                        c.tris.push((t, both, kind));
-                        c.boxes.push([a.min(b).min(z), a.max(b).max(z)]);
+                        let round = [a.min(b).min(z), a.max(b).max(z)];
+                        if what == "faces" {
+                            c.tris.push((t, both, kind));
+                            c.boxes.push(round);
+                        } else {
+                            let (tris, boxes, ends) =
+                                c.sight.get_or_insert((vec![], vec![], round));
+                            tris.push((t, both, kind));
+                            boxes.push(round);
+                            *ends = [ends[0].min(round[0]), ends[1].max(round[1])];
+                        }
                     }
                 }
                 _ => {}
@@ -256,6 +272,9 @@ impl Carrier {
     /// Between two keys it goes straight, so the keys say how far it gets.
     fn reaches(&self) -> [Vec3; 2] {
         let mut round = self.min.abs().max(self.max.abs()).length();
+        if let Some((.., [min, max])) = &self.sight {
+            round = round.max(min.abs().max(max.abs()).length());
+        }
         let last = self.chain.len() - 1;
         for (i, m) in self.chain.iter().enumerate() {
             let keys = &self.keys[m.first_key as usize..][..m.key_count as usize];
@@ -288,7 +307,11 @@ impl Pages {
     }
     /// The clock that movers go by, as in the picture. Say it before each `go`: it is the time at that one's end.
     pub fn set_time(&mut self, seconds: f64) {
-        self.moves = Some(Moves { seconds, ships: 0 });
+        self.moves = Some(Moves {
+            seconds,
+            sight: false,
+            ships: 0,
+        });
         self.travel();
     }
 
@@ -369,7 +392,10 @@ impl Pages {
     ) {
         self.awake(near, line, &mut |on, c| {
             let p = c.pose(moves.seconds);
-            let (shape, round) = ((&c.tris[..], &c.boxes[..]), [c.min, c.max]);
+            let (shape, round) = match c.sight.as_ref().filter(|_| moves.sight) {
+                Some((tris, boxes, round)) => ((&tris[..], &boxes[..]), *round),
+                None => ((&c.tris[..], &c.boxes[..]), [c.min, c.max]),
+            };
             meets(shape, round, (p.turn, p.pos + on.at), line, &mut |t| {
                 f(on, t)
             });
@@ -390,6 +416,13 @@ impl Touch {
     /// What a body meets first on its way, of what stands still and of what moves.
     pub fn sweep(&self, near: &[Near], body: &Body, from: Vec3, way: Vec3) -> Option<Hit> {
         self.here().sweep(near, body, from, way)
+    }
+    /// The same for the camera. It looks between bars that hold a body, and doesn't go up through a roof that is
+    /// solid for nobody.
+    pub fn looks(&self, near: &[Near], body: &Body, from: Vec3, way: Vec3) -> Option<Hit> {
+        let here = self.here();
+        let moves = here.moves.map(|m| Moves { sight: true, ..m });
+        Here { moves, ..here }.sweep(near, body, from, way)
     }
 }
 
