@@ -6,6 +6,8 @@
 // file over 100 MB: tools/pages/publish.sh puts the big ones in a release.
 import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { promisify } from 'node:util';
+import { constants, zstdCompress, zstdDecompressSync } from 'node:zlib';
 import { LATE, online } from './online.ts';
 
 const [dist, data, world, out] = process.argv.slice(2);
@@ -17,7 +19,6 @@ for (const folder of ['site', 'data']) {
 }
 
 cpSync(dist, join(out, 'site'), { recursive: true });
-for (const [name, text] of Object.entries(online(dist, data))) writeFileSync(join(out, 'site', name), text);
 
 const names = [`${world}.wsworld`];
 const file = readFileSync(join(data, names[0]!)).toString('latin1');
@@ -50,24 +51,32 @@ for (const zone of names.filter((n) => n.endsWith('.wshard'))) {
   if (!file.includes(hash.toString('latin1'))) throw new Error(`${name} is of another ${zone} than the one in ${names[0]}`);
   names.push(name);
 }
-// What the page has to know of each kind of zone before it opens it. Without it every zone is opened at the start.
+// What the page has to know of each kind of zone before it opens it. Without it every zone would be opened at the start.
 const list = `${world}.kinds`;
-if (!existsSync(join(data, list))) console.log(`no ${list}: the page opens all zones at the start`);
-else {
-  const kinds = readFileSync(join(data, list));
-  if (!wasm.includes(inCode(kinds.readBigUInt64LE(8)))) throw new Error(`${list} was made by other code than this page's: make it again with this build's program tables`);
-  for (const n of names.filter((n) => n.endsWith('.tables'))) if (!kinds.includes(readFileSync(join(data, n)).subarray(16, 48))) throw new Error(`${list} is of another ${n.replace('.tables', '.wshard')} than the one here`);
-  names.push(list);
-}
+if (!existsSync(join(data, list))) throw new Error(`no ${list}: the page would open all zones at the start. This build's program tables makes it`);
+const kinds = readFileSync(join(data, list));
+if (!wasm.includes(inCode(kinds.readBigUInt64LE(8)))) throw new Error(`${list} was made by other code than this page's: make it again with this build's program tables`);
+for (const n of names.filter((n) => n.endsWith('.tables'))) if (!kinds.includes(readFileSync(join(data, n)).subarray(16, 48))) throw new Error(`${list} is of another ${n.replace('.tables', '.wshard')} than the one here`);
+names.push(list);
 // Air that carries whoever gets into it: `wshard winds` writes a zone's, and `tables` puts them together. A world may do without.
 // The same for water that somebody can swim in, `wshard water`, and solid shapes for lifts and ferries, `wshard carries`.
 for (const n of ['winds', 'water', 'carries'].map((e) => `${world}.${e}`)) if (existsSync(join(data, n))) names.push(n);
 if (!names.some((n) => n.endsWith('.wshard'))) throw new Error(`${names[0]} names none of the shards in ${data}`);
 let bytes = 0;
-for (const name of names) {
-  copyFileSync(join(data, name), join(out, 'data', name));
-  bytes += statSync(join(data, name)).size;
-}
+const pack = promisify(zstdCompress), { ZSTD_c_compressionLevel: LEVEL, ZSTD_c_checksumFlag: SUM } = constants;
+await Promise.all(names.map(async (name) => {
+  const to = join(out, 'data', name);
+  if (/\.(wsworld|tables)$/.test(name)) {
+    // GitHub Pages packs with gzip, which looks back 32 KB, and these repeat themselves over much longer stretches: the
+    // world file is 2.4 MB so, and 0.4 with zstd. The engine unpacks it, and has to be told the length.
+    const plain = readFileSync(join(data, name)), packed = await pack(plain, { params: { [LEVEL]: 19, [SUM]: 1 }, pledgedSrcSize: plain.length });
+    if (!zstdDecompressSync(packed).equals(plain)) throw new Error(`${name} doesn't come out of its packing as it went in`);
+    writeFileSync(to, packed);
+  } else copyFileSync(join(data, name), to);
+  bytes += statSync(to).size;
+}));
+// Last of all: the page names what the files hold as they go out.
+for (const [name, text] of Object.entries(online(dist, join(out, 'data')))) writeFileSync(join(out, 'site', name), text);
 console.log(`${names.length} files, ${(bytes / 1e6).toFixed(0)} MB: ${names.join(' ')}`);
 // GitHub Pages takes sites up to 1 GB.
 if (bytes > 950e6) throw new Error('too big for GitHub Pages');

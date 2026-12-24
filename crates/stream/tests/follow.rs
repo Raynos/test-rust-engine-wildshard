@@ -134,3 +134,45 @@ fn a_lost_zone_holds_up_no_other() {
     assert_eq!(s.rough, 0.0);
     check::books(&rig.brain).unwrap();
 }
+
+/// What the first picture shows large opens first, and nothing gets finer until it is there. A neighbour behind the
+/// camera or a small one far off can wait.
+#[test]
+fn a_flight_begins_with_the_closed_zones_that_the_picture_shows() {
+    let world = small_world(1);
+    let mut rig = Rig::new(small(), Net::local(), &world, 1);
+    let kind = |x: i32, z: i32| ((z + 1) * 3 + x + 1) as u32;
+    (0..9).filter(|&k| k != kind(0, 0)).for_each(|k| rig.brain.shut(k));
+    rig.brain.look([1.0, 0.0, 0.0]);
+    rig.frame(WorldPos::new(0, 0, HERE), [0.0; 3], false, &mut |work| work());
+    let mut errors = [40.0; 9];
+    // To the right in front, so not quite as near as the one straight ahead, but worse.
+    errors[kind(1, 1) as usize] = 90.0;
+    assert_eq!(rig.brain.closed_in_view(0.075, &errors)[..2], [kind(1, 1), kind(1, 0)]);
+    let seen = rig.brain.closed_in_view(0.0, &errors);
+    assert!((-1..=1).all(|z| !seen.contains(&kind(-1, z))), "behind the camera: {seen:?}");
+    errors[kind(1, 0) as usize] = 4.0;
+    assert_eq!(rig.brain.closed_in_view(0.075, &errors)[0], kind(1, 1));
+    assert!(!rig.brain.closed_in_view(0.075, &errors).contains(&kind(1, 0)), "its far shape will do");
+}
+
+#[test]
+fn nothing_gets_finer_while_zones_are_awaited() {
+    let world = small_world(1);
+    let net = Net { bytes_per_s: 3.0e6, latency_s: 0.05, jitter_s: 0.01, segment: 1, ..Net::local() };
+    let mut rig = Rig::new(small(), net, &world, 1);
+    rig.brain.line_brings(net.bytes_per_s as f32, 0.06);
+    rig.brain.look([1.0, 0.0, 0.0]);
+    let wants = |rig: &mut Rig, waits: bool| {
+        rig.brain.wait_for_zones(waits);
+        for _ in 0..30 * 120 {
+            rig.frame(WorldPos::new(0, 0, HERE), [0.0; 3], false, &mut |work| work());
+        }
+        (rig.brain.wanted_px(), rig.host.wire_bytes)
+    };
+    let (coarse, few) = wants(&mut rig, true);
+    assert!(coarse > FLY_PX * 0.7, "{coarse}");
+    assert!(rig.brain.fit_to_fly(), "what one needs to fly comes all the same");
+    let (fine, all) = wants(&mut rig, false);
+    assert!(fine < 1.8 && all > few * 2.0, "{fine} px, {few} bytes and then {all}");
+}

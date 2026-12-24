@@ -118,6 +118,8 @@ struct Held {
 
 pub struct Today {
     pub head: ZoneHead,
+    /// The file has fields of plants, but `read` had none yet: it was opened without them.
+    pub lacks_plants: bool,
     pieces: Vec<Piece>,
     /// By group: the pieces of its shape and of its near part, or `NONE`.
     of_group: Vec<[u32; 2]>,
@@ -420,7 +422,12 @@ impl Today {
         }
         let page = front.find(part::PAGE, 0).ok_or(Error::MissingChunk(part::PAGE))?;
         let rows = open(part::PAGE, 0)?;
-        let (tables, more, fields) = (open(part::TABL, 0)?, open(part::MORE, 0)?, open(part::FELD, 0)?);
+        let (tables, more) = (open(part::TABL, 0)?, open(part::MORE, 0)?);
+        // They come last, and nobody sees them from afar.
+        let (fields, lacks_plants) = match open(part::FELD, 0) {
+            Err(Trouble::Read(_)) => (Vec::new(), true),
+            fields => (fields?, false),
+        };
         // Each is as large as the largest part. An opened zone lives as long as the visit, so it keeps no room
         // that it doesn't need.
         drop((unpacker, stored));
@@ -456,6 +463,7 @@ impl Today {
         made.first_cluster.shrink_to_fit();
         let today = Self {
             head: *front.head,
+            lacks_plants,
             pieces,
             of_group,
             first_tile,

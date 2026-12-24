@@ -453,6 +453,8 @@ pub struct FieldJob {
 /// Words before the cells in the cut's tables: the eight baked draw lists, and the bits of every
 /// material. `wgsl/cells.wgsl` has the same numbers.
 pub const TABLE_MATERIALS: u32 = 8;
+/// So many kinds have the light of their own first space on the card before their file is open.
+pub const SHUT_SPACES: u32 = 64;
 pub const TABLE_CELLS: u32 = TABLE_MATERIALS + PoolSizes::LAPTOP.materials;
 /// 81 x 81 zones, and their blocks of 3 x 3 and 9 x 9.
 pub const CELLS: u32 = 7_680;
@@ -483,8 +485,8 @@ impl PoolSizes {
         lamps: 12_288,
         instances: 262_144,
         // Every kind whose file is open has its spaces here, and the picture of its ground in the table.
-        // The last two are the light of 3 x 3 and of 9 x 9 zones.
-        spaces: 6_146,
+        // The last two are the light of 3 x 3 and of 9 x 9 zones, and before them `SHUT_SPACES` rows.
+        spaces: 6_146 + SHUT_SPACES,
         materials: 12_288,
         // `ZoneRow::own` has no room for more.
         live: 1_024,

@@ -836,12 +836,16 @@ impl App {
             if all_ready {
                 self.settled_at = Some(now);
                 if let Some(r) = &mut self.renderer {
+                    r.pipelines.make_way();
                     r.most_in_flight = self.params.ahead.min(self.taken.share.ahead());
                 }
                 let all = [ready, ("sharp", true.into())];
                 let _ = self.scope.post_message(&obj(&all[self.flies as usize..]));
             } else if !self.flies && fit {
                 self.flies = true;
+                if let Some(r) = &mut self.renderer {
+                    r.pipelines.make_way();
+                }
                 self.put(Now::FliesAt, now);
                 let _ = self
                     .scope
@@ -1611,6 +1615,7 @@ async fn run(
     let mut taken = Taken::new(share, params.clock, known.as_deref());
     let limits = Limits {
         live: params.cap,
+        outstanding: params.compiles,
         ..Limits::default()
     };
     // The files come in while the card gets ready.

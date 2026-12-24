@@ -312,6 +312,8 @@
   const got = () => (rest?.total ? rest.total - rest.missing : Math.max(hadBytes, zones.reduce((sum, z) => sum + z.got, 0)));
   /** Nothing until the size of every file is known: a part must never pass for the whole. */
   const total = () => (rest ? rest.total : needed().every((z) => z.size) ? needed().reduce((sum, z) => sum + z.size, 0) : 0);
+  /** Something is still to come. In parts nobody knows how much before the zones round the start are open. */
+  const lacks = () => (rest ? !!rest.missing : inParts);
   /** Nothing is left to download. */
   const allHere = () => (rest ? !rest.missing : !inParts && total() > 0 && got() >= total());
   const partOf = (v) => (v.of ? `${count(v.n)} of ${count(v.of)}` : v.n ? count(v.n) : "");
@@ -629,7 +631,7 @@
       return;
     }
     // Before this message: a file that the server gives again makes something missing once more.
-    whole ||= gone && !rest?.missing;
+    whole ||= gone && !lacks();
     // `flows` is about the whole line; a zone that isn't open yet says itself that it goes on.
     if (data.step === "flows") restBroke = false;
     if (data.step === "broken" && (gone || zones[data.zone]?.opened)) restBroke = true;
@@ -752,7 +754,7 @@
     }
     if (data.ready) {
       [fit, fitAt] = [true, clock()];
-      if (!rest?.missing) leave();
+      if (!lacks()) leave();
     }
   }
 
@@ -1101,7 +1103,7 @@
     clearInterval(timer);
     // In one step: a fade would have the card draw both pictures, just when it has most to do.
     root.remove();
-    if (!sharp || rest?.missing) inCorner();
+    if (!sharp || lacks()) inCorner();
   }
 
   /** You can fly already. A line in the corner says what still comes, until all is here and the worker says `sharp`. */
@@ -1111,7 +1113,7 @@
     if (!navigator.webdriver) document.body.append(corner);   // not in the pictures of test tools
     const tick = setInterval(() => {
       const n = hear.counts?.(), missing = rest?.missing;
-      if (!missing && sharp) {
+      if (!lacks() && sharp) {
         clearInterval(tick);
         return corner.remove();
       }
@@ -1234,7 +1236,7 @@
   /** One can fly, and it saves waiting for the download. */
   const early = () => stands() && !allHere();
   hear.progress = () => {
-    whole ||= gone && !rest?.missing;
+    whole ||= gone && !lacks();
     const wait = whole ? 0 : left(clock());
     return { share: whole ? 1 : gone && total() ? got() / total() : shown, got: got(), total: total(), left: wait === null ? null : Math.max(0, wait / 1000), trouble: zones.find((z) => z.trouble)?.trouble ?? (much?.stopped ? "Downloading is paused" : restBroke ? "The download broke off" : ""), ready: whole, sharp: whole && sharp, early: early(), near: near && !early() && !allHere() ? nearSays() : "", moving: p.moves.state === "on" ? `Moving the saved zones: ${p.moves.much()}` : "", fault: faulty, rate: rest?.missing ? restRate : 0, parts: every().map((s) => s.tell()) };
   };

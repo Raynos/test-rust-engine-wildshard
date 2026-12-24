@@ -147,7 +147,8 @@ the canvas gets as small as that picture was, which nobody sees, and frees half 
 never grows again until the page is opened anew. A size in the address (`w`, `h`) stands.
 
 Beside each `name.wshard` there may be a `name.tables`, made by
-`cargo run --release -p client --bin tables -- <files.wshard>`. It holds what the page would
+`cargo run --release -p client --bin tables -- <files.wshard>`. The tables and the world file may come
+packed with zstd, as `tools/pages/prepare.ts` puts them online. They hold what the page would
 otherwise work out from all of the zone's pages. The page fetches each zone in **pieces**, the most
 urgent first. Where a `.tables` file is missing, or doesn't come after two tries, or belongs to another file or another version of the
 program, that zone's pages come first and in their order, and the page works its tables out as they
@@ -188,8 +189,9 @@ like that, the shape stays away and the console says so. Without the file one fa
 
 **Which zones open when.** Given a world file too, named last, the same program writes `name.kinds`
 beside `name.wsworld`: under 1 KB for each kind, with what the page has to know of it before its file is
-open (`brief.rs`). With that only the kinds in the 5 x 5 cells round the start open at the start. In flight
-those open that come into the 5 x 5, and those that will after one more cell (`openings.rs`). Until then
+open (`brief.rs`). With that the picture begins with only the kind at the start, which has the line for itself until
+one can fly. Only kinds within 150 m of the player open with it. Then the others in the 5 x 5
+cells round it open, the nearest first. In flight those open that come into the 5 x 5, and those that will after one more cell (`openings.rs`). Until then
 their far shape from the world file stands there. While kinds open in flight nothing is loaded ahead,
 for at most 10 s. When the line has nothing else to do, the other kinds open too, the nearest first; of
 those comes only the coarse look, unless the whole world fits on the disk. Without a `.kinds` file that belongs to the world file and to this code, all kinds open
@@ -197,9 +199,9 @@ at the start, and the console says so.
 
 Up to four workers load the zones side by side, each its own. The first one also does this for all:
 
-- It fetches the pieces (`order.rs`, `fetcher.rs`). First comes the coarse look of every kind of
-  zone, so that nothing is ever a hole. Then comes what the picture waits for, then all of the 5 x 5
-  cells round the player. What is seen only decides the order: all 25 come, at full speed, without
+- It fetches the pieces (`order.rs`, `fetcher.rs`). First comes what one has to see to fly: whatever
+  leaves the picture more than 13.6 pixels wrong. Then comes the coarse look of every kind of zone, then what
+  else the picture waits for, and once one can fly all of the 5 x 5 cells round the player. What is seen only decides the order: all 25 come, at full speed, without
   waiting for anybody to look or fly there. Further out only what the picture asks for is loaded, or
   a world of 100 kinds would come whole. A request that
   breaks off is made again for as long as it takes, for what is still missing.
@@ -208,8 +210,12 @@ Up to four workers load the zones side by side, each its own. The first one also
   nothing. Where not everything fits, the coarse looks and what is nearest stay, and the block of
   4 MB that is worth least goes. The others read from it. A piece that comes back damaged is
   fetched again.
-- Where the browser gives no disk, as in some private windows, each worker holds the last 16 MB of
-  its pieces in memory, and fetches more often.
+- Where the browser gives no disk, as in Safari's private windows, that worker keeps 64 MB of them in
+  memory for all, in the same way, and nothing is loaded ahead. What goes from there is read again from the browser's
+  cache (`stash.rs`), which such a window has, up to 80% of what the browser allows. Only without that it is loaded again. Each of the others holds what it is
+  working on, up to 16 MB, as in every window of Safari's engine.
+- A piece that comes for the third time within two minutes waits a second before, and then twice as
+  long each time, up to 32 s: so nothing that is thrown away at once can fill the line.
 
 Whole files (`store.rs`) go straight to disk, named by the hash the world file asks for, and only
 the few MB before the pages into memory. One that broke off goes on from there. Without a disk the
@@ -226,8 +232,10 @@ nothing is loaded for it.
 
 - **Play** (or Enter) flies at once when all of the world is there. Before that it only takes the
   menu away, so the loading screen shows, and that one leaves by itself.
-- **Fly early** doesn't wait for the download; the world gets sharper in flight. It opens once every
-  kind of zone is there in simple form. Until then it says how much of the first view is still to
+- **Fly early** doesn't wait for the download; the world gets sharper in flight. It opens once
+  nothing in the picture is more than 13.6 pixels wrong, and nothing that a turn may show more than 27. A kind
+  that isn't open yet shows its far shape; that counts too if it is within 150 m, and so do its own shaders, or if
+  the shape is wrong by more than 7.5% of the picture's height (`SHOWN` in world.rs). Until then it says how much of the first view is still to
   come, if the loader counts that (`near`). It isn't offered once all is downloaded or on the disk:
   then nothing is left to wait for but the first picture.
 - **Fly by itself** and **Benchmark** are `benchmark.js`: a calm way over all kinds of zone that any

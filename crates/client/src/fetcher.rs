@@ -17,6 +17,7 @@ use web_sys::{
 use crate::kept::{FRONT, Keeper, MOST};
 use crate::openings::{FAR_MOST, Openings};
 use crate::order::{Cutter, Fetch, Line, Piece, cell_of};
+use crate::stash::Stash;
 use crate::steps::{Steps, Watch, let_go, part_in};
 use crate::tally::{Limit, Tally, Why};
 
@@ -60,10 +61,14 @@ pub mod tells {
     pub const LEFT: u32 = 3;
     /// In place of a kind 1: the visit has downloaded too much, so nobody loads anything. 0: go on.
     pub const STOPPED: u32 = 4;
-    /// A kind to open, and how the worker is to say that it's done: `ADD` or `FAILED`.
+    /// A kind to open, and 1 if its fields of plants wait until `PLANTS`. The worker says that it's done with `ADD`
+    /// or `FAILED`.
     pub const OPEN: u32 = 5;
+    /// One can fly, so the plants of the zones that were opened without them may come.
+    pub const PLANTS: u32 = 6;
 }
-
+/// Seconds after which the other zones open although one can't fly yet.
+const ALONE: f64 = 30.0;
 /// For so many seconds at most the first view goes before everything that is loaded ahead.
 const FIRST_VIEW: f64 = 30.0;
 /// Metres the camera has to move before what lies ahead is sorted anew.
@@ -164,8 +169,9 @@ pub struct Fetcher {
     steps: Steps,
     line: RefCell<Line>,
     tally: RefCell<Tally>,
-    /// None: the disk can't be used.
-    keeper: RefCell<Option<Keeper>>,
+    keeper: RefCell<Keeper>,
+    /// Where pieces are kept beside that, if there is no disk.
+    stash: Option<Stash>,
     /// Blocks that are to be empty, and a bit for each worker that may still read there.
     resting: RefCell<Vec<(usize, u32)>>,
     /// By worker: it can't read the disk, though this one can.
@@ -178,12 +184,14 @@ pub struct Fetcher {
     /// What a worker has to know of the world's files, for one that takes over from another.
     files: JsValue,
     openings: RefCell<Openings>,
-    /// The zones round the start are open. Nothing is loaded ahead before that.
+    /// The zones round the start are open. Before that only their coarse looks are loaded ahead.
     begun: Cell<bool>,
     /// The camera and its speed, and where it was when `order` was last told.
     eye: Cell<([f32; 3], f32)>,
     /// Until when the first view goes first, in seconds. None: nobody has said yet where the camera is.
     view_until: Cell<Option<f64>>,
+    /// Since when the first zone is open, while the other zones wait for the one at the start.
+    alone_from: Cell<Option<f64>>,
     /// When it was last said, in seconds.
     looked: Cell<Option<f64>>,
     /// Metres a second, east and south.
@@ -202,6 +210,8 @@ pub struct Fetcher {
     lost: Cell<(usize, f64)>,
     /// The drawing worker has said where the camera is, so it listens.
     heard: Cell<bool>,
+    /// Zones right beside the camera that aren't open yet, as it was last told.
+    beside: Cell<usize>,
     /// Bytes that were still to come when the loading screen was last told.
     told: Cell<u64>,
     /// Nobody may load anything just now.
@@ -214,16 +224,21 @@ impl Fetcher {
         steps: Steps,
         places: Vec<Vec<[f32; 3]>>,
         workers: Vec<MessagePort>,
-        keeper: Option<Keeper>,
+        (keeper, stash): (Keeper, Option<Stash>),
         tally: Tally,
         (first, files): (&[u32], JsValue),
     ) -> Rc<Fetcher> {
         let kinds = places.len();
         let mut line = Line::new(kinds);
         first.iter().for_each(|&k| line.opens(k as usize, true));
+        // Beside the fronts only coarse looks come: see `has_opened`.
+        line.open_first(f64::INFINITY);
         line.set_left(tally.left());
-        line.set_room(keeper.as_ref().map_or(0, Keeper::room));
+        line.set_room(keeper.room());
         let mut openings = Openings::new(&places, first, workers.len());
+        if !first.is_empty() {
+            openings.alone();
+        }
         openings.all_fit((0..kinds).map(|k| tally.size(k)).sum::<u64>() <= MOST);
         let fetcher = Rc::new(Fetcher {
             scope,
@@ -232,6 +247,7 @@ impl Fetcher {
             line: RefCell::new(line),
             tally: RefCell::new(tally),
             keeper: RefCell::new(keeper),
+            stash,
             resting: RefCell::default(),
             blind: RefCell::new(vec![false; workers.len()]),
             sources: RefCell::new(vec![Source::default(); kinds]),
@@ -241,6 +257,7 @@ impl Fetcher {
             begun: Cell::new(false),
             eye: Cell::new(([0.0; 3], 0.0)),
             view_until: Cell::new(None),
+            alone_from: Cell::new(None),
             looked: Cell::new(None),
             way: Cell::default(),
             aimed: Cell::new(None),
@@ -252,6 +269,7 @@ impl Fetcher {
             beats: Rc::default(),
             lost: Cell::default(),
             heard: Cell::new(false),
+            beside: Cell::new(0),
             told: Cell::new(0),
             is_stopped: Cell::default(),
         });
@@ -284,6 +302,8 @@ impl Fetcher {
         let _ = fetcher
             .scope
             .set_interval_with_callback_and_timeout_and_arguments_0(save.unchecked_ref(), SAVE_MS);
+        // The zone at the start has the line for itself: see `Openings`.
+        fetcher.open_ahead();
         fetcher
     }
 
@@ -318,7 +338,7 @@ impl Fetcher {
             for kind in kinds() {
                 for i in 0..line.pieces(kind).len() {
                     let id = (kind as u32, i as u32);
-                    if keeper.as_ref().and_then(|k| k.find(id)).is_none() {
+                    if keeper.find(id).is_none() {
                         line.gone(kind, i);
                     }
                 }
@@ -326,8 +346,9 @@ impl Fetcher {
         }
         // The others open when somebody asks about them.
         for kind in kinds().map(|k| k as u32) {
-            if self.openings.borrow().is_told(kind as usize) && !open.contains(&kind) {
-                self.tell_open(kind);
+            let openings = self.openings.borrow();
+            if openings.is_told(kind as usize) && !open.contains(&kind) {
+                self.tell_open(kind, openings.opens_bare(kind as usize, self.eye.get().0));
             }
         }
         self.pump();
@@ -343,24 +364,29 @@ impl Fetcher {
             .for_each(|r| r.1 &= !(1 << w));
         let mut keeper = self.keeper.borrow_mut();
         for (block, _) in resting.extract_if(.., |r| r.1 == 0) {
-            if let Some(k) = &mut *keeper {
-                k.rested(block);
-            }
+            keeper.rested(block);
         }
     }
 
     fn save(self: &Rc<Self>) {
-        if let Some(keeper) = &mut *self.keeper.borrow_mut() {
-            keeper.save();
-        }
+        self.keeper.borrow_mut().save();
         // What had to go or came damaged after it was loaded ahead, though nobody has moved.
         let lacks = self.line.borrow_mut().lacks();
-        let due = self.line.borrow().may_try(now_ms() / 1000.0);
+        let due = {
+            let line = self.line.borrow();
+            line.holds_back() || line.may_try(now_ms() / 1000.0)
+        };
         if lacks {
             self.aimed.set(None);
         }
         if lacks || due {
             self.pump();
+        }
+        // Nobody says where the camera is while the page is hidden, and the others can't wait for that.
+        let long = |from| now_ms() / 1000.0 - from > ALONE;
+        if self.openings.borrow().holds() && self.alone_from.get().is_some_and(long) {
+            self.go_on(&mut self.openings.borrow_mut());
+            self.open_ahead();
         }
         self.open_far();
     }
@@ -379,11 +405,8 @@ impl Fetcher {
                 if !pieces.is_empty() {
                     let here = said.get(5).unchecked_into::<Uint8Array>().to_vec();
                     let keeper = self.keeper.borrow();
-                    let on_disk = |i| {
-                        let found = keeper.as_ref().and_then(|k| k.find((kind as u32, i)));
-                        found.is_some()
-                    };
-                    let here = (0..).zip(&here).map(|(i, &h)| h != 0 || on_disk(i));
+                    let is_kept = |i| keeper.find((kind as u32, i)).is_some();
+                    let here = (0..).zip(&here).map(|(i, &h)| h != 0 || is_kept(i));
                     let here: Vec<bool> = here.collect();
                     if line.pieces(kind).is_empty() {
                         line.add(kind, pieces, &here, self.places[kind].clone());
@@ -397,7 +420,9 @@ impl Fetcher {
             says::FAILED => {
                 line.opens(kind, false);
                 let now = now_ms() / 1000.0;
-                self.openings.borrow_mut().failed(kind, now);
+                let mut openings = self.openings.borrow_mut();
+                openings.failed(kind, now);
+                self.go_on(&mut openings);
             }
             says::WANT => {
                 let mut there = Vec::new();
@@ -420,14 +445,12 @@ impl Fetcher {
                 let piece = n(2) as usize;
                 let id = (kind as u32, piece as u32);
                 let mut keeper = self.keeper.borrow_mut();
-                let place = keeper.as_ref().and_then(|k| k.find(id));
+                let place = keeper.find(id);
                 // It may have moved while the worker was reading, or somebody has said so already.
                 // The worker also says that it wants it, and that is answered.
                 let blind = self.blind.borrow()[kind % self.workers.len()];
                 if place.map_or(n(3) < 0.0, |p| blind || p as f64 == n(3)) {
-                    if let Some(k) = &mut *keeper {
-                        k.forget(id);
-                    }
+                    keeper.forget(id);
                     if line.damaged(kind, piece) {
                         self.give_up_one(kind, piece);
                     }
@@ -438,7 +461,7 @@ impl Fetcher {
                 let keeper = self.keeper.borrow();
                 for piece in (2..said.length()).map(n) {
                     let id = (kind as u32, piece as u32);
-                    if keeper.as_ref().and_then(|k| k.find(id)).is_none() {
+                    if keeper.find(id).is_none() {
                         line.gone(kind, piece as usize);
                     }
                 }
@@ -465,16 +488,15 @@ impl Fetcher {
                 let blind = said.get(2).is_truthy();
                 self.blind.borrow_mut()[kind % self.workers.len()] = blind;
                 let mut all = Parcel::default();
-                if let Some(k) = &*self.keeper.borrow() {
-                    for (i, at, len) in k.of(kind as u32) {
-                        if !blind {
-                            all.add(i, Some(at), len);
-                        } else if i >= FRONT {
-                            let mut bytes = vec![0; len as usize];
-                            if k.read(at, &mut bytes) {
-                                all.add(i, None, len);
-                                all.bytes.extend(bytes);
-                            }
+                let keeper = self.keeper.borrow();
+                for (i, at, len) in keeper.of(kind as u32) {
+                    if !blind {
+                        all.add(i, Some(at), len);
+                    } else if i >= FRONT {
+                        let mut bytes = vec![0; len as usize];
+                        if keeper.read(at, &mut bytes) {
+                            all.add(i, None, len);
+                            all.bytes.extend(bytes);
                         }
                     }
                 }
@@ -504,26 +526,28 @@ impl Fetcher {
 
     /// One zone less is being opened.
     fn has_opened(&self) {
+        let from = self.alone_from.get().unwrap_or(now_ms() / 1000.0);
+        self.alone_from.set(Some(from));
         self.aimed.set(None);
         // Its loader is free for the next one.
         self.open_ahead();
-        if self.openings.borrow().is_busy() {
+        let busy = match self.begun.get() {
+            true => self.openings.borrow().is_busy(),
+            // Whoever flies off at once always has something ahead that is being opened.
+            false => self.openings.borrow().coming() > 0,
+        };
+        if busy {
             return;
         }
         let mut line = self.line.borrow_mut();
         line.open_first(0.0);
         self.begun.set(true);
         // By now their fronts and tables are there.
-        if let Some(k) = &*self.keeper.borrow() {
-            line.set_room(k.room());
-        }
+        line.set_room(self.keeper.borrow().room());
     }
 
     /// Has the zones opened that come near: whenever the camera has moved, and when a loader is free again.
     fn open_ahead(&self) {
-        if !self.begun.get() {
-            return;
-        }
         let now = now_ms() / 1000.0;
         let ((eye, _), way) = (self.eye.get(), self.way.get());
         let rate = self.line.borrow().rate();
@@ -532,10 +556,15 @@ impl Fetcher {
             return;
         }
         let mut line = self.line.borrow_mut();
-        line.open_first(now + OPENING);
+        let until = match self.begun.get() {
+            true => now + OPENING,
+            false => f64::INFINITY,
+        };
+        line.open_first(until);
         for kind in kinds {
             line.opens(kind as usize, true);
-            self.tell_open(kind);
+            let bare = self.openings.borrow().opens_bare(kind as usize, eye);
+            self.tell_open(kind, bare);
         }
     }
 
@@ -546,18 +575,31 @@ impl Fetcher {
             return;
         }
         let mut line = self.line.borrow_mut();
-        let most = FAR_MOST[self.keeper.borrow().is_none() as usize];
+        let most = FAR_MOST[!self.keeper.borrow().is_on_disk() as usize];
         let now = now_ms() / 1000.0;
         let (eye, _) = self.eye.get();
         let far = &mut *self.openings.borrow_mut();
         for kind in far.far(eye, now, most, |k| line.opening(k)) {
             line.opens(kind as usize, true);
-            self.tell_open(kind);
+            self.tell_open(kind, far.opens_bare(kind as usize, eye));
         }
     }
 
-    fn tell_open(&self, kind: u32) {
-        let open = Array::of2(&tells::OPEN.into(), &kind.into());
+    /// The first picture is here, or nobody waits for it any longer: all else may come.
+    fn go_on(&self, openings: &mut Openings) {
+        if !openings.holds() {
+            return;
+        }
+        openings.go_on();
+        for w in &self.workers {
+            let plants = Array::of1(&tells::PLANTS.into());
+            let _ = w.borrow().post_message(&plants);
+        }
+    }
+
+    /// `bare`: without its fields of plants, which then come after `go_on`.
+    fn tell_open(&self, kind: u32, bare: bool) {
+        let open = Array::of3(&tells::OPEN.into(), &kind.into(), &(bare as u32).into());
         let _ = self.worker_of(kind as usize).post_message(&open);
     }
 
@@ -567,11 +609,11 @@ impl Fetcher {
         let blind = self.blind.borrow()[kind % self.workers.len()];
         let keeper = self.keeper.borrow();
         for &piece in pieces {
-            let place = keeper.as_ref().and_then(|k| k.find((kind as u32, piece)));
+            let place = keeper.find((kind as u32, piece));
             let len = line.pieces(kind)[piece as usize].len;
             let read = |at| {
                 let mut bytes = vec![0; len as usize];
-                let read = keeper.as_ref().is_some_and(|k| k.read(at, &mut bytes));
+                let read = keeper.read(at, &mut bytes);
                 read.then_some(bytes)
             };
             match (place, blind) {
@@ -601,15 +643,14 @@ impl Fetcher {
         let blind = self.blind.borrow()[kind % self.workers.len()];
         let mut keeper = self.keeper.borrow_mut();
         let mut places = vec![None; came.len()];
-        if let Some(k) = &mut *keeper {
-            for ((piece, bytes, _), place) in came.iter().zip(&mut places) {
-                *place = k.put((kind as u32, *piece), bytes);
-            }
-            if !k.flush() {
-                places.fill(None);
-                came.iter().for_each(|c| k.forget((kind as u32, c.0)));
-                line.set_room(0);
-            }
+        for ((piece, bytes, _), place) in came.iter().zip(&mut places) {
+            *place = keeper.put((kind as u32, *piece), bytes);
+        }
+        if !keeper.flush() {
+            places.fill(None);
+            let ids = came.iter().map(|c| (kind as u32, c.0));
+            ids.for_each(|id| keeper.forget(id));
+            line.set_room(0);
         }
         for ((piece, bytes, awaited), place) in came.into_iter().zip(places) {
             if blind && place.is_some() && !awaited {
@@ -628,12 +669,12 @@ impl Fetcher {
         let now = now_ms() / 1000.0;
         let mut keeper = self.keeper.borrow_mut();
         // Before the first zones are known, nobody can say what is worth keeping.
-        while let Some(k) = keeper.as_mut().filter(|_| self.begun.get()) {
+        while self.begun.get() {
             let worth = |id: (u32, u32)| match id.1 < FRONT {
                 true => line.worth(id.0 as usize, id.1 as usize, now),
                 false => line.worth_open(id.0 as usize, now),
             };
-            let Some(leaving) = k.make_room(worth) else {
+            let Some(leaving) = keeper.make_room(worth) else {
                 break;
             };
             for &(z, i) in leaving.gone.iter().filter(|id| id.1 < FRONT) {
@@ -676,8 +717,9 @@ impl Fetcher {
         let _ = self.worker_of(kind).post_message(&lost);
     }
 
-    /// The camera: metres from the middle of the world, and metres a second. `flies`: one can fly there.
-    pub fn look_from(self: &Rc<Self>, eye: [f32; 3], speed: f32, flies: bool) {
+    /// The camera: metres from the middle of the world, and metres a second. `flies`: one can fly there. `shown`:
+    /// see `Openings::begins`.
+    pub fn look_from(self: &Rc<Self>, eye: [f32; 3], speed: f32, flies: bool, shown: &[u32]) {
         let (old, _) = self.eye.replace((eye, speed));
         let now = now_ms() / 1000.0;
         let since = self.looked.replace(Some(now)).map_or(0.0, |at| now - at);
@@ -685,6 +727,17 @@ impl Fetcher {
         let jumped = way[0].hypot(way[1]) > JUMP || since <= 0.0;
         let way = way.map(|m| if jumped { 0.0 } else { m / since as f32 });
         self.way.set(way);
+        {
+            let mut openings = self.openings.borrow_mut();
+            if openings.holds() {
+                openings.begins(shown);
+                let from = self.alone_from.get().unwrap_or(now);
+                self.alone_from.set(Some(from));
+                if flies || now - from > ALONE {
+                    self.go_on(&mut openings);
+                }
+            }
+        }
         self.open_ahead();
         // Only the first time: later nobody waits for a whole view.
         let until = match self.view_until.get() {
@@ -695,7 +748,8 @@ impl Fetcher {
         self.view_until.set(Some(until));
         self.line.borrow_mut().view_first(until);
         self.pump();
-        if !self.heard.replace(true) {
+        let beside = self.openings.borrow().coming_beside(eye);
+        if !self.heard.replace(true) || self.beside.get() != beside {
             self.tell_rest(0.0);
         }
     }
@@ -704,16 +758,14 @@ impl Fetcher {
     fn pump(self: &Rc<Self>) {
         let now = now_ms() / 1000.0;
         let mut line = self.line.borrow_mut();
-        if self.begun.get() {
-            let (eye, speed) = self.eye.get();
-            let anew = |old: [f32; 3]| {
-                let moved = (0..3).map(|k| (old[k] - eye[k]).powi(2)).sum::<f32>();
-                moved > MOVED * MOVED || cell_of(&old) != cell_of(&eye)
-            };
-            if self.aimed.get().is_none_or(anew) {
-                self.aimed.set(Some(eye));
-                line.aim(eye, speed);
-            }
+        let (eye, speed) = self.eye.get();
+        let anew = |old: [f32; 3]| {
+            let moved = (0..3).map(|k| (old[k] - eye[k]).powi(2)).sum::<f32>();
+            moved > MOVED * MOVED || cell_of(&old) != cell_of(&eye)
+        };
+        if self.aimed.get().is_none_or(anew) {
+            self.aimed.set(Some(eye));
+            line.aim(eye, speed);
         }
         while let Some(fetch) = line.next(now) {
             if self.running.replace(self.running.get() + 1) == 0 {
@@ -736,7 +788,13 @@ impl Fetcher {
 
     async fn run(self: Rc<Self>, fetch: Fetch, cutter: Cutter) {
         let trial = self.line.borrow().is_trial(&fetch);
-        let result = self.fetch(&fetch, cutter).await;
+        let result = match fetch.stashed {
+            true => {
+                self.unstash(&fetch).await;
+                Ok(())
+            }
+            false => self.fetch(&fetch, cutter).await,
+        };
         let now = now_ms() / 1000.0;
         if trial && !self.line.borrow().is_trial(&fetch) {
             let url = self.sources.borrow()[fetch.zone].url.clone();
@@ -817,7 +875,7 @@ impl Fetcher {
         self.steps.tell("changed", url.into());
     }
 
-    async fn fetch(&self, fetch: &Fetch, cutter: Cutter) -> Result<(), Ended> {
+    async fn fetch(self: &Rc<Self>, fetch: &Fetch, cutter: Cutter) -> Result<(), Ended> {
         let (times, _) = self.lost.get();
         let short = ALL_SILENT_MS.get(times).copied();
         let others = short.map(|ms| (self.beats.clone(), ms));
@@ -839,7 +897,7 @@ impl Fetcher {
     }
 
     async fn fetch_with(
-        &self,
+        self: &Rc<Self>,
         watch: &Watch,
         fetch: &Fetch,
         mut cutter: Cutter,
@@ -924,22 +982,63 @@ impl Fetcher {
             // Of a file that was given up meanwhile nobody waits for anything.
             came.retain(|c| !self.line.borrow().is_broken(kind, c.0 as usize));
             if !came.is_empty() {
-                let mut line = self.line.borrow_mut();
-                let now = now_ms() / 1000.0;
-                for (piece, _, awaited) in &mut came {
-                    *awaited = line.came(kind, *piece as usize);
-                    line.used(kind, *piece as usize, now);
+                if self.stash.is_some() {
+                    spawn_local(self.clone().stash_away(kind, came.clone()));
                 }
-                let mut parcel = Parcel::default();
-                self.keep(&mut line, kind, came, &mut parcel);
-                if !parcel.pieces.is_empty() {
-                    parcel.send(&self.worker_of(kind), tells::CAME, kind);
-                }
-                self.make_room(&mut line);
+                self.arrived(kind, came);
             }
             self.measure(held.len(), first_byte);
         }
         Ok(())
+    }
+
+    /// Pieces are here, from the line or from the second store.
+    fn arrived(&self, kind: usize, mut came: Vec<Came>) {
+        let mut line = self.line.borrow_mut();
+        let now = now_ms() / 1000.0;
+        for (piece, _, awaited) in &mut came {
+            *awaited = line.came(kind, *piece as usize);
+            line.used(kind, *piece as usize, now);
+        }
+        let mut parcel = Parcel::default();
+        self.keep(&mut line, kind, came, &mut parcel);
+        if !parcel.pieces.is_empty() {
+            parcel.send(&self.worker_of(kind), tells::CAME, kind);
+        }
+        self.make_room(&mut line);
+    }
+
+    /// What came over the line goes into the second store too.
+    async fn stash_away(self: Rc<Self>, kind: usize, came: Vec<Came>) {
+        let Some(stash) = &self.stash else { return };
+        for (piece, bytes, _) in came {
+            if stash.put(kind, piece, &bytes).await {
+                self.line.borrow_mut().stashed(kind, piece as usize, true);
+            }
+        }
+    }
+
+    /// Reads pieces from the second store. What isn't there any more comes over the line next.
+    async fn unstash(&self, fetch: &Fetch) {
+        let Some(stash) = &self.stash else { return };
+        let kind = fetch.zone;
+        let pieces: Vec<u32> = fetch.pieces.clone().map(|p| p as u32).collect();
+        let read = stash.read(kind, &pieces).await;
+        let mut came = Vec::new();
+        for (piece, bytes) in pieces.into_iter().zip(read) {
+            let mut line = self.line.borrow_mut();
+            let len = line.pieces(kind)[piece as usize].len as usize;
+            match bytes.filter(|b| b.len() == len) {
+                Some(bytes) if !line.is_broken(kind, piece as usize) => {
+                    came.push((piece, bytes, false));
+                }
+                Some(_) => {}
+                None => line.stashed(kind, piece as usize, false),
+            }
+        }
+        if !came.is_empty() {
+            self.arrived(kind, came);
+        }
     }
 
     fn tell_stopped(&self, stopped: bool) {
@@ -1002,9 +1101,6 @@ impl Fetcher {
 
     /// Tells the loading screen and `World` how much is still to come, and that the line lives.
     fn tell_rest(&self, rate: f64) {
-        if !self.begun.get() {
-            return;
-        }
         self.told.set(self.missing());
         let mut zones = Vec::new();
         let mut coarse = 0.0;
@@ -1020,37 +1116,47 @@ impl Fetcher {
             ("rate", rate.into()),
             ("zones", Float64Array::from(&zones[..]).into()),
         ];
-        self.steps.tell("rest", obj(&all).into());
+        // Before all of the 5 x 5 are open nobody knows how much it is.
+        if self.begun.get() {
+            self.steps.tell("rest", obj(&all).into());
+        }
         if self.heard.get() {
             let answers = self.answers.borrow();
             let quickest = answers.iter().map(|a| a[1]).fold(1.0, f64::min);
             let openings = self.openings.borrow();
             let whole = openings.is_all() && self.line.borrow().is_whole();
-            // Of one that is just being opened nobody knows yet how much it is. PLAY waits for these only.
+            // Of one that is just being opened nobody knows yet how much it is. PLAY waits for these only. One can fly
+            // before that if its far shape is good enough.
             let opens = openings.coming() as f64;
+            let beside = openings.coming_beside(self.eye.get().0);
+            self.beside.set(beside);
             let news = [
                 rate,
-                coarse + opens,
+                coarse,
                 whole as u8 as f64,
                 quickest,
                 missing + opens,
+                beside as f64,
             ];
             let _ = self.scope.post_message(&Float64Array::from(&news[..]));
         }
     }
 }
 
-/// The message that tells the first loading worker where the camera is, and whether one can fly there.
-pub fn eye_out(eye: [f32; 3], speed: f32, flies: bool) -> JsValue {
-    let numbers = [eye[0], eye[1], eye[2], speed, flies as u8 as f32];
+/// The message that tells the first loading worker where the camera is, whether one can fly there, and which kinds
+/// the first picture needs.
+pub fn eye_out(eye: [f32; 3], speed: f32, flies: bool, shown: &[u32]) -> JsValue {
+    let mut numbers = vec![eye[0], eye[1], eye[2], speed, flies as u8 as f32];
+    numbers.extend(shown.iter().map(|&k| k as f32));
     Float32Array::from(&numbers[..]).into()
 }
 
 /// None if the message is something else.
-pub fn eye_in(data: &JsValue) -> Option<([f32; 3], f32, bool)> {
+pub fn eye_in(data: &JsValue) -> Option<([f32; 3], f32, bool, Vec<u32>)> {
     let numbers = data.dyn_ref::<Float32Array>()?.to_vec();
-    let &[x, y, z, speed, flies] = &numbers[..] else {
+    let &[x, y, z, speed, flies, ref shown @ ..] = &numbers[..] else {
         return None;
     };
-    Some(([x, y, z], speed, flies > 0.0))
+    let shown = shown.iter().map(|&k| k as u32).collect();
+    Some(([x, y, z], speed, flies > 0.0, shown))
 }

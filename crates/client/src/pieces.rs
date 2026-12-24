@@ -9,15 +9,19 @@
 
 use format::solid::Solid;
 use format::zone::today::{Of, Today};
-use format::{FAR_TIER, NONE, PageEntry, Segment, Shard, page_kind, tag};
+use format::{NONE, PageEntry, Segment, Shard, page_kind, tag};
 
-use crate::front::Start;
+use crate::front::{COARSE, Start};
 use crate::order::Piece;
 
 /// Pages of this step and coarser are a zone's first look: an error of some 4 m and more.
 pub const FIRST_LOOK: u8 = 8;
 /// Bytes of packs that become one piece. A longer pack is one by itself.
-const PACKS: u32 = 64 << 10;
+pub const PACKS: u32 = 64 << 10;
+/// The same where pieces aren't kept on disk. The picture asks for the groups of a large piece at many different
+/// times, each only once, and by the next time the piece would be gone from memory: a flight in a private window
+/// brought every piece up to 37 times.
+pub const PACKS_IN_MEMORY: u32 = 4 << 10;
 /// A first look is fetched together with the front, unless it is larger than this.
 const WITH_FRONT: u64 = 4 << 20;
 
@@ -34,7 +38,7 @@ pub enum Ask {
     Solid(u32),
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Pieces {
     pub list: Vec<Piece>,
     /// How many of them are segments of pages, and of pages or tiles.
@@ -72,7 +76,7 @@ fn round_all(shard: &Shard) -> [f32; 4] {
 
 /// The pieces of a zone file. What is in one piece is of one step and one sort, and lies close together
 /// as far as the file has it so.
-fn packs(shard: &Shard, today: &Today) -> Vec<Piece> {
+fn packs(shard: &Shard, today: &Today, most: u32) -> Vec<Piece> {
     let whole = round_all(shard);
     let mut list: Vec<Piece> = Vec::new();
     let mut last = None;
@@ -89,7 +93,7 @@ fn packs(shard: &Shard, today: &Today) -> Vec<Piece> {
             len: e.len,
             ball,
             error: group.map_or(0.0, |g| g.error),
-            first: group.is_some_and(|g| g.tier > FAR_TIER),
+            first: group.is_some_and(|g| g.tier >= COARSE),
         };
         let sort = (
             std::mem::discriminant(&p.of),
@@ -99,7 +103,7 @@ fn packs(shard: &Shard, today: &Today) -> Vec<Piece> {
             Some(l)
                 if last == Some(sort)
                     && l.at + l.len as u64 == one.at
-                    && l.len + one.len <= PACKS =>
+                    && l.len + one.len <= most =>
             {
                 l.len += one.len;
                 l.ball = around(l.ball, one.ball);
@@ -114,9 +118,14 @@ fn packs(shard: &Shard, today: &Today) -> Vec<Piece> {
 
 impl Pieces {
     pub fn of(start: &Start) -> Result<Pieces, String> {
+        Pieces::cut(start, PACKS)
+    }
+
+    /// With so many bytes of packs in one piece at most. Everybody on a visit has to take the same.
+    pub fn cut(start: &Start, most: u32) -> Result<Pieces, String> {
         let shard = &start.shard()?;
         if let Some(today) = &start.today {
-            let list = packs(shard, today);
+            let list = packs(shard, today, most);
             return Pieces {
                 list,
                 pages: 0,
@@ -195,7 +204,6 @@ impl Pieces {
     /// Up to here the file is worth fetching in one go before anything else.
     pub fn first_end(&self, front: u64) -> u64 {
         let first = self.list.iter().take_while(|p| p.first).last();
-        // A zone file has it inside its front.
         let end = first.map_or(front, |p| p.at + p.len as u64).max(front);
         if end - front > WITH_FRONT { front } else { end }
     }
@@ -436,9 +444,11 @@ mod tests {
                 all.list.iter().filter(|p| p.error == 0.0).count(),
             );
             assert!(end(all.list.last().unwrap()) <= file.len() as u64);
-            // A zone file has the packs of its first look in its front.
-            let begins = |p: &Piece| p.at >= front || today.is_some() && p.first && end(p) <= front;
-            assert!(all.list.iter().all(begins));
+            // A zone file has its first look in its front, and some packs that are a little finer.
+            let apart = |p: &Piece| p.at >= front || today.is_some() && end(p) <= front;
+            assert!(all.list.iter().all(apart));
+            let begins = |p: &Piece| !p.first || end(p) <= front;
+            assert!(today.is_none() || all.list.iter().all(begins));
             for (i, p) in all.list.iter().enumerate() {
                 assert_eq!(all.at(p.at, p.len as usize), Some((i, 0)));
                 assert_eq!(all.at(p.at + 1, p.len as usize), None);

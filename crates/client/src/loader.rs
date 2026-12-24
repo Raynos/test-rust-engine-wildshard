@@ -2,8 +2,8 @@
 //! pages and tiles that can go straight to the graphics card. Each worker has some of the zones
 //! for itself, so that they needn't share memory.
 //!
-//! Of a zone's file only the front comes at the start, with the zone's coarse look behind it. The
-//! rest comes in pieces: `fetcher` in the first of these workers gets them for all and writes them
+//! Of a zone's file only the front comes at the start, without the far groups that lie in its middle. They and the
+//! rest come in pieces: `fetcher` in the first of these workers gets them for all and writes them
 //! to disk, `order` says in which order, and `kept` has them. A question that needs a piece that
 //! isn't there yet waits here for it, while others are answered.
 //!
@@ -30,7 +30,7 @@ use crate::brief;
 use crate::closing::{Closing, Next, ROOM};
 use crate::desk::Key;
 use crate::fetcher::{Fetcher, eye_in, pieces_out, says, tells};
-use crate::front::{self, Start};
+use crate::front::{self, Start, Way};
 use crate::jobs::{Jobs, Ready};
 use crate::kept::{FRONT, Keeper, Kept, Reader, TABLES, sealed, unsealed};
 use crate::layout::{self, KindFile, Layout};
@@ -38,8 +38,9 @@ use crate::links::{Links, Making};
 use crate::moved;
 use crate::order::Cutter;
 use crate::packed::{message_of, to_message};
-use crate::pieces::{Ask, Pieces, pages_of, unpacked, unpacked_words};
+use crate::pieces::{Ask, PACKS, PACKS_IN_MEMORY, Pieces, pages_of, unpacked, unpacked_words};
 use crate::plan::Wrong;
+use crate::stash::Stash;
 use crate::steps::{self, Steps, Watch, let_go, part_in, sleep, within};
 use crate::store::{self, Hash};
 use crate::tally::Tally;
@@ -204,6 +205,15 @@ pub trait Sink {
     fn is_enough(&self) -> bool {
         false
     }
+    /// The next request ends before this byte. It may take more than one, and `size` may jump over what isn't
+    /// wanted: then what still comes of that request is left out.
+    fn until(&self) -> Option<u64> {
+        None
+    }
+    /// Bytes that came, for the loading screen.
+    fn came(&self) -> u64 {
+        self.size()
+    }
     /// It helps, but this worker can do without: nobody waits long for it, or hears that it broke.
     fn is_help(&self) -> bool {
         false
@@ -267,10 +277,22 @@ impl InParts {
     }
 }
 
-/// The front of a zone's file, and its coarse look behind it.
+/// The first request for a front. The list of its parts is in there, and says what else to ask for.
+const FIRST_PART: u64 = 32 << 10;
+
+/// The front of a zone's file. In a shard its coarse look comes behind it. In a zone file that lies in the middle
+/// of the front, and is left out: those packs come as pieces like all others, when it is their turn.
 struct Front<'a> {
     steps: &'a Steps,
+    /// See `Pieces::cut`.
+    packs: u32,
+    /// Of a zone file without what is left out.
     bytes: Vec<u8>,
+    /// For a zone file: what is left out, and whether that lies behind us.
+    way: Option<Way>,
+    passed: bool,
+    /// Its fields of plants wait.
+    bare: bool,
     /// The front once it is here, and how many bytes are wanted in all.
     start: Option<(Start, Pieces)>,
     front: usize,
@@ -282,12 +304,36 @@ impl Front<'_> {
         if self.start.is_some() {
             return Ok(());
         }
+        if self.way.is_none() {
+            self.way = front::way(&self.bytes).map_err(|e| e.to_string())?;
+            if let Some(way) = self.way.as_mut().filter(|_| self.bare) {
+                way.end = way.plants.unwrap_or(way.end);
+            }
+        }
+        if let Some(Way { hole, end, .. }) = &self.way {
+            if !self.passed && self.bytes.len() >= hole.start {
+                // Where the answer goes on, what lies behind them may be here too.
+                self.bytes.drain(hole.start..hole.end.min(self.bytes.len()));
+                self.passed = true;
+            }
+            let all = hole.start + end - hole.end;
+            if !self.passed || self.bytes.len() < all {
+                return Ok(());
+            }
+            self.bytes.truncate(all);
+            let start = Start::of(&front::mended(self.bytes.clone()))?;
+            let pieces = Pieces::cut(&start, self.packs)?;
+            (self.front, self.wanted) = (all, *end as u64);
+            self.steps.tell("size", (start.size as f64).into());
+            self.start = Some((start, pieces));
+            return Ok(());
+        }
         let front = front::front_len(&self.bytes).map_err(|e| e.to_string())?;
         let Some((front, bytes)) = front.and_then(|n| Some((n, self.bytes.get(..n)?))) else {
             return Ok(());
         };
         let start = Start::of(bytes)?;
-        let pieces = Pieces::of(&start)?;
+        let pieces = Pieces::cut(&start, self.packs)?;
         (self.front, self.wanted) = (front, pieces.first_end(front as u64));
         self.steps.tell("size", (start.size as f64).into());
         self.start = Some((start, pieces));
@@ -297,11 +343,31 @@ impl Front<'_> {
 
 impl Sink for Front<'_> {
     fn size(&self) -> u64 {
-        self.bytes.len() as u64
+        let hole = self.way.as_ref().filter(|_| self.passed);
+        let left_out = hole.map_or(0, |w| w.hole.len());
+        (self.bytes.len() + left_out) as u64
     }
     fn start_over(&mut self, _: Option<u64>) -> Result<(), String> {
         (self.bytes, self.start) = (Vec::new(), None);
+        (self.way, self.passed) = (None, false);
         Ok(())
+    }
+    fn until(&self) -> Option<u64> {
+        // Always up to somewhere, or an answer would bring far groups that nobody has asked for.
+        let here = self.bytes.len() as u64;
+        Some(match &self.way {
+            _ if self.start.is_some() => self.wanted,
+            Some(way) if self.passed => way.end as u64,
+            Some(way) => way.hole.start as u64,
+            None if here < FIRST_PART => FIRST_PART,
+            None => match front::front_len(&self.bytes) {
+                Ok(Some(front)) => front as u64,
+                _ => here + FIRST_PART,
+            },
+        })
+    }
+    fn came(&self) -> u64 {
+        self.bytes.len() as u64
     }
     fn add(&mut self, bytes: &Uint8Array) -> Result<(), String> {
         self.bytes.add(bytes)?;
@@ -435,6 +501,13 @@ async fn fetch(
                 steps.pause(PAUSES[tries - 1]).await;
                 continue;
             }
+            // One part of it is here, and the next one is asked for.
+            Ok(()) if !file.is_enough() && file.until().is_some() => {
+                if file.size() > before || starts != old {
+                    continue;
+                }
+                format!("{url}: an answer without anything in it")
+            }
             Ok(()) => return Ok(version),
             Err(Broken::ForGood(e)) => return Err(e),
             Err(Broken::Stopped) => continue,
@@ -497,16 +570,21 @@ async fn fetch_on(
         })
     };
     let failed = |e: JsValue| ended().unwrap_or_else(|| Broken::Now(message(&e)));
+    let until = file.until();
+    let range = |from: u64| match until {
+        Some(end) => format!("bytes={from}-{}", end - 1),
+        None => format!("bytes={from}-"),
+    };
     let ask = match &*version {
         // Asked for a part, no server packs the file for the way.
         _ if file.size() == 0 && file.only_start() => {
-            obj(&[("headers", obj(&[("Range", "bytes=0-".into())]).into())])
+            obj(&[("headers", obj(&[("Range", range(0).into())]).into())])
         }
         _ if file.size() == 0 => obj(&[]),
         // Without a version, what is there came with an earlier visit: `Filling::done` checks
         // whether it all fits together.
         version => {
-            let headers = obj(&[("Range", format!("bytes={}-", file.size()).into())]);
+            let headers = obj(&[("Range", range(file.size()).into())]);
             if let Some(v) = version {
                 gpu::js::set(&headers, "If-Range", &v.as_str().into());
             }
@@ -527,11 +605,16 @@ async fn fetch_on(
         // With the version that is here it has nothing more to give, because all of it is here.
         let whole = response.headers().get("content-range").ok().flatten();
         let whole = whole.and_then(|r| r.strip_prefix("bytes */")?.parse().ok());
-        if whole == Some(file.size()) {
+        let lacks = until.is_some_and(|end| file.size() < end);
+        if whole == Some(file.size()) && !lacks {
             return Ok(());
         }
         start_over(file, url, starts, None)?;
-        return Err(Broken::Now("there is more of it here than there".into()));
+        let why = match lacks {
+            true => "it ends too early there",
+            false => "there is more of it here than there",
+        };
+        return Err(Broken::Now(why.into()));
     }
     if !response.ok() {
         let text = format!("{url}: {STATUS}{status}");
@@ -570,6 +653,8 @@ async fn fetch_on(
     let reader: ReadableStreamDefaultReader = body.get_reader().unchecked_into();
     watch.reads(&reader, quiet);
     let mut told = 0.0;
+    // How far the answer is in the file. The whole file also brings what is left out.
+    let mut at = if status == 206 { file.size() } else { 0 };
     loop {
         // With its last byte here, a file is whole, whatever becomes of the line.
         let is_whole = size == Some(file.size());
@@ -588,8 +673,20 @@ async fn fetch_on(
             };
         };
         cost.add(bytes.length());
-        file.add(&bytes).map_err(Broken::ForGood)?;
-        if file.is_enough() {
+        let (len, skip) = (bytes.length(), file.size().saturating_sub(at));
+        at += len as u64;
+        if skip >= len as u64 {
+            let_go(&bytes);
+        } else {
+            let bytes = match skip {
+                0 => bytes,
+                skip => bytes.slice(skip as u32, len),
+            };
+            file.add(&bytes).map_err(Broken::ForGood)?;
+        }
+        // Its last byte, or it goes on elsewhere.
+        let is_over = |end| file.size() >= end || file.size() != at;
+        if file.is_enough() || status == 206 && until.is_some_and(is_over) {
             return Ok(());
         }
         if is_stopped() && size != Some(file.size()) {
@@ -598,7 +695,7 @@ async fn fetch_on(
         let time = now_ms();
         if time - told >= TELL_MS && !file.is_aside() {
             told = time;
-            steps.tell("bytes", (file.size() as f64).into());
+            steps.tell("bytes", (file.came() as f64).into());
         }
     }
 }
@@ -710,6 +807,48 @@ struct Opened {
 }
 
 /// Opens a zone from the front of its file.
+/// Milliseconds until plants that couldn't be had are asked for again.
+const DRESS_AGAIN_MS: i32 = 10_000;
+
+/// A zone that was opened without its fields of plants.
+struct Bare {
+    kind: usize,
+    /// Its front, as far as it is here, without the coarse look.
+    bytes: Vec<u8>,
+    links: Links,
+    hash: Hash,
+    kept: Rc<Kept>,
+}
+
+/// Brings the fields of a zone that was opened without them. Returns the zone and its facts anew.
+async fn bring_plants(loader: &Loader, bare: &Bare, name: &str) -> Result<(Zone, Facts), String> {
+    let (url, kind) = (format!("./data/{name}.wshard"), bare.kind);
+    let way = front::way(&bare.bytes).map_err(|e| e.to_string())?;
+    let mut file = Front {
+        steps: &loader.steps,
+        packs: loader.packs.get(),
+        bytes: bare.bytes.clone(),
+        way,
+        passed: true,
+        bare: false,
+        start: None,
+        front: 0,
+        wanted: 0,
+    };
+    fetch(&loader.scope, &url, &loader.steps, &mut file).await?;
+    let start = file.start.map(|s| s.0);
+    let start = start.ok_or_else(|| format!("{url} ends too early"))?;
+    if start.hash != bare.hash {
+        return Err(changed(&url));
+    }
+    for (number, part) in sealed(FRONT, &file.bytes) {
+        loader.keep(kind, number, &part);
+    }
+    let opened = Zone::from_start(start, Box::new(bare.kept.clone()), bare.links.clone());
+    let (zone, facts, _) = opened.map_err(|e| format!("{url}: {e}"))?;
+    Ok((zone, facts))
+}
+
 async fn open_front(
     loader: &Loader,
     steps: &Steps,
@@ -729,7 +868,7 @@ async fn open_front(
     let old = unsealed(FRONT, on_disk).and_then(|cut| {
         let len = cut.len() as u64;
         let start = Start::of(&front::mended(cut)).ok()?;
-        let pieces = Pieces::of(&start).ok()?;
+        let pieces = Pieces::cut(&start, loader.packs.get()).ok()?;
         (start.hash == *hash).then_some((start, pieces, len))
     });
     let old_tables = unsealed(TABLES, on_disk);
@@ -737,6 +876,7 @@ async fn open_front(
         .is_none()
         .then(|| ask_for_tables(scope, steps, name, false));
     let cached = old.is_some();
+    let mut rest = None;
     let (start, kept, bytes, version) = match old {
         Some((start, pieces, mut bytes)) => {
             let kept = Kept::new(kind, reader.clone(), pieces, start.size);
@@ -754,7 +894,11 @@ async fn open_front(
         None => {
             let mut file = Front {
                 steps,
+                packs: loader.packs.get(),
                 bytes: Vec::new(),
+                way: None,
+                passed: false,
+                bare: loader.bare.borrow().contains(&kind),
                 start: None,
                 front: 0,
                 wanted: 0,
@@ -766,10 +910,21 @@ async fn open_front(
                 return Err(changed(&url));
             }
             let kept = Kept::new(kind, reader.clone(), pieces, start.size);
-            for (number, part) in sealed(FRONT, &front::cut(&file.bytes[..file.front])) {
-                loader.keep(kind, number, &part);
+            let cut = match file.way {
+                Some(_) => file.bytes.clone(),
+                None => front::cut(&file.bytes[..file.front]),
+            };
+            if start.lacks_plants() {
+                // On disk goes only a whole one.
+                rest = Some(cut);
+            } else {
+                for (number, part) in sealed(FRONT, &cut) {
+                    loader.keep(kind, number, &part);
+                }
             }
-            for (i, p) in (0..).zip(&kept.pieces.list) {
+            // Of a shard's pieces the first ones came along.
+            let along = file.way.is_none().then_some(&kept.pieces.list);
+            for (i, p) in (0..).zip(along.into_iter().flatten()) {
                 let Some(piece) = file
                     .bytes
                     .get(p.at as usize..p.at as usize + p.len as usize)
@@ -823,6 +978,19 @@ async fn open_front(
             links
         }
     };
+    if let Some(bytes) = rest {
+        let bare = Bare {
+            kind,
+            bytes,
+            links: links.clone(),
+            hash: *hash,
+            kept: kept.clone(),
+        };
+        // It may have been open before, and closed.
+        let mut ones = loader.bare_ones.borrow_mut();
+        ones.retain(|b| b.kind != kind);
+        ones.push_back(bare);
+    }
     let opened = Zone::from_start(start, Box::new(kept.clone()), links);
     let (zone, facts, codes) = opened.map_err(|e| format!("{url}: {e}"))?;
     Ok(Opened {
@@ -922,11 +1090,18 @@ pub struct Loader {
     /// All files of the world, and whether a world file vouches for them, so that they come in pieces.
     all: RefCell<Vec<KindFile>>,
     in_pieces: Cell<bool>,
+    /// How many bytes a piece has: see `Pieces::cut`.
+    packs: Cell<u32>,
     /// Those that are open here, by kind, and which of them to close.
     pub zones: RefCell<HashMap<usize, Held>>,
     closing: RefCell<Closing>,
     /// The zones to open, one after another, and the one that is being opened.
     to_open: RefCell<VecDeque<usize>>,
+    /// Until one can fly, these open without their fields of plants. Those that did wait here for the rest.
+    bare: RefCell<Vec<usize>>,
+    bare_ones: RefCell<VecDeque<Bare>>,
+    /// The first answer is out. Before that no other zone is opened.
+    has_begun: Cell<bool>,
     opening: Cell<Option<usize>>,
     /// Pieces of that one that found another place on disk meanwhile, or none.
     moved: RefCell<Vec<(u32, Option<u64>)>>,
@@ -984,6 +1159,12 @@ impl Loader {
         let say = Array::of4(&what, &kind, &number.into(), &bytes);
         let only = Array::of1(&bytes.buffer());
         let _ = self.line.post_message_with_transferable(&say, &only);
+    }
+
+    /// Whether pieces are kept on this visit, on disk or in the second store. Said before the first zone opens.
+    fn keeps_on(&self, kept: bool, asked: Option<f64>) {
+        let usual = if kept { PACKS } else { PACKS_IN_MEMORY };
+        self.packs.set(asked.map_or(usual, |kb| (kb as u32) << 10));
     }
 
     fn remember(&self, kind: usize, piece: u32, bytes: Vec<u8>) {
@@ -1060,7 +1241,20 @@ impl Loader {
                 lost.iter().for_each(|ask| self.refuse(ask));
             }
             tells::STOPPED => set_stopped(n(1) == 1),
-            tells::OPEN => self.open_later(n(1)),
+            tells::OPEN => {
+                let kind = n(1);
+                self.bare.borrow_mut().retain(|&k| k != kind);
+                if n(2) == 1 {
+                    self.bare.borrow_mut().push(kind);
+                }
+                self.open_later(n(1));
+            }
+            tells::PLANTS => {
+                self.bare.borrow_mut().clear();
+                if self.opening.get().is_none() && self.to_open.borrow().is_empty() {
+                    self.open_all();
+                }
+            }
             tells::PLACES => {
                 // One that comes too late is about a zone that nobody asks for any more.
                 let asked = self.asked.borrow_mut().take_if(|a| a.0 == n(1));
@@ -1226,8 +1420,9 @@ impl Loader {
 
     /// Opens a zone that nobody needed at the start or that was closed, once it is its turn.
     fn open_later(&self, kind: usize) {
+        let begun = self.has_begun.get();
         let is_open = self.zones.borrow().contains_key(&kind);
-        let is_none = kind >= self.all.borrow().len();
+        let is_none = begun && kind >= self.all.borrow().len();
         if is_open
             || is_none
             || self.opening.get() == Some(kind)
@@ -1237,15 +1432,92 @@ impl Loader {
         }
         let is_first = self.opening.get().is_none() && self.to_open.borrow().is_empty();
         self.to_open.borrow_mut().push_back(kind);
-        let Some(me) = self.me.upgrade().filter(|_| is_first) else {
+        if begun && is_first {
+            self.open_all();
+        }
+    }
+
+    /// Opens one after another what is named in `to_open`.
+    fn open_all(&self) {
+        let Some(me) = self.me.upgrade() else {
             return;
         };
         spawn_local(async move {
             loop {
-                let Some(kind) = me.next_to_open() else {
-                    return;
+                if let Some(kind) = me.next_to_open() {
+                    me.open_one(kind).await;
+                    continue;
+                }
+                let next = match me.bare.borrow().is_empty() {
+                    true => me.bare_ones.borrow_mut().pop_front(),
+                    false => None,
                 };
-                me.open_one(kind).await;
+                match next {
+                    Some(bare) => me.dress(bare).await,
+                    None => return,
+                }
+            }
+        });
+    }
+
+    /// Brings the plants of a zone that was opened without them.
+    async fn dress(&self, bare: Bare) {
+        let kind = bare.kind;
+        let name = self.all.borrow()[kind].name.clone();
+        self.opening.set(Some(kind));
+        self.steps.about(kind);
+        let done = bring_plants(self, &bare, &name).await;
+        self.opening.set(None);
+        // While this went on, nobody could open it.
+        let is_its = |a: &Array| a.get(2).as_f64() == Some(kind as f64);
+        if !self.zones.borrow().contains_key(&kind) && self.shut.borrow().iter().any(is_its) {
+            self.to_open.borrow_mut().push_back(kind);
+        }
+        let (zone, facts) = match done {
+            Ok(done) => done,
+            Err(e) => {
+                web_sys::console::warn_1(&e.into());
+                return self.dress_later(bare);
+            }
+        };
+        // It may have been closed meanwhile, and be open again with all it has.
+        let mut zones = self.zones.borrow_mut();
+        if let Some(held) = zones.get_mut(&kind).filter(|h| h.zone.lacks_plants()) {
+            let more = zone.front_bytes().saturating_sub(held.zone.front_bytes());
+            held.zone = zone;
+            held.bytes += more;
+            let mut closing = self.closing.borrow_mut();
+            closing.grown(kind as u32, more);
+            self.jobs.has_open(closing.bytes());
+        }
+        drop(zones);
+        let facts = to_message(|out| facts.pack(out));
+        let given = Array::of1(&facts.buffer());
+        let fields = [
+            ("kind", (kind as u32).into()),
+            ("name", name.as_str().into()),
+            ("facts", facts.into()),
+            ("codes", Array::new().into()),
+        ];
+        let kinds = ("kinds", Array::of1(&obj(&fields)).into());
+        let _ = self
+            .scope
+            .post_message_with_transfer(&obj(&[kinds]), &given);
+    }
+
+    /// The plants couldn't be had now. Until they come nobody else gets their seat.
+    fn dress_later(&self, bare: Bare) {
+        let Some(me) = self.me.upgrade() else { return };
+        spawn_local(async move {
+            let _ = JsFuture::from(sleep(DRESS_AGAIN_MS)).await;
+            // Opened anew meanwhile, it stands there already.
+            let mut ones = me.bare_ones.borrow_mut();
+            if ones.iter().all(|b| b.kind != bare.kind) {
+                ones.push_back(bare);
+            }
+            drop(ones);
+            if me.opening.get().is_none() && me.to_open.borrow().is_empty() {
+                me.open_all();
             }
         });
     }
@@ -1340,6 +1612,7 @@ impl Loader {
         let groups = groups.map(|c| JsValue::from(steps::group_name(c)));
         let shaders = groups.collect::<Array>().into();
         let codes: Array = opened.codes.iter().map(|c| JsValue::from_str(c)).collect();
+        let lacks = opened.held.zone.lacks_plants();
         let facts = to_message(|out| opened.facts.pack(out));
         let given = facts.buffer().into();
         let fields = [
@@ -1347,6 +1620,7 @@ impl Loader {
             ("name", name.as_str().into()),
             ("facts", facts.into()),
             ("codes", codes.into()),
+            ("bare", lacks.into()),
         ];
         if let Some(kept) = &opened.held.kept {
             for (piece, place) in self.moved.take() {
@@ -1532,8 +1806,9 @@ fn places(kinds: usize, layout: &Layout) -> Vec<Vec<[f32; 3]>> {
     all
 }
 
-/// Opens the disk for writing, and tells the loading screen if there is none or little of it.
-async fn keeper(files: &[KindFile], steps: &Steps) -> Option<Keeper> {
+/// Opens the disk for writing, and tells the loading screen if there is none or little of it. Without one,
+/// pieces are kept in memory.
+async fn keeper(files: &[KindFile], steps: &Steps) -> Keeper {
     let hashes: Vec<Hash> = files.iter().map(|f| f.hash.unwrap_or_default()).collect();
     // For whoever comes back from release 25 or before, with the two lines below: see there.
     let old = moved::old_files(&hashes).await;
@@ -1545,25 +1820,26 @@ async fn keeper(files: &[KindFile], steps: &Steps) -> Option<Keeper> {
             if let Some(bytes) = short {
                 steps.tell("short", (bytes as f64).into());
             }
-            Some(keeper)
+            keeper
         }
         Err(why) => {
             steps.tell("not_kept", why.into());
-            None
+            Keeper::in_memory(&hashes)
         }
     }
 }
 
-/// The files of the world for the other workers, whether pieces are kept on disk, and which kinds to open
-/// at the start.
-fn files_out(files: &[KindFile], disk: bool, now: &[u32], has_list: bool) -> JsValue {
+/// The files of the world for the other workers, whether pieces are kept on disk, whether they are kept at all, and
+/// which kinds to open at the start.
+fn files_out(files: &[KindFile], kept: [bool; 2], now: &[u32], has_list: bool) -> JsValue {
     let names: Array = files.iter().map(|f| JsValue::from_str(&f.name)).collect();
     let hashes = files.iter().flat_map(|f| f.hash.unwrap_or_default());
     let hashes = Uint8Array::from(&hashes.collect::<Vec<u8>>()[..]);
     let hashes = ("hashes", hashes.into());
     let now = ("now", Uint32Array::from(now).into());
-    let (disk, list) = (("disk", disk.into()), ("list", has_list.into()));
-    obj(&[("names", names.into()), hashes, disk, now, list]).into()
+    let [disk, kept] = [("disk", kept[0].into()), ("kept", kept[1].into())];
+    let list = ("list", has_list.into());
+    obj(&[("names", names.into()), hashes, disk, kept, now, list]).into()
 }
 
 fn files_in(said: &JsValue) -> Vec<KindFile> {
@@ -1597,8 +1873,9 @@ async fn open(
     let (share, shares) = (n("share"), n("shares").max(1));
     let steps = loader.steps.clone();
     let mut fetcher = None;
-    // The kinds that have to be open before the picture can begin.
+    // The kinds that have to be open before the picture can begin, and those that the loading screen counts.
     let now: Vec<u32>;
+    let mut near = None;
     let mut briefs = None;
     let mut has_list = false;
     let world = get(data, "world").as_string();
@@ -1625,24 +1902,47 @@ async fn open(
                 all.is_some_and(|(all, h)| brief::is_about(&all, h.iter()))
             });
             if briefs.is_none() {
-                let text =
-                    "no list of the world's kinds that fits: all of them are opened at the start";
-                web_sys::console::warn_1(&text.into());
+                // Loud, because everything still works, only much slower.
+                let text = format!(
+                    "SLOW START: {} is missing, or was made by another build or for other zones. All {} zones \
+                     open at the start. Make it anew with this build's program `tables`.",
+                    url.replace(".wsworld", ".kinds"),
+                    files.len()
+                );
+                web_sys::console::error_1(&text.into());
             }
             now = match briefs {
-                Some(_) => layout.kinds_round([0, 0]),
+                Some(_) => layout.kind_at([0, 0]).into_iter().collect(),
                 None => (0..files.len() as u32).collect(),
             };
+            near = briefs.as_ref().map(|_| layout.kinds_round([0, 0]));
             has_list = briefs.is_some();
             steps.at("opening the disk");
             let keeper = keeper(&files, &steps).await;
+            let on_disk = keeper.is_on_disk();
+            crate::stash::sweep(scope).await;
+            let stash = match on_disk {
+                true => None,
+                false => Stash::open(scope).await,
+            };
+            if !on_disk {
+                let how = if stash.is_some() {
+                    "in the browser's cache"
+                } else {
+                    "nowhere"
+                };
+                web_sys::console::info_1(&format!("no disk: pieces are kept {how}").into());
+            }
+            // What is kept somewhere may come in larger pieces.
+            let kept = on_disk || stash.is_some();
+            loader.keeps_on(kept, get(data, "packs").as_f64());
             for port in &lines[1..] {
-                let said = files_out(&files, keeper.is_some(), &now, has_list);
+                let said = files_out(&files, [on_disk, kept], &now, has_list);
                 let _ = port.post_message(&said);
             }
             // Whoever takes over later opens only what it is asked about.
-            let known = files_out(&files, keeper.is_some(), &[], has_list);
-            if keeper.is_some() {
+            let known = files_out(&files, [on_disk, kept], &[], has_list);
+            if on_disk {
                 loader.reader.open().await;
             }
             let (scope, steps) = (scope.clone(), steps.clone());
@@ -1654,7 +1954,7 @@ async fn open(
                 steps,
                 places,
                 lines,
-                keeper,
+                (keeper, stash),
                 tally,
                 (&now, known),
             ));
@@ -1663,7 +1963,10 @@ async fn open(
         Some(_) => {
             steps.at("waiting for the list of zones");
             let said = JsFuture::from(files).await.map_err(|e| message(&e))?;
-            if get(&said, "disk").is_truthy() {
+            let on_disk = get(&said, "disk").is_truthy();
+            let kept = get(&said, "kept").is_truthy();
+            loader.keeps_on(kept, get(data, "packs").as_f64());
+            if on_disk {
                 steps.at("opening the disk");
                 loader.reader.open().await;
             }
@@ -1693,7 +1996,8 @@ async fn open(
             steps.tell("parts", true.into());
         }
         steps.tell("kinds", names.clone().into());
-        steps.tell("first", Uint32Array::from(&now[..]).into());
+        let near = near.as_deref().unwrap_or(&now);
+        steps.tell("first", Uint32Array::from(near).into());
     }
     // The drawing worker says where the camera is once the first zones are open. Until then none of them closes.
     let closing = Closing::new(files.len(), shares, ROOM[0] as u64, now.clone());
@@ -1732,9 +2036,9 @@ async fn open(
 /// worker; the first one has the other ends of all of them, in `lines`.
 ///
 /// Sends `{started}` at once, and later `{kinds: [{kind, name, facts, codes}], layout, briefs}` or
-/// `{error}`; the layout is empty from all but the first worker. `kinds` are those round the start if
-/// there are `briefs`, the bytes of `name.kinds`, and else all. The others come one by one as `{kinds}`
-/// when the player comes near them. After that each message
+/// `{error}`; the layout is empty from all but the first worker. `kinds` is the one at the start if
+/// there are `briefs`, the bytes of `name.kinds`, and else all. The others come one by one as `{kinds}`,
+/// those near the player first. After that each message
 /// `[turn, ticket, kind, what, tiles, near, rank]` is answered with `[turn, ticket, bytes, is_map, ms]`,
 /// where `ms` is how long this worker has worked on answers since the last one, or without `bytes` if the file
 /// is broken there. That can take as long as the download of a piece,
@@ -1749,9 +2053,10 @@ async fn open(
 /// `instead` says why another worker is gone, if this one takes over from it. The first worker then gets
 /// `{line, share, open}`: see `Fetcher::replaced`.
 ///
-/// The first worker also takes `{stuck: [count, seconds]}` for the page's report, and what `eye_out` makes, and sends five numbers now and then while
+/// The first worker also takes `{stuck: [count, seconds]}` for the page's report, and what `eye_out` makes, and sends six numbers now and then while
 /// something comes: bytes a second, bytes missing of the coarse looks, 1 if nothing at all is
-/// missing, seconds until an answer begins, and bytes missing of all that comes by itself.
+/// missing, seconds until an answer begins, bytes missing of all that comes by itself, and how many
+/// zones right beside the camera aren't open yet.
 pub async fn start(data: &JsValue) {
     let scope: DedicatedWorkerGlobalScope = js_sys::global().unchecked_into();
     let _ = scope.post_message(&obj(&[("started", true.into())]));
@@ -1783,7 +2088,11 @@ pub async fn start(data: &JsValue) {
         all: RefCell::default(),
         closing: RefCell::default(),
         in_pieces: Cell::default(),
+        packs: Cell::new(PACKS),
         to_open: RefCell::default(),
+        bare: RefCell::default(),
+        bare_ones: RefCell::default(),
+        has_begun: Cell::default(),
         opening: Cell::default(),
         moved: RefCell::default(),
         missing: RefCell::default(),
@@ -1814,7 +2123,7 @@ pub async fn start(data: &JsValue) {
             return;
         }
     };
-    let l = loader.clone();
+    let (l, first) = (loader.clone(), loader.clone());
     let save = Closure::<dyn FnMut()>::new(move || l.tend()).into_js_value();
     let _ =
         scope.set_interval_with_callback_and_timeout_and_arguments_0(save.unchecked_ref(), TEND_MS);
@@ -1829,9 +2138,9 @@ pub async fn start(data: &JsValue) {
         }
         // Each message is known by its own form. Zones that are opened without a world have no fetcher, and
         // what is said to one means nothing there: it must never be taken for a question.
-        if let Some((eye, speed, flies)) = eye_in(&e.data()) {
+        if let Some((eye, speed, flies, shown)) = eye_in(&e.data()) {
             if let Some(fetcher) = &fetcher {
-                fetcher.look_from(eye, speed, flies);
+                fetcher.look_from(eye, speed, flies, &shown);
             }
             return;
         }
@@ -1854,6 +2163,8 @@ pub async fn start(data: &JsValue) {
     scope.set_onmessage(Some(on_message.as_ref().unchecked_ref()));
     on_message.forget(); // lives as long as the worker
     let _ = scope.post_message_with_transfer(&answer, &given);
+    first.has_begun.set(true);
+    first.open_all();
     if share == 0 {
         store::tidy(&[]).await; // nobody waits for that
     }
