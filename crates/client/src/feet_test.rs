@@ -537,11 +537,25 @@ fn a_ship_stays_where_one_leaves_it_until_one_is_back_at_its_helm_or_calls_anoth
 #[test]
 fn on_foot_nobody_leaves_the_world() {
     // This zone has no other beside it, and its ground goes on beyond the border: only the border can stop them.
-    let ways = [Vec3::X, Vec3::NEG_X, Vec3::Z, Vec3::NEG_Z, Vec3::new(1.0, 0.0, 1.0)];
+    let ways = [
+        Vec3::X,
+        Vec3::NEG_X,
+        Vec3::Z,
+        Vec3::NEG_Z,
+        Vec3::new(1.0, 0.0, 1.0),
+    ];
     for (way, jump) in ways.into_iter().flat_map(|w| [(w, false), (w, true)]) {
-        let (from, to) = (way * 220.0 - Vec3::ONE * 70.0, way * 220.0 + Vec3::ONE * 70.0);
+        let (from, to) = (
+            way * 220.0 - Vec3::ONE * 70.0,
+            way * 220.0 + Vec3::ONE * 70.0,
+        );
         let p = |x, z| Vec3::new(x, 0.0, z);
-        let [a, b, c, d] = [p(from.x, from.z), p(from.x, to.z), p(to.x, to.z), p(to.x, from.z)];
+        let [a, b, c, d] = [
+            p(from.x, from.z),
+            p(from.x, to.z),
+            p(to.x, to.z),
+            p(to.x, from.z),
+        ];
         let shapes = [vec![[a, b, c], [a, c, d]]];
         let mut g = Game::new(&shapes, way * 260.0 + Vec3::Y * 1.7, |_, _| (0.02, true));
         g.press(Way::Walking);

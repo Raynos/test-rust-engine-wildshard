@@ -132,18 +132,31 @@ impl Edge {
     }
 
     /// As fast as somebody may go who wants to go with `speed`.
-    fn slows(&self, _at: WorldPos, speed: Vec3) -> Vec3 {
-        speed
+    fn slows(&self, at: WorldPos, speed: Vec3) -> Vec3 {
+        let [x, z] = self.left(at, speed);
+        let part = |speed: f32, left: f32| {
+            let soft = (speed.abs() * SOFT_S).min(SOFT);
+            if left < soft {
+                speed * left.max(0.0) / soft
+            } else {
+                speed
+            }
+        };
+        Vec3::new(part(speed.x, x), speed.y, part(speed.z, z))
     }
 
     /// As far as somebody gets who would go `way` in one picture, however long that takes.
-    fn holds(&self, _at: WorldPos, way: Vec3) -> Vec3 {
-        way
+    fn holds(&self, at: WorldPos, way: Vec3) -> Vec3 {
+        let [x, z] = self.left(at, way).map(|left| left.max(0.0));
+        Vec3::new(way.x.clamp(-x, x), way.y, way.z.clamp(-z, z))
     }
 
     /// Whether somebody who wants to go with `speed` is held up here so much that they wonder.
-    pub fn is_felt(&self, _at: WorldPos, _speed: Vec3) -> bool {
-        false
+    pub fn is_felt(&self, at: WorldPos, speed: Vec3) -> bool {
+        let slower = self.slows(at, speed);
+        [0, 2]
+            .iter()
+            .any(|&i| slower[i].abs() < speed[i].abs() * 0.5)
     }
 }
 
@@ -479,7 +492,7 @@ mod tests {
     /// Holds these keys. Returns how far from the middle it came on the way, in x and in z.
     fn out(c: &mut Camera, held: i32, seconds: f32, dt: f32, height: f32) -> [f32; 2] {
         let mut most = [0.0_f32; 2];
-        for _ in 0..(seconds / dt) as i32 {
+        for _ in 0..(seconds / dt).round() as i32 {
             let input = Input {
                 keys: held,
                 ..Default::default()
@@ -496,14 +509,24 @@ mod tests {
         // Straight out on each side and over the corners, slowly and at the highest speed, also where a picture
         // takes long.
         for eighth in 0..8 {
-            for (height, dt) in [(0.0, 1.0 / 120.0), (10_000.0, 1.0 / 120.0), (10_000.0, 0.25)] {
+            for (height, dt) in [
+                (0.0, 1.0 / 120.0),
+                (10_000.0, 1.0 / 120.0),
+                (10_000.0, 0.25),
+            ] {
                 let yaw = eighth as f32 * std::f32::consts::FRAC_PI_4;
                 let near = Quat::from_rotation_y(yaw) * Vec3::NEG_Z * (39.0 * CELL_METRES);
                 let mut c = Camera::new(WorldPos::default().moved(near), yaw, 0.0);
                 let most = out(&mut c, keys::FORWARD, 200.0, dt, height);
                 let far = most[0].max(most[1]);
-                assert!(far <= BORDER - STOPS + 0.1, "{eighth} {height} {dt}: {most:?}");
-                assert!(far > BORDER - STOPS - 6.0, "{eighth} {height} {dt}: {most:?}");
+                assert!(
+                    far <= BORDER - STOPS + 0.1,
+                    "{eighth} {height} {dt}: {most:?}"
+                );
+                assert!(
+                    far > BORDER - STOPS - 6.0,
+                    "{eighth} {height} {dt}: {most:?}"
+                );
             }
         }
     }
@@ -523,7 +546,10 @@ mod tests {
             }
             before = speed;
         }
-        assert!((at_500 - 100.0).abs() < 0.1, "nothing holds it before that: {at_500}");
+        assert!(
+            (at_500 - 100.0).abs() < 0.1,
+            "nothing holds it before that: {at_500}"
+        );
         assert!(before < 1.0, "it stands: {before}");
         assert!(hardest < 45.0, "{hardest} metres a second, each second");
     }
@@ -550,16 +576,27 @@ mod tests {
         let place = WorldPos::new([-50, 45], Vec3::ZERO);
         let mut c = Camera::new(place, 0.0, 0.0);
         out(&mut c, keys::LEFT | keys::BACK, 5.0, 1.0 / 120.0, 0.0);
-        assert!(c.at.from(place).length() < 0.1, "no further out: {:?}", c.at);
+        assert!(
+            c.at.from(place).length() < 0.1,
+            "no further out: {:?}",
+            c.at
+        );
         let [x, z] = {
             out(&mut c, keys::RIGHT | keys::FORWARD, 120.0, 1.0 / 120.0, 0.0);
             c.at.cell
         };
         assert!(x > -40 && z < 40, "{x} {z}");
         // And who comes by the map stands a metre inside at most, and stays there.
-        let mut c = Camera::new(WorldPos::new([40, 40], Vec3::new(280.25, 50.0, 280.25)), 0.0, 0.0);
+        let mut c = Camera::new(
+            WorldPos::new([40, 40], Vec3::new(280.25, 50.0, 280.25)),
+            0.0,
+            0.0,
+        );
         out(&mut c, keys::RIGHT | keys::BACK, 5.0, 1.0 / 120.0, 0.0);
-        assert_eq!((c.at.cell, c.at.pos), ([40, 40], Vec3::new(280.25, 50.0, 280.25)));
+        assert_eq!(
+            (c.at.cell, c.at.pos),
+            ([40, 40], Vec3::new(280.25, 50.0, 280.25))
+        );
     }
 
     #[test]

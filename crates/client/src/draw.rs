@@ -20,7 +20,7 @@ use touch::Wish;
 use wasm_bindgen::prelude::*;
 use web_sys::{DedicatedWorkerGlobalScope, ImageBitmap, MessageEvent, OffscreenCanvas, Worker};
 
-use crate::camera::{Camera, Input, WorldPos, keys};
+use crate::camera::{Camera, Edge, Input, WorldPos, keys};
 use crate::company::Company;
 use crate::crowd::Sight;
 use crate::feet::{Feet, Known, OWN_SHIP, Way};
@@ -526,7 +526,8 @@ impl App {
             let at = self.camera.at;
             let height = self.height_above(at);
             if self.feet.idle() || self.world.is_none() {
-                self.camera.step(input, dt, height);
+                let felt = (self.camera).step_by(input, dt, height, self.edge(), |_, way| way);
+                self.at_end(felt);
                 self.look_below(height);
             } else {
                 self.among_solids(input, raf, dt, height);
@@ -542,6 +543,16 @@ impl App {
             let mut show = |kind, drawn: &[[u32; 3]], at, turn| w.pushed.put(kind, drawn, at, turn);
             self.feet.tumble(self.camera.at, dt, &mut show);
             self.shared.put(Now::Pushed, self.feet.pushed().into());
+        }
+    }
+
+    fn edge(&self) -> Option<Edge> {
+        self.world.as_ref()?.edge
+    }
+    /// The page says once in a visit where the world ends, so this is never taken back.
+    fn at_end(&self, felt: bool) {
+        if felt {
+            self.put(Now::AtEnd, 1.0);
         }
     }
 
@@ -664,6 +675,7 @@ impl App {
     fn among_solids(&mut self, input: Input, raf: f64, dt: f32, height: f32) {
         let began = now_ms();
         self.take_solids();
+        let edge = self.edge();
         let (Some(w), feet) = (&self.world, &mut self.feet) else {
             return;
         };
@@ -687,6 +699,7 @@ impl App {
         if self.walking && feet.known() == Known::Nothing {
             return self.choose(raf);
         }
+        let ended;
         if self.walking {
             self.camera.look(input);
             let jumps = self.shared.load(In::Jump);
@@ -707,6 +720,7 @@ impl App {
             let ahead = self.camera.yaw + std::f32::consts::PI;
             let water = self.renderer.as_ref().and_then(|r| self.hero.water(r));
             self.camera.at = feet.walk(at, wish, ahead, water, dt);
+            ended = feet.at_end();
             self.camera.moving(feet.velocity());
             // On a ship that turns, what they look at turns along.
             self.camera.yaw =
@@ -721,9 +735,10 @@ impl App {
                     (self.camera.yaw + self.swings * dt).rem_euclid(std::f32::consts::TAU);
             }
         } else {
-            self.camera
-                .step_by(input, dt, height, |at, way| feet.fly(at, way));
+            let goes = |at, way| feet.fly(at, way);
+            ended = self.camera.step_by(input, dt, height, edge, goes);
         }
+        self.at_end(ended);
         let ms = now_ms() - began;
         self.solid_ms = [ms, self.solid_ms[1].max(ms)];
     }
