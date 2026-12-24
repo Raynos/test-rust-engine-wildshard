@@ -37,7 +37,7 @@ export const LEAN = 1.5;
 const LEDGES = [4, 10.5, 18, 26.5, 36, 46.5, 58], LEDGE = 1.1, BACK = 9, FREE_ROWS = LEDGES.length * 2 + 1;
 /** Under a gate the wall of such a side goes on, this far out from the border: behind the gate's island, which is cut off right on the line, and behind its sill.
  * It does so where rock hangs free on both sides of the gate, no further apart than `WIDE`, and from `CLEAR` metres off the gate's middle at the least: the sill is 9.6 wide to either side. */
-const OUT = 0.25, WIDE = 60, CLEAR = 12;
+const OUT = 0.25, WIDE = 60, CLEAR = 12, SILL = 9.6;
 const cusp = (v: number): number => 1 - Math.abs(Math.sin(v));
 /** How much further down than `VOID` it hangs at a place. Nothing at the corners, where two sides share an upright. */
 export const hang = (side: Side, s: number): number => {
@@ -128,6 +128,8 @@ export function bankFor(side: Side, edge: readonly (readonly [number, number, (n
   let last: number[] | null = null;
   // The last free stop before the gate and the first one after it: between them the wall goes on by itself.
   const before = stops.findLastIndex((v) => v.free && v.s < -CLEAR), after = stops.findIndex((v) => v.free && v.s > CLEAR), gate = before >= 0 && after > before + 1 && stops[after].s - stops[before].s <= WIDE, uprights = new Map<number, number[]>();
+  // A low bank that stands further in there would reach it by a shelf right on the sill. With the wall in front nobody sees behind it, so it stands at the border.
+  if (gate) for (const v of stops) if (!v.own && v.back > IN && v.top < v.ring && Math.abs(v.s) < SILL) v.back = IN;
   const fill = (a: number[], b: number[]): void => { for (let i = 0, k = 0; i + 1 < a.length || k + 1 < b.length;) if (k + 1 >= b.length || (i + 1 < a.length && (i + 1) * (b.length - 1) <= (k + 1) * (a.length - 1))) { face(out.cliff, a[i], a[i + 1], b[k], 'out'); i++; } else { face(out.cliff, a[i], b[k + 1], b[k], 'out'); k++; } };
   stops.forEach(({ s, ring, top, back, body, neck: leaning = LEAN, free }, i) => {
     const stands = (k: number): boolean => k >= 0 && k < stops.length && Math.abs(stops[k].top - stops[k].ring) > 1e-6, here = stands(i);
