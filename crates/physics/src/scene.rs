@@ -270,8 +270,20 @@ impl Here<'_> {
     }
 
     pub(crate) fn out_of(self, near: &[Near], body: &Body, at: Vec3) -> Vec3 {
-        let mut scene = self.scene.borrow_mut();
         let mut out = Vec3::ZERO;
+        for _ in 0..8 {
+            let (deepest, correction) = self.deepest(near, body, at + out);
+            if deepest >= -0.00001 {
+                break;
+            }
+            out += correction;
+        }
+        out
+    }
+
+    /// How far the body is in what it is deepest in, below 0, and the way out of that.
+    pub(crate) fn deepest(self, near: &[Near], body: &Body, at: Vec3) -> (f32, Vec3) {
+        let mut scene = self.scene.borrow_mut();
         let capsule = body.shape();
         let ball = Ball::new(body.radius);
         let shape: &dyn Shape = if body.half == Vec3::ZERO {
@@ -279,51 +291,39 @@ impl Here<'_> {
         } else {
             &capsule
         };
-        for _ in 0..8 {
-            scene.prepare(
-                self,
-                near,
-                at + out,
-                body.half.abs() + Vec3::splat(body.radius),
-            );
-            let pose = Pose::from_translation(v(at + out - scene.origin));
-            let mut deepest = 0.;
-            let mut correction = Vec3::ZERO;
-            for (_, co) in scene
-                .queries()
-                .intersect_aabb_conservative(shape.compute_aabb(&pose))
+        scene.prepare(self, near, at, body.half.abs() + Vec3::splat(body.radius));
+        let pose = Pose::from_translation(v(at - scene.origin));
+        let mut deepest = 0.;
+        let mut correction = Vec3::ZERO;
+        for (_, co) in scene
+            .queries()
+            .intersect_aabb_conservative(shape.compute_aabb(&pose))
+        {
+            let t = co.shape().as_triangle().unwrap();
+            let normal = t.normal().unwrap();
+            let rel = pose.translation - t.a;
+            let side = normal.dot(rel);
+            if side < 0. && co.user_data & 256 == 0 || hides(co, self.sees) {
+                continue;
+            }
+            let plane = rapier3d::parry::shape::HalfSpace {
+                normal: if side < 0. { -normal } else { normal },
+            };
+            if query::details::contact_halfspace_support_map(
+                &Pose::from_translation(rel),
+                &plane,
+                &capsule,
+                0.,
+            )
+            .is_some()
+                && let Ok(Some(hit)) = query::contact(co.position(), co.shape(), &pose, shape, 0.)
+                && hit.dist < deepest
             {
-                let t = co.shape().as_triangle().unwrap();
-                let normal = t.normal().unwrap();
-                let rel = pose.translation - t.a;
-                let side = normal.dot(rel);
-                if side < 0. && co.user_data & 256 == 0 || hides(co, self.sees) {
-                    continue;
-                }
-                let plane = rapier3d::parry::shape::HalfSpace {
-                    normal: if side < 0. { -normal } else { normal },
-                };
-                if query::details::contact_halfspace_support_map(
-                    &Pose::from_translation(rel),
-                    &plane,
-                    &capsule,
-                    0.,
-                )
-                .is_some()
-                    && let Ok(Some(hit)) =
-                        query::contact(co.position(), co.shape(), &pose, shape, 0.)
-                    && hit.dist < deepest
-                {
-                    deepest = hit.dist;
-                    correction = g(hit.normal1) * (SKIN - hit.dist);
-                }
+                deepest = hit.dist;
+                correction = g(hit.normal1) * (SKIN - hit.dist);
             }
-            if deepest >= -0.00001 {
-                break;
-            }
-            out += correction;
         }
-        out
+        (deepest, correction)
     }
 }
 

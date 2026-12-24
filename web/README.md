@@ -166,6 +166,11 @@ that file nothing gets darker; one of another version of the zone is refused. It
 `world.winds`, which goes online. The page asks for it when somebody first walks or takes noclip off (`winds.rs`).
 Without that file nothing carries anybody. `crates/physics/src/wind.rs` says what the lines mean.
 
+**Loose things.** `name.loose` beside a zone names the crates and barrels that can be pushed over. `wshard loose
+<zone>` writes it without a cook, from the shapes that the zone calls loose. `tables` looks up which copies in the
+zone's file draw them and puts all of it into the same `world.winds`; it stops if one isn't drawn there, so the list
+and the zone file have to be of the same build. `crates/physics/src/tumble.rs` moves them, and `pushed.rs` writes
+their places into the pages of copies on the card. They stand at home again once nobody is within 120 m.
 **Moves.** `wshard moves out/heroes` takes swimming, diving and gliding out of the castaway's file and writes
 `moves.wshero`, 44 KB, which goes online beside the heroes. The page asks for it after the first hero is here, and
 every hero who can't do these learns them, fitted to their own bones (`crates/hero/src/learn.rs`, `moves.rs`).
@@ -414,12 +419,19 @@ colour. Drag it, zoom with the wheel or two fingers, click a place and press "Go
 over what stands there, on foot on the ground. The small map turns with the camera, so left on it is left on
 the screen. `map.js` comes last, and until it is there M does nothing. Its pictures: `tools/map/README.md`.
 
-**H** calls the zone's own mount, and sends it away again: in Signal Dunes its camel, and Nalati's horse wherever a
-zone has none (`crates/client/src/steeds.rs`). Both have four paces. With a key held the horse canters (8.6 m/s), with
-Shift he gallops (14.8); the camel does 7.5 and 11.5. On a phone the thumb chooses, at the edge of its stick the gallop.
-They jump about a metre high, once, go into water up to the belly and no further, and stop at walls. The files,
-`data/horse.wshero` (0.8 MB) and `data/camel.wshero` (1.3 MB), are fetched at the first H that needs them. Without one
-the page says so, and one stays on foot. Any hero sits on them: `crates/hero/src/sit.rs`.
+**H** calls the zone's own mount, and sends it away again: in Signal Dunes its camel, in Mossgate its boar, and
+Nalati's horse wherever a zone has none (`crates/client/src/steeds.rs`). All have four paces. With a key held the
+horse canters (8.6 m/s), with Shift he gallops (14.8); the camel does 7.5 and 11.5, the boar 12.5 and 16.5. On a
+phone the thumb chooses, at the edge of its stick the gallop. They jump about a metre high, once, the boar more
+than two, go into water up to the belly and no further, and stop at walls. The files, `data/horse.wshero` (0.8 MB),
+`data/camel.wshero` (1.3 MB) and `data/boar.wshero` (0.5 MB), are fetched at the first H that needs them. Without
+one the page says so, and one stays on foot. Any hero sits on them: `crates/hero/src/sit.rs`.
+
+In Driftwood, H within 40 m of deep water, or in it, brings the Sandpiper (`data/boat.wshero`, 0.6 MB) and seats one at
+her helm; further inland it brings the horse. She only goes on the still water of `driftwood.water`, and is drawn on the
+waves. She does 13 m/s, 16 with Shift, about half of that against the wind, turns slowly and slides. The beach, rocks
+and jetties stop her. H again gets off: onto dry ground within 6 m, or else into the water beside her. Her numbers are
+in `crates/physics/src/boat.rs`.
 
 All four need the zone's solid shapes, which come after the picture. A zone cooked before
 2026-12-22 has none: the page says so, nothing in it stops the camera, and F stays in flight.
@@ -457,10 +469,11 @@ hero(who?: "auto" | "none" | name): string // whom one sees from behind on foot;
                                      // spirit. Fetches `data/<who>.wshero` when it may be wanted. Says "off",
                                      // "loading", "on" or, if it can't be had, "failed"
 push(right: number, ahead: number): void // a thumb, each -1 to 1; stays until the next call
-place(): { x, y, z, heading, cell: [i, j], kind, walking, riding, clock } | null // where the eye is, as of the last frame, so
-                                     // it may be asked in every one; null while there is no world. x and z are metres
-                                     // from the middle of the cell, heading is as in a pose: 0 north, growing to the left.
-                                     // clock is the time in seconds by which lifts, ferries and all else move
+place(): { x, y, z, heading, cell: [i, j], kind, walking, riding, clock, people } | null // where the eye is, as of the
+                                     // last frame, so it may be asked in every one; null while there is no world. x and z
+                                     // are metres from the middle of the cell, heading is as in a pose: 0 north, growing
+                                     // to the left. clock is the time in seconds by which lifts, ferries and all else
+                                     // move. people: oneself and those in sight, see "Other people"
 canFly(): boolean                    // good enough to fly, though more detail may still arrive;
                                      // false again after a pose far away, until it is so there
 ```
@@ -472,6 +485,27 @@ finished picture. `results().stream.flies_at_ms` has the first moment.
 
 With `secs` set, wait for `state()` to be `"done"`, then call `results()`. The numbers are
 written into shared memory as they happen, so asking never stops the drawing worker.
+
+### Other people
+
+Whoever has the page open from the same server on the same computer sees the others walk, swim, glide,
+climb, ride and change into heroes. `web/live.js` is a worker that holds the connection, `live.rs` and `people.rs` say
+where everybody is in each frame, `crates/net` has the messages and `crates/server` is the other end.
+Whoever flies looks on, and nobody sees them.
+
+- **Only here:** a page asks only if its address is `localhost` or `127.0.0.1`, and only if the server's
+  own answer says `Server-Timing: live`. Anywhere else, the page online too, it tries nothing.
+- **One clock:** lifts, ferries and ships go by the server's clock, so they are at the same place for
+  everybody. The page asks what time it is and takes the way there and back off. The clock jumps once, on
+  joining, and after a pause; else it runs at most 3 % faster or slower. Without a server the page's own
+  clock counts. Waves, wind and clouds always go by the page's own.
+- **On a lift** one is told of by the place on it, and each page puts them on its own. That needs the same
+  zone files on both pages, and a page that has been on foot once: before that it doesn't know what carries.
+- **To try it:** open the page twice, in two windows side by side. A window that is hidden draws
+  nothing, so its walker stands still for the others.
+- **A lost line** stops nothing. The others go after 5 s, and the page tries again after 1 s, then more
+  and more slowly, up to every 30 s. A line that says nothing for 5 s counts as lost.
+- With somebody in sight, which is about 1 km, "2 people here" stands on the small map.
 
 ### `results()`, schema 1
 

@@ -14,7 +14,7 @@ use crate::change::{Place, Worn};
 use crate::others::{MOST, Other};
 use crate::params::Choice;
 use crate::steeds::{KINDS, Steed};
-use crate::under::{Moments, Under};
+use crate::under::{Moments, Seen, Under};
 use crate::who::Who;
 
 /// Bodies like one's own, the lighter ones that come in three levels, and none.
@@ -178,7 +178,8 @@ impl One {
         {
             (self.steed, self.under) = (Some(steed), Under::default());
         }
-        let herd = herds[self.steed?.number()].as_ref();
+        let steed = self.steed?;
+        let herd = herds[steed.number()].as_ref();
         let far = herd.and_then(|h| Some(h.far.as_ref()?.0));
         // Whoever knows nothing of how it goes still says which way it looks.
         let still = Ride {
@@ -189,12 +190,19 @@ impl One {
             face: Vec3::Y,
         };
         let rides = (o.steed).map(|_| (o.ride.unwrap_or(still), o.at));
+        // Nobody says how a boat's helm and sail stand. The curve and the wind do.
+        let sail = (steed.mount.sails).map_or(0.0, |s| s.over(self.under.sail, o.yaw, dt));
+        let helm = o.ride.map_or(0.0, |r| -r.bank);
+        let trim = [helm, sail];
         (self.under).go(
             herd.map(|h| h.hero),
-            self.near.is_some(),
-            far,
+            steed,
+            Seen {
+                near: self.near.is_some(),
+                far,
+            },
             rides,
-            motion,
+            Motion { trim, ..motion },
             dt,
         )
     }

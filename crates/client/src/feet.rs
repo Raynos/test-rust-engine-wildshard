@@ -3,11 +3,11 @@
 
 use format::GROUND_CELL;
 use format::solid::SLOT;
-use glam::Vec3;
+use glam::{Quat, Vec3};
 use touch::mover::Pose;
 use touch::{
-    Ask, Body, Carries, Climbing, EYES, Hit, Mount, Near, On, Rider, Riding, Stats, TALL, Touch,
-    Walker, Water, Winds, Wish,
+    Ask, Body, Carries, Climbing, EYES, Hit, Loose, Mount, Near, On, OnWater, Pusher, Rider,
+    Riding, Stats, TALL, Touch, Tumble, Walker, Water, Winds, Wish,
 };
 
 use crate::camera::WorldPos;
@@ -22,6 +22,9 @@ const CELLS: usize = 9;
 const BUSY: u32 = 1;
 const CALM: u32 = 6;
 const WAITED_FOR: u32 = 16;
+
+/// Is told of a copy that has moved: its kind of zone, the placements that draw it, its place and its turn.
+type Show<'a> = dyn FnMut(u32, &[[u32; 3]], Vec3, Quat) + 'a;
 
 /// How the camera moves.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -88,6 +91,8 @@ fn ends(touch: &Touch, near: &[Near]) -> [Vec3; 2] {
 const AGAIN: f32 = 5.0;
 /// Metres a second, over the ground, that somebody keeps who flew and now is on foot.
 const RUNS: f32 = 10.0;
+/// The pace at which somebody pushes things.
+const WALKS: f32 = 4.0;
 /// Half as wide as somebody's box, in metres.
 const HEAD: f32 = 0.3;
 /// Metres below somebody in the air from which the shapes are asked for first.
@@ -107,6 +112,11 @@ const SHORT: f32 = 0.3;
 pub struct Feet {
     /// 32 MB, made when it is first needed and kept from then on.
     touch: Option<Box<Touch>>,
+    /// The things that somebody pushes, once there are any.
+    tumble: Option<Box<Tumble>>,
+    /// The way that somebody on foot means to go, and the height of the water they are in or over.
+    goes: Vec3,
+    water: Option<f32>,
     /// How it moves now.
     pub way: Way,
     /// How it is meant to. Noclip only goes off once the shapes round the camera are here.
@@ -115,6 +125,8 @@ pub struct Feet {
     /// On the hoverboard or the horse, in place of the walker, as soon as `mount` says so and it has found its feet.
     rider: Option<Rider>,
     mount: Option<&'static Mount>,
+    /// What floats was called, and there is no water for it any more.
+    strands: bool,
     /// Zones round `cell`, whose middle all places count from.
     near: [Near; CELLS],
     count: usize,
@@ -180,14 +192,30 @@ impl Feet {
 
     /// On foot: onto the hoverboard or the horse, or off it.
     pub fn mount(&mut self, on: Option<&'static Mount>) {
+        self.strands &= on == self.mount;
         self.mount = on;
+    }
+    /// Whether a mount can come here: what floats needs water near. `yaw` as in `walk`.
+    pub fn can_have(&self, mount: &'static Mount, yaw: f32) -> bool {
+        let near = &self.near[..self.count];
+        mount.water != OnWater::Floats
+            || (self.walker.zip(self.touch.as_ref()))
+                .is_some_and(|(w, t)| Rider::afloat(mount, t, near, w.feet(), yaw).is_some())
+    }
+    /// What was called needs water, and there is none near any more.
+    pub fn strands(&self) -> bool {
+        self.strands
+    }
+    /// Somebody is in a boat.
+    pub fn is_afloat(&self) -> bool {
+        self.mounted().is_some_and(|m| m.water == OnWater::Floats)
     }
     /// What somebody rides, if they do.
     pub fn mounted(&self) -> Option<&'static Mount> {
         self.rider.map(|r| r.mount())
     }
     pub fn is_on_horse(&self) -> bool {
-        self.mounted().is_some_and(|m| m.paces.is_some())
+        self.mounted().is_some_and(|m| m.has_body)
     }
     /// How somebody stands on it, if they do.
     pub fn riding(&self) -> Option<Riding> {
@@ -208,6 +236,33 @@ impl Feet {
     pub fn put_winds(&mut self, zone: u32, winds: Winds) {
         if let Some(touch) = &mut self.touch {
             touch.put_winds(zone, winds);
+        }
+    }
+
+    /// The same for things that can be pushed over.
+    pub fn put_loose(&mut self, zone: u32, loose: Loose) {
+        if let Some(touch) = &mut self.touch {
+            touch.put_loose(zone, loose);
+            self.tumble.get_or_insert_default();
+        }
+    }
+    /// Lets things tumble on for `dt` seconds, after everybody has moved. `eyes` is where the camera is. `show` gets
+    /// each one that has moved: its kind of zone, its copies in that file, its place and its turn.
+    pub fn tumble(&mut self, eyes: WorldPos, dt: f32, show: &mut Show) {
+        let (Some(tumble), Some(touch)) = (&mut self.tumble, &mut self.touch) else {
+            return;
+        };
+        let cell = self.cell.unwrap_or(eyes.cell);
+        let who = match (&self.rider, &self.walker) {
+            (Some(r), _) => Pusher::of(r.feet(), r.velocity(), true),
+            (None, Some(w)) => Pusher::of(w.feet(), self.goes * WALKS, false),
+            _ => Pusher::looks_on(eyes.from(WorldPos::new(cell, Vec3::ZERO))),
+        };
+        tumble.step(touch, &self.near[..self.count], Some(who), self.water, dt);
+        for s in tumble.shown() {
+            if let Some(l) = touch.loose(s.zone) {
+                show(s.zone, l.drawn(s.thing), s.at, s.turn);
+            }
         }
     }
 
@@ -533,20 +588,30 @@ impl Feet {
         let (Some(w), Some(touch)) = (&mut self.walker, &self.touch) else {
             return at;
         };
+        (self.goes, self.water) = (wish.way, water);
         let near = &self.near[..self.count];
         // From one mount to another it gets off first.
         if let Some(r) = self.rider.filter(|r| self.mount != Some(r.mount())) {
             let counts = w.counts;
-            let walker = Walker::new(r.eyes(), r.velocity());
-            *w = walker.with_home(r.home()).with_ride(r.ride());
+            *w = if r.mount().water == OnWater::Floats {
+                Walker::new(r.off_board(touch, near), Vec3::ZERO).with_home(r.home())
+            } else {
+                let walker = Walker::new(r.eyes(), r.velocity());
+                walker.with_home(r.home()).with_ride(r.ride())
+            };
             w.counts = counts;
             w.counts.held += r.counts.held;
             w.counts.rescued += r.counts.rescued;
             self.rider = None;
         }
-        if let Some(mount) = self.mount.filter(|_| self.rider.is_none() && self.ready) {
+        let comes = self.mount.filter(|_| self.rider.is_none() && self.ready);
+        if let Some(mount) = comes.filter(|m| m.water == OnWater::Floats) {
+            let rider = Rider::afloat(mount, touch, near, w.feet(), yaw);
+            self.strands = rider.is_none();
+            self.rider = rider.map(|r| r.with_home(w.home()));
+        } else if let Some(mount) = comes {
             let mut feet = w.feet();
-            if mount.paces.is_some() {
+            if mount.has_body {
                 // Up into the saddle at once, or he would grow out of the ground. As far as there is room.
                 let head = Body::ball(HEAD);
                 let way = Vec3::Y * mount.hovers;
@@ -579,7 +644,7 @@ impl Feet {
     pub fn over(&self) -> f32 {
         EYES + self
             .mounted()
-            .map_or(0.0, |m| if m.paces.is_some() { m.hovers } else { 0.0 })
+            .map_or(0.0, |m| if m.has_body { m.hovers } else { 0.0 })
     }
     /// Whose middle `sweep` counts from.
     pub fn middle(&self) -> WorldPos {

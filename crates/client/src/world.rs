@@ -49,6 +49,7 @@ use crate::order::AROUND;
 use crate::packed::Message;
 use crate::params::Params;
 use crate::plants::{self, Eye, Tile};
+use crate::pushed::{Pushed, WIDE, WIDE_AT};
 use crate::report::{Parts, part};
 use crate::rooms::{News, Room, Rooms, Rows, Took, Want};
 use crate::skies::{Skies, shares_of_light};
@@ -259,6 +260,10 @@ pub struct World {
     idle_for: f32,
     /// What each page slot holds: the part it is of a model, `COPIES` or `NO_PART`.
     page_part: Vec<u32>,
+    /// Copies that somebody has pushed.
+    pub pushed: Pushed,
+    /// By ticket: which kind of zone it asked.
+    asked_of: Vec<u32>,
     /// `Params::detail`.
     detail: f32,
     /// `Params::back` and `Params::view`.
@@ -568,6 +573,8 @@ impl World {
             back: p.back,
             view: p.view,
             page_part: vec![NO_PART; brain.cfg.page_slots as usize],
+            pushed: Pushed::new(brain.cfg.page_slots as usize),
+            asked_of: vec![NONE; TICKETS],
             grades: Grades::default(),
             grades_far: Vec::new(),
             grades_wait: false,
@@ -646,6 +653,7 @@ impl World {
         self.turn += 1;
         self.loaders.forget(self.turn);
         self.held.fill(None);
+        self.pushed.forget();
         self.inbox.borrow_mut().clear();
         self.solid_inbox.borrow_mut().clear();
         self.map_inbox.borrow_mut().clear();
@@ -1309,10 +1317,22 @@ impl World {
                     w if w == PageUse::Copies as u32 => COPIES,
                     _ => NO_PART,
                 };
+                let is_copies = what == PageUse::Copies as u32;
+                let page = is_copies.then(|| {
+                    let mut number = [0; 4];
+                    let at = from + std::mem::offset_of!(format::PageHeader, page) as u32;
+                    bytes.subarray(at, at + 4).copy_to(&mut number);
+                    [self.asked_of[c.ticket as usize % TICKETS], u32::from_le_bytes(number)]
+                });
+                self.pushed.came(c.slot as u32, page);
             }
             if c.last {
                 *place = None;
             }
+        }
+        for (slot, byte, words) in self.pushed.due() {
+            r.pools.write_in_page(slot, byte, words);
+            r.pools.write_in_page(slot, WIDE_AT, &[WIDE.to_bits()]);
         }
         parts.was(part::PAGES, now_ms());
         let seats = [FILE, PLANTS].map(|rung| self.tables.sits(rung).len() as u32);
@@ -1368,6 +1388,7 @@ impl World {
             // What the picture lacks now comes first, the worst of it before the rest.
             let rank = if a.px > 0.0 { -a.px } else { a.due_in };
             ask.set(6, rank.into());
+            self.asked_of[a.ticket as usize % TICKETS] = a.content;
             self.loaders.ask(a.content, ask);
         }
         self.order_lists(r);

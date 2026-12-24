@@ -25,7 +25,7 @@ use crate::moves::Moves;
 use crate::others::Other;
 use crate::params::Choice;
 use crate::steeds::Steed;
-use crate::under::Under;
+use crate::under::{Seen, Under};
 use crate::who::Who;
 
 /// Something this many metres off, on the way to the sun, still lays its shadow on it.
@@ -45,9 +45,6 @@ pub const HAVE: [&str; 4] = ["off", "loading", "on", "failed"];
 pub const LOADS: usize = 1;
 const ON: usize = 2;
 pub const GONE: usize = 3;
-
-/// The camera is as far off as on a board at this part of its speed: slow, and what a gallop adds.
-const FARTHER: [f32; 2] = [0.4, 0.4];
 
 #[derive(Default)]
 enum State {
@@ -479,7 +476,15 @@ impl Walks {
         });
         let rides = ride.filter(|_| on_horse).map(|r| (r, ground));
         let mount = r.mount.as_ref().map(|p| p.hero());
-        motion.sits = self.horse.under.go(mount, true, None, rides, motion, dt);
+        if let (Some(r), true) = (o.feet.riding(), on_horse) {
+            motion.trim = [-r.helm, r.sail];
+        }
+        let seen = Seen {
+            near: true,
+            far: None,
+        };
+        motion.sits = (self.horse.steed)
+            .and_then(|steed| (self.horse.under).go(mount, steed, seen, rides, motion, dt));
         if !on_horse {
             motion.ride = ride;
             motion.climb = o.feet.climbing().map(|c| Climb {
@@ -536,7 +541,11 @@ impl Walks {
             .water();
         let swims_at = feet.from(base);
         let still = (o.feet.under_water(swims_at)).filter(|_| motion.swims == Some(false));
+        let afloat = o.feet.is_afloat();
+        // A boat's ground is the still water.
+        let still = if afloat { Some(0.0) } else { still };
         let off = still.zip(water).map(|(up, high)| high - feet.pos.y - up);
+        let was = now.floats;
         now.floats = floats(now.floats, off, dt);
         // Not into the ground or a jetty.
         let lift = Vec3::Y * now.floats;
@@ -545,6 +554,10 @@ impl Walks {
             _ => 1.0,
         };
         let feet = feet.moved(lift * part);
+        if afloat {
+            let climbs = (now.floats - was) / dt.max(1e-3);
+            (self.horse.under).goes_with_waves(feet, climbs, motion.velocity, dt);
+        }
         let at = feet.from(base);
         let look = Look {
             feet: at
@@ -559,7 +572,10 @@ impl Walks {
             // Who dives is looked at from under the water.
             water: water.filter(|_| !first && motion.swims != Some(true)),
             fast: match motion.sits {
-                Some(s) if on_horse => FARTHER[0] + FARTHER[1] * s.fast,
+                Some(s) if on_horse => {
+                    let [least, more] = self.horse.steed.map_or([0.0; 2], |s| s.farther);
+                    least + more * s.fast
+                }
                 _ => motion.ride.map_or(0.0, |r| r.speed),
             },
         };

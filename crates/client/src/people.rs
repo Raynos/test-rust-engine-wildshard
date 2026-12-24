@@ -1,0 +1,738 @@
+//! Oneself and others, between how the engine knows them and how the server is told: see `crates/net`.
+
+use glam::{Quat, Vec3};
+use hero::Ride;
+use net::{Answer, Company, Deck, Mine, News, Person, Shared, Stance, State, Welcome};
+use touch::mover::Pose;
+
+use crate::camera::WorldPos;
+use crate::others::Other;
+use crate::params::Choice;
+use crate::steeds::Steed;
+use crate::who::Who;
+
+/// Metres a second at which `Ride::speed` is 1.
+const FASTEST: f32 = 40.0;
+/// Slower than this, in metres a second, the body looks where it did.
+const TURNS: f32 = 0.5;
+/// `State::rides` for the board. The others are `Steed::told`.
+const BOARD: u8 = 1;
+/// Metres between where somebody says they are and where this page has their deck. If it is more, the deck with that
+/// number is another one here: the other page has other zone files.
+const ANOTHER: f32 = 60.0;
+
+/// Oneself in this frame.
+#[derive(Clone, Copy, Debug)]
+pub struct Me {
+    /// Only looks on, from a camera at `at`. Nobody sees them.
+    pub watches: bool,
+    /// The soles of the feet, also on a board; on a steed, the ground below its hooves.
+    pub at: WorldPos,
+    /// Without the speed of what carries them.
+    pub velocity: Vec3,
+    /// Where the eyes look, as `Other::yaw` counts; for whoever climbs, where the wall is.
+    pub looks: f32,
+    pub on_ground: bool,
+    pub stance: Stance,
+    /// On a board or a steed: where it looks, how far into a curve, and how deep in the knees.
+    pub ride: Option<[f32; 3]>,
+    pub steed: Option<&'static Steed>,
+    /// What carries them: its number, the middle of its zone, and where it is there in this frame.
+    pub deck: Option<(u16, WorldPos, Pose)>,
+    /// Radians by which that turned them since the last frame.
+    pub turned: f32,
+    pub choice: Choice,
+}
+
+/// Whether a page at this address may look for others at all: only on this computer.
+pub fn may_ask(host: &str) -> bool {
+    matches!(host, "localhost" | "127.0.0.1")
+}
+
+/// What has come from the server.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Said {
+    Right,
+    /// It speaks another version than this page, so there is nothing more to say.
+    OtherVersion,
+}
+
+/// Everybody else, and what they are told of oneself. It knows neither the connection nor a clock.
+#[derive(Default)]
+pub struct People {
+    company: Company,
+    shared: Shared,
+    /// Milliseconds since 1970 at which this page's own clock, by which all is told here, was 0. An `Ask` counts
+    /// from 1970.
+    pub began: f64,
+    /// Where one's own body looked last.
+    yaw: Option<f32>,
+    others: Vec<Other>,
+}
+
+impl People {
+    /// What came is no longer known in full: from here on only what comes next counts.
+    pub fn begin(&mut self) {
+        self.company.clear();
+    }
+
+    /// A message, and when it came. `cell`: the one that one is in oneself. What can't be read is left out.
+    pub fn hear(&mut self, said: &[u8], when: f64, cell: [i32; 2]) -> Said {
+        if let Some(news) = News::read(said) {
+            self.shared.hear(news.time.into(), when);
+            self.company.hear(&news, when, cell);
+        } else if let Some(Answer { time, sent }) = Answer::read(said) {
+            self.shared.answer(time.into(), sent - self.began, when);
+        } else if let Some(welcome) = Welcome::read(said) {
+            // The first word of each connection. Whoever was known has another number there.
+            self.begin();
+            self.shared = Shared::default();
+            if !welcome.fits() {
+                return Said::OtherVersion;
+            }
+        }
+        Said::Right
+    }
+
+    /// The server's clock in seconds, once it is known: the same for everybody.
+    pub fn time(&self, now: f64) -> Option<f64> {
+        self.shared.at(now).map(|ms| ms / 1000.0)
+    }
+
+    /// What the server is told in this frame, into the front of `b`. Returns how many bytes that is.
+    pub fn say(&mut self, me: &Me, now: f64, b: &mut [u8; Mine::MOST_BYTES]) -> usize {
+        Mine {
+            watches: me.watches,
+            heard: self.company.heard(),
+            time: now as u64 as u32,
+            state: state(me, &mut self.yaw),
+        }
+        .write(b)
+    }
+
+    /// Where everybody else is in this frame. `decks`: where this page has the deck with that number of the zone in
+    /// a cell, if it knows it.
+    pub fn others(&mut self, now: f64, decks: Decks) -> &[Other] {
+        self.others.clear();
+        let people = self.company.people(now);
+        self.others.extend(people.iter().map(|p| other(p, decks)));
+        &self.others
+    }
+}
+
+/// See `People::others`. The pose is in the metres of its zone.
+pub type Decks<'a> = &'a dyn Fn([i32; 2], u16) -> Option<Pose>;
+
+/// Where somebody looks who looked along +Z before it turned them.
+fn yaw_of(turn: Quat) -> f32 {
+    let z = turn * Vec3::Z;
+    z.x.atan2(z.z)
+}
+
+/// `yaw`: where the body looked before, and does now.
+fn state(me: &Me, yaw: &mut Option<f32>) -> State {
+    let [vx, _, vz] = me.velocity.to_array();
+    let (body, bank, low) = match me.ride {
+        Some([yaw, bank, low]) => (yaw, bank, low),
+        None if me.stance == Stance::Climbs => (me.looks, 0.0, 0.0),
+        None if vx.hypot(vz) > TURNS => (vx.atan2(vz), 0.0, 0.0),
+        None => (yaw.map_or(me.looks, |y| y + me.turned), 0.0, 0.0),
+    };
+    *yaw = Some(body);
+    let at = me.at.moved(Vec3::ZERO);
+    // The message has one cell for both. Out of its own zone's cell a deck isn't told of.
+    let own = me.deck.filter(|(_, middle, _)| middle.cell == at.cell);
+    let deck = own.map(|(number, middle, pose)| Deck {
+        number,
+        feet: (pose.turn.inverse() * (at.from(middle) - pose.pos)).to_array(),
+        turn: yaw_of(pose.turn),
+    });
+    State {
+        cell: at.cell,
+        feet: at.pos.to_array(),
+        velocity: me.velocity.to_array(),
+        yaw: body,
+        bank,
+        low,
+        on_ground: me.on_ground,
+        stance: me.stance,
+        rides: match (me.steed, me.ride) {
+            (Some(steed), _) => steed.told,
+            (None, Some(_)) => BOARD,
+            (None, None) => 0,
+        },
+        deck,
+        choice: match me.choice {
+            // They see with their own eyes, and others see them all the same.
+            Choice::Nobody | Choice::Zones => 0,
+            // Four bits; whoever has no number there looks like the zone's.
+            Choice::Always(who) if who.number() < 15 => 1 + who.number() as u8,
+            Choice::Always(_) => 0,
+        },
+    }
+}
+
+fn other(p: &Person, decks: Decks) -> Other {
+    let s = &p.state;
+    let mut at = WorldPos::new(s.cell, Vec3::from(s.feet));
+    let (mut velocity, mut yaw) = (Vec3::from(s.velocity), s.yaw);
+    if let Some(d) = s.deck
+        && let Some(pose) = decks(s.cell, d.number)
+        && let on_it = pose.pos + pose.turn * Vec3::from(d.feet)
+        && on_it.distance(s.feet.into()) < ANOTHER
+    {
+        // It has gone on since they told of it, and they with it.
+        at = WorldPos::new(s.cell, on_it).moved(Vec3::ZERO);
+        let turned = yaw_of(pose.turn) - d.turn;
+        velocity = Quat::from_rotation_y(turned) * velocity;
+        yaw += turned;
+    }
+    let steed = Steed::told(s.rides);
+    Other {
+        id: p.id.0.into(),
+        // Somebody whom this page doesn't know yet looks like the zone's.
+        choice: (s.choice as usize)
+            .checked_sub(1)
+            .and_then(Who::nth)
+            .map_or(Choice::Zones, Choice::Always),
+        at,
+        velocity,
+        yaw,
+        on_ground: s.on_ground,
+        stance: s.stance,
+        steed,
+        // What a newer page rides and this one doesn't know looks like on foot.
+        ride: (s.rides == BOARD || steed.is_some()).then(|| Ride {
+            yaw,
+            bank: s.bank,
+            speed: (velocity.with_y(0.0).length() / FASTEST).min(1.0),
+            low: s.low,
+            face: Vec3::Y,
+        }),
+        shows: p.shows,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gpu::rows::CELL_METRES;
+    use net::{Hello, Id, VERSION};
+    use server::room::Room;
+    use server::wire::{Gone, Wire};
+    use std::collections::VecDeque;
+    use std::sync::{Arc, Mutex};
+
+    fn me() -> Me {
+        Me {
+            watches: false,
+            at: WorldPos::new([-3, 7], Vec3::new(280.0, 12.5, -100.0)),
+            velocity: Vec3::new(5.0, 0.0, 0.0),
+            looks: 1.0,
+            on_ground: true,
+            stance: Stance::Plain,
+            ride: None,
+            steed: None,
+            deck: None,
+            turned: 0.0,
+            choice: Choice::Always(Who::ROOK),
+        }
+    }
+
+    /// Through the few bytes to another page, whose own cell is `near`.
+    fn seen(me: &Me, yaw: &mut Option<f32>, near: [i32; 2]) -> Other {
+        let packed = state(me, yaw).pack(Id(9), 0);
+        let (id, _, state) = State::unpack(&packed, near);
+        let p = Person {
+            id,
+            state,
+            shows: 1.0,
+        };
+        other(&p, &|_, _| None)
+    }
+
+    #[test]
+    fn others_see_how_one_moves_and_on_whom() {
+        let camel = Steed::told(3).unwrap();
+        let seen = |me: &Me| seen(me, &mut None, [-3, 7]);
+        for stance in [Stance::Glides, Stance::Swims, Stance::Dives, Stance::Again] {
+            assert_eq!(seen(&Me { stance, ..me() }).stance, stance);
+        }
+        let climbs = seen(&Me {
+            stance: Stance::Climbs,
+            looks: -1.0,
+            ..me()
+        });
+        assert!(climbs.stance == Stance::Climbs && (climbs.yaw + 1.0).abs() < 0.01);
+        let rides = seen(&Me {
+            ride: Some([0.5, 0.2, 0.0]),
+            steed: Some(camel),
+            ..me()
+        });
+        assert_eq!(rides.steed, Some(camel));
+        assert!((rides.ride.unwrap().yaw - 0.5).abs() < 0.01);
+        // From a page that knows more mounts than this one.
+        let new = State {
+            rides: 15,
+            ..State::default()
+        };
+        let new = Person {
+            id: Id(1),
+            state: new,
+            shows: 1.0,
+        };
+        let new = other(&new, &|_, _| None);
+        assert!(new.ride.is_none() && new.steed.is_none());
+    }
+
+    #[test]
+    fn others_see_what_one_does() {
+        assert_eq!(net::PITCH, CELL_METRES);
+        let mut yaw = None;
+        let o = seen(&me(), &mut yaw, [-2, 6]);
+        assert!(o.at.from(me().at).length() < 0.02, "{:?}", o.at);
+        assert_eq!((o.id, o.choice, o.on_ground), (9, me().choice, true));
+        assert!((o.yaw - std::f32::consts::FRAC_PI_2).abs() < 0.01 && o.ride.is_none());
+        // Standing still they go on looking there, wherever the camera looks.
+        let still = Me {
+            velocity: Vec3::ZERO,
+            looks: 3.0,
+            ..me()
+        };
+        assert!((seen(&still, &mut yaw, [-3, 7]).yaw - o.yaw).abs() < 0.01);
+        assert!((seen(&still, &mut None, [-3, 7]).yaw - 3.0).abs() < 0.01);
+
+        let rides = Me {
+            velocity: Vec3::new(0.0, 0.0, 20.0),
+            ride: Some([0.5, -0.6, 0.4]),
+            choice: Choice::Nobody,
+            ..me()
+        };
+        let o = seen(&rides, &mut yaw, [-3, 7]);
+        let r = o.ride.unwrap();
+        assert!((r.yaw - 0.5).abs() < 0.01 && (r.bank + 0.6).abs() < 0.04);
+        assert!((r.speed - 0.5).abs() < 0.01 && (r.low - 0.4).abs() < 0.17);
+        assert_eq!(o.choice, Choice::Zones);
+    }
+
+    #[test]
+    fn whoever_is_on_a_deck_is_where_this_page_has_it() {
+        let told = State {
+            feet: [10.0, 5.0, 0.0],
+            velocity: [0.0, 0.0, 2.0],
+            deck: Some(Deck {
+                number: 7,
+                feet: [0.0, 1.0, 94.0],
+                turn: 0.0,
+            }),
+            ..State::default()
+        };
+        let p = Person {
+            id: Id(1),
+            state: told,
+            shows: 1.0,
+        };
+        // It has turned by a quarter meanwhile.
+        let pose = |x: f32| Pose {
+            turn: Quat::from_rotation_y(std::f32::consts::FRAC_PI_2),
+            pos: Vec3::new(x, 4.0, 0.0),
+        };
+        let here = |x: f32| other(&p, &|cell, n| (cell == [0, 0] && n == 7).then(|| pose(x)));
+        let o = here(-80.0);
+        assert!(
+            o.at.pos.distance(Vec3::new(14.0, 5.0, 0.0)) < 1e-3,
+            "{:?}",
+            o.at
+        );
+        assert!((o.yaw - std::f32::consts::FRAC_PI_2).abs() < 1e-3);
+        assert!(o.velocity.distance(Vec3::X * 2.0) < 1e-3);
+        // Far away it is another ship, and an unknown one is none.
+        assert_eq!(here(-200.0).at.pos, Vec3::new(10.0, 5.0, 0.0));
+        assert_eq!(other(&p, &|_, _| None).at.pos, Vec3::new(10.0, 5.0, 0.0));
+    }
+
+    /// The page's end of a line to the server's room, in memory.
+    #[derive(Clone, Default)]
+    struct End(Arc<Mutex<Line>>);
+    #[derive(Default)]
+    struct Line {
+        to_room: VecDeque<Vec<u8>>,
+        to_page: VecDeque<Vec<u8>>,
+        is_cut: bool,
+    }
+    impl Wire for End {
+        fn hear(&mut self, into: &mut [u8]) -> Result<Option<usize>, Gone> {
+            let mut l = self.0.lock().unwrap();
+            if l.is_cut {
+                return Err(Gone);
+            }
+            let said = l.to_room.pop_front();
+            Ok(said.map(|m| {
+                into[..m.len()].copy_from_slice(&m);
+                m.len()
+            }))
+        }
+        fn is_free(&mut self) -> Result<bool, Gone> {
+            Ok(true)
+        }
+        fn send(&mut self, write: &mut dyn FnMut(&mut [u8]) -> usize) -> Result<(), Gone> {
+            let mut b = vec![0; News::MOST_BYTES];
+            let len = write(&mut b);
+            b.truncate(len);
+            self.0.lock().unwrap().to_page.push_back(b);
+            Ok(())
+        }
+    }
+
+    /// A page: its clock began `began` milliseconds before the server's.
+    struct Page {
+        people: People,
+        end: End,
+        began: f64,
+    }
+    impl Page {
+        fn new(room: &mut Room, began: f64) -> Page {
+            let mut page = Page {
+                people: People::default(),
+                end: End::default(),
+                began,
+            };
+            page.join(room, 0);
+            page
+        }
+        fn join(&mut self, room: &mut Room, ms: u32) {
+            self.end = End::default();
+            let hello = Hello { version: VERSION }.write().to_vec();
+            self.end.0.lock().unwrap().to_room.push_back(hello);
+            room.enter(Box::new(self.end.clone()), ms);
+        }
+        /// A picture, as `live.rs` does it. `says`: it is time to send, too.
+        fn draw(&mut self, ms: u32, me: &Me, says: bool) -> Vec<Other> {
+            let now = f64::from(ms) + self.began;
+            let mut line = self.end.0.lock().unwrap();
+            while let Some(m) = line.to_page.pop_front() {
+                assert_eq!(self.people.hear(&m, now, me.at.cell), Said::Right);
+            }
+            let mut b = [0; Mine::MOST_BYTES];
+            let len = self.people.say(me, now, &mut b);
+            if says && !line.is_cut {
+                line.to_room.push_back(b[..len].to_vec());
+            }
+            self.people.others(now, &|_, _| None).to_vec()
+        }
+    }
+
+    /// Two pages and the server for `ms.len()` milliseconds, a picture every 10. `me`: what the first does
+    /// then; the second stands and looks. Returns what each sees in each picture.
+    fn play(
+        room: &mut Room,
+        pages: &mut [Page; 2],
+        ms: std::ops::Range<u32>,
+        me: impl Fn(f32) -> Me,
+    ) -> Vec<[Vec<Other>; 2]> {
+        let stands = Me {
+            at: WorldPos::new([0, 0], Vec3::new(20.0, 1.0, 5.0)),
+            velocity: Vec3::ZERO,
+            choice: Choice::Zones,
+            ..self::me()
+        };
+        ms.step_by(10)
+            .map(|ms| {
+                if ms % 50 == 0 {
+                    room.go(ms);
+                }
+                let says = ms % 50 == 20;
+                [
+                    pages[0].draw(ms, &me(ms as f32 / 1000.0), says),
+                    pages[1].draw(ms, &stands, says),
+                ]
+            })
+            .collect()
+    }
+
+    /// Straight on along x, over the edge into the next cell.
+    fn goes(seconds: f32, speed: f32) -> Me {
+        Me {
+            at: WorldPos::new([0, 0], Vec3::new(speed * seconds, 1.0, 0.0)),
+            velocity: Vec3::X * speed,
+            ..me()
+        }
+    }
+
+    /// In all pictures: one person, on that way, a little late, and each step as long as the last.
+    fn runs_smoothly(seen: &[[Vec<Other>; 2]], from: u32, speed: f32) {
+        let x = |o: &Other| o.at.from(WorldPos::new([0, 0], Vec3::ZERO)).x;
+        for (i, s) in seen.iter().enumerate() {
+            let [other] = &s[1][..] else {
+                panic!("{} people", s[1].len())
+            };
+            let now = (from as f32 + i as f32 * 10.0) / 1000.0;
+            let late = now - x(other) / speed;
+            assert!((0.09..0.36).contains(&late), "{late} s late");
+            if let Some(before) = i.checked_sub(1).map(|b| &seen[b][1][0]) {
+                let step = x(other) - x(before);
+                let due = speed * 0.01;
+                assert!((step - due).abs() < 0.25 * due + 0.01, "{step} for {due}");
+            }
+        }
+    }
+
+    #[test]
+    fn two_pages_see_each_other_walk_ride_and_change() {
+        let mut room = Room::new();
+        let mut pages = [Page::new(&mut room, 900.0), Page::new(&mut room, 71_234.5)];
+        let walk = |s| goes(s, 5.0);
+        play(&mut room, &mut pages, 0..2000, walk);
+        let seen = play(&mut room, &mut pages, 2000..6000, walk);
+        runs_smoothly(&seen, 2000, 5.0);
+        let last = seen.last().unwrap();
+        let (first, second) = (&last[1][0], &last[0][0]);
+        assert!(first.ride.is_none() && first.on_ground && first.shows == 1.0);
+        assert_eq!(first.choice, Choice::Always(Who::ROOK));
+        assert_eq!(second.choice, Choice::Zones);
+        assert!(second.velocity == Vec3::ZERO && (second.at.pos.x - 20.0).abs() < 0.01);
+
+        // Somebody else from one moment to the next, while they go on.
+        let changed = |s| Me {
+            choice: Choice::Always(Who::SPIRIT),
+            ..walk(s)
+        };
+        let seen = play(&mut room, &mut pages, 6000..7000, changed);
+        runs_smoothly(&seen, 6000, 5.0);
+        let spirit = |s: &[Vec<Other>; 2]| s[1][0].choice == Choice::Always(Who::SPIRIT);
+        let since = seen.iter().position(spirit).unwrap();
+        assert!(since < 40 && seen[since..].iter().all(spirit), "{since}");
+
+        // On the board, from another place, which counts as a leap.
+        let ride = |s| Me {
+            ride: Some([std::f32::consts::FRAC_PI_2, 0.5, 0.0]),
+            ..goes(s, 35.0)
+        };
+        play(&mut room, &mut pages, 7000..9000, ride);
+        let seen = play(&mut room, &mut pages, 9000..13_000, ride);
+        runs_smoothly(&seen, 9000, 35.0);
+        let on = seen.last().unwrap()[1][0].ride.unwrap();
+        assert!((on.speed - 0.875).abs() < 0.01 && (on.bank - 0.5).abs() < 0.04);
+        assert_eq!(room.stats.refused, 0);
+
+        // Whoever flies isn't seen, but sees.
+        let fly = |s| Me {
+            watches: true,
+            ..walk(s)
+        };
+        let seen = play(&mut room, &mut pages, 13_000..15_000, fly);
+        let last = seen.last().unwrap();
+        assert_eq!([last[0].len(), last[1].len()], [1, 0]);
+    }
+
+    #[test]
+    fn a_cut_line_heals_and_nobody_is_there_twice() {
+        let mut room = Room::new();
+        let mut pages = [Page::new(&mut room, 0.0), Page::new(&mut room, 50.0)];
+        let walk = |s| goes(s, 5.0);
+        play(&mut room, &mut pages, 0..3000, walk);
+        pages[0].end.0.lock().unwrap().is_cut = true;
+        // Without a word the first stays as they were for a while, and then nobody is there.
+        let seen = play(&mut room, &mut pages, 3000..10_000, walk);
+        let gone = |p: usize| seen.iter().position(|s| s[p].is_empty()).unwrap() * 10;
+        assert!((4000..5500).contains(&gone(0)), "{}", gone(0));
+        assert!(gone(1) < 1000, "{}", gone(1));
+        pages[0].join(&mut room, 10_000);
+        play(&mut room, &mut pages, 10_000..12_000, walk);
+        let seen = play(&mut room, &mut pages, 12_000..14_000, walk);
+        runs_smoothly(&seen, 12_000, 5.0);
+        assert!(seen.iter().all(|s| s[0].len() == 1));
+    }
+
+    #[test]
+    fn only_a_page_from_this_computer_asks() {
+        assert!(may_ask("localhost") && may_ask("127.0.0.1"));
+        for host in [
+            "",
+            "example.org",
+            "localhost.example.org",
+            "127.0.0.1.example.org",
+            "192.168.0.2",
+        ] {
+            assert!(!may_ask(host), "{host}");
+        }
+    }
+
+    #[test]
+    fn another_version_is_the_end() {
+        let mut people = People::default();
+        let id = Id(1);
+        let ours = Welcome {
+            version: VERSION,
+            id,
+        };
+        let theirs = Welcome {
+            version: VERSION + 1,
+            id,
+        };
+        assert_eq!(people.hear(&ours.write(), 0.0, [0, 0]), Said::Right);
+        assert_eq!(
+            people.hear(&theirs.write(), 0.0, [0, 0]),
+            Said::OtherVersion
+        );
+        assert_eq!(people.hear(&[1, 2, 3], 0.0, [0, 0]), Said::Right);
+    }
+
+    /// Turns, rises and goes along a circle at 10 m/s, by the world's clock: as bad as a deck can be.
+    fn deck(seconds: f64) -> Pose {
+        let a = (seconds * 0.25).rem_euclid(std::f64::consts::TAU) as f32;
+        Pose {
+            turn: Quat::from_rotation_y(a),
+            pos: Vec3::new(a.sin() * 40.0, 20.0 + a.cos() * 8.0, a.cos() * 40.0),
+        }
+    }
+
+    /// A page with its own clock and its own line. Every message takes `takes` to `takes + 8` ms.
+    struct Tab {
+        people: People,
+        end: End,
+        began: f64,
+        takes: f64,
+        to_room: VecDeque<(f64, Vec<u8>)>,
+        to_page: VecDeque<(f64, Vec<u8>)>,
+        asks_at: f64,
+        asked: u32,
+        seed: u32,
+        time: f64,
+        clock: net::Follows,
+    }
+    impl Tab {
+        fn dice(&mut self) -> f64 {
+            self.seed = self
+                .seed
+                .wrapping_mul(1_664_525)
+                .wrapping_add(1_013_904_223);
+            f64::from(self.seed >> 8) / f64::from(1 << 24)
+        }
+        fn open(room: &mut Room, ms: u32, began: f64, takes: f64, seed: u32) -> Tab {
+            let end = End::default();
+            let hello = Hello { version: VERSION }.write().to_vec();
+            let mut tab = Tab {
+                people: People::default(),
+                end: end.clone(),
+                began,
+                takes,
+                to_room: VecDeque::new(),
+                to_page: VecDeque::new(),
+                asks_at: f64::from(ms) + 1.0,
+                asked: 0,
+                seed,
+                time: 0.0,
+                clock: net::Follows::default(),
+            };
+            tab.people.began = -7e9;
+            tab.to_room.push_back((f64::from(ms) + tab.takes, hello));
+            room.enter(Box::new(end), ms);
+            tab
+        }
+        /// What is on its way in this millisecond, and an ask as `web/live.js` does it.
+        fn carry(&mut self, ms: f64) {
+            if ms >= self.asks_at {
+                self.asked += 1;
+                let rest = if self.asked < 10 { 100.0 } else { 1000.0 };
+                self.asks_at = ms + rest + self.dice() * 50.0;
+                let sent = ms + self.began - 7e9;
+                self.to_room
+                    .push_back((ms + self.takes, net::Ask { sent }.write().to_vec()));
+            }
+            let wait = self.takes + self.dice() * 8.0;
+            let mut line = self.end.0.lock().unwrap();
+            while let Some(m) = line.to_page.pop_front() {
+                self.to_page.push_back((ms + wait, m));
+            }
+            while self.to_room.front().is_some_and(|m| m.0 <= ms) {
+                line.to_room.extend(self.to_room.pop_front().map(|m| m.1));
+            }
+        }
+        /// A picture, 120 a second, in which `me` depends on this page's deck.
+        fn draw(&mut self, ms: f64, me: impl Fn(Pose) -> Me) -> (Pose, Vec<Other>) {
+            let (now, dt) = (ms + self.began, 1.0 / 120.0);
+            while self.to_page.front().is_some_and(|m| m.0 <= ms) {
+                let m = self.to_page.pop_front().unwrap().1;
+                assert_eq!(self.people.hear(&m, now, [0, 0]), Said::Right);
+            }
+            self.time += dt;
+            let clock = self.clock.go(self.time, dt, self.people.time(now));
+            let (own, mut b) = (deck(clock), [0; Mine::MOST_BYTES]);
+            let len = self.people.say(&me(own), now, &mut b);
+            if self.asked > 0 && ms as u32 % 50 < 9 {
+                self.to_room.push_back((ms + self.takes, b[..len].to_vec()));
+            }
+            (
+                own,
+                self.people
+                    .others(now, &|_, n| (n == 4).then_some(own))
+                    .to_vec(),
+            )
+        }
+    }
+
+    #[test]
+    fn two_who_join_40_s_apart_have_each_deck_at_the_same_place_and_nobody_slides() {
+        let mut room = Room::new();
+        // Their clocks differ, and so does how long the way is: 80 ms there and back, and none.
+        let mut first = Tab::open(&mut room, 0, 5_000.0, 40.0, 1);
+        let mut second = None::<Tab>;
+        let on = |feet: Vec3| {
+            move |own: Pose| Me {
+                at: WorldPos::new([0, 0], own.pos + own.turn * feet),
+                velocity: Vec3::ZERO,
+                deck: Some((4, WorldPos::new([0, 0], Vec3::ZERO), own)),
+                ..me()
+            }
+        };
+        let places = [Vec3::new(2.0, 0.5, -3.0), Vec3::new(-1.0, 0.5, 4.0)];
+        let (mut at_first, mut most, mut slid, mut pictures) = (0.0f32, 0.0f32, 0.0f32, 0);
+        let mut was = [f64::NEG_INFINITY; 2];
+        for ms in 0..70_000u32 {
+            if ms == 40_000 {
+                second = Some(Tab::open(&mut room, ms, -31_000.0, 0.0, 2));
+            }
+            let real = f64::from(ms);
+            for tab in [Some(&mut first), second.as_mut()].into_iter().flatten() {
+                tab.carry(real);
+            }
+            if ms % 50 == 0 {
+                room.go(ms);
+            }
+            if ms * 3 % 25 >= 3 {
+                continue;
+            }
+            let (own, seen) = first.draw(real, on(places[0]));
+            let Some(second) = &mut second else { continue };
+            let (theirs, sees) = second.draw(real, on(places[1]));
+            // It never goes back once they have joined.
+            let clocks = [&first, second].map(|t| t.time + t.clock.ahead);
+            if ms > 41_000 {
+                assert!(clocks[0] > was[0] && clocks[1] > was[1], "{ms}");
+            }
+            was = clocks;
+            let apart = own.pos.distance(theirs.pos);
+            if (40_500..42_000).contains(&ms) {
+                at_first = at_first.max(apart);
+            }
+            if ms < 45_000 {
+                continue;
+            }
+            most = most.max(apart);
+            let [a, b] = [&seen[..], &sees[..]].map(|s| s.first().expect("somebody"));
+            for (o, place, deck) in [(a, places[1], own), (b, places[0], theirs)] {
+                let due = WorldPos::new([0, 0], deck.pos + deck.turn * place);
+                slid = slid.max(o.at.from(due).length());
+            }
+            pictures += 1;
+        }
+        eprintln!("decks {at_first} m apart at first, then {most}; {slid} m from where they stand");
+        assert!(
+            pictures > 2900 && at_first < 0.5 && most < 0.05,
+            "{pictures}, {at_first}, {most}"
+        );
+        assert!(slid < 0.03, "{slid}");
+        assert_eq!(room.stats.refused, 0);
+    }
+}

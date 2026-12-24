@@ -231,37 +231,40 @@ fn a_wall_on_a_moving_deck_is_climbed_as_if_it_stood_still() {
 
 #[test]
 fn whoever_steps_onto_the_board_on_a_moving_deck_and_off_it_stays_in_place() {
-    let keys = way(Vec3::new(-40., 1., 0.), Vec3::new(40., 1., 0.));
-    let mut t = zone(&floor(0.0), mover(&keys), &keys, false);
-    let mut w = on(Vec3::new(-40., 1.1, 0.));
-    go(&mut t, &mut w, Wish::default(), 0.0, 4.0, |_, _| {});
-    let (on, mut now) = (w.rides_on().expect("the deck"), 4.0);
-    let mut deck = |t: &mut Touch| {
-        now += DT as f64;
-        t.set_time(now);
-        t.deck(on.zone().0, on.number()).expect("the deck").pos.x
-    };
-    let mut r = Rider::new(w.feet(), w.velocity(), 0.0).with_ride(w.ride());
-    for i in 0..60 {
-        let x = deck(&mut t);
-        r.go(&t, &HERE, Wish::default(), None, DT);
-        let off = r.eyes().x - x;
-        assert!(
-            off.abs() < 0.03 && r.velocity().x.abs() < 0.1,
-            "{off} at {i}: {r:?}"
-        );
+    // Most pictures come between two steps.
+    for dt in [1.0 / 60.0, 1.0 / 75.0, 1.0 / 100.0, 1.0 / 144.0] {
+        let keys = way(Vec3::new(-40., 1., 0.), Vec3::new(40., 1., 0.));
+        let mut t = zone(&floor(0.0), mover(&keys), &keys, false);
+        let mut w = on(Vec3::new(-40., 1.1, 0.));
+        go(&mut t, &mut w, Wish::default(), 0.0, 4.0, |_, _| {});
+        let (on, mut now) = (w.rides_on().expect("the deck"), 4.0);
+        let mut deck = |t: &mut Touch| {
+            now += dt as f64;
+            t.set_time(now);
+            t.deck(on.zone().0, on.number()).expect("the deck").pos.x
+        };
+        let mut r = Rider::new(w.feet(), w.velocity(), 0.0).with_ride(w.ride());
+        for i in 0..61 {
+            let x = deck(&mut t);
+            r.go(&t, &HERE, Wish::default(), None, dt);
+            let off = r.eyes().x - x;
+            assert!(
+                off.abs() < 0.03 && r.velocity().x.abs() < 0.1,
+                "{off} at {i} of {dt}: {r:?}"
+            );
+        }
+        let mut w = Walker::new(r.eyes(), r.velocity()).with_ride(r.ride());
+        for i in 0..61 {
+            let x = deck(&mut t);
+            w.go(&t, &HERE, Wish::default(), dt);
+            let off = w.eyes().x - x;
+            assert!(
+                off.abs() < 0.03 && w.velocity().x.abs() < 0.1,
+                "{off} at {i} of {dt}: {w:?}"
+            );
+        }
+        assert!(w.rides_along() && w.stands_on().is_some());
     }
-    let mut w = Walker::new(r.eyes(), r.velocity()).with_ride(r.ride());
-    for i in 0..60 {
-        let x = deck(&mut t);
-        w.go(&t, &HERE, Wish::default(), DT);
-        let off = w.eyes().x - x;
-        assert!(
-            off.abs() < 0.03 && w.velocity().x.abs() < 0.1,
-            "{off} at {i}: {w:?}"
-        );
-    }
-    assert!(w.rides_along() && w.stands_on().is_some());
 }
 
 #[test]

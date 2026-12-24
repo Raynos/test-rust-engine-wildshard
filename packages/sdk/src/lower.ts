@@ -5,6 +5,7 @@ import {
   type AmbientLight, type BufferGeometry, type ColorRepresentation, type DirectionalLight, type FogExp2, type Fog, type HemisphereLight, type Material as ThreeMaterial, type Mesh as ThreeMesh,
   type Object3D, type PointLight, type SkinnedMesh, type SpotLight,
 } from 'three';
+import { looseText } from './loose.ts';
 import { marksOf, offsetOfLight, share, TINTS, triple, type Leaving, type Marks, type Space, type Zone, type ZoneIdentity } from './author.ts';
 import { linear } from './colour.ts';
 import { gradeTable } from './grade.ts';
@@ -26,7 +27,7 @@ interface Place { path: string; matrix: Matrix4; space: number; mover: number; k
 interface GroupOfCopies { mesh: number; material: number; space: number; mover: number; kind: Kind; far: Far | undefined; leaving: Leaving | undefined; shade: boolean; surface: string | null; xf: number[]; tint: number[] | null }
 interface Bounds { min: Vector3; max: Vector3 }
 
-export interface Lowering { pack: Pack; data: PackData; notes: string[]; /** What goes into `name.winds`, if anything does. */ winds?: string; /** And into `name.water`. */ water?: string }
+export interface Lowering { pack: Pack; data: PackData; notes: string[]; /** What goes into `name.winds`, if anything does. */ winds?: string; /** Into `name.water`. */ water?: string; /** And into `name.loose`. */ loose?: string }
 
 export function lower(identity: ZoneIdentity, zone: Zone, source: string, rough = false): Lowering {
   const data = new PackData(), notes: string[] = [], lost = new Map<string, { first: string; count: number }>();
@@ -364,7 +365,7 @@ export function lower(identity: ZoneIdentity, zone: Zone, source: string, rough 
     const crowns = cards.filter((r) => r.crown);
     if (crowns.length) notes.push(`${crowns.length} shapes of loose cards get fewer, larger cards far away, as leaves() does: ${[...new Set(crowns.map((r) => r.mesh))].slice(0, 6).join(', ')}`);
   }
-  return { pack, data, notes, winds: zone.winds.text(), water: zone.water.text() };
+  return { pack, data, notes, winds: zone.winds.text(), water: zone.water.text(), loose: looseText(zone.looseRules, pack, (ref, per) => data.f32(ref, per)) };
 }
 
 /** A copy of the shape with its bones and morphs applied. */

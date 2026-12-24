@@ -1,6 +1,6 @@
 //! The winds and the water of all kinds of zone, `name.winds` and `name.water` beside `name.wsworld`: small files
-//! that come when somebody first goes on foot or takes noclip off. A world without them has no winds, and nobody
-//! swims in it.
+//! that come when somebody first goes on foot or takes noclip off. The winds have the things in them that can be pushed
+//! over. A world without these files has no winds, and nobody swims in it or pushes anything.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -37,6 +37,9 @@ impl Coming {
         Self::new("winds", |text, names, feet| {
             let all = touch::Winds::read_all(text)?;
             give(all, names, |kind, winds| feet.put_winds(kind, winds));
+            let loose = touch::Loose::read_all(text);
+            let loose = loose.map_err(|e| format!("nothing is loose: {e}"))?;
+            give(loose, names, |kind, loose| feet.put_loose(kind, loose));
             Ok(())
         })
     }

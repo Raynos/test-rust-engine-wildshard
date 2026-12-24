@@ -917,6 +917,7 @@ mod tests {
                     away: ((p * 7 + turn as usize / 50) % 11) as i32,
                     parts: needs(p / 5)[1],
                     poses: 0,
+                    slides: false,
                 })
                 .collect();
             Rooms::nearest_first(&mut wants);
