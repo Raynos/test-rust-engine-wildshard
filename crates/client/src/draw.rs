@@ -226,8 +226,8 @@ struct App {
     steed: &'static Steed,
     swings: f32,
     feet: Feet,
-    winds: crate::winds::Coming,
-    water: crate::winds::Coming,
+    winds: crate::winds::Coming<crate::winds::Give>,
+    water: crate::winds::Coming<crate::winds::Give>,
     carries: crate::carries::Coming,
     /// Unless `Params::hero` says nobody.
     hero: Walks,

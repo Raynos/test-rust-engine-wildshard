@@ -6,10 +6,10 @@ use std::fs::{self, File};
 use std::io;
 use std::os::unix::fs::{FileExt, MetadataExt};
 use std::path::{Component, Path, PathBuf};
-use std::rc::Rc;
-use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, OnceLock};
 
+use crate::aside;
 use crate::bytes::{ArrayBuffer, Uint8Array, buffer_of};
 use crate::promise::Promise;
 use crate::thread::{DedicatedWorkerGlobalScope, later};
@@ -72,7 +72,7 @@ struct Answer {
     status: u16,
     headers: Vec<(&'static str, String)>,
     /// The file, and which bytes of it.
-    body: Option<(Rc<File>, u64, u64)>,
+    body: Option<(Arc<File>, u64, u64)>,
 }
 impl Answer {
     fn empty(status: u16, headers: Vec<(&'static str, String)>) -> Answer {
@@ -97,7 +97,8 @@ fn range_of(asked: &str, size: u64) -> Option<(u64, u64)> {
     (from <= to).then_some((from, to))
 }
 
-fn answer(url: &str, ask: &JsValue) -> io::Result<Answer> {
+/// `asked`: the bytes that `Range` names. `same`: only of this version.
+fn answer(url: &str, asked: Option<String>, same: Option<String>) -> io::Result<Answer> {
     let file = match file_of(url).map(File::open) {
         Some(Ok(file)) => file,
         Some(Err(e)) if e.kind() != io::ErrorKind::NotFound => return Err(e),
@@ -106,12 +107,8 @@ fn answer(url: &str, ask: &JsValue) -> io::Result<Answer> {
     let about = file.metadata()?;
     let size = about.len();
     let version = format!("\"{size:x}-{:x}-{:x}\"", about.mtime(), about.mtime_nsec());
-    let headers = ask.field("headers");
-    let same = headers
-        .field("If-Range")
-        .as_string()
-        .is_none_or(|v| v == version);
-    let asked = headers.field("Range").as_string().filter(|_| same);
+    let same = same.is_none_or(|v| v == version);
+    let asked = asked.filter(|_| same);
     let mut said = vec![("etag", version)];
     let (status, from, to) = match asked {
         None => (200, 0, size),
@@ -130,16 +127,23 @@ fn answer(url: &str, ask: &JsValue) -> io::Result<Answer> {
     Ok(Answer {
         status,
         headers: said,
-        body: Some((Rc::new(file), from, to)),
+        body: Some((Arc::new(file), from, to)),
     })
 }
 
 impl DedicatedWorkerGlobalScope {
+    /// The disk may take its time, so nobody waits for it on their own thread.
     pub fn fetch_with_str_and_init(&self, url: &str, ask: &RequestInit) -> Promise {
-        Promise::done(match answer(url, ask.as_ref()) {
-            Ok(a) => Ok(JsValue::host(a)),
-            Err(e) => Err(says(&e)),
-        })
+        let headers = ask.field("headers");
+        let [asked, same] = ["Range", "If-Range"].map(|n| headers.field(n).as_string());
+        let url = url.to_string();
+        aside::promise(
+            move || answer(&url, asked, same),
+            |said| match said {
+                Ok(a) => Ok(JsValue::host(a)),
+                Err(e) => Err(says(&e)),
+            },
+        )
     }
 }
 
@@ -165,18 +169,19 @@ impl Response {
         Some(JsValue::host(Stream { file, at, to }).into())
     }
     pub fn array_buffer(&self) -> Result<Promise, JsValue> {
-        let read = || {
-            let (file, from, to) = self.answer().body.as_ref()?;
-            let mut all = vec![0; (to - from) as usize];
-            Some(file.read_exact_at(&mut all, *from).map(|()| all))
+        let Some((file, from, to)) = self.answer().body.clone() else {
+            return Ok(Promise::done(Ok(buffer_of(Vec::new()))));
         };
-        Ok(Promise::done(match read() {
-            None => Ok(buffer_of(Vec::new())),
-            Some(Ok(all)) => {
+        let read = move || {
+            let mut all = vec![0; (to - from) as usize];
+            file.read_exact_at(&mut all, from).map(|()| all)
+        };
+        Ok(aside::promise(read, |read| match read {
+            Ok(all) => {
                 count(&all);
                 Ok(buffer_of(all))
             }
-            Some(Err(e)) => Err(says(&e)),
+            Err(e) => Err(says(&e)),
         }))
     }
 }
@@ -190,7 +195,7 @@ impl Headers {
 }
 
 struct Stream {
-    file: Rc<File>,
+    file: Arc<File>,
     at: Cell<u64>,
     to: u64,
 }

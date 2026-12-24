@@ -23,6 +23,8 @@ extern crate stand as web_sys;
 
 pub mod board;
 pub mod brief;
+pub mod budget;
+pub mod came;
 pub mod camera;
 pub mod change;
 pub mod closing;
@@ -54,6 +56,7 @@ pub mod pieces;
 pub mod plan;
 pub mod plants;
 pub mod pushed;
+pub mod ready;
 pub mod report;
 pub mod rooms;
 pub mod scene;

@@ -9,6 +9,7 @@
 //! - [`bytes`]: buffers, memory that threads share, lists of numbers.
 //! - [`promise`]: promises and the futures that wait for them.
 //! - [`thread`]: workers and their messages, timers, the next picture.
+//! - [`aside`](mod@aside): work that nobody should have to wait for, on threads of its own.
 //! - [`files`]: `fetch` from a folder, and the browser's store as another folder.
 //! - [`card`]: WebGPU and the canvas.
 //! - [`brush`]: menus and lines of text over the picture.
@@ -17,6 +18,7 @@
 //! Whoever starts the program says where its files are ([`use_folders`]), and gives a worker a
 //! [`Canvas`]. Something that isn't here yet doesn't compile, so nothing is missing in silence.
 
+mod aside;
 mod brush;
 mod bytes;
 mod card;
@@ -26,6 +28,7 @@ mod promise;
 mod thread;
 mod value;
 
+pub use aside::{aside, give, take};
 pub use brush::{Corner, Drawing, Glass, Image, Part};
 pub use bytes::{
     ArrayBuffer, Atomics, Float32Array, Float64Array, Int32Array, SharedArrayBuffer, Uint8Array,
@@ -55,6 +58,7 @@ pub mod prelude {
 
 /// What `gpu::js` takes from the browser by hand.
 pub mod hand {
+    pub use crate::card::Load;
     pub use crate::card::queue::{Answer, FrameQueue};
     use crate::{Function, JsValue};
 

@@ -307,6 +307,14 @@ impl Player {
             engine.hint().unwrap_or("nothing"),
             stand::fetched() as f64 / 1e6,
         );
+        let l = client::native::loading();
+        println!(
+            "loading took {:.3} ms of a picture, {:.2} at most, over its limit in {} of {}",
+            l.all / l.pictures.max(1) as f64,
+            l.worst,
+            l.over,
+            l.pictures,
+        );
     }
 }
 

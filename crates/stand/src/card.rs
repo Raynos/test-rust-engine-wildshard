@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 
 use wgpu::*;
 
+use crate::aside;
 use crate::brush::{self, Brush};
 use crate::bytes::{ArrayBuffer, Uint8Array, View, buffer_of};
 use crate::files::Blob;
@@ -19,7 +20,10 @@ use crate::promise::{Promise, Teller};
 use crate::thread::{Inbox, Mail, inbox};
 use crate::value::{Array, Function, JsCast, JsValue, Object, sort};
 
+mod dock;
 mod writes;
+pub use dock::Load;
+use dock::{Dock, Place};
 use writes::Writes;
 
 type Done<T = ()> = Result<T, JsValue>;
@@ -235,6 +239,7 @@ struct Opened {
     open: Rc<Cell<u32>>,
     scopes: Rc<RefCell<Vec<ErrorScopeGuard>>>,
     writes: Rc<RefCell<Writes>>,
+    dock: Arc<Dock>,
 }
 impl Opened {
     /// A promise that the card settles. Until then it is asked again and again.
@@ -442,7 +447,13 @@ fn opened(device: Device, queue: Queue) -> JsValue {
         })));
     }));
     let home = inbox();
+    let dock = Dock::open(id, &device);
+    // Weak: the dock holds the card.
+    let gone = Arc::downgrade(&dock);
     device.set_device_lost_callback(move |reason, why| {
+        if let Some(dock) = gone.upgrade() {
+            dock.close();
+        }
         let reason = match reason {
             DeviceLostReason::Destroyed => "destroyed",
             _ => "unknown",
@@ -465,6 +476,7 @@ fn opened(device: Device, queue: Queue) -> JsValue {
         open: open.clone(),
         scopes: Rc::default(),
         writes: Rc::new(RefCell::new(Writes::new(&device))),
+        dock,
     };
     let js = JsValue::host(it).with("lost", lost);
     let card = Card {
@@ -495,6 +507,7 @@ impl GpuDevice {
     }
     pub fn destroy(&self) {
         let it = self.it();
+        it.dock.close();
         it.device.destroy();
         with_card(it.id, |c| {
             c.until.set(Some(Instant::now() + LAST_LOOKS));
@@ -1185,7 +1198,8 @@ impl GpuQueue {
         layout: &GpuTexelCopyBufferLayout,
         size: &GpuExtent3dDict,
     ) -> Done {
-        self.of().write_texture(to, bytes, layout, size);
+        let (layout, size) = (rows(layout), extent(size));
+        place(to, |to| self.of().write_texture(to, bytes, layout, size));
         Ok(())
     }
 }
@@ -1199,6 +1213,23 @@ pub mod queue {
         FrameQueue: Object, |v| v.as_host::<Opened>().is_some()
     );
     sort!(Answer: Object, |v| v.dyn_ref::<Promise>().is_some());
+
+    /// Where bytes for the card are.
+    pub enum Lies<'a> {
+        Here(&'a Uint8Array),
+        /// Another thread has laid them ready.
+        Ready(&'a Load),
+    }
+    impl<'a> From<&'a Uint8Array> for Lies<'a> {
+        fn from(v: &'a Uint8Array) -> Self {
+            Lies::Here(v)
+        }
+    }
+    impl<'a> From<&'a Load> for Lies<'a> {
+        fn from(l: &'a Load) -> Self {
+            Lies::Ready(l)
+        }
+    }
 
     impl Answer {
         pub fn tell(&self, good: &Function, bad: &Function) -> JsValue {
@@ -1225,29 +1256,35 @@ pub mod queue {
         pub fn work_done(&self) -> Answer {
             self.it().on_submitted_work_done().unchecked_into()
         }
-        pub fn write_part(
+        pub fn write_part<'a>(
             &self,
             to: &GpuBuffer,
             at: f64,
-            from: &Uint8Array,
+            from: impl Into<Lies<'a>>,
             first: u32,
             size: u32,
         ) {
+            let (of, at) = (self.it().of(), at as u64);
             let part = first as usize..(first + size) as usize;
-            let write = |b: &[u8]| self.it().of().write_buffer(to.buffer(), at as u64, b);
-            within(from.view(), part, write);
+            match from.into() {
+                Lies::Here(v) => within(v.view(), part, |b| of.write_buffer(to.buffer(), at, b)),
+                Lies::Ready(l) => of.copy_load(to.buffer(), at, l, part),
+            }
         }
-        pub fn write_texture(
+        pub fn write_texture<'a>(
             &self,
             to: &Object,
-            from: &Uint8Array,
+            from: impl Into<Lies<'a>>,
             layout: &Object,
             size: &Object,
         ) -> Done {
-            let whole = 0..from.length() as usize;
-            within(from.view(), whole, |bytes| {
-                self.it().of().write_texture(to, bytes, layout, size);
-            });
+            let (of, layout, size) = (self.it().of(), rows(layout), extent(size));
+            match from.into() {
+                Lies::Here(v) => within(v.view(), 0..v.length() as usize, |bytes| {
+                    place(to, |to| of.write_texture(to, bytes, layout, size));
+                }),
+                Lies::Ready(l) => place(to, |to| of.load_texture(to, l, layout, size)),
+            }
             Ok(())
         }
         pub fn copy_picture(&self, from: &Object, to: &Object, size: &Array) -> Done {
@@ -1258,11 +1295,8 @@ pub mod queue {
                 bytes_per_row: Some(p.width * 4),
                 rows_per_image: None,
             };
-            self.it().of().flush();
-            let queue = &self.it().of().queue;
-            place(to, |to| {
-                queue.write_texture(to, &p.pixels, layout, extent(size))
-            });
+            let (of, size) = (self.it().of(), extent(size));
+            place(to, |to| of.load_texture(to, &p.pixels, layout, size));
             Ok(())
         }
     }
@@ -1902,28 +1936,45 @@ impl GpuCanvasContext {
 /// A picture from a file: red, green, blue and alpha as they stand there.
 struct Picture {
     width: u32,
-    pixels: Vec<u8>,
+    pixels: Load,
 }
 sort!(ImageBitmap: Object, |v| v.as_host::<Picture>().is_some());
 impl ImageBitmap {
     pub fn close(&self) {}
 }
-/// `createImageBitmap` of a WebP, without any change to its colours.
-pub(crate) fn picture(webp: &Blob) -> Done<JsValue> {
-    let file = std::io::Cursor::new(webp.bytes());
-    let mut file = image_webp::WebPDecoder::new(file).map_err(|e| wrong(&e))?;
+
+/// `createImageBitmap` of a WebP, without any change to its colours. That takes longer than a picture on the
+/// screen may, so another thread does it, and lays it ready for the card.
+pub(crate) fn picture(webp: &Blob) -> Promise {
+    let file = webp.bytes().to_vec();
+    aside::promise(
+        move || read_webp(file),
+        |read| {
+            let (width, height, pixels) = read.map_err(|e| wrong(&e))?;
+            let picture = JsValue::host(Picture { width, pixels });
+            Ok(picture.with("width", width).with("height", height))
+        },
+    )
+}
+fn read_webp(file: Vec<u8>) -> Result<(u32, u32, Load), String> {
+    let file = image_webp::WebPDecoder::new(std::io::Cursor::new(file));
+    let mut file = file.map_err(|e| e.to_string())?;
     let (width, height) = file.dimensions();
     let size = file
         .output_buffer_size()
         .ok_or("the picture is too large")?;
     let mut read = vec![0; size];
-    file.read_image(&mut read).map_err(|e| wrong(&e))?;
+    file.read_image(&mut read).map_err(|e| e.to_string())?;
     let pixels = if file.has_alpha() {
         read
     } else {
         let all = read.as_chunks::<3>().0.iter();
         all.flat_map(|p| [p[0], p[1], p[2], 255]).collect()
     };
-    let picture = JsValue::host(Picture { width, pixels });
-    Ok(picture.with("width", width).with("height", height))
+    // The card copies only whole rows of so many bytes.
+    let pixels = match (width * 4).is_multiple_of(COPY_BYTES_PER_ROW_ALIGNMENT) {
+        true => Load::new(&pixels),
+        false => Load::here(pixels),
+    };
+    Ok((width, height, pixels))
 }

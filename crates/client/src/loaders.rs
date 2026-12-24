@@ -274,7 +274,11 @@ impl Loaders {
             }
             if let Some(answer) = said.dyn_ref::<Array>() {
                 let n = |i| answer.get(i).as_f64().unwrap_or(0.0) as u32;
-                me.asked.borrow_mut().remove(&(n(0), n(1)));
+                let asked = me.asked.borrow_mut().remove(&(n(0), n(1)));
+                // Its bytes would keep others from lying where the card can read them.
+                if cfg!(feature = "native") && asked.is_none() {
+                    return; // nobody waits for it any more
+                }
             } else if let Some(kinds) = get(&said, "kinds").dyn_ref::<Array>() {
                 let kinds = kinds.iter().filter_map(|k| get(&k, "kind").as_f64());
                 me.open.borrow_mut().extend(kinds.map(|k| k as u32));

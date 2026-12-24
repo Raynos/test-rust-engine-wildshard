@@ -200,6 +200,62 @@ fn a_port_goes_to_another_thread_with_what_waits_in_it() {
     assert_eq!(back, [2.0, 4.0, 6.0]);
 }
 
+/// Gives a list of its own away for every number it is told.
+fn gives(first: JsValue) -> std::pin::Pin<Box<dyn Future<Output = ()>>> {
+    Box::pin(async move {
+        let n = first.as_f64().unwrap() as u32;
+        let me: DedicatedWorkerGlobalScope = global().unchecked_into();
+        for n in 0..n {
+            me.post_message(&Array::of2(&n.into(), &give(vec![n; 3])).into())
+                .unwrap();
+        }
+    })
+}
+
+#[test]
+fn a_gift_goes_between_threads_as_it_is_and_once() {
+    let worker = spawn("gives", gives).unwrap();
+    let all = heard(|f| worker.set_onmessage(Some(f)));
+    worker.post_message(&20.into()).unwrap();
+    let a = all.clone();
+    until(move || a.borrow().len() == 20);
+    for (n, v) in all.borrow().iter().enumerate() {
+        let v: &Array = v.unchecked_ref();
+        assert_eq!(v.get(0), (n as u32).into());
+        assert_eq!(take::<String>(&v.get(1)), None, "it is something else");
+        assert_eq!(take(&v.get(1)), Some(vec![n as u32; 3]));
+        assert_eq!(take::<Vec<u32>>(&v.get(1)), None);
+    }
+}
+
+#[test]
+fn work_done_aside_holds_up_nobody() {
+    let here = std::thread::current().id();
+    let ticks = Rc::new(Cell::new(0));
+    let done = Rc::new(Cell::new(false));
+    let (t, d) = (ticks.clone(), done.clone());
+    spawn_local(async move {
+        while !d.get() {
+            t.set(t.get() + 1);
+            JsFuture::from(Promise::resolve(&JsValue::NULL))
+                .await
+                .unwrap();
+            let soon = aside(|| std::thread::sleep(Duration::from_millis(1)));
+            soon.await.unwrap();
+        }
+    });
+    let there = wait(aside(|| {
+        std::thread::sleep(Duration::from_millis(100));
+        std::thread::current().id()
+    }));
+    done.set(true);
+    assert_ne!(there.unwrap(), here);
+    assert!(ticks.get() > 3, "{}", ticks.get());
+    let broke = wait(aside(|| -> u32 { panic!("as asked") }));
+    assert!(broke.is_err());
+    assert_eq!(wait(aside(|| 5)).unwrap(), 5, "the others go on");
+}
+
 /// Adds 1 to a shared word whenever the one before it changes, a hundred times.
 fn counts(first: JsValue) -> std::pin::Pin<Box<dyn Future<Output = ()>>> {
     Box::pin(async move {

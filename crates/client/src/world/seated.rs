@@ -5,9 +5,9 @@
 use stream::seats::{MODELS, RUNGS, Seat, TABLES};
 
 use super::*;
+use crate::came::Later;
 use crate::held::{Held, ROWS_FOR_TWO};
 use crate::needs::{BUDGETS, SEATS};
-use crate::steps::let_go;
 
 /// Page slots for the shapes of plants, after the far records.
 pub(super) const PLANT_SLOTS: u32 = BUDGETS[PLANTS][needs::PLANT_PAGES] / 2 * ROWS_FOR_TWO;
@@ -48,6 +48,8 @@ pub(super) struct Tables {
     baked: [u32; 8],
     /// Plants whose maps are on their way to the card.
     filling: maps::Waits<(Seat, Plants), Blocks>,
+    /// Seats to be filled for which there was no time yet.
+    later: Later<Seat>,
     /// Frames since a seat was last filled.
     quiet: u32,
     /// Kinds whose zones have to be written again, and whether their light has changed.
@@ -58,17 +60,17 @@ pub(super) struct Tables {
 }
 
 /// The map of a field in blocks, as a loader sent it.
-struct Blocks(Uint8Array);
+struct Blocks(Made);
 
 impl maps::Blocks for Blocks {
     fn blocks(&self) -> f64 {
-        self.0.length() as f64 / (FIELD_BLOCK_WORDS * 4) as f64
+        self.0.bytes().length() as f64 / (FIELD_BLOCK_WORDS * 4) as f64
     }
 }
 
 impl Drop for Blocks {
     fn drop(&mut self) {
-        let_go(&self.0);
+        self.0.let_go();
     }
 }
 
@@ -195,6 +197,7 @@ impl Tables {
             lists: [0, 1].map(|i| (next[i]..next[i] + OWN_LISTS[i]).rev().collect()),
             baked,
             filling: maps::Waits::new(SEATS[PLANTS] as usize),
+            later: Later::new(most),
             quiet: 0,
             sits: SEATS.map(|n| Vec::with_capacity(n as usize)),
             stale: Vec::with_capacity(most),
@@ -241,7 +244,7 @@ impl Tables {
     /// Nothing is on its way into a seat, and the streamer has looked at all places since it last
     /// filled one.
     pub fn calm(&self) -> bool {
-        self.filling.is_empty() && self.quiet > QUIET
+        self.filling.is_empty() && self.later.is_empty() && self.quiet > QUIET
     }
 
     fn change(&mut self, kind: u32, light: bool) {
@@ -259,10 +262,18 @@ impl World {
         self.tables.quiet += 1;
         for i in 0..self.brain.tables_gone().len() {
             let s = self.brain.tables_gone()[i];
-            self.leave_seat(r, s);
+            // If it still waits, nothing of it is on the card.
+            if !self.tables.later.call_off(&s) {
+                self.leave_seat(r, s);
+            }
         }
-        for i in 0..self.brain.table_asks().len() {
-            let s = self.brain.table_asks()[i];
+        self.tables.later.add(self.brain.table_asks().iter().copied());
+        let mut done = 0;
+        while self.budget.goes_on(done, 1.0, now_ms) {
+            let Some(s) = self.tables.later.next() else {
+                break;
+            };
+            done += 1;
             if self.fill_seat(r, s) == Some(false) {
                 self.tables.quiet = 0;
                 continue; // more of it goes to the card in the next frames
@@ -286,6 +297,9 @@ impl World {
             self.write_spaces(r);
         }
         self.show_places(r);
+        if !self.tables.later.is_empty() {
+            self.tables.quiet = 0;
+        }
         self.tables.quiet == 0 || !self.tables.filling.is_empty()
     }
 
@@ -441,13 +455,14 @@ impl World {
         let filling = &mut self.tables.filling;
         while let Some(a) = self.map_inbox.borrow_mut().pop_front() {
             if a.turn == self.turn {
-                filling.take(a.ticket, a.bytes.map(Blocks));
+                filling.take(a.ticket, a.made.map(Blocks));
             }
         }
-        filling.write(BLOCKS_A_FRAME, |(_, rows), n, from, at| {
+        let most = BLOCKS_A_FRAME.min(self.budget.copies_left(now_ms()) as usize);
+        filling.write(most, |(_, rows), n, from, at| {
             let at = at * FIELD_BLOCK_WORDS * 4;
             r.pools
-                .write_field_map_from(rows.blocks[n as usize], &from.0, at);
+                .write_field_map_from(rows.blocks[n as usize], from.0.bytes(), at);
         });
         while let Some(((seat, rows), whole)) = self.tables.filling.done() {
             let k = &mut self.kinds[seat.content as usize];

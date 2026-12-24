@@ -23,6 +23,7 @@ use crate::board::{
 use crate::loader::{Held, Loader, hear, question};
 use crate::pieces::Ask;
 use crate::plan::{Bench, Job, Kit, Wrong};
+use crate::ready;
 
 /// About how long things take to make, in microseconds, to cut the work into jobs.
 const PAGE_US: u32 = 250;
@@ -486,7 +487,7 @@ impl Loader {
         let mut bench = self.jobs.bench.borrow_mut();
         job.make(&mut bench, kit, |question, made| {
             match made {
-                Ok(made) => good.push((question, Uint8Array::from(cast_slice::<u32, u8>(&made)))),
+                Ok(made) => good.push((question, ready::to_send(cast_slice(&made)))),
                 Err(_) => failed.push(number),
             }
             number += 1;
@@ -494,10 +495,9 @@ impl Loader {
         if !board.finish(&taken, &failed) {
             return;
         }
-        for ([turn, ticket], bytes) in good {
+        for ([turn, ticket], (made, only)) in good {
             let worked = self.jobs.worked().into();
-            let answer = Array::of5(&turn.into(), &ticket.into(), &bytes, &false.into(), &worked);
-            let only = Array::of1(&bytes.buffer());
+            let answer = Array::of5(&turn.into(), &ticket.into(), &made, &false.into(), &worked);
             let _ = self.scope.post_message_with_transfer(&answer, &only);
         }
         if !failed.is_empty() {

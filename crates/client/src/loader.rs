@@ -37,9 +37,10 @@ use crate::layout::{self, KindFile, Layout};
 use crate::links::{Links, Making};
 use crate::moved;
 use crate::order::Cutter;
-use crate::packed::{message_of, to_message};
+use crate::packed::to_message;
 use crate::pieces::{Ask, Pieces, pages_of, unpacked, unpacked_words};
 use crate::plan::Wrong;
+use crate::ready;
 use crate::steps::{self, Steps, Watch, let_go, part_in, sleep, within};
 use crate::store::{self, Hash};
 use crate::tally::Tally;
@@ -1133,8 +1134,8 @@ impl Loader {
         if n(4) == MAP {
             // It lies in the front, so it is always here.
             let map = zone.map(what);
-            let bytes = map.map(|m| message_of(m.bytes(), |out| m.pack(out)));
-            return self.send(ask, bytes);
+            let made = map.map(|m| ready::packed(m.bytes(), |out| m.pack(out)));
+            return self.send(ask, made);
         }
         let wait = |missing| {
             let (key, ask) = (question(ask), ask.clone());
@@ -1340,12 +1341,11 @@ impl Loader {
         let groups = groups.map(|c| JsValue::from(steps::group_name(c)));
         let shaders = groups.collect::<Array>().into();
         let codes: Array = opened.codes.iter().map(|c| JsValue::from_str(c)).collect();
-        let facts = to_message(|out| opened.facts.pack(out));
-        let given = facts.buffer().into();
+        let (facts, given) = ready::facts_out(opened.facts);
         let fields = [
             ("kind", (kind as u32).into()),
             ("name", name.as_str().into()),
-            ("facts", facts.into()),
+            ("facts", facts),
             ("codes", codes.into()),
         ];
         if let Some(kept) = &opened.held.kept {
@@ -1474,17 +1474,26 @@ impl Loader {
     }
 
     pub fn answer(&self, ask: &Array, bytes: Result<&[u8], String>) {
-        self.send(ask, bytes.map(Uint8Array::from));
+        // Solid shapes aren't for the card.
+        let is_solid = ask.get(4).as_f64() == Some(SOLID as f64);
+        let made = bytes.map(|bytes| match is_solid {
+            true => {
+                let bytes = Uint8Array::from(bytes);
+                let only = Array::of1(&bytes.buffer());
+                (bytes.into(), only)
+            }
+            false => ready::to_send(bytes),
+        });
+        self.send(ask, made);
     }
 
-    /// Gives the bytes away. The last part of an answer says that it is a map.
-    fn send(&self, ask: &Array, bytes: Result<Uint8Array, String>) {
+    /// Sends what was made, with what is given away for it. The last part of an answer says that it is a map.
+    fn send(&self, ask: &Array, made: Result<(JsValue, Array), String>) {
         self.let_go(ask);
-        match bytes {
-            Ok(bytes) => {
+        match made {
+            Ok((made, only)) => {
                 let worked = self.jobs.worked().into();
-                let answer = Array::of5(&ask.get(0), &ask.get(1), &bytes, &is_map(ask), &worked);
-                let only = Array::of1(&bytes.buffer());
+                let answer = Array::of5(&ask.get(0), &ask.get(1), &made, &is_map(ask), &worked);
                 let _ = self.scope.post_message_with_transfer(&answer, &only);
             }
             Err(e) => {

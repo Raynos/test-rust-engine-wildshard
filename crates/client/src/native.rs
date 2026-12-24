@@ -30,6 +30,35 @@ pub mod alloc {
     }
 }
 
+/// What loading took of the drawing thread's time. See `budget`.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Loading {
+    pub pictures: u64,
+    /// Milliseconds: of all of them together, and of the worst one.
+    pub all: f64,
+    pub worst: f64,
+    /// Pictures of which it took more than it may.
+    pub over: u64,
+}
+static LOADING: Mutex<Loading> = Mutex::new(Loading {
+    pictures: 0,
+    all: 0.0,
+    worst: 0.0,
+    over: 0,
+});
+/// Once a picture.
+pub(crate) fn loading_took(ms: f64) {
+    let mut l = LOADING.lock().unwrap_or_else(PoisonError::into_inner);
+    l.pictures += 1;
+    l.all += ms;
+    l.worst = l.worst.max(ms);
+    l.over += u64::from(ms > crate::budget::MS);
+}
+/// Since this was last asked.
+pub fn loading() -> Loading {
+    std::mem::take(&mut *LOADING.lock().unwrap_or_else(PoisonError::into_inner))
+}
+
 /// Starts a thread for one part of the engine.
 pub fn spawn_worker(
     role: &str,

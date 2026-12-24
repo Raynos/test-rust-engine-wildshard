@@ -65,7 +65,10 @@ pub fn message(e: &JsValue) -> String {
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) use stand::hand::post;
 #[cfg(not(target_arch = "wasm32"))]
-pub use stand::hand::{Answer, CLOCK_START, FrameQueue, now_ms};
+pub use stand::hand::{Answer, CLOCK_START, FrameQueue, Load as Made, now_ms};
+/// Bytes for the card, as a loader has made them.
+#[cfg(target_arch = "wasm32")]
+pub type Made = js_sys::Uint8Array;
 
 #[cfg(target_arch = "wasm32")]
 #[wasm_bindgen]
