@@ -33,6 +33,7 @@ pub mod rounds;
 pub mod scene;
 pub mod shader;
 pub mod sheen;
+pub mod sheet;
 pub mod simplify;
 pub mod size;
 pub mod solid;
