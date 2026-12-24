@@ -7,7 +7,7 @@ use crate::texture::Pictures;
 use crate::wspack::{Pack, Result, Screen, ShaderModule};
 use bytemuck::{Pod, Zeroable};
 use format::NONE;
-use glam::Vec3;
+use glam::{Vec2, Vec3};
 use std::collections::BTreeMap;
 use wgpu::util::DeviceExt as _;
 
@@ -137,6 +137,80 @@ fn entry(name: &str, mirror: bool) -> String {
     )
 }
 
+/// One look from a given place, with nothing averaged, for comparing with what a camera sees.
+fn entry_live(name: &str, mirror: bool, moves: bool) -> String {
+    let offset = if moves {
+        format!(
+            "move_{name}(VertexIn(s.pos, s.nrm, s.uv, s.col, s.extra, s.origin, l.seed, l.time, s.pos + l.view * l.dist), ws_rows[s.material], ws_zone)"
+        )
+    } else {
+        "vec3f(0.0)".into()
+    };
+    format!(
+        "
+struct LiveIn {{ s: SpotIn, view: vec3f, dist: f32, air: f32, time: f32, seed: f32, front: f32,
+  ddx_pos: vec4f, ddy_pos: vec4f, d_uv: vec4f }}
+struct LiveOut {{ color: vec3f, lit: f32, glow: vec3f, alpha: f32, nrm: vec3f, rough: f32, metal: vec4f }}
+@compute @workgroup_size(64) fn ws_main(@builtin(global_invocation_id) id: vec3u) {{
+  if (id.x >= arrayLength(&ws_spots)) {{ return; }}
+  let l = ws_spots[id.x];
+  let s = l.s;
+  ws_zone = ws_zones[s.space];
+  ws_mirror = {mirror};
+  let p = PixelIn(s.pos, s.nrm, s.uv, s.col, s.extra, l.view, l.dist, s.sun, s.sky, l.time, l.seed,
+                  l.d_uv.xy, l.d_uv.zw, l.ddx_pos.xyz, l.ddy_pos.xyz, s.origin, l.front > 0.5, vec2f(0.0), l.air);
+  let r = surface_{name}(p, ws_rows[s.material], ws_zone);
+  ws_out[id.x] = LiveOut(r.color, r.lit, r.glow, r.alpha, r.nrm, r.rough, vec4f(r.metal, {offset}));
+}}
+"
+    )
+}
+
+/// From where a spot is looked at, and how it lies under the pixel.
+#[derive(Clone, Copy, Debug)]
+pub struct Eye {
+    /// From the surface to the eye.
+    pub view: Vec3,
+    pub dist: f32,
+    /// How much of `dist` lies in the zone's own air.
+    pub air: f32,
+    pub time: f32,
+    pub seed: f32,
+    pub front: bool,
+    /// How far the place and the UV move across a pixel.
+    pub across: [Vec3; 2],
+    pub across_uv: [Vec2; 2],
+}
+
+/// All that a shader says of one spot.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, Pod, Zeroable)]
+pub struct LiveOut {
+    pub color: [f32; 3],
+    pub lit: f32,
+    pub glow: [f32; 3],
+    pub alpha: f32,
+    pub nrm: [f32; 3],
+    pub rough: f32,
+    pub metal: f32,
+    /// How far the shader moves a point that lies here.
+    pub offset: [f32; 3],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+struct LiveIn {
+    spot: SpotIn,
+    view: [f32; 3],
+    dist: f32,
+    air: f32,
+    time: f32,
+    seed: f32,
+    front: f32,
+    across: [[f32; 4]; 2],
+    across_uv: [[f32; 2]; 2],
+}
+
 /// The largest move of a corner: over 24 moments of three minutes, for four seeds, seen from
 /// near and far on every side. What stays as it is: the zone's light and its live values as the
 /// author set them, and one corner at a time. A move that isn't a number counts as a large one.
@@ -238,6 +312,13 @@ fn mirrors(pack: &Pack, material: usize) -> bool {
 impl Evaluator {
     /// None if no material has a shader of its own.
     pub fn new(pack: &Pack, pictures: &Pictures) -> Result<Option<Self>> {
+        Self::with(pack, pictures, false)
+    }
+    /// For `run_live` alone.
+    pub fn live(pack: &Pack, pictures: &Pictures) -> Result<Option<Self>> {
+        Self::with(pack, pictures, true)
+    }
+    fn with(pack: &Pack, pictures: &Pictures, live: bool) -> Result<Option<Self>> {
         let j = &pack.json;
         if j.materials.iter().all(|m| m.surface.is_none()) {
             return Ok(None);
@@ -267,7 +348,12 @@ impl Evaluator {
                 if !wanted[mirror as usize] {
                     continue;
                 }
-                pair[mirror as usize] = Some(build(&device, s, &entry(&s.name, mirror), "ws_main")?);
+                pair[mirror as usize] = Some(if live {
+                    let frame = FRAME.replace("array<SpotIn>", "array<LiveIn>").replace("array<SpotOut>", "array<LiveOut>");
+                    build_in(&device, s, &frame, &entry_live(&s.name, mirror, s.wgsl.contains(&format!("fn move_{}(", s.name))), "ws_main")?
+                } else {
+                    build(&device, s, &entry(&s.name, mirror), "ws_main")?
+                });
             }
             pipelines.push(pair);
         }
@@ -376,7 +462,48 @@ impl Evaluator {
         Ok(out)
     }
 
+    /// Each spot from a place of its own. Only for an evaluator made with `live`.
+    pub fn run_live(&self, pack: &Pack, spots: &[(u32, Spot, Eye)]) -> Result<Vec<LiveOut>> {
+        let shader = |i: u32| {
+            let m = spots[i as usize].0 as usize;
+            (pack.json.materials[m].surface.as_ref().map_or(0, |s| s.shader), mirrors(pack, m) as usize)
+        };
+        let mut order: Vec<u32> = (0..spots.len() as u32).collect();
+        order.sort_by_key(|&i| (shader(i), i));
+        let mut out = vec![LiveOut::default(); spots.len()];
+        for same in order.chunk_by(|&a, &b| shader(a) == shader(b)) {
+            let (s, mirror) = shader(same[0]);
+            let pipeline = self.pipelines[s][mirror].as_ref().ok_or("shader wasn't built")?;
+            for ids in same.chunks(BATCH) {
+                let input: Vec<LiveIn> = ids
+                    .iter()
+                    .map(|&i| {
+                        let (m, s, f) = &spots[i as usize];
+                        LiveIn {
+                            spot: spot_in(&(*m, *s), f.dist),
+                            view: f.view.to_array(),
+                            dist: f.dist,
+                            air: f.air,
+                            time: f.time,
+                            seed: f.seed,
+                            front: f.front as u32 as f32,
+                            across: f.across.map(|v| v.extend(0.0).to_array()),
+                            across_uv: f.across_uv.map(|v| v.to_array()),
+                        }
+                    })
+                    .collect();
+                for (&i, r) in ids.iter().zip(self.job_of::<LiveIn, LiveOut>(pipeline, &input)?) {
+                    out[i as usize] = r;
+                }
+            }
+        }
+        Ok(out)
+    }
+
     fn job(&self, pipeline: &wgpu::ComputePipeline, input: &[SpotIn]) -> Result<Vec<SpotOut>> {
+        self.job_of(pipeline, input)
+    }
+    fn job_of<I: Pod, O: Pod>(&self, pipeline: &wgpu::ComputePipeline, input: &[I]) -> Result<Vec<O>> {
         use wgpu::BufferUsages as U;
         let start = std::time::Instant::now();
         let d = &self.device;
@@ -385,7 +512,7 @@ impl Evaluator {
             contents: bytemuck::cast_slice(input),
             usage: U::STORAGE,
         });
-        let size = (input.len() * size_of::<SpotOut>()) as u64;
+        let size = (input.len() * size_of::<O>()) as u64;
         let make = |usage| {
             let mapped_at_creation = false;
             d.create_buffer(&wgpu::BufferDescriptor { label: None, size, usage, mapped_at_creation })
@@ -446,7 +573,10 @@ fn spot_in((material, s): &(u32, Spot), dist: f32) -> SpotIn {
 
 /// One of the zone's shaders with a job that calls it.
 fn build(device: &wgpu::Device, s: &ShaderModule, entry: &str, name: &str) -> Result<wgpu::ComputePipeline> {
-    let text = [HELPERS, FRAME, &s.wgsl, entry].join("\n");
+    build_in(device, s, FRAME, entry, name)
+}
+fn build_in(device: &wgpu::Device, s: &ShaderModule, frame: &str, entry: &str, name: &str) -> Result<wgpu::ComputePipeline> {
+    let text = [HELPERS, frame, &s.wgsl, entry].join("\n");
     let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some(&s.name),
