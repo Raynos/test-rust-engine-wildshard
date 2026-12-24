@@ -7,6 +7,7 @@ import { sky } from './shaders/sky.ts';
 import source from './source.json' with { type: 'json' };
 import { roomGrade } from './src/grade.ts';
 import { HALF_ROAD, RING, WIDE, travel } from './src/travel.ts';
+import { UPDRAFT_FOOT as FOOT, UPDRAFT_TOP as RIM } from './src/room/game/updraftride.ts';
 
 /** The room's light has no 1/pi in it, so the same light in the pack is pi times larger. */
 const light = (c: readonly number[]): Color => new Color(c[0], c[1], c[2]).multiplyScalar(Math.PI);
@@ -43,6 +44,9 @@ export default defineZone({ slug: 'mossgate', name: 'Mossgate', seed: 2026, sour
   zone.loss('the pen lines round things, glow round bright ones, and the dark frame of the picture');
   zone.loss('the hills and woods beyond the square as solid land: the far ones are painted in the sky');
   zone.loss('the banks and the village mirrored in the ponds');
+  // Up from the Updraft Hall through the chimney in the rock, high over the quarry's pit and down onto its west rim.
+  const rim = H.h(RIM.x, RIM.z) - UP;
+  zone.winds.lift('updraft hall', { at: [FOOT.x, H.floorAt(FOOT.x, FOOT.z) - UP, FOOT.z], top: rim + 14, radius: 2.6, speed: 30, lands: [RIM.x, rim, RIM.z] });
   zone.spawn([3, H.h(3, 236) - UP + .1, 236], 0);
   if (zone.travel) {
     const y = (x: number, z: number): number => H.h(x, z) - UP, turn = RING.length - 1;
