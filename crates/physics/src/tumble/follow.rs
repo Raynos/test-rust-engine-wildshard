@@ -298,7 +298,9 @@ impl Tumble {
         }
         let of = |l: &&Live| zone == self.zone && l.thing == t.thing;
         if let Some(l) = self.live.iter_mut().flatten().find(|l| of(&&**l)) {
-            (l.on, l.rel, l.rides) = (now.on, (now.at, now.turn), false);
+            // What rests on a deck is no more loosened by somebody who leans on it than what sleeps on the ground.
+            let rides = now.on.is_some() && !t.moves && !slides;
+            (l.on, l.rel, l.rides) = (now.on, (now.at, now.turn), rides);
             let b = &mut self.world.bodies[l.body];
             if t.moves || slides || now.on.is_some() {
                 if !b.is_kinematic() {

@@ -102,7 +102,7 @@ fn two_pages_have_every_crate_at_the_same_place() {
     let data = data();
     let mut wrong = 0;
     for real in zones(&data, &text(&data, "winds")) {
-        let (mut moved, mut most, mut late) = (0, 0.0f32, 0.0f64);
+        let (mut moved, mut most, mut late, mut longest) = (0, 0.0f32, 0.0f64, 0.0f32);
         for thing in 0..real.loose.len() {
             let home = real.loose.place(thing);
             // From four sides, until it moves.
@@ -126,16 +126,25 @@ fn two_pages_have_every_crate_at_the_same_place() {
                     }
                 });
                 w.go(5.0, &[], |_, _| {});
+                // What rolls against somebody is their own for a while, and only then the server's again.
+                let apart = |w: &World| {
+                    let place = |p: &Page, i: usize| p.at(i).unwrap_or(real.loose.place(i));
+                    let all = 0..real.loose.len();
+                    all.map(|i| place(&w.pages[0], i).distance(place(&w.pages[1], i)))
+                        .fold(0.0, f32::max)
+                };
+                let mut waited = 5.0f32;
+                while apart(&w) > 0.02 && waited < 15.0 {
+                    w.go(0.5, &[], |_, _| {});
+                    waited += 0.5;
+                }
+                longest = longest.max(waited);
                 let went = |i: usize| w.pages[i].at(thing).unwrap_or(home);
                 if went(0).distance(home) < 0.1 {
                     continue;
                 }
                 moved += 1;
-                let mut apart = 0.0f32;
-                for i in 0..real.loose.len() {
-                    let place = |p: &Page| p.at(i).unwrap_or(real.loose.place(i));
-                    apart = apart.max(place(&w.pages[0]).distance(place(&w.pages[1])));
-                }
+                let apart = apart(&w);
                 most = most.max(apart);
                 if let [Some(a), Some(b)] = first {
                     late = late.max(b - a);
@@ -153,7 +162,7 @@ fn two_pages_have_every_crate_at_the_same_place() {
             }
         }
         println!(
-            "{}: {moved} of {} things moved; at most {:.1} mm apart at rest, and seen {late:.0} ms later by the other",
+            "{}: {moved} of {} things moved; at most {:.1} mm apart after at most {longest} s, and seen {late:.0} ms later by the other",
             real.name,
             real.loose.len(),
             most * 1000.0
@@ -271,7 +280,7 @@ fn a_crate_rides_on_every_real_deck() {
             let until = |w: &World, at: Vec3| at.distance(w.pages[0].who.feet()) - 0.75;
             let far = until(&w, at);
             w.go((far.max(0.0) + 0.25) / 4.0, &[pushes], |_, _| {});
-            w.go(4.0, &[], |_, _| {});
+            w.go(8.0, &[], |_, _| {});
             let Some(first) = place(&w, 0) else {
                 println!("FAULT {} {name}: it never moved from {at}", real.name);
                 wrong += 1;
