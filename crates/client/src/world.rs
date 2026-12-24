@@ -56,6 +56,7 @@ use crate::report::{Parts, part};
 use crate::rooms::{News, Room, Rooms, Rows, Took, Want};
 use crate::skies::{Skies, shares_of_light};
 use crate::steps::group_name;
+use crate::waiting::{REACH, Taken};
 use crate::zone::{
     COARSER_AT, Facts, Job, MOST_KIDS, PAGES_AT, PART_STEPS, SKY, TEXTURES_AT, record_page,
 };
@@ -246,6 +247,8 @@ pub struct World {
     fit_here: bool,
     /// See `Params::only`.
     only: bool,
+    /// The zones' own mounts that they took, the latest at the end.
+    taken: Vec<Taken>,
     /// What the poses of movers took of the last frame's uploads.
     pose_bytes: u32,
     /// Seconds without anything new, though something is on its way.
@@ -568,6 +571,7 @@ impl World {
             frames_here: 0,
             fit_here: false,
             only: p.only,
+            taken: Vec::new(),
             pose_bytes: 0,
             stuck_for: 0.0,
             line_at,
@@ -1884,6 +1888,43 @@ impl World {
         (a[0] - b[0]).abs().max((a[1] - b[1]).abs())
     }
 
+    /// Somebody calls a mount of such a kind: they take the one that waits beside them, if there is one.
+    pub fn take_mount(&mut self, at: WorldPos, kind: i32) {
+        let p = &self.layout.places[self.here];
+        let k = &self.kinds[p.kind as usize];
+        let ours = k.facts.mounts.iter().filter(|m| m[0] == kind);
+        let there = ours.filter_map(|m| {
+            let mover = m[1] as usize;
+            let at = WorldPos::new(p.cell, k.poses.get(mover)?.pos);
+            Some((mover, at))
+        });
+        let near = there
+            .map(|(mover, to)| (to.from(at).length(), mover, to))
+            .filter(|n| n.0 < REACH)
+            .min_by(|a, b| a.0.total_cmp(&b.0));
+        if let Some((_, mover, at)) = near {
+            let place = self.here;
+            // Where one is gone already, they take that again, and it doesn't come back for it.
+            let was = (self.taken.iter()).position(|t| (t.place, t.mover) == (place, mover));
+            let away = was.is_some_and(|i| self.taken.remove(i).away);
+            self.taken.push(Taken {
+                place,
+                mover,
+                at,
+                away,
+            });
+        }
+    }
+    /// `rides`: they still want to, on the last one that they took. Those before it come back.
+    pub fn mind_mount(&mut self, eye: WorldPos, looks: glam::Vec3, rides: bool) {
+        let mut later = self.taken.len();
+        self.taken.retain_mut(|t| {
+            later -= 1;
+            let goes_on = t.go(eye, looks, rides && later == 0);
+            goes_on.map(|new| *t = new).is_some()
+        });
+    }
+
     fn pose_movers(&mut self, r: &Renderer, place: usize, room: Room) {
         let p = &self.layout.places[place];
         let (k, spaces) = (&self.kinds[p.kind as usize], self.spaces_of(place));
@@ -1895,6 +1936,12 @@ impl World {
             transform: pose.rows(),
             ..still(p.cell, spaces)
         }));
+        for t in self.taken.iter().filter(|t| t.away && t.place == place) {
+            if let Some(row) = self.moved.get_mut(t.mover) {
+                // Far below the ground nobody sees it, nor its shadow.
+                row.transform[7] -= 5000.0;
+            }
+        }
         self.pose_bytes += size_of_val(&self.moved[..]) as u32;
         r.pools.write_instances(room.poses.first, &self.moved);
     }

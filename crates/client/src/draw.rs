@@ -575,6 +575,9 @@ impl App {
                 let who = world.and_then(|w| w.hero_of(self.camera.at.cell));
                 let ahead = self.camera.yaw + std::f32::consts::PI;
                 self.steed = Steed::of(who, |s| self.feet.can_have(s.mount, ahead));
+                if let Some(w) = &mut self.world {
+                    w.take_mount(self.camera.at, self.steed.told_as());
+                }
             }
             (self.walking, self.boards) = (true, false);
         }
@@ -1121,6 +1124,9 @@ impl App {
         {
             w.still = self.still;
             w.look(turn * Vec3::NEG_Z);
+            // If its file fails, nobody comes, and the one that stands there stays.
+            let rides = self.horses && self.walking && self.hero.have_horse(self.steed) != GONE;
+            w.mind_mount(here, turn * Vec3::NEG_Z, rides);
             let eye = self.detail_from.unwrap_or(here);
             self.parts.was(part::MOVE, now_ms());
             let times = [raf / 1000.0, self.time, self.clock];
