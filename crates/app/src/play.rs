@@ -376,6 +376,8 @@ pub fn lands(a: &Asked) -> Lands {
     let world = world.unwrap_or("world");
     let file = stand::path_of(&format!("{world}.wsworld"));
     let file = file.and_then(|f| std::fs::read(f).ok());
+    // As it goes online it is packed.
+    let file = file.and_then(|f| client::pieces::unpacked(f).ok());
     let lands = file.and_then(|f| Lands::read(&f, world));
     lands.unwrap_or_default()
 }

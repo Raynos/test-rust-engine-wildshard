@@ -55,13 +55,23 @@ pub struct Me {
     pub at: [f64; 2],
     pub heading: f64,
     pub on_foot: bool,
-    /// How many are here, with the player.
-    pub people: u32,
+    /// How many are here, with the player. Less than nobody if the server lets this program not in: see `word`.
+    pub people: i32,
 }
 
 fn plain(kind: &str) -> Color32 {
     let [r, g, b] = facts(kind).colour;
     Color32::from_rgb(r, g, b)
+}
+/// What stands under the small map about other people.
+fn word(people: i32) -> Option<String> {
+    Some(match people {
+        // An older program and a newer server, or the other way round.
+        -1 => "update to see others".into(),
+        -2 => "too many people".into(),
+        2.. => format!("{people} people here"),
+        _ => return None,
+    })
 }
 /// The corners of a picture, in the order of a square's: turned by quarters, anti-clockwise from above.
 fn picture_corners(turn: u8) -> [Pos2; 4] {
@@ -273,8 +283,7 @@ impl Small {
         let low = middle.y + RADIUS + 8.0;
         let name = name_of(kind).to_uppercase();
         plate(low, 21.0, &name, Type(Face::Wide, 14.0, 0.1), TEXT);
-        if me.people > 1 {
-            let who = format!("{} people here", me.people);
+        if let Some(who) = word(me.people) {
             plate(low - 20.0, 17.0, &who, Type(Face::Wide, 12.5, 0.0), CYAN);
         }
     }

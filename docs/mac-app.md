@@ -28,8 +28,9 @@ give.
   are painted into the engine's own picture.
 - **Other people** only through a server on the same Mac (127.0.0.1:8200).
 - **After a lost card** that the engine can't mend itself, a new engine begins
-  where one was. After the fourth time in a minute it says so, with a report to
-  copy. The report goes nowhere by itself.
+  where one was. So it is when the engine waits 30 s for a new card. After the
+  fourth time in a minute, or in ten if it had to wait, it says so, with a report
+  to copy. The report goes nowhere by itself.
 
 ## What it can do and the page can't
 
@@ -91,8 +92,9 @@ at on a Mac yet.
 | Numbers in the corner                      | The same, without the         |
 |                                            | browser's own memory          |
 | Music, quieter behind the menu             | The same                      |
-| Meets others, and comes back to them       | Only through this Mac's own   |
-|                                            | server                        |
+| Meets others, and comes back to them.      | Only through this Mac's own   |
+| Says when the server lets nobody in        | server. For another release it |
+|                                            | says "update to see others"   |
 | Takes less of the card after losses, and   | The same. After a start that  |
 | knows that the next time                   | died only the second time     |
 | Loads itself again when pictures stop      | Says so after 20 s, and "Start|

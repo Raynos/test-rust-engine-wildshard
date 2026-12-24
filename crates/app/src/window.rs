@@ -41,6 +41,10 @@ const LEAST: LogicalSize<f64> = LogicalSize::new(900.0, 560.0);
 /// More losses of the card than this in such a time, and it isn't tried again by itself.
 const MANY: usize = 3;
 const MANY_IN: Duration = Duration::from_secs(60);
+/// A card that isn't open again after so long won't be. Only a new engine helps then.
+const REOPENS: Duration = Duration::from_secs(30);
+/// The same as `MANY_IN` for these, which take their time.
+const MANY_SLOW_IN: Duration = Duration::from_secs(600);
 
 /// If the drawing thread hasn't begun a picture for so long, it hangs: usually in a call to the card.
 const HANGS: Duration = Duration::from_secs(20);
@@ -94,6 +98,8 @@ struct App {
     is_seen: bool,
     /// When the card was lost and a new engine began.
     lost: Vec<Instant>,
+    /// Since when the engine waits for a new card.
+    reopens: Option<Instant>,
     pulse: Pulse,
     /// The drawing thread hangs. It can't be ended, and holds what a new one would need.
     hangs: bool,
@@ -131,6 +137,7 @@ pub fn open(asked: Asked) -> Result<(), String> {
         music,
         is_seen: true,
         lost: Vec::new(),
+        reopens: None,
         pulse: Pulse {
             beat: 0.0,
             since: Instant::now(),
@@ -243,17 +250,25 @@ impl App {
             (heard.error.clone(), heard.again.take())
         };
         let mut why = error;
-        if let (None, Some(says)) = (&why, again) {
+        let again = match again {
+            Some(says) => Some((says, MANY_IN)),
+            None => self.waits_too_long().then(|| {
+                let says = "it went away and doesn't come back";
+                (says.into(), MANY_SLOW_IN)
+            }),
+        };
+        if let (None, Some((says, within))) = (&why, again) {
             let now = Instant::now();
-            self.lost.retain(|t| now - *t < MANY_IN);
-            if self.lost.len() < MANY {
+            self.lost.retain(|t| now - *t < MANY_SLOW_IN);
+            let times = self.lost.iter().filter(|t| now - **t < within).count();
+            if times < MANY {
                 self.lost.push(now);
                 eprintln!("app: a new engine: {says}");
                 return self.renew();
             }
             why = Some(format!(
-                "The graphics card was lost {} times in a minute: {says}.",
-                self.lost.len() + 1
+                "The graphics card was lost {} times: {says}.",
+                times + 1
             ));
         }
         let (Some(why), Some(open)) = (why, &mut self.open) else {
@@ -276,6 +291,20 @@ impl App {
             front.fail(&why, report);
         }
         Ok(())
+    }
+    /// The engine asked for a new card, and none comes.
+    fn waits_too_long(&mut self) -> bool {
+        let state = self.open.as_ref().map(|o| o.engine.now(Now::State));
+        if !self.is_seen || state != Some(RESTARTING) {
+            self.reopens = None;
+            return false;
+        }
+        let now = Instant::now();
+        let is_long = now - *self.reopens.get_or_insert(now) > REOPENS;
+        if is_long {
+            self.reopens = None;
+        }
+        is_long
     }
     /// Whether pictures still come.
     fn feel(&mut self) {

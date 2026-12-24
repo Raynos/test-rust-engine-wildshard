@@ -1144,7 +1144,7 @@ mod tests {
     #[test]
     fn trouble_finds_its_help() {
         let say = |why: &str| Trouble::new(why.into(), String::new()).fault().1;
-        let lost = "The graphics card was lost 4 times in a minute: gone.";
+        let lost = "The graphics card was lost 4 times: gone.";
         assert_eq!(say(lost), "The graphics card went away again and again");
         assert_eq!(say("nobody knows this"), "The engine stopped");
         assert_eq!(say(crate::window::STILL), "The picture stopped");

@@ -1492,18 +1492,17 @@ impl Loader {
             self.jobs.has_open(closing.bytes());
         }
         drop(zones);
-        let facts = to_message(|out| facts.pack(out));
-        let given = Array::of1(&facts.buffer());
+        let (facts, given) = ready::facts_out(facts);
         let fields = [
             ("kind", (kind as u32).into()),
             ("name", name.as_str().into()),
-            ("facts", facts.into()),
+            ("facts", facts),
             ("codes", Array::new().into()),
         ];
         let kinds = ("kinds", Array::of1(&obj(&fields)).into());
         let _ = self
             .scope
-            .post_message_with_transfer(&obj(&[kinds]), &given);
+            .post_message_with_transfer(&obj(&[kinds]), &Array::of1(&given));
     }
 
     /// The plants couldn't be had now. Until they come nobody else gets their seat.
