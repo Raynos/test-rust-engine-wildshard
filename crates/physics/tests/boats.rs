@@ -165,7 +165,7 @@ fn a_beach_a_quay_and_the_end_of_the_water_stop_it_and_it_gets_away_again() {
 fn whoever_gets_off_stands_on_dry_ground_or_swims_beside_it() {
     let t = zone();
     let body = Body::capsule(0.3, TALL);
-    let feet = |r: &Rider| r.off_board(&t, &HERE) - Vec3::Y * EYES;
+    let feet = |r: &Rider| r.gets_off(&t, &HERE).expect("room").0 - Vec3::Y * EYES;
     // Out at sea.
     let r = at_sea(&t, 60., -40., 0.0);
     let to = feet(&r);

@@ -146,6 +146,7 @@ fn main() {
     };
     let mut rng = Rng(11);
     let (mut done, mut none, mut overlaps, mut sticks) = (0, 0, 0, 0);
+    let mut stay = 0;
     let (mut wedged, mut far, mut slowest, mut calls) = (0, 0.0f64, 0.0f64, 0.0f64);
     let (mut steps, mut all, mut slow, mut freed) = (0u32, 0.0f64, 0, 0);
     while done < count {
@@ -231,7 +232,11 @@ fn main() {
         freed += r.counts.freed;
         overlaps += inside;
         sticks += u32::from(stuck);
-        let off = r.gets_off(&touch, &near).0 - Vec3::Y * EYES;
+        let Some((eyes, _)) = r.gets_off(&touch, &near) else {
+            stay += 1;
+            continue;
+        };
+        let off = eyes - Vec3::Y * EYES;
         let body = Body::capsule(0.3, TALL);
         let middle = off + Vec3::Y * (TALL * 0.5);
         wedged += u32::from(touch.out_of(&near, &body, middle).length() > 0.01);
@@ -241,7 +246,7 @@ fn main() {
         far / 1e3
     );
     println!(
-        "  {wedged} got off into something; {:.3} ms a step, {slow} of {steps} over 2 ms, {slowest:.2} the slowest, {calls:.1} ms the slowest call",
+        "  {wedged} got off into something, {stay} stayed on board; {:.3} ms a step, {slow} of {steps} over 2 ms, {slowest:.2} the slowest, {calls:.1} ms the slowest call",
         all / steps as f64
     );
 
@@ -345,7 +350,11 @@ fn main() {
         } else {
             missed += 1;
         }
-        let feet = r.gets_off(&touch, &near).0 - Vec3::Y * EYES;
+        let Some((eyes, _)) = r.gets_off(&touch, &near) else {
+            println!("  to {name} {to:.1}: no room to get off at {there:.1}");
+            continue;
+        };
+        let feet = eyes - Vec3::Y * EYES;
         let body = Body::capsule(0.3, TALL);
         off += u32::from(
             touch
