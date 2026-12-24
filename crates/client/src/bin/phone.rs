@@ -329,6 +329,54 @@ mod native {
         }
     }
 
+    /// Land, models and the sharpness of textures.
+    type Look = [f32; 3];
+
+    /// What a place looks like for somebody who has just come there and stays.
+    struct Stay {
+        /// After 1, 2, 3, 5 and 8 seconds.
+        by: [Look; 5],
+        rest: Look,
+        /// Seconds until nothing changed any more.
+        still: Option<f64>,
+        /// How often land got finer and coarser.
+        ways: [u32; 2],
+        /// The coarsest land while the head turns by 20 degrees and back.
+        turned: f32,
+    }
+
+    impl Try<'_> {
+        fn look(&self) -> Look {
+            let s = &self.brain.stats;
+            [s.quality * s.even, s.models * s.even, s.sharp]
+        }
+
+        fn stay(&mut self, at: WorldPos, yaw: f32, pitch: f32, jump: bool) -> Stay {
+            let mut by = [[0.0; 3]; 5];
+            let (mut was, mut ways, mut last) = (self.look()[0], [0, 0], 0);
+            for n in 0..3600u32 {
+                self.frame(at, dir(yaw, pitch), jump && n == 0);
+                if let Some(k) = [60, 120, 180, 300, 480].iter().position(|&m| m == n + 1) {
+                    by[k] = self.look();
+                }
+                let now = self.look()[0];
+                if now != was {
+                    ways[usize::from(now < was)] += 1;
+                    last = n;
+                }
+                was = now;
+            }
+            let rest = self.look();
+            let mut turned = rest[0];
+            for n in 0..600 {
+                let part = if n < 300 { n as f32 / 30.0 } else { (600 - n) as f32 / 30.0 };
+                self.frame(at, dir(yaw + part.min(1.0) * 0.35, pitch), false);
+                turned = turned.min(self.look()[0]);
+            }
+            Stay { by, rest, still: (last < 3300).then_some(f64::from(last) * FRAME), ways, turned }
+        }
+    }
+
     fn dir(yaw: f32, pitch: f32) -> [f32; 3] {
         [
             -yaw.sin() * pitch.cos(),
@@ -393,6 +441,8 @@ mod native {
         let least = num("--models-to", 0.6)? as f32;
         stream::steer::set_third((0.6 / least).log2().max(0.0));
         stream::steer::LISTS_TOO.store(args.iter().any(|a| a == "--lists-too"), std::sync::atomic::Ordering::Relaxed);
+        let old = args.iter().any(|a| a == "--old-rest");
+        stream::steer::OLD_REST.store(old, std::sync::atomic::Ordering::Relaxed);
         let fly = num("--fly", 0.0)? as f32;
         let top = num("--top-sharp", 1.0)? as f32;
         stream::steer::TOP_SHARP.store(top.to_bits(), std::sync::atomic::Ordering::Relaxed);
@@ -425,6 +475,8 @@ mod native {
                     ("start", [x, y + 1.7, z], 0.0),
                     ("corner", [279.0, h.ground + 3.0, 279.0], 0.0),
                     ("high", [0.0, h.ground + 120.0, 0.0], -0.35),
+                    // Where people fly. One zone holds less than half of its land's detail here.
+                    ("over", [69.0, h.ground + 60.0, 75.0], -0.2),
                 ];
                 if quick {
                     places.truncate(1);
@@ -536,15 +588,27 @@ mod native {
                         let after = t.brain.stats;
                         t.vel = [0.0; 3];
                         // The same place, come to by flying and by a jump. Then the one where detail was lowest.
-                        let calm = t.settle(p, dir(0.8, pitch), 60.0, false);
-                        let landed = t.brain.stats;
+                        let landed = t.stay(p, 0.8, pitch, false);
+                        let mut j = Try::new(&world, &sizes, [rows, aspect], mb_s, tries)?;
+                        let jumped = j.stay(p, 0.8, pitch, true);
+                        let same = |a: Look, b: Look| a.iter().zip(b).map(|(a, b)| (a / b - 1.0).abs()).fold(0.0, f32::max);
+                        println!(
+                            "REST {} {cell:?} {name}: {} after 5 s, {} at rest: land by {:.0} and {:.0} %",
+                            world.names[kind],
+                            if same(landed.by[3], jumped.by[3]) <= 0.03 { "same" } else { "NOT SAME" },
+                            if same(landed.rest, jumped.rest) <= 0.03 { "same" } else { "NOT SAME" },
+                            100.0 * (landed.by[3][0] / jumped.by[3][0] - 1.0),
+                            100.0 * (landed.rest[0] / jumped.rest[0] - 1.0),
+                        );
+                        for (how, s) in [("landed", landed), ("jumped", jumped)] {
+                            println!("    {how}: at 1, 2, 3, 5, 8 s {:.2?}, rest {:.2?}, still after {:.1?} s, {} up {} down, turned {:.2}", s.by, s.rest, s.still, s.ways[0], s.ways[1], s.turned);
+                        }
                         let there = |p: WorldPos| -> Result<_, String> {
                             let mut f = Try::new(&world, &sizes, [rows, aspect], mb_s, tries)?;
                             let calm = f.settle(p, dir(0.8, pitch), 60.0, true).is_some();
                             let s = f.brain.stats;
                             Ok(format!("{:.2}/{:.2}{}", s.quality * s.even, s.models * s.even, if calm { "" } else { " restless" }))
                         };
-                        println!("REST {} {cell:?} {name}: landed {:.2}/{:.2}/{:.2} after {calm:?} s, jumped there {}", world.names[kind], landed.quality * landed.even, landed.models * landed.even, landed.even, there(p)?);
                         if let Some((n, at, bands, held, near, uses)) = low_at {
                             println!("LOW {} {cell:?} {name}: at {:.1} s over {:?} at {:.0?}, at rest there {}. Bands {bands:.1?}. Held {held:?}, near {near:?}, uses {uses:.0?}", world.names[kind], f64::from(n) * FRAME, at.cell, at.m, there(at)?);
                         }
