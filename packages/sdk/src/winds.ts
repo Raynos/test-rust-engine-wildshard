@@ -64,6 +64,11 @@ export class Winds {
     this.above('lost ground', name, { radius: o.radius, height: o.high });
     this.add('lost', name, [...triple(o.at), o.radius, o.high]);
   }
+  /** Ground that is hard to get away from: whoever falls there is back after 4 seconds, whoever gets there by a jump, by gliding or with the wind stays. */
+  hard(name: string, o: LostOptions): void {
+    this.above('hard ground', name, { radius: o.radius, height: o.high });
+    this.add('hard', name, [...triple(o.at), o.radius, o.high]);
+  }
   /** A fall ends at this height, and whoever fell is back where they came from. Without it that is 5 m below the lowest solid thing. */
   deep(y: number): void { this.add('deep', 'here', [y]); }
   /** Rock that a wind carries people through: the picture is black while they are in it. */

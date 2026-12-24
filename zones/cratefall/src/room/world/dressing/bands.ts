@@ -746,9 +746,13 @@ function fill(c: Ctx, b: number) {
     if (!q || ridgeAt(q.x, q.z) > 0.4 || q.x < B.x0 + 3) continue;
     // (on ground kept for the works: built all the same, so the dice fall as they did, and thrown away)
     const off = c.onKept(q.x, q.z, Math.min((v.hx ? Math.max(v.hx, v.hz!) : v.r) * 0.7, 3.2)), nl = c.info.lamps.length, nm = masts.length;
+    const open = !off && c.onOpening(q.x, q.z, Math.min((v.hx ? Math.max(v.hx, v.hz!) : v.r) * 0.7, 3.2));     // (the travel version's stairs come up here)
     if (off) c.mute++;
+    if (open) c.opening++;
     v.f(c, q.x, q.z, q.yaw, r, b); n++;
-    if (off) { c.mute--; c.info.lamps.length = nl; masts.length = nm; }
+    if (open) c.opening--;
+    if (off) c.mute--;
+    if (off || open) { c.info.lamps.length = nl; masts.length = nm; }
   }
   // loose litter so there is always something in the middle distance
   const want = b === 1 ? 26 : 20;
@@ -784,7 +788,7 @@ function camps(c: Ctx) {
         else if (i % 2) c.put(x, z, yaw, (g) => { palletStack(g, r, r.int(4, 9)); g.push().translate(1.5, 0, 0.1); palletStack(g, r, r.int(2, 6)); g.pop(); g.push().translate(0.6, 0, 0.8); palletLean(g, r); g.pop(); });
         else c.put(x, z, yaw + Math.PI / 2, (g) => container(g, 6, r.pick(CONT)));
       } else if (cp.kind === 'drone') {
-        if (first) { const h = r.range(11, 15); c.put(x, z, yaw, (g) => antennaMast(g, r, h)); c.info.lamps.push({ x, y: c.h(x, z) + h + 0.2, z, color: PAL.red }); if (b === 3) masts.push([x, c.h(x, z) + h - 0.8, z]); }
+        if (first) { const h = r.range(11, 15); c.put(x, z, yaw, (g) => antennaMast(g, r, h)); if (!c.onOpening(x, z, 1)) c.info.lamps.push({ x, y: c.h(x, z) + h + 0.2, z, color: PAL.red }); if (b === 3 && !c.onOpening(x, z, 1)) masts.push([x, c.h(x, z) + h - 0.8, z]); }
         else if (i % 2) c.put(x, z, yaw, (g) => { tripod(g); g.push().translate(1.6, 0, 0.4); rangePole(g, 2.6); g.pop(); g.push().translate(-1.4, 0, -0.3); crate(g, 0.9, {}); g.pop(); });
         else c.put(x, z, yaw, (g) => { g.box(1.8, 0.3, 1.8, { at: [0, 0.15, 0], color: PAL.slateDark, layer: T.PLATE, uvScale: 0.6, col: 'none' }); g.torus(0.6, 0.05, 4, 12, { at: [0, 0.32, 0], rot: [Math.PI / 2, 0, 0], color: PAL.cyan, emit: 1.6, col: 'none' }); g.box(0.9, 0.04, 0.14, { at: [0, 0.32, 0], color: PAL.cyan, emit: 1.2, col: 'none' }); g.box(0.14, 0.04, 0.9, { at: [0, 0.32, 0], color: PAL.cyan, emit: 1.2, col: 'none' }); });
       } else if (cp.kind === 'welder') {

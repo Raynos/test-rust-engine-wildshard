@@ -17,6 +17,8 @@ export function winds(to: Winds, { flows, zone, world, solids }: ReturnType<type
   const at = (p: Vector3): [number, number, number] => [p.x, p.y - ROAD, p.z];
   for (const r of flows.rivers) if (r.active)
     to.stream(r.id, { along: r.pts.map(at), radius: r.radius, speed: r.speed, lets: r.exitSpeed, fades: r.exitFade, rank: (r.draft ? 1 : 0) - (r.secondaryMouth ? .5 : 0) });
+  // The run up to Galespine goes through the rock of its edge for most of a second.
+  if (flows.rivers.some((r) => r.active && r.id === 'spine_run')) to.dark('spine_run', { at: [188, 151.5, -194.2], top: 172, radius: 5 });
   for (const u of flows.updrafts) if (u.active) {
     const way = zone.ways.ways.find((w) => w.kind === 'updraft' && Math.hypot(w.from.pos.x - u.x, w.from.pos.z - u.z) < 1), on = world.islands.find((i) => i.def.id === way?.to.place);
     // Where the way there ends is in the middle of the air. The landing is on the island: a quarter in from its edge, and out of the column.
@@ -29,8 +31,53 @@ export function winds(to: Winds, { flows, zone, world, solids }: ReturnType<type
     to.blast(way?.id ?? `vent-${v.pos.toArray().map(Math.round).join('-')}`, { from: at(v.pos), to: at(v.to), high: v.h, seconds: v.dur, ...(v.bend ? { round: at(v.bend) } : {}) });
   }
   // From these one gets to a road, or goes round for ever between the islands high up.
-  const home = new Set<string>([...world.islands.filter((i) => i.def.tier === 'road' && /gate$|^way_/.test(i.def.id)).map((i) => i.def.id), 'anchorhold', 'heights_dock']);
+  const roads = [...world.islands.filter((i) => i.def.tier === 'road' && /gate$|^way_/.test(i.def.id)).map((i) => i.def.id), 'anchorhold', 'heights_dock'];
   const chains = stones(world.layout), ways = [...zone.ways.ways.filter((w) => WORKS.has(w.kind) && w.open()).map((w) => ({ a: w.from.place, b: w.to.place, oneWay: !!w.oneWay })), ...chains];
+  // Whoever falls to an island that only the stones lead away from is put back as well: they are hard jumps.
+  const home = leadHome(roads, ways), easy = leadHome(roads, ways.slice(0, ways.length - chains.length));
+  const leads = new Set(chains.filter((c) => home.has(c.a) && home.has(c.b)).map((c) => `${c.a} ${c.b}`));
+  const isWay = (r: { joins?: [string, string] }): boolean => { const [a, b] = r.joins ?? []; return leads.has(`${a} ${b}`) || leads.has(`${b} ${a}`); };
+  const all = [...world.islands.map((i) => i.def), ...world.layout.rocks], good = [...world.islands.map((i) => i.def).filter((d) => home.has(d.id)), ...world.layout.rocks.filter(isWay)];
+  // Ground without a way on, but never where it would reach over ground where people may stay. A fall there is undone. Whoever
+  // glides to an island or a stone may stay, for they can glide on, but nobody stays on an island's flank.
+  const off = (kind: 'lost' | 'hard', name: string, d: Round, low: number, high: number, radius: number): void => {
+    around({ low, high, radius }, d, (kind === 'lost' ? all : good).filter((g) => g !== d)).forEach((p, i) =>
+      to[kind](i ? `${name}-${i}` : name, { at: [d.x, (p.low + p.high) / 2 - ROAD, d.z], radius: p.radius, high: (p.high - p.low) / 2 }));
+  };
+  const ends = zone.ways.ways.flatMap((w) => [w.from.pos, w.to.pos]);
+  for (const { def: d } of world.islands) {
+    if (!home.has(d.id)) { const high = Math.max(14, d.r); off('hard', d.id, d, d.y - high, d.y + high, d.r * 1.45); continue; }
+    if (!easy.has(d.id)) to.hard(d.id, { at: [d.x, d.y - ROAD, d.z], radius: d.r * 1.45, high: Math.max(14, d.r) });
+    const deep = d.r + 10, used = ends.some((p) => p.y < d.y - FLANK && p.y > d.y - FLANK - 2 * deep && Math.hypot(p.x - d.x, p.z - d.z) < d.r * 1.2);
+    if (!used) off('lost', `below-${d.id}`, d, d.y - FLANK - 2 * deep, d.y - FLANK, d.r * 1.2);
+  }
+  world.layout.rocks.forEach((r, i) => {
+    const high = r.r * 2 + 3, radius = r.r * 1.4 + 1;
+    if (!isWay(r)) off('hard', `stone-${i}`, r, r.y - high, r.y + high, radius);
+    else if (!r.joins!.every((j) => easy.has(j))) to.hard(`stone-${i}`, { at: [r.x, r.y - ROAD, r.z], radius, high });
+  });
+  to.deep(solids.cloudY + DEEP - ROAD);
+}
+
+interface Round { x: number; y: number; z: number; r: number }
+interface Part { low: number; high: number; radius: number }
+/** Metres from the middle of good ground down and up in which people stand on it. */
+const UNDER = 5, OVER = 15;
+/** A drum round `at` in parts, so that it keeps off all the good ground: beside that it is narrower, or has a gap. */
+function around(all: Part, at: Round, good: Round[]): Part[] {
+  let parts = [all];
+  for (const g of good) {
+    const free = Math.hypot(g.x - at.x, g.z - at.z) - g.r * 1.15 - 1, low = g.y - UNDER, high = g.y + OVER;
+    parts = parts.flatMap((p) => p.radius <= free || p.high <= low || p.low >= high ? [p] : [
+      { ...p, low: Math.max(p.low, high) }, { low: Math.max(p.low, low), high: Math.min(p.high, high), radius: free }, { ...p, high: Math.min(p.high, low) },
+    ].filter((q) => q.high - q.low > 1 && q.radius > 3));
+  }
+  return parts;
+}
+
+/** Every island from which these ways lead to one of `to`. */
+function leadHome(to: string[], ways: { a: string | null | undefined; b: string | null | undefined; oneWay: boolean }[]): Set<string> {
+  const home = new Set(to);
   for (let grown = true; grown;) {
     grown = false;
     for (const { a, b, oneWay } of ways) {
@@ -39,18 +86,7 @@ export function winds(to: Winds, { flows, zone, world, solids }: ReturnType<type
       if (!oneWay && home.has(a) && !home.has(b)) { home.add(b); grown = true; }
     }
   }
-  const ends = zone.ways.ways.flatMap((w) => [w.from.pos, w.to.pos]);
-  for (const { def: d } of world.islands) {
-    if (!home.has(d.id)) { to.lost(d.id, { at: [d.x, d.y - ROAD, d.z], radius: d.r * 1.45, high: Math.max(14, d.r) }); continue; }
-    const deep = d.r + 10, used = ends.some((p) => p.y < d.y - FLANK && p.y > d.y - FLANK - 2 * deep && Math.hypot(p.x - d.x, p.z - d.z) < d.r * 1.2);
-    if (!used) to.lost(`below-${d.id}`, { at: [d.x, d.y - ROAD - FLANK - deep, d.z], radius: d.r * 1.2, high: deep });
-  }
-  const leads = new Set(chains.filter((c) => home.has(c.a) && home.has(c.b)).map((c) => `${c.a} ${c.b}`));
-  world.layout.rocks.forEach((r, i) => {
-    const [a, b] = r.joins ?? []; if (leads.has(`${a} ${b}`) || leads.has(`${b} ${a}`)) return;
-    to.lost(`stone-${i}`, { at: [r.x, r.y - ROAD, r.z], radius: r.r * 1.4 + 1, high: r.r * 2 + 3 });
-  });
-  to.deep(solids.cloudY + DEEP - ROAD);
+  return home;
 }
 
 function inward(from: { x: number; z: number }, on: { x: number; z: number }, by: number): { x: number; z: number } {

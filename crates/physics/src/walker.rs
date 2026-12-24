@@ -4,6 +4,7 @@
 //! goes the same way and as smoothly at any number of pictures a second.
 
 use crate::body::Body;
+use crate::glide::Glide;
 use crate::pool::{Here, Near, Touch};
 use crate::wind::{Blown, Goes};
 use glam::Vec3;
@@ -73,6 +74,10 @@ pub struct Wish {
     pub run: bool,
     /// Pressed since the last call.
     pub jump: bool,
+    /// The key of the jump is down. Pressed in the air and held, it opens a glide.
+    pub holds: bool,
+    /// Where the eyes look, for a glide.
+    pub look: Vec3,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -128,6 +133,7 @@ pub struct Walker {
     /// There was no ground at all when `Touch` had changed so many times.
     no_ground: Option<u32>,
     blown: Blown,
+    glide: Glide,
     pub counts: Counts,
 }
 
@@ -226,6 +232,7 @@ impl Walker {
             back: None,
             no_ground: None,
             blown: Blown::default(),
+            glide: Glide::default(),
             counts: Counts::default(),
         }
     }
@@ -261,6 +268,14 @@ impl Walker {
     /// The air carries it.
     pub fn is_carried(&self) -> bool {
         self.blown.is_carried()
+    }
+    /// It is in the air by a second jump.
+    pub fn jumped_again(&self) -> bool {
+        self.ground.is_none() && self.jumps > 1
+    }
+    /// It sinks slowly, and flies ahead.
+    pub fn glides(&self) -> bool {
+        self.glide.is_open()
     }
 
     /// Counts its places from another point, `by` away from the old one.
@@ -367,6 +382,7 @@ impl Walker {
     }
 
     fn jump(&mut self) {
+        self.glide.press(self.ground.is_some());
         if self.ground.is_some() || self.jumps < JUMPS {
             // Walking off an edge uses up the first jump.
             self.jumps = if self.ground.is_some() {
@@ -429,7 +445,9 @@ impl Walker {
         } else {
             0.0
         };
-        self.velocity = Vec3::Y * falls;
+        // Whoever glides far would come to a stop at each wait.
+        let level = if self.glide.is_open() { 1.0 } else { 0.0 };
+        self.velocity = (self.velocity * level).with_y(falls);
     }
 
     fn stride(&mut self, touch: Here, near: &[Near], wish: Wish) {
@@ -455,6 +473,7 @@ impl Walker {
         let mut blown = self.velocity;
         if (self.blown).blow(&touch.air, near, self.feet, &mut blown, wish.way, goes) {
             self.ground = None;
+            self.glide.fold();
             // It may jump once more when the air lets go.
             (self.jumps, self.wedged, self.leans) = (1, 0.0, 0.0);
             if (self.blown).is_through(touch, near, &body(), middle(self.feet)) {
@@ -492,6 +511,8 @@ impl Walker {
                     (self.pit, self.nowhere) = (Some(self.feet), None);
                 }
             }
+        } else if let Some(v) = self.glide.glide(self.velocity, &wish) {
+            self.motion(touch, near, v, None);
         } else {
             let v = level + (want - level) * (1.0 - (-STEP / AIR).exp());
             let fall = (self.velocity.y - GRAVITY * STEP).max(-FALL);
@@ -515,13 +536,14 @@ impl Walker {
             }
         }
         if self.ground.is_some() {
+            self.glide = Glide::default();
             self.jumps = 0;
             self.wedged = 0.0;
-            if self.blown.is_astray(&touch.air, near, self.feet) && self.firm.is_some() {
+            if self.blown.is_astray(&touch.air, near, self.feet, self.firm) && self.firm.is_some() {
                 self.rescue(touch, near);
                 return;
             }
-            if self.settled && !touch.air.is_lost(near, self.feet) {
+            if self.settled && !self.blown.is_no_home(&touch.air, near, self.feet) {
                 self.firm = Some(self.feet);
                 // Away from there, it is no longer the same fall.
                 self.back = self.back.filter(|b| b.0.distance(self.feet) < AGAIN);

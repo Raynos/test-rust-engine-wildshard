@@ -659,11 +659,11 @@
     // What `web/touch.js` puts on the picture, by the names it has there.
     const keys = touch && document.querySelector('script[src*="touch.js"]') ? [
       [["Left half"], "move: put a thumb down and push"], [["Right half"], "look around"], [["UP", "DOWN"], "higher, lower: hold it"], [["+", "−"], "faster, slower"],
-      [["NOCLIP"], "on or off: fly through everything, or not"], [["WALK"], "walk, or fly again"], [["BOARD"], "onto the hoverboard, or off it"], [["MAP"], "the world, and where to go"], [["UP"], "on foot and on the board: jump"], [["MENU"], "this menu"],
+      [["NOCLIP"], "on or off: fly through everything, or not"], [["WALK"], "walk, or fly again"], [["BOARD"], "onto the hoverboard, or off it"], [["MAP"], "the world, and where to go"], [["UP"], "on foot and on the board: jump; on foot, hold it in the air to glide"], [["MENU"], "this menu"],
     ] : [
       [["Mouse"], "look; click the picture first"], [["W", "A", "S", "D"], "fly"], [["Q", "E"], "down, up"],
       [["Wheel"], "how fast"], [["N"], "noclip on or off: fly through everything, or not"], [["F"], "walk, or fly again"], [["B"], "onto the hoverboard, or off it"],
-      [["Shift"], "run, on foot"], [["Space"], "jump, on foot and on the board"], [["M"], "the map: click a place to go there"], ...(tour() ? [[["P"], "let the camera fly by itself"]] : []), [["Esc"], "this menu"],
+      [["Shift"], "run, on foot"], [["Space"], "jump, on foot and on the board; on foot, hold it in the air to glide"], [["M"], "the map: click a place to go there"], ...(tour() ? [[["P"], "let the camera fly by itself"]] : []), [["Esc"], "this menu"],
     ];
     const list = make("dl", "keys");
     for (const [names, what] of keys) list.append(make("dt", "", ...names.map((k) => make("kbd", "", k))), make("dd", "", what));

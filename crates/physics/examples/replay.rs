@@ -85,6 +85,7 @@ pub fn walk(i: usize) -> *const Frame {
                 way,
                 run: i % 190 > 80,
                 jump: i % 139 == 70,
+                ..Default::default()
             },
             1. / 60.,
         );

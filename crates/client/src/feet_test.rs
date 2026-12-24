@@ -112,6 +112,16 @@ impl Game {
         self.feet.set(way, self.at, Vec3::ZERO);
     }
 
+    fn answer(&mut self, ticket: u32, there: bool) {
+        let bytes: &[u8] = match ask_of(ticket) {
+            Ask::Tables { .. } => cast_slice(&self.tables),
+            Ask::Page { page, .. } => cast_slice(&self.pages[page as usize]),
+        };
+        let len = there.then_some(bytes.len());
+        self.feet
+            .arrived(ticket, len, |to| to.copy_from_slice(bytes));
+    }
+
     /// One frame as the drawing worker has it. The camera wants to go at `velocity`.
     fn frame(&mut self, velocity: Vec3, jump: bool) {
         self.now += self.dt;
@@ -125,13 +135,7 @@ impl Game {
             .partition(|a| a.0 <= now);
         self.under_way = stay;
         for (_, ticket, there) in come {
-            let bytes: &[u8] = match ask_of(ticket) {
-                Ask::Tables { .. } => cast_slice(&self.tables),
-                Ask::Page { page, .. } => cast_slice(&self.pages[page as usize]),
-            };
-            let len = there.then_some(bytes.len());
-            self.feet
-                .arrived(ticket, len, |to| to.copy_from_slice(bytes));
+            self.answer(ticket, there);
         }
         let mut new = vec![];
         let mut send = |a: Ask| new.push(a);
@@ -150,6 +154,7 @@ impl Game {
                 way: velocity.clamp_length_max(1.0),
                 run: false,
                 jump,
+                ..Default::default()
             };
             self.at = self.feet.walk(self.at, wish, 0.0, None, self.dt);
         } else {
@@ -390,4 +395,44 @@ fn a_fall_that_waited_for_the_ground_goes_on_as_fast_as_it_was() {
         fell += g.dt;
     }
     assert!(fell < 0.4, "{fell} s for the last {low} m");
+}
+
+#[test]
+fn who_flies_low_falls_at_once_and_who_flies_high_fetches_nothing() {
+    let late: Answers = |_, _| (0.3, true);
+    let fly = |g: &mut Game, height: f32, speed: Vec3| {
+        for _ in 0..600 {
+            g.now += g.dt;
+            let now = g.now;
+            let (come, stay): (Vec<_>, Vec<_>) = std::mem::take(&mut g.under_way)
+                .into_iter()
+                .partition(|a| a.0 <= now);
+            g.under_way = stay;
+            for (_, ticket, _) in come {
+                g.answer(ticket, true);
+            }
+            let mut new = vec![];
+            g.feet
+                .look_below(&HOME, g.at, speed, height, &mut |a| new.push(a));
+            for a in new {
+                g.asked.push(a);
+                g.under_way.push((now + 0.3, ticket(a), true));
+            }
+            g.most = g.most.max(g.under_way.len());
+        }
+    };
+    let mut g = Game::new(&zone(), Vec3::Y * 21.7, late);
+    fly(&mut g, 400.0, Vec3::ZERO);
+    fly(&mut g, 20.0, Vec3::X * 100.0);
+    assert!(g.asked.is_empty() && g.feet.stats().pages == 0);
+    fly(&mut g, 20.0, Vec3::X * 20.0);
+    // No more than two at a time.
+    assert!(g.most <= 2 && g.feet.stats().pages > 0, "{}", g.most);
+    g.press(Way::Walking);
+    let mut fell = 0.0;
+    while !g.feet.stands() && fell < 9.0 {
+        g.frame(Vec3::ZERO, false);
+        fell += g.dt;
+    }
+    assert!(fell < 1.4 && g.feet.counts()[0] == 0, "{fell}");
 }

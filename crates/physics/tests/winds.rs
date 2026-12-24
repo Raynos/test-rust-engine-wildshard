@@ -170,6 +170,36 @@ fn whoever_flew_to_ground_without_a_way_on_stays() {
 }
 
 #[test]
+fn ground_that_is_hard_to_leave_undoes_falls_and_nothing_else() {
+    let t = zone("winds 1\nhard below 30 -50 0 16 8\nhard here 0 0 0 16 8\n");
+    let home = Vec3::new(8., 0., 8.);
+    let lands = |high: f32, velocity: f32, home: Option<Vec3>| {
+        let mut w = Walker::new(Vec3::new(30., -50. + EYES + high, 0.), Vec3::Y * velocity).with_home(home);
+        go(&t, &mut w, Wish::default(), 3.0);
+        assert!(w.stands_on().is_some() && w.feet().y < -49.0, "{w:?}");
+        // Hopping about there changes nothing.
+        w.go(&t, &HERE, Wish { jump: true, ..Default::default() }, DT);
+        go(&t, &mut w, Wish::default(), 5.0);
+        w
+    };
+    let fell = lands(30.0, 0.0, Some(home));
+    assert!(fell.feet().distance(home) < 0.5 && fell.counts.rescued == 1, "{fell:?}");
+    // A jump from a little higher up, and somebody who came from nowhere.
+    for stays in [lands(12.0, 0.0, Some(home)), lands(30.0, 0.0, None)] {
+        assert!(stays.feet().y < -49.0 && stays.counts.rescued == 0, "{stays:?}");
+        assert!(stays.home().expect("ground").y < -49.0, "{stays:?}");
+    }
+    // Down from a rock on the same ground.
+    let same = lands(30.0, 0.0, Some(Vec3::new(35., -50., 0.)));
+    assert!(same.feet().y < -49.0 && same.counts.rescued == 0, "{same:?}");
+    let mut r = Rider::new(Vec3::new(30., -20., 0.), Vec3::ZERO, 0.0).with_home(Some(home));
+    for _ in 0..480 {
+        r.go(&t, &HERE, Wish::default(), None, DT);
+    }
+    assert!(r.feet().distance(home) < 1.0 && r.counts.rescued == 1, "{r:?}");
+}
+
+#[test]
 fn a_wall_in_a_stream_stops_nobody() {
     let mut all = islands();
     all.extend(block(Vec3::new(34., 0., -20.), Vec3::new(35., 40., 20.)));

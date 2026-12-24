@@ -279,39 +279,107 @@ fn rook_never_jumps_from_one_frame_to_the_next() {
     }
 }
 
-/// The least speed at which either foot goes over the ground, at each moment: 0 if one of them stands.
-#[test]
-fn rooks_feet_stand_while_they_are_down() {
-    let Some(hero) = rook() else {
-        return;
-    };
-    let feet = [Joint::FootLeft, Joint::FootRight].map(|j| hero.joint(j).unwrap());
-    for speed in [1.5, 2.0, 3.0, 4.2, 5.0, 6.6, 8.0, 10.0] {
-        let mut p = Player::new(&hero, 0.0);
-        for _ in 0..240 {
-            p.go(&hero, ahead(speed), DT);
-        }
-        let place = |p: &Player| feet.map(|f| p.pose().places(&hero)[f].translation);
-        let (mut slides, mut down, mut before) = (0.0, 0, place(&p));
-        for _ in 0..960 {
-            p.go(&hero, ahead(speed), DT);
-            let now = place(&p);
-            for (a, b) in before.iter().zip(&now) {
-                // Low, and not on its way up or down.
-                if b.y < 0.125 && (a.y - b.y).abs() < 0.004 {
-                    slides += (b.z - a.z) / DT + speed;
-                    down += 1;
-                }
+/// A corner's place at rest, and its bones with their weights.
+type Corner = (Vec3, [(usize, f32); 4]);
+
+/// What each foot stands on: the corners of the shoe that are lowest at rest, with their bones and weights.
+fn soles(hero: &Hero, file: &[u8]) -> [Vec<Corner>; 2] {
+    [Joint::FootLeft, Joint::FootRight].map(|joint| {
+        let foot = hero.joint(joint).unwrap();
+        let is_foot = |mut b: usize| loop {
+            if b == foot {
+                return true;
             }
-            before = now;
+            match hero.bones[b].parent {
+                Some(up) => b = up as usize,
+                None => return false,
+            }
+        };
+        let mut all: Vec<_> = (file[hero.corners.clone()].chunks(hero::VERTEX))
+            .map(|c| {
+                let part = |i: usize| u16::from_le_bytes([c[i * 2], c[i * 2 + 1]]) as f32 / 65535.0;
+                let at = hero.low + Vec3::from_array(std::array::from_fn(part)) * hero.size;
+                (
+                    at,
+                    std::array::from_fn(|i| (c[16 + i] as usize, c[20 + i] as f32 / 255.0)),
+                )
+            })
+            .filter(|(_, on): &Corner| on.iter().all(|&(b, w)| w == 0.0 || is_foot(b)))
+            .collect();
+        let low = all.iter().fold(f32::MAX, |low, c| low.min(c.0.y));
+        all.retain(|c| c.0.y < low + 0.02);
+        all
+    })
+}
+
+/// While a shoe is on the ground, what touches it goes back as fast as the ground does. The ankle doesn't say
+/// that: a foot rolls over its toes.
+#[test]
+fn feet_stand_while_they_are_down() {
+    let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/../../out/heroes");
+    let mut files: Vec<_> = (std::fs::read_dir(folder).into_iter().flatten())
+        .map(|f| f.unwrap().path())
+        .filter(|p| p.extension().is_some_and(|e| e == "wshero"))
+        .collect();
+    files.sort();
+    let mut wrong = String::new();
+    for path in files {
+        let file = std::fs::read(&path).unwrap();
+        let hero = Hero::read(&file).unwrap();
+        if hero.joint(Joint::FootLeft).is_none() {
+            continue;
         }
-        let mean = slides / down.max(1) as f32;
-        println!("{speed} m/s: feet down in {down} of 1920, they slide at {mean:.2} m/s");
-        assert!(
-            down > 100 && mean.abs() < speed * 0.12,
-            "at {speed} m/s they slide at {mean}"
-        );
+        let soles = soles(&hero, &file);
+        for speed in [1.5, 2.0, 3.0, 4.2, 5.0, 6.6, 8.0, 10.0] {
+            let mut p = Player::new(&hero, 0.0);
+            for _ in 0..240 {
+                p.go(&hero, ahead(speed), DT);
+            }
+            let place = |p: &Player| {
+                let mut m = NOTHING;
+                p.matrices(&hero, &mut m);
+                let row = |b: usize, r: usize, at: Vec3| at.extend(1.0).dot(m[b][r].into());
+                soles.each_ref().map(|sole| {
+                    let of = |&(at, on): &Corner| {
+                        Vec3::from_array(std::array::from_fn(|r| {
+                            on.iter().map(|&(b, w)| row(b, r, at) * w).sum()
+                        }))
+                    };
+                    sole.iter().map(of).collect::<Vec<_>>()
+                })
+            };
+            let (mut slides, mut before) = (Vec::new(), place(&p));
+            for _ in 0..480 {
+                p.go(&hero, ahead(speed), DT);
+                let now = place(&p);
+                // One foot stands while the other passes it, just above the ground.
+                let slide = (before.iter().zip(&now)).filter_map(|(a, b)| {
+                    let low = b.iter().fold(f32::MAX, |low, c| low.min(c.y));
+                    let on = a.iter().zip(b).filter(|(_, b)| b.y < low + 0.004);
+                    let (sum, n) = on.fold((0.0, 0), |(s, n), (a, b)| {
+                        (s + (b.z - a.z) / DT + speed, n + 1)
+                    });
+                    (low < 0.02).then(|| (sum / n as f32).abs())
+                });
+                if let Some(least) = slide.min_by(f32::total_cmp) {
+                    slides.push(least);
+                }
+                before = now;
+            }
+            // Half of the time it is at least this still. When it comes down and leaves it may be faster.
+            slides.sort_by(f32::total_cmp);
+            let down = slides.len();
+            let half = slides.get(down / 2).copied().unwrap_or(f32::MAX);
+            println!(
+                "{} at {speed} m/s: a sole down in {down} of 480, it slides at {half:.2} m/s",
+                hero.name
+            );
+            if down < 100 || half > speed * 0.12 {
+                wrong += &format!("{} at {speed} m/s: {down}, {half:.2}\n", hero.name);
+            }
+        }
     }
+    assert!(wrong.is_empty(), "they slide:\n{wrong}");
 }
 
 fn riding(yaw: f32, bank: f32, speed: f32, on_ground: bool) -> Motion {
@@ -326,6 +394,7 @@ fn riding(yaw: f32, bank: f32, speed: f32, on_ground: bool) -> Motion {
         velocity: Vec3::new(yaw.sin(), 0.0, yaw.cos()) * speed * 40.0,
         on_ground,
         ride: Some(ride),
+        ..Default::default()
     }
 }
 
@@ -466,4 +535,82 @@ fn film() {
         }
     }
     std::fs::write(to, film).unwrap();
+}
+
+/// A second jump, a glide out of it, and the ground.
+fn glides(i: usize) -> Motion {
+    let t = i as f32 * DT;
+    let (up, glides) = match t {
+        _ if t < 0.25 => (7.6 - 22.0 * t, false),
+        _ if t < 0.6 => (7.6 - 22.0 * (t - 0.25), false),
+        _ => (-2.0, true),
+    };
+    Motion {
+        velocity: Vec3::new(0.0, up, 10.0),
+        on_ground: t > 2.0,
+        again: (0.25..2.0).contains(&t),
+        glides: glides && t <= 2.0,
+        ..Default::default()
+    }
+}
+
+#[test]
+fn who_has_no_glide_falls_and_jumps_the_same_way_twice() {
+    let hero = post();
+    let (mut p, mut plain) = (Player::new(&hero, 0.0), Player::new(&hero, 0.0));
+    for i in 0..360 {
+        let m = glides(i);
+        p.go(&hero, m, DT);
+        plain.go(
+            &hero,
+            Motion {
+                again: false,
+                glides: false,
+                ..m
+            },
+            DT,
+        );
+        assert!(turned(&hero, p.pose(), plain.pose()) < 2e-3);
+    }
+}
+
+/// The castaway isn't in the repository either. `wshard hero castaway` makes them.
+#[test]
+fn the_castaway_turns_over_and_spreads_out() {
+    let at = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../out/heroes/castaway.wshero"
+    );
+    let Ok(file) = std::fs::read(at) else {
+        println!("no castaway here, so they aren't tried");
+        return;
+    };
+    let hero = Hero::read(&file).unwrap();
+    let clip = |name: &str, at: f32| Pose::at(&hero, hero.clip(name).unwrap(), at);
+    let mut p = Player::new(&hero, 0.0);
+    let (mut before, mut most) = (*p.pose(), 0.0f32);
+    for i in 0..360 {
+        p.go(&hero, glides(i), DT);
+        // The first picture comes from the resting body.
+        if i > 0 {
+            most = most.max(turned(&hero, &before, p.pose()));
+        }
+        before = *p.pose();
+        let hips = hero.joint(Joint::Hips).unwrap();
+        let up = p.pose().places(&hero)[hips].transform_vector3(Vec3::Y).y;
+        let t = i as f32 * DT;
+        if (0.42..0.44).contains(&t) {
+            assert!(up < 0.0, "head down in the middle of the second jump: {up}");
+        }
+        if (1.0..2.0).contains(&t) {
+            let near = (0..60).map(|s| turned(&hero, p.pose(), &clip("glide", s as f32)));
+            let near = near.fold(f32::MAX, f32::min);
+            assert!(near < 0.1, "it glides at {t}: {near}");
+        }
+    }
+    println!(
+        "the most that a bone turns in a frame: {:.1} degrees",
+        most.to_degrees()
+    );
+    assert!(most < 0.8);
 }

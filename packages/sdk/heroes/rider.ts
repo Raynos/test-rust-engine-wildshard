@@ -13,6 +13,7 @@ import type { Hero, HeroBone, HeroClip, HeroPaint, HeroRecipe, Joint, Shot, Watc
 import { fromAfar } from '../src/hero-far.ts';
 import { beyond, clipOf, joinSurfaces, lighter, loop, offBy, readWebp, Recorder, surfaceOf, tallOf, tidy, usedPaints, writeWebp } from '../src/hero-kit.ts';
 import type { Pixels } from '../src/png.ts';
+import { bounce, jointOf, reach, Sole, step, type Gait } from './lamplighter-walk.ts';
 import { BOARD_IMPORTS, boardBones, boardSurface, offPads, places, ride, type BoardRoom, type Riding } from './rook-board.ts';
 
 interface Figure {
@@ -63,15 +64,21 @@ const BLOOD = [0.62, 0.95, 1] as const;
 const TRIANGLES = [28_000, 8_000], BOARD_TRIANGLES = [6_000, 1_500];
 /** For a crowd, from some 15 m and from some 60 m on, as `hero-far.ts` makes them, and how many paints each gets. */
 const FAR = { body: [1_600, 320], board: [300, 80], paints: [14, 4] } as const;
-/** Metres a second: he runs at 5.9 and sprints at 7.8. */
-const STRIDES = [['walk', 2], ['jog', 4], ['run', 5.9], ['sprint', 7.8]] as const;
+/** He runs at 5.9 metres a second and sprints at 7.8. The strides are as long as the game's, but there his legs swing by
+ *  a sine, and his feet glide. Here they come down and stay where they are. */
+const GAITS: readonly Gait[] = [
+  { name: 'walk', speed: 2, stride: 1.45, down: 0.56, lift: 0.08, sink: 0.036, bob: 0.012, apart: 0.09, heel: 0.2, toes: 0.65, kick: 0.6, ahead: -0.08 },
+  { name: 'jog', speed: 4, stride: 2.425, down: 0.32, lift: 0.15, sink: 0.055, bob: -0.02, apart: 0.085, heel: 0.12, toes: 0.8, kick: 0.95, ahead: -0.1 },
+  { name: 'run', speed: 5.9, stride: 3.4, down: 0.23, lift: 0.23, sink: 0.06, bob: -0.025, apart: 0.075, heel: 0.08, toes: 0.95, kick: 1.25, ahead: -0.11 },
+  { name: 'sprint', speed: 7.8, stride: 3.4, down: 0.215, lift: 0.29, sink: 0.066, bob: -0.028, apart: 0.07, heel: 0.06, toes: 1, kick: 1.4, ahead: -0.12 },
+];
 const SAMPLES = 32, ROUNDS = 4, OVER = 24;
 /** Of the game's player.ts: how fast a jump begins, and what pulls him down. */
 const UP = 7.2, PULL = 22, DOWN = 12;
 /** Where his trousers are in the cloth's map (left, top, right, bottom), and by how many metres they get thinner under the skirts. */
 const TROUSERS = [0.172, 0, 0.418, 0.304] as const, THINNER = 0.02;
-/** The game's skirts go so far along with the thighs. */
-const SKIRT = 0.6;
+/** The game's skirts go so far along with the thighs, and here a little further with one that comes up in front, but not so far that his seat shows behind. */
+const SKIRT = 0.6, SKIRT_AHEAD = 0.67;
 
 const recipe: HeroRecipe<Room> = {
   name: 'Rider',
@@ -171,21 +178,37 @@ export { Figure } from './src/actors/figure';`,
     add({ name: 'idle', drive: 'time', seconds: idle.seconds, speed: 0, from: 0 }, loop(shots, before));
 
     let fastest!: { shots: Shot[]; seconds: number };
-    for (const [name, speed] of STRIDES) {
+    const skirts = [['skirtL', 'thighL'], ['skirtR', 'thighR']].map(([a, b]) => [bone(a!), bone(b!)] as const);
+    const hips = bone('hips'), ankle = jointOf(rest, 'foot left'), high = places(rest, rest)[ankle]!.at;
+    const shoe = body.from.flatMap((_, i) => (body.surface.bones[i * 4] === ankle && body.surface.weights[i * 4]! > 0.99 ? [new Vector3().fromArray(body.surface.position, i * 3).sub(high)] : [])), sole = new Sole(shoe, high.y);
+    const walks = (gait: Gait, shot: Shot, u: number): Shot => {
+      shot[hips]!.move.y = rest[hips]!.move.y + bounce(gait, u);
+      for (const [side, v] of [['left', u], ['right', u + 0.5]] as const) {
+        const off = reach(rest, shot, side, step(gait, sole, side, v));
+        if (v - Math.floor(v) <= gait.down && off > 0.002) throw new Error(`At a ${gait.name} the ${side} foot stands ${(off * 1000).toFixed(0)} mm off its place`);
+      }
+      // A thigh that points ahead has turned by less than nothing about X.
+      for (const [skirt, thigh] of skirts) { const { turn } = shot[thigh]!; shot[skirt]!.turn.copy(new Quaternion().slerp(turn, SKIRT + (SKIRT_AHEAD - SKIRT) * Math.max(0, Math.min(1, -turn.x / 0.2)))); }
+      return shot;
+    };
+    for (const gait of GAITS) {
+      const { name, speed } = gait;
       wait(3, speed);
       const was = anim.phase;
       wait(1, speed);
       const seconds = 1 / (anim.phase - was), steps = Math.ceil((seconds / SAMPLES) * 240), dt = seconds / SAMPLES / steps, next = (): void => { for (let k = 0; k < steps; k++) go(dt, speed); };
-      // A stride begins when the left foot comes down, so the phase of all gaits is the same.
-      const [down, lifts] = steps4(him, (part) => go(part * seconds, speed));
+      if (Math.abs(seconds * speed - gait.stride) > 0.01) throw new Error(`The game's stride at a ${name} is ${(seconds * speed).toFixed(3)} m`);
+      // A stride begins when the left foot comes down. In the middle of its time on the ground it is under him, as the
+      // game has it a quarter of a stride after it was furthest ahead: so the arms and the skirts go with these legs.
+      const down = furthest(him, (part) => go(part * seconds, speed)) + 0.25 - gait.down / 2;
       anim.phase = Math.ceil(anim.phase) + down - OVER / SAMPLES;
       wait(0, speed);
       const before: Shot[] = [], shots: Shot[] = [];
-      for (let i = -OVER - SAMPLES; i < SAMPLES * ROUNDS; i++) { if (i >= -OVER) (i < 0 ? before : shots).push(take()); next(); if (i === -OVER - 1) anim.phase = Math.ceil(anim.phase) + down - OVER / SAMPLES; }
+      for (let i = -OVER - SAMPLES; i < SAMPLES * ROUNDS; i++) { if (i >= -OVER) (i < 0 ? before : shots).push(walks(gait, take(), i / SAMPLES)); next(); if (i === -OVER - 1) anim.phase = Math.ceil(anim.phase) + down - OVER / SAMPLES; }
       const off = offBy(mesh, root, game, rest, take());
       if (off > 0.001) throw new Error(`At a ${name} the recorded body is ${(off * 1000).toFixed(1)} mm away from the game's`);
       const even = loop(calm(shots), before, hangs);
-      add({ name, drive: 'stride', seconds: seconds * ROUNDS, speed, from: 0, strides: ROUNDS, stride: speed * seconds, feet: [0, 0.5, lifts, (lifts + 0.5) % 1] }, even);
+      add({ name, drive: 'stride', seconds: seconds * ROUNDS, speed, from: 0, strides: ROUNDS, stride: speed * seconds, feet: [0, 0.5, gait.down, 0.5 + gait.down] }, even);
       if (name === 'sprint') fastest = { shots: even, seconds: seconds * ROUNDS };
     }
 
@@ -224,7 +247,7 @@ export { Figure } from './src/actors/figure';`,
     add({ name: 'land', drive: 'time', seconds: long, speed: 0, added: true }, beyond(lands, lands.map((_, k) => drift(k))));
 
     // On the board. The skirts go along with the thighs, and the braid streams as it does at a sprint.
-    const head = bone('head'), braid = bone('braid1'), skirts = [['skirtL', 'thighL'], ['skirtR', 'thighR']].map(([a, b]) => [bone(a!), bone(b!)] as const);
+    const head = bone('head'), braid = bone('braid1');
     const rideAs = (how: Riding, k = 0): Shot => {
       const shot = ride(rides, rest, how, fastest.shots[k]!), off = offPads(rides, rest, shot), wind = places(rest, fastest.shots[k]!);
       if (off > 0.002) throw new Error(`On the board a foot is ${(off * 1000).toFixed(0)} mm off its pad`);
@@ -268,19 +291,13 @@ function paste(picture: Pixels, kind: Kind, maps: string, [left, top, w, h]: rea
   for (const i of spots) if (picture.data[i + 3]! < 60) for (let k = 0; k < 3; k++) picture.data[i + k] = Math.round(sum[k]! / sum[3]!);
 }
 
-/** When the left foot comes down, as a part of the game's own stride, and for how much of one it then stays there. */
-function steps4(him: Figure, go: (part: number) => void): [number, number] {
-  const FINE = 256, foot = him.bones.find((b) => b.name === 'footL')!, at = new Vector3(), high: number[] = [], ahead: number[] = [];
+/** When the left foot is furthest ahead, as a part of the game's own stride. */
+function furthest(him: Figure, go: (part: number) => void): number {
+  const FINE = 256, foot = him.bones.find((b) => b.name === 'footL')!, ahead: number[] = [];
   him.anim.phase = Math.ceil(him.anim.phase);
   for (let i = -FINE; i < FINE; i++) {
-    if (i >= 0) { at.setFromMatrixPosition(foot.matrixWorld); high.push(at.y - him.root.position.y); ahead.push(at.z - him.root.position.z); }
+    if (i >= 0) ahead.push(new Vector3().setFromMatrixPosition(foot.matrixWorld).z - him.root.position.z);
     go(1 / FINE);
   }
-  // From where the foot is furthest ahead it goes back under him: it is down while it does so and is low.
-  const low = Math.min(...high) + 0.03, from = ahead.indexOf(Math.max(...ahead));
-  let down = 0;
-  while (high[(from + down) % FINE]! > low) down++;
-  let stays = 1;
-  while (stays < FINE && high[(from + down + stays) % FINE]! <= low) stays++;
-  return [((from + down) % FINE) / FINE, stays / FINE];
+  return ahead.indexOf(Math.max(...ahead)) / FINE;
 }

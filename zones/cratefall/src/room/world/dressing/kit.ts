@@ -1,3 +1,4 @@
+import { onStairs } from '../../../ways.ts';
 import { Rng, TAU, clamp } from '../../core/util.ts';
 import { CAMPS, ELITES } from '../../data/enemies.ts';
 import type { Game } from '../../../cuts/types.ts';
@@ -67,9 +68,15 @@ export class Ctx {
     }
     return false;
   }
+  /**
+   * Where the travel version's stairs come up (src/ways.ts). What stands there goes too, whole things at a time, but for good, and what later passes
+   * look at (where plants keep away, where props stand, hiding places) stays as it was: so nothing else in the yard moves.
+   */
+  opening = 0;
+  onOpening(x: number, z: number, pad = 0): boolean { return this.opening > 0 || onStairs(x, z, pad); }
   /** The set pieces are about to be built on the kept ground: stop throwing things away. */
   release() { this.kept.length = 0; this.scrap = null; }
-  private bin(): Geo { const g = (this.scrap ??= new Geo()); g.pos.length = g.nor.length = g.col.length = g.uv.length = g.lay.length = g.emi.length = g.swy.length = g.idx.length = g.colliders.length = 0; return g; }
+  private bin(): Geo { const g = (this.scrap ??= new Geo()); g.prims = []; g.pos.length = g.nor.length = g.col.length = g.uv.length = g.lay.length = g.emi.length = g.swy.length = g.idx.length = g.colliders.length = 0; return g; }
   h(x: number, z: number) { return this.game.terrain.h(x, z); }
   /** Height range of the ground under a footprint. */
   span(x: number, z: number, hx: number, hz: number, yaw = 0): [number, number] {
@@ -166,6 +173,7 @@ export class Ctx {
   /** Run f with the right chunk builder, origin on the ground at (x, z). */
   put(x: number, z: number, yaw: number, f: (g: Geo) => void, dy = 0, leaf = false) {
     if (this.mute || (this.kept.length && this.onKept(x, z, 1))) { const b = this.bin(); b.at(x, this.h(x, z) + dy, z, yaw, () => f(b)); this.gone.push([x, z]); return; }
+    if (this.onOpening(x, z, 1)) { if (!leaf) { FLORA_KEEPOUT.push([x, z, 2.4]); this.placed.push([x, z]); } const b = this.bin(); b.at(x, this.h(x, z) + dy, z, yaw, () => f(b)); return; }
     const ch = this.game.chunks, g = leaf ? ch.leaf(x, z) : ch.solid(x, z);
     const v0 = g.idx.length;
     if (!leaf) { FLORA_KEEPOUT.push([x, z, 2.4]); this.placed.push([x, z]); }
@@ -175,6 +183,7 @@ export class Ctx {
   /** Like put, but origin at an explicit height. */
   putY(x: number, y: number, z: number, yaw: number, f: (g: Geo) => void, leaf = false, clearance = 2.4) {
     if (this.mute || (this.kept.length && this.onKept(x, z, 1))) { const b = this.bin(); b.at(x, y, z, yaw, () => f(b)); this.gone.push([x, z]); return; }
+    if (this.onOpening(x, z, 1)) { if (!leaf && clearance > 0) FLORA_KEEPOUT.push([x, z, clearance]); const b = this.bin(); b.at(x, y, z, yaw, () => f(b)); return; }
     const ch = this.game.chunks, g = leaf ? ch.leaf(x, z) : ch.solid(x, z);
     const v0 = g.idx.length;
     if (!leaf && clearance > 0) FLORA_KEEPOUT.push([x, z, clearance]);

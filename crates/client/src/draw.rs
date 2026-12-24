@@ -203,6 +203,7 @@ struct App {
     /// Whether it flies through things, and whether it is on foot.
     noclip: bool,
     walking: bool,
+    phone: bool,
     /// Presses of N, F and Space so far.
     presses: [i32; 4],
     /// On foot, on the hoverboard. And radians a second in which the camera comes round behind it.
@@ -470,11 +471,11 @@ impl App {
             self.autopilot = self.world.is_none();
             self.go_free();
         } else if (Input {
-            keys: input.keys & !keys::RUN,
+            keys: input.keys & !(keys::RUN | keys::JUMP),
             ..input
         }) != Input::default()
         {
-            // Shift alone moves nothing.
+            // Shift and Space alone move nothing.
             self.autopilot = false;
         }
         if self.autopilot {
@@ -486,6 +487,7 @@ impl App {
             let height = self.height_above(at);
             if self.feet.idle() || self.world.is_none() {
                 self.camera.step(input, dt, height);
+                self.look_below(height);
             } else {
                 self.among_solids(input, raf, dt, height);
             }
@@ -546,8 +548,8 @@ impl App {
         }
     }
 
-    fn among_solids(&mut self, input: Input, raf: f64, dt: f32, height: f32) {
-        let began = now_ms();
+    /// The shapes that have come.
+    fn take_solids(&mut self) {
         let (Some(w), feet) = (&self.world, &mut self.feet) else {
             return;
         };
@@ -559,6 +561,27 @@ impl App {
                 }
             });
         });
+    }
+
+    /// Fetches what is under who flies low, once the picture is complete. Not on phones, which have no
+    /// memory to spare.
+    fn look_below(&mut self, height: f32) {
+        self.take_solids();
+        let (Some(w), feet) = (&self.world, &mut self.feet) else {
+            return;
+        };
+        if !self.phone && self.settled_at.is_some() && w.unsettled() == 0 {
+            let (at, velocity) = (self.camera.at, self.camera.velocity());
+            feet.look_below(w.places(), at, velocity, height, &mut |a| w.ask_solid(a));
+        }
+    }
+
+    fn among_solids(&mut self, input: Input, raf: f64, dt: f32, height: f32) {
+        let began = now_ms();
+        self.take_solids();
+        let (Some(w), feet) = (&self.world, &mut self.feet) else {
+            return;
+        };
         let (at, calm) = (self.camera.at, w.unsettled() == 0);
         if !feet.idle()
             && let Some(e) = self.winds.step(&self.params, || w.names(), feet)
@@ -578,7 +601,13 @@ impl App {
             let way = Quat::from_rotation_y(self.camera.yaw) * input.way().with_y(0.0);
             let way = way.clamp_length_max(1.0);
             let run = input.keys & keys::RUN != 0;
-            let wish = Wish { way, run, jump };
+            let wish = Wish {
+                way,
+                run,
+                jump,
+                holds: input.keys & keys::JUMP != 0,
+                look: self.camera.rotation() * Vec3::NEG_Z,
+            };
             let ahead = self.camera.yaw + std::f32::consts::PI;
             let water = self.renderer.as_ref().and_then(|r| self.hero.water(r));
             self.camera.at = feet.walk(at, wish, ahead, water, dt);
@@ -1556,6 +1585,7 @@ async fn run(
         autopilot_asks: 0,
         noclip: params.noclip,
         walking: params.walk,
+        phone,
         presses: PRESSES.map(|k| shared.load(k)),
         boards: false,
         swings: 0.0,

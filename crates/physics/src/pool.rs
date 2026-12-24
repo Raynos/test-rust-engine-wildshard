@@ -16,8 +16,10 @@ use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 /// be different.
 pub const ZONES: usize = 9;
 pub const TABLES: usize = MAX_TABLES / 4;
-/// Together with the tables, 31 MiB, leaving space for query scratch.
+/// Together with the tables, 31 MiB at most, leaving space for query scratch.
 const SLOTS: usize = (31 * 1024 * 1024 / 4 - ZONES * TABLES) / SLOT;
+/// Slots whose memory is taken together: 512 KiB.
+const BLOCK: usize = 32;
 /// Metres round the camera in which pages are wanted, and seconds ahead of it.
 const ROUND: f32 = 200.0;
 const AHEAD: f32 = 2.0;
@@ -139,8 +141,9 @@ impl Deref for Here<'_> {
 /// The solid pages in their slots.
 pub struct Pages {
     indices: [crate::index::Index; ZONES],
-    /// The tables of `ZONES` zones, then the slots.
-    words: Box<[u32]>,
+    /// The tables of each zone, and the slots in blocks. Their memory is taken once something comes, and kept.
+    heads: [Box<[u32]>; ZONES],
+    blocks: Vec<Box<[u32]>>,
     tables: [Table; ZONES],
     /// For each table and page its slot, or what else is known of it.
     slot_of: Box<[u16]>,
@@ -148,7 +151,9 @@ pub struct Pages {
     given_up: Box<[bool]>,
     slots: Box<[Slot]>,
     used: usize,
-    /// Goes up with each `plan`.
+    /// No more slots than this are begun.
+    most: usize,
+    /// Goes up with each `plan` and `plan_tables`.
     clock: u32,
     short: u32,
     missed: AtomicU32,
@@ -166,6 +171,11 @@ fn below(at: Vec3, wide: f32, down: f32) -> Line {
         way: Vec3::Y * -down,
         wide: Vec3::splat(wide),
     }
+}
+
+/// Zones further off can't matter: their pages are asked for later.
+fn is_near(at: Vec3, n: &Near) -> bool {
+    (at - n.at).with_y(0.0).abs().max_element() <= format::GROUND_CELL * 0.6
 }
 
 /// Pages a body may meet on its next steps.
@@ -195,7 +205,8 @@ impl Pages {
         };
         Self {
             indices: std::array::from_fn(|_| Default::default()),
-            words: vec![0; ZONES * TABLES + SLOTS * SLOT].into_boxed_slice(),
+            heads: Default::default(),
+            blocks: Vec::new(),
             tables: [free; ZONES],
             slot_of: vec![NONE; ZONES * MAX_PAGES].into_boxed_slice(),
             given_up: vec![false; ZONES * MAX_PAGES].into_boxed_slice(),
@@ -209,6 +220,7 @@ impl Pages {
             ]
             .into_boxed_slice(),
             used: 0,
+            most: SLOTS,
             clock: 0,
             short: 0,
             missed: AtomicU32::new(0),
@@ -229,9 +241,11 @@ impl Pages {
         self.air.is_dark(near, at)
     }
 
+    /// The memory it has taken so far.
     pub fn bytes(&self) -> usize {
         ZONES * 32 * 1024
-            + self.words.len() * 4
+            + self.heads.iter().map(|b| size_of_val(&**b)).sum::<usize>()
+            + self.blocks.iter().map(|b| size_of_val(&**b)).sum::<usize>()
             + self.slot_of.len() * 2
             + self.given_up.len()
             + size_of_val(&*self.slots)
@@ -285,14 +299,13 @@ impl Pages {
         if t.state != State::Here {
             return None;
         }
-        let first = table * TABLES;
-        Solid::trusted(cast_slice(&self.words[first..first + t.len])).ok()
+        Solid::trusted(cast_slice(&self.heads[table][..t.len])).ok()
     }
 
     fn view(&self, table: usize, page: u32) -> Option<SolidView<'_>> {
         let slot = self.slot_of[table * MAX_PAGES + page as usize];
-        let first = ZONES * TABLES + slot as usize * SLOT;
-        (slot < BROKEN).then(|| SolidView::new(&self.words[first..first + SLOT]))
+        let (block, first) = (slot as usize / BLOCK, slot as usize % BLOCK * SLOT);
+        (slot < BROKEN).then(|| SolidView::new(&self.blocks[block][first..first + SLOT]))
     }
 
     /// What to fetch next, most urgent first; returns how many. Looks at one zone a call, so
@@ -346,8 +359,7 @@ impl Pages {
         let most = out.len().min(best.len());
         let best = &mut best[..most];
         let len = self.tables[table].len;
-        let (tables, _) = self.words.split_at(ZONES * TABLES);
-        let bytes = cast_slice(&tables[table * TABLES..table * TABLES + len]);
+        let bytes = cast_slice(&self.heads[table][..len]);
         let Ok(solid) = Solid::trusted(bytes) else {
             return 0;
         };
@@ -399,6 +411,37 @@ impl Pages {
         count
     }
 
+    /// The tables that `ready` misses there. They count as asked for too.
+    pub fn plan_tables(&mut self, near: &[Near], at: Vec3, out: &mut [Ask]) -> usize {
+        self.clock = self.clock.wrapping_add(1);
+        let mut count = 0;
+        for n in near.iter().filter(|n| is_near(at, n)) {
+            if count == out.len() {
+                break;
+            }
+            let t = match self.find(n.zone) {
+                Some(t) if self.tables[t].state != State::Wanted => {
+                    self.tables[t].used = self.clock;
+                    continue;
+                }
+                Some(t) => t,
+                None => match self.make_room(near) {
+                    Some(t) => t,
+                    None => break,
+                },
+            };
+            self.tables[t] = Table {
+                zone: n.zone,
+                state: State::Asked,
+                used: self.clock,
+                ..self.tables[t]
+            };
+            out[count] = Ask::Tables { zone: n.zone };
+            count += 1;
+        }
+        count
+    }
+
     /// The pages that `ready` misses with the same numbers. Ask for these before what `plan`
     /// names. They count as asked for too.
     pub fn plan_here(
@@ -419,12 +462,17 @@ impl Pages {
     fn plan_line(&mut self, near: &[Near], line: &Line, out: &mut [Ask]) -> usize {
         let mut found = [0; 16];
         let most = out.len().min(found.len());
-        let mut count = 0;
+        let (mut count, mut here) = (0, [0u16; 128]);
+        let mut there = 0;
         self.each(near, line, 1.0, &mut |i, t, page| {
             let Some(s) = self.solid(t) else { return };
             let needs = s.needs(&s.pages[page as usize]);
             for p in std::iter::once(page).chain(needs.iter().copied()) {
                 let k = t * MAX_PAGES + p as usize;
+                if self.slot_of[k] < BROKEN && there < here.len() {
+                    here[there] = self.slot_of[k];
+                    there += 1;
+                }
                 if count < most && self.slot_of[k] == NONE && !found[..count].contains(&k) {
                     let zone = near[i].zone;
                     (found[count], out[count]) = (k, Ask::Page { zone, page: p });
@@ -432,6 +480,9 @@ impl Pages {
                 }
             }
         });
+        for &s in &here[..there] {
+            self.slots[s as usize].used = self.clock;
+        }
         for &k in &found[..count] {
             self.slot_of[k] = ASKED;
         }
@@ -490,13 +541,14 @@ impl Pages {
             return;
         }
         let len = len / 4;
-        fill(cast_slice_mut(
-            &mut self.words[t * TABLES..t * TABLES + len],
-        ));
+        if self.heads[t].is_empty() {
+            self.heads[t] = vec![0; TABLES].into_boxed_slice();
+        }
+        fill(cast_slice_mut(&mut self.heads[t][..len]));
         self.tables[t].len = len;
         self.tables[t].state = State::Here;
         let (mut min, mut max) = (Vec3::INFINITY, Vec3::NEG_INFINITY);
-        match Solid::trusted(cast_slice(&self.words[t * TABLES..t * TABLES + len])).ok() {
+        match Solid::trusted(cast_slice(&self.heads[t][..len])).ok() {
             Some(s) => {
                 self.indices[t].build(s.pages);
                 for p in s.pages.iter().filter(|p| p.kind != SHAPES) {
@@ -544,8 +596,12 @@ impl Pages {
             self.short += 1;
             return;
         };
-        let first = ZONES * TABLES + s * SLOT;
-        fill(&mut self.words[first..first + SLOT]);
+        let (block, first) = (s / BLOCK, s % BLOCK * SLOT);
+        while self.blocks.len() <= block {
+            let new = vec![0; BLOCK * SLOT].into_boxed_slice();
+            self.blocks.push(new);
+        }
+        fill(&mut self.blocks[block][first..first + SLOT]);
         self.slots[s] = Slot {
             table: t as u8,
             page: page as u16,
@@ -571,18 +627,31 @@ impl Pages {
         }
     }
 
+    /// From now on it begins no more than `pages` slots, and puts new pages in the place of old ones.
+    pub fn at_most(&mut self, pages: usize) {
+        self.most = pages.min(SLOTS);
+    }
+    /// Whether one more page would find a slot.
+    pub fn has_room(&self) -> bool {
+        self.used < self.most || self.oldest().is_some()
+    }
+    /// The slot that wasn't used for longest, if that is long enough.
+    fn oldest(&self) -> Option<usize> {
+        let s = (0..self.used).min_by_key(|&s| self.slots[s].used)?;
+        let old = &self.slots[s];
+        // Each zone is looked at every few calls, so what was used just now stays.
+        let long = self.clock.wrapping_sub(old.used) >= 2 * ZONES as u32;
+        (old.page == NONE || long).then_some(s)
+    }
+
     fn free_slot(&mut self) -> Option<usize> {
-        if self.used < SLOTS {
+        if self.used < self.most {
             self.used += 1;
             return Some(self.used - 1);
         }
-        // Each zone is looked at every few calls, so what was used just now stays.
-        let s = (0..SLOTS).min_by_key(|&s| self.slots[s].used)?;
+        let s = self.oldest()?;
         let old = self.slots[s];
         if old.page != NONE {
-            if self.clock.wrapping_sub(old.used) < 2 * ZONES as u32 {
-                return None;
-            }
             self.slot_of[old.table as usize * MAX_PAGES + old.page as usize] = NONE;
         }
         Some(s)
@@ -723,8 +792,7 @@ impl Pages {
 
     fn here(&self, near: &[Near], line: &Line, or_given_up: bool) -> bool {
         let mut here = near.iter().all(|n| {
-            // Zones further off can't matter: their pages are asked for later.
-            (line.from - n.at).with_y(0.0).abs().max_element() > format::GROUND_CELL * 0.6
+            !is_near(line.from, n)
                 || self.has_shapes(n.zone).is_some()
                 || or_given_up && self.find(n.zone).is_some_and(|t| self.tables[t].given_up)
         });

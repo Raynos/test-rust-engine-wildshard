@@ -9,6 +9,7 @@ mod crowd;
 #[cfg(not(target_arch = "wasm32"))]
 pub use crowd::{Crowd, One};
 mod dispatch;
+mod glide;
 mod index;
 mod rider;
 mod scene;

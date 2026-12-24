@@ -168,11 +168,12 @@ function plazaPaving(c: Ctx) {
   const g = c.chunks.solid(cx, cz + 1);
   const y = 0.05;
   ring(c, g, cx, cz, 0, 5.4, y, 0x8f8576, T.COBBLE, 0.4);
-  ring(c, g, cx, cz, 5.4, 7.3, y, 0xdbcfb9, T.PAVER, 0.5);
+  // Three of these rings lie 6 mm under the flags of highland.ts, which the room keeps in front with a depth offset. The travel version has only the flags.
+  if (!travel.on) ring(c, g, cx, cz, 5.4, 7.3, y, 0xdbcfb9, T.PAVER, 0.5);
   ring(c, g, cx, cz, 7.3, 7.75, y + 0.008, BRASS, T.BRASS, 0.5);
-  ring(c, g, cx, cz, 7.75, 12.0, y, 0xb3a58e, T.PAVER, 0.5);
+  if (!travel.on) ring(c, g, cx, cz, 7.75, 12.0, y, 0xb3a58e, T.PAVER, 0.5);
   ring(c, g, cx, cz, 12.0, 12.45, y + 0.008, 0x4f5761, T.BRICK, 0.8);
-  ring(c, g, cx, cz, 12.45, R - 0.7, y, 0xcdc1ab, T.PAVER, 0.5);
+  if (!travel.on) ring(c, g, cx, cz, 12.45, R - 0.7, y, 0xcdc1ab, T.PAVER, 0.5);
   ring(c, g, cx, cz, R - 0.7, R, y + 0.012, 0xe5dccb, T.BRICK, 0.9);
   // the plaza is a clock face: twelve brass hour studs and four inlaid channels to the gates
   for (let i = 0; i < 12; i++) {
@@ -317,7 +318,7 @@ function bastion(c: Ctx, x: number, z: number) {
   const g = c.chunks.solid(x, z), lg = c.chunks.leaf(x, z), R = 4.7;
   g.push().translate(x, 0, z); lg.push().translate(x, 0, z);
   g.cylUp(R + 0.5, R + 0.9, 3.0, 18, { at: [0, -1.5, 0], color: STONE_D, layer: T.BRICK, uvScale: 0.4, col: 'none', grad: 0.75 });
-  g.cylUp(R, R + 0.25, WALK + 1.5, 18, { at: [0, -1.5, 0], color: STONE, layer: T.BRICK, uvScale: 0.4, col: 'none' });
+  g.cylUp(R, R + 0.25, WALK + (travel.on ? 1.3 : 1.5), 18, { at: [0, -1.5, 0], color: STONE, layer: T.BRICK, uvScale: 0.4, col: 'none' });
   g.colCyl(R, WALK + 1.5, { at: [0, (WALK - 1.5) / 2, 0] });
   g.cyl(R + 0.3, R + 0.3, 0.3, 18, { at: [0, WALK - 0.15, 0], color: STONE_L, layer: T.PAVER, uvScale: 0.5, col: 'none' });
   g.cyl(R + 0.06, R + 0.06, 0.34, 18, { at: [0, WALK - 0.9, 0], color: PAL.orangeDeep, layer: T.PLASTER, uvScale: 0.4, col: 'none' });
@@ -438,6 +439,17 @@ function walls(c: Ctx) {
 // The Blast Wall and the East Gate
 // =============================================================================================
 const BW_GAP: [number, number] = [-26.0, -23.7]; // west parapet opening for the service stair
+/** A fin of the great wall: `slab`, but with whole ends. The room's `face` fills four corners at most and an end has seven, so the room leaves
+ * most of it open, and whoever comes from the side gets in. All corners can be seen from corner `foot`, so the ends are fans from there. */
+function fin(g: Geo, profile: P3[], foot: number, deep: number) {
+  const n=profile.length,near=new Raw(g).mat(0xada18b,T.BRICK),rest=new Raw(g).mat(0xa99c85,T.BRICK);
+  const behind=(p:P3):P3=>[p[0],p[1],p[2]+deep],at=(k:number)=>profile[(foot+k)%n];
+  for(let k=1;k+1<n;k++) {
+    face(near,[at(0),at(k),at(k+1)],.42);
+    face(rest,[behind(at(k+1)),behind(at(k)),behind(at(0))],.5,.75);
+  }
+  for(let i=0;i<n;i++) { const p=profile[i],q=profile[(i+1)%n]; face(rest,[behind(p),behind(q),q,p],.5,1); }
+}
 function blastWall(c: Ctx) {
   const cx = (BLAST_WALL.x0 + BLAST_WALL.x1) / 2, H = BLAST_WALL.h, SEG = 12.5, CONC = 0xb5aa94;
   const gap = 11 * either(1, GREAT.scale), end = GREAT.z - 5.4 * GREAT.scale;
@@ -473,7 +485,7 @@ function blastWall(c: Ctx) {
         [side*(foot-.18),3.7,-L/2-.84],[side*(foot-.75),4.15,-L/2-.84],
         [side*(foot-.89),7.25,-L/2-.84],[side*3.09,8.36,-L/2-.84],[side*2.95,8.36,-L/2-.84]];
       if(side>0)profile.reverse();
-      slab(g,profile,[0,0,1.68],{color:0xada18b,layer:T.BRICK,uvScale:.42},{color:0xa99c85,layer:T.BRICK});
+      fin(g,profile,side>0?profile.length-1:0,1.68);
       g.colBox(foot-3,6.2,1.66,{at:[side*(3+foot)/2,2.66,-L/2]});
       if(i%3===0) {
         // The last courses project to throw rain clear of the masonry.

@@ -95,6 +95,7 @@ fn main() {
                     way,
                     run,
                     jump: false,
+                    ..Default::default()
                 },
                 DT,
             );
