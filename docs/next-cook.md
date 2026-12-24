@@ -97,7 +97,7 @@ Who: **zones** (sources and picture blocks), **cook** (cook and file form), **gr
 | 20d | The mill wheel doesn't turn | Mossgate | zones | none, stays out |
 | 21 | Border without holes, lighter | Brasscap | zones | 809a796 to f7fd40b |
 | 22 | Off the course lift at the top | Cratefall | zones | 791ea465 |
-| 23 | Trees no longer pure black | Glowfen | zones | 091917f8 |
+| 23 | Trees no longer pure black | Glowfen | zones | 091917f8, ba832d6d |
 | 24 | Pale things as dull as the room's | Brasscap | zones | 220d1fa7 |
 | 25 | Each lamp's own colour | Brasscap | zones | 418e525d |
 | 26 | Soft round lights | Glowfen | zones | 74818675, 49577afb |
@@ -655,6 +655,18 @@ be seen from its neighbours, and before a bright sky the trees stood there pure 
   online, and pairs from the real page, with the glow of lamps and caps, are right from
   12, 40 and 150 m and from a neighbour. If not, 091917f8 is taken back alone.
 - **The crowns' corners stay.** The original has them.
+- **A fault of 091917f8, cured in ba832d6d.** The first cooked file lost the glow of the
+  gate lanterns from 90 m on. What glows worked out a haze of its own from the distance,
+  and the cook paints the far look as seen from 400 m, so that haze lay on it everywhere.
+  Now it has none. `hides` was red on the first pack and is green without the haze. A
+  haze that ends at 150 m was tried and dropped: `hides` found two things, and the glow
+  turned orange. Light of a lantern close up, mean of 255, one lantern cooked alone:
+
+| From | Online | First file | Now |
+| --- | --- | --- | --- |
+| gate, 90 m | 130 | 67 | 134 |
+| gate, 200 m | 68 | 32 | 84 |
+| neighbour in the west | 129 | 53 | 131 |
 
 ## 24. Brasscap: pale things that shone
 
