@@ -112,11 +112,42 @@ export function check(page: string, data: string, world: string, crates: string)
   return { wrong, files: files.size };
 }
 
+/** What is wrong with the inhabitants. The page's own program for them has to take the world file as it lies there, plain
+ *  or packed, and the ways of every zone, and somebody has to be alive after a while where the game starts, in cell 0 0. Release 38
+ *  was built, tested and filmed on plain files, and on those that go online nobody lived in the world. */
+export async function lives(page: string, data: string, world: string): Promise<string[]> {
+  const read = (path: string) => new Uint8Array(readFileSync(path)), wrong: string[] = [];
+  try {
+    const bind = new Function('self', `${readFileSync(join(page, 'village.js'), 'utf8')}\n;return wasm_bindgen;`)({});
+    await bind({ module_or_path: read(join(page, 'life_bg.wasm')) });
+    const sent = readFileSync(join(data, `${world}.wsworld`)), zones = zonesIn(sent).map((z) => z.replace(/\.wshard$/, '')), ways = read(join(data, `${world}.ways`));
+    const texts = ['winds', 'water', 'carries'].map((e) => join(data, `${world}.${e}`)).map((f) => existsSync(f) ? readFileSync(f, 'utf8') : '');
+    const village = new bind.Village(new Uint8Array(sent), 0, 1);
+    for (const zone of zones) {
+      // Bytes 224 to 240 of a zone's file are the first half of its `root_hash`. Without its movers nobody rides here.
+      const none = new Uint8Array(), root = read(join(data, `${zone}.wshard`)).subarray(224, 240);
+      if (village.open(zone, root, ...texts, none, none, ways) < 0) wrong.push(`nobody would live in ${zone}: ${village.notes().join(', ') || `${world}.ways has none for it`}`);
+    }
+    village.should_be(20);
+    // Half a minute, in steps of 50 ms. What is solid can't be had here, so they only stand and walk on their ways.
+    for (let n = 1; n <= 600; n++) {
+      village.go(n * 50, new Int32Array([0, 0]), new Float32Array([20, 3, 30, 0, 0, -1]));
+      for (let want; (want = village.wants()); ) village.bring(want[0], want[1], undefined);
+      while (village.tell());
+    }
+    if (!(village.people() > 0)) wrong.push(`nobody is alive half a minute after the start`);
+  } catch (e) {
+    wrong.push(`the inhabitants' program ends, so nobody would live in the world: ${e}`);
+  }
+  return wrong;
+}
+
 if (import.meta.main) {
   const [page, data, world] = process.argv.slice(2);
   if (!page || !data || !world) throw new Error('Usage: asked.ts <built page> <shard files> <world>');
   const { wrong, files } = check(page, data, world, join(import.meta.dirname, '../../crates'));
+  wrong.push(...await lives(page, data, world));
   for (const w of wrong) console.log(`WRONG ${w}`);
-  console.log(wrong.length ? `${wrong.length} wrong: the page asks for ${files} files` : `all right: the page asks for ${files} files, and all are there`);
+  console.log(wrong.length ? `${wrong.length} wrong: the page asks for ${files} files` : `all right: the page asks for ${files} files, all are there, and somebody lives there`);
   process.exitCode = wrong.length ? 1 : 0;
 }

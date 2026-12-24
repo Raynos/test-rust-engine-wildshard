@@ -741,6 +741,10 @@
       note(data.silent);
       send("silent-card", report());
     }
+    if (typeof data.nobody === "string") {
+      note(data.nobody);
+      send("nobody", report());
+    }
     if (gone || faulty) return;
     if (typeof data.step === "string") WORKER[data.step]?.(data.value);
     if (typeof data.card === "string") {
