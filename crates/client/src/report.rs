@@ -352,6 +352,8 @@ pub enum Now {
     /// `heard::STEPS` ever took.
     Bots,
     BotAhead,
+    /// As which figures those of them within 60 m are drawn: a bit for each `Who::number`.
+    BotFigures,
     OthersMsMost,
     OthersStep,
     OthersStep2,
@@ -835,6 +837,7 @@ pub fn results(f: &Facts) -> String {
         ("solid_ms_most", Now::SolidMsMost),
         ("bots", Now::Bots),
         ("bot_ahead", Now::BotAhead),
+        ("bot_figures", Now::BotFigures),
         ("others_ms_most", Now::OthersMsMost),
         ("view_tris", Now::ViewTris),
         ("view_tris_most", Now::ViewTrisMost),

@@ -1140,6 +1140,16 @@ impl App {
             };
             self.saw = Some(sight);
             let (company, seated) = (&mut self.company, self.hero.seated());
+            let mut figures = 0u32;
+            for o in others.iter().filter(|o| !o.empty && !is_person(o) && o.at.from(eyes).length() < 60.0) {
+                let who = match o.choice {
+                    Choice::Always(who) => Some(who),
+                    _ => hero_of(o.at.cell),
+                };
+                let who = who.filter(|w| seated.contains(&Some(*w))).unwrap_or(Who::SPIRIT);
+                figures |= 1 << who.number();
+            }
+            self.shared.put(Now::BotFigures, f64::from(figures));
             let wrong = world.and_then(|w| {
                 company.go(
                     r,

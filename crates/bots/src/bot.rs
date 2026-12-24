@@ -319,16 +319,26 @@ impl Bot {
     /// How others see it. Half of them are whoever lives where they are, as people are who say nothing. The others
     /// are from elsewhere and stay who they are, so that one meets more than one figure in each zone.
     pub fn me(&self, touch: &Touch) -> Me {
-        let choice = match self.number % 2 {
+        Me {
+            choice: self.choice(),
+            ..self.body.me(touch, self.stance())
+        }
+    }
+    /// As whom others see it, if they have that body.
+    pub fn figure(&self, world: &World) -> Who {
+        let own = |k: usize| Who::of_zone(&world.kinds[k].name);
+        match self.choice() {
+            Choice::Always(who) => who,
+            _ => world.kind(self.body.cell).and_then(own).unwrap_or(Who::SPIRIT),
+        }
+    }
+    fn choice(&self) -> Choice {
+        match self.number % 2 {
             0 => Choice::Zones,
             _ => {
                 let all = Who::all().count();
                 Who::nth(self.number / 2 % all).map_or(Choice::Zones, Choice::Always)
             }
-        };
-        Me {
-            choice,
-            ..self.body.me(touch, self.stance())
         }
     }
 
