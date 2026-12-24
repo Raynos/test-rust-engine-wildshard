@@ -13,6 +13,9 @@
 //! Every other walk never jumps. It counts falls out of the world, ending inside something, and
 //! traps. Whoever hasn't got 0.7 m away in 3 s tries 16 ways from there for 5 s each: a trap
 //! is where none leads out, first without a jump and then with jumps too.
+//!
+//! SEED=n walks from other starts, each with numbers of its own: the same try is the same walk in two versions of the
+//! walker until they differ. TRACE=n,n tells each picture of those tries and walks no others.
 
 use format::solid::SLOT;
 use glam::Vec3;
@@ -260,8 +263,10 @@ fn main() {
             }
         }
     };
-    // Other walks with another SEED.
-    let mut rng = Rng(std::env::var("SEED").map_or(5, |s| s.parse().expect("a number")));
+    // Other walks with another SEED. With one, each try has numbers of its own, so that a walk that goes differently
+    // changes none of those after it.
+    let seed: Option<u32> = std::env::var("SEED").ok().map(|s| s.parse().expect("a number"));
+    let mut rng = Rng(seed.unwrap_or(5));
     let (mut walks, mut tries, mut fell, mut sank, mut held, mut waited) = (0, 0, 0, 0, 0, 0);
     let (mut metres, mut spent, mut climbed) = (0.0f64, 0.0f64, 0.0f64);
     let (mut lost, mut freed, mut overlaps, mut deepest) = (0, 0, 0, 0.0f32);
@@ -295,6 +300,10 @@ fn main() {
     }
     while walks < count && tries < count * 50 {
         tries += 1;
+        if let Some(s) = seed {
+            rng = Rng((s * 1_000_003 + tries).wrapping_mul(2_654_435_761));
+            rng.next();
+        }
         let half = CELL * 0.5;
         let place = Vec3::new(rng.next() * CELL - half, 0.0, rng.next() * CELL - half);
         fetch(&mut touch, place, Vec3::ZERO, true);
@@ -317,12 +326,16 @@ fn main() {
         fetch(&mut touch, feet, Vec3::ZERO, true);
         let jumps = walks % 2 == 0;
         walks += 1;
+        if std::env::var("TRACE").is_ok() && !std::env::var("TRACE").is_ok_and(|t| t.split(',').any(|n| n == tries.to_string())) {
+            continue;
+        }
         let mut w = Walker::new(feet + Vec3::Y * EYES, Vec3::ZERO);
         let (mut turn, mut run, mut next, mut jump) = (0.0f32, false, 0.0f32, false);
         let (mut anchor, mut since, mut tried, mut told) = (feet, 0.0f32, 0.0f32, false);
         // Where it stood last before its first fall, counted from the zone's middle.
         let mut stood = feet;
-        for _ in 0..(15.0 / DT) as u32 {
+        let trace = std::env::var("TRACE").is_ok_and(|t| t.split(',').any(|n| n == tries.to_string()));
+        for picture in 0..(15.0 / DT) as u32 {
             fetch(&mut touch, w.feet(), w.velocity(), false);
             next -= DT;
             if next <= 0.0 {
@@ -338,6 +351,10 @@ fn main() {
             spent += ms;
             times.push(ms as f32);
             jump = false;
+            if trace {
+                let inside = touch.inside(&near, w.feet() + Vec3::Y * 0.9);
+                println!("TRACE {tries} {:.2} at {:.2} v {:.1} stands {} inside {inside} counts {:?}", picture as f32 * DT, w.feet(), w.velocity(), w.stands_on().is_some(), w.counts);
+            }
             // With its middle through a surface from the side that stops people.
             let leg = w.feet() - before;
             let thin = Body::ball(0.02);
@@ -432,9 +449,12 @@ fn main() {
         }
         waited += w.counts.held;
         freed += w.counts.freed;
+        if w.counts.hopped > 0 {
+            println!("    try {tries}: jumped by itself {} times, ends at {:.1}", w.counts.hopped, w.feet());
+        }
         if touch.inside(&near, w.feet() + Vec3::Y * 0.9) {
             sank += 1;
-            println!("    ended inside something at {}", w.feet());
+            println!("    try {tries}: ended inside something at {}", w.feet());
         }
     }
     if !closed.is_empty() {
