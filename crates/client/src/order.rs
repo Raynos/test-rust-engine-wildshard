@@ -110,6 +110,8 @@ struct File {
     used: Vec<f32>,
     /// By piece: it was here at some time on this visit, so to load it would be to load it again.
     came: Vec<bool>,
+    /// By piece: the second store has it, so the line isn't needed for it. Only without a disk.
+    stashed: Vec<bool>,
     /// By piece: how often it came lately, and when last, in seconds.
     often: Vec<(u8, f64)>,
     /// By piece: the number of the request that has it now, or had it last.
@@ -162,7 +164,9 @@ impl File {
     fn rests(&self, piece: usize, now: f64) -> bool {
         let (times, last) = self.often[piece];
         let [first, most] = REPEATS;
-        times > 1 && now < last + (first * f64::from(times - 2).exp2()).min(most)
+        !self.stashed[piece]
+            && times > 1
+            && now < last + (first * f64::from(times - 2).exp2()).min(most)
     }
 
     /// The smallest piece that a trial can ask for: of the coarse look, if that isn't whole.
@@ -202,6 +206,8 @@ pub struct Fetch {
     /// First byte, and the one after the last.
     pub bytes: Range<u64>,
     pub wanted: bool,
+    /// All of it lies in the second store.
+    pub stashed: bool,
     pub why: Why,
 }
 
@@ -275,6 +281,7 @@ impl Line {
             fits: vec![false; n],
             used: vec![-1.0; n],
             came: (0..n).map(|i| here.get(i) == Some(&true)).collect(),
+            stashed: vec![false; n],
             often: vec![(0, 0.0); n],
             asked_by: vec![0; n],
             pieces,
@@ -548,7 +555,7 @@ impl Line {
             let rests = asks && files[z].rests(i, now);
             held_back.set(held_back.get() || rests);
             let asks = asks && !rests;
-            let small = files[z].pieces[i].len as u64 <= left;
+            let small = files[z].stashed[i] || files[z].pieces[i].len as u64 <= left;
             too_much.set(too_much.get() || asks && !small);
             asks && small
         };
@@ -642,6 +649,7 @@ impl Line {
                 pieces: piece..piece + 1,
                 bytes,
                 wanted: false,
+                stashed: false,
                 why: match f.came[piece] {
                     true => Why::AheadAgain,
                     false => Why::Ahead,
@@ -658,8 +666,13 @@ impl Line {
             return None;
         }
         let (left, now) = (self.left.saturating_sub(self.on_way), self.now);
-        let most = self.request_bytes(wanted).min(left);
-        let gap = if self.room > 0 { GAP } else { GAP_IN_MEMORY };
+        let stashed = self.files[zone].stashed[piece];
+        // From the second store nothing comes along that nobody wants.
+        let (most, gap) = match (stashed, self.room > 0) {
+            (true, _) => (LEAST, 0),
+            (false, true) => (self.request_bytes(wanted).min(left), GAP),
+            (false, false) => (self.request_bytes(wanted).min(left), GAP_IN_MEMORY),
+        };
         let f = &mut self.files[zone];
         let soon = f.ahead[piece] + TOGETHER;
         let fits = |i: usize| match wanted {
@@ -675,7 +688,8 @@ impl Line {
             let again = once && f.came[i] && f.wanted[i] == f32::INFINITY;
             // One in which an answer ended goes alone, or it would hold up its neighbours.
             let alone = f.short[i] > 0 || f.short[piece] > 0;
-            f.states[i] == State::Missing && !again && !alone && !f.rests(i, now)
+            let same = f.stashed[i] == stashed;
+            f.states[i] == State::Missing && same && !again && !alone && !f.rests(i, now)
         };
         let mut i = to;
         while i < f.pieces.len() && missing(i) && end(i) - f.pieces[from].at <= most {
@@ -708,6 +722,7 @@ impl Line {
             pieces: from..to,
             bytes,
             wanted,
+            stashed,
             why: match (wanted, again) {
                 (true, false) => Why::Wanted,
                 (false, false) => Why::Ahead,
@@ -767,6 +782,13 @@ impl Line {
         std::mem::replace(&mut f.wanted[piece], f32::INFINITY) < f32::INFINITY
     }
 
+    /// A piece is in the second store now, or isn't any more.
+    pub fn stashed(&mut self, zone: usize, piece: usize, is: bool) {
+        if let Some(s) = self.files[zone].stashed.get_mut(piece) {
+            *s = is;
+        }
+    }
+
     /// There was no room for a piece any more.
     pub fn gone(&mut self, zone: usize, piece: usize) {
         let f = &mut self.files[zone];
@@ -794,6 +816,7 @@ impl Line {
             return false; // Said before, and it is on its way again or given up.
         }
         f.damaged[piece] += 1;
+        f.stashed[piece] = false;
         f.often[piece].0 = 0; // It was of no use, so it doesn't wait: `DAMAGED` counts these.
         if f.damaged[piece] >= DAMAGED {
             f.states[piece] = State::Broken;
@@ -1129,6 +1152,31 @@ mod tests {
         l.gone(0, 0);
         l.want(0, 0, 0.0);
         assert!(l.next(now).is_some() && !l.holds_back());
+    }
+
+    #[test]
+    fn what_the_second_store_has_needs_no_line_and_never_waits() {
+        let mut l = alike(4, false);
+        for i in 1..3 {
+            l.stashed(0, i, true);
+        }
+        (0..4).for_each(|i| l.want(0, i, i as f32));
+        let all: Vec<Fetch> = std::iter::from_fn(|| l.next(1.0)).collect();
+        let what: Vec<_> = all.iter().map(|f| (f.pieces.clone(), f.stashed)).collect();
+        assert_eq!(what, [(0..1, false), (1..3, true), (3..4, false)]);
+        all.iter().for_each(|f| finish(&mut l, f));
+        // However often it goes from memory, it is read again at once.
+        for _ in 0..9 {
+            l.gone(0, 1);
+            l.want(0, 1, 0.0);
+            let f = l.next(1.0).unwrap();
+            assert!(f.stashed && f.pieces == (1..2) && !l.holds_back());
+            finish(&mut l, &f);
+        }
+        // One that comes damaged is asked for over the line.
+        l.damaged(0, 2);
+        l.want(0, 2, 0.0);
+        assert!(!l.next(1.0).unwrap().stashed);
     }
 
     #[test]

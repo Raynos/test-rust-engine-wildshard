@@ -40,6 +40,7 @@ use crate::order::Cutter;
 use crate::packed::{message_of, to_message};
 use crate::pieces::{Ask, PACKS, PACKS_IN_MEMORY, Pieces, pages_of, unpacked, unpacked_words};
 use crate::plan::Wrong;
+use crate::stash::Stash;
 use crate::steps::{self, Steps, Watch, let_go, part_in, sleep, within};
 use crate::store::{self, Hash};
 use crate::tally::Tally;
@@ -991,9 +992,9 @@ impl Loader {
         let _ = self.line.post_message_with_transferable(&say, &only);
     }
 
-    /// Whether pieces go to disk on this visit. Said before the first zone opens.
-    fn keeps_on(&self, disk: bool, asked: Option<f64>) {
-        let usual = if disk { PACKS } else { PACKS_IN_MEMORY };
+    /// Whether pieces are kept on this visit, on disk or in the second store. Said before the first zone opens.
+    fn keeps_on(&self, kept: bool, asked: Option<f64>) {
+        let usual = if kept { PACKS } else { PACKS_IN_MEMORY };
         self.packs.set(asked.map_or(usual, |kb| (kb as u32) << 10));
     }
 
@@ -1566,16 +1567,17 @@ async fn keeper(files: &[KindFile], steps: &Steps) -> Keeper {
     }
 }
 
-/// The files of the world for the other workers, whether pieces are kept on disk, and which kinds to open
-/// at the start.
-fn files_out(files: &[KindFile], disk: bool, now: &[u32], has_list: bool) -> JsValue {
+/// The files of the world for the other workers, whether pieces are kept on disk, whether they are kept at all, and
+/// which kinds to open at the start.
+fn files_out(files: &[KindFile], kept: [bool; 2], now: &[u32], has_list: bool) -> JsValue {
     let names: Array = files.iter().map(|f| JsValue::from_str(&f.name)).collect();
     let hashes = files.iter().flat_map(|f| f.hash.unwrap_or_default());
     let hashes = Uint8Array::from(&hashes.collect::<Vec<u8>>()[..]);
     let hashes = ("hashes", hashes.into());
     let now = ("now", Uint32Array::from(now).into());
-    let (disk, list) = (("disk", disk.into()), ("list", has_list.into()));
-    obj(&[("names", names.into()), hashes, disk, now, list]).into()
+    let [disk, kept] = [("disk", kept[0].into()), ("kept", kept[1].into())];
+    let list = ("list", has_list.into());
+    obj(&[("names", names.into()), hashes, disk, kept, now, list]).into()
 }
 
 fn files_in(said: &JsValue) -> Vec<KindFile> {
@@ -1637,9 +1639,14 @@ async fn open(
                 all.is_some_and(|(all, h)| brief::is_about(&all, h.iter()))
             });
             if briefs.is_none() {
-                let text =
-                    "no list of the world's kinds that fits: all of them are opened at the start";
-                web_sys::console::warn_1(&text.into());
+                // Loud, because everything still works, only much slower.
+                let text = format!(
+                    "SLOW START: {} is missing, or was made by another build or for other zones. All {} zones \
+                     open at the start. Make it anew with this build's program `tables`.",
+                    url.replace(".wsworld", ".kinds"),
+                    files.len()
+                );
+                web_sys::console::error_1(&text.into());
             }
             now = match briefs {
                 Some(_) => layout.kinds_round([0, 0]),
@@ -1649,13 +1656,24 @@ async fn open(
             steps.at("opening the disk");
             let keeper = keeper(&files, &steps).await;
             let on_disk = keeper.is_on_disk();
-            loader.keeps_on(on_disk, get(data, "packs").as_f64());
+            crate::stash::sweep(scope).await;
+            let stash = match on_disk {
+                true => None,
+                false => Stash::open(scope).await,
+            };
+            if !on_disk {
+                let how = if stash.is_some() { "in the browser's cache" } else { "nowhere" };
+                web_sys::console::info_1(&format!("no disk: pieces are kept {how}").into());
+            }
+            // What is kept somewhere may come in larger pieces.
+            let kept = on_disk || stash.is_some();
+            loader.keeps_on(kept, get(data, "packs").as_f64());
             for port in &lines[1..] {
-                let said = files_out(&files, on_disk, &now, has_list);
+                let said = files_out(&files, [on_disk, kept], &now, has_list);
                 let _ = port.post_message(&said);
             }
             // Whoever takes over later opens only what it is asked about.
-            let known = files_out(&files, on_disk, &[], has_list);
+            let known = files_out(&files, [on_disk, kept], &[], has_list);
             if on_disk {
                 loader.reader.open().await;
             }
@@ -1668,7 +1686,7 @@ async fn open(
                 steps,
                 places,
                 lines,
-                keeper,
+                (keeper, stash),
                 tally,
                 (&now, known),
             ));
@@ -1678,7 +1696,8 @@ async fn open(
             steps.at("waiting for the list of zones");
             let said = JsFuture::from(files).await.map_err(|e| message(&e))?;
             let on_disk = get(&said, "disk").is_truthy();
-            loader.keeps_on(on_disk, get(data, "packs").as_f64());
+            let kept = get(&said, "kept").is_truthy();
+            loader.keeps_on(kept, get(data, "packs").as_f64());
             if on_disk {
                 steps.at("opening the disk");
                 loader.reader.open().await;

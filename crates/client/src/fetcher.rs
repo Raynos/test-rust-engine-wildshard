@@ -17,6 +17,7 @@ use web_sys::{
 use crate::kept::{FRONT, Keeper, MOST};
 use crate::openings::{FAR_MOST, Openings};
 use crate::order::{Cutter, Fetch, Line, Piece, cell_of};
+use crate::stash::Stash;
 use crate::steps::{Steps, Watch, let_go, part_in};
 use crate::tally::{Limit, Tally, Why};
 
@@ -165,6 +166,8 @@ pub struct Fetcher {
     line: RefCell<Line>,
     tally: RefCell<Tally>,
     keeper: RefCell<Keeper>,
+    /// Where pieces are kept beside that, if there is no disk.
+    stash: Option<Stash>,
     /// Blocks that are to be empty, and a bit for each worker that may still read there.
     resting: RefCell<Vec<(usize, u32)>>,
     /// By worker: it can't read the disk, though this one can.
@@ -213,7 +216,7 @@ impl Fetcher {
         steps: Steps,
         places: Vec<Vec<[f32; 3]>>,
         workers: Vec<MessagePort>,
-        keeper: Keeper,
+        (keeper, stash): (Keeper, Option<Stash>),
         tally: Tally,
         (first, files): (&[u32], JsValue),
     ) -> Rc<Fetcher> {
@@ -231,6 +234,7 @@ impl Fetcher {
             line: RefCell::new(line),
             tally: RefCell::new(tally),
             keeper: RefCell::new(keeper),
+            stash,
             resting: RefCell::default(),
             blind: RefCell::new(vec![false; workers.len()]),
             sources: RefCell::new(vec![Source::default(); kinds]),
@@ -725,7 +729,13 @@ impl Fetcher {
 
     async fn run(self: Rc<Self>, fetch: Fetch, cutter: Cutter) {
         let trial = self.line.borrow().is_trial(&fetch);
-        let result = self.fetch(&fetch, cutter).await;
+        let result = match fetch.stashed {
+            true => {
+                self.unstash(&fetch).await;
+                Ok(())
+            }
+            false => self.fetch(&fetch, cutter).await,
+        };
         let now = now_ms() / 1000.0;
         if trial && !self.line.borrow().is_trial(&fetch) {
             let url = self.sources.borrow()[fetch.zone].url.clone();
@@ -806,7 +816,7 @@ impl Fetcher {
         self.steps.tell("changed", url.into());
     }
 
-    async fn fetch(&self, fetch: &Fetch, cutter: Cutter) -> Result<(), Ended> {
+    async fn fetch(self: &Rc<Self>, fetch: &Fetch, cutter: Cutter) -> Result<(), Ended> {
         let (times, _) = self.lost.get();
         let short = ALL_SILENT_MS.get(times).copied();
         let others = short.map(|ms| (self.beats.clone(), ms));
@@ -828,7 +838,7 @@ impl Fetcher {
     }
 
     async fn fetch_with(
-        &self,
+        self: &Rc<Self>,
         watch: &Watch,
         fetch: &Fetch,
         mut cutter: Cutter,
@@ -913,22 +923,63 @@ impl Fetcher {
             // Of a file that was given up meanwhile nobody waits for anything.
             came.retain(|c| !self.line.borrow().is_broken(kind, c.0 as usize));
             if !came.is_empty() {
-                let mut line = self.line.borrow_mut();
-                let now = now_ms() / 1000.0;
-                for (piece, _, awaited) in &mut came {
-                    *awaited = line.came(kind, *piece as usize);
-                    line.used(kind, *piece as usize, now);
+                if self.stash.is_some() {
+                    spawn_local(self.clone().stash_away(kind, came.clone()));
                 }
-                let mut parcel = Parcel::default();
-                self.keep(&mut line, kind, came, &mut parcel);
-                if !parcel.pieces.is_empty() {
-                    parcel.send(&self.worker_of(kind), tells::CAME, kind);
-                }
-                self.make_room(&mut line);
+                self.arrived(kind, came);
             }
             self.measure(held.len(), first_byte);
         }
         Ok(())
+    }
+
+    /// Pieces are here, from the line or from the second store.
+    fn arrived(&self, kind: usize, mut came: Vec<Came>) {
+        let mut line = self.line.borrow_mut();
+        let now = now_ms() / 1000.0;
+        for (piece, _, awaited) in &mut came {
+            *awaited = line.came(kind, *piece as usize);
+            line.used(kind, *piece as usize, now);
+        }
+        let mut parcel = Parcel::default();
+        self.keep(&mut line, kind, came, &mut parcel);
+        if !parcel.pieces.is_empty() {
+            parcel.send(&self.worker_of(kind), tells::CAME, kind);
+        }
+        self.make_room(&mut line);
+    }
+
+    /// What came over the line goes into the second store too.
+    async fn stash_away(self: Rc<Self>, kind: usize, came: Vec<Came>) {
+        let Some(stash) = &self.stash else { return };
+        for (piece, bytes, _) in came {
+            if stash.put(kind, piece, &bytes).await {
+                self.line.borrow_mut().stashed(kind, piece as usize, true);
+            }
+        }
+    }
+
+    /// Reads pieces from the second store. What isn't there any more comes over the line next.
+    async fn unstash(&self, fetch: &Fetch) {
+        let Some(stash) = &self.stash else { return };
+        let kind = fetch.zone;
+        let pieces: Vec<u32> = fetch.pieces.clone().map(|p| p as u32).collect();
+        let read = stash.read(kind, &pieces).await;
+        let mut came = Vec::new();
+        for (piece, bytes) in pieces.into_iter().zip(read) {
+            let mut line = self.line.borrow_mut();
+            let len = line.pieces(kind)[piece as usize].len as usize;
+            match bytes.filter(|b| b.len() == len) {
+                Some(bytes) if !line.is_broken(kind, piece as usize) => {
+                    came.push((piece, bytes, false));
+                }
+                Some(_) => {}
+                None => line.stashed(kind, piece as usize, false),
+            }
+        }
+        if !came.is_empty() {
+            self.arrived(kind, came);
+        }
     }
 
     fn tell_stopped(&self, stopped: bool) {
