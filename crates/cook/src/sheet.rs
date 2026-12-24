@@ -87,6 +87,8 @@ pub struct Look {
     pub added: f32,
     /// Pieces that hang free and don't in the source.
     pub loose: u32,
+    /// How much of the outline they are.
+    pub adrift: f32,
     /// The largest stretch that is gone: how long, and how wide the source is there.
     pub gap: f32,
     pub width: f32,
@@ -110,6 +112,8 @@ pub struct Row {
     pub at: [f32; 3],
     pub size: [f32; 3],
     pub longest: f32,
+    /// Triangles at the finest step.
+    pub triangles: u32,
     /// Metres: how wide the source is where it is worst.
     pub width_m: f32,
     pub worst: Look,
@@ -270,18 +274,21 @@ fn things(z: &Zone) -> (Vec<Thing>, Whole) {
     // shape makes of them.
     let mut of: FxHashMap<u32, Vec<&Copy>> = FxHashMap::default();
     z.copies.iter().for_each(|c| of.entry(c.model).or_default().push(c));
+    let mut same = FxHashMap::<(usize, IVec3), u32>::default();
     for (m, parts) in z.models.iter().enumerate().skip(1) {
         let Some(list) = of.get(&(m as u32)) else { continue };
         let (tris, colors, see, leaves) = finest(parts);
         if tris.is_empty() {
             continue;
         }
+        let (lo, hi) = bounds(&tris);
+        let twin = *same.entry((tris.len(), ((hi - lo) * 50.0).round().as_ivec3())).or_insert(m as u32);
         let kind = if see { List::Water } else if leaves { List::Crowns } else { List::Things };
         let mut sizes: Vec<f32> = list.iter().map(|c| c.size).collect();
         sizes.sort_unstable_by(f32::total_cmp);
         let gone = list.iter().map(|c| c.gone).fold(0.0, f32::max);
         let (lo, hi) = bounds(&tris);
-        out.push(Thing { list: kind, model: m as u32, count: list.len() as u32, size: sizes[sizes.len() / 2], batch: None, gone, tris: tris.clone(), colors: colors.clone(), owner: NONE, like: m as u32, lo, hi, cut: false });
+        out.push(Thing { list: kind, model: m as u32, count: list.len() as u32, size: sizes[sizes.len() / 2], batch: None, gone, tris: tris.clone(), colors: colors.clone(), owner: NONE, like: twin, lo, hi, cut: false });
         if gone > 0.0 {
             continue;   // nothing takes over
         }
@@ -289,7 +296,7 @@ fn things(z: &Zone) -> (Vec<Thing>, Whole) {
             let c = list[k * list.len() / ALIKE.min(list.len())];
             let tris: Vec<Tri> = tris.iter().map(|t| t.map(|p| c.to.transform_point3(p))).collect();
             let (lo, hi) = bounds(&tris);
-            out.push(Thing { list: kind, model: m as u32, count: list.len() as u32, size: 1.0, batch: Some(c.batch), gone: 0.0, tris, colors: colors.clone(), owner: NONE, like: m as u32, lo, hi, cut: false });
+            out.push(Thing { list: kind, model: m as u32, count: list.len() as u32, size: 1.0, batch: Some(c.batch), gone: 0.0, tris, colors: colors.clone(), owner: NONE, like: twin, lo, hi, cut: false });
         }
     }
     // The zone's own shape, by what hangs together.
@@ -313,7 +320,7 @@ fn things(z: &Zone) -> (Vec<Thing>, Whole) {
             let own: Vec<Tri> = list.iter().map(|&t| tris[t as usize]).collect();
             let paint: Vec<Colors> = list.iter().map(|&t| colors[t as usize]).collect();
             let (lo, hi) = bounds(&own);
-            let long = (hi - lo).max_element();
+            let (long, lo_all) = ((hi - lo).max_element(), lo);
             let kind = if see { List::Water } else if long > LAND { List::Land } else if leaves { List::Crowns } else { List::Things };
             whole.extend(&own);
             owner.resize(whole.len(), owners);
@@ -335,6 +342,8 @@ fn things(z: &Zone) -> (Vec<Thing>, Whole) {
                 if (b - a).max_element() > 40 {
                     continue;   // one triangle of over 300 m: sea or sky
                 }
+                // Land is cut into columns: it may move up and down by an error, and has to stay in its cell.
+                let (a, b) = if kind == List::Land { (a.with_y(0), b.with_y(0)) } else { (a, b) };
                 for x in a.x..=b.x { for y in a.y..=b.y { for w in a.z..=b.z { cells.entry(IVec3::new(x, y, w)).or_default().push(i as u32); } } }
             }
             let mut cells: Vec<_> = cells.into_iter().collect();
@@ -342,10 +351,16 @@ fn things(z: &Zone) -> (Vec<Thing>, Whole) {
             // Land is large and all alike: every fourth cell is enough to find what is torn.
             let step = if kind == List::Land && cells.len() > 4000 { 4 } else { 1 };
             for (c, list) in cells.into_iter().step_by(step) {
-                let lo = c.as_vec3() * CELL;
+                let mut lo = c.as_vec3() * CELL;
+                let mut top = lo + CELL;
+                if kind == List::Land {
+                    let own: Vec<Vec3> = list.iter().flat_map(|&t| own[t as usize]).collect();
+                    lo.y = own.iter().map(|p| p.y).fold(f32::MAX, f32::min).max(lo_all.y);
+                    top.y = own.iter().map(|p| p.y).fold(f32::MIN, f32::max);
+                }
                 let tris = list.iter().map(|&t| own[t as usize]).collect();
                 like += 1;
-                out.push(Thing { like, ..thing(tris, list.iter().map(|&t| paint[t as usize]).collect(), lo, lo + CELL, true) });
+                out.push(Thing { like, ..thing(tris, list.iter().map(|&t| paint[t as usize]).collect(), lo, top, true) });
             }
         }
         for (_, mut list) in alike {
@@ -563,12 +578,14 @@ fn islands(on: &dyn Fn(usize) -> bool, w: usize, h: usize, gap: isize) -> (Vec<u
 }
 
 /// `dot`: samples to a pixel. `crown`: leaves get fewer and larger on purpose, so only the whole outline counts.
-/// `c`: all that is drawn close by, and may stand for the thing. `own`: what of it is nearer to this thing than to any
+/// `round`: the source with what lies beside the cell. `c`: all that is drawn close by, and may stand for the thing. `own`: what of it is nearer to this thing than to any
 /// other. What neither has is lost; only the latter can be added or have a wrong colour.
-fn judge(s: &Mask, c: &Mask, own: &Mask, dot: f32, crown: bool, count_added: bool) -> Look {
+#[allow(clippy::too_many_arguments)]
+fn judge(s: &Mask, round: &Mask, c: &Mask, own: &Mask, dot: f32, list: List, count_added: bool) -> Look {
+    let crown = list == List::Crowns;
     let (w, h) = (s.w, s.h);
     let r = ((ROUND * dot * if crown { 3.0 } else { 1.0 }).round() as usize).max(2);
-    let (rs, rc, ro) = (s.round(r), c.round(r), own.round(r));
+    let (rs, rc, ro, rw) = (s.round(r), c.round(r), own.round(r), round.round(r));
     let (mut all, mut lost, mut added, mut both, mut color) = (0u32, 0u32, 0u32, 0u32, 0.0f32);
     let mut sums = [[0.0f32; 3]; 2];
     let mut gone = vec![false; w * h];
@@ -579,7 +596,7 @@ fn judge(s: &Mask, c: &Mask, own: &Mask, dot: f32, crown: bool, count_added: boo
             gone[i] = true;
             lost += 1;
         }
-        added += (count_added && b && rs[i] < ro[i] * LEFT) as u32;
+        added += (count_added && b && rw[i] < ro[i] * LEFT) as u32;
         if a && b {
             both += 1;
             for k in 0..3 {
@@ -625,11 +642,17 @@ fn judge(s: &Mask, c: &Mask, own: &Mask, dot: f32, crown: bool, count_added: boo
                 l.push(bits[i]);
             }
         }
-        out.loose = homes.values().map(|l| l.len() as u32 - 1).sum();
+        for l in homes.values() {
+            let sum: u32 = l.iter().map(|&n| size[n as usize]).sum();
+            let most = l.iter().map(|&n| size[n as usize]).max().unwrap_or(0);
+            out.loose += l.len() as u32 - 1;
+            out.adrift += (sum - most) as f32 / all as f32;
+        }
     }
     // What nobody can make out counts little: 6 pixels long and half a pixel wide is seen by everybody.
-    let seen = (out.gap / 6.0).min(1.0) * (out.width / 0.5).min(1.0);
-    let torn = if out.loose > 0 { 0.35 + 0.1 * (out.loose.min(4) - 1) as f32 } else { 0.0 };
+    // The rule for zones: what is lost under about 6 pixels doesn't count. Of land one sees a sliver as little.
+    let seen = ((out.gap - 3.0) / 5.0).clamp(0.0, 1.0) * (out.width / if list == List::Land { 2.0 } else { 0.5 }).min(1.0);
+    let torn = if out.loose > 0 { 0.2 + 0.4 * (out.adrift / 0.1).min(1.0) } else { 0.0 };
     let gap = 0.35 * (out.gap / 20.0).min(1.0);
     let broken = seen * (0.5 * out.lost + gap + torn).min(1.0);
     let grown = 0.3 * out.added.min(1.0) * ((all as f32).sqrt() / dot / 6.0).min(1.0);
@@ -640,7 +663,6 @@ fn judge(s: &Mask, c: &Mask, own: &Mask, dot: f32, crown: bool, count_added: boo
 
 /// Draws and judges one thing from one side.
 fn look(source: &[Tri], paint: &[Colors], drawn: &[(&Tri, &Colors)], near: &dyn Fn(Vec3) -> bool, own: Option<&dyn Fn(Vec3) -> bool>, inside: &dyn Fn(Vec3) -> bool, box_: (Vec3, Vec3), angle: usize, away: f32, list: List, count_added: bool) -> (Look, [Mask; 2]) {
-    let crown = list == List::Crowns;
     let long = (box_.1 - box_.0).length().max(1e-3);
     // Land is many cells, and what tears there is large.
     let (samples, widest) = if list == List::Land { (SAMPLES * 0.67, WIDEST * 0.4) } else { (SAMPLES, WIDEST) };
@@ -649,14 +671,16 @@ fn look(source: &[Tri], paint: &[Colors], drawn: &[(&Tri, &Colors)], near: &dyn 
     let view = View::new(angle, box_.0, box_.1, scale);
     let (mut s, mut c) = (view.empty(), view.empty());
     source.iter().zip(paint).for_each(|(t, p)| view.draw(&mut s, t, p, inside));
+    let mut round = view.empty();
+    source.iter().zip(paint).for_each(|(t, p)| view.draw(&mut round, t, p, near));
     drawn.iter().for_each(|(t, p)| view.draw(&mut c, t, p, near));
     let (mut l, c) = match own {
         Some(own) => {
             let mut o = view.empty();
             drawn.iter().for_each(|(t, p)| view.draw(&mut o, t, p, &|q| inside(q) && own(q)));
-            (judge(&s, &c, &o, dot, crown, count_added), if count_added { o } else { c })
+            (judge(&s, &round, &c, &o, dot, list, count_added), if count_added { o } else { c })
         }
-        None => (judge(&s, &c, &c, dot, crown, count_added), c),
+        None => (judge(&s, &round, &c, &c, dot, list, count_added), c),
     };
     (l.distance, l.angle) = (away, angle as u8);
     (l, [s, c])
@@ -736,6 +760,7 @@ impl Thing {
             at: mid.to_array(),
             size: ((self.hi - self.lo) * self.size).to_array(),
             longest: (self.hi - self.lo).max_element() * self.size,
+            triangles: self.tris.len() as u32,
             width_m: worst.width * worst.distance / FOCAL,
             worst,
             looks,
