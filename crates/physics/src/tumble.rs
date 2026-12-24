@@ -13,6 +13,7 @@
 
 mod decks;
 mod follow;
+mod rims;
 pub use decks::Lie;
 pub use follow::Told;
 
@@ -33,8 +34,6 @@ const WAKES: f32 = 0.3;
 const TOUCHES: f32 = 0.05;
 /// Metres that a body is smaller than what is drawn, to each side: many are sunk into the ground a little.
 const SHY: f32 = 0.01;
-/// Metres by which a box's edges are round. Where a lift's floor meets the landing, a sharp one would catch and topple.
-const SOFT: f32 = 0.02;
 /// The ground is gathered so many metres round a body, and anew when it has moved by a part of that.
 const ROUND: f32 = 0.6;
 /// For so many bodies in one frame: a whole stack that wakes takes a few frames, and none of them is long.
@@ -246,9 +245,7 @@ impl Block {
         if self.round {
             SharedShape::cylinder(h.y, h.x)
         } else {
-            let soft = SOFT.min(h.min_element() * 0.5);
-            let h = h - soft;
-            SharedShape::round_cuboid(h.x, h.y, h.z, soft)
+            SharedShape::cuboid(h.x, h.y, h.z)
         }
     }
     fn pose(&self) -> Pose {
@@ -616,8 +613,8 @@ impl Tumble {
         for i in (0..things.away.len()).rev() {
             let a = things.away[i];
             let body = self.live.iter().flatten().find(|l| a.zone == zone && l.thing == a.thing);
-            // A lift may take it as far down.
-            let falls = || body.is_some_and(|l| self.world.bodies[l.body].linvel().y < -PLUNGES);
+            // A lift may take it as far down, and as fast.
+            let falls = || body.is_some_and(|l| l.on.is_none() && self.world.bodies[l.body].linvel().y < -PLUNGES);
             let sinks = homes != Homes::Told && a.now.at.y < a.home.at.y - FALLS && falls();
             let alone = homes == Homes::Alone && far(a.zone, a.now.at);
             let gone = alone || sinks || full && a.moved == oldest;
@@ -739,6 +736,7 @@ impl Tumble {
                 .mass(k.kg * t.size.powi(3))
                 .friction(ROUGH)
                 .restitution(0.1)
+                .active_hooks(ActiveHooks::MODIFY_SOLVER_CONTACTS)
                 .collision_groups(InteractionGroups::new(bit, Group::ALL, InteractionTestMode::And));
             self.world.insert_collider(co, Some(body));
             self.live[free] = Some(Live {
@@ -829,7 +827,7 @@ impl Tumble {
             }
         }
         self.float(pages, near, water);
-        self.world.step();
+        self.world.step_with_events(&rims::Rims, &());
         self.settle(pages, seconds);
         self.find_mine();
         let mut changed = false;

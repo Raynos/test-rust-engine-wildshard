@@ -163,7 +163,7 @@ fn two_pages_have_every_crate_at_the_same_place() {
     assert_eq!(wrong, 0);
 }
 
-/// Each deck of the zones with crates gets one of the first kind of thing, 1.5 m beside whoever stands on it.
+/// Each deck of the zones with crates gets one crate, 0.9 m before whoever stands on it.
 #[test]
 #[ignore = "it needs the zone files"]
 fn a_crate_rides_on_every_real_deck() {
@@ -180,39 +180,44 @@ fn a_crate_rides_on_every_real_deck() {
             let mut probe = real.page(&mut w, Vec3::ZERO, 0.0);
             probe.touch.set_time(1.0);
             let pose = probe.touch.deck(real.zone, number).expect("the deck");
-            let floor = |x: f32, z: f32| {
-                let from = pose.pos + pose.turn * Vec3::new(x, 1.7, z);
+            let floor = |high: f32, x: f32, z: f32| {
+                let from = pose.pos + pose.turn * Vec3::new(x, high, z);
                 let hit =
                     probe
                         .touch
                         .sweep(&probe.near, &Body::ball(0.25), from, Vec3::Y * -4.0)?;
                 hit.on.map(|_| from.y - 4.0 * hit.part - 0.25 - pose.pos.y)
             };
-            let spots = [
-                (0.6, 0.0),
-                (0.0, 0.6),
-                (0.9, 0.9),
-                (0.0, 1.5),
-                (0.0, 3.0),
-                (2.0, 2.0),
-            ];
-            let is_flat = |s: &&(f32, f32)| {
-                let all = [
-                    floor(s.0, s.1),
-                    floor(s.0 + 0.4, s.1),
-                    floor(s.0 - 0.4, s.1),
-                    floor(s.0, s.1 + 0.4),
-                    floor(s.0, s.1 - 0.4),
-                    floor(-s.0, -s.1),
+            // Somebody at the first place, and the crate 0.9 m before them, on the same flat floor.
+            let flat = |high: f32, [px, pz]: [f32; 2], [x, z]: [f32; 2]| {
+                let first = floor(high, x, z)?;
+                let around = [
+                    (x + 0.4, z),
+                    (x - 0.4, z),
+                    (x, z + 0.4),
+                    (x, z - 0.4),
+                    (px, pz),
+                    ((x + px) * 0.5, (z + pz) * 0.5),
                 ];
-                all.iter()
-                    .all(|h| h.zip(all[0]).is_some_and(|(a, b)| (a - b).abs() < 0.03))
+                let is_same = |(x, z)| floor(high, x, z).is_some_and(|h| (h - first).abs() < 0.03);
+                around.into_iter().all(is_same).then_some(first)
             };
-            let Some(&(x, z)) = spots.iter().find(is_flat) else {
-                println!("{} {name}: no flat floor for a crate", real.name);
+            let mut stands: Vec<[f32; 2]> = (0..625)
+                .map(|i| [(i % 25 - 12) as f32 * 0.5, (i / 25 - 12) as f32 * 0.5])
+                .collect();
+            stands.sort_by(|a, b| a[0].hypot(a[1]).total_cmp(&b[0].hypot(b[1])));
+            let ways = [[0.9, 0.0], [0.0, 0.9], [-0.9, 0.0], [0.0, -0.9]];
+            let found = [1.7, 3.5, 6.0, 9.0, 13.0].into_iter().find_map(|h| {
+                let mut all = stands
+                    .iter()
+                    .flat_map(|p| ways.map(|w| (*p, [p[0] + w[0], p[1] + w[1]])));
+                all.find_map(|(p, c)| Some((flat(h, p, c)?, p, c)))
+            });
+            let Some((high, [px, pz], [x, z])) = found else {
+                println!("FAULT {} {name}: no flat floor for a crate", real.name);
+                wrong += 1;
                 continue;
             };
-            let high = floor(x, z).expect("its floor");
             let at = pose.pos + pose.turn * Vec3::new(x, high, z);
             // The same list with one thing more, for the server too.
             let folder = std::env::temp_dir().join(format!("crates-{}-{number}", real.name));
@@ -252,13 +257,13 @@ fn a_crate_rides_on_every_real_deck() {
             let mut w = World::of(Yards::open(&folder, "world").expect("the server's world"));
             // From here on the world's time is 1 s: nobody is there before.
             w.go(1.0, &[], |_, _| {});
-            let other = pose.pos + pose.turn * Vec3::new(-x, high + 0.02, -z);
+            let other = pose.pos + pose.turn * Vec3::new(px, high + 0.02, pz);
             for (at, takes) in [(other, 40.0), (other, 15.0)] {
                 let page = now.page(&mut w, at, takes);
                 w.pages.push(page);
             }
             // It is the first of its list. One comes close, so that it stands on the deck, and touches it.
-            let pushes = pose.turn * Vec3::new(x, 0.0, z).normalize();
+            let pushes = pose.turn * Vec3::new(x - px, 0.0, z - pz).normalize();
             let place = |w: &World, i: usize| {
                 let d = w.pages[i].touch.deck(real.zone, number).expect("the deck");
                 w.pages[i].at(0).map(|at| d.turn.inverse() * (at - d.pos))
