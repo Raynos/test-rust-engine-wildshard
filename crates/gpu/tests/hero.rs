@@ -15,7 +15,10 @@ use hero::{Hero, MOST_BONES, Matrix, Motion, Player};
 use wgpu::util::DeviceExt as _;
 
 const POST: &[u8] = include_bytes!("../../hero/tests/post.wshero");
-const LIGHT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
+/// Of a body's picture.
+const PICTURE: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
+/// Of what is drawn on, as in the game. One of 8 bits would clamp what multiplies to 1, and nothing could get brighter.
+const LIGHT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 const DEPTH: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 /// As the page draws, where the card can.
 const SAMPLES: u32 = 4;
@@ -114,6 +117,25 @@ fn depth(view: &wgpu::TextureView, clear: f32) -> wgpu::RenderPassDepthStencilAt
 }
 fn fades(fragment: Option<(&str, Does)>) -> bool {
     fragment.is_some_and(|(entry, _)| entry.ends_with("_edge"))
+}
+
+/// One number of `LIGHT`, 0 to 1 as sRGB has it. What is brighter stays 255.
+fn byte([low, high]: [u8; 2], alpha: bool) -> u8 {
+    let bits = u16::from_le_bytes([low, high]);
+    let (power, rest) = (i32::from(bits >> 10 & 31), f32::from(bits & 1023) / 1024.0);
+    let v = match power {
+        _ if bits >> 15 == 1 => 0.0,
+        0 => rest * 2f32.powi(-14),
+        // Without end, or no number at all: as bright as can be, so that it is seen.
+        31 => 1.0,
+        _ => (1.0 + rest) * 2f32.powi(power - 15),
+    };
+    let v = match v.min(1.0) {
+        v if alpha => v,
+        v if v <= 0.003_130_8 => v * 12.92,
+        v => 1.055 * v.powf(1.0 / 2.4) - 0.055,
+    };
+    (v * 255.0).round() as u8
 }
 
 /// On squares that are grey, as is all else.
@@ -321,7 +343,7 @@ fn shoot_all(shots: &[&Shot]) -> Option<Vec<[u8; 4]>> {
         let corners = buffer(&s.file[s.hero.corners.clone()], wgpu::BufferUsages::VERTEX);
         let indexes = buffer(&s.file[s.hero.indexes.clone()], wgpu::BufferUsages::INDEX);
 
-        let picture = texture(s.picture.1, LIGHT, U::TEXTURE_BINDING | U::COPY_DST, 1);
+        let picture = texture(s.picture.1, PICTURE, U::TEXTURE_BINDING | U::COPY_DST, 1);
         let [width, height] = s.picture.1;
         queue.write_texture(
             picture.as_image_copy(),
@@ -453,7 +475,7 @@ fn shoot_all(shots: &[&Shot]) -> Option<Vec<[u8; 4]>> {
             draws.iter().for_each(|draw| draw(&mut pass, after));
         }
     }
-    let wide = (s.size[0] * 4).next_multiple_of(256);
+    let wide = (s.size[0] * 8).next_multiple_of(256);
     let back = device.create_buffer(&wgpu::BufferDescriptor {
         label: None,
         size: u64::from(wide * s.size[1]),
@@ -478,8 +500,9 @@ fn shoot_all(shots: &[&Shot]) -> Option<Vec<[u8; 4]>> {
     device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
     let bytes = back.slice(..).get_mapped_range().unwrap().to_vec();
     let rows = bytes.chunks(wide as usize);
-    let pixels = rows.flat_map(|r| r[..s.size[0] as usize * 4].as_chunks::<4>().0.to_vec());
-    Some(pixels.collect())
+    let pixels = rows.flat_map(|r| r[..s.size[0] as usize * 8].as_chunks::<8>().0);
+    let bytes = |p: &[u8; 8]| [0, 1, 2, 3].map(|i| byte([p[i * 2], p[i * 2 + 1]], i == 3));
+    Some(pixels.map(bytes).collect())
 }
 
 /// 5.5 m behind and a little above, as the camera on foot.
@@ -862,29 +885,35 @@ fn a_shadow_over_the_edge_of_a_surface_makes_nothing_brighter() {
     let mut bones = [[[0.0; 4]; 3]; MOST_BONES];
     Player::new(&hero, 0.0).matrices(&hero, &mut bones);
     let (mut stand, _) = stand(0.0, 1.0);
-    // A few steps along the edge, since where in a pixel it lies counts.
+    stand.from_camera = Vec3::new(-9.0, -2.5, 1.0);
+    // Where in a pixel the edge lies counts, so the view tilts by a sixth of one each time. The edge is far off and
+    // nearly level, and moving the body would leave it where it is.
     for step in 0..6 {
-        stand.from_camera = Vec3::new(-9.0 - 0.07 * step as f32, -2.5, 1.0);
-        let shot = shoot(&Shot {
-            zone: morning(),
-            hero: &hero,
-            file: POST,
-            // Black, or the body itself would be what is brighter.
-            picture: (&[0, 0, 0, 255].repeat(4), [2, 2]),
-            bones,
-            stand,
-            size: [320, 240],
-            turn: Quat::from_rotation_y(1.55) * Quat::from_rotation_x(-0.25),
-            levels: &[(stand.from_camera.y, 0)],
-            grey: 0.2,
-        });
-        let Some(there) = shot else {
+        let tilt = -0.25 - 0.6 / 240.0 / 6.0 * step as f32;
+        let mut shot = |shade| {
+            stand.part.shade = shade;
+            shoot(&Shot {
+                zone: morning(),
+                hero: &hero,
+                file: POST,
+                // Black, or the body itself would be what is brighter.
+                picture: (&[0, 0, 0, 255].repeat(4), [2, 2]),
+                bones,
+                stand,
+                size: [320, 240],
+                turn: Quat::from_rotation_y(1.55) * Quat::from_rotation_x(tilt),
+                levels: &[(stand.from_camera.y, 0)],
+                grey: 0.2,
+            })
+        };
+        // The same without a shadow, so that the body counts for nothing.
+        let (Some(there), Some(bare)) = (shot(1.0), shot(0.0)) else {
             return eprintln!("no graphics card here: nothing checked");
         };
-        let grey = there[0][1];
-        let darker = there.iter().filter(|p| p[1] + 2 < grey).count();
+        let both = || there.iter().zip(&bare).map(|(p, b)| (p[1], b[1]));
+        let darker = both().filter(|(p, b)| p + 2 < *b).count();
         assert!(darker > 50, "no shadow in the picture: {darker}");
-        let brighter = there.iter().filter(|p| p[1] > grey + 2).count();
+        let brighter = both().filter(|(p, b)| *p > b.saturating_add(2)).count();
         assert_eq!(brighter, 0, "step {step}");
     }
 }
