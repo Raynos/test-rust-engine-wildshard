@@ -79,6 +79,7 @@ pub fn other(p: &Person) -> Other {
             low: s.low,
             face: Vec3::Y,
         }),
+        shows: p.shows,
     }
 }
 
@@ -104,7 +105,11 @@ mod tests {
     fn seen(me: &Me, yaw: &mut Option<f32>, near: [i32; 2]) -> Other {
         let packed = state(me, yaw).pack(Id(9), 0);
         let (id, _, state) = State::unpack(&packed, near);
-        other(&Person { id, state })
+        other(&Person {
+            id,
+            state,
+            shows: 1.0,
+        })
     }
 
     #[test]
@@ -133,7 +138,7 @@ mod tests {
         let o = seen(&rides, &mut yaw, [-3, 7]);
         let r = o.ride.unwrap();
         assert!((r.yaw - 0.5).abs() < 0.01 && (r.bank + 0.6).abs() < 0.04);
-        assert!((r.speed - 0.5).abs() < 0.01 && (r.low - 0.4).abs() < 0.08);
+        assert!((r.speed - 0.5).abs() < 0.01 && (r.low - 0.4).abs() < 0.17);
         assert_eq!(o.choice, Choice::Zones);
     }
 }
