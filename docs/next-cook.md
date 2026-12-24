@@ -15,7 +15,7 @@ yet. An entry leaves this list when its proof has run on the new file.
 | 4 | Sky Reach | The foot of the wall under the roads | main, d4bc8228 |
 | 5 | Pine Hollow | Open rocks | place to come |
 | 6 | Brasscap | A strut of the Powder Hoist | to do |
-| 7 | Village | Crowns dark on their shaded side | cause to prove |
+| 7 | six zones | Leaves seen from behind, far off | cause to prove |
 | 8 | Cratefall | Ridge of the long dark roof | to do |
 
 ## 1. Truer blocks for pictures
@@ -83,14 +83,21 @@ cut. It now hangs in ledges and ends unevenly.
   metre below its floor (`src/room/world/places/houses.ts`, "the hoist house").
 - **Proof:** to be filled in together with what is wrong there.
 
-## 7. Village: crowns dark on their shaded side
+## 7. Leaves seen from behind lose the sun far off
 
-Leaves are now wound along their normals, which cured the sunny side. Seen from the
-shaded side, two of three trees get darker between 80 and 160 m. The cause isn't
-known. The painted far look does have light shining through the leaves, for the
-average way of looking at each; worked out for a round crown, that costs only 3%,
-and the loss is 25 to 35%. Next to look at: how much sun is stored at the few big
-leaves of the far steps.
+In the Village leaves are now wound along their normals, which cured the sunny side. Seen from the
+shaded side, two of three trees get darker between 80 and 160 m, by 26 and 33% of
+their light. The likely cause, read in the code and not yet proven by a picture: the
+engine turns the normal of a face seen from behind (`ws_pixel` in `entry.wgsl`). The
+leaf's own shader turns it back, so near by a leaf keeps its light from either side.
+The painted far look doesn't, so the sunny leaves on a crown's far side, seen from
+behind through its gaps, lose the sun.
+
+The cure is one for all zones whose shaders turn it back: Village, Nalati, Mossgate,
+Cratefall, Driftwood and Sky Reach. The cook marks such materials, and the painted
+look of a marked one keeps its normal. That needs a change in the renderer too.
+Missing light from behind isn't the cause: the painted look has it, and what it lacks
+costs only 3% on a round crown.
 
 | Tree at x, z | 10 m | 40 m | 80 m | 160 m |
 | --- | --- | --- | --- | --- |
