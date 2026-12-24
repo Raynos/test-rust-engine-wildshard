@@ -164,6 +164,10 @@ that file nothing gets darker; one of another version of the zone is refused. It
 `world.winds`, which goes online. The page asks for it when somebody first walks or takes noclip off (`winds.rs`).
 Without that file nothing carries anybody. `crates/physics/src/wind.rs` says what the lines mean.
 
+**Water.** `name.water` says in the same way where people swim, `wshard water <zone>`, `world.water`. It is still
+water: its height every 2 m, and how far down it goes. Without that file everybody walks on the bed
+(`crates/physics/src/water.rs`, `swim.rs`).
+
 **Which zones open when.** Given a world file too, named last, the same program writes `name.kinds`
 beside `name.wsworld`: under 1 KB for each kind, with what the page has to know of it before its file is
 open (`brief.rs`). With that only the kinds in the 5 x 5 cells round the start open at the start. In flight
@@ -379,6 +383,10 @@ out.
 Space again in the air jumps once more. Pressed in the air and held, it glides: 10 m/s where you
 look, sinking by 2, until you let go. Looking far down is faster and sinks more. F in the air
 drops you, F again flies on from there.
+
+In water deeper than 1.25 m one swims, 4.2 m/s and 6 with Shift. Q dives, and so does swimming
+ahead while looking far down; under water one goes where one looks, Space held goes up. At the top
+Space leaps out, high enough for a quay.
 
 **B** steps on the hoverboard, on foot or out of the air, and off again. It does 40 m/s on roads
 and 20 elsewhere, less uphill, hovers over ground and water, and leans into curves. W A S D say where

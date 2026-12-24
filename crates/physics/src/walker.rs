@@ -6,6 +6,7 @@
 use crate::body::Body;
 use crate::glide::Glide;
 use crate::pool::{Here, Near, Touch};
+use crate::swim::Swim;
 use crate::wind::{Blown, Goes};
 use glam::Vec3;
 use rapier3d::control::{
@@ -76,8 +77,10 @@ pub struct Wish {
     pub jump: bool,
     /// The key of the jump is down. Pressed in the air and held, it opens a glide.
     pub holds: bool,
-    /// Where the eyes look, for a glide.
+    /// Where the eyes look, for a glide and for a dive.
     pub look: Vec3,
+    /// Up, 1, or down, -1, in water.
+    pub up: f32,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -134,6 +137,7 @@ pub struct Walker {
     no_ground: Option<u32>,
     blown: Blown,
     glide: Glide,
+    swim: Swim,
     pub counts: Counts,
 }
 
@@ -233,6 +237,7 @@ impl Walker {
             no_ground: None,
             blown: Blown::default(),
             glide: Glide::default(),
+            swim: Swim::No,
             counts: Counts::default(),
         }
     }
@@ -260,10 +265,7 @@ impl Walker {
     }
     /// The same, for somebody who got here in another way.
     pub fn with_home(self, home: Option<Vec3>) -> Self {
-        Self {
-            firm: home,
-            ..self
-        }
+        Self { firm: home, ..self }
     }
     /// The air carries it.
     pub fn is_carried(&self) -> bool {
@@ -276,6 +278,10 @@ impl Walker {
     /// It sinks slowly, and flies ahead.
     pub fn glides(&self) -> bool {
         self.glide.is_open()
+    }
+    /// It swims: on top of the water, or under it, true.
+    pub fn swims(&self) -> Option<bool> {
+        self.swim.is_under()
     }
 
     /// Counts its places from another point, `by` away from the old one.
@@ -382,6 +388,10 @@ impl Walker {
     }
 
     fn jump(&mut self) {
+        if self.swim.hop(&mut self.velocity) {
+            (self.ground, self.jumps) = (None, 1);
+            return;
+        }
         self.glide.press(self.ground.is_some());
         if self.ground.is_some() || self.jumps < JUMPS {
             // Walking off an edge uses up the first jump.
@@ -471,9 +481,12 @@ impl Walker {
             Goes::Falls
         };
         let mut blown = self.velocity;
+        let deep = touch.waters.over(near, self.feet);
+        let deep = deep.map(|high| high - self.feet.y);
         if (self.blown).blow(&touch.air, near, self.feet, &mut blown, wish.way, goes) {
             self.ground = None;
             self.glide.fold();
+            self.swim = Swim::No;
             // It may jump once more when the air lets go.
             (self.jumps, self.wedged, self.leans) = (1, 0.0, 0.0);
             if (self.blown).is_through(touch, near, &body(), middle(self.feet)) {
@@ -483,6 +496,11 @@ impl Walker {
             }
             // Something on its way isn't the end of it.
             (self.ground, self.wedged) = (None, 0.0);
+        } else if let Some(v) = (self.swim).swim(deep, self.ground.is_some(), self.velocity, &wish)
+        {
+            // It hangs in the water, and is never wedged there.
+            (self.glide, self.wedged, self.leans) = (Glide::default(), 0.0, 0.0);
+            self.motion(touch, near, v, None);
         } else if let Some(face) = self.ground {
             let mut v = level + (want - level) * (1.0 - (-STEP / GRIP).exp());
             if want == Vec3::ZERO && v.length() < 0.05 {
@@ -520,7 +538,8 @@ impl Walker {
         }
         // A seam in a deep pocket can keep reporting a little progress
         // in alternating directions. Check the net progress as well.
-        if want == Vec3::ZERO || self.feet.distance(self.anchor) > 0.8 {
+        let swims = self.swim != Swim::No;
+        if swims || want == Vec3::ZERO || self.feet.distance(self.anchor) > 0.8 {
             self.anchor = self.feet;
             self.stalled = 0.;
         } else {
@@ -543,7 +562,7 @@ impl Walker {
                 self.rescue(touch, near);
                 return;
             }
-            if self.settled && !self.blown.is_no_home(&touch.air, near, self.feet) {
+            if self.settled && !swims && !self.blown.is_no_home(&touch.air, near, self.feet) {
                 self.firm = Some(self.feet);
                 // Away from there, it is no longer the same fall.
                 self.back = self.back.filter(|b| b.0.distance(self.feet) < AGAIN);
@@ -552,7 +571,9 @@ impl Walker {
                 }
             }
         }
-        if touch.lowest(near).is_some_and(|low| self.feet.y < low - LOST)
+        if touch
+            .lowest(near)
+            .is_some_and(|low| self.feet.y < low - LOST)
             || touch.air.is_deep(near, self.feet)
         {
             self.rescue(touch, near);

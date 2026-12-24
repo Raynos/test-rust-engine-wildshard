@@ -4,7 +4,7 @@
 use format::GROUND_CELL;
 use format::solid::SLOT;
 use glam::Vec3;
-use touch::{Ask, Body, Hit, Near, Rider, Riding, Stats, Touch, Walker, Winds, Wish};
+use touch::{Ask, Body, Hit, Near, Rider, Riding, Stats, Touch, Walker, Water, Winds, Wish};
 
 use crate::camera::WorldPos;
 use crate::layout::Place;
@@ -207,6 +207,13 @@ impl Feet {
         at.zip(self.touch.as_ref()).is_some_and(|(at, t)| t.is_dark(near, at))
     }
 
+    /// The water of a kind of zone, in the same way.
+    pub fn put_water(&mut self, zone: u32, water: Water) {
+        if let Some(touch) = &mut self.touch {
+            touch.put_water(zone, water);
+        }
+    }
+
     pub fn stats(&self) -> Stats {
         self.touch
             .as_ref()
@@ -223,6 +230,11 @@ impl Feet {
     }
     pub fn glides(&self) -> bool {
         self.rider.is_none() && self.walker.is_some_and(|w| w.glides())
+    }
+    /// On top of the water, or under it, true.
+    pub fn swims(&self) -> Option<bool> {
+        let on_foot = self.walker.filter(|_| self.rider.is_none());
+        on_foot?.swims()
     }
     /// In the air by a second jump.
     pub fn jumped_again(&self) -> bool {

@@ -1,5 +1,6 @@
 // The sheets of water: the sea seen from above and from under it, the floor of the open sea, and the ceiling of the Dry Deep.
 import { BufferAttribute, BufferGeometry } from 'three';
+import type { WaterOptions } from '@engine2/sdk';
 import { CEIL, SEA, TRENCH } from '../shaders/common.ts';
 import type { Shore } from './pictures.ts';
 import type { GameWorld } from './room/world/world.ts';
@@ -44,9 +45,22 @@ function throat(): { inside: BufferGeometry; sea: BufferGeometry; deep: BufferGe
   return { inside: part([...rows(0, cut, 24), ...rows(cut, 1, 12).slice(1)], false, true), sea: part(rows(0, cut, 24), true, false), deep: part(rows(cut, 1, 12), true, false) };
 }
 
+type Bed = (x: number, z: number) => number;
+/** How wide the Maelstrom's throat is, or 0 if an island stands in its place. */
+const throatIn = (bed: Bed): number => (Array.from({ length: 24 }, (_, i) => i / 12 * Math.PI).every((a) => [20, 45].every((r) => bed(MAELSTROM.x + Math.cos(a) * r, MAELSTROM.z + Math.sin(a) * r) < SEA - 16)) ? MAELSTROM.rHole : 0);
+
+/** The sea as water to swim in (the room: Sea.surfaceAt and floorAt, without the swell). It ends at the Dry Deep's ceiling, but over the Trench it goes on. */
+export function swimming(world: GameWorld): WaterOptions {
+  const land = world.terrain, bed: Bed = (x, z) => Math.max(land.upperRawAt(x, z), CEIL), throat = throatIn(bed);
+  return {
+    high: (x, z) => { const r = Math.hypot(x - MAELSTROM.x, z - MAELSTROM.z); return throat && r < MAELSTROM.rWall ? undefined : SEA - (throat ? bowl(r) : 0); },
+    bed, low: (x, z) => (inTrench(x, z) ? -249 : CEIL),
+  };
+}
+
 export function water(world: GameWorld, shore: Shore, calm: (x: number, z: number) => number = () => 1) {
   const land = world.terrain, bed = (x: number, z: number): number => Math.max(land.upperRawAt(x, z), CEIL);
-  const hole = Array.from({ length: 24 }, (_, i) => i / 12 * Math.PI).every((a) => [20, 45].every((r) => bed(MAELSTROM.x + Math.cos(a) * r, MAELSTROM.z + Math.sin(a) * r) < SEA - 16)) ? MAELSTROM.rHole : 0;
+  const hole = throatIn(bed);
   /** What of each of the sea's trains reaches a place (the room: Sea.surfaceAt, and the vertex shader of its cel sea). The swell round the Maelstrom is laid down with it. */
   const swell: Point = (x, z) => {
     const still = SEA - bed(x, z), open = world.sea.exposureAt(x, z), k = calm(x, z), r = Math.hypot(x - MAELSTROM.x, z - MAELSTROM.z), out = .3 + .7 * step(MAELSTROM.rWall, MAELSTROM.rOuter, r);

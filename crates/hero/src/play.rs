@@ -16,6 +16,8 @@ pub struct Motion {
     pub again: bool,
     /// Sinks slowly and flies ahead.
     pub glides: bool,
+    /// On top of the water, or under it, true.
+    pub swims: Option<bool>,
     /// On a board. Then `on_ground` says that it hovers over something.
     pub ride: Option<Ride>,
 }
@@ -63,6 +65,16 @@ const MOST_LEAN: f32 = 0.24;
 /// Seconds to spread out for a glide and to fold up again, and how much more it leans there.
 const SPREADS: f32 = 0.22;
 const BANKS_GLIDING: f32 = 6.0;
+/// Seconds into the water and out of it, and up and down in it.
+const WETS: f32 = 0.3;
+/// Between these speeds treading water turns into swimming, and the arms are never slower than this part.
+const STROKES: [f32; 2] = [0.3, 1.6];
+const SLOW_STROKE: f32 = 0.5;
+/// A swimmer turns round here, in metres above the feet, and lies so steep at most, in radians.
+const MIDDLE: f32 = 1.0;
+const STEEP: f32 = 1.2;
+/// Who has no clip for it walks through the water, bent forward so far.
+const BENDS: f32 = 1.1;
 
 /// Seconds to step on a board and off again, and in which everything on it follows.
 const MOUNTS: f32 = 0.3;
@@ -86,6 +98,8 @@ enum Air {
     Up(f32, bool),
     Down,
     Glide,
+    /// Whether it is under water.
+    Swim(bool),
 }
 
 /// The clips it knows, by name. A hero without one does without that movement.
@@ -99,6 +113,8 @@ struct Known {
     again: Option<usize>,
     fall: Option<usize>,
     glide: Option<usize>,
+    /// On top of the water and under it, each still and on its way.
+    swim: [[Option<usize>; 2]; 2],
     land: Option<usize>,
     /// On a board, and what goes on top of it: a curve to the left and right, speed, and bent knees.
     ride: Option<usize>,
@@ -136,6 +152,10 @@ pub struct Player {
     /// Radians: how far it still has to turn after stepping on, and how far the wheel is round.
     aside: f32,
     wheel: f32,
+    /// In water: seconds of strokes, metres a second, and radians that it lies upwards.
+    strokes: f32,
+    swims: f32,
+    climbs: f32,
 }
 
 fn smooth(a: f32, b: f32, v: f32) -> f32 {
@@ -175,6 +195,8 @@ impl Player {
             again: one("second jump", Drive::Rise, false),
             fall: one("fall", Drive::Fall, false),
             glide: one("glide", Drive::Time, false),
+            swim: [["tread", "swim"], ["hover", "dive"]]
+                .map(|names| names.map(|name| one(name, Drive::Time, false))),
             land: one("land", Drive::Time, true),
             ride: one("ride", Drive::Time, false),
             on_ride: ["ride left", "ride right", "ride fast", "ride low"]
@@ -203,6 +225,9 @@ impl Player {
             ride: None,
             aside: 0.0,
             wheel: 0.0,
+            strokes: 0.0,
+            swims: 0.0,
+            climbs: 0.0,
         }
     }
 
@@ -243,6 +268,7 @@ impl Player {
             Air::Up(began, again) => self.rise(hero, up, began, again),
             Air::Down => self.fall(hero, up, dt),
             Air::Glide => self.glide(hero),
+            Air::Swim(under) => self.swim(hero, under, motion.velocity, dt),
         };
         if self.air == Air::No {
             self.lean(hero, &mut pose);
@@ -359,7 +385,10 @@ impl Player {
     fn change(&mut self, motion: Motion, up: f32, dt: f32) {
         // Faster upwards than a moment ago: another push, on the ground or in the air.
         let pushed = up > self.up + AGAIN;
-        let next = if motion.on_ground {
+        let next = if let Some(under) = motion.swims {
+            self.aloft = 0.0;
+            Air::Swim(under)
+        } else if motion.on_ground {
             if self.air != Air::No && self.aloft > LANDS {
                 self.landed = 0.0;
                 self.knees = (-self.up / HARD).clamp(0.3, 1.0);
@@ -383,12 +412,16 @@ impl Player {
             return;
         }
         self.slide(match (self.air, next) {
+            (Air::Swim(_), _) | (_, Air::Swim(_)) => WETS,
             (_, Air::No) => INTO_GROUND,
             (Air::Glide, _) | (_, Air::Glide) => SPREADS,
             _ => INTO_AIR,
         });
         if next == Air::Down {
             self.falling = 0.0;
+        }
+        if matches!(next, Air::Swim(_)) && !matches!(self.air, Air::Swim(_)) {
+            (self.strokes, self.swims, self.climbs) = (0.0, 0.0, 0.0);
         }
         self.air = next;
     }
@@ -485,6 +518,51 @@ impl Player {
         for (i, _) in (hero.bones.iter().enumerate()).filter(|b| b.1.parent.is_none()) {
             pose.turns[i] = tilt * pose.turns[i];
             pose.steps[i] = tilt * pose.steps[i];
+        }
+        pose
+    }
+
+    fn swim(&mut self, hero: &Hero, under: bool, velocity: Vec3, dt: f32) -> Pose {
+        let level = velocity.with_y(0.0).length();
+        let (speed, up) = if under {
+            (velocity.length(), velocity.y.atan2(level.max(0.5)))
+        } else {
+            (level, 0.0)
+        };
+        self.swims += (speed - self.swims) * closes(dt, 0.2);
+        let moving = smooth(STROKES[0], STROKES[1], self.swims);
+        self.climbs += (up.clamp(-STEEP, STEEP) * moving - self.climbs) * closes(dt, 0.15);
+        let [still, goes] = self.known.swim[under as usize];
+        // From above, the clip of whoever swims on top does for a diver too.
+        let goes = goes.or(self.known.swim[0][1]);
+        let mut bends = 0.0;
+        let mut pose = if let Some(clip) = goes {
+            let c = &hero.clips[clip];
+            self.strokes += dt * (self.swims / c.speed.max(0.1)).max(SLOW_STROKE);
+            let sample = (self.strokes / c.seconds).fract() * c.samples as f32;
+            Pose::at(hero, clip, sample)
+        } else {
+            bends = BENDS * moving;
+            self.ground(hero, level * 0.5, dt)
+        };
+        let mut rests = match still {
+            Some(clip) => {
+                let c = &hero.clips[clip];
+                let sample = (self.idle / c.seconds).fract() * c.samples as f32;
+                Pose::at(hero, clip, sample)
+            }
+            None if under => pose,
+            None => self.standing(hero),
+        };
+        if moving < 1.0 {
+            rests.mix(&pose, moving, hero.bones.len());
+            pose = rests;
+        }
+        let tilt = Quat::from_rotation_z(self.lean) * Quat::from_rotation_x(bends - self.climbs);
+        let middle = Vec3::Y * MIDDLE;
+        for (i, _) in (hero.bones.iter().enumerate()).filter(|b| b.1.parent.is_none()) {
+            pose.turns[i] = tilt * pose.turns[i];
+            pose.steps[i] = tilt * (pose.steps[i] - middle) + middle;
         }
         pose
     }

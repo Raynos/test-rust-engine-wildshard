@@ -614,3 +614,73 @@ fn the_castaway_turns_over_and_spreads_out() {
     );
     assert!(most < 0.8);
 }
+
+/// Walks into the water, swims, dives, comes up, treads water, and walks out.
+fn swims(i: usize) -> Motion {
+    let t = i as f32 * DT;
+    let (ahead, up, swims) = match t {
+        _ if t < 1.0 => (3.0, 0.0, None),
+        _ if t < 3.0 => (4.2, 0.0, Some(false)),
+        _ if t < 4.0 => (2.0, -4.6, Some(true)),
+        _ if t < 5.0 => (0.0, 5.0, Some(true)),
+        _ if t < 7.0 => (0.0, 0.0, Some(false)),
+        _ if t < 8.0 => (4.2, 0.0, Some(false)),
+        _ => (3.0, 0.0, None),
+    };
+    Motion {
+        velocity: Vec3::new(0.0, up, ahead),
+        on_ground: swims.is_none(),
+        swims,
+        ..Default::default()
+    }
+}
+
+/// How far the head is over the hips and ahead of them, at so many seconds of `swims`, and the most that a bone
+/// turns in one picture until 9 s.
+fn swum(hero: &Hero, at: &[f32]) -> (Vec<Vec3>, f32) {
+    let mut p = Player::new(hero, 0.0);
+    let (mut before, mut most, mut out) = (*p.pose(), 0.0f32, Vec::new());
+    for i in 0..(9.0 / DT) as usize {
+        p.go(hero, swims(i), DT);
+        if i > 0 {
+            most = most.max(turned(hero, &before, p.pose()));
+        }
+        before = *p.pose();
+        let t = i as f32 * DT;
+        if at.iter().any(|a| (t - a).abs() < DT * 0.5) {
+            let places = p.pose().places(hero);
+            let of = |j: Joint| places[hero.joint(j).unwrap()].translation;
+            out.push(Vec3::from(of(Joint::Head) - of(Joint::Hips)));
+        }
+    }
+    (out, most)
+}
+
+#[test]
+fn whoever_swims_lies_in_the_water_and_stands_up_in_it_and_dives_head_down() {
+    let castaway = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../out/heroes/castaway.wshero"
+    );
+    let castaway = std::fs::read(castaway)
+        .ok()
+        .map(|f| Hero::read(&f).unwrap());
+    // Rook has no clips for it.
+    for hero in [castaway, rook()].into_iter().flatten() {
+        let (at, most) = swum(&hero, &[0.9, 2.9, 3.9, 4.9, 6.9, 8.9]);
+        let name = &hero.name;
+        println!(
+            "{name}: the most in a picture {:.1} degrees; {at:.2?}",
+            most.to_degrees()
+        );
+        let [walks, swims, dives, rises, treads, out] = at[..] else {
+            panic!("{at:?}")
+        };
+        assert!(walks.y > 0.3 && out.y > 0.3, "{name}");
+        assert!(swims.z > swims.y.abs(), "{name} lies on the water: {swims}");
+        assert!(dives.y < -0.2, "{name} dives head down: {dives}");
+        assert!(rises.y > 0.3, "{name} comes up head first: {rises}");
+        assert!(treads.y > 0.3, "{name} is upright at rest: {treads}");
+        assert!(most < 0.8, "{name} jumps: {most}");
+    }
+}
