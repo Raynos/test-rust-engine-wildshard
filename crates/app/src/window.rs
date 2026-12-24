@@ -23,6 +23,8 @@ use crate::play::{Heard, Player, leave};
 const TITLE: &str = "Engine 2";
 /// Between two pictures if the screen doesn't say how many it shows.
 const PERIOD: Duration = Duration::from_nanos(1_000_000_000 / 60);
+/// So often it is looked whether the picture has to be dark. A wind goes 1.5 m in that time.
+const LOOK: Duration = Duration::from_millis(50);
 /// So often a test's steps go on.
 const TICK: Duration = Duration::from_millis(2);
 
@@ -217,6 +219,9 @@ impl ApplicationHandler<Ring> for App {
     fn about_to_wait(&mut self, events: &ActiveEventLoop) {
         let mut until = stand::pump();
         let Some(open) = &self.open else { return };
+        open.canvas.set_dark(open.engine.is_dark());
+        let again = Instant::now() + LOOK;
+        until = Some(until.map_or(again, |u| u.min(again)));
         if let Some(player) = &mut self.player {
             let went = player.go_on(&open.engine, &open.canvas, &self.heard.borrow());
             match went {

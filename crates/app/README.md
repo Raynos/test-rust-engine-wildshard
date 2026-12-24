@@ -16,7 +16,7 @@ cargo run --release -- --data ../../out/play
 | W A S D, Q E | fly; Shift is faster, the wheel sets the pace |
 | N            | through walls, or not                        |
 | F            | walk, or fly again                           |
-| Space        | jump                                         |
+| Space        | jump; twice and held: glide                  |
 | B            | board                                        |
 | Click, Esc   | catch the mouse, let it go                   |
 
