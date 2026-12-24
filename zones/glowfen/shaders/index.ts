@@ -64,35 +64,49 @@ fn surface_fen_glowing(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
 }`,
 });
 
+/** A mote is a square that turns to the eye, with the room's soft round dot on it: white in the middle, 0.6 at a third of the way out, nothing at the rim. */
+const dot = (name: string): string => `
+fn ${name}_open(v: VertexIn, at: vec3f, size: f32) -> vec3f {
+  let to = normalize(v.eye - v.origin - at);
+  let side = normalize(vec3f(to.z, 0.0, -to.x) + vec3f(1e-5, 0.0, 0.0));
+  let q = v.uv * 2.0 - 1.0;
+  return v.origin + at + (side * q.x + cross(to, side) * q.y) * size - v.pos;
+}
+fn ${name}_soft(uv: vec2f) -> f32 {
+  let r = min(length(uv * 2.0 - 1.0), 1.0);
+  return select(0.6 * (1.0 - r) / 0.7, 1.0 - r * 0.4 / 0.3, r < 0.3);
+}`;
+
 /** Fireflies: each wanders round its own spot. */
 export const drift = wgsl({
   name: 'fen_drift',
-  params: { colour: '#c6ff6a', opacity: 0.9, rate: 0.3, radius: 0.8 },
-  maxOffset: 1.25,
-  code: `
+  params: { colour: '#c6ff6a', opacity: 0.9, rate: 0.3, radius: 0.8, size: 0.11 },
+  maxOffset: 1.5,
+  code: `${dot('fen_drift')}
 fn move_fen_drift(v: VertexIn, m: MaterialRow, z: ZoneRow) -> vec3f {
   let t = v.time * $rate;
-  return vec3f(sin(t + v.seed * 6.2831853), 0.42 * sin(t * 2.3 + v.seed * 12.5), cos(t * 0.83 + v.seed * 6.2831853)) * $radius;
+  return fen_drift_open(v, vec3f(sin(t + v.seed * 6.2831853), 0.42 * sin(t * 2.3 + v.seed * 12.5), cos(t * 0.83 + v.seed * 6.2831853)) * $radius, $size);
 }
 fn surface_fen_drift(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
-  return Surface($colour * $opacity, $opacity, p.nrm, 1.0, vec3f(0.0), 0.0, 1.0);
+  return Surface($colour, $opacity * fen_drift_soft(p.uv), p.view, 1.0, vec3f(0.0), 0.0, 1.0);
 }`,
 });
 
 /** Spores: each climbs out of the trees, spreads and fades, then starts again. Offsets are from the middle of the climb. */
 export const rise = wgsl({
   name: 'fen_rise',
-  params: { colour: '#6af0ff', opacity: 0.5, rate: 0.1, height: 3, spread: 1 },
-  maxOffset: 1.81,
-  code: `
+  params: { colour: '#6af0ff', opacity: 0.5, rate: 0.1, height: 3, spread: 1, size: 0.15 },
+  maxOffset: 1.96,
+  code: `${dot('fen_rise')}
 fn fen_rise_part(seed: f32, time: f32, rate: f32) -> f32 { return fract(seed * 7.0 + time * rate); }
 fn move_fen_rise(v: VertexIn, m: MaterialRow, z: ZoneRow) -> vec3f {
   let k = fen_rise_part(v.seed, v.time, $rate);
   let turn = v.seed * 40.0;
-  return vec3f(cos(turn) * $spread * k, $height * (k - 0.5), sin(turn) * $spread * k);
+  // (a point may move 2 m at most, so it closes over the last eighth of the climb, where nothing of it is seen any more)
+  return fen_rise_open(v, vec3f(cos(turn) * $spread * k, $height * (k - 0.5), sin(turn) * $spread * k), $size * min(1.0, (1.0 - k) * 8.0));
 }
 fn surface_fen_rise(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let fade = (1.0 - fen_rise_part(p.seed, p.time, $rate)) * $opacity;
-  return Surface($colour * fade, fade, p.nrm, 1.0, vec3f(0.0), 0.0, 1.0);
+  return Surface($colour, fade * fen_rise_soft(p.uv), p.view, 1.0, vec3f(0.0), 0.0, 1.0);
 }`,
 });
