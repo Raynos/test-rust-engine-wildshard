@@ -4,6 +4,7 @@
 //! goes the same way and as smoothly at any number of pictures a second.
 
 use crate::body::Body;
+use crate::climb::{Climb, Climbing, Leads};
 use crate::glide::Glide;
 use crate::pool::{Here, Near, Touch};
 use crate::swim::Swim;
@@ -22,7 +23,7 @@ pub const EYES: f32 = 1.7;
 const RADIUS: f32 = 0.3;
 const WALK: f32 = 5.0;
 const RUN: f32 = 10.0;
-const GRAVITY: f32 = 22.0;
+pub(crate) const GRAVITY: f32 = 22.0;
 /// Speed upwards of a jump: 1.3 m high.
 const JUMP: f32 = 7.6;
 const JUMPS: u8 = 2;
@@ -31,7 +32,7 @@ const FALL: f32 = 60.0;
 /// What it climbs without a jump, and how far down it stays on the ground.
 const CLIMB: f32 = 0.5;
 /// Cosine of the steepest slope it can stand on, 50 degrees.
-const STANDS: f32 = 0.6428;
+pub(crate) const STANDS: f32 = 0.6428;
 /// Seconds in which speed follows the keys on the ground and in the air, and the eyes a step.
 const GRIP: f32 = 0.06;
 const AIR: f32 = 0.35;
@@ -138,6 +139,7 @@ pub struct Walker {
     blown: Blown,
     glide: Glide,
     swim: Swim,
+    climb: Climb,
     pub counts: Counts,
 }
 
@@ -238,6 +240,7 @@ impl Walker {
             blown: Blown::default(),
             glide: Glide::default(),
             swim: Swim::No,
+            climb: Climb::default(),
             counts: Counts::default(),
         }
     }
@@ -284,6 +287,11 @@ impl Walker {
         self.swim.is_under()
     }
 
+    /// How it is on its way up a ledge, if it is.
+    pub fn climbing(&self) -> Option<Climbing> {
+        self.climb.climbing()
+    }
+
     /// Counts its places from another point, `by` away from the old one.
     pub fn shift(&mut self, by: Vec3) {
         self.feet -= by;
@@ -296,6 +304,7 @@ impl Walker {
         self.began -= by;
         self.back = self.back.map(|(p, n)| (p - by, n));
         self.blown.shift(by);
+        self.climb.shift(by);
         (self.nowhere, self.sure) = (None, None);
     }
 
@@ -460,7 +469,39 @@ impl Walker {
         self.velocity = (self.velocity * level).with_y(falls);
     }
 
+    /// A step of a climb, if it is on one.
+    fn climbs(&mut self, touch: Here, near: &[Near], way: Vec3) -> bool {
+        let from = self.feet;
+        let Some(leads) = (self.climb).go(touch, near, &body(), from, way, STEP) else {
+            return false;
+        };
+        let into = |w: &Self| w.velocity.with_y(0.0);
+        match leads {
+            Leads::On(to) => (self.feet, self.velocity) = (to, (to - from) / STEP),
+            // It walks on as fast as it came up, and stands from the next step on.
+            Leads::Up(to) => {
+                (self.feet, self.velocity) = (to, into(self).clamp_length_max(WALK));
+                if self.climb.halts(way, false) != way {
+                    self.velocity = Vec3::ZERO;
+                }
+                self.ground = Some(Vec3::Y);
+            }
+            Leads::Off => self.velocity = Vec3::ZERO,
+        }
+        // It gets somewhere, and may jump once more if it lets go.
+        (self.jumps, self.wedged, self.leans, self.stalled) = (1, 0.0, 0.0, 0.0);
+        (self.anchor, self.hangs, self.pit) = (self.feet, self.feet, None);
+        true
+    }
+
     fn stride(&mut self, touch: Here, near: &[Near], wish: Wish) {
+        if self.climbs(touch, near, wish.way) {
+            return;
+        }
+        let wish = Wish {
+            way: self.climb.halts(wish.way, wish.jump),
+            ..wish
+        };
         if wish.jump {
             self.jump();
         }
@@ -509,6 +550,14 @@ impl Walker {
             self.velocity = v;
             let start = self.feet;
             self.motion(touch, near, v, Some(face));
+            let moved = [want * STEP, self.feet - start];
+            if self
+                .climb
+                .push(touch, near, &body(), self.feet, moved, None, STEP)
+            {
+                self.ground = None;
+                return;
+            }
             let got = (self.feet - start).dot(want) > 0.05 * STEP * want.length_squared();
             self.leans = if want == Vec3::ZERO || got {
                 0.0
@@ -534,7 +583,17 @@ impl Walker {
         } else {
             let v = level + (want - level) * (1.0 - (-STEP / AIR).exp());
             let fall = (self.velocity.y - GRAVITY * STEP).max(-FALL);
+            let start = self.feet;
             self.motion(touch, near, Vec3::new(v.x, fall, v.z), None);
+            // Only who wants to go there holds on.
+            let along = want.normalize_or_zero();
+            let moved = [along * v.dot(along).max(0.0) * STEP, self.feet - start];
+            let rises = Some(self.velocity.y);
+            if self.ground.is_none()
+                && (self.climb).push(touch, near, &body(), self.feet, moved, rises, STEP)
+            {
+                return;
+            }
         }
         // A seam in a deep pocket can keep reporting a little progress
         // in alternating directions. Check the net progress as well.

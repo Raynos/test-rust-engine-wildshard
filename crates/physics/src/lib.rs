@@ -18,6 +18,8 @@ pub use horse::{CAMEL, HORSE};
 pub use rider::{BOARD, FASTEST, HOVERS, Mount, Rider, Riding};
 pub use scene::Moved;
 mod swim;
+mod climb;
+pub use climb::Climbing;
 mod walker;
 mod water;
 pub use walker::{Counts, EYES, TALL, Walker, Wish};
