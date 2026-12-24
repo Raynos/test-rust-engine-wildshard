@@ -30,6 +30,8 @@ const LEAST: u64 = 256 << 10;
 const MOST: u64 = 4 << 20;
 /// Bytes between two wanted pieces that are fetched with them, rather than asking twice.
 const GAP: u64 = 64 << 10;
+/// The same where nothing is kept on disk: what comes along is seldom of use later.
+const GAP_IN_MEMORY: u64 = 4 << 10;
 /// Metres at which a metre of error is wanted away. As in the streamer.
 const REACH: f32 = 1_000.0;
 /// Metres a second that the flight ahead is planned for, at least.
@@ -657,6 +659,7 @@ impl Line {
         }
         let (left, now) = (self.left.saturating_sub(self.on_way), self.now);
         let most = self.request_bytes(wanted).min(left);
+        let gap = if self.room > 0 { GAP } else { GAP_IN_MEMORY };
         let f = &mut self.files[zone];
         let soon = f.ahead[piece] + TOGETHER;
         let fits = |i: usize| match wanted {
@@ -678,7 +681,7 @@ impl Line {
         while i < f.pieces.len() && missing(i) && end(i) - f.pieces[from].at <= most {
             if fits(i) {
                 to = i + 1;
-            } else if end(i) - end(to - 1) > GAP {
+            } else if end(i) - end(to - 1) > gap {
                 break;
             }
             i += 1;
@@ -688,7 +691,7 @@ impl Line {
             i -= 1;
             if fits(i) {
                 from = i;
-            } else if f.pieces[from].at - f.pieces[i].at > GAP {
+            } else if f.pieces[from].at - f.pieces[i].at > gap {
                 break;
             }
         }

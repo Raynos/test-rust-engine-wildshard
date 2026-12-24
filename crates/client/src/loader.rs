@@ -38,7 +38,7 @@ use crate::links::{Links, Making};
 use crate::moved;
 use crate::order::Cutter;
 use crate::packed::{message_of, to_message};
-use crate::pieces::{Ask, Pieces, pages_of, unpacked, unpacked_words};
+use crate::pieces::{Ask, PACKS, PACKS_IN_MEMORY, Pieces, pages_of, unpacked, unpacked_words};
 use crate::plan::Wrong;
 use crate::steps::{self, Steps, Watch, let_go, part_in, sleep, within};
 use crate::store::{self, Hash};
@@ -270,6 +270,8 @@ impl InParts {
 /// The front of a zone's file, and its coarse look behind it.
 struct Front<'a> {
     steps: &'a Steps,
+    /// See `Pieces::cut`.
+    packs: u32,
     bytes: Vec<u8>,
     /// The front once it is here, and how many bytes are wanted in all.
     start: Option<(Start, Pieces)>,
@@ -287,7 +289,7 @@ impl Front<'_> {
             return Ok(());
         };
         let start = Start::of(bytes)?;
-        let pieces = Pieces::of(&start)?;
+        let pieces = Pieces::cut(&start, self.packs)?;
         (self.front, self.wanted) = (front, pieces.first_end(front as u64));
         self.steps.tell("size", (start.size as f64).into());
         self.start = Some((start, pieces));
@@ -729,7 +731,7 @@ async fn open_front(
     let old = unsealed(FRONT, on_disk).and_then(|cut| {
         let len = cut.len() as u64;
         let start = Start::of(&front::mended(cut)).ok()?;
-        let pieces = Pieces::of(&start).ok()?;
+        let pieces = Pieces::cut(&start, loader.packs.get()).ok()?;
         (start.hash == *hash).then_some((start, pieces, len))
     });
     let old_tables = unsealed(TABLES, on_disk);
@@ -754,6 +756,7 @@ async fn open_front(
         None => {
             let mut file = Front {
                 steps,
+                packs: loader.packs.get(),
                 bytes: Vec::new(),
                 start: None,
                 front: 0,
@@ -922,6 +925,8 @@ pub struct Loader {
     /// All files of the world, and whether a world file vouches for them, so that they come in pieces.
     all: RefCell<Vec<KindFile>>,
     in_pieces: Cell<bool>,
+    /// How many bytes a piece has: see `Pieces::cut`.
+    packs: Cell<u32>,
     /// Those that are open here, by kind, and which of them to close.
     pub zones: RefCell<HashMap<usize, Held>>,
     closing: RefCell<Closing>,
@@ -984,6 +989,11 @@ impl Loader {
         let say = Array::of4(&what, &kind, &number.into(), &bytes);
         let only = Array::of1(&bytes.buffer());
         let _ = self.line.post_message_with_transferable(&say, &only);
+    }
+
+    /// Whether pieces go to disk on this visit. Said before the first zone opens.
+    fn keeps_on(&self, disk: bool) {
+        self.packs.set(if disk { PACKS } else { PACKS_IN_MEMORY });
     }
 
     fn remember(&self, kind: usize, piece: u32, bytes: Vec<u8>) {
@@ -1638,6 +1648,7 @@ async fn open(
             steps.at("opening the disk");
             let keeper = keeper(&files, &steps).await;
             let on_disk = keeper.is_on_disk();
+            loader.keeps_on(on_disk);
             for port in &lines[1..] {
                 let said = files_out(&files, on_disk, &now, has_list);
                 let _ = port.post_message(&said);
@@ -1665,7 +1676,9 @@ async fn open(
         Some(_) => {
             steps.at("waiting for the list of zones");
             let said = JsFuture::from(files).await.map_err(|e| message(&e))?;
-            if get(&said, "disk").is_truthy() {
+            let on_disk = get(&said, "disk").is_truthy();
+            loader.keeps_on(on_disk);
+            if on_disk {
                 steps.at("opening the disk");
                 loader.reader.open().await;
             }
@@ -1785,6 +1798,7 @@ pub async fn start(data: &JsValue) {
         all: RefCell::default(),
         closing: RefCell::default(),
         in_pieces: Cell::default(),
+        packs: Cell::new(PACKS),
         to_open: RefCell::default(),
         opening: Cell::default(),
         moved: RefCell::default(),
