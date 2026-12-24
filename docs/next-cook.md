@@ -17,8 +17,8 @@ A yes names its proof with three numbers: what was counted, in how many places, 
 many of the ten zones. "Proven" is about the change itself. The pictures of the
 finished files come on top, for every zone.
 
-**Two times.** Every zone's picture check has one pair at 10 seconds of page time and one at
-10 minutes. Some faults only grow while a page runs (see 20).
+**Two times.** Every zone's picture check has one pair at 10 seconds of page time and one
+at 10 minutes. Some faults only grow while a page runs (see 20).
 
 ## What, where, who
 
@@ -35,7 +35,7 @@ Who: **zones** (sources and picture blocks), **cook** (cook and file form), **gr
 | 4a | Ragged foot of the wall | Sky Reach | zones | d4bc8228 |
 | 4b | The wall under all four gates | Sky Reach | zones | 66242b7, 25f3fd1 |
 | 5a | Closed cliffs | Pine Hollow | zones | branch 569af80 |
-| 5b | The hole in the gate's crag | Pine Hollow | zones | none |
+| 5b | The hole in the gate's crag | Pine Hollow | zones | branch c2ad3fb |
 | 6 | A strut of the Powder Hoist | Brasscap | zones | none |
 | 7 | Leaves from behind keep the sun | six zones | graphics | none |
 | 8 | Ridge of the long dark roof | Cratefall | cook | none |
@@ -96,7 +96,7 @@ and not measured.
 | 17 | Pairs of the brook, near and far | no | 0 |
 | 18a | Same source as tonight's file | in the file | 0 |
 | 18b | A rebuild gives the online pack | **yes** | 0 |
-| 18c | Trees: as the file; coals: a picture | no | 0 |
+| 18c | A rebuild gives the online pack | **yes** | 0 |
 | 19a | Cook; pairs from 80 to 400 m | no | ? |
 | 19b | Cook; a walk down each winze | no | ? |
 | 19c | Build, cook, walk and ride | no | ? |
@@ -217,8 +217,11 @@ get in behind: test walkers behind 157 of them. All come from three scans in `co
   nearly one more at -179.95, 38.87, -100.57.
 - **Place, the easiest openings on foot:** -64.7, 2.4, 142.7; -165.8, 51.0, -189.0;
   -126.9, 68.6, -136.5; 89.1, 9.0, -229.4; 102.9, 21.7, -226.7.
-- **Place, another cause:** the crag at the gate, cut open for the passage, at 121.3,
-  13.1, -120.2. The cut edge needs a wall to the passage. To do.
+- **Another cause, the crag over the gate** at 121.3, 13.1, -120.2. The stair's passage is
+  cut out of it, and the cut edge, 59 m long, showed the hollow inside. **Cure:** the
+  sides of the cut that lie in the rock are walls now, 156 triangles, 196 m2. By rays on
+  the shape alone, 4,099 from outside and 2,393 from the passage: 648 saw the inside
+  before, 0 now. One crag in one zone. Not built, walked or looked at yet.
 - **Proof:** the same walkers, and the rides of boar, elk and horse, on the new file: no
   trap, and nobody behind a cliff's face. Pictures of the cliffs from the front stay as
   they are; from the side and from behind they show rock where one saw through it.
@@ -382,18 +385,22 @@ now face up, so that they hold people. It is the only one of 2,383 arrays that d
 The uncommitted changes in main's folder are an older state: older mountains, and the
 barrow's first room and door still 0.6 m lower.
 
-**Pine Hollow:** 7530a68 is the source of the online file, but for the coals, 2 cm higher
-in two places, and the water for swimming, which has a file of its own. This is by
-comparing the sources with the folder in which the pack was built.
+**Pine Hollow:** 7530a68 is the source of the online file, but for the coals, and for the
+water to swim in, which has a file of its own.
+
+**The coals lie 2 cm higher on purpose.** Two beds of coals, in `mines.ts`, are 2 cm
+higher in the source than in the file that is online. That is wanted, not a fault: after
+the recook the two files differ there.
 
 **Rebuilt in the cloud, Nalati:** with that one line put back, 5984069 gives the online
 pack to the byte: same hash, 0 of 2,383 arrays differ. One zone of ten. The state in
 main's folder differs in 1,046 arrays and has 795,841 triangles against 1,380,069.
 
-**Rebuilt in the cloud, Pine Hollow:** not proven yet. The room's pictures and models were
-missing there. All that doesn't need them agrees: the settings, lamps, movers, rides, all
-27 shaders, and every array of the mines once the coals are put back. It runs again with
-them.
+**Rebuilt in the cloud, Pine Hollow:** with the coals put back 2 cm lower, 7530a68 gives
+the online pack to the byte: same hash, 0 of 12,026 arrays differ. As committed, 38 arrays
+differ, all of them the coals.
+
+**The Village:** 6f2bfb7 is shown for its leaves only. Its whole rebuild is under way.
 
 ## 19. Sources that wait and were never cooked
 
