@@ -306,10 +306,10 @@ impl Filling {
     }
 }
 
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", feature = "native"))]
 pub use card::{CrowdPainter, Parts};
 
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", feature = "native"))]
 mod card {
     use super::*;
     use crate::device::Gpu;

@@ -1,0 +1,117 @@
+//! Stands in for the browser, so that the engine runs as a program of its own.
+//!
+//! `gpu` and `client` talk to a browser through `js-sys`, `web-sys` and `wasm-bindgen`. This crate has
+//! the part of them that those two use, under the same names, over wgpu, threads and files. So the same
+//! source makes both: the browser's version never sees this crate, and nothing is written twice. Their
+//! feature `native` puts it in the place of the three.
+//!
+//! - [`value`]: objects, lists, functions.
+//! - [`bytes`]: buffers, memory that threads share, lists of numbers.
+//! - [`promise`]: promises and the futures that wait for them.
+//! - [`thread`]: workers and their messages, timers, the next picture.
+//! - [`files`]: `fetch` from a folder, and the browser's store as another folder.
+//! - [`card`]: WebGPU and the canvas.
+//!
+//! Whoever starts the program says where its files are ([`use_folders`]), and gives a worker a
+//! [`Canvas`]. Something that isn't here yet doesn't compile, so nothing is missing in silence.
+
+mod bytes;
+mod card;
+mod files;
+mod promise;
+mod thread;
+mod value;
+
+pub use bytes::{
+    ArrayBuffer, Atomics, Float32Array, Float64Array, Int32Array, SharedArrayBuffer, Uint8Array,
+    Uint32Array,
+};
+pub use card::*;
+pub use files::*;
+pub use promise::{JsFuture, Promise, future_to_promise, spawn_local};
+pub use thread::{
+    DedicatedWorkerGlobalScope, Event, Letterbox, Main, MessageChannel, MessageEvent, MessagePort,
+    Parcel, Worker, WorkerLocation, WorkerOptions, global, live, now_ms, pump, ring_with, spawn,
+    use_script,
+};
+pub use value::{
+    Array, Closure, FromJs, Function, IntoCall, JsCast, JsString, JsValue, Object, Reflect,
+    UnwrapThrowExt,
+};
+
+/// What `use wasm_bindgen::prelude::*` brings.
+pub mod prelude {
+    pub use crate::{Closure, JsCast, JsValue, UnwrapThrowExt};
+}
+
+/// What `gpu::js` takes from the browser by hand.
+pub mod hand {
+    pub use crate::card::queue::{Answer, FrameQueue};
+    use crate::{Function, JsValue};
+
+    pub use crate::thread::now_ms;
+    thread_local! {
+        /// When the clock read 0, in milliseconds since 1970.
+        pub static CLOCK_START: f64 = crate::thread::clock_start();
+    }
+    /// From a worker to whoever started it.
+    pub fn post(message: &JsValue) {
+        crate::thread::post_to_starter(message);
+    }
+    /// `setTimeout`.
+    pub fn call_after(f: &Function, ms: i32) {
+        crate::thread::call_after(f, ms);
+    }
+}
+
+pub mod console {
+    use crate::JsValue;
+
+    fn say(sort: &str, v: &JsValue) {
+        let text = v.as_string().unwrap_or_else(|| format!("{v:?}"));
+        eprintln!("{sort}: {text}");
+    }
+    pub fn error_1(v: &JsValue) {
+        say("error", v);
+    }
+    pub fn warn_1(v: &JsValue) {
+        say("warning", v);
+    }
+    pub fn info_1(v: &JsValue) {
+        say("info", v);
+    }
+    pub fn log_1(v: &JsValue) {
+        say("info", v);
+    }
+}
+
+pub struct Date;
+impl Date {
+    /// Milliseconds since 1970.
+    pub fn now() -> f64 {
+        thread::unix_ms()
+    }
+}
+
+#[allow(non_snake_case)]
+pub mod Math {
+    /// From 0 to 1, without 1. For seeds of tests, not for secrets.
+    pub fn random() -> f64 {
+        use std::hash::{BuildHasher, RandomState};
+        let n = RandomState::new().hash_one(0u8) >> 11;
+        n as f64 / (1u64 << 53) as f64
+    }
+}
+
+/// The machine's memory. A browser says no more than 32.
+fn memory_gb() -> f64 {
+    let asked = std::process::Command::new("/usr/sbin/sysctl")
+        .args(["-n", "hw.memsize"])
+        .output();
+    let said = asked.ok().and_then(|o| String::from_utf8(o.stdout).ok());
+    let bytes: Option<f64> = said.and_then(|s| s.trim().parse().ok());
+    bytes.map_or(8.0, |b| b / f64::from(1 << 30))
+}
+fn cores() -> usize {
+    std::thread::available_parallelism().map_or(4, usize::from)
+}
