@@ -4,6 +4,7 @@ import { defineZone, solid, surface, type Zone } from '@engine2/sdk';
 import source from './source.json' with { type: 'json' };
 import { arch, bridges } from './src/bridges.ts';
 import { fires } from './src/fires.ts';
+import { LADDERS } from './src/room/world/houses.ts';
 import { roomGrade } from './src/grade.ts';
 import { steed } from './src/steed.ts';
 import { HALF_WAY, HUB, ROAD_Y, WAYS, travel } from './src/travel.ts';
@@ -36,6 +37,10 @@ export default defineZone({ slug: 'brasscap', name: 'Brasscap', seed: 1881, sour
   const moving = surface(mover, { cloud: T.cloud, air: T.air } as any);
   movers(zone, moving, (x, z) => room.terrain.heightAt(x, z));
   fires(zone, room.world.dresser.fires);
+  for (const l of LADDERS) {
+    const [dx, dz] = [Math.sin(l.yaw), Math.cos(l.yaw)], at = (y: number) => [l.x + dx * .36 - MIDDLE, y - MIDDLE, l.z + dz * .36 - MIDDLE] as const;
+    zone.winds.ladder(l.id, { foot: at(l.y0), head: at(l.y1), out: [-dx, -dz], width: .8 });
+  }
   zone.loss('people, riders, beasts, enemies and quest things the game puts in the zone');
   zone.loss('the eye that adapts, sun shafts, vignette, grain and screen shading in creases');
   zone.loss('dust in the air and the steam at the cylinders; lamps that flicker, and the light the train and the lifts carry with them');

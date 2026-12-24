@@ -5,6 +5,7 @@
 //! nobody is pulled through anything, nor up to where they can't stand.
 
 use crate::body::Body;
+use crate::ladder::{Comes, Goes, Held};
 use crate::pool::{Here, Near};
 use glam::Vec3;
 
@@ -27,6 +28,11 @@ const FINGER: Body = Body::ball(0.04);
 const TRY: f32 = 0.1;
 /// Metres from the edge to where they stand in the end: the first that has room.
 const IN: [f32; 2] = [0.32, 0.17];
+/// The wall is this near when they push against it, and when they come up a ladder.
+const TOUCHES: f32 = 0.1;
+const HANGS: f32 = 0.8;
+/// Seconds after a jump off a ladder in which nobody takes hold again.
+const FREE: f32 = 0.35;
 /// Kept free of the edge on the way round it.
 const SPARE: f32 = 0.03;
 /// Metres by which the top may be uneven.
@@ -37,13 +43,26 @@ const DEEP: f32 = 4.0;
 const TAKES: f32 = 0.3;
 const TAKES_MORE: f32 = 0.24;
 
+/// What somebody climbs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum How {
+    /// Over an edge in one pull, which goes on by itself.
+    Ledge,
+    /// As far as they want to, and they may hold still.
+    Ladder,
+    Wall,
+}
+
 /// How somebody is on their way up.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Climbing {
-    /// How much of the way is done, 0 to 1.
+    pub how: How,
+    /// How much of the way is below them, 0 to 1.
     pub part: f32,
-    /// Metres from where the feet were to the top.
+    /// Metres of the way: from where the feet were to the top, or from the foot to the head.
     pub high: f32,
+    /// Metres a second up, and along a wall to the right as they see it. 0 in a pull.
+    pub speed: [f32; 2],
     /// Level, towards the wall.
     pub into: Vec3,
 }
@@ -76,6 +95,10 @@ pub(crate) struct Climb {
     pushes: f32,
     /// They stand before a deep drop, that way, and have pushed towards it ever since the climb.
     drop: Option<Vec3>,
+    held: Option<Held>,
+    /// Seconds of walking against a ladder, and until they may take hold of one.
+    wants: f32,
+    free: f32,
 }
 
 /// What a step of climbing leads to.
@@ -85,6 +108,8 @@ pub(crate) enum Leads {
     Up(Vec3),
     /// They let go, or something is in the way.
     Off,
+    /// They jump off, at so many metres a second.
+    Jumps(Vec3),
 }
 
 fn ease(t: f32) -> f32 {
@@ -122,17 +147,66 @@ impl Pull {
 }
 
 impl Climb {
-    pub fn climbing(&self) -> Option<Climbing> {
+    pub fn climbing(&self, feet: Vec3) -> Option<Climbing> {
+        if let Some(h) = &self.held {
+            return Some(Climbing {
+                how: if h.is_wall() { How::Wall } else { How::Ladder },
+                part: h.part(feet),
+                high: h.high(),
+                speed: h.speed,
+                into: h.towards(),
+            });
+        }
         self.pull.map(|p| Climbing {
+            how: How::Ledge,
             part: ease(p.since / p.takes),
             high: p.high,
+            speed: [0.0; 2],
             into: p.into,
         })
+    }
+
+    /// Takes hold of a ladder or of a wall that is marked, if they go for one.
+    pub fn takes(&mut self, touch: Here, near: &[Near], body: &Body, who: &Comes, dt: f32) {
+        self.free = (self.free - dt).max(0.0);
+        if self.held.is_none() && self.pull.is_none() && self.free == 0.0 {
+            self.held = Held::take(touch, near, body, who, &mut self.wants, dt);
+        }
+    }
+
+    /// A step on a ladder.
+    fn holds(
+        &mut self,
+        mut held: Held,
+        touch: Here,
+        near: &[Near],
+        body: &Body,
+        [feet, way]: [Vec3; 2],
+        dt: f32,
+    ) -> Leads {
+        let to = match held.go(touch, near, body, feet, way, dt) {
+            Goes::On(to) => to,
+            Goes::Over(to) => {
+                // Hands on the edge: from there it is a pull like any other.
+                let (into, high) = (held.towards(), [LOW_IN_AIR, HIGH]);
+                self.pull = find(touch, near, body, to, into, high, Some(into));
+                to
+            }
+            Goes::Off => {
+                (self.held, self.free) = (None, FREE);
+                return Leads::Off;
+            }
+        };
+        self.held = self.pull.is_none().then_some(held);
+        Leads::On(to)
     }
 
     pub fn shift(&mut self, by: Vec3) {
         if let Some(p) = &mut self.pull {
             p.feet -= by;
+        }
+        if let Some(h) = &mut self.held {
+            h.shift(by);
         }
     }
 
@@ -150,9 +224,19 @@ impl Climb {
         near: &[Near],
         body: &Body,
         feet: Vec3,
-        way: Vec3,
+        [way, jump]: [Vec3; 2],
         dt: f32,
     ) -> Option<Leads> {
+        if let Some(held) = self.held {
+            if jump != Vec3::ZERO {
+                *self = Self {
+                    free: FREE,
+                    ..Self::default()
+                };
+                return Some(Leads::Jumps(held.jumps()));
+            }
+            return Some(self.holds(held, touch, near, body, [feet, way], dt));
+        }
         let pull = self.pull.as_mut()?;
         pull.since += dt;
         let part = pull.since / pull.takes;
@@ -220,7 +304,8 @@ impl Climb {
             self.pushes = 0.0;
         }
         let low = if rises.is_some() { LOW_IN_AIR } else { LOW };
-        let Some(pull) = find(touch, near, body, feet, wish.normalize(), [low, most]) else {
+        let ahead = wish.normalize();
+        let Some(pull) = find(touch, near, body, feet, ahead, [low, most], None) else {
             return false;
         };
         // A jump that gets up there by itself is quicker.
@@ -238,7 +323,8 @@ fn body_middle(body: &Body) -> f32 {
     body.half.y + body.radius
 }
 
-/// The way up an edge that lies straight ahead, if there is one and room for all of it.
+/// The way up an edge that lies straight ahead, if there is one and room for all of it. `ladder` is
+/// the way into the wall for somebody who hangs before it.
 fn find(
     touch: Here,
     near: &[Near],
@@ -246,6 +332,7 @@ fn find(
     feet: Vec3,
     ahead: Vec3,
     [low, high]: [f32; 2],
+    ladder: Option<Vec3>,
 ) -> Option<Pull> {
     let r = body.radius;
     let up = Vec3::Y * body_middle(body);
@@ -255,8 +342,12 @@ fn find(
     if !touch.has(near, feet - Vec3::Y * 0.3, Vec3::Y * (tall + 0.3), wide) {
         return None;
     }
-    let wall = touch.sweep(near, body, feet + up, ahead * 0.1)?;
-    let into = -wall.normal.with_y(0.0).try_normalize()?;
+    let into = if let Some(into) = ladder {
+        into
+    } else {
+        let wall = touch.sweep(near, body, feet + up, ahead * TOUCHES)?;
+        -wall.normal.with_y(0.0).try_normalize()?
+    };
     if into.dot(ahead) < STRAIGHT {
         return None;
     }
@@ -276,7 +367,7 @@ fn find(
                 && touch.sweep(near, body, b + up, a - b).is_none()
                 && whole(b)
     };
-    let reach = r + 0.3 + IN[1];
+    let reach = r + IN[1] + if ladder.is_some() { HANGS } else { 0.3 };
     // From below, where the wall is, to where a finger gets over it.
     let mut face = None;
     let mut h = low - TRY * 0.5;

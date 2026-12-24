@@ -6,6 +6,7 @@
 use crate::body::Body;
 use crate::climb::{Climb, Climbing, Leads};
 use crate::glide::Glide;
+use crate::ladder::Comes;
 use crate::pool::{Here, Near, Touch};
 use crate::swim::Swim;
 use crate::wind::{Blown, Goes};
@@ -287,9 +288,9 @@ impl Walker {
         self.swim.is_under()
     }
 
-    /// How it is on its way up a ledge, if it is.
+    /// How it is on its way up a ledge, a ladder or a wall, if it is.
     pub fn climbing(&self) -> Option<Climbing> {
-        self.climb.climbing()
+        self.climb.climbing(self.feet)
     }
 
     /// Counts its places from another point, `by` away from the old one.
@@ -470,11 +471,21 @@ impl Walker {
     }
 
     /// A step of a climb, if it is on one.
-    fn climbs(&mut self, touch: Here, near: &[Near], way: Vec3) -> bool {
-        let from = self.feet;
-        let Some(leads) = (self.climb).go(touch, near, &body(), from, way, STEP) else {
+    fn climbs(&mut self, touch: Here, near: &[Near], wish: Wish) -> bool {
+        let (from, way) = (self.feet, wish.way);
+        let who = Comes {
+            feet: from,
+            velocity: self.velocity,
+            way,
+            ground: self.ground.is_some(),
+            steps_off: self.jumps == 0,
+        };
+        self.climb.takes(touch, near, &body(), &who, STEP);
+        let wants = [way, if wish.jump { Vec3::Y } else { Vec3::ZERO }];
+        let Some(leads) = (self.climb).go(touch, near, &body(), from, wants, STEP) else {
             return false;
         };
+        self.ground = None;
         let into = |w: &Self| w.velocity.with_y(0.0);
         match leads {
             Leads::On(to) => (self.feet, self.velocity) = (to, (to - from) / STEP),
@@ -487,6 +498,7 @@ impl Walker {
                 self.ground = Some(Vec3::Y);
             }
             Leads::Off => self.velocity = Vec3::ZERO,
+            Leads::Jumps(velocity) => self.velocity = velocity,
         }
         // It gets somewhere, and may jump once more if it lets go.
         (self.jumps, self.wedged, self.leans, self.stalled) = (1, 0.0, 0.0, 0.0);
@@ -495,7 +507,7 @@ impl Walker {
     }
 
     fn stride(&mut self, touch: Here, near: &[Near], wish: Wish) {
-        if self.climbs(touch, near, wish.way) {
+        if self.climbs(touch, near, wish) {
             return;
         }
         let wish = Wish {
