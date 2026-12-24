@@ -12,10 +12,15 @@ fn surface_pine_sky(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   // Soft heaps of cloud, bright on the side of the sun, and thin streaks above them.
   let q = d.xz / (d.y + 0.22); let drift = vec2f(p.time * 0.004, 0.0); var cover = 0.0;
   if (d.y > 0.0) {
-    let thick = ws_fbm2(q * vec2f(0.9, 1.5) + drift, 4) * 0.9375; let lee = ws_fbm2(q * vec2f(0.9, 1.5) + drift + sun.xz * 0.16, 4) * 0.9375;
+    // Each cloud noise is the dearest part of this sky, so only where it can be seen.
+    let thick = ws_fbm2(q * vec2f(0.9, 1.5) + drift, 4) * 0.9375;
     cover = smoothstep(0.5, 0.7, thick) * smoothstep(0.02, 0.25, d.y);
-    c = mix(c, mix(vec3f(0.777, 0.84, 0.9975), vec3f(2.2, 1.98, 1.72), clamp((thick - lee) * 5.0 + 0.55, 0.0, 1.0)) * (0.8 + 0.6 * s8), cover * 0.82);
-    c = mix(c, vec3f(1.9, 1.8, 1.7), smoothstep(0.55, 0.85, ws_fbm2(q * vec2f(0.5, 3.4) + 11.0 + drift * 0.5, 4) * 0.9375) * smoothstep(0.2, 0.6, d.y) * 0.3 * (1.0 - cover));
+    if (cover > 0.0) {
+      let lee = ws_fbm2(q * vec2f(0.9, 1.5) + drift + sun.xz * 0.16, 4) * 0.9375;
+      c = mix(c, mix(vec3f(0.777, 0.84, 0.9975), vec3f(2.2, 1.98, 1.72), clamp((thick - lee) * 5.0 + 0.55, 0.0, 1.0)) * (0.8 + 0.6 * s8), cover * 0.82);
+    }
+    let high = smoothstep(0.2, 0.6, d.y) * 0.3 * (1.0 - cover);
+    if (high > 0.0) { c = mix(c, vec3f(1.9, 1.8, 1.7), smoothstep(0.55, 0.85, ws_fbm2(q * vec2f(0.5, 3.4) + 11.0 + drift * 0.5, 4) * 0.9375) * high); }
   }
   c += vec3f(40.0, 28.0, 15.0) * smoothstep(0.99955, 0.9998, s1) * ${SCATTER};
   let fog = ${haze} + vec3f(1.0, 0.62, 0.3) * (s8 * 0.5 + s32 * 0.8) * ${SCATTER};
