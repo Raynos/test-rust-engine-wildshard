@@ -10,6 +10,7 @@
 //!   fused multiply and add: they differ in the last bit. `+ - * /`, `sqrt` and `round` don't.
 
 pub mod astc;
+pub mod linked;
 pub mod model;
 pub mod picture;
 pub mod solid;
@@ -21,11 +22,14 @@ use std::sync::OnceLock;
 
 /// How many contexts the numbers of one kind have. A pack picks a set of tables for each kind.
 /// Groups: triangles, places, normals, baked colours, light, uv, aims, author's values, heads, finished
-/// light. Then solid pages: triangles, places. Then tiles: heads, numbers.
-pub const FAMILIES: [usize; 14] = [24, 18, 9, 22, 14, 22, 18, 38, 34, 22, 16, 10, 64, 102];
+/// light. Then solid pages: triangles, places. Then tiles: heads, numbers. Then those of groups once more, by [`linked`].
+pub const FAMILIES: [usize; 24] = [
+    24, 18, 9, 22, 14, 22, 18, 38, 34, 22, 16, 10, 64, 102, 24, 54, 9, 22, 14, 37, 27, 38, 37, 22,
+];
 pub const OF_GROUPS: std::ops::Range<usize> = 0..10;
 pub const OF_SOLIDS: std::ops::Range<usize> = 10..12;
 pub const OF_PICTURES: std::ops::Range<usize> = 12..14;
+pub const OF_LINKED: std::ops::Range<usize> = 14..24;
 /// The first context of a kind.
 pub const fn first(family: usize) -> usize {
     let (mut i, mut sum) = (0, 0);
@@ -49,6 +53,8 @@ const BAD: Error = Error::Decode("a pack with tables");
 pub trait Coder {
     /// False for one that only walks over a group that is known.
     const HEADS: bool = true;
+    /// True for the reader: whoever calls it has no true values, and the compiler leaves out what they are for.
+    const READS: bool = false;
     fn token(&mut self, context: usize, v: u32) -> u32;
     /// `n` is 16 at most.
     fn bits(&mut self, v: u32, n: u32) -> u32;
@@ -124,6 +130,8 @@ struct Table {
 
 /// The tables, ready to read with. About 2.6 KB for each different one.
 pub struct Tables {
+    /// The contexts that they are for.
+    contexts: std::ops::Range<usize>,
     /// By set and context: which of `different`.
     of: Vec<u16>,
     different: Vec<Table>,
@@ -135,6 +143,10 @@ pub const VERSION: u8 = crate::zone::packing::TABLES;
 /// Start of the blake3 of the tables of that version. New tables need a new number once a file with these is online.
 pub const TABLES_HASH: &str = "a7cfaef0b0d0dfb17156461e8dbb2913";
 pub const TABLES_FILE: &[u8] = include_bytes!("coder/tables.bin");
+/// The same for `packing::LEARNT` and `packing::LINKED`.
+pub const LINKED_VERSION: u8 = crate::zone::packing::LEARNT;
+pub const LINKED_HASH: &str = "516a4f58deb5c720e0069fe8a6abac6e";
+pub const LINKED_FILE: &[u8] = include_bytes!("coder/linked.bin");
 
 /// How many of `SCALE` each token of a context has.
 pub type Shares = [u16; TOKENS];
@@ -159,22 +171,39 @@ impl Tables {
         })
     }
 
+    /// Those for [`linked`]. They are made when the first such pack comes.
+    pub fn linked() -> &'static Self {
+        static LINKED: OnceLock<Tables> = OnceLock::new();
+        LINKED.get_or_init(|| Self::parse_linked(LINKED_FILE).expect("tested"))
+    }
+    pub fn parse_linked(file: &[u8]) -> Result<Self> {
+        let (version, packed) = file.split_at_checked(4).ok_or(BAD)?;
+        if version != [LINKED_VERSION, 0, 0, 0] {
+            return Err(BAD);
+        }
+        let contexts = first(OF_LINKED.start)..first(OF_LINKED.end);
+        Self::from_shares(&unpack_shares(packed, SETS * contexts.len())?, OF_LINKED)
+    }
+
     /// The version of the coder, then zstd of the shares of all tokens but those of pictures, as u16s by set
     /// and context. `pictures`: theirs, for fewer sets.
     pub fn parse(file: &[u8], pictures: &[Shares]) -> Result<Self> {
         const OTHERS: usize = first(OF_PICTURES.start);
+        const PICTURES: usize = first(OF_PICTURES.end) - OTHERS;
         let (version, packed) = file.split_at_checked(4).ok_or(BAD)?;
-        if version != [VERSION, 0, 0, 0] || pictures.is_empty() || !pictures.len().is_multiple_of(CONTEXTS - OTHERS) {
+        if version != [VERSION, 0, 0, 0] || pictures.is_empty() || !pictures.len().is_multiple_of(PICTURES) {
             return Err(BAD);
         }
         let others = unpack_shares(packed, SETS * OTHERS)?;
-        let sets = others.chunks(OTHERS).zip(pictures.chunks(CONTEXTS - OTHERS).cycle());
+        let sets = others.chunks(OTHERS).zip(pictures.chunks(PICTURES).cycle());
         let all: Vec<Shares> = sets.flat_map(|(a, b)| a.iter().chain(b).copied()).collect();
-        Self::from_shares(&all)
+        Self::from_shares(&all, 0..OF_PICTURES.end)
     }
 
-    pub fn from_shares(shares: &[Shares]) -> Result<Self> {
-        if shares.len() != SETS * CONTEXTS {
+    /// By set and context, for the contexts of these kinds.
+    pub fn from_shares(shares: &[Shares], families: std::ops::Range<usize>) -> Result<Self> {
+        let contexts = first(families.start)..first(families.end);
+        if shares.len() != SETS * contexts.len() {
             return Err(BAD);
         }
         let mut known = std::collections::HashMap::new();
@@ -196,7 +225,7 @@ impl Tables {
             });
             of.push(n as u16);
         }
-        Ok(Self { of, different })
+        Ok(Self { contexts, of, different })
     }
 
     /// Bits that a token costs.
@@ -205,7 +234,7 @@ impl Tables {
     }
 
     fn table(&self, set: u8, context: usize) -> &Table {
-        &self.different[self.of[set as usize * CONTEXTS + context] as usize]
+        &self.different[self.of[set as usize * self.contexts.len() + context - self.contexts.start] as usize]
     }
 
     /// Reads a group, or a near part if `base` is there: the group whose near part it is, which
@@ -226,14 +255,36 @@ impl Tables {
         Ok(Ways::new(ways, to))
     }
 
+    /// Reads a group of `packing::LEARNT`, or with `above` one of `packing::LINKED`: every coarser group that its slots
+    /// name has to be there. These are the tables of [`Tables::linked`].
+    pub fn read_linked(&self, pack: &[u8], above: Option<&[linked::Above]>, to: &mut Group) -> Result<Ways> {
+        let mut d = Decoder::new(self, pack, OF_LINKED)?;
+        let ways = linked::group(&mut d, None, above, to)?;
+        d.end()?;
+        to.check()?;
+        Ok(Ways { of: Ways::sign(to), list: WayList::Linked(ways.into()) })
+    }
+    /// Reads a near part of `packing::LEARNT`.
+    pub fn read_near_linked(&self, pack: &[u8], base: &Group, ways: &Ways, to: &mut Group) -> Result<()> {
+        let WayList::Linked(list) = &ways.list else { return Err(BAD) };
+        if ways.of != Ways::sign(base) || list.len() != base.points.len() {
+            return Err(BAD);
+        }
+        let mut d = Decoder::new(self, pack, OF_LINKED)?;
+        linked::near(&mut d, None, base, list, to)?;
+        d.end()?;
+        to.check()
+    }
+
     /// Reads a near part as [`Tables::read`] does, but needn't walk over its whole base again. `ways` are
     /// those of this very base: others are refused, or give another near part.
     pub fn read_near(&self, pack: &[u8], base: &Group, ways: &Ways, to: &mut Group) -> Result<()> {
-        if ways.of != Ways::sign(base) || ways.list.len() != base.points.len() {
+        let WayList::Old(list) = &ways.list else { return Err(BAD) };
+        if ways.of != Ways::sign(base) || list.len() != base.points.len() {
             return Err(BAD);
         }
         let mut d = Decoder::new(self, pack, OF_GROUPS)?;
-        model::near(&mut d, None, base, &ways.list, to)?;
+        model::near(&mut d, None, base, list, to)?;
         d.end()?;
         to.check()
     }
@@ -243,13 +294,19 @@ impl Tables {
 /// its near part opens sooner.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Ways {
-    list: Box<[model::Way]>,
+    list: WayList,
     /// Which clusters these are for: a way names points by their number in a cluster.
     of: u32,
 }
+/// Each coder has its own.
+#[derive(Clone, Debug, PartialEq)]
+enum WayList {
+    Old(Box<[model::Way]>),
+    Linked(Box<[linked::Way]>),
+}
 impl Ways {
     fn new(list: Vec<model::Way>, group: &Group) -> Self {
-        Self { list: list.into(), of: Self::sign(group) }
+        Self { list: WayList::Old(list.into()), of: Self::sign(group) }
     }
     fn sign(group: &Group) -> u32 {
         group.clusters.iter().fold(0, |a: u32, c| (a ^ c.points as u32).wrapping_mul(0x9e37_79b1).rotate_left(13))
@@ -258,9 +315,20 @@ impl Ways {
     pub fn of(group: &Group) -> Result<Self> {
         Ok(Self::new(model::walk(group)?, group))
     }
+    /// The same for a near part of `packing::LEARNT`.
+    pub fn of_linked(group: &Group) -> Result<Self> {
+        Ok(Self { of: Self::sign(group), list: WayList::Linked(linked::walk(group)?.into()) })
+    }
+    /// Whether they are for `packing::LEARNT`.
+    pub fn are_linked(&self) -> bool {
+        matches!(self.list, WayList::Linked(_))
+    }
     /// How much memory they take.
     pub fn bytes(&self) -> usize {
-        size_of_val(&*self.list)
+        match &self.list {
+            WayList::Old(l) => size_of_val(&**l),
+            WayList::Linked(l) => size_of_val(&**l),
+        }
     }
 }
 
@@ -310,6 +378,7 @@ impl<'a> Decoder<'a> {
     }
 }
 impl Coder for Decoder<'_> {
+    const READS: bool = true;
     #[inline(always)]
     fn token(&mut self, context: usize, _: u32) -> u32 {
         let t = self.tables[context];

@@ -1948,6 +1948,11 @@ fn the_new_form_holds_the_same() {
     use cook::back::{back, same_pages};
     let made = back(&new).expect("pages from the new form");
     println!("{}", same_pages(&file, &made).expect("the same pages"));
+    // The other packing of the same groups opens to the same bytes.
+    let linked = cook::renew::Form { linked: true, ..Default::default() };
+    let (less, _) = cook::renew::renew_as(&file, linked, None).expect("the form with linked groups");
+    println!("{} bytes, with linked groups {}", new.len(), less.len());
+    assert!(less.len() < new.len() && back(&less).expect("its pages") == made);
     println!("{}", ::cook::prove::Prover::of_made(&made).expect("file").run(60, 3).expect("no crack in those pages"));
     let [was, is] = [&file, &made].map(|f| ::cook::back::ends_meet(f).expect("light"));
     println!("before: {was}after: {is}");

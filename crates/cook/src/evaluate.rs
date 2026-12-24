@@ -193,6 +193,9 @@ impl Evaluator {
         if j.materials.iter().all(|m| m.surface.is_none()) {
             return Ok(None);
         }
+        if wgpu::Instance::enabled_backend_features().is_empty() {
+            return Err("this zone has shaders of its own, and to bake them the cook needs a graphics card: on this system it has none".into());
+        }
         let instance = wgpu::Instance::default();
         let adapter = pollster::block_on(instance.request_adapter(&Default::default()))
             .map_err(|e| format!("shaders can't be baked without a graphics processor: {e}"))?;

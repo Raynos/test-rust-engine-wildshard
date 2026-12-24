@@ -4,6 +4,7 @@
 
 use crate::{half, picture};
 use format::batch::Batch;
+use format::coder::linked::Above;
 use format::coder::write::Written;
 use format::coder::{self, Loss};
 use format::group::{self, Cluster, Group, Kind, NO_AIM, NO_SOURCE, OWN, Point, Worn, aim, aim_parts, parts};
@@ -75,6 +76,8 @@ pub struct Form {
     /// 240 m on. That isn't right yet: it is the light of a surface's front, also for who looks at its back, a zone's
     /// shader finds no sun at the end of a change, and the share of ground isn't at every step.
     pub frozen: bool,
+    /// Groups by `packing::LEARNT` and `packing::LINKED`. Only for readers that know them: pages from release 37 on.
+    pub linked: bool,
     /// Every part but the packs without zstd, for tests that change something in it.
     pub plain: bool,
 }
@@ -1110,6 +1113,23 @@ fn pack_group(g: &Group, base: Option<&Group>, line: &[u8]) -> Result<Pack, Stri
     })
 }
 
+/// A group and its near part, kept until those that it leads into are there too.
+type Shape = (Group, Option<Group>);
+/// How many percent smaller a group has to become by `packing::LEARNT` or `packing::LINKED`.
+const WORTH: usize = 2;
+/// The same with `packing::LEARNT`, or `packing::LINKED` if `above` is there: the coarser groups that it leads into.
+fn pack_linked(g: &Group, base: Option<&Group>, above: Option<&[Above]>) -> Result<Pack, String> {
+    let mut line = vec![];
+    g.write_line(&mut line).map_err(|e| e.to_string())?;
+    let zipped = pack(&line);
+    let tables = Written::linked(g, base, above).map_err(|e| e.to_string())?;
+    let packing = if above.is_some() { packing::LINKED } else { packing::LEARNT };
+    Ok(match tables.pack_linked(coder::Tables::linked()) {
+        Ok(stored) if stored.len() < zipped.stored.len() => Pack { packing, stored },
+        _ => zipped,
+    })
+}
+
 /// The solid pages by whichever packer makes them shorter, and the tables that say so.
 fn solids(s: &Shard<'_>) -> format::read::Result<(Vec<Pack>, Vec<u8>)> {
     if s.solid.is_empty() {
@@ -1307,7 +1327,7 @@ fn renew_with(file: &[u8], form: Form, tiles: &[Pack]) -> Result<(Vec<u8>, Strin
     for o in src.by_group.iter().flatten().filter(|o| o.c.source != NONE) {
         replaces[o.c.source as usize] += 1;
     }
-    let done: Vec<(GroupPacks, Sums)> = (0..n as u32)
+    let done: Vec<(GroupPacks, Sums, Option<Shape>)> = (0..n as u32)
         .into_par_iter()
         .map(|g| {
             let row = &src.groups[g as usize];
@@ -1336,7 +1356,7 @@ fn renew_with(file: &[u8], form: Form, tiles: &[Pack]) -> Result<(Vec<u8>, Strin
                 record.kb = kb(b.write_card(g as u16, &mut card))?;
                 record.clusters = runs.len().min(255) as u8;
                 let sums = Sums { kb: record.kb as usize, ..Default::default() };
-                return Ok((GroupPacks { record, parents, base: pack(&line), near: None }, sums));
+                return Ok((GroupPacks { record, parents, base: pack(&line), near: None }, sums, None));
             }
             let (base, near, mut sums) = renew_group(&src, &plans, g)?;
             if base.clusters.iter().any(|c| c.source == NO_SOURCE) {
@@ -1346,21 +1366,45 @@ fn renew_with(file: &[u8], form: Form, tiles: &[Pack]) -> Result<(Vec<u8>, Strin
             base.write_line(&mut line).map_err(|e| format!("group {g}: {e}"))?;
             record.kb = kb(base.write_card(g as u16, &mut card).map_err(text)?)?;
             let packed = pack_group(&base, None, &line)?;
-            let near = near.map(|near| {
+            let near_pack = near.as_ref().map(|near| {
                 line.clear();
                 card.clear();
                 near.write_line(&mut line).map_err(|e| format!("near part of group {g}: {e}"))?;
                 record.near_kb = kb(near.write_card(g as u16, &mut card).map_err(text)?)?;
-                pack_group(&near, Some(&base), &line)
+                pack_group(near, Some(&base), &line)
             });
-            let near = near.transpose()?;
+            let near_pack = near_pack.transpose()?;
             (sums.kb, sums.near_kb) = (record.kb as usize, record.near_kb as usize);
-            Ok((GroupPacks { record, parents, base: packed, near }, sums))
+            Ok((GroupPacks { record, parents, base: packed, near: near_pack }, sums, form.linked.then_some((base, near))))
         })
         .collect::<Result<_, String>>()?;
     let mut sums = Sums::default();
     done.iter().for_each(|d| sums.add(&d.1));
-    let groups: Vec<GroupPacks> = done.into_iter().map(|d| d.0).collect();
+    let shapes: Vec<&Option<Shape>> = done.iter().map(|d| &d.2).collect();
+    let mut led = vec![false; n];
+    src.parents.iter().flatten().for_each(|p| led[*p as usize] = true);
+    // Now that all groups are there, those that nothing finer leads into are written with their coarser ones in view.
+    let linked: Vec<Option<(Pack, Option<Pack>)>> = shapes
+        .par_iter()
+        .enumerate()
+        .map(|(g, shape)| {
+            let Some((base, near)) = shape else { return Ok(None) };
+            let above: Vec<Above> = base.slots.iter().filter_map(|s| Some(Above { number: s.group, group: &shapes[s.group as usize].as_ref()?.0 })).collect();
+            let above = (!led[g] && !above.is_empty()).then_some(&above[..]);
+            let near = near.as_ref().map(|n| pack_linked(n, Some(base), None)).transpose()?;
+            Ok(Some((pack_linked(base, None, above)?, near)))
+        })
+        .collect::<Result<_, String>>()?;
+    let mut groups: Vec<GroupPacks> = done.into_iter().map(|d| d.0).collect();
+    for (to, l) in groups.iter_mut().zip(linked) {
+        // Opening the new packing takes a little longer, so it has to be worth it. Both parts of a group go the same way.
+        let size = |base: &Pack, near: &Option<Pack>| base.stored.len() + near.as_ref().map_or(0, |n| n.stored.len());
+        if let Some((base, near)) = l
+            && size(&base, &near) * 100 < size(&to.base, &to.near) * (100 - WORTH)
+        {
+            (to.base, to.near) = (base, near);
+        }
+    }
 
     let (solids, solid_tables) = solids(s).map_err(text)?;
 
