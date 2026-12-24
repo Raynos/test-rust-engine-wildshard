@@ -41,6 +41,11 @@ const SEES_AHEAD: f32 = 0.8;
 const ASIDE: [f32; 5] = [0.15, 0.3, 0.45, 0.6, 0.8];
 const GIVES_WAY: [f32; 2] = [0.5, 14.0];
 const SILL: f32 = 0.12;
+/// Whoever a lift is about to take down steps further onto its floor, away from what they would stay on: as far as
+/// this, and at most at so many metres a second. If it goes down by less than `OVER` that isn't needed.
+const STEPS_IN: [f32; 8] = [0.15, 0.3, 0.45, 0.6, 0.8, 1.0, 1.2, 1.4];
+const MOST_IN: f32 = 4.0;
+const OVER: f32 = 0.2;
 /// Whoever a lift carries down goes with it past what it passes through itself, if it is at least so many metres
 /// further down after one of these numbers of seconds. Else that is the floor where it comes to rest.
 const GOES_ON: f32 = 0.6;
@@ -565,10 +570,15 @@ impl Carried {
                     sinks = way.y < 0.0;
                     let ahead = now + SEES_AHEAD as f64;
                     let rises = self.by(touch, near, on, now, ahead);
+                    let free = |to: Vec3| {
+                        let out = touch.still().out_of(near, body, to + middle);
+                        out.length() <= TOUCHES
+                    };
                     let goes_on = || {
                         let after = |s| self.by(touch, near, on, now, now + s);
-                        let lower = |b: By| b.of(*feet).y - feet.y < -GOES_ON;
-                        GOES_ON_IN.iter().any(|&s| after(s).is_some_and(lower))
+                        let past_it =
+                            |b: By| b.of(*feet).y - feet.y < -GOES_ON && free(b.of(*feet));
+                        GOES_ON_IN.iter().any(|&s| after(s).is_some_and(past_it))
                     };
                     let is_in_it = || {
                         let out = touch.still().out_of(near, body, *feet + middle + way);
@@ -587,6 +597,9 @@ impl Carried {
                     if let Some(rises) = rises.filter(|_| rose && long <= PAUSE) {
                         let up = rises.of(*feet) - *feet;
                         *feet += gives_way(touch, near, body, *feet + middle, up, on) * long;
+                    }
+                    if long <= PAUSE && !passes {
+                        *feet += self.steps_in(touch, near, body, *feet + middle, on) * long;
                     }
                     by = Some(b);
                 }
@@ -650,6 +663,62 @@ impl Carried {
             let (min, max) = (c.min + edge, c.max - edge);
             (min.x..max.x).contains(&p.x) && (min.z..max.z).contains(&p.z)
         })
+    }
+
+    /// Metres a second to the side, further onto the floor of a lift that is about to go down, for whoever would stay
+    /// on the edge of a landing, or on a rock that reaches into the lift where it comes to rest.
+    fn steps_in(&self, touch: Here, near: &[Near], body: &Body, at: Vec3, on: On) -> Vec3 {
+        let still = touch.still();
+        let now = self.seconds;
+        let after = |s: f32| {
+            let b = self.by(touch, near, on, now, now + s as f64);
+            b.map_or(Vec3::ZERO, |b| b.of(at) - at)
+        };
+        let down = after(SEES_AHEAD);
+        if down.y > -OVER || down.y > -0.7 * down.length() {
+            return Vec3::ZERO;
+        }
+        // Where it comes to rest its floor may lie a little under the one there.
+        let down = down * (1.0 - SILL / down.length());
+        let hit = still.sweep(near, body, at, down);
+        let Some(hit) = hit.filter(|h| h.normal.y > 0.0) else {
+            return Vec3::ZERO;
+        };
+        let Some(c) = touch.pages.carrier(on) else {
+            return Vec3::ZERO;
+        };
+        let pose = c.pose(now);
+        let own = |p: Vec3| pose.turn.inverse() * (p - on.at - pose.pos);
+        let inside = |p: Vec3, edge: f32| {
+            let p = own(p);
+            (c.min.x + edge..c.max.x - edge).contains(&p.x)
+                && (c.min.z + edge..c.max.z - edge).contains(&p.z)
+        };
+        // What it passes through itself they pass too, if they are free after that.
+        let ends = still.out_of(near, body, at + down);
+        if !inside(at, 0.0) || inside(hit.point, TOUCHES) && ends.length() <= TOUCHES {
+            return Vec3::ZERO;
+        }
+        let foot = Body::ball(0.05);
+        let low = Vec3::Y * -(body.half.y + body.radius + 0.6);
+        let half = body.half.y + body.radius;
+        let chest = Body::capsule(body.radius, half);
+        let goes = |to: &Vec3| {
+            let floor = touch.movers().sweep(near, &foot, at + *to, low);
+            floor.is_some_and(|h| h.on == Some(on))
+                && still.sweep(near, body, at + *to, down).is_none()
+                && touch
+                    .sweep(near, &chest, at - Vec3::Y * (half * 0.5 - SILL), *to)
+                    .is_none()
+        };
+        let ways = [Vec3::X, Vec3::NEG_X, Vec3::Z, Vec3::NEG_Z];
+        let mut all = STEPS_IN.iter().flat_map(|&far| ways.map(|w| w * far));
+        let to = all.find(goes).unwrap_or(Vec3::ZERO);
+        let far = hit.part * down.length();
+        let mut soon = (1..=8).map(|i| SEES_AHEAD * i as f32 / 8.0);
+        let left = soon.find(|&s| -after(s).y > far).unwrap_or(SEES_AHEAD);
+        let fast = to.length() / left;
+        to.normalize_or_zero() * fast.clamp(GIVES_WAY[0], MOST_IN)
     }
 
     /// After a step: what the body stands on now, or that it is in the air. `floats` says that nothing but gravity

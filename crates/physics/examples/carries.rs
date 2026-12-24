@@ -273,8 +273,10 @@ impl World<'_> {
                     let begins = secs < 1.5;
                     // At its end a lift's floor may lie a little below the one that it comes to.
                     let gone = by.with_y(0.0).length() > 1.6 || by.y.abs() > 0.7;
-                    away = if rides { 0.0 } else { away + DT };
-                    if put > 0 || !begins && (gone || away > 3.0) {
+                    // Where it rests its floor may lie just under the one that they stand on.
+                    let rests = pose(self, s + t - DT as f64).pos.distance(p.pos) < 1e-4;
+                    away = if rides || rests { 0.0 } else { away + DT };
+                    if put > 0 || !begins && (gone || away > 1.0) {
                         lost.push(format!(
                             "{how} from y {:.1} at {first:.2} on it: off after {t:.1} s at {feet:.2}, {by:.2} from there, put {put}",
                             at.pos.y

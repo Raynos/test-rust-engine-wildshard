@@ -864,7 +864,7 @@ impl Walker {
         // Whoever falls through rock that is open from above meets its underside from behind, where nothing stops
         // them. Put back again and again they would hang there for ever.
         let [soon, near_by, late] = HANGS;
-        let falls_through = face.is_none() && velocity.y < 0.0 && movement.touched.is_none() && {
+        let falls_through = face.is_none() && velocity.y <= 0.0 && movement.touched.is_none() && {
             self.wedged > late || self.wedged > soon && out.length() < near_by
         };
         if out.length_squared() > 0.01 * 0.01
