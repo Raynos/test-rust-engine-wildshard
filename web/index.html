@@ -291,7 +291,7 @@
 <script>
   // What nobody waits for: these come one after another once the picture is sharp, or half a minute after PLAY
   // could be pressed. Without one of them, or with a fault in it, the page is whole all the same.
-  window.later = ["./map.js"];
+  window.later = ["./map.js", "./music.js"];
   {
     const files = JSON.parse(document.getElementById("files")?.textContent || "{}");
     /** The address of a file that isn't in this page's text. Online it names the content, and is null for one that

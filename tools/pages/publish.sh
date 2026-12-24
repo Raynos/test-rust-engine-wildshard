@@ -94,12 +94,9 @@ fi
 mkdir "$work/in"
 ln -s "$data"/* "$work/in/"
 if [ -e "$work/page/music.js" ]; then
-  music=$(full "${MUSIC:-out/music}") pieces=0
-  for file in "$music"/music-*.m4a; do
-    [ -e "$file" ] || continue
-    ln -sf "$file" "$work/in/" && pieces=$((pieces + 1))
-  done
-  echo "music: $pieces pieces from $music"
+  music=$(full "${MUSIC:-out/music}")
+  node "$work/commit/tools/music/whole.ts" "$music" "$work/page/music.js" || { echo "Not uploaded: $music isn't the music of this page. tools/music/render.ts makes it."; exit 1; }
+  ln -sf "$music"/music-*.m4a "$work/in/"
 fi
 node "$work/commit/tools/pages/prepare.ts" "$work/page" "$work/in" "$world" "$work"
 
