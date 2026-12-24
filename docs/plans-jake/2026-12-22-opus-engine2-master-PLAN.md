@@ -817,6 +817,20 @@ Nothing is open. All settled on 2026-12-22:
 
 Newest first. Each line says what the plan said, what happened, and what replaced it.
 
+- **2026-12-24, tried and dropped: trees that hide what stands behind them.** Today only near ground and buildings hide
+  things. A second small depth pass drew trunks, buildings and the leaf clusters seen in the last picture as well, and
+  then sorted out once more. Measured in the wood of Pine Hollow, cell (34,35), 3456 x 1964, 8 rounds in turns, on a
+  busy Mac (load 55 to 67), milliseconds on the card:
+  - at 0.85 size: 10.16 without it, 11.99 with it. The main pass falls from 7.54 to 6.16, but culling with the new
+    pass rises from 1.77 to 4.92. It saves 1.38 and costs 3.15.
+  - at 0.25 size: 5.96 without it, 5.77 with it. It saves 2.03 and costs 1.83.
+  - The best case was 1.70, measured with a list worked out beforehand, so without any price. The real pass reaches
+    1.38 of it, as its list comes from the last picture and ends at 250 m. Its price, 0.76 million triangles, a second
+    pyramid and a second round of culling, is larger than the best case at either size. How the price divides among
+    the three wasn't measured.
+  - The pictures were the same in 8 scenes at 3 places (wind, half turn, jumps, spoiled lists).
+  Don't build it again unless its price falls below 1 ms at 0.85. The code is on the local branch `leaves-hide`,
+  2842427d97afb87305dff4fdd989b0476d09118f, never pushed, off by default. Its last card test was never compiled.
 - **2026-12-24, open: the list of zones and blocks still grows with the world.** The plan promises a fixed size for
   any number of zones. This list doesn't keep it. It has 7,680 rows, one for each zone and each block of 3 x 3 and
   9 x 9. Our 81 x 81 zones take 7,371, 82 x 82 would take 7,608, and 83 x 83 (7,773) doesn't start. So today's limit
