@@ -18,11 +18,13 @@ use crate::value::{Array, Function, JsCast, JsValue, Kind, Object, V, sort};
 
 type Said = Result<JsValue, JsValue>;
 
-/// When the program's clock read 0, and what time it was then, in milliseconds since 1970.
+/// When the program's clock read 0, and what time it was then, in milliseconds since 1970. That was
+/// just before anybody asked: the engine takes a time of 0 for never.
 static START: LazyLock<(Instant, f64)> = LazyLock::new(|| {
-    let unix = SystemTime::now().duration_since(UNIX_EPOCH);
+    let before = Duration::from_millis(1);
+    let unix = (SystemTime::now() - before).duration_since(UNIX_EPOCH);
     (
-        Instant::now(),
+        Instant::now() - before,
         unix.map_or(0.0, |t| t.as_secs_f64() * 1000.0),
     )
 });
