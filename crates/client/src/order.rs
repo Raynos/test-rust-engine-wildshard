@@ -1012,6 +1012,7 @@ mod tests {
             pieces: 1..4,
             bytes: 10..24,
             wanted: true,
+            stashed: false,
             why: Why::Wanted,
         };
         for size in 1..15 {
