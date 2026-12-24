@@ -17,7 +17,7 @@ use crate::order::Piece;
 /// Pages of this step and coarser are a zone's first look: an error of some 4 m and more.
 pub const FIRST_LOOK: u8 = 8;
 /// Bytes of packs that become one piece. A longer pack is one by itself. With 64 KB, as until release 37, the first
-/// view brought 40 MB, and with 16 it's 28. Less gains little more, and each piece costs time in every plan.
+/// view brought 38 MB, and with 16 it's 30. Less gains little more, and each piece costs time in every plan.
 pub const PACKS: u32 = 16 << 10;
 /// The same where pieces aren't kept on disk. The picture asks for the groups of a large piece at many different
 /// times, each only once, and by the next time the piece would be gone from memory: a flight in a private window
