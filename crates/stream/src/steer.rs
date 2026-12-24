@@ -43,6 +43,13 @@ const GOAL: f32 = 0.94;
 const MUCH_ROOM: [f32; 2] = [0.7, 0.9];
 /// And going up, where part of what will come isn't known yet.
 const RAISE_TO: f32 = 0.9;
+/// Whoever has stood still for so many seconds gets all that fits, up to these shares of the lists and of the pools.
+/// With only the room that a flight wants to see before detail comes back, the way there decided what a place looked
+/// like: nothing gets coarser before 98 %, and nothing came back above [`ROOMY`].
+const STOOD_S: f32 = 1.0;
+const REST_TO: [f32; 2] = [0.95, 0.978];
+/// The least share of the full speed at which it comes back then.
+const REST_CREEPS: f32 = 0.15;
 /// Pools are held a little lower, because other things share them for a while.
 const POOLS_FULL: f32 = 0.97;
 const POOLS_GOAL: f32 = 0.92;
@@ -213,7 +220,7 @@ pub(crate) struct Sizes {
     refused: Cell<bool>,
     changed_at: f64,
     /// Whether the camera turned since the frame before.
-    turned: bool,
+    pub(crate) turned: bool,
     /// The sides of what it sees now, and will see [`SOON_S`] from now if it goes on turning.
     aims: [[V3; 4]; 3],
     /// Whether the picture moves fast now.
@@ -238,7 +245,9 @@ pub(crate) struct Sizes {
     raise: f32,
     raised_by: f32,
     /// The halvings of the last try that failed. The next ones stay coarser.
-    barred: f32,
+    pub(crate) barred: f32,
+    /// Whoever stands here has had back what the pools gave up on the way.
+    pub(crate) asked_again: bool,
     /// Where the camera was when it had to go again.
     taken_at: WorldPos,
 }
@@ -312,6 +321,7 @@ impl Sizes {
             patience: 0.0,
             raise: RAISE,
             raised_by: 0.0,
+            asked_again: false,
             barred: 0.0,
             taken_at: WorldPos::default(),
         }
@@ -1027,6 +1037,11 @@ impl Brain {
         // The pools gave up what is shown, though it still stands there. So they tell what the goal needs, and that
         // looks like room for more.
         if self.loads > self.down && self.holds() {
+            if self.stands() && self.stats.full[0] < GOAL && !self.sizes.asked_again {
+                // At rest what is shown is asked for again, but once: the pools may have to give it up again.
+                self.sizes.asked_again = true;
+                self.set_goal(self.down, self.stats.margin);
+            }
             return;
         }
         let z = &self.sizes;
@@ -1068,10 +1083,15 @@ impl Brain {
         // a margin that once found room would keep the picture coarse for good.
         let tight: Levels = std::array::from_fn(|k| entries[k].max((z.pools[1][k] + least[1]) * scale));
         let may_rise = |goal: f32| fit(&drawn, goal).min(last).max(fit(&tight, goal));
+        let stands = self.stands() && !self.settling;
+        let at_rest: Levels = std::array::from_fn(|k| (z.pools[1][k] + least[1]) * scale);
+        let at_rest = fit(&drawn, REST_TO[0]).min(last).max(fit(&entries, REST_TO[0])).max(fit(&at_rest, REST_TO[1]));
+        let may_rise = |goal: f32| if stands { at_rest.min(may_rise(goal)) } else { may_rise(goal) };
         let mut new = halvings;
         // A slide takes its time, so it begins before a list is full. Where all may change at
         // once, it's soon enough when it is.
-        let (over, to) = if self.settling { (FULL, GOAL) } else { (GOAL, RAISE_TO) };
+        // At rest it may fill up to where `at_rest` ends, and only what is about to overflow turns it round.
+        let (over, to) = if self.settling { (FULL, GOAL) } else if stands { (POOL_BRIM[0], REST_TO[0]) } else { (GOAL, RAISE_TO) };
         if at(&drawn, halvings) > over && halvings < last || at(&entries, halvings).max(share) > over {
             new = fits(to).max(halvings);
             if new > halvings && self.now - self.sizes.raised_at < TAKEN_BACK {
@@ -1080,8 +1100,9 @@ impl Brain {
                 self.sizes.barred = halvings + RAISE_LEAST * 0.5;
                 (self.sizes.raised_at, self.sizes.taken_at) = (f64::MIN, self.cam);
             }
-        } else if aims < halvings && fits(RAISE_TO) < halvings {
-            new = fits(RAISE_TO).clamp(aims, halvings);
+        } else if aims < halvings && (stands || fits(RAISE_TO) < halvings) {
+            // Under way to all that fits here, it doesn't turn round for want of the room that a flight needs.
+            new = if stands { at_rest } else { fits(RAISE_TO) }.clamp(aims, halvings);
         } else if halvings > 0.0 && may_rise(ROOMY) < halvings && z.begun.min(z.begun_here) >= z.changed_at + z.patience.max(0.05) {
             // Wait until most of what is wanted now has told what it leads to. Where even many times as
             // much would fit, nobody has to wait for that.
@@ -1095,7 +1116,7 @@ impl Brain {
                     (self.sizes.raise, self.sizes.barred) = (RAISE, 0.0);
                 }
                 // What slides loads no further ahead than it gets in a few seconds.
-                let slow = !self.settling && (self.cfg.back_px_per_s == 0.0 || may_rise(MUCH_ROOM[0]) >= halvings);
+                let slow = stands || !self.settling && (self.cfg.back_px_per_s == 0.0 || may_rise(MUCH_ROOM[0]) >= halvings);
                 let most = if slow { self.sizes.raise.min(RAISE_FLYING) } else { self.sizes.raise };
                 new = may_rise(RAISE_TO).clamp(halvings - most, halvings).max(self.sizes.barred.min(halvings));
                 // What it takes comes out of the margin.
@@ -1278,7 +1299,12 @@ impl Brain {
     /// Does what is shown stay, though less would be better? Nothing gets coarser before the eyes of somebody who
     /// stands still, unless it is about to overflow.
     fn holds(&self) -> bool {
-        self.moved == 0.0 && !self.sizes.turned && !self.settling && self.brims() == 0.0
+        self.moved == 0.0 && !self.settling && self.brims() == 0.0
+    }
+
+    /// It has stood still for long enough to get all that fits, and what comes back slides in.
+    fn stands(&self) -> bool {
+        self.stood_s >= STOOD_S && self.cfg.back_px_per_s > 0.0
     }
 
     /// Goes a little further down or up the ladder, towards what fits: only in flight, and too
@@ -1299,7 +1325,13 @@ impl Brain {
         let hurry = self.brims();
         let urgent = coarser && hurry > 0.0;
         // With room it comes back fast, whether anybody moves or not, and ever slower towards the limit.
-        let room = ((MUCH_ROOM[1] - pools.max(self.stats.full[6])) / (MUCH_ROOM[1] - MUCH_ROOM[0])).clamp(0.0, 1.0);
+        let full = pools.max(self.stats.full[6]);
+        let room = if self.stands() {
+            // The goal says what fits at rest. Close to the limit it only goes there slowly.
+            ((1.0 - full) / (1.0 - MUCH_ROOM[0])).clamp(REST_CREEPS, 1.0)
+        } else {
+            ((MUCH_ROOM[1] - full) / (MUCH_ROOM[1] - MUCH_ROOM[0])).clamp(0.0, 1.0)
+        };
         let back = if coarser { 0.0 } else { room * self.cfg.back_px_per_s };
         if self.moved == 0.0 && !self.sizes.turned && !urgent && back == 0.0 {
             return;
