@@ -218,13 +218,16 @@ export async function convert(room: Room, zone: Zone, maps: Meadow, world: Objec
         const drop = ease(.13, .3, (zoneAt(x - fx * 1.6, z - fz * 1.6) - zoneAt(x + fx * 1.6, z + fz * 1.6)) / 3.2);
         return [drop, ease(.14, .34, (zoneAt(x - fx * 3.2, z - fz * 3.2) - zoneAt(x, z)) / 3.2) * (1 - drop)];
       };
-      const across = o.geometry.attributes.aAcross, from = o.geometry.index!.array, COLS = 8;
+      const across = o.geometry.attributes.aAcross, from = o.geometry.index!.array, COLS = 8, THIN = [.1, .25, .4, .5, .6, .7, .8, .9, 1];
       const row = (a: number, b: number, t: number): number => {
         const first = pos.length / 3, mix = (at: any, k: 'getX' | 'getY' | 'getZ', side: number): number => at[k](a * 2 + side) * (1 - t) + at[k](b * 2 + side) * t;
         for (let c = 0; c <= COLS; c++) {
           const s = c / COLS, x = mix(src, 'getX', 0) * (1 - s) + mix(src, 'getX', 1) * s, y = mix(src, 'getY', 0), z = mix(src, 'getZ', 0) * (1 - s) + mix(src, 'getZ', 1) * s;
           pos.push(x, y, z); uv.push(mix(flow, 'getY', 0), mix(across, 'getX', 0) * (1 - s) + mix(across, 'getX', 1) * s); extra.push(y - zoneAt(x, z) - .05, ...steps(x, z, mix(flow, 'getX', 0), mix(flow, 'getZ', 0)));
         }
+        // Where a bank falls away beside it the brook doesn't stand over the slope: towards that side it gets thinner and lies on the ground.
+        const deep = Array.from({ length: COLS + 1 }, (_, c) => extra[(first + c) * 3] + .05);
+        for (let c = 0; c <= COLS; c++) { const down = Math.max(...[[deep[0], c], [deep[COLS], COLS - c]].map(([edge, k]) => ease(.15, .5, edge) * Math.max(0, deep[c] - THIN[k]))); pos[(first + c) * 3 + 1] -= down; extra[(first + c) * 3] -= down; }
         return first;
       };
       for (let k = 0; k < from.length; k += 6) {
