@@ -68,9 +68,6 @@ use seated::{At, PLANT_SLOTS, Tables};
 
 pub use crate::loaders::Loading;
 
-/// A zone whose far shape is wrong by more than this share of the picture's height has to be open when a flight
-/// begins, however far it is. From the village's start that is all on the horizon that has a form of its own.
-const SHOWN: f32 = 0.075;
 /// Tickets the streamer has: an answer's place is its number, modulo this.
 const TICKETS: usize = 1024;
 /// Maps of fields that may come between two frames without a longer list for them.
@@ -244,8 +241,12 @@ pub struct World {
     /// Frames since the camera was put where it is, and whether one could fly there since.
     frames_here: u32,
     fit_here: bool,
-    /// See `Params::only`.
+    /// See `Params::only` and `Params::sky`.
     only: bool,
+    sky: f32,
+    /// A zone whose far shape is wrong by more than this share of the picture's height has to be open when a flight
+    /// begins, however far it is.
+    shown: f32,
     /// What the poses of movers took of the last frame's uploads.
     pose_bytes: u32,
     /// Seconds without anything new, though something is on its way.
@@ -568,6 +569,8 @@ impl World {
             frames_here: 0,
             fit_here: false,
             only: p.only,
+            sky: p.sky,
+            shown: p.shown / 100.0,
             pose_bytes: 0,
             stuck_for: 0.0,
             line_at,
@@ -1226,6 +1229,7 @@ impl World {
         // Finer detail would only take the line from the zones that one waits for.
         self.brain.wait_for_zones(waits);
         self.brain.only_to_fly(self.only && !self.fit_here);
+        self.brain.sky_counts(if self.fit_here { 1.0 } else { self.sky });
         if waits {
             return false;
         }
@@ -1241,7 +1245,7 @@ impl World {
     /// The kinds that the first picture shows large and that aren't open, the worst first.
     fn closed_in_view(&self) -> Vec<u32> {
         let far = self.layout.far.iter().map(|f| f.header.error);
-        self.brain.closed_in_view(SHOWN, &far.collect::<Vec<_>>())
+        self.brain.closed_in_view(self.shown, &far.collect::<Vec<_>>())
     }
 
     fn waited_enough(&self) -> bool {

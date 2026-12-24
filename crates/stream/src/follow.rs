@@ -52,6 +52,8 @@ pub(crate) struct Follow {
     first: bool,
     /// Only what the first picture lacks is asked for: see [`Brain::only_to_fly`].
     pub only: bool,
+    /// So many times as much counts what is wrong with an outline against the sky: see [`Brain::sky_counts`]. 0 as 1.
+    pub sky: f32,
     /// Pages and tiles that were asked for or wait for it: those for what is in view, and all that are
     /// due or will be soon.
     pub waiting: [u32; 2],
@@ -84,7 +86,7 @@ impl Brain {
     /// Is everything in view good enough to begin a flight?
     pub fn fit_to_fly(&self) -> bool {
         // Something must have come at all, and what it leads to must have been looked at.
-        !self.jump && self.want_due.len() < 64 && self.good_enough() && self.stands_on_something()
+        !self.jump && self.want_due.len() < 64 && self.good_enough() && self.stands_on_something() && (self.follow.sky <= 1.0 || self.skyline.known())
     }
 
     /// Is the zone here there with at least its first group? In the first frames nobody knows yet that
@@ -134,6 +136,12 @@ impl Brain {
     /// All else would take its share of the line and make the wait longer.
     pub fn only_to_fly(&mut self, only: bool) {
         self.follow.only = only;
+    }
+
+    /// How many times as much something counts that is wrong with an outline against the sky. For the wait until one can
+    /// fly, and 1 after that: the picture wants all that is as wrong as this from the start, and lets go of nothing.
+    pub fn sky_counts(&mut self, times: f32) {
+        self.follow.sky = times;
     }
 
     /// Nothing gets finer while this is so.
@@ -205,7 +213,9 @@ impl Brain {
 
     /// So many halvings a slow line may cost. The canvas may say its size after the line did.
     fn most_down(&self, first: bool) -> f32 {
-        if first { (self.fly_px() / self.cfg.limit_px).log2().min(MOST) } else { MOST }
+        // What counts more against the sky has to be wanted at all.
+        let finest = self.fly_px() / self.follow.sky.max(1.0);
+        if first { (finest / self.cfg.limit_px).log2().clamp(0.0, MOST) } else { MOST }
     }
 
     /// A little coarser or finer, by how long the line has to go on for what waits.
@@ -250,6 +260,13 @@ impl Brain {
         for id in self.follow.at..end {
             let n = self.nodes[id];
             if n.is(ON) && n.is(USED) {
+                // The skyline is only needed until one can fly.
+                if self.follow.sky > 1.0 && !n.is(FIXED) {
+                    let (at, bx, content) = (self.local(n.cell), n.bx, self.places[n.cell as usize].content as usize);
+                    if !self.costs[content].is_model(n.group) {
+                        self.skyline.add(at, &bx);
+                    }
+                }
                 let [rough, all] = if n.is(FIXED) { self.judge_zones(id as u32) } else { self.judge_group(id as u32) };
                 self.follow.areas[0] += rough;
                 self.follow.areas[1] += all;
@@ -257,6 +274,9 @@ impl Brain {
         }
         self.follow.at = end;
         if end == self.nodes.len() {
+            if self.follow.sky > 1.0 {
+                self.skyline.done();
+            }
             let [rough, all] = std::mem::take(&mut self.follow.areas);
             self.stats.rough = if all > 0.0 { rough / all } else { 0.0 };
             self.follow.at = 0;

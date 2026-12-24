@@ -87,6 +87,10 @@ pub struct Params {
     pub gap: Option<u32>,
     /// Until one can fly, only what that needs is asked for.
     pub only: bool,
+    /// Until one can fly, so many times as much counts an outline that is wrong against the sky.
+    pub sky: f32,
+    /// Percent of the picture's height that the far shape of a zone may be wrong by when a flight begins.
+    pub shown: f32,
     pub autopilot: bool,
     pub overlay: bool,
     /// The loading screen; `web/loading.js` reads it for itself.
@@ -164,6 +168,8 @@ impl Default for Params {
             packs: None,
             gap: None,
             only: false,
+            sky: 1.0,
+            shown: 7.5,
             autopilot: true,
             overlay: true,
             loading: true,
@@ -283,6 +289,8 @@ impl Params {
             "packs" => self.packs = Some(between(value, 1, 64)?),
             "gap" => self.gap = Some(between(value, 0, 64)?),
             "only" => self.only = on()?,
+            "sky" => self.sky = between(value, 1.0, 4.0)?,
+            "shown" => self.shown = between(value, 0.5, 100.0)?,
             "cam" => {
                 self.autopilot = match value {
                     "auto" => true,

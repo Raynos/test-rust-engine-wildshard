@@ -944,6 +944,9 @@ impl Brain {
         let need_at = self.need_at(who, reach);
         let away = box_dist(at, &n.bx).max(self.nearest(at, n.cell, n.group, false));
         let px = self.cfg.limit_px * self.whole(reach) / away.max(AT_LEAST) * if tile { BLUR_COUNTS } else { 1.0 };
+        // Before a flight begins, an outline against the sky counts for more, where that makes a difference.
+        let sky = self.follow.sky;
+        let px = if sky > 1.0 && shape && px * sky >= self.fly_px() && self.has_sky_behind(at, n.cell, n.group, &n.bx) { px * sky } else { px };
         let middle: V3 = std::array::from_fn(|k| (n.bx[k] + n.bx[k + 3]) * 0.5 - at[k]);
         let radius = 0.5 * len(std::array::from_fn(|k| n.bx[k + 3] - n.bx[k]));
         // In the picture and not behind something, as far as the card has said.

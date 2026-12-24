@@ -730,6 +730,7 @@ pub struct Brain {
     /// Rows of the canvas: how far detail has come towards them, and what they are.
     pub(crate) rows: [f32; 2],
     pub(crate) follow: crate::follow::Follow,
+    pub(crate) skyline: crate::skyline::Skyline,
     /// The share of all distances that the line leaves, as put to use.
     pub(crate) line_share: f32,
     /// Metres of reach for each metre of error.
@@ -989,6 +990,7 @@ impl Brain {
             glide: 0.0,
             rows: [cfg.rows; 2],
             follow: Default::default(),
+            skyline: Default::default(),
             line_share: 1.0,
         };
         for n in 0..fixed as u32 {
@@ -1275,6 +1277,7 @@ impl Brain {
         if self.jump {
             self.snap_until = i.now + SNAP_S;
             self.settling = true;
+            self.skyline.forget();
             self.start_coarse();
         }
         self.snap = i.now < self.snap_until;

@@ -226,3 +226,31 @@ fn a_flight_begins_with_fewer_bytes_when_nothing_else_is_asked_for() {
     let (few, usual) = (bytes(true), bytes(false));
     assert!(few < usual, "{few} bytes, and without it {usual}");
 }
+
+#[test]
+fn what_stands_against_the_sky_is_finer_when_a_flight_begins() {
+    let world = small_world(3);
+    let net = Net { bytes_per_s: 3.0e6, latency_s: 0.05, jitter_s: 0.01, segment: 1, ..Net::local() };
+    let bytes = |times: f32| {
+        let mut rig = Rig::new(small(), net, &world, 1);
+        rig.brain.sky_counts(times);
+        rig.brain.line_brings(net.bytes_per_s as f32, 0.06);
+        rig.brain.look([1.0, 0.0, 0.0]);
+        let mut fit = None;
+        for _ in 0..60 * 120 {
+            if fit.is_some() {
+                rig.brain.sky_counts(1.0);
+            }
+            rig.frame(WorldPos::new(0, 0, HERE), [0.0; 3], false, &mut |work| work());
+            rig.check().unwrap();
+            if fit.is_none() && rig.brain.fit_to_fly() {
+                fit = Some(rig.host.wire_bytes);
+            }
+        }
+        assert!(rig.brain.wanted_px() < 1.8, "all else comes after it");
+        assert_eq!(rig.brain.stats.rough, 0.0);
+        fit.expect("one can fly")
+    };
+    let (usual, more) = (bytes(1.0), bytes(2.0));
+    assert!(more > usual, "{more} bytes, and without it {usual}");
+}
