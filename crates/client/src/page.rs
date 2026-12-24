@@ -5,6 +5,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use gpu::js::{get, now_ms, obj, set};
+use gpu::rows::CELL_METRES;
 use js_sys::{Array, Float64Array, Function, Object, Promise};
 use wasm_bindgen::prelude::*;
 use web_sys::{
@@ -54,6 +55,13 @@ struct Page {
     early: RefCell<Option<Vec<JsValue>>>,
     /// Whether the numbers show in the corner.
     numbers: Cell<bool>,
+}
+
+/// The bare name of a kind of zone by its number, counted from 1. `names` has a line for each.
+fn kind_name(names: &str, number: f64) -> Option<&str> {
+    let name = names.lines().nth((number as usize).wrapping_sub(1))?;
+    let bare = ["all-", "ten-"].iter().find_map(|p| name.strip_prefix(p));
+    Some(bare.unwrap_or(name))
 }
 
 struct Open {
@@ -253,15 +261,7 @@ impl Page {
     fn zones(&self) -> String {
         let now = |n| self.shared.get(n);
         let names = self.zones.borrow();
-        let name = |n| {
-            let name = names.lines().nth((now(n) as usize).wrapping_sub(1));
-            let bare = |n| {
-                ["all-", "ten-"]
-                    .iter()
-                    .find_map(|p| str::strip_prefix(n, p))
-            };
-            name.map_or("no zone", |n| bare(n).unwrap_or(n))
-        };
+        let name = |n| kind_name(&names, now(n)).unwrap_or("no zone");
         format!(
             "{} {:.0} {:.0}   ahead {} {:.0} {:.0}",
             name(Now::ZoneHere),
@@ -271,6 +271,33 @@ impl Page {
             now(Now::AheadX),
             now(Now::AheadZ),
         )
+    }
+
+    /// Where the player is, as of the last frame, or null while there is no world. It only reads shared
+    /// memory, so anybody may ask in every frame.
+    fn place(&self) -> JsValue {
+        let now = |n| self.shared.get(n);
+        if !self.flying() || now(Now::Frames) == 0.0 {
+            return JsValue::NULL;
+        }
+        let pitch = CELL_METRES as f64;
+        let [(cx, x), (cz, z)] = [Now::WorldX, Now::WorldZ].map(|n| {
+            let cell = (now(n) / pitch).round();
+            (cell, now(n) - cell * pitch)
+        });
+        let names = self.zones.borrow();
+        let kind = kind_name(&names, now(Now::KindHere));
+        obj(&[
+            ("x", x.into()),
+            ("y", now(Now::WorldY).into()),
+            ("z", z.into()),
+            ("heading", now(Now::Heading).into()),
+            ("cell", Array::of2(&cx.into(), &cz.into()).into()),
+            ("kind", kind.map_or(JsValue::NULL, JsValue::from)),
+            ("walking", (now(Now::Way) == 2.0).into()),
+            ("riding", (now(Now::Rides) == 1.0).into()),
+        ])
+        .into()
     }
 
     /// How the camera moves, and what the keys would change.
@@ -885,11 +912,16 @@ fn publish(page: &Rc<Page>) {
                 js_sys::Array::of3(&n(Now::X), &n(Now::Y), &n(Now::Z)).into(),
             ),
             ("speed", n(Now::Speed)),
+            ("heading", n(Now::Heading)),
         ])
         .into()
     });
     set(&api, "progress", progress.as_ref());
     progress.forget();
+    let p = page.clone();
+    let place = Closure::<dyn FnMut() -> JsValue>::new(move || p.place());
+    set(&api, "place", place.as_ref());
+    place.forget();
     let p = page.clone();
     let results = Closure::<dyn FnMut(JsValue) -> JsValue>::new(move |brief: JsValue| {
         let out = js_sys::JSON::parse(&p.results(brief.is_truthy())).unwrap_or(JsValue::NULL);

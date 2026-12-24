@@ -315,6 +315,15 @@ pub enum Now {
     ZoneAhead,
     AheadX,
     AheadZ,
+    /// Where the eye is, written with every frame: metres from the middle of the world, height, and which way it
+    /// looks, as in a pose. East and south each stand in one number, so that nobody reads half of a step
+    /// from one zone into the next.
+    WorldX,
+    WorldY,
+    WorldZ,
+    Heading,
+    /// The kind of zone there, counted from 1, or 0.
+    KindHere,
     Count,
 }
 
