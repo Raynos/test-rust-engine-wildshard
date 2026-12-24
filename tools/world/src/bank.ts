@@ -35,6 +35,9 @@ export const LEAN = 1.5;
  * and draws back under the road by so many metres on its way down. Its ledges jut out over the rock below them, wavy along the wall; what is under
  * one leans out again so steeply that whoever falls past lands on none. */
 const LEDGES = [4, 10.5, 18, 26.5, 36, 46.5, 58], LEDGE = 1.1, BACK = 9, FREE_ROWS = LEDGES.length * 2 + 1;
+/** Under a gate the wall of such a side goes on, this far out from the border: behind the gate's island, which is cut off right on the line, and behind its sill.
+ * It does so where rock hangs free on both sides of the gate, no further apart than `WIDE`, and from `CLEAR` metres off the gate's middle at the least: the sill is 9.6 wide to either side. */
+const OUT = 0.25, WIDE = 60, CLEAR = 12;
 const cusp = (v: number): number => 1 - Math.abs(Math.sin(v));
 /** How much further down than `VOID` it hangs at a place. Nothing at the corners, where two sides share an upright. */
 export const hang = (side: Side, s: number): number => {
@@ -123,6 +126,9 @@ export function bankFor(side: Side, edge: readonly (readonly [number, number, (n
   // At a corner a cliff steps out over the verge within a hand's breadth, and in again at its top: the other side's has other rows, and would step out elsewhere.
   const steps = (s: number, rows: number, tall: number): number[] => { const even = Array.from({ length: rows + 1 }, (_, k) => k / rows), hand = 0.1 / tall; return Math.abs(s) > SIDE - 1e-3 && hand < 0.5 / rows ? [0, hand, ...even.slice(1, -1), 1 - hand, 1] : even; };
   let last: number[] | null = null;
+  // The last free stop before the gate and the first one after it: between them the wall goes on by itself.
+  const before = stops.findLastIndex((v) => v.free && v.s < -CLEAR), after = stops.findIndex((v) => v.free && v.s > CLEAR), gate = before >= 0 && after > before + 1 && stops[after].s - stops[before].s <= WIDE, uprights = new Map<number, number[]>();
+  const fill = (a: number[], b: number[]): void => { for (let i = 0, k = 0; i + 1 < a.length || k + 1 < b.length;) if (k + 1 >= b.length || (i + 1 < a.length && (i + 1) * (b.length - 1) <= (k + 1) * (a.length - 1))) { face(out.cliff, a[i], a[i + 1], b[k], 'out'); i++; } else { face(out.cliff, a[i], b[k + 1], b[k], 'out'); k++; } };
   stops.forEach(({ s, ring, top, back, body, neck: leaning = LEAN, free }, i) => {
     const stands = (k: number): boolean => k >= 0 && k < stops.length && Math.abs(stops[k].top - stops[k].ring) > 1e-6, here = stands(i);
     if (!here && !stands(i - 1) && !stands(i + 1)) { last = null; return; }
@@ -134,11 +140,15 @@ export function bankFor(side: Side, edge: readonly (readonly [number, number, (n
       const rough = back > IN ? 0 : Math.sin(Math.PI * t) * Math.min(1, (SIDE - Math.abs(s)) / 5) * Math.min(1, tall / BULGE);
       return point(out.cliff, s, (back > IN || k === all.length - 1 ? back : k ? -IN : 0) - rough * Math.abs(0.7 * Math.sin(s * 0.9 + t * 9) + 0.5 * Math.sin(s * 0.37 - t * 17)), ring + (top - ring) * t, [s, t]);
     })] : [point(out.cliff, s, 0, ring, [s, 0])];
-    if (last && !ends(i)) for (let a = 0, b = 0; a + 1 < last.length || b + 1 < column.length;) {
-      if (b + 1 >= column.length || (a + 1 < last.length && (a + 1) * (column.length - 1) <= (b + 1) * (last.length - 1))) { face(out.cliff, last[a], last[a + 1], column[b], 'out'); a++; } else { face(out.cliff, last[a], column[b + 1], column[b], 'out'); b++; }
-    }
+    // Beside the gate's island the free wall would run out to a point, right in the plane where the island is cut.
+    if (last && !ends(i) && !(gate && i > before && i <= after && (free || stops[i - 1].free))) fill(last, column);
+    if (gate && (i === before || i === after)) uprights.set(i, column);
     last = column;
   });
+  if (gate) for (let i = before + 1, from = uprights.get(before)!; i <= after; i++) {
+    const { s, ring } = stops[i], tall = ring - VOID + hang(side, s), to = i === after ? uprights.get(after)! : Array.from({ length: FREE_ROWS + 1 }, (_, k) => { const down = layer(s, k, tall); return point(out.cliff, s, -OUT - under(s, k, down, tall), ring - 0.02 - (tall - 0.02) * down, [s, down]); });
+    fill(from, to); from = to;
+  }
 
   // The verge's texture runs across the road and along it, from the middle of the road.
   const on = (along: number, inwards: number, y: number): number => point(out.lip, along, inwards, y, [-sign * (31.25 + inwards), wide ? along : -along]);
