@@ -1,5 +1,5 @@
 // The ground: its colour from afar is painted once into a picture; close to, the shader adds grit, pebbles and light in the cracks.
-import type { Texture } from 'three';
+import type { Mesh, Texture } from 'three';
 import { paint, type Zone } from '@engine2/sdk';
 import { grade } from '../trailer/grade.js';
 import { noise } from '../trailer/noise.js';
@@ -73,8 +73,9 @@ function grain(size: number): Texture {
   }, { srgb: false, name: 'grit' });
 }
 
-export function ground(zone: Zone, rough = false): void {
+export function ground(zone: Zone, rough = false): Mesh {
   const { colour, mask } = pictures(rough ? 512 : 2048);
   const land = zone.ground(height, { step: STEP, material: groundMaterial(colour, mask, grain(rough ? 128 : 1024)), surface: 'earth' }), uv = land.geometry.getAttribute('uv');
   for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) / 500 + 0.5, uv.getY(i) / 500 + 0.5);     // the picture covers the square once
+  return land;
 }

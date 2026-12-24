@@ -1,7 +1,7 @@
 // The village: thatched houses round a crossroads in a sea of grass, with fields, hedges, woods and a windmill.
 // The grassy middle of the trailer, without its people, its broken rim, its floating rocks and the mist below it.
 import { Color } from 'three';
-import { defineZone, surface } from '@engine2/sdk';
+import { defineZone, lightOn, splitFlat, surface, thinLand } from '@engine2/sdk';
 import { PLACES } from './trailer/ground.js';
 import { ground } from './parts/ground.ts';
 import { height } from './parts/land.ts';
@@ -28,11 +28,14 @@ export default defineZone({
   zone.halo(colour([0.9, 0.85, 0.6]));
   zone.exposure(1);
 
-  ground(zone);
+  const land = ground(zone);
   trees(zone, clear);
   plants(zone);
   village(zone, clear);
   table(zone);
+  // Large triangles where the land is even, unless a shadow's edge lies there: its light is stored at its points.
+  land.geometry = thinLand(land.geometry, { light: lightOn(zone, land, Math.round(Math.sqrt(land.geometry.getAttribute('position').count))), height: .015 });
+  splitFlat(zone.scene);
   const [x, z] = PLACES.walkIn[2];
   zone.spawn([x, height(x, z) + 0.1, z], -Math.PI / 4);
 
