@@ -239,6 +239,7 @@ impl Company {
             let far = own.and_then(CrowdPainter::herd);
             Some(Herd {
                 hero: steeds.get(k).filter(|_| ready[k])?[0].hero(),
+                water: std::array::from_fn(|place| steeds[k].get(place)?.water()),
                 far: far.map(|(library, seats, crowd)| (Moments { library, seats }, crowd)),
             })
         });
@@ -278,7 +279,7 @@ impl Company {
             let new = !stood.iter().any(|s| s[place] == n.id);
             let (space, to_sun) = world.light_at(n.at.cell);
             // Whoever comes back into the picture is as new here.
-            if !cone.sees_near(n.from_camera, to_sun, n.sits) {
+            if !cone.sees_near(n.from_camera, to_sun, n.round) {
                 return;
             }
             if new || *turn == place {
@@ -323,7 +324,7 @@ impl Company {
                 return;
             };
             let (space, to_sun) = world.light_at(m.at.cell);
-            if !cone.sees_near(m.at.from(sight.eye), to_sun, true) {
+            if !cone.sees_near(m.at.from(sight.eye), to_sun, m.round) {
                 return;
             }
             here[m.kind][place] = true;
@@ -341,7 +342,8 @@ impl Company {
                 feet_lit: lit[place],
                 to_sun,
                 shows: m.shows,
-                board: 0.0,
+                // What floats is over water too, and between two waves that is below it.
+                board: if m.floats { DIPS } else { 0.0 },
                 part: Part::ALL,
                 other: true,
             };

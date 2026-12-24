@@ -205,7 +205,8 @@ fn other(p: &Person, decks: Decks) -> Other {
         ride: (s.rides == BOARD || steed.is_some()).then(|| Ride {
             yaw,
             bank: s.bank,
-            speed: (velocity.with_y(0.0).length() / FASTEST).min(1.0),
+            speed: (velocity.with_y(0.0).length() / steed.map_or(FASTEST, |s| s.mount.fastest))
+                .min(1.0),
             low: s.low,
             face: Vec3::Y,
         }),
@@ -270,6 +271,14 @@ mod tests {
             ..me()
         });
         assert_eq!(rides.steed, Some(camel));
+        // As fast as it can go, which is less than half as fast as a board.
+        let goes = seen(&Me {
+            velocity: Vec3::new(camel.mount.fastest, 0.0, 0.0),
+            ride: Some([0.5, 0.2, 0.0]),
+            steed: Some(camel),
+            ..me()
+        });
+        assert!(goes.ride.unwrap().speed > 0.98);
         assert!((rides.ride.unwrap().yaw - 0.5).abs() < 0.01);
         // From a page that knows more mounts than this one.
         let new = State {

@@ -13,7 +13,7 @@ use crate::camera::WorldPos;
 use crate::change::{Place, Worn};
 use crate::others::{MOST, Other};
 use crate::params::Choice;
-use crate::steeds::{KINDS, Steed};
+use crate::steeds::{KINDS, LIKE_A_HORSE, Steed};
 use crate::under::{Moments, Seen, Under};
 use crate::who::Who;
 
@@ -55,8 +55,6 @@ pub struct Sight {
 
 /// Metres that the shadow of one of the nearest reaches at the most, as in hero_row.wgsl.
 const SHADOW: f32 = 14.0;
-/// `ROUND` for a mount and whoever sits on it: some have antlers.
-const ROUND_MOUNT: f32 = 3.6;
 
 /// What is in the picture, as a cone from corner to corner.
 #[derive(Clone, Copy, Debug)]
@@ -85,8 +83,7 @@ impl Cone {
         aside * self.cos - along * self.sin <= radius
     }
     /// The same for one of the nearest, whose shadow may be in the picture without them.
-    pub fn sees_near(&self, at: Vec3, to_sun: Vec3, rides: bool) -> bool {
-        let round = if rides { ROUND_MOUNT } else { ROUND };
+    pub fn sees_near(&self, at: Vec3, to_sun: Vec3, round: f32) -> bool {
         self.sees(at, round) || self.sees(at - to_sun * (SHADOW / 2.0), SHADOW / 2.0 + round)
     }
 }
@@ -102,6 +99,8 @@ pub struct Kind<'a> {
 /// A kind of mount that is here.
 pub struct Herd<'a> {
     pub hero: &'a Hero,
+    /// The height of the drawn water at the nearest, by their places, in metres of their cell.
+    pub water: [Option<f32>; PLACES],
     /// What draws those that aren't near, once it is there and everybody knows how to sit on them.
     pub far: Option<(Moments<'a>, &'a mut Crowd)>,
 }
@@ -117,7 +116,8 @@ pub struct Nearest<'a> {
     pub player: &'a Player,
     /// On a board, and on a mount.
     pub rides: bool,
-    pub sits: bool,
+    /// `Cone::sees_near` wants it.
+    pub round: f32,
 }
 
 #[derive(Clone, Debug)]
@@ -154,6 +154,9 @@ pub struct Mounted<'a> {
     pub tilt: Quat,
     pub shows: f32,
     pub player: &'a Player,
+    pub round: f32,
+    /// It floats on water.
+    pub floats: bool,
 }
 
 /// One of the places for the nearest.
@@ -190,10 +193,8 @@ impl One {
             face: Vec3::Y,
         };
         let rides = (o.steed).map(|_| (o.ride.unwrap_or(still), o.at));
-        // Nobody says how a boat's helm and sail stand. The curve and the wind do.
-        let sail = (steed.mount.sails).map_or(0.0, |s| s.over(self.under.sail, o.yaw, dt));
-        let helm = o.ride.map_or(0.0, |r| -r.bank);
-        let trim = [helm, sail];
+        let trim = self.under.trim(steed.mount, o.yaw, dt);
+        self.under.nod(o.velocity, dt);
         (self.under).go(
             herd.map(|h| h.hero),
             steed,
@@ -268,6 +269,10 @@ fn level_for(now: usize, off: f32, pixels: f32, rank: usize, only_near: bool) ->
 }
 
 impl One {
+    /// Metres round them that must be out of the picture before they aren't drawn.
+    fn round(&self) -> f32 {
+        self.steed.map_or(ROUND, |s| s.round)
+    }
     /// How much of a pattern each of its levels has: the finer one always has the first part.
     fn shares(&self) -> [(usize, Share); 2] {
         let all = |l| (l, Share::ALL);
@@ -333,19 +338,20 @@ impl Others {
         for (rank, &i) in order.iter().enumerate() {
             let Self { all, near, .. } = self;
             let one = &mut all[i as usize];
-            let Some(o) = one.now else { continue };
+            let Some(mut o) = one.now else { continue };
+            // From here on they are where their boat is drawn.
+            if o.steed.is_some_and(|s| s.mount.hull.is_some()) {
+                let water = |steed: &Steed| herds[steed.number()].as_ref()?.water[one.near?];
+                o.at = one.under.on_waves(o.at, one.steed.and_then(water), dt);
+                one.now = Some(o);
+            }
             one.wear(&o, kinds, &hero_of, dt, takes);
             let Some(worn) = one.worn else { continue };
             one.grow(rank, near, herds, dt);
             one.step(&o, kinds, herds, near, dt);
             // Out of the picture nobody is drawn, but they go on.
             let from_camera = o.at.from(sight.eye);
-            let round = if one.steed.is_some() {
-                ROUND_MOUNT
-            } else {
-                ROUND
-            };
-            if !cone.sees(from_camera, round) {
+            if !cone.sees(from_camera, one.round()) {
                 continue;
             }
             let shares = one.shares();
@@ -475,7 +481,7 @@ impl Others {
                         shows: share.to * o.shows.clamp(0.0, 1.0),
                         player,
                         rides,
-                        sits: one.steed.is_some(),
+                        round: one.round(),
                     },
                 );
             }
@@ -500,6 +506,8 @@ impl Others {
                     tilt: under.tilt,
                     shows: share * under.shows * o.shows.clamp(0.0, 1.0),
                     player,
+                    round: steed.round,
+                    floats: steed.mount.hull.is_some(),
                 };
                 each(place, mounted);
             }
@@ -588,7 +596,9 @@ impl Others {
         for (i, one) in self.all.iter_mut().enumerate() {
             let Some(o) = one.now else { continue };
             let metres = o.at.from(sight.eye).length().max(0.1);
-            (one.off, one.pixels) = (metres * half / LENS, pixels / metres);
+            // What is twice as large as a horse is seen as well from twice as far.
+            let large = o.steed.map_or(1.0, |s| s.round / LIKE_A_HORSE);
+            (one.off, one.pixels) = (metres * half / LENS / large, pixels * large / metres);
             self.order.push(i as u16);
         }
         let all = &self.all;
@@ -1050,7 +1060,12 @@ mod tests {
                     crowd,
                 };
                 let kinds = &mut [Some(kind(Who::SPIRIT, a)), Some(kind(Who::ROOK, b)), None];
-                let herd = |hero| Herd { hero, far: None };
+                let water = [None; PLACES];
+                let herd = |hero| Herd {
+                    hero,
+                    water,
+                    far: None,
+                };
                 let herds = &mut steeds.map(|hero| hero.map(herd));
                 (t.people).go(&[other], sight(), kinds, herds, |_| None, |_| 0, DT, TAKES);
             }
@@ -1145,6 +1160,7 @@ mod tests {
                 let mut herds: [Option<Herd>; KINDS] = Default::default();
                 herds[0] = Some(Herd {
                     hero: &horse,
+                    water: [None; PLACES],
                     far: Some((moments, &mut many)),
                 });
                 let kinds = &mut [Some(kind), None, None];
@@ -1179,9 +1195,9 @@ mod tests {
         // The sun is low, behind the camera or before it.
         let sun = Vec3::new(0.0, 0.3, 1.0).normalize();
         assert!(!cone.sees(behind, ROUND) && cone.sees(ahead, ROUND));
-        assert!(cone.sees_near(behind, sun, false));
-        assert!(!cone.sees_near(behind, sun * Vec3::new(1.0, 1.0, -1.0), false));
-        assert!(cone.sees_near(ahead, -sun, false));
+        assert!(cone.sees_near(behind, sun, ROUND));
+        assert!(!cone.sees_near(behind, sun * Vec3::new(1.0, 1.0, -1.0), ROUND));
+        assert!(cone.sees_near(ahead, -sun, ROUND));
     }
 
     #[test]

@@ -20,7 +20,12 @@ pub struct Steed {
     pub farther: [f32; 2],
     /// Radians that it leans at full speed: into the sharpest curve, and away from the wind in its sail.
     pub leans: [f32; 2],
+    /// All of it and of whoever sits on it is within so many metres of the ground under it.
+    pub round: f32,
 }
+
+/// `Steed::round` of what stands on four legs, with antlers.
+pub const LIKE_A_HORSE: f32 = 3.6;
 
 static STEEDS: [Steed; 4] = [
     Steed {
@@ -31,6 +36,7 @@ static STEEDS: [Steed; 4] = [
         higher: 0.75,
         farther: [0.4, 0.4],
         leans: [0.16, 0.0],
+        round: LIKE_A_HORSE,
     },
     Steed {
         zone: "signal-dunes",
@@ -40,6 +46,7 @@ static STEEDS: [Steed; 4] = [
         higher: 1.25,
         farther: [0.4, 0.4],
         leans: [0.16, 0.0],
+        round: LIKE_A_HORSE,
     },
     Steed {
         zone: "driftwood",
@@ -50,6 +57,7 @@ static STEEDS: [Steed; 4] = [
         // Her mast is 6 m high.
         farther: [1.3, 0.6],
         leans: [0.2, 0.06],
+        round: 7.0,
     },
     Steed {
         zone: "mossgate",
@@ -59,6 +67,7 @@ static STEEDS: [Steed; 4] = [
         higher: 0.65,
         farther: [0.4, 0.4],
         leans: [0.16, 0.0],
+        round: LIKE_A_HORSE,
     },
 ];
 
