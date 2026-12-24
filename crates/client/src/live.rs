@@ -2,17 +2,17 @@
 //! the connection; both write into memory that they share, so nothing here ever waits, and a frame only reads
 //! what has come and works out where everybody is.
 //!
-//! Only a page from this computer asks for it, and only from a server that says it can. Anywhere else, and
-//! without such a server, nothing happens at all.
+//! Only a page from this computer asks for it, and only from a server that says it can, or a page that was built
+//! for a server (`people::SERVER`). Anywhere else, and without such a server, nothing happens at all.
 
 use gpu::js::{CLOCK_START, callback, obj};
 use js_sys::{Atomics, Float64Array, Int32Array, SharedArrayBuffer, Uint8Array};
-use net::{Ask, Called, Hello, Mine, Name, News, Things, VERSION};
+use net::{Ask, Called, Hello, Mine, Name, News, Things};
 use wasm_bindgen::prelude::*;
 use web_sys::{DedicatedWorkerGlobalScope, Event, Worker, WorkerOptions};
 
 use crate::others::Other;
-use crate::people::{Decks, Me, People, Said, may_ask};
+use crate::people::{Decks, Me, People, SERVER, Said, may_ask};
 
 /// Counters: messages that have come, own states that were written, and 1 to never connect again.
 const CAME: u32 = 0;
@@ -20,6 +20,8 @@ const SAID: u32 = 1;
 const STOP: u32 = 2;
 /// How often one had a new name.
 const CALLED: u32 = 3;
+/// Why the server doesn't let this page in: 1 for another release, 2 if it is full.
+const WHY: u32 = 7;
 const COUNTERS: u32 = 16;
 /// Messages that are kept, each in a place of this many bytes. A second's worth is 20.
 const PLACES: u32 = 32;
@@ -105,10 +107,11 @@ impl Line {
             ("place", PLACE.into()),
             ("says", SAYS.into()),
             ("ask", Ask::KIND.into()),
+            ("server", SERVER.into()),
             ("tick", net::TICK_MS.into()),
             (
                 "hello",
-                Uint8Array::from(&Hello { version: VERSION }.write()[..]).into(),
+                Uint8Array::from(&Hello::OURS.write()[..]).into(),
             ),
         ]))?;
         Ok(line)
@@ -181,6 +184,12 @@ impl Live {
         let _ = Atomics::store(&line.counters, SAID, said);
 
         self.people.others(now, decks)
+    }
+
+    /// The server has said that this page can't come in: 1 for another release, 2 if it is full, or 0.
+    pub fn refused(&self) -> i32 {
+        let line = self.line.iter().flatten().next();
+        line.map_or(0, |l| l.count(WHY))
     }
 
     /// See `People::yards`.

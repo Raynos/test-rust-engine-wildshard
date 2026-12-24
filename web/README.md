@@ -513,7 +513,8 @@ where everybody is in each frame, `crates/net` has the messages and `crates/serv
 Whoever flies looks on, and nobody sees them.
 
 - **Only here:** a page asks only if its address is `localhost` or `127.0.0.1`, and only if the server's
-  own answer says `Server-Timing: live`. Anywhere else, the page online too, it tries nothing.
+  own answer says `Server-Timing: live`. Anywhere else, the page online too, it tries nothing. Only a page that
+  was built with `PEOPLE_SERVER` asks that server, from anywhere: `docs/people.md`.
 - **One clock:** lifts, ferries and ships go by the server's clock, so they are at the same place for
   everybody. The page asks what time it is and takes the way there and back off. The clock jumps once, on
   joining, and after a pause; else it runs at most 3 % faster or slower. Without a server the page's own

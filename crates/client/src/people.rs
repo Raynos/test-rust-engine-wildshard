@@ -59,9 +59,14 @@ pub struct Me {
     pub choice: Choice,
 }
 
-/// Whether a page at this address may look for others at all: only on this computer.
+/// The server that this page was built for, if there is one: `build.rs`. `web/live.js` gets all of it, and
+/// `tools/pages/publish.sh` finds it by its first word in the finished engine.
+pub const SERVER: &str = concat!("people-server=", env!("PEOPLE_SERVER"), " ");
+const HAS_SERVER: bool = !env!("PEOPLE_SERVER").is_empty();
+
+/// Whether a page at this address may look for others at all: only on this computer, or if it was built for a server.
 pub fn may_ask(host: &str) -> bool {
-    matches!(host, "localhost" | "127.0.0.1")
+    HAS_SERVER || matches!(host, "localhost" | "127.0.0.1")
 }
 
 /// What has come from the server.
@@ -626,7 +631,7 @@ mod tests {
         }
         fn join(&mut self, room: &mut Room, ms: u32) {
             self.end = End::default();
-            let hello = Hello { version: VERSION }.write().to_vec();
+            let hello = Hello::OURS.write().to_vec();
             let sent = f64::from(ms) + self.began;
             let ask = net::Ask { sent }.write().to_vec();
             self.end.0.lock().unwrap().to_room.extend([hello, ask]);
@@ -960,7 +965,7 @@ mod tests {
         }
         fn open(room: &mut Room, ms: u32, began: f64, takes: f64, seed: u32) -> Tab {
             let end = End::default();
-            let hello = Hello { version: VERSION }.write().to_vec();
+            let hello = Hello::OURS.write().to_vec();
             let mut tab = Tab {
                 people: People::default(),
                 end: end.clone(),

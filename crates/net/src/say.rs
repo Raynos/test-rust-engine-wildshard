@@ -2,7 +2,7 @@
 //! Whoever gets a message that they can't read gets `None`, whatever is in it.
 
 use crate::state::{Id, Packed, State};
-use crate::{MOST_SEEN, VERSION};
+use crate::{MOST_SEEN, RELEASE, VERSION};
 
 const HELLO: u8 = 0;
 const WALKS: u8 = 1;
@@ -23,17 +23,51 @@ fn u32_at(b: &[u8], at: usize) -> Option<u32> {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Hello {
     pub version: u8,
+    pub release: u32,
 }
 impl Hello {
-    pub fn write(self) -> [u8; 2] {
-        [HELLO, self.version]
+    /// What everybody says who was built together with this.
+    pub const OURS: Hello = Hello {
+        version: VERSION,
+        release: RELEASE,
+    };
+    pub const BYTES: usize = 6;
+    pub fn write(self) -> [u8; Hello::BYTES] {
+        let [a, b, c, d] = self.release.to_le_bytes();
+        [HELLO, self.version, a, b, c, d]
     }
     pub fn read(b: &[u8]) -> Option<Hello> {
         match *b {
-            [HELLO, version] => Some(Hello { version }),
+            [HELLO, version, a, b, c, d] => {
+                let release = u32::from_le_bytes([a, b, c, d]);
+                Some(Hello { version, release })
+            }
+            // Until version 5 there was no more to say.
+            [HELLO, version] => Some(Hello {
+                version,
+                release: 0,
+            }),
             _ => None,
         }
     }
+}
+
+/// Why the server ends a line: a WebSocket's number for it, and a word for whoever reads it there.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Why {
+    pub code: u16,
+    pub word: &'static str,
+}
+impl Why {
+    const fn of(code: u16, word: &'static str) -> Why {
+        Why { code, word }
+    }
+    /// `web/live.js` knows these two by their numbers.
+    pub const OTHER_RELEASE: Why = Why::of(4001, "another release: load the page again");
+    pub const FULL: Why = Why::of(4002, "full: as many people are here as there is room for");
+    pub const NOT_OURS: Why = Why::of(1002, "no page of ours says that");
+    pub const TOO_MANY: Why = Why::of(1008, "too many messages");
+    pub const TOO_LARGE: Why = Why::of(1009, "a message is too large");
 }
 
 /// A page wants to know what time it is, and says what its own clock shows. It asks at any moment between two ticks:
@@ -249,10 +283,15 @@ mod tests {
 
     #[test]
     fn each_message_comes_back() {
-        assert_eq!(
-            Hello::read(&Hello { version: 9 }.write()),
-            Some(Hello { version: 9 })
-        );
+        let other = Hello {
+            version: 9,
+            release: 0x8765_4321,
+        };
+        for hello in [other, Hello::OURS] {
+            assert_eq!(Hello::read(&hello.write()), Some(hello));
+        }
+        let old = Hello::read(&other.write()[..2]).unwrap();
+        assert_eq!((old.version, old.release), (9, 0));
         let w = Welcome {
             version: 1,
             id: Id::new(700, 5),

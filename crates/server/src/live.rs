@@ -1,5 +1,6 @@
 //! The thread that owns the [`Room`], and the way into it for whoever comes by the page's own address.
 
+use crate::door::Pass;
 use crate::room::{Room, Stats};
 use crate::wire::{WebSocket, Wire};
 use crate::yards::{self, Yards};
@@ -42,8 +43,9 @@ impl Live {
     }
 
     /// After the handshake. The stream belongs to the room from now on.
-    pub fn enter(&self, stream: TcpStream) {
-        if let Ok(wire) = WebSocket::new(stream, false) {
+    pub fn enter(&self, stream: TcpStream, pass: Option<Pass>) {
+        if let Ok(mut wire) = WebSocket::new(stream, false) {
+            wire.keep(pass);
             let _ = self.door.try_send(Box::new(wire));
         }
     }

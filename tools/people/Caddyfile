@@ -1,0 +1,17 @@
+# In front of the people's server (docs/people.md). PEOPLE_NAME is the name that the machine has; Caddy gets
+# the certificate for it by itself, and renews it.
+#
+# With Cloudflare in front of Caddy, everybody comes from Cloudflare's addresses. Then {remote_host} below has to be
+# {http.request.header.CF-Connecting-IP}, and the machine's firewall may let nobody in but Cloudflare.
+{$PEOPLE_NAME} {
+	@others path /live
+	handle @others {
+		reverse_proxy 127.0.0.1:8200 {
+			# Whatever a visitor writes there themselves is written over.
+			header_up X-Real-IP {remote_host}
+		}
+	}
+	handle {
+		respond "there is no page here" 404
+	}
+}

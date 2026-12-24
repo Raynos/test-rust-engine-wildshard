@@ -994,6 +994,8 @@ impl App {
         }
         r.look_at_card();
         let lets_in = self.flies || self.settled_at.is_some();
+        // Less than nobody: the server has said why. See the small map.
+        let refused = f64::from(self.live.refused());
         let others: &[Other] = if lets_in && self.params.crowd > 0 {
             let feet = self.camera.at.moved(Vec3::NEG_Y * touch::EYES);
             let (solid, base) = (&self.feet, self.feet.middle());
@@ -1020,7 +1022,7 @@ impl App {
             &[]
         };
         self.feet.put_ships(others);
-        self.shared.put(Now::Others, others.len() as f64);
+        self.shared.put(Now::Others, if refused > 0.0 { -1.0 - refused } else { others.len() as f64 });
         // Behind the hero, if there is one on foot.
         let (mut here, mut fov_y) = (self.camera.at, FOV_Y);
         let mut turn = self.camera.rotation();

@@ -1,7 +1,9 @@
 #!/bin/bash
 # Puts a built page and a world online with GitHub Pages. Only files that changed are uploaded.
 #
-#   tools/pages/publish.sh [built page] [shard files] [world] [--try]     (default: dist out all)
+#   tools/pages/publish.sh [built page] [shard files] [world] [--try] [--people]     (default: dist out all)
+#
+# A page that was built for a server where people see each other (docs/people.md) only goes up with --people.
 #
 # With --try it does everything but upload.
 #
@@ -23,8 +25,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 root=$PWD
-try= rest=()
-for word in "$@"; do if [ "$word" = --try ]; then try=1; else rest+=("$word"); fi; done
+try= people= rest=()
+for word in "$@"; do if [ "$word" = --try ]; then try=1; elif [ "$word" = --people ]; then people=1; else rest+=("$word"); fi; done
 set -- ${rest[@]+"${rest[@]}"}
 full() { case "$1" in /*) echo "$1" ;; *) echo "$root/$1" ;; esac; }
 dist=$(full "${1:-dist}") data=$(full "${2:-out}") world=${3:-all}
@@ -56,6 +58,13 @@ if [ -n "$wrong" ]; then
   echo "Commit them, or build the page again from what is committed."
   exit 1
 fi
+# By default the page online looks for nobody. The engine says itself what it was built with.
+server=$(LC_ALL=C grep -aoE 'people-server=[!-~]+ ' "$work/page/client_bg.wasm" | head -1 | cut -d= -f2- || true)
+if [ -n "$server" ] && [ -z "$people" ]; then
+  echo "Not uploaded: this page would connect everybody to ${server% }. If that is meant, say --people."
+  exit 1
+fi
+[ -n "$server" ] || [ -z "$people" ] || { echo "Not uploaded: --people, but this page was built without PEOPLE_SERVER."; exit 1; }
 # The page works without its map, so nobody would notice that a part of it is missing.
 node "$work/commit/tools/map/check.ts" "$work/page" || exit 1
 # The page's commit is this one; the engine's comes from its build, with the file's hash if main doesn't have it.
