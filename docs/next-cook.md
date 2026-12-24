@@ -21,10 +21,10 @@ Who: **zones** (sources and picture blocks), **cook** (cook and file form), **gr
 | No. | What | Zones | Who | Commit |
 | --- | --- | --- | --- | --- |
 | 1 | Truer blocks for pictures | all | zones | blocks bc45049 |
-| 2 | Painter's noise twice as large | Mossgate | zones | branch a57bd96 |
+| 2 | Painter's noise twice as large | Mossgate | zones | a57bd96, 0ef3baf |
 | 3 | Pond floors hold people | Sky Reach | zones | branch 367148f |
 | 4a | Ragged foot of the wall | Sky Reach | zones | d4bc8228 |
-| 4b | The wall under all four gates | Sky Reach | zones | branch 66242b7 |
+| 4b | The wall under all four gates | Sky Reach | zones | 66242b7, 25f3fd1 |
 | 5a | Closed cliffs | Pine Hollow | zones | branch 569af80 |
 | 5b | The hole in the gate's crag | Pine Hollow | zones | none |
 | 6 | A strut of the Powder Hoist | Brasscap | zones | none |
@@ -58,10 +58,10 @@ and not measured.
 | No. | Proof it needs | Proven | MB |
 | --- | --- | --- | --- |
 | 1 | No channel worse; 8 tests on a card | no | +0.35 |
-| 2 | Error of the blocks; pair of the dam | no | +0.1 est. |
+| 2 | Error of the blocks; pair of the dam | numbers yes | +0.07 |
 | 3 | A walk through both ponds | no | 0 |
 | 4a | 12 pairs of pictures, 1 zone | **yes** | +0.02 est. |
-| 4b | Ring without complaint; pairs, 4 gates | no | +0.02 est. |
+| 4b | Ring and rays; pairs at 4 gates | numbers yes | +0.02 est. |
 | 5a | Walkers at 158 openings; rides | no | +0.01 est. |
 | 5b | The same walkers | no | 0 |
 | 6 | Not known what is wrong there | no | ? |
@@ -112,7 +112,19 @@ as it is.
 
 Its four channels are four noises, more than any block can hold, so entry 1 alone
 leaves the squares. With twice the texels a block covers half as much ground. Every
-other texel is the old one and those between are the mean.
+other texel is the old one and those between are the mean. That puts the picture a
+quarter of an old texel aside, and the shaders take this off again (0ef3baf). Without
+that the finest noise would be off by 27 of 255.
+
+Measured at 200,000 places in the finest mip, against the noise as it was painted, root
+mean square of 255. The last column is the share of blocks in which a channel went flat
+although the noise there ranges over more than 24.
+
+| Picture | Four channels | Flat |
+| --- | --- | --- |
+| as it is online | 7.9, 8.6, 15.8, 5.3 | 30% |
+| with entry 1 alone | 7.2, 7.7, 10.9, 5.8 | 29% |
+| twice as large | 3.7, 4.0, 7.1, 4.1 | 7% |
 
 - **Place:** the dam at the pond, where the squares are 43 cm wide.
 - **Proof:** a pair of pictures of the dam from near by without squares, and one of
@@ -152,14 +164,17 @@ sill. This is ready on the branch.
   the wall's foot. The opening along the side, 12 m down: north -22.5 to 10.4, east
   -13.1 to 10.6, south -7.5 to 7.9, west -10.5 to 10.4. Only the north gate has been
   seen open in pictures, from about y -13 to -58.
-- **It should also cure** a dark wedge of the cliff that sticks out of the sill at the
-  east gate, near 249, -0.1, -8, about 3 m long, and the ring's complaint about the
-  south gate at 8.7, -3.8, 250.2.
-- **Checked on made-up sides only:** a test sends rays at a wall with the four widths
-  above. None goes through down to y -44, where the ragged foot may begin; with the old
-  wall 5,720 go through at the north gate.
-- **Proof:** the ring of Sky Reach on its real pack, without those two complaints and
-  without a new one. Pictures of all four gates, old and new, from the zone's side and
+- **Proven on the real pack,** cut down to what lies near the border: 14,168 level rays at
+  each gate, y -0.5 to -44, 40 m to either side. With the old wall 3,765 go through in the
+  north, 1,485 in the south, 1,728 in the west and 2,174 in the east; now none. Looking up
+  from below, none reaches the sky between road and wall either. All 17 ring tests pass.
+- **Two complaints of the ring are gone** and none is new: the south gate at 8.7, -3.8,
+  250.2, and the dark wedge on the sill of the east gate at 249, -0.1, -8.1. The wedge
+  needed a cure of its own (25f3fd1): a low bank stood up to 1.9 m inside the border, and
+  its shelf lay right on the sill.
+- **Left as it is:** at the east gate one tuft of grass near 250.25, -0.8, -11.1 sticks
+  up to 7 cm out through the wall. It can be seen from outside, not from the road.
+- **Still to do:** pictures of all four gates, old and new, from the zone's side and
   from the road's, 80 and 250 m away and below the road: no sky between the road and the
   foot, and on today's file the north gate shows its hole. A flight past all four.
 - **Which zones change:** only Sky Reach, by the ten packs for the recook. It alone has a
