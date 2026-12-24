@@ -4,7 +4,7 @@
 use crate::Rng;
 use crate::body::Body;
 use crate::data::{Ladder, PITCH, World};
-use crate::day::{Day, PATIENCE, Places, Thing, off_by, opens, soonest};
+use crate::day::{Day, PATIENCE, Places, Thing, Travels, off_by, opens, soonest};
 use crate::finder::{Answer, Ask, Finder};
 use crate::paths::{Found, Goal, Need};
 use crate::ways::What;
@@ -54,6 +54,9 @@ const EARLY: f64 = 6.0;
 /// Nobody rides faster among people, in metres a second.
 const RIDES: f32 = 22.0;
 const BRAKES: f32 = 6.0;
+/// Metres on foot before it gets on: then it faces the way it goes. Whoever starts to ride on a narrow place has to turn
+/// there first, and that takes more room than there may be.
+const RUNS_UP: f32 = 4.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Pace {
@@ -172,6 +175,8 @@ pub struct Bot {
     pub(crate) tries: u8,
     /// How far along its way it is.
     leg: usize,
+    /// It is about to get on what it rides, and goes on foot from here first.
+    runs_up: Option<Vec3>,
     /// Where it was last seen to get on, and for how long it hasn't since.
     anchor: Vec3,
     still: f32,
@@ -249,6 +254,7 @@ impl Bot {
             stale: 0,
             tries: 0,
             leg: 0,
+            runs_up: None,
             anchor: Vec3::ZERO,
             still: 0.0,
             before: 0.0,
@@ -571,6 +577,7 @@ impl Bot {
         if by != [0, 0] {
             self.tally.crossed += 1;
             self.day.tries = 0;
+            self.runs_up = None;
             self.steps.clear();
             self.trail.clear();
             self.paced = None;
@@ -580,6 +587,10 @@ impl Bot {
         if fell + freed > self.fell {
             self.fell = fell + freed;
             self.tally.fell += 1;
+            // Where it is too narrow to ride it would only fall again.
+            if self.body.mount.is_some() {
+                self.day.by = Travels::Runs;
+            }
             self.says(
                 now,
                 "was put back after a fall, or out of a hole, to where it stands now",
@@ -1014,7 +1025,9 @@ impl Bot {
                     return Goes::Fails("the crate is gone");
                 };
                 let by = level(*place - at);
-                if since > 3.5 {
+                // Whoever leans on what doesn't give, with things all round, is soon taken for one in a hole.
+                let is_held = since > 1.0 && (!self.moves || at.distance(self.last) < 0.01);
+                if is_held || since > 3.5 {
                     return if place.distance(self.day.crate_at) > 0.3 {
                         Goes::Done
                     } else {
@@ -1072,7 +1085,13 @@ impl Bot {
             None
         };
         // Who has got nowhere on horseback goes on on foot.
+        let was_on = self.body.mount.is_some();
         self.body.mount = mount.filter(|_| self.tries == 0);
+        if self.body.mount.is_none() || was_on {
+            self.runs_up = None;
+        } else if level(at - *self.runs_up.get_or_insert(at)).length() < RUNS_UP {
+            self.body.mount = None;
+        }
         let rides = self.body.mount.is_some();
         let near = if rides { 1.6 } else { 0.35 };
         while let Some(&to) = points.get(self.leg) {
@@ -1303,6 +1322,27 @@ mod tests {
                 bot.tally
             );
         }
+    }
+
+    #[test]
+    fn it_gets_on_only_when_it_faces_its_way() {
+        let mut play = Play::new(made::yard());
+        let mut bot = at(&play.world, -10.0, 0.1, 0.0);
+        // It has come from there, and looks the other way.
+        bot.body.looks = 0.0;
+        let way = vec![bot.body.feet(), Vec3::new(-10.0, 0.0, -20.0)];
+        bot.script.push_back(Todo::Along(way, Pace::Rides(&BOARD)));
+        let mut rode = 0;
+        while !bot.script.is_empty() && rode < 1000 {
+            play.go(&mut bot);
+            let far = bot.body.feet() + Vec3::X * 10.0;
+            assert!(far.x.abs() < 0.3, "{far:?}");
+            if bot.body.rides() {
+                rode += 1;
+                assert!(far.z < 0.5 - RUNS_UP, "{far:?}");
+            }
+        }
+        assert!((5..1000).contains(&rode), "{rode}");
     }
 
     #[test]
