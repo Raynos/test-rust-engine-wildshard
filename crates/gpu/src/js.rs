@@ -62,6 +62,12 @@ pub fn message(e: &JsValue) -> String {
         .unwrap_or_else(|| format!("{e:?}"))
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) use stand::hand::post;
+#[cfg(not(target_arch = "wasm32"))]
+pub use stand::hand::{Answer, CLOCK_START, FrameQueue, now_ms};
+
+#[cfg(target_arch = "wasm32")]
 #[wasm_bindgen]
 extern "C" {
     #[wasm_bindgen(js_namespace = performance, js_name = now)]

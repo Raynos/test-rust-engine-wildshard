@@ -1,6 +1,8 @@
 [workspace]
 resolver = "3"
 members = ["crates/*"]
+# A workspace of its own, so that its feature `native` reaches nobody else's build or tests.
+exclude = ["crates/app"]
 
 [workspace.package]
 version = "0.1.0"
@@ -11,6 +13,7 @@ publish = false
 [workspace.dependencies]
 format = { path = "crates/format" }
 hero = { path = "crates/hero" }
+stand = { path = "crates/stand" }
 stream = { path = "crates/stream" }
 gpu = { path = "crates/gpu" }
 touch = { path = "crates/touch" }
