@@ -86,41 +86,15 @@ fn from_a_shaft_that_nobody_can_walk_out_of_they_stay_up() {
 }
 
 #[test]
-fn behind_open_faces_they_get_off_and_walk_out() {
-    // A crag that is a shell, open to -x: nothing touches who is under it, though most of what they see is its back.
-    let shell = block(Vec3::new(-2.0, -1.0, -2.0), Vec3::new(2.0, 3.5, 2.0))[2..].to_vec();
-    let t = with(&[shell]);
-    for mount in LEGS.into_iter().chain([&BOARD]) {
-        let r = on(&t, mount, 0.0, 0.0);
-        assert!(t.inside(&HERE, r.feet() + Vec3::Y * (TALL * 0.5)));
-        let feet = off(&t, &r).expect("room");
-        let mut w = Walker::new(feet + Vec3::Y * EYES, Vec3::ZERO);
-        let wish = Wish {
-            way: Vec3::NEG_X,
-            ..Default::default()
-        };
-        for _ in 0..90 {
-            w.go(&t, &HERE, wish, DT);
-        }
-        assert!(w.feet().x < -2.5 && is_free(&t, w.feet()), "{}", w.feet());
-        // Near its mouth they take the side in the open, though the other one comes first.
-        let feet = off(&t, &on(&t, mount, -0.6, 0.0)).expect("room");
-        assert!(feet.x < -1.2 && is_free(&t, feet), "{feet}");
-    }
-}
-
-#[test]
-fn on_a_slope_too_steep_to_stand_on_they_slide_from_the_saddle() {
-    let p = |x: f32, z: f32| Vec3::new(x, x * -1.5, z);
-    let slope = [
-        [p(-50.0, -50.0), p(-50.0, 50.0), p(50.0, 50.0)],
-        [p(-50.0, -50.0), p(50.0, 50.0), p(50.0, -50.0)],
-    ];
-    let t = land(&slope, false);
-    for mount in LEGS.into_iter().chain([&BOARD]) {
-        let r = Rider::on(mount, Vec3::Y * 0.6, Vec3::ZERO, 0.0);
-        let feet = off(&t, &r).expect("room");
-        assert!(feet.distance(r.feet()) < 1e-4, "{feet}");
+fn in_rock_nobody_gets_off() {
+    // Rock is hollow to who is in it: nothing touches them there.
+    let t = with(&[block(
+        Vec3::new(-20.0, -1.0, -20.0),
+        Vec3::new(20.0, 20.0, 20.0),
+    )]);
+    for mount in LEGS.into_iter().chain([&BOARD, &BOAT, &SHIP]) {
+        let r = Rider::on(mount, Vec3::new(0.0, 5.0, 0.0), Vec3::ZERO, 0.0);
+        assert_eq!(off(&t, &r), None, "{} m over the ground", mount.hovers);
     }
 }
 

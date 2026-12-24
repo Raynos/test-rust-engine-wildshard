@@ -581,7 +581,7 @@ fn whoever_has_no_room_to_get_off_stays_up_until_there_is_some() {
     assert!((0.6..1.5).contains(&(g.at.pos - up).with_y(0.0).length()));
 }
 
-/// On an elk whose usual places to get off are all barred: posts to the left and right, behind and before it.
+/// On an elk with posts to the left and right of it and behind, so that only the place before it is left.
 fn hemmed_in() -> Game {
     let post = |x: f32, z: f32| {
         let p = move |a: f32, b: f32, y: f32| Vec3::new(x + a * 0.25, y, z + b * 0.25);
@@ -593,7 +593,7 @@ fn hemmed_in() -> Game {
             [[e, f, g], [e, g, h]]
         })
     };
-    let posts = [(1.15, 0.0), (-1.15, 0.0), (0.0, 1.6), (0.0, -1.6)];
+    let posts = [(1.15, 0.0), (-1.15, 0.0), (0.0, -1.6)];
     let posts = posts.into_iter().flat_map(|(x, z)| post(x, z)).collect();
     let shapes = [ground(-99.0, 99.0), posts].concat();
     let mut g = Game::new(&[shapes], Vec3::Y * 1.7, |_, _| (0.0, true));

@@ -15,14 +15,9 @@ const BESIDE: f32 = 0.9;
 const BEFORE: f32 = 1.3;
 /// So far below the feet of who rides the ground is at most.
 const DOWN: f32 = 1.5;
-/// Where none of those will do: eight ways, so far, from as high as the saddle or so much higher, and further down.
-const ROUND: [f32; 3] = [0.9, 0.6, 1.4];
-const HIGHER: [f32; 2] = [0.0, 0.4];
-const FURTHER: f32 = 2.0;
-/// Whoever gets so many metres on, in so many seconds, can walk on. That is tried from so many places at most.
+/// Whoever gets so many metres on, in so many seconds, can walk on.
 const GOES: f32 = 0.7;
 const TRIES: f32 = 0.5;
-const PLACES: u8 = 6;
 /// Ways round a boat, and rings of them, so many metres apart, from the second on.
 const WAYS: u16 = 16;
 const RING: f32 = 0.75;
@@ -39,11 +34,8 @@ const ON_DECK: [f32; 3] = [0.0, -0.8, 0.8];
 #[derive(Clone, Copy, Debug)]
 pub struct GetsOff {
     from: Rider,
-    /// Not where the faces round them say that they are inside of something.
-    open: bool,
-    /// The place that comes next, and how many more may be tried by walking on from there.
+    /// The place that comes next.
     next: u16,
-    left: u8,
     trial: Option<Trial>,
 }
 
@@ -86,9 +78,7 @@ impl GetsOff {
     pub fn of(rider: &Rider) -> Self {
         Self {
             from: *rider,
-            open: true,
             next: 0,
-            left: PLACES,
             trial: None,
         }
     }
@@ -110,8 +100,7 @@ impl GetsOff {
             self.next += 1;
             match spot {
                 Spot::Good(feet) => Some(feet),
-                Spot::Tries(place, stands, first) if self.left > 0 => {
-                    self.left -= 1;
+                Spot::Tries(place, stands, first) => {
                     self.trial = Some(Trial {
                         place,
                         stands,
@@ -122,14 +111,8 @@ impl GetsOff {
                     });
                     None
                 }
-                // Many crags are open behind and below. Who is under one stands in free air and can walk out, though
-                // the faces round them say that they are inside. In the open is better, if there is such a place.
-                Spot::End if self.open => {
-                    (self.open, self.next, self.left) = (false, 0, PLACES);
-                    None
-                }
+                Spot::Bad => None,
                 Spot::End => return Poll::Ready(None),
-                _ => None,
             }
         };
         let Some(feet) = good else {
@@ -146,8 +129,7 @@ impl GetsOff {
 
     /// All of somebody has room there.
     fn is_free(&self, touch: &Touch, near: &[Near], feet: Vec3) -> bool {
-        touch.out_of(near, &body(), middle(feet)) == Vec3::ZERO
-            && !(self.open && touch.inside(near, middle(feet)))
+        touch.out_of(near, &body(), middle(feet)) == Vec3::ZERO && !touch.inside(near, middle(feet))
     }
 
     /// The place, once somebody has got on from there.
@@ -188,7 +170,7 @@ impl GetsOff {
     }
 
     fn on_land(&self, touch: &Touch, near: &[Near]) -> Spot {
-        let (r, here) = (&self.from, self.from());
+        let r = &self.from;
         let ahead = way_of(r.yaw);
         let left = Vec3::new(ahead.z, 0.0, -ahead.x);
         let mut usual = [
@@ -202,39 +184,23 @@ impl GetsOff {
         if !r.mount().has_body || !r.rides {
             usual.rotate_right(1);
         }
-        let n = usize::from(self.next);
-        if let Some(by) = usual.get(n) {
-            return self.beside(touch, near, *by, 0.0, DOWN);
-        }
-        let (n, ring) = (n - usual.len(), 8 * ROUND.len());
-        if let Some(up) = HIGHER.get(n / ring) {
-            let way = way_of(r.yaw + (n % 8) as f32 * TAU / 8.0);
-            return self.beside(touch, near, way * ROUND[n % ring / 8], *up, FURTHER);
-        }
-        match n - ring * HIGHER.len() {
-            // On ground too steep to stand on they slide from the saddle, if that leads on.
-            0 if self.is_free(touch, near, here) => Spot::Tries(here, here, ahead),
-            0 => Spot::Bad,
-            _ => Spot::End,
+        match usual.get(usize::from(self.next)) {
+            Some(by) => self.beside(touch, near, *by),
+            None => Spot::End,
         }
     }
 
-    /// Their feet, if they can get off so far from the saddle, and so much higher, and stand at most so far below.
-    fn beside(&self, touch: &Touch, near: &[Near], by: Vec3, up: f32, down: f32) -> Spot {
-        if self.left == 0 && by != Vec3::ZERO {
-            return Spot::Bad;
-        }
-        let (here, up) = (self.from(), Vec3::Y * up);
+    /// Their feet, if they can get off so far from the saddle.
+    fn beside(&self, touch: &Touch, near: &[Near], by: Vec3) -> Spot {
+        let here = self.from();
         // Not quite as wide as they are: what they brush against in the saddle bars nothing.
         let slim = Body::capsule(RADIUS * 0.6, TALL - RADIUS);
-        let bars = |from: Vec3, way: Vec3| {
-            way != Vec3::ZERO && touch.sweep(near, &slim, middle(from), way).is_some()
-        };
-        let feet = here + up + by;
-        if bars(here, up) || bars(here + up, by) || !self.is_free(touch, near, feet) {
+        let barred = by != Vec3::ZERO && touch.sweep(near, &slim, middle(here), by).is_some();
+        let feet = here + by;
+        if barred || !self.is_free(touch, near, feet) {
             return Spot::Bad;
         }
-        let Some(ground) = touch.sweep(near, &body(), middle(feet), Vec3::NEG_Y * down) else {
+        let Some(ground) = touch.sweep(near, &body(), middle(feet), Vec3::NEG_Y * DOWN) else {
             // They fall or swim, as what they ride did.
             return match by == Vec3::ZERO {
                 true => Spot::Good(feet),
@@ -246,7 +212,7 @@ impl GetsOff {
         if !stays || ground.normal.y <= STANDS {
             return Spot::Bad;
         }
-        let stands = feet - Vec3::Y * (ground.part * down - SKIN * 4.0).max(0.0);
+        let stands = feet - Vec3::Y * (ground.part * DOWN - SKIN * 4.0).max(0.0);
         let has_body = self.from.mount().has_body;
         Spot::Tries(if has_body { stands } else { feet }, stands, by)
     }
@@ -270,7 +236,7 @@ impl GetsOff {
             let hit = touch.sweep(near, &ball, from, Vec3::NEG_Y * (QUAY + 0.3));
             let dry = hit.filter(|h| h.part > 0.0 && h.normal.y > STANDS);
             let feet = dry.map(|h| from.with_y(h.point.y + SKIN * 4.0));
-            return match feet.filter(|&feet| self.left > 0 && free(feet)) {
+            return match feet.filter(|&feet| free(feet)) {
                 Some(feet) => Spot::Tries(feet, feet, by),
                 None => Spot::Bad,
             };
