@@ -279,6 +279,53 @@ fn a_lift_takes_nobodys_head_into_a_beam() {
 }
 
 #[test]
+fn a_lift_keeps_who_stands_at_its_edge_under_the_edge_of_a_beam() {
+    // As on Cratefall's course lift: there is no room to step out from under it, and its side is so near that the
+    // way out of it may seem to lead over the edge of the deck.
+    let keys = way(Vec3::new(0., 0.2, 0.), Vec3::new(0., 10.2, 0.));
+    for i in 0..15 {
+        let mut world = floor(0.0);
+        let side = -1.74 - 0.26 - 0.01 * i as f32;
+        world.extend(block(Vec3::new(-5., 11.72, side), Vec3::new(5., 12.1, 5.)));
+        let mut t = zone(&world, mover(&keys), &keys, false);
+        let mut w = on(Vec3::new(0., 0.3, -1.74));
+        go(&mut t, &mut w, Wish::default(), 0.0, 70.0, |w, now| {
+            assert!(
+                now < 0.5 || w.rides_along() && w.feet().z < -1.0 && w.feet().z > -2.1,
+                "{side} at {now}: {w:?}"
+            );
+        });
+        assert!(w.counts.rescued + w.counts.freed == 0, "{w:?}");
+    }
+}
+
+#[test]
+fn a_lift_takes_along_who_stands_on_rock_that_reaches_through_its_floor() {
+    // At the bottom the ground slants up through the deck. Whoever stands on it there is taken up again.
+    let keys = way(Vec3::new(0., 0.2, 0.), Vec3::new(0., 10.2, 0.));
+    let mut world = floor(-1.0);
+    let (a, b) = (Vec3::new(-5., 1.2, -2.5), Vec3::new(5., 1.2, -2.5));
+    let (c, d) = (Vec3::new(5., 0.1, 0.5), Vec3::new(-5., 0.1, 0.5));
+    world.extend([[a, c, b], [a, d, c]]);
+    for x in [-1.9, -1.0, 0.0, 1.0, 1.9] {
+        for z in [-1.7, -1.0, -0.5, 0.0, 1.0] {
+            let mut t = zone(&world, mover(&keys), &keys, false);
+            // It comes down with them from the top, twice.
+            let mut w = on(Vec3::new(x, 10.21, z));
+            go(&mut t, &mut w, Wish::default(), 11.0, 51.0, |w, now| {
+                let deck = place(&keys, now).y;
+                let high = w.feet().y - deck;
+                assert!(
+                    (-0.1..1.3).contains(&high) && (deck < 2.0 || w.rides_along()),
+                    "{high} at {now}, from {x} {z}: {w:?}"
+                );
+            });
+            assert!(w.counts.rescued + w.counts.freed == 0, "{w:?}");
+        }
+    }
+}
+
+#[test]
 fn a_wall_on_a_moving_deck_is_climbed_as_if_it_stood_still() {
     let keys = way(Vec3::new(0., 1., -20.), Vec3::new(0., 1., 20.));
     let mut t = zone(&floor(0.0), mover(&keys), &keys, true);

@@ -793,7 +793,8 @@ fn is_ceiling(out: Vec3) -> bool {
 /// beam the way out leads to the side.
 fn is_overhead(touch: Here, near: &[Near], body: &Body, at: Vec3) -> bool {
     let head = Body::ball(body.radius * 0.5);
-    let up = Vec3::Y * (body.half.y + body.radius - head.radius);
+    // What it only just touches counts too, or the way out would lead to the side for a step.
+    let up = Vec3::Y * (body.half.y + body.radius - head.radius + 2.0 * TOUCHES);
     touch.sweep(near, &head, at, up).is_some()
 }
 

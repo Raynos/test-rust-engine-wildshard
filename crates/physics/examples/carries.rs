@@ -206,6 +206,10 @@ impl World<'_> {
             if !self.backs {
                 places.retain(|p| p.y < low + 0.5);
             }
+            // Whoever comes down on it can't have been in its walls.
+            if how.starts_with("late") {
+                places.retain(|p| self.in_things(*p + Vec3::Y * 0.9) < 0.02);
+            }
             let mut done: Vec<Vec3> = Vec::new();
             for i in 0..49 {
                 let part = |i: i32| i as f32 / 6.0;

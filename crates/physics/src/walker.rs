@@ -873,7 +873,8 @@ impl Walker {
         {
             self.feet = start;
             self.ground = face;
-            self.carried.under = under;
+            // Whoever stood on the ground may stand on the floor of a lift by now that came up through it.
+            self.carried.under = under.or(self.carried.under);
         } else {
             self.feet += out;
             if out.length_squared() > 0.0001 {
