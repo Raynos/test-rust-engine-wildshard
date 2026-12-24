@@ -14,7 +14,7 @@
     "spawns": [1]
   },
   "solids": {
-    "land, grass": [1, 385055],
+    "land, grass": [1, 385125],
     "solid things (solid), stone": [1, 91044],
     "world/cave, stone": [120, 176564],
     "world/shaft, stone": [1, 7148]
@@ -53,26 +53,26 @@
     "the lie of the land": [262144, 0.211, 0.418],
     "turf far off": [262144, 0.584, 1],
     "turf near": [1048576, 0.454, 1],
-    "what lies where": [1048576, 0.0899, 0.0572]
+    "what lies where": [1048576, 0.0897, 0.0572]
   },
   "plants": {
-    "daisies": [30735],
-    "grass": [1944555],
-    "spikes": [22675],
-    "umbels": [20165]
+    "daisies": [30743],
+    "grass": [1944971],
+    "spikes": [22697],
+    "umbels": [20175]
   },
   "materials": {
     "crown": [98294],
     "ember": [352],
-    "glow": [134973],
+    "glow": [134966],
     "ground": [213140],
-    "plant": [3723808],
+    "plant": [3713459],
     "pool": [5362],
     "rock": [79088],
-    "stone": [500139],
+    "stone": [500319],
     "tree": [737319],
     "vapour": [1120],
-    "water": [10210],
+    "water": [9954],
     "wood": [650525]
   },
   "meshes": {
@@ -94,7 +94,7 @@
     "world/birch": [72319, 122],
     "world/birch from afar": [6588, 61],
     "world/boulder": [24439, 123],
-    "world/built/dressing": [94685, 6],
+    "world/built/dressing": [94678, 6],
     "world/built/dressing small": [119091, 385],
     "world/built/giant": [36023, 3],
     "world/built/giant small": [6722, 70],
@@ -102,7 +102,7 @@
     "world/built/hollow small": [102092, 86],
     "world/built/landmarks": [26731, 4],
     "world/built/landmarks small": [19531, 85],
-    "world/built/road stones small": [85742, 235],
+    "world/built/road stones small": [87037, 237],
     "world/built/stampede": [1115, 1],
     "world/built/stampede small": [3350, 4],
     "world/built/way lid": [286, 8],
@@ -114,7 +114,7 @@
     "world/cave water": [5362, 1],
     "world/far flames": [352, 44],
     "world/fern": [49532, 116],
-    "world/field-slate": [4740, 79],
+    "world/field-slate": [4920, 82],
     "world/flames": [910, 65],
     "world/granite": [8630, 1],
     "world/grove-scrub": [260906, 382],
@@ -129,7 +129,7 @@
     "world/old bough gold": [2420, 4],
     "world/old fork #": [29450, 62],
     "world/orchard-grass": [561624, 6686],
-    "world/oxeye": [392600, 1510],
+    "world/oxeye": [401180, 1543],
     "world/pine": [13244, 88],
     "world/reeds": [129024, 384],
     "world/shaft": [1606, 1],
@@ -209,10 +209,10 @@
     "world/under roothalls toadstool teal #": [17380, 44],
     "world/under ways": [39564, 13],
     "world/underfires": [12476, 79],
-    "world/vetch": [857624, 1357],
+    "world/vetch": [837400, 1325],
     "world/villagePollard": [3799, 2],
     "world/villagePollard from afar": [108, 1],
-    "world/water": [10210, 1],
+    "world/water": [9954, 1],
     "world/west-verge-bush": [7252, 4],
     "world/willow": [49947, 34],
     "world/willow from afar": [1836, 17],

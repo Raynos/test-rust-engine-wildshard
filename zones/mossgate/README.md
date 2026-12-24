@@ -12,11 +12,12 @@ node_modules/.bin/wshard check .                              # add --variant tr
 Heights: the room runs from 0 to 500 m with its gates at 250. The zone takes 250 off, so the
 gates are at 0. The time is always half past eight on a clear morning.
 
-## How it stands (2026-12-23)
+## How it stands (2026-12-24)
 
-For world 29 the travel version of commit 2077b8e is cooked: its pack has sha256 `ab79a3425fde4cb2`, with its
-roads `ac5d39563a23373d`, and the cooked file `e6afaebe3d3eb6ca` (cook 155b4bb). In the tighter file form
-it takes 32.2 MB. The full version hasn't been built or checked for some time.
+For release 37 the travel version of commit 4e6d722 is cooked: its pack with roads has sha256 `2cb71e7d94efcb1a`, and
+the cooked file `4c9850ef01705ca3` (cook 166ec32). Before that it was 2077b8e (`e6afaebe3d3eb6ca`). New since then: an
+earth dam where the wide east road cut the millpond's bank away, no water outside a pool's own bank or over the open
+shaft, and the brook's edges on the land below the weir. The full version hasn't been built or checked for some time.
 
 In a full grid it takes 75% of the triangles and 63% of the clusters a zone may have from 400 m up, and
 89% and 92% from the ground at full detail. From 430 m on one closed skin stands for each broad crown (`crownSkin` in

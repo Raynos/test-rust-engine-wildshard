@@ -10,9 +10,8 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { BufferAttribute, BufferGeometry, Mesh, Object3D } from 'three';
 import { Euler, Matrix4, Quaternion, Vector3 } from 'three';
-import { fromAfar } from '../src/hero-far.ts';
 import type { HeroLevel } from '../src/hero.ts';
-import { blank, clipOf, joinSurfaces, lighter, tallOf, tidy, usedPaints, writeWebp, type Hero, type HeroBone, type HeroClip, type HeroPaint, type HeroRecipe, type HeroSurface, type Shot } from '../src/hero-kit.ts';
+import { blank, clipOf, lighter, tallOf, tidy, usedPaints, writeWebp, type Hero, type HeroBone, type HeroClip, type HeroPaint, type HeroRecipe, type HeroSurface, type Shot } from '../src/hero-kit.ts';
 import type { Pixels } from '../src/png.ts';
 
 interface View { sail: Mesh; jib: Mesh; flag: Mesh; rudder: Mesh; tiller: Mesh }
@@ -51,9 +50,14 @@ const LIFTS = 0.42;
 const HELM = 0.45;
 /** Metres from the middle of the cloth to either side of it, and to the sun that is sewn on. */
 const CLOTH = 0.004, SUN = 0.022;
-const FARTHER = 1_200, CROWD = 260, SIZE = 64, SAMPLES = 48;
+/** From afar: the part of a piece's triangles that stays, how many stay in any case, and metres below which a piece is left out. */
+interface Farther { part: number; few: number; least: number }
+const FARTHER: Farther = { part: 0.3, few: 60, least: 0.2 }, CROWD: Farther = { part: 0.06, few: 60, least: 0.7 };
+/** Only the hull has more triangles than this. */
+const HULL = 1_000;
+const PAINTS_APART = 4, SIZE = 64, SAMPLES = 48;
 /** The picture is a ramp: across, how much light gets to a corner, and down, how much of an edge it is. Below that it is white. */
-const RAMP = 44, PLAIN = [0.5, 0.93] as const;
+const RAMP = 44;
 
 const recipe: HeroRecipe<Room> = {
   name: 'Boat',
@@ -159,14 +163,24 @@ export { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.j
     });
     console.log(`  ${paints.length} colours, ${index.length / 3} triangles with ${list.length} corners; the edges' last light of ${edgeAdd} is left out`);
 
-    // Thinned out, cloth gets holes. It is no more than a few hundred triangles, and stays as it is.
-    const isCloth = corners.map((three) => three.some((v) => v.held.some(([b]) => /out|down|pennant/.test(b)))), some = (is: boolean): Uint32Array => whole.index.filter((_, i) => isCloth[Math.floor(i / 3)] === is), cloths = some(true), hard = some(false);
-    const thinner = async (count: number): Promise<HeroLevel> => { const l = await lighter(whole.surface, hard, rest, count, true); return { ...l, index: Uint32Array.from([...l.index, ...cloths]) }; };
-    const levels: HeroLevel[] = [{ index: whole.index, error: 0 }, await thinner(FARTHER)];
-    const afar = await fromAfar(whole.surface, whole.index, rest, [CROWD], { picture, paints, white: PLAIN }, paints.length, 10), crowd = afar.levels[0]!;
-    paints.push(...afar.paints);
-    levels.push({ index: crowd.index.map((v) => v + whole.surface.paint.length), error: Math.max(crowd.error, levels.at(-1)!.error * 1.5) });
-    const { surface, levels: light } = tidy(joinSurfaces([whole, crowd]).surface, levels);
+    // Thinned out as one, a mast becomes a flat strip and a hull gets dents. So each part is thinned by itself, what is slim stays
+    // as it is, and what is small is left out.
+    const pieces = partsOf(whole);
+    // The kit's thinning doesn't know paints and would draw one colour out into the next: in place of the ramp it gets the paint, as something dear.
+    const dear = { ...whole.surface, uv: Float32Array.from(whole.surface.uv, (v, i) => (i % 2 ? v : whole.surface.paint[i >> 1]! * PAINTS_APART)) };
+    const farther = async (l: Farther): Promise<HeroLevel> => {
+      const index: number[] = []; let error = 0;
+      for (const p of pieces) {
+        const n = p.index.length / 3; if (p.long < l.least) continue;
+        // The hull is one skin inside and out, and thinned one comes through the other. The sun on the sail gets ragged.
+        const cloth = BONES[whole.surface.bones[p.index[0]! * 4]!]![0] !== 'hull', want = n > HULL ? n : Math.max(l.few, Math.round(n * (cloth ? FARTHER.part : l.part))); if (n <= want) { index.push(...p.index); continue; }
+        const made = await lighter(dear, p.index, rest, want, true); index.push(...made.index); error = Math.max(error, made.error);
+      }
+      return { index: Uint32Array.from(index), error };
+    };
+    const levels: HeroLevel[] = [{ index: whole.index, error: 0 }, await farther(FARTHER), await farther(CROWD)];
+    levels[2]!.error = Math.max(levels[2]!.error, levels[1]!.error * 1.5);
+    const { surface, levels: light } = tidy(whole.surface, levels);
 
     // ---- the movements
     /** What of it isn't at rest. `side`: 1 the sail stands out to the left, -1 to the right, 0 amidships. */
@@ -210,6 +224,16 @@ function trianglesOf(g: BufferGeometry): Point[][] {
   const get = (name: string): BufferAttribute | undefined => g.getAttribute(name) as BufferAttribute | undefined, [position, normal, colour, bake] = ['position', 'normal', 'color', '_bake'].map(get), count = g.index?.count ?? position!.count;
   const point = (k: number): Point => { const v = g.index ? g.index.getX(k) : k, three = (a: BufferAttribute): number[] => [a.getX(v), a.getY(v), a.getZ(v)]; return { at: new Vector3(...three(position!)), normal: new Vector3(...three(normal!)).normalize(), colour: three(colour!), bake: bake ? three(bake) : [1, 0, 0] }; };
   return Array.from({ length: count / 3 }, (_, t) => [point(t * 3), point(t * 3 + 1), point(t * 3 + 2)]);
+}
+
+/** What hangs together, and how long it is from corner to corner. */
+function partsOf({ surface, index }: { surface: HeroSurface; index: Uint32Array }): { index: Uint32Array; long: number }[] {
+  const at = (v: number): Vector3 => new Vector3().fromArray(surface.position, v * 3), key = (v: number): string => at(v).toArray().map((x) => x.toFixed(4)).join(), up = new Map<string, string>();
+  const top = (k: string): string => { let r = k; while (up.get(r)! !== r) r = up.get(r)!; up.set(k, r); return r; }, keys = [...index].map(key), found = new Map<string, number[]>();
+  for (const k of keys) up.set(k, k);
+  for (let t = 0; t < keys.length; t += 3) for (const k of [keys[t + 1]!, keys[t + 2]!]) up.set(top(k), top(keys[t]!));
+  index.forEach((v, i) => { const k = top(keys[i - (i % 3)]!); found.set(k, [...(found.get(k) ?? []), v]); });
+  return [...found.values()].map((list) => { const low = at(list[0]!), high = at(list[0]!); for (const v of list) { low.min(at(v)); high.max(at(v)); } return { index: Uint32Array.from(list), long: high.distanceTo(low) }; });
 }
 
 /** Four triangles in the place of one. */

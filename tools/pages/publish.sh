@@ -101,8 +101,13 @@ fi
 node "$work/commit/tools/pages/prepare.ts" "$work/page" "$work/in" "$world" "$work"
 
 # Every room, every mover, every named place and every walk of the zones' source has to be in these files.
-CARGO_TARGET_DIR=$root/target-whole cargo build -q --release --locked --manifest-path "$work/commit/tools/whole/Cargo.toml" &&
-  REPO=$root "$root/target-whole/release/whole" "$work"/data/*.wshard || {
+# rustup's cargo takes the compiler that rust-toolchain.toml names. Homebrew's own one may be older and stand first in PATH.
+if [ -d /opt/homebrew/opt/rustup/bin ]; then PATH=/opt/homebrew/opt/rustup/bin:$PATH; fi
+(cd "$root" && CARGO_TARGET_DIR=$root/target-whole cargo build -q --release --locked --manifest-path "$work/commit/tools/whole/Cargo.toml") || {
+  echo "Not uploaded: tools/whole, which compares the files with their source, didn't build. Why stands above."
+  exit 1
+}
+REPO=$root "$root/target-whole/release/whole" "$work"/data/*.wshard || {
   echo "Not uploaded: a zone's file lacks something of its source. What it is stands above."
   exit 1
 }

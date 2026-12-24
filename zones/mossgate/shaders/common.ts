@@ -102,3 +102,5 @@ export function shader(options: WgslOptions & { uses?: Piece[] }) {
   return wgsl({ ...rest, textures: uses.includes('nz') ? [...textures, 'noise'] : textures, code: tidy(full) });
 }
 const tidy = (s: string): string => s.replace(/\/\/[^\n]*/g, '').replace(/\n\s*\n+/g, '\n').replace(/(?<![\w.])\.(\d)/g, '0.$1').trim();
+/** Metres: below the weir the mill stream is nowhere deeper. */
+export const BROOK = 1.6;

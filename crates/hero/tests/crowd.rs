@@ -73,7 +73,7 @@ fn day() -> impl Iterator<Item = Motion> {
             on_ground: t.is_none() && !glides && !climbs && swims.is_none(),
             glides,
             swims,
-            climb: climbs.then_some(Climb { yaw }),
+            climb: climbs.then_some(Climb::reaches(yaw)),
             ride: (now > 20.0 && now < 28.0).then_some(Ride {
                 yaw,
                 bank,

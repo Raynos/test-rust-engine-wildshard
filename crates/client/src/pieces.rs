@@ -371,6 +371,7 @@ pub fn unpacked(bytes: Vec<u8>) -> Result<Vec<u8>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::front::front_len;
 
     #[test]
     fn a_ball_holds_both_balls() {
@@ -413,7 +414,7 @@ mod tests {
         assert!(out == std::fs::read(plain).unwrap());
     }
 
-    /// With real files: `SHARDS="a.wshard b.wshard" cargo test -p client pieces -- --nocapture`.
+    /// With real files of either form: `SHARDS="a.wshard b.wshard" cargo test -p client pieces -- --nocapture`.
     #[test]
     fn real_files_are_all_pieces() {
         let Ok(files) = std::env::var("SHARDS") else {
@@ -421,25 +422,31 @@ mod tests {
         };
         for name in files.split_whitespace() {
             let file = std::fs::read(name).unwrap();
-            let mut words = vec![0u32; file.len().div_ceil(4)];
-            bytemuck::cast_slice_mut::<u32, u8>(&mut words)[..file.len()].copy_from_slice(&file);
-            let bytes = &bytemuck::cast_slice::<u32, u8>(&words)[..file.len()];
-            let front = format::Root::parse(bytes).unwrap().front_len();
-            let shard = Shard::parse_front(&bytes[..front as usize]).unwrap();
-            let all = Pieces::of(&Start::of(&bytes[..front as usize]).unwrap()).unwrap();
+            let front = front_len(&file).unwrap().unwrap() as u64;
+            let start = Start::read(&file).unwrap();
+            let (shard, today) = (start.shard().unwrap(), start.today.as_deref());
+            let all = Pieces::of(&start).unwrap();
             let end = |p: &Piece| p.at + p.len as u64;
             let sum: u64 = all.list.iter().map(|p| p.len as u64).sum();
             let first = all.list.iter().filter(|p| p.first);
             let first: u64 = first.map(|p| p.len as u64).sum();
             println!(
-                "{name}: front {front}, {} pieces, {} between them, first look {first}, with the \
-                 front {}, {} without error",
+                "{name}: {}, front {front}, {} pieces of {sum} bytes, file {}, first look {first}, \
+                 with the front {}, {} without error",
+                if today.is_some() {
+                    "zone file"
+                } else {
+                    "shard"
+                },
                 all.list.len(),
-                file.len() as u64 - front - sum,
+                file.len(),
                 all.first_end(front),
                 all.list.iter().filter(|p| p.error == 0.0).count(),
             );
-            assert!(all.list[0].at >= front && end(all.list.last().unwrap()) <= file.len() as u64);
+            assert!(end(all.list.last().unwrap()) <= file.len() as u64);
+            // A zone file has the packs of its first look in its front.
+            let begins = |p: &Piece| p.at >= front || today.is_some() && p.first && end(p) <= front;
+            assert!(all.list.iter().all(begins));
             for (i, p) in all.list.iter().enumerate() {
                 assert_eq!(all.at(p.at, p.len as usize), Some((i, 0)));
                 assert_eq!(all.at(p.at + 1, p.len as usize), None);
@@ -448,18 +455,44 @@ mod tests {
                     "{p:?}"
                 );
             }
-            // Every question the streamer can ask names pieces.
-            for g in 0..shard.tables.groups.len() as u32 {
-                assert!(!all.needs(&shard, None, &Ask::Group(g)).unwrap().is_empty());
+            // Every question the streamer and the feet can ask names pieces, and together they name them all.
+            let mut asked = vec![false; all.list.len()];
+            let mut ask = |a: Ask| {
+                let needs = all.needs(&shard, today, &a);
+                let needs = needs.unwrap_or_else(|e| panic!("{a:?}: {e}"));
+                assert!(!needs.is_empty(), "{a:?}");
+                needs.iter().for_each(|&i| asked[i] = true);
+                needs.len()
+            };
+            let t = &shard.tables;
+            for g in 0..t.groups.len() as u32 {
+                ask(Ask::Group(g));
+                let group = t.groups.get(g).unwrap();
+                let near = |p: &u32| t.pages.get(group.first_page + p).unwrap().near_page != NONE;
+                let which = (0..group.page_count as u32).filter(near);
+                match which.fold(0, |w, p| w | 1 << p) {
+                    0 => {}
+                    which => {
+                        ask(Ask::Near(g, which));
+                    }
+                }
             }
             let tiles = shard.root.header.tile_count;
+            if tiles > 0 {
+                let pieces = ask(Ask::Tiles(0, tiles));
+                assert!(today.is_some() || pieces == all.segments - all.pages);
+            }
+            if !shard.solid.is_empty() {
+                let solid = Solid::trusted(shard.solid).unwrap();
+                (1..=solid.pages.len() as u32).for_each(|page| {
+                    ask(Ask::Solid(page));
+                });
+            }
+            let left = asked.iter().position(|a| !a);
             assert!(
-                tiles == 0
-                    || all
-                        .needs(&shard, None, &Ask::Tiles(0, tiles))
-                        .unwrap()
-                        .len()
-                        == all.segments - all.pages
+                left.is_none(),
+                "nobody asks for {:?}",
+                left.map(|i| &all.list[i])
             );
         }
     }

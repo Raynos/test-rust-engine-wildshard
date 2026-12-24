@@ -51,15 +51,13 @@ for (const zone of names.filter((n) => n.endsWith('.wshard'))) {
   if (!file.includes(hash.toString('latin1'))) throw new Error(`${name} is of another ${zone} than the one in ${names[0]}`);
   names.push(name);
 }
-// What the page has to know of each kind of zone before it opens it. Without it every zone is opened at the start.
+// What the page has to know of each kind of zone before it opens it. Without it every zone would be opened at the start.
 const list = `${world}.kinds`;
-if (!existsSync(join(data, list))) console.log(`no ${list}: the page opens all zones at the start`);
-else {
-  const kinds = readFileSync(join(data, list));
-  if (!wasm.includes(inCode(kinds.readBigUInt64LE(8)))) throw new Error(`${list} was made by other code than this page's: make it again with this build's program tables`);
-  for (const n of names.filter((n) => n.endsWith('.tables'))) if (!kinds.includes(readFileSync(join(data, n)).subarray(16, 48))) throw new Error(`${list} is of another ${n.replace('.tables', '.wshard')} than the one here`);
-  names.push(list);
-}
+if (!existsSync(join(data, list))) throw new Error(`no ${list}: the page would open all zones at the start. This build's program tables makes it`);
+const kinds = readFileSync(join(data, list));
+if (!wasm.includes(inCode(kinds.readBigUInt64LE(8)))) throw new Error(`${list} was made by other code than this page's: make it again with this build's program tables`);
+for (const n of names.filter((n) => n.endsWith('.tables'))) if (!kinds.includes(readFileSync(join(data, n)).subarray(16, 48))) throw new Error(`${list} is of another ${n.replace('.tables', '.wshard')} than the one here`);
+names.push(list);
 // Air that carries whoever gets into it: `wshard winds` writes a zone's, and `tables` puts them together. A world may do without.
 // The same for water that somebody can swim in, `wshard water`, and solid shapes for lifts and ferries, `wshard carries`.
 for (const n of ['winds', 'water', 'carries'].map((e) => `${world}.${e}`)) if (existsSync(join(data, n))) names.push(n);
