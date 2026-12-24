@@ -57,7 +57,8 @@ The slowest corner is the place (34,35) on the grid, next to Pine Hollow.
 - [ ] **Lifts keep you,** wherever you stand on them. Proof: ten rounds each in
       the real zones from places all over the deck, its edges too: standing,
       walking, running, on the board and jumping on late; no head in a beam;
-      and a film from the page. Cratefall's course lift is right in release 37.
+      and a film from the page. Cratefall's course lift keeps 95 of 96 standing
+      places in release 37; at x -78.90, z 97.86 a beam pushes the rider off.
       Brasscap's Powder Hoist leaves behind whoever stands in its middle.
 - [ ] **Nobody gets stuck.** Proof: 600 random walks in each zone end free, and
       no open passage is closed.
