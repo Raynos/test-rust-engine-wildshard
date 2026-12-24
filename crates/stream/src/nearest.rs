@@ -3,7 +3,7 @@
 //! detail of every model would be needed at once.
 
 use crate::brain::Brain;
-use crate::costs::Costs;
+use crate::costs::{Clump, Costs};
 use crate::pos::{Box3, V3, box_dist, len, sub};
 use format::{NONE, Shard};
 use std::cell::Cell;
@@ -23,6 +23,11 @@ pub struct Stands {
 
 const MOVES: u32 = 1 << 31;
 
+/// A mover's way, and where the clump stands now. Not all of a clump need ride on it.
+fn all_along(way: Box3, c: &Clump) -> Box3 {
+    std::array::from_fn(|k| if k < 3 { way[k].min(c.at[k] - c.radius) } else { way[k].max(c.at[k - 3] + c.radius) })
+}
+
 impl Stands {
     pub fn of(shard: &Shard<'_>, costs: &Costs) -> Self {
         let t = &shard.tables;
@@ -41,14 +46,14 @@ impl Stands {
         let mut next = first.clone();
         let mut clumps = vec![0; costs.clumps.len()];
         // What moves is counted where it starts, so then all of its way counts. A mover's box holds all that
-        // it carries. Who else stands in there isn't known to stand still.
+        // it carries. Who else stands in there isn't known to stand still, and may reach out of it.
         let ways: Vec<Box3> = shard.movers.iter().map(|m| std::array::from_fn(|k| if k < 3 { m.swept_min[k] } else { m.swept_max[k - 3] })).collect();
         let mut boxes = Vec::new();
         for (i, c) in costs.clumps.iter().enumerate() {
             let on = ways.iter().filter(|w| box_dist(c.at, w) <= 0.1);
             let way = on.copied().reduce(|a, b| std::array::from_fn(|k| if k < 3 { a[k].min(b[k]) } else { a[k].max(b[k]) }));
             clumps[next[c.curve as usize] as usize] = way.map_or(i as u32, |w| {
-                boxes.push(w);
+                boxes.push(all_along(w, c));
                 MOVES | (boxes.len() - 1) as u32
             });
             next[c.curve as usize] += 1;
@@ -171,7 +176,6 @@ impl Brain {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::costs::Clump;
 
     /// Two models. The first stands at three places, the second rides on a mover.
     fn wood() -> (Stands, Costs) {
@@ -189,6 +193,18 @@ mod tests {
         assert_eq!(s.nearest(&costs, 2, [150.0, 0.0, 0.0]), 0.0, "it may be there by now");
         assert_eq!(s.nearest(&costs, 2, [0.0, 0.0, 0.0]), 10.0);
         assert_eq!(s.nearest(&Costs::default(), 1, [60.0, 0.0, 0.0]), 0.0, "without the clumps nobody knows");
+    }
+
+    /// In Glowfen one stood 15.7 m nearer than it counted.
+    #[test]
+    fn who_stands_still_beside_a_movers_way_counts_from_where_they_stand() {
+        let (mut s, mut costs) = wood();
+        let way = [10.0, -5.0, -5.0, 14.0, 5.0, 5.0];
+        costs.clumps[3] = Clump { at: [12.0, 0.0, 0.0], radius: 24.0, ..costs.clumps[3] };
+        s.boxes = vec![all_along(way, &costs.clumps[3])];
+        // One of its copies may stand at x = 36.
+        assert!(s.nearest(&costs, 2, [40.0, 0.0, 0.0]) <= 4.0);
+        assert_eq!(all_along([0.0, 0.0, 0.0, 90.0, 9.0, 9.0], &Clump { at: [5.0; 3], radius: 2.0, ..Clump::default() }), [0.0, 0.0, 0.0, 90.0, 9.0, 9.0]);
     }
 
     #[test]
