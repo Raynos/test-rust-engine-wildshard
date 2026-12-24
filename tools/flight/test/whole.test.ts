@@ -47,12 +47,12 @@ test("the goals stand beside the numbers, and what nobody measured isn't met", (
   const row = (rows: string[], what: string) => rows.find((l) => l.includes(what))!.replaceAll(/\s+/g, " ");
   const now = goals(r);
   assert.match(row(now, "until you fly"), /50 MB \| 60 MB \| yes/);
-  assert.match(row(now, "| Until you fly"), /6.0 s \| 5 s \| NO/, "the slowest load counts");
+  assert.match(row(now, "| Until you fly"), /in turns \| 5 s \| NO/, "the slowest load counts, and nobody is told how slow");
   assert.match(row(now, "most while loading"), /1600 MB \| 1500 MB \| NO/);
   assert.match(row(now, "Memory at rest "), /1400 MB \| 1500 MB \| yes/);
   assert.match(row(now, "most in flight"), /- \| 1500 MB \| \|/);
   const small = goals({ ...r, small: { mbit: 50, latency: 30, busy: 0, slower: 4 } });
-  assert.match(row(small, "| Until you fly"), /6.0 s \| 12 s \| yes/);
+  assert.match(row(small, "| Until you fly"), /in turns \| 12 s \| yes/);
   assert.match(row(small, "Memory at rest "), /1400 MB \| 1000 MB \| NO/);
   assert.ok(now.filter((l) => l.startsWith("|")).every((l) => l.length <= 80));
 });

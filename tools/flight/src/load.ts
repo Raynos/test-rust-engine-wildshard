@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { Chrome, SHARP, sleep } from "./chrome.ts";
 import { type Line, openLine } from "./line.ts";
 import { LoadMeter, type LoadSample } from "./mac.ts";
+import { ALONE, hand, timeless, WHY } from "./pair.ts";
 import { kindsOf } from "./memory.ts";
 import { helper } from "./native.ts";
 import type { Mark } from "./ride.ts";
@@ -184,6 +185,8 @@ export async function loads(o: LoadOptions): Promise<LoadReport & { stalled: (nu
     const report = { url: o.url, chrome: chrome.version, ...own, load, verdict: [...judgeLoads(own, o.times), mark()], warnings: slow(all), whole: wholePage, small, flight: o.flight ?? "", hangs, stalled };
     writeFileSync(join(o.folder, "load.json"), JSON.stringify(report));
     writeFileSync(join(o.folder, "load.md"), told(report));
+    hand({ address: o.url, browser: chrome.version, size: `${o.width}x${o.height}`, mbit: small.mbit, delay: small.latency, wrong: report.verdict.filter((m) => !m.ok).map((m) => `${m.name}: ${m.detail}`),
+      numbers: { "first load, s": all[0]!.seconds, ...(all.length > 1 ? { "reload, s": all.slice(1).reduce((a, l) => a + l.seconds, 0) / (all.length - 1) } : {}), "thread silent, ms": thread.ms, "card silent, ms": card.ms } });
     return report;
   } finally {
     clearInterval(listening);
@@ -198,7 +201,7 @@ export async function loads(o: LoadOptions): Promise<LoadReport & { stalled: (nu
 export function goals(r: Pick<LoadReport, "loads" | "whole" | "small" | "flight">): string[] {
   const worst = (f: (l: OneLoad) => number | null) => { const v = r.loads.filter((l) => l.up).map(f).filter((x) => x !== null); return v.length ? Math.max(...v) : null; };
   const small = r.small.slower > 1, row = (what: string, unit: string, now: number | null, goal: number | null, digits = 0) =>
-    `| ${what.padEnd(30)} | ${(now === null ? "-" : `${now.toFixed(digits)} ${unit}`).padStart(9)} | ${(goal === null ? "" : `${goal} ${unit}`).padStart(8)} | ${(goal === null || now === null ? "" : now <= goal ? "yes" : "NO").padEnd(4)} |`;
+    `| ${what.padEnd(30)} | ${(now === null ? "-" : unit === "s" ? ALONE : `${now.toFixed(digits)} ${unit}`).padStart(9)} | ${(goal === null ? "" : `${goal} ${unit}`).padStart(8)} | ${(goal === null || now === null ? "" : now <= goal ? "yes" : "NO").padEnd(4)} |`;
   const mb = (x: number | null) => (x === null ? null : x / 1e6), w = r.whole, m = (b: Bytes | null | undefined) => mb(b ? total(b) : null), goal = small ? GOALS.small : GOALS.memory;
   const parts = (b: Bytes | null) => (b ? `${(b.gpu / 1e6).toFixed(0)} graphics process, ${(b.page / 1e6).toFixed(0)} page with its workers, ${(b.rest / 1e6).toFixed(0)} the rest of Chrome` : "not measured");
   return [`The plan's goals, not judged yet. ${r.small.mbit ? `Line: ${r.small.mbit} Mbit/s, ${r.small.latency} ms until the first byte.` : "Files local."}${r.small.busy ? ` Every ${r.small.busy}th file was answered with 503 the first time.` : ""}${small ? ` Like a small Mac: page and graphics process ${r.small.slower}x slower. The card itself is not slowed.` : ""}`, "",
@@ -215,19 +218,16 @@ export function goals(r: Pick<LoadReport, "loads" | "whole" | "small" | "flight"
 }
 
 export function told(r: LoadReport): string {
-  const s = (ms: number) => (ms / 1000).toFixed(2).padStart(7), t = (x: number) => x.toFixed(1).padStart(6);
   const lines = [...new Set(r.loads.flatMap((l) => l.console))];
   return [`# ${r.loads.length} loads of ${r.url}`, "",
     `${r.chrome}, headless, load average ${r.load.map((l) => l.load1.toFixed(0)).join(", ")} (now ${loadavg()[0].toFixed(0)}). The first load is into a new Chrome, the others are reloads; whether files are kept is up to the server.`, "",
-    ...r.verdict.map((m) => `- ${m.ok ? "right" : "**WRONG**"}: ${m.name}: ${m.detail}`),
-    `- until ready: ${r.loads[0]?.seconds.toFixed(1) ?? "-"} s the first time, ${r.loads.slice(1).map((l) => l.seconds.toFixed(1)).join(", ") || "-"} s for the reloads`,
-    ...r.hangs.map((h) => `- silent for more than 0.5 s, from ${((h.at - (r.loads.findLast((l) => l.from <= h.at) ?? r.loads[0]).from) / 1000).toFixed(1)} s after a load began; mostly in: ${h.where.slice(-8).join(" > ") || "not known"} (${h.file})`),
-    ...r.warnings.map((w) => `- WARNING, not a failure yet: ${w}`), "",
+    ...r.verdict.map((m) => `- ${m.ok ? "right" : "**WRONG**"}: ${m.name}: ${timeless(m.detail)}`),
+    ...r.hangs.map((h) => `- silent for more than 0.5 s; mostly in: ${h.where.slice(-8).join(" > ") || "not known"} (${h.file})`),
+    ...r.warnings.map((w) => `- WARNING, not a failure yet: ${timeless(w)}`), "",
     ...goals(r), "",
-    "Waits are seconds without an answer, and when they began. Thread: the graphics process's main thread,",
-    "which Chrome's watchdog watches. Card: a tiny piece of work, start to end.", "",
-    "| Load | Up  | Ready s | Thread  | at s   | Card    | at s   | Card busy |", "|------|-----|---------|---------|--------|---------|--------|-----------|",
-    ...r.loads.map((l, i) => `| ${String(i + 1).padStart(4)} | ${l.up ? "yes" : "NO "} | ${l.seconds.toFixed(1).padStart(7)} | ${s(l.thread.ms)} | ${t(l.thread.at)} | ${s(l.card.ms)} | ${t(l.card.at)} | ${(l.gpuBusy === null ? "-" : `${(l.gpuBusy * 100).toFixed(0)}%`).padStart(9)} |`), "",
+    `${WHY}. The times of these loads are in load.json, for finding causes.`, "",
+    "| Load | Up  | Card busy |", "|------|-----|-----------|",
+    ...r.loads.map((l, i) => `| ${String(i + 1).padStart(4)} | ${l.up ? "yes" : "NO "} | ${(l.gpuBusy === null ? "-" : `${(l.gpuBusy * 100).toFixed(0)}%`).padStart(9)} |`), "",
     ...(lines.length ? ["The console said:", "", ...lines.slice(0, 10).map((l) => `- ${l.slice(0, 300)}`), ""] : [])].join("\n");
 }
 
