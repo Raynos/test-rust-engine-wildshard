@@ -50,8 +50,8 @@ fn @across(x: vec3f, n: vec3f, a: vec3f) -> vec3f {
   return select(a * -sign(q), b * sign(p), abs(p) > abs(q));
 }`;
 
-const thing = (name: string, uses: Piece[], extra: string[], air: string, laid: string, more = '') => shader({
-  name, uses: ['clouds', 'ambient', 'sun', 'end', ...uses], textures: ['cloud', 'detail'], extra, params: { lamp: [1, .4, .1] },
+const thing = (name: string, uses: Piece[], extra: string[], air: string, laid: string, more = '', drawn = false) => shader({
+  name, uses: ['clouds', 'ambient', 'sun', 'end', ...uses], textures: ['cloud', 'detail'], extra, params: { lamp: [1, .4, .1], ...(drawn ? { drawn: 0 } : {}) },
   code: PAINT + BUILT + more + /* wgsl */ `
 fn surface_${name}(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
 ${air}
@@ -59,10 +59,10 @@ ${air}
   let gloss = clamp(p.col.a, 0.0, 1.0);
   let dull = 1.0 - smoothstep(.12, .4, gloss);
 ${laid}
-  let alb = @pale(p.col.rgb * end) * (@mottle(m, at, g) * @built(m, uv, dx, dy, kind, dull, select(.2, 0.0, abs(p.nrm.y) > .7), g));
+  let alb = ${drawn ? 'select(@pale(p.col.rgb * end), max(p.col.rgb, vec3f(0.0)), $drawn > .5)' : '@pale(p.col.rgb * end)'} * (@mottle(m, at, g) * @built(m, uv, dx, dy, kind, dull, select(.2, 0.0, abs(p.nrm.y) > .7), g));
   let n = p.nrm;
   let light = @ambient(n, n, sky, 0.0) + @sun(n, p.sun, shade, sky, @clouds(p, m)) + lamp;
-  return @end(alb * light + max(p.col.rgb - 1.0, vec3f(0.0)) * 5.0 + @rim(p, sky, .25), 1.0, n, p, z);
+  return @end(alb * light + max(p.col.rgb - 1.0, vec3f(0.0)) * ${drawn ? 'select(5.0, 0.0, $drawn > .5)' : '5.0'} + @rim(p, sky, .25), 1.0, n, p, z);
 }`,
 });
 /** Everything that stands once. Extra, in whole steps (src/grain.ts `whole`): what it is made of and how its other numbers are kept, sky seen, shade of a far cliff, lamp light. */
@@ -97,7 +97,8 @@ export const built = thing('built', [], ['aKind', 'aSky', 'aShade', 'aLamp'], `
     dx = vec2f(dot(p.ddx_pos, e1), dot(p.ddx_pos, e2));
     dy = vec2f(dot(p.ddy_pos, e1), dot(p.ddy_pos, e2));
   }`, LAID);
-/** What stands in many copies, which reads the air where it stands. */
+/** What stands in many copies, which reads the air where it stands. The room draws the pale paint in first, and then makes each copy darker or lighter:
+ *  `drawn` is 1 where src/convert.ts has drawn it in. Done here, after the copy's own brightness, a dark copy no longer counted as pale and shone. */
 export const copy = thing('copy', ['air'], ['aKind'], `
   let at = p.pos - p.origin;
   let a = @air(p, m, p.pos);
@@ -108,7 +109,7 @@ export const copy = thing('copy', ['air'], ['aKind'], `
   let dx = p.ddx_uv;
   let dy = p.ddy_uv;
   let kind = p.extra.x;
-  let end = 1.0;`)
+  let end = 1.0;`, '', true)
 
 /** Brush, grass, trees and cactus: light gets round a leaf, and it leans with the gusts. */
 export const plant = shader({
