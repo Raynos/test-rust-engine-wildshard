@@ -135,6 +135,7 @@ pub struct HeroRow {
     heart: [f32; 4],
     face: [f32; 4],
     change: [f32; 4],
+    clear: [f32; 4],
     paints: [[f32; 4]; PAINTS],
     pub bones: [Matrix; MOST_BONES],
 }
@@ -164,6 +165,12 @@ impl HeroRow {
         self.sun = s.to_sun.extend(s.part.shade).into();
         self.change = [s.part.from, s.part.to, s.part.colours, s.part.light];
         self.place = [s.space, s.other as u32, 0, 0];
+    }
+
+    /// One sees through what is higher than so many metres over its feet, where it hides somebody `from_camera` whom
+    /// the camera follows. 0: through nothing. It stays so.
+    pub fn clear(&mut self, from_camera: Vec3, above: f32) {
+        self.clear = from_camera.extend(above).into();
     }
 
     /// Puts a spirit's light where its bones are now. After `stand` and the bones.
@@ -791,6 +798,11 @@ mod card {
         pub fn learn(&mut self, of: &[Hero]) -> Option<usize> {
             let kind = Rc::get_mut(&mut self.kind)?;
             Some(of.iter().map(|of| kind.hero.learn(of)).sum())
+        }
+
+        /// See `HeroRow::clear`. Before `stand`.
+        pub fn clear(&mut self, from_camera: Vec3, above: f32) {
+            self.row.clear(from_camera, above);
         }
 
         /// Where it is in the next frame, or that it isn't there. `bones` fills in its matrices.

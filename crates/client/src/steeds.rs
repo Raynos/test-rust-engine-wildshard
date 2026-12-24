@@ -1,7 +1,11 @@
 //! What H calls: each zone's own mount, and the horse where a zone has none, or where its own can't be. A new one is
-//! one line in `STEEDS`, its numbers in `crates/physics/src/horse.rs` or `boat.rs`, and its file in the data folder.
+//! one line in `STEEDS`, its numbers in `crates/physics/src/horse.rs`, `boat.rs` or
+//! `ship.rs`, and its file in the data folder.
 
-use touch::{BOAR, BOAT, CAMEL, HORSE, Mount};
+use glam::{Quat, Vec3};
+use hero::Ride;
+use touch::mover::Pose;
+use touch::{BOAR, BOAT, CAMEL, ELK, HORSE, Mount, SHIP};
 
 use crate::who::Who;
 
@@ -20,9 +24,15 @@ pub struct Steed {
     pub farther: [f32; 2],
     /// Radians that it leans at full speed: into the sharpest curve, and away from the wind in its sail.
     pub leans: [f32; 2],
+    /// What of it is higher than so many metres over its feet never hides its rider: one sees through it there. 0: it
+    /// has no sail.
+    pub clears: f32,
 }
 
-static STEEDS: [Steed; 4] = [
+/// Radians that it goes up and down with the ground at most.
+const CLIMBS: f32 = 0.45;
+
+static STEEDS: [Steed; 6] = [
     Steed {
         zone: "nalati",
         mount: &HORSE,
@@ -31,6 +41,7 @@ static STEEDS: [Steed; 4] = [
         higher: 0.75,
         farther: [0.4, 0.4],
         leans: [0.16, 0.0],
+        clears: 0.0,
     },
     Steed {
         zone: "signal-dunes",
@@ -40,6 +51,7 @@ static STEEDS: [Steed; 4] = [
         higher: 1.25,
         farther: [0.4, 0.4],
         leans: [0.16, 0.0],
+        clears: 0.0,
     },
     Steed {
         zone: "driftwood",
@@ -50,6 +62,7 @@ static STEEDS: [Steed; 4] = [
         // Her mast is 6 m high.
         farther: [1.3, 0.6],
         leans: [0.2, 0.06],
+        clears: 1.0,
     },
     Steed {
         zone: "mossgate",
@@ -59,8 +72,43 @@ static STEEDS: [Steed; 4] = [
         higher: 0.65,
         farther: [0.4, 0.4],
         leans: [0.16, 0.0],
+        clears: 0.0,
+    },
+    Steed {
+        zone: "pine-hollow",
+        mount: &ELK,
+        told: 5,
+        url: "./data/elk.wshero",
+        higher: 0.9,
+        // His antlers are over 3 m high.
+        farther: [0.6, 0.4],
+        leans: [0.16, 0.0],
+        clears: 0.0,
+    },
+    Steed {
+        zone: "sky-reach",
+        mount: &SHIP,
+        told: 7,
+        url: "./data/ship.wshero",
+        // So one looks over its sail to the horizon, and under it at whoever steers.
+        higher: 1.6,
+        // Its wings are 6 m wide.
+        farther: [1.4, 0.5],
+        leans: [0.6, 0.0],
+        clears: 1.0,
     },
 ];
+
+/// How somebody rides, for a body with bones.
+pub fn ride_of(r: touch::Riding) -> Ride {
+    Ride {
+        yaw: r.yaw,
+        bank: r.bank,
+        speed: r.speed,
+        low: r.low,
+        face: r.face,
+    }
+}
 
 /// So many kinds there are.
 pub const KINDS: usize = STEEDS.len();
@@ -77,6 +125,28 @@ impl Steed {
     pub fn of(who: Option<Who>, can: impl Fn(&Steed) -> bool) -> &'static Steed {
         let own = who.and_then(|w| STEEDS.iter().find(|s| Who::of_zone(s.zone) == Some(w)));
         own.filter(|s| can(s)).unwrap_or(&STEEDS[0])
+    }
+    /// How it is turned, but for the way it looks. `sail`: as in `Motion::trim`. `nods`: radians that the waves turn a
+    /// boat's bow up.
+    pub fn tilt(&self, ride: &Ride, sail: f32, nods: f32) -> Quat {
+        // Uphill its head goes up. To the side its legs make up for the slope.
+        let face = ride.face.normalize_or(Vec3::Y);
+        let ahead = Vec3::new(ride.yaw.sin(), 0.0, ride.yaw.cos());
+        let climb = (face.dot(ahead) / face.y.max(0.3)).atan();
+        let [leans, heels] = self.leans;
+        let lean = Quat::from_rotation_z((ride.bank * leans - sail * heels) * ride.speed);
+        Quat::from_rotation_x(climb.clamp(-CLIMBS, CLIMBS) - nods) * lean
+    }
+    /// People stand on its deck while it goes, and when nobody steers it.
+    pub fn has_deck(&self) -> bool {
+        self.mount.flies.is_some()
+    }
+    /// Where that deck is, with its feet at a place.
+    pub fn deck(&self, feet: Vec3, ride: &Ride) -> Pose {
+        Pose {
+            pos: feet,
+            turn: Quat::from_rotation_y(ride.yaw) * self.tilt(ride, 0.0, 0.0),
+        }
     }
     /// The one with this number. An older page doesn't know a new one.
     pub fn told(n: u8) -> Option<&'static Steed> {
@@ -98,11 +168,13 @@ mod tests {
         let of = |who| *Steed::of(who, |_| true).mount;
         assert_eq!(of(Who::of_zone("signal-dunes.travel")), CAMEL);
         assert_eq!(of(Who::of_zone("mossgate")), BOAR);
+        assert_eq!(of(Who::of_zone("pine-hollow")), ELK);
         assert_eq!(of(Who::of_zone("nalati")), HORSE);
         assert_eq!(of(Who::of_zone("brasscap")), HORSE);
         assert_eq!(of(None), HORSE);
         let shore = Who::of_zone("driftwood");
         assert_eq!(of(shore), BOAT);
+        assert_eq!(of(Who::of_zone("sky-reach.travel")), SHIP);
         let inland = Steed::of(shore, |s| s.mount.water != OnWater::Floats);
         assert_eq!(*inland.mount, HORSE);
         for s in &STEEDS {

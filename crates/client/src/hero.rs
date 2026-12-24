@@ -11,7 +11,7 @@ use gpu::hero::{DIPS, HeroPainter, Part, Stand, Tools};
 use gpu::js::{message, obj};
 use gpu::pools::Pools;
 use gpu::renderer::Renderer;
-use hero::{Climb, Follow, Hero, Holds, LENS, Look, Motion, Player, Ride};
+use hero::{Climb, Follow, Hero, Holds, LENS, Look, Motion, Player};
 use js_sys::Uint8Array;
 use touch::How;
 use wasm_bindgen::prelude::*;
@@ -25,7 +25,7 @@ use crate::floats::floats;
 use crate::moves::Moves;
 use crate::others::Other;
 use crate::params::Choice;
-use crate::steeds::Steed;
+use crate::steeds::{Steed, ride_of};
 use crate::under::Under;
 use crate::who::Who;
 
@@ -177,6 +177,8 @@ struct Horse {
     body: Body,
     failed: bool,
     under: Under,
+    /// How much sun gets to one that stands alone.
+    sun: f32,
 }
 struct Now {
     worn: Worn,
@@ -468,20 +470,27 @@ impl Walks {
         // The ground under the feet, or under the hooves.
         let ground = o.eyes.moved(Vec3::NEG_Y * o.feet.over());
         let on_horse = o.feet.is_on_horse();
-        let ride = o.feet.riding().map(|r| Ride {
-            yaw: r.yaw,
-            bank: r.bank,
-            speed: r.speed,
-            low: r.low,
-            face: r.face,
-        });
-        let rides = ride.filter(|_| on_horse).map(|r| (r, ground));
+        let ride = o.feet.riding().map(ride_of);
+        // A ship that they have left stays where it is.
+        let left =
+            (o.feet.left_ship()).filter(|s| self.horse.steed.is_some_and(|h| h.mount == s.0));
+        let rides = match left {
+            Some((_, at, riding, _)) => Some((ride_of(riding), at)),
+            None => ride.filter(|_| on_horse).map(|r| (r, ground)),
+        };
         let mount = r.mount.as_ref().map(|p| p.hero());
         if let (Some(r), true) = (o.feet.riding(), on_horse) {
             motion.trim = [-r.helm, r.sail];
         }
+        let goes = left.map_or(motion, |(_, _, riding, velocity)| Motion {
+            velocity,
+            on_ground: true,
+            trim: [-riding.helm, 0.0],
+            ..Default::default()
+        });
         motion.sits = (self.horse.steed)
-            .and_then(|steed| (self.horse.under).go(mount, steed, (true, None), rides, motion, dt));
+            .and_then(|steed| (self.horse.under).go(mount, steed, (true, None), rides, goes, dt))
+            .filter(|_| on_horse);
         if !on_horse {
             motion.ride = ride;
             motion.climb = o.feet.climbing().map(|c| Climb {
@@ -595,6 +604,13 @@ impl Walks {
         let low = at + Vec3::Y * 0.15;
         let feet_lit = o.feet.sweep(0.05, low, to_sun * SUN).is_none();
         let sky = 1.0 + (UNDER_ROOF - 1.0) * now.follow.roof();
+        let (mut its_sun, mut its_feet_lit) = (now.sun, feet_lit);
+        if let Some((_, ship, ..)) = left {
+            let deck = ship.from(base) + Vec3::Y * 1.5;
+            its_feet_lit = o.feet.sweep(0.05, deck, to_sun * SUN).is_none();
+            its_sun = self.horse.sun + (its_feet_lit as u8 as f32 - self.horse.sun) * ease;
+        }
+        self.horse.sun = its_sun;
         for i in 0..SEATS {
             let (Some(player), Some(mut part)) = (&now.players[i], parts[i]) else {
                 continue;
@@ -630,17 +646,20 @@ impl Walks {
         r.ridden = on_horse;
         if let Some(painter) = &mut r.mount {
             let (player, stands) = (&self.horse.under.player, self.horse.under.stands);
+            let clears = self.horse.steed.map_or(0.0, |s| s.clears);
+            painter.clear(o.eyes.from(eye), clears);
+            let shown = if left.is_some() { 1.0 } else { shot.shows };
             let stand = player.as_ref().zip(stands).map(|(p, (at, yaw))| {
                 let stand = Stand {
                     feet: at.pos,
                     from_camera: at.from(eye),
                     yaw,
                     space,
-                    light: [now.sun, sky],
+                    light: [its_sun, sky],
                     follow: 1.0 - (-dt / BAKED).exp(),
-                    feet_lit,
+                    feet_lit: its_feet_lit,
                     to_sun,
-                    shows: shot.shows * self.horse.under.shows,
+                    shows: shown * self.horse.under.shows,
                     board: 0.0,
                     part: Part::ALL,
                     other: false,

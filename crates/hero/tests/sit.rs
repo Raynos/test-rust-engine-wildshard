@@ -13,7 +13,7 @@ fn every_hero_reaches_the_reins_and_the_stirrups() {
     };
     let folder = Path::new(&folder);
     let mut seen = 0;
-    for mount in ["horse.wshero", "camel.wshero", "boar.wshero"] {
+    for mount in ["horse.wshero", "camel.wshero", "boar.wshero", "elk.wshero"] {
         seen += all_sit_on(&read(&folder.join(mount)), folder);
     }
     assert!(seen > 0);

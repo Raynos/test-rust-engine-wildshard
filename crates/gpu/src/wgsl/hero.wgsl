@@ -152,7 +152,7 @@ fn hero_body(v: Body, front: bool) -> vec4f {
   let changes = hero.heart.w == 0.0;
   // An outline is a second skin turned inside out: one sees only what sticks out behind the body.
   let inside = v.finish.w > 0.5 && !front;
-  if ((cloth && seen.a < 0.45) || inside || hero_grain(v.clip.xy) >= hero_shown() || (changes && hero_leaves_out(v.pos.y, v.clip.xy))) { discard; }
+  if ((cloth && seen.a < 0.45) || inside || hero_grain(v.clip.xy) >= hero_shown() || (changes && hero_leaves_out(v.pos.y, v.clip.xy)) || hero_is_in_the_way(v.pos, v.clip.xy)) { discard; }
   let painted = select(smoothstep(0.02, 0.9, seen.a), 1.0, cloth);
   let color = seen.rgb * mix(vec3f(1.0), v.paint.rgb, painted);
   let nrm = normalize(v.nrm) * select(1.0, -1.0, cloth && !front);

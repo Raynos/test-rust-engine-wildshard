@@ -51,6 +51,8 @@ pub struct Sight {
     pub fov_y: f32,
     /// The picture's size in pixels.
     pub size: [u32; 2],
+    /// The eyes of whom the camera follows, from it.
+    pub follows: Vec3,
 }
 
 /// What there is of a kind of body: `gpu::crowd::CrowdPainter` has it.
@@ -137,6 +139,8 @@ impl One {
             && !self.steed.is_some_and(|s| same(s, steed))
         {
             (self.steed, self.under) = (Some(steed), Under::default());
+            // It was there before, under somebody.
+            self.under.shows = o.empty as u8 as f32;
         }
         let steed = self.steed?;
         let herd = herds[steed.number()].as_ref();
@@ -370,6 +374,10 @@ impl Others {
                     moments: w.mix().list(),
                 });
                 let Some(row) = row else { continue };
+                if o.empty && ask && asked < ASKED {
+                    asked += crowd.ask(row, one.light, !one.lit) as usize;
+                    one.lit = true;
+                }
                 let shows = shows * one.under.shows;
                 for (level, share) in shares {
                     if level != NEAR && level != GONE {
@@ -634,6 +642,9 @@ impl One {
             ..Default::default()
         };
         let saddle = self.mount(o, herds, motion, dt);
+        if o.empty {
+            return;
+        }
         let mut spot = self.near.map(|place| &mut near[place]);
         match o.stance {
             Stance::Plain => {}
@@ -693,6 +704,7 @@ mod tests {
             turn: Quat::IDENTITY,
             fov_y: 60.0_f32.to_radians(),
             size: [1920, 1080],
+            follows: Vec3::ZERO,
         }
     }
     fn person(id: u32, at: Vec3) -> Other {
@@ -706,6 +718,7 @@ mod tests {
             stance: Default::default(),
             steed: None,
             ride: None,
+            empty: false,
             shows: 1.0,
         }
     }
@@ -1035,6 +1048,7 @@ mod tests {
         assert_eq!(after(rider, &steeds, 60), (there, horse.is_some()));
         let gone = Other {
             ride: None,
+            empty: false,
             steed: None,
             ..person(1, Vec3::new(1.0, 0.0, -40.0))
         };

@@ -34,6 +34,8 @@ pub struct Other {
     pub steed: Option<&'static Steed>,
     /// On a board, or on `steed`. `face` may be straight up everywhere.
     pub ride: Option<Ride>,
+    /// Nobody is there but `steed`: a ship that somebody has left.
+    pub empty: bool,
     /// How much of them is there, 0 to 1: they fade when they come, when they go, and to be somewhere else at once.
     pub shows: f32,
 }
