@@ -11,8 +11,9 @@ import type { Pixels } from './png.ts';
 
 /** Metres between the points at which the way to the body is measured, and how thick the cloth is: gaps up to twice this close. */
 const CELL = 0.014, THICK = 0.0125;
-/** In place of a pattern: this place in the picture is white. */
-export interface Colours { picture: Pixels; paints: readonly HeroPaint[]; white: readonly [number, number] }
+/** In place of a pattern: this place in the picture is white. With `reuse`, triangles also take paints that are there, if one is near
+ *  enough, for a hero whose page has few places left. */
+export interface Colours { picture: Pixels; paints: readonly HeroPaint[]; white: readonly [number, number]; reuse?: boolean }
 
 const linear = Float32Array.from({ length: 256 }, (_, i) => { const v = i / 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; });
 
@@ -93,11 +94,31 @@ function palette(colours: readonly Vector3[], many: number): Vector3[] {
   }
   return out;
 }
+/** The same where some are `there` already and only few may come: each is the one that helps most, all in all. `share`: how much of
+ *  the body has each colour. */
+function paletteBeside(there: readonly Vector3[], colours: readonly Vector3[], share: readonly number[], many: number): Vector3[] {
+  const out: Vector3[] = [], off = colours.map((c) => there.reduce((d, o) => Math.min(d, c.distanceToSquared(o)), Infinity));
+  while (out.length < many) {
+    let best = colours[0]!, least = Infinity;
+    for (const o of colours) { const left = colours.reduce((sum, c, i) => sum + share[i]! * Math.min(off[i]!, c.distanceToSquared(o)), 0); if (left < least) { least = left; best = o; } }
+    out.push(best.clone());
+    for (let round = 0; round < 20; round++) {
+      const all = [...there, ...out], sums = out.map(() => ({ c: new Vector3(), n: 0 }));
+      colours.forEach((c, i) => { const k = nearestOf(all, c) - there.length; if (k >= 0) { sums[k]!.c.addScaledVector(c, share[i]!); sums[k]!.n += share[i]!; } });
+      sums.forEach((s, i) => { if (s.n) out[i]!.copy(s.c.divideScalar(s.n)); });
+    }
+    colours.forEach((c, i) => { off[i] = [...there, ...out].reduce((d, o) => Math.min(d, c.distanceToSquared(o)), Infinity); });
+  }
+  return out;
+}
+/** Red and blue as far as they aren't grey, and twice as heavy: brown hair may be a little too dark, but not wine red. And back. */
+const HUE = 2, toHue = (c: Vector3): Vector3 => { const y = c.x * 0.3 + c.y * 0.59 + c.z * 0.11; return new Vector3(y, (c.x - y) * HUE, (c.z - y) * HUE); };
+const fromHue = (h: Vector3): Vector3 => { const x = h.x + h.y / HUE, z = h.x + h.z / HUE; return new Vector3(x, (h.x - x * 0.3 - z * 0.11) / 0.59, z).clampScalar(0, 1); };
 const nearestOf = (list: readonly Vector3[], c: Vector3): number => list.reduce((b, o, i) => (o.distanceToSquared(c) < list[b]!.distanceToSquared(c) ? i : b), 0);
 
 /** The body, or a part of it, in each of so many triangles. `first` is the number that its first new paint gets, of `many` at most.
  *  If its arms hang close to it, give a pose (`poseHero`) in which they don't: the cloth is laid round that one, or it would sew them on. */
-export async function fromAfar(surface: HeroSurface, index: Uint32Array, bones: readonly HeroBone[], triangles: readonly number[], { picture, paints, white }: Colours, first: number, many: number, spread?: readonly Matrix4[]): Promise<{ levels: { surface: HeroSurface; index: Uint32Array; error: number }[]; paints: HeroPaint[] }> {
+export async function fromAfar(surface: HeroSurface, index: Uint32Array, bones: readonly HeroBone[], triangles: readonly number[], { picture, paints, white, reuse }: Colours, first: number, many: number, spread?: readonly Matrix4[]): Promise<{ levels: { surface: HeroSurface; index: Uint32Array; error: number }[]; paints: HeroPaint[] }> {
   if (spread) surface = { ...surface, position: skin(surface, [...spread]).position };
   await MeshoptSimplifier.ready;
   const whole = cloth(surface, index), n = whole.under.length, joint = bones.map((b) => new Vector3().setFromMatrixPosition(b.inverse.clone().invert()));
@@ -121,18 +142,21 @@ export async function fromAfar(surface: HeroSurface, index: Uint32Array, bones: 
     const colours = sums.map((s, t) => (s.n ? s.c.divideScalar(s.n) : [0, 1, 2].reduce((c, k) => c.add(seen[less[t * 3 + k]!]!), new Vector3()).divideScalar(3)));
     return { less, colours, all, error: error * MeshoptSimplifier.getScale(whole.at, 3) };
   });
-  const hues = palette(made.flatMap((m) => m.colours), many);
+  const plain = reuse ? paints.flatMap((p, i) => (p.cut || p.outline || p.spirit ? [] : [{ i, c: toHue(new Vector3(...p.colour.map(Math.sqrt))) }])) : [], there = plain.map((p) => p.c);
+  const as = reuse ? toHue : (c: Vector3): Vector3 => c, colours = made.flatMap((m) => m.colours.map(as));
+  const own = reuse ? paletteBeside(there, colours, made.flatMap((m) => { const areas = m.all.map((t) => t.getArea()), sum = areas.reduce((a, b) => a + b, 0); return areas.map((a) => a / sum); }), many) : palette(colours, many);
+  const every = [...there, ...own], hues = reuse ? own.map(fromHue) : own, paintOf = (k: number): number => (k < plain.length ? plain[k]!.i : first + k - plain.length);
   const levels = made.map(({ less, colours, all, error }) => {
     const up = new Map<number, Vector3>();
     less.forEach((v, i) => { const t = all[Math.floor(i / 3)]!, face = new Vector3().crossVectors(t.b.clone().sub(t.a), t.c.clone().sub(t.a)); up.set(v, (up.get(v) ?? new Vector3()).add(face)); });
     // A triangle has the paint of its first corner, so that one is there once for each paint.
     const own = new Map<string, number>(), list: { v: number; paint: number }[] = [], place = (v: number, paint: number): number => { const key = `${v} ${paint}`; let at = own.get(key); if (at === undefined) { own.set(key, at = list.length); list.push({ v, paint }); } return at; };
-    const out = Uint32Array.from(less, (v, i) => place(v, nearestOf(hues, colours[Math.floor(i / 3)]!))), s = blank(list.length);
+    const out = Uint32Array.from(less, (v, i) => place(v, paintOf(nearestOf(every, as(colours[Math.floor(i / 3)]!))))), s = blank(list.length);
     list.forEach(({ v, paint }, i) => {
       const u = whole.under[v]!;
       s.position.set(whole.at.subarray(v * 3, v * 3 + 3), i * 3); s.normal.set(up.get(v)!.clone().normalize().toArray(), i * 3); s.uv.set(white, i * 2);
       s.bones.set(surface.bones.subarray(u.corner * 4, u.corner * 4 + 4), i * 4); s.weights.set(surface.weights.subarray(u.corner * 4, u.corner * 4 + 4), i * 4);
-      s.finish.set(u.finish, i * 3); s.paint[i] = first + paint;
+      s.finish.set(u.finish, i * 3); s.paint[i] = paint;
     });
     if (spread) back(s, spread);
     return { surface: s, index: out, error };

@@ -26,7 +26,7 @@ use crate::moves::Moves;
 use crate::others::Other;
 use crate::params::Choice;
 use crate::steeds::{Steed, ride_of};
-use crate::under::Under;
+use crate::under::{Seen, Under};
 use crate::who::Who;
 
 /// Something this many metres off, on the way to the sun, still lays its shadow on it.
@@ -488,8 +488,12 @@ impl Walks {
             trim: [-riding.helm, 0.0],
             ..Default::default()
         });
+        let seen = Seen {
+            near: true,
+            far: None,
+        };
         motion.sits = (self.horse.steed)
-            .and_then(|steed| (self.horse.under).go(mount, steed, (true, None), rides, goes, dt))
+            .and_then(|steed| (self.horse.under).go(mount, steed, seen, rides, goes, dt))
             .filter(|_| on_horse);
         if !on_horse {
             motion.ride = ride;

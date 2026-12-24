@@ -237,3 +237,51 @@ fn a_body_in_a_crowd_stands_as_the_near_one() {
         assert!(mean < 0.012, "{}: {mean}", hero.name);
     }
 }
+
+#[test]
+fn a_hero_without_light_levels_says_so() {
+    let mut post = Hero::read(POST).unwrap();
+    let level = post.nth_level(false, 0).unwrap().clone();
+    post.levels = vec![level.clone(); 4];
+    assert_eq!(post.lacks_levels(4), None);
+    post.levels.push(hero::Level {
+        board: true,
+        ..level
+    });
+    let said = post.lacks_levels(4).unwrap();
+    assert!(said.ends_with("board has 1 of 4 levels"), "{said}");
+}
+
+/// Every hero that is here has the light levels that a crowd draws from afar, and the last ones are light.
+#[test]
+fn everybody_is_light_from_afar() {
+    let at = concat!(env!("CARGO_MANIFEST_DIR"), "/../../out/heroes");
+    let Ok(all) = std::fs::read_dir(at) else {
+        println!("no heroes are here");
+        return;
+    };
+    let mut wrong = Vec::new();
+    for file in all.map(|f| f.unwrap().path()) {
+        // Moves and things aren't bodies that a crowd has.
+        let named = |n: &str| file.file_stem().is_some_and(|s| s == n);
+        if file.extension().is_none_or(|e| e != "wshero")
+            || ["moves", "boar", "boat"].iter().any(|n| named(n))
+        {
+            continue;
+        }
+        let hero = Hero::read(&std::fs::read(&file).unwrap()).unwrap();
+        wrong.extend(hero.lacks_levels(4));
+        for (board, most) in [(false, 1000), (true, 100)] {
+            if let Some(l) = hero.nth_level(board, 3)
+                && l.indexes.len() > 3 * most
+            {
+                wrong.push(format!(
+                    "{}: {} triangles at the end",
+                    hero.name,
+                    l.indexes.len() / 3
+                ));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}

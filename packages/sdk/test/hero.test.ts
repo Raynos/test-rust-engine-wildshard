@@ -5,7 +5,7 @@ import { Matrix4, Object3D, Quaternion, Vector3 } from 'three';
 import { decodeHero, encodeHero, fold, poseHero, skin, unfold, type Drive, type Hero } from '../src/hero.ts';
 import { fromAfar } from '../src/hero-far.ts';
 import { teacher } from '../src/hero-moves.ts';
-import { beyond, blank, clipOf, joinSurfaces, lighter, loop, Recorder, tidy, usedPaints, type Shot } from '../src/hero-kit.ts';
+import { beyond, blank, clipOf, joinSurfaces, lighter, loop, Recorder, tidy, tidyBehind, usedPaints, type Shot } from '../src/hero-kit.ts';
 
 const X = new Vector3(1, 0, 0), about = (angle: number): Quaternion => new Quaternion().setFromAxisAngle(X, angle);
 
@@ -100,6 +100,18 @@ test('paints that nobody has go, and a page gets no more than it takes', () => {
   const left = usedPaints(hero.surface, many);
   assert.deepEqual([left.map((p) => p.name), [...hero.surface.paint.slice(0, 3)]], [['3', '60'], [0, 1, 0]]);
   assert.equal(decodeHero(encodeHero({ ...hero, paints: left })).paints.length, 2);
+});
+
+test('far steps come behind the near ones, and no byte of those changes', () => {
+  const { hero } = post(), near = hero.levels.filter((l) => !l.board).slice(0, 1), far = { surface: { ...hero.surface, position: hero.surface.position.map((v) => v * 1.01) }, index: near[0]!.index.slice(0, 12) };
+  const all = joinSurfaces([{ surface: hero.surface, index: near[0]!.index }, far]), own = near[0]!.index.length;
+  const old = tidy(hero.surface, near), now = tidyBehind(all.surface, [{ ...near[0]!, index: all.index.slice(0, own) }], [{ index: all.index.slice(own), error: 0.01 }]);
+  const [a, b] = [encodeHero({ ...hero, ...old }), encodeHero({ ...hero, ...now })], end = 128 + old.surface.paint.length * 28;
+  assert.equal(now.levels.length, 2);
+  assert.ok(now.surface.paint.length > old.surface.paint.length);
+  // The box in which places are rounded, and then all near corners.
+  assert.deepEqual([b.subarray(32, 60), b.subarray(128, end)], [a.subarray(32, 60), a.subarray(128, end)]);
+  assert.deepEqual(now.levels[0]!.index, old.levels[0]!.index);
 });
 
 test('from afar a body is one closed skin, though it is made of open parts', async () => {

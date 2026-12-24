@@ -67,6 +67,11 @@ Levels of a kind stand in order, the finest first. The third and fourth are for 
 many parts and would fall apart with so few triangles, so there `packages/sdk/src/hero-far.ts` lays one
 closed skin round him, whose triangles have one colour each.
 
+Rook and the spirit were online before they had these two. Theirs stand behind everything else, so that
+no byte of their near body, clips or picture changed (`tidyBehind` in `packages/sdk/src/hero-kit.ts`). A
+page takes 64 paints and Rook had 56, so his far steps use those too and bring only eight of their own. The
+engine says it in the console if somebody in a crowd has fewer than four levels.
+
 `crates/hero` plays it: `Hero::read(file)`, then for each body a `Player`, which is told each
 frame how fast it goes and whether it stands (`go`), and gives a matrix for each bone
 (`matrices`). It allocates nothing. The small file `crates/hero/tests/post.wshero` is written by

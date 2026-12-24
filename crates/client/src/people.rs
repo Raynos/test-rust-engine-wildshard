@@ -147,7 +147,10 @@ impl People {
         self.yards.retain(|y| y.cell().is_some_and(|c| far(c) <= 2));
         // Until its clock is known, a page can't say what is late.
         let now = self.shared.at(when).unwrap_or(things.time.into());
-        let known = self.yards.iter_mut().find(|y| y.cell() == Some(things.cell));
+        let known = self
+            .yards
+            .iter_mut()
+            .find(|y| y.cell() == Some(things.cell));
         match known {
             // What was told while one was away isn't known, so it begins anew.
             Some(y) => y.hear(things, now, when),
@@ -163,7 +166,10 @@ impl People {
     /// The crates of the cells around that a server decides about, and its clock in milliseconds.
     pub fn yards(&self, now: f64) -> Option<(f64, &[Yard])> {
         let is_there = !self.yards.is_empty() && now - self.came < SILENCE_MS;
-        self.shared.at(now).filter(|_| is_there).map(|t| (t, &self.yards[..]))
+        self.shared
+            .at(now)
+            .filter(|_| is_there)
+            .map(|t| (t, &self.yards[..]))
     }
 
     /// The server's clock in seconds, once it is known: the same for everybody.
@@ -271,7 +277,8 @@ fn ride_as_told(s: &State, yaw: f32, steed: Option<&'static Steed>) -> Option<Ri
     (s.rides == BOARD || steed.is_some()).then(|| Ride {
         yaw,
         bank: s.bank,
-        speed: (velocity.with_y(0.0).length() / FASTEST).min(1.0),
+        speed: (velocity.with_y(0.0).length() / steed.map_or(FASTEST, |s| s.mount.fastest))
+            .min(1.0),
         low: s.low,
         face: flies.map_or(Vec3::Y, |f| f.face(velocity.y, yaw)),
     })
@@ -427,6 +434,14 @@ mod tests {
             ..me()
         });
         assert_eq!(rides.steed, Some(camel));
+        // As fast as it can go, which is less than half as fast as a board.
+        let goes = seen(&Me {
+            velocity: Vec3::new(camel.mount.fastest, 0.0, 0.0),
+            ride: Some([0.5, 0.2, 0.0]),
+            steed: Some(camel),
+            ..me()
+        });
+        assert!(goes.ride.unwrap().speed > 0.98);
         assert!((rides.ride.unwrap().yaw - 0.5).abs() < 0.01);
         // From a page that knows more mounts than this one.
         let new = State {

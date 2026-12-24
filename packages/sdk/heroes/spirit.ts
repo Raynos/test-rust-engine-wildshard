@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import { Euler, Matrix4, Quaternion, Vector3 } from 'three';
 import { SPIRIT, type HeroClip, type HeroLevel, type HeroTrack, type SpiritPart } from '../src/hero.ts';
-import { blank, joinSurfaces, lighter, readWebp, tallOf, tidy, writeWebp, type Hero, type HeroBone, type HeroPaint, type HeroRecipe, type HeroSurface } from '../src/hero-kit.ts';
+import { blank, joinSurfaces, lighter, readWebp, tallOf, tidy, tidyBehind, writeWebp, type Hero, type HeroBone, type HeroPaint, type HeroRecipe, type HeroSurface } from '../src/hero-kit.ts';
 import rook from './rook.ts';
 
 type Three = [number, number, number];
@@ -417,8 +417,8 @@ const recipe: HeroRecipe = {
       const face = l ? [] : [...move(eyes[0]!.index, 2), ...move(eyes[1]!.index, 3), ...move(brow.index, 4)];
       levels.push({ error: Math.max(a.error, b.error, c.error), index: Uint32Array.from([...move(a.index, 0), ...move(b.index, 1), ...move(c.index, 1), ...face, ...move(hair[l]!.index, 5 + l)]) });
     }
-    for (const l of planks.levels) levels.push({ ...l, index: Uint32Array.from(move(l.index, parts.length - 1)) });
-    const { surface, levels: light } = tidy(joinSurfaces(parts.map((surface) => ({ surface, index: new Uint32Array() }))).surface, levels);
+    const boards = planks.levels.map((l) => ({ ...l, index: Uint32Array.from(move(l.index, parts.length - 1)) }));
+    const { surface, levels: light } = tidyBehind(joinSurfaces(parts.map((surface) => ({ surface, index: new Uint32Array() }))).surface, [...levels.slice(0, 2), ...boards.slice(0, 2)], [...levels.slice(2), ...boards.slice(2)]);
 
     const clips = moves.map((c) => ({ ...c, tracks: [...c.tracks.filter((t) => now.has(t.bone)).map((t) => ({ ...t, bone: now.get(t.bone)! })), ...blow(c, blown, bones), ...grip(c, fingers)] }));
 
