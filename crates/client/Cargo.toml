@@ -17,11 +17,13 @@ format = { workspace = true }
 glam = { workspace = true }
 gpu = { workspace = true }
 hero = { workspace = true }
+net = { path = "../net" }
 ruzstd = { version = "0.9", default-features = false, features = ["std"] }
 stream = { workspace = true }
 touch = { package = "physics", path = "../physics" }
 
 [dev-dependencies]
+server = { path = "../server" }
 pollster = "1.0.3"
 wgpu = { version = "31.0.1", default-features = false, features = ["metal", "wgsl"] }
 naga = { version = "31", features = ["wgsl-in"] }

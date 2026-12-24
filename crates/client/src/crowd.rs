@@ -537,6 +537,8 @@ mod tests {
             velocity: Vec3::ZERO,
             yaw: 0.0,
             on_ground: true,
+            stance: Default::default(),
+            steed: None,
             ride: None,
             shows: 1.0,
         }

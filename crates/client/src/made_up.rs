@@ -131,6 +131,8 @@ fn one(id: u32, middle: WorldPos, time: f32) -> Other {
         velocity,
         yaw,
         on_ground,
+        stance: Default::default(),
+        steed: None,
         ride: rides.then_some(Ride {
             yaw,
             bank: way * -0.25,
