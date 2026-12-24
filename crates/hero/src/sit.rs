@@ -26,6 +26,10 @@ const ELBOW: Vec3 = Vec3::new(0.55, -1.0, -0.7);
 const FIST: f32 = 0.08;
 /// From where they are held the reins go on to here, from the saddle. Short arms hold them nearer to it.
 const KNOT: Vec3 = Vec3::new(0.0, 0.1, 0.14);
+/// The bone of a mount that is steered by hand. What is held there is no rein: who doesn't reach it leans ahead, by so
+/// many radians at most.
+const HELM: &str = "helm";
+const LEANS_TO: f32 = 0.55;
 /// Legs too short for the stirrups go out over the mount's side, by so many metres if they had no length at all.
 const SPREADS: f32 = 0.5;
 /// Cloth that hangs behind lies so many radians back, over the mount's croup.
@@ -39,6 +43,8 @@ pub struct Saddle {
     pub seat: Affine3A,
     pub stirrups: [Vec3; 2],
     pub reins: [Vec3; 2],
+    /// Those are the handles of a helm.
+    pub helm: bool,
     /// Which way it looks, in radians.
     pub yaw: f32,
     /// Part of its greatest speed.
@@ -59,6 +65,7 @@ impl Saddle {
             seat: at(SEAT)?,
             stirrups: [point(STIRRUPS[0])?, point(STIRRUPS[1])?],
             reins: [point(REINS[0])?, point(REINS[1])?],
+            helm: hero.bones.iter().any(|b| b.name == HELM),
             yaw,
             fast,
         })
@@ -178,6 +185,9 @@ pub fn sit(hero: &Hero, pose: &mut Pose, on: &Saddle) {
     if let Some(spine) = joint(Joint::Spine) {
         let turn = Quat::from_rotation_x(lean * 0.3) * s.turn(spine);
         s.put(spine, turn, None);
+        if on.helm {
+            lean_to(&mut s, spine, on);
+        }
     }
     if let Some((head, stood)) = head {
         // They look ahead, not at the mane.
@@ -265,6 +275,33 @@ pub fn sit(hero: &Hero, pose: &mut Pose, on: &Saddle) {
         let at = hips_at + hang * top + lies * (from - top);
         s.put(bone, lies * stood, Some(at));
     }
+}
+
+/// Bends the back ahead, as little as it takes until both hands get to the helm.
+fn lean_to(s: &mut Sitter, spine: usize, on: &Saddle) {
+    let arms = [
+        [Joint::UpperArmLeft, Joint::ForearmLeft, Joint::HandLeft],
+        [Joint::UpperArmRight, Joint::ForearmRight, Joint::HandRight],
+    ];
+    let reaches = |s: &Sitter| {
+        arms.into_iter().zip(on.reins).all(|(arm, rein)| {
+            let [Some(a), Some(b), Some(c)] = arm.map(|j| s.hero.joint(j)) else {
+                return true;
+            };
+            rein.distance(s.place(a)) <= s.long([a, b, c]) + FIST
+        })
+    };
+    if reaches(s) {
+        return;
+    }
+    let stood = s.turn(spine);
+    let mut lean = [0.0, LEANS_TO];
+    for _ in 0..8 {
+        let half = (lean[0] + lean[1]) * 0.5;
+        s.put(spine, Quat::from_rotation_x(half) * stood, None);
+        lean[usize::from(reaches(s))] = half;
+    }
+    s.put(spine, Quat::from_rotation_x(lean[1]) * stood, None);
 }
 
 /// Cloth that begins below the waist and hangs on the hips or higher: the bone, where it is from the hips, and its turn.
