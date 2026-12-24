@@ -161,14 +161,17 @@ impl Page {
             let times: Vec<String> = times.iter().map(f64::to_string).collect();
             let with = [AGAIN_MARK, &times.join(" ")];
             store(&self.window, "sessionStorage", "setItem", &with);
-            web_sys::console::warn_1(&format!("Loading the page again: {why}").into());
-            let _ = self.window.location().reload();
-            return;
+            // Without a store nobody could count, and it would go on for ever.
+            let kept = store(&self.window, "sessionStorage", "getItem", &[AGAIN_MARK]);
+            if kept.as_string().as_deref() == Some(with[1]) {
+                web_sys::console::warn_1(&format!("Loading the page again: {why}").into());
+                let _ = self.window.location().reload();
+                return;
+            }
         }
         let text = format!(
-            "The graphics card was lost {} times: {why}. Please close other programs \
-             and tabs, and load the page again.",
-            times.len() + 1
+            "The graphics card was lost: {why}. Please close other programs and tabs, \
+             and load the page again."
         );
         if let Ok(loading) = get(&self.window, "loadingScreen").dyn_into::<Function>() {
             let _ = loading.call1(&JsValue::NULL, &obj(&[("error", text.as_str().into())]));
@@ -1191,6 +1194,9 @@ pub fn start() -> Result<(), JsValue> {
         }
         if let Some(why) = text("again") {
             p.again(&why, AGAIN_MS);
+        }
+        if let Some(why) = text("unanswered") {
+            p.again(&why, AGAIN_SLOW_MS);
         }
         for (name, place) in [
             ("seed", &p.seed),
