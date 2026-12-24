@@ -546,6 +546,28 @@ fn a_well_does_not_keep_it_for_good() {
 }
 
 #[test]
+fn whoever_falls_from_the_same_place_again_and_again_is_put_back_further() {
+    let t = land(
+        &block(Vec3::new(-5., -2., -5.), Vec3::new(5., 0., 5.)),
+        false,
+    );
+    let mut w = on(Vec3::ZERO);
+    let (mut falls, mut homes) = (0, vec![]);
+    for _ in 0..900 {
+        go(&t, &mut w, walk(Vec3::X), DT);
+        if w.counts.rescued > falls {
+            falls = w.counts.rescued;
+            homes.push(w.feet().x);
+        }
+    }
+    assert!(
+        homes.len() > 3 && homes[0] > 4.0 && homes[1] > 4.0,
+        "{homes:?}"
+    );
+    assert!(homes[2] < homes[1] - 1.0, "{homes:?}");
+}
+
+#[test]
 fn finds_room_for_its_feet_where_it_starts() {
     // A room with a floor, a ceiling at 2.4 m and a roof far above, and a post.
     let post = block(Vec3::new(0.28, 0.0, -0.2), Vec3::new(0.6, 2.4, 0.2));

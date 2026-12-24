@@ -139,6 +139,8 @@ pub struct Walker {
     began: Vec3,
     /// Where it was last put back to, and how many times on end that was the same place.
     back: Option<(Vec3, u32)>,
+    /// Where it stood firmly some way before that.
+    older: Option<Vec3>,
     /// There was no ground at all when `Touch` had changed so many times.
     no_ground: Option<u32>,
     blown: Blown,
@@ -253,6 +255,7 @@ impl Walker {
             sure: None,
             began: feet,
             back: None,
+            older: None,
             no_ground: None,
             blown: Blown::default(),
             glide: Glide::default(),
@@ -351,6 +354,7 @@ impl Walker {
         self.trail = self.trail.map(|t| t.map(|p| p - by));
         self.began -= by;
         self.back = self.back.map(|(p, n)| (p - by, n));
+        self.older = self.older.map(|p| p - by);
         self.blown.shift(by);
         self.climb.shift(by);
         self.carried.shift(by);
@@ -648,7 +652,7 @@ impl Walker {
             };
             if self.leans > LEANS {
                 self.leans = 0.0;
-                if self.in_a_pit(touch, near) {
+                if !self.rides_well() && self.in_a_pit(touch, near) {
                     let again = self.pit.is_some_and(|p| p.distance(self.feet) < 0.3);
                     self.tries = if again { self.tries + 1 } else { 1 };
                     if self.tries >= TRIES
@@ -693,7 +697,8 @@ impl Walker {
             if self.stalled > 1.5 {
                 self.stalled = 0.;
                 if let Some(back) = self.trail[1]
-                    && (self.in_a_pit(touch, near) || touch.inside(near, middle(self.feet)))
+                    && (!self.rides_well() && self.in_a_pit(touch, near)
+                        || touch.inside(near, middle(self.feet)))
                 {
                     self.backtrack(back);
                     return;
@@ -735,6 +740,12 @@ impl Walker {
         }
     }
 
+    /// It stands on something that moves, and not only on its edge, with rock behind it. For them a lift's shaft is no
+    /// pit: the lift takes them out of it.
+    fn rides_well(&self) -> bool {
+        self.carried.is_on() && self.settled
+    }
+
     fn backtrack(&mut self, back: Vec3) {
         let counts = Counts {
             freed: self.counts.freed + 1,
@@ -745,6 +756,7 @@ impl Walker {
             firm: Some(back),
             began: self.began,
             back: self.back,
+            older: self.older,
             ..Self::new(back + Vec3::Y * EYES, Vec3::ZERO)
         };
     }
@@ -755,6 +767,12 @@ impl Walker {
         let above = Vec3::new(self.feet.x, self.feet.y + 1000.0, self.feet.z);
         let top = touch.sweep(near, &Body::ball(RADIUS), above, Vec3::Y * -1100.0);
         let top = top.map(|h| Vec3::new(above.x, h.point.y + 0.1, above.z));
+        // The same place again and again may be a gap that one falls out of. Then it is the one before that.
+        if self.back.is_some_and(|b| b.1 > 1)
+            && let Some(older) = self.older.take()
+        {
+            (self.firm, self.trail) = (Some(older), [None; 2]);
+        }
         match self.firm.or(top) {
             Some(to) => self.put_back(to),
             None => {
@@ -774,6 +792,7 @@ impl Walker {
             firm: self.firm,
             began: self.began,
             back: Some((to, same.map_or(1, |b| b.1 + 1))),
+            older: self.trail[1].or(self.older),
             ..Self::new(to + Vec3::Y * EYES, Vec3::ZERO)
         };
     }
@@ -892,7 +911,8 @@ impl Walker {
             held = true;
             self.feet = start;
             self.ground = face;
-            self.carried.under = under;
+            // Whoever stood on the ground may stand on the floor of a lift by now that came up through it.
+            self.carried.under = under.or(self.carried.under);
         } else if falls_through
             || out.length() <= RADIUS
             || (touch.still().sweep(near, &body(), middle(self.feet), out)).is_none()
