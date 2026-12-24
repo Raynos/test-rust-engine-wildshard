@@ -59,7 +59,7 @@ use crate::rooms::{News, Room, Rooms, Rows, Took, Want};
 use crate::skies::{Own, Skies, shares_of_light};
 use crate::steering;
 use crate::steps::group_name;
-use crate::waiting::{REACH, Taken};
+use crate::waiting::{Call, REACH, Taken};
 use crate::zone::{
     COARSER_AT, Facts, Job, MOST_KIDS, PAGES_AT, PART_STEPS, SKY, TEXTURES_AT, record_page,
 };
@@ -1358,7 +1358,7 @@ impl World {
     /// Call it before each frame that will be drawn, and only then: the streamer counts its
     /// frames against the graphics card's.
     ///
-    /// `now` is the real clock, `time` the one of the picture and `clock` that of all that has a path, in seconds.
+    /// `now` is the real clock, `time` the one of the picture, which may be put back, and `clock` that of all that has a path, in seconds.
     ///
     /// `eye` is where detail is judged from: the camera, but for tests.
     pub fn update(
@@ -1378,7 +1378,10 @@ impl World {
         // Further than any flight could take it: somebody has put the camera elsewhere.
         let jump = self.last_eye.is_none() || step.length() > 2500.0 * dt.max(0.004);
         self.jumped = jump;
-        self.time = time as f32;
+        let before = std::mem::replace(&mut self.time, time as f32);
+        for i in crate::shown::put_back(&mut self.late, before, self.time) {
+            r.pools.write_cells(i as u32, &[self.cell_row(i)]);
+        }
         self.frames_here = if jump { 0 } else { self.frames_here + 1 };
         self.fit_here &= !jump;
         if jump {
@@ -1952,39 +1955,44 @@ impl World {
         (a[0] - b[0]).abs().max((a[1] - b[1]).abs())
     }
 
-    /// Somebody calls a mount of such a kind: they take the one that waits beside them, if there is one.
-    pub fn take_mount(&mut self, at: WorldPos, kind: i32) {
+    /// Somebody calls a mount of such a kind: they take the one that waits beside them, if there is one. Where it
+    /// stands, and the way it looks, as a rider's `yaw`.
+    pub fn take_mount(&mut self, at: WorldPos, kind: i32) -> Option<(WorldPos, f32)> {
         let p = &self.layout.places[self.here];
         let k = &self.kinds[p.kind as usize];
         let ours = k.facts.mounts.iter().filter(|m| m[0] == kind);
         let there = ours.filter_map(|m| {
             let mover = m[1] as usize;
-            let at = WorldPos::new(p.cell, k.poses.get(mover)?.pos);
-            Some((mover, at))
+            let pose = k.poses.get(mover)?;
+            // They are made to look to -z.
+            let looks = pose.turn * glam::Vec3::NEG_Z;
+            let at = WorldPos::new(p.cell, pose.pos);
+            Some((mover, at, looks.x.atan2(looks.z)))
         });
         let near = there
-            .map(|(mover, to)| (to.from(at).length(), mover, to))
+            .map(|(mover, to, yaw)| (to.from(at).length(), mover, to, yaw))
             .filter(|n| n.0 < REACH)
             .min_by(|a, b| a.0.total_cmp(&b.0));
-        if let Some((_, mover, at)) = near {
-            let place = self.here;
-            // Where one is gone already, they take that again, and it doesn't come back for it.
-            let was = (self.taken.iter()).position(|t| (t.place, t.mover) == (place, mover));
-            let away = was.is_some_and(|i| self.taken.remove(i).away);
-            self.taken.push(Taken {
-                place,
-                mover,
-                at,
-                away,
-            });
-        }
+        let (_, mover, at, yaw) = near?;
+        let place = self.here;
+        // Where one is gone already, they take that again, and it doesn't come back for it.
+        let was = (self.taken.iter()).position(|t| (t.place, t.mover) == (place, mover));
+        let away = was.is_some_and(|i| self.taken.remove(i).away);
+        self.taken.push(Taken {
+            place,
+            mover,
+            at,
+            away,
+        });
+        // Nothing stands where one is gone: it comes to them.
+        (!away).then_some((at, yaw))
     }
-    /// `rides`: they still want to, on the last one that they took. Those before it come back.
-    pub fn mind_mount(&mut self, eye: WorldPos, looks: glam::Vec3, rides: bool) {
+    /// `call`: how it goes with the last one that they took. Those before it come back.
+    pub fn mind_mount(&mut self, eye: WorldPos, looks: glam::Vec3, call: Call) {
         let mut later = self.taken.len();
         self.taken.retain_mut(|t| {
             later -= 1;
-            let goes_on = t.go(eye, looks, rides && later == 0);
+            let goes_on = t.go(eye, looks, if later == 0 { call } else { Call::Over });
             goes_on.map(|new| *t = new).is_some()
         });
     }

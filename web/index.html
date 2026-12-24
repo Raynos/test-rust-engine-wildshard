@@ -289,14 +289,28 @@
 <script src="./benchmark.js" defer></script>
 <script src="./touch.js" defer></script>
 <script>
-  // What nobody waits for: these come one after another once the picture is sharp, or half a minute after PLAY
-  // could be pressed. Without one of them, or with a fault in it, the page is whole all the same.
-  window.later = ["./map.js", "./music.js"];
+  // What nobody waits for: these come at the first press, or without one after another once the picture is sharp, or
+  // half a minute after PLAY could be pressed. Without one of them, or with a fault in it, the page is whole all the same.
+  window.later = ["./map.js"];
   {
     const files = JSON.parse(document.getElementById("files")?.textContent || "{}");
     /** The address of a file that isn't in this page's text. Online it names the content, and is null for one that
      *  isn't there: see `online.ts`. */
     window.fileAt = (name) => (files[name] ? `./${name}?v=${files[name]}` : files["menu.js"] ? null : `./${name}`);
+    const added = {};
+    const add = (src) => added[src] ??= new Promise((next) => {
+      document.head.append(Object.assign(document.createElement("script"), { src, onload: next, onerror: next }));
+    });
+    // The first sound holds the page still for a fifth of a second, and so does the first map on a computer that has
+    // never painted one. That is at the first press, while the menu goes, and not when somebody flies already. The
+    // music itself still waits for the sharp picture, and so do the map's pictures of the zones.
+    const pressed = () => {
+      void add("./music.js");
+      if (!window.menu?.map) return;                         // it stops there without the menu: at a later press then
+      window.later.forEach(add);
+      for (const what of ["click", "keydown"]) window.removeEventListener(what, pressed, true);
+    };
+    for (const what of ["click", "keydown"]) window.addEventListener(what, pressed, true);
     let since = 0;
     const timer = setInterval(async () => {
       const { ready, sharp } = window.loadingScreen?.progress?.() ?? {};
@@ -304,9 +318,7 @@
       since ||= performance.now();
       if (!sharp && performance.now() - since < 30_000) return;
       clearInterval(timer);
-      for (const src of window.later) await new Promise((next) => {
-        document.head.append(Object.assign(document.createElement("script"), { src, onload: next, onerror: next }));
-      });
+      for (const src of window.later) await add(src);
     }, 500);
   }
 </script>

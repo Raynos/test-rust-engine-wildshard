@@ -511,6 +511,9 @@ impl Walks {
             near: true,
             far: None,
         };
+        if o.feet.took() {
+            self.horse.under.is_there();
+        }
         motion.sits = (self.horse.steed)
             .and_then(|steed| (self.horse.under).go(mount, steed, seen, rides, goes, dt))
             .filter(|_| on_horse);

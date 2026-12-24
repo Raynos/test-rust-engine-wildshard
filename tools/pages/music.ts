@@ -21,9 +21,9 @@ const LOOPS = [.../const LOOPS = \{([\s\S]*?)\};/.exec(script)![1]!.matchAll(/'(
 
 const PAGE = `<!doctype html><title>music</title><div id="menu" data-mode="title"></div><button style="position:fixed;inset:0;width:100%">PLAY</button><script>
   window.here = { cell: [0, 0], x: 0, y: 2, z: 0, kind: "village", walking: true };
-  window.whole = false;
+  window.whole = window.sharp = false;
   window.menuWorld = { place: () => window.here };
-  window.loadingScreen = { progress: () => ({ ready: window.whole }) };
+  window.loadingScreen = { progress: () => ({ ready: window.whole, sharp: window.sharp }) };
   window.wrong = [];
   addEventListener("error", (e) => wrong.push(e.message));
   addEventListener("unhandledrejection", (e) => wrong.push(String(e.reason)));
@@ -61,6 +61,10 @@ function deaf(wants: boolean) {
     connect.call(this, meter);
     return to;
   };
+  // How often a volume was told to a browser.
+  const target = AudioParam.prototype.setTargetAtTime;
+  w.told = 0;
+  AudioParam.prototype.setTargetAtTime = function (...a: any) { w.told++; return (target as any).apply(this, a); };
   const decode = OfflineAudioContext.prototype.decodeAudioData;
   OfflineAudioContext.prototype.decodeAudioData = function (...a: any) { w.unpacked++; return (decode as any).apply(this, a); };
   /** The level now, in dB. */
@@ -117,16 +121,29 @@ for (const engine of ENGINES.filter((e) => !only || e === only)) {
     await v.page.mouse.click(50, 50);
     await v.page.waitForTimeout(1200);
     check('nothing is fetched while the world still comes', !asked.length, asked);
+    check('but the loudspeakers are ready from the press on', (await v.now()).state === 'running', await v.now());
     await v.page.evaluate(() => { (window as any).whole = true; });
+    await v.page.waitForTimeout(1200);
+    check('nor while the picture is not sharp yet', !asked.length, asked);
+    await v.page.evaluate(() => { (window as any).sharp = true; });
     await v.until('the village plays after it', plays('village'));
     await v.page.waitForTimeout(900);
     const loud = await v.level();
     check('and it sounds', loud > -50, `${loud} dB`);
     check('only the piece of this place was fetched', String(asked) === 'music-village.m4a', asked);
+    const told = () => v.page.evaluate(() => (window as any).told), calm = await told();
+    await v.page.waitForTimeout(3000);
+    check('while nothing changes the volume is not told again', (await told()) === calm, `${calm}, then ${await told()} times`);
     await v.go({}, 'paused');
     await v.page.waitForTimeout(1800);
     const under = await v.level();
     check('quieter under the menu, but there', under > -70 && under < loud - 3, `${under} dB`);
+    check('for which it was told once', (await told()) === calm + 1, `${calm}, then ${await told()} times`);
+    const volume = (to: number) => v.page.evaluate((to) => (window as any).music.volume(to), to), was: number = await v.page.evaluate(() => (window as any).music.volume());
+    for (let i = 1; i <= 10; i++) await volume(was * (1 + i / 1000));
+    check('many steps that nobody hears add up to one that is told', (await told()) === calm + 2 || (await told()) === calm + 3, `${calm}, then ${await told()} times`);
+    await volume(was);
+    await v.go({}, 'flying');
     await v.go({ x: 252 });
     await v.page.waitForTimeout(2500);
     check('at the border the zone stays', plays('village')(await v.now()));
@@ -177,11 +194,14 @@ for (const engine of ENGINES.filter((e) => !only || e === only)) {
     await v.until('off: nothing plays and nothing is held', (n) => n.state === 'suspended' && !n.playing.length && !n.packed.length, 3000);
     await v.page.evaluate(() => (window as any).music.volume(1));
     await v.until('on again', plays('roads'));
+    await v.page.waitForTimeout(1500);
+    const again = await v.level();
+    check('and it sounds again', again > -50, `${again} dB`);
     check('no error in the page', !(await v.wrong()).length, await v.wrong());
     await v.context.close();
 
     v = await open(true, '{"music":0}');
-    await v.page.evaluate(() => { (window as any).whole = true; });
+    await v.page.evaluate(() => { (window as any).whole = (window as any).sharp = true; });
     await v.page.mouse.click(50, 50);
     await v.page.waitForTimeout(1500);
     check('off is remembered, and then nothing is fetched', !asked.length && (await v.now()).volume === 0, asked);
@@ -207,7 +227,7 @@ for (const engine of ENGINES.filter((e) => !only || e === only)) {
 
     for (broken of ['gone', 'garbage']) {
       v = await open();
-      await v.page.evaluate(() => { (window as any).whole = true; });
+      await v.page.evaluate(() => { (window as any).whole = (window as any).sharp = true; });
       await v.page.mouse.click(50, 50);
       await v.page.waitForTimeout(3000);
       const n = await v.now(), wrong = await v.wrong();

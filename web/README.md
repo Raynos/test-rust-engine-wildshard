@@ -278,7 +278,9 @@ An error takes the menu away for good, because the loading screen says what happ
 ## The music
 
 `music.js` plays the piece of the zone where the player is, and between the zones that of the roads. It
-comes after PLAY with the other late scripts, and nothing waits for it.
+comes with the first press, because the first sound holds the page still for up to 0.2 s, and nobody flies yet
+then. It fetches its first piece once the picture is sharp, or half a minute after PLAY could be pressed.
+Nothing waits for it.
 
 - **When it changes:** a zone's piece comes 244 m from its middle and goes at 257 m, after a second and a
   half at the new place, and the two fade into each other for 2 s. Whoever crosses zones faster than
@@ -445,7 +447,9 @@ because only then the water below is known: rider and board come as soon as thei
 It opens on you, about seven zones wide, and later as far out as it was left; far out each zone is one plain
 colour. Drag it, zoom with the wheel or two fingers, click a place and press "Go here". In the air one arrives 25 m
 over what stands there, on foot on the ground. The small map turns with the camera, so left on it is left on
-the screen. `map.js` comes last, and until it is there M does nothing. Its pictures: `tools/map/README.md`.
+the screen. `map.js` comes with the first press, and until it is there M does nothing. It paints the small map once
+right away, unseen: on a computer that has never painted one, Chrome needs 0.2 s for it, and the engine's picture
+stands still meanwhile. Its pictures: `tools/map/README.md`.
 
 **V**, or WAVE on a phone, waves to others for 2.4 s, on foot or on a ride. What one is called stands in the menu's
 settings, but only on a page from this computer, since only that one looks for others: `docs/people.md`.

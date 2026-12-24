@@ -60,6 +60,11 @@ pub struct Under {
 }
 
 impl Under {
+    /// It stood there before, so it doesn't rise first.
+    pub fn is_there(&mut self) {
+        self.shows = 1.0;
+    }
+
     /// Goes on for `dt` seconds. `hero` is the mount's own body, if it is here. `rides`: how somebody rides it now,
     /// and where its hooves are. None: nobody holds it any more, and it fades where it was. Returns its saddle.
     pub fn go(

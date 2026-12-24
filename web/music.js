@@ -1,6 +1,6 @@
 // The music of the place where the player is: each zone its own, and one piece for the roads between them.
 //
-// Comes after PLAY, when everything needed to play is here, and nothing waits for it. The files lie with the
+// Comes with the first press, and fetches nothing before everything needed to play is here and sharp. The files lie with the
 // world's data and are written by `tools/music/render.ts`: AAC, and each a loop without a seam. One is fetched when
 // its zone is near, and at most two are unpacked at once: the one that plays and the one that comes. Whatever goes
 // wrong here ends in silence, never in an error. `window.music.now()` tells what goes on, `window.music.volume(0 to 1)` sets it.
@@ -29,6 +29,8 @@
   const STAYS_MS = 1500;
   /** Whoever crosses zones in seconds hears the road, until slow again. Metres in a second, over the last few. */
   const TRAVELS = 110, ARRIVES = 60, SPEED_MS = 3000;
+  /** The picture's last files go first, but no longer than this. */
+  const SHARP_MS = 30_000;
   /** After a file that didn't come. */
   const AGAIN_MS = 60_000;
   const CELL = 562.5;
@@ -98,9 +100,13 @@
   // ---- playing ---------------------------------------------------------------------------------
 
   let sound = null, all = null;
+  /** The volume that `all` was told last: some browsers may keep every word that they were told. */
+  let told = NaN;
   /** What plays: `{ name, source, level }`. Two during a change, `[old, new]`. */
   let playing = [], busy = false, changed = 0;
   let stood = 0, stoodAt = 0;
+  /** When one could play first, and whether the music's turn has come. */
+  let ready = 0, turn = false;
 
   const wave = (up) => Float32Array.from({ length: 33 }, (_, i) => Math.sin((Math.PI / 2) * (up ? i : 32 - i) / 32));
   const wanted = () => document.visibilityState === "visible" && volume > 0;
@@ -115,6 +121,7 @@
         sound = new AudioContext({ latencyHint: "playback" });
         all = sound.createGain();
         all.gain.value = 0;
+        told = 0;
         all.connect(sound.destination);
         playing = [];
         changed = 0;
@@ -207,11 +214,18 @@
       }
       // The benchmark measures the engine, so nothing else works meanwhile.
       const flies = mode === "flying" || mode === "touring", still = mode === "measuring" || mode === "gone";
-      all.gain.setTargetAtTime(still ? 0 : volume ** 2 * (flies ? 1 : QUIET), sound.currentTime, 0.3);
+      const loud = still ? 0 : volume ** 2 * (flies ? 1 : QUIET);
+      // Nobody hears a hundredth, a tenth of a decibel.
+      if (loud !== told && !(Math.abs(loud - told) < told / 100)) {
+        all.gain.setTargetAtTime(loud, sound.currentTime, 0.3);
+        told = loud;
+      }
       if (still) return;
       look(now);
       const come = window.loadingScreen?.progress?.();
-      if (!come || come.ready) void follow(now);
+      if (come?.ready) ready ||= now;
+      turn ||= !come || (ready > 0 && (come.sharp !== false || now - ready > SHARP_MS));
+      if (turn) void follow(now);
     } catch { /* silence is all that may come of it */ }
   }
 
