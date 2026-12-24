@@ -124,8 +124,9 @@ impl One {
                 .out_of(&world.near, &person, b + Vec3::Y * TALL * 0.5);
             self.inside = self.inside.max(deep.length());
         }
-        // How fast they really are: whoever is wedged between two rocks falls nowhere.
-        self.fastest = self.fastest.max((a.y - b.y) / DT);
+        // Whoever is wedged between two rocks falls nowhere, and whoever steps down half a metre isn't falling.
+        let falls = -self.w.velocity().y;
+        self.fastest = self.fastest.max(falls.min((a.y - b.y) / DT));
     }
     fn stands(&self) -> bool {
         self.w.climbing().is_none() && self.w.stands_on().is_some()
