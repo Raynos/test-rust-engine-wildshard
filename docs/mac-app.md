@@ -70,6 +70,44 @@ the limit, it has to be cut further.
 
 The page does as before: there the limit is off.
 
+## What the page has, and the app
+
+Gone through on the code of both, point by point. Nothing of it has been looked
+at on a Mac yet.
+
+| The page                                   | The app                       |
+|--------------------------------------------|-------------------------------|
+| Heroes, water, rides, board, gliding,      | The same engine, the same     |
+| lifts, winds, crates, bots, names, waving  | files, the same keys          |
+| Menu, cards, travel, "Fly by itself",      | The same words and order; a   |
+| controls, settings, credits                | test compares the words       |
+| "Finer detail is still arriving"           | The same                      |
+| Small map, big map, number of people       | The same                      |
+| Why a key changed nothing, what one waits  | The same lines                |
+| for                                        |                               |
+| Black while the air carries one through    | The same, in the same time    |
+| rock                                       |                               |
+| Numbers in the corner                      | The same, without the         |
+|                                            | browser's own memory          |
+| Music, quieter behind the menu             | The same                      |
+| Meets others, and comes back to them       | Only through this Mac's own   |
+|                                            | server                        |
+| Takes less of the card after losses, and   | The same. After a start that  |
+| knows that the next time                   | died only the second time     |
+| Loads itself again when pictures stop      | Says so after 20 s, and "Start|
+|                                            | again" is a new process       |
+| The loading screen's long table            | Left out: files come from the |
+|                                            | disk. After 60 s without      |
+|                                            | anything new it says so       |
+| Benchmark, touch, "Saved world"            | Left out                      |
+
+**Still missing**
+
+- **News of a newer world.** `--update` gets it, but nobody is told that there is
+  one. That needs an address, which the owner has to name.
+- **Others from other computers.** Only 127.0.0.1 is ever asked.
+- **A signature for other Macs.**
+
 ## How each point is proven
 
 Out of sight means steps with `--play`, drawn into a picture. `--menu` begins

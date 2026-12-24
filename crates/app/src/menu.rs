@@ -41,11 +41,20 @@ pub enum Act {
     Quit,
 }
 
+const FINER: &str = "Ready to fly. Finer detail is still arriving.";
+/// As in the page, where the server may be the reason too.
+const NO_HERO: &str =
+    "The graphics card doesn't show anybody this time. You see through your own eyes.";
+
 /// How things stand now.
 pub struct Facts<'a> {
     pub is_paused: bool,
     /// One can fly.
     pub is_ready: bool,
+    /// And all of the world is there.
+    pub is_whole: bool,
+    /// Nobody could be shown on foot.
+    pub no_hero: bool,
     /// From 0 to 1, until then.
     pub share: f32,
     /// PLAY was pressed too soon.
@@ -319,7 +328,8 @@ impl Menu {
             let r = Rect::from_min_size(pos2(room.left(), y), vec2(room.width(), 28.0));
             p.rect_filled(r, 0.0, glass(4, 10, 18, 0.74));
             let (says, c) = match (f.is_ready, f.waits) {
-                (true, _) => ("Ready to fly", CYAN),
+                (true, _) if f.is_whole => ("Ready to fly", CYAN),
+                (true, _) => (FINER, CYAN),
                 (_, true) => ("Loading. It starts by itself.", TEXT),
                 _ => ("Loading", TEXT),
             };
@@ -646,6 +656,12 @@ impl Menu {
         let tall = g.size().y;
         rows.ui.painter().galley(pos2(room.left(), y), g, dim());
         y += tall + 14.0;
+        if f.no_hero {
+            let g = look::laid(rows.ui.painter(), NO_HERO, SMALL, AMBER, room.width());
+            let tall = g.size().y;
+            rows.ui.painter().galley(pos2(room.left(), y), g, AMBER);
+            y += tall + 14.0;
+        }
 
         // Whose work is in it.
         let r = rows.row(room, &mut y, "", 44.0);
@@ -932,7 +948,7 @@ type Fault = (
 );
 const AGAIN: &str = "If it happens again, copy the details and send them to us.";
 /// Signs in what the engine says, a title, and what helps. The first that fits is taken.
-const FAULTS: [Fault; 6] = [
+const FAULTS: [Fault; 8] = [
     (
         &["Blocked"],
         "The graphics card went away, and a part of the picture didn't come back",
@@ -971,6 +987,24 @@ const FAULTS: [Fault; 6] = [
         &["wsworld", "wshard", "status 404"],
         "A part of the world is missing",
         &["The app isn't whole. Get it anew."],
+    ),
+    (
+        &["nothing new has come"],
+        "The world stopped loading",
+        &[
+            "Close other programs that draw a lot.",
+            "Start again.",
+            AGAIN,
+        ],
+    ),
+    (
+        &[crate::window::STILL],
+        "The picture stopped",
+        &[
+            "It goes on by itself if the graphics card answers again.",
+            "Start again.",
+            AGAIN,
+        ],
     ),
 ];
 const STOPPED: Fault = (&[], "The engine stopped", &["Start again.", AGAIN]);
@@ -1085,6 +1119,7 @@ mod tests {
             "← → to choose, Enter to play",
             "Starts once everything is here",
             "Ready to fly",
+            FINER,
             "Fly by itself",
             "Controls",
             "Settings",
@@ -1112,6 +1147,8 @@ mod tests {
         let lost = "The graphics card was lost 4 times in a minute: gone.";
         assert_eq!(say(lost), "The graphics card went away again and again");
         assert_eq!(say("nobody knows this"), "The engine stopped");
+        assert_eq!(say(crate::window::STILL), "The picture stopped");
+        assert_eq!(say(&crate::ui::silent()), "The world stopped loading");
     }
 
     #[test]

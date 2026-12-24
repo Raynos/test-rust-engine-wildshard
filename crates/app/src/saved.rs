@@ -8,7 +8,8 @@ use std::path::{Path, PathBuf};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use client::native::Engine;
+use crate::play::Heard;
+use client::native::{Before, Engine};
 use client::report::Now;
 use serde::{Deserialize, Serialize};
 
@@ -54,6 +55,12 @@ pub struct Saved {
     pub numbers: bool,
     pub window: Option<Frame>,
     pub is_full: bool,
+    /// What the engine wants to know the next time about the graphics card.
+    pub card: Option<String>,
+    /// How much of the card a start takes whose picture isn't there yet.
+    pub starting: Option<String>,
+    /// So many starts, one after the other, ended before their picture was there.
+    pub died: u32,
 }
 
 impl Default for Saved {
@@ -69,9 +76,16 @@ impl Default for Saved {
             numbers: true,
             window: None,
             is_full: false,
+            card: None,
+            starting: None,
+            died: 0,
         }
     }
 }
+/// Of one such start somebody may have been the reason, or a power cut. After two the engine takes less.
+const DIED: u32 = 2;
+/// `Now::State`: running, and done.
+pub const WHOLE: [f64; 2] = [1.0, 2.0];
 
 impl Saved {
     /// What the file says, as far as it makes sense.
@@ -79,6 +93,7 @@ impl Saved {
         let mut s: Saved = serde_json::from_str(text).unwrap_or_default();
         s.mouse = s.mouse.clamp(0.2, 3.0);
         s.music = s.music.clamp(0.0, 1.0);
+        s.died = if s.starting.is_some() { s.died + 1 } else { 0 };
         s
     }
 
@@ -92,6 +107,27 @@ impl Saved {
             all += if self.noclip { "" } else { "&noclip=0" };
         }
         all
+    }
+
+    /// For the start of an engine.
+    pub fn before(&self) -> Before {
+        Before {
+            known: self.card.clone(),
+            died: self.starting.clone().filter(|_| self.died >= DIED),
+        }
+    }
+    /// What the engine has said about the card. True if that has to be kept at once.
+    pub fn heed(&mut self, heard: &mut Heard, engine: &Engine) -> bool {
+        self.heed_all(heard, WHOLE.contains(&engine.now(Now::State)))
+    }
+    fn heed_all(&mut self, heard: &mut Heard, is_whole: bool) -> bool {
+        let was = (self.card.clone(), self.starting.clone());
+        self.card = heard.known.take().or(self.card.take());
+        self.starting = heard.pools.take().or(self.starting.take());
+        if is_whole || heard.error.is_some() {
+            (self.starting, self.died) = (None, 0);
+        }
+        was != (self.card.clone(), self.starting.clone())
     }
 
     /// Tells a new engine who one is.
@@ -160,6 +196,10 @@ impl Shelf {
         };
         (shelf, saved)
     }
+    /// Something mustn't be lost.
+    pub fn hurry(&mut self) {
+        self.next = Instant::now();
+    }
     /// Whether it is time to keep what is now.
     pub fn is_due(&self, now: Instant) -> bool {
         self.file.is_some() && now >= self.next
@@ -223,6 +263,9 @@ mod tests {
                 size: [1280.0, 800.0],
             }),
             is_full: true,
+            card: Some("large 2 again".into()),
+            starting: None,
+            died: 0,
         }
     }
 
@@ -253,6 +296,30 @@ mod tests {
                 ..Saved::default()
             }
         );
+    }
+
+    #[test]
+    fn two_starts_that_die_make_the_next_one_smaller() {
+        let mut s = Saved::default();
+        let next = |s: &Saved| Saved::read(&serde_json::to_string(s).unwrap());
+        for died in [None, None, Some("large".to_string())] {
+            assert_eq!(s.before().died, died);
+            let mut heard = Heard {
+                pools: Some("large".into()),
+                ..Heard::default()
+            };
+            assert!(s.heed_all(&mut heard, false));
+            assert!(!s.heed_all(&mut heard, false));
+            s = next(&s);
+        }
+        // Once the picture is there all is well, and what the engine says is kept.
+        let mut heard = Heard {
+            known: Some("middle 2".into()),
+            ..Heard::default()
+        };
+        assert!(s.heed_all(&mut heard, true));
+        let known = Some("middle 2".into());
+        assert_eq!(next(&s).before(), Before { known, died: None });
     }
 
     #[test]

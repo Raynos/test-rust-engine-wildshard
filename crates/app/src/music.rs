@@ -30,6 +30,10 @@ const STAYS: Duration = Duration::from_millis(1500);
 const TRAVELS: f64 = 110.0;
 const ARRIVES: f64 = 60.0;
 const SPEED_OVER: Duration = Duration::from_secs(3);
+/// Behind the menu and the map.
+pub const QUIET: f32 = 0.35;
+/// Seconds in which it gets most of the way to another loudness.
+const TURNS: f32 = 0.3;
 /// After a file that didn't open.
 const AGAIN: Duration = Duration::from_secs(60);
 const ROADS: &str = "roads";
@@ -121,9 +125,16 @@ impl Track {
     }
 }
 
+/// From one loudness towards another, in this time.
+fn nearer(from: f32, to: f32, time: Duration) -> f32 {
+    to + (from - to) * (-time.as_secs_f32() / TURNS).exp()
+}
+
 pub struct Music {
     folder: PathBuf,
     volume: f32,
+    /// How loud it is of that, and since when.
+    loud: (f32, Instant),
     follow: Follow,
     engine: Option<Retained<AVAudioEngine>>,
     tracks: Vec<Track>,
@@ -138,6 +149,7 @@ impl Music {
         Music {
             folder: folder.into(),
             volume,
+            loud: (0.0, Instant::now()),
             follow: Follow {
                 loops: loops(),
                 steps: VecDeque::new(),
@@ -154,13 +166,18 @@ impl Music {
         self.volume = v.clamp(0.0, 1.0);
     }
 
-    /// Call it often. `at` is None while there is no world, and `is_seen` is false while the window isn't.
-    pub fn go_on(&mut self, now: Instant, at: Option<&Place>, is_seen: bool) {
-        let Some(at) = at else { return };
-        if self.volume == 0.0 || !is_seen {
+    /// Call it often. `at` is None while there is no world, `is_seen` is false while the window isn't, and
+    /// `loud` goes from 0 to 1: how loud it is to be for now, whatever the player has set.
+    pub fn go_on(&mut self, now: Instant, at: Option<&Place>, is_seen: bool, loud: f32) {
+        self.loud = (nearer(self.loud.0, loud, now - self.loud.1), now);
+        let is_silent = loud == 0.0 && self.loud.0 < 0.01;
+        if self.volume == 0.0 || !is_seen || is_silent {
             self.rest();
             return;
         }
+        let Some(at) = at.filter(|_| loud > 0.0) else {
+            return self.fade(now);
+        };
         let plays = self.tracks.iter().find(|t| !t.goes).map(|t| t.name);
         self.follow.look(now, at, plays);
         self.fade(now);
@@ -250,7 +267,7 @@ impl Music {
             // As in the page: ears count in powers.
             engine
                 .mainMixerNode()
-                .setOutputVolume(self.volume * self.volume);
+                .setOutputVolume(self.volume * self.volume * self.loud.0);
             for t in &self.tracks {
                 t.node.setVolume(t.level(now));
                 if !t.node.isPlaying() {
@@ -292,6 +309,19 @@ mod tests {
         let all = loops();
         assert!(all.len() >= 11 && all.contains_key(ROADS), "{all:?}");
         assert!(all.values().all(|s| (60.0..240.0).contains(s)), "{all:?}");
+    }
+
+    #[test]
+    fn it_gets_quieter_and_never_jumps() {
+        let (mut loud, step) = (1.0, Duration::from_millis(50));
+        for _ in 0..60 {
+            let next = nearer(loud, QUIET, step);
+            assert!(next <= loud && loud - next < 0.12, "{loud} {next}");
+            loud = next;
+        }
+        assert!((loud - QUIET).abs() < 0.001);
+        // After a long pause it is there at once.
+        assert_eq!(nearer(0.0, 1.0, Duration::from_secs(60)), 1.0);
     }
 
     #[test]

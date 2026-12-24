@@ -310,37 +310,7 @@ impl Page {
 
     /// How the camera moves, and what the keys would change.
     fn moves(&self) -> String {
-        let now = |n| self.shared.get(n);
-        let way = now(Now::Way) as u32;
-        let keys = match way {
-            0 => "noclip on    N off, F walk, B hoverboard, H ride",
-            1 => "noclip off   N on, F walk, B hoverboard, H ride",
-            _ if now(Now::Horse) == 1.0 => "riding       H off, F fly, Shift faster, Space jump",
-            _ if now(Now::Rides) == 1.0 => "riding       B walk, F fly, Space jump",
-            _ => {
-                "walking      F fly, B hoverboard, H ride, Shift run, Space jump, twice and held: glide"
-            }
-        };
-        let solid = match now(Now::SolidHere) as u32 {
-            _ if now(Now::WalkRefused) == 1.0 => {
-                "no walking here: this zone has no solid shapes yet"
-            }
-            _ if now(Now::SolidWaits) == 1.0 => "waits for solid shapes",
-            0 if way != 0 => "solid shapes are loading",
-            1 if way != 0 => "this zone has no solid shapes yet",
-            _ => "",
-        };
-        let mut text = format!("moves   {keys}");
-        if !solid.is_empty() {
-            text = format!("{text}\n        {solid}");
-        }
-        let (missed, held) = (now(Now::SolidMissed), now(Now::WalkHeld));
-        if missed + held > 0.0 {
-            text = format!(
-                "{text}\n        late: passed {missed:.0} solid pages, held {held:.0} steps"
-            );
-        }
-        text
+        report::moves(|n| self.shared.get(n))
     }
 
     /// The loading screen's ear, from `web/loading.js`, if that screen is there. It hears all the

@@ -22,6 +22,15 @@ const STILL_HERE: f64 = 1000.0;
 /// Before the next try after a line was lost, at first and at most.
 const WAITS: [f64; 2] = [1000.0, 30_000.0];
 
+/// The first own word on a line may be from before the last one was lost, and so may the one after it:
+/// for so long only what is newer goes out as a place.
+const FRESH: f64 = 1000.0;
+/// `first`: how many own words there were when the server said its first one here. `since`: how long the line
+/// is open, in milliseconds.
+fn is_fresh(first: Option<i32>, word: i32, since: f64) -> bool {
+    since >= FRESH || first.is_some_and(|f| word.wrapping_sub(f) >= 2)
+}
+
 static PORT: OnceLock<u16> = OnceLock::new();
 
 /// Before the engine starts: there is a server at this port.
@@ -107,11 +116,13 @@ impl Line {
         let mut said = vec![0; self.place as usize];
         let (mut heard, mut asks_at, mut asked) = (now_ms(), 0.0, 0);
         let (mut says_at, mut last, mut last_at) = (0.0, self.count(SAID), 0.0);
+        let (mut first, opened) = (None, heard);
         // Here nobody knows the name yet.
         let mut called = 0;
         while !self.is_over() {
             while let Some(len) = wire.hear(&mut said)? {
                 heard = now_ms();
+                first.get_or_insert(self.count(SAID));
                 self.put(&said[..len]);
             }
             let now = now_ms();
@@ -140,7 +151,8 @@ impl Line {
                 }
                 let n = self.count(SAID);
                 // What doesn't get away now is old when it does.
-                if n != 0 && (n != last || now - last_at > STILL_HERE) && wire.is_free()? {
+                let is_due = n != last || now - last_at > STILL_HERE;
+                if n != 0 && is_due && is_fresh(first, n, now - opened) && wire.is_free()? {
                     (last, last_at) = (n, now);
                     let own = self.own(n);
                     send(&mut wire, &own)?;
@@ -208,4 +220,21 @@ fn join() -> io::Result<(TcpStream, WebSocket)> {
         return Err(io::ErrorKind::ConnectionRefused.into());
     }
     Ok((s.try_clone()?, WebSocket::new(s, true)?))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_old_word_is_no_place_on_a_new_line() {
+        // The server hasn't said anything yet, or only just.
+        assert!(!is_fresh(None, 7, 10.0));
+        assert!(!is_fresh(Some(7), 7, 10.0) && !is_fresh(Some(7), 8, 10.0));
+        assert!(is_fresh(Some(7), 9, 10.0));
+        // Who stands still says the same word again.
+        assert!(is_fresh(Some(7), 7, FRESH) && is_fresh(None, 7, FRESH));
+        // The numbers go round.
+        assert!(is_fresh(Some(i32::MAX), i32::MIN + 1, 10.0));
+    }
 }
