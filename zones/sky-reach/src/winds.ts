@@ -73,7 +73,7 @@ function around(all: Part, at: Round, good: Round[]): Part[] {
 }
 
 /** Every island from which these ways lead to one of `to`. */
-function leadHome(to: string[], ways: { a: string | undefined; b: string | undefined; oneWay: boolean }[]): Set<string> {
+function leadHome(to: string[], ways: { a: string | null | undefined; b: string | null | undefined; oneWay: boolean }[]): Set<string> {
   const home = new Set(to);
   for (let grown = true; grown;) {
     grown = false;

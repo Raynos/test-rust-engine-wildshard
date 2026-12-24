@@ -427,7 +427,7 @@ fn leap(world: &mut World, from: (Vec3, f32), to: (Vec3, f32), board: bool) -> O
                 let jump = if stands { leaps == 0 && edge() } else { leaps == 1 && who.velocity().y < second };
                 leaps += jump as u32;
                 let way = (left / to.1.max(2.0)).clamp_length_max(1.0);
-                world.step(&mut who, Wish { way, run: true, jump });
+                world.step(&mut who, Wish { way, run: true, jump, ..Default::default() });
             }
         }
     }
