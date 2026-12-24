@@ -64,13 +64,17 @@ impl<T> Came<T> {
         let held = self.held[self.place(ticket)].as_ref();
         held.filter(|h| h.0 == ticket).map(|h| &h.1)
     }
-    /// Nobody wants it any more, whether it has been taken or not.
-    pub fn let_go(&mut self, ticket: u32) {
+    /// All of it is on the card.
+    pub fn done(&mut self, ticket: u32) {
         let place = self.place(ticket);
         // The place may have gone to a newer ticket already.
         if self.held[place].as_ref().is_some_and(|h| h.0 == ticket) {
             self.held[place] = None;
         }
+    }
+    /// Nobody wants it any more, whether it has been taken or not.
+    pub fn let_go(&mut self, ticket: u32) {
+        self.done(ticket);
         self.inbox.borrow_mut().retain(|a| a.ticket != ticket);
     }
     /// The card is another one.
