@@ -33,7 +33,7 @@ wasm-opt -O3 --enable-simd --enable-bulk-memory --enable-bulk-memory-opt \
   --enable-nontrapping-float-to-int --enable-sign-ext --enable-mutable-globals \
   --enable-reference-types --enable-multivalue \
   "$out/client_bg.wasm" -o "$dist/client_bg.wasm"
-cp web/*.js web/*.css web/*.webp "$out/client.js" "$dist/"
+cp web/*.js web/*.css web/*.webp web/*.txt "$out/client.js" "$dist/"
 python3 web/one-worker.py "$out/client.js" web/worker.js "$dist/worker.js"
 mkdir -p "$dist/menu"
 cp web/menu/*.webp "$dist/menu/"

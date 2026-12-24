@@ -119,6 +119,9 @@
 #menu .keys dt, #menu .keys dd { margin: 0; padding: 7px 0; border-top: 1px solid var(--faint); }
 #menu .keys dt, #menu .keys dd { display: flex; align-items: center; gap: 5px; }
 #menu kbd { min-width: 28px; box-sizing: border-box; padding: 3px 8px; text-align: center; font: 700 14px/20px var(--wide); letter-spacing: .04em; color: var(--cyan); border: 1px solid var(--line); background: var(--faint); }
+#menu .credits { border-top: 1px solid var(--faint); font-size: 11px; color: var(--dim); }
+#menu .credits summary { padding: 15px 0; cursor: pointer; }
+#menu .credits pre { max-height: 40vh; margin: 0 0 12px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: 10.5px/1.5 ui-monospace, Menlo, monospace; user-select: text; -webkit-user-select: text; }
 #menu .setting { display: flex; align-items: center; justify-content: space-between; gap: 18px; min-height: 48px; border-top: 1px solid var(--faint); font-size: 13px; }
 #menu .choices { display: flex; flex-wrap: wrap; justify-content: flex-end; border: 1px solid var(--line); }
 #menu .choice { min-width: 72px; padding: 7px 14px; color: var(--dim); }

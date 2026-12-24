@@ -696,7 +696,21 @@
       rows.push(make("div", "setting", make("span", "", speed), make("div", "slide", range, now)));
     }
     if (!engine() || engine().heroes) rows.push(...heroRow());
-    return [...rows, ...savedRow()];
+    return [...rows, ...savedRow(), creditsRow()];
+  }
+
+  /** Whose work is in it, and the licence that has to come along. Not a page of its own: `isolate.js` answers every
+   *  visit with the engine's page. */
+  function creditsRow() {
+    const text = make("pre", "", "…"), row = make("details", "credits", make("summary", "", "Credits"), text);
+    text.tabIndex = 0;
+    let asked = false;
+    row.addEventListener("toggle", () => {
+      if (!row.open || asked) return;
+      asked = true;
+      fetch("./credits.txt").then((r) => (r.ok ? r.text() : Promise.reject(r.status))).then((t) => set(text, t), () => { asked = false; set(text, "It didn't load. Close this and open it again."); });
+    });
+    return row;
   }
 
   /** Whom one walks as: the spirit on the roads and in each zone its hero, or always the same. All are seen from behind, come after PLAY, and maybe not at all. The engine says who there is, `crates/client/src/who.rs`. */
