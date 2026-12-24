@@ -65,8 +65,32 @@ fn surface_ground(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let rock = max(smoothstep(.45, .55, rock_v), @q(.48, steep + e * .14) * (1.0 - river * (1.0 - smoothstep(5.0, 8.0, rise))));
   let scree = @q(.09, what.b * 2.4 + max(steep - .14, 0.0) * .8 * step(.04, what.b) - .42 + e * .3 + (slow.g - .5) * 1.3 * smoothstep(.02, .15, what.b)) * (1.0 - rock) * (1.0 - dirt);
   c = mix(c, mix(@earth(sm.r, sf.r, ${hex(84, 80, 76)}, ${hex(116, 112, 104)}, ${hex(128, 112, 92)}), pebble * .92, smoothstep(.08, .3, sf.a) * near), scree * .9);
-  var stone = @earth(sm.r, mix(sm.g, sf.r, near), ${hex(78, 74, 70)}, ${hex(122, 116, 106)}, ${hex(138, 112, 80)});
-  stone = mix(stone, ${hex(106, 112, 84)}, smoothstep(.6, .85, p.nrm.y + (sm.g - .5) * .4) * .6) * mix(.5, 1.0, smoothstep(.5, .88, p.nrm.y));
+  // On a wall, seen from above, the soil's pictures would be long upright streaks: there they are laid on from the side.
+  var s1 = sm.rg;
+  var s2 = sf.r;
+  let wall = smoothstep(.5, .32, p.nrm.y);
+  if (wall > 0.0) {
+    let k = p.nrm.x * p.nrm.x / max(p.nrm.x * p.nrm.x + p.nrm.z * p.nrm.z, .0001);
+    let q = p.pos;
+    let dx = p.ddx_pos;
+    let dy = p.ddy_pos;
+    let w1 = mix(ws_tex(m, $soil, q.xy / 23.0, dx.xy / 23.0, dy.xy / 23.0), ws_tex(m, $soil, q.zy / 23.0 + .37, dx.zy / 23.0, dy.zy / 23.0), k);
+    let w2 = mix(ws_tex(m, $soil, q.xy / ${SOIL}, dx.xy / ${SOIL}, dy.xy / ${SOIL}), ws_tex(m, $soil, q.zy / ${SOIL}, dx.zy / ${SOIL}, dy.zy / ${SOIL}), k);
+    s1 = mix(s1, w1.rg, wall);
+    s2 = mix(s2, w2.r, wall);
+  }
+  var stone = @earth(s1.r, mix(s1.g, s2, near), ${hex(78, 74, 70)}, ${hex(122, 116, 106)}, ${hex(138, 112, 80)});
+  // On the outer face, where the mountains end, it has the beds, partings and streaks of the rock walls (below): from afar it stands there alone.
+  let outer = wall * smoothstep(192.0, 204.0, max(abs(p.pos.x), abs(p.pos.z)));
+  if (outer > 0.0) {
+    let dip = p.pos.y + p.pos.x * .11 + p.pos.z * .05 + (s1.r - .5) * 1.4;
+    let tone = ws_noise2(vec2f(dip * .7, .37));
+    stone *= mix(1.0, mix(.8, 1.16, smoothstep(.3, .7, tone)), outer * .8);
+    stone *= 1.0 - .3 * (1.0 - smoothstep(0.0, .07, abs(fract(dip * .31 + tone * .9) - .5))) * outer;
+    let along = dot(p.pos.xz, normalize(vec2f(-p.nrm.z, p.nrm.x) + .0001));
+    stone = mix(stone, stone * vec3f(.26, .29, .28), smoothstep(.5, .78, ws_noise2(vec2f(along * 4.0, p.pos.y * .12))) * outer * .4);
+  }
+  stone = mix(stone, ${hex(106, 112, 84)}, smoothstep(.6, .85, p.nrm.y + (s1.g - .5) * .4) * .6) * mix(.5, 1.0, smoothstep(.5, .88, p.nrm.y));
   c = mix(c, stone, rock);
   let snow = @q(.47, what.a + e * .3) * @q(.52, p.nrm.y);
   c = mix(c, ${hex(236, 240, 248)}, snow);

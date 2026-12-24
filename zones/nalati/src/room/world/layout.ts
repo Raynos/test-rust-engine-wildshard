@@ -7,7 +7,7 @@
 //
 // Pure TypeScript, no three.js: gameplay, AI and tests import this directly.
 
-import { HALF_ROAD, either, fromTrack, isMain, travel } from '../../travel.ts';
+import { HALF_ROAD, either, flank, fromTrack, isMain, travel } from '../../travel.ts';
 import { catmull, clamp, clamp01, distToPolyline, fbm, lerp, ridged, smoothstep, vnoise } from '../core/math.ts';
 import type { P2 } from '../core/math.ts';
 import { HERDER_FIRES } from '../play/falling.ts';
@@ -925,7 +925,7 @@ export class Zone {
     const raw = new Float32Array(n * n);
     for (let j = 0; j < n; j++) {
       const z = GRID_MIN + j * CELL;
-      for (let i = 0; i < n; i++) raw[j * n + i] = baseHeight(GRID_MIN + i * CELL, z);
+      for (let i = 0; i < n; i++) raw[j * n + i] = flank(GRID_MIN + i * CELL, z, baseHeight, (u, v) => fbm(u, v, 3, 91));   // travel
     }
     const sampleRaw = (x: number, z: number): number => bilinear(raw, n, x, z);
 
@@ -1161,7 +1161,9 @@ export class Zone {
         out.rock *= smoothstep(m.r, m.r * 1.1, Math.hypot(x - m.x, z - m.z));
       }
     }
-    out.snow = clamp01(smoothstep(104, 128, h + (n1 - 0.5) * 34 - slope * 9) * (1 - smoothstep(1.3, 1.9, slope)));
+    // travel: on the face where the mountain ends inside the square, snow holds on steeper rock, or its ledges would be bare
+    const face = travel.on ? smoothstep(60, 45, 250 - Math.max(Math.abs(x), Math.abs(z))) : 0;
+    out.snow = clamp01(smoothstep(104, 128, h + (n1 - 0.5) * 34 - slope * (9 - 5 * face)) * (1 - smoothstep(1.3 + 1.2 * face, 1.9 + 1.6 * face, slope)));
 
     out.alpine = smoothstep(34, 50, h) * (1 - out.snow);
 
@@ -1169,10 +1171,12 @@ export class Zone {
     const band = smoothstep(6, 18, h) * (1 - smoothstep(92, 112, h + (n1 - 0.5) * 20));
     const stand = fbm(x * 0.021 + 80, z * 0.021 + 60, 3, 37);
     const shade = smoothstep(-0.5, 0.3, north + (stand - 0.5) * 1.6);
-    const steepOk = smoothstep(0.08, 0.2, slope) * (1 - smoothstep(1.0, 1.3, slope));
+    // travel: the slopes behind the crest that was moved in are steeper than the room's (travel.ts): its spruces stand there all the same
+    const inwards = 250 - Math.max(Math.abs(x), Math.abs(z)), more = travel.on && inwards > 30 && inwards < 108 ? smoothstep(1, 4, Math.abs(h - baseHeight(x, z))) * smoothstep(30, 42, inwards) * 0.55 : 0;
+    const steepOk = smoothstep(0.08, 0.2, slope) * (1 - smoothstep(1.0 + more, 1.3 + more * 1.4, slope));
     let forest = smoothstep(0.3, 0.42, band * shade * steepOk * (0.45 + stand));
     // Snow Lotus Valley is thick with it on both walls
-    if (lotusField.query(x, z, tmp)) forest = Math.max(forest, smoothstep(0.25, 0.4, band * smoothstep(0.05, 0.16, slope) * (1 - smoothstep(1.0, 1.3, slope)) * smoothstep(95, 40, tmp.d) * (0.35 + stand)) * smoothstep(7, 12, tmp.d));
+    if (lotusField.query(x, z, tmp)) forest = Math.max(forest, smoothstep(0.25, 0.4, band * smoothstep(0.05, 0.16, slope) * (1 - smoothstep(1.0 + more, 1.3 + more * 1.4, slope)) * smoothstep(95, 40, tmp.d) * (0.35 + stand)) * smoothstep(7, 12, tmp.d));
     forest *= 1 - out.road;
     // the Running Ground is open grass: the herd needs room to run
     forest *= smoothstep(46, 58, Math.hypot(x - 172, z + 138));
