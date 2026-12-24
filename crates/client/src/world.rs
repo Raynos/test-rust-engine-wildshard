@@ -817,14 +817,6 @@ impl World {
             row.sky_ground[3] = looks.code(0, row.sky_ground[3]);
         }
         r.pools.write_spaces(first, &shared);
-        let kinds = self.kinds.iter().take(SHUT_SPACES as usize);
-        let shut = kinds.map(|k| {
-            let mut row = space_row(&k.brief.space, &k.brief.head.bounds);
-            row.sky_ground[3] = looks.code(0, row.sky_ground[3]);
-            row
-        });
-        r.pools
-            .write_spaces(first - SHUT_SPACES, &shut.collect::<Vec<_>>());
         for &i in self.tables.sits(FILE) {
             let k = &mut self.kinds[i as usize];
             let Some(first) = k.at.spaces() else {
@@ -837,6 +829,15 @@ impl World {
             }
             r.pools.write_spaces(first, &k.spaces);
         }
+        // Last, so that they never take a look from a zone that is open.
+        let kinds = self.kinds.iter().take(SHUT_SPACES as usize);
+        let shut = kinds.map(|k| {
+            let mut row = space_row(&k.brief.space, &k.brief.head.bounds);
+            row.sky_ground[3] = looks.code(0, row.sky_ground[3]);
+            row
+        });
+        r.pools
+            .write_spaces(first - SHUT_SPACES, &shut.collect::<Vec<_>>());
         r.write_looks(looks);
     }
 
@@ -979,10 +980,15 @@ impl World {
     /// The space that lights whoever is in this cell, and the way to its sun.
     pub fn light_at(&self, cell: [i32; 2]) -> (u32, glam::Vec3) {
         let place = self.place_at.get(&cell).map_or(self.here, |&p| p as usize);
-        let kind = &self.kinds[self.layout.places[place].kind as usize];
+        let n = self.layout.places[place].kind as usize;
+        let kind = &self.kinds[n];
         let own = kind.at.spaces().zip(kind.spaces.first());
-        let (space, row) = own.unwrap_or((self.shared_space(), &self.shared[0]));
-        (space, glam::Vec3::from_slice(&row.sun_dir[..3]))
+        let own = own.map(|(space, row)| (space, row.sun_dir));
+        // The same as the land there has.
+        let shut = || Some((self.shut_space(n)?, kind.brief.space.sun_dir));
+        let shared = (self.shared_space(), self.shared[0].sun_dir);
+        let (space, sun_dir) = own.or_else(shut).unwrap_or(shared);
+        (space, glam::Vec3::from_slice(&sun_dir[..3]))
     }
 
     /// The first and last cell that hold a zone.
@@ -1067,9 +1073,11 @@ impl World {
                 continue;
             };
             let k = &self.kinds[kind as usize];
-            // Until it sits, the engine's own sky in the light of its surroundings.
+            // Until it sits, the engine's own sky in the light that its land has.
+            let shut = self.shut_space(kind as usize);
             let own = k.sky();
-            let (space, material) = own.unwrap_or((k.at.spaces().unwrap_or(first_shared), 0));
+            let space = || k.at.spaces().or(shut).unwrap_or(first_shared);
+            let (space, material) = own.unwrap_or_else(|| (space(), 0));
             self.sky_views[i] = SkyView {
                 space,
                 material,
@@ -1079,11 +1087,13 @@ impl World {
             let job = k.facts.skies.first().filter(|_| own.is_some());
             let job = job.and_then(|&j| k.jobs.get(j as usize)).copied();
             shaders[i] = job.filter(|&h| h != Handle::NONE);
+            let shut = shut.map(|_| space_row(&k.brief.space, &k.brief.head.bounds));
+            let other = shut.as_ref().unwrap_or(&self.shared[0]);
             let look = match k.spaces.first() {
                 Some(row) => row.sky_ground[3],
-                None => self.looks.code(0, self.shared[0].sky_ground[3]),
+                None => self.looks.code(0, other.sky_ground[3]),
             };
-            let row = k.spaces.first().unwrap_or(&self.shared[0]);
+            let row = k.spaces.first().unwrap_or(other);
             looks[i] = (look, s.share);
             let both = [row.sky_zenith, row.sky_horizon].map(|c| c[0] + 2.0 * c[1] + c[2]);
             light[i] = (both[0] + both[1]) * row.sun_col[3];
