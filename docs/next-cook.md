@@ -30,7 +30,8 @@ as it is.
   Cratefall's rock, dirt and grass reliefs and in Brasscap's `texture-1`.
 - **Proof:** `cargo run --release -p cook --example blocks -- <packs>` finds no
   tile with a channel further off than before by more than 1 of 255. The tests
-  `bends`, `cracks` and `puffs` pass on a Mac, as they need a graphics card. Then
+  `bends`, `cracks` and `puffs` pass on a Mac, as 8 of theirs need a graphics card.
+  All others pass, and the page's reader gives the same 2,000,000 blocks as before. Then
   pairs of pictures of those reliefs from near by.
 - **Megabytes:** 0.35 MB more over all zones, of which Signal Dunes 0.12, Cratefall
   0.11 and Brasscap 0.05. Measured on all pictures with such tiles, the large ones too.
@@ -86,12 +87,12 @@ cut. It now hangs in ledges and ends unevenly.
 ## 7. Leaves seen from behind lose the sun far off
 
 In the Village leaves are now wound along their normals, which cured the sunny side.
-Seen from the shaded side, two of three trees get darker between 80 and 160 m, by 26 and 33% of
-their light. The likely cause, read in the code and not yet proven by a picture: the
-engine turns the normal of a face seen from behind (`ws_pixel` in `entry.wgsl`). The
-leaf's own shader turns it back, so near by a leaf keeps its light from either side.
-The painted far look doesn't, so the sunny leaves on a crown's far side, seen from
-behind through its gaps, lose the sun.
+Seen from the shaded side, two of three trees get darker between 80 and 160 m, by 26
+and 33% of their light. The likely cause, read in the code and not yet proven by a
+picture: the engine turns the normal of a face seen from behind (`ws_pixel` in
+`entry.wgsl`). The leaf's own shader turns it back, so near by a leaf keeps its light
+from either side. The painted far look doesn't, so the sunny leaves on a crown's far
+side, seen from behind through its gaps, lose the sun.
 
 The cure is one for all zones whose shaders turn it back: Village, Nalati, Mossgate,
 Cratefall, Driftwood and Sky Reach. The cook marks such materials, and the painted
@@ -104,7 +105,9 @@ To settle before it is written:
 - The mark needs one bit in a cluster's flags. The low eight are taken, and bits 8 to
   31 hold a leaf's number of points and its width, which an older reader must not
   misread.
-- Marked and unmarked surfaces must not end up in one painted cluster. Not checked yet.
+- Marked and unmarked surfaces must not end up in one painted cluster. The cook keeps
+  surfaces with different flags apart, but the farthest steps join several into one;
+  what the mark does there is open.
 - Clusters that light themselves need no change.
 
 | Tree at x, z | 10 m | 40 m | 80 m | 160 m |
@@ -115,8 +118,8 @@ To settle before it is written:
 
 - **Place:** the trees above; the numbers are their mean green, of 255.
 - **Proof:** first a test build that leaves out the turn for painted leaves, to prove
-  the cause; then, on the new file, the same strip of pictures (20 degrees above the crown's middle, on the
-  line of the sun, 1964 rows): no step over 10 on either side.
+  the cause. Then, on the new file, the same strip of pictures (20 degrees above the
+  crown's middle, on the line of the sun, 1964 rows): no step over 10 on either side.
 
 ## 8. Cratefall: the ridge of the long dark roof
 
