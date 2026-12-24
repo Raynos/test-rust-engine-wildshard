@@ -213,7 +213,10 @@ fn it_goes_over_smoothly() {
         let Some(all) = mist(&asks, [0.0; 3]) else {
             return eprintln!("no graphics card here: nothing checked");
         };
-        assert_eq!((all[0], all[STEPS - 1]), (0.0, whole));
+        assert_eq!(all[0], 0.0);
+        // A graphics card may round the last step up or down.
+        let last = all[STEPS - 1];
+        assert!((last - whole).abs() < 1e-6, "ends at {last}, not {whole}");
         // The steepest that a smoothstep gets is 1.5 of an even slope. The rest is for rounding.
         let most = whole * 1.5 * share / (STEPS - 1) as f32 * 1.02 + 1e-4;
         for (a, m) in asks.iter().zip(all.windows(2)) {
