@@ -73,7 +73,7 @@ export function cutRoots(scene: Object3D): number {
     for (let i = 0; i < o.count; i++) {
       if (Math.hypot(e[i * 16 + 12] - G.x, e[i * 16 + 14] - G.z) > 30) { e.copyWithin(left++ * 16, i * 16, i * 16 + 16); continue; }
       const m = new Matrix4(); o.getMatrixAt(i, m);
-      const g = o.geometry.clone().applyMatrix4(m); g.name = 'giant wood by the gate'; cutHoles(g, CRAG_HOLES); const one = new Mesh(g, o.material); one.name = g.name; o.parent!.add(solid(one, { surface: 'wood' })); cut++;
+      const g = o.geometry.clone().applyMatrix4(m); g.name = 'giant wood by the gate'; const whole = g.clone(); cutHoles(g, CRAG_HOLES); lineHoles(g, whole, CRAG_HOLES); const one = new Mesh(g, o.material); one.name = g.name; o.parent!.add(solid(one, { surface: 'wood' })); cut++;
     }
     o.count = left;
   }
@@ -125,8 +125,8 @@ export function cutHoles(g: BufferGeometry, holes: readonly Side[][]): void {
  * Without them one looks through the cut edge into the hollow rock.
  */
 export function lineHoles(g: BufferGeometry, whole: BufferGeometry, holes: readonly Side[][]): number {
-  for (const n of Object.keys(g.attributes)) if (n !== 'position' && n !== 'normal') throw new Error(`a hole's wall doesn't know what to do with ${n}`);
   const P = g.attributes.position, I = g.index!.array, W = whole.attributes.position, J = whole.index ? whole.index.array : Uint32Array.from({ length: W.count }, (_, i) => i);
+  const had = P.count, onPlane: [number, number][] = [];
   const pos = [...(P.array as Float32Array)], nrm = [...(g.attributes.normal.array as Float32Array)], idx = [...I], at = (i: number): P3 => [P.getX(i), P.getY(i), P.getZ(i)];
   const dot = (a: P3, b: P3): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], cross = (a: P3, b: P3): P3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
   // Inside a rock, or several that overlap: a line from there comes out more often than it goes in.
@@ -161,7 +161,7 @@ export function lineHoles(g: BufferGeometry, whole: BufferGeometry, holes: reado
     for (let i = 0; i < lines.length; i++) for (let j = 0; j < i; j++) { const [p, q] = [lines[i], lines[j]], a = Math.max(p[0][0], q[0][0]), b = Math.min(p[1][0], q[1][0]); if (b - a < 1e-6) continue; const f = on(p, a) - on(q, a), h = on(p, b) - on(q, b); if (f * h < 0) stops.push(a + ((b - a) * f) / (f - h)); }
     // Strip by strip between those places, and in each from line to line.
     const all = [...new Set(stops.map((v) => +v.toFixed(5)))].filter((u) => u > -1e3 && u < 1e3).sort((a, b) => a - b);
-    const corner = (u: number, v: number): number => { const p = place(u, v); pos.push(...p); nrm.push(...n); return pos.length / 3 - 1; };
+    const corner = (u: number, v: number): number => { const p = place(u, v); pos.push(...p); nrm.push(...n); onPlane.push([u, v]); return pos.length / 3 - 1; };
     for (let i = 0; i + 1 < all.length; i++) {
       const [a, b] = [all[i], all[i + 1]], mid = (a + b) / 2, [lo, hi] = ends(mid); if (hi - lo < 1e-4 || b - a < 1e-4) continue;
       const across = lines.filter((q) => q[0][0] <= a + 2e-5 && q[1][0] >= b - 2e-5).map((q) => (u: number): number => Math.min(ends(u)[1], Math.max(ends(u)[0], on(q, u)))).sort((p, q) => p(mid) - q(mid));
@@ -173,6 +173,14 @@ export function lineHoles(g: BufferGeometry, whole: BufferGeometry, holes: reado
       }
     }
   });
+  // What else a point has it takes from the nearest one on the cut; pictures lie flat on the wall, two metres wide.
+  const near = onPlane.map((_, i) => { let best = 0, far = Infinity; for (const e of cut) for (const v of [e[0], e[1]]) { const d = (P.getX(v) - pos[(had + i) * 3]) ** 2 + (P.getY(v) - pos[(had + i) * 3 + 1]) ** 2 + (P.getZ(v) - pos[(had + i) * 3 + 2]) ** 2; if (d < far) { far = d; best = v; } } return best; });
+  for (const [n, a] of Object.entries(g.attributes)) {
+    if (n === 'position' || n === 'normal') continue;
+    const size = a.itemSize, out = new (a.array.constructor as Float32ArrayConstructor)(a.array.length + near.length * size); out.set(a.array as Float32Array);
+    near.forEach((v, i) => { for (let k = 0; k < size; k++) out[(had + i) * size + k] = n === 'uv' && k < 2 ? onPlane[i][k] / 2 : (a.array as Float32Array)[v * size + k]; });
+    g.setAttribute(n, new BufferAttribute(out, size, a.normalized));
+  }
   g.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3)); g.setAttribute('normal', new BufferAttribute(new Float32Array(nrm), 3)); g.setIndex(idx);
   return made;
 }
