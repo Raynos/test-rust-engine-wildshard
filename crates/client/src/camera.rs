@@ -90,6 +90,63 @@ const SLOWEST_SHARE: f32 = 0.01;
 /// How quickly the camera reaches a new speed, in seconds.
 const EASE: f32 = 0.08;
 
+/// The border of the world, for whoever flies: outwards the camera slows down before it and stops. Along it and back in
+/// it is as fast as anywhere, and nothing turns the view.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Edge {
+    /// The first and the last cell that have a zone, each way.
+    cells: [[i32; 2]; 2],
+}
+
+/// Metres before the border at which nobody gets on.
+const STOPS: f32 = 4.0;
+/// At most so many metres before that it begins to slow down, and later for whoever is slow: this many seconds of
+/// their flight.
+const SOFT: f32 = 296.0;
+const SOFT_S: f32 = 3.0;
+/// A world of fewer cells each way is one zone to look at from all sides, and has no border.
+const LEAST: i32 = 3;
+
+impl Edge {
+    pub fn of(cells: impl Iterator<Item = [i32; 2]>) -> Option<Edge> {
+        let mut all = [[i32::MAX; 2], [i32::MIN; 2]];
+        for c in cells {
+            for i in 0..2 {
+                all[0][i] = all[0][i].min(c[i]);
+                all[1][i] = all[1][i].max(c[i]);
+            }
+        }
+        let wide = |i: usize| i64::from(all[1][i]) - i64::from(all[0][i]) + 1;
+        let least = i64::from(LEAST);
+        (wide(0) >= least && wide(1) >= least).then_some(Edge { cells: all })
+    }
+
+    /// Metres that are left to where it ends, on the side to which `way` leads: in x, then in z.
+    fn left(&self, at: WorldPos, way: Vec3) -> [f32; 2] {
+        [(0, at.pos.x, way.x), (1, at.pos.z, way.z)].map(|(i, pos, way)| {
+            let out = if way < 0.0 { -1.0 } else { 1.0 };
+            let last = self.cells[(way >= 0.0) as usize][i];
+            let border = (last - at.cell[i]) as f32 * CELL_METRES + out * CELL_METRES * 0.5;
+            (border - pos) * out - STOPS
+        })
+    }
+
+    /// As fast as somebody may go who wants to go with `speed`.
+    fn slows(&self, _at: WorldPos, speed: Vec3) -> Vec3 {
+        speed
+    }
+
+    /// As far as somebody gets who would go `way` in one picture, however long that takes.
+    fn holds(&self, _at: WorldPos, way: Vec3) -> Vec3 {
+        way
+    }
+
+    /// Whether somebody who wants to go with `speed` is held up here so much that they wonder.
+    pub fn is_felt(&self, _at: WorldPos, _speed: Vec3) -> bool {
+        false
+    }
+}
+
 /// The most the camera may do, in metres a second. `height` is the distance to the nearest
 /// surface, in any direction.
 pub fn top_speed(height: f32) -> f32 {
@@ -155,18 +212,21 @@ impl Camera {
         self.velocity = velocity;
     }
 
+    /// In a world without a border.
     pub fn step(&mut self, input: Input, dt: f32, height: f32) {
-        self.step_by(input, dt, height, |_, way| way);
+        self.step_by(input, dt, height, None, |_, way| way);
     }
 
-    /// `goes` says how far it gets from a place on the way it wants to go.
+    /// `goes` says how far it gets from a place on the way it wants to go. Returns whether the end of the world
+    /// holds it up.
     pub fn step_by(
         &mut self,
         input: Input,
         dt: f32,
         height: f32,
+        edge: Option<Edge>,
         goes: impl FnOnce(WorldPos, Vec3) -> Vec3,
-    ) {
+    ) -> bool {
         self.look(input);
         let way = input.way();
         let push = self.rotation() * way.with_y(0.0) + Vec3::Y * way.y;
@@ -176,17 +236,21 @@ impl Camera {
         } else {
             push.clamp_length_max(1.0)
         };
-        let wanted = push * top * self.share;
+        let wishes = push * top * self.share;
+        let wanted = edge.map_or(wishes, |e| e.slows(self.at, wishes));
         let keep = (-dt / EASE).exp();
         // Coming down fast, the limit drops faster than the easing would.
         self.velocity = (wanted + (self.velocity - wanted) * keep).clamp_length_max(top);
         let way = self.velocity * dt;
         let by = goes(self.at, way);
+        let by = edge.map_or(by, |e| e.holds(self.at, by));
+        let felt = edge.is_some_and(|e| e.is_felt(self.at, wishes));
         self.at = self.at.moved(by);
         if by != way && dt > 0.0 {
             // What it ran into takes the speed that led there.
             self.velocity = (by / dt).clamp_length_max(top);
         }
+        felt
     }
 }
 
@@ -282,7 +346,7 @@ mod tests {
             keys: keys::FORWARD | keys::RIGHT,
             ..Default::default()
         };
-        c.step_by(ahead, 0.01, 100.0, |_, way| way.with_x(0.0));
+        c.step_by(ahead, 0.01, 100.0, None, |_, way| way.with_x(0.0));
         assert!(c.velocity.x == 0.0 && c.velocity.z < -60.0);
     }
 
@@ -404,5 +468,114 @@ mod tests {
             (c.rotation() * Vec3::NEG_Z).x > 0.0,
             "mouse right looks right"
         );
+    }
+
+    /// The world as it is: 81 x 81 cells.
+    fn world() -> Option<Edge> {
+        Edge::of((-40..=40).flat_map(|x| (-40..=40).map(move |z| [x, z])))
+    }
+    /// Metres from the middle of the world to its border.
+    const BORDER: f32 = 40.5 * CELL_METRES;
+    /// Holds these keys. Returns how far from the middle it came on the way, in x and in z.
+    fn out(c: &mut Camera, held: i32, seconds: f32, dt: f32, height: f32) -> [f32; 2] {
+        let mut most = [0.0_f32; 2];
+        for _ in 0..(seconds / dt) as i32 {
+            let input = Input {
+                keys: held,
+                ..Default::default()
+            };
+            c.step_by(input, dt, height, world(), |_, way| way);
+            let at = c.at.from(WorldPos::default());
+            most = [most[0].max(at.x.abs()), most[1].max(at.z.abs())];
+        }
+        most
+    }
+
+    #[test]
+    fn nobody_flies_out_of_the_world() {
+        // Straight out on each side and over the corners, slowly and at the highest speed, also where a picture
+        // takes long.
+        for eighth in 0..8 {
+            for (height, dt) in [(0.0, 1.0 / 120.0), (10_000.0, 1.0 / 120.0), (10_000.0, 0.25)] {
+                let yaw = eighth as f32 * std::f32::consts::FRAC_PI_4;
+                let near = Quat::from_rotation_y(yaw) * Vec3::NEG_Z * (39.0 * CELL_METRES);
+                let mut c = Camera::new(WorldPos::default().moved(near), yaw, 0.0);
+                let most = out(&mut c, keys::FORWARD, 200.0, dt, height);
+                let far = most[0].max(most[1]);
+                assert!(far <= BORDER - STOPS + 0.1, "{eighth} {height} {dt}: {most:?}");
+                assert!(far > BORDER - STOPS - 6.0, "{eighth} {height} {dt}: {most:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn it_slows_down_softly_before_the_border() {
+        let mut c = Camera::new(WorldPos::new([39, 0], Vec3::ZERO), 0.0, 0.0);
+        let (mut before, mut hardest, mut at_500) = (0.0, 0.0_f32, 0.0);
+        for i in 0..3600 {
+            out(&mut c, keys::RIGHT, 0.0084, 1.0 / 120.0, 0.0);
+            let (speed, left) = (c.speed(), BORDER - c.at.from(WorldPos::default()).x);
+            if left > 500.0 {
+                at_500 = speed;
+            }
+            if i > 120 {
+                hardest = hardest.max((before - speed) * 120.0);
+            }
+            before = speed;
+        }
+        assert!((at_500 - 100.0).abs() < 0.1, "nothing holds it before that: {at_500}");
+        assert!(before < 1.0, "it stands: {before}");
+        assert!(hardest < 45.0, "{hardest} metres a second, each second");
+    }
+
+    #[test]
+    fn along_the_border_and_back_in_it_is_as_fast_as_anywhere() {
+        // Right at the end of the way out, on the eastern side.
+        let place = WorldPos::new([40, 0], Vec3::X * (CELL_METRES * 0.5 - STOPS));
+        for held in [keys::FORWARD, keys::BACK, keys::LEFT, keys::UP] {
+            let (mut one, mut two) = (Camera::new(place, 0.0, 0.0), Camera::new(place, 0.0, 0.0));
+            out(&mut one, held, 2.0, 1.0 / 120.0, 0.0);
+            fly(&mut two, held, 2.0, 0.0);
+            assert_eq!(one, two, "{held}");
+        }
+        // Aslant into it, it goes on along it.
+        let mut c = Camera::new(place, 0.0, 0.0);
+        out(&mut c, keys::FORWARD | keys::RIGHT, 2.0, 1.0 / 120.0, 0.0);
+        let went = c.at.from(place);
+        assert!(went.z < -130.0 && went.x.abs() < 0.1, "{went}");
+    }
+
+    #[test]
+    fn whoever_was_put_outside_flies_back_in() {
+        let place = WorldPos::new([-50, 45], Vec3::ZERO);
+        let mut c = Camera::new(place, 0.0, 0.0);
+        out(&mut c, keys::LEFT | keys::BACK, 5.0, 1.0 / 120.0, 0.0);
+        assert!(c.at.from(place).length() < 0.1, "no further out: {:?}", c.at);
+        let [x, z] = {
+            out(&mut c, keys::RIGHT | keys::FORWARD, 120.0, 1.0 / 120.0, 0.0);
+            c.at.cell
+        };
+        assert!(x > -40 && z < 40, "{x} {z}");
+        // And who comes by the map stands a metre inside at most, and stays there.
+        let mut c = Camera::new(WorldPos::new([40, 40], Vec3::new(280.25, 50.0, 280.25)), 0.0, 0.0);
+        out(&mut c, keys::RIGHT | keys::BACK, 5.0, 1.0 / 120.0, 0.0);
+        assert_eq!((c.at.cell, c.at.pos), ([40, 40], Vec3::new(280.25, 50.0, 280.25)));
+    }
+
+    #[test]
+    fn it_is_felt_only_by_who_wants_out() {
+        let e = world().unwrap();
+        let at = WorldPos::new([40, 0], Vec3::X * 260.0);
+        assert!(e.is_felt(at, Vec3::X * 100.0));
+        assert!(!e.is_felt(at, Vec3::NEG_X * 100.0) && !e.is_felt(at, Vec3::Z * 100.0));
+        assert!(!e.is_felt(at, Vec3::ZERO));
+        assert!(!e.is_felt(WorldPos::default(), Vec3::X * 2000.0));
+    }
+
+    #[test]
+    fn a_zone_alone_has_no_border() {
+        assert_eq!(Edge::of([[0, 0]].into_iter()), None);
+        assert_eq!(Edge::of(std::iter::empty()), None);
+        assert!(Edge::of((0..9).map(|i| [i % 3, i / 3])).is_some());
     }
 }

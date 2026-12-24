@@ -69,15 +69,17 @@ impl Game {
                 kind: LAND,
                 ..Default::default()
             });
-            let word = |v: f32| ((v + 200.0) / step).round() as u16;
-            let points: Vec<[u16; 3]> = all().map(|p| p.to_array().map(word)).collect();
+            // Its points count from here, and 512 m further there are no more numbers.
+            let low = min.floor().min(Vec3::splat(-200.0)).max(max.ceil() - 511.0);
+            let word = |v: f32| (v / step).round() as u16;
+            let points: Vec<[u16; 3]> = all().map(|p| (*p - low).to_array().map(word)).collect();
             let three = |i: usize| [0, 1, 2].map(|k| (3 * i + k) as u16);
             let mut index: Vec<[u16; 3]> = (0..tris.len()).map(three).collect();
             index.resize(tris.len().next_multiple_of(8), [0; 3]);
             let kinds = vec![2; index.len()];
             raw.push(write_triangles(
                 LAND,
-                [-200.0; 3],
+                low.into(),
                 step,
                 &points,
                 &index,
@@ -530,4 +532,32 @@ fn a_ship_stays_where_one_leaves_it_until_one_is_back_at_its_helm_or_calls_anoth
     assert!(g.feet.is_on_horse() && g.feet.left_ship().is_none());
     let deck = g.feet.own_deck([0, 0]).expect("a ship");
     assert!(deck.pos.distance(g.at.pos) < 6.0 && deck.pos.distance(there.pos) > 6.0);
+}
+
+#[test]
+fn on_foot_nobody_leaves_the_world() {
+    // This zone has no other beside it, and its ground goes on beyond the border: only the border can stop them.
+    let ways = [Vec3::X, Vec3::NEG_X, Vec3::Z, Vec3::NEG_Z, Vec3::new(1.0, 0.0, 1.0)];
+    for (way, jump) in ways.into_iter().flat_map(|w| [(w, false), (w, true)]) {
+        let (from, to) = (way * 220.0 - Vec3::ONE * 70.0, way * 220.0 + Vec3::ONE * 70.0);
+        let p = |x, z| Vec3::new(x, 0.0, z);
+        let [a, b, c, d] = [p(from.x, from.z), p(from.x, to.z), p(to.x, to.z), p(to.x, from.z)];
+        let shapes = [vec![[a, b, c], [a, c, d]]];
+        let mut g = Game::new(&shapes, way * 260.0 + Vec3::Y * 1.7, |_, _| (0.02, true));
+        g.press(Way::Walking);
+        g.go(Vec3::ZERO, 1.0);
+        assert!(g.feet.stands() && !g.feet.at_end());
+        let mut far = 0.0_f32;
+        for i in 0..1800 {
+            g.frame(way, jump && i % 60 == 0);
+            far = far.max(g.at.pos.x.abs()).max(g.at.pos.z.abs());
+            assert_eq!(g.at.cell, [0, 0], "{way} {jump}");
+        }
+        assert!((280.0..281.0).contains(&far), "{way} {jump}: {far}");
+        assert!(g.feet.at_end());
+        // And back.
+        g.go(-way, 3.0);
+        let far = g.at.pos.x.abs().max(g.at.pos.z.abs());
+        assert!(!g.feet.at_end() && far < 276.0, "{way} {jump}: {far}");
+    }
 }

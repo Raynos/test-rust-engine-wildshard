@@ -193,6 +193,8 @@ pub struct Feet {
     waits: bool,
     /// Seconds since what couldn't be had was asked for again.
     since: f32,
+    /// The end of the world stopped them in the last `walk`.
+    ended: bool,
     /// Radians and metres upwards by which a lift or a ship moved them in the last `walk`.
     moved: [f32; 2],
     /// Times it was held for want of ground, and put back after a fall, on earlier walks.
@@ -555,6 +557,11 @@ impl Feet {
             Some(r) => r.rides(),
             None => self.walker.is_some_and(|w| w.stands_on().is_some()),
         }
+    }
+
+    /// On foot or on a ride, they stand at the end of the world and want to go on.
+    pub fn at_end(&self) -> bool {
+        self.ended
     }
 
     /// What is known of the zone the camera is in.
