@@ -84,7 +84,7 @@ Who: **zones** (sources and picture blocks), **cook** (cook and file form), **gr
 | 19c | Firs, solids, room at the lift | Cratefall | zones | always 9f185eb |
 | 19d | Cloud noise only where seen | Pine Hollow | zones | always 021f55e |
 | 20a | No white lines in the mill race | Mossgate | zones | branch 13493f9 |
-| 20b | No second sheet over the race | Mossgate | zones | being rewritten |
+| 20b | No second sheet over the race | Mossgate | zones | c99e78b |
 | 20c | No grass in points up the rock | Mossgate | zones | branch 13493f9 |
 | 20e | The river's ripples in bends | Brasscap | zones | branch e51b51e |
 | 20f | The river's ripples at joints | Pine Hollow | zones | c5cddfa |
@@ -127,7 +127,7 @@ and not measured.
 | 19c | Build, cook, walk and ride | no | ? |
 | 19d | Pair of the sky, no pixel off | no | 0 |
 | 20a | Same pattern after 1 hour; pair | numbers yes | 0 |
-| 20b | No gap from pond to race; pair | no | 0 |
+| 20b | No gap from pond to race; pair | numbers yes, pair no | 0 |
 | 20c | Green on steep rock; pairs of 3 walls | numbers yes | 0 |
 | 20e | Same pattern after 1 hour; pair | numbers yes | 0 |
 | 20f | The same; costs less at the pond | card yes, pack no | 0 |
@@ -500,8 +500,13 @@ above it, on about 76 m2, x 117 to 126, z 51 to 62.5, and then ends in the air.
 
 - **First cure, 13493f9, not good enough:** built in the cloud, the pond still lay up to
   34 cm over the race on 19 m2, and 1.6 m2 at the shore had lost its water.
-- **Second cure:** the pond ends at the race's drawn edge and runs down to it over the
-  last 1.2 m. Being built.
+- **Second cure, c99e78b:** the pond ends at the race's drawn edge and runs down to it
+  over the last 1.2 m. Built here and laid on a 5 cm grid, only what lies above the land:
+  over the race by more than 2 cm on 73.2 m2 before, 1.0 m2 now, there at most 15 cm in
+  strips up to 25 cm wide where the pond runs over the edge. 2.0 m2 of the bank between
+  both waters, along 27 m, was under the old sheet and is bare now. No open edges in the
+  sheet. Of the pack's 2,316 shapes only the water and the land's ring differ. One pond in
+  one zone. A picture pair has to show that the bank and the strips look right.
 
 **20c, green points on the rock by the road.** The ground's shader chooses rock or turf by
 the normals at the corners. A corner at the foot of a wall has the flat land in its
