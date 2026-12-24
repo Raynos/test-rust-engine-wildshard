@@ -629,6 +629,7 @@ impl Walks {
                     shows: shot.shows * self.horse.shows,
                     board: 0.0,
                     part: Part::ALL,
+                    other: false,
                 };
                 (p, stand)
             });
