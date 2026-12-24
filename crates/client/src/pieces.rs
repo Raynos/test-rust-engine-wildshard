@@ -38,7 +38,7 @@ pub enum Ask {
     Solid(u32),
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Pieces {
     pub list: Vec<Piece>,
     /// How many of them are segments of pages, and of pages or tiles.
