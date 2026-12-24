@@ -1,7 +1,7 @@
 //! What a screen needs of the pools, for every kind of zone in a real world, without a graphics card:
 //!
 //! `phone <folder with world.wsworld, world.kinds and the .tables> [--pages N] [--tiles N] [--rows R]
-//! [--aspect A] [--turn SECONDS] [--mb-s N] [--quick]`
+//! [--aspect A] [--turn SECONDS] [--mb-s N] [--behind HALVINGS] [--quick]`
 //!
 //! For each kind it takes the place nearest to the middle and the one among the heaviest neighbours, stands
 //! at the start of the zone, at a corner of four and high above, looks round, and then turns by half a circle.
@@ -171,8 +171,12 @@ mod native {
             sizes: &PoolSizes,
             [rows, aspect]: [f32; 2],
             mb_s: f64,
+            behind: Option<f32>,
         ) -> Result<Try<'w>, String> {
-            let config = steering::config(sizes, world.shapes(), 1.0, (0.8, true));
+            let mut config = steering::config(sizes, world.shapes(), 1.0, (0.8, true));
+            if let Some(b) = behind {
+                config.behind = [b; 2];
+            }
             let mut brain = Brain::new(config, world)?;
             brain.set_picture(rows, aspect);
             Ok(Try {
@@ -340,6 +344,8 @@ mod native {
         let rows = num("--rows", 960.0)? as f32;
         let aspect = num("--aspect", 402.0 / 874.0)? as f32;
         let (turn, mb_s) = (num("--turn", 0.5)?, num("--mb-s", 60.0)?);
+        let behind = text("--behind").map(|_| num("--behind", 0.0)).transpose()?;
+        let behind = behind.map(|b| b as f32);
         let quick = args.iter().any(|a| a == "--quick");
         let world = World::read(Path::new(folder))?;
         println!(
@@ -349,10 +355,10 @@ mod native {
             sizes.tiles
         );
         println!(
-            "| Zone and cell | place | pages | spare | tiles | detail | models | margin | behind | view | turn: px | groups | after s | in view | around | near pages | nobody's | sharp |"
+            "| Zone and cell | place | pages | spare | tiles | detail | models | margin | behind | view | turn: px | groups | after s | in view | around | near pages | nobody's | sharp | land, models, copies: in view / around, each pages:only behind finer:drawn |"
         );
         println!(
-            "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|"
+            "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|"
         );
         let mut worst = vec![Worst::default(); world.names.len()];
         for (kind, sum) in worst.iter_mut().enumerate() {
@@ -370,7 +376,7 @@ mod native {
                 }
                 for (name, m, pitch) in places {
                     let at = WorldPos { cell, m };
-                    let mut t = Try::new(&world, &sizes, [rows, aspect], mb_s)?;
+                    let mut t = Try::new(&world, &sizes, [rows, aspect], mb_s, behind)?;
                     let (mut needed, mut spare, mut tiles) = (0, 0, 0);
                     let mut settled = true;
                     let (mut px, mut groups, mut after) = (0.0f32, 0, 0.0f64);
@@ -402,8 +408,13 @@ mod native {
                     // What the pool holds: shapes in the view, the rest of the circle, and near pages.
                     let ([won, seen, around, near, idle], _) = check::held_for(&t.brain);
                     let view = won + seen;
+                    let sort = |s: &[[f32; 3]; 2]| {
+                        let part = |p: &[f32; 3]| format!("{:.0}:{:.0}:{:.0}", p[0], p[1], p[2]);
+                        format!("{} / {}", part(&s[0]), part(&s[1]))
+                    };
+                    let uses = check::uses(&t.brain).each_ref().map(sort).join(", ");
                     println!(
-                        "| {} {cell:?} | {name}{} | {needed} | {spare} | {tiles} | {detail:.2} | {:.2} | {:.2} | {behind:.2} | {:.2} | {px:.1} | {groups} | {after:.2} | {view} | {around} | {near} | {idle} | {:.2} |",
+                        "| {} {cell:?} | {name}{} | {needed} | {spare} | {tiles} | {detail:.2} | {:.2} | {:.2} | {behind:.2} | {:.2} | {px:.1} | {groups} | {after:.2} | {view} | {around} | {near} | {idle} | {:.2} | {uses} |",
                         world.names[kind],
                         if settled { "" } else { ", never at rest" },
                         s.models,

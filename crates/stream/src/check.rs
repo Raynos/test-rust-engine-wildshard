@@ -554,6 +554,31 @@ pub fn held_for(b: &Brain) -> ([u32; 5], [u32; 6]) {
     (pages, tiles)
 }
 
+/// Pages of shapes that something needs, and what is drawn of them. By sort, land, parts of models and batches of
+/// copies, and then those in the view and the rest of the circle: all pages, those of groups that are wholly
+/// replaced by finer ones and only stand behind them, and the share of all triangles that is drawn, in pages.
+pub fn uses(b: &Brain) -> [[[f32; 3]; 2]; 3] {
+    let mut of: HashMap<u32, (usize, bool, f32)> = HashMap::new();
+    for n in b.nodes.iter().filter(|n| n.is(USED) && !n.is(FIXED)) {
+        let sort = if n.tier & crate::meta::COPIES != 0 { 2 } else { usize::from(n.tier & crate::meta::MODEL != 0) };
+        let drawn = if n.is(ON) { (n.net / f32::from(n.tris.max(1))).clamp(0.0, 1.0) } else { 0.0 };
+        let (_, seen, most) = of.entry(n.asset).or_insert((sort, false, 0.0));
+        (*seen, *most) = (*seen || !n.is(crate::brain::UNSEEN), most.max(drawn));
+    }
+    let mut out = [[[0.0; 3]; 2]; 3];
+    for (asset, (sort, seen, drawn)) in of {
+        let a = &b.pages.assets[asset as usize];
+        if a.state != State::Live {
+            continue;
+        }
+        let (pages, row) = (f32::from(a.n), &mut out[sort][usize::from(!seen)]);
+        row[0] += pages;
+        row[1] += if drawn < 0.02 { pages } else { 0.0 };
+        row[2] += pages * drawn;
+    }
+    out
+}
+
 /// What is on: zone, group, pages, and the finer groups that stand in for a part of it.
 pub fn standing(b: &Brain) -> Vec<([u32; 3], Vec<u32>)> {
     let on = (0..b.nodes.len()).filter(|&i| b.nodes[i].is(USED) && b.nodes[i].is(ON) && !b.nodes[i].is(FIXED));
