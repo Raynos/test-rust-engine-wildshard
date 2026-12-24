@@ -3,7 +3,7 @@
 //! writes them to disk, and tells the worker that has the zone where they lie. What can't go to
 //! disk goes to that worker as it is.
 
-use std::cell::{Cell, Ref, RefCell};
+use std::cell::{Cell, OnceCell, Ref, RefCell};
 use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;
 use std::rc::Rc;
@@ -683,9 +683,11 @@ impl Fetcher {
         let mut keeper = self.keeper.borrow_mut();
         // Before the first zones are known, nobody can say what is worth keeping.
         while self.begun.get() {
+            // A front has many parts, and what it is worth goes by all pieces of its zone.
+            let fronts: Vec<OnceCell<f32>> = vec![OnceCell::new(); self.places.len()];
             let worth = |id: (u32, u32)| match id.1 < FRONT {
                 true => line.worth(id.0 as usize, id.1 as usize, now),
-                false => line.worth_open(id.0 as usize, now),
+                false => *fronts[id.0 as usize].get_or_init(|| line.worth_open(id.0 as usize, now)),
             };
             let Some(leaving) = keeper.make_room(worth) else {
                 break;
