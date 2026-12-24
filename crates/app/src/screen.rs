@@ -195,7 +195,8 @@ impl Screen {
     pub fn new(window: &Window) -> Result<Screen, String> {
         let view = view(window)?;
         // SAFETY: a plain `init`, and messages of NSView with the signatures of its header.
-        let layer: Retained<Layer> = unsafe { msg_send![Layer::alloc().set_ivars(()), init] };
+        let layer: Retained<Layer> =
+            unsafe { msg_send![super(Layer::alloc().set_ivars(())), init] };
         let below: Option<Retained<CALayer>> = unsafe {
             let _: () = msg_send![&*view, setWantsLayer: true];
             msg_send![&*view, layer]

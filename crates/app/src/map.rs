@@ -427,7 +427,7 @@ impl Big {
         }
         self.view = Some(v);
         let mut wish = None;
-        let ground = ui.interact(screen, Id::new("map"), Sense::click_and_drag());
+        let ground = ui.interact(screen, Id::unique("map"), Sense::click_and_drag());
         let under = ground.hover_pos().filter(|_| ground.hovered());
         if ground.dragged() {
             let by = ground.drag_delta();
@@ -537,7 +537,7 @@ impl Big {
 
         let hovers = under.filter(|_| !ground.dragged());
         let hovers = hovers.and_then(|at| Self::place_at(v, at, screen, lands));
-        let is_enter = is(Key::Enter);
+        let is_enter = ui.input(|i| i.key_pressed(Key::Enter));
         if self.card(ui, screen, lands, me, hovers) || (is_enter && self.chosen.is_some()) {
             wish = self.chosen.clone().map(Wish::Go);
         } else if is_enter {
@@ -582,7 +582,7 @@ impl Big {
         let low = pos2(screen.left() + 36.0, screen.bottom() - 36.0);
         let r = Rect::from_min_max(pos2(low.x, low.y - high), pos2(low.x + 350.0, low.y));
         // The map under it doesn't get this click.
-        ui.interact(r, Id::new("map card"), Sense::click_and_drag());
+        ui.interact(r, Id::unique("map card"), Sense::click_and_drag());
         let p = ui.painter().clone();
         look::panel(&p, r, 0.88);
         let (x, top) = (r.left() + 20.0, r.top() + 13.0);
@@ -614,7 +614,7 @@ fn way_to(from: [f64; 2], to: [f64; 2]) -> String {
 
 /// A square button of dark glass. True when it was pressed.
 fn key(ui: &mut Ui, r: Rect, sign: &str, t: Type, says: &str) -> bool {
-    let b = ui.interact(r, Id::new(says), Sense::click());
+    let b = ui.interact(r, Id::unique(says), Sense::click());
     let b = b.on_hover_cursor(CursorIcon::PointingHand);
     let p = ui.painter();
     let ground = if b.hovered() {
@@ -635,7 +635,7 @@ fn key(ui: &mut Ui, r: Rect, sign: &str, t: Type, says: &str) -> bool {
 }
 /// The button that one can't miss.
 pub fn bright(ui: &mut Ui, r: Rect, says: &str, t: Type) -> bool {
-    let b = ui.interact(r, Id::new(says), Sense::click());
+    let b = ui.interact(r, Id::unique(says), Sense::click());
     let b = b.on_hover_cursor(CursorIcon::PointingHand);
     let p = ui.painter();
     look::shade_down(p, r, look::BRIGHT);
@@ -751,10 +751,14 @@ fn paint(
             }
             net(wide + more, colour);
             let round = (ROUND as f32 * k).max(wide * 0.8) + more / 2.0;
-            crossings().for_each(|c| drop(p.circle_filled(c, round, colour)));
+            for c in crossings() {
+                p.circle_filled(c, round, colour);
+            }
         }
         if ROUND as f32 * k >= 5.0 {
-            crossings().for_each(|c| drop(p.circle_filled(c, ISLAND as f32 * k, GREEN)));
+            for c in crossings() {
+                p.circle_filled(c, ISLAND as f32 * k, GREEN);
+            }
         }
         let size = (cell / 9.0).clamp(12.0, 22.0) as f32;
         let dark = glass(4, 10, 16, 0.5);

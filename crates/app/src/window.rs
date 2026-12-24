@@ -131,8 +131,8 @@ impl App {
             .collect();
         if let Some(f) = self.saved.window.filter(|f| f.can_be_seen(&screens)) {
             how = how
-                .with_position(LogicalPosition::from(f.at))
-                .with_inner_size(LogicalSize::from(f.size));
+                .with_position(LogicalPosition::<f64>::from(f.at))
+                .with_inner_size(LogicalSize::<f64>::from(f.size));
         }
         if self.saved.is_full && is_seen {
             how = how.with_fullscreen(Some(Fullscreen::Borderless(None)));

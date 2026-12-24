@@ -284,14 +284,9 @@ impl Brush {
             let Some(size) = BufferSize::new(bytes.len() as u64) else {
                 continue;
             };
-            match self
-                .belt
+            self.belt
                 .write_buffer(&mut encoder, to, 0, size)
-                .get_mapped_range_mut()
-            {
-                Ok(mut room) => room.copy_from_slice(bytes),
-                Err(e) => return eprintln!("error: a menu wasn't written: {e}"),
-            }
+                .copy_from_slice(bytes);
         }
         self.belt.finish_and_recall_on_submit(&encoder);
         queue.submit([encoder.finish()]);
@@ -368,7 +363,7 @@ impl Glass {
         let (device, queue) = made.map_err(|e| e.to_string())?;
         let can = surface.get_capabilities(&adapter);
         // Not one that turns the colours into sRGB: they are already.
-        let format = can.formats.iter().find(|f| !f.is_srgb());
+        let format = can.formats.iter().find(|f| !f.has_srgb_suffix());
         let format = *format.ok_or("the window has no plain colours")?;
         let alpha = CompositeAlphaMode::PreMultiplied;
         let clear = can.alpha_modes.contains(&alpha);

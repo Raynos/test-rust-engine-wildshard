@@ -206,7 +206,7 @@ pub struct Picture {
 impl Picture {
     /// The one to draw with so many pixels across.
     pub fn at(&self, pixels: f32) -> TextureId {
-        let fits = |h: &&TextureHandle| h.size()[0] as f32 >= pixels * 0.9;
+        let fits = |h: &&TextureHandle| h.resolution()[0] as f32 >= pixels * 0.9;
         let best = self.halves.iter().rev().find(fits);
         best.unwrap_or(&self.halves[0]).id()
     }
@@ -328,7 +328,7 @@ pub fn drawing(ctx: &Context, mut out: FullOutput, size: [u32; 2]) -> Drawing {
             images.push(Image {
                 id: number(id),
                 at: d.pos.map(|p| p.map(|v| v as u32)),
-                size: image.size().map(|v| v as u32),
+                size: image.resolution().map(|v| v as u32),
                 pixels: image.pixels().iter().flat_map(|c| c.to_array()).collect(),
             });
         }
