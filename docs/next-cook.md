@@ -716,8 +716,8 @@ diamonds near the camera.
 
 - **Why:** the room draws soft round dots that face the eye. Ours were solid beads with
   eight sides.
-- **Cure:** squares that the shader turns to the eye, with the room's soft dot on them. Two
-  triangles each instead of eight. The room's code says 0.22 and 0.3 m, but three.js
+- **Cure:** squares that the shader turns to the eye, with the room's soft dot on them.
+  Two triangles each instead of eight. The room's code says 0.22 and 0.3 m, but three.js
   leaves the camera's angle out when it sizes a point, so there they look 0.127 and
   0.173 m wide. Ours are that wide.
 - **Held against the room's dot,** drawn on the processor with the room's own three.js and
@@ -729,7 +729,7 @@ diamonds near the camera.
   0.001% now.
 - **The card's time,** old and new in turns, two rounds, 1280 x 720: 1.2 to 1.3 ms for
   both, so no difference to be seen. No view had many large dots over each other.
-- **Names** are drawn after the lights, so a light can't cover them. That is from the code.
+- **Names** are drawn after the lights, so a light can't cover them (from the code).
 
 ## The ten packs
 
