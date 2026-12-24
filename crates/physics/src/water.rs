@@ -104,6 +104,15 @@ impl Water {
         };
         here.filter_map(at).reduce(f32::min)
     }
+
+    /// The height of the water at a place, over it or under it: of several the nearest.
+    pub fn level(&self, p: Vec3) -> Option<f32> {
+        let [x, z] = [p.x, p.z].map(|v| (v / self.cell).round() as i32);
+        let first = self.rows.partition_point(|r| r.z < z);
+        let here = self.rows[first..].iter().take_while(|r| r.z == z);
+        let high = here.filter_map(|r| r.high.get(usize::try_from(x - r.x).ok()?).copied());
+        high.min_by(|a, b| (a - p.y).abs().total_cmp(&(b - p.y).abs()))
+    }
 }
 
 /// The water of all zones that are open.
@@ -119,12 +128,20 @@ impl Waters {
     }
     /// The height of the water over a place, if it is in water.
     pub fn over(&self, near: &[Near], at: Vec3) -> Option<f32> {
+        let (near, water) = self.of(near, at)?;
+        Some(water.over(at - near.at)? + near.at.y)
+    }
+    /// The height of the water at a place, over it or under it.
+    pub fn level(&self, near: &[Near], at: Vec3) -> Option<f32> {
+        let (near, water) = self.of(near, at)?;
+        Some(water.level(at - near.at)? + near.at.y)
+    }
+    fn of<'a>(&self, near: &'a [Near], at: Vec3) -> Option<(&'a Near, &Water)> {
         let half = format::GROUND_CELL * 0.5;
         let near = near.iter().find(|n| {
             let by = (at - n.at).abs();
             by.x <= half && by.z <= half
         })?;
-        let water = &self.zones.iter().find(|z| z.0 == near.zone)?.1;
-        Some(water.over(at - near.at)? + near.at.y)
+        Some((near, &self.zones.iter().find(|z| z.0 == near.zone)?.1))
     }
 }

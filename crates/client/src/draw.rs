@@ -552,7 +552,9 @@ impl App {
             self.horses = !(self.walking && self.horses);
             if self.horses {
                 let world = self.world.as_ref();
-                self.steed = Steed::of(world.and_then(|w| w.hero_of(self.camera.at.cell)));
+                let who = world.and_then(|w| w.hero_of(self.camera.at.cell));
+                let ahead = self.camera.yaw + std::f32::consts::PI;
+                self.steed = Steed::of(who, |s| self.feet.can_have(s.mount, ahead));
             }
             (self.walking, self.boards) = (true, false);
         }
@@ -566,6 +568,7 @@ impl App {
         let boards = self.boards && self.walking;
         let waits = boards && self.hero.have(self.choice()) == LOADS;
         self.put(Now::BoardWaits, waits as u8 as f64);
+        self.horses &= !self.feet.strands();
         // The horse, too, and he is fetched at the first H. Until then one goes on as one was.
         let horses = self.horses && self.walking;
         let horse = self.hero.have_horse(self.steed);
@@ -1738,7 +1741,7 @@ async fn run(
         presses: PRESSES.map(|k| shared.load(k)),
         boards: false,
         horses: false,
-        steed: Steed::of(None),
+        steed: Steed::of(None, |_| true),
         swings: 0.0,
         feet: Feet::default(),
         winds: crate::winds::Coming::winds(),

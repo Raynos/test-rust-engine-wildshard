@@ -427,6 +427,12 @@ than two, go into water up to the belly and no further, and stop at walls. The f
 `data/camel.wshero` (1.3 MB) and `data/boar.wshero` (0.5 MB), are fetched at the first H that needs them. Without
 one the page says so, and one stays on foot. Any hero sits on them: `crates/hero/src/sit.rs`.
 
+In Driftwood, H within 40 m of deep water, or in it, brings the Sandpiper (`data/boat.wshero`, 0.6 MB) and seats one at
+her helm; further inland it brings the horse. She only goes on the still water of `driftwood.water`, and is drawn on the
+waves. She does 13 m/s, 16 with Shift, about half of that against the wind, turns slowly and slides. The beach, rocks
+and jetties stop her. H again gets off: onto dry ground within 6 m, or else into the water beside her. Her numbers are
+in `crates/physics/src/boat.rs`.
+
 All four need the zone's solid shapes, which come after the picture. A zone cooked before
 2026-12-22 has none: the page says so, nothing in it stops the camera, and F stays in flight.
 Scripts' poses and flights, and P, always switch noclip on.
