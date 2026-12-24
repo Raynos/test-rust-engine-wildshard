@@ -55,7 +55,10 @@ const FINE = 0.8;
 /** A white spot for what has paint and no pattern: left, top, width and height in pixels. */
 const WHITE = [980, 4, 40, 12] as const;
 /** How much of a map's own shade is painted in: the engine has no shade of that size. The game holds his eyes back too. */
-const SHADE: Record<Kind, number> = { cloth: 0.8, skin: 0.8, hair: 0, eye: 0.55 }, RELIEF: Record<Kind, number> = { cloth: 0.6, skin: 0.35, hair: 0.3, eye: 0 };
+const SHADE: Record<Kind, number> = { cloth: 0.8, skin: 0.75, hair: 0, eye: 0.55 }, RELIEF: Record<Kind, number> = { cloth: 0.6, skin: 0.35, hair: 0.3, eye: 0 };
+
+/** In the shade skin stays red, by its blood: so much of the shade red, green and blue get. */
+const BLOOD = [0.62, 0.95, 1] as const;
 
 const TRIANGLES = [28_000, 8_000], BOARD_TRIANGLES = [6_000, 1_500];
 /** For a crowd, from some 15 m and from some 60 m on, as `hero-far.ts` makes them, and how many paints each gets. */
@@ -252,8 +255,10 @@ function paste(picture: Pixels, kind: Kind, maps: string, [left, top, w, h]: rea
     const from = ((y0 + y) * size + x0 + x) * 4, out = ((to[1] + y) * picture.width + to[0] + x) * 4;
     // Across the slope of the relief less light falls. The eye sees roots of light, and so are the pixels.
     const nx = normal.data[from]! / 127.5 - 1, ny = normal.data[from + 1]! / 127.5 - 1, flat = Math.sqrt(Math.max(0, 1 - nx * nx - ny * ny));
-    const tone = ((1 - SHADE[kind] * (1 - orm.data[from]! / 255)) * (1 - RELIEF[kind] * (1 - flat))) ** (1 / 2.2);
-    for (let k = 0; k < 3; k++) picture.data[out + k] = Math.round(base.data[from + k]! * tone);
+    for (let k = 0; k < 3; k++) {
+      const tone = (1 - SHADE[kind] * (kind === 'skin' ? BLOOD[k]! : 1) * (1 - orm.data[from]! / 255)) * (1 - RELIEF[kind] * (1 - flat));
+      picture.data[out + k] = Math.round(base.data[from + k]! * tone ** (1 / 2.2));
+    }
     picture.data[out + 3] = kind === 'hair' ? base.data[from + 3]! : 255;
   }
   // What is clear has the colour of the hair beside it, for whoever mixes pixels or looks from afar.
