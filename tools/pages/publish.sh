@@ -1,7 +1,7 @@
 #!/bin/bash
 # Puts a built page and a world online with GitHub Pages. Only files that changed are uploaded.
 #
-#   tools/pages/publish.sh [built page] [shard files] [world] [--try] [--people]     (default: dist out all)
+#   tools/pages/publish.sh [built page] [shard files] [world] [--try] [--people] [--no-card]     (default: dist out all)
 #
 # A page that was built for a server where people see each other (docs/people.md) only goes up with --people.
 #
@@ -19,14 +19,16 @@
 # times, and knows the known faults. `loads.ts` counts how often the page loads itself. A page that has passed
 # these two isn't put through them again; delete out/browsers/passed.txt to have them run. `back.ts` comes back
 # to it: after the browser's cache has run out, and from the page that is online now. `waterfall.ts` sees that
-# the start doesn't get worse. `tools/whole` compares each zone's file with its source: rooms, movers, places, walks.
+# the start doesn't get worse. `early.ts` opens the finished page with the real engine, in Chrome and in Safari's
+# engine, and presses "Fly early": it is the only one here that needs the graphics card, waits for its turn there, and
+# is left out with --no-card. `tools/whole` compares each zone's file with its source: rooms, movers, places, walks.
 # All of it in braces: bash reads a script while it runs, and somebody may change this one meanwhile.
 {
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 root=$PWD
-try= people= rest=()
-for word in "$@"; do if [ "$word" = --try ]; then try=1; elif [ "$word" = --people ]; then people=1; else rest+=("$word"); fi; done
+try= people= card=1 rest=()
+for word in "$@"; do if [ "$word" = --try ]; then try=1; elif [ "$word" = --people ]; then people=1; elif [ "$word" = --no-card ]; then card=; else rest+=("$word"); fi; done
 set -- ${rest[@]+"${rest[@]}"}
 full() { case "$1" in /*) echo "$1" ;; *) echo "$root/$1" ;; esac; }
 dist=$(full "${1:-dist}") data=$(full "${2:-out}") world=${3:-all}
@@ -140,6 +142,14 @@ grep "NOT JUDGED" "$work/start.txt" || true
 if [ -z "$good" ]; then
   cat "$work/start.txt"
   echo "Not uploaded: the start got worse in three runs. The last waterfall stands above."
+  exit 1
+fi
+# A first visit as a person has it: the button has to come, and the world has to go on after it.
+if [ -z "$card" ]; then
+  echo "NOT LOOKED AT: whether \"Fly early\" comes and works with the real engine (--no-card)."
+elif ! node "$work/commit/tools/pages/early.ts" "$work/site" "$work/data" --turn "$root/out/flight/running"; then
+  mkdir -p out/early && cp -R "$work/commit/out/early/." out/early/ || true
+  echo "Not uploaded: a first visit goes wrong. The page's own words stand above, the pictures are in out/early."
   exit 1
 fi
 if [ -n "$try" ]; then echo "Only tried: nothing is uploaded."; exit 0; fi
