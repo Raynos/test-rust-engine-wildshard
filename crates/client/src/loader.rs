@@ -986,7 +986,10 @@ async fn open_front(
             hash: *hash,
             kept: kept.clone(),
         };
-        loader.bare_ones.borrow_mut().push_back(bare);
+        // It may have been open before, and closed.
+        let mut ones = loader.bare_ones.borrow_mut();
+        ones.retain(|b| b.kind != kind);
+        ones.push_back(bare);
     }
     let opened = Zone::from_start(start, Box::new(kept.clone()), links);
     let (zone, facts, codes) = opened.map_err(|e| format!("{url}: {e}"))?;
@@ -1480,7 +1483,12 @@ impl Loader {
         // It may have been closed meanwhile, and be open again with all it has.
         let mut zones = self.zones.borrow_mut();
         if let Some(held) = zones.get_mut(&kind).filter(|h| h.zone.lacks_plants()) {
+            let more = zone.front_bytes().saturating_sub(held.zone.front_bytes());
             held.zone = zone;
+            held.bytes += more;
+            let mut closing = self.closing.borrow_mut();
+            closing.grown(kind as u32, more);
+            self.jobs.has_open(closing.bytes());
         }
         drop(zones);
         let facts = to_message(|out| facts.pack(out));
@@ -1502,7 +1510,12 @@ impl Loader {
         let Some(me) = self.me.upgrade() else { return };
         spawn_local(async move {
             let _ = JsFuture::from(sleep(DRESS_AGAIN_MS)).await;
-            me.bare_ones.borrow_mut().push_back(bare);
+            // Opened anew meanwhile, it stands there already.
+            let mut ones = me.bare_ones.borrow_mut();
+            if ones.iter().all(|b| b.kind != bare.kind) {
+                ones.push_back(bare);
+            }
+            drop(ones);
             if me.opening.get().is_none() && me.to_open.borrow().is_empty() {
                 me.open_all();
             }
