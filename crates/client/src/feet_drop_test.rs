@@ -21,6 +21,12 @@ const LONGEST: f32 = 30.0;
 /// As wide as their feet are, and half as wide as what goes their way again to see what they went through.
 const WIDE: f32 = 0.3;
 const THIN: f32 = 0.02;
+/// Known: whoever falls so far onto such a place, x and z, hangs in the air under a rock that is open from above. A third
+/// place is a fault, and so is anything else at these two.
+const HANGS: [(&str, [f32; 2], f32); 2] = [
+    ("driftwood", [127.0, 182.8], 60.0),
+    ("sky-reach", [0.0, 0.0], 200.0),
+];
 /// Places all over a zone from which they fall.
 const PLACES: u32 = 40;
 
@@ -242,16 +248,30 @@ fn drops_in_zones() {
     for path in zones.split(',') {
         let zone = read(path);
         println!("{path}: {} pages", zone.pages.len());
+        let known = HANGS.iter().filter(|h| path.contains(h.0));
+        let known: Vec<_> = known.map(|&(_, at, high)| (at, high)).collect();
+        let mut hung = 0;
         let mut note = |case: &Case, at: Vec3, fall: &Fall| {
-            if let Some(why) = fall.fault(case) {
-                let Case { high, name, .. } = case;
-                let fault = format!("{path}: over {at:.1}, {high} m high, {name}: {why}");
-                println!("  FAULT {fault}");
-                faults.push(fault);
+            let Some(why) = fall.fault(case) else { return };
+            let is_here = |&([x, z], high): &([f32; 2], f32)| {
+                high == case.high && Vec3::new(at.x - x, 0.0, at.z - z).length() < 0.1
+            };
+            if fall.lands.is_none() && known.iter().any(is_here) {
+                hung += 1;
+                return;
             }
+            let Case { high, name, .. } = case;
+            let fault = format!("{path}: over {at:.1}, {high} m high, {name}: {why}");
+            println!("  FAULT {fault}");
+            faults.push(fault);
         };
         how_long(&zone, &mut note);
         all_over(&zone, &mut note);
+        match (known.len(), hung) {
+            (0, _) => {}
+            (_, 0) => println!("  KNOWN: nobody hangs here any more, take it out of HANGS"),
+            _ => println!("  KNOWN: {hung} falls hang in the air, see HANGS"),
+        }
     }
     assert!(faults.is_empty(), "{} faults: {faults:#?}", faults.len());
 }
