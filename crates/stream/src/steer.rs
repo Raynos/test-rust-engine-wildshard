@@ -53,7 +53,7 @@ const REST_TO: [f32; 2] = [0.975, 0.965];
 /// so many halvings, twice as many each time it worked, and half as many as failed. This little is not worth a try.
 const PROBE: f32 = 1.0 / 16.0;
 const PROBE_LEAST: f32 = 1.0 / 32.0;
-/// The most in one go, so that what has loaded shows soon.
+/// The most that is tried in one go beyond what the forecast says.
 const REST_RAISE: f32 = 0.5;
 /// For trials: rest as it was before.
 pub static OLD_REST: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -1143,7 +1143,7 @@ impl Brain {
         if at(&drawn, halvings) > over_lists && halvings < last || at(&entries, halvings) > over_lists || share > over {
             new = fits(to).max(halvings);
             if stands && aims < halvings {
-                new = self.climb(at_rest);
+                new = self.reach_out(at_rest);
             } else if new > halvings && self.now - self.sizes.raised_at < TAKEN_BACK {
                 self.sizes.patience = (self.sizes.patience * 2.0).clamp(2.0, 30.0);
                 self.sizes.raise = (self.sizes.raised_by * 0.5).max(RAISE_LEAST);
@@ -1151,7 +1151,7 @@ impl Brain {
                 (self.sizes.raised_at, self.sizes.taken_at) = (f64::MIN, self.cam);
             }
         } else if stands && halvings > 0.0 {
-            new = self.climb(at_rest);
+            new = self.reach_out(at_rest);
         } else if aims < halvings && fits(RAISE_TO) < halvings {
             new = fits(RAISE_TO).clamp(aims, halvings);
         } else if halvings > 0.0 && may_rise(ROOMY) < halvings && z.begun.min(z.begun_here) >= z.changed_at + z.patience.max(0.05) {
@@ -1210,7 +1210,7 @@ impl Brain {
     /// The goal for somebody who stands still: the finest that the pools really hold, whichever way led here. What
     /// is tried loads first and shows only when all of it has found room, so nobody sees a try that fails. `lists`:
     /// where the card's lists end, which can't be tried. `pools`: where the pools should.
-    fn climb(&mut self, [lists, pools]: [f32; 2]) -> f32 {
+    fn reach_out(&mut self, [lists, pools]: [f32; 2]) -> f32 {
         let (down, aims) = (self.down, self.aims);
         let full = self.fullest(6) > POOL_BRIM[0];
         if aims < down {
@@ -1224,11 +1224,16 @@ impl Brain {
             return aims;
         }
         let z = &self.sizes;
-        if full || self.loads > down || !self.still() || z.begun.min(z.begun_here) < z.changed_at + 0.05 {
+        if full || z.begun.min(z.begun_here) < z.changed_at + 0.05 {
             return aims;
         }
+        // What the forecast allows is asked for at once and in one go, while the last of the way here still loads: nobody
+        // should wait for the same thing twice.
         let guess = down - pools;
-        let step = if guess >= PROBE_LEAST { guess.min(REST_RAISE) } else { z.raise.min(REST_RAISE) };
+        if guess < PROBE_LEAST && (self.loads > down || !self.still()) {
+            return aims;
+        }
+        let step = if guess >= PROBE_LEAST { guess } else { z.raise.min(REST_RAISE) };
         let step = if z.barred > 0.0 { step.min((down - z.barred) * 0.5) } else { step };
         let new = (down - step).max(lists).max(0.0);
         if down - new < PROBE_LEAST && new > 0.0 {
@@ -1377,7 +1382,12 @@ impl Brain {
 
     /// Is there next to nothing left to load or to ease in?
     fn still(&self) -> bool {
-        self.queued.len() + self.held.len() + self.want_due.len() + self.easing.len() < 32
+        self.loaded() && self.easing.len() < 32
+    }
+
+    /// The same without what only eases in: a slide itself starts that all the time, and must not wait for it.
+    fn loaded(&self) -> bool {
+        self.queued.len() + self.held.len() + self.want_due.len() < 32
     }
 
     /// Lets detail follow the size of the canvas. All distances go by the same share, so what is
@@ -1471,7 +1481,7 @@ impl Brain {
             ((MUCH_ROOM[1] - full) / (MUCH_ROOM[1] - MUCH_ROOM[0])).clamp(0.0, 1.0)
         } else {
             // Nothing of it is seen before all of it is there, for it may yet be too much.
-            f32::from(pools <= POOL_BRIM[0] && self.still())
+            f32::from(pools <= POOL_BRIM[0] && self.loaded())
         };
         let back = if coarser { 0.0 } else { room * self.cfg.back_px_per_s };
         if self.moved == 0.0 && !self.sizes.turned && !urgent && back == 0.0 {

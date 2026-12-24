@@ -172,6 +172,8 @@ mod native {
         /// `Config::even_most`.
         even: Option<f32>,
         even_flying: bool,
+        /// `Config::back_px_per_s`.
+        back: f32,
     }
 
     pub struct Try<'w> {
@@ -191,7 +193,7 @@ mod native {
             mb_s: f64,
             tries: Tries,
         ) -> Result<Try<'w>, String> {
-            let mut config = steering::config(sizes, world.shapes(), 1.0, (0.8, true));
+            let mut config = steering::config(sizes, world.shapes(), 1.0, (tries.back, true));
             if let Some(b) = tries.behind {
                 config.behind = [b; 2];
             }
@@ -436,6 +438,7 @@ mod native {
             hiding: given("--hiding")?,
             even: given("--even")?,
             even_flying: args.iter().any(|a| a == "--even-flying"),
+            back: num("--back", 0.8)? as f32,
         };
         // Copies of models may go down to this share before the land goes on.
         let least = num("--models-to", 0.6)? as f32;
