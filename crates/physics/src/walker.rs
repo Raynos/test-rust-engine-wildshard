@@ -166,6 +166,23 @@ fn middle(feet: Vec3) -> Vec3 {
     feet + Vec3::Y * (TALL * 0.5)
 }
 
+/// The nearest ground round a place, `least` metres off or more, for whoever has no firm place to go back to: they fell
+/// off an edge or into a hole before they ever stood firmly.
+fn beside(touch: Here, near: &[Near], from: Vec3, least: f32) -> Option<Vec3> {
+    let ball = Body::ball(RADIUS);
+    let rings = std::iter::successors(Some(least), |far| Some(far * 2.0));
+    rings.take_while(|far| *far <= 64.0).find_map(|far| {
+        (0..8).find_map(|side| {
+            let (s, c) = (side as f32 * std::f32::consts::FRAC_PI_4).sin_cos();
+            let above = from + Vec3::new(c * far, 4.0 + far, s * far);
+            let hit = touch.sweep(near, &ball, above, Vec3::Y * -(4.0 + far) * 2.0)?;
+            let to = Vec3::new(above.x, hit.point.y + 0.1, above.z);
+            let free = hit.part > 0.0 && hit.normal.y > STANDS && !touch.inside(near, middle(to));
+            free.then_some(to)
+        })
+    })
+}
+
 /// The next bit of a way up a step that Rapier's own step-up refuses, if there is one. Rapier's goes
 /// straight up from where it stands by all that it may climb, then straight ahead. It refuses if the
 /// riser leans out by a few millimetres, if a kerb stands before the step, under a lintel that a lower
@@ -762,7 +779,7 @@ impl Walker {
         let above = Vec3::new(self.feet.x, self.feet.y + 1000.0, self.feet.z);
         let top = touch.sweep(near, &Body::ball(RADIUS), above, Vec3::Y * -1100.0);
         let top = top.map(|h| Vec3::new(above.x, h.point.y + 0.1, above.z));
-        match self.firm.or(top) {
+        match self.firm.or(top).or_else(|| beside(touch, near, self.began, 1.0)) {
             Some(to) => self.put_back(to),
             None => {
                 // Nothing to stand on far and wide.
