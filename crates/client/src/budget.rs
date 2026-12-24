@@ -24,6 +24,29 @@ const FIRST_GUESS: f64 = 0.004;
 /// Less time than this is none: only sums that were rounded leave it.
 const NOTHING: f64 = 1e-9;
 
+/// A piece of loading that is being done. When it goes, a program that is no page writes down how long that took,
+/// under this name.
+#[must_use]
+pub struct Piece {
+    #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+    began: (&'static str, std::time::Instant),
+}
+#[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+pub fn piece(name: &'static str) -> Piece {
+    let began = (name, std::time::Instant::now());
+    Piece { began }
+}
+#[cfg(not(all(feature = "native", not(target_arch = "wasm32"))))]
+pub fn piece(_: &'static str) -> Piece {
+    Piece {}
+}
+impl Drop for Piece {
+    fn drop(&mut self) {
+        #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+        crate::native::piece_took(self.began.0, self.began.1.elapsed().as_secs_f64() * 1000.0);
+    }
+}
+
 pub struct Budget {
     most: f64,
     used: Cell<f64>,

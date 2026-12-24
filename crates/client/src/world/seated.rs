@@ -31,6 +31,9 @@ const FEW: usize = 256;
 /// The streamer needs four frames to look at all places, and may be in the middle.
 const QUIET: u32 = 8;
 
+/// What filling a seat is called where somebody measures it, for each rung.
+const NAMES: [&str; RUNGS] = ["picture", "tables", "plants", "models", "shaders"];
+
 /// The rows of all tables, and who has them.
 pub(super) struct Tables {
     files: Held<1>,
@@ -264,16 +267,20 @@ impl World {
             let s = self.brain.tables_gone()[i];
             // If it still waits, nothing of it is on the card.
             if !self.tables.later.call_off(&s) {
+                let _piece = budget::piece("leaving a seat");
                 self.leave_seat(r, s);
             }
         }
-        self.tables.later.add(self.brain.table_asks().iter().copied());
+        self.tables
+            .later
+            .add(self.brain.table_asks().iter().copied());
         let mut done = 0;
         while self.budget.goes_on(done, 1.0, now_ms) {
             let Some(s) = self.tables.later.next() else {
                 break;
             };
             done += 1;
+            let _piece = budget::piece(NAMES[usize::from(s.rung)]);
             if self.fill_seat(r, s) == Some(false) {
                 self.tables.quiet = 0;
                 continue; // more of it goes to the card in the next frames
@@ -292,7 +299,10 @@ impl World {
             };
             self.brain.tables(s, costs);
         }
+        let maps = budget::piece("maps of fields");
         self.fill_maps(r);
+        drop(maps);
+        let _piece = budget::piece("rows of places");
         if std::mem::take(&mut self.tables.light) {
             self.write_spaces(r);
         }

@@ -65,8 +65,9 @@ thread. Both are written, and neither has been measured yet.
 - **At most 96 MB** of such buffers. What finds no place goes the old way.
 
 `say` prints what loading took of a picture, and how often it was over its limit.
-Opening the shaders and tables of one kind of zone is one piece. If that is over
-the limit, it has to be cut further.
+Under it stands each sort of piece, the one with the longest first: opening the
+tables or the shaders of a zone is one piece. If one is over the limit, it has to
+be cut further.
 
 The page does as before: there the limit is off.
 

@@ -322,6 +322,16 @@ impl Player {
             l.over,
             l.pictures,
         );
+        // What would have to be cut into smaller pieces.
+        for p in client::native::pieces() {
+            println!(
+                "  {:>6} x {:<16} {:.3} ms, {:.2} at most",
+                p.count,
+                p.name,
+                p.all / p.count as f64,
+                p.worst,
+            );
+        }
     }
 }
 
