@@ -74,7 +74,7 @@ async function visit(name: string, engine: string): Promise<string[]> {
     const p = await context.newPage();
     p.on('console', (m: any) => { if (m.text().startsWith('REPORT ')) reports.push(m.text().slice(7)); });
     p.on('pageerror', (e: Error) => wrong.push(`an error: ${e.message.slice(0, 200)}`));
-    let last: Look | null = null;
+    let last = null as Look | null;
     const look = async () => { const l: Look | null = await Promise.race([p.evaluate(LOOK).catch(() => null), sleep(2000).then(() => null)]); if (l) looks.push([Date.now(), last = l]); return l; };
     const until = async (seconds: number, done: (l: Look) => boolean) => {
       for (const end = Date.now() + seconds * 1000; Date.now() < end; await sleep(200)) { const l = await look(); if (l && done(l)) return true; }

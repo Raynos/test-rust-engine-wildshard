@@ -139,7 +139,7 @@ for (const engine of ENGINES.filter((e) => !only || e === only)) {
     const under = await v.level();
     check('quieter under the menu, but there', under > -70 && under < loud - 3, `${under} dB`);
     check('for which it was told once', (await told()) === calm + 1, `${calm}, then ${await told()} times`);
-    const volume = (to: number) => v.page.evaluate((to) => (window as any).music.volume(to), to), was: number = await v.page.evaluate(() => (window as any).music.volume());
+    const volume = (to: number) => v.page.evaluate((to: number) => (window as any).music.volume(to), to), was: number = await v.page.evaluate(() => (window as any).music.volume());
     for (let i = 1; i <= 10; i++) await volume(was * (1 + i / 1000));
     check('many steps that nobody hears add up to one that is told', (await told()) === calm + 2 || (await told()) === calm + 3, `${calm}, then ${await told()} times`);
     await volume(was);
