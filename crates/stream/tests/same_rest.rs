@@ -104,6 +104,7 @@ fn rest(world: &World, limit: u32, view_first: bool, way: Way) -> Rest {
     }
     check::books(&rig.brain).unwrap();
     let (detail, full) = (rig.brain.stats.quality, rig.brain.stats.full[0]);
+    println!("  all lists {:.3?}, goal {:.3}, behind {:.2}, off by {:.2?} px, {} waiting", rig.brain.stats.full, rig.brain.stats.goal, rig.brain.stats.behind, rig.brain.stats.seen_px, rig.brain.stats.queued);
     let mut turned = detail;
     for f in 0..120 * 10 {
         // 20 degrees to the side within half a second, then still, then back.
