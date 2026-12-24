@@ -211,6 +211,30 @@ fn a_lift_keeps_who_stands_on_it_under_a_low_beam() {
 }
 
 #[test]
+fn a_lift_keeps_who_walks_about_on_it_under_a_low_beam() {
+    let keys = way(Vec3::new(0., 0.2, 0.), Vec3::new(0., 10.2, 0.));
+    let mut world = floor(0.0);
+    world.extend(block(Vec3::new(-0.2, 11.7, -5.), Vec3::new(0.2, 12.1, 5.)));
+    let mut t = zone(&world, mover(&keys), &keys, false);
+    let mut w = on(Vec3::new(0., 0.3, 0.));
+    let mut now = 0.0;
+    while now < 30.0 {
+        now += DT as f64;
+        t.set_time(now);
+        // From one side of the beam to the other and back.
+        let to = Vec3::X * if now % 2.0 < 1.0 { 0.8 } else { -0.8 };
+        let way = (to - w.feet()).with_y(0.0).clamp_length_max(1.0);
+        w.go(&t, &HERE, walks(way), DT);
+        let high = w.eyes().y - EYES - place(&keys, now).y;
+        assert!(
+            now < 0.5 || high.abs() < 0.05 && w.rides_along(),
+            "{high} at {now}: {w:?}"
+        );
+    }
+    assert!(w.counts.rescued + w.counts.freed == 0, "{w:?}");
+}
+
+#[test]
 fn a_wall_on_a_moving_deck_is_climbed_as_if_it_stood_still() {
     let keys = way(Vec3::new(0., 1., -20.), Vec3::new(0., 1., 20.));
     let mut t = zone(&floor(0.0), mover(&keys), &keys, true);

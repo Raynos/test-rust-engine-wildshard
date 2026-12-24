@@ -549,8 +549,12 @@ impl Carried {
                 _ => (self.on, self.speed) = (None, Vec3::ZERO),
             }
         }
-        let ceiling = |feet: Vec3| is_ceiling(touch.still().out_of(near, body, feet + middle));
-        self.low = rose && self.on.is_some() && ceiling(*feet);
+        let ceiling = |at: Vec3| {
+            let still = touch.still();
+            let out = still.out_of(near, body, at);
+            is_ceiling(out) || out.length() > TOUCHES && is_overhead(still, near, body, at)
+        };
+        self.low = rose && self.on.is_some() && ceiling(*feet + middle);
         let out = if self.awake {
             touch.movers().out_of(near, body, *feet + middle)
         } else {
@@ -635,11 +639,20 @@ fn is_ceiling(out: Vec3) -> bool {
     out.length() > TOUCHES && out.y < -0.7 * out.length()
 }
 
+/// Whether something is over the middle of a body that stands there, and not only beside its head: at the edge of a
+/// beam the way out leads to the side.
+fn is_overhead(touch: Here, near: &[Near], body: &Body, at: Vec3) -> bool {
+    let head = Body::ball(body.radius * 0.5);
+    let up = Vec3::Y * (body.half.y + body.radius - head.radius);
+    touch.sweep(near, &head, at, up).is_some()
+}
+
 /// How far a body gets that something moves, past what stands still. At a lip it gives way to the side.
 fn past(touch: Here, near: &[Near], body: &Body, from: Vec3, way: Vec3) -> Vec3 {
     let to = from + way;
     let out = touch.out_of(near, body, to);
-    if out.length() <= TOUCHES || is_ceiling(out) {
+    let rises = way.y > 0.5 * way.length();
+    if out.length() <= TOUCHES || is_ceiling(out) || rises && is_overhead(touch, near, body, to) {
         return to;
     }
     if out.length() < body.radius && out.with_y(0.0).length() > 0.3 * out.length() {
