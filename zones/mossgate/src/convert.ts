@@ -12,7 +12,7 @@ import type { buildRoom } from './build-room.ts';
 import { caveLight } from './caves.ts';
 import type { Land } from './maps.ts';
 import { Boar } from './room/art/mounts.ts';
-import { streamRibbon } from './room/render/water.ts';
+import { streamRibbon, streamWaterAt } from './room/render/water.ts';
 import { CELL, GRID_N, HOLE_A, HOLE_B } from './room/world/heights.ts';
 import { ways } from './ways.ts';
 import { apart, crownSkin, part, trunkAndCrown, unburied } from './small.ts';
@@ -171,25 +171,27 @@ export function convert(room: Room, zone: Zone, land: Land, ground: SurfaceMater
    *  edges lie on the land where that falls away beside them, from the weir on; there it is nowhere deeper than `BROOK`. */
   function water(): void {
     const H = w.H, pos: number[] = [], uv: number[] = [], deep: number[] = [], index: number[] = [];
-    const sheet = (x0: number, z0: number, x1: number, z1: number, y: number, murk: number, inside: (x: number, z: number) => boolean): void => {
+    const sheet = (x0: number, z0: number, x1: number, z1: number, y: number, murk: number, inside: (x: number, z: number) => boolean, over: (x: number, z: number) => number = () => -Infinity): void => {
       const seen = new Map<string, number>(), I = (v: number): number => Math.round((v + HALF) / CELL);
       // At the lip of a shaft the water lies on the land, or its edge would stand in open air. The shader still gets the depth it had, or it would paint a shore there.
       const lip = (i: number, j: number): boolean => [[i - 1, j - 1], [i, j - 1], [i - 1, j], [i, j]].some(([a, b]) => H.hole[b * (GRID_N - 1) + a]);
-      const corner = (i: number, j: number): number => { const k = `${i} ${j}`; let c = seen.get(k); if (c === undefined) { const x = i * CELL - HALF, z = j * CELL - HALF; seen.set(k, (c = pos.length / 3)); pos.push(x, lip(i, j) ? Math.min(y, H.h(x, z) + .03) : y, z); uv.push(x, z); deep.push(Math.min(9, y - H.h(x, z)), murk, 0); } return c; };
+      const corner = (i: number, j: number): number => { const k = `${i} ${j}`; let c = seen.get(k); if (c === undefined) { const x = i * CELL - HALF, z = j * CELL - HALF; seen.set(k, (c = pos.length / 3)); const race = over(x, z); pos.push(x, lip(i, j) ? Math.min(y, H.h(x, z) + .03) : race > -Infinity ? Math.min(y, race - .02) : y, z); uv.push(x, z); deep.push(Math.min(9, y - H.h(x, z)), murk, 0); } return c; };
       for (let j = I(z0); j < I(z1); j++) for (let i = I(x0); i < I(x1); i++) {
         const x = i * CELL - HALF, z = j * CELL - HALF; if (!inside(x + CELL / 2, z + CELL / 2)) continue;
         if (Math.min(H.h(x, z), H.h(x + CELL, z), H.h(x, z + CELL), H.h(x + CELL, z + CELL)) > y + .02) continue;
+        // Where the stream runs, a pool ends just under it, or it would hang over the stream as a second sheet.
+        if ([[x, z], [x + CELL, z], [x, z + CELL], [x + CELL, z + CELL]].every(([a, b]) => over(a, b) > -Infinity)) continue;
         // (none over a shaft: the land is cut open there, half a square at a time)
         const cut = H.hole[j * (GRID_N - 1) + i]; if (cut === (HOLE_A | HOLE_B)) continue;
         const a = corner(i, j), b = corner(i + 1, j), c = corner(i, j + 1); if (!(cut & HOLE_A)) index.push(a, c, b); if (!(cut & HOLE_B)) index.push(b, c, corner(i + 1, j + 1));
       }
     };
-    const pool = ([x, z]: readonly number[], r: number, y: number, murk: number): void => sheet(x - r, z - r, x + r, z + r, y, murk, poolOf((a, b) => H.h(a, b), [x, z], r, y));
+    const pool = ([x, z]: readonly number[], r: number, y: number, murk: number): void => sheet(x - r, z - r, x + r, z + r, y, murk, poolOf((a, b) => H.h(a, b), [x, z], r, y), (a, b) => streamWaterAt(H, a, b));
     pool(P.pond, 12.5, POND_Y, .05); pool(P.millpond, 27, MILLPOND_Y, .12); pool(P.tarn, 22, TARN_Y, 0);
     sheet(40, 40, 250, 250, BOG_WATER_Y, 1, () => true);
     const steps = streamRibbon(H), COLS = 8; let run = 0, before = -1;
     steps.forEach((s, k) => {
-      if (k) run += Math.hypot(s.x - steps[k - 1].x, s.z - steps[k - 1].z);
+      if (k) run += Math.hypot(s.x - steps[k - 1].x, s.z - steps[k - 1].z) * landing.FLOW / Math.min(landing.FAST, (s.speed + steps[k - 1].speed) / 2);
       const first = pos.length / 3;
       for (let c = 0; c <= COLS; c++) { const t = c / COLS, x = s.l[0] + (s.r[0] - s.l[0]) * t, z = s.l[1] + (s.r[1] - s.l[1]) * t; const out = Math.min(c, COLS - c), y = s.t < WEIR_FOOT - .025 ? s.y : Math.min(s.y, H.h(x, z) + (out > 1 ? BROOK : out ? 1 : .3)); pos.push(x, y, z); uv.push(run, t * (s.wl + s.wr)); deep.push(Math.max(-1, y - H.h(x, z)), s.murk, s.speed); }
       if (before >= 0) for (let c = 0; c < COLS; c++) { const a = before + c, b = first + c; index.push(a, b, a + 1, a + 1, b, b + 1); }

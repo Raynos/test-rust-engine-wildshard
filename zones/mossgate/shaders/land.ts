@@ -32,7 +32,10 @@ fn surface_ground(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let w = p.pos + vec3f(0.0, ${num(UP)}, 0.0);
   let n = p.nrm;
   let sh = p.sun;
-  let slope = 1.0 - n.y;
+  // On a wall the triangle's own steepness counts. The corners' normals, blended, let the grass run up it in sharp green points, one from each corner at its foot.
+  let facet = cross(p.ddx_pos, p.ddy_pos);
+  let own = select(1.0 - n.y, 1.0 - abs(facet.y) / max(length(facet), 1e-12), dot(facet, facet) > 1e-18);
+  let slope = mix(1.0 - n.y, max(1.0 - n.y, own), smoothstep(.34, .44, own));
   let f = @foot(p);
   let maps = @map(m, p);
   let lay = maps[0];
@@ -123,7 +126,11 @@ fn surface_ground(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
 }`,
 });
 
-/** Ponds, the bog and the mill stream. uv: metres along and across the current. aDepth: how deep, murk (0 pond, 1 bog), speed. */
+/** How fast the ripples of all running water are pushed, metres a second. The stream itself is faster in places, up to `FAST` in its ripples: there its uv lies
+ *  as much wider along the current (src/convert.ts). Pushed by each point's own speed they were squeezed together where the speed changes, more with every
+ *  second the page ran, into dense white lines. */
+export const FLOW = 1.2, FAST = 3.6;
+/** Ponds, the bog and the mill stream. uv: metres along and across the current, along it by the time the water takes. aDepth: how deep, murk (0 pond, 1 bog), speed. */
 export const water = shader({
   name: 'water', uses: ['nz', 'end'], extra: ['aDepth'],
   code: /* wgsl */ `
@@ -132,7 +139,7 @@ fn surface_water(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let depth = p.extra.x;
   let murk = p.extra.y;
   let speed = p.extra.z;
-  let run = vec2f(p.time * speed, 0.0);
+  let run = vec2f(p.time * min(speed, ${FLOW}), 0.0);
   let a = @nz(m, p.uv * .13 - run * .11 + vec2f(p.time * .012, p.time * .007), f * .13).rgb;
   let b = @nz(m, p.uv * .31 - run * .19 - vec2f(p.time * .017, p.time * -.011), f * .31).rgb;
   let rip = (a.rg - .5) * .7 + (b.gb - .5) * .5;
