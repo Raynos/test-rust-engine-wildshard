@@ -1680,7 +1680,6 @@ mod tests {
 
     #[test]
     fn neighbours_share_a_request_across_a_small_gap_only() {
-        let mut l = Line::new(1);
         let sizes = [100, 40, 100, 100, 100];
         let mut at = 0;
         let pieces = sizes.map(|kb| {
@@ -1692,12 +1691,18 @@ mod tests {
             at += p.len as u64;
             p
         });
-        l.add(0, pieces.to_vec(), &[], vec![[0.0; 3]]);
-        for i in [0, 2, 4] {
-            l.want(0, i, 0.0);
-        }
-        assert_eq!(l.next(0.0).unwrap().pieces, 0..3, "40 KB between them");
-        assert_eq!(l.next(0.0).unwrap().pieces, 4..5, "100 KB before it");
+        let asked = |room: u64| {
+            let mut l = Line::new(1);
+            l.set_room(room);
+            l.add(0, pieces.to_vec(), &[], vec![[0.0; 3]]);
+            for i in [0, 2, 4] {
+                l.want(0, i, 0.0);
+            }
+            let all = std::iter::from_fn(|| l.next(0.0)).map(|f| f.pieces);
+            all.collect::<Vec<_>>()
+        };
+        assert_eq!(asked(u64::MAX), [0..3, 4..5], "40 KB between, then 100 KB");
+        assert_eq!(asked(0), [0..1, 2..3, 4..5], "nothing is kept on disk");
     }
 
     #[test]
