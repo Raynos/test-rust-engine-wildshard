@@ -42,7 +42,10 @@ fn most_triangles(error: f32) -> usize {
 /// allows (`stream`'s limit for a zone's last group).
 const FAR_STRAY: f32 = 36.0;
 /// Of a pixel: what is slimmer needn't be kept.
-const FAINT: f64 = 0.1;
+const FAINT: f64 = 0.05;
+/// The same further away, from 1 km on: half a pixel. Kept at a tenth, Sky Reach showed twice the triangles from 2 km, and
+/// six in ten of them were lower than half a pixel: planks, rails, roots.
+const FAR_FAINT: f64 = 0.5;
 /// Metres: steps with a larger error don't look after slim parts, since hardly any are wide enough to be seen. A zone may
 /// have a few hundred triangles then.
 const OLD_RULES: f32 = 2.0;
@@ -2432,7 +2435,7 @@ impl Builder<'_> {
             rough: false,
             // The far record has only so many points for a whole zone. A post that keeps its width there takes them from the land.
             parts: step.target.is_none() && step.error * self.scale <= if self.hidden { HIDDEN } else { OLD_RULES } * 1.001,
-            faint: if step.error * self.scale <= 1.001 { FAINT / 2.0 } else { FAINT },
+            faint: if near { FAINT } else { FAR_FAINT },
             stays: !near,
             near,
         };

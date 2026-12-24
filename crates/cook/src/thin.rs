@@ -19,6 +19,9 @@ const WIDEST: f32 = 1.0;
 const LONG: f32 = 3.0;
 /// Of an error: what is slimmer can't be made out, and isn't looked at.
 const FAINTEST: f32 = 0.1;
+/// The same from 1 km on, where the cook lets go what is slimmer than half a pixel.
+const FAR_FAINTEST: f32 = 0.5;
+const FAR: f32 = 0.55;
 /// Of the width at the finest step, so much has to be left.
 const LEFT: f32 = 0.5;
 
@@ -257,7 +260,7 @@ impl Source {
         // One place every two errors is enough. A part shorter than an error may be gone, if it's gone whole.
         let mut taken = FxHashSet::default();
         let cell = |p: &Place| -> IVec3 { (p.at / (2.0 * error)).floor().as_ivec3() };
-        let made_out = |p: &Place| p.width >= FAINTEST * error && self.long[p.part as usize] >= error;
+        let made_out = |p: &Place| p.width >= if error > FAR { FAR_FAINTEST } else { FAINTEST } * error && self.long[p.part as usize] >= error;
         let list: Vec<&Place> = self.places.iter().filter(|p| made_out(p) && taken.insert((cell(p), p.part))).collect();
         let found: Vec<Option<[f32; 2]>> = list.par_iter().map(|p| judge(&self.tree, &tree, p, error)).collect();
         let mut parts: std::collections::BTreeMap<u32, Option<Broken>> = Default::default();
