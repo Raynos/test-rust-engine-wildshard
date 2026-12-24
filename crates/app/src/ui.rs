@@ -1235,7 +1235,7 @@ mod tests {
         ] {
             assert_eq!(key_of(code), Some(key), "{code}");
         }
-        assert_eq!(key_of("ShiftLeft"), None);
+        assert_eq!(key_of("Unidentified"), None);
     }
 
     #[test]
