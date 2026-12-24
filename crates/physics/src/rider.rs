@@ -50,6 +50,10 @@ const THIN: f32 = 0.03;
 /// It is kept off walls softly.
 const SOFT: f32 = 0.08;
 const PUSHES: f32 = 1.5;
+/// Whoever steers into a wall goes along it, unless they face it this squarely (cosine of 10 degrees). It is still
+/// beside them within so many metres more than the nose reaches.
+const FACES: f32 = 0.985;
+const BESIDE: f32 = 0.3;
 /// Seconds partly in something, wedged in a gap, after which it goes back to where it rode freely.
 const STUCK: f32 = 1.0;
 /// Seconds of pushing in which it doesn't get so many metres on, after which it hops up and back the way
@@ -230,6 +234,8 @@ pub struct Rider {
     pub(crate) home: Option<Vec3>,
     blown: Blown,
     carried: Carried,
+    /// The way that the wall faces which it is steered into.
+    wall: Option<Vec3>,
     /// For so many seconds it has been partly in something.
     stuck: f32,
     /// For so many seconds it was pushed and stayed here.
@@ -309,6 +315,7 @@ impl Rider {
             home: None,
             blown: Blown::default(),
             carried: Carried::default(),
+            wall: None,
             stuck: 0.0,
             stalled: 0.0,
             hops: 0,
@@ -519,7 +526,8 @@ impl Rider {
                 return;
             }
         } else {
-            self.steer(wish, run, short, f32::INFINITY);
+            let along = self.along_the_wall(touch, near, wish);
+            self.steer(along, run, short, f32::INFINITY);
             self.rise(touch, near, floor.as_ref());
             self.keep_off(touch, near);
         }
@@ -629,7 +637,11 @@ impl Rider {
         self.turns += (to - self.turns) * part(STEERS);
         self.yaw = apart(0.0, self.yaw + self.turns * STEP);
 
-        let ahead = way_of(self.yaw);
+        // Along a wall that it is steered into, it goes the wall's way while the nose is still turning there.
+        let (ahead, off) = match self.wall {
+            Some(_) if push > 0.01 && !back => (wish / push, 0.0),
+            _ => (way_of(self.yaw), off),
+        };
         let mut along = level.dot(ahead);
         let slip = (level - ahead * along) * (-self.on.grips * STEP).exp();
         let top = if self.road || run && (self.on.sails.is_some() || self.on.flies.is_some()) {
@@ -747,6 +759,27 @@ impl Rider {
         (self.rides, self.wedged, self.stalled) = (false, 0.0, 0.0);
     }
 
+    /// A wish without what of it points into the wall beside it. Else the nose would stay turned into the wall, and
+    /// the way along that would count as a slip to the side, which is braked.
+    fn along_the_wall(&mut self, touch: Here, near: &[Near], wish: Vec3) -> Vec3 {
+        let Some(faced) = self.wall.take() else {
+            return wish;
+        };
+        let from = middle(self.at) + Vec3::Y * 0.1;
+        let way = -faced * (self.on.nose + BESIDE);
+        let hit = touch.sweep(near, &body(), from, way);
+        let steep = hit.filter(|h| h.normal.y.abs() <= STANDS);
+        let Some(faces) = steep.and_then(|h| h.normal.with_y(0.0).try_normalize()) else {
+            return wish;
+        };
+        let into = -wish.with_y(0.0).dot(faces);
+        if into <= 0.0 || into > FACES * wish.with_y(0.0).length() {
+            return wish;
+        }
+        self.wall = Some(faces);
+        wish + faces * into
+    }
+
     /// The nose stays out of walls, softly.
     fn keep_off(&mut self, touch: Here, near: &[Near]) {
         let ahead = way_of(self.yaw);
@@ -769,6 +802,7 @@ impl Rider {
         if h.normal.y.abs() > STANDS || meets < 0.1 {
             return;
         }
+        self.wall = Some(n);
         let left = (h.part * long - self.on.nose) * meets;
         let most = (left / SOFT).max(-PUSHES);
         let into = -self.velocity.dot(n);
