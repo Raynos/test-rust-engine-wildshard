@@ -453,4 +453,11 @@ mod hard {
     fn few_slots_and_few_to_spare() {
         storms((3000, 95), true);
     }
+    /// Here nothing behind the camera has anything left to give, and that must not make it swing.
+    #[test]
+    fn a_full_pool_comes_to_rest() {
+        for (slots, share) in [(3000, 88), (3000, 93), (6000, 88), (6000, 92), (6000, 93)] {
+            assert!(storm(1, 3500, (slots, share), true, 0.04), "{slots} slots, {share} % of them");
+        }
+    }
 }
