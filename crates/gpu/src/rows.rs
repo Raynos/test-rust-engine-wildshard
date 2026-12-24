@@ -573,6 +573,8 @@ pub struct SkyView {
     pub from: [f32; 2],
     /// All of them together make 1. The first is never 0, and after a 0 comes nothing.
     pub share: f32,
+    /// In full it costs the card less than a smaller picture of it would. See `View::small_sky`.
+    pub cheap: bool,
 }
 
 /// What waits in front of the sky until it has its right shape.
@@ -602,6 +604,9 @@ pub struct View {
     pub sky_look: f32,
     /// None if there is none anywhere.
     pub mist: Option<Mist>,
+    /// Draws the sky from a smaller picture of it where that is smooth: 1 where it saves time, 2 always.
+    /// The picture is the same without.
+    pub small_sky: u32,
     /// Seconds.
     pub time: f32,
     /// The real shaders are fully in at `.0` metres and gone at `.1`.
@@ -723,6 +728,7 @@ mod tests {
             skies: Default::default(),
             sky_look: 0.0,
             mist: None,
+            small_sky: 0,
             time: 0.0,
             blend: (160.0, 240.0),
             holes: None,

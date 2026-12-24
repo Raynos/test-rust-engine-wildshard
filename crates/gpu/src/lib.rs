@@ -34,3 +34,5 @@ pub mod pools;
 pub mod renderer;
 #[cfg(target_arch = "wasm32")]
 pub mod timers;
+#[cfg(target_arch = "wasm32")]
+pub(crate) mod open;

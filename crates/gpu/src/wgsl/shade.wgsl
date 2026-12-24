@@ -169,10 +169,13 @@ fn ws_mist(cell: vec2i, p: PixelIn) -> f32 {
   let away = length(rel);
   return amount * smoothstep(-0.01, 0.02, rel.y / max(away, 1.0)) * smoothstep(150.0, 300.0, away);
 }
+// So many pixels of the finished picture lie in one of the small picture of the sky, each way: `SKY_SMALLER` in renderer.rs.
+const SKY_SMALLER = 4.0;
 // The sky behind a pixel, with its look in alpha.
 fn ws_sky_behind(at: vec2f) -> vec4f {
-  let edge = 0.5 / vec2f(textureDimensions(ws_sky_picture));
-  let sky = textureSampleLevel(ws_sky_picture, ws_linear, clamp(at * ws_frame.screen.zw, edge, 1.0 - edge), 0.0);
+  let last = floor(ws_frame.screen.xy / SKY_SMALLER) - 0.5;
+  let to = clamp(at / SKY_SMALLER, vec2f(0.5), max(last, vec2f(0.5))) / vec2f(textureDimensions(ws_sky_picture));
+  let sky = textureSampleLevel(ws_sky_picture, ws_linear, to, 0.0);
   return vec4f(sky.rgb, ws_frame.blend.z);
 }
 // Evenly spread over neighbouring pixels, 0 to 1.

@@ -325,6 +325,8 @@ struct App {
     /// Colours that a zone's own shader lacks: `View::show_missing` and `View::lose_near`.
     show_missing: bool,
     lose_near: bool,
+    /// The sky worked out for every pixel, to compare.
+    full_sky: bool,
     /// Size of the picture for tests, whatever the frames take.
     part: Option<f32>,
     /// Judge detail from here and not from the camera.
@@ -405,6 +407,7 @@ impl App {
             self.names = mode >> 14 & 1 != 0;
             self.show_missing = mode >> 23 & 1 != 0;
             self.lose_near = mode >> 24 & 1 != 0;
+            self.full_sky = mode >> 26 & 1 != 0;
             let from: Float64Array = get(data, "detailFrom").unchecked_into();
             let from = from.to_vec();
             self.detail_from = <&Pose>::try_from(&from[..]).ok().map(|p| camera_at(p).at);
@@ -1305,6 +1308,7 @@ impl App {
             skies,
             sky_look,
             mist: world.as_deref().and_then(World::mist),
+            small_sky: if self.full_sky { 0 } else { self.params.small_sky.min(2) },
             time: self.shown_time as f32,
             blend: (far * 160.0 / 240.0, far),
             holes: self.show_holes.then_some(cells),
@@ -1330,9 +1334,19 @@ impl App {
         }
         let world = self.world.as_ref();
         self.parts.was(part::THINGS, now_ms());
+        if self.params.small_sky == 3 && r.in_flight() + 1 < r.most_in_flight {
+            // To compare: the same picture first with the sky in full. The next one covers it.
+            let full = View {
+                small_sky: 0,
+                ..view
+            };
+            self.sent += r.draw(&full, self.sent + 1).drawn as u32;
+        }
         let report = r.draw(&view, self.sent + 1);
         self.parts.was(part::DRAW, now_ms());
         self.sent += report.drawn as u32;
+        self.shared.put(Now::SkyShare, r.sky_share() as f64);
+        self.shared.put(Now::SmallSky, r.small_sky as u8 as f64);
         let all_ready = world.map_or(report.baked_lists == 0, |w| w.settled(r));
         let ready = r.pipelines.scheduler().counts().ready;
         self.most_pipelines = self.most_pipelines.max(ready);
@@ -2039,6 +2053,7 @@ async fn run(
         names: false,
         show_missing: false,
         lose_near: false,
+        full_sky: false,
         part: None,
         detail_from: None,
         hiding: Hiding::default(),

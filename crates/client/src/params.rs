@@ -127,6 +127,9 @@ pub struct Params {
     pub view: bool,
     /// Leave out what near ground and buildings hide.
     pub hiding: bool,
+    /// The sky comes from a smaller picture where that is smooth: 1 where that saves time, 2 always. 3 is for tests:
+    /// every picture is drawn twice, first with the sky in full.
+    pub small_sky: u32,
     /// The card times its passes, once all is loaded. Some Macs lose the card by that.
     pub clock: bool,
     /// Milliseconds a frame may take on the card before detail gives way. 0: as long as it likes.
@@ -192,6 +195,7 @@ impl Default for Params {
             back: 0.8,
             view: true,
             hiding: true,
+            small_sky: 0,
             clock: false,
             ms: 6.0,
             hide: 0,
@@ -331,6 +335,7 @@ impl Params {
             "back" => self.back = between(value, 0.0, 4.0)?,
             "view" => self.view = on()?,
             "hiding" => self.hiding = on()?,
+            "smallsky" => self.small_sky = between(value, 0, 3)?,
             "clock" => self.clock = on()?,
             "ms" => self.ms = between(value, 0.0, 100.0)?,
             "hide" => self.hide = between(value, 0, 3)?,

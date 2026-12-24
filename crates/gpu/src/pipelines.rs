@@ -100,6 +100,19 @@ impl WorldDescriptor {
         Self::with(gpu, layout, target, "none", depth_state(false, "equal"))
     }
 
+    /// Fills the open sky from its small picture. The depth keeps the skies' own shaders out of there: sky_small.wgsl.
+    pub fn sky_small(gpu: &Gpu, layout: &GpuPipelineLayout) -> Self {
+        let target = vec![("format", JsValue::from(gpu.light_format))];
+        Self::with(gpu, layout, target, "none", depth_state(true, "greater"))
+    }
+
+    /// Changes nothing in the picture. See `open.rs`.
+    pub fn sky_open(gpu: &Gpu, layout: &GpuPipelineLayout) -> Self {
+        let format = JsValue::from(gpu.light_format);
+        let target = vec![("format", format), ("writeMask", 0.into())];
+        Self::with(gpu, layout, target, "none", depth_state(false, "equal"))
+    }
+
     fn with(
         gpu: &Gpu,
         layout: &GpuPipelineLayout,
