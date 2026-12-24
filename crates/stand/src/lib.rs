@@ -34,13 +34,16 @@ pub use paper::{Clamped, ImageData, OffscreenCanvasRenderingContext2d, TextMetri
 pub use promise::{JsFuture, Promise, future_to_promise, spawn_local};
 pub use thread::{
     DedicatedWorkerGlobalScope, Event, Letterbox, Main, MessageChannel, MessageEvent, MessagePort,
-    Parcel, Worker, WorkerLocation, WorkerOptions, global, live, now_ms, pump, ring_with, spawn,
-    unix_ms, use_script,
+    Parcel, Worker, WorkerLocation, WorkerOptions, global, hurry, live, now_ms, pump, ring_with,
+    spawn, unix_ms, use_script,
 };
 pub use value::{
     Array, Closure, FromJs, Function, IntoCall, JsCast, JsString, JsValue, Object, Reflect,
     UnwrapThrowExt,
 };
+
+/// For a window of its own kind.
+pub use wgpu::{Surface, SurfaceTargetUnsafe};
 
 /// What `use wasm_bindgen::prelude::*` brings.
 pub mod prelude {
