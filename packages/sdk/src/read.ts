@@ -57,7 +57,7 @@ const PACK: Shape = {
   }),
   lights: list({ space: 'whole', pos: 'vec3', color: 'vec3', range: 'number', 'cone?': { dir: 'vec3', inner: 'number', outer: 'number' }, 'pulse?': { period: 'number', min: 'number' }, 'mover?': 'whole', 'live?': 'whole' }),
   live: list({ name: 'string', value: 'number' }),
-  colliders: list({ mesh: 'whole', 'instances?': 'whole', 'mover?': 'whole', surface: 'string' }),
+  colliders: list({ mesh: 'whole', 'instances?': 'whole', 'mover?': 'whole', surface: 'string', 'always?': 'boolean' }),
   spawns: list({ pos: 'vec3', facing: 'number' }),
   fields: list({
     name: 'string', meshes: list('whole'), material: 'whole', space: 'whole', origin: list('number'), step: 'number', w: 'whole', h: 'whole', height: 'ref', density: 'ref', 'tint?': 'ref', 'tall?': 'ref',
