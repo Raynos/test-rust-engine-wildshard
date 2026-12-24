@@ -82,6 +82,9 @@ computer and in phone sizes. `tools/pages/publish.sh` uploads nothing that fails
 `tools/leaving` is the last check of a cooked zone before it goes into a world:
 does everything in it show when you stand at it?
 
+`tools/whole` compares a cooked zone with its source on main before every upload: its
+rooms, its movers, its named places, and whether its walks arrive.
+
 It runs on Jake's laptop, in the browser. The VPS comes later, and so do the other
 zones' heroes and the rest of the movement.
 

@@ -17,7 +17,7 @@
 # times, and knows the known faults. `loads.ts` counts how often the page loads itself. A page that has passed
 # these two isn't put through them again; delete out/browsers/passed.txt to have them run. `back.ts` comes back
 # to it: after the browser's cache has run out, and from the page that is online now. `waterfall.ts` sees that
-# the start doesn't get worse.
+# the start doesn't get worse. `tools/whole` compares each zone's file with its source: rooms, movers, places, walks.
 # All of it in braces: bash reads a script while it runs, and somebody may change this one meanwhile.
 {
 set -euo pipefail
@@ -34,7 +34,7 @@ trap 'rm -rf "$work"' EXIT
 
 # The last commit's tools and page files, and the page that is tested and uploaded.
 mkdir "$work/commit"
-git archive HEAD tools web package.json | tar -x -C "$work/commit"
+git archive HEAD tools web crates package.json Cargo.toml Cargo.lock | tar -x -C "$work/commit"
 [ ! -d node_modules ] || ln -s "$root/node_modules" "$work/commit/node_modules"
 cp -R "$dist" "$work/page"
 
@@ -99,6 +99,13 @@ if [ -e "$work/page/music.js" ]; then
   ln -sf "$music"/music-*.m4a "$work/in/"
 fi
 node "$work/commit/tools/pages/prepare.ts" "$work/page" "$work/in" "$world" "$work"
+
+# Every room, every mover, every named place and every walk of the zones' source has to be in these files.
+CARGO_TARGET_DIR=$root/target-whole cargo build -q --release --locked --manifest-path "$work/commit/tools/whole/Cargo.toml" &&
+  REPO=$root "$root/target-whole/release/whole" "$work"/data/*.wshard || {
+  echo "Not uploaded: a zone's file lacks something of its source. What it is stands above."
+  exit 1
+}
 
 # Whoever was here before comes back with the service worker of the page that is online now.
 mkdir "$work/was" "$work/was/site"
