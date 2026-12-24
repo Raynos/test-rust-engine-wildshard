@@ -54,9 +54,14 @@ const WALL: [f32; 3] = [2.5, 3.2, 2.2];
 const COMES: f32 = 3.0;
 /// Metres a second by which it gets faster and slower in each second.
 const HASTE: f32 = 40.0;
-/// Whoever gets no higher than this many metres in so many seconds moves to its middle, if they are so far beside
-/// it. There the way up is known to be free.
+/// Whoever gets no further than this many metres in so many seconds moves to its middle, if they are so far beside
+/// it or further out than usual. There the way is known to be free. If that alone doesn't help they go back a
+/// little first, further each time, up to so many times.
 const STALLS: [f32; 3] = [0.1, 0.3, 0.08];
+const BACK: f32 = 0.6;
+const BACKS: u8 = 5;
+/// Metres a second at which somebody on a ladder comes to its middle on their way up.
+const CENTRES: f32 = 1.0;
 /// Somebody pushes at least so much of the way, or they hold still.
 const PUSHES: f32 = 0.25;
 
@@ -124,12 +129,24 @@ pub(crate) struct Held {
     pace: f32,
     /// Metres a second, up and along the wall.
     pub speed: [f32; 2],
-    /// The height at which they last looked for the top.
-    looked: f32,
-    /// How high they were when they last got on, and seconds since.
-    rose: [f32; 2],
+    /// Where they last looked for the top: the height, and how far beside the middle.
+    looked: [f32; 2],
+    stalls: Stalls,
+}
+
+/// How somebody gets on.
+#[derive(Clone, Copy, Debug, Default)]
+struct Stalls {
+    /// 1 up, -1 down.
+    way: f32,
+    /// How high and how far aside they were when they last got on, and seconds since.
+    from: [f32; 2],
+    waits: f32,
     /// Seconds for which they still move to its middle.
     homes: f32,
+    /// Where they got no further, and how often they have tried it since.
+    high: f32,
+    tries: u8,
 }
 
 pub(crate) enum Goes {
@@ -233,9 +250,8 @@ impl Held {
             over: false,
             pace: who.velocity.y.clamp(-LADDER[1], LADDER[0]),
             speed: [0.0; 2],
-            looked: f32::MIN,
-            rose: [f32::MIN, 0.0],
-            homes: 0.0,
+            looked: [f32::MIN, 0.0],
+            stalls: Stalls::default(),
         })
     }
 
@@ -274,9 +290,8 @@ impl Held {
                         over: true,
                         pace: 0.0,
                         speed: [0.0; 2],
-                        looked: f32::MIN,
-                        rose: [f32::MIN, 0.0],
-                        homes: 0.0,
+                        looked: [f32::MIN, 0.0],
+                        stalls: Stalls::default(),
                     });
                 }
             }
@@ -307,8 +322,9 @@ impl Held {
     pub fn shift(&mut self, by: Vec3) {
         self.face.foot -= by;
         self.face.head -= by;
-        self.looked -= by.y;
-        self.rose[0] -= by.y;
+        self.looked[0] -= by.y;
+        self.stalls.from[0] -= by.y;
+        self.stalls.high -= by.y;
     }
     pub fn towards(&self) -> Vec3 {
         -self.face.out
@@ -330,24 +346,43 @@ impl Held {
         self.face.head.y - self.face.foot.y
     }
 
-    /// Whether they get on no more on their way up, and move to its middle instead.
-    fn homes(&mut self, feet: Vec3, rises: bool, dt: f32) -> bool {
-        if !rises || feet.y > self.rose[0] + STALLS[0] {
-            (self.rose, self.homes) = ([feet.y, 0.0], 0.0);
-            return false;
+    /// Where they go instead, up and along, if they get on no more: to its middle.
+    fn homes(&mut self, feet: Vec3, up: f32, along: f32, dt: f32) -> Option<[f32; 2]> {
+        let aside = self.face.off(feet)[1];
+        let s = &mut self.stalls;
+        let way = if up == 0.0 { 0.0 } else { up.signum() };
+        let turns = way != s.way;
+        if turns || (feet.y - s.high) * way > STALLS[0] {
+            s.tries = 0;
         }
-        self.rose[1] += dt;
-        self.homes -= dt;
-        if self.homes <= 0.0 && self.rose[1] > STALLS[1] {
-            let aside = self.face.off(feet)[1];
-            self.rose[1] = 0.0;
-            if aside.abs() > STALLS[2] {
-                self.homes = aside.abs() / WALL[2] + dt;
-                self.aside = aside.clamp(-self.face.half, self.face.half);
-                (self.dodge, self.pace) = (0.0, 0.0);
+        if s.homes <= 0.0 || turns {
+            let moves = along != 0.0 && (aside - s.from[1]).abs() > STALLS[0];
+            if turns || moves || (feet.y - s.from[0]) * way > STALLS[0] {
+                (s.way, s.from, s.waits, s.homes) = (way, [feet.y, aside], 0.0, 0.0);
+                return None;
             }
+            s.waits += dt;
+            let astray = aside.abs() > STALLS[2] || self.out > OUT[0] + STALLS[2];
+            if way == 0.0 || s.waits < STALLS[1] || !astray || s.tries >= BACKS {
+                return None;
+            }
+            if s.tries == 0 {
+                s.high = feet.y;
+            }
+            let back = BACK * f32::from(s.tries) / WALL[0];
+            s.tries += 1;
+            s.homes = back.max(aside.abs() / WALL[2]) + dt;
+            self.aside = aside.clamp(-self.face.half, self.face.half);
+            self.dodge = 0.0;
         }
-        self.homes > 0.0
+        s.homes -= dt;
+        if s.homes <= 0.0 {
+            (s.from, s.waits) = ([feet.y, aside], 0.0);
+        }
+        // Never back onto the ground.
+        let room = way < 0.0 || feet.y > self.face.foot.y + BACK * 0.5;
+        let back = if s.tries > 1 && room { -way } else { 0.0 };
+        Some([back * WALL[0], -(self.aside / dt).clamp(-WALL[2], WALL[2])])
     }
 
     pub fn go(
@@ -363,14 +398,18 @@ impl Held {
         let much = |n: f32| if n.abs() < PUSHES { 0.0 } else { n };
         let up = much(-way.dot(self.face.out));
         let along = much(way.dot(self.face.side())) * speeds[2];
-        let homes = !self.over && self.homes(feet, up > 0.0 && along == 0.0, dt);
-        let (up, along) = if homes {
-            let left = self.aside / dt;
-            (0.0, -left.clamp(-WALL[2], WALL[2]))
+        let homes = if self.over {
+            None
         } else {
-            (up, along)
+            self.homes(feet, up, along, dt)
         };
         let want = up * if up > 0.0 { speeds[0] } else { speeds[1] };
+        let [want, along] = homes.unwrap_or_else(|| {
+            let centres = !self.face.wall && up > 0.0;
+            let left = if centres { -self.aside / dt } else { 0.0 };
+            [want, along + left.clamp(-CENTRES, CENTRES)]
+        });
+        let up = if homes.is_some() { want } else { up };
         let body = if self.face.wall { body } else { &SLIM };
         if self.over {
             if up > 0.0 {
@@ -457,9 +496,13 @@ impl Held {
             self.pace = by.y / dt;
         }
         let top = self.face.head.y - 0.025;
-        let looks = (to.y - self.looked).abs() > 0.08 || to.y > top && self.looked <= top;
-        if up > 0.0 && to.y > self.face.head.y - 1.5 && looks {
-            self.looked = to.y;
+        let [high, beside] = self.looked;
+        let looks = (to.y - high).abs() > 0.08
+            || to.y > top && high <= top
+            || (self.aside - beside).abs() > 0.08
+            || self.aside == 0.0 && beside != 0.0;
+        if up > 0.0 && homes.is_none() && to.y > self.face.head.y - 1.5 && looks {
+            self.looked = [to.y, self.aside];
             return Goes::Over(to);
         }
         Goes::On(to)

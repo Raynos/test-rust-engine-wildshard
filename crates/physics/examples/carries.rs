@@ -2,8 +2,8 @@
 //! `cargo run --release -p physics --example carries -- zone.wshard zone.carries`
 //!
 //! Each is ridden standing, walking to and fro, running in circles, jumping, and on the board. It fails if somebody is
-//! left behind, slides, is in something solid, or is put back. The same if one stands still anywhere on it from
-//! any of its stops on. Then it says where one can walk off it while it rests, and back on. With `ONE=name` only those whose name begins so, and
+//! left behind, slides, is in something solid, or is put back. The same from places all over it, its edges too,
+//! from each of its stops on: standing, walking, running, on the board, and coming down on it when it has already left. Then it says where one can walk off it while it rests, and back on. With `ONE=name` only those whose name begins so, and
 //! with `SAY=0.5` where the rider is every half second. `ROUNDS=10` rides ten rounds.
 //! `LADDER="ladder a x y z x y z nx nz half"`: somebody takes this one from the highest stop, and must stay on it.
 
@@ -25,6 +25,8 @@ const BACKS: [&str; 2] = ["walking-hill", "mover-156"];
 
 struct World<'a> {
     backs: bool,
+    /// Nobody is put nearer to the edge of a mover than this.
+    edge: f32,
     touch: Touch,
     solid: Solid<'a>,
     zone: &'a Zone,
@@ -77,7 +79,7 @@ impl World<'_> {
             for k in 0..13 {
                 // Not on its edge, outside its walls.
                 let part = |i: i32, a: f32, b: f32| {
-                    let edge = ((b - a) * 0.25).min(0.4);
+                    let edge = ((b - a) * 0.25).min(self.edge);
                     a + edge + (b - a - 2.0 * edge) * (i as f32 + 0.5) / 13.0
                 };
                 let top = Vec3::new(part(i, min.x, max.x), max.y + 1.0, part(k, min.z, max.z));
@@ -164,28 +166,39 @@ impl World<'_> {
             Err(said)
         }
     }
-    /// Stands still on 25 places all over it for a round, from each of its stops on. Gives how many did, and those
-    /// who didn't end where they began: from which height, where on it, when they were off, and where they are then.
-    fn stays(&mut self, index: usize, period: f64) -> (u32, Vec<String>) {
+    /// From places all over it, its edges too, and from each of its stops on: somebody does that for some rounds, and
+    /// must never be off it. `late`: they come down on it a while after it has left. Gives how many did, and those who
+    /// didn't: from which height, where on it, when they were off, and where they were then.
+    fn stays(&mut self, index: usize, period: f64, rounds: f64, how: &str) -> (u32, Vec<String>) {
         let pose = |w: &Self, s: f64| w.touch.carries(0).expect("its movers").list(s)[index].2;
+        let [min, max] = self.touch.carries(0).expect("its movers").list(0.0)[index].3;
         let (mut all, mut lost, mut stops) = (0, Vec::new(), Vec::<f32>::new());
         for k in 0..160 {
-            let s = 1000.0 + period * k as f64 / 160.0;
-            let at = pose(self, s);
-            let rests = at.pos.distance(pose(self, s + 1.5).pos) < 0.05;
+            let mut s = 1000.0 + period * k as f64 / 160.0;
+            let rests = pose(self, s).pos.distance(pose(self, s + 1.5).pos) < 0.05;
             // What never rests begins somewhere.
             let last = k == 159 && stops.is_empty();
-            if !(rests || last) || stops.iter().any(|y| (y - at.pos.y).abs() < 1.0) {
+            let high = pose(self, s).pos.y;
+            if !(rests || last) || stops.iter().any(|y| (y - high).abs() < 1.0) {
                 continue;
             }
-            stops.push(at.pos.y);
+            stops.push(high);
+            if let Some(after) = how.strip_prefix("late ") {
+                let begins = pose(self, s).pos;
+                while rests && pose(self, s).pos.distance(begins) < 0.05 {
+                    s += 0.1;
+                }
+                s += after.parse::<f64>().expect("seconds");
+            }
+            let at = pose(self, s);
             let own = |p: Vec3| at.turn.inverse() * (p - at.pos);
+            self.edge = 0.05;
             let places = self.places(index, s);
+            self.edge = 0.4;
             let mut done: Vec<Vec3> = Vec::new();
-            let [min, max] = self.touch.carries(0).expect("its movers").list(s)[index].3;
-            for i in 0..25 {
-                let part = |i: i32| (i as f32 + 0.5) / 5.0;
-                let to = min + (max - min) * Vec3::new(part(i % 5), 0.0, part(i / 5));
+            for i in 0..49 {
+                let part = |i: i32| i as f32 / 6.0;
+                let to = min + (max - min) * Vec3::new(part(i % 7), 0.0, part(i / 7));
                 let far = |p: &Vec3| (own(*p) - to).with_y(0.0).length();
                 let near = places.iter().min_by(|a, b| far(a).total_cmp(&far(b)));
                 let Some(&place) = near.filter(|p| !done.contains(p)) else {
@@ -194,27 +207,69 @@ impl World<'_> {
                 done.push(place);
                 self.touch.set_time(s);
                 self.fetch(place);
-                let mut w = Walker::new(place + Vec3::Y * EYES, Vec3::ZERO);
-                let (mut t, mut off) = (0.0, None);
-                while t < period {
-                    self.walk(&mut w, s + t, 0.1, Vec3::ZERO);
-                    t += 0.1;
-                    let p = pose(self, s + t);
-                    let by = p.turn.inverse() * (w.feet() - p.pos) - own(place);
-                    if off.is_none() && (by.length() > 0.6 || !w.rides_along() && t > 0.5) {
-                        off = Some((t, w.feet()));
-                    }
-                }
+                let first = own(place);
+                // Where they walk to and fro they stay on it.
+                let (low, high) = (min.min(first) + 0.4, max.max(first) - 0.4);
+                let home = first.with_y(0.0).clamp(
+                    low.with_y(0.0).min(high.with_y(0.0)),
+                    low.with_y(0.0).max(high.with_y(0.0)),
+                );
+                let above = if how.starts_with("late") { 0.9 } else { 0.0 };
+                let from = place + Vec3::Y * above;
+                let mut who = if how == "board" {
+                    Who::Board(Box::new(Rider::new(from, Vec3::ZERO, 0.0)))
+                } else {
+                    Who::Foot(Box::new(Walker::new(from + Vec3::Y * EYES, Vec3::ZERO)))
+                };
                 all += 1;
-                let p = pose(self, s + t);
-                let by = p.turn.inverse() * (w.feet() - p.pos) - own(place);
-                if by.length() > 0.6 {
-                    let (t, feet) = off.unwrap_or((t, w.feet()));
-                    lost.push(format!(
-                        "from y {:.1} at {:.2} on it: off after {t:.1} s at {feet:.2}",
-                        at.pos.y,
-                        own(place)
-                    ));
+                let (mut t, mut feet, mut away) = (0.0f64, from, 0.0);
+                while t < period * rounds {
+                    t += DT as f64;
+                    self.touch.set_time(s + t);
+                    self.fetch(feet);
+                    let p = pose(self, s + t);
+                    let secs = t as f32;
+                    let to = match how {
+                        "walks" => Vec3::X * if secs % 2.0 < 1.0 { 0.5 } else { -0.5 },
+                        "runs" => Vec3::new((secs * 3.0).sin(), 0.0, (secs * 3.0).cos()) * 0.6,
+                        _ => Vec3::ZERO,
+                    };
+                    let mine = p.turn.inverse() * (feet - p.pos);
+                    let way = if to == Vec3::ZERO {
+                        to
+                    } else {
+                        ((home + to - mine) * 3.0).with_y(0.0).clamp_length_max(1.0)
+                    };
+                    let wish = Wish {
+                        way: (p.turn * way).with_y(0.0),
+                        run: how == "runs",
+                        ..Default::default()
+                    };
+                    let (rides, put);
+                    match &mut who {
+                        Who::Foot(w) => {
+                            w.go(&self.touch, &[HERE], wish, DT);
+                            (feet, rides) = (w.feet(), w.rides_along());
+                            put = w.counts.rescued + w.counts.freed;
+                        }
+                        Who::Board(r) => {
+                            r.go(&self.touch, &[HERE], wish, None, DT);
+                            (feet, rides) = (r.feet(), r.rides_along());
+                            put = r.counts.rescued + r.counts.freed;
+                        }
+                    }
+                    let by = p.turn.inverse() * (feet - p.pos) - first;
+                    let begins = secs < 1.5;
+                    // At its end a lift's floor may lie a little below the one that it comes to.
+                    let gone = by.with_y(0.0).length() > 1.6 || by.y.abs() > 0.7;
+                    away = if rides { 0.0 } else { away + DT };
+                    if put > 0 || !begins && (gone || away > 3.0) {
+                        lost.push(format!(
+                            "{how} from y {:.1} at {first:.2} on it: off after {t:.1} s at {feet:.2}, {by:.2} from there, put {put}",
+                            at.pos.y
+                        ));
+                        break;
+                    }
                 }
             }
         }
@@ -312,6 +367,7 @@ fn main() {
     touch.put_carries(0, carries);
     let mut world = World {
         backs: false,
+        edge: 0.4,
         touch,
         solid: zone.solid(),
         zone: &zone,
@@ -486,13 +542,17 @@ fn main() {
             bad += said.is_err() as u32;
             println!("{name:26} a ladder beside it: {said:?}");
         }
-        let (all, lost) = world.stays(i, *period as f64);
-        bad += lost.len() as u32;
-        println!(
-            "{name:26} stands still all over it, from its stops on: {} of {all} stay",
-            all as usize - lost.len()
-        );
-        lost.iter().for_each(|l| println!("   {l}  <--"));
+        for how in [
+            "stands", "walks", "runs", "board", "late 0.3", "late 1", "late 2",
+        ] {
+            let (all, lost) = world.stays(i, *period as f64, rounds, how);
+            bad += lost.len() as u32;
+            println!(
+                "{name:26} all over it, {how}: {} of {all} stay for {rounds} rounds",
+                all as usize - lost.len()
+            );
+            lost.iter().for_each(|l| println!("   {l}  <--"));
+        }
         for (y, off, on) in world.stops(i, *period as f64) {
             println!(
                 "{name:26} rests at y {y:.1}: {off} of 16 ways lead off it, {on} of them back on"

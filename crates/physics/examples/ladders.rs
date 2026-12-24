@@ -1,6 +1,5 @@
 //! Climbs every ladder and wall that is marked in a zone, on what is solid there: on from the ground, up, off at the
-//! top, on again up there, down, and off at the bottom. Then up from where they walk straight at its left or right
-//! edge, on by a jump from either side, off by a jump half way, and two at once who meet. `cargo run --release -p physics --example ladders -- a.wshard a.winds`
+//! top, on again up there, down, and off at the bottom. Then up and down at its left edge, its right edge and between, standing, walking and running, on by a jump from either side, off by a jump half way, and two at once who meet. `cargo run --release -p physics --example ladders -- a.wshard a.winds`
 
 #[allow(dead_code)] // Nothing moves here.
 mod zone;
@@ -81,6 +80,9 @@ struct One {
     returns: i32,
     /// Frames for which they have stood before the head up there without taking hold.
     waits: i32,
+    /// The part of it that they go to: metres beside its middle.
+    aside: f32,
+    run: bool,
 }
 impl One {
     fn at(world: &mut World, feet: Vec3) -> Self {
@@ -94,6 +96,8 @@ impl One {
             fastest: 0.0,
             returns: 0,
             waits: 0,
+            aside: 0.0,
+            run: false,
         }
     }
     fn go(&mut self, world: &mut World, mark: &Mark, way: Vec3, jump: bool) {
@@ -102,6 +106,7 @@ impl One {
         let wish = Wish {
             way,
             jump,
+            run: self.run,
             ..Default::default()
         };
         self.w.go(&world.touch, &world.near, wish, DT);
@@ -135,7 +140,8 @@ impl One {
     }
     /// The same for the way down.
     fn down(&mut self, world: &mut World, m: &Mark) -> bool {
-        let to = (m.head - self.w.feet()).with_y(0.0);
+        let part = Vec3::new(-m.out.z, 0.0, m.out.x) * self.aside;
+        let to = (m.head + part - self.w.feet()).with_y(0.0);
         let aside = to - m.out * to.dot(m.out);
         // A pull over an edge up there is no way down.
         let free = self.w.climbing().is_none_or(|c| c.how == How::Ledge);
@@ -253,15 +259,29 @@ fn main() {
         let last = one.w.feet();
         let whole = one.whole();
 
-        // Straight at it, from before its left part to before its right. Who takes hold gets up.
+        // From five places across it, standing, walking and running: straight ahead and up, then down again at the
+        // same part of it. Nobody steers.
         let side = Vec3::new(-m.out.z, 0.0, m.out.x);
-        let mut edges = Vec::new();
-        for part in [-1.2, -0.9, -0.6, -0.3, 0.3, 0.6, 0.9, 1.2] {
-            for far in [0.8, 1.3] {
+        let (mut tries, mut edges) = (0, Vec::new());
+        for part in [-1.0, -0.5, 0.0, 0.5, 1.0] {
+            for (how, far, run) in [
+                ("stands", 0.55, false),
+                ("walks", 1.3, false),
+                ("runs", 3.0, true),
+            ] {
                 let from = m.foot + m.out * far + side * m.half * part;
                 let mut e = One::at(world, from + Vec3::Y * 0.4);
+                (e.aside, e.run) = (m.half * part, run);
                 e.rest(world, m, 30);
-                let (mut held, mut up) = (None, false);
+                let begins = e.w.feet();
+                // No room there, or far below or above its foot: nobody comes from there.
+                let by = (begins - from).with_y(0.0).length();
+                if by > 0.15 || (begins.y - m.foot.y).abs() > 0.9 || !e.stands() {
+                    edges.push((true, format!("{how} at {part}: no room there, {begins:.2}")));
+                    continue;
+                }
+                tries += 1;
+                let (mut held, mut up, mut down) = (None, false, false);
                 for _ in 0..most {
                     e.go(world, m, -m.out, false);
                     if held.is_none() && e.w.climbing().is_some_and(|c| c.how != How::Ledge) {
@@ -272,14 +292,32 @@ fn main() {
                         break;
                     }
                 }
-                if let Some(held) = held {
-                    let good = up && e.whole();
-                    edges.push((good, part, far, held, e.w.feet(), e.through, e.inside));
+                let top = e.w.feet();
+                e.rest(world, m, 30);
+                let stays = up && e.stands() && e.w.feet().y > m.head.y - 0.4;
+                for _ in 0..if stays { most } else { 0 } {
+                    down = e.down(world, m);
+                    if down {
+                        break;
+                    }
+                }
+                if !(down && e.fastest < FALLS && e.whole()) {
+                    edges.push((
+                        false,
+                        format!(
+                            "{how} at {part}: from {begins:.2}, held {held:.2?}, up {up} {top:.2}, stays {stays}, \
+                             down {down} {:.2}, {:.1} m/s, through {}, inside {:.3}, {:?}",
+                            e.w.feet(),
+                            e.fastest,
+                            e.through,
+                            e.inside,
+                            e.w.climbing()
+                        ),
+                    ));
                 }
             }
         }
-        let tries = edges.len();
-        edges.retain(|e| !e.0);
+        let wrong = edges.iter().filter(|e| !e.0).count();
 
         // On by a jump from either side, if there is room to come from there.
         let (mut jumps, mut told) = (Vec::new(), Vec::new());
@@ -371,7 +409,7 @@ fn main() {
             && off
             && on_top
             && bottom
-            && edges.is_empty()
+            && wrong == 0
             && jumps.iter().all(|j| *j)
             && lets
             && two;
@@ -385,14 +423,17 @@ fn main() {
             say(on_top),
             say(on_top && slow),
             say(bottom),
-            tries - edges.len(),
+            tries - wrong,
             say(lets),
             say(two),
         );
+        for (_, e) in edges {
+            why.push(format!("EDGE {name} {e}"));
+        }
         if !fine {
             why.push(format!(
                 "WRONG {what} {name}: {}foot {:.2} head {:.2} out {:.2}; begins {begins:.2}, up {secs:.1} s to \
-                 {top:.2}, down {back:.1} s to {last:.2} at most {:.1} m/s, through {}, inside {:.3}; edges {edges:.2?}; jumps {told:.2?}; \
+                 {top:.2}, down {back:.1} s to {last:.2} at most {:.1} m/s, through {}, inside {:.3}; jumps {told:.2?}; \
                  let go {half} at {:.2} deep {:.3} {:?}; two {a_up} {a_down} {b_up} met {met} {:.1} m/s, a {:.2} {:?}, b {:.2} {:?}; {:?}; over them {}; a stands {:?}, over a {}, over b {}",
                 if bare { "NOTHING SOLID THERE, " } else { "" },
                 m.foot,
