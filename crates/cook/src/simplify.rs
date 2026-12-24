@@ -73,6 +73,8 @@ const LEFT: f64 = 0.6;
 const NARROW: f64 = 0.4;
 /// What is slimmer than this many errors may only move by a quarter of its width, so that half of it is left at least.
 const SLIM: f64 = 4.0;
+/// And it's at least this many times as long as it's wide. A house far away or a sill on a wall isn't slim.
+const LONG: f64 = 3.0;
 /// An edge is a ridge if both sides together go down from it by this much, as a slope.
 const RIDGE: f64 = 0.35;
 /// What a triangle shows from each side, by its normal times twice its area.
@@ -228,6 +230,8 @@ struct Work<'a> {
     strict: Vec<f64>,
     /// By place: what is around it is too slim to be made out.
     faint: Vec<bool>,
+    /// By place: it's on something slim, so what is seen of it has to stay, see `keeps`.
+    slim: Vec<bool>,
     /// How much looks count, up to 1: see `Goal::fair`.
     fade: f64,
 }
@@ -556,9 +560,13 @@ impl<'a> Work<'a> {
             whole: vec![false; mesh.tris.len()],
             strict: vec![1.0; if goal.parts { keys.len() } else { 0 }],
             faint: vec![false; if goal.parts { keys.len() } else { 0 }],
+            slim: vec![false; if goal.parts { keys.len() } else { 0 }],
         };
         if goal.parts {
-            (w.strict, w.faint) = (0..keys.len()).map(|p| w.strictness(p)).unzip();
+            let all: Vec<(f64, bool, bool)> = (0..keys.len()).map(|p| w.strictness(p)).collect();
+            w.strict = all.iter().map(|a| a.0).collect();
+            w.faint = all.iter().map(|a| a.1).collect();
+            w.slim = all.iter().map(|a| a.2).collect();
             if goal.stays {
                 w.hold_together();
             }
@@ -990,17 +998,24 @@ impl<'a> Work<'a> {
 
     /// How many times more a move counts at a place, squared, since what it is on is slim there: a post, a rope, a root.
     /// Its width is the second of its three sizes, so a board or a wall isn't slim, however thin.
-    fn strictness(&self, p: usize) -> (f64, bool) {
+    /// Also whether it's too slim to be made out, and whether it's slim at all.
+    fn strictness(&self, p: usize) -> (f64, bool, bool) {
         let wide = SLIM * self.goal.budget;
-        let mut width = self.width(p, wide);
+        let mut width = self.width(p, wide).1;
         // What bends looks wider the further one looks.
         for _ in 0..3 {
             if width >= wide {
-                return (1.0, false);
+                return (1.0, false, false);
             }
-            width = width.min(self.width(p, width));
+            width = width.min(self.width(p, width).1);
         }
-        ((wide / width.max(1e-3 * wide)).powi(2), width < self.goal.faint * self.goal.budget)
+        let faint = width < self.goal.faint * self.goal.budget;
+        // `width` looks a quarter further than it's told.
+        let (long, across) = self.width(p, LONG / 1.25 * width);
+        if long < LONG * width || across > 1.6 * width {
+            return (1.0, faint, false);
+        }
+        ((wide / width.max(1e-3 * wide)).powi(2), faint, true)
     }
     /// What is too slim to be made out stays all the same if it's all there is of a thing longer than an error, if it holds
     /// two parts together that are seen, as the pole does a lamp, or if it goes on in another group.
@@ -1050,12 +1065,13 @@ impl<'a> Work<'a> {
         }
     }
     /// How wide what is around a place is, as far as `wide` lets one see: from there on it's no matter.
-    fn width(&self, p: usize, wide: f64) -> f64 {
+    /// How long, too.
+    fn width(&self, p: usize, wide: f64) -> (f64, f64) {
         let at = self.pos[p];
         let reach = 1.25 * wide;
         let (mut seen, mut next, mut near) = (FxHashSet::from_iter([p]), std::collections::VecDeque::from([p]), vec![at]);
         let mut look = 8;
-        let mut width = 0.0;
+        let mut width = (0.0, 0.0);
         while let Some(o) = next.pop_front() {
             for k in self.neighbours(o) {
                 let (from, to) = (self.pos[o], self.pos[k]);
@@ -1073,8 +1089,9 @@ impl<'a> Work<'a> {
             }
             if near.len() >= look || next.is_empty() {
                 look = near.len() * 2;
-                width = crate::levels::sizes(&near).1;
-                if width >= wide {
+                let s = crate::levels::sizes(&near);
+                width = (s.0, s.1);
+                if width.1 >= wide {
                     break;
                 }
             }
@@ -1164,7 +1181,7 @@ impl<'a> Work<'a> {
     /// Whether what is around `p` and `q` can still be seen from every side after `p` has become `q`. Without this a
     /// post thinner than the error folds into a line in its middle, and only its ends stay.
     fn keeps(&self, p: usize, q: usize) -> bool {
-        if !self.goal.parts || self.faint[p] {
+        if !self.goal.parts || self.faint[p] || !self.slim[p] && !self.slim[q] {
             return true;
         }
         let mut list = self.neighbours(p);
