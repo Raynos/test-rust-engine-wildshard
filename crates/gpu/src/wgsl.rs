@@ -139,7 +139,8 @@ pub fn group_under(sky: Option<&ZoneShader>, shaders: &[ZoneShader], alpha: Alph
         Alpha::Solid | Alpha::Mask => "  alpha = z.sky_ground.w;\n",
         Alpha::Blend | Alpha::Add => "",
     };
-    if alpha == Alpha::Mask {
+    let holes = alpha == Alpha::Mask;
+    if holes {
         surfaces = format!("{}{surfaces}", hole(shaders));
     }
     let screen = if uses_screen(shaders) {
@@ -152,7 +153,12 @@ pub fn group_under(sky: Option<&ZoneShader>, shaders: &[ZoneShader], alpha: Alph
         .replace("//@MOVES\n", &moves)
         .replace("//@SURFACES\n", &surfaces)
         .replace("//@ALPHA\n", cut);
-    join(shaders, sky, &entry)
+    let code = join(shaders, sky, &entry);
+    if holes {
+        code.replacen("const WS_KEEPS = false;", "const WS_KEEPS = true;", 1)
+    } else {
+        code
+    }
 }
 
 /// What a zone's shader cuts out by a picture it cuts at any distance, and without its near page too, though
@@ -416,6 +422,9 @@ mod tests {
         let pixel = code.find("fn fs(").unwrap();
         assert!(code[hole..].contains(" ws_shade(") && !code[pixel..hole].contains(" ws_shade("));
         assert!(!group(&shaders, Alpha::Solid).contains("discard;"));
+        // Only there a surface is asked twice.
+        let keeps = |alpha| group(&shaders, alpha).contains("const WS_KEEPS = true;");
+        assert!(keeps(Alpha::Mask) && !keeps(Alpha::Solid) && !keeps(Alpha::Blend));
     }
 
     #[test]

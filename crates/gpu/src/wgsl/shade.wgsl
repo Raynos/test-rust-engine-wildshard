@@ -63,9 +63,28 @@ fn ws_tile(first_mip: u32, mips: u32, flags: u32, uv: vec2f, want: u32) -> vec4f
   }
   return vec4f(0.5, 0.5, 0.5, 1.0);
 }
+// What has holes asks its surface twice: first only for the hole. The first picture that it looks at is kept for the
+// second time, or each pixel of a leaf that stays would look everything up again.
+const WS_KEEPS = false;
+var<private> ws_kept: vec4f;
+var<private> ws_kept_from: vec4u;   // 1 + the texture, or 0 for none yet; then the texture's place and its step in x
+var<private> ws_kept_step: vec2f;
 fn ws_tex(m: MaterialRow, slot: u32, uv: vec2f, ddx: vec2f, ddy: vec2f) -> vec4f {
   let id = m.tex[min(slot, 15u)];
   if (id == NONE) { return vec4f(1.0); }
+  if (!WS_KEEPS) { return ws_tex_read(id, uv, ddx, ddy); }
+  let from_here = vec4u(id + 1u, bitcast<vec2u>(uv), bitcast<u32>(ddx.x));
+  let step = vec2f(ddx.y, ddy.x + ddy.y);
+  if (all(from_here == ws_kept_from) && all(step == ws_kept_step)) { return ws_kept; }
+  let seen = ws_tex_read(id, uv, ddx, ddy);
+  if (ws_kept_from.x == 0u) {
+    ws_kept = seen;
+    ws_kept_from = from_here;
+    ws_kept_step = step;
+  }
+  return seen;
+}
+fn ws_tex_read(id: u32, uv: vec2f, ddx: vec2f, ddy: vec2f) -> vec4f {
   let row = ws_tex_table[id];
   let first_mip = row.x;
   let mips = row.y;
