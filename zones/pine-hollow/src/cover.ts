@@ -3,6 +3,7 @@
 import { DataTexture, Group, Mesh, RepeatWrapping, Vector3, type BufferGeometry, type InstancedMesh, type MeshStandardMaterial, type Texture } from 'three';
 import { far, solid as firm, throwsShade, type Zone } from '@engine2/sdk';
 import { fernMaterial, grassMaterial, rockMaterial, scanMaterial } from '../shaders/cover.ts';
+import { closed } from './closed.ts';
 import type { Pixels } from './cuts/browser.ts';
 import { askedOf, pending, tex, texPair } from './cuts/gfx.ts';
 import { fit } from './pictures.ts';
@@ -86,7 +87,7 @@ export async function cover(zone: Zone, clear: (x: number, z: number, more?: num
     if (!cliff && model.startsWith('rock')) far(one, 'none', { thin: 300, gone: 700 });
     // A cliff leaves too, but a plain rock stays in its place.
     const whole = new Group(); whole.add(one);
-    if (cliff) { const plain = await plainRock(g, PLAIN); plain.name = `${name} far`; firm(far(one, 'none'), { surface: 'stone' }); whole.add(throwsShade(new Mesh(plain, material), false)); }
+    if (cliff) { const plain = await plainRock(g, PLAIN); plain.name = `${name} far`; one.geometry = closed(g, name); firm(far(one, 'none'), { surface: 'stone' }); whole.add(throwsShade(new Mesh(plain, material), false)); }
     for (const solid of [true, false]) {
       const some = list.filter((o) => blocks(o) === solid);
       if (some.length) zone.scatter(`${name}${solid ? '' : ' low'}`, whole, some.length, (at, i) => { kind.mesh.matrix.fromArray(kind.items, some[i]).decompose(at.position, at.quaternion, at.scale); at.position.y += lift(at.position.x, at.position.z); }, solid && !cliff ? { solid: { surface: model.startsWith('rock') ? 'stone' : 'wood' } } : {});
