@@ -68,7 +68,7 @@ fn main() {
     let me = Body::capsule(0.3, TALL);
     let only = args.get(2).zip(args.get(3)).map(|(a, b)| (a.parse().expect("a thing"), b.parse().expect("a side")));
     let (mut trips, mut wrong, mut moved) = (0, 0, 0);
-    let mut took = Vec::new();
+    let (mut took, mut longest) = (Vec::new(), Vec::new());
     for thing in 0..loose.len() {
         let home = loose.place(thing);
         for side in 0..8 {
@@ -90,7 +90,7 @@ fn main() {
             let mut tumble = Tumble::new();
             let tops: Vec<_> = (0..loose.len()).map(|i| w.below(loose.place(i) + Vec3::Y * 0.3)).collect();
             let (mut fastest, mut last, mut rested) = (0.0f32, Vec::<Shown>::new(), 0);
-            let mut stood = Vec::new();
+            let (mut stood, mut old) = (Vec::new(), Vec::new());
             for i in 0..720 {
                 let way = if i < 120 { -out } else { Vec3::ZERO };
                 w.fetch(who.feet());
@@ -99,6 +99,7 @@ fn main() {
                 tumble.step(&mut w.touch, &w.near, Some(Pusher::new(who.feet(), way * 4.0, &me)), None, DT);
                 let ms = from.elapsed().as_secs_f64() * 1e3;
                 took.push(ms);
+                longest.push((ms, tumble.gathered(), thing, side, i));
                 let now: Vec<Shown> = tumble.all_shown(&w.touch).collect();
                 for s in &now {
                     if let Some(b) = last.iter().find(|b| b.thing == s.thing) {
@@ -110,6 +111,9 @@ fn main() {
                     let at: Vec<_> = last.iter().map(|s| (s.thing, s.at, s.turn * Vec3::Y)).collect();
                     println!("{t}/{d} {i} {ms:.2} ms, feet {:.2}, {:?} {at:.2?}", who.feet(), tumble.counts());
                 }
+                if i == 600 {
+                    old = last.clone();
+                }
                 let same = |s: &Shown| stood.iter().any(|b: &Shown| b.thing == s.thing && b.at.distance(s.at) < 0.003);
                 if last.len() != stood.len() || !last.iter().all(same) {
                     (stood, rested) = (last.clone(), i);
@@ -120,7 +124,9 @@ fn main() {
             if fastest > 9.0 && !falls {
                 faults.push(format!("{fastest:.1} m/s"));
             }
-            if rested > 600 && !falls {
+            // A barrel may roll down a slope for a while.
+            let rolls = last.iter().any(|s| old.iter().any(|o: &Shown| o.thing == s.thing && o.at.distance(s.at) > 0.1));
+            if rested > 600 && !falls && !rolls {
                 faults.push("no rest".into());
             }
             let stuck = w.touch.out_of(&w.near, &me, who.feet() + Vec3::Y * 0.95).length();
@@ -164,6 +170,10 @@ fn main() {
     println!("{} things, {trips} trips, {moved} moved, {wrong} wrong", loose.len());
     took.push(0.0);
     took.sort_by(f64::total_cmp);
+    longest.sort_by(|a, b| b.0.total_cmp(&a.0));
+    for (ms, gathered, thing, side, i) in longest.iter().take(8) {
+        println!("{ms:.2} ms with the ground of {gathered}, thing {thing} from side {side}, frame {i}");
+    }
     let part = |p: f64| took[((took.len() - 1) as f64 * p) as usize];
     let mean = took.iter().sum::<f64>() / took.len() as f64;
     println!("a frame: {mean:.3} ms in the mean, {:.2} at p99, {:.2} at p99.9, {:.2} at most", part(0.99), part(0.999), part(1.0));

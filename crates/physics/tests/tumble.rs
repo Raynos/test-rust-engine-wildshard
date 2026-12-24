@@ -89,6 +89,19 @@ fn a_crate_slides_before_somebody_and_stays_where_it_was_left() {
 }
 
 #[test]
+fn a_jump_against_a_crate_leads_up_on_it() {
+    let mut p = Place::new(Vec3::new(-1.9, 0.01, 0.0));
+    for i in 0..90 {
+        let way = if p.who.feet().y > 0.7 { Vec3::ZERO } else { -Vec3::X };
+        p.who.go(&p.touch, &HERE, Wish { way, jump: i == 5, ..Default::default() }, DT);
+        let who = Pusher::new(p.who.feet(), way * 4.0, &Body::capsule(0.3, TALL));
+        p.tumble.step(&mut p.touch, &HERE, Some(who), None, DT);
+    }
+    let y = p.who.feet().y;
+    assert!((0.75..0.85).contains(&y), "{:?} {:?}", p.who.feet(), p.at(2));
+}
+
+#[test]
 fn a_barrel_tips_and_rolls() {
     let mut p = Place::new(Vec3::new(0.0, 0.01, 1.5));
     let fastest = p.go(Vec3::Z, 2.5);
@@ -110,6 +123,23 @@ fn what_stands_on_a_crate_falls_with_it() {
     assert!(low.at.x > 3.5 && fastest < 8.0, "{low:?} {fastest}");
     assert!(high.at.distance(Vec3::new(3.0, 0.8, 0.0)) > 0.3, "{high:?}");
     assert_eq!(p.tumble.counts()[1], 0);
+}
+
+#[test]
+fn a_whole_pile_wakes_over_a_few_frames() {
+    let mut p = Place::new(Vec3::new(0.0, 0.01, 0.0));
+    let rows = (0..12).map(|i| format!("at {} {} 0 0 0 0 1 1\n", 2.0 + 0.8 * (i % 4) as f32, 0.8 * (i / 4) as f32));
+    let list = "loose 1\nbox crate 0.4 0.4 0.4 0 0.4 0 4\n".to_string() + &rows.collect::<String>();
+    p.touch = land(&block(Vec3::new(-10., -2., -10.), Vec3::new(10., 0., 10.)), false);
+    p.touch.put_loose(HERE[0].zone, Loose::read(&list).expect("a list"));
+    let mut most = 0;
+    for _ in 0..240 {
+        p.go(Vec3::X, DT);
+        most = most.max(p.tumble.gathered());
+    }
+    let low = p.tumble.all_shown(&p.touch).map(|s| s.at.y).fold(f32::MAX, f32::min);
+    assert!(most <= 3 && p.tumble.counts()[0] == 12, "{most} {:?}", p.tumble.counts());
+    assert!(low > -0.1 && p.at(0).is_some_and(|a| a.at.x > 2.1), "{low} {:?}", p.at(0));
 }
 
 #[test]

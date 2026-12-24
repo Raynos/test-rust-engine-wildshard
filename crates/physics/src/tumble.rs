@@ -25,6 +25,8 @@ const TOUCHES: f32 = 0.05;
 const SHY: f32 = 0.01;
 /// The ground is gathered so many metres round a body, and anew when it has moved by a part of that.
 const ROUND: f32 = 0.6;
+/// For so many bodies in one frame: a whole stack that wakes takes a few frames, and none of them is long.
+const GATHERS: u32 = 3;
 const STEP: f32 = 1.0 / 60.0;
 /// Steps in one frame. A slower frame sees them move slower.
 const STEPS: u32 = 4;
@@ -344,6 +346,8 @@ pub struct Tumble {
     live: Vec<Option<Live>>,
     left: f32,
     clock: u32,
+    /// Bodies whose ground was gathered in this frame.
+    gathered: u32,
     shown: Vec<Shown>,
     corners: Vec<Vector>,
 }
@@ -366,6 +370,7 @@ impl Tumble {
             live: (0..MOST).map(|_| None).collect(),
             left: 0.0,
             clock: 0,
+            gathered: 0,
             shown: Vec::new(),
             corners: Vec::new(),
         }
@@ -376,6 +381,11 @@ impl Tumble {
         let all = self.live.iter().flatten();
         let moves = all.clone().filter(|l| !self.world.bodies[l.body].is_sleeping());
         [all.count(), moves.count()]
+    }
+
+    /// For how many bodies the last step gathered the ground.
+    pub fn gathered(&self) -> u32 {
+        self.gathered
     }
 
     /// Copies that are drawn elsewhere since the last call.
@@ -399,6 +409,7 @@ impl Tumble {
         dt: f32,
     ) {
         self.clock += 1;
+        self.gathered = 0;
         if pages.things.zones.is_empty() {
             return;
         }
@@ -679,7 +690,8 @@ impl Tumble {
             let Some(co) = b.colliders().first().filter(|_| !b.is_sleeping()) else { continue };
             let co = &self.world.colliders[*co];
             let hit = query::contact(&me, &capsule, co.position(), co.shape(), 0.0);
-            let Ok(Some(hit)) = hit else { continue };
+            // What only leans on somebody may rest there.
+            let Some(hit) = hit.ok().flatten().filter(|h| h.dist < -SHY * 0.5) else { continue };
             let (to, at) = (g(hit.normal1), hit.point2);
             // Nobody is lifted by what they stand on, and nothing is pressed into the ground.
             let to = if to.y < 0.0 { to.with_y(0.0) } else { to };
@@ -737,7 +749,7 @@ impl Tumble {
         }
     }
 
-    /// Gathers the solid things round a body anew if it has left where they were gathered.
+    /// Gathers the solid things round a body anew if it has left where they were gathered. False if it has to wait.
     fn ground(&mut self, pages: &Pages, near: &Near, i: usize) -> bool {
         let Some(l) = &mut self.live[i] else { return true };
         let b = &self.world.bodies[l.body];
@@ -747,8 +759,13 @@ impl Tumble {
         let at = g(b.translation());
         // Those that lie still count as ground for nobody: they are bodies, or `Things::each` gives them.
         let old = l.seen != pages.pages_came();
-        if at.distance(l.round) < ROUND * 0.5 && !old {
+        let gone = at.distance(l.round);
+        if gone < ROUND * 0.5 && !old {
             return true;
+        }
+        if self.gathered == GATHERS {
+            // What was gathered reaches a little further still, and pages that came may be anywhere.
+            return gone < ROUND * 0.9;
         }
         let co = &self.world.colliders[b.colliders()[0]];
         let wide = g(co.shape().compute_local_aabb().half_extents()).length() + ROUND;
@@ -761,6 +778,7 @@ impl Tumble {
         if !pages.has(&one, line.from, Vec3::ZERO, line.wide) {
             return false;
         }
+        self.gathered += 1;
         let close = pages.close(&one, &line);
         self.corners.clear();
         let (live, zone, corners) = (&self.live, self.zone, &mut self.corners);
@@ -841,6 +859,19 @@ impl Things {
 impl Pages {
     pub fn loose(&self, zone: u32) -> Option<&Loose> {
         self.things.zones.iter().find(|z| z.0 == zone).map(|z| &z.1)
+    }
+    /// Whether `at` is on or in a loose thing, where that is now.
+    pub(crate) fn is_loose(&self, near: &[Near], at: Vec3) -> bool {
+        let things = &self.things;
+        near.iter().any(|n| {
+            let p = at - n.at;
+            let away = || things.away.iter().filter(|a| a.zone == n.zone);
+            let Some(loose) = self.loose(n.zone) else { return false };
+            let close = |i: &usize| loose.things[*i].at.distance_squared(p) < 36.0;
+            let mut homes = (0..loose.len()).filter(close);
+            away().any(|a| a.now.has(p, 0.05))
+                || homes.any(|i| away().all(|a| a.thing != i) && loose.block(i).has(p, 0.05))
+        })
     }
     /// The loose things of a kind of zone, which stay from then on.
     pub fn put_loose(&mut self, zone: u32, loose: Loose) {

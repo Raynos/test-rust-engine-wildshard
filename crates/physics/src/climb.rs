@@ -223,6 +223,10 @@ impl Climb {
         let Some(pull) = find(touch, near, body, feet, wish.normalize(), [low, most]) else {
             return false;
         };
+        // On foot a crate is pushed. Whoever jumps against it gets up on it.
+        if rises.is_none() && touch.is_loose(near, pull.at(1.0)) {
+            return false;
+        }
         // A jump that gets up there by itself is quicker.
         if rises
             .is_some_and(|r| r > 0.0 && r * r / (2.0 * crate::walker::GRAVITY) > pull.high + 0.05)
