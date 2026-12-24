@@ -475,6 +475,8 @@ pub struct Stats {
     pub entries: u32,
     /// So many of those in flight that won't come, by all that is known: see `Brain::is_lost`.
     pub lost_pages: u32,
+    /// The same of those in the queue, one for each thing.
+    pub lost_queued: u32,
     pub easing: u32,
     pub queued: u32,
     pub in_flight: u32,
@@ -557,6 +559,15 @@ pub struct Stats {
     pub near_px: [f32; 2],
     /// The same at any distance.
     pub seen_px: [f32; 2],
+}
+
+impl Stats {
+    /// What is still to be loaded, slid or looked at. 0 while standing still. What can't be had is finished, too,
+    /// though it is asked for again now and then: else a world without one zone's file would never come to rest.
+    pub fn unsettled(&self) -> u32 {
+        let lost = self.lost_queued + self.lost_pages;
+        (self.queued + self.in_flight).saturating_sub(lost) + self.easing + self.cut_left + self.want_left
+    }
 }
 
 /// Nothing has come in for a while although something is waiting: see [`Brain::stalled`].

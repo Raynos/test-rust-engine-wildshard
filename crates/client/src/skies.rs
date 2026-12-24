@@ -106,9 +106,13 @@ fn only(mut skies: [Sky; 4], stays: impl Fn(&Sky) -> bool) -> Option<[Sky; 4]> {
 }
 
 impl Skies {
-    /// Skies that belong here and aren't whole, or came late and are still on their way in.
+    /// Skies that belong here and aren't whole, or came late and are still on their way in. One that takes longer
+    /// than `PATIENCE` may never come: its zone's file can't be had. Nothing else waits for it.
     pub fn unsettled(&self) -> u32 {
-        self.missing.max(self.late as u32)
+        match self.waited > PATIENCE {
+            true => 0,
+            false => self.missing.max(self.late as u32),
+        }
     }
 
     /// Somebody has put the camera elsewhere. The very start is none: there one looks on.
@@ -283,6 +287,20 @@ mod tests {
         assert_eq!(share(&run(PATIENCE - 1.0), [0, 0]), 1.0);
         let s = run(5.0);
         assert!(share(&s, [5, 5]) > 0.999 && s.unsettled() == 0);
+    }
+
+    #[test]
+    fn nothing_waits_for_ever_for_a_sky_that_cannot_be_had() {
+        let mut s = at([0, 0], 0.0, 0.0);
+        let mut run = |secs: f32| {
+            for _ in 0..(secs * 10.0) as u32 {
+                s.step([5, 5], [0.0; 2], |_| true, whole_if(|c| c == [0, 0]), Some(0.1));
+            }
+            s
+        };
+        assert_eq!(run(PATIENCE - 1.0).unsettled(), 1);
+        let s = run(2.0);
+        assert_eq!((share(&s, [0, 0]), s.missing, s.unsettled()), (1.0, 1, 0));
     }
 
     #[test]

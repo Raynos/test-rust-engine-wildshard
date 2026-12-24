@@ -93,6 +93,8 @@ fn a_lost_zone(gone: u32, seats: bool) {
     assert!(there.0 < 40.0 && full.0 < 40.0, "the test itself never gets there");
     assert!(came.0 < there.0 + 3.0, "never complete, or late");
     assert_eq!(came.1, 0, "a question now and then isn't something missing");
+    assert!(s.queued > 0, "it is still wanted");
+    assert_eq!(s.unsettled(), 0, "what can't be had is still waited for");
     assert!((lost.brain.wanted_px() - without.brain.wanted_px()).abs() < 1.0e-3);
     let (a, b) = (drawn(&without), drawn(&lost));
     for c in (0..25).filter(|&c| c != gone as usize) {

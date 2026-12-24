@@ -1115,7 +1115,10 @@ impl Brain {
     fn wait_for(&mut self, h: u32) {
         let a = self.asset(h);
         if self.is_lost(h) {
-            self.stats.lost_pages += if a.state == State::Sent { u32::from(a.n) } else { 0 };
+            match a.state {
+                State::Sent => self.stats.lost_pages += u32::from(a.n),
+                _ => self.stats.lost_queued += 1,
+            }
             return;
         }
         let (n, soon) = (u32::from(a.n), a.need_at < self.now + f64::from(self.cfg.lead_s));
@@ -1144,7 +1147,7 @@ impl Brain {
         let best = &mut most[..n];
         self.missing = [[0.0; 2]; 2];
         self.follow.waiting = [0; 2];
-        self.stats.lost_pages = 0;
+        (self.stats.lost_pages, self.stats.lost_queued) = (0, 0);
         for i in 0..self.held.len() {
             self.miss(self.held[i]);
         }
@@ -1239,7 +1242,10 @@ impl Brain {
         let x = self.asset_mut(h);
         (x.state, x.ticket, x.asked_at) = (State::Sent, ticket, now);
         self.stats.asked += 1;
-        self.stats.lost_pages += if a.lost { n } else { 0 };
+        if a.lost {
+            self.stats.lost_pages += n;
+            self.stats.lost_queued = self.stats.lost_queued.saturating_sub(1);
+        }
         let near = self.is_near(h);
         self.asks.push(Ask {
             ticket: self.number(ticket),

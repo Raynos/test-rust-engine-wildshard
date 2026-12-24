@@ -1268,8 +1268,7 @@ impl World {
     /// What the streamer still has to load, slide or look at, and skies that belong here and aren't whole. 0 while
     /// standing still.
     pub fn unsettled(&self) -> u32 {
-        let s = &self.brain.stats;
-        s.queued + s.in_flight + s.easing + s.cut_left + s.want_left + self.skies.unsettled()
+        self.brain.stats.unsettled() + self.skies.unsettled()
     }
 
     /// Good enough to fly at the place where the camera was last put: the shaders of the zones around the camera are
