@@ -113,7 +113,7 @@ fn a_lift_takes_along_who_stands_on_it_just_as_the_picture_shows_it() {
         assert!(now < 0.5 || w.rides_along() && w.velocity().length() < 0.01);
         assert!((w.feet().x - 0.5).abs() < 0.01);
     });
-    assert_eq!(w.counts.rescued + w.counts.freed, 0);
+    assert_eq!(w.counts.rescued + w.counts.freed + w.counts.hopped, 0);
 }
 
 #[test]
@@ -531,7 +531,7 @@ fn whoever_stands_between_a_mover_and_a_wall_or_a_floor_stays_on_their_side() {
                     } else {
                         feet.x < -0.2
                     };
-                    assert!(stays, "{speed} m/s, {more}, at {now}: {w:?}");
+                    assert!(stays && w.counts.hopped == 0, "{speed} m/s, {more}, at {now}: {w:?}");
                 });
             }
         }

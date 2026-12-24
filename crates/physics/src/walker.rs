@@ -11,7 +11,7 @@ use crate::ladder::Comes;
 use crate::pool::{Here, Near, Touch};
 use crate::swim::Swim;
 use crate::wind::{Blown, Goes};
-use glam::Vec3;
+use glam::{Quat, Vec3};
 use rapier3d::control::{
     CharacterAutostep, CharacterLength::Absolute, KinematicCharacterController,
 };
@@ -53,6 +53,11 @@ const SHOULDER: f32 = 0.1;
 const SKIN: f32 = 0.002;
 /// Metres below the lowest solid thing where a fall ends.
 const LOST: f32 = 5.0;
+/// Seconds in one place in the air, touching nothing, after which it jumps by itself.
+const HANGS: f32 = 0.5;
+/// The way of that jump if no key says one: where they last wanted to go, and after each jump that did not help so far
+/// round, in radians, so that it soon has tried all sides.
+const TURNS: f32 = 2.4;
 /// Seconds in the air without getting anywhere, after which it may stand: it is wedged.
 const WEDGED: f32 = 0.25;
 /// Out of a pit whose sides are all too steep it scrambles: up what is less steep than this,
@@ -94,6 +99,8 @@ pub struct Counts {
     pub rescued: u32,
     /// Times it was put back after getting nowhere in a hole.
     pub freed: u32,
+    /// Times it jumped by itself, because it hung in the air.
+    pub hopped: u32,
 }
 
 /// All places are its feet, in metres from the same point as `Near::at`.
@@ -117,6 +124,12 @@ pub struct Walker {
     rest: f32,
     /// For so many seconds it has fallen without getting away from here.
     wedged: f32,
+    /// A mover has been near since they last stood on something.
+    by_mover: bool,
+    /// Where they last wanted to go, whether they want it now, and the jumps by itself since they last stood.
+    heads: Vec3,
+    steers: bool,
+    hops: u8,
     hangs: Vec3,
     /// For so many seconds it has pushed without getting on.
     leans: f32,
@@ -228,6 +241,10 @@ impl Walker {
             lag_before: 0.0,
             rest: 0.0,
             wedged: 0.0,
+            by_mover: false,
+            heads: Vec3::ZERO,
+            steers: false,
+            hops: 0,
             hangs: feet,
             leans: 0.0,
             anchor: feet,
@@ -582,6 +599,10 @@ impl Walker {
             top *= SCRAMBLE_SPEED;
         }
         let want = Vec3::new(wish.way.x, 0.0, wish.way.z).clamp_length_max(1.0) * top;
+        self.steers = want != Vec3::ZERO;
+        if self.steers {
+            self.heads = want.normalize();
+        }
         let level = Vec3::new(self.velocity.x, 0.0, self.velocity.z);
         let goes = if self.ground.is_some() {
             Goes::Stands
@@ -841,6 +862,7 @@ impl Walker {
         }
         let down = if face.is_some() { CLIMB } else { 0.01 };
         self.ground = None;
+        self.by_mover |= self.carried.awake;
         if velocity.y <= 0.
             && let Some(h) = touch.ground(middle(self.feet), down)
             && h.normal.y > 0.02
@@ -852,6 +874,7 @@ impl Walker {
             && support.y >= slope
         {
             self.ground = Some(support);
+            (self.by_mover, self.hops) = (self.carried.awake, 0);
             self.kind = h.kind;
             self.carried.under = h.on;
             self.settled = h.normal.dot(support) > 0.95 && support.y >= STANDS;
@@ -862,9 +885,11 @@ impl Walker {
         // controller impact. Stop a correction from pushing us through
         // a thin wall if the previous position was already clear.
         let out = touch.out_of(near, &body(), middle(self.feet));
+        let mut held = false;
         if out.length_squared() > 0.01 * 0.01
             && touch.out_of(near, &body(), middle(start)) == Vec3::ZERO
         {
+            held = true;
             self.feet = start;
             self.ground = face;
             self.carried.under = under;
@@ -909,6 +934,19 @@ impl Walker {
                     self.pit = Some(self.feet);
                     velocity = Vec3::ZERO;
                 }
+            }
+            // Whoever falls through rock that is open from above meets its underside from behind, and is put back again
+            // and again. A jump gets them out, so they get it by themselves, and go where the keys say. Not whom a mover
+            // pushed there: that could be up through a floor.
+            // Only in a plain fall: not on a glider, in water or in an air stream.
+            let falls = !self.glide.is_open() && !self.blown.is_carried() && self.swim == Swim::No;
+            if held && falls && self.ground.is_none() && !self.by_mover && self.wedged > HANGS {
+                if !self.steers {
+                    velocity = Quat::from_rotation_y(TURNS * f32::from(self.hops)) * self.heads * WALK;
+                }
+                (velocity.y, self.jumps, self.wedged) = (JUMP, 1, 0.0);
+                self.hops = self.hops.saturating_add(1);
+                self.counts.hopped += 1;
             }
         }
         self.nowhere = if self.feet == start && face.is_some() {
