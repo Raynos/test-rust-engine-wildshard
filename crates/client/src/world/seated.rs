@@ -30,6 +30,8 @@ const FIRST_THROUGH: u32 = 8 + OWN_LISTS[0];
 const BLOCKS_A_FRAME: usize = 32;
 /// With more zones to write than this, all are written at once.
 const FEW: usize = 256;
+/// The shader of a sky that one sees goes before others, as if it had been wanted so many seconds ago.
+const FIRST: f64 = 3_600.0;
 /// The streamer needs four frames to look at all places, and may be in the middle.
 const QUIET: u32 = 8;
 
@@ -406,7 +408,8 @@ impl World {
         Some(())
     }
 
-    fn open_tables(&mut self, r: &Renderer, s: Seat) -> Option<()> {
+    fn open_tables(&mut self, r: &mut Renderer, s: Seat) -> Option<()> {
+        let is_here = self.kind_away(s.content) <= BESIDE;
         let k = &mut self.kinds[s.content as usize];
         let (f, pools) = (&k.facts, &r.pools);
         let n = needs::of(f, 0)[TABLES];
@@ -457,6 +460,7 @@ impl World {
             live: live.first,
             tiles,
         });
+        k.request(r, self.own_shaders, TABLES, is_here);
         k.light();
         k.write_bits(r, &self.tables.baked);
         self.tables.change(s.content, true);
@@ -499,7 +503,6 @@ impl World {
             broken: false,
         };
         write_plants(&r.pools, f, &rows);
-        k.request(r, self.own_shaders, |kind| kind == SKY);
         let filling = Filling {
             seat: s,
             which,
@@ -639,7 +642,7 @@ impl World {
         if (0..2).any(|i| lists[i].len() < count[i]) {
             return None;
         }
-        k.request(r, self.own_shaders, |kind| kind != SKY);
+        k.request(r, self.own_shaders, SHADERS, false);
         // The lowest numbers come first, so that they follow the order of the file.
         lists[1].sort_unstable_by(|a, b| b.cmp(a));
         let sheets = k.facts.looks.iter().enumerate();
@@ -720,6 +723,7 @@ impl World {
                 k.at.tables = None;
                 k.light();
                 self.tables.kinds.leave(s.seat, s.turn);
+                self.forget_shaders(r, n, TABLES);
             }
             PLANTS => {
                 self.tables.bare.retain(|b| *b != s);
@@ -731,7 +735,6 @@ impl World {
                     self.tables.blocks.extend(here);
                 }
                 self.tables.plants.leave(s.seat, s.turn);
-                self.forget_shaders(r, n, true);
             }
             MODELS => {
                 k.at.models = None;
@@ -775,15 +778,15 @@ impl World {
                         self.tables.lists[1].push(list);
                     }
                 }
-                self.forget_shaders(r, n, false);
+                self.forget_shaders(r, n, SHADERS);
             }
         }
     }
 
     /// Shaders that nobody has begun needn't be made, unless another kind waits for the same one.
-    fn forget_shaders(&mut self, r: &mut Renderer, n: usize, skies: bool) {
+    fn forget_shaders(&mut self, r: &mut Renderer, n: usize, rung: usize) {
         for i in 0..self.kinds[n].jobs.len() {
-            if (self.kinds[n].facts.jobs[i].kind == SKY) != skies {
+            if needs::rung_of(&self.kinds[n].facts.jobs[i]) != rung {
                 continue;
             }
             let h = std::mem::replace(&mut self.kinds[n].jobs[i], Handle::NONE);
@@ -927,12 +930,12 @@ impl Kind {
             .write_material_bits(tables.materials, &bits.collect::<Vec<_>>());
     }
 
-    /// Asks for those of its shaders. One that is refused, because it was blamed for a lost card or
-    /// because the list is full, draws as baked.
-    fn request(&mut self, r: &mut Renderer, own_shaders: bool, which: impl Fn(u32) -> bool) {
-        let now = gpu::js::now_ms() / 1000.0;
+    /// Asks for those of its shaders that go with this seat. One that is refused, because it was blamed for a lost
+    /// card or because the list is full, draws as baked. `first`: before all that nobody sees yet.
+    fn request(&mut self, r: &mut Renderer, own_shaders: bool, rung: usize, first: bool) {
+        let now = gpu::js::now_ms() / 1000.0 - if first { FIRST } else { 0.0 };
         let jobs = self.facts.jobs.iter().zip(&self.codes).enumerate();
-        for (i, (job, code)) in jobs.filter(|j| own_shaders && which(j.1.0.kind)) {
+        for (i, (job, code)) in jobs.filter(|j| own_shaders && needs::rung_of(j.1.0) == rung) {
             let hash = content(job);
             let handle = if job.kind == SKY {
                 r.pipelines.request_sky(hash, code, now)
@@ -948,6 +951,32 @@ impl Kind {
     pub(super) fn spread_field(&self, pools: &Pools, i: usize, share: f32) {
         if let Some(rows) = &self.at.plants {
             write_field(pools, &self.facts, rows, i, share);
+        }
+    }
+
+    /// What there is of its own sky. Whole is one whose shader is made, or will never be, with its coarse clouds.
+    pub(super) fn own_sky(&self, r: &Renderer, has_tile: impl Fn(u32) -> bool) -> Own {
+        let job = self.sky_job();
+        let comes = job.is_some_and(|h| !matches!(r.pipelines.state(h), State::Ready | State::Dropped));
+        match self.sky().filter(|_| !comes) {
+            None => Own::Nothing,
+            Some(_) if self.clouds.iter().all(|&b| has_tile(b)) => Own::Whole,
+            Some(_) => Own::NoClouds,
+        }
+    }
+
+    /// What draws its sky, if it has a shader of its own.
+    pub(super) fn sky_job(&self) -> Option<Handle> {
+        let job = self.facts.skies.first().filter(|_| self.sky().is_some());
+        let job = job.and_then(|&j| self.jobs.get(j as usize)).copied();
+        job.filter(|&h| h != Handle::NONE)
+    }
+
+    /// The camera sees its sky, or should: its shader goes before all others, and one that was thrown out is made again.
+    pub(super) fn hurry_sky(&mut self, r: &mut Renderer, own_shaders: bool) {
+        let state = self.sky_job().map(|h| r.pipelines.state(h));
+        if matches!(state, Some(State::Queued | State::Dropped)) {
+            self.request(r, own_shaders, TABLES, true);
         }
     }
 

@@ -19,10 +19,10 @@ use crate::pos::{PITCH, path_dist, scale};
 
 /// The kind's file is open: its groups can be asked for, and its ground's picture.
 pub const FILE: usize = 0;
-/// All that isn't named elsewhere: materials, textures, lamps, facts. Land finer than
+/// All that isn't named elsewhere: materials, textures, lamps, facts, the kind's own sky. Land finer than
 /// [`COARSE`] needs it.
 pub const TABLES: usize = 1;
-/// Plants and the kind's own sky, in the 3 x 3 cells round the camera.
+/// Plants, in the 3 x 3 cells round the camera.
 pub const PLANTS: usize = 2;
 /// Models and their parts, for copies near and far.
 pub const MODELS: usize = 3;

@@ -6,7 +6,7 @@ use stream::meta::Placement;
 use stream::pos::WorldPos;
 use stream::sim::flight::{Camera, Rig, jumpy};
 use stream::sim::host::Net;
-use stream::sim::model::{Kind, LIGHT, MIDDLING, World, Zone};
+use stream::sim::model::{Kind, LIGHT, MIDDLING, SKY, World, Zone};
 use stream::{Config, check, follow::SLOW_PX};
 
 const COUNTS: [u32; 10] = [400, 60, 300, 50, 200, 40, 100, 20, 30, 1];
@@ -225,6 +225,39 @@ fn a_flight_begins_with_fewer_bytes_when_nothing_else_is_asked_for() {
     };
     let (few, usual) = (bytes(true), bytes(false));
     assert!(few < usual, "{few} bytes, and without it {usual}");
+}
+
+/// Whoever comes to a zone should find its sky there, and not wait for it. But before one can fly nobody pays for a
+/// sky that is out of sight.
+#[test]
+fn skies_are_there_two_zones_ahead_once_the_picture_is_good() {
+    let mut world = small_world(3);
+    for z in &mut world.zones {
+        z.kind.sky = true;
+    }
+    let net = Net { bytes_per_s: 3.0e6, latency_s: 0.05, jitter_s: 0.01, segment: 1, ..Net::local() };
+    let mut rig = Rig::new(small(), net, &world, 1);
+    rig.brain.line_brings(net.bytes_per_s as f32, 0.06);
+    rig.brain.look([1.0, 0.0, 0.0]);
+    // By how many cells away: zones that have their coarse clouds.
+    let skies = |rig: &Rig| {
+        let mut n = [0; 4];
+        for (i, p) in world.places.iter().enumerate() {
+            let there = rig.brain.tile_block(i as u32, SKY[0].block).is_some();
+            n[p.origin.cell[0].abs().max(p.origin.cell[1].abs()) as usize] += u32::from(there);
+        }
+        n
+    };
+    let mut fit = None;
+    for _ in 0..60 * 120 {
+        rig.frame(WorldPos::new(0, 0, HERE), [0.0; 3], false, &mut |work| work());
+        rig.check().unwrap();
+        if fit.is_none() && rig.brain.fit_to_fly() {
+            fit = Some(skies(&rig));
+        }
+    }
+    assert_eq!(fit.expect("one can fly")[2..], [0, 0], "none of these before one can fly");
+    assert_eq!(skies(&rig), [1, 8, 16, 0]);
 }
 
 #[test]

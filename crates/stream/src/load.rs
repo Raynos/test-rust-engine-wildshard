@@ -42,6 +42,9 @@ const STEP: f64 = 32.0;
 const BLUR_COUNTS: f32 = 0.125;
 /// How much a missing sky counts for, in pixels: its coarse textures, and the sharper ones.
 const SKY_PX: [f32; 2] = [16.0, 4.0];
+/// The coarse ones come this far ahead once the picture is good: in the 5 x 5 cells round the camera. Until then only
+/// in the 3 x 3, as `reach` says.
+const SKY_AHEAD: f32 = 2.5 * PITCH;
 /// Something lost that is asked for again is refused within so many seconds, if it is still lost.
 const REFUSED_S: f64 = 1.0;
 /// So many frames after there was no room to ask for near pages, nobody waits for any.
@@ -521,9 +524,12 @@ impl Brain {
                     self.near_wanted(at, &n, t.reach, have)
                 } else if t.tiles & SKY != 0 {
                     let more = self.cfg.tile_lead_s * self.speed + if have { 10.0 } else { 0.0 };
-                    let gap = at[0].abs().max(at[2].abs()) - t.reach - more;
-                    // The sharper ones wait until the picture is that good.
-                    let due = have || t.reach > PITCH || self.wanted_px() < SKY_PX[1];
+                    // The sharper ones wait until the picture is that good, and so do those of zones further off.
+                    let good = have || self.wanted_px() < SKY_PX[1];
+                    let is_coarse = t.reach > PITCH;
+                    let reach = if is_coarse && good { SKY_AHEAD } else { t.reach };
+                    let gap = at[0].abs().max(at[2].abs()) - reach - more;
+                    let due = is_coarse || good;
                     if due { (gap <= 0.0, gap.abs()) } else { (false, LONG) }
                 } else {
                     let reach = (t.reach * sharp).min(n.reach);

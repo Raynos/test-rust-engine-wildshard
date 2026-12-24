@@ -43,6 +43,8 @@ pub struct Kind {
     pub picture: bool,
     /// It has a field of plants with a texture of their own: see [`PLANTS`].
     pub plants: bool,
+    /// Its sky has clouds from a texture: see [`SKY`].
+    pub sky: bool,
     /// Boxes that break promise 1 of [`ChildRef`]: each holds only a corner of its group.
     pub crooked: bool,
     /// See `seats.rs`.
@@ -51,6 +53,11 @@ pub struct Kind {
 
 /// The made-up texture of plants: its first tile, and as far as the last plant stands.
 pub const PLANTS: TexRef = TexRef { block: 1 << 22, reach: 130.0, tiles: 9 };
+/// The made-up texture of a sky, coarse and sharp, with the reach that `real.rs` gives them.
+pub const SKY: [TexRef; 2] = [
+    TexRef { block: 1 << 23, reach: 1.5 * PITCH, tiles: 9 | crate::meta::SKY },
+    TexRef { block: (1 << 23) + 16, reach: 0.5 * PITCH + 300.0, tiles: 16 | crate::meta::SKY },
+];
 /// First tiles of the made-up ground pictures' mips.
 pub const PICTURE_MIPS: [u32; 3] = [1 << 21, (1 << 21) + 4, (1 << 21) + 5];
 
@@ -69,6 +76,7 @@ const PLAIN: Kind = Kind {
     near: false,
     picture: false,
     plants: false,
+    sky: false,
     crooked: false,
     needs: [[0; 8]; RUNGS],
 };
@@ -110,6 +118,7 @@ pub const FLOOR_STACK: Kind = Kind {
     near: false,
     picture: false,
     plants: false,
+    sky: false,
     crooked: false,
     needs: [[0; 8]; RUNGS],
 };
@@ -336,6 +345,9 @@ impl Zone {
         }
         if self.kind.plants && t == TIERS - 1 {
             out.tex_push(PLANTS);
+        }
+        if self.kind.sky && t == TIERS - 1 {
+            SKY.into_iter().for_each(|t| out.tex_push(t));
         }
         if self.kind.picture && t == TIERS - 1 {
             for ((block, tiles), reach) in PICTURE_MIPS.into_iter().zip([4, 1, 1]).zip([12_000.0, 23_000.0, f32::MAX]) {
