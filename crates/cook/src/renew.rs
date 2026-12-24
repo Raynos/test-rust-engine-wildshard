@@ -1339,15 +1339,16 @@ fn tiles(file: &[u8], sources: Option<&[picture::Texels]>) -> Result<Vec<Pack>, 
     };
     let small = match sources {
         Some(sources) => picture::pack_all(&tiles, sources)?,
-        None => vec![None; tiles.len() / PAGE_SIZE],
+        None => (0..tiles.len() / PAGE_SIZE).map(|_| picture::Made::Same).collect(),
     };
-    let pack = |(t, small): (&[u8], Option<Vec<u8>>)| {
+    let pack = |(t, made): (&[u8], picture::Made)| match made {
         // A picture that repeats may be smaller as it is.
-        let plain = pack(t);
-        match small {
-            Some(stored) if stored.len() < plain.stored.len() => Pack { packing: packing::PICTURE, stored },
-            _ => plain,
+        picture::Made::Small(stored) => {
+            let plain = pack(t);
+            if stored.len() < plain.stored.len() { Pack { packing: packing::PICTURE, stored } } else { plain }
         }
+        picture::Made::Better(blocks) => pack(&blocks),
+        picture::Made::Same => pack(t),
     };
     Ok(tiles.par_chunks(PAGE_SIZE).zip(small).map(pack).collect())
 }
@@ -1654,6 +1655,7 @@ pub fn same_from(old: &[u8], new: &[u8], form: Form, sources: Option<&[picture::
     let mut u = format::zone::Unpacker::default();
     let tiles = src.s.decode_all_tiles().map_err(text)?;
     let (mut others, mut kept, mut coarse, mut worst) = (0, 0, 0, picture::Opacity::default());
+    let (careful, mut better) = (picture::Careful::default(), 0);
     for (i, t) in tiles.chunks(PAGE_SIZE).enumerate() {
         let new = z.pack(format::zone::TILES, i, &mut u).map_err(text)?;
         match sources {
@@ -1665,7 +1667,13 @@ pub fn same_from(old: &[u8], new: &[u8], form: Form, sources: Option<&[picture::
             }
             _ if new == t => {}
             Some(sources) if i < sources.len() => {
-                let o = picture::good(i, t, new, &sources[i])?;
+                // Held against the better blocks, where the cook's own were too far off.
+                let base = careful.tile(t, &sources[i]);
+                if *new == *base {
+                    better += 1;
+                    continue;
+                }
+                let o = picture::good(i, &base, new, &sources[i])?;
                 if sources[i].opacity {
                     worst.edge = worst.edge.max(o.edge);
                 }
@@ -1688,7 +1696,7 @@ pub fn same_from(old: &[u8], new: &[u8], form: Form, sources: Option<&[picture::
             "Every texture tile was held against its source: {others} with loss, within 1 dB of before or at 42 dB, \
              none under 28 dB before or now, opacity off by {} of 255 at most where it is none or all, a fourth channel by {} anywhere and by {:.2} on \
              average in the worst tile; \
-             {kept} kept as they were, {coarse} of which are further off than 4 there. ",
+             {better} in blocks that are nearer to it than the shard's; {kept} kept as they were, {coarse} of which are further off than 4 there. ",
             worst.edge, worst.most, worst.mean
         ),
         None => String::new(),

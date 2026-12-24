@@ -162,10 +162,19 @@ impl Digit {
 fn end_value(digit: Digit, bits: u32, q: u32) -> u8 {
     let (d, low, h) = (q >> bits, q & 1, (q & ((1 << bits) - 1)) >> 1);
     let (b, c) = match (digit, bits) {
-        (Digit::None, 7) => return (q << 1 | q >> 6) as u8,
-        (Digit::None, _) => return q as u8,
+        // Plain bits repeat until there are eight of them.
+        (Digit::None, 8) => return q as u8,
+        (Digit::None, n) => return ((q << (8 - n)) | (q << (8 - n) >> n) | (q << (8 - n) >> (2 * n))) as u8,
+        (Digit::Three, 1) => (0, 204),
+        (Digit::Three, 2) => (h * 0x116, 93),
+        (Digit::Three, 3) => (h << 7 | h << 2 | h, 44),
         (Digit::Three, 4) => (h << 6 | h, 22),
+        (Digit::Three, 5) => (h << 5 | h >> 2, 11),
         (Digit::Three, _) => (h << 4 | h >> 4, 5),
+        (Digit::Five, 1) => (0, 113),
+        (Digit::Five, 2) => (h * 0x10c, 54),
+        (Digit::Five, 3) => (h << 7 | h << 1 | h >> 1, 26),
+        (Digit::Five, 4) => (h << 6 | h >> 1, 13),
         (Digit::Five, _) => (h << 5 | h >> 3, 6),
     };
     let a = low * 0x1ff;
@@ -189,18 +198,17 @@ fn mode(head: u32, dual: bool, alpha: bool, digit: Digit, bits: u32, steps: &[u8
     let step_bits = digit.length(bits, 16 << dual as u32);
     let room = 128 - 17 - step_bits - 2 * dual as u32;
     let count = if alpha { 8 } else { 6 };
-    // The decoder takes the finest that fits. These are the ones that come up, and the test looks.
-    let all = [
-        (Digit::None, 8),
-        (Digit::Three, 6),
-        (Digit::Five, 5),
-        (Digit::None, 7),
-        (Digit::Three, 4),
-    ];
-    let (d, b) = all
-        .into_iter()
-        .find(|r| r.0.length(r.1, count) <= room)
-        .unwrap_or((Digit::Three, 4));
+    // The decoder takes the finest that fits.
+    let mut found = (Digit::Three, 1);
+    'finest: for bits in (1..=8).rev() {
+        for (digit, bits) in [(Digit::None, bits), (Digit::Three, bits - 2), (Digit::Five, bits - 3)] {
+            if (1..=8).contains(&bits) && digit.length(bits as u32, count) <= room {
+                found = (digit, bits as u32);
+                break 'finest;
+            }
+        }
+    }
+    let (d, b) = found;
     let top = (1 << b) * [1, 3, 5][d as usize];
     let ends = range(d, b, (0..top).map(|q| end_value(d, b, q)).collect());
     let parts = std::array::from_fn(|i| steps.get(i).map_or(0.0, |v| *v as f32 * (1.0 / 64.0)));
@@ -228,6 +236,8 @@ struct Block {
     mean: Texel,
     /// How the channels vary together, summed over the texels.
     spread: [V; 4],
+    /// Some texel isn't opaque, so the fourth channel counts.
+    alpha: bool,
 }
 
 impl Default for Maker {
@@ -261,26 +271,9 @@ impl Maker {
     /// Texels are 0 to 255. Blocks whose texels are all opaque get steps that are finer.
     /// `edges`: a fourth channel of just 0 or 255 stays so, since that is where something ends.
     pub fn block(&self, texels: &Texels, edges: bool) -> [u8; 16] {
-        let texels = texels.map(|c| c.map(V));
-        let total = texels.map(|c| ((c[0] + c[1]) + (c[2] + c[3])).sum());
-        let alpha = total[3] < 16.0 * 254.9;
+        let b = Block::new(texels);
+        let alpha = b.alpha;
         let n = if alpha { 4 } else { 3 };
-        let mean = total.map(|v| v * (1.0 / 16.0));
-        let off: [[V; 4]; 4] = std::array::from_fn(|k| texels[k].map(|v| v - V::all(mean[k])));
-        let mut spread = [V::default(); 4];
-        for i in 0..n {
-            for j in i..n {
-                let (a, b) = (&off[i], &off[j]);
-                let sum = ((a[0] * b[0] + a[1] * b[1]) + (a[2] * b[2] + a[3] * b[3])).sum();
-                spread[i].0[j] = sum;
-                spread[j].0[i] = sum;
-            }
-        }
-        let b = Block {
-            texels,
-            mean,
-            spread,
-        };
         if edges && alpha && b.spread[3].0[3] > 0.5 && b.ends_somewhere() {
             return self.edge(&b);
         }
@@ -423,6 +416,30 @@ impl Maker {
 }
 
 impl Block {
+    #[inline(always)]
+    fn new(texels: &Texels) -> Self {
+        let texels = texels.map(|c| c.map(V));
+        let total = texels.map(|c| ((c[0] + c[1]) + (c[2] + c[3])).sum());
+        let alpha = total[3] < 16.0 * 254.9;
+        let n = if alpha { 4 } else { 3 };
+        let mean = total.map(|v| v * (1.0 / 16.0));
+        let off: [[V; 4]; 4] = std::array::from_fn(|k| texels[k].map(|v| v - V::all(mean[k])));
+        let mut spread = [V::default(); 4];
+        for i in 0..n {
+            for j in i..n {
+                let (a, b) = (&off[i], &off[j]);
+                let sum = ((a[0] * b[0] + a[1] * b[1]) + (a[2] * b[2] + a[3] * b[3])).sum();
+                spread[i].0[j] = sum;
+                spread[j].0[i] = sum;
+            }
+        }
+        Block {
+            texels,
+            mean,
+            spread,
+            alpha,
+        }
+    }
     fn opacity(&self) -> impl Iterator<Item = f32> + '_ {
         self.texels[3].iter().flat_map(|v| v.0)
     }
@@ -574,6 +591,80 @@ impl Block {
     }
 }
 
+/// Every way that a block of one part can be written, for the cook, which has the time to try them all. The
+/// page's reader doesn't use it.
+pub struct Careful {
+    maker: Maker,
+    more: Vec<Mode>,
+}
+impl Default for Careful {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+impl Careful {
+    pub fn new() -> Self {
+        let (none, three, five) = (Digit::None, Digit::Three, Digit::Five);
+        // Steps by the number that stands for them, and the block's first bits for that many.
+        let all: [(u32, Digit, u32, &[u8]); 8] = [
+            (0x51, three, 0, &[0, 32, 64]),
+            (0x42, none, 2, &[0, 21, 43, 64]),
+            (0x52, five, 0, &[0, 16, 32, 48, 64]),
+            (0x43, three, 1, &[0, 64, 12, 52, 25, 39]),
+            (0x53, none, 3, &[0, 9, 18, 27, 37, 46, 55, 64]),
+            (0x241, five, 1, &[0, 64, 7, 57, 14, 50, 21, 43, 28, 36]),
+            (0x251, three, 2, &[0, 64, 17, 47, 5, 59, 23, 41, 11, 53, 28, 36]),
+            (0x242, none, 4, &[0, 4, 8, 12, 17, 21, 25, 29, 35, 39, 43, 47, 52, 56, 60, 64]),
+        ];
+        let mut more = vec![];
+        for alpha in [false, true] {
+            for (i, (head, digit, bits, steps)) in all.into_iter().enumerate() {
+                more.push(mode(head, false, alpha, digit, bits, steps));
+                // Two scales leave no room for the ends with more steps.
+                if i < 4 {
+                    more.push(mode(head | 0x400, true, alpha, digit, bits, steps));
+                }
+            }
+        }
+        Self { maker: Maker::new(), more }
+    }
+
+    /// The nearest block there is, and the square of what each channel is off by, summed over the texels.
+    /// `weigh`: what a channel's error counts.
+    pub fn block(&self, texels: &Texels, weigh: Texel) -> ([u8; 16], Texel) {
+        let b = Block::new(texels);
+        let n = if b.alpha { 4 } else { 3 };
+        let mut best: Option<(f32, &Mode, usize, Fit, Texel)> = None;
+        for m in self.more.iter().filter(|m| m.alpha == b.alpha) {
+            for alone in 0..if m.dual { n } else { 1 } {
+                let fit = b.fit(m, alone, 9);
+                let off = b.off(m, &fit, alone);
+                let error = (0..n).map(|k| off[k] * weigh[k]).sum();
+                if best.as_ref().is_none_or(|b| error < b.0) {
+                    best = Some((error, m, alone, fit, off));
+                }
+            }
+        }
+        let (_, m, alone, fit, off) = best.expect("some mode fits");
+        (self.maker.write(m, alone, fit), off)
+    }
+}
+impl Block {
+    /// What each channel is off by: squares, summed over the texels.
+    fn off(&self, m: &Mode, fit: &Fit, alone: usize) -> Texel {
+        std::array::from_fn(|k| {
+            if k == 3 && !m.alpha {
+                return 0.0;
+            }
+            let [a, b] = [0, 1].map(|i| m.ends.values[fit.ends[i][k] as usize] as f32);
+            let picks = &fit.picks[(m.dual && k == alone) as usize];
+            let is = picks.iter().map(|p| a + (b - a) * m.parts[*p as usize & 15]);
+            let off = self.texels[k].iter().flat_map(|v| v.0).zip(is);
+            off.map(|(v, is)| (v - is) * (v - is)).sum()
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -654,5 +745,64 @@ mod tests {
             assert!(worst < 70.0, "{i}: off by {worst}, {texels:?}");
         }
         assert!(seen.iter().all(|n| *n > 100), "{seen:?}");
+    }
+
+    /// The careful maker knows what its blocks hold, in every way it has of writing them, and none of the page's
+    /// own is nearer to the source.
+    #[test]
+    fn careful_blocks_hold_what_they_should() {
+        let (m, careful) = (Maker::new(), Careful::new());
+        let mut seed = 3u32;
+        let mut next = |n: u32| {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (seed >> 8) % n
+        };
+        let held = |block: &[u8; 16], texels: &Texels| {
+            let mut off = [0f32; 4];
+            let ok = astc_decode::astc_decode_block(block, astc_decode::Footprint::new(4, 4), |x, y, c| {
+                for k in 0..4 {
+                    off[k] += (c[k] as f32 - texels[k][y as usize][x as usize]).powi(2);
+                }
+            });
+            assert!(ok, "the decoder refused a block");
+            off
+        };
+        let mut seen = std::collections::BTreeSet::new();
+        for i in 0..20_000 {
+            let mut texels: Texels = [[[0.0; 4]; 4]; 4];
+            // From faint to strong, and from one thing in all channels to four that have nothing to do with each other.
+            let (wide, own) = ([12, 60, 256][i % 3], next(5));
+            for t in 0..16 {
+                let all = next(wide);
+                for (k, c) in texels.iter_mut().enumerate() {
+                    c[t / 4][t % 4] = if own == 4 || own == k as u32 { next(wide) } else { all } as f32;
+                }
+                if i % 2 == 0 {
+                    texels[3][t / 4][t % 4] = 255.0;
+                }
+            }
+            let (block, off) = careful.block(&texels, [1.0; 4]);
+            seen.insert(u16::from_le_bytes([block[0], block[1]]) & 0x7ff);
+            let is = held(&block, &texels);
+            for k in 0..4 {
+                // The decoder rounds to whole numbers.
+                assert!((is[k].sqrt() - off[k].sqrt()).abs() < 4.1, "{i}: {is:?} is not {off:?}, {texels:?}");
+            }
+            let plain = held(&m.block(&texels, false), &texels);
+            assert!(is.iter().sum::<f32>() <= plain.iter().sum::<f32>() * 1.02 + 16.0, "{i}: {is:?} after {plain:?}");
+        }
+        assert!(seen.len() >= 9, "{seen:x?}");
+    }
+
+    /// Three channels that go together and one that goes its own way: each keeps its own line.
+    #[test]
+    fn a_channel_that_differs_keeps_its_own_line() {
+        let careful = Careful::new();
+        for own in 0..4 {
+            let of = |k: usize, x: usize, y: usize| if k == own { [40.0, 200.0][(x + y) % 2] } else { 60.0 + 30.0 * x as f32 };
+            let texels: Texels = std::array::from_fn(|k| std::array::from_fn(|y| std::array::from_fn(|x| of(k, x, y))));
+            let (_, off) = careful.block(&texels, [1.0; 4]);
+            assert!(off.iter().all(|v| *v < 16.0 * 9.0), "channel {own}: {off:?}");
+        }
     }
 }
