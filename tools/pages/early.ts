@@ -174,6 +174,7 @@ async function visit(name: 'chrome' | 'safari', engine: string, site: Site | nul
     const each: number[] = [];
     let before = flies.frames;
     for (let s = 1; s <= watch; s++) {
+      if (s === 2) site?.another();
       await sleep(1000);
       const now = await look();
       if (!now) return await red(`it flies, and in second ${s} the page doesn't answer any more`);
@@ -187,6 +188,8 @@ async function visit(name: 'chrome' | 'safari', engine: string, site: Site | nul
     // A picture of one colour packs into next to nothing.
     if (shot.length < 12_000) return await red(`it counts pictures, but the middle of the screen is empty (${shot.length} bytes)`);
     if (said.some((s) => s.startsWith('error') || s.startsWith('the page crashed'))) return await red('it flies, but not without errors');
+    // The files were given other marks on the way, as online. What comes after that has to come all the same.
+    if (said.some((s) => /not a part|can't be had/.test(s))) return await red('it flies, but a file could not be loaded to its end');
     console.log(`ok    ${name}: "Fly early" came after ${came} s, and then ${each.join(', ')} pictures a second. ${join(out, `${name}.png`)}`);
     return true;
   } catch (e) {

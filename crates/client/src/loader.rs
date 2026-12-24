@@ -473,15 +473,14 @@ async fn make_tables(
     Ok(links.to_bytes(&start.hash))
 }
 
-/// Loads a file, and goes on where it stopped if the connection breaks. Returns which version
-/// of the file it is, as `steps::version` has it.
+/// Loads a file, and goes on where it stopped if the connection breaks.
 async fn fetch(
     scope: &DedicatedWorkerGlobalScope,
     url: &str,
     steps: &Steps,
     file: &mut dyn Sink,
-) -> Result<Option<String>, String> {
-    let (mut version, mut tries, mut early) = (None, 0, 0);
+) -> Result<(), String> {
+    let (mut whole, mut tries, mut early) = (None, 0, 0);
     let (mut again, mut starts) = (false, 1);
     loop {
         let before = file.size();
@@ -490,7 +489,7 @@ async fn fetch(
             .copied()
             .unwrap_or([2 * QUIET_MS, QUIET_MS]);
         may_load().await;
-        let (old, state) = (starts, (&mut version, &mut starts));
+        let (old, state) = (starts, (&mut whole, &mut starts));
         let done = fetch_on(scope, url, steps, file, state, limits, again).await;
         again = true;
         if file.size() > before && starts == old {
@@ -519,7 +518,7 @@ async fn fetch(
                 }
                 format!("{url}: an answer without anything in it")
             }
-            Ok(()) => return Ok(version),
+            Ok(()) => return Ok(()),
             Err(Broken::ForGood(e)) => return Err(e),
             Err(Broken::Stopped) => continue,
             Err(Broken::Quiet(e)) if early < EARLY_MS.len() => {
@@ -560,14 +559,17 @@ fn points(why: &str) -> usize {
     1 + why.contains(STATUS) as usize
 }
 
-/// Adds the rest of a file to what is there of it. Changes which version that is, and how often it
-/// came from its start.
+/// Adds the rest of a file to what is there of it. Changes how long the whole file is, if the server says so, and how
+/// often it came from its start.
+///
+/// A file with another length is another file. The server's marks (ETag, Last-Modified) say nothing: GitHub Pages keeps
+/// each file on several servers, each with marks of its own, and which one answers changes every two minutes.
 async fn fetch_on(
     scope: &DedicatedWorkerGlobalScope,
     url: &str,
     steps: &Steps,
     file: &mut dyn Sink,
-    (version, starts): (&mut Option<String>, &mut usize),
+    (whole, starts): (&mut Option<u64>, &mut usize),
     [first, quiet]: [i32; 2],
     again: bool,
 ) -> Result<(), Broken> {
@@ -586,21 +588,12 @@ async fn fetch_on(
         Some(end) => format!("bytes={from}-{}", end - 1),
         None => format!("bytes={from}-"),
     };
-    let ask = match &*version {
-        // Asked for a part, no server packs the file for the way.
-        _ if file.size() == 0 && file.only_start() => {
-            obj(&[("headers", obj(&[("Range", range(0).into())]).into())])
-        }
-        _ if file.size() == 0 => obj(&[]),
-        // Without a version, what is there came with an earlier visit: `Filling::done` checks
-        // whether it all fits together.
-        version => {
-            let headers = obj(&[("Range", range(file.size()).into())]);
-            if let Some(v) = version {
-                gpu::js::set(&headers, "If-Range", &v.as_str().into());
-            }
-            obj(&[("headers", headers.into())])
-        }
+    // Asked for a part, no server packs the file for the way. What is there may even have come with an earlier visit:
+    // `Filling::done` checks whether it all fits together.
+    let ask = if file.size() > 0 || file.only_start() {
+        obj(&[("headers", obj(&[("Range", range(file.size()).into())]).into())])
+    } else {
+        obj(&[])
     };
     gpu::js::set(&ask, "signal", &watch.signal());
     // A second request must not wait for the one that was lost, in the browser or the service worker.
@@ -637,12 +630,12 @@ async fn fetch_on(
         });
     }
     let head = |name| response.headers().get(name).ok().flatten();
-    // Anything but a part is the whole file, perhaps a newer one.
-    if status != 206 || version.is_none() {
-        *version = steps::version(head("etag"), head("last-modified"));
-    }
     let size = head("content-length").filter(|_| head("content-encoding").is_none());
     let mut size: Option<u64> = size.and_then(|s| s.parse().ok());
+    // Anything but a part is the whole file, perhaps a newer one.
+    if status != 206 {
+        *whole = size;
+    }
     if status != 206 && file.size() == 0 {
         file.start_over(size).map_err(Broken::ForGood)?;
     } else if status != 206 {
@@ -655,6 +648,12 @@ async fn fetch_on(
                 return Err(Broken::Now("another part than was asked for".into()));
             }
         };
+        if file.size() > 0 && steps::is_another(*whole, size) {
+            *whole = None;
+            start_over(file, url, starts, None)?;
+            return Err(Broken::Now("the server has another file now".into()));
+        }
+        *whole = size.or(*whole);
     } else {
         size = None;
     }
@@ -813,8 +812,6 @@ struct Opened {
     bytes: u64,
     size: u64,
     cached: bool,
-    /// See `steps::version`.
-    version: Option<String>,
     /// The start of a piece that came along with the front, and where in the file that is.
     ahead: Option<(u64, Vec<u8>)>,
 }
@@ -891,7 +888,7 @@ async fn open_front(
         .then(|| ask_for_tables(scope, steps, name, false));
     let cached = old.is_some();
     let (mut rest, mut ahead) = (None, None);
-    let (start, kept, bytes, version) = match old {
+    let (start, kept, bytes) = match old {
         Some((start, pieces, mut bytes)) => {
             let kept = Kept::new(kind, reader.clone(), pieces, start.size);
             for (&number, &(at, len)) in there.iter().filter(|p| *p.0 < FRONT) {
@@ -903,7 +900,7 @@ async fn open_front(
                     .is_some_and(|p| p.first);
                 bytes += if first { len as u64 } else { 0 };
             }
-            (start, kept, bytes, None)
+            (start, kept, bytes)
         }
         None => {
             let mut file = Front {
@@ -919,7 +916,7 @@ async fn open_front(
                 wanted: 0,
             };
             steps.at(&format!("loading the front of {name}"));
-            let version = fetch(scope, &url, steps, &mut file).await?;
+            fetch(scope, &url, steps, &mut file).await?;
             let (start, pieces) = file.start.ok_or_else(|| format!("{url} ends too early"))?;
             if start.hash != *hash {
                 return Err(changed(&url));
@@ -961,7 +958,7 @@ async fn open_front(
                 });
                 ahead = cutter.begun();
             }
-            (start, kept, bytes, version)
+            (start, kept, bytes)
         }
     };
     let kept = Rc::new(kept);
@@ -1031,7 +1028,6 @@ async fn open_front(
         codes,
         bytes,
         cached,
-        version,
         ahead,
     })
 }
@@ -1086,7 +1082,6 @@ async fn open_whole(
         codes,
         bytes,
         cached,
-        version: None,
     })
 }
 
@@ -1673,7 +1668,7 @@ impl Loader {
             &says::ADD.into(),
             &(kind as u32).into(),
             &url.as_str().into(),
-            &opened.version.into(),
+            &JsValue::NULL,
             &pieces_out(pieces),
         );
         add.push(&Uint8Array::from(&here[..]));
