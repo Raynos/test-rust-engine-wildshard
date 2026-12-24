@@ -33,7 +33,8 @@ static START: LazyLock<(Instant, f64)> = LazyLock::new(|| {
 pub fn now_ms() -> f64 {
     START.0.elapsed().as_secs_f64() * 1000.0
 }
-pub(crate) fn unix_ms() -> f64 {
+/// Milliseconds since 1970, on the same clock.
+pub fn unix_ms() -> f64 {
     START.1 + now_ms()
 }
 pub(crate) fn clock_start() -> f64 {

@@ -1,0 +1,198 @@
+//! Others who fly here too, from a server on this computer: what `web/live.js` is for the page. The engine
+//! starts it by that name, and both write into memory that they share (`crates/client/src/live.rs`).
+
+use std::cell::Cell;
+use std::io::{self, Read, Write};
+use std::net::TcpStream;
+use std::os::fd::AsRawFd;
+use std::sync::OnceLock;
+use std::time::Duration;
+
+use server::wire::{Gone, WebSocket, Wire};
+use stand::{Atomics, Float64Array, Int32Array, JsCast, JsValue, Reflect, Uint8Array, now_ms};
+
+const CAME: u32 = 0;
+const SAID: u32 = 1;
+const STOP: u32 = 2;
+/// Milliseconds without a word after which a line counts as lost. The server says something twice a second.
+const SILENT: f64 = 5000.0;
+/// Without a new picture nothing is said, but this often a word tells that we are still here.
+const STILL_HERE: f64 = 1000.0;
+/// Before the next try after a line was lost, at first and at most.
+const WAITS: [f64; 2] = [1000.0, 30_000.0];
+
+static PORT: OnceLock<u16> = OnceLock::new();
+
+/// Before the engine starts: there is a server at this port.
+pub fn use_port(port: u16) {
+    let _ = PORT.set(port);
+    stand::use_script("./live.js", |shared| {
+        Box::pin(async move { Line::of(&shared).keep() })
+    });
+}
+
+struct Line {
+    counters: Int32Array,
+    times: Float64Array,
+    lengths: Int32Array,
+    mine: Uint8Array,
+    news: Uint8Array,
+    /// Bytes for one message.
+    place: u32,
+    /// Bytes for one own state, with its length in front.
+    say: u32,
+    ask: u8,
+    tick: f64,
+    hello: Vec<u8>,
+    seed: Cell<u32>,
+}
+
+impl Line {
+    fn of(shared: &JsValue) -> Line {
+        let get = |name: &str| Reflect::get(shared, &name.into()).unwrap_or_default();
+        let number = |name| get(name).as_f64().unwrap_or(0.0);
+        let mine: Uint8Array = get("mine").unchecked_into();
+        Line {
+            counters: get("counters").unchecked_into(),
+            times: get("times").unchecked_into(),
+            lengths: get("lengths").unchecked_into(),
+            news: get("news").unchecked_into(),
+            place: number("place") as u32,
+            say: mine.length() / (number("says") as u32).max(1),
+            mine,
+            ask: number("ask") as u8,
+            tick: number("tick"),
+            hello: get("hello").unchecked_into::<Uint8Array>().to_vec(),
+            seed: Cell::new(std::process::id() | 1),
+        }
+    }
+    fn count(&self, which: u32) -> i32 {
+        Atomics::load(&self.counters, which).unwrap_or(0)
+    }
+    fn is_over(&self) -> bool {
+        self.count(STOP) != 0
+    }
+    /// From 0 to 1. Nobody asks in step with the server, or each would wait equally long there.
+    fn chance(&self) -> f64 {
+        let mut x = self.seed.get();
+        x ^= x << 13;
+        x ^= x >> 17;
+        x ^= x << 5;
+        self.seed.set(x);
+        f64::from(x) / f64::from(u32::MAX)
+    }
+
+    /// Keeps a line open for as long as the program runs.
+    fn keep(&self) {
+        let mut waits = WAITS[0];
+        while !self.is_over() {
+            let heard = self.count(CAME);
+            let _ = join().map(|line| self.talk(line));
+            if self.count(CAME) != heard {
+                waits = WAITS[0];
+            }
+            let pause = waits * (0.75 + self.chance() / 2.0);
+            std::thread::sleep(Duration::from_millis(pause as u64));
+            waits = (waits * 2.0).min(WAITS[1]);
+        }
+    }
+
+    /// Until the line is lost.
+    fn talk(&self, (stream, mut wire): (TcpStream, WebSocket)) -> Result<(), Gone> {
+        send(&mut wire, &self.hello)?;
+        let mut said = vec![0; self.place as usize];
+        let (mut heard, mut asks_at, mut asked) = (now_ms(), 0.0, 0);
+        let (mut says_at, mut last, mut last_at) = (0.0, self.count(SAID), 0.0);
+        while !self.is_over() {
+            while let Some(len) = wire.hear(&mut said)? {
+                heard = now_ms();
+                self.put(&said[..len]);
+            }
+            let now = now_ms();
+            if now - heard > SILENT {
+                return Err(Gone);
+            }
+            if now >= asks_at {
+                // What time is it? Often at first.
+                let pause = if asked < 10 { 100.0 } else { 1000.0 };
+                asks_at = now + pause + self.chance() * self.tick;
+                asked += 1;
+                if wire.is_free()? {
+                    let mut ask = [self.ask; 9];
+                    ask[1..].copy_from_slice(&stand::unix_ms().to_le_bytes());
+                    send(&mut wire, &ask)?;
+                }
+            }
+            if now >= says_at {
+                says_at = now + self.tick;
+                let n = self.count(SAID);
+                // What doesn't get away now is old when it does.
+                if n != 0 && (n != last || now - last_at > STILL_HERE) && wire.is_free()? {
+                    (last, last_at) = (n, now);
+                    let own = self.own(n);
+                    send(&mut wire, &own)?;
+                }
+            }
+            let _ = wire.is_free()?; // what is left of the last message goes on its way
+            wait(&stream, asks_at.min(says_at) - now_ms());
+        }
+        Ok(())
+    }
+
+    /// A message has come.
+    fn put(&self, said: &[u8]) {
+        let n = self.count(CAME);
+        let place = n as u32 % self.times.length();
+        let (at, len) = (place * self.place, said.len() as u32);
+        self.news.subarray(at, at + len).copy_from(said);
+        self.lengths.set_index(place, len as i32);
+        self.times.set_index(place, stand::unix_ms());
+        let _ = Atomics::store(&self.counters, CAME, n.wrapping_add(1));
+    }
+
+    /// The player's own state with this number.
+    fn own(&self, n: i32) -> Vec<u8> {
+        let from = n as u32 % (self.mine.length() / self.say) * self.say + 1;
+        let len = u32::from(self.mine.get_index(from - 1)).min(self.say - 1);
+        self.mine.subarray(from, from + len).to_vec()
+    }
+}
+
+fn send(wire: &mut WebSocket, all: &[u8]) -> Result<(), Gone> {
+    wire.send(&mut |to| {
+        to[..all.len()].copy_from_slice(all);
+        all.len()
+    })
+}
+
+/// Until something comes, or so many milliseconds.
+fn wait(stream: &TcpStream, ms: f64) {
+    let mut one = libc::pollfd {
+        fd: stream.as_raw_fd(),
+        events: libc::POLLIN,
+        revents: 0,
+    };
+    // SAFETY: one entry, which lives until the call is over.
+    unsafe { libc::poll(&mut one, 1, ms.clamp(1.0, 100.0).ceil() as i32) };
+}
+
+fn join() -> io::Result<(TcpStream, WebSocket)> {
+    let port = *PORT.get().ok_or(io::ErrorKind::NotFound)?;
+    let mut s = TcpStream::connect(("127.0.0.1", port))?;
+    s.set_read_timeout(Some(Duration::from_secs(5)))?;
+    write!(
+        s,
+        "GET /live HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nOrigin: http://127.0.0.1:{port}\r\nUpgrade: websocket\r\n\
+         Connection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n"
+    )?;
+    // Byte by byte: what comes after the answer's head is a message already.
+    let (mut head, mut b) = (Vec::new(), [0]);
+    while !head.ends_with(b"\r\n\r\n") && head.len() < 4096 {
+        s.read_exact(&mut b)?;
+        head.push(b[0]);
+    }
+    if !head.starts_with(b"HTTP/1.1 101") {
+        return Err(io::ErrorKind::ConnectionRefused.into());
+    }
+    Ok((s.try_clone()?, WebSocket::new(s, true)?))
+}
