@@ -254,6 +254,48 @@ fn what_is_not_there_yet_is_counted_and_stops_nothing() {
 }
 
 #[test]
+fn memory_is_taken_as_pages_come_and_no_more_than_allowed() {
+    let mut t = Touch::new();
+    let empty = t.bytes();
+    assert!(empty < 1 << 20, "{empty}");
+    t.at_most(40);
+    let mut asks = [Ask::Tables { zone: 0 }; 2];
+    // A hundred pages in a row, and somebody who flies along above them.
+    let pages: Vec<_> = (0..100)
+        .map(|i| {
+            let x = i as f32 * 4.0 - 200.0;
+            let p = page(LAND, 0);
+            let (min, max) = ([x, -1.0, -200.0], [x + 4.0, 1.0, 200.0]);
+            format::solid::SolidPage { min, max, ..p }
+        })
+        .collect();
+    let tables = write_tables(0.05, &pages, &[], &[]);
+    let mut came = 0;
+    for i in 0..4000 {
+        let at = Vec3::new(i as f32 * 0.1 - 200.0, 50.0, 0.0);
+        let mut n = t.plan_tables(&HERE, at, &mut asks);
+        if t.has_room() {
+            n += t.plan_here(&HERE, at, 3.0, 300.0, &mut asks[n..]);
+        }
+        for a in &asks[..n] {
+            match *a {
+                Ask::Tables { zone } => t.put_tables(zone, bytemuck::cast_slice(&words(&tables))),
+                Ask::Page { zone, page } => {
+                    came += 1;
+                    t.put_page(zone, page, Some(&[0; format::solid::SLOT]));
+                }
+            }
+        }
+        assert!(t.stats().pages <= 40 && t.stats().short == 0);
+        // Two pages a call are enough at that speed.
+        assert!(i < 10 || t.ready(&HERE, at, 1.0, 300.0), "{i}");
+    }
+    // Each came once: those behind made room.
+    assert_eq!(came, 100);
+    assert!(t.bytes() < empty + (2 << 20), "{}", t.bytes());
+}
+
+#[test]
 fn ending_noclip_partway_through_a_wall_pushes_the_ball_out() {
     let t = land(&block(Vec3::ZERO, Vec3::splat(10.0)), false);
     let at = Vec3::new(-0.2, 5., 5.);

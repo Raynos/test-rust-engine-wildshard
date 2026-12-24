@@ -86,6 +86,14 @@ const AGAIN: f32 = 5.0;
 const RUNS: f32 = 10.0;
 /// Metres below somebody in the air from which the shapes are asked for first.
 const DROP: f32 = 300.0;
+/// Who flies lower and slower than this may soon want to walk: so many shapes at a time are fetched ahead,
+/// from so far round them.
+const LOW: f32 = 150.0;
+const SLOW: f32 = 60.0;
+const QUIET: u32 = 2;
+const UNDER: f32 = 3.0;
+/// Pages kept of what is fetched ahead, 16 KiB each.
+const KEPT: usize = 128;
 /// Seconds of waiting that nobody needs to be told of.
 const SHORT: f32 = 0.3;
 
@@ -296,6 +304,7 @@ impl Feet {
         self.waits = self.waited > if self.waits { 0.0 } else { SHORT };
         self.look_round(places, at);
         let Some(touch) = &mut self.touch else { return };
+        touch.at_most(usize::MAX);
         self.since += dt;
         if self.since > AGAIN {
             self.since = 0.0;
@@ -360,6 +369,36 @@ impl Feet {
             }
         }
         self.ready = ready;
+    }
+
+    /// With noclip on, every frame in which the picture is complete: what is under the camera, so that F
+    /// needn't wait for it. `height` is how far off the nearest surface is.
+    pub fn look_below(
+        &mut self,
+        places: &[Place],
+        at: WorldPos,
+        velocity: Vec3,
+        height: f32,
+        send: &mut dyn FnMut(Ask),
+    ) {
+        if !self.idle() || height > LOW || velocity.length() > SLOW || self.under_way >= QUIET {
+            return;
+        }
+        self.look_round(places, at);
+        let near = &self.near[..self.count];
+        let touch = self.touch.get_or_insert_with(|| Box::new(Touch::new()));
+        touch.at_most(KEPT);
+        if !touch.has_room() {
+            return;
+        }
+        let mut asks = [Ask::Tables { zone: 0 }; QUIET as usize];
+        let asks = &mut asks[..(QUIET - self.under_way) as usize];
+        let mut n = touch.plan_tables(near, at.pos, asks);
+        n += touch.plan_here(near, at.pos, UNDER, DROP, &mut asks[n..]);
+        for a in &asks[..n] {
+            self.under_way += 1;
+            send(*a);
+        }
     }
 
     /// An answer of `len` bytes, or none if there is nothing. `fill` writes them where they
