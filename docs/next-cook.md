@@ -41,7 +41,7 @@ Who: **zones** (sources and picture blocks), **cook** (cook and file form), **gr
 | 15c | A search for more of it | all | zones | check 37ae5934 |
 | 15d | Bog's edge at the sinkhole | Mossgate | zones | none |
 | 16 | Crowns | three zones | streamer | 26e536a, 3ee5ed6 |
-| 17 | The brook's edge, wider and whiter | Nalati | graphics | none |
+| 17 | Brook on the slope, not white | Nalati | zones | none; not 1756f8d7 |
 | 18a | Leaves wound along their normal | Village | zones | always 6f2bfb7 |
 | 18b | Source of the file in 36 | Nalati | zones | always 5984069 |
 | 18c | Trees of 36; coals 2 cm higher | Pine Hollow | zones | always 7530a68 |
@@ -78,9 +78,9 @@ and not measured.
 | 15c | The check over all ten zones | done, see 15 | 0 |
 | 15d | No open edge there; a pair of pictures | no | 0 |
 | 16 | To come from the streamer's lane | no | ? |
-| 17 | The cause, first | no | ? |
+| 17 | Pairs of the brook, near and far | no | 0 |
 | 18a | Same source as tonight's file | in the file | 0 |
-| 18b | Same source as the file, or newer | not compared | 0 |
+| 18b | A rebuild gives the online pack | but for 1 solid | 0 |
 | 18c | Trees: as the file; coals: a picture | no | 0 |
 | 19a | Cook; pairs from 80 to 400 m | no | ? |
 | 19b | Cook; a walk down each winze | no | ? |
@@ -246,9 +246,12 @@ Posts, ropes, rails, roots and walkways lose pieces in coarser steps. The cook c
 triangle that has shrunk to a line as still there, so it sees no error.
 
 - **Place:** the posts of a watchtower and a hanging root in Sky Reach; the crane's tip
-  and the jetty's walkway in Cratefall. Seen in pictures, 4 places in 2 zones.
+  and the jetty's walkway in Cratefall. In Glowfen, stilt roots at -79.5, 2, 122.5;
+  -126.5, 2.5, -68.5; and -50, 2, -105, where the crown floats. In Pine Hollow a whole
+  lamp post at 7, 3, -228.5. Seen in pictures, 8 places in 4 zones; none in 19 views of the Village and
+  25 of Signal Dunes. The other four zones weren't looked at.
 - **Proof:** every thin part at every step counted against its source, in all ten
-  zones, and none broken; those four places again; megabytes for each zone.
+  zones, and none broken; those eight places again; megabytes for each zone.
 
 ## 10. Painted stones stay
 
@@ -311,16 +314,37 @@ Whoever walks off a step of Mossgate's brook may swim in the air for one cell.
 ## 17. Nalati: the brook's edge
 
 In the file cooked last night the edge of the brook is wider and whiter than online,
-most clearly near the foot of the hill. Nalati isn't cooked again before the cause is
-known.
+most clearly near the foot of the hill.
+
+- **Cause:** the pack for the recook was built with 1756f8d7, which isn't on main. It lays
+  the brook on the slope where a bank falls away: 3,095 of the water's 7,614 points lie
+  lower, by up to 1.31 m. The depth for the shader shrinks with them, at -53.8, 6.8, -44.1
+  from 1.36 m to 5 cm, and the shader paints foam where water is shallow. The water is
+  the only thing in which that pack differs from the online one. The numbers are
+  measured; that the foam comes from the depth is read in the shader, not seen.
+- **For the recook:** build Nalati's pack again without 1756f8d7, and the brook is as
+  online. The pack that lies ready must not be used.
+- **Cure, not written:** lower the points and leave the depth for the shader as it was.
 
 ## 18. Sources of finished files that aren't on main
 
 **These have to be on main before anybody builds the packs again.** If they aren't, the
 recook loses what is already in the files. Shown for the Village: in the pack for the
 recook all 193,048 leaf triangles are wound along their normals, and the source on main
-doesn't do that. For Nalati and Pine Hollow it is what the commits say; their packs
-weren't compared with the sources.
+doesn't do that.
+
+**Nalati:** 5984069 is the source of the online file, but for one solid. The folder in
+which the online pack was built is the same as the commit, file for file. After that
+pack one line changed (`props.ts`, "facing up"): some triangles of the wooden solid
+now face up, so that they hold people. It is the only one of 2,383 arrays that differs. The
+uncommitted changes in main's folder are an older state: older mountains, and the barrow's
+first room and door still 0.6 m lower.
+
+**Pine Hollow:** 7530a68 is the source of the online file, but for the coals, 2 cm higher
+in two places, and the water for swimming, which has a file of its own. This is by
+comparing the sources with the folder in which the pack was built.
+
+A rebuild of both in the cloud is under way as the last proof.
 
 ## 19. Sources that wait and were never cooked
 
