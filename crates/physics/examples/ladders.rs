@@ -76,8 +76,9 @@ struct One {
     through: bool,
     inside: f32,
     fastest: f32,
-    /// On their way back over the head, from where they got off beside it or behind it.
-    returns: bool,
+    /// Frames that they still go back over the head, from where they got off beside it or behind it. Less than 0:
+    /// for so many they don't do it again.
+    returns: i32,
 }
 impl One {
     fn at(world: &mut World, feet: Vec3) -> Self {
@@ -89,7 +90,7 @@ impl One {
             through: false,
             inside: 0.0,
             fastest: 0.0,
-            returns: false,
+            returns: 0,
         }
     }
     fn go(&mut self, world: &mut World, mark: &Mark, way: Vec3, jump: bool) {
@@ -135,10 +136,18 @@ impl One {
         let aside = to - m.out * to.dot(m.out);
         let free = self.w.climbing().is_none();
         let high = self.w.feet().y > m.head.y - 0.3;
-        // From where they got off beside it or behind it they come back, until they are well over its head.
+        // From where they got off beside it or behind it they come back, until they are well over its head or get no
+        // further, and then they turn round.
         let beyond = (self.w.feet() - m.head).dot(m.out);
-        self.returns = free && high && beyond > if self.returns { -0.3 } else { 0.35 };
-        let ahead = if self.returns { -m.out } else { m.out };
+        self.returns -= self.returns.signum();
+        if !(free && high) {
+            self.returns = 0;
+        } else if self.returns == 0 && beyond > 0.35 {
+            self.returns = 60;
+        } else if self.returns == 1 || self.returns > 0 && beyond < -0.3 {
+            self.returns = -120;
+        }
+        let ahead = if self.returns > 0 { -m.out } else { m.out };
         let way = (ahead + aside * 2.0 * f32::from(free)).normalize();
         self.go(world, m, way, false);
         self.stands() && self.w.feet().y < m.foot.y + 0.6
@@ -270,8 +279,10 @@ fn main() {
             for _ in 0..30 {
                 j.go(world, m, -m.out, false);
             }
-            let up = j.w.feet().y > high + 0.3 || j.w.feet().y > m.head.y - 0.1;
-            jumps.push(caught && air && up && j.whole());
+            // Up a low one the jump leads by itself.
+            let over = j.w.feet().y > m.head.y - 0.1;
+            let up = over || caught && j.w.feet().y > high + 0.3;
+            jumps.push(air && up && j.whole());
             told.push((caught, air, up, j.through, j.inside, from, j.w.feet()));
         }
 

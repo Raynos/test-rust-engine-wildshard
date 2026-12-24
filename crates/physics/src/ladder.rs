@@ -32,6 +32,8 @@ const LOOKS: f32 = 0.25;
 /// They take hold this near to it, and this far beside it.
 const REACH: f32 = 0.8;
 const BESIDE: f32 = 0.2;
+/// Out of a jump as far as its rail holds them off.
+const BESIDE_IN_AIR: f32 = 0.32;
 /// Cosine of how far aside of it they may walk: 45 degrees. And seconds of it, on the ground.
 const TOWARDS: f32 = 0.7;
 /// The same in the air: whoever jumps at it from its side means it.
@@ -148,7 +150,8 @@ impl Held {
                     continue;
                 }
                 let [out, aside] = face.off(p);
-                if aside.abs() > face.half + BESIDE || !(-OVER_GAP..1.2).contains(&out) {
+                let beside = if who.ground { BESIDE } else { BESIDE_IN_AIR };
+                if aside.abs() > face.half + beside || !(-OVER_GAP..1.2).contains(&out) {
                     continue;
                 }
                 let into = -who.way.dot(face.out);
@@ -387,6 +390,13 @@ impl Held {
         if up < 0.0 && !found && (above < NEAR_TOP || stands()) {
             // Down where the ground slants, or on a ledge that is too wide to climb round.
             return Goes::Off;
+        }
+        if !found && up != 0.0 {
+            // Whoever touches something feels it in every direction, and would hang there for good.
+            let out = touch.out_of(near, body, feet + middle);
+            if out != Vec3::ZERO && out.length() < 0.03 {
+                to = feet + out + out.normalize() * 0.005;
+            }
         }
         self.out = self.face.off(to)[0].max(OUT[0]);
         let by = to - feet;
