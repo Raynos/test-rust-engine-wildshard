@@ -1402,14 +1402,27 @@ impl Brain {
             self.sizes.blur_least = 0.0;
             self.sizes.blur_tried.1 = f64::MIN;
             if self.lead_down > 0.0 {
-                self.lead_down = 0.0;
-                self.wake(false, true);
+                // 32: comes back within a few seconds, so that it doesn't fill the line all at once.
+                let back = if self.cfg.trial & 32 != 0 { 0.5 * self.dt } else { LEAD_GIVES };
+                let was = self.lead_down;
+                self.lead_down = (was - back).max(0.0);
+                if (was * 8.0).ceil() != (self.lead_down * 8.0).ceil() {
+                    self.wake(false, true);
+                }
             }
         }
+        // So much sharpness nobody sees on a picture with so few rows, so at rest it goes before all else.
+        let unseen = if calm && self.cfg.trial & 16 != 0 {
+            let mut rows = self.cfg;
+            rows.trial |= 1;
+            -rows.tex_share(self.rows[0], 1.0).log2()
+        } else {
+            0.0
+        };
         let total = self.lead_down + self.blur;
         let room = full < 0.8 && total > self.sizes.blur_least;
         // Whoever comes to rest before a blur gets the room of what lies all round.
-        let trade = calm && self.blur > 0.0 && self.lead_down < LEAD_GIVES;
+        let trade = calm && self.blur > unseen + 0.01 && self.lead_down < LEAD_GIVES;
         if waited < if self.settling { 0.1 } else { 0.5 } || self.want_due.len() > 64 || !(too_full || room || trade) {
             return;
         }
@@ -1431,15 +1444,17 @@ impl Brain {
                 self.sizes.blur_least = if tried - total < 0.1 { tried } else { 0.5 * (tried + total) };
                 self.sizes.blur_tried.1 = f64::MIN;
             }
-            let gives = step.min(LEAD_GIVES - self.lead_down);
+            let first = step.min((unseen - self.blur).max(0.0));
+            let gives = (step - first).min(LEAD_GIVES - self.lead_down);
             self.lead_down += gives;
             self.blur = (self.blur + step - gives).min(COARSEST);
         } else if room {
             step = step.max(self.sizes.blur_least - total);
             self.sizes.blur_tried = (total, self.now);
-            let sharper = step.max(-self.blur);
-            self.blur += sharper;
-            self.lead_down = (self.lead_down + step - sharper).max(0.0);
+            let sharper = step.max((unseen - self.blur).min(0.0));
+            let lead = (step - sharper).max(-self.lead_down);
+            self.lead_down += lead;
+            self.blur = (self.blur + step - lead).max(0.0);
         } else {
             self.lead_down = (self.lead_down + 1.0).min(LEAD_GIVES);
         }

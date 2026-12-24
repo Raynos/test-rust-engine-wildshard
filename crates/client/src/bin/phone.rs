@@ -675,6 +675,9 @@ mod native {
                         let (mut pages, mut bare) = (0u32, 0usize);
                         let (mut worst_sharp, mut sum_sharp, mut least_sharp) = (1.0f32, 0.0f32, 1.0f32);
                         let came = t.came;
+                        let mut when = String::new();
+                        let mut then = from;
+                        let mut most_now = 0.0f32;
                         let (mut trace, mut low_at) = (String::new(), None);
                         for n in 0..480 {
                             p = p.moved(way.map(|x| x * fly * FRAME as f32));
@@ -697,6 +700,12 @@ mod native {
                             (worst_sharp, sum_sharp) = (worst_sharp.min(part), sum_sharp + part);
                             let (many, px) = check::off(&t.brain, WRONG_PX);
                             wrong += u32::from(many > 0);
+                            most_now = most_now.max(px);
+                            if n % 60 == 59 {
+                                let s = t.brain.stats;
+                                when += &format!(" {most_now:.1}/{}/{}/{:.2}/{:.2}/{:.2}", s.late_tiles - then.late_tiles, s.late_pages - then.late_pages, s.sharp, s.behind, s.full[1]);
+                                (then, most_now) = (s, 0.0);
+                            }
                             most = most.max(px);
                         }
                         let after = t.brain.stats;
@@ -761,6 +770,7 @@ mod native {
                                 there(at)?
                             );
                         }
+                        println!("WHEN each second px/late tiles/late groups/sharp/behind/tiles full:{when}");
                         println!("TRACE land/models/full each 0.5 s:{trace}");
                         let s = &after;
                         let f = &mut sum.fly;
