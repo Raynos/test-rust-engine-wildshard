@@ -1,0 +1,69 @@
+# What has to be in this zone's cooked file. tools/whole/README.md says how it is read.
+space outside
+mover Orchard • rolling buckets
+mover mover 11
+mover mover 12
+mover mover 13
+mover mover 14
+mover mover 15
+mover mover 16
+mover Vent • kitewick
+mover Vent • goatfell
+mover Millstone • receipt for signing
+mover Millstone • starter
+mover Millstone • receipt for signing 2
+mover Marigold
+mover Pip
+mover Fenn • 3
+mover Fenn • 4
+mover Fenn • 5
+mover Windfall • the night fisher
+mover Vent • anchorhold
+mover Vent • rootvault_g1
+mover Vent • rootvault_g2
+mover Vent • rootvault_g3
+mover Chime of Depths
+mover Fishers • dipping tackle
+mover mover 78
+mover Vent • driftwood
+mover Vent • lowmere
+mover Vent • rootfall
+mover Gale • wheel
+mover Gale • signal vane
+mover mover 108/2
+mover Echo • bell
+mover Echo • clapper
+mover Echo • echoes
+mover mover 157
+mover Mossback • lap hand
+mover mover 158/1
+mover Ember • mast light
+mover Gale • mast light
+mover Echo • mast light
+mover mover 166
+mover Gull • main sail
+mover Gull • aft sail
+mover Gull • fore sail
+mover Chime of Gales
+mover mover 192
+mover The crossing bell • clapper
+mover Kestrel
+mover mover 248/2
+mover mover 248/3
+mover Tidewing
+mover mover 249/2
+mover mover 249/3
+mover Vent • belfry_west_net
+mover Windskiff • west gate
+mover Windskiff • east gate
+mover Windskiff • north gate
+mover Windskiff • south gate
+mover Windskiff • Anchorhold
+walk real | -248,0.03,-0.02 -234.01,0.21,-0.45 -226.03,0.3,0 -214.19,0.41,1.91 -208.43,0.46,3.56 -204.74,0.49,5.1 -201.26,0.51,7.06 -196.57,0.54,10.8 -184.19,0.59,23.87 -170.08,0.71,38.03 -165.62,0.75,42.04 -160.76,0.79,45.54 -157.27,0.82,47.49 -151.81,0.86,49.98 -146.17,0.91,52.03 -136.53,0.97,54.67 -126.7,1.01,56.48 -118.72,1.01,56.92 -100.73,1,56.96 -84.78,1,58.21 -72.86,1,59.59 -65,1,61 -49.52,1,65.1 -45.59,1,65.8 -41.59,1,66.06 -35.64,1,65.45 -27.91,1,63.41 -22.44,1,60.96 -17.5,1,57.58 -14.81,1,54.63 -11.66,1,49.53 -5.56,1,36.94 -0.42,1,23.92 2.86,1,18.92 8.43,1,13.19 13.23,1,9.6 18.5,1,6.78 24.23,1,4.98 32.14,1,3.79 46.09,1,2.75 74.09,1,3.01 92.08,0.93,2.69 118.06,0.79,1.88 160,0.6,0 248,0.03,0
+walk t-0.4k479 | 88,0.95,1.4967 78,1,1.0967
+walk t-0.4k688 | 88,0.95,3.0224 78,1,2.6224
+walk t-0.4k705 | 88,0.95,3.1465 78,1,2.7465
+walk t0.3k406 | 88,0.95,0.9638 78,1,1.2638
+walk t0.3k407 | 88,0.95,0.9711 78,1,1.2711
+walk t0.3k408 | 88,0.95,0.9784 78,1,1.2784
+walk t0.3k410 | 88,0.95,0.9930 78,1,1.2930

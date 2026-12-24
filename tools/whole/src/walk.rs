@@ -116,6 +116,9 @@ impl<'a> Ground<'a> {
             if since < 1.0 && since + DT >= 1.0 {
                 self.held.push(w.feet());
             }
+            if to.x < 95.0 && to.x > 60.0 && to.z.abs() < 6.0 && w.feet().x < 90.0 && w.feet().x > 60.0 && ((since / DT) as u32) % 10 == 0 {
+                eprintln!("  to {to:.2} at {:.3} v {:.2} since {since:.2} stands {}", w.feet(), w.velocity(), w.stands_on().is_some());
+            }
             since += DT;
             if since > 6.0 {
                 return None;

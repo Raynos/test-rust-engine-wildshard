@@ -396,6 +396,12 @@ impl Walker {
                 let raised = start + lift * (part - SKIN / CLIMB).max(0.0);
                 let over = self.along(touch, near, few, raised, way, 1.0);
                 let down = raised.y - start.y + 0.02;
+                if got(at) < 0.05 {
+                    let below = self.ground_below(touch, near, few, over, down);
+                    let room = below.map(|(_, h, _)| self.headroom(touch, near, few, over.with_y(h.point.y)));
+                    let first = touch.sweep_few(near, few, &body(), middle(start), Vec3::new(way.x, up, way.z), 0.0);
+                    eprintln!("STEP start {start:?} way {way:?} up {up} face {face:?} got(at) {} first {:?} | lift {part} got(over) {} over {over:?} down {down} below {:?} room {room:?}", got(at), first.map(|h| (h.part, h.normal, h.point)), got(over), below.map(|(f, h, n)| (f, h.point, h.normal, n)));
+                }
                 if got(over) > got(at) + 0.01
                     && let Some((far, hit, _)) = self.ground_below(touch, near, few, over, down)
                     && hit.point.y - start.y < CLIMB + 0.02
