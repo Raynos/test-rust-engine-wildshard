@@ -66,29 +66,35 @@ pub struct Mine {
     pub state: State,
 }
 impl Mine {
-    pub const BYTES: usize = 28;
-    pub fn write(&self) -> [u8; Mine::BYTES] {
+    const HEAD: usize = 12;
+    pub const MOST_BYTES: usize = Mine::HEAD + Packed::MOST;
+    /// Into the front of `b`, and gives how many bytes it is.
+    pub fn write(&self, b: &mut [u8; Mine::MOST_BYTES]) -> usize {
         let s = self.state.settled();
-        let mut b = [0; Mine::BYTES];
+        // A deck counts only in the cell that it was told for, so the state itself is packed.
+        let packed = self.state.pack(Id(0), 0);
+        let len = Mine::HEAD + packed.bytes().len();
+        b[1] = 0;
         b[0] = if self.watches { WATCHES } else { WALKS };
         b[2..4].copy_from_slice(&self.heard.to_le_bytes());
         b[4..8].copy_from_slice(&self.time.to_le_bytes());
         b[8..10].copy_from_slice(&(s.cell[0] as i16).to_le_bytes());
         b[10..12].copy_from_slice(&(s.cell[1] as i16).to_le_bytes());
-        b[12..].copy_from_slice(&s.pack(Id(0), 0));
-        b
+        b[Mine::HEAD..len].copy_from_slice(packed.bytes());
+        len
     }
     pub fn read(b: &[u8]) -> Option<Mine> {
-        if b.len() != Mine::BYTES || !matches!(b[0], WALKS | WATCHES) {
+        if !matches!(b.first()?, &(WALKS | WATCHES)) {
             return None;
         }
         let cell = [u16_at(b, 8)?, u16_at(b, 10)?].map(|c| i32::from(c as i16));
-        let packed: &Packed = b[12..].try_into().ok()?;
-        Some(Mine {
+        let (heard, time) = (u16_at(b, 2)?, u32_at(b, 4)?);
+        let (packed, rest) = Packed::first(b.get(Mine::HEAD..)?)?;
+        rest.is_empty().then(|| Mine {
             watches: b[0] == WATCHES,
-            heard: u16_at(b, 2)?,
-            time: u32_at(b, 4)?,
-            state: State::unpack(packed, cell).2,
+            heard,
+            time,
+            state: State::unpack(&packed, cell).2,
         })
     }
 }
@@ -103,22 +109,30 @@ pub struct News<'a> {
 impl<'a> News<'a> {
     const HEAD: usize = 8;
     /// No news is longer.
-    pub const MOST_BYTES: usize = News::HEAD + MOST_SEEN * (16 + 2);
+    pub const MOST_BYTES: usize = News::HEAD + MOST_SEEN * (Packed::MOST + 2);
 
     pub fn read(b: &'a [u8]) -> Option<News<'a>> {
         if b.len() < News::HEAD || b[0] != NEWS {
             return None;
         }
-        let (states, gone) = (usize::from(b[1]) * 16, usize::from(b[2]) * 2);
         let rest = &b[News::HEAD..];
-        (rest.len() == states + gone).then(|| News {
+        let mut gone = rest;
+        for _ in 0..b[1] {
+            gone = Packed::first(gone)?.1;
+        }
+        (gone.len() == usize::from(b[2]) * 2).then(|| News {
             time: u32_at(b, 4).unwrap_or(0),
-            states: &rest[..states],
-            gone: &rest[states..],
+            states: &rest[..rest.len() - gone.len()],
+            gone,
         })
     }
-    pub fn states(&self) -> impl Iterator<Item = &'a Packed> + use<'a> {
-        self.states.as_chunks::<16>().0.iter()
+    pub fn states(&self) -> impl Iterator<Item = Packed> + use<'a> {
+        let mut left = self.states;
+        std::iter::from_fn(move || {
+            let (packed, rest) = Packed::first(left)?;
+            left = rest;
+            Some(packed)
+        })
     }
     pub fn gone(&self) -> impl Iterator<Item = Id> + use<'a> {
         self.gone
@@ -145,8 +159,9 @@ impl<'a> Writer<'a> {
     }
     pub fn state(&mut self, s: &Packed) {
         debug_assert!(self.to[2] == 0 && usize::from(self.to[1]) < MOST_SEEN);
-        self.to[self.len..self.len + 16].copy_from_slice(s);
-        self.len += 16;
+        let s = s.bytes();
+        self.to[self.len..self.len + s.len()].copy_from_slice(s);
+        self.len += s.len();
         self.to[1] += 1;
     }
     pub fn gone(&mut self, id: Id) {
@@ -164,6 +179,7 @@ impl<'a> Writer<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::state::Deck;
 
     #[test]
     fn each_message_comes_back() {
@@ -179,6 +195,7 @@ mod tests {
         let state = State {
             cell: [-40, 39],
             feet: [1.0, 2.0, 3.0],
+            deck: Some(Deck::default()),
             on_ground: true,
             ..State::default()
         };
@@ -188,7 +205,9 @@ mod tests {
             time: 4_000_000_000,
             state,
         };
-        let back = Mine::read(&mine.write()).unwrap();
+        let mut b = [0; Mine::MOST_BYTES];
+        assert_eq!(mine.write(&mut b), Mine::MOST_BYTES);
+        let back = Mine::read(&b).unwrap();
         assert_eq!(
             (back.heard, back.time, back.watches, back.state.cell),
             (65_000, 4_000_000_000, false, [-40, 39])
@@ -215,6 +234,11 @@ mod tests {
         let mut to = [0; News::MOST_BYTES];
         let mut w = Writer::new(&mut to, 1);
         w.state(&State::default().pack(Id(1), 0));
+        let on_deck = State {
+            deck: Some(Deck::default()),
+            ..State::default()
+        };
+        w.state(&on_deck.pack(Id(3), 0));
         w.gone(Id(2));
         let len = w.done();
         let mine = Mine {
@@ -222,8 +246,10 @@ mod tests {
             heard: 0,
             time: 0,
             state: State::default(),
-        }
-        .write();
+        };
+        let mut b = [0; Mine::MOST_BYTES];
+        let mine_len = mine.write(&mut b);
+        let mine = &b[..mine_len];
         for cut in 0..len {
             assert!(News::read(&to[..cut]).is_none());
         }
@@ -243,7 +269,7 @@ mod tests {
             let _ = (Hello::read(any), Welcome::read(any), Mine::read(any));
             if let Some(n) = News::read(any) {
                 n.states()
-                    .for_each(|s| assert!(State::unpack(s, [0, 0]).2.feet[1].is_finite()));
+                    .for_each(|s| assert!(State::unpack(&s, [0, 0]).2.feet[1].is_finite()));
             }
         }
     }
