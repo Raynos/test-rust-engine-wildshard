@@ -220,13 +220,13 @@ pub struct Walker {
     now: Mix<MOMENTS>,
     /// What it was made of when the last change began.
     before: Mix<BEFORE>,
-    lean: f32,
-    was_lean: f32,
     /// The board is still so much on its way, 1 to 0.
     comes: f32,
     turn: Quat,
     /// It turns round a point so many metres above its feet.
     high: f32,
+    /// The same two when the last change began.
+    was: (Quat, f32),
     wheel: f32,
 }
 
@@ -239,11 +239,10 @@ impl Walker {
             steps,
             now: Mix::default(),
             before: Mix::default(),
-            lean: 0.0,
-            was_lean: 0.0,
             comes: 0.0,
             turn: Quat::IDENTITY,
             high: 0.0,
+            was: (Quat::IDENTITY, 0.0),
             wheel: 0.0,
         }
     }
@@ -278,34 +277,32 @@ impl Walker {
             self.before = Mix::default();
             self.before.part(&self.now, 1.0);
             self.before.whole();
-            self.was_lean = self.lean;
+            self.was = (self.turn, self.high);
             self.comes = (r.begins == Begins::Board) as u8 as f32;
         }
         let mut now = Mix::of(library, r);
-        let mut lean = -r.lean;
-        if let Some(tilt) = r.tilt {
-            (lean, self.wheel) = (-tilt.bank, tilt.wheel);
-        } else if let Some([to, _]) = r.swims {
-            lean = -to;
-        } else {
-            lean = lean * ALL_OF_IT - r.flies;
-        }
-        let nose = match (r.tilt, r.swims) {
-            (Some(t), _) => Quat::from_axis_angle(t.axis, t.angle * r.shows),
-            (_, Some([_, bends])) => Quat::from_rotation_x(bends * r.shows),
-            _ => Quat::IDENTITY,
+        // All of it leans as a whole.
+        let (mut turn, mut high) = match (r.tilt, r.swims) {
+            (Some(tilt), _) => {
+                self.wheel = tilt.wheel;
+                (tilt.turn(), 0.0)
+            }
+            (_, Some([lean, bends])) => {
+                let turn = Quat::from_rotation_z(lean) * Quat::from_rotation_x(bends);
+                (turn, MIDDLE)
+            }
+            _ => (Quat::from_rotation_z(r.lean * ALL_OF_IT + r.flies), 0.0),
         };
-        self.high = r.swims.map_or(0.0, |_| MIDDLE);
         if r.shows < 1.0 && self.before.many > 0 {
             let new = now;
             now = Mix::default();
             now.part(&new, r.shows);
             now.part(&self.before, 1.0 - r.shows);
-            lean = self.was_lean + (lean - self.was_lean) * r.shows;
+            turn = self.was.0.slerp(turn, r.shows);
+            high = high.max(self.was.1);
         }
         now.whole();
-        self.lean = lean;
-        self.turn = nose * Quat::from_rotation_z(-lean);
+        (self.turn, self.high) = (turn, high);
         self.now = now;
         self.comes = self.comes.min(1.0 - r.shows);
     }
