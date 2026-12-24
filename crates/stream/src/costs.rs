@@ -47,6 +47,8 @@ pub struct Clump {
     /// They thin out from here, and the last is gone there. 0 for never.
     pub thin_from: f32,
     pub gone_at: f32,
+    /// The mover that carries all of them, counted from 1. 0: they stand still.
+    pub rides: u32,
 }
 
 /// The costs of one zone file. Empty if nobody said: then every model counts as one copy.
@@ -179,7 +181,9 @@ impl Making {
                     self.out.close(&mut self.open);
                     self.open.0 = e.first_group;
                 }
-                let carrier = usize::try_from(Page::header(page).map_err(bad)?.mover).ok().and_then(|m| self.on.get(m)).copied().unwrap_or(STILL);
+                let mover = usize::try_from(Page::header(page).map_err(bad)?.mover).ok().filter(|&m| m < self.on.len());
+                let carrier = mover.map_or(STILL, |m| self.on[m]);
+                let rides = mover.map_or(0, |m| m as u32 + 1);
                 let (runs, placed) = Page::parse_instances(page).map_err(bad)?;
                 for r in runs {
                     let ball = self.balls.get(usize::from(r.model)).ok_or("copies of a model that isn't there")?;
@@ -190,7 +194,7 @@ impl Making {
                         let rows = chain(&carrier, &turned([x, y, z, w], size, i.pos));
                         let big = size.into_iter().fold(0.0, f32::max).max(1.0e-3);
                         let at = carry(&rows, [ball[0], ball[1], ball[2]]);
-                        let like = Like { model: u32::from(r.model), patch: [0; 2], octave: (big.log2() * 2.0).round() as i32, thins: [r.thin_from.to_bits(), r.gone_at.to_bits()] };
+                        let like = Like { model: u32::from(r.model), patch: [0; 2], octave: (big.log2() * 2.0).round() as i32, thins: [r.thin_from.to_bits(), r.gone_at.to_bits()], rides };
                         gather(&mut self.open.1, like, at, ball[3] * big, big.log2());
                     }
                 }
@@ -249,6 +253,7 @@ impl Costs {
                 big: g.big / n,
                 thin_from: f32::from_bits(g.like.thins[0]),
                 gone_at: f32::from_bits(g.like.thins[1]),
+                rides: g.like.rides,
             });
         }
     }
@@ -290,6 +295,7 @@ struct Like {
     patch: [i32; 2],
     octave: i32,
     thins: [u32; 2],
+    rides: u32,
 }
 
 struct Gathered {
@@ -320,7 +326,7 @@ mod tests {
     /// Whoever stands inside a wide clump needs every detail of its model, however far off each copy is.
     #[test]
     fn copies_far_apart_are_no_clump() {
-        let like = Like { model: 1, patch: [0; 2], octave: 0, thins: [0; 2] };
+        let like = Like { model: 1, patch: [0; 2], octave: 0, thins: [0; 2], rides: 0 };
         let mut all = Vec::new();
         for at in [[-200.0, 0.0, 10.0], [200.0, 0.0, 10.0], [205.0, 0.0, 12.0]] {
             gather(&mut all, like, at, 3.0, 0.0);

@@ -5,7 +5,7 @@
 use crate::brain::Brain;
 use crate::costs::{Clump, Costs};
 use crate::pos::{Box3, V3, box_dist, len, sub};
-use format::{NONE, Shard};
+use format::{Mover, NONE, Shard};
 use std::cell::Cell;
 
 /// One zone's. The clumps are those of its [`Costs`].
@@ -28,6 +28,13 @@ fn all_along(way: Box3, c: &Clump) -> Box3 {
     std::array::from_fn(|k| if k < 3 { way[k].min(c.at[k] - c.radius) } else { way[k].max(c.at[k - 3] + c.radius) })
 }
 
+/// All the places where a clump may ever be, if something carries it. Who only stands in the way of something that
+/// moves, as a village does under a great animal's round, stands still.
+fn ridden(c: &Clump, movers: &[Mover]) -> Option<Box3> {
+    let m = movers.get((c.rides as usize).checked_sub(1)?)?;
+    Some(all_along(std::array::from_fn(|k| if k < 3 { m.swept_min[k] } else { m.swept_max[k - 3] }), c))
+}
+
 impl Stands {
     pub fn of(shard: &Shard<'_>, costs: &Costs) -> Self {
         let t = &shard.tables;
@@ -45,15 +52,11 @@ impl Stands {
         }
         let mut next = first.clone();
         let mut clumps = vec![0; costs.clumps.len()];
-        // What moves is counted where it starts, so then all of its way counts. A mover's box holds all that
-        // it carries. Who else stands in there isn't known to stand still, and may reach out of it.
-        let ways: Vec<Box3> = shard.movers.iter().map(|m| std::array::from_fn(|k| if k < 3 { m.swept_min[k] } else { m.swept_max[k - 3] })).collect();
+        // A clump is counted where it starts, so for one that rides all of its mover's way counts.
         let mut boxes = Vec::new();
         for (i, c) in costs.clumps.iter().enumerate() {
-            let on = ways.iter().filter(|w| box_dist(c.at, w) <= 0.1);
-            let way = on.copied().reduce(|a, b| std::array::from_fn(|k| if k < 3 { a[k].min(b[k]) } else { a[k].max(b[k]) }));
-            clumps[next[c.curve as usize] as usize] = way.map_or(i as u32, |w| {
-                boxes.push(all_along(w, c));
+            clumps[next[c.curve as usize] as usize] = ridden(c, shard.movers).map_or(i as u32, |way| {
+                boxes.push(way);
                 MOVES | (boxes.len() - 1) as u32
             });
             next[c.curve as usize] += 1;
@@ -205,6 +208,18 @@ mod tests {
         // One of its copies may stand at x = 36.
         assert!(s.nearest(&costs, 2, [40.0, 0.0, 0.0]) <= 4.0);
         assert_eq!(all_along([0.0, 0.0, 0.0, 90.0, 9.0, 9.0], &Clump { at: [5.0; 3], radius: 2.0, ..Clump::default() }), [0.0, 0.0, 0.0, 90.0, 9.0, 9.0]);
+    }
+
+    /// In Sky Reach two thirds of all clumps stand still in the box that Old Mossback flies round in, 600 m wide. They
+    /// counted as near from everywhere, and brought every detail.
+    #[test]
+    fn a_village_under_a_great_animals_round_stands_still() {
+        let whale = Mover { swept_min: [-299.0, -69.0, -292.0], swept_max: [299.0, 246.0, 292.0], ..bytemuck::Zeroable::zeroed() };
+        let house = Clump { at: [100.0, 0.0, 0.0], radius: 5.0, ..Clump::default() };
+        assert_eq!(ridden(&house, &[whale]), None);
+        let garden = Clump { rides: 1, ..house };
+        assert_eq!(ridden(&garden, &[whale]), Some([-299.0, -69.0, -292.0, 299.0, 246.0, 292.0]));
+        assert_eq!(ridden(&Clump { rides: 2, ..house }, &[whale]), None, "a mover that isn't there");
     }
 
     #[test]
