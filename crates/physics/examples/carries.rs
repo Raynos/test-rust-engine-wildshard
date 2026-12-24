@@ -272,7 +272,9 @@ impl World<'_> {
                     let by = p.turn.inverse() * (feet - p.pos) - first;
                     let begins = secs < 1.5;
                     // At its end a lift's floor may lie a little below the one that it comes to.
-                    let gone = by.with_y(0.0).length() > 1.6 || by.y.abs() > 0.7;
+                    // The ground there may reach into it, and a board hovers half a metre over what is below it.
+                    let most = if how == "board" { 1.7 } else { 1.1 };
+                    let gone = by.with_y(0.0).length() > 1.6 || !(-0.7..most).contains(&by.y);
                     // Where it rests its floor may lie just under the one that they stand on.
                     let rests = pose(self, s + t - DT as f64).pos.distance(p.pos) < 1e-4;
                     away = if rides || rests { 0.0 } else { away + DT };
