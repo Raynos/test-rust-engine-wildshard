@@ -41,6 +41,7 @@ use crate::packed::{message_of, to_message};
 use crate::patches;
 use crate::pieces::{Ask, PACKS, PACKS_IN_MEMORY, Pieces, pages_of, unpacked, unpacked_words};
 use crate::plan::Wrong;
+use crate::shelf;
 use crate::stash::Stash;
 use crate::steps::{self, Steps, Watch, let_go, part_in, sleep, within};
 use crate::store::{self, Hash};
@@ -1846,12 +1847,12 @@ fn places(kinds: usize, layout: &Layout) -> Vec<Vec<[f32; 3]>> {
 
 /// Opens the disk for writing, and tells the loading screen if there is none or little of it. Without one,
 /// pieces are kept in memory.
-async fn keeper(files: &[KindFile], steps: &Steps) -> Keeper {
+async fn keeper(files: &[KindFile], packs: u32, steps: &Steps) -> Keeper {
     let hashes: Vec<Hash> = files.iter().map(|f| f.hash.unwrap_or_default()).collect();
     // For whoever comes back from release 25 or before, with the two lines below: see there.
     let old = moved::old_files(&hashes).await;
     let bytes = files.iter().map(|f| f.size).sum();
-    match Keeper::open(&hashes, bytes, !old.is_empty()).await {
+    match Keeper::open(&shelf::names(&hashes, packs), bytes, !old.is_empty()).await {
         Ok((mut keeper, short)) => {
             moved::take_over(&mut keeper, old, &hashes, steps).await;
             keeper.is_moved();
@@ -1956,7 +1957,8 @@ async fn open(
             near = briefs.as_ref().map(|_| layout.kinds_round([0, 0]));
             has_list = briefs.is_some();
             steps.at("opening the disk");
-            let keeper = keeper(&files, &steps).await;
+            let packs = get(data, "packs").as_f64().map(|kb| (kb as u32) << 10);
+            let keeper = keeper(&files, packs.unwrap_or(PACKS), &steps).await;
             let on_disk = keeper.is_on_disk();
             crate::stash::sweep(scope).await;
             let stash = match on_disk {
