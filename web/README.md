@@ -457,10 +457,11 @@ hero(who?: "auto" | "none" | name): string // whom one sees from behind on foot;
                                      // spirit. Fetches `data/<who>.wshero` when it may be wanted. Says "off",
                                      // "loading", "on" or, if it can't be had, "failed"
 push(right: number, ahead: number): void // a thumb, each -1 to 1; stays until the next call
-place(): { x, y, z, heading, cell: [i, j], kind, walking, riding, clock } | null // where the eye is, as of the last frame, so
-                                     // it may be asked in every one; null while there is no world. x and z are metres
-                                     // from the middle of the cell, heading is as in a pose: 0 north, growing to the left.
-                                     // clock is the time in seconds by which lifts, ferries and all else move
+place(): { x, y, z, heading, cell: [i, j], kind, walking, riding, clock, people } | null // where the eye is, as of the
+                                     // last frame, so it may be asked in every one; null while there is no world. x and z
+                                     // are metres from the middle of the cell, heading is as in a pose: 0 north, growing
+                                     // to the left. clock is the time in seconds by which lifts, ferries and all else
+                                     // move. people: oneself and those in sight, see "Other people"
 canFly(): boolean                    // good enough to fly, though more detail may still arrive;
                                      // false again after a pose far away, until it is so there
 ```
@@ -472,6 +473,27 @@ finished picture. `results().stream.flies_at_ms` has the first moment.
 
 With `secs` set, wait for `state()` to be `"done"`, then call `results()`. The numbers are
 written into shared memory as they happen, so asking never stops the drawing worker.
+
+### Other people
+
+Whoever has the page open from the same server on the same computer sees the others walk, swim, glide,
+climb, ride and change into heroes. `web/live.js` is a worker that holds the connection, `live.rs` and `people.rs` say
+where everybody is in each frame, `crates/net` has the messages and `crates/server` is the other end.
+Whoever flies looks on, and nobody sees them.
+
+- **Only here:** a page asks only if its address is `localhost` or `127.0.0.1`, and only if the server's
+  own answer says `Server-Timing: live`. Anywhere else, the page online too, it tries nothing.
+- **One clock:** lifts, ferries and ships go by the server's clock, so they are at the same place for
+  everybody. The page asks what time it is and takes the way there and back off. The clock jumps once, on
+  joining, and after a pause; else it runs at most 3 % faster or slower. Without a server the page's own
+  clock counts. Waves, wind and clouds always go by the page's own.
+- **On a lift** one is told of by the place on it, and each page puts them on its own. That needs the same
+  zone files on both pages, and a page that has been on foot once: before that it doesn't know what carries.
+- **To try it:** open the page twice, in two windows side by side. A window that is hidden draws
+  nothing, so its walker stands still for the others.
+- **A lost line** stops nothing. The others go after 5 s, and the page tries again after 1 s, then more
+  and more slowly, up to every 30 s. A line that says nothing for 5 s counts as lost.
+- With somebody in sight, which is about 1 km, "2 people here" stands on the small map.
 
 ### `results()`, schema 1
 

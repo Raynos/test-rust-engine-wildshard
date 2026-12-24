@@ -332,6 +332,8 @@ pub enum Now {
     KindHere,
     /// Seconds on the clock that moves everything in the world.
     Clock,
+    /// Others in sight, who have the page open too.
+    Others,
     Count,
 }
 
