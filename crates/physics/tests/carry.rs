@@ -240,12 +240,12 @@ fn a_lift_keeps_who_walks_about_on_it_under_a_low_beam() {
 
 #[test]
 fn a_lift_takes_nobodys_head_into_a_beam() {
-    // As fast as Cratefall's course lift, with its beam 1.5 m over where it rests.
+    // As fast as Cratefall's course lift. Under a beam this wide and low, all three got 0.3 to 0.5 m into it.
     let keys = way(Vec3::new(0., 0.2, 0.), Vec3::new(0., 12.2, 0.));
     let mut world = floor(0.0);
     world.extend(block(
-        Vec3::new(-0.2, 13.7, -2.15),
-        Vec3::new(0.2, 14.1, 2.15),
+        Vec3::new(-0.6, 13.55, -2.15),
+        Vec3::new(0.6, 13.95, 2.15),
     ));
     let body = Body::capsule(0.3, TALL);
     for how in ["stands", "walks", "runs"] {
@@ -276,6 +276,112 @@ fn a_lift_takes_nobodys_head_into_a_beam() {
         assert!(most < 0.05, "{how}: {most} m in the beam");
         assert!(w.counts.rescued + w.counts.freed == 0, "{w:?}");
     }
+}
+
+#[test]
+fn a_lift_keeps_who_stands_at_its_edge_under_the_edge_of_a_beam() {
+    // As on Cratefall's course lift: there is no room to step out from under it, and the lift comes so slowly that the
+    // head gets into it by less than a centimetre in a step.
+    let keys = way(Vec3::new(0., 0.2, 0.), Vec3::new(0., 6.2, 0.));
+    for i in 0..15 {
+        let mut world = floor(0.0);
+        let side = -1.74 - 0.26 - 0.01 * i as f32;
+        world.extend(block(Vec3::new(-5., 7.72, side), Vec3::new(5., 8.1, 5.)));
+        let mut t = zone(&world, mover(&keys), &keys, false);
+        let mut w = on(Vec3::new(0., 0.3, -1.74));
+        go(&mut t, &mut w, Wish::default(), 0.0, 70.0, |w, now| {
+            assert!(
+                now < 0.5 || w.rides_along() && w.feet().z < -1.0 && w.feet().z > -2.1,
+                "{side} at {now}: {w:?}"
+            );
+        });
+        assert!(w.counts.rescued + w.counts.freed == 0, "{w:?}");
+    }
+}
+
+#[test]
+fn a_lift_takes_along_who_stands_on_rock_that_reaches_through_its_floor() {
+    // At the bottom the ground slants up through the deck. Whoever stands on it there is taken up again.
+    let keys = way(Vec3::new(0., 0.2, 0.), Vec3::new(0., 10.2, 0.));
+    let mut world = floor(-1.0);
+    let (a, b) = (Vec3::new(-5., 1.2, -2.5), Vec3::new(5., 1.2, -2.5));
+    let (c, d) = (Vec3::new(5., 0.1, 0.5), Vec3::new(-5., 0.1, 0.5));
+    world.extend([[a, c, b], [a, d, c]]);
+    for x in [-1.9, -1.0, 0.0, 1.0, 1.9] {
+        for z in [-1.7, -1.0, -0.5, 0.0, 1.0] {
+            let mut t = zone(&world, mover(&keys), &keys, false);
+            // It comes down with them from the top, twice.
+            let mut w = on(Vec3::new(x, 10.21, z));
+            go(&mut t, &mut w, Wish::default(), 11.0, 51.0, |w, now| {
+                let deck = place(&keys, now).y;
+                let high = w.feet().y - deck;
+                assert!(
+                    (-0.1..1.3).contains(&high) && (deck < 2.0 || w.rides_along()),
+                    "{high} at {now}, from {x} {z}: {w:?}"
+                );
+            });
+            assert!(w.counts.rescued + w.counts.freed == 0, "{w:?}");
+        }
+    }
+}
+
+#[test]
+fn a_lift_takes_down_who_walks_about_past_a_bar_that_it_passes_through() {
+    // Just under the upper stop: whoever walks there while it leaves would step up onto the bar and stay on it.
+    let keys = way(Vec3::new(0., 10.2, 0.), Vec3::new(0., 0.2, 0.));
+    let mut world = floor(0.0);
+    world.extend(block(Vec3::new(-0.1, 9.5, -2.), Vec3::new(0.1, 9.8, 0.3)));
+    for z in [-1.5, -0.8, 0.0, 0.5] {
+        for begins in 0..8 {
+            for run in [false, true] {
+                let mut t = zone(&world, mover(&keys), &keys, false);
+                let mut w = on(Vec3::new(0.0, 10.3, z));
+                let mut now = 0.0;
+                while now < 60.0 {
+                    now += DT as f64;
+                    t.set_time(now);
+                    let s = now + begins as f64 * 0.25;
+                    let to = Vec3::new(if s % 2.0 < 1.0 { 0.9 } else { -0.9 }, 0.0, z);
+                    let way = ((to - w.feet()) * 3.0).with_y(0.0).clamp_length_max(1.0);
+                    w.go(&t, &HERE, Wish { run, ..walks(way) }, DT);
+                    let high = w.feet().y - place(&keys, now).y;
+                    assert!(
+                        now < 0.5 || (-0.1..0.9).contains(&high) && w.feet().z.abs() < 2.3,
+                        "{high} at {now}, from {z}, {begins}, {run}: {w:?}"
+                    );
+                }
+                assert!(w.counts.rescued + w.counts.freed == 0, "{w:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn whoever_walks_against_the_wall_of_a_shaft_stays_on_the_lift() {
+    // So narrow that it looks like a pit, which one is put back out of.
+    let keys = way(Vec3::new(0., 0.2, 0.), Vec3::new(0., 10.2, 0.));
+    let mut world = floor(0.0);
+    for (from, to) in [
+        (Vec3::new(-1.2, 3., -1.2), Vec3::new(-0.7, 14., 1.2)),
+        (Vec3::new(0.7, 3., -1.2), Vec3::new(1.2, 14., 1.2)),
+        (Vec3::new(-0.7, 3., -1.2), Vec3::new(0.7, 14., -0.7)),
+        (Vec3::new(-0.7, 3., 0.7), Vec3::new(0.7, 14., 1.2)),
+    ] {
+        world.extend(block(from, to));
+    }
+    let mut t = zone(&world, mover(&keys), &keys, false);
+    let mut w = on(Vec3::new(-6., 0.1, 0.));
+    let mut now = 0.0;
+    while now < 14.0 {
+        now += DT as f64;
+        t.set_time(now);
+        let to = if now < 5.0 { 0.0 } else { 3.0 };
+        let way = ((to - w.feet().x) * 3.0).clamp(-1.0, 1.0);
+        w.go(&t, &HERE, walks(Vec3::X * way), DT);
+        let high = w.feet().y - place(&keys, now).y;
+        assert!(now < 2.0 || high.abs() < 0.1, "{high} at {now}: {w:?}");
+    }
+    assert_eq!(w.counts.rescued + w.counts.freed, 0, "{w:?}");
 }
 
 #[test]
@@ -636,4 +742,56 @@ fn what_no_mover_fits_stays_away_and_odd_lists_say_so() {
         .map(|z| z.0)
         .collect();
     assert_eq!(names, ["a", "b"]);
+}
+
+#[test]
+fn a_lift_takes_its_rider_down_past_a_strut_that_it_passes_through_itself() {
+    // Brasscap's Powder Hoist has one 0.4 m under its top stop, below its middle.
+    let keys = way(Vec3::new(0., 12.2, 0.), Vec3::new(0., 0.2, 0.));
+    let mut world = floor(0.0);
+    world.extend(block(Vec3::new(-0.1, 9.0, -1.0), Vec3::new(0.1, 11.8, 1.0)));
+    // And a landing beside it, which holds whoever stands on it with half a foot.
+    world.extend(block(
+        Vec3::new(2.05, 11.9, -3.0),
+        Vec3::new(6.0, 12.2, 3.0),
+    ));
+    for (x, z) in [
+        (0.0, 0.0),
+        (0.3, 0.0),
+        (-0.25, 0.9),
+        (0.0, 1.2),
+        (1.2, 0.0),
+        (-1.5, -1.5),
+    ] {
+        let mut t = zone(&world, mover(&keys), &keys, false);
+        let mut w = on(Vec3::new(x, 12.3, z));
+        let mut now = 0.0f64;
+        while now < 40.0 {
+            now += DT as f64;
+            t.set_time(now);
+            w.go(&t, &HERE, Wish::default(), DT);
+            let deck = place(&keys, now);
+            // On the way up its head may give way to the strut, once.
+            let by = w.feet() - deck;
+            assert!(
+                now < 0.5 || w.rides_along() && by.y.abs() < 0.1 && by.x.abs() < 1.9,
+                "from {x} {z} at {now}, deck {deck}: {w:?}"
+            );
+        }
+        assert!(w.counts.rescued + w.counts.freed == 0, "{w:?}");
+    }
+    // Half over the landing: never pulled through it.
+    let still = land(&world, false);
+    let mut t = zone(&world, mover(&keys), &keys, false);
+    let mut w = on(Vec3::new(1.95, 12.3, 2.5));
+    let mut now = 0.0f64;
+    while now < 9.0 {
+        now += DT as f64;
+        t.set_time(now);
+        w.go(&t, &HERE, Wish::default(), DT);
+        let body = Body::capsule(0.29, TALL);
+        let deep = still.out_of(&HERE, &body, w.feet() + Vec3::Y * TALL * 0.5);
+        let deep = deep.length();
+        assert!(deep < 0.02, "{deep} at {now}: {w:?}");
+    }
 }
