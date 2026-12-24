@@ -18,12 +18,18 @@ const TURN = '4.0';
 const water: Shader = wgsl({
   name: 'pine_water', params: { fallX: 0, fallZ: 0, fallWide: 6 }, extra: ['aWater'],
   code: /* wgsl */ `${NOISE('pine_water')}
-fn pine_water_up(q1: vec2f, q2: vec2f, q3: vec2f, e: vec2f) -> f32 { return pine_water_f(q1 + e) + pine_water_f(q2 + e) * 0.5 + pine_water_f(q3 + e) * 0.22; }
+/** How steep the noise is at a place. Worked out, which takes four corners of one square; to feel for it takes three samples of four. */
+fn pine_water_s(p: vec2f) -> vec2f {
+  let i = floor(p); let f = p - i; let u = f * f * (3.0 - 2.0 * f); let v = 6.0 * f * (1.0 - f);
+  let a = pine_water_h(i); let b = pine_water_h(i + vec2f(1.0, 0.0)); let c = pine_water_h(i + vec2f(0.0, 1.0)); let d = pine_water_h(i + vec2f(1.0, 1.0));
+  return v * vec2f(mix(b - a, d - c, u.y), mix(c - a, d - b, u.x));
+}
+/** The same for the three sizes together. The finer ones count a little less, as they did when it was felt for 0.12 apart. */
+fn pine_water_steep(p: vec2f) -> vec2f { return pine_water_s(p) * 0.6 + pine_water_s(p * 2.13 + 7.1) * 0.623 + pine_water_s(p * 4.7 + 3.3) * 0.418; }
 /** How the ripples lean, pushed for so long; t is for what drifts alike everywhere. */
 fn pine_water_lean(at: vec2f, run: vec2f, t: f32) -> vec2f {
   let q1 = at * 0.55 - run * 2.2 + vec2f(t * 0.05, t * 0.03); let q2 = at * 1.3 - run * 3.4 - vec2f(t * 0.07, -t * 0.05); let q3 = at * 3.1 - run * 4.0 + vec2f(-t * 0.11, t * 0.09);
-  let e = 0.12; let h0 = pine_water_up(q1, q2, q3, vec2f(0.0));
-  return vec2f(h0 - pine_water_up(q1, q2, q3, vec2f(e, 0.0)), h0 - pine_water_up(q1, q2, q3, vec2f(0.0, e))) / e;
+  return -(pine_water_steep(q1 + 0.06) + pine_water_steep(q2 + 0.06) * 0.5 + pine_water_steep(q3 + 0.06) * 0.22);
 }
 /** The two that take turns: how long each has been pushed, from the middle of its turn, how much it counts, and where on the pattern it is this time. */
 struct pine_water_two { t: vec2f, much: vec2f, a: vec2f, b: vec2f }
@@ -57,8 +63,9 @@ fn surface_pine_water(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   mirror = mix(mirror, vec3f(0.78, 0.85, 0.87), column * 0.85);
 
   let speed = length(fl);
-  let lace = (1.0 - smoothstep(0.06, 0.2, deep)) * smoothstep(0.0, 0.05, deep) * smoothstep(0.35, 0.75, pine_water_go(at * 2.4, fl * 3.0, two));
-  let streak = smoothstep(0.72, 0.95, pine_water_go(at * 1.6, fl * 5.0, two)) * smoothstep(0.35, 0.9, speed);
+  var lace = (1.0 - smoothstep(0.06, 0.2, deep)) * smoothstep(0.0, 0.05, deep); var streak = smoothstep(0.35, 0.9, speed);
+  if (lace > 0.0) { lace *= smoothstep(0.35, 0.75, pine_water_go(at * 2.4, fl * 3.0, two)); }
+  if (streak > 0.0) { streak *= smoothstep(0.72, 0.95, pine_water_go(at * 1.6, fl * 5.0, two)); }
   var churn = smoothstep($fallWide * 1.5, $fallWide * 0.25, far);
   if (churn > 0.0) { churn *= smoothstep(0.3, 0.62, pine_water_go(at * 1.5, to / max(far, 0.1) * -0.8, two) + 0.55 * smoothstep($fallWide * 0.7, 0.0, far)); }
   let foam = clamp(lace * (0.25 + speed) + streak * 0.5 + churn, 0.0, 1.0);
