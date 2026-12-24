@@ -97,7 +97,7 @@ fn a_copy_in_shade_keeps_its_cell_and_loses_what_each_face_had() {
     let dark = DARK[0] | DARK[1] << 8 | DARK[2] << 16 | AWAY << 24;
     let mut asks = Vec::new();
     for cell in [[0, 0], [-1, 40], [40, -1], [-40, -40], [-32_768, 32_767]] {
-        for sun in [0.0f32, 0.4, 1.0] {
+        for sun in [0.0f32, 0.3, 0.6, 0.8, 1.0] {
             // From the tables, and as the client writes what no shade darkens.
             for from in [cell, InstanceRow::cell(cell)] {
                 asks.push((
@@ -124,7 +124,8 @@ fn a_copy_in_shade_keeps_its_cell_and_loses_what_each_face_had() {
             (3, 1, 0.6),
         ];
         for (at, k, part) in parts {
-            let wanted = DARK[k] as f32 / 255.0 * (1.0 - sun) * part;
+            // It begins at 0.6 of the sun and is whole without any.
+            let wanted = DARK[k] as f32 / 255.0 * (1.0 - sun / 0.6).max(0.0) * part;
             let is = f32::from_bits(b[at]);
             assert!(
                 (is - wanted).abs() <= 0.5 / 255.0 + 1e-4,
