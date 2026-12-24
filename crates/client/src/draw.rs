@@ -1518,7 +1518,9 @@ fn tell(scope: &DedicatedWorkerGlobalScope, name: &str, text: &str) {
 }
 
 fn fail(scope: &DedicatedWorkerGlobalScope, shared: &Shared, text: &str) {
-    tell(scope, "error", text);
+    // Where this page gets no answer, a new one may.
+    let silent = text.contains(gpu::device::NO_ANSWER);
+    tell(scope, if silent { "unanswered" } else { "error" }, text);
     shared.put(Now::State, FAILED);
 }
 
