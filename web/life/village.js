@@ -2,7 +2,8 @@
 // It plays the server for `crates/client/src/live.rs`: the same messages in the same shared memory as `live.js`, but
 // they come from the WebAssembly beside it, and nothing here asks the network for anything but this page's own files.
 //
-// Whatever goes wrong here ends this worker, and the world is as empty as it would be without it.
+// Whatever goes wrong here ends this worker, and the world is as empty as it would be without it. Why, it says
+// once: the page puts that in the console and in a report.
 
 self.onmessage = async ({ data: first }) => {
   const { counters, times, lengths, mine, news, name, place, says, ask, hello, eyes, world, began, every, seed, phone } = first;
@@ -12,7 +13,8 @@ self.onmessage = async ({ data: first }) => {
   const zones = [], waits = [];
   /** Zones and solid shapes, as the page has them. */
   self.onmessage = ({ data }) => (data.zone ? zones : waits).push(data);
-  const end = () => {
+  const end = (why) => {
+    if (why) self.postMessage(String(why));
     Atomics.store(counters, THERE, -1);
     self.close();
   };
@@ -36,8 +38,8 @@ self.onmessage = async ({ data: first }) => {
     village = new wasm_bindgen.Village(new Uint8Array(plan), began, seed);
     if (phone) village.only_boards();
     village.hear(hello);
-  } catch {
-    return end();
+  } catch (e) {
+    return end(e);
   }
 
   const now = () => performance.timeOrigin + performance.now() - began;
@@ -107,8 +109,8 @@ self.onmessage = async ({ data: first }) => {
   setInterval(() => {
     try {
       tick();
-    } catch {
-      end();
+    } catch (e) {
+      end(e);
     }
   }, every);
 };
