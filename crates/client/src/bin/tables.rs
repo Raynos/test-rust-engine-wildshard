@@ -306,7 +306,12 @@ fn main() {
         let result = if only_check && name.ends_with(".wasm") {
             check_page(name)
         } else if name.ends_with(".wsworld") {
-            write_kinds(name, only_check).and_then(|()| {
+            let kinds = write_kinds(name, only_check);
+            if kinds.is_err() && !only_check {
+                // An older one would pass for this world's. Without one nobody packs it.
+                std::fs::remove_file(Path::new(name).with_extension("kinds")).ok();
+            }
+            kinds.and_then(|()| {
                 TEXTS
                     .iter()
                     .try_for_each(|t| write_texts(name, *t, only_check))
