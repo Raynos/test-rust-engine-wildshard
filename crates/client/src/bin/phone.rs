@@ -624,6 +624,10 @@ mod native {
                     }
                 }
                 for (name, m, pitch) in places {
+                    if args.iter().any(|a| a == "--where") {
+                        println!("WHERE {} {cell:?} {name} {m:?} pitch {pitch}", world.names[kind]);
+                        continue;
+                    }
                     let at = WorldPos { cell, m };
                     if args.iter().any(|a| a == "--swing") {
                         // Four rounds at half a turn a second, then one slow one: what a frame costs while the view turns,
