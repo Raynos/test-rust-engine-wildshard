@@ -38,10 +38,11 @@ fn wrong(what: &str) -> JsError {
 
 #[wasm_bindgen]
 impl Village {
-    /// `world`: the world file. `began`: milliseconds since 1970 at the time 0 of all that follows. `seed`: any number.
+    /// `world`: the world file, plain or packed as it goes online. `began`: milliseconds since 1970 at the time 0 of all that follows. `seed`: any number.
     #[wasm_bindgen(constructor)]
-    pub fn new(world: &[u8], began: f64, seed: u32) -> Result<Village, JsError> {
-        let (names, cells) = server::yards::plan(world).map_err(|_| wrong("the world file"))?;
+    pub fn new(world: Vec<u8>, began: f64, seed: u32) -> Result<Village, JsError> {
+        let world = client::pieces::unpacked(world).map_err(|e| wrong(&e))?;
+        let (names, cells) = server::yards::plan(&world).map_err(|_| wrong("the world file"))?;
         let names: Vec<String> = names
             .iter()
             .map(|n| n.trim_end_matches(".wshard").to_string())

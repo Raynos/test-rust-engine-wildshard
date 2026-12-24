@@ -1136,7 +1136,7 @@ pub fn start() -> Result<(), JsValue> {
                 errors.push(t);
             }
         }
-        if let Some(t) = text("warning").or_else(|| text("silent")) {
+        if let Some(t) = ["warning", "silent", "nobody"].into_iter().find_map(text) {
             web_sys::console::warn_1(&(&t).into());
             p.warnings.borrow_mut().push(t);
         }

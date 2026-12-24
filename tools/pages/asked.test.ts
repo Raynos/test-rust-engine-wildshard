@@ -4,8 +4,8 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSyn
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
-import { zstdCompressSync } from 'node:zlib';
-import { check, inEngine, inPage, spelled, zonesIn } from './asked.ts';
+import { zstdCompressSync, zstdDecompressSync } from 'node:zlib';
+import { check, inEngine, inPage, lives, spelled, zonesIn } from './asked.ts';
 
 const work = mkdtempSync(join(tmpdir(), 'asked-')), repo = join(import.meta.dirname, '../..');
 after(() => rmSync(work, { recursive: true, force: true }));
@@ -90,3 +90,27 @@ test("the repo's own page and engine: every way to put a name together is known,
 });
 
 test('a file that is no world is refused', () => assert.throws(() => zonesIn(Buffer.alloc(200)), /no world file/));
+
+/** A page's program for the inhabitants, made up: it takes only a plain world file, as release 38's did. */
+const program = (people: number) => `
+  const wasm_bindgen = async () => {};
+  wasm_bindgen.Village = class {
+    constructor(world) { if (world[0] !== 87) throw new Error('the world file'); }
+    open(zone, root, winds, water, carries, movers, keys, ways) { return root.length === 16 && ways[0] === 7 ? 0 : -1; }
+    notes() { return ['its ways are those of another file']; }
+    should_be() {} go() {} wants() {} bring() {} tell() {}
+    people() { return ${people}; }
+  };`;
+test('somebody has to live in the world with the very files that go online', async () => {
+  const r = release(), data = r.data, world = readFileSync(join(data, 'world.wsworld')), plain = world.readUInt32LE(0) === 0xfd2fb528 ? zstdDecompressSync(world) : world;
+  put(join(r.page, 'life_bg.wasm'), 'code');
+  for (const z of zonesIn(plain)) put(join(data, `${z.replace(/\.wshard$/, '')}.wshard`), Buffer.alloc(256));
+  const say = async (people: number, file: Buffer, ways: number) => {
+    put(join(r.page, 'village.js'), program(people)); put(join(data, 'world.wsworld'), file); put(join(data, 'world.ways'), Buffer.from([ways]));
+    return (await lives(r.page, data, 'world')).join('\n');
+  };
+  assert.equal(await say(20, plain, 7), '');
+  assert.match(await say(20, zstdCompressSync(plain), 7), /program ends, so nobody would live in the world: Error: the world file/);
+  assert.match(await say(20, plain, 8), /nobody would live in .*: its ways are those of another file/);
+  assert.match(await say(0, plain, 7), /nobody is alive/);
+});

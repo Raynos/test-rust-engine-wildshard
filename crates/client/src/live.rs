@@ -149,6 +149,12 @@ fn scope() -> DedicatedWorkerGlobalScope {
     js_sys::global().unchecked_into()
 }
 
+/// The inhabitants have ended, or never came. The world goes on without them, but not without a word.
+fn nobody(why: &str) {
+    let text = format!("Nobody lives in this world: {why}");
+    let _ = scope().post_message(&obj(&[("nobody", text.as_str().into())]));
+}
+
 impl Line {
     /// `script`: whose worker it is. `more` goes to it, too. Also gives the eyes, which only the inhabitants need.
     fn open(script: &str, more: &[(&str, JsValue)]) -> Result<(Line, Float32Array), JsValue> {
@@ -183,7 +189,12 @@ impl Line {
         };
         // An error there is no reason to stop the engine: unheard, it would reach the page. Nobody comes from there.
         let counters = line.counters.clone();
+        let is_village = script == "village";
         let heard = callback(move |e| {
+            if is_village {
+                let why = get(&e, "message").as_string();
+                nobody(why.as_deref().unwrap_or("its worker didn't start"));
+            }
             e.unchecked_into::<Event>().prevent_default();
             let _ = Atomics::store(&counters, THERE, -1);
         });
@@ -297,7 +308,11 @@ impl Home {
         let asks = Rc::<RefCell<VecDeque<[u32; 2]>>>::default();
         let to = asks.clone();
         let hears = callback(move |e| {
-            let said: Int32Array = Int32Array::new(&get(&e, "data"));
+            let data = get(&e, "data");
+            if let Some(why) = data.as_string() {
+                return nobody(&why);
+            }
+            let said = Int32Array::new(&data);
             to.borrow_mut()
                 .push_back([0, 1].map(|i| said.get_index(i) as u32));
         });
@@ -438,7 +453,10 @@ impl Live {
             Village::Since(at) if a.is_quiet || now - *at > WAITS * 1000.0 => {
                 self.village = match Home::open(now, a) {
                     Ok(h) => Village::Here(Box::new(h)),
-                    Err(_) => Village::Failed,
+                    Err(_) => {
+                        nobody("no worker for them");
+                        Village::Failed
+                    }
                 };
             }
             Village::Here(h) => {
