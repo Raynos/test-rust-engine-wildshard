@@ -3,6 +3,7 @@
 import { BufferAttribute, BufferGeometry, Color, DoubleSide, Group, InstancedMesh, Matrix4, Mesh, Vector3, type Material, type Object3D, type ShaderMaterial, type Texture } from 'three';
 import { far, kind, leaves, shareRepeats, solid, surface, throwsShade, type Leaving, type Shader, type SurfaceMaterial, type Zone, fadesOut } from '@engine2/sdk';
 import * as air from '../shaders/air.ts';
+import { BROOK } from '../shaders/common.ts';
 import * as landing from '../shaders/land.ts';
 import * as plants from '../shaders/plants.ts';
 import * as things from '../shaders/things.ts';
@@ -11,7 +12,7 @@ import { caveLight } from './caves.ts';
 import type { Land } from './maps.ts';
 import { Boar } from './room/art/mounts.ts';
 import { streamRibbon } from './room/render/water.ts';
-import { CELL } from './room/world/heights.ts';
+import { CELL, GRID_N, HOLE_A, HOLE_B } from './room/world/heights.ts';
 import { ways } from './ways.ts';
 import { apart, crownSkin, part, trunkAndCrown, unburied } from './small.ts';
 import { travel } from './travel.ts';
@@ -165,7 +166,8 @@ export function convert(room: Room, zone: Zone, land: Land, ground: SurfaceMater
     const paint = paintOf(mesh.material as unknown as ShaderMaterial), g = shapeOf(mesh.geometry, paint), m = new Mesh('aSway' in paint.keep ? unburied(g) : g, paint.m); m.name = m.geometry.name = name; tell('walking hill', m.geometry.index!.count / 3, 1); return m;
   }
 
-  /** Water on the land's own grid, only where it is wet, so its depth is right at every point. The mill stream is the room's ribbon, eight strips wide. */
+  /** Water on the land's own grid, only where it is wet, so its depth is right at every point. The mill stream is the room's ribbon, eight strips wide; its
+   *  edges lie on the land where that falls away beside them, so it is nowhere deeper than `BROOK`. */
   function water(): void {
     const H = w.H, pos: number[] = [], uv: number[] = [], deep: number[] = [], index: number[] = [];
     const sheet = (x0: number, z0: number, x1: number, z1: number, y: number, murk: number, inside: (x: number, z: number) => boolean): void => {
@@ -174,7 +176,9 @@ export function convert(room: Room, zone: Zone, land: Land, ground: SurfaceMater
       for (let j = I(z0); j < I(z1); j++) for (let i = I(x0); i < I(x1); i++) {
         const x = i * CELL - HALF, z = j * CELL - HALF; if (!inside(x + CELL / 2, z + CELL / 2)) continue;
         if (Math.min(H.h(x, z), H.h(x + CELL, z), H.h(x, z + CELL), H.h(x + CELL, z + CELL)) > y + .02) continue;
-        const a = corner(i, j), b = corner(i + 1, j), c = corner(i, j + 1), d = corner(i + 1, j + 1); index.push(a, c, b, b, c, d);
+        // (none over a shaft: the land is cut open there, half a square at a time)
+        const cut = H.hole[j * (GRID_N - 1) + i]; if (cut === (HOLE_A | HOLE_B)) continue;
+        const a = corner(i, j), b = corner(i + 1, j), c = corner(i, j + 1); if (!(cut & HOLE_A)) index.push(a, c, b); if (!(cut & HOLE_B)) index.push(b, c, corner(i + 1, j + 1));
       }
     };
     const pool = ([x, z]: readonly number[], r: number, y: number, murk: number): void => sheet(x - r, z - r, x + r, z + r, y, murk, (a, b) => Math.hypot(a - x, b - z) < r);
@@ -184,7 +188,7 @@ export function convert(room: Room, zone: Zone, land: Land, ground: SurfaceMater
     steps.forEach((s, k) => {
       if (k) run += Math.hypot(s.x - steps[k - 1].x, s.z - steps[k - 1].z);
       const first = pos.length / 3;
-      for (let c = 0; c <= COLS; c++) { const t = c / COLS, x = s.l[0] + (s.r[0] - s.l[0]) * t, z = s.l[1] + (s.r[1] - s.l[1]) * t; pos.push(x, s.y, z); uv.push(run, t * (s.wl + s.wr)); deep.push(Math.max(-1, Math.min(9, s.y - H.h(x, z))), s.murk, s.speed); }
+      for (let c = 0; c <= COLS; c++) { const t = c / COLS, x = s.l[0] + (s.r[0] - s.l[0]) * t, z = s.l[1] + (s.r[1] - s.l[1]) * t; const y = Math.min(s.y, H.h(x, z) + BROOK); pos.push(x, y, z); uv.push(run, t * (s.wl + s.wr)); deep.push(Math.max(-1, y - H.h(x, z)), s.murk, s.speed); }
       if (before >= 0) for (let c = 0; c < COLS; c++) { const a = before + c, b = first + c; index.push(a, b, a + 1, a + 1, b, b + 1); }
       before = first;
     });
