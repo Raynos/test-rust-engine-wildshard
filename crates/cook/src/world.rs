@@ -157,7 +157,7 @@ impl Shape {
         let mut budget = BLOCK_ERROR / grid.step();
         for _ in 0..8 {
             let goal =
-                Goal { budget, color_tolerance: 0.25, target: Some((points, tris)), enough: 0, reach: 0.0, aim: 0, fair: 0, stretch: 1.0, squares: [grid.square(half), None], whole: true, carry: false, rough: false };
+                Goal { budget, color_tolerance: 0.25, target: Some((points, tris)), enough: 0, reach: 0.0, aim: 0, fair: 0, stretch: 1.0, squares: [grid.square(half), None], whole: true, carry: false, rough: false, parts: false, faint: 0.0, stays: false, near: false };
             budget *= 2.0;
             let Some(s) = simplify(&mesh, &all, &|_| false, &|_| false, goal) else { continue };
             let place = |v: u32| mesh.verts[v as usize].pos;

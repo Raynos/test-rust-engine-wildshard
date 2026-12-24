@@ -727,6 +727,8 @@ check-screen <old shard> <new shard>`): the stored look with highlights, haze an
 before, or in which more than one cluster in twenty is off by over 8 of 255 on the mean. It looks at one
 border corner in eight. It doesn't see what a zone's own shaders draw nearer than 160 m.
 
+**No zone ships finished light, and none may until this is cured:** over 24 grounds with 100 lamps each it jumps by
+more than 8 of 255 at 121 corners where a group gives way to its coarser form, and no test guards it.
 `cook renew --frozen` stores finished light from step 4 on instead. Such files are
 smaller and only **nearly** the same: a wall has the light of its front from behind too, a shader finds a
 made-up sun at the end of a change, and the share of ground is lost. So the comparison refuses such a file
