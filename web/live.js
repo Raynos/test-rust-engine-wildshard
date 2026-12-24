@@ -16,6 +16,8 @@ self.onmessage = async ({ data }) => {
   /** Milliseconds of silence after which a line counts as lost. The server says something twice a second. */
   const SILENT = 5000;
   let socket, line, waits = 1000, last = 0, at = 0, heard = 0, beat = 0, asks = 0, asked = 0;
+  /** How many words the page had said when this line brought the first news, or -1, and when it opened. */
+  let first = -1, opened = 0;
 
   /** The line is lost. Each time it waits longer before the next one, up to half a minute. */
   const lost = () => {
@@ -44,12 +46,14 @@ self.onmessage = async ({ data }) => {
       socket.send(hello);
       line = socket;
       asked = 0;
+      [first, opened] = [-1, performance.now()];
       inquire();
     };
     socket.onmessage = ({ data: said }) => {
       if (!(said instanceof ArrayBuffer) || said.byteLength > place) return;
       waits = 1000;
       heard = performance.now();
+      if (first < 0) first = Atomics.load(counters, SAID);
       const n = Atomics.load(counters, CAME), to = (n >>> 0) % places;
       news.set(new Uint8Array(said), to * place);
       lengths[to] = said.byteLength;
@@ -69,6 +73,10 @@ self.onmessage = async ({ data }) => {
     // Without a new picture there is nothing new, but a word now and then says that the page is still open.
     // And what doesn't get away now is old when it does.
     if (!line || n === 0 || line.bufferedAmount > 0 || (n === last && now - at < 1000)) return;
+    // On a new line one says that one only looks on until the clock is right. A word from before that would count as
+    // the one jump to another place that is allowed in 3 s. The next word but one is surely a new one; a page that
+    // draws nothing has no newer one, and its last goes out after a second.
+    if ((first < 0 || n - first < 2) && now - opened < 1000) return;
     [last, at] = [n, now];
     const from = ((n >>> 0) % says) * say + 1;
     line.send(mine.slice(from, from + mine[from - 1]));
