@@ -523,7 +523,7 @@ impl Carried {
         let (was, now) = (self.seconds, moves.seconds);
         self.seconds = now;
         let mut by = None;
-        let mut rose = self.low;
+        let (mut rose, mut sinks) = (self.low, false);
         if let Some(on) = self.on {
             // Backwards too: the clock may be put right.
             let passed = (now - was) as f32;
@@ -538,6 +538,7 @@ impl Carried {
                     self.turned += b.yaw();
                     self.lifted += way.y;
                     rose |= way.y > 0.0;
+                    sinks = way.y < 0.0;
                     *feet = if long > PAUSE {
                         *feet + way
                     } else {
@@ -549,12 +550,15 @@ impl Carried {
                 _ => (self.on, self.speed) = (None, Vec3::ZERO),
             }
         }
-        let ceiling = |at: Vec3| {
-            let still = touch.still();
+        self.low = rose && self.on.is_some() && {
+            let (still, at) = (touch.still(), *feet + middle);
             let out = still.out_of(near, body, at);
-            is_ceiling(out) || out.length() > TOUCHES && is_overhead(still, near, body, at)
+            // On the way down again the head is free first, and the landing may still be in the way: it would lift them
+            // off.
+            let lands = self.low && sinks;
+            is_ceiling(out)
+                || out.length() > TOUCHES && (lands || is_overhead(still, near, body, at))
         };
-        self.low = rose && self.on.is_some() && ceiling(*feet + middle);
         let out = if self.awake {
             touch.movers().out_of(near, body, *feet + middle)
         } else {
