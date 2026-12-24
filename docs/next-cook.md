@@ -49,8 +49,9 @@ at 10 minutes. Some faults only grow while a page runs (see 20).
 
 **Frozen on the zones' side on 24 December, about 09:00.** In and on main: 2, 3, 4a, 4b,
 5a, 5b with its tree, 12 to 15, 18, 20a, 20b, 20c, 20e, 20f and the new Signal Dunes.
-The packs are built from 334f1c4f. Out: 6, 7, 8, 16, 17, 19a to 19d and 20d. The cook's
-side is still open: 1, 9, 10 and 11.
+Out: 7, 8, 16, 17, 19a to 19d and 20d. The cook's side is still open: 1, 9, 10 and 11.
+**One exception** came in at 09:46 by the lead's word: 6, since people get left behind
+there. Each pack carries the commit that it was built from.
 
 "blocks" is the coder's own branch and "always" holds older zone sources; neither is on
 main. All other commits named here are, unless it says "cure".
@@ -66,7 +67,7 @@ Who: **zones** (sources and picture blocks), **cook** (cook and file form), **gr
 | 4b | The wall under all four gates | Sky Reach | zones | ecccc2d, 5fb2c58 |
 | 5a | Closed cliffs | Pine Hollow | zones | 10417dd |
 | 5b | Holes in the gate's crag, tree | Pine Hollow | zones | 782a77f, dc04360 |
-| 6 | A strut of the Powder Hoist | Brasscap | zones | none |
+| 6 | Struts in the Powder Hoist's way | Brasscap | rocks | c96ebba9 |
 | 7 | Leaves from behind keep the sun | six zones | graphics | none |
 | 8 | Ridge of the long dark roof | Cratefall | cook | none |
 | 9 | Thin parts keep their width | all | cook | cure ab49c9af |
@@ -109,7 +110,7 @@ and not measured.
 | 4b | Ring and rays; pairs at 4 gates | numbers yes | +0.02 est. |
 | 5a | Walkers at 158 openings; rides | on the file | +0.01 est. |
 | 5b | Rays into the hollow; the way down | on the file | 0 |
-| 6 | Not known what is wrong there | no | ? |
+| 6 | Only these shapes differ; a ride down | on the file | 0 |
 | 7 | Test build, then the strip of 3 trees | no | 0 |
 | 8 | Outline moves under a pixel | no | ? |
 | 9 | Count against the source, 10 zones | no | ? |
@@ -279,9 +280,15 @@ get in behind: test walkers behind 157 of them. All come from three scans in `co
 
 ## 6. Brasscap: a strut of the Powder Hoist
 
-- **Place:** x -146.00, y -111.53, z 41.45: in the middle under the pier's deck, a
-  metre below its floor (`src/room/world/places/houses.ts`, "the hoist house").
-- **Proof:** to be filled in together with what is wrong there.
+Three struts and three joists of the hoist's pier stand in the shaft. Whoever rides down
+gets caught on them and is left behind.
+
+- **Place:** x -147.5, -146 and -144.5, y -113.1 to -110.6, z 41.0 to 42.1, under the
+  pier's deck (`src/room/world/places/houses.ts`).
+- **Cure:** the three thin struts are gone, and the joists end with the planks, 0.3 m
+  earlier.
+- **Proof:** in the pack only these differ. On the finished file somebody rides down in
+  the middle of the lift and arrives.
 
 ## 7. Leaves seen from behind lose the sun far off
 
