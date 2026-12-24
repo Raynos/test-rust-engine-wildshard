@@ -259,6 +259,96 @@ fn one_jumps_off_onto_an_island_and_the_ship_stays_there() {
     assert!(!a.walker.rides_along() && a.ship.feet() == there);
 }
 
+/// From a ship whose bow touches a cliff with a ladder up it, somebody jumps to the ladder. `helm`: what the ship
+/// does meanwhile.
+fn to_the_ladder(helm: Wish) -> Aboard {
+    let mut t = zone();
+    let marks = "winds 1\nladder a 39.9 0 0 39.9 60 0 -1 0 0.4\n";
+    t.put_winds(HERE[0].zone, Winds::read(marks).unwrap());
+    let there = (Vec3::new(25., 20., 0.), Vec3::ZERO);
+    let ahead = std::f32::consts::FRAC_PI_2;
+    let mut r = Rider::called(&SHIP, &t, &HERE, there, ahead).expect("a ship");
+    go(&t, &mut r, level(Vec3::X), 4.0);
+    assert!(r.feet().x > 36.0 && r.feet().z.abs() < 0.3, "{}", r.feet());
+    let mut a = Aboard::let_go(t, r);
+    a.go(ADRIFT, Wish::default(), 0.5);
+    a.go(helm, Wish::default(), 0.5);
+    assert!(a.walker.rides_along());
+    for i in 0..150 {
+        let runs = Wish {
+            way: Vec3::X,
+            run: true,
+            jump: i == 9 || i == 28,
+            ..Default::default()
+        };
+        a.go(helm, runs, DT);
+        if a.walker.climbing().is_some() {
+            println!("on the ladder after {i} steps, at {}", a.walker.feet());
+            assert!(!a.walker.rides_along());
+            return a;
+        }
+    }
+    panic!("no ladder: {}, on deck {}", a.walker.feet(), a.on_deck());
+}
+fn rises(part: f32) -> Wish {
+    Wish {
+        up: part,
+        ..level(Vec3::ZERO)
+    }
+}
+
+#[test]
+fn whoever_takes_a_ladder_from_a_moving_deck_hangs_there_and_the_ship_goes_on() {
+    for helm in [ADRIFT, rises(0.3), rises(-0.3)] {
+        let mut a = to_the_ladder(helm);
+        // The rest of the grip, while the ship goes on as it did.
+        a.go(helm, Wish::default(), 0.5);
+        let (there, ship) = (a.walker.feet(), a.ship.feet());
+        // Then it leaves.
+        a.go(level(-Vec3::X), Wish::default(), 2.0);
+        let feet = a.walker.feet();
+        assert!(a.ship.feet().distance(ship) > 5.0);
+        assert!(a.walker.climbing().is_some() && !a.walker.rides_along());
+        assert!(feet.distance(there) < 0.02, "{there} and then {feet}");
+        assert!(a.walker.velocity().length() < 0.1);
+        let climbs = Wish {
+            way: Vec3::X,
+            ..Default::default()
+        };
+        a.go(ADRIFT, climbs, 1.5);
+        let by = a.walker.feet() - feet;
+        assert!(by.y > 1.0 && by.with_y(0.0).length() < 0.1, "{by}");
+    }
+}
+
+#[test]
+fn whoever_jumps_off_a_ladder_onto_a_deck_rides_along_at_once() {
+    for helm in [ADRIFT, rises(0.3), rises(-0.3)] {
+        let mut a = to_the_ladder(ADRIFT);
+        a.go(ADRIFT, Wish::default(), 0.5);
+        let leaps = Wish {
+            way: -Vec3::X,
+            jump: true,
+            ..Default::default()
+        };
+        a.go(helm, leaps, DT);
+        a.go(helm, Wish::default(), 1.5);
+        let at = a.on_deck();
+        println!("on deck at {at}");
+        assert!(
+            a.walker.climbing().is_none() && a.walker.rides_along(),
+            "{at}"
+        );
+        a.go(helm, Wish::default(), 1.0);
+        a.go(level(-Vec3::X), Wish::default(), 2.0);
+        let now = a.on_deck();
+        assert!(
+            a.walker.rides_along() && now.distance(at) < 0.15,
+            "{at}, {now}"
+        );
+    }
+}
+
 #[test]
 fn its_sail_and_fans_fit_through_nothing_that_is_too_low_or_too_narrow() {
     // A bridge 4 m over the field, and a gate 4.5 m wide.
