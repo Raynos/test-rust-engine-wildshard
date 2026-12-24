@@ -39,6 +39,9 @@ leaves out the pages that hold only the places of copies, about 6,000 in view ne
   ranges. With `par.html` as third word: one to four workers. "Cold" empties the system's cache of the profile's files.
 - **`store/card.sh result.jsonl /some/new/folder`** times the way to the card and back. It waits for its turn at the
   card. Both leave a profile of 1 to 3 GB behind: delete it.
+- **`quiet/quiet.ts`** says whether the card's times of a visit count: awake at least 99 % of the time, its clock within
+  5 %, the empty scene within 10 %, and nobody else drew. Its first lines show how to call it. It prints times as they
+  were measured. Test: `node --test tools/probe/quiet/quiet.test.ts`. Only for Macs with Apple's own chip.
 - **`unpack/`** times unpacking in WebAssembly:
   `cargo build --release -p unpack --target wasm32-unknown-unknown`, then
   `node unpack/unpack.mjs target/wasm32-unknown-unknown/release/unpack.wasm $F`.
