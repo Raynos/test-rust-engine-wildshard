@@ -5,6 +5,7 @@ use crate::paths::{DOWN, Feeler, Found, Goal, Need, Net, aboard};
 use glam::Vec3;
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -14,6 +15,9 @@ use touch::{Near, Touch};
 const PAGES: [usize; 2] = [640, 192];
 /// Seconds that it works at a time, before it lets others.
 const SLICE: f64 = 0.004;
+/// When so many wait for a way it takes so many times its share: at first nobody knows any ground.
+const CROWDED: usize = 3;
+const HURRIES: f64 = 2.0;
 
 #[derive(Clone, Copy, Debug)]
 pub enum Ask {
@@ -46,6 +50,7 @@ pub enum Answer {
 }
 
 pub struct Finder {
+    waiting: Arc<AtomicUsize>,
     asks: Option<Sender<(usize, usize, Ask)>>,
     pub answers: Receiver<(usize, Answer)>,
     thread: Option<JoinHandle<()>>,
@@ -67,12 +72,17 @@ impl Finder {
     pub fn new(world: Arc<World>, share: f64) -> Finder {
         let (asks, asked) = channel::<(usize, usize, Ask)>();
         let (tells, answers) = channel();
+        let waiting = Arc::new(AtomicUsize::new(0));
+        let waits = waiting.clone();
         let thread = std::thread::spawn(move || {
             let mut looks = Looks::new(world);
             let mut began = Instant::now();
+            let crowd = waits.clone();
             let mut rest = move || {
                 let worked = began.elapsed().as_secs_f64();
                 if worked >= SLICE {
+                    let hurries = crowd.load(Relaxed) >= CROWDED;
+                    let share = share * if hurries { HURRIES } else { 1.0 };
                     // Whoever waited for something to do hasn't worked.
                     let pause = worked.min(0.05) * (1.0 / share.clamp(0.01, 1.0) - 1.0);
                     std::thread::sleep(Duration::from_secs_f64(pause));
@@ -81,7 +91,9 @@ impl Finder {
             };
             while let Ok((who, kind, ask)) = asked.recv() {
                 rest();
-                if let Some(answer) = looks.answer(kind, ask, &mut rest)
+                let answer = looks.answer(kind, ask, &mut rest);
+                waits.fetch_sub(1, Relaxed);
+                if let Some(answer) = answer
                     && tells.send((who, answer)).is_err()
                 {
                     return;
@@ -89,6 +101,7 @@ impl Finder {
             }
         });
         Finder {
+            waiting,
             asks: Some(asks),
             answers,
             thread: Some(thread),
@@ -98,6 +111,7 @@ impl Finder {
     /// `kind`: of the zone that all its places count in. All but `Ask::Shut` are answered, in their order.
     pub fn ask(&self, who: usize, kind: usize, ask: Ask) {
         if let Some(a) = &self.asks {
+            self.waiting.fetch_add(1, Relaxed);
             let _ = a.send((who, kind, ask));
         }
     }
