@@ -601,8 +601,8 @@ commits, none of them online yet: 809a7969, 199a15d2 and f7fd40bf.
 ## 22. Cratefall: the course lift at the top
 
 **A change that people can see, and wanted.** The beam with the sign "LIFT" hung 1.5 m
-over the platform at its upper stop, right across it. A walker is 1.8 m tall, so whoever waited
-until the lift stood couldn't get from one half to the other. Found in the play test of
+over the platform at its upper stop, right across it. A walker is 1.8 m tall, so whoever
+waited until the lift stood couldn't get from one half to the other. Found in the play test of
 38, and let in after the freeze by the lead's word.
 
 - **Cure:** posts, guide strips, beam and sign reach 0.5 m higher. 2.0 m are free now.
