@@ -1144,7 +1144,13 @@ impl Brain {
             return new;
         }
         // The next step waits for a sweep that has seen all of the last one.
+        let ev = |k: &str| std::env::var(k).ok().and_then(|v| v.parse::<f32>().ok()).unwrap_or(0.0);
+        let steady = steady || ev("EV_ANY") > 0.0;
+        let roomy = if ev("EV_BACK") > 0.0 { ev("EV_BACK") } else { ROOMY };
         let known = steady && now == to && self.sizes.begun >= self.sizes.changed_at;
+        if std::env::var_os("TRACE").is_some() {
+            println!("    E {:.2}: new {new:.3} down {:.3} aims {:.3} even {now:.3} {to:.3} full {full:.3} least {least:.3} due {} steady {steady} begun {:.2} changed {:.2} holds {} brims {:.2} margin {:.2} behind {:.2} settling {}", self.now, self.down, self.aims, self.want_due.len(), self.sizes.begun, self.sizes.changed_at, self.holds(), self.brims(), self.stats.margin, self.winners.behind, self.settling);
+        }
         let step = |of: f32| (of.log2().abs() / EVEN_YIELDS).clamp(EVEN_STEP[0], EVEN_STEP[1]);
         if new > FLOOR && to < most {
             if known && !self.holds() {
@@ -1153,7 +1159,7 @@ impl Brain {
             return FLOOR.max(self.down.min(new));
         }
         if to > 0.0 && new <= self.down {
-            if known && least < ROOMY {
+            if known && least < roomy {
                 self.even[1] = (to - step(least / RAISE_TO)).max(0.0);
             }
             return self.aims.max(new).max(self.down.min(FLOOR));

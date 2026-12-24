@@ -1961,7 +1961,8 @@ fn new_brain(
     let page_slots = sizes.pages.saturating_sub(shapes);
     // What may be needed at once. The rest is for what is on its way. A phone has too little to leave so much idle:
     // with 0.85, 5,000 of its 24,000 pages never got used while its land went down to a few percent.
-    let share = if sizes.pages <= gpu::rows::PoolSizes::SMALL.pages { 0.95 } else { 0.85 };
+    let phone = sizes.pages <= gpu::rows::PoolSizes::SMALL.pages;
+    let share = if phone { 0.95 } else { 0.85 };
     let part = |n: u32| (n as f32 * share) as u32;
     let usual = Config::laptop();
     let config = Config {
@@ -1977,6 +1978,7 @@ fn new_brain(
         view_tris: 0.9 * 96.0 * sizes.placed as f32,
         seen_tris: 0.9 * sizes.triangles() as f32,
         lists_drop: true,
+        even_most: if phone { 1.0 } else { 0.0 },
         // A page can take as long as its download. The loaders answer every question in the end.
         timeout_s: f64::INFINITY,
         // The rest is for the zones' records and what comes and goes.
