@@ -8,9 +8,9 @@
 //! | 3 x 16 | the soles of the feet in the cell: 9 mm level, 1 cm up |
 //! | 3 x 11 | speed, in sixteenths of a metre a second |
 //! | 9 | where the body looks |
-//! | 5 + 3 | on a board: leaning into a curve, and how deep in the knees |
+//! | 5 + 2 | on a board: leaning into a curve, and how deep in the knees |
 //! | 1 + 1 | on the ground, on a board |
-//! | 3 | who one wants to be |
+//! | 4 | who one wants to be |
 //! | 6 | how old this is |
 
 use crate::PITCH;
@@ -55,7 +55,7 @@ pub struct State {
     /// On a board: it hovers over something.
     pub on_ground: bool,
     pub rides: bool,
-    /// Who one wants to be, 0 to 7. Only the pages know what that means.
+    /// Who one wants to be, 0 to 15. Only the pages know what that means.
     pub choice: u8,
 }
 
@@ -117,10 +117,10 @@ impl State {
             9,
         );
         b.put(whole(s.bank * 15.0, -15.0, 15.0) as u32, 5);
-        b.put(whole(s.low * 7.0, 0.0, 7.0) as u32, 3);
+        b.put(whole(s.low * 3.0, 0.0, 3.0) as u32, 2);
         b.put(s.on_ground.into(), 1);
         b.put(s.rides.into(), 1);
-        b.put(s.choice.into(), 3);
+        b.put(s.choice.into(), 4);
         b.put(age_out(age), 6);
         b.0.to_le_bytes()
     }
@@ -153,10 +153,10 @@ impl State {
             velocity,
             yaw,
             bank,
-            low: b.take(3) as f32 / 7.0,
+            low: b.take(2) as f32 / 3.0,
             on_ground: b.take(1) == 1,
             rides: b.take(1) == 1,
-            choice: b.take(3) as u8,
+            choice: b.take(4) as u8,
         };
         (id, age_in(b.take(6)), state)
     }
@@ -165,7 +165,7 @@ impl State {
 fn age_out(age: u32) -> u32 {
     match age {
         0..=FINE => age,
-        _ => (FINE + (age - FINE).div_ceil(COARSE)).min(63),
+        _ => (FINE + (age - FINE + COARSE / 2) / COARSE).min(63),
     }
 }
 fn age_in(told: u32) -> u32 {
@@ -201,7 +201,7 @@ mod tests {
                 low: r.next(),
                 on_ground: i % 2 == 0,
                 rides: i % 3 == 0,
-                choice: (i % 8) as u8,
+                choice: (i % 16) as u8,
             };
             let id = Id::new(i as usize % 1024, i / 1024);
             let near = [
@@ -221,9 +221,9 @@ mod tests {
             }
             let turn = (t.yaw - s.yaw + TAU * 2.5).rem_euclid(TAU) - TAU / 2.0;
             assert!(turn.abs() < 0.0062, "{turn}");
-            assert!((t.bank - s.bank).abs() < 0.034 && (t.low - s.low).abs() < 0.072);
+            assert!((t.bank - s.bank).abs() < 0.034 && (t.low - s.low).abs() < 0.168);
             let real = (i % 300).min(OLDEST);
-            assert!(age >= real && age < real + COARSE && (real > FINE || age == real));
+            assert!(age.abs_diff(real) <= COARSE / 2 && (real > FINE || age == real));
         }
     }
 
