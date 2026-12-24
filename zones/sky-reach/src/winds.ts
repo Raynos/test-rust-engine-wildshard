@@ -35,22 +35,23 @@ export function winds(to: Winds, { flows, zone, world, solids }: ReturnType<type
   const home = leadHome(roads, ways), easy = leadHome(roads, ways.slice(0, ways.length - chains.length));
   const leads = new Set(chains.filter((c) => home.has(c.a) && home.has(c.b)).map((c) => `${c.a} ${c.b}`));
   const isWay = (r: { joins?: [string, string] }): boolean => { const [a, b] = r.joins ?? []; return leads.has(`${a} ${b}`) || leads.has(`${b} ${a}`); };
-  const good = [...world.islands.map((i) => i.def).filter((d) => home.has(d.id)), ...world.layout.rocks.filter(isWay)];
-  // Ground without a way on, but never where it would reach over ground that has one.
-  const lost = (name: string, d: Round, low: number, high: number, radius: number): void => {
-    around({ low, high, radius }, d, good.filter((g) => g !== d)).forEach((p, i) =>
-      to.lost(i ? `${name}-${i}` : name, { at: [d.x, (p.low + p.high) / 2 - ROAD, d.z], radius: p.radius, high: (p.high - p.low) / 2 }));
+  const all = [...world.islands.map((i) => i.def), ...world.layout.rocks], good = [...world.islands.map((i) => i.def).filter((d) => home.has(d.id)), ...world.layout.rocks.filter(isWay)];
+  // Ground without a way on, but never where it would reach over ground where people may stay. A fall there is undone. Whoever
+  // glides to an island or a stone may stay, for they can glide on, but nobody stays on an island's flank.
+  const off = (kind: 'lost' | 'hard', name: string, d: Round, low: number, high: number, radius: number): void => {
+    around({ low, high, radius }, d, (kind === 'lost' ? all : good).filter((g) => g !== d)).forEach((p, i) =>
+      to[kind](i ? `${name}-${i}` : name, { at: [d.x, (p.low + p.high) / 2 - ROAD, d.z], radius: p.radius, high: (p.high - p.low) / 2 }));
   };
   const ends = zone.ways.ways.flatMap((w) => [w.from.pos, w.to.pos]);
   for (const { def: d } of world.islands) {
-    if (!home.has(d.id)) { const high = Math.max(14, d.r); lost(d.id, d, d.y - high, d.y + high, d.r * 1.45); continue; }
+    if (!home.has(d.id)) { const high = Math.max(14, d.r); off('hard', d.id, d, d.y - high, d.y + high, d.r * 1.45); continue; }
     if (!easy.has(d.id)) to.hard(d.id, { at: [d.x, d.y - ROAD, d.z], radius: d.r * 1.45, high: Math.max(14, d.r) });
     const deep = d.r + 10, used = ends.some((p) => p.y < d.y - FLANK && p.y > d.y - FLANK - 2 * deep && Math.hypot(p.x - d.x, p.z - d.z) < d.r * 1.2);
-    if (!used) lost(`below-${d.id}`, d, d.y - FLANK - 2 * deep, d.y - FLANK, d.r * 1.2);
+    if (!used) off('lost', `below-${d.id}`, d, d.y - FLANK - 2 * deep, d.y - FLANK, d.r * 1.2);
   }
   world.layout.rocks.forEach((r, i) => {
     const high = r.r * 2 + 3, radius = r.r * 1.4 + 1;
-    if (!isWay(r)) lost(`stone-${i}`, r, r.y - high, r.y + high, radius);
+    if (!isWay(r)) off('hard', `stone-${i}`, r, r.y - high, r.y + high, radius);
     else if (!r.joins!.every((j) => easy.has(j))) to.hard(`stone-${i}`, { at: [r.x, r.y - ROAD, r.z], radius, high });
   });
   to.deep(solids.cloudY + DEEP - ROAD);
