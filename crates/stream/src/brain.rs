@@ -1308,7 +1308,7 @@ impl Brain {
         self.stood_s = if self.moved == 0.0 && !self.sizes.turned { stood + self.dt } else { 0.0 };
         if stood == 0.0 && self.stood_s > 0.0 {
             // What didn't fit on the way says nothing about here.
-            (self.sizes.barred, self.sizes.patience, self.sizes.raise) = (0.0, 0.0, 1.0);
+            (self.sizes.barred, self.sizes.patience, self.sizes.raise) = (0.0, 0.0, 1.0 / 16.0);
             self.sizes.asked_again = false;
         }
         self.cam = i.cam;

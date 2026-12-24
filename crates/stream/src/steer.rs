@@ -49,8 +49,12 @@ const STOOD_S: f32 = 0.5;
 /// The lists hardly notice detail near the top: on real land 1 % of them was 12 % of detail. So where they end has to be
 /// near their limit, or what the forecast is off by decides what is seen.
 const REST_TO: [f32; 2] = [0.975, 0.965];
-/// The least share of the full speed at which it comes back then, while pages are still on their way.
-const REST_CREEPS: f32 = 0.15;
+/// What the forecast says is only the first guess then: 0.5 % of a pool can be 7 % of detail. From there it tries by
+/// so many halvings, twice as many each time it worked, and half as many as failed. This little is not worth a try.
+const PROBE: f32 = 1.0 / 16.0;
+const PROBE_LEAST: f32 = 1.0 / 32.0;
+/// The most in one go, so that what has loaded shows soon.
+const REST_RAISE: f32 = 0.5;
 /// For trials: rest as it was before.
 pub static OLD_REST: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 /// Pools are held a little lower, because other things share them for a while.
@@ -1128,8 +1132,7 @@ impl Brain {
         let may_rise = |goal: f32| fit(&drawn, goal).min(last).max(fit(&tight, goal));
         let stands = self.stands() && !self.settling;
         let at_rest: Levels = std::array::from_fn(|k| (z.pools[1][k] + least[1]) * scale);
-        let at_rest = fit(&drawn, REST_TO[0]).min(last).max(fit(&entries, REST_TO[0])).max(fit(&at_rest, REST_TO[1]));
-        let may_rise = |goal: f32| if stands { at_rest.min(may_rise(goal)) } else { may_rise(goal) };
+        let at_rest = [fit(&drawn, REST_TO[0]).min(last).max(fit(&entries, REST_TO[0])), fit(&at_rest, REST_TO[1])];
         let mut new = halvings;
         // A slide takes its time, so it begins before a list is full. Where all may change at
         // once, it's soon enough when it is.
@@ -1139,15 +1142,18 @@ impl Brain {
         let over_lists = if stands { FULL } else { over };
         if at(&drawn, halvings) > over_lists && halvings < last || at(&entries, halvings) > over_lists || share > over {
             new = fits(to).max(halvings);
-            if new > halvings && self.now - self.sizes.raised_at < TAKEN_BACK {
+            if stands && aims < halvings {
+                new = self.climb(at_rest);
+            } else if new > halvings && self.now - self.sizes.raised_at < TAKEN_BACK {
                 self.sizes.patience = (self.sizes.patience * 2.0).clamp(2.0, 30.0);
                 self.sizes.raise = (self.sizes.raised_by * 0.5).max(RAISE_LEAST);
                 self.sizes.barred = halvings + RAISE_LEAST * 0.5;
                 (self.sizes.raised_at, self.sizes.taken_at) = (f64::MIN, self.cam);
             }
-        } else if aims < halvings && (stands || fits(RAISE_TO) < halvings) {
-            // Under way to all that fits here, it doesn't turn round for want of the room that a flight needs.
-            new = if stands { at_rest } else { fits(RAISE_TO) }.clamp(aims, halvings);
+        } else if stands && halvings > 0.0 {
+            new = self.climb(at_rest);
+        } else if aims < halvings && fits(RAISE_TO) < halvings {
+            new = fits(RAISE_TO).clamp(aims, halvings);
         } else if halvings > 0.0 && may_rise(ROOMY) < halvings && z.begun.min(z.begun_here) >= z.changed_at + z.patience.max(0.05) {
             // Wait until most of what is wanted now has told what it leads to. Where even many times as
             // much would fit, nobody has to wait for that.
@@ -1161,8 +1167,7 @@ impl Brain {
                     (self.sizes.raise, self.sizes.barred) = (RAISE, 0.0);
                 }
                 // What slides loads no further ahead than it gets in a few seconds.
-                // At rest nothing of it is seen before all of it is there.
-                let slow = !self.settling && !stands && (self.cfg.back_px_per_s == 0.0 || may_rise(MUCH_ROOM[0]) >= halvings);
+                let slow = !self.settling && (self.cfg.back_px_per_s == 0.0 || may_rise(MUCH_ROOM[0]) >= halvings);
                 let most = if slow { self.sizes.raise.min(RAISE_FLYING) } else { self.sizes.raise };
                 new = may_rise(RAISE_TO).clamp(halvings - most, halvings).max(self.sizes.barred.min(halvings));
                 // What it takes comes out of the margin.
@@ -1200,6 +1205,37 @@ impl Brain {
         }
         self.set_goal(new.min(COARSEST), new_m);
         self.set_behind(behind);
+    }
+
+    /// The goal for somebody who stands still: the finest that the pools really hold, whichever way led here. What
+    /// is tried loads first and shows only when all of it has found room, so nobody sees a try that fails. `lists`:
+    /// where the card's lists end, which can't be tried. `pools`: where the pools should.
+    fn climb(&mut self, [lists, pools]: [f32; 2]) -> f32 {
+        let (down, aims) = (self.down, self.aims);
+        let full = self.fullest(6) > POOL_BRIM[0];
+        if aims < down {
+            // While anything can still give way outside the view, it isn't too much yet.
+            if full && (!self.winners.by_view || self.winners.behind >= self.cfg.behind[1]) {
+                // Zero would mean that nothing has failed yet.
+                (self.sizes.barred, self.sizes.taken_at) = (aims.max(1.0e-4), self.cam);
+                self.sizes.raise = PROBE;
+                return down;
+            }
+            return aims;
+        }
+        let z = &self.sizes;
+        if full || self.loads > down || !self.still() || z.begun.min(z.begun_here) < z.changed_at + 0.05 {
+            return aims;
+        }
+        let guess = down - pools;
+        let step = if guess >= PROBE_LEAST { guess.min(REST_RAISE) } else { z.raise.min(REST_RAISE) };
+        let step = if z.barred > 0.0 { step.min((down - z.barred) * 0.5) } else { step };
+        let new = (down - step).max(lists).max(0.0);
+        if down - new < PROBE_LEAST && new > 0.0 {
+            return aims;
+        }
+        self.sizes.raise = if guess >= PROBE_LEAST { PROBE } else { step * 2.0 };
+        new
     }
 
     /// `new`: how far down the ladder it should go. `ends`: how full the pools are at its end, at the margin in
@@ -1433,12 +1469,9 @@ impl Brain {
         let full = pools.max(self.stats.full[6]);
         let room = if !self.stands() {
             ((MUCH_ROOM[1] - full) / (MUCH_ROOM[1] - MUCH_ROOM[0])).clamp(0.0, 1.0)
-        } else if pools > POOL_BRIM[0] {
-            0.0 // the goal was too fine, and nobody has seen it yet
-        } else if self.still() {
-            1.0
         } else {
-            ((1.0 - full) / (1.0 - MUCH_ROOM[0])).clamp(REST_CREEPS, 1.0)
+            // Nothing of it is seen before all of it is there, for it may yet be too much.
+            f32::from(pools <= POOL_BRIM[0] && self.still())
         };
         let back = if coarser { 0.0 } else { room * self.cfg.back_px_per_s };
         if self.moved == 0.0 && !self.sizes.turned && !urgent && back == 0.0 {
