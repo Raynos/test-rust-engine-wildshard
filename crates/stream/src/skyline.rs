@@ -28,6 +28,28 @@ pub struct Skyline {
     known: bool,
 }
 
+/// How something stands in the round: directions from and to, and metres away.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Sight {
+    pub from: f32,
+    pub to: f32,
+    pub away: f32,
+}
+
+impl Sight {
+    /// None for what stands above, below or round the eye.
+    pub fn of(at: V3, bx: &Box3) -> Option<Sight> {
+        stands(at, bx).map(|(from, to, away, _)| Sight { from, to, away })
+    }
+
+    /// Is one of them in front of a part of the other?
+    pub fn meets(&self, other: &Sight) -> bool {
+        let [a, b] = [self, other].map(|s| ((s.from + s.to) * 0.5, (s.to - s.from) * 0.5));
+        let between = (a.0 - b.0).rem_euclid(TAU);
+        between.min(TAU - between) < a.1 + b.1
+    }
+}
+
 /// Where a box stands, seen from `at`: directions from and to, distance, and how high it reaches. None for one that is
 /// above, below or round the eye: nobody sees the outline of what they stand on.
 fn stands(at: V3, bx: &Box3) -> Option<(f32, f32, f32, f32)> {
@@ -132,6 +154,13 @@ mod tests {
         assert!(!s.is_behind(EYE, &thing(0.0, 0.0, 500.0, -9.0, 40.0)), "one stands in it");
         assert!(!s.is_behind(EYE, &thing(100.0, 0.0, 20.0, -30.0, -8.0)), "a valley");
         assert!(s.is_behind(EYE, &thing(100.0, 0.0, 20.0, -30.0, 3.0)), "a bank just above the eye");
+    }
+
+    #[test]
+    fn two_that_stand_in_one_direction_meet() {
+        let s = |from, to| Sight { from, to, away: 1.0 };
+        assert!(s(-0.2, 0.2).meets(&s(0.1, 0.5)) && !s(-0.2, 0.2).meets(&s(0.3, 0.5)));
+        assert!(s(PI - 0.1, PI + 0.1).meets(&s(-PI - 0.1, -PI + 0.1)), "straight behind the eye too");
     }
 
     /// Straight behind the eye the directions begin again from the other side.

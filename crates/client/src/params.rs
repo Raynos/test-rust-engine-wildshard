@@ -91,6 +91,9 @@ pub struct Params {
     pub sky: f32,
     /// Percent of the picture's height that the far shape of a zone may be wrong by when a flight begins.
     pub shown: f32,
+    /// Percent of the picture's height that an outline of a far zone may be wrong by against the sky when a flight
+    /// begins. A zone with a worse one waits in mist until it's right. 0: none does.
+    pub mist: f32,
     pub autopilot: bool,
     pub overlay: bool,
     /// The loading screen; `web/loading.js` reads it for itself.
@@ -170,6 +173,7 @@ impl Default for Params {
             only: false,
             sky: 1.0,
             shown: 7.5,
+            mist: 0.0,
             autopilot: true,
             overlay: true,
             loading: true,
@@ -290,6 +294,7 @@ impl Params {
             "gap" => self.gap = Some(between(value, 0, 64)?),
             "only" => self.only = on()?,
             "sky" => self.sky = between(value, 1.0, 4.0)?,
+            "mist" => self.mist = between(value, 0.0, 10.0)?,
             "shown" => self.shown = between(value, 0.5, 100.0)?,
             "cam" => {
                 self.autopilot = match value {

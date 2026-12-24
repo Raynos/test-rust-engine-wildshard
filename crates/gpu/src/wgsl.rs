@@ -139,6 +139,15 @@ pub fn group_under(sky: Option<&ZoneShader>, shaders: &[ZoneShader], alpha: Alph
         Alpha::Solid | Alpha::Mask => "  alpha = z.sky_ground.w;\n",
         Alpha::Blend | Alpha::Add => "",
     };
+    let mist = match alpha {
+        // Two looks can't be mixed in one pixel, so each pixel has one of them.
+        Alpha::Solid | Alpha::Mask => {
+            "      let sky = ws_sky_behind(v.clip.xy);\n      \
+             light = mix(sky.rgb, mix(ws_fog_color(p.view, z) * z.sun_col.w, light, clear), clear);\n      \
+             if (ws_grain(v.clip.xy) >= clear) { alpha = sky.a; }\n"
+        }
+        Alpha::Blend | Alpha::Add => "      alpha *= clear;\n",
+    };
     if alpha == Alpha::Mask {
         surfaces = format!("{}{surfaces}", hole(shaders));
     }
@@ -151,7 +160,8 @@ pub fn group_under(sky: Option<&ZoneShader>, shaders: &[ZoneShader], alpha: Alph
         .replace("//@SCREEN\n", screen)
         .replace("//@MOVES\n", &moves)
         .replace("//@SURFACES\n", &surfaces)
-        .replace("//@ALPHA\n", cut);
+        .replace("//@ALPHA\n", cut)
+        .replace("//@MIST\n", mist);
     join(shaders, sky, &entry)
 }
 

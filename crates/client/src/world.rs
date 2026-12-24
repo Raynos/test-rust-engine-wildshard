@@ -247,6 +247,8 @@ pub struct World {
     /// A zone whose far shape is wrong by more than this share of the picture's height has to be open when a flight
     /// begins, however far it is.
     shown: f32,
+    /// See `Params::mist`, as a share.
+    mist: f32,
     /// What the poses of movers took of the last frame's uploads.
     pose_bytes: u32,
     /// Seconds without anything new, though something is on its way.
@@ -343,6 +345,11 @@ fn entry_row(e: &DrawEntry, places: u32, threes: u32, blocks: u32) -> EntryRow {
         e.hidden,
         kind as u32 | (e.far_pages as u32) << 8,
     ])
+}
+
+/// By kind, how many metres its far shape is off.
+fn far_errors(layout: &Layout) -> Vec<f32> {
+    layout.far.iter().map(|f| f.header.error).collect()
 }
 
 /// `bounds` is the box round the whole zone.
@@ -521,6 +528,7 @@ impl World {
         let shapes = shape_slots(&layout, kinds.len());
         let mut brain = new_brain(&source, r, shapes, p.detail, (p.back, p.view))?;
         shut_out(&mut brain, &kinds);
+        brain.mist_over(p.mist / 100.0, far_errors(&layout));
         let entries = brain.entries().len();
         let here = layout.places.iter().position(|p| p.cell == [0, 0]);
         let mut world = World {
@@ -571,6 +579,7 @@ impl World {
             only: p.only,
             sky: p.sky,
             shown: p.shown / 100.0,
+            mist: p.mist / 100.0,
             pose_bytes: 0,
             stuck_for: 0.0,
             line_at,
@@ -682,6 +691,7 @@ impl World {
         let shapes = shape_slots(&self.layout, self.kinds.len());
         self.brain = new_brain(&self.source, r, shapes, self.detail, (self.back, self.view))?;
         shut_out(&mut self.brain, &self.kinds);
+        self.brain.mist_over(self.mist, far_errors(&self.layout));
         self.most_rows = r.pools.sizes.rows();
         self.keep_open = keep_open(r);
         self.tables = Tables::new(&r.pools.sizes, plant_slots(r));
@@ -1120,6 +1130,11 @@ impl World {
         (self.sky_views, self.sky_look)
     }
 
+    /// The mist in the next picture: see `View::mist`.
+    pub fn mist(&self) -> Option<([i32; 2], [[u32; 4]; 4])> {
+        self.brain.mist()
+    }
+
     pub fn config(&self) -> &Config {
         &self.brain.cfg
     }
@@ -1239,13 +1254,13 @@ impl World {
                 && (good || self.idle_for > NO_MORE[0])
                 && self.has_near_shaders(r)
             || self.frames_here > 3 && self.waited_enough();
+        self.brain.flies(self.fit_here);
         self.fit_here
     }
 
     /// The kinds that the first picture shows large and that aren't open, the worst first.
     fn closed_in_view(&self) -> Vec<u32> {
-        let far = self.layout.far.iter().map(|f| f.header.error);
-        self.brain.closed_in_view(self.shown, &far.collect::<Vec<_>>())
+        self.brain.closed_in_view(self.shown, &far_errors(&self.layout))
     }
 
     fn waited_enough(&self) -> bool {

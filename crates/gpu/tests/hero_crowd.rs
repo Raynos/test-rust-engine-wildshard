@@ -55,6 +55,7 @@ fn view(rotation: Quat) -> View {
         near: 0.1,
         skies: [SkyView::default(); 4],
         sky_look: 0.0,
+        mist: None,
         time: 0.0,
         blend: (0.0, 0.0),
         holes: None,

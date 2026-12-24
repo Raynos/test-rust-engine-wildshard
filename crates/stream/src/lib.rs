@@ -21,6 +21,7 @@ pub mod real;
 pub mod seats;
 mod winners;
 pub mod shaders;
+pub mod mist;
 pub mod sim;
 pub mod skyline;
 mod steer;

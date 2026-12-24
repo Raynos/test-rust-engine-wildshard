@@ -731,6 +731,7 @@ pub struct Brain {
     pub(crate) rows: [f32; 2],
     pub(crate) follow: crate::follow::Follow,
     pub(crate) skyline: crate::skyline::Skyline,
+    pub(crate) mist: crate::mist::Mist,
     /// The share of all distances that the line leaves, as put to use.
     pub(crate) line_share: f32,
     /// Metres of reach for each metre of error.
@@ -991,6 +992,7 @@ impl Brain {
             rows: [cfg.rows; 2],
             follow: Default::default(),
             skyline: Default::default(),
+            mist: Default::default(),
             line_share: 1.0,
         };
         for n in 0..fixed as u32 {
@@ -1228,6 +1230,7 @@ impl Brain {
             zones: &self.zones,
         });
         self.judge();
+        self.lift_mist();
         self.report(cuts, wants);
     }
 
@@ -1278,6 +1281,7 @@ impl Brain {
             self.snap_until = i.now + SNAP_S;
             self.settling = true;
             self.skyline.forget();
+            self.mist.forget(self.cam.cell);
             self.start_coarse();
         }
         self.snap = i.now < self.snap_until;
