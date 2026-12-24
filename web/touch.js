@@ -148,6 +148,7 @@
   button("BOARD", "Onto the hoverboard, or off it", { right: 14, bottom: 198 }, () => tap("KeyB"));
   button("RIDE", "Onto a horse, a camel, a boar, an elk, a boat or a flying ship, or off it", { right: 92, bottom: 198 }, () => tap("KeyH"));
   button("MENU", "Menu", { left: 14, top: 14 }, () => {}, () => tap("Escape"));
+  button("WAVE", "Wave to others", { left: 92, top: 14 }, () => tap("KeyV"));
   button("MAP", "Open the map", { left: 14, top: 74 }, () => {}, () => tap("KeyM")).className = "map";
 
   // ---- when it shows ----------------------------------------------------------------------------

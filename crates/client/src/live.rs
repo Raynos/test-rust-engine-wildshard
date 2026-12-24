@@ -7,7 +7,7 @@
 
 use gpu::js::{CLOCK_START, callback, obj};
 use js_sys::{Atomics, Float64Array, Int32Array, SharedArrayBuffer, Uint8Array};
-use net::{Ask, Hello, Mine, News, Things, VERSION};
+use net::{Ask, Called, Hello, Mine, Name, News, Things, VERSION};
 use wasm_bindgen::prelude::*;
 use web_sys::{DedicatedWorkerGlobalScope, Event, Worker, WorkerOptions};
 
@@ -18,6 +18,8 @@ use crate::people::{Decks, Me, People, Said, may_ask};
 const CAME: u32 = 0;
 const SAID: u32 = 1;
 const STOP: u32 = 2;
+/// How often one had a new name.
+const CALLED: u32 = 3;
 const COUNTERS: u32 = 16;
 /// Messages that are kept, each in a place of this many bytes. A second's worth is 20.
 const PLACES: u32 = 32;
@@ -31,6 +33,8 @@ const SAYS: u32 = 4;
 /// Each has its length in the first byte.
 const SAY: u32 = 64;
 const _: () = assert!(Mine::MOST_BYTES < SAY as usize);
+/// The message with one's own name, its length in the first byte.
+const NAME: u32 = 1 + Called::MOST_BYTES as u32;
 
 struct Line {
     /// Kept, or the browser may end it.
@@ -41,6 +45,7 @@ struct Line {
     lengths: Int32Array,
     mine: Uint8Array,
     news: Uint8Array,
+    name: Uint8Array,
 }
 
 #[derive(Default)]
@@ -50,6 +55,7 @@ pub struct Live {
     read: i32,
     people: People,
     page: Vec<u8>,
+    name: Option<Name>,
 }
 
 fn scope() -> DedicatedWorkerGlobalScope {
@@ -64,10 +70,11 @@ impl Line {
             PLACES * 4,
             SAYS * SAY,
             PLACES * PLACE,
+            NAME,
         ];
         let memory = SharedArrayBuffer::new(sizes.iter().sum());
         let mut at = 0;
-        let [counters, times, lengths, mine, news] = sizes.map(|size| {
+        let [counters, times, lengths, mine, news, name] = sizes.map(|size| {
             at += size;
             at - size
         });
@@ -83,6 +90,7 @@ impl Line {
             lengths: ints(lengths, PLACES),
             mine: Uint8Array::new_with_byte_offset_and_length(&memory, mine, SAYS * SAY),
             news: Uint8Array::new_with_byte_offset_and_length(&memory, news, PLACES * PLACE),
+            name: Uint8Array::new_with_byte_offset_and_length(&memory, name, NAME),
         };
         // An error there is no reason to stop the engine: unheard, it would reach the page.
         let heard = callback(|e| e.unchecked_into::<Event>().prevent_default());
@@ -93,6 +101,7 @@ impl Line {
             ("lengths", (&line.lengths).into()),
             ("mine", (&line.mine).into()),
             ("news", (&line.news).into()),
+            ("name", (&line.name).into()),
             ("place", PLACE.into()),
             ("says", SAYS.into()),
             ("ask", Ask::KIND.into()),
@@ -111,6 +120,11 @@ impl Line {
 }
 
 impl Live {
+    /// One's own name from now on. The rules are `Name::of`'s, and the server looks once more.
+    pub fn call(&mut self, name: Name) {
+        self.name = Some(name);
+    }
+
     /// Everybody else at the time of this frame, on this worker's clock. Call it once a frame, as soon as the
     /// player is let in.
     pub fn go(&mut self, now: f64, me: &Me, decks: Decks) -> &[Other] {
@@ -146,6 +160,14 @@ impl Live {
             if self.people.hear(said, when, me.at.cell) == Said::OtherVersion {
                 let _ = Atomics::store(&line.counters, STOP, 1);
             }
+        }
+
+        if let Some(name) = self.name.take() {
+            let mut b = [0; Called::MOST_BYTES];
+            let len = Called { name }.write(&mut b);
+            line.name.set_index(0, len as u8);
+            line.name.subarray(1, 1 + len as u32).copy_from(&b[..len]);
+            let _ = Atomics::add(&line.counters, CALLED, 1);
         }
 
         let said = line.count(SAID).wrapping_add(1);

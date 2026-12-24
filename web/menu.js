@@ -412,6 +412,7 @@
     entered = true;
     if (saved.mouse) engine().mouseSpeed?.(saved.mouse);
     if (saved.hero !== undefined) engine().hero?.(saved.hero);
+    engine().callMe?.(myName());
   }
 
   function fly() {
@@ -659,10 +660,10 @@
     // What `web/touch.js` puts on the picture, by the names it has there.
     const keys = touch && document.querySelector('script[src*="touch.js"]') ? [
       [["Left half"], "move: put a thumb down and push"], [["Right half"], "look around"], [["UP", "DOWN"], "higher, lower: hold it"], [["+", "−"], "faster, slower"],
-      [["NOCLIP"], "on or off: fly through everything, or not"], [["WALK"], "walk, or fly again"], [["BOARD"], "onto the hoverboard, or off it"], [["RIDE"], "onto a horse, a camel in the desert, a boar in Mossgate, an elk in Pine Hollow, a boat by Driftwood's sea, or a flying ship in Sky Reach, or off it; the ship waits where you leave it, and others can stand on it"], [["MAP"], "the world, and where to go"], [["UP"], "on foot and on the board: jump; on foot, hold it in the air to glide"], [["UP", "DOWN"], "in water: up or out of it, and dive"], [["MENU"], "this menu"],
+      [["NOCLIP"], "on or off: fly through everything, or not"], [["WALK"], "walk, or fly again"], [["BOARD"], "onto the hoverboard, or off it"], [["WAVE"], "wave to others, on foot or on a ride"], [["RIDE"], "onto a horse, a camel in the desert, a boar in Mossgate, an elk in Pine Hollow, a boat by Driftwood's sea, or a flying ship in Sky Reach, or off it; the ship waits where you leave it, and others can stand on it"], [["MAP"], "the world, and where to go"], [["UP"], "on foot and on the board: jump; on foot, hold it in the air to glide"], [["UP", "DOWN"], "in water: up or out of it, and dive"], [["MENU"], "this menu"],
     ] : [
       [["Mouse"], "look; click the picture first"], [["W", "A", "S", "D"], "fly"], [["Q", "E"], "down, up"],
-      [["Wheel"], "how fast"], [["N"], "noclip on or off: fly through everything, or not"], [["F"], "walk, or fly again"], [["B"], "onto the hoverboard, or off it"], [["H"], "onto a horse, a camel in the desert, a boar in Mossgate, an elk in Pine Hollow, a boat by Driftwood's sea, or a flying ship in Sky Reach, or off it; the ship waits where you leave it, and others can stand on it"],
+      [["Wheel"], "how fast"], [["N"], "noclip on or off: fly through everything, or not"], [["F"], "walk, or fly again"], [["B"], "onto the hoverboard, or off it"], [["V"], "wave to others, on foot or on a ride"], [["H"], "onto a horse, a camel in the desert, a boar in Mossgate, an elk in Pine Hollow, a boat by Driftwood's sea, or a flying ship in Sky Reach, or off it; the ship waits where you leave it, and others can stand on it"],
       [["Shift"], "run, on foot; gallop; sail or fly faster"], [["Space"], "jump, on foot, on the board and on a ride; on foot, hold it in the air to glide"], [["Space", "Q"], "in water: up or out of it, and dive; on the flying ship: up and down"], [["M"], "the map: click a place to go there"], ...(tour() ? [[["P"], "let the camera fly by itself"]] : []), [["Esc"], "this menu"],
     ];
     const list = make("dl", "keys");
@@ -703,6 +704,7 @@
       rows.push(make("div", "setting", make("span", "", speed), make("div", "slide", range, now)));
     }
     rows.push(musicRow());
+    if (engine()?.callMe) rows.push(nameRow());
     if (!engine() || engine().heroes) rows.push(...heroRow());
     return [...rows, ...savedRow(), creditsRow()];
   }
@@ -719,6 +721,30 @@
       fetch("./credits.txt").then((r) => (r.ok ? r.text() : Promise.reject(r.status))).then((t) => set(text, t), () => { asked = false; set(text, "It didn't load. Close this and open it again."); });
     });
     return row;
+  }
+
+  /** What others read over one's head: two words by chance, until one writes something else. It stays on this computer,
+   *  and the row is only there where the engine looks for others at all. */
+  function myName() {
+    if (typeof saved.name === "string" && saved.name) return saved.name;
+    const one = (words) => words[Math.floor(Math.random() * words.length)];
+    saved.name = `${one(["Amber", "Brave", "Calm", "Copper", "Dusty", "Early", "Gentle", "Golden", "Happy", "Jolly", "Lucky", "Merry", "Misty", "Quick", "Quiet", "Rusty", "Silver", "Sunny", "Swift", "Tall"])} ${one(["Badger", "Bramble", "Comet", "Falcon", "Fern", "Finch", "Fox", "Hare", "Heron", "Lantern", "Lynx", "Marten", "Otter", "Pebble", "Pine", "Raven", "Robin", "Sparrow", "Thistle", "Wren"])}`;
+    save();
+    return saved.name;
+  }
+  function nameRow() {
+    const field = make("input", "name");
+    Object.assign(field, { type: "text", maxLength: 16, value: myName(), autocomplete: "off", spellcheck: false, enterKeyHint: "done" });
+    field.setAttribute("aria-label", "Your name");
+    field.addEventListener("change", () => {
+      // The engine keeps what can be read. What it doesn't take is as it was before.
+      const name = engine().callMe(field.value);
+      if (name) saved.name = name;
+      field.value = saved.name;
+      save();
+    });
+    field.addEventListener("keydown", (e) => { if (e.key === "Enter") field.blur(); });
+    return make("div", "setting", make("span", "", "Your name, over your head"), field);
   }
 
   /** How loud `web/music.js` plays. It comes after PLAY and then reads what is saved here. */
@@ -883,6 +909,7 @@
       if (!e.repeat) void sayWay();                          // and the engine hears it too
     } else if (mode === "title" || mode === "paused") {
       e.stopImmediatePropagation();                          // the camera hears none of it
+      if (e.target.classList?.contains("name") && e.code !== "Escape") return;
       if ((e.repeat && e.code === "Enter") || onKey(e)) e.preventDefault();
     } else if (e.code === "Escape" && !e.repeat) {
       e.stopImmediatePropagation();

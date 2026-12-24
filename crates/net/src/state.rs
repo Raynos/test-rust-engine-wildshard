@@ -93,15 +93,18 @@ pub enum Stance {
     /// On top of the water, and under it.
     Swims,
     Dives,
+    /// Lifts an arm and waves, standing, walking or riding.
+    Waves,
 }
 impl Stance {
-    const ALL: [Stance; 6] = [
+    const ALL: [Stance; 7] = [
         Stance::Plain,
         Stance::Again,
         Stance::Glides,
         Stance::Climbs,
         Stance::Swims,
         Stance::Dives,
+        Stance::Waves,
     ];
     /// A new one, from a page that knows more, looks plain.
     fn told(n: u32) -> Stance {
@@ -109,7 +112,7 @@ impl Stance {
     }
     /// Without ground under them they fall.
     pub fn falls(self) -> bool {
-        matches!(self, Stance::Plain | Stance::Again)
+        matches!(self, Stance::Plain | Stance::Again | Stance::Waves)
     }
 }
 

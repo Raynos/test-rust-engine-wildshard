@@ -6,7 +6,7 @@
 
 use crate::MOST_SEEN;
 use crate::say::News;
-use crate::state::{Deck, Id, State, turn};
+use crate::state::{Deck, Id, Stance, State, turn};
 
 /// Milliseconds that others are behind at the least: two ticks. How much it is for each follows from how long
 /// one had to wait for news of them lately, at most this much.
@@ -55,6 +55,8 @@ pub struct Person {
     pub id: Id,
     /// On a deck, `deck.feet` is as smooth as `feet` is elsewhere, and `yaw` and `velocity` fit its `turn`.
     pub state: State,
+    /// By the newest word, and not as late as the rest: a wave is an answer. `state.stance` never says it.
+    pub waves: bool,
     /// 0 to 1: how much of them is to be seen, while they come, go, or are suddenly somewhere else.
     pub shows: f32,
 }
@@ -383,9 +385,14 @@ impl Track {
                 return None;
             }
         }
+        let mut state = outside(self.ghost.unwrap_or(s));
+        if state.stance == Stance::Waves {
+            state.stance = Stance::Plain;
+        }
         Some(Person {
             id: self.id,
-            state: outside(self.ghost.unwrap_or(s)),
+            state,
+            waves: self.moments[self.many - 1].1.stance == Stance::Waves,
             shows: self.shows,
         })
     }

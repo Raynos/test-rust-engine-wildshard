@@ -8,13 +8,14 @@ use gpu::crowd::{ASKED, Crowd, Share, Stands};
 use gpu::hero::{Part, SEATS};
 use hero::{Climb, Hero, Library, Motion, Player, Ride, Saddle, Steps, Walker};
 use net::Stance;
+use touch::OnWater;
 
 use crate::camera::WorldPos;
 use crate::change::{Place, Worn};
 use crate::others::{MOST, Other};
 use crate::params::Choice;
-use crate::steeds::{KINDS, Steed};
-use crate::under::{Moments, Under};
+use crate::steeds::{KINDS, LIKE_A_HORSE, Steed};
+use crate::under::{Moments, Seen, Under};
 use crate::who::Who;
 
 /// Bodies like one's own, the lighter ones that come in three levels, and none.
@@ -33,6 +34,9 @@ const STAYS_BY: usize = 1;
 pub const PLACES: usize = ROOM[0] + STAYS_BY;
 /// Seconds in which one level grows over into the next.
 const GROWS: f32 = 0.25;
+/// Seconds in which somebody new isn't seen while their hero is on its way. After that the spirit stands in, and
+/// the hero comes out of it as a shape of light.
+const WAITS: f32 = 5.0;
 /// Smaller than so many pixels nobody is drawn.
 const PIXELS: f32 = 2.0;
 /// Metres from head to foot, and those round a body that must be out of the picture before it isn't drawn.
@@ -55,6 +59,41 @@ pub struct Sight {
     pub follows: Vec3,
 }
 
+/// Metres that the shadow of one of the nearest reaches at the most, as in hero_row.wgsl.
+const SHADOW: f32 = 14.0;
+
+/// What is in the picture, as a cone from corner to corner.
+#[derive(Clone, Copy, Debug)]
+pub struct Cone {
+    ahead: Vec3,
+    sin: f32,
+    cos: f32,
+}
+impl Sight {
+    pub fn cone(&self) -> Cone {
+        let half = (self.fov_y / 2.0).tan();
+        let wide = half * self.size[0] as f32 / self.size[1].max(1) as f32;
+        let (sin, cos) = half.hypot(wide).atan().sin_cos();
+        Cone {
+            ahead: self.turn * Vec3::NEG_Z,
+            sin,
+            cos,
+        }
+    }
+}
+impl Cone {
+    /// Whether anything can be seen of a ball, there from the camera.
+    pub fn sees(&self, at: Vec3, radius: f32) -> bool {
+        let along = at.dot(self.ahead);
+        let aside = (at.length_squared() - along * along).max(0.0).sqrt();
+        aside * self.cos - along * self.sin <= radius
+    }
+    /// The same for one of the nearest, whose shadow may be in the picture without them.
+    pub fn sees_near(&self, at: Vec3, to_sun: Vec3, round: f32) -> bool {
+        self.sees(at, round) || self.sees(at - to_sun * (SHADOW / 2.0), SHADOW / 2.0 + round)
+    }
+}
+
 /// What there is of a kind of body: `gpu::crowd::CrowdPainter` has it.
 pub struct Kind<'a> {
     pub who: Who,
@@ -66,6 +105,8 @@ pub struct Kind<'a> {
 /// A kind of mount that is here.
 pub struct Herd<'a> {
     pub hero: &'a Hero,
+    /// The height of the drawn water at the nearest, by their places, in metres of their cell.
+    pub water: [Option<f32>; PLACES],
     /// What draws those that aren't near, once it is there and everybody knows how to sit on them.
     pub far: Option<(Moments<'a>, &'a mut Crowd)>,
 }
@@ -79,7 +120,10 @@ pub struct Nearest<'a> {
     pub part: Part,
     pub shows: f32,
     pub player: &'a Player,
+    /// On a board, and on a mount.
     pub rides: bool,
+    /// `Cone::sees_near` wants it.
+    pub round: f32,
 }
 
 #[derive(Clone, Debug)]
@@ -89,6 +133,8 @@ struct One {
     light: u32,
     place: Place,
     worn: Option<Worn>,
+    /// Seconds without anybody's body.
+    waited: f32,
     /// By seat: those that one sees.
     walkers: [Option<Walker>; SEATS],
     level: usize,
@@ -116,6 +162,9 @@ pub struct Mounted<'a> {
     pub tilt: Quat,
     pub shows: f32,
     pub player: &'a Player,
+    pub round: f32,
+    /// It floats on water.
+    pub floats: bool,
 }
 
 /// One of the places for the nearest.
@@ -154,14 +203,15 @@ impl One {
             face: Vec3::Y,
         };
         let rides = (o.steed).map(|_| (o.ride.unwrap_or(still), o.at));
-        // Nobody says how a boat's helm and sail stand. The curve and the wind do.
-        let sail = (steed.mount.sails).map_or(0.0, |s| s.over(self.under.sail, o.yaw, dt));
-        let helm = o.ride.map_or(0.0, |r| -r.bank);
-        let trim = [helm, sail];
+        let trim = self.under.trim(steed.mount, o.yaw, dt);
+        self.under.nod(o.velocity, dt);
         (self.under).go(
             herd.map(|h| h.hero),
             steed,
-            (self.near.is_some(), far),
+            Seen {
+                near: self.near.is_some(),
+                far,
+            },
             rides,
             Motion { trim, ..motion },
             dt,
@@ -179,8 +229,11 @@ pub struct Others {
     lights: Vec<u32>,
     /// Who is nearest: places in `all`.
     order: Vec<u16>,
-    /// Whose light is next.
+    /// Whose light is next, and whether it is looked for in this frame.
     turn: usize,
+    looks: bool,
+    /// Somebody still has no light, as all the questions of a frame were taken.
+    waits: bool,
 }
 impl Default for Others {
     fn default() -> Self {
@@ -191,6 +244,8 @@ impl Default for Others {
             lights: (0..MOST as u32).rev().collect(),
             order: Vec::with_capacity(MOST),
             turn: 0,
+            looks: false,
+            waits: false,
         }
     }
 }
@@ -224,6 +279,10 @@ fn level_for(now: usize, off: f32, pixels: f32, rank: usize, only_near: bool) ->
 }
 
 impl One {
+    /// Metres round them that must be out of the picture before they aren't drawn.
+    fn round(&self) -> f32 {
+        self.steed.map_or(ROUND, |s| s.round)
+    }
     /// How much of a pattern each of its levels has: the finer one always has the first part.
     fn shares(&self) -> [(usize, Share); 2] {
         let all = |l| (l, Share::ALL);
@@ -280,28 +339,29 @@ impl Others {
         self.sit(kinds);
         self.meet(others);
         self.sort(sight);
-        let ahead = sight.turn * Vec3::NEG_Z;
-        let half = (sight.fov_y / 2.0).tan();
-        let wide = half * sight.size[0] as f32 / sight.size[1].max(1) as f32;
-        // Half of the angle from corner to corner.
-        let (sin, cos) = half.hypot(wide).atan().sin_cos();
+        let cone = sight.cone();
+        // Whose light is known already is looked at only in every second frame, and not while somebody still has none.
+        self.looks = !self.looks && !self.waits;
+        self.waits = false;
         let mut asked = 0;
         let order = std::mem::take(&mut self.order);
         for (rank, &i) in order.iter().enumerate() {
             let Self { all, near, .. } = self;
             let one = &mut all[i as usize];
-            let Some(o) = one.now else { continue };
+            let Some(mut o) = one.now else { continue };
+            // From here on they are where their boat is drawn.
+            if o.steed.is_some_and(|s| s.mount.water == OnWater::Floats) {
+                let water = |steed: &Steed| herds[steed.number()].as_ref()?.water[one.near?];
+                o.at = one.under.on_waves(o.at, one.steed.and_then(water), dt);
+                one.now = Some(o);
+            }
             one.wear(&o, kinds, &hero_of, dt, takes);
             let Some(worn) = one.worn else { continue };
             one.grow(rank, near, herds, dt);
             one.step(&o, kinds, herds, near, dt);
             // Out of the picture nobody is drawn, but they go on.
             let from_camera = o.at.from(sight.eye);
-            let along = from_camera.dot(ahead);
-            let aside = (from_camera.length_squared() - along * along)
-                .max(0.0)
-                .sqrt();
-            if aside * cos - along * sin > ROUND {
+            if !cone.sees(from_camera, one.round()) {
                 continue;
             }
             let shares = one.shares();
@@ -314,7 +374,7 @@ impl Others {
             }
             let dark = 1.0 - ((one.off - SPOTS[0]) / (SPOTS[1] - SPOTS[0])).clamp(0.0, 1.0);
             // Everybody whose light isn't known yet, and then in turns.
-            let ask = !one.lit || (rank + MOST - self.turn) % MOST < ASKED;
+            let ask = !one.lit || (self.looks && (rank + MOST - self.turn) % MOST < ASKED);
             // Whoever fades has a part of the pattern less.
             let shows = o.shows.clamp(0.0, 1.0);
             for (k, kind) in kinds.iter_mut().enumerate() {
@@ -359,6 +419,7 @@ impl Others {
                     one.lit = true;
                 }
             }
+            self.waits |= !one.lit && asked == ASKED;
             let herd = one.steed.and_then(|s| herds[s.number()].as_mut());
             if let Some((_, crowd)) = herd.and_then(|h| h.far.as_mut())
                 && let (Some(w), Some((at, yaw))) = (&one.under.walker, one.under.stands)
@@ -391,7 +452,9 @@ impl Others {
             }
         }
         self.order = order;
-        self.turn = (self.turn + ASKED) % self.all.len().next_multiple_of(ASKED).max(ASKED);
+        if self.looks {
+            self.turn = (self.turn + ASKED) % self.all.len().next_multiple_of(ASKED).max(ASKED);
+        }
     }
 
     /// Those that are near enough to be like oneself: their place, the seat of their body, and where they stand.
@@ -432,6 +495,7 @@ impl Others {
                         shows: share.to * o.shows.clamp(0.0, 1.0),
                         player,
                         rides,
+                        round: one.round(),
                     },
                 );
             }
@@ -456,6 +520,8 @@ impl Others {
                     tilt: under.tilt,
                     shows: share * under.shows * o.shows.clamp(0.0, 1.0),
                     player,
+                    round: steed.round,
+                    floats: steed.mount.water == OnWater::Floats,
                 };
                 each(place, mounted);
             }
@@ -506,6 +572,7 @@ impl Others {
                     light,
                     place: Place::default(),
                     worn: None,
+                    waited: 0.0,
                     walkers: Default::default(),
                     level: GONE,
                     next: None,
@@ -544,7 +611,9 @@ impl Others {
         for (i, one) in self.all.iter_mut().enumerate() {
             let Some(o) = one.now else { continue };
             let metres = o.at.from(sight.eye).length().max(0.1);
-            (one.off, one.pixels) = (metres * half / LENS, pixels / metres);
+            // What is twice as large as a horse is seen as well from twice as far.
+            let large = o.steed.map_or(1.0, |s| s.round / LIKE_A_HORSE);
+            (one.off, one.pixels) = (metres * half / LENS / large, pixels * large / metres);
             self.order.push(i as u16);
         }
         let all = &self.all;
@@ -574,7 +643,11 @@ impl One {
                     self.worn = None;
                 }
             }
-            None => self.worn = Worn::new(wanted, here),
+            // Of a ship that nobody steers no body is seen.
+            None if o.empty || here(wanted) || self.waited >= WAITS => {
+                self.worn = Worn::new(wanted, here)
+            }
+            None => self.waited += dt,
         }
     }
 
@@ -599,7 +672,7 @@ impl One {
             }
             return;
         }
-        let first = self.walkers.iter().all(Option::is_none);
+        let first = self.walkers.iter().all(Option::is_none) && self.under.is_gone();
         let steed = self.now.and_then(|o| o.steed);
         let only_near = steed.is_some_and(|s| {
             let herd = herds[s.number()].as_ref();
@@ -619,7 +692,8 @@ impl One {
                 None => to = NEAR + 1,
             }
         }
-        if first {
+        // Whoever was waited for doesn't jump into the picture.
+        if first && self.waited == 0.0 {
             self.level = to;
         } else if to != self.level {
             self.next = Some((to, 0.0));
@@ -647,7 +721,8 @@ impl One {
         }
         let mut spot = self.near.map(|place| &mut near[place]);
         match o.stance {
-            Stance::Plain => {}
+            // `Other::waves` says it.
+            Stance::Plain | Stance::Waves => {}
             Stance::Again => motion.again = true,
             Stance::Glides => motion.glides = true,
             Stance::Climbs => motion.climb = Some(Climb::reaches(o.yaw)),
@@ -716,6 +791,8 @@ mod tests {
             yaw: 0.0,
             on_ground: true,
             stance: Default::default(),
+            waves: None,
+            name: None,
             steed: None,
             ride: None,
             empty: false,
@@ -778,6 +855,43 @@ mod tests {
             }
             n
         }
+    }
+
+    /// The first picture of somebody else was once a shape of light: the spirit, turning into them.
+    #[test]
+    fn whoever_is_new_comes_as_themselves_or_a_little_later_as_the_spirit() {
+        let hero = Hero::read(POST).unwrap();
+        let library = Library::new(&hero);
+        // The seconds after which their hero is here, and who is seen after so many frames.
+        let seen = |comes: f32, frames: usize| {
+            let (mut people, mut crowds) =
+                (Others::default(), [Crowd::default(), Crowd::default()]);
+            let mut one = person(1, Vec3::new(0.0, 0.0, -20.0));
+            one.choice = Choice::Always(Who::ROOK);
+            let mut light = false;
+            for i in 0..frames {
+                let [a, b] = &mut crowds;
+                let kind = |who, crowd| Kind {
+                    who,
+                    hero: &hero,
+                    library: &library,
+                    crowd,
+                };
+                let rook = (i as f32 * DT >= comes).then(|| kind(Who::ROOK, b));
+                let kinds = &mut [Some(kind(Who::SPIRIT, a)), rook, None];
+                let herds = &mut Default::default();
+                people.go(&[one], sight(), kinds, herds, |_| None, |_| 0, DT, TAKES);
+                light |= people.all[0]
+                    .worn
+                    .is_some_and(|w| w.part(Who::SPIRIT).is_some());
+            }
+            (people.all[0].worn.map(|w| w.who()), light)
+        };
+        assert_eq!(seen(0.0, 1), (Some(Who::ROOK), false));
+        assert_eq!(seen(2.0, 60), (None, false));
+        assert_eq!(seen(2.0, 180), (Some(Who::ROOK), false));
+        assert_eq!(seen(60.0, 330), (Some(Who::SPIRIT), true));
+        assert_eq!(seen(6.0, 420), (Some(Who::ROOK), true));
     }
 
     #[test]
@@ -1011,7 +1125,12 @@ mod tests {
                     crowd,
                 };
                 let kinds = &mut [Some(kind(Who::SPIRIT, a)), Some(kind(Who::ROOK, b)), None];
-                let herd = |hero| Herd { hero, far: None };
+                let water = [None; PLACES];
+                let herd = |hero| Herd {
+                    hero,
+                    water,
+                    far: None,
+                };
                 let herds = &mut steeds.map(|hero| hero.map(herd));
                 (t.people).go(&[other], sight(), kinds, herds, |_| None, |_| 0, DT, TAKES);
             }
@@ -1058,6 +1177,18 @@ mod tests {
         let fades = mount.is_some_and(|m| m.2 == rider.at && (0.2..0.8).contains(&m.1));
         assert_eq!(fades, horse.is_some(), "{mount:?}");
         assert_eq!(after(gone, &steeds, 30), (None, false));
+    }
+
+    #[test]
+    fn a_ship_that_nobody_steers_waits_for_nobodys_body() {
+        for (empty, there) in [(true, true), (false, false)] {
+            let mut t = Two::new();
+            let mut one = person(1, Vec3::new(0.0, 0.0, -20.0));
+            (one.choice, one.empty) = (Choice::Always(Who::made_up(9)), empty);
+            t.go(&[one], 1);
+            assert_eq!(t.people.all[0].worn.is_some(), there);
+            assert!(t.crowds.iter().all(|c| c.rows().is_empty()));
+        }
     }
 
     /// Once a mount can be drawn as one of many, whoever is far off on one is, and so is it.
@@ -1107,6 +1238,7 @@ mod tests {
                 let mut herds: [Option<Herd>; KINDS] = Default::default();
                 herds[0] = Some(Herd {
                     hero: &horse,
+                    water: [None; PLACES],
                     far: Some((moments, &mut many)),
                 });
                 let kinds = &mut [Some(kind), None, None];
@@ -1132,6 +1264,18 @@ mod tests {
         assert_eq!(after(10.0, 5), (1, 1, 1));
         assert_eq!(after(10.0, 30), (0, 0, 1));
         assert_eq!(after(40.0, 30), (1, 1, 0));
+    }
+
+    #[test]
+    fn a_shadow_can_be_seen_without_whoever_lays_it() {
+        let cone = sight().cone();
+        let (behind, ahead) = (Vec3::new(0.0, -1.7, 6.0), Vec3::new(0.0, -1.7, -6.0));
+        // The sun is low, behind the camera or before it.
+        let sun = Vec3::new(0.0, 0.3, 1.0).normalize();
+        assert!(!cone.sees(behind, ROUND) && cone.sees(ahead, ROUND));
+        assert!(cone.sees_near(behind, sun, ROUND));
+        assert!(!cone.sees_near(behind, sun * Vec3::new(1.0, 1.0, -1.0), ROUND));
+        assert!(cone.sees_near(ahead, -sun, ROUND));
     }
 
     #[test]

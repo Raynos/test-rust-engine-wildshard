@@ -30,6 +30,7 @@ pub mod lives;
 pub mod loss;
 pub mod made_up;
 pub mod maps;
+pub mod names;
 pub mod needs;
 pub mod openings;
 pub mod order;

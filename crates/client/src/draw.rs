@@ -28,6 +28,7 @@ use crate::flight::{POSE, Pose, Route, camera_at};
 use crate::hero::{GONE, LOADS, OnFoot, Walks};
 use crate::hiding::Hiding;
 use crate::live::Live;
+use crate::names::{NamesOnCard, Scale};
 use crate::loss;
 use crate::made_up::MadeUp;
 use crate::others::Other;
@@ -48,6 +49,8 @@ const PRESSES: [In; 5] = [In::Noclip, In::Walk, In::Jump, In::Board, In::Horse];
 const EDGE: f32 = 0.97;
 /// Radians a second at most in which the camera comes round behind the hoverboard.
 const COMES_ROUND: f32 = 1.1;
+/// Seconds that one waves after a press.
+const WAVES_S: f32 = 2.4;
 pub const FOV_Y: f32 = std::f32::consts::FRAC_PI_3;
 const NEAR: f32 = 0.1;
 /// How much more error a plant in a field may have than anything else. They stand close together,
@@ -231,6 +234,11 @@ struct App {
     company: Company,
     made_up: MadeUp,
     live: Live,
+    over_heads: NamesOnCard,
+    /// How many names one had, and presses of V, and when one began to wave, by `time`.
+    named: i32,
+    wavings: i32,
+    waved: Option<f64>,
     /// When somebody wanted to walk where nothing is solid.
     refused_at: f64,
     solid_ms: [f64; 2],
@@ -698,6 +706,18 @@ impl App {
         self.solid_ms = [ms, self.solid_ms[1].max(ms)];
     }
 
+    /// After a press of V, once and to the end.
+    fn wave(&mut self) {
+        let presses = self.shared.load(In::Wave);
+        let is_new = std::mem::replace(&mut self.wavings, presses) != presses;
+        if self.waves().is_some_and(|t| t > WAVES_S) {
+            self.waved = None;
+        }
+        if is_new && self.waved.is_none() {
+            self.waved = Some(self.time);
+        }
+    }
+
     /// As others see one: on foot, or not at all.
     fn me(&self, choice: Choice) -> Me {
         let (feet, at) = (&self.feet, self.camera.at);
@@ -716,6 +736,7 @@ impl App {
                 Some(false) => Stance::Swims,
                 None if feet.glides() => Stance::Glides,
                 None if feet.jumped_again() => Stance::Again,
+                None if self.waves().is_some() => Stance::Waves,
                 None => Stance::Plain,
             },
             ride: feet.riding().map(|r| [r.yaw, r.bank, r.low]),
@@ -726,6 +747,11 @@ impl App {
             goes: feet.pushes(),
             choice,
         }
+    }
+
+    /// Seconds since one began to wave, while one does.
+    fn waves(&self) -> Option<f32> {
+        self.waved.map(|at| (self.time - at) as f32)
     }
 
     /// Metres to the nearest surface, near enough for the camera's speed.
@@ -952,6 +978,7 @@ impl App {
         }
         self.resize();
         self.fly(raf, dt);
+        self.wave();
         let first_use = self.shaders(start);
         let choice = self.choice();
         let me = self.me(choice);
@@ -979,6 +1006,9 @@ impl App {
                 OWN_SHIP => feet.own_deck(cell),
                 _ => feet.deck_of(w.kind_at(cell)?, number),
             };
+            if let Some(name) = self.shared.called(&mut self.named) {
+                self.live.call(name);
+            }
             self.live.go(raf, &me, &decks)
         } else {
             &[]
@@ -1041,6 +1071,16 @@ impl App {
             if let Some(why) = wrong {
                 tell(&self.scope, "warning", &why);
             }
+        }
+        let [_, high] = r.picture().map(|n| n as f32);
+        // The picture may have fewer pixels than the screen.
+        let less = high / self.shared.load(In::Height).max(1) as f32;
+        let scale = Scale {
+            metre: high * 0.5 / (fov_y * 0.5).tan(),
+            point: self.shared.load(In::Ratio).max(100) as f32 / 100.0 * less,
+        };
+        if let Some(why) = self.over_heads.go(r, others, here, scale) {
+            tell(&self.scope, "warning", &why);
         }
         if let Some(w) = &mut self.world
             && r.has_room()
@@ -1572,6 +1612,7 @@ async fn restart(app: Rc<RefCell<App>>) {
             a.feet.forget();
             a.hero.new_card();
             a.company.new_card();
+            a.over_heads.new_card();
             a.done_seen = 0; // it counts its submits from 1 again
             let loading = a.settled_at.is_none();
             let most_in_flight = a.params.ahead.min(a.taken.share.ahead());
@@ -1761,6 +1802,10 @@ async fn run(
         company: Company::default(),
         made_up: MadeUp::default(),
         live: Live::default(),
+        over_heads: NamesOnCard::default(),
+        named: 0,
+        wavings: shared.load(In::Wave),
+        waved: None,
         refused_at: f64::NEG_INFINITY,
         solid_ms: [0.0; 2],
         resets: 0,

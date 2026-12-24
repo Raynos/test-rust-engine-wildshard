@@ -4,8 +4,8 @@
 
 self.onmessage = async ({ data }) => {
   self.onmessage = null;
-  const { counters, times, lengths, mine, news, place, says, ask, tick, hello } = data;
-  const CAME = 0, SAID = 1, STOP = 2, places = times.length, say = mine.length / says;
+  const { counters, times, lengths, mine, news, name, place, says, ask, tick, hello } = data;
+  const CAME = 0, SAID = 1, STOP = 2, CALLED = 3, places = times.length, say = mine.length / says;
 
   // Asked first, since a connection that is refused leaves an error in the console, whatever one does.
   const page = await fetch("./", { method: "HEAD", cache: "no-store" }).catch(() => null);
@@ -15,7 +15,7 @@ self.onmessage = async ({ data }) => {
   address.protocol = "ws:";
   /** Milliseconds of silence after which a line counts as lost. The server says something twice a second. */
   const SILENT = 5000;
-  let socket, line, waits = 1000, last = 0, at = 0, heard = 0, beat = 0, asks = 0, asked = 0;
+  let socket, line, waits = 1000, last = 0, at = 0, heard = 0, beat = 0, asks = 0, asked = 0, called = 0;
   /** How many words the page had said when this line brought the first news, or -1, and when it opened. */
   let first = -1, opened = 0;
 
@@ -45,7 +45,7 @@ self.onmessage = async ({ data }) => {
     socket.onopen = () => {
       socket.send(hello);
       line = socket;
-      asked = 0;
+      asked = called = 0;                      // here nobody knows the name yet
       [first, opened] = [-1, performance.now()];
       inquire();
     };
@@ -70,6 +70,12 @@ self.onmessage = async ({ data }) => {
     if (now - beat > 1000) heard = now;
     beat = now;
     if (socket && now - heard > SILENT) return lost();
+    // Before any place, so that whoever sees somebody come soon reads who it is.
+    const names = Atomics.load(counters, CALLED);
+    if (line && names !== called && line.bufferedAmount === 0) {
+      called = names;
+      line.send(name.slice(1, 1 + name[0]));
+    }
     // Without a new picture there is nothing new, but a word now and then says that the page is still open.
     // And what doesn't get away now is old when it does.
     if (!line || n === 0 || line.bufferedAmount > 0 || (n === last && now - at < 1000)) return;

@@ -3,10 +3,8 @@
 //!
 //! Each is ridden standing, walking to and fro, running in circles, jumping, and on the board. It fails if somebody is
 //! left behind, slides, is in something solid, or is put back. Then it says where one can walk off it while it rests, and
-//! back on. With `ONE=name` only those whose name begins so, and
-//! with `SAY=0.5` where the rider is every half second. `ROUNDS=10` rides ten rounds.
-
-mod zone;
+//! back on. With `ONE=name` only those whose name begins so, and with `SAY=0.5` where the rider is every half second.
+//! `ROUNDS=10` rides ten rounds.
 
 mod zone;
 
@@ -197,7 +195,7 @@ impl World<'_> {
 
 enum Who {
     Foot(Box<Walker>),
-    Board(Rider),
+    Board(Box<Rider>),
 }
 
 fn main() {
@@ -259,7 +257,7 @@ fn main() {
             world.touch.set_time(begin);
             world.fetch(place);
             let mut who = if how == "board" {
-                Who::Board(Rider::new(place, Vec3::ZERO, 0.0))
+                Who::Board(Box::new(Rider::new(place, Vec3::ZERO, 0.0)))
             } else {
                 Who::Foot(Box::new(Walker::new(place + Vec3::Y * EYES, Vec3::ZERO)))
             };

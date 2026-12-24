@@ -1,6 +1,7 @@
 //! Memory the page and its workers share, so neither waits for the other.
 
 use js_sys::{Atomics, Float64Array, Int32Array, SharedArrayBuffer};
+use net::{MOST_LETTERS, Name};
 use wasm_bindgen::prelude::*;
 
 use crate::camera::Input;
@@ -35,7 +36,14 @@ pub enum In {
     Board,
     /// And of H.
     Horse,
-    Count,
+    /// And of V.
+    Wave,
+    /// Goes up by one when one has a new name, whose letters are in `Name` and after it, each a number, 0 for none.
+    Called,
+    /// Hundredths of a real pixel to a point of the screen.
+    Ratio,
+    Name,
+    Count = In::Name as isize + MOST_LETTERS as isize,
 }
 
 #[derive(Clone)]
@@ -94,6 +102,33 @@ impl Shared {
 
     pub fn load(&self, place: In) -> i32 {
         Atomics::load(&self.input, place as u32).unwrap_or(0)
+    }
+
+    /// What one is called from now on.
+    pub fn call(&self, name: &Name) {
+        let mut letters = name.as_str().chars();
+        for i in 0..MOST_LETTERS as u32 {
+            let c = letters.next().map_or(0, |c| c as i32);
+            let _ = Atomics::store(&self.input, In::Name as u32 + i, c);
+        }
+        self.add(In::Called, 1);
+    }
+
+    /// The name, if it is another than the one that `known` counts.
+    pub fn called(&self, known: &mut i32) -> Option<Name> {
+        let new = self.load(In::Called);
+        if new == *known {
+            return None;
+        }
+        let letter = |i| Atomics::load(&self.input, In::Name as u32 + i).unwrap_or(0);
+        let letters = (0..MOST_LETTERS as u32).filter_map(|i| char::from_u32(letter(i) as u32));
+        let name: String = letters.filter(|c| *c != '\0').collect();
+        // Written over meanwhile: the next frame has it.
+        if self.load(In::Called) != new {
+            return None;
+        }
+        *known = new;
+        Name::of(&name)
     }
 
     fn take(&self, place: In) -> i32 {

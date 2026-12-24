@@ -9,6 +9,7 @@
 
 pub mod crowd;
 pub mod hero;
+pub mod names;
 pub mod rows;
 pub mod scheduler;
 pub mod wgsl;

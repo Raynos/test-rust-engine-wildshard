@@ -1,13 +1,16 @@
 //! Serves the built page and the shard files to this computer only.
 //!
-//! `server [--dir dist] [--data out] [--port 8200] [--mbps N] [--latency-ms N] [--alone yes]`
+//! `server [--dir dist] [--data out] [--port 8200] [--mbps N] [--latency-ms N] [--alone yes] [--bot-key file]`
 //!
 //! It only listens on 127.0.0.1, uses nothing outside the standard library, and can slow
 //! itself down to act like a phone connection. Those who have the page open see each other, unless it gets
 //! `--alone yes`.
 
+use std::fs::{File, OpenOptions};
+use std::io::{Read, Write};
 use std::net::{Ipv4Addr, TcpListener};
-use std::path::PathBuf;
+use std::os::unix::fs::OpenOptionsExt;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -22,6 +25,7 @@ Usage: server [options]
   --port <number>     0 picks a free one                 (default: 8200)
   --mbps <number>     limit the total speed, in megabits a second
   --latency-ms <ms>   wait this long before each answer
+  --bot-key <file>    writes a new secret there; who sends it is a bot
   --alone <yes|no>    whoever opens the page sees nobody else  (default: no)";
 
 struct Options {
@@ -31,6 +35,7 @@ struct Options {
     mbps: Option<f64>,
     latency_ms: u64,
     alone: bool,
+    bot_key: Option<PathBuf>,
 }
 
 fn options(args: impl Iterator<Item = String>) -> Result<Options, String> {
@@ -41,6 +46,7 @@ fn options(args: impl Iterator<Item = String>) -> Result<Options, String> {
         mbps: None,
         latency_ms: 0,
         alone: false,
+        bot_key: None,
     };
     let mut args = args;
     while let Some(name) = args.next() {
@@ -53,6 +59,7 @@ fn options(args: impl Iterator<Item = String>) -> Result<Options, String> {
         let bad = |_| format!("{name} can't be {value}");
         match name.as_str() {
             "--dir" => o.dir = value.into(),
+            "--bot-key" => o.bot_key = Some(value.into()),
             "--data" => o.data = value.into(),
             "--port" => {
                 o.port = value
@@ -86,6 +93,20 @@ fn options(args: impl Iterator<Item = String>) -> Result<Options, String> {
     Ok(o)
 }
 
+/// Sixteen new bytes by chance, in a file that only its owner can read.
+fn new_key(file: &Path) -> std::io::Result<[u8; 16]> {
+    let mut key = [0; 16];
+    File::open("/dev/urandom")?.read_exact(&mut key)?;
+    // One of an earlier start. Anything else that is there stays.
+    if file.metadata().is_ok_and(|m| m.is_file() && m.len() == 16) {
+        std::fs::remove_file(file)?;
+    }
+    let mut new = OpenOptions::new();
+    new.write(true).create_new(true).mode(0o600);
+    new.open(file)?.write_all(&key)?;
+    Ok(key)
+}
+
 fn main() {
     let o = options(std::env::args().skip(1)).unwrap_or_else(|e| {
         eprintln!("{e}");
@@ -111,10 +132,16 @@ fn main() {
     if o.latency_ms > 0 {
         println!("waiting {} ms before each answer", o.latency_ms);
     }
+    let bot_key = o.bot_key.as_deref().map(|file| {
+        new_key(file).unwrap_or_else(|e| {
+            eprintln!("can't write {}: {e}", file.display());
+            std::process::exit(1);
+        })
+    });
     // The data folder may appear later, so it isn't resolved here.
     let site = Arc::new(Site {
         dir,
-        live: (!o.alone).then(|| Live::open(o.data.clone())),
+        live: (!o.alone).then(|| Live::open(o.data.clone(), bot_key)),
         data: o.data,
         throttle,
     });
