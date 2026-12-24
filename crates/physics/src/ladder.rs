@@ -11,6 +11,14 @@ use glam::Vec3;
 /// Metres from the middle of the body to the rungs: as close as it gets, where it begins, and as far
 /// out as it goes round something.
 const OUT: [f32; 3] = [0.31, 0.38, 1.3];
+/// On a ladder somebody makes themselves slim, as its rails stand up over the floor that it leads to, and it goes
+/// through hatches. No wall lets that through.
+pub(crate) const SLIM: Body = Body::capsule(0.12, crate::walker::TALL);
+/// From the floor at its head they climb down who come this near to it. They step so high over its frame, and
+/// there must be so much room below.
+const FROM_TOP: f32 = 0.55;
+const STEPS: f32 = 0.18;
+const BELOW: f32 = 0.6;
 /// Round what stands in the way it feels for room so many metres further out and, on a ladder, aside. A way
 /// round counts if it leads on for `LOOKS` metres from there.
 const ROUND: [f32; 9] = [0.0, 0.01, 0.04, 0.1, 0.2, 0.35, 0.5, 0.7, 0.95];
@@ -92,6 +100,8 @@ pub(crate) struct Held {
     aside: f32,
     /// How far beside that it is, to get round something.
     dodge: f32,
+    /// On their way from the floor over the edge.
+    over: bool,
     /// Metres a second, up and along the wall.
     pub speed: [f32; 2],
     /// The height at which they last looked for the top.
@@ -127,11 +137,12 @@ impl Held {
                     continue;
                 }
                 let [out, aside] = face.off(p);
-                if aside.abs() > face.half + BESIDE || !(-0.2..1.2).contains(&out) {
+                if aside.abs() > face.half + BESIDE || !(-FROM_TOP..1.2).contains(&out) {
                     continue;
                 }
                 let into = -who.way.dot(face.out);
-                let front = into > TOWARDS && out < REACH && p.y < face.head.y - NEAR_TOP;
+                let front =
+                    into > TOWARDS && (-0.2..REACH).contains(&out) && p.y < face.head.y - NEAR_TOP;
                 // Over the edge at its head, to climb down.
                 let behind = who.steps_off
                     && !who.ground
@@ -139,11 +150,16 @@ impl Held {
                     && out > 0.0
                     && p.y > face.head.y - 1.6;
                 if front && who.velocity.y > -FALLS || behind {
-                    close = Some((*face, n.at, out, aside, behind));
+                    close = Some((*face, n.at, out, aside, behind, false));
+                }
+                // Or on the floor there, on their way to it.
+                let on_top = who.ground && into < -TOWARDS && (p.y - face.head.y).abs() < 0.4;
+                if on_top && aside.abs() < face.half + 0.1 {
+                    close = Some((*face, n.at, out, aside, false, true));
                 }
             }
         }
-        let Some((mut face, at, out, aside, behind)) = close else {
+        let Some((mut face, at, out, aside, behind, on_top)) = close else {
             *wants = 0.0;
             return None;
         };
@@ -153,6 +169,9 @@ impl Held {
         }
         *wants = 0.0;
         (face.foot, face.head) = (face.foot + at, face.head + at);
+        if on_top {
+            return Self::from_top(touch, near, body, face, who.feet, aside);
+        }
         // Not through something that stands between.
         let to = -face.out * (out - OUT[0]).clamp(0.0, 0.3);
         let middle = Vec3::Y * (body.half.y + body.radius);
@@ -165,9 +184,72 @@ impl Held {
             out: out.clamp(OUT[1], OUT[2]),
             aside: aside.clamp(-face.half, face.half),
             dodge: 0.0,
+            over: false,
             speed: [0.0; 2],
             looked: f32::MIN,
         })
+    }
+
+    /// Over the edge and down, if there is a way.
+    fn from_top(
+        touch: Here,
+        near: &[Near],
+        body: &Body,
+        face: Face,
+        feet: Vec3,
+        aside: f32,
+    ) -> Option<Held> {
+        let own = if face.wall { body } else { &SLIM };
+        let middle = Vec3::Y * (own.half.y + own.radius);
+        let free = |from: Vec3, leg: Vec3| {
+            touch.sweep(near, own, from + middle, leg).is_none()
+                && touch.sweep(near, own, from + middle + leg, -leg).is_none()
+        };
+        let aside = aside.clamp(-face.half, face.half);
+        let high = feet.y.max(face.head.y) + STEPS;
+        let up = feet.with_y(high);
+        let asides = [aside, 0.0, 0.25, -0.25];
+        let asides = if face.wall { &asides[..1] } else { &asides[..] };
+        for more in ROUND {
+            let out = OUT[1] + more;
+            for &aside in asides {
+                let over =
+                    (face.at(face.head.y) + face.side() * aside + face.out * out).with_y(high);
+                let down = Vec3::Y * -(STEPS + BELOW);
+                if free(feet, up - feet) && free(up, over - up) && free(over, down) {
+                    return Some(Held {
+                        face,
+                        out,
+                        aside: aside.clamp(-face.half, face.half),
+                        dodge: 0.0,
+                        over: true,
+                        speed: [0.0; 2],
+                        looked: f32::MIN,
+                    });
+                }
+            }
+        }
+        None
+    }
+    /// The next place on that way. Nothing if they turn back or something came in between.
+    fn goes_over(&mut self, touch: Here, near: &[Near], own: &Body, feet: Vec3, dt: f32) -> Goes {
+        let face = &self.face;
+        let place = face.side() * self.aside + face.out * self.out;
+        let over = (face.at(face.head.y) + place).with_y(face.head.y + STEPS);
+        let level = (over - feet).with_y(0.0);
+        let leg = if level.length() > 0.02 && feet.y < over.y - 0.01 {
+            Vec3::Y * (over.y - feet.y)
+        } else {
+            level
+        };
+        let leg = leg.clamp_length_max(COMES * dt);
+        let middle = Vec3::Y * (own.half.y + own.radius);
+        if touch.sweep(near, own, feet + middle, leg).is_some() {
+            return Goes::Off;
+        }
+        self.over = level.length() > leg.length() + 0.005 || leg.y > 0.0;
+        self.speed = [leg.y / dt, 0.0];
+        Goes::On(feet + leg)
     }
 
     pub fn shift(&mut self, by: Vec3) {
@@ -209,9 +291,16 @@ impl Held {
         let up = much(-way.dot(self.face.out));
         let along = much(way.dot(self.face.side()));
         let rise = up * if up > 0.0 { speeds[0] } else { speeds[1] };
+        let body = if self.face.wall { body } else { &SLIM };
+        if self.over {
+            if up > 0.0 {
+                return Goes::Off;
+            }
+            return self.goes_over(touch, near, body, feet, dt);
+        }
         let middle = Vec3::Y * (body.half.y + body.radius);
-        // Down on something: they stand.
-        if rise < 0.0 {
+        // Down on something: they stand. Not on the edge that they came over.
+        if rise < 0.0 && feet.y < self.face.head.y - NEAR_TOP {
             let below = touch.sweep(near, body, feet + middle, Vec3::Y * -0.06);
             if feet.y <= self.face.foot.y + 0.02 || below.is_some_and(|h| h.normal.y > 0.7) {
                 return Goes::Off;

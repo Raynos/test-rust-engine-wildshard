@@ -48,7 +48,6 @@ fn main() {
             }
         }
     };
-    let person = Body::capsule(0.3, physics::TALL);
     let ball = Body::ball(0.08);
     let (mut all, mut good) = (0, 0);
     for line in text.lines() {
@@ -60,6 +59,8 @@ fn main() {
         let (foot, head) = (Vec3::from_slice(&n[0..3]), Vec3::from_slice(&n[3..6]));
         let out = Vec3::new(n[6], 0.0, n[7]);
         all += 1;
+        // On a ladder they make themselves slim.
+        let person = Body::capsule(if what == "wall" { 0.3 } else { 0.12 }, physics::TALL);
         fetch(&mut touch, foot);
         let start = foot + out * 1.2 + Vec3::Y * 0.4;
         let mut w = Walker::new(start + Vec3::Y * EYES, Vec3::ZERO);
@@ -69,7 +70,15 @@ fn main() {
         let mut go = |w: &mut Walker, touch: &mut Touch, way: Vec3| {
             fetch(touch, w.feet());
             let a = w.feet();
-            w.go(touch, &near, Wish { way, ..Default::default() }, DT);
+            w.go(
+                touch,
+                &near,
+                Wish {
+                    way,
+                    ..Default::default()
+                },
+                DT,
+            );
             let b = w.feet();
             if w.climbing().is_some() {
                 through |= [0.2, 0.9, 1.6].iter().any(|&h| {

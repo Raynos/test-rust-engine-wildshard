@@ -17,10 +17,10 @@ impl Body {
         }
     }
     /// Standing upright, `tall` metres in all.
-    pub fn capsule(radius: f32, tall: f32) -> Self {
+    pub const fn capsule(radius: f32, tall: f32) -> Self {
         Self {
             radius,
-            half: Vec3::Y * (tall * 0.5 - radius).max(0.0),
+            half: Vec3::new(0.0, (tall * 0.5 - radius).max(0.0), 0.0),
         }
     }
 }

@@ -23,7 +23,10 @@ fn on(at: Vec3) -> Walker {
 fn tower(marks: &str, more: Vec<Tri>) -> Touch {
     let tower = block(Vec3::new(3.0, -1.0, -5.0), Vec3::new(12.0, 8.0, 5.0));
     let mut t = land(&[floor(0.0), tower, more].concat(), false);
-    t.put_winds(0, Winds::read(&format!("winds 1\n{marks}\n")).unwrap());
+    t.put_winds(
+        HERE[0].zone,
+        Winds::read(&format!("winds 1\n{marks}\n")).unwrap(),
+    );
     t
 }
 const LADDER: &str = "ladder a 2.9 0 0 2.9 8 0 -1 0 0.4";
@@ -78,8 +81,10 @@ fn up_a_ladder_over_the_top_and_down_again() {
 fn a_ladder_holds_whoever_does_nothing_and_a_jump_leads_off() {
     let t = tower(LADDER, rungs());
     let mut w = on(Vec3::ZERO);
-    while w.feet().y < 4.0 {
-        go(&mut w, &t, Vec3::X, false);
+    for _ in 0..600 {
+        if w.feet().y < 4.0 {
+            go(&mut w, &t, Vec3::X, false);
+        }
     }
     go(&mut w, &t, Vec3::ZERO, false);
     let at = w.feet();
@@ -133,8 +138,10 @@ fn whoever_walks_past_a_ladder_or_off_beside_it_does_not_take_it() {
 fn a_wall_is_climbed_sideways_too_as_far_as_it_is_marked() {
     let t = tower(WALL, vec![]);
     let mut w = on(Vec3::new(0.0, 0.0, 1.0));
-    while w.feet().y < 3.0 {
-        go(&mut w, &t, Vec3::X, false);
+    for _ in 0..600 {
+        if w.feet().y < 3.0 {
+            go(&mut w, &t, Vec3::X, false);
+        }
     }
     for (way, end) in [(Vec3::Z, 3.0), (-Vec3::Z, -3.0)] {
         for _ in 0..240 {
@@ -174,7 +181,7 @@ fn a_ladder_that_leans_is_climbed() {
     ];
     let mut t = land(&[floor(0.0), bank].concat(), false);
     let marks = "winds 1\nladder a 2.9 0 0 5.9 6 0 -1 0 0.4\n";
-    t.put_winds(0, Winds::read(marks).unwrap());
+    t.put_winds(HERE[0].zone, Winds::read(marks).unwrap());
     let mut w = on(Vec3::ZERO);
     for _ in 0..300 {
         go(&mut w, &t, Vec3::X, false);
@@ -210,4 +217,59 @@ fn a_strut_across_a_ladder_is_climbed_round_up_and_down() {
         }
         assert!(w.feet().y < 0.02 && w.feet().x < 2.0, "{z}: {w:?}");
     }
+}
+
+/// Rails that stand up by a metre over the floor, closer together than a body is wide.
+fn rails() -> Vec<Tri> {
+    let rail = |z: f32| {
+        block(
+            Vec3::new(2.86, 0.0, z - 0.03),
+            Vec3::new(2.93, 9.0, z + 0.03),
+        )
+    };
+    [rungs(), rail(0.25), rail(-0.25)].concat()
+}
+
+#[test]
+fn between_rails_that_stand_up_over_the_floor_and_back_down() {
+    let t = tower(LADDER, rails());
+    let mut w = on(Vec3::ZERO);
+    for _ in 0..360 {
+        go(&mut w, &t, Vec3::X, false);
+    }
+    assert!((w.feet().y - 8.0).abs() < 0.05 && w.feet().x > 3.2, "{w:?}");
+    let mut held = 0;
+    for _ in 0..600 {
+        go(&mut w, &t, -Vec3::X, false);
+        held += u32::from(w.climbing().is_some());
+        assert!(w.velocity().y > -7.0, "{w:?}");
+    }
+    assert!(
+        held > 60 && w.feet().y < 0.02 && w.feet().x < 2.9,
+        "{held} {w:?}"
+    );
+}
+
+#[test]
+fn through_a_hatch_with_a_frame_and_a_beam_across_it() {
+    // A deck at 8 m with a hatch of 1.1 m, a frame 0.12 m high round it and a beam below its middle.
+    let deck = |a: [f32; 3], b: [f32; 3]| block(Vec3::from(a), Vec3::from(b));
+    let more = [
+        deck([-4.0, 7.9, -5.0], [1.8, 8.0, 5.0]),
+        deck([1.8, 7.9, -5.0], [3.0, 8.0, -0.55]),
+        deck([1.8, 7.9, 0.55], [3.0, 8.0, 5.0]),
+        deck([1.7, 8.0, -0.6], [1.8, 8.12, 0.6]),
+        deck([-4.0, 7.6, 0.0], [3.0, 7.9, 0.2]),
+    ];
+    let t = tower(LADDER, more.concat());
+    let mut w = on(Vec3::ZERO);
+    for _ in 0..480 {
+        go(&mut w, &t, Vec3::X, false);
+    }
+    assert!((w.feet().y - 8.0).abs() < 0.05, "{w:?}");
+    for _ in 0..600 {
+        go(&mut w, &t, -Vec3::X, false);
+        assert!(w.velocity().y > -7.0, "{w:?}");
+    }
+    assert!(w.feet().y < 0.02, "{w:?}");
 }

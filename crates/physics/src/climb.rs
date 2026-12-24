@@ -5,7 +5,7 @@
 //! nobody is pulled through anything, nor up to where they can't stand.
 
 use crate::body::Body;
-use crate::ladder::{Comes, Goes, Held};
+use crate::ladder::{Comes, Goes, Held, SLIM};
 use crate::pool::{Here, Near};
 use glam::Vec3;
 
@@ -31,8 +31,11 @@ const IN: [f32; 2] = [0.32, 0.17];
 /// The wall is this near when they push against it, and when they come up a ladder.
 const TOUCHES: f32 = 0.1;
 const HANGS: f32 = 0.8;
-/// From a ladder the floor is felt for at so many places, each a `TRY` further on.
+/// From a ladder the floor is felt for at so many places, each a `TRY` further on, from so many metres
+/// over its head. They stand further in there, clear of the rails.
 const LIPS: usize = 11;
+const OVER_HEAD: [f32; 2] = [0.1, 0.4];
+const IN_FROM_LADDER: [f32; 3] = [0.36, 0.5, 0.7];
 /// Seconds after a jump off a ladder in which nobody takes hold again.
 const FREE: f32 = 0.35;
 /// Kept free of the edge on the way round it.
@@ -73,7 +76,7 @@ pub struct Climbing {
 
 /// Of those that lead round the edge, and of the whole way.
 const ROUND: usize = 5;
-const POINTS: usize = ROUND + 3;
+const POINTS: usize = ROUND + 4;
 
 /// A way up.
 #[derive(Clone, Copy, Debug)]
@@ -84,6 +87,9 @@ struct Pull {
     lip: f32,
     deep: f32,
     rise: f32,
+    /// The highest that they get over, from there. And whether they squeeze through.
+    crest: f32,
+    slim: bool,
     /// How far they keep from the edge on the way round it.
     round: f32,
     long: f32,
@@ -130,10 +136,17 @@ impl Pull {
         points[1] = place(self.lip - self.round, SPARE);
         for (i, p) in points[2..2 + ROUND].iter_mut().enumerate() {
             let turn = i as f32 / (ROUND - 1) as f32 * std::f32::consts::FRAC_PI_2;
-            let y = self.rise + SPARE - self.round * (1.0 - turn.sin());
+            let y = self.crest + SPARE - self.round * (1.0 - turn.sin());
             *p = place(self.lip - self.round * turn.cos(), y.max(SPARE));
         }
-        points[POINTS - 1] = place(self.lip + self.deep, self.rise);
+        let end = self.lip + self.deep;
+        // Over what stands up there first, and then down.
+        points[POINTS - 2] = if self.crest > self.rise {
+            place(end, self.crest + SPARE)
+        } else {
+            points[POINTS - 3]
+        };
+        points[POINTS - 1] = place(end, self.rise);
         points
     }
     fn at(&self, part: f32) -> Vec3 {
@@ -199,7 +212,8 @@ impl Climb {
                 // Hands on the edge: from there it is a pull like any other.
                 let (into, high) = (held.towards(), [LOW_IN_AIR, HIGH]);
                 let head = held.high() * (1.0 - held.part(to));
-                self.pull = find(touch, near, body, to, into, high, Some(head));
+                let ladder = Some((head, !held.is_wall()));
+                self.pull = find(touch, near, body, to, into, high, ladder);
                 to
             }
             Goes::Off => {
@@ -262,7 +276,8 @@ impl Climb {
         let to = pull.at(ease(part.min(1.0)));
         let lets_go = way.dot(pull.into) < -0.5;
         let up = Vec3::Y * body_middle(body);
-        if lets_go || touch.sweep(near, body, feet + up, to - feet).is_some() {
+        let own = if pull.slim { &SLIM } else { body };
+        if lets_go || touch.sweep(near, own, feet + up, to - feet).is_some() {
             *self = Self::default();
             return Some(Leads::Off);
         }
@@ -342,12 +357,18 @@ impl Climb {
     }
 }
 
+/// Whether somebody can stand there without a push from anything.
+pub(crate) fn has_room(touch: Here, near: &[Near], body: &Body, feet: Vec3) -> bool {
+    let middle = feet + Vec3::Y * body_middle(body);
+    touch.out_of(near, body, middle).length() < 0.01
+}
+
 fn body_middle(body: &Body) -> f32 {
     body.half.y + body.radius
 }
 
-/// The way up an edge that lies straight ahead, if there is one and room for all of it. `ladder` is
-/// the way into the wall for somebody who hangs before it.
+/// The way up an edge that lies straight ahead, if there is one and room for all of it. `ladder` is for
+/// somebody who hangs on one: metres up to its head, and whether they squeeze between its rails.
 fn find(
     touch: Here,
     near: &[Near],
@@ -355,7 +376,7 @@ fn find(
     feet: Vec3,
     ahead: Vec3,
     [low, high]: [f32; 2],
-    ladder: Option<f32>,
+    ladder: Option<(f32, bool)>,
 ) -> Option<Pull> {
     let r = body.radius;
     let up = Vec3::Y * body_middle(body);
@@ -377,7 +398,9 @@ fn find(
     let feel = |from: Vec3, way: Vec3| touch.sweep(near, &FINGER, from, way);
     // A sheet that is solid from one side only could lie right across the body: felt from its feet
     // to its head and back.
-    let core = Body::ball(r * 0.9);
+    let slim = ladder.is_some_and(|l| l.1);
+    let own = if slim { &SLIM } else { body };
+    let core = Body::ball(own.radius * 0.9);
     let whole = |at: Vec3| {
         let (low, high) = (at + Vec3::Y * r, at + Vec3::Y * (2.0 * up.y - r));
         touch.sweep(near, &core, low, high - low).is_none()
@@ -386,8 +409,8 @@ fn find(
     // Both ways, or a surface that is only solid from the other side would let it through.
     let fits = |a: Vec3, b: Vec3| {
         a.distance_squared(b) < 1e-10
-            || touch.sweep(near, body, a + up, b - a).is_none()
-                && touch.sweep(near, body, b + up, a - b).is_none()
+            || touch.sweep(near, own, a + up, b - a).is_none()
+                && touch.sweep(near, own, b + up, a - b).is_none()
                 && whole(b)
     };
     let reach = r + IN[1] + if ladder.is_some() { HANGS } else { 0.3 };
@@ -414,6 +437,7 @@ fn find(
             into,
             [from.y, lip],
             [low, high],
+            ladder.map(|l| l.1),
             &fits,
         );
         if found.is_some() {
@@ -421,11 +445,21 @@ fn find(
         }
     }
     // Behind the rungs there may be nothing until the floor begins that they lead to.
-    let above = feet.y + ladder? + TRY;
-    (0..LIPS).find_map(|i| {
-        let lip = r + TRY * i as f32;
-        let high = [0.0, high];
-        over(touch, near, body, feet, into, [above, lip], high, &fits)
+    let (head, _) = ladder?;
+    (0..LIPS * OVER_HEAD.len()).find_map(|i| {
+        let above = feet.y + head + OVER_HEAD[i % OVER_HEAD.len()];
+        let edge = [above, r + TRY * (i / OVER_HEAD.len()) as f32];
+        over(
+            touch,
+            near,
+            body,
+            feet,
+            into,
+            edge,
+            [0.0, high],
+            Some(slim),
+            &fits,
+        )
     })
 }
 
@@ -439,6 +473,7 @@ fn over(
     into: Vec3,
     [above, lip]: [f32; 2],
     [low, high]: [f32; 2],
+    ladder: Option<bool>,
     fits: &dyn Fn(Vec3, Vec3) -> bool,
 ) -> Option<Pull> {
     let r = body.radius;
@@ -448,7 +483,12 @@ fn over(
         let hit = touch.sweep(near, &FINGER, at.with_y(from), Vec3::Y * -down)?;
         Some((from - down * hit.part - FINGER.radius, hit.normal.y))
     };
-    'depth: for deep in IN {
+    let ins: &[f32] = if ladder.is_some() {
+        &IN_FROM_LADDER
+    } else {
+        &IN
+    };
+    'depth: for &deep in ins {
         let stands = feet + into * (lip + deep);
         let Some((y, flat)) = top(stands, above, 2.0 * TRY + UNEVEN) else {
             continue;
@@ -466,11 +506,22 @@ fn over(
         if flat < crate::walker::STANDS || !(low..=high).contains(&tall) {
             continue;
         }
+        // Between the edge and there something may stand up, a beam or the frame of a hatch.
+        let mut crest = most;
+        if ladder.is_some() {
+            for i in 0..=(deep / 0.1) as usize {
+                let at = feet + into * (lip + 0.1 * i as f32);
+                let high = top(at, most + 0.6, 0.6).map_or(most, |t| t.0);
+                crest = crest.max(high);
+            }
+        }
         let mut pull = Pull {
             feet,
             lip,
             deep,
             rise: most + 0.012 - feet.y,
+            crest: crest + 0.012 - feet.y,
+            slim: ladder == Some(true),
             round: r + SPARE,
             long: 0.0,
             into,
@@ -493,6 +544,7 @@ fn over(
         if points.windows(2).all(|p| fits(p[0], p[1]))
             && fits(last, last + Vec3::Y * 0.08)
             && free()
+            && (ladder.is_none() || has_room(touch, near, body, last))
         {
             pull.long = points.windows(2).map(|p| p[0].distance(p[1])).sum();
             return Some(pull);
