@@ -27,6 +27,31 @@ line and again at your turn. Never take a fixed port: another agent's server may
 by hand isn't checked, so give flight the build's folder instead: `flight help`. With `?zone=village` it opens
 that zone alone, and the `--data` folder needs no world.
 
+## Old against new: only in turns
+
+How long something takes depends on what else the Mac does. So no script here says a time
+that one visit alone has measured: it says right or wrong, and "in turns" where the time would
+stand. Times come from old and new taking turns in one run (old, new, new, old, ...):
+
+```sh
+node pair.ts prove                                                  # one minute, no card
+node ../pages/waterfall.ts <old page> <its data> <new page> <its data>       # the start
+node pair.ts bench <old page> <its data> <new page> <its data>      # web/benchmark.js
+node pair.ts script --old "<command>" --new "<command>"             # any script with hand()
+```
+
+- Four pairs, never fewer than three, each visit at an address where nobody has been.
+- Load, line, window and browser of each visit are written down. A pair whose loads differ by
+  more than 20 % is flown again, unless both are below half the cores.
+- A difference counts only if all new visits lie on one side of all old ones, and the medians are
+  further apart than either side is wide. With four pairs chance gets there in 1 of 100 numbers,
+  with three in 1 of 22 (simulated). Otherwise it says "no difference", and how small a
+  difference could have been missed.
+- If a side is missing or too few pairs fit: `NO NUMBER`, why, and exit code 3.
+
+A script of your own calls `hand({ address, browser, size, mbit, delay, wrong, numbers })` from
+`src/pair.ts` at the end of its visit, and prints its lines through `timeless()`.
+
 ## Several pages in one quiet moment
 
 ```sh

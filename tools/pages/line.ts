@@ -113,7 +113,7 @@ export async function serve(dist: string, data: string, work: string, card = tru
     met.add(ask.stream.session!);
     const row: Asked = { name: name || 'index.html', at, from: null, to: null, sent: 0, start: 0, end: 0, size: f?.size ?? 0, status: 404, cut: false };
     asked.push(row);
-    const [, whose, how, much] = /^(.*?)(?:([:@])(\d+))?$/.exec(lost)!, hangs = whose === name && !!lost && ask.method === 'GET', stops = hangs && how !== '@' ? Number(much ?? 0) : Infinity;
+    const [, whose, how, much] = /^(.*?)(?:([:@])(\d+))?$/.exec(lost)!, hangs = whose === row.name && !!lost && ask.method === 'GET', stops = hangs && how !== '@' ? Number(much ?? 0) : Infinity;
     if (hangs) lost = '';
     if (!stops) return;
     setTimeout(() => {
