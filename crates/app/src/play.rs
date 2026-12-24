@@ -114,7 +114,7 @@ pub struct Heard {
     pub machine: String,
     /// The last things it said.
     pub log: VecDeque<String>,
-    done: Vec<u32>,
+    pub done: Vec<u32>,
     /// For [`crate::saved::Saved::heed`].
     pub known: Option<String>,
     pub pools: Option<String>,
