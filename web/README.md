@@ -419,13 +419,14 @@ colour. Drag it, zoom with the wheel or two fingers, click a place and press "Go
 over what stands there, on foot on the ground. The small map turns with the camera, so left on it is left on
 the screen. `map.js` comes last, and until it is there M does nothing. Its pictures: `tools/map/README.md`.
 
-**H** calls the zone's own mount, and sends it away again: in Signal Dunes its camel, in Mossgate its boar, and
-Nalati's horse wherever a zone has none (`crates/client/src/steeds.rs`). All have four paces. With a key held the
-horse canters (8.6 m/s), with Shift he gallops (14.8); the camel does 7.5 and 11.5, the boar 12.5 and 16.5. On a
-phone the thumb chooses, at the edge of its stick the gallop. They jump about a metre high, once, the boar more
-than two, go into water up to the belly and no further, and stop at walls. The files, `data/horse.wshero` (0.8 MB),
-`data/camel.wshero` (1.3 MB) and `data/boar.wshero` (0.5 MB), are fetched at the first H that needs them. Without
-one the page says so, and one stays on foot. Any hero sits on them: `crates/hero/src/sit.rs`.
+**H** calls the zone's own mount, and sends it away again: in Signal Dunes its camel, in Mossgate its boar, in Pine
+Hollow its elk, and Nalati's horse wherever a zone has none (`crates/client/src/steeds.rs`). All have four paces. With
+a key held the horse canters (8.6 m/s), with Shift he gallops (14.8); the camel does 7.5 and 11.5, the boar 12.5 and
+16.5, the elk 7.3 and 9.5. On a phone the thumb chooses, at the edge of its stick the gallop. They jump about a metre
+high, once, the elk two and the boar more, go into water up to the belly and no further, and stop at walls. The files,
+`data/horse.wshero` (0.8 MB), `data/camel.wshero` (1.3 MB), `data/boar.wshero` (0.5 MB) and `data/elk.wshero` (0.5
+MB), are fetched at the first H that needs them. Without one the page says so, and one stays on foot. Any hero sits on
+them: `crates/hero/src/sit.rs`.
 
 In Driftwood, H within 40 m of deep water, or in it, brings the Sandpiper (`data/boat.wshero`, 0.6 MB) and seats one at
 her helm; further inland it brings the horse. She only goes on the still water of `driftwood.water`, and is drawn on the

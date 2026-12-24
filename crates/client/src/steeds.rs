@@ -1,7 +1,7 @@
 //! What H calls: each zone's own mount, and the horse where a zone has none, or where its own can't be. A new one is
 //! one line in `STEEDS`, its numbers in `crates/physics/src/horse.rs` or `boat.rs`, and its file in the data folder.
 
-use touch::{BOAR, BOAT, CAMEL, HORSE, Mount};
+use touch::{BOAR, BOAT, CAMEL, ELK, HORSE, Mount};
 
 use crate::who::Who;
 
@@ -22,7 +22,7 @@ pub struct Steed {
     pub leans: [f32; 2],
 }
 
-static STEEDS: [Steed; 4] = [
+static STEEDS: [Steed; 5] = [
     Steed {
         zone: "nalati",
         mount: &HORSE,
@@ -58,6 +58,16 @@ static STEEDS: [Steed; 4] = [
         url: "./data/boar.wshero",
         higher: 0.65,
         farther: [0.4, 0.4],
+        leans: [0.16, 0.0],
+    },
+    Steed {
+        zone: "pine-hollow",
+        mount: &ELK,
+        told: 5,
+        url: "./data/elk.wshero",
+        higher: 0.9,
+        // His antlers are over 3 m high.
+        farther: [0.6, 0.4],
         leans: [0.16, 0.0],
     },
 ];
@@ -98,6 +108,7 @@ mod tests {
         let of = |who| *Steed::of(who, |_| true).mount;
         assert_eq!(of(Who::of_zone("signal-dunes.travel")), CAMEL);
         assert_eq!(of(Who::of_zone("mossgate")), BOAR);
+        assert_eq!(of(Who::of_zone("pine-hollow")), ELK);
         assert_eq!(of(Who::of_zone("nalati")), HORSE);
         assert_eq!(of(Who::of_zone("brasscap")), HORSE);
         assert_eq!(of(None), HORSE);

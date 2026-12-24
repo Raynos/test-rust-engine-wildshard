@@ -78,3 +78,27 @@ pub static BOAR: Mount = Mount {
     hull: None,
     sails: None,
 };
+
+/// The canopy elk of Pine Hollow: no faster than a horse's canter, but he turns on the spot and clears a high gate.
+pub static ELK: Mount = Mount {
+    fastest: 9.5,
+    off_road: 9.5,
+    speeds_up: 5.8,
+    coasts: [5.0, 0.35],
+    brakes: 12.0,
+    eases_off: 9.5,
+    stops: 20.0,
+    turns: [3.8, 1.4],
+    grips: 7.0,
+    hovers: 0.45,
+    // Up to 2 m, as an elk does. In his game he never leaves the ground.
+    jump: 9.4,
+    jumps: 1,
+    nose: 1.5,
+    // Walk, trot, canter and gallop, as in `elk.wshero`.
+    paces: Some([2.1, 5.1, 7.3, 9.5]),
+    has_body: true,
+    water: OnWater::Wades(0.85),
+    hull: None,
+    sails: None,
+};

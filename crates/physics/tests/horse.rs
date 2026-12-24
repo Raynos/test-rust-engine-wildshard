@@ -1,10 +1,10 @@
-//! Somebody on a horse, a camel or a boar, in small made-up zones.
+//! Somebody on a horse, a camel, a boar or an elk, in small made-up zones.
 
 mod made;
 
 use glam::Vec3;
 use made::{HERE, block, floor, land};
-use physics::{BOAR, CAMEL, HORSE, Mount, Rider, Touch, Wish};
+use physics::{BOAR, CAMEL, ELK, HORSE, Mount, Rider, Touch, Wish};
 use std::f32::consts::FRAC_PI_2;
 use std::ops::Range;
 
@@ -144,10 +144,11 @@ fn wades_to_the_belly_and_turns_back() {
 }
 
 #[test]
-fn a_camel_and_a_boar_have_their_own_four_paces_and_jumps() {
+fn a_camel_a_boar_and_an_elk_have_their_own_four_paces_and_jumps() {
     paces_and_jumps(&CAMEL, 0.9..1.4, 0.05);
     // From twice the height he comes down faster, and the spring gives a little more.
     paces_and_jumps(&BOAR, 2.1..2.7, 0.08);
+    paces_and_jumps(&ELK, 1.8..2.3, 0.08);
 }
 fn paces_and_jumps(mount: &'static Mount, height: Range<f32>, gives: f32) {
     let t = land(&floor(0.0), false);
