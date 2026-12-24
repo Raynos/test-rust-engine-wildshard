@@ -49,16 +49,20 @@ const POOLS_GOAL: f32 = 0.92;
 /// Every other sweep counts for where the camera will be in so many seconds.
 const AHEAD_S: f32 = 3.0;
 /// The ladder, in halvings: the land goes to 0.85 of its distances, then copies do, then the
-/// land goes to 0.6, and then copies do.
+/// land goes to 0.6, and then copies do. For the brain's own pools copies then go down to 0.3 before the
+/// land gives any more: where models fill a zone, land that gives way frees next to nothing, and a phone's
+/// pages once took it down to 0.07 without room for more.
 const FIRST_STEP: f32 = 0.234_465;
 const SECOND_STEP: f32 = 0.502_5;
+const THIRD_STEP: f32 = 1.0;
 const BOTH_STEPS: f32 = FIRST_STEP + SECOND_STEP;
-/// Its end. Further down the card's lists no longer matter: they drop the farthest things. Only
-/// for the brain's own pools does the land go on.
+/// The card's lists stop here, for they drop the farthest things. Only the brain's own pools go on.
 const FLOOR: f32 = 2.0 * BOTH_STEPS;
+/// From here on the land goes alone.
+const LAND_ALONE: f32 = FLOOR + THIRD_STEP;
 /// The first level at which copies have given anything, and the first at which they gave all.
 const FIRST_GIVE: usize = (FIRST_STEP * PER_HALVING) as usize + 1;
-const LAST_GIVE: usize = (FLOOR * PER_HALVING) as usize + 1;
+const LAST_GIVE: usize = (LAND_ALONE * PER_HALVING) as usize + 1;
 /// Seconds in which the graphics card's count is believed, when it is higher and when lower.
 const UP_S: f32 = 0.5;
 const DOWN_S: f32 = 1.5;
@@ -434,8 +438,8 @@ impl Sizes {
 /// How many halvings of their distances the land and copies of models have given, so far down
 /// the ladder.
 fn given_at(down: f32) -> [f32; 2] {
-    let land = down.min(FIRST_STEP) + (down - 2.0 * FIRST_STEP).clamp(0.0, SECOND_STEP) + (down - FLOOR).max(0.0);
-    let models = (down - FIRST_STEP).clamp(0.0, FIRST_STEP) + (down - FIRST_STEP - BOTH_STEPS).clamp(0.0, SECOND_STEP);
+    let land = down.min(FIRST_STEP) + (down - 2.0 * FIRST_STEP).clamp(0.0, SECOND_STEP) + (down - LAND_ALONE).max(0.0);
+    let models = (down - FIRST_STEP).clamp(0.0, FIRST_STEP) + (down - FIRST_STEP - BOTH_STEPS).clamp(0.0, SECOND_STEP + THIRD_STEP);
     [land, models]
 }
 
@@ -446,14 +450,14 @@ pub(crate) fn detail_at(down: f32) -> [f32; 2] {
 
 /// How far down until the land has given more than so many halvings.
 fn land_gives(halvings: f32) -> f32 {
-    halvings + if halvings < FIRST_STEP { 0.0 } else if halvings < BOTH_STEPS { FIRST_STEP } else { BOTH_STEPS }
+    halvings + if halvings < FIRST_STEP { 0.0 } else if halvings < BOTH_STEPS { FIRST_STEP } else { BOTH_STEPS + THIRD_STEP }
 }
 
-/// The same for models, which never give more than both steps.
+/// The same for models, which never give more than all three steps.
 fn models_give(halvings: f32) -> f32 {
     if halvings < FIRST_STEP {
         halvings + FIRST_STEP
-    } else if halvings < BOTH_STEPS {
+    } else if halvings < BOTH_STEPS + THIRD_STEP {
         halvings + BOTH_STEPS
     } else {
         COARSEST
@@ -1449,7 +1453,8 @@ mod tests {
         near(2.0 * FIRST_STEP, 0.85, 0.85);
         near(FIRST_STEP + BOTH_STEPS, 0.6, 0.85);
         near(FLOOR, 0.6, 0.6);
-        near(FLOOR + 1.0, 0.3, 0.6);
+        near(LAND_ALONE, 0.6, 0.3);
+        near(LAND_ALONE + 1.0, 0.3, 0.3);
         // Only one of them moves at a time, and by as much as the ladder does.
         for k in 0..600 {
             let [a, b] = [k, k + 1].map(|k| given_at(k as f32 / 100.0));
@@ -1465,7 +1470,7 @@ mod tests {
             let [land, models] = given_at(down);
             for own in (0..400).map(|k| k as f32 / 100.0 + 0.0031) {
                 assert_eq!(land > own, down > land_gives(own), "land, {own} at {down}");
-                if own < BOTH_STEPS {
+                if own < BOTH_STEPS + THIRD_STEP {
                     assert_eq!(models > own, down > models_give(own), "models, {own} at {down}");
                 }
             }
