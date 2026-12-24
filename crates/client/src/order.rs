@@ -362,7 +362,7 @@ impl Line {
         f.wanted[piece] = f.wanted[piece].min(rank);
     }
 
-    /// Fetches at most so many bytes that nobody wants between two pieces.
+    /// Fetches at most so many bytes that nobody wants between two pieces, except of what is missing in the picture.
     pub fn set_gap(&mut self, bytes: u64) {
         self.gaps = [bytes; 3];
     }
@@ -2015,7 +2015,8 @@ mod tests {
             gap.into_iter().for_each(|gap| l.set_gap(gap));
             l.add(0, pieces.to_vec(), &[], vec![[0.0; 3]]);
             for i in [0, 2, 4] {
-                l.want(0, i, 2.0 * HURRIES);
+                // `set_gap` is for tests, and not for what is missing in the picture.
+                l.want(0, i, if gap.is_some() { 5.0 } else { 2.0 * HURRIES });
             }
             let all = std::iter::from_fn(|| l.next(0.0)).map(|f| f.pieces);
             all.collect::<Vec<_>>()
@@ -2087,7 +2088,8 @@ mod tests {
         let asked = |between: usize, rank: f32, room: u64| {
             let mut l = scattered(5_000.0, |_| false);
             l.set_room(room);
-            [0, between + 1].map(|i| l.want(0, i, rank));
+            l.want(0, 0, rank);
+            l.want(0, between + 1, rank);
             l.next(0.0).unwrap().pieces.len()
         };
         let disk = 1 << 30;
