@@ -419,10 +419,12 @@ impl Kept {
         self.places.borrow().contains_key(&(piece as u32)) || memory()
     }
 
-    /// The keeper says where a piece lies. None: nowhere any more.
+    /// The keeper says where a piece lies. None: nowhere any more. It tells everybody when something moves, also
+    /// who can't read there: they have what they need in memory, and a place would only make them call a good
+    /// piece damaged.
     pub fn place(&self, piece: u32, at: Option<u64>) {
         let mut places = self.places.borrow_mut();
-        match at {
+        match at.filter(|_| self.reader.has_disk()) {
             Some(at) => places.insert(piece, at),
             None => places.remove(&piece),
         };
@@ -459,5 +461,26 @@ impl Body for Rc<Kept> {
         let place = self.places.borrow().get(&(piece as u32)).copied();
         let place = place.ok_or("a piece of the file isn't here")?;
         self.reader.read(place + inside, out)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Without a disk the keeper's store is in the memory of another worker. When it tidies up there, whoever
+    /// believed the new places called all that had moved damaged, and it came over the line again and again.
+    #[test]
+    fn who_cannot_read_the_disk_believes_no_place() {
+        let kept = Kept::new(0, Rc::default(), Pieces::default(), 100);
+        kept.place(3, Some(27_578_015));
+        assert!(!kept.has(3), "it can't be read there");
+        assert_eq!(kept.forget(3), None);
+        kept.reader.remember((0, 3), vec![1; 8]);
+        kept.place(3, Some(27_578_015));
+        assert!(
+            kept.has(3) && kept.forget(3).is_none(),
+            "what is in memory is good"
+        );
     }
 }
