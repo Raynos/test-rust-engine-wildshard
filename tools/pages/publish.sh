@@ -56,6 +56,8 @@ if [ -n "$wrong" ]; then
   echo "Commit them, or build the page again from what is committed."
   exit 1
 fi
+# The page works without its map, so nobody would notice that a part of it is missing.
+node "$work/commit/tools/map/check.ts" "$work/page" || exit 1
 # The page's commit is this one; the engine's comes from its build, with the file's hash if main doesn't have it.
 commit=$(git rev-parse --short HEAD)
 engine=$(sed -n 's/.*<meta name="engine" content="\([^"]*\)">.*/\1/p' "$work/page/index.html")
