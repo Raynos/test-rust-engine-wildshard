@@ -55,7 +55,7 @@ const COL = { shore: srgb(0x9ff5e3), shallow: srgb(0x35d9c9), mid: srgb(0x1396c9
 
 export const sea = raw({
   name: 'sea', extra: ['aSea'], textures: ['noise', 'shore', 'foam'], maxOffset: 2,
-  code: MOVE + CHOP + BOWL + piece('undo') + piece('haze') + /* wgsl */ `
+  code: MOVE + CHOP + BOWL + /* wgsl */ `
 fn move_sea(v: VertexIn, m: MaterialRow, z: ZoneRow) -> vec3f { return vec3f(0.0, @swell(v.pos.xz, v.extra, v.time), 0.0); }
 /** A sheet of wash: x metres out from its front, w how deep its lace runs, line how thick its edge is. */
 fn @sheet(x: f32, w: f32, line: f32, px: f32, lace: f32) -> f32 {
@@ -220,7 +220,7 @@ fn surface_sea(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let shut = smoothstep(220.0, 370.0, p.dist) * step(-.08, run);
   c = mix(c, mix(mix(${BED[0]}, ${BED[1]}, smoothstep(.6, 5.0, depth)), c, clamp(a, 0.0, 1.0)), shut);
   a = mix(a, 1.0, shut);
-  return Surface(@undo(@haze(c, p.air, p), c, p, z), a, nn, 1.0, vec3f(0.0), 0.0, 1.0);
+  return Surface(c, a, nn, 1.0, vec3f(0.0), 0.0, 1.0);
 }`,
 });
 
@@ -309,7 +309,7 @@ fn surface_throat(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let place = $place;
   let outer = step(.5, place);
   var o = vec3f(0.0);
-  if (place < .5) { o = @undo(@haze(c, p.air, p), c, p, z); } else if (place < 1.5) { o = @veil_sea(c, vec3f(0.0), p, z); } else { o = @veil_deep(c, vec3f(0.0), p, z); }
+  if (place < .5) { o = c; } else if (place < 1.5) { o = @veil_sea(c, vec3f(0.0), p, z); } else { o = @veil_deep(c, vec3f(0.0), p, z); }
   // (the dark floor under it has no other side)
   let here = select(step(0.0, dot(mid, eye.xz - p.pos.xz) * (outer * 2.0 - 1.0)), 1.0, uv.y > .999);
   return Surface(o, here, vec3f(mid / r * (outer * 2.0 - 1.0), 0.0).xzy, 1.0, vec3f(0.0), 0.0, 1.0);
@@ -449,7 +449,7 @@ fn surface_column(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
 /** Emberpeak's molten seam: a channel of fire down the rock, crust riding it, cracks off its banks and a glow on the stone. Extra: how whole it is at its ends. */
 export const seam = raw({
   name: 'seam', extra: ['aEnd'], textures: ['noise'],
-  code: piece('undo') + piece('haze') + piece('veil_air') + /* wgsl */ `
+  code: piece('veil_air') + /* wgsl */ `
 fn @n(m: MaterialRow, p: PixelIn, s: vec2f, o: vec2f) -> vec3f { return ws_tex(m, $noise, p.uv * s + o, p.ddx_uv * s, p.ddy_uv * s).rgb; }
 fn surface_seam(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let whole = p.extra.x;

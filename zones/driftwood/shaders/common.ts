@@ -1,7 +1,8 @@
 // The room's cel light, its haze and its water, as WGSL every shader here shares (the room: render/toon.ts, look.ts, shade.ts).
 // A zone's helpers must carry the shader's own name, so `@` becomes `<name>_`.
-// Every surface hands over finished light. The haze is worked out here as the room does it, and the engine's own is undone,
-// so near things look as they do in the room and far, baked ones still get the engine's nearest likeness.
+// Every surface hands over finished light. Above the sea it has no haze: the engine lays the zone's own (zone.ts) on near and far things
+// alike, so nothing changes where the painted look takes over. Under water and in the Dry Deep the room's own veil still stands
+// in the place of the engine's near by, since the engine has no word for water that changes with depth.
 import { wgsl, type WgslOptions } from '@engine2/sdk';
 
 /** Still water. The room's tide runs from -3.5 to 1; the zone keeps its middle, a little under the road's height. */
@@ -26,7 +27,7 @@ export const DEEP = {
   towards: unit([-.5, 1, -.34]) as [number, number, number], sun: lin(0x9af0ea, .62), ambSky: lin(0x4a66d8, .5), ambGround: lin(0x6a3ab0, .55), fog: lin(0x1f88ae), rim: lin(0x8ff5ee), zenith: lin(0x1a6aa4), mid: lin(0x2590b4),
 } as const;
 export const WATER = { shallow: [.1, .62, .66], deep: [.02, .1, .3], abyss: [.018, .035, .17] } as const;
-/** The engine's haze nearest to the room's, by space. Near the eye the shaders put the room's own in its place. */
+/** The engine's haze nearest to the room's, by space. */
 export const HAZE = { air: { density: .00125, most: .9 }, sea: { density: .024, most: .94, colour: [.05, .34, .47] }, deep: { density: .0056, most: .92 } } as const;
 
 export const n = (v: number): string => { const s = String(+v.toPrecision(6)); return /[.e]/.test(s) ? s : `${s}.0`; };
@@ -56,7 +57,7 @@ fn @haze(col: vec3f, air: f32, p: PixelIn) -> vec3f {
 }`,
   veil_air: `
 fn @veil(col: vec3f, glow: vec3f, p: PixelIn, z: ZoneRow) -> vec3f {
-  return @undo(@haze(col, p.air, p) + glow * exp(-p.air * .00068), col + glow, p, z);
+  return col + glow;
 }`,
   veil_sea: `
 fn @water(col: vec3f, glow: vec3f, path: f32, mid: f32) -> vec3f {
@@ -184,7 +185,7 @@ export type Piece = 'hash' | 'noise' | 'tile' | 'net' | 'glow';
 /** A shader for one of the three places: `@cel` lights a colour there, `@veil` lays that place's air or water over it, `@end` hands it over. */
 export function shader(options: WgslOptions & { place: Place; uses?: Piece[] }) {
   const { uses = [], place, code, textures = [], ...rest } = options;
-  const pieces: (keyof typeof PIECES)[] = [...new Set<keyof typeof PIECES>([...uses, 'undo', ...(place === 'deep' ? [] : ['haze' as const]), `veil_${place}`, 'end', ...(place === 'sea' ? ['net' as const] : []), 'sum', `cel_${place}`])];
+  const pieces: (keyof typeof PIECES)[] = [...new Set<keyof typeof PIECES>([...uses, ...(place === 'air' ? [] : ['undo' as const]), ...(place === 'sea' ? ['haze' as const] : []), `veil_${place}`, 'end', ...(place === 'sea' ? ['net' as const] : []), 'sum', `cel_${place}`])];
   const all = new Set(textures); if (pieces.includes('noise')) all.add('noise'); if (pieces.includes('net')) all.add('caustic'); if (place === 'deep') all.add('lamps');
   return raw({ ...rest, textures: [...all], code: [...pieces.map((u) => PIECES[u]), code].join('\n') });
 }
