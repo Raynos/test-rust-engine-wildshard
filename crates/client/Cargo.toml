@@ -22,6 +22,12 @@ ruzstd = { version = "0.9", default-features = false, features = ["std"] }
 stream = { workspace = true }
 touch = { package = "physics", path = "../physics" }
 
+stand = { workspace = true, optional = true }
+
+[features]
+# The engine in a program of its own instead of a browser: see crates/stand.
+native = ["dep:stand", "gpu/native"]
+
 [dev-dependencies]
 server = { path = "../server" }
 pollster = "1.0.3"

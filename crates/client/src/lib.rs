@@ -9,6 +9,18 @@
 //!
 //! The modules above those have no browser in them and are tested natively.
 
+// `stand` has one sort of number and of future where the browser has several.
+#![cfg_attr(feature = "native", allow(clippy::useless_conversion))]
+
+#[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+extern crate stand as js_sys;
+#[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+extern crate stand as wasm_bindgen;
+#[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+extern crate stand as wasm_bindgen_futures;
+#[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+extern crate stand as web_sys;
+
 pub mod board;
 pub mod brief;
 pub mod camera;
@@ -53,7 +65,7 @@ pub mod steeds;
 #[cfg(target_arch = "wasm32")]
 pub mod stash;
 pub mod steps;
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", feature = "native"))]
 pub mod store;
 pub mod tally;
 pub mod under;
@@ -64,43 +76,47 @@ pub use touch::mover;
 
 #[cfg(target_arch = "wasm32")]
 mod alloc;
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", feature = "native"))]
 mod carries;
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", feature = "native"))]
 mod company;
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", feature = "native"))]
 mod draw;
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", feature = "native"))]
 mod fetcher;
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", feature = "native"))]
 mod hero;
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", feature = "native"))]
 mod jobs;
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", feature = "native"))]
 mod kept;
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", feature = "native"))]
 mod live;
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", feature = "native"))]
 mod loader;
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", feature = "native"))]
 mod loaders;
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", feature = "native"))]
 mod moved;
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", feature = "native"))]
 mod moves;
+#[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+pub mod native;
 #[cfg(target_arch = "wasm32")]
 mod page;
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", feature = "native"))]
 mod shared;
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", feature = "native"))]
 mod source;
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", feature = "native"))]
 mod stable;
 #[cfg(target_arch = "wasm32")]
 mod start;
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", feature = "native"))]
 mod winds;
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", feature = "native"))]
 mod world;
+#[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+use native::{alloc, spawn_worker};
 #[cfg(target_arch = "wasm32")]
 use start::spawn_worker;
