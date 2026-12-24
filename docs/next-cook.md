@@ -96,6 +96,7 @@ Who: **zones** (sources and picture blocks), **cook** (cook and file form), **gr
 | 20f | The river's ripples at joints | Pine Hollow | zones | f8f4e4b, 334f1c4 |
 | 20d | The mill wheel doesn't turn | Mossgate | zones | none, stays out |
 | 21 | Border without holes, lighter | Brasscap | zones | 809a796 to f7fd40b |
+| 22 | Off the course lift at the top | Cratefall | zones | 791ea465 |
 
 ## Proof, and what it costs
 
@@ -140,6 +141,7 @@ and not measured.
 | 20f | The same; costs less at the pond | numbers yes, pair no | 0 |
 | 20d | Not a fault: it stands in the room too | out | 0 |
 | 21 | Border check; 30 pairs of pictures | **yes** | in the files |
+| 22 | Off the lift at the top; 600 walks; one pair | **yes**, pair due | 0 |
 
 11 blocks everything else: the writer rightly refuses Driftwood's file as it is, and all
 ten zones have to pass that check. 12 is in tonight's files already.
@@ -594,6 +596,27 @@ commits, none of them online yet: 809a7969, 199a15d2 and f7fd40bf.
   from inside, and the border passes its check. 30 pairs of pictures beside the file
   online were taken, 10 of them looked at one by one. They got a yes.
 
+## 22. Cratefall: the course lift at the top
+
+**A change that people can see, and wanted.** The beam with the sign "LIFT" hung 1.5 m over
+the platform at its upper stop, right across it. A walker is 1.8 m tall, so whoever waited
+until the lift stood couldn't get from one half to the other. Found in the play test of
+38, and let in after the freeze by the lead's word.
+
+- **Cure:** posts, guide strips, beam and sign reach 0.5 m higher. 2.0 m are free now.
+- **Proof,** on what the cook makes solid of the old and the new pack, with nothing else
+  cooked: a walker rides up from each of 164 places on the platform, waits a second at the
+  top and walks off. From the east half to the west 1 of 87 got off before, 87 of 87 now.
+  From the west half to the east 0 of 77 before, 77 of 77 now. Straight north or south
+  from the middle line 8 of 164 stop at a post, as somebody should.
+- **600 walks:** 1 ended inside something before, 0 now; no falls and no traps in either.
+- **The rest of the pack** is the same: shapes, places, shaders, lifts and winds.
+- **Pictures:** one pair from the ground and one from the platform at the top belong on the
+  recook's sheet. The routes of the walkers in Cratefall have to be made again.
+- **Every other thing that carries people,** in all ten zones: at a stop no other platform
+  is cut in two. In Brasscap's Powder Hoist the rock comes up through the floor at the
+  bottom, on a third of it, and one walks up over it. Three zones have nothing that carries.
+
 ## The ten packs
 
 Built from main on 24 December, about 10:00, with Chrome's check of the shaders, and held
@@ -604,7 +627,7 @@ pictures, movers. Everything that differs:
 | --- | --- | --- |
 | Village, Driftwood, Glowfen | nothing, byte for byte | |
 | Nalati | the wooden solid faces up | 18b |
-| Cratefall | 81 unused points of the lake are gone | |
+| Cratefall | lift's mast 0.5 m higher; 81 unused lake points gone | 22 |
 | Signal Dunes | two spaces in one shader | |
 | Sky Reach | the wall round the zone; the ponds' floor holds | 3, 4b |
 | Mossgate | water, noise, 11 shaders that read it | 2, 15d, 20 |
