@@ -13,11 +13,12 @@ use cook::wspack::Pack;
 use format::coder::picture::*;
 use format::coder::write::Written;
 use format::coder::{
-    CONTEXTS, FAMILIES, OF_PICTURES, SCALE, Shares, TABLES_FILE, TOKENS, Tables, first,
+    FAMILIES, OF_PICTURES, SCALE, Shares, TABLES_FILE, TOKENS, Tables, first,
 };
 use rayon::prelude::*;
 
 const FROM: usize = first(OF_PICTURES.start);
+const CONTEXTS: usize = first(OF_PICTURES.end);
 type Matrix = [[f64; 4]; 4];
 type Squares1 = Vec<[[f64; AROUND + 1]; AROUND]>;
 

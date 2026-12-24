@@ -7,7 +7,7 @@
 //!
 //! The writer knows exactly what readers will see, so it can choose the step by the error in the end.
 
-use super::{BAD, CONTEXTS, Coder, Decoder, OF_PICTURES, Shares, Tables, first, unpack_shares};
+use super::{BAD, Coder, Decoder, OF_PICTURES, Shares, Tables, first, unpack_shares};
 use super::astc::Maker;
 use crate::read::Result;
 use std::sync::OnceLock;
@@ -531,7 +531,7 @@ impl Opener {
         if *version != [VERSION, 0, 0, 0] {
             return Err(BAD);
         }
-        let shares = unpack_shares(shares, SETS * (CONTEXTS - first(OF_PICTURES.start)))?;
+        let shares = unpack_shares(shares, SETS * (first(OF_PICTURES.end) - first(OF_PICTURES.start)))?;
         Ok(Self {
             learnt: Learnt::parse(learnt),
             shares,

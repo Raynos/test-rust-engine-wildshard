@@ -53,6 +53,9 @@ const SHOULDER: f32 = 0.1;
 const SKIN: f32 = 0.002;
 /// Metres below the lowest solid thing where a fall ends.
 const LOST: f32 = 5.0;
+/// Seconds in one place in the air, touching nothing, after which they go on whichever way leads out, if that is no
+/// further than so many metres. And seconds after which they do anyway.
+const HANGS: [f32; 3] = [0.1, 0.3, 0.5];
 /// Seconds in the air without getting anywhere, after which it may stand: it is wedged.
 const WEDGED: f32 = 0.25;
 /// Out of a pit whose sides are all too steep it scrambles: up what is less steep than this,
@@ -806,9 +809,19 @@ impl Walker {
             ..Default::default()
         };
         let centre = middle(start);
-        let movement = touch.control(near, &body(), centre, way, &kcc, &mut |_| {});
-        self.feet = start + (movement.to - centre);
         let level = way.with_y(0.0);
+        let mut movement = touch.control(near, &body(), centre, way, &kcc, &mut |_| {});
+        // Where the ground goes down, if only by some micrometres on a floor whose normal is a hair short of 1, Rapier
+        // may take the way for slipping, and give none at all. Then it goes level, if nothing else is in the way, and
+        // the snap brings it down.
+        let part = |to: Vec3| (to - centre).dot(level) / level.length_squared();
+        if face.is_some() && way.y < 0.0 && level != Vec3::ZERO && part(movement.to) < 0.01 {
+            let other = touch.control(near, &body(), centre, level, &kcc, &mut |_| {});
+            if part(other.to) > 0.5 {
+                movement = other;
+            }
+        }
+        self.feet = start + (movement.to - centre);
         if face.is_some()
             && movement.touched.is_some()
             && self.feet.y < start.y + way.y.max(0.0) + 0.02
@@ -848,7 +861,14 @@ impl Walker {
         // controller impact. Stop a correction from pushing us through
         // a thin wall if the previous position was already clear.
         let out = touch.out_of(near, &body(), middle(self.feet));
+        // Whoever falls through rock that is open from above meets its underside from behind, where nothing stops
+        // them. Put back again and again they would hang there for ever.
+        let [soon, near_by, late] = HANGS;
+        let falls_through = face.is_none() && velocity.y <= 0.0 && movement.touched.is_none() && {
+            self.wedged > late || self.wedged > soon && out.length() < near_by
+        };
         if out.length_squared() > 0.01 * 0.01
+            && !falls_through
             && touch.out_of(near, &body(), middle(start)) == Vec3::ZERO
         {
             self.feet = start;

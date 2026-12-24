@@ -9,8 +9,9 @@ use std::cell::Cell;
 
 use format::coder::write::Written;
 use format::coder::picture::{self, Opener, Picture, SIDE};
-use format::coder::{Loss, TABLES_FILE, TABLES_HASH, Tables, VERSION, Ways, model, solid};
-use format::group::{Group, Kind, NO_CONE, NO_SOURCE, Cluster, Point, parts};
+use format::coder::linked::Above;
+use format::coder::{LINKED_FILE, LINKED_HASH, LINKED_VERSION, Loss, TABLES_FILE, TABLES_HASH, Tables, VERSION, Ways, model, solid};
+use format::group::{Cluster, Group, Kind, NO_CONE, NO_SOURCE, Point, Slot, parts};
 use format::solid::{LAND, LEAF};
 use groups::{Rng, any};
 
@@ -413,4 +414,146 @@ fn damaged_tiles_are_harmless() {
             assert!(took < 1 << 21, "{took} bytes of memory");
         }
     }
+}
+
+/// The ground's own coarser form: every second point of it both ways, cut along other lines, and what lies elsewhere.
+fn coarser(fine: &Group) -> Group {
+    let mut g = Group::default();
+    let first = fine.clusters[0];
+    for k in 0..3 {
+        let mut c = Cluster { unit: -7, uv_unit: -9, first_point: g.points.len() as u32, first_corner: g.corners.len() as u32, ..first };
+        for z in 0..3 {
+            for x in 0..7 {
+                let x = x * 2 + k * 12;
+                let p = fine.points[(x / 6).min(5) as usize * 42 + (z * 2 * 7 + x - (x / 6).min(5) * 6) as usize];
+                g.points.push(Point { place: p.place.map(|v| v >> 1), uv: p.uv.map(|v| v >> 1), aim: format::group::NO_AIM, ..p });
+            }
+        }
+        for z in 0..2u8 {
+            for x in 0..6u8 {
+                let a = z * 7 + x;
+                g.corners.extend([a, a + 7, a + 8, a, a + 8, a + 1]);
+            }
+        }
+        (c.points, c.triangles) = (21, 24);
+        g.clusters.push(c);
+    }
+    g.check().unwrap();
+    g
+}
+fn linked(g: &Group, base: Option<&Group>, above: Option<&[Above]>) -> Vec<u8> {
+    Written::linked(g, base, above).unwrap().pack_linked(Tables::linked()).unwrap()
+}
+
+#[test]
+fn linked_tables_belong_to_their_version() {
+    assert_eq!(LINKED_FILE[..4], [LINKED_VERSION, 0, 0, 0]);
+    let hash = format::hash16(LINKED_FILE).map(|b| format!("{b:02x}")).concat();
+    assert_eq!((LINKED_VERSION, hash.as_str()), (5, LINKED_HASH), "new tables need new numbers in `packing`");
+}
+
+#[test]
+fn groups_come_back_with_and_without_the_coarser_ones_in_view() {
+    let (mut rng, t) = (Rng(41), Tables::linked());
+    let (mut back, mut near_back, mut sums) = (Group::default(), Group::default(), [0; 2]);
+    for round in 0..300 {
+        let real = round % 3 == 0;
+        let g = if real { ground(&mut rng) } else { small(&mut rng, Kind::Base) };
+        let near = near_of(&mut rng, &g);
+        // Any groups will do as the coarser ones; a true one makes the pack smaller.
+        let up: Vec<Group> = g.slots.iter().map(|_| if real { coarser(&g) } else { small(&mut rng, Kind::Base) }).collect();
+        let above: Vec<Above> = g.slots.iter().zip(&up).map(|(s, group)| Above { number: s.group, group }).collect();
+        for list in [None, Some(&above[..])] {
+            let bytes = linked(&g, None, list);
+            let ways = t.read_linked(&bytes, list, &mut back).unwrap();
+            assert!(back == g && ways == Ways::of_linked(&g).unwrap(), "round {round}: a group differs");
+            sums[list.is_some() as usize] += if real { bytes.len() } else { 0 };
+            t.read_near_linked(&linked(&near, Some(&g), None), &back, &ways, &mut near_back).unwrap();
+            assert!(near_back == near, "round {round}: a near part differs");
+            // One coder's ways are nothing to the other.
+            assert!(Tables::ours().read_near(&pack(&near, Some(&g)), &g, &ways, &mut near_back).is_err());
+        }
+        if !above.is_empty() {
+            let bytes = linked(&g, None, Some(&above));
+            assert!(t.read_linked(&bytes, Some(&[]), &mut back).is_err(), "a coarser group is missing");
+            // With another group in its place it is refused or gives nonsense, but never crashes.
+            let wrong = small(&mut rng, Kind::Base);
+            let wrong: Vec<Above> = above.iter().map(|a| Above { group: &wrong, ..*a }).collect();
+            if t.read_linked(&bytes, Some(&wrong), &mut back).is_ok() {
+                back.check().unwrap();
+            }
+        }
+    }
+    assert!(sums[1] < sums[0], "the coarser form in view saves nothing: {sums:?}");
+}
+
+/// Every cut, every byte changed in three ways, and noise: an error, or a group that is good to draw, and never more
+/// memory than the largest group and what is known of the coarser ones need.
+#[test]
+fn broken_linked_packs_are_harmless() {
+    let (mut rng, t) = (Rng(78), Tables::linked());
+    let limit = 3 * (252 * (64 * size_of::<Point>() + 96 * 3 + size_of::<Cluster>())) + (1 << 18);
+    let (mut tried, mut refused) = (0, 0);
+    for round in 0..6 {
+        let g = if round % 2 == 0 { ground(&mut rng) } else { small(&mut rng, Kind::Base) };
+        let near = near_of(&mut rng, &g);
+        let up = if round % 2 == 0 { coarser(&g) } else { small(&mut rng, Kind::Base) };
+        let above: Vec<Above> = g.slots.iter().map(|s| Above { number: s.group, group: &up }).collect();
+        let ways = Ways::of_linked(&g).unwrap();
+        for kind in 0..3 {
+            let bytes = match kind {
+                0 => linked(&g, None, None),
+                1 => linked(&g, None, Some(&above)),
+                _ => linked(&near, Some(&g), None),
+            };
+            let read = |bytes: &[u8]| {
+                let mut to = Group::default();
+                let good = match kind {
+                    0 => t.read_linked(bytes, None, &mut to).is_ok(),
+                    1 => t.read_linked(bytes, Some(&above), &mut to).is_ok(),
+                    _ => t.read_near_linked(bytes, &g, &ways, &mut to).is_ok(),
+                };
+                if good {
+                    to.check().unwrap();
+                }
+                good
+            };
+            for len in 0..bytes.len() {
+                assert!(!read(&bytes[..len]), "cut to {len} of {}", bytes.len());
+            }
+            assert!(!read(&[&bytes[..], &[0]].concat()), "a byte too many");
+            let mut bad = bytes.clone();
+            for at in 0..bytes.len() {
+                for by in [1 << rng.below(8), 0xff, 1 + rng.below(255) as u8] {
+                    bad[at] = bytes[at] ^ by;
+                    let mut good = false;
+                    let took = most(|| good = read(&bad));
+                    assert!(took < limit, "byte {at} of kind {kind}: {took} bytes of memory");
+                    (tried, refused) = (tried + 1, refused + !good as usize);
+                }
+                bad[at] = bytes[at];
+            }
+            for _ in 0..300 {
+                let noise: Vec<u8> = (0..rng.below(3000)).map(|_| rng.next() as u8).collect();
+                read(&noise);
+            }
+        }
+    }
+    println!("{tried} changed packs, {refused} refused");
+    assert!(tried > 9000 && refused > tried / 2);
+}
+
+#[test]
+fn a_crowd_in_one_place_takes_no_time() {
+    let t = Tables::linked();
+    let cluster = |i: u32| Cluster { first_point: i * 64, first_corner: i * 3, triangles: 1, points: 64, parts: parts::LIT, source: NO_SOURCE, cone: [0, 0, NO_CONE], ..Default::default() };
+    let many = |n: u32| Group { clusters: (0..n).map(cluster).collect(), corners: [0, 1, 2].repeat(n as usize), points: vec![Point::default(); n as usize * 64], ..Default::default() };
+    let (up, mut g) = (many(252), many(252));
+    g.slots = (0..4).map(|bank| Slot { group: 7, bank }).collect();
+    let above = [Above { number: 7, group: &up }];
+    let bytes = linked(&g, None, Some(&above));
+    let (start, mut back) = (std::time::Instant::now(), Group::default());
+    t.read_linked(&bytes, Some(&above), &mut back).unwrap();
+    assert!(back == g);
+    assert!(start.elapsed().as_secs_f32() < 0.5, "{:?}", start.elapsed());
 }
