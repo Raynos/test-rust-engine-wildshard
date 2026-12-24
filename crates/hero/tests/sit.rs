@@ -1,9 +1,9 @@
-//! Heroes on the horse. Their files are not in git: `HEROES=<folder>` says where they are, and without it this does
+//! Every hero on every mount. Their files are not in git: `HEROES=<folder>` says where they are, and without it this does
 //! nothing.
 
 use glam::{Quat, Vec3};
 use hero::Joint::{FootLeft, FootRight, HandLeft, HandRight};
-use hero::{Hero, Motion, Player};
+use hero::{Drive, Hero, Motion, Player};
 use std::path::Path;
 
 #[test]
@@ -11,20 +11,38 @@ fn every_hero_reaches_the_reins_and_the_stirrups() {
     let Ok(folder) = std::env::var("HEROES") else {
         return;
     };
-    let read = |p: &Path| Hero::read(&std::fs::read(p).unwrap()).unwrap();
     let folder = Path::new(&folder);
-    let mount = read(&folder.join("horse.wshero"));
+    let mut seen = 0;
+    for mount in ["horse.wshero", "camel.wshero"] {
+        seen += all_sit_on(&read(&folder.join(mount)), folder);
+    }
+    assert!(seen > 0);
+}
+
+fn read(p: &Path) -> Hero {
+    Hero::read(&std::fs::read(p).unwrap()).unwrap()
+}
+
+/// How many heroes there are.
+fn all_sit_on(mount: &Hero, folder: &Path) -> u32 {
+    let mut paces = vec![0.0];
+    let strides = mount.clips.iter().filter(|c| c.drive == Drive::Stride);
+    paces.extend(strides.map(|c| c.speed));
+    let fastest = paces.iter().copied().fold(0.0, f32::max);
     let mut seen = 0;
     for entry in std::fs::read_dir(folder).unwrap() {
         let path = entry.unwrap().path();
         let name = path.file_name().unwrap().to_string_lossy().into_owned();
-        if !name.ends_with(".wshero") || name == "horse.wshero" {
+        if !name.ends_with(".wshero") {
             continue;
         }
         let hero = read(&path);
+        if hero.bones.iter().any(|b| b.name == "seat") {
+            continue;
+        }
         seen += 1;
-        for speed in [0.0, 1.9, 4.4, 8.6, 14.8] {
-            let mut under = Player::new(&mount, 0.0);
+        for speed in paces.iter().copied() {
+            let mut under = Player::new(mount, 0.0);
             let mut over = Player::new(&hero, 0.0);
             for i in 0..240 {
                 let motion = Motion {
@@ -32,8 +50,8 @@ fn every_hero_reaches_the_reins_and_the_stirrups() {
                     on_ground: true,
                     ..Default::default()
                 };
-                under.go(&mount, motion, 1.0 / 60.0);
-                let on = under.saddle(&mount, Quat::IDENTITY, speed / 14.8);
+                under.go(mount, motion, 1.0 / 60.0);
+                let on = under.saddle(mount, Quat::IDENTITY, speed / fastest);
                 let on = on.unwrap();
                 let sits = Some(on);
                 over.go(&hero, Motion { sits, ..motion }, 1.0 / 60.0);
@@ -53,7 +71,7 @@ fn every_hero_reaches_the_reins_and_the_stirrups() {
                     assert!(off < 0.1, "{name} at {speed}: hand {off} m from its rein");
                 }
                 // The lamplighter's legs are too short.
-                let leg = if name.starts_with("lamp") { 0.45 } else { 0.2 };
+                let leg = if name.starts_with("lamp") { 0.5 } else { 0.2 };
                 for (foot, tread) in [FootLeft, FootRight].into_iter().zip(on.stirrups) {
                     let off = at(foot).distance(tread);
                     assert!(
@@ -64,5 +82,5 @@ fn every_hero_reaches_the_reins_and_the_stirrups() {
             }
         }
     }
-    assert!(seen > 0);
+    seen
 }

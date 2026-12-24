@@ -2,22 +2,30 @@
 //! line for each hero and moment, with the matrices of the mount's bones and then the hero's.
 
 use glam::{Quat, Vec3};
-use hero::{Hero, MOST_BONES, Matrix, Motion, Player};
+use hero::{Drive, Hero, MOST_BONES, Matrix, Motion, Player};
 
 fn main() {
     let mut files = std::env::args().skip(1);
     let read = |name: &str| Hero::read(&std::fs::read(name).expect(name)).expect(name);
     let mount = read(&files.next().expect("the mount's file"));
+    let mut paces: Vec<f32> = (mount.clips.iter())
+        .filter(|c| c.drive == Drive::Stride)
+        .map(|c| c.speed)
+        .collect();
+    paces.sort_by(f32::total_cmp);
+    let [walk, trot, canter, gallop] = paces[..] else {
+        panic!("a mount has four paces")
+    };
     for name in files {
         let hero = read(&name);
         for (case, speed, up, secs) in [
             ("stand", 0.0, 0.0, 2.0),
-            ("walk", 1.9, 0.0, 2.2),
-            ("trot", 4.4, 0.0, 2.1),
-            ("canter", 8.6, 0.0, 2.0),
-            ("gallop", 14.8, 0.0, 2.05),
-            ("gallop2", 14.8, 0.0, 2.25),
-            ("jump", 8.6, 5.0, 2.0),
+            ("walk", walk, 0.0, 2.2),
+            ("trot", trot, 0.0, 2.1),
+            ("canter", canter, 0.0, 2.0),
+            ("gallop", gallop, 0.0, 2.05),
+            ("gallop2", gallop, 0.0, 2.25),
+            ("jump", canter, 5.0, 2.0),
         ] {
             let (mut under, mut over) = (Player::new(&mount, 0.0), Player::new(&hero, 0.0));
             let dt = 1.0 / 120.0;
@@ -30,7 +38,7 @@ fn main() {
                     ..Default::default()
                 };
                 under.go(&mount, motion, dt);
-                let sits = under.saddle(&mount, Quat::IDENTITY, speed / 14.8);
+                let sits = under.saddle(&mount, Quat::IDENTITY, speed / gallop);
                 over.go(&hero, Motion { sits, ..motion }, dt);
             }
             let print = |p: &Player, h: &Hero| {

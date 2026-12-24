@@ -31,7 +31,7 @@ const SPREADS: f32 = 0.5;
 /// Cloth that hangs behind lies so many radians back, over the mount's croup.
 const LIES: f32 = 1.05;
 /// No leg or arm is quite straight.
-const STRAIGHT: f32 = 0.985;
+pub(crate) const STRAIGHT: f32 = 0.985;
 
 /// Where a mount has its rider's places, from its own feet, with +Z ahead.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -74,24 +74,38 @@ fn frame(way: Vec3, side: Vec3) -> Quat {
     Quat::from_mat3(&Mat3::from_cols(way.cross(side), way, side))
 }
 
-/// A body while it is put on a mount.
-struct Sitter<'a> {
+/// A body while its hands and feet are put somewhere: on a mount, or wherever else they hold on.
+pub(crate) struct Sitter<'a> {
     hero: &'a Hero,
     pose: &'a mut Pose,
     places: [Affine3A; MOST_BONES],
     /// Where each bone is in the resting surface, and how it is turned there.
-    rest: [(Quat, Vec3); MOST_BONES],
+    pub(crate) rest: [(Quat, Vec3); MOST_BONES],
 }
 
-impl Sitter<'_> {
-    fn turn(&self, bone: usize) -> Quat {
+impl<'a> Sitter<'a> {
+    pub(crate) fn new(hero: &'a Hero, pose: &'a mut Pose) -> Self {
+        let mut rest = [(Quat::IDENTITY, Vec3::ZERO); MOST_BONES];
+        for (r, b) in rest.iter_mut().zip(&hero.bones) {
+            let (_, turn, at) = b.inverse.inverse().to_scale_rotation_translation();
+            *r = (turn, at);
+        }
+        let places = pose.places(hero);
+        Self {
+            hero,
+            pose,
+            places,
+            rest,
+        }
+    }
+    pub(crate) fn turn(&self, bone: usize) -> Quat {
         self.places[bone].to_scale_rotation_translation().1
     }
-    fn place(&self, bone: usize) -> Vec3 {
+    pub(crate) fn place(&self, bone: usize) -> Vec3 {
         self.places[bone].translation.into()
     }
     /// Puts a bone and all that hangs on it.
-    fn put(&mut self, bone: usize, turn: Quat, at: Option<Vec3>) {
+    pub(crate) fn put(&mut self, bone: usize, turn: Quat, at: Option<Vec3>) {
         let parent = self.hero.bones[bone].parent.map(|p| p as usize);
         let above = parent.map_or(Affine3A::IDENTITY, |p| self.places[p]);
         let up = parent.map_or(Quat::IDENTITY, |p| self.turn(p));
@@ -103,14 +117,14 @@ impl Sitter<'_> {
     }
 
     /// Metres that an arm or a leg reaches.
-    fn long(&self, [a, b, c]: [usize; 3]) -> f32 {
+    pub(crate) fn long(&self, [a, b, c]: [usize; 3]) -> f32 {
         let at = |i: usize| self.rest[i].1;
         (at(a).distance(at(b)) + at(b).distance(at(c))) * STRAIGHT
     }
 
     /// An arm or a leg: `three` are its joints, the end goes to `to`, the middle points to `pole`. `side` is
     /// where the middle points in the resting body.
-    fn reach(&mut self, three: [usize; 3], to: Vec3, pole: Vec3, side: Vec3) {
+    pub(crate) fn reach(&mut self, three: [usize; 3], to: Vec3, pole: Vec3, side: Vec3) {
         let [a, b, c] = three;
         let [ra, rb, rc] = three.map(|i| self.rest[i].1);
         let (upper, lower) = (ra.distance(rb), rb.distance(rc));
@@ -152,18 +166,7 @@ pub fn sit(hero: &Hero, pose: &mut Pose, on: &Saddle) {
     ) else {
         return;
     };
-    let mut rest = [(Quat::IDENTITY, Vec3::ZERO); MOST_BONES];
-    for (r, b) in rest.iter_mut().zip(&hero.bones) {
-        let (_, turn, at) = b.inverse.inverse().to_scale_rotation_translation();
-        *r = (turn, at);
-    }
-    let places = pose.places(hero);
-    let mut s = Sitter {
-        hero,
-        pose,
-        places,
-        rest,
-    };
+    let mut s = Sitter::new(hero, pose);
 
     // The hips on the saddle, and the back over them.
     let (_, seat, at) = on.seat.to_scale_rotation_translation();
