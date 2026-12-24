@@ -86,8 +86,11 @@ cut. It now hangs in ledges and ends unevenly.
 ## 7. Village: crowns dark on their shaded side
 
 Leaves are now wound along their normals, which cured the sunny side. Seen from the
-shaded side, two of three trees get darker between 80 and 160 m. The guess: the
-painted far look has no light shining through the leaves.
+shaded side, two of three trees get darker between 80 and 160 m. The cause isn't
+known. The painted far look does have light shining through the leaves, for the
+average way of looking at each; worked out for a round crown, that costs only 3%,
+and the loss is 25 to 35%. Next to look at: how much sun is stored at the few big
+leaves of the far steps.
 
 | Tree at x, z | 10 m | 40 m | 80 m | 160 m |
 | --- | --- | --- | --- | --- |
