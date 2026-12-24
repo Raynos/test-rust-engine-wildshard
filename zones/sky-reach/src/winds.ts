@@ -17,6 +17,8 @@ export function winds(to: Winds, { flows, zone, world, solids }: ReturnType<type
   const at = (p: Vector3): [number, number, number] => [p.x, p.y - ROAD, p.z];
   for (const r of flows.rivers) if (r.active)
     to.stream(r.id, { along: r.pts.map(at), radius: r.radius, speed: r.speed, lets: r.exitSpeed, fades: r.exitFade, rank: (r.draft ? 1 : 0) - (r.secondaryMouth ? .5 : 0) });
+  // The run up to Galespine goes through the rock of its edge for most of a second.
+  if (flows.rivers.some((r) => r.active && r.id === 'spine_run')) to.dark('spine_run', { at: [188, 151.5, -194.2], top: 172, radius: 5 });
   for (const u of flows.updrafts) if (u.active) {
     const way = zone.ways.ways.find((w) => w.kind === 'updraft' && Math.hypot(w.from.pos.x - u.x, w.from.pos.z - u.z) < 1), on = world.islands.find((i) => i.def.id === way?.to.place);
     // Where the way there ends is in the middle of the air. The landing is on the island: a quarter in from its edge, and out of the column.
