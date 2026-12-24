@@ -158,6 +158,11 @@ pub struct Builder<'a> {
     pub few: bool,
 }
 
+/// An author's colour above this is a light: Driftwood has one at 27. The small form packs the colours of a group
+/// between its darkest and its brightest, in 255 steps of the root, so what is dark beside a light would be stored
+/// too coarsely. Lights get groups of their own, as long as their shader runs.
+pub const BRIGHT: f32 = 4.0;
+
 /// The surfaces of a zone, each followed by its baked twin.
 #[derive(Clone, Debug, Default)]
 pub struct Surfaces {
@@ -174,8 +179,14 @@ pub struct Surfaces {
     /// By `Vert::near`: how much more of each colour a point shows from near than its baked colour says, in 127ths of
     /// the screen's range. A zone's own shader may fade into haze, and then the bake is one colour everywhere.
     pub more: Vec<[i8; 3]>,
+    /// By `Vert::near`: whether its author made it brighter than `BRIGHT`.
+    pub bright: Vec<bool>,
 }
 impl Surfaces {
+    /// Whether something in a cluster is brighter than `BRIGHT`.
+    fn is_bright(&self, c: &Cluster) -> bool {
+        c.verts.iter().any(|v| self.bright.get(v.near as usize).is_some_and(|b| *b))
+    }
     /// `puffs` by material, see `marks::puffs`.
     pub fn new(puffs: Vec<bool>) -> Self {
         Self { puffs, ..Self::default() }
@@ -2089,8 +2100,9 @@ impl Builder<'_> {
         let room = group_room(step.tier);
         let room = if step.tier >= GATHER_STEP { room * 19 / 20 } else { room };
         let mut sets = Vec::new();
-        for crown in [false, true] {
-            let of: Vec<u32> = (0..pending.len() as u32).filter(|&i| pending[i as usize].crown == crown).collect();
+        let kinds: Vec<[bool; 2]> = pending.iter().map(|c| [self.surfaces.is_bright(c), c.crown]).collect();
+        for kind in [[false, false], [false, true], [true, false], [true, true]] {
+            let of: Vec<u32> = (0..pending.len() as u32).filter(|&i| kinds[i as usize] == kind).collect();
             if of.is_empty() {
                 continue;
             }

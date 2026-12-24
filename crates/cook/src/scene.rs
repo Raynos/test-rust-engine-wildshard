@@ -414,6 +414,7 @@ impl<'a> Baker<'a> {
                     });
                     *self.near_index.entry((key, *more)).or_insert_with(|| {
                         self.surfaces.more.push(*more);
+                        self.surfaces.bright.push((0..3).any(|i| c[i] > crate::dag::BRIGHT));
                         self.near.push(NearPoint {
                             color: [key[0], key[1], key[2], key[3]],
                             extra: [key[4], key[5], key[6], key[7]],
