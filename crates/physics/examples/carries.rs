@@ -94,7 +94,12 @@ impl World<'_> {
                     };
                     let feet = Vec3::new(from.x, h.point.y + 0.01, from.z);
                     let own = h.on.is_some_and(|o| o.number() == index);
-                    if own && h.normal.y > 0.95 && self.in_things(feet) < 0.02 {
+                    // Not in a hollow box, whose walls are solid only from outside.
+                    let head = feet + Vec3::Y * (TALL + 0.05);
+                    let inside = (self.touch)
+                        .sweep(&[HERE], &Body::ball(0.1), head, Vec3::Y * -(TALL - 0.2))
+                        .is_some();
+                    if own && !inside && h.normal.y > 0.95 && self.in_things(feet) < 0.02 {
                         let p = pose.turn.inverse() * (feet - pose.pos);
                         let aside = (p - (min + max) * 0.5).with_y(0.0).length();
                         let high = if self.backs { max.y - p.y } else { p.y - min.y };

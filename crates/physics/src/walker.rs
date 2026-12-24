@@ -811,12 +811,14 @@ impl Walker {
         let level = way.with_y(0.0);
         let mut movement = touch.control(near, &body(), centre, way, &kcc, &mut |_| {});
         // On a floor whose normal is a hair short of 1, Rapier takes a way that points down by some
-        // micrometres for slipping, and gives none at all. Then it goes level, and the snap brings it down.
-        if face.is_some()
-            && way.y < 0.0
-            && (movement.to - centre).dot(level) < 0.01 * level.length_squared()
-        {
-            movement = touch.control(near, &body(), centre, level, &kcc, &mut |_| {});
+        // micrometres for slipping, and gives none at all. Then it goes level, if nothing else is in the way, and the
+        // snap brings it down.
+        let part = |to: Vec3| (to - centre).dot(level) / level.length_squared();
+        if face.is_some() && way.y < 0.0 && level != Vec3::ZERO && part(movement.to) < 0.01 {
+            let other = touch.control(near, &body(), centre, level, &kcc, &mut |_| {});
+            if part(other.to) > 0.5 {
+                movement = other;
+            }
         }
         self.feet = start + (movement.to - centre);
         if face.is_some()
@@ -859,11 +861,9 @@ impl Walker {
         // a thin wall if the previous position was already clear.
         let out = touch.out_of(near, &body(), middle(self.feet));
         // Whoever falls through rock that is open from above meets its underside from behind, where nothing stops
-        // them. Out of it is on their way. Put back they would hang there for ever.
-        let falls_through = face.is_none()
-            && velocity.y < 0.0
-            && movement.touched.is_none()
-            && (out.dot(way) > 0.0 || self.wedged > HANGS);
+        // them. Put back again and again they would hang there for ever.
+        let falls_through =
+            face.is_none() && velocity.y < 0.0 && movement.touched.is_none() && self.wedged > HANGS;
         if out.length_squared() > 0.01 * 0.01
             && !falls_through
             && touch.out_of(near, &body(), middle(start)) == Vec3::ZERO
