@@ -14,10 +14,10 @@ use gpu::js::{get, message, now_ms};
 use gpu::pools::Pools;
 use gpu::renderer::{DrawList, Renderer};
 use gpu::rows::{
-    CELL_METRES, CellRow, EntryRow, FIELD_BLOCK_ROWS, FIELD_BLOCK_WORDS, FIELD_BLOCKS_AT,
-    FIELD_MAPS, FIELD_ROWS, FieldJob, InstanceRow, LampRow, Looks, MaterialRow, Mist, ModelRow,
-    NONE, PAGE_BYTES, PageUse, PlacedRow, PlantShapeRow, SHUT_SPACES, SKIES, SkyView,
-    TILE_BYTES, ZoneRow,
+    AWAY, CARRIES, CARRY, CELL_METRES, Carry, CellRow, EntryRow, FIELD_BLOCK_ROWS,
+    FIELD_BLOCK_WORDS, FIELD_BLOCKS_AT, FIELD_MAPS, FIELD_ROWS, FieldJob, InstanceRow, LampRow,
+    Looks, MaterialRow, Mist, ModelRow, NONE, PAGE_BYTES, POSES, PageUse, PlacedRow, PlantShapeRow,
+    SHUT_SPACES, SKIES, SkyView, TILE_BYTES, ZoneRow,
 };
 use gpu::scheduler::{Handle, State};
 use gpu::timers::GpuSample;
@@ -80,9 +80,6 @@ const MOST_MAPS: usize = SEATS[PLANTS] as usize * format::field::MAX_FIELDS;
 const GAP: u32 = 16;
 /// Bytes for zones that get a room, in one picture. The rest waits for the next.
 const ROOM_BYTES: u32 = 1 << 18;
-/// Movers up to so many zones away get a new pose in every frame, others in one of so many.
-const NEAR_CELLS: i32 = 3;
-const FAR_TURNS: usize = 16;
 /// When nothing has been on its way for so many seconds although something is missing, it has no
 /// room. Then what is there is all there will be: one can fly, and the view is complete.
 const NO_MORE: [f32; 2] = [1.0, 3.0];
@@ -177,6 +174,8 @@ struct Kind {
     first_grade: u32,
     /// This frame's pose of each mover. Copies of a zone move together.
     poses: Vec<Pose>,
+    /// Where they are in `World::poses_now`. `NONE` if they aren't.
+    first_pose: u32,
     /// How much of its reach each field of plants has: `plants::spread`.
     spread: Vec<f32>,
 }
@@ -219,7 +218,6 @@ pub struct World {
     rooms: Rooms,
     /// Where the poses of all placed zones' movers are, among the instances.
     poses: Rows,
-    turn_of_far: usize,
     /// Zones without room for their models right now: those show no models. 0 in a good run.
     pub no_room: u32,
     /// Zones that want a room or a larger one, only kept for its space.
@@ -263,6 +261,9 @@ pub struct World {
     mist: f32,
     /// The zones' own mounts that they took, the latest at the end.
     taken: Vec<Taken>,
+    /// For [`Renderer::carry`]: the poses of each kind in sight, and its zones.
+    poses_now: Vec<[f32; 12]>,
+    carries: Vec<Carry>,
     /// What the poses of movers took of the last frame's uploads.
     pose_bytes: u32,
     /// Seconds without anything new, though something is on its way.
@@ -584,7 +585,6 @@ impl World {
             opened: vec![0; layout.places.len()],
             rooms: Rooms::new(0, Rows::default(), Rows::default()),
             poses: Rows::default(),
-            turn_of_far: 0,
             no_room: 0,
             wants: Vec::new(),
             asked: Default::default(),
@@ -607,6 +607,8 @@ impl World {
             shown: p.shown / 100.0,
             mist: p.mist / 100.0,
             taken: Vec::new(),
+            poses_now: Vec::new(),
+            carries: Vec::new(),
             pose_bytes: 0,
             stuck_for: 0.0,
             line_at,
@@ -2039,8 +2041,7 @@ impl World {
         }));
         for t in self.taken.iter().filter(|t| t.away && t.place == place) {
             if let Some(row) = self.moved.get_mut(t.mover) {
-                // Far below the ground nobody sees it, nor its shadow.
-                row.transform[7] -= 5000.0;
+                row.transform[7] -= AWAY;
             }
         }
         self.pose_bytes += size_of_val(&self.moved[..]) as u32;
@@ -2048,7 +2049,7 @@ impl World {
     }
 
     /// Movers, and the lamps they carry.
-    fn move_things(&mut self, r: &Renderer, seconds: f64) {
+    fn move_things(&mut self, r: &mut Renderer, seconds: f64) {
         // Only of zones that show more than their far shape: nobody sees anything move elsewhere.
         self.visited += 2 * self.active.len() as u32;
         for &i in &self.active {
@@ -2073,18 +2074,51 @@ impl World {
                 r.pools.write_lamps(first + i as u32, &k.lamps[i..=i]);
             }
         }
-        self.turn_of_far = (self.turn_of_far + 1) % FAR_TURNS;
         self.pose_bytes = 0;
+        self.poses_now.clear();
+        self.carries.clear();
+        for &i in &self.active {
+            self.kinds[self.layout.places[i as usize].kind as usize].first_pose = NONE;
+        }
         for n in 0..self.active.len() {
             let place = self.active[n] as usize;
             let Some(room) = self.rooms.of(place) else {
                 continue;
             };
-            // High up hundreds of zones show, and nobody sees a cart move from 2 km away.
-            if self.cells_away(place) <= NEAR_CELLS || place % FAR_TURNS == self.turn_of_far {
+            let p = &self.layout.places[place];
+            let k = &mut self.kinds[p.kind as usize];
+            let (many, all) = (k.poses.len() as u32, self.poses_now.len() as u32);
+            if k.first_pose == NONE && all + many <= POSES {
+                k.first_pose = all;
+                let now = k.poses.iter().map(|pose| pose.rows());
+                self.poses_now.extend(now);
+            }
+            let (first, blocks) = (k.first_pose, many.div_ceil(CARRY));
+            if first == NONE || self.carries.len() as u32 + blocks > CARRIES {
+                // No room on the card. No world of ours comes near that.
                 self.pose_movers(r, place, room);
+                continue;
+            }
+            let own = still(p.cell, self.spaces_of(place));
+            self.carries.extend((0..blocks).map(|b| Carry {
+                first: first + b * CARRY,
+                count: (many - b * CARRY).min(CARRY),
+                to: room.poses.first + b * CARRY,
+                space: own.space,
+                cell: own.cell,
+                away: [0; 2],
+            }));
+            // Those that somebody took are away in this zone alone.
+            let from = self.carries.len() - blocks as usize;
+            for t in self.taken.iter().filter(|t| t.away && t.place == place) {
+                let (block, bit) = (t.mover / CARRY as usize, t.mover % CARRY as usize);
+                if let Some(c) = self.carries[from..].get_mut(block) {
+                    c.away[bit / 32] |= 1 << (bit % 32);
+                }
             }
         }
+        self.pose_bytes += size_of_val(&self.poses_now[..]) as u32;
+        r.carry(&self.poses_now, &self.carries);
     }
 }
 
@@ -2152,6 +2186,7 @@ impl Kind {
             spaces: Vec::new(),
             first_grade: 0,
             poses: Vec::new(),
+            first_pose: NONE,
             spread: Vec::new(),
         }
     }

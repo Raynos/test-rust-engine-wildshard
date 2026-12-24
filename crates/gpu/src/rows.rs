@@ -102,6 +102,28 @@ impl InstanceRow {
     }
 }
 
+/// Up to `CARRY` movers of one placed zone, for wgsl/carry.wgsl.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Pod, Zeroable)]
+pub struct Carry {
+    /// Their first pose among those of all kinds, and how many.
+    pub first: u32,
+    pub count: u32,
+    /// Where the zone has its own, among the instances.
+    pub to: u32,
+    /// As in [`InstanceRow`].
+    pub space: u32,
+    pub cell: [i32; 2],
+    /// A bit for each that is away in this zone alone, because somebody took it.
+    pub away: [u32; 2],
+}
+pub const CARRY: u32 = 64;
+/// So far down goes what is away: nobody sees it there, nor its shadow.
+pub const AWAY: f32 = 5000.0;
+/// Room for the poses of the movers of all kinds in sight, and for `Carry`s.
+pub const POSES: u32 = 16_384;
+pub const CARRIES: u32 = 8_192;
+
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Pod, Zeroable)]
 pub struct PlacedRow {
@@ -548,6 +570,8 @@ impl PoolSizes {
             + n(self.placed, size_of::<PlacedRow>())
             + n(self.seen, size_of::<SeenRow>() + 4)
             + n(ORDER_CLEARED, 4)
+            + n(POSES, 48)
+            + n(CARRIES, size_of::<Carry>())
             + n(self.entries + self.spots + self.chores, 16)
             + n(self.parts, size_of::<PartRow>())
             + n(self.lamps, size_of::<LampRow>())
@@ -763,6 +787,12 @@ mod tests {
         ] {
             assert!(code.contains(&line), "{line}");
         }
+    }
+
+    #[test]
+    fn what_is_away_goes_as_far_down_on_the_card() {
+        let line = format!("const AWAY = {AWAY:?};");
+        assert!(include_str!("wgsl/carry.wgsl").contains(&line), "{line}");
     }
 
     #[test]

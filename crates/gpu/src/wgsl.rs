@@ -32,6 +32,7 @@ const FILL: &str = include_str!("wgsl/fill.wgsl");
 const BUCKETS: &str = include_str!("wgsl/buckets.wgsl");
 const ORDER: &str = include_str!("wgsl/order.wgsl");
 const SUMS: &str = include_str!("wgsl/sums.wgsl");
+const CARRY: &str = include_str!("wgsl/carry.wgsl");
 pub const TONE: &str = concat!(
     include_str!("wgsl/looks.wgsl"),
     include_str!("wgsl/tone.wgsl")
@@ -221,8 +222,9 @@ pub(crate) const FILL_ROW: &str = "const FILL_ROW = 4096u;\n";
 
 /// The steps from the streamer's list of pages to the draws, in order. Each is one small
 /// compute shader: pages, copies of models, their parts, plants, clusters, what to do if not all
-/// fits, sizes of the draw lists, the order in them, indices. The first five may run twice.
-pub fn cut_steps(sizes: &crate::rows::PoolSizes) -> [(&'static str, String); 11] {
+/// fits, sizes of the draw lists, the order in them, indices. The first five may run twice. The last
+/// one runs before all others, and puts the movers of every zone where they are now.
+pub fn cut_steps(sizes: &crate::rows::PoolSizes) -> [(&'static str, String); 12] {
     let sizes = format!(
         "const INDICES = {}u;\nconst SEEN = {}u;\nconst PLACED = {}u;\n\
          const SPOTS = {}u;\nconst CHORES = {}u;\n{FILL_ROW}",
@@ -252,12 +254,13 @@ pub fn cut_steps(sizes: &crate::rows::PoolSizes) -> [(&'static str, String); 11]
         ("order", format!("{sizes}{WORLD}{CUT}{ORDER}{BUCKETS}")),
         ("sums", format!("{WORLD}{CUT}{SUMS}")),
         ("fill", format!("{sizes}{WORLD}{CUT}{FILL}{BUCKETS}")),
+        ("carry", format!("{WORLD}{CARRY}")),
     ]
 }
 
 /// Which steps of the cut ask what is hidden, and so have a second bind group.
-pub const ASKS: [bool; 11] = [
-    true, true, false, true, true, false, false, false, false, false, false,
+pub const ASKS: [bool; 12] = [
+    true, true, false, true, true, false, false, false, false, false, false, false,
 ];
 
 /// Picks what hides other things.
