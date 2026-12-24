@@ -15,6 +15,7 @@ use web_sys::{
 
 use crate::cover::{self, Cover};
 use crate::crowd::CrowdPainter;
+use crate::names::NamesPainter;
 use crate::device::{ErrorLog, Gpu};
 use crate::gently::{LOT, Order, compile};
 use crate::hero::{HeroPainter, SEATS};
@@ -140,6 +141,8 @@ pub struct Renderer {
     pub steeds: Vec<Vec<HeroPainter>>,
     /// And what all others ride, by kind.
     pub herds: Vec<Option<CrowdPainter>>,
+    /// What all of them are called. None until somebody has a name.
+    pub names: Option<NamesPainter>,
     canvas: OffscreenCanvas,
     context: GpuCanvasContext,
     engine: Engine,
@@ -317,6 +320,7 @@ impl Renderer {
             crowds: Default::default(),
             steeds: Vec::new(),
             herds: Vec::new(),
+            names: None,
             canvas,
             context,
             engine,
@@ -889,6 +893,9 @@ impl Renderer {
         }
         if !sky_done {
             draw_skies();
+        }
+        if let Some(names) = self.names.as_ref().filter(|_| !view.names) {
+            names.draw(&main);
         }
         main.end();
     }

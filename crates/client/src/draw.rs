@@ -28,6 +28,7 @@ use crate::flight::{POSE, Pose, Route, camera_at};
 use crate::hero::{GONE, LOADS, OnFoot, Walks};
 use crate::hiding::Hiding;
 use crate::live::Live;
+use crate::names::{NamesOnCard, Scale};
 use crate::loss;
 use crate::made_up::MadeUp;
 use crate::others::Other;
@@ -233,6 +234,7 @@ struct App {
     company: Company,
     made_up: MadeUp,
     live: Live,
+    over_heads: NamesOnCard,
     /// How many names one had, and presses of V, and when one began to wave, by `time`.
     named: i32,
     wavings: i32,
@@ -1070,6 +1072,16 @@ impl App {
                 tell(&self.scope, "warning", &why);
             }
         }
+        let [_, high] = r.picture().map(|n| n as f32);
+        // The picture may have fewer pixels than the screen.
+        let less = high / self.shared.load(In::Height).max(1) as f32;
+        let scale = Scale {
+            metre: high * 0.5 / (fov_y * 0.5).tan(),
+            point: self.shared.load(In::Ratio).max(100) as f32 / 100.0 * less,
+        };
+        if let Some(why) = self.over_heads.go(r, others, here, scale) {
+            tell(&self.scope, "warning", &why);
+        }
         if let Some(w) = &mut self.world
             && r.has_room()
         {
@@ -1600,6 +1612,7 @@ async fn restart(app: Rc<RefCell<App>>) {
             a.feet.forget();
             a.hero.new_card();
             a.company.new_card();
+            a.over_heads.new_card();
             a.done_seen = 0; // it counts its submits from 1 again
             let loading = a.settled_at.is_none();
             let most_in_flight = a.params.ahead.min(a.taken.share.ahead());
@@ -1789,6 +1802,7 @@ async fn run(
         company: Company::default(),
         made_up: MadeUp::default(),
         live: Live::default(),
+        over_heads: NamesOnCard::default(),
         named: 0,
         wavings: shared.load(In::Wave),
         waved: None,

@@ -40,6 +40,8 @@ pub enum In {
     Wave,
     /// Goes up by one when one has a new name, whose letters are in `Name` and after it, each a number, 0 for none.
     Called,
+    /// Hundredths of a real pixel to a point of the screen.
+    Ratio,
     Name,
     Count = In::Name as isize + MOST_LETTERS as isize,
 }

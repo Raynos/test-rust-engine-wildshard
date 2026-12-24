@@ -721,6 +721,8 @@ fn watch_size(window: &Window, canvas: &HtmlCanvasElement, shared: &Shared) -> R
         In::Height,
         (canvas.client_height() as f64 * ratio).round() as i32,
     );
+    let hundredths = |ratio: f64| (ratio * 100.0).round() as i32;
+    shared.store(In::Ratio, hundredths(ratio));
     let (s, w) = (shared.clone(), window.clone());
     let on_size = Closure::<dyn FnMut(Array)>::new(move |entries: Array| {
         let entry = entries.get(0);
@@ -733,6 +735,7 @@ fn watch_size(window: &Window, canvas: &HtmlCanvasElement, shared: &Shared) -> R
             let side = |n| get(&exact, n).as_f64().unwrap_or(0.0);
             (side("inlineSize"), side("blockSize"))
         };
+        s.store(In::Ratio, hundredths(w.device_pixel_ratio()));
         s.store(In::Width, width.round() as i32);
         s.store(In::Height, height.round() as i32);
     });

@@ -41,6 +41,11 @@ and it is kept in that browser only.
 - Only bots are called "Bot …". A bot is who knows the 16 bytes that `server --bot-key <file>` writes into that file
   at its start.
 
+The nearest 30 within 45 m are drawn, fading from 40 m on and hidden by whatever stands in front of them. Each name
+is painted once, on a canvas, into its row of one texture (`crates/client/src/names.rs`); after that all of them are
+one draw of 30 small pictures (`crates/gpu/src/names.rs`), 20 to 34 points high with their dark edge. Nothing of it
+is made before somebody with a name is there.
+
 **V** waves. It goes with the place (`Stance::Waves`), and is shown by the newest word and not as late as the rest,
 so that it is seen within 0.2 s.
 
