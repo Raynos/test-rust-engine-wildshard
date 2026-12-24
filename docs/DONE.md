@@ -20,6 +20,8 @@ was a first one. Four times in one night a yes came from too few looks.
       in the village, quiet. Now 2.65 and 0.80 ms.
 - [ ] **No jumps between models.** Proof: the film of a half turn and of a fast
       flight in every zone, looked at frame by frame, shows no change.
+      The first visit to every zone shows no step in the sky either; in
+      Brasscap its clouds still come up to 5 seconds late (`64750a32`).
 - [ ] **No holes in thin things.** Posts, ropes, masts, rails, roots and
       walkways may get coarser far away, but never lose a piece. Proof: the
       cook counts every thin part at every step against its source, in all
@@ -41,6 +43,7 @@ was a first one. Four times in one night a yes came from too few looks.
       `64750a32`: 20.6 seconds in Chrome and 22.8 in Safari's engine, the
       slowest of three each. All six were first visits, at a load of 11 at
       most. 1 place in 1 of 10 zones: the start.
+      From the next release on the sky counts too.
 - [ ] **Private windows in Safari.** Proof: 10 minutes of flight, no piece
       loaded more than twice, and the page never pauses itself.
 - [ ] **32 kinds of zones.** Proof: a world with 32 different zone files flies
