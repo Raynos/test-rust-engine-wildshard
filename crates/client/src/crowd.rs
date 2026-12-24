@@ -713,6 +713,7 @@ impl One {
         let mut motion = Motion {
             velocity: o.velocity,
             on_ground: o.on_ground,
+            waves: o.waves,
             ..Default::default()
         };
         let saddle = self.mount(o, herds, motion, dt);

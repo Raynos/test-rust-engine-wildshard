@@ -1047,6 +1047,7 @@ impl App {
                 turn,
                 aspect: width as f32 / height as f32,
                 light: w.light_at(self.camera.at.cell),
+                waves: self.waved.map(|at| (self.time - at) as f32),
             });
             if let Some(seat) = self.hero.go(r, on_foot, dt, self.params.change) {
                 (here, turn, fov_y) = (seat.at, seat.turn, seat.fov);
