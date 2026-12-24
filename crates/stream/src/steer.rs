@@ -423,6 +423,10 @@ impl Sizes {
         self.views.look(dir, cfg.aspect, cfg.fov_y, cfg.turn_deg.to_radians());
     }
 
+    pub fn dir(&self) -> V3 {
+        self.dir
+    }
+
     pub fn turned(&self) -> bool {
         self.turned
     }

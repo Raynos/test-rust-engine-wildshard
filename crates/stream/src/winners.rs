@@ -16,7 +16,7 @@
 use crate::brain::{Brain, FIXED, MAX_PARENTS_BITS as BITS, Node, ON, Sabotage, Soft, UNSEEN, USED};
 use crate::load::LADDER_PX;
 use crate::meta::ChildRef;
-use crate::pos::{Box3, V3, len};
+use crate::pos::{Box3, V3, dot, len};
 use crate::wheel::NONE;
 
 /// Seconds that an epoch lasts, with a full pool and with an empty one.
@@ -28,6 +28,10 @@ const ANSWERED: u32 = 8;
 
 /// What lies this much outside the view, as a share of its distance, counts as in it.
 const MARGIN: f32 = 0.15;
+/// After a turn by so much, as a cosine, it is asked what isn't there: 5 degrees, less than that margin.
+const ASKS_AT: f32 = 0.9962;
+/// Or after so many metres.
+const ASKS_WAY: f32 = 8.0;
 /// Halvings of its distance that what lies outside may lose before the picture itself loses any: from 1.7
 /// pixels wrong to 6.8, if the camera turns there. The first number is what it always loses.
 pub(crate) const BEHIND: [f32; 2] = [0.0, 2.0];
@@ -282,8 +286,27 @@ impl Brain {
         self.sizes.in_view_soon(c, radius + MARGIN * len(c), self.vel)
     }
 
+    /// What isn't there can't say that it came into view, so whoever is coarser looks again: after every few
+    /// degrees, and once the turn is over.
+    fn ask_view(&mut self) {
+        let dir = self.sizes.dir();
+        let far = self.cfg.trial & 128 != 0 && len(self.cam.rel(&self.lacks_from)) > ASKS_WAY;
+        if self.cfg.trial & 64 == 0 || !far && (dir == self.lacks_dir || self.sizes.turned() && dot(dir, self.lacks_dir) > ASKS_AT) {
+            return;
+        }
+        (self.lacks_dir, self.lacks_from) = (dir, self.cam);
+        for i in 0..self.lacks_view.len() {
+            let mut bits = self.lacks_view[i];
+            while bits != 0 {
+                self.want_due.push(i as u32 * 64 + bits.trailing_zeros());
+                bits &= bits - 1;
+            }
+        }
+    }
+
     /// The same without a card. A turn shows in the same frame.
     fn look_round(&mut self, most: u32) {
+        self.ask_view();
         let count = self.nodes.len();
         let share = if self.sizes.turned() { 1.0 } else { (self.dt / ROUND_S).min(1.0) };
         self.stats.work[2] = (count as f32 * share) as u32 + 1;

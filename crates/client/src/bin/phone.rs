@@ -719,6 +719,7 @@ mod native {
                             println!("WATCH {w:?} at rest: {}", check::tell_group(&t.brain, *w));
                         }
                         let s = &t.brain.stats;
+                        println!("ABSENT {} {cell:?} {name}: at rest after the turns {:?}", world.names[kind], check::absent(&t.brain));
                         println!("BEFORE pages {} spare {} tiles {} behind {:.2} full {:.2?} still {:?}", s.pages_needed, s.pages_spare, s.tiles_needed, s.behind, s.full, check::waiting(&t.brain));
                         t.vel = way.map(|x| x * fly);
                         let (mut most, mut wrong, mut lowest, mut low_models) =

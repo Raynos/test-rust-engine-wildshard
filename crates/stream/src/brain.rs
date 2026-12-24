@@ -749,6 +749,11 @@ pub struct Brain {
     /// So many halvings less far ahead textures load while the camera rests, and how long it has done so.
     pub(crate) lead_down: f32,
     pub(crate) calm_s: f32,
+    /// One bit for each node: a finer group of it isn't there only because nobody looks that way.
+    pub(crate) lacks_view: Vec<u64>,
+    /// Where the camera looked when those were last asked again.
+    pub(crate) lacks_dir: V3,
+    pub(crate) lacks_from: WorldPos,
     /// Metres of reach for each metre of error.
     pub(crate) reach: f32,
     /// From the quality: the share of its reach that everything keeps, and how many more
@@ -1010,6 +1015,9 @@ impl Brain {
             tex_share: cfg.tex_share(cfg.rows, 1.0),
             lead_down: 0.0,
             calm_s: 0.0,
+            lacks_view: vec![0; cfg.nodes as usize / 64 + 1],
+            lacks_dir: [0.0; 3],
+            lacks_from: WorldPos::default(),
         };
         for n in 0..fixed as u32 {
             b.cut_due.push(n);

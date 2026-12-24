@@ -468,6 +468,7 @@ impl Brain {
         if !n.is(USED) || id < self.supers {
             return;
         }
+        self.lacks_view[id as usize / 64] &= !(1 << (id % 64));
         let mut slack = LONG;
         if n.is(FIXED) {
             let b = (id - self.supers) as usize;
@@ -595,6 +596,9 @@ impl Brain {
         let distances = self.distances(at, &bx, least, eye);
         let (want, slack) = self.wanted(distances, [reach, cap, held], self.cfg.lead_s, [false, seen]);
         if !want {
+            if !seen && self.wanted(distances, [reach, cap, held], self.cfg.lead_s, [false, true]).0 {
+                self.lacks_view[parent as usize / 64] |= 1 << (parent % 64);
+            }
             return slack;
         }
         if visible { there = lookup(); }
@@ -629,8 +633,12 @@ impl Brain {
         let visible = self.kid_seen(up, true, bit, cell, &bx);
         let there = self.by_key.get(key(cell, k.group));
         let seen = visible || there.is_some_and(|id| !self.nodes[id as usize].is(UNSEEN));
+        let in_view = want;
         let (want, sleep) = if seen { (want, sleep) } else { self.round_wanted(d, [reach, cap], page, [false, false]) };
         if !want {
+            if in_view {
+                self.lacks_view[parent as usize / 64] |= 1 << (parent % 64);
+            }
             return slack.min(sleep);
         }
         slack.min(self.link_kid([parent, bit, cell], k, bx, [reach, cap, tight], there, seen))

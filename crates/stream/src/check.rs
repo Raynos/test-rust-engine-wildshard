@@ -924,3 +924,43 @@ pub fn waiting(b: &Brain) -> [u32; 4] {
 pub fn lead(b: &Brain) -> f32 {
     b.lead_down
 }
+
+/// Finer groups in view that would be wanted and don't exist, though all they hang from is there: how many, how many of
+/// them could be drawn at once because their pages are in the pool, and the most pixels that one is off by.
+pub fn absent(b: &Brain) -> ([u32; 2], f32) {
+    let (mut count, mut most) = ([0; 2], 0.0f32);
+    let mut done = std::collections::HashSet::new();
+    let mut look = |cell: u32, k: &crate::meta::ChildRef, up: &Node| {
+        let (at, bx) = (b.local(cell), k.bounds());
+        let d = box_dist(at, &bx).max(if k.tier & crate::meta::MODEL != 0 { b.nearest(at, cell, k.group, false) } else { 0.0 });
+        let (reach, cap) = b.reach_of(k, up.reach, up.cap);
+        if !b.sees(cell, &bx) || d >= b.far(&b.soft_load, [reach, cap], true) * 0.9 || b.by_key.get(crate::brain::key(cell, k.group)).is_some() || !done.insert((cell, k.group)) {
+            return;
+        }
+        let content = b.places[cell as usize].content;
+        let there = b.pages.table.get(crate::brain::key(content, k.group)).is_some_and(|h| b.pages.assets[h as usize].state == State::Live);
+        (count[0], count[1]) = (count[0] + 1, count[1] + u32::from(there));
+        most = most.max(b.cfg.limit_px * b.whole(reach) / d.max(1.0));
+    };
+    for (id, n) in b.nodes.iter().enumerate().filter(|(_, n)| n.is(USED)) {
+        if n.is(FIXED) {
+            let Some(block) = id.checked_sub(b.supers as usize) else { continue };
+            for (bit, &cell) in b.members[block].iter().enumerate() {
+                let top = b.zones[b.places[cell as usize].content as usize].top;
+                if n.kids >> bit & 1 == 0 && top.pages > 0 {
+                    look(cell, &top, n);
+                }
+            }
+        } else if n.is(ON) {
+            let a = &b.pages.assets[n.asset as usize];
+            let mut list = a.kids;
+            for bit in 0..if a.has_record { usize::from(a.kids_n) } else { 0 } {
+                let k = b.kid_lists.step(&mut list, bit);
+                if n.kids >> bit & 1 == 0 {
+                    look(n.cell, &k, n);
+                }
+            }
+        }
+    }
+    (count, most)
+}
