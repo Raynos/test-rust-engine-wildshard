@@ -254,6 +254,11 @@ impl Engine {
         let _ = self.worker.post_message(&mode);
     }
 
+    /// Ends it at once, for good: it can't go on, and another one takes its place.
+    pub fn end(&self) {
+        self.worker.terminate();
+    }
+
     /// Gives the card back in good order. `Now::Gone` says when that is done.
     pub fn leave(&self) {
         let _ = self.worker.post_message(&obj(&[("leave", true.into())]));

@@ -18,8 +18,8 @@ version=${3:-0.38}
 
 export MACOSX_DEPLOYMENT_TARGET=14.0
 target=${CARGO_TARGET_DIR:-$here/../target}
-(cd "$here/.." && CARGO_TARGET_DIR=$target cargo build --release)
 commit=$(cd "$here" && git describe --always --dirty --abbrev=7)
+(cd "$here/.." && WILDSHARD_BUILD=$commit CARGO_TARGET_DIR=$target cargo build --release)
 
 new=$app.new
 rm -rf "$new"
@@ -27,6 +27,7 @@ mkdir -p "$new/Contents/MacOS" "$new/Contents/Resources/world"
 # Without the names of functions it is a third of the size. The build keeps them, for reports.
 strip -x -o "$new/Contents/MacOS/Wildshard" "$target/release/app"
 cp "$here/icon.icns" "$new/Contents/Resources/"
+python3 -I "$here/licences.py" "$here/.." > "$new/Contents/Resources/licences.txt"
 sed -e "s/@VERSION@/$version/" -e "s/@BUILD@/$commit/" "$here/Info.plist" > "$new/Contents/Info.plist"
 plutil -lint -s "$new/Contents/Info.plist"
 # Only what the program asks for. On the same disk a copy takes no room (-c).
