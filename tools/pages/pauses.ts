@@ -33,3 +33,8 @@ export function pausesIn(all: Asked[]): Pause[] {
   }
   return pauses;
 }
+
+/** Parts of zones that came as whole files. One that the server refused brought nothing, nor did one that broke off
+ *  before the answer (404 of a file that is there). */
+export const wholeOnes = (asked: Asked[], has: (name: string) => boolean): Asked[] =>
+  asked.filter((a) => /\.wshard$/.test(a.name) && ![206, 429].includes(a.status) && !(a.status === 404 && has(a.name)));
