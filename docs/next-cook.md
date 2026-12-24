@@ -1,0 +1,109 @@
+# What waits for the next cook
+
+> Written by: Claude, 2026-12-24. All zones are cooked anew together, so that
+> nobody downloads a zone twice. Whoever finds something for that cook adds it
+> here, with its place and with what will prove it.
+
+**Ready** means that the change is written; "branch" means that it isn't on main
+yet. An entry leaves this list when its proof has run on the new file.
+
+| No. | Zone | What | State |
+| --- | --- | --- | --- |
+| 1 | all | Truer blocks for pictures | ready, branch |
+| 2 | Mossgate | Painter's noise twice as large | ready, branch |
+| 3 | Sky Reach | Pond floors hold people | ready, branch |
+| 4 | Sky Reach | The foot of the wall under the roads | main, d4bc8228 |
+| 5 | Pine Hollow | Open rocks | place to come |
+| 6 | Brasscap | A strut of the Powder Hoist | to do |
+| 7 | Village | Crowns dark on their shaded side | cause to prove |
+| 8 | Cratefall | Ridge of the long dark roof | to do |
+
+## 1. Truer blocks for pictures
+
+A block of 4 x 4 texels has one line through all four channels. Where channels
+have nothing to do with each other, such as the two slopes of a relief, the block
+shows as a flat square. `cook renew` now writes such blocks in whichever way is
+nearest, mostly with a line of its own for one channel. The page's reader stays
+as it is.
+
+- **Place:** every tile that is under 28 dB in the cook's own blocks. Strongest in
+  Cratefall's rock, dirt and grass reliefs and in Brasscap's `texture-1`.
+- **Proof:** `cargo run --release -p cook --example blocks -- <packs>` finds no
+  tile with a channel further off than before by more than 1 of 255. The tests
+  `bends`, `cracks` and `puffs` pass on a Mac, as they need a graphics card. Then
+  pairs of pictures of those reliefs from near by.
+- **Megabytes:** not counted yet for all pictures.
+
+## 2. Mossgate: the painter's noise twice as large
+
+Its four channels are four noises, more than any block can hold, so entry 1 alone
+leaves the squares. With twice the texels a block covers half as much ground. Every
+other texel is the old one and those between are the mean.
+
+- **Place:** the dam at the pond, where the squares are 43 cm wide.
+- **Proof:** a pair of pictures of the dam from near by without squares, and one of
+  the meadow in which nothing else has changed.
+
+## 3. Sky Reach: pond floors hold people
+
+In the room one wades 18 cm deep on a hidden floor. The cook took it away, since
+only water is drawn there, and people walk on the bed, up to 3.9 m down.
+
+- **Place:** The Windfall, around 18, 19.4, -70, 577 m2; and the pond of Lowmere,
+  around 20, -190.8, -150.
+- **Proof:** the cook no longer warns of either `shallows`, and a walk through both
+  ponds stays 18 cm under the water and comes out on the bank.
+
+The cook's warnings about `roots` (188 m2) and `root stems` (123 m2) need no cure:
+nearly all of that is the underside of the islands' rock.
+
+## 4. Sky Reach: the foot of the wall under the roads
+
+Where the zone has no land at its edge, the rock under the road ended in a straight
+cut. It now hangs in ledges and ends unevenly.
+
+- **Place:** the border on all four sides, for one the north-east corner, from 190,
+  -15, -190 towards 250, -30, -250.
+- **Proof:** the twelve pairs of pictures already looked at, once more on the new
+  file, and one from the road.
+- **Better still, but no worse than online now:** in full sun the east wall looks
+  like cut paper there. At the east gate a dark wedge of the cliff sticks out of the
+  sill, near 249, -0.1, -8, about 3 m long; it has to stay under the sill's top, from
+  -0.01 m at the border to -0.4 m three metres further in.
+
+## 5. Pine Hollow: open rocks
+
+- **Place:** to be filled in by whoever found them.
+- **Proof:** the zone's check for places in open air finds none.
+
+## 6. Brasscap: a strut of the Powder Hoist
+
+- **Place:** x -146.00, y -111.53, z 41.45: in the middle under the pier's deck, a
+  metre below its floor (`src/room/world/places/houses.ts`, "the hoist house").
+- **Proof:** to be filled in together with what is wrong there.
+
+## 7. Village: crowns dark on their shaded side
+
+Leaves are now wound along their normals, which cured the sunny side. Seen from the
+shaded side, two of three trees get darker between 80 and 160 m. The guess: the
+painted far look has no light shining through the leaves.
+
+| Tree at x, z | 10 m | 40 m | 80 m | 160 m |
+| --- | --- | --- | --- | --- |
+| oak, 51.3, -157.3 | 112 | 115 | 116 | 96 |
+| linden, 47, -17 | 128 | 132 | 131 | 114 |
+| linden, 112.1, -28 | 119 | 128 | 130 | 122 |
+
+- **Place:** the trees above; the numbers are their mean green, of 255.
+- **Proof:** the same strip of pictures (20 degrees above the crown's middle, on the
+  line of the sun, 1964 rows): no step over 10 on either side.
+
+## 8. Cratefall: the ridge of the long dark roof
+
+At step 5 the roof's ridge sinks to y 9.03 at its near end, while the narrow cap on
+it (y 9.12 to 9.34) stays. From about 270 m on, at 982 rows, the edge shimmers
+faintly. Cap and roof as one shape would cure it in the zone's source.
+
+- **Place:** from 38.38, 9.19, 99.94 to 44.62, 9.19, 116.50.
+- **Proof:** still pictures from 270 to 400 m at 982 rows differ nowhere along the
+  ridge.
