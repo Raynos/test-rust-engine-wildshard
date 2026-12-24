@@ -136,10 +136,11 @@ impl Edge {
         let [x, z] = self.left(at, speed);
         let part = |speed: f32, left: f32| {
             let soft = (speed.abs() * SOFT_S).min(SOFT);
-            if left < soft {
-                speed * left.max(0.0) / soft
-            } else {
+            // Beyond the stop `left` is below 0, and who wants nothing has no way to slow down on.
+            if speed == 0.0 || left >= soft {
                 speed
+            } else {
+                speed * left.max(0.0) / soft
             }
         };
         Vec3::new(part(speed.x, x), speed.y, part(speed.z, z))
