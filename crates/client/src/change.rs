@@ -17,6 +17,10 @@ const PLAY: f32 = 3.0;
 const AHEAD: f32 = 400.0;
 /// Whose zone is nearest counts from where one will be in so many seconds.
 const SOON: f32 = 3.0;
+/// With others in sight only those are fetched into whose zone one comes within so many seconds as one goes now, or
+/// is so many metres from: else there would be no place for whoever is from elsewhere.
+const LATER: f32 = 10.0;
+const CLOSE: f32 = 60.0;
 /// Another's zone has to be so many metres nearer before they are fetched in place of one who is here.
 const NEARER: f32 = 20.0;
 /// How many are fetched ahead, at most: the zones of two may be as near as each other.
@@ -63,18 +67,22 @@ impl Place {
     }
 }
 
-/// The heroes of the zones that one may soon be in, the nearest first. `here`: whoever is loaded.
+/// The heroes of the zones that one may soon be in, the nearest first. `here`: whoever is loaded. `alone`: nobody
+/// else needs a place, so all round are fetched long before.
 pub fn ahead(
     at: WorldPos,
     velocity: Vec3,
     hero_of: impl Fn([i32; 2]) -> Option<Who>,
     here: impl Fn(Who) -> bool,
+    alone: bool,
 ) -> [Option<Who>; NEXT] {
     let soon = at.moved(velocity * SOON);
+    let later = at.moved(velocity * LATER);
+    let comes = |cell| alone || off(at, cell).min(off(later, cell)) < EDGE + CLOSE;
     let mut next: [Option<(Who, f32)>; NEXT] = [None; NEXT];
     for (x, z) in (-1..=1).flat_map(|x| (-1..=1).map(move |z| (x, z))) {
         let cell = [at.cell[0] + x, at.cell[1] + z];
-        let Some(who) = hero_of(cell).filter(|_| off(at, cell) < EDGE + AHEAD) else {
+        let Some(who) = hero_of(cell).filter(|_| off(at, cell) < EDGE + AHEAD && comes(cell)) else {
             continue;
         };
         let far = off(soon, cell) - if here(who) { NEARER } else { 0.0 };
@@ -271,17 +279,29 @@ mod tests {
 
     #[test]
     fn a_hero_is_fetched_before_the_edge_is_there() {
-        let go = |x: f32| ahead(at(x), Vec3::ZERO, hero_of, |_| false);
+        let go = |x: f32| ahead(at(x), Vec3::ZERO, hero_of, |_| false, true);
         assert_eq!(go(0.0), [Some(Who::ROOK), None]);
         assert_eq!(go(ITS - AHEAD + 1.0), [Some(Who::ROOK), None]);
         assert_eq!(go(ITS - AHEAD - 1.0), [None; 2]);
-        assert_eq!(ahead(at(0.0), Vec3::ZERO, |_| None, |_| false), [None; 2]);
+        assert_eq!(ahead(at(0.0), Vec3::ZERO, |_| None, |_| false, true), [None; 2]);
+    }
+
+    #[test]
+    fn with_others_in_sight_a_hero_is_fetched_ten_seconds_before() {
+        let go = |x: f32, vx: f32| ahead(at(x), Vec3::X * vx, hero_of, |_| false, false)[0];
+        assert_eq!(go(ITS - AHEAD + 1.0, 0.0), None);
+        assert_eq!(go(ITS - AHEAD + 1.0, 40.0), Some(Who::ROOK));
+        assert_eq!(go(ITS - CLOSE - 60.0, 4.5), None);
+        assert_eq!(go(ITS - CLOSE + 1.0, 0.0), Some(Who::ROOK));
+        // Not for whoever goes away from there, unless it is close.
+        assert_eq!(go(ITS - 300.0, -40.0), None);
+        assert_eq!(go(ITS + 10.0, -40.0), Some(Who::ROOK));
     }
 
     #[test]
     fn of_many_the_nearest_two_are_fetched_and_each_once() {
         let nobody = |_: Who| false;
-        let go = |x: f32, vx: f32| ahead(at(x), Vec3::X * vx, many, nobody);
+        let go = |x: f32, vx: f32| ahead(at(x), Vec3::X * vx, many, nobody, true);
         assert_eq!(go(100.0, 0.0), [Some(Who::ROOK), Some(HUNTER)]);
         assert_eq!(go(-100.0, 0.0), [Some(RIDER), Some(HUNTER)]);
         // Where one is going counts, and not only where one is.
@@ -289,8 +309,8 @@ mod tests {
         assert_eq!(go(-20.0, 40.0)[0], Some(Who::ROOK));
         // Somebody who is here isn't sent away for a few metres.
         let only = |who: Who| who == Who::ROOK;
-        assert_eq!(ahead(at(-5.0), Vec3::ZERO, many, only)[0], Some(Who::ROOK));
-        assert_eq!(ahead(at(-50.0), Vec3::ZERO, many, only)[0], Some(RIDER));
+        assert_eq!(ahead(at(-5.0), Vec3::ZERO, many, only, true)[0], Some(Who::ROOK));
+        assert_eq!(ahead(at(-50.0), Vec3::ZERO, many, only, true)[0], Some(RIDER));
     }
 
     #[test]

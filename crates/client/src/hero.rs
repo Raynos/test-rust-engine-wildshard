@@ -263,7 +263,7 @@ impl Walks {
                 let who = self.place.who(at, self.now.is_none(), &hero_of);
                 wants[0] = Some(who);
                 let here = |who| seat(&self.bodies, who).is_some();
-                let next = ahead(at, velocity, &hero_of, here);
+                let next = ahead(at, velocity, &hero_of, here, others.is_empty());
                 // The spirit is always among them: every road wants it.
                 let mut most = 1;
                 for who in [Some(Who::SPIRIT)].into_iter().chain(next).flatten() {
