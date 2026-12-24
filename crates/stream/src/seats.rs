@@ -186,7 +186,8 @@ pub(crate) struct Seats {
 const AWAY: [f32; 2] = [f32::MAX; 2];
 
 /// Without what is kept free.
-fn most_of(n: u32) -> u32 {
+/// So much of a budget, or of the seats, may be taken at once.
+pub fn most_of(n: u32) -> u32 {
     n - (n / FREE).max(1).min(n.saturating_sub(1))
 }
 
