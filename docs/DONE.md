@@ -22,7 +22,7 @@ The slowest corner is the place (34,35) on the grid, next to Pine Hollow.
 ## Size and loading
 
 - [ ] **All ten zones under 240 MB.** Proof: the sum of the files online. Now
-      451 MB. About 365 is possible without any change of the picture. The rest
+      419 MB. About 380 is possible without any change of the picture. The rest
       changes the zones, so Jake sees each pair of pictures first.
 - [ ] **"Fly early" within 6 seconds** at 50 Mbit/s, in Chrome and in Safari's
       engine at phone size. Proof: the first-visit timeline, quiet. Now 11.7
@@ -40,7 +40,10 @@ The slowest corner is the place (34,35) on the grid, next to Pine Hollow.
 
 - [ ] **60 FPS without dips at phone size** in Safari's engine, in all ten
       zones. Proof: a flight and a walk in each, no frame over 33 ms.
-- [ ] **It fits a phone.** Proof: at most 300 MB on the graphics card. Now 700.
+- [ ] **The land stays fine on a phone.** In the worst place of Sky Reach its
+      detail falls to 7% today. Proof: no place in ten zones under 60%.
+- [ ] **It fits a phone.** Proof: the smallest memory on the graphics card
+      that turns without a coarse moment. Now about 760 MB; 298 was too few.
 - [ ] **A real iPhone 17 Pro** opens the page, flies and walks for 10 minutes.
       Proof: Jake's phone, and no error report from it.
 
@@ -49,11 +52,13 @@ The slowest corner is the place (34,35) on the grid, next to Pine Hollow.
 - [ ] **All 28 ladders, up and down,** on and off at both ends, for the spirit
       and every hero. Proof: one table from the cloud test, no gap in it.
 - [ ] **Two lifts keep you:** Cratefall's course lift while you walk or run on
-      it, and Brasscap's Powder Hoist on the board. Proof: ten rounds each.
+      it, and Brasscap's Powder Hoist on the board. Proof: ten rounds each in
+      the real zones, and no head in a beam.
 - [ ] **Nobody gets stuck.** Proof: 600 random walks in each zone end free, and
       no open passage is closed.
 - [ ] **The pond in Mossgate** ends at its bank. Proof: no water over open
-      ground in any zone, and pictures from below.
+      ground in any zone, and pictures from below. Cratefall's lake has a strip
+      over the meadow by the race track.
 
 ## Rides
 
@@ -67,13 +72,32 @@ The slowest corner is the place (34,35) on the grid, next to Pine Hollow.
       somebody who comes later finds it in the same place.
 - [ ] **Others look right:** boats follow the waves, riders lean, and nobody
       starts as a pale figure. Proof: pictures from two tabs.
+- [ ] **Names over heads.** Proof: two tabs, readable at 40 m, hidden behind
+      a wall, and still at most 1.0 ms for 200 players.
+- [ ] **Waving.** Proof: two tabs, on foot and from a mount, on a computer and
+      with the button at phone size.
+- [ ] **20 bots walk around with you.** Proof: one hour, none stuck for more
+      than 10 seconds, at most half a core together.
 - [ ] **Online for everyone.** Proof: two people on two networks meet on the
       public page. Needs Jake's yes for the server.
 
 ## Mac app
 
-- [ ] **Everything the page can do:** heroes, rides, water, lifts, map, music
-      and other people. Proof: the page's own film, taken in the app.
+- [ ] **An app with an icon** that starts with a double click, with the world
+      inside. Proof: it starts on this Mac with the network off. For other
+      Macs it needs a signing key, which only Jake can give.
+- [ ] **It remembers** where you stood, as whom, the window and the settings.
+      Proof: closed and opened again at five places, once by a crash.
+- [ ] **Heroes, rides, water, lifts, gliding, crates and board.** Proof: the
+      page's own film, taken in the app, next to the page's.
+- [ ] **Other people, names and waving.** Proof: the app and a tab meet.
+- [ ] **Menu, map with travel, settings, hints, hero sheet, "Fly by itself" and
+      credits.** Proof: one picture of each, and each does what it says.
+- [ ] **Music.** Proof: every zone's piece plays, checked without sound.
+- [ ] **It says what went wrong** and starts again after the graphics card is
+      lost. Proof: both faults made on purpose.
+- [ ] **Smooth:** 120 pictures a second without a late one for 10 minutes over
+      all ten zones. Proof: the app's own log, on a quiet Mac.
 - [ ] **At least as fast as Chrome** in the slowest corner. Proof: both
       measured in the same quiet slot.
 
@@ -95,3 +119,6 @@ The slowest corner is the place (34,35) on the grid, next to Pine Hollow.
 - [x] Ten zones in one world of 81 × 81, at full detail (`166ec32`)
 - [x] Pine Hollow's mines and Cratefall's four halls (`166ec32`)
 - [x] Gliding, climbing, map, music, the spirit and eight heroes (`166ec32`)
+- [x] The Undercroft below Signal Dunes (`5a6e9da`)
+- [x] Swimming, diving, ferries, horse, camel, boar and sailboat (`5a6e9da`)
+- [x] Two tabs in one world on one computer (`5a6e9da`)

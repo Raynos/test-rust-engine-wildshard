@@ -44,6 +44,16 @@ Only 435 of 15.46 million tested finest triangles had a longest edge below one p
 
 **Reject the current picture trial.** The paired Cratefall control saves 16.93 MB. Decoding against real source texels found 154 tiles outside the 1 dB or 42 dB rule. Falling back on these costs 51,933 bytes. Also rejecting transparent or opaque source texels that cross half opacity brings that to **170 tiles and 139,667 bytes**, leaving 16.79 MB on the control and an estimated 15.29 MB on matching Cratefall 11 tiles. Sky Reach has 43 quality rejects, 44 including opacity crossings, costing 85,969 bytes. Check every decoded tile against source coverage, including transparent edges, before judging rendered patches. The sheet shows twenty full-resolution tiles tied for the worst 16 × 16 mean change, 63.75/255 across RGBA. Sky scale depends on direction alone. These are offline sky-layer comparisons, without scene occluders.
 
+## Cratefall: tried on 24 December 2026 and dropped
+
+The small form of release 35 has 67.66 MB: shapes 46.18, pictures 16.60, solids 3.67, the rest 1.21.
+
+- **Where it stands:** the new packing of shapes puts them at 37.2 MB in a trial, which makes about 58 to 59 MB. No real file has been made with it yet. 40 MB is out of reach with what was tried here.
+- **Repeated shapes stored once, with colour and light per copy:** priced at 2.2 MB saved in Cratefall, about 9 MB over ten zones by estimate. Dropped: it needs a new part of the format, one more pack to open for many pages and a second cook, and the new packing already saves much of the same bytes.
+- **Clusters cut along whole parts:** about as many clusters as before (36,754 finest ones, 36,948 before). Dropped: without shared copies it has no proven gain.
+- **The nearly raw texture tiles:** 1,351 of them, 5.88 MB. With at most 2, 3.5 or 6 dB more error than today's blocks they take 5.27, 4.99 or 4.22 MB. Dropped: 0.9 MB isn't worth 3.5 dB, and at 6 dB bricks lose their fine streaks.
+- **Why they stay raw:** at today's quality our coder often needs more bytes than the raw tile, and the fourth channel (roughness) may be off by only 1 of 255 more than today on average. 1.81 MB are under 28 dB already, mostly reliefs, whose pattern shows from close by.
+
 The [corner ledger](codex-240-geometry.md) tests the Dry Deep result and edge collapses across all zones. The [visibility survey](codex-240-hidden.md) ranks the largest remaining candidates by model and material.
 
 The [Cratefall parent test](codex-240-parents.md) measures the cost of decoding dependencies. The [picture inventory](codex-240-pictures.md) ranks all 242 pictures by finest-level bytes and checks what detail that level adds.
