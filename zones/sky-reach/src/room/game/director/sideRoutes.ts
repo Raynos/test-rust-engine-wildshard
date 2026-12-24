@@ -1,3 +1,4 @@
+import { HOME_WINDS_GONE, travel } from '../../../travel.ts';
 import { Vector3 } from 'three';
 import { audio } from '../../../cuts/audio.ts';
 import type { Zone, ZoneCtx, WayOpts } from '../../world/zone.ts';
@@ -10,7 +11,8 @@ export function installSideRoutes(zone: Zone): void {
   const { flows, world, sites } = zone.h;
 
   function sideWind(id: string, points: Vector3[], radius: number, speed: number, way: WayOpts, active: (ctx: ZoneCtx) => boolean): void {
-    zone.river(id, points, radius, speed, false, way);
+    zone.river(id, points, radius, speed, travel.on && id === 'hesk_high_home', way);
+    if (travel.on && id === 'hesk_high_home') zone.winds.get(id)!.mesh.userData.gone = HOME_WINDS_GONE;
     const wind = flows.river(id)!;
     world.clearFlyingRocks(wind.pts, radius + 0.5);
     wind.exitSpeed = 7.5;
@@ -46,7 +48,8 @@ export function installSideRoutes(zone: Zone): void {
   sideWind('hesk_high_home', [heskFrom, v(-184, 430, 170), v(-169, 404, 137), v(-151, 368, 108),
     v(-136, 327, 88), v(-120, 285, 77), heskTo], 7, 24,
   { from: 'crows_perch', to: 'kitewick', noun: 'Brazier’s high road home' },
-  ({ rpg }) => rpg.flag('hesk_home_light') > 0 && rpg.quests.isComplete('mq09'));
+  // travel version: it blows from the start, for it is a way home from the Heights
+  ({ rpg }) => travel.on || (rpg.flag('hesk_home_light') > 0 && rpg.quests.isComplete('mq09')));
 
   installFishingLanding(zone);
   installHerdBells(zone);

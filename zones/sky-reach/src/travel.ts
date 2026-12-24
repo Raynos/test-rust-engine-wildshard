@@ -110,3 +110,7 @@ export function besideRoad(x: number, z: number): [number, number] {
 }
 /** Two places at Anchorhold step off the road, in the island's own metres. */
 export const SHIFT = { shrine: [20, 36], camp: [-61, 47] } as const;
+
+/** Metres by which the two winds home from the Heights are gone. Thin lines can't be made coarser: with these two as well, the zone's last group
+ * was overfull, and the far shape took over at 32 km instead of 16. */
+export const HOME_WINDS_GONE = 3000;

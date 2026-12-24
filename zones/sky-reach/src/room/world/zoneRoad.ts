@@ -3,7 +3,7 @@
  * Windfall, Anchorhold's ruins, the three far gates, and the first sky
  * roads between them (glow bridges, the Kite Run, gust vents).
  */
-import { SHIFT, travel } from '../../travel.ts';
+import { nearestRoad, SHIFT, travel, WIDTH } from '../../travel.ts';
 import { homeward, unmarked, windCup } from './windfall/shore.ts';
 import { raiderSail } from './windfall/raiders.ts';
 import { bearings } from './windfall/bearings.ts';
@@ -56,9 +56,11 @@ export function buildRoadTier(z: Zone): void {
     const b = z.rim('lanternwood', kw.x - 8, kw.z, 0.93);
     a.y += 0.25;
     b.y += 0.25;
+    // travel version: the road runs along this shore, so the light sets off from the road's kerb
+    if (travel.on) { const { at } = nearestRoad(a.x, a.z); a.copy(at).add(b.clone().sub(at).setY(0).setLength(WIDTH / 2 - 0.1)).setY(at.y + 0.2); }
     const m = a.clone().lerp(b, 0.5);
     m.y += 1.2;
-    z.glow([a, m, b], 3.4, { from: 'kitewick', to: 'lanternwood', id: 'glow:kitewick-lanternwood' });
+    z.glow([a, m, b], 3.4, { from: 'kitewick', to: 'lanternwood', id: 'glow:kitewick-lanternwood', fromRoad: travel.on });
   }
   // the Kite Run: a river of wind from Kitewick's north-east shore up to the Windfall
   {

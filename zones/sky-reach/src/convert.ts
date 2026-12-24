@@ -150,7 +150,7 @@ export function convert(root: Object3D, zone: Zone): Report {
       const ix: number[] = []; lines.forEach((from, l) => { const last = (lines[l + 1] ?? n) - 2; if (keep(l)) for (let a = from; a < last;) { const b = Math.min(last, a + step * 2); ix.push(a, a + 1, b, a + 1, b + 1, b); a = b; } });
       const g2 = out.clone(); g2.setIndex(ix); return g2;
     };
-    place(mesh, strip((l) => l % 8 === 3, 4), look, 'wind');
+    const afar = place(mesh, strip((l) => l % 8 === 3, 4), look, 'wind'); if (mesh.userData.gone) soft(afar, mesh.userData.gone, true);
     // In parts of about 800 triangles: the cook simplifies a bigger thing until it fits one group, here to 35 m of error.
     let part = 0, size = 0; const parts = lines.map((from, l) => { if (l % 8 === 3) return -1; const more = (lines[l + 1] ?? n) - from; if (size && size + more > 800) { part++; size = 0; } size += more; return part; });
     for (let k = 0; k <= part; k++) leavesEarly(place(mesh, strip((l) => parts[l] === k, 1), look, 'wind up close'));
