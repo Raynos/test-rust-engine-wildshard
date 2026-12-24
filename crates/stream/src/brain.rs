@@ -760,6 +760,13 @@ pub struct Brain {
     /// The least of those degrees, while one group is being looked at.
     pub(crate) turn_slack: f32,
     pub view_woken: u64,
+    /// Parents of gaps that are due, the worst error of each, and whether it still waits. So many are looked at in a frame.
+    pub(crate) gap_new: Due,
+    pub(crate) gap_list: Vec<(f32, u32)>,
+    pub(crate) gap_px: Vec<f32>,
+    pub(crate) gap_waits: Vec<bool>,
+    /// Where the camera looked when it last turned by more than a degree, when that was, and has all been asked since?
+    pub(crate) rested: (V3, f64, bool),
     /// Metres of reach for each metre of error.
     pub(crate) reach: f32,
     /// From the quality: the share of its reach that everything keeps, and how many more
@@ -1027,6 +1034,11 @@ impl Brain {
             turn_wheel: Wheel::new(count),
             turn_slack: f32::MAX,
             view_woken: 0,
+            gap_new: Due::new(count),
+            gap_list: Vec::with_capacity(count),
+            gap_px: vec![0.0; count],
+            gap_waits: vec![false; count],
+            rested: ([0.0; 3], 0.0, true),
         };
         for n in 0..fixed as u32 {
             b.cut_due.push(n);
@@ -1349,10 +1361,16 @@ impl Brain {
         self.cut_wheel.advance(f64::from(self.moved), &mut self.cut_due);
         self.want_wheel.advance(f64::from(self.moved.max(end) + grew), &mut self.want_due);
         if self.cfg.trial & 64 != 0 {
-            let was = self.want_due.len();
-            self.turn_wheel.advance(f64::from(self.sizes.swung(if self.cfg.trial & 1024 != 0 { 1 } else { 3 })), &mut self.want_due);
-            self.view_woken += (self.want_due.len() - was) as u64;
+            let by = f64::from(self.sizes.swung(if self.cfg.trial & 1024 != 0 { 1 } else { 3 }));
+            if self.cfg.trial & (2048 | 4096) == 0 {
+                let was = self.want_due.len();
+                self.turn_wheel.advance(by, &mut self.want_due);
+                self.view_woken += (self.want_due.len() - was) as u64;
+            } else {
+                self.turn_wheel.advance(by, &mut self.gap_new);
+            }
         }
+        self.serve_gaps();
     }
 
     // ---- The cut ----

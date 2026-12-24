@@ -928,6 +928,11 @@ pub fn lead(b: &Brain) -> f32 {
 /// Finer groups in view that would be wanted and don't exist, though all they hang from is there: how many, how many of
 /// them could be drawn at once because their pages are in the pool, and the most pixels that one is off by.
 pub fn absent(b: &Brain) -> ([u32; 2], f32) {
+    absent_each(b, |_, _| {})
+}
+
+/// The same, and calls `found` with the cell, the group and the pixels of each.
+pub fn absent_each(b: &Brain, mut found: impl FnMut([u32; 2], f32)) -> ([u32; 2], f32) {
     let (mut count, mut most) = ([0; 2], 0.0f32);
     let mut done = std::collections::HashSet::new();
     let mut look = |cell: u32, k: &crate::meta::ChildRef, up: &Node| {
@@ -940,7 +945,9 @@ pub fn absent(b: &Brain) -> ([u32; 2], f32) {
         let content = b.places[cell as usize].content;
         let there = b.pages.table.get(crate::brain::key(content, k.group)).is_some_and(|h| b.pages.assets[h as usize].state == State::Live);
         (count[0], count[1]) = (count[0] + 1, count[1] + u32::from(there));
-        most = most.max(b.cfg.limit_px * b.whole(reach) / d.max(1.0));
+        let px = b.cfg.limit_px * b.whole(reach) / d.max(1.0);
+        most = most.max(px);
+        found([cell, k.group], px);
     };
     for (id, n) in b.nodes.iter().enumerate().filter(|(_, n)| n.is(USED)) {
         if n.is(FIXED) {

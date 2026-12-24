@@ -471,6 +471,8 @@ impl Brain {
         self.lacks_view[id as usize / 64] &= !(1 << (id % 64));
         self.turn_slack = f32::MAX;
         self.turn_wheel.remove(id);
+        self.gap_waits[id as usize] = false;
+        self.gap_px[id as usize] = 0.0;
         let mut slack = LONG;
         if n.is(FIXED) {
             let b = (id - self.supers) as usize;
@@ -607,7 +609,7 @@ impl Brain {
         let (want, slack) = self.wanted(distances, [reach, cap, held], self.cfg.lead_s, [false, seen]);
         if !want {
             if !seen && self.wanted(distances, [reach, cap, held], self.cfg.lead_s, [false, true]).0 {
-                return slack.min(self.waits_for_view(parent, cell, &bx));
+                return slack.min(self.waits_for_view(parent, cell, &bx, self.cfg.limit_px * self.whole(reach) / eye.max(least).max(1.0)));
             }
             return slack;
         }
@@ -617,18 +619,21 @@ impl Brain {
 
     /// A finer group that would be there if it were in view. Whoever it hangs from looks again before it can be: after
     /// so many metres, which this returns, or so many degrees. Half of the way each, because they add up.
-    fn waits_for_view(&mut self, parent: u32, cell: u32, bx: &Box3) -> f32 {
+    fn waits_for_view(&mut self, parent: u32, cell: u32, bx: &Box3, px: f32) -> f32 {
+        self.gap_px[parent as usize] = self.gap_px[parent as usize].max(px);
         self.lacks_view[parent as usize / 64] |= 1 << (parent % 64);
-        if self.cfg.trial & 64 == 0 || !self.winners.by_view {
+        if self.cfg.trial & (64 | 8192) == 0 || !self.winners.by_view {
             return LONG;
         }
         let at = self.local(cell);
         let c: V3 = std::array::from_fn(|k| (bx[k] + bx[k + 3]) * 0.5 - at[k]);
         let (far, radius) = (len(c), 0.5 * len(std::array::from_fn(|k| bx[k + 3] - bx[k])));
         // 512: most of the way for turning. 1024: only for the view as it is, not where it is about to be.
-        let part = if self.cfg.trial & 512 != 0 { 0.9 } else { 0.5 };
+        let part = if self.cfg.trial & 8192 != 0 { 0.0 } else if self.cfg.trial & 512 != 0 { 0.9 } else { 0.5 };
         let off = self.sizes.degrees_off(c, radius + crate::winners::MARGIN * far, if self.cfg.trial & 1024 != 0 { 1 } else { 3 });
-        self.turn_slack = self.turn_slack.min(part * off);
+        if part > 0.0 {
+            self.turn_slack = self.turn_slack.min(part * off);
+        }
         far * ((1.0 - part) * off).to_radians().sin()
     }
 
@@ -664,7 +669,7 @@ impl Brain {
         let (want, sleep) = if seen { (want, sleep) } else { self.round_wanted(d, [reach, cap], page, [false, false]) };
         if !want {
             if in_view {
-                return slack.min(sleep).min(self.waits_for_view(parent, cell, &bx));
+                return slack.min(sleep).min(self.waits_for_view(parent, cell, &bx, self.cfg.limit_px * self.whole(reach) / d.max(1.0)));
             }
             return slack.min(sleep);
         }

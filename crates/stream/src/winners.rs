@@ -30,6 +30,7 @@ const ANSWERED: u32 = 8;
 pub(crate) const MARGIN: f32 = 0.15;
 /// After a turn by so much, as a cosine, it is asked what isn't there: 5 degrees, less than that margin.
 const ASKS_AT: f32 = 0.9962;
+const ONE_DEGREE: f32 = 0.999_847_7;
 /// Or after so many metres.
 const ASKS_WAY: f32 = 8.0;
 /// Halvings of its distance that what lies outside may lose before the picture itself loses any: from 1.7
@@ -284,6 +285,45 @@ impl Brain {
         let c: V3 = std::array::from_fn(|k| (bx[k] + bx[k + 3]) * 0.5 - at[k]);
         let radius = 0.5 * len(std::array::from_fn(|k| bx[k + 3] - bx[k]));
         self.sizes.in_view_soon(c, radius + MARGIN * len(c), self.vel)
+    }
+
+    /// Lets those look again whose gaps show most, so many in a frame.
+    pub(crate) fn serve_gaps(&mut self) {
+        let t = self.cfg.trial;
+        if t & (2048 | 4096 | 8192) == 0 {
+            return;
+        }
+        if t & 8192 != 0 {
+            let dir = self.sizes.dir();
+            if dot(dir, self.rested.0) < ONE_DEGREE {
+                self.rested = (dir, self.now, false);
+            } else if !self.rested.2 && self.now - self.rested.1 >= 0.1 {
+                self.rested.2 = true;
+                for i in 0..self.lacks_view.len() {
+                    let mut bits = self.lacks_view[i];
+                    while bits != 0 {
+                        self.gap_new.push(i as u32 * 64 + bits.trailing_zeros());
+                        bits &= bits - 1;
+                    }
+                }
+            }
+        }
+        while let Some(id) = self.gap_new.pop() {
+            if !std::mem::replace(&mut self.gap_waits[id as usize], true) {
+                self.gap_list.push((self.gap_px[id as usize], id));
+            }
+        }
+        let most = if t & 2048 != 0 { 64 } else { 256 };
+        if self.gap_list.len() > most {
+            self.gap_list.select_nth_unstable_by(most, |a, b| b.0.total_cmp(&a.0));
+        }
+        for (_, id) in self.gap_list.drain(..most.min(self.gap_list.len())) {
+            // Whoever has been looked at meanwhile has nothing to do.
+            if std::mem::replace(&mut self.gap_waits[id as usize], false) {
+                self.want_due.push(id);
+                self.view_woken += 1;
+            }
+        }
     }
 
     /// What isn't there can't say that it came into view, so whoever is coarser looks again: after every few

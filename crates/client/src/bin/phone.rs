@@ -375,6 +375,36 @@ mod native {
         }
     }
 
+    /// How long each gap has been in view without a break, in frames.
+    #[derive(Default)]
+    struct Watch {
+        since: std::collections::HashMap<[u32; 2], [u32; 3]>,
+        frames: u32,
+        longest: [u32; 2],
+        sum: u64,
+        px: f64,
+        left: usize,
+    }
+
+    impl Watch {
+        fn look(&mut self, b: &Brain) {
+            self.frames += 1;
+            let (now, mut count, mut worst) = (self.frames, 0, 0.0f32);
+            check::absent_each(b, |g, px| {
+                let e = self.since.entry(g).or_insert([now, 0, 0]);
+                // The frame it was last seen in, and for how many it has been there, and there and off by much.
+                *e = if e[0] + 1 == now { [now, e[1] + 1, if px > WRONG_PX { e[2] + 1 } else { 0 }] } else { [now, 1, u32::from(px > WRONG_PX)] };
+                self.longest = [self.longest[0].max(e[1]), self.longest[1].max(e[2])];
+                (count, worst) = (count + 1, worst.max(px));
+            });
+            (self.sum, self.px, self.left) = (self.sum + count as u64, self.px + f64::from(worst), count);
+        }
+
+        fn look_end(&mut self) {
+            self.since.clear();
+        }
+    }
+
     /// Land, models and the sharpness of textures.
     type Look = [f32; 3];
 
@@ -539,6 +569,8 @@ mod native {
         let fly = num("--fly", 0.0)? as f32;
         let quick = args.iter().any(|a| a == "--quick");
         let first = args.iter().any(|a| a == "--first");
+        let one = args.iter().any(|a| a == "--one-cell");
+        let gaps = args.iter().any(|a| a == "--gaps");
         let (takeoffs, shift) = (num("--takeoffs", 0.0)? as u32, num("--shift", 0.0)?);
         let world = World::read(Path::new(folder))?;
         println!(
@@ -561,7 +593,7 @@ mod native {
             }
             (sum.detail, sum.models, sum.sharp) = (1.0, 1.0, 1.0);
             (sum.fly[0], sum.fly[1]) = (1.0, 1.0);
-            for cell in world.cells(kind) {
+            for cell in world.cells(kind).into_iter().take(if one { 1 } else { usize::MAX }) {
                 let h = &world.briefs[kind].head;
                 let [x, y, z] = h.spawn;
                 let mut places = vec![
@@ -595,12 +627,27 @@ mod native {
                         // Four rounds at half a turn a second, then one slow one: what a frame costs while the view turns,
                         // and what is missing right after.
                         let mut t = Try::new(&world, &sizes, [rows, aspect], mb_s, tries)?;
+                        let mut watch = Watch::default();
                         t.settle(at, dir(0.8, pitch), 60.0, true);
-                        for (what, a_second, frames) in [("still", 0.0, 480), ("fast", std::f32::consts::PI, 480), ("slow", 0.5, 754)] {
+                        for (what, a_second, frames) in [("still", 0.0, 120), ("fast", std::f32::consts::PI, 480), ("slow", 0.5, 480)] {
                             let woken = t.brain.view_woken;
                             t.cpu.clear();
                             for k in 0..frames {
                                 t.frame(at, dir(0.8 + k as f32 / 60.0 * a_second, pitch), false);
+                                if gaps {
+                                    watch.look(&t.brain);
+                                }
+                            }
+                            // And after it, while the camera rests.
+                            for _ in 0..if gaps { 180 } else { 0 } {
+                                t.frame(at, dir(0.8 + (frames - 1) as f32 / 60.0 * a_second, pitch), false);
+                                watch.look(&t.brain);
+                            }
+                            if gaps {
+                                watch.look_end();
+                                println!("GAPS {} {cell:?} {name} {what}: longest {:.2} s, over {WRONG_PX} px {:.2} s, {:.0} in view on average, {:.1} px on average, {} left at rest", world.names[kind],
+                                    watch.longest[0] as f64 * FRAME, watch.longest[1] as f64 * FRAME, watch.sum as f64 / watch.frames as f64, watch.px / watch.frames as f64, watch.left);
+                                watch = Watch::default();
                             }
                             t.cpu.sort_unstable();
                             let n = t.cpu.len();
