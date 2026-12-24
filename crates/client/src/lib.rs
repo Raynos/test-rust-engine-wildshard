@@ -49,6 +49,7 @@ pub mod steps;
 pub mod store;
 pub mod tally;
 pub mod ups;
+pub mod who;
 pub mod zone;
 
 #[cfg(target_arch = "wasm32")]

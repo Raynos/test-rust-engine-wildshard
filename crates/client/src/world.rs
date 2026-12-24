@@ -356,8 +356,8 @@ impl World {
     }
 
     /// The hero that the zone at a cell has.
-    pub fn hero_of(&self, cell: [i32; 2]) -> Option<crate::params::Who> {
-        crate::params::Who::of_zone(&self.kinds[self.kind_at(cell)? as usize].name)
+    pub fn hero_of(&self, cell: [i32; 2]) -> Option<crate::who::Who> {
+        crate::who::Who::of_zone(&self.kinds[self.kind_at(cell)? as usize].name)
     }
 
     /// Goes on from [`Loading::start`] once the graphics card is there.

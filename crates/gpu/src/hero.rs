@@ -9,6 +9,8 @@ use hero::{Hero, MOST_BONES, Matrix};
 pub const PAINTS: usize = 64;
 /// Pixels of the sun's picture on each side.
 pub const SUN_SIDE: u32 = 512;
+/// So many bodies are on the card at the most, whoever they are: who one is, and who one may be soon.
+pub const SEATS: usize = 3;
 /// Metres from the camera from which on the second, simpler surface does.
 const FAR: f32 = 20.0;
 
@@ -259,6 +261,7 @@ mod card {
         hero: Hero,
         row: HeroRow,
         rows: GpuBuffer,
+        found: GpuBuffer,
         corners: GpuBuffer,
         indexes: GpuBuffer,
         place: GpuBindGroup,
@@ -286,6 +289,27 @@ mod card {
         /// Somebody has said where it stands.
         stands: bool,
         part: Part,
+        /// Its picture, and what the sun sees.
+        pictures: [GpuTexture; 2],
+    }
+    /// The browser would keep all of that until it tidies up, and that may take minutes.
+    impl Drop for HeroPainter {
+        fn drop(&mut self) {
+            let small = [
+                &self.rows,
+                &self.falls,
+                &self.falls_on,
+                &self.kept,
+                &self.back,
+            ];
+            for b in small
+                .into_iter()
+                .chain([&self.corners, &self.indexes, &self.found])
+            {
+                b.destroy();
+            }
+            self.pictures.iter().for_each(GpuTexture::destroy);
+        }
     }
 
     /// What `HeroPainter::new` needs of the renderer, so that nothing of that is borrowed while it waits.
@@ -296,6 +320,7 @@ mod card {
         light: &'static str,
         samples: u32,
         rows: GpuBuffer,
+        found: GpuBuffer,
         corners: GpuBuffer,
         indexes: GpuBuffer,
         kept: GpuBuffer,
@@ -355,6 +380,7 @@ mod card {
                 light: gpu.light_format,
                 samples: gpu.setup.samples,
                 rows,
+                found,
                 kept,
                 back,
                 falls,
@@ -608,8 +634,8 @@ mod card {
                 ("format", "depth32float".into()),
                 ("usage", (SAMPLED | DRAWN_TO).into()),
             ]);
-            let shadow = t.device.create_texture(d.unchecked_ref()).map_err(text)?;
-            let shadow: JsValue = shadow.create_view().map_err(text)?.into();
+            let by_sun = t.device.create_texture(d.unchecked_ref()).map_err(text)?;
+            let shadow: JsValue = by_sun.create_view().map_err(text)?.into();
             let depth = obj(&[
                 ("view", shadow.clone()),
                 ("depthLoadOp", "clear".into()),
@@ -658,6 +684,8 @@ mod card {
                 falls_on: tools.falls_on,
                 stands: false,
                 part: Part::ALL,
+                pictures: [picture, by_sun],
+                found: tools.found,
             })
         }
 

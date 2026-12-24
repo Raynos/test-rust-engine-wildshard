@@ -695,17 +695,31 @@
       });
       rows.push(make("div", "setting", make("span", "", speed), make("div", "slide", range, now)));
     }
-    if (!engine() || engine().hero) rows.push(...heroRow());
+    if (!engine() || engine().heroes) rows.push(...heroRow());
     return [...rows, ...savedRow()];
   }
 
-  /** Whom one walks as: the spirit on the roads and in each zone its hero, or always the one or the other. All are seen from behind, come after PLAY, and maybe not at all. */
+  /** Whom one walks as: the spirit on the roads and in each zone its hero, or always the same. All are seen from behind, come after PLAY, and maybe not at all. The engine says who there is, `crates/client/src/who.rs`. */
   function heroRow() {
-    const asked = new URLSearchParams(location.search).get("hero"), on = saved.hero ?? { 1: true, rook: true, spirit: false }[asked] ?? "auto", help = make("p", "", "The graphics card or the server doesn't show anybody this time. You see through your own eyes.");
+    // Older pages saved true for Rook and false for the spirit.
+    const named = (who) => ({ true: "rook", false: "spirit", 1: "rook" })[who] ?? who, now = named(saved.hero ?? new URLSearchParams(location.search).get("hero"));
+    const help = make("p", "", "The graphics card or the server doesn't show anybody this time. You see through your own eyes."), homes = make("p"), place = make("div");
     help.hidden = true;
-    const row = choices("Walk as", on, [["Automatic", "auto"], ["Spirit", false], ["Rook", true]], (to) => { saved.hero = to; if (entered) engine()?.hero?.(to); save(); });
-    void (async () => { do help.hidden = engine()?.hero?.() !== "failed", await sleep(1000); while (help.isConnected); })();
-    return [row, make("p", "", "Automatic: the spirit on the roads, and Rook in Cratefall."), help];
+    const fill = () => {
+      const all = engine().heroes.split("\n").map((line) => line.split("\t")), zones = all.filter(([, , zone]) => zone);
+      const on = all.some(([name]) => name === now) ? now : "auto";
+      place.replaceChildren(choices("Walk as", on, [["Automatic", "auto"], ...all.map(([name, text]) => [text, name])], (to) => { saved.hero = to; if (entered) engine()?.hero?.(to); save(); }));
+      homes.textContent = `Automatic: the spirit on the roads, and in a zone its hero: ${zones.map(([, text, zone]) => `${text} in ${zone}`).join(", ")}.`;
+    };
+    if (engine()) fill();
+    void (async () => {
+      do {
+        if (!homes.textContent && engine()) fill();
+        help.hidden = engine()?.hero?.() !== "failed";
+        await sleep(500);
+      } while (help.isConnected);
+    })();
+    return [place, homes, help];
   }
 
   // ---- the saved world -----------------------------------------------------------------------

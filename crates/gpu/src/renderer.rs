@@ -16,7 +16,7 @@ use web_sys::{
 use crate::cover::{self, Cover};
 use crate::device::{ErrorLog, Gpu};
 use crate::gently::{LOT, Order, compile};
-use crate::hero::HeroPainter;
+use crate::hero::{HeroPainter, SEATS};
 use crate::js::{FrameQueue, callback, get, list, message, now_ms, obj, set};
 use crate::pipelines::{PipelineManager, Work, WorldDescriptor, blend_add};
 use crate::pools::{COPY_DST, Pools, STEP_BYTES, UNIFORM, buffer};
@@ -126,7 +126,7 @@ pub struct Renderer {
     /// Somebody on foot. Gone with the device.
     /// The bodies on this card. Only those that stand somewhere are drawn: one, and two while the one turns
     /// into the other.
-    pub heroes: [Option<HeroPainter>; 2],
+    pub heroes: [Option<HeroPainter>; SEATS],
     canvas: OffscreenCanvas,
     context: GpuCanvasContext,
     engine: Engine,
@@ -297,7 +297,7 @@ impl Renderer {
             gpu,
             pools,
             pipelines,
-            heroes: [None, None],
+            heroes: Default::default(),
             canvas,
             context,
             engine,

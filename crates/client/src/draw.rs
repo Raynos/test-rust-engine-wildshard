@@ -25,11 +25,12 @@ use crate::flight::{POSE, Pose, Route, camera_at};
 use crate::hero::{LOADS, OnFoot, Walks};
 use crate::hiding::Hiding;
 use crate::loss;
-use crate::params::{Choice, Mode, Params, Who};
+use crate::params::{Choice, Mode, Params};
 use crate::report::{Now, Parts, flag, frame, job, part};
 use crate::share::{Share, Taken};
 use crate::shared::{In, Shared};
 use crate::source::Recipe;
+use crate::who::Who;
 use crate::world::{Loading, World};
 use crate::{alloc, scene, spawn_worker};
 
@@ -533,15 +534,10 @@ impl App {
 
     /// Who is seen on foot. Whoever rides wants to see it, so then there is always somebody.
     fn choice(&self) -> Choice {
-        let choice = match self.shared.load(In::Hero) {
-            0 => self.params.hero,
-            1 => Choice::Nobody,
-            2 => Choice::Always(Who::Spirit),
-            3 => Choice::Always(Who::Rook),
-            _ => Choice::Zones,
-        };
+        let said = Choice::numbered(self.shared.load(In::Hero) as usize);
+        let choice = said.unwrap_or(self.params.hero);
         match choice {
-            Choice::Nobody if self.boards && self.walking => Choice::Always(Who::Spirit),
+            Choice::Nobody if self.boards && self.walking => Choice::Always(Who::SPIRIT),
             choice => choice,
         }
     }
@@ -838,8 +834,8 @@ impl App {
             let (width, height) = r.size();
             let world = self.world.as_ref();
             let hero_of = |cell| world.and_then(|w| w.hero_of(cell));
-            let at = self.camera.at;
-            if let Some(why) = self.hero.load(r, choice, at, hero_of, self.boards) {
+            let way = (self.camera.at, self.camera.velocity());
+            if let Some(why) = self.hero.load(r, choice, way, hero_of, self.boards) {
                 tell(&self.scope, "warning", &why);
             }
             let on_foot = self.feet.way == Way::Walking && !self.autopilot;

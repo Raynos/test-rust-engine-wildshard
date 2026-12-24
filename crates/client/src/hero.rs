@@ -6,7 +6,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use glam::{Quat, Vec3};
-use gpu::hero::{DIPS, HeroPainter, Stand, Tools};
+use gpu::hero::{DIPS, HeroPainter, Part, Stand, Tools};
 use gpu::js::{message, obj};
 use gpu::renderer::Renderer;
 use hero::{Follow, Hero, LENS, Look, Motion, Player, Ride};
@@ -19,7 +19,8 @@ use web_sys::{DedicatedWorkerGlobalScope, Response};
 use crate::camera::WorldPos;
 use crate::change::{Place, Worn, ahead};
 use crate::feet::Feet;
-use crate::params::{Choice, Who};
+use crate::params::Choice;
+use crate::who::Who;
 
 /// Something this many metres off, on the way to the sun, still lays its shadow on it.
 const SUN: f32 = 80.0;
@@ -29,6 +30,9 @@ const EASE: f32 = 0.12;
 const BAKED: f32 = 0.35;
 /// How much of the sky gets under a roof, until the ground there is in view.
 const UNDER_ROOF: f32 = 0.55;
+
+/// Faster than this, in metres a second, one only flies past. A board does 40.
+const HURRIES: f32 = 60.0;
 
 /// What `engine2.hero()` says.
 pub const HAVE: [&str; 4] = ["off", "loading", "on", "failed"];
@@ -45,8 +49,6 @@ enum State {
     /// Here, but not on this card.
     Here,
     Ready,
-    /// It can't be had. On foot one sees with one's own eyes, as ever.
-    Failed,
 }
 
 enum News {
@@ -75,9 +77,10 @@ pub struct OnFoot<'a> {
     pub light: (u32, Vec3),
 }
 
-/// One body on its way here.
+/// One of the `SEATS`: somebody's body, here or on its way.
 #[derive(Default)]
 struct Body {
+    who: Option<Who>,
     state: State,
     inbox: Inbox,
     file: Rc<Vec<u8>>,
@@ -85,17 +88,15 @@ struct Body {
 
 impl Body {
     /// The next step towards having it. Returns what went wrong, once.
-    fn load(&mut self, r: &mut Renderer, who: Who, soon: bool) -> Option<String> {
+    fn load(&mut self, r: &mut Renderer, seat: usize, soon: bool) -> Option<String> {
+        let who = self.who?;
         let news = self.inbox.borrow_mut().take();
         match news {
             Some(News::File(file)) => (self.file, self.state) = (Rc::new(file), State::Here),
             Some(News::Painter(p)) => {
-                (r.heroes[who as usize], self.state) = (Some(*p), State::Ready);
+                (r.heroes[seat], self.state) = (Some(*p), State::Ready);
             }
-            Some(News::Failed(why)) => {
-                self.state = State::Failed;
-                return Some(format!("no hero: {why}"));
-            }
+            Some(News::Failed(why)) => return Some(format!("no hero: {why}")),
             None => {}
         }
         match self.state {
@@ -103,7 +104,7 @@ impl Body {
                 self.state = State::Busy;
                 let inbox = self.inbox.clone();
                 spawn_local(async move {
-                    let news = fetch(who.url(), soon)
+                    let news = fetch(&who.url(), soon)
                         .await
                         .map_or_else(News::Failed, News::File);
                     *inbox.borrow_mut() = Some(news);
@@ -131,14 +132,18 @@ impl Body {
 
     /// Nothing of it is on its way.
     fn rests(&self) -> bool {
-        matches!(self.state, State::Off | State::Ready | State::Failed)
+        matches!(self.state, State::Off | State::Ready)
     }
 }
 
+/// So many of all heroes are here at once, however many there are.
+const SEATS: usize = gpu::hero::SEATS;
+
 #[derive(Default)]
 pub struct Walks {
-    /// By `Who`.
-    bodies: [Body; 2],
+    bodies: [Body; SEATS],
+    /// Those that can't be had, a bit for each `Who`. Where one is wanted, somebody else goes on.
+    failed: u32,
     place: Place,
     /// Who was wanted in the last frame.
     wanted: Who,
@@ -147,77 +152,128 @@ pub struct Walks {
 }
 struct Now {
     worn: Worn,
-    /// By `Who`: those that one sees.
-    players: [Option<Player>; 2],
+    /// By seat: those that one sees.
+    players: [Option<Player>; SEATS],
     follow: Follow,
     sun: f32,
 }
 
-const ALL: [Who; 2] = [Who::Spirit, Who::Rook];
+/// The seat that somebody has.
+fn seat(bodies: &[Body; SEATS], who: Who) -> Option<usize> {
+    bodies.iter().position(|b| b.who == Some(who))
+}
 
 impl Walks {
     /// Every frame once the player is let in: finds out who is wanted there, and takes the next step towards
-    /// having them, and then whoever may be wanted soon. Returns what went wrong, once. `soon`: the player
-    /// waits for it.
+    /// having them, and then whoever may be wanted soon. Whoever isn't gives up their seat for that. Returns what went
+    /// wrong, once. `way`: where one is, and metres a second. `soon`: the player waits for it.
     pub fn load(
         &mut self,
         r: &mut Renderer,
         choice: Choice,
-        at: WorldPos,
+        way: (WorldPos, Vec3),
         hero_of: impl Fn([i32; 2]) -> Option<Who>,
         soon: bool,
     ) -> Option<String> {
-        let next;
-        (self.wanted, next) = match choice {
+        let (at, velocity) = way;
+        let mut wants = [None; SEATS];
+        match choice {
             Choice::Nobody => return None,
-            Choice::Always(who) => (who, None),
-            Choice::Zones => match self.place.who(at, self.now.is_none(), &hero_of) {
-                Who::Spirit => (Who::Spirit, ahead(at, hero_of)),
-                hero => (hero, Some(Who::Spirit)),
-            },
-        };
-        let (who, other) = (self.wanted, self.wanted.other());
-        let wrong = self.bodies[who as usize].load(r, who, soon);
+            Choice::Always(who) => wants[0] = Some(who),
+            Choice::Zones => {
+                let who = self.place.who(at, self.now.is_none(), &hero_of);
+                wants[0] = Some(who);
+                let here = |who| seat(&self.bodies, who).is_some();
+                let next = ahead(at, velocity, &hero_of, here);
+                // The spirit is always among them: every road wants it.
+                let mut most = 1;
+                for who in [Some(Who::SPIRIT)].into_iter().chain(next).flatten() {
+                    if most < SEATS && !wants.contains(&Some(who)) {
+                        wants[most] = Some(who);
+                        most += 1;
+                    }
+                }
+            }
+        }
+        self.wanted = wants[0]?;
+        // Nobody begins to come to a place that is passed in a moment.
+        let calm = soon || velocity.length() < HURRIES;
+        let mut wrong = None;
         // One begins after the other, but what is on its way comes in any case.
-        let begins = next.is_some() && self.bodies[who as usize].rests();
-        let body = &mut self.bodies[other as usize];
-        if begins || !body.rests() {
-            return wrong.or(body.load(r, other, false));
+        let mut rests = true;
+        for who in wants.into_iter().flatten() {
+            if self.failed(who) {
+                continue;
+            }
+            let own = seat(&self.bodies, who);
+            let own = own.or_else(|| self.free(r, &wants, who).filter(|_| rests && calm));
+            let Some(own) = own else { continue };
+            let body = &mut self.bodies[own];
+            if rests || !body.rests() {
+                let why = body.load(r, own, soon && who == self.wanted);
+                if why.is_some() {
+                    self.failed |= 1 << who.number();
+                    *body = Body::default();
+                    wrong = why;
+                }
+            }
+            rests &= body.rests();
         }
         wrong
+    }
+    fn failed(&self, who: Who) -> bool {
+        self.failed & 1 << who.number() != 0
+    }
+
+    /// A seat for somebody new: an empty one, or that of somebody who isn't wanted and whom nobody sees.
+    fn free(&mut self, r: &mut Renderer, wants: &[Option<Who>], who: Who) -> Option<usize> {
+        let worn = |who| (self.now.as_ref()).is_some_and(|n| n.worn.part(who).is_some());
+        let empty = self.bodies.iter().position(|b| b.who.is_none());
+        let own = empty.or_else(|| {
+            let idle = |b: &Body| b.who.is_some_and(|w| !wants.contains(&Some(w)) && !worn(w));
+            self.bodies.iter().position(idle)
+        })?;
+        // With the painter goes all that it has on the card, and with the inbox whatever is still on its way.
+        r.heroes[own] = None;
+        self.bodies[own] = Body {
+            who: Some(who),
+            ..Default::default()
+        };
+        Some(own)
     }
 
     /// The card was lost, and with it all that was on it. Answers from the old one go nowhere.
     pub fn new_card(&mut self) {
         for body in &mut self.bodies {
             body.inbox = Inbox::default();
-            body.state = match body.state {
-                State::Failed => State::Failed,
-                _ if body.file.is_empty() => State::Off,
-                _ => State::Here,
+            body.state = if body.file.is_empty() {
+                State::Off
+            } else {
+                State::Here
             };
         }
     }
 
-    /// The place in `HAVE`. Where the zones say who one is, the other goes on until that one comes.
+    /// The place in `HAVE`. Where the zones say who one is, somebody else goes on until that one comes.
     pub fn have(&self, choice: Choice) -> usize {
-        let of = |who: Who| match self.bodies[who as usize].state {
-            State::Failed => 3,
-            State::Ready => ON,
+        let ready = |b: &Body| matches!(b.state, State::Ready);
+        let of = |who: Who| match seat(&self.bodies, who) {
+            _ if self.failed(who) => 3,
+            Some(own) if ready(&self.bodies[own]) => ON,
             _ => LOADS,
         };
         match choice {
             Choice::Nobody => 0,
             Choice::Always(who) => of(who),
-            Choice::Zones if of(self.wanted.other()) == ON => ON,
-            Choice::Zones => of(self.wanted),
+            Choice::Zones if self.bodies.iter().any(ready) => ON,
+            Choice::Zones => of(self.wanted).min(of(Who::SPIRIT)),
         }
     }
 
     /// The height of the water around whoever is on foot, in metres of the zone's cell.
     pub fn water(&self, r: &Renderer) -> Option<f32> {
         let who = self.now.as_ref()?.worn.who();
-        r.heroes[who as usize].as_ref()?.water()
+        r.heroes[seat(&self.bodies, who)?].as_ref()?.water()
     }
 
     /// Nobody is on foot, or they don't want to see anybody.
@@ -241,7 +297,8 @@ impl Walks {
             self.leave(r);
             return None;
         };
-        let here = |who: Who| r.heroes[who as usize].is_some();
+        let bodies = &self.bodies;
+        let here = |who| seat(bodies, who).is_some_and(|s| r.heroes[s].is_some());
         let first = self.now.is_none();
         match &mut self.now {
             Some(now) => {
@@ -253,7 +310,7 @@ impl Walks {
             None => {
                 self.now = Some(Now {
                     worn: Worn::new(self.wanted, here)?,
-                    players: [None, None],
+                    players: Default::default(),
                     follow: Follow::new(),
                     sun: 1.0,
                 });
@@ -274,13 +331,16 @@ impl Walks {
         };
 
         // Who comes takes over the step from who was there, and what is known of the water.
-        let mut comes = [false; 2];
-        for who in ALL {
-            let (i, k) = (who as usize, who.other() as usize);
-            if now.players[i].is_some() || now.worn.part(who).is_none() {
+        let mut comes = [false; SEATS];
+        // What of each seat's body is there now.
+        let parts: [Option<Part>; SEATS] =
+            std::array::from_fn(|i| self.bodies[i].who.and_then(|who| now.worn.part(who)));
+        for i in 0..SEATS {
+            if now.players[i].is_some() || parts[i].is_none() {
                 continue;
             }
-            let was = now.players[k].as_ref().zip(heroes[k].as_ref());
+            let was = (0..SEATS).find(|&k| k != i && now.players[k].is_some());
+            let was = was.and_then(|k| now.players[k].as_ref().zip(heroes[k].as_ref()));
             let water = was.and_then(|(_, p)| p.water());
             let hero = heroes[i].as_ref()?.hero();
             let player = match was {
@@ -291,9 +351,8 @@ impl Walks {
             (now.players[i], comes[i]) = (Some(player), true);
             heroes[i].as_mut()?.told_of_water(water);
         }
-        for who in ALL {
-            let i = who as usize;
-            if now.worn.part(who).is_some() {
+        for i in 0..SEATS {
+            if parts[i].is_some() {
                 now.players[i]
                     .as_mut()?
                     .go(heroes[i].as_ref()?.hero(), motion, dt);
@@ -309,7 +368,9 @@ impl Walks {
         let base = o.feet.middle();
         let feet = o.eyes.moved(Vec3::NEG_Y * EYES);
         let at = feet.from(base);
-        let water = heroes[now.worn.who() as usize].as_ref()?.water();
+        let water = heroes[seat(&self.bodies, now.worn.who())?]
+            .as_ref()?
+            .water();
         let look = Look {
             feet: at,
             velocity: motion.velocity,
@@ -331,9 +392,8 @@ impl Walks {
         let low = at + Vec3::Y * 0.15;
         let feet_lit = o.feet.sweep(0.05, low, to_sun * SUN).is_none();
         let sky = 1.0 + (UNDER_ROOF - 1.0) * now.follow.roof();
-        for who in ALL {
-            let i = who as usize;
-            let (Some(player), Some(part)) = (&now.players[i], now.worn.part(who)) else {
+        for i in 0..SEATS {
+            let (Some(player), Some(part)) = (&now.players[i], parts[i]) else {
                 continue;
             };
             let stand = Stand {

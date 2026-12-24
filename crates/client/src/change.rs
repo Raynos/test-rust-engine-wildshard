@@ -1,10 +1,11 @@
 //! Who one is where: the spirit on every road, and in a zone the hero that it has. And how the one turns into the
 //! other: `hero.rs` does what is said here, and draws it.
 
+use glam::Vec3;
 use gpu::hero::Part;
 
 use crate::camera::WorldPos;
-use crate::params::Who;
+use crate::who::Who;
 
 /// Metres from a zone's middle to where one becomes its hero: where its land ends and the road begins. The
 /// middle of the road is at 281.25.
@@ -14,6 +15,12 @@ const PLAY: f32 = 3.0;
 /// Metres from the edge of a zone with a hero at which that hero is fetched. At 40 m/s, the fastest on
 /// a board, that leaves ten seconds.
 const AHEAD: f32 = 400.0;
+/// Whose zone is nearest counts from where one will be in so many seconds.
+const SOON: f32 = 3.0;
+/// Another's zone has to be so many metres nearer before they are fetched in place of one who is here.
+const NEARER: f32 = 20.0;
+/// How many are fetched ahead, at most: the zones of two may be as near as each other.
+pub const NEXT: usize = 2;
 
 /// Seconds that a change takes. `?change=` says otherwise, to look at it.
 pub const TAKES: f32 = 0.45;
@@ -25,7 +32,7 @@ const HIGH: f32 = 2.2;
 fn off(at: WorldPos, cell: [i32; 2]) -> f32 {
     let d = at.from(WorldPos {
         cell,
-        pos: glam::Vec3::ZERO,
+        pos: Vec3::ZERO,
     });
     d.x.abs().max(d.z.abs())
 }
@@ -56,15 +63,35 @@ impl Place {
     }
 }
 
-/// The hero of a zone that one may soon be in.
-pub fn ahead(at: WorldPos, hero_of: impl Fn([i32; 2]) -> Option<Who>) -> Option<Who> {
-    let near = |x: i32, z: i32| {
+/// The heroes of the zones that one may soon be in, the nearest first. `here`: whoever is loaded.
+pub fn ahead(
+    at: WorldPos,
+    velocity: Vec3,
+    hero_of: impl Fn([i32; 2]) -> Option<Who>,
+    here: impl Fn(Who) -> bool,
+) -> [Option<Who>; NEXT] {
+    let soon = at.moved(velocity * SOON);
+    let mut next: [Option<(Who, f32)>; NEXT] = [None; NEXT];
+    for (x, z) in (-1..=1).flat_map(|x| (-1..=1).map(move |z| (x, z))) {
         let cell = [at.cell[0] + x, at.cell[1] + z];
-        hero_of(cell).filter(|_| off(at, cell) < EDGE + AHEAD)
-    };
-    (-1..=1)
-        .flat_map(|x| (-1..=1).map(move |z| (x, z)))
-        .find_map(|(x, z)| near(x, z))
+        let Some(who) = hero_of(cell).filter(|_| off(at, cell) < EDGE + AHEAD) else {
+            continue;
+        };
+        let far = off(soon, cell) - if here(who) { NEARER } else { 0.0 };
+        // The same zone may lie there more than once.
+        if let Some(same) = next.iter().position(|n| n.is_some_and(|n| n.0 == who)) {
+            if next[same].is_some_and(|n| n.1 <= far) {
+                continue;
+            }
+            next[same..].rotate_left(1);
+            next[NEXT - 1] = None;
+        }
+        if let Some(i) = next.iter().position(|n| n.is_none_or(|n| far < n.1)) {
+            next[i..].rotate_right(1);
+            next[i] = Some((who, far));
+        }
+    }
+    next.map(|n| n.map(|n| n.0))
 }
 
 /// From a body of light to a lit one, or the other way. If one turns round, it runs back on the way it came.
@@ -84,9 +111,10 @@ pub struct Worn {
 }
 
 impl Worn {
-    /// At once, without a change. If the one who is wanted isn't here, then the other. None: nobody is.
+    /// At once, without a change. If the one who is wanted isn't here, then the spirit, or whoever is. None: nobody is.
     pub fn new(wanted: Who, here: impl Fn(Who) -> bool) -> Option<Self> {
-        let who = [wanted, wanted.other()].into_iter().find(|w| here(*w))?;
+        let first = [wanted, Who::SPIRIT].into_iter();
+        let who = first.chain(Who::all()).find(|w| here(*w))?;
         Some(Self { who, change: None })
     }
 
@@ -115,7 +143,7 @@ impl Worn {
     /// What of a body is there now.
     pub fn part(&self, who: Who) -> Option<Part> {
         match self.change {
-            Some(c) => Some(c.part(who)),
+            Some(c) => (who == c.from || who == c.to).then(|| c.part(who)),
             None => (who == self.who).then_some(Part::ALL),
         }
     }
@@ -147,11 +175,12 @@ impl Change {
         (self.over >= 1.0).then_some(self.to)
     }
 
-    /// What of a body is there now: of the one that was, or of the one that comes.
+    /// What of a body is there now: of the one that was, or of the one that comes. From one hero to another the
+    /// one turns to light while the other rises.
     pub fn part(&self, who: Who) -> Part {
         let t = self.over;
         let high = |t: f32| LOW + (HIGH - LOW) * t;
-        let (cut, shade) = if self.to == Who::Spirit {
+        let (cut, shade) = if self.to == Who::SPIRIT {
             // All of the hero turns to light, and the spirit rises in it.
             (between(t, 0.42, 1.0), between(t, 0.3, 0.9))
         } else {
@@ -159,10 +188,11 @@ impl Change {
             (between(t, 0.0, 0.42), between(t, 0.1, 0.6))
         };
         let (cut, comes) = (high(cut), who == self.to);
-        let (light, colours) = match (who, comes) {
-            (Who::Spirit, _) => (0.0, Part::FAR),
-            (_, true) => (0.0, high(between(t, 0.5, 1.0))),
-            (_, false) => (between(t, 0.0, 0.3), Part::FAR),
+        let spirit = who == Who::SPIRIT;
+        let (light, colours) = match comes {
+            _ if spirit => (0.0, Part::FAR),
+            true => (0.0, high(between(t, 0.5, 1.0))),
+            false => (between(t, 0.0, 0.3), Part::FAR),
         };
         Part {
             from: if comes { -Part::FAR } else { cut },
@@ -171,7 +201,7 @@ impl Change {
             light,
             shade: if comes { shade } else { 1.0 - shade },
             // Both have the same. The spirit's isn't touched by the change.
-            board: who == Who::Spirit,
+            board: spirit || (!comes && self.to != Who::SPIRIT),
         }
     }
 }
@@ -179,7 +209,6 @@ impl Change {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use glam::Vec3;
 
     fn at(x: f32) -> WorldPos {
         WorldPos {
@@ -190,7 +219,7 @@ mod tests {
     }
     /// Rook's zone is east of the village.
     fn hero_of(cell: [i32; 2]) -> Option<Who> {
-        (cell == [1, 0]).then_some(Who::Rook)
+        (cell == [1, 0]).then_some(Who::ROOK)
     }
     /// The edge of that zone, from the village's middle.
     const ITS: f32 = gpu::rows::CELL_METRES - EDGE;
@@ -198,7 +227,7 @@ mod tests {
     #[test]
     fn one_changes_at_the_edge_and_not_all_the_time() {
         let mut p = Place::default();
-        assert_eq!(p.who(at(0.0), true, hero_of), Who::Spirit);
+        assert_eq!(p.who(at(0.0), true, hero_of), Who::SPIRIT);
         let mut seen = Vec::new();
         for x in [
             ITS - 30.0,
@@ -211,34 +240,81 @@ mod tests {
         ] {
             seen.push(p.who(at(x), false, hero_of));
         }
-        use Who::{Rook, Spirit};
-        assert_eq!(seen, [Spirit, Spirit, Rook, Rook, Rook, Spirit, Spirit]);
+        let (s, r) = (Who::SPIRIT, Who::ROOK);
+        assert_eq!(seen, [s, s, r, r, r, s, s]);
         // Whoever walks along the edge, a metre to and fro, stays who they are.
         for i in 0..100 {
-            assert_eq!(p.who(at(ITS + (i as f32).sin()), false, hero_of), Spirit);
+            assert_eq!(p.who(at(ITS + (i as f32).sin()), false, hero_of), s);
         }
     }
 
     #[test]
     fn who_begins_to_walk_in_a_zone_is_its_hero_at_once() {
         let mut p = Place::default();
-        assert_eq!(p.who(at(ITS + 0.5), true, hero_of), Who::Rook);
+        assert_eq!(p.who(at(ITS + 0.5), true, hero_of), Who::ROOK);
         // And somewhere else, the next time, nothing is left of that.
-        assert_eq!(p.who(at(ITS - 0.5), true, hero_of), Who::Spirit);
-        assert_eq!(p.who(at(-500.0), false, hero_of), Who::Spirit);
+        assert_eq!(p.who(at(ITS - 0.5), true, hero_of), Who::SPIRIT);
+        assert_eq!(p.who(at(-500.0), false, hero_of), Who::SPIRIT);
+    }
+
+    /// Each has a zone of their own, all round the village.
+    const HUNTER: Who = Who::made_up(2);
+    const RIDER: Who = Who::made_up(3);
+    fn many(cell: [i32; 2]) -> Option<Who> {
+        match cell {
+            [1, 0] => Some(Who::ROOK),
+            [0, 1] => Some(HUNTER),
+            [-1, 0] | [-1, 1] => Some(RIDER),
+            _ => None,
+        }
     }
 
     #[test]
     fn a_hero_is_fetched_before_the_edge_is_there() {
-        assert_eq!(ahead(at(0.0), hero_of), Some(Who::Rook));
-        assert_eq!(ahead(at(ITS - AHEAD + 1.0), hero_of), Some(Who::Rook));
-        assert_eq!(ahead(at(ITS - AHEAD - 1.0), hero_of), None);
-        assert_eq!(ahead(at(0.0), |_| None), None);
+        let go = |x: f32| ahead(at(x), Vec3::ZERO, hero_of, |_| false);
+        assert_eq!(go(0.0), [Some(Who::ROOK), None]);
+        assert_eq!(go(ITS - AHEAD + 1.0), [Some(Who::ROOK), None]);
+        assert_eq!(go(ITS - AHEAD - 1.0), [None; 2]);
+        assert_eq!(ahead(at(0.0), Vec3::ZERO, |_| None, |_| false), [None; 2]);
+    }
+
+    #[test]
+    fn of_many_the_nearest_two_are_fetched_and_each_once() {
+        let nobody = |_: Who| false;
+        let go = |x: f32, vx: f32| ahead(at(x), Vec3::X * vx, many, nobody);
+        assert_eq!(go(100.0, 0.0), [Some(Who::ROOK), Some(HUNTER)]);
+        assert_eq!(go(-100.0, 0.0), [Some(RIDER), Some(HUNTER)]);
+        // Where one is going counts, and not only where one is.
+        assert_eq!(go(-20.0, 0.0)[0], Some(RIDER));
+        assert_eq!(go(-20.0, 40.0)[0], Some(Who::ROOK));
+        // Somebody who is here isn't sent away for a few metres.
+        let only = |who: Who| who == Who::ROOK;
+        assert_eq!(ahead(at(-5.0), Vec3::ZERO, many, only)[0], Some(Who::ROOK));
+        assert_eq!(ahead(at(-50.0), Vec3::ZERO, many, only)[0], Some(RIDER));
+    }
+
+    #[test]
+    fn one_hero_turns_into_another_too() {
+        let mut w = Worn::new(Who::ROOK, |_| true).unwrap();
+        for _ in 0..20 {
+            w.go(HUNTER, |_| true, DT, TAKES);
+        }
+        let (was, comes) = (w.part(Who::ROOK).unwrap(), w.part(HUNTER).unwrap());
+        assert_eq!((was.from, w.part(Who::SPIRIT)), (comes.to, None));
+        // There is one board under both.
+        assert!(was.board && !comes.board && was.light > 0.9);
+        // Somebody else is wanted before that is over: one after the other.
+        for i in 0..100 {
+            w.go(RIDER, |_| true, DT, TAKES);
+            let seen = [Who::SPIRIT, Who::ROOK, HUNTER, RIDER].map(|who| w.part(who).is_some());
+            assert!(seen.iter().filter(|s| **s).count() <= 2, "{i} {seen:?}");
+        }
+        assert_eq!((w.who(), w.part(RIDER)), (RIDER, Some(Part::ALL)));
     }
 
     #[test]
     fn a_change_begins_and_ends_as_nothing_but_one_body() {
-        for (from, to) in [(Who::Spirit, Who::Rook), (Who::Rook, Who::Spirit)] {
+        for (from, to) in [(Who::SPIRIT, Who::ROOK), (Who::ROOK, Who::SPIRIT)] {
             let mut c = Change::new(from, to);
             let all = |p: Part| p.from < LOW + 0.1 && p.to > HIGH - 0.1;
             let none = |p: Part| p.to < LOW + 0.1 || p.from > HIGH - 0.1;
@@ -267,73 +343,73 @@ mod tests {
 
     const DT: f32 = 0.01;
     fn both(w: &Worn) -> bool {
-        w.part(Who::Spirit).is_some() && w.part(Who::Rook).is_some()
+        w.part(Who::SPIRIT).is_some() && w.part(Who::ROOK).is_some()
     }
 
     #[test]
     fn who_comes_late_comes_when_they_are_here() {
-        let only = |who: Who| who == Who::Spirit;
-        assert_eq!(Worn::new(Who::Rook, |_| false), None);
+        let only = |who: Who| who == Who::SPIRIT;
+        assert_eq!(Worn::new(Who::ROOK, |_| false), None);
         // Rook's file is missing: one stays the spirit, all over his zone.
-        let mut w = Worn::new(Who::Rook, only).unwrap();
+        let mut w = Worn::new(Who::ROOK, only).unwrap();
         for _ in 0..500 {
-            assert!(w.go(Who::Rook, only, DT, TAKES));
-            assert_eq!(w.part(Who::Spirit), Some(Part::ALL));
-            assert_eq!(w.part(Who::Rook), None);
+            assert!(w.go(Who::ROOK, only, DT, TAKES));
+            assert_eq!(w.part(Who::SPIRIT), Some(Part::ALL));
+            assert_eq!(w.part(Who::ROOK), None);
         }
         // Now it is here.
         for i in 0..45 {
-            assert_eq!(w.who(), Who::Spirit, "{i}");
-            w.go(Who::Rook, |_| true, DT, TAKES);
+            assert_eq!(w.who(), Who::SPIRIT, "{i}");
+            w.go(Who::ROOK, |_| true, DT, TAKES);
         }
-        assert_eq!((w.who(), w.part(Who::Spirit)), (Who::Rook, None));
-        assert_eq!(w.part(Who::Rook), Some(Part::ALL));
+        assert_eq!((w.who(), w.part(Who::SPIRIT)), (Who::ROOK, None));
+        assert_eq!(w.part(Who::ROOK), Some(Part::ALL));
         // The graphics card was lost: whoever comes back first is there at once.
-        assert!(!w.go(Who::Rook, |_| false, DT, TAKES));
-        assert!(w.go(Who::Rook, only, DT, TAKES));
-        assert_eq!(w.part(Who::Spirit), Some(Part::ALL));
+        assert!(!w.go(Who::ROOK, |_| false, DT, TAKES));
+        assert!(w.go(Who::ROOK, only, DT, TAKES));
+        assert_eq!(w.part(Who::SPIRIT), Some(Part::ALL));
     }
 
     #[test]
     fn another_choice_in_the_middle_of_a_change() {
-        let mut w = Worn::new(Who::Spirit, |_| true).unwrap();
+        let mut w = Worn::new(Who::SPIRIT, |_| true).unwrap();
         let mut last = Part::FAR;
         for i in 0..200 {
             // The menu says one, then the other, then the first again.
             let wanted = if (15..30).contains(&i) {
-                Who::Spirit
+                Who::SPIRIT
             } else {
-                Who::Rook
+                Who::ROOK
             };
             assert!(w.go(wanted, |_| true, DT, TAKES));
             if both(&w) {
-                let from = w.part(Who::Spirit).unwrap().from;
+                let from = w.part(Who::SPIRIT).unwrap().from;
                 assert!(last == Part::FAR || (from - last).abs() < 0.25, "{i}");
                 last = from;
             }
         }
-        assert_eq!(w.who(), Who::Rook);
+        assert_eq!(w.who(), Who::ROOK);
         // Its body is gone in the middle of a change.
         for _ in 0..10 {
-            w.go(Who::Spirit, |_| true, DT, TAKES);
+            w.go(Who::SPIRIT, |_| true, DT, TAKES);
         }
         assert!(both(&w));
-        w.go(Who::Spirit, |who| who == Who::Rook, DT, TAKES);
-        assert_eq!(w.part(Who::Rook), Some(Part::ALL));
+        w.go(Who::SPIRIT, |who| who == Who::ROOK, DT, TAKES);
+        assert_eq!(w.part(Who::ROOK), Some(Part::ALL));
     }
 
     #[test]
     fn who_turns_round_goes_back_from_where_it_is() {
-        let mut c = Change::new(Who::Spirit, Who::Rook);
+        let mut c = Change::new(Who::SPIRIT, Who::ROOK);
         for _ in 0..20 {
-            assert_eq!(c.go(Who::Rook, 0.01, TAKES), None);
+            assert_eq!(c.go(Who::ROOK, 0.01, TAKES), None);
         }
-        let before = c.part(Who::Rook);
-        assert_eq!(c.go(Who::Spirit, 0.0, TAKES), None);
-        assert_eq!(c.part(Who::Rook), before);
+        let before = c.part(Who::ROOK);
+        assert_eq!(c.go(Who::SPIRIT, 0.0, TAKES), None);
+        assert_eq!(c.part(Who::ROOK), before);
         for _ in 0..19 {
-            assert_eq!(c.go(Who::Spirit, 0.01, TAKES), None);
+            assert_eq!(c.go(Who::SPIRIT, 0.01, TAKES), None);
         }
-        assert_eq!(c.go(Who::Spirit, 0.011, TAKES), Some(Who::Spirit));
+        assert_eq!(c.go(Who::SPIRIT, 0.011, TAKES), Some(Who::SPIRIT));
     }
 }

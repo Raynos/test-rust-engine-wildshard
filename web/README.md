@@ -49,9 +49,11 @@ repeats what they say.
 |                 |          | around gives way together                      |
 | `noclip`        | 1        | 0: the camera can't fly through things. Key N  |
 | `walk`          | 0        | 1 starts on foot. Key F                        |
-| `hero`          | `auto`   | Whom one sees from behind on foot: `spirit`,   |
-|                 |          | `rook` (or 1), or 0 for one's own eyes. With   |
-|                 |          | `auto` the spirit, and Rook in Cratefall.      |
+| `hero`          | `auto`   | Whom one sees from behind on foot: a name from |
+|                 |          | `crates/client/src/who.rs`, as `spirit`, or 0  |
+|                 |          | for one's own eyes. With `auto` the spirit,    |
+|                 |          | and in a zone its hero. At most three are on   |
+|                 |          | the card: the spirit, and the nearest two.     |
 |                 |          | Loads `data/<name>.wshero` after PLAY is open  |
 | `change`        | 0.45     | seconds in which one body turns into another   |
 | `aa`            | 4        | samples a pixel: 1, or 4 for smooth edges      |
@@ -394,7 +396,8 @@ results(brief?: boolean): Results1   // any time; true leaves out `series` and `
 reset(): void                        // settle and measure again
 overlay(on: boolean): void           // the numbers in the corner
 mouseSpeed(factor: number): void     // 1 is usual, 0.05 to 10
-hero(who?: "auto" | "spirit" | "rook" | "none"): string // whom one sees from behind on foot; "auto": the
+heroes: string                       // whom one can be, a line for each: name, text for the menu, zone
+hero(who?: "auto" | "none" | name): string // whom one sees from behind on foot; "auto": the
                                      // spirit on the roads, and in each zone its hero. true is Rook, false the
                                      // spirit. Fetches `data/<who>.wshero` when it may be wanted. Says "off",
                                      // "loading", "on" or, if it can't be had, "failed"

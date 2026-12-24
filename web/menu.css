@@ -120,7 +120,7 @@
 #menu .keys dt, #menu .keys dd { display: flex; align-items: center; gap: 5px; }
 #menu kbd { min-width: 28px; box-sizing: border-box; padding: 3px 8px; text-align: center; font: 700 14px/20px var(--wide); letter-spacing: .04em; color: var(--cyan); border: 1px solid var(--line); background: var(--faint); }
 #menu .setting { display: flex; align-items: center; justify-content: space-between; gap: 18px; min-height: 48px; border-top: 1px solid var(--faint); font-size: 13px; }
-#menu .choices { display: flex; border: 1px solid var(--line); }
+#menu .choices { display: flex; flex-wrap: wrap; justify-content: flex-end; border: 1px solid var(--line); }
 #menu .choice { min-width: 72px; padding: 7px 14px; color: var(--dim); }
 #menu .choice:hover { color: #fff; background: var(--faint); }
 #menu .choice[aria-pressed=true] { background: var(--cyan); color: var(--navy); }
