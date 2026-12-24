@@ -39,7 +39,7 @@ export default defineZone({ slug: 'yard' }, (zone) => {
   const lamps = () => { for (let i = 0; i < 5; i++) { const l = new THREE.PointLight('#ffcc88', 5, 10); l.position.x = i; zone.scene.add(l); } };
   /* the yard's light */ ${lamps}
 });`);
-    const run = (...more: string[]) => { const r = spawnSync(process.execPath, [join(src, 'cli.ts'), ...more], { cwd: dir, encoding: 'utf8' }); return { status: r.status, text: r.stdout + r.stderr }; };
+    const run = (...more: string[]) => { const r = spawnSync(process.execPath, [join(src, 'cli.ts'), ...more], { cwd: dir, encoding: 'utf8', env: { ...process.env, WSHARD_SHADERS: 'off' } }); return { status: r.status, text: r.stdout + r.stderr }; };
     write('lamps();');
     let r = run('build', zone, '--no-cook'); assert.equal(r.status, 0, r.text); assert.match(r.text, /is new: commit it/);
     const first = readFileSync(file, 'utf8'), bytes = readFileSync(out);

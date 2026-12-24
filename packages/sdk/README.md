@@ -29,6 +29,9 @@ a zone that depends on the SDK. `<zone>` is a folder or a slug.
   `--exposure 4` for dark zones.
 - `build` cooks only if `WSHARD_COOK`, `target-cook/release/cook` or `target/release/cook`
   exists. `watch` isn't built yet.
+- `build` has Chrome compile every shader of the pack, on its software adapter, and fails with the
+  line Chrome refuses: naga lets through some that a browser then doesn't draw. It needs Chrome, or
+  `CHROME` with its path; `WSHARD_SHADERS=off` builds without this check.
 
 ## A zone
 

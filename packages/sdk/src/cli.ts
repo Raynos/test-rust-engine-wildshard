@@ -80,7 +80,18 @@ async function build(): Promise<number> {
   if (leave.length) print(`WARNING: ${leave.length} things leave while someone may stand at them${never ? `, ${never} of them never show` : ''} (\`wshard check\` fails on them)`, tooNearFaults(leave.slice(0, 5)));
   print('Notes', [...(last?.note ? [last.note] : []), ...notes, ...sheets.slice(0, 5), ...(sheets.length > 5 ? [`and ${sheets.length - 5} more pairs of sheets like these`] : [])]);
   print(`Losses (${pack.losses.length})`, pack.losses);
+  const refused = shaders(out);
+  if (refused) { console.error(refused); return 1; }
   return flags['no-cook'] ? 0 : cook(root, out);
+}
+
+/** What Chrome's own compiler refuses of the pack's shaders. naga, which the cook uses, lets some of it through, and a browser then draws nothing there. */
+function shaders(pack: string): string | undefined {
+  if (process.env.WSHARD_SHADERS === 'off') { console.log('  NOT CHECKED: whether Chrome takes the shaders (WSHARD_SHADERS=off)'); return undefined; }
+  const run = spawnSync(process.execPath, ['--no-warnings', fileURLToPath(new URL('../../../tools/shaders/check.ts', import.meta.url)), pack], { encoding: 'utf8', maxBuffer: 1 << 26 });
+  if (run.status === 0) { console.log(`  shaders: ${run.stdout.trim().replace(/^.*?: /, '')}`); return undefined; }
+  return run.stdout.includes('Chrome refuses') ? `The pack is no good, a browser would draw nothing with these shaders:\n${run.stdout.trimEnd()}`
+    : `Whether Chrome takes the shaders couldn't be checked: ${run.error?.message ?? run.stderr.trim()}\nSet CHROME to its path, or WSHARD_SHADERS=off to build without this check.`;
 }
 
 /** Beside the pack, or away with an old one if the zone has no winds any more. */
