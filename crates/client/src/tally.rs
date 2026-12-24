@@ -117,6 +117,11 @@ impl Tally {
         self.files.iter().flat_map(|f| f.came).map(|c| c[1]).sum()
     }
 
+    /// Requests so far, for zones, tables and the world file.
+    pub fn requests(&self) -> u64 {
+        self.files.iter().flat_map(|f| f.came).map(|c| c[0]).sum()
+    }
+
     /// For whoever has to find the fault: a line for each file.
     pub fn report(&self) -> String {
         let mb = |bytes: u64| format!("{:.1} MB", bytes as f64 / 1e6);

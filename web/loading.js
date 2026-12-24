@@ -242,6 +242,12 @@
   /** This visit downloaded more than the world needs: `{stopped, came, needed, text}`. While it is `stopped`
    *  nothing comes, until the player lets it. */
   let much = null, hadBytes = 0, pausedBox = null;
+  /** The server has asked us to ask less often, and until when that is. Null: it hasn't. All loaders wait together,
+   *  and one small request finds out when it goes on, so nobody may ask again by hand. */
+  let slower = null;
+  /** Nobody can do anything about it, and nothing is wrong with the loaders. */
+  const rests = () => much?.stopped || slower;
+  const HOST = /(^|\.)github\.io$/.test(location.hostname) ? "GitHub" : "The server";
   /** One can fly, says the drawing worker, and whether all is sharp. */
   let fit = false, sharp = false, fitAt = 0;
   /** `{done, total}` of the first view, or null where nobody counts it. */
@@ -404,6 +410,20 @@
     },
     /** After `broken`, something came again. */
     flows() { hint("", true); },
+    /** The server refused a request, and everybody waits for `wait` seconds. `requests`: so many were made before. */
+    slower({ wait, requests }) {
+      slower = clock() + wait * 1000;
+      news = clock();
+      const text = `${HOST} has asked us to slow down. It goes on by itself in about ${count(Math.ceil(wait))} s.`;
+      if (gone) note(text); else hint(text, true);
+      const made = requests ?? "a few";
+      send("slower", `build ${build}, engine ${engine}\nThe server refused after ${made} requests for the world, ${took(clock())} after the page was opened. The first pause: ${wait.toFixed(1)} s`);
+    },
+    faster() {
+      slower = null;
+      news = clock();
+      if (gone) note("The server answers again"); else hint("", true);
+    },
     whole(_, zone) { if (zone) measure(zone); },
     world(bytes) {
       p.world.at(0.5).amount(bytes, bytes);
@@ -636,10 +656,11 @@
     // `flows` is about the whole line; a zone that isn't open yet says itself that it goes on.
     if (data.step === "flows") restBroke = false;
     if (data.step === "broken" && (gone || zones[data.zone]?.opened)) restBroke = true;
-    if (gone && !faulty && ["rest", "part", "too_much", "changed", "back", "left", "replaced"].includes(data.step)) LOADER[data.step](data.value, zones[data.zone]);
+    if (gone && !faulty && ["rest", "part", "too_much", "changed", "back", "left", "replaced", "slower", "faster"].includes(data.step)) LOADER[data.step](data.value, zones[data.zone]);
     if (!gone && !faulty) LOADER[data.step]?.(data.value, zones[data.zone] ?? reading());
   };
   function goOn() {
+    if (slower) return;                      // it would end what is under way, and ask for it once more
     waits = false;
     channel.port1.postMessage("again");
     if (broken.size) return;                 // what is said about it stays until something comes
@@ -661,7 +682,7 @@
   let waits = false;
   /** `news`: something happened that may have brought the line back, so also when nothing has come for a while. */
   const lineBack = (news) => {
-    if (!gone && !faulty && !much?.stopped && !document.hidden && (waits || (news && asked))) goOn();
+    if (!gone && !faulty && !rests() && !document.hidden && (waits || (news && asked))) goOn();
   };
   document.addEventListener("visibilitychange", () => lineBack(true));
   document.addEventListener("visibilitychange", () => tellTroubles());
@@ -1072,7 +1093,7 @@
     // Only time counts in which the page was seen and awake, so not that of a locked phone.
     still = news === newest ? still + (document.hidden ? 0 : Math.min(now - ticked, 1000)) : 0;
     [newest, ticked] = [news, now];
-    if (still < STUCK_MS || much?.stopped || broken.size || (offered && stands()) || navigator.onLine === false) return;
+    if (still < STUCK_MS || rests() || broken.size || (offered && stands()) || navigator.onLine === false) return;
     try {
       if (sessionStorage.getItem(AGAIN)) return;
       sessionStorage.setItem(AGAIN, JSON.stringify({ share: shown, text: report() }));
@@ -1082,7 +1103,7 @@
 
   function offers(now, n) {
     // While the download is broken off, that is said, with a button: no second word takes its place or wipes it.
-    if (!much?.stopped && silent !== (!broken.size && now - Math.max(news, alive) > SILENT_MS)) {
+    if (!rests() && silent !== (!broken.size && now - Math.max(news, alive) > SILENT_MS)) {
       silent = !silent;
       if (silent) {
         offer("Nothing new for 30 s. It may still go on. The details help us find out why.", "Copy details", (b) => copy(b, report()));
@@ -1092,7 +1113,7 @@
     }
     const zone = reading();
     const still = zone ? performance.now() - (reads.at(-1)?.[0] ?? 0) : 0;
-    if (zone && !zone.trouble && !zone.unpacks && still > 8000 && !asked && !much?.stopped) {
+    if (zone && !zone.trouble && !zone.unpacks && still > 8000 && !asked && !rests()) {
       asked = true;
       offer(`Nothing more of ${zone.name} has come for 8 s. You can ask the server again; what is here stays.`, "Ask again", goOn);
     } else if (asked && zone && still < 1000) {
@@ -1137,7 +1158,8 @@
         return corner.remove();
       }
       corner.hidden = !!much?.stopped;           // the panel stands there, and says it
-      if (missing && restBroke) set(corner, `The download broke off, ${mb(missing)} to go. It goes on by itself.`);
+      if (missing && slower) set(corner, `${HOST} has asked us to slow down. ${mb(missing)} to go, and it goes on by itself.`);
+      else if (missing && restBroke) set(corner, `The download broke off, ${mb(missing)} to go. It goes on by itself.`);
       else if (missing) set(corner, `Loading the world: ${mb(missing)} to go${restRate ? `, ${about(missing / restRate)}` : ""}`);
       else if (n) set(corner, `Sharpening: ${count(n.coming)} groups to come`);
     }, PAINT_MS);
@@ -1173,6 +1195,7 @@
     [/loader \d+ broke|\.js didn't start/, "A part of the engine didn't arrive", ["The line may have broken off just then.", RELOAD, "If it happens again, copy the details and send them to us."]],
     [/shared memory/i, "This page can't get shared memory", ["The engine needs memory that all its parts share, and the browser gave none.", "Open it in a normal window, not in a private one.", BROWSER]],
     [/can't use .*=/, "The address has a mistake", ["The page doesn't know one of the options in the address. Take it out, or correct it."]],
+    [/status (429|503)\b/, "The server is busy", [`${HOST} has asked us to slow down. Wait a minute.`, RELOAD]],
     [/status \d+|HTTP status|fetch|network|load failed|\.js\b/i, "The server doesn't answer", ["Look at your connection, or whether the server still runs.", RELOAD]],
   ];
 
@@ -1257,7 +1280,7 @@
   hear.progress = () => {
     whole ||= gone && !lacks();
     const wait = whole ? 0 : left(clock());
-    return { share: whole ? 1 : gone && total() ? got() / total() : shown, got: got(), total: total(), left: wait === null ? null : Math.max(0, wait / 1000), trouble: zones.find((z) => z.trouble)?.trouble ?? (much?.stopped ? "Downloading is paused" : restBroke ? "The download broke off" : ""), ready: whole, sharp: whole && sharp, early: early(), near: near && !early() && !allHere() ? nearSays() : "", moving: p.moves.state === "on" ? `Moving the saved zones: ${p.moves.much()}` : "", fault: faulty, rate: rest?.missing ? restRate : 0, parts: every().map((s) => s.tell()) };
+    return { share: whole ? 1 : gone && total() ? got() / total() : shown, got: got(), total: total(), left: wait === null ? null : Math.max(0, wait / 1000), trouble: zones.find((z) => z.trouble)?.trouble ?? (much?.stopped ? "Downloading is paused" : slower ? `${HOST} has asked us to slow down` : restBroke ? "The download broke off" : ""), ready: whole, sharp: whole && sharp, early: early(), near: near && !early() && !allHere() ? nearSays() : "", moving: p.moves.state === "on" ? `Moving the saved zones: ${p.moves.much()}` : "", fault: faulty, rate: rest?.missing ? restRate : 0, parts: every().map((s) => s.tell()) };
   };
   /** Starts early if one can fly already, and says whether it did. For the menu. */
   hear.begin = () => {
