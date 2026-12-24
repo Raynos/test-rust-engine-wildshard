@@ -16,6 +16,8 @@ const EDGE: f32 = 60.0;
 const WAITS: f64 = 3.0;
 /// Seconds between two looks at where a lift is.
 const LOOKS: f64 = 0.25;
+/// Metres that it may bob up and down and still stand.
+const BOBS: f32 = 0.12;
 /// Metres round a place that throws people into the air which nobody walks over by chance.
 const THROWS: f32 = 3.0;
 
@@ -124,7 +126,7 @@ impl Kind {
     }
 
     /// What is solid in a zone file of the new form, and what moves in it is tied to what carries people.
-    fn read(&mut self, file: &[u8]) -> Result<(), String> {
+    fn read(&mut self, file: &[u8], notes: &mut Vec<String>) -> Result<(), String> {
         let words = aligned(file);
         let bytes = &bytemuck::cast_slice::<_, u8>(&words)[..file.len()];
         if bytes.get(8..10) != Some(&ZONE_MAJOR.to_le_bytes()) {
@@ -144,7 +146,7 @@ impl Kind {
         if let Some(c) = &mut self.carries {
             let things = z.things().map_err(say)?;
             c.tie(things.movers, things.clip_keys);
-            self.spots.lifts = lifts(c);
+            self.spots.lifts = lifts(&self.name, c, notes);
         }
         Ok(())
     }
@@ -165,7 +167,7 @@ impl Kind {
 }
 
 /// Where each mover of a zone stands still, if it does so in two places at least.
-fn lifts(c: &Carries) -> Vec<Lift> {
+fn lifts(zone: &str, c: &Carries, notes: &mut Vec<String>) -> Vec<Lift> {
     let mut all = Vec::new();
     for (number, (name, period, first, ends)) in c.list(0.0).into_iter().enumerate() {
         let period = f64::from(period);
@@ -175,14 +177,15 @@ fn lifts(c: &Carries) -> Vec<Lift> {
         }
         let pose = |k: usize| c.list(k as f64 * LOOKS)[number].2;
         let mut stops: Vec<Stop> = Vec::new();
-        let (mut since, mut at) = (0, first);
+        let (mut since, mut at, mut longest) = (0, first, 0.0f64);
         for k in 1..=count {
             let now = pose(k);
-            if k < count && now.pos.distance(at.pos) < 0.02 && now.turn.dot(at.turn).abs() > 0.99999
+            if k < count && now.pos.distance(at.pos) < BOBS && now.turn.dot(at.turn).abs() > 0.9999
             {
                 continue;
             }
             let (from, until) = (since as f64 * LOOKS, (k - 1) as f64 * LOOKS);
+            longest = longest.max(until - from);
             if until - from >= WAITS {
                 stops.push(Stop {
                     from,
@@ -201,6 +204,11 @@ fn lifts(c: &Carries) -> Vec<Lift> {
                 ends,
                 stops,
             });
+        } else {
+            notes.push(format!(
+                "{zone}: {name} is no lift for bots: of its {period:.1} s it stands {longest:.1} s at most, in {} places",
+                stops.len()
+            ));
         }
     }
     all
@@ -303,7 +311,7 @@ impl World {
                 kind.carries = Carries::read(t).map_err(|e| odd("carries", e)).ok();
             }
             // The whole file is read, and only what is solid is kept.
-            let solid = read(format!("{}.wshard", kind.name)).and_then(|b| kind.read(&b));
+            let solid = read(format!("{}.wshard", kind.name)).and_then(|b| kind.read(&b, &mut world.notes));
             if let Err(e) = solid {
                 world.notes.push(format!("{}: {e}", kind.name));
             }

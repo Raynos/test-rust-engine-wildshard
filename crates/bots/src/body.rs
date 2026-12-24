@@ -16,6 +16,9 @@ const HEAD: f32 = 0.3;
 /// Metres a second that somebody on foot pushes with, as on a page.
 const WALKS: f32 = 4.0;
 
+/// Metres that somebody may get further in a moment.
+const REACH: f32 = 1.5;
+
 pub struct Body {
     pub cell: [i32; 2],
     near: Vec<Near>,
@@ -148,14 +151,16 @@ impl Body {
         (self.going, self.goes) = (wish.way * WALKS, None);
         let feet = self.feet();
         world.near(self.cell, feet, &mut self.near);
+        // The walker takes no step whose end needs what isn't here, and all steps of a moment come
+        // before the next look: so what is within reach of them must be here, too.
         let (at, wide, down) = self.walker.needs();
         match &self.rider {
             Some(r) => {
                 let [at, way, wide] = r.needs();
-                world.fetch(touch, &self.near, at, way, wide);
+                world.fetch(touch, &self.near, at, way, wide + REACH);
             }
             None => {
-                let round = Vec3::new(wide, wide + 0.5, wide);
+                let round = Vec3::splat(wide + REACH);
                 world.fetch(touch, &self.near, at, Vec3::Y * -down, round);
             }
         }

@@ -24,8 +24,8 @@ const LEAVES: f32 = 26.0;
 const GETS_ON: f32 = 1.5;
 /// Tries to get round something on its way after so many seconds, jumps, and asks for another way.
 const DODGES: f32 = 0.8;
-const JUMPS: f32 = 2.4;
-const ASKS_ANEW: f32 = 4.0;
+const JUMPS: f32 = 1.8;
+const ASKS_ANEW: f32 = 3.0;
 /// It gathers with the others so many seconds at the start of each round.
 const ROUND: f64 = 900.0;
 const GATHERS: f64 = 170.0;
@@ -139,6 +139,8 @@ pub struct Bot {
     /// Where it was last seen to get on, and for how long it hasn't since.
     anchor: Vec3,
     still: f32,
+    /// What of that was before it began the first of the script.
+    before: f32,
     told: bool,
     jumped: bool,
     returns: bool,
@@ -193,6 +195,7 @@ impl Bot {
             leg: 0,
             anchor: Vec3::ZERO,
             still: 0.0,
+            before: 0.0,
             told: false,
             jumped: false,
             returns: false,
@@ -300,6 +303,7 @@ impl Bot {
         let cell = self.body.cell;
         let (_, home) = *self.began.get_or_insert_with(|| {
             (self.leg, self.returns, self.jumped) = (0, false, false);
+            self.before = self.still;
             (now.time, cell)
         });
         let mut wish = Wish::default();
@@ -362,6 +366,7 @@ impl Bot {
         }
         if at.distance(self.anchor) > GETS_ON {
             (self.anchor, self.still, self.told) = (at, 0.0, false);
+            self.before = 0.0;
         } else if wants {
             self.still += dt;
         }
@@ -391,7 +396,7 @@ impl Bot {
             self.body = Self::comes_in(&mut self.rng, now.world, n);
             self.fell = 0;
             self.forget();
-            (self.still, self.told) = (0.0, false);
+            (self.still, self.before, self.told) = (0.0, 0.0, false);
             self.anchor = self.body.feet();
         }
     }
@@ -764,7 +769,7 @@ impl Bot {
                 }
                 let way = by.normalize_or(Vec3::Z);
                 // It may stand against a wall, and that isn't its fault.
-                self.still = 0.0;
+                (self.still, self.before) = (0.0, 0.0);
                 Goes::On(Wish {
                     way: way * 0.6,
                     ..Wish::default()
@@ -781,12 +786,14 @@ impl Bot {
             look: way.normalize_or_zero(),
             ..Wish::default()
         };
-        if self.still < DODGES {
+        // Each new way gets its own time: else whoever has stood for long would only ask on and on.
+        let still = self.still - self.before;
+        if still < DODGES {
             self.jumped = false;
             return wish;
         }
         // In turns to the left and to the right, as people do round a post.
-        let turn = (self.still - DODGES) / 1.5;
+        let turn = (still - DODGES) / 1.5;
         if turn.fract() < 0.53 {
             let ahead = way.normalize_or_zero();
             let side = Vec3::new(ahead.z, 0.0, -ahead.x);
@@ -797,7 +804,7 @@ impl Bot {
             };
             wish.way = (side * sign + ahead * 0.3).normalize_or_zero();
         }
-        if self.still > JUMPS && !self.jumped {
+        if still > JUMPS && !self.jumped {
             (self.jumped, wish.jump) = (true, true);
         }
         wish
@@ -843,7 +850,7 @@ impl Bot {
         let part = (level(at - from).dot(line) / line.length_squared().max(0.01)).clamp(0.0, 1.0);
         let off = at - from.lerp(to, part);
         let astray = level(off).length() > if rides { 9.0 } else { 3.5 } || off.y.abs() > 5.0;
-        if astray && self.body.stands() || self.still > ASKS_ANEW + f32::from(self.tries) * 3.0 {
+        if astray && self.body.stands() || self.still - self.before > ASKS_ANEW {
             if self.tries >= 3 {
                 return Goes::Fails(if astray { "goes astray" } else { "" });
             }
@@ -1070,6 +1077,20 @@ mod tests {
             "{:?}",
             play.log
         );
+    }
+
+    #[test]
+    fn who_has_stood_for_long_still_walks_the_next_way() {
+        for still in [12.5, 13.1] {
+            let mut play = Play::new(made::world(&made::floor()));
+            let mut bot = at(&play.world, 0.0, 0.1, 0.0);
+            (bot.still, bot.told) = (still, true);
+            for _ in 0..20 * 60 {
+                play.go(&mut bot);
+            }
+            assert!(bot.tally.metres > 30.0, "{:?}", bot.tally);
+            assert_eq!(bot.tally.left, 0);
+        }
     }
 
     #[test]
