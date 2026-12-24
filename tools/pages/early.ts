@@ -8,6 +8,10 @@
 //   --watch 5            seconds that the pictures have to go on after it was pressed
 //   --break button       breaks the page on purpose: the engine's worker never answers. It has to go red
 //   --break pictures     the pictures end two seconds after the button was pressed. It has to go red
+//   --requests 1800      so many requests at most in the whole visit, until all of the world is here
+//   --refuse 2000:300    the server refuses everything (status 429) after so many requests in so many seconds. With a
+//                        small number it does that on every visit: `--refuse 150:20`. Then the page has to say so, to
+//                        wait, to ask once, and to go on by itself
 //   --turn <file>        where one stands in line for the card, if this copy of the tools isn't the repository
 //   --stand-in           a stand-in for the engine and the world, without a card: tries this check, not the page.
 //                        <built page> is web/ then, and there are no shard files
@@ -29,13 +33,16 @@ import { serve, type Site } from './line.ts';
 
 const { values: o, positionals } = parseArgs({ allowPositionals: true, options: {
   at: { type: 'string' }, mbit: { type: 'string', default: '200' }, limit: { type: 'string', default: '40' }, watch: { type: 'string', default: '5' },
+  requests: { type: 'string', default: '1800' }, refuse: { type: 'string' },
   break: { type: 'string' }, turn: { type: 'string' }, 'stand-in': { type: 'boolean', default: false },
 } });
 const ENGINES = [['chrome', 'chromium'], ['safari', 'webkit']] as const;
 const only = positionals.find((w) => ENGINES.some(([n]) => n === w)), [built, shards] = positionals.filter((w) => w !== only), standIn = o['stand-in'];
 if (o.at ? built || o.break : !built || (!shards && !standIn)) throw new Error('Usage: early.ts <built page> <shard files> [chrome|safari], or --at <address>; see the top of the file');
 if (o.break && !['button', 'pictures'].includes(o.break)) throw new Error('--break is button or pictures');
-const limit = Number(o.limit), watch = Number(o.watch);
+const limit = Number(o.limit), watch = Number(o.watch), [refuseAt, refuseIn] = (o.refuse ?? '2000:300').split(':').map(Number) as [number, number];
+/** Seconds for the rest of the world, after the flight was looked at. */
+const REST = 150;
 const pw = createRequire(import.meta.url)(process.env.PLAYWRIGHT ?? 'playwright-core'), sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const root = join(dirname(fileURLToPath(import.meta.url)), '../..'), out = join(root, 'out/early'), work = mkdtempSync(join(tmpdir(), 'early-'));
 mkdirSync(out, { recursive: true });
@@ -192,6 +199,10 @@ async function visit(name: 'chrome' | 'safari', engine: string, site: Site | nul
     if (shot.length < 12_000) return await red(`it counts pictures, but the middle of the screen is empty (${shot.length} bytes)`);
     if (said.some((s) => s.startsWith('error') || s.startsWith('the page crashed'))) return await red('it flies, but not without errors');
     // The files were given other marks on the way, as online. What comes after that has to come all the same.
+    if (site && !standIn) {
+      const wrong = await counted(site, came, look);
+      if (wrong) return await red(wrong);
+    }
     const after = changed && site ? site.asked.filter((a) => a.at > changed && a.name.endsWith('.wshard')) : [], whole = after.filter((a) => a.status !== 206 && !(a.status === 404 && site!.has(a.name)));
     if (whole.length || said.some((s) => /not a part|can't be had/.test(s))) return await red(`it flies, but the server's files got another mark, and then ${whole.length} of ${after.length} parts of zones came as whole files`);
     if (changed && site && !after.length) return await red('it flies, but no part of a zone was asked for after the files got another mark. That says nothing: --mbit has to be less');
@@ -203,6 +214,31 @@ async function visit(name: 'chrome' | 'safari', engine: string, site: Site | nul
   } finally {
     await Promise.race([context.close(), sleep(10_000)]);
   }
+}
+
+/** Waits until all of the world is here, and says what is wrong with the requests that it took. GitHub Pages refuses
+ *  everything after some thousands in a few minutes, for all who share an address. */
+async function counted(site: Site, came: string, look: () => Promise<Look | null>): Promise<string> {
+  let now: Look | null = null, says = 0;
+  for (const end = Date.now() + REST * 1000; Date.now() < end && !now?.ready; await sleep(250)) {
+    now = await look();
+    if (/slow down/.test(`${now?.all} ${now?.alert}`)) says++;
+  }
+  await sleep(1000);
+  const began = site.asked[0]!.at, all = site.asked, before = all.filter((a) => a.at - began < Number(came) * 1000).length, refused = all.filter((a) => a.status === 429);
+  const sort = (a: (typeof all)[number]) => (/\.wshard$/.test(a.name) ? (a.end - a.start < 200_000 ? 'small parts of zones' : 'larger ones') : /\.tables$/.test(a.name) ? 'tables' : /\.wshero$/.test(a.name) ? 'people' : /^data\//.test(a.name) ? 'the world\'s own' : 'the page');
+  const sums = new Map<string, number>();
+  for (const a of all) sums.set(sort(a), (sums.get(sort(a)) ?? 0) + 1);
+  const mb = all.reduce((sum, a) => sum + a.sent, 0) / 1e6, cut = all.filter((a) => a.cut).length;
+  console.log(`      ${all.length} requests for ${mb.toFixed(0)} MB, ${before} of them before "Fly early", ${cut} broken off, ${refused.length} refused; ${[...sums].map(([what, n]) => `${what} ${n}`).join(', ')}`);
+  if (!now?.ready) return `not all of the world is here ${REST} s later`;
+  if (!o.refuse) return refused.length ? `the server refused ${refused.length} requests, after ${all.indexOf(refused[0]!)}` : all.length > Number(o.requests) ? `the visit took ${all.length} requests, and ${o.requests} are allowed` : '';
+  // The first refusals come together. Then nobody may ask for anything, until one tries.
+  const starts = refused.filter((a, i) => !i || a.at - refused[i - 1]!.at > 2000);
+  const early = starts.flatMap((s) => all.filter((a) => a.at > s.at + 1000 && a.at < s.at + 3900 && !/music/.test(a.name)));
+  if (!refused.length) return 'the server never had to refuse anything, which says nothing';
+  if (early.length) return `the server asked for a pause, and ${early.length} requests came in the middle of it: ${early.slice(0, 5).map((a) => a.name).join(', ')}`;
+  return says ? '' : 'the server asked for a pause, and the page never said so';
 }
 
 let bad = 0;
@@ -219,6 +255,7 @@ try {
     // Another port each time is another address.
     const site = page ? await serve(page, data!, work) : null;
     site?.line(Number(o.mbit) || null, 50);
+    if (!standIn) site?.refuse(refuseAt, refuseIn);
     if (!(await visit(name, engine, site))) bad++;
     site?.close();
   }

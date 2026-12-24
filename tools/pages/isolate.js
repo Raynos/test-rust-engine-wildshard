@@ -12,7 +12,12 @@
 // lines which ones it goes with (`online.ts`). So a later visit asks the network for the page alone, 10 KB,
 // and never gets a file of another release: without this, each file stays in the browser for its own 10 minutes.
 // The world's own file is kept the same way. The zones aren't: the engine keeps those on disk itself.
+//
+// When the server asks for a pause (status 429 or 503), a page that was here before opens from what is kept. The page's
+// own files wait here behind one pause for all, and the page hears of it. The engine sees to the world's files itself.
 const BEGIN = []; // `online.ts` puts the addresses here
+/** What stands there while the server refuses the page and none is kept: `wait.html`. */
+const WAIT = "";
 /** Bytes that wait here for somebody to take them. Beyond that the browser holds the line back. */
 const MOST = 16 << 20;
 /** Milliseconds after which nobody will come any more, and the memory is given back. */
@@ -24,7 +29,7 @@ const AFTER = 30_000;
 
 const KEPT = "page-files", DATA = /^data\/(world\.(wsworld|kinds)|[\w-]+\.wshero|music-[\w-]+\.m4a)$/, OWN = /^(menu\/)?[\w-]+\.(js|css|wasm|webp)$/;
 /** Where a file is kept, and where the list of the page that was opened last is. */
-const place = (name, hash) => new URL(`kept/${hash}/${name}`, self.registration.scope).href, LIST = ["list", "last"];
+const place = (name, hash) => new URL(`kept/${hash}/${name}`, self.registration.scope).href, LIST = ["list", "last"], PAGE = ["page", "last"];
 const sleep = (ms) => new Promise((go) => setTimeout(go, ms));
 /** Hashes by name, of the page that was opened last. */
 let goesWith = null;
@@ -32,11 +37,13 @@ const lastList = () => caches.open(KEPT).then((c) => c.match(place(...LIST))).th
 
 /** Reads the list out of the page while that is on its way. What an older page went with is thrown away. */
 async function learn(page) {
-  const said = /id="files">([^<]*)</.exec(await page.text())?.[1], list = said ? JSON.parse(said) : null;
+  const text = await page.text(), said = /id="files">([^<]*)</.exec(text)?.[1], list = said ? JSON.parse(said) : null;
   const store = async () => {
     const c = await caches.open(KEPT), wanted = new Set(Object.entries(list).map(([name, hash]) => place(name, hash)));
     await c.put(place(...LIST), new Response(said));
-    for (const old of await c.keys()) if (!wanted.has(old.url) && old.url !== place(...LIST)) await c.delete(old);
+    await c.put(place(...PAGE), new Response(text, { headers: { "content-type": "text/html; charset=utf-8" } }));
+    for (const last of [LIST, PAGE]) wanted.add(place(...last));
+    for (const old of await c.keys()) if (!wanted.has(old.url)) await c.delete(old);
   };
   return { list, stored: list ? store().catch(() => {}) : null };
 }
@@ -56,6 +63,32 @@ function ours(r) {
   const answer = isolated(r, r.body);
   answer.headers.set("Cache-Control", "no-cache");
   return answer;
+}
+
+const refuses = (r) => [429, 503].includes(r.status), STEPS = [5, 10, 20, 40];
+const tell = async (slower) => { for (const page of await self.clients.matchAll({ includeUncontrolled: true })) page.postMessage({ slower }); };
+/** While the server has asked for a pause: ends when it answers again. */
+let pause = null;
+/** Asks until the server doesn't refuse. All wait for the same pause, and then the one that began it goes ahead. */
+async function patiently(ask, first = null) {
+  while (pause && !first) await pause;
+  let r = first ?? await ask(), over;
+  if (!refuses(r)) return r;
+  if (pause) return patiently(ask);
+  pause = new Promise((go) => { over = go; });
+  try {
+    for (let turn = 0; refuses(r); turn++) {
+      const wait = Math.max(Number(r.headers.get("retry-after")) || 0, STEPS[Math.min(turn, 3)] * (0.8 + Math.random() * 0.4));
+      void tell(wait);
+      await sleep(wait * 1000);
+      r = await ask();
+    }
+    return r;
+  } finally {
+    pause = null;
+    over();
+    void tell(0);
+  }
 }
 
 /** Files on their way into the cache, by name, and when something of each came last. */
@@ -79,7 +112,8 @@ async function own(name, request, taken, stop) {
   const kept = hash && !taken && await caches.open(KEPT).then((c) => c.match(place(name, hash))).catch(() => null);
   if (kept) return { answer: ours(kept) };
   // What the browser itself remembers may be from the last release: with `no-cache` it asks if that still holds.
-  const line = new AbortController(), r = await (taken ?? get(request.url, hash ? "no-cache" : request.cache, line.signal));
+  const line = new AbortController(), first = taken && await taken, ask = () => get(request.url, hash ? "no-cache" : request.cache, line.signal);
+  const r = OWN.test(name) ? await patiently(ask, first) : first ?? await ask();
   if (!hash || !r.ok) return { answer: ours(r) };
   const file = { at: Date.now(), stop: stop ?? (() => line.abort()) };
   file.stored = keep(name, hash, r.clone(), () => { file.at = Date.now(); }).catch(() => {}).finally(() => { if (coming.get(name) === file) coming.delete(name); });
@@ -126,6 +160,7 @@ function begin(url) {
   const take = async () => {
     taken = true;
     const r = await answer;
+    if (refuses(r)) return r;
     if (!r.ok) return fetch(url);
     return isolated(r, new ReadableStream({
       async pull(to) {
@@ -179,7 +214,11 @@ self.addEventListener("fetch", (e) => {
     // whether it still holds. Without a line there is what the browser has.
     const newest = (address) => get(address, "no-cache").catch(() => get(address, "force-cache"));
     // An online page from before, or after, may have no page.html: then the address itself is the page.
-    const answer = taken ?? newest(url).then((r) => (r.ok ? r : newest(request.url)));
+    const asked = taken ?? newest(url).then((r) => (r.ok || refuses(r) ? r : newest(request.url)));
+    // What is kept goes with the files that are kept.
+    const before = () => caches.open(KEPT).then((c) => c.match(place(...PAGE))).catch(() => null);
+    const wait = () => new Response(WAIT, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
+    const answer = asked.then(async (r) => (refuses(r) ? await before() ?? wait() : r));
     const both = answer.then((r) => ({ copy: r.ok ? r.clone() : null, answer: r.status === 0 ? r : isolated(r, r.body) }));
     const learned = both.then(({ copy }) => copy && learn(copy)).catch(() => null);
     goesWith = learned.then((l) => l?.list ?? null);

@@ -47,7 +47,11 @@ function zonesOf(sent: Buffer, data: string): { names: string[]; sizes: number[]
 
 /** The files that stand online in place of the built index.html, by name. */
 export function online(dist: string, data: string): Record<string, string> {
-  const html = readFileSync(join(dist, 'index.html'), 'utf8'), js = read('isolate.js'), none = 'const BEGIN = [];';
+  const html = readFileSync(join(dist, 'index.html'), 'utf8'), js = read('isolate.js'), none = 'const BEGIN = [];', empty = 'const WAIT = "";';
+  // A page inside a script, so nothing in it may end that script.
+  const wait = `const WAIT = ${JSON.stringify(read('wait.html')).replaceAll('</', '<\\/').replaceAll('<!--', '<\\!--')};`, opens = read('first.html');
+  once(js, empty, 'isolate.js');
+  once(opens, empty, 'first.html');
   once(html, START, 'index.html');
   once(js, none, 'isolate.js');
   const begin = readdirSync(data).filter((n) => /^begin\..*\.bin$/.test(n)).map((n) => `data/${n}`);
@@ -67,9 +71,9 @@ export function online(dist: string, data: string): Record<string, string> {
   const list = zones ? `\n<script type="application/json" id="zones">${JSON.stringify(zones).replaceAll('<', '\\u003c')}</script>` : '';
   const first = [...FIRST.filter((n) => n === 'page.html' || existsSync(join(dist, n))).map(address), ...(begin.length ? begin : ofWorld.length ? ofWorld : ['data/world.wsworld'])];
   return {
-    'index.html': read('first.html'),
+    'index.html': opens.replace(empty, () => wait),
     // Without shared memory the engine can't run, and the loading screen says so.
     'page.html': html.replace(/"\.\/([\w/-]+\.\w+)"/g, (_, name) => `"./${address(name)}"`).replace(CHARSET, () => named + files + list).replace(START, `${START}\n  if (!crossOriginIsolated) await new Promise(() => {});`),
-    'isolate.js': js.replace(none, `const BEGIN = ${JSON.stringify(first)};`),
+    'isolate.js': js.replace(none, `const BEGIN = ${JSON.stringify(first)};`).replace(empty, () => wait),
   };
 }

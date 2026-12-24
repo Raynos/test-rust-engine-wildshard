@@ -2,7 +2,7 @@
 //! `?hero=` and `engine2.hero()` say. Loads them once the player is let in, plays them by how the walker moves,
 //! turns one into the other, and says from where to look. With `?hero=0` nothing here does anything.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use glam::{Quat, Vec2, Vec3};
@@ -21,11 +21,14 @@ use web_sys::{DedicatedWorkerGlobalScope, Response};
 use crate::camera::WorldPos;
 use crate::change::{Place, Worn, ahead};
 use crate::feet::Feet;
+use crate::fetcher::refusal;
 use crate::floats::floats;
 use crate::moves::Moves;
 use crate::others::Other;
 use crate::params::Choice;
+use crate::pause::Pause;
 use crate::steeds::{Steed, ride_of};
+use crate::steps::sleep;
 use crate::under::{Seen, Under};
 use crate::who::Who;
 
@@ -694,15 +697,31 @@ impl Horse {
     }
 }
 
+thread_local! {
+    /// The loaders wait because the server has asked for a pause, so this worker does too.
+    pub static PAUSED: Cell<bool> = const { Cell::new(false) };
+}
+
 /// After everything that the world still wants, unless the player waits for it.
 pub async fn fetch(url: &str, soon: bool) -> Result<Vec<u8>, String> {
     let text = |e: JsValue| message(&e);
     let scope: DedicatedWorkerGlobalScope = js_sys::global().unchecked_into();
     let ask = obj(&[("priority", if soon { "high" } else { "low" }.into())]);
-    let response = JsFuture::from(scope.fetch_with_str_and_init(url, ask.unchecked_ref()))
-        .await
-        .map_err(text)?;
-    let response: Response = response.unchecked_into();
+    let mut pause = Pause::default();
+    let response: Response = loop {
+        while PAUSED.get() {
+            let _ = JsFuture::from(sleep(500)).await;
+        }
+        let response = scope.fetch_with_str_and_init(url, ask.unchecked_ref());
+        let response = JsFuture::from(response).await.map_err(text)?;
+        let response: Response = response.unchecked_into();
+        // The server wants a pause. Nothing is wrong with the file, so nobody hears of it.
+        let Some(asked) = refusal(&response) else {
+            break response;
+        };
+        let wait = pause.again(asked, js_sys::Math::random());
+        let _ = JsFuture::from(sleep((wait * 1000.0) as i32)).await;
+    };
     if !response.ok() {
         return Err(format!("{url}: status {}", response.status()));
     }

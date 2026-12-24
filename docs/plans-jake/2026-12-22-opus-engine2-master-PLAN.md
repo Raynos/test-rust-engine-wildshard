@@ -833,8 +833,8 @@ Newest first. Each line says what the plan said, what happened, and what replace
   Played for four minutes: no gap, no message, no error.
   **Known faults.** Turning slowly in Signal Dunes costs 0.8 ms more on the mean, 0.3 at the 99th percentile. In
   Brasscap's Long Drop one sees only the cage's roof (the other half comes with the recook), and its Powder Hoist leaves
-  without whoever stands in the middle. Who mounts the boar sees a second one until they look away. One hitch of
-  233 ms after a fast flight.
+  without whoever stands in the middle. Who mounts the boar sees a second one until they look away. The mouse
+  stands still for 175 ms when the music starts (two longer hitches in the play test came from its own screenshots).
 - **2026-12-24, release 38.1 online (13:19), engine `c6ba4d2b`: zones load to their end.** Twenty minutes after 38 went
   up, a visit to the public page found that it gave up Pine Hollow and Signal Dunes after a minute and said that a new
   version of the world was there. There was none. GitHub Pages keeps each file on several servers, each with a time and

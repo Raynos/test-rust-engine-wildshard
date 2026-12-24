@@ -487,6 +487,7 @@ impl World {
                 // Bytes come, though no page is whole yet.
                 line.set(now_ms());
                 let said: js_sys::Float64Array = data.unchecked_into();
+                crate::hero::PAUSED.set(said.get_index(6) > 0.0);
                 let [rate, whole, answer, missing, opens] =
                     [0, 2, 3, 4, 5].map(|i| said.get_index(i));
                 some_open.set(opens > 0.0);
