@@ -1162,8 +1162,10 @@ pub fn relink(file: &[u8]) -> Result<Vec<u8>, String> {
     take_smaller(&mut parts.groups, linked);
     parts.write(&zip).map_err(text)
 }
+/// A group in the new packing, and its near part if it has one.
+type Linked = (Pack, Option<Pack>);
 /// Every group and its near part in the new packing. Those that nothing finer leads into have their coarser ones in view.
-fn link(shapes: &[Option<Shape>], led: &[bool]) -> Result<Vec<Option<(Pack, Option<Pack>)>>, String> {
+fn link(shapes: &[Option<Shape>], led: &[bool]) -> Result<Vec<Option<Linked>>, String> {
     let one = |(g, shape): (usize, &Option<Shape>)| {
         let Some((base, near)) = shape else { return Ok(None) };
         let above: Vec<Above> = base.slots.iter().filter_map(|s| Some(Above { number: s.group, group: &shapes[s.group as usize].as_ref()?.0 })).collect();
@@ -1174,7 +1176,7 @@ fn link(shapes: &[Option<Shape>], led: &[bool]) -> Result<Vec<Option<(Pack, Opti
     shapes.par_iter().enumerate().map(one).collect()
 }
 /// Opening the new packing takes a little longer, so it has to be worth it. Both parts of a group go the same way.
-fn take_smaller(groups: &mut [GroupPacks], linked: Vec<Option<(Pack, Option<Pack>)>>) {
+fn take_smaller(groups: &mut [GroupPacks], linked: Vec<Option<Linked>>) {
     let size = |base: &Pack, near: &Option<Pack>| base.stored.len() + near.as_ref().map_or(0, |n| n.stored.len());
     for (to, l) in groups.iter_mut().zip(linked) {
         if let Some((base, near)) = l

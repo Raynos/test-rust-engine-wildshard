@@ -14,7 +14,10 @@
 //! traps. Whoever hasn't got 0.7 m away in 3 s tries 16 ways from there for 5 s each: a trap
 //! is where none leads out, first without a jump and then with jumps too.
 
-use format::solid::{SLOT, Solid};
+#[allow(dead_code)]
+mod zone;
+
+use format::solid::SLOT;
 use glam::Vec3;
 use physics::{Ask, Body, EYES, Near, Touch, Walker, Wish};
 use std::collections::{BinaryHeap, HashMap, HashSet};
@@ -224,16 +227,12 @@ fn main() {
         .next()
         .map(|p| std::fs::read_to_string(p).expect("the places"))
         .unwrap_or_default();
-    let bytes = std::fs::read(&path).expect("the file");
-    let mut words = vec![0u128; bytes.len().div_ceil(16)];
-    bytemuck::cast_slice_mut::<u128, u8>(&mut words)[..bytes.len()].copy_from_slice(&bytes);
-    let shard = format::Shard::parse(&bytemuck::cast_slice::<u128, u8>(&words)[..bytes.len()]);
-    let shard = shard.expect("a shard");
-    if shard.solid.is_empty() {
+    let file = zone::Zone::open(&path);
+    let solid = file.solid();
+    if solid.pages.is_empty() {
         println!("{path}: no solid shapes");
         std::process::exit(1);
     }
-    let solid = Solid::parse(shard.solid, shard.solid_pages.len() as u64).expect("its shapes");
     println!("{path}: {} solid pages", solid.pages.len());
     // The zone with itself all round, so nobody comes to an end of the world.
     let mut near: Vec<Near> = (-1..=1)
@@ -251,10 +250,9 @@ fn main() {
             quiet = if n == 0 { quiet + 1 } else { 0 };
             for a in &asks[..n] {
                 match *a {
-                    Ask::Tables { zone } => touch.put_tables(zone, shard.solid),
+                    Ask::Tables { zone } => touch.put_tables(zone, file.tables()),
                     Ask::Page { zone, page: p } => {
-                        let e = &solid.pages[p as usize];
-                        let stored = &shard.solid_pages[e.offset as usize..][..e.stored as usize];
+                        let stored = &file.pages[p as usize];
                         solid.unpack(p as usize, stored, &mut page).expect("a page");
                         touch.put_page(zone, p, Some(&page[..]));
                     }

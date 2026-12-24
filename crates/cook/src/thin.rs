@@ -208,11 +208,18 @@ pub fn count(file: &[u8]) -> Result<Vec<Step>, String> {
     let drawn = |v: &[Level], d: f32| -> Vec<[Vec3; 3]> { v.iter().filter(|c| c.from <= d && d < c.to).flat_map(|c| c.tris.iter().copied()).collect() };
     for (&model, clusters) in &models {
         let finest: Vec<[Vec3; 3]> = clusters.iter().filter(|c| c.from <= 0.0).flat_map(|c| c.tris.iter().copied()).collect();
-        let (places, _) = places(&finest);
+        let (places, parts) = places(&finest);
         if places.is_empty() {
             continue;
         }
         let source = Bvh::new(&finest);
+        // How long each part is. What is shorter than an error may be gone, if it's gone whole.
+        let mut boxes = vec![(Vec3::MAX, Vec3::MIN, 0f32); parts as usize];
+        for p in &places {
+            let b = &mut boxes[p.part as usize];
+            *b = (b.0.min(p.at), b.1.max(p.at), b.2.max(p.width));
+        }
+        let size = |p: &Place| { let b = &boxes[p.part as usize]; (b.1 - b.0).length() + b.2 };
         let copies = if model == 0 { 1 } else { copies.get(&model).copied().unwrap_or(0) };
         for step in &mut steps {
             let error = step.distance / K_OVER_LIMIT;
@@ -220,7 +227,7 @@ pub fn count(file: &[u8]) -> Result<Vec<Step>, String> {
             // One place every two errors is enough.
             let mut taken = FxHashSet::default();
             let cell = |p: &Place| -> IVec3 { (p.at / (2.0 * error)).floor().as_ivec3() };
-            let list: Vec<&Place> = places.iter().filter(|p| p.width >= FAINTEST * error && taken.insert((cell(p), p.part))).collect();
+            let list: Vec<&Place> = places.iter().filter(|p| p.width >= FAINTEST * error && size(p) >= error && taken.insert((cell(p), p.part))).collect();
             let found: Vec<(u32, Option<[f32; 2]>)> = list
                 .par_iter()
                 .map(|p| {

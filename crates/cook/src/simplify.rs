@@ -1599,7 +1599,7 @@ mod tests {
     #[test]
     fn a_painted_stone_in_a_flat_wall_keeps_its_area() {
         const SIZE: u32 = 200;
-        let color = |x: u32, y: u32| if y == 1 && x % 2 == 0 { [40, 60, 200, 0] } else { [150, 140, 130, 0] };
+        let color = |x: u32, y: u32| if y == 1 && x.is_multiple_of(2) { [40, 60, 200, 0] } else { [150, 140, 130, 0] };
         let stone = |(x, y): (u32, u32)| {
             let c = |i: u32, j: u32| Vert { color: color(x, y), ..plain([WIDE + (x + i) * SIZE, WIDE + (y + j) * SIZE, WIDE]) };
             [[c(0, 0), c(1, 0), c(1, 1)], [c(0, 0), c(1, 1), c(0, 1)]]
