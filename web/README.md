@@ -595,8 +595,10 @@ interface Results1 {
     // Where cpu_ms went, for the frames that were drawn. move: the camera and who walks. stream: what to
     // load and draw. pages: copying to the card. tables: zones that get a room, pictures, plants. list: what
     // is drawn, and asking the loaders. things: what moves, skies, grass. draw: commands for the card.
+    // others: hearing of everybody else in the world, and where they are now.
     cpu_parts_ms: { move: Spread; stream: Spread; pages: Spread; tables: Spread;
-                    list: Spread; things: Spread; draw: Spread; rest: Spread };
+                    list: Spread; things: Spread; draw: Spread; rest: Spread;
+                    others: Spread };
     // The card overlaps these, so they add up to more than gpu_ms.
     gpu_cull_ms: Spread; gpu_main_ms: Spread; gpu_bloom_ms: Spread; gpu_tone_ms: Spread;
     triangles: Spread;

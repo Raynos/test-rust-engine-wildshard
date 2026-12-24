@@ -3,10 +3,12 @@
 //!
 //! `trial [--data out] [--ways out] [--stamps file] [--people 20] [--every 50] [--minutes 5] [--seed 7] [--cells -1,0;0,1;1,0]`
 
+use bots::bot::Bot;
 use bots::data::{World, texts};
 use bots::life::{Eyes, Life, Zone};
 use bots::ways::Ways;
 use client::camera::WorldPos;
+use client::who::Who;
 use format::zone::ZoneFile;
 use glam::Vec3;
 use std::collections::HashMap;
@@ -100,6 +102,14 @@ fn main() {
         let mut was: HashMap<usize, (Vec3, bool)> = HashMap::new();
         let (mut ticks, mut spent, mut longest) = (0u32, 0.0f64, 0.0f64);
         let (mut company, mut near) = (0u32, 0usize);
+        // As the page does it: there are three bodies, and whoever has none is drawn as the spirit.
+        let own = Who::of_zone(kind).unwrap_or(Who::SPIRIT);
+        let mut seated = vec![own];
+        if own != Who::SPIRIT {
+            seated.push(Who::SPIRIT);
+        }
+        let fixed = seated.len();
+        let mut met: Vec<(Who, f64)> = Vec::new();
         while now < end {
             now += every;
             ticks += 1;
@@ -146,9 +156,29 @@ fn main() {
                     _ => {}
                 }
             }
+            let far = |b: &Bot| WorldPos::new(b.body.cell, b.body.feet()).from(eyes.at).length();
+            let figure = |b: &Bot| b.figure(&files);
+            let bots = &life.crowd().bots;
+            let is_near = |w: &Who| bots.iter().any(|b| figure(b) == *w && far(b) < 150.0);
+            let stay: Vec<Who> = seated[fixed..].iter().copied().filter(is_near).collect();
+            seated.truncate(fixed);
+            seated.extend(stay);
+            while seated.len() < 3 {
+                let new = bots.iter().filter(|b| far(b) < 150.0 && !seated.contains(&figure(b)));
+                let Some(b) = new.min_by(|a, b| far(a).total_cmp(&far(b))) else { break };
+                seated.push(figure(b));
+            }
+            for b in bots.iter().filter(|b| far(b) < 45.0) {
+                let who = if seated.contains(&figure(b)) { figure(b) } else { Who::SPIRIT };
+                if !met.iter().any(|m| m.0 == who) {
+                    met.push((who, (now - arrived) / 1000.0));
+                }
+            }
             company += u32::from(is.values().any(|b| b.0.length() < 70.0));
             was = is;
         }
+        let met: Vec<String> = met.iter().map(|(w, t)| format!("{} {t:.0} s", w.name())).collect();
+        println!("{kind}: {} figures within 45 m: {}", met.len(), met.join(", "));
         println!(
             "{kind}: company in view after {} s, within 70 m for {:.0} % of the time, {:.1} within 170 m; {} seen to leap or appear {:?}; \
              a tick {:.2} ms, the longest {:.1}, {:.1} % of a processor; {asked} solid shapes asked for; {} there, {} pages",

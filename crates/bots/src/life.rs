@@ -15,6 +15,7 @@ use crate::known::Known;
 use crate::line::{Pipe, Talk};
 use crate::ways::{Stamp, Ways, What};
 use client::camera::WorldPos;
+use client::who::Who;
 use format::{ClipKey, Mover};
 use glam::Vec3;
 use net::TICK_MS;
@@ -42,6 +43,13 @@ const COMES: f32 = 180.0;
 const RUNS: f32 = 60.0;
 /// Metres within which a way leads past the player.
 const PASSES: f32 = 25.0;
+/// So many figures one should meet in each zone, each once within so many metres: one more than the three that there
+/// have to be, since a page has three bodies and draws whoever has none as the spirit. After so many seconds without a
+/// new one somebody comes by who has one, and the next has so many seconds to come.
+const FIGURES: usize = 4;
+const MEETS: f32 = 45.0;
+const DULL: f64 = 10.0;
+const NEXT: f64 = 25.0;
 /// Seconds between two looks at who should be where.
 const LOOKS: f64 = 0.5;
 /// So many answers are waited for at once.
@@ -94,6 +102,9 @@ pub struct Life {
     last: f64,
     looks_at: f64,
     company_at: f64,
+    /// The figures that the player has met in this zone, and when the next may come by.
+    met: Vec<Who>,
+    dull_at: f64,
     home: Option<[i32; 2]>,
     /// What was asked for and hasn't come, and what waits until it is its turn.
     asked: Vec<Ask>,
@@ -130,6 +141,8 @@ impl Life {
             last: 0.0,
             looks_at: 0.0,
             company_at: 0.0,
+            met: Vec::new(),
+            dull_at: 0.0,
             home: None,
             asked: Vec::new(),
             waits: Vec::new(),
@@ -241,7 +254,7 @@ impl Life {
         let mut talks: Vec<&mut Talk> = self.lines.iter_mut().map(|l| &mut l.1).collect();
         self.crowd.go(&mut talks, now, dt);
         for (bot, (pipe, talk)) in self.crowd.bots.iter_mut().zip(&mut self.lines) {
-            let me = bot.body.me(&self.crowd.touch, bot.stance());
+            let me = bot.me(&self.crowd.touch);
             bot.is_lost |= talk.say(pipe, now, &me).is_err();
         }
         // Their names never get anywhere.
@@ -256,6 +269,8 @@ impl Life {
         if self.home != Some(here) {
             self.home = Some(here);
             self.company_at = now;
+            self.met.clear();
+            self.dull_at = now + DULL * 1000.0;
             if let Some(world) = Arc::get_mut(&mut self.crowd.world) {
                 world.allow(here, WIDE);
             }
@@ -277,12 +292,23 @@ impl Life {
         if self.crowd.bots.iter().any(|b| far(b) < COMPANY) {
             self.company_at = now;
         }
+        for b in self.crowd.bots.iter().filter(|b| far(b) < MEETS) {
+            let figure = b.figure(&self.crowd.world);
+            if !self.met.contains(&figure) {
+                self.met.push(figure);
+                self.dull_at = now + DULL * 1000.0;
+            }
+        }
         let world = self.crowd.world.clone();
         if world.allowed.is_empty() {
             return;
         }
         let is_open = world.is_allowed(here);
         let alone = is_open && now - self.company_at > ALONE * 1000.0;
+        let new = |b: &Bot| !self.met.contains(&b.figure(&world));
+        let dull = self.met.len() < FIGURES && now > self.dull_at;
+        let dull = is_open && dull && self.crowd.bots.iter().any(new);
+        let comes = alone || dull;
         let many = self.crowd.bots.iter().filter(|b| b.body.cell == here);
         let few = is_open && (many.count() as f32) < self.people as f32 * NEAR;
         let outside = |b: &Bot| b.is_lost || !world.is_allowed(b.body.cell);
@@ -290,33 +316,39 @@ impl Life {
         // Who can be put elsewhere: whoever is lost, or else whoever is furthest away.
         let lost = bots.iter().position(|b| outside(b) && hidden(b));
         let furthest = || {
-            let free = |b: &(usize, &Bot)| hidden(b.1) && (alone || b.1.body.cell != here);
+            let free = |b: &(usize, &Bot)| hidden(b.1) && (comes || b.1.body.cell != here);
             let all = bots.iter().enumerate().filter(free);
-            let best = all.max_by(|a, b| far(a.1).total_cmp(&far(b.1)));
+            // First whoever the player hasn't met here.
+            let best = all.max_by(|a, b| {
+                (new(a.1).cmp(&new(b.1))).then(far(a.1).total_cmp(&far(b.1)))
+            });
             best.map(|b| b.0)
         };
         let who = if bots.len() < self.people {
             None
         } else if let Some(i) = lost {
             Some(i)
-        } else if alone || few {
+        } else if comes || few {
             let Some(i) = furthest() else { return };
             Some(i)
         } else {
             return;
         };
-        let cell = if alone || few {
+        let cell = if comes || few {
             here
         } else {
             let any = self.rng.one(&world.allowed);
             any.copied().unwrap_or(here)
         };
-        let Some((way, runs)) = self.way_in(&world, cell, &eyes, alone) else {
+        let Some((way, runs)) = self.way_in(&world, cell, &eyes, comes) else {
             return;
         };
         if alone {
             // The next one only if this one doesn't come after all.
             self.company_at = now + 20_000.0;
+        }
+        if comes {
+            self.dull_at = now + NEXT * 1000.0;
         }
         let number = who.map_or_else(|| self.free_number(), |i| self.crowd.bots[i].number);
         let mut bot = match who {
@@ -562,6 +594,8 @@ mod tests {
             t.go();
             if n == 1800 {
                 t.life.should_be(2);
+                // Here all stay where their way ends, and nobody goes while they are seen: so the player leaves.
+                t.eyes.at.pos.z = 500.0;
             }
             let is = t.life.seen(&t.eyes);
             for (who, far, sees) in &is {

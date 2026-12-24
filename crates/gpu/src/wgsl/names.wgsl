@@ -11,7 +11,8 @@ struct NameRow {
 
 // White on the screen, and not so bright that it glows.
 const NAME_LIGHT = vec3f(1.0, 0.98, 0.94);
-const NAME_EDGE = 0.62;
+// Enough for a name before a white wall in the sun.
+const NAME_EDGE = 0.82;
 
 struct NameOut {
   @builtin(position) at: vec4f,

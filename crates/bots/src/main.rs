@@ -351,7 +351,7 @@ fn main() {
         let mut talks: Vec<&mut Talk> = lines.iter_mut().map(|l| &mut l.talk).collect();
         crowd.go(&mut talks, now, dt);
         for (bot, line) in crowd.bots.iter().zip(&mut lines) {
-            let me = bot.body.me(&crowd.touch, bot.stance());
+            let me = bot.me(&crowd.touch);
             if let Err(e) = line.say(now, &me) {
                 crowd.log.push(format!(
                     "{:.0} s, bot {}: the line is lost: {e}",
