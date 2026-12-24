@@ -1151,6 +1151,8 @@ impl Brain {
             + self.zones.len() * (size_of::<ZoneInfo>() + size_of::<Costs>() + 2)
             + self.seats.bytes()
             + self.nearest.bytes()
+            + crate::skyline::BYTES
+            + self.places.len() * crate::mist::BYTES
     }
 
     // ---- The frame ----
@@ -1281,6 +1283,8 @@ impl Brain {
             self.snap_until = i.now + SNAP_S;
             self.settling = true;
             self.skyline.forget();
+            // Or half a round would count as one.
+            self.follow.judge_anew();
             self.mist.jumped(i.cam.cell);
             self.start_coarse();
         }

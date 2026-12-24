@@ -18,6 +18,9 @@ pub(crate) const SIDE: i32 = 16;
 /// A byte for each of these cells, row by row to the south.
 pub type Table = [[u32; 4]; 16];
 
+/// What it takes for each place.
+pub(crate) const BYTES: usize = 4 + 1 + 1 + 4 + 8;
+
 #[derive(Default)]
 pub struct Mist {
     /// So much of the picture's height an outline may be wrong by. 0: there is no mist.

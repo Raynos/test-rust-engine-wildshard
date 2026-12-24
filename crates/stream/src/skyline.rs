@@ -18,6 +18,8 @@ const LOW: f32 = -0.02;
 const HIGHER: f32 = 0.005;
 
 type Tops = [[f32; RINGS]; WAYS];
+/// What it takes: this round's and the last one's.
+pub(crate) const BYTES: usize = 2 * size_of::<Tops>();
 const NONE: Tops = [[f32::NEG_INFINITY; RINGS]; WAYS];
 
 pub struct Skyline {

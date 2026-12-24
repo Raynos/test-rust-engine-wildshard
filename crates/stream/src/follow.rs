@@ -247,6 +247,13 @@ impl Brain {
     }
 }
 
+impl Follow {
+    /// The next round of [`Brain::judge`] begins with the first node.
+    pub(crate) fn judge_anew(&mut self) {
+        (self.at, self.areas) = (0, [0.0; 2]);
+    }
+}
+
 /// Seconds in which the whole picture is judged once.
 const JUDGE_S: f32 = 0.5;
 
