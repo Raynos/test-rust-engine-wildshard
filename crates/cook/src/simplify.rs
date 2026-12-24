@@ -74,7 +74,9 @@ type Seen = [f64; SIDES];
 const LEFT: f64 = 0.6;
 /// The same near by for what lies flat, which is a floor, a bridge or a stair more often than not. Planks that may lose
 /// more become wedges, and all together a floor full of slits.
-const FLAT: f64 = 0.9;
+const FLAT: f64 = 0.98;
+/// It lies flat if at least this share of the most is seen from above: a roof of planks at up to 53 degrees does.
+const SLOPE: f64 = 0.6;
 /// Sides from which less than this share of the most is seen don't count: a board may become a sheet.
 /// Near by only if what goes is lower than half a pixel, too.
 const NARROW: f64 = 0.4;
@@ -1262,7 +1264,7 @@ impl<'a> Work<'a> {
             // The steps of a stair are a fifth as high as they are deep, and without them one looks through it. From half a
             // pixel on, since at a whole one the stones along a house's wall lost their edge at 35 m.
             let pixel = 0.6 * self.goal.budget * (most / 2.0).sqrt();
-            (if first[1] >= most { FLAT } else { LEFT }, pixel.min(NARROW * most))
+            (if first[1] >= SLOPE * most { FLAT } else { LEFT }, pixel.min(NARROW * most))
         } else {
             (LEFT, NARROW * most)
         };
@@ -1918,6 +1920,30 @@ mod tests {
                 let shut = shut(&left, along, size, 50);
                 println!("{what} at {budget}: {shut:.3} shut with {} triangles", left.len());
                 assert!(shut > least, "{what} at {budget}: only {shut:.3} of it is left with {} triangles", left.len());
+                mesh = Mesh::build(left.into_iter());
+            }
+        }
+    }
+
+    /// The same planks as a roof: at 45 degrees the sky came through between them from 63 m on.
+    #[test]
+    fn a_roof_of_planks_gets_no_slits() {
+        let planks: Vec<_> = (0..16).map(|i| [[i * 257, 0, 0], [(i + 1) * 257, 140, 6000]]).collect();
+        for degrees in [30.0, 45.0, 50.0f64] {
+            let turned = |v: Vert, a: f64| {
+                let (x, y) = (v.pos[0] as f64 - WIDE as f64, v.pos[1] as f64 - WIDE as f64);
+                let (sin, cos) = a.to_radians().sin_cos();
+                Vert { pos: [x * cos - y * sin, x * sin + y * cos, 0.0].map(|v| (v + WIDE as f64).round() as u32), ..v }
+            };
+            let turn = |t: &[Vert; 3], a: f64| t.map(|v| { let mut n = turned(v, a); n.pos[2] = v.pos[2]; n });
+            let flat = boxes(&planks);
+            let mut mesh = Mesh::build(flat.tris.iter().map(|t| turn(&t.map(|v| flat.verts[v as usize]), degrees)));
+            for budget in [125.0, 250.0, 500.0] {
+                let left = made(&mesh, &|_| false, Goal { near: true, stays: false, ..goal(budget, true) });
+                let back: Vec<[Vert; 3]> = left.iter().map(|t| turn(t, -degrees)).collect();
+                let shut = shut(&back, 1, [6000, 16 * 257], 50);
+                println!("roof of {degrees} degrees at {budget}: {shut:.3} shut with {} triangles", left.len());
+                assert!(shut > 0.97, "roof of {degrees} degrees at {budget}: only {shut:.3} of it is left with {} triangles", left.len());
                 mesh = Mesh::build(left.into_iter());
             }
         }
