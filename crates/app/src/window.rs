@@ -18,6 +18,7 @@ use winit::platform::macos::{ActivationPolicy, EventLoopBuilderExtMacOS};
 use winit::window::{CursorGrabMode, Window, WindowId};
 
 use crate::Asked;
+use crate::music::Music;
 use crate::play::{Heard, Player, leave};
 
 const TITLE: &str = "Engine 2";
@@ -27,6 +28,8 @@ const PERIOD: Duration = Duration::from_nanos(1_000_000_000 / 60);
 const LOOK: Duration = Duration::from_millis(50);
 /// So often a test's steps go on.
 const TICK: Duration = Duration::from_millis(2);
+/// So long a word about a key stays.
+const NOTE: Duration = Duration::from_secs(3);
 
 /// Something came for the window's thread.
 struct Ring;
@@ -45,9 +48,14 @@ struct App {
     open: Option<Open>,
     heard: Rc<RefCell<Heard>>,
     player: Option<Player>,
+    /// Not in tests.
+    music: Option<Music>,
+    /// The window is somewhere where one can see it.
+    is_seen: bool,
+    /// What stands in the title, and until when if it goes by itself.
+    said: (String, Option<Instant>),
     /// Parts of a point that the mouse has moved and nobody was told.
     rest: [f64; 2],
-    told: bool,
     end: Result<(), String>,
 }
 
@@ -63,13 +71,18 @@ pub fn open(asked: Asked) -> Result<(), String> {
     let proxy = events.create_proxy();
     stand::ring_with(move || drop(proxy.send_event(Ring)));
     let player = asked.play.as_deref().map(Player::new);
+    // Whoever tests wants no sound.
+    let is_play = player.is_none() && !asked.hidden;
+    let music = is_play.then(|| Music::new(&asked.data, asked.volume));
     let mut app = App {
         asked,
         open: None,
         heard: Rc::default(),
         player,
+        music,
+        is_seen: true,
+        said: (TITLE.into(), None),
         rest: [0.0; 2],
-        told: false,
         end: Ok(()),
     };
     events.run_app(&mut app).map_err(|e| e.to_string())?;
@@ -99,6 +112,37 @@ impl App {
             captured: false,
             dragging: false,
         })
+    }
+    /// Says it in the title, for a while or until something else is said.
+    fn say(&mut self, text: &str, long: Option<Duration>) {
+        let until = long.map(|l| Instant::now() + l);
+        if self.said.0 != text {
+            let is_title = text == TITLE;
+            let whole = if is_title {
+                text.into()
+            } else {
+                format!("{TITLE}: {text}")
+            };
+            if let Some(open) = &self.open {
+                open.window.set_title(&whole);
+            }
+        }
+        self.said = (text.into(), until);
+    }
+    /// What the player should know now.
+    fn tell(&mut self) {
+        let now = Instant::now();
+        let error = self.heard.borrow().error.clone();
+        if let Some(e) = error {
+            // The window stays, so that one can read why there is no picture.
+            if self.said.0 != e {
+                eprintln!("app: {e}");
+                self.say(&e, None);
+            }
+        } else if self.said.1.is_none_or(|t| t <= now) {
+            let hint = self.open.as_ref().and_then(|o| o.engine.hint());
+            self.say(hint.unwrap_or(TITLE), None);
+        }
     }
     fn stop(&mut self, events: &ActiveEventLoop, end: Result<(), String>) {
         self.end = end;
@@ -139,6 +183,8 @@ fn name(k: KeyCode) -> Option<&'static str> {
         KeyCode::KeyN => "KeyN",
         KeyCode::KeyF => "KeyF",
         KeyCode::KeyB => "KeyB",
+        KeyCode::KeyH => "KeyH",
+        KeyCode::KeyP => "KeyP",
         KeyCode::Space => "Space",
         KeyCode::ShiftLeft => "ShiftLeft",
         KeyCode::ShiftRight => "ShiftRight",
@@ -160,7 +206,9 @@ impl ApplicationHandler<Ring> for App {
 
     fn window_event(&mut self, events: &ActiveEventLoop, _: WindowId, event: WindowEvent) {
         let Some(open) = &mut self.open else { return };
+        let mut says = None;
         match event {
+            WindowEvent::Occluded(is_hidden) => self.is_seen = !is_hidden,
             WindowEvent::CloseRequested => self.stop(events, Ok(())),
             WindowEvent::Resized(size) if size.width > 0 && size.height > 0 => {
                 open.engine.resize(size.into());
@@ -184,6 +232,17 @@ impl ApplicationHandler<Ring> for App {
                 if let Some(name) = name(code) {
                     open.engine.key(name, is_down);
                 }
+                let louder = match code {
+                    KeyCode::Equal | KeyCode::NumpadAdd => 0.1,
+                    KeyCode::Minus | KeyCode::NumpadSubtract => -0.1,
+                    _ => 0.0,
+                };
+                if let (Some(m), true) = (&mut self.music, is_down && louder != 0.0) {
+                    says = Some(format!("music {:.0}", m.louder(louder) * 100.0));
+                }
+                if code == KeyCode::KeyC && is_down {
+                    says = Some(open.engine.next_hero().into());
+                }
             }
             WindowEvent::MouseInput { state, button, .. } => {
                 if button == MouseButton::Left {
@@ -201,6 +260,9 @@ impl ApplicationHandler<Ring> for App {
                 open.engine.wheel(by as i32);
             }
             _ => {}
+        }
+        if let Some(text) = says {
+            self.say(&text, Some(NOTE));
         }
     }
 
@@ -232,11 +294,11 @@ impl ApplicationHandler<Ring> for App {
                 Ok(true) => return self.stop(events, Ok(())),
                 Err(e) => return self.stop(events, Err(e)),
             }
-        } else if let (Some(e), false) = (&self.heard.borrow().error, self.told) {
-            // The window stays, so that one can read why there is no picture.
-            self.told = true;
-            open.window.set_title(&format!("{TITLE}: {e}"));
-            eprintln!("app: {e}");
+        } else {
+            if let Some(m) = &mut self.music {
+                m.go_on(Instant::now(), open.engine.place().as_ref(), self.is_seen);
+            }
+            self.tell();
         }
         events.set_control_flow(until.map_or(ControlFlow::Wait, ControlFlow::WaitUntil));
     }
