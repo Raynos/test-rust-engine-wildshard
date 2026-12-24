@@ -9,6 +9,7 @@ import type { buildRoom } from './build-room.ts';
 import { isSoft } from './cuts/soft.ts';
 import { SIDES, cutsOf, walls, type Cut, type Side } from './edge.ts';
 import { KEPT, way, whole } from './grain.ts';
+import { hueOf, strength } from './hues.ts';
 import { airPicture, cliffShade, lampLight, skyAt, table } from './light.ts';
 import { cloudTexture, detailTexture } from './room/base/detail.ts';
 import { noiseTexture } from './room/render/noiseTex.ts';
@@ -161,8 +162,8 @@ export function convert(room: Room, world: Object3D, T: Record<string, Texture>)
   }
 
   // ---- what stands once: every face its own points, so its normal is its own ----
-  const BUILT = [...PLACE, ['color', 4], ['uv', 2], ['aKind', 1], ['aSky', 1], ['aShade', 1], ['aLamp', 1]] as const;
-  const warm = material(things.built), cool = material(things.built, { lamp: [.28, .5, 1] }), limp = apart(warm, 'water and cloth');
+  const BUILT = [...PLACE, ['color', 4], ['uv', 2], ['aKind', 1], ['aSky', 1], ['aShade', 1], ['aLamp', 1], ['aHue', 1]] as const;
+  const painted = material(things.built), limp = apart(painted, 'water and cloth');
   const shapes = new Map<string, { bins: Bins }>();
   const inLode = (x: number, y: number, z: number): boolean => Math.hypot(x - 394, z - 422) < 75 && y < 60;
   /** A foot set a little into the ground asks for the ground's own shade. */
@@ -179,24 +180,27 @@ export function convert(room: Room, world: Object3D, T: Record<string, Texture>)
     if (g.attributes.sn) return;
     if (o.isInstancedMesh) return copies(o);
     if (g.attributes.grain) {
-      const tint = u.uTint.value.r, both = new Map<string, Shape>(), of = blocks(g, o.userData.rock, o.userData.near), known = new Map<string, [number, number][]>();
+      const tint = u.uTint.value.r, both = new Map<string, Shape>(), hues = new Map<string, Set<number>>(), of = blocks(g, o.userData.rock, o.userData.near), known = new Map<string, [number, number][]>();
       faces(g, (tri, n, lay, w, end, first, runs) => {
         const mx = (P.getX(tri[0]) + P.getX(tri[1]) + P.getX(tri[2])) / 3, my = P.getY(tri[0]), mz = (P.getZ(tri[0]) + P.getZ(tri[1]) + P.getZ(tri[2])) / 3; if (!inside(mx, mz)) return;
         const corners = tri.map((i) => [P.getX(i), P.getY(i), P.getZ(i)] as const), soft = isSoft(corners);
-        const grain = way(corners, n as [number, number, number], runs, lay), blue = inLode(mx, my, mz), id = soft ? `soft|${of(first)}` : `${blue ? 'lode' : ''}|${of(first)}`, s = both.get(id) ?? both.set(id, new Shape(BUILT)).get(id)!, face = `${near(n[0], 50)} ${near(n[1], 50)} ${near(n[2], 50)} ${w} ${grain ?? 'kept'}`;
-        s.index.push(...tri.map((i) => s.point(`${i} ${face}`, () => {
-          const x = P.getX(i), y = P.getY(i), z = P.getZ(i), dull = 1 - Math.min(1, Math.max(0, ((C.itemSize > 3 ? C.getW(i) : 0) - .12) / .28)), k = tint * (grain ? 1 : 1 - end * .22 * w * dull); shed(x, y, z, n[0], n[1], n[2], light);
-          return [x - MIDDLE, y - MIDDLE, z - MIDDLE, ...n, C.getX(i) * k, C.getY(i) * k, C.getZ(i) * k, C.itemSize > 3 ? C.getW(i) : 0, ...(grain ?? lay(x, y, z)), grain ? w : w + KEPT, sky(x, y, z), ...alike(known, `${x} ${y} ${z}`, shadeOn(x + n[0], y + n[1], z + n[2]), blue ? Math.max(light[2], light[0]) : light[0])];
+        const grain = way(corners, n as [number, number, number], runs, lay), blue = inLode(mx, my, mz), id = soft ? `soft|${of(first)}` : `${blue ? 'lode' : ''}|${of(first)}`, s = both.get(id) ?? both.set(id, new Shape(BUILT)).get(id)!;
+        // the colour of the lamps' light on this face, and at each corner how strong it is
+        const lit = corners.map(([x, y, z]) => [...shed(x, y, z, n[0], n[1], n[2], light)]), about = corners.map((c) => hues.get(c.join(' ')) ?? hues.set(c.join(' '), new Set()).get(c.join(' '))!), hue = hueOf([0, 1, 2].map((c) => (lit[0][c] + lit[1][c] + lit[2][c]) / 3), about.flatMap((h) => [...h])); for (const h of about) h.add(hue);
+        const face = `${near(n[0], 50)} ${near(n[1], 50)} ${near(n[2], 50)} ${w} ${hue} ${grain ?? 'kept'}`;
+        s.index.push(...tri.map((i, q) => s.point(`${i} ${face}`, () => {
+          const x = P.getX(i), y = P.getY(i), z = P.getZ(i), dull = 1 - Math.min(1, Math.max(0, ((C.itemSize > 3 ? C.getW(i) : 0) - .12) / .28)), k = tint * (grain ? 1 : 1 - end * .22 * w * dull);
+          return [x - MIDDLE, y - MIDDLE, z - MIDDLE, ...n, C.getX(i) * k, C.getY(i) * k, C.getZ(i) * k, C.itemSize > 3 ? C.getW(i) : 0, ...(grain ?? lay(x, y, z)), grain ? w : w + KEPT, sky(x, y, z), ...alike(known, `${x} ${y} ${z} ${hue}`, shadeOn(x + n[0], y + n[1], z + n[2]), strength(lit[q])), hue];
         })));
       });
       for (const [id, s] of both) {
-        const [lode, block] = id.split('|'), shape = whole(s.clip(SHORT).geometry()); if (lode === 'soft') { if (block) fading('water and cloth', shape, limp); else add('water and cloth', shape, limp); continue; } if (!block) { add(lode ? 'props of the lode' : 'props', shape, lode ? cool : warm); continue; }
-        fading(o.userData.rock ? 'mine props' : 'small props', shape, lode ? cool : warm);
+        const [lode, block] = id.split('|'), shape = whole(s.clip(SHORT).geometry()); if (lode === 'soft') { if (block) fading('water and cloth', shape, limp); else add('water and cloth', shape, limp); continue; } if (!block) { add(lode ? 'props of the lode' : 'props', shape, painted); continue; }
+        fading(o.userData.rock ? 'mine props' : 'small props', shape, painted);
       }
     } else if (o.name === 'river') river(o);
     else if (g.attributes.uv && u.uTint) {
-      const s = new Shape([...PLACE, ['color', 4], ['uv', 2], ['aSky', 1], ['aShade', 1], ['aLamp', 1]]), U = g.attributes.uv, whole = g.index ? g : g.clone().setIndex([...Array(P.count).keys()]);
-      faces(whole, (tri, n) => { if (inside(P.getX(tri[0]), P.getZ(tri[0]))) s.index.push(...tri.map((i) => { const x = P.getX(i), y = P.getY(i), z = P.getZ(i); shed(x, y, z, n[0], n[1], n[2], light); return s.loose([x - MIDDLE, y - MIDDLE, z - MIDDLE, ...n, C.getX(i), C.getY(i), C.getZ(i), 1, U.getX(i), U.getY(i), sky(x, y, z), shadeOn(x + n[0], y + n[1], z + n[2]), light[0]]); })); });
+      const s = new Shape([...PLACE, ['color', 4], ['uv', 2], ['aSky', 1], ['aShade', 1], ['aLamp', 1], ['aHue', 1]]), U = g.attributes.uv, whole = g.index ? g : g.clone().setIndex([...Array(P.count).keys()]);
+      faces(whole, (tri, n) => { if (!inside(P.getX(tri[0]), P.getZ(tri[0]))) return; const lit = tri.map((i) => [...shed(P.getX(i), P.getY(i), P.getZ(i), n[0], n[1], n[2], light)]), hue = hueOf([0, 1, 2].map((c) => (lit[0][c] + lit[1][c] + lit[2][c]) / 3), []); s.index.push(...tri.map((i, q) => { const x = P.getX(i), y = P.getY(i), z = P.getZ(i); return s.loose([x - MIDDLE, y - MIDDLE, z - MIDDLE, ...n, C.getX(i), C.getY(i), C.getZ(i), 1, U.getX(i), U.getY(i), sky(x, y, z), shadeOn(x + n[0], y + n[1], z + n[2]), strength(lit[q]), hue]); })); });
       const map = o.material.userData.map as Texture; map.colorSpace = SRGBColorSpace; add('signs', s.geometry(), material(things.sign, { map }, { side: 'double' }));
     } else throw new Error(`brasscap: nothing here draws '${o.name || o.parent?.name}'`);
   });
