@@ -367,15 +367,19 @@ A world of 9, 32, 100 or 1,000 kinds takes the same memory, disk and time. So:
 
 **Which kinds open, and when** (`openings.rs`; it needs `name.kinds` beside the world file):
 
-- *At the start:* the kinds in the 5 x 5 cells round the player, whole and at full line speed. PLAY waits
-  for these only.
+- *At the start:* the kind that the player stands in, with any within 150 m, and with it the picture begins. It has
+  the line for itself at first. Then come the kinds whose far shape is wrong by more than 7.5% of the picture's
+  height where the camera looks, however far off they are. They open without their fields of plants (`FELD`), which
+  nobody sees from there. One can fly once these are in the picture. Then the plants follow, and the others in the
+  5 x 5 cells, one for each loader, the nearest first. All of these come whole and at full line speed. PLAY waits
+  for them all.
 - *In flight:* also those that will stand in the 5 x 5 one cell further. They get the line first, for at
   most 10 s.
 - *When the line is idle:* the others, the nearest first, two at a time, up to 300 MB of openings
-  together, and 80 MB without a disk. An opening is a kind's front, its tables and its coarse look. No
+  together, and 80 MB without a disk. An opening is a kind's front, its tables and its coarse look, step 7 and up. No
   detail comes for a kind that hasn't been in the 5 x 5, unless the files of the whole world fit on the
   disk. When the disk is full, these openings go before anything of the 5 x 5, the farthest first.
-- *Until then* the kind's far record from the world file stands there, and `Brain::shut` keeps the
+- *Until then* the kind's far record from the world file stands there, in the kind's own light and haze, and `Brain::shut` keeps the
   streamer from asking for anything.
 
 **Decided on 2026-12-22: a kind opens when it comes near and closes when it's far.**
@@ -395,7 +399,8 @@ still downloaded ahead at full speed, seen or not.
   sharp (2026-12-23).
 - *How long opening takes:* a whole zone 47 to 86 ms from disk with its tables, in Safari's engine
   (nine zones, one run), and 4.5 MB on average. No frame waits for it: the far record stands in.
-  Without a disk, front and tables are downloaded again, and the loading screen says so.
+  Without a disk, front and tables come from the 64 MB that the first loader keeps in memory, or are
+  downloaded again, and the loading screen says so.
 - *The disk, now:* never over 1 GB, whatever the number of cells or kinds, and less if the browser
   gives less. Below that it takes 108% of the files that the 5 x 5 cells round the player need. With
   more kinds than fit, the one left longest ago goes, and is downloaded again when it comes near.

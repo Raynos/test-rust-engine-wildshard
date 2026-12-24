@@ -4,6 +4,7 @@
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
+import { zstdDecompressSync } from 'node:zlib';
 
 const START = '<script type="module">', CHARSET = '<meta charset="utf-8">', here = import.meta.dirname, read = (name: string) => readFileSync(join(here, name), 'utf8');
 const once = (text: string, what: string, name: string) => { if (text.split(what).length !== 2) throw new Error(`${name} should have exactly one ${what}`); };
@@ -28,7 +29,9 @@ function filesOf(dist: string): Record<string, string> {
 
 /** Which zones the world has, the bytes of each one's file, and which one stands in each cell, so that neither the
  *  menu nor the loading screen has to ask for that. A letter for each cell, row after row: the zone's number with 36 digits, or a dot for none. */
-function zonesOf(file: Buffer, data: string): { names: string[]; sizes: number[]; cells: string; turns?: number[] } | null {
+function zonesOf(sent: Buffer, data: string): { names: string[]; sizes: number[]; cells: string; turns?: number[] } | null {
+  // `prepare.ts` packs it.
+  const file = sent.length > 4 && sent.readUInt32LE(0) === 0xfd2fb528 ? zstdDecompressSync(sent) : sent;
   if (file.toString('latin1', 0, 8) !== 'WSWORLD1') return null;
   const tables: Record<string, { stride: number; from: number; rows: number }> = {};
   for (let at = 128; at < file.readUInt32LE(12); at += 32) tables[file.toString('latin1', at, at + 4)] = { stride: file.readUInt32LE(at + 4), from: file.readUInt32LE(at + 8), rows: file.readUInt32LE(at + 12) };

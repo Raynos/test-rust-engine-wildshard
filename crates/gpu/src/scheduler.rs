@@ -205,7 +205,7 @@ impl Scheduler {
         self.limits
     }
 
-    /// So many compiles at once from now on. Only between two devices.
+    /// So many compiles at once from now on, and no more than at the start.
     #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
     pub(crate) fn set_outstanding(&mut self, n: usize) {
         self.limits.outstanding = n;

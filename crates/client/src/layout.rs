@@ -162,6 +162,12 @@ pub fn from_world(file: &[u8]) -> Result<(Vec<KindFile>, Layout), String> {
 }
 
 impl Layout {
+    /// The kind that stands in this cell.
+    pub fn kind_at(&self, cell: [i32; 2]) -> Option<u32> {
+        let place = self.places.iter().find(|p| p.cell == cell);
+        place.map(|p| p.kind)
+    }
+
     /// The kinds that stand in the 5 x 5 cells round this one.
     pub fn kinds_round(&self, cell: [i32; 2]) -> Vec<u32> {
         let near = |p: &&Place| (0..2).all(|k| (p.cell[k] - cell[k]).abs() <= AROUND);

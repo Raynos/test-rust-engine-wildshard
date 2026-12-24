@@ -1,6 +1,7 @@
 //! What to have loaded, in what order, and where it goes.
 
 use crate::brain::{Ask, Brain, CopyIn, MOST_PACE, NEAR_BY, NO_CAP, Node, NEAR_LACKS, NO_SLOT, Sabotage, NearChange, ON, PAGE_BYTES, TICKETS, Ticket, TileChange, UNSEEN, USED, FIXED, WAITED, key};
+use crate::follow::FLY_PX;
 use crate::seats::{Needing, loads_to, tighter};
 use crate::meta::{self, BAND, ChildRef, MAX_KIDS, MAX_PAGES, MAX_PARENTS, MAX_TEX, NEAR, PICTURE, Record, SKY, TexRef};
 use crate::pool::{Asset, Pool, State};
@@ -1173,7 +1174,17 @@ impl Brain {
             }
             // What nobody sees yet only fills up the line. A long queue of it would hold up every step
             // on the way down to what is in view.
-            let full = if self.follow.rate == 0.0 || self.asset(h).rank < LADDER_LATER { room } else { (room / 2).max(Line::LEAST as u32) };
+            let rank = self.asset(h).rank;
+            let full = if self.follow.rate == 0.0 || rank < LADDER_LATER { room } else { (room / 2).max(Line::LEAST as u32) };
+            // Without what one has to see to fly nothing begins, and the loaders bring the most urgent first. So
+            // that never waits until older questions are answered, and all others leave it some room.
+            let hurries = self.follow.rate > 0.0 && rank < IN_VIEW - f64::from(FLY_PX.log2());
+            let full = if hurries { self.cfg.ring_pages } else { full.min(self.cfg.ring_pages / 2) };
+            if !hurries && self.free_tickets.len() < TICKETS / 4 {
+                shut[pool] = true;
+                self.line.pressed = true;
+                continue;
+            }
             if !shut[pool] && !self.send(h, full) {
                 shut[pool] = true;
                 self.line.pressed = true;

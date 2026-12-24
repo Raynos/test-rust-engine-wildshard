@@ -200,6 +200,14 @@ pub(crate) fn words<T: Pod>(bytes: &[u8]) -> Vec<T> {
 }
 
 impl Facts {
+    /// Takes over all that is there of plants, for a zone that was opened without its fields.
+    pub fn take_plants(&mut self, from: Facts) {
+        self.fields = from.fields;
+        self.field_tiles = from.field_tiles;
+        self.plant_shapes = from.plant_shapes;
+        self.plant_pages = from.plant_pages;
+    }
+
     /// Hands over each part as its length in bytes and then its bytes.
     pub fn pack(&self, out: &mut dyn FnMut(&[u8])) {
         let mut put = |bytes: &[u8]| {
@@ -384,6 +392,11 @@ impl Zone {
             first_part,
         };
         Ok((zone, facts, codes))
+    }
+
+    /// It was opened without its fields of plants, which the file has.
+    pub fn lacks_plants(&self) -> bool {
+        self.today.as_ref().is_some_and(|t| t.lacks_plants)
     }
 
     /// The map of one of its fields.
@@ -1047,12 +1060,37 @@ mod cut_test;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::front::{cut, front_len, mended};
+    use crate::front::{cut, front_len, mended, way};
     use crate::links::kid_words;
     use crate::pieces::Pieces;
     use crate::plan::{self, Bench};
     use format::Model;
     use stream::ChildRef;
+
+    /// The page looks up a field's tiles by its rows, so a part that stays behind ends the flight.
+    #[test]
+    fn a_zone_whose_plants_come_later_has_all_that_one_has_with_them() {
+        use crate::plants::Tile;
+        let whole = Facts {
+            head: Head {
+                pages: 7,
+                ..Head::default()
+            },
+            fields: vec![format::field::FieldRow::default(); 2],
+            field_tiles: vec![Tile::default(); 3],
+            plant_shapes: vec![bytemuck::Zeroable::zeroed()],
+            plant_pages: vec![5; 4],
+            field_blocks: vec![[0, 9]],
+            ..Facts::default()
+        };
+        let mut late = Facts {
+            head: whole.head,
+            field_blocks: whole.field_blocks.clone(),
+            ..Facts::default()
+        };
+        late.take_plants(whole.clone());
+        assert!(late == whole, "something of the plants stayed behind");
+    }
 
     #[test]
     fn a_step_ends_with_a_model_and_is_never_much_too_large() {
@@ -1435,6 +1473,11 @@ mod tests {
         let whole = Start::read(&file.to_vec()).unwrap();
         let pieces = Pieces::of(&whole).unwrap();
         let stored = cut(front);
+        // What a loader asks for of a zone file is just that.
+        if let Some(w) = way(&file[..20_000]).unwrap() {
+            assert_eq!(w.end, len);
+            assert!([&file[..w.hole.start], &file[w.hole.end..w.end]].concat() == stored);
+        }
         for front in [front.to_vec(), mended(stored.clone())] {
             let s = Start::of(&front).unwrap();
             assert!(
