@@ -69,6 +69,9 @@ const LEFT: f64 = 0.6;
 const NARROW: f64 = 0.4;
 /// What is slimmer than this many errors may only move by a quarter of its width, so that half of it is left at least.
 const SLIM: f64 = 4.0;
+/// What is slimmer than this share of an error can't be made out, and may fold up as it did before. The count
+/// (`thin::FAINTEST`) looks from a tenth on, and half of a width may be gone by then.
+const FAINT: f64 = 0.05;
 /// An edge is a ridge if both sides together go down from it by this much, as a slope.
 const RIDGE: f64 = 0.35;
 /// What a triangle shows from each side, by its normal times twice its area.
@@ -222,6 +225,8 @@ struct Work<'a> {
     whole: Vec<bool>,
     /// By place, see `strictness`.
     strict: Vec<f64>,
+    /// By place: what is around it is too slim to be made out.
+    faint: Vec<bool>,
     /// How much looks count, up to 1: see `Goal::fair`.
     fade: f64,
 }
@@ -290,14 +295,16 @@ pub fn simplify(
             Err(mut misses) => {
                 extra.resize(w.at.len(), false);
                 misses.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
-                // The worst places first: fixing one often fixes its neighbours.
-                let n = (misses.len() / 6).max(4);
+                // The worst places first: fixing one often fixes its neighbours. When few are left they all stay as
+                // they are, and nothing else has to get finer for them.
+                let few = goal.parts && misses.len() * 20 <= mesh.tris.len();
+                let n = if few { misses.len() } else { (misses.len() / 6).max(4) };
                 for (_, t) in misses.into_iter().take(n) {
                     for v in mesh.tris[t as usize] {
                         extra[w.place[v as usize] as usize] = true;
                     }
                 }
-                if round >= 2 {
+                if round >= if few { 5 } else { 2 } {
                     budget *= 0.7;
                 }
             }
@@ -545,9 +552,10 @@ impl<'a> Work<'a> {
             now: vec![],
             whole: vec![false; mesh.tris.len()],
             strict: vec![1.0; if goal.parts { keys.len() } else { 0 }],
+            faint: vec![false; if goal.parts { keys.len() } else { 0 }],
         };
         if goal.parts {
-            w.strict = (0..keys.len()).map(|p| w.strictness(p)).collect();
+            (w.strict, w.faint) = (0..keys.len()).map(|p| w.strictness(p)).unzip();
             for t in 0..mesh.tris.len() as u32 {
                 let c = w.corners(t);
                 let s = seen_of(cross(&w.pos, c));
@@ -973,17 +981,20 @@ impl<'a> Work<'a> {
 
     /// How many times more a move counts at a place, squared, since what it is on is slim there: a post, a rope, a root.
     /// Its width is the second of its three sizes, so a board or a wall isn't slim, however thin.
-    fn strictness(&self, p: usize) -> f64 {
+    fn strictness(&self, p: usize) -> (f64, bool) {
         let wide = SLIM * self.goal.budget;
         let mut width = self.width(p, wide);
         // What bends looks wider the further one looks.
         for _ in 0..3 {
             if width >= wide {
-                return 1.0;
+                return (1.0, false);
             }
             width = width.min(self.width(p, width));
         }
-        (wide / width.max(1e-3 * wide)).powi(2)
+        if width < FAINT * self.goal.budget {
+            return (1.0, true);
+        }
+        ((wide / width).powi(2), false)
     }
     /// How wide what is around a place is, as far as `wide` lets one see: from there on it's no matter.
     fn width(&self, p: usize, wide: f64) -> f64 {
@@ -1100,7 +1111,7 @@ impl<'a> Work<'a> {
     /// Whether what is around `p` and `q` can still be seen from every side after `p` has become `q`. Without this a
     /// post thinner than the error folds into a line in its middle, and only its ends stay.
     fn keeps(&self, p: usize, q: usize) -> bool {
-        if !self.goal.parts {
+        if !self.goal.parts || self.faint[p] {
             return true;
         }
         let mut list = self.neighbours(p);
@@ -1465,7 +1476,9 @@ impl<'a> Work<'a> {
         let piece: Vec<u32> = self.mesh.tris.iter().map(|t| find(&mut root, start[t[0] as usize])).collect();
         let mut stays = vec![false; self.at.len()];
         piece.iter().zip(&self.alive).filter(|p| *p.1).for_each(|p| stays[*p.0 as usize] = true);
-        (0..self.alive.len()).map(|t| !self.alive[t] && (stays[piece[t] as usize] || !self.whole[t])).collect()
+        // A line stands for what is too slim to be made out.
+        let faint = |t: usize| self.mesh.tris[t].iter().all(|&v| self.faint[self.place[v as usize] as usize]);
+        (0..self.alive.len()).map(|t| !self.alive[t] && (stays[piece[t] as usize] || !self.whole[t]) && !faint(t)).collect()
     }
 
     fn finish(&self) -> Simplified {
