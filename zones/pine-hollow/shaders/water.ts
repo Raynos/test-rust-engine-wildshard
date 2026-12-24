@@ -2,8 +2,10 @@
 import { surface, wgsl, type Shader, type SurfaceMaterial } from '@engine2/sdk';
 import { SKYLIGHT } from './light.ts';
 
-const NOISE = (name: string): string => /* wgsl */ `
-fn ${name}_h(q: vec2f) -> f32 { var p = fract(q * vec2f(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+/** `runs`: the pattern is pushed along y for as long as the page is open, so it begins again every 289 squares. Some thousand squares out a number on the
+ *  graphics card has too few digits left for the sum: after half an hour the waterfall moved a third less, and after two hours it nearly stood still. */
+const NOISE = (name: string, runs = false): string => /* wgsl */ `
+fn ${name}_h(at: vec2f) -> f32 { let q = ${runs ? 'vec2f(at.x, at.y - 289.0 * trunc(at.y / 289.0))' : 'at'}; var p = fract(q * vec2f(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 fn ${name}_n(p: vec2f) -> f32 {
   let i = floor(p); var f = fract(p); f = f * f * (3.0 - 2.0 * f);
   return mix(mix(${name}_h(i), ${name}_h(i + vec2f(1.0, 0.0)), f.x), mix(${name}_h(i + vec2f(0.0, 1.0)), ${name}_h(i + vec2f(1.0, 1.0)), f.x), f.y);
@@ -34,7 +36,8 @@ fn pine_water_lean(at: vec2f, run: vec2f, t: f32) -> vec2f {
 /** The two that take turns: how long each has been pushed, from the middle of its turn, how much it counts, and where on the pattern it is this time. */
 struct pine_water_two { t: vec2f, much: vec2f, a: vec2f, b: vec2f }
 fn pine_water_turn(t: f32) -> pine_water_two {
-  let u = vec2f(t / ${TURN}, t / ${TURN} + 0.5); let f = fract(u); let k = floor(u); let w = 1.0 - abs(f * 2.0 - 1.0);
+  // The places begin again after 64 turns, for the same reason as the waterfall's.
+  let u = vec2f(t / ${TURN}, t / ${TURN} + 0.5); let f = fract(u); let k = floor(u) - 64.0 * floor(u / 64.0); let w = 1.0 - abs(f * 2.0 - 1.0);
   // Two patterns mixed are flatter than one: made up for here.
   return pine_water_two((f - 0.5) * ${TURN}, w / length(w), k.x * vec2f(7.31, 3.17), k.y * vec2f(7.31, 3.17) + 19.7);
 }
@@ -84,7 +87,7 @@ export const waterMaterial = (fall: { x: number; z: number; wide: number }): Sur
 /** Three sheets one behind another; u counts 0 to 1 across each and 2 more per sheet. */
 const fall: Shader = wgsl({
   name: 'pine_fall',
-  code: /* wgsl */ `${NOISE('pine_fall')}
+  code: /* wgsl */ `${NOISE('pine_fall', true)}
 fn surface_pine_fall(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let u = p.uv; let t = p.time; let sheet = floor(u.x * 0.5); let across = fract(u.x * 0.5) * 2.0; let pace = 2.4 + sheet * 0.5;
   let strands = pine_fall_f(vec2f(u.x * 34.0, u.y * 2.6 - t * pace)) * 0.5 + pine_fall_f(vec2f(u.x * 95.0, u.y * 5.5 - t * pace * 1.5)) * 0.3 + pine_fall_f(vec2f(u.x * 9.0 + 3.0, u.y * 1.1 - t * pace * 0.6)) * 0.34;
