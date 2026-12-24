@@ -113,7 +113,7 @@ the machine may do other work beside it:
 - **Its files** come from `tools/people/put-up.sh`: `--build` makes the server for Linux, and `--send` puts it into
   one new folder there, named by the commit, with the zone files that it reads.
   - It doesn't come as root, starts and stops nothing, and changes nothing outside that folder. It takes no old
-    release away: each has about 115 MB.
+    release away: each has about 120 MB.
   - It stops if a Caddy file is in the target folder or above it, or anything in the target folder that it didn't
     make, and if the disk would have less than 2 GB left.
   - Pointing the service at the new folder and starting it again is the machine's own affair. It comes right before
