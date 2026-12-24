@@ -571,6 +571,7 @@ mod native {
         let first = args.iter().any(|a| a == "--first");
         let one = args.iter().any(|a| a == "--one-cell");
         let gaps = args.iter().any(|a| a == "--gaps");
+        let wobble = args.iter().any(|a| a == "--wobble");
         let (takeoffs, shift) = (num("--takeoffs", 0.0)? as u32, num("--shift", 0.0)?);
         let world = World::read(Path::new(folder))?;
         println!(
@@ -629,11 +630,17 @@ mod native {
                         let mut t = Try::new(&world, &sizes, [rows, aspect], mb_s, tries)?;
                         let mut watch = Watch::default();
                         t.settle(at, dir(0.8, pitch), 60.0, true);
-                        for (what, a_second, frames) in [("still", 0.0, 120), ("fast", std::f32::consts::PI, 480), ("slow", 0.5, 480)] {
+                        let d = 1f32.to_radians();
+                        let legs = if wobble { [("even60", 60.0 * d, 480), ("wobble", 90.0 * d, 480), ("even120", 120.0 * d, 480)] }
+                            else { [("still", 0.0, 120), ("fast", std::f32::consts::PI, 480), ("slow", 0.5, 480)] };
+                        for (what, a_second, frames) in legs {
+                            // Swings between 60 and 120 degrees a second, twice a second.
+                            let extra = |k: i32| if what == "wobble" { 30.0 * d / 12.566 * (1.0 - (12.566 * k as f32 / 60.0).cos()) } else { 0.0 };
+                            t.brain.churn = wobble.then(Default::default);
                             let woken = t.brain.view_woken;
                             t.cpu.clear();
                             for k in 0..frames {
-                                t.frame(at, dir(0.8 + k as f32 / 60.0 * a_second, pitch), false);
+                                t.frame(at, dir(0.8 + k as f32 / 60.0 * a_second + extra(k), pitch), false);
                                 if gaps {
                                     watch.look(&t.brain);
                                 }
@@ -648,6 +655,9 @@ mod native {
                                 println!("GAPS {} {cell:?} {name} {what}: longest {:.2} s, over {WRONG_PX} px {:.2} s, {:.0} in view on average, {:.1} px on average, {} left at rest", world.names[kind],
                                     watch.longest[0] as f64 * FRAME, watch.longest[1] as f64 * FRAME, watch.sum as f64 / watch.frames as f64, watch.px / watch.frames as f64, watch.left);
                                 watch = Watch::default();
+                            }
+                            if let Some(c) = t.brain.churn.take() {
+                                println!("CHURN {} {cell:?} {name} {what}: {} parents woken, {} again within 0.5 s; {} groups made, {} again within 1 s", world.names[kind], c.counts[0], c.counts[1], c.counts[2], c.counts[3]);
                             }
                             t.cpu.sort_unstable();
                             let n = t.cpu.len();

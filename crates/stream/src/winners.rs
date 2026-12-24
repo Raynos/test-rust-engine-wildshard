@@ -331,6 +331,10 @@ impl Brain {
             if std::mem::replace(&mut self.gap_waits[id as usize], false) {
                 self.want_due.push(id);
                 self.view_woken += 1;
+                if let Some(c) = &mut self.churn {
+                    let again = c.woken.insert(id, self.now).is_some_and(|t| self.now - t < 0.5);
+                    (c.counts[0], c.counts[1]) = (c.counts[0] + 1, c.counts[1] + u64::from(again));
+                }
             }
         }
     }

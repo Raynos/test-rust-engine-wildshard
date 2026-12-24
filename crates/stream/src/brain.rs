@@ -474,6 +474,15 @@ pub(crate) struct Ticket {
     pub open: bool,
 }
 
+/// For the trial: what is done over and over.
+#[derive(Default)]
+pub struct Churn {
+    pub woken: std::collections::HashMap<u32, f64>,
+    pub gone: std::collections::HashMap<u64, f64>,
+    /// Parents woken, and woken again within half a second; groups made, and made again within a second of being dropped.
+    pub counts: [u64; 4],
+}
+
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Stats {
     pub pages_needed: u32,
@@ -769,6 +778,7 @@ pub struct Brain {
     pub(crate) rested: (V3, f64, bool),
     /// Where it looked in the frame before.
     pub(crate) looked_dir: V3,
+    pub churn: Option<Churn>,
     /// Metres of reach for each metre of error.
     pub(crate) reach: f32,
     /// From the quality: the share of its reach that everything keeps, and how many more
@@ -1042,6 +1052,7 @@ impl Brain {
             gap_waits: vec![false; count],
             rested: ([0.0; 3], 0.0, true),
             looked_dir: [0.0; 3],
+            churn: None,
         };
         for n in 0..fixed as u32 {
             b.cut_due.push(n);

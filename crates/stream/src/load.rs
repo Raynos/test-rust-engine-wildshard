@@ -710,6 +710,10 @@ impl Brain {
         let have = self.pages.table.get(key(content, k.group));
         let asset = have.or_else(|| self.pages.add(key(content, k.group), k.first_page, k.pages))?;
         self.free_nodes.pop();
+        if let Some(c) = &mut self.churn {
+            let again = c.gone.get(&key(cell, k.group)).is_some_and(|t| self.now - t < 1.0);
+            (c.counts[2], c.counts[3]) = (c.counts[2] + 1, c.counts[3] + u64::from(again));
+        }
         self.occupied[id as usize / 64] |= 1 << (id % 64);
         let first = std::mem::replace(&mut self.pages.assets[asset as usize].users, id);
         if first != NONE {
@@ -742,6 +746,9 @@ impl Brain {
 
     fn remove(&mut self, id: u32) {
         let n = self.nodes[id as usize];
+        if let Some(c) = &mut self.churn {
+            c.gone.insert(key(n.cell, n.group), self.now);
+        }
         if n.tex_on != 0 {
             let a = &self.pages.assets[n.asset as usize];
             let (mut at, count) = (a.tex, usize::from(a.tex_n));
