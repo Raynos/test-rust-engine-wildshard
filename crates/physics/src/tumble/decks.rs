@@ -47,6 +47,15 @@ fn pose((at, turn): (Vec3, Quat)) -> Pose {
     Pose::from_parts(v(at), Rotation::from_array(turn.to_array()))
 }
 
+/// Sends a body there within the next step. A turn and its negative are the same, but from one to the other Rapier sees
+/// a whole turn, and whatever is loosened then would spin away with it.
+pub(super) fn send(b: &mut RigidBody, mut to: Pose) {
+    if b.rotation().dot(to.rotation) < 0.0 {
+        to.rotation = -to.rotation;
+    }
+    b.set_next_kinematic_position(to);
+}
+
 struct Deck {
     number: u16,
     body: RigidBodyHandle,
@@ -176,7 +185,7 @@ impl Tumble {
             if !flows {
                 self.world.bodies[body].set_position(pose((from.pos, from.turn)), true);
             }
-            self.world.bodies[body].set_next_kinematic_position(pose((to.pos, to.turn)));
+            send(&mut self.world.bodies[body], pose((to.pos, to.turn)));
             for l in self.live.iter().flatten().filter(|l| l.on == Some(number)) {
                 if !self.decides(l.thing) {
                     continue;
@@ -186,7 +195,7 @@ impl Tumble {
                     b.set_position(lies(l, from), true);
                 }
                 if l.rides {
-                    b.set_next_kinematic_position(lies(l, to));
+                    send(b, lies(l, to));
                 }
             }
         }
