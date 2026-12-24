@@ -32,9 +32,9 @@ export function drawHero(hero: Hero, bones: readonly Matrix4[] = poseHero(hero),
   for (let t = 0; t < index.length; t += 3) {
     const i = index[t]!, j = index[t + 1]!, k = index[t + 2]!, area = (sx[j]! - sx[i]!) * (sy[k]! - sy[i]!) - (sx[k]! - sx[i]!) * (sy[j]! - sy[i]!);
     if (area === 0) continue;
-    // Seen from behind: only cloth and hair have two sides.
+    // As on the card: all has two sides, but not an outline.
     const look = hero.paints[paint[i]!]!, away = area > 0;
-    if (away && !look.cut && !look.spirit) continue;
+    if (away && look.outline) continue;
     const x0 = Math.max(0, Math.ceil(Math.min(sx[i]!, sx[j]!, sx[k]!))), x1 = Math.min(W - 1, Math.floor(Math.max(sx[i]!, sx[j]!, sx[k]!))), y0 = Math.max(0, Math.ceil(Math.min(sy[i]!, sy[j]!, sy[k]!))), y1 = Math.min(H - 1, Math.floor(Math.max(sy[i]!, sy[j]!, sy[k]!)));
     for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
       const b = ((x - sx[i]!) * (sy[k]! - sy[i]!) - (sx[k]! - sx[i]!) * (y - sy[i]!)) / area, c = ((sx[j]! - sx[i]!) * (y - sy[i]!) - (x - sx[i]!) * (sy[j]! - sy[i]!)) / area, d = 1 - b - c;
@@ -57,7 +57,7 @@ export function drawHero(hero: Hero, bones: readonly Matrix4[] = poseHero(hero),
         continue;
       }
       if (look.cut) { if (cover < 0.45) continue; cover = 1; }
-      const f = Math.max(0, Math.min(1, (cover - 0.02) / 0.88)), painted = f * f * (3 - 2 * f), nx = mix(normal, 3, 0), ny = mix(normal, 3, 1), nz = mix(normal, 3, 2), long = (away ? -1 : 1) / Math.hypot(nx, ny, nz);
+      const f = Math.max(0, Math.min(1, (cover - 0.02) / 0.88)), painted = f * f * (3 - 2 * f), nx = mix(normal, 3, 0), ny = mix(normal, 3, 1), nz = mix(normal, 3, 2), long = (away && look.cut ? -1 : 1) / Math.hypot(nx, ny, nz);
       const sun = Math.max(0, (nx * SUN.x + ny * SUN.y + nz * SUN.z) * long) * 1.9, sky = 0.55 + 0.25 * ny * long, metal = mix(finish, 3, 0), light = (sun + sky) * (1 - 0.35 * metal) * (night ? 0.03 : 1), glow = mix(finish, 3, 2);
       depth[o] = z;
       for (let m = 0; m < 3; m++) colour[o * 3 + m] = linear[picture.data[q + m]!]! * (1 + (look.colour[m]! - 1) * painted) * (light + glow * 2);

@@ -129,6 +129,10 @@ metal   = 1 where nothing is painted, else the corner's
 A paint marked `cut` (hair and scarf) is different: leave out what has less than 0.45 alpha,
 take the rest as painted, and draw both sides.
 
+Corners marked as an outline make a drawn line round a body: a second skin a few millimetres further
+out, with its triangles turned inside out. Its back sides are left out, so one sees only its far side,
+where it sticks out behind the body, and it lays no shadow. Everything else shows both sides.
+
 ### A spirit
 
 A paint may say that it is part of a spirit, a body that is light and isn't lit. Then the colour isn't
@@ -179,7 +183,7 @@ Tracks follow the clips, then samples, then the picture, each on the next multip
 | 12 | 2 u16 | place in the picture, 0 to 65535, from the top left |
 | 16 | 4 u8 | bones |
 | 20 | 4 u8 | their weights, 255 in all |
-| 24 | 4 u8 | metal, roughness, light of its own, 0 |
+| 24 | 4 u8 | metal, roughness, light of its own, 255 on an outline and else 0 |
 
 Indexes are u16.
 
