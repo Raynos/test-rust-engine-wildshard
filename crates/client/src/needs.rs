@@ -84,6 +84,7 @@ fn kept(f: &Facts) -> usize {
         + size_of_val(&f.field_tiles[..])
         + size_of_val(&f.field_blocks[..])
         + size_of_val(&f.costs[..])
+        + size_of_val(&f.stands[..])
 }
 
 /// Which budget a zone takes too much of, in plain words: over a ninth, so that 3 x 3 zones always sit,
