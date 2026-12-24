@@ -24,7 +24,9 @@ const BELOW: f32 = 0.6;
 /// Round what stands in the way it feels for room so many metres further out and, on a ladder, aside. A way
 /// round counts if it leads on for `LOOKS` metres from there.
 const ROUND: [f32; 9] = [0.0, 0.07, 0.15, 0.25, 0.35, 0.47, 0.6, 0.75, 0.95];
+/// So little further out it goes on up at once, but not on and on along something that slants.
 const STRAIGHT: [f32; 3] = [0.0, 0.01, 0.04];
+const SLANTS: f32 = 0.6;
 const DODGES: [f32; 5] = [0.0, 0.25, -0.25, 0.5, -0.5];
 const LOOKS: f32 = 0.25;
 /// They take hold this near to it, and this far beside it.
@@ -345,11 +347,22 @@ impl Held {
         let mut found = false;
         // As long as nothing is in the way it comes nearer and goes on at once. Else to where there is room.
         let first = STRAIGHT.map(|more| (0.0, nearer + more, true));
-        let first = first.into_iter().filter(|_| self.dodge == 0.0);
+        let first = first
+            .into_iter()
+            .filter(|f| self.dodge == 0.0 && f.1 < SLANTS);
         let sides = if self.face.wall { 1 } else { DODGES.len() };
-        let others = DODGES[..sides].iter();
-        let others = others.flat_map(|&d| ROUND.iter().map(move |more| (d, OUT[0] + more, false)));
-        for (dodge, out, straight) in first.chain(others) {
+        // The nearest place first.
+        let mut others = [(0.0, 0.0, false); DODGES.len() * ROUND.len()];
+        for (i, o) in others.iter_mut().enumerate() {
+            *o = (
+                DODGES[i / ROUND.len()],
+                OUT[0] + ROUND[i % ROUND.len()],
+                false,
+            );
+        }
+        let others = &mut others[..sides * ROUND.len()];
+        others.sort_unstable_by(|a, b| (a.0.abs() + a.1).total_cmp(&(b.0.abs() + b.1)));
+        for (dodge, out, straight) in first.chain(others.iter().copied()) {
             let place = self.face.side() * (aside + dodge) + self.face.out * out;
             let goal = self.face.at(y) + place;
             let level = goal.with_y(feet.y) - feet;
