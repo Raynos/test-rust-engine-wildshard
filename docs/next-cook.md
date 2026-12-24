@@ -574,3 +574,18 @@ underground. Making this one turn would be something new, for after the recook.
 - **Nalati, lighter:** the 47 stone warriors as copies of one shape instead of welded into
   the camp. Main's folder held a first try (`camp-kit.ts`, `copies.ts`, `slim.ts`), never
   finished. What it saves wasn't measured.
+- **Signal Dunes, the well:** from high up, the well in the Sink (64, -24, 94) shows a
+  bright square where its dark floor should be.
+  **Why:** everything in the Undercroft shrinks towards its own middle between 180 and
+  260 m (`INDOORS` in `zones/signal-dunes/src/undercroft.ts`), and the well stands open
+  above it. Straight above, that begins at a height of about 120 m.
+  **Seen** in pictures of 37's Signal Dunes: the well is dark from 90 m up, bright from
+  125, 140, 160 and 220 m, and bright from the side, 110 m up and 156 m south of it. In a
+  picture of the online page, taken 218 m from its middle, the Undercroft fits its own
+  plan at 27% of its size. One well in one zone. The new Signal Dunes has the same code,
+  so the same is expected, but no picture of its file was taken.
+  **Cure, not built:** a dark pit of about eight triangles that never leaves. It has a
+  floor just under the Undercroft's own (y about -39.2, on to z 126 under the hall), and
+  sheets outside the stairwell's west, north and east walls. Close up the real walls hide
+  it. **Proof it needs:** the same pictures, and a walk down the stair and back on which no
+  sheet shows.

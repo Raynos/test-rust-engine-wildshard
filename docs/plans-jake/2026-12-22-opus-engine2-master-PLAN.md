@@ -817,6 +817,13 @@ Nothing is open. All settled on 2026-12-22:
 
 Newest first. Each line says what the plan said, what happened, and what replaced it.
 
+- **2026-12-24, open: the list of zones and blocks still grows with the world.** The plan promises a fixed size for
+  any number of zones. This list doesn't keep it. It has 7,680 rows, one for each zone and each block of 3 x 3 and
+  9 x 9. Our 81 x 81 zones take 7,371, 82 x 82 would take 7,608, and 83 x 83 (7,773) doesn't start. So today's limit
+  is 82 x 82. Nothing drops out below it, and a world above it is refused where it is packed. **The way out, not built:**
+  a window of 81 x 81 zones that moves with the camera; a zone's row is what is left of its cell after dividing by 81.
+  The card needs no more memory. The start, the rows of zones and blocks and the list of what is drawn all change. Not
+  solved yet: which rows the far blocks of 9 x 9 beyond the window get. Not in 38.
 - **2026-12-24, the morning release online.** The real horizon stands from the start: no coarse islands and no grey
   wedges. Three first visits a side, old and new in turns, 50 Mbit/s, medians: first picture 8.1 to 1.5 s in Chrome
   and 8.1 to 1.6 s in Safari's engine at phone size, "Fly early" 12.8 to 8.7 and 13.4 to 6.8 s, 77 to 50 and 80 to
