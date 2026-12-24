@@ -39,9 +39,9 @@ Who: **zones** (sources and picture blocks), **cook** (cook and file form), **gr
 | 15a | No floating water | Mossgate | zones | 4e6d7225 |
 | 15b | No floating water | Cratefall | zones | d7ff5d6b |
 | 15c | A search for more of it | all | zones | check 37ae5934 |
-| 15d | Bog's edge at the sinkhole | Mossgate | zones | none |
+| 15d | Bog's edge at the sinkhole | Mossgate | zones | branch 4e47e55 |
 | 16 | Crowns | three zones | streamer | 26e536a, 3ee5ed6 |
-| 17 | Brook on the slope, not white | Nalati | zones | none; not 1756f8d7 |
+| 17 | Brook on the slope, not white | Nalati | zones | always a55621a |
 | 18a | Leaves wound along their normal | Village | zones | always 6f2bfb7 |
 | 18b | Source of the file in 36 | Nalati | zones | always 5984069 |
 | 18c | Trees of 36; coals 2 cm higher | Pine Hollow | zones | always 7530a68 |
@@ -76,7 +76,7 @@ and not measured.
 | 15a | No water in the shaft or at the weir | in 37 | 0 |
 | 15b | No water in the ditch | in 37 | 0 |
 | 15c | The check over all ten zones | done, see 15 | 0 |
-| 15d | No open edge there; a pair of pictures | no | 0 |
+| 15d | No open edge there; pair of pictures | no | 0 |
 | 16 | To come from the streamer's lane | no | ? |
 | 17 | Pairs of the brook, near and far | no | 0 |
 | 18a | Same source as tonight's file | in the file | 0 |
@@ -248,8 +248,8 @@ triangle that has shrunk to a line as still there, so it sees no error.
 - **Place:** the posts of a watchtower and a hanging root in Sky Reach; the crane's tip
   and the jetty's walkway in Cratefall. In Glowfen, stilt roots at -79.5, 2, 122.5;
   -126.5, 2.5, -68.5; and -50, 2, -105, where the crown floats. In Pine Hollow a whole
-  lamp post at 7, 3, -228.5. Seen in pictures, 8 places in 4 zones; none in 19 views of the Village and
-  25 of Signal Dunes. The other four zones weren't looked at.
+  lamp post at 7, 3, -228.5. Seen in pictures, 8 places in 4 zones; none in 19 views of
+  the Village and 25 of Signal Dunes. The other four zones weren't looked at.
 - **Proof:** every thin part at every step counted against its source, in all ten
   zones, and none broken; those eight places again; megabytes for each zone.
 
@@ -284,7 +284,8 @@ open if the ground is over a metre lower. The Village has no water by that name.
 | --- | --- | --- |
 | Mossgate | 3,837 | 44 |
 | Pine Hollow | 2,607 | 10 |
-| Nalati | 3,598 | 0 |
+| Nalati, with 1756f8d7 | 3,598 | 0 |
+| Nalati, online | 3,591 | 8 |
 | Brasscap | 3,112 | 0 |
 | Glowfen | 2,352 | 0 |
 | Cratefall | 615 | 0 |
@@ -294,8 +295,8 @@ open if the ground is over a metre lower. The Village has no water by that name.
 
 - **Mossgate, real:** where the bog meets the sinkhole, x 139 to 146, z 180 to 190, its
   water ends at the shaft's lip in open air. Over 10.9 m of the rim it stands more than
-  5 cm above the land, at most 58 cm at 143.0, -37.6, 179.7. That is 15d; no cure is
-  written.
+  5 cm above the land, at most 58 cm at 143.0, -37.6, 179.7. That is 15d. The cure lays
+  the water on the land at the lip and leaves the depth for the shader; not built yet.
 - **Mossgate, the other places** are banks steeper than the search can see, by the
   four that were looked at one by one.
 - **Pine Hollow:** all ten lie at the head and the foot of the waterfall, x 164 to 170,
@@ -322,9 +323,14 @@ most clearly near the foot of the hill.
   from 1.36 m to 5 cm, and the shader paints foam where water is shallow. The water is
   the only thing in which that pack differs from the online one. The numbers are
   measured; that the foam comes from the depth is read in the shader, not seen.
-- **For the recook:** build Nalati's pack again without 1756f8d7, and the brook is as
-  online. The pack that lies ready must not be used.
-- **Cure, not written:** lower the points and leave the depth for the shader as it was.
+- **For the recook:** 1756f8d7 stays out, and Nalati's pack has to be built again. The one
+  that lies ready must not be used.
+- **The online brook has a fault too:** round -56.2, 7.6, -45.8 it stands more than a
+  metre over the falling bank, in 8 of 3,591 places looked at. 1756f8d7 cured that.
+- **Cure:** a55621a lowers the same points and leaves the depth for the shader as it was.
+  If it isn't proven before the freeze, the brook stays as it is online. Not built yet.
+- **Proof:** only the water's points and normals differ from the online pack. Pairs of the
+  brook at the foot of the hill and at -56, 8, -46, near and from afar: no wider edge.
 
 ## 18. Sources of finished files that aren't on main
 
@@ -336,9 +342,9 @@ doesn't do that.
 **Nalati:** 5984069 is the source of the online file, but for one solid. The folder in
 which the online pack was built is the same as the commit, file for file. After that
 pack one line changed (`props.ts`, "facing up"): some triangles of the wooden solid
-now face up, so that they hold people. It is the only one of 2,383 arrays that differs. The
-uncommitted changes in main's folder are an older state: older mountains, and the barrow's
-first room and door still 0.6 m lower.
+now face up, so that they hold people. It is the only one of 2,383 arrays that differs.
+The uncommitted changes in main's folder are an older state: older mountains, and the
+barrow's first room and door still 0.6 m lower.
 
 **Pine Hollow:** 7530a68 is the source of the online file, but for the coals, 2 cm higher
 in two places, and the water for swimming, which has a file of its own. This is by
@@ -350,3 +356,9 @@ A rebuild of both in the cloud is under way as the last proof.
 
 They stay out unless somebody proves them before the freeze. Driftwood's is built but not
 cooked. Brasscap's needs floors marked `always`. Cratefall's wasn't built on its commit.
+
+## After the recook
+
+- **Nalati, lighter:** the 47 stone warriors as copies of one shape instead of welded into
+  the camp. Main's folder held a first try (`camp-kit.ts`, `copies.ts`, `slim.ts`), never
+  finished. What it saves wasn't measured.
