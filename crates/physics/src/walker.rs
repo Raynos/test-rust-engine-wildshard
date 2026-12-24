@@ -806,9 +806,19 @@ impl Walker {
             ..Default::default()
         };
         let centre = middle(start);
-        let movement = touch.control(near, &body(), centre, way, &kcc, &mut |_| {});
-        self.feet = start + (movement.to - centre);
         let level = way.with_y(0.0);
+        let mut movement = touch.control(near, &body(), centre, way, &kcc, &mut |_| {});
+        // Where the ground goes down, if only by some micrometres on a floor whose normal is a hair short of 1, Rapier
+        // may take the way for slipping, and give none at all. Then it goes level, if nothing else is in the way, and
+        // the snap brings it down.
+        let part = |to: Vec3| (to - centre).dot(level) / level.length_squared();
+        if face.is_some() && way.y < 0.0 && level != Vec3::ZERO && part(movement.to) < 0.01 {
+            let other = touch.control(near, &body(), centre, level, &kcc, &mut |_| {});
+            if part(other.to) > 0.5 {
+                movement = other;
+            }
+        }
+        self.feet = start + (movement.to - centre);
         if face.is_some()
             && movement.touched.is_some()
             && self.feet.y < start.y + way.y.max(0.0) + 0.02
