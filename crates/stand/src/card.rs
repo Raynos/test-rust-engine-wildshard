@@ -1407,7 +1407,10 @@ impl GpuCommandEncoder {
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
-            pass.forget_lifetime()
+            let mut pass = pass.forget_lifetime();
+            // What a pass begins with in WebGPU. wgpu wants to be told.
+            pass.set_blend_constant(Color::TRANSPARENT);
+            pass
         });
         Ok(JsValue::host(RefCell::new(Some(pass))).into())
     }
