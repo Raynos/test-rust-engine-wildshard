@@ -87,8 +87,8 @@
   let atStart = true;
   /** What was asked for before the world was there: the benchmark or the tour. */
   let later = null;
-  /** For `web/benchmark.js`. */
-  window.menuWorld = { kinds, spots: SPOTS };
+  /** For `web/benchmark.js`, and `place()` for whatever goes with the place where the player is. */
+  window.menuWorld = { kinds, spots: SPOTS, place };
   /** Fingers and no mouse. Then the numbers stay away unless one asks for them. */
   const touch = matchMedia("(hover: none) and (pointer: coarse)").matches;
   /** Whether it was a finger that pressed last: a laptop can have both. */
@@ -476,6 +476,13 @@
     const cell = engine()?.progress?.().cell ?? [0, 0];
     return { cell, kind: kindAt(cell) };
   }
+  /** Where the player is, in metres from the middle of the cell. Null while there is no engine. */
+  function place() {
+    const now = engine()?.progress?.();
+    if (!now?.at) return null;
+    const { cell, at: [x, y, z], heading } = now;
+    return { cell, x, y, z, heading, kind: kindAt(cell), walking: now.way === WALKING };
+  }
 
   function pause() {
     if (mode !== "flying") return;
@@ -695,6 +702,7 @@
       });
       rows.push(make("div", "setting", make("span", "", speed), make("div", "slide", range, now)));
     }
+    rows.push(musicRow());
     if (!engine() || engine().heroes) rows.push(...heroRow());
     return [...rows, ...savedRow(), creditsRow()];
   }
@@ -711,6 +719,21 @@
       fetch("./credits.txt").then((r) => (r.ok ? r.text() : Promise.reject(r.status))).then((t) => set(text, t), () => { asked = false; set(text, "It didn't load. Close this and open it again."); });
     });
     return row;
+  }
+
+  /** How loud `web/music.js` plays. It comes after PLAY and then reads what is saved here. */
+  function musicRow() {
+    const says = () => (range.value > 0 ? `${Math.round(range.value * 100)}%` : "off"), range = make("input"), now = make("output");
+    Object.assign(range, { type: "range", min: 0, max: 1, step: 0.1, value: saved.music ?? 0.7 });
+    range.setAttribute("aria-label", "Music");
+    set(now, says());
+    range.addEventListener("input", () => {
+      saved.music = Number(range.value);
+      set(now, says());
+      window.music?.volume(saved.music);
+      save();
+    });
+    return make("div", "setting", make("span", "", "Music"), make("div", "slide", range, now));
   }
 
   /** Whom one walks as: the spirit on the roads and in each zone its hero, or always the same. All are seen from behind, come after PLAY, and maybe not at all. The engine says who there is, `crates/client/src/who.rs`. */

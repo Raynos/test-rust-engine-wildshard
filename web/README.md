@@ -230,6 +230,25 @@ the canvas has kept Chrome's graphics process busy for seconds, and the loading 
 
 An error takes the menu away for good, because the loading screen says what happened.
 
+## The music
+
+`music.js` plays the piece of the zone where the player is, and between the zones that of the roads. It
+comes after PLAY with the other late scripts, and nothing waits for it.
+
+- **When it changes:** a zone's piece comes 244 m from its middle and goes at 257 m, after a second and a
+  half at the new place, and the two fade into each other for 2 s. Whoever crosses zones faster than
+  110 m/s hears the roads.
+- **Under the menu** it plays quieter, and in a hidden tab, in the benchmark and at volume 0 not at all.
+  The volume is in the settings and is kept in `engine2-settings` as `music`, from 0 to 1.
+- **What it loads:** `data/music-<kind>.m4a`, one at a time, when the player is in that cell and all of the
+  world is here. At most two are unpacked at once, 31 MB at most each. At volume 0 nothing is loaded.
+- **What may go wrong ends in silence:** a missing file is asked for again after a minute.
+- **On an iPhone** it counts as background music: the phone's silent switch turns it off, and another
+  app's music goes on. After a call or a locked screen it goes on by itself or at the next touch.
+- **Test tools hear nothing.** With `navigator.webdriver` it does nothing, unless the test sets
+  `window.wantsMusic` before it loads. `tools/pages/music.ts` does that and takes the loudspeakers away first.
+- `music.now()` in the console says what plays. `tools/music` makes the files.
+
 ## The loading screen
 
 It stands in `index.html`, so it shows before anything else has loaded, and `loading.js` fills it:
