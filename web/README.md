@@ -58,6 +58,7 @@ repeats what they say.
 | `change`        | 0.45     | seconds in which one body turns into another   |
 | `crowd`         | 0        | so many made-up people around, up to 200       |
 | `riders`        | 0        | so many of the crowd ride a mount, close by    |
+| `names`         | 0        | `1`: the made-up crowd has names over them     |
 | `aa`            | 4        | samples a pixel: 1, or 4 for smooth edges      |
 | `plants`        | 1        | how far fields stay full, 0 to 4; 0 hides them |
 | `bloom`         | 0        | 1 adds the glow round bright things            |

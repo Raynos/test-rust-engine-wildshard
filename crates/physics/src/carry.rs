@@ -284,12 +284,31 @@ impl Pages {
     /// The clock that movers go by, as in the picture. Say it before each `go`: it is the time at that one's end.
     pub fn set_time(&mut self, seconds: f64) {
         self.moves = Some(Moves { seconds, ships: 0 });
+        self.travel();
     }
 
     /// Where one of a zone is at the time last set, by its `On::number`, in the zone's own metres.
     pub fn deck(&self, zone: u32, number: usize) -> Option<Pose> {
-        let c = self.carries(zone)?.all.get(number)?;
-        Some(c.pose(self.moves?.seconds))
+        self.deck_then(zone, number as u16, self.moves?.seconds)
+    }
+    pub(crate) fn deck_then(&self, zone: u32, number: u16, seconds: f64) -> Option<Pose> {
+        Some(self.carries(zone)?.all.get(number as usize)?.pose(seconds))
+    }
+    /// The time last set.
+    pub(crate) fn time(&self) -> Option<f64> {
+        self.moves.map(|m| m.seconds)
+    }
+    /// How many a zone has, the box round one of them, and its triangles, both in its own metres.
+    pub(crate) fn decks(&self, zone: u32) -> usize {
+        self.carries(zone).map_or(0, |c| c.all.len())
+    }
+    pub(crate) fn deck_box(&self, zone: u32, number: u16) -> Option<[Vec3; 2]> {
+        let c = self.carries(zone)?.all.get(number as usize)?;
+        Some([c.min, c.max])
+    }
+    pub(crate) fn deck_shape(&self, zone: u32, number: u16) -> &[Tri] {
+        let c = self.carries(zone).and_then(|c| c.all.get(number as usize));
+        c.map_or(&[], |c| &c.tris)
     }
 
     fn carrier(&self, on: On) -> Option<&Carrier> {
@@ -350,6 +369,7 @@ impl Pages {
                 f(on, t)
             });
         });
+        self.on_decks(moves.seconds, near, line, f);
         if moves.ships == 0 {
             return;
         }

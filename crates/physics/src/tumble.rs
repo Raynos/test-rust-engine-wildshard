@@ -8,8 +8,12 @@
 //!
 //! With others in the world a server decides. It runs this same code, for each cell alone ([`Strewn`]), and a page
 //! follows what it says ([`Tumble::follow`]).
+//!
+//! What is pushed onto a lift or a ferry goes along with it: see `decks`.
 
+mod decks;
 mod follow;
+pub use decks::Lie;
 pub use follow::Told;
 
 use crate::body::{Body, g, v};
@@ -70,6 +74,11 @@ const DRAGS: f32 = 2.5;
 const ROUGH: f32 = 0.6;
 /// The number in `format::solid::KINDS` for wood.
 const WOOD: u8 = 1;
+/// Of a mesh that things slide on: they don't catch at the edges between its triangles.
+const MESH: TriMeshFlags =
+    TriMeshFlags::FIX_INTERNAL_EDGES.union(TriMeshFlags::DELETE_BAD_TOPOLOGY_TRIANGLES);
+/// Falling faster than this, in metres a second, below all that is there, it is gone.
+const PLUNGES: f32 = 5.0;
 /// Corners round a barrel.
 const CORNERS: usize = 10;
 
@@ -291,17 +300,16 @@ impl Strewn {
     }
     /// Forgets what somebody came close to and nobody moved.
     pub fn forget_homes(&mut self) {
-        self.0.retain(|a| a.now != a.home);
+        self.0.retain(|a| !a.is_home());
     }
     /// Changes places with those that `pages` knows.
     pub fn swap(&mut self, pages: &mut Pages) {
         std::mem::swap(&mut self.0, &mut pages.things.away);
         pages.changed();
     }
-    /// Each with its number, the place and turn of its middle unless it stands at home, and the `Tumble::clock` at
-    /// which it last moved.
-    pub fn each(&self) -> impl Iterator<Item = (usize, Option<(Vec3, Quat)>, u32)> + Clone + '_ {
-        self.0.iter().map(|a| (a.thing, (a.now != a.home).then_some((a.now.at, a.now.turn)), a.moved))
+    /// Each with its number, where it lies unless it stands at home, and the `Tumble::clock` at which it last moved.
+    pub fn each(&self) -> impl Iterator<Item = (usize, Option<Lie>, u32)> + Clone + '_ {
+        self.0.iter().map(|a| (a.thing, (!a.is_home()).then_some(a.lie), a.moved))
     }
 }
 
@@ -311,9 +319,22 @@ struct Away {
     zone: u32,
     thing: usize,
     home: Block,
+    /// Where it is, in the zone's own metres. On a deck that follows from `lie` and the clock.
     now: Block,
-    /// `Tumble::clock` when it last moved.
+    lie: Lie,
+    /// `Tumble::clock` when it last moved, on a deck by that one's own metres.
     moved: u32,
+    /// On a deck: where it was last drawn.
+    drawn: (Vec3, Quat),
+}
+impl Away {
+    fn new(zone: u32, thing: usize, home: Block, moved: u32) -> Self {
+        let drawn = (Vec3::INFINITY, Quat::IDENTITY);
+        Self { zone, thing, home, now: home, lie: Lie::of(&home), moved, drawn }
+    }
+    fn is_home(&self) -> bool {
+        self.lie.on.is_none() && self.now == self.home
+    }
 }
 
 /// What [`Pages`] knows of them.
@@ -339,7 +360,8 @@ impl Things {
     }
     /// The triangles of those that `line` may meet, in the zone's own metres.
     pub fn each(&self, zone: u32, line: &Line, most: &mut f32, f: &mut dyn FnMut(Tri, &mut f32)) {
-        for a in self.away.iter().filter(|a| a.zone == zone) {
+        // What is on a deck moves as that does: see `Pages::on_decks`.
+        for a in self.away.iter().filter(|a| a.zone == zone && a.lie.on.is_none()) {
             let wide = a.now.wide();
             if line.meets(a.now.at - wide, a.now.at + wide, *most) {
                 a.now.triangles(&mut |t| f((t, false, WOOD), most));
@@ -369,6 +391,8 @@ pub struct Pusher {
     pub tall: f32,
     /// Newtons.
     pub force: f32,
+    /// `On::number` of the deck that carries them, if `feet` is where they are at the end of the frame.
+    pub on: Option<u16>,
 }
 
 struct Live {
@@ -378,8 +402,13 @@ struct Live {
     ground: Option<ColliderHandle>,
     round: Vec3,
     seen: u32,
-    /// Where it was when it last got somewhere else, and the steps since then.
+    /// Where it was when it last got somewhere else, and the steps since then. On a deck by that one's metres.
     stood: (Vec3, Quat, u32),
+    /// The deck that it is on, and its place on it after the last step.
+    on: Option<u16>,
+    rel: (Vec3, Quat),
+    /// It has come to rest on that deck, and goes just where that goes.
+    rides: bool,
 }
 
 /// The loose things that somebody has come close to.
@@ -396,6 +425,7 @@ pub struct Tumble {
     corners: Vec<Vector>,
     homes: Homes,
     follows: follow::Follows,
+    decks: decks::Decks,
     /// Something fell off the world, and stands at home again.
     fell: bool,
     /// The last step had to wait for ground.
@@ -428,6 +458,7 @@ impl Tumble {
             corners: Vec::new(),
             homes: Homes::default(),
             follows: Default::default(),
+            decks: Default::default(),
             fell: false,
             waits: false,
         }
@@ -458,7 +489,7 @@ impl Tumble {
     /// Where the bodies are that move.
     pub fn moving(&self) -> impl Iterator<Item = Vec3> + '_ {
         let bodies = self.live.iter().flatten().map(|l| &self.world.bodies[l.body]);
-        bodies.filter(|b| !b.is_sleeping()).map(|b| g(b.translation()))
+        bodies.filter(|b| b.is_dynamic() && !b.is_sleeping()).map(|b| g(b.translation()))
     }
 
     /// Puts a thing back where the zone has it.
@@ -474,10 +505,10 @@ impl Tumble {
         }
     }
 
-    /// Bodies, and those of them that move.
+    /// Bodies, and those of them that move. What rests on a deck doesn't.
     pub fn counts(&self) -> [usize; 2] {
         let all = self.live.iter().flatten();
-        let moves = all.clone().filter(|l| !self.world.bodies[l.body].is_sleeping());
+        let moves = all.clone().map(|l| &self.world.bodies[l.body]).filter(|b| b.is_dynamic() && !b.is_sleeping());
         [all.count(), moves.count()]
     }
 
@@ -507,6 +538,11 @@ impl Tumble {
         water: Option<f32>,
         dt: f32,
     ) {
+        self.go(pages, near, who, water, dt);
+        self.show_travels(pages);
+    }
+
+    fn go(&mut self, pages: &mut Pages, near: &[Near], who: &[Pusher], water: Option<f32>, dt: f32) {
         self.clock += 1;
         self.gathered = 0;
         self.waits = false;
@@ -545,7 +581,16 @@ impl Tumble {
             if self.live.iter().any(Option::is_some) {
                 let at = near.iter().find(|n| n.zone == self.zone);
                 let Some(at) = at else { return self.leave(u32::MAX) };
-                if !self.once(pages, at, who, water.map(|w| w - at.at.y)) {
+                // Decks and whoever is on them are where they are at the end of this step, and not of the frame.
+                let then = pages.time().map(|t| t - f64::from(self.left));
+                let mut who = own;
+                for w in &mut who[..count] {
+                    let place = |t: f64| pages.deck_then(self.zone, w.on?, t);
+                    if let Some((now, then)) = pages.time().and_then(place).zip(then.and_then(place)) {
+                        w.feet = then.pos + then.turn * decks::into(now, w.feet, Quat::IDENTITY).0;
+                    }
+                }
+                if !self.once(pages, at, &who[..count], water.map(|w| w - at.at.y), then) {
                     self.waits = true;
                     return;
                 }
@@ -566,10 +611,13 @@ impl Tumble {
         let mut changed = false;
         for i in (0..things.away.len()).rev() {
             let a = things.away[i];
-            let sinks = homes != Homes::Told && a.now.at.y < a.home.at.y - FALLS;
+            let body = self.live.iter().flatten().find(|l| a.zone == zone && l.thing == a.thing);
+            // A lift may take it as far down.
+            let falls = || body.is_some_and(|l| self.world.bodies[l.body].linvel().y < -PLUNGES);
+            let sinks = homes != Homes::Told && a.now.at.y < a.home.at.y - FALLS && falls();
             let alone = homes == Homes::Alone && far(a.zone, a.now.at);
             let gone = alone || sinks || full && a.moved == oldest;
-            let is_live = a.zone == zone && self.live.iter().flatten().any(|l| l.thing == a.thing);
+            let is_live = body.is_some();
             if gone && (far(a.zone, a.home.at) || sinks || full) && (!is_live || sinks) {
                 if is_live {
                     self.forget(a.thing);
@@ -588,7 +636,7 @@ impl Tumble {
         let things = &pages.things;
         for i in 0..self.live.len() {
             let Some(l) = &self.live[i] else { continue };
-            let sleeps = self.world.bodies[l.body].is_sleeping();
+            let sleeps = l.rides || self.world.bodies[l.body].is_sleeping();
             let a = things.away.iter().find(|a| a.zone == zone && a.thing == l.thing);
             if sleeps && a.is_none_or(|a| far(zone, a.now.at)) {
                 let thing = l.thing;
@@ -604,6 +652,7 @@ impl Tumble {
                 self.forget(thing);
             }
         }
+        self.leave_decks();
         self.zone = zone;
     }
 
@@ -661,17 +710,16 @@ impl Tumble {
                 if things.away.len() == AWAY {
                     break;
                 }
-                things.away.push(Away {
-                    zone: self.zone,
-                    thing: i,
-                    home: b,
-                    now: b,
-                    moved: self.clock,
-                });
+                things.away.push(Away::new(self.zone, i, b, self.clock));
                 changed = true;
             }
+            let lie = known.map_or(Lie::of(&b), |k| things.away[k].lie);
             let bit = Group::from_bits_retain(1 << free);
-            let body = RigidBodyBuilder::dynamic()
+            let kind = match lie.on {
+                Some(_) => RigidBodyType::KinematicPositionBased,
+                None => RigidBodyType::Dynamic,
+            };
+            let body = RigidBodyBuilder::new(kind)
                 .pose(b.pose())
                 .linear_damping(SLOWS)
                 .angular_damping(DAMPS[0])
@@ -695,7 +743,10 @@ impl Tumble {
                 ground: None,
                 round: Vec3::INFINITY,
                 seen: 0,
-                stood: (b.at, b.turn, 0),
+                stood: (lie.at, lie.turn, 0),
+                on: lie.on,
+                rel: (lie.at, lie.turn),
+                rides: lie.on.is_some(),
             });
             for j in 0..loose.len() {
                 let q = loose.things[j].at;
@@ -727,7 +778,7 @@ impl Tumble {
             let a = away.iter().find(|a| a.zone == self.zone && a.thing == l.thing);
             a.map_or(f32::MAX, |a| a.now.at.distance(who.feet))
         };
-        let sleeps = |l: &&Live| self.world.bodies[l.body].is_sleeping();
+        let sleeps = |l: &&Live| l.rides || self.world.bodies[l.body].is_sleeping();
         let last = self.live.iter().flatten().filter(sleeps);
         let last = last.max_by(|a, b| far(a).total_cmp(&far(b)));
         if let Some(thing) = last.filter(|l| far(l) > 3.0).map(|l| l.thing) {
@@ -742,12 +793,14 @@ impl Tumble {
         near: &Near,
         who: &[Pusher],
         water: Option<f32>,
+        seconds: Option<f64>,
     ) -> bool {
+        self.carry(pages, seconds);
         for w in who {
             self.give_way(w);
             self.push(w);
         }
-        self.mend();
+        self.mend(pages);
         for i in 0..self.live.len() {
             if !self.ground(pages, near, i) {
                 return false;
@@ -755,14 +808,17 @@ impl Tumble {
         }
         for l in self.live.iter_mut().flatten() {
             let b = &self.world.bodies[l.body];
-            let (at, turn) = (g(b.translation()), Quat::from_array(b.rotation().to_array()));
+            let (at, turn) = match l.on {
+                Some(_) => l.rel,
+                None => (g(b.translation()), Quat::from_array(b.rotation().to_array())),
+            };
             let far = at.distance(l.stood.0) > TREMBLES[0] || turn.dot(l.stood.1).abs() < TREMBLES[1];
             l.stood = if far { (at, turn, 0) } else { (l.stood.0, l.stood.1, l.stood.2 + 1) };
-            let trembles = l.stood.2 as f32 * STEP > TREMBLES[2];
+            let trembles = l.stood.2 as f32 * STEP > TREMBLES[2] && l.on.is_none();
             let sways = b.linvel().length() < SWAYS[0] && b.angvel().length() < SWAYS[1];
             let damps = if trembles { HOLDS } else { DAMPS[sways as usize] };
             // Whoever takes a body to change it wakes it.
-            if !b.is_sleeping() && b.angular_damping() != damps {
+            if b.is_dynamic() && !b.is_sleeping() && b.angular_damping() != damps {
                 let b = &mut self.world.bodies[l.body];
                 b.set_angular_damping(damps);
                 b.set_linear_damping(if trembles { HOLDS } else { SLOWS });
@@ -770,22 +826,31 @@ impl Tumble {
         }
         self.float(pages, near, water);
         self.world.step();
+        self.settle(pages, seconds);
         self.find_mine();
         let mut changed = false;
         for l in self.live.iter().flatten() {
             // Where the others are is said elsewhere.
-            if self.homes == Homes::Told && !self.follows.is_mine(l.thing) {
+            if !self.decides(l.thing) {
                 continue;
             }
             let b = &self.world.bodies[l.body];
-            let find = |a: &&mut Away| a.zone == self.zone && a.thing == l.thing;
-            let Some(a) = pages.things.away.iter_mut().find(find) else { continue };
+            let find = |a: &Away| a.zone == self.zone && a.thing == l.thing;
+            let Some(i) = pages.things.away.iter().position(find) else { continue };
             let p = b.position();
-            let (at, turn) = (g(p.translation), Quat::from_array(p.rotation.to_array()));
-            if !at.is_finite() || at.distance(a.now.at) < 1e-4 && turn.dot(a.now.turn).abs() > 1.0 - 1e-7 {
+            let (at, turn) = match l.on {
+                Some(_) => l.rel,
+                None => (g(p.translation), Quat::from_array(p.rotation.to_array())),
+            };
+            let was = pages.things.away[i].lie;
+            let stays = at.distance(was.at) < 1e-4 && turn.dot(was.turn).abs() > 1.0 - 1e-7;
+            if !at.is_finite() || stays && was.on == l.on {
                 continue;
             }
-            (a.now.at, a.now.turn, a.moved) = (at, turn.normalize(), self.clock);
+            let lie = Lie { on: l.on, at, turn: turn.normalize() };
+            let Some(now) = pages.lies(self.zone, &lie) else { continue };
+            let a = &mut pages.things.away[i];
+            (a.lie, a.moved, (a.now.at, a.now.turn)) = (lie, self.clock, now);
             let a = *a;
             self.shown.retain(|s| s.thing != a.thing || s.zone != a.zone);
             self.shown.extend(pages.things.show(&a));
@@ -802,10 +867,11 @@ impl Tumble {
     fn give_way(&mut self, w: &Pusher) {
         let capsule = Capsule::new_y((w.tall * 0.5 - w.radius).max(0.01), w.radius);
         let me = Pose::from_translation(v(w.feet + Vec3::Y * (w.tall * 0.5)));
-        let follows = self.homes == Homes::Told;
-        for l in self.live.iter().flatten() {
+        for i in 0..self.live.len() {
+            let Some(l) = &self.live[i] else { continue };
             let b = &self.world.bodies[l.body];
-            let Some(co) = b.colliders().first().filter(|_| !b.is_sleeping()) else { continue };
+            let rests = l.rides || b.is_sleeping();
+            let Some(co) = b.colliders().first().filter(|_| !rests) else { continue };
             let co = &self.world.colliders[*co];
             let hit = query::contact(&me, &capsule, co.position(), co.shape(), 0.0);
             // What only leans on somebody may rest there.
@@ -814,11 +880,11 @@ impl Tumble {
             // Nobody is lifted by what they stand on, and nothing is pressed into the ground.
             let to = if to.y < 0.0 { to.with_y(0.0) } else { to };
             let Some(to) = to.try_normalize() else { continue };
+            self.loosen(i);
+            let Some(l) = &self.live[i] else { continue };
+            let along = self.taken_along(l, g(at));
             let b = &mut self.world.bodies[l.body];
-            if follows {
-                self.follows.touched(l.thing, b);
-            }
-            let slow = (-hit.dist * LEAVES).min(LEAVES_AT_MOST) - g(b.velocity_at_point(at)).dot(to);
+            let slow = (-hit.dist * LEAVES).min(LEAVES_AT_MOST) - (g(b.velocity_at_point(at)) - along).dot(to);
             if slow > 0.02 {
                 let most = (b.mass() * slow * 0.5).min(w.force * STEP);
                 b.apply_impulse_at_point(v(to * most), at, true);
@@ -830,7 +896,8 @@ impl Tumble {
         let own = pages.waters.has(near.zone);
         for l in self.live.iter().flatten() {
             let b = &mut self.world.bodies[l.body];
-            let Some(co) = b.colliders().first().filter(|_| !b.is_sleeping()) else { continue };
+            let free = b.is_dynamic() && !b.is_sleeping();
+            let Some(co) = b.colliders().first().filter(|_| free) else { continue };
             let aabb = self.world.colliders[*co].compute_aabb();
             let water = if own {
                 let low = g(b.translation()).with_y(aabb.mins.y) + near.at;
@@ -854,8 +921,8 @@ impl Tumble {
         let Some(way) = going.try_normalize() else { return };
         let capsule = Capsule::new_y((w.tall * 0.5 - w.radius).max(0.01), w.radius);
         let me = Pose::from_translation(v(w.feet + Vec3::Y * (w.tall * 0.5)));
-        let follows = self.homes == Homes::Told;
-        for l in self.live.iter().flatten() {
+        for i in 0..self.live.len() {
+            let Some(l) = &self.live[i] else { continue };
             let Some(co) = self.world.bodies[l.body].colliders().first().copied() else { continue };
             let co = &self.world.colliders[co];
             let hit = query::contact(&me, &capsule, co.position(), co.shape(), REACHES + SHY);
@@ -870,11 +937,11 @@ impl Tumble {
             let hands = low + (high - low) * HANDS[round as usize];
             let mut at = g(hit.point2);
             at.y = hands.clamp(w.feet.y + 0.1, w.feet.y + 1.4);
+            self.loosen(i);
+            let Some(l) = &self.live[i] else { continue };
+            let along = self.taken_along(l, at);
             let b = &mut self.world.bodies[l.body];
-            if follows {
-                self.follows.touched(l.thing, b);
-            }
-            let slow = going.length().min(PACE_AT_MOST) * PACE - g(b.velocity_at_point(v(at))).dot(way);
+            let slow = going.length().min(PACE_AT_MOST) * PACE - (g(b.velocity_at_point(v(at))) - along).dot(way);
             if slow > 0.0 {
                 let most = (b.mass() * slow * 0.5).min(w.force * STEP);
                 b.apply_impulse_at_point(v(way * most), v(at), true);
@@ -946,7 +1013,7 @@ impl Tumble {
             }
         });
         // Things that lie about but are no bodies now.
-        for a in pages.things.away.iter().filter(|a| a.zone == zone) {
+        for a in pages.things.away.iter().filter(|a| a.zone == zone && a.lie.on.is_none()) {
             let is_live = live.iter().flatten().any(|l| l.thing == a.thing);
             if !is_live && (a.now.at - at).abs().cmplt(a.now.wide() + wide).all() {
                 a.now.triangles(&mut |t| corners.extend(t.map(v)));
@@ -960,12 +1027,8 @@ impl Tumble {
         if self.corners.is_empty() {
             return true;
         }
-        let index = (0..self.corners.len() as u32 / 3).map(|i| [i * 3, i * 3 + 1, i * 3 + 2]);
-        let mesh = ColliderBuilder::trimesh_with_flags(
-            self.corners.clone(),
-            index.collect(),
-            TriMeshFlags::FIX_INTERNAL_EDGES | TriMeshFlags::DELETE_BAD_TOPOLOGY_TRIANGLES,
-        );
+        let index = faces(self.corners.len());
+        let mesh = ColliderBuilder::trimesh_with_flags(self.corners.clone(), index, MESH);
         if let Ok(mesh) = mesh {
             let bit = Group::from_bits_retain(1 << i);
             let groups = InteractionGroups::new(Group::ALL, bit, InteractionTestMode::And);
@@ -974,6 +1037,11 @@ impl Tumble {
         }
         true
     }
+}
+
+/// Each three corners are a triangle.
+fn faces(corners: usize) -> Vec<[u32; 3]> {
+    (0..corners as u32 / 3).map(|i| [i * 3, i * 3 + 1, i * 3 + 2]).collect()
 }
 
 impl Things {
@@ -1027,6 +1095,7 @@ impl Pusher {
             radius: body.radius,
             tall: (body.half.y + body.radius) * 2.0,
             force: PUSHES[0],
+            on: None,
         }
     }
     /// Somebody on foot, or on the board.

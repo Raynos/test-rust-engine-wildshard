@@ -101,7 +101,7 @@ struct Slot {
     seen: Vec<Seen>,
     near: usize,
     /// Where they were at the end of the last tick, and of which crates they have heard.
-    walked: Option<([i32; 2], [f32; 3])>,
+    walked: Option<([i32; 2], [f32; 3], Option<net::Deck>)>,
     knows: [Option<Knows>; CELLS],
     /// `Mine::begun`, by its last word.
     begun: u8,
@@ -431,13 +431,13 @@ impl Room {
         self.walks.clear();
         for (i, slot) in self.slots.iter_mut().enumerate() {
             let state = slot.shown().map(|k| (k.state, k.goes));
-            // Also from a deck that moves: `feet` is where they are in the world.
+            // Also from a deck that moves: `feet` is where they are in the world, or what this world has of it.
             let Some((s, goes)) = state else {
                 slot.walked = None;
                 continue;
             };
-            let was = slot.walked.replace((s.cell, s.feet));
-            let from = was.map_or(s.feet, |(cell, feet)| {
+            let was = slot.walked.replace((s.cell, s.feet, s.deck));
+            let from = was.map_or(s.feet, |(cell, feet, _)| {
                 let by = |i: usize| (cell[i] - s.cell[i]) as f32 * PITCH;
                 [feet[0] + by(0), feet[1], feet[2] + by(1)]
             });
@@ -451,6 +451,13 @@ impl Room {
                     to: s.feet,
                     goes,
                     rides: s.rides != 0,
+                    deck: s.deck.map(|d| {
+                        let old = was.and_then(|w| w.2).filter(|w| w.number == d.number);
+                        let near =
+                            |o: &net::Deck| (0..3).all(|i| (o.feet[i] - d.feet[i]).abs() < LEAP);
+                        let from = old.filter(near).map_or(d.feet, |o| o.feet);
+                        (d.number, from, d.feet)
+                    }),
                 },
             ));
         }

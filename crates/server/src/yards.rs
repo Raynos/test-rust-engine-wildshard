@@ -13,7 +13,7 @@ use format::{
 use net::{Lies, MOST_THINGS, PITCH, Thing, Things};
 use std::collections::HashMap;
 use std::path::Path;
-use touch::{Ask, Loose, Near, Pages, Pusher, Strewn, Touch, Tumble, Water};
+use touch::{Ask, Carries, Lie, Loose, Near, Pages, Pusher, Strewn, Touch, Tumble, Water};
 
 /// Metres from a thing within which somebody may push it.
 const REACH: f32 = 2.5;
@@ -94,6 +94,9 @@ pub struct Walks {
     /// The way they mean to go.
     pub goes: [f32; 2],
     pub rides: bool,
+    /// The deck that carries them, and where the feet were and are on it, by its own metres. What this world has of
+    /// it says where they are, and not what they saw a moment ago.
+    pub deck: Option<(u16, [f32; 3], [f32; 3])>,
 }
 
 /// What somebody knows of the things of one cell: all until this `Yards::clock`.
@@ -125,6 +128,11 @@ impl Yards {
             Vec::new(),
             vec![NONE; names.len()],
         );
+        // An old world has none.
+        let mut carries = match text("carries") {
+            Ok(t) => Carries::read_all(&t).map_err(|e| format!("{world}.carries: {e}"))?,
+            Err(_) => Vec::new(),
+        };
         for (name, loose) in Loose::read_all(&text("winds")?)?
             .into_iter()
             .filter(|l| !l.1.is_empty())
@@ -136,9 +144,14 @@ impl Yards {
                     loose.len()
                 ));
             }
-            let (tables, packs) =
-                solids(&read(format!("{name}.wshard"))?).map_err(|e| format!("{name}: {e}"))?;
+            let mut decks = carries.iter_mut().filter(|c| c.0 == name).map(|c| &mut c.1);
+            let decks = decks.next();
+            let (tables, packs) = solids(&read(format!("{name}.wshard"))?, decks)
+                .map_err(|e| format!("{name}: {e}"))?;
             pages.put_loose(zone as u32, loose);
+            if let Some(at) = carries.iter().position(|c| c.0 == name) {
+                pages.put_carries(zone as u32, carries.swap_remove(at).1);
+            }
             place[zone] = kinds.len() as u8;
             kinds.push(Kind {
                 zone: zone as u32,
@@ -208,10 +221,26 @@ impl Yards {
     /// One tick. `all`: everybody who walks or rides, by their number.
     pub fn go(&mut self, now: u32, all: impl Iterator<Item = (u16, Walks)> + Clone) {
         self.yards.values_mut().for_each(|y| y.who.clear());
-        for (i, w) in all.clone() {
+        self.pages.set_time(seconds(now));
+        for (i, mut w) in all.clone() {
             let Some(kind) = self.kind(w.cell) else {
                 continue;
             };
+            let zone = self.kinds[kind].zone;
+            let place = |on: Option<u16>, at: [f32; 3]| {
+                let lie = Lie {
+                    on,
+                    at: at.into(),
+                    turn: Default::default(),
+                };
+                self.pages.lies(zone, &lie).map(|(at, _)| at)
+            };
+            if let Some((n, _, to)) = w.deck {
+                match place(Some(n), to) {
+                    Some(at) => w.to = at.to_array(),
+                    None => w.deck = None,
+                }
+            }
             if !self.is_close(kind, &w) {
                 continue;
             }
@@ -252,7 +281,8 @@ impl Yards {
     /// Whether they are near a thing, wherever that is now.
     fn is_close(&self, kind: usize, w: &Walks) -> bool {
         let near = |at: [f32; 3]| (0..3).all(|i| (at[i] - w.to[i]).abs() < REACH + 0.5);
-        let Some(loose) = self.pages.loose(self.kinds[kind].zone) else {
+        let zone = self.kinds[kind].zone;
+        let Some(loose) = self.pages.loose(zone) else {
             return false;
         };
         let mut away = self
@@ -261,15 +291,20 @@ impl Yards {
             .into_iter()
             .flat_map(|y| y.strewn.each());
         (0..loose.len()).any(|i| near(loose.place(i).to_array()))
-            || away.any(|(_, lies, _)| lies.is_some_and(|(at, _)| near(at.to_array())))
+            || away.any(|(_, lie, _)| {
+                let place = lie.and_then(|l| self.pages.lies(zone, &l));
+                place.is_some_and(|(at, _)| near(at.to_array()))
+            })
     }
 
     /// Things that nobody was near for long go home, and cells in which all is at home are forgotten.
     fn tidy(&mut self, now: u32, all: impl Iterator<Item = (u16, Walks)> + Clone) {
         for (cell, yard) in &mut self.yards {
             let mut old = Vec::new();
-            for (thing, lies, _) in yard.strewn.each() {
-                let is_near = lies.is_some_and(|(at, _)| {
+            let zone = self.kinds[yard.kind].zone;
+            for (thing, lie, _) in yard.strewn.each() {
+                let place = lie.and_then(|l| self.pages.lies(zone, &l));
+                let is_near = place.is_some_and(|(at, _)| {
                     all.clone()
                         .any(|(_, w)| far(*cell, at.to_array(), &w) < NEAR)
                 });
@@ -282,12 +317,7 @@ impl Yards {
             }
             if !old.is_empty() {
                 self.clock += 1;
-                yard.send_home(
-                    &mut self.pages,
-                    self.kinds[yard.kind].zone,
-                    &old,
-                    [self.clock, now],
-                );
+                yard.send_home(&mut self.pages, zone, &old, [self.clock, now]);
             }
         }
         if self.yards.len() > MOST_YARDS {
@@ -341,11 +371,12 @@ impl Yards {
             .into_iter()
             .flat_map(|y| y.strewn.each())
             .filter(move |t| t.2 > since);
-        let list = new.filter_map(|(thing, lies, _)| {
-            let (at, turn) = lies?;
+        let list = new.filter_map(|(thing, lie, _)| {
+            let lie = lie?;
             let lies = Lies {
-                at: at.to_array(),
-                turn: turn.to_array(),
+                on: lie.on.map(|n| n as u8),
+                at: lie.at.to_array(),
+                turn: lie.turn.to_array(),
             };
             Some(Thing {
                 number: thing as u16,
@@ -377,6 +408,11 @@ impl Yards {
     }
 }
 
+/// The world's time: everybody's lifts go by it.
+fn seconds(now: u32) -> f64 {
+    f64::from(now) / 1000.0
+}
+
 /// Metres from somebody to a place in a cell.
 fn far(cell: [i32; 2], at: [f32; 3], w: &Walks) -> f32 {
     let x = at[0] - w.to[0] + (cell[0] - w.cell[0]) as f32 * PITCH;
@@ -406,11 +442,20 @@ impl Yard {
         let mut who = [Pusher::default(); 32];
         for step in 1..=STEPS {
             let part = step as f32 / STEPS as f32;
+            let left = f64::from((STEPS - step) as f32 * Tumble::STEP);
+            pages.set_time(seconds(now) - left);
             let mut count = 0;
             for (to, (_, w)) in who.iter_mut().zip(&self.who) {
-                let feet: [f32; 3] =
-                    std::array::from_fn(|i| w.from[i] + (w.to[i] - w.from[i]) * part);
-                *to = Pusher::of(feet.into(), [w.goes[0], 0.0, w.goes[1]].into(), w.rides);
+                let between = |a: [f32; 3], b: [f32; 3]| -> [f32; 3] {
+                    std::array::from_fn(|i| a[i] + (b[i] - a[i]) * part)
+                };
+                let on_deck = w.deck.and_then(|(n, from, to)| {
+                    let (at, turn) = (between(from, to).into(), Default::default());
+                    let on = Some(n);
+                    pages.lies(kind.zone, &Lie { on, at, turn })
+                });
+                let feet = on_deck.map_or_else(|| between(w.from, w.to).into(), |(at, _)| at);
+                *to = Pusher::of(feet, [w.goes[0], 0.0, w.goes[1]].into(), w.rides);
                 count += 1;
             }
             // Before anything moves, all that it may touch is fetched.
@@ -536,8 +581,8 @@ fn aligned(bytes: &[u8]) -> Vec<u128> {
 /// `Kind::tables` and `Kind::packs`.
 type Solids = (Vec<u32>, Vec<Box<[u8]>>);
 
-/// The tables of what is solid in a zone file, new or old, and its pages.
-fn solids(bytes: &[u8]) -> Result<Solids, String> {
+/// The tables of what is solid in a zone file, new or old, and its pages. Its movers say how `decks` go.
+fn solids(bytes: &[u8], decks: Option<&mut Carries>) -> Result<Solids, String> {
     let words = aligned(bytes);
     let bytes = &bytemuck::cast_slice::<_, u8>(&words)[..bytes.len()];
     let words = |b: &[u8]| {
@@ -548,9 +593,17 @@ fn solids(bytes: &[u8]) -> Result<Solids, String> {
             .collect()
     };
     let none = || "nothing is solid in it".to_string();
+    let tie = |movers: &[format::Mover], keys: &[format::ClipKey]| {
+        let lost = decks.map(|d| d.tie(movers, keys)).unwrap_or_default();
+        if !lost.is_empty() {
+            eprintln!("no mover for {}", lost.join(", "));
+        }
+    };
     if bytes.get(8..10) == Some(&ZONE_MAJOR.to_le_bytes()) {
         let z = ZoneFile::read(bytes).map_err(|e| e.to_string())?;
         let solid = z.solid().map_err(|e| e.to_string())?.ok_or_else(none)?;
+        let things = z.things().map_err(|e| e.to_string())?;
+        tie(things.movers, things.clip_keys);
         let mut u = Unpacker::default();
         let packs = (0..solid.pages.len())
             .map(|i| Ok(z.pack(SOLIDS, i, &mut u).map_err(|e| e.to_string())?.into()));
@@ -559,6 +612,7 @@ fn solids(bytes: &[u8]) -> Result<Solids, String> {
     }
     let shard = format::Shard::parse(bytes).map_err(|e| e.to_string())?;
     let solid = Solid::parse(shard.solid, shard.solid_pages.len() as u64).map_err(|_| none())?;
+    tie(shard.movers, shard.clip_keys);
     let pack = |p: &format::solid::SolidPage| {
         shard.solid_pages[p.offset as usize..][..p.stored as usize].into()
     };
@@ -621,6 +675,7 @@ mod tests {
                     to: x(t + 1),
                     goes: [2.0, 0.0],
                     rides: false,
+                    deck: None,
                 };
                 yards.go(now, std::iter::once((0, walk)));
             }

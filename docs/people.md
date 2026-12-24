@@ -58,7 +58,7 @@ Loose things are the same for everybody. The server moves them by the page's own
 (`crates/physics/src/tumble.rs`, with Rapier) on the solid shapes of the same zone files, in each cell alone:
 `crates/server/src/yards.rs`.
 
-- Only what somebody is within 2.5 m of, or what still moves, is worked on and told of, in 15 bytes. What lies
+- Only what somebody is within 2.5 m of, or what still moves, is worked on and told of, in 16 bytes. What lies
   still costs nothing.
 - Who pushes moves the thing on their own page at once, and says which way they mean to go. The server's answer says
   which of their words it counts, so the page compares the server's place with its own at that same moment and
@@ -67,6 +67,10 @@ Loose things are the same for everybody. The server moves them by the page's own
   the world, or when nobody was within 120 m for 5 minutes.
 - Of each kind of zone the nearest cell counts, among the nine round a page.
 - Whoever stands on a lift or a ship pushes like everybody else: their place in the world counts.
+- What is pushed onto a lift, a ferry or a train goes along with it (`crates/physics/src/tumble/decks.rs`). There its
+  place counts in the deck's own metres. Everybody knows from the clock where the deck is, so a crate that rests on it
+  costs nothing and isn't told of again, however far the deck goes. It carries people as its deck does.
+- The ship that a player steers takes no crates: they aren't held up by it.
 
 Without a server, or after 5 s without a word from it, each page has its own crates again. If the server can't
 read the zone files it says so once, and goes on without shared crates.

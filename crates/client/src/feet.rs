@@ -6,7 +6,7 @@ use format::solid::SLOT;
 use glam::{Quat, Vec3};
 use touch::mover::Pose;
 use touch::{
-    ADRIFT, Ask, Body, Carries, Climbing, EYES, Hit, Loose, Mount, Near, On, OnWater, Pusher,
+    ADRIFT, Ask, Body, Carries, Climbing, EYES, Hit, Lie, Loose, Mount, Near, On, OnWater, Pusher,
     Rider, Riding, Stats, TALL, Told, Touch, Tumble, Walker, Water, Winds, Wish,
 };
 
@@ -372,7 +372,11 @@ impl Feet {
             if others.any(|c| far(c) < far(cell)) {
                 continue;
             }
-            let lies = |l: net::Lies| (Vec3::from(l.at), Quat::from_array(l.turn));
+            let lies = |l: net::Lies| Lie {
+                on: l.on.map(u16::from),
+                at: l.at.into(),
+                turn: Quat::from_array(l.turn),
+            };
             let told = yard.seen(time).map(|s| Told {
                 thing: s.number,
                 late: Some(lies(s.late)),
@@ -391,9 +395,16 @@ impl Feet {
         };
         let cell = self.cell.unwrap_or(eyes.cell);
         self.pushes = None;
+        let on = |on: Option<On>| on.filter(|on| !on.is_ship()).map(|on| on.number() as u16);
         let who = match (&self.rider, &self.walker) {
-            (Some(r), _) => Pusher::of(r.feet(), r.velocity(), true),
-            (None, Some(w)) => Pusher::of(w.feet(), self.goes * WALKS, false),
+            (Some(r), _) => Pusher {
+                on: on(r.rides_on()),
+                ..Pusher::of(r.feet(), r.velocity(), true)
+            },
+            (None, Some(w)) => Pusher {
+                on: on(w.rides_on()),
+                ..Pusher::of(w.feet(), self.goes * WALKS, false)
+            },
             _ => Pusher::looks_on(eyes.from(WorldPos::new(cell, Vec3::ZERO))),
         };
         tumble.step(touch, &self.near[..self.count], &[who], self.water, dt);
