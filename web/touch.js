@@ -20,6 +20,7 @@
     #touch .stick i { position: absolute; left: 50%; top: 50%; width: 52px; height: 52px; margin: -26px 0 0 -26px; border-radius: 50%; background: rgba(143,227,255,.75); }
     #touch .stick.rest { opacity: .55; }
     #touch button { position: absolute; min-width: 52px; height: 52px; padding: 0 10px; border: 1px solid rgba(232,244,250,.4); border-radius: 12px; background: rgba(4,8,14,.5); color: #e8f4fa; font: 600 13px/1 ui-monospace, Menlo, monospace; touch-action: none; -webkit-tap-highlight-color: transparent; }
+    body:not([data-map]) #touch .map { display: none; } /* until map.js says that it is there */
     #touch button.on, #touch button.held { background: rgba(143,227,255,.85); color: #04080e; }
   `;
   const layer = make("div", "");
@@ -146,6 +147,7 @@
   button("WALK", "Walk or fly", { right: 92, bottom: 18 }, () => tap("KeyF"));
   button("BOARD", "Onto the hoverboard, or off it", { right: 14, bottom: 198 }, () => tap("KeyB"));
   button("MENU", "Menu", { left: 14, top: 14 }, () => {}, () => tap("Escape"));
+  button("MAP", "Open the map", { left: 14, top: 74 }, () => {}, () => tap("KeyM")).className = "map";
 
   // ---- when it shows ----------------------------------------------------------------------------
 

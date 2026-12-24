@@ -28,7 +28,7 @@ function filesOf(dist: string): Record<string, string> {
 
 /** Which zones the world has, the bytes of each one's file, and which one stands in each cell, so that neither the
  *  menu nor the loading screen has to ask for that. A letter for each cell, row after row: the zone's number with 36 digits, or a dot for none. */
-function zonesOf(file: Buffer, data: string): { names: string[]; sizes: number[]; cells: string } | null {
+function zonesOf(file: Buffer, data: string): { names: string[]; sizes: number[]; cells: string; turns?: number[] } | null {
   if (file.toString('latin1', 0, 8) !== 'WSWORLD1') return null;
   const tables: Record<string, { stride: number; from: number; rows: number }> = {};
   for (let at = 128; at < file.readUInt32LE(12); at += 32) tables[file.toString('latin1', at, at + 4)] = { stride: file.readUInt32LE(at + 4), from: file.readUInt32LE(at + 8), rows: file.readUInt32LE(at + 12) };
@@ -37,7 +37,9 @@ function zonesOf(file: Buffer, data: string): { names: string[]; sizes: number[]
   const names = [...Array(zones.rows)].map((_, i) => file.toString('utf8', zones.from + i * zones.stride + 40, zones.from + i * zones.stride + 80).replace(/\0.*$/s, ''));
   const cells = [...Array(places.rows)].map((_, i) => file.readUInt32LE(places.from + i * places.stride)).map((kind) => (kind < zones.rows ? kind.toString(36) : '.')).join('');
   const sizes = names.map((n) => join(data, `${n}.wshard`)).map((f) => (existsSync(f) ? statSync(f).size : 0));
-  return { names, sizes, cells };
+  // Quarter turns, for the map. None in today's world, and then nothing is said.
+  const turns = [...Array(places.rows)].map((_, i) => file[places.from + i * places.stride + 4]! & 3);
+  return { names, sizes, cells, ...(turns.some(Boolean) ? { turns } : {}) };
 }
 
 /** The files that stand online in place of the built index.html, by name. */
