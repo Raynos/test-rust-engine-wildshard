@@ -102,6 +102,7 @@ function solids(from: Physics, world: Object3D): void {
   }
   for (const [key, g] of groups) {
     const geometry = new BufferGeometry(); geometry.setAttribute('position', new BufferAttribute(Float32Array.from(g.verts), 3)); geometry.setIndex(g.index); geometry.computeVertexNormals();
-    const mesh = solid(new Mesh(geometry), { surface: g.surface, always: g.surface === 'glow' }); mesh.name = `solid ${key.trim()}`; mesh.visible = false; g.on.add(mesh);
+    // The bridges of light, and the ponds' floors for wading, 18 cm under the water: only light and water are drawn there.
+    const mesh = solid(new Mesh(geometry), { surface: g.surface, always: g.surface === 'glow' || g.surface === 'water' }); mesh.name = `solid ${key.trim()}`; mesh.visible = false; g.on.add(mesh);
   }
 }
