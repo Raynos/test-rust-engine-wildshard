@@ -4,7 +4,7 @@
 use std::cell::{Cell, RefCell};
 use std::ops::Range;
 use std::rc::Rc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, LazyLock, Mutex, OnceLock};
 use std::time::{Duration, Instant};
@@ -1551,6 +1551,8 @@ pub struct Canvas {
     size: Mutex<[u32; 2]>,
     /// Between two pictures, in nanoseconds.
     period: AtomicU64,
+    /// Black goes over every picture.
+    is_dark: AtomicBool,
     state: Mutex<Showing>,
 }
 
@@ -1592,6 +1594,7 @@ impl Canvas {
             surface,
             size: Mutex::new(size),
             period: AtomicU64::new(period.as_nanos() as u64),
+            is_dark: AtomicBool::new(false),
             state: Mutex::default(),
         })
     }
@@ -1601,6 +1604,10 @@ impl Canvas {
     }
     pub fn set_period(&self, p: Duration) {
         self.period.store(p.as_nanos() as u64, Ordering::Relaxed);
+    }
+    /// From the next picture on nothing but black is seen, or again what is drawn.
+    pub fn set_dark(&self, on: bool) {
+        self.is_dark.store(on, Ordering::Relaxed);
     }
     pub(crate) fn period(&self) -> Duration {
         Duration::from_nanos(self.period.load(Ordering::Relaxed))
@@ -1682,6 +1689,9 @@ impl Canvas {
         if !std::mem::take(&mut state.is_drawn) {
             return; // the texture waits for the next frame
         }
+        if let (true, Some(c)) = (self.is_dark.load(Ordering::Relaxed), &state.current) {
+            blacken(device, queue, c.texture());
+        }
         match state.current.take() {
             Some(Current::Screen(t)) => queue.present(t),
             Some(Current::Hidden(t)) if !state.shots.is_empty() => {
@@ -1693,6 +1703,25 @@ impl Canvas {
             _ => {}
         }
     }
+}
+
+fn blacken(device: &Device, queue: &Queue, t: &Texture) {
+    let view = t.create_view(&Default::default());
+    let black = RenderPassColorAttachment {
+        view: &view,
+        depth_slice: None,
+        resolve_target: None,
+        ops: Operations {
+            load: LoadOp::Clear(Color::BLACK),
+            store: StoreOp::Store,
+        },
+    };
+    let mut encoder = device.create_command_encoder(&Default::default());
+    drop(encoder.begin_render_pass(&RenderPassDescriptor {
+        color_attachments: &[Some(black)],
+        ..Default::default()
+    }));
+    queue.submit([encoder.finish()]);
 }
 
 /// Waits for the card, and reads a picture of 4 bytes a pixel.
