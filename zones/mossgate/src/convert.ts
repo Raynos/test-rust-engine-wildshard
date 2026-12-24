@@ -3,8 +3,7 @@
 import { BufferAttribute, BufferGeometry, Color, DoubleSide, Group, InstancedMesh, Matrix4, Mesh, Vector3, type Material, type Object3D, type ShaderMaterial, type Texture } from 'three';
 import { far, kind, leaves, shareRepeats, solid, surface, throwsShade, type Leaving, type Shader, type SurfaceMaterial, type Zone, fadesOut } from '@engine2/sdk';
 import * as air from '../shaders/air.ts';
-import { BROOK } from '../shaders/common.ts';
-import { ownShare, poolOf } from './pools.ts';
+import { depthAt, ownShare, poolOf } from './pools.ts';
 import * as landing from '../shaders/land.ts';
 import * as plants from '../shaders/plants.ts';
 import * as things from '../shaders/things.ts';
@@ -185,11 +184,12 @@ export function convert(room: Room, zone: Zone, land: Land, ground: SurfaceMater
     const pool = ([x, z]: readonly number[], r: number, y: number, murk: number): void => sheet(x - r, z - r, x + r, z + r, y, murk, poolOf((a, b) => H.h(a, b), [x, z], r, y));
     pool(P.pond, 12.5, POND_Y, .05); pool(P.millpond, 27, MILLPOND_Y, .12); pool(P.tarn, 22, TARN_Y, 0);
     sheet(40, 40, 250, 250, BOG_WATER_Y, 1, () => true);
-    const steps = streamRibbon(H), COLS = 8; let run = 0, before = -1;
+    const steps = streamRibbon(H), COLS = 8, calm = steps.find((s) => s.t > 4 / 7)!.y;     // (the two reaches of the ford meet at one height)
+    let run = 0, before = -1;
     steps.forEach((s, k) => {
       if (k) run += Math.hypot(s.x - steps[k - 1].x, s.z - steps[k - 1].z);
       const first = pos.length / 3, [own, other] = [s.l, s.r].map((e) => ownShare(s.t, s.x, s.z, e)), cut = (e: readonly number[], f: number): number[] => [s.x + (e[0] - s.x) * f, s.z + (e[1] - s.z) * f], l = cut(s.l, own), r = cut(s.r, other);
-      for (let c = 0; c <= COLS; c++) { const t = c / COLS, x = l[0] + (r[0] - l[0]) * t, z = l[1] + (r[1] - l[1]) * t; const out = Math.min(own !== 1 ? COLS : c, other !== 1 ? COLS : COLS - c), y = s.t < .06 ? s.y : Math.min(s.y, H.h(x, z) + (out > 1 ? s.t < WEIR_FOOT - .025 ? Infinity : BROOK : out ? 1 : .3)); pos.push(x, y, z); uv.push(run, t * (s.wl + s.wr)); deep.push(Math.max(-1, y - H.h(x, z)), s.murk, s.speed); }
+      for (let c = 0; c <= COLS; c++) { const t = c / COLS, x = l[0] + (r[0] - l[0]) * t, z = l[1] + (r[1] - l[1]) * t; const out = Math.min(own !== 1 ? COLS : c, other !== 1 ? COLS : COLS - c), met = (c === 0 && own !== 1) || (c === COLS && other !== 1), y = met ? calm : s.t < .06 ? s.y : Math.min(s.y, H.h(x, z) + (out > 1 ? s.t < WEIR_FOOT - .025 ? Infinity : depthAt(s.t) : out ? 1 : .3)); pos.push(x, y, z); uv.push(run, t * (s.wl + s.wr)); deep.push(Math.max(-1, y - H.h(x, z)), s.murk, s.speed); }
       if (before >= 0) for (let c = 0; c < COLS; c++) { const a = before + c, b = first + c; index.push(a, b, a + 1, a + 1, b, b + 1); }
       before = first;
     });

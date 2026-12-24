@@ -1,5 +1,6 @@
 import { CELL, GRID_N } from './room/world/heights.ts';
-import { HALF, STREAM, streamDist } from './room/world/layout.ts';
+import { HALF, STREAM, WEIR_FOOT, streamDist } from './room/world/layout.ts';
+import { BROOK } from '../shaders/common.ts';
 
 /**
  * Where a pool lies: its level's wet ground that hangs together with its middle, by the land's own squares. Ground outside the
@@ -28,3 +29,6 @@ export function ownShare(t: number, x: number, z: number, [ex, ez]: readonly num
   for (let k = 1; k <= N * 1.25; k++) if (!mine(k / N)) { let a = (k - 1) / N, b = k / N; for (let n = 0; n < 12; n++) { const m = (a + b) / 2; if (mine(m)) a = m; else b = m; } return b; }
   return 1;
 }
+
+/** How deep the mill stream may be, `t` of the way along it: at the falls no more than `BROOK`, or it would stand over the ground beside them; in the calm water of the ford between them as deep as its bed is. */
+export const depthAt = (t: number): number => (t > WEIR_FOOT + .05 && t < .64 ? Infinity : BROOK);
