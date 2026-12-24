@@ -233,6 +233,10 @@ pub const SHEETS: u32 = 8192;
 pub const SHEETS_IN_ORDER: u32 = 2048;
 /// `Lists` in wgsl/cut.wgsl, in words.
 pub const LIST_WORDS: u32 = 262 + 64 + 4 * SHEETS + LIST_STEPS;
+/// Buckets in which the clusters of a list get their order: wgsl/order.wgsl. Two words for each and one for each
+/// 32 are empty at the start of a frame. After them comes a word for each cluster in view.
+pub const BUCKETS: u32 = 65_536;
+pub const ORDER_CLEARED: u32 = 2 * BUCKETS + BUCKETS / 32;
 /// Draw lists, and steps of distance in each.
 const LIST_STEPS: u32 = 256 * 4;
 
@@ -542,7 +546,8 @@ impl PoolSizes {
             + n(self.tiles, TILE_BYTES as usize)
             + n(self.pages, 4)
             + n(self.placed, size_of::<PlacedRow>())
-            + n(self.seen, size_of::<SeenRow>())
+            + n(self.seen, size_of::<SeenRow>() + 4)
+            + n(ORDER_CLEARED, 4)
             + n(self.entries + self.spots + self.chores, 16)
             + n(self.parts, size_of::<PartRow>())
             + n(self.lamps, size_of::<LampRow>())
@@ -766,6 +771,7 @@ mod tests {
         for line in [
             format!("const SHEETS = {SHEETS}u;"),
             format!("const IN_ORDER = {SHEETS_IN_ORDER}u;"),
+            format!("const BUCKETS = {BUCKETS}u;"),
             format!(
                 "const RINGS = {}u;",
                 LIST_WORDS - 262 - 4 * SHEETS - LIST_STEPS
