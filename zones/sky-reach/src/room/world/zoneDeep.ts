@@ -3,6 +3,7 @@
  * Underglow (Fisher's Cove, the Sunken Belfry and the Great Updraft,
  * Smugglers' Hollow) with the low winds that tie them together.
  */
+import { travel } from '../../travel.ts';
 import { buildTower, TOWER_TURN } from './belfry/tower.ts';
 import { instrument } from './belfry/instrument.ts';
 import { fishersPost } from './cove/post.ts';
@@ -221,7 +222,8 @@ function belfry(z: Zone): void {
   });
   // the Great Updraft wakes when the bell rings
   // it lifts you to where Old Mossback comes to the bell (he waits over it until caught)
-  z.updraft('great_updraft', g.x, g.z, g.y0, g.y1, g.r, 30, false, { from: id, to: 'mossback', gate: 'great_updraft' });
+  // travel version: it blows from the start, and it is the way from below up to the Heights
+  z.updraft('great_updraft', g.x, g.z, g.y0, g.y1, g.r, 30, travel.on, travel.on ? { from: id, to: 'heights_dock' } : { from: id, to: 'mossback', gate: 'great_updraft' });
   z.whenUnlocked('great_updraft', (open) => z.setWind('great_updraft', open));
   // awake, it roars: rings of wind climb the column and the ruin's dust goes up with them
   let roar = 0;

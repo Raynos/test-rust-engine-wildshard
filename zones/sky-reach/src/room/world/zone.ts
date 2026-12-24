@@ -241,8 +241,8 @@ export class Zone {
   }
 
   /** A glow bridge through world points (only the board rides it). */
-  glow(points: Vector3[], width = 3.4, o: WayOpts = {}): void {
-    if (points.some((p, i) => i > 0 && crossesRoad(points[i - 1], p))) return;     // travel version
+  glow(points: Vector3[], width = 3.4, o: WayOpts & { fromRoad?: boolean } = {}): void {
+    if (!o.fromRoad && points.some((p, i) => i > 0 && crossesRoad(points[i - 1], p))) return;     // travel version: a road lies there
     const gb = glowBridge(this.h.scene, points, width);
     const line = gb.curve.getSpacedPoints(Math.ceil(gb.curve.getLength() / 2.4));
     this.glowLines.push(line);
