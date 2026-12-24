@@ -245,7 +245,8 @@ export function lanterns(part: THREE.Group, M: Materials, land: Land): void {
 
 /** Fireflies over the channel, and spores rising out of the trees. */
 export function motes(zone: Zone): void {
-  // The shader opens each square towards the eye as wide as the room's dots, 0.22 m and 0.3 m. Out of its reach they are specks and stay as they are.
+  // The shader opens each square towards the eye, as wide as the room's dots look. three.js leaves the camera's angle out when it sizes a point: at the room's
+  // 60 degrees its 0.22 m and 0.3 m are 0.127 m and 0.173 m. Out of the shader's reach they are specks and stay as they are.
   const square = new THREE.PlaneGeometry(2, 2), clouds = [
     { name: 'fireflies', count: 900, box: [-40, 0.3, -90, 40, 6, 80], seed: 61, size: 0.1, lift: 0, material: surface(drift, {}, { alpha: 'add', side: 'double', name: 'fireflies' }) },
     { name: 'spores', count: 300, box: [-60, 2, -120, 60, 18, 60], seed: 67, size: 0.1, lift: 1.5, material: surface(rise, {}, { alpha: 'add', side: 'double', name: 'spores' }) },

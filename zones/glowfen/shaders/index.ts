@@ -80,7 +80,7 @@ fn ${name}_soft(uv: vec2f) -> f32 {
 /** Fireflies: each wanders round its own spot. */
 export const drift = wgsl({
   name: 'fen_drift',
-  params: { colour: '#c6ff6a', opacity: 0.9, rate: 0.3, radius: 0.8, size: 0.11 },
+  params: { colour: '#c6ff6a', opacity: 0.9, rate: 0.3, radius: 0.8, size: 0.0635 },
   maxOffset: 1.5,
   code: `${dot('fen_drift')}
 fn move_fen_drift(v: VertexIn, m: MaterialRow, z: ZoneRow) -> vec3f {
@@ -95,7 +95,7 @@ fn surface_fen_drift(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
 /** Spores: each climbs out of the trees, spreads and fades, then starts again. Offsets are from the middle of the climb. */
 export const rise = wgsl({
   name: 'fen_rise',
-  params: { colour: '#6af0ff', opacity: 0.5, rate: 0.1, height: 3, spread: 1, size: 0.15 },
+  params: { colour: '#6af0ff', opacity: 0.5, rate: 0.1, height: 3, spread: 1, size: 0.0866 },
   maxOffset: 1.96,
   code: `${dot('fen_rise')}
 fn fen_rise_part(seed: f32, time: f32, rate: f32) -> f32 { return fract(seed * 7.0 + time * rate); }
