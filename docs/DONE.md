@@ -22,7 +22,7 @@ The slowest corner is the place (34,35) on the grid, next to Pine Hollow.
 ## Size and loading
 
 - [ ] **All ten zones under 240 MB.** Proof: the sum of the files online. Now
-      419 MB. About 365 is possible without any change of the picture. The rest
+      419 MB. About 380 is possible without any change of the picture. The rest
       changes the zones, so Jake sees each pair of pictures first.
 - [ ] **"Fly early" within 6 seconds** at 50 Mbit/s, in Chrome and in Safari's
       engine at phone size. Proof: the first-visit timeline, quiet. Now 11.7

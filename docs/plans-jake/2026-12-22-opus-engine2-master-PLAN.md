@@ -817,6 +817,11 @@ Nothing is open. All settled on 2026-12-22:
 
 Newest first. Each line says what the plan said, what happened, and what replaced it.
 
+- **2026-12-24, copies with their own light: dropped.** Priced on a whole cook of Cratefall: about 9 MB over all ten
+  zones, not 12 to 18, because the new coder already takes much of the same bytes and the baked colour differs from
+  copy to copy. All ten with the same look: about 380 MB.
+- **2026-12-24, private windows in Safari.** Smaller requests didn't cure it: 899 MB asked, 350 MB of them different.
+  OPFS doesn't work there, but the Cache API does (200 MB in 0.5 s). It becomes the second store.
 - **2026-12-24, release 36 online (00:02).** Swimming, diving, lifts, ferries, horse, camel, boar, sailboat, crates,
   the Undercroft, two tabs in one world on this laptop. 419 MB for ten zones. Seen in pictures: camel, boar, boat,
   swimming, two lifts, the other player on foot, on a camel and in the sea. Not filmed: the whale, the crowd
