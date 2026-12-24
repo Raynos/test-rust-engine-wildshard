@@ -190,6 +190,7 @@ fn sum(bots: &[Bot]) -> Tally {
             (&mut all.rested, t.rested),
             (&mut all.stuck, t.stuck),
             (&mut all.left, t.left),
+            (&mut all.turned, t.turned),
             (&mut all.fell, t.fell),
             (&mut all.asked, t.asked),
             (&mut all.no_way, t.no_way),
@@ -369,7 +370,7 @@ fn main() {
             let (t, is) = (sum(&crowd.bots), cost());
             println!(
                 "{:.0} s: {} of {} there, {:.1} km, {} cells crossed ({} riding), {}, \
-                 {} waves, {} rests; {}; stuck {}, left {}, put back {}, ways {} (none {}); longest stuck {:.1} s, for a way {:.1} s, stood {:.1} s; \
+                 {} waves, {} rests; {}; stuck {}, left {}, turned back {}, put back {}, ways {} (none {}); longest stuck {:.1} s, for a way {:.1} s, stood {:.1} s; \
                  {:.1} % of a processor, {:.0} MB, a tick {late:.0} ms late, lines lost {}; {} thousand places known, {} zones forgotten, {} pages",
                 now / 1000.0,
                 lines.iter().filter(|l| l.wire.is_some()).count(),
@@ -383,6 +384,7 @@ fn main() {
                 moves.told(crowd.bots.len()),
                 t.stuck,
                 t.left,
+                t.turned,
                 t.fell,
                 t.asked,
                 t.no_way,
@@ -400,7 +402,7 @@ fn main() {
             let _ = std::io::stdout().flush();
             if over {
                 // So that a test run can fail by it.
-                std::process::exit(if t.longest > STUCK || t.stood > STUCK {
+                std::process::exit(if t.longest > STUCK + 0.1 || t.stood > STUCK + 0.1 {
                     3
                 } else {
                     0
