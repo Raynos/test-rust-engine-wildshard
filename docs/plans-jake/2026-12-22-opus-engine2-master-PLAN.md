@@ -817,6 +817,13 @@ Nothing is open. All settled on 2026-12-22:
 
 Newest first. Each line says what the plan said, what happened, and what replaced it.
 
+- **2026-12-23, the small zones are online (21:34).** Nine of ten in the new form: 449 MB instead of 697.
+  Cratefall stays large until 35: its new firs showed as whole squares in a small window.
+- **2026-12-23, trees as paper plates: the engine's far look knew no pictures.** Past a zone's own look (84 m
+  at 982 rows, 190 m at 2234) everything is painted in plain colours, so crossed squares with a cut-out
+  picture stood there as whole squares, in every zone. We tested at full size, where it hardly shows.
+  Cure in 35: cut-outs keep their own shader at any distance, and nothing is drawn while it is made.
+  Lesson: take pictures in small windows too.
 - **2026-12-23, release 34 is online (20:59).** A hero for each of the eight zones, the change from the
   spirit into them at the zone's edge, real falling after F, low steps, the map on M and a minimap,
   music for every zone and the roads, Sky Reach's winds, credits. The page was built from 54367f3
