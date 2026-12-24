@@ -34,10 +34,13 @@ was a first one. Four times in one night a yes came from too few looks.
       388 MB. About 360 is possible without any change of the picture. The rest
       changes the zones, so Jake sees each pair of pictures first.
 - [ ] **"Fly early" within 6 seconds** at 50 Mbit/s, in Chrome and in Safari's
-      engine at phone size. Proof: the first-visit timeline, quiet. Now 8.7
-      and 6.8 seconds, three visits each on a busy Mac.
-- [ ] **Everything in view sharp within 25 seconds** on the same visits. Now
-      23.0 and 26.5 seconds.
+      engine at phone size. Proof: the first-visit timeline, quiet. Now 8.5
+      and 6.6 seconds, the slowest of three quiet first visits each (page
+      `64750a32`, 1 place in 1 of 10 zones: the start).
+- [x] **Everything in view sharp within 25 seconds** on the same visits.
+      `64750a32`: 20.6 seconds in Chrome and 22.8 in Safari's engine, the
+      slowest of three each. All six were first visits, at a load of 11 at
+      most. 1 place in 1 of 10 zones: the start.
 - [ ] **Private windows in Safari.** Proof: 10 minutes of flight, no piece
       loaded more than twice, and the page never pauses itself.
 - [ ] **32 kinds of zones.** Proof: a world with 32 different zone files flies
