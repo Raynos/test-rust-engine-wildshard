@@ -570,6 +570,7 @@ mod native {
                         // Until nothing in view is off by more than 16 pixels, then 4, and until all is there.
                         let mut t = Try::new(&world, &sizes, [rows, aspect], mb_s, tries)?;
                         let (mut marks, mut quiet, mut frames) = ([None; 3], 0, 0);
+                        let mut clock = String::new();
                         while marks[2].is_none() && frames < 60 * 120 {
                             t.frame(at, dir(0.8, pitch), frames == 0);
                             frames += 1;
@@ -578,6 +579,9 @@ mod native {
                             quiet = if s.queued + s.in_flight == 0 && frames > 60 { quiet + 1 } else { 0 };
                             let [have, all] = check::sharp_in_view(&t.brain);
                             let now = Some([f64::from(frames) * FRAME, t.came / 1.0e6, f64::from(have) / f64::from(all.max(1))]);
+                            if [3, 5, 8, 12, 20, 30].iter().any(|s| s * 60 == frames) {
+                                clock += &format!(" {}:{:.2}/{px:.1}", frames / 60, f64::from(have) / f64::from(all.max(1)));
+                            }
                             for (m, there) in marks.iter_mut().zip([frames > 30 && px < 16.0, frames > 30 && px < 4.0, quiet > 45]) {
                                 if there && m.is_none() {
                                     *m = now;
@@ -585,6 +589,7 @@ mod native {
                             }
                         }
                         println!("FIRST {} {cell:?} {name}: s, MB, sharp share at 16 px, 4 px, rest {marks:.2?}", world.names[kind]);
+                        println!("CLOCK {} {cell:?} {name}: second:sharp share/px off{clock}", world.names[kind]);
                         continue;
                     }
                     let mut t = Try::new(&world, &sizes, [rows, aspect], mb_s, tries)?;
