@@ -431,7 +431,7 @@ mod tests {
     #[test]
     fn only_shaders_that_read_the_screen_carry_its_code() {
         let mut water = shader("water", false);
-        assert!(!group(&[water.clone()], Alpha::Blend).contains("ws_solid_picture"));
+        assert!(!group(&[water.clone()], Alpha::Blend).contains("ws_mirror_picture"));
         water.wgsl = water
             .wgsl
             .replace("ws_live(0u)", "ws_screen(p, vec2f(0.1, 0.0)).x");
@@ -445,7 +445,7 @@ mod tests {
         assert!(under.contains("surface_night(p, m, z)"));
         let code = group(&[water], Alpha::Blend);
         check(&code);
-        assert!(code.contains("ws_mirrors = ") && code.contains("ws_solid_picture"));
+        assert!(code.contains("ws_mirrors = ") && code.contains("ws_mirror_picture"));
     }
 
     #[test]
