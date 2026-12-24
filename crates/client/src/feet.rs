@@ -4,7 +4,7 @@
 use format::GROUND_CELL;
 use format::solid::SLOT;
 use glam::Vec3;
-use touch::{Ask, Body, Hit, Near, Rider, Riding, Stats, Touch, Walker, Winds, Wish};
+use touch::{Ask, Body, Climbing, Hit, Near, Rider, Riding, Stats, Touch, Walker, Winds, Wish};
 
 use crate::camera::WorldPos;
 use crate::layout::Place;
@@ -220,6 +220,13 @@ impl Feet {
             self.held + walks.held + rides.held,
             self.rescued + walks.rescued + rides.rescued,
         ]
+    }
+    /// How somebody on foot is on their way up a ledge.
+    pub fn climbing(&self) -> Option<Climbing> {
+        match &self.rider {
+            Some(_) => None,
+            None => self.walker.and_then(|w| w.climbing()),
+        }
     }
     pub fn glides(&self) -> bool {
         self.rider.is_none() && self.walker.is_some_and(|w| w.glides())

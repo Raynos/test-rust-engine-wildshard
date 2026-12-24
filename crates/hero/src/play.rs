@@ -18,6 +18,15 @@ pub struct Motion {
     pub glides: bool,
     /// On a board. Then `on_ground` says that it hovers over something.
     pub ride: Option<Ride>,
+    /// Pulls up over an edge. Not on a board.
+    pub climb: Option<Climb>,
+}
+
+/// How somebody climbs.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Climb {
+    /// Which way the wall is from them.
+    pub yaw: f32,
 }
 
 /// How somebody stands on a board.
@@ -100,6 +109,8 @@ struct Known {
     fall: Option<usize>,
     glide: Option<usize>,
     land: Option<usize>,
+    /// The clip and the sample with the hands highest up, for a pull over an edge.
+    reach: Option<(usize, f32)>,
     /// On a board, and what goes on top of it: a curve to the left and right, speed, and bent knees.
     ride: Option<usize>,
     on_ride: [Option<usize>; 4],
@@ -133,6 +144,7 @@ pub struct Player {
     lean: f32,
     /// How it rides, a little later. None on foot.
     ride: Option<Ride>,
+    climbs: bool,
     /// Radians: how far it still has to turn after stepping on, and how far the wheel is round.
     aside: f32,
     wheel: f32,
@@ -151,6 +163,20 @@ fn apart(from: f32, to: f32) -> f32 {
     (to - from + PI).rem_euclid(TAU) - PI
 }
 
+/// The sample of a clip that has both hands together highest up.
+fn highest(hero: &Hero, clip: usize) -> f32 {
+    let hands = [Joint::HandLeft, Joint::HandRight].map(|j| hero.joint(j));
+    let up = |sample: f32| {
+        let places = Pose::at(hero, clip, sample).places(hero);
+        let high = |hand: &Option<usize>| hand.map_or(0.0, |i| places[i].translation.y);
+        hands.iter().map(high).sum::<f32>()
+    };
+    let samples = (0..hero.clips[clip].samples as usize).map(|i| i as f32);
+    samples
+        .max_by(|&a, &b| up(a).total_cmp(&up(b)))
+        .unwrap_or(0.0)
+}
+
 impl Player {
     /// Standing, and facing `yaw`: 0 is +Z, and a quarter turn is +X.
     pub fn new(hero: &Hero, yaw: f32) -> Self {
@@ -167,15 +193,17 @@ impl Player {
         }
         strides[..many]
             .sort_unstable_by(|&a, &b| hero.clips[a].speed.total_cmp(&hero.clips[b].speed));
+        let jump = one("jump", Drive::Rise, false);
         let known = Known {
             idle: one("idle", Drive::Time, false),
             strides,
             many,
-            jump: one("jump", Drive::Rise, false),
+            jump,
             again: one("second jump", Drive::Rise, false),
             fall: one("fall", Drive::Fall, false),
             glide: one("glide", Drive::Time, false),
             land: one("land", Drive::Time, true),
+            reach: jump.map(|clip| (clip, highest(hero, clip))),
             ride: one("ride", Drive::Time, false),
             on_ride: ["ride left", "ride right", "ride fast", "ride low"]
                 .map(|name| one(name, Drive::Time, true)),
@@ -201,6 +229,7 @@ impl Player {
             yaw,
             lean: 0.0,
             ride: None,
+            climbs: false,
             aside: 0.0,
             wheel: 0.0,
         }
@@ -231,6 +260,15 @@ impl Player {
             (self.air, self.aloft, self.up) = (Air::No, 0.0, up);
             (self.gait, self.lean) = (0.0, 0.0);
             self.slide(MOUNTS);
+        }
+        if let Some(climb) = motion.climb {
+            let pose = self.climb(hero, climb, dt);
+            return self.show(hero, pose, dt);
+        }
+        if std::mem::take(&mut self.climbs) {
+            (self.air, self.aloft, self.up) = (Air::No, 0.0, up);
+            (self.gait, self.lean) = (speed, 0.0);
+            self.slide(INTO_GROUND);
         }
         self.turn(level, speed, dt);
         self.change(motion, up, dt);
@@ -338,6 +376,18 @@ impl Player {
             pose.turns[wheel] *= Quat::from_rotation_z(self.wheel);
         }
         pose
+    }
+
+    /// Face to the wall and reaching up.
+    fn climb(&mut self, hero: &Hero, to: Climb, dt: f32) -> Pose {
+        if !std::mem::replace(&mut self.climbs, true) {
+            self.slide(INTO_AIR);
+        }
+        self.yaw = apart(0.0, self.yaw + apart(self.yaw, to.yaw) * closes(dt, TURN));
+        match self.known.reach {
+            Some((clip, sample)) => Pose::at(hero, clip, sample),
+            None => self.standing(hero),
+        }
     }
 
     fn turn(&mut self, level: Vec3, speed: f32, dt: f32) {
