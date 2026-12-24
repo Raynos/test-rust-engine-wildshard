@@ -2,10 +2,10 @@
 //
 // The game is bundled with the esbuild of its own folder, and finds just enough of a browser to load a model:
 // its files, a decoder for Draco, and pictures without pixels. It can't draw.
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
-import { join, resolve, sep } from 'node:path';
+import { dirname, join, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { Random } from './random.ts';
 
@@ -60,14 +60,13 @@ class Picture {
 
 /**
  * Opens `imports`, a few lines that export what is wanted from the game, with paths from the game's folder.
- * The game's own esbuild puts it together, or that of `tools`. It changes this process for good: chance is no longer chance, and there is a `document`.
+ * The game's own esbuild puts it together, or that of `tools`, or of the first game beside it that has one. It changes this process for good: chance is no longer chance, and there is a `document`.
  */
 export async function openRoom<T>(folder: string, imports: string, tools = folder): Promise<T> {
   const room = realpathSync(resolve(folder));
-  let esbuild: Esbuild;
-  try { esbuild = createRequire(join(realpathSync(resolve(tools)), 'package.json'))('esbuild') as Esbuild; } catch {
-    throw new Error(`The game in ${room} has no esbuild.\n  Fix: give the folder of a game whose node_modules are installed`);
-  }
+  const own = realpathSync(resolve(tools)), has = (at: string): Esbuild | undefined => { try { return createRequire(join(at, 'package.json'))('esbuild') as Esbuild; } catch { return undefined; } };
+  const esbuild = [own, ...readdirSync(dirname(room)).sort().map((name) => join(dirname(room), name))].reduce<Esbuild | undefined>((found, at) => found ?? has(at), undefined);
+  if (!esbuild) throw new Error(`Neither the game in ${room} nor one beside it has esbuild.\n  Fix: install the node_modules of one of them`);
   const built = await esbuild.build({
     stdin: { contents: imports, resolveDir: room, loader: 'ts', sourcefile: 'hero-entry.ts' },
     bundle: true, write: false, format: 'esm', platform: 'node', target: 'node24', logLevel: 'silent', legalComments: 'none',
