@@ -456,6 +456,7 @@ impl Brain {
         if !n.is(USED) || id < self.supers {
             return;
         }
+        self.gaps.begin(id);
         let mut slack = LONG;
         if n.is(FIXED) {
             let b = (id - self.supers) as usize;
@@ -467,6 +468,7 @@ impl Brain {
                 }
             }
             self.want_wheel.sleep(id, slack.min(self.seats.nap(Needing::File)));
+            self.gaps.sleep(id);
             return;
         }
         let at = self.local(n.cell);
@@ -546,6 +548,7 @@ impl Brain {
             self.cut_due.push(id); // there is no room for its near pages, or they won't come
         }
         self.want_wheel.sleep(id, slack);
+        self.gaps.sleep(id);
     }
 
     /// A finer group's reach, and the cap on it if it's a part of a model.
@@ -583,6 +586,10 @@ impl Brain {
         let distances = self.distances(at, &bx, least, eye);
         let (want, slack) = self.wanted(distances, [reach, cap, held], self.cfg.lead_s, [false, seen]);
         if !want {
+            if !seen && self.wanted(distances, [reach, cap, held], self.cfg.lead_s, [false, true]).0 {
+                let px = self.cfg.limit_px * self.whole(reach) / eye.max(least).max(1.0);
+                return slack.min(self.waits_for_view(cell, &bx, px));
+            }
             return slack;
         }
         if visible { there = lookup(); }
@@ -617,8 +624,13 @@ impl Brain {
         let visible = self.kid_seen(up, true, bit, cell, &bx);
         let there = self.by_key.get(key(cell, k.group));
         let seen = visible || there.is_some_and(|id| !self.nodes[id as usize].is(UNSEEN));
+        let in_view = want;
         let (want, sleep) = if seen { (want, sleep) } else { self.round_wanted(d, [reach, cap], page, [false, false]) };
         if !want {
+            if in_view {
+                let px = self.cfg.limit_px * self.whole(reach) / d.max(1.0);
+                return slack.min(sleep).min(self.waits_for_view(cell, &bx, px));
+            }
             return slack.min(sleep);
         }
         slack.min(self.link_kid([parent, bit, cell], k, bx, [reach, cap, tight], there, seen))
@@ -715,6 +727,7 @@ impl Brain {
         self.by_key.remove(key(n.cell, n.group));
         self.cut_wheel.remove(id);
         self.want_wheel.remove(id);
+        self.gaps.forget(id);
         self.nodes[id as usize] = Node::EMPTY;
         self.occupied[id as usize / 64] &= !(1 << (id % 64));
         self.free_nodes.push(id);
