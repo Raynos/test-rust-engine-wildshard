@@ -144,6 +144,8 @@ impl Parcel {
     }
 }
 
+const SHORT: &str = "the answer ends too early";
+
 /// Why a request brought less than it should.
 enum Ended {
     /// All requests were silent, and it is too early to call that a failure.
@@ -824,15 +826,15 @@ impl Fetcher {
         let mut broken = Vec::new();
         let pause = {
             let mut line = self.line.borrow_mut();
-            if let Err(Ended::Other(_, bytes)) = result {
-                self.count(&mut line, fetch.zone, fetch.why, 1, bytes);
+            if let Err(Ended::Other(why, bytes)) = &result {
+                self.count(&mut line, fetch.zone, fetch.why, 1, *bytes);
                 if let Some(awaited) = line.is_another(fetch.zone, now) {
-                    self.give_up(fetch.zone, &awaited);
+                    self.give_up(fetch.zone, &awaited, why);
                 }
             }
             if matches!(result, Err(Ended::Short)) {
                 match line.is_short(&fetch, now) {
-                    (awaited, true) => self.give_up(fetch.zone, &awaited),
+                    (awaited, true) => self.give_up(fetch.zone, &awaited, SHORT),
                     (awaited, false) => broken = awaited,
                 }
             }
@@ -851,7 +853,7 @@ impl Fetcher {
         }
         let why = match result {
             Err(Ended::Broke(why) | Ended::Other(why, _)) => Some(why),
-            Err(Ended::Short) => Some("the answer ends too early".into()),
+            Err(Ended::Short) => Some(SHORT.into()),
             _ => None,
         };
         // That a trial fails is no news.
@@ -879,15 +881,16 @@ impl Fetcher {
         self.tell_broken(kind, piece);
     }
 
-    /// Nothing more comes of this file: the server has another one now, or can't send this one.
-    fn give_up(&self, kind: usize, awaited: &[usize]) {
+    /// Nothing more comes of this file: the server has another one now, or can't send this one. `why`: what it said.
+    fn give_up(&self, kind: usize, awaited: &[usize], why: &str) {
         let url = self.sources.borrow()[kind].url.clone();
         web_sys::console::error_1(
-            &format!("{url} can't be had, or is another file on the server now").into(),
+            &format!("{url} can't be had, or is another file on the server now: {why}").into(),
         );
         awaited.iter().for_each(|&p| self.tell_broken(kind, p));
         self.steps.about(kind);
-        self.steps.tell("changed", url.into());
+        let changed = obj(&[("url", url.into()), ("why", why.into())]);
+        self.steps.tell("changed", changed.into());
     }
 
     async fn fetch(self: &Rc<Self>, fetch: &Fetch, cutter: Cutter) -> Result<(), Ended> {

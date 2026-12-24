@@ -1588,12 +1588,13 @@ impl Loader {
 
     /// A zone that couldn't be opened for the first time. The fetcher names it again after a while.
     fn is_missing(&self, kind: usize, why: String) {
-        web_sys::console::warn_1(&why.into());
+        web_sys::console::warn_1(&why.as_str().into());
         self.tell_line(says::FAILED, kind, None, &[]);
         if !self.missing.borrow().contains(&kind) {
             self.missing.borrow_mut().push(kind);
             self.steps.about(kind);
-            self.steps.tell("changed", self.address(kind));
+            let changed = obj(&[("url", self.address(kind)), ("why", why.into())]);
+            self.steps.tell("changed", changed.into());
         }
     }
 
