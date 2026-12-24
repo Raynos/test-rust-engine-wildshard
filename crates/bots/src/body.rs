@@ -13,6 +13,8 @@ use touch::{Body as Shape, EYES, Mount, Near, Rider, TALL, Touch, Walker, Wish};
 /// Seconds that it goes on for at once, at most: the walker does no more.
 pub const MOST: f32 = 0.1;
 const HEAD: f32 = 0.3;
+/// Metres a second that somebody on foot pushes with, as on a page.
+const WALKS: f32 = 4.0;
 
 pub struct Body {
     pub cell: [i32; 2],
@@ -24,6 +26,8 @@ pub struct Body {
     /// Where it looks while it stands still.
     pub looks: f32,
     turned: f32,
+    /// Metres a second that it means to go on foot.
+    going: Vec3,
     pub goes: Option<[f32; 2]>,
     is_new: bool,
     /// Counts of walkers and riders that are no more.
@@ -40,6 +44,7 @@ impl Body {
             mount: None,
             looks: 0.0,
             turned: 0.0,
+            going: Vec3::ZERO,
             goes: None,
             is_new: true,
             old: [0; 2],
@@ -75,6 +80,13 @@ impl Body {
     }
     pub fn swims(&self) -> bool {
         self.rider.is_none() && self.walker.swims().is_some()
+    }
+    /// Its feet, how fast it means to go, and whether it rides: for what it pushes.
+    pub fn pushes(&self) -> (Vec3, Vec3, bool) {
+        match &self.rider {
+            Some(r) => (r.feet(), r.velocity(), true),
+            None => (self.walker.feet(), self.going, false),
+        }
     }
     /// Something that moves carries it.
     pub fn is_carried(&self) -> bool {
@@ -126,6 +138,7 @@ impl Body {
 
     /// Goes on for `dt` seconds.
     pub fn go(&mut self, touch: &mut Touch, world: &World, wish: Wish, dt: f32) {
+        (self.going, self.goes) = (wish.way * WALKS, None);
         let feet = self.feet();
         world.near(self.cell, feet, &mut self.near);
         let (at, wide, down) = self.walker.needs();

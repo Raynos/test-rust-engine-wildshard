@@ -71,6 +71,7 @@ pub struct Kind {
     winds: Option<Winds>,
     water: Option<Water>,
     carries: Option<Carries>,
+    loose: Option<Loose>,
 }
 
 pub struct World {
@@ -118,6 +119,7 @@ impl Kind {
             winds: None,
             water: None,
             carries: None,
+            loose: None,
         }
     }
 
@@ -291,6 +293,7 @@ impl World {
                 let loose = Loose::read_all(&format!("zone {}\n{t}", kind.name));
                 for (_, l) in loose.map_err(|e| odd("crates", e)).unwrap_or_default() {
                     kind.spots.crates = (0..l.len()).map(|i| l.place(i)).collect();
+                    kind.loose = Some(l);
                 }
             }
             if let Some(t) = part(&water, &kind.name) {
@@ -376,6 +379,9 @@ impl World {
             }
             if let (true, Some(c)) = (moves, &k.carries) {
                 touch.put_carries(zone, c.clone());
+            }
+            if let (true, Some(l)) = (moves, &k.loose) {
+                touch.put_loose(zone, l.clone());
             }
         }
         touch

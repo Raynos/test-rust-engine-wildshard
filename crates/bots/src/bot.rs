@@ -60,8 +60,8 @@ enum Todo {
     Lift(usize),
     /// Until the lift is at a stop with enough time left to get on, or off.
     At(usize, usize, f64),
-    /// Against a crate, from where it stands.
-    Push(Vec3),
+    /// Against this crate, wherever it is now.
+    Push(usize),
 }
 
 impl Todo {
@@ -115,6 +115,8 @@ pub struct Now<'a> {
     pub clock: Option<f64>,
     /// The nearest other person: their number, and where they are seen from this bot's feet.
     pub other: Option<(u32, Vec3)>,
+    /// Where the crates of its cell are, by their number.
+    pub crates: &'a [Vec3],
     pub log: &'a mut Vec<String>,
 }
 
@@ -175,7 +177,7 @@ impl Bot {
     pub fn new(number: usize, world: &World) -> Bot {
         let mut rng = Rng(number as u32 * 7919 + 11);
         (0..5).for_each(|_| {
-            rng.next();
+            rng.roll();
         });
         let body = Self::comes_in(&mut rng, world, number);
         Bot {
@@ -288,7 +290,6 @@ impl Bot {
 
     /// One moment of `dt` seconds.
     pub fn go(&mut self, now: &mut Now, dt: f32) {
-        self.body.goes = None;
         if let Some(w) = &mut self.asked {
             *w += dt;
         }
@@ -385,7 +386,7 @@ impl Bot {
         }
         if self.still >= LEAVES {
             self.tally.left += 1;
-            let n = (self.rng.next() * 1000.0) as usize;
+            let n = (self.rng.roll() * 1000.0) as usize;
             self.says(now, "leaves and comes in anew");
             self.body = Self::comes_in(&mut self.rng, now.world, n);
             self.fell = 0;
@@ -453,7 +454,7 @@ impl Bot {
             has(!spots.crates.is_empty(), 1.5),
             1.0, // a rest
         ];
-        let mut left = self.rng.next() * weights.iter().sum::<f32>();
+        let mut left = self.rng.roll() * weights.iter().sum::<f32>();
         let pick = weights.iter().position(|w| {
             left -= w;
             left < 0.0
@@ -473,21 +474,17 @@ impl Bot {
             }
             1 => {
                 let along = self.rng.upto(-0.45, 0.45) * PITCH;
-                let at = if self.rng.next() < 0.5 {
+                let at = if self.rng.roll() < 0.5 {
                     Vec3::X
                 } else {
                     Vec3::Z
                 } * along;
-                self.walks(
-                    at,
-                    if self.rng.next() < 0.5 {
-                        Pace::Runs
-                    } else {
-                        pace
-                    },
-                    5.0,
-                    30_000,
-                );
+                let pace = if self.rng.roll() < 0.5 {
+                    Pace::Runs
+                } else {
+                    pace
+                };
+                self.walks(at, pace, 5.0, 30_000);
                 self.rests();
             }
             2 => {
@@ -511,7 +508,7 @@ impl Bot {
                 }
             }
             4 => {
-                let n = (self.rng.next() * spots.lifts.len() as f32) as usize;
+                let n = (self.rng.roll() * spots.lifts.len() as f32) as usize;
                 self.script.push_back(Todo::Lift(n));
             }
             5 => {
@@ -520,7 +517,8 @@ impl Bot {
                 self.script.push_back(Todo::Wait(3.0, None));
             }
             6 => {
-                if let Some(&at) = self.rng.one(&spots.crates) {
+                let n = (self.rng.roll() * now.crates.len() as f32) as usize;
+                if let Some(&at) = now.crates.get(n) {
                     let turn = self.rng.upto(0.0, std::f32::consts::TAU);
                     let aside = Vec3::new(turn.sin(), 0.0, turn.cos()) * 1.5;
                     let goal = Goal {
@@ -529,7 +527,7 @@ impl Bot {
                         level: true,
                     };
                     self.script.push_back(Todo::Way(goal, pace, 12_000));
-                    self.script.push_back(Todo::Push(at));
+                    self.script.push_back(Todo::Push(n));
                 }
             }
             _ => self.rests(),
@@ -555,7 +553,7 @@ impl Bot {
 
     /// Rides to a gate and through it: the zone's own mount, or the board.
     fn crosses(&mut self, side: [i32; 2], zone: &str) {
-        let board = self.rng.next() < 0.4;
+        let board = self.rng.roll() < 0.4;
         let steed = Steed::of(Who::of_zone(zone), |s| {
             s.mount.water != OnWater::Floats && s.mount.flies.is_none()
         });
@@ -754,15 +752,18 @@ impl Bot {
                 }
                 Goes::Rests
             }
-            Todo::Push(place) => {
-                let by = level(place - at);
-                if since > 3.5 || by.length() > 4.0 {
+            Todo::Push(n) => {
+                // Somebody else may have pushed it away meanwhile.
+                let Some(place) = now.crates.get(n).filter(|p| p.distance(at) < 4.0) else {
+                    return Goes::Done;
+                };
+                let by = level(*place - at);
+                if since > 3.5 {
                     self.tally.pushed += 1;
                     return Goes::Done;
                 }
                 let way = by.normalize_or(Vec3::Z);
-                self.body.goes = Some([way.x * 3.0, way.z * 3.0]);
-                // Where it stands was the crate, and here it still is: so it isn't stuck.
+                // It may stand against a wall, and that isn't its fault.
                 self.still = 0.0;
                 Goes::On(Wish {
                     way: way * 0.6,
@@ -944,9 +945,9 @@ impl Bot {
         })
     }
 
-    /// How it stands there when it waves. Until the messages have a word for that, as always.
+    /// Told while it waves.
     pub fn stance(&self) -> Option<Stance> {
-        None
+        self.waves.map(|_| Stance::Waves)
     }
 }
 
@@ -989,6 +990,7 @@ mod tests {
                 time: self.time,
                 clock: Some(self.time + ROUND * 0.5),
                 other: None,
+                crates: &[],
                 log: &mut self.log,
             };
             if let Some((_, answer)) = answer {
@@ -1088,6 +1090,7 @@ mod tests {
                 time: play.time,
                 clock: None,
                 other: Some((5, Vec3::new(3.0, 0.0, 0.0))),
+                crates: &[],
                 log: &mut play.log,
             };
             bot.go(&mut now, 0.05);

@@ -1,21 +1,25 @@
 //! Plays bots against the server on this computer: see `lib.rs`.
 //!
-//! `bots --port 8200 [--data out] [--world world] [--people 20] [--home 0,0] [--wide 1] [--seconds 0] [--share 0.2]`
+//! `bots --port 8200 [--data out] [--world world] [--people 20] [--home 0,0] [--wide 1] [--seconds 0] [--share 0.2]
+//! [--key file]`
 //!
 //! `home` is the cell that they stay round, `wide` how many cells they go from there, and `share` the part of a
-//! processor that looking for ways may take. Without `seconds` they stay for good. Each minute it says what they have
+//! processor that looking for ways may take. `key` is the file into which the server
+//! has written its secret (`server --bot-key file`): without it they have no names. Without `seconds` they stay for good. Each minute it says what they have
 //! done and what that cost, and at once where one of them is stuck.
 
 use bots::bot::{Bot, Now, STUCK, Tally};
+use bots::crates::Yards;
 use bots::data::World;
 use bots::finder::Finder;
 use client::camera::WorldPos;
 use client::people::{People, Said};
-use net::{Ask, Hello, Mine, News, TICK_MS, Things, VERSION};
+use net::{Ask, Called, Hello, IsBot, Mine, Name, News, TICK_MS, Things, VERSION};
 use server::wire::{Gone, WebSocket, Wire};
+use std::collections::VecDeque;
 use std::io::{Read, Write};
 use std::net::TcpStream;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -25,6 +29,12 @@ const ROOM: usize = 8192;
 /// Milliseconds between two looks at who is near, and before a lost line is tried again.
 const LOOKS: f64 = 400.0;
 const AGAIN: f64 = 3000.0;
+/// Everybody sees by the first word that they aren't people.
+const NAMES: [&str; 24] = [
+    "Ada", "Birch", "Clover", "Dune", "Ember", "Fern", "Gale", "Hazel", "Iris", "Juniper", "Kelp",
+    "Linden", "Moss", "Nettle", "Onyx", "Pebble", "Quill", "Reed", "Sorrel", "Thistle", "Umber",
+    "Vesper", "Willow", "Yarrow",
+];
 
 struct Options {
     port: u16,
@@ -35,6 +45,7 @@ struct Options {
     wide: i32,
     seconds: f64,
     share: f64,
+    key: Option<PathBuf>,
 }
 
 fn options(mut args: impl Iterator<Item = String>) -> Result<Options, String> {
@@ -47,6 +58,7 @@ fn options(mut args: impl Iterator<Item = String>) -> Result<Options, String> {
         wide: 1,
         seconds: 0.0,
         share: 0.2,
+        key: None,
     };
     while let Some(name) = args.next() {
         let value = args.next().ok_or_else(|| format!("{name} needs a value"))?;
@@ -61,6 +73,7 @@ fn options(mut args: impl Iterator<Item = String>) -> Result<Options, String> {
         match name.as_str() {
             "--port" => o.port = value.parse().map_err(|_| bad())?,
             "--data" => o.data = (&value).into(),
+            "--key" => o.key = Some((&value).into()),
             "--world" => o.world = value.clone(),
             "--people" => o.people = (number()? as usize).clamp(1, 200),
             "--wide" => o.wide = (number()? as i32).min(8),
@@ -79,7 +92,10 @@ fn options(mut args: impl Iterator<Item = String>) -> Result<Options, String> {
 
 /// A line to the server, as a page has one.
 struct Line {
+    number: usize,
     wire: Option<WebSocket>,
+    /// What it says before anything else, one after the other.
+    first: VecDeque<Vec<u8>>,
     tries_at: f64,
     asks_at: f64,
     asked: u32,
@@ -106,14 +122,25 @@ fn join(port: u16) -> std::io::Result<WebSocket> {
             String::from_utf8_lossy(&head).into_owned(),
         ));
     }
-    let mut wire = WebSocket::new(s, true)?;
-    let hello = Hello { version: VERSION }.write();
-    // If the line is lost already, the next look at it says so.
-    let _ = wire.send(&mut |to| {
-        to[..hello.len()].copy_from_slice(&hello);
-        hello.len()
-    });
-    Ok(wire)
+    WebSocket::new(s, true)
+}
+
+/// The first words of a line. The key is read each time, since a server that begins anew writes another one.
+fn first(number: usize, key: Option<&Path>) -> VecDeque<Vec<u8>> {
+    let mut all = VecDeque::from([Hello { version: VERSION }.write().to_vec()]);
+    let key = key.and_then(|k| std::fs::read(k).ok());
+    let key = key.and_then(|k| <[u8; 16]>::try_from(k).ok());
+    let again = match number / NAMES.len() {
+        0 => String::new(),
+        n => format!(" {}", n + 1),
+    };
+    let name = Name::of(&format!("Bot {}{again}", NAMES[number % NAMES.len()]));
+    if let (Some(key), Some(name)) = (key, name) {
+        let mut b = [0; Called::MOST_BYTES];
+        let len = Called { name }.write(&mut b);
+        all.extend([IsBot { key }.write().to_vec(), b[..len].to_vec()]);
+    }
+    all
 }
 
 fn gone(_: Gone) -> String {
@@ -125,7 +152,9 @@ impl Line {
         let mut people = People::default();
         people.began = began;
         Line {
+            number,
             wire: None,
+            first: VecDeque::new(),
             // One after the other.
             tries_at: number as f64 * 60.0,
             asks_at: 0.0,
@@ -137,12 +166,13 @@ impl Line {
     }
 
     /// Hears what has come. An error: the line is lost.
-    fn hear(&mut self, port: u16, now: f64, cell: [i32; 2]) -> Result<(), String> {
+    fn hear(&mut self, o: &Options, now: f64, cell: [i32; 2]) -> Result<(), String> {
         let Some(wire) = &mut self.wire else {
             if now >= self.tries_at {
                 self.tries_at = now + AGAIN;
-                if let Ok(wire) = join(port) {
+                if let Ok(wire) = join(o.port) {
                     (self.wire, self.asked, self.asks_at) = (Some(wire), 0, now);
+                    self.first = first(self.number, o.key.as_deref());
                 }
             }
             return Ok(());
@@ -153,7 +183,15 @@ impl Line {
                 return Err("the server speaks another version".into());
             }
         }
-        if now >= self.asks_at && wire.is_free().map_err(gone)? {
+        while !self.first.is_empty() && wire.is_free().map_err(gone)? {
+            let word = self.first.pop_front().unwrap_or_default();
+            wire.send(&mut |to| {
+                to[..word.len()].copy_from_slice(&word);
+                word.len()
+            })
+            .map_err(gone)?;
+        }
+        if now >= self.asks_at && self.first.is_empty() && wire.is_free().map_err(gone)? {
             self.asked += 1;
             // Not in step with the server, or each answer would wait equally long there.
             let aside = f64::from(self.asked * 17 % 50);
@@ -176,7 +214,7 @@ impl Line {
         let Some(wire) = &mut self.wire else {
             return Ok(());
         };
-        if !wire.is_free().map_err(gone)? {
+        if !self.first.is_empty() || !wire.is_free().map_err(gone)? {
             return Ok(());
         }
         let len = self.people.say(me, now, &mut b);
@@ -285,6 +323,7 @@ fn main() {
         .map_or(0.0, |d| d.as_secs_f64() * 1000.0);
     let mut bots: Vec<Bot> = (0..o.people).map(|n| Bot::new(n, &world)).collect();
     let mut lines: Vec<Line> = (0..o.people).map(|n| Line::new(n, since_1970)).collect();
+    let mut yards = Yards::default();
     let mut nearest = vec![None; o.people];
     let (mut last, mut next, mut told, mut before) = (0.0, 0.0, 0.0, cost());
     let (mut late, mut log) = (0.0f64, Vec::new());
@@ -302,7 +341,7 @@ fn main() {
         );
 
         for (bot, line) in bots.iter().zip(&mut lines) {
-            if let Err(e) = line.hear(o.port, now, bot.body.cell) {
+            if let Err(e) = line.hear(&o, now, bot.body.cell) {
                 log.push(format!(
                     "{:.0} s, bot {}: the line is lost: {e}",
                     now / 1000.0,
@@ -315,7 +354,7 @@ fn main() {
         let clock = lines.iter().find_map(|l| l.people.time(now));
         touch.set_time(clock.unwrap_or(now / 1000.0));
         let mut answers: Vec<_> = finder.answers.try_iter().collect();
-        for (i, (bot, line)) in bots.iter_mut().zip(&mut lines).enumerate() {
+        for (i, (bot, line)) in bots.iter().zip(&mut lines).enumerate() {
             if now >= line.looks_at {
                 line.looks_at = now + LOOKS;
                 let me = WorldPos::new(bot.body.cell, bot.body.feet());
@@ -327,25 +366,50 @@ fn main() {
                 nearest[i] =
                     others.min_by(|a, b| a.1.length_squared().total_cmp(&b.1.length_squared()));
             }
-            let mut n = Now {
-                world: &world,
-                touch: &mut touch,
-                finder: &finder,
-                time: now / 1000.0,
-                clock,
-                other: nearest[i],
-                log: &mut log,
-            };
-            while let Some(k) = answers.iter().position(|a| a.0 == i) {
-                let (_, answer) = answers.remove(k);
-                bot.hear(answer, &mut n);
-            }
-            bot.go(&mut n, dt.min(bots::body::MOST));
+        }
+        let mut cells: Vec<[i32; 2]> = bots.iter().map(|b| b.body.cell).collect();
+        cells.sort_unstable();
+        cells.dedup();
+        yards.keep(&cells);
+        let dt = dt.min(bots::body::MOST);
+        for cell in cells {
+            let mut here: Vec<&mut Bot> = bots.iter_mut().filter(|b| b.body.cell == cell).collect();
+            let places = yards.places(&world, cell);
+            yards.with(&world, &mut touch, cell, |touch| {
+                for bot in &mut here {
+                    let i = bot.number;
+                    let mut n = Now {
+                        world: &world,
+                        touch: &mut *touch,
+                        finder: &finder,
+                        time: now / 1000.0,
+                        clock,
+                        other: nearest[i],
+                        crates: &places,
+                        log: &mut log,
+                    };
+                    while let Some(k) = answers.iter().position(|a| a.0 == i) {
+                        let (_, answer) = answers.remove(k);
+                        bot.hear(answer, &mut n);
+                    }
+                    bot.go(&mut n, dt);
+                }
+            });
+            // Of those here the one who pushes has the server's answer to that.
+            let speaks = here.iter().position(|b| b.body.goes.is_some()).unwrap_or(0);
+            let told = here
+                .get(speaks)
+                .and_then(|b| lines[b.number].people.yards(now));
+            here.retain(|b| b.body.cell == cell);
+            yards.go(&world, &mut touch, cell, &mut here, told, now, dt);
+        }
+        for (bot, line) in bots.iter().zip(&mut lines) {
             let me = bot.body.me(&touch, bot.stance());
             if let Err(e) = line.say(now, &me) {
                 log.push(format!(
-                    "{:.0} s, bot {i}: the line is lost: {e}",
-                    now / 1000.0
+                    "{:.0} s, bot {}: the line is lost: {e}",
+                    now / 1000.0,
+                    bot.number
                 ));
                 (line.wire, line.tries_at, line.lost) = (None, now + AGAIN, line.lost + 1);
             }
