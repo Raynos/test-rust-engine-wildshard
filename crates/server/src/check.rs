@@ -3,9 +3,10 @@
 
 use net::State;
 
-/// Metres a second that a word may tell of: a board does 40 level, a fall 60, and jumping off the board 14.
-const LEVEL: f32 = 42.0;
-const UP: f32 = 17.0;
+/// Metres a second that a word may tell of: a board does 40 level, a fall 60, and the blasts of Sky Reach throw
+/// one 43.5 level and 46 up.
+const LEVEL: f32 = 45.0;
+const UP: f32 = 50.0;
 const DOWN: f32 = 62.0;
 /// What may be used up in a second is more, by this factor: a word that came quickly after a slow one tells of
 /// a longer way than there was time for here, and that must not hold somebody up for long.
@@ -115,6 +116,7 @@ mod tests {
         assert_eq!(ride([40.0, 0.0], 0.05, 60.0)[1..], [0, 0]);
         assert_eq!(ride([40.0, -60.0], 0.05, 4.0)[1..], [0, 0]);
         assert_eq!(ride([10.0, 14.0], 0.05, 20.0)[1..], [0, 0]);
+        assert_eq!(ride([43.5, 46.0], 0.05, 6.0)[1..], [0, 0]);
     }
 
     #[test]

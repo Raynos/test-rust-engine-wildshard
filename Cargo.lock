@@ -149,6 +149,7 @@ dependencies = [
  "physics",
  "pollster",
  "ruzstd",
+ "server",
  "stream",
  "wasm-bindgen",
  "wasm-bindgen-futures",

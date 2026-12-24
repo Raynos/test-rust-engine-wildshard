@@ -7,12 +7,12 @@
 
 use gpu::js::{CLOCK_START, callback, obj};
 use js_sys::{Atomics, Float64Array, Int32Array, SharedArrayBuffer, Uint8Array};
-use net::{Company, Hello, Mine, News, VERSION, Welcome};
+use net::{Hello, Mine, News, VERSION};
 use wasm_bindgen::prelude::*;
 use web_sys::{DedicatedWorkerGlobalScope, Event, Worker, WorkerOptions};
 
 use crate::others::Other;
-use crate::people::{Me, other, state};
+use crate::people::{Me, People, Said, may_ask};
 
 /// Counters: messages that have come, own states that were written, and 1 to never connect again.
 const CAME: u32 = 0;
@@ -44,10 +44,8 @@ pub struct Live {
     /// None inside: this page doesn't ask.
     line: Option<Option<Line>>,
     read: i32,
-    company: Company,
-    yaw: Option<f32>,
+    people: People,
     page: Vec<u8>,
-    others: Vec<Other>,
 }
 
 fn scope() -> DedicatedWorkerGlobalScope {
@@ -111,23 +109,20 @@ impl Live {
     /// Everybody else at the time of this frame, on this worker's clock. Call it once a frame, as soon as the
     /// player is let in.
     pub fn go(&mut self, now: f64, me: &Me) -> &[Other] {
-        self.others.clear();
         let line = self.line.get_or_insert_with(|| {
-            let host = scope().location().hostname();
-            let is_here = host == "localhost" || host == "127.0.0.1";
+            let is_here = may_ask(&scope().location().hostname());
             self.page = vec![0; if is_here { PLACE as usize } else { 0 }];
             is_here.then(|| Line::open().ok()).flatten()
         });
         let Some(line) = line else {
-            return &self.others;
+            return &[];
         };
-        let state = state(me, &mut self.yaw).settled();
 
         let began = CLOCK_START.with(|v| *v);
         let mut came = line.count(CAME);
         while self.read != came {
             if came.wrapping_sub(self.read) > BEHIND {
-                self.company.clear();
+                self.people.begin();
                 self.read = came.wrapping_sub(1);
             }
             let place = self.read as u32 % PLACES;
@@ -142,31 +137,18 @@ impl Live {
             }
             self.read = self.read.wrapping_add(1);
             let said = &self.page[..len];
-            if let Some(news) = News::read(said) {
-                self.company.hear(&news, when, state.cell);
-            } else if let Some(welcome) = Welcome::read(said) {
-                self.company.clear();
-                if !welcome.fits() {
-                    let _ = Atomics::store(&line.counters, STOP, 1);
-                }
+            if self.people.hear(said, when, me.at.cell) == Said::OtherVersion {
+                let _ = Atomics::store(&line.counters, STOP, 1);
             }
         }
 
-        let mine = Mine {
-            watches: me.watches,
-            heard: self.company.heard(),
-            time: now as u64 as u32,
-            state,
-        };
         let said = line.count(SAID).wrapping_add(1);
         let at = said as u32 % SAYS * 32;
         line.mine
             .subarray(at, at + Mine::BYTES as u32)
-            .copy_from(&mine.write());
+            .copy_from(&self.people.say(me, now));
         let _ = Atomics::store(&line.counters, SAID, said);
 
-        self.others
-            .extend(self.company.people(now).iter().map(other));
-        &self.others
+        self.people.others(now)
     }
 }
