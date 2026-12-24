@@ -109,7 +109,9 @@ test('loose leaves keep one number of triangles each, and the pack drops what it
   const make = (whole: boolean) => build((zone) => { const m = cutout(); zone.scene.add(new THREE.Mesh(crown(), whole ? wholeCards(m) : m)); });
   const open = await make(false), m = open.pack.meshes[0], old = (await make(true)).pack.meshes[0];
   assert.ok(m.leaves!.each > 2 && m.leaves!.each <= 4);
-  assert.equal(m.idx.n / 3, 40 * m.leaves!.each); assert.deepEqual(m.leaves!.steps, old.leaves!.steps);
+  assert.equal(m.idx.n / 3, 40 * m.leaves!.each); 
+  const keeps = (x: typeof m): number[] => x.leaves!.steps.map(([keep]) => keep);
+  assert.deepEqual(keeps(m), keeps(old), 'the same leaves stay, though cut ones show more of their area and get sizes of their own');
   // Each leaf owns its points, so its triangles are still together.
   const idx = open.u32(m.idx), size = m.leaves!.each * 3, owner = new Map<number, number>();
   idx.forEach((v, i) => { const l = Math.floor(i / size); assert.equal(owner.get(v) ?? l, l); owner.set(v, l); });

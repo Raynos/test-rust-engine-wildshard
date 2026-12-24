@@ -9,9 +9,9 @@ import { marksOf, offsetOfLight, share, TINTS, triple, type Leaving, type Marks,
 import { linear } from './colour.ts';
 import { gradeTable } from './grade.ts';
 import { ZoneError } from './errors.ts';
-import { cutCards, type CutRow } from './cut.ts';
+import { cutCards, sizeCrowns, type CutRow } from './cut.ts';
 import { extract, needKey, type Need, type RawMesh } from './geometry.ts';
-import { leavesOf, type LeafSteps } from './leaves.ts';
+import { FULL, leavesOf, type LeafSteps } from './leaves.ts';
 import { brightest, MaterialTable } from './materials.ts';
 import { compileMotion, moverMatrix, type RunningMover } from './movers.ts';
 import { PackData, type Box, type Collider, type Far, type Field, type Kind, type Light, type Mesh, type Pack, type Space as PackSpace, type SunOffset, type Vec3 } from './pack.ts';
@@ -364,6 +364,8 @@ export function lower(identity: ZoneIdentity, zone: Zone, source: string, rough 
     const crowns = cards.filter((r) => r.crown);
     if (crowns.length) notes.push(`${crowns.length} shapes of loose cards get fewer, larger cards far away, as leaves() does: ${[...new Set(crowns.map((r) => r.mesh))].slice(0, 6).join(', ')}`);
   }
+  const sizes = sizeCrowns(pack, data), blind = sizes.filter((c) => !c.known);
+  if (sizes.length) notes.push(`${sizes.length} crowns of loose leaves, of which ${Math.round(Math.min(...sizes.map((c) => c.full)) * 100)} to ${Math.round(Math.max(...sizes.map((c) => c.full)) * 100)} % is leaf${blind.length ? `; ${blind.length} have a material that can't tell, and count as ${FULL * 100} %: ${blind.slice(0, 6).map((c) => c.name).join(', ')}` : ''}`);
   return { pack, data, notes, winds: zone.winds.text() };
 }
 

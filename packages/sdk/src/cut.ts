@@ -3,7 +3,7 @@
 // anything the picture shows, so near by nothing changes. docs: README, "Cards with a cut-out picture".
 import { cutout, lanes, Mips, type Cutout, type Reader } from './alpha.ts';
 import type { RawMesh } from './geometry.ts';
-import { schedule, type LeafSteps } from './leaves.ts';
+import { FULL, schedule, sized, type LeafSteps } from './leaves.ts';
 import { areaOf, clip, ears, fatten, fit, grow, insert, trace, type P2 } from './outline.ts';
 import type { Instances, Material, Mesh, Pack, PackData } from './pack.ts';
 import { INPUTS } from '../../shader/src/tape.ts';
@@ -123,6 +123,41 @@ export class Cutter {
       this.#alpha.set(material, c);
     }
     return c;
+  }
+
+  /**
+   * How much of a shape's cards shows, by area, or null when its material can't tell: from 150 m, or from as much
+   * farther as it takes until a material that comes in with distance is there.
+   */
+  fill(raw: RawMesh, material: number): number | null {
+    const m = this.#pack.materials[material];
+    if (m.alpha === 'opaque') return 1;
+    const c = m.alpha === 'mask' && raw.uv ? this.#cutout(material) : '';
+    if (typeof c === 'string') return null;
+    const looks = [150, 300, 600, 1200, 2400].map((dist) => this.#shown(raw, c, m.cutoff ?? 0.5, dist));
+    return looks.find((f, i) => f > 0.02 && f >= (looks[i + 1] ?? 0) * 0.8) ?? null;
+  }
+  #shown(raw: RawMesh, c: Cutout, cutoff: number, dist: number): number {
+    const each = this.#varying(raw, Array.from({ length: raw.idx.length / 3 }, (_, t) => t), c).each, l = lanes(), { idx, pos } = raw, uv = raw.uv!, count = idx.length / 3, some = Math.min(count, 600);
+    l[INPUTS.dist[0]] = l[INPUTS.air[0]] = dist; l[INPUTS.seed[0]] = 0.5;
+    let all = 0, on = 0;
+    for (let i = 0; i < some; i++) {
+      // Scattered, since every n-th triangle could be the same part of each leaf.
+      const t = some === count ? i : Math.floor(((i * 0.6180339887) % 1) * count);
+      const v = [idx[t * 3], idx[t * 3 + 1], idx[t * 3 + 2]], e = [0, 1, 2].map((k) => pos[v[1] * 3 + k] - pos[v[0] * 3 + k]), f = [0, 1, 2].map((k) => pos[v[2] * 3 + k] - pos[v[0] * 3 + k]);
+      const area = Math.hypot(e[1] * f[2] - e[2] * f[1], e[2] * f[0] - e[0] * f[2], e[0] * f[1] - e[1] * f[0]) / 2, map = Math.abs(areaOf(v.map((p): P2 => [uv[p * 2], uv[p * 2 + 1]])));
+      if (!(area > 0)) continue;
+      l[INPUTS.ddx_uv[0]] = l[INPUTS.ddy_uv[0] + 1] = Math.sqrt(map / area) * dist * PIXEL / 240;
+      for (let k = 0; k < 32; k++) {
+        let a = ((k + 0.5) * 0.7548777) % 1, b = ((k + 0.5) * 0.5698403) % 1;
+        if (a + b > 1) { a = 1 - a; b = 1 - b; }
+        const s = [1 - a - b, a, b], mix = (list: Float32Array, size: number, at: number): number => s[0] * list[v[0] * size + at] + s[1] * list[v[1] * size + at] + s[2] * list[v[2] * size + at];
+        l[INPUTS.uv[0]] = mix(uv, 2, 0); l[INPUTS.uv[0] + 1] = mix(uv, 2, 1);
+        for (const { list, size, k: at, at: to } of each) l[to] = mix(list, size, at);
+        all += area; if (c.alpha(l) >= cutoff) on += area;
+      }
+    }
+    return all > 0 ? on / all : 0;
   }
 
   /** Counts why a card stays whole. */
@@ -367,6 +402,20 @@ export function crownOf(raw: RawMesh): { raw: RawMesh; leaves: LeafSteps } | nul
 }
 
 const raws = (read: Reader, m: Mesh): RawMesh => ({ pos: read.f32(m.pos, 3), idx: read.u32(m.idx), nrm: m.nrm ? read.f32(m.nrm, 3) : new Float32Array(0), ...(m.uv ? { uv: read.f32(m.uv, 2) } : {}), ...(m.col ? { col: read.f32(m.col, 4) } : {}), extra: (m.extra ?? []).map((e) => ({ name: e.name, size: e.size, data: read.f32(e.data, e.size) })) });
+
+/** Gives the leaves of every crown the sizes that suit how much of them shows. Returns the fills, by the crown's name. */
+export function sizeCrowns(pack: Pack, read: Reader): { name: string; full: number; known: boolean }[] {
+  const cutter = new Cutter(pack, read), uses = new Map<number, Set<number>>(), out: { name: string; full: number; known: boolean }[] = [];
+  for (const g of pack.instances) if ((pack.meshes[g.mesh].leaves?.steps.length ?? 0) > 1) uses.set(g.mesh, (uses.get(g.mesh) ?? new Set()).add(g.material));
+  for (const [mesh, materials] of uses) {
+    const m = pack.meshes[mesh], { each, steps } = m.leaves!, raw = raws(read, m), fills = [...materials].map((k) => cutter.fill(raw, k));
+    // Where one crown wears several materials, the emptiest leaves count, so that none gets thin.
+    const known = fills.every((f) => f !== null), full = known ? Math.min(...fills as number[]) : FULL;
+    m.leaves = { each, steps: sized((i) => [raw.pos[i * 3], raw.pos[i * 3 + 1], raw.pos[i * 3 + 2]], raw.idx, each, steps.map(([keep]) => keep), full) };
+    out.push({ name: m.name, full, known });
+  }
+  return out;
+}
 
 /** Cuts every card in a finished pack that would stand as a board from afar. Returns what it looked at. */
 export function cutCards(pack: Pack, read: Reader, data: Pick<PackData, 'add'>, whole: ReadonlySet<Material> = new Set()): CutRow[] {

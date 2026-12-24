@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as THREE from 'three';
 import { leaves } from '../src/index.ts';
+import { sizeCrowns } from '../src/cut.ts';
 import { drawPicture } from '../src/picture.ts';
 import { checkPack } from '../src/read.ts';
 import { build, refuses } from './helpers.ts';
@@ -67,6 +68,24 @@ test('far crowns stay as dense as the whole one, and cost less than all of the l
   }
   const [keep, scale] = steps.at(-1)!;
   assert.ok((keep * scale * scale) / 2000 < 0.85, `the last step still has ${((keep * scale * scale) / 2000).toFixed(2)} of the leaf area`);
+});
+
+test('how much of a leaf shows comes from its material, and emptier leaves grow more', async () => {
+  // A picture of which one column in four is leaf.
+  const picture = new THREE.DataTexture(Uint8Array.from({ length: 64 * 64 * 4 }, (_, i) => (i % 4 < 3 || ((i >> 2) % 64) < 16 ? 255 : 0)), 64, 64);
+  picture.needsUpdate = true; picture.magFilter = picture.minFilter = THREE.NearestFilter;
+  const make = async (material: THREE.Material) => {
+    const g = crown(800).scale(0.3, 0.3, 0.3), uv = Array.from({ length: 800 }, () => [0, 0, 0, 1, 1, 0, 1, 1]).flat();
+    for (let i = 0, p = g.getAttribute('position'); i < p.count; i += 4) { const m = [0, 1, 2].map((k) => (p.getComponent(i, k) + p.getComponent(i + 3, k)) / 2); for (let c = 0; c < 4; c++) p.setXYZ(i + c, m[0] + (p.getX(i + c) - m[0]) * 8, m[1] + (p.getZ(i + c) - m[2]) * 8 * Math.sin(i), m[2] + (p.getZ(i + c) - m[2]) * 8 * Math.cos(i)); }
+    g.scale(20, 20, 20).setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    const open = await build((zone) => { zone.add(new THREE.Mesh(leaves(g, { last: 100 }), material)); });
+    return { steps: open.pack.meshes[0].leaves!.steps, ...sizeCrowns(open.pack, open)[0] };
+  };
+  const thin = await make(new THREE.MeshStandardMaterial({ map: picture, alphaTest: 0.5, side: THREE.DoubleSide })), solid = await make(new THREE.MeshStandardMaterial({ side: THREE.DoubleSide }));
+  assert.ok(thin.known && Math.abs(thin.full - 0.25) < 0.04, `a quarter is leaf, it says ${thin.full}`);
+  assert.deepEqual([solid.known, solid.full], [true, 1]);
+  assert.deepEqual(thin.steps.map(([keep]) => keep), solid.steps.map(([keep]) => keep));
+  assert.ok(thin.steps.at(-1)![1] > solid.steps.at(-1)![1] * 1.1, `${thin.steps.at(-1)} against ${solid.steps.at(-1)}`);
 });
 
 test('mixed boughs keep their geometry and have no card schedule', async () => {
