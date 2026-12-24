@@ -3,7 +3,7 @@
 //! nearest are drawn there, as one's own body is.
 
 use bytemuck::{Pod, Zeroable};
-use glam::{Quat, Vec3};
+use glam::{Affine3A, Quat, Vec3};
 use hero::{Hero, Library, MOMENTS, Moment};
 
 use crate::hero::{PAINTS, Part};
@@ -271,6 +271,8 @@ pub fn level_of(list: usize) -> Option<(bool, usize)> {
 /// How the library gets to the card without holding up a frame.
 pub struct Filling {
     pub library: Library,
+    /// Of a mount: where its seat is in each moment.
+    pub seats: Vec<Affine3A>,
     done: usize,
     some: Vec<hero::Matrix>,
 }
@@ -278,6 +280,7 @@ impl Filling {
     pub fn new(hero: &Hero) -> Self {
         Self {
             library: Library::new(hero),
+            seats: Vec::new(),
             done: 0,
             some: Vec::with_capacity(A_FRAME * hero.bones.len()),
         }
@@ -294,6 +297,9 @@ impl Filling {
         let to = (self.done + A_FRAME).min(self.library.len());
         self.some.clear();
         self.library.fill(hero, self.done..to, &mut self.some);
+        let each = self.some.chunks(hero.bones.len());
+        self.seats
+            .extend(each.map_while(|bones| hero::seat_in(hero, bones)));
         let at = self.done * hero.bones.len();
         self.done = to;
         Some((at, &self.some))
@@ -314,6 +320,7 @@ mod card {
     use crate::js::{list, message, obj, set};
     use crate::pipelines::{blend_add, depth_state};
     use crate::pools::{COPY_DST, Pools, STORAGE, UNIFORM, buffer};
+    use hero::Saddle;
     use js_sys::Object;
     use std::rc::Rc;
     use wasm_bindgen::prelude::*;
@@ -617,6 +624,20 @@ mod card {
             if let Some((at, some)) = self.filling.next(&self.kind.hero) {
                 pools.write(&self.moments, at as u32, some);
             }
+        }
+        /// The same for mounts: their moments, where the seat is in each, and who is there.
+        pub fn herd(&mut self) -> Option<(&Library, &[Affine3A], &mut Crowd)> {
+            let Filling { library, seats, .. } = &self.filling;
+            let there = self.filling.whole() && seats.len() == library.len();
+            there.then_some((library, seats, &mut self.crowd))
+        }
+        /// From now on these bodies can be seen on a mount of that kind, which stands like that. All of its own
+        /// moments must be there.
+        pub fn seat(&mut self, pools: &Pools, kind: usize, saddle: &Saddle) {
+            let (hero, mut some) = (&self.kind.hero, Vec::new());
+            let first = self.filling.library.seat(hero, kind, saddle, &mut some);
+            let at = first * hero.bones.len();
+            pools.write(&self.moments, at as u32, &some);
         }
         /// None until all moments are on the card.
         pub fn library(&self) -> Option<&Library> {

@@ -95,6 +95,12 @@ impl Pose {
         p
     }
 
+    /// Just standing there.
+    pub fn idle(hero: &Hero) -> Self {
+        let idle = hero.clip("idle").filter(|&c| !hero.clips[c].added);
+        idle.map_or_else(|| Self::new(hero), |c| Self::at(hero, c, 0.0))
+    }
+
     /// As a clip has it, at a sample that may lie between two.
     pub fn at(hero: &Hero, clip: usize, sample: f32) -> Self {
         let mut p = Self::new(hero);

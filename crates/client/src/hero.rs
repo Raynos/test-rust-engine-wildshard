@@ -479,7 +479,7 @@ impl Walks {
         });
         let rides = ride.filter(|_| on_horse).map(|r| (r, ground));
         let mount = r.mount.as_ref().map(|p| p.hero());
-        motion.sits = self.horse.under.go(mount, rides, motion, dt);
+        motion.sits = self.horse.under.go(mount, true, None, rides, motion, dt);
         if !on_horse {
             motion.ride = ride;
             motion.climb = o.feet.climbing().map(|c| Climb {

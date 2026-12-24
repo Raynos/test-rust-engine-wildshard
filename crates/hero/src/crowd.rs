@@ -7,7 +7,8 @@
 use crate::file::{Drive, Hero, MOST_BONES};
 use crate::play::{Begins, MIDDLE, Motion, Recipe, Steps};
 use crate::pose::{Matrix, Pose};
-use glam::{Quat, Vec3};
+use crate::sit::{SEAT, Saddle, sit};
+use glam::{Affine3A, Mat3, Quat, Vec3};
 use std::ops::Range;
 
 /// Moments that make a body, and those of them that it slides out of.
@@ -15,6 +16,9 @@ pub const MOMENTS: usize = 16;
 const BEFORE: usize = 8;
 /// Of a clip in which time just goes by, every such sample does.
 const THIN: u32 = 4;
+/// Kinds of mounts that a body can be seen on at the most, and how it sits on each: at rest, and at full speed.
+pub const MOUNTS: usize = 4;
+const SITS: u32 = 2;
 
 /// Where a clip lies in the library.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -35,6 +39,9 @@ pub struct Library {
     /// The clip that an added one lies on here, by clip.
     under: Vec<Option<usize>>,
     len: u32,
+    /// By kind of mount: from its seat back to its feet, when the moments on it were worked out. The last moments of
+    /// all are for these.
+    saddles: [Option<Affine3A>; MOUNTS],
 }
 
 impl Library {
@@ -70,7 +77,8 @@ impl Library {
         Self {
             shelves,
             under: under.collect(),
-            len,
+            len: len + MOUNTS as u32 * SITS,
+            saddles: [None; MOUNTS],
         }
     }
 
@@ -96,7 +104,10 @@ impl Library {
                 .iter()
                 .position(|s| (s.first..s.first + s.many).contains(&i))
             else {
-                return;
+                // Nobody sits before `seat`.
+                Pose::new(hero).matrices(hero, &mut all);
+                out.extend_from_slice(&all[..hero.bones.len()]);
+                continue;
             };
             let shelf = self.shelves[clip];
             let sample = ((i - shelf.first) * shelf.each) as f32;
@@ -111,6 +122,34 @@ impl Library {
             pose.matrices(hero, &mut all);
             out.extend_from_slice(&all[..hero.bones.len()]);
         }
+    }
+
+    /// The first moment on a mount of this kind.
+    fn sits_at(&self, kind: usize) -> u32 {
+        self.len - (MOUNTS - kind) as u32 * SITS
+    }
+    /// Works out how somebody sits on a mount of this kind, which stands like that. Returns the number of the first
+    /// such moment. From then on a `Walker` can be seen on one.
+    pub fn seat(
+        &mut self,
+        hero: &Hero,
+        kind: usize,
+        saddle: &Saddle,
+        out: &mut Vec<Matrix>,
+    ) -> usize {
+        let mut all = [[[0.0; 4]; 3]; MOST_BONES];
+        for fast in [0.0, 1.0] {
+            let mut pose = Pose::idle(hero);
+            sit(hero, &mut pose, &Saddle { fast, ..*saddle });
+            pose.matrices(hero, &mut all);
+            out.extend_from_slice(&all[..hero.bones.len()]);
+        }
+        self.saddles[kind] = Some(saddle.seat.inverse());
+        self.sits_at(kind) as usize
+    }
+    /// Whether `seat` was called for this kind.
+    pub fn seated(&self, kind: usize) -> bool {
+        self.saddles.get(kind).is_some_and(Option::is_some)
     }
 
     /// The two moments round a sample, and how far it is to the second.
@@ -213,10 +252,21 @@ impl<const N: usize> Mix<N> {
     }
 }
 
+/// Where a mount's seat is in one moment, from its bones as `Library::fill` gives them. None: it is no mount.
+pub fn seat_in(hero: &Hero, bones: &[Matrix]) -> Option<Affine3A> {
+    let i = hero.bones.iter().position(|b| b.name == SEAT)?;
+    let m = bones.get(i)?;
+    let column = |c: usize| Vec3::new(m[0][c], m[1][c], m[2][c]);
+    let moved = Mat3::from_cols(column(0), column(1), column(2));
+    Some(Affine3A::from_mat3_translation(moved, column(3)) * hero.bones[i].inverse.inverse())
+}
+
 /// One body in a crowd.
 #[derive(Clone, Debug)]
 pub struct Walker {
     pub steps: Steps,
+    /// The kind of mount that `Motion::sits` is about.
+    pub on: Option<usize>,
     now: Mix<MOMENTS>,
     /// What it was made of when the last change began.
     before: Mix<BEFORE>,
@@ -225,8 +275,10 @@ pub struct Walker {
     turn: Quat,
     /// It turns round a point so many metres above its feet.
     high: f32,
-    /// The same two when the last change began.
-    was: (Quat, f32),
+    /// And then it is moved so far: a rider goes where their saddle goes.
+    lift: Vec3,
+    /// The same three when the last change began.
+    was: (Quat, f32, Vec3),
     wheel: f32,
 }
 
@@ -237,12 +289,14 @@ impl Walker {
     pub fn new(steps: Steps) -> Self {
         Self {
             steps,
+            on: None,
             now: Mix::default(),
             before: Mix::default(),
             comes: 0.0,
             turn: Quat::IDENTITY,
             high: 0.0,
-            was: (Quat::IDENTITY, 0.0),
+            lift: Vec3::ZERO,
+            was: (Quat::IDENTITY, 0.0, Vec3::ZERO),
             wheel: 0.0,
         }
     }
@@ -277,10 +331,11 @@ impl Walker {
             self.before = Mix::default();
             self.before.part(&self.now, 1.0);
             self.before.whole();
-            self.was = (self.turn, self.high);
+            self.was = (self.turn, self.high, self.lift);
             self.comes = (r.begins == Begins::Board) as u8 as f32;
         }
         let mut now = Mix::of(library, r);
+        let mut lift = Vec3::ZERO;
         // All of it leans as a whole.
         let (mut turn, mut high) = match (r.tilt, r.swims) {
             (Some(tilt), _) => {
@@ -293,6 +348,17 @@ impl Walker {
             }
             _ => (Quat::from_rotation_z(r.lean * ALL_OF_IT + r.flies), 0.0),
         };
+        let saddle = r.sits.zip(self.on);
+        if let Some((saddle, kind)) = saddle
+            && let Some(back) = library.saddles.get(kind).copied().flatten()
+        {
+            let (first, fast) = (library.sits_at(kind), saddle.fast.clamp(0.0, 1.0));
+            now = Mix::default();
+            // As `sit` leans ahead.
+            now.put(first, 1.0 - fast * fast);
+            now.put(first + 1, fast * fast);
+            (_, turn, lift) = (saddle.seat * back).to_scale_rotation_translation();
+        }
         if r.shows < 1.0 && self.before.many > 0 {
             let new = now;
             now = Mix::default();
@@ -300,9 +366,10 @@ impl Walker {
             now.part(&self.before, 1.0 - r.shows);
             turn = self.was.0.slerp(turn, r.shows);
             high = high.max(self.was.1);
+            lift = self.was.2.lerp(lift, r.shows);
         }
         now.whole();
-        (self.turn, self.high) = (turn, high);
+        (self.turn, self.high, self.lift) = (turn, high, lift);
         self.now = now;
         self.comes = self.comes.min(1.0 - r.shows);
     }
@@ -314,10 +381,31 @@ impl Walker {
     pub fn turn(&self) -> Quat {
         self.turn
     }
-    /// And how far it is from there then, before its yaw: a swimmer turns round their middle.
+    /// And how far it is from there then, before its yaw: a swimmer turns round their middle, and a rider goes with
+    /// their saddle.
     pub fn moves(&self) -> Vec3 {
         let middle = Vec3::Y * self.high;
-        middle - self.turn * middle
+        middle - self.turn * middle + self.lift
+    }
+    /// The saddle of a mount in a crowd. `seats`: `seat_in` for each of its moments. The rest is as in
+    /// `Player::saddle`, but it has no stirrups and no reins: it is only for those who are in a crowd themselves.
+    pub fn saddle(&self, seats: &[Affine3A], tilt: Quat, yaw: f32, fast: f32) -> Option<Saddle> {
+        let (mut turn, mut at) = (Mat3::ZERO, Vec3::ZERO);
+        for m in self.now.list() {
+            let seat = seats.get(m.which as usize)?;
+            turn += Mat3::from(seat.matrix3) * m.weight;
+            at += Vec3::from(seat.translation) * m.weight;
+        }
+        let up = turn.y_axis.normalize_or(Vec3::Y);
+        let ahead = turn.z_axis.reject_from_normalized(up).normalize_or(Vec3::Z);
+        let turn = Quat::from_mat3(&Mat3::from_cols(up.cross(ahead), up, ahead));
+        Some(Saddle {
+            seat: Affine3A::from_rotation_translation(tilt * turn, tilt * at),
+            stirrups: [Vec3::ZERO; 2],
+            reins: [Vec3::ZERO; 2],
+            yaw,
+            fast,
+        })
     }
     /// How far the board still has to come from behind, 1 to 0, and how far its wheel is round.
     pub fn board(&self) -> (f32, f32) {
