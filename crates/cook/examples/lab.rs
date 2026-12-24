@@ -31,7 +31,7 @@ fn main() {
             for k in 0..7 {
                 let error = 0.0625 * 2f32.powi(k);
                 let mesh = Mesh::build(now.iter().copied());
-                let goal = Goal { budget: (error / STEP) as f64, color_tolerance: 0.12, target: None, enough: 0, reach: 0.0, aim: 0, fair: 0, stretch: 1.0, squares: [None; 2], whole: false, carry: true, rough: false, parts };
+                let goal = Goal { budget: (error / STEP) as f64, color_tolerance: 0.12, target: None, enough: 0, reach: 0.0, aim: 0, fair: 0, stretch: 1.0, squares: [None; 2], whole: false, carry: true, rough: false, parts, faint: if error > 0.6 { 0.25 } else { 0.1 } };
                 let surfaces = [Surface { material: 0, space: 0, flags: 0 }];
                 if let Some(s) = simplify(&mesh, &surfaces, &|_| false, &|_| false, goal) {
                     now = s.tris.iter().map(|t| t.map(|v| Vert { pos: s.pos[v as usize], ..mesh.verts[v as usize] })).collect();

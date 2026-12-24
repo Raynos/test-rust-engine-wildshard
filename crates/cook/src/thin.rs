@@ -252,7 +252,7 @@ impl Source {
     pub fn look(&self, drawn: &[[Vec3; 3]], error: f32, model: u32, copies: u32, step: &mut Step) {
         let tree = Bvh::new(drawn);
         if !self.ridges.is_empty() {
-            step.ridges.push((model, self.ridges.sunk(&tree, error)));
+            step.ridges.push((model, self.ridges.sunk(&self.tree, &tree, error)));
         }
         // One place every two errors is enough. A part shorter than an error may be gone, if it's gone whole.
         let mut taken = FxHashSet::default();

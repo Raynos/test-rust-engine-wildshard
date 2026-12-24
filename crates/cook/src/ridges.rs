@@ -74,7 +74,8 @@ impl Ridges {
         self.edges.is_empty()
     }
 
-    pub fn sunk(&self, tree: &Bvh, error: f32) -> Sunk {
+    /// What stands upright without any thickness isn't seen from straight above, so the source tells which places count.
+    pub fn sunk(&self, source: &Bvh, tree: &Bvh, error: f32) -> Sunk {
         let mut taken = FxHashSet::default();
         let mut list = Vec::new();
         for [a, b] in &self.edges {
@@ -86,7 +87,13 @@ impl Ridges {
                 }
             }
         }
-        let by: Vec<f32> = list.par_iter().map(|p| drop(tree, *p, error)).collect();
+        let by: Vec<f32> = list
+            .par_iter()
+            .map(|p| {
+                let by = drop(tree, *p, error);
+                if by > 1.0 && drop(source, *p, error) > 0.5 { 0.0 } else { by }
+            })
+            .collect();
         let mut s = Sunk { places: list.len() as u32, ..Default::default() };
         for (p, by) in list.iter().zip(by) {
             for (k, limit) in [1.0, 2.0, 4.0].into_iter().enumerate() {
@@ -138,7 +145,7 @@ mod tests {
         let source = Bvh::new(&fine);
         let ridges = Ridges::new(&fine, &source);
         assert_eq!(ridges.edges.len(), 1, "the eaves are open and the slopes' own diagonals flat");
-        let sunk = |now: [f32; 2]| ridges.sunk(&Bvh::new(&roof(now)), 0.5);
+        let sunk = |now: [f32; 2]| ridges.sunk(&source, &Bvh::new(&roof(now)), 0.5);
         assert_eq!((sunk([6.0, 6.0]).places, sunk([6.0, 6.0]).over), (20, [0, 0, 0]));
         // 1.5 m are three errors of half a metre, though the slope is less than two away.
         let s = sunk([4.5, 4.5]);
@@ -148,6 +155,11 @@ mod tests {
         let s = sunk([6.0, 3.0]);
         assert!(s.over[0] > 10 && s.over[0] < 20 && s.over[2] > 3 && s.worst.1.z > 19.0, "{s:?}");
         // And all of it gone.
-        assert_eq!(ridges.sunk(&Bvh::new(&[]), 0.5).over, [20, 20, 20]);
+        assert_eq!(ridges.sunk(&source, &Bvh::new(&[]), 0.5).over, [20, 20, 20]);
+        // An upright sheet can't be seen from above, so nothing can be said of it.
+        let v = |y: f32, z: f32| Vec3::new(0.0, y, z);
+        let sheet = [[v(0.0, 0.0), v(3.0, 0.0), v(3.0, 5.0)], [v(0.0, 0.0), v(3.0, 5.0), v(3.0, 0.0)]];
+        let source = Bvh::new(&sheet);
+        assert_eq!(Ridges::new(&sheet, &source).sunk(&source, &source, 0.05).over, [0, 0, 0]);
     }
 }

@@ -41,6 +41,10 @@ fn most_triangles(error: f32) -> usize {
 /// How far the zone's far record may be from the shape before it, in metres: what a large world
 /// allows (`stream`'s limit for a zone's last group).
 const FAR_STRAY: f32 = 36.0;
+/// Of a pixel: what is slimmer needn't be kept, up to an error of so many metres and past it. Far away there is so much
+/// that is slim that it would take several times the triangles a zone may have there.
+const FAINT: [f64; 2] = [0.1, 0.25];
+const FAR_ERROR: f32 = 0.6;
 /// The side of the squares whose highest places make the skyline, in metres.
 const SKYLINE: f64 = 60.0;
 /// How often the far record is made again with more places held.
@@ -2364,6 +2368,7 @@ impl Builder<'_> {
             rough: false,
             // The far record has only so many points for a whole zone. A post that keeps its width there takes them from the land.
             parts: step.target.is_none(),
+            faint: if step.error * self.scale > FAR_ERROR { FAINT[1] } else { FAINT[0] },
         };
         let is_locked = |k| locked.binary_search(&k).is_ok();
         // The far record has a number of points to reach, whatever the error.

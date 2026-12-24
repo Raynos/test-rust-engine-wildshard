@@ -57,6 +57,8 @@ pub struct Goal {
     pub rough: bool,
     /// Thin parts stay whole: see `Work::keeps`, and what `measure` takes for gone.
     pub parts: bool,
+    /// What is slimmer than this share of an error can't be made out, and may fold up.
+    pub faint: f64,
 }
 
 /// A surface is looked at from these sides, to tell whether a thin part is still there from each.
@@ -69,9 +71,6 @@ const LEFT: f64 = 0.6;
 const NARROW: f64 = 0.4;
 /// What is slimmer than this many errors may only move by a quarter of its width, so that half of it is left at least.
 const SLIM: f64 = 4.0;
-/// What is slimmer than this share of an error can't be made out, and may fold up as it did before. The count
-/// (`thin::FAINTEST`) looks from a tenth on, and half of a width may be gone by then.
-const FAINT: f64 = 0.05;
 /// An edge is a ridge if both sides together go down from it by this much, as a slope.
 const RIDGE: f64 = 0.35;
 /// What a triangle shows from each side, by its normal times twice its area.
@@ -483,7 +482,9 @@ fn measure(
                     if stays { 0.0 } else { sinks(&moved_tree, p, limit) }
                 })
                 .fold(0f32, f32::max);
-            (worst > limit * 1.001).then_some((worst, t))
+            // An upright sheet without thickness isn't seen from above in the source either.
+            let seen = || [0.25f32, 0.5, 0.75].iter().all(|s| sinks(fine_tree, a.lerp(b, *s), limit) <= 0.5 * limit);
+            (worst > limit * 1.001 && seen()).then_some((worst, t))
         };
         misses.extend(ridges.par_iter().filter_map(sunk).collect::<Vec<_>>());
     }
@@ -991,7 +992,7 @@ impl<'a> Work<'a> {
             }
             width = width.min(self.width(p, width));
         }
-        if width < FAINT * self.goal.budget {
+        if width < self.goal.faint * self.goal.budget {
             return (1.0, true);
         }
         ((wide / width).powi(2), false)
@@ -1643,6 +1644,7 @@ mod tests {
             carry: true,
             rough: false,
             parts,
+            faint: 0.05,
         }
     }
     fn made(mesh: &Mesh, locked: &dyn Fn(u64) -> bool, goal: Goal) -> Vec<[Vert; 3]> {
