@@ -830,15 +830,17 @@ Newest first. Each line says what the plan said, what happened, and what replace
   somebody is alive after half a minute. Played on those files: 20 inhabitants counted in the Village and in Mossgate,
   20 and later 14 in Brasscap, 6 at phone size; about eleven minutes of play in nine zones, the first five of them,
   with elk, horse and camel, on `3ba5dcb9`. 600 random walks in each of the ten zones end as with 37, number for
-  number and at the same places: 6 inside something, 4 stuck for good. 200 people cost 1.67 ms on the card in Glowfen,
+  number and at the same places: 6 inside something, 4 stuck for good. "Fly early" against 37, in turns on a
+  busy Mac at 50 Mbit/s: 5.6 and 5.8 s instead of 9.0 to 9.7 in Chrome, 4.8 and 5.5 s instead of 6.9 to 10.2 in Safari's
+  engine at phone size. 200 people cost 1.67 ms on the card in Glowfen,
   2.49 with the old hero files; the goal of 1.0 is missed.
   **Known faults.** Sky Reach has no floor: 478 of 600 random walkers run off its islands, the same as in 37. One can
   hang between steep rocks, most often there: jump while walking, or F, fly a little aside, F. A train in Brasscap can
   still push somebody through the track, 3 of 4,000 tries. On Cratefall's course lift, who waits until it stands at
   the top can't get off, probably because of the beam with its sign; walk while it still rises. After a jump on the
   map the sky is plain for up to 2.7 s in six zones. Inhabitants stand for long at Mossgate's lift and at Sky Reach's
-  ferry. After looking round quickly some pieces are missing for a moment: found by counting only, not visible at the
-  place we looked at. Leaves flicker. On a phone the loading text covers part of the WAVE button until all is here,
+  ferry. After looking round, distant mountains and islands can stay coarse until one moves: clear to see in Sky Reach
+  from 60 m up, where far islands are loose triangles, and not in Cratefall. Leaves flicker. On a phone the loading text covers part of the WAVE button until all is here,
   and the inhabitants' program takes 36 MB there.
 - **2026-12-24, release 38 was stopped twice before its upload.** First by the whole-zone check: all tests were green,
   but its walker couldn't go 8 ways in Brasscap, Driftwood and Sky Reach that 37 walks on the same files. A new rule
