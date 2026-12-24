@@ -497,7 +497,7 @@ impl Brain {
         let sure = self.sure(&n);
         // What hangs on a zone's top group, plants and skies, can't do without.
         let top = self.zones[self.places[n.cell as usize].content as usize].top.group;
-        let sharp = if n.group == top { 1.0 } else { self.stats.sharp * self.line_share };
+        let sharp = if n.group == top { crate::steer::top_sharp(self.stats.sharp) } else { self.stats.sharp * self.line_share };
         let a = &self.pages.assets[n.asset as usize];
         if a.has_record {
             let (mut kid, kids_n, mut tex, tex_n) = (a.kids, usize::from(a.kids_n), a.tex, usize::from(a.tex_n));

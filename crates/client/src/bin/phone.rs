@@ -197,6 +197,7 @@ mod native {
             }
             if let Some(f) = tries.fill {
                 config.page_limit = (config.page_slots as f32 * f) as u32;
+                config.tile_limit = (config.tile_slots as f32 * f) as u32;
             }
             let mut brain = Brain::new(config, world)?;
             brain.set_picture(rows, aspect);
@@ -385,6 +386,8 @@ mod native {
         stream::steer::set_third((0.6 / least).log2().max(0.0));
         stream::steer::LISTS_TOO.store(args.iter().any(|a| a == "--lists-too"), std::sync::atomic::Ordering::Relaxed);
         let fly = num("--fly", 0.0)? as f32;
+        let top = num("--top-sharp", 1.0)? as f32;
+        stream::steer::TOP_SHARP.store(top.to_bits(), std::sync::atomic::Ordering::Relaxed);
         let quick = args.iter().any(|a| a == "--quick");
         let world = World::read(Path::new(folder))?;
         println!(
@@ -394,10 +397,10 @@ mod native {
             sizes.tiles
         );
         println!(
-            "| Zone and cell | place | pages | spare | tiles | detail | models | margin | behind | view | turn: px | groups | after s | land, models against full detail: share, px | near: seen, rest, live | in view | around | near pages | nobody's | sharp | land, models, copies: in view / around, each pages:only behind finer:drawn |"
+            "| Zone and cell | place | pages | spare | tiles | detail | models | margin | behind | view | turn: px | groups | after s | land, models against full detail: share, px | near: seen, rest, live | in view | around | near pages | nobody's | sharp | tiles: pictures, skies, won, seen, rest, nobody's | land, models, copies: in view / around, each pages:only behind finer:drawn |"
         );
         println!(
-            "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|"
+            "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|"
         );
         let mut worst = vec![Worst::default(); world.names.len()];
         for (kind, sum) in worst.iter_mut().enumerate() {
@@ -451,7 +454,7 @@ mod native {
                     }
                     let s = t.brain.stats;
                     // What the pool holds: shapes in the view, the rest of the circle, and near pages.
-                    let ([won, seen, around, near, idle], _) = check::held_for(&t.brain);
+                    let ([won, seen, around, near, idle], tiles_by) = check::held_for(&t.brain);
                     let view = won + seen;
                     let sort = |s: &[[f32; 3]; 2]| {
                         let part = |p: &[f32; 3]| format!("{:.0}:{:.0}:{:.0}", p[0], p[1], p[2]);
@@ -460,7 +463,7 @@ mod native {
                     let nears = check::near_uses(&t.brain);
                     let uses = check::uses(&t.brain).each_ref().map(sort).join(", ");
                     println!(
-                        "| {} {cell:?} | {name}{} | {needed} | {spare} | {tiles} | {detail:.2} | {:.2} | {:.2} | {behind:.2} | {:.2} | {px:.1} | {groups} | {after:.2} | {} | {nears:?} | {view} | {around} | {near} | {idle} | {:.2} | {uses} |",
+                        "| {} {cell:?} | {name}{} | {needed} | {spare} | {tiles} | {detail:.2} | {:.2} | {:.2} | {behind:.2} | {:.2} | {px:.1} | {groups} | {after:.2} | {} | {nears:?} | {view} | {around} | {near} | {idle} | {:.2} | {tiles_by:?} | {uses} |",
                         world.names[kind],
                         if settled { "" } else { ", never at rest" },
                         models,

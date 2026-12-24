@@ -59,6 +59,11 @@ const FLOOR: f32 = 2.0 * BOTH_STEPS;
 static THIRD: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 /// For trials: do the card's lists take that step too?
 pub static LISTS_TOO: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// For trials: ground pictures and what else hangs on a zone's top group get less sharp too, down to this share.
+pub static TOP_SHARP: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0x3f80_0000);
+pub(crate) fn top_sharp(sharp: f32) -> f32 {
+    sharp.max(f32::from_bits(TOP_SHARP.load(std::sync::atomic::Ordering::Relaxed)))
+}
 pub fn set_third(halvings: f32) {
     THIRD.store(halvings.to_bits(), std::sync::atomic::Ordering::Relaxed);
 }
