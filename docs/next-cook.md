@@ -94,7 +94,7 @@ and not measured.
 | 15d | No open edge there; pair of pictures | no | 0 |
 | 16 | To come from the streamer's lane | no | ? |
 | 17 | Pairs of the brook, near and far | no | 0 |
-| 18a | A rebuild gives the pack | **yes** | 0 |
+| 18a | A rebuild gives the recook's pack | **yes** | 0 |
 | 18b | A rebuild gives the online pack | **yes** | 0 |
 | 18c | A rebuild gives the online pack | **yes** | 0 |
 | 19a | Cook; pairs from 80 to 400 m | no | ? |
@@ -406,9 +406,19 @@ main's folder differs in 1,046 arrays and has 795,841 triangles against 1,380,06
 the online pack to the byte: same hash, 0 of 12,026 arrays differ. As committed, 38 arrays
 differ, all of them the coals.
 
-**Rebuilt in the cloud, the Village:** 6f2bfb7 gives the pack to the byte, without the
-ring of roads: same hash, 0 of 2,071 arrays differ. With its ring that is the pack that
-lay ready for the recook, same hash.
+**Rebuilt in the cloud, the Village:** 6f2bfb7 gives the pack that lay ready for the
+recook, to the byte: same hash without the ring of roads, 0 of 2,071 arrays differ. **It
+isn't the source of the file that is online**, which was made from a pack of 22 December.
+The new one differs from that in two things, and in nothing else:
+
+- The triangles of 12 kinds of leaves are wound along their normals. That is wanted.
+- The wood of the cart, of the five hives and of the three haystacks is solid. The likely
+  cause is a change in the SDK: what a zone says of a thing's parts now holds for its
+  copies too. People no longer walk through them; nobody has walked there yet.
+
+**On today's main:** with the three commits on top of main, Nalati still gives the online
+pack to the byte once the wooden solid's one line is undone, and its six climbing walls
+are written.
 
 ## 19. Sources that wait and were never cooked
 
