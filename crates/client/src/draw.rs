@@ -999,6 +999,9 @@ impl App {
                 Some(hit.part * far + 0.05)
             };
             let many = (self.params.crowd, self.params.riders);
+            if self.params.names {
+                self.made_up.are_called();
+            }
             self.made_up.go(many, feet, dt, ground)
         } else if lets_in && let Some(w) = &self.world {
             let feet = &self.feet;
