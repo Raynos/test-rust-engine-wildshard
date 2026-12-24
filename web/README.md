@@ -388,7 +388,8 @@ world ends. Stuck for 1.5 s with a key held, it hops back. With `?hero=0` B stil
 because only then the water below is known: rider and board come as soon as their file is here.
 
 **M** opens the map and closes it, as Escape does; the small round map and MAP on a phone open it too.
-Drag it, zoom with the wheel or two fingers, click a place and press "Go here". In the air one arrives 25 m
+It opens on you, about seven zones wide, and later as far out as it was left; far out each zone is one plain
+colour. Drag it, zoom with the wheel or two fingers, click a place and press "Go here". In the air one arrives 25 m
 over what stands there, on foot on the ground. The small map turns with the camera, so left on it is left on
 the screen. `map.js` comes last, and until it is there M does nothing. Its pictures: `tools/map/README.md`.
 

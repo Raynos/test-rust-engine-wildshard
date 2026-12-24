@@ -52,6 +52,11 @@
   const TILE = 120;
   /** CSS pixels: from here on a zone shows its roads and its name, and from here on a click means a spot and not the zone. */
   const NAMED = 92, EXACT = 48;
+  /** CSS pixels: a zone smaller than the first begins to melt into its one colour, and from the second on it is only that.
+   *  Thousands of small pictures would be nothing but flickering dots. */
+  const MELTS = 110, MELTED = 44;
+  /** So many zones the big map shows from left to right when it is first opened, but none smaller than so many CSS pixels. */
+  const ACROSS = 7, SMALLEST = 110;
   const NEAREST = 1.7;                                       // CSS pixels for a metre, at most
   const OVER = 25, STEP_DOWN = 2;                            // metres over what stands there, in the air and on foot
   const NEVER_COMES = 60_000;
@@ -145,18 +150,21 @@
     const side = world().half, from = (v) => Math.max(-side, Math.floor((v + HALF) / CELL)), to = (v) => Math.min(side, Math.floor((v + HALF) / CELL));
     return [from(left), from(top), to(left + w / k), to(top + h / k)];
   }
-  function land(g, view) {
+  /** `shown`: how much there is of the pictures, 0 to 1, over the zones' plain colours. */
+  function land(g, view, shown = 1) {
     const { left, top, k } = view, [x0, z0, x1, z1] = cellsIn(view), edge = (c, from) => Math.round((c * CELL - HALF - from) * k);
     for (let z = z0; z <= z1; z++) for (let x = x0; x <= x1; x++) {
       const kind = kindAt(x, z);
       if (!kind) continue;
       // Whole pixels, so that no line stays open between two zones.
       const ax = edge(x, left), ay = edge(z, top), w = edge(x + 1, left) - ax, h = edge(z + 1, top) - ay, list = pictures.get(kind);
-      if (!list) {
+      if (!list || shown < 1) {
+        g.globalAlpha = 1;
         g.fillStyle = factsOf(kind).colour;
         g.fillRect(ax, ay, w, h);
-        continue;
       }
+      if (!list) continue;
+      g.globalAlpha = shown;
       const picture = list.findLast((c) => c.width >= w * 0.9) ?? list[0], turn = turnAt(x, z);
       if (!turn) {
         g.drawImage(picture, ax, ay, w, h);
@@ -168,6 +176,7 @@
       g.drawImage(picture, -w / 2, -h / 2, w, h);
       g.restore();
     }
+    g.globalAlpha = 1;
   }
   const paths = new Map();
   function pathOf(kind) {
@@ -293,9 +302,10 @@
   let view = null;
   /** Where it is going, the place that was chosen, and the one under the mouse. */
   let aim = null, chosen = null, under = null, dirty = false, drawing = 0, drawn = null, width = 0, height = 0;
-  /** The whole world in one picture, for when zones are small. */
-  let whole = null, wholeOf = -1;
+  /** The whole world with a pixel for each zone, for when they are small. */
+  let whole = null;
 
+  const first = () => Math.max(width / ACROSS, SMALLEST) / CELL;
   const least = () => Math.min(width, height) / (world().side * CELL) * 0.94;
   function hold(v) {
     const k = clamp(v.k, least(), NEAREST), side = world().side * CELL / 2;
@@ -317,7 +327,7 @@
   }
   function toMe() {
     const me = here();
-    if (me) glide({ x: me.x, z: me.z, k: Math.max(view.k, 220 / CELL) });
+    if (me) glide({ x: me.x, z: me.z, k: Math.max(view.k, first()) });
   }
   const spotAt = (x, y) => ({ x: view.x + (x - width / 2) / view.k, z: view.z + (y - height / 2) / view.k });
   /** What a click there means: a spot, or from high up the zone. */
@@ -329,11 +339,14 @@
   }
 
   function paintWhole() {
-    const size = world().side * (touch ? 12 : 24);
-    whole ??= make("canvas");
-    whole.width = whole.height = size;
-    land(whole.getContext("2d"), { left: -world().side * HALF, top: -world().side * HALF, k: size / world().side / CELL, w: size, h: size });
-    wholeOf = edition;
+    const { side, half } = world(), g = (whole = make("canvas")).getContext("2d");
+    whole.width = whole.height = side;
+    for (let z = -half; z <= half; z++) for (let x = -half; x <= half; x++) {
+      const kind = kindAt(x, z);
+      if (!kind) continue;
+      g.fillStyle = factsOf(kind).colour;
+      g.fillRect(x + half, z + half, 1, 1);
+    }
   }
   function arrow(g, x, y, heading, size) {
     g.save();
@@ -360,11 +373,13 @@
     g.fillStyle = "#08121c";
     g.fillRect(0, 0, w, h);
     g.imageSmoothingQuality = "high";
-    if (cell < 40) {
-      if (!whole || wholeOf !== edition) paintWhole();
+    if (cell <= MELTED) {
+      if (!whole) paintWhole();
       const side = world().side * HALF;
+      g.imageSmoothingEnabled = false;
       g.drawImage(whole, px(-side), py(-side), side * 2 * k, side * 2 * k);
-    } else land(g, v);
+      g.imageSmoothingEnabled = true;
+    } else land(g, v, clamp((cell - MELTED) / (MELTS - MELTED), 0, 1));
     roads(g, v, r);
     if (cell >= NAMED) {
       const [x0, z0, x1, z1] = cellsIn(v), size = clamp(cell / 9, 12, 22) * r;
@@ -497,8 +512,7 @@
     root.hidden = true;
     cancelAnimationFrame(drawing);
     fingers.clear();
-    // Tens of megabytes that a phone can use better.
-    whole = null;
+    // Megabytes that a phone can use better.
     canvas.width = canvas.height = 1;
   }
   function show(on) {
@@ -508,10 +522,9 @@
     root.hidden = false;
     [chosen, under, drawn, aim] = [null, null, null, null];
     measure();
-    // The whole world the first time. Later as it was left, with you in it.
+    // With you in the middle, and later as near as it was left.
     const me = here();
-    if (!view || view.k <= least() * 1.05) put({ x: 0, z: 0, k: 0 });
-    else put({ x: me?.x ?? view.x, z: me?.z ?? view.z, k: view.k });
+    put({ x: me?.x ?? view?.x ?? 0, z: me?.z ?? view?.z ?? 0, k: view?.k ?? first() });
     root.focus({ preventScroll: true });
     drawing = requestAnimationFrame(tick);
   }
