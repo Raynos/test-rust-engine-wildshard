@@ -10,6 +10,7 @@
 
 pub mod crowd;
 pub mod hero;
+pub mod names;
 pub mod reports;
 pub mod rows;
 pub mod scheduler;

@@ -6,12 +6,15 @@ use format::solid::SLOT;
 use glam::{Quat, Vec3};
 use touch::mover::Pose;
 use touch::{
-    Ask, Body, Carries, Climbing, EYES, Hit, Loose, Mount, Near, On, OnWater, Pusher, Rider,
-    Riding, Stats, TALL, Touch, Tumble, Walker, Water, Winds, Wish,
+    ADRIFT, Ask, Body, Carries, Climbing, EYES, Hit, Lie, Loose, Mount, Near, On, OnWater, Pusher,
+    Rider, Riding, Stats, TALL, Told, Touch, Tumble, Walker, Water, Winds, Wish,
 };
 
 use crate::camera::WorldPos;
+use crate::crowd::Sight;
 use crate::layout::Place;
+use crate::others::Other;
+use crate::steeds::{Steed, ride_of};
 
 /// The flying camera is a ball this large, in metres.
 const BALL: Body = Body::ball(0.5);
@@ -67,8 +70,41 @@ fn ask_of(ticket: u32) -> Ask {
     }
 }
 
+/// Metres from which nobody sees a crate go, how long its shadow gets, and the part of its distance by which it may come
+/// into the picture until the next frame.
+const SEEN_TO: f32 = 250.0;
+const SHADOW: f32 = 4.0;
+const TURNS: f32 = 0.2;
+
 /// Metres from the end of the world at which the board stops.
 const SHY: f32 = 0.6;
+/// And what flies.
+const WIDE: f32 = 4.0;
+/// What flies finds its place in shapes that are here so far round whoever calls it.
+const ROOM: f32 = 12.0;
+
+/// The deck of one's own ship by number, for `On::number`, and those of others from the second on: with the last bits
+/// of `Other::id`. Those of zones are lower.
+pub const OWN_SHIP: u16 = u16::MAX;
+const IDS: u32 = 0x1fff;
+/// So near to a ship that they have left, in metres, its helm is theirs again. From further off it is called.
+const HELM: f32 = 6.0;
+/// Others' ships are solid this near.
+const NEAR_BY: f32 = 60.0;
+
+/// By which number everybody knows the ship of somebody.
+pub fn ship_of(id: u32) -> u16 {
+    net::ship_of(net::Id((id & IDS) as u16))
+}
+fn deck_of(ship: &Rider) -> Pose {
+    let ride = ride_of(ship.riding());
+    Steed::on(ship.mount()).map_or(Pose::NONE, |s| s.deck(ship.ground(), &ride))
+}
+
+/// Whether enough is here to say if a mount can come. What floats says it at once.
+fn has_round(touch: &Touch, near: &[Near], mount: &Mount, feet: Vec3) -> bool {
+    mount.flies.is_none() || touch.has(near, feet, Vec3::ZERO, Vec3::splat(ROOM))
+}
 
 /// How far one may ride from the middle of the zone: to its border on a side where there is no other.
 fn ends(touch: &Touch, near: &[Near]) -> [Vec3; 2] {
@@ -114,6 +150,8 @@ pub struct Feet {
     touch: Option<Box<Touch>>,
     /// The things that somebody pushes, once there are any.
     tumble: Option<Box<Tumble>>,
+    /// Metres a second along x and z that somebody means to go who has such a thing beside them.
+    pushes: Option<[f32; 2]>,
     /// The way that somebody on foot means to go, and the height of the water they are in or over.
     goes: Vec3,
     water: Option<f32>,
@@ -125,7 +163,11 @@ pub struct Feet {
     /// On the hoverboard or the horse, in place of the walker, as soon as `mount` says so and it has found its feet.
     rider: Option<Rider>,
     mount: Option<&'static Mount>,
-    /// What floats was called, and there is no water for it any more.
+    /// The ship that they have left. It comes to rest, and hovers there until they take its helm or call another.
+    ship: Option<Rider>,
+    /// The time last set.
+    clock: f64,
+    /// What was called finds no water or no room here any more.
     strands: bool,
     /// Zones round `cell`, whose middle all places count from.
     near: [Near; CELLS],
@@ -176,6 +218,7 @@ impl Feet {
             self.held += counts.held;
             self.rescued += counts.rescued;
         }
+        self.lose_ship();
         if way == Way::Noclip {
             return;
         }
@@ -195,14 +238,68 @@ impl Feet {
         self.strands &= on == self.mount;
         self.mount = on;
     }
-    /// Whether a mount can come here: what floats needs water near. `yaw` as in `walk`.
+    fn lose_ship(&mut self) {
+        self.ship = None;
+        if let Some(touch) = &mut self.touch {
+            touch.keep_ships(|n| n != OWN_SHIP);
+        }
+    }
+    /// The ship that they have left: what it is, its feet, how it goes, and metres a second.
+    pub fn left_ship(&self) -> Option<(&'static Mount, WorldPos, Riding, Vec3)> {
+        let s = self.ship.as_ref()?;
+        let at = WorldPos::new(self.cell?, s.ground());
+        Some((s.mount(), at, s.riding(), s.velocity()))
+    }
+    /// The deck of their own ship, with them or without, in metres of a cell.
+    pub fn own_deck(&self, cell: [i32; 2]) -> Option<Pose> {
+        let steers = |r: &&Rider| r.mount().flies.is_some();
+        let ship = (self.rider.as_ref().filter(steers)).or(self.ship.as_ref())?;
+        let pose = deck_of(ship);
+        let at = WorldPos::new(self.cell?, pose.pos);
+        let pos = at.from(WorldPos::new(cell, Vec3::ZERO));
+        Some(Pose { pos, ..pose })
+    }
+    /// Where the ships of others are in this frame: one stands on those, too.
+    pub fn put_ships(&mut self, others: &[Other]) {
+        let (Some(touch), Some(cell)) = (&mut self.touch, self.cell) else {
+            return;
+        };
+        let middle = WorldPos::new(cell, Vec3::ZERO);
+        let here = self.walker.map_or(Vec3::ZERO, |w| w.feet());
+        let ship = |o: &Other| {
+            let steed = o.steed.filter(|s| s.has_deck())?;
+            let at = o.at.from(middle);
+            let near = at.distance_squared(here) < NEAR_BY * NEAR_BY;
+            near.then_some((ship_of(o.id), steed.deck(at, &o.ride?)))
+        };
+        let has = |n: u16| others.iter().filter_map(ship).any(|s| s.0 == n);
+        touch.keep_ships(|n| n == OWN_SHIP || has(n));
+        for (number, pose) in others.iter().filter_map(ship) {
+            touch.put_ship(number, self.clock, pose);
+        }
+    }
+    /// They are near enough to the helm of the ship that they have left.
+    fn is_at_helm(&self, mount: &Mount) -> bool {
+        let near = |s: &Rider| {
+            let feet = self.walker.map(|w| w.feet());
+            s.mount() == mount && feet.is_some_and(|f| f.distance(s.feet()) < HELM)
+        };
+        self.ship.as_ref().is_some_and(near)
+    }
+    /// Whether a mount can come here: what floats needs water near, and what flies needs room. `yaw` as in `walk`.
     pub fn can_have(&self, mount: &'static Mount, yaw: f32) -> bool {
         let near = &self.near[..self.count];
-        mount.water != OnWater::Floats
-            || (self.walker.zip(self.touch.as_ref()))
-                .is_some_and(|(w, t)| Rider::afloat(mount, t, near, w.feet(), yaw).is_some())
+        !mount.needs_room()
+            || self.is_at_helm(mount)
+            || match (self.walker, &self.touch) {
+                (Some(w), Some(t)) if has_round(t, near, mount, w.feet()) => {
+                    Rider::called(mount, t, near, (w.feet(), w.velocity()), yaw).is_some()
+                }
+                // Nobody knows yet. In the air there mostly is room.
+                _ => mount.flies.is_some(),
+            }
     }
-    /// What was called needs water, and there is none near any more.
+    /// What was called can't come here any more.
     pub fn strands(&self) -> bool {
         self.strands
     }
@@ -246,6 +343,78 @@ impl Feet {
             self.tumble.get_or_insert_default();
         }
     }
+    /// Metres that crates and barrels are from home, all together.
+    pub fn pushed(&self) -> f32 {
+        self.touch.as_ref().map_or(0.0, |t| t.pushed())
+    }
+    pub fn pushes(&self) -> Option<[f32; 2]> {
+        self.pushes
+    }
+    /// Another server decides from now on: call it once, before the first `follow` with that one's yards. What it has
+    /// somewhere else stays where it is until nobody sees it go.
+    pub fn new_server(&mut self) {
+        if let Some(tumble) = &mut self.tumble {
+            tumble.new_server();
+        }
+    }
+    /// Puts all things where the server has them, but for what oneself pushes, and compares that. Call it before
+    /// `tumble`; `time` is the server's clock, `now` one's own, both in milliseconds. `None`: there is no server.
+    /// `saw`: from where the last picture was taken.
+    pub fn follow(
+        &mut self,
+        told: Option<(f64, &[net::Yard])>,
+        kind_at: &dyn Fn([i32; 2]) -> Option<u32>,
+        eyes: WorldPos,
+        now: f64,
+        dt: f32,
+        saw: Option<Sight>,
+    ) {
+        let (Some(tumble), Some(touch)) = (&mut self.tumble, &mut self.touch) else {
+            return;
+        };
+        let Some((time, yards)) = told else {
+            return tumble.alone();
+        };
+        let (near, own) = (&self.near[..self.count], self.cell.unwrap_or(eyes.cell));
+        let view = saw.map(|s| (s, s.cone()));
+        for (i, yard) in yards.iter().enumerate() {
+            let Some(cell) = yard.cell() else { continue };
+            let Some(zone) = kind_at(cell).filter(|z| touch.loose(*z).is_some()) else {
+                continue;
+            };
+            // All cells of a kind show the same, so the nearest counts, as at the server.
+            let far = |c| WorldPos::new(c, Vec3::ZERO).from(eyes).with_y(0.0).length();
+            let others = yards.iter().enumerate().filter(|o| o.0 != i);
+            let mut others = others.filter_map(|o| o.1.cell()).filter(|c| kind_at(*c) == Some(zone));
+            if others.any(|c| far(c) < far(cell)) {
+                continue;
+            }
+            let lies = |l: net::Lies| Lie {
+                on: l.on.map(u16::from),
+                at: l.at.into(),
+                turn: Quat::from_array(l.turn),
+            };
+            let told = yard.seen(time).map(|s| Told {
+                thing: s.number,
+                late: Some(lies(s.late)),
+                last: Some(lies(s.last)),
+                moves: s.moves,
+            });
+            let is_seen = |at: Vec3, radius: f32| {
+                view.is_some_and(|(sight, cone)| {
+                    let mut all = near.iter().filter(|n| n.zone == zone);
+                    all.any(|n| {
+                        let at = WorldPos::new(own, n.at + at).from(sight.eye);
+                        let far = at.length();
+                        // With its shadow, and as far as one may turn until the next picture.
+                        far < SEEN_TO && cone.sees(at, radius + SHADOW + far * TURNS)
+                    })
+                })
+            };
+            tumble.follow(touch, zone, told, yard.yours(), now, dt, &is_seen);
+        }
+    }
+
     /// Lets things tumble on for `dt` seconds, after everybody has moved. `eyes` is where the camera is. `show` gets
     /// each one that has moved: its kind of zone, its copies in that file, its place and its turn.
     pub fn tumble(&mut self, eyes: WorldPos, dt: f32, show: &mut Show) {
@@ -253,12 +422,23 @@ impl Feet {
             return;
         };
         let cell = self.cell.unwrap_or(eyes.cell);
+        self.pushes = None;
+        let on = |on: Option<On>| on.filter(|on| !on.is_ship()).map(|on| on.number() as u16);
         let who = match (&self.rider, &self.walker) {
-            (Some(r), _) => Pusher::of(r.feet(), r.velocity(), true),
-            (None, Some(w)) => Pusher::of(w.feet(), self.goes * WALKS, false),
+            (Some(r), _) => Pusher {
+                on: on(r.rides_on()),
+                ..Pusher::of(r.feet(), r.velocity(), true)
+            },
+            (None, Some(w)) => Pusher {
+                on: on(w.rides_on()),
+                ..Pusher::of(w.feet(), self.goes * WALKS, false)
+            },
             _ => Pusher::looks_on(eyes.from(WorldPos::new(cell, Vec3::ZERO))),
         };
-        tumble.step(touch, &self.near[..self.count], Some(who), self.water, dt);
+        tumble.step(touch, &self.near[..self.count], &[who], self.water, dt);
+        if who.force > 0.0 && tumble.counts()[0] > 0 {
+            self.pushes = Some([who.going.x, who.going.z]);
+        }
         for s in tumble.shown() {
             if let Some(l) = touch.loose(s.zone) {
                 show(s.zone, l.drawn(s.thing), s.at, s.turn);
@@ -293,7 +473,7 @@ impl Feet {
     }
     /// The world's time in this frame, by which movers go. Call it before moving.
     pub fn set_time(&mut self, seconds: f64) {
-        self.moved = [0.0; 2];
+        (self.moved, self.clock) = ([0.0; 2], seconds);
         if let Some(touch) = &mut self.touch {
             touch.set_time(seconds);
         }
@@ -308,6 +488,10 @@ impl Feet {
             Some(r) => r.rides_on(),
             None => self.walker.as_ref()?.rides_on(),
         }?;
+        if on.is_ship() {
+            let pose = self.touch.as_ref()?.ship(on.number() as u16)?;
+            return Some((on, WorldPos::new(self.cell?, Vec3::ZERO), pose));
+        }
         let (kind, middle) = on.zone();
         let pose = self.touch.as_ref()?.deck(kind, on.number())?;
         Some((on, WorldPos::new(self.cell?, middle), pose))
@@ -387,8 +571,11 @@ impl Feet {
             if let Some(w) = &mut self.walker {
                 w.shift(by);
             }
-            if let Some(r) = &mut self.rider {
+            for r in [&mut self.rider, &mut self.ship].into_iter().flatten() {
                 r.shift(by);
+            }
+            if let Some(touch) = &mut self.touch {
+                touch.shift_ships(by);
             }
         }
         self.cell = Some(at.cell);
@@ -585,7 +772,8 @@ impl Feet {
         water: Option<f32>,
         dt: f32,
     ) -> WorldPos {
-        let (Some(w), Some(touch)) = (&mut self.walker, &self.touch) else {
+        let takes_helm = self.mount.is_some_and(|m| self.is_at_helm(m));
+        let (Some(w), Some(touch)) = (&mut self.walker, &mut self.touch) else {
             return at;
         };
         (self.goes, self.water) = (wish.way, water);
@@ -593,22 +781,34 @@ impl Feet {
         // From one mount to another it gets off first.
         if let Some(r) = self.rider.filter(|r| self.mount != Some(r.mount())) {
             let counts = w.counts;
-            *w = if r.mount().water == OnWater::Floats {
-                Walker::new(r.off_board(touch, near), Vec3::ZERO).with_home(r.home())
+            let (eyes, velocity) = r.gets_off(touch, near);
+            let walker = Walker::new(eyes, velocity).with_home(r.home());
+            *w = if r.mount().needs_room() && r.mount().flies.is_none() {
+                walker
             } else {
-                let walker = Walker::new(r.eyes(), r.velocity());
-                walker.with_home(r.home()).with_ride(r.ride())
+                walker.with_ride(r.ride())
             };
             w.counts = counts;
             w.counts.held += r.counts.held;
             w.counts.rescued += r.counts.rescued;
             self.rider = None;
+            if r.mount().flies.is_some() {
+                self.ship = Some(r);
+                touch.put_ship(OWN_SHIP, self.clock - f64::from(dt), deck_of(&r));
+            }
         }
         let comes = self.mount.filter(|_| self.rider.is_none() && self.ready);
-        if let Some(mount) = comes.filter(|m| m.water == OnWater::Floats) {
-            let rider = Rider::afloat(mount, touch, near, w.feet(), yaw);
-            self.strands = rider.is_none();
-            self.rider = rider.map(|r| r.with_home(w.home()));
+        if comes.is_some() && takes_helm {
+            self.rider = self.ship.take().map(|s| s.with_home(w.home()));
+        } else if let Some(mount) = comes.filter(|m| m.needs_room()) {
+            // It waits for the shapes round it.
+            if has_round(touch, near, mount, w.feet()) {
+                let rider = Rider::called(mount, touch, near, (w.feet(), w.velocity()), yaw);
+                self.strands = rider.is_none();
+                self.rider = rider.map(|r| r.with_home(w.home()));
+                // There is only one of them.
+                self.ship = self.ship.filter(|_| self.strands);
+            }
         } else if let Some(mount) = comes {
             let mut feet = w.feet();
             if mount.has_body {
@@ -617,14 +817,28 @@ impl Feet {
                 let way = Vec3::Y * mount.hovers;
                 let hit = touch.sweep(near, &head, feet + Vec3::Y * (TALL - HEAD), way);
                 feet += way * hit.map_or(1.0, |h| (h.part - 0.05).max(0.0));
+                self.ship = None;
             }
             let rider = Rider::on(mount, feet, w.velocity(), yaw);
             self.rider = Some(rider.with_home(w.home()).with_ride(w.ride()));
         }
+        // What flies belongs to its zone, and goes to no other.
+        let end = Vec3::splat(GROUND_CELL * 0.5 - WIDE);
+        if let Some(s) = &mut self.ship {
+            s.go(touch, near, ADRIFT, None, dt);
+            s.keep_in(-end, end);
+            touch.put_ship(OWN_SHIP, self.clock, deck_of(s));
+        } else {
+            touch.keep_ships(|n| n != OWN_SHIP);
+        }
         let (eyes, holds) = if let Some(r) = &mut self.rider {
             let held = r.counts.held;
             r.go(touch, near, wish, water, dt);
-            let [low, high] = ends(touch, near);
+            let [low, high] = if r.mount().flies.is_some() {
+                [-end, end]
+            } else {
+                ends(touch, near)
+            };
             r.keep_in(low, high);
             self.moved = r.moved_by_it();
             (r.eyes(), r.counts.held > held)

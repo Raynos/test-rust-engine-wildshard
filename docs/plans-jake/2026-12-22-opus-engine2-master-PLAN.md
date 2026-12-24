@@ -817,6 +817,9 @@ Nothing is open. All settled on 2026-12-22:
 
 Newest first. Each line says what the plan said, what happened, and what replaced it.
 
+- **2026-12-24, release 37 online (01:31).** Ladders work up and down if you take them in the middle, Cratefall's course lift no longer loses you, and Mossgate's pond ends at its bank, and so does the lake in Cratefall. 415 MB for ten zones.
+  Not in it: private windows in Safari, a faster "Fly early". Known faults: Brasscap's Powder Hoist leaves you behind if you stand in its middle (as in 36); ladders are right only if taken in the middle: from an edge 8 of 10 in Cratefall and 10 of 12 in Brasscap have starts that stop 2 cm under the top, and two climbs on Nalati's crag stop 1 to 2.5 m up; Nalati's brook still stands over its slope and Mossgate's mill
+  wheel has water in the air (both cured in tonight's recook); after a very long fall one may hang in the air in parts of Driftwood and Sky Reach (F frees you); on Brasscap's trains the board slides off the tender, the flatcar and the coach.
 - **2026-12-24, release 38 is the people release.** One release: elk, flying ship, crates that move for everybody,
   others that look right from far away, 200 players under 1 ms, names over heads, waving, and 20 bots that walk
   the world. One server on this laptop. The box for each is in docs/DONE.md.

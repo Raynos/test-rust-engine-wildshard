@@ -9,7 +9,8 @@ is code, and the game reads no JSON.
 A mount is the same kind of file. Five bones without a skin say where its rider goes: `seat`, `stirrup left`,
 `stirrup right`, `rein left` and `rein right`. The player puts any hero there by the joints that all of them share,
 so a new mount needs nothing in the heroes' files, and the other way round. There are
-`packages/sdk/heroes/horse.ts`, `camel.ts` and `boar.ts`.
+`packages/sdk/heroes/horse.ts`, `camel.ts`, `boar.ts`, `elk.ts`, and the two that are steered from a deck, `boat.ts`
+and `ship.ts`.
 
 ## 1. Making one
 
@@ -66,6 +67,15 @@ level has small holes in it close up: use it only from 20 m.
 Levels of a kind stand in order, the finest first. The third and fourth are for a crowd. Rook is made of
 many parts and would fall apart with so few triangles, so there `packages/sdk/src/hero-far.ts` lays one
 closed skin round him, whose triangles have one colour each.
+
+Rook and the spirit were online before they had these two. Theirs stand behind everything else, so that
+no byte of their near body, clips or picture changed (`tidyBehind` in `packages/sdk/src/hero-kit.ts`). A
+page takes 64 paints and Rook had 56, so his far steps use those too and bring only eight of their own. The
+engine says it in the console if somebody in a crowd has fewer than four levels.
+
+A boat has masts and sails, and thinning takes those first. So the fourth level of the boat and of the
+flying ship is built by hand from a few flat faces (`packages/sdk/src/hero-plain.ts`): the recipe says
+where they are, and each takes its colour and its bones from the near body.
 
 `crates/hero` plays it: `Hero::read(file)`, then for each body a `Player`, which is told each
 frame how fast it goes and whether it stands (`go`), and gives a matrix for each bone

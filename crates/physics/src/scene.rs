@@ -44,11 +44,14 @@ impl Scene {
             self.prepare_moving(here, near);
         }
     }
-    fn prepare_still(&mut self, pool: &Pages, near: &[Near], from: Vec3, wide: Vec3) {
-        if self.revision == pool.changes()
+    /// All that stands still in a box is here already.
+    fn has(&self, pool: &Pages, near: &[Near], from: Vec3, wide: Vec3) -> bool {
+        self.revision == pool.changes()
             && self.near == near
             && ((from - self.origin).abs() + wide).cmple(self.wide).all()
-        {
+    }
+    fn prepare_still(&mut self, pool: &Pages, near: &[Near], from: Vec3, wide: Vec3) {
+        if self.has(pool, near, from, wide) {
             return;
         }
         for i in 0..self.count + self.moving {
@@ -135,18 +138,90 @@ fn hides(co: &Collider, sees: Sees) -> bool {
     sees == Sees::Still && moves || sees == Sees::Movers && !moves
 }
 
-fn front(co: &Collider, p: Vector, sees: Sees) -> bool {
+/// The half line of a body that lies, or 0.
+fn lying(body: &Body) -> Vec3 {
+    if body.half.y == 0.0 {
+        body.half
+    } else {
+        Vec3::ZERO
+    }
+}
+
+/// Whether a triangle counts for a body with its middle at `p`. One that lies is stopped from both sides.
+fn front(co: &Collider, p: Vector, lies: Vec3, sees: Sees) -> bool {
     if hides(co, sees) {
         return false;
     }
-    if co.user_data & 256 != 0 {
+    if co.user_data & 256 != 0 || lies != Vec3::ZERO {
         return true;
     }
     let tri = co.shape().as_triangle().unwrap();
     tri.scaled_normal().dot(p - tri.a) >= 0.
 }
 
+/// How deep a body that lies is in a triangle, below 0, and the way out. Its middle is at 0 and its line goes to
+/// `half` and back from there. It comes out where its middle is, on either side: land has no underside of its own, and
+/// a sail from below would stand out of the grass.
+fn lies_in([a, b, c]: [Vec3; 3], half: Vec3, radius: f32) -> Option<(f32, Vec3)> {
+    let normal = (b - a).cross(c - a).normalize();
+    let normal = if normal.dot(a) > 0.0 { -normal } else { normal };
+    let ends = [half, -half];
+    let [s, t] = ends.map(|p| normal.dot(p - a));
+    if s.min(t) > radius {
+        return None;
+    }
+    let edges = [(a, b), (b, c), (c, a)];
+    let holds = |p: Vec3| {
+        let side = |(a, b): (Vec3, Vec3)| (b - a).cross(p - a).dot(normal);
+        let sides = edges.map(side);
+        sides.iter().all(|s| *s >= 0.0) || sides.iter().all(|s| *s <= 0.0)
+    };
+    if s * t < 0.0 && holds(half * ((s + t) / (t - s))) {
+        // It goes through: all of it has to come out.
+        return Some((s.min(t) - radius, normal));
+    }
+    // From the triangle to the line, where they are nearest.
+    let mut near = Vec3::splat(f32::MAX);
+    let mut take = |by: Vec3| {
+        if by.length_squared() < near.length_squared() {
+            near = by;
+        }
+    };
+    for (end, high) in ends.into_iter().zip([s, t]) {
+        if holds(end - normal * high) {
+            take(normal * high);
+        }
+    }
+    for (from, to) in edges {
+        take(between([-half, half], [from, to]));
+    }
+    let far = near.length();
+    if far >= radius {
+        return None;
+    }
+    let way = if far > 1e-5 { near / far } else { normal };
+    Some((far - radius, way))
+}
+
+/// The shortest way from the second line to the first.
+fn between([p, p1]: [Vec3; 2], [q, q1]: [Vec3; 2]) -> Vec3 {
+    let (d, e, r) = (p1 - p, q1 - q, p - q);
+    let (dd, ee) = (d.length_squared().max(1e-12), e.length_squared().max(1e-12));
+    let (de, dr, er) = (d.dot(e), d.dot(r), e.dot(r));
+    let flat = dd * ee - de * de;
+    let s = if flat > 1e-9 * dd * ee {
+        ((de * er - dr * ee) / flat).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    let t = ((de * s + er) / ee).clamp(0.0, 1.0);
+    let s = ((de * t - dr) / dd).clamp(0.0, 1.0);
+    r + d * s - e * t
+}
+
 pub(crate) const SKIN: f32 = 0.002;
+/// See `gather`.
+const MORE: f32 = 1.2;
 impl Touch {
     pub fn out_of(&self, near: &[Near], body: &Body, at: Vec3) -> Vec3 {
         self.here().out_of(near, body, at)
@@ -167,7 +242,7 @@ impl Touch {
 }
 
 impl Here<'_> {
-    fn slide_by(
+    pub(crate) fn slide_by(
         self,
         near: &[Near],
         body: &Body,
@@ -230,7 +305,8 @@ impl Here<'_> {
         scene.prepare(self, near, from, wide);
         let p = v(from - scene.origin);
         let mut queries = scene.queries();
-        let keep = |_: ColliderHandle, c: &Collider| front(c, p, self.sees);
+        let lies = lying(body);
+        let keep = |_: ColliderHandle, c: &Collider| front(c, p, lies, self.sees);
         queries.filter = QueryFilter::default().predicate(&keep);
         // Ground and surface kind are sampled by the walker below. If
         // Parry sees a clear path, KCC would only repeat that cast and
@@ -269,6 +345,14 @@ impl Here<'_> {
         Moved { to, touched }
     }
 
+    /// Holds all that is solid in a box ready, and some metres more: for who asks about many bodies in it.
+    pub(crate) fn gather(self, near: &[Near], at: Vec3, wide: Vec3) {
+        let mut scene = self.scene.borrow_mut();
+        if !scene.has(self.pages, near, at, wide) {
+            scene.prepare(self, near, at, wide + Vec3::splat(MORE));
+        }
+    }
+
     pub(crate) fn out_of(self, near: &[Near], body: &Body, at: Vec3) -> Vec3 {
         let mut out = Vec3::ZERO;
         for _ in 0..8 {
@@ -295,11 +379,22 @@ impl Here<'_> {
         let pose = Pose::from_translation(v(at - scene.origin));
         let mut deepest = 0.;
         let mut correction = Vec3::ZERO;
+        let lies = lying(body);
         for (_, co) in scene
             .queries()
             .intersect_aabb_conservative(shape.compute_aabb(&pose))
         {
             let t = co.shape().as_triangle().unwrap();
+            if lies != Vec3::ZERO {
+                let corners = [t.a, t.b, t.c].map(|p| g(p - pose.translation));
+                if !hides(co, self.sees)
+                    && let Some((dist, way)) = lies_in(corners, lies, body.radius)
+                    && dist < deepest
+                {
+                    (deepest, correction) = (dist, way * (SKIN - dist));
+                }
+                continue;
+            }
             let normal = t.normal().unwrap();
             let rel = pose.translation - t.a;
             let side = normal.dot(rel);
@@ -333,7 +428,7 @@ impl Here<'_> {
         let scene = self.scene.borrow();
         let p = v(at - scene.origin);
         let mut queries = scene.queries();
-        let keep = |_: ColliderHandle, c: &Collider| front(c, p, self.sees);
+        let keep = |_: ColliderHandle, c: &Collider| front(c, p, Vec3::ZERO, self.sees);
         queries.filter = QueryFilter::default().predicate(&keep);
         let (handle, h) = queries.cast_shape(
             &Pose::from_translation(p),
@@ -361,7 +456,7 @@ impl Here<'_> {
         let scene = self.scene.borrow();
         let mut queries = scene.queries();
         let p = v(seen - scene.origin);
-        let keep = |_: ColliderHandle, c: &Collider| front(c, p, self.sees);
+        let keep = |_: ColliderHandle, c: &Collider| front(c, p, Vec3::ZERO, self.sees);
         queries.filter = QueryFilter::default().predicate(&keep);
         let hit = queries.cast_shape(
             &Pose::from_translation(v(at - scene.origin)),
@@ -397,5 +492,57 @@ impl Here<'_> {
             }
         }
         face
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const HALF: Vec3 = Vec3::new(2.0, 0.0, 0.0);
+    fn at(x: f32) -> [Vec3; 3] {
+        // A wall across the line, solid from +x.
+        [
+            Vec3::new(x, -5.0, 5.0),
+            Vec3::new(x, -5.0, -5.0),
+            Vec3::new(x, 5.0, 0.0),
+        ]
+    }
+
+    #[test]
+    fn a_tip_in_a_wall_is_as_deep_as_it_is() {
+        for (wall, deep) in [
+            (-2.4, 0.1),
+            (-2.0, 0.5),
+            (-1.0, 1.5),
+            (0.5, 3.0),
+            (1.9, 4.4),
+        ] {
+            let (d, way) = lies_in(at(wall), HALF, 0.5).expect("in it");
+            // It comes out to the side where its middle is.
+            let (deep, to) = if wall < 0.0 {
+                (deep, Vec3::X)
+            } else {
+                (5.0 - deep, -Vec3::X)
+            };
+            assert!(
+                (d + deep).abs() < 1e-4 && way.distance(to) < 1e-4,
+                "{wall}: {d} {way}"
+            );
+        }
+        assert_eq!(lies_in(at(-2.6), HALF, 0.5), None);
+        assert_eq!(lies_in(at(2.6), HALF, 0.5), None);
+    }
+
+    #[test]
+    fn beside_an_edge_the_way_out_is_away_from_it() {
+        // The line goes by 0.3 m over the top corner.
+        let tri = at(0.0).map(|p| p - Vec3::Y * 5.3);
+        let (d, way) = lies_in(tri, HALF, 0.5).expect("near it");
+        assert!(
+            (d + 0.2).abs() < 1e-4 && way.distance(Vec3::Y) < 1e-4,
+            "{d} {way}"
+        );
+        assert_eq!(lies_in(tri.map(|p| p - Vec3::Y * 0.3), HALF, 0.5), None);
     }
 }

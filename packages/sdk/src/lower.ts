@@ -24,7 +24,7 @@ const PLAIN: Need = { flat: false, back: false, mirror: false, uv: null, extra: 
 
 /** Where the walk is: matrices are relative to `mover`, or to the zone when that is -1. */
 interface Place { path: string; matrix: Matrix4; space: number; mover: number; kind: Kind; far: Far | undefined; leaving: Leaving | undefined; shade: boolean; takes: boolean; solid: Marks['solid']; hidden: boolean }
-interface GroupOfCopies { mesh: number; material: number; space: number; mover: number; kind: Kind; far: Far | undefined; leaving: Leaving | undefined; shade: boolean; surface: string | null; xf: number[]; tint: number[] | null }
+interface GroupOfCopies { mesh: number; material: number; space: number; mover: number; kind: Kind; far: Far | undefined; leaving: Leaving | undefined; shade: boolean; surface: string | null; always: boolean; xf: number[]; tint: number[] | null }
 interface Bounds { min: Vector3; max: Vector3 }
 
 export interface Lowering { pack: Pack; data: PackData; notes: string[]; /** What goes into `name.winds`, if anything does. */ winds?: string; /** Into `name.water`. */ water?: string; /** And into `name.loose`. */ loose?: string }
@@ -105,7 +105,7 @@ export function lower(identity: ZoneIdentity, zone: Zone, source: string, rough 
       for (const swap of zone.swaps) { const next = swap(material, object); if (next === null) { material = null; break; } if (next) material = next; }
       if (!material) continue;
       if (!material.visible) { hidden++; continue; }
-      const row = table.add(material, who, place.takes), surface = place.solid?.shape === 'mesh' ? place.solid.surface : null;
+      const row = table.add(material, who, place.takes), surface = place.solid?.shape === 'mesh' ? place.solid.surface : null, always = surface !== null && place.solid!.always;
       const tinted = tintOf || copies?.instanceColor || row.opacity !== 1;
       const own = place.leaving?.from ? ownMiddle(geometry) : null;
       if (own && /\.origin\b/.test((material as Partial<SurfaceMaterial>).shader?.module.wgsl ?? '')) throw new ZoneError(who, `it is given an origin of its own, but its material '${material.name}' reads the origin`, "leave out from: 'own middle'");
@@ -121,9 +121,9 @@ export function lower(identity: ZoneIdentity, zone: Zone, source: string, rough 
         const mesh = meshFor(own?.geometry ?? geometry, { ...row.need, mirror: size < 0, group: number }, who);
         if (mesh < 0) { notes.push(`${who} has no triangles`); break; }
         if (place.leaving && (place.mover >= 0 || place.kind === 'plant')) throw new ZoneError(who, `it is a ${place.mover >= 0 ? 'mover' : 'plant'} and is told where to leave`, "use far(object, 'none') without a distance");
-        const key = [mesh, row.index, place.space, place.mover, place.kind, place.far, place.leaving?.gone, place.leaving?.thin, place.leaving?.indoors, place.leaving?.shares, place.shade, surface, Boolean(tinted)].join();
+        const key = [mesh, row.index, place.space, place.mover, place.kind, place.far, place.leaving?.gone, place.leaving?.thin, place.leaving?.indoors, place.leaving?.shares, place.shade, surface, always, Boolean(tinted)].join();
         let group = groups.get(key);
-        if (!group) groups.set(key, group = { mesh, material: row.index, space: place.space, mover: place.mover, kind: place.kind, far: place.far, leaving: place.leaving, shade: place.shade, surface, xf: [], tint: tinted ? [] : null });
+        if (!group) groups.set(key, group = { mesh, material: row.index, space: place.space, mover: place.mover, kind: place.kind, far: place.far, leaving: place.leaving, shade: place.shade, surface, always, xf: [], tint: tinted ? [] : null });
         const e = matrix.elements;
         group.xf.push(e[0], e[4], e[8], e[12], e[1], e[5], e[9], e[13], e[2], e[6], e[10], e[14]);
         if (group.tint) {
@@ -143,7 +143,7 @@ export function lower(identity: ZoneIdentity, zone: Zone, source: string, rough 
     for (let i = 0; i < raw.pos.length; i += 3) p.fromArray(raw.pos, i).applyMatrix4(matrix).toArray(raw.pos, i);
     if (size < 0) for (let t = 0; t < raw.idx.length; t += 3) { const b = raw.idx[t + 1]; raw.idx[t + 1] = raw.idx[t + 2]; raw.idx[t + 2] = b; }
     const mesh = addRaw({ pos: raw.pos, idx: raw.idx, nrm: new Float32Array(0), extra: [] }, `${who} (solid)`);
-    colliders.push({ mesh, ...(place.mover >= 0 ? { mover: place.mover } : {}), surface: place.solid!.surface });
+    colliders.push({ mesh, ...(place.mover >= 0 ? { mover: place.mover } : {}), surface: place.solid!.surface, ...(place.solid!.always ? { always: true as const } : {}) });
   };
 
   // ---- the walk ----
@@ -224,7 +224,7 @@ export function lower(identity: ZoneIdentity, zone: Zone, source: string, rough 
 
   // ---- copies and solids ----
   const instances = [...groups.values()].map((g, i) => {
-    if (g.surface !== null) colliders.push({ mesh: g.mesh, instances: i, surface: g.surface });
+    if (g.surface !== null) colliders.push({ mesh: g.mesh, instances: i, surface: g.surface, ...(g.always ? { always: true as const } : {}) });
     return {
       mesh: g.mesh, material: g.material, space: g.space, xf: data.add(Float32Array.from(g.xf), 12), ...(g.tint ? { tint: data.add(Float32Array.from(g.tint), 4) } : {}),
       kind: g.kind, ...(g.far ? { far: g.far } : {}), ...(g.leaving?.gone !== undefined ? { gone: g.leaving.gone, ...(g.leaving.thin !== undefined ? { thin: g.leaving.thin } : {}) } : {}), ...(g.shade ? {} : { shade: false as const }), ...(g.mover >= 0 ? { mover: g.mover } : {}),

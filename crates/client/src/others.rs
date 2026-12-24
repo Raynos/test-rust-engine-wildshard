@@ -2,7 +2,7 @@
 
 use glam::Vec3;
 use hero::Ride;
-use net::Stance;
+use net::{Name, Stance};
 
 use crate::camera::WorldPos;
 use crate::params::Choice;
@@ -30,10 +30,16 @@ pub struct Other {
     pub on_ground: bool,
     /// What the body does, as far as that isn't in the rest. How steeply a diver lies follows from `velocity`.
     pub stance: Stance,
+    /// Seconds since they began to wave, while they do.
+    pub waves: Option<f32>,
+    /// What is over their head.
+    pub name: Option<Name>,
     /// Whom they sit on. Then `ride` tells how that goes, and there is no board.
     pub steed: Option<&'static Steed>,
     /// On a board, or on `steed`. `face` may be straight up everywhere.
     pub ride: Option<Ride>,
+    /// Nobody is there but `steed`: a ship that somebody has left.
+    pub empty: bool,
     /// How much of them is there, 0 to 1: they fade when they come, when they go, and to be somewhere else at once.
     pub shows: f32,
 }

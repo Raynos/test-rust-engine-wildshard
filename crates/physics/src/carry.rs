@@ -5,6 +5,7 @@
 //! each step, and walks, jumps and turns on it as on the ground. The world's own shapes always win: a mover pushes
 //! nobody through them, and goes through whoever it squeezes.
 
+use crate::aboard::meets;
 use crate::body::{Body, Hit};
 use crate::mover::{Pose, pose};
 use crate::pool::{Here, Near, Pages, Sees, Touch};
@@ -64,6 +65,8 @@ impl On {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Moves {
     pub seconds: f64,
+    /// Which places of the ships that people steer: see `Ships::version`. 0: they don't matter here.
+    pub ships: u32,
 }
 
 /// One that moves, with its shape, which counts from the mover's own middle.
@@ -285,17 +288,47 @@ impl Pages {
     }
     /// The clock that movers go by, as in the picture. Say it before each `go`: it is the time at that one's end.
     pub fn set_time(&mut self, seconds: f64) {
-        self.moves = Some(Moves { seconds });
+        self.moves = Some(Moves { seconds, ships: 0 });
+        self.travel();
     }
 
     /// Where one of a zone is at the time last set, by its `On::number`, in the zone's own metres.
     pub fn deck(&self, zone: u32, number: usize) -> Option<Pose> {
-        let c = self.carries(zone)?.all.get(number)?;
-        Some(c.pose(self.moves?.seconds))
+        self.deck_then(zone, number as u16, self.moves?.seconds)
+    }
+    pub(crate) fn deck_then(&self, zone: u32, number: u16, seconds: f64) -> Option<Pose> {
+        Some(self.carries(zone)?.all.get(number as usize)?.pose(seconds))
+    }
+    /// The time last set.
+    pub(crate) fn time(&self) -> Option<f64> {
+        self.moves.map(|m| m.seconds)
+    }
+    /// How many a zone has, the box round one of them, and its triangles, both in its own metres.
+    pub(crate) fn decks(&self, zone: u32) -> usize {
+        self.carries(zone).map_or(0, |c| c.all.len())
+    }
+    pub(crate) fn deck_box(&self, zone: u32, number: u16) -> Option<[Vec3; 2]> {
+        let c = self.carries(zone)?.all.get(number as usize)?;
+        Some([c.min, c.max])
+    }
+    pub(crate) fn deck_shape(&self, zone: u32, number: u16) -> &[Tri] {
+        let c = self.carries(zone).and_then(|c| c.all.get(number as usize));
+        c.map_or(&[], |c| &c.tris)
     }
 
     fn carrier(&self, on: On) -> Option<&Carrier> {
         self.carries(on.zone)?.all.get(on.number())
+    }
+    /// Where one is at a time, counted as `Near::at`, and the box round its shape.
+    fn place(&self, on: On, seconds: f64) -> Option<(Pose, [Vec3; 2])> {
+        if on.is_ship() {
+            let pose = self.ships.pose(on.index, seconds)?;
+            return Some((pose, [self.ships.min, self.ships.max]));
+        }
+        let c = self.carrier(on)?;
+        let p = c.pose(seconds);
+        let pos = p.pos + on.at;
+        Some((Pose { pos, ..p }, [c.min, c.max]))
     }
 
     /// Each one that may be within `wide` of a line.
@@ -336,26 +369,20 @@ impl Pages {
     ) {
         self.awake(near, line, &mut |on, c| {
             let p = c.pose(moves.seconds);
-            let (back, at) = (p.turn.inverse(), p.pos + on.at);
-            // A box round the line's width, in the mover's own metres.
-            let turned = glam::Mat3::from_quat(back);
-            let wide = turned.x_axis.abs() * line.wide.x
-                + turned.y_axis.abs() * line.wide.y
-                + turned.z_axis.abs() * line.wide.z;
-            let own = Line {
-                from: back * (line.from - at),
-                way: back * line.way,
-                wide,
-            };
-            if !own.meets(c.min, c.max, 1.0) {
-                return;
-            }
-            for ((t, both, kind), b) in c.tris.iter().zip(&c.boxes) {
-                if own.meets(b[0], b[1], 1.0) {
-                    f(on, (t.map(|q| p.turn * q + at), *both, *kind));
-                }
-            }
+            let (shape, round) = ((&c.tris[..], &c.boxes[..]), [c.min, c.max]);
+            meets(shape, round, (p.turn, p.pos + on.at), line, &mut |t| {
+                f(on, t)
+            });
         });
+        self.on_decks(moves.seconds, near, line, f);
+        if moves.ships == 0 {
+            return;
+        }
+        let all = &self.ships;
+        for (on, p) in all.each(moves.seconds) {
+            let (shape, round) = ((&all.tris[..], &all.boxes[..]), [all.min, all.max]);
+            meets(shape, round, (p.turn, p.pos), line, &mut |t| f(on, t));
+        }
     }
 }
 
@@ -374,6 +401,11 @@ impl Here<'_> {
             ..self
         }
     }
+    /// Without the ships that people steer: those go through each other.
+    pub fn without_ships(self) -> Self {
+        let moves = self.moves.map(|m| Moves { ships: 0, ..m });
+        Self { moves, ..self }
+    }
     pub fn movers(self) -> Self {
         Self {
             sees: Sees::Movers,
@@ -385,6 +417,7 @@ impl Here<'_> {
     pub fn at_rest(self, rest: f32) -> Self {
         let moves = self.moves.map(|m| Moves {
             seconds: m.seconds + (STEP - rest) as f64,
+            ..m
         });
         Self { moves, ..self }
     }
@@ -414,8 +447,9 @@ impl Here<'_> {
             way: Vec3::ZERO,
             wide: Vec3::splat(3.0),
         };
-        if self.moves.is_some() {
+        if let Some(moves) = self.moves {
             self.pages.awake(near, &line, &mut |_, _| has = true);
+            has |= moves.ships != 0 && self.pages.ships.is_near(at);
         }
         has
     }
@@ -429,6 +463,8 @@ pub(crate) struct Carried {
     pub under: Option<On>,
     /// The carrier's time when the body was last put in its place on it.
     seconds: f64,
+    /// Where the carrier was then. What a ship's place at that time is changes when more is known of it.
+    place: Option<Pose>,
     /// Metres a second of the carrier at that place.
     speed: Vec3,
     /// The height at which it last stood on it, in the carrier's own metres, and seconds in the air since.
@@ -486,7 +522,12 @@ impl Carried {
     /// Counts its places from another point, `by` away from the old one.
     pub fn shift(&mut self, by: Vec3) {
         for on in [&mut self.on, &mut self.under].into_iter().flatten() {
-            on.at -= by;
+            if !on.is_ship() {
+                on.at -= by;
+            }
+        }
+        if let Some(p) = &mut self.place {
+            p.pos -= by;
         }
     }
 
@@ -500,17 +541,12 @@ impl Carried {
     }
 
     fn by(&self, touch: Here, near: &[Near], on: On, from: f64, to: f64) -> Option<By> {
-        near.iter()
-            .find(|n| n.zone == on.zone && n.at.distance_squared(on.at) < 1.0)?;
-        let c = touch.pages.carrier(on)?;
-        let at = |s: f64| {
-            let p = c.pose(s);
-            Pose {
-                pos: p.pos + on.at,
-                ..p
-            }
-        };
-        Some(By(at(from), at(to)))
+        let is_there = |n: &Near| n.zone == on.zone && n.at.distance_squared(on.at) < 1.0;
+        if !on.is_ship() && !near.iter().any(is_there) {
+            return None;
+        }
+        let at = |s: f64| Some(touch.pages.place(on, s)?.0);
+        Some(By(at(from)?, at(to)?))
     }
 
     /// Nothing carries it any more, and it keeps nothing of that speed.
@@ -543,6 +579,10 @@ impl Carried {
             let passed = (now - was) as f32;
             let long = passed.abs();
             let found = self.by(touch, near, on, was, now);
+            let found = match (found, self.place) {
+                (Some(By(_, is)), Some(p)) if on.is_ship() => Some(By(p, is)),
+                _ => found,
+            };
             let goes = found.map(|b| b.of(*feet) - *feet);
             match (found, goes) {
                 (Some(b), Some(way)) if way.length() < FASTEST * long + 0.5 => {
@@ -565,6 +605,7 @@ impl Carried {
                         *feet += gives_way(touch, near, body, *feet + middle, up, on) * long;
                     }
                     by = Some(b);
+                    self.place = Some(b.1);
                 }
                 // It has jumped back to the beginning of its way, or its zone is gone.
                 _ => (self.on, self.speed) = (None, Vec3::ZERO),
@@ -609,9 +650,8 @@ impl Carried {
         velocity: &mut Vec3,
     ) {
         let own = |on: On| {
-            let c = touch.pages.carrier(on)?;
-            let p = c.pose(self.seconds);
-            Some((p.turn.inverse() * (feet - on.at - p.pos), c.min, c.max))
+            let (p, [min, max]) = touch.pages.place(on, self.seconds)?;
+            Some((p.turn.inverse() * (feet - p.pos), min, max))
         };
         if stands {
             let under = self.under.filter(|_| touch.moves.is_some());
@@ -630,6 +670,7 @@ impl Carried {
                         Vec3::ZERO
                     };
                     *velocity -= self.speed.with_y(0.0);
+                    self.place = Some(b.1);
                 }
                 self.on = under;
             }

@@ -60,6 +60,8 @@ const ASTRAY: f32 = 4.0;
 /// Metres a second at which somebody comes down after a fall of 20 m. The best jump to lower ground stays under that,
 /// and so does whoever glides or is put down by the wind.
 const FALLS: f32 = 30.0;
+/// What a stream doesn't let in goes out of it so fast, in metres a second.
+const LEAVES: f32 = 2.0;
 
 #[derive(Clone, Debug, PartialEq)]
 struct Stream {
@@ -337,6 +339,35 @@ impl Air {
             by.x <= half && by.z <= half
         })?;
         Some((self.of(near.zone)?, at - near.at))
+    }
+    /// The way that is left of `goes` for a body that no stream lets in: along it, and out of it if it is in one.
+    pub fn bars(&self, near: &[Near], body: &Body, at: Vec3, goes: Vec3) -> Vec3 {
+        let points = [Vec3::ZERO, body.half, -body.half].map(|by| at + by);
+        points.into_iter().fold(goes, |goes, at| {
+            let Some((winds, at)) = self.under(near, at) else {
+                return goes;
+            };
+            winds.streams.iter().fold(goes, |goes, s| {
+                let wide = s.radius + body.radius;
+                let more = Vec3::splat((wide - s.radius * REACHES).max(0.0));
+                if at.cmplt(s.min - more).any() || at.cmpgt(s.max + more).any() {
+                    return goes;
+                }
+                let by = |p: &[Vec3]| {
+                    let long = p[1] - p[0];
+                    let t = ((at - p[0]).dot(long) / long.length_squared()).clamp(0.0, 1.0);
+                    at - (p[0] + long * t)
+                };
+                let nearest = s.line.windows(2).map(by);
+                let nearest = nearest.min_by(|a, b| a.length_squared().total_cmp(&b.length_squared()));
+                let Some(by) = nearest.filter(|b| b.length() < wide) else {
+                    return goes;
+                };
+                let out = by.try_normalize().unwrap_or(Vec3::Y);
+                let least = (wide - by.length()).min(LEAVES * STEP);
+                goes + out * (least - goes.dot(out)).max(0.0)
+            })
+        })
     }
     /// Whether nobody gets away from the ground there.
     pub fn is_lost(&self, near: &[Near], at: Vec3) -> bool {

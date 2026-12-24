@@ -50,15 +50,21 @@ The slowest corner is the place (34,35) on the grid, next to Pine Hollow.
 ## On foot
 
 - [ ] **All 28 ladders, up and down,** on and off at both ends, for the spirit
-      and every hero. Proof: one table from the cloud test, no gap in it.
-- [ ] **Two lifts keep you:** Cratefall's course lift while you walk or run on
-      it, and Brasscap's Powder Hoist on the board. Proof: ten rounds each in
-      the real zones, and no head in a beam.
+      and every hero. Proof: one table from the cloud test, no gap in it: each
+      taken at its left edge, right edge and middle, standing and running, and
+      a film from the page. Since release 37 all but one work from the middle.
+      From an edge many stop just under the top.
+- [ ] **Lifts keep you,** wherever you stand on them. Proof: ten rounds each in
+      the real zones from places all over the deck, its edges too: standing,
+      walking, running, on the board and jumping on late; no head in a beam;
+      and a film from the page. Cratefall's course lift is right in release 37.
+      Brasscap's Powder Hoist leaves behind whoever stands in its middle.
 - [ ] **Nobody gets stuck.** Proof: 600 random walks in each zone end free, and
       no open passage is closed.
 - [ ] **The pond in Mossgate** ends at its bank. Proof: no water over open
-      ground in any zone, and pictures from below. Cratefall's lake has a strip
-      over the meadow by the race track.
+      ground in any zone, and pictures from below. Mossgate's pond and
+      Cratefall's lake are right in release 37. Nalati's brook and Mossgate's
+      mill wheel come with the next files.
 
 ## Rides
 

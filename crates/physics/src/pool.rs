@@ -1,5 +1,6 @@
 //! The pages round the camera, in slots of a fixed size, and what a body meets in them.
 
+use crate::aboard::Ships;
 use crate::carry::{Carries, Moves};
 use crate::ray;
 use crate::scene::Scene;
@@ -182,6 +183,7 @@ pub struct Pages {
     pub(crate) things: Things,
     pub(crate) waters: Waters,
     pub(crate) carries: Vec<(u32, Carries)>,
+    pub(crate) ships: Ships,
     pub(crate) moves: Option<Moves>,
 }
 
@@ -250,12 +252,17 @@ impl Pages {
             things: Things::default(),
             waters: Waters::default(),
             carries: Vec::new(),
+            ships: Ships::default(),
             moves: None,
         }
     }
 
     pub(crate) fn with<'a>(&'a self, scene: &'a RefCell<Scene>) -> Here<'a> {
-        let moves = self.moves.filter(|_| !self.carries.is_empty());
+        let any = !self.carries.is_empty() || !self.ships.is_empty();
+        let moves = self.moves.filter(|_| any).map(|m| Moves {
+            ships: self.ships.version,
+            ..m
+        });
         Here {
             pages: self,
             scene,

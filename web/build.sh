@@ -43,4 +43,5 @@ cp web/menu/*.webp "$dist/menu/"
 commit=${COMMIT:-$(git rev-parse --short HEAD 2>/dev/null || echo unknown)} changed=
 [ -n "${COMMIT:-}" ] || git diff --quiet HEAD -- crates Cargo.toml Cargo.lock 2>/dev/null || changed=+
 sed "s/@build@/$commit, $(date '+%Y-%m-%d %H:%M')/; s/@engine@/$commit$changed/" web/index.html > "$dist/index.html"
+[ -z "${PEOPLE_SERVER:-}" ] || echo "This page connects everybody who opens it to $PEOPLE_SERVER"
 echo "$dist/client_bg.wasm is $(($(wc -c < "$dist/client_bg.wasm") / 1024)) KB"

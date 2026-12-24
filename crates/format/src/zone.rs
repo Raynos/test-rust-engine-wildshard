@@ -713,6 +713,10 @@ impl<'a> ZoneFile<'a> {
         let bytes: &[u8] = self.bundle()?.get(tag::SOLI)?;
         if bytes.is_empty() { Ok(None) } else { Solid::trusted(bytes).map(Some) }
     }
+    /// Those tables as they are, for whoever keeps them.
+    pub fn solid_bytes(&self) -> Result<&[u8]> {
+        self.bundle()?.get(tag::SOLI)
+    }
     pub fn models(&self) -> Result<&[Model]> {
         self.bundle()?.get(tag::MODL)
     }

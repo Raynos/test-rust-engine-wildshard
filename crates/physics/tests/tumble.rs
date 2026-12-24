@@ -44,7 +44,7 @@ impl Place {
         for _ in 0..(secs / DT).round() as u32 {
             self.who.go(&self.touch, &HERE, Wish { way, ..Default::default() }, DT);
             let who = Pusher::new(self.who.feet(), way * 4.0, &Body::capsule(0.3, TALL));
-            self.tumble.step(&mut self.touch, &HERE, Some(who), self.water, DT);
+            self.tumble.step(&mut self.touch, &HERE, &[who], self.water, DT);
             let now: Vec<_> = self.tumble.all_shown(&self.touch).collect();
             for (a, b) in now.iter().flat_map(|a| last.iter().map(move |b| (a, b))) {
                 if a.thing == b.thing {
@@ -95,7 +95,7 @@ fn a_jump_against_a_crate_leads_up_on_it() {
         let way = if p.who.feet().y > 0.7 { Vec3::ZERO } else { -Vec3::X };
         p.who.go(&p.touch, &HERE, Wish { way, jump: i == 5, ..Default::default() }, DT);
         let who = Pusher::new(p.who.feet(), way * 4.0, &Body::capsule(0.3, TALL));
-        p.tumble.step(&mut p.touch, &HERE, Some(who), None, DT);
+        p.tumble.step(&mut p.touch, &HERE, &[who], None, DT);
     }
     let y = p.who.feet().y;
     assert!((0.75..0.85).contains(&y), "{:?} {:?}", p.who.feet(), p.at(2));
@@ -165,7 +165,7 @@ fn a_thing_over_the_edge_is_back_when_nobody_is_near() {
     p.tumble.shown().for_each(drop);
     let far = Pusher::new(Vec3::new(0.0, 200.0, 0.0), Vec3::ZERO, &Body::capsule(0.3, TALL));
     for _ in 0..5 {
-        p.tumble.step(&mut p.touch, &HERE, Some(far), None, DT);
+        p.tumble.step(&mut p.touch, &HERE, &[far], None, DT);
     }
     let back: Vec<_> = p.tumble.shown().collect();
     assert!(p.at(2).is_none() && p.tumble.counts() == [0, 0]);

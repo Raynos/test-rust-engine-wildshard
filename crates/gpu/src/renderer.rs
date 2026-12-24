@@ -15,6 +15,7 @@ use web_sys::{
 
 use crate::cover::{self, Cover};
 use crate::crowd::CrowdPainter;
+use crate::names::NamesPainter;
 use crate::device::{ErrorLog, Gpu};
 use crate::gently::{LOT, Order, compile};
 use crate::hero::{HeroPainter, SEATS};
@@ -147,6 +148,8 @@ pub struct Renderer {
     pub steeds: Vec<Vec<HeroPainter>>,
     /// And what all others ride, by kind.
     pub herds: Vec<Option<CrowdPainter>>,
+    /// What all of them are called. None until somebody has a name.
+    pub names: Option<NamesPainter>,
     canvas: OffscreenCanvas,
     context: GpuCanvasContext,
     engine: Engine,
@@ -313,6 +316,7 @@ impl Renderer {
             crowds: Default::default(),
             steeds: Vec::new(),
             herds: Vec::new(),
+            names: None,
             canvas,
             context,
             engine,
@@ -656,6 +660,34 @@ impl Renderer {
         screen * (light + 4) + glow
     }
 
+    /// What everybody with bones needs before the picture: all copies, all of the computing, all shadows.
+    fn prepare_people(&self, encoder: &web_sys::GpuCommandEncoder) {
+        let people = || (self.heroes.iter().flatten()).chain(self.others.iter().flatten());
+        let near = || {
+            let mounts = self.mount.iter().chain(self.steeds.iter().flatten());
+            people().chain(mounts)
+        };
+        let crowds = || self.crowds.iter().chain(&self.herds).flatten();
+        near().for_each(|n| n.begin(encoder));
+        if near().any(HeroPainter::is_there) || crowds().any(CrowdPainter::is_there) {
+            let pass = encoder.begin_compute_pass();
+            near().for_each(|n| n.find(&pass, &self.pools));
+            crowds().for_each(|c| c.prepare(&pass, &self.pools));
+            pass.end();
+        }
+        people().for_each(|p| p.lay(encoder, &self.pools, []));
+        if let Some(mount) = &self.mount {
+            let riders = self.heroes.iter().flatten().filter(|_| self.ridden);
+            mount.lay(encoder, &self.pools, riders);
+        }
+        for kind in &self.steeds {
+            for (place, mount) in kind.iter().enumerate() {
+                let riders = self.others.iter().filter_map(|seat| seat.get(place));
+                mount.lay(encoder, &self.pools, riders);
+            }
+        }
+    }
+
     /// Draws one frame. `number` counts the frames sent, for `show_counter`.
     pub fn draw(&mut self, view: &View, number: u32) -> FrameReport {
         self.frame += 1;
@@ -693,27 +725,7 @@ impl Renderer {
 
         let encoder = self.gpu.device.create_command_encoder();
         self.cut(&encoder, hiding);
-        for hero in self
-            .heroes
-            .iter()
-            .flatten()
-            .chain(self.others.iter().flatten())
-        {
-            hero.prepare(&encoder, &self.pools);
-        }
-        if let Some(mount) = &self.mount {
-            let riders = self.heroes.iter().flatten().filter(|_| self.ridden);
-            mount.prepare_with(&encoder, &self.pools, riders);
-        }
-        for kind in &self.steeds {
-            for (place, mount) in kind.iter().enumerate() {
-                let riders = self.others.iter().filter_map(|seat| seat.get(place));
-                mount.prepare_with(&encoder, &self.pools, riders);
-            }
-        }
-        for crowd in self.crowds.iter().chain(&self.herds).flatten() {
-            crowd.prepare(&encoder, &self.pools);
-        }
+        self.prepare_people(&encoder);
         self.draw_sky_picture(&encoder, view, frame);
         self.draw_world(&encoder, view, frame, &mut report);
         self.draw_glow(&encoder);
@@ -950,6 +962,9 @@ impl Renderer {
         }
         if !sky_done {
             draw_skies();
+        }
+        if let Some(names) = self.names.as_ref().filter(|_| !view.names) {
+            names.draw(&main);
         }
         main.end();
     }

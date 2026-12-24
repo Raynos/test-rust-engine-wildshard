@@ -972,7 +972,7 @@
   }
 
   /** The address with our own options only. What others hang on a shared link may stand for a person. */
-  const OPTIONS = "mode zone world copies secs warmup rate pipelines shaders ops props seed cold live swap w h scale pools cap cam ahead loaders overlay loading menu noclip walk hero change crowd riders aa plants detail back view hiding clock ms hide within bloom lose lose_at lose_why packs";
+  const OPTIONS = "mode zone world copies secs warmup rate pipelines shaders ops props seed cold live swap w h scale pools cap cam ahead loaders overlay loading menu noclip walk hero change crowd riders names aa plants detail back view hiding clock ms hide within bloom lose lose_at lose_why packs";
   function address() {
     const named = [...query].filter(([name]) => OPTIONS.split(" ").includes(name)).map((option) => option.join("="));
     return location.origin + location.pathname + (named.length ? `?${named.join("&")}` : "");

@@ -5,8 +5,9 @@
 //! puts them where they have that deck at that moment.
 
 use crate::MOST_SEEN;
+use crate::fleet::Berth;
 use crate::say::News;
-use crate::state::{Deck, Id, State, turn};
+use crate::state::{Deck, Id, Stance, State, turn};
 
 /// Milliseconds that others are behind at the least: two ticks. How much it is for each follows from how long
 /// one had to wait for news of them lately, at most this much.
@@ -55,8 +56,12 @@ pub struct Person {
     pub id: Id,
     /// On a deck, `deck.feet` is as smooth as `feet` is elsewhere, and `yaw` and `velocity` fit its `turn`.
     pub state: State,
+    /// By the newest word, and not as late as the rest: a wave is an answer. `state.stance` never says it.
+    pub waves: bool,
     /// 0 to 1: how much of them is to be seen, while they come, go, or are suddenly somewhere else.
     pub shows: f32,
+    /// Their flying ship, as smooth as they are.
+    pub ship: Option<Berth>,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -211,10 +216,10 @@ impl Company {
     }
 }
 
-fn mix(a: f32, b: f32, part: f32) -> f32 {
+pub(crate) fn mix(a: f32, b: f32, part: f32) -> f32 {
     a + (b - a) * part
 }
-fn turned(a: f32, b: f32, part: f32) -> f32 {
+pub(crate) fn turned(a: f32, b: f32, part: f32) -> f32 {
     use std::f32::consts::{PI, TAU};
     a + ((b - a + PI).rem_euclid(TAU) - PI) * part
 }
@@ -383,11 +388,28 @@ impl Track {
                 return None;
             }
         }
+        let mut state = outside(self.ghost.unwrap_or(s));
+        if state.stance == Stance::Waves {
+            state.stance = Stance::Plain;
+        }
         Some(Person {
             id: self.id,
-            state: outside(self.ghost.unwrap_or(s)),
+            state,
+            waves: self.moments[self.many - 1].1.stance == Stance::Waves,
             shows: self.shows,
+            ship: self.ship(t).or(state.berth()),
         })
+    }
+
+    /// Their ship, between two moments of which in one at least nobody is at its helm. Else it is where they are.
+    fn ship(&self, t: f64) -> Option<Berth> {
+        let known = &self.moments[..self.many];
+        let after = known.partition_point(|m| m.0 <= t);
+        let (at, a) = known.get(after.checked_sub(1)?)?;
+        let (until, b) = known.get(after)?;
+        let (a, b) = (a.berth()?, b.berth()?);
+        let part = ((t - at) / (until - at)) as f32;
+        (a.empty || b.empty).then(|| a.toward(&b, part))
     }
 
     /// As the moments say, without what is still being mended.

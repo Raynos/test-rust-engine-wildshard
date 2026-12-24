@@ -53,9 +53,6 @@ const SHOULDER: f32 = 0.1;
 const SKIN: f32 = 0.002;
 /// Metres below the lowest solid thing where a fall ends.
 const LOST: f32 = 5.0;
-/// Seconds in one place in the air, touching nothing, after which they go on whichever way leads out, if that is no
-/// further than so many metres. And seconds after which they do anyway.
-const HANGS: [f32; 3] = [0.1, 0.3, 0.5];
 /// Seconds in the air without getting anywhere, after which it may stand: it is wedged.
 const WEDGED: f32 = 0.25;
 /// Out of a pit whose sides are all too steep it scrambles: up what is less steep than this,
@@ -861,14 +858,7 @@ impl Walker {
         // controller impact. Stop a correction from pushing us through
         // a thin wall if the previous position was already clear.
         let out = touch.out_of(near, &body(), middle(self.feet));
-        // Whoever falls through rock that is open from above meets its underside from behind, where nothing stops
-        // them. Put back again and again they would hang there for ever.
-        let [soon, near_by, late] = HANGS;
-        let falls_through = face.is_none() && velocity.y <= 0.0 && movement.touched.is_none() && {
-            self.wedged > late || self.wedged > soon && out.length() < near_by
-        };
         if out.length_squared() > 0.01 * 0.01
-            && !falls_through
             && touch.out_of(near, &body(), middle(start)) == Vec3::ZERO
         {
             self.feet = start;

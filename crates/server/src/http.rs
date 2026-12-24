@@ -3,10 +3,11 @@
 
 use std::fs::File;
 use std::io::{BufRead, BufReader, Read, Seek, SeekFrom, Write};
-use std::net::TcpStream;
+use std::net::{IpAddr, TcpStream};
 use std::path::{Component, Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use crate::door::{Door, is_ours};
 use crate::live;
 use crate::{Site, wire};
 
@@ -23,20 +24,33 @@ struct Request {
     /// Of a page that wants a WebSocket: whose it is, and what the answer is reckoned from.
     origin: String,
     key: Option<String>,
+    /// Who asks, by the word of the program in front.
+    from: Option<String>,
 }
 
 pub fn serve(stream: TcpStream, site: &Site) {
     let _ = stream.set_nodelay(true);
-    let _ = stream.set_read_timeout(Some(Duration::from_secs(60)));
+    // Between two files a browser keeps its line. Who only wants the others has nothing to wait for.
+    let waits = if site.door.hands_out { 60 } else { 10 };
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(waits)));
     let Ok(mut out) = stream.try_clone() else {
         return;
     };
     let mut input = BufReader::new(stream);
     while let Some(request) = read_request(&mut input) {
-        if let (Some(live), Some(key)) = (&site.live, joins(&request)) {
+        if let (Some(live), Some(key)) = (&site.live, joins(&request, &site.door)) {
+            let Ok(address) = address(&request, &site.door) else {
+                let _ = plain(&mut out, "400 Bad Request", "nobody knows who asks");
+                return;
+            };
+            let Ok(pass) = site.door.enter(address, Instant::now()) else {
+                let what = "too many lines from this address";
+                let _ = plain(&mut out, "429 Too Many Requests", what);
+                return;
+            };
             // Nobody says a word before the answer, so nothing has been read too far.
             if join(&mut out, key).is_ok() {
-                live.enter(out);
+                live.enter(out, pass);
             }
             return;
         }
@@ -78,6 +92,7 @@ fn read_request(input: &mut impl BufRead) -> Option<Request> {
             "origin" => r.origin = value.into(),
             "sec-websocket-key" => r.key = Some(value.into()),
             "range" => r.range = Some(value.into()),
+            "x-real-ip" => r.from = Some(value.into()),
             "connection" => r.close = value.eq_ignore_ascii_case("close"),
             // We never read bodies, so what follows one can't be trusted.
             "content-length" | "transfer-encoding" => r.close = true,
@@ -89,6 +104,11 @@ fn read_request(input: &mut impl BufRead) -> Option<Request> {
 
 fn answer(r: &Request, site: &Site, out: &mut impl Write) -> std::io::Result<()> {
     std::thread::sleep(site.throttle.latency);
+    let is_stats = r.target.strip_prefix(live::PATH) == Some("/stats");
+    // The numbers are for whoever sits at this computer, and not for whom the program in front lets through.
+    if !site.door.hands_out && !(is_stats && r.from.is_none()) {
+        return plain(out, "404 Not Found", "there is no page here");
+    }
     // Another website could point its own name at 127.0.0.1 and read our files.
     if !is_ours(&r.host) {
         return plain(out, "403 Forbidden", "only for this computer");
@@ -96,9 +116,7 @@ fn answer(r: &Request, site: &Site, out: &mut impl Write) -> std::io::Result<()>
     if r.method != "GET" && r.method != "HEAD" {
         return plain(out, "405 Method Not Allowed", "only GET and HEAD");
     }
-    if let Some(live) = &site.live
-        && r.target.strip_prefix(live::PATH) == Some("/stats")
-    {
+    if let Some(live) = site.live.as_ref().filter(|_| is_stats) {
         return text(out, "200 OK", "application/json", &live.stats());
     }
     let Some(path) = find(&r.target, site) else {
@@ -173,17 +191,17 @@ fn head(
     out.write_all(text.as_bytes())
 }
 
-/// Whether an address, with or without a port, is this computer's.
-fn is_ours(host: &str) -> bool {
-    let name = host.rsplit_once(':').map_or(host, |h| h.0);
-    name == "127.0.0.1" || name == "localhost"
+/// The key of a page that wants to see others. A page of another website may ask too, so it says whose it is.
+fn joins<'a>(r: &'a Request, door: &Door) -> Option<&'a str> {
+    let is_right = r.method == "GET" && r.target == live::PATH && door.knows(&r.origin, &r.host);
+    r.key.as_deref().filter(|_| is_right)
 }
 
-/// The key of a page that wants to see others. A page of another website may ask too, so it says whose it is.
-fn joins(r: &Request) -> Option<&str> {
-    let is_page = r.origin.strip_prefix("http://").is_some_and(is_ours);
-    let is_right = r.method == "GET" && r.target == live::PATH && is_ours(&r.host) && is_page;
-    r.key.as_deref().filter(|_| is_right)
+/// Where they come from. `None`: from this computer, since nobody else gets here but through the program in front,
+/// and that one always says who it is.
+fn address(r: &Request, door: &Door) -> Result<Option<IpAddr>, std::net::AddrParseError> {
+    let said = r.from.as_deref().filter(|_| door.behind);
+    said.map(str::parse).transpose()
 }
 
 fn join(out: &mut impl Write, key: &str) -> std::io::Result<()> {
@@ -309,7 +327,8 @@ mod tests {
             dir: dir.canonicalize().unwrap(),
             data,
             throttle: Throttle::new(None, Duration::ZERO),
-            live: Some(live::Live::open()),
+            live: Some(live::Live::open("no folder".into(), None)),
+            door: Door::default(),
         }
     }
 
@@ -408,7 +427,7 @@ mod tests {
                 key: Some("k".into()),
                 ..Default::default()
             };
-            joins(&r).is_some()
+            joins(&r, &Door::default()).is_some()
         };
         assert!(ask("http://127.0.0.1:8200", "127.0.0.1:8200", "/live"));
         assert!(ask("http://localhost:1", "localhost:1", "/live"));
@@ -428,6 +447,40 @@ mod tests {
         s.live = None;
         assert!(!get(&s, "/", "").contains("Server-Timing"));
         assert!(get(&s, "/live/stats", "").starts_with("HTTP/1.1 404"));
+    }
+
+    #[test]
+    fn a_server_for_people_alone_shows_nothing_else() {
+        let mut s = site("alone");
+        s.door.hands_out = false;
+        for path in ["/", "/index.html", "/data/zone.wshard", "/live"] {
+            assert!(get(&s, path, "").starts_with("HTTP/1.1 404"), "{path}");
+        }
+        assert!(get(&s, "/live/stats", "").contains("\"people\":0"));
+        let through = get(&s, "/live/stats", "X-Real-IP: 192.0.2.1\r\n");
+        assert!(through.starts_with("HTTP/1.1 404"));
+    }
+
+    #[test]
+    fn who_asks_is_only_believed_from_the_program_in_front() {
+        let from = |said: Option<&str>, behind: bool| {
+            let r = Request {
+                from: said.map(Into::into),
+                ..Default::default()
+            };
+            let door = Door {
+                behind,
+                ..Default::default()
+            };
+            address(&r, &door)
+        };
+        assert_eq!(from(Some("192.0.2.1"), false), Ok(None));
+        assert_eq!(from(None, true), Ok(None));
+        assert_eq!(
+            from(Some("192.0.2.1"), true),
+            Ok(Some([192, 0, 2, 1].into()))
+        );
+        assert!(from(Some("somebody"), true).is_err());
     }
 
     #[test]

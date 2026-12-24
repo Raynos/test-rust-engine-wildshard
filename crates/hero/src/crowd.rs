@@ -8,6 +8,7 @@ use crate::file::{Drive, Hero, MOST_BONES};
 use crate::play::{Begins, MIDDLE, Motion, Recipe, Steps};
 use crate::pose::{Matrix, Pose};
 use crate::sit::{SEAT, Saddle, sit};
+use crate::wave::{Wave, wave};
 use glam::{Affine3A, Mat3, Quat, Vec3};
 use std::ops::Range;
 
@@ -16,9 +17,22 @@ pub const MOMENTS: usize = 16;
 const BEFORE: usize = 8;
 /// Of a clip in which time just goes by, every such sample does.
 const THIN: u32 = 4;
-/// Kinds of mounts that a body can be seen on at the most, and how it sits on each: at rest, and at full speed.
-pub const MOUNTS: usize = 4;
-const SITS: u32 = 2;
+/// A raised hand to the left and to the right.
+const HANDS: [Wave; 2] = [
+    Wave {
+        up: 1.0,
+        swing: -1.0,
+    },
+    Wave {
+        up: 1.0,
+        swing: 1.0,
+    },
+];
+const UP: u32 = HANDS.len() as u32;
+/// Kinds of mounts that a body can be seen on at the most, and how it sits on each: at rest and at full speed, and
+/// then each of these with a raised hand.
+pub const MOUNTS: usize = 8;
+const SITS: u32 = 2 + 2 * UP;
 
 /// Where a clip lies in the library.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -38,6 +52,8 @@ pub struct Library {
     shelves: Vec<Shelf>,
     /// The clip that an added one lies on here, by clip.
     under: Vec<Option<usize>>,
+    /// The clip that somebody stands in, and after all clips the two moments of it with a raised hand.
+    idle: Option<usize>,
     len: u32,
     /// By kind of mount: from its seat back to its feet, when the moments on it were worked out. The last moments of
     /// all are for these.
@@ -77,7 +93,8 @@ impl Library {
         Self {
             shelves,
             under: under.collect(),
-            len: len + MOUNTS as u32 * SITS,
+            idle,
+            len: len + UP + MOUNTS as u32 * SITS,
             saddles: [None; MOUNTS],
         }
     }
@@ -105,7 +122,14 @@ impl Library {
                 .position(|s| (s.first..s.first + s.many).contains(&i))
             else {
                 // Nobody sits before `seat`.
-                Pose::new(hero).matrices(hero, &mut all);
+                let mut pose = Pose::idle(hero);
+                if let Some(&hand) = i
+                    .checked_sub(self.waves_at())
+                    .and_then(|k| HANDS.get(k as usize))
+                {
+                    wave(hero, &mut pose, hand);
+                }
+                pose.matrices(hero, &mut all);
                 out.extend_from_slice(&all[..hero.bones.len()]);
                 continue;
             };
@@ -124,6 +148,10 @@ impl Library {
         }
     }
 
+    /// The first moment with a raised hand.
+    fn waves_at(&self) -> u32 {
+        self.sits_at(0) - UP
+    }
     /// The first moment on a mount of this kind.
     fn sits_at(&self, kind: usize) -> u32 {
         self.len - (MOUNTS - kind) as u32 * SITS
@@ -138,11 +166,20 @@ impl Library {
         out: &mut Vec<Matrix>,
     ) -> usize {
         let mut all = [[[0.0; 4]; 3]; MOST_BONES];
-        for fast in [0.0, 1.0] {
+        let sits = [0.0, 1.0].map(|fast| {
             let mut pose = Pose::idle(hero);
             sit(hero, &mut pose, &Saddle { fast, ..*saddle });
+            pose
+        });
+        let mut put = |pose: &Pose| {
             pose.matrices(hero, &mut all);
             out.extend_from_slice(&all[..hero.bones.len()]);
+        };
+        sits.iter().for_each(&mut put);
+        for (sits, hand) in sits.iter().flat_map(|s| HANDS.map(|h| (s, h))) {
+            let mut pose = *sits;
+            wave(hero, &mut pose, hand);
+            put(&pose);
         }
         self.saddles[kind] = Some(saddle.seat.inverse());
         self.sits_at(kind) as usize
@@ -231,6 +268,12 @@ impl<const N: usize> Mix<N> {
         let (a, b, on) = library.round(clip, sample);
         self.put(a, part * (1.0 - on));
         self.put(b, part * on);
+    }
+    /// A raised hand, between the two moments from `first` on.
+    fn wave(&mut self, first: u32, part: f32, w: Wave) {
+        for (i, side) in [(0, 1.0 - w.swing), (1, 1.0 + w.swing)] {
+            self.put(first + i, part * w.up * side * 0.5);
+        }
     }
     /// What the recipe says, without what was before.
     fn of(library: &Library, r: &Recipe) -> Self {
@@ -355,9 +398,16 @@ impl Walker {
             let (first, fast) = (library.sits_at(kind), saddle.fast.clamp(0.0, 1.0));
             now = Mix::default();
             // As `sit` leans ahead.
-            now.put(first, 1.0 - fast * fast);
-            now.put(first + 1, fast * fast);
+            let leans = fast * fast;
+            for (i, part) in [(0, 1.0 - leans), (1, leans)] {
+                now.put(first + i, part * (1.0 - r.wave.up));
+                now.wave(first + 2 + i * UP, part, r.wave);
+            }
             (_, turn, lift) = (saddle.seat * back).to_scale_rotation_translation();
+        } else if let Some(idle) = library.idle.filter(|_| r.wave.up > 0.0) {
+            // What lifts the hand of one who stands lifts that of one who walks.
+            now.wave(library.waves_at(), 1.0, r.wave);
+            now.clip(library, idle, 0.0, -r.wave.up);
         }
         if r.shows < 1.0 && self.before.many > 0 {
             let new = now;
@@ -403,6 +453,7 @@ impl Walker {
             seat: Affine3A::from_rotation_translation(tilt * turn, tilt * at),
             stirrups: [Vec3::ZERO; 2],
             reins: [Vec3::ZERO; 2],
+            helm: false,
             yaw,
             fast,
         })

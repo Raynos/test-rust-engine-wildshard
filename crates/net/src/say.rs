@@ -1,8 +1,8 @@
-//! The six messages. All numbers are little-endian, and all times are milliseconds on the teller's own clock.
+//! The messages about people and time; [`crate::things`] has the one about crates. All numbers are little-endian, and all times are milliseconds on the teller's own clock.
 //! Whoever gets a message that they can't read gets `None`, whatever is in it.
 
 use crate::state::{Id, Packed, State};
-use crate::{MOST_SEEN, VERSION};
+use crate::{MOST_SEEN, RELEASE, VERSION};
 
 const HELLO: u8 = 0;
 const WALKS: u8 = 1;
@@ -12,7 +12,7 @@ const WELCOME: u8 = 128;
 const NEWS: u8 = 129;
 const ANSWER: u8 = 130;
 
-fn u16_at(b: &[u8], at: usize) -> Option<u16> {
+pub(crate) fn u16_at(b: &[u8], at: usize) -> Option<u16> {
     Some(u16::from_le_bytes(b.get(at..at + 2)?.try_into().ok()?))
 }
 fn u32_at(b: &[u8], at: usize) -> Option<u32> {
@@ -23,17 +23,51 @@ fn u32_at(b: &[u8], at: usize) -> Option<u32> {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Hello {
     pub version: u8,
+    pub release: u32,
 }
 impl Hello {
-    pub fn write(self) -> [u8; 2] {
-        [HELLO, self.version]
+    /// What everybody says who was built together with this.
+    pub const OURS: Hello = Hello {
+        version: VERSION,
+        release: RELEASE,
+    };
+    pub const BYTES: usize = 6;
+    pub fn write(self) -> [u8; Hello::BYTES] {
+        let [a, b, c, d] = self.release.to_le_bytes();
+        [HELLO, self.version, a, b, c, d]
     }
     pub fn read(b: &[u8]) -> Option<Hello> {
         match *b {
-            [HELLO, version] => Some(Hello { version }),
+            [HELLO, version, a, b, c, d] => {
+                let release = u32::from_le_bytes([a, b, c, d]);
+                Some(Hello { version, release })
+            }
+            // Until version 5 there was no more to say.
+            [HELLO, version] => Some(Hello {
+                version,
+                release: 0,
+            }),
             _ => None,
         }
     }
+}
+
+/// Why the server ends a line: a WebSocket's number for it, and a word for whoever reads it there.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Why {
+    pub code: u16,
+    pub word: &'static str,
+}
+impl Why {
+    const fn of(code: u16, word: &'static str) -> Why {
+        Why { code, word }
+    }
+    /// `web/live.js` knows these two by their numbers.
+    pub const OTHER_RELEASE: Why = Why::of(4001, "another release: load the page again");
+    pub const FULL: Why = Why::of(4002, "full: as many people are here as there is room for");
+    pub const NOT_OURS: Why = Why::of(1002, "no page of ours says that");
+    pub const TOO_MANY: Why = Why::of(1008, "too many messages");
+    pub const TOO_LARGE: Why = Why::of(1009, "a message is too large");
 }
 
 /// A page wants to know what time it is, and says what its own clock shows. It asks at any moment between two ticks:
@@ -111,24 +145,35 @@ pub struct Mine {
     pub heard: u16,
     pub time: u32,
     pub state: State,
+    /// Metres a second along x and z that they mean to go, as long as there is something near that they may push. Who
+    /// pushes is slower than that.
+    pub goes: Option<[f32; 2]>,
+    /// Goes up when the page has lost what it knew, since it slept or the line was new. Then it hears again of all that
+    /// is told only once: of crates and of names.
+    pub begun: u8,
 }
 impl Mine {
     const HEAD: usize = 12;
-    pub const MOST_BYTES: usize = Mine::HEAD + Packed::MOST;
+    pub const MOST_BYTES: usize = Mine::HEAD + Packed::MOST + 2;
+    /// `goes` in steps of so many metres a second: up to 16.
+    const PACE: f32 = 1.0 / 8.0;
     /// Into the front of `b`, and gives how many bytes it is.
     pub fn write(&self, b: &mut [u8; Mine::MOST_BYTES]) -> usize {
         let s = self.state.settled();
         // A deck counts only in the cell that it was told for, so the state itself is packed.
         let packed = self.state.pack(Id(0), 0);
         let len = Mine::HEAD + packed.bytes().len();
-        b[1] = 0;
+        b[1] = self.begun;
         b[0] = if self.watches { WATCHES } else { WALKS };
         b[2..4].copy_from_slice(&self.heard.to_le_bytes());
         b[4..8].copy_from_slice(&self.time.to_le_bytes());
         b[8..10].copy_from_slice(&(s.cell[0] as i16).to_le_bytes());
         b[10..12].copy_from_slice(&(s.cell[1] as i16).to_le_bytes());
         b[Mine::HEAD..len].copy_from_slice(packed.bytes());
-        len
+        let Some(goes) = self.goes else { return len };
+        let fine = goes.map(|v| (v / Mine::PACE).round().clamp(-127.0, 127.0) as i8 as u8);
+        b[len..len + 2].copy_from_slice(&fine);
+        len + 2
     }
     pub fn read(b: &[u8]) -> Option<Mine> {
         if !matches!(b.first()?, &(WALKS | WATCHES)) {
@@ -137,11 +182,18 @@ impl Mine {
         let cell = [u16_at(b, 8)?, u16_at(b, 10)?].map(|c| i32::from(c as i16));
         let (heard, time) = (u16_at(b, 2)?, u32_at(b, 4)?);
         let (packed, rest) = Packed::first(b.get(Mine::HEAD..)?)?;
-        rest.is_empty().then(|| Mine {
+        let goes = match *rest {
+            [] => None,
+            [x, z] => Some([x, z].map(|v| f32::from(v as i8) * Mine::PACE)),
+            _ => return None,
+        };
+        Some(Mine {
             watches: b[0] == WATCHES,
             heard,
             time,
             state: State::unpack(&packed, cell).2,
+            goes,
+            begun: b[1],
         })
     }
 }
@@ -226,14 +278,20 @@ impl<'a> Writer<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::fleet::Left;
     use crate::state::Deck;
 
     #[test]
     fn each_message_comes_back() {
-        assert_eq!(
-            Hello::read(&Hello { version: 9 }.write()),
-            Some(Hello { version: 9 })
-        );
+        let other = Hello {
+            version: 9,
+            release: 0x8765_4321,
+        };
+        for hello in [other, Hello::OURS] {
+            assert_eq!(Hello::read(&hello.write()), Some(hello));
+        }
+        let old = Hello::read(&other.write()[..2]).unwrap();
+        assert_eq!((old.version, old.release), (9, 0));
         let w = Welcome {
             version: 1,
             id: Id::new(700, 5),
@@ -243,6 +301,7 @@ mod tests {
             cell: [-40, 39],
             feet: [1.0, 2.0, 3.0],
             deck: Some(Deck::default()),
+            left: Some(Left::default()),
             on_ground: true,
             ..State::default()
         };
@@ -251,6 +310,8 @@ mod tests {
             heard: 65_000,
             time: 4_000_000_000,
             state,
+            goes: Some([-3.25, 15.0]),
+            begun: 7,
         };
         let mut b = [0; Mine::MOST_BYTES];
         assert_eq!(mine.write(&mut b), Mine::MOST_BYTES);
@@ -259,6 +320,7 @@ mod tests {
             (back.heard, back.time, back.watches, back.state.cell),
             (65_000, 4_000_000_000, false, [-40, 39])
         );
+        assert_eq!(back.goes, mine.goes);
         assert!(back.state.from(&state).iter().all(|d| d.abs() < 0.01));
 
         let mut to = [0; News::MOST_BYTES];
@@ -305,6 +367,11 @@ mod tests {
             ..State::default()
         };
         w.state(&on_deck.pack(Id(3), 0));
+        let has_left = State {
+            left: Some(Left::default()),
+            ..State::default()
+        };
+        w.state(&has_left.pack(Id(4), 0));
         w.gone(Id(2));
         let len = w.done();
         let mine = Mine {
@@ -312,6 +379,8 @@ mod tests {
             heard: 0,
             time: 0,
             state: State::default(),
+            goes: None,
+            begun: 7,
         };
         let mut b = [0; Mine::MOST_BYTES];
         let mine_len = mine.write(&mut b);

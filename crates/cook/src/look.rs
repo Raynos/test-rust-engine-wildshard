@@ -1,7 +1,7 @@
 //! What a surface looks like from far away: one colour for each point, worked out from
 //! its material, its textures and its shader.
 
-use crate::evaluate::{Evaluator, SpotOut};
+use crate::evaluate::{Evaluator, FAR, NEAR, SpotOut};
 use crate::texture::Pictures;
 use crate::wspack::{Pack, Result};
 use rayon::prelude::*;
@@ -71,7 +71,7 @@ impl<'a> Looks<'a> {
                 }
             }
             let mut sums = vec![0.0; unlit.len()];
-            for ((m, _), r) in spots.iter().zip(e.run(pack, &spots)?) {
+            for ((m, _), r) in spots.iter().zip(e.run(pack, &spots, FAR)?) {
                 sums[*m as usize] += r.lit / 16.0;
             }
             finished = sums.iter().map(|l| *l > 0.999).collect();
@@ -79,22 +79,36 @@ impl<'a> Looks<'a> {
         }
         Ok(Self { pack, pictures, shaders, unlit, finished })
     }
+    /// What runs the zone's shaders, if it has any.
+    pub fn shaders(&self) -> Option<&Evaluator> {
+        self.shaders.as_ref()
+    }
     pub fn is_unlit(&self, material: usize) -> bool {
         self.unlit[material]
     }
     /// Looks of many spots, each with its material.
     pub fn many(&self, list: &[(u32, Spot)]) -> Result<Vec<Look>> {
+        Ok(self.with_near(list, |_| false)?.0)
+    }
+    /// The same, and for the materials that `near` names how much more they show from near: `SpotOut::more_near`.
+    pub fn with_near(&self, list: &[(u32, Spot)], near: impl Fn(u32) -> bool) -> Result<(Vec<Look>, Vec<[i8; 3]>)> {
+        let mut more = vec![[0; 3]; list.len()];
         let mut out: Vec<Look> =
             list.par_iter().map(|(m, s)| self.standard(*m as usize, s)).collect();
         if let Some(e) = &self.shaders {
             let has = |m: u32| self.pack.json.materials[m as usize].surface.is_some();
             let ids: Vec<usize> = (0..list.len()).filter(|&i| has(list[i].0)).collect();
             let spots: Vec<_> = ids.iter().map(|&i| list[i]).collect();
-            for (i, r) in ids.into_iter().zip(e.run(self.pack, &spots)?) {
+            let far = e.run(self.pack, &spots, FAR)?;
+            let (at, spots): (Vec<usize>, Vec<_>) = spots.into_iter().enumerate().filter(|s| near(s.1.0)).unzip();
+            for (k, r) in at.into_iter().zip(e.run(self.pack, &spots, NEAR)?) {
+                more[ids[k]] = r.more_near(&far[k]);
+            }
+            for (i, r) in ids.into_iter().zip(far) {
                 out[i] = SpotOut::look(&r, self.unlit[list[i].0 as usize]);
             }
         }
-        Ok(out)
+        Ok((out, more))
     }
     pub fn needs_uv(&self, material: usize) -> bool {
         let m = &self.pack.json.materials[material];
