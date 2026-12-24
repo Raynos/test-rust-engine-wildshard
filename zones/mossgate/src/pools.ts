@@ -1,0 +1,18 @@
+import { CELL, GRID_N } from './room/world/heights.ts';
+import { HALF } from './room/world/layout.ts';
+
+/**
+ * Where a pool lies: its level's wet ground that hangs together with its middle, by the land's own squares. Ground outside the
+ * bank may lie under the pool's level too, as below the millpond's dam, and no water is there.
+ */
+export function poolOf(h: (x: number, z: number) => number, [mx, mz]: readonly number[], r: number, y: number): (x: number, z: number) => boolean {
+  const cell = (v: number): number => Math.floor((v + HALF) / CELL), at = (i: number): number => i * CELL - HALF, key = (i: number, j: number): number => j * GRID_N + i;
+  const wet = (i: number, j: number): boolean => h(at(i), at(j)) < y, inside = (i: number, j: number): boolean => Math.hypot(at(i) + CELL / 2 - mx, at(j) + CELL / 2 - mz) < r;
+  const seen = new Set<number>(), todo: [number, number][] = [[cell(mx), cell(mz)]];
+  while (todo.length) {
+    const [i, j] = todo.pop()!; if (seen.has(key(i, j)) || !inside(i, j)) continue; seen.add(key(i, j));
+    // On to every square that shares a wet corner.
+    for (const [ci, cj] of [[i, j], [i + 1, j], [i, j + 1], [i + 1, j + 1]]) if (wet(ci, cj)) todo.push([ci - 1, cj - 1], [ci, cj - 1], [ci - 1, cj], [ci, cj]);
+  }
+  return (x, z) => seen.has(key(cell(x), cell(z)));
+}
