@@ -67,6 +67,8 @@ pub struct Climbing {
     pub speed: [f32; 2],
     /// Level, towards the wall.
     pub into: Vec3,
+    /// From the feet to the edge or the top: metres ahead and up. Behind them is less than 0.
+    pub edge: [f32; 2],
 }
 
 /// Of those that lead round the edge, and of the whole way.
@@ -157,6 +159,7 @@ impl Climb {
                 high: h.high(),
                 speed: h.speed,
                 into: h.towards(),
+                edge: [h.away(), h.high() * (1.0 - h.part(feet))],
             });
         }
         self.pull.map(|p| Climbing {
@@ -165,6 +168,10 @@ impl Climb {
             high: p.high,
             speed: [0.0; 2],
             into: p.into,
+            edge: [
+                p.lip - (feet - p.feet).dot(p.into),
+                p.rise - (feet.y - p.feet.y),
+            ],
         })
     }
 

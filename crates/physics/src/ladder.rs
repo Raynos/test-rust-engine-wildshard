@@ -178,6 +178,10 @@ impl Held {
     pub fn towards(&self) -> Vec3 {
         -self.face.out
     }
+    /// Metres from the middle of the body to the rungs.
+    pub fn away(&self) -> f32 {
+        self.out
+    }
     pub fn is_wall(&self) -> bool {
         self.face.wall
     }
