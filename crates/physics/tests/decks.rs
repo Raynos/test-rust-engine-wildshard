@@ -196,7 +196,7 @@ fn a_page_follows_a_server_to_the_same_place_on_a_deck_that_moves() {
         p.seconds += f64::from(DT);
         p.touch.set_time(p.seconds);
         let told = physics::Told { thing: 0, late: Some(lie(x)), last: Some(lie(x)), moves: x < 0.0 };
-        p.tumble.follow(&mut p.touch, zone, std::iter::once(told), None, p.seconds * 1000.0, DT);
+        p.tumble.follow(&mut p.touch, zone, std::iter::once(told), None, p.seconds * 1000.0, DT, &|_, _| false);
         let looks = Pusher::looks_on(p.deck() + Vec3::Y * 3.0);
         p.tumble.step(&mut p.touch, &HERE, &[looks], None, DT);
         let is = p.at(0) - p.deck();

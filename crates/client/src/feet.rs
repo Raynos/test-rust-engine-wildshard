@@ -11,6 +11,7 @@ use touch::{
 };
 
 use crate::camera::WorldPos;
+use crate::crowd::Sight;
 use crate::layout::Place;
 use crate::others::Other;
 use crate::steeds::{Steed, ride_of};
@@ -70,6 +71,12 @@ pub fn ask_of(ticket: u32) -> Ask {
         },
     }
 }
+
+/// Metres from which nobody sees a crate go, how long its shadow gets, and the part of its distance by which it may come
+/// into the picture until the next frame.
+const SEEN_TO: f32 = 250.0;
+const SHADOW: f32 = 4.0;
+const TURNS: f32 = 0.2;
 
 /// Metres from the end of the world at which the board stops.
 const SHY: f32 = 0.6;
@@ -345,8 +352,16 @@ impl Feet {
     pub fn pushes(&self) -> Option<[f32; 2]> {
         self.pushes
     }
+    /// Another server decides from now on: call it once, before the first `follow` with that one's yards. What it has
+    /// somewhere else stays where it is until nobody sees it go.
+    pub fn new_server(&mut self) {
+        if let Some(tumble) = &mut self.tumble {
+            tumble.new_server();
+        }
+    }
     /// Puts all things where the server has them, but for what oneself pushes, and compares that. Call it before
     /// `tumble`; `time` is the server's clock, `now` one's own, both in milliseconds. `None`: there is no server.
+    /// `saw`: from where the last picture was taken.
     pub fn follow(
         &mut self,
         told: Option<(f64, &[net::Yard])>,
@@ -354,6 +369,7 @@ impl Feet {
         eyes: WorldPos,
         now: f64,
         dt: f32,
+        saw: Option<Sight>,
     ) {
         let (Some(tumble), Some(touch)) = (&mut self.tumble, &mut self.touch) else {
             return;
@@ -361,6 +377,8 @@ impl Feet {
         let Some((time, yards)) = told else {
             return tumble.alone();
         };
+        let (near, own) = (&self.near[..self.count], self.cell.unwrap_or(eyes.cell));
+        let view = saw.map(|s| (s, s.cone()));
         for (i, yard) in yards.iter().enumerate() {
             let Some(cell) = yard.cell() else { continue };
             let Some(zone) = kind_at(cell).filter(|z| touch.loose(*z).is_some()) else {
@@ -386,7 +404,18 @@ impl Feet {
                 last: Some(lies(s.last)),
                 moves: s.moves,
             });
-            tumble.follow(touch, zone, told, yard.yours(), now, dt);
+            let is_seen = |at: Vec3, radius: f32| {
+                view.is_some_and(|(sight, cone)| {
+                    let mut all = near.iter().filter(|n| n.zone == zone);
+                    all.any(|n| {
+                        let at = WorldPos::new(own, n.at + at).from(sight.eye);
+                        let far = at.length();
+                        // With its shadow, and as far as one may turn until the next picture.
+                        far < SEEN_TO && cone.sees(at, radius + SHADOW + far * TURNS)
+                    })
+                })
+            };
+            tumble.follow(touch, zone, told, yard.yours(), now, dt, &is_seen);
         }
     }
 

@@ -68,6 +68,8 @@ pub struct Page {
     /// `Mine::begun`, and what carries them.
     pub begun: u8,
     pub deck: Option<Deck>,
+    /// It sees what has a smaller x than this.
+    pub sees: Option<f32>,
 }
 
 impl Page {
@@ -92,7 +94,17 @@ impl Page {
             last: Vec::new(),
             begun: 0,
             deck: None,
+            sees: None,
         }
+    }
+    /// From here on another server decides.
+    pub fn joins(&mut self, room: &mut Room, ms: f64) {
+        let end = End::default();
+        end.0.lock().unwrap()[0].push_back(Hello { version: VERSION }.write().to_vec());
+        room.enter(Box::new(end.clone()), ms as u32);
+        (self.end, self.lines) = (end, Default::default());
+        (self.yard, self.heard) = (None, 0);
+        self.tumble.new_server();
     }
     pub fn draw(&mut self, ms: f64, says: bool, way: Vec3) {
         {
@@ -166,6 +178,7 @@ impl Page {
                 yard.yours(),
                 ms,
                 dt,
+                &|at, _| self.sees.is_some_and(|x| at.x < x),
             );
         }
         self.tumble

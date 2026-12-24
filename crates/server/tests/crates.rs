@@ -325,3 +325,49 @@ fn what_a_hundred_moving_crates_cost() {
         s.longest * 1000.0
     );
 }
+
+#[test]
+fn when_another_server_decides_nothing_jumps_that_is_in_view() {
+    let mut w = world(&[(-1.2, 0.0, 5.0)]);
+    w.go(1.0, &[], |_, _| {});
+    w.go(2.5, &[Vec3::NEG_X], |_, _| {});
+    w.go(3.0, &[], |_, _| {});
+    let was = w.pages[0].at(0).expect("the crate");
+    assert!(was.distance(HOME) > 2.0, "{was}");
+
+    // There it stands at home.
+    let mut room = server::room::Room::new();
+    room.yards = Some(Yards::made(island(0).0, HERE[0].zone, 9));
+    let ms = w.ms();
+    let page = &mut w.pages[0];
+    page.joins(&mut room, ms);
+    (page.sees, page.leapt) = (Some(100.0), 0.0);
+    w.room = room;
+    w.go(3.0, &[], |_, _| {});
+    assert!(w.pages[0].yard.is_some(), "the other server says nothing");
+    let is = w.pages[0].at(0).expect("the crate");
+    assert!(
+        is.distance(was) < 0.001,
+        "in view it went from {was} to {is}"
+    );
+
+    // It can be pushed until then, and doesn't jump then either.
+    w.go(1.5, &[Vec3::NEG_X], |_, _| {});
+    w.go(2.0, &[], |_, _| {});
+    let pushed = w.pages[0].at(0).expect("the crate");
+    let leapt = w.pages[0].leapt;
+    println!("stays at {was}, is pushed to {pushed}; leaps {leapt:.3} m in a picture");
+    assert!(
+        pushed.distance(was) > 1.0 && leapt < 0.08,
+        "{pushed} {leapt}"
+    );
+
+    // Once nobody looks, it is where the server has it, and stays there when somebody looks again.
+    w.pages[0].sees = None;
+    w.go(0.5, &[], |_, _| {});
+    let there = |w: &World| w.pages[0].at(0).map_or(0.0, |at| at.distance(HOME));
+    assert!(there(&w) < 0.005, "{} m from home", there(&w));
+    w.pages[0].sees = Some(100.0);
+    w.go(1.0, &[], |_, _| {});
+    assert!(there(&w) < 0.005, "{} m from home", there(&w));
+}

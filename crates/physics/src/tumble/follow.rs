@@ -33,6 +33,39 @@ const HOLDS_LONG: f32 = 4.0;
 /// Pictures that are remembered: a second at 120.
 const KEPT: usize = 128;
 
+/// When another server decides from now on: less than so many metres apart, and a thing slides at once.
+const SLIDES_IN_VIEW: f32 = 0.5;
+/// A page that has shown the world for less than so many seconds puts all things where they are at once.
+const EARLY: f32 = 5.0;
+/// Seconds from a server's first word in which its other zones still count as handed over. Later ones are new here.
+const HANDS_OVER: f32 = 3.0;
+
+/// Another server decides now, or the first one. What it has somewhere else stays until nobody sees it go.
+#[derive(Default)]
+pub(super) struct HandOver {
+    /// Seconds that this world has run, and at which of them this server spoke first.
+    pub age: f32,
+    begun: Option<f32>,
+    /// The zones that it has spoken of, and the things that still stay, with their zones.
+    zones: Vec<u32>,
+    stay: Vec<(u32, usize)>,
+}
+impl HandOver {
+    /// It stays, and is as free as without a server until then.
+    pub fn stays(&self, zone: u32, thing: usize) -> bool {
+        self.stay.contains(&(zone, thing))
+    }
+    /// Whether a zone is handed over right now. Only once for each.
+    fn is_now(&mut self, zone: u32) -> bool {
+        let begun = *self.begun.get_or_insert(self.age);
+        if self.zones.contains(&zone) {
+            return false;
+        }
+        self.zones.push(zone);
+        begun > EARLY && self.age - begun < HANDS_OVER
+    }
+}
+
 /// Something that oneself has pushed.
 struct Mine {
     thing: usize,
@@ -105,7 +138,9 @@ fn some(turn: Quat, part: f32) -> Quat {
 impl Tumble {
     /// With a server that decides: call it in each frame before `step`, with all things in `zone` that aren't at home
     /// there. `yours`: the time on the page's own clock, `now`, of the last place of oneself that the server has counted
-    /// in, as long as one is near something.
+    /// in, as long as one is near something. `is_seen`: whether anything of a ball in the zone's own metres may be in
+    /// the picture; see [`Tumble::new_server`].
+    #[allow(clippy::too_many_arguments, reason = "all of it is another thing")]
     pub fn follow(
         &mut self,
         pages: &mut Pages,
@@ -114,6 +149,7 @@ impl Tumble {
         yours: Option<f64>,
         now: f64,
         dt: f32,
+        is_seen: &dyn Fn(Vec3, f32) -> bool,
     ) {
         if self.homes != Homes::Told {
             self.homes = Homes::Told;
@@ -132,15 +168,45 @@ impl Tumble {
                 list.push(Told { thing: a.thing, late: None, last: None, moves: false });
             }
         }
+        self.hand_over(pages, z, &list, is_seen);
         if zone == self.zone {
             self.compare(pages, z, &list, yours, now, dt);
         }
         for t in &list {
-            if zone != self.zone || !self.follows.is_mine(t.thing) {
+            if !self.hands.stays(zone, t.thing) && (zone != self.zone || !self.follows.is_mine(t.thing)) {
                 self.lead(pages, z, t, dt);
             }
         }
         self.follows.told = list;
+    }
+
+    /// From here on another server decides. Call it once, before the first `follow` with what that one says. What it has
+    /// somewhere else stays until neither place is in view, so that nothing jumps before anybody's eyes.
+    pub fn new_server(&mut self) {
+        self.alone();
+        self.hands = HandOver { age: self.hands.age, ..Default::default() };
+    }
+
+    /// Which things stay for now.
+    fn hand_over(&mut self, pages: &Pages, z: usize, told: &[Told], is_seen: &dyn Fn(Vec3, f32) -> bool) {
+        let (zone, loose) = (pages.things.zones[z].0, &pages.things.zones[z].1);
+        let is_now = self.hands.is_now(zone);
+        if !is_now && self.hands.stay.is_empty() {
+            return;
+        }
+        let stays = |t: &Told| {
+            let home = loose.block(t.thing);
+            let away = pages.things.away.iter().find(|a| a.zone == zone && a.thing == t.thing);
+            let here = away.map_or(home.at, |a| a.now.at);
+            let there = pages.lies(zone, &t.late.unwrap_or(Lie::of(&home))).map_or(here, |l| l.0);
+            let sees = |at| is_seen(at, home.half.length());
+            here.distance(there) > SLIDES_IN_VIEW && (sees(here) || sees(there))
+        };
+        let was = std::mem::take(&mut self.hands.stay);
+        let mut stay: Vec<_> = was.iter().copied().filter(|s| s.0 != zone).collect();
+        let may = |t: &&Told| is_now || was.contains(&(zone, t.thing));
+        stay.extend(told.iter().filter(may).filter(|t| stays(t)).map(|t| (zone, t.thing)));
+        self.hands.stay = stay;
     }
 
     /// The server is gone: from here on one's own page decides.
