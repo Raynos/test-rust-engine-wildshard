@@ -18,7 +18,7 @@ import { online, renamed } from './online.ts';
 const TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'application/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8', '.wasm': 'application/wasm', '.webp': 'image/webp', '.m4a': 'audio/mp4', '.mp3': 'audio/mpeg', '.png': 'image/png', '.jpg': 'image/jpeg' };
 const AS_THEY_ARE = ['.webp', '.png', '.jpg', '.m4a', '.mp3'], TICK_MS = 4, PART = 64 << 10;
 
-export interface Asked { /** Address without the first slash. */ name: string; at: number; /** First and last byte that went out. */ from: number | null; to: number | null; /** Bytes on the line, and which bytes of the plain file that is. */ sent: number; start: number; end: number; size: number; status: number; cut: boolean }
+export interface Asked { /** Address without the first slash. */ name: string; at: number; /** First and last byte that went out. */ from: number | null; to: number | null; /** Bytes on the line, and which bytes of the plain file that is. */ sent: number; start: number; end: number; size: number; status: number; cut: boolean; /** The part that was asked for, `0-0` for the first byte. Empty: the whole file. */ range: string }
 export interface Heard { thread: string; load: number; heard: [kind: string, name: string, from: number, to: number | null, more: any][] }
 export interface Site { url: string; /** What Chrome needs to trust this certificate: with errors only ignored, it would keep nothing in its cache. */ trust: string; asked: Asked[]; heard: Heard[]; /** When this server itself stood still for more than 0.1 s, and for how many ms. */ hung: [at: number, ms: number][]; /** Bytes on the line in each 50 ms, by the time they began. */ filled: Map<number, number>; /** The same, of what the browser didn't take though the line was free. */ held: Map<number, number>; line(mbit: number | null, delay: number, /** `name`, `name:bytes` or `name@ms`: the first request for this file gets no answer, or no more than that, or gets it so late. */ hang?: string): void; /** From now on every file has another mark (ETag) and another time, and is the same as before: GitHub Pages does that whenever another of its servers answers. */ another(): void; /** From now on, whoever asks more than `most` times in `seconds` gets status 429 and nothing else, until it is less again. What is refused counts too. As GitHub Pages on 2026-12-24, for everything that came from one address. */ refuse(most: number, seconds: number): void; /** Refuses these as well, by name. */ refuseThese(which: (name: string) => boolean): void; /** A file that is there and has status 404 in `asked` hasn't been answered yet. */ has(name: string): boolean; close(): void }
 export const BIN = 50;
@@ -111,7 +111,7 @@ export async function serve(dist: string, data: string, work: string, card = tru
     }
     const wait = delay * (met.has(ask.stream.session!) ? 1 : 2), f = files.get(name);
     met.add(ask.stream.session!);
-    const row: Asked = { name: name || 'index.html', at, from: null, to: null, sent: 0, start: 0, end: 0, size: f?.size ?? 0, status: 404, cut: false };
+    const row: Asked = { name: name || 'index.html', at, from: null, to: null, sent: 0, start: 0, end: 0, size: f?.size ?? 0, status: 404, cut: false, range: String(ask.headers.range ?? '').replace('bytes=', '') };
     asked.push(row);
     let lately = 0;
     for (let i = asked.length - 1; i >= 0 && asked[i]!.at > at - within && lately <= most; i--) lately++;

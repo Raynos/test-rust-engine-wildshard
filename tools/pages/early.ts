@@ -8,12 +8,13 @@
 //   --watch 5            seconds that the pictures have to go on after it was pressed
 //   --break button       breaks the page on purpose: the engine's worker never answers. It has to go red
 //   --break pictures     the pictures end two seconds after the button was pressed. It has to go red
+//   --break twice        only with --stand-in and --refuse 30:9: it tries every 2 s while the server refuses. It has to go red
 //   --requests 3500      so many requests at most in the whole visit, until all of the world is here. Without it as in
 //                        `REQUESTS`
 //   --private            a private window, which keeps nothing on disk. Its pieces are smaller, so there are more requests
 //   --refuse 1500:60     the server refuses everything (status 429) after so many requests in so many seconds. Without
-//                        it, it never does. The page has to say so, to wait, to ask once, and to go on by itself until
-//                        all of the world is here
+//                        it, it never does. The page has to say so and to wait. Each of its loaders may only try once in
+//                        a while (`pauses.ts`), and all of the world has to be here in the end
 //   --turn <file>        where one stands in line for the card, if this copy of the tools isn't the repository
 //   --stand-in           a stand-in for the engine and the world, without a card: tries this check, not the page.
 //                        <built page> is web/ then, and there are no shard files
@@ -32,6 +33,7 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { takeTurn } from '../flight/src/steps.ts';
 import { serve, type Site } from './line.ts';
+import { askerOf, pausesIn, wholeOnes } from './pauses.ts';
 
 const { values: o, positionals } = parseArgs({ allowPositionals: true, options: {
   at: { type: 'string' }, mbit: { type: 'string', default: '200' }, limit: { type: 'string', default: '40' }, watch: { type: 'string', default: '5' },
@@ -41,7 +43,7 @@ const { values: o, positionals } = parseArgs({ allowPositionals: true, options: 
 const ENGINES = [['chrome', 'chromium'], ['safari', 'webkit']] as const;
 const only = positionals.find((w) => ENGINES.some(([n]) => n === w)), [built, shards] = positionals.filter((w) => w !== only), standIn = o['stand-in'];
 if (o.at ? built || o.break : !built || (!shards && !standIn)) throw new Error('Usage: early.ts <built page> <shard files> [chrome|safari], or --at <address>; see the top of the file');
-if (o.break && !['button', 'pictures'].includes(o.break)) throw new Error('--break is button or pictures');
+if (o.break && !['button', 'pictures', ...(standIn && o.refuse ? ['twice'] : [])].includes(o.break)) throw new Error('--break is button or pictures, or twice with --stand-in and --refuse');
 const limit = Number(o.limit), watch = Number(o.watch), [refuseAt, refuseIn] = (o.refuse ?? '').split(':').map(Number) as [number, number];
 /** Seconds for the rest of the world, after the flight was looked at. */
 const REST = o.refuse ? 420 : 150;
@@ -68,16 +70,27 @@ function world(): Buffer {
   all.write('village', 384 + 40);
   return all;
 }
-/** In place of the engine: the button may come after three seconds, and then there are pictures. */
+/** In place of the engine: the button may come after three seconds, and then there are pictures. Whoever flies gets the
+ *  rest of the world in 40 requests, and when the server refuses, it is tried once after 4.5 s and then every 9 s. */
 const STAND_IN = (broken: string) => `export default async () => {};
 export const page_main = () => {
   const began = performance.now(), screen = window.loadingScreen, { progress, begin } = screen, view = document.getElementById("view");
-  let frames = 0, flies = 0;
+  let frames = 0, flies = 0, here = false;
+  const ask = (part) => fetch("data/village.wshard", { headers: { Range: "bytes=" + part }, cache: "no-store" }).then((r) => r.status === 429);
+  const load = async () => {
+    let refused = (await Promise.all(Array.from({ length: 40 }, (_, i) => ask(i + "-" + i)))).includes(true);
+    if (refused) document.body.insertAdjacentHTML("beforeend", "<p role=status>The server has asked us to slow down</p>");
+    for (let wait = 4500; refused; wait = 9000) {
+      await new Promise((go) => setTimeout(go, ${broken === 'twice'} ? 2000 : wait));
+      refused = await ask("0-0");
+    }
+    here = true;
+  };
   window.engine2 = { state: () => "loading", canFly: () => !!flies, overlay() {}, stop() {}, mouseSpeed() {}, play: () => new Promise(() => {}), pose: async () => {},
     progress: () => ({ frames, cell: [0, 0], at: [0, 2, 0], way: 0 }), results: () => ({ view_to: { pose: [0, 0, 0, 0, 2, 0, 0, 0] } }) };
   const early = () => ${broken !== 'button'} && performance.now() - began > 3000;
-  screen.progress = () => ({ ...progress(), ready: false, share: 0.3, got: 2e8, total: 7e8, left: 20, early: early() });
-  screen.begin = () => { if (early()) { flies = performance.now(); document.getElementById("loading")?.remove(); } return !!flies; };
+  screen.progress = () => ({ ...progress(), ready: here, share: 0.3, got: 2e8, total: 7e8, left: 20, early: early() });
+  screen.begin = () => { if (early()) { flies = performance.now(); document.getElementById("loading")?.remove(); void load(); } return !!flies; };
   const draw = () => {
     requestAnimationFrame(draw);
     if (${broken === 'pictures'} && flies && performance.now() - flies > 2000) return;
@@ -206,11 +219,11 @@ async function visit(name: 'chrome' | 'safari', engine: string, site: Site | nul
     if (shot.length < 12_000) return await red(`it counts pictures, but the middle of the screen is empty (${shot.length} bytes)`);
     if (said.some((s) => s.startsWith('error') || s.startsWith('the page crashed'))) return await red('it flies, but not without errors');
     // The files were given other marks on the way, as online. What comes after that has to come all the same.
-    if (site && !standIn) {
-      const wrong = await counted(site, came, look);
+    if (site) {
+      const wrong = await counted(name, site, came, look);
       if (wrong) return await red(wrong);
     }
-    const after = changed && site ? site.asked.filter((a) => a.at > changed && a.name.endsWith('.wshard')) : [], whole = after.filter((a) => a.status !== 206 && !(a.status === 404 && site!.has(a.name)));
+    const after = changed && site ? site.asked.filter((a) => a.at > changed && a.name.endsWith('.wshard')) : [], whole = site ? wholeOnes(after, site.has) : [];
     if (whole.length || said.some((s) => /not a part|can't be had/.test(s))) return await red(`it flies, but the server's files got another mark, and then ${whole.length} of ${after.length} parts of zones came as whole files`);
     if (changed && site && !after.length) return await red('it flies, but no part of a zone was asked for after the files got another mark. That says nothing: --mbit has to be less');
     console.log(`ok    ${name}: "Fly early" came after ${came} s, and then ${each.join(', ')} pictures a second${changed && site ? `, and ${after.length} parts of zones after the files got another mark` : ''}. ${join(out, `${name}.png`)}`);
@@ -225,7 +238,7 @@ async function visit(name: 'chrome' | 'safari', engine: string, site: Site | nul
 
 /** Waits until all of the world is here, and says what is wrong with the requests that it took. GitHub Pages refuses
  *  everything after some thousands in a few minutes, for all who share an address. */
-async function counted(site: Site, came: string, look: () => Promise<Look | null>): Promise<string> {
+async function counted(name: string, site: Site, came: string, look: () => Promise<Look | null>): Promise<string> {
   let now: Look | null = null, says = 0;
   for (const end = Date.now() + REST * 1000; Date.now() < end && !now?.ready; await sleep(250)) {
     now = await look();
@@ -238,18 +251,19 @@ async function counted(site: Site, came: string, look: () => Promise<Look | null
   for (const a of all) sums.set(sort(a), (sums.get(sort(a)) ?? 0) + 1);
   const mb = all.reduce((sum, a) => sum + a.sent, 0) / 1e6, cut = all.filter((a) => a.cut).length;
   console.log(`      ${all.length} requests for ${mb.toFixed(0)} MB, ${before} of them before "Fly early", ${cut} broken off, ${refused.length} refused; ${[...sums].map(([what, n]) => `${what} ${n}`).join(', ')}`);
-  // Each group of refusals: when it came, and how many. After the first ones there may only be single tries.
-  const groups: number[][] = [];
-  for (const a of refused) (groups.length && a.at - began - groups.at(-1)![0]! < 2000 ? groups.at(-1)! : (groups.push([a.at - began]), groups.at(-1)!)).push(a.at);
-  if (refused.length) console.log(`      refused after ${groups.map((g) => `${(g[0]! / 1000).toFixed(1)} s (${g.length - 1})`).join(', ')}; the last request that was answered came after ${((all.findLast((a) => a.status !== 429)!.at - began) / 1000).toFixed(1)} s`);
+  // All that was asked for from the first refusal until the server answered again, and by whom.
+  const pauses = pausesIn(all), after = (at: number) => `${((at - began) / 1000).toFixed(1)} s`;
+  if (o.refuse) writeFileSync(join(out, `${name}-asked.json`), JSON.stringify({ began, asked: all }));
+  for (const p of pauses) {
+    console.log(`      refused from ${after(p.from)} on, and answered again ${p.to < Infinity ? `after ${after(p.to)}` : 'never'}. Asked for meanwhile:`);
+    for (const a of p.asked) console.log(`        ${after(a.at)} ${askerOf(a.name)}: ${a.name} ${a.range || 'whole'}, ${a.status}`);
+  }
   if (!now?.ready) return `not all of the world is here ${REST} s later`;
   const most = Number(o.requests ?? REQUESTS[name]![Number(o.private)]);
   if (!o.refuse) return refused.length ? `the server refused ${refused.length} requests, after ${all.indexOf(refused[0]!)}` : all.length > most ? `the visit took ${all.length} requests, and ${most} are allowed` : '';
-  // The first refusals come together. Then nobody may ask for anything, until one tries.
-  const starts = refused.filter((a, i) => !i || a.at - refused[i - 1]!.at > 2000);
-  const early = starts.flatMap((s) => all.filter((a) => a.at > s.at + 1000 && a.at < s.at + 3900 && !/music/.test(a.name)));
   if (!refused.length) return 'the server never had to refuse anything, which says nothing';
-  if (early.length) return `the server asked for a pause, and ${early.length} requests came in the middle of it: ${early.slice(0, 5).map((a) => a.name).join(', ')}`;
+  const early = pauses.flatMap((p) => p.wrong);
+  if (early.length) return `the server asked for a pause, and ${early.length} requests came in the middle of it: ${early.slice(0, 5).join('; ')}`;
   return says ? '' : 'the server asked for a pause, and the page never said so';
 }
 
@@ -267,7 +281,7 @@ try {
     // Another port each time is another address.
     const site = page ? await serve(page, data!, work) : null;
     site?.line(Number(o.mbit) || null, 50);
-    if (o.refuse && !standIn) site?.refuse(refuseAt, refuseIn);
+    if (o.refuse) site?.refuse(refuseAt, refuseIn);
     if (!(await visit(name, engine, site))) bad++;
     site?.close();
   }
