@@ -57,7 +57,7 @@ impl World<'_> {
             .out_of(&[HERE], &body, feet + Vec3::Y * (TALL * 0.5))
             .length()
     }
-    /// The same for all but the head, which a lift may carry into a beam. The body stays whole.
+    /// The same for all but the head, which a lift may carry into something low.
     fn without_head(&self, feet: Vec3) -> f32 {
         let body = Body::capsule(0.3, 1.4);
         self.touch
@@ -362,7 +362,9 @@ fn main() {
                 Who::Foot(w) => w.counts.rescued + w.counts.freed,
                 Who::Board(r) => r.counts.rescued + r.counts.freed,
             };
-            let fine = near == all && on * 2 > all && put == 0 && slid < 0.05 && deep < 0.05;
+            // Whoever stands nearer to the landing than they are wide is moved aside by it once, and stays there.
+            let fine =
+                near == all && on * 2 > all && put == 0 && slid < 0.1 && deep < 0.05 && head < 0.05;
             bad += !fine as u32;
             println!(
                 "{name:26} {how:8} {t:5.0} {:6.1} {went:5.0} {slid:6.3} {deep:6.3} {head:6.3} {put:5} {:7.1}{}{}",

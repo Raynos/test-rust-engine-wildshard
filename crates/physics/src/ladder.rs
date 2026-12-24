@@ -29,6 +29,8 @@ const STRAIGHT: [f32; 3] = [0.0, 0.01, 0.04];
 const SLANTS: f32 = 0.6;
 const DODGES: [f32; 5] = [0.0, 0.25, -0.25, 0.5, -0.5];
 const LOOKS: f32 = 0.25;
+/// Metres that stay between the head and what is over it.
+const NEARS: f32 = 0.03;
 /// They take hold this near to it, and this far beside it.
 const REACH: f32 = 0.8;
 const BESIDE: f32 = 0.2;
@@ -380,7 +382,12 @@ impl Held {
                 level
             };
             let leg = leg.clamp_length_max(most);
-            if free(feet, leg) && (straight || free(feet, level) && free(feet + level, on)) {
+            // Close under something it goes round. Once the head touches that it could go nowhere.
+            let near_it = Vec3::Y * NEARS * if up == 0.0 { 0.0 } else { up.signum() };
+            if free(feet, leg)
+                && (straight && free(feet + leg, near_it)
+                    || !straight && free(feet, level) && free(feet + level, on))
+            {
                 to = feet + leg;
                 (self.aside, self.dodge) = (aside, dodge);
                 found = true;
@@ -390,13 +397,6 @@ impl Held {
         if up < 0.0 && !found && (above < NEAR_TOP || stands()) {
             // Down where the ground slants, or on a ledge that is too wide to climb round.
             return Goes::Off;
-        }
-        if !found && up != 0.0 {
-            // Whoever touches something feels it in every direction, and would hang there for good.
-            let out = touch.out_of(near, body, feet + middle);
-            if out != Vec3::ZERO && out.length() < 0.03 {
-                to = feet + out + out.normalize() * 0.005;
-            }
         }
         self.out = self.face.off(to)[0].max(OUT[0]);
         let by = to - feet;

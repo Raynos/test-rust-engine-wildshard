@@ -276,7 +276,7 @@ fn main() {
             }
             let high = j.w.feet().y;
             // And it holds them.
-            for _ in 0..30 {
+            for _ in 0..60 {
                 j.go(world, m, -m.out, false);
             }
             // Up a low one the jump leads by itself.
