@@ -817,6 +817,10 @@ Nothing is open. All settled on 2026-12-22:
 
 Newest first. Each line says what the plan said, what happened, and what replaced it.
 
+- **2026-12-24, one recook of all ten zones, overnight.** No more cooks of single zones. In it: walls that get too
+  bright from far away, texture positions stored once, the smaller form, floating water, Sky Reach's wall foot,
+  bending cloth. Sources and cook are frozen at 01:45; it starts when the Mac is empty. Goal: 380 MB or less, same
+  look, pictures checked once per zone.
 - **2026-12-24, copies with their own light: dropped.** Priced on a whole cook of Cratefall: about 9 MB over all ten
   zones, not 12 to 18, because the new coder already takes much of the same bytes and the baked colour differs from
   copy to copy. All ten with the same look: about 380 MB.
