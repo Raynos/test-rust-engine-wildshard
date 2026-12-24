@@ -668,8 +668,12 @@ mod native {
                         t.settle(at, dir(0.8, pitch), 60.0, false);
                         let from = t.brain.stats;
                         let way = dir(0.8, 0.0);
-                        t.vel = way.map(|x| x * fly);
                         let mut p = at.moved([0.0, (h.ground + 60.0 - at.m[1]).max(0.0), 0.0]);
+                        // First at rest up there: neither the turn just before nor the way up is part of the flight.
+                        t.vel = [0.0; 3];
+                        t.settle(p, dir(0.8, pitch), 10.0, false);
+                        let from = t.brain.stats;
+                        t.vel = way.map(|x| x * fly);
                         let (mut most, mut wrong, mut lowest, mut low_models) =
                             (0.0f32, 0u32, 1.0f32, 1.0f32);
                         let (mut pages, mut bare) = (0u32, 0usize);
