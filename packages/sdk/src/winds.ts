@@ -27,11 +27,20 @@ export interface LiftOptions {
 export interface BlastOptions { from: Point; to: Point; /** Metres that the arc is higher than the straight way. */ high: number; seconds: number; /** A place that it goes round, seen from above. */ round?: Point }
 /** Ground without a way on. Somebody who falls there is back where they came from after 4 seconds; somebody who flew there stays. */
 export interface LostOptions { at: Point; radius: number; /** Metres above and below that belong to it. */ high: number }
+/** What somebody climbs hand over hand: a straight ladder, or a flat wall, where they go sideways too. */
+export interface ClimbOptions {
+  /** The middle of its foot and of its head, on the rungs or on the face of the wall. Its head is as high as the ground that it leads to. */
+  foot: Point; head: Point;
+  /** The way from the wall to whoever climbs it, x and z. */
+  out: readonly [number, number];
+  /** How wide somebody can climb it. 0.9 if left out. */
+  width?: number;
+}
 
 /** A shaft through rock, from its middle at the bottom up to `top`. */
 export interface DarkOptions { at: Point; top: number; radius: number }
 
-/** What a zone says of its air. `zone.winds` is one. */
+/** What a zone says of its air, and of what can be climbed: both go into the same file. `zone.winds` is one. */
 export class Winds {
   private readonly lines: string[] = [];
   private readonly names = new Set<string>();
@@ -70,6 +79,15 @@ export class Winds {
   dark(name: string, o: DarkOptions): void {
     const at = triple(o.at); this.above('dark', name, { radius: o.radius, height: o.top - at[1] });
     this.add('dark', name, [...at, o.top, o.radius]);
+  }
+  /** A straight ladder. */
+  ladder(name: string, o: ClimbOptions): void { this.climb('ladder', name, o); }
+  /** A wall that can be climbed. Low ones and ledges need no mark: whoever pushes against an edge below 2.2 m gets up on it anywhere. */
+  wall(name: string, o: ClimbOptions): void { this.climb('wall', name, o); }
+  private climb(what: string, name: string, o: ClimbOptions): void {
+    const foot = triple(o.foot), head = triple(o.head), long = Math.hypot(...o.out), width = o.width ?? .9;
+    this.above(what, name, { height: head[1] - foot[1] - .5, width, 'way out': long });
+    this.add(what, name, [...foot, ...head, o.out[0] / long, o.out[1] / long, width / 2]);
   }
   /** The text of `name.winds`, or nothing if there is nothing to say. */
   text(): string | undefined { return this.lines.length ? `winds 1\n${this.lines.join('\n')}\n` : undefined; }

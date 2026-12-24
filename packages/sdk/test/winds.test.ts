@@ -17,6 +17,15 @@ test('winds and lost ground become lines of text, and a zone without them says n
   ]);
 });
 
+test('ladders and walls go into the same file', () => {
+  const { winds } = new Zone('high', 1, 'full');
+  winds.ladder('to the loft', { foot: [1, 0, 2], head: [1, 4, 2], out: [0, 2] });
+  winds.wall('quarry', { foot: [5, 0, 0], head: [6, 9, 0], out: [-1, 0], width: 6 });
+  assert.deepEqual(winds.text()?.trimEnd().split('\n'), ['winds 1', 'ladder to-the-loft 1 0 2 1 4 2 0 1 0.45', 'wall quarry 5 0 0 6 9 0 -1 0 3']);
+  assert.throws(() => winds.ladder('flat', { foot: [0, 0, 0], head: [0, 0, 0], out: [1, 0] }), /height is/);
+  assert.throws(() => winds.ladder('no way', { foot: [0, 0, 0], head: [0, 3, 0], out: [0, 0] }), /way out is 0/);
+});
+
 test('a wind that cannot blow is refused with a way out', () => {
   const { winds } = new Zone('airy', 1, 'full'), good = { along: [[0, 0, 0], [9, 0, 0]] as const, radius: 5, speed: 20 };
   winds.stream('a', good);

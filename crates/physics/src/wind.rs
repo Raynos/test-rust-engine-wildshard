@@ -5,6 +5,7 @@
 //! it is carried. While it is, it neither falls by itself nor holds on to the ground.
 
 use crate::body::Body;
+use crate::ladder::Face;
 use crate::pool::{Here, Near};
 use crate::walker::STEP;
 use glam::Vec3;
@@ -107,6 +108,8 @@ pub struct Winds {
     deep: Option<f32>,
     /// The bottom of a shaft through rock, its top and how wide it is.
     dark: Vec<(Vec3, f32, f32)>,
+    /// What can be climbed hand over hand. It isn't air, but it comes in the same file.
+    faces: Vec<Face>,
 }
 
 impl Winds {
@@ -119,6 +122,8 @@ impl Winds {
     /// - `lost name x y z radius high`: ground without a way on
     /// - `deep name y`: a fall ends here
     /// - `dark name x y z top radius`: rock that a wind carries people through. The picture goes dark there
+    /// - `ladder name x y z x y z nx nz half`: its foot and its head, the way out of it, half its width
+    /// - `wall name ...`, the same: a wall that can be climbed, along it too
     pub fn read(text: &str) -> Result<Winds, String> {
         let mut lines = text.lines();
         if lines.next().map(str::trim) != Some("winds 1") {
@@ -157,7 +162,13 @@ impl Winds {
                 ("lost", 5) => all.lost.push((at(0), n[3], n[4])),
                 ("deep", 1) => all.deep = Some(n[0]),
                 ("dark", 5) => all.dark.push((at(0), n[3], n[4])),
-                ("stream" | "lift" | "blast" | "lost" | "deep" | "dark", _) => return Err(odd()),
+                ("ladder" | "wall", 9) => {
+                    all.faces.push(Face::read(&n, what == "wall").ok_or_else(odd)?);
+                }
+                (
+                    "stream" | "lift" | "blast" | "lost" | "deep" | "dark" | "ladder" | "wall",
+                    _,
+                ) => return Err(odd()),
                 _ => {}
             }
         }
@@ -304,6 +315,10 @@ impl Air {
     pub fn put(&mut self, zone: u32, winds: Winds) {
         self.zones.retain(|z| z.0 != zone);
         self.zones.push((zone, winds));
+    }
+    /// What can be climbed in a kind of zone.
+    pub fn faces(&self, zone: u32) -> &[Face] {
+        self.of(zone).map_or(&[], |w| &w.faces)
     }
     fn of(&self, zone: u32) -> Option<&Winds> {
         self.zones.iter().find(|z| z.0 == zone).map(|z| &z.1)
