@@ -240,32 +240,40 @@ fn a_lift_keeps_who_walks_about_on_it_under_a_low_beam() {
 
 #[test]
 fn a_lift_takes_nobodys_head_into_a_beam() {
-    let keys = way(Vec3::new(0., 0.2, 0.), Vec3::new(0., 5.2, 0.));
+    // As fast as Cratefall's course lift, with its beam 1.5 m over where it rests.
+    let keys = way(Vec3::new(0., 0.2, 0.), Vec3::new(0., 12.2, 0.));
     let mut world = floor(0.0);
-    world.extend(block(Vec3::new(-0.2, 6.7, -5.), Vec3::new(0.2, 7.1, 5.)));
+    world.extend(block(
+        Vec3::new(-0.2, 13.7, -2.15),
+        Vec3::new(0.2, 14.1, 2.15),
+    ));
     let body = Body::capsule(0.3, TALL);
-    // Whoever stands under it, and whoever walks to and fro under it.
-    for far in [0.0, 0.5] {
+    for how in ["stands", "walks", "runs"] {
         let mut t = zone(&world, mover(&keys), &keys, false);
         let mut w = on(Vec3::new(0., 0.3, 0.));
-        let mut now = 0.0;
+        let (mut now, mut most) = (0.0f64, 0.0f32);
         while now < 40.0 {
             now += DT as f64;
             t.set_time(now);
-            let to = Vec3::X * if now % 2.0 < 1.0 { far } else { -far };
-            let way = (to - w.feet()).with_y(0.0).clamp_length_max(1.0);
-            w.go(
-                &t,
-                &HERE,
-                walks(if far > 0.0 { way } else { Vec3::ZERO }),
-                DT,
-            );
-            let deep = t.out_of(&HERE, &body, w.feet() + Vec3::Y * TALL * 0.5);
-            assert!(
-                now < 0.5 || deep.length() < 0.05 && w.rides_along(),
-                "{deep} at {now}, {far}: {w:?}"
-            );
+            let s = now as f32;
+            let to = match how {
+                "walks" => Vec3::X * if s % 2.0 < 1.0 { 0.5 } else { -0.5 },
+                "runs" => Vec3::new((s * 3.0).sin(), 0.0, (s * 3.0).cos()) * 0.6,
+                _ => w.feet(),
+            };
+            let way = ((to - w.feet()) * if how == "runs" { 3.0 } else { 1.0 }).with_y(0.0);
+            let wish = Wish {
+                run: how == "runs",
+                ..walks(way.clamp_length_max(1.0))
+            };
+            w.go(&t, &HERE, wish, DT);
+            if now > 0.5 {
+                let deep = t.out_of(&HERE, &body, w.feet() + Vec3::Y * TALL * 0.5);
+                most = most.max(deep.length());
+                assert!(w.rides_along(), "{how} at {now}: {w:?}");
+            }
         }
+        assert!(most < 0.05, "{how}: {most} m in the beam");
         assert!(w.counts.rescued + w.counts.freed == 0, "{w:?}");
     }
 }

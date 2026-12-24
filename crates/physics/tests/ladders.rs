@@ -138,14 +138,22 @@ fn of_two_beside_each_other_they_take_the_one_that_they_face() {
 
 #[test]
 fn from_a_ledge_close_under_the_top_they_get_up_too() {
-    // Too high for a step, and too low for a pull.
-    let ledge = block(Vec3::new(2., 7.4, -1.), Vec3::new(2.9, 7.6, 1.));
-    let t = tower(LADDER, ledge);
-    let mut w = on(Vec3::new(2.4, 7.62, 0.));
-    for _ in 0..120 {
-        go(&mut w, &t, Vec3::X, false);
+    // On the last rung, on a narrow ledge and on a wide one: too high for a step from there, or too low for a pull.
+    for (front, back) in [(2.86, 2.92), (2.7, 2.9), (2.0, 2.9)] {
+        for high in [7.5, 7.6, 7.7, 7.76] {
+            let ledge = block(
+                Vec3::new(front, high - 0.05, -0.35),
+                Vec3::new(back, high, 0.35),
+            );
+            let t = tower(LADDER, ledge);
+            let mut w = on(Vec3::new(2.68, high + 0.02, 0.));
+            for _ in 0..150 {
+                go(&mut w, &t, Vec3::X, false);
+            }
+            let up = w.feet().y > 7.95 && w.feet().x > 3.0;
+            assert!(up, "from {front} at {high}: {w:?}");
+        }
     }
-    assert!(w.feet().y > 7.95 && w.feet().x > 3.0, "{w:?}");
 }
 
 #[test]
