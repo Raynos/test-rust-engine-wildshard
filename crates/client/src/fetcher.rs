@@ -346,8 +346,9 @@ impl Fetcher {
         }
         // The others open when somebody asks about them.
         for kind in kinds().map(|k| k as u32) {
-            if self.openings.borrow().is_told(kind as usize) && !open.contains(&kind) {
-                self.tell_open(kind);
+            let openings = self.openings.borrow();
+            if openings.is_told(kind as usize) && !open.contains(&kind) {
+                self.tell_open(kind, openings.opens_bare(kind as usize, self.eye.get().0));
             }
         }
         self.pump();
@@ -562,7 +563,8 @@ impl Fetcher {
         line.open_first(until);
         for kind in kinds {
             line.opens(kind as usize, true);
-            self.tell_open(kind);
+            let bare = self.openings.borrow().opens_bare(kind as usize, eye);
+            self.tell_open(kind, bare);
         }
     }
 
@@ -579,7 +581,7 @@ impl Fetcher {
         let far = &mut *self.openings.borrow_mut();
         for kind in far.far(eye, now, most, |k| line.opening(k)) {
             line.opens(kind as usize, true);
-            self.tell_open(kind);
+            self.tell_open(kind, far.opens_bare(kind as usize, eye));
         }
     }
 
@@ -595,9 +597,9 @@ impl Fetcher {
         }
     }
 
-    fn tell_open(&self, kind: u32) {
-        let bare = self.openings.borrow().holds() as u32;
-        let open = Array::of3(&tells::OPEN.into(), &kind.into(), &bare.into());
+    /// `bare`: without its fields of plants, which then come after `go_on`.
+    fn tell_open(&self, kind: u32, bare: bool) {
+        let open = Array::of3(&tells::OPEN.into(), &kind.into(), &(bare as u32).into());
         let _ = self.worker_of(kind as usize).post_message(&open);
     }
 

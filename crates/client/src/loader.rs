@@ -895,7 +895,7 @@ async fn open_front(
                 bytes: Vec::new(),
                 way: None,
                 passed: false,
-                bare: loader.bare.get(),
+                bare: loader.bare.borrow().contains(&kind),
                 start: None,
                 front: 0,
                 wanted: 0,
@@ -1091,8 +1091,8 @@ pub struct Loader {
     closing: RefCell<Closing>,
     /// The zones to open, one after another, and the one that is being opened.
     to_open: RefCell<VecDeque<usize>>,
-    /// Until one can fly, zones open without their fields of plants. Those that did wait here for the rest.
-    bare: Cell<bool>,
+    /// Until one can fly, these open without their fields of plants. Those that did wait here for the rest.
+    bare: RefCell<Vec<usize>>,
     bare_ones: RefCell<VecDeque<Bare>>,
     /// The first answer is out. Before that no other zone is opened.
     has_begun: Cell<bool>,
@@ -1236,11 +1236,15 @@ impl Loader {
             }
             tells::STOPPED => set_stopped(n(1) == 1),
             tells::OPEN => {
-                self.bare.set(n(2) == 1);
+                let kind = n(1);
+                self.bare.borrow_mut().retain(|&k| k != kind);
+                if n(2) == 1 {
+                    self.bare.borrow_mut().push(kind);
+                }
                 self.open_later(n(1));
             }
             tells::PLANTS => {
-                self.bare.set(false);
+                self.bare.borrow_mut().clear();
                 if self.opening.get().is_none() && self.to_open.borrow().is_empty() {
                     self.open_all();
                 }
@@ -1438,9 +1442,9 @@ impl Loader {
                     me.open_one(kind).await;
                     continue;
                 }
-                let next = match me.bare.get() {
-                    true => None,
-                    false => me.bare_ones.borrow_mut().pop_front(),
+                let next = match me.bare.borrow().is_empty() {
+                    true => me.bare_ones.borrow_mut().pop_front(),
+                    false => None,
                 };
                 match next {
                     Some(bare) => me.dress(bare).await,
@@ -2050,7 +2054,7 @@ pub async fn start(data: &JsValue) {
         in_pieces: Cell::default(),
         packs: Cell::new(PACKS),
         to_open: RefCell::default(),
-        bare: Cell::default(),
+        bare: RefCell::default(),
         bare_ones: RefCell::default(),
         has_begun: Cell::default(),
         opening: Cell::default(),

@@ -112,6 +112,12 @@ impl Openings {
         self.within.is_some()
     }
 
+    /// Its fields of plants may wait until one can fly. Never those of a zone right beside the camera.
+    pub fn opens_bare(&self, kind: usize, eye: [f32; 3]) -> bool {
+        let is_beside = |c: &[i32; 2]| metres(c, [eye[0], eye[2]]) <= BESIDE;
+        self.holds() && !self.cells[kind].iter().any(is_beside)
+    }
+
     pub fn all_fit(&mut self, fits: bool) {
         self.fits = fits;
     }
@@ -452,7 +458,11 @@ mod tests {
         // Near an edge the next zone belongs to it.
         let edge = [CELL_METRES * 0.5 - 20.0, 2.0, 0.0];
         assert_eq!(o.look(edge, [0.0; 2], 0.0, 0.0), [kind(1, 0)]);
+        let bare = |o: &Openings, k: u32| o.opens_bare(k as usize, here);
+        assert!(!bare(&o, kind(0, 0)), "one stands among its plants");
+        assert!(bare(&o, kind(1, 0)));
         o.go_on();
+        assert!(!bare(&o, kind(1, 0)));
         assert_eq!(o.look(here, [0.0; 2], 0.0, 0.0).len(), 23);
         assert!(!o.holds());
     }
