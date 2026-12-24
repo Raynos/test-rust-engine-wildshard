@@ -41,7 +41,7 @@ fn main() {
                     Made::Same => (a, [plain; 2]),
                 };
                 if matches!(made[i], Made::Better(_)) {
-                    worse += (0..4).any(|k| b[k] > a[k] + 0.5) as u32;
+                    worse += (0..4).any(|k| b[k].sqrt() > a[k].sqrt() + 1.01) as u32;
                 }
                 for k in 0..4 {
                     was[k] += a[k] as f64 * shown;

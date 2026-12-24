@@ -519,7 +519,8 @@ impl Coder<'_> {
 /// Blocks for the tiles that the cook's own are too far off for: under 28 dB. One line through four channels can't hold
 /// what they have nothing to do with each other: the two slopes of a relief, or four noises in one picture. There
 /// each block is written in whichever way is nearest, mostly with a scale of its own for one channel. A tile
-/// changes only if that makes it better by half a dB and no channel worse.
+/// changes only if that makes it better by half a dB, and no channel is further off than before by more than one step of
+/// 255 on average.
 pub struct Careful(format::coder::astc::Careful);
 impl Default for Careful {
     fn default() -> Self {
@@ -535,15 +536,15 @@ impl Careful {
         let was = channels(old, source);
         let mut weigh = [1.0; 4];
         // What is best for all together may take from one. Then that one counts for more, and all is done again.
-        for _ in 0..8 {
+        for _ in 0..16 {
             let new = self.weighed(old, source, weigh);
             let is = channels(&new, source);
-            let worse: [bool; 4] = std::array::from_fn(|k| is[k] > was[k] + 0.5);
+            let worse: [bool; 4] = std::array::from_fn(|k| is[k].sqrt() > was[k].sqrt() + 1.0);
             if !worse.contains(&true) {
                 let better = is.iter().sum::<f32>() < was.iter().sum::<f32>() * 0.89;
                 return if better { Cow::Owned(new) } else { Cow::Borrowed(old) };
             }
-            (0..4).filter(|k| worse[*k]).for_each(|k| weigh[k] *= 2.0);
+            (0..4).filter(|k| worse[*k]).for_each(|k| weigh[k] *= 1.3);
         }
         Cow::Borrowed(old)
     }
