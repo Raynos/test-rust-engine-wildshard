@@ -2,8 +2,8 @@
 //! `cargo run --release -p physics --example carries -- zone.wshard zone.carries`
 //!
 //! Each is ridden standing, walking to and fro, running in circles, jumping, and on the board. It fails if somebody is
-//! left behind, slides, is in something solid, or is put back. Then it says where one can walk off it while it rests, and
-//! back on. With `ONE=name` only those whose name begins so, and
+//! left behind, slides, is in something solid, or is put back. The same if one stands still on its middle or round
+//! that from any of its stops on. Then it says where one can walk off it while it rests, and back on. With `ONE=name` only those whose name begins so, and
 //! with `SAY=0.5` where the rider is every half second. `ROUNDS=10` rides ten rounds.
 //! `LADDER="ladder a x y z x y z nx nz half"`: somebody takes this one from the highest stop, and must stay on it.
 
@@ -163,6 +163,58 @@ impl World<'_> {
         } else {
             Err(said)
         }
+    }
+    /// Stands still on its middle and round that for a round, from each of its stops on. Gives how many did, and those
+    /// who didn't end where they began: from which height, where on it, when they were off, and where they are then.
+    fn stays(&mut self, index: usize, period: f64) -> (u32, Vec<String>) {
+        let pose = |w: &Self, s: f64| w.touch.carries(0).expect("its movers").list(s)[index].2;
+        let (mut all, mut lost, mut stops) = (0, Vec::new(), Vec::<f32>::new());
+        for k in 0..160 {
+            let s = 1000.0 + period * k as f64 / 160.0;
+            let at = pose(self, s);
+            let rests = at.pos.distance(pose(self, s + 1.5).pos) < 0.05;
+            if !rests || stops.iter().any(|y| (y - at.pos.y).abs() < 1.0) {
+                continue;
+            }
+            stops.push(at.pos.y);
+            let own = |p: Vec3| at.turn.inverse() * (p - at.pos);
+            let places = self.places(index, s);
+            let mut done: Vec<Vec3> = Vec::new();
+            for to in [[0.0, 0.0], [0.7, 0.0], [-0.7, 0.0], [0.0, 0.7], [0.0, -0.7]] {
+                let to = Vec3::new(to[0], 0.0, to[1]);
+                let far = |p: &Vec3| (own(*p) - to).with_y(0.0).length();
+                let near = places.iter().min_by(|a, b| far(a).total_cmp(&far(b)));
+                let Some(&place) = near.filter(|p| !done.contains(p)) else {
+                    continue;
+                };
+                done.push(place);
+                self.touch.set_time(s);
+                self.fetch(place);
+                let mut w = Walker::new(place + Vec3::Y * EYES, Vec3::ZERO);
+                let (mut t, mut off) = (0.0, None);
+                while t < period {
+                    self.walk(&mut w, s + t, 0.1, Vec3::ZERO);
+                    t += 0.1;
+                    let p = pose(self, s + t);
+                    let by = p.turn.inverse() * (w.feet() - p.pos) - own(place);
+                    if off.is_none() && (by.length() > 0.6 || !w.rides_along() && t > 0.5) {
+                        off = Some((t, w.feet()));
+                    }
+                }
+                all += 1;
+                let p = pose(self, s + t);
+                let by = p.turn.inverse() * (w.feet() - p.pos) - own(place);
+                if by.length() > 0.6 {
+                    let (t, feet) = off.unwrap_or((t, w.feet()));
+                    lost.push(format!(
+                        "from y {:.1} at {:.2} on it: off after {t:.1} s at {feet:.2}",
+                        at.pos.y,
+                        own(place)
+                    ));
+                }
+            }
+        }
+        (all, lost)
     }
     /// The heights at which it rests, with the number of 16 ways that lead off it there and those that lead back on.
     fn stops(&mut self, index: usize, period: f64) -> Vec<(f32, u32, u32)> {
@@ -430,6 +482,13 @@ fn main() {
             bad += said.is_err() as u32;
             println!("{name:26} a ladder beside it: {said:?}");
         }
+        let (all, lost) = world.stays(i, *period as f64);
+        bad += lost.len() as u32;
+        println!(
+            "{name:26} stands still from its stops on: {} of {all} stay on it",
+            all as usize - lost.len()
+        );
+        lost.iter().for_each(|l| println!("   {l}  <--"));
         for (y, off, on) in world.stops(i, *period as f64) {
             println!(
                 "{name:26} rests at y {y:.1}: {off} of 16 ways lead off it, {on} of them back on"
