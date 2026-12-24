@@ -36,10 +36,9 @@ was a first one. Four times in one night a yes came from too few looks.
 - [ ] **All ten zones under 240 MB.** Proof: the sum of the files online. Now
       388 MB. About 360 is possible without any change of the picture. The rest
       changes the zones, so Jake sees each pair of pictures first.
-- [ ] **"Fly early" within 6 seconds** at 50 Mbit/s, in Chrome and in Safari's
-      engine at phone size. Proof: the first-visit timeline, quiet. Online
-      now: 8.5 and 6.6 seconds (`64750a32`). `06a76f31`, which goes online
-      next: 5.4 in Chrome and 5.0 in Safari's engine, the slowest of three
+- [x] **"Fly early" within 6 seconds** at 50 Mbit/s, in Chrome and in Safari's
+      engine at phone size. Proof: the first-visit timeline, quiet. `06a76f31`:
+      5.4 seconds in Chrome and 5.0 in Safari's engine, the slowest of three
       each, with somebody living in the world every time. All six were first
       visits, with an empty cache and shaders new to this Mac, at a load of 11
       at most. 1 place in 1 of 10 zones: the start.

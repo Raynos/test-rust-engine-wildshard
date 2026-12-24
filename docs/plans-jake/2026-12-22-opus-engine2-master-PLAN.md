@@ -817,6 +817,15 @@ Nothing is open. All settled on 2026-12-22:
 
 Newest first. Each line says what the plan said, what happened, and what replaced it.
 
+- **2026-12-24, release 38.1 online (13:19), engine `c6ba4d2b`: zones load to their end.** Twenty minutes after 38 went
+  up, a visit to the public page found that it gave up Pine Hollow and Signal Dunes after a minute and said that a new
+  version of the world was there. There was none. GitHub Pages keeps each file on several servers, each with a time and
+  a mark (ETag) of its own, and every few minutes another one answers: four of the ten zone files changed their mark
+  at 12:43:48, with the same bytes. The page asked for each piece "only if the file still has this mark" (`If-Range`,
+  since `875606c5`), so the server sent whole files instead of pieces. 37 has the same fault. No check had seen it,
+  because our own test server never changed a mark. Now the length of the whole file and the checksum of each piece
+  decide. Proof: `early.ts` gives all files other marks from the first moment on. 38 gets 95 of 95 parts as whole
+  files in Chrome and 112 of 112 in Safari's engine, 38.1 none. The rest of the page and the world's files are those of 38.
 - **2026-12-24, release 38 online (12:20), engine `06a76f31`: life around you.** Up to 20 inhabitants walk, ride and
   climb in the zones around you, on a phone up to 6. Each has a name over their head and a small house beside it,
   which says that the computer plays them. They live in the page itself and wave. One can't talk with them yet. Real
