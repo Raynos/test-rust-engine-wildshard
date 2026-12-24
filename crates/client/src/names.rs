@@ -154,8 +154,45 @@ mod card {
         Ok(c)
     }
 
+    /// Somebody who lives here has a small house instead of the word that says so, and is less bright than people are.
+    const HOUSE: f64 = 0.62;
+    const GAP: f64 = 0.2;
+    const LIVES_HERE: &str = "#cfe3d2";
+
+    /// Its walls and roof, `size` wide, with the left foot at `x`, `y`.
+    fn house(c: &OffscreenCanvasRenderingContext2d, x: f64, y: f64, size: f64) {
+        let points = [
+            (0.12, 0.0),
+            (0.12, -0.5),
+            (-0.04, -0.5),
+            (0.5, -1.0),
+            (1.04, -0.5),
+            (0.88, -0.5),
+            (0.88, 0.0),
+            (0.62, 0.0),
+            (0.62, -0.32),
+            (0.38, -0.32),
+            (0.38, 0.0),
+        ];
+        c.begin_path();
+        for (a, b) in points {
+            c.line_to(x + a * size, y + b * size);
+        }
+        c.close_path();
+        c.stroke();
+        c.fill();
+    }
+
     /// The name, white with a black edge, in the middle of the row. And how much of its width that takes.
-    fn write(c: &OffscreenCanvasRenderingContext2d, name: &str) -> Result<(Vec<u8>, f32), JsValue> {
+    fn write(
+        c: &OffscreenCanvasRenderingContext2d,
+        name: &Name,
+    ) -> Result<(Vec<u8>, f32), JsValue> {
+        let is_home = name.is_a_bots();
+        let name = match name.as_str().split_once(' ') {
+            Some((_, own)) if is_home => own,
+            _ => name.as_str(),
+        };
         let [wide, high] = [painter::WIDE, painter::HIGH].map(f64::from);
         let font = |size: f64| {
             c.set_font(&format!(
@@ -163,15 +200,24 @@ mod card {
             ));
         };
         font(LETTERS);
-        let long = c.measure_text(name)?.width();
+        let aside = if is_home {
+            LETTERS * (HOUSE + GAP)
+        } else {
+            0.0
+        };
+        let long = c.measure_text(name)?.width() + aside;
         let part = ((wide - 2.0 * EDGE) / long.max(1.0)).min(1.0);
         font((LETTERS * part).floor());
         c.clear_rect(0.0, 0.0, wide, high);
         c.set_stroke_style_str("#000");
-        c.set_fill_style_str("#fff");
+        c.set_fill_style_str(if is_home { LIVES_HERE } else { "#fff" });
         let foot = high * 0.72;
-        c.stroke_text(name, wide / 2.0, foot)?;
-        c.fill_text(name, wide / 2.0, foot)?;
+        if is_home {
+            house(c, (wide - long * part) / 2.0, foot, LETTERS * HOUSE * part);
+        }
+        let middle = (wide + aside * part) / 2.0;
+        c.stroke_text(name, middle, foot)?;
+        c.fill_text(name, middle, foot)?;
         let seen = c.get_image_data(0, 0, wide as i32, high as i32)?;
         let takes = ((long * part + 2.0 * EDGE) / wide).min(1.0);
         Ok((seen.data().0, takes as f32))
@@ -199,7 +245,7 @@ mod card {
                 if paper.is_none() {
                     *paper = self::paper().ok();
                 }
-                let written = paper.as_ref().and_then(|c| write(c, name.as_str()).ok());
+                let written = paper.as_ref().and_then(|c| write(c, name).ok());
                 let Some((painted, wide)) = written else {
                     return 0.0;
                 };

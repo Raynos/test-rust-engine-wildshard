@@ -2,12 +2,13 @@
 //!
 //! `ways [--data out] [--world world] [--to out] [--stamps file]`
 //!
-//! Writes `<zone>.wsways` into `--to` for each zone file in `--data` that has something solid. `--stamps` is for zone
+//! Writes `<zone>.wsways` into `--to` for each zone file in `--data` that has something solid, and all of them together
+//! into `<world>.ways`, which is the one that a page takes. `--stamps` is for zone
 //! files that were cut: lines with a zone's name and the 64 hexadecimal digits of the whole file's `root_hash`.
 
 use bots::data::{World, homes, texts, told};
 use bots::finder::Finder;
-use bots::ways::{Stamp, Ways};
+use bots::ways::{Stamp, Ways, all};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Instant;
@@ -45,6 +46,7 @@ fn run() -> Result<(), String> {
     let to = to.unwrap_or_else(|| data.clone());
     let texts = texts(&data, &name);
     let texts = [&*texts[0], &*texts[1], &*texts[2]];
+    let mut zones = Vec::new();
     for (zone, cell) in homes(&data, &name)? {
         let Ok(file) = std::fs::read(data.join(format!("{zone}.wshard"))) else {
             println!("{zone}: no file here");
@@ -82,8 +84,12 @@ fn run() -> Result<(), String> {
             began.elapsed().as_secs_f64()
         );
         let file = to.join(format!("{zone}.wsways"));
-        std::fs::write(&file, bytes).map_err(|e| format!("{}: {e}", file.display()))?;
+        std::fs::write(&file, &bytes).map_err(|e| format!("{}: {e}", file.display()))?;
+        zones.push((zone, bytes));
     }
+    let (file, bytes) = (to.join(format!("{name}.ways")), all(&zones));
+    println!("{}: {} bytes", file.display(), bytes.len());
+    std::fs::write(&file, bytes).map_err(|e| format!("{}: {e}", file.display()))?;
     Ok(())
 }
 

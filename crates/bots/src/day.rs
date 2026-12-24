@@ -421,6 +421,7 @@ impl Bot {
             return self.goes_away();
         };
         let pace = match self.day.by {
+            Travels::Steed if now.world.only_boards => Pace::Rides(&BOARD),
             Travels::Runs => Pace::Runs,
             Travels::Board => Pace::Rides(&BOARD),
             Travels::Steed => {

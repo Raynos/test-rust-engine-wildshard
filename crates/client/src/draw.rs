@@ -27,10 +27,10 @@ use crate::fit::{Pace, within};
 use crate::flight::{POSE, Pose, Route, camera_at};
 use crate::hero::{GONE, LOADS, OnFoot, Walks};
 use crate::hiding::Hiding;
-use crate::live::Live;
-use crate::names::{NamesOnCard, Scale};
+use crate::live::{Around, Live};
 use crate::loss;
 use crate::made_up::MadeUp;
+use crate::names::{NamesOnCard, Scale};
 use crate::others::Other;
 use crate::params::{Choice, Mode, Params};
 use crate::people::Me;
@@ -616,7 +616,11 @@ impl App {
         let (Some(w), feet) = (&self.world, &mut self.feet) else {
             return;
         };
+        let live = &self.live;
         w.solid_answers(|ticket, bytes| {
+            if ticket & crate::feet::VILLAGE != 0 {
+                return live.solid(crate::feet::ask_of(ticket), bytes);
+            }
             let len = bytes.as_ref().map(|b| b.byte_length() as usize);
             feet.arrived(ticket, len, |to| {
                 if let Some(b) = bytes {
@@ -983,6 +987,7 @@ impl App {
         let first_use = self.shaders(start);
         let choice = self.choice();
         let me = self.me(choice);
+        self.take_solids();
 
         let Some(r) = &mut self.renderer else {
             return true;
@@ -1013,7 +1018,17 @@ impl App {
             if let Some(name) = self.shared.called(&mut self.named) {
                 self.live.call(name);
             }
-            self.live.go(raf, &me, &decks)
+            let around = Around {
+                world: w,
+                name: self.params.world.as_deref(),
+                eyes: self.camera.at,
+                ahead: self.camera.rotation() * Vec3::NEG_Z,
+                is_phone: self.phone,
+                is_quiet: self.settled_at.is_some() && w.unsettled() == 0,
+                dt,
+                clock: self.clock,
+            };
+            self.live.go(raf, &me, &decks, &around)
         } else {
             &[]
         };

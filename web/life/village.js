@@ -1,0 +1,108 @@
+// The inhabitants of a page that has no server. `build.sh` puts the glue code of `crates/life` in front of this file.
+// It plays the server for `crates/client/src/live.rs`: the same messages in the same shared memory as `live.js`, but
+// they come from the WebAssembly beside it, and nothing here asks the network for anything but this page's own files.
+//
+// Whatever goes wrong here ends this worker, and the world is as empty as it would be without it.
+
+self.onmessage = async ({ data: first }) => {
+  const { counters, times, lengths, mine, news, name, place, says, ask, hello, eyes, world, began, every, seed, phone } = first;
+  // As in live.rs. WANTED: so many there should be. THERE: so many there are, and -1 when this has ended.
+  const CAME = 0, SAID = 1, STOP = 2, CALLED = 3, WANTED = 4, THERE = 5, places = times.length, say = mine.length / says;
+
+  const zones = [], waits = [];
+  /** Zones and solid shapes, as the page has them. */
+  self.onmessage = ({ data }) => (data.zone ? zones : waits).push(data);
+  const end = () => {
+    Atomics.store(counters, THERE, -1);
+    self.close();
+  };
+  const file = async (path, kind) => {
+    const got = await fetch(path);
+    if (!got.ok) throw new Error(`${path}: ${got.status}`);
+    return got[kind]();
+  };
+  let village, texts, ways;
+  /** The page's number of each zone, by the number here. */
+  const numbers = new Map();
+  /** What the page was asked for: its number of the zone, which shape, and when. */
+  const open = new Map();
+  try {
+    const [code, plan, all, ...told] = await Promise.all([
+      file("./life_bg.wasm", "arrayBuffer"), file(`./data/${world}.wsworld`, "arrayBuffer"), file(`./data/${world}.ways`, "arrayBuffer"),
+      ...["winds", "water", "carries"].map((e) => file(`./data/${world}.${e}`, "text").catch(() => "")),
+    ]);
+    await wasm_bindgen({ module_or_path: code });
+    [texts, ways] = [told, new Uint8Array(all)];
+    village = new wasm_bindgen.Village(new Uint8Array(plan), began, seed);
+    if (phone) village.only_boards();
+    village.hear(hello);
+  } catch {
+    return end();
+  }
+
+  const now = () => performance.timeOrigin + performance.now() - began;
+  let called = 0, said = 0, asks = 0, asked = 0, last = -Infinity;
+  const tick = () => {
+    if (Atomics.load(counters, STOP)) return end();
+    const at = now();
+    // A page that nobody sees stands still, and so do they. The clock goes on, as a server's would.
+    if (at - last < every * 0.5) return;
+    last = at;
+    for (const { zone, root, movers, keys, kind } of zones.splice(0, 1)) {
+      const number = village.open(zone, root, ...texts, movers, keys, ways);
+      if (number >= 0) numbers.set(number, kind);
+    }
+    // The page may have lost its card, and with it what it was asked.
+    for (const [kind, what, since] of open.values()) if (at - since > 10_000) waits.push({ kind, what });
+    for (const { kind, what, words } of waits.splice(0)) {
+      if (!open.delete(`${kind} ${what}`)) continue;
+      for (const [number, k] of numbers) if (k === kind) village.bring(number, what, words && new Uint32Array(words.slice().buffer));
+    }
+    village.should_be(Atomics.load(counters, WANTED));
+
+    const names = Atomics.load(counters, CALLED);
+    if (names !== called) {
+      called = names;
+      village.hear(name.slice(1, 1 + name[0]));
+    }
+    // What time is it? Often at first.
+    if (at >= asks) {
+      asks = at + (asked++ < 10 ? 100 : 1000);
+      const word = new DataView(new ArrayBuffer(9));
+      word.setUint8(0, ask);
+      word.setFloat64(1, performance.timeOrigin + performance.now(), true);
+      village.hear(new Uint8Array(word.buffer));
+    }
+    const n = Atomics.load(counters, SAID);
+    if (n !== said) {
+      said = n;
+      const from = ((n >>> 0) % says) * say + 1;
+      village.hear(mine.slice(from, from + mine[from - 1]));
+    }
+
+    village.go(at, new Int32Array([eyes[0], eyes[1]]), eyes.slice(2, 8));
+    for (let word; (word = village.tell()); ) {
+      const came = Atomics.load(counters, CAME), to = (came >>> 0) % places;
+      news.set(word, to * place);
+      lengths[to] = word.byteLength;
+      times[to] = performance.timeOrigin + performance.now();
+      Atomics.store(counters, CAME, came + 1);
+    }
+    for (let want; (want = village.wants()); ) {
+      const kind = numbers.get(want[0]);
+      if (kind === undefined) village.bring(want[0], want[1], undefined);
+      else {
+        open.set(`${kind} ${want[1]}`, [kind, want[1], at]);
+        self.postMessage([kind, want[1]]);
+      }
+    }
+    Atomics.store(counters, THERE, village.people());
+  };
+  setInterval(() => {
+    try {
+      tick();
+    } catch {
+      end();
+    }
+  }, every);
+};

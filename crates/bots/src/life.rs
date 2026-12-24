@@ -170,6 +170,13 @@ impl Life {
         true
     }
 
+    /// On a phone: mounts would have to be loaded, and boards are there anyway.
+    pub fn only_boards(&mut self) {
+        if let Some(world) = Arc::get_mut(&mut self.crowd.world) {
+            world.only_boards = true;
+        }
+    }
+
     /// So many there should be from now on. Those who are too many go when nobody sees it.
     pub fn should_be(&mut self, people: usize) {
         self.people = people.min(40);

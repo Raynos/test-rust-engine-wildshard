@@ -14,6 +14,7 @@ use wasm_bindgen::prelude::*;
 #[wasm_bindgen]
 pub struct Village {
     life: Life,
+    names: Vec<String>,
     said: Vec<u8>,
 }
 
@@ -47,16 +48,17 @@ impl Village {
             .collect();
         Ok(Village {
             life: Life::new(&names, cells, began, seed),
+            names,
             said: vec![0; ROOM],
         })
     }
 
     /// A zone is loaded. `root`: the 16 first bytes of its file's `root_hash`. `movers` and `keys`: as in the file.
-    /// False if nobody goes there.
+    /// `ways`: the file with those of all zones. Gives the zone's number here, or -1 if nobody goes there.
     #[allow(clippy::too_many_arguments, reason = "a page calls it")]
     pub fn open(
         &mut self,
-        number: usize,
+        name: &str,
         root: &[u8],
         winds: &str,
         water: &str,
@@ -64,19 +66,29 @@ impl Village {
         movers: &[u8],
         keys: &[u8],
         ways: &[u8],
-    ) -> Result<bool, JsError> {
+    ) -> Result<i32, JsError> {
+        let number = self.names.iter().position(|n| n == name);
+        let ways = bots::ways::one(ways, name);
+        let Some((number, ways)) = number.zip(ways) else {
+            return Ok(-1);
+        };
         let root = root.try_into().map_err(|_| wrong("16 bytes"))?;
         let (movers, keys) = (records(movers), records(keys));
-        Ok(self.life.open(&Zone {
+        let is_open = self.life.open(&Zone {
             number,
             root,
             texts: [winds, water, carries],
             movers: &movers,
             keys: &keys,
             ways,
-        }))
+        });
+        Ok(if is_open { number as i32 } else { -1 })
     }
 
+    /// Nobody has a mount from now on.
+    pub fn only_boards(&mut self) {
+        self.life.only_boards();
+    }
     pub fn should_be(&mut self, people: usize) {
         self.life.should_be(people);
     }

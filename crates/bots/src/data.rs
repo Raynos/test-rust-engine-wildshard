@@ -101,6 +101,8 @@ pub struct World {
     pub allowed: Vec<[i32; 2]>,
     /// What went wrong and doesn't matter much.
     pub notes: Vec<String>,
+    /// Nobody has a mount, since each kind of it would have to be loaded for that.
+    pub only_boards: bool,
     /// Solid shapes of zones of `Kind::told` that whoever has them should bring.
     wants: Mutex<Wants>,
 }
@@ -432,6 +434,7 @@ impl World {
             half: side / 2,
             allowed: Vec::new(),
             notes: Vec::new(),
+            only_boards: false,
             wants: Mutex::default(),
         }
     }

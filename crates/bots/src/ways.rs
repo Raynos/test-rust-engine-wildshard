@@ -140,6 +140,32 @@ impl<'a> Reads<'a> {
     }
 }
 
+/// The ways of all zones in one file, `name.ways` beside `name.wsworld`: of each its name and its own bytes.
+pub fn all(zones: &[(String, Vec<u8>)]) -> Vec<u8> {
+    let mut to = Vec::new();
+    for (name, bytes) in zones {
+        to.push(name.len() as u8);
+        to.extend(name.as_bytes());
+        to.extend((bytes.len() as u32).to_le_bytes());
+        to.extend(bytes);
+    }
+    to
+}
+
+/// Those of one zone in there.
+pub fn one<'a>(all: &'a [u8], name: &str) -> Option<&'a [u8]> {
+    let mut r = Reads(all);
+    loop {
+        let [len] = r.array::<1>()?;
+        let is_it = r.take(len.into())? == name.as_bytes();
+        let len = u32::from_le_bytes(r.array()?);
+        let bytes = r.take(len as usize)?;
+        if is_it {
+            return Some(bytes);
+        }
+    }
+}
+
 impl Ways {
     pub fn write(&self) -> Vec<u8> {
         let mut to = MAGIC.to_vec();
@@ -487,6 +513,19 @@ mod tests {
         let mut long = bytes.clone();
         long.push(0);
         assert_eq!(Ways::read(&long), None);
+    }
+
+    #[test]
+    fn a_file_has_the_ways_of_many_zones() {
+        let zones = [
+            ("a".to_string(), vec![1, 2, 3]),
+            ("bc".to_string(), three().write()),
+        ];
+        let file = all(&zones);
+        assert_eq!(one(&file, "a"), Some(&[1, 2, 3][..]));
+        assert_eq!(one(&file, "bc").and_then(Ways::read), Some(three()));
+        assert_eq!(one(&file, "b"), None);
+        assert_eq!(one(&file[..9], "bc"), None);
     }
 
     #[test]

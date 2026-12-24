@@ -5,11 +5,14 @@
 self.onmessage = async ({ data }) => {
   self.onmessage = null;
   const { counters, times, lengths, mine, news, name, place, says, ask, tick, hello } = data;
-  const CAME = 0, SAID = 1, STOP = 2, CALLED = 3, places = times.length, say = mine.length / says;
+  const CAME = 0, SAID = 1, STOP = 2, CALLED = 3, NOBODY = 6, places = times.length, say = mine.length / says;
 
   // Asked first, since a connection that is refused leaves an error in the console, whatever one does.
   const page = await fetch("./", { method: "HEAD", cache: "no-store" }).catch(() => null);
-  if (!/\blive\b/.test(page?.headers.get("Server-Timing") ?? "")) return self.close();
+  if (!/\blive\b/.test(page?.headers.get("Server-Timing") ?? "")) {
+    Atomics.store(counters, NOBODY, 1);
+    return self.close();
+  }
 
   const address = new URL("./live", self.location.href);
   address.protocol = "ws:";

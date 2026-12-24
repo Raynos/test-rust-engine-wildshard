@@ -50,6 +50,8 @@ pub enum Known {
 
 /// A request's ticket: the highest bit, the kind of zone, and a page + 1, or 0 for tables.
 pub const TICKET: u32 = 1 << 31;
+/// In a ticket: the page's own inhabitants have asked, and not the player's feet.
+pub const VILLAGE: u32 = 1 << 30;
 
 pub fn ticket(ask: Ask) -> u32 {
     let (zone, page) = match ask {
@@ -58,8 +60,8 @@ pub fn ticket(ask: Ask) -> u32 {
     };
     TICKET | zone << 16 | page
 }
-fn ask_of(ticket: u32) -> Ask {
-    let zone = (ticket & !TICKET) >> 16;
+pub fn ask_of(ticket: u32) -> Ask {
+    let zone = (ticket & !(TICKET | VILLAGE)) >> 16;
     match ticket & 0xffff {
         0 => Ask::Tables { zone },
         page => Ask::Page {
@@ -367,7 +369,9 @@ impl Feet {
             // All cells of a kind show the same, so the nearest counts, as at the server.
             let far = |c| WorldPos::new(c, Vec3::ZERO).from(eyes).with_y(0.0).length();
             let others = yards.iter().enumerate().filter(|o| o.0 != i);
-            let mut others = others.filter_map(|o| o.1.cell()).filter(|c| kind_at(*c) == Some(zone));
+            let mut others = others
+                .filter_map(|o| o.1.cell())
+                .filter(|c| kind_at(*c) == Some(zone));
             if others.any(|c| far(c) < far(cell)) {
                 continue;
             }
