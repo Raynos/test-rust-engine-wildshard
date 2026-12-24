@@ -106,10 +106,10 @@ impl Hull {
         })
     }
     /// Holds what is solid round it ready for all its bodies, and for the way that it goes in a step.
-    pub(crate) fn gather(&self, touch: Here, near: &[Near], middle: Vec3) {
+    pub(crate) fn gather<'a>(&self, touch: Here<'a>, near: &[Near], middle: Vec3) -> Here<'a> {
         let [round, high] = self.reaches();
         let wide = Vec3::new(round, high + self.radius, round) + Vec3::splat(0.6);
-        touch.gather(near, middle, wide);
+        touch.gather(near, middle, wide)
     }
     /// Metres that it is deep in something, below 0, with its middle there.
     fn deepest(&self, touch: Here, near: &[Near], (at, yaw): (Vec3, f32)) -> f32 {

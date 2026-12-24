@@ -1,5 +1,7 @@
 //! A crowd's body is a sum of finished moments. It must look like the one that `Player` makes bone by bone.
 
+mod files;
+
 use glam::{Affine3A, Mat3A, Quat, Vec3, Vec3A};
 use hero::{
     COMES, Climb, Hero, Library, MOST_BONES, Matrix, Motion, Player, Pose, Ride, Saddle, Steps,
@@ -10,13 +12,10 @@ const DT: f32 = 1.0 / 60.0;
 const POST: &[u8] = include_bytes!("post.wshero");
 
 fn heroes() -> Vec<Hero> {
-    let at = |n: &str| format!("{}/../../out/heroes/{n}.wshero", env!("CARGO_MANIFEST_DIR"));
-    let found = ["rook", "spirit", "castaway"].map(|n| std::fs::read(at(n)).ok());
-    if found.iter().any(Option::is_none) {
-        println!("not all heroes are here, so only the post is tried with those that are");
-    }
-    let real = found.iter().flatten().map(|f| Hero::read(f).unwrap());
-    real.chain([Hero::read(POST).unwrap()]).collect()
+    let real = ["rook", "spirit", "castaway"].map(files::read);
+    real.into_iter()
+        .chain([Hero::read(POST).unwrap()])
+        .collect()
 }
 
 /// What the card does: `crowd_bones` in crowd.wgsl.
@@ -86,17 +85,11 @@ fn day() -> impl Iterator<Item = Motion> {
     })
 }
 
-/// The mounts aren't in the repository: without them this does nothing.
 #[test]
 fn whoever_rides_far_off_sits_as_the_near_one() {
     let mounts = ["horse", "camel", "boar", "elk", "boat", "ship"];
     for (kind, name) in mounts.into_iter().enumerate() {
-        let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/../../out/heroes");
-        let Ok(file) = std::fs::read(format!("{folder}/{name}.wshero")) else {
-            println!("no {name} here");
-            continue;
-        };
-        let mount = Hero::read(&file).unwrap();
+        let mount = files::read(name);
         let own = Library::new(&mount);
         let mut all = Vec::new();
         own.fill(&mount, 0..own.len(), &mut all);
@@ -256,21 +249,11 @@ fn a_hero_without_light_levels_says_so() {
 /// Every hero that is here has the light levels that a crowd draws from afar, and the last ones are light.
 #[test]
 fn everybody_is_light_from_afar() {
-    let at = concat!(env!("CARGO_MANIFEST_DIR"), "/../../out/heroes");
-    let Ok(all) = std::fs::read_dir(at) else {
-        println!("no heroes are here");
-        return;
-    };
     let mut wrong = Vec::new();
-    for file in all.map(|f| f.unwrap().path()) {
-        // Moves and things aren't bodies that a crowd has.
-        let named = |n: &str| file.file_stem().is_some_and(|s| s == n);
-        if file.extension().is_none_or(|e| e != "wshero")
-            || ["moves", "boar"].iter().any(|n| named(n))
-        {
+    for (name, hero) in files::all() {
+        if name == "boar" {
             continue;
         }
-        let hero = Hero::read(&std::fs::read(&file).unwrap()).unwrap();
         wrong.extend(hero.lacks_levels(4));
         for (board, most) in [(false, 1000), (true, 100)] {
             if let Some(l) = hero.nth_level(board, 3)

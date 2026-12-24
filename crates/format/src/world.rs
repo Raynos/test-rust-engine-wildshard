@@ -242,6 +242,79 @@ fn world_root_hash(root: &[u8]) -> [u8; 32] {
     *h.finalize().as_bytes()
 }
 
+/// A world file as it goes online may be packed with zstd. This gives it as it was, as far as somebody reads.
+pub fn opened(file: &[u8]) -> Result<Box<dyn std::io::Read + '_>> {
+    if !file.starts_with(&[0x28, 0xb5, 0x2f, 0xfd]) {
+        return Ok(Box::new(file));
+    }
+    let from = ruzstd::decoding::StreamingDecoder::new(file);
+    Ok(Box::new(from.map_err(|_| Error::Bad("packing"))?))
+}
+
+/// The zones' names, and for each cell the number of its zone. Reads no more of a world file than that takes, which
+/// is its first few per cent: whoever only asks for this never has the rest in memory.
+pub fn plan_of(mut from: impl std::io::Read) -> Result<(Vec<String>, Vec<u32>)> {
+    // In words, since records begin on one.
+    let mut words: Vec<u32> = Vec::new();
+    let mut up_to = |words: &mut Vec<u32>, len: usize| {
+        let had = words.len();
+        words.resize(len.div_ceil(4).max(had), 0);
+        let new = bytemuck::cast_slice_mut::<u32, u8>(&mut words[had..]);
+        from.read_exact(new).map_err(|_| Error::Short("world file"))
+    };
+    up_to(&mut words, 128)?;
+    let header = cast::<WorldHeader>(bytemuck::cast_slice(&words))?[0];
+    if header.magic != WORLD_MAGIC {
+        return Err(Error::Magic);
+    }
+    if header.major != 1 {
+        return Err(Error::Version { major: header.major, minor: header.minor });
+    }
+    let len = header.root_len as usize;
+    if !(128..=MAX_ROOT).contains(&len) || !(len - 128).is_multiple_of(32) {
+        return Err(Error::Bad("root length"));
+    }
+    up_to(&mut words, len)?;
+    let root = &bytemuck::cast_slice::<u32, u8>(&words)[..len];
+    if world_root_hash(root) != header.root_hash {
+        return Err(Error::Hash("world root"));
+    }
+    let chunk = |tag| {
+        let chunks = cast::<WorldChunk>(&root[128..])?;
+        chunks.iter().find(|c| c.tag == tag).copied().ok_or(Error::MissingChunk(tag))
+    };
+    let (shards, cells) = (chunk(world_tag::SHRD)?, chunk(world_tag::CELL)?);
+    let end = |c: &WorldChunk| u64::from(c.offset) + u64::from(c.count) * u64::from(c.stride);
+    let end = end(&shards).max(end(&cells));
+    if end > header.file_len.get() || end > WORLD_BUDGET as u64 {
+        return Err(Error::Bad("world chunk"));
+    }
+    up_to(&mut words, end as usize)?;
+    fn get<T: Pod>(file: &[u8], c: WorldChunk) -> Result<&[T]> {
+        if c.stride as usize != size_of::<T>() {
+            return Err(Error::Bad("world chunk stride"));
+        }
+        let len = u64::from(c.count) * u64::from(c.stride);
+        let bytes = slice(file, c.offset.into(), len, "world chunk")?;
+        if hash16(bytes) != c.hash {
+            return Err(Error::Hash("world chunk"));
+        }
+        cast(bytes)
+    }
+    let file = bytemuck::cast_slice(&words);
+    let name = |s: &WorldShard| {
+        let name = String::from_utf8_lossy(&s.name);
+        name.trim_end_matches('\0').to_string()
+    };
+    let names: Vec<String> = get(file, shards)?.iter().map(name).collect();
+    let cells: Vec<u32> = get(file, cells)?.iter().map(|c: &WorldCell| c.shard).collect();
+    let is_known = |c: &u32| *c == crate::NONE || (*c as usize) < names.len();
+    if cells.len() != (header.side as usize).saturating_pow(2) || !cells.iter().all(is_known) {
+        return Err(Error::Bad("world table sizes"));
+    }
+    Ok((names, cells))
+}
+
 impl<'a> World<'a> {
     pub fn parse(file: &'a [u8]) -> Result<Self> {
         let bad = |s| Err(Error::Bad(s));
@@ -412,5 +485,42 @@ impl WorldParts {
         let hash = world_root_hash(&out[..root_len]);
         out[96..128].copy_from_slice(&hash);
         Ok(out)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_plan_needs_only_the_first_tables() {
+        let mut parts = WorldParts { side: 3, pitch: 400.0, ..Default::default() };
+        for name in ["one.wshard", "two.wshard"] {
+            let mut s = WorldShard::default();
+            s.name[..name.len()].copy_from_slice(name.as_bytes());
+            parts.shards.push(s);
+        }
+        let of = [0, 1, crate::NONE, 1, 0, 0, crate::NONE, 1, 1];
+        parts.cells = of.map(|shard| WorldCell { shard, ..Default::default() }).to_vec();
+        parts.lights = vec![BigLight::default(); 999];
+        let file = parts.write().unwrap();
+        let mut from = std::io::Cursor::new(&file);
+        let (names, cells) = plan_of(&mut from).unwrap();
+        assert_eq!(names, ["one.wshard", "two.wshard"]);
+        assert_eq!(cells, of);
+        let read = from.position() as usize;
+        assert!(read < 1300, "{read} of {}", file.len());
+
+        assert!(plan_of(&file[..700]).is_err());
+        for at in [0, 200, 500, 900] {
+            let mut bad = file.clone();
+            bad[at] ^= 1;
+            assert!(plan_of(&bad[..]).is_err(), "{at}");
+        }
+        let as_it_is = ruzstd::encoding::CompressionLevel::Uncompressed;
+        let packed = ruzstd::encoding::compress_to_vec(&file[..], as_it_is);
+        for f in [&file, &packed] {
+            assert_eq!(plan_of(opened(f).unwrap()).unwrap().1, of);
+        }
     }
 }

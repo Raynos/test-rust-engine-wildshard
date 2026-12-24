@@ -113,7 +113,7 @@ fn a_lift_takes_along_who_stands_on_it_just_as_the_picture_shows_it() {
         assert!(now < 0.5 || w.rides_along() && w.velocity().length() < 0.01);
         assert!((w.feet().x - 0.5).abs() < 0.01);
     });
-    assert_eq!(w.counts.rescued + w.counts.freed, 0);
+    assert_eq!(w.counts.rescued + w.counts.freed + w.counts.hopped, 0);
 }
 
 #[test]
@@ -531,7 +531,7 @@ fn whoever_stands_between_a_mover_and_a_wall_or_a_floor_stays_on_their_side() {
                     } else {
                         feet.x < -0.2
                     };
-                    assert!(stays, "{speed} m/s, {more}, at {now}: {w:?}");
+                    assert!(stays && w.counts.hopped == 0, "{speed} m/s, {more}, at {now}: {w:?}");
                 });
             }
         }
@@ -680,4 +680,34 @@ fn what_no_mover_fits_stays_away_and_odd_lists_say_so() {
         .map(|z| z.0)
         .collect();
     assert_eq!(names, ["a", "b"]);
+}
+
+/// A cage: bars at its sides hold a body and hide nothing, and a roof hides and is solid for nobody.
+#[test]
+fn the_camera_meets_what_a_mover_says_it_does_and_bodies_do_not() {
+    let at = Vec3::new(0.0, 5.0, 0.0);
+    let roof = listed(at, &block(Vec3::new(-2., 3., -2.), Vec3::new(2., 3.5, 2.)));
+    let roof = roof.split_once("points").expect("its points").1;
+    let sight = format!("sight-points{}", roof.replace("faces", "sight-faces"));
+    let keys = way(at, at + Vec3::Y * 9.0);
+    let (up, aside, ball) = (Vec3::Y * 4.0, Vec3::X * -4.0, Body::ball(0.2));
+    for with in [false, true] {
+        let text = deck(at, true) + if with { &sight } else { "" };
+        let mut c = Carries::read(&text).expect("a list");
+        assert!(c.tie(&[mover(&keys)], &keys).is_empty());
+        let mut t = land(&floor(0.0), false);
+        t.put_carries(HERE[0].zone, c);
+        // Where it starts, and at its other end.
+        for (seconds, high) in [(1.0, 5.0), (11.0, 14.0)] {
+            t.set_time(seconds);
+            let from = Vec3::new(0.0, high + 1.0, 0.0);
+            let meets = |way| t.sweep(&HERE, &ball, from, way).is_some();
+            let looks = |way| t.looks(&HERE, &ball, from, way).is_some();
+            assert!(!meets(up) && meets(aside), "{with} {seconds}");
+            assert_eq!((looks(up), looks(aside)), (with, !with), "{seconds}");
+        }
+        // The world is the same for both.
+        let beside = Vec3::new(9.0, 2.0, 0.0);
+        assert!(t.looks(&HERE, &ball, beside, Vec3::Y * -4.0).is_some());
+    }
 }

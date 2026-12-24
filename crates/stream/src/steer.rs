@@ -184,6 +184,8 @@ pub(crate) struct Sizes {
     /// Where the camera looked when the last sweep for here began, and what it said of that view.
     dir: V3,
     swept_dir: V3,
+    /// `aims` when it was last asked how far they turned.
+    old_aims: [[V3; 4]; 3],
     expected: Two<f32>,
     expected_at: f32,
     /// What the graphics card counts, against that.
@@ -296,6 +298,7 @@ impl Sizes {
             seen: 1.0,
             refused: Cell::new(false),
             changed_at: 0.0,
+            old_aims: [[[0.0; 3]; 4]; 3],
             turned: false,
             aims: [[[0.0; 3]; 4]; 3],
             fast: false,
@@ -406,6 +409,36 @@ impl Sizes {
         }
         self.dir = dir;
         self.views.look(dir, cfg.aspect, cfg.fov_y, cfg.turn_deg.to_radians());
+    }
+
+    /// Degrees by which any side of the view, or of where it is about to be, has turned since the last call.
+    pub fn swung(&mut self) -> f32 {
+        let mut most = 0.0f32;
+        for (new, old) in self.aims.iter().zip(&self.old_aims) {
+            for (a, b) in new.iter().zip(old) {
+                most = most.max(len(std::array::from_fn(|k| a[k] - b[k])));
+            }
+        }
+        self.old_aims = self.aims;
+        // From the chord to the angle.
+        2.0 * (0.5 * most).min(1.0).asin().to_degrees()
+    }
+
+    /// How many degrees any of those has to turn before a ball at `c` can touch it. 0 if one does.
+    pub fn degrees_off(&self, c: V3, radius: f32) -> f32 {
+        let far = len(c);
+        if radius >= far {
+            return 0.0;
+        }
+        // Of the sines first, because this is asked for every group out of view.
+        let off = |view: &[V3; 4]| view.iter().map(|p| -dot(*p, c)).fold(0.0, f32::max);
+        let least = self.aims.iter().map(off).fold(f32::MAX, f32::min) / far;
+        (least.min(1.0).asin() - (radius / far).asin()).max(0.0).to_degrees()
+    }
+
+    /// Where the camera looks now.
+    pub fn dir(&self) -> V3 {
+        self.dir
     }
 
     pub fn turned(&self) -> bool {

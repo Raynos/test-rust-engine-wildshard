@@ -8,7 +8,8 @@ use crate::paths::{DOWN, Feeler, Found, Goal, Need, Net, aboard};
 use glam::Vec3;
 use std::collections::HashMap;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+use std::sync::atomic::AtomicUsize;
+use std::sync::atomic::Ordering::{Acquire, Relaxed, Release};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -106,7 +107,6 @@ impl Finder {
             while let Ok((who, kind, ask)) = asked.recv() {
                 rest();
                 let answer = looks.answer(kind, ask, &mut rest);
-                waits.fetch_sub(1, Relaxed);
                 knows[1].fetch_add(looks.forgets(kind), Relaxed);
                 knows[0].store(looks.places(), Relaxed);
                 if let Some(answer) = answer
@@ -114,6 +114,7 @@ impl Finder {
                 {
                     return;
                 }
+                waits.fetch_sub(1, Release);
             }
         });
         Finder {
@@ -142,6 +143,11 @@ impl Finder {
     /// The ways that it knows, if it is such a one.
     pub fn knows(&mut self) -> Option<&mut Known> {
         self.knows.as_mut().map(|k| &mut k.0)
+    }
+
+    /// So many are asked and not answered yet.
+    pub fn waits(&self) -> usize {
+        self.waiting.load(Acquire)
     }
 
     /// How many places it knows, and how often it has forgotten all of a zone.

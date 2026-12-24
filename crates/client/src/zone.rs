@@ -19,7 +19,7 @@ use format::{
 };
 use gpu::rows::{LampRow, MaterialRow, ModelRow, PageUse, PartShape, PlacedRow, SKIP};
 use gpu::wgsl::{self, GROUP_SIZE, Variant, ZoneShader};
-use stream::meta::{MAX_PARENTS, MAX_TEX};
+use stream::meta::{MAX_PAGES, MAX_PARENTS, MAX_TEX};
 use stream::nearest::Stands;
 use stream::{Costs, ZoneInfo};
 
@@ -137,6 +137,8 @@ pub struct Facts {
     /// What carries each lamp, or -1.
     pub lamp_movers: Vec<i32>,
     pub movers: Vec<Mover>,
+    /// What waits here to be ridden: its kind as in `format::Ride`, and its mover.
+    pub mounts: Vec<[i32; 2]>,
     pub keys: Vec<ClipKey>,
     pub live: Vec<f32>,
     pub models: Vec<ModelRow>,
@@ -227,6 +229,7 @@ impl Facts {
         put(cast_slice(&self.lamps));
         put(cast_slice(&self.lamp_movers));
         put(cast_slice(&self.movers));
+        put(cast_slice(&self.mounts));
         put(cast_slice(&self.keys));
         put(cast_slice(&self.live));
         put(cast_slice(&self.models));
@@ -261,6 +264,7 @@ impl Facts {
             lamps: take(b)?,
             lamp_movers: take(b)?,
             movers: take(b)?,
+            mounts: take(b)?,
             keys: take(b)?,
             live: take(b)?,
             models: take(b)?,
@@ -360,6 +364,8 @@ impl Zone {
         facts.grades = self::words(cast_slice(shard.grades));
         (facts.lamps, facts.lamp_movers) = lamps(&shard);
         facts.movers = shard.movers.to_vec();
+        let mounts = shard.rides.iter().filter(|r| r.mover >= 0);
+        facts.mounts = mounts.map(|r| [r.kind as i32, r.mover]).collect();
         facts.keys = shard.clip_keys.to_vec();
         facts.live = shard.live.iter().map(|l| l.value).collect();
         (facts.models, facts.parts) = (models, parts);
@@ -903,6 +909,34 @@ fn looks(shard: &Shard) -> Result<(Facts, Vec<String>), String> {
     Ok((facts, codes))
 }
 
+/// Texels on a side that a tile adds to its texture.
+const TILE_SIDE: u32 = 120;
+/// As in `stream::real`: up to so many texels on the longer side a sky's texture is there early.
+const COARSE_SKY: u32 = 256;
+
+impl Facts {
+    /// The blocks of tiles without which the sky of its first space has no clouds.
+    pub fn clouds(&self) -> Vec<u32> {
+        let sky = self.spaces.first();
+        let sky = sky.and_then(|s| self.materials.get(s.sky_material as usize));
+        let own = sky.filter(|_| self.skies.first().is_some_and(|&j| j != NONE));
+        let mips = own.into_iter().flat_map(|m| m.textures);
+        let mips = mips.filter_map(|t| self.textures.get(t as usize));
+        let mips = mips.flat_map(|t| self.mips.iter().skip(t[0] as usize).take(t[1] as usize));
+        let blocks = mips.flat_map(|&[first, wide, _, size]| {
+            let high = (size >> 16).div_ceil(TILE_SIDE);
+            let coarse = (size & 0xffff).max(size >> 16) <= COARSE_SKY;
+            let tiles = if coarse { wide * high } else { 0 };
+            (0..tiles).step_by(MAX_PAGES).map(move |i| first + i)
+        });
+        let mut blocks: Vec<u32> = blocks.collect();
+        // Small mips share a tile.
+        blocks.sort_unstable();
+        blocks.dedup();
+        blocks
+    }
+}
+
 /// The first layer of each texture. No material can ask for another yet.
 fn textures(shard: &Shard) -> (Vec<[u32; 4]>, Vec<[u32; 4]>) {
     let pair = |a: u16, b: u16| a as u32 | (b as u32) << 16;
@@ -1176,6 +1210,7 @@ mod tests {
                 hash: [5, 6],
             }],
             lamp_movers: vec![-1, 4],
+            mounts: vec![[1, 3]],
             record: vec![9; 4096],
             ..Default::default()
         };
@@ -1257,6 +1292,17 @@ mod tests {
         assert!(Links::from_bytes(&tables, &root, n).is_some());
         assert!(Links::from_bytes(&tables, &[7; 32], n).is_none());
         assert!(Links::from_bytes(&tables[..tables.len() - 4], &root, n).is_none());
+        // What a sky waits for hangs on the zone's top group, as far out as a sky shows. Tiles that the land wears
+        // too aren't marked as the sky's.
+        let clouds = facts.clouds();
+        let early = (0..n).flat_map(|g| zone.links.tex(g)).filter(|t| {
+            f32::from_bits(t[1]) > stream::pos::PITCH
+        });
+        let early: Vec<u32> = early.map(|t| t[0]).collect();
+        assert!(clouds.iter().all(|b| early.contains(b)), "{clouds:?} {early:?}");
+        let text = codes.iter().zip(&facts.jobs).filter(|(_, j)| j.kind == SKY);
+        let text = text.map(|(c, _)| c.len()).sum::<usize>();
+        println!("{} blocks of coarse sky, {text} bytes of shader", clouds.len());
         for (code, job) in codes.iter().zip(&facts.jobs) {
             let module = naga::front::wgsl::parse_str(code)
                 .unwrap_or_else(|e| panic!("{}", e.emit_to_string(code)));

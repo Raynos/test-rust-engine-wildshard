@@ -479,7 +479,7 @@
     },
     /** The download broke. The loader goes on by itself after `wait` ms, or when asked if that is 0. */
     broken({ why, wait }, zone) {
-      trouble(why, SORTS.find(([sign]) => sign.test(why))?.[1](why) ?? "the line broke");
+      trouble(why, sortOf(why));
       // Open already, so this is about the rest of it, which sends no `bytes`.
       if (zone?.opened || zone?.state === "done") {
         note(`${zone.name} broke off: ${why}`);
@@ -495,9 +495,10 @@
     },
     /** The server has another version of this file by now, or none, or sends no parts, or only empty
      *  answers. The loader gives up what is missing of it, and asks again now and then. */
-    changed(address, zone) {
+    changed({ url: address, why }, zone) {
       const [its, name] = zoneOf(address, zone);
       trouble(address, "the server doesn't give this version");
+      tellRefused(address, why);
       note(`The server no longer gives this version of ${name}`);
       // The loader doesn't count what it gave up, so by the numbers alone the zone would look complete.
       if (its) its.partly = true;
@@ -1021,10 +1022,20 @@
   const troubles = new Map();
   /** Kinds of trouble by what the loader says. Whatever else it is, the line broke. */
   const SORTS = [[/\bstatus \d+/, (why) => `the server said ${/\bstatus (\d+)/.exec(why)[1]}`], [/too early/, () => "the answer ended too early"],
-    [/another part|more of it here/, () => "another part than asked for"], [/ for [\d.]+ s|within [\d.]+ s|took too long/, () => "nothing came for too long"]];
+    [/another part|more of it here/, () => "another part than asked for"], [/ for [\d.]+ s|within [\d.]+ s|took too long/, () => "nothing came for too long"],
+    [/has changed since/, () => "another file than the world was made with"], [/without anything in it/, () => "an empty answer"]];
+  const sortOf = (why) => SORTS.find(([is]) => is.test(why))?.[1](why) ?? "the line broke";
+  const fileAnd = (text, sort) => `${/([\w-]+\.[a-z]+)(?=[?:\s]|$)/.exec(String(text).split(/[?#]/)[0])?.[1] ?? "a file"}: ${sort}`;
   function trouble(text, sort) {
-    const file = /([\w-]+\.[a-z]+)(?=[?:\s]|$)/.exec(String(text).split(/[?#]/)[0])?.[1] ?? "a file", key = `${file}: ${sort}`;
+    const key = fileAnd(text, sort);
     if (troubles.has(key) || troubles.size < 60) troubles.set(key, (troubles.get(key) ?? 0) + 1);
+  }
+  /** Files that the server doesn't give, and what it said instead. One report has all that come within a few seconds
+   *  of the first. The player reads of it, but we wouldn't: a world without half its zones still looks like one. */
+  const refused = new Set();
+  function tellRefused(address, why) {
+    if (!refused.size) setTimeout(() => send("no-file", `build ${build}, engine ${engine}\n${[...refused].join("\n")}`), 5000);
+    refused.add(fileAnd(address, sortOf(why)));
   }
   function tellTroubles() {
     if (!document.hidden || !troubles.size) return;

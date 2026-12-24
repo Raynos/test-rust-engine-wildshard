@@ -340,10 +340,15 @@ fn part<'a>(text: &'a str, name: &str) -> Option<&'a str> {
     all.split("\nzone ").find_map(one).map(|t| t.1)
 }
 
+/// A file as it is, or as it goes online: packed.
+fn plain(file: &Path) -> Result<Vec<u8>, String> {
+    client::pieces::unpacked(std::fs::read(file).map_err(|e| e.to_string())?)
+}
+
 /// The kinds of zones of a world, each with the first cell that has it.
 pub fn homes(data: &Path, name: &str) -> Result<Vec<(String, [i32; 2])>, String> {
     let file = data.join(format!("{name}.wsworld"));
-    let bytes = std::fs::read(&file).map_err(|e| format!("{}: {e}", file.display()))?;
+    let bytes = plain(&file).map_err(|e| format!("{}: {e}", file.display()))?;
     let (names, cells) = plan(&bytes).map_err(|e| format!("{name}.wsworld: {e}"))?;
     let side = (cells.len() as f64).sqrt() as i32;
     let home = |(kind, zone): (usize, &String)| {
@@ -357,7 +362,7 @@ pub fn homes(data: &Path, name: &str) -> Result<Vec<(String, [i32; 2])>, String>
 /// The world's texts, `name.winds`, `name.water` and `name.carries`: empty where there is none.
 pub fn texts(data: &Path, name: &str) -> [String; 3] {
     ["winds", "water", "carries"].map(|ending| {
-        let bytes = std::fs::read(data.join(format!("{name}.{ending}")));
+        let bytes = plain(&data.join(format!("{name}.{ending}")));
         bytes.map_or(String::new(), |b| String::from_utf8_lossy(&b).into_owned())
     })
 }
@@ -377,8 +382,7 @@ impl World {
     /// From the folder with the zone files. Bots stay `wide` cells round `home`, and only in so many kinds of zone at
     /// once as the physics keeps open.
     pub fn open(data: &Path, name: &str, home: [i32; 2], wide: i32) -> Result<World, String> {
-        let read =
-            |name: String| std::fs::read(data.join(&name)).map_err(|e| format!("{name}: {e}"));
+        let read = |name: String| plain(&data.join(&name)).map_err(|e| format!("{name}: {e}"));
         let file = read(format!("{name}.wsworld"))?;
         let (names, cells) = plan(&file).map_err(|e| format!("{name}.wsworld: {e}"))?;
         drop(file);

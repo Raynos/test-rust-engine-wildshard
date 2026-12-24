@@ -22,9 +22,9 @@ const SIZES: [(&str, PoolSizes); 4] = [
 ];
 const SMALLEST: usize = 2;
 
-/// Goes up by one with every release that needs clearly less memory. What a page remembers from
-/// before that no longer counts, so every machine gets one fresh try.
-const EDITION: u32 = 2;
+/// Goes up by one with every release that needs clearly less memory, or that cures losses of the card.
+/// What a page remembers from before that no longer counts, so every machine gets one fresh try.
+const EDITION: u32 = 3;
 
 fn counts(edition: &str) -> bool {
     edition.parse() == Ok(EDITION)
@@ -269,6 +269,35 @@ mod tests {
     }
 
     #[test]
+    fn a_new_edition_gives_one_fresh_try() {
+        let open = |known: &str| {
+            let share = Share::fitting(Some(32.0), false, Some(known), None);
+            Taken::new(share, false, Some(known))
+        };
+        let fresh = Taken::new(Share::named("large").unwrap(), false, None);
+        for old in ["middle 2", "middle 2 again", "small 2 4 again plain"] {
+            assert_eq!(open(old), fresh, "{old}");
+        }
+        let now = |rest: &str| open(&format!("middle {EDITION}{rest}"));
+        assert_eq!(now("").says(), "pools middle");
+        assert_eq!(now(" again plain").says(), "pools middle, one sample");
+        // Picked by hand.
+        assert_eq!(open("middle").says(), "pools middle");
+
+        // If the fresh try fails too, it goes down as before, and the next visit begins where this one ended.
+        let mut taken = open("middle 2 again");
+        let mut all = vec![];
+        for _ in 0..4 {
+            taken = taken.less().unwrap();
+            assert_eq!(open(&taken.to_remember()), taken);
+            all.push(taken.says());
+        }
+        assert_eq!(all[..2], ["pools large", "pools large, one sample"]);
+        assert_eq!(all[2], "pools middle, one sample");
+        assert_eq!(all[3], "pools small, one sample");
+    }
+
+    #[test]
     fn gives_up_one_thing_after_the_other() {
         let mut taken = Taken::new(Share::named("middle").unwrap(), true, None);
         let mut all = vec![taken.says()];
@@ -292,7 +321,8 @@ mod tests {
         assert_eq!(Taken::new(taken.share, false, Some(&known)), taken);
         let old = known.replace(&format!(" {EDITION} "), " 1 ");
         assert_eq!(Taken::new(taken.share, false, Some(&old)).without, 0);
-        for odd in ["small", "small 2 x", "", "small 2 "] {
+        let odd = [" x", " "].map(|rest| format!("small {EDITION}{rest}"));
+        for odd in ["small", "", &odd[0], &odd[1]] {
             assert_eq!(Taken::new(taken.share, false, Some(odd)).without, 0);
         }
         // One loss a day costs nothing.

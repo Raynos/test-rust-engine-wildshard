@@ -635,21 +635,19 @@ impl Kind {
 }
 
 /// The names of a world's kinds and which one each cell has, from a world file, new or old.
-pub fn plan(bytes: &[u8]) -> Result<(Vec<String>, Vec<u32>), format::Error> {
-    let words = aligned(bytes);
-    let bytes = &bytemuck::cast_slice::<_, u8>(&words)[..bytes.len()];
-    let of = |cells: &[format::world::WorldCell]| cells.iter().map(|c| c.shard).collect();
-    if bytes.get(8..10) == Some(&WORLD_MAJOR.to_le_bytes()) {
-        let front = WorldFront::read(bytes)?;
-        return Ok((front.names, of(&front.cells)));
+pub fn plan(file: &[u8]) -> Result<(Vec<String>, Vec<u32>), format::Error> {
+    use format::world::{opened, plan_of};
+    match plan_of(opened(file)?) {
+        Err(format::Error::Version { major, .. }) if major == WORLD_MAJOR => {
+            let mut bytes = Vec::new();
+            let all = std::io::Read::read_to_end(&mut opened(file)?, &mut bytes);
+            all.map_err(|_| format::Error::Bad("packing"))?;
+            let words = aligned(&bytes);
+            let front = WorldFront::read(&bytemuck::cast_slice::<_, u8>(&words)[..bytes.len()])?;
+            Ok((front.names, front.cells.iter().map(|c| c.shard).collect()))
+        }
+        plan => plan,
     }
-    let world = format::world::World::parse(bytes)?;
-    let name = |s: &format::world::WorldShard| {
-        String::from_utf8_lossy(&s.name)
-            .trim_end_matches('\0')
-            .to_string()
-    };
-    Ok((world.shards.iter().map(name).collect(), of(world.cells)))
 }
 
 fn aligned(bytes: &[u8]) -> Vec<u128> {

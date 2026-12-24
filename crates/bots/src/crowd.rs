@@ -7,6 +7,7 @@ use crate::day::Places;
 use crate::finder::{Answer, Finder};
 use crate::line::Talk;
 use client::camera::WorldPos;
+use client::others::Other;
 use glam::Vec3;
 use std::sync::Arc;
 use touch::Touch;
@@ -28,6 +29,8 @@ pub struct Crowd {
     /// Whom each of them sees, and when it looks again.
     others: Vec<(Vec<(u32, Vec3)>, f64)>,
     answers: Vec<(usize, Answer)>,
+    /// People who aren't bots, and which bot knows of them.
+    people: Vec<(usize, WorldPos)>,
 }
 
 impl Crowd {
@@ -51,6 +54,7 @@ impl Crowd {
             log: Vec::new(),
             yards: Yards::default(),
             answers: Vec::new(),
+            people: Vec::new(),
         }
     }
 
@@ -88,6 +92,7 @@ impl Crowd {
             yards,
             others,
             answers,
+            people,
         } = self;
         // They all have the same clock, so whatever moves is where everybody has it.
         let clock = talks.iter().find_map(|t| t.people.time(now));
@@ -102,11 +107,15 @@ impl Crowd {
                     touch.deck(world.kind(cell)? as u32, number as usize)
                 };
                 let all = talk.people.others(now, &decks).iter();
+                people.retain(|p| p.0 != bot.number);
+                let is_person = |o: &&Other| o.name.is_none_or(|n| !n.is_a_bots());
+                people.extend(all.clone().filter(is_person).map(|o| (bot.number, o.at)));
                 let all = all.filter(|p| !p.empty).map(|p| (p.id, p.at.from(me)));
                 *others = all.filter(|o| o.1.length() < GREETS).collect();
                 others.sort_by(|a, b| a.1.length_squared().total_cmp(&b.1.length_squared()));
             }
         }
+        let seen_by: Vec<WorldPos> = people.iter().map(|p| p.1).collect();
         // Whoever goes over into another cell meanwhile has had its moment.
         let were: Vec<[i32; 2]> = bots.iter().map(|b| b.body.cell).collect();
         let mut cells = were.clone();
@@ -131,6 +140,7 @@ impl Crowd {
                         clock,
                         others: &others[bot.number].0,
                         crates: &crates,
+                        people: &seen_by,
                         places,
                         log,
                     };

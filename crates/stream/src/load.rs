@@ -42,6 +42,9 @@ const STEP: f64 = 32.0;
 const BLUR_COUNTS: f32 = 0.125;
 /// How much a missing sky counts for, in pixels: its coarse textures, and the sharper ones.
 const SKY_PX: [f32; 2] = [16.0, 4.0];
+/// The coarse ones come this far ahead once the picture is good: in the 5 x 5 cells round the camera. Until then only
+/// in the 3 x 3, as `reach` says.
+const SKY_AHEAD: f32 = 2.5 * PITCH;
 /// Something lost that is asked for again is refused within so many seconds, if it is still lost.
 const REFUSED_S: f64 = 1.0;
 /// So many frames after there was no room to ask for near pages, nobody waits for any.
@@ -456,6 +459,7 @@ impl Brain {
         if !n.is(USED) || id < self.supers {
             return;
         }
+        self.gaps.begin(id);
         let mut slack = LONG;
         if n.is(FIXED) {
             let b = (id - self.supers) as usize;
@@ -467,6 +471,7 @@ impl Brain {
                 }
             }
             self.want_wheel.sleep(id, slack.min(self.seats.nap(Needing::File)));
+            self.gaps.sleep(id);
             return;
         }
         let at = self.local(n.cell);
@@ -521,9 +526,12 @@ impl Brain {
                     self.near_wanted(at, &n, t.reach, have)
                 } else if t.tiles & SKY != 0 {
                     let more = self.cfg.tile_lead_s * self.speed + if have { 10.0 } else { 0.0 };
-                    let gap = at[0].abs().max(at[2].abs()) - t.reach - more;
-                    // The sharper ones wait until the picture is that good.
-                    let due = have || t.reach > PITCH || self.wanted_px() < SKY_PX[1];
+                    // The sharper ones wait until the picture is that good, and so do those of zones further off.
+                    let good = have || self.wanted_px() < SKY_PX[1];
+                    let is_coarse = t.reach > PITCH;
+                    let reach = if is_coarse && good { SKY_AHEAD } else { t.reach };
+                    let gap = at[0].abs().max(at[2].abs()) - reach - more;
+                    let due = is_coarse || good;
                     if due { (gap <= 0.0, gap.abs()) } else { (false, LONG) }
                 } else {
                     let reach = (t.reach * sharp).min(n.reach);
@@ -546,6 +554,7 @@ impl Brain {
             self.cut_due.push(id); // there is no room for its near pages, or they won't come
         }
         self.want_wheel.sleep(id, slack);
+        self.gaps.sleep(id);
     }
 
     /// A finer group's reach, and the cap on it if it's a part of a model.
@@ -583,6 +592,10 @@ impl Brain {
         let distances = self.distances(at, &bx, least, eye);
         let (want, slack) = self.wanted(distances, [reach, cap, held], self.cfg.lead_s, [false, seen]);
         if !want {
+            if !seen && self.wanted(distances, [reach, cap, held], self.cfg.lead_s, [false, true]).0 {
+                let px = self.cfg.limit_px * self.whole(reach) / eye.max(least).max(1.0);
+                return slack.min(self.waits_for_view(cell, &bx, px));
+            }
             return slack;
         }
         if visible { there = lookup(); }
@@ -617,8 +630,13 @@ impl Brain {
         let visible = self.kid_seen(up, true, bit, cell, &bx);
         let there = self.by_key.get(key(cell, k.group));
         let seen = visible || there.is_some_and(|id| !self.nodes[id as usize].is(UNSEEN));
+        let in_view = want;
         let (want, sleep) = if seen { (want, sleep) } else { self.round_wanted(d, [reach, cap], page, [false, false]) };
         if !want {
+            if in_view {
+                let px = self.cfg.limit_px * self.whole(reach) / d.max(1.0);
+                return slack.min(sleep).min(self.waits_for_view(cell, &bx, px));
+            }
             return slack.min(sleep);
         }
         slack.min(self.link_kid([parent, bit, cell], k, bx, [reach, cap, tight], there, seen))
@@ -715,6 +733,7 @@ impl Brain {
         self.by_key.remove(key(n.cell, n.group));
         self.cut_wheel.remove(id);
         self.want_wheel.remove(id);
+        self.gaps.forget(id);
         self.nodes[id as usize] = Node::EMPTY;
         self.occupied[id as usize / 64] &= !(1 << (id % 64));
         self.free_nodes.push(id);
@@ -1109,7 +1128,10 @@ impl Brain {
     fn wait_for(&mut self, h: u32) {
         let a = self.asset(h);
         if self.is_lost(h) {
-            self.stats.lost_pages += if a.state == State::Sent { u32::from(a.n) } else { 0 };
+            match a.state {
+                State::Sent => self.stats.lost_pages += u32::from(a.n),
+                _ => self.stats.lost_queued += 1,
+            }
             return;
         }
         let (n, soon) = (u32::from(a.n), a.need_at < self.now + f64::from(self.cfg.lead_s));
@@ -1138,7 +1160,7 @@ impl Brain {
         let best = &mut most[..n];
         self.missing = [[0.0; 2]; 2];
         self.follow.waiting = [0; 2];
-        self.stats.lost_pages = 0;
+        (self.stats.lost_pages, self.stats.lost_queued) = (0, 0);
         for i in 0..self.held.len() {
             self.miss(self.held[i]);
         }
@@ -1233,7 +1255,10 @@ impl Brain {
         let x = self.asset_mut(h);
         (x.state, x.ticket, x.asked_at) = (State::Sent, ticket, now);
         self.stats.asked += 1;
-        self.stats.lost_pages += if a.lost { n } else { 0 };
+        if a.lost {
+            self.stats.lost_pages += n;
+            self.stats.lost_queued = self.stats.lost_queued.saturating_sub(1);
+        }
         let near = self.is_near(h);
         self.asks.push(Ask {
             ticket: self.number(ticket),

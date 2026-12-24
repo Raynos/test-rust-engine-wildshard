@@ -5,7 +5,7 @@ use format::field::FieldRow;
 use stream::seats::{FILE, MODELS, Needs, PLANTS, RUNGS, SHADERS, TABLES};
 
 use crate::maps;
-use crate::zone::{Facts, SKY};
+use crate::zone::{Facts, Job, SKY};
 
 const PAGE_WORDS: usize = gpu::rows::PAGE_BYTES as usize / 4;
 
@@ -20,20 +20,20 @@ pub const LAMPS: usize = 1;
 pub const LIVE: usize = 2;
 pub const TEX_WORDS: usize = 3;
 pub const KEPT: usize = 4;
+pub const SKIES: usize = 5;
 /// On `PLANTS`.
 pub const FIELDS: usize = 0;
 pub const PLANT_SHAPES: usize = 1;
 pub const PLANT_PAGES: usize = 2;
 pub const MAP_BLOCKS: usize = 3;
-pub const SKIES: usize = 4;
 /// On `MODELS`.
 pub const MODEL_ROWS: usize = 0;
 pub const PART_SHAPES: usize = 1;
 
 pub const BUDGETS: Needs = [
     [4_096, 0, 0, 0, 0, 0, 0, 0],
-    [8_192, 8_192, 680, 131_072, 32 << 20, 0, 0, 0],
-    [128, 2_048, 128, 767, 12, 0, 0, 0],
+    [8_192, 8_192, 680, 131_072, 32 << 20, 24, 0, 0],
+    [128, 2_048, 128, 767, 0, 0, 0, 0],
     [65_536, 98_304, 0, 0, 0, 0, 0, 0],
     [80, 0, 0, 0, 0, 0, 0, 0],
 ];
@@ -50,16 +50,22 @@ pub fn of(f: &Facts, code: usize) -> Needs {
     // In fours, as textures are counted in rows of four words.
     t[TEX_WORDS] = n((f.textures.len() + f.mips.len()) * 4) + f.head.tiles.next_multiple_of(4);
     t[KEPT] = n(kept(f) + code);
+    t[SKIES] = n(f.jobs.iter().filter(|j| rung_of(j) == TABLES).count());
     let p = &mut needs[PLANTS];
     p[FIELDS] = n(f.fields.len());
     p[PLANT_SHAPES] = n(f.plant_shapes.len());
     p[PLANT_PAGES] = n(f.plant_pages.len() / PAGE_WORDS);
     p[MAP_BLOCKS] = f.fields.iter().map(blocks).sum();
-    p[SKIES] = n(f.jobs.iter().filter(|j| j.kind == SKY).count());
     needs[MODELS][MODEL_ROWS] = n(f.models.len());
     needs[MODELS][PART_SHAPES] = n(f.parts.len());
-    needs[SHADERS][0] = n(f.jobs.iter().filter(|j| j.kind != SKY).count());
+    needs[SHADERS][0] = n(f.jobs.iter().filter(|j| rung_of(j) == SHADERS).count());
     needs
+}
+
+/// With which seat a kind's shader is asked for. A sky is what one sees most of, and coming to a zone nobody should
+/// wait for it: so it goes with the tables, for the 5 x 5 cells around and further, not with the plants of the 3 x 3.
+pub fn rung_of(job: &Job) -> usize {
+    if job.kind == SKY { TABLES } else { SHADERS }
 }
 
 fn blocks(f: &FieldRow) -> u32 {
@@ -78,6 +84,7 @@ fn kept(f: &Facts) -> usize {
         + size_of_val(&f.lamps[..])
         + size_of_val(&f.lamp_movers[..])
         + size_of_val(&f.movers[..])
+        + size_of_val(&f.mounts[..])
         + size_of_val(&f.keys[..])
         + size_of_val(&f.parts[..])
         + size_of_val(&f.fields[..])
@@ -96,7 +103,7 @@ pub const NAMES: [[&str; 8]; RUNGS] = [
         "live values",
         "words about textures",
         "bytes of facts",
-        "",
+        "skies",
         "",
         "",
     ],
@@ -105,7 +112,7 @@ pub const NAMES: [[&str; 8]; RUNGS] = [
         "shapes of plants",
         "pages of plants",
         "blocks of field maps",
-        "skies",
+        "",
         "",
         "",
         "",
@@ -117,6 +124,23 @@ pub const NAMES: [[&str; 8]; RUNGS] = [
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_sky_is_asked_for_long_before_its_zone_is_near() {
+        let job = |kind| Job {
+            kind,
+            ..Default::default()
+        };
+        let f = Facts {
+            jobs: vec![job(0), job(SKY), job(1)],
+            ..Default::default()
+        };
+        let needs = of(&f, 0);
+        assert_eq!((needs[TABLES][SKIES], needs[SHADERS][0]), (1, 2));
+        assert_eq!(needs[PLANTS], [0; 8], "plants only sit in the 3 x 3 cells");
+        // All that have a seat for their tables can have their skies.
+        assert_eq!(BUDGETS[TABLES][SKIES], SEATS[TABLES]);
+    }
 
     #[test]
     fn all_that_a_heavy_zone_takes_has_a_name() {

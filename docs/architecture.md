@@ -340,8 +340,8 @@ A world of 9, 32, 100 or 1,000 kinds takes the same memory, disk and time. So:
    thin out towards it unseen.
 4. **Five rungs, each with a line of its own:**
    - *0, the file,* 640 kinds: its coarse groups (over 1 m wrong), its light, its ground's picture.
-   - *1, the seat,* 24 kinds: all that isn't named elsewhere.
-   - *2, round the camera,* the 3 x 3 cells at any speed: plants and own skies.
+   - *1, the seat,* 24 kinds: all that isn't named elsewhere, and own skies.
+   - *2, round the camera,* the 3 x 3 cells at any speed: plants.
    - *3, copies,* 96 kinds: rows of models and parts, for forests seen from afar.
    - *4, own shaders,* within 1,000 m if one stays (under 150 m/s, or 3 s).
 5. **Without a seat a zone is never a hole.** On rung 0 its land streams in the shared look, which
@@ -419,8 +419,8 @@ still downloaded ahead at full speed, seen or not.
 - *Three answers:* the bytes, "broken for good", and "late", after which the seat is given back. Each
   carries the page's turn and the seat's, since a lost card starts the seats' turns at 0 again.
 - *Facts by rung:* 0 `head`, `spaces`. 1 `skies`, `materials`, `looks`, `jobs`, `lamps`,
-  `lamp_movers`, `movers`, `keys`, `live`, `textures`, `mips`, `grades`. 2 `fields`, `plant_shapes`,
-  `plant_pages`, `field_tiles`, `field_blocks`, the maps, the text of the skies. 3 `models`, `parts`,
+  `lamp_movers`, `movers`, `keys`, `live`, `textures`, `mips`, `grades`, the text of the
+  skies. 2 `fields`, `plant_shapes`, `plant_pages`, `field_tiles`, `field_blocks`, the maps. 3 `models`, `parts`,
   `costs`. 4 the text of the other shaders.
 - *Order:* no copies on the way between workers; plants' maps at the seat; the other rungs; the world
   file on disk; `open` and `close`.
@@ -437,7 +437,7 @@ still downloaded ahead at full speed, seen or not.
 | Movers' poses; which parts are on | by cell in reach: `rooms.rs` | |
 | *2:* plants' fields, shapes, pages | 128, 2,048, 128 | 9, 108, 10 |
 | *2:* blocks of field maps | 767 | **256, over 191**; all ten zones: 585 |
-| *4:* own pipelines with a draw list; *2:* skies | 80; 12 | 20; 1 |
+| *4:* own pipelines with a draw list; skies | 80; 24 | 20; 1 |
 | *0 and 1:* fronts and links, four loaders | 64 MB, 96 on computers | 5.4 MB |
 
 **What grows today, who cures it, and the check that fails when it grows again.** "Same" is

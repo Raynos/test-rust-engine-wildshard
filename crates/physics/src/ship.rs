@@ -154,8 +154,7 @@ impl Rider {
                 return None;
             }
             let faces = [0.0, 1.6, 0.8, -0.8].map(|t| apart(0.0, yaw + t));
-            let here = touch.here().without_ships();
-            hull.gather(here, near, at + up);
+            let here = hull.gather(touch.here().without_ships(), near, at + up);
             let free = |t: &f32| hull.is_free(here, near, (at + up, *t));
             let faces = faces.into_iter().find(free)?;
             let velocity = velocity.with_y(velocity.y.clamp(CATCHES, 0.0));
@@ -208,8 +207,8 @@ impl Rider {
         self.velocity.y += (lift - self.velocity.y) * (1.0 - (-FOLLOWS * STEP).exp());
 
         let was = (start + up, yaw);
-        hull.gather(touch, near, start + up);
-        match hull.free(touch, near, was, (start + up, self.yaw), false) {
+        let round = hull.gather(touch, near, start + up);
+        match hull.free(round, near, was, (start + up, self.yaw), false) {
             Some(by) => self.at += by,
             None => (self.yaw, self.turns) = (yaw, 0.0),
         }
@@ -225,10 +224,10 @@ impl Rider {
         }
         for (body, by) in hull.bodies(self.yaw) {
             let from = from + by;
-            goes = touch.slide_by(near, &body, from, goes, &mut |_| {}).to - from;
+            goes = round.slide_by(near, &body, from, goes, &mut |_| {}).to - from;
         }
         let to = from + goes;
-        if let Some(by) = hull.free(touch, near, was, (to, self.yaw), false) {
+        if let Some(by) = hull.free(round, near, was, (to, self.yaw), false) {
             self.at = to + by - up;
         }
         let got = (self.at - start) / STEP;
