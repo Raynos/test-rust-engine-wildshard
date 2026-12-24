@@ -79,6 +79,8 @@ pub struct Params {
     /// Frames the graphics card may be behind.
     pub ahead: u64,
     pub cap: usize,
+    /// KB of a piece, only to measure what the size is good for: on a visit with an empty disk.
+    pub packs: Option<u32>,
     pub autopilot: bool,
     pub overlay: bool,
     /// The loading screen; `web/loading.js` reads it for itself.
@@ -152,6 +154,7 @@ impl Default for Params {
             loaders: 4,
             ahead: 4,
             cap: 192,
+            packs: None,
             autopilot: true,
             overlay: true,
             loading: true,
@@ -267,6 +270,7 @@ impl Params {
             "scale" => self.scale = between(value, 0.1, 2.0)?,
             "pools" => self.pools = Some(Share::named(value)?),
             "cap" => self.cap = between(value, 48, 192)?,
+            "packs" => self.packs = Some(between(value, 1, 64)?),
             "cam" => {
                 self.autopilot = match value {
                     "auto" => true,

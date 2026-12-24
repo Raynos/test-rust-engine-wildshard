@@ -1854,7 +1854,7 @@ mod tests {
         l.add(2, three_pieces(), &[true], cells(0.0));
         l.set_room(u64::MAX);
         l.aim([0.0; 3], 0.0);
-        l.want(2, 2, -50.0);
+        l.want(2, 2, -10.0);
         assert!(!l.is_idle());
         let mut order = all_of(&mut l);
         assert_eq!(order[..2], [(1, 0), (2, 2)], "coarse, then wanted");

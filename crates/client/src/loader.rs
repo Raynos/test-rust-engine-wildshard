@@ -992,8 +992,9 @@ impl Loader {
     }
 
     /// Whether pieces go to disk on this visit. Said before the first zone opens.
-    fn keeps_on(&self, disk: bool) {
-        self.packs.set(if disk { PACKS } else { PACKS_IN_MEMORY });
+    fn keeps_on(&self, disk: bool, asked: Option<f64>) {
+        let usual = if disk { PACKS } else { PACKS_IN_MEMORY };
+        self.packs.set(asked.map_or(usual, |kb| (kb as u32) << 10));
     }
 
     fn remember(&self, kind: usize, piece: u32, bytes: Vec<u8>) {
@@ -1648,7 +1649,7 @@ async fn open(
             steps.at("opening the disk");
             let keeper = keeper(&files, &steps).await;
             let on_disk = keeper.is_on_disk();
-            loader.keeps_on(on_disk);
+            loader.keeps_on(on_disk, get(data, "packs").as_f64());
             for port in &lines[1..] {
                 let said = files_out(&files, on_disk, &now, has_list);
                 let _ = port.post_message(&said);
@@ -1677,7 +1678,7 @@ async fn open(
             steps.at("waiting for the list of zones");
             let said = JsFuture::from(files).await.map_err(|e| message(&e))?;
             let on_disk = get(&said, "disk").is_truthy();
-            loader.keeps_on(on_disk);
+            loader.keeps_on(on_disk, get(data, "packs").as_f64());
             if on_disk {
                 steps.at("opening the disk");
                 loader.reader.open().await;
