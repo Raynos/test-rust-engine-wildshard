@@ -4,6 +4,10 @@ One box for each thing. A box is ticked only when its proof has run, and then
 it names the commit. "Quiet" means that nothing else heavy runs on the Mac.
 The slowest corner is the place (34,35) on the grid, next to Pine Hollow.
 
+Every proof says three things beside its result: how many places were looked
+at, in how many of the ten zones, and for loading whether each visit really
+was a first one. Four times in one night a yes came from too few looks.
+
 ## Speed
 
 - [ ] **120 FPS in the slowest corner.** Proof: at most 7.0 ms on the graphics
@@ -16,6 +20,11 @@ The slowest corner is the place (34,35) on the grid, next to Pine Hollow.
       in the village, quiet. Now 2.65 and 0.80 ms.
 - [ ] **No jumps between models.** Proof: the film of a half turn and of a fast
       flight in every zone, looked at frame by frame, shows no change.
+- [ ] **No holes in thin things.** Posts, ropes, masts, rails, roots and
+      walkways may get coarser far away, but never lose a piece. Proof: the
+      cook counts every thin part at every step against its source, in all
+      ten zones, and finds none broken. Today Sky Reach and Cratefall have
+      some.
 - [ ] **No flicker in leaves, smoke and mist.** Proof: ten still seconds in
       each zone differ only where something moves.
 
