@@ -9,7 +9,7 @@ use glam::{Quat, Vec3};
 use gpu::hero::{DIPS, HeroPainter, Part, Stand, Tools};
 use gpu::js::{message, obj};
 use gpu::renderer::Renderer;
-use hero::{Follow, Hero, LENS, Look, Motion, Player, Ride};
+use hero::{Climb, Follow, Hero, LENS, Look, Motion, Player, Ride};
 use js_sys::Uint8Array;
 use touch::EYES;
 use wasm_bindgen::prelude::*;
@@ -330,6 +330,9 @@ impl Walks {
                 speed: r.speed,
                 low: r.low,
                 face: r.face,
+            }),
+            climb: o.feet.climbing().map(|c| Climb {
+                yaw: c.into.x.atan2(c.into.z),
             }),
         };
 

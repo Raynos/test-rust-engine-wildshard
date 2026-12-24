@@ -614,3 +614,27 @@ fn the_castaway_turns_over_and_spreads_out() {
     );
     assert!(most < 0.8);
 }
+
+#[test]
+fn a_pull_over_an_edge_faces_the_wall_and_ends_on_the_ground() {
+    let hero = post();
+    let mut p = Player::new(&hero, 0.0);
+    let climb = Motion {
+        velocity: Vec3::Y * 2.0,
+        climb: Some(hero::Climb { yaw: 1.5 }),
+        ..Default::default()
+    };
+    for _ in 0..60 {
+        p.go(&hero, climb, DT);
+    }
+    assert!((p.yaw() - 1.5).abs() < 0.02, "{}", p.yaw());
+    // It holds still on the way up.
+    let before = *p.pose();
+    p.go(&hero, climb, DT);
+    assert!(turned(&hero, &before, p.pose()) < 1e-3);
+    // And walks on from the top, the way it goes.
+    for _ in 0..240 {
+        p.go(&hero, ahead(5.0), DT);
+    }
+    assert!(p.yaw().abs() < 0.05, "{}", p.yaw());
+}
