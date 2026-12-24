@@ -5,14 +5,14 @@
 use super::*;
 use std::collections::VecDeque;
 
-/// Where the server has a thing. Places are those of its middle, in the zone's own metres; `None`: it is at home.
+/// Where the server has a thing. `None`: it is at home.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Told {
     pub thing: usize,
     /// As late as other people are drawn.
-    pub late: Option<(Vec3, Quat)>,
+    pub late: Option<Lie>,
     /// By its last word.
-    pub last: Option<(Vec3, Quat)>,
+    pub last: Option<Lie>,
     /// It is on its way.
     pub moves: bool,
 }
@@ -40,16 +40,16 @@ struct Mine {
     touched: f32,
     still: f32,
     /// Where it was at which time of the page's own clock, as far as it had been mended by now.
-    past: VecDeque<(f64, Vec3, Quat)>,
-    /// What is still missing to the server's.
+    past: VecDeque<(f64, Lie)>,
+    /// What is still missing to the server's, in the zone's own metres.
     wrong: (Vec3, Quat),
 }
 
 /// Something that follows.
 struct Led {
     thing: usize,
-    /// Where it was put last, and how much of that is still to go.
-    put: Block,
+    /// Where it was put last, and how much of that is still to go, in the metres that this counts in.
+    put: Lie,
     off: (Vec3, Quat),
 }
 
@@ -69,14 +69,8 @@ impl Follows {
     pub fn let_go(&mut self, thing: usize) {
         self.mine.retain(|m| m.thing != thing);
     }
-    /// Oneself, or something that oneself pushed, moves it now. It goes on as fast as it was led.
-    pub fn touched(&mut self, thing: usize, b: &mut RigidBody) {
-        if b.is_kinematic() {
-            let (v, w) = (b.linvel(), b.angvel());
-            b.set_body_type(RigidBodyType::Dynamic, true);
-            b.set_linvel(v, true);
-            b.set_angvel(w, true);
-        }
+    /// Oneself, or something that oneself pushed, moves it now: see `Tumble::loosen`.
+    pub fn touched(&mut self, thing: usize) {
         match self.mine.iter_mut().find(|m| m.thing == thing) {
             Some(m) => m.touched = 0.0,
             None => self.mine.push(Mine {
@@ -92,12 +86,13 @@ impl Follows {
 
 impl Mine {
     /// Where it was then, between two pictures.
-    fn at(&self, time: f64) -> Option<(Vec3, Quat)> {
+    fn at(&self, time: f64) -> Option<Lie> {
         let next = self.past.partition_point(|p| p.0 <= time);
         let before = self.past.get(next.checked_sub(1)?)?;
-        let Some(after) = self.past.get(next) else { return Some((before.1, before.2)) };
+        let Some(after) = self.past.get(next).filter(|a| a.1.on == before.1.on) else { return Some(before.1) };
         let part = ((time - before.0) / (after.0 - before.0)) as f32;
-        Some((before.1.lerp(after.1, part), before.2.slerp(after.2, part)))
+        let (a, b) = (before.1, after.1);
+        Some(Lie { on: a.on, at: a.at.lerp(b.at, part), turn: a.turn.slerp(b.turn, part) })
     }
 }
 
@@ -127,7 +122,10 @@ impl Tumble {
         let Some(z) = pages.things.zones.iter().position(|z| z.0 == zone) else { return };
         let mut list = std::mem::take(&mut self.follows.told);
         list.clear();
-        list.extend(told.filter(|t| t.thing < pages.things.zones[z].1.len()));
+        // What is on a deck that isn't here yet is at home until then.
+        let is_there = |l: Option<Lie>| l.is_none_or(|l| pages.lies(zone, &l).is_some());
+        let is_known = |t: &Told| t.thing < pages.things.zones[z].1.len() && is_there(t.late) && is_there(t.last);
+        list.extend(told.filter(is_known));
         // All others belong at home.
         for a in pages.things.away.iter().filter(|a| a.zone == zone) {
             if !list.iter().any(|t| t.thing == a.thing) {
@@ -149,9 +147,10 @@ impl Tumble {
     pub fn alone(&mut self) {
         if self.homes == Homes::Told {
             (self.homes, self.follows) = (Homes::Alone, Follows::default());
-            for l in self.live.iter().flatten() {
+            for l in self.live.iter_mut().flatten() {
                 let b = &mut self.world.bodies[l.body];
-                if b.is_kinematic() {
+                l.rides = l.on.is_some();
+                if b.is_kinematic() && !l.rides {
                     b.set_body_type(RigidBodyType::Dynamic, true);
                 }
             }
@@ -170,20 +169,23 @@ impl Tumble {
                 continue;
             };
             m.touched += dt;
-            m.still = if self.world.bodies[l.body].is_sleeping() { m.still + dt } else { 0.0 };
+            m.still = if l.rides || self.world.bodies[l.body].is_sleeping() { m.still + dt } else { 0.0 };
             let of = |a: &&Away| a.zone == self.zone && a.thing == m.thing;
             let Some(a) = away.iter().find(of) else { continue };
             if m.past.len() == KEPT {
                 m.past.pop_front();
             }
             // As the last frame left it.
-            m.past.push_back((now - f64::from(dt) * 1000.0, a.now.at, a.now.turn));
+            m.past.push_back((now - f64::from(dt) * 1000.0, a.lie));
             if let Some(yours) = yours.filter(|_| is_new)
-                && let Some((at, turn)) = m.at(yours)
+                && let Some(was) = m.at(yours)
             {
                 let last = told.iter().find(|t| t.thing == m.thing).and_then(|t| t.last);
-                let home = loose.block(m.thing);
-                let (to, turned) = last.unwrap_or((home.at, home.turn));
+                let last = last.unwrap_or_else(|| Lie::of(&loose.block(m.thing)));
+                // Both as the decks were then.
+                let then = pages.time().unwrap_or(0.0) - (now - yours) / 1000.0;
+                let out = |l: &Lie| pages.lies_then(self.zone, l, then);
+                let Some(((at, turn), (to, turned))) = out(&was).zip(out(&last)) else { continue };
                 m.wrong = (to - at, turned * turn.inverse());
             }
         }
@@ -194,7 +196,7 @@ impl Tumble {
     }
 
     /// One step nearer to the server's, for what oneself has pushed.
-    pub(super) fn mend(&mut self) {
+    pub(super) fn mend(&mut self, pages: &Pages) {
         let part = 1.0 - (-STEP / MENDS).exp();
         for m in &mut self.follows.mine {
             let of = |l: &&Live| l.thing == m.thing;
@@ -202,7 +204,7 @@ impl Tumble {
             let b = &mut self.world.bodies[l.body];
             let (by, turn) = m.wrong;
             let angle = 2.0 * turn.w.abs().min(1.0).acos();
-            if b.is_sleeping() || by.length() < FINE && angle < 2.0 * FINE {
+            if l.rides || b.is_sleeping() || by.length() < FINE && angle < 2.0 * FINE {
                 continue;
             }
             let step = (by * part).clamp_length_max(MENDS_AT * STEP);
@@ -212,8 +214,11 @@ impl Tumble {
             b.set_position(Pose::from_parts(v(at + step), Rotation::from_array(is.to_array())), false);
             m.wrong = (by - step, (turn * turns.inverse()).normalize());
             // Its past is mended with it, or the same mistake would count again in the next word.
-            for p in &mut m.past {
-                (p.1, p.2) = (p.1 + step, (turns * p.2).normalize());
+            for (_, p) in &mut m.past {
+                let deck = p.on.and_then(|n| pages.deck_then(self.zone, n, pages.time()?));
+                let deck = deck.map_or(Quat::IDENTITY, |d| d.turn);
+                p.at += deck.inverse() * step;
+                p.turn = (deck.inverse() * turns * deck * p.turn).normalize();
             }
         }
     }
@@ -239,35 +244,37 @@ impl Tumble {
                 new |= 1 << i;
             }
         }
-        for (i, l) in self.live.iter().enumerate().filter_map(|(i, l)| Some((i, l.as_ref()?))) {
-            if new >> i & 1 != 0 {
-                self.follows.touched(l.thing, &mut self.world.bodies[l.body]);
-            }
+        for i in (0..self.live.len()).filter(|i| new >> i & 1 != 0) {
+            self.loosen(i);
         }
     }
 
     /// Puts a thing where the server has it. From somewhere else it slides there.
     fn lead(&mut self, pages: &mut Pages, z: usize, t: &Told, dt: f32) {
+        let zone = pages.things.zones[z].0;
+        let home = pages.things.zones[z].1.block(t.thing);
+        let goal = t.late.unwrap_or(Lie::of(&home));
+        let (is_home, deck) = (goal == Lie::of(&home), goal.on.zip(pages.time()));
+        let deck = deck.and_then(|(n, seconds)| pages.deck_then(zone, n, seconds));
         let things = &mut pages.things;
-        let zone = things.zones[z].0;
-        let home = things.zones[z].1.block(t.thing);
-        let goal = t.late.map_or(home, |(at, turn)| Block { at, turn, ..home });
         let known = things.away.iter().position(|a| a.zone == zone && a.thing == t.thing);
         let is_led = |l: &&mut Led| l.thing == t.thing;
-        if known.is_none() && goal == home || known.is_none() && things.away.len() == AWAY {
+        if known.is_none() && is_home || known.is_none() && things.away.len() == AWAY {
             return;
         }
         let i = known.unwrap_or_else(|| {
-            let moved = self.clock;
-            things.away.push(Away { zone, thing: t.thing, home, now: home, moved });
+            things.away.push(Away::new(zone, t.thing, home, self.clock));
             things.away.len() - 1
         });
-        let was = things.away[i].now;
+        let was = things.away[i].lie;
+        // The same, by the metres in which the goal counts.
+        let old = things.away[i].now;
+        let old = deck.map_or((old.at, old.turn), |d| decks::into(d, old.at, old.turn));
         let mut off = (Vec3::ZERO, Quat::IDENTITY);
         // It is known where it was put; if it isn't there, oneself has pushed it meanwhile.
         match self.follows.led.iter_mut().find(is_led).filter(|_| zone == self.zone) {
-            Some(l) if l.put == was => off = l.off,
-            _ if was.at.distance(goal.at) < LEAPS => off = (was.at - goal.at, was.turn * goal.turn.inverse()),
+            Some(l) if l.put == was && was.on == goal.on => off = l.off,
+            _ if old.0.distance(goal.at) < LEAPS => off = (old.0 - goal.at, old.1 * goal.turn.inverse()),
             _ => {}
         }
         let left = (-dt / SLIDES).exp();
@@ -277,10 +284,12 @@ impl Tumble {
         }
         let slides = off.0 != Vec3::ZERO || off.1 != Quat::IDENTITY;
         let now = if slides {
-            Block { at: goal.at + off.0, turn: (off.1 * goal.turn).normalize(), ..goal }
+            Lie { at: goal.at + off.0, turn: (off.1 * goal.turn).normalize(), ..goal }
         } else {
             goal
         };
+        let (at, turn) = deck.map_or((now.at, now.turn), |d| now.out(d));
+        let place = Block { at, turn, ..home };
         if zone == self.zone {
             match self.follows.led.iter_mut().find(is_led) {
                 Some(l) => (l.put, l.off) = (now, off),
@@ -288,16 +297,17 @@ impl Tumble {
             }
         }
         let of = |l: &&Live| zone == self.zone && l.thing == t.thing;
-        if let Some(l) = self.live.iter().flatten().find(of) {
+        if let Some(l) = self.live.iter_mut().flatten().find(|l| of(&&**l)) {
+            (l.on, l.rel, l.rides) = (now.on, (now.at, now.turn), false);
             let b = &mut self.world.bodies[l.body];
-            if t.moves || slides {
+            if t.moves || slides || now.on.is_some() {
                 if !b.is_kinematic() {
                     b.set_body_type(RigidBodyType::KinematicPositionBased, true);
                 }
-                b.set_next_kinematic_position(now.pose());
+                b.set_next_kinematic_position(place.pose());
             } else if b.is_kinematic() || now != was || !b.is_sleeping() {
                 b.set_body_type(RigidBodyType::Dynamic, false);
-                b.set_position(now.pose(), false);
+                b.set_position(place.pose(), false);
                 b.set_linvel(Vector::ZERO, false);
                 b.set_angvel(Vector::ZERO, false);
                 b.sleep();
@@ -305,12 +315,12 @@ impl Tumble {
         }
         if now != was {
             let a = &mut things.away[i];
-            (a.now, a.moved) = (now, self.clock);
+            (a.lie, a.now, a.moved) = (now, place, self.clock);
             let a = *a;
             self.shown.retain(|s| s.thing != a.thing || s.zone != zone);
             self.shown.extend(things.show(&a));
             pages.changed();
-        } else if goal == home && !self.live.iter().flatten().any(|l| zone == self.zone && l.thing == t.thing) {
+        } else if is_home && !self.live.iter().flatten().any(|l| zone == self.zone && l.thing == t.thing) {
             // It is where it belongs, and nobody is near.
             things.away.swap_remove(i);
             pages.changed();

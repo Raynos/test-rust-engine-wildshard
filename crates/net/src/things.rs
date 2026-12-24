@@ -1,5 +1,7 @@
 //! Crates and barrels that somebody has pushed: how the server tells where they lie, and where a page draws them. A
-//! place is that of a thing's middle, in metres of its own zone, and each cell has its own things.
+//! place is that of a thing's middle, in metres of its own zone, and each cell has its own things. What is on a lift or
+//! a ferry has its place in that deck's metres: everybody knows where the deck is, and nothing is told while the thing
+//! only goes along with it.
 //!
 //! What lies still isn't told of again, so nothing of this may get lost on the way; whoever could not be told gets it
 //! with the next message. A page draws a thing that others push a little in the past, like themselves.
@@ -14,22 +16,31 @@ const FINE: f32 = 1.0 / 4096.0;
 /// The three smaller parts of a turn are never larger than this.
 const SMALL: f32 = std::f32::consts::FRAC_1_SQRT_2;
 
+/// No deck. Of more in one zone, the others carry no things.
+const GROUND: u8 = u8::MAX;
+
 /// Where a thing is, and how it is turned: x, y, z, w.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Lies {
+    /// The deck that it is on, as `Deck::number`, if any. Then the rest counts in that one's own metres.
+    pub on: Option<u8>,
     pub at: [f32; 3],
     pub turn: [f32; 4],
 }
 
 impl Lies {
-    /// Between this and `to`. A turn takes the shorter way.
+    /// Between this and `to`. A turn takes the shorter way. There is nothing between two decks.
     pub fn mix(&self, to: &Lies, part: f32) -> Lies {
+        if self.on != to.on {
+            return *self;
+        }
         let one = |a: f32, b: f32| a + (b - a) * part;
         let dot: f32 = self.turn.iter().zip(to.turn).map(|(a, b)| a * b).sum();
         let way = if dot < 0.0 { -1.0 } else { 1.0 };
         let turn: [f32; 4] = std::array::from_fn(|i| one(self.turn[i], to.turn[i] * way));
         let long = turn.iter().map(|v| v * v).sum::<f32>().sqrt().max(1e-6);
         Lies {
+            on: self.on,
             at: std::array::from_fn(|i| one(self.at[i], to.at[i])),
             turn: turn.map(|v| v / long),
         }
@@ -44,7 +55,7 @@ pub struct Thing {
 }
 
 impl Thing {
-    pub const BYTES: usize = 15;
+    pub const BYTES: usize = 16;
     fn write(&self, b: &mut [u8]) {
         let l = &self.lies;
         b[..2].copy_from_slice(&self.number.to_le_bytes());
@@ -67,6 +78,7 @@ impl Thing {
             bits = bits << 10 | (v * 511.0 + 511.0).round() as u32;
         }
         b[11..15].copy_from_slice(&bits.to_le_bytes());
+        b[15] = l.on.unwrap_or(GROUND);
     }
     fn read(b: &[u8; Thing::BYTES]) -> Thing {
         let at = std::array::from_fn(|i| {
@@ -83,7 +95,11 @@ impl Thing {
         turn[most] = left.max(0.0).sqrt();
         Thing {
             number: u16::from_le_bytes([b[0], b[1]]),
-            lies: Lies { at, turn },
+            lies: Lies {
+                on: (b[15] != GROUND).then_some(b[15]),
+                at,
+                turn,
+            },
         }
     }
 }
@@ -296,6 +312,7 @@ mod tests {
 
     fn lies(x: f32) -> Lies {
         Lies {
+            on: None,
             at: [x, -11.25, 200.0],
             turn: [0.0, 0.6, 0.0, 0.8],
         }
@@ -331,7 +348,11 @@ mod tests {
             let at = [-281.0 + a, 0.5 * a, 280.9];
             list.push(Thing {
                 number: i,
-                lies: Lies { at, turn },
+                lies: Lies {
+                    on: (i % 3 > 0).then_some(i as u8),
+                    at,
+                    turn,
+                },
             });
         }
         let b = told(9, true, &list);

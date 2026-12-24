@@ -4,6 +4,7 @@ extern crate touch as physics;
 #[path = "../../physics/tests/made/mod.rs"]
 mod made;
 
+use format::{ClipKey, Mover};
 use glam::{Quat, Vec3};
 use made::{HERE, Tri, block, land};
 use net::{Deck, Hello, Mine, News, Packed, State, Things, VERSION, Yard};
@@ -12,7 +13,7 @@ use server::wire::{Gone, Wire};
 use server::yards::Yards;
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
-use touch::{Body, EYES, Loose, Pusher, TALL, Told, Touch, Tumble, Walker, Wish};
+use touch::{Body, Carries, EYES, Lie, Loose, Pusher, TALL, Told, Touch, Tumble, Walker, Wish};
 
 /// A crate, two on top of each other, and barrels in a row.
 fn island(barrels: usize) -> (Touch, usize) {
@@ -35,7 +36,42 @@ fn island(barrels: usize) -> (Touch, usize) {
     }
     let mut touch = land(&all, false);
     touch.put_loose(HERE[0].zone, Loose::read(&text).expect("a list"));
+    touch.put_carries(HERE[0].zone, lift());
     (touch, 3 + barrels)
+}
+
+/// A deck beside the first crate, as high as the ground. For its first 12 s it stands, and goes up 24 m in the next 8.
+fn lift() -> Carries {
+    let from = Vec3::new(-6.0, 0.0, 0.0);
+    let key = |time: f32, y: f32| ClipKey {
+        time,
+        pos: (from + Vec3::Y * y).to_array(),
+        rot: [0.0, 0.0, 0.0, 1.0],
+    };
+    let keys = [
+        key(0.0, 0.0),
+        key(0.3, 0.0),
+        key(0.5, 24.0),
+        key(0.7, 24.0),
+        key(1.0, 0.0),
+    ];
+    let mover = Mover {
+        parent: -1,
+        period: 40.0,
+        key_count: keys.len() as u32,
+        ..Default::default()
+    };
+    let shape = block(Vec3::new(-2.0, -0.3, -2.0), Vec3::new(2.0, 0.0, 2.0));
+    let mut points = String::new();
+    let mut faces = String::new();
+    for (i, p) in shape.iter().flatten().enumerate() {
+        points += &format!(" {} {} {}", p.x * 100.0, p.y * 100.0, p.z * 100.0);
+        faces += &format!(" {i}");
+    }
+    let text = format!("carries 1\nmover lift 40 -6 0 0\npoints{points}\nfaces metal 1{faces}\n");
+    let mut all = Carries::read(&text).expect("a list");
+    assert!(all.tie(&[mover], &keys).is_empty());
+    all
 }
 
 #[derive(Clone, Default)]
@@ -125,6 +161,7 @@ impl Page {
             }
         }
         let dt = (FRAME / 1000.0) as f32;
+        self.touch.set_time(ms / 1000.0);
         self.who.go(
             &self.touch,
             &HERE,
@@ -134,9 +171,32 @@ impl Page {
             },
             dt,
         );
-        let who = Pusher::new(self.who.feet(), way * 4.0, &Body::capsule(0.3, TALL));
+        // What carries them, as `Me::deck` says it.
+        let on = self.who.rides_on().map(|on| on.number() as u16);
+        if let Some(number) = on {
+            let deck = self
+                .touch
+                .deck(HERE[0].zone, number.into())
+                .expect("a deck");
+            let feet = deck.turn.inverse() * (self.who.feet() - deck.pos);
+            self.deck = Some(Deck {
+                number,
+                feet: feet.to_array(),
+                turn: 0.0,
+            });
+        } else if self.deck.is_some_and(|d| d.number == 0) {
+            self.deck = None;
+        }
+        let who = Pusher {
+            on,
+            ..Pusher::new(self.who.feet(), way * 4.0, &Body::capsule(0.3, TALL))
+        };
         if let Some(yard) = &self.yard {
-            let lies = |l: net::Lies| (Vec3::from(l.at), Quat::from_array(l.turn));
+            let lies = |l: net::Lies| Lie {
+                on: l.on.map(u16::from),
+                at: l.at.into(),
+                turn: Quat::from_array(l.turn),
+            };
             let told = yard.seen(ms).map(|s| Told {
                 thing: s.number,
                 late: Some(lies(s.late)),
@@ -303,6 +363,66 @@ fn from_a_moving_deck_one_pushes_for_everybody() {
 }
 
 #[test]
+fn a_crate_on_a_lift_goes_up_for_everybody() {
+    let mut w = World::new(&[(-1.2, 0.0, 40.0), (-9.0, 6.0, 5.0)]);
+    let lift = |w: &World, i: usize| {
+        w.pages[i]
+            .touch
+            .deck(HERE[0].zone, 0)
+            .expect("the lift")
+            .pos
+    };
+    w.go(1.0, &[], |_, _| {});
+    w.go(1.9, &[Vec3::NEG_X], |_, _| {});
+    w.go(6.0, &[], |_, _| {});
+    let [a, b] = [0, 1].map(|i| w.pages[i].at(0).expect("the crate"));
+    println!(
+        "before the lift goes: {a} and {b}, who pushed: {}",
+        w.pages[0].who.feet()
+    );
+    assert!(
+        (-7.8..-4.4).contains(&a.x) && a.distance(b) < 0.005,
+        "{a} {b}"
+    );
+    let (mut apart, bytes) = (0.0f32, w.pages[1].bytes);
+    let on_it = a - lift(&w, 0);
+    // Whoever pushed it stands on the deck with it.
+    w.pages[0].who = Walker::new(a + Vec3::X * 0.9 + Vec3::Y * EYES, Vec3::ZERO);
+    w.go(7.0, &[], |_, w| {
+        for i in 0..2 {
+            if let Some(at) = w.pages[i].at(0) {
+                apart = apart.max((at - lift(w, i)).distance(on_it));
+            }
+        }
+    });
+    let [a, b] = [0, 1].map(|i| w.pages[i].at(0).expect("the crate"));
+    println!(
+        "on the way up: {a} and {b}, at most {apart:.4} m off its place, {} bytes",
+        w.pages[1].bytes - bytes
+    );
+    assert!(a.y > 6.0 && apart < 0.01, "{a} {b} {apart}");
+    // Then they push it about on the way, and both have it at the same place on the deck.
+    w.go(0.4, &[Vec3::NEG_X], |_, _| {});
+    w.go(4.0, &[], |_, _| {});
+    let [a, b] = [0, 1].map(|i| w.pages[i].at(0).expect("the crate") - lift(&w, i));
+    println!(
+        "pushed on the way from {on_it} to {a} and {b}, leaps {:.3}",
+        w.pages[1].leapt
+    );
+    assert!(
+        a.distance(b) < 0.005 && on_it.x - a.x > 0.2 && a.y.abs() < 0.05,
+        "{a} {b}"
+    );
+    // Who comes later finds it up there, though nothing has moved on the deck.
+    let ms = w.ms();
+    let late = Page::open(&mut w.room, Vec3::new(8.0, 0.0, 8.0), ms, 20.0);
+    w.pages.push(late);
+    w.go(1.0, &[], |_, _| {});
+    let c = w.pages[2].at(0).expect("the crate") - lift(&w, 2);
+    assert!(c.distance(b) < 0.005 && lift(&w, 2).y > 23.0, "{c} {b}");
+}
+
+#[test]
 fn a_page_that_slept_finds_the_crates_where_they_lie_and_follows_them_again() {
     let mut w = World::new(&[(-1.2, 0.0, 40.0), (-6.0, 6.0, 5.0)]);
     w.go(1.0, &[], |_, _| {});
@@ -399,6 +519,7 @@ fn what_a_hundred_moving_crates_cost() {
                     to: at(t as f32 + 1.0),
                     goes: [12.0, 0.0],
                     rides: true,
+                    deck: None,
                 };
                 (i, walk)
             });
