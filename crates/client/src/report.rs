@@ -328,6 +328,7 @@ pub enum Now {
     WorldY,
     WorldZ,
     Heading,
+    Pitch,
     /// The kind of zone there, counted from 1, or 0.
     KindHere,
     /// Seconds on the clock that moves everything in the world.

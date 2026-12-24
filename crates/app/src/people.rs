@@ -14,6 +14,7 @@ use stand::{Atomics, Float64Array, Int32Array, JsCast, JsValue, Reflect, Uint8Ar
 const CAME: u32 = 0;
 const SAID: u32 = 1;
 const STOP: u32 = 2;
+const CALLED: u32 = 3;
 /// Milliseconds without a word after which a line counts as lost. The server says something twice a second.
 const SILENT: f64 = 5000.0;
 /// Without a new picture nothing is said, but this often a word tells that we are still here.
@@ -37,6 +38,8 @@ struct Line {
     lengths: Int32Array,
     mine: Uint8Array,
     news: Uint8Array,
+    /// The message with one's own name, its length in front.
+    name: Uint8Array,
     /// Bytes for one message.
     place: u32,
     /// Bytes for one own state, with its length in front.
@@ -57,6 +60,7 @@ impl Line {
             times: get("times").unchecked_into(),
             lengths: get("lengths").unchecked_into(),
             news: get("news").unchecked_into(),
+            name: get("name").unchecked_into(),
             place: number("place") as u32,
             say: mine.length() / (number("says") as u32).max(1),
             mine,
@@ -103,6 +107,8 @@ impl Line {
         let mut said = vec![0; self.place as usize];
         let (mut heard, mut asks_at, mut asked) = (now_ms(), 0.0, 0);
         let (mut says_at, mut last, mut last_at) = (0.0, self.count(SAID), 0.0);
+        // Here nobody knows the name yet.
+        let mut called = 0;
         while !self.is_over() {
             while let Some(len) = wire.hear(&mut said)? {
                 heard = now_ms();
@@ -125,6 +131,13 @@ impl Line {
             }
             if now >= says_at {
                 says_at = now + self.tick;
+                // Before any place, so that whoever sees somebody come soon reads who it is.
+                let names = self.count(CALLED);
+                if names != called && wire.is_free()? {
+                    called = names;
+                    let len = u32::from(self.name.get_index(0)).min(self.name.length() - 1);
+                    send(&mut wire, &self.name.subarray(1, 1 + len).to_vec())?;
+                }
                 let n = self.count(SAID);
                 // What doesn't get away now is old when it does.
                 if n != 0 && (n != last || now - last_at > STILL_HERE) && wire.is_free()? {

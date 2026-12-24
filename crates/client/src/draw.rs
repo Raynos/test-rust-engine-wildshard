@@ -1355,6 +1355,7 @@ impl App {
         self.put(Now::WorldY, at.pos.y as f64);
         self.put(Now::WorldZ, world(1, at.pos.z));
         self.put(Now::Heading, self.camera.yaw as f64);
+        self.put(Now::Pitch, self.camera.pitch as f64);
         self.put(Now::Clock, self.clock);
         let kind = w.kind_at(at.cell).map_or(0, |k| k + 1);
         self.put(Now::KindHere, kind as f64);
@@ -1785,7 +1786,11 @@ async fn run(
     };
     let above = scene::ground(0.0, CELL_METRES as f64 * 0.4) + 12.0;
     let camera = match &world {
-        Some(w) => w.start(),
+        // A place where no zone is now would only show sky.
+        Some(w) => match params.at.as_ref().map(camera_at) {
+            Some(c) if w.places().iter().any(|p| p.cell == c.at.cell) => c,
+            _ => w.start(),
+        },
         None if params.autopilot => route(0.0),
         None => {
             let at = Vec3::new(0.0, above, CELL_METRES * 0.4);

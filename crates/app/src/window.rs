@@ -8,20 +8,21 @@ use std::time::{Duration, Instant};
 use client::native::Engine;
 use stand::Canvas;
 use winit::application::ApplicationHandler;
-use winit::dpi::LogicalSize;
+use winit::dpi::{LogicalPosition, LogicalSize};
 use winit::event::{
     DeviceEvent, DeviceId, ElementState, MouseButton, MouseScrollDelta, WindowEvent,
 };
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
-use winit::keyboard::{KeyCode, PhysicalKey};
+use winit::keyboard::{KeyCode, ModifiersState, PhysicalKey};
 use winit::platform::macos::{ActivationPolicy, EventLoopBuilderExtMacOS};
-use winit::window::{CursorGrabMode, Window, WindowId};
+use winit::window::{CursorGrabMode, Fullscreen, Window, WindowId};
 
 use crate::Asked;
 use crate::music::Music;
 use crate::play::{Heard, Player, leave};
+use crate::saved::{Frame, Saved, Shelf};
 
-const TITLE: &str = "Engine 2";
+const TITLE: &str = "Wildshard";
 /// Between two pictures if the screen doesn't say how many it shows.
 const PERIOD: Duration = Duration::from_nanos(1_000_000_000 / 60);
 /// So often it is looked whether the picture has to be dark. A wind goes 1.5 m in that time.
@@ -41,10 +42,13 @@ struct Open {
     /// Has the mouse to itself.
     captured: bool,
     dragging: bool,
+    held: ModifiersState,
 }
 
 struct App {
     asked: Asked,
+    saved: Saved,
+    shelf: Shelf,
     open: Option<Open>,
     heard: Rc<RefCell<Heard>>,
     player: Option<Player>,
@@ -73,9 +77,13 @@ pub fn open(asked: Asked) -> Result<(), String> {
     let player = asked.play.as_deref().map(Player::new);
     // Whoever tests wants no sound.
     let is_play = player.is_none() && !asked.hidden;
-    let music = is_play.then(|| Music::new(&asked.data, asked.volume));
+    let (shelf, mut saved) = Shelf::open(asked.saved.clone());
+    saved.music = asked.volume.unwrap_or(saved.music);
+    let music = is_play.then(|| Music::new(&asked.data, saved.music));
     let mut app = App {
         asked,
+        saved,
+        shelf,
         open: None,
         heard: Rc::default(),
         player,
@@ -92,11 +100,28 @@ pub fn open(asked: Asked) -> Result<(), String> {
 impl App {
     fn start(&mut self, events: &ActiveEventLoop) -> Result<Open, String> {
         let [w, h] = self.asked.size;
-        let how = Window::default_attributes()
+        let mut how = Window::default_attributes()
             .with_title(TITLE)
             .with_inner_size(LogicalSize::new(w, h))
             .with_visible(!self.asked.hidden)
             .with_active(!self.asked.hidden);
+        let screens: Vec<_> = events
+            .available_monitors()
+            .map(|m| {
+                let (at, size) = (m.position(), m.size());
+                let at: LogicalPosition<f64> = at.to_logical(m.scale_factor());
+                let size: LogicalSize<f64> = size.to_logical(m.scale_factor());
+                [at.into(), size.into()]
+            })
+            .collect();
+        if let Some(f) = self.saved.window.filter(|f| f.can_be_seen(&screens)) {
+            how = how
+                .with_position(LogicalPosition::from(f.at))
+                .with_inner_size(LogicalSize::from(f.size));
+        }
+        if self.saved.is_full && !self.asked.hidden {
+            how = how.with_fullscreen(Some(Fullscreen::Borderless(None)));
+        }
         let window = Arc::new(events.create_window(how).map_err(|e| e.to_string())?);
         let surface = stand::instance().create_surface(window.clone());
         let surface = surface.map_err(|e| e.to_string())?;
@@ -104,14 +129,40 @@ impl App {
         let canvas = Canvas::new(Some(surface), size, period(&window));
         let heard = self.heard.clone();
         let hear = move |s| heard.borrow_mut().hear(s);
-        let engine = Engine::start(&canvas, size, &self.asked.query, hear)?;
+        let query = self.asked.query.clone() + &self.saved.options();
+        let engine = Engine::start(&canvas, size, &query, hear)?;
+        engine.resize(size, window.scale_factor());
+        if self.asked.saved.is_some() {
+            self.saved.tell(&engine);
+        }
         Ok(Open {
             window,
             canvas,
             engine,
             captured: false,
             dragging: false,
+            held: ModifiersState::default(),
         })
+    }
+    /// What is to be remembered, as it is now.
+    fn look(&mut self) {
+        let Some(open) = &self.open else { return };
+        self.saved.look(&open.engine);
+        if let Some(m) = &self.music {
+            self.saved.music = m.volume();
+        }
+        let w = &open.window;
+        self.saved.is_full = w.fullscreen().is_some();
+        // A full screen says nothing about where the window was before.
+        if let (false, Ok(at)) = (self.saved.is_full, w.outer_position()) {
+            let scale = w.scale_factor();
+            let at: LogicalPosition<f64> = at.to_logical(scale);
+            let size: LogicalSize<f64> = w.inner_size().to_logical(scale);
+            self.saved.window = Some(Frame {
+                at: at.into(),
+                size: size.into(),
+            });
+        }
     }
     /// Says it in the title, for a while or until something else is said.
     fn say(&mut self, text: &str, long: Option<Duration>) {
@@ -169,6 +220,12 @@ impl Open {
         self.window.set_cursor_visible(!held);
         self.captured = held;
     }
+    /// The Mac's own key for it, and its green button does the same.
+    fn turn_full(&self) {
+        let full = self.window.fullscreen().is_none();
+        self.window
+            .set_fullscreen(full.then_some(Fullscreen::Borderless(None)));
+    }
 }
 
 /// The key's name in a browser.
@@ -185,6 +242,7 @@ fn name(k: KeyCode) -> Option<&'static str> {
         KeyCode::KeyB => "KeyB",
         KeyCode::KeyH => "KeyH",
         KeyCode::KeyP => "KeyP",
+        KeyCode::KeyV => "KeyV",
         KeyCode::Space => "Space",
         KeyCode::ShiftLeft => "ShiftLeft",
         KeyCode::ShiftRight => "ShiftRight",
@@ -211,7 +269,7 @@ impl ApplicationHandler<Ring> for App {
             WindowEvent::Occluded(is_hidden) => self.is_seen = !is_hidden,
             WindowEvent::CloseRequested => self.stop(events, Ok(())),
             WindowEvent::Resized(size) if size.width > 0 && size.height > 0 => {
-                open.engine.resize(size.into());
+                open.engine.resize(size.into(), open.window.scale_factor());
             }
             WindowEvent::Moved(_) | WindowEvent::ScaleFactorChanged { .. } => {
                 // It may be on another screen now.
@@ -221,11 +279,26 @@ impl ApplicationHandler<Ring> for App {
                 open.engine.let_go();
                 open.capture(false);
             }
+            WindowEvent::ModifiersChanged(held) => {
+                let held = held.state();
+                // The system keeps to itself which keys go up while this one is down.
+                if held.super_key() {
+                    open.engine.let_go();
+                }
+                open.held = held;
+            }
             WindowEvent::KeyboardInput { event, .. } if !event.repeat => {
                 let PhysicalKey::Code(code) = event.physical_key else {
                     return;
                 };
                 let is_down = event.state == ElementState::Pressed;
+                let held = open.held;
+                if held.super_key() {
+                    if is_down && held.control_key() && code == KeyCode::KeyF {
+                        open.turn_full();
+                    }
+                    return;
+                }
                 if code == KeyCode::Escape && is_down {
                     open.capture(false);
                 }
@@ -300,10 +373,17 @@ impl ApplicationHandler<Ring> for App {
             }
             self.tell();
         }
+        let now = Instant::now();
+        if self.shelf.is_due(now) {
+            self.look();
+            self.shelf.keep(now, &self.saved);
+        }
         events.set_control_flow(until.map_or(ControlFlow::Wait, ControlFlow::WaitUntil));
     }
 
     fn exiting(&mut self, _: &ActiveEventLoop) {
+        self.look();
+        self.shelf.end(&self.saved);
         if let Some(open) = &self.open {
             leave(&open.engine);
         }

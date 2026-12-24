@@ -150,6 +150,9 @@ impl Music {
             failed: HashMap::new(),
         }
     }
+    pub fn volume(&self) -> f32 {
+        self.volume
+    }
     /// By so much louder, or quieter below 0.
     pub fn louder(&mut self, by: f32) -> f32 {
         self.volume = (self.volume + by).clamp(0.0, 1.0);

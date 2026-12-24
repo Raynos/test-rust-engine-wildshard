@@ -11,6 +11,7 @@
 //! - [`thread`]: workers and their messages, timers, the next picture.
 //! - [`files`]: `fetch` from a folder, and the browser's store as another folder.
 //! - [`card`]: WebGPU and the canvas.
+//! - [`paper`]: writing on a canvas that nobody sees.
 //!
 //! Whoever starts the program says where its files are ([`use_folders`]), and gives a worker a
 //! [`Canvas`]. Something that isn't here yet doesn't compile, so nothing is missing in silence.
@@ -18,6 +19,7 @@
 mod bytes;
 mod card;
 mod files;
+mod paper;
 mod promise;
 mod thread;
 mod value;
@@ -28,6 +30,7 @@ pub use bytes::{
 };
 pub use card::*;
 pub use files::*;
+pub use paper::{Clamped, ImageData, OffscreenCanvasRenderingContext2d, TextMetrics};
 pub use promise::{JsFuture, Promise, future_to_promise, spawn_local};
 pub use thread::{
     DedicatedWorkerGlobalScope, Event, Letterbox, Main, MessageChannel, MessageEvent, MessagePort,
