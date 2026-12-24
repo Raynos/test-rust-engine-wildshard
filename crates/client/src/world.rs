@@ -1354,7 +1354,7 @@ impl World {
     /// Call it before each frame that will be drawn, and only then: the streamer counts its
     /// frames against the graphics card's.
     ///
-    /// `now` is the real clock, `time` the one of the picture and `clock` that of all that has a path, in seconds.
+    /// `now` is the real clock, `time` the one of the picture, which may be put back, and `clock` that of all that has a path, in seconds.
     ///
     /// `eye` is where detail is judged from: the camera, but for tests.
     pub fn update(
@@ -1374,7 +1374,10 @@ impl World {
         // Further than any flight could take it: somebody has put the camera elsewhere.
         let jump = self.last_eye.is_none() || step.length() > 2500.0 * dt.max(0.004);
         self.jumped = jump;
-        self.time = time as f32;
+        let before = std::mem::replace(&mut self.time, time as f32);
+        for i in crate::shown::put_back(&mut self.late, before, self.time) {
+            r.pools.write_cells(i as u32, &[self.cell_row(i)]);
+        }
         self.frames_here = if jump { 0 } else { self.frames_here + 1 };
         self.fit_here &= !jump;
         if jump {

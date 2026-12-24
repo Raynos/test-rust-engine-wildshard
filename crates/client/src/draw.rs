@@ -38,6 +38,7 @@ use crate::people::Me;
 use crate::report::{Now, Parts, flag, frame, job, part};
 use crate::share::{Share, Taken};
 use crate::shared::{In, Shared};
+use crate::shown::Shown;
 use crate::source::Recipe;
 use crate::steeds::Steed;
 use crate::who::Who;
@@ -251,6 +252,11 @@ struct App {
     resets: i32,
     /// Seconds of flight, and of the route.
     time: f64,
+    /// The time by which shaders move things: `time`, but put back now and then.
+    shown: Shown,
+    shown_time: f64,
+    /// The page has put the camera into another cell since the last picture.
+    elsewhere: bool,
     /// The time by which all that has a path is in its place, drawn and stood on, and seconds that it is ahead of
     /// `time`: 0 for whoever is alone. Only `frame` sets the clock.
     clock: f64,
@@ -414,7 +420,9 @@ impl App {
             } else {
                 match <&Pose>::try_from(&list[..]) {
                     Ok(pose) => {
+                        let from = self.camera.at.cell;
                         self.camera = camera_at(pose);
+                        self.elsewhere |= self.camera.at.cell != from;
                         self.holding = Some((id, 0));
                     }
                     Err(_) => self.refuse(id, &format!("a pose is {POSE} numbers")),
@@ -985,13 +993,21 @@ impl App {
     /// `start` is when the browser called us.
     fn frame(&mut self, raf: f64, start: f64) -> bool {
         let allocations = alloc::count();
-        let dt = ((raf - self.last_raf) / 1000.0).clamp(0.0, 0.1) as f32;
+        let gap = (raf - self.last_raf) / 1000.0;
+        let dt = gap.clamp(0.0, 0.1) as f32;
         self.last_raf = raf;
         self.parts.begin(start);
         self.time = if self.still {
             self.still_at
         } else {
             self.time + dt as f64
+        };
+        let jumped = std::mem::take(&mut self.elsewhere);
+        self.shown_time = if self.still {
+            self.shown = Shown::default();
+            self.time
+        } else {
+            self.shown.go(self.time, gap, jumped)
         };
         self.clock = if self.still {
             self.still_at
@@ -1167,7 +1183,7 @@ impl App {
             w.mind_mount(here, turn * Vec3::NEG_Z, rides);
             let eye = self.detail_from.unwrap_or(here);
             self.parts.was(part::MOVE, now_ms());
-            let times = [raf / 1000.0, self.time, self.clock];
+            let times = [raf / 1000.0, self.shown_time, self.clock];
             w.update(r, [here, eye], times, &mut self.parts);
         }
         let mut world = self.world.as_mut();
@@ -1219,7 +1235,7 @@ impl App {
             skies,
             sky_look,
             mist: world.as_deref().and_then(World::mist),
-            time: self.time as f32,
+            time: self.shown_time as f32,
             blend: (far * 160.0 / 240.0, far),
             holes: self.show_holes.then_some(cells),
             reach: world.as_deref().map_or(1.0, World::reach),
@@ -1903,6 +1919,9 @@ async fn run(
         others_ms: 0.0,
         resets: 0,
         time: 0.0,
+        shown: Shown::default(),
+        shown_time: 0.0,
+        elsewhere: false,
         clock: 0.0,
         ahead: Follows::default(),
         route_time: 0.0,
