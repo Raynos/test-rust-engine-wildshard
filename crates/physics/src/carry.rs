@@ -384,7 +384,10 @@ impl Here<'_> {
         Self { moves, ..self }
     }
     pub fn sweep(self, near: &[Near], body: &Body, from: Vec3, way: Vec3) -> Option<Hit> {
-        let mut best = self.pages.sweep(near, body, from, way);
+        let still = self.sees != Sees::Movers;
+        let mut best = still
+            .then(|| self.pages.sweep(near, body, from, way))
+            .flatten();
         let Some(moves) = self.moves.filter(|_| self.sees != Sees::Still) else {
             return best;
         };
