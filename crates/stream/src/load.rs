@@ -1,7 +1,6 @@
 //! What to have loaded, in what order, and where it goes.
 
 use crate::brain::{Ask, Brain, CopyIn, MOST_PACE, NEAR_BY, NO_CAP, Node, NEAR_LACKS, NO_SLOT, Sabotage, NearChange, ON, PAGE_BYTES, TICKETS, Ticket, TileChange, UNSEEN, USED, FIXED, WAITED, key};
-use crate::follow::FLY_PX;
 use crate::seats::{Needing, loads_to, tighter};
 use crate::meta::{self, BAND, ChildRef, MAX_KIDS, MAX_PAGES, MAX_PARENTS, MAX_TEX, NEAR, PICTURE, Record, SKY, TexRef};
 use crate::pool::{Asset, Pool, State};
@@ -1167,6 +1166,7 @@ impl Brain {
         // Without room for one, smaller ones that matter less must not take what comes free. But a
         // full pool of tiles keeps no page waiting, nor the other way round.
         let mut shut = [false; 2];
+        let hurry = self.hurry_px();
         for &mut (_, h) in best {
             let pool = usize::from(h & TILE != 0);
             if h == NONE || shut == [true; 2] {
@@ -1178,7 +1178,7 @@ impl Brain {
             let full = if self.follow.rate == 0.0 || rank < LADDER_LATER { room } else { (room / 2).max(Line::LEAST as u32) };
             // Without what one has to see to fly nothing begins, and the loaders bring the most urgent first. So
             // that never waits until older questions are answered, and all others leave it some room.
-            let hurries = self.follow.rate > 0.0 && rank < IN_VIEW - f64::from(FLY_PX.log2());
+            let hurries = self.follow.rate > 0.0 && rank < IN_VIEW - f64::from(hurry.log2());
             let full = if hurries { self.cfg.ring_pages } else { full.min(self.cfg.ring_pages / 2) };
             if !hurries && self.free_tickets.len() < TICKETS / 4 {
                 shut[pool] = true;

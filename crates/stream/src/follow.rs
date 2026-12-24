@@ -2,7 +2,7 @@
 //!
 //! What comes late slides in where everybody sees it. So on a slow line it's better to want less: then
 //! the whole picture is a little coarser, and what is wanted is there in time. After a jump the wanted
-//! error starts at up to [`FLY_PX`], and one can fly as soon as all in view is that good. From there it
+//! error starts at up to [`Brain::fly_px`], and one can fly as soon as all in view is that good. From there it
 //! gets finer, but only while little is still on its way.
 //!
 //! It works by pretending that the canvas has fewer rows, see `slide_rows` in `steer.rs`, because
@@ -17,11 +17,14 @@ use crate::pool::State;
 use crate::pos::{Box3, PITCH, V3, box_dist, dot, len};
 use crate::seats::{Needing, tighter};
 
-/// So many pixels may be wrong anywhere in view when flying begins, and so many are the most that a slow
-/// line may cost.
-pub const FLY_PX: f32 = 13.6;
+/// So many pixels are the most that a slow line may cost in flight, and that a far shape may be wrong by.
+pub const SLOW_PX: f32 = 13.6;
 /// Halvings from `Config::limit_px` to that.
 const MOST: f32 = 3.0;
+/// So much of the picture's height may be wrong anywhere in view when flying begins, but never more than
+/// [`SLOW_PX`]: 6.8 pixels of 1117. With twice as much, a tree in the village was a green box and a far crystal a
+/// yellow tent. By height, because a phone has many more pixels on each millimetre.
+const FLY_SHARE: f32 = 0.0061;
 /// Bytes on the line for each byte of a page or a tile, about.
 const PACKED: f32 = 0.5;
 /// About so much makes a first picture with every detail. A line that brings it in a second starts there.
@@ -114,7 +117,7 @@ impl Brain {
             let px = self.cfg.limit_px * self.whole(top.error * self.reach) / box_dist(at, &b).max(1.5);
             let middle = std::array::from_fn(|k| (b[k] + b[k + 3]) * 0.5 - at[k]);
             let radius = 0.5 * len(std::array::from_fn(|k| b[k + 3] - b[k]));
-            px < if self.sizes.in_view_soon(middle, radius, self.vel) { FLY_PX } else { LADDER_PX }
+            px < if self.sizes.in_view_soon(middle, radius, self.vel) { SLOW_PX } else { LADDER_PX }
         })
     }
 
@@ -155,7 +158,18 @@ impl Brain {
     }
 
     fn good_enough(&self) -> bool {
-        self.stats.near_px.iter().chain(&self.stats.seen_px).all(|&px| px < FLY_PX * 1.02)
+        let most = self.fly_px() * 1.02;
+        self.stats.near_px.iter().chain(&self.stats.seen_px).all(|&px| px < most)
+    }
+
+    /// So many pixels may be wrong anywhere in view when flying begins.
+    pub fn fly_px(&self) -> f32 {
+        (self.rows[1] * FLY_SHARE).clamp(self.cfg.limit_px, SLOW_PX.max(self.cfg.limit_px))
+    }
+
+    /// What is wrong by more pixels than this goes before all else.
+    pub(crate) fn hurry_px(&self) -> f32 {
+        if self.follow.first { self.fly_px() } else { SLOW_PX }
     }
 
     /// The error in pixels that is wanted now. `Config::limit_px` at best.
@@ -172,8 +186,13 @@ impl Brain {
     pub(crate) fn start_coarse(&mut self) {
         if self.follow.rate > 0.0 {
             let seconds = FIRST_BYTES / (self.follow.rate * PAGE_BYTES as f32 * PACKED);
-            (self.follow.down, self.follow.first) = (seconds.log2().clamp(0.0, MOST), true);
+            (self.follow.down, self.follow.first) = (seconds.log2().clamp(0.0, self.most_down(true)), true);
         }
+    }
+
+    /// So many halvings a slow line may cost. The canvas may say its size after the line did.
+    fn most_down(&self, first: bool) -> f32 {
+        if first { (self.fly_px() / self.cfg.limit_px).log2().min(MOST) } else { MOST }
     }
 
     /// A little coarser or finer, by how long the line has to go on for what waits.
@@ -199,7 +218,7 @@ impl Brain {
         } else {
             0.0
         };
-        self.follow.down = (f.down + step * self.dt).clamp(0.0, MOST);
+        self.follow.down = (f.down + step * self.dt).clamp(0.0, self.most_down(f.first));
         self.follow.first &= self.follow.down > 0.0;
     }
 }

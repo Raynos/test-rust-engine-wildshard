@@ -58,7 +58,7 @@ const DAMAGED: u8 = 5;
 const REPEATS: [f64; 2] = [1.0, 32.0];
 /// What leaves the picture so many pixels wrong goes even before the coarse look of other zones: it is what one
 /// has to see to fly. The streamer gives such pixels as a negative rank.
-const HURRIES: f32 = -stream::follow::FLY_PX;
+const HURRIES: f32 = -stream::follow::SLOW_PX;
 /// After so many seconds without coming it counts as new.
 const NEW_AGAIN: f64 = 120.0;
 /// So often in a row may answers for a piece end as if all were well, and bring none.

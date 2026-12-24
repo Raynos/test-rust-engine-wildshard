@@ -7,7 +7,7 @@ use stream::pos::WorldPos;
 use stream::sim::flight::{Camera, Rig, jumpy};
 use stream::sim::host::Net;
 use stream::sim::model::{Kind, LIGHT, MIDDLING, World, Zone};
-use stream::{Config, check, follow::FLY_PX};
+use stream::{Config, check, follow::SLOW_PX};
 
 const COUNTS: [u32; 10] = [400, 60, 300, 50, 200, 40, 100, 20, 30, 1];
 
@@ -56,12 +56,12 @@ fn the_first_picture_is_there_early_and_gets_finer() {
         assert_eq!(rig.brain.stats.rough, 0.0, "nothing in view is rougher than it should be");
         check::books(&rig.brain).unwrap();
         let (bytes, px) = fit.expect("one can fly");
-        (bytes, px, check::by_step(&rig.brain).map(|s| s[1]))
+        (bytes, [px, rig.brain.fly_px()], check::by_step(&rig.brain).map(|s| s[1]))
     };
-    let (soon, px, with) = start(true);
+    let (soon, [px, most], with) = start(true);
     let (late, _, without) = start(false);
     println!("fit to fly at {px:.1} px after {:.1} MB, without the rule after {:.1} MB", soon / 1e6, late / 1e6);
-    assert!(px > 3.0 && px <= FLY_PX * 1.01, "{px}");
+    assert!(px > 3.0 && px <= most * 1.01, "{px} of {most}");
     assert!(soon < late * 0.8);
     assert_eq!(with, without, "the same picture in the end");
 }
@@ -82,7 +82,7 @@ fn a_slow_line_costs_detail_and_a_fast_one_nothing() {
             if f % 16 == 0 {
                 check::books(&rig.brain).unwrap();
             }
-            assert!(rig.brain.wanted_px() <= FLY_PX * 1.01);
+            assert!(rig.brain.wanted_px() <= SLOW_PX * 1.01);
             worst = worst.max(rig.brain.wanted_px());
         }
         worst
@@ -171,8 +171,33 @@ fn nothing_gets_finer_while_zones_are_awaited() {
         (rig.brain.wanted_px(), rig.host.wire_bytes)
     };
     let (coarse, few) = wants(&mut rig, true);
-    assert!(coarse > FLY_PX * 0.7, "{coarse}");
+    assert!(coarse > rig.brain.fly_px() * 0.7, "{coarse}");
     assert!(rig.brain.fit_to_fly(), "what one needs to fly comes all the same");
     let (fine, all) = wants(&mut rig, false);
     assert!(fine < 1.8 && all > few * 2.0, "{fine} px, {few} bytes and then {all}");
+}
+
+/// What may be wrong at take-off goes by the height of the picture: a phone has more pixels on each millimetre.
+#[test]
+fn a_flight_begins_as_sharp_on_every_screen() {
+    let world = small_world(1);
+    let mut rig = Rig::new(small(), Net::local(), &world, 1);
+    let mut most = |rows: f32| {
+        rig.brain.set_picture(rows, 1.5);
+        rig.brain.fly_px()
+    };
+    let (screen, phone, tiny) = (most(1117.0), most(2142.0), most(100.0));
+    assert!((6.5..7.0).contains(&screen), "{screen}");
+    assert!(phone > 1.8 * screen && phone <= SLOW_PX, "{phone}");
+    assert_eq!(most(4320.0), SLOW_PX);
+    assert_eq!(tiny, small().limit_px);
+    // The line is known before the canvas, and slow.
+    let mut rig = Rig::new(small(), Net::local(), &world, 1);
+    rig.brain.line_brings(1.0e6, 0.06);
+    rig.brain.set_picture(1117.0, 1.5);
+    for _ in 0..2 {
+        rig.frame(WorldPos::new(0, 0, HERE), [0.0; 3], false, &mut |work| work());
+    }
+    let (wanted, most) = (rig.brain.wanted_px(), rig.brain.fly_px());
+    assert!(wanted <= most * 1.01, "{wanted} of {most}");
 }
