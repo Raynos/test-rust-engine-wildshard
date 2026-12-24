@@ -299,6 +299,11 @@ impl Builder<'_> {
     fn light_jumps(&self, members: &[&Cluster], targets: &[Vec<Vert>], coarse: &[Cluster]) -> bool {
         use format::zone::light::{SHOWN, falling, finish, lamps_shown};
         let Some(all) = self.lamps else { return false };
+        // The renderer gives no lamps to what lights itself.
+        let unlit = |v: &Vert| self.surfaces.list[v.surface as usize].flags & format::types::cluster_flags::UNLIT != 0;
+        if targets.iter().flatten().all(unlit) {
+            return false;
+        }
         let ball = |points: &mut dyn Iterator<Item = &Vert>| {
             let list: Vec<[f64; 4]> = points.map(|v| self.grid.decode(v.pos)).map(|p| [p.x, p.y, p.z, 0.0]).collect();
             sphere_around(&list).map(|v| v as f32)
@@ -329,6 +334,9 @@ impl Builder<'_> {
         const JUMP: u8 = 2;
         targets.iter().zip(&fine).any(|(t, mine)| {
             t.iter().any(|v| {
+                if unlit(v) {
+                    return false;
+                }
                 let Some(l) = there.get(v) else { return false };
                 let was = lit(v, mine);
                 // A corner of several clusters: one of them goes on from here.
