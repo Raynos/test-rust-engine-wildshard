@@ -260,7 +260,7 @@ impl Walks {
 }
 
 /// After everything that the world still wants, unless the player waits for it.
-async fn fetch(url: &str, soon: bool) -> Result<Vec<u8>, String> {
+pub async fn fetch(url: &str, soon: bool) -> Result<Vec<u8>, String> {
     let text = |e: JsValue| message(&e);
     let scope: DedicatedWorkerGlobalScope = js_sys::global().unchecked_into();
     let ask = obj(&[("priority", if soon { "high" } else { "low" }.into())]);

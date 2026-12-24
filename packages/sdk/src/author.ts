@@ -4,6 +4,7 @@ import {
   BufferAttribute, type BufferGeometry, type ColorRepresentation, type Material, type DirectionalLight,
 } from 'three';
 import { linear } from './colour.ts';
+import { Winds } from './winds.ts';
 import { ZoneError } from './errors.ts';
 import type { Grade } from './grade.ts';
 import type { Motion, Point } from './movers.ts';
@@ -343,6 +344,8 @@ export class Zone extends Space {
   readonly spawns: { pos: Vec3; facing: number }[] = [];
   readonly rides: { name: string; options: RideOptions }[] = [];
   readonly routes: { name: string; options: RouteOptions }[] = [];
+  /** Air that carries somebody, and ground without a way on. `wshard winds` writes it into a file of its own, without a cook. */
+  readonly winds = new Winds();
   readonly losses: string[] = [];
   swaps: Swap[] = [];
   constructor(slug: string, seed: number, variant: Variant) { super('outside', {}); this.slug = slug; this.seed = seed; this.variant = variant; }

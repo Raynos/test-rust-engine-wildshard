@@ -79,4 +79,6 @@ mod start;
 #[cfg(target_arch = "wasm32")]
 mod world;
 #[cfg(target_arch = "wasm32")]
+mod winds;
+#[cfg(target_arch = "wasm32")]
 use start::spawn_worker;

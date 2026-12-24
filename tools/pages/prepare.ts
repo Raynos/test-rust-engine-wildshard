@@ -59,6 +59,8 @@ else {
   for (const n of names.filter((n) => n.endsWith('.tables'))) if (!kinds.includes(readFileSync(join(data, n)).subarray(16, 48))) throw new Error(`${list} is of another ${n.replace('.tables', '.wshard')} than the one here`);
   names.push(list);
 }
+// Air that carries whoever gets into it: `wshard winds` writes a zone's, and `tables` puts them together. A world may do without.
+if (existsSync(join(data, `${world}.winds`))) names.push(`${world}.winds`);
 if (!names.some((n) => n.endsWith('.wshard'))) throw new Error(`${names[0]} names none of the shards in ${data}`);
 let bytes = 0;
 for (const name of names) {
