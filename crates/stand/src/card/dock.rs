@@ -6,7 +6,7 @@
 //! to make one than to fill it.
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock};
 
 use wgpu::*;
 
@@ -22,6 +22,8 @@ pub(super) struct Dock {
     card: u64,
     device: Device,
     is_open: AtomicBool,
+    /// Held by all who are writing into a buffer, and by nobody else but `close`.
+    writing: RwLock<()>,
     /// By size: those that can be written into.
     free: [Mutex<Vec<Buffer>>; SIZES],
     /// Nobody wants what is in these any more. The card may still be reading it.
@@ -56,17 +58,25 @@ impl Dock {
             card,
             device: device.clone(),
             is_open: AtomicBool::new(true),
+            writing: RwLock::default(),
             free: Default::default(),
             back: Mutex::default(),
             bytes: AtomicU64::new(0),
         })
     }
 
-    /// The card is gone, and so is all that lies here. Another one may be in use already.
-    pub fn close(&self) {
+    /// The card is lost, so nobody begins to write any more. Another one may be in use already. This waits
+    /// for nobody, since the card says so in the middle of its work.
+    pub fn shut(&self) {
         self.is_open.store(false, Ordering::SeqCst);
         let old = held(&NOW).take_if(|d| d.card == self.card);
         drop(old);
+    }
+    /// Has to come before the card is destroyed: wgpu doesn't bear that somebody still writes into one of
+    /// its buffers then. So this waits for those who do, and gives all buffers back.
+    pub fn close(&self) {
+        self.shut();
+        drop(self.writing.write().unwrap_or_else(PoisonError::into_inner));
         for list in self.free.iter().chain([&self.back]) {
             let all = std::mem::take(&mut *held(list));
             drop(all);
@@ -103,12 +113,15 @@ impl Dock {
     fn lay(self: &Arc<Self>, bytes: &[u8]) -> Option<Docked> {
         let len = bytes.len() as u64;
         // Copies go by whole words.
-        if len == 0 || !len.is_multiple_of(COPY_BUFFER_ALIGNMENT) || !self.is_open() {
+        if len == 0 || !len.is_multiple_of(COPY_BUFFER_ALIGNMENT) {
+            return None;
+        }
+        // Whoever closes this waits until it is done.
+        let _writing = self.writing.read().unwrap_or_else(PoisonError::into_inner);
+        if !self.is_open() {
             return None;
         }
         let buffer = self.buffer(len)?;
-        // While this is held, whoever wants to take the buffer away waits. So a card that is lost
-        // meanwhile doesn't pull the memory from under the copy.
         match buffer.get_mapped_range_mut(..len) {
             Ok(mut to) => to.copy_from_slice(bytes),
             Err(_) => {
@@ -373,6 +386,22 @@ mod tests {
 
     /// The card is lost while threads lay things ready for it. What lies there is worth nothing to the next
     /// card, and says so by not being copied.
+    /// A card that is lost by itself says so on whichever thread notices, maybe while others write.
+    #[test]
+    fn a_card_that_is_lost_waits_for_nobody() {
+        let of = card(6);
+        let old = Load::with(Some(&of.dock), &vec![1; PAGE]);
+        let writing = of.dock.writing.read().unwrap();
+        of.dock.shut();
+        drop(writing);
+        let new = Load::with(Some(&of.dock), &vec![1; PAGE]);
+        assert!(matches!(new.at, Place::Here(_)));
+        drop(old);
+        assert!(held(&of.dock.back).is_empty());
+        of.dock.close();
+        of.device.destroy();
+    }
+
     #[test]
     fn a_lost_card_takes_its_dock_with_it() {
         for round in 0..20 {
