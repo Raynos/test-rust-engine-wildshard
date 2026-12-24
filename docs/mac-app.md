@@ -41,12 +41,34 @@ give.
   the system, and in full screen the Mac's Game Mode puts them before all else.
 - **Metal without a step between.** No second process that checks and passes on
   every command.
-- **Loading beside drawing.** Files can go straight into memory that the card
-  reads. The page has to pass them through its own memory.
+- **Loading beside drawing.** Loaders write straight into memory that the card
+  reads. The page has to pass everything through the drawing worker's memory.
 - **Larger pools.** No limit of a browser on one buffer or on all of them.
 
-Two bring most: the beat with its fast thread, which is built, and loading taken
-off the drawing thread, which waits for a new measurement.
+Two were chosen: the beat with its fast thread, and loading taken off the drawing
+thread. Both are written, and neither has been measured yet.
+
+## Loading beside drawing
+
+- **Loaders do the work.** They read, unpack, read what stands before the pages,
+  and lay the bytes into buffers that the card can read (`stand::hand::Load`).
+  Files, pictures and lists of heroes are read by three more threads
+  (`stand::aside`). Between threads things go as they are, without packing.
+- **The drawing thread only takes finished pieces**: at most 1.5 ms of a picture
+  (`client/src/budget.rs`). The first piece always goes, so loading never stops,
+  and one large piece can take longer. The rest waits in its order (`came.rs`).
+- **The streamer asks for fewer copies** when they turn out to be slow.
+- **A zone that is let go** while it loads gives its bytes back at once. If its
+  tables had not been begun, they never are.
+- **After a lost card** nothing of the old one is taken: every answer carries the
+  number of its card, and the old buffers go with it.
+- **At most 96 MB** of such buffers. What finds no place goes the old way.
+
+`say` prints what loading took of a picture, and how often it was over its limit.
+Opening the shaders and tables of one kind of zone is one piece. If that is over
+the limit, it has to be cut further.
+
+The page does as before: there the limit is off.
 
 ## How each point is proven
 
