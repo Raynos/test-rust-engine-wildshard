@@ -767,6 +767,8 @@ pub struct Brain {
     pub(crate) gap_waits: Vec<bool>,
     /// Where the camera looked when it last turned by more than a degree, when that was, and has all been asked since?
     pub(crate) rested: (V3, f64, bool),
+    /// Where it looked in the frame before.
+    pub(crate) looked_dir: V3,
     /// Metres of reach for each metre of error.
     pub(crate) reach: f32,
     /// From the quality: the share of its reach that everything keeps, and how many more
@@ -1039,6 +1041,7 @@ impl Brain {
             gap_px: vec![0.0; count],
             gap_waits: vec![false; count],
             rested: ([0.0; 3], 0.0, true),
+            looked_dir: [0.0; 3],
         };
         for n in 0..fixed as u32 {
             b.cut_due.push(n);

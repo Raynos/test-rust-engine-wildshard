@@ -31,6 +31,8 @@ pub(crate) const MARGIN: f32 = 0.15;
 /// After a turn by so much, as a cosine, it is asked what isn't there: 5 degrees, less than that margin.
 const ASKS_AT: f32 = 0.9962;
 const ONE_DEGREE: f32 = 0.999_847_7;
+/// Radians a second: 90 degrees.
+const QUICK: f32 = 1.57;
 /// Or after so many metres.
 const ASKS_WAY: f32 = 8.0;
 /// Halvings of its distance that what lies outside may lose before the picture itself loses any: from 1.7
@@ -312,6 +314,13 @@ impl Brain {
             if !std::mem::replace(&mut self.gap_waits[id as usize], true) {
                 self.gap_list.push((self.gap_px[id as usize], id));
             }
+        }
+        // 16384: in a turn so quick that the eye can't follow, nobody is asked until it slows down.
+        let dir = self.sizes.dir();
+        let by = len(std::array::from_fn(|k| dir[k] - self.looked_dir[k]));
+        self.looked_dir = dir;
+        if t & 16384 != 0 && by > QUICK * self.dt {
+            return;
         }
         let most = if t & 2048 != 0 { 64 } else { 256 };
         if self.gap_list.len() > most {
