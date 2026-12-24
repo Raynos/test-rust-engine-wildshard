@@ -376,7 +376,9 @@ glass, fire and smoke stop nobody. Switched off inside something, it moves freel
 out.
 
 **F** changes between flying and walking. On foot, W A S D walk, Shift runs, Space jumps, and
-Space again in the air jumps once more. F in the air drops you, F again flies on from there.
+Space again in the air jumps once more. Pressed in the air and held, it glides: 10 m/s where you
+look, sinking by 2, until you let go. Looking far down is faster and sinks more. F in the air
+drops you, F again flies on from there.
 
 **B** steps on the hoverboard, on foot or out of the air, and off again. It does 40 m/s on roads
 and 20 elsewhere, less uphill, hovers over ground and water, and leans into curves. W A S D say where

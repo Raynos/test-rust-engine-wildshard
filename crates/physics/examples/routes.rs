@@ -115,6 +115,7 @@ fn main() {
                     way,
                     run: false,
                     jump: false,
+                    ..Default::default()
                 };
                 w.go(&touch, &near, wish, DT);
             }

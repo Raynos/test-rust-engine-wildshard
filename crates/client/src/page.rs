@@ -312,7 +312,7 @@ impl Page {
             0 => "noclip on    N off, F walk, B hoverboard",
             1 => "noclip off   N on, F walk, B hoverboard",
             _ if now(Now::Rides) == 1.0 => "riding       B walk, F fly, Space jump",
-            _ => "walking      F fly, B hoverboard, Shift run, Space jump",
+            _ => "walking      F fly, B hoverboard, Shift run, Space jump, twice and held: glide",
         };
         let solid = match now(Now::SolidHere) as u32 {
             _ if now(Now::WalkRefused) == 1.0 => {
@@ -485,6 +485,7 @@ fn key_bit(code: &str) -> i32 {
         "KeyQ" => keys::DOWN,
         "KeyE" => keys::UP,
         "ShiftLeft" | "ShiftRight" => keys::RUN,
+        "Space" => keys::JUMP,
         _ => 0,
     }
 }

@@ -40,7 +40,7 @@ const WET = `
 /** `paint` may change the picture (ta: colour and roughness; tn: tilt and metal), lean the surface (tilt) or shade it. */
 const layer = (name: string, paint = '', more: { uses?: Piece[]; textures?: string[]; code?: string; params?: Record<string, any>; alpha?: string; wet?: boolean } = {}) => shader({
   name, uses: ['noise', 'clouds', 'bump', 'lit', 'lamps', 'corners', 'end', ...(more.wet ? ['streaks' as const] : []), ...(more.uses ?? [])], textures: ['base', 'detail', ...(more.textures ?? [])], extra: ['aGlow', 'aFoot', 'aEave', 'aKind'],
-  params: { lamps: .62, glow: .95, window: .1, under: -12, ...(more.wet ? { gloss: 0, grid: [0, 0, 1, 1], low: 0 } : {}), ...more.params },
+  params: { lamps: .62, glow: .95, window: .1, under: -12, stray: 0, ...(more.wet ? { gloss: 0, grid: [0, 0, 1, 1], low: 0 } : {}), ...more.params },
   code: `${FALL}${more.code ?? ''}
 fn surface_@me(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   var ta = ws_tex(m, $base, p.uv, p.ddx_uv, p.ddy_uv);
@@ -53,7 +53,7 @@ ${paint}
   ${more.wet ? 'var' : 'let'} alb = p.col.rgb * ta.rgb * ((.78 + .44 * mv.x) * mix(vec3f(1.05, 1.0, .94), vec3f(.95, 1.0, 1.07), mv.y));
   ${more.wet ? 'var' : 'let'} nn = normalize(@bump(p.nrm, tn.xy * 2.0 - 1.0, p, p.ddx_uv, p.ddy_uv) + tilt);
   let open = @corners(nn, foot, eave) * shade;${more.wet ? WET : ''}
-  var c = @lit(alb, nn, ta.a, tn.b, open, p.sun * @clouds(p, m, z), p, z);
+  var c = @lit(alb, nn, ta.a, tn.b, open, max(p.sun, $stray) * @clouds(p, m, z), p, z);
   c += alb * (1.0 - .75 * tn.b) * @lamps(m, p, nn, $lamps, $under) * (.3183099 * mix(1.0, open, .6));${more.wet ? '\n  c += mirrored;' : ''}
   return @end(c + p.col.rgb * ta.rgb * (max(p.extra.x, 0.0) * $glow) + vec3f(1.0, .53, .2) * (max(-p.extra.x, 0.0) * $window), ${more.alpha ?? '1.0'}, nn, p, z);
 }`,
@@ -235,17 +235,20 @@ export const paving = layer('paving', `
   }`, { textures: ['story', 'track'], params: { ruts: 0 }, code: STORY, wet: true });
 
 /** Painted marks, cut from one sheet, and drifts of fallen leaves. */
+// The room stops drawing marks 95 m away. Here they thin out from 80 to 170 m, before their picture blurs into one full rectangle.
 const marks = (name: string, picture: string) => shader({
   name, uses: ['clouds', 'lit', 'end'], textures: ['base', 'noise'], extra: ['aGlow', 'aFoot', 'aEave', 'aKind'], params: { glow: .95 },
   code: `
 fn surface_@me(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
+  let far = smoothstep(80.0, 170.0, p.dist);
 ${picture}
   let alb = p.col.rgb * t.rgb;
   let c = @lit(alb, p.nrm, .88, 0.0, 1.0, p.sun * @clouds(p, m, z), p, z);
   return @end(c + alb * (max(p.extra.x, 0.0) * $glow), t.a, p.nrm, p, z);
 }` });
 export const decal = marks('decal', `
-  let t = ws_tex(m, $base, p.uv, p.ddx_uv, p.ddy_uv);`);
+  let k = ws_tex(m, $base, p.uv, p.ddx_uv, p.ddy_uv);
+  let t = vec4f(k.rgb, select(k.a, 0.0, ws_tex(m, $noise, p.uv * 2.3 + p.origin.xz * .13, p.ddx_uv * 2.3, p.ddy_uv * 2.3).r < far * 1.3 - .15));`);
 export const litter = marks('litter', `
   let di = p.extra.w;
   let lc = p.uv - .5;
@@ -255,7 +258,7 @@ export const litter = marks('litter', `
   let l = ws_tex(m, $base, vec2f(ca * lc.x + sa * lc.y, ca * lc.y - sa * lc.x) * 2.6 + di * .37, p.ddx_uv * 2.6, p.ddy_uv * 2.6);
   let rim = length(lc) * 2.0 + (ws_tex(m, $noise, p.uv * .9 + (di + 16.0) * .21, p.ddx_uv * .9, p.ddy_uv * .9).r - .5) * .7;
   let leafy = max(l.r, l.g) - l.b * .5 - mix(.3, .75, smoothstep(.25, 1.0, rim));
-  let t = vec4f(l.rgb * 1.15, select(clamp(.5 + leafy * 6.0, 0.0, 1.0), 0.0, rim > 1.0));`);
+  let t = vec4f(l.rgb * 1.15, select(clamp(.5 + leafy * 6.0, 0.0, 1.0), 0.0, rim > 1.0 - 1.4 * far));`);
 
 /** Leaves on cards, and what sways with them. Light comes through a leaf. extra.w is how far it sways. */
 export const leaf = shader({

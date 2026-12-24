@@ -351,7 +351,7 @@ fn walk(
             let before = w.feet() + Vec3::Y * 0.9;
             let way = Vec3::new(turn.cos(), 0.0, turn.sin());
             let start = std::time::Instant::now();
-            w.go(&touch, near, Wish { way, run, jump }, dt);
+            w.go(&touch, near, Wish { way, run, jump, ..Default::default() }, dt);
             let ms = start.elapsed().as_secs_f64() * 1e3;
             (spent, slowest) = (spent + ms, slowest.max(ms));
             jump = false;

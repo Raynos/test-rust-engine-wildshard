@@ -1,5 +1,5 @@
 // Fewer models: each costs the page a place in its tables, however small it is.
-import { far } from '@engine2/sdk';
+import { far, throwsShade } from '@engine2/sdk';
 import { BufferAttribute, Color, InstancedMesh, Matrix4, Mesh, type BufferGeometry, type Material, type Object3D } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
@@ -10,9 +10,9 @@ const LITTLE = 500;
 export function fewer(hall: Object3D, leaving: { gone: number; thin: number }): { things: number; shapes: number; more: number } {
   hall.updateMatrixWorld(true); const back = hall.matrixWorld.clone().invert(), by = new Map<string, Mesh[]>(), told = { things: 0, shapes: 0, more: 0 };
   hall.traverse((o) => {
-    const m = o as InstancedMesh; if (!m.isMesh || Array.isArray(m.material) || !m.geometry.index || m.geometry.morphAttributes.position || m.children.length || /sways|leaves|beams/.test(m.name)) return;
+    const m = o as InstancedMesh; if (!m.isMesh || Array.isArray(m.material) || !m.geometry.index || m.geometry.morphAttributes.position || m.children.length || /sways|leaves|beams|^way /.test(m.name)) return;
     if (m.geometry.index.count / 3 * (m.isInstancedMesh ? m.count : 1) > LITTLE) return;
-    const key = `${(m.material as Material).uuid} ${m.castShadow} ${Object.entries(m.geometry.attributes).map(([k, a]) => `${k}${a.itemSize}`).sort().join(' ')}`; by.set(key, [...(by.get(key) ?? []), m]);
+    const key = `${(m.material as Material).uuid} ${m.castShadow} ${!!m.userData.shadeless} ${Object.entries(m.geometry.attributes).map(([k, a]) => `${k}${a.itemSize}`).sort().join(' ')}`; by.set(key, [...(by.get(key) ?? []), m]);
   });
   for (const list of by.values()) {
     if (list.length < 2) continue; const parts: BufferGeometry[] = [], at = new Matrix4(), tint = new Color();
@@ -27,7 +27,7 @@ export function fewer(hall: Object3D, leaving: { gone: number; thin: number }): 
       }
     }
     const whole = mergeGeometries(parts); if (!whole) throw new Error(`fewer: ${list[0].name} does not fit together`);
-    const mesh = new Mesh(whole, list[0].material); mesh.name = `little ${list[0].name}`; mesh.castShadow = list[0].castShadow; mesh.receiveShadow = list[0].receiveShadow;
+    const mesh = new Mesh(whole, list[0].material); mesh.name = `little ${list[0].name}`; mesh.castShadow = list[0].castShadow; mesh.receiveShadow = list[0].receiveShadow; if (list[0].userData.shadeless) throwsShade(mesh, false);
     for (const m of list) m.removeFromParent(); hall.add(far(mesh, 'none', { ...leaving, from: 'own middle' })); told.shapes++;
   }
   return told;

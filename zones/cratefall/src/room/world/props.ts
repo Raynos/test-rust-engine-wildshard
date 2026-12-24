@@ -216,7 +216,15 @@ export function pixelIcon(g: Geo, name: string, cell: number, o: { color: number
 /** Yard cases are drawn in metres. The boards keep their grain when the case turns. */
 const CRATE_WOOD = [0xb7a38c, 0x968675, 0xad9880, 0xb4a699];
 const CRATE_INK = [0x453f37, 0x465454, 0x665445, 0x705346];
-let crateN = 0;
+/** Dice for a case or a bale, by where it stands (to 10 cm). A number that runs on through the whole yard would deal every later one anew as soon as one is
+ *  left out. What is built apart from the yard, to be moved about, stands nowhere yet: it is counted. */
+let apart = 0;
+const _spot = new THREE.Vector3();
+function dealt(g: Geo, x: number, y: number, z: number): number {
+  if (!g.prims) return apart++;
+  g.worldPoint(x, y, z, _spot);
+  return ((Math.imul(Math.round(_spot.x * 10), 73856093) ^ Math.imul(Math.round(_spot.y * 10), 19349663) ^ Math.imul(Math.round(_spot.z * 10), 83492791)) >>> 0) % 65521;
+}
 type GrainAxis = 'x' | 'y' | 'z';
 const caseFaceAxes: ReadonlyArray<readonly [GrainAxis, GrainAxis]> = [['z', 'y'], ['x', 'z'], ['x', 'y']];
 const caseTint = new THREE.Color();
@@ -244,7 +252,7 @@ function caseBoard(g: Geo, w: number, h: number, d: number, at: [number, number,
 /** A closed freight case on two skids, with a removable battened lid. The
  * regular case is native geometry. Only the gilded reward needs the world kit. */
 export function crateBox(g: Geo, w: number, h: number, d: number, o: { at?: [number, number, number]; ry?: number; color?: number; alt?: boolean; lod?: number; gold?: boolean } = {}): boolean {
-  const n = crateN++;
+  const n = dealt(g, ...(o.at ?? [0, 0, 0]));
   const sample = (k: number) => {
     const v = Math.sin((n + 1) * 12.9898 + k * 78.233) * 43758.5453;
     return v - Math.floor(v);
@@ -393,7 +401,6 @@ export function sack(g: Geo, s = 1, o: { x?: number; z?: number; y?: number; col
   g.tube([[.148,.487,.024],[.185,.47,.035],[.19,.405,.06]],.011,5,{color:0x73634a,layer:T.TIMBER,col:'none'});
   g.pop();
 }
-let baleIndex = 0;
 const baleRim = [
   [-0.90,-0.93], [-1,-0.63], [-1,0.63], [-0.89,0.94], [-0.61,1], [0.61,1],
   [0.89,0.93], [1,0.61], [0.99,-0.66], [0.88,-0.94], [0.61,-1], [-0.61,-1],
@@ -402,7 +409,7 @@ type BalePoint = [number, number, number];
 
 /** A pressed straw bale with a waist under each length of binder twine. */
 export function hayBale(g: Geo, o: { x?: number; z?: number; y?: number; ry?: number; col?: boolean } = {}) {
-  const r = new Rng(94395 + 89 * baleIndex++);
+  const r = new Rng(94395 + 89 * dealt(g, o.x ?? 0, o.y ?? 0, o.z ?? 0));
   g.push().translate(o.x ?? 0, o.y ?? 0, o.z ?? 0).rotateY(o.ry ?? 0);
   const body = new Raw(g).mat(r.pick([0xc2ae82,0xc1aa78,0xb5a282,0xc2ab81]), T.STRAW);
   const point = (x: number, k: number, swell: number, twist: number): BalePoint => {

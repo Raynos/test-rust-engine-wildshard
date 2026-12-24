@@ -321,6 +321,8 @@ impl Walks {
         let motion = Motion {
             velocity: o.feet.velocity(),
             on_ground: o.feet.stands(),
+            again: o.feet.jumped_again(),
+            glides: o.feet.glides(),
             ride: o.feet.riding().map(|r| Ride {
                 yaw: r.yaw,
                 bank: r.bank,

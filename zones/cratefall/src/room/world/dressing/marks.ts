@@ -2,6 +2,7 @@ import { Rng } from '../../core/util.ts';
 import { D, decalFlat } from '../../gfx/decals.ts';
 import { BLAST_WALL, ROADS, ROAD_SAMPLES, TOWN, inTown } from '../layout.ts';
 import type { Ctx } from './kit.ts';
+import { travel } from '../../../travel.ts';
 
 /**
  * Wear on the ground: cracks, moss, weeds, lichen and drifts of fallen leaves across the
@@ -11,12 +12,13 @@ import type { Ctx } from './kit.ts';
 export function buildMarks(c: Ctx) {
   const r = new Rng(60606);
   const chunks = c.game.chunks;
+  let n = 0;   // (in the travel version marks that cross lie a few millimetres over one another)
   const put = (id: number, x: number, z: number, w: number, d: number, color = 0xffffff, lift = 0.085) => {
     // paving and pad slabs sit up to 6 cm proud of the terrain; skip ground too uneven to lie flat on
     const h = c.h(x, z), e = Math.max(w, d) * 0.5;
     if (Math.abs(c.h(x + e, z) - h) > 0.05 || Math.abs(c.h(x, z + e) - h) > 0.05 || Math.abs(c.h(x - e, z) - h) > 0.05 || Math.abs(c.h(x, z - e) - h) > 0.05) return;
     const g = chunks.solid(x, z);
-    decalFlat(g, id, w, d, { at: [x, h, z], ry: r.range(0, Math.PI * 2), color, lift });
+    decalFlat(g, id, w, d, { at: [x, h, z], ry: r.range(0, Math.PI * 2), color, lift: lift + (travel.on ? (n++ % 12) * 0.003 : 0) });
   };
   const CRACKS = [D.CRACK_A, D.CRACK_B, D.CRACK_C], MOSS = [D.MOSS_A, D.MOSS_B];
 

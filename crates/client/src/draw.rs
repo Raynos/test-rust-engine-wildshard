@@ -470,11 +470,11 @@ impl App {
             self.autopilot = self.world.is_none();
             self.go_free();
         } else if (Input {
-            keys: input.keys & !keys::RUN,
+            keys: input.keys & !(keys::RUN | keys::JUMP),
             ..input
         }) != Input::default()
         {
-            // Shift alone moves nothing.
+            // Shift and Space alone move nothing.
             self.autopilot = false;
         }
         if self.autopilot {
@@ -574,7 +574,13 @@ impl App {
             let way = Quat::from_rotation_y(self.camera.yaw) * input.way().with_y(0.0);
             let way = way.clamp_length_max(1.0);
             let run = input.keys & keys::RUN != 0;
-            let wish = Wish { way, run, jump };
+            let wish = Wish {
+                way,
+                run,
+                jump,
+                holds: input.keys & keys::JUMP != 0,
+                look: self.camera.rotation() * Vec3::NEG_Z,
+            };
             let ahead = self.camera.yaw + std::f32::consts::PI;
             let water = self.renderer.as_ref().and_then(|r| self.hero.water(r));
             self.camera.at = feet.walk(at, wish, ahead, water, dt);

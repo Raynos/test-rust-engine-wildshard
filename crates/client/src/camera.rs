@@ -52,6 +52,8 @@ pub mod keys {
     pub const UP: i32 = 32;
     /// Only on foot.
     pub const RUN: i32 = 64;
+    /// Held in the air it opens a glide. That it was pressed is counted apart.
+    pub const JUMP: i32 = 128;
 }
 
 impl Input {

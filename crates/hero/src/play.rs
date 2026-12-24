@@ -12,6 +12,10 @@ pub struct Motion {
     /// Metres a second.
     pub velocity: Vec3,
     pub on_ground: bool,
+    /// A rise is the second jump in the air.
+    pub again: bool,
+    /// Sinks slowly and flies ahead.
+    pub glides: bool,
     /// On a board. Then `on_ground` says that it hovers over something.
     pub ride: Option<Ride>,
 }
@@ -56,6 +60,9 @@ const LEAN: f32 = 0.125;
 /// Radians of lean for a turn of 1 radian a second at a run, at most this much.
 const LEANS: f32 = 0.0216;
 const MOST_LEAN: f32 = 0.24;
+/// Seconds to spread out for a glide and to fold up again, and how much more it leans there.
+const SPREADS: f32 = 0.22;
+const BANKS_GLIDING: f32 = 6.0;
 
 /// Seconds to step on a board and off again, and in which everything on it follows.
 const MOUNTS: f32 = 0.3;
@@ -75,9 +82,10 @@ const WHEEL: [f32; 2] = [1.5, 26.0];
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Air {
     No,
-    /// With the speed that it began with.
-    Up(f32),
+    /// With the speed that it began with, and whether it is the second jump.
+    Up(f32, bool),
     Down,
+    Glide,
 }
 
 /// The clips it knows, by name. A hero without one does without that movement.
@@ -88,7 +96,9 @@ struct Known {
     strides: [usize; 4],
     many: usize,
     jump: Option<usize>,
+    again: Option<usize>,
     fall: Option<usize>,
+    glide: Option<usize>,
     land: Option<usize>,
     /// On a board, and what goes on top of it: a curve to the left and right, speed, and bent knees.
     ride: Option<usize>,
@@ -162,7 +172,9 @@ impl Player {
             strides,
             many,
             jump: one("jump", Drive::Rise, false),
+            again: one("second jump", Drive::Rise, false),
             fall: one("fall", Drive::Fall, false),
+            glide: one("glide", Drive::Time, false),
             land: one("land", Drive::Time, true),
             ride: one("ride", Drive::Time, false),
             on_ride: ["ride left", "ride right", "ride fast", "ride low"]
@@ -228,8 +240,9 @@ impl Player {
         self.landed = (self.landed + dt).min(1e6);
         let mut pose = match self.air {
             Air::No => self.ground(hero, speed, dt),
-            Air::Up(began) => self.rise(hero, up, began),
+            Air::Up(began, again) => self.rise(hero, up, began, again),
             Air::Down => self.fall(hero, up, dt),
+            Air::Glide => self.glide(hero),
         };
         if self.air == Air::No {
             self.lean(hero, &mut pose);
@@ -356,20 +369,23 @@ impl Player {
         } else {
             self.aloft += dt;
             match self.air {
-                _ if up > JUMPS && (pushed || !matches!(self.air, Air::Up(_))) => Air::Up(up),
-                Air::Up(_) if up > 0.0 => self.air,
+                _ if motion.glides && self.known.glide.is_some() => Air::Glide,
+                _ if up > JUMPS && (pushed || !matches!(self.air, Air::Up(..))) => {
+                    Air::Up(up, motion.again)
+                }
+                Air::Up(..) if up > 0.0 => self.air,
                 Air::No if self.aloft < LEAVES => Air::No,
                 _ => Air::Down,
             }
         };
         self.up = up;
-        if next == self.air && !(pushed && matches!(next, Air::Up(_))) {
+        if next == self.air && !(pushed && matches!(next, Air::Up(..))) {
             return;
         }
-        self.slide(if next == Air::No {
-            INTO_GROUND
-        } else {
-            INTO_AIR
+        self.slide(match (self.air, next) {
+            (_, Air::No) => INTO_GROUND,
+            (Air::Glide, _) | (_, Air::Glide) => SPREADS,
+            _ => INTO_AIR,
         });
         if next == Air::Down {
             self.falling = 0.0;
@@ -432,8 +448,9 @@ impl Player {
         pose
     }
 
-    fn rise(&self, hero: &Hero, up: f32, began: f32) -> Pose {
-        let Some(jump) = self.known.jump else {
+    fn rise(&self, hero: &Hero, up: f32, began: f32, again: bool) -> Pose {
+        let second = self.known.again.filter(|_| again);
+        let Some(jump) = second.or(self.known.jump) else {
             return self.standing(hero);
         };
         let gone = 1.0 - (up / began).clamp(0.0, 1.0);
@@ -454,6 +471,22 @@ impl Player {
         self.falling += dt;
         let loops = (self.falling * all / clip.seconds) % (all - from);
         Pose::at(hero, fall, from + loops)
+    }
+
+    fn glide(&self, hero: &Hero) -> Pose {
+        let Some(glide) = self.known.glide else {
+            return self.standing(hero);
+        };
+        let clip = &hero.clips[glide];
+        let sample = (self.idle / clip.seconds).fract() * clip.samples as f32;
+        let mut pose = Pose::at(hero, glide, sample);
+        // It lies on the air, so it leans round the way it goes and not round its own back.
+        let tilt = Quat::from_rotation_z(self.lean * BANKS_GLIDING);
+        for (i, _) in (hero.bones.iter().enumerate()).filter(|b| b.1.parent.is_none()) {
+            pose.turns[i] = tilt * pose.turns[i];
+            pose.steps[i] = tilt * pose.steps[i];
+        }
+        pose
     }
 
     fn lean(&self, hero: &Hero, pose: &mut Pose) {

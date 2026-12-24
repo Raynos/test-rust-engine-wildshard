@@ -11,7 +11,8 @@ import { boardShopMechanism, chargingRack, timingStand } from './park-boardshop.
 import { cartwayArch } from './park-gate.ts';
 import { weighbridgeYard, startWeighbridge } from './park-weighhouse.ts';
 import { bowlTransition, pouredTransition, returnWall } from './park-transitions.ts';
-import { parkFloor } from './park-apron.ts';
+import { FLAGS, SLAB, parkFloor } from './park-apron.ts';
+import { travel } from '../../../travel.ts';
 import { jumpDeck, pipeAbutments } from './park-ramps.ts';
 import { grindBar, parkLights } from './parkworks.ts';
 import { Rng, fmtTime } from '../../core/util.ts';
@@ -208,7 +209,7 @@ export function build(game: Game) {
   {
     const g = chunks.solid(mx, mz), w = PARK.sx1 - PARK.sx0, d = PARK.sz1 - PARK.sz0;
     g.colBox(w, 0.5, d, { at: [mx, base - 0.25, mz] });
-    g.box(w, 0.48, d, { at: [mx, base - 0.26, mz], color: 0x706a60, layer: T.YARD_CONCRETE, uvScale: 0.2, col: 'none' });
+    g.box(w, 0.48, d, { at: [mx, base - (travel.on ? 0.28 : 0.26), mz], color: travel.on ? FLAGS : SLAB, layer: T.YARD_CONCRETE, uvScale: 0.2, col: 'none' });
     parkFloor(g);
     // kerb
     const gate = PARK.gate;

@@ -77,6 +77,7 @@ fn a_thin_wall_stops_it_at_full_speed_from_any_side() {
                     way,
                     run: false,
                     jump,
+                    ..Default::default()
                 },
                 None,
                 DT,
@@ -287,6 +288,7 @@ fn does_not_creep_into_the_corner_of_a_pier() {
                             way,
                             run: false,
                             jump,
+                            ..Default::default()
                         },
                         None,
                         DT,

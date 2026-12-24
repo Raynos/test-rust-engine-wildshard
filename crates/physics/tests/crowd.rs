@@ -24,7 +24,7 @@ fn wish(who: usize, step: usize) -> Wish {
     let mut r = Rng((who * 7919 + step / 30 * 104_729) as u32);
     r.next();
     let turn = r.next() * std::f32::consts::TAU;
-    Wish { way: Vec3::new(turn.cos(), 0.0, turn.sin()), run: r.next() > 0.5, jump: step % 30 == 7 && r.next() > 0.5 }
+    Wish { way: Vec3::new(turn.cos(), 0.0, turn.sin()), run: r.next() > 0.5, jump: step % 30 == 7 && r.next() > 0.5, ..Default::default() }
 }
 
 fn start(who: usize) -> One {

@@ -1,4 +1,5 @@
 //! Identical independent moves, with page lookup in both timed loops.
+#![allow(clippy::needless_update, reason = "only one of the two has more fields")]
 use format::solid::{SLOT, Solid};
 use glam::Vec3;
 use std::{hint::black_box, time::Instant};
@@ -125,6 +126,7 @@ fn main() {
                             way,
                             run,
                             jump: false,
+                            ..Default::default()
                         },
                         1. / 60.,
                     );
