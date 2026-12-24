@@ -62,6 +62,8 @@ pub enum Said {
 pub struct People {
     company: Company,
     shared: Shared,
+    /// The server's time was known in the last frame, so all decks are where everybody has them.
+    is_on_time: bool,
     /// Milliseconds since 1970 at which this page's own clock, by which all is told here, was 0. An `Ask` counts
     /// from 1970.
     pub began: f64,
@@ -86,7 +88,7 @@ impl People {
         } else if let Some(welcome) = Welcome::read(said) {
             // The first word of each connection. Whoever was known has another number there.
             self.begin();
-            self.shared = Shared::default();
+            (self.shared, self.is_on_time) = (Shared::default(), false);
             if !welcome.fits() {
                 return Said::OtherVersion;
             }
@@ -99,10 +101,12 @@ impl People {
         self.shared.at(now).map(|ms| ms / 1000.0)
     }
 
-    /// What the server is told in this frame, into the front of `b`. Returns how many bytes that is.
+    /// What the server is told in this frame, into the front of `b`. Returns how many bytes that is. Until the clock is
+    /// right one isn't seen: whoever is on a ship jumps with it then, and a second place at once isn't believed.
     pub fn say(&mut self, me: &Me, now: f64, b: &mut [u8; Mine::MOST_BYTES]) -> usize {
+        let is_on_time = std::mem::replace(&mut self.is_on_time, self.shared.at(now).is_some());
         Mine {
-            watches: me.watches,
+            watches: me.watches || !is_on_time,
             heard: self.company.heard(),
             time: now as u64 as u32,
             state: state(me, &mut self.yaw),
@@ -403,7 +407,9 @@ mod tests {
         fn join(&mut self, room: &mut Room, ms: u32) {
             self.end = End::default();
             let hello = Hello { version: VERSION }.write().to_vec();
-            self.end.0.lock().unwrap().to_room.push_back(hello);
+            let sent = f64::from(ms) + self.began;
+            let ask = net::Ask { sent }.write().to_vec();
+            self.end.0.lock().unwrap().to_room.extend([hello, ask]);
             room.enter(Box::new(self.end.clone()), ms);
         }
         /// A picture, as `live.rs` does it. `says`: it is time to send, too.
