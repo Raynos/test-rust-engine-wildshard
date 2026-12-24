@@ -176,6 +176,9 @@ pub struct Builder<'a> {
     pub few: bool,
     /// The wood of a tree, see `scene::Set::hidden`.
     pub hidden: bool,
+    /// A plant of a field. There are thousands of them, they hide one another, and each stands for several from further
+    /// off, so none is looked after like a post or a rope: a flower's head that may not go becomes a flat scrap.
+    pub plant: bool,
     /// For a zone's own shape, if it has lamps: see `light_jumps`.
     pub lamps: Option<&'a crate::records::Lamps>,
 }
@@ -2437,7 +2440,7 @@ impl Builder<'_> {
             carry: !step.whole,
             rough: false,
             // The far record has only so many points for a whole zone. A post that keeps its width there takes them from the land.
-            parts: step.target.is_none() && step.error * self.scale <= if self.hidden { HIDDEN } else { OLD_RULES } * 1.001,
+            parts: !self.plant && step.target.is_none() && step.error * self.scale <= if self.hidden { HIDDEN } else { OLD_RULES } * 1.001,
             faint: if near { FAINT } else { FAR_FAINT },
             stays: !near,
             near,

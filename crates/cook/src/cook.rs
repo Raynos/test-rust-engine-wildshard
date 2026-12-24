@@ -263,7 +263,7 @@ pub fn cook(bytes: &[u8], options: &Options) -> Result<Cooked> {
 
     let rim = if options.open.is_empty() { Rim::default() } else { Rim::of(&body_mesh, &squares, grid.step(), &options.open) };
     let lamps = (!json.lights.is_empty()).then(|| records::lamps(json));
-    let zone = Builder { grid, surfaces: &surfaces, options, scale: 1.0, squares, rim, ground: ground.as_ref(), few: false, hidden: false, lamps: lamps.as_ref() };
+    let zone = Builder { grid, surfaces: &surfaces, options, scale: 1.0, squares, rim, ground: ground.as_ref(), few: false, hidden: false, plant: false, lamps: lamps.as_ref() };
     let mut finest = zone.finest(&body_mesh);
     finest.extend(clusterize_leaves(body_leaves));
     let models: Vec<_> = choices.iter().collect();
@@ -1092,6 +1092,7 @@ fn trees(all: &[Set], baker: &mut Baker<'_>, options: &Options) -> (Vec<bool>, V
             ground: None,
             few: false,
             hidden: true,
+            plant: false,
             lamps: None,
         };
         let Some(dag) = builder.tree(crown.dag, wood.dag, &stem, l.min.y as f64) else { continue };
@@ -1223,7 +1224,7 @@ fn build_model(
     let scale = set.list.iter().map(|p| scales(p).max_element()).fold(0.0, f32::max);
     let merges = set.mover.is_none() && !fades(set);
     // Errors are counted at the largest size, so that tiers mean the same as the zone's.
-    let builder = Builder { grid, surfaces, options, scale, squares: [None; 2], rim: Default::default(), ground: None, few: fades(set) && set.list.len() <= 16, hidden: set.hidden, lamps: None };
+    let builder = Builder { grid, surfaces, options, scale, squares: [None; 2], rim: Default::default(), ground: None, few: fades(set) && set.list.len() <= 16, hidden: set.hidden, plant: false, lamps: None };
     let mut finest = builder.finest(mesh);
     finest.extend(clusterize_leaves(leaves.clone()));
     let points = mesh.verts.iter().chain(leaves.iter().flat_map(|p| &p.verts)).map(|v| grid.decode(v.pos));
