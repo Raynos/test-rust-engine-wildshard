@@ -14,10 +14,12 @@ use web_sys::{
 };
 
 use crate::camera::keys;
+use crate::params::Choice;
 use crate::params::Params;
 use crate::report::{self, Facts, FrameRow, JobRow, Now, STATES, frame, job};
 use crate::shared::{In, Shared};
 use crate::spawn_worker;
+use crate::who::Who;
 
 /// How often the page looks whether the worker still gets frames, and how many such looks without
 /// one mean that it doesn't.
@@ -861,20 +863,22 @@ fn publish(page: &Rc<Page>) {
     speed.forget();
     let p = page.clone();
     let hero = Closure::<dyn FnMut(JsValue) -> JsValue>::new(move |on: JsValue| {
-        // The menu asks whether to walk as Rook.
         let who = match (on.as_bool(), on.as_string().as_deref()) {
-            (_, Some("none")) => 1,
-            (Some(false), _) | (_, Some("spirit")) => 2,
-            (Some(true), _) | (_, Some("rook")) => 3,
-            _ => 0,
+            (_, Some("none")) => Some(Choice::Nobody),
+            (_, Some("auto")) => Some(Choice::Zones),
+            // As menus of older pages saved it.
+            (Some(rook), _) => Some(Choice::Always(if rook { Who::ROOK } else { Who::SPIRIT })),
+            (_, Some(name)) => Who::named(name).map(Choice::Always),
+            _ => None,
         };
-        if who > 0 {
-            p.shared.store(In::Hero, who);
+        if let Some(who) = who {
+            p.shared.store(In::Hero, who.number() as i32);
         }
         crate::hero::HAVE[p.shared.get(Now::Hero) as usize].into()
     });
     set(&api, "hero", hero.as_ref());
     hero.forget();
+    set(&api, "heroes", &Who::list().into());
     let p = page.clone();
     let push = Closure::<dyn FnMut(f64, f64)>::new(move |right: f64, ahead: f64| {
         for (place, v) in [(In::PushRight, right), (In::PushAhead, ahead)] {

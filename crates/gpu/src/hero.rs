@@ -9,6 +9,8 @@ use hero::{Hero, MOST_BONES, Matrix};
 pub const PAINTS: usize = 64;
 /// Pixels of the sun's picture on each side.
 pub const SUN_SIDE: u32 = 512;
+/// So many bodies are on the card at the most, whoever they are: who one is, and who one may be soon.
+pub const SEATS: usize = 3;
 /// Metres from the camera from which on the second, simpler surface does.
 const FAR: f32 = 20.0;
 
@@ -76,6 +78,34 @@ pub struct Stand {
     pub shows: f32,
     /// On its board, which hovers over water too: water is looked for so many metres below. 0: on foot.
     pub board: f32,
+    pub part: Part,
+}
+
+/// What of a body is there while it turns into another, in metres over its feet.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Part {
+    pub from: f32,
+    pub to: f32,
+    /// Its own colours are there up to here, and light above. A spirit is light anyway.
+    pub colours: f32,
+    /// How much of all of it is light.
+    pub light: f32,
+    /// How much of its shadow it lays.
+    pub shade: f32,
+    /// Its board is drawn. Two bodies on one board have only one.
+    pub board: bool,
+}
+impl Part {
+    /// Farther than any body reaches.
+    pub const FAR: f32 = 100.0;
+    pub const ALL: Self = Self {
+        from: -Self::FAR,
+        to: Self::FAR,
+        colours: Self::FAR,
+        light: 0.0,
+        shade: 1.0,
+        board: true,
+    };
 }
 /// Metres below a board in which water is looked for: as far as one falls in the frames until it is known.
 pub const DIPS: f32 = 12.0;
@@ -93,6 +123,7 @@ pub struct HeroRow {
     sky: [f32; 4],
     heart: [f32; 4],
     face: [f32; 4],
+    change: [f32; 4],
     paints: [[f32; 4]; PAINTS],
     pub bones: [Matrix; MOST_BONES],
 }
@@ -124,7 +155,8 @@ impl HeroRow {
         self.low[3] = s.shows;
         self.size[3] = s.light[0];
         self.sky = [s.light[1], s.follow, s.feet_lit as u8 as f32, s.board];
-        self.sun = s.to_sun.extend(0.0).into();
+        self.sun = s.to_sun.extend(s.part.shade).into();
+        self.change = [s.part.from, s.part.to, s.part.colours, s.part.light];
         self.place = [s.space, 0, 0, 0];
     }
 
@@ -229,6 +261,7 @@ mod card {
         hero: Hero,
         row: HeroRow,
         rows: GpuBuffer,
+        found: GpuBuffer,
         corners: GpuBuffer,
         indexes: GpuBuffer,
         place: GpuBindGroup,
@@ -241,6 +274,8 @@ mod card {
         body: GpuRenderPipeline,
         /// Its depth, and its light over what is behind. Only a spirit has them.
         light: Option<[GpuRenderPipeline; 2]>,
+        /// Where it fades into another body.
+        edge: GpuRenderPipeline,
         under: GpuRenderPipeline,
         ground: GpuRenderPipeline,
         falls: GpuBuffer,
@@ -253,6 +288,28 @@ mod card {
         water: Option<f32>,
         /// Somebody has said where it stands.
         stands: bool,
+        part: Part,
+        /// Its picture, and what the sun sees.
+        pictures: [GpuTexture; 2],
+    }
+    /// The browser would keep all of that until it tidies up, and that may take minutes.
+    impl Drop for HeroPainter {
+        fn drop(&mut self) {
+            let small = [
+                &self.rows,
+                &self.falls,
+                &self.falls_on,
+                &self.kept,
+                &self.back,
+            ];
+            for b in small
+                .into_iter()
+                .chain([&self.corners, &self.indexes, &self.found])
+            {
+                b.destroy();
+            }
+            self.pictures.iter().for_each(GpuTexture::destroy);
+        }
     }
 
     /// What `HeroPainter::new` needs of the renderer, so that nothing of that is borrowed while it waits.
@@ -263,6 +320,7 @@ mod card {
         light: &'static str,
         samples: u32,
         rows: GpuBuffer,
+        found: GpuBuffer,
         corners: GpuBuffer,
         indexes: GpuBuffer,
         kept: GpuBuffer,
@@ -322,6 +380,7 @@ mod card {
                 light: gpu.light_format,
                 samples: gpu.setup.samples,
                 rows,
+                found,
                 kept,
                 back,
                 falls,
@@ -524,9 +583,19 @@ mod card {
                     "spirit",
                     "vs_spirit",
                     depth_state(false, "equal").into(),
-                    Some(("fs_spirit", shines)),
+                    Some(("fs_spirit", shines.clone())),
                 ));
             }
+            let (vertex, entry) = match spirit {
+                true => ("vs_spirit", "fs_spirit_edge"),
+                false => ("vs_body", "fs_body_edge"),
+            };
+            orders.push(order(
+                "where the hero changes",
+                vertex,
+                depth_state(false, "greater").into(),
+                Some((entry, shines)),
+            ));
             // One after another, and without a word to the loading screen, which is long gone.
             let mut done = Vec::with_capacity(orders.len());
             for order in orders {
@@ -545,6 +614,7 @@ mod card {
             let (sun, body, under, ground, halve) = (next(), next(), next(), next(), next());
             let (find, keep) = (any().unchecked_into(), any().unchecked_into());
             let light = spirit.then(|| [any().unchecked_into(), any().unchecked_into()]);
+            let edge = any().unchecked_into();
 
             let smooth = t.sampler(&[
                 ("mipmapFilter", "linear".into()),
@@ -564,8 +634,8 @@ mod card {
                 ("format", "depth32float".into()),
                 ("usage", (SAMPLED | DRAWN_TO).into()),
             ]);
-            let shadow = t.device.create_texture(d.unchecked_ref()).map_err(text)?;
-            let shadow: JsValue = shadow.create_view().map_err(text)?.into();
+            let by_sun = t.device.create_texture(d.unchecked_ref()).map_err(text)?;
+            let shadow: JsValue = by_sun.create_view().map_err(text)?.into();
             let depth = obj(&[
                 ("view", shadow.clone()),
                 ("depthLoadOp", "clear".into()),
@@ -607,11 +677,15 @@ mod card {
                 sun,
                 body,
                 light,
+                edge,
                 under,
                 ground,
                 falls: tools.falls,
                 falls_on: tools.falls_on,
                 stands: false,
+                part: Part::ALL,
+                pictures: [picture, by_sun],
+                found: tools.found,
             })
         }
 
@@ -633,6 +707,7 @@ mod card {
                 self.water = None;
             }
             if let Some(s) = at.filter(|_| self.stands) {
+                self.part = s.part;
                 self.row.stand(&s);
                 bones(&self.hero, &mut self.row.bones);
                 self.row.shine(&self.hero);
@@ -643,6 +718,11 @@ mod card {
         /// The height of the water it stands in, or that its board is over, in metres of the zone's cell. It is known some frames late.
         pub fn water(&self) -> Option<f32> {
             self.water
+        }
+
+        /// Somebody else found it, who stood here before.
+        pub fn told_of_water(&mut self, water: Option<f32>) {
+            self.water = self.water.or(water);
         }
 
         /// Asks for the number that the last frame's commands copied, and takes the one that came.
@@ -735,22 +815,27 @@ mod card {
                 main.draw_indirect_with_u32(&self.falls_on, 0);
             }
             // Of a spirit only its board is solid.
-            let solid: &[bool] = match self.light {
-                Some(_) => &[true],
-                None => &[false, true],
+            let solid: &[bool] = match (self.light.is_some(), self.part.board) {
+                (true, true) => &[true],
+                (true, false) => &[],
+                (false, true) => &[false, true],
+                (false, false) => &[false],
             };
             self.draw_with(main, &self.body, solid);
             main.set_index_buffer(&pools.indices, GpuIndexFormat::Uint32);
         }
 
-        /// A spirit, through which one sees a little: after the sky, or that would be missing behind it.
+        /// A spirit, through which one sees a little, and where a body fades into another: after the sky, or that
+        /// would be missing behind it.
         pub fn draw_light(&self, main: &GpuRenderPassEncoder, pools: &Pools) {
-            let Some(both) = self.light.as_ref().filter(|_| self.stands) else {
+            let changes = self.part.from > -Part::FAR || self.part.to < Part::FAR;
+            if !self.stands || (self.light.is_none() && !changes) {
                 return;
-            };
+            }
             main.set_bind_group(1, Some(&self.place));
             main.set_bind_group(2, Some(&self.looks));
-            for pipeline in both {
+            let edge = changes.then_some(&self.edge);
+            for pipeline in self.light.iter().flatten().chain(edge) {
                 self.draw_with(main, pipeline, &[false]);
             }
             main.set_index_buffer(&pools.indices, GpuIndexFormat::Uint32);

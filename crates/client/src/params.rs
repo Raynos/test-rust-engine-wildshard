@@ -1,23 +1,7 @@
 //! The options in the page's address. `web/README.md` lists them.
 
 use crate::share::Share;
-
-/// Whom one can be.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Who {
-    /// What one is before one is anybody.
-    #[default]
-    Spirit,
-    Rook,
-}
-impl Who {
-    pub fn url(self) -> &'static str {
-        match self {
-            Who::Spirit => "./data/spirit.wshero",
-            Who::Rook => "./data/rook.wshero",
-        }
-    }
-}
+use crate::who::Who;
 
 /// Whom one wants to be on foot.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -28,6 +12,25 @@ pub enum Choice {
     /// The spirit on the roads, and in each zone its hero.
     #[default]
     Zones,
+}
+impl Choice {
+    /// As a number, above 0, by which the page tells its worker.
+    pub fn number(self) -> usize {
+        match self {
+            Choice::Nobody => 1,
+            Choice::Zones => 2,
+            Choice::Always(who) => 3 + who.number(),
+        }
+    }
+    /// None: nobody has said anything.
+    pub fn numbered(n: usize) -> Option<Choice> {
+        match n {
+            0 => None,
+            1 => Some(Choice::Nobody),
+            2 => Some(Choice::Zones),
+            n => Who::nth(n - 3).map(Choice::Always),
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -85,7 +88,9 @@ pub struct Params {
     /// Starts on foot. Key F.
     pub walk: bool,
     /// Whom one sees from behind on foot, if one doesn't look through their eyes.
-    pub hero: Option<Who>,
+    pub hero: Choice,
+    /// Seconds in which one body turns into another.
+    pub change: f32,
     /// Samples a pixel: 1, or 4 for smooth edges.
     pub aa: u32,
     /// How many times as far out all plants of a field stand. 0 is no plants.
@@ -148,7 +153,8 @@ impl Default for Params {
             loading: true,
             noclip: true,
             walk: false,
-            hero: Some(Who::Spirit),
+            hero: Choice::Zones,
+            change: crate::change::TAKES,
             aa: 4,
             plants: 1.0,
             detail: 1.0,
@@ -271,12 +277,13 @@ impl Params {
             "walk" => self.walk = on()?,
             "hero" => {
                 self.hero = match value {
-                    "0" => None,
-                    "1" | "rook" => Some(Who::Rook),
-                    "spirit" => Some(Who::Spirit),
-                    _ => return None,
+                    "0" => Choice::Nobody,
+                    "1" => Choice::Always(Who::ROOK),
+                    "auto" => Choice::Zones,
+                    name => Choice::Always(Who::named(name)?),
                 }
             }
+            "change" => self.change = between(value, 0.0, 60.0)?,
             "aa" => self.aa = value.parse().ok().filter(|n| matches!(n, 1 | 4))?,
             "plants" => self.plants = between(value, 0.0, 4.0)?,
             "detail" => self.detail = between(value, 0.25, 2.0)?,
@@ -341,11 +348,17 @@ mod tests {
     }
 
     #[test]
-    fn one_is_a_spirit_unless_the_address_says_otherwise() {
+    fn the_zones_say_who_one_is_unless_the_address_does() {
         let who = |s: &str| Params::parse(s).unwrap().hero;
-        assert_eq!(who(""), Some(Who::Spirit));
-        assert_eq!(who("?hero=1"), Some(Who::Rook));
-        assert_eq!(who("?hero=0"), None);
+        assert_eq!(who(""), Choice::Zones);
+        assert_eq!(who("?hero=auto"), Choice::Zones);
+        assert_eq!(who("?hero=spirit"), Choice::Always(Who::SPIRIT));
+        assert_eq!(who("?hero=1"), Choice::Always(Who::ROOK));
+        assert_eq!(who("?hero=0"), Choice::Nobody);
+        assert_eq!(Choice::numbered(0), None);
+        for s in ["?hero=0", "?hero=auto", "?hero=spirit", "?hero=rook"] {
+            assert_eq!(Choice::numbered(who(s).number()), Some(who(s)));
+        }
         assert!(Params::parse("?hero=king").is_err());
     }
 

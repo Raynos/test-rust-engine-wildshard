@@ -4,7 +4,7 @@ struct HeroRow {
   rel: vec4f,       // the feet, from the camera; w = sine of the turn
   low: vec4f,       // the box round the resting surface; w = how much of the body to draw
   size: vec4f,      // w = how much sun gets there
-  sun: vec4f,       // the way to the sun
+  sun: vec4f,       // the way to the sun; w = how much of its shadow it lays
   place: vec4u,     // x = the space
   // x = how much sky gets there, unless the ground says so; y = how far what is kept follows the ground in
   // this frame, 1 at first; z = 1 if nothing solid keeps the sun from the feet; w = on a board, how many metres
@@ -12,6 +12,9 @@ struct HeroRow {
   sky: vec4f,
   heart: vec4f,     // of a spirit, from the feet; w = how tall it is, or 0 for any other body
   face: vec4f,
+  // While one body turns into another, in metres over the feet: it is there from x up to y, and above z it is
+  // nothing but light; w = how much of all of it is light.
+  change: vec4f,
   paints: array<vec4f, 64>,   // w = 1 for hair and cloth, from 2 on parts of a spirit
   bones: array<vec4f, 216>,   // three rows for each
 }

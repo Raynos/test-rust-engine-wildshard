@@ -29,7 +29,7 @@ pub enum In {
     /// A thumb's push to the right and ahead, in thousandths.
     PushRight,
     PushAhead,
-    /// Whom to show on foot: 1 nobody, 2 the spirit, 3 Rook. 0: as the address says.
+    /// Whom to show on foot: 1 nobody, 2 the spirit, 3 Rook, 4 whom the zone says. 0: as the address says.
     Hero,
     /// Goes up by one with a press of B.
     Board,

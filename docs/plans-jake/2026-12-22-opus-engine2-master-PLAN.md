@@ -817,6 +817,35 @@ Nothing is open. All settled on 2026-12-22:
 
 Newest first. Each line says what the plan said, what happened, and what replaced it.
 
+- **2026-12-23, release 33 is online (19:51).** Near see-through surfaces keep a fixed order (the lava
+  no longer flickers), triangles hidden by hills and houses are left out, copies in Pine Hollow and
+  Driftwood keep their shade from afar, and the page reads the new small zone form.
+- **2026-12-23, Jake approved the look of the small zones** on 33 pairs of pictures, all but the light on
+  the big rock in Signal Dunes. So picture packing and finished light go in after all: about 390 MB
+  instead of the safe 470. The rock's cause turned out the other way round: its sun streaks are false
+  light in the old file (colour and glow are mixed apart and multiplied afterwards), the small file was
+  right. The Dunes keep today's look until Jake chooses. Lesson: show doubtful pictures at once.
+- **2026-12-23, whole places were missing online.** Pine Hollow had no mines and no hollow tree, Cratefall
+  lacked four halls, Signal Dunes the Undercroft: they were built from sources older than those places.
+  New files have them. A check of file against source now belongs to every release.
+- **2026-12-23, what an author calls solid must be solid.** The cook left out everything whose paint may
+  bend in the wind by more than 25 cm, so Nalati's bridge didn't hold. It now decides piece by piece,
+  and the SDK has a word that always holds. Sky Reach's rope bridges do hold; what is missing there
+  are the winds that carry you and two bridges of light. Both are being built.
+- **2026-12-23, the walker.** It stopped at low steps because Rapier takes a riser that leans out by 8 mm
+  for a ceiling; it now backs up a few centimetres and tries again. After F it fell anew at every wait
+  for ground and first rose if one flew upwards; it now falls at once and keeps its speed.
+- **2026-12-23, tonight's scope, from Jake:** a hero for every zone (one helper each), the change into
+  them at the zone's edge, music for every zone and new pieces for the roads, the village and Glowfen,
+  a map on M and a minimap, Sky Reach's winds and bridges. Up to 15 helpers.
+- **2026-12-23, how we build.** A review found the three biggest losses: finished files held back for
+  hours, the graphics card busy with trials that decided nothing, and work that needs no card done one
+  after the other. New rules: a card run names the release it decides and takes under 8 minutes; a
+  release needs the film, two views per zone, and one browser run per engine, no more.
+- **2026-12-23, corrections.** "Sky Reach 15 % wrong until 19 s" was partly the tool's own noise. "24 frames
+  a second on a slowed Mac" counted skipped frames. The cure for ground hidden behind a coarser piece
+  and position lists by nearest copy brought nothing and were dropped. Still open: the same place can
+  rest at another detail after flying in, and far things come late.
 - **2026-12-23, release 32 is online (17:35): one walks and rides as the spirit.** The plan had the
   smaller files as 32 and the spirit after them; the files were held, so the order changed.
 - **2026-12-23, the small zone form is held and comes in two steps.** The film, compared picture by

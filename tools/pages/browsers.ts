@@ -70,7 +70,7 @@ export const page_main = () => {
   window.heard = [];
   addEventListener("keydown", (e) => window.heard.push(e.code));
   window.engine2 = { state: () => (flies ? "running" : "loading"), canFly: () => flies, overlay() {}, stop() {}, mouseSpeed() {}, play: () => new Promise(() => {}), pose: async () => {},
-    progress: () => ({ cell: [0, 0], way: 0 }), results: () => ({ view_to: { pose: [0, 0, 0, 0, 2, 0, 0, 0] } }) };
+    progress: () => ({ cell: [0, 0], at: [10, 2, 20], way: 0 }), results: () => ({ view_to: { pose: [0, 0, 0, 0, 2, 0, 0, 0] } }) };
   // The line: it breaks and waits for the page to ask again, and then goes on.
   const say = (step, value) => window.loadingScreen.port.postMessage({ step, value });
   window.asked = 0;
@@ -224,6 +224,15 @@ async function standIn(v: Visit) {
   for (const name of ['Controls', 'Settings']) {
     await p.locator('#menu .item', { hasText: name })[v.phone ? 'tap' : 'click']();
     await v.check(name, [], ['#menu .sheet .back']);
+    if (name === 'Settings') {
+      const heard = await p.evaluate(`(() => {
+        const music = document.querySelector('#menu input[aria-label=Music]');
+        music.value = 0;
+        music.dispatchEvent(new Event('input'));
+        return [music.parentElement.querySelector('output').textContent, JSON.parse(localStorage.getItem('engine2-settings')).music].join();
+      })()`);
+      v.say('Music off is remembered', heard === 'off,0' ? [] : [heard]);
+    }
     await p.locator('#menu .sheet .back').click();
   }
   await p.locator('#menu .play')[v.phone ? 'tap' : 'click']();
@@ -234,6 +243,8 @@ async function standIn(v: Visit) {
   await line(v);
   await p.evaluate('window.ready()');
   v.say('flies by itself', (await v.until(`${MODE} === 'flying' && !document.getElementById('loading')`, 5000)) ? [] : [`it is ${await p.evaluate(MODE)}`]);
+  const place: string = await p.evaluate('JSON.stringify(window.menuWorld.place())');
+  v.say('where the player is', place === '{"cell":[0,0],"x":10,"y":2,"z":20,"kind":"pine-hollow","walking":false}' ? [] : [place]);
   await p.evaluate(`window.loadingScreen.port.postMessage({ step: 'too_much', value: { stopped: true, came: 1434e6, needed: 717e6, text: '' } })`);
   await v.until(`document.getElementById('paused')`, 3000);
   await v.check('downloading is paused', ['#paused p'], ['#paused button']);

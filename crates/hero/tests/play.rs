@@ -369,6 +369,51 @@ fn rook_stands_on_the_board_and_steps_on_and_off_without_a_jump() {
     assert!(worst < 0.8, "a bone turns {worst} in one step");
 }
 
+/// Whoever takes over in the middle of a movement goes on in it, as if they had been there all the time.
+#[test]
+fn another_body_goes_on_in_the_same_step() {
+    let same = post();
+    let at = |n: &str| format!("{}/../../out/heroes/{n}.wshero", env!("CARGO_MANIFEST_DIR"));
+    let read = |n: &str| std::fs::read(at(n)).ok().map(|f| Hero::read(&f).unwrap());
+    let mut pairs = vec![(same.clone(), same)];
+    if let (Some(spirit), Some(rook)) = (read("spirit"), read("rook")) {
+        pairs.extend([(spirit.clone(), rook.clone()), (rook, spirit)]);
+    }
+    let moves = |i: usize| match i {
+        0..100 => ahead(i as f32 * 0.09),
+        100..130 => aloft(6.0 - (i - 100) as f32 * 0.4),
+        130..200 => ahead(9.0),
+        200..330 => riding(0.6, 0.7, 0.8, i < 300),
+        _ => ahead(4.0),
+    };
+    for (one, other) in &pairs {
+        // At a run, just off the ground, falling, just landed, on the board and just off it.
+        for when in [90, 103, 125, 133, 203, 260, 310, 333] {
+            let (mut p, mut all) = (Player::new(one, 0.4), Player::new(other, 0.4));
+            for i in 0..when {
+                p.go(one, moves(i), DT);
+                all.go(other, moves(i), DT);
+            }
+            let mut next = p.becomes(one, other);
+            assert_eq!((next.yaw(), next.rides()), (p.yaw(), p.rides()));
+            for i in when..when + 80 {
+                next.go(other, moves(i), DT);
+                all.go(other, moves(i), DT);
+                // Fingers and a scarf that the other doesn't have begin at rest.
+                let known = (0..other.bones.len())
+                    .filter(|&b| one.bones.iter().any(|o| o.name == other.bones[b].name));
+                let off = known
+                    .map(|b| next.pose().turns[b].angle_between(all.pose().turns[b]))
+                    .fold(0.0, f32::max);
+                // What slides into a new movement begins from the other's pose, whose arms it holds
+                // differently.
+                let most = if i < when + 40 { 0.8 } else { 0.01 };
+                assert!(off < most, "{} at {when}, {i}: {off}", other.name);
+            }
+        }
+    }
+}
+
 /// Matrices of a small film, for a picture of it: HERO_FILM=<file> cargo test -p hero film
 #[test]
 fn film() {

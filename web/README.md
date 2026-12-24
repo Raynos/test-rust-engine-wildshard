@@ -49,9 +49,13 @@ repeats what they say.
 |                 |          | around gives way together                      |
 | `noclip`        | 1        | 0: the camera can't fly through things. Key N  |
 | `walk`          | 0        | 1 starts on foot. Key F                        |
-| `hero`          | `spirit` | Whom one sees from behind on foot: `spirit`,   |
-|                 |          | `rook` (or 1), or 0 for one's own eyes. Loads  |
-|                 |          | `data/<name>.wshero` after PLAY is open        |
+| `hero`          | `auto`   | Whom one sees from behind on foot: a name from |
+|                 |          | `crates/client/src/who.rs`, as `spirit`, or 0  |
+|                 |          | for one's own eyes. With `auto` the spirit,    |
+|                 |          | and in a zone its hero. At most three are on   |
+|                 |          | the card: the spirit, and the nearest two.     |
+|                 |          | Loads `data/<name>.wshero` after PLAY is open  |
+| `change`        | 0.45     | seconds in which one body turns into another   |
 | `aa`            | 4        | samples a pixel: 1, or 4 for smooth edges      |
 | `plants`        | 1        | how far fields stay full, 0 to 4; 0 hides them |
 | `bloom`         | 0        | 1 adds the glow round bright things            |
@@ -226,6 +230,25 @@ the canvas has kept Chrome's graphics process busy for seconds, and the loading 
 
 An error takes the menu away for good, because the loading screen says what happened.
 
+## The music
+
+`music.js` plays the piece of the zone where the player is, and between the zones that of the roads. It
+comes after PLAY with the other late scripts, and nothing waits for it.
+
+- **When it changes:** a zone's piece comes 244 m from its middle and goes at 257 m, after a second and a
+  half at the new place, and the two fade into each other for 2 s. Whoever crosses zones faster than
+  110 m/s hears the roads.
+- **Under the menu** it plays quieter, and in a hidden tab, in the benchmark and at volume 0 not at all.
+  The volume is in the settings and is kept in `engine2-settings` as `music`, from 0 to 1.
+- **What it loads:** `data/music-<kind>.m4a`, one at a time, when the player is in that cell and all of the
+  world is here. At most two are unpacked at once, 31 MB at most each. At volume 0 nothing is loaded.
+- **What may go wrong ends in silence:** a missing file is asked for again after a minute.
+- **On an iPhone** it counts as background music: the phone's silent switch turns it off, and another
+  app's music goes on. After a call or a locked screen it goes on by itself or at the next touch.
+- **Test tools hear nothing.** With `navigator.webdriver` it does nothing, unless the test sets
+  `window.wantsMusic` before it loads. `tools/pages/music.ts` does that and takes the loudspeakers away first.
+- `music.now()` in the console says what plays. `tools/music` makes the files.
+
 ## The loading screen
 
 It stands in `index.html`, so it shows before anything else has loaded, and `loading.js` fills it:
@@ -392,8 +415,10 @@ results(brief?: boolean): Results1   // any time; true leaves out `series` and `
 reset(): void                        // settle and measure again
 overlay(on: boolean): void           // the numbers in the corner
 mouseSpeed(factor: number): void     // 1 is usual, 0.05 to 10
-hero(who?: "spirit" | "rook" | "none"): string // whom one sees from behind on foot; true is Rook, false the
-                                     // spirit. Fetches `data/<who>.wshero` the first time. Says "off",
+heroes: string                       // whom one can be, a line for each: name, text for the menu, zone
+hero(who?: "auto" | "none" | name): string // whom one sees from behind on foot; "auto": the
+                                     // spirit on the roads, and in each zone its hero. true is Rook, false the
+                                     // spirit. Fetches `data/<who>.wshero` when it may be wanted. Says "off",
                                      // "loading", "on" or, if it can't be had, "failed"
 push(right: number, ahead: number): void // a thumb, each -1 to 1; stays until the next call
 place(): { x, y, z, heading, cell: [i, j], kind, walking, riding } | null // where the eye is, as of the last frame, so

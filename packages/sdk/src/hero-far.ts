@@ -1,10 +1,11 @@
 // A body from afar: one closed skin around all of it, in a few hundred triangles of one colour each. A body made of many
 // parts can't get that light by leaving corners out: it falls apart. So a new surface is laid round it, a cloth that
 // closes every gap, and takes its bones and colours from what is under it.
-import { Triangle, Vector3 } from 'three';
+import { Matrix4, Triangle, Vector3 } from 'three';
 // @ts-expect-error three.js ships this one without types.
 import { MeshoptSimplifier } from 'three/examples/jsm/libs/meshopt_simplifier.module.js';
 import type { HeroBone, HeroPaint, HeroSurface } from './hero.ts';
+import { skin } from './hero.ts';
 import { blank } from './hero-kit.ts';
 import type { Pixels } from './png.ts';
 
@@ -94,8 +95,10 @@ function palette(colours: readonly Vector3[], many: number): Vector3[] {
 }
 const nearestOf = (list: readonly Vector3[], c: Vector3): number => list.reduce((b, o, i) => (o.distanceToSquared(c) < list[b]!.distanceToSquared(c) ? i : b), 0);
 
-/** The body, or a part of it, in each of so many triangles. `first` is the number that its first new paint gets, of `many` at most. */
-export async function fromAfar(surface: HeroSurface, index: Uint32Array, bones: readonly HeroBone[], triangles: readonly number[], { picture, paints, white }: Colours, first: number, many: number): Promise<{ levels: { surface: HeroSurface; index: Uint32Array; error: number }[]; paints: HeroPaint[] }> {
+/** The body, or a part of it, in each of so many triangles. `first` is the number that its first new paint gets, of `many` at most.
+ *  If its arms hang close to it, give a pose (`poseHero`) in which they don't: the cloth is laid round that one, or it would sew them on. */
+export async function fromAfar(surface: HeroSurface, index: Uint32Array, bones: readonly HeroBone[], triangles: readonly number[], { picture, paints, white }: Colours, first: number, many: number, spread?: readonly Matrix4[]): Promise<{ levels: { surface: HeroSurface; index: Uint32Array; error: number }[]; paints: HeroPaint[] }> {
+  if (spread) surface = { ...surface, position: skin(surface, [...spread]).position };
   await MeshoptSimplifier.ready;
   const whole = cloth(surface, index), n = whole.under.length, joint = bones.map((b) => new Vector3().setFromMatrixPosition(b.inverse.clone().invert()));
   // What one sees there: the square root of the light, so that near means that it looks alike.
@@ -131,7 +134,20 @@ export async function fromAfar(surface: HeroSurface, index: Uint32Array, bones: 
       s.bones.set(surface.bones.subarray(u.corner * 4, u.corner * 4 + 4), i * 4); s.weights.set(surface.weights.subarray(u.corner * 4, u.corner * 4 + 4), i * 4);
       s.finish.set(u.finish, i * 3); s.paint[i] = first + paint;
     });
+    if (spread) back(s, spread);
     return { surface: s, index: out, error };
   });
   return { levels, paints: hues.map((c, i) => ({ name: `far ${first + i}`, colour: [c.x * c.x, c.y * c.y, c.z * c.z] })) };
+}
+
+/** Takes a surface out of a pose again. */
+function back(s: HeroSurface, pose: readonly Matrix4[]): void {
+  const p = new Vector3();
+  for (let i = 0; i < s.paint.length; i++) {
+    const m = new Matrix4().set(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+    for (let k = 0; k < 4; k++) pose[s.bones[i * 4 + k]!]!.elements.forEach((v, e) => { m.elements[e]! += v * s.weights[i * 4 + k]!; });
+    m.invert();
+    s.position.set(p.fromArray(s.position, i * 3).applyMatrix4(m).toArray(), i * 3);
+    s.normal.set(p.fromArray(s.normal, i * 3).transformDirection(m).toArray(), i * 3);
+  }
 }

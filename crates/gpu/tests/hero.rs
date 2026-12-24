@@ -6,8 +6,8 @@
 use bytemuck::Zeroable;
 use glam::{Quat, Vec3};
 use gpu::hero::{
-    CORNER, DIPS, FALLS, FALLS_ON, FOUND, HeroRow, KEPT, SUN_SIDE, Stand, WATER, code, is_spirit,
-    light_code,
+    CORNER, DIPS, FALLS, FALLS_ON, FOUND, HeroRow, KEPT, Part, SUN_SIDE, Stand, WATER, code,
+    is_spirit, light_code,
 };
 use gpu::rows::{InstanceRow, LampRow, SeenRow, SkyView, View, ZoneRow};
 use hero::{Hero, MOST_BONES, Matrix, Motion, Player};
@@ -101,8 +101,27 @@ enum Does {
     LiesOver,
 }
 
+fn depth(view: &wgpu::TextureView, clear: f32) -> wgpu::RenderPassDepthStencilAttachment<'_> {
+    wgpu::RenderPassDepthStencilAttachment {
+        view,
+        depth_ops: Some(wgpu::Operations {
+            load: wgpu::LoadOp::Clear(clear),
+            store: wgpu::StoreOp::Store,
+        }),
+        stencil_ops: None,
+    }
+}
+fn fades(fragment: Option<(&str, Does)>) -> bool {
+    fragment.is_some_and(|(entry, _)| entry.ends_with("_edge"))
+}
+
 /// On squares that are grey, as is all else.
 fn shoot(s: &Shot) -> Option<Vec<[u8; 4]>> {
+    shoot_all(&[s])
+}
+/// More than one body at the same place, on the squares of the first.
+fn shoot_all(shots: &[&Shot]) -> Option<Vec<[u8; 4]>> {
+    let s = shots[0];
     let instance = wgpu::Instance::default();
     let adapter = pollster::block_on(instance.request_adapter(&Default::default())).ok()?;
     let (device, queue) = pollster::block_on(adapter.request_device(&Default::default())).ok()?;
@@ -174,7 +193,8 @@ fn shoot(s: &Shot) -> Option<Vec<[u8; 4]>> {
             primitive: Default::default(),
             depth_stencil: Some(wgpu::DepthStencilState {
                 format: DEPTH,
-                depth_write_enabled: Some(compare != Equal),
+                // What fades into another body has none, nor what lies on another's.
+                depth_write_enabled: Some(compare != Equal && !fades(fragment)),
                 depth_compare: Some(compare),
                 stencil: Default::default(),
                 bias: Default::default(),
@@ -187,25 +207,40 @@ fn shoot(s: &Shot) -> Option<Vec<[u8; 4]>> {
             cache: None,
         })
     };
-    let sun = pipeline("vs_sun", None, Less);
-    let under = pipeline("vs_fallen", Some(("fs_nothing", Does::Nothing)), Greater);
-    let ground = pipeline("vs_fallen", Some(("fs_fallen", Does::Multiplies)), Equal);
-    // The pipelines of the body, each with what it reads of the first three groups.
+    let sun = &pipeline("vs_sun", None, Less);
+    let under = &pipeline("vs_fallen", Some(("fs_nothing", Does::Nothing)), Greater);
+    let ground = &pipeline("vs_fallen", Some(("fs_fallen", Does::Multiplies)), Equal);
+    // The pipelines of a body, each with what it reads of the first three groups. What is drawn after the sky
+    // comes last.
     type Reads = [&'static [u32]; 3];
-    let body: Vec<(wgpu::RenderPipeline, Reads)> = if is_spirit(s.hero) {
-        let depth = Some(("fs_spirit_depth", Does::Nothing));
-        let light = Some(("fs_spirit", Does::LiesOver));
-        vec![
-            (pipeline("vs_spirit", depth, Greater), [&[0], &[0], &[0, 1]]),
-            (
-                pipeline("vs_spirit", light, Equal),
-                [&[0, 5], &[0, 1], &[0, 1]],
-            ),
-        ]
-    } else {
-        let all = Some(("fs_body", Does::Covers));
-        let reads: Reads = [&[0, 5, 7, 14], &[0, 1], &[0, 1, 2, 3]];
-        vec![(pipeline("vs_body", all, Greater), reads)]
+    type Drawn = Vec<(wgpu::RenderPipeline, Reads, bool)>;
+    let body = |hero: &Hero| -> Drawn {
+        let edge = |vertex, entry| pipeline(vertex, Some((entry, Does::LiesOver)), Greater);
+        if is_spirit(hero) {
+            let depth = Some(("fs_spirit_depth", Does::Nothing));
+            let light = Some(("fs_spirit", Does::LiesOver));
+            let lit: Reads = [&[0, 5], &[0, 1], &[0, 1]];
+            vec![
+                (
+                    pipeline("vs_spirit", depth, Greater),
+                    [&[0], &[0], &[0, 1]],
+                    true,
+                ),
+                (pipeline("vs_spirit", light, Equal), lit, true),
+                (edge("vs_spirit", "fs_spirit_edge"), lit, true),
+            ]
+        } else {
+            let all = Some(("fs_body", Does::Covers));
+            let reads: Reads = [&[0, 5, 7, 14], &[0, 1], &[0, 1, 2, 3]];
+            vec![
+                (pipeline("vs_body", all, Greater), reads, false),
+                (
+                    edge("vs_body", "fs_body_edge"),
+                    [&[0, 5], &[0, 1], &[0, 1]],
+                    true,
+                ),
+            ]
+        }
     };
 
     let buffer = |contents: &[u8], usage| {
@@ -223,31 +258,6 @@ fn shoot(s: &Shot) -> Option<Vec<[u8; 4]>> {
     let zones = buffer(bytemuck::cast_slice(&[ZoneRow::default(), s.zone]), storage);
     let live = buffer(&[0; 16], storage);
     let lamps = buffer(bytemuck::bytes_of(&LampRow::zeroed()), storage);
-    let mut row = HeroRow::new(s.hero).unwrap();
-    row.stand(&s.stand);
-    row.bones = s.bones;
-    row.shine(s.hero);
-    let row = buffer(bytemuck::bytes_of(&row), uniform);
-    let kept = buffer(&[0; KEPT], uniform | storage);
-    let found = buffer(&[255; FOUND], storage);
-    let [page, lists, clusters, copy, falls_on] = zone(&device, s.levels, None);
-    let steps = light_steps(
-        &device,
-        &[
-            (0, frame.clone()),
-            (1, page.clone()),
-            (3, lists),
-            (4, clusters.clone()),
-            (5, copy.clone()),
-            (6, found),
-            (7, kept.clone()),
-            (8, row.clone()),
-            (9, falls_on.clone()),
-        ],
-    );
-    let corners = buffer(&s.file[s.hero.corners.clone()], wgpu::BufferUsages::VERTEX);
-    let indexes = buffer(&s.file[s.hero.indexes.clone()], wgpu::BufferUsages::INDEX);
-
     let texture = |[width, height]: [u32; 2], format, usage, samples| {
         device.create_texture(&wgpu::TextureDescriptor {
             label: None,
@@ -266,33 +276,10 @@ fn shoot(s: &Shot) -> Option<Vec<[u8; 4]>> {
         })
     };
     use wgpu::TextureUsages as U;
-    let picture = texture(s.picture.1, LIGHT, U::TEXTURE_BINDING | U::COPY_DST, 1);
-    let [width, height] = s.picture.1;
-    queue.write_texture(
-        picture.as_image_copy(),
-        s.picture.0,
-        wgpu::TexelCopyBufferLayout {
-            offset: 0,
-            bytes_per_row: Some(width * 4),
-            rows_per_image: None,
-        },
-        wgpu::Extent3d {
-            width,
-            height,
-            depth_or_array_layers: 1,
-        },
-    );
-    let shadow = texture(
-        [SUN_SIDE; 2],
-        DEPTH,
-        U::TEXTURE_BINDING | U::RENDER_ATTACHMENT,
-        1,
-    );
     let light = texture(s.size, LIGHT, U::RENDER_ATTACHMENT | U::COPY_SRC, 1);
     let samples = texture(s.size, LIGHT, U::RENDER_ATTACHMENT, SAMPLES);
     let far = texture(s.size, DEPTH, U::RENDER_ATTACHMENT, SAMPLES);
-    let [picture, shadow, mixed, seen, far] =
-        [&picture, &shadow, &light, &samples, &far].map(|t| t.create_view(&Default::default()));
+    let [mixed, seen, far] = [&light, &samples, &far].map(|t| t.create_view(&Default::default()));
     let linear = wgpu::SamplerDescriptor {
         mag_filter: wgpu::FilterMode::Linear,
         min_filter: wgpu::FilterMode::Linear,
@@ -303,65 +290,143 @@ fn shoot(s: &Shot) -> Option<Vec<[u8; 4]>> {
         compare: Some(wgpu::CompareFunction::LessEqual),
         ..linear
     });
-    // Each pipeline has only what it reads.
-    let bind = |p: &wgpu::RenderPipeline, group: u32, parts: &[u32]| {
-        let entries: Vec<_> = parts
-            .iter()
-            .map(|&binding| wgpu::BindGroupEntry {
-                binding,
-                resource: match (group, binding) {
-                    (0, 0) => frame.as_entire_binding(),
-                    (0, 1) => page.as_entire_binding(),
-                    (0, 3) => clusters.as_entire_binding(),
-                    (0, 4) => copy.as_entire_binding(),
-                    (0, 5) => zones.as_entire_binding(),
-                    (0, 7) => live.as_entire_binding(),
-                    (0, 14) => lamps.as_entire_binding(),
-                    (1, 0) => row.as_entire_binding(),
-                    (1, 1) => kept.as_entire_binding(),
-                    (1, 2) => falls_on.as_entire_binding(),
-                    (2, 0) => wgpu::BindingResource::TextureView(&picture),
-                    (2, 1) => wgpu::BindingResource::Sampler(&smooth),
-                    (2, 2) => wgpu::BindingResource::TextureView(&shadow),
-                    (2, 3) => wgpu::BindingResource::Sampler(&nearer),
-                    _ => panic!("{group} {binding}"),
-                },
-            })
-            .collect();
-        device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: None,
-            layout: &p.get_bind_group_layout(group),
-            entries: &entries,
-        })
-    };
-    let depth = |view, clear| wgpu::RenderPassDepthStencilAttachment {
-        view,
-        depth_ops: Some(wgpu::Operations {
-            load: wgpu::LoadOp::Clear(clear),
-            store: wgpu::StoreOp::Store,
-        }),
-        stencil_ops: None,
-    };
-    let level = s.hero.levels[0].indexes.clone();
     let mut encoder = device.create_command_encoder(&Default::default());
-    {
-        let mut pass = encoder.begin_compute_pass(&Default::default());
-        for (pipeline, group) in &steps {
-            pass.set_pipeline(pipeline);
-            pass.set_bind_group(0, group, &[]);
-            pass.dispatch_workgroups(1, 1, 1);
+    // What each body has of its own, and what is drawn of it: before the sky, and after.
+    type Draw<'a> = Box<dyn Fn(&mut wgpu::RenderPass, bool) + 'a>;
+    let mut draws: Vec<Draw> = Vec::new();
+    for s in shots {
+        let mut row = HeroRow::new(s.hero).unwrap();
+        row.stand(&s.stand);
+        row.bones = s.bones;
+        row.shine(s.hero);
+        let row = buffer(bytemuck::bytes_of(&row), uniform);
+        let kept = buffer(&[0; KEPT], uniform | storage);
+        let found = buffer(&[255; FOUND], storage);
+        let [page, lists, clusters, copy, falls_on] = zone(&device, s.levels, None);
+        let steps = light_steps(
+            &device,
+            &[
+                (0, frame.clone()),
+                (1, page.clone()),
+                (3, lists),
+                (4, clusters.clone()),
+                (5, copy.clone()),
+                (6, found),
+                (7, kept.clone()),
+                (8, row.clone()),
+                (9, falls_on.clone()),
+            ],
+        );
+        let corners = buffer(&s.file[s.hero.corners.clone()], wgpu::BufferUsages::VERTEX);
+        let indexes = buffer(&s.file[s.hero.indexes.clone()], wgpu::BufferUsages::INDEX);
+
+        let picture = texture(s.picture.1, LIGHT, U::TEXTURE_BINDING | U::COPY_DST, 1);
+        let [width, height] = s.picture.1;
+        queue.write_texture(
+            picture.as_image_copy(),
+            s.picture.0,
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(width * 4),
+                rows_per_image: None,
+            },
+            wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+        );
+        let shadow = texture(
+            [SUN_SIDE; 2],
+            DEPTH,
+            U::TEXTURE_BINDING | U::RENDER_ATTACHMENT,
+            1,
+        );
+        let [picture, shadow] = [&picture, &shadow].map(|t| t.create_view(&Default::default()));
+        // Each pipeline has only what it reads.
+        let bind = |p: &wgpu::RenderPipeline, group: u32, parts: &[u32]| {
+            let entries: Vec<_> = parts
+                .iter()
+                .map(|&binding| wgpu::BindGroupEntry {
+                    binding,
+                    resource: match (group, binding) {
+                        (0, 0) => frame.as_entire_binding(),
+                        (0, 1) => page.as_entire_binding(),
+                        (0, 3) => clusters.as_entire_binding(),
+                        (0, 4) => copy.as_entire_binding(),
+                        (0, 5) => zones.as_entire_binding(),
+                        (0, 7) => live.as_entire_binding(),
+                        (0, 14) => lamps.as_entire_binding(),
+                        (1, 0) => row.as_entire_binding(),
+                        (1, 1) => kept.as_entire_binding(),
+                        (1, 2) => falls_on.as_entire_binding(),
+                        (2, 0) => wgpu::BindingResource::TextureView(&picture),
+                        (2, 1) => wgpu::BindingResource::Sampler(&smooth),
+                        (2, 2) => wgpu::BindingResource::TextureView(&shadow),
+                        (2, 3) => wgpu::BindingResource::Sampler(&nearer),
+                        _ => panic!("{group} {binding}"),
+                    },
+                })
+                .collect();
+            device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: None,
+                layout: &p.get_bind_group_layout(group),
+                entries: &entries,
+            })
+        };
+        let level = s.hero.levels[0].indexes.clone();
+        {
+            let mut pass = encoder.begin_compute_pass(&Default::default());
+            for (pipeline, group) in &steps {
+                pass.set_pipeline(pipeline);
+                pass.set_bind_group(0, group, &[]);
+                pass.dispatch_workgroups(1, 1, 1);
+            }
         }
-    }
-    {
-        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            depth_stencil_attachment: Some(depth(&shadow, 1.0)),
-            ..Default::default()
-        });
-        pass.set_pipeline(&sun);
-        pass.set_bind_group(1, &bind(&sun, 1, &[0]), &[]);
-        pass.set_vertex_buffer(0, corners.slice(..));
-        pass.set_index_buffer(indexes.slice(..), wgpu::IndexFormat::Uint16);
-        pass.draw_indexed(level.clone(), 0, 0..1);
+        {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                depth_stencil_attachment: Some(depth(&shadow, 1.0)),
+                ..Default::default()
+            });
+            pass.set_pipeline(sun);
+            pass.set_bind_group(1, &bind(sun, 1, &[0]), &[]);
+            pass.set_vertex_buffer(0, corners.slice(..));
+            pass.set_index_buffer(indexes.slice(..), wgpu::IndexFormat::Uint16);
+            pass.draw_indexed(level.clone(), 0, 0..1);
+        }
+        let groups = |p: &wgpu::RenderPipeline, reads: &[&[u32]]| -> Vec<_> {
+            let some = (0..).zip(reads).filter(|(_, reads)| !reads.is_empty());
+            some.map(|(n, reads)| (n, bind(p, n, reads))).collect()
+        };
+        let shades = [
+            (under, groups(under, &[&[0, 1, 3, 4], &[0, 2]])),
+            (
+                ground,
+                groups(ground, &[&[0, 1, 3, 4, 5], &[0, 2], &[2, 3]]),
+            ),
+        ];
+        let body: Vec<_> = body(s.hero)
+            .into_iter()
+            .map(|(p, reads, late)| (groups(&p, &reads), p, late))
+            .collect();
+        draws.push(Box::new(move |pass, after| {
+            for (pipeline, groups) in shades.iter().filter(|_| !after) {
+                pass.set_pipeline(pipeline);
+                groups
+                    .iter()
+                    .for_each(|(n, g)| pass.set_bind_group(*n, g, &[]));
+                pass.draw_indirect(&falls_on, 0);
+            }
+            pass.set_vertex_buffer(0, corners.slice(..));
+            pass.set_index_buffer(indexes.slice(..), wgpu::IndexFormat::Uint16);
+            for (groups, pipeline, _) in body.iter().filter(|b| b.2 == after) {
+                pass.set_pipeline(pipeline);
+                groups
+                    .iter()
+                    .for_each(|(n, g)| pass.set_bind_group(*n, g, &[]));
+                pass.draw_indexed(level.clone(), 0, 0..1);
+            }
+        }));
     }
     {
         let grey = wgpu::Color {
@@ -383,23 +448,8 @@ fn shoot(s: &Shot) -> Option<Vec<[u8; 4]>> {
             depth_stencil_attachment: Some(depth(&far, 0.0)),
             ..Default::default()
         });
-        pass.set_pipeline(&under);
-        pass.set_bind_group(0, &bind(&under, 0, &[0, 1, 3, 4]), &[]);
-        pass.set_bind_group(1, &bind(&under, 1, &[0, 2]), &[]);
-        pass.draw_indirect(&falls_on, 0);
-        pass.set_pipeline(&ground);
-        pass.set_bind_group(0, &bind(&ground, 0, &[0, 1, 3, 4, 5]), &[]);
-        pass.set_bind_group(1, &bind(&ground, 1, &[0, 2]), &[]);
-        pass.set_bind_group(2, &bind(&ground, 2, &[2, 3]), &[]);
-        pass.draw_indirect(&falls_on, 0);
-        pass.set_vertex_buffer(0, corners.slice(..));
-        pass.set_index_buffer(indexes.slice(..), wgpu::IndexFormat::Uint16);
-        for (pipeline, reads) in &body {
-            pass.set_pipeline(pipeline);
-            for (group, reads) in (0..).zip(reads) {
-                pass.set_bind_group(group, &bind(pipeline, group, reads), &[]);
-            }
-            pass.draw_indexed(level.clone(), 0, 0..1);
+        for after in [false, true] {
+            draws.iter().for_each(|draw| draw(&mut pass, after));
         }
     }
     let wide = (s.size[0] * 4).next_multiple_of(256);
@@ -446,6 +496,7 @@ fn stand(yaw: f32, shows: f32) -> (Stand, Quat) {
         feet_lit: true,
         shows,
         board: 0.0,
+        part: Part::ALL,
     };
     (stand, turn)
 }
@@ -767,6 +818,48 @@ fn a_body_stands_where_it_should_and_lays_its_shadow() {
 }
 
 #[test]
+fn an_outline_shows_one_side_and_lays_no_shadow() {
+    let hero = Hero::read(POST).unwrap();
+    let mut bones = [[[0.0; 4]; 3]; MOST_BONES];
+    Player::new(&hero, 0.0).matrices(&hero, &mut bones);
+    let (stand, turn) = stand(0.0, 1.0);
+    let shot = |file: &[u8]| {
+        shoot(&Shot {
+            zone: morning(),
+            hero: &hero,
+            file,
+            picture: (&[255; 16], [2, 2]),
+            bones,
+            stand,
+            size: [160, 120],
+            turn,
+            levels: &[(stand.from_camera.y, 255)],
+            grey: 0.5,
+        })
+    };
+    let Some(plain) = shot(POST) else {
+        return eprintln!("no graphics card here: nothing checked");
+    };
+    let mut marked = POST.to_vec();
+    for corner in marked[hero.corners.clone()].chunks_mut(hero::VERTEX) {
+        corner[27] = 255;
+    }
+    let mut turned = marked.clone();
+    for t in turned[hero.indexes.clone()].chunks_mut(6) {
+        t.swap(2, 4);
+        t.swap(3, 5);
+    }
+    let grey = plain[0];
+    let dark = |p: &[[u8; 4]]| p.iter().filter(|p| p[1] + 25 < grey[1]).count();
+    let differs = |a: &[[u8; 4]], b: &[[u8; 4]]| a.iter().zip(b).filter(|(a, b)| a != b).count();
+    let empty = vec![grey; plain.len()];
+    let (marked, turned) = (shot(&marked).unwrap(), shot(&turned).unwrap());
+    assert!(differs(&marked, &empty) > 100, "its front is gone");
+    assert!(dark(&marked) < dark(&plain), "it still lays a shadow");
+    assert!(differs(&marked, &turned) > 100, "its back shows");
+}
+
+#[test]
 fn one_sees_through_a_spirit_and_once_only() {
     let mut hero = Hero::read(POST).unwrap();
     hero.paints.iter_mut().for_each(|p| p.spirit = 1);
@@ -802,6 +895,133 @@ fn one_sees_through_a_spirit_and_once_only() {
     assert!(least(&bright) < nothing[0]);
     let sum = |p: &[[u8; 4]]| body.iter().map(|&i| u32::from(p[i][2])).sum::<u32>();
     assert!(sum(&half) < sum(&dark));
+}
+
+#[test]
+fn one_body_fades_into_another() {
+    let lit = Hero::read(POST).unwrap();
+    let mut spirit = lit.clone();
+    spirit.paints.iter_mut().for_each(|p| p.spirit = 1);
+    let mut bones = [[[0.0; 4]; 3]; MOST_BONES];
+    Player::new(&lit, 0.0).matrices(&lit, &mut bones);
+    let shot = |hero, part| {
+        let (mut stand, turn) = stand(0.0, 1.0);
+        stand.part = part;
+        Shot {
+            zone: morning(),
+            hero,
+            file: POST,
+            picture: (&[255; 16], [2, 2]),
+            bones,
+            stand,
+            size: [160, 120],
+            turn,
+            levels: &[(-52.0, 255)],
+            grey: 0.0,
+        }
+    };
+    let Some(alone) = shoot(&shot(&lit, Part::ALL)) else {
+        return eprintln!("no graphics card here: nothing checked");
+    };
+    let light = shoot(&shot(&spirit, Part::ALL)).unwrap();
+    let up_to = |to, colours, light| Part {
+        to,
+        colours,
+        light,
+        ..Part::ALL
+    };
+    let above = |from| Part { from, ..Part::ALL };
+    let covers = |p: &[[u8; 4]]| p.iter().filter(|p| p[..3] != [0; 3]).count();
+    let there = covers(&alone);
+    // Nothing of a body that hasn't come yet, or that is gone.
+    assert_eq!(
+        covers(&shoot(&shot(&lit, up_to(-1.0, 9.0, 0.0))).unwrap()),
+        0
+    );
+    assert_eq!(covers(&shoot(&shot(&spirit, above(9.0))).unwrap()), 0);
+    // Wherever the edge is, both together leave no hole, and above it nothing has changed.
+    for cut in [0.3, 0.6, 0.9, 1.2] {
+        let (low, high) = (shot(&lit, up_to(cut, -9.0, 0.0)), shot(&spirit, above(cut)));
+        let both = shoot_all(&[&low, &high]).unwrap();
+        assert!(
+            covers(&both) >= there,
+            "{cut}: {} of {there}",
+            covers(&both)
+        );
+        let one = covers(&shoot(&low).unwrap());
+        assert!(one > 0 && one < there, "{cut}: {one} of {there}");
+        let top = light.iter().position(|p| p[..3] != [0; 3]).unwrap();
+        assert_eq!(both[top], light[top], "{cut}");
+    }
+    // Light that rises over all of it hides its colours, and so does light everywhere.
+    let all = shoot(&shot(&lit, up_to(Part::FAR, -9.0, 0.0))).unwrap();
+    assert!(all == shoot(&shot(&lit, up_to(Part::FAR, 9.0, 1.0))).unwrap());
+    let blue = |p: &[[u8; 4]]| p.iter().map(|p| u32::from(p[2])).sum::<u32>();
+    assert!(blue(&all) > blue(&alone));
+}
+
+/// One body turns into another, 14 times 420 x 640 by day and then by night: HERO_CHANGE=<folder>, which holds
+/// `spirit.wshero`, `rook.wshero` and their pictures as raw pixels, and gets `change.rgba`.
+#[test]
+fn change() {
+    let Ok(dir) = std::env::var("HERO_CHANGE") else {
+        return;
+    };
+    let read = |name: &str| std::fs::read(format!("{dir}/{name}")).unwrap();
+    let files =
+        ["spirit", "rook"].map(|n| (read(&format!("{n}.wshero")), read(&format!("{n}.rgba"))));
+    let parts = String::from_utf8(read("parts.txt")).unwrap();
+    let heroes = files.each_ref().map(|(file, _)| Hero::read(file).unwrap());
+    let mut out = Vec::new();
+    for (zone, grey) in [(morning(), 0.35), (night(), 0.01)] {
+        let yaw = 1.9;
+        let velocity = Quat::from_rotation_y(yaw) * Vec3::Z * 6.0;
+        let mut players = heroes.each_ref().map(|h| Player::new(h, yaw));
+        for (n, line) in parts.lines().enumerate() {
+            let v: Vec<f32> = line.split(' ').map(|v| v.parse().unwrap()).collect();
+            for _ in 0..if n == 0 { 80 } else { 2 } {
+                let motion = Motion {
+                    velocity,
+                    on_ground: true,
+                    ride: None,
+                };
+                for (p, h) in players.iter_mut().zip(&heroes) {
+                    p.go(h, motion, 1.0 / 60.0);
+                }
+            }
+            let shots: Vec<Shot> = (0..2)
+                .filter(|i| v[i * 5] < 2.2 && v[i * 5 + 1] > -0.4)
+                .map(|i| {
+                    let mut bones = [[[0.0; 4]; 3]; MOST_BONES];
+                    players[i].matrices(&heroes[i], &mut bones);
+                    let (mut stand, turn) = stand(players[i].yaw(), 1.0);
+                    let v = &v[i * 5..];
+                    stand.part = Part {
+                        from: v[0],
+                        to: v[1],
+                        colours: v[2],
+                        light: v[3],
+                        shade: v[4],
+                        ..Part::ALL
+                    };
+                    Shot {
+                        zone,
+                        hero: &heroes[i],
+                        file: &files[i].0,
+                        picture: (&files[i].1, heroes[i].picture_size.map(u32::from)),
+                        bones,
+                        stand,
+                        size: [420, 640],
+                        turn,
+                        levels: &[(-2.55, 255)],
+                        grey,
+                    }
+                })
+                .collect();
+            out.extend(shoot_all(&shots.iter().collect::<Vec<_>>()).unwrap());
+        }
+    }
+    std::fs::write(format!("{dir}/change.rgba"), out.as_flattened()).unwrap();
 }
 
 #[test]

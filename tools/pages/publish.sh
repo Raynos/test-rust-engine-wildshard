@@ -46,7 +46,7 @@ plain() { sed -E 's/<meta name="(build|engine)" content="[^"]*">//' "$1" > "$2";
 plain "$web/index.html" "$work/index-commit" && mv "$work/index-commit" "$web/index.html"
 plain "$work/page/index.html" "$work/index-page"
 wrong=
-for file in "$web"/*.js "$web"/*.css "$web"/*.webp "$web"/*.html "$web"/menu/*.webp; do
+for file in "$web"/*.js "$web"/*.css "$web"/*.webp "$web"/*.txt "$web"/*.html "$web"/menu/*.webp; do
   name=${file#"$web/"} there=$work/page/${file#"$web/"}
   [ "$name" != index.html ] || there=$work/index-page
   cmp -s "$file" "$there" || wrong="$wrong $name"
@@ -94,12 +94,9 @@ fi
 mkdir "$work/in"
 ln -s "$data"/* "$work/in/"
 if [ -e "$work/page/music.js" ]; then
-  music=$(full "${MUSIC:-out/music}") pieces=0
-  for file in "$music"/music-*.m4a; do
-    [ -e "$file" ] || continue
-    ln -sf "$file" "$work/in/" && pieces=$((pieces + 1))
-  done
-  echo "music: $pieces pieces from $music"
+  music=$(full "${MUSIC:-out/music}")
+  node "$work/commit/tools/music/whole.ts" "$music" "$work/page/music.js" || { echo "Not uploaded: $music isn't the music of this page. tools/music/render.ts makes it."; exit 1; }
+  ln -sf "$music"/music-*.m4a "$work/in/"
 fi
 node "$work/commit/tools/pages/prepare.ts" "$work/page" "$work/in" "$world" "$work"
 

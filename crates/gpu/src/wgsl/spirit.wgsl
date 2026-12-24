@@ -53,6 +53,7 @@ struct SpiritDepth { @location(0) none: vec4f, @builtin(sample_mask) mask: u32 }
     o.mask = select(select(select(select(0u, one, some >= 1u), one | 1u, some >= 2u), 15u ^ (10u - one), some >= 3u), 15u, some >= 4u);
     if (o.mask == 0u) { discard; }
   }
+  if (hero_there(v.pos.y) < 1.0) { discard; }
   return o;
 }
 
@@ -133,7 +134,16 @@ fn spirit_shown(c: vec3f) -> vec3f {
 }
 
 @fragment fn fs_spirit(v: Spirit, @builtin(front_facing) front: bool) -> @location(0) vec4f {
+  return spirit_light(v, front, textureSample(hero_picture, hero_smooth, v.uv));
+}
+// Where another body takes its place.
+@fragment fn fs_spirit_edge(v: Spirit, @builtin(front_facing) front: bool) -> @location(0) vec4f {
   let seen = textureSample(hero_picture, hero_smooth, v.uv);
+  let there = hero_there(v.pos.y);
+  if (there <= 0.0 || there >= 1.0) { discard; }
+  return spirit_light(v, front, seen) * (there * select(1.0, seen.a, v.part == SPIRIT_HAIR || v.part > SPIRIT_EYE));
+}
+fn spirit_light(v: Spirit, front: bool, seen: vec4f) -> vec4f {
   let z = ws_zones[hero.place.x];
   let to_eye = -(v.pos + hero.rel.xyz);
   let dist = length(to_eye);
@@ -183,6 +193,8 @@ fn spirit_shown(c: vec3f) -> vec3f {
   // The sun catches the side that is turned to it.
   let sun = z.sun_col.rgb * z.sun_col.w * hero_gets().x;
   c += vec4f(SPIRIT_GOLD * sun * (0.05 * pow(1.0 - nv, 2.4) * smoothstep(-0.1, 0.7, dot(n, z.sun_dir.xyz)) * c.w), 0.0);
+
+  c += vec4f(hero_seam(v.pos.y) * c.w, 0.0);
 
   let head = select(select(v.finish.z, 1.0, v.part > SPIRIT_CLOTH), 0.0, v.part == SPIRIT_CLOTH);
   c = vec4f(min(spirit_shown(c.rgb), vec3f(mix(8.0, SPIRIT_HEAD, head))), c.w);

@@ -253,6 +253,8 @@ export { PLAYER_MOTOR_TUNING } from './src/entities/playerMotorTuning';`,
     const middle = middleOf(straight.shots);
     for (const [name, how] of [['ride left', { bank: -1 }], ['ride right', { bank: 1 }], ['ride fast', { speed: 1 }], ['ride low', { low: 1 }]] as const) add({ name, drive: 'time', seconds: 1, speed: 0, added: true }, beyond([middleOf(flies(how, 64, 0, RIDE).shots)], [middle]));
 
+    holdBack(clips, cloth);
+
     // ---- what is seen of her
     const lined = partLinings(body);
     if (!lined) throw new Error('The courier\'s coat has no lining any more');
@@ -386,6 +388,23 @@ function apart(surface: HeroSurface, rest: readonly HeroBone[]): { surface: Hero
       return { ...s, position, normal };
     },
   };
+}
+
+/** Two clips may hold a bone of the cloth half a turn apart. Whoever goes from one to the other would then flip it over in one
+ *  picture. So none turns further than this from the middle of all it does. */
+const FURTHEST = (35 * Math.PI) / 180;
+function holdBack(clips: readonly HeroClip[], which: (bone: number) => boolean): void {
+  const turns = clips.filter((c) => !c.added).flatMap((c) => c.tracks.flatMap((t) => (t.turn && which(t.bone) ? [{ bone: t.bone, turn: t.turn }] : [])));
+  for (const bone of new Set(turns.map((t) => t.bone))) {
+    const own = turns.filter((t) => t.bone === bone), all = own.flatMap(({ turn }) => Array.from({ length: turn.length / 4 }, (_, i) => ({ move: new Vector3(), turn: new Quaternion().fromArray(turn, i * 4) })));
+    const middle = middleOf(all.map((s) => [s]))[0]!.turn;
+    for (const { turn } of own) for (let i = 0; i < turn.length; i += 4) {
+      const q = new Quaternion().fromArray(turn, i), far = middle.angleTo(q);
+      if (far > FURTHEST) q.copy(middle.clone().slerp(q, FURTHEST / far));
+      if (i && q.dot(new Quaternion().fromArray(turn, i - 4)) < 0) q.set(-q.x, -q.y, -q.z, -q.w);
+      q.toArray(turn, i);
+    }
+  }
 }
 
 /** The pose in the middle of all of them. */

@@ -87,8 +87,8 @@
   let atStart = true;
   /** What was asked for before the world was there: the benchmark or the tour. */
   let later = null;
-  /** For `web/benchmark.js`. */
-  window.menuWorld = { kinds, spots: SPOTS };
+  /** For `web/benchmark.js`, and `place()` for whatever goes with the place where the player is. */
+  window.menuWorld = { kinds, spots: SPOTS, place };
   /** Fingers and no mouse. Then the numbers stay away unless one asks for them. */
   const touch = matchMedia("(hover: none) and (pointer: coarse)").matches;
   /** Whether it was a finger that pressed last: a laptop can have both. */
@@ -476,6 +476,13 @@
     const cell = engine()?.progress?.().cell ?? [0, 0];
     return { cell, kind: kindAt(cell) };
   }
+  /** Where the player is, in metres from the middle of the cell. Null while there is no engine. */
+  function place() {
+    const now = engine()?.progress?.();
+    if (!now?.at) return null;
+    const { cell, at: [x, y, z], heading } = now;
+    return { cell, x, y, z, heading, kind: kindAt(cell), walking: now.way === WALKING };
+  }
 
   function pause() {
     if (mode !== "flying") return;
@@ -695,17 +702,61 @@
       });
       rows.push(make("div", "setting", make("span", "", speed), make("div", "slide", range, now)));
     }
-    if (!engine() || engine().hero) rows.push(...heroRow());
-    return [...rows, ...savedRow()];
+    rows.push(musicRow());
+    if (!engine() || engine().heroes) rows.push(...heroRow());
+    return [...rows, ...savedRow(), creditsRow()];
   }
 
-  /** Whom one walks as: the spirit, or Rook in its place. Both are seen from behind, come after PLAY, and maybe not at all. */
+  /** Whose work is in it, and the licence that has to come along. Not a page of its own: `isolate.js` answers every
+   *  visit with the engine's page. */
+  function creditsRow() {
+    const text = make("pre", "", "…"), row = make("details", "credits", make("summary", "", "Credits"), text);
+    text.tabIndex = 0;
+    let asked = false;
+    row.addEventListener("toggle", () => {
+      if (!row.open || asked) return;
+      asked = true;
+      fetch("./credits.txt").then((r) => (r.ok ? r.text() : Promise.reject(r.status))).then((t) => set(text, t), () => { asked = false; set(text, "It didn't load. Close this and open it again."); });
+    });
+    return row;
+  }
+
+  /** How loud `web/music.js` plays. It comes after PLAY and then reads what is saved here. */
+  function musicRow() {
+    const says = () => (range.value > 0 ? `${Math.round(range.value * 100)}%` : "off"), range = make("input"), now = make("output");
+    Object.assign(range, { type: "range", min: 0, max: 1, step: 0.1, value: saved.music ?? 0.7 });
+    range.setAttribute("aria-label", "Music");
+    set(now, says());
+    range.addEventListener("input", () => {
+      saved.music = Number(range.value);
+      set(now, says());
+      window.music?.volume(saved.music);
+      save();
+    });
+    return make("div", "setting", make("span", "", "Music"), make("div", "slide", range, now));
+  }
+
+  /** Whom one walks as: the spirit on the roads and in each zone its hero, or always the same. All are seen from behind, come after PLAY, and maybe not at all. The engine says who there is, `crates/client/src/who.rs`. */
   function heroRow() {
-    const on = saved.hero ?? new URLSearchParams(location.search).get("hero") === "1", help = make("p", "", "The graphics card or the server doesn't show anybody this time. You see through your own eyes.");
+    // Older pages saved true for Rook and false for the spirit.
+    const named = (who) => ({ true: "rook", false: "spirit", 1: "rook" })[who] ?? who, now = named(saved.hero ?? new URLSearchParams(location.search).get("hero"));
+    const help = make("p", "", "The graphics card or the server doesn't show anybody this time. You see through your own eyes."), homes = make("p"), place = make("div");
     help.hidden = true;
-    const row = choices("Walk as", on, [["Spirit", false], ["Rook", true]], (to) => { saved.hero = to; if (entered) engine()?.hero?.(to); save(); });
-    void (async () => { do help.hidden = engine()?.hero?.() !== "failed", await sleep(1000); while (help.isConnected); })();
-    return [row, help];
+    const fill = () => {
+      const all = engine().heroes.split("\n").map((line) => line.split("\t")), zones = all.filter(([, , zone]) => zone);
+      const on = all.some(([name]) => name === now) ? now : "auto";
+      place.replaceChildren(choices("Walk as", on, [["Automatic", "auto"], ...all.map(([name, text]) => [text, name])], (to) => { saved.hero = to; if (entered) engine()?.hero?.(to); save(); }));
+      homes.textContent = `Automatic: the spirit on the roads, and in a zone its hero: ${zones.map(([, text, zone]) => `${text} in ${zone}`).join(", ")}.`;
+    };
+    if (engine()) fill();
+    void (async () => {
+      do {
+        if (!homes.textContent && engine()) fill();
+        help.hidden = engine()?.hero?.() !== "failed";
+        await sleep(500);
+      } while (help.isConnected);
+    })();
+    return [place, homes, help];
   }
 
   // ---- the saved world -----------------------------------------------------------------------
