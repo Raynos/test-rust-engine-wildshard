@@ -63,6 +63,8 @@ const LAST_GIVE: usize = (FLOOR * PER_HALVING) as usize + 1;
 const EVEN_YIELDS: f32 = 0.4;
 /// Halvings of them to give in one go, at least and at most.
 const EVEN_STEP: [f32; 2] = [0.05, 0.3];
+/// They come back while the pools are less full than this: with the least step there is room for them then.
+const EVEN_BACK: f32 = 0.88;
 /// Seconds in which the graphics card's count is believed, when it is higher and when lower.
 const UP_S: f32 = 0.5;
 const DOWN_S: f32 = 1.5;
@@ -245,6 +247,10 @@ pub(crate) struct Sizes {
     barred: f32,
     /// Where the camera was when it had to go again.
     taken_at: WorldPos,
+    /// When the share that all things give last changed, when it last came back, and how far it may.
+    even_at: f64,
+    even_back_at: f64,
+    even_bar: f32,
 }
 
 /// Turns "needs level x or finer" into "in use at level x".
@@ -318,6 +324,9 @@ impl Sizes {
             raised_by: 0.0,
             barred: 0.0,
             taken_at: WorldPos::default(),
+            even_at: 0.0,
+            even_back_at: f64::MIN,
+            even_bar: 0.0,
         }
     }
     /// After a jump a whole new place can come in at once, before a sweep has seen any of it.
@@ -865,7 +874,7 @@ impl Brain {
     /// Carries the sweep on a little. Ends with the sizes at every quality.
     pub(crate) fn measure(&mut self, most: u32) {
         if self.jump || len(self.cam.rel(&self.sizes.taken_at)) > ELSEWHERE {
-            (self.sizes.patience, self.sizes.raise, self.sizes.barred) = (0.0, RAISE, 0.0);
+            (self.sizes.patience, self.sizes.raise, self.sizes.barred, self.sizes.even_bar) = (0.0, RAISE, 0.0, 0.0);
         }
         if self.jump {
             let now = self.now;
@@ -1143,24 +1152,23 @@ impl Brain {
         if most == 0.0 {
             return new;
         }
-        // The next step waits for a sweep that has seen all of the last one.
-        let ev = |k: &str| std::env::var(k).ok().and_then(|v| v.parse::<f32>().ok()).unwrap_or(0.0);
-        let steady = steady || ev("EV_ANY") > 0.0;
-        let roomy = if ev("EV_BACK") > 0.0 { ev("EV_BACK") } else { ROOMY };
-        let known = steady && now == to && self.sizes.begun >= self.sizes.changed_at;
-        if std::env::var_os("TRACE").is_some() {
-            println!("    E {:.2}: new {new:.3} down {:.3} aims {:.3} even {now:.3} {to:.3} full {full:.3} least {least:.3} due {} steady {steady} begun {:.2} changed {:.2} holds {} brims {:.2} margin {:.2} behind {:.2} settling {}", self.now, self.down, self.aims, self.want_due.len(), self.sizes.begun, self.sizes.changed_at, self.holds(), self.brims(), self.stats.margin, self.winners.behind, self.settling);
-        }
+        // The next step waits for a sweep that has seen all of the last one. Not for `changed_at`: with a full pool
+        // the detail behind the camera may change at every sweep.
+        let known = steady && now == to && self.sizes.begun >= self.sizes.even_at;
         let step = |of: f32| (of.log2().abs() / EVEN_YIELDS).clamp(EVEN_STEP[0], EVEN_STEP[1]);
         if new > FLOOR && to < most {
             if known && !self.holds() {
                 self.even[1] = (to + step(full / RAISE_TO)).min(most);
+                if self.now - self.sizes.even_back_at < TAKEN_BACK {
+                    (self.sizes.even_bar, self.sizes.taken_at) = (self.even[1], self.cam);
+                }
             }
             return FLOOR.max(self.down.min(new));
         }
         if to > 0.0 && new <= self.down {
-            if known && least < roomy {
-                self.even[1] = (to - step(least / RAISE_TO)).max(0.0);
+            let back = (to - step(least / RAISE_TO)).max(self.sizes.even_bar).max(0.0);
+            if known && least < EVEN_BACK && back < to {
+                (self.even[1], self.sizes.even_back_at) = (back, self.now);
             }
             return self.aims.max(new).max(self.down.min(FLOOR));
         }
@@ -1275,6 +1283,9 @@ impl Brain {
         let by = if then < now { self.cfg.finer_per_s } else { self.cfg.coarser_per_s + (HURRIES - self.cfg.coarser_per_s) * self.brims() };
         let step = if self.settling { f32::MAX } else { (1.0 + by).log2() * self.dt };
         self.even[0] = then.clamp(now - step, now + step);
+        if now != then {
+            self.sizes.even_at = self.now;
+        }
         self.stats.even = (-self.even[0]).exp2();
         let all = line * self.stats.even;
         if at == to && self.cfg.rows == to * all {
