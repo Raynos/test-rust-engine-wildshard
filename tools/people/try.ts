@@ -84,7 +84,10 @@ for (const engine of ['chromium', 'webkit', 'firefox'].filter((e) => !only || e 
     from = `192.0.2.${10 + ['chromium', 'webkit', 'firefox'].indexOf(engine)}`;
     const p = await open(hello), [came, l] = await until(p, (l) => l.came > 4);
     say('a page on https hears the server over wss', came && l.isolated && l.kinds.includes(128) && l.kinds.includes(130) && !l.why, l);
-    say('the server counts one person', (await people()) === 1, await people());
+    // It tells its numbers once a second.
+    let count = await people();
+    for (const end = Date.now() + 3000; count !== 1 && Date.now() < end; count = await people()) await sleep(100);
+    say('the server counts one person', count === 1, count);
     const old = await open(other), [refused, m] = await until(old, (l) => l.why === 1);
     say('another release hears why, and that nobody is there', refused && m.nobody === 1, m);
     await old.close();
