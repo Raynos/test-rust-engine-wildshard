@@ -109,6 +109,37 @@ const WORDS: [&str; 10] = [
     "zones",
 ];
 
+/// Pieces of loading that have one name.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Pieces {
+    pub name: &'static str,
+    pub count: u64,
+    /// Milliseconds: of all of them together, and of the longest.
+    pub all: f64,
+    pub worst: f64,
+}
+static PIECES: Mutex<Vec<Pieces>> = Mutex::new(Vec::new());
+pub(crate) fn piece_took(name: &'static str, ms: f64) {
+    let mut all = PIECES.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(p) = all.iter_mut().find(|p| p.name == name) {
+        (p.count, p.all, p.worst) = (p.count + 1, p.all + ms, p.worst.max(ms));
+        return;
+    }
+    let (count, worst) = (1, ms);
+    all.push(Pieces {
+        name,
+        count,
+        all: ms,
+        worst,
+    });
+}
+/// Since this was last asked, the one with the longest piece first.
+pub fn pieces() -> Vec<Pieces> {
+    let mut all = std::mem::take(&mut *PIECES.lock().unwrap_or_else(PoisonError::into_inner));
+    all.sort_by(|a, b| b.worst.total_cmp(&a.worst));
+    all
+}
+
 /// What earlier starts told about the card. Whoever keeps it hands it to the next one: `share`.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Before {

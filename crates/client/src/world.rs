@@ -634,6 +634,7 @@ impl World {
             return;
         };
         let kind = o.kind;
+        let _piece = budget::piece("facts of a zone");
         self.kinds[kind].open(o);
         self.brain.opened(kind as u32);
         self.measure_grades(at.cell);
@@ -1377,6 +1378,7 @@ impl World {
             let says = format!("nothing has loaded for {STUCK} s, and {left} groups are missing");
             r.gpu.errors.borrow_mut().add(says);
         }
+        let copies = budget::piece("copies");
         let began = now_ms();
         self.budget.starts(began);
         // A hair more or less is still the same picture.
@@ -1414,6 +1416,7 @@ impl World {
             }
         }
         let copied = now_ms();
+        drop(copies);
         self.budget.copied(self.brain.copies().len() as u32, copied - began);
         for (slot, byte, words) in self.pushed.due() {
             r.pools.write_in_page(slot, byte, words);
@@ -1594,6 +1597,7 @@ impl World {
 
     /// Takes what has come, as far as there is time in this picture.
     fn take_answers(&mut self) {
+        let _piece = budget::piece("answers");
         let mut done = 0;
         while self.budget.goes_on(done, budget::ANSWERS, now_ms) {
             let Some((ticket, made)) = self.came.next(self.turn) else {
