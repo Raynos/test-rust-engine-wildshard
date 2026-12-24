@@ -5,6 +5,7 @@
 use cook::picture::{Made, channels, pack_all};
 use cook::texture::{Pictures, cooked, sources, textures_of};
 use cook::wspack::Pack;
+use format::coder::{Tables, picture::Opener};
 use rayon::prelude::*;
 
 fn main() {
@@ -25,7 +26,7 @@ fn main() {
                 let shown = tiles[i].used.iter().filter(|u| **u).count() as f64;
                 let a = channels(&old[i], &tiles[i]);
                 let plain = packed(&old[i]);
-                // What the file held before: a tile with loss is the same as then, or the blocks themselves.
+                // Before: a tile with loss counts as the cook's blocks, which it is within 1 dB of.
                 let (b, size) = match &made[i] {
                     Made::Better(b) => {
                         better += 1;
@@ -33,11 +34,15 @@ fn main() {
                     }
                     Made::Small(p) => {
                         small += 1;
-                        (a, [p.len(); 2])
+                        let mut open = vec![];
+                        Opener::ours().open(Tables::ours(), p, &mut open).expect("just packed");
+                        (channels(&open, &tiles[i]), [p.len().min(plain); 2])
                     }
                     Made::Same => (a, [plain; 2]),
                 };
-                worse += (b.iter().sum::<f32>() > a.iter().sum::<f32>()) as u32;
+                if matches!(made[i], Made::Better(_)) {
+                    worse += (0..4).any(|k| b[k] > a[k] + 0.5) as u32;
+                }
                 for k in 0..4 {
                     was[k] += a[k] as f64 * shown;
                     is[k] += b[k] as f64 * shown;
@@ -52,6 +57,6 @@ fn main() {
             );
             (0..2).for_each(|k| all[k] += bytes[k]);
         }
-        println!("   {} -> {} KB, {worse} tiles worse", all[0] / 1000, all[1] / 1000);
+        println!("   {} -> {} KB, {worse} better tiles with a worse channel", all[0] / 1000, all[1] / 1000);
     }
 }

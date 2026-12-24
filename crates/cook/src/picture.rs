@@ -519,7 +519,7 @@ impl Coder<'_> {
 /// Blocks for the tiles that the cook's own are too far off for: under 28 dB. One line through four channels can't hold
 /// what they have nothing to do with each other: the two slopes of a relief, or four noises in one picture. There
 /// each block is written in whichever way is nearest, mostly with a scale of its own for one channel. A tile
-/// changes only if that makes it better by half a dB and no channel worse than its worst one was before.
+/// changes only if that makes it better by half a dB and no channel worse.
 pub struct Careful(format::coder::astc::Careful);
 impl Default for Careful {
     fn default() -> Self {
@@ -532,24 +532,39 @@ impl Careful {
         if Tile::new(source).error(old) <= 65025.0 / 10f32.powf(LEAST / 10.0) {
             return Cow::Borrowed(old);
         }
+        let was = channels(old, source);
+        let mut weigh = [1.0; 4];
+        // What is best for all together may take from one. Then that one counts for more, and all is done again.
+        for _ in 0..8 {
+            let new = self.weighed(old, source, weigh);
+            let is = channels(&new, source);
+            let worse: [bool; 4] = std::array::from_fn(|k| is[k] > was[k] + 0.5);
+            if !worse.contains(&true) {
+                let better = is.iter().sum::<f32>() < was.iter().sum::<f32>() * 0.89;
+                return if better { Cow::Owned(new) } else { Cow::Borrowed(old) };
+            }
+            (0..4).filter(|k| worse[*k]).for_each(|k| weigh[k] *= 2.0);
+        }
+        Cow::Borrowed(old)
+    }
+    fn weighed(&self, old: &[u8], source: &Texels, weigh: [f32; 4]) -> Vec<u8> {
         let mut new = Vec::with_capacity(AREA);
         for (b, was) in old.as_chunks::<16>().0.iter().enumerate() {
             let at = |x: usize, y: usize| (b / 32 * 4 + y) * SIDE + b % 32 * 4 + x;
             let of = |k, x, y| source.source[at(x, y)][k] as f32;
             let texels = std::array::from_fn(|k| std::array::from_fn(|y| std::array::from_fn(|x| of(k, x, y))));
-            let (block, off) = self.0.block(&texels, [1.0; 4]);
-            let (mut before, mut n) = (0.0, 0);
+            let (block, off) = self.0.block(&texels, weigh);
+            let (mut before, mut n) = ([0f32; 4], 0);
             astc_decode::astc_decode_block(was, astc_decode::Footprint::new(4, 4), |x, y, c| {
                 let from = source.source[at(x as usize, y as usize)];
-                before += (0..4).map(|k| (c[k] as f32 - from[k] as f32).powi(2)).sum::<f32>();
+                (0..4).for_each(|k| before[k] += (c[k] as f32 - from[k] as f32).powi(2));
                 n += source.used[at(x as usize, y as usize)] as u32;
             });
             // The old way is one of the new ones, but it looks for its ends a little longer.
-            new.extend_from_slice(if n > 0 && off.iter().sum::<f32>() < before { &block } else { was });
+            let sum = |v: [f32; 4]| (0..4).map(|k| v[k] * weigh[k]).sum::<f32>();
+            new.extend_from_slice(if n > 0 && sum(off) < sum(before) { &block } else { was });
         }
-        let (was, is) = (channels(old, source), channels(&new, source));
-        let worst = |v: [f32; 4]| v.into_iter().fold(0.0, f32::max);
-        if is.iter().sum::<f32>() < was.iter().sum::<f32>() * 0.89 && worst(is) <= worst(was) { Cow::Owned(new) } else { Cow::Borrowed(old) }
+        new
     }
 }
 /// The mean square of what each channel is off by, over the texels that belong to a picture.
