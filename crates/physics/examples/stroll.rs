@@ -260,10 +260,12 @@ fn main() {
             }
         }
     };
-    let mut rng = Rng(5);
+    // Other walks with another SEED.
+    let mut rng = Rng(std::env::var("SEED").map_or(5, |s| s.parse().expect("a number")));
     let (mut walks, mut tries, mut fell, mut sank, mut held, mut waited) = (0, 0, 0, 0, 0, 0);
     let (mut metres, mut spent, mut climbed) = (0.0f64, 0.0f64, 0.0f64);
     let (mut lost, mut freed, mut overlaps, mut deepest) = (0, 0, 0, 0.0f32);
+    let mut through = 0;
     let mut times: Vec<f32> = Vec::new();
     let (top, low) = (solid.pages.iter()).fold((f32::MIN, f32::MAX), |(t, l), p| {
         (t.max(p.max[1]), l.min(p.min[1]))
@@ -328,7 +330,7 @@ fn main() {
                 turn = rng.next() * std::f32::consts::TAU;
                 (run, jump) = (rng.next() < 0.5, jumps && rng.next() < 0.4);
             }
-            let before = w.feet();
+            let (before, counts) = (w.feet(), w.counts);
             let way = Vec3::new(turn.cos(), 0.0, turn.sin());
             let start = std::time::Instant::now();
             w.go(&touch, &near, Wish { way, run, jump, ..Default::default() }, DT);
@@ -336,6 +338,17 @@ fn main() {
             spent += ms;
             times.push(ms as f32);
             jump = false;
+            // With its middle through a surface from the side that stops people.
+            let leg = w.feet() - before;
+            let thin = Body::ball(0.02);
+            if [counts.rescued, counts.freed] == [w.counts.rescued, w.counts.freed]
+                && let Some(h) = touch.sweep(&near, &thin, before + Vec3::Y * 0.9, leg)
+            {
+                through += 1;
+                if through <= 12 {
+                    println!("    through something at {:.2}, facing {:.2}", h.point, h.normal);
+                }
+            }
             let person = Body::capsule(0.3, physics::TALL);
             let out = touch
                 .out_of(&near, &person, w.feet() + Vec3::Y * 0.9)
@@ -439,7 +452,7 @@ fn main() {
         "  {walks} walks of 15 s, {:.1} km, {:.0} m climbed: fell out of the world {fell}, ended \
          inside {sank}, traps {held}, of them for good \
          {lost}, put back out of a hole {freed}, \
-         over 1 cm in something in {overlaps} pictures, {deepest:.3} m at most, waited for ground {waited} steps; ms a picture: \
+         over 1 cm in something in {overlaps} pictures, {deepest:.3} m at most, through something {through} times, waited for ground {waited} steps; ms a picture: \
          mean {:.3}, median {:.3}, 99% {:.3}, 99.9% {:.3}",
         metres / 1000.0,
         climbed,
