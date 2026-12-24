@@ -95,6 +95,7 @@ Who: **zones** (sources and picture blocks), **cook** (cook and file form), **gr
 | 20e | The river's ripples in bends | Brasscap | zones | f74b9fa |
 | 20f | The river's ripples at joints | Pine Hollow | zones | f8f4e4b, 334f1c4 |
 | 20d | The mill wheel doesn't turn | Mossgate | zones | none, stays out |
+| 21 | Border without holes, lighter | Brasscap | zones | 809a796 to f7fd40b |
 
 ## Proof, and what it costs
 
@@ -138,6 +139,7 @@ and not measured.
 | 20e | Same pattern after 1 hour; pair | numbers yes | 0 |
 | 20f | The same; costs less at the pond | numbers yes, pair no | 0 |
 | 20d | Not a fault: it stands in the room too | out | 0 |
+| 21 | Border check; 30 pairs of pictures | **yes** | in the files |
 
 11 blocks everything else: the writer rightly refuses Driftwood's file as it is, and all
 ten zones have to pass that check. 12 is in tonight's files already.
@@ -578,6 +580,40 @@ have the fault: Mossgate, Brasscap and Pine Hollow. The other seven don't.
 **20d, the wheel.** The room's own source calls this wheel static, and its spilling water
 and its solid are made for a wheel that stands. The one that turns is the Sunken Mill's,
 underground. Making this one turn would be something new, for after the recook.
+
+## 21. Brasscap: the border, on main since 23 December
+
+This was missing from the list, though the pack for the recook has always held it. Three
+commits, none of them online yet: 809a7969, 199a15d2 and f7fd40bf.
+
+- **What differs from the file online:** corners share their points, so nearly all shapes
+  are written anew but look the same; the wall at the border has no slits; ten openings
+  under the road, 47 m2 together, are closed by eleven plates; fires and smoke fade by
+  250 m.
+- **Proven on 23 and 24 December** on its own cooked file: no open place under the road
+  from inside, and the border passes its check. 30 pairs of pictures beside the file online;
+  the 10 that differ most were looked at and got a yes.
+
+## The ten packs
+
+Built from main on 24 December, about 10:00, with Chrome's check of the shaders, and held
+against the packs behind the files online, list by list: shapes, places, solids, shaders,
+pictures, movers. Everything that differs:
+
+| Zone | What differs from online | Entry |
+| --- | --- | --- |
+| Village, Driftwood, Glowfen | nothing, byte for byte | |
+| Nalati | the wooden solid faces up | 18b |
+| Cratefall | 81 unused points of the lake are gone | |
+| Signal Dunes | two spaces in one shader | |
+| Sky Reach | the wall round the zone; the ponds' floor holds | 3, 4b |
+| Mossgate | water, noise, 11 shaders that read it | 2, 15d, 20 |
+| Pine Hollow | 3 cliffs, crag, tree, coals, river's shader | 5, 18c, 20f |
+| Brasscap | river, hoist's pier, border | 6, 20e, 21 |
+
+Signal Dunes is held against the pack of its new file. In Cratefall all 3,318 triangles
+of the lake are the same. The lists beside the packs are those online, but for the camera's
+lines in Brasscap's lifts and new names in three of them, which nothing reads.
 
 ## After the recook
 
