@@ -219,8 +219,8 @@ fn main() {
     let says = std::env::var("SAY").is_ok();
     let every = std::env::var("SAY").map_or(1.0, |s| s.parse().unwrap_or(1.0f32));
     println!(
-        "{:26} {:8} {:>5} {:>6} {:>5} {:>6} {:>6} {:>5} {:>7}",
-        "mover", "how", "s", "on %", "went", "slid", "in", "put", "us/step"
+        "{:26} {:8} {:>5} {:>6} {:>5} {:>6} {:>6} {:>6} {:>5} {:>7}",
+        "mover", "how", "s", "on %", "went", "slid", "in", "seen", "put", "us/step"
     );
     for (i, (name, period, ..)) in list.iter().enumerate() {
         if only.as_ref().is_some_and(|o| !name.starts_with(o)) {
@@ -258,8 +258,8 @@ fn main() {
                 Who::Foot(Walker::new(place + Vec3::Y * EYES, Vec3::ZERO))
             };
             let first = local(&world, begin, place);
-            let (mut t, mut on, mut near, mut all, mut slid, mut deep, mut went) =
-                (0.0f64, 0, 0, 0, 0.0f32, 0.0f32, 0.0f32);
+            let (mut t, mut on, mut near, mut all) = (0.0f64, 0, 0, 0);
+            let (mut slid, mut deep, mut seen, mut went) = (0.0f32, 0.0f32, 0.0f32, 0.0f32);
             let mut last = place;
             let mut settled = None;
             let mut off = None;
@@ -312,6 +312,11 @@ fn main() {
                     }
                 };
                 work += clock.elapsed() - began;
+                // Where the body is now. What is seen of it eases up a step a little later, on still ground too.
+                let stood = match &who {
+                    Who::Foot(w) => Some(w.feet()),
+                    Who::Board(_) => None,
+                };
                 went += feet.distance(last);
                 last = feet;
                 all += 1;
@@ -329,7 +334,8 @@ fn main() {
                         slid = slid.max((p - s).with_y(0.0).length());
                     }
                     if rides && how != "board" {
-                        deep = deep.max(world.in_things(feet));
+                        deep = deep.max(world.in_things(stood.unwrap_or(feet)));
+                        seen = seen.max(world.in_things(feet));
                     }
                 }
                 if says && (secs % every) < DT {
@@ -350,7 +356,7 @@ fn main() {
             let fine = near == all && on * 2 > all && put == 0 && slid < 0.05 && deep < 0.05;
             bad += !fine as u32;
             println!(
-                "{name:26} {how:8} {t:5.0} {:6.1} {went:5.0} {slid:6.3} {deep:6.3} {put:5} {:7.1}{}{}",
+                "{name:26} {how:8} {t:5.0} {:6.1} {went:5.0} {slid:6.3} {deep:6.3} {seen:6.3} {put:5} {:7.1}{}{}",
                 on as f32 * 100.0 / all as f32,
                 work.as_micros() as f64 / all as f64 / 2.0,
                 if fine { "" } else { "  <--" },
