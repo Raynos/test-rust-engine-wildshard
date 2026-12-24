@@ -1033,7 +1033,10 @@ impl App {
             &[]
         };
         self.feet.put_ships(others);
-        self.shared.put(Now::Others, others.len() as f64);
+        // Only people: nobody who is played by the computer is told of as one.
+        let is_person = |o: &&Other| !o.empty && o.name.is_none_or(|n| !n.is_a_bots());
+        let people = others.iter().filter(is_person).count();
+        self.shared.put(Now::Others, people as f64);
         // Behind the hero, if there is one on foot.
         let (mut here, mut fov_y) = (self.camera.at, FOV_Y);
         let mut turn = self.camera.rotation();
