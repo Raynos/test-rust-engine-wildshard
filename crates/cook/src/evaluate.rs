@@ -4,10 +4,11 @@
 
 use crate::look::{Look, Spot, split_glow};
 use crate::texture::Pictures;
-use crate::wspack::{Pack, Result, Screen};
+use crate::wspack::{Pack, Result, Screen, ShaderModule};
 use bytemuck::{Pod, Zeroable};
 use format::NONE;
 use glam::Vec3;
+use std::collections::BTreeMap;
 use wgpu::util::DeviceExt as _;
 
 const HELPERS: &str = include_str!("../../../packages/shader/prelude/helpers.wgsl");
@@ -131,6 +132,32 @@ fn entry(name: &str, mirror: bool) -> String {
     )
 }
 
+/// The largest move of a corner: over 24 moments of three minutes, for four seeds, seen from
+/// near and far on every side. What stays as it is: the zone's light and its live values as the
+/// author set them, and one corner at a time. A move that isn't a number counts as a large one.
+fn moves_entry(name: &str) -> String {
+    format!(
+        "
+@compute @workgroup_size(64) fn ws_moves(@builtin(global_invocation_id) id: vec3u) {{
+  let index = id.x;
+  if (index >= arrayLength(&ws_spots)) {{ return; }}
+  let s = ws_spots[index];
+  ws_zone = ws_zones[s.space];
+  var away = array<f32, 5>(1.0, 3.0, 12.0, 60.0, 300.0);
+  var most = 0.0;
+  for (var k = 0u; k < 24u; k++) {{
+    let turn = f32(k) * 2.4;
+    let eye = s.pos + vec3f(cos(turn), 0.4, sin(turn)) * away[k % 5u];
+    let v = VertexIn(s.pos, s.nrm, s.uv, s.col, s.extra, s.origin, f32(k % 4u) * 0.31, f32(k) * 7.31, eye);
+    let move_by = length(move_{name}(v, ws_rows[s.material], ws_zone));
+    if (move_by < 1000.0) {{ most = max(most, move_by); }} else {{ most = 1000.0; }}
+  }}
+  ws_out[index] = SpotOut(vec3f(0.0), most, vec3f(0.0), 0.0);
+}}
+"
+    )
+}
+
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
 struct SpotIn {
@@ -215,24 +242,7 @@ impl Evaluator {
                 if !wanted[mirror as usize] {
                     continue;
                 }
-                let text = [HELPERS, FRAME, &s.wgsl, &entry(&s.name, mirror)].join("\n");
-                let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
-                let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-                    label: Some(&s.name),
-                    source: wgpu::ShaderSource::Wgsl(text.into()),
-                });
-                let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-                    label: Some(&s.name),
-                    layout: Some(&layout(&device)),
-                    module: &module,
-                    entry_point: Some("ws_main"),
-                    compilation_options: Default::default(),
-                    cache: None,
-                });
-                if let Some(e) = pollster::block_on(scope.pop()) {
-                    return Err(format!("shader {}: {e}", s.name));
-                }
-                pair[mirror as usize] = Some(pipeline);
+                pair[mirror as usize] = Some(build(&device, s, &entry(&s.name, mirror), "ws_main")?);
             }
             pipelines.push(pair);
         }
@@ -292,6 +302,31 @@ impl Evaluator {
         }))
     }
 
+    /// The farthest that its material's shader moves each corner, in metres.
+    pub fn moves(&self, pack: &Pack, corners: &[(u32, Spot)]) -> Result<Vec<f32>> {
+        let mut out = vec![0.0; corners.len()];
+        let mut by_shader: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
+        for (i, (m, _)) in corners.iter().enumerate() {
+            if let Some(s) = &pack.json.materials[*m as usize].surface {
+                by_shader.entry(s.shader).or_default().push(i);
+            }
+        }
+        for (s, all) in by_shader {
+            let s = &pack.json.shaders[s];
+            if !s.wgsl.contains(&format!("fn move_{}(", s.name)) {
+                continue;
+            }
+            let pipeline = build(&self.device, s, &moves_entry(&s.name), "ws_moves")?;
+            for ids in all.chunks(BATCH) {
+                let input: Vec<SpotIn> = ids.iter().map(|&i| spot_in(&corners[i])).collect();
+                for (&i, r) in ids.iter().zip(self.job(&pipeline, &input)?) {
+                    out[i] = r.lit;
+                }
+            }
+        }
+        Ok(out)
+    }
+
     /// Looks of many spots, all of materials that have shaders.
     pub fn run(&self, pack: &Pack, spots: &[(u32, Spot)]) -> Result<Vec<SpotOut>> {
         let shader = |m: u32| {
@@ -306,27 +341,7 @@ impl Evaluator {
             let (s, mirror) = shader(spots[same[0] as usize].0);
             let pipeline = self.pipelines[s][mirror].as_ref().ok_or("shader wasn't built")?;
             for ids in same.chunks(BATCH) {
-                let input: Vec<SpotIn> = ids
-                    .iter()
-                    .map(|&i| {
-                        let (material, s) = &spots[i as usize];
-                        SpotIn {
-                            pos: s.pos.to_array(),
-                            material: *material,
-                            nrm: s.normal.normalize_or(Vec3::Y).to_array(),
-                            space: s.space as u32,
-                            col: s.color.to_array(),
-                            extra: s.extra.to_array(),
-                            uv: s.uv.to_array(),
-                            uv_size: s.uv_size,
-                            size: s.size.clamp(0.25, 4.0),
-                            origin: s.origin.to_array(),
-                            sun: s.light[0],
-                            sky: s.light[1],
-                            unused: [0.0; 3],
-                        }
-                    })
-                    .collect();
+                let input: Vec<SpotIn> = ids.iter().map(|&i| spot_in(&spots[i as usize])).collect();
                 for (&i, r) in ids.iter().zip(self.job(pipeline, &input)?) {
                     let bad = r.color.iter().chain(&r.glow).any(|v| !v.is_finite());
                     out[i as usize] = if bad { SpotOut::default() } else { r };
@@ -378,6 +393,46 @@ impl Evaluator {
         d.poll(wgpu::PollType::wait_indefinitely()).map_err(|e| format!("shader bake: {e}"))?;
         let view = back.slice(..).get_mapped_range().map_err(|e| format!("shader bake: {e}"))?;
         Ok(bytemuck::pod_collect_to_vec(&view))
+    }
+}
+
+fn spot_in((material, s): &(u32, Spot)) -> SpotIn {
+    SpotIn {
+        pos: s.pos.to_array(),
+        material: *material,
+        nrm: s.normal.normalize_or(Vec3::Y).to_array(),
+        space: s.space as u32,
+        col: s.color.to_array(),
+        extra: s.extra.to_array(),
+        uv: s.uv.to_array(),
+        uv_size: s.uv_size,
+        size: s.size.clamp(0.25, 4.0),
+        origin: s.origin.to_array(),
+        sun: s.light[0],
+        sky: s.light[1],
+        unused: [0.0; 3],
+    }
+}
+
+/// One of the zone's shaders with a job that calls it.
+fn build(device: &wgpu::Device, s: &ShaderModule, entry: &str, name: &str) -> Result<wgpu::ComputePipeline> {
+    let text = [HELPERS, FRAME, &s.wgsl, entry].join("\n");
+    let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
+    let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some(&s.name),
+        source: wgpu::ShaderSource::Wgsl(text.into()),
+    });
+    let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+        label: Some(&s.name),
+        layout: Some(&layout(device)),
+        module: &module,
+        entry_point: Some(name),
+        compilation_options: Default::default(),
+        cache: None,
+    });
+    match pollster::block_on(scope.pop()) {
+        Some(e) => Err(format!("shader {}: {e}", s.name)),
+        None => Ok(pipeline),
     }
 }
 

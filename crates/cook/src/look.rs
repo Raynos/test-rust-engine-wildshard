@@ -79,6 +79,10 @@ impl<'a> Looks<'a> {
         }
         Ok(Self { pack, pictures, shaders, unlit, finished })
     }
+    /// What runs the zone's shaders, if it has any.
+    pub fn shaders(&self) -> Option<&Evaluator> {
+        self.shaders.as_ref()
+    }
     pub fn is_unlit(&self, material: usize) -> bool {
         self.unlit[material]
     }

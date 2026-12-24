@@ -263,6 +263,9 @@ json! {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         mover: Option<usize>,
         surface: String,
+        /// It holds people as it is, whatever is drawn there.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        always: bool,
     }
     Spawn { pos: V3, facing: f32, }
     Ride {
