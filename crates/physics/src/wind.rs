@@ -56,6 +56,9 @@ const HANGS: f32 = 1.0;
 const BLAST: [f32; 2] = [1.5, 2.2];
 /// Seconds on ground that nobody gets away from, after which a fall there is taken back.
 const ASTRAY: f32 = 4.0;
+/// Metres a second at which somebody comes down after a fall of 20 m. The best jump to lower ground stays under that,
+/// and so does whoever glides or is put down by the wind.
+const FALLS: f32 = 30.0;
 
 #[derive(Clone, Debug, PartialEq)]
 struct Stream {
@@ -103,6 +106,8 @@ pub struct Winds {
     blasts: Vec<Blast>,
     /// A place and how far round it.
     lost: Vec<(Vec3, f32, f32)>,
+    /// The same for ground that only hard jumps lead away from.
+    hard: Vec<(Vec3, f32, f32)>,
     /// A fall ends at this height.
     deep: Option<f32>,
     /// The bottom of a shaft through rock, its top and how wide it is.
@@ -117,6 +122,8 @@ impl Winds {
     /// - `lift name x y z top radius speed [x y z]`, the last three where it puts somebody down
     /// - `blast name x y z x y z high seconds [x y z]`, from, to, and what it goes round
     /// - `lost name x y z radius high`: ground without a way on
+    /// - `hard name x y z radius high`: ground that is hard to get away from. Whoever falls there is put back, and
+    ///   whoever gets there by a jump, by gliding or with the wind is not
     /// - `deep name y`: a fall ends here
     /// - `dark name x y z top radius`: rock that a wind carries people through. The picture goes dark there
     pub fn read(text: &str) -> Result<Winds, String> {
@@ -155,9 +162,12 @@ impl Winds {
                     round: (n.len() == 11).then(|| at(8)),
                 }),
                 ("lost", 5) => all.lost.push((at(0), n[3], n[4])),
+                ("hard", 5) => all.hard.push((at(0), n[3], n[4])),
                 ("deep", 1) => all.deep = Some(n[0]),
                 ("dark", 5) => all.dark.push((at(0), n[3], n[4])),
-                ("stream" | "lift" | "blast" | "lost" | "deep" | "dark", _) => return Err(odd()),
+                ("stream" | "lift" | "blast" | "lost" | "hard" | "deep" | "dark", _) => {
+                    return Err(odd());
+                }
                 _ => {}
             }
         }
@@ -319,12 +329,12 @@ impl Air {
     }
     /// Whether nobody gets away from the ground there.
     pub fn is_lost(&self, near: &[Near], at: Vec3) -> bool {
-        self.under(near, at).is_some_and(|(w, p)| {
-            w.lost.iter().any(|(q, wide, high)| {
-                let by = p - *q;
-                by.with_y(0.0).length() < *wide && by.y.abs() < *high
-            })
-        })
+        self.under(near, at).is_some_and(|(w, p)| w.lost.iter().any(|l| is_on(l, p)))
+    }
+    /// Which ground that is hard to get away from lies there, by the zone's kind and its number.
+    fn hard_at(&self, near: &[Near], at: Vec3) -> Option<(*const Winds, usize)> {
+        let (w, p) = self.under(near, at)?;
+        Some((std::ptr::from_ref(w), w.hard.iter().position(|l| is_on(l, p))?))
     }
     /// Whether it lies in rock that a wind goes through.
     pub fn is_dark(&self, near: &[Near], at: Vec3) -> bool {
@@ -338,6 +348,12 @@ impl Air {
     pub fn is_deep(&self, near: &[Near], at: Vec3) -> bool {
         self.under(near, at).is_some_and(|(w, p)| w.deep.is_some_and(|d| p.y < d))
     }
+}
+
+/// Whether `at` is no further from the middle of some ground than its radius, and than its height up or down.
+fn is_on((middle, wide, high): &(Vec3, f32, f32), at: Vec3) -> bool {
+    let by = at - *middle;
+    by.with_y(0.0).length() < *wide && by.y.abs() < *high
 }
 
 /// On its way through the air in an arc that began at `from`.
@@ -424,6 +440,10 @@ pub(crate) struct Blown {
     /// Seconds on ground that nobody gets away from, and since the air let go.
     astray: f32,
     since: f32,
+    /// Metres a second downwards when it was last in the air, until it has stood, and whether it came to ground that is
+    /// hard to get away from by a fall.
+    falls: f32,
+    fell: bool,
     /// And whether nobody has touched the keys on the ground since then.
     put_down: bool,
 }
@@ -445,6 +465,8 @@ impl Default for Blown {
             passes: None,
             astray: 0.0,
             since: LANDS,
+            falls: 0.0,
+            fell: false,
             put_down: false,
         }
     }
@@ -471,10 +493,29 @@ impl Blown {
         }
     }
 
-    /// Whether it has stood long enough on ground that nobody gets away from. Ask in each step with ground.
-    pub fn is_astray(&mut self, air: &Air, near: &[Near], feet: Vec3) -> bool {
-        self.astray = if air.is_lost(near, feet) { self.astray + STEP } else { 0.0 };
+    /// Whether it has stood long enough on ground that nobody gets away from, or that it fell to and that is hard to get
+    /// away from. Ask in each step with ground. `home` is where it would be put back to.
+    pub fn is_astray(
+        &mut self,
+        air: &Air,
+        near: &[Near],
+        feet: Vec3,
+        home: Option<Vec3>,
+    ) -> bool {
+        let falls = std::mem::take(&mut self.falls);
+        if self.fell || falls > FALLS {
+            let hard = air.hard_at(near, feet);
+            // Down from a rock of the same ground is no fall to it.
+            let from = home.and_then(|h| air.hard_at(near, h));
+            self.fell = hard.is_some() && home.is_some() && from != hard;
+        }
+        let astray = self.fell || air.is_lost(near, feet);
+        self.astray = if astray { self.astray + STEP } else { 0.0 };
         self.astray > ASTRAY
+    }
+    /// Where it stands is no place to be put back to later.
+    pub fn is_no_home(&self, air: &Air, near: &[Near], feet: Vec3) -> bool {
+        self.fell || air.is_lost(near, feet)
     }
 
     /// Whether this step goes through whatever is solid. Ask while it is carried.
@@ -510,6 +551,9 @@ impl Blown {
         goes: Goes,
     ) -> bool {
         self.air = if goes.has_ground() { 0.0 } else { self.air + STEP };
+        if !goes.has_ground() {
+            self.falls = -velocity.y;
+        }
         self.free = (self.free - STEP).max(0.0);
         self.since = (self.since + STEP).min(LANDS);
         self.put_down &= !(goes.has_ground() && wish.length() > 0.25);

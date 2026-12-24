@@ -517,11 +517,11 @@ impl Walker {
         if self.ground.is_some() {
             self.jumps = 0;
             self.wedged = 0.0;
-            if self.blown.is_astray(&touch.air, near, self.feet) && self.firm.is_some() {
+            if self.blown.is_astray(&touch.air, near, self.feet, self.firm) && self.firm.is_some() {
                 self.rescue(touch, near);
                 return;
             }
-            if self.settled && !touch.air.is_lost(near, self.feet) {
+            if self.settled && !self.blown.is_no_home(&touch.air, near, self.feet) {
                 self.firm = Some(self.feet);
                 // Away from there, it is no longer the same fall.
                 self.back = self.back.filter(|b| b.0.distance(self.feet) < AGAIN);
