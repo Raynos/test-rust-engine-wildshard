@@ -60,7 +60,7 @@ Who: **zones** (sources and picture blocks), **cook** (cook and file form), **gr
 | 4a | Ragged foot of the wall | Sky Reach | zones | d4bc8228 |
 | 4b | The wall under all four gates | Sky Reach | zones | 66242b7, 25f3fd1 |
 | 5a | Closed cliffs | Pine Hollow | zones | branch 569af80 |
-| 5b | The hole in the gate's crag | Pine Hollow | zones | branch c2ad3fb |
+| 5b | The hole in the gate's crag | Pine Hollow | zones | c2ad3fb, 0f6d779 |
 | 6 | A strut of the Powder Hoist | Brasscap | zones | none |
 | 7 | Leaves from behind keep the sun | six zones | graphics | none |
 | 8 | Ridge of the long dark roof | Cratefall | cook | none |
@@ -257,6 +257,10 @@ get in behind: test walkers behind 157 of them. All come from three scans in `co
   sides of the cut that lie in the rock are walls now, 156 triangles, 196 m2. By rays on
   the shape alone, 4,099 from outside and 2,393 from the passage: 648 saw the inside
   before, 0 now. One crag in one zone. It is walked on the finished file.
+- **The giant tree beside that stair has the same fault** and wasn't on this list: the stair
+  cuts its roots too, and they are open there. 2,147 of 3,569 lines from the passage that end
+  on this wood see its back. The same cure closes it. Written on branch `next` (0f6d779), its
+  pack isn't built yet: goes with 5b or stays out.
 - **Proof:** the same walkers, and the rides of boar, elk and horse, on the new file: no
   trap, and nobody behind a cliff's face. Pictures of the cliffs from the front stay as
   they are; from the side and from behind they show rock where one saw through it.
