@@ -146,7 +146,7 @@
   button("NOCLIP", "Fly through things, or not", { right: 14, bottom: 18 }, () => tap("KeyN"));
   button("WALK", "Walk or fly", { right: 92, bottom: 18 }, () => tap("KeyF"));
   button("BOARD", "Onto the hoverboard, or off it", { right: 14, bottom: 198 }, () => tap("KeyB"));
-  button("RIDE", "Onto a horse or a camel, or off it", { right: 92, bottom: 198 }, () => tap("KeyH"));
+  button("RIDE", "Onto a horse, a camel or a boar, or off it", { right: 92, bottom: 198 }, () => tap("KeyH"));
   button("MENU", "Menu", { left: 14, top: 14 }, () => {}, () => tap("Escape"));
   button("MAP", "Open the map", { left: 14, top: 74 }, () => {}, () => tap("KeyM")).className = "map";
 

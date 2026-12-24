@@ -1,7 +1,7 @@
 //! What H calls: each zone's own mount, and the horse where a zone has none. A new one is one line in `STEEDS`, its
 //! numbers in `crates/physics/src/horse.rs`, and its file in the data folder.
 
-use touch::{CAMEL, HORSE, Mount};
+use touch::{BOAR, CAMEL, HORSE, Mount};
 
 use crate::who::Who;
 
@@ -18,7 +18,7 @@ pub struct Steed {
     pub higher: f32,
 }
 
-static STEEDS: [Steed; 2] = [
+static STEEDS: [Steed; 3] = [
     Steed {
         zone: "nalati",
         mount: &HORSE,
@@ -32,6 +32,13 @@ static STEEDS: [Steed; 2] = [
         told: 3,
         url: "./data/camel.wshero",
         higher: 1.25,
+    },
+    Steed {
+        zone: "mossgate",
+        mount: &BOAR,
+        told: 4,
+        url: "./data/boar.wshero",
+        higher: 0.65,
     },
 ];
 
@@ -66,8 +73,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_desert_has_a_camel_and_who_has_nothing_gets_the_horse() {
+    fn some_zones_have_their_own_and_who_has_nothing_gets_the_horse() {
         assert_eq!(*Steed::of(Who::of_zone("signal-dunes.travel")).mount, CAMEL);
+        assert_eq!(*Steed::of(Who::of_zone("mossgate")).mount, BOAR);
         assert_eq!(*Steed::of(Who::of_zone("nalati")).mount, HORSE);
         assert_eq!(*Steed::of(Who::of_zone("brasscap")).mount, HORSE);
         assert_eq!(*Steed::of(None).mount, HORSE);
