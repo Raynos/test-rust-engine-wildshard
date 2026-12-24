@@ -444,9 +444,11 @@ mod tests {
                 all.list.iter().filter(|p| p.error == 0.0).count(),
             );
             assert!(end(all.list.last().unwrap()) <= file.len() as u64);
-            // A zone file has the packs of its first look in its front.
-            let begins = |p: &Piece| p.at >= front || today.is_some() && p.first && end(p) <= front;
-            assert!(all.list.iter().all(begins));
+            // A zone file has its first look in its front, and some packs that are a little finer.
+            let apart = |p: &Piece| p.at >= front || today.is_some() && end(p) <= front;
+            assert!(all.list.iter().all(apart));
+            let begins = |p: &Piece| !p.first || end(p) <= front;
+            assert!(today.is_none() || all.list.iter().all(begins));
             for (i, p) in all.list.iter().enumerate() {
                 assert_eq!(all.at(p.at, p.len as usize), Some((i, 0)));
                 assert_eq!(all.at(p.at + 1, p.len as usize), None);
