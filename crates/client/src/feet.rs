@@ -7,7 +7,7 @@ use glam::{Quat, Vec3};
 use touch::mover::Pose;
 use touch::{
     ADRIFT, Ask, Body, Carries, Climbing, EYES, Hit, Loose, Mount, Near, On, OnWater, Pusher,
-    Rider, Riding, Stats, TALL, Touch, Tumble, Walker, Water, Winds, Wish,
+    Rider, Riding, Stats, TALL, Told, Touch, Tumble, Walker, Water, Winds, Wish,
 };
 
 use crate::camera::WorldPos;
@@ -144,6 +144,8 @@ pub struct Feet {
     touch: Option<Box<Touch>>,
     /// The things that somebody pushes, once there are any.
     tumble: Option<Box<Tumble>>,
+    /// Metres a second along x and z that somebody means to go who has such a thing beside them.
+    pushes: Option<[f32; 2]>,
     /// The way that somebody on foot means to go, and the height of the water they are in or over.
     goes: Vec3,
     water: Option<f32>,
@@ -335,6 +337,52 @@ impl Feet {
             self.tumble.get_or_insert_default();
         }
     }
+    /// Metres that crates and barrels are from home, all together.
+    pub fn pushed(&self) -> f32 {
+        self.touch.as_ref().map_or(0.0, |t| t.pushed())
+    }
+    pub fn pushes(&self) -> Option<[f32; 2]> {
+        self.pushes
+    }
+    /// Puts all things where the server has them, but for what oneself pushes, and compares that. Call it before
+    /// `tumble`; `time` is the server's clock, `now` one's own, both in milliseconds. `None`: there is no server.
+    pub fn follow(
+        &mut self,
+        told: Option<(f64, &[net::Yard])>,
+        kind_at: &dyn Fn([i32; 2]) -> Option<u32>,
+        eyes: WorldPos,
+        now: f64,
+        dt: f32,
+    ) {
+        let (Some(tumble), Some(touch)) = (&mut self.tumble, &mut self.touch) else {
+            return;
+        };
+        let Some((time, yards)) = told else {
+            return tumble.alone();
+        };
+        for (i, yard) in yards.iter().enumerate() {
+            let Some(cell) = yard.cell() else { continue };
+            let Some(zone) = kind_at(cell).filter(|z| touch.loose(*z).is_some()) else {
+                continue;
+            };
+            // All cells of a kind show the same, so the nearest counts, as at the server.
+            let far = |c| WorldPos::new(c, Vec3::ZERO).from(eyes).with_y(0.0).length();
+            let others = yards.iter().enumerate().filter(|o| o.0 != i);
+            let mut others = others.filter_map(|o| o.1.cell()).filter(|c| kind_at(*c) == Some(zone));
+            if others.any(|c| far(c) < far(cell)) {
+                continue;
+            }
+            let lies = |l: net::Lies| (Vec3::from(l.at), Quat::from_array(l.turn));
+            let told = yard.seen(time).map(|s| Told {
+                thing: s.number,
+                late: Some(lies(s.late)),
+                last: Some(lies(s.last)),
+                moves: s.moves,
+            });
+            tumble.follow(touch, zone, told, yard.yours(), now, dt);
+        }
+    }
+
     /// Lets things tumble on for `dt` seconds, after everybody has moved. `eyes` is where the camera is. `show` gets
     /// each one that has moved: its kind of zone, its copies in that file, its place and its turn.
     pub fn tumble(&mut self, eyes: WorldPos, dt: f32, show: &mut Show) {
@@ -342,12 +390,16 @@ impl Feet {
             return;
         };
         let cell = self.cell.unwrap_or(eyes.cell);
+        self.pushes = None;
         let who = match (&self.rider, &self.walker) {
             (Some(r), _) => Pusher::of(r.feet(), r.velocity(), true),
             (None, Some(w)) => Pusher::of(w.feet(), self.goes * WALKS, false),
             _ => Pusher::looks_on(eyes.from(WorldPos::new(cell, Vec3::ZERO))),
         };
-        tumble.step(touch, &self.near[..self.count], Some(who), self.water, dt);
+        tumble.step(touch, &self.near[..self.count], &[who], self.water, dt);
+        if who.force > 0.0 && tumble.counts()[0] > 0 {
+            self.pushes = Some([who.going.x, who.going.z]);
+        }
         for s in tumble.shown() {
             if let Some(l) = touch.loose(s.zone) {
                 show(s.zone, l.drawn(s.thing), s.at, s.turn);

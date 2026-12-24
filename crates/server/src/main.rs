@@ -114,9 +114,9 @@ fn main() {
     // The data folder may appear later, so it isn't resolved here.
     let site = Arc::new(Site {
         dir,
+        live: (!o.alone).then(|| Live::open(o.data.clone())),
         data: o.data,
         throttle,
-        live: (!o.alone).then(Live::open),
     });
     for stream in listener.incoming().flatten() {
         let site = site.clone();

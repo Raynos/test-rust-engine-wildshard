@@ -1,4 +1,4 @@
-//! The six messages. All numbers are little-endian, and all times are milliseconds on the teller's own clock.
+//! The messages about people and time; [`crate::things`] has the one about crates. All numbers are little-endian, and all times are milliseconds on the teller's own clock.
 //! Whoever gets a message that they can't read gets `None`, whatever is in it.
 
 use crate::state::{Id, Packed, State};
@@ -111,10 +111,15 @@ pub struct Mine {
     pub heard: u16,
     pub time: u32,
     pub state: State,
+    /// Metres a second along x and z that they mean to go, as long as there is something near that they may push. Who
+    /// pushes is slower than that.
+    pub goes: Option<[f32; 2]>,
 }
 impl Mine {
     const HEAD: usize = 12;
-    pub const MOST_BYTES: usize = Mine::HEAD + Packed::MOST;
+    pub const MOST_BYTES: usize = Mine::HEAD + Packed::MOST + 2;
+    /// `goes` in steps of so many metres a second: up to 16.
+    const PACE: f32 = 1.0 / 8.0;
     /// Into the front of `b`, and gives how many bytes it is.
     pub fn write(&self, b: &mut [u8; Mine::MOST_BYTES]) -> usize {
         let s = self.state.settled();
@@ -128,7 +133,10 @@ impl Mine {
         b[8..10].copy_from_slice(&(s.cell[0] as i16).to_le_bytes());
         b[10..12].copy_from_slice(&(s.cell[1] as i16).to_le_bytes());
         b[Mine::HEAD..len].copy_from_slice(packed.bytes());
-        len
+        let Some(goes) = self.goes else { return len };
+        let fine = goes.map(|v| (v / Mine::PACE).round().clamp(-127.0, 127.0) as i8 as u8);
+        b[len..len + 2].copy_from_slice(&fine);
+        len + 2
     }
     pub fn read(b: &[u8]) -> Option<Mine> {
         if !matches!(b.first()?, &(WALKS | WATCHES)) {
@@ -137,11 +145,17 @@ impl Mine {
         let cell = [u16_at(b, 8)?, u16_at(b, 10)?].map(|c| i32::from(c as i16));
         let (heard, time) = (u16_at(b, 2)?, u32_at(b, 4)?);
         let (packed, rest) = Packed::first(b.get(Mine::HEAD..)?)?;
-        rest.is_empty().then(|| Mine {
+        let goes = match *rest {
+            [] => None,
+            [x, z] => Some([x, z].map(|v| f32::from(v as i8) * Mine::PACE)),
+            _ => return None,
+        };
+        Some(Mine {
             watches: b[0] == WATCHES,
             heard,
             time,
             state: State::unpack(&packed, cell).2,
+            goes,
         })
     }
 }
@@ -251,6 +265,7 @@ mod tests {
             heard: 65_000,
             time: 4_000_000_000,
             state,
+            goes: Some([-3.25, 15.0]),
         };
         let mut b = [0; Mine::MOST_BYTES];
         assert_eq!(mine.write(&mut b), Mine::MOST_BYTES);
@@ -259,6 +274,7 @@ mod tests {
             (back.heard, back.time, back.watches, back.state.cell),
             (65_000, 4_000_000_000, false, [-40, 39])
         );
+        assert_eq!(back.goes, mine.goes);
         assert!(back.state.from(&state).iter().all(|d| d.abs() < 0.01));
 
         let mut to = [0; News::MOST_BYTES];
@@ -312,6 +328,7 @@ mod tests {
             heard: 0,
             time: 0,
             state: State::default(),
+            goes: None,
         };
         let mut b = [0; Mine::MOST_BYTES];
         let mine_len = mine.write(&mut b);

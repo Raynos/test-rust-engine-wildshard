@@ -334,6 +334,8 @@ pub enum Now {
     Clock,
     /// Others in sight, who have the page open too.
     Others,
+    /// Metres that crates and barrels are from home, all together.
+    Pushed,
     Count,
 }
 

@@ -29,6 +29,25 @@ of them lately.
   never faster than 20 m/s on top of how they move.
 - Only more than 20 m at once is another place. There they fade out and in, as when they come and go.
 
+## Crates and barrels
+
+Loose things are the same for everybody. The server moves them by the page's own code
+(`crates/physics/src/tumble.rs`, with Rapier) on the solid shapes of the same zone files, in each cell alone:
+`crates/server/src/yards.rs`.
+
+- Only what somebody is within 2.5 m of, or what still moves, is worked on and told of, in 15 bytes. What lies
+  still costs nothing.
+- Who pushes moves the thing on their own page at once, and says which way they mean to go. The server's answer says
+  which of their words it counts, so the page compares the server's place with its own at that same moment and
+  goes over at 2.5 m/s at most. All others see it 150 to 400 ms late.
+- Who comes later hears first of everything in the cell that isn't at home. Something goes home when it fell off
+  the world, or when nobody was within 120 m for 5 minutes.
+- Of each kind of zone the nearest cell counts, among the nine round a page.
+- Nobody pushes while they stand on a lift or a ship.
+
+Without a server, or after 5 s without a word from it, each page has its own crates again. If the server can't
+read the zone files it says so once, and goes on without shared crates.
+
 ## What the server believes
 
 It checks how far somebody can have come since their last word: 42 m/s level, 17 up, 62 down, with
