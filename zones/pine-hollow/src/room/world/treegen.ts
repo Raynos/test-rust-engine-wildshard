@@ -207,7 +207,7 @@ export function buildSpruce(seed: number, lod: number): TreeModel {
       P(u0, org); P(u1, q1); tan.copy(q1).sub(org); const len = tan.length(); tan.multiplyScalar(1 / len);
       down.set(tang.x * (rnd() - 0.5) * 0.5, -1, tang.z * (rnd() - 0.5) * 0.5).normalize();
       nrm.copy(radial).multiplyScalar(0.55).addScaledVector(UP, 0.45).addScaledVector(tang, (k + h) % 2 ? 0.5 : -0.5).normalize();
-      drape(leaf, org, tan, down, { cell: (k + h) % 2 ? CELL.drapeA : CELL.drapeB, len, drop: L * lerp(0.3, 0.2, u0) + 0.2, bend: 0, segs: lod === 0 ? 2 : 1, nrm, tint: tn, ao0: shade * lerp(0.22, 0.4, u0), ao1: shade * lerp(0.4, 0.62, u1), wind0: u0 * 0.8, wind: u1 });
+      drape(leaf, org, tan, down, { cell: (k + h) % 2 ? CELL.drapeA : CELL.drapeB, len, drop: L * lerp(0.3, 0.2, u0) + 0.2, bend: 0, segs: 2, nrm, tint: tn, ao0: shade * lerp(0.22, 0.4, u0), ao1: shade * lerp(0.4, 0.62, u1), wind0: u0 * 0.8, wind: u1 });
     }
     // the limb itself
     if (lod === 0 && L > 1.5) {

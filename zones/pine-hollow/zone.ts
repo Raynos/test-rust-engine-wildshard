@@ -33,10 +33,9 @@ export default defineZone({ slug: 'pine-hollow', name: 'Pine Hollow', seed: 2026
   zone.ambient(light(0.57, 0.66, 0.72), light(0.24, 0.2, 0.1), 1.6);
   zone.ambient(light(0.62, 0.7, 0.84), light(0, 0, 0), 0.85);
   zone.sky({ zenith: light(0.3, 0.5, 1.0), horizon: light(0.72, 0.8, 0.8), ground: light(...HAZE), shader: surface(sky) });
-  // The room's haze thins with height by e every 50 m and never quite ends; this is its density split the same way.
-  // To cross it you have to see where you go, so the travel version has half of it.
-  const haze = zone.travel ? 0.5 : 1;
-  zone.fog({ colour: light(...HAZE), density: 0.0026 * haze, low: { density: 0.0046 * haze, height: 50 } });
+  // The room's haze by the engine's formula: within 6 percentage points of it for eyes 8 to 140 m up and things 15 to 500 m away.
+  // It never hides more than 0.8: that is reached at about 300 m, further than one sees in here, and from the air the forest stays green.
+  zone.fog({ colour: light(...HAZE), density: 0.00283, low: { density: 0.00456, height: 66.6 }, most: 0.8 });
   zone.halo(light(0.6, 0.62, 0.55));
   zone.exposure(1.36);
   zone.glow(0.085);
@@ -62,8 +61,9 @@ export default defineZone({ slug: 'pine-hollow', name: 'Pine Hollow', seed: 2026
   const giant = await heart(zone) + await crown(zone);
   await sites(zone);
   const elves = await town(zone), dwarves = await mines(zone), wood = await hollow(zone);
-  const told = await forest(zone, clear, foot); cutRoots(zone.scene);
-  const bare = bareGround(zone.scene, (name) => /^(sites|town|hollow) (?!granite|rock_mossy)/.test(name), (x, z) => zone.heightAt(x, z), (x, z) => inHole(x, z, zone.heightAt(x, z))), floor = await cover(zone, clear, lift, bare);
+  const bare = bareGround(zone.scene, (name) => /^(sites|town|hollow) (?!granite|rock_mossy)/.test(name), (x, z) => zone.heightAt(x, z), (x, z) => inHole(x, z, zone.heightAt(x, z)));
+  const told = await forest(zone, clear, foot, bare.near); cutRoots(zone.scene);
+  const floor = await cover(zone, clear, lift, bare);
   if (zone.travel) await furnish(zone);
   console.log(`forest: ${told.left} of ${told.trees} trees; ${(told.before / 1e6).toFixed(1)} million triangles in the room, ${(told.after / 1e6).toFixed(1)} million here; the giant tree ${giant.toLocaleString('en')}`);
   console.log(`town: ${elves.triangles.toLocaleString('en')} triangles in ${elves.pieces} pieces, ${elves.lamps} lamps, ${elves.solids} solid shapes`);
@@ -79,6 +79,6 @@ export default defineZone({ slug: 'pine-hollow', name: 'Pine Hollow', seed: 2026
     'the motes: bright specks that float round whoever walks here, out of doors and in the hollow',
     'the lamps on the crown floor light the wood round them, but not what walks or flies past',
     'trees past the edge: the room plants on to 330 m so that the forest never ends; the zone stops at 250 m',
-    ...(zone.travel ? ['travel only: half the haze, so that the next lantern and the giant tree always show', 'travel only: the elk stand still', 'travel only: trees, plants and rocks on the wide roads are left out, among them one of the giants, at the west gate'] : []),
+    ...(zone.travel ? ['travel only: the elk stand still', 'travel only: trees that stood on the wide roads stand beside them; plants and rocks there are left out, and one of the giants, at the west gate'] : []),
   ]) zone.loss(text);
 });

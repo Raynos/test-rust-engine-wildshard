@@ -30,11 +30,10 @@ fn ${name}_sheen(p: PixelIn, n: vec3f, rough: f32, z: ZoneRow) -> vec3f {
 }`;
 
 const bough: Shader = wgsl({
-  name: 'pine_bough', params: { tall: 30, size: 2048, through: 0.6, shown: 0, plain: 0 }, textures: ['map'], extra: ['aWind'], maxOffset: 2,
+  name: 'pine_bough', params: { tall: 30, size: 2048, through: 0.6, shown: 0, card: 0 }, textures: ['map'], extra: ['aWind'], maxOffset: 2,
   code: /* wgsl */ `${sway('pine_bough', true)}${SHEEN('pine_bough')}
 fn surface_pine_bough(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
-  // The distant forest (src/middle.ts) has no picture: its needles' mean colour is in its points.
-  let t = mix(ws_tex(m, $map, p.uv, p.ddx_uv, p.ddy_uv), vec4f(1.0), $plain);
+  let t = ws_tex(m, $map, p.uv, p.ddx_uv, p.ddy_uv);
   // A thin spray is lit by the sky through it, and glows yellow-green when the sun stands behind it.
   var n = normalize(p.nrm + vec3f(0.0, max(0.5 - p.nrm.y, 0.0), 0.0)); let sun = z.sun_dir.xyz; let d = dot(n, sun);
   var col = t.rgb * p.col.rgb * min(0.62 + 11.0 * dot(t.rgb, vec3f(0.3, 0.59, 0.11)), 1.5);
@@ -46,15 +45,19 @@ fn surface_pine_bough(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   // through has none. The room keeps most boughs in each other's shade; the bake gives nearly all of them full sun.
   // Past 110 m the room casts no crown shadows, so its far crowns stay bright: here more light comes through them.
   let direct = p.sun * 0.45; let through = smoothstep(70.0, 170.0, p.dist) * $through;
-  let light = mix(z.amb_down.rgb, z.amb_up.rgb, n.y * 0.5 + 0.5) * mix(1.0, p.sky, ${DIM}) + z.sun_col.rgb * max(dot(n, sun), 0.0) * (direct + (1.0 - direct) * through);
+  let lit = mix(z.amb_down.rgb, z.amb_up.rgb, n.y * 0.5 + 0.5) * mix(1.0, p.sky, ${DIM}) + z.sun_col.rgb * max(dot(n, sun), 0.0) * (direct + (1.0 - direct) * through);
+  // From 84 m on the room draws its trees as upright pictures: half the light of a surface that looks up, and less of it
+  // the lower down, so a far tree is dark at its foot. Its trees are about three quarters as tall as their model.
+  let up = clamp((p.pos.y - p.origin.y) / $tall, 0.0, 1.0); let card = 0.5 * (0.42 + 0.58 * smoothstep(0.08, 0.6, up)) * (z.amb_up.rgb + z.sun_col.rgb * sun.y);
+  let light = mix(lit, card, $card * smoothstep(70.0, 98.0, p.dist));
   s.color = vec3f(0.0); s.alpha = t.a * (1.0 + 0.16 * clamp(0.5 * log2(max(step, 1.0)), 0.0, 6.0)); s.nrm = n; s.rough = 1.0; s.metal = 0.0; s.lit = 1.0;
-  s.glow = col * light * 0.3183 + pine_bough_sheen(p, n, 0.82, z);
-  // A middle crown stands inside the full one, unseen until that starts to leave (src/forest.ts).
-  if (p.dist < $shown * (1.0 + 0.1 * p.seed)) { s.alpha = 0.0; }
+  s.glow = col * light * 0.3183 + pine_bough_sheen(p, n, 0.82, z) * (1.0 - $card * smoothstep(70.0, 98.0, p.dist));
+  // A plainer crown stands inside the full one, unseen until shortly before that leaves (src/forest.ts). Its needles come out bit by bit.
+  if ($shown > 0.0) { s.alpha *= smoothstep(0.0, 1.0, (p.dist / $shown - 1.0) * 4.0); }
   return s;
 }`,
 });
-export const boughMaterial = (map: Texture, tall: number, shown = 0, plain = 0): SurfaceMaterial => surface(bough, { map, tall, through: tall > 100 ? 1 : 0.35, size: (map.image as { width: number }).width, shown, plain }, { name: `bough ${tall}${shown ? ` from ${shown} m` : ''}`, alpha: 'mask', cutoff: 0.42, side: 'double' });
+export const boughMaterial = (map: Texture, tall: number, shown = 0): SurfaceMaterial => surface(bough, { map, tall, through: tall > 100 ? 1 : 0.35, size: (map.image as { width: number }).width, shown, card: tall > 100 ? 0 : 1 }, { name: `bough ${tall}${shown ? ` from ${shown} m` : ''}`, alpha: 'mask', cutoff: 0.42, side: 'double' });
 
 /** Tilts a normal by a picture's red and green, in the directions the picture lies on the surface. */
 export const BUMP = (name: string): string => /* wgsl */ `

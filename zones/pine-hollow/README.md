@@ -6,35 +6,45 @@ The clean-room Pine Hollow as an Engine 2 zone, world only. `source.json` names 
 ## How it stands (2026-12-22)
 
 - Colours match the room at the floor, ferns, river bank and roof. Missing: the room's sun flecks,
-  warm haze and light shafts.
+  the warm colour its haze has towards the sun, and light shafts.
 - **With town, mines and hollow:** 76.0 MB as a file (65.8 in the new form, 32 of them pictures).
   Checked clean with the cook as of 68ef469: no crack, no gap on the border. All 192 walks get to the end.
 - **Still too heavy:** by `cost --limits` a grid of such zones takes 105% of the triangles from 400 m
   and 114% from the ground; 85% is the goal. Forest and land weigh most.
-- The new far trees haven't been looked at in the engine since they were moved inside the full ones.
 - **Pictures** have one size each, in `src/pictures.ts`; none is stored twice.
 - **Nothing grows** on what is built or in the ways down (`src/bare.ts`): the plants' maps have a point
   every 2 m and would spread there.
 - 400 walks met one place on the west road ring (-218, 9, -95) that nobody gets out of.
 
-## What stands for a tree far away (travel version; `src/forest.ts`, `src/middle.ts`)
+## What stands for a tree (travel version; `src/forest.ts`, `src/afar.ts`)
 
-One stand-in inside the other. Past 240 m the engine draws baked points, so no shader can hide a
-stand-in there: it has to lie inside what it stands for.
+The room draws its full trees only to 30 m, then a plain build with a third of the leaf area, and from
+84 m on two crossed pictures of that build, half as bright and darker at the foot. The engine draws no
+pictures past 240 m, only cut shapes in one colour. So a tree here has up to three builds, one inside
+the other:
 
-| Tree | Full one gone by | Then | From about 1 km |
-|---|---:|---|---|
-| Trees | 340 m | middle crown to 490 m, far crown of one cluster | one sheet over all of them |
-| Young ones | 340 m | far crown to 600 m | the same sheet |
-| Giants | 500 m | middle crown to 850 m | far crown and trunk, for good |
+| Tree | Full crown | Plain crown, from 35 m | Far shape, for good |
+|---|---|---|---|
+| Pine | to 45-95 m | to 400-800 m | 6 domes |
+| Spruce | to 45-95 m | to 150-330 m | 13 jagged tiers |
+| Birch | to 45-95 m | to 150-330 m | 11 domes |
+| Young ones | to 45-95 m | to 150-330 m | 9 tiers or 6 domes |
+| Giants | to 200-500 m | some of its sprays, to 1 km | a few triangles, for good |
 
-- **Far crown:** rings of boughs, one above the other, that hang together. Separate sprays took five
-  to seven clusters a tree.
-- **The sheet** (`distantForest`): a point on nearly every tree's tip, the crowns' flanks between
-  them, and the ground where nothing grows. Loose trees can't be made simpler together. As 34,000
-  triangles in cones they stayed 951 clusters out to 4 km.
-- **Not the giants:** in the sheet they got skirts down to the ground, and their bare trunks went.
-- **Loose rocks** are gone by 700 m. Cliffs leave a plain rock behind.
+- **Far shapes** lie where the boughs of the plain build lie, 33 to 107 triangles each, and look the
+  same from all sides. Crossed outlines were tried: they look like cut paper. So were closed pointed
+  shapes: they stick out of the thin crowns.
+- **From one to the next:** each tree goes at its own distance. Until then it has both.
+- **Not by the shader alone:** from 34 to 240 m on, depending on the window, the engine draws baked
+  points and no shader can hide anything. So the plainer build lies inside the fuller one.
+- **The great tree's crown** comes in boughs about 16 m apart (`src/heart.ts`): from some 700 m on the
+  cook closes each mesh to one shape, and whole limbs stood there as slabs.
+- **Beside the roads:** the roads are five times as wide as the room's. Trees that stood on them (430)
+  stand up to 30 m aside, by the room's own rules. No bough hangs over a road below 3 m: both crowns
+  count, up to 5 m above the tree's foot.
+- **Haze** is the room's by the engine's formula (`zone.ts`), and never hides more than 80%, so the
+  forest stays green from the air.
+- **Loose rocks** are gone by 700 m. Cliffs leave a plain rock behind (`src/middle.ts`).
 
 ## Up into the crowns: Silverbough (`src/town.ts`)
 
@@ -82,19 +92,11 @@ The dwarves' town, forge, foundry and caves, from 34 m to 222 m below zero. No p
 - **The great tree's boughs** (`src/fronds.ts`) are cut along the outline in their picture. Far away the
   engine draws no pictures, and there whole cards stood as pale sheets. Costs 0.8 MB and 5% of the
   triangles from 400 m.
-- **The great tree's crown from afar:** each spray of 8 triangles has a twin of 3, with its corners. The 28 inner boughs change
-  over between 240 and 400 m, the 15 that reach out furthest between 600 and 1,000 m; what bend is lost is a pixel wide, two for
-  the largest. Without it the cook kept all 59,500 triangles up to 1.45 km, and 11,200 of them up to 5 to 8 km: sprays this wide
-  have no step of their own before the closed shape. `cook check` doesn't say so.
 - **The other giants' sprays** are cut along the needles too, with as many triangles as their cards had: the
   outline is off by 3 to 9% of the room's instead of 15 to 29%. Near by the shader opens each up until all
-  its twigs are in. The middle crown is some of these sprays, a little bigger. The last one is the same sprays
-  with one triangle each, which covers a bough almost as well as eight. From 1 to 1.5 km a giant shows 89 to 94%
-  of the green it shows from the side at 500 m, and at 3 km 89 to 114%. The cook thins this crown as loose
-  leaves and lets the rest grow, once its largest spray is small enough on screen. The three big ones of a
-  tree's top would hold that up, so they are a shape of their own. The 4 to 11 sprays of a tree that stand out
-  most are pulled in by 1.3 m in the mean: from about 2 km on the cook puts seven whorls in a crown's place, and
-  only if no spray is far from them do the giants join the zone's far shape in time to get simpler with it.
+  its twigs are in. The middle crown is some of these sprays, a little bigger. The last one is about 100 triangles
+  along the same sprays, tied into one piece: a plain shape there showed through the finer crowns, and the
+  cook gives a tall crown of 100 loose pieces a shell of its own.
 
 ## Open, in order of worth
 
