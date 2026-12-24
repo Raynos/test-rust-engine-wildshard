@@ -13,10 +13,22 @@ self.onmessage = async ({ data }) => {
 
   const address = new URL("./live", self.location.href);
   address.protocol = "ws:";
-  let line, waits = 1000, last = 0, at = 0;
+  /** Milliseconds of silence after which a line counts as lost. The server says something twice a second. */
+  const SILENT = 5000;
+  let socket, line, waits = 1000, last = 0, at = 0, heard = 0, beat = 0;
 
+  /** The line is lost. Each time it waits longer before the next one, up to half a minute. */
+  const lost = () => {
+    socket.onopen = socket.onmessage = socket.onclose = null;
+    socket.close();
+    socket = line = null;
+    setTimeout(open, waits * (0.75 + Math.random() / 2));
+    waits = Math.min(waits * 2, 30_000);
+  };
   const open = () => {
-    const socket = new WebSocket(address);
+    if (Atomics.load(counters, STOP)) return self.close();
+    socket = new WebSocket(address);
+    heard = performance.now();
     socket.binaryType = "arraybuffer";
     socket.onopen = () => {
       socket.send(hello);
@@ -25,24 +37,23 @@ self.onmessage = async ({ data }) => {
     socket.onmessage = ({ data: said }) => {
       if (!(said instanceof ArrayBuffer) || said.byteLength > place) return;
       waits = 1000;
+      heard = performance.now();
       const n = Atomics.load(counters, CAME), to = (n >>> 0) % places;
       news.set(new Uint8Array(said), to * place);
       lengths[to] = said.byteLength;
       times[to] = performance.timeOrigin + performance.now();
       Atomics.store(counters, CAME, n + 1);
     };
-    // Also after an error. Each time it waits longer, up to half a minute.
-    socket.onclose = () => {
-      line = null;
-      if (Atomics.load(counters, STOP)) return self.close();
-      setTimeout(open, waits * (0.75 + Math.random() / 2));
-      waits = Math.min(waits * 2, 30_000);
-    };
+    socket.onclose = lost; // also after an error
   };
   open();
 
   setInterval(() => {
     const n = Atomics.load(counters, SAID), now = performance.now();
+    // If this worker itself stood still, what has come meanwhile is only read after this.
+    if (now - beat > 1000) heard = now;
+    beat = now;
+    if (socket && now - heard > SILENT) return lost();
     // Without a new picture there is nothing new, but a word now and then says that the page is still open.
     // And what doesn't get away now is old when it does.
     if (!line || n === 0 || line.bufferedAmount > 0 || (n === last && now - at < 1000)) return;
