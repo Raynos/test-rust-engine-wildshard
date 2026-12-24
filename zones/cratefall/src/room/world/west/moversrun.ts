@@ -110,14 +110,16 @@ export function build(game: Game) {
       g.box(0.1, 0.06, s.a * 2 + 3.0, { at: [s.x, H1 - 0.58, C1.z], color: 0xb8a992, layer: T.METAL });
       for (const sz of [-1, 1]) { g.box(0.3, H1 - 0.9, 0.3, { at: [s.x, (H1 - 0.9) / 2, C1.z + sz * (s.a + 1.4)], color: PAL.slateDark, layer: T.METAL, grad: 0.7 }); g.box(0.7, 0.3, 0.7, { at: [s.x, 0.15, C1.z + sz * (s.a + 1.4)], color: PAL.concrete, layer: T.CONCRETE }); g.box(0.5, 0.5, 0.36, { at: [s.x, H1 - 0.75, C1.z + sz * (s.a + 1.5)], color: 0xbb9161, layer: T.STRIPE, uv: 'fit' }); }
     }
-    // lift mast
+    // lift mast. In the room nobody bumps into its beam, which hangs 1.5 m over the platform's top stop; here all that is drawn holds people,
+    // and whoever waited until the top could not get off. So the mast is half a metre taller than the room's: 2 m free.
+    const MAST = 0.5;
     for (const sz of [-1, 1]) {
-      g.box(0.34, H2 + 1.6, 0.34, { at: [LIFT.x, (H2 + 1.6) / 2, LIFT.z + sz * 1.9], color: PAL.orange, layer: T.METAL, grad: 0.75 });
+      g.box(0.34, H2 + 1.6 + MAST, 0.34, { at: [LIFT.x, (H2 + 1.6 + MAST) / 2, LIFT.z + sz * 1.9], color: PAL.orange, layer: T.METAL, grad: 0.75 });
       g.box(0.8, 0.3, 0.8, { at: [LIFT.x, 0.15, LIFT.z + sz * 1.9], color: PAL.concrete, layer: T.CONCRETE });
-      g.box(0.1, H2 + 1.2, 0.08, { at: [LIFT.x, (H2 + 1.2) / 2, LIFT.z + sz * 1.7], color: 0xa99c85, layer: T.METAL });
+      g.box(0.1, H2 + 1.2 + MAST, 0.08, { at: [LIFT.x, (H2 + 1.2 + MAST) / 2, LIFT.z + sz * 1.7], color: 0xa99c85, layer: T.METAL });
     }
-    g.box(0.4, 0.4, 4.3, { at: [LIFT.x, H2 + 1.7, LIFT.z], color: PAL.slateDark, layer: T.METAL });
-    g.push().translate(LIFT.x, H2 + 1.7, LIFT.z).rotateY(Math.PI / 2); g.translate(0, 0, 0.22); pixelText(g, 'LIFT', 0.06, { color: PAL.amber, emit: 0.9 }); g.pop();
+    g.box(0.4, 0.4, 4.3, { at: [LIFT.x, H2 + 1.7 + MAST, LIFT.z], color: PAL.slateDark, layer: T.METAL });
+    g.push().translate(LIFT.x, H2 + 1.7 + MAST, LIFT.z).rotateY(Math.PI / 2); g.translate(0, 0, 0.22); pixelText(g, 'LIFT', 0.06, { color: PAL.amber, emit: 0.9 }); g.pop();
     // orbit hub column (the rotating arms are a dynamic mesh)
     g.cyl(0.55, 0.8, H2 + 1.0, 12, { at: [HUB.x, (H2 + 1.0) / 2, HUB.z], color: PAL.slateDark, layer: T.METAL, grad: 0.7, col: true });
     g.cyl(1.2, 1.2, 0.3, 14, { at: [HUB.x, H2 + 1.0, HUB.z], color: PAL.slate, layer: T.PLATE, col: true });
