@@ -165,6 +165,8 @@ pub struct Feet {
     mount: Option<&'static Mount>,
     /// The ship that they have left. It comes to rest, and hovers there until they take its helm or call another.
     ship: Option<Rider>,
+    /// Radians: where they looked in the last `walk`.
+    looks: f32,
     /// The time last set.
     clock: f64,
     /// What was called finds no water or no room here any more.
@@ -316,7 +318,12 @@ impl Feet {
     }
     /// How somebody stands on it, if they do.
     pub fn riding(&self) -> Option<Riding> {
-        self.rider.map(|r| r.riding())
+        // Who comes to a place on the board is on it while the ground is still on its way. Else they would be seen on
+        // foot in the air for a moment.
+        let waits = self.walker.is_some() && !self.ready;
+        let board = |m: &&Mount| waits && !m.has_body && !m.needs_room();
+        let comes = || self.mount.filter(board).map(|_| Riding::still(self.looks));
+        self.rider.map(|r| r.riding()).or_else(comes)
     }
 
     /// Nothing solid matters: noclip is on, and is meant to be.
@@ -776,7 +783,7 @@ impl Feet {
         let (Some(w), Some(touch)) = (&mut self.walker, &mut self.touch) else {
             return at;
         };
-        (self.goes, self.water) = (wish.way, water);
+        (self.goes, self.water, self.looks) = (wish.way, water, yaw);
         let near = &self.near[..self.count];
         // From one mount to another it gets off first.
         if let Some(r) = self.rider.filter(|r| self.mount != Some(r.mount())) {
