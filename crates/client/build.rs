@@ -25,7 +25,7 @@ const MADE_BY: [&str; 16] = [
 
 /// The files with the first number make the same tables as those with the second, byte for byte, so they go by
 /// the second. `tables check` proved it with the ten zones of the world. Any further change ends this by itself.
-const SAME: [u64; 2] = [12962291837593754461, 10002324361530192338];
+const SAME: [u64; 2] = [17196040524085056973, 10002324361530192338];
 
 /// The same for `name.kinds`, together with all of the above.
 const KINDS_BY: [&str; 6] = [
