@@ -62,6 +62,7 @@ type Inbox = Rc<RefCell<Option<News>>>;
 #[derive(Clone, Copy, Debug)]
 pub struct Seat {
     pub at: WorldPos,
+    pub turn: Quat,
     pub fov: f32,
 }
 
@@ -423,6 +424,7 @@ impl Walks {
         }
         Some(Seat {
             at: eye,
+            turn: shot.turn,
             fov: shot.fov,
         })
     }

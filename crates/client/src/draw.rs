@@ -855,6 +855,7 @@ impl App {
         r.look_at_card();
         // Behind the hero, if there is one on foot.
         let (mut here, mut fov_y) = (self.camera.at, FOV_Y);
+        let mut turn = self.camera.rotation();
         self.shared.put(Now::Hero, self.hero.have(choice) as f64);
         if choice == Choice::Nobody {
             self.hero.leave(r);
@@ -872,19 +873,19 @@ impl App {
                 feet: &self.feet,
                 eyes: self.camera.at,
                 yaw: self.camera.yaw,
-                turn: self.camera.rotation(),
+                turn,
                 aspect: width as f32 / height as f32,
                 light: w.light_at(self.camera.at.cell),
             });
             if let Some(seat) = self.hero.go(r, on_foot, dt, self.params.change) {
-                (here, fov_y) = (seat.at, seat.fov);
+                (here, turn, fov_y) = (seat.at, seat.turn, seat.fov);
             }
         }
         if let Some(w) = &mut self.world
             && r.has_room()
         {
             w.still = self.still;
-            w.look(self.camera.rotation() * Vec3::NEG_Z);
+            w.look(turn * Vec3::NEG_Z);
             let eye = self.detail_from.unwrap_or(here);
             self.parts.was(part::MOVE, now_ms());
             w.update(r, [here, eye], [raf / 1000.0, self.time], &mut self.parts);
@@ -907,7 +908,7 @@ impl App {
         let (skies, sky_look) = world.as_deref().map_or(one, World::skies);
         let detail_from = self.detail_from.map_or(Vec3::ZERO, |eye| eye.from(here));
         // Somewhere else, or a view from the side of the last one: more than 3 degrees in a frame.
-        let looks = self.camera.rotation() * Vec3::NEG_Z;
+        let looks = turn * Vec3::NEG_Z;
         let turned = self.looked.dot(looks) < 0.9986;
         self.looked = looks;
         if turned || world.as_deref().is_some_and(|w| w.jumped) {
@@ -932,7 +933,7 @@ impl App {
         let view = View {
             cell: here.cell,
             pos: here.pos,
-            rotation: self.camera.rotation(),
+            rotation: turn,
             fov_y,
             near: NEAR,
             skies,

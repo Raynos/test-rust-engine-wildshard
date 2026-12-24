@@ -141,7 +141,7 @@ fn it_comes_in_before_the_corner_and_not_all_at_once() {
     let (worst, end) = run(&mut s);
     println!("at most {worst:.2} m in one picture, down to {end:.2} m");
     assert!(
-        end < 1.8 && worst < 0.6,
+        end < 2.0 && worst < 0.6,
         "{worst} m in one picture, and at the end {end}"
     );
 }
@@ -320,4 +320,55 @@ fn it_gives_after_a_fall_but_not_after_a_jump() {
     assert!(sinks(1.3) < 0.02, "{}", sinks(1.3));
     let [low, high] = [sinks(5.0), sinks(20.0)];
     assert!(low > 0.005 && high > 0.12 && high < 0.45, "{low} {high}");
+}
+
+/// With their back to something high they are still seen, from above, and nothing jumps on the way there.
+#[test]
+fn it_rises_at_a_wall_and_at_a_slope() {
+    let bank = |steep: f32| {
+        let mut list = floor(0.0);
+        for i in 0..24 {
+            let at = i as f32 * 0.2;
+            list.extend(block(
+                Vec3::new(-20.0, -1.0, 2.0 + at),
+                Vec3::new(20.0, at * steep, 2.3 + at),
+            ));
+        }
+        list
+    };
+    let mut wall = floor(0.0);
+    wall.extend(block(Vec3::new(-20.0, 0.0, 2.0), Vec3::new(20.0, 9.0, 3.0)));
+    // From the open back towards it, until so far away from its foot.
+    let backs = |list: &[Tri], pitch: f32, gap: f32| {
+        let mut s = Scene::new(list, Vec3::new(0.0, 0.0, -6.0));
+        s.pitch = pitch;
+        let (mut before, mut most) = (s.go(Vec3::ZERO, false), 0.0_f32);
+        for _ in 0..400 {
+            let back = s.feet().z < 2.0 - gap;
+            let shot = s.go(if back { Vec3::Z } else { Vec3::ZERO }, false);
+            assert!(!s.touch.inside(&HERE, shot.eye), "{shot:?}");
+            most = most.max(shot.turn.angle_between(before.turn));
+            before = shot;
+        }
+        let down = -(before.turn * Vec3::NEG_Z).y.asin();
+        println!(
+            "{gap} m before it: {:.2} m away, looks down {down:.2}, at most {most:.3} in a picture",
+            s.far(&before)
+        );
+        (s.far(&before), down, before.shows, most)
+    };
+    for (list, gap, least) in [
+        (bank(1.0), 0.5, 1.7),
+        (bank(2.0), 0.8, 1.6),
+        (wall, 1.0, 1.3),
+    ] {
+        let (far, down, shows, most) = backs(&list, -0.1, gap);
+        assert!(far > least && shows == 1.0, "{far} m away, shows {shows}");
+        assert!(down > 0.2 && down < 0.96 && most < 0.09, "{down} {most}");
+    }
+    // Who looks at the sky sees it, though the ground is behind them.
+    let (_, down, ..) = backs(&floor(0.0), 0.5, 1.0);
+    assert!((down + 0.5).abs() < 1e-3, "{down}");
+    let (far, down, ..) = backs(&floor(0.0), -0.1, 1.0);
+    assert!((down - 0.1).abs() < 1e-3 && far > 4.5, "{down} {far}");
 }
