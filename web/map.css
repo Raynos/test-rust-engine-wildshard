@@ -8,18 +8,10 @@
 #map[hidden], #map [hidden], #minimap[hidden] { display: none !important; }
 
 /* The small one, under the version at the upper right. */
-#minimap { position: fixed; z-index: 11; top: 44px; right: 20px; width: 172px; padding: 0; border: 0; background: none; cursor: pointer; touch-action: manipulation; contain: layout style; }
+#minimap { position: fixed; z-index: 11; top: 44px; right: 20px; width: 172px; height: 208px; padding: 0; border: 0; background: none; cursor: pointer; touch-action: manipulation; }
 #minimap:focus { outline: none; }
-#minimap .disc { display: block; position: relative; width: 100%; aspect-ratio: 1; box-sizing: border-box; overflow: hidden; border-radius: 50%; background: #0a1520; box-shadow: 0 0 0 2px rgba(6, 14, 22, .82), 0 0 0 3px var(--line), 0 6px 22px rgba(0, 0, 0, .35); }
-#minimap:hover .disc, #minimap:focus-visible .disc { box-shadow: 0 0 0 2px rgba(6, 14, 22, .82), 0 0 0 4px var(--cyan); }
-/* As wide as three zones of 120 pixels: `TILE` in map.js. */
-#minimap canvas { position: absolute; left: 50%; top: 50%; width: 360px; height: 360px; transform-origin: 0 0; will-change: transform; }
-#minimap .north, #minimap .you { position: absolute; left: 50%; top: 86px; pointer-events: none; }
-#minimap .north { width: 18px; height: 18px; margin: -9px; border-radius: 50%; background: rgba(6, 14, 22, .88); color: var(--cyan); font: 700 13px/18px var(--wide); text-align: center; will-change: transform; }
-#minimap .you { width: 22px; height: 24px; margin: -13px -11px; background: #05121c; clip-path: polygon(50% 0, 100% 100%, 50% 82%, 0 100%); }
-#minimap .you::after { content: ""; position: absolute; inset: 5px 4.5px 4px; background: var(--cyan); clip-path: polygon(50% 0, 100% 100%, 50% 78%, 0 100%); }
-#minimap .label { display: block; width: max-content; max-width: 100%; margin: 9px auto 0; padding: 1px 9px 0; box-sizing: border-box; background: rgba(6, 14, 22, .72); font: 700 14px/20px var(--wide); letter-spacing: .1em; text-transform: uppercase; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-#minimap .label:empty { visibility: hidden; }
+/* map.js gives it its size. Nothing here may clip, blur or shade what lies over the engine's picture. */
+#minimap canvas { position: absolute; contain: strict; pointer-events: none; }
 
 /* On a phone the download's little line stands up there too: under the map, or beside it. */
 @media (max-width: 760px) and (max-aspect-ratio: 1/1) { html:has(#minimap:not([hidden])) #sharpening { top: calc(env(safe-area-inset-top, 0px) + 172px); } }
@@ -48,9 +40,7 @@
 
 /* A phone: `touch.js` has its buttons at the lower right, and MENU and MAP at the upper left. */
 @media (max-width: 760px) and (max-aspect-ratio: 1/1), (max-width: 760px) and (min-height: 501px), (max-height: 500px) and (min-aspect-ratio: 1/1) {
-  #minimap { top: calc(env(safe-area-inset-top, 0px) + 16px); right: calc(env(safe-area-inset-right, 0px) + 16px); width: 116px; }
-  #minimap .north, #minimap .you { top: 58px; }
-  #minimap .label { margin-top: 7px; padding: 0 6px; font-size: 12px; line-height: 18px; letter-spacing: .05em; }
+  #minimap { top: calc(env(safe-area-inset-top, 0px) + 16px); right: calc(env(safe-area-inset-right, 0px) + 16px); width: 116px; height: 146px; }
   #map header { left: var(--left); right: var(--right); top: var(--top); }
   #map header > b { font-size: 26px; }
   #map .tools { right: var(--right); bottom: calc(var(--bottom) + 168px); }
@@ -59,8 +49,7 @@
 }
 @media (max-height: 500px) and (min-aspect-ratio: 1/1) {
   /* Beside the buttons, which reach almost to the top here. */
-  #minimap { right: calc(env(safe-area-inset-right, 0px) + 96px); top: 12px; width: 104px; }
-  #minimap .north, #minimap .you { top: 52px; }
+  #minimap { right: calc(env(safe-area-inset-right, 0px) + 96px); top: 12px; width: 104px; height: 134px; }
   #map .tools { bottom: var(--bottom); }
   #map .card { right: auto; width: 300px; }
   #map .go { height: 46px; line-height: 46px; margin-top: 9px; }

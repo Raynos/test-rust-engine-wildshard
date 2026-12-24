@@ -48,7 +48,7 @@
   const ROAD = 14, ROUND = 15, ISLAND = 6.5, GATES = "M-281 0L-249 0M249 0L281 0M0 -281L0 -249M0 249L0 281";
   /** Metres from the middle of the small map to its edge, in the air and on foot. */
   const FAR = 560, NEAR = 300;
-  /** CSS pixels that a zone has in the small map's ground before it is scaled. */
+  /** CSS pixels that a zone has in the small map's ground. */
   const TILE = 120;
   /** CSS pixels: from here on a zone shows its roads and its name, and from here on a click means a spot and not the zone. */
   const NAMED = 92, EXACT = 48;
@@ -232,17 +232,73 @@
   // ---- the small map -------------------------------------------------------------------------
   //
   // It turns with you: up is what lies ahead, so left on it is left on the screen, and a small N says where north is.
-  // Its ground is a picture of the nine zones round you, painted when you come into another one. In a frame it is only
-  // moved, turned and scaled, which the browser does without painting anything.
+  // Its ground is a picture of the nine zones round you, painted when you come into another one.
+  //
+  // It is one canvas, and it is painted in EVERY frame, also when nothing has changed. Measured on 2026-12-23: a page
+  // that shows something new only now and then over the engine's picture makes frames late, 5 of 60 at 20 changes a
+  // second, and one that does so in every frame makes none.
 
-  const ground = make("canvas"), disc = make("span", "disc", ground), north = make("span", "north", "N"), label = make("span", "label");
-  const small = button("", "Map", () => show(true), disc, north, make("i", "you"), label);
+  const ground = make("canvas"), face = make("canvas"), north = make("canvas"), frame = make("canvas");
+  const small = button("", "Map", () => show(true), face), pen = face.getContext("2d");
   small.id = "minimap";
   small.title = "Map (M)";
   small.hidden = true;
   small.addEventListener("mousemove", (e) => e.stopPropagation());
-  const ratio = () => Math.min(2, devicePixelRatio || 1);
-  let radius = 0, reach = 0, middle = null, painted = -1, last = "", ticking = 0;
+  const ratio = () => Math.min(2, devicePixelRatio || 1), WIDE = 'Rajdhani, Bahnschrift, "DIN Alternate", "Avenir Next Condensed", sans-serif';
+  /** CSS pixels round the map for its ring and the N, and below it for the zone's name. */
+  const ROOM = 10, NAME = 36;
+  /** `radius` in CSS pixels, `dots`: the screen's pixels for each of them. */
+  let radius = 0, dots = 1, reach = 0, middle = null, painted = -1, ticking = 0, lit = false, soil = null;
+
+  /** What lies over the ground and doesn't turn: ring, arrow and name. And the N, by itself. */
+  function paintFrame() {
+    const g = frame.getContext("2d"), c = (ROOM + radius) * dots, kind = middle && kindAt(...middle), narrow = radius < 70;
+    [frame.width, frame.height] = [face.width, face.height];
+    for (const [colour, wide, out] of [["rgba(6, 14, 22, .9)", 3, 0.5], [lit ? "#8fe3ff" : "rgba(143, 227, 255, .45)", lit ? 2 : 1, 2.5]]) {
+      g.strokeStyle = colour;
+      g.lineWidth = wide * dots;
+      g.beginPath();
+      g.arc(c, c, (radius + out) * dots, 0, 7);
+      g.stroke();
+    }
+    arrow(g, c, c, 0, 10 * dots);
+    if (kind) {
+      const text = nameOf(kind).toUpperCase(), size = (narrow ? 12 : 14) * dots, high = (narrow ? 18 : 21) * dots, top = (ROOM * 1.8 + radius * 2) * dots;
+      g.font = `700 ${size}px ${WIDE}`;
+      if ("letterSpacing" in g) g.letterSpacing = `${(narrow ? 0.05 : 0.1) * size}px`;
+      g.textAlign = "center";
+      g.textBaseline = "middle";
+      const wide = Math.min(frame.width, g.measureText(text).width + 14 * dots);
+      g.fillStyle = "rgba(6, 14, 22, .78)";
+      g.fillRect(Math.round(c - wide / 2), Math.round(top), Math.round(wide), high);
+      g.fillStyle = "#e6f2f8";
+      g.fillText(text, c, top + high * 0.54, frame.width - 8 * dots);
+    }
+    north.width = north.height = 18 * dots;
+    const n = north.getContext("2d"), m = 9 * dots;
+    n.fillStyle = "#06101a";
+    n.beginPath();
+    n.arc(m, m, m, 0, 7);
+    n.fill();
+    n.fillStyle = "#8fe3ff";
+    n.font = `700 ${13 * dots}px ${WIDE}`;
+    n.textAlign = "center";
+    n.textBaseline = "middle";
+    n.fillText("N", m, m * 1.08);
+  }
+  /** In whole pixels of the screen, so that nothing has to scale it. */
+  function fit() {
+    radius = small.clientWidth / 2;
+    dots = Math.min(3, devicePixelRatio || 1);
+    [face.width, face.height] = [(radius + ROOM) * 2, radius * 2 + ROOM + NAME].map((v) => Math.round(v * dots));
+    Object.assign(face.style, { left: `${-ROOM}px`, top: `${-ROOM}px`, width: `${face.width / dots}px`, height: `${face.height / dots}px` });
+    paintFrame();
+  }
+  const light = () => {
+    const on = small.matches(":hover, :focus-visible");
+    if (on !== lit) { lit = on; paintFrame(); }
+  };
+  for (const name of ["pointerenter", "pointerleave", "focus", "blur"]) small.addEventListener(name, light);
 
   function paintGround(cell) {
     const size = Math.round(TILE * 3 * ratio()), g = ground.getContext("2d");
@@ -254,8 +310,8 @@
     roads(g, view, ratio());
     middle = cell;
     painted = edition;
-    const kind = kindAt(...cell);
-    set(label, kind ? nameOf(kind) : "");
+    soil = pen.createPattern(ground, "no-repeat");
+    paintFrame();
   }
   function follow() {
     ticking = requestAnimationFrame(follow);
@@ -264,12 +320,16 @@
     if (!middle || middle[0] !== at.cell[0] || middle[1] !== at.cell[1] || painted !== edition) paintGround(at.cell);
     const wanted = at.onFoot ? NEAR : FAR;
     reach = !reach || calm || Math.abs(wanted - reach) < 1 ? wanted : reach + (wanted - reach) * 0.1;
-    const x = ((at.x / CELL - middle[0]) + 1.5) * TILE, z = ((at.z / CELL - middle[1]) + 1.5) * TILE, scale = radius / reach * CELL / TILE;
-    const now = `rotate(${at.heading.toFixed(4)}rad) scale(${scale.toFixed(4)}) translate(${(-x).toFixed(2)}px, ${(-z).toFixed(2)}px)`;
-    if (now === last) return;
-    last = now;
-    ground.style.transform = now;
-    north.style.transform = `rotate(${at.heading.toFixed(4)}rad) translateY(${-radius}px) rotate(${(-at.heading).toFixed(4)}rad)`;
+    const tile = ground.width / 3, c = (ROOM + radius) * dots, scale = radius * dots / reach * CELL / tile;
+    pen.clearRect(0, 0, face.width, face.height);
+    soil.setTransform(new DOMMatrix().translateSelf(c, c).rotateSelf(at.heading * 180 / Math.PI).scaleSelf(scale)
+      .translateSelf(-(at.x / CELL - middle[0] + 1.5) * tile, -(at.z / CELL - middle[1] + 1.5) * tile));
+    pen.fillStyle = soil;
+    pen.beginPath();
+    pen.arc(c, c, radius * dots, 0, 7);
+    pen.fill();
+    pen.drawImage(frame, 0, 0);
+    pen.drawImage(north, c + Math.sin(at.heading) * radius * dots - north.width / 2, c - Math.cos(at.heading) * radius * dots - north.width / 2);
   }
   /** Only while somebody flies. */
   function look() {
@@ -278,8 +338,7 @@
     small.hidden = !on;
     cancelAnimationFrame(ticking);
     if (!on) return;
-    radius = disc.clientWidth / 2;
-    last = "";
+    fit();
     follow();
   }
 
@@ -383,7 +442,7 @@
     roads(g, v, r);
     if (cell >= NAMED) {
       const [x0, z0, x1, z1] = cellsIn(v), size = clamp(cell / 9, 12, 22) * r;
-      g.font = `700 ${size}px Rajdhani, Bahnschrift, "DIN Alternate", "Avenir Next Condensed", sans-serif`;
+      g.font = `700 ${size}px ${WIDE}`;
       g.textAlign = "center";
       g.textBaseline = "middle";
       g.lineJoin = "round";
@@ -632,7 +691,7 @@
     document.body.append(small, root);
     addEventListener("resize", () => {
       if (!root.hidden) measure();
-      if (!small.hidden) [radius, last] = [disc.clientWidth / 2, ""];
+      if (!small.hidden) fit();
     });
     new MutationObserver(look).observe(document.getElementById("menu"), { attributes: true, attributeFilter: ["data-mode"] });
     // The list of zones may come later than this script.
