@@ -52,6 +52,8 @@ pub(crate) struct Follow {
     first: bool,
     /// Only what the first picture lacks is asked for: see [`Brain::only_to_fly`].
     pub only: bool,
+    /// The coarse shapes outside the picture come before finer ones in it: see [`Brain::all_round_first`].
+    pub round: bool,
     /// Pages and tiles that were asked for or wait for it: those for what is in view, and all that are
     /// due or will be soon.
     pub waiting: [u32; 2],
@@ -134,6 +136,53 @@ impl Brain {
     /// All else would take its share of the line and make the wait longer.
     pub fn only_to_fly(&mut self, only: bool) {
         self.follow.only = only;
+    }
+
+    /// While this is so, what a sudden turn would show wrong by many pixels comes before the picture gets finer. For
+    /// the first seconds after take-off, when [`Brain::only_to_fly`] has left it out until then.
+    pub fn all_round_first(&mut self, first: bool) {
+        self.follow.round = first;
+    }
+
+    /// For a report: the share of the picture in which land and buildings are wrong by more than so many pixels, by
+    /// balls round the groups. Copies of models aren't in it: nobody here knows how much of the picture they cover.
+    pub fn rougher_than(&self, px: f32) -> f32 {
+        let near = self.cfg.limit_px / px;
+        let mut sum = [0.0f32; 2];
+        for (id, n) in self.nodes.iter().enumerate().filter(|(_, n)| n.is(ON) && n.is(USED)) {
+            if n.is(FIXED) {
+                if id as u32 >= self.supers {
+                    for (_, &cell) in self.members[id - self.supers as usize].iter().enumerate().filter(|(bit, _)| n.kids_on >> bit & 1 == 0) {
+                        let top = self.zones[self.places[cell as usize].content as usize].top;
+                        let (at, bx) = (self.local(cell), self.in_its_cell(self.places[cell as usize].content as usize));
+                        let area = self.area(at, &bx);
+                        let rough = top.pages > 0 && box_dist(at, &bx) < self.whole(top.error * self.reach) * near;
+                        sum = [sum[0] + if rough { area } else { 0.0 }, sum[1] + area];
+                    }
+                }
+                continue;
+            }
+            let a = &self.pages.assets[n.asset as usize];
+            if self.costs[self.places[n.cell as usize].content as usize].is_model(n.group) || !self.looked_at(n) {
+                continue;
+            }
+            let at = self.local(n.cell);
+            let (mut kid, count) = (a.kids, usize::from(a.kids_n));
+            if count == 0 {
+                sum[1] += self.area(at, &n.bx);
+            }
+            for bit in 0..count {
+                let k = self.kid_lists.step(&mut kid, bit);
+                if n.kids_on >> bit & 1 == 1 || k.tier & MODEL != 0 {
+                    continue;
+                }
+                let bx = k.bounds();
+                let area = self.area(at, &bx) / f32::from(k.parents.max(1));
+                let rough = box_dist(at, &bx) < self.whole(self.reach_of(&k, n.reach, n.cap).0) * near;
+                sum = [sum[0] + if rough { area } else { 0.0 }, sum[1] + area];
+            }
+        }
+        if sum[1] > 0.0 { sum[0] / sum[1] } else { 0.0 }
     }
 
     /// Nothing gets finer while this is so.

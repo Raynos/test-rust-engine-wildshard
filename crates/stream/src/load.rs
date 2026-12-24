@@ -957,7 +957,7 @@ impl Brain {
         let ladder = self.ladder(reach);
         let soon = f64::from((away - ladder) / self.top);
         let rank = if missing && shape && px >= LADDER_PX {
-            if seen || !self.winners.on || !self.opening() { LADDER + worst } else { LADDER_LATER + worst }
+            if seen || !self.winners.on || !self.opening() || self.follow.round { LADDER + worst } else { LADDER_LATER + worst }
         } else if missing && seen {
             IN_VIEW + worst
         } else if shape && soon < f64::from(self.cfg.lead_s) {

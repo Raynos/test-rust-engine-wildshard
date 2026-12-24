@@ -249,6 +249,8 @@ pub struct Line {
     open_until: f64,
     /// Zones are being opened that the first picture shows.
     fronts: bool,
+    /// For trials: another number of requests for what is wanted, and another [`GAP`].
+    trial: Option<(usize, u64)>,
 }
 
 /// The cell that a place lies in, east and south from the middle one. On the border between two it's the
@@ -374,6 +376,11 @@ impl Line {
     /// Zones are being opened that the first picture shows, so they get most of the line.
     pub fn fronts_first(&mut self, is: bool) {
         self.fronts = is;
+    }
+
+    /// For `tools/start`: so many requests at once for what is wanted, and so many bytes for [`GAP`].
+    pub fn try_with(&mut self, requests: usize, gap: u64) {
+        self.trial = Some((requests, gap));
     }
 
     /// Zones are being opened. Until that time, in seconds, they get the line, together with what is wanted:
@@ -676,7 +683,8 @@ impl Line {
     fn ask(&mut self, zone: usize, piece: usize, wanted: bool) -> Option<Fetch> {
         let most = match self.fronts && wanted {
             true => BESIDE_FRONTS,
-            false => REQUESTS[!wanted as usize],
+            false if wanted => self.trial.map_or(REQUESTS[0], |t| t.0),
+            false => REQUESTS[1],
         };
         if self.running[!wanted as usize] >= most {
             return None;
@@ -686,7 +694,7 @@ impl Line {
         // From the second store nothing comes along that nobody wants.
         let (most, gap) = match (stashed, self.room > 0) {
             (true, _) => (LEAST, 0),
-            (false, true) => (self.request_bytes(wanted).min(left), GAP),
+            (false, true) => (self.request_bytes(wanted).min(left), self.trial.map_or(GAP, |t| t.1)),
             (false, false) => (self.request_bytes(wanted).min(left), GAP_IN_MEMORY),
         };
         let f = &mut self.files[zone];

@@ -1,5 +1,9 @@
 //! What a start in a zone brings over the line, with the real streamer and the real files, without a card.
 //!   start <folder> [--only zone] [--screen mac|phone|WxH] [--mbit 50] [--parts zone] [--piece 64] [--fly] [--trace] [--only-to-fly]
+//!         [--turn] [--round seconds] [--answer ms [--requests 32] [--gap 64]]
+//!         [--plans "only answer=80,gap=8,requests=64 only,round=2,hold=2"]     all of these after one another, with other options
+//!         [--by-tables [--rides zone:model:mover,…]]     for zone files with empty packs: takes the links from `.tables`
+//!   start <folder> --movers <names>      what rides on something, and what only stands in its way
 //!   start <folder> --dump <folder>      every pack of every zone, and how wrong the picture is without it at each start:
 //!                                       needs.py works out from that what another rule for the first picture costs
 //! The folder holds the zone files, their tables, world.json and world.wsworld, as the page gets them. `--parts` also
@@ -72,8 +76,45 @@ struct Kind {
     of_solid: Vec<Vec<usize>>,
 }
 
+/// What `name.tables` says of a zone, whoever made it: `Links` in `crates/client/src/links.rs`. For zone files whose
+/// packs are empty, so that ten of them fit into a cloud job. `rides`: model and mover, for copies that something
+/// carries, which older tables don't tell.
+fn from_tables(bytes: &[u8], shard: &format::Shard<'_>, rides: &[(u32, u32)]) -> Result<(RealZone, Costs), String> {
+    let mut b = bytes.strip_prefix(b"WSTABLE1").and_then(|b| b.get(40..)).ok_or("no tables")?;
+    let mut take = || -> Result<Vec<u32>, String> {
+        let (len, rest) = b.split_first_chunk::<4>().ok_or("short tables")?;
+        let (part, rest) = rest.split_at_checked(u32::from_le_bytes(*len) as usize).ok_or("short tables")?;
+        b = rest;
+        Ok(part.as_chunks::<4>().0.iter().map(|w| u32::from_le_bytes(*w)).collect())
+    };
+    let (head, first_kid, kids, first_tex, tex, field_blocks, costs) = (take()?, take()?, take()?, take()?, take()?, take()?, take()?);
+    let kid = |w: &[u32; 8]| {
+        let [coarse, space, shader, tier] = w[7].to_le_bytes();
+        stream::ChildRef {
+            bounds: std::array::from_fn(|i| (w[i / 2] >> (16 * (i % 2))) as u16 as i16),
+            group: w[3], first_page: w[4], error: f32::from_bits(w[5]), tris: w[6] as u16, pages: (w[6] >> 16) as u8, parents: (w[6] >> 24) as u8, coarse, space, shader, tier,
+        }
+    };
+    let kids: Vec<_> = kids.as_chunks::<8>().0.iter().map(kid).collect();
+    let tex: Vec<_> = tex.as_chunks::<3>().0.iter().map(|w| stream::TexRef { block: w[0], reach: f32::from_bits(w[1]), tiles: w[2] }).collect();
+    let list = |first: &[u32], g: usize| first[g] as usize..first[g + 1] as usize;
+    let n = first_kid.len() - 1;
+    let picture = (head[9] != NONE).then(|| [head[9], head[10], head[11]]);
+    let real = RealZone::of_lists(shard, kid(head.first_chunk::<8>().unwrap()), (0..n).map(|g| kids[list(&first_kid, g)].to_vec()).collect(), (0..n).map(|g| tex[list(&first_tex, g)].to_vec()).collect(), picture, field_blocks.as_chunks::<2>().0.to_vec());
+    // Clumps had nine words before they knew what carries them.
+    let (groups, clumps) = (costs[0] as usize, costs[1] as usize);
+    let (from, to) = (3 + groups * 2, 3 + groups * 2 + clumps * 9);
+    let mut words = costs[..from].to_vec();
+    for c in costs[from..to].as_chunks::<9>().0 {
+        words.extend(c);
+        words.push(rides.iter().find(|r| r.0 == c[5]).map_or(0, |r| r.1 + 1));
+    }
+    words.extend(&costs[to..]);
+    Ok((real, Costs::from_words(&words).ok_or("costs that don't hold")?))
+}
+
 impl Kind {
-    fn read(folder: &str, name: &str, most: u32) -> Result<(Kind, RealZone, (Costs, Stands)), String> {
+    fn read(folder: &str, name: &str, most: u32, rides: Option<&[(u32, u32)]>) -> Result<(Kind, RealZone, (Costs, Stands)), String> {
         let bytes = std::fs::read(format!("{folder}/{name}.wshard")).map_err(|e| format!("{name}: {e}"))?;
         let way = front::way(&bytes[..bytes.len().min(16 << 20)]).map_err(|e| format!("{e:?}"))?.ok_or("no zone file")?;
         let (end, hole) = (way.end as f64, way.hole.len() as f64);
@@ -84,6 +125,10 @@ impl Kind {
         let (real, costs, stands, solids, sort, coarse);
         {
             let shard = start.shard()?;
+          if let Some(rides) = rides {
+            let tables = std::fs::read(format!("{folder}/{name}.tables")).map_err(|e| format!("{name}: {e}"))?;
+            (real, costs) = from_tables(&tables, &shard, rides)?;
+          } else {
             let (mut r, mut c) = (stream::real::Making::new(&shard), stream::costs::Making::new(&shard));
             let mut room: Vec<u32> = Vec::new();
             for s in shard.tables.segments.iter() {
@@ -98,6 +143,7 @@ impl Kind {
             }
             real = r.end(&shard)?;
             costs = c.end();
+          }
             stands = Stands::of(&shard, &costs);
             let s = Solid::parse(shard.solid, u64::MAX >> 1).ok();
             solids = s.map_or(Vec::new(), |s| s.pages.iter().enumerate().map(|(i, p)| (p.min, p.max, i)).collect::<Vec<_>>());
@@ -138,6 +184,23 @@ impl Kind {
         self.asked.clear();
         self.tiles.clear();
     }
+    /// The pieces of the line that an ask waits for.
+    fn needs(&mut self, ask: &stream::brain::Ask) -> Vec<usize> {
+        let what = ask.what as usize;
+        if ask.tiles {
+            self.tiles.push((ask.what, ask.pages.into()));
+        } else {
+            self.asked.insert((ask.near, ask.what));
+        }
+        let mut needs: Vec<usize> = match (ask.tiles, ask.near) {
+            (true, _) => self.of_tile[what..what + ask.pages as usize].to_vec(),
+            (_, true) => (0..self.of_near[what].len()).filter(|i| ask.first_page >> i & 1 == 1).flat_map(|i| self.of_near[what][i].clone()).collect(),
+            _ => self.of_group[what].clone(),
+        };
+        needs.sort_unstable();
+        needs.dedup();
+        needs
+    }
     fn bring(&mut self, piece: usize) -> f64 {
         if std::mem::replace(&mut self.came[piece], true) {
             return 0.0;
@@ -155,6 +218,130 @@ impl Kind {
         }
         self.sums[0] += sum;
         sum
+    }
+}
+
+/// How the line is played. Without `answer_s` it is simple: one thing after another, and no bytes for what lies between.
+#[derive(Clone, Copy)]
+struct How {
+    answer_s: Option<f64>,
+    requests: usize,
+    gap: u64,
+    /// Seconds after take-off until zones further off than the eight round the own one are opened.
+    hold_s: f64,
+}
+
+/// A request that shares the line with all others that have begun to be answered.
+struct Going {
+    begins: f64,
+    bytes: f64,
+    got: f64,
+    what: What,
+}
+enum What {
+    Pieces(order::Fetch),
+    /// One of the parts of a zone's opening.
+    Opening(usize),
+}
+
+/// The page's own planner of requests, and a line that brings all requests under way at the same speed.
+struct Wire {
+    line: order::Line,
+    how: How,
+    rate: f64,
+    going: Vec<Going>,
+    /// Asks, and how many of their pieces are still missing.
+    asks: Vec<(stream::brain::Ask, Vec<usize>)>,
+    parts: Vec<u32>,
+    requests: usize,
+}
+
+/// A zone's opening is so many requests side by side, after one that says where its parts lie.
+const PARTS: u32 = 3;
+
+impl Wire {
+    fn new(kinds: usize, how: How, rate: f64) -> Wire {
+        let mut line = order::Line::new(kinds);
+        line.try_with(how.requests, how.gap);
+        line.set_room(1 << 40);
+        line.measured(rate, how.answer_s.unwrap_or(0.05));
+        Wire { line, how, rate, going: Vec::new(), asks: Vec::new(), parts: vec![0; kinds], requests: 0 }
+    }
+    fn open(&mut self, kind: usize, bytes: f64, now: f64) {
+        self.parts[kind] = PARTS;
+        self.requests += PARTS as usize + 1;
+        for _ in 0..PARTS {
+            self.going.push(Going { begins: now + 2.0 * self.how.answer_s.unwrap(), bytes: bytes / f64::from(PARTS), got: 0.0, what: What::Opening(kind) });
+        }
+    }
+    /// Plays the line until `now`. Returns the zones that are open now, and the asks that are answered.
+    fn step(&mut self, now: f64, dt: f64, new: Vec<stream::brain::Ask>, kinds: &mut [Kind], first: bool) -> (Vec<u32>, Vec<stream::brain::Ask>) {
+        for a in new {
+            let k = a.content as usize;
+            let mut needs = kinds[k].needs(&a);
+            needs.retain(|&p| !kinds[k].came[p]);
+            for &p in &needs {
+                self.line.want(k, p, if a.px > 0.0 { -a.px } else { a.due_in });
+            }
+            self.asks.push((a, needs));
+        }
+        self.line.fronts_first(first && self.parts.iter().any(|&p| p > 0));
+        while let Some(f) = self.line.next(now) {
+            self.requests += 1;
+            self.going.push(Going { begins: now + self.how.answer_s.unwrap(), bytes: (f.bytes.end - f.bytes.start) as f64, got: 0.0, what: What::Pieces(f) });
+        }
+        // All that are being answered share the line, and what one doesn't need goes to the others.
+        let mut left = self.rate * dt;
+        loop {
+            let on = self.going.iter().filter(|g| g.begins <= now && g.got < g.bytes).count();
+            if on == 0 || left < 1.0 {
+                break;
+            }
+            let each = left / on as f64;
+            for g in self.going.iter_mut().filter(|g| g.begins <= now && g.got < g.bytes) {
+                let more = each.min(g.bytes - g.got);
+                g.got += more;
+                left -= more;
+            }
+        }
+        let mut opened = Vec::new();
+        let mut over = Vec::new();
+        for (i, g) in self.going.iter().enumerate() {
+            let done = g.got >= g.bytes - 0.5;
+            match &g.what {
+                What::Opening(k) if done => {
+                    self.parts[*k] -= 1;
+                    if self.parts[*k] == 0 {
+                        self.line.add(*k, kinds[*k].pieces.list.clone(), &kinds[*k].came, vec![[0.0; 3]]);
+                        opened.push(*k as u32);
+                    }
+                }
+                What::Pieces(f) => {
+                    let to = f.bytes.start as f64 + g.got + 0.5;
+                    for p in f.pieces.clone() {
+                        let piece = &kinds[f.zone].pieces.list[p];
+                        if !kinds[f.zone].came[p] && (piece.at + u64::from(piece.len)) as f64 <= to {
+                            kinds[f.zone].bring(p);
+                            self.line.came(f.zone, p);
+                        }
+                    }
+                }
+                _ => {}
+            }
+            if done { over.push(i); }
+        }
+        for i in over.into_iter().rev() {
+            if let What::Pieces(f) = self.going.swap_remove(i).what {
+                self.line.over(&f, false, now);
+            }
+        }
+        let mut answered = Vec::new();
+        self.asks.retain_mut(|(a, needs)| {
+            needs.retain(|&p| !kinds[a.content as usize].came[p]);
+            if needs.is_empty() { answered.push(*a); }
+            !needs.is_empty()
+        });
+        (opened, answered)
     }
 }
 
@@ -214,7 +401,21 @@ fn main() -> Result<(), String> {
     let dump = option("--dump");
     let trace = a.iter().any(|x| x == "--trace");
     // Until one can fly, and no further: quicker.
+    let turn = a.iter().any(|x| x == "--turn");
+    let round = option("--round").map_or(0.0, |s| s.parse::<f64>().expect("seconds"));
     let to_fly = a.iter().any(|x| x == "--only-to-fly");
+    let line = How {
+        answer_s: option("--answer").map(|s| s.parse::<f64>().expect("milliseconds") / 1000.0),
+        requests: option("--requests").map_or(order::REQUESTS[0], |s| s.parse().expect("a number")),
+        gap: option("--gap").map_or(64, |s| s.parse::<u64>().expect("KB")) << 10,
+        hold_s: 0.0,
+    };
+    let by_tables = a.iter().any(|x| x == "--by-tables");
+    let rides: Vec<(String, u32, u32)> = option("--rides").map_or(Vec::new(), |s| s.split(',').filter_map(|r| {
+        let mut p = r.split(':');
+        Some((p.next()?.to_string(), p.next()?.parse().ok()?, p.next()?.parse().ok()?))
+    }).collect());
+    let plans: Vec<String> = option("--plans").map_or(vec![String::new()], |s| s.split(' ').map(String::from).collect());
     let brief = a.iter().any(|x| x == "--fly");
     let (only, parts) = (option("--only"), option("--parts"));
     let screens: Vec<Screen> = match option("--screen") {
@@ -234,7 +435,8 @@ fn main() -> Result<(), String> {
     let side = all.len().isqrt() as i32;
     let (mut kinds, mut files, mut costs) = (Vec::new(), Vec::new(), Vec::new());
     for n in &names {
-        let (k, r, both) = Kind::read(&a[1], n, most << 10)?;
+        let of_zone: Vec<(u32, u32)> = rides.iter().filter(|r| r.0 == *n).map(|r| (r.1, r.2)).collect();
+        let (k, r, both) = Kind::read(&a[1], n, most << 10, by_tables.then_some(&of_zone))?;
         kinds.push(k);
         files.push(r);
         costs.push(both);
@@ -242,6 +444,11 @@ fn main() -> Result<(), String> {
     if let Some(to) = &dump {
         std::fs::create_dir_all(to).map_err(|e| e.to_string())?;
         for k in &kinds { dump_packs(k, to)?; }
+    }
+    if let Some(names) = option("--movers") {
+        let names: Vec<String> = std::fs::read_to_string(names).map_err(|e| e.to_string())?.lines().map(|l| l.trim_start_matches("mover ").to_string()).collect();
+        for (k, c) in kinds.iter().zip(&costs) { tell_movers(k, &c.0, &names)?; }
+        return Ok(());
     }
     let kinds = Rc::new(RefCell::new(kinds));
     let world = std::fs::read(format!("{}/world.wsworld", a[1])).map_err(|e| e.to_string())?;
@@ -254,9 +461,15 @@ fn main() -> Result<(), String> {
     }
     for (name, pose) in SPOTS.iter().filter(|(n, _)| only.as_deref().is_none_or(|o| o == *n)) {
         for screen in &screens {
-            println!("== {name} {}, {:.0} rows", screen.name, screen.rows());
+          for plan in &plans {
+            let has = |w: &str| plan.split(',').any(|p| p == w);
+            let of = |w: &str| plan.split(',').find_map(|p| p.strip_prefix(w)?.strip_prefix('=')?.parse::<f64>().ok());
+            let (to_fly, round) = (to_fly || has("only"), of("round").unwrap_or(round));
+            let line = How { answer_s: of("answer").map(|v| v / 1000.0).or(line.answer_s), requests: of("requests").map_or(line.requests, |v| v as usize), gap: of("gap").map_or(line.gap, |v| v as u64 * 1024), hold_s: of("hold").unwrap_or(0.0) };
+            println!("== {name} {}, {:.0} rows {plan}", screen.name, screen.rows());
             kinds.borrow_mut().iter_mut().for_each(Kind::anew);
-            files = run(&names, name, *pose, screen, parts.as_deref() == Some(name), dump.as_deref(), trace, brief, to_fly, mbit, &all, side, files, &kinds, &costs, &errors);
+            files = run(&names, name, *pose, screen, parts.as_deref() == Some(name), dump.as_deref(), trace, brief, to_fly, turn, round, line, mbit, &all, side, files, &kinds, &costs, &errors);
+          }
         }
     }
     Ok(())
@@ -288,6 +501,62 @@ fn tell_parts(k: &Kind, asked: &[(bool, u32)], costs: &Costs, eye: [f32; 3], dir
         };
         let (d, c, r, ahead) = nearest;
         println!("part {} {} {} {} {} {:.2} {:.1} {:.1} {:.1} {:.1} {d:.1} {ahead:.3} {:.2}", size.get(&(near, g)).copied().unwrap_or(0), group.model, group.tier, u8::from(near), g, group.error.min(9999.0), c[0], c[1], c[2], r, group.error.min(9999.0) * px_at_1 / d);
+    }
+    Ok(())
+}
+
+/// For each zone: how many clumps of copies ride on something, how many stand still inside a mover's way, and what
+/// of the models' bytes hangs on each. `names`: words that a mover may be called, one a line.
+fn tell_movers(k: &Kind, costs: &Costs, names: &[String]) -> Result<(), String> {
+    let shard = k.start.shard()?;
+    let mut size = vec![0u64; costs.curves.len()];
+    for p in k.start.today.as_ref().unwrap().pieces() {
+        if let Of::Group(g) | Of::Near(g) = p.of
+            && let Some(g) = shard.tables.groups.get(g)
+        {
+            size[usize::from(g.model)] += u64::from(p.entry.len);
+        }
+    }
+    let inside = |c: &stream::costs::Clump, m: &format::Mover| (0..3).all(|k| c.at[k] >= m.swept_min[k] - 0.1 && c.at[k] <= m.swept_max[k] + 0.1);
+    let (mut rides, mut under) = (std::collections::BTreeSet::new(), std::collections::BTreeSet::new());
+    let (mut n, mut best) = ([0; 2], std::collections::HashMap::<u32, u64>::new());
+    for c in &costs.clumps {
+        if c.rides > 0 {
+            n[0] += 1;
+            if rides.insert(c.curve) { *best.entry(c.rides - 1).or_default() += size[c.curve as usize]; }
+        } else if shard.movers.iter().any(|m| inside(c, m)) {
+            n[1] += 1;
+            under.insert(c.curve);
+        }
+    }
+    let mb = |s: &std::collections::BTreeSet<u32>| s.iter().map(|&m| size[m as usize]).sum::<u64>() as f64 / 1e6;
+    println!("{}: {} movers, {} clumps; {} ride ({:.1} MB of models), {} stand still in a mover's way ({:.1} MB)", k.name, shard.movers.len(), costs.clumps.len(), n[0], mb(&rides), n[1], mb(&under));
+    let mut best: Vec<_> = best.into_iter().collect();
+    best.sort_by_key(|b| std::cmp::Reverse(b.1));
+    for (m, bytes) in best.into_iter().take(3) {
+        let r = &shard.movers[m as usize];
+        let name = names.iter().find(|n| format::name_hash(n) == r.name);
+        // How near what it carries ever comes to where a start in this zone looks from: along its keys, and by its box.
+        let keys = &shard.clip_keys[r.first_key as usize..][..r.key_count as usize];
+        let spot = SPOTS.iter().find(|s| s.0 == k.name).map_or([0.0; 3], |s| [s.1[0], s.1[1], s.1[2]]);
+        let turn = |q: [f32; 4], v: [f32; 3]| {
+            let cross = |a: [f32; 3], b: [f32; 3]| [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+            let u = [q[0], q[1], q[2]];
+            let t = cross(u, v).map(|x| 2.0 * x);
+            let w = cross(u, t);
+            std::array::from_fn::<f32, 3, _>(|n| v[n] + q[3] * t[n] + w[n])
+        };
+        for c in costs.clumps.iter().filter(|c| c.rides == m + 1 && r.parent < 0 && !keys.is_empty()) {
+            let first = &keys[0];
+            let own = turn([-first.rot[0], -first.rot[1], -first.rot[2], first.rot[3]], std::array::from_fn(|n| c.at[n] - first.pos[n]));
+            let away: Vec<f32> = keys.iter().map(|k| {
+                let at = turn(k.rot, own);
+                ((0..3).map(|n| (at[n] + k.pos[n] - spot[n]).powi(2)).sum::<f32>().sqrt() - c.radius).max(0.0)
+            }).collect();
+            let near = away.iter().enumerate().min_by(|a, b| a.1.total_cmp(b.1)).unwrap();
+            println!("    model {} (ball of {:.0} m) starts {:.0} m from the start's eye, and comes as near as {:.0} m after {:.0} s", c.curve, c.radius, away[0], near.1, keys[near.0].time * if keys.last().unwrap().time <= 1.0 { r.period } else { 1.0 });
+        }
+        println!("  mover {m} {}: {:.1} MB, its way {:?} to {:?}, {:.0} s", name.map_or("?", |n| n), bytes as f64 / 1e6, r.swept_min.map(|v| v.round()), r.swept_max.map(|v| v.round()), r.period);
     }
     Ok(())
 }
@@ -344,7 +613,7 @@ fn blocks_of(side: i32) -> usize {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn run(names: &[String], name: &str, pose: [f32; 5], screen: &Screen, parts: bool, dump: Option<&str>, trace: bool, brief: bool, to_fly: bool, mbit: f64, all: &[u32], side: i32, files: Vec<RealZone>, kinds: &Rc<RefCell<Vec<Kind>>>, costs: &[(Costs, Stands)], errors: &[f32]) -> Vec<RealZone> {
+fn run(names: &[String], name: &str, pose: [f32; 5], screen: &Screen, parts: bool, dump: Option<&str>, trace: bool, brief: bool, to_fly: bool, turn: bool, round_s: f64, line: How, mbit: f64, all: &[u32], side: i32, files: Vec<RealZone>, kinds: &Rc<RefCell<Vec<Kind>>>, costs: &[(Costs, Stands)], errors: &[f32]) -> Vec<RealZone> {
     let own = names.iter().position(|n| *n == name).unwrap() as u32;
     let mid = side / 2;
     // The nearest cell of that kind, as `nearest` in web/menu.js finds it: the first of those equally near.
@@ -378,30 +647,22 @@ fn run(names: &[String], name: &str, pose: [f32; 5], screen: &Screen, parts: boo
         rig.brain.set_costs(i, costs[i as usize].0.clone());
         rig.brain.set_stands(i, costs[i as usize].1.clone());
     }
-    let k2 = kinds.clone();
-    rig.host.wire_of = Some(Box::new(move |ask| {
-        let mut kinds = k2.borrow_mut();
-        let k = &mut kinds[ask.content as usize];
-        let what = ask.what as usize;
-        if ask.tiles {
-            k.tiles.push((ask.what, ask.pages.into()));
-        } else {
-            k.asked.insert((ask.near, ask.what));
+    let mut wire = Wire::new(names.len(), line, net.bytes_per_s);
+    match line.answer_s {
+        Some(_) => rig.host.parked = Some(Vec::new()),
+        None => {
+            let k2 = kinds.clone();
+            rig.host.wire_of = Some(Box::new(move |ask| {
+                let k = &mut k2.borrow_mut()[ask.content as usize];
+                k.needs(ask).into_iter().map(|p| k.bring(p)).sum()
+            }));
         }
-        let mut needs: Vec<usize> = match (ask.tiles, ask.near) {
-            (true, _) => k.of_tile[what..what + ask.pages as usize].to_vec(),
-            (_, true) => (0..k.of_near[what].len()).filter(|i| ask.first_page >> i & 1 == 1).flat_map(|i| k.of_near[what][i].clone()).collect(),
-            _ => k.of_group[what].clone(),
-        };
-        needs.sort_unstable();
-        needs.dedup();
-        needs.into_iter().map(|p| k.bring(p)).sum()
-    }));
+    }
     let (yaw, pitch) = (pose[3], pose[4]);
     // As `Camera` has it: 0 looks north, which is -z, and positive turns to the left.
     let dir = [-yaw.sin() * pitch.cos(), pitch.sin(), -yaw.cos() * pitch.cos()];
     rig.brain.look(dir);
-    rig.brain.line_brings(net.bytes_per_s as f32, 0.05);
+    rig.brain.line_brings(net.bytes_per_s as f32, line.answer_s.unwrap_or(0.05) as f32);
     let here = WorldPos::new(0, 0, [pose[0], pose[1], pose[2]]);
     let round: Vec<usize> = { let mut v: Vec<usize> = (-2..=2).flat_map(|z| (-2..=2).map(move |x| (x, z))).map(|(x, z)| cells[((z + half) * 13 + x + half) as usize] as usize).collect(); v.sort(); v.dedup(); v };
     let beside = |k: usize| (0..169).any(|i| cells[i] as usize == k && {
@@ -414,12 +675,29 @@ fn run(names: &[String], name: &str, pose: [f32; 5], screen: &Screen, parts: boo
     let mut coming: Vec<(f64, u32)> = Vec::new();
     // Seconds that openings take the line for.
     let mut waits_until = 0.0f64;
-    let mut to_open: Vec<usize> = Vec::new();
+    let (mut to_open, mut later): (Vec<usize>, Vec<usize>) = Default::default();
     let mut fit: Option<(f64, Vec<Sums>)> = None;
     let mut came: Vec<(bool, u32)> = Vec::new();
     let mut sharp_for = 0;
+    let mut told_at = 0.0;
     let steps = (300.0 / rig.step) as u64;
     for f in 0..steps {
+        // A half turn in half a second, a quarter of a second after take-off.
+        if let (true, Some((t, _))) = (turn, &fit) {
+            let since = rig.now - t;
+            let by = yaw + std::f32::consts::PI * ((since - 0.25) / 0.5).clamp(0.0, 1.0) as f32;
+            rig.brain.look([-by.sin() * pitch.cos(), pitch.sin(), -by.cos() * pitch.cos()]);
+            if since >= told_at {
+                let (s, most) = (&rig.brain.stats, rig.brain.fly_px());
+                let all: f64 = kinds.borrow().iter().flat_map(|k| k.sums).sum();
+                println!("turn {told_at:.2} s: {:.1}% over {most:.1} px, {:.1}% over {:.1}, {:.1}% over 27; worst {:.0}; {:.1} MB", 100.0 * rig.brain.rougher_than(most), 100.0 * rig.brain.rougher_than(2.0 * most), 2.0 * most, 100.0 * rig.brain.rougher_than(27.0), s.seen_px[0], all / 1e6);
+                told_at += 0.25;
+            }
+            if since > 5.0 {
+                break;
+            }
+        }
+        rig.brain.all_round_first(fit.as_ref().is_some_and(|(t, _)| rig.now - t < round_s));
         rig.frame(here, [0.0; 3], false, &mut |work| work());
         if f == 3 {
             let mut first: Vec<usize> = (0..names.len()).filter(|&k| beside(k)).collect();
@@ -438,13 +716,28 @@ fn run(names: &[String], name: &str, pose: [f32; 5], screen: &Screen, parts: boo
                 break;
             }
         }
+        if fit.as_ref().is_some_and(|(t, _)| rig.now - t >= line.hold_s) {
+            to_open.append(&mut later);
+        }
         for k in std::mem::take(&mut to_open) {
             if !std::mem::replace(&mut open[k], true) {
+                if line.answer_s.is_some() {
+                    let bytes = kinds.borrow_mut()[k].open(fit.is_none() && !beside(k));
+                    wire.open(k, bytes, rig.now);
+                    opened.push(format!("{}{}", if fit.is_some() { "(later) " } else { "" }, names[k]));
+                    coming.push((f64::INFINITY, k as u32));
+                    continue;
+                }
                 waits_until = waits_until.max(rig.now).max(rig.host.line_free) + kinds.borrow_mut()[k].open(fit.is_none() && !beside(k)) / net.bytes_per_s;
                 opened.push(format!("{}{}", if fit.is_some() { "(later) " } else { "" }, names[k]));
                 rig.host.line_free = waits_until;
                 coming.push((waits_until + net.latency_s, k as u32));
             }
+        }
+        if let Some(new) = rig.host.parked.as_mut().map(std::mem::take) {
+            let (open, answered) = wire.step(rig.now, rig.step, new, &mut kinds.borrow_mut(), fit.is_none());
+            for a in &answered { rig.host.bring(a, rig.now); }
+            for c in &mut coming { if open.contains(&c.1) { c.0 = rig.now; } }
         }
         coming.retain(|&(at, k)| {
             if at <= rig.now {
@@ -464,6 +757,11 @@ fn run(names: &[String], name: &str, pose: [f32; 5], screen: &Screen, parts: boo
             fit = Some((rig.now, kinds.borrow().iter().map(|k| k.sums).collect()));
             came = kinds.borrow()[own as usize].asked.iter().copied().collect();
             to_open = round.clone();
+            // The nearest first.
+            let away = |k: usize| (0..169).filter(|&i| cells[i] as usize == k).map(|i| (i as i32 % 13 - half).abs().max((i as i32 / 13 - half).abs())).min().unwrap();
+            to_open.sort_by_key(|&k| away(k));
+            later = to_open.iter().copied().filter(|&k| away(k) > 1).collect();
+            if line.hold_s > 0.0 { to_open.retain(|&k| away(k) <= 1); }
         }
         let s = &rig.brain.stats;
         let most = s.near_px.iter().chain(&s.seen_px).fold(0.0f32, |a, &b| a.max(b));
@@ -497,6 +795,7 @@ fn run(names: &[String], name: &str, pose: [f32; 5], screen: &Screen, parts: boo
             println!("{} in cell {} {}, {} kinds in the 5 x 5{}", name, home.1, home.2, round.len(), if sharp_for > 12 { "" } else { "; NOT SHARP after 300 s" });
             tell("fly", t, &first);
             tell("sharp", rig.now, &end);
+            println!("requests {}", wire.requests);
             println!("solids within 200 m: own {:.1}, others {:.1}; wrong by {most:.2} px, wanted {:.2}", mb(solids[own as usize]), mb(solids.iter().sum::<f64>() - solids[own as usize]), rig.brain.wanted_px());
             println!("opened {}", opened.join(", "));
             for (k, s) in kinds.borrow().iter().zip(&first) { if s.iter().sum::<f64>() > 0.0 { println!("  {:14} before flying: opening {:.1}, shapes {:.1}, tiles {:.1}; at the end {:.1}", k.name, mb(s[0]), mb(s[1]), mb(s[2]), mb(k.sums.iter().sum::<f64>())); } }
@@ -528,4 +827,19 @@ fn the_pools_are_as_large_as_the_pages() {
     assert!(rows.contains("self.pages as f32 / 25.0"));
     let share = include_str!("../../../crates/client/src/share.rs");
     assert!(share.contains("const PIXELS: [f64; 4] = [f64::INFINITY, 3.0e6, 1.5e6, f64::INFINITY];"));
+}
+
+/// With real files: `SHARDS="a.wshard b.wshard" cargo test -- --nocapture`. A clump rides or stands still by what its
+/// page says, and what stands still counts from where it stands, whatever flies over it.
+#[cfg(test)]
+#[test]
+fn what_only_stands_in_a_movers_way_stands_still() {
+    let Ok(files) = std::env::var("SHARDS") else { return };
+    for name in files.split_whitespace() {
+        let (folder, name) = name.trim_end_matches(".wshard").rsplit_once('/').unwrap();
+        let (k, _, (costs, stands)) = Kind::read(folder, name, 64 << 10, None).unwrap();
+        let shard = k.start.shard().unwrap();
+        assert_eq!(stands.told(&shard)[2], costs.clumps.iter().filter(|c| c.rides > 0).count(), "{name}");
+        tell_movers(&k, &costs, &[]).unwrap();
+    }
 }
