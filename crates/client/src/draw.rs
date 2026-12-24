@@ -61,6 +61,7 @@ const PLANT_ERROR: f32 = 6.0;
 const DEADLINE: f64 = 5.35;
 /// Groups of shader text kept ready to use.
 const STOCK: usize = 24;
+/// Where the time stands in a still picture, in seconds, unless `testMode` says `stillAt`: some faults only grow with the time a page runs.
 const STILL_AT: f64 = 100.0;
 /// Frames a new window size must hold still before the screen targets are made again.
 const RESIZE_AFTER: u32 = 12;
@@ -300,8 +301,9 @@ struct App {
     test: (u32, u32),
     crowns: u32,
     bare: bool,
-    /// The time stands at `STILL_AT`, so that two pictures can be compared.
+    /// The time stands at `still_at`, so that two pictures can be compared.
     still: bool,
+    still_at: f64,
     /// Draw also what is hidden.
     show_hidden: bool,
     names: bool,
@@ -383,6 +385,7 @@ impl App {
             self.crowns = mode >> 15 & 255;
             self.bare = mode & 16 != 0;
             self.still = mode >> 12 & 1 != 0;
+            self.still_at = n("stillAt").filter(|s| (0.0..1e6).contains(s)).unwrap_or(STILL_AT);
             self.show_hidden = mode >> 13 & 1 != 0;
             self.names = mode >> 14 & 1 != 0;
             self.show_missing = mode >> 23 & 1 != 0;
@@ -974,12 +977,12 @@ impl App {
         self.last_raf = raf;
         self.parts.begin(start);
         self.time = if self.still {
-            STILL_AT
+            self.still_at
         } else {
             self.time + dt as f64
         };
         self.clock = if self.still {
-            STILL_AT
+            self.still_at
         } else {
             let server = self.live.time(raf);
             self.ahead.go(self.time, dt.into(), server)
@@ -1889,6 +1892,7 @@ async fn run(
         crowns: 0,
         bare: false,
         still: false,
+        still_at: STILL_AT,
         show_hidden: false,
         names: false,
         show_missing: false,
