@@ -27,6 +27,8 @@ pub const DISTANCES: usize = 12;
 /// Samples to a pixel each way, unless the thing is so near that the picture would get larger than `WIDEST`.
 const SAMPLES: f32 = 3.0;
 const WIDEST: f32 = 288.0;
+/// Points at a distance that are worth a second look.
+const DOUBT: f32 = 10.0;
 /// The same for the second look at what is red: with less than a sample to a pixel thin things seem torn.
 const FINEST: f32 = 1600.0;
 /// Metres: what is larger is looked at by cells of `CELL`.
@@ -775,6 +777,12 @@ impl View {
         }
     }
 
+    /// The point of a sample at a depth.
+    fn at(&self, i: usize, depth: f32) -> Vec3 {
+        let q = self.corner + (Vec2::new((i % self.w) as f32, (i / self.w) as f32) + 0.5) / self.scale;
+        self.right * q.x + self.up * q.y + self.back * depth
+    }
+
     fn empty(&self) -> Mask {
         Mask { w: self.w, h: self.h, depth: vec![f32::MIN; self.w * self.h], color: vec![[0.0; 3]; self.w * self.h] }
     }
@@ -1010,9 +1018,15 @@ fn look(
         l.iter().for_each(|(t, p)| view.draw(&mut m, t, p, &|_| true));
         m
     };
+    // Whose the surface in sight is: asked once for a sample, and not for every triangle over it.
     let ours = |own: &dyn Fn(Vec3) -> bool| {
-        let mut o = view.empty();
-        drawn.iter().for_each(|(t, p, _)| view.draw(&mut o, t, p, &|q| inside(q) && own(q)));
+        let mut o = c.clone();
+        for i in (0..o.depth.len()).filter(|&i| c.has(i)) {
+            let q = view.at(i, c.depth[i]);
+            if !(inside(q) && own(q)) {
+                (o.depth[i], o.color[i]) = (f32::MIN, [0.0; 3]);
+            }
+        }
         o
     };
     let (mut l, c) = match (front, own) {
@@ -1080,13 +1094,14 @@ impl Thing {
         out
     }
 
-    /// With `only`, the two pictures at that distance and angle. With `again`, finer, behind what stands in front of
+    /// With `only`, the two pictures at that distance and angle. With what the first
+    /// look gave, finer, behind what stands in front of
     /// it, and with nothing taken for it that is nearer to something beside it.
     fn row(
         &self,
         z: &Zone,
         whole: &Whole,
-        again: bool,
+        first: Option<&Row>,
         only: Option<(f32, u8)>,
         shot: &mut Option<[Mask; 2]>,
     ) -> Option<Row> {
@@ -1105,7 +1120,10 @@ impl Thing {
             .collect();
         let see = self.list == List::Water;
         let mut tree = None;
-        let (widest, again) = (if again { FINEST } else { WIDEST }, again && (self.model == 0 || self.batch.is_some()));
+        let (widest, again) = (
+            if first.is_some() { FINEST } else { WIDEST },
+            first.is_some() && (self.model == 0 || self.batch.is_some()),
+        );
         let room = |reach: f32| {
             let room = Vec3::splat((long / 2.0).max(2.0).max(2.0 * reach));
             (self.lo - room, self.hi + room)
@@ -1113,6 +1131,10 @@ impl Thing {
         let beside = if again { whole.beside(z, room(most), self) } else { vec![] };
         let others = again.then(|| Bvh::new(&beside.iter().map(|b| b.0).collect::<Vec<_>>()));
         let mut looks = vec![];
+        // How far each triangle of a part is from the thing: its middle, and how far that is from its corners.
+        let mut ways: FxHashMap<usize, Vec<(f32, f32)>> = FxHashMap::default();
+        // The same steps from further away are the same shape with fewer pixels: nothing new can break.
+        let mut last: [Vec<usize>; 3] = Default::default();
         for k in 0..DISTANCES {
             let away = near * (far / near).powf(k as f32 / (DISTANCES - 1) as f32);
             let reach = REACH * away / K_OVER_LIMIT / self.size + 0.01;
@@ -1126,16 +1148,25 @@ impl Thing {
                 if self.batch.is_some_and(|b| z.drawn(b, eye)) {
                     continue;
                 }
-                let there: Vec<&&Part> = close
+                let there: Vec<(usize, &&Part)> = close
                     .iter()
-                    .filter(|p| {
+                    .enumerate()
+                    .filter(|(_, p)| {
                         z.shown(p, eye) && !(p.lo - reach).cmpgt(self.hi).any() && !(p.hi + reach).cmplt(self.lo).any()
                     })
-                    .filter(|p| self.veils.is_empty() || !p.leaves)
-                    .filter(|p| see == see_through(p) || p.source != NONE && z.groups[p.group as usize].tier > 4)
+                    .filter(|(_, p)| self.veils.is_empty() || !p.leaves)
+                    .filter(|(_, p)| see == see_through(p) || p.source != NONE && z.groups[p.group as usize].tier > 4)
                     .collect();
-                if self.batch.is_none() && z.break_one_in == 0 && there.iter().all(|p| p.source == NONE) {
+                if self.batch.is_none() && z.break_one_in == 0 && there.iter().all(|(_, p)| p.source == NONE) {
                     // The source itself.
+                    continue;
+                }
+                let steps: Vec<usize> = there.iter().map(|t| t.0).collect();
+                if self.veils.is_empty() && only.is_none() && steps == last[angle] {
+                    continue;
+                }
+                last[angle] = steps;
+                if first.is_some_and(|f| f.looks.iter().any(|l| l.distance == away && l.score < DOUBT)) {
                     continue;
                 }
                 let tree = tree.get_or_insert_with(|| Bvh::new(&self.tris));
@@ -1143,19 +1174,30 @@ impl Thing {
                 // A model has nothing beside it.
                 let alone = self.batch.is_none() && self.model > 0;
                 let wide = |q: Vec3| !self.cut || q.cmpge(self.lo - reach).all() && q.cmple(self.hi + reach).all();
-                // How far a triangle is from the thing, once for all of it: most are near throughout, or nowhere.
-                let parts = there.iter().flat_map(|p| p.tris.iter().zip(&p.colors));
-                let drawn: Vec<(&Tri, &Colors, bool)> = parts
-                    .filter_map(|(t, c)| {
-                        if alone {
-                            return Some((t, c, true));
+                let mut drawn: Vec<(&Tri, &Colors, bool)> = vec![];
+                for (n, p) in &there {
+                    if alone {
+                        drawn.extend(p.tris.iter().zip(&p.colors).map(|(t, c)| (t, c, true)));
+                        continue;
+                    }
+                    let ways = ways.entry(*n).or_insert_with(|| {
+                        let way = |t: &Tri| {
+                            let mid = (t[0] + t[1] + t[2]) / 3.0;
+                            let round = t.iter().map(|p| p.distance(mid)).fold(0.0, f32::max) + 1e-3;
+                            (tree.nearest(mid, most + round + 0.02).map_or(f32::MAX, |n| n.0), round)
+                        };
+                        p.tris.iter().map(way).collect()
+                    });
+                    for ((t, c), (d, round)) in p.tris.iter().zip(&p.colors).zip(ways) {
+                        if *d < reach + *round {
+                            // Most are near throughout, or nowhere.
+                            drawn.push((t, c, *d + *round < reach));
                         }
-                        let mid = (t[0] + t[1] + t[2]) / 3.0;
-                        let round = t.iter().map(|p| p.distance(mid)).fold(0.0, f32::max) + 1e-3;
-                        let (d, _) = tree.nearest(mid, reach + round)?;
-                        Some((t, c, d + round < reach))
-                    })
-                    .collect();
+                    }
+                }
+                // From the front to the back, so that little is asked about what lies behind.
+                let back = View::new(angle, self.lo, self.hi, 1.0).back;
+                drawn.sort_by_cached_key(|(t, ..)| ((t[0] + t[1] + t[2]).dot(back) * -64.0) as i64);
                 let near = |q: Vec3, sure: bool| wide(q) && (sure || tree.near_enough(q, reach, reach * 0.9).is_some());
                 let mine = |q: Vec3| {
                     let Some((d, _)) = tree.nearest(q, reach) else { return false };
@@ -1202,7 +1244,7 @@ impl Thing {
                 if only.is_some() {
                     *shot = Some(both);
                 }
-                if let Some(p) = there.iter().max_by_key(|p| z.groups[p.group as usize].tier) {
+                if let Some(p) = there.iter().map(|t| t.1).max_by_key(|p| z.groups[p.group as usize].tier) {
                     (l.tier, l.group) = (z.groups[p.group as usize].tier, p.group);
                 }
                 if l.score > worst.score || angle == 0 {
@@ -1258,27 +1300,25 @@ pub fn sheet(z: &Zone, shots: usize) -> (Vec<Row>, Vec<Shot>) {
     // What is red is looked at again, finer, with what stands beside it and in front of it: a tree that stands once has
     // its leaves there, and a tree at a cliff isn't taken for the cliff.
     let score = |t: &Thing| {
-        let bare = t.row(z, &whole, false, None, &mut None)?;
-        let again = bare.worst.score > RED && matches!(t.list, List::Things | List::Crowns);
-        if again { Some((t.row(z, &whole, true, None, &mut None)?, true)) } else { Some((bare, false)) }
+        let first = t.row(z, &whole, None, None, &mut None)?;
+        let again = first.worst.score > RED && matches!(t.list, List::Things | List::Crowns);
+        Some(if again { (t.row(z, &whole, Some(&first), None, &mut None)?, Some(first)) } else { (first, None) })
     };
-    let scored: Vec<(Row, bool, usize)> =
-        list.par_iter().enumerate().filter_map(|(i, t)| score(t).map(|(r, all)| (r, all, i))).collect();
-    let veiled: rustc_hash::FxHashSet<usize> = scored.iter().filter(|r| r.1).map(|r| r.2).collect();
-    let mut rows: Vec<(Row, usize)> = scored.into_iter().map(|(r, _, i)| (r, i)).collect();
+    let scored = list.par_iter().enumerate().filter_map(|(i, t)| score(t).map(|(r, first)| (r, (i, first))));
+    let mut rows: Vec<(Row, (usize, Option<Row>))> = scored.collect();
     rows.sort_by(|(a, _), (b, _)| b.worst.score.total_cmp(&a.worst.score).then(a.at[0].total_cmp(&b.at[0])));
     let mut seen = rustc_hash::FxHashSet::default();
     rows.retain(|(r, _)| r.model == 0 || seen.insert(r.model));
     let (mut kinds, mut each) = (rustc_hash::FxHashSet::default(), FxHashMap::<List, usize>::default());
     let mut out = vec![];
-    for (row, (r, i)) in rows.iter().enumerate() {
+    for (row, (r, (i, first))) in rows.iter().enumerate() {
         let n = each.entry(r.list).or_default();
         if *n >= shots || !kinds.insert(r.like) {
             continue;
         }
         *n += 1;
         let mut shot = None;
-        list[*i].row(z, &whole, veiled.contains(i), Some((r.worst.distance, r.worst.angle)), &mut shot);
+        list[*i].row(z, &whole, first.as_ref(), Some((r.worst.distance, r.worst.angle)), &mut shot);
         if let Some([s, d]) = shot {
             let plain = |m: &Mask| {
                 (0..m.h * m.w).map(|i| if m.has(i) { m.color[i].map(|v| (v as u8).max(40)) } else { [0; 3] }).collect()
