@@ -102,14 +102,15 @@ function pageToTry(): [page: string, data: string] {
 
 // ---- one visit -----------------------------------------------------------------------------------
 
-/** Runs in the page: how far it is, and everything that it says itself. */
+/** Runs in the page: how far it is, and everything that it says itself. `ready`: all is here, as `web/menu.js` tells
+ *  it. The engine can fly long before that, since zones come in small pieces. */
 const LOOK = `(() => {
   const seen = (e) => !!e && e.checkVisibility({ visibilityProperty: true, opacityProperty: true });
   const text = (e) => (seen(e) ? e.innerText.replace(/\\s+/g, " ").trim() : "");
   const of = (pick) => text(document.querySelector(pick)), button = document.querySelector("#menu .early"), ask = (f) => { try { return f() ?? null; } catch (e) { return String(e); } };
   const how = ask(() => window.loadingScreen?.progress?.()) ?? {};
   return {
-    button: seen(button) && !button.disabled, ready: !!how.ready || ask(() => window.engine2?.canFly?.()) === true, share: how.share ?? 0,
+    button: seen(button) && !button.disabled, ready: how.ready ?? ask(() => window.engine2?.canFly?.()) === true, share: how.share ?? 0,
     frames: ask(() => window.engine2?.progress?.()?.frames) ?? 0, mode: document.getElementById("menu")?.dataset.mode ?? "no menu", state: ask(() => window.engine2?.state?.()) ?? "no engine",
     fault: of("#loading .fault"), menu: of("#menu .come"), waits: of("#menu .early"), alert: [...document.querySelectorAll("[role=alert], [role=status], #menu-note, #paused")].map(text).filter(Boolean).join(" | "),
     isolated: self.crossOriginIsolated, all: document.body?.innerText.replace(/\\s+/g, " ").trim().slice(0, 500) ?? "",
