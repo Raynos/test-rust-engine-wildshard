@@ -30,7 +30,7 @@ const LEAVES: Record<string, { gone: number; thin: number }> = {
  *  The cook closes its cards to a shape of four triangles, a spruce's by 2 km and a broad tree's by 4, so it never has to leave. */
 const FULL = { thin: 180, gone: 430 }, FAR_SHOWN = 24;
 /** A full cliff leaves, and how many points the plain one has that stays. */
-const CLIFF = { thin: 250, gone: 500 }, PLAIN = 140, ROCK = { thin: 130, gone: 300 }, ROCK_LAST = { thin: 600, gone: 1100 };
+const CLIFF = { thin: 250, gone: 500 }, SINKS = { thin: 250, gone: 400 }, SKYLINE = 80, PLAIN = 140, ROCK = { thin: 130, gone: 300 }, ROCK_LAST = { thin: 600, gone: 1100 };
 const HALF = 250, f32 = (n: number): Float32Array => new Float32Array(n);
 export interface Report { [what: string]: { shapes: number; copies: number; triangles: number } }
 
@@ -115,15 +115,28 @@ export async function convert(room: Room, zone: Zone, maps: Meadow, world: Objec
   const whole = !!process.env.NALATI_WHOLE, height = (x: number, z: number): number => (inside(x, z, 1) ? w.zone.heightAt(x, z) : -Infinity);   // (no ground past the edge to hide anything)
   // They have no backs. Those that stand along the zone's edge are seen from the road behind them as well.
   const both = material(land.rock, {}, { side: 'double' }), RIM = 16;
-  for (const s of w.cliffs.sets) for (const rim of [false, true]) {
-    const list = s.places.map((p: any) => p.m).filter((m: Matrix4) => inside(m.elements[12], m.elements[14]) && inside(m.elements[12], m.elements[14], RIM) !== rim);
+  // The walls on the outer face, where the mountains end at the border, stand there only near by: the land is painted as the same rock and has the
+  // big folds itself. They sink into it one by one, for each wall's origin is in the hill. The highest stay to the end, for they are the skyline.
+  const outer = (m: Matrix4): boolean => {
+    if (!travel.on) return false;
+    const x = m.elements[12], z = m.elements[14], wide = Math.abs(x) > Math.abs(z), sx = wide ? Math.sign(x) : 0, sz = wide ? 0 : Math.sign(z);
+    return !inside(x, z, 60) && w.zone.heightAt(x - sx * 5, z - sz * 5) - w.zone.heightAt(x + sx * 5, z + sz * 5) > 5;
+  };
+  const crest = (m: Matrix4): number => m.elements[13] + 8 - Math.max(...[0, 4, 8, 12, 16].map((r) => { const x = m.elements[12], z = m.elements[14], k = 1 - r / (Math.hypot(x, z) || 1); return w.zone.heightAt(x * k, z * k); }));
+  const face: Matrix4[] = w.cliffs.sets.flatMap((s: any) => s.places.map((p: any) => p.m)).filter((m: Matrix4) => inside(m.elements[12], m.elements[14]) && outer(m));
+  const skyline = new Set(face.filter((m) => m.elements[13] > 25 && crest(m) > 0).sort((a, b) => crest(b) - crest(a)).slice(0, SKYLINE)), sinks = new Set(face.filter((m) => !skyline.has(m)));
+  if (process.env.NALATI_COUNT) console.log(`rock walls: ${face.length} on the outer face, ${skyline.size} of them stay to the end`);
+  for (const s of w.cliffs.sets) for (const part of travel.on ? ['own', 'rim', 'sinks', 'skyline'] : ['own', 'rim']) {
+    const rim = part !== 'own', list = s.places.map((p: any) => p.m).filter((m: Matrix4) => inside(m.elements[12], m.elements[14])
+      && (part === 'sinks' ? sinks.has(m) : part === 'skyline' ? skyline.has(m) : !sinks.has(m) && !skyline.has(m) && inside(m.elements[12], m.elements[14], RIM) !== rim));
     const wall = CLIFF_NAMES.some(name => s.near.geometry === kit[name]?.near);
     if (list.length) for (const { g, at } of unburied(plain(s.near.geometry, 'aColor'), list, whole ? 0 : rim ? 4 : 8, height)) {
-      const part = copies('cliffs', g, rim ? both : stone, at);
-      if (part && wall) kind(part, 'rock');
-      if (!part || !travel.on) continue;
+      const full = copies(part === 'sinks' ? 'outer cliffs' : 'cliffs', g, rim ? both : stone, at);
+      if (full && wall) kind(full, 'rock');
+      if (!full || !travel.on) continue;
+      if (part === 'sinks') { far(full, 'none', SINKS); continue; }
       // A cliff leaves, and a plain rock stays in its place.
-      far(part, 'none', CLIFF); const rest = copies('far cliffs', await plainRock(g, PLAIN), rim ? both : stone, at); if (rest) throwsShade(rest, false);
+      far(full, 'none', CLIFF); const rest = copies('far cliffs', await plainRock(g, part === 'skyline' ? 35 : PLAIN), rim ? both : stone, at); if (rest) throwsShade(rest, false);
     }
   }
   // (the room never draws these from more than its middle build)

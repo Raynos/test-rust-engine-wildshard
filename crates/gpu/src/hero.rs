@@ -21,6 +21,7 @@ pub fn code() -> String {
         include_str!("../../../packages/shader/prelude/helpers.wgsl"),
         include_str!("wgsl/shade.wgsl"),
         include_str!("wgsl/hero_row.wgsl"),
+        include_str!("wgsl/hero_own.wgsl"),
         include_str!("wgsl/hero.wgsl"),
         include_str!("wgsl/spirit.wgsl"),
     ]
@@ -40,6 +41,14 @@ pub fn light_code() -> String {
 /// Bytes of `Found` in hero_light.wgsl, all of them 255 at first, and of `HeroLight`.
 pub const FOUND: usize = 44;
 pub const KEPT: usize = 48;
+/// `HeroLight` in hero_row.wgsl.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Pod, Zeroable)]
+pub struct HeroLight {
+    pub light: [f32; 4],
+    pub lamps: [u32; 4],
+    pub water: [f32; 4],
+}
 /// Where the height of the water is in the second.
 pub const WATER: usize = 32;
 /// The first words of `FallsOn` as each frame starts, and corners that it has room for.
@@ -79,6 +88,8 @@ pub struct Stand {
     /// On its board, which hovers over water too: water is looked for so many metres below. 0: on foot.
     pub board: f32,
     pub part: Part,
+    /// Somebody else, who changes into one of the crowd and back (`crowd.rs`).
+    pub other: bool,
 }
 
 /// What of a body is there while it turns into another, in metres over its feet.
@@ -138,12 +149,7 @@ impl HeroRow {
         row.low = hero.low.extend(0.0).into();
         row.size = hero.size.extend(0.0).into();
         for (to, p) in row.paints.iter_mut().zip(&hero.paints) {
-            let [r, g, b] = p.colour;
-            let of = match p.spirit {
-                0 => p.cut as u8,
-                part => part + 1,
-            };
-            *to = [r, g, b, of as f32];
+            *to = paint(p);
         }
         Ok(row)
     }
@@ -157,7 +163,7 @@ impl HeroRow {
         self.sky = [s.light[1], s.follow, s.feet_lit as u8 as f32, s.board];
         self.sun = s.to_sun.extend(s.part.shade).into();
         self.change = [s.part.from, s.part.to, s.part.colours, s.part.light];
-        self.place = [s.space, 0, 0, 0];
+        self.place = [s.space, s.other as u32, 0, 0];
     }
 
     /// Puts a spirit's light where its bones are now. After `stand` and the bones.
@@ -189,13 +195,25 @@ impl HeroRow {
     }
 }
 
+/// A paint as the shaders have it.
+pub(crate) fn paint(p: &hero::Paint) -> [f32; 4] {
+    let [r, g, b] = p.colour;
+    let of = match p.spirit {
+        0 => p.cut as u8,
+        part => part + 1,
+    };
+    [r, g, b, of as f32]
+}
+
 /// It is made of light, with its shader in spirit.wgsl.
 pub fn is_spirit(hero: &Hero) -> bool {
     hero.paints.iter().any(|p| p.spirit > 0)
 }
 
 #[cfg(target_arch = "wasm32")]
-pub use card::{HeroPainter, Tools};
+pub(crate) use card::{COMPUTE, FRAGMENT, Maker, VERTEX, all, corner, filled, one_by_one, whole};
+#[cfg(target_arch = "wasm32")]
+pub use card::{HeroPainter, Kind, Tools};
 
 #[cfg(target_arch = "wasm32")]
 mod card {
@@ -214,12 +232,13 @@ mod card {
     use wasm_bindgen_futures::JsFuture;
     use web_sys::{
         GpuBindGroup, GpuBindGroupLayout, GpuBuffer, GpuCommandEncoder, GpuComputePipeline,
-        GpuIndexFormat, GpuRenderPassEncoder, GpuRenderPipeline, GpuShaderModule, GpuTexture,
+        GpuDevice, GpuIndexFormat, GpuRenderPassEncoder, GpuRenderPipeline, GpuShaderModule,
+        GpuTexture,
     };
 
-    const VERTEX: u32 = 1;
-    const FRAGMENT: u32 = 2;
-    const COMPUTE: u32 = 4;
+    pub(crate) const VERTEX: u32 = 1;
+    pub(crate) const FRAGMENT: u32 = 2;
+    pub(crate) const COMPUTE: u32 = 4;
     // GPUBufferUsage and GPUTextureUsage values, from the WebGPU specification.
     const INDEX: u32 = 0x10;
     const CORNERS: u32 = 0x20;
@@ -241,7 +260,27 @@ mod card {
     fn text(e: JsValue) -> String {
         message(&e)
     }
-    fn all(parts: &[Object]) -> JsValue {
+    /// How a corner lies in its buffer.
+    pub(crate) fn corner() -> Object {
+        let parts: Vec<Object> = (0u32..)
+            .zip(CORNER)
+            .map(|(i, (format, at))| {
+                obj(&[
+                    ("shaderLocation", i.into()),
+                    ("format", format.into()),
+                    ("offset", at.into()),
+                ])
+            })
+            .collect();
+        obj(&[
+            ("arrayStride", (hero::VERTEX as u32).into()),
+            ("attributes", all(&parts)),
+        ])
+    }
+    pub(crate) fn whole(b: &GpuBuffer) -> JsValue {
+        obj(&[("buffer", b.into())]).into()
+    }
+    pub(crate) fn all(parts: &[Object]) -> JsValue {
         list(&parts.iter().map(|p| p.as_ref()).collect::<Vec<_>>())
     }
 
@@ -256,20 +295,17 @@ mod card {
         Failed,
     }
 
-    /// One body on the card. A frame allocates nothing in Rust.
-    pub struct HeroPainter {
-        hero: Hero,
-        row: HeroRow,
-        rows: GpuBuffer,
-        found: GpuBuffer,
-        corners: GpuBuffer,
-        indexes: GpuBuffer,
-        place: GpuBindGroup,
-        looks: GpuBindGroup,
-        ground_light: GpuBindGroup,
+    /// What all bodies from one file share.
+    pub struct Kind {
+        pub(crate) hero: Hero,
+        pub(crate) corners: GpuBuffer,
+        pub(crate) indexes: GpuBuffer,
+        /// Its picture, and how it is looked up.
+        pub(crate) seen: [JsValue; 2],
+        nearer: JsValue,
+        layouts: [GpuBindGroupLayout; 3],
         find: GpuComputePipeline,
         keep: GpuComputePipeline,
-        sun_pass: Object,
         sun: GpuRenderPipeline,
         body: GpuRenderPipeline,
         /// Its depth, and its light over what is behind. Only a spirit has them.
@@ -278,10 +314,25 @@ mod card {
         edge: GpuRenderPipeline,
         under: GpuRenderPipeline,
         ground: GpuRenderPipeline,
-        falls: GpuBuffer,
-        falls_on: GpuBuffer,
-        kept: GpuBuffer,
-        back: GpuBuffer,
+        picture: GpuTexture,
+    }
+    /// The browser would keep all of that until it tidies up, and that may take minutes.
+    impl Drop for Kind {
+        fn drop(&mut self) {
+            self.corners.destroy();
+            self.indexes.destroy();
+            self.picture.destroy();
+        }
+    }
+
+    /// One body on the card. A frame allocates nothing in Rust.
+    pub struct HeroPainter {
+        kind: Rc<Kind>,
+        row: HeroRow,
+        own: Own,
+        place: GpuBindGroup,
+        looks: GpuBindGroup,
+        sun_pass: Object,
         on_way: Rc<Cell<Back>>,
         came: (Function, Function),
         /// The height of the water around it, in metres of the zone's cell, some frames ago.
@@ -289,58 +340,68 @@ mod card {
         /// Somebody has said where it stands.
         stands: bool,
         part: Part,
-        /// Its picture, and what the sun sees.
-        pictures: [GpuTexture; 2],
+        /// What the sun sees.
+        by_sun: GpuTexture,
     }
-    /// The browser would keep all of that until it tidies up, and that may take minutes.
     impl Drop for HeroPainter {
         fn drop(&mut self) {
-            let small = [
+            self.by_sun.destroy();
+        }
+    }
+
+    /// The buffers of one body.
+    struct Own {
+        rows: GpuBuffer,
+        found: GpuBuffer,
+        kept: GpuBuffer,
+        back: GpuBuffer,
+        falls: GpuBuffer,
+        falls_on: GpuBuffer,
+        light_layout: GpuBindGroupLayout,
+        ground_light: GpuBindGroup,
+    }
+    impl Drop for Own {
+        fn drop(&mut self) {
+            let all = [
                 &self.rows,
-                &self.falls,
-                &self.falls_on,
+                &self.found,
                 &self.kept,
                 &self.back,
+                &self.falls,
+                &self.falls_on,
             ];
-            for b in small
-                .into_iter()
-                .chain([&self.corners, &self.indexes, &self.found])
-            {
-                b.destroy();
-            }
-            self.pictures.iter().for_each(GpuTexture::destroy);
+            all.into_iter().for_each(GpuBuffer::destroy);
         }
     }
 
     /// What `HeroPainter::new` needs of the renderer, so that nothing of that is borrowed while it waits.
     pub struct Tools {
-        device: web_sys::GpuDevice,
+        make: Maker,
         queue: web_sys::GpuQueue,
         world: GpuBindGroupLayout,
-        light: &'static str,
-        samples: u32,
-        rows: GpuBuffer,
-        found: GpuBuffer,
         corners: GpuBuffer,
         indexes: GpuBuffer,
-        kept: GpuBuffer,
-        back: GpuBuffer,
-        falls: GpuBuffer,
-        falls_on: GpuBuffer,
-        ground_light: (GpuBindGroupLayout, GpuBindGroup),
+        own: Own,
     }
 
-    impl Tools {
-        /// Makes the buffers and fills them.
-        pub fn new(gpu: &Gpu, pools: &Pools, hero: &Hero, file: &[u8]) -> Result<Self, String> {
-            let filled = |label: &str, bytes: &[u8], usage: u32| -> Result<GpuBuffer, String> {
-                // Both the size and what is written must be a multiple of 4.
-                let mut whole = bytes.to_vec();
-                whole.resize(bytes.len().next_multiple_of(4), 0);
-                let b = buffer(gpu, label, whole.len() as u64, usage | COPY_DST)?;
-                pools.write(&b, 0, &whole);
-                Ok(b)
-            };
+    /// Both the size and what is written must be a multiple of 4.
+    pub(crate) fn filled(
+        gpu: &Gpu,
+        pools: &Pools,
+        name: &str,
+        b: &[u8],
+        usage: u32,
+    ) -> Result<GpuBuffer, String> {
+        let mut whole = b.to_vec();
+        whole.resize(b.len().next_multiple_of(4), 0);
+        let made = buffer(gpu, name, whole.len() as u64, usage | COPY_DST)?;
+        pools.write(&made, 0, &whole);
+        Ok(made)
+    }
+
+    impl Own {
+        fn new(gpu: &Gpu, pools: &Pools) -> Result<Self, String> {
+            let filled = |name, b: &[u8], usage| filled(gpu, pools, name, b, usage);
             let bytes = size_of::<HeroRow>() as u64;
             let rows = buffer(gpu, "hero", bytes, UNIFORM | COPY_DST)?;
             let found = filled("ground under the hero", &[255; FOUND], STORAGE)?;
@@ -370,28 +431,61 @@ mod card {
                 (8, &rows, "uniform"),
                 (9, &falls_on, rw),
             ];
-            let lit = layout(gpu, &parts.map(|(n, _, kind)| (n, COMPUTE, kind)));
-            let whole = |b: &GpuBuffer| JsValue::from(obj(&[("buffer", b.into())]));
-            let group = bind(gpu, &lit, &parts.map(|(n, b, _)| (n, whole(b))));
-            Ok(Tools {
-                device: gpu.device.clone(),
-                queue: gpu.queue.clone(),
-                world: pools.world_layout.clone(),
-                light: gpu.light_format,
-                samples: gpu.setup.samples,
+            let light_layout = layout(gpu, &parts.map(|(n, _, kind)| (n, COMPUTE, kind)));
+            let ground_light = bind(gpu, &light_layout, &parts.map(|(n, b, _)| (n, whole(b))));
+            Ok(Self {
                 rows,
                 found,
                 kept,
                 back,
                 falls,
                 falls_on,
-                ground_light: (lit, group),
+                light_layout,
+                ground_light,
+            })
+        }
+    }
+
+    fn tied(device: &GpuDevice, layout: &GpuBindGroupLayout, parts: &[JsValue]) -> GpuBindGroup {
+        let parts: Vec<Object> = (0u32..)
+            .zip(parts)
+            .map(|(i, r)| obj(&[("binding", i.into()), ("resource", r.clone())]))
+            .collect();
+        let d = obj(&[("layout", layout.into()), ("entries", all(&parts))]);
+        device.create_bind_group(d.unchecked_ref())
+    }
+
+    impl Tools {
+        /// Makes the buffers and fills them.
+        pub fn new(gpu: &Gpu, pools: &Pools, hero: &Hero, file: &[u8]) -> Result<Self, String> {
+            let filled = |name, b: &[u8], usage| filled(gpu, pools, name, b, usage);
+            Ok(Tools {
+                make: Maker::new(gpu),
+                queue: gpu.queue.clone(),
+                world: pools.world_layout.clone(),
+                own: Own::new(gpu, pools)?,
                 corners: filled("hero corners", &file[hero.corners.clone()], CORNERS)?,
                 indexes: filled("hero indexes", &file[hero.indexes.clone()], INDEX)?,
             })
         }
+    }
 
-        fn layout(&self, parts: &[(u32, &str, Object)]) -> Result<GpuBindGroupLayout, String> {
+    /// Makes bind groups and pipelines.
+    pub(crate) struct Maker {
+        pub device: GpuDevice,
+        /// The format of the light that is drawn to, and samples of a pixel.
+        pub light: &'static str,
+        pub samples: u32,
+    }
+    impl Maker {
+        pub fn new(gpu: &Gpu) -> Self {
+            Self {
+                device: gpu.device.clone(),
+                light: gpu.light_format,
+                samples: gpu.setup.samples,
+            }
+        }
+        pub fn layout(&self, parts: &[(u32, &str, Object)]) -> Result<GpuBindGroupLayout, String> {
             let parts: Vec<Object> = (0u32..)
                 .zip(parts)
                 .map(|(i, (stages, kind, what))| {
@@ -406,28 +500,23 @@ mod card {
                 .create_bind_group_layout(obj(&[("entries", all(&parts))]).unchecked_ref())
                 .map_err(text)
         }
-        fn layouts(&self, parts: &[&GpuBindGroupLayout]) -> JsValue {
+        pub fn layouts(&self, parts: &[&GpuBindGroupLayout]) -> JsValue {
             let parts: Vec<&JsValue> = parts.iter().map(|p| p.as_ref()).collect();
             let d = obj(&[("bindGroupLayouts", list(&parts))]);
             self.device.create_pipeline_layout(d.unchecked_ref()).into()
         }
-        fn bind(&self, layout: &GpuBindGroupLayout, parts: &[JsValue]) -> GpuBindGroup {
-            let parts: Vec<Object> = (0u32..)
-                .zip(parts)
-                .map(|(i, r)| obj(&[("binding", i.into()), ("resource", r.clone())]))
-                .collect();
-            let d = obj(&[("layout", layout.into()), ("entries", all(&parts))]);
-            self.device.create_bind_group(d.unchecked_ref())
+        pub fn bind(&self, layout: &GpuBindGroupLayout, parts: &[JsValue]) -> GpuBindGroup {
+            tied(&self.device, layout, parts)
         }
-        fn module(&self, code: &str) -> GpuShaderModule {
+        pub fn module(&self, code: &str) -> GpuShaderModule {
             self.device
                 .create_shader_module(obj(&[("code", code.into())]).unchecked_ref())
         }
-        fn start(&self, d: &Object, m: GpuShaderModule) -> (Promise, GpuShaderModule) {
+        pub fn start(&self, d: &Object, m: GpuShaderModule) -> (Promise, GpuShaderModule) {
             let p = self.device.create_render_pipeline_async(d.unchecked_ref());
             (p.unchecked_into(), m)
         }
-        fn sampler(&self, more: &[(&str, JsValue)]) -> JsValue {
+        pub fn sampler(&self, more: &[(&str, JsValue)]) -> JsValue {
             let d = obj(&[
                 ("magFilter", "linear".into()),
                 ("minFilter", "linear".into()),
@@ -441,11 +530,26 @@ mod card {
         }
     }
 
+    /// Without a word to the loading screen, which is long gone.
+    pub(crate) async fn one_by_one(orders: Vec<Order<'_>>) -> Result<Vec<JsValue>, String> {
+        let mut done = Vec::with_capacity(orders.len());
+        for order in orders {
+            let (promise, module) = (order.start)();
+            match JsFuture::from(promise).await {
+                Ok(p) => done.push(p),
+                Err(e) => {
+                    let detail = compile_messages(&module).await;
+                    return Err(format!("{}: {}\n{detail}", order.name, message(&e)));
+                }
+            }
+        }
+        Ok(done)
+    }
+
     impl HeroPainter {
         /// Decodes the picture and compiles its pipelines. It takes some frames, and holds none of them up.
         pub async fn new(tools: Tools, hero: Hero, file: &[u8]) -> Result<Self, String> {
-            let t = &tools;
-            let row = HeroRow::new(&hero)?;
+            let (t, world) = (&tools.make, &tools.world);
             let plain = Object::new;
             let read = obj(&[("type", "read-only-storage".into())]);
             let place_layout = t.layout(&[
@@ -466,20 +570,7 @@ mod card {
                 (FRAGMENT, "sampler", plain()),
             ])?;
 
-            let parts: Vec<Object> = (0u32..)
-                .zip(CORNER)
-                .map(|(i, (format, at))| {
-                    obj(&[
-                        ("shaderLocation", i.into()),
-                        ("format", format.into()),
-                        ("offset", at.into()),
-                    ])
-                })
-                .collect();
-            let corner = obj(&[
-                ("arrayStride", (hero::VERTEX as u32).into()),
-                ("attributes", all(&parts)),
-            ]);
+            let corner = corner();
             let code = code();
             // What is common to the three: `target` is None for the sun's picture.
             let order =
@@ -490,7 +581,7 @@ mod card {
                         set(&v, "buffers", &list(&[&corner]));
                     }
                     let d = obj(&[("vertex", v.into()), ("depthStencil", depth)]);
-                    let mut groups = vec![&t.world, &place_layout];
+                    let mut groups = vec![world, &place_layout];
                     if let Some((entry, target)) = target {
                         let target: Object = target;
                         let entry: &str = entry;
@@ -520,12 +611,13 @@ mod card {
                 ("alpha", blend_add("zero", "one").into()),
             ]);
             let shines = obj(&[("format", t.light.into()), ("blend", blend.into())]);
+            let light_layout = &tools.own.light_layout;
             let step = |name: &'static str| {
                 Order::new(name, move || {
                     let m = t.module(&light_code());
                     let step = obj(&[("module", (&m).into()), ("entryPoint", name.into())]);
                     let d = obj(&[
-                        ("layout", t.layouts(&[&t.ground_light.0])),
+                        ("layout", t.layouts(&[light_layout])),
                         ("compute", step.into()),
                     ]);
                     let p = t.device.create_compute_pipeline_async(d.unchecked_ref());
@@ -596,19 +688,7 @@ mod card {
                 depth_state(false, "greater").into(),
                 Some((entry, shines)),
             ));
-            // One after another, and without a word to the loading screen, which is long gone.
-            let mut done = Vec::with_capacity(orders.len());
-            for order in orders {
-                let (promise, module) = (order.start)();
-                match JsFuture::from(promise).await {
-                    Ok(p) => done.push(p),
-                    Err(e) => {
-                        let detail = compile_messages(&module).await;
-                        return Err(format!("{}: {}\n{detail}", order.name, message(&e)));
-                    }
-                }
-            }
-            let mut done = done.into_iter();
+            let mut done = one_by_one(orders).await?.into_iter();
             let mut any = || done.next().expect_throw("as many pipelines as orders");
             let mut next = || any().unchecked_into::<GpuRenderPipeline>();
             let (sun, body, under, ground, halve) = (next(), next(), next(), next(), next());
@@ -621,10 +701,38 @@ mod card {
                 ("maxAnisotropy", 4.into()),
             ]);
             let nearer = t.sampler(&[("compare", "less-equal".into())]);
-            let picture = picture(t, &file[hero.picture.clone()], &halve, |view| {
+            let picture = picture(&tools, &file[hero.picture.clone()], &halve, |view| {
                 t.bind(&halve_layout, &[view, smooth.clone()])
             })
             .await?;
+            let seen: JsValue = picture.create_view().map_err(text)?.into();
+            let device = tools.make.device.clone();
+            let kind = Kind {
+                hero,
+                corners: tools.corners,
+                indexes: tools.indexes,
+                seen: [seen, smooth],
+                nearer,
+                layouts: [place_layout, looks_layout, tools.world],
+                find,
+                keep,
+                sun,
+                body,
+                light,
+                edge,
+                under,
+                ground,
+                picture,
+            };
+            Self::of(&device, Rc::new(kind), tools.own)
+        }
+
+        /// One more of the same kind, with buffers of its own.
+        pub fn another(&self, gpu: &Gpu, pools: &Pools) -> Result<Self, String> {
+            Self::of(&gpu.device, self.kind.clone(), Own::new(gpu, pools)?)
+        }
+
+        fn of(device: &GpuDevice, kind: Rc<Kind>, own: Own) -> Result<Self, String> {
             let d = obj(&[
                 ("label", "hero in the sun".into()),
                 (
@@ -634,7 +742,7 @@ mod card {
                 ("format", "depth32float".into()),
                 ("usage", (SAMPLED | DRAWN_TO).into()),
             ]);
-            let by_sun = t.device.create_texture(d.unchecked_ref()).map_err(text)?;
+            let by_sun = device.create_texture(d.unchecked_ref()).map_err(text)?;
             let shadow: JsValue = by_sun.create_view().map_err(text)?.into();
             let depth = obj(&[
                 ("view", shadow.clone()),
@@ -646,51 +754,43 @@ mod card {
                 ("colorAttachments", Array::new().into()),
                 ("depthStencilAttachment", depth.into()),
             ]);
-            let seen: JsValue = picture.create_view().map_err(text)?.into();
-            let whole = |b: &GpuBuffer| JsValue::from(obj(&[("buffer", b.into())]));
             let on_way = Rc::new(Cell::new(Back::Free));
             let came = |to: Back| {
                 let on_way = on_way.clone();
                 callback(move |_| on_way.set(to))
             };
             let came = (came(Back::Here), came(Back::Failed));
+            let [seen, smooth] = kind.seen.clone();
+            let place = [&own.rows, &own.kept, &own.falls_on].map(whole);
+            let looks = [seen, smooth, shadow, kind.nearer.clone()];
             Ok(HeroPainter {
-                kept: t.kept.clone(),
-                back: t.back.clone(),
                 on_way,
                 came,
                 water: None,
-                place: t.bind(
-                    &place_layout,
-                    &[whole(&t.rows), whole(&t.kept), whole(&t.falls_on)],
-                ),
-                looks: t.bind(&looks_layout, &[seen, smooth, shadow, nearer]),
-                hero,
-                row,
-                rows: tools.rows,
-                corners: tools.corners,
-                indexes: tools.indexes,
-                ground_light: tools.ground_light.1,
-                find,
-                keep,
+                place: tied(device, &kind.layouts[0], &place),
+                looks: tied(device, &kind.layouts[1], &looks),
+                row: HeroRow::new(&kind.hero)?,
+                kind,
+                own,
                 sun_pass,
-                sun,
-                body,
-                light,
-                edge,
-                under,
-                ground,
-                falls: tools.falls,
-                falls_on: tools.falls_on,
                 stands: false,
                 part: Part::ALL,
-                pictures: [picture, by_sun],
-                found: tools.found,
+                by_sun,
             })
         }
 
+        pub fn kind(&self) -> &Rc<Kind> {
+            &self.kind
+        }
         pub fn hero(&self) -> &Hero {
-            &self.hero
+            &self.kind.hero
+        }
+
+        /// It learns clips of others. Those it has stay in their places. None: somebody else is drawn like it
+        /// already, and would no longer fit.
+        pub fn learn(&mut self, of: &[Hero]) -> Option<usize> {
+            let kind = Rc::get_mut(&mut self.kind)?;
+            Some(of.iter().map(|of| kind.hero.learn(of)).sum())
         }
 
         /// Where it is in the next frame, or that it isn't there. `bones` fills in its matrices.
@@ -709,9 +809,9 @@ mod card {
             if let Some(s) = at.filter(|_| self.stands) {
                 self.part = s.part;
                 self.row.stand(&s);
-                bones(&self.hero, &mut self.row.bones);
-                self.row.shine(&self.hero);
-                pools.write(&self.rows, 0, std::slice::from_ref(&self.row));
+                bones(&self.kind.hero, &mut self.row.bones);
+                self.row.shine(&self.kind.hero);
+                pools.write(&self.own.rows, 0, std::slice::from_ref(&self.row));
             }
         }
 
@@ -730,15 +830,15 @@ mod card {
             match self.on_way.get() {
                 Back::Copied => {
                     self.on_way.set(Back::Waiting);
-                    let mapped: Answer = self.back.map_async(1).unchecked_into();
+                    let mapped: Answer = self.own.back.map_async(1).unchecked_into();
                     mapped.tell(&self.came.0, &self.came.1);
                 }
                 Back::Here => {
-                    if let Ok(range) = self.back.get_mapped_range() {
+                    if let Ok(range) = self.own.back.get_mapped_range() {
                         let high = js_sys::Float32Array::new(&range).get_index(0);
                         self.water = Some(high).filter(|h| *h > -1e5);
                     }
-                    self.back.unmap();
+                    self.own.back.unmap();
                     self.on_way.set(Back::Free);
                 }
                 _ => {}
@@ -753,9 +853,12 @@ mod card {
             parts: &[bool],
         ) {
             pass.set_pipeline(pipeline);
-            pass.set_vertex_buffer(0, Some(&self.corners));
-            pass.set_index_buffer(&self.indexes, GpuIndexFormat::Uint16);
-            for level in parts.iter().filter_map(|b| self.row.level(&self.hero, *b)) {
+            pass.set_vertex_buffer(0, Some(&self.kind.corners));
+            pass.set_index_buffer(&self.kind.indexes, GpuIndexFormat::Uint16);
+            for level in parts
+                .iter()
+                .filter_map(|b| self.row.level(&self.kind.hero, *b))
+            {
                 let count = level.end - level.start;
                 pass.draw_indexed_with_instance_count_and_first_index(count, 1, level.start);
             }
@@ -764,30 +867,39 @@ mod card {
         /// Two passes of its own, after the lists of what is seen are written and before the world is drawn:
         /// what the zone says of the light there and of what is under the shadow, and the depth picture as the sun sees it.
         pub fn prepare(&self, encoder: &GpuCommandEncoder, pools: &Pools) {
+            self.prepare_with(encoder, pools, []);
+        }
+        /// Of a mount: `riders` stand on the same point, and lay one shadow with it.
+        pub fn prepare_with<'a>(
+            &self,
+            encoder: &GpuCommandEncoder,
+            pools: &Pools,
+            riders: impl IntoIterator<Item = &'a HeroPainter>,
+        ) {
             if !self.stands {
                 return;
             }
             let bytes = size_of_val(&FALLS) as u32;
             let _ = encoder.copy_buffer_to_buffer_with_u32_and_u32_and_u32(
-                &self.falls,
+                &self.own.falls,
                 0,
-                &self.falls_on,
+                &self.own.falls_on,
                 0,
                 bytes,
             );
             let pass = encoder.begin_compute_pass();
-            pass.set_bind_group(0, Some(&self.ground_light));
-            pass.set_pipeline(&self.find);
+            pass.set_bind_group(0, Some(&self.own.ground_light));
+            pass.set_pipeline(&self.kind.find);
             pass.dispatch_workgroups_indirect_with_u32(&pools.steps.fill, 0);
-            pass.set_pipeline(&self.keep);
+            pass.set_pipeline(&self.kind.keep);
             pass.dispatch_workgroups(1);
             pass.end();
             if self.on_way.get() == Back::Free {
                 self.on_way.set(Back::Copied);
                 let _ = encoder.copy_buffer_to_buffer_with_u32_and_u32_and_u32(
-                    &self.kept,
+                    &self.own.kept,
                     WATER as u32,
-                    &self.back,
+                    &self.own.back,
                     0,
                     4,
                 );
@@ -797,7 +909,11 @@ mod card {
             };
             pass.set_bind_group(0, Some(&pools.world));
             pass.set_bind_group(1, Some(&self.place));
-            self.draw_with(&pass, &self.sun, &[false, true]);
+            self.draw_with(&pass, &self.kind.sun, &[false, true]);
+            for rider in riders.into_iter().filter(|r| r.stands) {
+                pass.set_bind_group(1, Some(&rider.place));
+                rider.draw_with(&pass, &rider.kind.sun, &[false]);
+            }
             pass.end();
         }
 
@@ -810,18 +926,18 @@ mod card {
             main.set_bind_group(1, Some(&self.place));
             main.set_bind_group(2, Some(&self.looks));
             // The shadow first: it is for the zone, not for the body.
-            for pipeline in [&self.under, &self.ground] {
+            for pipeline in [&self.kind.under, &self.kind.ground] {
                 main.set_pipeline(pipeline);
-                main.draw_indirect_with_u32(&self.falls_on, 0);
+                main.draw_indirect_with_u32(&self.own.falls_on, 0);
             }
             // Of a spirit only its board is solid.
-            let solid: &[bool] = match (self.light.is_some(), self.part.board) {
+            let solid: &[bool] = match (self.kind.light.is_some(), self.part.board) {
                 (true, true) => &[true],
                 (true, false) => &[],
                 (false, true) => &[false, true],
                 (false, false) => &[false],
             };
-            self.draw_with(main, &self.body, solid);
+            self.draw_with(main, &self.kind.body, solid);
             main.set_index_buffer(&pools.indices, GpuIndexFormat::Uint32);
         }
 
@@ -829,13 +945,13 @@ mod card {
         /// would be missing behind it.
         pub fn draw_light(&self, main: &GpuRenderPassEncoder, pools: &Pools) {
             let changes = self.part.from > -Part::FAR || self.part.to < Part::FAR;
-            if !self.stands || (self.light.is_none() && !changes) {
+            if !self.stands || (self.kind.light.is_none() && !changes) {
                 return;
             }
             main.set_bind_group(1, Some(&self.place));
             main.set_bind_group(2, Some(&self.looks));
-            let edge = changes.then_some(&self.edge);
-            for pipeline in self.light.iter().flatten().chain(edge) {
+            let edge = changes.then_some(&self.kind.edge);
+            for pipeline in self.kind.light.iter().flatten().chain(edge) {
                 self.draw_with(main, pipeline, &[false]);
             }
             main.set_index_buffer(&pools.indices, GpuIndexFormat::Uint32);
@@ -876,13 +992,17 @@ mod card {
             ("format", PICTURE.into()),
             ("usage", (SAMPLED | DRAWN_TO | PICTURE_COPY_DST).into()),
         ]);
-        let picture = t.device.create_texture(d.unchecked_ref()).map_err(text)?;
+        let picture = t
+            .make
+            .device
+            .create_texture(d.unchecked_ref())
+            .map_err(text)?;
         let to = obj(&[("texture", (&picture).into())]);
         t.queue
             .unchecked_ref::<FrameQueue>()
             .copy_picture(&obj(&[("source", bitmap)]), &to, &size)
             .map_err(text)?;
-        let encoder = t.device.create_command_encoder();
+        let encoder = t.make.device.create_command_encoder();
         let mip = |n: u32| -> Result<JsValue, String> {
             let d = obj(&[("baseMipLevel", n.into()), ("mipLevelCount", 1.into())]);
             let view = picture.create_view_with_descriptor(d.unchecked_ref());

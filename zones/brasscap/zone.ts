@@ -1,4 +1,5 @@
 // Brasscap: a boom town, its mines and a river canyon in red mesas, at the end of a long sunset.
+import { winzes } from './src/winzes.ts';
 import { BufferAttribute, BufferGeometry, Color, Group, Mesh } from 'three';
 import { defineZone, solid, surface, type Zone } from '@engine2/sdk';
 import source from './source.json' with { type: 'json' };
@@ -27,12 +28,14 @@ export default defineZone({ slug: 'brasscap', name: 'Brasscap', seed: 1881, sour
   zone.fog({ colour: plain(SKY.fog), density: HAZE.density, low: { density: HAZE.low, height: HAZE.height }, most: HAZE.most });
   zone.exposure(SKY.exposure);
   zone.glow(.22);
+  zone.loose(/^world\/ms_tincrate$/, { shape: 'box', kg: 30 });
   zone.halo(plain(SKY.horizon));
   zone.grade((c) => roomGrade(c));
   zone.add(world);
   const { report, rock } = convert(room, world, T);
   for (const m of rock) solid(m, { surface: 'stone' });
   solids(zone, room.physics.solids);
+  if (zone.travel) console.log(winzes(zone, rock).join('; '));
   const moving = surface(mover, { cloud: T.cloud, air: T.air } as any);
   movers(zone, moving, (x, z) => room.terrain.heightAt(x, z));
   fires(zone, room.world.dresser.fires);

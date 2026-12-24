@@ -106,20 +106,12 @@ pub fn group_under(sky: Option<&ZoneShader>, shaders: &[ZoneShader], alpha: Alph
         surfaces.push_str("  let baked = ws_baked(v.baked, v.col.a, unlit, ws_finish(v.ids), p);\n  light = ws_shade(baked, p, z);\n");
         surfaces.push_str("  alpha = baked.alpha;\n");
     } else {
-        // Far off, or without its near page, a cut-out thing wears its painted colours, but its own shader
-        // cuts it, by the picture. The painted look knows no picture: a fir on a square would stand there as
-        // a whole square.
-        let cut_out = alpha == Alpha::Mask;
-        let runs = if cut_out { "true" } else { "keep > 0.0" };
-        let cuts = if cut_out { "1.0" } else { "keep" };
-        write!(
-            surfaces,
-            "  if (keep < 1.0) {{\n    let baked = ws_baked(v.baked, v.col.a, unlit, ws_finish(v.ids), p);\n    \
-             light = ws_shade(baked, p, z);\n    alpha = baked.alpha;\n  }}\n  \
-             if ({runs}) {{\n    let m = ws_materials[v.ids.y];\n    var s: Surface;\n    \
-             switch (v.ids.z & 7u) {{\n",
-        )
-        .unwrap();
+        surfaces.push_str(
+            "  if (keep < 1.0) {\n    let baked = ws_baked(v.baked, v.col.a, unlit, ws_finish(v.ids), p);\n    \
+             light = ws_shade(baked, p, z);\n    alpha = baked.alpha;\n  }\n  \
+             if (keep > 0.0) {\n    let m = ws_materials[v.ids.y];\n    var s: Surface;\n    \
+             switch (v.ids.z & 7u) {\n",
+        );
         for (i, s) in shaders.iter().enumerate() {
             writeln!(
                 surfaces,
@@ -136,22 +128,20 @@ pub fn group_under(sky: Option<&ZoneShader>, shaders: &[ZoneShader], alpha: Alph
                 .unwrap();
             }
         }
-        write!(
-            surfaces,
-            "      default: {{ s = ws_baked(v.baked, v.col.a, unlit, ws_finish(v.ids), p); }}\n    }}\n    \
+        surfaces.push_str(
+            "      default: { s = ws_baked(v.baked, v.col.a, unlit, ws_finish(v.ids), p); }\n    }\n    \
              light = mix(light, ws_shade(s, p, z), keep);\n    \
-             alpha = mix(alpha, s.alpha, {cuts});\n  }}\n",
-        )
-        .unwrap();
+             alpha = mix(alpha, s.alpha, keep);\n  }\n",
+        );
     }
     let cut = match alpha {
         // A solid pixel has no use for alpha, so it carries `Looks::code`.
-        Alpha::Solid => "  alpha = z.sky_ground.w;\n",
-        Alpha::Mask => {
-            "  if (alpha < f32((v.ids.z >> 16u) & 255u) / 255.0) { discard; }\n  alpha = z.sky_ground.w;\n"
-        }
+        Alpha::Solid | Alpha::Mask => "  alpha = z.sky_ground.w;\n",
         Alpha::Blend | Alpha::Add => "",
     };
+    if alpha == Alpha::Mask {
+        surfaces = format!("{}{surfaces}", hole(shaders));
+    }
     let screen = if uses_screen(shaders) {
         "  ws_space = v.ids.x;\n  ws_mirrors = (v.ids.z & 0x8000u) != 0u;\n"
     } else {
@@ -163,6 +153,33 @@ pub fn group_under(sky: Option<&ZoneShader>, shaders: &[ZoneShader], alpha: Alph
         .replace("//@SURFACES\n", &surfaces)
         .replace("//@ALPHA\n", cut);
     join(shaders, sky, &entry)
+}
+
+/// What a zone's shader cuts out by a picture it cuts at any distance, and without its near page too, though
+/// there the painted look gives the colours: that knows no picture, and a fir on a square would stand there as a
+/// whole square. Of such a square most is hole. So a pixel first asks only how opaque it is, for which the
+/// compiler keeps little more than a look at the picture, and a hole ends there, before colour, light and haze.
+fn hole(shaders: &[ZoneShader]) -> String {
+    let baked = "ws_baked(v.baked, v.col.a, unlit, ws_finish(v.ids), p).alpha";
+    let mut out = String::from("  var there = 1.0;\n");
+    if shaders.is_empty() {
+        writeln!(out, "  there = {baked};").unwrap();
+    } else {
+        out.push_str("  {\n    let m = ws_materials[v.ids.y];\n    switch (v.ids.z & 7u) {\n");
+        for (i, s) in shaders.iter().enumerate() {
+            writeln!(
+                out,
+                "      case {i}u: {{ there = surface_{}(p, m, z).alpha; }}",
+                s.name
+            )
+            .unwrap();
+        }
+        writeln!(out, "      default: {{ there = {baked}; }}\n    }}\n  }}").unwrap();
+    }
+    out.push_str(
+        "  if (there < f32((v.ids.z >> 16u) & 255u) / 255.0) { discard; return vec4f(0.0); }\n",
+    );
+    out
 }
 
 /// The sky: the engine's own gradient, or a zone's sky shader.
@@ -394,6 +411,11 @@ mod tests {
             );
         }
         assert!(!code.contains("//@"), "every marker is filled in");
+        // A hole ends before anything is lit, and only what has holes asks.
+        let hole = code.rfind("{ discard; return").expect("no holes");
+        let pixel = code.find("fn fs(").unwrap();
+        assert!(code[hole..].contains(" ws_shade(") && !code[pixel..hole].contains(" ws_shade("));
+        assert!(!group(&shaders, Alpha::Solid).contains("discard;"));
     }
 
     #[test]
@@ -504,15 +526,10 @@ mod tests {
             assert!(told.contains("let bare = near == MISSING && c.material != BAKED;"));
             assert!(told.contains("select(0u, BARE, bare)"));
             assert!(points.contains("let keep = select(live, 0.0, bare);"));
+            assert!(place("let keep = select(live, 0.0, bare);") < place("if (keep > 0.0) {"));
             // What is cut out is cut by the picture even then, though it wears the painted colours.
-            let cut = alpha == Alpha::Mask;
-            let own = if cut {
-                "if (true) {"
-            } else {
-                "if (keep > 0.0) {"
-            };
-            assert!(place("let keep = select(live, 0.0, bare);") < place(own));
-            assert_eq!(code.contains("alpha = mix(alpha, s.alpha, 1.0);"), cut);
+            let cut = "case 0u: { there = surface_cliff(p, m, z).alpha; }";
+            assert_eq!(code.contains(cut), alpha == Alpha::Mask);
             assert!(code.contains("light = mix(light, ws_shade(s, p, z), keep);"));
         }
     }

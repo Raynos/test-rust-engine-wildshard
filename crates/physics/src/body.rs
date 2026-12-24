@@ -37,9 +37,15 @@ pub struct Hit {
     pub depth: f32,
     /// Number in `format::solid::KINDS`.
     pub kind: u8,
+    /// The mover that it belongs to.
+    pub on: Option<On>,
 }
 
-use crate::{Near, Pages, walk::Line};
+use crate::carry::On;
+use crate::{
+    Near, Pages,
+    walk::{Line, Tri},
+};
 use rapier3d::math::{Pose, Vector};
 use rapier3d::parry::{
     query::{Ray, RayCast, ShapeCastHit, ShapeCastOptions, ShapeCastStatus, details},
@@ -56,6 +62,44 @@ pub(crate) fn g(p: Vector) -> Vec3 {
 impl Body {
     pub(crate) fn shape(&self) -> Capsule {
         Capsule::new(-v(self.half), v(self.half), self.radius)
+    }
+
+    /// Where it meets a triangle on its way, if that is before the part `most` of it, which then gets less.
+    pub(crate) fn meets(&self, from: Vec3, way: Vec3, tri: Tri, most: &mut f32) -> Option<Hit> {
+        let ([a, b, c], double, kind) = tri;
+        let wide = self.half.abs() + Vec3::splat(self.radius + 0.001);
+        let to = from + way * *most;
+        if a.min(b).min(c).cmpgt(from.max(to) + wide).any()
+            || a.max(b).max(c).cmplt(from.min(to) - wide).any()
+        {
+            return None;
+        }
+        let t = Triangle::new(v(a - from), v(b - from), v(c - from));
+        if !double && t.scaled_normal().dot(t.a) > 0. {
+            return None;
+        }
+        let options = ShapeCastOptions {
+            max_time_of_impact: *most,
+            stop_at_penetration: false,
+            ..Default::default()
+        };
+        let shape = self.shape();
+        let h = cast(&t, &shape, &Pose::IDENTITY, v(way), options)?;
+        *most = h.time_of_impact;
+        let depth = if *most == 0. {
+            details::contact_support_map_support_map(&Pose::IDENTITY, &t, &shape, 0.)
+                .map_or(0., |c| (-c.dist).max(0.))
+        } else {
+            0.
+        };
+        Some(Hit {
+            part: *most,
+            point: from + g(h.witness1),
+            normal: g(h.normal1),
+            kind,
+            depth,
+            on: None,
+        })
     }
 }
 
@@ -123,14 +167,17 @@ pub(crate) fn cast(
     // In particular the side already resting against a riser cannot
     // block an upward cast because of a noisy grazing GJK normal.
     let vertical = way.x == 0. && way.z == 0.;
-    let cap = if vertical && way.y > 0. {
+    // One that lies has no lower cap.
+    let lies = low.x != high.x || low.z != high.z;
+    let cap = if !lies && vertical && way.y > 0. {
         high
-    } else if vertical
-        || low == high
-        || t.a.y.max(t.b.y).max(t.c.y) <= pos.translation.y.min(end.y) + low.y
+    } else if !lies
+        && (vertical
+            || low == high
+            || t.a.y.max(t.b.y).max(t.c.y) <= pos.translation.y.min(end.y) + low.y)
     {
         low
-    } else if t.a.y.min(t.b.y).min(t.c.y) >= pos.translation.y.max(end.y) + high.y {
+    } else if !lies && t.a.y.min(t.b.y).min(t.c.y) >= pos.translation.y.max(end.y) + high.y {
         high
     } else {
         let mut hit = details::cast_shapes_support_map_support_map(pos, way, t, shape, options)?;
@@ -182,45 +229,11 @@ impl Pages {
         let line = Line { from, way, wide };
         let close = self.close(near, &line);
         let mut best = None;
-        let shape = body.shape();
-        self.triangles(
-            near,
-            &close,
-            &line,
-            &mut |([a, b, c], double, kind), most| {
-                let to = from + way * *most;
-                if a.min(b).min(c).cmpgt(from.max(to) + wide).any()
-                    || a.max(b).max(c).cmplt(from.min(to) - wide).any()
-                {
-                    return;
-                }
-                let t = Triangle::new(v(a - from), v(b - from), v(c - from));
-                if !double && t.scaled_normal().dot(t.a) > 0. {
-                    return;
-                }
-                let options = ShapeCastOptions {
-                    max_time_of_impact: *most,
-                    stop_at_penetration: false,
-                    ..Default::default()
-                };
-                if let Some(h) = cast(&t, &shape, &Pose::IDENTITY, v(way), options) {
-                    *most = h.time_of_impact;
-                    let depth = if *most == 0. {
-                        details::contact_support_map_support_map(&Pose::IDENTITY, &t, &shape, 0.)
-                            .map_or(0., |c| (-c.dist).max(0.))
-                    } else {
-                        0.
-                    };
-                    best = Some(Hit {
-                        part: *most,
-                        point: from + g(h.witness1),
-                        normal: g(h.normal1),
-                        kind,
-                        depth,
-                    });
-                }
-            },
-        );
+        self.triangles(near, &close, &line, &mut |tri, most| {
+            if let Some(h) = body.meets(from, way, tri, most) {
+                best = Some(h);
+            }
+        });
         best
     }
 }

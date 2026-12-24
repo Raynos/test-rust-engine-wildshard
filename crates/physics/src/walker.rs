@@ -4,9 +4,11 @@
 //! goes the same way and as smoothly at any number of pictures a second.
 
 use crate::body::Body;
+use crate::carry::{Carried, On, Ride};
 use crate::climb::{Climb, Climbing, Leads};
 use crate::glide::Glide;
 use crate::pool::{Here, Near, Touch};
+use crate::swim::Swim;
 use crate::wind::{Blown, Goes};
 use glam::Vec3;
 use rapier3d::control::{
@@ -77,8 +79,10 @@ pub struct Wish {
     pub jump: bool,
     /// The key of the jump is down. Pressed in the air and held, it opens a glide.
     pub holds: bool,
-    /// Where the eyes look, for a glide.
+    /// Where the eyes look, for a glide and for a dive.
     pub look: Vec3,
+    /// Up, 1, or down, -1, in water.
+    pub up: f32,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -136,6 +140,8 @@ pub struct Walker {
     blown: Blown,
     glide: Glide,
     climb: Climb,
+    swim: Swim,
+    carried: Carried,
     pub counts: Counts,
 }
 
@@ -236,6 +242,8 @@ impl Walker {
             blown: Blown::default(),
             glide: Glide::default(),
             climb: Climb::default(),
+            swim: Swim::No,
+            carried: Carried::default(),
             counts: Counts::default(),
         }
     }
@@ -263,10 +271,7 @@ impl Walker {
     }
     /// The same, for somebody who got here in another way.
     pub fn with_home(self, home: Option<Vec3>) -> Self {
-        Self {
-            firm: home,
-            ..self
-        }
+        Self { firm: home, ..self }
     }
     /// The air carries it.
     pub fn is_carried(&self) -> bool {
@@ -280,10 +285,44 @@ impl Walker {
     pub fn glides(&self) -> bool {
         self.glide.is_open()
     }
+    /// It swims: on top of the water, or under it, true.
+    pub fn swims(&self) -> Option<bool> {
+        self.swim.is_under()
+    }
 
     /// How it is on its way up a ledge, if it is.
     pub fn climbing(&self) -> Option<Climbing> {
         self.climb.climbing()
+    }
+    /// Something that moves carries it, and its speed counts from that.
+    pub fn rides_along(&self) -> bool {
+        self.carried.is_on()
+    }
+    pub fn rides_on(&self) -> Option<On> {
+        self.carried.on()
+    }
+    /// It belongs to the place that `feet` gives, and not to what `eyes` show.
+    pub fn ride(&self) -> Ride {
+        Ride {
+            carried: self.carried,
+            rest: self.rest,
+            last: [self.before - self.feet, Vec3::ZERO],
+        }
+    }
+    /// The same, for somebody who already rode along in another way. Their speed counts from the carrier too.
+    pub fn with_ride(self, ride: Ride) -> Self {
+        let [before, feet] = ride.last.map(|p| self.feet + p);
+        Self {
+            carried: ride.carried,
+            rest: ride.rest,
+            before,
+            feet,
+            ..self
+        }
+    }
+    /// Radians by which that turned it in the last `go`, and metres by which it lifted it.
+    pub fn moved_by_it(&self) -> [f32; 2] {
+        [self.carried.turned, self.carried.lifted]
     }
 
     /// Counts its places from another point, `by` away from the old one.
@@ -299,6 +338,7 @@ impl Walker {
         self.back = self.back.map(|(p, n)| (p - by, n));
         self.blown.shift(by);
         self.climb.shift(by);
+        self.carried.shift(by);
         (self.nowhere, self.sure) = (None, None);
     }
 
@@ -320,10 +360,11 @@ impl Walker {
     }
     pub(crate) fn go_on(&mut self, touch: Here, near: &[Near], wish: Wish, dt: f32) {
         self.rest = (self.rest + dt.max(0.0)).min(STEP * MOST_STEPS as f32);
+        (self.carried.turned, self.carried.lifted) = (0.0, 0.0);
         let mut jump = wish.jump;
         while self.rest >= STEP {
             self.rest -= STEP;
-            self.step(touch, near, Wish { jump, ..wish });
+            self.step(touch.at_rest(self.rest), near, Wish { jump, ..wish });
             jump = false;
         }
         // Too short a picture for a step: the next one jumps.
@@ -391,6 +432,10 @@ impl Walker {
     }
 
     fn jump(&mut self) {
+        if self.swim.hop(&mut self.velocity) {
+            (self.ground, self.jumps) = (None, 1);
+            return;
+        }
         self.glide.press(self.ground.is_some());
         if self.ground.is_some() || self.jumps < JUMPS {
             // Walking off an edge uses up the first jump.
@@ -414,6 +459,15 @@ impl Walker {
             return;
         }
         self.no_ground = None;
+        if let Some(by) =
+            (self.carried).along(touch, near, &body(), middle(Vec3::ZERO), &mut self.feet)
+        {
+            self.velocity = by.turn(self.velocity);
+            (self.anchor, self.hangs) = (by.of(self.anchor), by.of(self.hangs));
+            self.pit = self.pit.map(|p| by.of(p));
+            self.climb.goes_along(|p| by.of(p), |v| by.turn(v));
+        }
+        let touch = self.carried.seen(touch);
         let ready = |w: &Self| {
             let (at, wide, down) = w.needs();
             touch.ready(near, at, wide, down)
@@ -500,6 +554,10 @@ impl Walker {
             d.with_y(0.0).length() < SCRAMBLE_WIDE && (-0.5..SCRAMBLE_HIGH).contains(&d.y)
         };
         self.pit = self.pit.filter(near_pit);
+        if self.carried.awake {
+            // What stands still here may be pushed all the same.
+            self.nowhere = None;
+        }
         let mut top = if wish.run { RUN } else { WALK };
         if self.ground.is_some_and(|face| face.y < STANDS) {
             top *= SCRAMBLE_SPEED;
@@ -512,9 +570,12 @@ impl Walker {
             Goes::Falls
         };
         let mut blown = self.velocity;
+        let deep = touch.waters.over(near, self.feet);
+        let deep = deep.map(|high| high - self.feet.y);
         if (self.blown).blow(&touch.air, near, self.feet, &mut blown, wish.way, goes) {
             self.ground = None;
             self.glide.fold();
+            self.swim = Swim::No;
             // It may jump once more when the air lets go.
             (self.jumps, self.wedged, self.leans) = (1, 0.0, 0.0);
             if (self.blown).is_through(touch, near, &body(), middle(self.feet)) {
@@ -524,6 +585,11 @@ impl Walker {
             }
             // Something on its way isn't the end of it.
             (self.ground, self.wedged) = (None, 0.0);
+        } else if let Some(v) = (self.swim).swim(deep, self.ground.is_some(), self.velocity, &wish)
+        {
+            // It hangs in the water, and is never wedged there.
+            (self.glide, self.wedged, self.leans) = (Glide::default(), 0.0, 0.0);
+            self.motion(touch, near, v, None);
         } else if let Some(face) = self.ground {
             let mut v = level + (want - level) * (1.0 - (-STEP / GRIP).exp());
             if want == Vec3::ZERO && v.length() < 0.05 {
@@ -563,12 +629,14 @@ impl Walker {
         } else if let Some(v) = self.glide.glide(self.velocity, &wish) {
             self.motion(touch, near, v, None);
         } else {
+            // Only who wants to go there holds on.
+            let along = want.normalize_or_zero();
+            // Off something that moves, the air goes along with it.
+            let want = want + self.carried.drift;
             let v = level + (want - level) * (1.0 - (-STEP / AIR).exp());
             let fall = (self.velocity.y - GRAVITY * STEP).max(-FALL);
             let start = self.feet;
             self.motion(touch, near, Vec3::new(v.x, fall, v.z), None);
-            // Only who wants to go there holds on.
-            let along = want.normalize_or_zero();
             let moved = [along * v.dot(along).max(0.0) * STEP, self.feet - start];
             let rises = Some(self.velocity.y);
             if self.ground.is_none()
@@ -577,9 +645,13 @@ impl Walker {
                 return;
             }
         }
+        let swims = self.swim != Swim::No;
+        let floats = !self.blown.is_carried() && !self.glide.is_open() && !swims;
+        let stands = self.ground.is_some();
+        (self.carried).after(touch, near, self.feet, stands, floats, &mut self.velocity);
         // A seam in a deep pocket can keep reporting a little progress
         // in alternating directions. Check the net progress as well.
-        if want == Vec3::ZERO || self.feet.distance(self.anchor) > 0.8 {
+        if swims || want == Vec3::ZERO || self.feet.distance(self.anchor) > 0.8 {
             self.anchor = self.feet;
             self.stalled = 0.;
         } else {
@@ -598,11 +670,20 @@ impl Walker {
             self.glide = Glide::default();
             self.jumps = 0;
             self.wedged = 0.0;
-            if self.blown.is_astray(&touch.air, near, self.feet, self.firm) && self.firm.is_some() {
+            // What moves is no place to come back to.
+            let rides = self.carried.is_on();
+            if !rides
+                && self.blown.is_astray(&touch.air, near, self.feet, self.firm)
+                && self.firm.is_some()
+            {
                 self.rescue(touch, near);
                 return;
             }
-            if self.settled && !self.blown.is_no_home(&touch.air, near, self.feet) {
+            if !rides
+                && !swims
+                && self.settled
+                && !self.blown.is_no_home(&touch.air, near, self.feet)
+            {
                 self.firm = Some(self.feet);
                 // Away from there, it is no longer the same fall.
                 self.back = self.back.filter(|b| b.0.distance(self.feet) < AGAIN);
@@ -611,7 +692,9 @@ impl Walker {
                 }
             }
         }
-        if touch.lowest(near).is_some_and(|low| self.feet.y < low - LOST)
+        if touch
+            .lowest(near)
+            .is_some_and(|low| self.feet.y < low - LOST)
             || touch.air.is_deep(near, self.feet)
         {
             self.rescue(touch, near);
@@ -668,6 +751,7 @@ impl Walker {
             self.velocity = Vec3::ZERO;
             return;
         }
+        let under = self.carried.under.take();
         let slope = self.stands();
         let angle = slope.acos();
         let mut way = velocity * STEP;
@@ -739,6 +823,7 @@ impl Walker {
         {
             self.ground = Some(support);
             self.kind = h.kind;
+            self.carried.under = h.on;
             self.settled = h.normal.dot(support) > 0.95 && support.y >= STANDS;
             self.feet.y -= h.part * down - SKIN / support.y;
             velocity.y = 0.;
@@ -752,6 +837,7 @@ impl Walker {
         {
             self.feet = start;
             self.ground = face;
+            self.carried.under = under;
         } else {
             self.feet += out;
             if out.length_squared() > 0.0001 {

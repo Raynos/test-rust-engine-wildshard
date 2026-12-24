@@ -1,7 +1,7 @@
 @group(0) @binding(5) var<storage, read> ws_zones: array<ZoneRow>;
 @group(0) @binding(6) var<storage, read> ws_materials: array<MaterialRow>;
 @group(0) @binding(7) var<storage, read> ws_live_values: array<f32>;
-@group(0) @binding(8) var<storage, read> ws_tex_table: array<u32>;
+@group(0) @binding(8) var<storage, read> ws_tex_table: array<vec4u>;
 @group(0) @binding(9) var ws_tiles: texture_2d_array<f32>;
 @group(0) @binding(10) var ws_linear: sampler;
 @group(0) @binding(11) var ws_tiles_srgb: texture_2d_array<f32>;   // the same tiles, read as sRGB
@@ -42,15 +42,18 @@ fn ws_own(z: ZoneRow) -> vec2u {
 //   a mip, 4 words:      where its tile entries start; tiles across; first texel x | y << 16;
 //                        width | height << 16
 //   a tile entry:        its slot in the pool, or NONE while it isn't loaded
+// The first two begin on a multiple of four, so each is one read. Reads that wait for each other are most of what a
+// leaf costs.
 // While a tile is missing, the next smaller mip stands in.
+fn ws_tile_slot(at: u32) -> u32 { return ws_tex_table[at >> 2u][at & 3u]; }
 fn ws_tile(first_mip: u32, mips: u32, flags: u32, uv: vec2f, want: u32) -> vec4f {
   for (var mip = want; mip < min(mips, 16u); mip++) {
-    let at = first_mip + mip * 4u;
-    let dim = vec2f(vec2u(ws_tex_table[at + 3u] & 0xffffu, ws_tex_table[at + 3u] >> 16u));
-    let corner = vec2f(vec2u(ws_tex_table[at + 2u] & 0xffffu, ws_tex_table[at + 2u] >> 16u));
+    let row = ws_tex_table[(first_mip >> 2u) + mip];
+    let dim = vec2f(vec2u(row.w & 0xffffu, row.w >> 16u));
+    let corner = vec2f(vec2u(row.z & 0xffffu, row.z >> 16u));
     let texel = uv * dim;
     let tile = min(vec2u(texel) / 120u, vec2u(max(dim, vec2f(1.0)) - 1.0) / 120u);
-    let slot = ws_tex_table[ws_tex_table[at] + tile.y * ws_tex_table[at + 1u] + tile.x];
+    let slot = ws_tile_slot(row.x + tile.y * row.y + tile.x);
     if (slot != NONE) {
       let place = vec2f(f32(slot & 3u), f32((slot >> 2u) & 1u)) * 128.0;
       let spot = (place + corner + texel - vec2f(tile * 120u)) / vec2f(512.0, 256.0);
@@ -63,11 +66,11 @@ fn ws_tile(first_mip: u32, mips: u32, flags: u32, uv: vec2f, want: u32) -> vec4f
 fn ws_tex(m: MaterialRow, slot: u32, uv: vec2f, ddx: vec2f, ddy: vec2f) -> vec4f {
   let id = m.tex[min(slot, 15u)];
   if (id == NONE) { return vec4f(1.0); }
-  let first_mip = ws_tex_table[id * 4u];
-  let mips = ws_tex_table[id * 4u + 1u];
-  let flags = ws_tex_table[id * 4u + 2u];
-  let packed = ws_tex_table[id * 4u + 3u];
-  let size = vec2f(vec2u(packed & 0xffffu, packed >> 16u));
+  let row = ws_tex_table[id];
+  let first_mip = row.x;
+  let mips = row.y;
+  let flags = row.z;
+  let size = vec2f(vec2u(row.w & 0xffffu, row.w >> 16u));
   let at = select(clamp(uv, vec2f(0.0), vec2f(1.0)), fract(uv), (flags & 2u) != 0u);
   let dx = ddx * size;
   let dy = ddy * size;
@@ -90,7 +93,7 @@ fn ws_ground_mip(tiles: u32, at: vec2f, want: u32) -> vec3f {
   for (var mip = want; mip < 3u; mip++) {
     let texel = at * f32(240u >> mip);
     let tile = min(vec2u(texel) / 120u, vec2u(select(0u, 1u, mip == 0u)));
-    let slot = ws_tex_table[tiles + 2u - mip + tile.y * 2u + tile.x];
+    let slot = ws_tile_slot(tiles + 2u - mip + tile.y * 2u + tile.x);
     if (slot != NONE) {
       let place = vec2f(f32(slot & 3u), f32((slot >> 2u) & 1u)) * 128.0;
       let spot = (place + 4.0 + texel - vec2f(tile * 120u)) / vec2f(512.0, 256.0);
@@ -107,9 +110,9 @@ fn ws_ground(weight: f32, at: vec2f, dist: f32, z: ZoneRow) {
   let s = weight * smoothstep(3000.0, 4000.0, dist) * z.box_max.w;
   if (s <= 0.0) { return; }
   // Its row in the table: where the entries of its tiles start, then that light.
-  let row = u32(z.box_min.w) - 1u;
-  let tiles = ws_tex_table[row];
-  ws_ground_light = bitcast<vec3f>(vec3u(ws_tex_table[row + 1u], ws_tex_table[row + 2u], ws_tex_table[row + 3u]));
+  let row = ws_tex_table[(u32(z.box_min.w) - 1u) >> 2u];
+  let tiles = row.x;
+  ws_ground_light = bitcast<vec3f>(row.yzw);
   // 0 to 2, and whole nearly everywhere, so one read does.
   let mip = smoothstep(9000.0, 12000.0, dist) + smoothstep(18000.0, 23000.0, dist);
   let spot = clamp(at, vec2f(0.0), vec2f(1.0));

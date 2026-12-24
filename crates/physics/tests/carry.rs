@@ -1,0 +1,468 @@
+//! Somebody on lifts, sliders and a turning deck in small made-up zones.
+
+mod made;
+
+use format::{ClipKey, Mover};
+use glam::Vec3;
+use made::{HERE, Tri, block, floor, land};
+use physics::{Carries, EYES, Rider, Touch, Walker, Wish};
+
+const DT: f32 = 1.0 / 60.0;
+
+fn key(time: f32, at: Vec3) -> ClipKey {
+    ClipKey {
+        time,
+        pos: at.to_array(),
+        rot: [0.0, 0.0, 0.0, 1.0],
+    }
+}
+/// There and back in 20 s, with a rest of 2 s at each end.
+fn way(from: Vec3, to: Vec3) -> Vec<ClipKey> {
+    vec![
+        key(0.0, from),
+        key(0.1, from),
+        key(0.5, to),
+        key(0.6, to),
+        key(1.0, from),
+    ]
+}
+fn mover(keys: &[ClipKey]) -> Mover {
+    Mover {
+        parent: -1,
+        period: 20.0,
+        key_count: keys.len() as u32,
+        ..Default::default()
+    }
+}
+/// A deck 4 m wide and long, whose top is where the mover is, with a wall of 2 m at its -X end if `wall`.
+fn deck(at: Vec3, wall: bool) -> String {
+    let mut list = block(Vec3::new(-2., -0.3, -2.), Vec3::new(2., 0., 2.));
+    if wall {
+        list.extend(block(Vec3::new(-2., 0., -2.), Vec3::new(-1.7, 2., 2.)));
+    }
+    let points: Vec<String> = list
+        .iter()
+        .flatten()
+        .map(|p| format!("{} {} {}", p.x * 100.0, p.y * 100.0, p.z * 100.0))
+        .collect();
+    let faces: Vec<String> = (0..points.len()).map(|i| i.to_string()).collect();
+    format!(
+        "carries 1\nlater 1 2 3\nmover deck 20 {} {} {}\npoints {}\nfaces metal 1 {}\n",
+        at.x,
+        at.y,
+        at.z,
+        points.join(" "),
+        faces.join(" ")
+    )
+}
+fn zone(world: &[Tri], m: Mover, keys: &[ClipKey], wall: bool) -> Touch {
+    let mut t = land(world, false);
+    let mut c = Carries::read(&deck(keys[0].pos.into(), wall)).expect("a list");
+    assert!(c.tie(&[m], keys).is_empty());
+    t.put_carries(HERE[0].zone, c);
+    t
+}
+fn on(at: Vec3) -> Walker {
+    Walker::new(at + Vec3::Y * EYES, Vec3::ZERO)
+}
+fn walks(way: Vec3) -> Wish {
+    Wish {
+        way,
+        ..Default::default()
+    }
+}
+/// From one time to another; `each` sees the walker after each picture.
+fn go(
+    t: &mut Touch,
+    w: &mut Walker,
+    wish: Wish,
+    from: f64,
+    to: f64,
+    mut each: impl FnMut(&Walker, f64),
+) {
+    let mut now = from;
+    let mut wish = wish;
+    while now < to - 1e-6 {
+        now += DT as f64;
+        t.set_time(now);
+        w.go(t, &HERE, wish, DT);
+        wish.jump = false;
+        each(w, now);
+    }
+}
+fn place(keys: &[ClipKey], seconds: f64) -> Vec3 {
+    physics::mover::pose(&[mover(keys)], keys, 0, seconds).pos
+}
+
+#[test]
+fn a_lift_takes_along_who_stands_on_it_just_as_the_picture_shows_it() {
+    let keys = way(Vec3::new(0., 0.2, 0.), Vec3::new(0., 40.2, 0.));
+    let mut t = zone(&floor(0.0), mover(&keys), &keys, false);
+    let mut w = on(Vec3::new(0.5, 0.3, 0.));
+    let k = keys.clone();
+    go(&mut t, &mut w, Wish::default(), 0.0, 45.0, |w, now| {
+        let high = w.eyes().y - EYES - place(&k, now).y;
+        assert!(
+            now < 0.5 || (high - 0.002).abs() < 0.02,
+            "{high} above it after {now}"
+        );
+        assert!(now < 0.5 || w.rides_along() && w.velocity().length() < 0.01);
+        assert!((w.feet().x - 0.5).abs() < 0.01);
+    });
+    assert_eq!(w.counts.rescued + w.counts.freed, 0);
+}
+
+#[test]
+fn a_jump_on_it_comes_down_at_the_same_place_and_one_off_it_keeps_its_speed() {
+    let keys = way(Vec3::new(-40., 5., 0.), Vec3::new(40., 5., 0.));
+    let mut t = zone(&floor(0.0), mover(&keys), &keys, false);
+    let mut w = on(Vec3::new(-40., 5.1, 0.));
+    go(&mut t, &mut w, Wish::default(), 0.0, 4.0, |_, _| {});
+    let jump = Wish {
+        jump: true,
+        ..Default::default()
+    };
+    let mut high = 0.0f32;
+    go(&mut t, &mut w, jump, 4.0, 5.5, |w, _| {
+        high = high.max(w.feet().y)
+    });
+    assert!(high > 6.2 && w.stands_on().is_some(), "{high} {w:?}");
+    assert!((w.eyes().x - place(&keys, 5.5).x).abs() < 0.02, "{w:?}");
+    // Over the edge to the side: 10 m/s ahead for the second and more that the fall takes.
+    let before = w.feet();
+    go(
+        &mut t,
+        &mut w,
+        Wish {
+            run: true,
+            ..walks(Vec3::Z)
+        },
+        5.5,
+        6.6,
+        |_, _| {},
+    );
+    assert!(
+        w.feet().z > 3.0 && w.feet().x - before.x > 9.0,
+        "{:?} to {w:?}",
+        before
+    );
+    go(&mut t, &mut w, Wish::default(), 6.6, 7.6, |_, _| {});
+    assert!(
+        w.feet().y < 0.1 && !w.rides_along() && w.velocity().length() < 0.1,
+        "{w:?}"
+    );
+}
+
+#[test]
+fn a_wall_of_the_world_holds_back_whom_a_deck_would_carry_through_it() {
+    let keys = way(Vec3::new(-10., 1., 0.), Vec3::new(10., 1., 0.));
+    let mut world = floor(0.0);
+    // A thin wall over the deck's way, that the deck goes through below.
+    world.extend(block(Vec3::new(0., 1.3, -5.), Vec3::new(0.1, 6., 5.)));
+    for wall in [false, true] {
+        let mut t = zone(&world, mover(&keys), &keys, wall);
+        let mut w = on(Vec3::new(-9.0, 1.1, 0.));
+        go(&mut t, &mut w, Wish::default(), 0.0, 9.0, |w, now| {
+            assert!(w.feet().x < -0.27, "through the wall at {now}: {w:?}");
+        });
+        assert!(w.stands_on().is_some() && w.counts.rescued == 0, "{w:?}");
+    }
+}
+
+#[test]
+fn a_lift_that_comes_down_on_somebody_doesnt_push_them_into_the_ground() {
+    let keys = way(Vec3::new(0., 10., 0.), Vec3::new(0., 0.3, 0.));
+    let mut t = zone(&floor(0.0), mover(&keys), &keys, false);
+    let mut w = on(Vec3::new(0.3, 0.01, 0.));
+    go(&mut t, &mut w, Wish::default(), 0.0, 21.0, |w, now| {
+        assert!(w.feet().y > -0.03, "in the ground at {now}: {w:?}");
+    });
+    // It went up again without them, or with them on top.
+    assert!(w.stands_on().is_some() && w.counts.rescued == 0, "{w:?}");
+}
+
+#[test]
+fn a_lift_that_comes_up_through_a_thin_floor_keeps_who_stands_on_it() {
+    let keys = way(Vec3::new(0., 0.2, 0.), Vec3::new(0., 10.2, 0.));
+    let mut world = floor(0.0);
+    // Solid from above only.
+    world.extend(floor(5.0));
+    let mut t = zone(&world, mover(&keys), &keys, false);
+    let mut w = on(Vec3::new(0.5, 0.3, 0.));
+    go(&mut t, &mut w, Wish::default(), 0.0, 11.0, |_, _| {});
+    assert!(w.rides_along() && w.feet().y > 10.1, "{w:?}");
+}
+
+#[test]
+fn a_lift_keeps_who_stands_on_it_under_a_low_beam() {
+    let keys = way(Vec3::new(0., 0.2, 0.), Vec3::new(0., 10.2, 0.));
+    let mut world = floor(0.0);
+    world.extend(block(Vec3::new(-0.2, 11.7, -5.), Vec3::new(0.2, 12.1, 5.)));
+    let mut t = zone(&world, mover(&keys), &keys, false);
+    let mut w = on(Vec3::new(0., 0.3, 0.));
+    go(&mut t, &mut w, Wish::default(), 0.0, 30.0, |w, now| {
+        let high = w.eyes().y - EYES - place(&keys, now).y;
+        assert!(
+            now < 0.5 || high.abs() < 0.03 && w.rides_along(),
+            "{high} at {now}: {w:?}"
+        );
+    });
+    assert!(w.counts.rescued + w.counts.freed == 0, "{w:?}");
+}
+
+#[test]
+fn a_wall_on_a_moving_deck_is_climbed_as_if_it_stood_still() {
+    let keys = way(Vec3::new(0., 1., -20.), Vec3::new(0., 1., 20.));
+    let mut t = zone(&floor(0.0), mover(&keys), &keys, true);
+    let mut w = on(Vec3::new(0., 1.1, -20.));
+    go(&mut t, &mut w, Wish::default(), 0.0, 4.0, |_, _| {});
+    let (mut high, mut climbs) = (0.0f32, 0);
+    go(&mut t, &mut w, walks(-Vec3::X), 4.0, 6.0, |w, now| {
+        let p = w.feet() - place(&keys, now + DT as f64);
+        if w.climbing().is_some() {
+            climbs += 1;
+            assert!(p.z.abs() < 0.1, "{p} at {now}: {w:?}");
+        }
+        high = high.max(p.y);
+    });
+    assert!(climbs > 5 && high > 1.95, "{climbs} {high}: {w:?}");
+    assert!(w.counts.rescued + w.counts.freed == 0, "{w:?}");
+}
+
+#[test]
+fn whoever_steps_onto_the_board_on_a_moving_deck_and_off_it_stays_in_place() {
+    // Most pictures come between two steps.
+    for dt in [1.0 / 60.0, 1.0 / 75.0, 1.0 / 100.0, 1.0 / 144.0] {
+        let keys = way(Vec3::new(-40., 1., 0.), Vec3::new(40., 1., 0.));
+        let mut t = zone(&floor(0.0), mover(&keys), &keys, false);
+        let mut w = on(Vec3::new(-40., 1.1, 0.));
+        go(&mut t, &mut w, Wish::default(), 0.0, 4.0, |_, _| {});
+        let (on, mut now) = (w.rides_on().expect("the deck"), 4.0);
+        let mut deck = |t: &mut Touch| {
+            now += dt as f64;
+            t.set_time(now);
+            t.deck(on.zone().0, on.number()).expect("the deck").pos.x
+        };
+        let mut r = Rider::new(w.feet(), w.velocity(), 0.0).with_ride(w.ride());
+        for i in 0..61 {
+            let x = deck(&mut t);
+            r.go(&t, &HERE, Wish::default(), None, dt);
+            let off = r.eyes().x - x;
+            assert!(
+                off.abs() < 0.03 && r.velocity().x.abs() < 0.1,
+                "{off} at {i} of {dt}: {r:?}"
+            );
+        }
+        let mut w = Walker::new(r.eyes(), r.velocity()).with_ride(r.ride());
+        for i in 0..61 {
+            let x = deck(&mut t);
+            w.go(&t, &HERE, Wish::default(), dt);
+            let off = w.eyes().x - x;
+            assert!(
+                off.abs() < 0.03 && w.velocity().x.abs() < 0.1,
+                "{off} at {i} of {dt}: {w:?}"
+            );
+        }
+        assert!(w.rides_along() && w.stands_on().is_some());
+    }
+}
+
+#[test]
+fn whoever_rides_when_the_clock_is_put_right_goes_with_the_deck() {
+    let keys = way(Vec3::new(-40., 1., 0.), Vec3::new(40., 1., 0.));
+    let mut t = zone(&floor(0.0), mover(&keys), &keys, false);
+    let mut w = on(Vec3::new(-39.5, 1.1, 0.));
+    go(&mut t, &mut w, Wish::default(), 0.0, 4.0, |_, _| {});
+    for start in [1005.0, 2.5, 2.4, 700_013.0] {
+        go(
+            &mut t,
+            &mut w,
+            Wish::default(),
+            start,
+            start + 1.0,
+            |w, now| {
+                let off = w.eyes().x - place(&keys, now).x;
+                assert!(
+                    (off - 0.5).abs() < 0.05 && w.rides_along(),
+                    "{off} at {now}: {w:?}"
+                );
+            },
+        );
+    }
+    assert!(w.counts.rescued + w.counts.freed == 0, "{w:?}");
+}
+
+#[test]
+fn a_lift_goes_down_with_the_board_that_stands_before_its_landing() {
+    let keys = way(Vec3::new(0., 5., 0.), Vec3::new(0., 0.3, 0.));
+    let mut world = floor(0.0);
+    // It looks 0.7 m ahead, and the edge of the landing is nearer than that.
+    world.extend(block(Vec3::new(-3., 4., -6.), Vec3::new(3., 5., -0.5)));
+    let mut t = zone(&world, mover(&keys), &keys, false);
+    let mut r = Rider::new(Vec3::new(0., 5.45, 0.), Vec3::ZERO, 0.0);
+    let mut now = 0.0;
+    while now < 10.0 {
+        now += DT as f64;
+        t.set_time(now);
+        r.go(&t, &HERE, Wish::default(), None, DT);
+    }
+    assert!(r.rides_along() && r.feet().y < 1.0, "{r:?}");
+}
+
+#[test]
+fn a_train_pushes_whoever_stands_in_its_way() {
+    let keys = way(Vec3::new(-20., 0.5, 0.), Vec3::new(20., 0.5, 0.));
+    let mut t = zone(&floor(0.0), mover(&keys), &keys, false);
+    // It is 0.8 m high there, more than a step.
+    let keys = way(Vec3::new(20., 1.5, 0.), Vec3::new(-20., 1.5, 0.));
+    let mut c = Carries::read(&deck(keys[0].pos.into(), true)).expect("a list");
+    assert!(c.tie(&[mover(&keys)], &keys).is_empty());
+    t.put_carries(HERE[0].zone, c);
+    let mut w = on(Vec3::new(0., 0.01, 0.));
+    go(&mut t, &mut w, Wish::default(), 0.0, 9.9, |_, _| {});
+    assert!(w.feet().x < -17.0 && w.feet().y.abs() < 0.1, "{w:?}");
+}
+
+#[test]
+fn a_deck_that_turns_turns_who_stands_on_it() {
+    let keys = [key(0.0, Vec3::new(0., 1., 0.))];
+    let m = Mover {
+        spin_turns: 1.0,
+        spin_axis: [0.0, 1.0, 0.0],
+        ..mover(&keys)
+    };
+    let mut t = zone(&floor(0.0), m, &keys, false);
+    let mut w = on(Vec3::new(1.5, 1.01, 0.));
+    let mut turned = 0.0;
+    // A quarter turn takes +x to -z.
+    go(&mut t, &mut w, Wish::default(), 0.0, 5.0, |w, _| {
+        turned += w.moved_by_it()[0]
+    });
+    assert!(w.feet().distance(Vec3::new(0., 1., -1.5)) < 0.05, "{w:?}");
+    assert!(
+        (turned - std::f32::consts::FRAC_PI_2).abs() < 0.05,
+        "{turned}"
+    );
+    let mut r = Rider::new(Vec3::new(1.5, 1.4, 0.), Vec3::ZERO, 0.0);
+    let mut now = 0.0;
+    while now < 5.0 {
+        now += DT as f64;
+        t.set_time(now);
+        r.go(&t, &HERE, Wish::default(), None, DT);
+    }
+    assert!(
+        r.feet().with_y(0.0).distance(Vec3::new(0., 0., -1.5)) < 0.1 && r.rides_along(),
+        "{r:?}"
+    );
+    assert!(
+        (r.riding().yaw - std::f32::consts::FRAC_PI_2).abs() < 0.06,
+        "{r:?}"
+    );
+}
+
+#[test]
+fn whoever_steps_off_at_the_top_stays_there_and_falls_come_back_to_the_ground_they_left() {
+    let keys = way(Vec3::new(0., 0., 0.), Vec3::new(0., 20., 0.));
+    let mut world = block(Vec3::new(-8., -1., -8.), Vec3::new(-2.05, 0., 8.));
+    world.extend(block(Vec3::new(2.05, 19., -8.), Vec3::new(8., 20., 8.)));
+    let mut t = zone(&world, mover(&keys), &keys, false);
+    let mut w = on(Vec3::new(-3., 0.01, 0.));
+    go(&mut t, &mut w, walks(Vec3::X), 0.0, 0.7, |_, _| {});
+    assert!(w.rides_along(), "{w:?}");
+    go(&mut t, &mut w, Wish::default(), 0.7, 10.2, |_, _| {});
+    assert!((w.feet().y - 20.0).abs() < 0.05, "{w:?}");
+    let up = w;
+    go(&mut t, &mut w, walks(Vec3::X), 10.2, 11.5, |_, _| {});
+    go(&mut t, &mut w, Wish::default(), 11.5, 14.0, |_, _| {});
+    assert!(
+        w.stands_on().is_some() && !w.rides_along() && (w.feet().y - 20.0).abs() < 0.05,
+        "{w:?}"
+    );
+    // Over the side of the deck, where there is nothing.
+    let mut w = up;
+    go(
+        &mut t,
+        &mut w,
+        Wish {
+            run: true,
+            ..walks(Vec3::Z)
+        },
+        10.2,
+        11.0,
+        |_, _| {},
+    );
+    go(&mut t, &mut w, Wish::default(), 11.0, 16.0, |_, _| {});
+    assert!(
+        w.counts.rescued == 1 && w.feet().x < -2.0 && w.feet().y.abs() < 0.1,
+        "{w:?}"
+    );
+}
+
+#[test]
+fn a_way_that_jumps_back_leaves_them_and_a_long_pause_does_not() {
+    // Up in 20 s, and at once down again.
+    let keys = vec![
+        key(0.0, Vec3::new(0., 0.5, 0.)),
+        key(1.0, Vec3::new(0., 60.5, 0.)),
+    ];
+    let mut t = zone(&floor(0.0), mover(&keys), &keys, false);
+    let mut w = on(Vec3::new(0., 0.51, 0.));
+    go(&mut t, &mut w, Wish::default(), 0.0, 5.0, |_, _| {});
+    // Three seconds without a picture.
+    go(&mut t, &mut w, Wish::default(), 8.0, 19.9, |w, _| {
+        assert!(w.rides_along(), "{w:?}")
+    });
+    assert!((w.feet().y - 60.2).abs() < 0.2, "{w:?}");
+    go(&mut t, &mut w, Wish::default(), 19.9, 20.3, |_, _| {});
+    assert!(!w.rides_along() && w.feet().y > 50.0, "{w:?}");
+}
+
+#[test]
+fn far_from_all_movers_nothing_is_different() {
+    let keys = way(Vec3::new(60., 0.2, 0.), Vec3::new(60., 40.2, 0.));
+    let mut world = floor(0.0);
+    world.extend(block(Vec3::new(2., 0., -3.), Vec3::new(4., 0.4, 3.)));
+    let plain = land(&world, false);
+    let mut with = zone(&world, mover(&keys), &keys, false);
+    let (mut a, mut b) = (on(Vec3::Y * 0.2), on(Vec3::Y * 0.2));
+    for i in 0..900 {
+        let turn = i as f32 * 0.02;
+        let wish = Wish {
+            jump: i % 70 == 0,
+            run: i % 200 < 90,
+            ..walks(Vec3::new(turn.cos(), 0., turn.sin()))
+        };
+        with.set_time(i as f64 * DT as f64);
+        a.go(&plain, &HERE, wish, DT);
+        b.go(&with, &HERE, wish, DT);
+        assert_eq!(
+            (a.feet(), a.velocity(), a.eyes()),
+            (b.feet(), b.velocity(), b.eyes()),
+            "picture {i}"
+        );
+    }
+}
+
+#[test]
+fn what_no_mover_fits_stays_away_and_odd_lists_say_so() {
+    let keys = way(Vec3::ZERO, Vec3::Y);
+    let mut c = Carries::read(&deck(Vec3::X, false)).expect("a list");
+    assert_eq!(c.tie(&[mover(&keys)], &keys), ["deck"]);
+    assert!(c.list(0.0).is_empty());
+    assert!(Carries::read("winds 1\n").is_err());
+    assert!(Carries::read("carries 1\nmover a 20 0 0\n").is_err());
+    assert!(
+        Carries::read("carries 1\nmover a 20 0 0 0\npoints 0 0 0\nfaces wood 1 0 0 1\n").is_err()
+    );
+    let two = format!(
+        "zone a\n{}zone b\n{}",
+        deck(Vec3::X, false),
+        deck(Vec3::Y, true)
+    );
+    let names: Vec<String> = Carries::read_all(&two)
+        .expect("two")
+        .into_iter()
+        .map(|z| z.0)
+        .collect();
+    assert_eq!(names, ["a", "b"]);
+}

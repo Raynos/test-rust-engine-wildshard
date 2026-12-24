@@ -3,9 +3,10 @@
 use crate::{
     Body, Near, Pages, Touch,
     body::{g, v},
+    carry::{Moves, On},
     dispatch::Dispatch,
-    pool::Here,
-    walk::Line,
+    pool::{Here, Sees},
+    walk::{Line, Tri},
 };
 use glam::Vec3;
 use rapier3d::{
@@ -25,24 +26,35 @@ pub(crate) struct Scene {
     colliders: ColliderSet,
     bodies: RigidBodySet,
     bvh: Bvh,
+    /// Of what stands still, and after those of what moves, at the time of `moves`.
     count: u32,
+    moving: u32,
+    moves: Option<Moves>,
+    /// The movers of those.
+    carriers: Vec<On>,
     origin: Vec3,
     wide: Vec3,
     near: Vec<Near>,
     revision: u32,
 }
 impl Scene {
-    fn prepare(&mut self, pool: &Pages, near: &[Near], from: Vec3, wide: Vec3) {
+    fn prepare(&mut self, here: Here, near: &[Near], from: Vec3, wide: Vec3) {
+        self.prepare_still(here.pages, near, from, wide);
+        if self.moves != here.moves {
+            self.prepare_moving(here, near);
+        }
+    }
+    fn prepare_still(&mut self, pool: &Pages, near: &[Near], from: Vec3, wide: Vec3) {
         if self.revision == pool.changes()
             && self.near == near
             && ((from - self.origin).abs() + wide).cmple(self.wide).all()
         {
             return;
         }
-        for i in 0..self.count {
+        for i in 0..self.count + self.moving {
             self.bvh.remove(i);
         }
-        self.count = 0;
+        (self.count, self.moving, self.moves) = (0, 0, None);
         self.origin = from;
         self.wide = wide + Vec3::splat(0.45);
         self.near.clear();
@@ -54,27 +66,56 @@ impl Scene {
             wide: self.wide,
         };
         let close = pool.close(near, &line);
-        pool.triangles(near, &close, &line, &mut |([a, b, c], double, kind), _| {
-            if a.min(b).min(c).cmpgt(from + self.wide).any()
-                || a.max(b).max(c).cmplt(from - self.wide).any()
-            {
-                return;
-            }
-            let tri = Triangle::new(v(a - from), v(b - from), v(c - from));
-            if tri.normal().is_none() {
-                return;
-            }
-            let i = self.count;
-            self.count += 1;
-            if i as usize == self.colliders.len() {
-                self.colliders
-                    .insert(ColliderBuilder::triangle(tri.a, tri.b, tri.c));
-            }
-            let (co, _) = self.colliders.get_unknown_gen_mut(i).unwrap();
-            *co.shape_mut().as_triangle_mut().unwrap() = tri;
-            co.user_data = kind as u128 | ((double as u128) << 8);
-            self.bvh.insert(co.compute_aabb(), i);
+        pool.triangles(near, &close, &line, &mut |t, _| {
+            self.count += self.put(self.count, t, 0) as u32;
         });
+    }
+    fn prepare_moving(&mut self, here: Here, near: &[Near]) {
+        for i in self.count..self.count + self.moving {
+            self.bvh.remove(i);
+        }
+        (self.moving, self.moves) = (0, here.moves);
+        self.carriers.clear();
+        let Some(moves) = here.moves else { return };
+        let line = Line {
+            from: self.origin,
+            way: Vec3::ZERO,
+            wide: self.wide,
+        };
+        here.pages.moving(moves, near, &line, &mut |on, t| {
+            if self.carriers.last() != Some(&on) {
+                self.carriers.push(on);
+            }
+            let of = self.carriers.len() as u32;
+            self.moving += self.put(self.count + self.moving, t, of) as u32;
+        });
+    }
+    /// Makes a triangle the collider `i`, unless it is too thin or too far off.
+    fn put(&mut self, i: u32, ([a, b, c], double, kind): Tri, of: u32) -> bool {
+        let from = self.origin;
+        if a.min(b).min(c).cmpgt(from + self.wide).any()
+            || a.max(b).max(c).cmplt(from - self.wide).any()
+        {
+            return false;
+        }
+        let tri = Triangle::new(v(a - from), v(b - from), v(c - from));
+        if tri.normal().is_none() {
+            return false;
+        }
+        if i as usize == self.colliders.len() {
+            self.colliders
+                .insert(ColliderBuilder::triangle(tri.a, tri.b, tri.c));
+        }
+        let (co, _) = self.colliders.get_unknown_gen_mut(i).unwrap();
+        *co.shape_mut().as_triangle_mut().unwrap() = tri;
+        co.user_data = kind as u128 | ((double as u128) << 8) | ((of as u128) << 16);
+        self.bvh.insert(co.compute_aabb(), i);
+        true
+    }
+
+    fn carrier(&self, of: ColliderHandle) -> Option<On> {
+        let of = (self.colliders[of].user_data >> 16) as usize;
+        self.carriers.get(of.checked_sub(1)?).copied()
     }
 
     fn queries(&self) -> QueryPipeline<'_> {
@@ -88,7 +129,16 @@ impl Scene {
     }
 }
 
-fn front(co: &Collider, p: Vector) -> bool {
+/// Whether a triangle doesn't count.
+fn hides(co: &Collider, sees: Sees) -> bool {
+    let moves = co.user_data >> 16 != 0;
+    sees == Sees::Still && moves || sees == Sees::Movers && !moves
+}
+
+fn front(co: &Collider, p: Vector, sees: Sees) -> bool {
+    if hides(co, sees) {
+        return false;
+    }
     if co.user_data & 256 != 0 {
         return true;
     }
@@ -177,10 +227,10 @@ impl Here<'_> {
         if kcc.snap_to_ground.is_some() {
             wide.y += 0.5;
         }
-        scene.prepare(self.pages, near, from, wide);
+        scene.prepare(self, near, from, wide);
         let p = v(from - scene.origin);
         let mut queries = scene.queries();
-        let keep = |_: ColliderHandle, c: &Collider| front(c, p);
+        let keep = |_: ColliderHandle, c: &Collider| front(c, p, self.sees);
         queries.filter = QueryFilter::default().predicate(&keep);
         // Ground and surface kind are sampled by the walker below. If
         // Parry sees a clear path, KCC would only repeat that cast and
@@ -220,8 +270,20 @@ impl Here<'_> {
     }
 
     pub(crate) fn out_of(self, near: &[Near], body: &Body, at: Vec3) -> Vec3 {
-        let mut scene = self.scene.borrow_mut();
         let mut out = Vec3::ZERO;
+        for _ in 0..8 {
+            let (deepest, correction) = self.deepest(near, body, at + out);
+            if deepest >= -0.00001 {
+                break;
+            }
+            out += correction;
+        }
+        out
+    }
+
+    /// How far the body is in what it is deepest in, below 0, and the way out of that.
+    pub(crate) fn deepest(self, near: &[Near], body: &Body, at: Vec3) -> (f32, Vec3) {
+        let mut scene = self.scene.borrow_mut();
         let capsule = body.shape();
         let ball = Ball::new(body.radius);
         let shape: &dyn Shape = if body.half == Vec3::ZERO {
@@ -229,51 +291,39 @@ impl Here<'_> {
         } else {
             &capsule
         };
-        for _ in 0..8 {
-            scene.prepare(
-                self.pages,
-                near,
-                at + out,
-                body.half.abs() + Vec3::splat(body.radius),
-            );
-            let pose = Pose::from_translation(v(at + out - scene.origin));
-            let mut deepest = 0.;
-            let mut correction = Vec3::ZERO;
-            for (_, co) in scene
-                .queries()
-                .intersect_aabb_conservative(shape.compute_aabb(&pose))
+        scene.prepare(self, near, at, body.half.abs() + Vec3::splat(body.radius));
+        let pose = Pose::from_translation(v(at - scene.origin));
+        let mut deepest = 0.;
+        let mut correction = Vec3::ZERO;
+        for (_, co) in scene
+            .queries()
+            .intersect_aabb_conservative(shape.compute_aabb(&pose))
+        {
+            let t = co.shape().as_triangle().unwrap();
+            let normal = t.normal().unwrap();
+            let rel = pose.translation - t.a;
+            let side = normal.dot(rel);
+            if side < 0. && co.user_data & 256 == 0 || hides(co, self.sees) {
+                continue;
+            }
+            let plane = rapier3d::parry::shape::HalfSpace {
+                normal: if side < 0. { -normal } else { normal },
+            };
+            if query::details::contact_halfspace_support_map(
+                &Pose::from_translation(rel),
+                &plane,
+                &capsule,
+                0.,
+            )
+            .is_some()
+                && let Ok(Some(hit)) = query::contact(co.position(), co.shape(), &pose, shape, 0.)
+                && hit.dist < deepest
             {
-                let t = co.shape().as_triangle().unwrap();
-                let normal = t.normal().unwrap();
-                let rel = pose.translation - t.a;
-                let side = normal.dot(rel);
-                if side < 0. && co.user_data & 256 == 0 {
-                    continue;
-                }
-                let plane = rapier3d::parry::shape::HalfSpace {
-                    normal: if side < 0. { -normal } else { normal },
-                };
-                if query::details::contact_halfspace_support_map(
-                    &Pose::from_translation(rel),
-                    &plane,
-                    &capsule,
-                    0.,
-                )
-                .is_some()
-                    && let Ok(Some(hit)) =
-                        query::contact(co.position(), co.shape(), &pose, shape, 0.)
-                    && hit.dist < deepest
-                {
-                    deepest = hit.dist;
-                    correction = g(hit.normal1) * (SKIN - hit.dist);
-                }
+                deepest = hit.dist;
+                correction = g(hit.normal1) * (SKIN - hit.dist);
             }
-            if deepest >= -0.00001 {
-                break;
-            }
-            out += correction;
         }
-        out
+        (deepest, correction)
     }
 }
 
@@ -283,7 +333,7 @@ impl Here<'_> {
         let scene = self.scene.borrow();
         let p = v(at - scene.origin);
         let mut queries = scene.queries();
-        let keep = |_: ColliderHandle, c: &Collider| front(c, p);
+        let keep = |_: ColliderHandle, c: &Collider| front(c, p, self.sees);
         queries.filter = QueryFilter::default().predicate(&keep);
         let (handle, h) = queries.cast_shape(
             &Pose::from_translation(p),
@@ -301,6 +351,7 @@ impl Here<'_> {
             normal: g(h.normal1),
             kind: scene.colliders[handle].user_data as u8,
             depth: 0.,
+            on: scene.carrier(handle),
         })
     }
     /// Somebody on foot goes from `at` along `way`, and gives the part of it that is free with a
@@ -310,7 +361,7 @@ impl Here<'_> {
         let scene = self.scene.borrow();
         let mut queries = scene.queries();
         let p = v(seen - scene.origin);
-        let keep = |_: ColliderHandle, c: &Collider| front(c, p);
+        let keep = |_: ColliderHandle, c: &Collider| front(c, p, self.sees);
         queries.filter = QueryFilter::default().predicate(&keep);
         let hit = queries.cast_shape(
             &Pose::from_translation(v(at - scene.origin)),
@@ -334,6 +385,9 @@ impl Here<'_> {
         let bounds = Aabb::from_half_extents(local, Vector::splat(0.015));
         let mut face = normal;
         for (_, co) in scene.queries().intersect_aabb_conservative(bounds) {
+            if hides(co, self.sees) {
+                continue;
+            }
             let t = co.shape().as_triangle().unwrap();
             if let Some(n) = t.normal()
                 && n.y > face.y

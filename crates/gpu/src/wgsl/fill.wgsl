@@ -17,7 +17,7 @@ fn fill(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) threa
   if (me == 0u && triangles > 0u) {
     var place = NONE;
     if (sheet > 0u) { place = ws_lists.sheet[sheet - 1u].start; }
-    if (place == NONE) { place = atomicAdd(&ws_lists.rows[(seen.bits >> 4u) & 0x3ffu], triangles * 3u); }
+    if (place == NONE) { place = atomicAdd(&ws_lists.steps[ws_step_of(seen.bits)], triangles * 3u); }
     wg_at[which] = place;
   }
   workgroupBarrier();

@@ -1,8 +1,11 @@
 //! The pages round the camera, in slots of a fixed size, and what a body meets in them.
 
+use crate::carry::{Carries, Moves};
 use crate::ray;
 use crate::scene::Scene;
+use crate::tumble::Things;
 use crate::walk::{Line, Tri, copies, land};
+use crate::water::{Water, Waters};
 use crate::wind::{Air, Winds};
 use bytemuck::{cast_slice, cast_slice_mut};
 use format::solid::{COPIES, LAND, MAX_PAGES, MAX_TABLES, SHAPES, SLOT, Solid, SolidView};
@@ -102,14 +105,17 @@ impl Default for Touch {
 impl Touch {
     /// Reserve the fixed page pool.
     pub fn new() -> Self {
-        Self { pages: Pages::new(), scene: RefCell::default() }
+        Self {
+            pages: Pages::new(),
+            scene: RefCell::default(),
+        }
     }
     /// The pages alone, for many who each have a scene.
     pub fn into_pages(self) -> Pages {
         self.pages
     }
     pub(crate) fn here(&self) -> Here<'_> {
-        Here { pages: &self.pages, scene: &self.scene }
+        self.pages.with(&self.scene)
     }
 }
 impl Deref for Touch {
@@ -124,11 +130,23 @@ impl DerefMut for Touch {
     }
 }
 
+/// What counts as solid.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Sees {
+    All,
+    /// Only what stands still, or only movers.
+    Still,
+    Movers,
+}
+
 /// The pages, which any number of threads may look at, with the scene of one body.
 #[derive(Clone, Copy)]
 pub(crate) struct Here<'a> {
     pub pages: &'a Pages,
     pub scene: &'a RefCell<Scene>,
+    /// The time that movers have here, if there are any.
+    pub moves: Option<Moves>,
+    pub sees: Sees,
 }
 impl Deref for Here<'_> {
     type Target = Pages;
@@ -158,7 +176,13 @@ pub struct Pages {
     missed: AtomicU32,
     /// Goes up with everything that comes.
     changes: u32,
+    /// The same for pages alone.
+    came: u32,
     pub(crate) air: Air,
+    pub(crate) things: Things,
+    pub(crate) waters: Waters,
+    pub(crate) carries: Vec<(u32, Carries)>,
+    pub(crate) moves: Option<Moves>,
 }
 
 fn below(at: Vec3, wide: f32, down: f32) -> Line {
@@ -221,10 +245,34 @@ impl Pages {
             short: 0,
             missed: AtomicU32::new(0),
             changes: 0,
+            came: 0,
             air: Air::default(),
+            things: Things::default(),
+            waters: Waters::default(),
+            carries: Vec::new(),
+            moves: None,
         }
     }
 
+    pub(crate) fn with<'a>(&'a self, scene: &'a RefCell<Scene>) -> Here<'a> {
+        let moves = self.moves.filter(|_| !self.carries.is_empty());
+        Here {
+            pages: self,
+            scene,
+            moves,
+            sees: Sees::All,
+        }
+    }
+
+    /// The water of a zone, which stays from then on.
+    pub fn put_water(&mut self, zone: u32, water: Water) {
+        self.waters.put(zone, water);
+    }
+
+    /// Metres from a place up to the still water over it, if it is in water.
+    pub fn under_water(&self, near: &[Near], at: Vec3) -> Option<f32> {
+        Some(self.waters.over(near, at)? - at.y)
+    }
     /// The winds of a zone, which stay from then on.
     pub fn put_winds(&mut self, zone: u32, winds: Winds) {
         self.air.put(zone, winds);
@@ -262,6 +310,13 @@ impl Pages {
     }
 
     /// As long as this stays the same, so does what a sweep meets.
+    pub(crate) fn pages_came(&self) -> u32 {
+        self.came
+    }
+    /// Something solid is elsewhere now.
+    pub(crate) fn changed(&mut self) {
+        self.changes = self.changes.wrapping_add(1);
+    }
     pub(crate) fn changes(&self) -> u32 {
         self.changes
     }
@@ -595,7 +650,8 @@ impl Pages {
             used: self.clock,
         };
         (self.slot_of[at], self.given_up[at]) = (s as u16, false);
-        self.changes = self.changes.wrapping_add(1);
+        self.changed();
+        self.came = self.came.wrapping_add(1);
     }
 
     /// Nothing that was asked for will come any more: it may be asked for again.
@@ -693,6 +749,31 @@ impl Pages {
         line: &Line,
         f: &mut dyn FnMut(Tri, &mut f32),
     ) {
+        self.still(near, close, line, f);
+        if self.things.is_quiet() {
+            return;
+        }
+        let mut most = 1.0f32;
+        for n in near {
+            let own = Line {
+                from: line.from - n.at,
+                ..*line
+            };
+            let mut moved = |(tri, double, kind): Tri, most: &mut f32| {
+                f((tri.map(|p| p + n.at), double, kind), most);
+            };
+            self.things.each(n.zone, &own, &mut most, &mut moved);
+        }
+    }
+
+    /// The same without loose things that somebody has come close to.
+    pub(crate) fn still(
+        &self,
+        near: &[Near],
+        close: &Close,
+        line: &Line,
+        f: &mut dyn FnMut(Tri, &mut f32),
+    ) {
         let mut most = 1.0f32;
         let mut page = |n: usize, t: usize, page: u32| {
             let Some(v) = self.view(t, page) else { return };
@@ -701,8 +782,11 @@ impl Pages {
                 from: line.from - at,
                 ..*line
             };
+            let (quiet, zone) = (self.things.is_quiet(), near[n].zone);
             let mut moved = |(tri, double, kind): Tri, most: &mut f32| {
-                f((tri.map(|p| p + at), double, kind), most);
+                if quiet || !self.things.is_gone(zone, &tri) {
+                    f((tri.map(|p| p + at), double, kind), most);
+                }
             };
             if v.head.kind == LAND {
                 land(&v, &own, &mut most, &mut moved);

@@ -122,7 +122,7 @@ const room = (
 });
 
 export const ROOMS: DRoom[] = [
-  room('antechamber', 'Antechamber of the Forty', 'antechamber', 112, 46, -6, 12, 10, 5),
+  room('antechamber', 'Antechamber of the Forty', 'antechamber', 112, 46, -6, 12, 10, 5.6),
   room('hall_forty', 'Hall of the Forty', 'hall', 133, 44, -7, 22, 14, 7, { yaw: -PI / 2 }),
   room('ossuary', 'The Ossuary', 'ossuary', 133, 26, -7, 14, 10, 5, { yaw: 0 }),
   // the archers hold the far ledge: the anchor is there, not over the drop
@@ -156,6 +156,7 @@ export const CHASM = {
 };
 
 /** engine2: heights of the stair at the field's door and where it comes into the antechamber, and where it ends on the floor there. */
+// The first room is 0.6 m higher than the room's, and so is the opening its stair comes in by: under the old one 1.7 m were clear, and nobody got through.
 export const DOOR_STEP = 5.84, STAIR_IN = -3.2, STAIR_FOOT = 51 - 2.8 / ((DOOR_STEP - STAIR_IN) / 11);
 
 export const BOXES: DBox[] = [
@@ -163,7 +164,7 @@ export const BOXES: DBox[] = [
   // engine2: here nobody is moved inside when the door opens, so the stair is one straight way: from the threshold in the field
   // (z 62, y 5.84) down to the antechamber, whose floor it meets at STAIR_FOOT. It is 39 degrees steep.
   box('dromos', 'antechamber', 'stair', 110, 114, 51, 62, (STAIR_IN + DOOR_STEP) / 2, 2.9, DOOR_STEP - STAIR_IN, 'z'),
-  box('antechamber', 'antechamber', 'room', 106, 118, 41, 51, -6, 5),
+  box('antechamber', 'antechamber', 'room', 106, 118, 41, 51, -6, 5.6),
   box('c_ante_hall', 'antechamber', 'stair', 118, 122, 44.5, 47.5, -6.5, 3.5, -1, 'x'),
   box('hall_forty', 'hall_forty', 'room', 122, 144, 37, 51, -7, 7),
   box('c_hall_oss', 'ossuary', 'corridor', 131.5, 134.5, 31, 37, -7, 3.5),
@@ -188,7 +189,7 @@ const VOLUMES: DBox[] = [
 ];
 
 export const DOORWAYS: Doorway[] = [
-  { id: 'd_dromos', x: 112, y: STAIR_IN, z: 51, w: 4, h: 2.2, yaw: 0, a: 'dromos', b: 'antechamber' },
+  { id: 'd_dromos', x: 112, y: STAIR_IN, z: 51, w: 4, h: 2.8, yaw: 0, a: 'dromos', b: 'antechamber' },
   { id: 'd_ante_w', x: 118, y: -6, z: 46, w: 3, h: 3.5, yaw: PI / 2, a: 'antechamber', b: 'c_ante_hall' },
   { id: 'd_hall_w', x: 122, y: -7, z: 46, w: 3, h: 3.5, yaw: PI / 2, a: 'c_ante_hall', b: 'hall_forty' },
   { id: 'd_hall_n', x: 133, y: -7, z: 37, w: 3, h: 3.5, yaw: 0, a: 'hall_forty', b: 'c_hall_oss' },
@@ -211,8 +212,8 @@ const ring = (rm: string, kind: Obstacle['kind'], cx: number, cz: number, R: num
   });
 
 export const OBSTACLES: Obstacle[] = [
-  { room: 'antechamber', kind: 'pillar', x: 108, z: 44, r: 0.5, h: 5 },
-  { room: 'antechamber', kind: 'pillar', x: 116, z: 44, r: 0.5, h: 5 },
+  { room: 'antechamber', kind: 'pillar', x: 108, z: 44, r: 0.5, h: 5.6 },
+  { room: 'antechamber', kind: 'pillar', x: 116, z: 44, r: 0.5, h: 5.6 },
   // the Hall of the Forty: two rows of cedar posts, horse burials along the walls
   ...[126, 130.5, 135.5, 140].flatMap((x) => [
     { room: 'hall_forty', kind: 'pillar' as const, x, z: 40, r: 0.6, h: 7 },

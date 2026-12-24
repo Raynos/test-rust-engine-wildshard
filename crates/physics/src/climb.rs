@@ -136,6 +136,15 @@ impl Climb {
         }
     }
 
+    /// What they climb on moved on: where its places are now, and its directions.
+    pub fn goes_along(&mut self, place: impl Fn(Vec3) -> Vec3, turn: impl Fn(Vec3) -> Vec3) {
+        if let Some(p) = &mut self.pull {
+            p.feet = place(p.feet);
+            p.into = turn(p.into);
+        }
+        self.drop = self.drop.map(turn);
+    }
+
     /// Where they go who want to go `way`: not down a deep drop right behind an edge, until they let
     /// go once or jump.
     pub fn halts(&mut self, way: Vec3, jump: bool) -> Vec3 {
@@ -223,6 +232,10 @@ impl Climb {
         let Some(pull) = find(touch, near, body, feet, wish.normalize(), [low, most]) else {
             return false;
         };
+        // On foot a crate is pushed. Whoever jumps against it gets up on it.
+        if rises.is_none() && touch.is_loose(near, pull.at(1.0)) {
+            return false;
+        }
         // A jump that gets up there by itself is quicker.
         if rises
             .is_some_and(|r| r > 0.0 && r * r / (2.0 * crate::walker::GRAVITY) > pull.high + 0.05)

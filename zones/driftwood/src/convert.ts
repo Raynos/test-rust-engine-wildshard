@@ -3,7 +3,7 @@
 import { BufferAttribute, BufferGeometry, Group, InstancedMesh, Matrix3, Mesh, Quaternion, Vector3, Matrix4, type Material, type Object3D, type Texture } from 'three';
 import { ISLES } from './room/world/layout.ts';
 import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { leaves, far, keepShade, shareRepeats, surface, throwsShade, type Leaving, type ScatterOptions, type Shader, type Space, type SurfaceMaterial } from '@engine2/sdk';
+import { cutCards, leaves, far, keepShade, shareRepeats, surface, throwsShade, type Leaving, type ScatterOptions, type Shader, type Space, type SurfaceMaterial } from '@engine2/sdk';
 import { CEIL, SEA, TRENCH, type Place } from '../shaders/common.ts';
 import * as land from '../shaders/land.ts';
 import * as things from '../shaders/things.ts';
@@ -23,6 +23,7 @@ import { sharePieces } from './copies.ts';
 import { fewer, joinCorners, lighter } from './corners.ts';
 import { slim } from './slim.ts';
 import { flat } from './ways.ts';
+import { checkPaint, type Spots } from './paint-check.ts';
 
 type Room = Awaited<ReturnType<typeof buildRoom>>;
 export type Where = 'air' | 'sea' | 'trench' | 'deep';
@@ -181,7 +182,7 @@ export function craft(root: Object3D, make: Maker, kitHigh: number, name: string
   const out = new Group(), mesh = new Mesh(lighter(all.geometry()), make(things.BUILT.air, {}, BOTH)); mesh.name = name; out.add(mesh); return out;
 }
 
-export function convert(room: Room, spaces: Record<Where, Space>, make: Maker, shore: Shore, kitHigh: number, calm?: (x: number, z: number) => number): { report: Report; solids: Object3D[]; gull: Mesh } {
+export function convert(room: Room, spaces: Record<Where, Space>, make: Maker, shore: Shore, kitHigh: number, painted: Spots, calm?: (x: number, z: number) => number): { report: Report; solids: Object3D[]; gull: Mesh } {
   let lifted = 0; const dry: BufferGeometry[] = [], report: Report = {}, solids: Object3D[] = [], v = new Vector3(), q = new Quaternion(), s = new Vector3();
   const tell = (what: string, tris: number, copies: number): void => { const r = (report[what] ??= { shapes: 0, copies: 0, stored: 0, placed: 0 }); r.shapes++; r.copies += copies; r.stored += tris; r.placed += tris * copies; };
   /** `leaves`: nobody sees it from afar, so it is gone from 500 m on. It stands round its own middle, from which the engine measures. */
@@ -283,6 +284,7 @@ export function convert(room: Room, spaces: Record<Where, Space>, make: Maker, s
     const td = room.scatter.types[b.type], how = PLANTS[td.mat], p = lit(b.where), id = `${b.type} ${b.variant} ${how.shader === 'built' ? p : ''}`; let g = shapes.get(id);
     if (!g) shapes.set(id, (g = rowsOf(td.geos[b.variant], how.shader, p, kitHigh).geometry()));
     const shader = how.shader === 'built' ? things.BUILT[p] : how.shader === 'plant' ? things.PLANT[p] : things.LEAF[p === 'deep' ? 'deep' : 'air'], look = make(shader, how.set, { ...BOTH, ...(how.shader === 'leaf' ? { alpha: 'mask', cutoff: .5 } : {}) });
+    if (calm && how.shader === 'leaf') cutCards(look);     // (travel: far off the engine draws no pictures, and a crown's cards would stand there as boards)
     const options: ScatterOptions = TREES.test(b.type) ? { kind: 'tree' } : ROCKS.test(b.type) ? { kind: 'rock' } : how.shader === 'built' ? {} : { kind: 'plant' };
     const big = b.at.filter(({ m }) => td.cull >= NEAR && reach(g!, [m]) >= SMALL), little = td.cull < NEAR ? b.at : b.at.filter((a) => !big.includes(a));
     // (a tree seen from afar is a trunk and a crown, which the cook makes one simple shape of; a palm is one piece and gets simpler as it is)
@@ -343,6 +345,8 @@ export function convert(room: Room, spaces: Record<Where, Space>, make: Maker, s
   }
   // the land's points go last, when all that throws a shadow on it stands
   shadeEdges(spaces.air, dry.map((geometry) => ({ geometry }))).forEach((hold, i) => slim(dry[i], SLIM_DRY, { normal: .05, color: .3, aRock: .15 }, hold));
+  const paint = checkPaint(dry, painted); if (process.env.DRIFTWOOD_TELL) console.table(paint);
+  console.log(`the land wears the room's paint: ${paint.reduce((n, o) => n + o.same, 0)} m2 compared, ${paint.reduce((n, o) => n + o.wrong, 0)} m2 differ`);
 
   // nobody outside sees the Deep, the Trench, the bed under deep water or the sheets that face down: all that is gone from 500 m on
   // (each thing is simplified by itself, so what wears one material is one thing: slits could open between its parts)

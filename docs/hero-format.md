@@ -6,6 +6,11 @@
 One file holds one body: its surface, its bones, its movements and its picture. Nothing in it
 is code, and the game reads no JSON.
 
+A mount is the same kind of file. Five bones without a skin say where its rider goes: `seat`, `stirrup left`,
+`stirrup right`, `rein left` and `rein right`. The player puts any hero there by the joints that all of them share,
+so a new mount needs nothing in the heroes' files, and the other way round. There are
+`packages/sdk/heroes/horse.ts`, `camel.ts` and `boar.ts`.
+
 ## 1. Making one
 
 ```text

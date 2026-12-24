@@ -7,35 +7,45 @@ use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::rc::Rc;
 
-use glam::{Quat, Vec3};
+use glam::{Quat, Vec2, Vec3};
 use gpu::js::{get, now_ms, obj};
 use gpu::renderer::{DrawList, Renderer};
 use gpu::rows::{CELL_METRES, InstanceRow, Looks, MaterialRow, PlacedRow, SkyView, View, ZoneRow};
 use gpu::scheduler::{Blame, Handle, Limits, State};
 use gpu::wgsl::Variant;
 use js_sys::{Array, Float64Array, JsString};
+use net::{Follows, Stance};
 use touch::Wish;
 use wasm_bindgen::prelude::*;
 use web_sys::{DedicatedWorkerGlobalScope, ImageBitmap, MessageEvent, OffscreenCanvas, Worker};
 
 use crate::camera::{Camera, Input, WorldPos, keys};
+use crate::company::Company;
+use crate::crowd::Sight;
 use crate::feet::{Feet, Known, Way};
 use crate::fit::{Pace, within};
 use crate::flight::{POSE, Pose, Route, camera_at};
-use crate::hero::{LOADS, OnFoot, Walks};
+use crate::hero::{GONE, LOADS, OnFoot, Walks};
 use crate::hiding::Hiding;
+use crate::live::Live;
 use crate::loss;
+use crate::made_up::MadeUp;
+use crate::others::Other;
 use crate::params::{Choice, Mode, Params};
+use crate::people::Me;
 use crate::report::{Now, Parts, flag, frame, job, part};
 use crate::share::{Share, Taken};
 use crate::shared::{In, Shared};
 use crate::source::Recipe;
+use crate::steeds::Steed;
 use crate::who::Who;
 use crate::world::{Loading, World};
 use crate::{alloc, scene, spawn_worker};
 
-/// What the keys N, F, Space and B count.
-const PRESSES: [In; 4] = [In::Noclip, In::Walk, In::Jump, In::Board];
+/// What the keys N, F, Space, B and H count.
+const PRESSES: [In; 5] = [In::Noclip, In::Walk, In::Jump, In::Board, In::Horse];
+/// So far a thumb is at the edge of its stick.
+const EDGE: f32 = 0.97;
 /// Radians a second at most in which the camera comes round behind the hoverboard.
 const COMES_ROUND: f32 = 1.1;
 pub const FOV_Y: f32 = std::f32::consts::FRAC_PI_3;
@@ -205,20 +215,32 @@ struct App {
     walking: bool,
     phone: bool,
     /// Presses of N, F and Space so far.
-    presses: [i32; 4],
+    presses: [i32; 5],
     /// On foot, on the hoverboard. And radians a second in which the camera comes round behind it.
     boards: bool,
+    /// Or on the horse, or what else the zone has to ride where H was pressed. Never both.
+    horses: bool,
+    steed: &'static Steed,
     swings: f32,
     feet: Feet,
     winds: crate::winds::Coming,
+    water: crate::winds::Coming,
+    carries: crate::carries::Coming,
     /// Unless `Params::hero` says nobody.
     hero: Walks,
+    company: Company,
+    made_up: MadeUp,
+    live: Live,
     /// When somebody wanted to walk where nothing is solid.
     refused_at: f64,
     solid_ms: [f64; 2],
     resets: i32,
     /// Seconds of flight, and of the route.
     time: f64,
+    /// The time by which all that has a path is in its place, drawn and stood on, and seconds that it is ahead of
+    /// `time`: 0 for whoever is alone. Only `frame` sets the clock.
+    clock: f64,
+    ahead: Follows,
     route_time: f64,
     last_raf: f64,
     /// Where the time of this frame went.
@@ -492,15 +514,25 @@ impl App {
                 self.among_solids(input, raf, dt, height);
             }
         }
+        if let Some(w) = &mut self.world {
+            let mut show = |kind, drawn: &[[u32; 3]], at, turn| w.pushed.put(kind, drawn, at, turn);
+            self.feet.tumble(self.camera.at, dt, &mut show);
+        }
     }
 
-    /// Keys N, F, Space and B.
+    /// Keys N, F, Space, B and H.
     fn choose(&mut self, raf: f64) {
         let presses = PRESSES.map(|k| self.shared.load(k));
         let new = |i: usize| presses[i] != self.presses[i];
-        let (n, f, jump, b) = (new(0), new(1), new(2), new(3));
+        let (n, f, jump, b, h) = (new(0), new(1), new(2), new(3), new(4));
         // A jump waits for `among_solids`.
-        self.presses = [presses[0], presses[1], self.presses[2], presses[3]];
+        self.presses = [
+            presses[0],
+            presses[1],
+            self.presses[2],
+            presses[3],
+            presses[4],
+        ];
         if !self.walking && jump {
             self.presses[2] = presses[2];
         }
@@ -509,12 +541,22 @@ impl App {
         }
         if f {
             self.walking = !self.walking;
-            self.boards = false;
+            (self.boards, self.horses) = (false, false);
         }
         if b {
             // Out of the air, too: it is under the feet when they land.
             self.boards = !(self.walking && self.boards);
-            self.walking = true;
+            (self.walking, self.horses) = (true, false);
+        }
+        if h {
+            self.horses = !(self.walking && self.horses);
+            if self.horses {
+                let world = self.world.as_ref();
+                let who = world.and_then(|w| w.hero_of(self.camera.at.cell));
+                let ahead = self.camera.yaw + std::f32::consts::PI;
+                self.steed = Steed::of(who, |s| self.feet.can_have(s.mount, ahead));
+            }
+            (self.walking, self.boards) = (true, false);
         }
         let way = match (self.walking, self.noclip) {
             (true, _) => Way::Walking,
@@ -525,8 +567,19 @@ impl App {
         // It comes with who rides it, not before.
         let boards = self.boards && self.walking;
         let waits = boards && self.hero.have(self.choice()) == LOADS;
-        self.feet.board(boards && !waits);
         self.put(Now::BoardWaits, waits as u8 as f64);
+        self.horses &= !self.feet.strands();
+        // The horse, too, and he is fetched at the first H. Until then one goes on as one was.
+        let horses = self.horses && self.walking;
+        let horse = self.hero.have_horse(self.steed);
+        let comes = horses && (horse == LOADS || self.hero.have(self.choice()) == LOADS);
+        let fails = horses && horse == GONE;
+        self.put(Now::HorseWaits, if fails { 2 } else { comes as u8 } as f64);
+        self.feet.mount(match () {
+            _ if boards && !waits => Some(&touch::BOARD),
+            _ if horses && !comes && !fails => Some(self.steed.mount),
+            _ => None,
+        });
         if self.walking && self.feet.known() == Known::Nothing {
             // Nothing to stand on here: on through the air.
             (self.walking, self.refused_at) = (false, raf);
@@ -539,7 +592,9 @@ impl App {
         let said = Choice::numbered(self.shared.load(In::Hero) as usize);
         let choice = said.unwrap_or(self.params.hero);
         match choice {
-            Choice::Nobody if self.boards && self.walking => Choice::Always(Who::SPIRIT),
+            Choice::Nobody if (self.boards || self.horses) && self.walking => {
+                Choice::Always(Who::SPIRIT)
+            }
             choice => choice,
         }
     }
@@ -579,11 +634,19 @@ impl App {
             return;
         };
         let (at, calm) = (self.camera.at, w.unsettled() == 0);
+        for coming in [&mut self.winds, &mut self.water] {
+            if !feet.idle()
+                && let Some(e) = coming.step(&self.params, || w.names(), feet)
+            {
+                web_sys::console::warn_1(&e.into());
+            }
+        }
         if !feet.idle()
-            && let Some(e) = self.winds.step(&self.params, || w.names(), feet)
+            && let Some(e) = self.carries.step(&self.params, w, feet)
         {
             web_sys::console::warn_1(&e.into());
         }
+        feet.set_time(self.clock);
         feet.load(w.places(), at, self.camera.velocity(), calm, dt, &mut |a| {
             w.ask_solid(a)
         });
@@ -596,18 +659,24 @@ impl App {
             let jump = std::mem::replace(&mut self.presses[2], jumps) != jumps;
             let way = Quat::from_rotation_y(self.camera.yaw) * input.way().with_y(0.0);
             let way = way.clamp_length_max(1.0);
-            let run = input.keys & keys::RUN != 0;
+            // A phone has no Shift: there a thumb at the edge of its stick gallops.
+            let edge = feet.is_on_horse() && Vec2::from(input.push).length() > EDGE;
+            let run = input.keys & keys::RUN != 0 || edge;
             let wish = Wish {
                 way,
                 run,
                 jump,
                 holds: input.keys & keys::JUMP != 0,
                 look: self.camera.rotation() * Vec3::NEG_Z,
+                up: input.way().y,
             };
             let ahead = self.camera.yaw + std::f32::consts::PI;
             let water = self.renderer.as_ref().and_then(|r| self.hero.water(r));
             self.camera.at = feet.walk(at, wish, ahead, water, dt);
             self.camera.moving(feet.velocity());
+            // On a ship that turns, what they look at turns along.
+            self.camera.yaw =
+                (self.camera.yaw + feet.moved_by_it()[0]).rem_euclid(std::f32::consts::TAU);
             if let Some(r) = feet.riding() {
                 // To the side it comes round behind the board, slowly, so one can steer with one hand.
                 let aside = way.cross(Quat::from_rotation_y(ahead) * Vec3::Z).y;
@@ -623,6 +692,35 @@ impl App {
         }
         let ms = now_ms() - began;
         self.solid_ms = [ms, self.solid_ms[1].max(ms)];
+    }
+
+    /// As others see one: on foot, or not at all.
+    fn me(&self, choice: Choice) -> Me {
+        let (feet, at) = (&self.feet, self.camera.at);
+        let walks = feet.way == Way::Walking && !self.autopilot;
+        let wall = feet.climbing().map(|c| c.into.x.atan2(c.into.z));
+        Me {
+            watches: !walks,
+            at: at.moved(Vec3::NEG_Y * if walks { feet.over() } else { 0.0 }),
+            velocity: feet.velocity(),
+            // The body faces +z without a turn, the camera -z.
+            looks: wall.unwrap_or(self.camera.yaw + std::f32::consts::PI),
+            on_ground: feet.stands(),
+            stance: match feet.swims() {
+                _ if wall.is_some() => Stance::Climbs,
+                Some(true) => Stance::Dives,
+                Some(false) => Stance::Swims,
+                None if feet.glides() => Stance::Glides,
+                None if feet.jumped_again() => Stance::Again,
+                None => Stance::Plain,
+            },
+            ride: feet.riding().map(|r| [r.yaw, r.bank, r.low]),
+            steed: feet.mounted().and_then(Steed::on),
+            deck: (feet.deck())
+                .map(|(on, middle, pose)| (on.number() as u16, middle.moved(Vec3::ZERO), pose)),
+            turned: feet.moved_by_it()[0],
+            choice,
+        }
     }
 
     /// Metres to the nearest surface, near enough for the camera's speed.
@@ -837,6 +935,12 @@ impl App {
         } else {
             self.time + dt as f64
         };
+        self.clock = if self.still {
+            STILL_AT
+        } else {
+            let server = self.live.time(raf);
+            self.ahead.go(self.time, dt.into(), server)
+        };
 
         if self.renderer.is_none() {
             return true; // a new device is on its way
@@ -845,6 +949,7 @@ impl App {
         self.fly(raf, dt);
         let first_use = self.shaders(start);
         let choice = self.choice();
+        let me = self.me(choice);
 
         let Some(r) = &mut self.renderer else {
             return true;
@@ -853,6 +958,24 @@ impl App {
             return false;
         }
         r.look_at_card();
+        let lets_in = self.flies || self.settled_at.is_some();
+        let others: &[Other] = if lets_in && self.params.crowd > 0 {
+            let feet = self.camera.at.moved(Vec3::NEG_Y * touch::EYES);
+            let (solid, base) = (&self.feet, self.feet.middle());
+            let ground = |at: WorldPos, far: f32| {
+                let hit = solid.sweep(0.05, at.from(base), Vec3::NEG_Y * far)?;
+                Some(hit.part * far + 0.05)
+            };
+            let many = (self.params.crowd, self.params.riders);
+            self.made_up.go(many, feet, dt, ground)
+        } else if lets_in && let Some(w) = &self.world {
+            let feet = &self.feet;
+            let decks = |cell, number| feet.deck_of(w.kind_at(cell)?, number);
+            self.live.go(raf, &me, &decks)
+        } else {
+            &[]
+        };
+        self.shared.put(Now::Others, others.len() as f64);
         // Behind the hero, if there is one on foot.
         let (mut here, mut fov_y) = (self.camera.at, FOV_Y);
         let mut turn = self.camera.rotation();
@@ -860,15 +983,21 @@ impl App {
         if choice == Choice::Nobody {
             self.hero.leave(r);
         }
-        if choice != Choice::Nobody && (self.flies || self.settled_at.is_some()) {
+        if (choice != Choice::Nobody || !others.is_empty()) && lets_in {
             let (width, height) = r.size();
             let world = self.world.as_ref();
             let hero_of = |cell| world.and_then(|w| w.hero_of(cell));
             let way = (self.camera.at, self.camera.velocity());
-            if let Some(why) = self.hero.load(r, choice, way, hero_of, self.boards) {
+            let soon = self.boards || self.horses;
+            let why = (self.hero).load(r, choice, way, hero_of, soon, others);
+            let horse = self
+                .hero
+                .load_horse(r, self.horses && self.walking, self.steed);
+            for why in why.into_iter().chain(horse) {
                 tell(&self.scope, "warning", &why);
             }
             let on_foot = self.feet.way == Way::Walking && !self.autopilot;
+            let on_foot = on_foot && choice != Choice::Nobody;
             let on_foot = world.filter(|_| on_foot).map(|w| OnFoot {
                 feet: &self.feet,
                 eyes: self.camera.at,
@@ -880,6 +1009,28 @@ impl App {
             if let Some(seat) = self.hero.go(r, on_foot, dt, self.params.change) {
                 (here, turn, fov_y) = (seat.at, seat.turn, seat.fov);
             }
+            let sight = Sight {
+                eye: here,
+                turn: self.camera.rotation(),
+                fov_y,
+                size: [width, height],
+            };
+            let (company, seated) = (&mut self.company, self.hero.seated());
+            let wrong = world.and_then(|w| {
+                company.go(
+                    r,
+                    seated,
+                    others,
+                    sight,
+                    w,
+                    &self.feet,
+                    dt,
+                    self.params.change,
+                )
+            });
+            if let Some(why) = wrong {
+                tell(&self.scope, "warning", &why);
+            }
         }
         if let Some(w) = &mut self.world
             && r.has_room()
@@ -888,7 +1039,8 @@ impl App {
             w.look(turn * Vec3::NEG_Z);
             let eye = self.detail_from.unwrap_or(here);
             self.parts.was(part::MOVE, now_ms());
-            w.update(r, [here, eye], [raf / 1000.0, self.time], &mut self.parts);
+            let times = [raf / 1000.0, self.time, self.clock];
+            w.update(r, [here, eye], times, &mut self.parts);
         }
         let mut world = self.world.as_mut();
         let cells = world.as_deref().map_or(scene::CELLS, World::cells);
@@ -1119,6 +1271,7 @@ impl App {
         self.put(Now::WorldY, at.pos.y as f64);
         self.put(Now::WorldZ, world(1, at.pos.z));
         self.put(Now::Heading, self.camera.yaw as f64);
+        self.put(Now::Clock, self.clock);
         let kind = w.kind_at(at.cell).map_or(0, |k| k + 1);
         self.put(Now::KindHere, kind as f64);
     }
@@ -1170,6 +1323,7 @@ impl App {
             (Now::WalkRescued, self.feet.counts()[1] as f64),
             (Now::Stands, self.feet.stands() as u8 as f64),
             (Now::Rides, self.feet.riding().is_some() as u8 as f64),
+            (Now::Horse, self.feet.is_on_horse() as u8 as f64),
             (
                 Now::SolidWaits,
                 (self.feet.waits() && !self.autopilot) as u8 as f64,
@@ -1407,6 +1561,7 @@ async fn restart(app: Rc<RefCell<App>>) {
             a.renderer = Some(r);
             a.feet.forget();
             a.hero.new_card();
+            a.company.new_card();
             a.done_seen = 0; // it counts its submits from 1 again
             let loading = a.settled_at.is_none();
             let most_in_flight = a.params.ahead.min(a.taken.share.ahead());
@@ -1585,14 +1740,23 @@ async fn run(
         phone,
         presses: PRESSES.map(|k| shared.load(k)),
         boards: false,
+        horses: false,
+        steed: Steed::of(None, |_| true),
         swings: 0.0,
         feet: Feet::default(),
-        winds: crate::winds::Coming::default(),
+        winds: crate::winds::Coming::winds(),
+        water: crate::winds::Coming::water(),
+        carries: crate::carries::Coming::default(),
         hero: Walks::default(),
+        company: Company::default(),
+        made_up: MadeUp::default(),
+        live: Live::default(),
         refused_at: f64::NEG_INFINITY,
         solid_ms: [0.0; 2],
         resets: 0,
         time: 0.0,
+        clock: 0.0,
+        ahead: Follows::default(),
         route_time: 0.0,
         last_raf: now_ms(),
         parts: Parts::default(),

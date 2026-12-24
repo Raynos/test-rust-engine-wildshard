@@ -320,6 +320,8 @@ fn feet_stand_while_they_are_down() {
     let mut files: Vec<_> = (std::fs::read_dir(folder).into_iter().flatten())
         .map(|f| f.unwrap().path())
         .filter(|p| p.extension().is_some_and(|e| e == "wshero"))
+        // Nobody walks about in that one.
+        .filter(|p| p.file_stem().is_some_and(|n| n != "moves"))
         .collect();
     files.sort();
     let mut wrong = String::new();
@@ -637,4 +639,138 @@ fn a_pull_over_an_edge_faces_the_wall_and_ends_on_the_ground() {
         p.go(&hero, ahead(5.0), DT);
     }
     assert!(p.yaw().abs() < 0.05, "{}", p.yaw());
+}
+
+/// Walks into the water, swims, dives, comes up, treads water, and walks out.
+fn swims(i: usize) -> Motion {
+    let t = i as f32 * DT;
+    let (ahead, up, swims) = match t {
+        _ if t < 1.0 => (3.0, 0.0, None),
+        _ if t < 3.0 => (4.2, 0.0, Some(false)),
+        _ if t < 4.0 => (2.0, -4.6, Some(true)),
+        _ if t < 5.0 => (0.0, 5.0, Some(true)),
+        _ if t < 7.0 => (0.0, 0.0, Some(false)),
+        _ if t < 8.0 => (4.2, 0.0, Some(false)),
+        _ => (3.0, 0.0, None),
+    };
+    Motion {
+        velocity: Vec3::new(0.0, up, ahead),
+        on_ground: swims.is_none(),
+        swims,
+        ..Default::default()
+    }
+}
+
+/// How far the head is over the hips and ahead of them, at so many seconds of `swims`, and the most that a bone
+/// turns in one picture until 9 s.
+fn swum(hero: &Hero, at: &[f32]) -> (Vec<Vec3>, f32) {
+    let mut p = Player::new(hero, 0.0);
+    let (mut before, mut most, mut out) = (*p.pose(), 0.0f32, Vec::new());
+    for i in 0..(9.0 / DT) as usize {
+        p.go(hero, swims(i), DT);
+        if i > 0 {
+            let by = turned(hero, &before, p.pose());
+            if by > 0.4 {
+                let one = |b: &usize| before.turns[*b].angle_between(p.pose().turns[*b]) > 0.4;
+                let which = (0..hero.bones.len()).filter(one);
+                let which: Vec<_> = which.map(|b| &hero.bones[b].name).collect();
+                println!("{by:.2} at {:.2} s: {which:?}", i as f32 * DT);
+            }
+            most = most.max(by);
+        }
+        before = *p.pose();
+        let t = i as f32 * DT;
+        if at.iter().any(|a| (t - a).abs() < DT * 0.5) {
+            let places = p.pose().places(hero);
+            let of = |j: Joint| places[hero.joint(j).unwrap()].translation;
+            out.push(Vec3::from(of(Joint::Head) - of(Joint::Hips)));
+        }
+    }
+    (out, most)
+}
+
+#[test]
+fn whoever_swims_lies_in_the_water_and_stands_up_in_it_and_dives_head_down() {
+    let castaway = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../out/heroes/castaway.wshero"
+    );
+    let castaway = std::fs::read(castaway)
+        .ok()
+        .map(|f| Hero::read(&f).unwrap());
+    // Rook has no clips for it.
+    for hero in [castaway, rook()].into_iter().flatten() {
+        let (at, most) = swum(&hero, &[0.9, 2.9, 3.9, 4.9, 6.9, 8.9]);
+        let name = &hero.name;
+        println!(
+            "{name}: the most in a picture {:.1} degrees; {at:.2?}",
+            most.to_degrees()
+        );
+        let [walks, swims, dives, rises, treads, out] = at[..] else {
+            panic!("{at:?}")
+        };
+        assert!(walks.y > 0.3 && out.y > 0.3, "{name}");
+        assert!(swims.z > swims.y.abs(), "{name} lies on the water: {swims}");
+        assert!(dives.y < -0.2, "{name} dives head down: {dives}");
+        assert!(rises.y > 0.3, "{name} comes up head first: {rises}");
+        assert!(treads.y > 0.3, "{name} is upright at rest: {treads}");
+        assert!(most < 0.8, "{name} jumps: {most}");
+    }
+}
+
+/// The clips that heroes teach each other. `wshard moves out/heroes` makes them.
+fn moves() -> Option<Vec<Hero>> {
+    let at = concat!(env!("CARGO_MANIFEST_DIR"), "/../../out/heroes/moves.wshero");
+    let file = std::fs::read(at).ok()?;
+    Some(Hero::read_all(&file).unwrap())
+}
+
+#[test]
+fn a_hero_learns_from_themselves_what_they_do_already() {
+    let file = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/post.wshero")).unwrap();
+    let twice = [&file[..], &file[..]].concat();
+    let both = Hero::read_all(&twice).unwrap();
+    assert_eq!(both.len(), 2);
+    assert!(Hero::read_all(&twice[..twice.len() - 1]).is_err());
+    let mut pupil = both[0].clone();
+    assert_eq!(pupil.learn(&both[1]), 0, "they know all of it");
+}
+
+#[test]
+fn whoever_learns_to_swim_lies_in_the_water_as_the_teacher_does() {
+    let (Some(moves), Some(mut rook)) = (moves(), rook()) else {
+        println!("no moves or no rook here, so it isn't tried");
+        return;
+    };
+    let teacher = &moves[0];
+    let mut late = Player::new(&rook, 0.0);
+    assert_eq!(rook.learn(teacher), teacher.clips.len());
+    late.looks_again(&rook);
+    for (i, clip) in teacher.clips.iter().enumerate() {
+        let own = rook.clip(&clip.name).unwrap();
+        for s in 0..clip.samples {
+            let there = Pose::at(teacher, i, s as f32).places(teacher);
+            let here = Pose::at(&rook, own, s as f32).places(&rook);
+            // Each limb goes the way that the teacher's goes, at whatever length.
+            for (a, b) in [
+                (Joint::UpperArmLeft, Joint::ForearmLeft),
+                (Joint::ForearmRight, Joint::HandRight),
+                (Joint::ThighRight, Joint::ShinRight),
+                (Joint::ShinLeft, Joint::FootLeft),
+            ] {
+                let way = |h: &Hero, p: &[glam::Affine3A]| {
+                    let [a, b] = [a, b].map(|j| p[h.joint(j).unwrap()].translation);
+                    Vec3::from(b - a).normalize()
+                };
+                let off = way(&rook, &here).angle_between(way(teacher, &there));
+                assert!(off < 0.02, "{} at {s}: {off}", clip.name);
+            }
+        }
+    }
+    let (at, most) = swum(&rook, &[2.9, 3.9, 6.9]);
+    assert!(
+        at[0].z > at[0].y.abs() && at[1].y < -0.2 && at[2].y > 0.3,
+        "{at:?}"
+    );
+    assert!(most < 0.8, "{most}");
 }

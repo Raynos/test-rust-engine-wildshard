@@ -5,7 +5,8 @@
 //! See `links.rs`.
 //!
 //! `name.shade` beside a zone says how much light its models lose in shade: see `dark_of`. It isn't put online.
-//! `name.winds` beside a zone goes into the world's own `name.winds`, if a world file is given: see `write_winds`.
+//! `name.winds`, `name.water` and `name.carries` beside a zone go into the world's own, if a world file is given, and
+//! `name.loose` goes into its winds: see `write_texts`.
 //!
 //! It opens each zone as a loader does, and fails if that takes too much memory. A loader's memory
 //! never shrinks, so what is needed for a moment is gone from a phone until the page is closed.
@@ -23,6 +24,7 @@ use client::brief::{self, Brief};
 use client::front::Start;
 use client::layout;
 use client::links::{Links, WANTED};
+use client::pushed;
 use client::zone::{Body, Zone, check_all};
 use format::Shard;
 use format::field::Fields;
@@ -147,25 +149,52 @@ fn write_kinds(name: &str, only_check: bool) -> Result<(), String> {
     Ok(())
 }
 
-/// Writes or checks `name.winds` for a world: those of all its zones that have any, each with its name before it.
-fn write_winds(name: &str, only_check: bool) -> Result<(), String> {
+/// What a zone's text of that kind has wrong.
+type Fault = fn(&str) -> Option<String>;
+/// Texts that a world has in one file, those of all its zones.
+const TEXTS: [(&str, Fault); 3] = [
+    ("winds", |t| touch::Winds::read(t).err()),
+    ("water", |t| touch::Water::read(t).err()),
+    ("carries", |t| touch::Carries::read(t).err()),
+];
+
+/// Writes or checks `name.winds`, `name.water` or `name.carries` for a world: those of all its zones that have any, each with its
+/// name before it. The winds have the loose things too.
+fn write_texts(name: &str, (what, fault): (&str, Fault), only_check: bool) -> Result<(), String> {
     let path = Path::new(name);
     let file = std::fs::read(path).map_err(|e| e.to_string())?;
-    let to = path.with_extension("winds");
+    let to = path.with_extension(what);
     let mut out = String::new();
     for f in layout::from_world(&file)?.0 {
-        let from = path.with_file_name(format!("{}.winds", f.name));
-        if let Ok(text) = std::fs::read_to_string(&from) {
-            touch::Winds::read(&text).map_err(|e| format!("{}: {e}", from.display()))?;
-            out += &format!("zone {}\n{text}", f.name);
+        let from = |end: &str| path.with_file_name(format!("{}.{end}", f.name));
+        let said = |end: &str, e: String| format!("{}: {e}", from(end).display());
+        let own = std::fs::read_to_string(from(what)).ok();
+        let loose = std::fs::read_to_string(from("loose")).ok();
+        let loose = loose.filter(|_| what == "winds");
+        if own.is_none() && loose.is_none() {
+            continue;
+        }
+        let own = own.unwrap_or_else(|| "winds 1\n".into());
+        if let Some(e) = fault(&own) {
+            return Err(said(what, e));
+        }
+        out += &format!("zone {}\n{own}", f.name);
+        if let Some(text) = loose {
+            let body = std::fs::read(from("wshard")).map_err(|e| said("wshard", e.to_string()))?;
+            let mut start = Start::read(&body)?;
+            let found = pushed::look_up(&text, &mut start, &body);
+            out += &found.map_err(|e| said("loose", e))?;
         }
     }
+    touch::Loose::read_all(&out)?;
     let old = std::fs::read_to_string(&to).unwrap_or_default();
     if old == out {
         return Ok(());
     }
     if only_check {
-        return Err("its winds are missing or older than those of its zones: make them anew".into());
+        return Err(format!(
+            "its {what} are missing or older than those of its zones: make them anew"
+        ));
     }
     put(&to, out.as_bytes())?;
     println!("{}: {} bytes", to.display(), out.len());
@@ -263,7 +292,11 @@ fn main() {
         let result = if only_check && name.ends_with(".wasm") {
             check_page(name)
         } else if name.ends_with(".wsworld") {
-            write_kinds(name, only_check).and_then(|()| write_winds(name, only_check))
+            write_kinds(name, only_check).and_then(|()| {
+                TEXTS
+                    .iter()
+                    .try_for_each(|t| write_texts(name, *t, only_check))
+            })
         } else {
             write(name, only_check).and_then(|()| check_memory(name))
         };

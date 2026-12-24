@@ -2,13 +2,14 @@
 // roots, and the Dry Deep floor. One flat colour per triangle, painted by biome.
 
 import * as THREE from 'three';
-import { CEIL, CELL, EXTENT, GRID_N, ISLE_LIST, MAELSTROM, on, PLACES, THRONE, TRENCH } from '../world/layout.ts';
+import { CEIL, CELL, EXTENT, GRID_N, ISLE_LIST, MAELSTROM, moveOf, on, PLACES, THRONE, TRENCH } from '../world/layout.ts';
 import { fbm, hash2, ridged, saturate, smoothstep, vnoise } from '../world/noise.ts';
 import type { Terrain } from '../world/terrain.ts';
 import { toonMaterial } from './toon.ts';
 import { LOOK_NEW } from './look.ts';
 import { LEAF_U } from './leafCards.ts';
-import { Ledges } from '../../ledges.ts';
+import { DIM, Ledges, NEAR } from '../../ledges.ts';
+import { travel } from '../../travel.ts';
 import { SHADE_FRAG, SHADE_PARS, SHADE_U } from './groundShade.ts';
 
 const c = (hex: number) => new THREE.Color(hex);
@@ -52,8 +53,15 @@ function mix3(out: THREE.Color, a: THREE.Color, b: THREE.Color, t: number): THRE
   return out.copy(a).lerp(b, saturate(t));
 }
 
+/** (zone: where a spot lies on the chart. The land's paint wanders by noise, and an island that has been moved keeps the paint it had: read where it stands
+ * now, Port Barnacle's beach climbed over its paved square. The bed between the islands belongs to none of them and is read where it lies, but the atoll's
+ * coral goes along.) */
+const MOVED = ISLE_LIST.map((i) => moveOf(i.id as Parameters<typeof moveOf>[0]));
+const own = (axis: 0 | 1, v: number, h: number, isle: number): number => isle < 0 || (h < -3.4 && isle !== IS.atoll) ? v : v - MOVED[isle][axis];
+
 /** Rock colour for a steep upper-world face. */
 function upperRock(x: number, z: number, h: number, isle: number, out: THREE.Color, unbedded = false): THREE.Color {
+  x = own(0, x, h, isle); z = own(1, z, h, isle);
   const n1 = fbm(x / 23, z / 23, 3, 7);
   const n2 = vnoise(x / 6.5, z / 6.5, 9);
   let rockA = P.rock, rockB = P.rock2;
@@ -93,6 +101,7 @@ function deepFacet(x: number, z: number, h: number, ex: number, ez: number): num
 
 /** Ground colour of an upper-world vertex. h = height, ny = normal.y (1 flat). */
 export function upperColor(x: number, z: number, h: number, ny: number, isle: number, out: THREE.Color): THREE.Color {
+  x = own(0, x, h, isle); z = own(1, z, h, isle);
   const n1 = fbm(x / 23, z / 23, 3, 7);
   const n2 = vnoise(x / 6.5, z / 6.5, 9);
   const steep = 1 - smoothstep(0.56, 0.72, ny + n2 * 0.03);
@@ -508,7 +517,7 @@ export function buildTerrainMeshes(T: Terrain): TerrainMeshes {
     const pos: number[] = [], cols: number[] = []; strips[kind].lay(([a, b, c, d], nx, ny, nz) => {
       const u = [0, 1, 2].map((k) => b[0][k] - a[0][k]), v = [0, 1, 2].map((k) => c[0][k] - a[0][k]), flip = (u[1] * v[2] - u[2] * v[1]) * nx + (u[2] * v[0] - u[0] * v[2]) * ny + (u[0] * v[1] - u[1] * v[0]) * nz < 0;
       for (const [p, m, rock] of flip ? [a, c, b, a, d, c] : [a, b, c, a, c, d]) pushV(pos, cols, [...p, rock[0] / 255, rock[1] / 255, rock[2] / 255, ...m], rock);
-    });
+    }, kind === 2 && travel.on ? DIM : NEAR);
     flush(pos, cols, group, true);
   }
 

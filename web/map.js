@@ -102,7 +102,7 @@
   /** Where you are, or null. */
   function here() {
     const at = window.engine2?.place?.() ?? window.menuWorld.place?.() ?? null;
-    return at && { x: at.cell[0] * CELL + at.x, z: at.cell[1] * CELL + at.z, cell: at.cell, heading: at.heading ?? 0, onFoot: at.walking || at.riding };
+    return at && { x: at.cell[0] * CELL + at.x, z: at.cell[1] * CELL + at.z, cell: at.cell, heading: at.heading ?? 0, onFoot: at.walking || at.riding, people: at.people ?? 1 };
   }
 
   // ---- the pictures --------------------------------------------------------------------------
@@ -248,7 +248,7 @@
   /** CSS pixels round the map for its ring and the N, and below it for the zone's name. */
   const ROOM = 10, NAME = 36;
   /** `radius` in CSS pixels, `dots`: the screen's pixels for each of them. */
-  let radius = 0, dots = 1, reach = 0, middle = null, painted = -1, ticking = 0, lit = false, soil = null;
+  let radius = 0, dots = 1, reach = 0, middle = null, painted = -1, ticking = 0, lit = false, soil = null, people = 1;
 
   /** What lies over the ground and doesn't turn: ring, arrow and name. And the N, by itself. */
   function paintFrame() {
@@ -273,6 +273,16 @@
       g.fillRect(Math.round(c - wide / 2), Math.round(top), Math.round(wide), high);
       g.fillStyle = "#e6f2f8";
       g.fillText(text, c, top + high * 0.54, frame.width - 8 * dots);
+      if (people > 1) {
+        const who = `${people} people here`, low = 17 * dots, over = top - low - 3 * dots;
+        g.font = `600 ${(narrow ? 11 : 12.5) * dots}px ${WIDE}`;
+        if ("letterSpacing" in g) g.letterSpacing = "0px";
+        const wide = Math.min(frame.width, g.measureText(who).width + 12 * dots);
+        g.fillStyle = "rgba(6, 14, 22, .78)";
+        g.fillRect(Math.round(c - wide / 2), Math.round(over), Math.round(wide), low);
+        g.fillStyle = "#8fe3ff";
+        g.fillText(who, c, over + low * 0.54, frame.width - 8 * dots);
+      }
     }
     north.width = north.height = 18 * dots;
     const n = north.getContext("2d"), m = 9 * dots;
@@ -317,6 +327,7 @@
     ticking = requestAnimationFrame(follow);
     const at = world() && here();
     if (!at) return;
+    if (people !== at.people) { people = at.people; paintFrame(); }
     if (!middle || middle[0] !== at.cell[0] || middle[1] !== at.cell[1] || painted !== edition) paintGround(at.cell);
     const wanted = at.onFoot ? NEAR : FAR;
     reach = !reach || calm || Math.abs(wanted - reach) < 1 ? wanted : reach + (wanted - reach) * 0.1;

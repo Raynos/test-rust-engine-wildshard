@@ -95,6 +95,12 @@ impl Pose {
         p
     }
 
+    /// Just standing there.
+    pub fn idle(hero: &Hero) -> Self {
+        let idle = hero.clip("idle").filter(|&c| !hero.clips[c].added);
+        idle.map_or_else(|| Self::new(hero), |c| Self::at(hero, c, 0.0))
+    }
+
     /// As a clip has it, at a sample that may lie between two.
     pub fn at(hero: &Hero, clip: usize, sample: f32) -> Self {
         let mut p = Self::new(hero);
@@ -106,6 +112,18 @@ impl Pose {
             } else {
                 p.steps[bone] = between.step(hero, t);
             }
+        }
+        p
+    }
+
+    /// A part of the way to another pose, by just these turns and not their other sides.
+    pub(crate) fn slid(&self, to: &Pose, part: f32, bones: usize) -> Self {
+        let mut p = *self;
+        for i in 0..bones {
+            let mixed = Vec4::from(self.turns[i]).lerp(Vec4::from(to.turns[i]), part);
+            let far = Vec4::from(to.turns[i]);
+            p.turns[i] = Quat::from_vec4(mixed.try_normalize().unwrap_or(far));
+            p.steps[i] = self.steps[i].lerp(to.steps[i], part);
         }
         p
     }

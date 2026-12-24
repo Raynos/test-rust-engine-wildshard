@@ -130,6 +130,22 @@ pub(crate) fn bind(
 }
 
 impl Pools {
+    /// The buffers that `crowd.rs` reads: the frame, the pages, what is seen, the copies, and for its light the
+    /// spaces, the live values and the lamps.
+    pub(crate) fn for_a_crowd(&self) -> [GpuBuffer; 8] {
+        [
+            &self.frame,
+            &self.pages,
+            &self.lists,
+            &self.seen,
+            &self.instances,
+            &self.zones,
+            &self.live,
+            &self.lamps,
+        ]
+        .map(Clone::clone)
+    }
+
     pub async fn new(gpu: &Gpu, sizes: PoolSizes) -> Result<Pools, String> {
         gpu.watch_room();
         let store = |label: &str, count: u32, size: usize, extra: u32| {
@@ -441,6 +457,15 @@ impl Pools {
         let _ = self
             .queue
             .write_buffer_with_f64_and_u8_slice(&self.pages, at, page);
+    }
+
+    /// Writes a few words into a page that is there already.
+    pub fn write_in_page(&self, slot: u32, byte: u32, words: &[u32]) {
+        assert!(slot < self.sizes.pages && byte as usize + words.len() * 4 <= PAGE_BYTES as usize);
+        let at = slot as f64 * PAGE_BYTES as f64 + byte as f64;
+        self.count(words.len() * 4);
+        let bytes = bytemuck::cast_slice(words);
+        let _ = self.queue.write_buffer_with_f64_and_u8_slice(&self.pages, at, bytes);
     }
 
     /// Copies one 128 x 128 ASTC 4x4 tile into a slot. Allowed during a frame.

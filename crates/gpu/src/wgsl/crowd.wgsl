@@ -79,6 +79,7 @@ fn crowd() {
   }
   atomicStore(&ws_spots_next.of_copies, end);
   for (var i = 0u; i < 256u; i++) { atomicStore(&ws_lists.rows[i], 0u); }
+  for (var i = 0u; i < 256u * STEPS; i++) { atomicStore(&ws_lists.steps[i], 0u); }
   atomicStore(&ws_lists.seen, 0u);
   atomicStore(&ws_lists.lost, 0u);
   atomicStore(&ws_lists.hidden[0], 0u);

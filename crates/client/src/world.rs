@@ -9,6 +9,7 @@ use std::collections::{HashMap, VecDeque};
 use std::rc::Rc;
 
 use format::field::FieldRow;
+use format::{ClipKey, Mover};
 use gpu::js::{get, message, now_ms};
 use gpu::pools::Pools;
 use gpu::renderer::{DrawList, Renderer};
@@ -48,6 +49,7 @@ use crate::order::AROUND;
 use crate::packed::Message;
 use crate::params::Params;
 use crate::plants::{self, Eye, Tile};
+use crate::pushed::{Pushed, WIDE, WIDE_AT};
 use crate::report::{Parts, part};
 use crate::rooms::{News, Room, Rooms, Rows, Took, Want};
 use crate::skies::{Skies, shares_of_light};
@@ -258,6 +260,10 @@ pub struct World {
     idle_for: f32,
     /// What each page slot holds: the part it is of a model, `COPIES` or `NO_PART`.
     page_part: Vec<u32>,
+    /// Copies that somebody has pushed.
+    pub pushed: Pushed,
+    /// By ticket: which kind of zone it asked.
+    asked_of: Vec<u32>,
     /// `Params::detail`.
     detail: f32,
     /// `Params::back` and `Params::view`.
@@ -347,6 +353,16 @@ impl World {
     pub fn names(&self) -> String {
         let names: Vec<_> = self.kinds.iter().map(|k| k.name.as_str()).collect();
         names.join("\n")
+    }
+
+    /// The number of a kind of zone, its movers and their keys, once its file is open. No name: the only one.
+    pub fn movers_of(&self, name: &str) -> Option<(u32, &[Mover], &[ClipKey])> {
+        let i = self
+            .kinds
+            .iter()
+            .position(|k| name.is_empty() || k.name == name)?;
+        let k = Some(&self.kinds[i]).filter(|k| k.is_open)?;
+        Some((i as u32, &k.facts.movers, &k.facts.keys))
     }
 
     /// Which of those names the zone at a cell has.
@@ -557,6 +573,8 @@ impl World {
             back: p.back,
             view: p.view,
             page_part: vec![NO_PART; brain.cfg.page_slots as usize],
+            pushed: Pushed::new(brain.cfg.page_slots as usize),
+            asked_of: vec![NONE; TICKETS],
             grades: Grades::default(),
             grades_far: Vec::new(),
             grades_wait: false,
@@ -635,6 +653,7 @@ impl World {
         self.turn += 1;
         self.loaders.forget(self.turn);
         self.held.fill(None);
+        self.pushed.forget();
         self.inbox.borrow_mut().clear();
         self.solid_inbox.borrow_mut().clear();
         self.map_inbox.borrow_mut().clear();
@@ -1187,14 +1206,14 @@ impl World {
     /// Call it before each frame that will be drawn, and only then: the streamer counts its
     /// frames against the graphics card's.
     ///
-    /// `now` is the real clock and `time` the world's, both in seconds.
+    /// `now` is the real clock, `time` the one of the picture and `clock` that of all that has a path, in seconds.
     ///
     /// `eye` is where detail is judged from: the camera, but for tests.
     pub fn update(
         &mut self,
         r: &mut Renderer,
         [at, eye]: [WorldPos; 2],
-        [now, time]: [f64; 2],
+        [now, time, clock]: [f64; 3],
         parts: &mut Parts,
     ) {
         self.take_answers();
@@ -1298,10 +1317,22 @@ impl World {
                     w if w == PageUse::Copies as u32 => COPIES,
                     _ => NO_PART,
                 };
+                let is_copies = what == PageUse::Copies as u32;
+                let page = is_copies.then(|| {
+                    let mut number = [0; 4];
+                    let at = from + std::mem::offset_of!(format::PageHeader, page) as u32;
+                    bytes.subarray(at, at + 4).copy_to(&mut number);
+                    [self.asked_of[c.ticket as usize % TICKETS], u32::from_le_bytes(number)]
+                });
+                self.pushed.came(c.slot as u32, page);
             }
             if c.last {
                 *place = None;
             }
+        }
+        for (slot, byte, words) in self.pushed.due() {
+            r.pools.write_in_page(slot, byte, words);
+            r.pools.write_in_page(slot, WIDE_AT, &[WIDE.to_bits()]);
         }
         parts.was(part::PAGES, now_ms());
         let seats = [FILE, PLANTS].map(|rung| self.tables.sits(rung).len() as u32);
@@ -1357,11 +1388,12 @@ impl World {
             // What the picture lacks now comes first, the worst of it before the rest.
             let rank = if a.px > 0.0 { -a.px } else { a.due_in };
             ask.set(6, rank.into());
+            self.asked_of[a.ticket as usize % TICKETS] = a.content;
             self.loaders.ask(a.content, ask);
         }
         self.order_lists(r);
         parts.was(part::LIST, now_ms());
-        self.move_things(r, time);
+        self.move_things(r, clock);
         let known = !self.still && self.skies.shown[0].share > 0.0;
         self.move_skies(r, at, known.then_some(dt.clamp(0.0, 0.1)));
     }

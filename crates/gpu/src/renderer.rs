@@ -14,6 +14,7 @@ use web_sys::{
 };
 
 use crate::cover::{self, Cover};
+use crate::crowd::CrowdPainter;
 use crate::device::{ErrorLog, Gpu};
 use crate::gently::{LOT, Order, compile};
 use crate::hero::{HeroPainter, SEATS};
@@ -128,6 +129,17 @@ pub struct Renderer {
     /// The bodies on this card. Only those that stand somewhere are drawn: one, and two while the one turns
     /// into the other.
     pub heroes: [Option<HeroPainter>; SEATS],
+    /// What whoever is on foot rides, if that is a body of its own.
+    pub mount: Option<HeroPainter>,
+    /// They sit on it, and lay one shadow with it.
+    pub ridden: bool,
+    /// Everybody else, by the same seats: the nearest few, and all others in one. Empty until somebody is there.
+    pub others: [Vec<HeroPainter>; SEATS],
+    pub crowds: [Option<CrowdPainter>; SEATS],
+    /// What the nearest few ride: by kind, and for each of them in the order of `others`. Empty until somebody does.
+    pub steeds: Vec<Vec<HeroPainter>>,
+    /// And what all others ride, by kind.
+    pub herds: Vec<Option<CrowdPainter>>,
     canvas: OffscreenCanvas,
     context: GpuCanvasContext,
     engine: Engine,
@@ -299,6 +311,12 @@ impl Renderer {
             pools,
             pipelines,
             heroes: Default::default(),
+            mount: None,
+            ridden: false,
+            others: Default::default(),
+            crowds: Default::default(),
+            steeds: Vec::new(),
+            herds: Vec::new(),
             canvas,
             context,
             engine,
@@ -665,8 +683,26 @@ impl Renderer {
 
         let encoder = self.gpu.device.create_command_encoder();
         self.cut(&encoder, hiding);
-        for hero in self.heroes.iter().flatten() {
+        for hero in self
+            .heroes
+            .iter()
+            .flatten()
+            .chain(self.others.iter().flatten())
+        {
             hero.prepare(&encoder, &self.pools);
+        }
+        if let Some(mount) = &self.mount {
+            let riders = self.heroes.iter().flatten().filter(|_| self.ridden);
+            mount.prepare_with(&encoder, &self.pools, riders);
+        }
+        for kind in &self.steeds {
+            for (place, mount) in kind.iter().enumerate() {
+                let riders = self.others.iter().filter_map(|seat| seat.get(place));
+                mount.prepare_with(&encoder, &self.pools, riders);
+            }
+        }
+        for crowd in self.crowds.iter().chain(&self.herds).flatten() {
+            crowd.prepare(&encoder, &self.pools);
         }
         self.draw_world(&encoder, view, frame, &mut report);
         self.draw_glow(&encoder);
@@ -783,9 +819,21 @@ impl Renderer {
         // Each covers so much of those before it that in the end all have their share.
         let draw_skies = || {
             // After everything solid. A picture of names has numbers for colours, so nobody is in it.
-            let heroes = || self.heroes.iter().flatten().filter(|_| !view.names);
+            let heroes = || {
+                let near = self.others.iter().flatten();
+                let near = near.chain(self.steeds.iter().flatten());
+                let all = self.heroes.iter().flatten().chain(near).chain(&self.mount);
+                all.filter(|_| !view.names)
+            };
+            let crowds = || {
+                let all = self.crowds.iter().chain(&self.herds).flatten();
+                all.filter(|_| !view.names)
+            };
             for hero in heroes() {
                 hero.draw(&main, &self.pools);
+            }
+            for crowd in crowds() {
+                crowd.draw(&main, &self.pools);
             }
             let mut sum = 0.0;
             for (i, (sky, s)) in skies.iter().zip(&view.skies).enumerate() {
@@ -804,6 +852,9 @@ impl Renderer {
                 main.draw_with_instance_count_and_first_vertex_and_first_instance(
                     3, 1, 0, i as u32,
                 );
+            }
+            for crowd in crowds() {
+                crowd.draw_light(&main, &self.pools);
             }
             for hero in heroes() {
                 hero.draw_light(&main, &self.pools);

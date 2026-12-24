@@ -82,6 +82,8 @@ export default defineZone({ slug: 'pine-watch', name: 'Pine Watch', seed: 7 }, (
 | `zone.winds.hard(name, { at, ... })` | The same, but who jumps there stays |
 | `zone.winds.dark(name, { at, top, radius })` | Rock on a wind's way: black |
 | `zone.winds.deep(y)` | A fall ends at this height |
+| `zone.loose(/crate/, { shape, kg })` | Things to push over, by shape name |
+| `zone.water.add({ high, bed, low? })` | Water to swim in |
 | `zone.random(name)`, `zone.noise(name)` | Seeded chance |
 | `zone.swapMaterials((m, object) => ...)` | Replace materials in one place |
 | `zone.loss(text)` | Record something the port left out |
@@ -165,6 +167,21 @@ zone.mover('skiff', skiff, { kind: 'craft' });
 
 `phase` is a fraction of the loop, 0 to 1. A loop has to end where it starts, unless you say
 `jump: true`.
+
+People fall through a mover unless `src/carries.ts` (or `carries.ts` beside `zone.ts`) names it:
+
+```ts
+export const carries: CarryList = {
+  'lift *': { from: 'drawn', boxed: true, least: .8, surface: 'metal' },
+  ferry: { from: 'solid' },
+};
+```
+
+`from: 'solid'` takes what is marked with `solid()`, `'drawn'` all that is seen, and `boxes` adds your
+own. `boxed` turns each loose piece into a box, which is right for planks and bars and far cheaper;
+`least` leaves out pieces shorter than that many metres; `coarse: [.5, .15]` joins corners that lie that
+near to each other, sideways and in height, for ships and beasts. `wshard carries <pack>` writes the shapes to
+`name.carries` beside the pack without a cook, and `build` does it too.
 
 **Textures:** `image('textures/bark.png')`, `paint(w, h, (u, v) => [r, g, b, a])`,
 `pixels(bytes, w, h)` or a `DataTexture`. Say `srgb: false` for normal maps and masks. For
