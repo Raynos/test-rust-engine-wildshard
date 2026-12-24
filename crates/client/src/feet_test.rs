@@ -1,11 +1,13 @@
 //! Pressing N or F before the solid shapes are here, or where some can't be had.
 
+use std::cell::Cell;
+
 use bytemuck::{cast_slice, cast_slice_mut};
 use format::solid::{LAND, SLOT, Solid, SolidPage, write_tables, write_triangles};
 use glam::Vec3;
 use touch::{Ask, Wish};
 
-use super::{Feet, Way, ask_of, ticket};
+use super::{Feet, Leaves, Way, ask_of, ticket};
 use crate::camera::WorldPos;
 use crate::layout::Place;
 
@@ -68,6 +70,8 @@ struct Game {
     most: usize,
     now: f32,
     dt: f32,
+    /// Milliseconds between two looks at the clock.
+    ticks: f64,
 }
 
 impl Game {
@@ -121,6 +125,7 @@ impl Game {
             most: 0,
             now: 0.0,
             dt: 1.0 / 120.0,
+            ticks: 0.0,
         }
     }
 
@@ -172,7 +177,9 @@ impl Game {
                 jump,
                 ..Default::default()
             };
-            self.at = self.feet.walk(self.at, wish, 0.0, None, self.dt);
+            let clock = Cell::new(0.0);
+            let now_ms = || clock.replace(clock.get() + self.ticks);
+            self.at = (self.feet).walk(self.at, wish, 0.0, None, self.dt, now_ms);
         } else {
             let by = self.feet.fly(self.at, velocity * self.dt);
             self.at = self.at.moved(by);
@@ -607,13 +614,14 @@ fn whoever_has_no_room_to_get_off_stays_up_until_there_is_some() {
     let elk = Some(&touch::ELK);
     g.feet.mount(elk);
     sail(&mut g, Vec3::ZERO, false, 0.5);
-    assert!(g.feet.is_on_horse() && g.feet.stays_on().is_none());
+    assert!(g.feet.is_on_horse() && g.feet.leaves().is_none());
     g.feet.mount(None);
-    sail(&mut g, Vec3::ZERO, false, 0.1);
+    sail(&mut g, Vec3::ZERO, false, 1.0 / 120.0);
     assert!(g.feet.is_on_horse());
-    assert_eq!(g.feet.stays_on(), elk);
+    assert_eq!(g.feet.leaves(), Some((Leaves::NoRoom, &touch::ELK)));
     // It is said once.
-    assert_eq!(g.feet.stays_on(), None);
+    sail(&mut g, Vec3::ZERO, false, 1.0 / 120.0);
+    assert!(g.feet.is_on_horse() && g.feet.leaves().is_none());
 
     let mut g = Game::new(&zone(), Vec3::Y * 1.7, |_, _| (0.0, true));
     g.press(Way::Walking);
@@ -622,6 +630,98 @@ fn whoever_has_no_room_to_get_off_stays_up_until_there_is_some() {
     let up = g.at.pos;
     g.feet.mount(None);
     sail(&mut g, Vec3::ZERO, false, 0.3);
-    assert!(!g.feet.is_on_horse() && g.feet.stays_on().is_none());
+    assert!(!g.feet.is_on_horse() && g.feet.leaves().is_none());
     assert!((0.6..1.5).contains(&(g.at.pos - up).with_y(0.0).length()));
+}
+
+/// On an elk whose usual places to get off are all barred: posts to the left and right, behind and before it.
+fn hemmed_in() -> Game {
+    let post = |x: f32, z: f32| {
+        let p = move |a: f32, b: f32, y: f32| Vec3::new(x + a * 0.25, y, z + b * 0.25);
+        let corners = [(-1.0, -1.0), (-1.0, 1.0), (1.0, 1.0), (1.0, -1.0)];
+        (0..4).flat_map(move |i| {
+            let ((a, b), (c, d)) = (corners[i], corners[(i + 1) % 4]);
+            let [e, f] = [p(a, b, 0.0), p(c, d, 0.0)];
+            let [g, h] = [p(c, d, 4.0), p(a, b, 4.0)];
+            [[e, f, g], [e, g, h]]
+        })
+    };
+    let posts = [(1.15, 0.0), (-1.15, 0.0), (0.0, 1.6), (0.0, -1.6)];
+    let posts = posts.into_iter().flat_map(|(x, z)| post(x, z)).collect();
+    let shapes = [ground(-99.0, 99.0), posts].concat();
+    let mut g = Game::new(&[shapes], Vec3::Y * 1.7, |_, _| (0.0, true));
+    g.press(Way::Walking);
+    sail(&mut g, Vec3::ZERO, false, 0.5);
+    g.feet.mount(Some(&touch::ELK));
+    sail(&mut g, Vec3::ZERO, false, 0.5);
+    assert!(g.feet.is_on_horse());
+    g
+}
+
+#[test]
+fn a_long_search_for_room_takes_many_pictures_and_ends_at_the_same_place() {
+    let step = |g: &mut Game| sail(g, Vec3::ZERO, false, 1.0 / 120.0);
+    let mut at_once = hemmed_in();
+    at_once.feet.mount(None);
+    step(&mut at_once);
+    assert_eq!(at_once.feet.leaves(), Some((Leaves::Off, &touch::ELK)));
+
+    // Only one step of the search in each picture.
+    let mut g = hemmed_in();
+    g.ticks = 9.0;
+    let up = g.at.pos;
+    g.feet.mount(None);
+    step(&mut g);
+    let mut pictures = 1;
+    while g.feet.leaves() == Some((Leaves::Looks, &touch::ELK)) {
+        assert!(g.feet.is_on_horse());
+        assert!(g.at.pos.distance(up) < 1e-3, "{} {up}", g.at.pos);
+        // Whether the page still says that they want to get off, or already that they ride, or something else.
+        g.feet
+            .mount([None, Some(&touch::ELK), Some(&touch::BOARD)][pictures % 3]);
+        step(&mut g);
+        pictures += 1;
+    }
+    assert!(pictures > 5, "{pictures}");
+    assert_eq!(g.feet.leaves(), Some((Leaves::Off, &touch::ELK)));
+    g.feet.mount(None);
+    step(&mut g);
+    step(&mut at_once);
+    assert!(!g.feet.is_on_horse() && g.feet.leaves().is_none());
+    assert!(
+        g.at.pos.distance(at_once.at.pos) < 2e-2,
+        "{} {}",
+        g.at.pos,
+        at_once.at.pos
+    );
+    assert!(g.at.pos.distance(up) > 0.5);
+}
+
+#[test]
+fn whoever_rides_on_while_they_look_for_room_stays_up() {
+    let mut g = hemmed_in();
+    (g.ticks, g.dt) = (9.0, 1.0 / 20.0);
+    g.feet.mount(None);
+    let (up, elk) = (g.at.pos, Some(&touch::ELK));
+    let mut last = None;
+    // Between the posts, and then on.
+    for _ in 0..60 {
+        sail(
+            &mut g,
+            Vec3::new(1.0, 0.0, 1.0).normalize(),
+            false,
+            1.0 / 20.0,
+        );
+        assert!(g.feet.is_on_horse());
+        last = g.feet.leaves();
+        g.feet.mount(elk);
+        if last != Some((Leaves::Looks, &touch::ELK)) {
+            break;
+        }
+    }
+    assert_eq!(last, Some((Leaves::RodeOn, &touch::ELK)));
+    assert!((1.0..2.0).contains(&(g.at.pos - up).with_y(0.0).length()));
+    // And that was that.
+    sail(&mut g, Vec3::ZERO, false, 0.5);
+    assert!(g.feet.is_on_horse() && g.feet.leaves().is_none());
 }

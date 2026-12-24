@@ -94,7 +94,9 @@ impl Page<'_> {
         let due = now + self.wait;
         self.under_way.extend(new.into_iter().map(|t| (due, t)));
         if self.feet.way == Way::Walking {
-            self.at = self.feet.walk(self.at, Wish::default(), 0.0, None, DT);
+            self.at = self
+                .feet
+                .walk(self.at, Wish::default(), 0.0, None, DT, || 0.0);
             self.velocity = self.feet.velocity();
         } else if !self.feet.idle() {
             self.feet.fly(self.at, Vec3::ZERO);

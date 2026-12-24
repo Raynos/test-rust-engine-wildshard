@@ -23,7 +23,7 @@ use web_sys::{DedicatedWorkerGlobalScope, ImageBitmap, MessageEvent, OffscreenCa
 use crate::camera::{Camera, Input, WorldPos, keys};
 use crate::company::Company;
 use crate::crowd::Sight;
-use crate::feet::{Feet, Known, OWN_SHIP, Way};
+use crate::feet::{Feet, Known, Leaves, OWN_SHIP, Way};
 use crate::fit::{Pace, within};
 use crate::flight::{POSE, Pose, Route, camera_at};
 use crate::hero::{GONE, LOADS, OnFoot, Walks};
@@ -229,6 +229,8 @@ struct App {
     boards: bool,
     /// Or on the horse, or what else the zone has to ride where H was pressed. Never both.
     horses: bool,
+    /// They look for room to get off, and then have this under them: `boards` and `horses`.
+    leaves_for: Option<(bool, bool)>,
     /// When somebody last wanted to get off and had no room.
     no_room_at: f64,
     steed: &'static Steed,
@@ -580,7 +582,11 @@ impl App {
         if f {
             self.walking = !self.walking;
             (self.boards, self.horses) = (false, false);
+            self.leaves_for = None;
         }
+        // Whoever already looks for a place to get off isn't asked twice.
+        let looks = self.walking && self.leaves_for.is_some();
+        let (b, h) = (b && !looks, h && !looks);
         if b {
             // Out of the air, too: it is under the feet when they land.
             self.boards = !(self.walking && self.boards);
@@ -725,12 +731,21 @@ impl App {
             };
             let ahead = self.camera.yaw + std::f32::consts::PI;
             let water = self.renderer.as_ref().and_then(|r| self.hero.water(r));
-            self.camera.at = feet.walk(at, wish, ahead, water, dt);
+            self.camera.at = feet.walk(at, wish, ahead, water, dt, now_ms);
             self.camera.moving(feet.velocity());
-            if let Some(on) = feet.stays_on() {
-                // They still ride, and at once: else what waited in the zone would stand there again beside it.
-                (self.boards, self.horses) = (!on.has_body, on.has_body);
-                self.no_room_at = raf;
+            let wanted = self.leaves_for.take();
+            if let Some((how, on)) = feet.leaves() {
+                let wanted = wanted.unwrap_or((self.boards, self.horses));
+                // Until they are off they still ride: else what waited in the zone would stand there again beside it.
+                (self.boards, self.horses) = match how {
+                    Leaves::Off => wanted,
+                    _ => (!on.has_body, on.has_body),
+                };
+                match how {
+                    Leaves::Looks => self.leaves_for = Some(wanted),
+                    Leaves::NoRoom => self.no_room_at = raf,
+                    Leaves::Off | Leaves::RodeOn => {}
+                }
             }
             // On a ship that turns, what they look at turns along.
             self.camera.yaw =
@@ -1920,6 +1935,7 @@ async fn run(
         presses: PRESSES.map(|k| shared.load(k)),
         boards: false,
         horses: false,
+        leaves_for: None,
         no_room_at: f64::NEG_INFINITY,
         steed: Steed::of(None, |_| true),
         swings: 0.0,

@@ -1,13 +1,15 @@
 //! How the camera moves among solid things: through them, along them, or on foot. The
 //! shapes come through the loader, after what the picture needs, and stay in `touch`.
 
+use std::task::Poll;
+
 use format::GROUND_CELL;
 use format::solid::SLOT;
 use glam::{Quat, Vec3};
 use touch::mover::Pose;
 use touch::{
-    ADRIFT, Ask, Body, Carries, Climbing, EYES, Hit, Lie, Loose, Mount, Near, On, OnWater, Pusher,
-    Rider, Riding, Stats, TALL, Told, Touch, Tumble, Walker, Water, Winds, Wish,
+    ADRIFT, Ask, Body, Carries, Climbing, EYES, GetsOff, Hit, Lie, Loose, Mount, Near, On, OnWater,
+    Pusher, Rider, Riding, Stats, TALL, Told, Touch, Tumble, Walker, Water, Winds, Wish,
 };
 
 use crate::camera::WorldPos;
@@ -26,6 +28,24 @@ const CELLS: usize = 9;
 const BUSY: u32 = 1;
 const CALM: u32 = 6;
 const WAITED_FOR: u32 = 16;
+
+/// In each picture so many milliseconds go into the search for a place to get off, and what was begun is ended.
+const LOOKS_MS: f64 = 2.0;
+/// Whoever has ridden on so many metres meanwhile doesn't get off any more.
+const RIDES_OFF: f32 = 1.0;
+
+/// How it stands with somebody who wants to get off.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Leaves {
+    /// They look for room, and still ride.
+    Looks,
+    /// They have got off.
+    Off,
+    /// There is no room. They still ride.
+    NoRoom,
+    /// They have ridden on instead.
+    RodeOn,
+}
 
 /// Is told of a copy that has moved: its kind of zone, the placements that draw it, its place and its turn.
 type Show<'a> = dyn FnMut(u32, &[[u32; 3]], Vec3, Quat) + 'a;
@@ -177,8 +197,9 @@ pub struct Feet {
     clock: f64,
     /// What was called finds no water or no room here any more.
     strands: bool,
-    /// They wanted to get off, and there was no room. They still ride.
-    stays: bool,
+    /// They look for a place to get off, and how that stands after the last step.
+    search: Option<GetsOff>,
+    leaves: Option<(Leaves, &'static Mount)>,
     /// Zones round `cell`, whose middle all places count from.
     near: [Near; CELLS],
     count: usize,
@@ -218,7 +239,8 @@ impl Feet {
         } else {
             Way::Noclip
         };
-        (self.left_at, self.ahead, self.stays) = (None, None, false);
+        (self.left_at, self.ahead) = (None, None);
+        (self.search, self.leaves) = (None, None);
         (self.holds, self.waited, self.waits) = (false, 0.0, false);
         let of = [
             self.walker.take().map(|w| w.counts),
@@ -321,9 +343,9 @@ impl Feet {
     pub fn strands(&self) -> bool {
         self.strands
     }
-    /// Somebody wanted to get off since the last time that this was asked, and there was no room: what they still ride.
-    pub fn stays_on(&mut self) -> Option<&'static Mount> {
-        std::mem::take(&mut self.stays).then_some(self.mount)?
+    /// Somebody wants to get off: how that stands since the last step, and what they rode before it.
+    pub fn leaves(&self) -> Option<(Leaves, &'static Mount)> {
+        self.leaves
     }
     /// Somebody is in a boat.
     pub fn is_afloat(&self) -> bool {
@@ -603,6 +625,8 @@ impl Feet {
             for r in [&mut self.rider, &mut self.ship].into_iter().flatten() {
                 r.shift(by);
             }
+            let rider = self.rider.as_ref().filter(|_| self.search.is_some());
+            self.search = rider.map(GetsOff::of);
             if let Some(touch) = &mut self.touch {
                 touch.shift_ships(by);
             }
@@ -800,6 +824,7 @@ impl Feet {
         yaw: f32,
         water: Option<f32>,
         dt: f32,
+        now_ms: impl Fn() -> f64,
     ) -> WorldPos {
         let takes_helm = self.mount.is_some_and(|m| self.is_at_helm(m));
         let (Some(w), Some(touch)) = (&mut self.walker, &mut self.touch) else {
@@ -809,13 +834,40 @@ impl Feet {
         self.took = false;
         let near = &self.near[..self.count];
         // From one mount to another it gets off first.
-        let leaves = self.rider.filter(|r| self.mount != Some(r.mount()));
-        let place = leaves.and_then(|r| r.gets_off(touch, near));
-        if let (Some(r), None) = (leaves, place) {
-            (self.mount, self.stays) = (Some(r.mount()), true);
+        let begun = self.search.take();
+        let leaves = (self.rider).filter(|r| begun.is_some() || self.mount != Some(r.mount()));
+        let mut place = None;
+        self.leaves = leaves.map(|r| {
+            let rode = |s: &GetsOff| s.from().distance(r.feet()) > RIDES_OFF;
+            if begun.as_ref().is_some_and(rode) && wish.way != Vec3::ZERO {
+                return (Leaves::RodeOn, r.mount());
+            }
+            // Where they only roll on or slide, it begins again.
+            let begun = begun.filter(|s| !rode(s));
+            let mut search = begun.unwrap_or_else(|| GetsOff::of(&r));
+            let until = now_ms() + LOOKS_MS;
+            let how = loop {
+                match search.go(touch, near) {
+                    Poll::Ready(found) => {
+                        place = found;
+                        break found.map_or(Leaves::NoRoom, |_| Leaves::Off);
+                    }
+                    Poll::Pending if now_ms() >= until => {
+                        self.search = Some(search);
+                        break Leaves::Looks;
+                    }
+                    Poll::Pending => {}
+                }
+            };
+            (how, r.mount())
+        });
+        match self.leaves {
+            // Off the one that they ride, and not onto it again at once.
+            Some((Leaves::Off, on)) => self.mount = self.mount.filter(|&m| m != on),
+            Some((_, on)) => self.mount = Some(on),
+            None => {}
         }
-        if let (Some(r), Some((eyes, velocity))) = (leaves, place)
-        {
+        if let (Some(r), Some((eyes, velocity))) = (leaves, place) {
             let counts = w.counts;
             let walker = Walker::new(eyes, velocity).with_home(r.home());
             *w = if r.mount().needs_room() && r.mount().flies.is_none() {

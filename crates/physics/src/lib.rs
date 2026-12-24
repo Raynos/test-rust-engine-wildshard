@@ -24,6 +24,7 @@ mod scene;
 mod ship;
 pub use aboard::ship_shape;
 pub use horse::{BOAR, CAMEL, ELK, HORSE};
+pub use off::GetsOff;
 pub use rider::{BOARD, FASTEST, Flies, HOVERS, Hull, Mount, OnWater, Rider, Riding, Sails, Spar};
 pub use scene::Moved;
 pub use ship::{ADRIFT, SHIP, ship_deck, tilt};
