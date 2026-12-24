@@ -546,9 +546,11 @@ fn a_plain_tree_has_the_light_of_the_crown_and_not_of_the_trunk() {
 /// light comes. The face is in the sun all the same, and its corners have to say so.
 #[test]
 fn a_face_is_as_bright_as_the_light_on_it_though_its_corners_are_buried() {
-    let (corners, text) = slab_between_posts(false);
+    let ([corners, far], text) = slab_between_posts(false);
     assert!(corners.len() >= 4, "the slab has its corners: {corners:?}");
     assert!(corners.iter().all(|l| l[0] > 200 && l[1] > 200), "the slab is dark: {corners:?}");
+    // From 1 km on the posts have folded into it and bring their shade along: that may show, but not stand out.
+    assert!(far.iter().all(|l| l[0] > 160 && l[1] > 160), "the slab is dark from afar: {far:?}");
     assert!(!text.contains("than reaches the face"), "{text}");
 }
 
@@ -581,8 +583,9 @@ fn a_sun_without_offsets_cooks_as_ever() {
     }
 }
 
-/// The light on the corners of a slab with a post around each of them, and the cook's report.
-fn slab_between_posts(on_land: bool) -> (Vec<[u8; 2]>, String) {
+/// The light on the corners of a slab with a post around each of them, at the finest step and at coarser ones, and the
+/// cook's report.
+fn slab_between_posts(on_land: bool) -> ([Vec<[u8; 2]>; 2], String) {
     let mut b = PackBuilder::new("slab", [-20.0, 0.0, -20.0, 20.0, 20.0, 20.0]);
     b.json.spaces[0].face_light = Some(true);
     let quad = |s: f32, y: f32| [[-s, y, -s], [s, y, -s], [s, y, s], [-s, y, s]];
@@ -603,14 +606,14 @@ fn slab_between_posts(on_land: bool) -> (Vec<[u8; 2]>, String) {
     let cooked = ::cook::cook(&b.finish(), &Options::default()).expect("cook");
     let s = format::Shard::parse(&cooked.file).expect("shard");
     let pages = s.decode_all_pages().expect("pages");
-    let mut corners = vec![];
+    let mut corners = [vec![], vec![]];
     for (_, page) in s.tables.pages.iter().zip(pages.chunks(format::PAGE_SIZE)).filter(|p| p.0.kind == format::types::page_kind::GEOMETRY) {
         let p = format::Page::parse(page).expect("page");
         for c in p.clusters {
             for v in &p.points[c.first_point as usize..][..c.point_count as usize] {
                 let at: [f32; 3] = std::array::from_fn(|k| c.origin[k] + v.pos()[k] as f32 * 2f32.powi(-(c.grid_log2 as i32)));
                 if (at[0].abs() - 3.0).abs() < 0.01 && (at[1] - 5.0).abs() < 0.01 && (at[2].abs() - 3.0).abs() < 0.01 {
-                    corners.push(v.light());
+                    corners[(c.source != format::NONE) as usize].push(v.light());
                 }
             }
         }
@@ -1868,7 +1871,9 @@ fn light_doesnt_jump_among_many_lamps() {
     println!("{}", ::cook::back::same_pages(&file, &made).expect("the same"));
     let [was, is] = [&file, &made].map(|f| ::cook::back::ends_meet(f).expect("light"));
     println!("before: {was}after: {is}");
-    assert!(is.over[1] <= was.over[1], "light jumps where a group gives way to its coarser form, and didn't before");
+    // Rounding moves finished light by one of its 63 steps, which is 4 of 255: a corner that was just under one of these
+    // limits may be just over it, but none can skip one.
+    assert!(is.over[1] <= was.over[0] && is.over[2] <= was.over[1], "light jumps where a group gives way to its coarser form, and didn't before");
 }
 
 /// The renderer lights a cluster with the first eight lamps that reach its ball. So a new ball has to pick the
