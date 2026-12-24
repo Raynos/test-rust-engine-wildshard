@@ -36,9 +36,17 @@ const NONE: u8 = u8::MAX;
 /// A kind of zone that has loose things.
 struct Kind {
     zone: u32,
-    /// The tables of what is solid, and each page of it. Empty: it is in `pages` for good.
-    tables: Vec<u32>,
-    packs: Vec<Box<[u8]>>,
+    solid: Solids,
+}
+
+/// Where the solid shapes of a zone come from.
+enum Solids {
+    /// They are in `pages` for good.
+    There,
+    /// The tables, and each page as the file has it.
+    Kept(Vec<u32>, Vec<Box<[u8]>>),
+    /// Somebody else has them: see `Yards::wants`.
+    Asked,
 }
 
 /// The world, as far as crates need it.
@@ -53,6 +61,10 @@ pub struct Yards {
     clock: u32,
     looked: u32,
     pub stats: Stats,
+    /// Seconds on some clock, for `stats` only. A page has none here, and `std`'s would end it.
+    watch: fn() -> f64,
+    /// Solid shapes that whoever has them should bring: `Yards::put`. Only for zones of `Yards::add`.
+    pub wants: Vec<Ask>,
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -146,7 +158,7 @@ impl Yards {
             }
             let mut decks = carries.iter_mut().filter(|c| c.0 == name).map(|c| &mut c.1);
             let decks = decks.next();
-            let (tables, packs) = solids(&read(format!("{name}.wshard"))?, decks)
+            let solid = solids(&read(format!("{name}.wshard"))?, decks)
                 .map_err(|e| format!("{name}: {e}"))?;
             pages.put_loose(zone as u32, loose);
             if let Some(at) = carries.iter().position(|c| c.0 == name) {
@@ -155,8 +167,7 @@ impl Yards {
             place[zone] = kinds.len() as u8;
             kinds.push(Kind {
                 zone: zone as u32,
-                tables,
-                packs,
+                solid,
             });
         }
         for (name, water) in text("water")
@@ -171,7 +182,58 @@ impl Yards {
             .iter()
             .map(|c| place.get(*c as usize).copied().unwrap_or(NONE))
             .collect();
-        Ok(Self::of(pages, kinds, cells))
+        let mut all = Self::of(pages, kinds, cells);
+        all.watch = seconds_here;
+        Ok(all)
+    }
+
+    /// A world without files, of `side` times `side` cells. Its zones come by `add`. It keeps at most so many pages.
+    pub fn without_files(side: usize, pages: usize) -> Yards {
+        let mut touch = Touch::new();
+        touch.at_most(pages);
+        Self::of(touch.into_pages(), Vec::new(), vec![NONE; side * side])
+    }
+
+    /// One more kind of zone for a world without files. `cells`: the kind of each, as in the world file. `carries` has
+    /// its movers already. False if it has nothing loose, or there are too many.
+    pub fn add(
+        &mut self,
+        zone: u32,
+        cells: &[u32],
+        loose: Loose,
+        carries: Option<Carries>,
+        water: Option<Water>,
+    ) -> bool {
+        let fits = !loose.is_empty() && loose.len() <= MOST_THINGS && self.kinds.len() < CELLS;
+        if !fits || cells.len() != self.cells.len() || self.kinds.iter().any(|k| k.zone == zone) {
+            return false;
+        }
+        self.pages.put_loose(zone, loose);
+        if let Some(c) = carries {
+            self.pages.put_carries(zone, c);
+        }
+        if let Some(w) = water {
+            self.pages.put_water(zone, w);
+        }
+        for (to, _) in self.cells.iter_mut().zip(cells).filter(|c| *c.1 == zone) {
+            *to = self.kinds.len() as u8;
+        }
+        self.kinds.push(Kind {
+            zone,
+            solid: Solids::Asked,
+        });
+        true
+    }
+
+    /// The answer to one of `wants`, as the zone file has it unpacked. None: it can't be had.
+    pub fn put(&mut self, ask: Ask, words: Option<&[u32]>) {
+        match ask {
+            Ask::Tables { zone } => {
+                let bytes = bytemuck::cast_slice(words.unwrap_or_default());
+                self.pages.put_tables(zone, bytes);
+            }
+            Ask::Page { zone, page } => self.pages.put_page(zone, page, words),
+        }
     }
 
     fn of(pages: Pages, kinds: Vec<Kind>, cells: Vec<u8>) -> Yards {
@@ -185,6 +247,8 @@ impl Yards {
             clock: 1,
             looked: 0,
             stats: Stats::default(),
+            watch: || 0.0,
+            wants: Vec::new(),
         }
     }
 
@@ -192,8 +256,7 @@ impl Yards {
     pub fn made(touch: Touch, zone: u32, side: usize) -> Yards {
         let kind = Kind {
             zone,
-            tables: Vec::new(),
-            packs: Vec::new(),
+            solid: Solids::There,
         };
         Self::of(touch.into_pages(), vec![kind], vec![0; side * side])
     }
@@ -255,22 +318,23 @@ impl Yards {
             });
             yard.who.push((i, w));
         }
-        let began = std::time::Instant::now();
+        let began = (self.watch)();
         for yard in self.yards.values_mut() {
             if yard.who.is_empty() && yard.tumble.is_none() {
                 continue;
             }
-            let at = std::time::Instant::now();
+            let at = (self.watch)();
             yard.go(
                 &mut self.pages,
                 &self.kinds,
                 &mut self.clock,
                 now,
                 &mut self.stats,
+                &mut self.wants,
             );
-            self.stats.longest = self.stats.longest.max(at.elapsed().as_secs_f64());
+            self.stats.longest = self.stats.longest.max((self.watch)() - at);
         }
-        self.stats.work += began.elapsed().as_secs_f64();
+        self.stats.work += (self.watch)() - began;
         if now.wrapping_sub(self.looked) >= LOOKS_MS {
             self.looked = now;
             self.tidy(now, all);
@@ -408,6 +472,13 @@ impl Yards {
     }
 }
 
+/// Seconds since this was first asked.
+fn seconds_here() -> f64 {
+    static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    let start = START.get_or_init(std::time::Instant::now);
+    start.elapsed().as_secs_f64()
+}
+
 /// The world's time: everybody's lifts go by it.
 fn seconds(now: u32) -> f64 {
     f64::from(now) / 1000.0
@@ -428,6 +499,7 @@ impl Yard {
         clock: &mut u32,
         now: u32,
         stats: &mut Stats,
+        wants: &mut Vec<Ask>,
     ) {
         let kind = &kinds[self.kind];
         let near = [Near {
@@ -460,7 +532,7 @@ impl Yard {
             }
             // Before anything moves, all that it may touch is fetched.
             for at in who[..count].iter().map(|w| w.feet).chain(tumble.moving()) {
-                kind.fetch(pages, &near, at);
+                kind.fetch(pages, &near, at, wants);
             }
             // It gathers the ground of a few bodies at a time, to keep a page's frames short. If more wake at once
             // here, the step is tried again until all have theirs, or one's isn't there.
@@ -519,8 +591,15 @@ impl Yard {
 }
 
 impl Kind {
-    fn fetch(&self, pages: &mut Pages, near: &[Near; 1], at: impl Into<[f32; 3]>) {
-        if self.packs.is_empty() {
+    /// Sees to it that what is solid round a place is there, or asks for it.
+    fn fetch(
+        &self,
+        pages: &mut Pages,
+        near: &[Near; 1],
+        at: impl Into<[f32; 3]>,
+        wants: &mut Vec<Ask>,
+    ) {
+        if matches!(self.solid, Solids::There) {
             return;
         }
         let at = at.into().into();
@@ -533,18 +612,19 @@ impl Kind {
             if n == 0 {
                 return;
             }
+            let Solids::Kept(tables, packs) = &self.solid else {
+                wants.extend(&asks[..n]);
+                return;
+            };
             for ask in &asks[..n] {
                 match *ask {
-                    Ask::Tables { zone } => {
-                        pages.put_tables(zone, bytemuck::cast_slice(&self.tables))
-                    }
+                    Ask::Tables { zone } => pages.put_tables(zone, bytemuck::cast_slice(tables)),
                     Ask::Page { zone, page } => {
                         let mut to = Box::new([0; SLOT]);
-                        let solid = Solid::trusted(bytemuck::cast_slice(&self.tables));
-                        let pack = self.packs.get(page as usize);
+                        let solid = Solid::trusted(bytemuck::cast_slice(tables));
                         let made = solid
                             .ok()
-                            .zip(pack)
+                            .zip(packs.get(page as usize))
                             .and_then(|(s, p)| s.unpack(page as usize, p, &mut to).ok());
                         pages.put_page(zone, page, made.map(|()| &to[..]));
                     }
@@ -578,9 +658,6 @@ fn aligned(bytes: &[u8]) -> Vec<u128> {
     words
 }
 
-/// `Kind::tables` and `Kind::packs`.
-type Solids = (Vec<u32>, Vec<Box<[u8]>>);
-
 /// The tables of what is solid in a zone file, new or old, and its pages. Its movers say how `decks` go.
 fn solids(bytes: &[u8], decks: Option<&mut Carries>) -> Result<Solids, String> {
     let words = aligned(bytes);
@@ -608,7 +685,8 @@ fn solids(bytes: &[u8], decks: Option<&mut Carries>) -> Result<Solids, String> {
         let packs = (0..solid.pages.len())
             .map(|i| Ok(z.pack(SOLIDS, i, &mut u).map_err(|e| e.to_string())?.into()));
         let packs = packs.collect::<Result<_, String>>()?;
-        return Ok((words(z.solid_bytes().map_err(|e| e.to_string())?), packs));
+        let tables = words(z.solid_bytes().map_err(|e| e.to_string())?);
+        return Ok(Solids::Kept(tables, packs));
     }
     let shard = format::Shard::parse(bytes).map_err(|e| e.to_string())?;
     let solid = Solid::parse(shard.solid, shard.solid_pages.len() as u64).map_err(|_| none())?;
@@ -616,7 +694,8 @@ fn solids(bytes: &[u8], decks: Option<&mut Carries>) -> Result<Solids, String> {
     let pack = |p: &format::solid::SolidPage| {
         shard.solid_pages[p.offset as usize..][..p.stored as usize].into()
     };
-    Ok((words(shard.solid), solid.pages.iter().map(pack).collect()))
+    let packs = solid.pages.iter().map(pack).collect();
+    Ok(Solids::Kept(words(shard.solid), packs))
 }
 
 #[cfg(test)]
