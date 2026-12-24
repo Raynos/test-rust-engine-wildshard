@@ -22,17 +22,6 @@ const HANDS: [(Joint, Joint); 2] = [
     (Joint::HandLeft, Joint::ForearmLeft),
     (Joint::HandRight, Joint::ForearmRight),
 ];
-const LIMBS: [[Joint; 3]; 4] = [
-    [Joint::UpperArmLeft, Joint::ForearmLeft, Joint::HandLeft],
-    [Joint::UpperArmRight, Joint::ForearmRight, Joint::HandRight],
-    [Joint::ThighLeft, Joint::ShinLeft, Joint::FootLeft],
-    [Joint::ThighRight, Joint::ShinRight, Joint::FootRight],
-];
-/// In these, hands and feet hold on to something, so they go where the teacher's are, however long the arms are.
-const HOLDS: [&str; 3] = ["ladder", "wall", "vault"];
-/// No leg or arm is quite straight.
-const STRAIGHT: f32 = 0.995;
-
 /// How a bone is turned in the resting surface, and where it is.
 pub type Rest = (Quat, Vec3);
 
@@ -90,11 +79,6 @@ impl Hero {
                 from[a] = Some((b, theirs[b].0.inverse() * lies[k] * own[a].0));
             }
         }
-        let limbs = LIMBS.map(|l| {
-            let [a, b, c] = l.map(pair);
-            Some([a?.0, b?.0, c?.0, c?.1])
-        });
-
         let mut learnt = 0;
         for (i, clip) in of.clips.iter().enumerate() {
             if clip.added || self.clip(&clip.name).is_some() {
@@ -117,11 +101,6 @@ impl Hero {
                 let above = self.bones[hips.0].parent.map(|p| p as usize);
                 let above = above.map_or(Affine3A::IDENTITY, |p| pose.places(self)[p]);
                 pose.steps[hips.0] = above.inverse().transform_point3(at);
-                if HOLDS.contains(&clip.name.as_str()) {
-                    for [a, b, c, to] in limbs.into_iter().flatten() {
-                        pose.reach(self, [a, b, c], there[to].1);
-                    }
-                }
                 poses.push(pose);
             }
             self.keep(clip, hips.0, &from.map(|f| f.is_some()), &poses);
@@ -162,37 +141,5 @@ impl Hero {
             tracks: start..self.tracks.len(),
             ..like.clone()
         });
-    }
-}
-
-impl Pose {
-    /// Puts the end of an arm or a leg to a place, as near as it gets. The elbow or knee stays on its side, and
-    /// the hand or foot turned as it is.
-    fn reach(&mut self, hero: &Hero, [a, b, c]: [usize; 3], to: Vec3) {
-        let places = self.places(hero);
-        let [pa, pb, pc] = [a, b, c].map(|i| Vec3::from(places[i].translation));
-        let (upper, lower) = (pa.distance(pb), pb.distance(pc));
-        let way = to - pa;
-        let far = (way.length()).clamp((upper - lower).abs() + 0.02, (upper + lower) * STRAIGHT);
-        let way = way.normalize_or(Vec3::NEG_Y);
-        let along = (upper * upper + far * far - lower * lower) / (2.0 * far);
-        let aside = (upper * upper - along * along).max(0.0).sqrt();
-        let out = (pb - pa).reject_from_normalized(way);
-        let out = out.normalize_or(way.any_orthonormal_vector());
-        let (middle, end) = (pa + way * along + out * aside, pa + way * far);
-        let turn = |i: usize| split(&places[i]).0;
-        let bend = |was: Vec3, now: Vec3| {
-            Quat::from_rotation_arc(was.normalize_or(Vec3::Y), now.normalize_or(Vec3::Y))
-        };
-        let first = bend(pb - pa, middle - pa) * turn(a);
-        let second = bend(pc - pb, end - middle) * turn(b);
-        // Between two joints there may be another bone, such as one that twists. It keeps its own turn.
-        let up = |i: usize| hero.bones[i].parent.map(|p| p as usize);
-        let above = up(a).map_or(Quat::IDENTITY, turn);
-        self.turns[a] = (above.inverse() * first).normalize();
-        let above = split(&up(b).map_or(Affine3A::IDENTITY, |p| self.places(hero)[p])).0;
-        self.turns[b] = (above.inverse() * second).normalize();
-        let above = split(&up(c).map_or(Affine3A::IDENTITY, |p| self.places(hero)[p])).0;
-        self.turns[c] = (above.inverse() * turn(c)).normalize();
     }
 }
