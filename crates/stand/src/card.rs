@@ -4,7 +4,7 @@
 use std::cell::{Cell, RefCell};
 use std::ops::Range;
 use std::rc::Rc;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, LazyLock, Mutex, OnceLock};
 use std::time::{Duration, Instant};
@@ -1596,7 +1596,7 @@ pub struct Canvas {
     /// Between two pictures, in nanoseconds.
     period: AtomicU64,
     /// Black goes over every picture.
-    is_dark: AtomicBool,
+    dark: Mutex<Dark>,
     state: Mutex<Showing>,
     /// How often the screen has said that it shows the next picture, and when it did last.
     beat: Mutex<(u64, Option<Instant>)>,
@@ -1606,13 +1606,56 @@ pub struct Canvas {
     over: Mutex<[Over; LAYERS]>,
 }
 
+/// A black sheet that comes and goes, as fast as in the page.
+#[derive(Clone, Copy, Debug, Default)]
+struct Dark {
+    is_on: bool,
+    /// How dark it was when that changed, and when it did.
+    from: f32,
+    since: Option<Instant>,
+}
+impl Dark {
+    /// Seconds from nothing to black, and back.
+    const COMES: f32 = 0.12;
+    const GOES: f32 = 0.35;
+    fn level(&self, now: Instant) -> f32 {
+        let gone = self.since.map_or(0.0, |s| (now - s).as_secs_f32());
+        if self.is_on {
+            (self.from + gone / Self::COMES).min(1.0)
+        } else {
+            (self.from - gone / Self::GOES).max(0.0)
+        }
+    }
+    fn turn(&mut self, is_on: bool, now: Instant) {
+        if is_on != self.is_on {
+            *self = Dark {
+                is_on,
+                from: self.level(now),
+                since: Some(now),
+            };
+        }
+    }
+}
+
 /// So many drawings can lie over the picture, each from a maker of its own.
 pub const LAYERS: usize = 2;
 #[derive(Default)]
 struct Over {
     new: Option<brush::Drawing>,
-    /// For the device and format it was made with.
-    brush: Option<(Device, TextureFormat, Brush)>,
+    brush: Own,
+}
+/// A brush, for the device and format it was made with.
+type Own = Option<(Device, TextureFormat, Brush)>;
+/// The brush for these. True: it is a new one, which knows no image yet.
+fn brush_for<'a>(own: &'a mut Own, by: &(Device, Queue, TextureFormat)) -> (&'a mut Brush, bool) {
+    let (device, _, format) = by;
+    let fits = |b: &(Device, TextureFormat, Brush)| b.0 == *device && b.1 == *format;
+    let is_new = !own.as_ref().is_some_and(fits);
+    if is_new {
+        *own = None;
+    }
+    let made = || (device.clone(), *format, Brush::new(device, *format));
+    (&mut own.get_or_insert_with(made).2, is_new)
 }
 
 #[derive(Default)]
@@ -1622,6 +1665,8 @@ struct Showing {
     /// How large the surface was last set up. None: it has to be anew.
     set_up: Option<[u32; 2]>,
     current: Option<Current>,
+    /// Paints half dark pictures.
+    shade: Own,
     /// Somebody has drawn into the current one.
     is_drawn: bool,
     shots: Vec<Sender<Shot>>,
@@ -1653,7 +1698,7 @@ impl Canvas {
             surface,
             size: Mutex::new(size),
             period: AtomicU64::new(period.as_nanos() as u64),
-            is_dark: AtomicBool::new(false),
+            dark: Mutex::default(),
             state: Mutex::default(),
             beat: Mutex::default(),
             drawer: Mutex::default(),
@@ -1692,20 +1737,11 @@ impl Canvas {
         }
     }
     fn paint_over(&self, by: &(Device, Queue, TextureFormat), t: &Texture) {
-        let (device, queue, format) = by;
+        let (device, queue, _) = by;
         for over in self.over.lock().unwrap().iter_mut() {
             if let Some(new) = over.new.take() {
-                if over
-                    .brush
-                    .as_ref()
-                    .is_none_or(|b| b.0 != *device || b.1 != *format)
-                {
-                    let brush = Brush::new(device, *format);
-                    over.brush = Some((device.clone(), *format, brush));
-                }
-                if let Some((.., b)) = &mut over.brush {
-                    b.set(device, queue, new);
-                }
+                let (brush, _) = brush_for(&mut over.brush, by);
+                brush.set(device, queue, new);
             }
             if let Some((on, _, b)) = &over.brush
                 && !b.is_empty()
@@ -1715,9 +1751,9 @@ impl Canvas {
             }
         }
     }
-    /// From the next picture on nothing but black is seen, or again what is drawn.
+    /// It gets black within a few pictures, or one sees again what is drawn.
     pub fn set_dark(&self, on: bool) {
-        self.is_dark.store(on, Ordering::Relaxed);
+        self.dark.lock().unwrap().turn(on, Instant::now());
     }
     pub(crate) fn period(&self) -> Duration {
         Duration::from_nanos(self.period.load(Ordering::Relaxed))
@@ -1800,8 +1836,10 @@ impl Canvas {
         if !std::mem::take(&mut state.is_drawn) {
             return; // the texture waits for the next frame
         }
-        if let (true, Some(c)) = (self.is_dark.load(Ordering::Relaxed), &state.current) {
-            blacken(device, queue, c.texture());
+        let level = self.dark.lock().unwrap().level(Instant::now());
+        if let Some(c) = &state.current {
+            // The brush is made with the first picture. Later it would make one late.
+            shade(&mut state.shade, by, c.texture(), level);
         }
         if let Some(c) = &state.current {
             self.paint_over(by, c.texture());
@@ -1817,6 +1855,54 @@ impl Canvas {
             _ => {}
         }
     }
+}
+
+/// Darkens a picture, from 0 for not at all to 1 for black.
+fn shade(own: &mut Own, by: &(Device, Queue, TextureFormat), t: &Texture, level: f32) {
+    let (device, queue, _) = by;
+    let (brush, is_new) = brush_for(own, by);
+    if is_new {
+        let white = brush::Image {
+            id: 0,
+            at: None,
+            size: [1, 1],
+            pixels: vec![255; 4],
+        };
+        let images = vec![white];
+        brush.set(
+            device,
+            queue,
+            brush::Drawing {
+                images,
+                ..Default::default()
+            },
+        );
+    }
+    if level >= 1.0 {
+        return blacken(device, queue, t);
+    }
+    let colour = [0, 0, 0, (level * 255.0).round() as u8];
+    if colour[3] == 0 {
+        return;
+    }
+    let corner = |at| brush::Corner {
+        at,
+        uv: [0.5; 2],
+        colour,
+    };
+    let whole = brush::Part {
+        clip: [0, 0, u32::MAX, u32::MAX],
+        image: 0,
+        corners: vec![corner([0.0, 0.0]), corner([2.0, 0.0]), corner([0.0, 2.0])],
+        indices: vec![0, 1, 2],
+    };
+    let sheet = brush::Drawing {
+        points: [1.0; 2],
+        parts: vec![whole],
+        ..Default::default()
+    };
+    brush.set(device, queue, sheet);
+    brush.paint(device, queue, t, None);
 }
 
 fn blacken(device: &Device, queue: &Queue, t: &Texture) {

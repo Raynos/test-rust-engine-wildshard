@@ -8,6 +8,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use client::native::Engine;
+use client::report::Now;
 use stand::Canvas;
 use winit::application::ApplicationHandler;
 use winit::dpi::{LogicalPosition, LogicalSize};
@@ -26,6 +27,8 @@ use crate::saved::{Frame, Saved, Shelf};
 use crate::screen::{Beating, Screen};
 use crate::ui::{Ask, Front, Scene};
 
+/// `Now::State`: the card was lost, and comes back.
+const RESTARTING: f64 = 4.0;
 const TITLE: &str = "Wildshard";
 /// Between two pictures if the screen doesn't say how many it shows.
 const PERIOD: Duration = Duration::from_nanos(1_000_000_000 / 60);
@@ -38,6 +41,26 @@ const LEAST: LogicalSize<f64> = LogicalSize::new(900.0, 560.0);
 /// More losses of the card than this in such a time, and it isn't tried again by itself.
 const MANY: usize = 3;
 const MANY_IN: Duration = Duration::from_secs(60);
+
+/// If the drawing thread hasn't begun a picture for so long, it hangs: usually in a call to the card.
+const HANGS: Duration = Duration::from_secs(20);
+/// What is said then.
+pub const STILL: &str = "The drawing thread doesn't answer any more.";
+
+/// Whether the drawing thread goes on.
+struct Pulse {
+    beat: f64,
+    since: Instant,
+}
+impl Pulse {
+    /// `has_to`: it is seen, and isn't waiting for a new card. Before its first picture it may take its time.
+    fn stands(&mut self, now: Instant, beat: f64, has_to: bool) -> bool {
+        if beat != self.beat || beat == 0.0 || !has_to {
+            *self = Pulse { beat, since: now };
+        }
+        now - self.since > HANGS
+    }
+}
 
 /// Something came for the window's thread.
 struct Ring;
@@ -71,6 +94,11 @@ struct App {
     is_seen: bool,
     /// When the card was lost and a new engine began.
     lost: Vec<Instant>,
+    pulse: Pulse,
+    /// The drawing thread hangs. It can't be ended, and holds what a new one would need.
+    hangs: bool,
+    /// Another process goes on after this one.
+    goes_on: bool,
     /// Parts of a point that the mouse has moved and nobody was told.
     rest: [f64; 2],
     end: Result<(), String>,
@@ -103,6 +131,12 @@ pub fn open(asked: Asked) -> Result<(), String> {
         music,
         is_seen: true,
         lost: Vec::new(),
+        pulse: Pulse {
+            beat: 0.0,
+            since: Instant::now(),
+        },
+        hangs: false,
+        goes_on: false,
         rest: [0.0; 2],
         end: Ok(()),
     };
@@ -176,7 +210,7 @@ impl App {
         let heard = self.heard.clone();
         let hear = move |s| heard.borrow_mut().hear(s);
         let query = self.asked.query.clone() + &self.saved.options();
-        let engine = Engine::start(canvas, size, &query, hear)?;
+        let engine = Engine::start(canvas, size, &query, &self.saved.before(), hear)?;
         engine.resize(size, scale);
         if self.asked.saved.is_some() || self.asked.menu {
             self.saved.tell(&engine);
@@ -190,6 +224,9 @@ impl App {
             return Ok(());
         };
         open.engine.end();
+        // What has just been told about the card counts already.
+        self.saved.heed(&mut self.heard.borrow_mut(), &open.engine);
+        self.saved.starting = None;
         let (size, scale) = (open.window.inner_size().into(), open.window.scale_factor());
         let new = self.engine(&open.canvas, size, scale);
         if let (Ok(_), Some(f)) = (&new, &mut open.front) {
@@ -240,6 +277,27 @@ impl App {
         }
         Ok(())
     }
+    /// Whether pictures still come.
+    fn feel(&mut self) {
+        let Some(open) = &mut self.open else { return };
+        let now = |n| open.engine.now(n);
+        let has_to = self.is_seen && now(Now::State) != RESTARTING;
+        let hangs = self.pulse.stands(Instant::now(), now(Now::Beat), has_to);
+        let was = std::mem::replace(&mut self.hangs, hangs);
+        let Some(front) = &mut open.front else { return };
+        if was && !hangs {
+            front.recover();
+        } else if hangs && !was && !front.has_failed() {
+            eprintln!("app: {STILL}");
+            let heard = self.heard.borrow();
+            let (w, e, c) = (&open.window, &open.engine, &open.canvas);
+            let report = front.report(STILL, &scene(w, e, c, &mut self.saved, &heard));
+            front.fail(STILL, report);
+        } else {
+            // Something else had gone wrong before.
+            self.hangs &= was;
+        }
+    }
     /// The menu, the map, and what they want.
     fn go_on(&mut self, events: &ActiveEventLoop) -> Option<Instant> {
         let open = self.open.as_mut()?;
@@ -274,6 +332,10 @@ impl App {
                 Ask::Full(on) if on != open.window.fullscreen().is_some() => open.turn_full(),
                 Ask::Full(_) => {}
                 Ask::Copy(text) => copy(&text),
+                Ask::Restart if self.hangs => {
+                    self.goes_on = true;
+                    events.exit();
+                }
                 Ask::Restart => again = true,
                 Ask::Quit => events.exit(),
             }
@@ -541,6 +603,12 @@ impl ApplicationHandler<Ring> for App {
         if let Err(e) = self.care() {
             return self.stop(events, Err(e));
         }
+        self.feel();
+        if let Some(open) = &self.open
+            && self.saved.heed(&mut self.heard.borrow_mut(), &open.engine)
+        {
+            self.shelf.hurry();
+        }
         let mut again = Instant::now() + LOOK;
         if let Some(at) = self.go_on(events) {
             again = again.min(at);
@@ -568,9 +636,10 @@ impl ApplicationHandler<Ring> for App {
                 Err(e) => return self.stop(events, Err(e)),
             }
         } else if let Some(m) = &mut self.music
-            && open.front.as_ref().is_none_or(Front::has_begun)
+            && let Some(loud) = open.front.as_ref().map_or(Some(1.0), Front::loudness)
         {
-            m.go_on(Instant::now(), open.engine.place().as_ref(), self.is_seen);
+            let place = open.engine.place();
+            m.go_on(Instant::now(), place.as_ref(), self.is_seen, loud);
         }
         let now = Instant::now();
         if self.shelf.is_due(now) {
@@ -582,9 +651,45 @@ impl ApplicationHandler<Ring> for App {
 
     fn exiting(&mut self, _: &ActiveEventLoop) {
         self.look();
+        self.saved.starting = None;
         self.shelf.end(&self.saved);
+        if self.hangs {
+            // Nothing in this one can be put away in good order.
+            if let (true, Ok(program)) = (self.goes_on, std::env::current_exe()) {
+                let next = Command::new(program)
+                    .args(std::env::args_os().skip(1))
+                    .spawn();
+                if let Err(e) = next {
+                    eprintln!("app: can't start again: {e}");
+                }
+            }
+            std::process::exit(1);
+        }
         if let Some(open) = &self.open {
             leave(&open.engine);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_thread_that_draws_nothing_hangs_only_when_it_should_draw() {
+        let began = Instant::now();
+        let at = |s| began + Duration::from_secs(s);
+        let mut p = Pulse {
+            beat: 0.0,
+            since: began,
+        };
+        assert!(!p.stands(at(100), 0.0, true), "no first picture yet");
+        assert!(!p.stands(at(101), 1.0, true));
+        assert!(!p.stands(at(121), 1.0, true));
+        assert!(p.stands(at(122), 1.0, true));
+        assert!(!p.stands(at(123), 2.0, true), "it goes on");
+        assert!(!p.stands(at(200), 2.0, false), "nobody sees it");
+        assert!(!p.stands(at(201), 2.0, true));
+        assert!(p.stands(at(221), 2.0, true));
     }
 }

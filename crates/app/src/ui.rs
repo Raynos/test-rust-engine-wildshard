@@ -21,8 +21,9 @@ use crate::lands::{self, CELL, Cell, Flight, Lands};
 use crate::look::{self, Face, PLAIN, Pictures, TEXT, Type, glass};
 use crate::map::{Big, Me, Small, Wish};
 use crate::menu::{self, Act, CARDS, Facts, Menu, Trouble};
+use crate::music::QUIET;
 use crate::play::Heard;
-use crate::saved::Saved;
+use crate::saved::{Saved, WHOLE};
 
 /// One picture fades into the next.
 const SWAP: Duration = Duration::from_millis(450);
@@ -203,6 +204,15 @@ impl Sheet {
     }
 }
 
+/// So long after a key it is clear what came of it, and so long one reads why nothing did.
+const WHY: Duration = Duration::from_millis(150);
+const WHY_STAYS: Duration = Duration::from_secs(5);
+/// If nothing at all comes for so long at the start, nothing will.
+const SILENT: Duration = Duration::from_secs(60);
+pub fn silent() -> String {
+    format!("nothing new has come for {} seconds", SILENT.as_secs())
+}
+
 pub struct Front {
     began: Instant,
     over: Sheet,
@@ -228,6 +238,13 @@ pub struct Front {
     asks: Vec<Ask>,
     /// One could fly, once.
     is_ready: bool,
+    /// All of the world is there, and nobody could be shown on foot.
+    is_whole: bool,
+    no_hero: bool,
+    /// Somebody has pressed something.
+    is_touched: bool,
+    /// How much had come, and when that last grew.
+    came: (f64, Instant),
     share: f32,
     /// The camera is where the engine put it at the start.
     at_start: bool,
@@ -240,6 +257,8 @@ pub struct Front {
     note: Option<(String, Instant)>,
     /// The way before N or F, and since when somebody looks for a new one.
     was: Option<(u32, Instant)>,
+    /// When it is looked why a key changed nothing.
+    why_at: Option<Instant>,
     /// When the menu and the small things in flight are to be drawn again.
     next: Instant,
     next_hud: Instant,
@@ -298,6 +317,10 @@ impl Front {
             trouble: None,
             asks: Vec::new(),
             is_ready: false,
+            is_whole: false,
+            no_hero: false,
+            is_touched: false,
+            came: (0.0, now),
             share: 0.0,
             at_start: saved.at.is_none(),
             drifts: false,
@@ -305,6 +328,7 @@ impl Front {
             tour: 0,
             note: None,
             was: None,
+            why_at: None,
             next: now,
             next_hud: now,
             numbers: (String::new(), long_ago),
@@ -320,9 +344,14 @@ impl Front {
     pub fn is_in_world(&self) -> bool {
         self.trouble.is_none() && matches!(self.mode, Mode::Flying | Mode::Paused | Mode::Map)
     }
-    /// They have been in it, so there may be music.
-    pub fn has_begun(&self) -> bool {
-        self.mode != Mode::Title
+    /// How loud the music is of what the player has set, from 0 to 1. None: it stays as it is, and begins only
+    /// once somebody has pressed something, as in the page.
+    pub fn loudness(&self) -> Option<f32> {
+        (self.is_touched && self.is_ready).then_some(match self.mode {
+            _ if self.trouble.is_some() => 0.0,
+            Mode::Flying | Mode::Touring => 1.0,
+            _ => QUIET,
+        })
     }
 
     // What comes in.
@@ -358,8 +387,12 @@ impl Front {
             (_, "Escape") => self.pause(s),
             (_, "KeyM") => self.open_map(s),
             (_, "KeyP") => self.fly_by_itself(s),
-            (_, "KeyN" | "KeyF") => {
-                self.was = Some((s.way(), Instant::now()));
+            (_, "KeyN" | "KeyF" | "KeyB" | "KeyH") => {
+                let now = Instant::now();
+                self.why_at = Some(now + WHY);
+                if matches!(code, "KeyN" | "KeyF") {
+                    self.was = Some((s.way(), now));
+                }
                 return false;
             }
             _ => return false,
@@ -368,7 +401,7 @@ impl Front {
     }
     fn feed(&mut self, code: &str, is_down: bool, is_again: bool, text: Option<&str>) {
         if is_down {
-            self.by_keys = true;
+            (self.by_keys, self.is_touched) = (true, true);
         }
         let writes = self.menu.is_writing();
         let is_menu = self.trouble.is_none() && self.mode != Mode::Map;
@@ -434,6 +467,7 @@ impl Front {
             self.asks.push(Ask::Capture(true));
             return true;
         }
+        self.is_touched = true;
         if self.is_open() {
             self.by_keys = false;
             self.input.push(Event::PointerButton {
@@ -593,6 +627,14 @@ impl Front {
         self.asks.push(Ask::Capture(false));
         self.next = Instant::now();
     }
+    /// What went wrong is over, by itself.
+    pub fn recover(&mut self) {
+        self.trouble = None;
+        self.next = Instant::now();
+        if !self.is_open() {
+            self.asks.push(Ask::Capture(true));
+        }
+    }
     pub fn has_failed(&self) -> bool {
         self.trouble.is_some()
     }
@@ -601,6 +643,7 @@ impl Front {
         let now = Instant::now();
         self.trouble = None;
         (self.is_ready, self.drifts, self.share) = (false, false, 0.0);
+        (self.is_whole, self.came) = (false, (0.0, now));
         self.arrival = None;
         let at = saved.at.map(|a| [a[0] as i32, a[1] as i32]);
         let kind = at.and_then(|c| self.lands.at(c)).unwrap_or(lands::HOME);
@@ -633,6 +676,9 @@ impl Front {
     /// Once in each round of the window's loop.
     pub fn go_on(&mut self, s: &mut Scene, is_seen: bool) -> Vec<Ask> {
         let now = Instant::now();
+        if !is_seen {
+            self.came.1 = now; // nobody draws, so nothing has to come
+        }
         self.follow(s, now);
         if self.note.as_ref().is_some_and(|n| n.1 <= now) {
             self.note = None;
@@ -671,7 +717,21 @@ impl Front {
         if self.trouble.is_some() {
             return;
         }
+        let is_whole = WHOLE.contains(&s.engine.now(Now::State));
+        let no_hero = s.engine.hero() == "failed";
+        if (is_whole, no_hero) != (self.is_whole, self.no_hero) {
+            (self.is_whole, self.no_hero, self.next) = (is_whole, no_hero, now);
+        }
         if !self.is_ready {
+            let come = [Now::Ready, Now::Written, Now::SeatsFilled].map(|n| s.engine.now(n));
+            let come = come.iter().sum();
+            if come != self.came.0 {
+                self.came = (come, now);
+            } else if now - self.came.1 > SILENT {
+                let why = silent();
+                let report = self.report(&why, s);
+                return self.fail(&why, report);
+            }
             let n = |n| s.engine.now(n);
             let left = n(Now::Queued) + n(Now::Compiling) + n(Now::Warming);
             let done = n(Now::Ready);
@@ -695,6 +755,12 @@ impl Front {
         if self.mode == Mode::Touring && s.heard.is_done(self.tour) {
             self.set_mode(Mode::Flying);
             self.asks.push(Ask::Capture(true));
+        }
+        if self.why_at.is_some_and(|at| at <= now) {
+            self.why_at = None;
+            if let Some(why) = s.engine.why() {
+                self.say(why, now + WHY_STAYS);
+            }
         }
         if let Some((was, since)) = self.was {
             let is = s.way();
@@ -823,6 +889,8 @@ impl Front {
         let facts = Facts {
             is_paused: self.mode == Mode::Paused,
             is_ready: self.is_ready,
+            is_whole: self.is_whole,
+            no_hero: self.no_hero,
             share: self.share,
             waits: self.waits.is_some(),
             here: here.as_deref(),
@@ -1111,15 +1179,17 @@ fn numbers(s: &Scene, lands: &Lands) -> String {
     let zone = lands.at(cell).map_or("no zone".into(), lands::name_of);
     format!(
         "{state}   {:.0} x {:.0}\n\
-         fps     {:6.1}   worst {worst:5.1} ms\n\
+         fps     {:6.1}   worst {worst:5.1} ms in 5 s\n\
          gpu     {gpu}\n\
          cpu     {:6.2} ms   p99 {:5.2}\n\
          drawn   {:6.2} M triangles\n\
          detail  land {:.0}%   copies {:.0}%   picture {:.0}%\n\
          shaders {:6.0} ready  {:.0} compiling  {:.0} warming  {:.0} waiting\n\
+         \x20       {:6.0} done  {:.0} late  {:.0} failed  {:.0} dropped\n\
          memory  {:6.0} MB pools  {:.0} screen\n\
          camera  {:.0} m up  {:.0} m/s\n\
-         zone    {zone} {} {}",
+         zone    {zone} {} {}\n\
+         {}",
         now(Now::Width),
         now(Now::Height),
         1000.0 / gaps.mean,
@@ -1133,12 +1203,17 @@ fn numbers(s: &Scene, lands: &Lands) -> String {
         now(Now::Compiling),
         now(Now::Warming),
         now(Now::Queued),
+        now(Now::Jobs),
+        now(Now::Late),
+        now(Now::Failed),
+        now(Now::Evicted),
         mb(Now::PoolBytes),
         mb(Now::TargetBytes),
         now(Now::HeightAbove),
         now(Now::Speed),
         cell[0],
         cell[1],
+        report::moves(now),
     )
 }
 
