@@ -669,9 +669,8 @@ impl Walker {
         let stands = self.ground.is_some();
         (self.carried).after(touch, near, self.feet, stands, floats, &mut self.velocity);
         // A seam in a deep pocket can keep reporting a little progress
-        // in alternating directions. Check the net progress as well. A lift's shaft is no pit: it takes them out.
-        let rides = self.carried.is_on();
-        if swims || rides || want == Vec3::ZERO || self.feet.distance(self.anchor) > 0.8 {
+        // in alternating directions. Check the net progress as well.
+        if swims || want == Vec3::ZERO || self.feet.distance(self.anchor) > 0.8 {
             self.anchor = self.feet;
             self.stalled = 0.;
         } else {
@@ -679,7 +678,9 @@ impl Walker {
             if self.stalled > 1.5 {
                 self.stalled = 0.;
                 if let Some(back) = self.trail[1]
-                    && (self.in_a_pit(touch, near) || touch.inside(near, middle(self.feet)))
+                    // A lift's shaft is no pit: the lift takes them out of it.
+                    && (!self.carried.is_on() && self.in_a_pit(touch, near)
+                        || touch.inside(near, middle(self.feet)))
                 {
                     self.backtrack(back);
                     return;
