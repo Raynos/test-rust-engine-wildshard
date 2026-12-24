@@ -292,7 +292,7 @@ impl Gpu {
         let _ = JsFuture::from(js_sys::Promise::race(&both)).await;
         let ms = now_ms() - began;
         self.longest_wait.set(self.longest_wait.get().max(ms));
-        let silent = if ms < REST_MS as f64 { 0 } else { self.silent.get() + 1 };
+        let silent = if ms < REST_MS as f64 * 0.99 { 0 } else { self.silent.get() + 1 };
         self.silent.set(silent);
         match self.lost() {
             Some(why) => Err(format!("the graphics card was lost: {why}")),
