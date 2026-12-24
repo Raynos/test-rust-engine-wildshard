@@ -808,9 +808,17 @@ impl Walker {
             ..Default::default()
         };
         let centre = middle(start);
-        let movement = touch.control(near, &body(), centre, way, &kcc, &mut |_| {});
-        self.feet = start + (movement.to - centre);
         let level = way.with_y(0.0);
+        let mut movement = touch.control(near, &body(), centre, way, &kcc, &mut |_| {});
+        // On a floor whose normal is a hair short of 1, Rapier takes a way that points down by some
+        // micrometres for slipping, and gives none at all. Then it goes level, and the snap brings it down.
+        if face.is_some()
+            && way.y < 0.0
+            && (movement.to - centre).dot(level) < 0.01 * level.length_squared()
+        {
+            movement = touch.control(near, &body(), centre, level, &kcc, &mut |_| {});
+        }
+        self.feet = start + (movement.to - centre);
         if face.is_some()
             && movement.touched.is_some()
             && self.feet.y < start.y + way.y.max(0.0) + 0.02
