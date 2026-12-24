@@ -2,13 +2,14 @@
 //!
 //! `phone <folder with world.wsworld, world.kinds and the .tables> [--pages N] [--tiles N] [--rows R]
 //! [--aspect A] [--turn SECONDS] [--mb-s N] [--behind HALVINGS]
-//! [--behind-most HALVINGS] [--fill SHARE] [--quick]`
+//! [--behind-most HALVINGS] [--fill SHARE] [--zones A,B] [--heights M,M] [--fly M/S] [--old-rest] [--trace] [--quick]`
 //!
 //! For each kind it takes the place nearest to the middle and the one among the heaviest neighbours, stands
 //! at the start of the zone, at a corner of four and high above, looks round, and then turns by half a circle.
 //! It prints what the streamer needs, how much detail it had to give up, and how wrong the picture is while
-//! it turns. Where the .wshard lies beside the .tables, a part of a model counts by its nearest copy, as in the
-//! page; without it by one box round all of them. Whatever is loaded comes from the disk of the phone, at `--mb-s` with unpacking.
+//! it turns. With `--fly M/S` it then flies off for 8 s, stops, and compares that place with the same one jumped to.
+//! Where the .wshard lies beside the .tables, a part of a model counts by its nearest copy, as in the page; without
+//! it by one box round all of them. Whatever is loaded comes from the disk of the phone, at `--mb-s` with unpacking.
 
 #[cfg(not(target_arch = "wasm32"))]
 fn main() {
@@ -98,7 +99,7 @@ mod native {
                 let mut costs = Costs::from_words(&links.costs).ok_or("no costs")?;
                 let mut stands = Stands::default();
                 if let Ok(body) = std::fs::read(folder.join(format!("{name}.wshard"))) {
-                    let (_, facts, _) = Zone::open(Box::new(body), Some(&tables))?;
+                    let (_, facts, _) = Zone::open(Box::new(body), None)?;
                     costs = Costs::from_words(&facts.costs).ok_or("no costs")?;
                     stands = Stands::from_words(&facts.stands).ok_or("no stands")?;
                 }
@@ -183,6 +184,12 @@ mod native {
         behind_most: Option<f32>,
         /// The share of the slots that may be needed at once.
         fill: Option<f32>,
+        /// `Config::trial`.
+        rule: u32,
+        /// Prints how it comes to rest.
+        trace: bool,
+        /// `Config::back_px_per_s`.
+        back: f32,
     }
 
     pub struct Try<'w> {
@@ -190,6 +197,22 @@ mod native {
         pub brain: Brain,
         line: Line,
         now: f64,
+        trace: bool,
+        vel: [f32; 3],
+        /// Bytes of pages and tiles that came, unpacked.
+        came: f64,
+        /// Nanoseconds of processor time that the streamer took for each frame.
+        cpu: Vec<u64>,
+    }
+
+    fn cpu_ns() -> u64 {
+        unsafe extern "C" {
+            fn clock_gettime(clock: i32, out: *mut [i64; 2]) -> i32;
+        }
+        let mut t = [0i64; 2];
+        // SAFETY: a POSIX call that writes one timespec. 16 is this thread's processor time on macOS.
+        assert_eq!(unsafe { clock_gettime(if cfg!(target_os = "macos") { 16 } else { 3 }, &mut t) }, 0);
+        t[0] as u64 * 1_000_000_000 + t[1] as u64
     }
 
     impl<'w> Try<'w> {
@@ -200,7 +223,7 @@ mod native {
             mb_s: f64,
             tries: Tries,
         ) -> Result<Try<'w>, String> {
-            let mut config = steering::config(sizes, world.shapes(), 1.0, (0.8, true));
+            let mut config = steering::config(sizes, world.shapes(), 1.0, (tries.back, true));
             if let Some(b) = tries.behind {
                 config.behind = [b; 2];
             }
@@ -209,7 +232,10 @@ mod native {
             }
             if let Some(f) = tries.fill {
                 config.page_limit = (config.page_slots as f32 * f) as u32;
+                config.tile_limit = (config.tile_slots as f32 * f) as u32;
             }
+            // Rule 0: as before the cure.
+            config.sabotage = if tries.rule == 0 { stream::Sabotage::ForgetGaps } else { stream::Sabotage::None };
             let mut brain = Brain::new(config, world)?;
             brain.set_picture(rows, aspect);
             Ok(Try {
@@ -223,6 +249,10 @@ mod native {
                     shaders: Vec::new(),
                 },
                 now: 1.0,
+                trace: tries.trace,
+                vel: [0.0; 3],
+                came: 0.0,
+                cpu: Vec::with_capacity(1 << 16),
             })
         }
 
@@ -274,18 +304,20 @@ mod native {
         pub fn frame(&mut self, at: WorldPos, dir: [f32; 3], jump: bool) {
             self.now += FRAME;
             self.answers();
+            let from = cpu_ns();
             self.brain.look(dir);
             let kind = self.world.kind_at(at.cell).unwrap_or(0);
             let ground = self.world.briefs[kind].head.ground;
             self.brain.update(&FrameInput {
                 cam: at,
-                vel: [0.0; 3],
+                vel: self.vel,
                 surface: (at.m[1] - ground).abs().max(2.0),
                 now: self.now,
                 gpu_done: self.brain.frame.saturating_sub(2),
                 pose_bytes: 24_000,
                 jump,
             });
+            self.cpu.push(cpu_ns() - from);
             for s in self.brain.tables_gone() {
                 self.line.tables.retain(|t| t.1 != *s);
             }
@@ -294,6 +326,7 @@ mod native {
             }
             for a in self.brain.asks() {
                 let bytes = f64::from(a.pages) * f64::from(gpu::rows::PAGE_BYTES);
+                self.came += bytes;
                 self.line.free = self.line.free.max(self.now) + bytes / self.line.bytes_per_s;
                 self.line.on_way.push_back((self.line.free + 0.008, *a));
             }
@@ -322,15 +355,153 @@ mod native {
             let mut first = jump;
             while quiet < 45 {
                 if self.now - from > most {
+                    self.tell("never at rest");
+                    for _ in 0..if self.trace { 40 } else { 0 } {
+                        (0..15).for_each(|_| self.frame(at, dir, false));
+                        self.tell("still");
+                    }
                     return None;
                 }
                 self.frame(at, dir, first);
                 first = false;
                 let s = &self.brain.stats;
                 let busy = s.queued + s.in_flight + s.easing + s.cut_left + s.want_left;
+                let (part, trace) = (((self.now - from) * 60.0) as u32, self.trace);
+                if trace && (part < 1200 && part % 20 == 0 || busy > 0 && part > 1200 && part % 60 < 40) {
+                    self.tell("on the way");
+                }
                 quiet = if busy == 0 { quiet + 1 } else { 0 };
             }
             Some(self.now - from)
+        }
+    }
+
+    /// How long each gap has been in view without a break, in frames.
+    #[derive(Default)]
+    struct Watch {
+        since: std::collections::HashMap<[u32; 2], [u32; 3]>,
+        frames: u32,
+        longest: [u32; 2],
+        sum: u64,
+        px: f64,
+        left: usize,
+    }
+
+    impl Watch {
+        fn look(&mut self, b: &Brain) {
+            self.frames += 1;
+            let (now, mut count, mut worst) = (self.frames, 0, 0.0f32);
+            check::absent_each(b, |g, px| {
+                let e = self.since.entry(g).or_insert([now, 0, 0]);
+                // The frame it was last seen in, and for how many it has been there, and there and off by much.
+                *e = if e[0] + 1 == now { [now, e[1] + 1, if px > WRONG_PX { e[2] + 1 } else { 0 }] } else { [now, 1, u32::from(px > WRONG_PX)] };
+                self.longest = [self.longest[0].max(e[1]), self.longest[1].max(e[2])];
+                (count, worst) = (count + 1, worst.max(px));
+            });
+            (self.sum, self.px, self.left) = (self.sum + count as u64, self.px + f64::from(worst), count);
+        }
+
+        fn look_end(&mut self) {
+            self.since.clear();
+        }
+    }
+
+    /// Land, models and the sharpness of textures.
+    type Look = [f32; 3];
+
+    /// What a place looks like for somebody who has just come there and stays.
+    struct Stay {
+        /// After 1, 2, 3, 5 and 8 seconds.
+        by: [Look; 5],
+        /// The same moments, and at rest: how many pixels the land in view is wrong by, on average.
+        off: [f32; 6],
+        rest: Look,
+        /// Seconds until nothing changed any more.
+        still: Option<f64>,
+        /// How often land got finer and coarser.
+        ways: [u32; 2],
+        /// The coarsest land while the head turns by 20 degrees and back.
+        turned: f32,
+    }
+
+    impl Try<'_> {
+        /// With `--trace`: what the streamer steers by.
+        fn tell(&self, when: &str) {
+            if !self.trace {
+                return;
+            }
+            let s = &self.brain.stats;
+            println!(
+                "AT {when} {:.2} s: land {:.3} models {:.3} goal {:.3} margin {:.2} behind {:.2} sharp {:.3} full {:.3?} off {:.1?} queued {} in flight {} easing {} cut {} want {} needed {} spare {}",
+                self.now,
+                s.quality,
+                s.models,
+                s.goal,
+                s.margin,
+                s.behind,
+                s.sharp,
+                s.full,
+                s.seen_px,
+                s.queued,
+                s.in_flight,
+                s.easing,
+                s.cut_left,
+                s.want_left,
+                s.pages_needed,
+                s.pages_spare
+            );
+        }
+
+        fn look(&self) -> Look {
+            let s = &self.brain.stats;
+            [s.quality, s.models, s.sharp]
+        }
+
+        fn stay(&mut self, at: WorldPos, yaw: f32, pitch: f32, jump: bool) -> Stay {
+            let (mut by, mut off) = ([[0.0; 3]; 5], [0.0; 6]);
+            let wrong = |b: &Brain| {
+                check::bands(b)
+                    .iter()
+                    .map(|o| o[0] * o[1] / 100.0)
+                    .sum::<f32>()
+            };
+            let (mut was, mut ways, mut last) = (self.look()[0], [0, 0], 0);
+            for n in 0..3600u32 {
+                self.frame(at, dir(yaw, pitch), jump && n == 0);
+                if n % 15 == 0 && n < 1200 {
+                    self.tell(if jump { "jumped" } else { "landed" });
+                }
+                if let Some(k) = [60, 120, 180, 300, 480].iter().position(|&m| m == n + 1) {
+                    by[k] = self.look();
+                    off[k] = wrong(&self.brain);
+                }
+                let now = self.look()[0];
+                if now != was {
+                    ways[usize::from(now < was)] += 1;
+                    last = n;
+                }
+                was = now;
+            }
+            let rest = self.look();
+            off[5] = wrong(&self.brain);
+            let mut turned = rest[0];
+            for n in 0..600 {
+                let part = if n < 300 {
+                    n as f32 / 30.0
+                } else {
+                    (600 - n) as f32 / 30.0
+                };
+                self.frame(at, dir(yaw + part.min(1.0) * 0.35, pitch), false);
+                turned = turned.min(self.look()[0]);
+            }
+            Stay {
+                by,
+                off,
+                rest,
+                still: (last < 3300).then_some(f64::from(last) * FRAME),
+                ways,
+                turned,
+            }
         }
     }
 
@@ -359,6 +530,7 @@ mod native {
         near: u32,
         sharp: f32,
         restless: u32,
+        fly: [f32; 6],
     }
 
     pub fn run() -> Result<(), String> {
@@ -372,14 +544,16 @@ mod native {
             let given = text(name).map(|t| t.parse::<f64>());
             given.unwrap_or(Ok(or)).map_err(|e| format!("{name}: {e}"))
         };
-        let small = PoolSizes::SMALL;
+        // A computer's pools and picture, or a phone's.
+        let desktop = args.iter().any(|a| a == "--desktop");
+        let small = if desktop { PoolSizes::LAPTOP } else { PoolSizes::SMALL };
         let sizes = PoolSizes {
             pages: num("--pages", f64::from(small.pages))? as u32,
             tiles: num("--tiles", f64::from(small.tiles))? as u32,
             ..small
         };
-        let rows = num("--rows", 960.0)? as f32;
-        let aspect = num("--aspect", 402.0 / 874.0)? as f32;
+        let rows = num("--rows", if desktop { 1964.0 } else { 960.0 })? as f32;
+        let aspect = num("--aspect", if desktop { 1.547 } else { 402.0 / 874.0 })? as f32;
         let (turn, mb_s) = (num("--turn", 0.5)?, num("--mb-s", 60.0)?);
         let given = |name: &str| -> Result<Option<f32>, String> {
             let n = text(name).map(|_| num(name, 0.0)).transpose()?;
@@ -389,8 +563,17 @@ mod native {
             behind: given("--behind")?,
             behind_most: given("--behind-most")?,
             fill: given("--fill")?,
+            trace: args.iter().any(|a| a == "--trace"),
+            back: num("--back", 0.8)? as f32,
+            rule: num("--trial", 0.0)? as u32,
         };
+        let fly = num("--fly", 0.0)? as f32;
         let quick = args.iter().any(|a| a == "--quick");
+        let first = args.iter().any(|a| a == "--first");
+        let one = args.iter().any(|a| a == "--one-cell");
+        let gaps = args.iter().any(|a| a == "--gaps");
+        let wobble = args.iter().any(|a| a == "--wobble");
+        let (takeoffs, shift) = (num("--takeoffs", 0.0)? as u32, num("--shift", 0.0)?);
         let world = World::read(Path::new(folder))?;
         println!(
             "{} pages, {} of them for what never leaves, {} tiles, {rows} rows, {aspect:.2} wide, half a turn in {turn} s, {mb_s} MB/s",
@@ -405,34 +588,169 @@ mod native {
             "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|"
         );
         let mut worst = vec![Worst::default(); world.names.len()];
+        let only = text("--zones");
         for (kind, sum) in worst.iter_mut().enumerate() {
+            if only.is_some_and(|z| !z.split(',').any(|z| z == world.names[kind])) {
+                continue;
+            }
             (sum.detail, sum.models, sum.sharp) = (1.0, 1.0, 1.0);
-            for cell in world.cells(kind) {
+            (sum.fly[0], sum.fly[1]) = (1.0, 1.0);
+            for cell in world.cells(kind).into_iter().take(if one { 1 } else { usize::MAX }) {
                 let h = &world.briefs[kind].head;
                 let [x, y, z] = h.spawn;
                 let mut places = vec![
                     ("start", [x, y + 1.7, z], 0.0),
                     ("corner", [279.0, h.ground + 3.0, 279.0], 0.0),
                     ("high", [0.0, h.ground + 120.0, 0.0], -0.35),
+                    // Where people fly. One zone holds less than half of its land's detail here.
+                    ("over", [69.0, h.ground + 60.0, 75.0], -0.2),
                 ];
                 if quick {
                     places.truncate(1);
                 }
+                if let Some(only) = text("--place") {
+                    places.retain(|p| p.0 == only);
+                }
+                if let Some(heights) = text("--heights") {
+                    places.clear();
+                    for up in heights.split(',').filter_map(|h| h.parse::<f32>().ok()) {
+                        for (name, x, z) in [
+                            ("middle", 0.0, 0.0),
+                            ("inside", 69.0, 75.0),
+                            ("rim", -200.0, 140.0),
+                        ] {
+                            places.push((name, [x, h.ground + up, z], -0.2));
+                        }
+                    }
+                }
                 for (name, m, pitch) in places {
                     let at = WorldPos { cell, m };
+                    if args.iter().any(|a| a == "--swing") {
+                        // Four rounds at half a turn a second, then one slow one: what a frame costs while the view turns,
+                        // and what is missing right after.
+                        let mut t = Try::new(&world, &sizes, [rows, aspect], mb_s, tries)?;
+                        let mut watch = Watch::default();
+                        t.settle(at, dir(0.8, pitch), 60.0, true);
+                        let d = 1f32.to_radians();
+                        let legs = if wobble { [("even60", 60.0 * d, 480), ("wobble", 90.0 * d, 480), ("even120", 120.0 * d, 480)] }
+                            else { [("still", 0.0, 120), ("fast", std::f32::consts::PI, 480), ("slow", 0.5, 480)] };
+                        for (what, a_second, frames) in legs {
+                            // Swings between 60 and 120 degrees a second, twice a second.
+                            let extra = |k: i32| if what == "wobble" { 30.0 * d / 12.566 * (1.0 - (12.566 * k as f32 / 60.0).cos()) } else { 0.0 };
+                            t.brain.churn = wobble.then(Default::default);
+                            let woken = t.brain.view_woken;
+                            t.cpu.clear();
+                            for k in 0..frames {
+                                t.frame(at, dir(0.8 + k as f32 / 60.0 * a_second + extra(k), pitch), false);
+                                if gaps {
+                                    watch.look(&t.brain);
+                                }
+                            }
+                            // And after it, while the camera rests.
+                            for _ in 0..if gaps { 180 } else { 0 } {
+                                t.frame(at, dir(0.8 + (frames - 1) as f32 / 60.0 * a_second, pitch), false);
+                                watch.look(&t.brain);
+                            }
+                            if gaps {
+                                watch.look_end();
+                                println!("GAPS {} {cell:?} {name} {what}: longest {:.2} s, over {WRONG_PX} px {:.2} s, {:.0} in view on average, {:.1} px on average, {} left at rest", world.names[kind],
+                                    watch.longest[0] as f64 * FRAME, watch.longest[1] as f64 * FRAME, watch.sum as f64 / watch.frames as f64, watch.px / watch.frames as f64, watch.left);
+                                watch = Watch::default();
+                            }
+                            if let Some(c) = t.brain.churn.take() {
+                                println!("CHURN {} {cell:?} {name} {what}: {} parents woken, {} again within 0.5 s; {} groups made, {} again within 1 s", world.names[kind], c.counts[0], c.counts[1], c.counts[2], c.counts[3]);
+                            }
+                            t.cpu.sort_unstable();
+                            let n = t.cpu.len();
+                            println!("SWING {} {cell:?} {name} {what}: mean {:.0} p99 {:.0} most {:.0} us, {:.1} woken a frame", world.names[kind],
+                                t.cpu.iter().sum::<u64>() as f64 / n as f64 / 1e3, t.cpu[n * 99 / 100] as f64 / 1e3, t.cpu[n - 1] as f64 / 1e3, (t.brain.view_woken - woken) as f64 / f64::from(frames));
+                            t.settle(at, dir(0.8, pitch), 10.0, false);
+                            println!("ABSENT {} {cell:?} {name}: at rest after {what} {:?}, behind {:.2}, pages full {:.2}", world.names[kind], check::absent(&t.brain), t.brain.stats.behind, t.brain.stats.full[0]);
+                        }
+                        // Half a turn and back, as somebody does who looks round.
+                        for half in [std::f32::consts::PI, 0.0] {
+                            let from = if half == 0.0 { std::f32::consts::PI } else { 0.0 };
+                            (0..30).for_each(|k| t.frame(at, dir(0.8 + from + (half - from) * k as f32 / 30.0, pitch), false));
+                            let calm = t.settle(at, dir(0.8 + half, pitch), 10.0, false);
+                            println!("ABSENT {} {cell:?} {name}: at rest after a half turn {:?}, behind {:.2}, pages full {:.2}, still after {calm:.1?}", world.names[kind], check::absent(&t.brain), t.brain.stats.behind, t.brain.stats.full[0]);
+                        }
+                        continue;
+                    }
+                    if takeoffs > 0 {
+                        // Several take-offs, each its own way and after a rest of its own length: one alone says little.
+                        let mut t = Try::new(&world, &sizes, [rows, aspect], mb_s, tries)?;
+                        let p0 = at.moved([0.0, (h.ground + 60.0 - at.m[1]).max(0.0), 0.0]);
+                        let mut told = String::new();
+                        for k in 0..takeoffs {
+                            let yaw = 0.8 + k as f32 * std::f32::consts::TAU / takeoffs as f32;
+                            t.vel = [0.0; 3];
+                            t.settle(p0, dir(yaw, pitch), 20.0, true);
+                            for _ in 0..((shift + 0.7 * f64::from(k)) * 60.0) as u32 {
+                                t.frame(p0, dir(yaw, pitch), false);
+                            }
+                            let from = t.brain.stats;
+                            let (mut p, way) = (p0, dir(yaw, 0.0));
+                            t.vel = way.map(|x| x * fly);
+                            let (mut sum, mut low, mut most, mut bad) = (0.0f32, 1.0f32, 0.0f32, 0u32);
+                            for n in 0..480 {
+                                p = p.moved(way.map(|x| x * fly * FRAME as f32));
+                                t.frame(p, dir(yaw, pitch), false);
+                                let (_, px) = check::off(&t.brain, WRONG_PX);
+                                most = most.max(px);
+                                bad += u32::from(px > WRONG_PX);
+                                if n % 4 == 3 {
+                                    let [have, all] = check::sharp_in_view(&t.brain);
+                                    let part = have as f32 / all.max(1) as f32;
+                                    (sum, low) = (sum + part / 120.0, low.min(part));
+                                }
+                            }
+                            let s = t.brain.stats;
+                            told += &format!(" {sum:.4}/{low:.4}/{}/{most:.2}/{bad}/{:.3}/{:.3}", s.late_tiles - from.late_tiles, from.sharp, s.sharp);
+                        }
+                        println!("TAKE {} {cell:?} {name}: avg/low/late/px/bad/sharp before/after{told}", world.names[kind]);
+                        continue;
+                    }
+                    if first {
+                        // Until nothing in view is off by more than 16 pixels, then 4, and until all is there.
+                        let mut t = Try::new(&world, &sizes, [rows, aspect], mb_s, tries)?;
+                        let (mut marks, mut quiet, mut frames) = ([None; 3], 0, 0);
+                        let mut clock = String::new();
+                        while marks[2].is_none() && frames < 60 * 120 {
+                            t.frame(at, dir(0.8, pitch), frames == 0);
+                            frames += 1;
+                            let s = t.brain.stats;
+                            let (_, px) = check::off(&t.brain, WRONG_PX);
+                            quiet = if s.queued + s.in_flight == 0 && frames > 60 { quiet + 1 } else { 0 };
+                            let [have, all] = check::sharp_in_view(&t.brain);
+                            let now = Some([f64::from(frames) * FRAME, t.came / 1.0e6, f64::from(have) / f64::from(all.max(1))]);
+                            if [3, 5, 8, 12, 20, 30].iter().any(|s| s * 60 == frames) {
+                                clock += &format!(" {}:{:.2}/{px:.1}", frames / 60, f64::from(have) / f64::from(all.max(1)));
+                            }
+                            for (m, there) in marks.iter_mut().zip([frames > 30 && px < 16.0, frames > 30 && px < 4.0, quiet > 45]) {
+                                if there && m.is_none() {
+                                    *m = now;
+                                }
+                            }
+                        }
+                        println!("FIRST {} {cell:?} {name}: s, MB, sharp share at 16 px, 4 px, rest {marks:.2?}", world.names[kind]);
+                        println!("CLOCK {} {cell:?} {name}: second:sharp share/px off{clock}", world.names[kind]);
+                        continue;
+                    }
                     let mut t = Try::new(&world, &sizes, [rows, aspect], mb_s, tries)?;
                     let (mut needed, mut spare, mut tiles) = (0, 0, 0);
                     let mut settled = true;
                     let (mut px, mut groups, mut after) = (0.0f32, 0, 0.0f64);
-                    let (mut detail, mut behind) = (f32::MAX, 0.0f32);
+                    let (mut detail, mut behind, mut models) = (f32::MAX, 0.0f32, f32::MAX);
                     for start in [0.8f32, 2.4] {
                         let first = start < 1.0;
                         settled &= t.settle(at, dir(start, pitch), 60.0, first).is_some();
                         let s = t.brain.stats;
+                        println!("TILES {name} {cell:?} sharp {:.2}: {} needed of {}, in view {:?}", s.sharp, s.tiles_needed, t.brain.cfg.tile_limit, check::sharp_in_view(&t.brain));
                         needed = needed.max(s.pages_needed);
                         spare = spare.max(s.pages_spare);
                         tiles = tiles.max(s.tiles_needed);
                         detail = detail.min(s.quality);
+                        models = models.min(s.models);
                         behind = behind.max(s.behind);
                         // Half a turn, and then what is still wrong after it.
                         let mut last = 0.0;
@@ -461,10 +779,17 @@ mod native {
                         "| {} {cell:?} | {name}{} | {needed} | {spare} | {tiles} | {detail:.2} | {:.2} | {:.2} | {behind:.2} | {:.2} | {px:.1} | {groups} | {after:.2} | {view} | {around} | {near} | {idle} | {:.2} | {uses} |",
                         world.names[kind],
                         if settled { "" } else { ", never at rest" },
-                        s.models,
+                        models,
                         s.margin,
                         s.full[6],
                         s.sharp,
+                    );
+                    println!(
+                        "BANDS {} {cell:?} {name} {:.0} m up: {detail:.2}/{models:.2}, {:.1?}, full {:.2?}",
+                        world.names[kind],
+                        m[1] - h.ground,
+                        check::bands(&t.brain),
+                        s.full
                     );
                     sum.needed = sum.needed.max(needed);
                     sum.tiles = sum.tiles.max(tiles);
@@ -472,23 +797,177 @@ mod native {
                     sum.behind = sum.behind.max(behind);
                     sum.px = sum.px.max(px);
                     sum.after = sum.after.max(after);
-                    sum.models = sum.models.min(s.models);
+                    sum.models = sum.models.min(models);
                     sum.sharp = sum.sharp.min(s.sharp);
                     sum.view = sum.view.max(view);
                     sum.around = sum.around.max(around);
                     sum.near = sum.near.max(near);
                     sum.restless += u32::from(!settled);
+                    if fly > 0.0 {
+                        // Straight off from rest, and what is missing on the way.
+                        t.settle(at, dir(0.8, pitch), 60.0, false);
+                        let from = t.brain.stats;
+                        let way = dir(0.8, 0.0);
+                        let mut p = at.moved([0.0, (h.ground + 60.0 - at.m[1]).max(0.0), 0.0]);
+                        // First at rest up there: neither the turn just before nor the way up is part of the flight.
+                        t.vel = [0.0; 3];
+                        t.settle(p, dir(0.8, pitch), 10.0, false);
+                        let from = t.brain.stats;
+                        let watch: Vec<[u32; 2]> = text("--watch").map_or(Vec::new(), |w| {
+                            let n: Vec<u32> = w.split(',').filter_map(|n| n.parse().ok()).collect();
+                            n.chunks_exact(2).map(|c| [c[0], c[1]]).collect()
+                        });
+                        for w in &watch {
+                            println!("WATCH {w:?} at rest: {}", check::tell_group(&t.brain, *w));
+                        }
+                        let s = &t.brain.stats;
+                        println!("ABSENT {} {cell:?} {name}: at rest after the turns {:?}", world.names[kind], check::absent(&t.brain));
+                        println!("BEFORE pages {} spare {} tiles {} behind {:.2} full {:.2?} still {:?}", s.pages_needed, s.pages_spare, s.tiles_needed, s.behind, s.full, check::waiting(&t.brain));
+                        t.vel = way.map(|x| x * fly);
+                        let (mut most, mut wrong, mut lowest, mut low_models) =
+                            (0.0f32, 0u32, 1.0f32, 1.0f32);
+                        let (mut pages, mut bare) = (0u32, 0usize);
+                        let (mut worst_sharp, mut sum_sharp, mut least_sharp) = (1.0f32, 0.0f32, 1.0f32);
+                        let came = t.came;
+                        let mut when = String::new();
+                        let mut then = from;
+                        let mut most_now = 0.0f32;
+                        let (mut trace, mut low_at) = (String::new(), None);
+                        for n in 0..480 {
+                            p = p.moved(way.map(|x| x * fly * FRAME as f32));
+                            t.frame(p, dir(0.8, pitch), false);
+                            let s = &t.brain.stats;
+                            if s.quality < lowest - 0.01 {
+                                low_at = Some((n, p, check::bands(&t.brain)));
+                            }
+                            if n % 30 == 0 {
+                                trace +=
+                                    &format!(" {:.2}/{:.2}/{:.2}", s.quality, s.models, s.full[6]);
+                            }
+                            (lowest, low_models) =
+                                (lowest.min(s.quality), low_models.min(s.models));
+                            pages = pages.max(s.pages_needed + s.pages_spare + s.in_flight);
+                            bare = bare.max(check::without_parents(&t.brain));
+                            least_sharp = least_sharp.min(t.brain.stats.sharp);
+                            let [have, all] = check::sharp_in_view(&t.brain);
+                            let part = have as f32 / all.max(1) as f32;
+                            (worst_sharp, sum_sharp) = (worst_sharp.min(part), sum_sharp + part);
+                            if (n < 90 || n < 480 && n % 20 == 0) && text("--watch").is_some() {
+                                let [mut pages, mut tiles] = [0u32; 2];
+                                for a in &t.line.on_way {
+                                    *if a.1.tiles { &mut tiles } else { &mut pages } += u32::from(a.1.pages);
+                                }
+                                let s = &t.brain.stats;
+                                println!(
+                                    "LINE frame {n}: on the way {pages} pages {tiles} tiles, {:.0} ms; queued/held pages, tiles {:?}; behind {:.2} margin {:.2} lead {:.2} sharp {:.2} tiles full {:.2}; worst {:?}",
+                                    (t.line.free - t.now).max(0.0) * 1000.0, check::waiting(&t.brain), s.behind, s.margin, check::lead(&t.brain), s.sharp, s.full[1], check::worst_of(&t.brain)
+                                );
+                                for w in &watch {
+                                    println!("  {w:?} {}", check::tell_group(&t.brain, *w));
+                                }
+                            }
+                            let (many, px) = check::off(&t.brain, WRONG_PX);
+                            wrong += u32::from(many > 0);
+                            most_now = most_now.max(px);
+                            if n % 60 == 59 {
+                                let s = t.brain.stats;
+                                when += &format!(" {most_now:.1}/{}/{}/{:.2}/{:.2}/{:.2}", s.late_tiles - then.late_tiles, s.late_pages - then.late_pages, s.sharp, s.behind, s.full[1]);
+                                (then, most_now) = (s, 0.0);
+                            }
+                            most = most.max(px);
+                        }
+                        let after = t.brain.stats;
+                        println!(
+                            "SHARP {} {cell:?} {name}: in flight {:.3} of the tiles in view there on average, {worst_sharp:.3} at worst, sharpness down to {least_sharp:.2}, {} late tiles, {:.0} MB came",
+                            world.names[kind],
+                            sum_sharp / 480.0,
+                            after.late_tiles - from.late_tiles,
+                            (t.came - came) / 1.0e6
+                        );
+                        t.vel = [0.0; 3];
+                        // The same place, come to by flying and by a jump. Then the one where detail was lowest.
+                        let landed = t.stay(p, 0.8, pitch, false);
+                        let mut j = Try::new(&world, &sizes, [rows, aspect], mb_s, tries)?;
+                        let jumped = j.stay(p, 0.8, pitch, true);
+                        let same = |a: Look, b: Look| {
+                            a.iter()
+                                .zip(b)
+                                .map(|(a, b)| (a / b - 1.0).abs())
+                                .fold(0.0, f32::max)
+                        };
+                        println!(
+                            "REST {} {cell:?} {name}: {} after 5 s, {} at rest: land by {:.0} and {:.0} %",
+                            world.names[kind],
+                            if same(landed.by[3], jumped.by[3]) <= 0.03 {
+                                "same"
+                            } else {
+                                "NOT SAME"
+                            },
+                            if same(landed.rest, jumped.rest) <= 0.03 {
+                                "same"
+                            } else {
+                                "NOT SAME"
+                            },
+                            100.0 * (landed.by[3][0] / jumped.by[3][0] - 1.0),
+                            100.0 * (landed.rest[0] / jumped.rest[0] - 1.0),
+                        );
+                        for (how, s) in [("landed", landed), ("jumped", jumped)] {
+                            println!(
+                                "    {how}: at 1, 2, 3, 5, 8 s {:.2?}, rest {:.2?}, still after {:.1?} s, {} up {} down, turned {:.2}, off by {:.2?} px",
+                                s.by, s.rest, s.still, s.ways[0], s.ways[1], s.turned, s.off
+                            );
+                        }
+                        let there = |p: WorldPos| -> Result<_, String> {
+                            let mut f = Try::new(&world, &sizes, [rows, aspect], mb_s, tries)?;
+                            let calm = f.settle(p, dir(0.8, pitch), 60.0, true).is_some();
+                            let s = f.brain.stats;
+                            Ok(format!(
+                                "{:.2}/{:.2}{}",
+                                s.quality,
+                                s.models,
+                                if calm { "" } else { " restless" }
+                            ))
+                        };
+                        if let Some((n, at, bands)) = low_at {
+                            println!(
+                                "LOW {} {cell:?} {name}: at {:.1} s over {:?} at {:.0?}, at rest there {}. Bands {bands:.1?}",
+                                world.names[kind],
+                                f64::from(n) * FRAME,
+                                at.cell,
+                                at.m,
+                                there(at)?
+                            );
+                        }
+                        println!("WHEN each second px/late tiles/late groups/sharp/behind/tiles full:{when}");
+                        println!("TRACE land/models/full each 0.5 s:{trace}");
+                        let s = &after;
+                        let f = &mut sum.fly;
+                        f[0] = f[0].min(lowest);
+                        f[1] = f[1].min(low_models);
+                        f[2] = f[2].max(most);
+                        f[3] += wrong as f32;
+                        f[4] += (s.late_pages - from.late_pages) as f32;
+                        f[5] += (s.late_seen - from.late_seen) as f32;
+                        println!(
+                            "FLY {} {cell:?} {name}: detail {:.2} to {lowest:.2}, models {:.2} to {low_models:.2}, {most:.1} px at most, {wrong} of 480 frames over {WRONG_PX}, pages {pages}, bare {bare}, late {} in view {}",
+                            world.names[kind],
+                            from.quality,
+                            from.models,
+                            s.late_pages - from.late_pages,
+                            s.late_seen - from.late_seen
+                        );
+                    }
                 }
             }
         }
         println!("\nWorst of each zone\n");
         println!(
-            "| Zone | pages | tiles | detail | models | behind | turn: px | after s | in view | around | near pages | sharp | never at rest |"
+            "| Zone | pages | tiles | detail | models | behind | turn: px | after s | in view | around | near pages | sharp | never at rest | flying off: land, models, px, frames over 3.4 px, late, late in view |"
         );
-        println!("|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|");
+        println!("|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|");
         for (name, w) in world.names.iter().zip(&worst) {
             println!(
-                "| {name} | {} | {} | {:.2} | {:.2} | {:.2} | {:.1} | {:.2} | {} | {} | {} | {:.2} | {} |",
+                "| {name} | {} | {} | {:.2} | {:.2} | {:.2} | {:.1} | {:.2} | {} | {} | {} | {:.2} | {} | {:.2}, {:.2}, {:.1}, {}, {}, {} |",
                 w.needed,
                 w.tiles,
                 w.detail,
@@ -500,7 +979,13 @@ mod native {
                 w.around,
                 w.near,
                 w.sharp,
-                w.restless
+                w.restless,
+                w.fly[0],
+                w.fly[1],
+                w.fly[2],
+                w.fly[3],
+                w.fly[4],
+                w.fly[5]
             );
         }
         Ok(())

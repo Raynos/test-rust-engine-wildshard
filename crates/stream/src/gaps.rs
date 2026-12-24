@@ -29,6 +29,7 @@ pub(crate) struct Gaps {
     due: Due,
     list: Vec<u32>,
     dir: V3,
+    woken: Vec<u32>,
 }
 
 impl Gaps {
@@ -43,6 +44,7 @@ impl Gaps {
             due: Due::new(count),
             list: Vec::with_capacity(count),
             dir: [0.0; 3],
+            woken: Vec::with_capacity(MOST),
         }
     }
 
@@ -67,7 +69,7 @@ impl Gaps {
     }
 
     /// The view has turned by so many degrees at most, and looks along `dir`.
-    fn turn(&mut self, degrees: f32, dir: V3, dt: f32, out: &mut Due) {
+    fn turn(&mut self, degrees: f32, dir: V3, dt: f32, out: &mut Vec<u32>) {
         self.wheel.advance(f64::from(degrees), &mut self.due);
         while let Some(id) = self.due.pop() {
             self.waits[id as usize] = true;
@@ -100,7 +102,18 @@ impl Brain {
     /// Once a frame.
     pub(crate) fn turn_gaps(&mut self) {
         let degrees = self.sizes.swung();
-        self.gaps.turn(degrees, self.sizes.dir(), self.dt, &mut self.want_due);
+        let mut out = std::mem::take(&mut self.gaps.woken);
+        out.clear();
+        self.gaps.turn(degrees, self.sizes.dir(), self.dt, &mut out);
+        for &id in &out {
+            self.want_due.push(id);
+            if let Some(c) = &mut self.churn {
+                let again = c.woken.insert(id, self.now).is_some_and(|t| self.now - t < 0.5);
+                (c.counts[0], c.counts[1]) = (c.counts[0] + 1, c.counts[1] + u64::from(again));
+            }
+        }
+        self.view_woken += out.len() as u64;
+        self.gaps.woken = out;
     }
 
     /// A finer group of the one that is being looked at would be there if it were in view. Without it that is off by `px`

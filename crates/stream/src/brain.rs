@@ -467,6 +467,14 @@ pub(crate) struct Ticket {
     pub open: bool,
 }
 
+/// For the trial: what is done over and over.
+#[derive(Default)]
+pub struct Churn {
+    pub woken: std::collections::HashMap<u32, f64>,
+    pub gone: std::collections::HashMap<u64, f64>,
+    pub counts: [u64; 4],
+}
+
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Stats {
     pub pages_needed: u32,
@@ -738,6 +746,8 @@ pub struct Brain {
     pub(crate) skyline: crate::skyline::Skyline,
     pub(crate) mist: crate::mist::Mist,
     pub(crate) gaps: crate::gaps::Gaps,
+    pub view_woken: u64,
+    pub churn: Option<Churn>,
     /// The share of all distances that the line leaves, as put to use.
     pub(crate) line_share: f32,
     /// Metres of reach for each metre of error.
@@ -1001,6 +1011,8 @@ impl Brain {
             mist: Default::default(),
             line_share: 1.0,
             gaps: crate::gaps::Gaps::new(count),
+            view_woken: 0,
+            churn: None,
         };
         for n in 0..fixed as u32 {
             b.cut_due.push(n);

@@ -859,3 +859,124 @@ fn gaps(b: &Brain, mut found: impl FnMut([u32; 2], f32)) {
         }
     }
 }
+
+/// The tiles that what is in view would wear if all were as sharp as this picture can show: how many are there, and all.
+pub fn sharp_in_view(b: &Brain) -> [u32; 2] {
+    let share = (b.cfg.rows / (2.0 * (b.cfg.fov_y * 0.5).tan()) / (format::lod::K_OVER_LIMIT * 1.7)).min(1.0);
+    let mut due: HashMap<u64, (bool, u32)> = HashMap::new();
+    for n in b.nodes.iter().filter(|n| n.is(USED) && n.is(ON) && !n.is(FIXED) && b.sees(n.cell, &n.bx)) {
+        let content = b.places[n.cell as usize].content;
+        if n.group == b.zones[content as usize].top.group {
+            continue;
+        }
+        let at = b.local(n.cell);
+        let d = box_dist(at, &n.bx).max(b.nearest(at, n.cell, n.group, false));
+        let a = &b.pages.assets[n.asset as usize];
+        let mut list = a.tex;
+        for i in 0..usize::from(a.tex_n) {
+            let t = b.tex_lists.step(&mut list, i);
+            if t.is_near() || t.tiles & crate::meta::SKY != 0 || d >= (t.reach * share).min(n.reach) {
+                continue;
+            }
+            let key = crate::brain::key(content, t.block);
+            let live = n.tex_on >> i & 1 == 1 && b.tiles.table.get(key).is_some_and(|h| b.tiles.assets[h as usize].state == State::Live);
+            let e = due.entry(key).or_insert((false, t.count()));
+            e.0 |= live;
+        }
+    }
+    due.values().fold([0; 2], |[have, all], &(live, n)| [have + if live { n } else { 0 }, all + n])
+}
+
+/// The land in view against full detail, by how far away it is: to 30 m, 100, 300, 1,000, 3,000, and further. How much of
+/// the picture it takes up, roughly, how many pixels it is wrong by on average, and the most.
+pub fn bands(b: &Brain) -> [[f32; 3]; 6] {
+    let mut out = [[0.0f32; 3]; 6];
+    for (id, n) in b.nodes.iter().enumerate().filter(|(_, n)| n.is(USED) && n.is(ON) && !n.is(FIXED) && !n.is(COPIES) && b.sees(n.cell, &n.bx)) {
+        let at = b.local(n.cell);
+        for (bit, k, reach) in finer(b, id).filter(|(_, k, _)| k.tier & crate::meta::MODEL == 0) {
+            if n.kids_on >> bit & 1 == 1 {
+                continue;
+            }
+            let bx = k.bounds();
+            let d = box_dist(at, &bx).max(b.nearest(at, n.cell, k.group, false));
+            let by = b.cfg.limit_px * reach / d.max(0.05);
+            let size = (0..3).map(|i| (bx[i + 3] - bx[i]).powi(2)).sum::<f32>().sqrt() * 0.5;
+            let share = (size / d.max(size)).powi(2);
+            let band = [30.0, 100.0, 300.0, 1000.0, 3000.0].iter().take_while(|m| d > **m).count();
+            let o = &mut out[band];
+            o[0] += share;
+            o[1] += share * by;
+            o[2] = o[2].max(by);
+        }
+    }
+    let all = out.iter().map(|o| o[0]).sum::<f32>().max(1.0e-6);
+    out.map(|o| [100.0 * o[0] / all, o[1] / o[0].max(1.0e-6), o[2]])
+}
+
+/// The group in view that is off by the most pixels: its cell and number.
+pub fn worst_of(b: &Brain) -> Option<([u32; 2], f32)> {
+    let mut out: Option<([u32; 2], f32)> = None;
+    for n in b.nodes.iter().filter(|n| n.is(USED) && !n.is(FIXED)) {
+        let at = b.local(n.cell);
+        let d = box_dist(at, &n.bx).max(b.nearest(at, n.cell, n.group, false));
+        if b.sees(n.cell, &n.bx) && d < b.far(&b.soft, [n.reach, n.cap], true).min(b.held(n)) * 0.9 {
+            let by = if n.is(ON) { 1.0 - n.w } else { 1.0 } * b.change_px(n, n.reach, d);
+            if out.is_none_or(|(_, most)| by > most) {
+                out = Some(([n.cell, n.group], by));
+            }
+        }
+    }
+    out
+}
+
+/// All about one group: is it there, how far off, what does it wait for.
+pub fn tell_group(b: &Brain, [cell, group]: [u32; 2]) -> String {
+    let Some((id, n)) = b.nodes.iter().enumerate().find(|(_, n)| n.is(USED) && !n.is(FIXED) && n.cell == cell && n.group == group) else {
+        return "no node".into();
+    };
+    let at = b.local(n.cell);
+    let d = box_dist(at, &n.bx).max(b.nearest(at, n.cell, n.group, false));
+    let part = |a: &crate::pool::Asset| format!("{:?}{} due {:.2} rank {:.2} asked {:.2} ago", a.state, if a.lost { " LOST" } else { "" }, a.need_at - b.now, a.rank, b.now - a.asked_at);
+    let a = &b.pages.assets[n.asset as usize];
+    let near = b.pages.table.get(a.key ^ u64::from(NEAR)).map_or("none".into(), |m| part(&b.pages.assets[m as usize]));
+    format!(
+        "{} {} w {:.2} at {d:.0} m, drawn within {:.0}, loaded within {:.0} (in view {:.0}), {} pages: {}; near pages: {near}",
+        if b.sees(n.cell, &n.bx) { "in view" } else { "OUT of view" },
+        if n.is(ON) { "on" } else { "OFF" },
+        n.w,
+        b.far(&b.soft, [n.reach, n.cap], true).min(b.held(n)),
+        b.far(&b.soft_load, [n.reach, n.cap], !n.is(crate::brain::UNSEEN)).min(b.held(n)),
+        b.far(&b.soft_load, [n.reach, n.cap], true).min(b.held(n)),
+        a.n,
+        part(a),
+    ) + &format!(" #{id}")
+}
+
+/// What waits in the line and before it: pages and tiles queued, in memory waiting for their copy.
+pub fn waiting(b: &Brain) -> [u32; 4] {
+    let mut out = [0; 4];
+    for (k, p) in [&b.pages, &b.tiles].into_iter().enumerate() {
+        for a in &p.assets {
+            match a.state {
+                State::Queued => out[k] += u32::from(a.n),
+                State::Held => out[2 + k] += u32::from(a.n),
+                _ => {}
+            }
+        }
+    }
+    out
+}
+
+/// The gaps, one by one, and how many there are.
+pub fn absent_each(b: &Brain, mut found: impl FnMut([u32; 2], f32)) -> ([u32; 2], f32) {
+    let (mut count, mut most) = (0, 0.0f32);
+    gaps(b, |g, by| {
+        (count, most) = (count + 1, by.max(most));
+        found(g, by);
+    });
+    ([count; 2], most)
+}
+
+pub fn lead(_: &Brain) -> f32 {
+    0.0
+}
