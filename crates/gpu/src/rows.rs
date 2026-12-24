@@ -510,6 +510,8 @@ impl PoolSizes {
         pages: 24_000,
         tiles: 8_192,
         indices: 14 * 1024 * 1024,
+        // The maps of plants round the camera only: 244 blocks at most in the ten zones.
+        field_words: FIELD_MAPS + 288 * FIELD_BLOCK_WORDS,
         ..Self::LAPTOP
     };
     /// Same shape, small enough for a quick check.
