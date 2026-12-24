@@ -36,10 +36,13 @@ give.
 
 - **The whole picture as long as the card keeps up.** A card with little to do
   goes slower to save power, so its milliseconds don't say how much more it could
-  do. The app counts the beats of the screen that got no picture because two were
-  still at the card. Only when that goes on for more than 3 s does the picture get
-  smaller, and later a larger one is tried again (`client/src/fit.rs`, `beat`).
-  The page still goes by its aim of 6 ms, with up to four pictures at the card.
+  do. The app counts the beats of the screen that got no picture because three
+  were still at the card. Only when that goes on for more than 3 s does the
+  picture get smaller, and it is whole again at once if that didn't help. Later a
+  larger one is tried (`client/src/fit.rs`, `beat`). The page still goes by its aim
+  of 6 ms, with up to four pictures at the card.
+- **No line at the card.** If most pictures of a second waited longer than 1.6
+  beats, only two may be there in the next one, so keys are felt at once.
 - **Reading the own disk is free.** The page stops loading when far too much was
   downloaded. The app counts what it reads, and never stops.
 - **What lies over the picture outlives the card.** The small map and the text
