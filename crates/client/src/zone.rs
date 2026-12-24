@@ -1226,7 +1226,7 @@ mod tests {
             let head: Vec<u32> = self::words(&answer[..PAGES_AT]);
             let coarser = &head[COARSER_AT / 4..].as_chunks::<8>().0[..head[2] as usize];
             let numbers: Vec<u32> = coarser.iter().map(|k| k[3]).collect();
-            let (same, all) = coarser_of(g);
+            let (same, all) = coarser_of(g, &numbers);
             assert_eq!(numbers, same, "the coarser groups of {g}");
             assert!(
                 all.is_none_or(|all| coarser == all),
@@ -1260,15 +1260,16 @@ mod tests {
     }
 
     /// The coarser groups of each group as somebody else reads them out of the file, their numbers in order. A shard
-    /// says more of them than that.
+    /// says more of them than that. A zone file names none for the last groups of a model: the page hangs those from a
+    /// group of the land, and `named`, what it says, only has to be one such group that reaches further.
     #[expect(clippy::type_complexity, reason = "one use")]
     fn coarser_groups(
         file: &[u8],
         is_zone_file: bool,
-    ) -> Box<dyn Fn(u32) -> (Vec<u32>, Option<Vec<[u32; 8]>>)> {
+    ) -> Box<dyn Fn(u32, &[u32]) -> (Vec<u32>, Option<Vec<[u32; 8]>>)> {
         if !is_zone_file {
             let real = stream::real::RealZone::read(file).unwrap();
-            return Box::new(move |g| {
+            return Box::new(move |g, _| {
                 let mut all: Vec<[u32; 8]> = real.ups(g).iter().map(kid_words).collect();
                 all.sort_unstable_by_key(|k| k[3]);
                 (all.iter().map(|k| k[3]).collect(), Some(all))
@@ -1276,16 +1277,36 @@ mod tests {
         }
         let mut words = vec![0u32; file.len().div_ceil(4)];
         cast_slice_mut::<u32, u8>(&mut words)[..file.len()].copy_from_slice(file);
-        let groups = format::zone::ZoneFile::read(&cast_slice(&words)[..file.len()])
-            .unwrap()
-            .groups;
-        Box::new(move |g| {
-            let own = groups.records[g as usize].model;
-            let mut numbers: Vec<u32> = (groups.parents(g).iter().map(|&p| p as u32))
-                .filter(|&p| groups.records[p as usize].model == own)
-                .collect();
+        let zone = format::zone::ZoneFile::read(&cast_slice(&words)[..file.len()]).unwrap();
+        let top = zone.models().unwrap()[0].top;
+        let reaches = zone.reaches().unwrap().to_vec();
+        let groups = zone.groups;
+        Box::new(move |g, named| {
+            // Those of other models too: placements wait for the top groups of the models they place.
+            let mut numbers: Vec<u32> = groups.parents(g).iter().map(|&p| p as u32).collect();
             numbers.sort_unstable();
-            (numbers, None)
+            if !numbers.is_empty() || g == top {
+                return (numbers, None);
+            }
+            let &[at] = named else {
+                panic!("{g} hangs from {named:?}, and not from one group");
+            };
+            let [own, home] = [g, at].map(|g| &groups.records[g as usize]);
+            let reach = &reaches[own.model as usize];
+            assert!(
+                own.model != 0 && home.model == 0,
+                "{g} hangs from {named:?}"
+            );
+            assert_eq!(
+                home.flags & format::group_flags::BATCH,
+                0,
+                "{g} hangs from copies"
+            );
+            assert!(
+                reach.error <= 0.75 * home.error,
+                "{g} is seen from further off than {named:?}"
+            );
+            (vec![at], None)
         })
     }
 

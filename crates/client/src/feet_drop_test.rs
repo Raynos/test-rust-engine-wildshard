@@ -18,6 +18,9 @@ mod file;
 const DT: f32 = 1.0 / 60.0;
 /// Whoever is in the air for so many seconds doesn't land.
 const LONGEST: f32 = 30.0;
+/// As wide as their feet are, and half as wide as what goes their way again to see what they went through.
+const WIDE: f32 = 0.3;
+const THIN: f32 = 0.02;
 /// Places all over a zone from which they fall.
 const PLACES: u32 = 40;
 
@@ -144,6 +147,8 @@ struct Fall {
     /// At the end: metres aside from where they began, and over the ground there.
     aside: f32,
     over: f32,
+    /// The middle of their feet went through something solid, which may have come only later.
+    through: bool,
 }
 
 impl Fall {
@@ -155,7 +160,10 @@ impl Fall {
         match self {
             Fall { lands: None, .. } => Some("doesn't land".into()),
             f if f.put_back > 0 => Some("is put back".into()),
-            f if f.aside < 1.0 && f.over < -1.0 => Some(format!("is {:.1} m under it", -f.over)),
+            // Off an edge or a steep side that the ball in `ground` stays on, they slide to what is lower beside it.
+            f if f.aside < 1.0 && f.over < -1.0 && f.through => {
+                Some(format!("is {:.1} m under it", -f.over))
+            }
             _ => None,
         }
     }
@@ -179,8 +187,11 @@ fn fall(zone: &Zone, ground: Vec3, case: &Case) -> Fall {
     p.velocity = case.speed;
     p.feet.set(Way::Walking, p.at, case.speed);
     let (mut moves, mut lands, mut top, mut track) = (None, None, 0.0f32, vec![]);
+    let middle = |p: &Page| p.at.pos - Vec3::Y * (EYES - WIDE);
+    let mut way = vec![middle(&p)];
     for i in 1..(LONGEST / DT) as u32 {
         p.frame(case.all);
+        way.push(middle(&p));
         let y = p.at.pos.y - from.y;
         top = top.max(y);
         if y < -0.05 && moves.is_none() {
@@ -196,6 +207,7 @@ fn fall(zone: &Zone, ground: Vec3, case: &Case) -> Fall {
     }
     let [held, put_back] = p.feet.counts();
     let by = p.at.pos - from;
+    let through = (way.windows(2)).any(|w| p.feet.sweep(THIN, w[0], w[1] - w[0]).is_some());
     Fall {
         moves,
         lands,
@@ -206,6 +218,7 @@ fn fall(zone: &Zone, ground: Vec3, case: &Case) -> Fall {
         put_back,
         aside: by.with_y(0.0).length(),
         over: by.y + case.high,
+        through,
     }
 }
 
@@ -307,7 +320,7 @@ fn how_long(zone: &Zone, note: &mut impl FnMut(&Case, Vec3, &Fall)) {
     }
 }
 
-/// Falls from all over the zone, with everything here and with pages that are late.
+/// Falls from all over the zone, with everything here and with pages that come later than the shortest fall takes.
 fn all_over(zone: &Zone, note: &mut impl FnMut(&Case, Vec3, &Fall)) {
     let (mut falls, mut bare, mut longest) = (0, 0, 0.0f32);
     for [x, z] in places() {
@@ -316,7 +329,7 @@ fn all_over(zone: &Zone, note: &mut impl FnMut(&Case, Vec3, &Fall)) {
             continue;
         };
         for high in [5.0f32, 60.0] {
-            for (name, wait) in [("here", 0.0), ("0.15 s", 0.15)] {
+            for (name, wait) in [("here", 0.0), ("0.5 s", 0.5)] {
                 let case = Case {
                     name,
                     high,
