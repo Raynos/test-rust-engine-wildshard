@@ -105,6 +105,8 @@ was a first one. Four times in one night a yes came from too few looks.
       starts as a pale figure. Proof: pictures from two tabs.
 - [ ] **Names over heads.** Proof: two tabs, readable at 40 m, hidden behind
       a wall, and still at most 1.0 ms for 200 players.
+      Not yet: 200 people with names cost 1.67 ms on the card in Glowfen with
+      release 38's hero files, and 2.49 ms with those before (24 December).
 - [ ] **Waving.** Proof: two tabs, on foot and from a mount, on a computer and
       with the button at phone size.
 - [ ] **20 bots walk around with you.** Proof: one hour, none stuck for more
