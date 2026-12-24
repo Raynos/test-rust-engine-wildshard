@@ -209,7 +209,7 @@ impl Player {
              after {done} ms, \
              {millions:.2} M triangles, \
              {} shaders ready, {} failed, {} errors, {} losses, \
-             body {}, could fly at {:.0} ms",
+             body {}, could fly at {:.0} ms, {:.1} MB loaded",
             self.began.elapsed().as_secs_f64(),
             n(Now::State),
             n(Now::Width),
@@ -226,6 +226,7 @@ impl Player {
             n(Now::DeviceLosses),
             engine.hero(),
             n(Now::FliesAt),
+            stand::fetched() as f64 / 1e6,
         );
     }
 }
