@@ -54,7 +54,8 @@ impl Names {
         paint: impl FnOnce(usize, &Name) -> f32,
     ) -> &[NameRow] {
         self.picture = self.picture.wrapping_add(1);
-        (self.near.clear(), self.draws.clear());
+        self.near.clear();
+        self.draws.clear();
         for o in others.iter().filter(|o| !o.empty) {
             let Some(name) = o.name else { continue };
             let over = match (o.stance, o.steed) {
@@ -292,7 +293,8 @@ mod tests {
         // Each into a row of its own.
         assert_eq!(painted.len(), ROWS);
         let mut rows: Vec<usize> = painted.iter().map(|p| p.0).collect();
-        (rows.sort_unstable(), rows.dedup());
+        rows.sort_unstable();
+        rows.dedup();
         assert_eq!(rows.len(), ROWS);
         let draws = names.go(&others, EYE, SCALE, |_, _| panic!("nobody is new"));
         assert_eq!(draws.len(), ROWS);
