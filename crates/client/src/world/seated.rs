@@ -157,7 +157,7 @@ impl Tables {
                 SEATS[FILE] as usize,
                 [Rows {
                     first: 0,
-                    len: sizes.spaces - 2,
+                    len: sizes.spaces - 2 - gpu::rows::SHUT_SPACES,
                 }],
             ),
             kinds: Held::new(
@@ -655,10 +655,12 @@ impl World {
         )
     }
 
-    /// The first row of a zone's own light. While its file isn't open, that of all zones together.
+    /// The first row of a zone's own light. While its file isn't open, that of its first space, or of all zones
+    /// together if there are too many kinds.
     pub(super) fn spaces_of(&self, place: usize) -> u32 {
         let kind = self.layout.places[place].kind as usize;
-        self.kinds[kind].at.spaces().unwrap_or(self.shared_space())
+        let own = self.kinds[kind].at.spaces();
+        own.or(self.shut_space(kind)).unwrap_or(self.shared_space())
     }
 
     pub(super) fn cell_row(&self, place: usize) -> CellRow {
@@ -850,7 +852,7 @@ const fn rows_fit() -> bool {
         // `ZoneRow::own` packs the first live value into ten bits.
         && t[needs::LIVE] / 2 * ROWS_FOR_TWO <= sizes.live
         && sizes.live <= 1024
-        && BUDGETS[FILE][needs::SPACES] / 2 * ROWS_FOR_TWO + 2 <= sizes.spaces
+        && BUDGETS[FILE][needs::SPACES] / 2 * ROWS_FOR_TWO + 2 + gpu::rows::SHUT_SPACES <= sizes.spaces
         && BUDGETS[MODELS][needs::MODEL_ROWS] / 2 * ROWS_FOR_TWO <= sizes.models
         && BUDGETS[MODELS][needs::PART_SHAPES] / 2 * ROWS_FOR_TWO <= sizes.part_shapes
         && 8 + OWN_LISTS[0] + OWN_LISTS[1] + 3 <= sizes.draw_lists

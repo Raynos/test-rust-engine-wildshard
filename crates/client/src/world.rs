@@ -16,7 +16,8 @@ use gpu::renderer::{DrawList, Renderer};
 use gpu::rows::{
     CELL_METRES, CellRow, EntryRow, FIELD_BLOCK_ROWS, FIELD_BLOCK_WORDS, FIELD_BLOCKS_AT,
     FIELD_MAPS, FIELD_ROWS, FieldJob, InstanceRow, LampRow, Looks, MaterialRow, ModelRow, NONE,
-    PAGE_BYTES, PageUse, PlacedRow, PlantShapeRow, SKIES, SkyView, TILE_BYTES, ZoneRow,
+    PAGE_BYTES, PageUse, PlacedRow, PlantShapeRow, SHUT_SPACES, SKIES, SkyView, TILE_BYTES,
+    ZoneRow,
 };
 use gpu::scheduler::{Handle, State};
 use gpu::timers::GpuSample;
@@ -801,6 +802,14 @@ impl World {
             row.sky_ground[3] = looks.code(0, row.sky_ground[3]);
         }
         r.pools.write_spaces(first, &shared);
+        let kinds = self.kinds.iter().take(SHUT_SPACES as usize);
+        let shut = kinds.map(|k| {
+            let mut row = space_row(&k.brief.space, &k.brief.head.bounds);
+            row.sky_ground[3] = looks.code(0, row.sky_ground[3]);
+            row
+        });
+        r.pools
+            .write_spaces(first - SHUT_SPACES, &shut.collect::<Vec<_>>());
         for &i in self.tables.sits(FILE) {
             let k = &mut self.kinds[i as usize];
             let Some(first) = k.at.spaces() else {
@@ -865,6 +874,12 @@ impl World {
     /// next is for 9 x 9.
     fn shared_space(&self) -> u32 {
         self.first_shared
+    }
+
+    /// The light of a kind's first space, which the list of kinds knows before its file is open.
+    fn shut_space(&self, kind: usize) -> Option<u32> {
+        let has = kind < SHUT_SPACES as usize && self.kinds[kind].brief.spaces > 0;
+        has.then(|| self.first_shared - SHUT_SPACES + kind as u32)
     }
 
     /// Between all the zones' own light, for shapes that belong to `side` x `side` of them.
@@ -1322,7 +1337,10 @@ impl World {
                     let mut number = [0; 4];
                     let at = from + std::mem::offset_of!(format::PageHeader, page) as u32;
                     bytes.subarray(at, at + 4).copy_to(&mut number);
-                    [self.asked_of[c.ticket as usize % TICKETS], u32::from_le_bytes(number)]
+                    [
+                        self.asked_of[c.ticket as usize % TICKETS],
+                        u32::from_le_bytes(number),
+                    ]
                 });
                 self.pushed.came(c.slot as u32, page);
             }
