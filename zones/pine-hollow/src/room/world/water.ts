@@ -21,7 +21,7 @@ export class Water {
       const x = i - half, z = j - half; const wy = hf.waterY[k]; const depth = wy - hf.h[k];
       let best = 1e9, fx = 0, fz = 0, hw = 6; for (const s of segs) { const d = (s[0] - x) ** 2 + (s[1] - z) ** 2; if (d < best) { best = d; fx = s[2]; fz = s[3]; hw = s[4]; } }
       const speed = Math.max(0.04, Math.min(1, 5 / hw) ** 1.6);
-      v = pos.length / 3; pos.push(x, wy, z); aux.push(depth, fx * speed, fz * speed); ids.set(k, v); return v;
+      v = pos.length / 3; pos.push(x, wy, z); aux.push(depth, fx * speed, fz * speed, 0); ids.set(k, v); return v;
     };
     for (let j = STEP; j < n - STEP; j += STEP) for (let i = STEP; i < n - STEP; i += STEP) {
       const k = j * n + i; const rd = Math.min(hf.riverDist[k], hf.riverDist[k + STEP], hf.riverDist[k + STEP * n], hf.riverDist[k + STEP * n + STEP]);
@@ -32,14 +32,16 @@ export class Water {
       const a = vert(i, j), b = vert(i + STEP, j), c = vert(i, j + STEP), d = vert(i + STEP, j + STEP);
       idx.push(a, c, b, b, c, d);
     }
+    // 1 where the water runs another way at the next corner: there the shader's ripples may not drift for good, or they are squeezed into stripes.
+    for (let t = 0; t < idx.length; t += 3) if ([1, 2].some((k) => [1, 2].some((c) => Math.abs(aux[idx[t + k] * 4 + c] - aux[idx[t] * 4 + c]) > 1e-4))) for (let k = 0; k < 3; k++) aux[idx[t + k] * 4 + 3] = 1;
     const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('aWater', new THREE.Float32BufferAttribute(aux, 3));
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('aWater', new THREE.Float32BufferAttribute(aux, 4));
     g.setIndex(idx); g.computeVertexNormals(); g.computeBoundingSphere();
     const mat = new THREE.MeshStandardMaterial({ color: 0x0b1a16, roughness: 0.07, metalness: 0, transparent: true, depthWrite: false });
     patchMaterial(mat, {
       key: 'water', canopy: true,
       uniforms: { uFall: { value: new THREE.Vector3(WATERFALL.bottom[0], WATERFALL.bottom[2], WATERFALL.width) } },
-      vertexPars: 'attribute vec3 aWater; varying vec3 vWater;', vertexMain: 'vWater = aWater;',
+      vertexPars: 'attribute vec4 aWater; varying vec3 vWater;', vertexMain: 'vWater = aWater.xyz;',
       fragmentPars: `varying vec3 vWater; vec3 phWN; uniform vec3 uFall; ${NOISE}`,
       fragmentColor: /* glsl */ `
         float wDepth = max( vWater.x, 0.0 );

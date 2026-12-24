@@ -10,19 +10,44 @@ fn ${name}_n(p: vec2f) -> f32 {
 }
 fn ${name}_f(p: vec2f) -> f32 { return ${name}_n(p) * 0.6 + ${name}_n(p * 2.13 + 7.1) * 0.3 + ${name}_n(p * 4.7 + 3.3) * 0.1; }`;
 
-/** `extra` is the depth in metres and the way the water runs. It mirrors a painted sky and treeline, as the room's does. */
+/** Seconds that one of two passes is pushed for. */
+const TURN = '4.0';
+/** `extra` is the depth in metres, the way the water runs, and 1 where that changes from one corner to the next. It mirrors a painted sky and treeline, as the
+ *  room's does. Where the way changes, a pattern that is pushed by it for good gets squeezed into stripes, more with every second the page runs. There two take
+ *  turns, each pushed for `TURN` seconds and then set back while it can't be seen. */
 const water: Shader = wgsl({
   name: 'pine_water', params: { fallX: 0, fallZ: 0, fallWide: 6 }, extra: ['aWater'],
   code: /* wgsl */ `${NOISE('pine_water')}
 fn pine_water_up(q1: vec2f, q2: vec2f, q3: vec2f, e: vec2f) -> f32 { return pine_water_f(q1 + e) + pine_water_f(q2 + e) * 0.5 + pine_water_f(q3 + e) * 0.22; }
+/** How the ripples lean, pushed for so long; t is for what drifts alike everywhere. */
+fn pine_water_lean(at: vec2f, run: vec2f, t: f32) -> vec2f {
+  let q1 = at * 0.55 - run * 2.2 + vec2f(t * 0.05, t * 0.03); let q2 = at * 1.3 - run * 3.4 - vec2f(t * 0.07, -t * 0.05); let q3 = at * 3.1 - run * 4.0 + vec2f(-t * 0.11, t * 0.09);
+  let e = 0.12; let h0 = pine_water_up(q1, q2, q3, vec2f(0.0));
+  return vec2f(h0 - pine_water_up(q1, q2, q3, vec2f(e, 0.0)), h0 - pine_water_up(q1, q2, q3, vec2f(0.0, e))) / e;
+}
+/** The two that take turns: how long each has been pushed, from the middle of its turn, how much it counts, and where on the pattern it is this time. */
+struct pine_water_two { t: vec2f, much: vec2f, a: vec2f, b: vec2f }
+fn pine_water_turn(t: f32) -> pine_water_two {
+  let u = vec2f(t / ${TURN}, t / ${TURN} + 0.5); let f = fract(u); let k = floor(u); let w = 1.0 - abs(f * 2.0 - 1.0);
+  // Two patterns mixed are flatter than one: made up for here.
+  return pine_water_two((f - 0.5) * ${TURN}, w / length(w), k.x * vec2f(7.31, 3.17), k.y * vec2f(7.31, 3.17) + 19.7);
+}
+/** A pattern pushed along, from 0 to 1. */
+fn pine_water_go(at: vec2f, push: vec2f, t: f32, both: f32, two: pine_water_two) -> f32 {
+  var v = 0.5;
+  if (both < 1.0) { v = pine_water_f(at - push * t); }
+  if (both > 0.0) { v = mix(v, 0.5 + (pine_water_f(at - push * two.t.x + two.a) - 0.5) * two.much.x + (pine_water_f(at - push * two.t.y + two.b) - 0.5) * two.much.y, both); }
+  return v;
+}
 fn surface_pine_water(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let deep = max(p.extra.x, 0.0); let fl = p.extra.yz; let at = p.pos.xz; let t = p.time; let fall = vec2f($fallX, $fallZ);
-  let q1 = at * 0.55 - fl * t * 2.2 + vec2f(t * 0.05, t * 0.03); let q2 = at * 1.3 - fl * t * 3.4 - vec2f(t * 0.07, -t * 0.05); let q3 = at * 3.1 - fl * t * 4.0 + vec2f(-t * 0.11, t * 0.09);
-  let e = 0.12; let h0 = pine_water_up(q1, q2, q3, vec2f(0.0)); let hx = pine_water_up(q1, q2, q3, vec2f(e, 0.0)); let hz = pine_water_up(q1, q2, q3, vec2f(0.0, e));
+  let both = clamp(p.extra.w, 0.0, 1.0); let two = pine_water_turn(t); var lean = vec2f(0.0);
+  if (both < 1.0) { lean = pine_water_lean(at, fl * t, t); }
+  if (both > 0.0) { lean = mix(lean, pine_water_lean(at + two.a, fl * two.t.x, t) * two.much.x + pine_water_lean(at + two.b, fl * two.t.y, t) * two.much.y, both); }
   // Ripples finer than a pixel flatten out, or far water glitters.
   let calm = 1.0 - smoothstep(0.25, 1.5, max(length(p.ddx_pos.xz), length(p.ddy_pos.xz)));
   let amp = (0.05 + length(fl) * 0.2 + 0.12 * smoothstep($fallWide * 2.2, $fallWide * 0.3, length(at - fall))) * calm;
-  let n = normalize(vec3f((h0 - hx) / e * amp, 1.0, (h0 - hz) / e * amp));
+  let n = normalize(vec3f(lean.x * amp, 1.0, lean.y * amp));
 
   var r = reflect(-p.view, normalize(vec3f(n.x * 3.5, n.y, n.z * 3.5))); r.y = abs(r.y);
   let f = 0.03 + 0.97 * pow(1.0 - max(dot(n, p.view), 0.0), 5.0);
@@ -36,9 +61,11 @@ fn surface_pine_water(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   mirror = mix(mirror, vec3f(0.78, 0.85, 0.87), column * 0.85);
 
   let speed = length(fl);
-  let lace = (1.0 - smoothstep(0.06, 0.2, deep)) * smoothstep(0.0, 0.05, deep) * smoothstep(0.35, 0.75, pine_water_f(at * 2.4 - fl * t * 3.0));
-  let streak = smoothstep(0.72, 0.95, pine_water_f(at * 1.6 - fl * t * 5.0)) * smoothstep(0.35, 0.9, speed);
-  let churn = smoothstep($fallWide * 1.5, $fallWide * 0.25, far) * smoothstep(0.3, 0.62, pine_water_f(at * 1.5 + to / max(far, 0.1) * t * 0.8) + 0.55 * smoothstep($fallWide * 0.7, 0.0, far));
+  let lace = (1.0 - smoothstep(0.06, 0.2, deep)) * smoothstep(0.0, 0.05, deep) * smoothstep(0.35, 0.75, pine_water_go(at * 2.4, fl * 3.0, t, both, two));
+  let streak = smoothstep(0.72, 0.95, pine_water_go(at * 1.6, fl * 5.0, t, both, two)) * smoothstep(0.35, 0.9, speed);
+  // (drawn in towards the fall from all sides, so it always takes two)
+  var churn = smoothstep($fallWide * 1.5, $fallWide * 0.25, far);
+  if (churn > 0.0) { churn *= smoothstep(0.3, 0.62, pine_water_go(at * 1.5, to / max(far, 0.1) * -0.8, t, 1.0, two) + 0.55 * smoothstep($fallWide * 0.7, 0.0, far)); }
   let foam = clamp(lace * (0.25 + speed) + streak * 0.5 + churn, 0.0, 1.0);
 
   let bed = mix(vec3f(0.16, 0.15, 0.09), vec3f(0.007, 0.019, 0.018), smoothstep(0.0, 1.6, deep));
