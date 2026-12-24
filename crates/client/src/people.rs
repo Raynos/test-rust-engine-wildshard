@@ -17,6 +17,9 @@ const FASTEST: f32 = 40.0;
 const TURNS: f32 = 0.5;
 /// `State::rides` for the board. The others are `Steed::told`.
 const BOARD: u8 = 1;
+/// Metres between where somebody says they are and where this page has their deck. If it is more, the deck with that
+/// number is another one here: the other page has other zone files.
+const ANOTHER: f32 = 60.0;
 
 /// Oneself in this frame.
 #[derive(Clone, Copy, Debug)]
@@ -175,9 +178,11 @@ fn other(p: &Person, decks: Decks) -> Other {
     let (mut velocity, mut yaw) = (Vec3::from(s.velocity), s.yaw);
     if let Some(d) = s.deck
         && let Some(pose) = decks(s.cell, d.number)
+        && let on_it = pose.pos + pose.turn * Vec3::from(d.feet)
+        && on_it.distance(s.feet.into()) < ANOTHER
     {
         // It has gone on since they told of it, and they with it.
-        at = WorldPos::new(s.cell, pose.pos + pose.turn * Vec3::from(d.feet)).moved(Vec3::ZERO);
+        at = WorldPos::new(s.cell, on_it).moved(Vec3::ZERO);
         let turned = yaw_of(pose.turn) - d.turn;
         velocity = Quat::from_rotation_y(turned) * velocity;
         yaw += turned;
@@ -308,6 +313,42 @@ mod tests {
         assert!((r.yaw - 0.5).abs() < 0.01 && (r.bank + 0.6).abs() < 0.04);
         assert!((r.speed - 0.5).abs() < 0.01 && (r.low - 0.4).abs() < 0.17);
         assert_eq!(o.choice, Choice::Zones);
+    }
+
+    #[test]
+    fn whoever_is_on_a_deck_is_where_this_page_has_it() {
+        let told = State {
+            feet: [10.0, 5.0, 0.0],
+            velocity: [0.0, 0.0, 2.0],
+            deck: Some(Deck {
+                number: 7,
+                feet: [0.0, 1.0, 94.0],
+                turn: 0.0,
+            }),
+            ..State::default()
+        };
+        let p = Person {
+            id: Id(1),
+            state: told,
+            shows: 1.0,
+        };
+        // It has turned by a quarter meanwhile.
+        let pose = |x: f32| Pose {
+            turn: Quat::from_rotation_y(std::f32::consts::FRAC_PI_2),
+            pos: Vec3::new(x, 4.0, 0.0),
+        };
+        let here = |x: f32| other(&p, &|cell, n| (cell == [0, 0] && n == 7).then(|| pose(x)));
+        let o = here(-80.0);
+        assert!(
+            o.at.pos.distance(Vec3::new(14.0, 5.0, 0.0)) < 1e-3,
+            "{:?}",
+            o.at
+        );
+        assert!((o.yaw - std::f32::consts::FRAC_PI_2).abs() < 1e-3);
+        assert!(o.velocity.distance(Vec3::X * 2.0) < 1e-3);
+        // Far away it is another ship, and an unknown one is none.
+        assert_eq!(here(-200.0).at.pos, Vec3::new(10.0, 5.0, 0.0));
+        assert_eq!(other(&p, &|_, _| None).at.pos, Vec3::new(10.0, 5.0, 0.0));
     }
 
     /// The page's end of a line to the server's room, in memory.

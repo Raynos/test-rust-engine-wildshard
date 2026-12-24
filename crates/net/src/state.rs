@@ -16,7 +16,7 @@
 //! | 5 + 2 | riding: leaning into a curve, and how deep in the knees |
 //! | 1 | on a deck, and then also: |
 //! | 16 | which one |
-//! | 3 x 13 | the feet from its middle, by its own axes: 2 cm |
+//! | 3 x 13 | the feet from its middle, by its own axes: 2.5 cm |
 //! | 9 | how it is turned |
 
 use crate::PITCH;
@@ -25,8 +25,8 @@ use std::f32::consts::TAU;
 /// Metres of the lowest place that can be told. The highest is 655 m above it.
 const LOW: f32 = -300.0;
 const SPEEDS: f32 = 16.0;
-/// Steps in a metre on a deck, and the most of them to each side: 81 m.
-const ON_DECK: f32 = 50.0;
+/// Steps in a metre on a deck, and the most of them to each side: 102 m. Sky Reach's whale is 94 m to its tail.
+const ON_DECK: f32 = 40.0;
 const DECK_ENDS: f32 = 4095.0;
 /// Up to here an age is told to the millisecond, and beyond in steps, up to `OLDEST`.
 const FINE: u32 = 51;
@@ -335,7 +335,7 @@ mod tests {
                 stance: Stance::told(i / 7 % 6),
                 deck: (i % 4 == 0).then(|| Deck {
                     number: (i * 13) as u16,
-                    feet: [r.upto(81.0), r.upto(81.0), r.upto(81.0)],
+                    feet: [r.upto(102.0), r.upto(102.0), r.upto(102.0)],
                     turn: r.upto(7.0),
                 }),
                 choice: (i % 16) as u8,
@@ -366,7 +366,7 @@ mod tests {
             assert_eq!(t.deck.is_some(), s.deck.is_some());
             if let (Some(t), Some(s)) = (t.deck, s.deck) {
                 let off = (0..3).map(|k| (t.feet[k] - s.feet[k]).abs());
-                assert!(t.number == s.number && off.fold(0.0, f32::max) < 0.0102);
+                assert!(t.number == s.number && off.fold(0.0, f32::max) < 0.0127);
                 assert!(turns(t.turn, s.turn).abs() < 0.0062);
             }
             let real = (i % 300).min(OLDEST);
@@ -402,9 +402,9 @@ mod tests {
             assert!(rest.is_empty());
             State::unpack(&first, [0, 0]).2.deck
         };
-        assert!(deck(on(280.0, 80.0)).is_some());
-        assert!(deck(on(282.0, 80.0)).is_none(), "of the next cell");
-        assert!(deck(on(280.0, 82.0)).is_none(), "too large");
+        assert!(deck(on(280.0, 101.0)).is_some());
+        assert!(deck(on(282.0, 101.0)).is_none(), "of the next cell");
+        assert!(deck(on(280.0, 103.0)).is_none(), "too large");
         assert!(deck(on(280.0, f32::NAN)).is_none());
     }
 
