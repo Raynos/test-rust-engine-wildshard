@@ -305,7 +305,7 @@ impl Brain {
         let mut tex = a.tex;
         let blurred = (0..usize::from(a.tex_n)).any(|i| {
             let t = self.tex_lists.step(&mut tex, i);
-            let due = !t.is_near() && t.tiles & SKY == 0 && away < (t.reach * self.stats.sharp).min(self.whole(n.reach));
+            let due = !t.is_near() && t.tiles & SKY == 0 && away < (t.reach * self.stats.sharp * self.whole(self.tex_share).min(1.0)).min(self.whole(n.reach));
             due && self.tiles.table.get(key(content, t.block)).is_none_or(|h| self.tiles.assets[h as usize].state != State::Live)
         });
         let (mut kid, count) = (a.kids, usize::from(a.kids_n));

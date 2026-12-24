@@ -49,6 +49,11 @@ const NO_ROOM_FOR: u32 = 60;
 /// The first picture is there once nothing in view is this many pixels off.
 const OPEN_PX: f32 = 4.0;
 
+/// Where tiles are short, textures first load less far ahead, by up to so many halvings. A second at top speed is
+/// hundreds of metres all round: more than most of them are seen from. So what stood in view got blurred for what
+/// nobody saw, and as that took no less room for it, down to the coarsest.
+pub(crate) const LEAD_GIVES: f32 = 3.0;
+
 /// Seconds within which only this machine itself answers, and seconds of work that may then wait.
 const NEAR_LINE_S: f32 = 0.02;
 const NEAR_QUEUE_S: f32 = 0.2;
@@ -377,7 +382,7 @@ impl Brain {
         if card || !self.seats.unlimited || self.cfg.lead_mul != 1.0 || self.path != [0.0; 3] {
             return None;
         }
-        let leads = [self.cfg.lead_s, self.cfg.tile_lead_s].map(|s| s * self.stats.margin * self.top);
+        let leads = [self.cfg.lead_s, self.tile_lead_s()].map(|s| s * self.stats.margin * self.top);
         (leads[0] >= 0.0 && leads[1] >= 0.0).then_some(leads)
     }
 
@@ -450,6 +455,11 @@ impl Brain {
         if inside > 0.0 { (false, inside) } else { (want, slack.min(-inside)) }
     }
 
+    /// Seconds at top speed that textures load ahead, all round.
+    fn tile_lead_s(&self) -> f32 {
+        self.cfg.tile_lead_s * (-self.blur.min(LEAD_GIVES)).exp2()
+    }
+
     /// `leads`: from `round_leads`.
     pub(crate) fn check_want(&mut self, id: u32, leads: Option<[f32; 2]>) {
         let n = self.nodes[id as usize];
@@ -497,7 +507,7 @@ impl Brain {
         let sure = self.sure(&n);
         // What hangs on a zone's top group, plants and skies, can't do without.
         let top = self.zones[self.places[n.cell as usize].content as usize].top.group;
-        let sharp = if n.group == top { 1.0 } else { self.stats.sharp * self.line_share };
+        let sharp = if n.group == top { 1.0 } else { self.stats.sharp * self.tex_share };
         let a = &self.pages.assets[n.asset as usize];
         if a.has_record {
             let (mut kid, kids_n, mut tex, tex_n) = (a.kids, usize::from(a.kids_n), a.tex, usize::from(a.tex_n));
@@ -529,7 +539,7 @@ impl Brain {
                     let reach = (t.reach * sharp).min(n.reach);
                     match leads {
                         Some([_, tile]) => self.round_wanted(distances[0], [reach, n.cap], tile, [have, seen]),
-                        None => self.wanted(distances, [reach, n.cap, self.held_worn(&n, t.tiles & PICTURE != 0)], self.cfg.tile_lead_s, [have, seen]),
+                        None => self.wanted(distances, [reach, n.cap, self.held_worn(&n, t.tiles & PICTURE != 0)], self.tile_lead_s(), [have, seen]),
                     }
                 };
                 if want != have {
@@ -749,7 +759,7 @@ impl Brain {
         } else if t.tiles & SKY != 0 {
             -SKY_PX[usize::from(t.reach < PITCH)]
         } else {
-            t.reach * self.line_share
+            t.reach * self.tex_share
         };
         reach.min(self.nodes[id as usize].reach)
     }

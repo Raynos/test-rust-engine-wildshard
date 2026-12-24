@@ -208,6 +208,12 @@ impl Config {
     pub fn reach(&self) -> f32 {
         self.rows / (2.0 * (self.fov_y * 0.5).tan()) / self.limit_px
     }
+
+    /// The tables say how far off each mip shows on a picture of 1,964 rows. On a phone's 960 the next one takes over
+    /// at half of that, so nobody would ever see what the sharper one adds, and it takes up to four times the tiles.
+    pub(crate) fn tex_share(&self) -> f32 {
+        (self.reach() * self.limit_px / (format::lod::K_OVER_LIMIT * 1.7)).min(1.0)
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -735,6 +741,8 @@ pub struct Brain {
     pub(crate) follow: crate::follow::Follow,
     /// The share of all distances that the line leaves, as put to use.
     pub(crate) line_share: f32,
+    /// How far off a texture is worn, against what the zone's tables say: see [`Config::tex_share`].
+    pub(crate) tex_share: f32,
     /// Metres of reach for each metre of error.
     pub(crate) reach: f32,
     /// From the quality: the share of its reach that everything keeps, and how many more
@@ -993,6 +1001,7 @@ impl Brain {
             rows: [cfg.rows; 2],
             follow: Default::default(),
             line_share: 1.0,
+            tex_share: cfg.tex_share(),
         };
         for n in 0..fixed as u32 {
             b.cut_due.push(n);
