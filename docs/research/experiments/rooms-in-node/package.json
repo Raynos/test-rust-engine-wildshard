@@ -1,7 +1,0 @@
-{
-  "name": "rooms-as-code",
-  "private": true,
-  "dependencies": {
-    "@napi-rs/canvas": "^1.2.1"
-  }
-}

@@ -1,1 +1,0 @@
-[{"name":"wait","from":0,"to":4,"rest":true},{"name":"start, still","from":4,"to":6,"look":true},{"name":"village, 10 m/s","from":6,"to":14,"look":true},{"name":"to Nalati, 40 m/s","from":14,"to":24,"look":true},{"name":"on","from":24,"to":24.5}]

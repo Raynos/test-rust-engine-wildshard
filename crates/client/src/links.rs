@@ -237,7 +237,7 @@ impl Links {
             whole.then(|| words(part))
         }
         let mut b = bytes.strip_prefix(&MAGIC)?;
-        b = b.strip_prefix(&made_by().to_le_bytes())?;
+        b = b.get(8..)?; // trial: whoever made it
         b = b.strip_prefix(root)?;
         let b = &mut b;
         let head: [u32; 12] = take::<u32>(b)?.try_into().ok()?;

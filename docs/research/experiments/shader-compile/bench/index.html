@@ -1,4 +1,0 @@
-<!doctype html><title>b</title><canvas id=c width=1920 height=1200></canvas><script>
-const q=Object.fromEntries(new URLSearchParams(location.search));window.R=null;window.P=null;
-if(q.main){window.postMessage=d=>{if(d.done)window.R=d.done;else window.P=d};import('/worker.js').then(()=>onmessage({data:{q,o:document.getElementById('c').transferControlToOffscreen()}}))}else{const o=document.getElementById('c').transferControlToOffscreen();const w=new Worker(q.real?'/realw.js':'/worker.js',{type:'module'});
-w.onmessage=e=>{if(e.data.done)window.R=e.data.done;else window.P=e.data};w.onerror=e=>window.R={err:e.message};w.postMessage({q,o},[o]);}</script>

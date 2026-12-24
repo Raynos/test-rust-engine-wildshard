@@ -273,7 +273,24 @@ impl Costs {
         out
     }
 
+    /// Trial only: clumps of nine words, as they were, too.
     pub fn from_words(words: &[u32]) -> Option<Self> {
+        Self::from_these(words).or_else(|| {
+            let [groups, clumps, ..] = words else { return None };
+            let from = 3 + *groups as usize * size_of::<GroupCost>() / 4;
+            let (head, rest) = words.split_at_checked(from)?;
+            let (old, rest) = rest.split_at_checked(*clumps as usize * 9)?;
+            let mut all = head.to_vec();
+            for c in old.chunks_exact(9) {
+                all.extend_from_slice(c);
+                all.push(0);
+            }
+            all.extend_from_slice(rest);
+            Self::from_these(&all)
+        })
+    }
+
+    fn from_these(words: &[u32]) -> Option<Self> {
         let [groups, clumps, curves, rest @ ..] = words else { return None };
         let (a, rest) = rest.split_at_checked(*groups as usize * size_of::<GroupCost>() / 4)?;
         let (b, rest) = rest.split_at_checked(*clumps as usize * size_of::<Clump>() / 4)?;
