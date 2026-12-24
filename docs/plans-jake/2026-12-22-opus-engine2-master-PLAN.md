@@ -828,7 +828,7 @@ Newest first. Each line says what the plan said, what happened, and what replace
   **Proof.** 939 tests without the card on `81cb582c`, 42 on the card, 548 again after main was joined. 600 random walks
   in each zone, beside 38: 7 end inside something (38: 6), none is stuck for good (38: 1, in Driftwood; the 4 and 3
   counted in Sky Reach fell off right at the start and hung in the air), 94 put back out of a hole (75; 9 of these 19
-  more in the Village, being looked at). `early.ts` in both engines, with marks that change all the time: no whole
+  more in the Village, which was chance: 17.2 on average over 20 runs, 38 has 18). `early.ts` in both engines, with marks that change all the time: no whole
   file. Three lost cards in a row, and a zone's file that is gone, the latter with 20 inhabitants after 23 to 25 s.
   Played for four minutes: no gap, no message, no error.
   **Known faults.** Turning slowly in Signal Dunes costs 0.8 ms more on the mean, 0.3 at the 99th percentile. In
