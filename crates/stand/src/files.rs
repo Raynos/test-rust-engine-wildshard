@@ -408,7 +408,10 @@ impl FileSystemSyncAccessHandle {
     }
     pub fn close(&self) {
         if let Some(o) = self.as_host::<Opened>() {
-            o.0.take();
+            // A program that is just being started has this file too for a moment, and would keep the lock.
+            if let Some(file) = o.0.take() {
+                let _ = file.unlock();
+            }
         }
     }
     pub fn flush(&self) -> Result<(), JsValue> {
