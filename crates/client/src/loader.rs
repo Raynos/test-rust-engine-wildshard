@@ -38,6 +38,7 @@ use crate::links::{Links, Making};
 use crate::moved;
 use crate::order::Cutter;
 use crate::packed::{message_of, to_message};
+use crate::patches;
 use crate::pieces::{Ask, Pieces, pages_of, unpacked, unpacked_words};
 use crate::plan::Wrong;
 use crate::steps::{self, Steps, Watch, let_go, part_in, sleep, within};
@@ -47,7 +48,8 @@ use crate::zone::{Body, Facts, Zone};
 
 /// In place of a number of tiles: asks for solid shapes.
 pub const SOLID: u32 = u32::MAX;
-/// In place of a number of tiles: asks for the map of a field, cut into the card's blocks.
+/// In place of a number of tiles: asks for the map of a field, cut into the card's blocks. Which of them
+/// may stand at place 7.
 pub const MAP: u32 = u32::MAX - 1;
 
 /// What the last part of an answer says.
@@ -1133,7 +1135,14 @@ impl Loader {
         if n(4) == MAP {
             // It lies in the front, so it is always here.
             let map = zone.map(what);
-            let bytes = map.map(|m| message_of(m.bytes(), |out| m.pack(out)));
+            let bytes = map.and_then(|m| {
+                let Ok(which) = ask.get(7).dyn_into::<Uint32Array>() else {
+                    return Ok(message_of(m.bytes(), |out| m.pack(out)));
+                };
+                let which = which.to_vec();
+                let bytes = patches::bytes_of(&m, &which).ok_or("no such block of a map")?;
+                Ok(message_of(bytes, |out| patches::pack_some(&m, &which, out)))
+            });
             return self.send(ask, bytes);
         }
         let wait = |missing| {

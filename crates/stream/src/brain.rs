@@ -147,6 +147,8 @@ pub struct Config {
     /// When the page pool is full, what lies outside the view gives way first. Needs
     /// [`Brain::arrived_with`], and [`Brain::look`] in every frame. `winners` takes its place.
     pub view_first: bool,
+    /// The least and the most halvings of its distance that it gives.
+    pub behind: [f32; 2],
     pub sabotage: Sabotage,
 }
 
@@ -198,6 +200,7 @@ impl Config {
             seats_ahead_s: 2.0,
             winners: false,
             view_first: false,
+            behind: crate::winners::BEHIND,
             sabotage: Sabotage::None,
         }
     }
