@@ -15,12 +15,13 @@ use winit::event::{
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::{KeyCode, ModifiersState, PhysicalKey};
 use winit::platform::macos::{ActivationPolicy, EventLoopBuilderExtMacOS};
-use winit::window::{CursorGrabMode, Fullscreen, Window, WindowId};
+use winit::window::{CursorGrabMode, Fullscreen, Window, WindowId, WindowLevel};
 
 use crate::Asked;
 use crate::music::Music;
 use crate::play::{Heard, Player, leave};
 use crate::saved::{Frame, Saved, Shelf};
+use crate::screen::{Beating, Screen};
 
 const TITLE: &str = "Wildshard";
 /// Between two pictures if the screen doesn't say how many it shows.
@@ -39,6 +40,9 @@ struct Open {
     window: Arc<Window>,
     canvas: Arc<Canvas>,
     engine: Engine,
+    screen: Screen,
+    /// None where the screen gives none: then the pictures come by our own clock.
+    _beats: Option<Beating>,
     /// Has the mouse to itself.
     captured: bool,
     dragging: bool,
@@ -65,7 +69,7 @@ struct App {
 
 pub fn open(asked: Asked) -> Result<(), String> {
     let mut builder = EventLoop::<Ring>::with_user_event();
-    if asked.hidden {
+    if asked.hidden || asked.ghost {
         // Neither in the Dock nor in front of anything.
         builder
             .with_activation_policy(ActivationPolicy::Prohibited)
@@ -76,7 +80,7 @@ pub fn open(asked: Asked) -> Result<(), String> {
     stand::ring_with(move || drop(proxy.send_event(Ring)));
     let player = asked.play.as_deref().map(Player::new);
     // Whoever tests wants no sound.
-    let is_play = player.is_none() && !asked.hidden;
+    let is_play = player.is_none() && !asked.hidden && !asked.ghost;
     let (shelf, mut saved) = Shelf::open(asked.saved.clone());
     saved.music = asked.volume.unwrap_or(saved.music);
     let music = is_play.then(|| Music::new(&asked.data, saved.music));
@@ -100,11 +104,12 @@ pub fn open(asked: Asked) -> Result<(), String> {
 impl App {
     fn start(&mut self, events: &ActiveEventLoop) -> Result<Open, String> {
         let [w, h] = self.asked.size;
+        let is_seen = !self.asked.hidden && !self.asked.ghost;
         let mut how = Window::default_attributes()
             .with_title(TITLE)
             .with_inner_size(LogicalSize::new(w, h))
-            .with_visible(!self.asked.hidden)
-            .with_active(!self.asked.hidden);
+            .with_visible(is_seen)
+            .with_active(is_seen);
         let screens: Vec<_> = events
             .available_monitors()
             .map(|m| {
@@ -119,12 +124,12 @@ impl App {
                 .with_position(LogicalPosition::from(f.at))
                 .with_inner_size(LogicalSize::from(f.size));
         }
-        if self.saved.is_full && !self.asked.hidden {
+        if self.saved.is_full && is_seen {
             how = how.with_fullscreen(Some(Fullscreen::Borderless(None)));
         }
         let window = Arc::new(events.create_window(how).map_err(|e| e.to_string())?);
-        let surface = stand::instance().create_surface(window.clone());
-        let surface = surface.map_err(|e| e.to_string())?;
+        let screen = Screen::new(&window)?;
+        let surface = screen.surface()?;
         let size: [u32; 2] = window.inner_size().into();
         let canvas = Canvas::new(Some(surface), size, period(&window));
         let heard = self.heard.clone();
@@ -135,10 +140,17 @@ impl App {
         if self.asked.saved.is_some() {
             self.saved.tell(&engine);
         }
+        if self.asked.ghost {
+            window.set_window_level(WindowLevel::AlwaysOnTop);
+            screen.haunt();
+        }
+        let beats = screen.beats_for(&canvas);
         Ok(Open {
             window,
             canvas,
             engine,
+            screen,
+            _beats: beats.inspect_err(|e| eprintln!("app: {e}")).ok(),
             captured: false,
             dragging: false,
             held: ModifiersState::default(),
@@ -269,7 +281,9 @@ impl ApplicationHandler<Ring> for App {
             WindowEvent::Occluded(is_hidden) => self.is_seen = !is_hidden,
             WindowEvent::CloseRequested => self.stop(events, Ok(())),
             WindowEvent::Resized(size) if size.width > 0 && size.height > 0 => {
-                open.engine.resize(size.into(), open.window.scale_factor());
+                let scale = open.window.scale_factor();
+                open.screen.fit(scale);
+                open.engine.resize(size.into(), scale);
             }
             WindowEvent::Moved(_) | WindowEvent::ScaleFactorChanged { .. } => {
                 // It may be on another screen now.
