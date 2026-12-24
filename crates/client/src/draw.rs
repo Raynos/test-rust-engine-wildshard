@@ -10,6 +10,7 @@ use std::rc::Rc;
 use glam::{Quat, Vec2, Vec3};
 use gpu::js::{get, now_ms, obj};
 use gpu::renderer::{DrawList, Renderer};
+use gpu::reports::Silence;
 use gpu::rows::{CELL_METRES, InstanceRow, Looks, MaterialRow, PlacedRow, SkyView, View, ZoneRow};
 use gpu::scheduler::{Blame, Handle, Limits, State};
 use gpu::wgsl::Variant;
@@ -64,7 +65,7 @@ const LOADING: f64 = 0.0;
 const RUNNING: f64 = 1.0;
 const DONE: f64 = 2.0;
 pub const FAILED: f64 = 3.0;
-const RESTARTING: f64 = 4.0;
+pub const RESTARTING: f64 = 4.0;
 
 struct Text {
     hash: u64,
@@ -961,7 +962,19 @@ impl App {
         if r.gpu.lost().is_some() {
             return false;
         }
-        r.look_at_card();
+        // A browser may lose the card's word that a picture is finished. Nobody waits for that for ever.
+        match r.look_at_card(dt) {
+            Silence::None => {}
+            Silence::LetGo => {
+                let text = format!("The graphics card is silent: {}", r.standing());
+                tell(&self.scope, "silent", &text);
+            }
+            Silence::Dead => {
+                let reason = format!("silent: {}", r.standing());
+                r.gpu.lose(Some(&reason));
+                return false;
+            }
+        }
         let lets_in = self.flies || self.settled_at.is_some();
         let others: &[Other] = if lets_in && self.params.crowd > 0 {
             let feet = self.camera.at.moved(Vec3::NEG_Y * touch::EYES);

@@ -21,6 +21,7 @@ use crate::hero::{HeroPainter, SEATS};
 use crate::js::{FrameQueue, callback, get, list, message, now_ms, obj, set};
 use crate::pipelines::{PipelineManager, Work, WorldDescriptor, blend_add};
 use crate::pools::{COPY_DST, Pools, STEP_BYTES, UNIFORM, buffer};
+use crate::reports::{KEPT, Reports, Silence};
 use crate::rows::*;
 use crate::scheduler::{Blame, Handle, Limits, State};
 use crate::timers::{GpuSample, NOTES, Pass, Timers};
@@ -28,11 +29,6 @@ use crate::wgsl::{self, Alpha, Variant};
 
 /// Frames the graphics card may be behind before we skip one instead of piling up more.
 pub const MOST_IN_FLIGHT: u64 = 4;
-/// If the card hasn't finished a frame after so many milliseconds, it gets no more until it has
-/// finished all. Otherwise work would pile up in front of the browser's own window.
-const SLOW_CARD: f64 = 250.0;
-/// Finish times remembered; far more than can be waiting.
-const DONE_KEPT: usize = 64;
 const WARM_SIZE: u32 = 16;
 /// Sizes the glow is added up from, each half the last, starting from half the screen.
 const GLOW_SIZES: usize = 5;
@@ -166,18 +162,13 @@ pub struct Renderer {
     warm_pass: Object,
     frame_queue: FrameQueue,
     submit_list: Array,
-    submits: u64,
-    submits_done: Rc<Cell<u64>>,
-    on_done: Function,
-    /// When each of the last submits finished, and when it was sent.
-    done_at: Rc<[Cell<f64>; DONE_KEPT]>,
-    sent_at: Rc<[Cell<f64>; DONE_KEPT]>,
+    reports: Rc<Reports>,
+    /// Hears that a picture is finished, one for each place in `Reports`.
+    on_done: Vec<Function>,
     /// `MOST_IN_FLIGHT`, or less for a test.
     pub most_in_flight: u64,
     /// Of `Pools::written`, what `lot` has told the page.
     told: Cell<f64>,
-    /// The card is slow: nothing more until it has answered.
-    waits: bool,
     frame: u64,
     counter: u32,
     test_row: [u32; 4],
@@ -291,18 +282,12 @@ impl Renderer {
         let tone_target = obj(&[("loadOp", "clear".into()), ("storeOp", "store".into())]);
         let tone_pass = obj(&[("colorAttachments", list(&[&tone_target]))]);
         timers.time(&tone_pass, Pass::Tone, true, true);
-        let submits_done = Rc::new(Cell::new(0));
-        let done_at = Rc::new([const { Cell::new(0.0) }; DONE_KEPT]);
-        let sent_at = Rc::new([const { Cell::new(0.0) }; DONE_KEPT]);
-        let (done, at) = (submits_done.clone(), done_at.clone());
-        let (sent, longest) = (sent_at.clone(), gpu.longest_wait.clone());
-        let on_done = callback(move |_| {
-            // The browser answers in the order of the submits.
-            done.set(done.get() + 1);
-            let (slot, now) = (done.get() as usize % DONE_KEPT, now_ms());
-            at[slot].set(now);
-            longest.set(longest.get().max(now - sent[slot].get()));
+        let reports = Rc::<Reports>::default();
+        let on_done = (0..KEPT).map(|place| {
+            let (reports, longest) = (reports.clone(), gpu.longest_wait.clone());
+            callback(move |_| longest.set(longest.get().max(reports.finished(place, now_ms()))))
         });
+        let on_done = on_done.collect();
         Ok(Renderer {
             frame_queue: gpu.queue.clone().unchecked_into(),
             submit_list: Array::of1(&JsValue::NULL),
@@ -335,13 +320,9 @@ impl Renderer {
             tone_target,
             tone_pass,
             warm_pass,
-            submits: 0,
-            submits_done,
-            done_at,
-            sent_at,
+            reports,
             most_in_flight: MOST_IN_FLIGHT,
             told: Cell::default(),
-            waits: false,
             frame: 0,
             counter: 0,
             test_row: [0; 4],
@@ -465,11 +446,24 @@ impl Renderer {
         self.skies = skies;
     }
 
-    /// Once at the start of each frame: is the card keeping up?
-    pub fn look_at_card(&mut self) {
-        let next = self.submits_done.get() + 1;
-        self.waits = self.in_flight() > 0
-            && (self.waits || now_ms() - self.sent_at[next as usize % DONE_KEPT].get() > SLOW_CARD);
+    /// Once at the start of each frame, `seconds` after the last: is the card keeping up, and does it still answer?
+    pub fn look_at_card(&mut self, seconds: f32) -> Silence {
+        let made = self.pipelines.scheduler().totals();
+        self.reports.pass(seconds, made.finished + made.failed, now_ms())
+    }
+
+    /// How it stands with the card, for a report.
+    pub fn standing(&self) -> String {
+        let (made, now) = (self.pipelines.scheduler().totals(), self.pipelines.scheduler().counts());
+        let (done, open) = (self.reports.done(), self.reports.in_flight());
+        format!(
+            "{} pictures sent and {done} reported, {} shaders made, {} being made, {} waiting, {:.0} MB written",
+            done + open,
+            made.finished,
+            now.compiling,
+            now.queued,
+            self.pools.written() / 1e6
+        )
     }
 
     /// Waits for the card if a lot of bytes has been written since the last wait. With `last`
@@ -500,7 +494,7 @@ impl Renderer {
     /// False while the graphics card is too far behind to take another frame. Then nothing
     /// should be uploaded either.
     pub fn has_room(&self) -> bool {
-        self.in_flight() < self.most_in_flight && !self.waits
+        self.reports.has_room(self.most_in_flight)
     }
 
     /// For test tools: from now on, paints each frame's number in the top left corner as 16
@@ -599,17 +593,17 @@ impl Renderer {
 
     /// Submits the graphics card hasn't finished.
     pub fn in_flight(&self) -> u64 {
-        self.submits - self.submits_done.get()
+        self.reports.in_flight()
     }
 
     /// How many submits the card has finished.
     pub fn submits_done(&self) -> u64 {
-        self.submits_done.get()
+        self.reports.done()
     }
 
     /// When we heard that a recent submit was finished, on the `performance.now()` clock.
     pub fn done_at(&self, submit: u64) -> f64 {
-        self.done_at[submit as usize % DONE_KEPT].get()
+        self.reports.done_at(submit)
     }
 
     /// Starts or stops the card's clock, if the device was opened with one.
@@ -621,7 +615,7 @@ impl Renderer {
     /// includes what other programs did on the card meanwhile, and the browser's messages.
     pub fn busy(&self, submit: u64) -> f64 {
         let before = self.done_at(submit.saturating_sub(1));
-        let sent = self.sent_at[submit as usize % DONE_KEPT].get();
+        let sent = self.reports.sent_at(submit);
         self.done_at(submit) - sent.max(before)
     }
 
@@ -651,7 +645,7 @@ impl Renderer {
     pub fn draw(&mut self, view: &View, number: u32) -> FrameReport {
         self.frame += 1;
         let frame = self.frame;
-        let work = self.pipelines.update(frame, self.submits_done.get());
+        let work = self.pipelines.update(frame, self.reports.done());
         let mut report = FrameReport {
             work,
             in_flight: self.in_flight(),
@@ -707,7 +701,7 @@ impl Renderer {
         self.draw_world(&encoder, view, frame, &mut report);
         self.draw_glow(&encoder);
         self.draw_tone(&encoder);
-        let submit = self.submits + 1;
+        let submit = self.reports.done() + self.reports.in_flight() + 1;
         report.warmed = self.draw_warm(&encoder, frame, submit);
 
         self.timers.record(
@@ -720,11 +714,11 @@ impl Renderer {
         );
         self.submit_list.set(0, encoder.finish().into());
         self.frame_queue.submit_array(&self.submit_list);
-        self.submits = submit;
-        (report.submit, report.submitted) = (submit, now_ms());
-        self.sent_at[submit as usize % DONE_KEPT].set(report.submitted);
+        report.submitted = now_ms();
+        let (submit, place) = self.reports.send(report.submitted);
+        report.submit = submit;
         let done = self.frame_queue.work_done();
-        done.tell(&self.on_done, &self.on_done);
+        done.tell(&self.on_done[place], &self.on_done[place]);
         self.timers.submitted();
         report.drawn = true;
         report.work.started = self.pipelines.start(frame);

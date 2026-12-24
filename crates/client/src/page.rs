@@ -29,6 +29,8 @@ const WAITS_MS: i32 = 100;
 /// Milliseconds between two looks whether the picture has to go dark. A wind goes 1.5 m in that time.
 const DARK_MS: i32 = 50;
 const ASLEEP_LOOKS: u32 = 10;
+/// A card that isn't open again after so many looks won't be: 30 s. Then only a new page helps.
+const REOPEN_LOOKS: u32 = 120;
 const OVERLAY_MS: i32 = 250;
 /// How long leaving the page may wait for the graphics card, in milliseconds.
 const LEAVE_MS: f64 = 250.0;
@@ -1140,7 +1142,7 @@ pub fn start() -> Result<(), JsValue> {
                 errors.push(t);
             }
         }
-        if let Some(t) = text("warning") {
+        if let Some(t) = text("warning").or_else(|| text("silent")) {
             web_sys::console::warn_1(&(&t).into());
             p.warnings.borrow_mut().push(t);
         }
@@ -1268,9 +1270,15 @@ pub fn start() -> Result<(), JsValue> {
 fn watch_frames(window: &Window, document: &Document, page: &Rc<Page>) -> Result<(), JsValue> {
     let (d, p) = (document.clone(), page.clone());
     let (last, still, asleep) = (Cell::new(0.0), Cell::new(0), Cell::new(0.0));
+    let opens = Cell::new(0);
     let ask: JsValue = obj(&[("awake", true.into())]).into();
     let look = Closure::<dyn FnMut()>::new(move || {
         let (beat, says) = (p.shared.get(Now::Beat), p.shared.get(Now::Asleep));
+        let waits = p.shared.get(Now::State) == crate::draw::RESTARTING && !d.hidden();
+        opens.set(if waits { opens.get() + 1 } else { 0 });
+        if opens.get() == REOPEN_LOOKS {
+            p.again("the graphics card went away and doesn't come back");
+        }
         let stands = last.replace(beat) == beat && beat > 0.0 && !d.hidden();
         still.set(if stands { still.get() + 1 } else { 0 });
         if still.get() < ASLEEP_LOOKS {

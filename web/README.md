@@ -131,6 +131,12 @@ nothing it draws is shown. The page notices within about 2 s and loads itself ag
 within a minute was the last: then it stops with a message (`Page::again` in
 `crates/client/src/page.rs`). `device_losses` starts at 0 again with each load.
 
+**A card that says nothing.** The next picture waits until the card has reported the last one as finished. Safari's
+engine was once seen to stop for good after the first picture, most likely because that report never came. So after 3 s
+of drawing without a report one more picture goes out all the same, and the report `silent-card` has the numbers. If
+nothing at all comes from the card for 10 s, it counts as lost and is opened again. If it isn't open after 30 s, the
+page loads itself again (`crates/gpu/src/reports.rs`).
+
 With `middle` the card may be two frames behind. With `small` it is one, and the picture has one
 sample for each pixel instead of four, whatever `ahead` and `aa` say.
 

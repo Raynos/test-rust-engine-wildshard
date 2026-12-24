@@ -737,6 +737,10 @@
       send("lost", report());
       note(`The graphics card went away: ${why}`);
     }
+    if (typeof data.silent === "string") {
+      note(data.silent);
+      send("silent-card", report());
+    }
     if (gone || faulty) return;
     if (typeof data.step === "string") WORKER[data.step]?.(data.value);
     if (typeof data.card === "string") {

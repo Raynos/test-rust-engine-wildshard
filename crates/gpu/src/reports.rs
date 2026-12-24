@@ -1,0 +1,228 @@
+//! Which pictures the graphics card has reported as finished, and what to do when it says nothing.
+//!
+//! The next picture waits for these reports, so that work never piles up. A browser has been seen to lose one,
+//! and then the picture stood still for good while all else went on. So each report counts for its own picture
+//! and all before it, and whoever waits too long stops waiting.
+
+use std::cell::Cell;
+
+/// Pictures remembered; far more than can be waiting.
+pub const KEPT: usize = 64;
+/// If the card hasn't finished a picture after so many milliseconds, it gets no more until it has finished all.
+/// Otherwise work would pile up in front of the browser's own window.
+const SLOW_CARD: f64 = 250.0;
+/// Seconds of drawing without a report after which one more picture goes out all the same.
+const QUIET_S: f32 = 3.0;
+/// And seconds without any sign of life, after which the card counts as lost.
+const DEAD_S: f32 = 10.0;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Silence {
+    /// It answers, or has nothing to answer.
+    None,
+    /// It has just been given one more picture without having reported the last ones.
+    LetGo,
+    /// Nothing came for so long that only a new device can help.
+    Dead,
+}
+
+pub struct Reports {
+    sent: Cell<u64>,
+    done: Cell<u64>,
+    /// Nobody waits for the pictures up to this one any more.
+    let_go: Cell<u64>,
+    sent_at: [Cell<f64>; KEPT],
+    done_at: [Cell<f64>; KEPT],
+    /// The card is slow: nothing more until it has answered.
+    waits: Cell<bool>,
+    /// `done` and the other signs of life when they last changed, and the seconds since then.
+    heard: Cell<[u64; 2]>,
+    quiet: Cell<[f32; 2]>,
+}
+
+impl Default for Reports {
+    fn default() -> Self {
+        Reports {
+            sent: Cell::new(0),
+            done: Cell::new(0),
+            let_go: Cell::new(0),
+            sent_at: [const { Cell::new(0.0) }; KEPT],
+            done_at: [const { Cell::new(0.0) }; KEPT],
+            waits: Cell::new(false),
+            heard: Cell::new([0; 2]),
+            quiet: Cell::new([0.0; 2]),
+        }
+    }
+}
+
+impl Reports {
+    /// A picture goes to the card. Returns its number, from 1, and the place that its report has to name.
+    pub fn send(&self, now: f64) -> (u64, usize) {
+        let n = self.sent.get() + 1;
+        self.sent.set(n);
+        let place = n as usize % KEPT;
+        self.sent_at[place].set(now);
+        (n, place)
+    }
+
+    /// The report for the newest picture at this place. The browser answers in the order of the pictures, so all
+    /// before it are finished too. Returns the longest that one of them took.
+    pub fn finished(&self, place: usize, now: f64) -> f64 {
+        let sent = self.sent.get();
+        let n = sent.saturating_sub(((sent as usize + KEPT - place) % KEPT) as u64);
+        let mut longest = 0.0f64;
+        for k in self.done.get() + 1..=n {
+            let slot = k as usize % KEPT;
+            self.done_at[slot].set(now);
+            longest = longest.max(now - self.sent_at[slot].get());
+        }
+        self.done.set(self.done.get().max(n));
+        longest
+    }
+
+    pub fn done(&self) -> u64 {
+        self.done.get()
+    }
+
+    /// Sent, and not reported yet.
+    pub fn in_flight(&self) -> u64 {
+        self.sent.get() - self.done.get()
+    }
+
+    /// May another picture go out, if so many may be under way?
+    pub fn has_room(&self, most: u64) -> bool {
+        self.awaited() < most && !self.waits.get()
+    }
+
+    fn awaited(&self) -> u64 {
+        self.sent.get() - self.done.get().max(self.let_go.get())
+    }
+
+    /// Once at the start of each frame. `seconds`: of drawing, so a page that nobody sees loses no time. `signs`: a
+    /// number that grows with whatever else the card finishes. A card that makes a large shader is only busy.
+    pub fn pass(&self, seconds: f32, signs: u64, now: f64) -> Silence {
+        let (heard, mut quiet) = (self.heard.replace([self.done.get(), signs]), self.quiet.get());
+        let said = heard[0] != self.done.get() || self.in_flight() == 0;
+        quiet[0] = if said { 0.0 } else { quiet[0] + seconds };
+        quiet[1] = if said || heard[1] != signs { 0.0 } else { quiet[1] + seconds };
+        self.quiet.set(quiet);
+        let mut says = Silence::None;
+        if quiet[1] >= DEAD_S {
+            self.quiet.set([0.0; 2]);
+            says = Silence::Dead;
+        } else if quiet[0] >= QUIET_S && self.let_go.get() <= self.done.get() {
+            self.let_go.set(self.sent.get());
+            says = Silence::LetGo;
+        }
+        let next = self.done.get().max(self.let_go.get()) + 1;
+        let slow = || now - self.sent_at[next as usize % KEPT].get() > SLOW_CARD;
+        self.waits.set(self.awaited() > 0 && (self.waits.get() || slow()));
+        says
+    }
+
+    /// When we heard that a recent picture was finished, on the `performance.now()` clock.
+    pub fn done_at(&self, n: u64) -> f64 {
+        self.done_at[n as usize % KEPT].get()
+    }
+
+    pub fn sent_at(&self, n: u64) -> f64 {
+        self.sent_at[n as usize % KEPT].get()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A card that takes `takes` frames for each picture and never reports those in `lost`. Returns the frames in
+    /// which a picture went out, and what was said when.
+    fn play(frames: u64, most: u64, takes: u64, lost: impl Fn(u64) -> bool, signs: impl Fn(u64) -> u64) -> (Vec<u64>, Vec<(u64, Silence)>) {
+        let (r, dt) = (Reports::default(), 1.0 / 60.0);
+        let (mut due, mut out, mut said) = (Vec::new(), Vec::new(), Vec::new());
+        for f in 0..frames {
+            let now = f as f64 * dt * 1000.0;
+            due.retain(|&(at, n, place)| {
+                if at <= f && !lost(n) {
+                    r.finished(place, now);
+                    assert!(r.done() >= n);
+                }
+                at > f
+            });
+            let s = r.pass(dt as f32, signs(f), now);
+            if s != Silence::None {
+                said.push((f, s));
+            }
+            if s == Silence::Dead {
+                break;
+            }
+            if r.has_room(most) {
+                let (n, place) = r.send(now);
+                due.push((f + takes, n, place));
+                out.push(f);
+            }
+            assert!(r.done() <= n_sent(&r) && r.in_flight() <= most + 1);
+        }
+        (out, said)
+    }
+
+    fn n_sent(r: &Reports) -> u64 {
+        r.done() + r.in_flight()
+    }
+
+    #[test]
+    fn a_card_that_reports_is_never_doubted() {
+        for (most, takes) in [(1, 1), (1, 9), (4, 1), (4, 6), (1, 170)] {
+            let (out, said) = play(3000, most, takes, |_| false, |_| 0);
+            assert!(said.is_empty(), "{most} {takes}: {said:?}");
+            assert!(out.len() as u64 >= 3000 / (takes + 1), "{most} {takes}: {}", out.len());
+        }
+    }
+
+    /// The one that was seen: the first picture's report never comes, and the card is well.
+    #[test]
+    fn a_lost_report_costs_three_seconds_and_no_more() {
+        for (most, lost) in [(1, 1), (1, 40), (4, 1)] {
+            let (out, said) = play(3000, most, 2, |n| n == lost, |_| 0);
+            let longest = out.windows(2).map(|w| w[1] - w[0]).max().unwrap();
+            // With four under way the next report speaks for the lost one, and nobody notices.
+            assert!(if most == 1 { (180..185).contains(&longest) } else { longest < 5 }, "{most} {lost}: {longest}");
+            assert_eq!(said.len(), usize::from(most == 1), "{said:?}");
+            assert!(out.last().unwrap() + 5 > 3000, "it goes on to the end");
+        }
+    }
+
+    #[test]
+    fn a_dead_card_gets_one_more_picture_and_is_given_up() {
+        let (out, said) = play(3000, 1, 2, |n| n >= 5, |_| 0);
+        let [(first, Silence::LetGo), (last, Silence::Dead)] = said[..] else { panic!("{said:?}") };
+        assert!(out.contains(&first) && out.last() == Some(&first), "one more, and no other: {out:?}");
+        assert!((595..610).contains(&(last - out[4])), "{last}");
+    }
+
+    /// A slow computer makes a shader for a long time. Its card isn't taken away.
+    #[test]
+    fn a_busy_card_is_not_given_up() {
+        let (_, said) = play(3000, 1, 2, |n| n >= 5, |f| f / 300);
+        assert_eq!(said.iter().map(|s| s.1).collect::<Vec<_>>(), [Silence::LetGo], "{said:?}");
+    }
+
+    /// The report that everybody had given up comes after all, late.
+    #[test]
+    fn a_late_report_counts_for_its_own_picture() {
+        let r = Reports::default();
+        let (_, first) = r.send(0.0);
+        let mut said = Silence::None;
+        while said == Silence::None {
+            said = r.pass(0.1, 0, 5000.0);
+        }
+        assert!(said == Silence::LetGo && r.has_room(1) && r.in_flight() == 1);
+        let (two, second) = r.send(5000.0);
+        assert!(!r.has_room(1));
+        assert_eq!(r.finished(first, 5010.0), 5010.0);
+        assert!(r.done() == 1 && r.in_flight() == 1 && !r.has_room(1), "the second one is still under way");
+        assert_eq!(r.finished(second, 5020.0), 20.0);
+        assert!(r.done() == two && r.has_room(1));
+        assert_eq!(r.finished(first, 5030.0), 0.0, "and once more changes nothing");
+        assert_eq!((r.done(), r.done_at(2), r.sent_at(2)), (2, 5020.0, 5000.0));
+    }
+}

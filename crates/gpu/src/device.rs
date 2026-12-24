@@ -53,13 +53,20 @@ extern "C" {
     fn call_after(f: &js_sys::Function, ms: i32);
 }
 
+/// Settles after so many milliseconds.
+fn after(ms: i32) -> js_sys::Promise {
+    js_sys::Promise::new(&mut |done, _| call_after(&done, ms))
+}
+
 /// Waits without holding up the frames.
 pub async fn sleep(ms: i32) {
     if ms > 0 {
-        let wait = js_sys::Promise::new(&mut |done, _| call_after(&done, ms));
-        let _ = JsFuture::from(wait).await;
+        let _ = JsFuture::from(after(ms)).await;
     }
 }
+
+/// `Gpu::rest` waits no longer than that. It only keeps work from piling up, and a browser may lose the answer.
+const REST_MS: i32 = 10_000;
 
 pub struct Gpu {
     pub device: GpuDevice,
@@ -271,10 +278,12 @@ impl Gpu {
         self.longest_wait.get()
     }
 
-    /// Waits until the card has done everything it was sent. Returns the milliseconds that took.
+    /// Waits until the card has done everything it was sent, or says nothing for `REST_MS`. Returns the milliseconds
+    /// that took.
     pub async fn rest(&self) -> Result<f64, String> {
         let began = now_ms();
-        let _ = JsFuture::from(self.queue.on_submitted_work_done()).await;
+        let both = js_sys::Array::of2(&self.queue.on_submitted_work_done(), &after(REST_MS));
+        let _ = JsFuture::from(js_sys::Promise::race(&both)).await;
         let ms = now_ms() - began;
         self.longest_wait.set(self.longest_wait.get().max(ms));
         match self.lost() {
