@@ -109,6 +109,15 @@ const WORDS: [&str; 10] = [
     "zones",
 ];
 
+/// What earlier starts told about the card. Whoever keeps it hands it to the next one: `share`.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Before {
+    /// The last text of `Said::Word("known", _)`.
+    pub known: Option<String>,
+    /// The size, from `Said::Word("pools", _)`, with which a start ended before its picture was there.
+    pub died: Option<String>,
+}
+
 /// The running engine, as the thread sees it that started it.
 pub struct Engine {
     shared: Shared,
@@ -150,16 +159,20 @@ impl Engine {
         canvas: &Arc<Canvas>,
         size: [u32; 2],
         query: &str,
+        before: &Before,
         mut hear: impl FnMut(Said) + 'static,
     ) -> Result<Engine, String> {
         let shared = Shared::new();
         shared.store(In::Width, size[0] as i32);
         shared.store(In::Height, size[1] as i32);
-        let fields = [
+        let mut fields = vec![
             ("canvas", canvas.to_js()),
             ("shared", shared.to_js()),
             ("query", query.into()),
         ];
+        for (name, text) in [("known", &before.known), ("died", &before.died)] {
+            fields.extend(text.as_ref().map(|t| (name, t.as_str().into())));
+        }
         let worker = spawn_worker("draw", &fields, &Array::new());
         let worker = worker.map_err(|e| gpu::js::message(&e))?;
         let (to, from) = std::sync::mpsc::channel();
@@ -399,12 +412,21 @@ impl Engine {
             1 if is(Now::SolidWaits) == 1 => {
                 "The solid shapes ahead are still loading. N flies on through them."
             }
-            _ if is(Now::SolidWaits) == 1 => "The ground here is still loading. F flies on.",
+            _ if is(Now::SolidWaits) == 1 => {
+                "The ground here is still loading. You go on as soon as it is here. F flies on."
+            }
             _ if is(Now::BoardWaits) == 1 => "The hoverboard is on its way.",
             _ if is(Now::HorseWaits) == 1 => "Your ride is on its way.",
             _ if is(Now::HorseWaits) == 2 => "Your ride can't come: its file isn't here.",
             _ => return None,
         })
+    }
+
+    /// Why a key that was just pressed can change nothing. A moment has to pass before the engine knows.
+    pub fn why(&self) -> Option<&'static str> {
+        let is = |n: Now| self.now(n) as u32;
+        (is(Now::Way) == 1 && is(Now::SolidHere) == 1)
+            .then_some("This zone has no solid shapes yet. You still fly through everything.")
     }
 
     /// How it stands with the body that is seen on foot.

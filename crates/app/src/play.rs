@@ -115,6 +115,9 @@ pub struct Heard {
     /// The last things it said.
     pub log: VecDeque<String>,
     done: Vec<u32>,
+    /// For [`crate::saved::Saved::heed`].
+    pub known: Option<String>,
+    pub pools: Option<String>,
 }
 impl Heard {
     pub fn hear(&mut self, s: Said) {
@@ -124,10 +127,14 @@ impl Heard {
             }
             Said::Done(id) => self.done.push(id),
             Said::Word(name, text) if name == "machine" => self.machine = text,
+            Said::Word(name, text) if name == "known" => self.known = Some(text),
             // Long, and for reports.
-            Said::Word(name, _) if ["zones", "known"].contains(&&name[..]) => {}
+            Said::Word(name, _) if name == "zones" => {}
             Said::Word(name, text) => {
                 println!("{name}: {text}");
+                if name == "pools" {
+                    self.pools = Some(text.clone());
+                }
                 if name == "again" {
                     self.again = Some(text.clone());
                 }
@@ -370,7 +377,8 @@ pub fn unseen(a: &Asked, steps: &[Step]) -> Result<(), String> {
     let h = heard.clone();
     let (mut shelf, mut saved) = Shelf::open(a.saved.clone());
     let query = a.query.clone() + &saved.options();
-    let engine = Engine::start(&canvas, a.size, &query, move |s| h.borrow_mut().hear(s))?;
+    let hear = move |s| h.borrow_mut().hear(s);
+    let engine = Engine::start(&canvas, a.size, &query, &saved.before(), hear)?;
     engine.resize(a.size, a.scale);
     if a.saved.is_some() {
         saved.tell(&engine);
@@ -380,6 +388,9 @@ pub fn unseen(a: &Asked, steps: &[Step]) -> Result<(), String> {
     let done = loop {
         stand::pump();
         canvas.set_dark(engine.is_dark());
+        if saved.heed(&mut heard.borrow_mut(), &engine) {
+            shelf.hurry();
+        }
         let now = Instant::now();
         if shelf.is_due(now) {
             if front.as_ref().is_none_or(Front::is_in_world) {
@@ -415,6 +426,7 @@ pub fn unseen(a: &Asked, steps: &[Step]) -> Result<(), String> {
     if front.as_ref().is_none_or(Front::is_in_world) {
         saved.look(&engine);
     }
+    saved.starting = None;
     shelf.end(&saved);
     leave(&engine);
     done
