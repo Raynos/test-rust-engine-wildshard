@@ -18,6 +18,7 @@ pub mod crowd;
 pub mod desk;
 pub mod feet;
 pub mod fit;
+pub mod fits;
 pub mod flight;
 pub mod floats;
 pub mod front;

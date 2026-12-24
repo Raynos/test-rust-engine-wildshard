@@ -38,6 +38,7 @@ use crate::camera::{Camera, WorldPos};
 use crate::closing::ROOM;
 use crate::feet;
 use crate::fetcher::eye_out;
+use crate::fits;
 use crate::grade::Grades;
 use crate::layout::{Layout, Place};
 use crate::links::kid_from;
@@ -99,8 +100,6 @@ const STUCK: f32 = 20.0;
 const NO_ENTRY: u16 = u16::MAX;
 /// Rows of pixels that a model may have for nobody to see it go.
 const SEEN_PX: f32 = 1.5;
-/// A table fuller than this gets a warning: a few more kinds of zone, and nothing loads.
-const NEARLY: f32 = 0.7;
 const NO_PART: u32 = u32::MAX;
 /// Copies stand in for no part. Their models' pages are always on before they are.
 const COPIES: u32 = 0;
@@ -850,8 +849,6 @@ impl World {
     fn check_room(&mut self, r: &Renderer) -> Result<(), String> {
         let sizes = r.pools.sizes;
         let briefs = || self.kinds.iter().map(|k| &k.brief);
-        let parts = briefs().map(|b| b.parts).max().unwrap_or(0);
-        let movers = briefs().map(|b| b.movers).max().unwrap_or(0);
         let (places, _, blocks) = self.block_counts;
         let stills = places + blocks;
         // What every zone in the world would need, but at most what copies leave.
@@ -870,25 +867,11 @@ impl World {
         self.rooms = Rooms::new(places as usize, all, self.poses);
         self.late = vec![(0, 0.0); places as usize];
         self.warnings = self.brain.warnings().to_vec();
-        let tight = needs::tight(&self.source.needs);
-        for (k, needs) in self.kinds.iter().zip(&self.source.needs) {
-            let much = needs::too_much(needs, &tight).into_iter();
-            self.warnings
-                .extend(much.map(|m| format!("{}: {m}", k.name)));
-        }
-        for (what, have, most) in [
-            ("zones and blocks", stills, gpu::rows::CELLS),
-            ("parts of models", parts, sizes.parts),
-            ("movers", stills + movers, sizes.instances / 2),
-        ] {
-            if have > most {
-                return Err(format!("{have} {what}, and there is room for {most}"));
-            }
-            if have as f32 > NEARLY * most as f32 {
-                let text = format!("{have} {what} of the {most} there is room for");
-                self.warnings.push(text);
-            }
-        }
+        self.warnings
+            .extend(fits::crowded(&self.layout, &self.source.needs));
+        let briefs: Vec<&Brief> = briefs().collect();
+        self.warnings
+            .extend(fits::rows(&self.layout, &briefs, &sizes)?);
         Ok(())
     }
 
