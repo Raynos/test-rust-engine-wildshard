@@ -21,6 +21,7 @@ use crate::camera::WorldPos;
 use crate::change::{Place, Worn, ahead};
 use crate::feet::Feet;
 use crate::params::Choice;
+use crate::steeds::Steed;
 use crate::who::Who;
 
 /// Something this many metres off, on the way to the sun, still lays its shadow on it.
@@ -41,13 +42,9 @@ pub const LOADS: usize = 1;
 const ON: usize = 2;
 pub const FAILED: usize = 3;
 
-/// The horse's file, `packages/sdk/heroes/horse.ts`. Whoever is on foot can call him, in every zone.
-const HORSE: &str = "./data/horse.wshero";
 /// Seconds in which he is there, or gone again.
 const COMES: f32 = 0.35;
-/// The camera looks so many metres higher at somebody on a horse, and is as far off as on a board at this part of
-/// its speed: slow, and what a gallop adds.
-const HIGHER: f32 = 0.75;
+/// The camera is as far off as on a board at this part of its speed: slow, and what a gallop adds.
 const FARTHER: [f32; 2] = [0.4, 0.4];
 /// Radians that he goes up and down with the ground at most.
 const CLIMBS: f32 = 0.45;
@@ -169,9 +166,11 @@ pub struct Walks {
     now: Option<Now>,
     horse: Horse,
 }
-/// He comes under whoever calls him.
+/// The horse, or what else a zone has to ride. He comes under whoever calls him.
 #[derive(Default)]
 struct Horse {
+    /// Which one `body` is.
+    steed: Option<&'static Steed>,
     body: Body,
     failed: bool,
     player: Option<Player>,
@@ -276,21 +275,35 @@ impl Walks {
     }
 
     /// The next step towards having the horse, once somebody wants him. Returns what went wrong, once.
-    pub fn load_horse(&mut self, r: &mut Renderer, wanted: bool) -> Option<String> {
+    pub fn load_horse(
+        &mut self,
+        r: &mut Renderer,
+        wanted: bool,
+        steed: &'static Steed,
+    ) -> Option<String> {
         let horse = &mut self.horse;
+        if wanted && !horse.is(steed) {
+            // Only one of them is on the card.
+            r.mount = None;
+            *horse = Horse {
+                steed: Some(steed),
+                ..Default::default()
+            };
+        }
         // After a failure he is asked for again when he is called again.
         horse.failed &= wanted;
         if horse.failed || !wanted && horse.body.rests() {
             return None;
         }
         let card = (&r.gpu, &r.pools);
-        let why = (horse.body).load(card, &mut r.mount, HORSE.into(), true)?;
+        let why = (horse.body).load(card, &mut r.mount, steed.url.into(), true)?;
         (horse.failed, horse.body) = (true, Body::default());
         Some(why)
     }
     /// The place in `HAVE`, once he is wanted.
-    pub fn have_horse(&self) -> usize {
+    pub fn have_horse(&self, steed: &'static Steed) -> usize {
         match self.horse.body.state {
+            _ if !self.horse.is(steed) => LOADS,
             _ if self.horse.failed => FAILED,
             State::Ready => ON,
             _ => LOADS,
@@ -437,7 +450,12 @@ impl Walks {
             .as_ref()?
             .water();
         let look = Look {
-            feet: at + Vec3::Y * if on_horse { HIGHER } else { 0.0 },
+            feet: at
+                + Vec3::Y
+                    * match self.horse.steed {
+                        Some(s) if on_horse => s.higher,
+                        _ => 0.0,
+                    },
             velocity: motion.velocity,
             turn: o.turn,
             aspect: o.aspect,
@@ -525,6 +543,10 @@ impl Walks {
 }
 
 impl Horse {
+    fn is(&self, steed: &'static Steed) -> bool {
+        self.steed.is_some_and(|s| std::ptr::eq(s, steed))
+    }
+
     /// Goes on for `dt` seconds under somebody, or fades where he was left. Returns his saddle.
     fn go(
         &mut self,

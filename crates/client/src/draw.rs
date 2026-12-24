@@ -30,6 +30,7 @@ use crate::report::{Now, Parts, flag, frame, job, part};
 use crate::share::{Share, Taken};
 use crate::shared::{In, Shared};
 use crate::source::Recipe;
+use crate::steeds::Steed;
 use crate::who::Who;
 use crate::world::{Loading, World};
 use crate::{alloc, scene, spawn_worker};
@@ -210,8 +211,9 @@ struct App {
     presses: [i32; 5],
     /// On foot, on the hoverboard. And radians a second in which the camera comes round behind it.
     boards: bool,
-    /// Or on the horse. Never both.
+    /// Or on the horse, or what else the zone has to ride where H was pressed. Never both.
     horses: bool,
+    steed: &'static Steed,
     swings: f32,
     feet: Feet,
     winds: crate::winds::Coming,
@@ -528,6 +530,10 @@ impl App {
         }
         if h {
             self.horses = !(self.walking && self.horses);
+            if self.horses {
+                let world = self.world.as_ref();
+                self.steed = Steed::of(world.and_then(|w| w.hero_of(self.camera.at.cell)));
+            }
             (self.walking, self.boards) = (true, false);
         }
         let way = match (self.walking, self.noclip) {
@@ -542,13 +548,13 @@ impl App {
         self.put(Now::BoardWaits, waits as u8 as f64);
         // The horse, too, and he is fetched at the first H. Until then one goes on as one was.
         let horses = self.horses && self.walking;
-        let horse = self.hero.have_horse();
+        let horse = self.hero.have_horse(self.steed);
         let comes = horses && (horse == LOADS || self.hero.have(self.choice()) == LOADS);
         let fails = horses && horse == FAILED;
         self.put(Now::HorseWaits, if fails { 2 } else { comes as u8 } as f64);
         self.feet.mount(match () {
             _ if boards && !waits => Some(&touch::BOARD),
-            _ if horses && !comes && !fails => Some(&touch::HORSE),
+            _ if horses && !comes && !fails => Some(self.steed.mount),
             _ => None,
         });
         if self.walking && self.feet.known() == Known::Nothing {
@@ -894,7 +900,9 @@ impl App {
             let way = (self.camera.at, self.camera.velocity());
             let soon = self.boards || self.horses;
             let why = self.hero.load(r, choice, way, hero_of, soon);
-            let horse = self.hero.load_horse(r, self.horses && self.walking);
+            let horse = self
+                .hero
+                .load_horse(r, self.horses && self.walking, self.steed);
             for why in why.into_iter().chain(horse) {
                 tell(&self.scope, "warning", &why);
             }
@@ -1617,6 +1625,7 @@ async fn run(
         presses: PRESSES.map(|k| shared.load(k)),
         boards: false,
         horses: false,
+        steed: Steed::of(None),
         swings: 0.0,
         feet: Feet::default(),
         winds: crate::winds::Coming::default(),

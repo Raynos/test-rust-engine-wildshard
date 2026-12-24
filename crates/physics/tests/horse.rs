@@ -1,17 +1,20 @@
-//! Somebody on a horse in small made-up zones.
+//! Somebody on a horse, or on a camel, in small made-up zones.
 
 mod made;
 
 use glam::Vec3;
 use made::{HERE, block, floor, land};
-use physics::{HORSE, Rider, Touch, Wish};
+use physics::{CAMEL, HORSE, Mount, Rider, Touch, Wish};
 use std::f32::consts::FRAC_PI_2;
 
 const DT: f32 = 1.0 / 60.0;
 
 /// At `at`, looking along +x.
 fn on(at: Vec3) -> Rider {
-    Rider::on(&HORSE, at, Vec3::ZERO, FRAC_PI_2)
+    on_a(&HORSE, at)
+}
+fn on_a(mount: &'static Mount, at: Vec3) -> Rider {
+    Rider::on(mount, at, Vec3::ZERO, FRAC_PI_2)
 }
 fn ride(way: Vec3, run: bool) -> Wish {
     Wish {
@@ -137,4 +140,27 @@ fn wades_to_the_belly_and_turns_back() {
     assert!((r.ground().y + 1.0).abs() < 0.1, "at {}", r.ground());
     go(&t, &mut r, ride(Vec3::NEG_X, false), Some(0.0), 9.0);
     assert!(r.feet().x < 0.0, "he stays in the water: {}", r.feet());
+}
+
+#[test]
+fn a_camel_has_its_own_four_paces_and_jumps() {
+    let t = land(&floor(0.0), false);
+    let pushes = [(0.2, false), (0.6, false), (1.0, false), (1.0, true)];
+    for ((push, run), pace) in pushes.into_iter().zip(CAMEL.paces.unwrap()) {
+        let mut r = on_a(&CAMEL, Vec3::new(-90.0, 0.5, 0.0));
+        go(&t, &mut r, ride(Vec3::X * push, run), None, 5.0);
+        assert!((speed(&r) - pace).abs() < 0.05, "{} not {pace}", speed(&r));
+        assert!(r.rides() && r.ground().y.abs() < 0.03);
+        let jump = Wish {
+            jump: true,
+            ..ride(Vec3::X * push, run)
+        };
+        let [low, high] = go(&t, &mut r, jump, None, 2.0);
+        assert!(
+            low > -0.05 && (0.9..1.4).contains(&high),
+            "{low} to {high} m"
+        );
+        go(&t, &mut r, Wish::default(), None, 4.0);
+        assert!(speed(&r) < 0.01);
+    }
 }

@@ -983,8 +983,7 @@ fn change() {
                 let motion = Motion {
                     velocity,
                     on_ground: true,
-                    ride: None,
-                    sits: None,
+                    ..Default::default()
                 };
                 for (p, h) in players.iter_mut().zip(&heroes) {
                     p.go(h, motion, 1.0 / 60.0);
@@ -1050,8 +1049,7 @@ fn look() {
                 Motion {
                     velocity,
                     on_ground: true,
-                    ride: None,
-                    sits: None,
+                    ..Default::default()
                 },
                 1.0 / 60.0,
             );
