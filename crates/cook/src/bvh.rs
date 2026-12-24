@@ -77,6 +77,25 @@ impl Bvh {
         found.map(|id| (best.sqrt(), id))
     }
 
+    /// Whether any triangle that `counts` is within `limit`.
+    pub fn any_near(&self, p: Vec3, limit: f32, counts: impl Fn(u32) -> bool) -> bool {
+        let mut todo = vec![0u32; usize::from(!self.nodes.is_empty())];
+        while let Some(i) = todo.pop() {
+            let n = &self.nodes[i as usize];
+            if box_distance2(n, p) > limit * limit {
+                continue;
+            }
+            if n.count > 0 {
+                if (n.at..n.at + n.count).any(|k| counts(self.ids[k as usize]) && triangle_distance2(p, &self.tris[k as usize]) <= limit * limit) {
+                    return true;
+                }
+            } else {
+                todo.extend([n.at, i + 1]);
+            }
+        }
+        false
+    }
+
     /// The box around all of it.
     pub fn bounds(&self) -> Option<(Vec3, Vec3)> {
         self.nodes.first().map(|n| (n.min, n.max))

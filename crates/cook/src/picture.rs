@@ -1,5 +1,7 @@
 //! Texture tiles for `packing::PICTURE`: as small as they can be with an error that is good enough.
 
+use std::borrow::Cow;
+
 use format::coder::picture::{
     Learnt, Near, Opener, Picture, SIDE, SIZES, Source, Squares, blocks, step, texels,
 };
@@ -514,9 +516,110 @@ impl Coder<'_> {
     }
 }
 
+/// Blocks for the tiles that the cook's own are too far off for: under 28 dB. One line through four channels can't hold
+/// what they have nothing to do with each other: the two slopes of a relief, or four noises in one picture. There
+/// each block is written in whichever way is nearest, mostly with a scale of its own for one channel. A tile
+/// changes only if that makes it better by half a dB, and no channel is further off than before by more than one step of
+/// 255 on average.
+pub struct Careful(format::coder::astc::Careful);
+impl Default for Careful {
+    fn default() -> Self {
+        Self(format::coder::astc::Careful::new())
+    }
+}
+impl Careful {
+    /// The tile to go on with: `old` itself, or a better one.
+    pub fn tile<'a>(&self, old: &'a [u8], source: &Texels) -> Cow<'a, [u8]> {
+        if Tile::new(source).error(old) <= 65025.0 / 10f32.powf(LEAST / 10.0) {
+            return Cow::Borrowed(old);
+        }
+        let was = channels(old, source);
+        let mut weigh = [1.0; 4];
+        // What is best for all together may take from one. Then that one counts for more, and all is done again.
+        for _ in 0..16 {
+            let new = self.weighed(old, source, weigh);
+            let is = channels(&new, source);
+            let worse: [bool; 4] = std::array::from_fn(|k| is[k].sqrt() > was[k].sqrt() + 1.0);
+            if !worse.contains(&true) {
+                let better = is.iter().sum::<f32>() < was.iter().sum::<f32>() * 0.89;
+                return if better { Cow::Owned(new) } else { Cow::Borrowed(old) };
+            }
+            (0..4).filter(|k| worse[*k]).for_each(|k| weigh[k] *= 1.3);
+        }
+        Cow::Borrowed(old)
+    }
+    fn weighed(&self, old: &[u8], source: &Texels, weigh: [f32; 4]) -> Vec<u8> {
+        let mut new = Vec::with_capacity(AREA);
+        for (b, was) in old.as_chunks::<16>().0.iter().enumerate() {
+            let at = |x: usize, y: usize| (b / 32 * 4 + y) * SIDE + b % 32 * 4 + x;
+            let of = |k, x, y| source.source[at(x, y)][k] as f32;
+            let texels = std::array::from_fn(|k| std::array::from_fn(|y| std::array::from_fn(|x| of(k, x, y))));
+            let (block, _) = self.0.block(&texels, weigh);
+            let (mut before, mut after, mut n) = ([0f32; 4], [0f32; 4], 0);
+            // The furthest single texels: where opacity ends, opacity anywhere, and the colour of what is solid.
+            let furthest = |block: &[u8; 16], each: &mut dyn FnMut([u8; 4], [u8; 4], bool)| {
+                let mut most = [0u8; 3];
+                astc_decode::astc_decode_block(block, astc_decode::Footprint::new(4, 4), |x, y, c| {
+                    let at = at(x as usize, y as usize);
+                    let (from, used) = (source.source[at], source.used[at]);
+                    each(c, from, used);
+                    if used {
+                        let by = c[3].abs_diff(from[3]);
+                        if from[3] == 0 || from[3] == 255 && source.opacity {
+                            most[0] = most[0].max(by);
+                        }
+                        most[1] = most[1].max(by);
+                        if from[3] == 255 {
+                            most[2] = (0..3).map(|k| c[k].abs_diff(from[k])).fold(most[2], u8::max);
+                        }
+                    }
+                });
+                most
+            };
+            let old = furthest(was, &mut |c, from, used| {
+                (0..4).for_each(|k| before[k] += (c[k] as f32 - from[k] as f32).powi(2));
+                n += used as u32;
+            });
+            let is = furthest(&block, &mut |c, from, _| {
+                (0..4).for_each(|k| after[k] += (c[k] as f32 - from[k] as f32).powi(2));
+            });
+            // As in [`Limit`], but block by block.
+            let fits = is[0] <= old[0].max(EDGE)
+                && is[1] <= old[1].saturating_add(8).max(MOST)
+                && is[2] <= old[2].saturating_add(COLOUR[1]).max(COLOUR[0]);
+            // The old way is one of the new ones, but it looks for its ends a little longer.
+            let sum = |v: [f32; 4]| (0..4).map(|k| v[k] * weigh[k]).sum::<f32>();
+            new.extend_from_slice(if n > 0 && fits && sum(after) < sum(before) { &block } else { was });
+        }
+        new
+    }
+}
+/// The mean square of what each channel is off by, over the texels that belong to a picture.
+pub fn channels(blocks: &[u8], source: &Texels) -> [f32; 4] {
+    let (mut sum, mut n) = ([0f64; 4], 0);
+    for (b, block) in blocks.as_chunks::<16>().0.iter().enumerate() {
+        astc_decode::astc_decode_block(block, astc_decode::Footprint::new(4, 4), |x, y, c| {
+            let i = (b / 32 * 4 + y as usize) * SIDE + b % 32 * 4 + x as usize;
+            if source.used[i] {
+                (0..4).for_each(|k| sum[k] += (c[k] as f64 - source.source[i][k] as f64).powi(2));
+                n += 1;
+            }
+        });
+    }
+    sum.map(|v| (v / n.max(1) as f64) as f32)
+}
+
+/// A tile of a zone, packed anew.
+pub enum Made {
+    /// With loss, within its [`Limit`].
+    Small(Vec<u8>),
+    /// Nothing smaller is good enough, but blocks that are nearer to the source: see [`Careful`].
+    Better(Vec<u8>),
+    /// As it was.
+    Same,
+}
 /// Packs all tiles of a zone. `old`: their blocks as they were cooked. `sources`: from [`crate::texture::sources`].
-/// None where nothing is good enough: a tile with too many unrelated things in its channels.
-pub fn pack_all(old: &[u8], sources: &[Texels]) -> Result<Vec<Option<Vec<u8>>>, String> {
+pub fn pack_all(old: &[u8], sources: &[Texels]) -> Result<Vec<Made>, String> {
     let old = old.as_chunks::<AREA>().0;
     // Behind those of the pack comes the ground as seen from afar, which the cook paints itself.
     let ground = old.len().checked_sub(sources.len());
@@ -534,15 +637,21 @@ pub fn pack_all(old: &[u8], sources: &[Texels]) -> Result<Vec<Option<Vec<u8>>>, 
         maker: o.maker(),
         mean: Costs::new(tables, None),
     };
+    let careful = Careful::default();
     old.par_iter()
         .enumerate()
         .map(|(i, old)| {
             let Some(from) = sources.get(i) else {
-                return Ok(None);
+                return Ok(Made::Same);
             };
             let t = Tile::new(from);
             belongs(i, &t, old)?;
-            Ok(c.fit(&t, &Limit::ours(&t, old)).map(|c| c.pack))
+            let base = careful.tile(old, from);
+            Ok(match (c.fit(&t, &Limit::ours(&t, &base)), base) {
+                (Some(c), _) => Made::Small(c.pack),
+                (None, Cow::Owned(better)) => Made::Better(better),
+                (None, Cow::Borrowed(_)) => Made::Same,
+            })
         })
         .collect()
 }
