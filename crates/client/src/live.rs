@@ -139,6 +139,8 @@ pub struct Live {
     page: Vec<u8>,
     name: Option<Name>,
     others: Vec<Other>,
+    /// Whose crates counted last: a real server's, or the page's own.
+    decided: Option<bool>,
 }
 
 fn scope() -> DedicatedWorkerGlobalScope {
@@ -491,6 +493,16 @@ impl Live {
         };
         let server = self.server.iter().flatten();
         server.filter_map(|s| s.people.yards(now)).next().or(home)
+    }
+
+    /// Whether from now on another one than before decides where the crates are. Ask once a frame, before `yards`.
+    pub fn has_changed(&mut self, now: f64) -> bool {
+        let sides = self.server.iter().flatten();
+        let is_real = sides.filter_map(|s| s.people.yards(now)).next().is_some();
+        if !is_real && self.yards(now).is_none() {
+            return false;
+        }
+        self.decided.replace(is_real).is_some_and(|was| was != is_real)
     }
 
     /// The server's clock at that time, in seconds, once it is known. Whatever has a path goes by it.

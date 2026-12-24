@@ -130,7 +130,7 @@ impl Yards {
                         last: Some(lies(s.last)),
                         moves: s.moves,
                     });
-                    tumble.follow(touch, kind as u32, told, y.yours(), now, dt);
+                    tumble.follow(touch, kind as u32, told, y.yours(), now, dt, &|_, _| false);
                 }
             }
             None => tumble.alone(),

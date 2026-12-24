@@ -526,6 +526,9 @@ impl App {
         }
         if let Some(w) = &mut self.world {
             let kind_at = |cell| w.kind_at(cell);
+            if self.live.has_changed(raf) {
+                self.feet.new_server();
+            }
             let (told, at) = (self.live.yards(raf), self.camera.at);
             self.feet.follow(told, &kind_at, at, raf, dt, self.saw);
             let mut show = |kind, drawn: &[[u32; 3]], at, turn| w.pushed.put(kind, drawn, at, turn);
