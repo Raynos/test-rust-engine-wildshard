@@ -1,0 +1,122 @@
+// Is everything that the page may ask for among the files that go online?
+//
+//   node tools/pages/asked.ts <built page> <shard files> <world>
+//
+// Before `prepare.ts` with its folders, or after it with <out>/site and <out>/data. Release 38 was built and tested,
+// and nobody had seen that H in Pine Hollow asks for an elk that was in no folder: a missing file is only noticed by
+// whoever does the one thing that needs it.
+//
+// The names come out of the page's scripts, its style sheets and index.html, out of the engine's source (crates/), and
+// once more out of the built engine itself. Where a name is put together, `NAMES` says which ones there can be. A new
+// way to put one together is an error until it stands there. What may be missing stands in `MAY_LACK`, with the reason.
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { zstdDecompressSync } from 'node:zlib';
+
+/** No files, or files that this release may do without, and why. */
+export const MAY_LACK: Record<string, string> = {
+  'client_bg.js': 'the name by which the built engine asks for its functions, and no file',
+  'life_bg.js': 'the name by which the built engine asks for its functions, and no file',
+};
+
+const ENDS = 'js|css|html|wasm|webp|png|jpe?g|svg|ico|txt|m4a|bin|json|ws[a-z]+|tables|kinds|ways|loose|shade|winds|water|carries';
+const without = (text: string) => text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|\s)\/\/.*$/gm, '$1');
+const plain = (name: string) => name.replace(/^\.?\//, '').replace(/\?.*$/s, '');
+
+/** What a script, a style sheet or index.html names, with `*` for each part that is only known when it runs. */
+export function inPage(text: string): string[] {
+  const hole = String.raw`\$\{(?:[^{}"'\x60]|"[^"]*"|'[^']*')*\}`, found: string[] = [], bare = without(text);
+  for (const m of bare.matchAll(new RegExp(`(["'\`])((?:\\.?/)?(?:[\\w./-]|${hole})+\\.(?:${ENDS}|${hole}))(?:\\?[^"'\`]*)?\\1`, 'g'))) found.push(m[2]!.replace(new RegExp(hole, 'g'), '*'));
+  for (const m of bare.matchAll(/url\(\s*["']?([^"')]+)["']?\s*\)/g)) if (!/^(data:|#|https?:)/.test(m[1]!)) found.push(m[1]!);
+  return found.map(plain).filter((n) => !/^_bg\.wasm$/.test(n));
+}
+
+/** The same for the engine's source, up to its tests. */
+export function inEngine(text: string): string[] {
+  const bare = without(text.split(/^#\[cfg\(test\)\]\s*\nmod /m)[0]!), found: string[] = [];
+  for (const m of bare.matchAll(/"(\.\/[^"\s]+)"/g)) found.push(m[1]!.replace(/\{[^}]*\}/g, '*'));
+  // `url.replace(".wsworld", ".kinds")`: beside the world's file.
+  for (const m of bare.matchAll(/replace\("\.wsworld", "(\.\w+)"\)/g)) found.push(`data/*${m[1]}`);
+  // `Coming::text("carries")`: `winds.rs` puts that behind the world's name.
+  for (const m of bare.matchAll(/(?:Coming::text|Self::new)\("([a-z]+)"/g)) if (/winds|water|carries|Coming/.test(bare)) found.push(`data/*.${m[1]}`);
+  return found.map(plain);
+}
+
+/** The names of the zones that a world file has. `prepare.ts` packs it. */
+export function zonesIn(sent: Buffer): string[] {
+  const file = sent.readUInt32LE(0) === 0xfd2fb528 ? zstdDecompressSync(sent) : sent;
+  if (file.toString('latin1', 0, 8) !== 'WSWORLD1') throw new Error('this is no world file');
+  for (let at = 128; at < file.readUInt32LE(12); at += 32) {
+    if (file.toString('latin1', at, at + 4) !== 'SHRD') continue;
+    const [stride, from, rows] = [4, 8, 12].map((n) => file.readUInt32LE(at + n)) as [number, number, number];
+    return [...Array(rows)].map((_, i) => file.toString('utf8', from + i * stride + 40, from + i * stride + 80).replace(/\0.*$/s, ''));
+  }
+  throw new Error('this world file has no zones');
+}
+
+export interface Known { world: string; zones: string[]; heroes: string[]; music: string[] }
+/** Which names there can be where one is put together. */
+const NAMES: Record<string, (k: Known) => string[]> = {
+  'data/*.wsworld': (k) => [`data/${k.world}.wsworld`],
+  'data/*.kinds': (k) => [`data/${k.world}.kinds`],
+  'data/*.ways': (k) => [`data/${k.world}.ways`],
+  'data/*.winds': (k) => [`data/${k.world}.winds`],
+  'data/*.water': (k) => [`data/${k.world}.water`],
+  'data/*.carries': (k) => [`data/${k.world}.carries`],
+  // In `winds.rs` and `village.js`: the three before this one.
+  'data/*.*': (k) => ['winds', 'water', 'carries'].map((e) => `data/${k.world}.${e}`),
+  'data/*.wshard': (k) => k.zones.map((z) => `data/${z}.wshard`),
+  'data/*.tables': (k) => k.zones.map((z) => `data/${z}.tables`),
+  'data/*.wshero': (k) => k.heroes.map((h) => `data/${h}.wshero`),
+  'data/music-*.m4a': (k) => k.music.map((m) => `data/music-${m}.m4a`),
+  'menu/above-*.webp': (k) => k.zones.map((z) => `menu/above-${z}.webp`),
+  // The first zone's wide picture is loading.webp.
+  'menu/**.webp': (k) => k.zones.flatMap((z) => [`menu/${z}.webp`, ...(z === 'village' ? [] : [`menu/${z}-wide.webp`])]),
+  // `live.rs` starts one of these two.
+  '*.js': () => ['live.js', 'village.js'],
+};
+
+/** Every file name that `found` stands for, and those ways to put one together that nobody has told this check. */
+export function spelled(found: Iterable<string>, known: Known): { files: Set<string>; unknown: string[] } {
+  const files = new Set<string>(), unknown: string[] = [];
+  for (const name of new Set(found)) {
+    if (!name.includes('*')) files.add(name);
+    else if (NAMES[name]) for (const n of NAMES[name](known)) files.add(n);
+    else unknown.push(name);
+  }
+  return { files, unknown };
+}
+
+const all = (folder: string, end: RegExp): string[] => readdirSync(folder, { recursive: true, encoding: 'utf8' }).filter((n) => end.test(n)).map((n) => join(folder, n));
+/** What is wrong, and how many files were asked for. `crates` is the source that the engine was built from. */
+export function check(page: string, data: string, world: string, crates: string): { wrong: string[]; files: number } {
+  const wrong: string[] = [], found = new Map<string, string>();
+  const add = (names: string[], where: string) => { for (const n of names) if (!found.has(n)) found.set(n, where); };
+  for (const f of all(page, /\.(js|css|html)$/)) add(inPage(readFileSync(f, 'utf8')), f.slice(page.length + 1));
+  for (const c of ['client', 'life', 'bots']) for (const f of all(join(crates, c, 'src'), /\.rs$/)) if (!/(^|[/_])tests?\.rs$/.test(f)) add(inEngine(readFileSync(f, 'utf8')), f.slice(crates.length + 1));
+  for (const f of all(page, /\.wasm$/)) add([...readFileSync(f).toString('latin1').matchAll(new RegExp(`\\./(data/[\\w-]+\\.(?:${ENDS}))(?![\\w])`, 'g'))].map((m) => m[1]!), f.slice(page.length + 1));
+
+  const heroes = [...readFileSync(join(crates, 'client/src/who.rs'), 'utf8').matchAll(/^\s*hero\("([\w-]+)"/gm)].map((m) => m[1]!);
+  const script = existsSync(join(page, 'music.js')) ? readFileSync(join(page, 'music.js'), 'utf8') : '';
+  const music = [...(/const LOOPS = \{([\s\S]*?)\};/.exec(script)?.[1] ?? '').matchAll(/["']?([a-z-]+)["']?: [\d.]+/g)].map((m) => m[1]!);
+  const zones = zonesIn(readFileSync(join(data, `${world}.wsworld`)));
+  // Nothing is asked for where a list is empty, so an empty one would pass.
+  for (const [what, list] of Object.entries({ heroes, zones, ...(script ? { music } : {}) })) if (!list.length) wrong.push(`no ${what} found: this check no longer understands where they stand`);
+
+  const { files, unknown } = spelled(found.keys(), { world, zones, heroes, music });
+  for (const n of unknown) wrong.push(`${n} in ${found.get(n)}: nobody has told tools/pages/asked.ts which names that can be`);
+  for (const n of [...files].sort()) {
+    if (MAY_LACK[n] || existsSync(n.startsWith('data/') ? join(data, n.slice(5)) : join(page, n))) continue;
+    wrong.push(`${n} is missing. ${found.has(n) ? `It stands in ${found.get(n)}` : 'Its name is put together'}`);
+  }
+  return { wrong, files: files.size };
+}
+
+if (import.meta.main) {
+  const [page, data, world] = process.argv.slice(2);
+  if (!page || !data || !world) throw new Error('Usage: asked.ts <built page> <shard files> <world>');
+  const { wrong, files } = check(page, data, world, join(import.meta.dirname, '../../crates'));
+  for (const w of wrong) console.log(`WRONG ${w}`);
+  console.log(wrong.length ? `${wrong.length} wrong: the page asks for ${files} files` : `all right: the page asks for ${files} files, and all are there`);
+  process.exitCode = wrong.length ? 1 : 0;
+}
