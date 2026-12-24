@@ -633,7 +633,7 @@ impl Walker {
             };
             if self.leans > LEANS {
                 self.leans = 0.0;
-                if !self.carried.is_on() && self.in_a_pit(touch, near) {
+                if !self.rides_well() && self.in_a_pit(touch, near) {
                     let again = self.pit.is_some_and(|p| p.distance(self.feet) < 0.3);
                     self.tries = if again { self.tries + 1 } else { 1 };
                     if self.tries >= TRIES
@@ -678,8 +678,7 @@ impl Walker {
             if self.stalled > 1.5 {
                 self.stalled = 0.;
                 if let Some(back) = self.trail[1]
-                    // A lift's shaft is no pit: the lift takes them out of it.
-                    && (!self.carried.is_on() && self.in_a_pit(touch, near)
+                    && (!self.rides_well() && self.in_a_pit(touch, near)
                         || touch.inside(near, middle(self.feet)))
                 {
                     self.backtrack(back);
@@ -720,6 +719,12 @@ impl Walker {
         {
             self.rescue(touch, near);
         }
+    }
+
+    /// It stands on something that moves, and not only on its edge, with rock behind it. For them a lift's shaft is no
+    /// pit: the lift takes them out of it.
+    fn rides_well(&self) -> bool {
+        self.carried.is_on() && self.settled
     }
 
     fn backtrack(&mut self, back: Vec3) {
