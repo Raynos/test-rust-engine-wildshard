@@ -1157,7 +1157,11 @@ impl Engine {
             let (module, pipeline_layout) = (&module, &pipeline_layout);
             orders.push(Order::new(format!("baked look {bits}"), move || {
                 let variant = Variant::from_bits(bits);
-                let m = module(wgsl::group(&[], variant.alpha));
+                let mut code = wgsl::group(&[], variant.alpha);
+                if gpu.has_f16 {
+                    code = wgsl::with_halves(&code);
+                }
+                let m = module(code);
                 let d = WorldDescriptor::new(gpu, pipeline_layout, variant);
                 d.set_module(&m);
                 start(&d.whole, m)

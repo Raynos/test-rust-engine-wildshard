@@ -157,6 +157,8 @@ struct Browser {
     /// One for each `Variant::bits`, then the sky's.
     descriptors: Vec<WorldDescriptor>,
     module_descriptor: js_sys::Object,
+    /// The device has half floats: see `wgsl::with_halves`.
+    halves: bool,
     jobs: Vec<Job>,
     inbox: Inbox,
 }
@@ -193,6 +195,7 @@ impl Browser {
                 .chain([WorldDescriptor::sky(gpu, layout)])
                 .collect(),
             module_descriptor: obj(&[]),
+            halves: gpu.has_f16,
             jobs: (0..outstanding).map(make_job).collect(),
             inbox,
         }
@@ -400,7 +403,13 @@ impl PipelineManager {
             .as_ref()
             .expect_throw("a queued group has code");
         let b = &mut self.browser;
-        set(&b.module_descriptor, "code", code);
+        if b.halves {
+            let [first, whole, half] = crate::wgsl::HALVES;
+            let code = JsString::from(first).concat(&code.replace(whole, half));
+            set(&b.module_descriptor, "code", &code);
+        } else {
+            set(&b.module_descriptor, "code", code);
+        }
         let module = b
             .device
             .create_shader_module(b.module_descriptor.unchecked_ref());

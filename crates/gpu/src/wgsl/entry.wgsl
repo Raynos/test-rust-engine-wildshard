@@ -1,20 +1,48 @@
 @group(0) @binding(3) var<storage, read> ws_seen: array<SeenRow>;
 @group(0) @binding(4) var<storage, read> ws_instances: array<InstanceRow>;
 
-struct Varying {
+// Half floats where the browser has them: see `wgsl::with_halves`.
+alias Half4 = vec4f;
+
+// What goes from the points to the pixels. The card writes all of it to memory for every point before it draws
+// anything, and there are millions of points, so it is packed: colours, normals and light need no more than halves.
+struct Packed {
   @builtin(position) clip: vec4f,
   // With several samples the middle of a pixel may lie outside the triangle, and what is read
   // there is no colour or normal of it: stray pixels on far things. `centroid` stays inside.
-  @location(0) @interpolate(perspective, centroid) pos: vec3f,           // zone metres
-  @location(1) @interpolate(perspective, centroid) to_eye: vec3f,
-  @location(2) @interpolate(perspective, centroid) nrm: vec3f,
-  @location(3) @interpolate(perspective, centroid) uv: vec2f,
-  @location(4) @interpolate(perspective, centroid) col: vec4f,           // the author's point colour x tint
-  @location(5) @interpolate(perspective, centroid) extra: vec4f,
-  @location(6) @interpolate(perspective, centroid) baked: vec4f,         // the baked colour x tint, and glow
-  @location(7) @interpolate(perspective, centroid) light: vec2f,         // baked sun, baked sky
-  @location(8) @interpolate(flat) ids: vec4u,   // space, material, bits | cluster flags << 24, instance
-  @location(9) @interpolate(flat) lamps: vec3u, // as in SeenRow
+  @location(0) @interpolate(perspective, centroid) to_eye: vec4f,        // and baked sky
+  @location(1) @interpolate(perspective, centroid) uv: vec2f,
+  @location(2) @interpolate(perspective, centroid) nrm: Half4,           // and baked sun
+  @location(3) @interpolate(perspective, centroid) col: Half4,           // the author's point colour x tint
+  @location(4) @interpolate(perspective, centroid) extra: Half4,
+  @location(5) @interpolate(perspective, centroid) baked: Half4,         // the baked colour x tint, and glow
+  @location(6) @interpolate(flat) ids: vec3u,   // space | material << 16, bits | cluster flags << 24, instance
+  @location(7) @interpolate(flat) lamps: vec3u, // as in SeenRow
+}
+// The same as a pixel uses it.
+struct Varying {
+  clip: vec4f,
+  pos: vec3f,      // zone metres
+  to_eye: vec3f,
+  nrm: vec3f,
+  uv: vec2f,
+  col: vec4f,
+  extra: vec4f,
+  baked: vec4f,
+  light: vec2f,    // baked sun, baked sky
+  ids: vec4u,      // space, material, bits | cluster flags << 24, instance
+  lamps: vec3u,
+}
+fn ws_unpack(o: Packed) -> Varying {
+  let inst = ws_instances[o.ids.z];
+  return Varying(o.clip, -ws_base(inst) - o.to_eye.xyz, o.to_eye.xyz, vec3f(o.nrm.xyz), o.uv, vec4f(o.col), vec4f(o.extra),
+                 vec4f(o.baked), vec2f(f32(o.nrm.w), o.to_eye.w),
+                 vec4u(o.ids.x & 0xffffu, o.ids.x >> 16u, o.ids.y, o.ids.z), o.lamps);
+}
+// From the eye to the corner of the zone that a copy belongs to.
+fn ws_base(inst: InstanceRow) -> vec3f {
+  let cell = vec2f(ws_home(inst) - ws_frame.cam_cell.xy) * CELL;
+  return vec3f(cell.x, 0.0, cell.y) - ws_frame.cam_pos.xyz;
 }
 
 fn ws_oct(e: vec2f) -> vec3f {
@@ -40,7 +68,7 @@ fn ws_point(at: u32) -> Stored {
                 vec4f(root.rgb * root.rgb, root.a * root.a * 16.0), unpack4x8unorm(w3).zw);
 }
 
-@vertex fn vs(@builtin(vertex_index) index: u32) -> Varying {
+@vertex fn vs(@builtin(vertex_index) index: u32) -> Packed {
   let placed = ws_seen[index >> 6u];
   let c = ws_cluster(placed.cluster);
   let inst = ws_instances[placed.instance];
@@ -102,8 +130,7 @@ fn ws_point(at: u32) -> Stored {
   v.origin = vec3f(inst.r0.w, inst.r1.w, inst.r2.w);
   v.seed = fract(inst.seed);
   v.time = ws_frame.cam_pos.w;
-  let cell = vec2f(ws_home(inst) - ws_frame.cam_cell.xy) * CELL;
-  let base = vec3f(cell.x, 0.0, cell.y) - ws_frame.cam_pos.xyz;
+  let base = ws_base(inst);
   v.eye = -base;
 
   if ((placed.bits & 8u) != 0u) {
@@ -118,20 +145,18 @@ fn ws_point(at: u32) -> Stored {
   }
   let rel = v.pos + base;
 
-  var o: Varying;
+  var o: Packed;
   o.clip = ws_frame.view_proj * vec4f(rel, 1.0);
   o.clip.z *= 1.0 + f32(placed.tie & 0xffu) * exp2(-23.0);   // at most 3 cm at 1 km, in depth alone
   if ((index >> 6u) < WARM_CLUSTERS) {   // a hidden first draw covers its whole target
     o.clip = vec4f(f32(index & 1u) * 4.0 - 1.0, f32((index >> 1u) & 1u) * 4.0 - 1.0, 0.5, 1.0);
   }
-  o.pos = v.pos;
-  o.to_eye = -rel;
-  o.nrm = v.nrm;
+  let light = own.light * unpack4x8unorm(inst.space).zw;
+  o.to_eye = vec4f(-rel, light.y);
+  o.nrm = Half4(vec4f(v.nrm, light.x));
   o.uv = v.uv;
-  o.col = v.col;
-  o.extra = v.extra;
-  o.baked = baked;
-  o.light = own.light * unpack4x8unorm(inst.space).zw;
+  o.col = Half4(v.col);
+  o.baked = Half4(baked);
   // The baked look has no use for `uv` and `extra`, and a cluster that never had another look keeps
   // in its u how much it is ground. So `uv` becomes the place in the picture of the ground, `extra.x`
   // that weight, and the material's number says so. The place is taken before the cell's turn, since
@@ -139,15 +164,16 @@ fn ws_point(at: u32) -> Stored {
   var look = material;
   if (z.box_min.w > 0.0 && c.material == BAKED && (c.flags & HAS_UV) == 0u) {
     look = BAKED;
-    o.extra.x = v.uv.x;
+    v.extra.x = v.uv.x;
     // Only a far record counts in steps this fine. It slides into a block of zones, which can't
     // wear a picture, so the picture goes as the block comes.
-    if (c.uv_step.x < 2e-5) { o.extra.x *= f32(weight) / 65535.0; }
+    if (c.uv_step.x < 2e-5) { v.extra.x *= f32(weight) / 65535.0; }
     o.uv = local.xz / CELL + 0.5;
   }
   // The draw list isn't needed any more; bit 4 now says the material has standard numbers.
   let bits = (placed.bits & 0xffc00fu) | select(0u, 16u, (placed.bits & STANDARD) != 0u) | select(0u, BARE, bare);
-  o.ids = vec4u(space, look, bits | (c.flags << 24u), placed.instance);
+  o.extra = Half4(v.extra);
+  o.ids = vec3u(space | (look << 16u), bits | (c.flags << 24u), placed.instance);
   o.lamps = vec3u(placed.lamps, placed.lamp_base);
   if (ws_frame.cam_cell.z != 0) {
     // For test tools: a colour for this cluster of this copy, the same in every frame.
@@ -155,7 +181,7 @@ fn ws_point(at: u32) -> Stored {
     let shape = ws_pcg(ws_pages[page + 1u] * 1024u + (placed.cluster - page) / 16u + (space << 25u));
     let name = ws_pcg(shape ^ ws_pcg(bitcast<u32>(inst.r0.w) ^ ws_pcg(bitcast<u32>(inst.r2.w)))
                       ^ (u32(ws_home(inst).x * 4096 + ws_home(inst).y) * 0x9e3779b1u));
-    o.baked = vec4f(vec3f((vec3u(name) >> vec3u(0u, 8u, 16u)) & vec3u(255u)) / 255.0, 1.0);
+    o.baked = Half4(vec4f(vec3f((vec3u(name) >> vec3u(0u, 8u, 16u)) & vec3u(255u)) / 255.0, 1.0));
   }
   return o;
 }
@@ -180,7 +206,8 @@ fn ws_pixel(v: Varying, front: bool, ddx: vec2f, ddy: vec2f, dx: vec3f, dy: vec3
                  ddx, ddy, dx, dy, vec3f(r0, r1, r2), front, v.clip.xy, air);
 }
 
-@fragment fn fs(v: Varying, @builtin(front_facing) front: bool) -> @location(0) vec4f {
+@fragment fn fs(o: Packed, @builtin(front_facing) front: bool) -> @location(0) vec4f {
+  let v = ws_unpack(o);
   let p = ws_pixel(v, front, dpdx(v.uv), dpdy(v.uv), -dpdx(v.to_eye), -dpdy(v.to_eye));
   let unlit = ((v.ids.z >> 24u) & UNLIT) != 0u;
   let z = ws_zones[v.ids.x];

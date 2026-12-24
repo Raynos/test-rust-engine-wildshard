@@ -303,6 +303,23 @@ fn join(shaders: &[ZoneShader], sky: Option<&ZoneShader>, entry: &str) -> String
     out
 }
 
+/// What goes in front of a module with half floats, and the line that they change.
+pub const HALVES: [&str; 3] = [
+    "enable f16;\n",
+    "alias Half4 = vec4f;",
+    "alias Half4 = vec4<f16>;",
+];
+
+/// The same module with half floats for what goes from the points to the pixels, for a device that has
+/// `shader-f16`. A module without that line is left as it is.
+pub fn with_halves(code: &str) -> String {
+    let [first, whole, half] = HALVES;
+    match code.split_once(whole) {
+        Some((before, after)) => [first, before, half, after].concat(),
+        None => code.to_string(),
+    }
+}
+
 /// Names a group by its code (FNV-1a, 64 bits). The cook may supply a stronger hash.
 pub fn content_hash(wgsl: &str) -> u64 {
     wgsl.bytes().fold(0xcbf2_9ce4_8422_2325, |h, b| {
@@ -359,7 +376,9 @@ mod tests {
     fn engine_shaders_are_valid() {
         for alpha in [Alpha::Solid, Alpha::Mask, Alpha::Blend, Alpha::Add] {
             check(&group(&[], alpha));
+            check(&with_halves(&group(&[], alpha)));
         }
+        assert_eq!(with_halves(TONE), TONE);
         check(&sky(None));
         check(&sky(Some(&shader("dusk", false))));
         for (entry, code) in cut_steps(&crate::rows::PoolSizes::LAPTOP) {
@@ -403,6 +422,9 @@ mod tests {
             .into();
         let code = group(&shaders, Alpha::Mask);
         check(&code);
+        let halves = with_halves(&code);
+        assert!(halves.starts_with("enable f16;") && halves.contains("alias Half4 = vec4<f16>;"));
+        check(&halves);
         for (i, s) in shaders.iter().enumerate() {
             assert!(code.contains(&format!("case {i}u: {{ s = surface_{}(", s.name)));
             assert_eq!(
