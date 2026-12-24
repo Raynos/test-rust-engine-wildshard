@@ -42,6 +42,28 @@ fn surface_fen_water(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
 }`,
 });
 
+/** Bark and leaves of the travel version: matt, with the light of the caps below, which `parts/fen.ts` puts into the points' colours. */
+export const tree = wgsl({
+  name: 'fen_tree',
+  params: { colour: '#1f3d2a', rough: 0.85 },
+  code: `
+fn surface_fen_tree(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
+  return Surface($colour, 1.0, p.nrm, $rough, p.col.rgb, 0.0, 0.0);
+}`,
+});
+
+/** What glows, in the travel version: the low mist doesn't hide it, only the thin haze that lies over the whole zone. */
+export const glowing = wgsl({
+  name: 'fen_glowing',
+  params: { colour: '#3ff2e0', light: '#3ff2e0', bright: 1, rough: 0.4, haze: '#14243a', thick: 0.003 },
+  code: `
+fn surface_fen_glowing(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
+  let depth = $thick * p.air;
+  let clear = exp(-depth * depth);
+  return Surface($colour * clear, 1.0, p.nrm, $rough, mix($haze, $light * $bright, clear), 0.0, 0.0);
+}`,
+});
+
 /** Fireflies: each wanders round its own spot. */
 export const drift = wgsl({
   name: 'fen_drift',

@@ -28,7 +28,7 @@ export function layRoads(zone: Zone): void {
   zone.road('north-south', { ...look, points: northSouth, from: 'north', to: 'south' });
 }
 /** The live zone's land with the roads in it, for placing things. */
-export const roadLand = (zone: Zone): Land => ({ height: (x, z) => zone.heightAt(x, z), colour: fenColour, toRoad: (x, z) => outsideRoads(zone.roads, x, z) + WIDTH / 2 });
+export const roadLand = (zone: Zone): Land => ({ height: (x, z) => zone.heightAt(x, z), colour: fenColour, toRoad: (x, z) => outsideRoads(zone.roads, x, z) + WIDTH / 2, travel: true });
 
 export function addRoads(zone: Zone, M: Materials): void {
   zone.part('bridge', (part) => {
