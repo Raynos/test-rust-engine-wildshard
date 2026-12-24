@@ -817,6 +817,25 @@ Nothing is open. All settled on 2026-12-22:
 
 Newest first. Each line says what the plan said, what happened, and what replaced it.
 
+- **2026-12-23, release 34 is online (20:59).** A hero for each of the eight zones, the change from the
+  spirit into them at the zone's edge, real falling after F, low steps, the map on M and a minimap,
+  music for every zone and the roads, Sky Reach's winds, credits. The page was built from 54367f3
+  and got the menu files of e0de748 around the same engine.
+- **2026-12-23, finished light goes out of the small zones.** Jake had approved the look, but two pictures
+  from the very same spot showed a patch of the village's meadow in another green, with a hard edge.
+  Finished light has no sheen; ground seen only from 240 m on lost it at its cluster's border. All nine
+  zones that had it were over 3 of 255 at a border. Without it all ten take about 416 MB, not 357.
+  Lesson: compare small and large files from one spot with a stopped clock, and look for edges, not
+  only for the share of changed pixels.
+- **2026-12-23, Sky Reach's Heights were a ring without a way down.** The room opens the winds home by
+  quests, and we have none. Two of them now blow from the start. Whoever falls on an island without a
+  way on is put back after 4 s.
+- **2026-12-23, what moves can carry.** Lifts, ferries and ships get their solid shape from a small file
+  beside the zone, as the winds do, so no zone has to be cooked again for it. The same way is open to
+  ladders and to crates one can push.
+- **2026-12-23, the native app has begun** (crates/app, Mac first): the same source compiles for both; a thin
+  layer with the browser's names stands on wgpu, threads and files. The browser build must stay the
+  same to the byte.
 - **2026-12-23, release 33 is online (19:51).** Near see-through surfaces keep a fixed order (the lava
   no longer flickers), triangles hidden by hills and houses are left out, copies in Pine Hollow and
   Driftwood keep their shade from afar, and the page reads the new small zone form.
