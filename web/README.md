@@ -133,9 +133,10 @@ within a minute was the last: then it stops with a message (`Page::again` in
 
 **A card that says nothing.** The next picture waits until the card has reported the last one as finished. Safari's
 engine was once seen to stop for good after the first picture, most likely because that report never came. So after 3 s
-of drawing without a report one more picture goes out all the same, and the report `silent-card` has the numbers. If
+of drawing without a report one more picture goes out all the same, up to three times in a row, and the report
+`silent-card` has the numbers. If
 nothing at all comes from the card for 10 s, or for 25 s while shaders are being made, it counts as lost and is opened
-again, at most three times. If it isn't open after 30 s, the page loads itself again, at most three times in ten minutes
+again, at most three times. The first time takes nothing away from the picture. If it isn't open after 30 s, the page loads itself again, at most three times in ten minutes
 (`crates/gpu/src/reports.rs`). After that a message says so.
 
 With `middle` the card may be two frames behind. With `small` it is one, and the picture has one

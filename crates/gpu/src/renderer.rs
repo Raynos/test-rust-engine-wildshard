@@ -448,8 +448,11 @@ impl Renderer {
 
     /// Once at the start of each frame, `seconds` after the last: is the card keeping up, and does it still answer?
     pub fn look_at_card(&mut self, seconds: f32) -> Silence {
-        let (made, now) = (self.pipelines.scheduler().totals(), self.pipelines.scheduler().in_browser());
-        self.reports.pass(seconds, made.finished + made.failed, now > 0, now_ms())
+        let shaders = self.pipelines.scheduler();
+        let (made, now) = (shaders.totals(), shaders.counts());
+        // The first draw of a new one may take as long as making it.
+        let makes = shaders.in_browser() > 0 || now.warming > 0;
+        self.reports.pass(seconds, made.finished + made.failed, makes, now_ms())
     }
 
     /// How it stands with the card, for a report.

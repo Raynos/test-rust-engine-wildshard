@@ -1499,9 +1499,12 @@ async fn restart(app: Rc<RefCell<App>>) {
     let (state, params, groups, blame) = {
         let mut a = app.borrow_mut();
         let loading = a.settled_at.is_none();
-        let blame = loss::blame(&reason, loading, a.losses);
+        // The first silence may be the browser's own fault. It costs this player no shader and no sharpness.
+        a.silences += loss::silent(&reason) as u32;
+        let excused = loss::silent(&reason) && a.silences == 1;
+        let blame = if excused { Blame::Nobody } else { loss::blame(&reason, loading, a.losses) };
         // A card that goes away by itself may be unable to bear all we take, so take less.
-        let less = a.taken.less().filter(|_| !on_purpose);
+        let less = a.taken.less().filter(|_| !on_purpose && !excused);
         a.losses += !switching as u32;
         let busy = match &a.world {
             Some(w) => w.busy_shaders(&old),
@@ -1519,12 +1522,11 @@ async fn restart(app: Rc<RefCell<App>>) {
             false => std::mem::replace(&mut a.lost_at[slot], now),
         };
         // While there is something to give up, that is tried first.
-        if now - first < LOSSES_MS && less.is_none() {
+        if now - first < LOSSES_MS && less.is_none() && !excused {
             let text =
                 format!("{MANY_LOSSES} times in a minute the graphics card was lost: {reason}");
             return fail(&a.scope, &a.shared, &text);
         }
-        a.silences += loss::silent(&reason) as u32;
         if a.silences > MANY_SILENCES {
             let text = format!("{} times the graphics card was lost: {reason}", a.silences);
             return fail(&a.scope, &a.shared, &text);
