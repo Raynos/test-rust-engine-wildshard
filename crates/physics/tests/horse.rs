@@ -145,10 +145,11 @@ fn wades_to_the_belly_and_turns_back() {
 
 #[test]
 fn a_camel_and_a_boar_have_their_own_four_paces_and_jumps() {
-    paces_and_jumps(&CAMEL, 0.9..1.4);
-    paces_and_jumps(&BOAR, 2.1..2.7);
+    paces_and_jumps(&CAMEL, 0.9..1.4, 0.05);
+    // From twice the height he comes down faster, and the spring gives a little more.
+    paces_and_jumps(&BOAR, 2.1..2.7, 0.08);
 }
-fn paces_and_jumps(mount: &'static Mount, height: Range<f32>) {
+fn paces_and_jumps(mount: &'static Mount, height: Range<f32>, gives: f32) {
     let t = land(&floor(0.0), false);
     let pushes = [(0.2, false), (0.6, false), (1.0, false), (1.0, true)];
     for ((push, run), pace) in pushes.into_iter().zip(mount.paces.unwrap()) {
@@ -161,7 +162,7 @@ fn paces_and_jumps(mount: &'static Mount, height: Range<f32>) {
             ..ride(Vec3::X * push, run)
         };
         let [low, high] = go(&t, &mut r, jump, None, 2.0);
-        assert!(low > -0.05 && height.contains(&high), "{low} to {high} m");
+        assert!(low > -gives && height.contains(&high), "{low} to {high} m");
         go(&t, &mut r, Wish::default(), None, 4.0);
         assert!(speed(&r) < 0.01);
     }
