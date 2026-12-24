@@ -7,6 +7,11 @@
 After that nobody touches the cook's code or a zone's source until all ten zones are
 cooked and photographed. Trials run on numbers and in the cloud.
 
+**The hard stop.** The cook takes no pack whose source isn't on main. Whoever builds a pack
+stamps it with its commit, and the recook refuses a pack without a stamp, with another sum,
+with a commit that isn't on main, or if main has changed since in what the pack is made
+from. None of the ten packs that lie ready has one: all are built anew after the freeze.
+
 A yes names its proof with three numbers: what was counted, in how many places, in how
 many of the ten zones. "Proven" is about the change itself. The pictures of the
 finished files come on top, for every zone.
@@ -52,6 +57,8 @@ Who: **zones** (sources and picture blocks), **cook** (cook and file form), **gr
 | 20a | No white lines in the mill race | Mossgate | zones | branch 13493f9 |
 | 20b | No second sheet over the race | Mossgate | zones | branch 13493f9 |
 | 20c | No grass in points up the rock | Mossgate | zones | branch 13493f9 |
+| 20e | The river's ripples in bends | Brasscap | zones | branch e51b51e |
+| 20f | The river's ripples at joints | Pine Hollow | zones | branch e51b51e |
 | 20d | The mill wheel doesn't turn | Mossgate | zones | none, stays out |
 
 ## Proof, and what it costs
@@ -93,6 +100,8 @@ and not measured.
 | 20a | Same pattern after 1 hour; pair | no | 0 |
 | 20b | No gap from pond to race; pair | no | 0 |
 | 20c | Green on steep rock; pairs of 3 walls | no | 0 |
+| 20e | Same pattern after 1 hour; pair | no | 0 |
+| 20f | The same, and no beat of 4 s | no | 0 |
 | 20d | Not a fault: it stands in the room too | out | 0 |
 
 11 blocks everything else: the writer rightly refuses Driftwood's file as it is, and all
@@ -374,8 +383,12 @@ in two places, and the water for swimming, which has a file of its own. This is 
 comparing the sources with the folder in which the pack was built.
 
 **Rebuilt in the cloud, Nalati:** with that one line put back, 5984069 gives the online pack
-to the byte: same hash, 0 of 2,383 arrays differ. One zone of ten. Pine Hollow's rebuild is
-still under way.
+to the byte: same hash, 0 of 2,383 arrays differ. One zone of ten. The state in main's folder
+differs in 1,046 arrays and has 795,841 triangles against 1,380,069.
+
+**Rebuilt in the cloud, Pine Hollow:** not proven yet. The room's pictures and models were
+missing there. All that doesn't need them agrees: the settings, lamps, movers, rides, all 27
+shaders, and every array of the mines once the coals are put back. It runs again with them.
 
 ## 19. Sources that wait and were never cooked
 
@@ -387,8 +400,8 @@ cooked. Brasscap's needs floors marked `always`. Cratefall's wasn't built on its
 All causes are worked out from the pack and the shaders. No cure has been seen in a picture
 yet, and the cloud trial is still to come.
 
-**20a, white lines in the race before the mill wheel.** It isn't foam at an edge. The water's
-shader pushes its ripples by time times the speed at each point. Where the speed changes
+**20a, white lines in the race before the mill wheel.** It isn't foam at an edge. The
+water's shader pushes its ripples by time times the speed at each point. Where the speed changes
 along the stream, the ripples are squeezed closer with every second the page runs. Between
 z 60 and 75 the speed grows by up to 5.5 m/s within a metre. After five minutes the finer
 pattern, 3.2 m wide at the start, repeats there every few millimetres. A fresh page looks
@@ -396,24 +409,45 @@ right, so short tests miss it.
 
 - **Cure:** all running water is pushed at one speed, and the pattern itself is stretched
   where the stream is faster, up to three times.
-- **Other zones:** a search of all zones' shaders for time multiplied by a speed found this
-  form in no other.
+- **Other zones:** see 20e and 20f. A first, quicker search had missed both.
 
 **20b, the second sheet.** The millpond's sheet goes on over the race, 0.18 to 0.42 m above
 it, on about 76 m2, x 117 to 126, z 51 to 62.5, and then ends in the air.
 
 - **Cure:** the pond ends just under the stream's surface.
 
-**20c, green points on the rock by the road.** The ground's shader chooses rock or turf by the
-normals at the corners. A corner at the foot of a wall has the flat land in its normal, so
+**20c, green points on the rock by the road.** The ground's shader chooses rock or turf by
+the normals at the corners. A corner at the foot of a wall has the flat land in its normal, so
 the grass runs up the triangle in a point. It is all over the zone, on edges of 3.7 m on
 average. On ground steeper than 53 degrees 4,016 of 168,996 m2 are green.
 
 - **Cure:** on steep triangles the triangle's own slope counts. By the same count 89 m2 stay
   green. The rock's shading on walls changes a little with it, which needs a picture.
 
-**20d, the wheel.** The room's own source calls this wheel static, and its spilling water and
-its solid are made for a wheel that stands. The one that turns is the Sunken Mill's,
+**20e and 20f, the same fault as 20a in other zones.** Every use of time in the shaders of all
+ten zones, and in the engine's own, was read: water, foam, lava, mist, smoke, flames, wind,
+cloth and clouds. Where time is multiplied by a number that comes with the shape, the packs
+were asked whether that number differs inside a triangle. Flames, puffs, winds, bushes and
+falling water carry one number per triangle, so they are sound. Three zones have the fault:
+Mossgate, Brasscap and Pine Hollow. The other seven don't.
+
+| Zone | Where | Water squeezed to under half |
+| --- | --- | --- |
+| Brasscap | the river's bends | 91% of its ripples after 10 min, 0% after 10 s |
+| Pine Hollow | bands across the river | 5.1% after 10 s, 6.4% after 10 min |
+
+- **Brasscap:** the ripples are pushed along each corner's own way. After ten minutes half of
+  the river is squeezed 8.6 times or more. **Cure:** the pattern lies on metres along and
+  across the river, which the room already counts. It costs nothing.
+- **Pine Hollow:** the river runs one way in each stretch, so the fault sits where two
+  stretches meet, and at the foot of the waterfall. **Cure:** there two patterns take turns,
+  4 s each. It costs more work for the card on those bands only; how much is being measured.
+- **Why no picture showed it:** still pictures always stand at second 100. a25825e (branch
+  `clock`) lets the test page set another second, so a pair at 10 s and at 10 min needs no
+  waiting. It changes the page, so it waits for a word from the lead.
+
+**20d, the wheel.** The room's own source calls this wheel static, and its spilling water
+and its solid are made for a wheel that stands. The one that turns is the Sunken Mill's,
 underground. Making this one turn would be something new, for after the recook.
 
 ## After the recook
