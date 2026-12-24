@@ -264,7 +264,7 @@ fn mist_only_lifts_once_one_flies_and_is_gone_in_the_end() {
     rig.brain.line_brings(net.bytes_per_s as f32, 0.06);
     rig.brain.look([1.0, 0.0, 0.0]);
     let bytes = |b: &stream::Brain| -> Vec<u8> {
-        let table = b.mist().map_or([[0; 4]; 4], |m| m.1);
+        let table = b.mist().map_or([[0; 4]; 16], |m| m.1);
         table.iter().flatten().flat_map(|w| w.to_le_bytes()).collect()
     };
     let (mut flies, mut before) = (false, Vec::new());

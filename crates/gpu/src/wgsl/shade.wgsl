@@ -161,8 +161,8 @@ fn ws_fog_color(view: vec3f, z: ZoneRow) -> vec3f {
 // so the land below stays, and it goes over into mist as a mountain does. Near by there is none.
 fn ws_mist(cell: vec2i, p: PixelIn) -> f32 {
   let at = cell - ws_frame.mist_from.xy;
-  if (any(at < vec2i(0)) || any(at > vec2i(7))) { return 0.0; }
-  let i = u32(at.y * 8 + at.x);
+  if (any(at < vec2i(0)) || any(at > vec2i(15))) { return 0.0; }
+  let i = u32(at.y * 16 + at.x);
   let amount = f32((ws_frame.mist[i >> 4u][(i >> 2u) & 3u] >> ((i & 3u) * 8u)) & 255u) / 255.0;
   return amount * smoothstep(-0.01, 0.02, -p.view.y) * smoothstep(150.0, 300.0, p.dist);
 }

@@ -11,8 +11,12 @@ const LIFTS_S: f32 = 2.5;
 const LONGEST_S: f32 = 30.0;
 /// Nearer than this, in metres, nothing is hidden.
 pub(crate) const FROM_M: f32 = 150.0;
-/// Cells each way from the start that may have mist. The picture's table has 8 x 8.
-pub(crate) const AROUND: i32 = 3;
+/// Cells each way from the start that may have mist, and the side of the table that the picture gets. Zones further out
+/// are drawn many at a time and have none.
+pub(crate) const AROUND: i32 = 7;
+pub(crate) const SIDE: i32 = 16;
+/// A byte for each of these cells, row by row to the south.
+pub type Table = [[u32; 4]; 16];
 
 #[derive(Default)]
 pub struct Mist {
@@ -97,9 +101,15 @@ impl Mist {
         }
         let most = self.share * rows;
         let late = self.flown.is_some_and(|s| s > LONGEST_S);
-        let fits: Vec<bool> = sights.iter().zip(&self.said).map(|(s, px)| s.is_none() || late || px.is_some_and(|px| px <= most)).collect();
+        // Most zones are too far off for mist, and a few too near.
+        for (i, _) in sights.iter().enumerate().filter(|(_, s)| s.is_none()) {
+            match self.flown {
+                None => self.veils[i] = 0.0,
+                Some(_) => self.lifts[i] = true,
+            }
+        }
         // Mist has the sky's colours, so whatever is behind a zone in mist waits for it, or there would be a hole in it.
-        let mut order: Vec<usize> = (0..sights.len()).filter(|&i| self.flown.is_none() || self.veils[i] > 0.0).collect();
+        let mut order: Vec<usize> = (0..sights.len()).filter(|&i| sights[i].is_some() && (self.flown.is_none() || self.veils[i] > 0.0)).collect();
         order.sort_unstable_by(|&a, &b| {
             let away = |i: usize| sights[i].map_or(0.0, |s| s.away);
             away(a).total_cmp(&away(b)).then(a.cmp(&b))
@@ -107,7 +117,8 @@ impl Mist {
         let mut hidden: Vec<Sight> = Vec::new();
         for i in order {
             let is_out = self.seen[i];
-            let free = is_out || fits[i] && sights[i].is_none_or(|s| hidden.iter().all(|h| !h.meets(&s)));
+            let fits = late || self.said[i].is_some_and(|px| px <= most);
+            let free = is_out || fits && sights[i].is_none_or(|s| hidden.iter().all(|h| !h.meets(&s)));
             match self.flown {
                 None => self.veils[i] = if free { 0.0 } else { 1.0 },
                 Some(_) => self.lifts[i] = free,

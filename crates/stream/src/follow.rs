@@ -312,18 +312,18 @@ impl Brain {
         self.mist.flies(flies);
     }
 
-    /// The cell of the first byte, and for 8 x 8 cells, row by row to the south, how much mist lies on the zone that
+    /// The cell of the first byte, and for 16 x 16 cells, row by row to the south, how much mist lies on the zone that
     /// stands there: 0 to 255. None if there is none anywhere.
-    pub fn mist(&self) -> Option<([i32; 2], [[u32; 4]; 4])> {
+    pub fn mist(&self) -> Option<([i32; 2], crate::mist::Table)> {
         if !self.mist.is_on() {
             return None;
         }
         let first = self.mist.start.map(|c| c - crate::mist::AROUND);
-        let mut table = [[0; 4]; 4];
+        let (mut table, side) = (crate::mist::Table::default(), crate::mist::SIDE);
         for (i, place) in self.places.iter().enumerate() {
             let [x, z] = [0, 1].map(|k| place.origin.cell[k] - first[k]);
-            if (0..8).contains(&x) && (0..8).contains(&z) {
-                let at = (z * 8 + x) as usize;
+            if (0..side).contains(&x) && (0..side).contains(&z) {
+                let at = (z * side + x) as usize;
                 table[at / 16][at / 4 % 4] |= u32::from(self.mist.amount(i)) << (at % 4 * 8);
             }
         }
@@ -333,10 +333,12 @@ impl Brain {
     /// How a zone stands in the round, if it may have mist: not near by, and not so far off that it is part of a block.
     fn sight(&self, cell: u32) -> Option<Sight> {
         let place = &self.places[cell as usize];
-        let near = (0..2).all(|k| (place.origin.cell[k] - self.mist.start[k]).abs() <= crate::mist::AROUND);
+        if (0..2).any(|k| (place.origin.cell[k] - self.mist.start[k]).abs() > crate::mist::AROUND) {
+            return None;
+        }
         let (at, bx) = (self.local(cell), self.in_its_cell(place.content as usize));
         let flat = |b: &Box3| std::array::from_fn(|k| if k % 3 == 1 { 0.0 } else { b[k] });
-        let far = near && box_dist([at[0], 0.0, at[2]], &flat(&bx)) >= crate::mist::FROM_M;
+        let far = box_dist([at[0], 0.0, at[2]], &flat(&bx)) >= crate::mist::FROM_M;
         Sight::of(at, &bx).filter(|_| far)
     }
 

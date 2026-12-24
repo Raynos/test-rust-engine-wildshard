@@ -1131,7 +1131,7 @@ impl World {
     }
 
     /// The mist in the next picture: see `View::mist`.
-    pub fn mist(&self) -> Option<([i32; 2], [[u32; 4]; 4])> {
+    pub fn mist(&self) -> Option<([i32; 2], stream::mist::Table)> {
         self.brain.mist()
     }
 

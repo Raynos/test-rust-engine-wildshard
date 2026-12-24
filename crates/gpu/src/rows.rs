@@ -37,7 +37,7 @@ pub struct FrameRow {
     pub detail: [f32; 4],
     pub skies: [[f32; 4]; SKIES],
     pub mist_from: [i32; 4],
-    pub mist: [[u32; 4]; 4],
+    pub mist: [[u32; 4]; 16],
 }
 
 /// Light and air of one space. The spare `w`s are given in architecture.md section 5.
@@ -585,9 +585,9 @@ pub struct View {
     pub skies: [SkyView; SKIES],
     /// The code of their look, from [`Looks::sky`].
     pub sky_look: f32,
-    /// The first of 8 x 8 cells, and row by row to the south how much mist lies on the zone in each: a byte, 255 being
+    /// The first of 16 x 16 cells, and row by row to the south how much mist lies on the zone in each: a byte, 255 being
     /// nothing but sky. None if there is none anywhere.
-    pub mist: Option<([i32; 2], [[u32; 4]; 4])>,
+    pub mist: Option<([i32; 2], [[u32; 4]; 16])>,
     /// Seconds.
     pub time: f32,
     /// The real shaders are fully in at `.0` metres and gone at `.1`.
@@ -683,7 +683,7 @@ impl View {
                 .skies
                 .map(|s| [s.space as f32, s.material as f32, s.from[0], s.from[1]]),
             mist_from: self.mist.map_or([0; 4], |([x, z], _)| [x, z, 1, 0]),
-            mist: self.mist.map_or([[0; 4]; 4], |m| m.1),
+            mist: self.mist.map_or([[0; 4]; 16], |m| m.1),
         }
     }
 }
