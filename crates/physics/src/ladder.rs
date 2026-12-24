@@ -29,9 +29,13 @@ const STRAIGHT: [f32; 3] = [0.0, 0.01, 0.04];
 const SLANTS: f32 = 0.6;
 const DODGES: [f32; 5] = [0.0, 0.25, -0.25, 0.5, -0.5];
 const LOOKS: f32 = 0.25;
+/// Metres that stay between the head and what is over it.
+const NEARS: f32 = 0.03;
 /// They take hold this near to it, and this far beside it.
 const REACH: f32 = 0.8;
 const BESIDE: f32 = 0.2;
+/// Out of a jump as far as its rail holds them off.
+const BESIDE_IN_AIR: f32 = 0.32;
 /// Cosine of how far aside of it they may walk: 45 degrees. And seconds of it, on the ground.
 const TOWARDS: f32 = 0.7;
 /// The same in the air: whoever jumps at it from its side means it.
@@ -39,6 +43,8 @@ const JUMPS_AT: f32 = 0.3;
 const WANTS: f32 = 0.12;
 /// Metres below the top at which nobody takes hold from below any more: they walk over it.
 const NEAR_TOP: f32 = 0.5;
+/// The same for who stands there, on a rung or a ledge beside it that is too low to step up from.
+const NEAR_TOP_ON_FOOT: f32 = 0.2;
 /// Nobody takes hold who falls faster.
 const FALLS: f32 = 9.0;
 /// Metres a second: up, down, and along a wall.
@@ -137,7 +143,9 @@ impl Held {
         wants: &mut f32,
         dt: f32,
     ) -> Option<Held> {
+        // Of several beside each other it is the one that they face and that is nearest.
         let mut close = None;
+        let mut best = f32::MIN;
         for n in near {
             let p = who.feet - n.at;
             if p.with_y(0.0).abs().max_element() > format::GROUND_CELL * 0.6 {
@@ -148,13 +156,23 @@ impl Held {
                     continue;
                 }
                 let [out, aside] = face.off(p);
-                if aside.abs() > face.half + BESIDE || !(-OVER_GAP..1.2).contains(&out) {
+                let beside = if who.ground { BESIDE } else { BESIDE_IN_AIR };
+                if aside.abs() > face.half + beside || !(-OVER_GAP..1.2).contains(&out) {
                     continue;
                 }
                 let into = -who.way.dot(face.out);
+                let fits = into.abs() - out.abs() * 0.5 - (aside.abs() - face.half).max(0.0);
+                if fits <= best {
+                    continue;
+                }
                 let means = if who.ground { TOWARDS } else { JUMPS_AT };
+                let near_top = if who.ground {
+                    NEAR_TOP_ON_FOOT
+                } else {
+                    NEAR_TOP
+                };
                 let front =
-                    into > means && (-0.2..REACH).contains(&out) && p.y < face.head.y - NEAR_TOP;
+                    into > means && (-0.2..REACH).contains(&out) && p.y < face.head.y - near_top;
                 // Over the edge at its head or off a ledge in it, to climb down.
                 let behind = who.steps_off
                     && !who.ground
@@ -162,7 +180,7 @@ impl Held {
                     && p.y > face.foot.y + 1.0
                     && (out > 0.0 || p.y > face.head.y - 1.0);
                 if front && who.velocity.y > -FALLS || behind {
-                    close = Some((*face, n.at, out, aside, behind, false));
+                    (close, best) = (Some((*face, n.at, out, aside, behind, false)), fits);
                 }
                 // Or on the floor there, on their way to it.
                 let on_top = who.ground && into < -TOWARDS && (p.y - face.head.y).abs() < 0.4;
@@ -175,7 +193,7 @@ impl Held {
                             .is_none()
                     });
                 if on_top && aside.abs() < face.half + 0.1 {
-                    close = Some((*face, n.at, out, aside, false, true));
+                    (close, best) = (Some((*face, n.at, out, aside, false, true)), fits);
                 }
             }
         }
@@ -377,7 +395,12 @@ impl Held {
                 level
             };
             let leg = leg.clamp_length_max(most);
-            if free(feet, leg) && (straight || free(feet, level) && free(feet + level, on)) {
+            // Close under something it goes round. Once the head touches that it could go nowhere.
+            let near_it = Vec3::Y * NEARS * if up == 0.0 { 0.0 } else { up.signum() };
+            if free(feet, leg)
+                && (straight && free(feet + leg, near_it)
+                    || !straight && free(feet, level) && free(feet + level, on))
+            {
                 to = feet + leg;
                 (self.aside, self.dodge) = (aside, dodge);
                 found = true;

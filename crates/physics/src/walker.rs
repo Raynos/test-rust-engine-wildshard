@@ -525,6 +525,9 @@ impl Walker {
             steps_off: self.jumps == 0,
         };
         self.climb.takes(touch, near, &body(), &who, STEP);
+        if self.climb.is_held() {
+            self.carried.lets_go();
+        }
         let wants = [way, if wish.jump { Vec3::Y } else { Vec3::ZERO }];
         let Some(leads) = (self.climb).go(touch, near, &body(), from, wants, STEP) else {
             return false;

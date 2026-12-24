@@ -322,7 +322,8 @@ impl<'a> Source<'a> {
                 let ground = o.c.material == BAKED && !o.has_uv() && ends.any(|p| o.uv(p)[0] > 0.0);
                 base |= if o.has_uv() { UV } else { 0 } | if ground { LIT } else { 0 };
             }
-            return if step < FAR_STEP { [base | live, 0] } else { [base, if seen_near { live } else { 0 }] };
+            // What the group has itself its near part leaves out: a reader takes it from there.
+            return if step < FAR_STEP { [base | live, 0] } else { [base, if seen_near { live & !base } else { 0 }] };
         }
         // From step 3 on the finished light holds the baked colour too.
         let live = live | NORMAL | LIGHT | if author && (step >= LIT_STEP || self.form.near_first) { 0 } else { COLOR };

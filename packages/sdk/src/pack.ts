@@ -58,7 +58,7 @@ export interface Light {
   mover?: number; live?: number;
 }
 export interface Live { name: string; value: number }
-export interface Collider { mesh: number; instances?: number; mover?: number; surface: string }
+export interface Collider { mesh: number; instances?: number; mover?: number; surface: string; /** It holds people as it is, whatever is drawn there. */ always?: true }
 export interface Spawn { pos: Vec3; facing: number }
 export interface Field {
   name: string; meshes: number[]; material: number; space: number;

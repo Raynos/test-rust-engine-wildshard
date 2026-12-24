@@ -540,6 +540,18 @@ impl Rider {
         let ball = Body::ball(RADIUS * 0.8);
         let down = Vec3::Y * -(TALL * 0.5 + self.on.hovers + HOLDS + 2.0 - ball.radius);
         let solid = touch.sweep(near, &ball, middle(self.at), down);
+        // Beside a lift stands the edge of its landing, and at the bottom the ground lies as high as its floor. Whoever
+        // is carried hovers over the lift as long as that is under the middle of the board.
+        let on = self.carried.on();
+        let own = on
+            .filter(|_| solid.is_some_and(|h| h.on != on))
+            .and_then(|_| {
+                let under = |t: Here| t.sweep(near, &Body::ball(THIN), middle(self.at), down);
+                let own = under(touch.movers()).filter(|h| h.on == on)?;
+                let first = under(touch)?;
+                (own.point.y > first.point.y - 0.03).then_some(own)
+            });
+        let solid = own.or(solid);
         let solid = solid.map(|h| Floor {
             high: h.point.y,
             face: h.normal,

@@ -817,6 +817,46 @@ Nothing is open. All settled on 2026-12-22:
 
 Newest first. Each line says what the plan said, what happened, and what replaced it.
 
+- **2026-12-24, release 37 online (01:31).** Ladders work up and down if you take them in the middle, Cratefall's course lift no longer loses you, and Mossgate's pond ends at its bank, and so does the lake in Cratefall. 415 MB for ten zones.
+  Not in it: private windows in Safari, a faster "Fly early". Known faults: Brasscap's Powder Hoist leaves you behind if you stand in its middle (as in 36); ladders are right only if taken in the middle: from an edge 8 of 10 in Cratefall and 10 of 12 in Brasscap have starts that stop 2 cm under the top, and two climbs on Nalati's crag stop 1 to 2.5 m up; Nalati's brook still stands over its slope and Mossgate's mill
+  wheel has water in the air (both cured in tonight's recook); after a very long fall one may hang in the air in parts of Driftwood and Sky Reach (F frees you); on Brasscap's trains the board slides off the tender, the flatcar and the coach.
+- **2026-12-24, release 38 is the people release.** One release: elk, flying ship, crates that move for everybody,
+  others that look right from far away, 200 players under 1 ms, names over heads, waving, and 20 bots that walk
+  the world. One server on this laptop. The box for each is in docs/DONE.md.
+- **2026-12-24, phone memory: 298 MB was too few.** Counted with the real streamer and ten real zones: 7,168 pages show
+  coarse shapes in a half turn, and even today's 24,000 fall to 7% of the land's detail in Sky Reach. Plant maps by
+  distance save 31 MB for nothing lost. Next: the smallest total that turns cleanly.
+- **2026-12-24, "Fly early".** The page that loads the village first is ready after 4.2 to 5.3 s on a busy Mac, but
+  the horizon showed grey wedges. It doesn't go online like that: the picture comes before the number.
+- **2026-12-24, one recook of all ten zones, overnight.** No more cooks of single zones. In it: walls that get too
+  bright from far away, texture positions stored once, the smaller form, floating water, Sky Reach's wall foot,
+  bending cloth. Sources and cook are frozen at 01:45; it starts when the Mac is empty. Goal: 380 MB or less, same
+  look, pictures checked once per zone.
+- **2026-12-24, copies with their own light: dropped.** Priced on a whole cook of Cratefall: about 9 MB over all ten
+  zones, not 12 to 18, because the new coder already takes much of the same bytes and the baked colour differs from
+  copy to copy. All ten with the same look: about 380 MB.
+- **2026-12-24, private windows in Safari.** Smaller requests didn't cure it: 899 MB asked, 350 MB of them different.
+  OPFS doesn't work there, but the Cache API does (200 MB in 0.5 s). It becomes the second store.
+- **2026-12-24, release 36 online (00:02).** Swimming, diving, lifts, ferries, horse, camel, boar, sailboat, crates,
+  the Undercroft, two tabs in one world on this laptop. 419 MB for ten zones. Seen in pictures: camel, boar, boat,
+  swimming, two lifts, the other player on foot, on a camel and in the sea. Not filmed: the whale, the crowd
+  by night and in the meadow, the boat on a phone, diving as anybody but the spirit.
+  Known faults, for 37: others' boats don't follow the waves and others lean too little; Mossgate's pond is
+  wider than its hollow and looks like a turquoise wall from below; private windows in Safari; two lifts lose
+  you (Cratefall's course lift, Brasscap's Powder Hoist on the board); edges of a house glowed in one
+  picture and in none of the 120 taken at the same place after it.
+- **2026-12-23, the quiet test.** Load 5 to 11, headless, old and new in turns: the slowest corner went from 11.3
+  to 9.7 ms, Pine Hollow at 2234 rows from 18.4 to 11.6 ms. 120 FPS needs 8.3 and isn't proven. The next goal is 7,
+  by the cost of pixels, with the same detail. 200 other people cost 2.65 ms in Glowfen, over the limit of 1:
+  Rook and the spirit had no light bodies for far away, and the lookup of light does too much.
+- **2026-12-23, the first visit, measured in the quiet.** At 50 Mbit/s the line is the limit, not shaders:
+  "Fly early" after 11.7 s in Chrome and 12.7 in Safari's engine, all in view sharp after 23.0 and 26.5 s. Of 71 to
+  77 MB only 19 to 24 are needed. Goal 5 to 6 s: plant maps out of the zones' fronts, half-metre step out of
+  the coarse look, nothing ahead before one can fly.
+- **2026-12-23, solid shapes made while loading: dropped.** They need 10.6 MB of drawn shapes where 1.3 MB of
+  solids do, take 15 times as long and fit only 76% of the land.
+- **2026-12-23, copies with their own light.** Copies are written out today only because each has its own light:
+  27 MB. One shape plus the light of each copy should save 12 to 18 MB. Goes into the next packing.
 - **2026-12-23, release 35 online (22:18).** Pine Hollow's mines and Cratefall's four halls, bridges that
   hold, winds home, gliding, climbing, the camera at walls, a map around you. 451 MB for ten zones.
   The trees' cure costs 2% of a picture at Pine Hollow in the undisturbed round (19.92 to 20.32 ms at 2234

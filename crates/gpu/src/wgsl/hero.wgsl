@@ -228,16 +228,15 @@ struct Fallen {
   // when somebody gets off a mount, would leave a pixel thousands of times as bright.
   let light = max(v.light, vec2f(0.0));
   let sun = z.sun_col.rgb * max(level, 0.0) * light.x * hero.size.w;
-  var sky = mix(z.amb_down.rgb, z.amb_up.rgb, n.y * 0.5 + 0.5) * light.y;
+  let sky = mix(z.amb_down.rgb, z.amb_up.rgb, n.y * 0.5 + 0.5) * light.y;
   let at = hero_in_sun(v.pos);
   // Away from the body the edge of the shadow is softer, and at last it is gone.
   let behind = dot(HERO_MIDDLE - v.pos, hero.sun.xyz);
   let edge = 1.0 - smoothstep(0.85, 1.0, max(abs(at.x), abs(at.y)));
   let gone = (1.0 - smoothstep(0.5 * HERO_LONG, HERO_LONG, behind)) * smoothstep(0.0, 0.1, level) * edge;
   var shade = (1.0 - hero_unshaded(vec3f(at.xy, min(at.z, 0.999)), 1.2 + max(behind - 1.0, 0.0) * 0.9)) * gone;
-  let all = max(sun + sky, vec3f(1e-4));
   // The body also keeps the sky from the ground right under it.
-  sky *= 1.0 - 0.45 * exp(-dot(v.pos, v.pos) * 9.0);
+  let under = 0.45 * exp(-dot(v.pos, v.pos) * 9.0);
   // A spirit's shadow is thinner, and its heart lights the ground around it.
   var glow = vec3f(0.0);
   if (hero.heart.w > 0.0) {
@@ -247,6 +246,7 @@ struct Fallen {
     glow = vec3f(1.0, 0.74, 0.42) * (0.3 * max(dot(n, to), 0.0) / (sqrt(d2) * (d2 + 0.2)) * around / max(z.sun_col.w, 1e-3));
     shade *= 0.7;
   }
-  let left = (sun * (1.0 - shade) + sky + glow) / all;
+  // What is taken away, and not what is left: where neither sun nor sky gets to, nothing changes.
+  let left = 1.0 - (sun * shade + sky * under - glow) / max(sun + sky, vec3f(1e-4));
   return vec4f(mix(vec3f(1.0), left, hero.low.w * hero.sun.w), 1.0);
 }

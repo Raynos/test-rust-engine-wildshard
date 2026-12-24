@@ -214,8 +214,8 @@ export class Locks implements System {
     ctl('upGate', () => (lk.upGate ? 'Close the upper gate' : 'Open the upper gate'), () => !this.haul, () => this.gateLever('up'));
     ctl('haulIn', () => 'Haul the pontoon into the lock', () => lk.pont === 'basin' && !this.haul, () => this.startHaul('chamber'));
     ctl('haulOut', () => 'Haul the pontoon up the canal', () => lk.pont === 'chamber' && !this.haul, () => this.startHaul('slot'));
-    // a way out of the chamber at low water
-    climbFaces(g, [{ id: 'dl_chamber', kind: 'ladder', x: X + R1.cx0, z: 126.5, nx: 1, nz: 0, half: 0.45, y0: Y + LOW_W + DECK - 1, y1: Y + R1.hi }], () => g.interior === 'locks');
+    // a way out of the chamber, from the water that stands in it
+    climbFaces(g, [{ id: 'dl_chamber', kind: 'ladder', x: X + R1.cx0, z: 126.5, nx: 1, nz: 0, half: 0.45, y0: Y + lk.L, y1: Y + R1.hi }], () => g.interior === 'locks');
   }
   /** the pontoon's deck height (local): on whichever water it floats */
   private deckY() {

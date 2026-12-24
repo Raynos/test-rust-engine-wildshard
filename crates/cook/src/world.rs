@@ -149,6 +149,7 @@ impl Shape {
         let mesh = Mesh {
             verts: self.points.iter().map(vert).collect(),
             tris: self.tris.iter().map(|t| t.0).collect(),
+            ..Default::default()
         };
         let all = [Surface { material: format::BAKED, space: 0, flags: 0 }];
         // Pieces apart can't slide onto each other, so small ones have to go: ever larger
