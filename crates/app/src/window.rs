@@ -1,6 +1,8 @@
 //! The window: its keys and its mouse go to the engine, and the engine draws into it.
 
 use std::cell::RefCell;
+use std::io::Write;
+use std::process::{Command, Stdio};
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -15,13 +17,14 @@ use winit::event::{
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::{KeyCode, ModifiersState, PhysicalKey};
 use winit::platform::macos::{ActivationPolicy, EventLoopBuilderExtMacOS};
-use winit::window::{CursorGrabMode, Fullscreen, Window, WindowId, WindowLevel};
+use winit::window::{CursorGrabMode, CursorIcon, Fullscreen, Window, WindowId, WindowLevel};
 
 use crate::Asked;
 use crate::music::Music;
-use crate::play::{Heard, Player, leave};
+use crate::play::{Heard, Player, lands, leave};
 use crate::saved::{Frame, Saved, Shelf};
 use crate::screen::{Beating, Screen};
+use crate::ui::{Ask, Front, Scene};
 
 const TITLE: &str = "Wildshard";
 /// Between two pictures if the screen doesn't say how many it shows.
@@ -30,8 +33,11 @@ const PERIOD: Duration = Duration::from_nanos(1_000_000_000 / 60);
 const LOOK: Duration = Duration::from_millis(50);
 /// So often a test's steps go on.
 const TICK: Duration = Duration::from_millis(2);
-/// So long a word about a key stays.
-const NOTE: Duration = Duration::from_secs(3);
+/// A smaller window has no room for the menu.
+const LEAST: LogicalSize<f64> = LogicalSize::new(900.0, 560.0);
+/// More losses of the card than this in such a time, and it isn't tried again by itself.
+const MANY: usize = 3;
+const MANY_IN: Duration = Duration::from_secs(60);
 
 /// Something came for the window's thread.
 struct Ring;
@@ -45,8 +51,11 @@ struct Open {
     _beats: Option<Beating>,
     /// Has the mouse to itself.
     captured: bool,
+    cursor: CursorIcon,
     dragging: bool,
     held: ModifiersState,
+    /// None in tests that didn't ask for it.
+    front: Option<Front>,
 }
 
 struct App {
@@ -60,8 +69,8 @@ struct App {
     music: Option<Music>,
     /// The window is somewhere where one can see it.
     is_seen: bool,
-    /// What stands in the title, and until when if it goes by itself.
-    said: (String, Option<Instant>),
+    /// When the card was lost and a new engine began.
+    lost: Vec<Instant>,
     /// Parts of a point that the mouse has moved and nobody was told.
     rest: [f64; 2],
     end: Result<(), String>,
@@ -93,7 +102,7 @@ pub fn open(asked: Asked) -> Result<(), String> {
         player,
         music,
         is_seen: true,
-        said: (TITLE.into(), None),
+        lost: Vec::new(),
         rest: [0.0; 2],
         end: Ok(()),
     };
@@ -108,6 +117,7 @@ impl App {
         let mut how = Window::default_attributes()
             .with_title(TITLE)
             .with_inner_size(LogicalSize::new(w, h))
+            .with_min_inner_size(LEAST)
             .with_visible(is_seen)
             .with_active(is_seen);
         let screens: Vec<_> = events
@@ -132,14 +142,11 @@ impl App {
         let surface = screen.surface()?;
         let size: [u32; 2] = window.inner_size().into();
         let canvas = Canvas::new(Some(surface), size, period(&window));
-        let heard = self.heard.clone();
-        let hear = move |s| heard.borrow_mut().hear(s);
-        let query = self.asked.query.clone() + &self.saved.options();
-        let engine = Engine::start(&canvas, size, &query, hear)?;
-        engine.resize(size, window.scale_factor());
-        if self.asked.saved.is_some() {
-            self.saved.tell(&engine);
-        }
+        let front = self.asked.menu.then(|| {
+            let glass = screen.glass().inspect_err(|e| eprintln!("app: {e}"));
+            Front::new(lands(&self.asked), &self.saved, glass.ok())
+        });
+        let engine = self.engine(&canvas, size, window.scale_factor())?;
         if self.asked.ghost {
             window.set_window_level(WindowLevel::AlwaysOnTop);
             screen.haunt();
@@ -152,16 +159,144 @@ impl App {
             screen,
             _beats: beats.inspect_err(|e| eprintln!("app: {e}")).ok(),
             captured: false,
+            cursor: CursorIcon::Default,
             dragging: false,
             held: ModifiersState::default(),
+            front,
         })
+    }
+    /// A new one, which begins where one was.
+    fn engine(
+        &mut self,
+        canvas: &Arc<Canvas>,
+        size: [u32; 2],
+        scale: f64,
+    ) -> Result<Engine, String> {
+        self.heard = Rc::default();
+        let heard = self.heard.clone();
+        let hear = move |s| heard.borrow_mut().hear(s);
+        let query = self.asked.query.clone() + &self.saved.options();
+        let engine = Engine::start(canvas, size, &query, hear)?;
+        engine.resize(size, scale);
+        if self.asked.saved.is_some() || self.asked.menu {
+            self.saved.tell(&engine);
+        }
+        Ok(engine)
+    }
+    /// The engine can't go on: another one takes its place.
+    fn renew(&mut self) -> Result<(), String> {
+        self.look();
+        let Some(mut open) = self.open.take() else {
+            return Ok(());
+        };
+        open.engine.end();
+        let (size, scale) = (open.window.inner_size().into(), open.window.scale_factor());
+        let new = self.engine(&open.canvas, size, scale);
+        if let (Ok(_), Some(f)) = (&new, &mut open.front) {
+            f.restarted(&self.saved);
+        }
+        let done = new.map(|new| open.engine = new);
+        self.open = Some(open);
+        done
+    }
+    /// What went wrong, if anything did.
+    fn care(&mut self) -> Result<(), String> {
+        let (error, again) = {
+            let mut heard = self.heard.borrow_mut();
+            (heard.error.clone(), heard.again.take())
+        };
+        let mut why = error;
+        if let (None, Some(says)) = (&why, again) {
+            let now = Instant::now();
+            self.lost.retain(|t| now - *t < MANY_IN);
+            if self.lost.len() < MANY {
+                self.lost.push(now);
+                eprintln!("app: a new engine: {says}");
+                return self.renew();
+            }
+            why = Some(format!(
+                "The graphics card was lost {} times in a minute: {says}.",
+                self.lost.len() + 1
+            ));
+        }
+        let (Some(why), Some(open)) = (why, &mut self.open) else {
+            return Ok(());
+        };
+        let Some(front) = &mut open.front else {
+            return Err(why);
+        };
+        if !front.has_failed() {
+            eprintln!("app: {why}");
+            let heard = self.heard.borrow();
+            let scene = scene(
+                &open.window,
+                &open.engine,
+                &open.canvas,
+                &mut self.saved,
+                &heard,
+            );
+            let report = front.report(&why, &scene);
+            front.fail(&why, report);
+        }
+        Ok(())
+    }
+    /// The menu, the map, and what they want.
+    fn go_on(&mut self, events: &ActiveEventLoop) -> Option<Instant> {
+        let open = self.open.as_mut()?;
+        let was = self.saved.clone();
+        let asks = {
+            let heard = self.heard.borrow();
+            let mut s = scene(
+                &open.window,
+                &open.engine,
+                &open.canvas,
+                &mut self.saved,
+                &heard,
+            );
+            let front = open.front.as_mut()?;
+            front.go_on(&mut s, self.is_seen)
+        };
+        let s = &self.saved;
+        if was.mouse != s.mouse {
+            open.engine.mouse_speed(s.mouse);
+        }
+        if was.hero != s.hero {
+            open.engine.be(&s.hero);
+        }
+        if let (Some(m), true) = (&mut self.music, was.music != s.music) {
+            m.set_volume(s.music);
+        }
+        let mut again = false;
+        for ask in asks {
+            match ask {
+                // A test never takes anybody's mouse.
+                Ask::Capture(on) => open.capture(on && open.window.has_focus()),
+                Ask::Full(on) if on != open.window.fullscreen().is_some() => open.turn_full(),
+                Ask::Full(_) => {}
+                Ask::Copy(text) => copy(&text),
+                Ask::Restart => again = true,
+                Ask::Quit => events.exit(),
+            }
+        }
+        let front = open.front.as_ref()?;
+        open.screen.show_glass(front.is_open());
+        if !open.captured {
+            let icon = cursor(front.cursor);
+            if std::mem::replace(&mut open.cursor, icon) != icon {
+                open.window.set_cursor(icon);
+            }
+        }
+        let until = front.until();
+        if again && let Err(e) = self.renew() {
+            self.heard.borrow_mut().error = Some(e);
+        }
+        Some(until)
     }
     /// What is to be remembered, as it is now.
     fn look(&mut self) {
         let Some(open) = &self.open else { return };
-        self.saved.look(&open.engine);
-        if let Some(m) = &self.music {
-            self.saved.music = m.volume();
+        if open.front.as_ref().is_none_or(Front::is_in_world) {
+            self.saved.look(&open.engine);
         }
         let w = &open.window;
         self.saved.is_full = w.fullscreen().is_some();
@@ -176,36 +311,17 @@ impl App {
             });
         }
     }
-    /// Says it in the title, for a while or until something else is said.
-    fn say(&mut self, text: &str, long: Option<Duration>) {
-        let until = long.map(|l| Instant::now() + l);
-        if self.said.0 != text {
-            let is_title = text == TITLE;
-            let whole = if is_title {
-                text.into()
-            } else {
-                format!("{TITLE}: {text}")
-            };
-            if let Some(open) = &self.open {
-                open.window.set_title(&whole);
-            }
-        }
-        self.said = (text.into(), until);
-    }
-    /// What the player should know now.
-    fn tell(&mut self) {
-        let now = Instant::now();
-        let error = self.heard.borrow().error.clone();
-        if let Some(e) = error {
-            // The window stays, so that one can read why there is no picture.
-            if self.said.0 != e {
-                eprintln!("app: {e}");
-                self.say(&e, None);
-            }
-        } else if self.said.1.is_none_or(|t| t <= now) {
-            let hint = self.open.as_ref().and_then(|o| o.engine.hint());
-            self.say(hint.unwrap_or(TITLE), None);
-        }
+    fn front<T>(&mut self, f: impl FnOnce(&mut Front, &mut Scene) -> T) -> Option<T> {
+        let open = self.open.as_mut()?;
+        let heard = self.heard.borrow();
+        let mut s = scene(
+            &open.window,
+            &open.engine,
+            &open.canvas,
+            &mut self.saved,
+            &heard,
+        );
+        Some(f(open.front.as_mut()?, &mut s))
     }
     fn stop(&mut self, events: &ActiveEventLoop, end: Result<(), String>) {
         self.end = end;
@@ -240,26 +356,60 @@ impl Open {
     }
 }
 
-/// The key's name in a browser.
-fn name(k: KeyCode) -> Option<&'static str> {
-    Some(match k {
-        KeyCode::KeyW => "KeyW",
-        KeyCode::KeyA => "KeyA",
-        KeyCode::KeyS => "KeyS",
-        KeyCode::KeyD => "KeyD",
-        KeyCode::KeyQ => "KeyQ",
-        KeyCode::KeyE => "KeyE",
-        KeyCode::KeyN => "KeyN",
-        KeyCode::KeyF => "KeyF",
-        KeyCode::KeyB => "KeyB",
-        KeyCode::KeyH => "KeyH",
-        KeyCode::KeyP => "KeyP",
-        KeyCode::KeyV => "KeyV",
-        KeyCode::Space => "Space",
-        KeyCode::ShiftLeft => "ShiftLeft",
-        KeyCode::ShiftRight => "ShiftRight",
-        _ => return None,
-    })
+fn scene<'a>(
+    window: &Window,
+    engine: &'a Engine,
+    canvas: &'a Canvas,
+    saved: &'a mut Saved,
+    heard: &'a Heard,
+) -> Scene<'a> {
+    Scene {
+        engine,
+        canvas,
+        saved,
+        heard,
+        size: window.inner_size().into(),
+        scale: window.scale_factor(),
+        is_full: window.fullscreen().is_some(),
+    }
+}
+
+/// How the mouse looks over the menu.
+fn cursor(c: egui::CursorIcon) -> CursorIcon {
+    match c {
+        egui::CursorIcon::PointingHand => CursorIcon::Pointer,
+        egui::CursorIcon::Crosshair => CursorIcon::Crosshair,
+        egui::CursorIcon::Grabbing => CursorIcon::Grabbing,
+        egui::CursorIcon::Text => CursorIcon::Text,
+        _ => CursorIcon::Default,
+    }
+}
+
+/// The clipboard, by way of the system's own small programs.
+fn copy(text: &str) {
+    let done = Command::new("/usr/bin/pbcopy")
+        .env("LANG", "en_US.UTF-8")
+        .stdin(Stdio::piped())
+        .spawn()
+        .and_then(|mut c| {
+            if let Some(mut to) = c.stdin.take() {
+                to.write_all(text.as_bytes())?;
+            }
+            c.wait()
+        });
+    if let Err(e) = done {
+        eprintln!("app: can't copy: {e}");
+    }
+}
+pub fn pasted() -> String {
+    let out = Command::new("/usr/bin/pbpaste")
+        .env("LANG", "en_US.UTF-8")
+        .output();
+    out.map_or(String::new(), |o| String::from_utf8_lossy(&o.stdout).into())
+}
+/// The commit it was made from, if `mac/bundle.sh` made it.
+pub fn build() -> &'static str {
+    option_env!("WILDSHARD_BUILD").unwrap_or("of a test")
 }
 
 impl ApplicationHandler<Ring> for App {
@@ -276,7 +426,6 @@ impl ApplicationHandler<Ring> for App {
 
     fn window_event(&mut self, events: &ActiveEventLoop, _: WindowId, event: WindowEvent) {
         let Some(open) = &mut self.open else { return };
-        let mut says = None;
         match event {
             WindowEvent::Occluded(is_hidden) => self.is_seen = !is_hidden,
             WindowEvent::CloseRequested => self.stop(events, Ok(())),
@@ -292,6 +441,7 @@ impl ApplicationHandler<Ring> for App {
             WindowEvent::Focused(false) => {
                 open.engine.let_go();
                 open.capture(false);
+                self.front(|f, s| f.pause(s));
             }
             WindowEvent::ModifiersChanged(held) => {
                 let held = held.state();
@@ -300,15 +450,24 @@ impl ApplicationHandler<Ring> for App {
                     open.engine.let_go();
                 }
                 open.held = held;
+                if let Some(f) = &mut open.front {
+                    f.held(egui::Modifiers {
+                        alt: held.alt_key(),
+                        ctrl: held.control_key(),
+                        shift: held.shift_key(),
+                        mac_cmd: held.super_key(),
+                        command: held.super_key(),
+                    });
+                }
             }
-            WindowEvent::KeyboardInput { event, .. } if !event.repeat => {
+            WindowEvent::KeyboardInput { event, .. } => {
                 let PhysicalKey::Code(code) = event.physical_key else {
                     return;
                 };
                 let is_down = event.state == ElementState::Pressed;
                 let held = open.held;
-                if held.super_key() {
-                    if is_down && held.control_key() && code == KeyCode::KeyF {
+                if held.super_key() && held.control_key() && code == KeyCode::KeyF {
+                    if is_down && !event.repeat {
                         open.turn_full();
                     }
                     return;
@@ -316,24 +475,35 @@ impl ApplicationHandler<Ring> for App {
                 if code == KeyCode::Escape && is_down {
                     open.capture(false);
                 }
-                if let Some(name) = name(code) {
-                    open.engine.key(name, is_down);
+                // They are called as in a browser.
+                let name = format!("{code:?}");
+                let (again, text) = (event.repeat, event.text.as_deref());
+                let is_taken = self.front(|f, s| f.key(s, &name, is_down, again, text));
+                // Of a key that goes up the engine always hears.
+                if let Some(open) = &self.open
+                    && !again
+                    && (!is_down || !(is_taken.unwrap_or(false) || held.super_key()))
+                {
+                    open.engine.key(&name, is_down);
                 }
-                let louder = match code {
-                    KeyCode::Equal | KeyCode::NumpadAdd => 0.1,
-                    KeyCode::Minus | KeyCode::NumpadSubtract => -0.1,
-                    _ => 0.0,
-                };
-                if let (Some(m), true) = (&mut self.music, is_down && louder != 0.0) {
-                    says = Some(format!("music {:.0}", m.louder(louder) * 100.0));
+            }
+            WindowEvent::CursorMoved { position, .. } => {
+                let to: LogicalPosition<f64> = position.to_logical(open.window.scale_factor());
+                if let Some(f) = &mut open.front {
+                    f.moved(to.into());
                 }
-                if code == KeyCode::KeyC && is_down {
-                    says = Some(open.engine.next_hero().into());
+            }
+            WindowEvent::PinchGesture { delta, .. } if delta.is_finite() => {
+                if let Some(f) = &mut open.front {
+                    f.pinch(delta);
                 }
             }
             WindowEvent::MouseInput { state, button, .. } => {
                 if button == MouseButton::Left {
-                    open.dragging = state == ElementState::Pressed;
+                    let is_down = state == ElementState::Pressed;
+                    let is_taken = self.front(|f, s| f.button(s, is_down)).unwrap_or(false);
+                    let Some(open) = &mut self.open else { return };
+                    open.dragging = is_down && !is_taken;
                     if open.dragging && !open.captured {
                         open.capture(true);
                     }
@@ -341,15 +511,16 @@ impl ApplicationHandler<Ring> for App {
             }
             WindowEvent::MouseWheel { delta, .. } => {
                 let by = match delta {
-                    MouseScrollDelta::LineDelta(_, y) => f64::from(y) * 100.0,
-                    MouseScrollDelta::PixelDelta(p) => p.y,
+                    MouseScrollDelta::LineDelta(x, y) => [x, y].map(|v| f64::from(v) * 100.0),
+                    MouseScrollDelta::PixelDelta(p) => {
+                        p.to_logical::<f64>(open.window.scale_factor()).into()
+                    }
                 };
-                open.engine.wheel(by as i32);
+                if !open.front.as_mut().is_some_and(|f| f.wheel(by)) {
+                    open.engine.wheel(by[1] as i32);
+                }
             }
             _ => {}
-        }
-        if let Some(text) = says {
-            self.say(&text, Some(NOTE));
         }
     }
 
@@ -367,12 +538,27 @@ impl ApplicationHandler<Ring> for App {
 
     fn about_to_wait(&mut self, events: &ActiveEventLoop) {
         let mut until = stand::pump();
-        let Some(open) = &self.open else { return };
-        open.canvas.set_dark(open.engine.is_dark());
-        let again = Instant::now() + LOOK;
+        if let Err(e) = self.care() {
+            return self.stop(events, Err(e));
+        }
+        let mut again = Instant::now() + LOOK;
+        if let Some(at) = self.go_on(events) {
+            again = again.min(at);
+        }
         until = Some(until.map_or(again, |u| u.min(again)));
+        let Some(open) = &mut self.open else { return };
+        open.canvas.set_dark(open.engine.is_dark());
         if let Some(player) = &mut self.player {
-            let went = player.go_on(&open.engine, &open.canvas, &self.heard.borrow());
+            let heard = self.heard.borrow();
+            let mut s = scene(
+                &open.window,
+                &open.engine,
+                &open.canvas,
+                &mut self.saved,
+                &heard,
+            );
+            let went = player.go_on(&mut s, open.front.as_mut());
+            drop(heard);
             match went {
                 Ok(false) => {
                     let tick = Instant::now() + TICK;
@@ -381,11 +567,10 @@ impl ApplicationHandler<Ring> for App {
                 Ok(true) => return self.stop(events, Ok(())),
                 Err(e) => return self.stop(events, Err(e)),
             }
-        } else {
-            if let Some(m) = &mut self.music {
-                m.go_on(Instant::now(), open.engine.place().as_ref(), self.is_seen);
-            }
-            self.tell();
+        } else if let Some(m) = &mut self.music
+            && open.front.as_ref().is_none_or(Front::has_begun)
+        {
+            m.go_on(Instant::now(), open.engine.place().as_ref(), self.is_seen);
         }
         let now = Instant::now();
         if self.shelf.is_due(now) {

@@ -16,7 +16,9 @@ use client::report::{FrameRow, Now, frame};
 use stand::{Canvas, Shot};
 
 use crate::Asked;
+use crate::lands::Lands;
 use crate::saved::Shelf;
+use crate::ui::{Front, Scene};
 
 #[derive(Clone, Debug)]
 pub enum Step {
@@ -30,6 +32,10 @@ pub enum Step {
     Go(Box<[f64; 8]>),
     /// `shot:/some/where.png`
     Shot(PathBuf),
+    /// `tap:640,400`: a click there, in points
+    Tap([f64; 2]),
+    /// `type:Heron`
+    Type(String),
     /// `hero`: the next one
     Hero,
     /// `still`: from now on wind, water and light stand still
@@ -63,6 +69,11 @@ fn step(s: &str) -> Option<Step> {
             Step::Go(Box::new(all.try_into().ok()?))
         }
         "shot" => Step::Shot(with.into()),
+        "tap" => {
+            let (x, y) = with.split_once(',')?;
+            Step::Tap([x.parse().ok()?, y.parse().ok()?])
+        }
+        "type" => Step::Type(with.into()),
         "hero" => Step::Hero,
         "still" => Step::Still,
         "size" => Step::Size(with.parse().ok()?),
@@ -97,6 +108,12 @@ enum Waits {
 #[derive(Default)]
 pub struct Heard {
     pub error: Option<String>,
+    /// It asks for a new one of itself, because it can't go on: why.
+    pub again: Option<String>,
+    /// What it runs on.
+    pub machine: String,
+    /// The last things it said.
+    pub log: VecDeque<String>,
     done: Vec<u32>,
 }
 impl Heard {
@@ -106,10 +123,23 @@ impl Heard {
                 self.error.get_or_insert(e);
             }
             Said::Done(id) => self.done.push(id),
+            Said::Word(name, text) if name == "machine" => self.machine = text,
             // Long, and for reports.
-            Said::Word(name, _) if ["machine", "zones", "known"].contains(&&name[..]) => {}
-            Said::Word(name, text) => println!("{name}: {text}"),
+            Said::Word(name, _) if ["zones", "known"].contains(&&name[..]) => {}
+            Said::Word(name, text) => {
+                println!("{name}: {text}");
+                if name == "again" {
+                    self.again = Some(text.clone());
+                }
+                if self.log.len() >= 40 {
+                    self.log.pop_front();
+                }
+                self.log.push_back(format!("{name}: {text}"));
+            }
         }
+    }
+    pub fn is_done(&self, id: u32) -> bool {
+        self.done.contains(&id)
     }
 }
 
@@ -129,20 +159,16 @@ impl Player {
     }
 
     /// True once all is done.
-    pub fn go_on(
-        &mut self,
-        engine: &Engine,
-        canvas: &Canvas,
-        heard: &Heard,
-    ) -> Result<bool, String> {
-        if let Some(e) = &heard.error {
+    pub fn go_on(&mut self, s: &mut Scene, mut front: Option<&mut Front>) -> Result<bool, String> {
+        let (engine, canvas, heard) = (s.engine, s.canvas, s.heard);
+        if let (Some(e), None) = (&heard.error, &front) {
             return Err(e.clone());
         }
         loop {
             match &self.waits {
                 Waits::Nothing => {}
                 Waits::Until(t) if *t <= Instant::now() => {}
-                Waits::Request if heard.done.contains(&self.asked) => {
+                Waits::Request if heard.is_done(self.asked) => {
                     let s = self.since.elapsed().as_secs_f64();
                     println!("there after {s:.2} s");
                 }
@@ -167,15 +193,38 @@ impl Player {
             };
             match step {
                 Step::Key(code, down, up) => {
+                    let mut press = |is_down: bool| {
+                        let is_taken = match &mut front {
+                            Some(f) => f.key(s, &code, is_down, false, None),
+                            None => false,
+                        };
+                        if !is_taken || !is_down {
+                            engine.key(&code, is_down);
+                        }
+                    };
                     if down {
-                        engine.key(&code, true);
+                        press(true);
                     }
                     if up {
-                        engine.key(&code, false);
+                        press(false);
                     }
                 }
                 Step::Wait(s) => {
                     self.waits = Waits::Until(self.since + Duration::from_secs_f64(s.max(0.0)));
+                }
+                Step::Tap(at) => {
+                    if let Some(f) = &mut front {
+                        f.moved(at);
+                        f.button(s, true);
+                        f.button(s, false);
+                    }
+                }
+                Step::Type(text) => {
+                    for c in text.chars() {
+                        if let Some(f) = &mut front {
+                            f.key(s, "", true, false, Some(&c.to_string()));
+                        }
+                    }
                 }
                 Step::Look(x, y) => engine.look(x, y),
                 Step::Go(pose) => {
@@ -296,6 +345,15 @@ pub fn leave(engine: &Engine) {
     }
 }
 
+/// Which zones the world has, for the menu and the map.
+pub fn lands(a: &Asked) -> Lands {
+    let world = a.query.split('&').find_map(|o| o.strip_prefix("world="));
+    let world = world.unwrap_or("world");
+    let file = std::fs::read(a.data.join(format!("{world}.wsworld")));
+    let lands = file.ok().and_then(|f| Lands::read(&f, world));
+    lands.unwrap_or_default()
+}
+
 /// Without a window.
 pub fn unseen(a: &Asked, steps: &[Step]) -> Result<(), String> {
     let canvas: Arc<Canvas> = Canvas::new(None, a.size, Duration::from_nanos(1_000_000_000 / 60));
@@ -304,25 +362,50 @@ pub fn unseen(a: &Asked, steps: &[Step]) -> Result<(), String> {
     let (mut shelf, mut saved) = Shelf::open(a.saved.clone());
     let query = a.query.clone() + &saved.options();
     let engine = Engine::start(&canvas, a.size, &query, move |s| h.borrow_mut().hear(s))?;
+    engine.resize(a.size, a.scale);
     if a.saved.is_some() {
         saved.tell(&engine);
     }
+    let mut front = a.menu.then(|| Front::new(lands(a), &saved, None));
     let mut player = Player::new(steps);
     let done = loop {
         stand::pump();
         canvas.set_dark(engine.is_dark());
         let now = Instant::now();
         if shelf.is_due(now) {
-            saved.look(&engine);
+            if front.as_ref().is_none_or(Front::is_in_world) {
+                saved.look(&engine);
+            }
             shelf.keep(now, &saved);
         }
-        match player.go_on(&engine, &canvas, &heard.borrow()) {
+        let heard = heard.borrow();
+        let mut scene = Scene {
+            engine: &engine,
+            canvas: &canvas,
+            saved: &mut saved,
+            heard: &heard,
+            size: a.size,
+            scale: a.scale,
+            is_full: false,
+        };
+        if let Some(f) = &mut front {
+            for ask in f.go_on(&mut scene, true) {
+                println!("asks for {ask:?}");
+            }
+            if let (Some(e), false) = (&heard.error, f.has_failed()) {
+                let report = f.report(e, &scene);
+                f.fail(e, report);
+            }
+        }
+        match player.go_on(&mut scene, front.as_mut()) {
             Ok(false) => std::thread::sleep(Duration::from_millis(2)),
             Ok(true) => break Ok(()),
             Err(e) => break Err(e),
         }
     };
-    saved.look(&engine);
+    if front.as_ref().is_none_or(Front::is_in_world) {
+        saved.look(&engine);
+    }
     shelf.end(&saved);
     leave(&engine);
     done

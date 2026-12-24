@@ -150,13 +150,8 @@ impl Music {
             failed: HashMap::new(),
         }
     }
-    pub fn volume(&self) -> f32 {
-        self.volume
-    }
-    /// By so much louder, or quieter below 0.
-    pub fn louder(&mut self, by: f32) -> f32 {
-        self.volume = (self.volume + by).clamp(0.0, 1.0);
-        self.volume
+    pub fn set_volume(&mut self, v: f32) {
+        self.volume = v.clamp(0.0, 1.0);
     }
 
     /// Call it often. `at` is None while there is no world, and `is_seen` is false while the window isn't.
