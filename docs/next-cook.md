@@ -3,9 +3,11 @@
 > Written by: Claude, 2026-12-24. All ten zones are cooked anew once, together, so
 > that nobody downloads a zone twice. This is the list of what goes in.
 
-**The rule.** Only what says **yes** under "Proven" when the list is frozen goes in.
+**The rule.** Only what says **yes** under "Proven" when the list is frozen goes in. What
+says **on the file** goes in too, and is checked on the recook's own file (see below).
 After that nobody touches the cook's code or a zone's source until all ten zones are
-cooked and photographed. Trials run on numbers and in the cloud.
+cooked and photographed. Trials run on numbers, without a cook. The cloud is off; what is
+marked as built or proven there was read before that.
 
 **The hard stops.** The recook's script refuses a zone unless all five hold. The script
 has not run on a zone yet.
@@ -19,6 +21,22 @@ has not run on a zone yet.
    not, the lead sets another limit.
 4. **600 walks end no worse** than in the file that is online.
 5. **All side files are there** and stamped: every kind that the zone has online.
+
+**On the file.** Three changes can only be judged once a zone is cooked, and there are no
+trial cooks for them. Their checks run right after the zone comes out, as hard stops. So
+these zones are cooked first: Pine Hollow, Sky Reach, Nalati.
+
+| No. | Zone | Has to hold on the finished file |
+| --- | --- | --- |
+| 5a | Pine Hollow | nobody gets in behind the 170 cliffs; no trap for riders |
+| 5b | Pine Hollow | rays into the hollow: 0; the way down can be walked |
+| 14 | Sky Reach | every bridge walked both ways; each wind ends on land |
+| all | all three | walls and ways of 37 all open; 600 walks no worse |
+
+If one fails, the zone gets its old cliffs, crag or bridges back, and only that zone is
+cooked again. Each of the three is a commit of its own, so it can be taken back alone.
+Nalati has none of the three. It comes early for its hall (10) and its brook (17), if they
+are in.
 
 A yes names its proof with three numbers: what was counted, in how many places, in how
 many of the ten zones. "Proven" is about the change itself. The pictures of the
@@ -84,8 +102,8 @@ and not measured.
 | 3 | A walk through both ponds | **yes** | 0 |
 | 4a | 12 pairs of pictures, 1 zone | **yes** | +0.02 est. |
 | 4b | Ring and rays; pairs at 4 gates | numbers yes | +0.02 est. |
-| 5a | Walkers at 158 openings; rides | no | +0.01 est. |
-| 5b | The same walkers | no | 0 |
+| 5a | Walkers at 158 openings; rides | on the file | +0.01 est. |
+| 5b | Rays into the hollow; the way down | on the file | 0 |
 | 6 | Not known what is wrong there | no | ? |
 | 7 | Test build, then the strip of 3 trees | no | 0 |
 | 8 | Outline moves under a pixel | no | ? |
@@ -94,7 +112,7 @@ and not measured.
 | 11 | The writer takes Driftwood's file | no | ? |
 | 12 | Tests on a card; stairwell, 8 distances | **yes** | in the files |
 | 13 | Every page and tile the same, 10 zones | **yes** | -26.1 for 10 |
-| 14 | A walk over each bridge; the winds | no | 0 |
+| 14 | A walk over each bridge; the winds | on the file | 0 |
 | 15a | No water in the shaft or at the weir | in 37 | 0 |
 | 15b | No water in the ditch | in 37 | 0 |
 | 15c | The check over all ten zones | done, see 15 | 0 |
@@ -112,7 +130,7 @@ and not measured.
 | 20b | No gap from pond to race; pair | no | 0 |
 | 20c | Green on steep rock; pairs of 3 walls | numbers yes | 0 |
 | 20e | Same pattern after 1 hour; pair | numbers yes | 0 |
-| 20f | The same, and no beat of 4 s | no | 0 |
+| 20f | The same; at most 0.1 ms on the card | no | 0 |
 | 20d | Not a fault: it stands in the room too | out | 0 |
 
 11 blocks everything else: the writer rightly refuses Driftwood's file as it is, and all
@@ -228,7 +246,8 @@ get in behind: test walkers behind 157 of them. All come from three scans in `co
   inside. Built and cooked as bare shapes in the cloud. In 1,200 random walks the old
   shapes had 5 traps, 8 falls out of the world and 6 walks that ended inside something;
   the new ones 0, 1 and 0. How many of the 170 copies still let somebody in behind them
-  isn't known: that job ended before its answer was read, and has to run again.
+  isn't known: that job ended before its answer was read. It is checked on the finished
+  file.
 - **Place, two traps for riders:** -64.67, -0.25, 144.73 and -100.39, 19.67, -81.78;
   nearly one more at -179.95, 38.87, -100.57.
 - **Place, the easiest openings on foot:** -64.7, 2.4, 142.7; -165.8, 51.0, -189.0;
@@ -237,7 +256,7 @@ get in behind: test walkers behind 157 of them. All come from three scans in `co
   cut out of it, and the cut edge, 59 m long, showed the hollow inside. **Cure:** the
   sides of the cut that lie in the rock are walls now, 156 triangles, 196 m2. By rays on
   the shape alone, 4,099 from outside and 2,393 from the passage: 648 saw the inside
-  before, 0 now. One crag in one zone. Not built, walked or looked at yet.
+  before, 0 now. One crag in one zone. It is walked on the finished file.
 - **Proof:** the same walkers, and the rides of boar, elk and horse, on the new file: no
   trap, and nobody behind a cliff's face. Pictures of the cliffs from the front stay as
   they are; from the side and from behind they show rock where one saw through it.
@@ -512,7 +531,8 @@ have the fault: Mossgate, Brasscap and Pine Hollow. The other seven don't.
   triangles without looking at such marks. In the cooked file 4,040 m2 of the river, a
   quarter, ran different ways at their corners without the mark. **Second cure:** two
   patterns take turns on the whole river. It costs the card more on all of the river that
-  is near; how much isn't measured. Being built.
+  is near. **The limit:** 0.1 ms in the slowest corner. If it costs more, or isn't
+  measured by the freeze, the river stays as it is in 37. Not built yet.
 - **Why no picture showed it:** still pictures always stand at second 100. a25825e (branch
   `clock`) lets the test page set another second, so a pair at 10 s and at 10 min needs no
   waiting. It changes the page, so it waits for a word from the lead.
