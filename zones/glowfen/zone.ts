@@ -44,7 +44,7 @@ export default defineZone({
   if (zone.travel) zone.loss('trees: a faint light from the caps at their feet lies on them, which the live zone doesn\'t have: before a bright neighbour they stood there pure black');
   zone.loss('bloom: same strength as the live zone (0.9), but there anything over 0.55 glows and here only light brighter than white');
   zone.loss('water: where the engine has no mirror picture (far off, or a second mirror in view) it shows plain sky, without the moon or trees');
-  zone.loss('fireflies and spores: 1,200 soft round dots that face you became small glowing beads');
+  zone.loss('fireflies and spores: near the edge of the picture a dot is drawn out a little, as a ball there is; the live zone keeps it round');
   zone.loss('lamps: each wavers with one sine, not two, at the same speed and strength');
   zone.loss('raft: it leaves on a timetable (10 s wait, 45 s each way), not when someone steps on');
   zone.loss('shrine: the six lit sockets, the great flame and the lit trail only appear during the quest, so they are left out');

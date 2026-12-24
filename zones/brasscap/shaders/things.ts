@@ -1,5 +1,6 @@
 // What people built, what grows, the painted signs and the river (the room: base/mat.ts `litNode`, base/ports.ts `river`).
 import { LAMP_STEPS, SHADE_STEPS, SKY_STEPS, TURNED, UPRIGHT, WAY } from '../src/grain.ts';
+import { HUES } from '../src/hues.ts';
 import { rgb, shader, SKY, v3, type Piece } from './common.ts';
 
 const n = (v: number): string => v.toFixed(4);
@@ -35,6 +36,9 @@ fn @built(m: MaterialRow, uv: vec2f, dx: vec2f, dy: vec2f, kind: f32, dull: f32,
   return mix(1.0 + runs * dull, (1.0 - D.r * where_ * .3) * (1.0 + (D.g - .5) * .22 * (where_ * .8 + .2)) * (1.0 + runs * .6), min(-kind, 1.0));
 }`;
 const LAMP = `vec3f(1.0, .4, .1)`;
+/** The colours of the lamps' light on what stands once (src/hues.ts). */
+const HUE = `
+fn @hue(k: u32) -> vec3f { let all = array<vec3f, ${HUES.length}>(${HUES.map((h) => v3(h)).join(', ')}); return all[min(k, ${HUES.length - 1}u)]; }`;
 /** The grain of what stands once, laid from where a point is (src/grain.ts): the file then needs no place on a face, and the faces round a corner share it. */
 const LAID = /* wgsl */ `
 fn @along(q: vec2f) -> vec3f {
@@ -51,7 +55,7 @@ fn @across(x: vec3f, n: vec3f, a: vec3f) -> vec3f {
 }`;
 
 const thing = (name: string, uses: Piece[], extra: string[], air: string, laid: string, more = '', drawn = false) => shader({
-  name, uses: ['clouds', 'ambient', 'sun', 'end', ...uses], textures: ['cloud', 'detail'], extra, params: { lamp: [1, .4, .1], ...(drawn ? { drawn: 0 } : {}) },
+  name, uses: ['clouds', 'ambient', 'sun', 'end', ...uses], textures: ['cloud', 'detail'], extra, params: drawn ? { drawn: 0 } : {},
   code: PAINT + BUILT + more + /* wgsl */ `
 fn surface_${name}(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
 ${air}
@@ -65,13 +69,14 @@ ${laid}
   return @end(alb * light + max(p.col.rgb - 1.0, vec3f(0.0)) * ${drawn ? 'select(5.0, 0.0, $drawn > .5)' : '5.0'} + @rim(p, sky, .25), 1.0, n, p, z);
 }`,
 });
-/** Everything that stands once. Extra, in whole steps (src/grain.ts `whole`): what it is made of and how its other numbers are kept, sky seen, shade of a far cliff, lamp light. */
+/** Everything that stands once. Extra, in whole steps (src/grain.ts `whole`): what it is made of and how its other numbers are kept, sky seen, shade of a far cliff, how strong the lamps' light is. */
 export const built = thing('built', [], ['aKind', 'aSky', 'aShade', 'aLamp'], `
   let at = p.pos + 250.0;
-  let made = u32(p.extra.x + .5);
+  let told = u32(p.extra.x + .5);
+  let made = told / ${HUES.length}u;
   let sky = p.extra.y / ${n(SKY_STEPS)};
   let shade = p.extra.z / ${n(SHADE_STEPS)};
-  let lamp = $lamp * (p.extra.w / select(${n(LAMP_STEPS[0])}, select(${n(LAMP_STEPS[1])}, ${n(LAMP_STEPS[2])}, made % 9u > 5u), made % 9u > 2u));`, `
+  let lamp = @hue(told % ${HUES.length}u) * (p.extra.w / select(${n(LAMP_STEPS[0])}, select(${n(LAMP_STEPS[1])}, ${n(LAMP_STEPS[2])}, made % 9u > 5u), made % 9u > 2u));`, `
   var uv = p.uv;
   var dx = p.ddx_uv;
   var dy = p.ddy_uv;
@@ -96,7 +101,7 @@ export const built = thing('built', [], ['aKind', 'aSky', 'aShade', 'aLamp'], `
     uv = vec2f(dot(at, e1), dot(at, e2));
     dx = vec2f(dot(p.ddx_pos, e1), dot(p.ddx_pos, e2));
     dy = vec2f(dot(p.ddy_pos, e1), dot(p.ddy_pos, e2));
-  }`, LAID);
+  }`, LAID + HUE);
 /** What stands in many copies, which reads the air where it stands. The room draws the pale paint in first, and then makes each copy darker or lighter:
  *  `drawn` is 1 where src/convert.ts has drawn it in. Done here, after the copy's own brightness, a dark copy no longer counted as pale and shone. */
 export const copy = thing('copy', ['air'], ['aKind'], `
@@ -142,12 +147,12 @@ fn surface_plant(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
 
 /** Lettering painted on boards. */
 export const sign = shader({
-  name: 'sign', uses: ['ambient', 'sun', 'end'], textures: ['map'], extra: ['aSky', 'aShade', 'aLamp'],
-  code: /* wgsl */ `
+  name: 'sign', uses: ['ambient', 'sun', 'end'], textures: ['map'], extra: ['aSky', 'aShade', 'aLamp', 'aHue'],
+  code: HUE + /* wgsl */ `
 fn surface_sign(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let c = p.col.rgb * ws_tex(m, $map, p.uv, p.ddx_uv, p.ddy_uv).rgb;
   let alb = min(c, vec3f(1.0)) / (max(dot(min(c, vec3f(1.0)), vec3f(.2126, .7152, .0722)) - .3, 0.0) * 2.0 + 1.0);
-  let light = @ambient(p.nrm, p.nrm, p.extra.x, 0.0) + @sun(p.nrm, p.sun, p.extra.y, p.extra.x, .89) + ${LAMP} * p.extra.z;
+  let light = @ambient(p.nrm, p.nrm, p.extra.x, 0.0) + @sun(p.nrm, p.sun, p.extra.y, p.extra.x, .89) + @hue(u32(p.extra.w + .5)) * p.extra.z;
   return @end(alb * light + max(c - 1.0, vec3f(0.0)) * 5.0, 1.0, p.nrm, p, z);
 }`,
 });

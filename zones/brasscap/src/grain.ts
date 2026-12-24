@@ -1,6 +1,7 @@
 // How grain lies on a face that stands once. All faces round a corner share it in the file if nothing but their normal differs, so the shader
 // lays the grain itself (shaders/things.ts LAID) wherever it lands on the very same place, and only the other faces keep it by the corner.
 import { BufferAttribute, type BufferGeometry } from 'three';
+import { HUES } from './hues.ts';
 
 type V = readonly [number, number, number];
 const dot = (a: V, b: V): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -54,10 +55,11 @@ export function way(corners: readonly V[], n: V, x: V | null, lay: (x: number, y
  * from the least to the most in a group, which is too fine for sky and too coarse for the light beside a flame. */
 export const SKY_STEPS = 64, SHADE_STEPS = 32;
 /** Lamp light goes from a hundredth to a thousand, so each triangle has the finest of these steps that its brightest corner allows. */
-export const LAMP_STEPS = [128, 8, 1] as const;
-/** Every point's four numbers as whole ones. The first holds the kind (0 masonry, 1 neither, 2 timber), and by threes the lamp's step, by nines whether the grain is kept. */
+export const LAMP_STEPS = [256, 16, 1] as const;
+/** Every point's four numbers as whole ones. The first holds the lamps' colour (src/hues.ts), and in steps of that list's length
+ *  the kind (0 masonry, 1 neither, 2 timber), by threes the lamp's step and by nines whether the grain is kept. */
 export function whole(g: BufferGeometry): BufferGeometry {
-  const A = Object.entries(g.attributes) as [string, BufferAttribute][], of = (name: string): BufferAttribute => g.attributes[name] as BufferAttribute, kind = of('aKind'), sky = of('aSky'), shade = of('aShade'), lamp = of('aLamp'), ix = g.index!.array;
+  const A = Object.entries(g.attributes) as [string, BufferAttribute][], of = (name: string): BufferAttribute => g.attributes[name] as BufferAttribute, kind = of('aKind'), sky = of('aSky'), shade = of('aShade'), lamp = of('aLamp'), hue = of('aHue'), ix = g.index!.array;
   const index = new Uint32Array(ix.length), at = new Map<number, number>(), from: number[] = [], step: number[] = [];
   for (let t = 0; t < ix.length; t += 3) {
     const most = Math.max(lamp.getX(ix[t]), lamp.getX(ix[t + 1]), lamp.getX(ix[t + 2])), fits = LAMP_STEPS.findIndex((v) => most * v <= 1023), s = fits < 0 ? LAMP_STEPS.length - 1 : fits;
@@ -69,7 +71,7 @@ export function whole(g: BufferGeometry): BufferGeometry {
   }
   from.forEach((i, to) => {
     const k = kind.getX(i), kept = k > KEPT / 2;
-    of('aKind').setX(to, Math.round((kept ? k - KEPT : k) + 1) + step[to] * 3 + (kept ? 9 : 0)); of('aSky').setX(to, Math.round(sky.getX(i) * SKY_STEPS)); of('aShade').setX(to, Math.round(shade.getX(i) * SHADE_STEPS)); of('aLamp').setX(to, Math.min(1023, Math.round(lamp.getX(i) * LAMP_STEPS[step[to]])));
+    of('aKind').setX(to, (Math.round((kept ? k - KEPT : k) + 1) + step[to] * 3 + (kept ? 9 : 0)) * HUES.length + hue.getX(i)); of('aSky').setX(to, Math.round(sky.getX(i) * SKY_STEPS)); of('aShade').setX(to, Math.round(shade.getX(i) * SHADE_STEPS)); of('aLamp').setX(to, Math.min(1023, Math.round(lamp.getX(i) * LAMP_STEPS[step[to]])));
   });
-  g.setIndex(new BufferAttribute(index, 1)); return g;
+  g.deleteAttribute('aHue'); g.setIndex(new BufferAttribute(index, 1)); return g;
 }
