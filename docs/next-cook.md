@@ -13,7 +13,8 @@ finished files come on top, for every zone.
 
 ## What, where, who
 
-"branch" is `next` and "blocks" is the coder's own branch; neither is on main yet.
+"branch" is `next`, "blocks" is the coder's own branch and "always" holds older zone
+sources; none of the three is on main yet.
 Who: **zones** (sources and picture blocks), **cook** (cook and file form), **graphics**
 (renderer and pictures), **streamer**, **rocks** (walkers and rides).
 
@@ -38,8 +39,16 @@ Who: **zones** (sources and picture blocks), **cook** (cook and file form), **gr
 | 15a | No floating water | Mossgate | zones | 4e6d7225 |
 | 15b | No floating water | Cratefall | zones | d7ff5d6b |
 | 15c | A search for more of it | all | zones | check 37ae5934 |
+| 15d | Bog's edge at the sinkhole | Mossgate | zones | none |
 | 16 | Crowns | three zones | streamer | 26e536a, 3ee5ed6 |
 | 17 | The brook's edge, wider and whiter | Nalati | graphics | none |
+| 18a | Leaves wound along their normal | Village | zones | always 6f2bfb7 |
+| 18b | Source of the file in 36 | Nalati | zones | always 5984069 |
+| 18c | Trees of 36; coals 2 cm higher | Pine Hollow | zones | always 7530a68 |
+| 19a | Islands' paint, lighter shelves | Driftwood | zones | always a8f52a6 |
+| 19b | Winzes for the travel version | Brasscap | zones | always eb5e58a |
+| 19c | Firs, solids, room at the lift | Cratefall | zones | always 9f185eb |
+| 19d | Cloud noise only where seen | Pine Hollow | zones | always 021f55e |
 
 ## Proof, and what it costs
 
@@ -66,9 +75,17 @@ and not measured.
 | 14 | A walk over each bridge; the winds | no | 0 |
 | 15a | No water in the shaft or at the weir | in 37 | 0 |
 | 15b | No water in the ditch | in 37 | 0 |
-| 15c | The check over all ten zones | no | 0 |
+| 15c | The check over all ten zones | done, see 15 | 0 |
+| 15d | No open edge there; a pair of pictures | no | 0 |
 | 16 | To come from the streamer's lane | no | ? |
 | 17 | The cause, first | no | ? |
+| 18a | Same source as tonight's file | in the file | 0 |
+| 18b | Same source as the file, or newer | not compared | 0 |
+| 18c | Trees: as the file; coals: a picture | no | 0 |
+| 19a | Cook; pairs from 80 to 400 m | no | ? |
+| 19b | Cook; a walk down each winze | no | ? |
+| 19c | Build, cook, walk and ride | no | ? |
+| 19d | Pair of the sky, no pixel off | no | 0 |
 
 11 blocks everything else: the writer rightly refuses Driftwood's file as it is, and all
 ten zones have to pass that check. 12 is in tonight's files already.
@@ -145,8 +162,9 @@ sill. This is ready on the branch.
   without a new one. Pictures of all four gates, old and new, from the zone's side and
   from the road's, 80 and 250 m away and below the road: no sky between the road and the
   foot, and on today's file the north gate shows its hole. A flight past all four.
-- **Watch:** the rule holds for every zone with free rock on both sides of a gate. Run
-  the ring for all ten zones and name those that change.
+- **Which zones change:** only Sky Reach, by the ten packs for the recook. It alone has a
+  wall down to -60 m on both sides of a gate. The next deepest is Brasscap's west side
+  with -28 m, too shallow for the rule.
 
 ## 5. Pine Hollow: cliffs open at the back
 
@@ -251,8 +269,60 @@ is off by up to 4.96, where 2 is rounding. The cause isn't known yet.
 
 - **Proof:** the writer takes Driftwood's file, and those of the other nine.
 
+## 15. Water that floats
+
+Two searches, both on 24 December.
+
+**Water that is drawn**, in the ten packs for the recook: every half metre along the rim
+of all water, whether land or a wall within half a metre holds it. A place counts as
+open if the ground is over a metre lower. The Village has no water by that name.
+
+| Zone | Places at the rim | In open air |
+| --- | --- | --- |
+| Mossgate | 3,837 | 44 |
+| Pine Hollow | 2,607 | 10 |
+| Nalati | 3,598 | 0 |
+| Brasscap | 3,112 | 0 |
+| Glowfen | 2,352 | 0 |
+| Cratefall | 615 | 0 |
+| Signal Dunes | 212 | 0 |
+| Sky Reach | 150 | 0 |
+| Driftwood, with corals | 20,844 | 0 |
+
+- **Mossgate, real:** where the bog meets the sinkhole, x 139 to 146, z 180 to 190, its
+  water ends at the shaft's lip in open air. Over 10.9 m of the rim it stands more than
+  5 cm above the land, at most 58 cm at 143.0, -37.6, 179.7. That is 15d; no cure is
+  written.
+- **Mossgate, the other places** are banks steeper than the search can see, by the
+  four that were looked at one by one.
+- **Pine Hollow:** all ten lie at the head and the foot of the waterfall, x 164 to 170,
+  z -173 to -168. Not looked at in a picture.
+
+**Water that one can swim in**, in release 37's files of the three zones that have any:
+
+| Zone | Cells of 2 m | End in open air | Where |
+| --- | --- | --- | --- |
+| Mossgate | 1,864 | 17 | steps of the brook; 1 at the sinkhole |
+| Pine Hollow | 3,265 | 2 | foot of the waterfall |
+| Driftwood | 34,386 | 126 | the Maelstrom, meant to be open |
+
+Whoever walks off a step of Mossgate's brook may swim in the air for one cell.
+
 ## 17. Nalati: the brook's edge
 
 In the file cooked last night the edge of the brook is wider and whiter than online,
 most clearly near the foot of the hill. Nalati isn't cooked again before the cause is
 known.
+
+## 18. Sources of finished files that aren't on main
+
+**These have to be on main before anybody builds the packs again.** If they aren't, the
+recook loses what is already in the files. Shown for the Village: in the pack for the
+recook all 193,048 leaf triangles are wound along their normals, and the source on main
+doesn't do that. For Nalati and Pine Hollow it is what the commits say; their packs
+weren't compared with the sources.
+
+## 19. Sources that wait and were never cooked
+
+They stay out unless somebody proves them before the freeze. Driftwood's is built but not
+cooked. Brasscap's needs floors marked `always`. Cratefall's wasn't built on its commit.
