@@ -137,6 +137,8 @@ pub fn cook(bytes: &[u8], options: &Options) -> Result<Cooked> {
     let grid = Grid::fit(min, max);
     let parts: Vec<(&Set, &[Placement])> = body.iter().map(|s| (*s, &s.list[..])).collect();
     let (body_mesh, body_leaves) = baker.shape(&parts, grid, true)?;
+    let has_uv = |s: &Set| !src[s.mesh].uv.is_empty() && looks.needs_uv(s.material);
+    let (rest_mesh, shared) = crate::parts::take(&body_mesh, &baker.owners, &body, &src, has_uv, |s| baker.surfaces.is_puff(s), grid.step());
     let (whole, parts) = whole_movers(&models, &src);
     let mut models: Vec<&Set> = whole.iter().collect();
     let mut shapes = Vec::new();
@@ -260,7 +262,12 @@ pub fn cook(bytes: &[u8], options: &Options) -> Result<Cooked> {
 
     let rim = if options.open.is_empty() { Rim::default() } else { Rim::of(&body_mesh, &squares, grid.step(), &options.open) };
     let zone = Builder { grid, surfaces: &surfaces, options, scale: 1.0, squares, rim, ground: ground.as_ref(), few: false };
-    let mut finest = zone.finest(&body_mesh);
+    let mut finest = zone.finest_beside(&rest_mesh, &crate::parts::places(&shared));
+    if options.progress {
+        let count = |l: &[Cluster]| (l.len(), l.iter().map(|c| c.tris.len()).sum::<usize>());
+        eprintln!("cook: finest clusters and triangles: {:?} of whole parts, {:?} of the rest", count(&shared), count(&finest));
+    }
+    finest.extend(shared);
     finest.extend(clusterize_leaves(body_leaves));
     let models: Vec<_> = choices.iter().collect();
     let (parted, built) = part_crowds(&models, ready);
@@ -1112,7 +1119,7 @@ fn trees(all: &[Set], baker: &mut Baker<'_>, options: &Options) -> (Vec<bool>, V
 }
 
 /// One of a kind, or so few and light that copies cost less than a model.
-fn belongs_to_body(s: &Set, src: &Source) -> bool {
+pub fn belongs_to_body(s: &Set, src: &Source) -> bool {
     if s.mover.is_some() || s.kind == Kind::Plant || s.far == Far::None {
         return false;
     }

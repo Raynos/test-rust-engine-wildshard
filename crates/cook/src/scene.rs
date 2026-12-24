@@ -15,6 +15,7 @@ use format::types::{NearPoint, cluster_flags};
 use format::NONE;
 use glam::{Affine3A, DVec3, Mat3, Vec2, Vec3, Vec4};
 use rayon::prelude::*;
+use crate::parts::{NOT_WHOLE, Owner};
 use rustc_hash::{FxHashMap, FxHashSet};
 
 /// A pack mesh, unpacked.
@@ -225,6 +226,8 @@ pub struct Baker<'a> {
     pub near: Vec<NearPoint>,
     pub crown_at: Option<Affine3A>,
     near_index: FxHashMap<NearKey, u32>,
+    /// Whose each triangle of the zone's last shape is. Numbers of sets are those of its `parts`.
+    pub owners: Vec<Owner>,
 }
 type NearKey = [u16; 8];
 
@@ -254,6 +257,7 @@ impl<'a> Baker<'a> {
             near: Vec::new(),
             crown_at: None,
             near_index: FxHashMap::default(),
+            owners: vec![],
         }
     }
 
@@ -297,15 +301,16 @@ impl<'a> Baker<'a> {
         let mut raws: Vec<Raw<'_>> = Vec::new();
         let mut index: FxHashMap<[u32; 21], u32> = FxHashMap::default();
         let mut tris: Vec<[u32; 3]> = Vec::new();
+        let mut owners: Vec<Owner> = Vec::new();
         // Triangles of loose leaves, with the plan and number of their leaf.
         let mut loose: Vec<[u32; 3]> = Vec::new();
         let mut leaf_of: Vec<(u32, u32)> = Vec::new();
-        for (set, list) in parts {
+        for (which, (set, list)) in parts.iter().enumerate() {
             let src = &self.sources[set.mesh];
             let plan = self.plan(set.mesh);
             let uses_uv = !src.uv.is_empty() && self.looks.needs_uv(set.material);
             let surface = self.surface(set.material, set.space, src.flat, uses_uv, plan.is_some());
-            for p in *list {
+            for (copy, p) in list.iter().enumerate() {
                 let turn = Mat3::from(p.to.matrix3).inverse().transpose();
                 let light_of = self.stand_ins.of(set, &self.crown_at.unwrap_or(p.to));
                 let ids: Vec<u32> = (0..src.pos.len())
@@ -345,7 +350,10 @@ impl<'a> Baker<'a> {
                                 loose.push(t);
                                 leaf_of.push((plan, (k / each) as u32));
                             }
-                            _ => tris.push(t),
+                            _ => {
+                                tris.push(t);
+                                owners.push(if list.len() > 1 { [which as u32, copy as u32, k as u32] } else { NOT_WHOLE });
+                            }
                         }
                     }
                 }
@@ -381,7 +389,7 @@ impl<'a> Baker<'a> {
             if std::env::var_os("COOK_TRACE").is_some() && in_zone {
                 eprintln!("round {round}: {} triangles, {} points", tris.len(), raws.len());
             }
-            if round == EDGE_ROUNDS || !self.cut_edges(&mut raws, &mut tris, grid, in_zone, &done, &whole)? {
+            if round == EDGE_ROUNDS || !self.cut_edges(&mut raws, &mut tris, &mut owners, grid, in_zone, &done, &whole)? {
                 break;
             }
         }
@@ -461,7 +469,10 @@ impl<'a> Baker<'a> {
                 *self.stuck.entry(self.surfaces.list[t[0].surface as usize].material).or_default() += 1;
             }
         }
-        Ok((Mesh::build_with(tris.iter().map(|t| t.map(|v| verts[v as usize])), |s| self.surfaces.is_puff(s)), pieces))
+        self.owners.clear();
+        let corners = tris.iter().map(|t| t.map(|v| verts[v as usize]));
+        let mesh = Mesh::build_noting(corners, |s| self.surfaces.is_puff(s), |i| self.owners.push(owners[i]));
+        Ok((mesh, pieces))
     }
 
     /// The plan of a crown of loose leaves.
@@ -807,6 +818,7 @@ impl<'a> Baker<'a> {
         &self,
         raws: &mut Vec<Raw<'_>>,
         tris: &mut Vec<[u32; 3]>,
+        owners: &mut Vec<Owner>,
         grid: Grid,
         in_zone: bool,
         done: &[([u8; 4], [u8; 2])],
@@ -915,9 +927,11 @@ impl<'a> Baker<'a> {
         let is_cut = |raws: &[Raw<'_>], a: u32, b: u32| cut.binary_search(&edge(raws, a, b)).is_ok();
         let mut middles: FxHashMap<(u32, u32), u32> = FxHashMap::default();
         let mut out = Vec::with_capacity(tris.len() + cut.len() * 2);
-        for t in tris.iter() {
+        let mut whose = Vec::with_capacity(out.capacity());
+        for (t, owner) in tris.iter().zip(owners.iter()) {
             if puff(raws, t) {
                 out.push(*t);
+                whose.push(*owner);
                 continue;
             }
             let m = [0, 1, 2].map(|k| {
@@ -934,11 +948,19 @@ impl<'a> Baker<'a> {
                 let d = |v: u32| grid_vec(raws[v as usize].pos);
                 d(a).distance_squared(d(b))
             }, &mut out);
+            whose.resize(out.len(), if m == [None; 3] { *owner } else { NOT_WHOLE });
         }
-        out.retain(|t| {
+        let stays = |t: &[u32; 3]| {
             let p = t.map(|v| raws[v as usize].pos);
             puff(raws, t) || p[0] != p[1] && p[1] != p[2] && p[2] != p[0]
+        };
+        let mut at = 0;
+        whose.retain(|_| {
+            at += 1;
+            stays(&out[at - 1])
         });
+        out.retain(stays);
+        *owners = whose;
         *tris = out;
         Ok(true)
     }

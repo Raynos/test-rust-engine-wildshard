@@ -132,13 +132,18 @@ impl Mesh {
     }
     /// The same, but triangles of a surface that is a puff (`marks`) go only if two of their corners are one point.
     pub fn build_with(corners: impl Iterator<Item = [Vert; 3]>, puff: impl Fn(u32) -> bool) -> Self {
+        Self::build_noting(corners, puff, |_| {})
+    }
+    /// The same, and it tells the number of each triangle that stays.
+    pub fn build_noting(corners: impl Iterator<Item = [Vert; 3]>, puff: impl Fn(u32) -> bool, mut stays: impl FnMut(usize)) -> Self {
         let mut index = FxHashMap::default();
         let mut m = Self::default();
-        for t in corners {
+        for (i, t) in corners.enumerate() {
             let same = |a: usize, b: usize| t[a].pos == t[b].pos && (t[a] == t[b] || !puff(t[0].surface));
             if same(0, 1) || same(1, 2) || same(2, 0) {
                 continue;
             }
+            stays(i);
             m.tris.push(t.map(|v| {
                 *index.entry(v).or_insert_with(|| {
                     m.verts.push(v);

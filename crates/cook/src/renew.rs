@@ -492,15 +492,15 @@ impl Sums {
 }
 
 /// Where each triangle goes, and which point is where.
-struct Order {
-    tris: Vec<[u8; 3]>,
+pub(crate) struct Order {
+    pub tris: Vec<[u8; 3]>,
     /// Old number of each point.
-    points: Vec<u8>,
+    pub points: Vec<u8>,
 }
 
 /// Puts triangles in an order in which most share an edge with one just seen, and points in the order of
 /// first use. Leaves stay as they are: a shader counts corners in them.
-fn order(tris: &[[u8; 3]], points: usize, loose: bool) -> Order {
+pub(crate) fn order(tris: &[[u8; 3]], points: usize, loose: bool) -> Order {
     if loose {
         return Order { tris: tris.to_vec(), points: (0..points as u8).collect() };
     }

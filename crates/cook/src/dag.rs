@@ -260,6 +260,10 @@ struct Result_ {
 impl Builder<'_> {
     /// The finest level: the source with what can't be seen taken out.
     pub fn finest(&self, mesh: &Mesh) -> Vec<Cluster> {
+        self.finest_beside(mesh, &[])
+    }
+    /// The same, next to something that stays as it is: `fixed` are its places, in order.
+    pub fn finest_beside(&self, mesh: &Mesh, fixed: &[u64]) -> Vec<Cluster> {
         let clusters = clusterize(mesh, self.wide(0.0));
         if self.options.source_error <= 0.0 {
             return clusters;
@@ -280,7 +284,7 @@ impl Builder<'_> {
         let mut pending = clusters;
         for _ in 0..2 {
             let before: usize = pending.iter().map(|c| c.tris.len()).sum();
-            let (done, mut rest) = self.simplify_all(pending, &step, &Spread::default());
+            let (done, mut rest) = self.simplify_all(pending, &step, &Spread::default(), fixed);
             for (_, _, r) in done {
                 rest.extend(r.coarse);
             }
@@ -795,7 +799,7 @@ impl Builder<'_> {
         open: &mut Open,
     ) -> Vec<Cluster> {
         let before = count(&pending);
-        let (done, mut rest) = self.simplify_all(pending, step, &open.spread);
+        let (done, mut rest) = self.simplify_all(pending, step, &open.spread, &[]);
         if std::env::var_os("COOK_TRACE").is_some() && self.scale == 1.0 {
             let fine: usize = done.iter().map(|d| count(&d.0)).sum();
             let coarse: usize = done.iter().map(|d| count(&d.2.coarse)).sum();
@@ -2034,9 +2038,10 @@ impl Builder<'_> {
         pending: Vec<Cluster>,
         step: &Step,
         spread: &Spread,
+        fixed: &[u64],
     ) -> (Vec<(Vec<Cluster>, [f64; 4], Result_)>, Vec<Cluster>) {
         let (puffs, pending): (Vec<_>, Vec<_>) = pending.into_iter().partition(|c| self.surfaces.is_puff(c.surface));
-        let (mut done, mut rest) = self.simplify_solid(pending, step, spread);
+        let (mut done, mut rest) = self.simplify_solid(pending, step, spread, fixed);
         // Their size at rest says nothing about what is seen, so they stay as they are until no shader runs. Paint
         // would show the line that they are folded to, so there they end.
         if !step.baked || puffs.is_empty() {
@@ -2070,6 +2075,7 @@ impl Builder<'_> {
         pending: Vec<Cluster>,
         step: &Step,
         spread: &Spread,
+        fixed: &[u64],
     ) -> (Vec<(Vec<Cluster>, [f64; 4], Result_)>, Vec<Cluster>) {
         let (loose, pending): (Vec<_>, Vec<_>) =
             pending.into_iter().partition(|c| {
@@ -2091,7 +2097,12 @@ impl Builder<'_> {
             sets.extend(found.into_iter().map(|s| s.into_iter().map(|i| of[i as usize]).collect::<Vec<u32>>()));
         }
         spread.settle(&pending, &mut sets);
-        let locked = shared_places(&pending, &sets);
+        let mut locked = shared_places(&pending, &sets);
+        if !fixed.is_empty() {
+            locked.extend(fixed);
+            locked.par_sort_unstable();
+            locked.dedup();
+        }
         let results: Vec<_> = sets
             .par_iter()
             .map(|set| {
