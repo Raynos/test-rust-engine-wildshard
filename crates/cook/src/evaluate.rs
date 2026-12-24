@@ -13,6 +13,11 @@ use wgpu::util::DeviceExt as _;
 
 const HELPERS: &str = include_str!("../../../packages/shader/prelude/helpers.wgsl");
 
+/// Where the baked look is seen from, in metres.
+pub const FAR: f32 = 400.0;
+/// Where a zone's own shader still has all of its say.
+pub const NEAR: f32 = 12.0;
+
 /// Spots in one job.
 const BATCH: usize = 128 * 1024;
 
@@ -108,7 +113,7 @@ fn entry(name: &str, mirror: bool) -> String {
     p.col = s.col;
     p.extra = s.extra;
     p.view = normalize(s.nrm + (side * cos(turn) + up * sin(turn)) * 0.8);
-    p.dist = 400.0;
+    p.dist = s.a;
     p.air = p.dist;
     p.sun = s.sun;
     p.sky = s.sky;
@@ -173,7 +178,8 @@ struct SpotIn {
     origin: [f32; 3],
     sun: f32,
     sky: f32,
-    unused: [f32; 3],
+    dist: f32,
+    unused: [f32; 2],
 }
 
 #[repr(C)]
@@ -184,7 +190,20 @@ pub struct SpotOut {
     pub glow: [f32; 3],
     pub alpha: f32,
 }
+/// A difference on the screen that nobody would notice, where the whole range is 1.
+const UNSEEN: f32 = 0.03;
 impl SpotOut {
+    /// How bright each colour comes out on the screen in full light, 0 to 1.
+    fn seen(&self) -> Vec3 {
+        let c = (Vec3::from(self.color).max(Vec3::ZERO) + Vec3::from(self.glow).max(Vec3::ZERO)).min(Vec3::splat(1e6));
+        (c / (c + 1.0)).map(f32::sqrt)
+    }
+    /// How much more of each colour a surface shows from near than from afar, in 127ths of the whole range. What
+    /// nobody would notice is 0, so that shaders which look the same from everywhere have none.
+    pub fn more_near(&self, far: &Self) -> [i8; 3] {
+        let more = self.seen() - far.seen();
+        more.to_array().map(|v| (v.signum() * (v.abs() - UNSEEN).max(0.0) * 127.0).round() as i8)
+    }
     pub fn look(&self, unlit: bool) -> Look {
         let c = Vec3::from(self.color);
         if unlit {
@@ -196,6 +215,9 @@ impl SpotOut {
         split_glow(c.min(Vec3::ONE), Vec3::from(self.glow))
     }
 }
+
+/// How the cook used the graphics card so far: jobs, seconds in them, and when the last one ended.
+pub static USED: std::sync::Mutex<(u32, f64, Option<std::time::Instant>)> = std::sync::Mutex::new((0, 0.0, None));
 
 pub struct Evaluator {
     device: wgpu::Device,
@@ -318,7 +340,7 @@ impl Evaluator {
             }
             let pipeline = build(&self.device, s, &moves_entry(&s.name), "ws_moves")?;
             for ids in all.chunks(BATCH) {
-                let input: Vec<SpotIn> = ids.iter().map(|&i| spot_in(&corners[i])).collect();
+                let input: Vec<SpotIn> = ids.iter().map(|&i| spot_in(&corners[i], FAR)).collect();
                 for (&i, r) in ids.iter().zip(self.job(&pipeline, &input)?) {
                     out[i] = r.lit;
                 }
@@ -327,8 +349,8 @@ impl Evaluator {
         Ok(out)
     }
 
-    /// Looks of many spots, all of materials that have shaders.
-    pub fn run(&self, pack: &Pack, spots: &[(u32, Spot)]) -> Result<Vec<SpotOut>> {
+    /// Looks of many spots, all of materials that have shaders, from so many metres away.
+    pub fn run(&self, pack: &Pack, spots: &[(u32, Spot)], dist: f32) -> Result<Vec<SpotOut>> {
         let shader = |m: u32| {
             let m = m as usize;
             let s = pack.json.materials[m].surface.as_ref().map_or(0, |s| s.shader);
@@ -341,7 +363,7 @@ impl Evaluator {
             let (s, mirror) = shader(spots[same[0] as usize].0);
             let pipeline = self.pipelines[s][mirror].as_ref().ok_or("shader wasn't built")?;
             for ids in same.chunks(BATCH) {
-                let input: Vec<SpotIn> = ids.iter().map(|&i| spot_in(&spots[i as usize])).collect();
+                let input: Vec<SpotIn> = ids.iter().map(|&i| spot_in(&spots[i as usize], dist)).collect();
                 for (&i, r) in ids.iter().zip(self.job(pipeline, &input)?) {
                     let bad = r.color.iter().chain(&r.glow).any(|v| !v.is_finite());
                     out[i as usize] = if bad { SpotOut::default() } else { r };
@@ -353,6 +375,7 @@ impl Evaluator {
 
     fn job(&self, pipeline: &wgpu::ComputePipeline, input: &[SpotIn]) -> Result<Vec<SpotOut>> {
         use wgpu::BufferUsages as U;
+        let start = std::time::Instant::now();
         let d = &self.device;
         let spots = d.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: None,
@@ -392,11 +415,14 @@ impl Evaluator {
         back.slice(..).map_async(wgpu::MapMode::Read, |_| {});
         d.poll(wgpu::PollType::wait_indefinitely()).map_err(|e| format!("shader bake: {e}"))?;
         let view = back.slice(..).get_mapped_range().map_err(|e| format!("shader bake: {e}"))?;
+        if let Ok(mut used) = USED.lock() {
+            *used = (used.0 + 1, used.1 + start.elapsed().as_secs_f64(), Some(std::time::Instant::now()));
+        }
         Ok(bytemuck::pod_collect_to_vec(&view))
     }
 }
 
-fn spot_in((material, s): &(u32, Spot)) -> SpotIn {
+fn spot_in((material, s): &(u32, Spot), dist: f32) -> SpotIn {
     SpotIn {
         pos: s.pos.to_array(),
         material: *material,
@@ -410,7 +436,8 @@ fn spot_in((material, s): &(u32, Spot)) -> SpotIn {
         origin: s.origin.to_array(),
         sun: s.light[0],
         sky: s.light[1],
-        unused: [0.0; 3],
+        dist,
+        unused: [0.0; 2],
     }
 }
 

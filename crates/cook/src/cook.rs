@@ -65,7 +65,9 @@ pub fn cook(bytes: &[u8], options: &Options) -> Result<Cooked> {
     let mut lap = |name: &str| {
         let at = start.elapsed().as_secs_f64();
         if options.progress {
-            eprintln!("cook: {at:>6.1} s  {name} done");
+            let (jobs, card, last) = crate::evaluate::USED.lock().map_or((0, 0.0, None), |u| *u);
+            let last = last.map_or(0.0, |l| l.duration_since(start).as_secs_f64());
+            eprintln!("cook: {at:>6.1} s  {name} done; graphics card: {jobs} jobs, {card:.1} s, last ended at {last:.1} s");
         }
         clock.push((name.to_string(), at));
     };

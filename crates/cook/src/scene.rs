@@ -226,7 +226,8 @@ pub struct Baker<'a> {
     pub crown_at: Option<Affine3A>,
     near_index: FxHashMap<NearKey, u32>,
 }
-type NearKey = [u16; 8];
+/// What makes a point's own values, and how much more it shows from near: see `Surfaces::more`.
+type NearKey = ([u16; 8], [i8; 3]);
 
 /// Below this, of 255, in sun and sky no light comes to a place at all: mostly it lies inside something.
 pub const NO_LIGHT: u8 = 5;
@@ -375,9 +376,10 @@ impl<'a> Baker<'a> {
         }
 
         let mut done: Vec<([u8; 4], [u8; 2])> = Vec::new();
+        let mut more: Vec<[i8; 3]> = Vec::new();
         for round in 0..=EDGE_ROUNDS {
             let all: Vec<_> = tris.iter().chain(&loose).copied().collect();
-            self.bake(&mut raws, &all, grid, in_zone, &mut done, &[])?;
+            self.bake(&mut raws, &all, grid, in_zone, (&mut done, &mut more), &[])?;
             if std::env::var_os("COOK_TRACE").is_some() && in_zone {
                 eprintln!("round {round}: {} triangles, {} points", tris.len(), raws.len());
             }
@@ -393,7 +395,7 @@ impl<'a> Baker<'a> {
             let again: Vec<u32> = fit.moved.into_iter().filter(|&v| reads[raws[v as usize].material as usize]).collect();
             if !again.is_empty() {
                 let all: Vec<_> = tris.iter().chain(&loose).copied().collect();
-                self.bake(&mut raws, &all, grid, in_zone, &mut done, &again)?;
+                self.bake(&mut raws, &all, grid, in_zone, (&mut done, &mut more), &again)?;
             }
             self.faces.add(fit.faces);
         }
@@ -401,14 +403,15 @@ impl<'a> Baker<'a> {
             (0..self.pack.json.materials.len()).map(|m| self.looks.needs_near(m)).collect();
         let verts: Vec<Vert> = raws
             .iter()
-            .zip(&done)
-            .map(|(r, (color, light))| {
+            .zip(done.iter().zip(&more))
+            .map(|(r, ((color, light), more))| {
                 let near = if needs_near[r.material as usize] {
                     let c = r.col * r.tint;
-                    let key: NearKey = std::array::from_fn(|i| {
+                    let key: [u16; 8] = std::array::from_fn(|i| {
                         half::encode(if i < 4 { c[i] } else { r.extra[i - 4] })
                     });
-                    *self.near_index.entry(key).or_insert_with(|| {
+                    *self.near_index.entry((key, *more)).or_insert_with(|| {
+                        self.surfaces.more.push(*more);
                         self.near.push(NearPoint {
                             color: [key[0], key[1], key[2], key[3]],
                             extra: [key[4], key[5], key[6], key[7]],
@@ -487,7 +490,7 @@ impl<'a> Baker<'a> {
         tris: &[[u32; 3]],
         grid: Grid,
         in_zone: bool,
-        done: &mut Vec<([u8; 4], [u8; 2])>,
+        (done, more): (&mut Vec<([u8; 4], [u8; 2])>, &mut Vec<[i8; 3]>),
         again: &[u32],
     ) -> Result<()> {
         let first = done.len();
@@ -598,15 +601,17 @@ impl<'a> Baker<'a> {
                 })
             })
             .collect();
-        let looks = self.looks.many(&spots)?;
-        for ((&v, n), (look, (_, spot))) in list.iter().zip(normals).zip(looks.iter().zip(&spots)) {
+        let (looks, seen) = self.looks.with_near(&spots, |m| self.looks.needs_near(m as usize))?;
+        for (((&v, n), seen), (look, (_, spot))) in list.iter().zip(normals).zip(seen).zip(looks.iter().zip(&spots)) {
             let c = look.color.map(encode_channel);
             let light = spot.light.map(|v| (v * 255.0).round() as u8);
             let one = ([c[0], c[1], c[2], encode_glow(look.glow)], light);
             if again.is_empty() {
                 raws[v as usize].nrm = n;
                 done.push(one);
+                more.push(seen);
             } else {
+                more[v as usize] = seen;
                 done[v as usize].0 = one.0;
             }
         }

@@ -171,6 +171,9 @@ pub struct Surfaces {
     pub plans: Vec<Plan>,
     index: FxHashMap<Surface, u32>,
     puffs: Vec<bool>,
+    /// By `Vert::near`: how much more of each colour a point shows from near than its baked colour says, in 127ths of
+    /// the screen's range. A zone's own shader may fade into haze, and then the bake is one colour everywhere.
+    pub more: Vec<[i8; 3]>,
 }
 impl Surfaces {
     /// `puffs` by material, see `marks::puffs`.
@@ -198,6 +201,11 @@ impl Surfaces {
         let flags = flags | format::types::cluster_flags::DOUBLE_SIDED;
         self.alike[i as usize] = self.add(Surface { flags, ..baked });
         i
+    }
+    /// `more` of these points, or nothing if none has any.
+    fn more_of(&self, points: &[Vert]) -> Vec<[i8; 3]> {
+        let of = |v: &Vert| self.more.get(v.near as usize).copied().unwrap_or_default();
+        if points.iter().all(|v| of(v) == [0; 3]) { vec![] } else { points.iter().map(of).collect() }
     }
     /// The baked twin of a surface, or one that stands for several: 1 for all that look
     /// alike, 2 for a whole space, 3 for everything.
@@ -2298,6 +2306,7 @@ impl Builder<'_> {
             mesh.tris.extend(c.tris.iter().map(|t| t.map(|v| ids[v as usize])));
             places.push(ids);
         }
+        mesh.more = self.surfaces.more_of(&mesh.verts);
         let grid = self.grid.step();
         let own = members.iter().map(|c| c.own_error).fold(0.0, f32::max);
         let before = members.iter().map(|c| c.source_error).fold(0.0, f32::max);

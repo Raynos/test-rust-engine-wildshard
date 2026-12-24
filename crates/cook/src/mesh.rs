@@ -123,6 +123,8 @@ impl Grid {
 pub struct Mesh {
     pub verts: Vec<Vert>,
     pub tris: Vec<[u32; 3]>,
+    /// By point `Surfaces::more`, for the simplifier. Empty where none has any.
+    pub more: Vec<[i8; 3]>,
 }
 
 impl Mesh {

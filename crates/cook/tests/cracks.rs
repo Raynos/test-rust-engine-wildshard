@@ -1897,6 +1897,72 @@ fn a_near_part_leaves_out_what_its_group_has() {
     ::cook::back::same_pages(&file, &made).expect("the same pages");
 }
 
+/// A zone's own shader paints each point's colour and lets it fade into haze. From 400 m, where the bake looks, the wall
+/// is one colour everywhere. From near its middle is dark, and stays so in every step that still has the points' colour.
+#[test]
+fn a_dark_place_that_only_shows_from_near_stays_dark() {
+    use ::cook::wspack::{Far, Material, ShaderModule, SurfaceUse};
+    let mut b = PackBuilder::new("cellar", [-160.0, -30.0, -160.0, 160.0, 90.0, 160.0]);
+    b.json.shaders.push(ShaderModule {
+        name: "cellar".into(),
+        wgsl: "fn surface_cellar(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface { return Surface(vec3f(0.0), 1.0, p.nrm, 1.0, mix(p.col.rgb, vec3f(0.02), 1.0 - exp(-p.dist * 0.02)), 1.0, 0.0); }".into(),
+        hash: "cellar".into(),
+        nodes: 10,
+        textures: 0,
+        max_offset: 0.0,
+        uses_extra: vec![],
+        animated: false,
+    });
+    let look = Material {
+        name: "cellar".into(),
+        standard: None,
+        surface: Some(SurfaceUse { shader: 0, params: vec![], textures: vec![] }),
+        ..b.json.materials[0].clone()
+    };
+    b.json.materials.push(look);
+    let (pos, tris, col) = ground(60);
+    let land = b.mesh("land", &pos, &tris, &col);
+    b.place(land, 0, Kind::Static, &[IDENTITY]);
+    // Flat, 30 m wide and 6 m high, in squares of a metre.
+    let at = |x: u32, y: u32| [x as f32 - 15.0, y as f32 + 20.0, 0.0];
+    let pos: Vec<[f32; 3]> = (0..=6).flat_map(|y| (0..=30).map(move |x| at(x, y))).collect();
+    let tris: Vec<[u32; 3]> = (0..6)
+        .flat_map(|y| (0..30).map(move |x| y * 31 + x))
+        .flat_map(|a| [[a, a + 1, a + 32], [a, a + 32, a + 31]])
+        .collect();
+    let col: Vec<[f32; 4]> = pos.iter().map(|p| [if p[0].abs() < 4.5 { 0.03 } else { 0.3 }; 3]).map(|c| [c[0], c[1], c[2], 1.0]).collect();
+    let wall = b.mesh("wall", &pos, &tris, &col);
+    let i = b.place(wall, b.json.materials.len() - 1, Kind::Static, &[IDENTITY]);
+    b.json.instances[i].far = Some(Far::None);
+    let file = cook_pack(&b.finish(), &Options::default()).expect("cook").file;
+    let shard = format::Shard::parse(&file).expect("file");
+    let pages = shard.decode_all_pages().expect("pages");
+    let mut words = vec![0u128; pages.len() / 16];
+    bytemuck::cast_slice_mut::<u128, u8>(&mut words).copy_from_slice(&pages);
+    let page = |i: usize| &bytemuck::cast_slice::<u128, u8>(&words)[i * format::PAGE_SIZE..][..format::PAGE_SIZE];
+    // By step: points in the wall's middle, and how many of them are dark.
+    let mut middle = std::collections::BTreeMap::<u8, [usize; 2]>::new();
+    for (i, e) in shard.tables.pages.iter().enumerate().filter(|(_, e)| e.kind == format::page_kind::GEOMETRY && e.near_page != format::NONE) {
+        let p = format::Page::parse(page(i)).expect("page");
+        let near = format::Page::parse_near(page(e.near_page as usize)).expect("near page");
+        for c in p.clusters.iter().filter(|c| c.material == 1) {
+            let step = shard.tables.groups[c.group as usize].tier;
+            for k in c.first_point as usize..(c.first_point + c.point_count) as usize {
+                let x = c.origin[0] + p.points[k].pos()[0] as f32 * 2f32.powi(-(c.grid_log2 as i32));
+                let seen = middle.entry(step).or_default();
+                if x.abs() < 4.5 {
+                    *seen = [seen[0] + 1, seen[1] + (format::zone::half::decode(near[k].color[0]) < 0.05) as usize];
+                }
+            }
+        }
+    }
+    println!("{middle:?}");
+    assert!(middle.len() > 1, "more than one step has the points' colour: {middle:?}");
+    for (step, [points, dark]) in middle {
+        assert!(points > 0 && dark == points, "step {step}: {dark} of {points} points in the middle are dark");
+    }
+}
+
 /// The boat of a ride that has one at each gate is in the file once. A boat with another deck is another model.
 #[test]
 fn movers_that_carry_the_same_share_a_model() {
