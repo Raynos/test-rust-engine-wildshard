@@ -726,9 +726,10 @@ diamonds near the camera.
 - **Seen** at 1, 5 and 40 m and close to one dot: soft and round. Near the edge of the
   picture a dot is drawn out a little, as a ball would be. The room keeps it round.
 - **Flicker,** 45 pictures in a row at 40 m: 0.147% of the points blinked hard before,
-  0.001% now.
-- **The card's time,** old and new in turns, two rounds, 1280 x 720: 1.2 to 1.3 ms for
-  both, so no difference to be seen. No view had many large dots over each other.
+  0.018% now.
+- **The card's time,** old and new in turns, two rounds, 1280 x 720, middle of 90
+  pictures: close to a dot 1.0 and 1.1 ms for both; at 40 m 1.0 and 1.1 before, 1.1 and
+  1.3 now. No view had many large dots over each other.
 - **Names** are drawn after the lights, so a light can't cover them (from the code).
 
 ## The ten packs
