@@ -1860,7 +1860,7 @@ mod tests {
 
     #[test]
     fn neighbours_share_a_request_across_a_small_gap_only() {
-        let sizes = [100, 6, 100, 12, 100];
+        let sizes = [100, 6, 100, 12, 20];
         let mut at = 0;
         let pieces = sizes.map(|kb| {
             let p = Piece {
