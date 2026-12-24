@@ -475,9 +475,9 @@ impl World {
         let blocks = n[needs::MAP_BLOCKS];
         let none = vec![AWAY; blocks as usize];
         let which: Vec<u32> = if self.tables.near {
-            let [_, mut near] = patches::moves(&f.fields, &none, &eyes);
-            near.sort_unstable();
-            near
+            // What doesn't fit stays away, and `move_maps` asks for it again.
+            let [_, near] = patches::moves(&f.fields, &none, &eyes);
+            patches::that_fit(near, self.tables.blocks.len())
         } else {
             (0..blocks).collect()
         };
@@ -551,16 +551,15 @@ impl World {
             let Some(rows) = k.at.plants.as_mut().filter(|p| !p.broken) else {
                 continue;
             };
-            let [gone, mut which] = patches::moves(&k.facts.fields, &rows.blocks, &eyes);
+            let [gone, wanted] = patches::moves(&k.facts.fields, &rows.blocks, &eyes);
             for n in gone {
                 let block = std::mem::replace(&mut rows.blocks[n as usize], AWAY);
                 self.tables.blocks.push(block);
             }
-            which.truncate(self.tables.blocks.len());
+            let which = patches::that_fit(wanted, self.tables.blocks.len());
             if which.is_empty() {
                 continue;
             }
-            which.sort_unstable();
             which.iter().for_each(|&n| rows.blocks[n as usize] = COMES);
             let left = self.tables.blocks.len() - which.len();
             let filling = Filling {
