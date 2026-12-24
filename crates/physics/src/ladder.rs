@@ -54,13 +54,13 @@ const WALL: [f32; 3] = [2.5, 3.2, 2.2];
 const COMES: f32 = 3.0;
 /// Metres a second by which it gets faster and slower in each second.
 const HASTE: f32 = 40.0;
-/// Whoever gets no further than this many metres in so many seconds moves to its middle, if they are so far beside
-/// it. There the way is known to be free. If that alone doesn't help they first go a little out and then back,
-/// further each time, up to so many times.
+/// Whoever gets no further than this many metres in so many seconds goes on straight from where they are. If that
+/// doesn't help they move to its middle, if they are so far beside it. There the way is known to be free. Then they
+/// first go a little out and back, further each time, up to so many times.
 const STALLS: [f32; 3] = [0.1, 0.3, 0.08];
 const BACK: f32 = 0.6;
 const AWAY: f32 = 0.25;
-const BACKS: u8 = 5;
+const BACKS: u8 = 6;
 /// Metres a second at which somebody on a ladder comes to its middle on their way up.
 const CENTRES: f32 = 1.0;
 /// Somebody pushes at least so much of the way, or they hold still.
@@ -364,14 +364,20 @@ impl Held {
                 return None;
             }
             s.waits += dt;
-            let astray = aside.abs() > STALLS[2] || s.tries > 0;
-            if way == 0.0 || s.waits < STALLS[1] || !astray || s.tries >= BACKS {
+            if way == 0.0 || s.waits < STALLS[1] || s.tries >= BACKS {
                 return None;
             }
             if s.tries == 0 {
-                s.high = feet.y;
+                // They may go to and fro between two ways round something. First straight on from here.
+                (s.high, s.waits, s.tries) = (feet.y, 0.0, 1);
+                self.aside = aside.clamp(-self.face.half, self.face.half);
+                self.dodge = 0.0;
+                return None;
             }
-            let times = f32::from(s.tries);
+            if s.tries == 1 && aside.abs() < STALLS[2] && self.out < SLANTS {
+                return None;
+            }
+            let times = f32::from(s.tries - 1);
             let away = (AWAY * times).min(OUT[2] - self.out).max(0.0);
             s.tries += 1;
             s.leads = away / COMES;
@@ -384,7 +390,7 @@ impl Held {
         }
         // Never back onto the ground.
         let room = way < 0.0 || feet.y > self.face.foot.y + BACK * 0.5;
-        let back = if s.tries > 1 && room { -way } else { 0.0 };
+        let back = if s.tries > 2 && room { -way } else { 0.0 };
         Some([back * WALL[0], -(self.aside / dt).clamp(-WALL[2], WALL[2])])
     }
 
@@ -443,7 +449,7 @@ impl Held {
             [want, along + left.clamp(-CENTRES, CENTRES)]
         });
         if let Some(ways) = homes
-            && self.stalls.tries > 1
+            && self.stalls.tries > 2
         {
             return self.goes_round(touch, near, body, feet, ways, dt);
         }

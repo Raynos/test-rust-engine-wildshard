@@ -197,9 +197,15 @@ impl World<'_> {
             }
             let at = pose(self, s);
             let own = |p: Vec3| at.turn.inverse() * (p - at.pos);
-            self.edge = 0.05;
-            let places = self.places(index, s);
+            // A board is so long that nobody hovers right at the edge.
+            self.edge = if how == "board" { 0.3 } else { 0.05 };
+            let mut places = self.places(index, s);
             self.edge = 0.4;
+            // Its floor, and not the tops of its walls.
+            let low = places.iter().map(|p| p.y).fold(f32::MAX, f32::min);
+            if !self.backs {
+                places.retain(|p| p.y < low + 0.5);
+            }
             let mut done: Vec<Vec3> = Vec::new();
             for i in 0..49 {
                 let part = |i: i32| i as f32 / 6.0;
@@ -213,12 +219,11 @@ impl World<'_> {
                 self.touch.set_time(s);
                 self.fetch(place);
                 let first = own(place);
-                // Where they walk to and fro they stay on it.
-                let (low, high) = (min.min(first) + 0.4, max.max(first) - 0.4);
-                let home = first.with_y(0.0).clamp(
-                    low.with_y(0.0).min(high.with_y(0.0)),
-                    low.with_y(0.0).max(high.with_y(0.0)),
-                );
+                // Where they walk to and fro they stay on it. Whoever runs needs room to turn.
+                let room = if how == "runs" { 0.7 } else { 0.35 };
+                let middle = ((min + max) * 0.5).with_y(0.0);
+                let reach = ((max - min) * 0.5 - room).with_y(0.0).max(Vec3::ZERO);
+                let home = first.with_y(0.0);
                 let above = if how.starts_with("late") { 0.9 } else { 0.0 };
                 let from = place + Vec3::Y * above;
                 let mut who = if how == "board" {
@@ -243,7 +248,8 @@ impl World<'_> {
                     let way = if to == Vec3::ZERO {
                         to
                     } else {
-                        ((home + to - mine) * 3.0).with_y(0.0).clamp_length_max(1.0)
+                        let to = (home + to - middle).clamp(-reach, reach) + middle;
+                        ((to - mine) * 3.0).with_y(0.0).clamp_length_max(1.0)
                     };
                     let wish = Wish {
                         way: (p.turn * way).with_y(0.0),

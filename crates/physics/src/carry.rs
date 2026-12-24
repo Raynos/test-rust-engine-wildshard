@@ -40,6 +40,7 @@ const SQUEEZES: u8 = 6;
 const SEES_AHEAD: f32 = 0.8;
 const ASIDE: [f32; 5] = [0.15, 0.3, 0.45, 0.6, 0.8];
 const GIVES_WAY: [f32; 2] = [0.5, 14.0];
+const SILL: f32 = 0.12;
 /// Whoever a lift carries down goes with it past what it passes through itself, if it is at least so many metres
 /// further down after one of these numbers of seconds. Else that is the floor where it comes to rest.
 const GOES_ON: f32 = 0.6;
@@ -741,7 +742,8 @@ fn gives_way(touch: Here, near: &[Near], body: &Body, at: Vec3, up: Vec3, on: On
     // The head may be in it already.
     let half = body.half.y + body.radius;
     let chest = Body::capsule(body.radius, half);
-    let low = at - Vec3::Y * half * 0.5;
+    // Over a sill in the floor of the lift.
+    let low = at - Vec3::Y * (half * 0.5 - SILL);
     let foot = Body::ball(0.05);
     let goes = |to: &Vec3| {
         let down = Vec3::Y * -(half + 0.6);
