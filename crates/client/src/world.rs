@@ -34,7 +34,7 @@ use stream::seats::{FILE, Needs, PLANTS, SHADERS, TABLES};
 use stream::{Brain, Config, Costs, DrawEntry, FrameInput};
 
 use crate::brief::{self, Brief, GRADE_WORDS};
-use crate::camera::{Camera, WorldPos};
+use crate::camera::{Camera, Edge, WorldPos};
 use crate::closing::ROOM;
 use crate::feet;
 use crate::fetcher::eye_out;
@@ -305,6 +305,8 @@ pub struct World {
     /// The places of each kind of zone.
     zones_of: Vec<Vec<u32>>,
     place_at: HashMap<[i32; 2], u32>,
+    /// Where the flying camera stops.
+    pub edge: Option<Edge>,
     /// By kind: it has been in the 5 x 5. Before that its detail may be refused, see `Openings::is_near`.
     was_near: Vec<bool>,
     /// The places that show more than their far shape, or did until just now. Frames look at these, and
@@ -552,6 +554,7 @@ impl World {
             tables: Tables::new(&r.pools.sizes, plant_slots(r)),
             was_near: vec![false; zones_of.len()],
             zones_of,
+            edge: Edge::of(layout.places.iter().map(|p| p.cell)),
             place_at: layout
                 .places
                 .iter()

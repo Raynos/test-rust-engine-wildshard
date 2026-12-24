@@ -78,7 +78,7 @@ const SEEN_TO: f32 = 250.0;
 const SHADOW: f32 = 4.0;
 const TURNS: f32 = 0.2;
 
-/// Metres from the end of the world at which the board stops.
+/// Metres from the end of the world at which the board stops, and who is on foot.
 const SHY: f32 = 0.6;
 /// And what flies.
 const WIDE: f32 = 4.0;
@@ -108,7 +108,7 @@ fn has_round(touch: &Touch, near: &[Near], mount: &Mount, feet: Vec3) -> bool {
     mount.flies.is_none() || touch.has(near, feet, Vec3::ZERO, Vec3::splat(ROOM))
 }
 
-/// How far one may ride from the middle of the zone: to its border on a side where there is no other.
+/// How far one may walk or ride from the middle of the zone: to its border on a side where there is no other.
 fn ends(touch: &Touch, near: &[Near]) -> [Vec3; 2] {
     let end = |way: Vec3| {
         let next = near.iter().find(|n| n.at == way * GROUND_CELL);
@@ -123,6 +123,14 @@ fn ends(touch: &Touch, near: &[Near]) -> [Vec3; 2] {
         -Vec3::new(end(-Vec3::X), 0.0, end(-Vec3::Z)),
         Vec3::new(end(Vec3::X), 0.0, end(Vec3::Z)),
     ]
+}
+
+/// Whether somebody stands at one of these ends and wants to go on over it.
+fn wants_out(at: Vec3, way: Vec3, [low, high]: [Vec3; 2]) -> bool {
+    let near = 0.01;
+    [0, 2]
+        .iter()
+        .any(|&i| way[i] > 0.1 && at[i] > high[i] - near || way[i] < -0.1 && at[i] < low[i] + near)
 }
 
 /// Seconds after which what couldn't be had is asked for again.
@@ -193,6 +201,8 @@ pub struct Feet {
     waits: bool,
     /// Seconds since what couldn't be had was asked for again.
     since: f32,
+    /// The end of the world stopped them in the last `walk`.
+    ended: bool,
     /// Radians and metres upwards by which a lift or a ship moved them in the last `walk`.
     moved: [f32; 2],
     /// Times it was held for want of ground, and put back after a fall, on earlier walks.
@@ -557,6 +567,11 @@ impl Feet {
         }
     }
 
+    /// On foot or on a ride, they stand at the end of the world and want to go on.
+    pub fn at_end(&self) -> bool {
+        self.ended
+    }
+
     /// What is known of the zone the camera is in.
     pub fn known(&self) -> Known {
         if self.count == 0 {
@@ -842,6 +857,7 @@ impl Feet {
         } else {
             touch.keep_ships(|n| n != OWN_SHIP);
         }
+        self.ended = false;
         let (eyes, holds) = if let Some(r) = &mut self.rider {
             let held = r.counts.held;
             r.go(touch, near, wish, water, dt);
@@ -851,11 +867,15 @@ impl Feet {
                 ends(touch, near)
             };
             r.keep_in(low, high);
+            self.ended = r.mount().flies.is_none() && wants_out(r.eyes(), wish.way, [low, high]);
             self.moved = r.moved_by_it();
             (r.eyes(), r.counts.held > held)
         } else {
             let held = w.counts.held;
             w.go(touch, near, wish, dt);
+            let [low, high] = ends(touch, near);
+            w.keep_in(low, high);
+            self.ended = wants_out(w.eyes(), wish.way, [low, high]);
             self.moved = w.moved_by_it();
             (w.eyes(), w.counts.held > held)
         };

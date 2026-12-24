@@ -522,7 +522,11 @@ fn say_why(window: &Window, shared: &Shared) {
 fn say_waits(window: &Window, shared: &Shared) -> Result<(), JsValue> {
     let (w, shared, line) = (window.clone(), shared.clone(), RefCell::new(None));
     let line: RefCell<Option<(&str, web_sys::Element)>> = line;
+    let told = Cell::new(false);
     let look = Closure::<dyn FnMut()>::new(move || {
+        if shared.get(Now::AtEnd) == 1.0 && !told.replace(true) {
+            note(&w, "The world ends here.");
+        }
         let waits = shared.get(Now::SolidWaits) == 1.0;
         let text = waits.then(|| match shared.get(Now::Way) as u32 {
             0 => "Noclip goes off as soon as the solid shapes are here.",

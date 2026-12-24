@@ -343,6 +343,22 @@ impl Walker {
         [self.carried.turned, self.carried.lifted]
     }
 
+    /// Stops it where the world ends: beyond `low` and `high`, seen from above.
+    pub fn keep_in(&mut self, low: Vec3, high: Vec3) {
+        let into = |p: Vec3| p.clamp(low.with_y(p.y), high.with_y(p.y));
+        let by = into(self.feet) - self.feet;
+        (self.feet, self.before) = (into(self.feet), into(self.before));
+        if by == Vec3::ZERO {
+            return;
+        }
+        for i in [0, 2] {
+            if by[i] * self.velocity[i] < 0.0 {
+                self.velocity[i] = 0.0;
+            }
+        }
+        (self.nowhere, self.sure) = (None, None);
+    }
+
     /// Counts its places from another point, `by` away from the old one.
     pub fn shift(&mut self, by: Vec3) {
         self.feet -= by;

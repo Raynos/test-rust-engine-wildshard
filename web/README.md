@@ -420,6 +420,11 @@ of half a metre that slides along ground, rock, buildings and trunks. Leaves, pl
 glass, fire and smoke stop nobody. Switched off inside something, it moves freely until it is
 out.
 
+The world ends at the border of its outermost zones. Whoever flies outwards slows down over the last 300 m and
+stops 4 m before it; along the border and back in, nothing holds them. On foot, on the hoverboard and on a horse
+one stops 0.6 m before it. The page says so once in a visit. `engine2.pose` and `engine2.play` go where they
+are told, and a world less than 3 cells wide has no end.
+
 **F** changes between flying and walking. On foot, W A S D walk, Shift runs, Space jumps, and
 Space again in the air jumps once more. Pressed in the air and held, it glides: 10 m/s where you
 look, sinking by 2, until you let go. Looking far down is faster and sinks more. F in the air
