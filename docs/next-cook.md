@@ -60,7 +60,7 @@ Who: **zones** (sources and picture blocks), **cook** (cook and file form), **gr
 | 4a | Ragged foot of the wall | Sky Reach | zones | d4bc8228 |
 | 4b | The wall under all four gates | Sky Reach | zones | 66242b7, 25f3fd1 |
 | 5a | Closed cliffs | Pine Hollow | zones | branch 569af80 |
-| 5b | The hole in the gate's crag | Pine Hollow | zones | c2ad3fb, 0f6d779 |
+| 5b | Holes in the gate's crag, tree | Pine Hollow | zones | c2ad3fb, 0f6d779 |
 | 6 | A strut of the Powder Hoist | Brasscap | zones | none |
 | 7 | Leaves from behind keep the sun | six zones | graphics | none |
 | 8 | Ridge of the long dark roof | Cratefall | cook | none |
@@ -130,7 +130,7 @@ and not measured.
 | 20b | No gap from pond to race; pair | numbers yes, pair no | 0 |
 | 20c | Green on steep rock; pairs of 3 walls | numbers yes | 0 |
 | 20e | Same pattern after 1 hour; pair | numbers yes | 0 |
-| 20f | The same; costs less at the pond | card yes, pack no | 0 |
+| 20f | The same; costs less at the pond | numbers yes, pair no | 0 |
 | 20d | Not a fault: it stands in the room too | out | 0 |
 
 11 blocks everything else: the writer rightly refuses Driftwood's file as it is, and all
@@ -259,8 +259,16 @@ get in behind: test walkers behind 157 of them. All come from three scans in `co
   before, 0 now. One crag in one zone. It is walked on the finished file.
 - **The giant tree beside that stair has the same fault** and wasn't on this list: the
   stair cuts its roots too, and they are open there. 2,147 of 3,569 lines from the passage
-  that end on this wood see its back. The same cure closes it. Written on branch `next`
-  (0f6d779), its pack isn't built yet: goes with 5b or stays out.
+  that end on this wood see its back. The same cure closes it (0f6d779). In the built
+  pack 79 lines are left; all start under the tree's open foot at 6.0 m, in the ground.
+  From above that it was 1,405 lines, and is 0 now. One tree in one zone. Goes with 5b.
+- **Build Pine Hollow from 5066f4f or later:** before that my branch lacked 7530a68, the
+  trees as they are online. Against the online pack, shape by shape, only these differ:
+  the three cliffs, the crag, this tree, the coals and the river's shader. Chrome takes
+  it.
+- **The check on the finished file has run on 37's:** it finds 168 of 170 cliffs open, 672
+  of 18,696 lines that see into the crag, and the trap at -100.39, 19.67, -81.78. Nalati's
+  6 climbing walls, Sky Reach's winds and all named ways of the three zones pass.
 - **Proof:** the same walkers, and the rides of boar, elk and horse, on the new file: no
   trap, and nobody behind a cliff's face. Pictures of the cliffs from the front stay as
   they are; from the side and from behind they show rock where one saw through it.
@@ -547,7 +555,8 @@ have the fault: Mossgate, Brasscap and Pine Hollow. The other seven don't.
   the Mac's quiet moments, up to 16 and 19 in others. From the slowest corner no river can
   be seen; there both lie between 9.4 and 15 ms with the Mac busy, so 0.1 ms can't be told
   from noise there. After 90 s the old pond has folds, the new one none. One pond in one
-  zone looked at. Its pack isn't built yet.
+  zone looked at. The pack is built and Chrome takes its shaders; still open is a picture
+  pair of the pond and the big river at 10 s and 10 min.
 - **Why no picture showed it:** still pictures always stand at second 100. a25825e (branch
   `clock`) lets the test page set another second, so a pair at 10 s and at 10 min needs no
   waiting. It changes the page, so it waits for a word from the lead.
