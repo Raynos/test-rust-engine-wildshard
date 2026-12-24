@@ -635,10 +635,11 @@ the original the crowns are dark too, but its mist and the wide glow round the c
 their shape. Our travel version has much thinner mist, 0.003 for 0.02, so that the fen can
 be seen from its neighbours, and before a bright sky the trees stood there pure black.
 
-- **Cure:** the original's mist comes back, but low: it is down to a third 8 m up. What
-  glows (caps, lotus, runes, lanterns) shines through it with today's thin haze. The caps
-  at a tree's feet light its trunk and crown from below, faintly, stored at each point.
-- **Colour of a crown,** drawn on the processor without the page's glow, one tree:
+- **Cure:** the caps at a tree's feet light its trunk and crown from below, faintly,
+  stored at each point. First the original's mist came back too, low between the trunks:
+  see the end of this entry.
+- **Colour of a crown with the low mist,** drawn on the processor without the page's
+  glow, one tree:
 
 | From | Original | Before | Now |
 | --- | --- | --- | --- |
@@ -655,18 +656,17 @@ be seen from its neighbours, and before a bright sky the trees stood there pure 
   online, and pairs from the real page, with the glow of lamps and caps, are right from
   12, 40 and 150 m and from a neighbour. If not, 091917f8 is taken back alone.
 - **The crowns' corners stay.** The original has them.
-- **A fault of 091917f8, cured in ba832d6d.** The first cooked file lost the glow of the
-  gate lanterns from 90 m on. What glows worked out a haze of its own from the distance,
-  and the cook paints the far look as seen from 400 m, so that haze lay on it everywhere.
-  Now it has none. `hides` was red on the first pack and is green without the haze. A
-  haze that ends at 150 m was tried and dropped: `hides` found two things, and the glow
-  turned orange. Light of a lantern close up, mean of 255, one lantern cooked alone:
-
-| From | Online | First file | Now |
-| --- | --- | --- | --- |
-| gate, 90 m | 130 | 67 | 134 |
-| gate, 200 m | 68 | 32 | 84 |
-| neighbour in the west | 129 | 53 | 131 |
+- **The low mist is out again.** It took more than it gave. Seen from a neighbour, a fifth
+  of the water's colour was left, from above two thirds. Worked out with the engine's own
+  formula in seven views, the loss is all the mist's. A thinner mist, 0.006 for 0.02,
+  still takes half of the water, and gives the trees next to nothing.
+- **What glows** has the room's plain material again, with the zone's thin haze, as
+  online. For the low mist it had a shader of its own with a haze of its own. The cook
+  paints the far look as seen from 400 m, so that haze lay on it everywhere, and the gate
+  lanterns lost their glow from 90 m on. ba832d6d took the haze out, and now the shader is
+  gone too.
+- **The trees** keep the light of the caps, and get a fifth of the mist's blue on top, the
+  same at every distance. So the cook can't store it wrong.
 
 ## 24. Brasscap: pale things that shone
 
@@ -765,7 +765,7 @@ pictures, movers. Everything that differs:
 | Zone | What differs from online | Entry |
 | --- | --- | --- |
 | Village, Driftwood | nothing, byte for byte | |
-| Glowfen | low mist, light on trees, shader for what glows, lights | 23, 26 |
+| Glowfen | light on trees, lights | 23, 26 |
 | Nalati | the wooden solid faces up | 18b |
 | Cratefall | lift's mast 0.5 m higher; 81 unused points; a name | 22, 27 |
 | Signal Dunes | two spaces in one shader | |

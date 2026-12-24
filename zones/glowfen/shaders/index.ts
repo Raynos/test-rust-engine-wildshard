@@ -42,26 +42,16 @@ fn surface_fen_water(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
 }`,
 });
 
-/** Bark and leaves of the travel version: matt, with the light of the caps below, which `parts/fen.ts` puts into the points' colours. */
+/**
+ * Bark and leaves of the travel version: matt, with the light of the caps below, which `parts/fen.ts` puts into the points' colours. `dim` is
+ * a fifth of the mist's colour, the same at every distance: before a bright neighbour the trees would stand there pure black.
+ */
 export const tree = wgsl({
   name: 'fen_tree',
-  params: { colour: '#1f3d2a', rough: 0.85 },
+  params: { colour: '#1f3d2a', rough: 0.85, dim: '#050b16' },
   code: `
 fn surface_fen_tree(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
-  return Surface($colour, 1.0, p.nrm, $rough, p.col.rgb, 0.0, 0.0);
-}`,
-});
-
-/**
- * What glows, in the travel version: the low mist doesn't hide it. It has no haze of its own, since the cook paints the far look
- * as seen from 400 m, and that haze would then lie on it at every distance.
- */
-export const glowing = wgsl({
-  name: 'fen_glowing',
-  params: { colour: '#3ff2e0', light: '#3ff2e0', bright: 1, rough: 0.4 },
-  code: `
-fn surface_fen_glowing(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
-  return Surface($colour, 1.0, p.nrm, $rough, $light * $bright, 0.0, 0.0);
+  return Surface($colour, 1.0, p.nrm, $rough, p.col.rgb + $dim, 0.0, 0.0);
 }`,
 });
 
