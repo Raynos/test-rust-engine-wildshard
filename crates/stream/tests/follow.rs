@@ -174,5 +174,5 @@ fn nothing_gets_finer_while_zones_are_awaited() {
     assert!(coarse > FLY_PX * 0.7, "{coarse}");
     assert!(rig.brain.fit_to_fly(), "what one needs to fly comes all the same");
     let (fine, all) = wants(&mut rig, false);
-    assert!(fine < 1.8 && all > few * 2, "{fine} px, {few} bytes and then {all}");
+    assert!(fine < 1.8 && all > few * 2.0, "{fine} px, {few} bytes and then {all}");
 }
