@@ -14,6 +14,11 @@ all = "deny"
 [dependencies]
 client = { path = "../client", features = ["native"] }
 stand = { path = "../stand" }
+server = { path = "../server" }
+libc = "0.2"
+objc2 = "0.6"
+objc2-avf-audio = "0.3"
+objc2-foundation = "0.3"
 png = "0.18"
 winit = { version = "0.30", default-features = false, features = ["rwh_06"] }
 

@@ -2,7 +2,7 @@
 //! it what the player does, and hears what it says. The program itself is in `crates/app`.
 
 use std::cell::Cell;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use gpu::js::{get, obj};
 use js_sys::{Array, Float64Array};
@@ -12,6 +12,7 @@ use web_sys::{MessageEvent, Worker};
 
 use crate::camera::keys;
 use crate::flight::Pose;
+use crate::params::Choice;
 use crate::report::{FrameRow, Now, frame};
 use crate::shared::{In, Shared};
 
@@ -77,6 +78,19 @@ pub struct Engine {
     shared: Shared,
     worker: Worker,
     held: Cell<i32>,
+    /// The kinds of zone in this world, a line for each, once they are known.
+    zones: Arc<Mutex<String>>,
+}
+
+/// Where the player is.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Place {
+    /// The bare name of the zone's kind, or nothing.
+    pub kind: String,
+    /// In metres from the middle of the cell, to the right and to the back.
+    pub at: [f64; 2],
+    /// The same from the middle of the world.
+    pub world: [f64; 2],
 }
 
 /// The key that has this name in a browser.
@@ -114,6 +128,8 @@ impl Engine {
         let worker = worker.map_err(|e| gpu::js::message(&e))?;
         let (to, from) = std::sync::mpsc::channel();
         let failed = to.clone();
+        let zones = Arc::<Mutex<String>>::default();
+        let names = zones.clone();
         let on_message = Closure::<dyn FnMut(MessageEvent)>::new(move |e: MessageEvent| {
             let data = e.data();
             let text = |name| get(&data, name).as_string();
@@ -126,6 +142,12 @@ impl Engine {
             } else {
                 for name in WORDS {
                     if let Some(t) = text(name) {
+                        if name == "zones" {
+                            names
+                                .lock()
+                                .unwrap_or_else(PoisonError::into_inner)
+                                .clone_from(&t);
+                        }
                         let _ = to.send(Said::Word(name.into(), t));
                     }
                 }
@@ -142,6 +164,7 @@ impl Engine {
             shared,
             worker,
             held: Cell::new(0),
+            zones,
         })
     }
 
@@ -156,6 +179,8 @@ impl Engine {
             "KeyN" => In::Noclip,
             "KeyF" => In::Walk,
             "KeyB" => In::Board,
+            "KeyH" => In::Horse,
+            "KeyP" => In::Autopilot,
             "Space" => In::Jump,
             _ => return,
         };
@@ -194,11 +219,13 @@ impl Engine {
         let _ = self.worker.post_message(&ask);
     }
 
-    /// Wind, water and light stand still, so that two pictures can be compared.
-    pub fn hold_still(&self, id: u32) {
+    /// For tests: wind, water and light stand still if `is_still`, so that two pictures can be compared, and
+    /// the world is drawn at `size` of the window's points each way instead of what the card can do.
+    pub fn test(&self, id: u32, is_still: bool, size: Option<f64>) {
         let mode = obj(&[
             ("id", id.into()),
-            ("mode", (1 << 12).into()),
+            ("mode", (u32::from(is_still) << 12).into()),
+            ("size", size.unwrap_or(0.0).into()),
             ("detailFrom", Float64Array::from(&[][..]).into()),
         ]);
         let _ = self.worker.post_message(&mode);
@@ -216,6 +243,60 @@ impl Engine {
     /// The picture has to be black: the air carries somebody through rock.
     pub fn is_dark(&self) -> bool {
         self.now(Now::Dark) == 1.0
+    }
+
+    /// None while there is no picture of the world.
+    pub fn place(&self) -> Option<Place> {
+        if self.now(Now::Frames) == 0.0 || self.now(Now::CanFly) == 0.0 {
+            return None;
+        }
+        let world = [Now::WorldX, Now::WorldZ].map(|n| self.now(n));
+        let pitch = f64::from(gpu::rows::CELL_METRES);
+        let names = self.zones.lock().unwrap_or_else(PoisonError::into_inner);
+        let kind = (self.now(Now::KindHere) as usize).wrapping_sub(1);
+        let kind = names.lines().nth(kind).unwrap_or_default();
+        let bare = ["all-", "ten-"].iter().find_map(|p| kind.strip_prefix(p));
+        Some(Place {
+            kind: bare.unwrap_or(kind).into(),
+            at: world.map(|v| v - (v / pitch).round() * pitch),
+            world,
+        })
+    }
+
+    /// Shows the next one on foot, and says who that is: whoever lives in the zone, nobody, and each hero.
+    pub fn next_hero(&self) -> &'static str {
+        let now = self.shared.load(In::Hero) as usize;
+        let next = Choice::numbered(now.max(2) + 1).unwrap_or(Choice::Nobody);
+        // From nobody it goes back to the zone's own.
+        let next = if now == 1 { Choice::Zones } else { next };
+        self.shared.store(In::Hero, next.number() as i32);
+        match next {
+            Choice::Nobody => "Nobody",
+            Choice::Zones => "The hero of each zone",
+            Choice::Always(who) => who.name(),
+        }
+    }
+
+    /// What the player waits for, or why a key did nothing. The page has the same words: see `say_waits` and
+    /// `say_why` in `page.rs`.
+    pub fn hint(&self) -> Option<&'static str> {
+        let is = |n: Now| self.now(n) as u32;
+        Some(match is(Now::Way) {
+            _ if is(Now::WalkRefused) == 1 => {
+                "This zone has no solid shapes yet. You can't walk here."
+            }
+            0 if is(Now::SolidWaits) == 1 => {
+                "Noclip goes off as soon as the solid shapes are here."
+            }
+            1 if is(Now::SolidWaits) == 1 => {
+                "The solid shapes ahead are still loading. N flies on through them."
+            }
+            _ if is(Now::SolidWaits) == 1 => "The ground here is still loading. F flies on.",
+            _ if is(Now::BoardWaits) == 1 => "The hoverboard is on its way.",
+            _ if is(Now::HorseWaits) == 1 => "Your ride is on its way.",
+            _ if is(Now::HorseWaits) == 2 => "Your ride can't come: its file isn't here.",
+            _ => return None,
+        })
     }
 
     /// How it stands with the body that is seen on foot.

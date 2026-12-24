@@ -32,7 +32,7 @@ pub use promise::{JsFuture, Promise, future_to_promise, spawn_local};
 pub use thread::{
     DedicatedWorkerGlobalScope, Event, Letterbox, Main, MessageChannel, MessageEvent, MessagePort,
     Parcel, Worker, WorkerLocation, WorkerOptions, global, live, now_ms, pump, ring_with, spawn,
-    use_script,
+    unix_ms, use_script,
 };
 pub use value::{
     Array, Closure, FromJs, Function, IntoCall, JsCast, JsString, JsValue, Object, Reflect,
