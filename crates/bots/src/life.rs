@@ -241,7 +241,7 @@ impl Life {
         let mut talks: Vec<&mut Talk> = self.lines.iter_mut().map(|l| &mut l.1).collect();
         self.crowd.go(&mut talks, now, dt);
         for (bot, (pipe, talk)) in self.crowd.bots.iter_mut().zip(&mut self.lines) {
-            let me = bot.body.me(&self.crowd.touch, bot.stance());
+            let me = bot.me(&self.crowd.touch);
             bot.is_lost |= talk.say(pipe, now, &me).is_err();
         }
         // Their names never get anywhere.

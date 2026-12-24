@@ -192,11 +192,15 @@ struct Now {
     floats: f32,
 }
 
+/// Further away than this, in metres, one figure looks much like another.
+const TOLD_APART: f32 = 150.0;
+
 /// Whoever of the others may have a seat that is left. First the spirit, who stands in for all who have none, then
-/// those who sit already.
+/// those near `at` who sit already, then the nearest there, and then those further away.
 fn crowd_wants(
     wants: &mut [Option<Who>; SEATS],
     others: &[Other],
+    at: WorldPos,
     hero_of: impl Fn([i32; 2]) -> Option<Who>,
     seated: impl Fn(Who) -> bool,
 ) {
@@ -208,16 +212,25 @@ fn crowd_wants(
         Choice::Always(who) => Some(who),
         Choice::Zones => hero_of(o.at.cell),
     };
-    let sits = others.iter().filter_map(of).filter(|who| seated(*who));
-    let rest = others.iter().filter_map(of);
-    for who in [Who::SPIRIT].into_iter().chain(sits).chain(rest) {
-        if wants.contains(&Some(who)) {
-            continue;
+    let mut next = Some(Who::SPIRIT);
+    while let Some(who) = next {
+        if !wants.contains(&Some(who)) {
+            let Some(empty) = wants.iter_mut().find(|w| w.is_none()) else {
+                return;
+            };
+            *empty = Some(who);
         }
-        let Some(empty) = wants.iter_mut().find(|w| w.is_none()) else {
-            return;
+        let new = others.iter().filter_map(|o| {
+            let who = of(o).filter(|who| !wants.contains(&Some(*who)))?;
+            let far = o.at.from(at).length();
+            Some((who, (far > TOLD_APART, !seated(who), far)))
+        });
+        let less = |a: (bool, bool, f32), b: (bool, bool, f32)| {
+            (a.0.cmp(&b.0))
+                .then(a.1.cmp(&b.1))
+                .then(a.2.total_cmp(&b.2))
         };
-        *empty = Some(who);
+        next = new.min_by(|a, b| less(a.1, b.1)).map(|n| n.0);
     }
 }
 
@@ -265,7 +278,7 @@ impl Walks {
             self.wanted = who;
         }
         let seated = |who| seat(&self.bodies, who).is_some();
-        crowd_wants(&mut wants, others, &hero_of, seated);
+        crowd_wants(&mut wants, others, at, &hero_of, seated);
         // Nobody begins to come to a place that is passed in a moment.
         let calm = soon || velocity.length() < HURRIES;
         let mut wrong = None;

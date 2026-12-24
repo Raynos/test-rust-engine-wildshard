@@ -285,7 +285,7 @@ impl Body {
         }
     }
 
-    /// As others see it. Everybody has the zone's hero, so they change at its edge by themselves.
+    /// As others see it, with the zone's hero, who changes at its edge by itself.
     pub fn me(&self, touch: &Touch, waves: Option<Stance>) -> Me {
         let wall = self.walker.climbing().filter(|_| self.rider.is_none());
         let wall = wall.map(|c| c.into.x.atan2(c.into.z));
