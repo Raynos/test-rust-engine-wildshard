@@ -16,6 +16,12 @@ const FEWEST_PIXELS: f64 = 1_000_000.0;
 /// The browser's word that a frame is done comes so many milliseconds late, at the quickest. On a
 /// busy M5 Max it was 1.2 to 2.1 in every view, light and heavy.
 const WORD: f32 = 1.5;
+/// One beat of the screen in so many may go without a picture, or the card can't keep up.
+const LEFT_OUT: u32 = 50;
+/// Seconds that it may go on so before the picture gives way.
+const PATIENCE: u32 = 3;
+/// Seconds that it keeps up before a larger picture is tried, at first and at the most.
+const TRIES: [u32; 2] = [5, 160];
 /// So many frames are judged together.
 const FRAMES: u32 = 60;
 
@@ -45,6 +51,14 @@ pub struct Pace {
     stuck: u32,
     /// Frames numbered below this were drawn before the last change.
     since: u64,
+    /// Beats of the screen in this second, and those that got no picture, for whoever goes by them: see `beat`.
+    beats: Option<[u32; 2]>,
+    /// Seconds in a row that the card couldn't keep up, and that it could.
+    slow: u32,
+    calm: u32,
+    /// So long it has to keep up before a larger picture is tried, and whether the last change was such a try.
+    wait: u32,
+    tried: bool,
 }
 
 impl Pace {
@@ -58,12 +72,64 @@ impl Pace {
             seconds: 0.0,
             stuck: 0,
             since: 0,
+            beats: None,
+            slow: 0,
+            calm: 0,
+            wait: TRIES[0],
+            tried: false,
+        }
+    }
+    /// For a program that hears each beat of its screen, once for each. `has_room`: the card is not so far
+    /// behind that this one gets no picture.
+    ///
+    /// A card with little to do goes slower to save power: an M5 Max at 60 pictures a second took 6 ms for
+    /// 0.8 million triangles and for 7, and hardly less for a picture of half the size. So its time doesn't
+    /// say how much more it could do, but a beat without a picture does. Only when they are many, and it goes on
+    /// so, the picture gives way. Later a larger one is tried, less and less often if that was too much.
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    pub fn beat(&mut self, has_room: bool) {
+        let [all, left_out] = self.beats.get_or_insert_default();
+        *all += 1;
+        *left_out += !has_room as u32;
+    }
+    fn follow(&mut self, [all, left_out]: [u32; 2], next: u64) {
+        let was = self.part;
+        if left_out * LEFT_OUT > all {
+            (self.slow, self.calm) = (self.slow + 1, 0);
+            self.stuck = if was == SMALLEST { self.stuck + 1 } else { 0 };
+            if self.slow > PATIENCE || self.tried {
+                if std::mem::take(&mut self.tried) {
+                    self.wait = (self.wait * 2).min(TRIES[1]);
+                }
+                self.part = (self.part - SMALLER).max(SMALLEST);
+            }
+        } else {
+            (self.slow, self.stuck, self.calm) = (0, 0, self.calm + 1);
+            if self.tried && self.calm > PATIENCE {
+                // That one was all right, and so may the next be.
+                (self.tried, self.wait) = (false, TRIES[0]);
+            }
+            if self.part < 1.0 && !self.tried && self.calm >= self.wait {
+                (self.tried, self.calm) = (true, 0);
+                self.part = (self.part + SMALLER).min(1.0);
+            }
+        }
+        self.smallest = self.smallest.min(self.part);
+        if was != self.part {
+            self.since = next;
         }
     }
 
     /// Once for every frame, `seconds` after the last. `next` is the number of the next one drawn.
     pub fn passed(&mut self, seconds: f32, next: u64) {
         self.seconds += seconds;
+        if let Some(beats) = self.beats {
+            if self.seconds >= 1.0 {
+                (self.seconds, self.beats) = (0.0, Some([0; 2]));
+                self.follow(beats, next);
+            }
+            return;
+        }
         if self.seconds < 1.0 || self.frames < FRAMES {
             return;
         }
@@ -103,10 +169,15 @@ impl Pace {
     pub fn starts_over(&mut self, next: u64) {
         (self.part, self.stuck, self.since) = (1.0, 0, next);
         (self.quickest, self.frames, self.seconds) = (f32::INFINITY, 0, 0.0);
+        self.beats = self.beats.map(|_| [0; 2]);
+        (self.slow, self.calm, self.tried) = (0, 0, false);
     }
 
     /// The same by our own clock, from a frame's start on the card to the word that it's done.
     pub fn answered(&mut self, frame: u64, ms: f32) {
+        if self.beats.is_some() {
+            return;
+        }
         self.took(frame, (ms - WORD).max(0.1));
     }
 
@@ -185,6 +256,48 @@ mod tests {
         let (w, h) = within((2940, 1912), 2.4e6);
         assert!(w * h <= 2_400_000 && w * h > 2_390_000);
         assert!((w as f32 / h as f32 - 2940.0 / 1912.0).abs() < 2e-3);
+    }
+
+    /// A screen with 120 pictures a second, and a card that at most two of them wait for. `work` is what a whole
+    /// picture takes.
+    fn followed(pace: &mut Pace, from: u64, seconds: u64, work: f32) -> Vec<f32> {
+        let (mut waits, mut all) = (0.0f32, Vec::new());
+        for n in from..from + seconds * 120 {
+            waits = (waits - 1000.0 / 120.0).max(0.0);
+            let ms = work * (0.3 + 0.7 * pace.part * pace.part);
+            let has_room = waits <= ms;
+            waits += if has_room { ms } else { 0.0 };
+            pace.beat(has_room);
+            pace.passed(1.0 / 120.0, n + 1);
+            all.push(pace.part);
+        }
+        all
+    }
+
+    #[test]
+    fn whoever_keeps_up_with_the_screen_keeps_the_whole_picture() {
+        let mut pace = Pace::new(6.0);
+        assert!(followed(&mut pace, 0, 60, 8.0).iter().all(|&a| a == 1.0));
+        // Behind for two seconds changes nothing.
+        assert!(followed(&mut pace, 7200, 2, 12.0).iter().all(|&a| a == 1.0));
+        assert!(followed(&mut pace, 7440, 60, 8.0).iter().all(|&a| a == 1.0));
+    }
+
+    #[test]
+    fn whoever_falls_behind_draws_less_and_tries_more_later() {
+        let mut pace = Pace::new(6.0);
+        let all = followed(&mut pace, 0, 600, 12.0);
+        let ms = |part: f32| 12.0 * (0.3 + 0.7 * part * part);
+        // Nearly all the time it keeps up, and a larger picture is tried ever more seldom.
+        let late = all[2400..].iter().filter(|&&a| ms(a) > 8.6).count();
+        assert!(late * 20 < all.len(), "{late} of {} late", all.len());
+        let changes = all[36_000..].windows(2).filter(|w| w[0] != w[1]).count();
+        assert!(changes <= 6, "{changes} in five minutes");
+        assert!(all[36_000..].iter().all(|&a| a > 0.7), "{:?}", all.last());
+        // With less to draw the whole picture comes back.
+        let all = followed(&mut pace, 72_000, 300, 6.0);
+        assert_eq!(all.last(), Some(&1.0));
+        assert_eq!(pace.canvas(1e7), None);
     }
 
     #[test]

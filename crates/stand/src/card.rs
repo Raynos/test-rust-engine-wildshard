@@ -1643,6 +1643,8 @@ pub const LAYERS: usize = 2;
 struct Over {
     new: Option<brush::Drawing>,
     brush: Own,
+    /// All of it as it is now, for the next card: whoever draws says only once what is in an image.
+    kept: brush::Drawing,
 }
 /// A brush, for the device and format it was made with.
 type Own = Option<(Device, TextureFormat, Brush)>;
@@ -1739,15 +1741,20 @@ impl Canvas {
     fn paint_over(&self, by: &(Device, Queue, TextureFormat), t: &Texture) {
         let (device, queue, _) = by;
         for over in self.over.lock().unwrap().iter_mut() {
-            if let Some(new) = over.new.take() {
-                let (brush, _) = brush_for(&mut over.brush, by);
+            let new = over.new.take();
+            if let Some(new) = &new {
+                over.kept.keep(new);
+            } else if over.kept.parts.is_empty() {
+                continue;
+            }
+            let (brush, is_new) = brush_for(&mut over.brush, by);
+            if is_new {
+                brush.set(device, queue, over.kept.clone());
+            } else if let Some(new) = new {
                 brush.set(device, queue, new);
             }
-            if let Some((on, _, b)) = &over.brush
-                && !b.is_empty()
-                && on == device
-            {
-                b.paint(device, queue, t, None);
+            if !brush.is_empty() {
+                brush.paint(device, queue, t, None);
             }
         }
     }

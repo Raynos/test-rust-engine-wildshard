@@ -448,6 +448,7 @@ mod tests {
                 .unwrap();
             m.engine = Some(engine.clone());
             let began = Instant::now();
+            m.loud = (1.0, began);
             m.change(began, ROADS, &piece).unwrap();
             m.fade(began + FADE);
             let out = AVAudioPCMBuffer::initWithPCMFormat_frameCapacity(

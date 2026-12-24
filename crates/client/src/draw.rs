@@ -879,7 +879,7 @@ impl App {
                 self.settled_at = Some(now);
                 if let Some(r) = &mut self.renderer {
                     r.pipelines.make_way();
-                    r.most_in_flight = self.params.ahead.min(self.taken.share.ahead());
+                    r.most_in_flight = most_ahead(&self.params, self.taken.share);
                 }
                 let all = [ready, ("sharp", true.into())];
                 let _ = self.scope.post_message(&obj(&all[self.flies as usize..]));
@@ -1149,6 +1149,11 @@ impl App {
         self.looked = looks;
         if turned || world.as_deref().is_some_and(|w| w.jumped) {
             self.hiding.jumped();
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.params.ms == Params::default().ms {
+            // One picture at a time while it loads says nothing.
+            self.pace.beat(r.most_in_flight == 1 || r.has_room());
         }
         if !self.still {
             self.pace.passed(dt, r.frame_number() + 1);
@@ -1659,7 +1664,7 @@ async fn restart(app: Rc<RefCell<App>>) {
             a.over_heads.new_card();
             a.done_seen = 0; // it counts its submits from 1 again
             let loading = a.settled_at.is_none();
-            let most_in_flight = a.params.ahead.min(a.taken.share.ahead());
+            let most_in_flight = most_ahead(&a.params, a.taken.share);
             if let Some(r) = &mut a.renderer {
                 r.show_counter(block);
                 r.most_in_flight = if loading { 1 } else { most_in_flight };
@@ -1977,4 +1982,11 @@ impl App {
                 .request_animation_frame(f.as_ref().unchecked_ref());
         }
     }
+}
+
+/// So many pictures may be under way at the card. The app hears the screen's own beat, so for it more than two
+/// would only be a line that every key waits behind, and one that a card with little to spare never works off.
+fn most_ahead(params: &Params, share: Share) -> u64 {
+    let most = if cfg!(target_arch = "wasm32") { 4 } else { 2 };
+    params.ahead.min(share.ahead()).min(most)
 }
