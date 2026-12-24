@@ -1,0 +1,26 @@
+# The engine as a program for the Mac. A workspace of its own: see the main Cargo.toml.
+[workspace]
+
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+publish = false
+
+[lints.clippy]
+all = "deny"
+
+[dependencies]
+client = { path = "../client", features = ["native"] }
+stand = { path = "../stand" }
+png = "0.18"
+winit = { version = "0.30", default-features = false, features = ["rwh_06"] }
+
+[profile.dev]
+opt-level = 1
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+debug = "line-tables-only"
