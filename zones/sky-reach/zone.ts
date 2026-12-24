@@ -50,6 +50,7 @@ export default defineZone({ slug: 'sky-reach', name: 'Sky Reach', seed: 4177, so
   }
   solids(room.solids, world);
   winds(zone.winds, room);
+  if (zone.travel) caps(world);
   report.lamps = lamps((room.zone as any).lamps?.all ?? [], world);
 
   zone.sun({ towards: SUN, colour: light(3.23, 2.04, .99) });
@@ -76,18 +77,31 @@ function roads(zone: Zone, built: RoomZone): void {
   for (const { berth: b, craft: boat } of boats(built)) { craft.add(boat); zone.ride(b.name, { kind: 'flyer', at: [b.x, b.y - ROAD, b.z], facing: b.facing, cruise: 25, boost: 40, craft: boat }); }
 }
 
+/**
+ * One lands on the caps of the giant mushrooms. They are drawn with the leaves' look, and the cook makes nothing solid of leaves, so the drawn
+ * caps say it themselves.
+ */
+function caps(world: Object3D): void {
+  let n = 0;
+  world.traverse((o) => { const m = (o as Mesh).material; if (o.name === 'mushroom' && !Array.isArray(m) && m?.name === 'foliage') { solid(o, { surface: 'wood', always: true }); n++; } });
+  if (!n) throw new Error('no caps of mushrooms found: what are they called now?');
+}
+
 /** What the room's own physics stood on, as hidden shapes: one for each surface, and one for each deck that moves. */
 function solids(from: Physics, world: Object3D): void {
   const groups = new Map<string, { surface: string; on: Object3D; verts: number[]; index: number[] }>();
   for (const s of from.solids) {
-    if (s.gone || s.group === G.GLOW) continue;     // the bridges of light are only solid once a quest lights them
+    // A bridge of light: the room lights it by a quest, and here it holds from the start. Nothing solid is drawn there, so it says so itself.
+    if (s.gone || (s.group === G.GLOW && !travel.on)) continue;
     const key = `${s.surface} ${s.mover ?? ''}`; let g = groups.get(key);
     if (!g) groups.set(key, (g = { surface: s.surface, on: s.mover ? from.platforms.get(s.mover)!.object : world, verts: [], index: [] }));
     const lawn = s.kind === 'mesh' && s.surface === 'grass', { verts, index } = s.kind !== 'mesh' ? s : lawn && travel.on ? { verts: s.verts, index: land(s.verts, s.index, .1, .9) } : coarser(s.verts, s.index, lawn ? .1 : .02);
     const base = g.verts.length / 3; for (const v of verts) g.verts.push(v); for (const i of index) g.index.push(base + i);
+    // The light's strip faces down. It is a sheet, so it gets a side for whoever comes from above.
+    if (s.group === G.GLOW) for (let i = 0; i < index.length; i += 3) g.index.push(base + index[i], base + index[i + 2], base + index[i + 1]);
   }
   for (const [key, g] of groups) {
     const geometry = new BufferGeometry(); geometry.setAttribute('position', new BufferAttribute(Float32Array.from(g.verts), 3)); geometry.setIndex(g.index); geometry.computeVertexNormals();
-    const mesh = solid(new Mesh(geometry), { surface: g.surface }); mesh.name = `solid ${key.trim()}`; mesh.visible = false; g.on.add(mesh);
+    const mesh = solid(new Mesh(geometry), { surface: g.surface, always: g.surface === 'glow' }); mesh.name = `solid ${key.trim()}`; mesh.visible = false; g.on.add(mesh);
   }
 }

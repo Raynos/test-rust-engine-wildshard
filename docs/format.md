@@ -631,6 +631,12 @@ of 20 bits), and where every 256th pack starts
   from all zones. New tables or new guesses need a new number as soon as a file with 3 is online; until
   then the files are cooked again. A near part can only be opened with its group's shape. What reading the
   group finds on its way can be kept for that (`Ways`, 8 bytes a point); otherwise the reader walks over it again.
+- **5 and 6** are groups and near parts with better guesses and a table of their own
+  ([linked.rs](../crates/format/src/coder/linked.rs)), about a tenth smaller than with 3. A group of packing 6
+  is written with the coarser groups in view that its slots name, since most of its points are theirs too. No
+  other group may lead into such a group, so a reader opens at most those first, and every page needs them
+  anyway. `cook renew --linked` writes them, where a group gets at least 2 % smaller by it. With more than 1,024 of the
+  coarser points in one place none is looked at.
 - **Tiles of packing 4** are pictures with loss. A tile's channels are turned onto axes of their own, cut
   into squares of 4, 8 or 16 texels and those into cosines, rounded to whole steps and packed by the coder.
   The reader makes the ASTC blocks from that ([astc.rs](../crates/format/src/coder/astc.rs)), 16,384 bytes as for
@@ -753,6 +759,10 @@ Which parts a cluster has is in its `parts`:
 - **Live** parts except the author's colour and the extra values are in the base at every step. Those two
   are in the near part from step 4 on (half a metre), and only for clusters that can be seen from within
   240 m, since no zone's shader runs further away.
+- **A near part never repeats a part that its group has.** A reader opens the group first and takes it from
+  there. Files made before 24 December 2026 have the u, v of what stands more than once in both.
+- **What a coarser step keeps** follows from the baked look, which is taken from 400 m, and from what a zone's own
+  shader makes of the points' values from 12 m. Haze can hide from afar that a wall is dark in its middle.
 - **Part 5** has only its share of ground in use: for a cluster in the baked look without u, v that has
   any. Its three colours are 0.
 - **An end that no point of the coarser form says right** is a hidden point of its own.

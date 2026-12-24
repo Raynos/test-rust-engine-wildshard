@@ -4,6 +4,10 @@ One box for each thing. A box is ticked only when its proof has run, and then
 it names the commit. "Quiet" means that nothing else heavy runs on the Mac.
 The slowest corner is the place (34,35) on the grid, next to Pine Hollow.
 
+Every proof says three things beside its result: how many places were looked
+at, in how many of the ten zones, and for loading whether each visit really
+was a first one. Four times in one night a yes came from too few looks.
+
 ## Speed
 
 - [ ] **120 FPS in the slowest corner.** Proof: at most 7.0 ms on the graphics
@@ -16,6 +20,11 @@ The slowest corner is the place (34,35) on the grid, next to Pine Hollow.
       in the village, quiet. Now 2.65 and 0.80 ms.
 - [ ] **No jumps between models.** Proof: the film of a half turn and of a fast
       flight in every zone, looked at frame by frame, shows no change.
+- [ ] **No holes in thin things.** Posts, ropes, masts, rails, roots and
+      walkways may get coarser far away, but never lose a piece. Proof: the
+      cook counts every thin part at every step against its source, in all
+      ten zones, and finds none broken. Today Sky Reach and Cratefall have
+      some.
 - [ ] **No flicker in leaves, smoke and mist.** Proof: ten still seconds in
       each zone differ only where something moves.
 
@@ -50,15 +59,22 @@ The slowest corner is the place (34,35) on the grid, next to Pine Hollow.
 ## On foot
 
 - [ ] **All 28 ladders, up and down,** on and off at both ends, for the spirit
-      and every hero. Proof: one table from the cloud test, no gap in it.
-- [ ] **Two lifts keep you:** Cratefall's course lift while you walk or run on
-      it, and Brasscap's Powder Hoist on the board. Proof: ten rounds each in
-      the real zones, and no head in a beam.
+      and every hero. Proof: one table from the cloud test, no gap in it: each
+      taken at its left edge, right edge and middle, standing and running, and
+      a film from the page. Since release 37 all but one work from the middle.
+      From an edge many stop just under the top.
+- [ ] **Lifts keep you,** wherever you stand on them. Proof: ten rounds each in
+      the real zones from places all over the deck, its edges too: standing,
+      walking, running, on the board and jumping on late; no head in a beam;
+      and a film from the page. Cratefall's course lift keeps 95 of 96 standing
+      places in release 37; at x -78.90, z 97.86 a beam pushes the rider off.
+      Brasscap's Powder Hoist leaves behind whoever stands in its middle.
 - [ ] **Nobody gets stuck.** Proof: 600 random walks in each zone end free, and
       no open passage is closed.
 - [ ] **The pond in Mossgate** ends at its bank. Proof: no water over open
-      ground in any zone, and pictures from below. Cratefall's lake has a strip
-      over the meadow by the race track.
+      ground in any zone, and pictures from below. Mossgate's pond and
+      Cratefall's lake are right in release 37. Nalati's brook and Mossgate's
+      mill wheel come with the next files.
 
 ## Rides
 
@@ -114,11 +130,32 @@ The slowest corner is the place (34,35) on the grid, next to Pine Hollow.
 - [ ] **All tests green** in the cloud on the last commit, and the README says
       how to build a zone. Proof: somebody new follows it once.
 
+## Online, but not proven
+
+These four were ticked until 24 December. They are online and played, but too
+few places were looked at.
+
+- [ ] **Ten zones in one world of 81 × 81, at full detail.** The seven test
+      flights went over 2 of the 10 zones, and trees and props fell to 60% in
+      them. Films of four zones show sky only in Sky Reach, and sky between
+      and under Sky Reach's islands doesn't count. What counts there: the
+      wall under its roads ends in a straight edge, and is open under the
+      north gate. Proof: a flight over all ten zones without a hole, and
+      land, trees and props at full detail in each.
+- [ ] **Gliding, climbing, map, music, the spirit and eight heroes.** Only the
+      music was counted: 11 pieces, tested on a stand-in page. Proof: glides
+      and climbs in all ten zones, the map and the music in each on the real
+      page, and every hero walking, jumping, climbing and gliding.
+- [ ] **Swimming, diving, ferries, horse, camel, boar and sailboat.** Each was
+      filmed in one zone, one ferry was ridden for 79 m, and only the spirit
+      was filmed diving. Proof: swims in every zone with deep water, rides on
+      each animal and the boat from many places, every ferry for a whole
+      round, and every hero diving.
+- [ ] **Two tabs in one world on one computer.** One run in 3 of the 10 zones,
+      and on Cratefall's lift it came out wrong. Proof: two tabs see each
+      other in all ten zones, on foot, on a mount, in the water and on a lift.
+
 ## Done
 
-- [x] Ten zones in one world of 81 × 81, at full detail (`166ec32`)
 - [x] Pine Hollow's mines and Cratefall's four halls (`166ec32`)
-- [x] Gliding, climbing, map, music, the spirit and eight heroes (`166ec32`)
 - [x] The Undercroft below Signal Dunes (`5a6e9da`)
-- [x] Swimming, diving, ferries, horse, camel, boar and sailboat (`5a6e9da`)
-- [x] Two tabs in one world on one computer (`5a6e9da`)

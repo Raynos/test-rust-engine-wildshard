@@ -94,9 +94,14 @@ export default defineZone({ slug: 'pine-watch', name: 'Pine Watch', seed: 7 }, (
 A space has the same calls as the zone, from `part` to `mover`.
 
 **Marks on objects:** `solid(object, { shape, surface })`, `kind(object, 'tree')` and
-`far(object, 'none')`. On a group they cover everything inside. `solid` works on hidden
-objects too, so you can give a complex thing a simple shape. `shape` is `'mesh'`, `'box'`
-or `'none'`. `throwsShade(object, false)` is for a solid sheet that light comes through, such
+`far(object, 'none')`. On a group they cover everything inside. `shape` is `'mesh'`, `'box'`
+or `'none'`, and `solid` works on hidden objects too. **But the cook makes solid what is drawn**,
+not these shapes: they serve the checks here and trunks of trees. It leaves out water, glass, leaves,
+what is seen through, and the pieces that their shader really moves. For a floor that must hold all the same, such as a
+bridge of light, say `solid(object, { always: true })`: then this very shape holds people, from the
+side it faces. The cook warns of floors that you made solid and that people fall through.
+
+`throwsShade(object, false)` is for a solid sheet that light comes through, such
 as the sea seen from below: it is lit, but it darkens nothing. `takesShade(object, false)` is the other
 half: it gets the whole sun, whatever stands before it. Use it only for what the room draws without
 shadows on it, which in three.js is a mesh whose `receiveShadow` is false. The SDK doesn't read that

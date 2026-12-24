@@ -4,7 +4,7 @@
 //! With `free` nothing stops the camera, and the test must notice. With `walk` somebody goes
 //! about on foot instead, from many places that can be stood on.
 
-use cook::{bvh::Bvh, scene, solid, wspack::Pack};
+use cook::{bvh::Bvh, evaluate::Evaluator, scene, solid, texture::Pictures, wspack::Pack};
 use format::solid::{SLOT, Solid};
 use glam::Vec3;
 use touch::{Ask, Body, EYES, Near, Touch, Walker, Wish};
@@ -35,14 +35,16 @@ fn main() {
     let pack = Pack::read(&bytes).expect("a good pack");
     let src = scene::sources(&pack).expect("shapes");
     let sets = scene::sets(&pack).expect("placements");
-    let made = solid::solid(&pack, &src, &sets).expect("solid shapes");
+    let pictures = Pictures::new(&pack).expect("pictures");
+    let shaders = Evaluator::new(&pack, &pictures).expect("shaders");
+    let made = solid::solid(&pack, &src, &sets, shaders.as_ref()).expect("solid shapes");
     println!("{path}\n  {}", made.notes[0]);
     let words: Vec<u32> =
         made.tables.as_chunks::<4>().0.iter().map(|b| u32::from_le_bytes(*b)).collect();
     let tables: &[u8] = bytemuck::cast_slice(&words);
     let tables_of = Solid::parse(tables, made.pages.len() as u64).expect("good tables");
 
-    let drawn = solid::drawn(&pack, &src, &sets);
+    let drawn = solid::drawn(&pack, &src, &sets, shaders.as_ref()).expect("drawn shapes");
     let tris: Vec<[Vec3; 3]> = drawn.iter().map(|t| t.0).collect();
     let truth = Bvh::new(&tris);
     let face = |i: u32| {

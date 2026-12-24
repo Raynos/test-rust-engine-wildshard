@@ -72,7 +72,7 @@ fn run(args: &[String]) -> Result<(), String> {
         // colour of steps 0 to 2, `--frozen`: finished light from afar, see `renew::Form`.
         [cmd, input, output, more @ ..] if cmd == "renew" && more.iter().filter(|m| !m.starts_with("--")).count() < 2 => {
             let old = read(input)?;
-            let form = cook::renew::Form { near_first: more.iter().any(|m| m == "--near-first"), frozen: more.iter().any(|m| m == "--frozen"), ..Default::default() };
+            let form = cook::renew::Form { near_first: more.iter().any(|m| m == "--near-first"), frozen: more.iter().any(|m| m == "--frozen"), linked: more.iter().any(|m| m == "--linked"), ..Default::default() };
             let sources = match more.iter().find(|m| !m.starts_with("--")) {
                 Some(pack) => Some(cook::texture::sources_of(&read(pack)?)?),
                 None => None,

@@ -1125,9 +1125,13 @@ impl Brain {
                 (z.outside[which][k] * scale + seen).max(drawn[0] + z.entries_outside[0][k]).max(drawn[1] + z.entries_outside[1][k])
             });
             let now = at(&rest, behind);
-            // While a pool is full, `steer` lets go of more. Asking for it back here would go on for ever.
-            if now > POOLS_FULL || now < ROOMY && behind > 0.0 && real <= POOLS_FULL {
-                behind = fit(&rest, POOLS_GOAL.min(RAISE_TO)).min(BEHIND_MOST);
+            // While a pool is full, `steer` lets go of more. Asking for it back here would go on for ever, also where
+            // nothing behind the camera has anything left to give.
+            let fits = fit(&rest, POOLS_GOAL.min(RAISE_TO)).min(BEHIND_MOST);
+            if now > POOLS_FULL {
+                behind = behind.max(fits);
+            } else if now < ROOMY && behind > 0.0 && real <= POOLS_FULL {
+                behind = fits;
             }
         }
         // Such a goal would only throw out what comes next, and with that room load it again, for ever.
