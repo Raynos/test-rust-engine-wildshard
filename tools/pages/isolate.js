@@ -174,8 +174,12 @@ self.addEventListener("fetch", (e) => {
   if (take) begun.delete(bare(url));
   const taken = take ? take().catch(() => fetch(url)) : null;
   if (page) {
+    // The browser may still have the page of the last release, for ten minutes, and the zones are of the new one by
+    // then: they don't fit together, and in Safari loading again gives the same page. So the server is always asked
+    // whether it still holds. Without a line there is what the browser has.
+    const newest = (address) => get(address, "no-cache").catch(() => get(address, "force-cache"));
     // An online page from before, or after, may have no page.html: then the address itself is the page.
-    const answer = taken ?? get(url, request.cache).then((r) => (r.ok ? r : get(request.url, request.cache)));
+    const answer = taken ?? newest(url).then((r) => (r.ok ? r : newest(request.url)));
     const both = answer.then((r) => ({ copy: r.ok ? r.clone() : null, answer: r.status === 0 ? r : isolated(r, r.body) }));
     const learned = both.then(({ copy }) => copy && learn(copy)).catch(() => null);
     goesWith = learned.then((l) => l?.list ?? null);
