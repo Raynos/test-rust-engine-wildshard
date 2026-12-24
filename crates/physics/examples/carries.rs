@@ -5,12 +5,13 @@
 //! left behind, slides, is in something solid, or is put back. Then it says where one can walk off it while it rests, and
 //! back on. With `ONE=name` only those whose name begins so, and
 //! with `SAY=0.5` where the rider is every half second. `ROUNDS=10` rides ten rounds.
+//! `LADDER="ladder a x y z x y z nx nz half"`: somebody takes this one from the highest stop, and must stay on it.
 
 mod zone;
 
 use format::solid::{SLOT, Solid};
 use glam::Vec3;
-use physics::{Ask, Body, Carries, EYES, Near, Rider, TALL, Touch, Walker, Wish};
+use physics::{Ask, Body, Carries, EYES, Near, Rider, TALL, Touch, Walker, Winds, Wish};
 use zone::Zone;
 
 const DT: f32 = 1.0 / 60.0;
@@ -121,6 +122,48 @@ impl World<'_> {
             w.go(&self.touch, &[HERE], wish, DT);
         }
     }
+    /// Somebody takes a ladder beside its highest stop just before it leaves, and does nothing more for a round.
+    fn leaves(&mut self, index: usize, period: f64, mark: &str) -> Result<String, String> {
+        let list = Winds::read(&format!("winds 1\n{mark}\n"))?;
+        self.touch.put_winds(0, list);
+        let n: Vec<f32> = (mark.split(' ').skip(2))
+            .map(|v| v.parse().expect("a number"))
+            .collect();
+        let (foot, out) = (Vec3::new(n[0], n[1], n[2]), Vec3::new(n[6], 0.0, n[7]));
+        let at = |w: &Self, s: f64| w.touch.carries(0).expect("its movers").list(s)[index].2.pos;
+        let begin = (0..400)
+            .map(|k| 1000.0 + period * k as f64 / 400.0)
+            .filter(|&s| at(self, s).distance(at(self, s + 1.5)) < 0.05)
+            .max_by(|&a, &b| at(self, a).y.total_cmp(&at(self, b).y))
+            .ok_or("it never rests")?;
+        let far = |p: &Vec3| (*p - foot - out * 0.8).with_y(0.0).length();
+        let place = (self.places(index, begin).into_iter())
+            .min_by(|a, b| far(a).total_cmp(&far(b)))
+            .ok_or("nobody can stand on it")?;
+        self.fetch(place);
+        let mut w = Walker::new(place + Vec3::Y * EYES, Vec3::ZERO);
+        self.walk(&mut w, begin, 0.2, Vec3::ZERO);
+        self.walk(&mut w, begin + 0.2, 1.2, -out);
+        self.walk(&mut w, begin + 1.4, 0.1, Vec3::ZERO);
+        let held = w.feet();
+        if w.climbing().is_none() {
+            return Err(format!("not taken, from {place:.2} to {held:.2}"));
+        }
+        let (mut went, mut goes) = (0.0f32, 0.0f32);
+        let mut t = 1.5;
+        while t < period {
+            self.walk(&mut w, begin + t, 0.1, Vec3::ZERO);
+            t += 0.1;
+            went = went.max(w.feet().distance(held));
+            goes = goes.max(at(self, begin + t).distance(at(self, begin)));
+        }
+        let said = format!("held at {held:.2}, moved {went:.3} m while it went {goes:.1} m");
+        if went < 0.05 && w.climbing().is_some() && !w.rides_along() {
+            Ok(said)
+        } else {
+            Err(said)
+        }
+    }
     /// The heights at which it rests, with the number of 16 ways that lead off it there and those that lead back on.
     fn stops(&mut self, index: usize, period: f64) -> Vec<(f32, u32, u32)> {
         let at = |w: &Self, s: f64| w.touch.carries(0).expect("its movers").list(s)[index].2.pos;
@@ -195,7 +238,7 @@ impl World<'_> {
 
 enum Who {
     Foot(Box<Walker>),
-    Board(Rider),
+    Board(Box<Rider>),
 }
 
 fn main() {
@@ -223,8 +266,8 @@ fn main() {
     let says = std::env::var("SAY").is_ok();
     let every = std::env::var("SAY").map_or(1.0, |s| s.parse().unwrap_or(1.0f32));
     println!(
-        "{:26} {:8} {:>5} {:>6} {:>5} {:>6} {:>6} {:>6} {:>5} {:>7}",
-        "mover", "how", "s", "on %", "went", "slid", "in", "head", "put", "us/step"
+        "{:26} {:8} {:>5} {:>6} {:>5} {:>6} {:>6} {:>6} {:>6} {:>5} {:>7}",
+        "mover", "how", "s", "on %", "went", "slid", "then", "in", "head", "put", "us/step"
     );
     for (i, (name, period, ..)) in list.iter().enumerate() {
         if only.as_ref().is_some_and(|o| !name.starts_with(o)) {
@@ -257,7 +300,7 @@ fn main() {
             world.touch.set_time(begin);
             world.fetch(place);
             let mut who = if how == "board" {
-                Who::Board(Rider::new(place, Vec3::ZERO, 0.0))
+                Who::Board(Box::new(Rider::new(place, Vec3::ZERO, 0.0)))
             } else {
                 Who::Foot(Box::new(Walker::new(place + Vec3::Y * EYES, Vec3::ZERO)))
             };
@@ -265,7 +308,8 @@ fn main() {
             let (mut t, mut on, mut near, mut all) = (0.0f64, 0, 0, 0);
             let (mut slid, mut deep, mut head, mut went) = (0.0f32, 0.0f32, 0.0f32, 0.0f32);
             let mut last = place;
-            let mut settled = None;
+            // How far they shift in the first round, and from then on.
+            let (mut settled, mut stays, mut drifts) = (None, None, 0.0f32);
             let mut off = None;
             let clock = std::time::Instant::now();
             let mut work = std::time::Duration::ZERO;
@@ -336,6 +380,10 @@ fn main() {
                     let s = *settled.get_or_insert(p);
                     if how == "stands" || how == "board" {
                         slid = slid.max((p - s).with_y(0.0).length());
+                        if t > *period as f64 + 1.0 {
+                            let s = *stays.get_or_insert(p);
+                            drifts = drifts.max((p - s).with_y(0.0).length());
+                        }
                     }
                     if rides && how != "board" {
                         // The body is up to one step ahead of the time that is shown.
@@ -363,11 +411,12 @@ fn main() {
                 Who::Board(r) => r.counts.rescued + r.counts.freed,
             };
             // Whoever stands nearer to the landing than they are wide is moved aside by it once, and stays there.
+            let slid_well = slid < 0.3 && drifts < 0.05;
             let fine =
-                near == all && on * 2 > all && put == 0 && slid < 0.1 && deep < 0.05 && head < 0.05;
+                near == all && on * 2 > all && put == 0 && slid_well && deep < 0.05 && head < 0.05;
             bad += !fine as u32;
             println!(
-                "{name:26} {how:8} {t:5.0} {:6.1} {went:5.0} {slid:6.3} {deep:6.3} {head:6.3} {put:5} {:7.1}{}{}",
+                "{name:26} {how:8} {t:5.0} {:6.1} {went:5.0} {slid:6.3} {drifts:6.3} {deep:6.3} {head:6.3} {put:5} {:7.1}{}{}",
                 on as f32 * 100.0 / all as f32,
                 work.as_micros() as f64 / all as f64 / 2.0,
                 if fine { "" } else { "  <--" },
@@ -375,6 +424,11 @@ fn main() {
                     "  off after {s:.1} s at {p:.1}"
                 )),
             );
+        }
+        if let Ok(mark) = std::env::var("LADDER") {
+            let said = world.leaves(i, *period as f64, &mark);
+            bad += said.is_err() as u32;
+            println!("{name:26} a ladder beside it: {said:?}");
         }
         for (y, off, on) in world.stops(i, *period as f64) {
             println!(

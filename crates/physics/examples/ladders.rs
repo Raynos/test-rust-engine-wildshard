@@ -7,7 +7,7 @@ mod zone;
 
 use format::solid::SLOT;
 use glam::Vec3;
-use physics::{Ask, Body, EYES, Near, TALL, Touch, Walker, Winds, Wish};
+use physics::{Ask, Body, EYES, How, Near, TALL, Touch, Walker, Winds, Wish};
 use zone::Zone;
 
 const DT: f32 = 1.0 / 60.0;
@@ -79,6 +79,8 @@ struct One {
     /// Frames that they still go back over the head, from where they got off beside it or behind it. Less than 0:
     /// for so many they don't do it again.
     returns: i32,
+    /// Frames for which they have stood before the head up there without taking hold.
+    waits: i32,
 }
 impl One {
     fn at(world: &mut World, feet: Vec3) -> Self {
@@ -91,6 +93,7 @@ impl One {
             inside: 0.0,
             fastest: 0.0,
             returns: 0,
+            waits: 0,
         }
     }
     fn go(&mut self, world: &mut World, mark: &Mark, way: Vec3, jump: bool) {
@@ -134,15 +137,21 @@ impl One {
     fn down(&mut self, world: &mut World, m: &Mark) -> bool {
         let to = (m.head - self.w.feet()).with_y(0.0);
         let aside = to - m.out * to.dot(m.out);
-        let free = self.w.climbing().is_none();
+        // A pull over an edge up there is no way down.
+        let free = self.w.climbing().is_none_or(|c| c.how == How::Ledge);
         let high = self.w.feet().y > m.head.y - 0.3;
         // From where they got off beside it or behind it they come back, until they are well over its head or get no
         // further, and then they turn round.
         let beyond = (self.w.feet() - m.head).dot(m.out);
         self.returns -= self.returns.signum();
+        self.waits = if free && high && beyond > 0.35 {
+            self.waits + 1
+        } else {
+            0
+        };
         if !(free && high) {
             self.returns = 0;
-        } else if self.returns == 0 && beyond > 0.35 {
+        } else if self.returns == 0 && beyond > 0.35 && (beyond > 0.7 || self.waits > 20) {
             self.returns = 60;
         } else if self.returns == 1 || self.returns > 0 && beyond < -0.3 {
             self.returns = -120;

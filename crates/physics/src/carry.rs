@@ -513,6 +513,12 @@ impl Carried {
         Some(By(at(from), at(to)))
     }
 
+    /// Nothing carries it any more, and it keeps nothing of that speed.
+    pub fn lets_go(&mut self) {
+        (self.on, self.under) = (None, None);
+        (self.speed, self.drift) = (Vec3::ZERO, Vec3::ZERO);
+    }
+
     /// Before a step: moves the body on with what carries it, and out of the way of what comes at it. `middle` is the
     /// height of its middle over `feet`. Gives how all that is fixed to the carrier has moved.
     pub fn along(

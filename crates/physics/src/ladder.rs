@@ -43,6 +43,8 @@ const JUMPS_AT: f32 = 0.3;
 const WANTS: f32 = 0.12;
 /// Metres below the top at which nobody takes hold from below any more: they walk over it.
 const NEAR_TOP: f32 = 0.5;
+/// The same for who stands there, on a rung or a ledge beside it that is too low to step up from.
+const NEAR_TOP_ON_FOOT: f32 = 0.2;
 /// Nobody takes hold who falls faster.
 const FALLS: f32 = 9.0;
 /// Metres a second: up, down, and along a wall.
@@ -158,8 +160,13 @@ impl Held {
                 }
                 let into = -who.way.dot(face.out);
                 let means = if who.ground { TOWARDS } else { JUMPS_AT };
+                let near_top = if who.ground {
+                    NEAR_TOP_ON_FOOT
+                } else {
+                    NEAR_TOP
+                };
                 let front =
-                    into > means && (-0.2..REACH).contains(&out) && p.y < face.head.y - NEAR_TOP;
+                    into > means && (-0.2..REACH).contains(&out) && p.y < face.head.y - near_top;
                 // Over the edge at its head or off a ledge in it, to climb down.
                 let behind = who.steps_off
                     && !who.ground
