@@ -186,6 +186,8 @@ mod native {
         fill: Option<f32>,
         /// `Config::trial`.
         rule: u32,
+        /// `Config::gaps_most` and `gaps_floor`.
+        gaps: (usize, f32),
         /// Prints how it comes to rest.
         trace: bool,
         /// `Config::back_px_per_s`.
@@ -234,6 +236,7 @@ mod native {
                 config.page_limit = (config.page_slots as f32 * f) as u32;
                 config.tile_limit = (config.tile_slots as f32 * f) as u32;
             }
+            (config.gaps_most, config.gaps_floor) = tries.gaps;
             // Rule 0: as before the cure. 1: in turns. 2: at rest, from free pages.
             config.fill_gaps = [stream::Fill::Moved, stream::Fill::InTurns, stream::Fill::AtRest][tries.rule.min(2) as usize];
             let mut brain = Brain::new(config, world)?;
@@ -385,6 +388,8 @@ mod native {
         sum: u64,
         px: f64,
         left: usize,
+        /// Frames that each stayed open.
+        open: Vec<u32>,
     }
 
     impl Watch {
@@ -399,10 +404,13 @@ mod native {
                 (count, worst) = (count + 1, worst.max(px));
             });
             (self.sum, self.px, self.left) = (self.sum + count as u64, self.px + f64::from(worst), count);
+            let open = &mut self.open;
+            self.since.retain(|_, e| e[0] == now || { open.push(e[1]); false });
         }
 
         fn look_end(&mut self) {
-            self.since.clear();
+            self.open.extend(self.since.drain().map(|(_, e)| e[1]));
+            self.open.sort_unstable();
         }
     }
 
@@ -578,6 +586,7 @@ mod native {
             trace: args.iter().any(|a| a == "--trace"),
             back: num("--back", 0.8)? as f32,
             rule: num("--trial", 0.0)? as u32,
+            gaps: (num("--most", 256.0)? as usize, num("--floor", 0.0)? as f32),
         };
         let fly = num("--fly", 0.0)? as f32;
         let quick = args.iter().any(|a| a == "--quick");
@@ -671,6 +680,8 @@ mod native {
                                 watch.look_end();
                                 println!("GAPS {} {cell:?} {name} {what}: longest {:.2} s, over {WRONG_PX} px {:.2} s, {:.0} in view on average, {:.1} px on average, {} left at rest", world.names[kind],
                                     watch.longest[0] as f64 * FRAME, watch.longest[1] as f64 * FRAME, watch.sum as f64 / watch.frames as f64, watch.px / watch.frames as f64, watch.left);
+                                let at = |p: usize| watch.open.get((watch.open.len() * p / 100).min(watch.open.len().saturating_sub(1))).map_or(0.0, |&f| f64::from(f) * FRAME);
+                                println!("OPEN {} {cell:?} {name} {what}: {} gaps, half closed after {:.3} s, 95 % {:.3}, 99 % {:.3}, {} open for over 0.3 s", world.names[kind], watch.open.len(), at(50), at(95), at(99), watch.open.iter().filter(|&&f| f64::from(f) * FRAME > 0.3).count());
                                 watch = Watch::default();
                             }
                             if let Some(c) = t.brain.churn.take() {
@@ -683,6 +694,9 @@ mod native {
                             t.settle(at, dir(0.8, pitch), 10.0, false);
                             holds(&mut t.brain, &world.names[kind], cell, name, what);
                             println!("ABSENT {} {cell:?} {name}: at rest after {what} {:?}, behind {:.2}, pages full {:.2}", world.names[kind], check::absent(&t.brain), t.brain.stats.behind, t.brain.stats.full[0]);
+                        }
+                        if args.iter().any(|a| a == "--pan") {
+                            continue; // only the turns
                         }
                         // Half a turn and back, as somebody does who looks round.
                         for half in [std::f32::consts::PI, 0.0] {

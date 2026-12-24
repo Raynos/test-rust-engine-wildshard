@@ -109,17 +109,17 @@ impl Gaps {
     }
 
     /// Puts the ones that are most wrong first. Returns how many that are.
-    fn worst_first(&mut self) -> usize {
+    fn worst_first(&mut self, most: usize) -> usize {
         let (waits, listed) = (&self.waits, &mut self.listed);
         self.list.retain(|&id| {
             listed[id as usize] = waits[id as usize];
             waits[id as usize]
         });
-        if self.list.len() > MOST {
+        if self.list.len() > most {
             let worst = &self.worst;
-            self.list.select_nth_unstable_by(MOST, |&a, &b| worst[b as usize].total_cmp(&worst[a as usize]));
+            self.list.select_nth_unstable_by(most, |&a, &b| worst[b as usize].total_cmp(&worst[a as usize]));
         }
-        MOST.min(self.list.len())
+        most.min(self.list.len())
     }
 }
 
@@ -155,7 +155,7 @@ impl Brain {
 
     /// The most wrong look again, at most so many of those that are in view. Outside it nothing comes back.
     fn wake_gaps(&mut self, seen: Option<usize>) {
-        let count = self.gaps.worst_first();
+        let count = self.gaps.worst_first(if seen.is_some() { MOST } else { self.cfg.gaps_most });
         let mut list = std::mem::take(&mut self.gaps.list);
         let mut left = seen.unwrap_or(MOST);
         if seen.is_some() {
@@ -197,7 +197,7 @@ impl Brain {
         let c: V3 = std::array::from_fn(|k| (bx[k] + bx[k + 3]) * 0.5 - at[k]);
         let (far, radius) = (len(c), 0.5 * len(std::array::from_fn(|k| bx[k + 3] - bx[k])));
         let off = self.sizes.degrees_off(c, radius + MARGIN * far);
-        (self.gaps.slack, self.gaps.px) = (self.gaps.slack.min(TURNS * off), self.gaps.px.max(px));
+        (self.gaps.slack, self.gaps.px) = (self.gaps.slack.min((TURNS * off).max(self.cfg.gaps_floor)), self.gaps.px.max(px));
         far * ((1.0 - TURNS) * off).to_radians().sin()
     }
 }

@@ -151,6 +151,9 @@ pub struct Config {
     /// With that: whoever a finer group hangs from that was let go behind the camera looks again before it can come into
     /// view, or at rest. See [`crate::gaps`].
     pub fill_gaps: Fill,
+    /// Trial: so many look again in a picture, and the least degrees that one sleeps.
+    pub gaps_most: usize,
+    pub gaps_floor: f32,
     /// The least and the most halvings of its distance that it gives.
     pub behind: [f32; 2],
     pub sabotage: Sabotage,
@@ -205,6 +208,8 @@ impl Config {
             winners: false,
             view_first: false,
             fill_gaps: Fill::InTurns,
+            gaps_most: 256,
+            gaps_floor: 0.0,
             behind: crate::winners::BEHIND,
             sabotage: Sabotage::None,
         }
