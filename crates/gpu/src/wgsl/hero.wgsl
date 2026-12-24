@@ -196,11 +196,13 @@ struct FallsOn { draw: vec4u, corners: array<u32> }
 // above it too. The body gets the same, or the ground would cover its soles.
 const HERO_RAISED = 1.008;
 
+// `centroid`, as in entry.wgsl: at an edge the middle of a pixel may lie outside the triangle, and the light read there
+// can be less than none.
 struct Fallen {
   @builtin(position) @invariant clip: vec4f,
-  @location(0) pos: vec3f,          // from the feet
-  @location(1) nrm: vec3f,
-  @location(2) light: vec2f,
+  @location(0) @interpolate(perspective, centroid) pos: vec3f,          // from the feet
+  @location(1) @interpolate(perspective, centroid) nrm: vec3f,
+  @location(2) @interpolate(perspective, centroid) light: vec2f,
 }
 @vertex fn vs_fallen(@builtin(vertex_index) i: u32) -> Fallen {
   let index = hero_falls_on.corners[i];
@@ -222,8 +224,11 @@ struct Fallen {
   let z = ws_zones[hero.place.x];
   let n = normalize(v.nrm);
   let level = dot(z.sun_dir.xyz, n);
-  let sun = z.sun_col.rgb * max(level, 0.0) * v.light.x * hero.size.w;
-  var sky = mix(z.amb_down.rgb, z.amb_up.rgb, n.y * 0.5 + 0.5) * v.light.y;
+  // Never less than none: the sum of both divides below. Two bodies that each multiply by a large number below zero, as
+  // when somebody gets off a mount, would leave a pixel thousands of times as bright.
+  let light = max(v.light, vec2f(0.0));
+  let sun = z.sun_col.rgb * max(level, 0.0) * light.x * hero.size.w;
+  var sky = mix(z.amb_down.rgb, z.amb_up.rgb, n.y * 0.5 + 0.5) * light.y;
   let at = hero_in_sun(v.pos);
   // Away from the body the edge of the shadow is softer, and at last it is gone.
   let behind = dot(HERO_MIDDLE - v.pos, hero.sun.xyz);
