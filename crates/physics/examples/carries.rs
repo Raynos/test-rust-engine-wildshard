@@ -6,9 +6,12 @@
 //! back on. With `ONE=name` only those whose name begins so, and
 //! with `SAY=0.5` where the rider is every half second.
 
+mod zone;
+
 use format::solid::{SLOT, Solid};
 use glam::Vec3;
 use physics::{Ask, Body, Carries, EYES, Near, Rider, TALL, Touch, Walker, Wish};
+use zone::Zone;
 
 const DT: f32 = 1.0 / 60.0;
 const HERE: Near = Near {
@@ -23,8 +26,7 @@ struct World<'a> {
     backs: bool,
     touch: Touch,
     solid: Solid<'a>,
-    tables: &'a [u8],
-    pages: &'a [u8],
+    zone: &'a Zone,
     page: Box<[u32; SLOT]>,
 }
 impl World<'_> {
@@ -37,10 +39,9 @@ impl World<'_> {
             }
             for a in &asks[..n] {
                 match *a {
-                    Ask::Tables { zone } => self.touch.put_tables(zone, self.tables),
+                    Ask::Tables { zone } => self.touch.put_tables(zone, self.zone.tables()),
                     Ask::Page { zone, page: p } => {
-                        let e = &self.solid.pages[p as usize];
-                        let stored = &self.pages[e.offset as usize..][..e.stored as usize];
+                        let stored = &self.zone.pages[p as usize];
                         self.solid
                             .unpack(p as usize, stored, &mut self.page)
                             .expect("a page");
@@ -192,15 +193,11 @@ enum Who {
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let bytes = std::fs::read(&args[0]).expect("a .wshard");
-    let mut words = vec![0u128; bytes.len().div_ceil(16)];
-    bytemuck::cast_slice_mut::<u128, u8>(&mut words)[..bytes.len()].copy_from_slice(&bytes);
-    let shard = format::Shard::parse(&bytemuck::cast_slice::<u128, u8>(&words)[..bytes.len()]);
-    let shard = shard.expect("a shard");
+    let zone = Zone::open(&args[0]);
     let text = std::fs::read_to_string(&args[1]).expect("its .carries");
     let mut carries = Carries::read(&text).expect("what carries people");
     let mut bad = 0;
-    for name in carries.tie(shard.movers, shard.clip_keys) {
+    for name in carries.tie(&zone.movers, &zone.clip_keys) {
         println!("{name}: NOT IN THIS ZONE FILE  <--");
         bad += 1;
     }
@@ -210,9 +207,8 @@ fn main() {
     let mut world = World {
         backs: false,
         touch,
-        solid: Solid::parse(shard.solid, shard.solid_pages.len() as u64).expect("its shapes"),
-        tables: shard.solid,
-        pages: shard.solid_pages,
+        solid: zone.solid(),
+        zone: &zone,
         page: Box::new([0; SLOT]),
     };
     let only = std::env::var("ONE").ok();
