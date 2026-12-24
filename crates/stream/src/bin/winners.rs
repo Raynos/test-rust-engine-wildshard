@@ -17,11 +17,14 @@ use std::f32::consts::PI;
 /// Processor time of this thread, so other work on a shared Mac doesn't count.
 fn cpu_ns() -> u64 {
     unsafe extern "C" {
-        fn clock_gettime_nsec_np(clock: u32) -> u64;
+        fn clock_gettime(clock: i32, out: *mut [i64; 2]) -> i32;
     }
-    const THREAD_CPUTIME: u32 = 16;
-    // SAFETY: a plain macOS call that takes a clock number and returns a count.
-    unsafe { clock_gettime_nsec_np(THREAD_CPUTIME) }
+    // CLOCK_THREAD_CPUTIME_ID has another number on each system.
+    const THREAD_CPUTIME: i32 = if cfg!(target_os = "macos") { 16 } else { 3 };
+    let mut t = [0i64; 2];
+    // SAFETY: a POSIX call that writes one timespec, two 64-bit numbers on 64-bit macOS and Linux.
+    assert_eq!(unsafe { clock_gettime(THREAD_CPUTIME, &mut t) }, 0, "no processor clock");
+    t[0] as u64 * 1_000_000_000 + t[1] as u64
 }
 
 struct Args(Vec<String>);
