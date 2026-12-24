@@ -120,6 +120,6 @@ mod winds;
 #[cfg(any(target_arch = "wasm32", feature = "native"))]
 mod world;
 #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
-use native::{alloc, spawn_worker};
+use native::{alloc, spawn_worker, stash};
 #[cfg(target_arch = "wasm32")]
 use start::spawn_worker;

@@ -267,7 +267,7 @@ pub struct Front {
 }
 type HudKey = (
     [i64; 3],
-    u32,
+    i32,
     bool,
     String,
     Option<String>,
@@ -1126,7 +1126,7 @@ fn me(e: &Engine) -> Option<Me> {
         at: p.world,
         heading: e.now(Now::Heading),
         on_foot: e.now(Now::Way) as u32 == WALKING || is(Now::Rides),
-        people: e.now(Now::Others) as u32 + 1,
+        people: e.now(Now::Others) as i32 + 1,
     })
 }
 

@@ -10,6 +10,9 @@ use stand::Canvas;
 use wasm_bindgen::prelude::*;
 use web_sys::{MessageEvent, Worker};
 
+/// Why a server ends a line.
+pub use net::Why;
+
 use crate::camera::keys;
 use crate::flight::Pose;
 use crate::params::Choice;
@@ -27,6 +30,27 @@ pub mod alloc {
     }
     pub fn memory_bytes() -> usize {
         0
+    }
+}
+
+/// The page's second store, for a visit without a disk: a browser's cache. A program always has a disk.
+pub mod stash {
+    use web_sys::DedicatedWorkerGlobalScope;
+
+    pub enum Stash {}
+
+    pub async fn sweep(_: &DedicatedWorkerGlobalScope) {}
+
+    impl Stash {
+        pub async fn open(_: &DedicatedWorkerGlobalScope) -> Option<Stash> {
+            None
+        }
+        pub async fn put(&self, _: usize, _: u32, _: &[u8]) -> bool {
+            match *self {}
+        }
+        pub async fn read(&self, _: usize, _: &[u32]) -> Vec<Option<Vec<u8>>> {
+            match *self {}
+        }
     }
 }
 
@@ -96,8 +120,9 @@ pub enum Said {
 }
 
 /// The words that may be of use to somebody.
-const WORDS: [&str; 10] = [
+const WORDS: [&str; 11] = [
     "warning",
+    "silent",
     "lost",
     "again",
     "gpu_error",
