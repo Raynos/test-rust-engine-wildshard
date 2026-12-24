@@ -6,9 +6,10 @@
 //! A thing may get coarser. It may not break: what counts most is outline that is gone while its ends stay, and pieces
 //! that hang free. Land, walls of rock and water are lists of their own.
 //!
-//! The wood of a tree is looked at together with its leaves: what they hide in the source isn't missed. Whatever else is
-//! red is looked at a second time, finer and with all that stands beside it and in front of it. What is cut out of a picture hides nothing
-//! here, so what stands behind that can score worse than it looks. How things slide from step to step isn't looked at.
+//! The wood of a tree is looked at together with its leaves: what they hide in the source isn't missed. Whatever else
+//! is red is looked at a second time, finer and with all that stands beside it and in front of it. What is cut out of a
+//! picture hides nothing here, so what stands behind that can score worse than it looks. How things slide from step to
+//! step isn't looked at.
 
 use crate::bvh::Bvh;
 use format::lod::{K_OVER_LIMIT, distance};
@@ -1079,8 +1080,8 @@ impl Thing {
         out
     }
 
-    /// With `only`, the two pictures at that distance and angle. With `again`, finer, behind what stands in front of it,
-    /// and with nothing taken for it that is nearer to something beside it.
+    /// With `only`, the two pictures at that distance and angle. With `again`, finer, behind what stands in front of
+    /// it, and with nothing taken for it that is nearer to something beside it.
     fn row(
         &self,
         z: &Zone,
