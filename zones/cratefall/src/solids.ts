@@ -1,5 +1,6 @@
 // What you can stand on and bump into besides the land: the shapes the room gave its physics, unseen, one mesh for each place.
-// Doors, gates and whatever else moves carry their own (src/movers.ts), so shapes the room opens and shuts stay behind.
+// Doors, gates and whatever else moves carry their own (src/movers.ts), so shapes the room opens and shuts stay behind. So do the decks
+// that carry people (`rides`): to the room they are fixed bodies it puts elsewhere each frame, and here they'd stand still in the air.
 import { BoxGeometry, BufferAttribute, BufferGeometry, CylinderGeometry, IcosahedronGeometry, Matrix4, Mesh, Quaternion, Vector3 } from 'three';
 import { solid, type Space } from '@engine2/sdk';
 import { RAPIER, type Physics } from './room/core/physics.ts';
@@ -8,10 +9,10 @@ import { unmissed } from './travel.ts';
 import { inWay } from './ways.ts';
 
 const ONE = new Vector3(1, 1, 1), EDGE = 250;
-export function solids(spaces: Record<Place, Space>, physics: Physics): string {
+export function solids(spaces: Record<Place, Space>, physics: Physics, rides: ReadonlySet<number>): string {
   const heaps = new Map<Place, { v: number[]; i: number[] }>(), v = new Vector3(), at = new Matrix4(), q = new Quaternion(); let shapes = 0, triangles = 0, left = 0;
   physics.world.forEachCollider((c) => {
-    if (c.isSensor() || physics.toggles.has(c.handle) || (c.parent() && !c.parent()!.isFixed())) { left++; return; }
+    if (c.isSensor() || physics.toggles.has(c.handle) || rides.has(c.handle) || (c.parent() && !c.parent()!.isFixed())) { left++; return; }
     const s = c.shape as any, T = RAPIER.ShapeType; let points: ArrayLike<number>, index: ArrayLike<number>;
     if (s.type === T.TriMesh || s.type === T.ConvexPolyhedron) { points = s.vertices; index = s.indices; if (!index) { left++; return; } }
     else {

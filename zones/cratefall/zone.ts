@@ -17,7 +17,7 @@ const plain = (c: readonly number[]): Color => new Color(c[0], c[1], c[2]);
 export default defineZone({ slug: 'cratefall', name: 'Cratefall', seed: 5447, source: source.commit, ground: 0 }, async (zone) => {
   // The room lays its roads and town out while its modules load, so they load after the switch is set.
   travel.on = zone.travel;
-  const [{ buildRoom }, { convert, INDOORS, PLACES }, { pictures }, { cloudPicture }, { meadow }, { movers }, { walls, rim }, { solids }, { fewer }] = await Promise.all([import('./src/build-room.ts'), import('./src/convert.ts'), import('./src/maps.ts'), import('./src/cards.ts'), import('./src/meadow.ts'), import('./src/movers.ts'), import('./src/edge.ts'), import('./src/solids.ts'), import('./src/fewer.ts')]);
+  const [{ buildRoom }, { convert, INDOORS, PLACES }, { pictures }, { cloudPicture }, { meadow }, { movers, rides }, { walls, rim }, { solids }, { fewer }] = await Promise.all([import('./src/build-room.ts'), import('./src/convert.ts'), import('./src/maps.ts'), import('./src/cards.ts'), import('./src/meadow.ts'), import('./src/movers.ts'), import('./src/edge.ts'), import('./src/solids.ts'), import('./src/fewer.ts')]);
   const room = await buildRoom(), maps = pictures(room), light = room.light.spaces;
   if (room.trouble.length || room.missing.length) throw new Error(`cratefall: ${[...room.trouble, ...room.missing].join('; ')}`);
   const spaces = {} as Record<(typeof PLACES)[number], Space>;
@@ -42,7 +42,7 @@ export default defineZone({ slug: 'cratefall', name: 'Cratefall', seed: 5447, so
   if (travel.on) for (const p of OPEN) if (p !== 'outside') { const f = fewer(worlds[p], INDOORS); moving.push(`${p}: ${f.things} little things in ${f.shapes} shapes, ${f.more} triangles more`); }
   meadow(zone, room, maps.world.noise, material(grass, { base: picture(room.tufts) }, { side: 'double', alpha: 'mask', cutoff: .36 }));
   for (const m of land) solid(m, { surface: 'ground' });
-  const top = (x: number, z: number): number => room.terrain.h(x, z), stood = solids(spaces, room.physics);
+  const top = (x: number, z: number): number => room.terrain.h(x, z), stood = solids(spaces, room.physics, rides(room));
   for (const g of walls(rim(land))) zone.add(solid(Object.assign(new Mesh(g, land[0].material), { name: 'cut edge' }), { surface: 'stone' }));
   if (zone.travel) {
     zone.loss('the room’s lifts and cages down to the four places: stairs lead there instead'); zone.loss('pieces under half a metre more than 8 m from a road, and under 80 cm more than 40 m from one');

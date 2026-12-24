@@ -15,6 +15,12 @@ const ONE = new Vector3(1, 1, 1), within = (o: Object3D | null, root: Object3D):
 const rigid = (o: Object3D): Matrix4 => { const p = new Vector3(), q = new Quaternion(); o.updateWorldMatrix(true, false); o.matrixWorld.decompose(p, q, new Vector3()); return new Matrix4().compose(p, q, ONE); };
 const TAU = Math.PI * 2, clamp = (v: number, a = 0, b = 1): number => Math.min(b, Math.max(a, v));
 
+/** The shapes of the eleven decks that carry people: three sliders, the course lift, two orbiting decks, the vault's shuttles and its two lifts. */
+export function rides(room: Room): Set<number> {
+  const list = room.movers.list as any[], express = (room.game as any).systems.find((s: any) => 'liftDrives' in s)?.express, lift = list.find((m) => m.obj.position.distanceTo(new Vector3(-78.9, 3.5, 99.6)) < 6);
+  const all = new Set<number>([...[0, 1, 2, 3, 26, 27, 28, 30, 31].map((i) => list[i]), lift, express].map((m) => m.collider.handle)); if (all.size !== 11) throw new Error(`cratefall: ${all.size} decks instead of 11`); return all;
+}
+
 export function movers(zone: Zone, places: Record<Place, Space>, room: Room, loose: Map<Object3D, Object3D>, dress: (g: BufferGeometry, at: Place) => Mesh[]): string[] {
   const game = room.game as any, list = room.movers.list as any[], taken = new Set<Object3D>(), told: string[] = [];
   const system = (has: string): any => { const s = game.systems.find((q: any) => has in q); if (!s) throw new Error(`cratefall: no system has ${has}`); return s; };

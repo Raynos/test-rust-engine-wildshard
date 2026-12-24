@@ -1,9 +1,8 @@
 // Turns what the room built into what the engine can carry: its packed cells, sorted by paint; its loose parts; its stones, cloth and water.
 import { BufferAttribute, BufferGeometry, Color, Group, InstancedMesh, Matrix4, Mesh, Object3D, Vector3, type Material, type Texture } from 'three';
-import { far, kind, leaves, shareRepeats, surface, type Shader, type SurfaceMaterial, throwsShade } from '@engine2/sdk';
+import { cutCards, far, kind, leaves, shareRepeats, surface, type Shader, type SurfaceMaterial, throwsShade } from '@engine2/sdk';
 import { WIDE, sift, type Goes } from './petty.ts';
 import { OPEN, travel, unmissed } from './travel.ts';
-import { SQUARES, trimmed } from './firs.ts';
 import { cut, inWay } from './ways.ts';
 import * as W from '../shaders/world.ts';
 import * as things from '../shaders/things.ts';
@@ -53,7 +52,7 @@ export function convert(room: Room, maps: Maps, worlds: Record<Place, Object3D>)
   const wet = (at: Place): Record<string, any> => (at === 'outside' ? { streak: maps.white } : { ...maps.streaks[at], gloss: { vault: .1, locks: 1, workings: 1, arena: .16 }[at] });
   const DOUBLE = { side: 'double' }, CUT = { ...DOUBLE, alpha: 'mask' };
   const paint = (layer: number, at: Place, sides: 1 | 2, sways: boolean): SurfaceMaterial => {
-    if (layer >= 100) return material(W.leaf, { base: maps.leafSheet }, { ...CUT, cutoff: .42 });
+    if (layer >= 100) { const look = material(W.leaf, { base: maps.leafSheet }, { ...CUT, cutoff: .42 }); return travel.on && at === 'outside' ? cutCards(look) : look; }     // (cut along the leaves: far off the engine draws no pictures)
     if (sways) return material(W.bough, { base: maps.base(layer), detail: maps.detail(layer), glow: light[at].glow }, DOUBLE);
     if (layer >= 80) return material(W.litter, { base: maps.base(T.LITTER), glow: light[at].glow }, { ...CUT, cutoff: .5 });
     if (layer >= 64) return material(W.decal, { base: maps.decalSheet, glow: light[at].glow }, { ...CUT, cutoff: .5 });
@@ -175,10 +174,10 @@ export function convert(room: Room, maps: Maps, worlds: Record<Place, Object3D>)
     if (im.isInstancedMesh) { const many = new InstancedMesh(g, m, copies), x = new Matrix4(), c = new Color(); for (let i = 0; i < copies; i++) { im.getMatrixAt(stand[i], x); x.premultiply(from.matrixWorld); if (at === 'outside') inward(g, x); many.setMatrixAt(i, x); if (im.instanceColor) { im.getColorAt(stand[i], c); many.setColorAt(i, c); } } mesh = many; }
     else { mesh = new Mesh(at === 'outside' ? pressed(g, from.matrixWorld) : g, m); mesh.matrixAutoUpdate = false; mesh.matrix.copy(from.matrixWorld); mesh.matrix.decompose(mesh.position, mesh.quaternion, mesh.scale); mesh.matrixAutoUpdate = true; }
     if (travel.on && at === 'outside' && name in LEAVES && !(name === 'herbs' && im.isInstancedMesh)) far(mesh, 'none', { ...LEAVES[name], from: 'own middle' });     // (herbs that are copies are firs, up to 11 m high)
-    if (travel.on && at === 'outside' && name === 'herbs' && im.isInstancedMesh) { const firs = mesh as InstancedMesh, slim = new InstancedMesh(trimmed(g), m, copies); shadeless(slim); slim.instanceMatrix.copy(firs.instanceMatrix); slim.instanceColor = firs.instanceColor; slim.name = 'firs'; worlds[at].add(slim); loose.set(slim, from); tell('firs', slim.geometry.index!.count / 3, copies, !seen.has(slim.geometry)); far(mesh, 'none', { ...SQUARES, from: 'own middle' }); }
+    if (travel.on && at === 'outside' && name === 'herbs' && im.isInstancedMesh) mesh.name = 'firs';
     if (travel.on && at !== 'outside') far(mesh, 'none', { ...INDOORS, from: 'own middle' });
     if (at !== 'outside' && !from.castShadow) shadeless(mesh);
-    mesh.name = name; worlds[at].add(mesh); loose.set(mesh, from); tell(name, g.index!.count / 3, copies, !seen.has(g)); seen.add(g);
+    mesh.name ||= name; worlds[at].add(mesh); loose.set(mesh, from); tell(name, g.index!.count / 3, copies, !seen.has(g)); seen.add(g);
   };
   const walk = (o: Object3D, shown: boolean): void => {
     const any = o as any; if (o === chunks.group || o === terrain.group || /^(beyond|far range|weather|traffic|cloud-cards|glow-halos|Crawler tread)/.test(o.name)) return;
@@ -198,7 +197,10 @@ export function convert(room: Room, maps: Maps, worlds: Record<Place, Object3D>)
     if (g.attributes.aFlutter) return put(o, at, 'standards', plain(g, m.color, ['aFlutter']), material(things.cloth, { base: picture(m.map) }, DOUBLE));
     if (g.attributes.aMRE) return put(o, at, 'hoverboards', dyed(g, m), material(things.board, { base: picture(m.map2.value) }));
     if (m.type === 'MeshStandardMaterial' && m.normalMap && m.roughnessMap) { const p = plain(g, m.color); return put(o, at, 'stones', p, material(things.stone, { base: picture(m.map), detail: picture(m.normalMap), arm: picture(m.roughnessMap) }, m.side === 2 ? DOUBLE : {})); }
-    if (m.type === 'MeshStandardMaterial' && m.alphaTest > 0 && m.side === 2) return put(o, at, 'herbs', plain(g, m.color), material(things.herb, { base: picture(m.map) }, { ...CUT, cutoff: m.alphaTest }));
+    if (m.type === 'MeshStandardMaterial' && m.alphaTest > 0 && m.side === 2) {
+      // Firs on crossed squares, and plants on cards. Far off the engine draws no pictures, so the squares would stand there as slabs: they are cut along the plant.
+      const look = material(things.herb, { base: picture(m.map) }, { ...CUT, cutoff: m.alphaTest }); return put(o, at, 'herbs', plain(g, m.color), travel.on ? cutCards(look) : look);
+    }
     if (m.type === 'MeshStandardMaterial' && at === 'outside' && within(o, 'Mainspring')) {
       const hex = m.color.getHex(); if (hex === 0xa7c0b9 || hex === 0x60827e) return put(o, at, 'fountain', plain(g, m.color), material(things.fountain, { pool: hex === 0x60827e ? 1 : 0 }, hex === 0x60827e ? {} : { alpha: 'blend' }));
       return put(o, at, 'fountain', plain(g, m.color), material(things.casting, { base: picture(m.map), rough: m.roughness, metal: m.metalness }));

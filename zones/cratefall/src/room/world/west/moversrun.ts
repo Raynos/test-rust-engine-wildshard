@@ -112,12 +112,13 @@ export function build(game: Game) {
     }
     // lift mast
     for (const sz of [-1, 1]) {
-      g.box(0.34, H2 + 1.6, 0.34, { at: [LIFT.x, (H2 + 1.6) / 2, LIFT.z + sz * 1.9], color: PAL.orange, layer: T.METAL, grad: 0.75 });
+      g.box(0.34, H2 + 2.2, 0.34, { at: [LIFT.x, (H2 + 2.2) / 2, LIFT.z + sz * 1.9], color: PAL.orange, layer: T.METAL, grad: 0.75 });
       g.box(0.8, 0.3, 0.8, { at: [LIFT.x, 0.15, LIFT.z + sz * 1.9], color: PAL.concrete, layer: T.CONCRETE });
       g.box(0.1, H2 + 1.2, 0.08, { at: [LIFT.x, (H2 + 1.2) / 2, LIFT.z + sz * 1.7], color: 0xa99c85, layer: T.METAL });
     }
-    g.box(0.4, 0.4, 4.3, { at: [LIFT.x, H2 + 1.7, LIFT.z], color: PAL.slateDark, layer: T.METAL });
-    g.push().translate(LIFT.x, H2 + 1.7, LIFT.z).rotateY(Math.PI / 2); g.translate(0, 0, 0.22); pixelText(g, 'LIFT', 0.06, { color: PAL.amber, emit: 0.9 }); g.pop();
+    // the beam leaves 2.1 m over the top stop, so that a rider's head stays clear of it
+    g.box(0.4, 0.4, 4.3, { at: [LIFT.x, H2 + 2.3, LIFT.z], color: PAL.slateDark, layer: T.METAL });
+    g.push().translate(LIFT.x, H2 + 2.3, LIFT.z).rotateY(Math.PI / 2); g.translate(0, 0, 0.22); pixelText(g, 'LIFT', 0.06, { color: PAL.amber, emit: 0.9 }); g.pop();
     // orbit hub column (the rotating arms are a dynamic mesh)
     g.cyl(0.55, 0.8, H2 + 1.0, 12, { at: [HUB.x, (H2 + 1.0) / 2, HUB.z], color: PAL.slateDark, layer: T.METAL, grad: 0.7, col: true });
     g.cyl(1.2, 1.2, 0.3, 14, { at: [HUB.x, H2 + 1.0, HUB.z], color: PAL.slate, layer: T.PLATE, col: true });
