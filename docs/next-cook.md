@@ -47,20 +47,25 @@ at 10 minutes. Some faults only grow while a page runs (see 20).
 
 ## What, where, who
 
-"branch" is `next`, "blocks" is the coder's own branch and "always" holds older zone
-sources; none of the three is on main yet.
+**Frozen on the zones' side on 24 December, about 09:00.** In and on main: 2, 3, 4a, 4b,
+5a, 5b with its tree, 12 to 15, 18, 20a, 20b, 20c, 20e, 20f and the new Signal Dunes.
+The packs are built from 334f1c4f. Out: 6, 7, 8, 16, 17, 19a to 19d and 20d. The cook's
+side is still open: 1, 9, 10 and 11.
+
+"blocks" is the coder's own branch and "always" holds older zone sources; neither is on
+main. All other commits named here are, unless it says "cure".
 Who: **zones** (sources and picture blocks), **cook** (cook and file form), **graphics**
 (renderer and pictures), **streamer**, **rocks** (walkers and rides).
 
 | No. | What | Zones | Who | Commit |
 | --- | --- | --- | --- | --- |
 | 1 | Truer blocks for pictures | all | zones | blocks bc45049 |
-| 2 | Painter's noise twice as large | Mossgate | zones | a57bd96, 0ef3baf |
-| 3 | Pond floors hold people | Sky Reach | zones | branch 367148f |
+| 2 | Painter's noise twice as large | Mossgate | zones | 00a68e3, 765a633 |
+| 3 | Pond floors hold people | Sky Reach | zones | c85a5b3 |
 | 4a | Ragged foot of the wall | Sky Reach | zones | d4bc8228 |
-| 4b | The wall under all four gates | Sky Reach | zones | 66242b7, 25f3fd1 |
-| 5a | Closed cliffs | Pine Hollow | zones | branch 569af80 |
-| 5b | Holes in the gate's crag, tree | Pine Hollow | zones | c2ad3fb, 0f6d779 |
+| 4b | The wall under all four gates | Sky Reach | zones | ecccc2d, 5fb2c58 |
+| 5a | Closed cliffs | Pine Hollow | zones | 10417dd |
+| 5b | Holes in the gate's crag, tree | Pine Hollow | zones | 782a77f, dc04360 |
 | 6 | A strut of the Powder Hoist | Brasscap | zones | none |
 | 7 | Leaves from behind keep the sun | six zones | graphics | none |
 | 8 | Ridge of the long dark roof | Cratefall | cook | none |
@@ -73,21 +78,21 @@ Who: **zones** (sources and picture blocks), **cook** (cook and file form), **gr
 | 15a | No floating water | Mossgate | zones | 4e6d7225 |
 | 15b | No floating water | Cratefall | zones | d7ff5d6b |
 | 15c | A search for more of it | all | zones | check 37ae5934 |
-| 15d | Bog's edge at the sinkhole | Mossgate | zones | branch 4e47e55 |
+| 15d | Bog's edge at the sinkhole | Mossgate | zones | 0ce7b9b |
 | 16 | Crowns | three zones | streamer | 26e536a, 3ee5ed6 |
 | 17 | Brook on the slope, not white | Nalati | zones | always a55621a |
-| 18a | Leaves wound along their normal | Village | zones | always 6f2bfb7 |
-| 18b | Source of the file in 36 | Nalati | zones | always 5984069 |
-| 18c | Trees of 36; coals 2 cm higher | Pine Hollow | zones | always 7530a68 |
+| 18a | Leaves wound along their normal | Village | zones | ee902787 |
+| 18b | Source of the file in 36 | Nalati | zones | 702ee03f |
+| 18c | Trees of 36; coals 2 cm higher | Pine Hollow | zones | 67140fdd |
 | 19a | Islands' paint, lighter shelves | Driftwood | zones | always a8f52a6 |
 | 19b | Winzes for the travel version | Brasscap | zones | always eb5e58a |
 | 19c | Firs, solids, room at the lift | Cratefall | zones | always 9f185eb |
 | 19d | Cloud noise only where seen | Pine Hollow | zones | always 021f55e |
-| 20a | No white lines in the mill race | Mossgate | zones | branch 13493f9 |
-| 20b | No second sheet over the race | Mossgate | zones | c99e78b |
-| 20c | No grass in points up the rock | Mossgate | zones | branch 13493f9 |
-| 20e | The river's ripples in bends | Brasscap | zones | branch e51b51e |
-| 20f | The river's ripples at joints | Pine Hollow | zones | c5cddfa |
+| 20a | No white lines in the mill race | Mossgate | zones | ca7bf9a |
+| 20b | No second sheet over the race | Mossgate | zones | b856f80 |
+| 20c | No grass in points up the rock | Mossgate | zones | ca7bf9a |
+| 20e | The river's ripples in bends | Brasscap | zones | f74b9fa |
+| 20f | The river's ripples at joints | Pine Hollow | zones | f8f4e4b, 334f1c4 |
 | 20d | The mill wheel doesn't turn | Mossgate | zones | none, stays out |
 
 ## Proof, and what it costs
@@ -159,7 +164,7 @@ as it is.
 Its four channels are four noises, more than any block can hold, so entry 1 alone
 leaves the squares. With twice the texels a block covers half as much ground. Every
 other texel is the old one and those between are the mean. That puts the picture a
-quarter of an old texel aside, and the shaders take this off again (0ef3baf). Without
+quarter of an old texel aside, and the shaders take this off again (765a633). Without
 that the finest noise would be off by 27 of 255.
 
 Measured at 200,000 places in the finest mip, against the noise as it was painted, root
@@ -210,7 +215,7 @@ cut. It now hangs in ledges and ends unevenly.
 **The same wall under the four gates.** It stops on both sides of each gate and never
 closes below it. From below, one looks through under the road into the clouds. Now the
 ledged wall goes on there, 25 cm out from the border, behind the gate's island and the
-sill. This is ready on the branch.
+sill.
 
 - **Place:** the middle of each side, x or z = 250 or -250, from just under the road to
   the wall's foot. The opening along the side, 12 m down: north -22.5 to 10.4, east
@@ -222,7 +227,7 @@ sill. This is ready on the branch.
   from below, none reaches the sky between road and wall either. All 17 ring tests pass.
 - **Two complaints of the ring are gone** and none is new: the south gate at 8.7, -3.8,
   250.2, and the dark wedge on the sill of the east gate at 249, -0.1, -8.1. The wedge
-  needed a cure of its own (25f3fd1): a low bank stood up to 1.9 m inside the border, and
+  needed a cure of its own (5fb2c58): a low bank stood up to 1.9 m inside the border, and
   its shelf lay right on the sill.
 - **Left as it is:** at the east gate one tuft of grass near 250.25, -0.8, -11.1 sticks
   up to 7 cm out through the wall. It can be seen from outside, not from the road.
@@ -239,7 +244,7 @@ Each of the 170 placed cliffs is a scanned shell without a back, and people and 
 get in behind: test walkers behind 157 of them. All come from three scans in `cover()`
 (`src/cover.ts`): `mountainside`, `namaqualand_cliff_01` and `rock_face_02`.
 
-- **Cure, ready on the branch:** each scan has one rim, and a cone from it to a point
+- **Cure:** each scan has one rim, and a cone from it to a point
   behind the rock closes it (`src/closed.ts`), drawn and solid, with about 115 more
   triangles for each scan. Checked on the shapes alone: no open edge is left, no road is
   nearer than 12 m to its middle line, and only loose rocks, stumps and trunks end up
@@ -259,11 +264,10 @@ get in behind: test walkers behind 157 of them. All come from three scans in `co
   before, 0 now. One crag in one zone. It is walked on the finished file.
 - **The giant tree beside that stair has the same fault** and wasn't on this list: the
   stair cuts its roots too, and they are open there. 2,147 of 3,569 lines from the passage
-  that end on this wood see its back. The same cure closes it (0f6d779). In the built
+  that end on this wood see its back. The same cure closes it (dc04360). In the built
   pack 79 lines are left; all start under the tree's open foot at 6.0 m, in the ground.
   From above that it was 1,405 lines, and is 0 now. One tree in one zone. Goes with 5b.
-- **Build Pine Hollow from 5066f4f or later:** before that my branch lacked 7530a68, the
-  trees as they are online. Against the online pack, shape by shape, only these differ:
+- **The built pack:** against the online pack, shape by shape, only these differ:
   the three cliffs, the crag, this tree, the coals and the river's shader. Chrome takes
   it.
 - **The check on the finished file has run on 37's:** it finds 168 of 170 cliffs open, 672
@@ -433,12 +437,12 @@ most clearly near the foot of the hill.
 - **Still to prove:** pairs of the brook at the foot of the hill and at -56, 8, -46, near
   and from afar: no wider edge.
 
-## 18. Sources of finished files that aren't on main
+## 18. Sources of finished files
 
-**These have to be on main before anybody builds the packs again.** If they aren't, the
-recook loses what is already in the files. Shown for the Village: in the pack for the
-recook all 193,048 leaf triangles are wound along their normals, and the source on main
-doesn't do that.
+All three are on main since this morning. Without them the recook would have lost what is
+already in the files. Shown for the Village: in the pack for the recook all 193,048 leaf
+triangles are wound along their normals, and the old source on main didn't do that. The
+hashes below are those of the branch they came from.
 
 **Nalati:** 5984069 is the source of the online file, but for one solid. The folder in
 which the online pack was built is the same as the commit, file for file. After that
@@ -481,7 +485,7 @@ without. All lie in the room's own files.
 
 ## 19. Sources that wait and were never cooked
 
-They stay out unless somebody proves them before the freeze. Driftwood's is built but not
+They stay out. Driftwood's is built but not
 cooked. Brasscap's needs floors marked `always`. Cratefall's wasn't built on its commit.
 
 ## 20. Mossgate: three finds of the play test on 37
@@ -506,9 +510,9 @@ page looks right, so short tests miss it.
 **20b, the second sheet.** The millpond's sheet goes on over the race, 0.18 to 0.42 m
 above it, on about 76 m2, x 117 to 126, z 51 to 62.5, and then ends in the air.
 
-- **First cure, 13493f9, not good enough:** built in the cloud, the pond still lay up to
+- **First cure, ca7bf9a, not good enough:** built in the cloud, the pond still lay up to
   34 cm over the race on 19 m2, and 1.6 m2 at the shore had lost its water.
-- **Second cure, c99e78b:** the pond ends at the race's drawn edge and runs down to it
+- **Second cure, b856f80:** the pond ends at the race's drawn edge and runs down to it
   over the last 1.2 m. Built here and laid on a 5 cm grid, only what lies above the land:
   over the race by more than 2 cm on 73.2 m2 before, 1.0 m2 now, there at most 15 cm in
   strips up to 25 cm wide where the pond runs over the edge. 2.0 m2 of the bank between
@@ -543,12 +547,12 @@ have the fault: Mossgate, Brasscap and Pine Hollow. The other seven don't.
   in the cloud and run there as the shader itself: in the bends the slopes of the ripples
   had grown from 1.26 to 6.7 after an hour, and stay at 1.3 now.
 - **Pine Hollow:** the river runs one way in each stretch, so the fault sits where two
-  stretches meet, and at the foot of the waterfall. **First cure, e51b51e, not good
+  stretches meet, and at the foot of the waterfall. **First cure, f74b9fa, not good
   enough:** there two patterns took turns, 4 s each, on marked triangles. The cook joins
   triangles without looking at such marks. In the cooked file 4,040 m2 of the river, a
   quarter, ran different ways at their corners without the mark. **Second cure:** two
   patterns take turns on the whole river. As first written that cost 4.5 ms at the pond.
-  **Now c5cddfa:** the slope is worked out instead of felt for by three samples, and both
+  **Now 334f1c4:** the slope is worked out instead of felt for by three samples, and both
   patterns together read the noise 18 times, where one read it 27 times. On the card in
   37's page, the shader swapped while it loads, 3456x1964, four runs each in turns: at the
   pond the quickest tenth of the frames took 10.6 to 10.9 ms new and 10.9 to 11.1 old in
