@@ -157,5 +157,7 @@ few places were looked at.
 
 ## Done
 
-- [x] Pine Hollow's mines and Cratefall's four halls (`166ec32`)
-- [x] The Undercroft below Signal Dunes (`5a6e9da`)
+- [x] Pine Hollow's mines and Cratefall's four halls (`5a6e9da`; 18 places in
+      2 zones, 64 walks, on the files of the morning release)
+- [x] The Undercroft below Signal Dunes (`5a6e9da`; 9 places in 1 zone,
+      14 walks, on the files of the morning release)
