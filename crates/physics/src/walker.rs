@@ -5,6 +5,7 @@
 
 use crate::body::Body;
 use crate::pool::{Here, Near, Touch};
+use crate::wind::{Blown, Goes};
 use glam::Vec3;
 use rapier3d::control::{
     CharacterAutostep, CharacterLength::Absolute, KinematicCharacterController,
@@ -116,6 +117,7 @@ pub struct Walker {
     back: Option<(Vec3, u32)>,
     /// There was no ground at all when `Touch` had changed so many times.
     no_ground: Option<u32>,
+    blown: Blown,
     pub counts: Counts,
 }
 
@@ -155,6 +157,7 @@ impl Walker {
             began: feet,
             back: None,
             no_ground: None,
+            blown: Blown::default(),
             counts: Counts::default(),
         }
     }
@@ -176,6 +179,22 @@ impl Walker {
         self.ground.map(|_| self.kind)
     }
 
+    /// The last ground it stood on from which there is a way on: where a fall is taken back to.
+    pub fn home(&self) -> Option<Vec3> {
+        self.firm
+    }
+    /// The same, for somebody who got here in another way.
+    pub fn with_home(self, home: Option<Vec3>) -> Self {
+        Self {
+            firm: home,
+            ..self
+        }
+    }
+    /// The air carries it.
+    pub fn is_carried(&self) -> bool {
+        self.blown.is_carried()
+    }
+
     /// Counts its places from another point, `by` away from the old one.
     pub fn shift(&mut self, by: Vec3) {
         self.feet -= by;
@@ -187,6 +206,7 @@ impl Walker {
         self.trail = self.trail.map(|t| t.map(|p| p - by));
         self.began -= by;
         self.back = self.back.map(|(p, n)| (p - by, n));
+        self.blown.shift(by);
         (self.nowhere, self.sure) = (None, None);
     }
 
@@ -353,7 +373,24 @@ impl Walker {
         }
         let want = Vec3::new(wish.way.x, 0.0, wish.way.z).clamp_length_max(1.0) * top;
         let level = Vec3::new(self.velocity.x, 0.0, self.velocity.z);
-        if let Some(face) = self.ground {
+        let goes = if self.ground.is_some() {
+            Goes::Stands
+        } else {
+            Goes::Falls
+        };
+        let mut blown = self.velocity;
+        if (self.blown).blow(&touch.air, near, self.feet, &mut blown, wish.way, goes) {
+            self.ground = None;
+            // It may jump once more when the air lets go.
+            (self.jumps, self.wedged, self.leans) = (1, 0.0, 0.0);
+            if (self.blown).is_through(touch, near, &body(), middle(self.feet)) {
+                (self.feet, self.velocity) = (self.feet + blown * STEP, blown);
+            } else {
+                self.motion(touch, near, blown, None);
+            }
+            // Something on its way isn't the end of it.
+            (self.ground, self.wedged) = (None, 0.0);
+        } else if let Some(face) = self.ground {
             let mut v = level + (want - level) * (1.0 - (-STEP / GRIP).exp());
             if want == Vec3::ZERO && v.length() < 0.05 {
                 v = Vec3::ZERO;
@@ -406,17 +443,21 @@ impl Walker {
         if self.ground.is_some() {
             self.jumps = 0;
             self.wedged = 0.0;
-            if self.settled {
+            if self.blown.is_astray(&touch.air, near, self.feet) && self.firm.is_some() {
+                self.rescue(touch, near);
+                return;
+            }
+            if self.settled && !touch.air.is_lost(near, self.feet) {
                 self.firm = Some(self.feet);
                 // Away from there, it is no longer the same fall.
                 self.back = self.back.filter(|b| b.0.distance(self.feet) < AGAIN);
                 if self.trail[0].is_none_or(|p| p.distance(self.feet) > 1.5) {
-                    self.trail = [self.firm, self.trail[0]];
+                    self.trail = [Some(self.feet), self.trail[0]];
                 }
             }
         }
-        if let Some(low) = touch.lowest(near)
-            && self.feet.y < low - LOST
+        if touch.lowest(near).is_some_and(|low| self.feet.y < low - LOST)
+            || touch.air.is_deep(near, self.feet)
         {
             self.rescue(touch, near);
         }

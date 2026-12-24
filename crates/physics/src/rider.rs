@@ -6,6 +6,7 @@
 use crate::body::Body;
 use crate::pool::{Near, Touch};
 use crate::walker::{Counts, EYES, STEP, TALL, Wish};
+use crate::wind::{Blown, Goes};
 use glam::Vec3;
 use rapier3d::control::{CharacterLength::Absolute, KinematicCharacterController};
 use std::f32::consts::{PI, TAU};
@@ -104,6 +105,9 @@ pub struct Rider {
     low: f32,
     /// Two places where it rode freely over level ground, 2 m apart, the later one first.
     trail: [Option<Vec3>; 2],
+    /// The last such place from which there is a way on.
+    home: Option<Vec3>,
+    blown: Blown,
     /// For so many seconds it has been partly in something.
     stuck: f32,
     /// For so many seconds it was pushed and stayed here.
@@ -168,6 +172,8 @@ impl Rider {
             jumps: 0,
             low: 0.6,
             trail: [None; 2],
+            home: None,
+            blown: Blown::default(),
             stuck: 0.0,
             stalled: 0.0,
             hops: 0,
@@ -178,6 +184,18 @@ impl Rider {
             hangs: feet,
             counts: Counts::default(),
         }
+    }
+
+    /// Where a fall is taken back to: see `Walker::home`.
+    pub fn home(&self) -> Option<Vec3> {
+        self.home
+    }
+    pub fn with_home(self, home: Option<Vec3>) -> Self {
+        Self { home, ..self }
+    }
+    /// The air carries it.
+    pub fn is_carried(&self) -> bool {
+        self.blown.is_carried()
     }
 
     /// The board as it is shown.
@@ -225,6 +243,8 @@ impl Rider {
         self.hangs -= by;
         self.anchor -= by;
         self.trail = self.trail.map(|t| t.map(|p| p - by));
+        self.home = self.home.map(|p| p - by);
+        self.blown.shift(by);
     }
 
     /// What `Touch::has` wants to know: a place, the way that it needs to stop on, and how far round it.
@@ -265,9 +285,18 @@ impl Rider {
         }
         let short = way != Vec3::ZERO && !touch.has(near, at, way, wide);
         let floor = self.floor(touch, near, water);
-        self.steer(wish, short);
-        self.rise(touch, near, floor.as_ref());
-        self.keep_off(touch, near);
+        let goes = if self.rides { Goes::Rides } else { Goes::Soars };
+        if (self.blown).blow(&touch.air, near, self.at, &mut self.velocity, wish, goes) {
+            self.go_with_the_air();
+            if (self.blown).is_through(touch.here(), near, &body(), middle(self.at)) {
+                self.at += self.velocity * STEP;
+                return;
+            }
+        } else {
+            self.steer(wish, short);
+            self.rise(touch, near, floor.as_ref());
+            self.keep_off(touch, near);
+        }
         self.glide(touch, near);
         self.after(touch, near, floor, wish != Vec3::ZERO);
     }
@@ -335,6 +364,9 @@ impl Rider {
             BRAKES
         } else if push > 0.01 {
             EASES_OFF
+        } else if self.blown.just_let_go() {
+            // With hands off it comes to rest where the air put it, and doesn't glide on over the edge.
+            BRAKES
         } else {
             COASTS[0] + COASTS[1] * along.abs()
         };
@@ -394,6 +426,20 @@ impl Rider {
         }
         let face = self.face + (floor.face - self.face) * part(0.12);
         self.face = face.normalize();
+    }
+
+    /// Carried by a stream, it turns the way that goes.
+    fn go_with_the_air(&mut self) {
+        let level = self.velocity.with_y(0.0);
+        let to = if level.length() > 2.0 {
+            (apart(self.yaw, level.x.atan2(level.z)) * 3.2).clamp(-TURNS[0], TURNS[0])
+        } else {
+            0.0
+        };
+        self.turns += (to - self.turns) * part(STEERS);
+        self.yaw = apart(0.0, self.yaw + self.turns * STEP);
+        (self.leapt, self.jumps) = (LEAVES, 1);
+        (self.rides, self.wedged, self.stalled) = (false, 0.0, 0.0);
     }
 
     /// The nose stays out of walls, softly.
@@ -489,6 +535,9 @@ impl Rider {
                 && self.trail[0].is_none_or(far)
             {
                 self.trail = [Some(self.at), self.trail[0]];
+                if !touch.air.is_lost(near, self.at) {
+                    self.home = Some(self.at);
+                }
             }
         } else {
             self.face = (self.face + (Vec3::Y - self.face) * part(0.5)).normalize();
@@ -500,9 +549,11 @@ impl Rider {
                 (self.jumps, self.velocity) = (0, Vec3::ZERO);
             }
         }
-        if touch.lowest(near).is_some_and(|low| self.at.y < low - LOST) {
+        let lowest = touch.lowest(near).is_some_and(|low| self.at.y < low - LOST);
+        let astray = self.rides && self.blown.is_astray(&touch.air, near, self.at);
+        if lowest || touch.air.is_deep(near, self.at) || astray && self.home.is_some() {
             self.counts.rescued += 1;
-            return self.put_back(self.trail[0]);
+            return self.put_back(self.home.or(self.trail[0]));
         }
         self.stalled += STEP;
         if self.at.distance(self.anchor) > STAYS {
@@ -533,6 +584,7 @@ impl Rider {
             counts: self.counts,
             trail: [to, None],
             began: self.began,
+            home: self.home,
             ..Self::new(to.unwrap_or(self.began), Vec3::ZERO, self.yaw)
         };
     }

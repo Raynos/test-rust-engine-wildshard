@@ -18,6 +18,7 @@ import { gatherMoving, gatherSmall } from './src/leave.ts';
 import { coarser, land } from './src/slim.ts';
 import { boats } from './src/sky-roads.ts';
 import { line, ROADS, travel, WIDTH } from './src/travel.ts';
+import { winds } from './src/winds.ts';
 import { ROAD, roomGrade } from './shaders/common.ts';
 import { sky } from './shaders/sky.ts';
 
@@ -48,6 +49,7 @@ export default defineZone({ slug: 'sky-reach', name: 'Sky Reach', seed: 4177, so
     zone.add(mistWalls(mist)); if (outside) zone.add(mistFloor(mist));
   }
   solids(room.solids, world);
+  winds(zone.winds, room);
   report.lamps = lamps((room.zone as any).lamps?.all ?? [], world);
 
   zone.sun({ towards: SUN, colour: light(3.23, 2.04, .99) });

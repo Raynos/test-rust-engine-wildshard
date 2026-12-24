@@ -72,6 +72,11 @@ export default defineZone({ slug: 'pine-watch', name: 'Pine Watch', seed: 7 }, (
 | `zone.spawn(at, facing)` | Where people start |
 | `zone.ride(name, { kind, at, craft })` | Something to ride |
 | `zone.route(name, { from, to, ... })` | A road's centre line |
+| `zone.winds.stream(name, { along, ... })` | Air that carries along a line |
+| `zone.winds.lift(name, { at, top, ... })` | A column of air that lifts |
+| `zone.winds.blast(name, { from, to, ... })` | Throws people in an arc |
+| `zone.winds.lost(name, { at, ... })` | No way on: a fall there is undone |
+| `zone.winds.deep(y)` | A fall ends at this height |
 | `zone.random(name)`, `zone.noise(name)` | Seeded chance |
 | `zone.swapMaterials((m, object) => ...)` | Replace materials in one place |
 | `zone.loss(text)` | Record something the port left out |

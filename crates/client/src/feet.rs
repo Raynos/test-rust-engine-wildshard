@@ -4,7 +4,7 @@
 use format::GROUND_CELL;
 use format::solid::SLOT;
 use glam::Vec3;
-use touch::{Ask, Body, Hit, Near, Rider, Riding, Stats, Touch, Walker, Wish};
+use touch::{Ask, Body, Hit, Near, Rider, Riding, Stats, Touch, Walker, Winds, Wish};
 
 use crate::camera::WorldPos;
 use crate::layout::Place;
@@ -171,6 +171,13 @@ impl Feet {
     /// they can only leave by flying on.
     pub fn waits(&self) -> bool {
         self.waits || self.rider.is_none() && self.walker.is_some_and(|w| w.is_lost())
+    }
+
+    /// The winds of a kind of zone, which stay from then on. Only once `idle` was false.
+    pub fn put_winds(&mut self, zone: u32, winds: Winds) {
+        if let Some(touch) = &mut self.touch {
+            touch.put_winds(zone, winds);
+        }
     }
 
     pub fn stats(&self) -> Stats {
@@ -384,11 +391,11 @@ impl Feet {
         };
         match self.rider {
             None if self.board && self.ready => {
-                self.rider = Some(Rider::new(w.feet(), w.velocity(), yaw));
+                self.rider = Some(Rider::new(w.feet(), w.velocity(), yaw).with_home(w.home()));
             }
             Some(r) if !self.board => {
                 let counts = w.counts;
-                *w = Walker::new(r.eyes(), r.velocity());
+                *w = Walker::new(r.eyes(), r.velocity()).with_home(r.home());
                 w.counts = counts;
                 w.counts.held += r.counts.held;
                 w.counts.rescued += r.counts.rescued;

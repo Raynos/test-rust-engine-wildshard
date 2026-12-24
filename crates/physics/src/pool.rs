@@ -3,6 +3,7 @@
 use crate::ray;
 use crate::scene::Scene;
 use crate::walk::{Line, Tri, copies, land};
+use crate::wind::{Air, Winds};
 use bytemuck::{cast_slice, cast_slice_mut};
 use format::solid::{COPIES, LAND, MAX_PAGES, MAX_TABLES, SHAPES, SLOT, Solid, SolidView};
 use glam::Vec3;
@@ -152,6 +153,7 @@ pub struct Pages {
     missed: AtomicU32,
     /// Goes up with everything that comes.
     changes: u32,
+    pub(crate) air: Air,
 }
 
 fn below(at: Vec3, wide: f32, down: f32) -> Line {
@@ -207,7 +209,13 @@ impl Pages {
             short: 0,
             missed: AtomicU32::new(0),
             changes: 0,
+            air: Air::default(),
         }
+    }
+
+    /// The winds of a zone, which stay from then on.
+    pub fn put_winds(&mut self, zone: u32, winds: Winds) {
+        self.air.put(zone, winds);
     }
 
     pub fn bytes(&self) -> usize {

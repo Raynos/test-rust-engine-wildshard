@@ -155,6 +155,11 @@ A copy that wears finished light was painted in full sun. How much of it a place
 tables too, one number for each model and field. `tables` reads them from `name.shade` beside the zone, and without
 that file nothing gets darker; one of another version of the zone is refused. It is for `tables` alone and doesn't go online.
 
+**Winds.** `name.winds` beside a zone says where air carries people, and which ground has no way on. `wshard winds
+<zone>` writes it without a cook. Given the world file, `tables` puts those of all zones into one file beside it,
+`world.winds`, which goes online. The page asks for it when somebody first walks or takes noclip off (`winds.rs`).
+Without that file nothing carries anybody. `crates/physics/src/wind.rs` says what the lines mean.
+
 **Which zones open when.** Given a world file too, named last, the same program writes `name.kinds`
 beside `name.wsworld`: under 1 KB for each kind, with what the page has to know of it before its file is
 open (`brief.rs`). With that only the kinds in the 5 x 5 cells round the start open at the start. In flight

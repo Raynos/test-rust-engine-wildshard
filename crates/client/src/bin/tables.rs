@@ -5,6 +5,7 @@
 //! See `links.rs`.
 //!
 //! `name.shade` beside a zone says how much light its models lose in shade: see `dark_of`. It isn't put online.
+//! `name.winds` beside a zone goes into the world's own `name.winds`, if a world file is given: see `write_winds`.
 //!
 //! It opens each zone as a loader does, and fails if that takes too much memory. A loader's memory
 //! never shrinks, so what is needed for a moment is gone from a phone until the page is closed.
@@ -146,6 +147,31 @@ fn write_kinds(name: &str, only_check: bool) -> Result<(), String> {
     Ok(())
 }
 
+/// Writes or checks `name.winds` for a world: those of all its zones that have any, each with its name before it.
+fn write_winds(name: &str, only_check: bool) -> Result<(), String> {
+    let path = Path::new(name);
+    let file = std::fs::read(path).map_err(|e| e.to_string())?;
+    let to = path.with_extension("winds");
+    let mut out = String::new();
+    for f in layout::from_world(&file)?.0 {
+        let from = path.with_file_name(format!("{}.winds", f.name));
+        if let Ok(text) = std::fs::read_to_string(&from) {
+            touch::Winds::read(&text).map_err(|e| format!("{}: {e}", from.display()))?;
+            out += &format!("zone {}\n{text}", f.name);
+        }
+    }
+    let old = std::fs::read_to_string(&to).unwrap_or_default();
+    if old == out {
+        return Ok(());
+    }
+    if only_check {
+        return Err("its winds are missing or older than those of its zones: make them anew".into());
+    }
+    put(&to, out.as_bytes())?;
+    println!("{}: {} bytes", to.display(), out.len());
+    Ok(())
+}
+
 /// `Links::dark` from `name.shade`. Its first line is the zone file's `hash16`, since models get other numbers with
 /// every cook. Then a hexadecimal number in each line, for each model and then for each field: see
 /// `ModelRow::dark`. Without that file finished light is as bright in shade as in the sun.
@@ -237,7 +263,7 @@ fn main() {
         let result = if only_check && name.ends_with(".wasm") {
             check_page(name)
         } else if name.ends_with(".wsworld") {
-            write_kinds(name, only_check)
+            write_kinds(name, only_check).and_then(|()| write_winds(name, only_check))
         } else {
             write(name, only_check).and_then(|()| check_memory(name))
         };

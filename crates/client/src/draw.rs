@@ -208,6 +208,7 @@ struct App {
     boards: bool,
     swings: f32,
     feet: Feet,
+    winds: crate::winds::Coming,
     /// Unless `Params::hero` says nobody.
     hero: Walks,
     /// When somebody wanted to walk where nothing is solid.
@@ -555,6 +556,11 @@ impl App {
             });
         });
         let (at, calm) = (self.camera.at, w.unsettled() == 0);
+        if !feet.idle()
+            && let Some(e) = self.winds.step(&self.params, || w.names(), feet)
+        {
+            web_sys::console::warn_1(&e.into());
+        }
         feet.load(w.places(), at, self.camera.velocity(), calm, dt, &mut |a| {
             w.ask_solid(a)
         });
@@ -1534,6 +1540,7 @@ async fn run(
         boards: false,
         swings: 0.0,
         feet: Feet::default(),
+        winds: crate::winds::Coming::default(),
         hero: Walks::default(),
         refused_at: f64::NEG_INFINITY,
         solid_ms: [0.0; 2],

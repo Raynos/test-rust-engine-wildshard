@@ -16,3 +16,5 @@ pub use rider::{FASTEST, HOVERS, Rider, Riding};
 pub use scene::Moved;
 mod walker;
 pub use walker::{Counts, EYES, TALL, Walker, Wish};
+mod wind;
+pub use wind::Winds;
