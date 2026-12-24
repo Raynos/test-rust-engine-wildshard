@@ -8,6 +8,7 @@ use stream::seats::{MODELS, RUNGS, Seat, TABLES};
 use super::*;
 use crate::held::{Held, ROWS_FOR_TWO};
 use crate::needs::{BUDGETS, SEATS};
+use crate::patches::{AWAY, COMES, is_here};
 use crate::steps::let_go;
 
 /// Page slots for the shapes of plants, after the far records.
@@ -48,9 +49,11 @@ pub(super) struct Tables {
     /// The draw list of each baked look, by `Variant::bits`.
     baked: [u32; 8],
     /// Plants whose maps are on their way to the card.
-    filling: maps::Waits<(Seat, Plants), Blocks>,
+    filling: maps::Waits<Filling, Blocks>,
     /// Seats for plants whose zone was opened without them, and hasn't got them yet.
     bare: Vec<Seat>,
+    /// The card has no room for the maps of all kinds that sit, only for what is near the camera.
+    near: bool,
     /// Frames since a seat was last filled.
     quiet: u32,
     /// Kinds whose zones have to be written again, and whether their light has changed.
@@ -58,6 +61,16 @@ pub(super) struct Tables {
     /// Kinds that sit on each rung.
     sits: [Vec<u32>; RUNGS],
     light: bool,
+}
+
+/// Blocks of a kind's maps on their way to the card.
+struct Filling {
+    seat: Seat,
+    /// Which they are, and where on the card they go.
+    which: Vec<u32>,
+    to: Vec<u32>,
+    /// Everything else about its plants, if they aren't shown yet.
+    rows: Option<Plants>,
 }
 
 /// The map of a field in blocks, as a loader sent it.
@@ -106,15 +119,34 @@ struct Plants {
     pub fields: u32,
     shapes: u32,
     pages: u32,
-    /// Its first row in the list of blocks, and the blocks.
+    /// Its first row in the list of blocks, and the blocks: see `patches::AWAY`.
     list: u32,
     blocks: Vec<u32>,
+    seat: Seat,
+    /// A part of its maps can't be read, so nobody asks for more of them.
+    broken: bool,
+}
+
+impl Plants {
+    /// These blocks of its maps are on the card now, in these places.
+    fn set_blocks(&mut self, pools: &Pools, which: &[u32], to: &[u32]) {
+        for (&n, &block) in which.iter().zip(to) {
+            self.blocks[n as usize] = block;
+        }
+        // Nobody reads the rows of blocks that aren't there: `patches::has_tile`.
+        let there = self.blocks.iter().map(|&b| if is_here(b) { b } else { 0 });
+        pools.write_field_blocks(self.list, &there.collect::<Vec<_>>());
+    }
 }
 
 impl At {
     /// The row of its first field, once its plants may be drawn.
     pub fn fields(&self) -> Option<u32> {
         self.plants.as_ref().map(|p| p.fields)
+    }
+    /// Where on the card each block of its maps is, one field after another.
+    pub fn maps(&self) -> Option<&[u32]> {
+        self.plants.as_ref().map(|p| &p.blocks[..])
     }
     pub fn lamps(&self) -> Option<u32> {
         self.tables.map(|t| t.lamps)
@@ -197,8 +229,9 @@ impl Tables {
             blocks: (0..blocks).rev().collect(),
             lists: [0, 1].map(|i| (next[i]..next[i] + OWN_LISTS[i]).rev().collect()),
             baked,
-            filling: maps::Waits::new(SEATS[PLANTS] as usize),
+            filling: maps::Waits::new(2 * SEATS[PLANTS] as usize),
             bare: Vec::new(),
+            near: blocks < p[needs::MAP_BLOCKS],
             quiet: 0,
             sits: SEATS.map(|n| Vec::with_capacity(n as usize)),
             stale: Vec::with_capacity(most),
@@ -240,6 +273,11 @@ impl Tables {
     /// Kinds that sit on this rung.
     pub fn sits(&self, rung: usize) -> &[u32] {
         &self.sits[rung]
+    }
+
+    /// Only the maps near the camera are on the card.
+    pub fn near_only(&self) -> bool {
+        self.near
     }
 
     /// Nothing is on its way into a seat, and the streamer has looked at all places since it last
@@ -300,6 +338,7 @@ impl World {
                 self.brain.tables(s, None);
             }
         }
+        self.move_maps();
         self.fill_maps(r);
         if std::mem::take(&mut self.tables.light) {
             self.write_spaces(r);
@@ -429,11 +468,20 @@ impl World {
             self.tables.bare.push(s);
             return Some(());
         }
+        let eyes = self.eyes_in(s.content);
         let k = &mut self.kinds[s.content as usize];
         let f = &k.facts;
         let n = needs::of(f, 0)[PLANTS];
         let blocks = n[needs::MAP_BLOCKS];
-        let left = (self.tables.blocks.len() as u32).checked_sub(blocks)?;
+        let none = vec![AWAY; blocks as usize];
+        let which: Vec<u32> = if self.tables.near {
+            let [_, mut near] = patches::moves(&f.fields, &none, &eyes);
+            near.sort_unstable();
+            near
+        } else {
+            (0..blocks).collect()
+        };
+        let left = self.tables.blocks.len().checked_sub(which.len())?;
         let needs = [
             n[needs::FIELDS],
             n[needs::PLANT_SHAPES],
@@ -446,16 +494,83 @@ impl World {
             shapes: shapes.first,
             pages: pages.first,
             list: list.first,
-            blocks: self.tables.blocks.split_off(left as usize),
+            blocks: none,
+            seat: s,
+            broken: false,
         };
         write_plants(&r.pools, f, &rows);
         k.request(r, self.own_shaders, |kind| kind == SKY);
-        let counts = k.facts.fields.iter().map(|f| maps::blocks([f.w, f.h]));
-        let tickets = self.tables.filling.begin((s, rows), counts);
-        for (field, ticket) in tickets.enumerate() {
-            self.ask_map(ticket, s.content, field as u32);
-        }
+        let filling = Filling {
+            seat: s,
+            which,
+            to: self.tables.blocks.split_off(left),
+            rows: Some(rows),
+        };
+        self.load_maps(filling);
         Some(())
+    }
+
+    /// Asks for blocks of maps, which come in order.
+    fn load_maps(&mut self, filling: Filling) {
+        let kind = filling.seat.content;
+        let fields = patches::by_field(&self.kinds[kind as usize].facts.fields, &filling.which);
+        let counts = fields.iter().map(|f| f.len() as u32);
+        let tickets = self.tables.filling.begin(filling, counts);
+        for ((field, ticket), blocks) in (0..).zip(tickets).zip(&fields) {
+            if !blocks.is_empty() {
+                self.ask_map(ticket, kind, field, blocks);
+            }
+        }
+    }
+
+    /// The camera along the ground in each zone of this kind among the 3 x 3 round it.
+    fn eyes_in(&self, kind: u32) -> Vec<[f32; 2]> {
+        let Some(at) = self.last_at else {
+            return Vec::new();
+        };
+        let away = (0..9).map(|n| [n % 3 - 1, n / 3 - 1]);
+        let there = away.filter(|a| {
+            let cell = [0, 1].map(|k| at.cell[k] - a[k]);
+            let place = self.place_at.get(&cell);
+            place.is_some_and(|&p| self.layout.places[p as usize].kind == kind)
+        });
+        there
+            .map(|a| [0, 1].map(|k| [at.pos.x, at.pos.z][k] + a[k] as f32 * CELL_METRES))
+            .collect()
+    }
+
+    /// Where not all maps fit: gives back what the camera has left behind, and asks for what comes near.
+    fn move_maps(&mut self) {
+        if !self.tables.near {
+            return;
+        }
+        for i in 0..self.tables.sits[PLANTS].len() {
+            let kind = self.tables.sits[PLANTS][i];
+            let eyes = self.eyes_in(kind);
+            let k = &mut self.kinds[kind as usize];
+            let Some(rows) = k.at.plants.as_mut().filter(|p| !p.broken) else {
+                continue;
+            };
+            let [gone, mut which] = patches::moves(&k.facts.fields, &rows.blocks, &eyes);
+            for n in gone {
+                let block = std::mem::replace(&mut rows.blocks[n as usize], AWAY);
+                self.tables.blocks.push(block);
+            }
+            which.truncate(self.tables.blocks.len());
+            if which.is_empty() {
+                continue;
+            }
+            which.sort_unstable();
+            which.iter().for_each(|&n| rows.blocks[n as usize] = COMES);
+            let left = self.tables.blocks.len() - which.len();
+            let filling = Filling {
+                seat: rows.seat,
+                which,
+                to: self.tables.blocks.split_off(left),
+                rows: None,
+            };
+            self.load_maps(filling);
+        }
     }
 
     /// Sends some more blocks of field maps, from whichever have come. Whose are all there gets its
@@ -467,14 +582,39 @@ impl World {
                 filling.take(a.ticket, a.bytes.map(Blocks));
             }
         }
-        filling.write(BLOCKS_A_FRAME, |(_, rows), n, from, at| {
+        filling.write(BLOCKS_A_FRAME, |f, n, from, at| {
             let at = at * FIELD_BLOCK_WORDS * 4;
-            r.pools
-                .write_field_map_from(rows.blocks[n as usize], &from.0, at);
+            r.pools.write_field_map_from(f.to[n as usize], &from.0, at);
         });
-        while let Some(((seat, rows), whole)) = self.tables.filling.done() {
-            let k = &mut self.kinds[seat.content as usize];
+        while let Some((f, whole)) = self.tables.filling.done() {
+            let (seat, k) = (f.seat, &mut self.kinds[f.seat.content as usize]);
+            let Some(mut rows) = f.rows else {
+                // More of what is shown already.
+                let Some(rows) = k.at.plants.as_mut() else {
+                    self.tables.blocks.extend(f.to);
+                    continue;
+                };
+                if !whole {
+                    rows.broken = true;
+                    f.which.iter().for_each(|&n| rows.blocks[n as usize] = AWAY);
+                    self.tables.blocks.extend(f.to);
+                    continue;
+                }
+                let mut first = 0;
+                for (row, spread) in k.facts.fields.iter().zip(&mut k.spread) {
+                    let all = first..first + maps::blocks([row.w, row.h]);
+                    first = all.end;
+                    let had = &rows.blocks[all.start as usize..all.end as usize];
+                    // Where nothing of the field was, it grows from the eye as it does in a new zone.
+                    if f.which.iter().any(|n| all.contains(n)) && !had.iter().any(|&b| is_here(b)) {
+                        *spread = 0.0;
+                    }
+                }
+                rows.set_blocks(&r.pools, &f.which, &f.to);
+                continue;
+            };
             if whole {
+                rows.set_blocks(&r.pools, &f.which, &f.to);
                 for (i, &share) in k.spread.iter().enumerate() {
                     write_field(&r.pools, &k.facts, &rows, i, share);
                 }
@@ -482,7 +622,7 @@ impl World {
             } else {
                 // Its file is broken there. It keeps the seat, or it would be asked for again and
                 // again, and stands there without plants.
-                self.tables.blocks.extend(rows.blocks);
+                self.tables.blocks.extend(f.to);
             }
             self.tables.sits[PLANTS].push(seat.content);
             self.seats_filled += 1;
@@ -584,9 +724,12 @@ impl World {
             }
             PLANTS => {
                 self.tables.bare.retain(|b| *b != s);
-                let part = self.tables.filling.remove(|f| f.0 == s);
-                if let Some(rows) = part.map(|f| f.1).or_else(|| k.at.plants.take()) {
-                    self.tables.blocks.extend(rows.blocks);
+                while let Some(part) = self.tables.filling.remove(|f| f.seat == s) {
+                    self.tables.blocks.extend(part.to);
+                }
+                if let Some(rows) = k.at.plants.take() {
+                    let here = rows.blocks.into_iter().filter(|&b| is_here(b));
+                    self.tables.blocks.extend(here);
                 }
                 self.tables.plants.leave(s.seat, s.turn);
                 self.forget_shaders(r, n, true);
@@ -834,7 +977,6 @@ fn write_field(pools: &Pools, f: &Facts, p: &Plants, i: usize, share: f32) {
 
 /// Everything about a kind's plants but the fields themselves and their maps.
 fn write_plants(pools: &Pools, f: &Facts, p: &Plants) {
-    pools.write_field_blocks(p.list, &p.blocks);
     let shapes = f.plant_shapes.iter().map(|s| PlantShapeRow {
         cluster: PlacedRow::cluster_word(p.pages + s.page, 64, s.first_cluster as u32),
         clusters: s.clusters,

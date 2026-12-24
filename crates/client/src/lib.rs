@@ -37,6 +37,7 @@ pub mod order;
 pub mod others;
 pub mod packed;
 pub mod params;
+pub mod patches;
 pub mod people;
 pub mod pieces;
 pub mod plan;
@@ -52,6 +53,7 @@ pub mod skies;
 pub mod steeds;
 #[cfg(target_arch = "wasm32")]
 pub mod stash;
+pub mod steering;
 pub mod steps;
 #[cfg(target_arch = "wasm32")]
 pub mod store;
