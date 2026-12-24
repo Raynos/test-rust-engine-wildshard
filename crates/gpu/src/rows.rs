@@ -614,6 +614,8 @@ pub struct View {
     /// For test tools: marks sky that shows through where there should be land. Holds the
     /// first and last cell of the land.
     pub holes: Option<([i32; 2], [i32; 2])>,
+    /// A sea of cloud lies round the land, whose first and last cell this holds.
+    pub sea: Option<([i32; 2], [i32; 2])>,
     /// Metres of reach for each metre of error: how far off detail is still worth having.
     pub reach: f32,
     /// `stream::Softness`: how much less that is when not everything fits.
@@ -656,7 +658,7 @@ impl View {
         // The front plane sits at the eye, which is a little safe.
         let planes = [w + x, w - x, w + y, w - y, w].map(|p| (p / p.truncate().length()).into());
         let axis = |v: Vec3, scale: f32| (self.rotation * v * scale).extend(0.0).into();
-        let (first, last) = self.holes.unwrap_or_default();
+        let (first, last) = self.holes.or(self.sea).unwrap_or_default();
         let edge = |cell: i32, i: usize, side: f32| {
             ((cell - self.cell[i]) as f32 + side) * CELL_METRES - [self.pos.x, self.pos.z][i]
         };
@@ -676,7 +678,8 @@ impl View {
                 self.names as i32,
                 self.holes.is_some() as i32
                     | (self.show_missing as i32) << 1
-                    | (self.lose_near as i32) << 2,
+                    | (self.lose_near as i32) << 2
+                    | (self.sea.is_some() as i32) << 3,
             ],
             screen: [
                 width as f32,
@@ -732,6 +735,7 @@ mod tests {
             time: 0.0,
             blend: (160.0, 240.0),
             holes: None,
+            sea: None,
             reach: 1000.0,
             soft: [1.0, 0.0, 1.0],
             plants: (1000.0, 1.0),

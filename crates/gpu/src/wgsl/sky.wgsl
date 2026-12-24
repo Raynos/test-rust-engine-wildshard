@@ -14,7 +14,7 @@ struct SkyVarying {
 }
 
 @fragment fn fs(v: SkyVarying) -> @location(0) vec4f {
-  let d = normalize(v.dir);
+  var d = normalize(v.dir);
   // Before any branch, as WGSL demands.
   var across = dpdx(d);
   var down = dpdy(d);
@@ -31,7 +31,10 @@ struct SkyVarying {
     let hit = d.xz * (ws_frame.cam_pos.y / -d.y);
     if (all(hit > ws_frame.world.xy) && all(hit < ws_frame.world.zw)) { return HOLE; }
   }
+  let looks = d;
+  let sea = ws_sea_share(looks);
+  if (sea > 0.0) { d = ws_sea_level(looks, sea); }
 //@SKY
   if (ws_frame.cam_cell.z != 0) { return vec4f(0.0, 0.0, 0.0, 1.0); }
-  return vec4f(light * z.sun_col.w, ws_frame.blend.z);
+  return vec4f(ws_sea(light, looks, sea, z) * z.sun_col.w, ws_frame.blend.z);
 }

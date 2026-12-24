@@ -69,6 +69,7 @@ repeats what they say.
 | `smallsky`      | 1        | draw the sky from a smaller picture of it,     |
 |                 |          | where that is smooth: 1 where that saves       |
 |                 |          | time, 2 always, 0 never                        |
+| `sea`           | 1        | the sea of cloud round the world               |
 | `ms`            | 6        | milliseconds a frame may take on the card; 0   |
 |                 |          | for no limit. The picture gets smaller first,  |
 |                 |          | down to 0.7 of the screen each way, then       |
@@ -500,6 +501,7 @@ state(): "loading" | "running" | "done" | "error" | "restarting"
 // `testMode` also takes `hide` and `within`, as in the address, `bare`: no plants, and
 // `still`: wind, water, light and the steering of detail stand still, for comparing pictures.
 // `showHidden` draws also what near ground and buildings hide; the picture must stay the same.
+// `noSea` leaves out the sea of cloud round the world, to see what it costs.
 // `backs` paints cyan what a zone's own shader would draw without its colours, and `gaps` takes
 // them from one page of twenty, to see that the test finds it.
 // `names` gives every pixel a colour that names its cluster and copy instead of its light, the

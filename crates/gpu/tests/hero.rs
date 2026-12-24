@@ -55,6 +55,7 @@ fn view(rotation: Quat) -> View {
         time: 0.0,
         blend: (0.0, 0.0),
         holes: None,
+        sea: None,
         show_missing: false,
         lose_near: false,
         reach: 1.0,

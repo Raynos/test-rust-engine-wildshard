@@ -12,6 +12,8 @@ const ENTRY: &str = include_str!("wgsl/entry.wgsl");
 /// Noise and hashes. The shader tools run this same file, so their pictures match ours.
 const HELPERS: &str = include_str!("../../../packages/shader/prelude/helpers.wgsl");
 const SKY: &str = include_str!("wgsl/sky.wgsl");
+/// The sea of cloud round the world: only skies have it.
+const SEA: &str = include_str!("wgsl/sea.wgsl");
 const SKY_SMALL: &str = include_str!("wgsl/sky_small.wgsl");
 const SKY_OPEN: &str = include_str!("wgsl/sky_open.wgsl");
 const CUT: &str = include_str!("wgsl/cut.wgsl");
@@ -211,7 +213,7 @@ pub fn sky(shader: Option<&ZoneShader>) -> String {
     join(
         shader.map_or(&[][..], std::slice::from_ref),
         None,
-        &SKY.replace("//@SKY\n", &body),
+        &format!("{SEA}{SKY}").replace("//@SKY\n", &body),
     )
 }
 

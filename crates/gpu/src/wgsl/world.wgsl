@@ -5,7 +5,8 @@ struct Frame {
   view_proj: mat4x4f,        // from metres relative to the camera
   planes: array<vec4f, 5>,   // the view's sides and front, relative to the camera
   cam_pos: vec4f,            // metres inside the camera's cell; w = time in seconds
-  cam_cell: vec4i,           // xy = cell; z = 1 while pixels name their shape; w: 1 looks for holes, 2 for missing colours, 4 loses some
+  cam_cell: vec4i,           // xy = cell; z = 1 while pixels name their shape; w: 1 looks for holes, 2 for missing colours, 4 loses some,
+                             // 8 has a sea of cloud round the land
   screen: vec4f,             // width, height, 1/width, 1/height
   blend: vec4f,              // real shaders fully in at x metres, fully out at y; z = the sky's look
   right: vec4f, up: vec4f, forward: vec4f,   // right and up reach the edge of the view; forward.w
