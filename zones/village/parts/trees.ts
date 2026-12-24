@@ -1,5 +1,5 @@
 // 1,153 trees of 12 shapes. Crowns are loose leaves that grow bigger and fewer with distance; the wood is a mesh of its own.
-import { BufferAttribute, CylinderGeometry, Group, Mesh, MeshBasicMaterial, type BufferGeometry } from 'three';
+import { BufferAttribute, CylinderGeometry, Group, Mesh, MeshBasicMaterial, Vector3, type BufferGeometry } from 'three';
 import { leaves, type Zone } from '@engine2/sdk';
 import { plan } from '../trailer/plan.js';
 import { tree } from '../trailer/shapes.js';
@@ -18,6 +18,17 @@ export function swing(g: BufferGeometry, far: (x: number, y: number, z: number, 
   return g;
 }
 
+/** Turns each leaf's triangle so that its front is the side its normal points to. The engine turns the normal of a back round, and past the reach of this zone's shader nothing turns it again: leaves seen from behind went dark there. */
+function outward(g: BufferGeometry): BufferGeometry {
+  const p = g.getAttribute('position'), n = g.getAttribute('normal'), at = g.index!.array, [a, b, c, u, v, w] = Array.from({ length: 6 }, () => new Vector3());
+  for (let i = 0; i < at.length; i += 3) {
+    a.fromBufferAttribute(p, at[i]); b.fromBufferAttribute(p, at[i + 1]); c.fromBufferAttribute(p, at[i + 2]); u.set(0, 0, 0);
+    for (let k = 0; k < 3; k++) u.add(w.fromBufferAttribute(n, at[i + k]));
+    if (v.crossVectors(b.sub(a), c.sub(a)).dot(u) < 0) [at[i + 1], at[i + 2]] = [at[i + 2], at[i + 1]];
+  }
+  return g;
+}
+
 export function trees(zone: Zone, clear: (x: number, z: number) => boolean): void {
   const bark = matterMaterial('bark'), leaf = plantMaterial('leaf', { through: 0.55, rough: 0.6 }), all = (plan() as Tree[]).filter((t) => !clear(t.x, t.z)), kinds = new Map<string, Tree[]>();
   // This oak's low boughs reach over the edge of the wide south road.
@@ -27,7 +38,7 @@ export function trees(zone: Zone, clear: (x: number, z: number) => boolean): voi
   for (const [id, list] of kinds) {
     const made = tree(list[0].kind, 'tree-' + id, 0, MANY[list[0].kind]) as { wood: BufferGeometry; leaf: BufferGeometry }, one = new Group();
     made.wood.deleteAttribute('extra'); made.wood.name = `${id} wood`; made.leaf.name = `${id} leaves`;
-    one.add(new Mesh(made.wood, bark), new Mesh(leaves(swing(made.leaf, (_x, y) => Math.min(0.45, y * 0.045)), { each: 2, last: 24 }), leaf));
+    one.add(new Mesh(made.wood, bark), new Mesh(leaves(swing(outward(made.leaf), (_x, y) => Math.min(0.45, y * 0.045)), { each: 2, last: 24 }), leaf));
     zone.scatter(id, one, list.length, (at, i) => stand(at, list[i]), { kind: 'tree' });
   }
   // What people bump into: a plain post inside each trunk.
