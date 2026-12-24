@@ -1,5 +1,6 @@
 //! The camera at places of a cooked zone: `cargo run --release -p hero --example place -- zone.wshard x,y,z,yaw,pitch ...`
-//! Somebody falls there from y, stands, and the picture they get is told, looking all round.
+//! Somebody falls there from y, stands, and the picture they get is told, looking all round. With a sixth number they
+//! then run for so many seconds, backwards, or ahead if it is below 0, and each tenth of a second is told.
 use format::solid::{SLOT, Solid};
 use glam::{Quat, Vec3};
 use hero::{Follow, LENS, Look};
@@ -44,18 +45,22 @@ fn main() {
             }
         };
         let mut w = Walker::new(Vec3::new(n[0], n[1], n[2]), Vec3::ZERO);
-        for turned in 0..12 {
+        let runs = n.get(5).copied().unwrap_or(0.0);
+        for turned in 0..if runs == 0.0 { 12 } else { 1 } {
             let yaw = n[3] + turned as f32 * std::f32::consts::TAU / 12.0;
             let mut follow = Follow::new();
             let (mut shot, mut asked, mut took, mut n_) = (None, 0, 0.0, 0);
-            for _ in 0..if turned == 0 { 900 } else { 180 } {
+            let stands = if turned == 0 { 900 } else { 180 };
+            let back = Quat::from_rotation_y(yaw) * Vec3::Z * runs.signum();
+            for i in 0..stands + (runs.abs() / DT) as i32 {
+                let runs = i >= stands;
                 fetch(&mut touch, w.eyes());
                 w.go(
                     &touch,
                     &near,
                     Wish {
-                        way: Vec3::ZERO,
-                        run: false,
+                        way: if runs { back } else { Vec3::ZERO },
+                        run: runs,
                         jump: false,
                         ..Default::default()
                     },
@@ -76,7 +81,20 @@ fn main() {
                         .sweep(&near, &Body::ball(LENS), from, way)
                         .map_or(1.0, |h| h.part)
                 }));
-                took += start.elapsed().as_secs_f64() * 1e6;
+                let us = start.elapsed().as_secs_f64() * 1e6;
+                took += us;
+                if let (true, true, Some(s)) = (runs, (i - stands) % 6 == 0, shot) {
+                    let (far, down) = (
+                        s.eye.distance(look.feet + Vec3::Y * 1.2),
+                        -(s.turn * Vec3::NEG_Z).y.asin(),
+                    );
+                    println!(
+                        "{:.1} s at {:.2}: {far:.2} m, looks down {down:.2}, shows {:.2}, {us:.0} us",
+                        (i - stands) as f32 * DT,
+                        look.feet,
+                        s.shows,
+                    );
+                }
                 n_ += 1;
             }
             let (shot, feet) = (shot.unwrap(), w.eyes() - Vec3::Y * EYES);
