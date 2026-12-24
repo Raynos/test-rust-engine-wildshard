@@ -67,6 +67,7 @@ struct Mark {
     foot: Vec3,
     head: Vec3,
     out: Vec3,
+    half: f32,
 }
 
 /// Somebody, and what went wrong with them.
@@ -75,6 +76,8 @@ struct One {
     through: bool,
     inside: f32,
     fastest: f32,
+    /// On their way back over the head, from where they got off beside it or behind it.
+    returns: bool,
 }
 impl One {
     fn at(world: &mut World, feet: Vec3) -> Self {
@@ -86,6 +89,7 @@ impl One {
             through: false,
             inside: 0.0,
             fastest: 0.0,
+            returns: false,
         }
     }
     fn go(&mut self, world: &mut World, mark: &Mark, way: Vec3, jump: bool) {
@@ -131,9 +135,10 @@ impl One {
         let aside = to - m.out * to.dot(m.out);
         let free = self.w.climbing().is_none();
         let high = self.w.feet().y > m.head.y - 0.3;
-        // From where they got off beside it or behind it they come back.
-        let beyond = free && high && (self.w.feet() - m.head).dot(m.out) > 0.35;
-        let ahead = if beyond { -m.out } else { m.out };
+        // From where they got off beside it or behind it they come back, until they are well over its head.
+        let beyond = (self.w.feet() - m.head).dot(m.out);
+        self.returns = free && high && beyond > if self.returns { -0.3 } else { 0.35 };
+        let ahead = if self.returns { -m.out } else { m.out };
         let way = (ahead + aside * 2.0 * f32::from(free)).normalize();
         self.go(world, m, way, false);
         self.stands() && self.w.feet().y < m.foot.y + 0.6
@@ -184,6 +189,7 @@ fn main() {
             foot: Vec3::from_slice(&n[0..3]),
             head: Vec3::from_slice(&n[3..6]),
             out: Vec3::new(n[6], 0.0, n[7]),
+            half: n[8],
         };
         all += 1;
         let long = m.head.y - m.foot.y;
@@ -231,25 +237,26 @@ fn main() {
 
         // On by a jump from either side, if there is room to come from there.
         let side = Vec3::new(-m.out.z, 0.0, m.out.x);
-        let mut jumps = Vec::new();
+        let (mut jumps, mut told) = (Vec::new(), Vec::new());
         for s in [side, -side] {
-            let from = m.foot + m.out * 0.9 + s * 1.8 + Vec3::Y * 0.3;
+            // They jump at its nearest part.
+            let aim = m.foot + s * (m.half - 0.4).max(0.0);
             let chest = Vec3::Y * 0.9;
-            let clear = !world.hits(
-                &Body::ball(0.3),
-                from + chest,
-                m.foot + m.out * 0.6 + Vec3::Y * 0.3 + chest,
-            );
-            let ground = world.hits(&Body::ball(0.1), from + chest, from - Vec3::Y * 1.0);
-            if !clear || !ground {
+            let from = [1.4, 1.1, 0.8].into_iter().find_map(|far| {
+                let from = m.foot + m.out * 0.9 + s * (m.half + far) + Vec3::Y * 0.3;
+                let to = aim + m.out * 0.6 + Vec3::Y * 0.3 + chest;
+                let clear = !world.hits(&Body::ball(0.3), from + chest, to);
+                let ground = world.hits(&Body::ball(0.1), from + chest, from - Vec3::Y * 1.0);
+                (clear && ground).then_some(from)
+            });
+            let Some(from) = from else {
                 continue;
-            }
+            };
             let mut j = One::at(world, from);
             j.rest(world, m, 20);
             let (mut caught, mut air) = (false, false);
             for i in 0..90 {
-                let to = (m.foot + m.out * 0.3 - j.w.feet()).with_y(0.0);
-                let way = (to.normalize_or_zero() - m.out * 0.3).normalize_or_zero();
+                let way = (aim - j.w.feet()).with_y(0.0).normalize_or_zero();
                 let was = j.w.stands_on().is_some();
                 j.go(world, m, way, i == 6);
                 air |= i > 6 && !was;
@@ -263,8 +270,9 @@ fn main() {
             for _ in 0..30 {
                 j.go(world, m, -m.out, false);
             }
-            let held = j.w.climbing().is_some() && j.w.feet().y > high + 0.3;
-            jumps.push(caught && air && held && j.whole());
+            let up = j.w.feet().y > high + 0.3 || j.w.feet().y > m.head.y - 0.1;
+            jumps.push(caught && air && up && j.whole());
+            told.push((caught, air, up, j.through, j.inside, from, j.w.feet()));
         }
 
         // Half way up they let go by a jump and touch nothing any more.
@@ -335,8 +343,8 @@ fn main() {
         if !fine {
             why.push(format!(
                 "WRONG {what} {name}: {}foot {:.2} head {:.2} out {:.2}; begins {begins:.2}, up {secs:.1} s to \
-                 {top:.2}, down {back:.1} s to {last:.2} at most {:.1} m/s, through {}, inside {:.3}; jumps {jumps:?}; \
-                 let go {half} at {:.2} deep {:.3} {:?}; two {a_up} {a_down} {b_up} met {met} {:.1} m/s, a {:.2} {:?}, b {:.2} {:?}; {:?}; over them {}",
+                 {top:.2}, down {back:.1} s to {last:.2} at most {:.1} m/s, through {}, inside {:.3}; jumps {told:.2?}; \
+                 let go {half} at {:.2} deep {:.3} {:?}; two {a_up} {a_down} {b_up} met {met} {:.1} m/s, a {:.2} {:?}, b {:.2} {:?}; {:?}; over them {}; a stands {:?}, over a {}, over b {}",
                 if bare { "NOTHING SOLID THERE, " } else { "" },
                 m.foot,
                 m.head,
@@ -354,6 +362,9 @@ fn main() {
                 b.w.climbing(),
                 one.w.climbing(),
                 world.stops(one.w.feet()),
+                a.w.stands_on(),
+                world.stops(a.w.feet()),
+                world.stops(b.w.feet()),
             ));
         }
     }

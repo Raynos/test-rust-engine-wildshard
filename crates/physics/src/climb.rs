@@ -5,6 +5,7 @@
 //! nobody is pulled through anything, nor up to where they can't stand.
 
 use crate::body::Body;
+use crate::carry::On;
 use crate::ladder::{Comes, Goes, Held, SLIM};
 use crate::pool::{Here, Near};
 use glam::Vec3;
@@ -321,7 +322,7 @@ impl Climb {
     }
 
     /// They wanted to go `wish` metres and got `got`. True if they begin to climb. `rises` is their
-    /// speed upwards if they are in the air.
+    /// speed upwards if they are in the air, and `on` is what carries them.
     #[allow(clippy::too_many_arguments, reason = "all that a push consists of")]
     pub fn push(
         &mut self,
@@ -331,6 +332,7 @@ impl Climb {
         feet: Vec3,
         [wish, got]: [Vec3; 2],
         rises: Option<f32>,
+        on: Option<On>,
         dt: f32,
     ) -> bool {
         let (wish, got) = (wish.with_y(0.0), got.with_y(0.0));
@@ -369,6 +371,14 @@ impl Climb {
         // On foot a crate is pushed. Whoever jumps against it gets up on it.
         if rises.is_none() && touch.is_loose(near, pull.at(1.0)) {
             return false;
+        }
+        // Who walks about on a lift stays on it, though a beam or a landing comes by. Off it they get by a jump.
+        if rises.is_none() && on.is_some() {
+            let top = pull.at(1.0) + Vec3::Y * 0.1;
+            let under = touch.sweep(near, &FINGER, top, Vec3::Y * -0.3);
+            if under.is_none_or(|h| h.on != on) {
+                return false;
+            }
         }
         // A jump that gets up there by itself is quicker.
         if rises

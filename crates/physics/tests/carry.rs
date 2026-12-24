@@ -215,8 +215,8 @@ fn a_lift_keeps_who_walks_about_on_it_under_a_low_beam() {
     // So fast that who is held back for a step or two is deep in the deck.
     let keys = way(Vec3::new(0., 0.2, 0.), Vec3::new(0., 20.2, 0.));
     let mut world = floor(0.0);
-    // So high that nobody gets up on it.
-    world.extend(block(Vec3::new(-0.2, 21.6, -5.), Vec3::new(0.2, 24., 5.)));
+    // Nobody pulls themselves up on it, though it is as low as a wall that they would climb.
+    world.extend(block(Vec3::new(-0.2, 21.6, -5.), Vec3::new(0.2, 22., 5.)));
     // From one edge of the beam to the other and back, and from one side of it to the other.
     for far in [0.2, 0.8] {
         let mut t = zone(&world, mover(&keys), &keys, false);

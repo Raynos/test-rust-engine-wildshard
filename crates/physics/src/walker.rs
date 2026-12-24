@@ -611,9 +611,10 @@ impl Walker {
             let start = self.feet;
             self.motion(touch, near, v, Some(face));
             let moved = [want * STEP, self.feet - start];
+            let on = self.carried.on();
             if self
                 .climb
-                .push(touch, near, &body(), self.feet, moved, None, STEP)
+                .push(touch, near, &body(), self.feet, moved, None, on, STEP)
             {
                 self.ground = None;
                 return;
@@ -652,7 +653,7 @@ impl Walker {
             let moved = [along * v.dot(along).max(0.0) * STEP, self.feet - start];
             let rises = Some(self.velocity.y);
             if self.ground.is_none()
-                && (self.climb).push(touch, near, &body(), self.feet, moved, rises, STEP)
+                && (self.climb).push(touch, near, &body(), self.feet, moved, rises, None, STEP)
             {
                 return;
             }
