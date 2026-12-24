@@ -36,10 +36,12 @@ const BEHIND: f32 = -0.25;
 const NEAR: f32 = 0.3;
 /// Metres within which the player has company, and seconds without after which somebody comes by.
 const COMPANY: f32 = 70.0;
-const ALONE: f64 = 6.0;
+const ALONE: f64 = 1.5;
 /// Whoever comes by begins so many metres away at most, and those that are further away run.
 const COMES: f32 = 180.0;
-const RUNS: f32 = 90.0;
+const RUNS: f32 = 60.0;
+/// Metres within which a way leads past the player.
+const PASSES: f32 = 25.0;
 /// Seconds between two looks at who should be where.
 const LOOKS: f64 = 0.5;
 /// So many answers are waited for at once.
@@ -371,6 +373,49 @@ impl Life {
             let mut way = vec![at];
             way.extend(&w.points[k + 1..]);
             return Some((way, false));
+        }
+        // Along a way that leads past the player, from where nobody sees it begin.
+        let mut short: Vec<(f32, Vec<Vec3>)> = Vec::new();
+        for w in &ways.ways {
+            let far = w.points.iter().map(|p| from_eyes(*p)).enumerate();
+            let Some((k, _)) = far
+                .filter(|f| f.1 < PASSES)
+                .min_by(|a, b| a.1.total_cmp(&b.1))
+            else {
+                continue;
+            };
+            // Back from there, and if that isn't far enough, along those that lead to where it begins.
+            let befores = ways
+                .ways
+                .iter()
+                .filter(|b| b.to == w.from && b.from != w.to);
+            for before in std::iter::once(None).chain(befores.map(Some)) {
+                let own = w.points[..=k].iter().rev();
+                let more = before.iter().flat_map(|b| b.points.iter().rev().skip(1));
+                let mut back: Vec<Vec3> = Vec::new();
+                let mut long = 0.0;
+                for p in own.chain(more) {
+                    long += back.last().map_or(0.0, |l| l.distance(*p));
+                    back.push(*p);
+                    if long > COMES || eyes.misses(cell, *p) {
+                        break;
+                    }
+                }
+                if long < COMES && back.last().is_some_and(|p| eyes.misses(cell, *p)) {
+                    back.reverse();
+                    back.extend(&w.points[k + 1..]);
+                    short.push((long, back));
+                }
+            }
+        }
+        // One of the shortest, not always the same.
+        short.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let best = short.first().map_or(0.0, |s| s.0 * 1.3);
+        short.truncate(short.iter().take_while(|s| s.0 <= best).count().min(4));
+        if !short.is_empty() {
+            let (long, way) =
+                short.swap_remove((rng.roll() * short.len() as f32) as usize % short.len());
+            return Some((way, long > RUNS));
         }
         let mut starts: Vec<_> = (0..256).filter_map(|_| any()).collect();
         starts.retain(|s| from_eyes(s.0) < COMES);

@@ -246,6 +246,8 @@ struct App {
     /// When somebody wanted to walk where nothing is solid.
     refused_at: f64,
     solid_ms: [f64; 2],
+    /// The most that hearing of others ever took.
+    others_ms: f64,
     resets: i32,
     /// Seconds of flight, and of the route.
     time: f64,
@@ -1028,6 +1030,7 @@ impl App {
         let lets_in = self.flies || self.settled_at.is_some();
         // Less than nobody: the server has said why. See the small map.
         let refused = f64::from(self.live.refused());
+        let began = now_ms();
         let others: &[Other] = if lets_in && self.params.crowd > 0 {
             let feet = self.camera.at.moved(Vec3::NEG_Y * touch::EYES);
             let (solid, base) = (&self.feet, self.feet.middle());
@@ -1063,10 +1066,24 @@ impl App {
         } else {
             &[]
         };
+        self.others_ms = self.others_ms.max(now_ms() - began);
         self.feet.put_ships(others);
         // Only people: nobody who is played by the computer is told of as one.
         let is_person = |o: &&Other| !o.empty && o.name.is_none_or(|n| !n.is_a_bots());
         let people = others.iter().filter(is_person).count();
+        let (eyes, ahead) = (self.camera.at, self.camera.rotation() * Vec3::NEG_Z);
+        let (mut bots, mut nearest) = (0, f32::INFINITY);
+        for o in others.iter().filter(|o| !o.empty && !is_person(o)) {
+            let to = (o.at.from(eyes) + Vec3::Y).normalize_or_zero();
+            bots += 1;
+            if to.dot(ahead) > 0.87 {
+                nearest = nearest.min(o.at.from(eyes).length());
+            }
+        }
+        let nearest = if nearest.is_finite() { f64::from(nearest) } else { -1.0 };
+        self.shared.put(Now::Bots, f64::from(bots));
+        self.shared.put(Now::BotAhead, nearest);
+        self.shared.put(Now::OthersMsMost, self.others_ms);
         self.shared.put(Now::Others, if refused > 0.0 { -1.0 - refused } else { people as f64 });
         // Behind the hero, if there is one on foot.
         let (mut here, mut fov_y) = (self.camera.at, FOV_Y);
@@ -1874,6 +1891,7 @@ async fn run(
         waved: None,
         refused_at: f64::NEG_INFINITY,
         solid_ms: [0.0; 2],
+        others_ms: 0.0,
         resets: 0,
         time: 0.0,
         clock: 0.0,

@@ -252,7 +252,7 @@ impl Bot {
         (self.rng, self.tally, self.is_placed) = (rng, tally, true);
         self.day = Day::at(cell).after(been);
         let at = way.first().copied().unwrap_or(Vec3::ZERO);
-        self.body = Body::new(cell, at + Vec3::Y * 0.1);
+        self.body = Body::new(cell, at + Vec3::Y * 0.1).on_way();
         (self.anchor, self.spot, self.was) = (at, at, (at, 0.0));
         let pace = if runs { Pace::Runs } else { Pace::Walks(0.9) };
         self.script.push_back(Todo::Along(way, pace));
@@ -324,7 +324,7 @@ impl Bot {
     fn found(&mut self, i: usize, found: Found, pace: Pace, goal: Goal, now: &mut Now) {
         // Without the way what comes after it can't be done.
         match found {
-            Found::Way(points) => return self.script.insert(i, Todo::Along(points, pace)),
+            Found::Way(points) => self.script.insert(i, Todo::Along(points, pace)),
             // As near as it got is a walk, too.
             Found::Near(points) => {
                 self.script.truncate(i);
@@ -1028,6 +1028,7 @@ impl Bot {
 mod tests {
     use super::*;
     use crate::data::made;
+    use touch::BOARD;
 
     /// Bots of a small world without a server, by a clock of its own.
     struct Play {
@@ -1195,9 +1196,8 @@ mod tests {
             .collect();
         let mut far = 0.0f32;
         for _ in 0..20 * 20 {
-            if let Some(w) = bot.paces(false) {
-                bot.body.go(&mut play.touch, &play.world, w, 0.05);
-            }
+            let wish = bot.paces(false).unwrap_or_default();
+            bot.body.go(&mut play.touch, &play.world, wish, 0.05);
             far = far.max(-bot.body.feet().x);
             assert!(bot.body.feet().x.abs() < 6.0);
         }

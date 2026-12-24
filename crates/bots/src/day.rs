@@ -128,7 +128,8 @@ impl Places {
             .collect();
         kinds.sort_unstable();
         kinds.dedup();
-        let mut asked: Vec<(usize, Option<(Thing, usize)>, Vec3)> = Vec::new();
+        type About = Option<(Thing, usize)>;
+        let mut asked: Vec<(usize, About, Vec3)> = Vec::new();
         let first = gate(SIDES[0], 6.0);
         let mut ask = |kind, about, at, ask| {
             finder.ask(NOBODY + asked.len(), kind, ask);
@@ -480,7 +481,7 @@ mod tests {
         let stop = Stop {
             from: 10.0,
             until: 30.0,
-            pose: Pose::default(),
+            pose: Pose::NONE,
         };
         let at = |part| opens(&stop, 60.0, part, 4.0, 6.0);
         assert_eq!(at(0.0), 20.0);

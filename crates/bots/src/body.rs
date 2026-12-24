@@ -23,6 +23,10 @@ const RUNS: f32 = 6.5;
 /// Before it touches the ground again, so much of that has to be here, in metres to each side, and up and down.
 const GROUND: Vec3 = Vec3::new(3.0, 5.0, 3.0);
 
+/// The ground is so far above or below a known way at most.
+const UP: f32 = 1.2;
+const DOWN: f32 = 1.5;
+
 pub struct Body {
     pub cell: [i32; 2],
     near: Vec<Near>,
@@ -64,6 +68,12 @@ impl Body {
             to: None,
             glides: None,
         }
+    }
+
+    /// It begins on a known way, and touches the ground once that is here.
+    pub fn on_way(mut self) -> Body {
+        self.glides = Some(Vec3::ZERO);
+        self
     }
 
     pub fn feet(&self) -> Vec3 {
@@ -180,7 +190,17 @@ impl Body {
             let at = self.feet() + Vec3::Y;
             world.fetch(touch, &self.near, at, Vec3::ZERO, GROUND);
             if touch.has(&self.near, at, Vec3::ZERO, GROUND) {
-                (self.glides, self.is_new) = (None, true);
+                // Onto what is there: a way cuts corners. Over a hole it glides on.
+                let from = self.feet() + Vec3::Y * (UP + HEAD);
+                let down = Vec3::NEG_Y * (UP + DOWN);
+                if let Some(h) = touch.sweep(&self.near, &Shape::ball(HEAD), from, down) {
+                    let by = Vec3::Y * (UP - h.part * (UP + DOWN));
+                    self.walker.shift(-by);
+                    if let Some(r) = &mut self.rider {
+                        r.shift(-by);
+                    }
+                    (self.glides, self.is_new) = (None, true);
+                }
             }
         }
     }

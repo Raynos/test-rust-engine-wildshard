@@ -1,7 +1,7 @@
 //! Plays the inhabitants of a page without a page, on real zone files: a camera arrives in one zone after the other,
 //! and it is measured when it first has company, whether anybody appears or vanishes in view, and what it all costs.
 //!
-//! `trial [--data out] [--ways out] [--stamps file] [--people 20] [--every 50] [--minutes 5] [--cells -1,0;0,1;1,0]`
+//! `trial [--data out] [--ways out] [--stamps file] [--people 20] [--every 50] [--minutes 5] [--seed 7] [--cells -1,0;0,1;1,0]`
 
 use bots::data::{World, texts};
 use bots::life::{Eyes, Life, Zone};
@@ -22,6 +22,7 @@ fn aligned(bytes: &[u8]) -> Vec<u128> {
 fn main() {
     let (mut data, mut ways) = (PathBuf::from("out"), None);
     let (mut people, mut every, mut minutes) = (20, 50.0, 5.0);
+    let mut seed = 7;
     let mut cells = vec![[-1, 0], [0, 1], [1, 0]];
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
@@ -30,6 +31,7 @@ fn main() {
             "--data" => data = v.into(),
             "--ways" => ways = Some(PathBuf::from(v)),
             "--people" => people = v.parse().expect("a number"),
+            "--seed" => seed = v.parse().expect("a number"),
             "--every" => every = v.parse().expect("a number"),
             "--minutes" => minutes = v.parse().expect("a number"),
             "--cells" => {
@@ -51,7 +53,7 @@ fn main() {
         .collect();
     let files = World::open(&data, "world", [0, 0], 1).expect("zones");
     let texts = texts(&data, "world");
-    let mut life = Life::new(&names, kinds, 1.7e12, 7);
+    let mut life = Life::new(&names, kinds, 1.7e12, seed);
     for (number, name) in names.iter().enumerate() {
         let shard = std::fs::read(data.join(format!("{name}.wshard")));
         let own = std::fs::read(ways.join(format!("{name}.wsways")));
@@ -130,9 +132,14 @@ fn main() {
                     near += 1;
                 }
                 match was.get(&b.number) {
-                    None if sees => jumps.push(format!("appears {:.0} m away", at.length())),
+                    // Whoever is there already when one arrives doesn't appear.
+                    None if sees && ticks > 1 => {
+                        jumps.push(format!("appears {:.0} m away", at.length()))
+                    }
                     Some(w) if w.0.distance(at) > 4.0 && (sees || w.1) => jumps.push(format!(
-                        "leaps from {:.0} to {:.0} m away",
+                        "{} at {:.1} leaps from {:.0} to {:.0} m away",
+                        b.number,
+                        (now - arrived) / 1000.0,
                         w.0.length(),
                         at.length()
                     )),

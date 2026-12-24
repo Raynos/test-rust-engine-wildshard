@@ -721,8 +721,7 @@ mod tests {
         // The page itself is broken, which must not keep it asking for ever.
         let kind = Kind {
             zone: 3,
-            tables,
-            packs: vec![[7; 9].into()],
+            solid: Solids::Kept(tables, vec![[7; 9].into()]),
         };
         let (mut pages, near) = (
             Touch::new().into_pages(),
@@ -732,8 +731,9 @@ mod tests {
             }],
         );
         assert_eq!(pages.has_shapes(3), None);
-        kind.fetch(&mut pages, &near, [0.0; 3]);
-        assert!(pages.has_shapes(3).is_some());
+        let mut wants = Vec::new();
+        kind.fetch(&mut pages, &near, [0.0; 3], &mut wants);
+        assert!(pages.has_shapes(3).is_some() && wants.is_empty());
     }
 
     /// `WORLD_DATA=<folder with the zone files> cargo test -p server real_files -- --ignored --nocapture`
