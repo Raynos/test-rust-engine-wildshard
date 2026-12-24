@@ -429,8 +429,8 @@ one the page says so, and one stays on foot. Any hero sits on them: `crates/hero
 
 In Driftwood, H within 40 m of deep water, or in it, brings the Sandpiper (`data/boat.wshero`, 0.6 MB) and seats one at
 her helm; further inland it brings the horse. She only goes on the still water of `driftwood.water`, and is drawn on the
-waves. She does 13 m/s, 16 with Shift, about half of that against the wind, turns slowly and slides. The beach, rocks
-and jetties stop her. H again gets off: onto dry ground within 6 m, or else into the water beside her. Her numbers are
+waves. She does 13 m/s, 16 with Shift, about half of that against the wind, turns slowly and slides. The beach and
+rocks stop her, and a jetty's posts. Between the posts she passes under a high deck, and her mast goes through it. H again gets off: onto dry ground within 6 m, or else into the water beside her. Her numbers are
 in `crates/physics/src/boat.rs`.
 
 All four need the zone's solid shapes, which come after the picture. A zone cooked before
