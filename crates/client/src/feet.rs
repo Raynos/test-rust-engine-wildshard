@@ -173,6 +173,8 @@ pub struct Feet {
     clock: f64,
     /// What was called finds no water or no room here any more.
     strands: bool,
+    /// They wanted to get off, and there was no room. They still ride.
+    stays: bool,
     /// Zones round `cell`, whose middle all places count from.
     near: [Near; CELLS],
     count: usize,
@@ -212,7 +214,7 @@ impl Feet {
         } else {
             Way::Noclip
         };
-        (self.left_at, self.ahead) = (None, None);
+        (self.left_at, self.ahead, self.stays) = (None, None, false);
         (self.holds, self.waited, self.waits) = (false, 0.0, false);
         let of = [
             self.walker.take().map(|w| w.counts),
@@ -306,6 +308,10 @@ impl Feet {
     /// What was called can't come here any more.
     pub fn strands(&self) -> bool {
         self.strands
+    }
+    /// Somebody wanted to get off since the last time that this was asked, and there was no room: what they still ride.
+    pub fn stays_on(&mut self) -> Option<&'static Mount> {
+        std::mem::take(&mut self.stays).then_some(self.mount)?
     }
     /// Somebody is in a boat.
     pub fn is_afloat(&self) -> bool {
@@ -790,9 +796,14 @@ impl Feet {
         (self.goes, self.water, self.looks) = (wish.way, water, yaw);
         let near = &self.near[..self.count];
         // From one mount to another it gets off first.
-        if let Some(r) = self.rider.filter(|r| self.mount != Some(r.mount())) {
+        let leaves = self.rider.filter(|r| self.mount != Some(r.mount()));
+        let place = leaves.and_then(|r| r.gets_off(touch, near));
+        if let (Some(r), None) = (leaves, place) {
+            (self.mount, self.stays) = (Some(r.mount()), true);
+        }
+        if let (Some(r), Some((eyes, velocity))) = (leaves, place)
+        {
             let counts = w.counts;
-            let (eyes, velocity) = r.gets_off(touch, near);
             let walker = Walker::new(eyes, velocity).with_home(r.home());
             *w = if r.mount().needs_room() && r.mount().flies.is_none() {
                 walker

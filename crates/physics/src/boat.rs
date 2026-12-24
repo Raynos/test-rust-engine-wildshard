@@ -4,11 +4,9 @@
 use crate::body::Body;
 use crate::pool::{Here, Near, Pages, Touch};
 use crate::rider::{
-    HOPS, Hull, Mount, OnWater, RADIUS, Rider, SKIN, STALLED, STANDS, Sails, Spar, apart, body,
-    middle, toward, way_of,
+    HOPS, Hull, Mount, OnWater, Rider, SKIN, STALLED, Sails, Spar, apart, toward, way_of,
 };
-use crate::swim::FLOATS;
-use crate::walker::{EYES, STEP, TALL, Wish};
+use crate::walker::{STEP, TALL, Wish};
 use glam::Vec3;
 use rapier3d::control::{CharacterLength::Absolute, KinematicCharacterController};
 use std::f32::consts::TAU;
@@ -68,11 +66,6 @@ const DEEP: f32 = 1.2;
 const COMES: f32 = 40.0;
 const LEVELS: f32 = 12.0;
 const MAST: f32 = 5.0;
-/// One gets off to dry ground this near, and so high over the water at most.
-const STEPS_OFF: f32 = 6.0;
-const QUAY: f32 = 2.2;
-/// Metres from her middle to who swims beside her.
-const BESIDE: f32 = 1.7;
 /// How fast a sail goes over to the other side, in parts of a second.
 const GOES_OVER: f32 = 2.4;
 
@@ -216,18 +209,6 @@ impl Rider {
         }
     }
 
-    /// Where the eyes are of somebody who gets off, and how fast they go then.
-    pub fn gets_off(&self, touch: &Touch, near: &[Near]) -> (Vec3, Vec3) {
-        if self.mount().flies.is_some() {
-            // It stays where it is, and they stand on its deck: see `aboard.rs`.
-            (self.eyes(), self.velocity())
-        } else if self.mount().water == OnWater::Floats {
-            (self.off_board(touch, near), Vec3::ZERO)
-        } else {
-            (self.eyes(), self.velocity())
-        }
-    }
-
     /// Brings what floats to the nearest water that is deep and wide enough for it, its bow away from whoever
     /// called it. `feet` and `yaw` are theirs. None: there is no such water near.
     pub fn afloat(
@@ -274,36 +255,6 @@ impl Rider {
                 fits(ring as f32 * 2.0, round * TAU / 16.0)
             })
         })
-    }
-
-    /// Where the eyes are of somebody who gets off what floats: on dry ground beside it, or else in the water.
-    pub fn off_board(&self, touch: &Touch, near: &[Near]) -> Vec3 {
-        let deck = self.feet();
-        let high = deck.y - self.mount().hovers;
-        let ball = Body::ball(RADIUS * 0.8);
-        let head = deck + Vec3::Y * (TALL - RADIUS);
-        let free = |feet: Vec3| {
-            let to = feet + Vec3::Y * (TALL - RADIUS);
-            touch.out_of(near, &body(), middle(feet)) == Vec3::ZERO
-                && touch
-                    .sweep(near, &Body::ball(RADIUS * 0.6), head, to - head)
-                    .is_none()
-        };
-        let ways = |far: f32| (0..16).map(move |i| way_of(i as f32 * TAU / 16.0) * far);
-        let land = |by: Vec3| {
-            let from = (deck + by).with_y(high + QUAY + ball.radius);
-            let hit = touch.sweep(near, &ball, from, Vec3::NEG_Y * (QUAY + 0.3))?;
-            let feet = from.with_y(hit.point.y + SKIN * 4.0);
-            (hit.part > 0.0 && hit.normal.y > STANDS && free(feet)).then_some(feet)
-        };
-        let dry =
-            (2..=(STEPS_OFF / 0.75) as u32).find_map(|k| ways(k as f32 * 0.75).find_map(land));
-        let feet = dry.or_else(|| {
-            let sides = [1.0, -1.0].map(|s| self.left() * s * BESIDE);
-            let beside = |by: Vec3| (deck + by).with_y(high - FLOATS);
-            sides.into_iter().map(beside).find(|&f| free(f))
-        });
-        feet.unwrap_or(deck) + Vec3::Y * EYES
     }
 
     /// One step on the water.
@@ -419,9 +370,5 @@ impl Rider {
             self.counts.freed += 1;
         }
         false
-    }
-
-    fn left(&self) -> Vec3 {
-        Vec3::new(self.yaw.cos(), 0.0, -self.yaw.sin())
     }
 }

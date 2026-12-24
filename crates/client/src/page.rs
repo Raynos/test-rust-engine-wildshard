@@ -534,6 +534,7 @@ fn say_waits(window: &Window, shared: &Shared) -> Result<(), JsValue> {
         let text = text.or(match shared.get(Now::HorseWaits) as u32 {
             1 => Some("Your ride is on its way."),
             2 => Some("Your ride can't come: the graphics card or the server doesn't show it."),
+            3 => Some("No room to get off here."),
             _ => None,
         });
         let line = &mut *line.borrow_mut();

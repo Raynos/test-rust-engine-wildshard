@@ -150,7 +150,7 @@ fn pose(r: &Rider) -> Pose {
 impl Aboard {
     /// Whoever had the helm lets go of it.
     fn let_go(mut touch: Touch, ship: Rider) -> Aboard {
-        let (eyes, velocity) = ship.gets_off(&touch, &HERE);
+        let (eyes, velocity) = ship.gets_off(&touch, &HERE).expect("room");
         touch.set_time(0.0);
         touch.put_ship(OWN, 0.0, pose(&ship));
         let walker = Walker::new(eyes, velocity).with_home(ship.home());

@@ -302,7 +302,7 @@ pub enum Now {
     Rides,
     /// B was pressed, and the hero isn't here yet: the board comes with them.
     BoardWaits,
-    /// H was pressed, and the horse isn't here yet: 1. It can't be had: 2.
+    /// H was pressed, and the horse isn't here yet: 1. It can't be had: 2. There was no room to get off, just now: 3.
     HorseWaits,
     /// On the horse. Then `Rides` is 1, too.
     Horse,
