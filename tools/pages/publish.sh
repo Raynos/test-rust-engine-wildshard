@@ -23,6 +23,7 @@
 # engine, and presses "Fly early": it needs the graphics card, waits for its turn there, and
 # is left out with --no-card. `alone.ts` opens every zone alone and in the world, on the card too.
 # `tools/whole` compares each zone's file with its source: rooms, movers, places, walks.
+# `asked.ts` looks whether all is there that the page may ask for.
 # All of it in braces: bash reads a script while it runs, and somebody may change this one meanwhile.
 {
 set -euo pipefail
@@ -110,7 +111,12 @@ if [ -e "$work/page/music.js" ]; then
   node "$work/commit/tools/music/whole.ts" "$music" "$work/page/music.js" || { echo "Not uploaded: $music isn't the music of this page. tools/music/render.ts makes it."; exit 1; }
   ln -sf "$music"/music-*.m4a "$work/in/"
 fi
+# Whatever the page may ask for has to be there, also what only one key in one zone needs. Once before the packing, which
+# takes a while, and once with exactly what goes online.
+asked() { node "$work/commit/tools/pages/asked.ts" "$1" "$2" "$world" || { echo "Not uploaded: the page may ask for files that don't go online. Which ones stands above."; exit 1; }; }
+asked "$work/page" "$work/in"
 node "$work/commit/tools/pages/prepare.ts" "$work/page" "$work/in" "$world" "$work"
+asked "$work/site" "$work/data"
 
 # Every room, every mover, every named place and every walk of the zones' source has to be in these files.
 # rustup's cargo takes the compiler that rust-toolchain.toml names. Homebrew's own one may be older and stand first in PATH.
