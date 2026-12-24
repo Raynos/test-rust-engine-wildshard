@@ -97,6 +97,7 @@ Who: **zones** (sources and picture blocks), **cook** (cook and file form), **gr
 | 20d | The mill wheel doesn't turn | Mossgate | zones | none, stays out |
 | 21 | Border without holes, lighter | Brasscap | zones | 809a796 to f7fd40b |
 | 22 | Off the course lift at the top | Cratefall | zones | 791ea465 |
+| 23 | Trees no longer pure black | Glowfen | zones | 091917f8 |
 
 ## Proof, and what it costs
 
@@ -142,6 +143,7 @@ and not measured.
 | 20d | Not a fault: it stands in the room too | out | 0 |
 | 21 | Border check; 30 pairs of pictures | **yes** | in the files |
 | 22 | Off the lift at the top; 600 walks; one pair | **yes**, pair due | 0 |
+| 23 | Pairs with the glow on; at most 0.5 MB more | on the file | open |
 
 11 blocks everything else: the writer rightly refuses Driftwood's file as it is, and all
 ten zones have to pass that check. 12 is in tonight's files already.
@@ -598,8 +600,8 @@ commits, none of them online yet: 809a7969, 199a15d2 and f7fd40bf.
 
 ## 22. Cratefall: the course lift at the top
 
-**A change that people can see, and wanted.** The beam with the sign "LIFT" hung 1.5 m over
-the platform at its upper stop, right across it. A walker is 1.8 m tall, so whoever waited
+**A change that people can see, and wanted.** The beam with the sign "LIFT" hung 1.5 m
+over the platform at its upper stop, right across it. A walker is 1.8 m tall, so whoever waited
 until the lift stood couldn't get from one half to the other. Found in the play test of
 38, and let in after the freeze by the lead's word.
 
@@ -611,11 +613,40 @@ until the lift stood couldn't get from one half to the other. Found in the play 
   from the middle line 8 of 164 stop at a post, as somebody should.
 - **600 walks:** 1 ended inside something before, 0 now; no falls and no traps in either.
 - **The rest of the pack** is the same: shapes, places, shaders, lifts and winds.
-- **Pictures:** one pair from the ground and one from the platform at the top belong on the
-  recook's sheet. The routes of the walkers in Cratefall have to be made again.
+- **Pictures:** one pair from the ground and one from the platform at the top belong on
+  the recook's sheet. The routes of the walkers in Cratefall have to be made again.
 - **Every other thing that carries people,** in all ten zones: at a stop no other platform
   is cut in two. In Brasscap's Powder Hoist the rock comes up through the floor at the
-  bottom, on a third of it, and one walks up over it. Three zones have nothing that carries.
+  bottom, on a third of it, and one walks up over it. Three zones have nothing
+  that carries.
+
+## 23. Glowfen: the black trees
+
+**A change that people can see, and wanted.** Jake named them: "black blocky spheres". In
+the original the crowns are dark too, but its mist and the wide glow round the caps show
+their shape. Our travel version has much thinner mist, 0.003 for 0.02, so that the fen can
+be seen from its neighbours, and before a bright sky the trees stood there pure black.
+
+- **Cure:** the original's mist comes back, but low: it is down to a third 8 m up. What
+  glows (caps, lotus, runes, lanterns) shines through it with today's thin haze. The caps
+  at a tree's feet light its trunk and crown from below, faintly, stored at each point.
+- **Colour of a crown,** drawn on the processor without the page's glow, one tree:
+
+| From | Original | Before | Now |
+| --- | --- | --- | --- |
+| 20 m | 7, 7, 18 | 0, 0, 0 | 7, 6, 15 |
+| 60 m | 7, 21, 44 | 0, 0, 0 | 3, 9, 23 |
+| 150 m | 4, 21, 46 | 0, 4, 10 | 3, 16, 37 |
+
+- **Seen from afar:** as many bright points as before, within 2%, from 60, 100 and 150 m
+  and from two sides outside the zone. From outside, fainter points are 10 to 16% fewer.
+- **The same as before:** shapes and places of everything but the trees' stored colours,
+  walls, lifts. The room's own version is the same byte for byte. Chrome takes the
+  shaders.
+- **On the finished file, two conditions:** it is at most 0.5 MB larger than the one
+  online, and pairs from the real page, with the glow of lamps and caps, are right from
+  12, 40 and 150 m and from a neighbour. If not, 091917f8 is taken back alone.
+- **The crowns' corners stay.** The original has them.
 
 ## The ten packs
 
@@ -625,7 +656,8 @@ pictures, movers. Everything that differs:
 
 | Zone | What differs from online | Entry |
 | --- | --- | --- |
-| Village, Driftwood, Glowfen | nothing, byte for byte | |
+| Village, Driftwood | nothing, byte for byte | |
+| Glowfen | low mist, light on 70 trees, own shader for what glows | 23 |
 | Nalati | the wooden solid faces up | 18b |
 | Cratefall | lift's mast 0.5 m higher; 81 unused lake points gone | 22 |
 | Signal Dunes | two spaces in one shader | |
