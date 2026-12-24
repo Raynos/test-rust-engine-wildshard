@@ -33,6 +33,9 @@ const STAYS_BY: usize = 1;
 pub const PLACES: usize = ROOM[0] + STAYS_BY;
 /// Seconds in which one level grows over into the next.
 const GROWS: f32 = 0.25;
+/// Seconds in which somebody new isn't seen while their hero is on its way. After that the spirit stands in, and
+/// the hero comes out of it as a shape of light.
+const WAITS: f32 = 5.0;
 /// Smaller than so many pixels nobody is drawn.
 const PIXELS: f32 = 2.0;
 /// Metres from head to foot, and those round a body that must be out of the picture before it isn't drawn.
@@ -127,6 +130,8 @@ struct One {
     light: u32,
     place: Place,
     worn: Option<Worn>,
+    /// Seconds without anybody's body.
+    waited: f32,
     /// By seat: those that one sees.
     walkers: [Option<Walker>; SEATS],
     level: usize,
@@ -558,6 +563,7 @@ impl Others {
                     light,
                     place: Place::default(),
                     worn: None,
+                    waited: 0.0,
                     walkers: Default::default(),
                     level: GONE,
                     next: None,
@@ -628,7 +634,8 @@ impl One {
                     self.worn = None;
                 }
             }
-            None => self.worn = Worn::new(wanted, here),
+            None if here(wanted) || self.waited >= WAITS => self.worn = Worn::new(wanted, here),
+            None => self.waited += dt,
         }
     }
 
@@ -673,7 +680,8 @@ impl One {
                 None => to = NEAR + 1,
             }
         }
-        if first {
+        // Whoever was waited for doesn't jump into the picture.
+        if first && self.waited == 0.0 {
             self.level = to;
         } else if to != self.level {
             self.next = Some((to, 0.0));
@@ -827,6 +835,43 @@ mod tests {
             }
             n
         }
+    }
+
+    /// The first picture of somebody else was once a shape of light: the spirit, turning into them.
+    #[test]
+    fn whoever_is_new_comes_as_themselves_or_a_little_later_as_the_spirit() {
+        let hero = Hero::read(POST).unwrap();
+        let library = Library::new(&hero);
+        // The seconds after which their hero is here, and who is seen after so many frames.
+        let seen = |comes: f32, frames: usize| {
+            let (mut people, mut crowds) =
+                (Others::default(), [Crowd::default(), Crowd::default()]);
+            let mut one = person(1, Vec3::new(0.0, 0.0, -20.0));
+            one.choice = Choice::Always(Who::ROOK);
+            let mut light = false;
+            for i in 0..frames {
+                let [a, b] = &mut crowds;
+                let kind = |who, crowd| Kind {
+                    who,
+                    hero: &hero,
+                    library: &library,
+                    crowd,
+                };
+                let rook = (i as f32 * DT >= comes).then(|| kind(Who::ROOK, b));
+                let kinds = &mut [Some(kind(Who::SPIRIT, a)), rook, None];
+                let herds = &mut Default::default();
+                people.go(&[one], sight(), kinds, herds, |_| None, |_| 0, DT, TAKES);
+                light |= people.all[0]
+                    .worn
+                    .is_some_and(|w| w.part(Who::SPIRIT).is_some());
+            }
+            (people.all[0].worn.map(|w| w.who()), light)
+        };
+        assert_eq!(seen(0.0, 1), (Some(Who::ROOK), false));
+        assert_eq!(seen(2.0, 60), (None, false));
+        assert_eq!(seen(2.0, 180), (Some(Who::ROOK), false));
+        assert_eq!(seen(60.0, 330), (Some(Who::SPIRIT), true));
+        assert_eq!(seen(6.0, 420), (Some(Who::ROOK), true));
     }
 
     #[test]
