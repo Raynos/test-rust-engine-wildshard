@@ -22,6 +22,14 @@ pub struct Level {
 
 /// All of them, and how many copies of each model the zone places.
 pub fn read(file: &[u8]) -> Result<(Vec<Level>, FxHashMap<u32, u32>), String> {
+    let (levels, copies, _) = read_ends(file)?;
+    Ok((levels, copies))
+}
+
+/// The same, and up to which distance any copy of a model is drawn, counted for a model as large as it was made. After that
+/// the zone's own shape stands for it, or it's gone, so nobody sees its coarser forms.
+pub type Read = (Vec<Level>, FxHashMap<u32, u32>, FxHashMap<u32, f32>);
+pub fn read_ends(file: &[u8]) -> Result<Read, String> {
     let say = |e| format!("{e:?}");
     let s = Shard::parse(file).map_err(say)?;
     let pages = s.decode_all_pages().map_err(say)?;
@@ -29,12 +37,17 @@ pub fn read(file: &[u8]) -> Result<(Vec<Level>, FxHashMap<u32, u32>), String> {
     bytemuck::cast_slice_mut::<u128, u8>(&mut words)[..pages.len()].copy_from_slice(&pages);
     let bytes: &[u8] = bytemuck::cast_slice(&words);
     let until = |g: u32| s.tables.groups.get(g).map_or(0.0, |g| g.error * K_OVER_LIMIT);
-    let (mut out, mut copies) = (Vec::new(), FxHashMap::default());
+    let (mut out, mut copies, mut ends) = (Vec::new(), FxHashMap::default(), FxHashMap::default());
     for (i, e) in s.tables.pages.iter().enumerate() {
         let b = &bytes[i * format::PAGE_SIZE..][..format::PAGE_SIZE];
         if e.kind == format::page_kind::INSTANCES {
-            for r in format::Page::parse_instances(b).map_err(say)?.0 {
+            let (runs, list) = format::Page::parse_instances(b).map_err(say)?;
+            for r in runs {
                 *copies.entry(r.model as u32).or_insert(0) += r.count as u32;
+                let end = if r.gone_at > 0.0 { r.gone_at.min(until(e.first_group)) } else { until(e.first_group) };
+                let least = list[r.first as usize..][..r.count as usize].iter().map(|c| c.scale.map(|v| crate::half::decode(v).abs()).into_iter().fold(0.0, f32::max));
+                let most = ends.entry(r.model as u32).or_insert(0f32);
+                *most = least.map(|size| end / size.max(1e-3)).fold(*most, f32::max);
             }
         }
         if e.kind != format::page_kind::GEOMETRY {
@@ -60,7 +73,7 @@ pub fn read(file: &[u8]) -> Result<(Vec<Level>, FxHashMap<u32, u32>), String> {
             });
         }
     }
-    Ok((out, copies))
+    Ok((out, copies, ends))
 }
 
 /// Little endian, all of four bytes. First `LVL1`, the number of models and of clusters. By model: number, copies.

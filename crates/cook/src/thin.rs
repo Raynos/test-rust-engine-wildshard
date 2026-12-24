@@ -286,7 +286,7 @@ impl Source {
 
 /// Every step of a large file against its finest shapes, from 35 m to 9 km.
 pub fn count(file: &[u8]) -> Result<Vec<Step>, String> {
-    let (mut all, copies) = crate::levels::read(file)?;
+    let (mut all, copies, ends) = crate::levels::read_ends(file)?;
     all.retain(looked_at);
     let mut models: std::collections::BTreeMap<u32, Vec<Level>> = Default::default();
     for c in all {
@@ -301,7 +301,9 @@ pub fn count(file: &[u8]) -> Result<Vec<Step>, String> {
             continue;
         }
         let copies = if model == 0 { 1 } else { copies.get(&model).copied().unwrap_or(0) };
-        for step in &mut steps {
+        // Its copies are drawn up to here.
+        let end = if model == 0 { f32::MAX } else { ends.get(&model).copied().unwrap_or(0.0) };
+        for step in steps.iter_mut().filter(|s| s.distance < end) {
             source.look(&drawn(clusters, step.distance), step.distance / K_OVER_LIMIT, model, copies, step);
         }
     }
