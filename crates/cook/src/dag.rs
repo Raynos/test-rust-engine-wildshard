@@ -43,8 +43,11 @@ fn most_triangles(error: f32) -> usize {
 const FAR_STRAY: f32 = 36.0;
 /// Of a pixel: what is slimmer needn't be kept.
 const FAINT: f64 = 0.1;
-/// The same for branches among leaves.
-const HIDDEN: f64 = 0.5;
+/// Metres: steps with a larger error don't look after slim parts, since hardly any are wide enough to be seen. A zone may
+/// have a few hundred triangles then.
+const OLD_RULES: f32 = 2.0;
+/// The same for branches, which are hidden among leaves.
+const HIDDEN: f32 = 0.25;
 /// The side of the squares whose highest places make the skyline, in metres.
 const SKYLINE: f64 = 60.0;
 /// How often the far record is made again with more places held.
@@ -2369,8 +2372,8 @@ impl Builder<'_> {
             carry: !step.whole,
             rough: false,
             // The far record has only so many points for a whole zone. A post that keeps its width there takes them from the land.
-            parts: step.target.is_none(),
-            faint: if self.hidden { HIDDEN } else { FAINT },
+            parts: step.target.is_none() && step.error * self.scale <= if self.hidden { HIDDEN } else { OLD_RULES } * 1.001,
+            faint: FAINT,
             stays: !self.hidden,
         };
         let is_locked = |k| locked.binary_search(&k).is_ok();

@@ -230,7 +230,9 @@ struct Work<'a> {
     strict: Vec<f64>,
     /// By place: what is around it is too slim to be made out.
     faint: Vec<bool>,
-    /// By place: it's on something slim, so what is seen of it has to stay, see `keeps`.
+    /// Half as wide as that, and nothing holds it.
+    dust: Vec<bool>,
+    /// By place: it's on something slim or on a board, so what is seen of it has to stay, see `keeps`.
     slim: Vec<bool>,
     /// How much looks count, up to 1: see `Goal::fair`.
     fade: f64,
@@ -560,13 +562,16 @@ impl<'a> Work<'a> {
             whole: vec![false; mesh.tris.len()],
             strict: vec![1.0; if goal.parts { keys.len() } else { 0 }],
             faint: vec![false; if goal.parts { keys.len() } else { 0 }],
+            dust: Vec::new(),
             slim: vec![false; if goal.parts { keys.len() } else { 0 }],
         };
         if goal.parts {
-            let all: Vec<(f64, bool, bool)> = (0..keys.len()).map(|p| w.strictness(p)).collect();
+            let all: Vec<(f64, f64, bool)> = (0..keys.len()).map(|p| w.strictness(p)).collect();
             w.strict = all.iter().map(|a| a.0).collect();
-            w.faint = all.iter().map(|a| a.1).collect();
-            w.slim = all.iter().map(|a| a.2).collect();
+            let limit = goal.faint * goal.budget;
+            w.faint = all.iter().map(|a| a.1 < limit).collect();
+            w.dust = all.iter().map(|a| a.1 < 0.5 * limit).collect();
+            w.slim = (0..keys.len()).map(|p| all[p].2 || w.board(p)).collect();
             if goal.stays {
                 w.hold_together();
             }
@@ -998,27 +1003,57 @@ impl<'a> Work<'a> {
 
     /// How many times more a move counts at a place, squared, since what it is on is slim there: a post, a rope, a root.
     /// Its width is the second of its three sizes, so a board or a wall isn't slim, however thin.
-    /// Also whether it's too slim to be made out, and whether it's slim at all.
-    fn strictness(&self, p: usize) -> (f64, bool, bool) {
+    /// Also its width, if that's less than `SLIM` errors, and whether it's slim at all.
+    fn strictness(&self, p: usize) -> (f64, f64, bool) {
         let wide = SLIM * self.goal.budget;
         let mut width = self.width(p, wide).1;
         // What bends looks wider the further one looks.
         for _ in 0..3 {
             if width >= wide {
-                return (1.0, false, false);
+                return (1.0, f64::MAX, false);
             }
             width = width.min(self.width(p, width).1);
         }
-        let faint = width < self.goal.faint * self.goal.budget;
         // `width` looks a quarter further than it's told.
         let (long, across) = self.width(p, LONG / 1.25 * width);
         if long < LONG * width || across > 1.6 * width {
-            return (1.0, faint, false);
+            return (1.0, width, false);
         }
-        ((wide / width.max(1e-3 * wide)).powi(2), faint, true)
+        ((wide / width.max(1e-3 * wide)).powi(2), width, true)
+    }
+    /// Whether a place is on a board thinner than an error. Its back could fold onto its front, and nothing would be far
+    /// from where it was, but from behind one would look through it.
+    fn board(&self, p: usize) -> bool {
+        let mut near = self.neighbours(p);
+        near.push(p);
+        let mut tris: Vec<u32> = near.iter().flat_map(|&k| self.around[k].iter().copied()).collect();
+        tris.sort_unstable();
+        tris.dedup();
+        let (mut most, mut way) = (0.0, DVec3::ZERO);
+        let normals: Vec<DVec3> = tris.iter().map(|&t| cross(&self.pos, self.corners(t))).collect();
+        for n in &normals {
+            if n.length_squared() > most {
+                (most, way) = (n.length_squared(), n.normalize());
+            }
+        }
+        // Only what lies along it: a roof has a board on either side of its ridge.
+        let (mut front, mut back, mut deep) = (0.0, 0.0, (f64::MAX, f64::MIN));
+        for (n, &t) in normals.iter().zip(&tris) {
+            let d = n.dot(way);
+            if d.abs() < 0.9 * n.length() || d == 0.0 {
+                continue;
+            }
+            *if d > 0.0 { &mut front } else { &mut back } += d.abs();
+            for k in self.corners(t) {
+                let at = self.pos[k].dot(way);
+                deep = (deep.0.min(at), deep.1.max(at));
+            }
+        }
+        back >= NARROW * front && deep.1 - deep.0 < self.goal.budget
     }
     /// What is too slim to be made out stays all the same if it's all there is of a thing longer than an error, if it holds
-    /// two parts together that are seen, as the pole does a lamp, or if it goes on in another group.
+    /// two parts together that are seen, as the pole does a lamp, or if it goes on in another group. Not what is slimmer than
+    /// half of what can't be made out: a zone has thousands of fence posts, and from afar each would take its six triangles.
     fn hold_together(&mut self) {
         fn find(root: &mut [u32], mut i: u32) -> u32 {
             while root[i as usize] != i {
@@ -1060,7 +1095,7 @@ impl<'a> Work<'a> {
         for p in 0..self.at.len() {
             if self.faint[p] {
                 let &(beside, holds, lo, hi) = &parts[&root[p]];
-                self.faint[p] = !holds && (beside != u32::MAX || (hi - lo).length() < budget);
+                self.faint[p] = !holds && (beside != u32::MAX || (hi - lo).length() < budget) || self.dust[p];
             }
         }
     }
@@ -1776,6 +1811,39 @@ mod tests {
     }
 
     #[test]
+    fn a_board_keeps_both_its_faces() {
+        // 24 by 60 and 2 thick, in 48 squares a side, at errors of 5 and 10: too wide to be slim, and thin enough to fold.
+        let v = |x: u32, y: u32, z: u32| plain([WIDE + x * 400, WIDE + y * 500, WIDE + z * 200]);
+        let mut tris = Vec::new();
+        let mut face = |a, b, c, d| tris.extend([[a, b, c], [a, c, d]]);
+        for (x, y) in (0..6).flat_map(|x| (0..12).map(move |y| (x, y))) {
+            face(v(x, y, 0), v(x, y + 1, 0), v(x + 1, y + 1, 0), v(x + 1, y, 0));
+            face(v(x, y, 1), v(x + 1, y, 1), v(x + 1, y + 1, 1), v(x, y + 1, 1));
+        }
+        for x in 0..6 {
+            face(v(x, 0, 0), v(x + 1, 0, 0), v(x + 1, 0, 1), v(x, 0, 1));
+            face(v(x, 12, 0), v(x, 12, 1), v(x + 1, 12, 1), v(x + 1, 12, 0));
+        }
+        for y in 0..12 {
+            face(v(0, y, 0), v(0, y, 1), v(0, y + 1, 1), v(0, y + 1, 0));
+            face(v(6, y, 0), v(6, y + 1, 0), v(6, y + 1, 1), v(6, y, 1));
+        }
+        let mesh = Mesh::build(tris.into_iter());
+        let whole = 2400.0 * 6000.0;
+        for budget in [250.0, 500.0, 1000.0] {
+            let left = made(&mesh, &|_| false, Goal { faint: 0.1, ..goal(budget, true) });
+            let mut sides = [0.0f64; 2];
+            for t in &left {
+                let p = t.map(|v| grid_vec(v.pos));
+                let z = (p[1] - p[0]).cross(p[2] - p[0]).z / 2.0;
+                sides[(z > 0.0) as usize] += z.abs();
+            }
+            println!("board at {budget}: {:.2} and {:.2} of its faces with {} triangles", sides[0] / whole, sides[1] / whole, left.len());
+            assert!(sides.iter().all(|s| *s > 0.6 * whole), "{budget}: {sides:?} of {whole}");
+        }
+    }
+
+    #[test]
     fn what_is_too_slim_to_be_seen_neither_vanishes_whole_nor_falls_in_two() {
         // A mast of 20 by 6,000 at an error of 1,000: a fiftieth of a pixel.
         let mast = tube(6, 20, 20.0, 6000.0);
@@ -1787,14 +1855,15 @@ mod tests {
             let y = t.iter().flatten().map(|v| v.pos[1]);
             y.clone().max().unwrap_or(0) - y.min().unwrap_or(0)
         };
-        let run = |tris: Vec<[Vert; 3]>, stays| {
+        let run = |tris: Vec<[Vert; 3]>, stays, faint| {
             let mesh = Mesh::build(tris.into_iter());
-            let mut left = made(&mesh, &|_| false, Goal { faint: 0.25, stays, ..goal(1000.0, true) });
+            let mut left = made(&mesh, &|_| false, Goal { faint, stays, ..goal(1000.0, true) });
             left.retain(|t| { let p = t.map(|v| grid_vec(v.pos)); (p[1] - p[0]).cross(p[2] - p[0]).length() > 1.0 });
             left
         };
-        assert!(long(&run(mast.clone(), true)) > 5000);
-        assert!(long(&run(mast.clone(), false)) < 3000, "without the rule it goes");
+        assert!(long(&run(mast.clone(), true, 0.03)) > 5000);
+        assert!(long(&run(mast.clone(), true, 0.05)) < 3000, "less than half of that may go");
+        assert!(long(&run(mast.clone(), false, 0.03)) < 3000, "without the rule it goes");
         // Between a foot and a head it holds, though the head alone would do.
         let join = |y: u32, b: Vert| { 
             let ring: Vec<Vert> = mast.iter().flatten().filter(|v| v.pos[1] == y).copied().collect();
@@ -1806,7 +1875,7 @@ mod tests {
         lamp.push(join(WIDE + 6000, head[0][0]));
         lamp.extend(foot);
         lamp.extend(head);
-        let left = run(lamp, true);
+        let left = run(lamp, true, 0.03);
         // It may end in a point less than an error from the head.
         let thin = (5..50).flat_map(|i| width(&left, WIDE as f64 + 0.37 + 100.0 * i as f64)).fold(f64::MAX, f64::min);
         assert!(thin > 2.0, "{thin} wide at its thinnest");
