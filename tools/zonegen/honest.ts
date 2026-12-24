@@ -31,10 +31,10 @@ export interface Record { seed: number; land: string; tier: string; triangles: n
 
 /** Runs a program at the lowest priority. Gives its words, how long it took, and what `time -l` says of its processor time and memory. */
 function run(program: string, args: string[]): Promise<{ text: string; code: number; ms: number; cpu: number; peakMB: number }> {
-  const t0 = performance.now(), all = ['/usr/bin/time', '-l', 'nice', '-n', '20', program, ...args], [first, ...rest] = all;
-  return new Promise((done) => execFile(first, rest, { maxBuffer: 1 << 28, env: { ...process.env, COOK_THREADS: '4' } }, (error, out, err) => {
-    const [real = (performance.now() - t0) / 1000, user = 0, sys = 0] = /([\d.]+) real\s+([\d.]+) user\s+([\d.]+) sys/.exec(err)?.slice(1).map(Number) ?? [], peak = /(\d+)\s+maximum resident set size/.exec(err)?.[1];
-    done({ text: out + err.replace(/\n\s+[\d.]+ real[\s\S]*$/, ''), code: error ? 1 : 0, ms: real * 1000, cpu: (user + sys) * 1000, peakMB: Number(peak ?? 0) / 1e6 });
+  const t0 = performance.now(), mac = process.platform === 'darwin', all = ['/usr/bin/time', mac ? '-l' : '-v', 'nice', '-n', '20', program, ...args], [first, ...rest] = all;
+  return new Promise((done) => execFile(first, rest, { maxBuffer: 1 << 28, env: { ...process.env, COOK_THREADS: process.env.COOK_THREADS ?? '4' } }, (error, out, err) => {
+    const [real = (performance.now() - t0) / 1000, user = 0, sys = 0] = (mac ? /([\d.]+) real\s+([\d.]+) user\s+([\d.]+) sys/.exec(err)?.slice(1).map(Number) : [(performance.now() - t0) / 1000, ...['User', 'System'].map((k) => Number(new RegExp(`${k} time \\(seconds\\): ([\\d.]+)`).exec(err)?.[1] ?? 0))]) ?? [], peak = mac ? /(\d+)\s+maximum resident set size/.exec(err)?.[1] : Number(/Maximum resident set size \(kbytes\): (\d+)/.exec(err)?.[1] ?? 0) * 1024;
+    done({ text: out + err.replace(/\n\s+[\d.]+ real[\s\S]*$|\s*Command being timed:[\s\S]*$/, ''), code: error ? 1 : 0, ms: real * 1000, cpu: (user + sys) * 1000, peakMB: Number(peak ?? 0) / 1e6 });
   }));
 }
 
