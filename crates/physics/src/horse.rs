@@ -45,3 +45,24 @@ pub static CAMEL: Mount = Mount {
     paces: Some([2.4, 5.5, 7.5, 11.5]),
     wades: Some(1.0),
 };
+
+/// The boar of Mossgate: quick off the mark, quick round a corner, and he leaps like no other.
+pub static BOAR: Mount = Mount {
+    fastest: 16.5,
+    off_road: 16.5,
+    speeds_up: 10.0,
+    coasts: [5.0, 0.35],
+    brakes: 15.0,
+    eases_off: 12.0,
+    stops: 24.0,
+    turns: [4.6, 1.9],
+    hovers: 0.45,
+    // Up to 2.4 m.
+    jump: 10.3,
+    jumps: 1,
+    nose: 1.2,
+    // Walk, trot, gallop and charge, as in `boar.wshero`.
+    paces: Some([2.0, 5.5, 12.5, 16.5]),
+    // His legs are short.
+    wades: Some(0.7),
+};

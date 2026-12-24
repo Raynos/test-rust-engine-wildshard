@@ -419,12 +419,13 @@ colour. Drag it, zoom with the wheel or two fingers, click a place and press "Go
 over what stands there, on foot on the ground. The small map turns with the camera, so left on it is left on
 the screen. `map.js` comes last, and until it is there M does nothing. Its pictures: `tools/map/README.md`.
 
-**H** calls the zone's own mount, and sends it away again: in Signal Dunes its camel, and Nalati's horse wherever a
-zone has none (`crates/client/src/steeds.rs`). Both have four paces. With a key held the horse canters (8.6 m/s), with
-Shift he gallops (14.8); the camel does 7.5 and 11.5. On a phone the thumb chooses, at the edge of its stick the gallop.
-They jump about a metre high, once, go into water up to the belly and no further, and stop at walls. The files,
-`data/horse.wshero` (0.8 MB) and `data/camel.wshero` (1.3 MB), are fetched at the first H that needs them. Without one
-the page says so, and one stays on foot. Any hero sits on them: `crates/hero/src/sit.rs`.
+**H** calls the zone's own mount, and sends it away again: in Signal Dunes its camel, in Mossgate its boar, and
+Nalati's horse wherever a zone has none (`crates/client/src/steeds.rs`). All have four paces. With a key held the
+horse canters (8.6 m/s), with Shift he gallops (14.8); the camel does 7.5 and 11.5, the boar 12.5 and 16.5. On a
+phone the thumb chooses, at the edge of its stick the gallop. They jump about a metre high, once, the boar more
+than two, go into water up to the belly and no further, and stop at walls. The files, `data/horse.wshero` (0.8 MB),
+`data/camel.wshero` (1.3 MB) and `data/boar.wshero` (0.5 MB), are fetched at the first H that needs them. Without
+one the page says so, and one stays on foot. Any hero sits on them: `crates/hero/src/sit.rs`.
 
 All four need the zone's solid shapes, which come after the picture. A zone cooked before
 2026-12-22 has none: the page says so, nothing in it stops the camera, and F stays in flight.

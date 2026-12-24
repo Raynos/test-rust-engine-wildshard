@@ -17,7 +17,7 @@ mod horse;
 mod index;
 mod rider;
 mod scene;
-pub use horse::{CAMEL, HORSE};
+pub use horse::{BOAR, CAMEL, HORSE};
 pub use rider::{BOARD, FASTEST, HOVERS, Mount, Rider, Riding};
 pub use scene::Moved;
 mod climb;
