@@ -579,39 +579,57 @@ pub fn uses(b: &Brain) -> [[[f32; 3]; 2]; 3] {
     out
 }
 
-/// Who needs the tiles, zone by zone: what the zones' top groups wear, their skies, their pictures, and the rest: what is
-/// seen to 2 m, to 8, and further. A tile counts once, for the first of these.
-pub fn tiles_by(b: &Brain) -> Vec<(u32, [u32; 6])> {
-    let mut of: HashMap<u32, usize> = HashMap::new();
-    for n in b.nodes.iter().filter(|n| n.is(USED) && n.tex_on != 0) {
-        let content = b.places[n.cell as usize].content;
-        let a = &b.pages.assets[n.asset as usize];
-        let mut at = a.tex;
-        for i in 0..usize::from(a.tex_n) {
-            let t = b.tex_lists.step(&mut at, i);
-            if n.tex_on >> i & 1 == 0 || t.is_near() {
+/// The land in view against full detail, by how far away it is: to 30 m, 100, 300, 1,000, 3,000, and further. How much of
+/// the picture it takes up, roughly, how many pixels it is wrong by on average, and the most.
+pub fn bands(b: &Brain) -> [[f32; 3]; 6] {
+    let mut out = [[0.0f32; 3]; 6];
+    for (id, n) in b.nodes.iter().enumerate().filter(|(_, n)| n.is(USED) && n.is(ON) && !n.is(FIXED) && !n.is(COPIES) && b.sees(n.cell, &n.bx)) {
+        let at = b.local(n.cell);
+        for (bit, k, reach) in finer(b, id).filter(|(_, k, _)| k.tier & crate::meta::MODEL == 0) {
+            if n.kids_on >> bit & 1 == 1 {
                 continue;
             }
-            let Some(h) = b.tiles.table.get(crate::brain::key(content, t.block)) else { continue };
-            let kind = if t.tiles & crate::meta::SKY != 0 {
-                1
-            } else if n.group == b.zones[content as usize].top.group {
-                0
-            } else if t.tiles & crate::meta::PICTURE != 0 {
-                2
-            } else {
-                { let far = t.reach * b.stats.sharp * b.tex_share; 3 + usize::from(far > 2.0) + usize::from(far > 8.0) }
-            };
-            let was = of.entry(h).or_insert(kind);
-            *was = (*was).min(kind);
+            let bx = k.bounds();
+            let d = box_dist(at, &bx).max(b.nearest(at, n.cell, k.group, false));
+            let by = b.cfg.limit_px * reach / d.max(0.05);
+            let size = (0..3).map(|i| (bx[i + 3] - bx[i]).powi(2)).sum::<f32>().sqrt() * 0.5;
+            let share = (size / d.max(size)).powi(2);
+            let band = [30.0, 100.0, 300.0, 1000.0, 3000.0].iter().take_while(|m| d > **m).count();
+            let o = &mut out[band];
+            o[0] += share;
+            o[1] += share * by;
+            o[2] = o[2].max(by);
         }
     }
-    let mut out: std::collections::BTreeMap<u32, [u32; 6]> = Default::default();
-    for (h, kind) in of {
-        let a = &b.tiles.assets[h as usize];
-        out.entry((a.key >> 32) as u32).or_default()[kind] += u32::from(a.n);
+    let all = out.iter().map(|o| o[0]).sum::<f32>().max(1.0e-6);
+    out.map(|o| [100.0 * o[0] / all, o[1] / o[0].max(1.0e-6), o[2]])
+}
+
+/// The tiles that what is in view would wear if all were as sharp as this picture can show: how many are there, and all.
+pub fn sharp_in_view(b: &Brain) -> [u32; 2] {
+    let share = (b.cfg.rows / (2.0 * (b.cfg.fov_y * 0.5).tan()) / (format::lod::K_OVER_LIMIT * 1.7)).min(1.0);
+    let mut due: HashMap<u64, (bool, u32)> = HashMap::new();
+    for n in b.nodes.iter().filter(|n| n.is(USED) && n.is(ON) && !n.is(FIXED) && b.sees(n.cell, &n.bx)) {
+        let content = b.places[n.cell as usize].content;
+        if n.group == b.zones[content as usize].top.group {
+            continue;
+        }
+        let at = b.local(n.cell);
+        let d = box_dist(at, &n.bx).max(b.nearest(at, n.cell, n.group, false));
+        let a = &b.pages.assets[n.asset as usize];
+        let mut list = a.tex;
+        for i in 0..usize::from(a.tex_n) {
+            let t = b.tex_lists.step(&mut list, i);
+            if t.is_near() || t.tiles & crate::meta::SKY != 0 || d >= (t.reach * share).min(n.reach) {
+                continue;
+            }
+            let key = crate::brain::key(content, t.block);
+            let live = n.tex_on >> i & 1 == 1 && b.tiles.table.get(key).is_some_and(|h| b.tiles.assets[h as usize].state == State::Live);
+            let e = due.entry(key).or_insert((false, t.count()));
+            e.0 |= live;
+        }
     }
-    out.into_iter().collect()
+    due.values().fold([0; 2], |[have, all], &(live, n)| [have + if live { n } else { 0 }, all + n])
 }
 
 /// What is on: zone, group, pages, and the finer groups that stand in for a part of it.
