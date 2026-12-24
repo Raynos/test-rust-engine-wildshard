@@ -195,7 +195,7 @@ impl Default for Params {
             back: 0.8,
             view: true,
             hiding: true,
-            small_sky: 0,
+            small_sky: 1,
             clock: false,
             ms: 6.0,
             hide: 0,

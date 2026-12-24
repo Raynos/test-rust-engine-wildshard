@@ -66,9 +66,9 @@ repeats what they say.
 |                 |          | of detail is shown, 0.25 to 2                  |
 | `hiding`        | 1        | leave out what near ground and buildings hide, |
 |                 |          | where that saves time                          |
-| `smallsky`      | 0        | draw the sky from a smaller picture of it,     |
+| `smallsky`      | 1        | draw the sky from a smaller picture of it,     |
 |                 |          | where that is smooth: 1 where that saves       |
-|                 |          | time, 2 always                                 |
+|                 |          | time, 2 always, 0 never                        |
 | `ms`            | 6        | milliseconds a frame may take on the card; 0   |
 |                 |          | for no limit. The picture gets smaller first,  |
 |                 |          | down to 0.7 of the screen each way, then       |
