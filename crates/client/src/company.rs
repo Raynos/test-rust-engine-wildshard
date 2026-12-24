@@ -264,9 +264,14 @@ impl Company {
             mounted,
             ..
         } = self;
+        let cone = sight.cone();
         people.nearest(sight.eye, |place, k, n| {
             let new = !stood.iter().any(|s| s[place] == n.id);
             let (space, to_sun) = world.light_at(n.at.cell);
+            // Whoever comes back into the picture is as new here.
+            if !cone.sees_near(n.from_camera, to_sun, n.sits) {
+                return;
+            }
             if new || *turn == place {
                 let chest = n.at.from(base) + Vec3::Y * 1.2;
                 lit[place] = feet.sweep(0.05, chest, to_sun * SUN).is_none();
@@ -308,8 +313,11 @@ impl Company {
             let Some(painter) = steeds.get_mut(m.kind).and_then(|s| s.get_mut(place)) else {
                 return;
             };
-            here[m.kind][place] = true;
             let (space, to_sun) = world.light_at(m.at.cell);
+            if !cone.sees_near(m.at.from(sight.eye), to_sun, true) {
+                return;
+            }
+            here[m.kind][place] = true;
             let at = Stand {
                 feet: m.at.pos,
                 from_camera: m.at.from(sight.eye),

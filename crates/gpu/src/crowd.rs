@@ -325,7 +325,7 @@ mod card {
     use std::rc::Rc;
     use wasm_bindgen::prelude::*;
     use web_sys::{
-        GpuBindGroup, GpuBuffer, GpuCommandEncoder, GpuComputePipeline, GpuIndexFormat,
+        GpuBindGroup, GpuBuffer, GpuComputePassEncoder, GpuComputePipeline, GpuIndexFormat,
         GpuRenderPassEncoder, GpuRenderPipeline,
     };
 
@@ -655,13 +655,15 @@ mod card {
             pools.write(&self.asks, 0, std::slice::from_ref(self.crowd.asks()));
         }
 
+        pub fn is_there(&self) -> bool {
+            !self.crowd.rows().is_empty()
+        }
         /// Bones and light, after the lists of what is seen are written.
-        pub fn prepare(&self, encoder: &GpuCommandEncoder, pools: &Pools) {
+        pub fn prepare(&self, pass: &GpuComputePassEncoder, pools: &Pools) {
             let many = self.crowd.rows().len() as u32;
             if many == 0 {
                 return;
             }
-            let pass = encoder.begin_compute_pass();
             pass.set_bind_group(0, Some(&self.scene));
             pass.set_bind_group(1, Some(&self.steps[0]));
             pass.set_pipeline(&self.works[0]);
@@ -673,7 +675,6 @@ mod card {
                 pass.set_pipeline(&self.works[2]);
                 pass.dispatch_workgroups(1);
             }
-            pass.end();
         }
 
         /// The lists of bodies or of boards, or that of the spots.

@@ -53,6 +53,44 @@ pub struct Sight {
     pub size: [u32; 2],
 }
 
+/// Metres that the shadow of one of the nearest reaches at the most, as in hero_row.wgsl.
+const SHADOW: f32 = 14.0;
+/// `ROUND` for a mount and whoever sits on it: some have antlers.
+const ROUND_MOUNT: f32 = 3.6;
+
+/// What is in the picture, as a cone from corner to corner.
+#[derive(Clone, Copy, Debug)]
+pub struct Cone {
+    ahead: Vec3,
+    sin: f32,
+    cos: f32,
+}
+impl Sight {
+    pub fn cone(&self) -> Cone {
+        let half = (self.fov_y / 2.0).tan();
+        let wide = half * self.size[0] as f32 / self.size[1].max(1) as f32;
+        let (sin, cos) = half.hypot(wide).atan().sin_cos();
+        Cone {
+            ahead: self.turn * Vec3::NEG_Z,
+            sin,
+            cos,
+        }
+    }
+}
+impl Cone {
+    /// Whether anything can be seen of a ball, there from the camera.
+    pub fn sees(&self, at: Vec3, radius: f32) -> bool {
+        let along = at.dot(self.ahead);
+        let aside = (at.length_squared() - along * along).max(0.0).sqrt();
+        aside * self.cos - along * self.sin <= radius
+    }
+    /// The same for one of the nearest, whose shadow may be in the picture without them.
+    pub fn sees_near(&self, at: Vec3, to_sun: Vec3, rides: bool) -> bool {
+        let round = if rides { ROUND_MOUNT } else { ROUND };
+        self.sees(at, round) || self.sees(at - to_sun * (SHADOW / 2.0), SHADOW / 2.0 + round)
+    }
+}
+
 /// What there is of a kind of body: `gpu::crowd::CrowdPainter` has it.
 pub struct Kind<'a> {
     pub who: Who,
@@ -77,7 +115,9 @@ pub struct Nearest<'a> {
     pub part: Part,
     pub shows: f32,
     pub player: &'a Player,
+    /// On a board, and on a mount.
     pub rides: bool,
+    pub sits: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -170,8 +210,9 @@ pub struct Others {
     lights: Vec<u32>,
     /// Who is nearest: places in `all`.
     order: Vec<u16>,
-    /// Whose light is next.
+    /// Whose light is next, and whether it is looked for in this frame.
     turn: usize,
+    looks: bool,
 }
 impl Default for Others {
     fn default() -> Self {
@@ -182,6 +223,7 @@ impl Default for Others {
             lights: (0..MOST as u32).rev().collect(),
             order: Vec::with_capacity(MOST),
             turn: 0,
+            looks: false,
         }
     }
 }
@@ -271,11 +313,9 @@ impl Others {
         self.sit(kinds);
         self.meet(others);
         self.sort(sight);
-        let ahead = sight.turn * Vec3::NEG_Z;
-        let half = (sight.fov_y / 2.0).tan();
-        let wide = half * sight.size[0] as f32 / sight.size[1].max(1) as f32;
-        // Half of the angle from corner to corner.
-        let (sin, cos) = half.hypot(wide).atan().sin_cos();
+        let cone = sight.cone();
+        // Whose light is known already is looked at only in every second frame.
+        self.looks = !self.looks;
         let mut asked = 0;
         let order = std::mem::take(&mut self.order);
         for (rank, &i) in order.iter().enumerate() {
@@ -288,11 +328,12 @@ impl Others {
             one.step(&o, kinds, herds, near, dt);
             // Out of the picture nobody is drawn, but they go on.
             let from_camera = o.at.from(sight.eye);
-            let along = from_camera.dot(ahead);
-            let aside = (from_camera.length_squared() - along * along)
-                .max(0.0)
-                .sqrt();
-            if aside * cos - along * sin > ROUND {
+            let round = if one.steed.is_some() {
+                ROUND_MOUNT
+            } else {
+                ROUND
+            };
+            if !cone.sees(from_camera, round) {
                 continue;
             }
             let shares = one.shares();
@@ -305,7 +346,7 @@ impl Others {
             }
             let dark = 1.0 - ((one.off - SPOTS[0]) / (SPOTS[1] - SPOTS[0])).clamp(0.0, 1.0);
             // Everybody whose light isn't known yet, and then in turns.
-            let ask = !one.lit || (rank + MOST - self.turn) % MOST < ASKED;
+            let ask = !one.lit || (self.looks && (rank + MOST - self.turn) % MOST < ASKED);
             // Whoever fades has a part of the pattern less.
             let shows = o.shows.clamp(0.0, 1.0);
             for (k, kind) in kinds.iter_mut().enumerate() {
@@ -378,7 +419,9 @@ impl Others {
             }
         }
         self.order = order;
-        self.turn = (self.turn + ASKED) % self.all.len().next_multiple_of(ASKED).max(ASKED);
+        if self.looks {
+            self.turn = (self.turn + ASKED) % self.all.len().next_multiple_of(ASKED).max(ASKED);
+        }
     }
 
     /// Those that are near enough to be like oneself: their place, the seat of their body, and where they stand.
@@ -419,6 +462,7 @@ impl Others {
                         shows: share.to * o.shows.clamp(0.0, 1.0),
                         player,
                         rides,
+                        sits: one.steed.is_some(),
                     },
                 );
             }
@@ -1113,6 +1157,18 @@ mod tests {
         assert_eq!(after(10.0, 5), (1, 1, 1));
         assert_eq!(after(10.0, 30), (0, 0, 1));
         assert_eq!(after(40.0, 30), (1, 1, 0));
+    }
+
+    #[test]
+    fn a_shadow_can_be_seen_without_whoever_lays_it() {
+        let cone = sight().cone();
+        let (behind, ahead) = (Vec3::new(0.0, -1.7, 6.0), Vec3::new(0.0, -1.7, -6.0));
+        // The sun is low, behind the camera or before it.
+        let sun = Vec3::new(0.0, 0.3, 1.0).normalize();
+        assert!(!cone.sees(behind, ROUND) && cone.sees(ahead, ROUND));
+        assert!(cone.sees_near(behind, sun, false));
+        assert!(!cone.sees_near(behind, sun * Vec3::new(1.0, 1.0, -1.0), false));
+        assert!(cone.sees_near(ahead, -sun, false));
     }
 
     #[test]

@@ -231,9 +231,9 @@ mod card {
     use wasm_bindgen::prelude::*;
     use wasm_bindgen_futures::JsFuture;
     use web_sys::{
-        GpuBindGroup, GpuBindGroupLayout, GpuBuffer, GpuCommandEncoder, GpuComputePipeline,
-        GpuDevice, GpuIndexFormat, GpuRenderPassEncoder, GpuRenderPipeline, GpuShaderModule,
-        GpuTexture,
+        GpuBindGroup, GpuBindGroupLayout, GpuBuffer, GpuCommandEncoder, GpuComputePassEncoder,
+        GpuComputePipeline, GpuDevice, GpuIndexFormat, GpuRenderPassEncoder, GpuRenderPipeline,
+        GpuShaderModule, GpuTexture,
     };
 
     pub(crate) const VERTEX: u32 = 1;
@@ -866,16 +866,12 @@ mod card {
 
         /// Two passes of its own, after the lists of what is seen are written and before the world is drawn:
         /// what the zone says of the light there and of what is under the shadow, and the depth picture as the sun sees it.
-        pub fn prepare(&self, encoder: &GpuCommandEncoder, pools: &Pools) {
-            self.prepare_with(encoder, pools, []);
+        pub fn is_there(&self) -> bool {
+            self.stands
         }
-        /// Of a mount: `riders` stand on the same point, and lay one shadow with it.
-        pub fn prepare_with<'a>(
-            &self,
-            encoder: &GpuCommandEncoder,
-            pools: &Pools,
-            riders: impl IntoIterator<Item = &'a HeroPainter>,
-        ) {
+        /// The first of three steps before the picture. Each is done for all bodies before the next one begins: a
+        /// card takes longer to go from one kind of work to another than for the work.
+        pub fn begin(&self, encoder: &GpuCommandEncoder) {
             if !self.stands {
                 return;
             }
@@ -887,13 +883,28 @@ mod card {
                 0,
                 bytes,
             );
-            let pass = encoder.begin_compute_pass();
+        }
+        /// The second: the ground under it, and what its shadow falls on.
+        pub fn find(&self, pass: &GpuComputePassEncoder, pools: &Pools) {
+            if !self.stands {
+                return;
+            }
             pass.set_bind_group(0, Some(&self.own.ground_light));
             pass.set_pipeline(&self.kind.find);
             pass.dispatch_workgroups_indirect_with_u32(&pools.steps.fill, 0);
             pass.set_pipeline(&self.kind.keep);
             pass.dispatch_workgroups(1);
-            pass.end();
+        }
+        /// The third: its shadow. Of a mount: `riders` stand on the same point, and lay one shadow with it.
+        pub fn lay<'a>(
+            &self,
+            encoder: &GpuCommandEncoder,
+            pools: &Pools,
+            riders: impl IntoIterator<Item = &'a HeroPainter>,
+        ) {
+            if !self.stands {
+                return;
+            }
             if self.on_way.get() == Back::Free {
                 self.on_way.set(Back::Copied);
                 let _ = encoder.copy_buffer_to_buffer_with_u32_and_u32_and_u32(

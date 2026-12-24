@@ -37,6 +37,8 @@ static STEEDS: [Steed; 2] = [
 
 /// So many kinds there are.
 pub const KINDS: usize = STEEDS.len();
+// Everybody in a crowd knows how to sit on so many.
+const _: () = assert!(KINDS <= hero::MOUNTS);
 
 impl Steed {
     /// Its place among them all, and which one has it.
