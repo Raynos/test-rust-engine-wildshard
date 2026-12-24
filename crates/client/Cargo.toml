@@ -12,6 +12,8 @@ crate-type = ["cdylib", "rlib"]
 default = ["page"]
 # The two ways in from a page. Without it, whoever uses only parts of this crate has none of the engine.
 page = []
+# The engine in a program of its own instead of a browser: see crates/stand.
+native = ["dep:stand", "gpu/native"]
 
 [lints]
 workspace = true
@@ -28,10 +30,6 @@ stream = { workspace = true }
 touch = { package = "physics", path = "../physics" }
 
 stand = { workspace = true, optional = true }
-
-[features]
-# The engine in a program of its own instead of a browser: see crates/stand.
-native = ["dep:stand", "gpu/native"]
 
 [dev-dependencies]
 server = { path = "../server" }

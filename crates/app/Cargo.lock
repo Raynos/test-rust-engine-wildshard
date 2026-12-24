@@ -70,8 +70,11 @@ name = "app"
 version = "0.1.0"
 dependencies = [
  "block2 0.6.2",
+ "bots",
+ "bytemuck",
  "client",
  "egui",
+ "glam 0.34.4",
  "image-webp",
  "libc",
  "objc2 0.6.5",
@@ -80,6 +83,7 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "objc2-metal 0.3.2",
  "objc2-quartz-core 0.3.2",
+ "physics",
  "png",
  "serde",
  "serde_json",
@@ -171,6 +175,19 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cdeb9d870516001442e364c5220d3574d2da8dc765554b4a617230d33fa58ef5"
 dependencies = [
  "objc2 0.6.5",
+]
+
+[[package]]
+name = "bots"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "client",
+ "format",
+ "glam 0.34.4",
+ "net",
+ "physics",
+ "server",
 ]
 
 [[package]]

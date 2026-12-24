@@ -498,9 +498,11 @@ pub fn pasted() -> String {
         .output();
     out.map_or(String::new(), |o| String::from_utf8_lossy(&o.stdout).into())
 }
-/// The commit it was made from, if `mac/bundle.sh` made it.
-pub fn build() -> &'static str {
-    option_env!("WILDSHARD_BUILD").unwrap_or("of a test")
+/// Its version, the commit it was made from, and the page's release that it is like, if `mac/bundle.sh` made it.
+pub fn build() -> String {
+    let version = option_env!("WILDSHARD_VERSION").unwrap_or(env!("CARGO_PKG_VERSION"));
+    let build = option_env!("WILDSHARD_BUILD").unwrap_or("of a test");
+    format!("{version}, build {build}")
 }
 
 impl ApplicationHandler<Ring> for App {

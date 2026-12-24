@@ -1096,11 +1096,10 @@ impl Front {
             .pose()
             .map_or("nowhere yet".into(), |p| format!("{p:.1?}"));
         let doing = format!("{:?}", self.mode).to_lowercase();
-        let version = env!("CARGO_PKG_VERSION");
         let [w, h] = s.size;
         let log: Vec<&str> = s.heard.log.iter().rev().map(|l| &l[..]).collect();
         format!(
-            "error    {why}\napp      {version}, build {}\nwindow   {w} x {h} at {}\n\
+            "error    {why}\napp      {}\nwindow   {w} x {h} at {}\n\
              doing    {doing}, for {:.0} s\nat       {at}\nlost     the graphics card {:.0} times\n\
              shaders  {:.0} ready, {:.0} failed\nerrors   {:.0} of the graphics card\n{}\nlatest first:\n{}",
             crate::window::build(),
