@@ -40,7 +40,10 @@ The slowest corner is the place (34,35) on the grid, next to Pine Hollow.
 
 - [ ] **60 FPS without dips at phone size** in Safari's engine, in all ten
       zones. Proof: a flight and a walk in each, no frame over 33 ms.
-- [ ] **It fits a phone.** Proof: at most 300 MB on the graphics card. Now 700.
+- [ ] **The land stays fine on a phone.** In the worst place of Sky Reach its
+      detail falls to 7% today. Proof: no place in ten zones under 60%.
+- [ ] **It fits a phone.** Proof: the smallest memory on the graphics card
+      that turns without a coarse moment. Now about 760 MB; 298 was too few.
 - [ ] **A real iPhone 17 Pro** opens the page, flies and walks for 10 minutes.
       Proof: Jake's phone, and no error report from it.
 
@@ -69,6 +72,12 @@ The slowest corner is the place (34,35) on the grid, next to Pine Hollow.
       somebody who comes later finds it in the same place.
 - [ ] **Others look right:** boats follow the waves, riders lean, and nobody
       starts as a pale figure. Proof: pictures from two tabs.
+- [ ] **Names over heads.** Proof: two tabs, readable at 40 m, hidden behind
+      a wall, and still at most 1.0 ms for 200 players.
+- [ ] **Waving.** Proof: two tabs, on foot and from a mount, on a computer and
+      with the button at phone size.
+- [ ] **20 bots walk around with you.** Proof: one hour, none stuck for more
+      than 10 seconds, at most half a core together.
 - [ ] **Online for everyone.** Proof: two people on two networks meet on the
       public page. Needs Jake's yes for the server.
 

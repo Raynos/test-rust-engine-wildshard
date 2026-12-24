@@ -817,6 +817,14 @@ Nothing is open. All settled on 2026-12-22:
 
 Newest first. Each line says what the plan said, what happened, and what replaced it.
 
+- **2026-12-24, release 38 is the people release.** One release: elk, flying ship, crates that move for everybody,
+  others that look right from far away, 200 players under 1 ms, names over heads, waving, and 20 bots that walk
+  the world. One server on this laptop. The box for each is in docs/DONE.md.
+- **2026-12-24, phone memory: 298 MB was too few.** Counted with the real streamer and ten real zones: 7,168 pages show
+  coarse shapes in a half turn, and even today's 24,000 fall to 7% of the land's detail in Sky Reach. Plant maps by
+  distance save 31 MB for nothing lost. Next: the smallest total that turns cleanly.
+- **2026-12-24, "Fly early".** The page that loads the village first is ready after 4.2 to 5.3 s on a busy Mac, but
+  the horizon showed grey wedges. It doesn't go online like that: the picture comes before the number.
 - **2026-12-24, one recook of all ten zones, overnight.** No more cooks of single zones. In it: walls that get too
   bright from far away, texture positions stored once, the smaller form, floating water, Sky Reach's wall foot,
   bending cloth. Sources and cook are frozen at 01:45; it starts when the Mac is empty. Goal: 380 MB or less, same
