@@ -92,7 +92,7 @@ fn surface_cave(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let gilt = step(.05, p.extra.y) * step(p.extra.y, 1.4);
   let grain = ws_tex(m, $noise, p.pos.xz * 2.7 + p.pos.y * 1.9 + p.view.xz * .6, p.ddx_pos.xz * 2.7, p.ddy_pos.xz * 2.7).r;
   c = c * light * seat + vec3f(1.6, 1.15, .5) * (gilt * (pow(facing, 24.0) * .9 + smoothstep(.78, .9, grain) * 1.5 * (.4 + p.extra.x))) + p.col.rgb * (p.extra.y * select(1.0, fl, p.extra.y > 1.5));
-  return Surface(mix(c, mix(vec3f(.02, .018, .04), vec3f(.02, .09, .11), deep), (1.0 - exp(-p.dist * .013)) * .94), 1.0, n, .9, vec3f(0.0), 0.0, 1.0);
+  return Surface(mix(c, mix(vec3f(.02, .018, .04), vec3f(.02, .09, .11), deep), (1.0 - exp(-min(p.dist, 60.0) * .013)) * .94), 1.0, n, .9, vec3f(0.0), 0.0, 1.0);
 }`,
 });
 void hex;
