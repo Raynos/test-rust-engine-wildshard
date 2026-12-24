@@ -330,6 +330,8 @@ pub enum Now {
     Heading,
     /// The kind of zone there, counted from 1, or 0.
     KindHere,
+    /// Seconds on the clock that moves everything in the world.
+    Clock,
     Count,
 }
 

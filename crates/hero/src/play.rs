@@ -685,6 +685,10 @@ impl Player {
     pub fn saddle(&self, hero: &Hero, tilt: Quat, fast: f32) -> Option<Saddle> {
         Saddle::of(hero, &self.out, tilt, self.yaw, fast)
     }
+    /// What carries it has turned by so many radians.
+    pub fn turn_by(&mut self, by: f32) {
+        self.yaw = apart(0.0, self.yaw + by);
+    }
 
     /// Radians it faces: 0 is +Z, and a quarter turn is +X.
     pub fn yaw(&self) -> f32 {

@@ -7,6 +7,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { comparePacks, touching, type Look, type Move, type Spot } from './compare.ts';
+import { carriesOf, type CarryList } from './carries.ts';
 import { compareWithLast } from './fingerprint.ts';
 import { comparePlaces, compareThings, GROUND, type Change, type Most, type Place } from './places.ts';
 import type { HeroRecipe } from './hero-kit.ts';
@@ -23,6 +24,8 @@ wshard build <zone>     runs the zone, writes out/<slug>.wspack, then cooks it i
 wshard check <zone>     builds twice in fresh processes and compares; checks the travel rules too
 wshard winds <zone>     writes only out/<slug>.winds, the air that carries somebody. build writes it too
 wshard water <zone>     the same for out/<slug>.water, the water that somebody can swim in
+wshard carries <pack>   writes only the .carries beside a pack: the solid shapes of its lifts and ferries, as
+                        zones/<slug>/src/carries.ts (or beside zone.ts) names them. build writes it too
 wshard inspect <pack>   lists what a pack holds
 wshard compare <old pack> <new pack>   finds surface that is gone, new or moved, for a zone that was made lighter
 wshard places <old pack> <new pack> <places.json>   finds named places that moved or were covered, and what went from where
@@ -75,7 +78,7 @@ async function build(): Promise<number> {
   // A trial, with --out, is compared too, but leaves the file as it is. `check` compares for its two builds.
   const last = flags.rough || process.env.WSHARD_FINGERPRINT === 'off' ? null : compareWithLast(folder, reopen(built), { accept: flags.accept, keep: flags.out === undefined });
   if (last?.fault) { console.error(last.fault); return 1; }
-  const { hash } = writePack(out, pack, data); save('winds', built.winds, out); save('water', built.water, out);
+  const { hash } = writePack(out, pack, data); save('winds', built.winds, out); save('water', built.water, out); await saveCarries(readPack(out), folder, out);
   describe(readPack(out));
   console.log(`  ran the zone in ${((ran - start) / 1000).toFixed(2)} s, wrote ${out} in ${((now() - ran) / 1000).toFixed(2)} s, sha256 ${hash.slice(0, 16)}`);
   const sheets = closeSheets(readPack(out)), leave = tooNear(readPack(out)), never = leave.filter((t) => t.never).length;
@@ -92,6 +95,18 @@ function save(what: Beside, text: string | undefined, pack: string): void {
   const to = `${pack.replace(/\.wspack$/, '')}.${what}`;
   if (!text) { rmSync(to, { force: true }); return; }
   writeFileSync(to, text); console.log(`  wrote ${to}: ${text.split('\n').filter((l) => l && !/^(winds|water|cell) \S+$/.test(l)).length} ${besides[what]}, ${thousands(text.length)} bytes`);
+}
+/** Beside the pack, or away with an old one if nothing carries people there. */
+async function saveCarries(open: OpenPack, folder: string, pack: string): Promise<void> {
+  const to = pack.replace(/\.wspack$/, '') + '.carries', from = [join(folder, 'src', 'carries.ts'), join(folder, 'carries.ts')].find((f) => existsSync(f));
+  const text = from ? carriesOf(open, ((await import(from)) as { carries: CarryList }).carries) : undefined;
+  if (!text) { rmSync(to, { force: true }); return; }
+  writeFileSync(to, text); console.log(`  wrote ${to}: ${text.split('\nmover ').length - 1} that carry people, ${thousands(text.length)} bytes`);
+}
+async function carries(): Promise<number> {
+  const open = readPack(resolve(target));
+  await saveCarries(open, join(fileURLToPath(new URL('../../../zones', import.meta.url)), open.pack.zone.slug), resolve(flags.out ?? target));
+  return 0;
 }
 const only = (what: Beside) => async (): Promise<number> => {
   const { folder, file } = findZone(target), variant = flags.variant as Variant, built = await buildZone(file, { variant, rough: flags.rough });
@@ -248,7 +263,7 @@ async function moves(): Promise<number> {
 }
 
 // `watch` goes here: keep this process alive, rerun buildZone in a child on each save, and hand changed parts to the cook.
-const commands: Record<string, () => number | Promise<number>> = { new: create, build, check, inspect, compare, places, hero, moves, winds: only('winds'), water: only('water') };
+const commands: Record<string, () => number | Promise<number>> = { new: create, build, check, inspect, compare, places, hero, moves, carries, winds: only('winds'), water: only('water') };
 try {
   const run = commands[command ?? ''];
   if (flags.help || !run || !target) { console.log(HELP); process.exitCode = flags.help ? 0 : 1; }

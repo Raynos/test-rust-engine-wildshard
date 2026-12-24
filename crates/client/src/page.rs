@@ -300,6 +300,7 @@ impl Page {
             ("kind", kind.map_or(JsValue::NULL, JsValue::from)),
             ("walking", (now(Now::Way) == 2.0).into()),
             ("riding", (now(Now::Rides) == 1.0).into()),
+            ("clock", now(Now::Clock).into()),
         ])
         .into()
     }

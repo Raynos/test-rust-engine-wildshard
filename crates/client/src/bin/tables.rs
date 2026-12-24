@@ -5,7 +5,8 @@
 //! See `links.rs`.
 //!
 //! `name.shade` beside a zone says how much light its models lose in shade: see `dark_of`. It isn't put online.
-//! `name.winds` and `name.water` beside a zone go into the world's own, if a world file is given: see `write_all`.
+//! `name.winds`, `name.water` and `name.carries` beside a zone go into the world's own, if a world file is given: see
+//! `write_texts`.
 //!
 //! It opens each zone as a loader does, and fails if that takes too much memory. A loader's memory
 //! never shrinks, so what is needed for a moment is gone from a phone until the page is closed.
@@ -147,22 +148,28 @@ fn write_kinds(name: &str, only_check: bool) -> Result<(), String> {
     Ok(())
 }
 
-/// Writes or checks `name.winds` or `name.water` for a world: those of all its zones that have any, each with its
+/// What a zone's text of that kind has wrong.
+type Fault = fn(&str) -> Option<String>;
+/// Texts that a world has in one file, those of all its zones.
+const TEXTS: [(&str, Fault); 3] = [
+    ("winds", |t| touch::Winds::read(t).err()),
+    ("water", |t| touch::Water::read(t).err()),
+    ("carries", |t| touch::Carries::read(t).err()),
+];
+
+/// Writes or checks `name.winds`, `name.water` or `name.carries` for a world: those of all its zones that have any, each with its
 /// name before it.
-fn write_all(
-    name: &str,
-    ending: &str,
-    read: fn(&str) -> Result<(), String>,
-    only_check: bool,
-) -> Result<(), String> {
+fn write_texts(name: &str, (what, fault): (&str, Fault), only_check: bool) -> Result<(), String> {
     let path = Path::new(name);
     let file = std::fs::read(path).map_err(|e| e.to_string())?;
-    let to = path.with_extension(ending);
+    let to = path.with_extension(what);
     let mut out = String::new();
     for f in layout::from_world(&file)?.0 {
-        let from = path.with_file_name(format!("{}.{ending}", f.name));
+        let from = path.with_file_name(format!("{}.{what}", f.name));
         if let Ok(text) = std::fs::read_to_string(&from) {
-            read(&text).map_err(|e| format!("{}: {e}", from.display()))?;
+            if let Some(e) = fault(&text) {
+                return Err(format!("{}: {e}", from.display()));
+            }
             out += &format!("zone {}\n{text}", f.name);
         }
     }
@@ -172,7 +179,7 @@ fn write_all(
     }
     if only_check {
         return Err(format!(
-            "its {ending} is missing or older than its zones': make it anew"
+            "its {what} are missing or older than those of its zones: make them anew"
         ));
     }
     put(&to, out.as_bytes())?;
@@ -271,11 +278,11 @@ fn main() {
         let result = if only_check && name.ends_with(".wasm") {
             check_page(name)
         } else if name.ends_with(".wsworld") {
-            let winds = |t: &str| touch::Winds::read(t).map(drop);
-            let water = |t: &str| touch::Water::read(t).map(drop);
-            write_kinds(name, only_check)
-                .and_then(|()| write_all(name, "winds", winds, only_check))
-                .and_then(|()| write_all(name, "water", water, only_check))
+            write_kinds(name, only_check).and_then(|()| {
+                TEXTS
+                    .iter()
+                    .try_for_each(|t| write_texts(name, *t, only_check))
+            })
         } else {
             write(name, only_check).and_then(|()| check_memory(name))
         };

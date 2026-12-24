@@ -47,6 +47,10 @@ impl Coming {
             Ok(())
         })
     }
+    /// Only the text, by `come`.
+    pub fn text(ending: &'static str) -> Self {
+        Self::new(ending, |_, _, _| Ok(()))
+    }
     fn new(ending: &'static str, give: Give) -> Self {
         Self {
             ending,
@@ -64,14 +68,20 @@ impl Coming {
         names: impl FnOnce() -> String,
         feet: &mut Feet,
     ) -> Option<String> {
+        let text = self.come(p)?;
+        let given = (self.give)(&text, &names(), feet);
+        given.err().map(|e| format!("no {}: {e}", self.ending))
+    }
+
+    /// Asks for the file when it is first called, and gives its text once it is there.
+    pub fn come(&mut self, p: &Params) -> Option<String> {
         match &*self.state.borrow() {
             State::Off if self.tries < TRIES => {}
             State::Here(_) => {}
             _ => return None,
         }
         if let State::Here(text) = self.state.replace(State::Done) {
-            let given = (self.give)(&text, &names(), feet);
-            return given.err().map(|e| format!("no {}: {e}", self.ending));
+            return Some(text);
         }
         // A page of one zone alone takes that one's own list.
         let name = p.world.as_ref().or(match &p.zones[..] {
