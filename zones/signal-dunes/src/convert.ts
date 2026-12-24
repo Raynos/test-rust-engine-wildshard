@@ -1,13 +1,14 @@
 // Turns what the room built into what the engine can carry. The room hides twenty stuffs behind one number on each point; here every
 // shape is split by that number, and each part gets the short shader that draws its stuff.
-import { BufferAttribute, BufferGeometry, Color, Matrix4, Mesh, ShaderLib, Vector3, type Material, type Object3D, type Texture } from 'three';
-import type { SurfaceMaterial } from '@engine2/sdk';
+import { BufferAttribute, BufferGeometry, Color, InstancedMesh, Matrix4, Mesh, ShaderLib, Vector3, type Material, type Object3D, type Texture } from 'three';
+import { kind as theKind, type SurfaceMaterial } from '@engine2/sdk';
 import { kiteMaterial } from '../shaders/kite.ts';
 import { barkMaterial, castingMaterial, frondMaterial, greenMaterial, poolMaterial } from '../shaders/palms.ts';
 import { propMaterial } from '../shaders/props.ts';
 import { rockMaterial } from '../shaders/rock.ts';
 import { cutsOf, clip, EDGE, ROCK_EDGE, type Cut, type Side } from './edge.ts';
 import type { Room } from './build-room.ts';
+import type { Piece } from './room/world/dressing/palmPieces.ts';
 
 export interface Maps { noise: Texture; beds: Texture; weaving: Texture; spray: Texture }
 export type Report = Record<string, { meshes: number; triangles: number }>;
@@ -65,6 +66,7 @@ export function convert(room: Room, maps: Maps, add: (m: Mesh) => void, cuts?: R
   };
   const shape = (p: Part, g: BufferGeometry): BufferGeometry => { const out = new BufferGeometry(); for (const k of ['position', 'normal']) out.setAttribute(k, p.take(g.getAttribute(k) as Attr)); out.setIndex(new BufferAttribute(Uint32Array.from(p.index), 1)); return out; };
 
+  const pieces = new Map<BufferGeometry, Matrix4[]>();
   const batches = new Set<Object3D>((room.g.sleeperRig.stone as { mesh: Object3D }[]).map((b) => b.mesh));
   room.scene.traverse((o) => {
     const mesh = o as Mesh; if (!mesh.isMesh || !visible(mesh)) return;
@@ -73,7 +75,7 @@ export function convert(room: Room, maps: Maps, add: (m: Mesh) => void, cuts?: R
     if ((mesh.geometry as BufferGeometry).getAttribute('aPiece')) throw new Error(`signal-dunes: '${mesh.name}' is a batch that its shader puts in place; add it to the batches that are left out, and see that its pieces are drawn`);
     const g = mesh.geometry as BufferGeometry, m = mesh.material as any, name = mesh.name || mesh.parent?.name || 'thing', at = mesh.matrixWorld;
     if (g.getAttribute('aSurf')) return props(name, g, m, at);
-    if (g.getAttribute('aPalm')) return palms(name, g, at);
+    if (g.getAttribute('aPalm')) { for (const { shape: piece, at: m } of (o.userData.pieces ?? []) as Piece[]) { let l = pieces.get(piece); if (!l) pieces.set(piece, (l = [])); l.push(at.clone().multiply(m)); } return palms(name, g, at); }
     if (g.getAttribute('aMat')) return towers(name, g, m, at);
     if (g.getAttribute('aDepth')) {
       const p = split(g, () => '').get('')!, out = new BufferGeometry(), n = p.from.length; out.setAttribute('position', p.take(g.getAttribute('position') as Attr)); out.setAttribute('normal', new BufferAttribute(Float32Array.from({ length: n * 3 }, (_, i) => (i % 3 === 1 ? 1 : 0)), 3));
@@ -102,11 +104,16 @@ export function convert(room: Room, maps: Maps, add: (m: Mesh) => void, cuts?: R
       put(`prop: ${s.stuff}`, `${name} ${s.stuff}`, out, once(`prop ${key} ${dust.getHexString()}${market && s.mark ? ' market' : ''}`, () => propMaterial(s.stuff, dust, maps, { mark: s.mark ?? 0, glaze: s.glaze ?? 0, thin: s.thin ?? 0, ...(market && s.mark && s.stuff === 'paving' ? { market } : {}) })), at);
     }
   }
-  function palms(name: string, g: BufferGeometry, at: Matrix4): void {
+  // Pieces of trunk and bunches of dates, a few shapes for all palms. As trees, since the cook would pour plain copies as small as these back into the zone.
+  for (const [g, all] of pieces) palms(g.name, g, new Matrix4(), all);
+  function palms(name: string, g: BufferGeometry, at: Matrix4, copies?: Matrix4[]): void {
     const A = g.getAttribute('aPalm') as Attr;
     for (const [key, p] of split(g, (i) => String(Math.round(A.getX(i))))) {
       const kind = Number(key), out = shape(p, g); out.setAttribute('color', p.take(g.getAttribute('color') as Attr, (r) => { r[3] = 1; }, 4)); out.setAttribute('uv', p.take(g.getAttribute('uv') as Attr)); out.setAttribute('aPalm', p.take(A, (r) => { r.shift(); }, 3));
-      put(`palm ${key}`, `${name} ${key}`, out, once(`palm ${key}`, () => (kind < 2 ? barkMaterial(maps.noise, kind) : kind === 2 ? frondMaterial(maps.spray) : greenMaterial(maps.noise, kind))), at);
+      const m = once(`palm ${key}`, () => (kind < 2 ? barkMaterial(maps.noise, kind) : kind === 2 ? frondMaterial(maps.spray) : greenMaterial(maps.noise, kind)));
+      if (!copies) { put(`palm ${key}`, `${name} ${key}`, out, m, at); continue; }
+      const many = new InstancedMesh(out, m, copies.length); many.name = `${name} ${key}`; copies.forEach((c, i) => many.setMatrixAt(i, c)); add(theKind(many, 'tree'));
+      const r = (report[`palm ${key} copies`] ??= { meshes: 0, triangles: 0 }); r.meshes += copies.length; r.triangles += out.index!.count / 3;
     }
   }
   function towers(name: string, g: BufferGeometry, m: Material, at: Matrix4): void {

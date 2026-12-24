@@ -1,7 +1,7 @@
 // Signal Dunes: a desert crossroads on a golden afternoon, with an old town at its well, red mesas, a salt lake and a mountain that sleeps.
 import './src/cuts/browser.ts';
-import { BufferAttribute, BufferGeometry, Color, Matrix4, Mesh, type Texture } from 'three';
-import { defineZone, far, solid, surface, type Zone } from '@engine2/sdk';
+import { BufferAttribute, BufferGeometry, Color, Matrix4, Mesh, type InstancedMesh, type Texture } from 'three';
+import { defineZone, far, keepShade, kind, lightOn, shareRepeats, solid, splitFlat, surface, type PointLight, type Zone } from '@engine2/sdk';
 import source from './source.json' with { type: 'json' };
 import { AMB_GROUND, AMB_SKY, FOG, HORIZON, MOOD, SUN, SUN_DIR, ZENITH } from './shaders/common.ts';
 import { fireMaterial, flames } from './shaders/fire.ts';
@@ -12,7 +12,7 @@ import { convert, cutAt } from './src/convert.ts';
 import { clip, SIDES, walls, type Cut, type Side } from './src/edge.ts';
 import { rockMaterial } from './shaders/rock.ts';
 import { kites } from './src/kites.ts';
-import { land } from './src/land.ts';
+import { land, survey } from './src/land.ts';
 import { saltPlates } from './src/room/render/halite.ts';
 import { sandCombs, sandMinerals } from './src/room/render/sandBed.ts';
 import { sandstone } from './src/room/render/sandstone.ts';
@@ -42,11 +42,18 @@ export default defineZone({ slug: 'signal-dunes', name: 'Signal Dunes', seed: 7,
   if (zone.travel) widen();
   const room = await buildRoom(), t = room.ground.textures, noise = makeNoiseTexture(256), plain = (x: Texture): Texture => { x.flipY = false; return x; };
   const maps = { noise: plain(noise), beds: plain(sandstone()), weaving: weaving(), spray: dateAtlas() };
-  const survey = land(room.terrain.heights, GRID_N, 500, 0.05), sand = new Mesh(zone.travel ? holed(survey) : survey, groundMaterial({ shape: plain(t.normal), kinds: plain(t.splatA), stones: plain(t.splatB), noise, comb: plain(sandCombs()), minerals: plain(sandMinerals()), halite: plain(saltPlates()) }));
+  const grid = survey(room.terrain.heights, GRID_N, 500), thin = (light: PointLight | false): BufferGeometry => land(grid, room.terrain.heights, GRID_N, 500, 0.05, light);
+  const sand = new Mesh(grid, groundMaterial({ shape: plain(t.normal), kinds: plain(t.splatA), stones: plain(t.splatB), noise, comb: plain(sandCombs()), minerals: plain(sandMinerals()), halite: plain(saltPlates()) }));
   sand.name = 'sand'; zone.add(solid(sand, { surface: 'sand' }));
-  const cuts: Record<Side, Cut[]> = { west: [], east: [], north: [], south: [] }; cutAt(sand.geometry, new Matrix4(), cuts, true);
+  const cuts: Record<Side, Cut[]> = { west: [], east: [], north: [], south: [] }; cutAt(thin(false), new Matrix4(), cuts, true);
   const told = convert(room, maps, (m) => zone.add(m), cuts);
   told['cut edges'] = edges(zone, cuts, maps);
+  // The room pours its loose rocks into one shape, but they are the same 29 stones again and again.
+  const loose = shareRepeats(zone.scene, { only: (m) => m.name.endsWith(':rocks') }); zone.scene.traverse((o) => { if ((o as InstancedMesh).isInstancedMesh && o.name.includes(':rocks')) kind(o, 'rock'); });
+  console.log(`loose rocks: ${loose.things} stones in ${loose.copies} places, ${loose.before.toLocaleString('en')} triangles became ${loose.after.toLocaleString('en')}`);
+  // Large triangles where the land is even, unless a shadow's edge lies there: its light is stored at its points.
+  const evened = thin(lightOn(zone, sand, GRID_N)); sand.geometry = zone.travel ? holed(evened) : evened;     // (a hole for the Undercroft's well)
+  splitFlat(zone.scene);
   solids(zone);
   const height = (x: number, z: number): number => room.terrain.heightAt(x, z);
   if (zone.travel) { travel(zone, noise, height); zone.spawn([-3, height(-3, 238) + 0.1, 238], 0); } else { camels(zone, noise, height, [['start', PLAYER_START.x + 3.5, PLAYER_START.z - 4, PLAYER_START.yaw, 1]]); zone.spawn([PLAYER_START.x, height(PLAYER_START.x, PLAYER_START.z) + 0.1, PLAYER_START.z], PLAYER_START.yaw); }
@@ -60,6 +67,8 @@ export default defineZone({ slug: 'signal-dunes', name: 'Signal Dunes', seed: 7,
   } fires.forEach(([x, y, z], i) => { const m = new Mesh(flame, hot); m.name = `flames ${i + 1}`; m.position.set(x, y, z); zone.add(zone.travel ? far(m, 'none', { gone: 85, thin: 60 }) : m); });
   kites(zone, height);
   console.log(`${fires.length} fires`);
+  // A copy has one light for all of it: those with the edge of a shadow across them stand by themselves.
+  for (const [name, r] of Object.entries(keepShade(zone).of)) if (r.welded) console.log(`shade: ${r.welded} of ${r.copies} ${name} stand by themselves`);
   for (const lost of [
     'far mountains and dunes beyond the square as solid land: two faint ranks are painted in the sky',
     zone.travel ? 'the Undercroft\'s single grains of dust, its chests, its counterweight\'s and doors\' movement, and the lantern one carries there' : 'the caves under the Sink and the Undercroft', 'sandstorms, night and the room\'s day: it is always the golden afternoon',
