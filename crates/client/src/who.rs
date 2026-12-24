@@ -22,6 +22,7 @@ const HEROES: &[Known] = &[
     hero("courier", "Courier", ["signal-dunes", "Signal Dunes"]),
     hero("castaway", "Castaway", ["driftwood", "Driftwood"]),
     hero("lamplighter", "Lamplighter", ["mossgate", "Mossgate"]),
+    hero("drifter", "Drifter", ["brasscap", "Brasscap"]),
 ];
 
 /// One of `HEROES`. Unless something is known: the spirit.
