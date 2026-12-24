@@ -274,6 +274,7 @@ pub fn unseen(a: &Asked, steps: &[Step]) -> Result<(), String> {
     let mut player = Player::new(steps);
     let done = loop {
         stand::pump();
+        canvas.set_dark(engine.is_dark());
         match player.go_on(&engine, &canvas, &heard.borrow()) {
             Ok(false) => std::thread::sleep(Duration::from_millis(2)),
             Ok(true) => break Ok(()),

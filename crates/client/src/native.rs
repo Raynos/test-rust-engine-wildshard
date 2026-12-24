@@ -89,6 +89,7 @@ fn key_bit(code: &str) -> i32 {
         "KeyQ" => keys::DOWN,
         "KeyE" => keys::UP,
         "ShiftLeft" | "ShiftRight" => keys::RUN,
+        "Space" => keys::JUMP,
         _ => 0,
     }
 }
@@ -210,6 +211,11 @@ impl Engine {
 
     pub fn now(&self, n: Now) -> f64 {
         self.shared.get(n)
+    }
+
+    /// The picture has to be black: the air carries somebody through rock.
+    pub fn is_dark(&self) -> bool {
+        self.now(Now::Dark) == 1.0
     }
 
     /// How it stands with the body that is seen on foot.
