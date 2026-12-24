@@ -1,0 +1,422 @@
+//! What a screen needs of the pools, for every kind of zone in a real world, without a graphics card:
+//!
+//! `phone <folder with world.wsworld, world.kinds and the .tables> [--pages N] [--tiles N] [--rows R]
+//! [--aspect A] [--turn SECONDS] [--mb-s N] [--quick]`
+//!
+//! For each kind it takes the place nearest to the middle and the one among the heaviest neighbours, stands
+//! at the start of the zone, at a corner of four and high above, looks round, and then turns by half a circle.
+//! It prints what the streamer needs, how much detail it had to give up, and how wrong the picture is while
+//! it turns. Whatever is loaded comes from the disk of the phone, at `--mb-s` with unpacking.
+
+#[cfg(not(target_arch = "wasm32"))]
+fn main() {
+    native::run().unwrap_or_else(|e| {
+        eprintln!("{e}");
+        std::process::exit(1);
+    });
+}
+#[cfg(target_arch = "wasm32")]
+fn main() {}
+
+#[cfg(not(target_arch = "wasm32"))]
+mod native {
+    use std::collections::VecDeque;
+    use std::path::Path;
+
+    use client::brief::{self, Brief};
+    use client::layout::{self, Layout};
+    use client::links::{Links, kid_from};
+    use client::steering;
+    use client::ups::Ups;
+    use gpu::rows::PoolSizes;
+    use stream::meta::{MAX_TEX, Placement, Record, WorldSource, ZoneInfo};
+    use stream::{Brain, Costs, FrameInput, Needs, TexRef, WorldPos, check};
+
+    const FRAME: f64 = 1.0 / 60.0;
+    /// Pages for plants, which the page keeps for itself: `seated::PLANT_SLOTS`.
+    const PLANT_SLOTS: u32 = 192;
+
+    pub struct Zone {
+        links: Links,
+        ups: Ups,
+        costs: Costs,
+    }
+
+    pub struct World {
+        pub names: Vec<String>,
+        briefs: Vec<Brief>,
+        zones: Vec<Zone>,
+        layout: Layout,
+        places: Vec<Placement>,
+    }
+
+    impl WorldSource for World {
+        fn placements(&self) -> &[Placement] {
+            &self.places
+        }
+        fn contents(&self) -> u32 {
+            self.briefs.len() as u32
+        }
+        fn zone(&self, content: u32) -> ZoneInfo {
+            self.briefs[content as usize].head.info()
+        }
+        fn needs(&self, content: u32) -> Needs {
+            self.briefs[content as usize].needs
+        }
+    }
+
+    impl World {
+        pub fn read(folder: &Path) -> Result<World, String> {
+            let file = |name: &str| {
+                let bytes = std::fs::read(folder.join(name));
+                bytes.map_err(|e| format!("{name}: {e}"))
+            };
+            let bytes = file("world.wsworld")?;
+            let mut words = vec![0u32; bytes.len().div_ceil(4)];
+            bytemuck::cast_slice_mut::<u32, u8>(&mut words)[..bytes.len()].copy_from_slice(&bytes);
+            let (kinds, layout) = layout::from_world(&bytemuck::cast_slice(&words)[..bytes.len()])?;
+            let briefs = brief::read(&file("world.kinds")?)
+                .ok_or("world.kinds was made by other code: run `tables` first")?;
+            let (mut names, mut zones) = (Vec::new(), Vec::new());
+            for (k, b) in kinds.iter().zip(&briefs) {
+                let name = k.name.trim_end_matches(".wshard").to_string();
+                let tables = file(&format!("{name}.tables"))?;
+                // Behind the hash and the head stands the length of a list with one number for each group,
+                // and one more.
+                let at = 8 + 8 + 32 + 4 + 12 * 4;
+                let len = tables.get(at..at + 4).ok_or("a short file of tables")?;
+                let len = u32::from_le_bytes(len.try_into().map_err(|_| "no length")?);
+                let groups = (len / 4).saturating_sub(1);
+                let links = Links::from_bytes(&tables, &b.hash, groups)
+                    .ok_or(format!("{name}.tables: {}", client::links::WANTED))?;
+                let costs = Costs::from_words(&links.costs).ok_or("no costs")?;
+                let ups = Ups::of(&links, groups);
+                names.push(name);
+                zones.push(Zone { links, ups, costs });
+            }
+            let place = |p: &layout::Place| Placement {
+                origin: WorldPos {
+                    cell: p.cell,
+                    m: [0.0; 3],
+                },
+                content: p.kind,
+            };
+            let places = layout.places.iter().map(place).collect();
+            Ok(World {
+                names,
+                briefs,
+                zones,
+                layout,
+                places,
+            })
+        }
+
+        /// Pages that never leave: `world::shape_slots`.
+        fn shapes(&self) -> u32 {
+            (self.briefs.len() + self.layout.blocks.len()) as u32 + PLANT_SLOTS
+        }
+
+        fn kind_at(&self, cell: [i32; 2]) -> Option<usize> {
+            let p = self.layout.places.iter().find(|p| p.cell == cell)?;
+            Some(p.kind as usize)
+        }
+
+        /// Pages of all different kinds in the 3 x 3 round a cell.
+        fn weight(&self, [x, z]: [i32; 2]) -> u32 {
+            let mut kinds: Vec<usize> = (-1..=1)
+                .flat_map(|dx| (-1..=1).map(move |dz| [x + dx, z + dz]))
+                .filter_map(|c| self.kind_at(c))
+                .collect();
+            kinds.sort_unstable();
+            kinds.dedup();
+            kinds.iter().map(|&k| self.briefs[k].head.pages).sum()
+        }
+
+        /// The cell of a kind nearest to the middle, and the one among the heaviest neighbours within 12 cells.
+        fn cells(&self, kind: usize) -> Vec<[i32; 2]> {
+            let far = |c: &[i32; 2]| c[0].abs().max(c[1].abs());
+            let of_kind = self
+                .layout
+                .places
+                .iter()
+                .filter(|p| p.kind as usize == kind);
+            let all: Vec<[i32; 2]> = of_kind.map(|p| p.cell).filter(|c| far(c) <= 12).collect();
+            let near = all.iter().copied().min_by_key(|c| (far(c), *c));
+            let heavy = all.iter().copied().max_by_key(|c| (self.weight(*c), *c));
+            let mut out: Vec<_> = near.into_iter().chain(heavy).collect();
+            out.dedup();
+            out
+        }
+    }
+
+    /// The disk and the workers: every answer comes in the order it was asked for.
+    struct Line {
+        bytes_per_s: f64,
+        free: f64,
+        on_way: VecDeque<(f64, stream::brain::Ask)>,
+        tables: Vec<(f64, stream::Seat)>,
+        shaders: Vec<(f64, u32, u32)>,
+    }
+
+    pub struct Try<'w> {
+        world: &'w World,
+        pub brain: Brain,
+        line: Line,
+        now: f64,
+    }
+
+    impl<'w> Try<'w> {
+        pub fn new(
+            world: &'w World,
+            sizes: &PoolSizes,
+            [rows, aspect]: [f32; 2],
+            mb_s: f64,
+        ) -> Result<Try<'w>, String> {
+            let config = steering::config(sizes, world.shapes(), 1.0, (0.8, true));
+            let mut brain = Brain::new(config, world)?;
+            brain.set_picture(rows, aspect);
+            Ok(Try {
+                world,
+                brain,
+                line: Line {
+                    bytes_per_s: mb_s * 1.0e6,
+                    free: 0.0,
+                    on_way: VecDeque::new(),
+                    tables: Vec::new(),
+                    shaders: Vec::new(),
+                },
+                now: 1.0,
+            })
+        }
+
+        fn answers(&mut self) {
+            let now = self.now;
+            while self.line.on_way.front().is_some_and(|a| a.0 <= now) {
+                let Some((_, a)) = self.line.on_way.pop_front() else {
+                    break;
+                };
+                if a.tiles || a.near {
+                    self.brain.arrived(a.ticket, Some(Record::default()));
+                    continue;
+                }
+                let z = &self.world.zones[a.content as usize];
+                let kids: Vec<_> = z.links.kids(a.what).iter().map(kid_from).collect();
+                let tex = z.links.tex(a.what).iter().take(MAX_TEX);
+                let tex: Vec<TexRef> = tex
+                    .map(|&[block, reach, tiles]| TexRef {
+                        block,
+                        reach: f32::from_bits(reach),
+                        tiles,
+                    })
+                    .collect();
+                let ups: Vec<_> = z.ups.of_group(&z.links, a.what).map(kid_from).collect();
+                let record = Record {
+                    kids: &kids,
+                    tex: &tex,
+                };
+                self.brain.arrived_with(a.ticket, Some(record), &ups);
+            }
+            let (come, wait) = self.line.tables.iter().partition(|t| t.0 <= now);
+            self.line.tables = wait;
+            for (_, s) in come {
+                let costs = self.world.zones[s.content as usize].costs.clone();
+                self.brain.tables(s, Some(costs));
+            }
+            let (come, wait) = self.line.shaders.iter().partition(|t| t.0 <= now);
+            self.line.shaders = wait;
+            let come: Vec<(f64, u32, u32)> = come;
+            for (_, id, turn) in come {
+                self.brain.shaders.ready(id, turn);
+            }
+        }
+
+        pub fn frame(&mut self, at: WorldPos, dir: [f32; 3], jump: bool) {
+            self.now += FRAME;
+            self.answers();
+            self.brain.look(dir);
+            let kind = self.world.kind_at(at.cell).unwrap_or(0);
+            let ground = self.world.briefs[kind].head.ground;
+            self.brain.update(&FrameInput {
+                cam: at,
+                vel: [0.0; 3],
+                surface: (at.m[1] - ground).abs().max(2.0),
+                now: self.now,
+                gpu_done: self.brain.frame.saturating_sub(2),
+                pose_bytes: 24_000,
+                jump,
+            });
+            for s in self.brain.tables_gone() {
+                self.line.tables.retain(|t| t.1 != *s);
+            }
+            for s in self.brain.table_asks() {
+                self.line.tables.push((self.now + 0.03, *s));
+            }
+            for a in self.brain.asks() {
+                let bytes = f64::from(a.pages) * f64::from(gpu::rows::PAGE_BYTES);
+                self.line.free = self.line.free.max(self.now) + bytes / self.line.bytes_per_s;
+                self.line.on_way.push_back((self.line.free + 0.008, *a));
+            }
+            for t in self.brain.drops() {
+                self.line.on_way.retain(|a| a.1.ticket != *t);
+            }
+            if let (true, Some(w)) = (
+                self.line.shaders.len() < 4,
+                self.brain.shaders.wishes().first().copied(),
+            ) {
+                self.brain.shaders.started(w.id, w.turn);
+                self.line.shaders.push((self.now + 0.3, w.id, w.turn));
+            }
+        }
+
+        /// Stands still until nothing more comes. How long that took, or None after `most` seconds.
+        pub fn settle(
+            &mut self,
+            at: WorldPos,
+            dir: [f32; 3],
+            most: f64,
+            jump: bool,
+        ) -> Option<f64> {
+            let from = self.now;
+            let mut quiet = 0;
+            let mut first = jump;
+            while quiet < 45 {
+                if self.now - from > most {
+                    return None;
+                }
+                self.frame(at, dir, first);
+                first = false;
+                let s = &self.brain.stats;
+                let busy = s.queued + s.in_flight + s.easing + s.cut_left + s.want_left;
+                quiet = if busy == 0 { quiet + 1 } else { 0 };
+            }
+            Some(self.now - from)
+        }
+    }
+
+    fn dir(yaw: f32, pitch: f32) -> [f32; 3] {
+        [
+            -yaw.sin() * pitch.cos(),
+            pitch.sin(),
+            -yaw.cos() * pitch.cos(),
+        ]
+    }
+
+    /// Pixels of the picture's own rows that count as wrong in a turn: twice the usual limit.
+    const WRONG_PX: f32 = 3.4;
+
+    #[derive(Clone, Copy, Default)]
+    struct Worst {
+        needed: u32,
+        tiles: u32,
+        detail: f32,
+        behind: f32,
+        px: f32,
+        after: f64,
+    }
+
+    pub fn run() -> Result<(), String> {
+        let args: Vec<String> = std::env::args().skip(1).collect();
+        let folder = args.first().ok_or("phone <folder> [--pages N] …")?;
+        let text = |name: &str| {
+            let at = args.iter().position(|a| a == name)?;
+            args.get(at + 1)
+        };
+        let num = |name: &str, or: f64| -> Result<f64, String> {
+            let given = text(name).map(|t| t.parse::<f64>());
+            given.unwrap_or(Ok(or)).map_err(|e| format!("{name}: {e}"))
+        };
+        let small = PoolSizes::SMALL;
+        let sizes = PoolSizes {
+            pages: num("--pages", f64::from(small.pages))? as u32,
+            tiles: num("--tiles", f64::from(small.tiles))? as u32,
+            ..small
+        };
+        let rows = num("--rows", 960.0)? as f32;
+        let aspect = num("--aspect", 402.0 / 874.0)? as f32;
+        let (turn, mb_s) = (num("--turn", 0.5)?, num("--mb-s", 60.0)?);
+        let quick = args.iter().any(|a| a == "--quick");
+        let world = World::read(Path::new(folder))?;
+        println!(
+            "{} pages, {} of them for what never leaves, {} tiles, {rows} rows, {aspect:.2} wide, half a turn in {turn} s, {mb_s} MB/s",
+            sizes.pages,
+            world.shapes(),
+            sizes.tiles
+        );
+        println!(
+            "| Zone and cell | place | pages | spare | tiles | detail | models | margin | behind | view | turn: px | groups | after s |"
+        );
+        println!("|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|");
+        let mut worst = vec![Worst::default(); world.names.len()];
+        for (kind, sum) in worst.iter_mut().enumerate() {
+            sum.detail = f32::MAX;
+            for cell in world.cells(kind) {
+                let h = &world.briefs[kind].head;
+                let [x, y, z] = h.spawn;
+                let mut places = vec![
+                    ("start", [x, y + 1.7, z], 0.0),
+                    ("corner", [279.0, h.ground + 3.0, 279.0], 0.0),
+                    ("high", [0.0, h.ground + 120.0, 0.0], -0.35),
+                ];
+                if quick {
+                    places.truncate(1);
+                }
+                for (name, m, pitch) in places {
+                    let at = WorldPos { cell, m };
+                    let mut t = Try::new(&world, &sizes, [rows, aspect], mb_s)?;
+                    let (mut needed, mut spare, mut tiles) = (0, 0, 0);
+                    let mut settled = true;
+                    let (mut px, mut groups, mut after) = (0.0f32, 0, 0.0f64);
+                    let (mut detail, mut behind) = (f32::MAX, 0.0f32);
+                    for start in [0.8f32, 2.4] {
+                        let first = start < 1.0;
+                        settled &= t.settle(at, dir(start, pitch), 60.0, first).is_some();
+                        let s = t.brain.stats;
+                        needed = needed.max(s.pages_needed);
+                        spare = spare.max(s.pages_spare);
+                        tiles = tiles.max(s.tiles_needed);
+                        detail = detail.min(s.quality);
+                        behind = behind.max(s.behind);
+                        // Half a turn, and then what is still wrong after it.
+                        let mut last = 0.0;
+                        let steps = (turn / FRAME).round() as u32;
+                        for n in 1..=steps + 90 {
+                            let part = (f64::from(n) / f64::from(steps)).min(1.0) as f32;
+                            t.frame(at, dir(start + part * std::f32::consts::PI, pitch), false);
+                            let (many, most) = check::off(&t.brain, WRONG_PX);
+                            (px, groups) = (px.max(most), groups.max(many));
+                            if most > WRONG_PX {
+                                last = f64::from(n) * FRAME - turn;
+                            }
+                        }
+                        after = after.max(last);
+                    }
+                    let s = t.brain.stats;
+                    println!(
+                        "| {} {cell:?} | {name}{} | {needed} | {spare} | {tiles} | {detail:.2} | {:.2} | {:.2} | {behind:.2} | {:.2} | {px:.1} | {groups} | {after:.2} |",
+                        world.names[kind],
+                        if settled { "" } else { ", never at rest" },
+                        s.models,
+                        s.margin,
+                        s.full[6],
+                    );
+                    sum.needed = sum.needed.max(needed);
+                    sum.tiles = sum.tiles.max(tiles);
+                    sum.detail = sum.detail.min(detail);
+                    sum.behind = sum.behind.max(behind);
+                    sum.px = sum.px.max(px);
+                    sum.after = sum.after.max(after);
+                }
+            }
+        }
+        println!("\nWorst of each zone\n");
+        println!("| Zone | pages | tiles | detail | behind | turn: px | after s |");
+        println!("|---|---:|---:|---:|---:|---:|---:|");
+        for (name, w) in world.names.iter().zip(&worst) {
+            println!(
+                "| {name} | {} | {} | {:.2} | {:.2} | {:.1} | {:.2} |",
+                w.needed, w.tiles, w.detail, w.behind, w.px, w.after
+            );
+        }
+        Ok(())
+    }
+}
