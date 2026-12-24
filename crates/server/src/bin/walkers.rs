@@ -112,6 +112,8 @@ struct Sums {
     down: u64,
     messages: [u64; 2],
     seen: Vec<f32>,
+    /// Microseconds that a picture's list took.
+    took: Vec<f32>,
     /// Of each one shown: metres to the side of their way, milliseconds ago, and metres of a step too much.
     off: Vec<f32>,
     ago: Vec<f32>,
@@ -126,6 +128,7 @@ impl Sums {
         self.down += o.down;
         self.messages = [0, 1].map(|i| self.messages[i] + o.messages[i]);
         self.seen.extend(o.seen);
+        self.took.extend(o.took);
         self.off.extend(o.off);
         self.ago.extend(o.ago);
         self.step.extend(o.step);
@@ -271,11 +274,14 @@ impl Page {
     }
 
     fn draw(&mut self, plan: &Plan, who: &[AtomicU16], now: f64, counts: bool) {
+        let began = Instant::now();
         let people = self.company.people(now + self.ahead);
+        let took = began.elapsed().as_secs_f32() * 1e6;
         if !counts {
             return;
         }
         self.sums.seen.push(people.len() as f32);
+        self.sums.took.push(took);
         let mut is = HashMap::with_capacity(people.len());
         for p in people {
             let n = usize::from(who[p.id.number()].load(Ordering::Relaxed));
@@ -488,6 +494,7 @@ fn main() {
         all.again
     );
     for (what, v) in [
+        ("microseconds for a picture's list", &mut all.took),
         ("metres beside their way", &mut all.off),
         ("milliseconds in the past", &mut all.ago),
         ("metres that a step was off", &mut all.step),
