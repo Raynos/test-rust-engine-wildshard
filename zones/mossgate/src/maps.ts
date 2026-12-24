@@ -100,7 +100,7 @@ export function landMaps(H: Heights, uniforms: Record<string, { value: any }>, p
   /** Two maps hold nothing finer than a couple of metres, so a metre a pixel is enough for them. */
   const half = (data: Uint8Array): Uint8Array => { const h = S / 2, small = new Uint8Array(h * h * 4); for (let j = 0; j < h; j++) for (let i = 0; i < h; i++) for (let c = 0; c < 4; c++) { const o = (j * 2 * S + i * 2) * 4 + c; small[(j * h + i) * 4 + c] = (data[o] + data[o + 4] + data[o + S * 4] + data[o + S * 4 + 4] + 2) >> 2; } return small; };
   // The noise's four channels have nothing to do with each other, more than a block of 4 x 4 texels can hold: flat squares showed on the dam. Twice as large,
-  // a block covers half as much of the ground. Every other texel is the old one and those between are the mean, so it looks the same, a quarter of a texel aside.
+  // a block covers half as much of the ground. Every other texel is the old one and those between are the mean, so it looks the same, a quarter of a texel aside: the shaders take that off again (`NOISE_ASIDE`).
   const small = noiseTex.image as { width: number; height: number }, wide = small.width * 2, tall = small.height * 2, fine = new Uint8Array(wide * tall * 4), raw = reader(noiseTex, true);
   for (let j = 0; j < tall; j++) for (let i = 0; i < wide; i++) raw((i / 2 + .5) / small.width, (j / 2 + .5) / small.height).forEach((v, c) => (fine[(j * wide + i) * 4 + c] = Math.round(v * 255)));
   const plants = reader(plantMask, false);
