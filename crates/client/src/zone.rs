@@ -136,6 +136,8 @@ pub struct Facts {
     /// What carries each lamp, or -1.
     pub lamp_movers: Vec<i32>,
     pub movers: Vec<Mover>,
+    /// What waits here to be ridden: its kind as in `format::Ride`, and its mover.
+    pub mounts: Vec<[i32; 2]>,
     pub keys: Vec<ClipKey>,
     pub live: Vec<f32>,
     pub models: Vec<ModelRow>,
@@ -216,6 +218,7 @@ impl Facts {
         put(cast_slice(&self.lamps));
         put(cast_slice(&self.lamp_movers));
         put(cast_slice(&self.movers));
+        put(cast_slice(&self.mounts));
         put(cast_slice(&self.keys));
         put(cast_slice(&self.live));
         put(cast_slice(&self.models));
@@ -249,6 +252,7 @@ impl Facts {
             lamps: take(b)?,
             lamp_movers: take(b)?,
             movers: take(b)?,
+            mounts: take(b)?,
             keys: take(b)?,
             live: take(b)?,
             models: take(b)?,
@@ -347,6 +351,8 @@ impl Zone {
         facts.grades = self::words(cast_slice(shard.grades));
         (facts.lamps, facts.lamp_movers) = lamps(&shard);
         facts.movers = shard.movers.to_vec();
+        let mounts = shard.rides.iter().filter(|r| r.mover >= 0);
+        facts.mounts = mounts.map(|r| [r.kind as i32, r.mover]).collect();
         facts.keys = shard.clip_keys.to_vec();
         facts.live = shard.live.iter().map(|l| l.value).collect();
         (facts.models, facts.parts) = (models, parts);
@@ -1128,6 +1134,7 @@ mod tests {
                 hash: [5, 6],
             }],
             lamp_movers: vec![-1, 4],
+            mounts: vec![[1, 3]],
             record: vec![9; 4096],
             ..Default::default()
         };
