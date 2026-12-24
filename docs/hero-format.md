@@ -51,6 +51,10 @@ and stops if one is more than 1 mm off.
 Its body is brought into Rook's stance bone by bone, and his moves get a small turn on top: arms
 nearer to the body, bent elbows, closed hands. Its hair has moves of its own, by speed.
 
+`rider.ts` takes Nalati's rider: 1.25 MB, 27,300 triangles near, 67 bones, and four maps of 1024 pixels
+in one picture of 1024 x 1536, with their shade and relief painted in. His arms hang close to him, so from
+afar his skin is laid round a pose with the arms spread, or it would sew them to the coat.
+
 The room's own mesh has 40,906 triangles once the armour he starts without is gone. The second
 level has small holes in it close up: use it only from 20 m.
 

@@ -18,6 +18,7 @@ const HEROES: &[Known] = &[
     // What one is before one is anybody.
     hero("spirit", "Spirit", ["", ""]),
     hero("rook", "Rook", ["cratefall", "Cratefall"]),
+    hero("rider", "Rider", ["nalati", "Nalati"]),
 ];
 
 /// One of `HEROES`. Unless something is known: the spirit.

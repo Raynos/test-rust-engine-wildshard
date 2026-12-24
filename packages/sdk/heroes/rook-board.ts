@@ -132,7 +132,7 @@ export function ride(room: BoardRoom, rest: readonly HeroBone[], { bank = 0, spe
 }
 
 /** Where each bone is and how it is turned, from the feet. */
-function places(rest: readonly HeroBone[], shot: Readonly<Shot>): { at: Vector3; turn: Quaternion }[] {
+export function places(rest: readonly HeroBone[], shot: Readonly<Shot>): { at: Vector3; turn: Quaternion }[] {
   const out: { at: Vector3; turn: Quaternion }[] = [];
   rest.forEach((b, i) => {
     const up = out[b.parent], { move, turn } = shot[i]!;
