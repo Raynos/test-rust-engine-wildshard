@@ -121,13 +121,15 @@ impl Saved {
         self.heed_all(heard, WHOLE.contains(&engine.now(Now::State)))
     }
     fn heed_all(&mut self, heard: &mut Heard, is_whole: bool) -> bool {
+        // Also with the same size as the last time: how many starts have died is new then.
+        let is_start = heard.pools.is_some();
         let was = (self.card.clone(), self.starting.clone());
         self.card = heard.known.take().or(self.card.take());
         self.starting = heard.pools.take().or(self.starting.take());
         if is_whole || heard.error.is_some() {
             (self.starting, self.died) = (None, 0);
         }
-        was != (self.card.clone(), self.starting.clone())
+        is_start || was != (self.card.clone(), self.starting.clone())
     }
 
     /// Tells a new engine who one is.
