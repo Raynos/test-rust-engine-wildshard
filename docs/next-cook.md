@@ -287,8 +287,10 @@ gets caught on them and is left behind.
   pier's deck (`src/room/world/places/houses.ts`).
 - **Cure:** the three thin struts are gone, and the joists end with the planks, 0.3 m
   earlier.
-- **Proof:** in the pack only these differ. On the finished file somebody rides down in
-  the middle of the lift and arrives.
+- **Proof:** in the pack only these differ. On the finished file people ride down, 10 rounds
+  from each place. Whoever starts within 0.8 m of the middle has to arrive. Of 66 places
+  55 got down standing and 47 walking in 37's file; expected are 59 and 65, worked out on
+  37's file with the struts moved away in memory. The other 7 stand on the pier's edge.
 
 ## 7. Leaves seen from behind lose the sun far off
 
