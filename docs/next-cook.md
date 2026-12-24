@@ -591,8 +591,8 @@ commits, none of them online yet: 809a7969, 199a15d2 and f7fd40bf.
   under the road, 47 m2 together, are closed by eleven plates; fires and smoke fade by
   250 m.
 - **Proven on 23 and 24 December** on its own cooked file: no open place under the road
-  from inside, and the border passes its check. 30 pairs of pictures beside the file online;
-  the 10 that differ most were looked at and got a yes.
+  from inside, and the border passes its check. 30 pairs of pictures beside the file
+  online were taken, 10 of them looked at one by one. They got a yes.
 
 ## The ten packs
 
@@ -612,8 +612,8 @@ pictures, movers. Everything that differs:
 | Brasscap | river, hoist's pier, border | 6, 20e, 21 |
 
 Signal Dunes is held against the pack of its new file. In Cratefall all 3,318 triangles
-of the lake are the same. The lists beside the packs are those online, but for the camera's
-lines in Brasscap's lifts and new names in three of them, which nothing reads.
+of the lake are the same. The lists beside the packs are those online, but for the
+camera's lines in Brasscap's lifts and new names in three of them, which nothing reads.
 
 ## After the recook
 
