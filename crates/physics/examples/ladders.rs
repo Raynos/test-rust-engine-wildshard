@@ -13,6 +13,9 @@ const DT: f32 = 1.0 / 60.0;
 const CELL: f32 = format::GROUND_CELL;
 /// Hand over hand is no faster than this, and a fall is.
 const FALLS: f32 = 7.0;
+/// Nor does anybody drop so far, from where they last stood or held on to where they do next. A step down has up to
+/// half a metre.
+const DROPS: f32 = 0.7;
 
 struct World<'a> {
     touch: Touch,
@@ -75,6 +78,9 @@ struct One {
     through: bool,
     inside: f32,
     fastest: f32,
+    /// The height at which they last stood or held on, and the most metres that they came down without either.
+    rested: Option<f32>,
+    dropped: f32,
     /// Frames that they still go back over the head, from where they got off beside it or behind it. Less than 0:
     /// for so many they don't do it again.
     returns: i32,
@@ -94,6 +100,8 @@ impl One {
             through: false,
             inside: 0.0,
             fastest: 0.0,
+            rested: None,
+            dropped: 0.0,
             returns: 0,
             waits: 0,
             aside: 0.0,
@@ -127,6 +135,22 @@ impl One {
         // Whoever is wedged between two rocks falls nowhere, and whoever steps down half a metre isn't falling.
         let falls = -self.w.velocity().y;
         self.fastest = self.fastest.max(falls.min((a.y - b.y) / DT));
+        let held = self.w.climbing().is_some();
+        if let Some(y) = self.rested
+            && !held
+        {
+            self.dropped = self.dropped.max(y - b.y);
+        }
+        if held || self.stands() {
+            self.rested = Some(b.y);
+        }
+    }
+    /// From here on it counts how they come down.
+    fn counts(&mut self) {
+        (self.fastest, self.dropped) = (0.0, 0.0);
+    }
+    fn falls(&self) -> bool {
+        self.fastest >= FALLS || self.dropped >= DROPS
     }
     fn stands(&self) -> bool {
         self.w.climbing().is_none() && self.w.stands_on().is_some()
@@ -202,8 +226,10 @@ fn main() {
     };
     let (mut all, mut good, mut why) = (0, 0, Vec::new());
     println!("{path}");
-    println!("| what | m | on | up | off | on top | down | off | edges | side | let go | two |");
-    println!("|---|---|---|---|---|---|---|---|---|---|---|---|");
+    println!(
+        "| what | m | on | up | off | on top | down | off | edges | side | let go | two | drop |"
+    );
+    println!("|---|---|---|---|---|---|---|---|---|---|---|---|---|");
     for line in text.lines() {
         let mut parts = line.split_whitespace();
         let (Some(what @ ("ladder" | "wall")), Some(name)) = (parts.next(), parts.next()) else {
@@ -229,6 +255,22 @@ fn main() {
 
         // Up and down.
         let start = m.foot + m.out * 1.2 + Vec3::Y * 0.4;
+        if all == 1 {
+            // Does the check see a drop at all? One of half a metre is a step, one of a metre is not.
+            for high in [0.5, 1.0] {
+                let mut d = One::at(world, start);
+                d.rest(world, m, 30);
+                let from = d.w.feet() + Vec3::Y * high;
+                d = One::at(world, from);
+                d.rested = Some(from.y);
+                d.rest(world, m, 60);
+                let marked = d.falls();
+                println!(
+                    "a made-up drop of {high} m: {:.2} m, {:.1} m/s, counts as wrong: {marked}",
+                    d.dropped, d.fastest
+                );
+            }
+        }
         let mut one = One::at(world, start);
         one.rest(world, m, 30);
         let begins = one.w.feet();
@@ -246,7 +288,7 @@ fn main() {
         one.rest(world, m, 30);
         // A lift or a step away: they still stand up there.
         let off = up && one.stands() && one.w.feet().y > m.head.y - 0.4;
-        one.fastest = 0.0;
+        one.counts();
         let (mut on_top, mut down, mut back) = (false, false, 0.0);
         for _ in 0..if up { most } else { 0 } {
             down = one.down(world, m);
@@ -256,7 +298,7 @@ fn main() {
                 break;
             }
         }
-        let slow = one.fastest < FALLS;
+        let slow = !one.falls();
         let bottom = down && slow;
         let last = one.w.feet();
         let whole = one.whole();
@@ -265,6 +307,7 @@ fn main() {
         // same part of it. Nobody steers.
         let side = Vec3::new(-m.out.z, 0.0, m.out.x);
         let (mut tries, mut edges) = (0, Vec::new());
+        let mut most_down = 0.0f32;
         for part in [-1.0, -0.5, 0.0, 0.5, 1.0] {
             for (how, far, run) in [
                 ("stands", 0.55, false),
@@ -297,21 +340,23 @@ fn main() {
                 let top = e.w.feet();
                 e.rest(world, m, 30);
                 let stays = up && e.stands() && e.w.feet().y > m.head.y - 0.4;
-                e.fastest = 0.0;
+                e.counts();
                 for _ in 0..if stays { most } else { 0 } {
                     down = e.down(world, m);
                     if down {
                         break;
                     }
                 }
-                if !(down && e.fastest < FALLS && e.whole()) {
+                most_down = most_down.max(e.dropped);
+                if !(down && !e.falls() && e.whole()) {
                     edges.push((
                         false,
                         format!(
                             "{how} at {part}: from {begins:.2}, held {held:.2?}, up {up} {top:.2}, stays {stays}, \
-                             down {down} {:.2}, {:.1} m/s, through {}, inside {:.3}, {:?}",
+                             down {down} {:.2}, {:.1} m/s, a drop of {:.2} m, through {}, inside {:.3}, {:?}",
                             e.w.feet(),
                             e.fastest,
+                            e.dropped,
                             e.through,
                             e.inside,
                             e.w.climbing()
@@ -389,7 +434,7 @@ fn main() {
         for _ in 0..most * 2 {
             if !a_up {
                 a_up = a.up(world, m);
-                a.fastest = 0.0;
+                a.counts();
                 continue;
             }
             if !a_down {
@@ -400,7 +445,7 @@ fn main() {
             }
             met += u32::from(a.w.climbing().is_some() && b.w.climbing().is_some());
         }
-        let two = a_down && b_up && met > 0 && a.whole() && b.whole() && a.fastest < FALLS;
+        let two = a_down && b_up && met > 0 && a.whole() && b.whole() && !a.falls();
 
         let from = match (jumps.len(), jumps.iter().all(|j| *j)) {
             (0, _) => "no room",
@@ -418,7 +463,7 @@ fn main() {
             && two;
         good += u32::from(fine);
         println!(
-            "| {name}{} | {long:.1} | {} | {} | {} | {} | {} | {} | {} of {tries} | {from} | {} | {} |",
+            "| {name}{} | {long:.1} | {} | {} | {} | {} | {} | {} | {} of {tries} | {from} | {} | {} | {:.2} |",
             if m.wall { " (wall)" } else { "" },
             say(on),
             say(reached),
@@ -429,6 +474,7 @@ fn main() {
             tries - wrong,
             say(lets),
             say(two),
+            most_down.max(one.dropped).max(a.dropped),
         );
         for (_, e) in edges {
             why.push(format!("EDGE {name} {e}"));
