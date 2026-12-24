@@ -15,7 +15,7 @@ struct Corner {
   @location(2) uv: vec2f,
   @location(3) bones: vec4u,
   @location(4) weights: vec4f,
-  @location(5) finish: vec4f,     // metal, roughness, light of its own
+  @location(5) finish: vec4f,     // metal, roughness, light of its own, 1 on an outline
 }
 // How much sun and how much sky gets there: the zone's own baked light, less what solid things take away
 // between the body and the sun.
@@ -60,6 +60,8 @@ fn hero_unshaded(at: vec3f, soft: f32) -> f32 {
   return sum / 9.0;
 }
 @vertex fn vs_sun(v: Corner) -> @builtin(position) vec4f {
+  // An outline lies round the whole body, and would keep the sun off it.
+  if (v.finish.w > 0.5) { return vec4f(2.0, 2.0, 2.0, 1.0); }
   return vec4f(hero_in_sun(hero_skin(v).pos), 1.0);
 }
 
@@ -69,7 +71,7 @@ struct Body {
   @location(0) pos: vec3f,          // from the feet
   @location(1) nrm: vec3f,
   @location(2) uv: vec2f,
-  @location(3) finish: vec3f,
+  @location(3) finish: vec4f,
   @location(4) @interpolate(flat) paint: vec4f,
 }
 @vertex fn vs_body(v: Corner) -> Body {
@@ -80,7 +82,7 @@ struct Body {
   o.pos = s.pos;
   o.nrm = s.nrm;
   o.uv = v.uv;
-  o.finish = v.finish.xyz;
+  o.finish = v.finish;
   o.paint = hero.paints[min(v.place.w, 63u)];
   return o;
 }
@@ -150,7 +152,8 @@ fn hero_shape(v: Body, nrm: vec3f, p: PixelIn, z: ZoneRow) -> vec3f {
   let seen = textureSample(hero_picture, hero_smooth, v.uv);
   let there = hero_there(v.pos.y);
   let cloth = v.paint.w > 0.5;
-  if (there <= 0.0 || there >= 1.0 || (cloth && seen.a < 0.45)) { discard; }
+  // An outline would be a second light round the first.
+  if (there <= 0.0 || there >= 1.0 || v.finish.w > 0.5 || (cloth && seen.a < 0.45)) { discard; }
   let nrm = normalize(v.nrm) * select(1.0, -1.0, cloth && !front);
   let light = hero_shape(v, nrm, hero_pixel(v.pos, nrm, v.clip.xy, 1.0), ws_zones[hero.place.x]);
   return vec4f(light, 1.0) * (there * hero.low.w);
@@ -162,7 +165,9 @@ fn hero_shape(v: Body, nrm: vec3f, p: PixelIn, z: ZoneRow) -> vec3f {
   let grain = fract(52.9829189 * fract(dot(floor(v.clip.xy), vec2f(0.06711056, 0.00583715))));
   // A spirit's board is drawn by this too, and stays as it is.
   let changes = hero.heart.w == 0.0;
-  if ((cloth && seen.a < 0.45) || grain >= hero.low.w || (changes && hero_there(v.pos.y) < 1.0)) { discard; }
+  // An outline is a second skin turned inside out: one sees only what sticks out behind the body.
+  let inside = v.finish.w > 0.5 && !front;
+  if ((cloth && seen.a < 0.45) || inside || grain >= hero.low.w || (changes && hero_there(v.pos.y) < 1.0)) { discard; }
   let painted = select(smoothstep(0.02, 0.9, seen.a), 1.0, cloth);
   let color = seen.rgb * mix(vec3f(1.0), v.paint.rgb, painted);
   let nrm = normalize(v.nrm) * select(1.0, -1.0, cloth && !front);

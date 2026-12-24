@@ -818,6 +818,48 @@ fn a_body_stands_where_it_should_and_lays_its_shadow() {
 }
 
 #[test]
+fn an_outline_shows_one_side_and_lays_no_shadow() {
+    let hero = Hero::read(POST).unwrap();
+    let mut bones = [[[0.0; 4]; 3]; MOST_BONES];
+    Player::new(&hero, 0.0).matrices(&hero, &mut bones);
+    let (stand, turn) = stand(0.0, 1.0);
+    let shot = |file: &[u8]| {
+        shoot(&Shot {
+            zone: morning(),
+            hero: &hero,
+            file,
+            picture: (&[255; 16], [2, 2]),
+            bones,
+            stand,
+            size: [160, 120],
+            turn,
+            levels: &[(stand.from_camera.y, 255)],
+            grey: 0.5,
+        })
+    };
+    let Some(plain) = shot(POST) else {
+        return eprintln!("no graphics card here: nothing checked");
+    };
+    let mut marked = POST.to_vec();
+    for corner in marked[hero.corners.clone()].chunks_mut(hero::VERTEX) {
+        corner[27] = 255;
+    }
+    let mut turned = marked.clone();
+    for t in turned[hero.indexes.clone()].chunks_mut(6) {
+        t.swap(2, 4);
+        t.swap(3, 5);
+    }
+    let grey = plain[0];
+    let dark = |p: &[[u8; 4]]| p.iter().filter(|p| p[1] + 25 < grey[1]).count();
+    let differs = |a: &[[u8; 4]], b: &[[u8; 4]]| a.iter().zip(b).filter(|(a, b)| a != b).count();
+    let empty = vec![grey; plain.len()];
+    let (marked, turned) = (shot(&marked).unwrap(), shot(&turned).unwrap());
+    assert!(differs(&marked, &empty) > 100, "its front is gone");
+    assert!(dark(&marked) < dark(&plain), "it still lays a shadow");
+    assert!(differs(&marked, &turned) > 100, "its back shows");
+}
+
+#[test]
 fn one_sees_through_a_spirit_and_once_only() {
     let mut hero = Hero::read(POST).unwrap();
     hero.paints.iter_mut().for_each(|p| p.spirit = 1);
