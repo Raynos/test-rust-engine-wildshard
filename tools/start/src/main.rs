@@ -436,7 +436,7 @@ fn main() -> Result<(), String> {
     let (mut kinds, mut files, mut costs) = (Vec::new(), Vec::new(), Vec::new());
     for n in &names {
         let of_zone: Vec<(u32, u32)> = rides.iter().filter(|r| r.0 == *n).map(|r| (r.1, r.2)).collect();
-        let (k, r, both) = Kind::read(&a[1], n, most << 10, by_tables.then_some(&of_zone))?;
+        let (k, r, both) = Kind::read(&a[1], n, most << 10, by_tables.then_some(&of_zone[..]))?;
         kinds.push(k);
         files.push(r);
         costs.push(both);
