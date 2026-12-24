@@ -75,6 +75,10 @@ const FIRST_GIVE: usize = (FIRST_STEP * PER_HALVING) as usize + 1;
 fn last_give() -> usize {
     ((FLOOR + third()) * PER_HALVING) as usize + 1
 }
+/// Pages needed go with about this power of the distances of all things. Measured with ten zones on a phone's screen.
+const EVEN_YIELDS: f32 = 0.4;
+/// Halvings of them to give in one go, at least and at most.
+const EVEN_STEP: [f32; 2] = [0.05, 0.3];
 /// Seconds in which the graphics card's count is believed, when it is higher and when lower.
 const UP_S: f32 = 0.5;
 const DOWN_S: f32 = 1.5;
@@ -1130,6 +1134,7 @@ impl Brain {
         } else if pools < 0.85 && m < 1.0 && halvings == 0.0 && self.now - z.changed_at > 0.25 {
             new_m = (m * 1.1).min(1.0);
         }
+        new = self.share_evenly(new, [at(&own, FLOOR), at(&tight, FLOOR)], steady);
         let mut behind = self.winners.behind;
         if self.winners.by_view {
             let z = &self.sizes;
@@ -1151,6 +1156,32 @@ impl Brain {
         }
         self.set_goal(new.min(COARSEST), new_m);
         self.set_behind(behind);
+    }
+
+    /// `new`: how far down the ladder it should go. `ends`: how full the pools are at its end, at the margin in
+    /// use and at the least one. Beyond the end all things together give way, and come back first.
+    fn share_evenly(&mut self, new: f32, [full, least]: [f32; 2], steady: bool) -> f32 {
+        let [now, to] = self.even;
+        let most = self.cfg.even_most;
+        if most == 0.0 {
+            return new;
+        }
+        // The next step waits for a sweep that has seen all of the last one.
+        let known = steady && now == to && self.sizes.begun >= self.sizes.changed_at;
+        let step = |of: f32| (of.log2().abs() / EVEN_YIELDS).clamp(EVEN_STEP[0], EVEN_STEP[1]);
+        if new > FLOOR && to < most {
+            if known && !self.holds() {
+                self.even[1] = (to + step(full / RAISE_TO)).min(most);
+            }
+            return FLOOR.max(self.down.min(new));
+        }
+        if to > 0.0 && new <= self.down {
+            if known && least < ROOMY {
+                self.even[1] = (to - step(least / RAISE_TO)).max(0.0);
+            }
+            return self.aims.max(new).max(self.down.min(FLOOR));
+        }
+        new
     }
 
     /// Nobody sees it, so it may change at once.
@@ -1257,16 +1288,22 @@ impl Brain {
         self.follow_line();
         let [at, to] = self.rows;
         let line = (-self.follow.down).exp2();
-        if at == to && self.cfg.rows == to * line {
+        let [now, then] = self.even;
+        let by = if then < now { self.cfg.finer_per_s } else { self.cfg.coarser_per_s + (HURRIES - self.cfg.coarser_per_s) * self.brims() };
+        let step = if self.settling { f32::MAX } else { (1.0 + by).log2() * self.dt };
+        self.even[0] = then.clamp(now - step, now + step);
+        self.stats.even = (-self.even[0]).exp2();
+        let all = line * self.stats.even;
+        if at == to && self.cfg.rows == to * all {
             return;
         }
         let by = if to < at { self.cfg.coarser_per_s } else { self.cfg.finer_per_s };
         let step = if self.settling { f32::MAX } else { 1.0 + by * self.dt };
         self.rows[0] = to.clamp(at / step, at * step);
-        let want = self.rows[0] * line;
+        let want = self.rows[0] * all;
         let share = want / self.cfg.rows;
         let step = if self.settling { SHOWN * 8.0 } else { SHOWN };
-        if (self.rows[0] != to || self.follow.down > 0.0) && share.log2().abs() < step {
+        if (self.rows[0] != to || self.follow.down > 0.0 || self.even[0] != then) && share.log2().abs() < step {
             return;
         }
         let blunter = line / self.line_share;

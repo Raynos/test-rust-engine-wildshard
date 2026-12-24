@@ -123,6 +123,10 @@ pub struct Config {
     /// The graphics card's lists drop the farthest things when they are too full. So for their
     /// sake detail falls to 0.6 and no further.
     pub lists_drop: bool,
+    /// Where pages run out and the land keeps 0.6 of its distances, all things together give up to so many
+    /// halvings of theirs before the land alone gives more. Alone it frees next to nothing: what takes the room
+    /// then is near by. 0: it goes on alone.
+    pub even_most: f32,
     /// Once the renderer says where the camera looks, its lists are reckoned for that view. A
     /// share of what a view sees with so many degrees more on each side has to fit as well, and
     /// a share of the worst of all directions. Turned to at once, the rest is too much for a
@@ -191,6 +195,7 @@ impl Config {
             view_tris: 12_582_912.0,
             seen_tris: 9.9e6,
             lists_drop: false,
+            even_most: 0.0,
             turn_deg: 30.0,
             turn_share: [0.6, 0.5],
             timeout_s: 4.0,
@@ -504,6 +509,9 @@ pub struct Stats {
     pub quality: f32,
     /// The same for copies of models.
     pub models: f32,
+    /// The share of their distances that all things keep where that wasn't enough: `Config::even_most`. The three
+    /// others and this one go together.
+    pub even: f32,
     /// What the last sweep found to fit. `quality` slides there, loading is there already.
     pub goal: f32,
     // Totals since the last `forget_history`.
@@ -735,6 +743,8 @@ pub struct Brain {
     pub(crate) follow: crate::follow::Follow,
     /// The share of all distances that the line leaves, as put to use.
     pub(crate) line_share: f32,
+    /// Halvings of all distances that the pools have taken, and are to take: see `Config::even_most`.
+    pub(crate) even: [f32; 2],
     /// Metres of reach for each metre of error.
     pub(crate) reach: f32,
     /// From the quality: the share of its reach that everything keeps, and how many more
@@ -993,6 +1003,7 @@ impl Brain {
             rows: [cfg.rows; 2],
             follow: Default::default(),
             line_share: 1.0,
+            even: [0.0; 2],
         };
         for n in 0..fixed as u32 {
             b.cut_due.push(n);
@@ -1131,8 +1142,8 @@ impl Brain {
         }
     }
     pub fn forget_history(&mut self) {
-        let Stats { quality, models, goal, margin, near_px, seen_px, sharp, rough, near_lacks, behind, .. } = self.stats;
-        self.stats = Stats { near_px, seen_px, rough, near_lacks, behind, sharp, sharp_min: sharp, slack_min: f32::MAX, quality, models, goal, quality_min: quality, margin, margin_min: margin, ..Stats::default() };
+        let Stats { quality, models, even, goal, margin, near_px, seen_px, sharp, rough, near_lacks, behind, .. } = self.stats;
+        self.stats = Stats { near_px, seen_px, rough, near_lacks, behind, sharp, sharp_min: sharp, slack_min: f32::MAX, quality, models, goal, quality_min: quality, margin, margin_min: margin, even, ..Stats::default() };
         self.shaders.stats = Default::default();
     }
     /// What `new` let in although a full world wouldn't, in plain words for the console.

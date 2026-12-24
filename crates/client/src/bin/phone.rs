@@ -169,6 +169,8 @@ mod native {
         fill: Option<f32>,
         /// Hiding leaves this share of what the sweep counts.
         hiding: Option<f32>,
+        /// `Config::even_most`.
+        even: Option<f32>,
     }
 
     pub struct Try<'w> {
@@ -199,6 +201,7 @@ mod native {
                 config.page_limit = (config.page_slots as f32 * f) as u32;
                 config.tile_limit = (config.tile_slots as f32 * f) as u32;
             }
+            config.even_most = tries.even.unwrap_or(0.0);
             let mut brain = Brain::new(config, world)?;
             brain.set_picture(rows, aspect);
             Ok(Try {
@@ -349,6 +352,7 @@ mod native {
         near: u32,
         sharp: f32,
         restless: u32,
+        fly: [f32; 6],
     }
 
     pub fn run() -> Result<(), String> {
@@ -380,6 +384,7 @@ mod native {
             behind_most: given("--behind-most")?,
             fill: given("--fill")?,
             hiding: given("--hiding")?,
+            even: given("--even")?,
         };
         // Copies of models may go down to this share before the land goes on.
         let least = num("--models-to", 0.6)? as f32;
@@ -405,6 +410,7 @@ mod native {
         let mut worst = vec![Worst::default(); world.names.len()];
         for (kind, sum) in worst.iter_mut().enumerate() {
             (sum.detail, sum.models, sum.sharp) = (1.0, 1.0, 1.0);
+            (sum.fly[0], sum.fly[1]) = (1.0, 1.0);
             for cell in world.cells(kind) {
                 let h = &world.briefs[kind].head;
                 let [x, y, z] = h.spawn;
@@ -431,8 +437,8 @@ mod native {
                         needed = needed.max(s.pages_needed);
                         spare = spare.max(s.pages_spare);
                         tiles = tiles.max(s.tiles_needed);
-                        detail = detail.min(s.quality);
-                        models = models.min(s.models);
+                        detail = detail.min(s.quality * s.even);
+                        models = models.min(s.models * s.even);
                         let f = check::off_full(&t.brain, WRONG_PX);
                         for (o, f) in full.iter_mut().zip(f) {
                             *o = (o.0.max(f.0), o.1.max(f.1));
@@ -497,7 +503,7 @@ mod native {
                             p = p.moved(way.map(|x| x * fly * FRAME as f32));
                             t.frame(p, dir(0.8, pitch), false);
                             let s = &t.brain.stats;
-                            (lowest, low_models) = (lowest.min(s.quality), low_models.min(s.models));
+                            (lowest, low_models) = (lowest.min(s.quality * s.even), low_models.min(s.models * s.even));
                             pages = pages.max(s.pages_needed + s.pages_spare + s.in_flight);
                             bare = bare.max(check::without_parents(&t.brain));
                             let (many, px) = check::off(&t.brain, WRONG_PX);
@@ -506,19 +512,26 @@ mod native {
                         }
                         t.vel = [0.0; 3];
                         let s = &t.brain.stats;
-                        println!("FLY {} {cell:?} {name}: detail {:.2} to {lowest:.2}, models {:.2} to {low_models:.2}, {most:.1} px at most, {wrong} of 480 frames over {WRONG_PX}, pages {pages}, bare {bare}, late {} in view {}", world.names[kind], from.quality, from.models, s.late_pages - from.late_pages, s.late_seen - from.late_seen);
+                        let f = &mut sum.fly;
+                        f[0] = f[0].min(lowest);
+                        f[1] = f[1].min(low_models);
+                        f[2] = f[2].max(most);
+                        f[3] += wrong as f32;
+                        f[4] += (s.late_pages - from.late_pages) as f32;
+                        f[5] += (s.late_seen - from.late_seen) as f32;
+                        println!("FLY {} {cell:?} {name}: detail {:.2} to {lowest:.2}, models {:.2} to {low_models:.2}, {most:.1} px at most, {wrong} of 480 frames over {WRONG_PX}, pages {pages}, bare {bare}, late {} in view {}", world.names[kind], from.quality * from.even, from.models * from.even, s.late_pages - from.late_pages, s.late_seen - from.late_seen);
                     }
                 }
             }
         }
         println!("\nWorst of each zone\n");
         println!(
-            "| Zone | pages | tiles | detail | models | behind | turn: px | after s | in view | around | near pages | sharp | never at rest |"
+            "| Zone | pages | tiles | detail | models | behind | turn: px | after s | in view | around | near pages | sharp | never at rest | flying off: land, models, px, frames over 3.4 px, late, late in view |"
         );
-        println!("|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|");
+        println!("|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|");
         for (name, w) in world.names.iter().zip(&worst) {
             println!(
-                "| {name} | {} | {} | {:.2} | {:.2} | {:.2} | {:.1} | {:.2} | {} | {} | {} | {:.2} | {} |",
+                "| {name} | {} | {} | {:.2} | {:.2} | {:.2} | {:.1} | {:.2} | {} | {} | {} | {:.2} | {} | {:.2}, {:.2}, {:.1}, {}, {}, {} |",
                 w.needed,
                 w.tiles,
                 w.detail,
@@ -530,7 +543,13 @@ mod native {
                 w.around,
                 w.near,
                 w.sharp,
-                w.restless
+                w.restless,
+                w.fly[0],
+                w.fly[1],
+                w.fly[2],
+                w.fly[3],
+                w.fly[4],
+                w.fly[5]
             );
         }
         Ok(())
