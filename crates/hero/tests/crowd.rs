@@ -89,7 +89,8 @@ fn day() -> impl Iterator<Item = Motion> {
 /// The mounts aren't in the repository: without them this does nothing.
 #[test]
 fn whoever_rides_far_off_sits_as_the_near_one() {
-    for (kind, name) in ["horse", "camel"].into_iter().enumerate() {
+    let mounts = ["horse", "camel", "boar", "elk", "boat", "ship"];
+    for (kind, name) in mounts.into_iter().enumerate() {
         let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/../../out/heroes");
         let Ok(file) = std::fs::read(format!("{folder}/{name}.wshero")) else {
             println!("no {name} here");
