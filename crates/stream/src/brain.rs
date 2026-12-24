@@ -147,6 +147,8 @@ pub struct Config {
     /// When the page pool is full, what lies outside the view gives way first. Needs
     /// [`Brain::arrived_with`], and [`Brain::look`] in every frame. `winners` takes its place.
     pub view_first: bool,
+    /// Trial: 1 textures by the rows, 2 tiles' lead gives way at rest, 4 detail behind the camera stays quiet, 8 that only at rest.
+    pub trial: u32,
     /// The least and the most halvings of its distance that it gives.
     pub behind: [f32; 2],
     pub sabotage: Sabotage,
@@ -200,6 +202,7 @@ impl Config {
             seats_ahead_s: 2.0,
             winners: false,
             view_first: false,
+            trial: 0,
             behind: crate::winners::BEHIND,
             sabotage: Sabotage::None,
         }
@@ -211,8 +214,8 @@ impl Config {
 
     /// The tables say how far off each mip shows on a picture of 1,964 rows. On a phone's 960 the next one takes over
     /// at half of that, so nobody would ever see what the sharper one adds, and it takes up to four times the tiles.
-    pub(crate) fn tex_share(&self) -> f32 {
-        (self.reach() * self.limit_px / (format::lod::K_OVER_LIMIT * 1.7)).min(1.0)
+    pub(crate) fn tex_share(&self, rows: f32, line: f32) -> f32 {
+        line.min(if self.trial & 1 != 0 { rows / (2.0 * (self.fov_y * 0.5).tan()) / (format::lod::K_OVER_LIMIT * 1.7) } else { 1.0 })
     }
 }
 
@@ -743,6 +746,9 @@ pub struct Brain {
     pub(crate) line_share: f32,
     /// How far off a texture is worn, against what the zone's tables say: see [`Config::tex_share`].
     pub(crate) tex_share: f32,
+    /// So many halvings less far ahead textures load while the camera rests, and how long it has done so.
+    pub(crate) lead_down: f32,
+    pub(crate) calm_s: f32,
     /// Metres of reach for each metre of error.
     pub(crate) reach: f32,
     /// From the quality: the share of its reach that everything keeps, and how many more
@@ -1001,7 +1007,9 @@ impl Brain {
             rows: [cfg.rows; 2],
             follow: Default::default(),
             line_share: 1.0,
-            tex_share: cfg.tex_share(),
+            tex_share: cfg.tex_share(cfg.rows, 1.0),
+            lead_down: 0.0,
+            calm_s: 0.0,
         };
         for n in 0..fixed as u32 {
             b.cut_due.push(n);
@@ -1301,6 +1309,7 @@ impl Brain {
         self.last_cam = Some(i.cam);
         self.surface = i.surface;
         self.speed = len(i.vel);
+        self.calm_s = if self.jump || self.speed >= crate::load::CALM_SPEED { 0.0 } else { self.calm_s + dt };
         self.vel = i.vel;
         let old_top = std::mem::replace(&mut self.top, top_speed(i.surface));
         let old_path = self.path;

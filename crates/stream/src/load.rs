@@ -53,6 +53,8 @@ const OPEN_PX: f32 = 4.0;
 /// hundreds of metres all round: more than most of them are seen from. So what stood in view got blurred for what
 /// nobody saw, and as that took no less room for it, down to the coarsest.
 pub(crate) const LEAD_GIVES: f32 = 3.0;
+/// Only for somebody who stands or walks, in metres a second.
+pub(crate) const CALM_SPEED: f32 = 15.0;
 
 /// Seconds within which only this machine itself answers, and seconds of work that may then wait.
 const NEAR_LINE_S: f32 = 0.02;
@@ -457,7 +459,7 @@ impl Brain {
 
     /// Seconds at top speed that textures load ahead, all round.
     fn tile_lead_s(&self) -> f32 {
-        self.cfg.tile_lead_s * (-self.blur.min(LEAD_GIVES)).exp2()
+        self.cfg.tile_lead_s * (-self.lead_down).exp2()
     }
 
     /// `leads`: from `round_leads`.
@@ -1031,6 +1033,10 @@ impl Brain {
 
     /// Is it still the first picture, or the first after a jump? Then nothing moves smoothly yet
     /// that a large copy could disturb.
+    pub(crate) fn all_seen(&self) -> bool {
+        !self.settling && self.stats.seen_px.iter().all(|&px| px < OPEN_PX)
+    }
+
     pub(crate) fn opening(&self) -> bool {
         self.settling && self.stats.seen_px.iter().any(|&px| px >= OPEN_PX)
     }

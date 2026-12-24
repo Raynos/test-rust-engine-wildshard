@@ -886,7 +886,7 @@ impl Brain {
             (self.sizes.patience, self.sizes.raise, self.sizes.barred) = (0.0, RAISE, 0.0);
         }
         if self.jump || len(self.cam.rel(&self.sizes.behind_at)) > ELSEWHERE {
-            (self.sizes.behind_least, self.sizes.blur_least) = (0.0, 0.0);
+            self.sizes.behind_least = 0.0;
         }
         if self.jump {
             let now = self.now;
@@ -1149,7 +1149,7 @@ impl Brain {
                 behind = behind.max(fits);
             } else if now < ROOMY && behind > 0.0 && real <= POOLS_FULL {
                 // Only what has loaded says what it leads to, so this may be far too much, over and over again.
-                behind = fits.max(self.sizes.behind_least).min(behind);
+                behind = if self.quiet_behind() { fits.max(self.sizes.behind_least).min(behind) } else { fits };
                 if behind < self.winners.behind {
                     self.sizes.behind_tried = (behind, self.now);
                 }
@@ -1283,8 +1283,9 @@ impl Brain {
         self.cfg.rows = want;
         self.reach = self.cfg.reach();
         self.line_share = line;
-        let blunter = self.cfg.tex_share() / self.tex_share;
-        self.tex_share = self.cfg.tex_share();
+        let share_now = self.cfg.tex_share(self.rows[0], line);
+        let blunter = share_now / self.tex_share;
+        self.tex_share = share_now;
         for n in &mut self.nodes {
             (n.reach, n.cap) = (n.reach * share, if n.cap == NO_CAP { NO_CAP } else { n.cap * share });
         }
@@ -1302,6 +1303,10 @@ impl Brain {
             self.shifted = 0;
             self.wake(false, true);
         }
+    }
+
+    fn quiet_behind(&self) -> bool {
+        self.cfg.trial & 4 != 0 || self.cfg.trial & 8 != 0 && self.calm_s > 0.0
     }
 
     /// From 0 to 1: how near something is to overflowing.
@@ -1392,30 +1397,54 @@ impl Brain {
         let full = self.stats.full[TILES];
         let waited = (self.now - self.blur_at) as f32;
         let too_full = full > POOLS_FULL;
-        if waited < if self.settling { 0.1 } else { 0.5 } || self.want_due.len() > 64 || !(too_full || self.blur > self.sizes.blur_least && full < 0.8) {
+        let calm = self.cfg.trial & 2 != 0 && self.calm_s > 0.0 && (self.lead_down > 0.0 || self.calm_s >= 1.0 && self.all_seen());
+        if !calm {
+            self.sizes.blur_least = 0.0;
+            self.sizes.blur_tried.1 = f64::MIN;
+            if self.lead_down > 0.0 {
+                self.lead_down = 0.0;
+                self.wake(false, true);
+            }
+        }
+        let total = self.lead_down + self.blur;
+        let room = full < 0.8 && total > self.sizes.blur_least;
+        // Whoever comes to rest before a blur gets the room of what lies all round.
+        let trade = calm && self.blur > 0.0 && self.lead_down < LEAD_GIVES;
+        if waited < if self.settling { 0.1 } else { 0.5 } || self.want_due.len() > 64 || !(too_full || room || trade) {
             return;
         }
         let step = 0.5 * (full.max(0.01) / POOLS_GOAL).log2();
-        // What comes back only gets sharper, so nobody has to stand before a blur for longer than it takes to load.
-        let most = if self.settling || !too_full && self.moved == 0.0 {
+        let most = if self.settling || calm && room {
             1.0
-        } else if !too_full || full > POOL_BRIM[1] {
+        } else if full > POOL_BRIM[1] {
             HURRIES * waited
         } else {
             self.cfg.coarser_per_s * waited
         };
-        let was = self.blur;
-        if too_full && self.now - self.sizes.blur_tried.1 < BEHIND_FAILS {
-            // Half as much the next time, until it isn't worth a try.
-            let tried = self.sizes.blur_tried.0;
-            self.sizes.blur_least = if tried - was < 0.1 { tried } else { 0.5 * (tried + was) };
-            (self.sizes.blur_tried.1, self.sizes.behind_at) = (f64::MIN, self.cam);
-        } else if !too_full && !self.settling {
-            self.sizes.blur_tried = (was, self.now);
+        let mut step = step.clamp(-most, most);
+        if !calm {
+            self.blur = (self.blur + step).clamp(0.0, COARSEST);
+        } else if too_full {
+            if self.now - self.sizes.blur_tried.1 < BEHIND_FAILS {
+                // Half as much the next time, until it isn't worth a try.
+                let tried = self.sizes.blur_tried.0;
+                self.sizes.blur_least = if tried - total < 0.1 { tried } else { 0.5 * (tried + total) };
+                self.sizes.blur_tried.1 = f64::MIN;
+            }
+            let gives = step.min(LEAD_GIVES - self.lead_down);
+            self.lead_down += gives;
+            self.blur = (self.blur + step - gives).min(COARSEST);
+        } else if room {
+            step = step.max(self.sizes.blur_least - total);
+            self.sizes.blur_tried = (total, self.now);
+            let sharper = step.max(-self.blur);
+            self.blur += sharper;
+            self.lead_down = (self.lead_down + step - sharper).max(0.0);
+        } else {
+            self.lead_down = (self.lead_down + 1.0).min(LEAD_GIVES);
         }
-        self.blur = (was + step.clamp(-most, most)).clamp(if too_full { 0.0 } else { self.sizes.blur_least }, LEAD_GIVES + COARSEST);
         self.blur_at = self.now;
-        self.stats.sharp = (-(self.blur - LEAD_GIVES).max(0.0)).exp2();
+        self.stats.sharp = (-self.blur).exp2();
         self.stats.sharp_min = self.stats.sharp_min.min(self.stats.sharp);
         self.wake(false, true);
     }
@@ -1454,7 +1483,7 @@ impl Brain {
         if pools > 0.98 && self.winners.by_view && self.winners.behind < self.cfg.behind[1] {
             if self.now - self.sizes.changed_at > 0.1 {
                 let (tried, when) = self.sizes.behind_tried;
-                if self.now - when < BEHIND_FAILS {
+                if self.quiet_behind() && self.now - when < BEHIND_FAILS {
                     // Half as much the next time, so a place comes to rest after a few tries.
                     self.sizes.behind_least = 0.5 * (tried + self.cfg.behind[1]);
                     (self.sizes.behind_tried.1, self.sizes.behind_at) = (f64::MIN, self.cam);

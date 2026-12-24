@@ -184,6 +184,8 @@ mod native {
         behind_most: Option<f32>,
         /// The share of the slots that may be needed at once.
         fill: Option<f32>,
+        /// `Config::trial`.
+        rule: u32,
         /// Prints how it comes to rest.
         trace: bool,
         /// `Config::back_px_per_s`.
@@ -220,6 +222,7 @@ mod native {
                 config.page_limit = (config.page_slots as f32 * f) as u32;
                 config.tile_limit = (config.tile_slots as f32 * f) as u32;
             }
+            config.trial = tries.rule;
             let mut brain = Brain::new(config, world)?;
             brain.set_picture(rows, aspect);
             Ok(Try {
@@ -514,6 +517,7 @@ mod native {
             fill: given("--fill")?,
             trace: args.iter().any(|a| a == "--trace"),
             back: num("--back", 0.8)? as f32,
+            rule: num("--trial", 0.0)? as u32,
         };
         let fly = num("--fly", 0.0)? as f32;
         let quick = args.iter().any(|a| a == "--quick");
