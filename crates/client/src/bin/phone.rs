@@ -98,7 +98,7 @@ mod native {
                 let mut costs = Costs::from_words(&links.costs).ok_or("no costs")?;
                 let mut stands = Stands::default();
                 if let Ok(body) = std::fs::read(folder.join(format!("{name}.wshard"))) {
-                    let (_, facts, _) = Zone::open(Box::new(body), Some(&tables))?;
+                    let (_, facts, _) = Zone::open(Box::new(body), None)?;
                     costs = Costs::from_words(&facts.costs).ok_or("no costs")?;
                     stands = Stands::from_words(&facts.stands).ok_or("no stands")?;
                 }
