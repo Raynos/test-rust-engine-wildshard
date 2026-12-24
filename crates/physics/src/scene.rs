@@ -26,6 +26,8 @@ pub(crate) struct Scene {
     colliders: ColliderSet,
     bodies: RigidBodySet,
     bvh: Bvh,
+    /// Only what stands still, as `bvh` was before what moves came to it.
+    still: Bvh,
     /// Of what stands still, and after those of what moves, at the time of `moves`.
     count: u32,
     moving: u32,
@@ -36,10 +38,33 @@ pub(crate) struct Scene {
     wide: Vec3,
     near: Vec<Near>,
     revision: u32,
+    /// For many bodies: see `gather`.
+    gathered: bool,
+}
+/// Metres from the middle of a scene's cell to its sides.
+const CELL: f32 = 0.45;
+/// How far a scene reaches at least from its cell: for somebody on foot at up to 20 m/s.
+const LEAST: Vec3 = Vec3::new(1.0, 2.5, 1.0);
+/// The middle of the cell that a place is in.
+fn cell(at: Vec3, half: f32) -> Vec3 {
+    (at / (2.0 * half)).round() * (2.0 * half)
+}
+/// One of a few sizes, so that those who ask in turns for a little more and a little less share one scene.
+fn size(wide: Vec3) -> Vec3 {
+    ((wide * 2.0).ceil() * 0.5).max(LEAST)
 }
 impl Scene {
+    /// What is in it, where its numbers count from and in which order it is searched depend only on the place and the
+    /// size, never on who asked before or on which pages came late. Else two walkers who do the same come apart by a
+    /// rounding step, and in a narrow place one of them gets through and the other doesn't.
     fn prepare(&mut self, here: Here, near: &[Near], from: Vec3, wide: Vec3) {
-        self.prepare_still(here.pages, near, from, wide);
+        if !(here.gathered && self.gathered && self.has(here.pages, near, from, wide)) {
+            let (origin, wide) = (cell(from, CELL), size(wide) + Vec3::splat(CELL));
+            self.prepare_still(here.pages, near, origin, wide, false);
+        }
+        self.prepare_all(here, near);
+    }
+    fn prepare_all(&mut self, here: Here, near: &[Near]) {
         if self.moves != here.moves {
             self.prepare_moving(here, near);
         }
@@ -50,21 +75,19 @@ impl Scene {
             && self.near == near
             && ((from - self.origin).abs() + wide).cmple(self.wide).all()
     }
-    fn prepare_still(&mut self, pool: &Pages, near: &[Near], from: Vec3, wide: Vec3) {
-        if self.has(pool, near, from, wide) {
+    fn prepare_still(&mut self, pool: &Pages, near: &[Near], origin: Vec3, wide: Vec3, gathered: bool) {
+        let is = (self.origin, self.wide, self.gathered) == (origin, wide, gathered);
+        if is && self.revision == pool.changes() && self.near == near {
             return;
         }
-        for i in 0..self.count + self.moving {
-            self.bvh.remove(i);
-        }
+        self.bvh = Bvh::new();
         (self.count, self.moving, self.moves) = (0, 0, None);
-        self.origin = from;
-        self.wide = wide + Vec3::splat(0.45);
+        (self.origin, self.wide, self.gathered) = (origin, wide, gathered);
         self.near.clear();
         self.near.extend_from_slice(near);
         self.revision = pool.changes();
         let line = Line {
-            from,
+            from: origin,
             way: Vec3::ZERO,
             wide: self.wide,
         };
@@ -72,10 +95,11 @@ impl Scene {
         pool.triangles(near, &close, &line, &mut |t, _| {
             self.count += self.put(self.count, t, 0) as u32;
         });
+        self.still.clone_from(&self.bvh);
     }
     fn prepare_moving(&mut self, here: Here, near: &[Near]) {
-        for i in self.count..self.count + self.moving {
-            self.bvh.remove(i);
+        if self.moving > 0 {
+            self.bvh.clone_from(&self.still);
         }
         (self.moving, self.moves) = (0, here.moves);
         self.carriers.clear();
@@ -347,12 +371,15 @@ impl Here<'_> {
         Moved { to, touched }
     }
 
-    /// Holds all that is solid in a box ready, and some metres more: for who asks about many bodies in it.
-    pub(crate) fn gather(self, near: &[Near], at: Vec3, wide: Vec3) {
+    /// Holds all that is solid in a box ready, and some metres more: for who asks about many bodies in it, by
+    /// what this returns.
+    pub(crate) fn gather(self, near: &[Near], at: Vec3, wide: Vec3) -> Self {
         let mut scene = self.scene.borrow_mut();
-        if !scene.has(self.pages, near, at, wide) {
-            scene.prepare(self, near, at, wide + Vec3::splat(MORE));
-        }
+        let wide = size(wide) + Vec3::splat(MORE);
+        scene.prepare_still(self.pages, near, cell(at, MORE), wide, true);
+        scene.prepare_all(self, near);
+        drop(scene);
+        Self { gathered: true, ..self }
     }
 
     pub(crate) fn out_of(self, near: &[Near], body: &Body, at: Vec3) -> Vec3 {
