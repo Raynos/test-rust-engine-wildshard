@@ -13,7 +13,7 @@ yet. An entry leaves this list when its proof has run on the new file.
 | 2 | Mossgate | Painter's noise twice as large | ready, branch |
 | 3 | Sky Reach | Pond floors hold people | ready, branch |
 | 4 | Sky Reach | The foot of the wall under the roads | main, d4bc8228 |
-| 5 | Pine Hollow | Cliffs open at the back | to do |
+| 5 | Pine Hollow | Cliffs open at the back | ready but for one, branch |
 | 6 | Brasscap | A strut of the Powder Hoist | to do |
 | 7 | six zones | Leaves seen from behind, far off | cause to prove |
 | 8 | Cratefall | Ridge of the long dark roof | to do |
@@ -79,17 +79,20 @@ Each of the 170 placed cliffs is a scanned shell without a back, and people and 
 get in behind: test walkers behind 157 of them. All come from three scans in `cover()`
 (`src/cover.ts`): `mountainside`, `namaqualand_cliff_01` and `rock_face_02`.
 
-- **Cure:** close the rim of each scan with a wall pulled back into the hill, for the
-  solid shape. Not tried yet. The quick way, both sides of `granite` solid, took the
-  boar's traps from 3 to 0 in 400 rides, but people can still stand behind the cliffs.
+- **Cure, ready on the branch:** each scan has one rim, and a cone from it to a point
+  behind the rock closes it (`src/closed.ts`), drawn and solid, with about 115 more
+  triangles for each scan. Checked on the shapes alone: no open edge is left, no road is
+  nearer than 12 m to its middle line, and only loose rocks, stumps and trunks end up
+  inside. Not built, walked or looked at yet.
 - **Place, two traps for riders:** -64.67, -0.25, 144.73 and -100.39, 19.67, -81.78;
   nearly one more at -179.95, 38.87, -100.57.
 - **Place, the easiest openings on foot:** -64.7, 2.4, 142.7; -165.8, 51.0, -189.0;
   -126.9, 68.6, -136.5; 89.1, 9.0, -229.4; 102.9, 21.7, -226.7.
 - **Place, another cause:** the crag at the gate, cut open for the passage, at 121.3,
-  13.1, -120.2. The cut edge needs a wall to the passage.
+  13.1, -120.2. The cut edge needs a wall to the passage. To do.
 - **Proof:** the same walkers, and the rides of boar, elk and horse, on the new file: no
-  trap, and nobody behind a cliff. Pictures of the cliffs stay as they are.
+  trap, and nobody behind a cliff's face. Pictures of the cliffs from the front stay as
+  they are; from the side and from behind they show rock where one saw through it.
 
 ## 6. Brasscap: a strut of the Powder Hoist
 
