@@ -166,6 +166,11 @@ that file nothing gets darker; one of another version of the zone is refused. It
 `world.winds`, which goes online. The page asks for it when somebody first walks or takes noclip off (`winds.rs`).
 Without that file nothing carries anybody. `crates/physics/src/wind.rs` says what the lines mean.
 
+**Loose things.** `name.loose` beside a zone names the crates and barrels that can be pushed over. `wshard loose
+<zone>` writes it without a cook, from the shapes that the zone calls loose. `tables` looks up which copies in the
+zone's file draw them and puts all of it into the same `world.winds`; it stops if one isn't drawn there, so the list
+and the zone file have to be of the same build. `crates/physics/src/tumble.rs` moves them, and `pushed.rs` writes
+their places into the pages of copies on the card. They stand at home again once nobody is within 120 m.
 **Moves.** `wshard moves out/heroes` takes swimming, diving and gliding out of the castaway's file and writes
 `moves.wshero`, 44 KB, which goes online beside the heroes. The page asks for it after the first hero is here, and
 every hero who can't do these learns them, fitted to their own bones (`crates/hero/src/learn.rs`, `moves.rs`).

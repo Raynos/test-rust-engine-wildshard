@@ -27,6 +27,7 @@ export default defineZone({ slug: 'brasscap', name: 'Brasscap', seed: 1881, sour
   zone.fog({ colour: plain(SKY.fog), density: HAZE.density, low: { density: HAZE.low, height: HAZE.height }, most: HAZE.most });
   zone.exposure(SKY.exposure);
   zone.glow(.22);
+  zone.loose(/^world\/ms_tincrate$/, { shape: 'box', kg: 30 });
   zone.halo(plain(SKY.horizon));
   zone.grade((c) => roomGrade(c));
   zone.add(world);

@@ -26,6 +26,8 @@ mod swim;
 mod walker;
 mod water;
 pub use walker::{Counts, EYES, TALL, Walker, Wish};
+mod tumble;
 mod wind;
+pub use tumble::{Loose, Pusher, Shown, Tumble};
 pub use water::Water;
 pub use wind::Winds;

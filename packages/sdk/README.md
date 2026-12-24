@@ -79,6 +79,7 @@ export default defineZone({ slug: 'pine-watch', name: 'Pine Watch', seed: 7 }, (
 | `zone.winds.hard(name, { at, ... })` | The same, but who jumps there stays |
 | `zone.winds.dark(name, { at, top, radius })` | Rock on a wind's way: black |
 | `zone.winds.deep(y)` | A fall ends at this height |
+| `zone.loose(/crate/, { shape, kg })` | Things to push over, by shape name |
 | `zone.water.add({ high, bed, low? })` | Water to swim in |
 | `zone.random(name)`, `zone.noise(name)` | Seeded chance |
 | `zone.swapMaterials((m, object) => ...)` | Replace materials in one place |
