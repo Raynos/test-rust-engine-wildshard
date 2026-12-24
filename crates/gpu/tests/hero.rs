@@ -969,6 +969,45 @@ fn one_sees_through_a_spirit_and_once_only() {
     assert!(sum(&half) < sum(&dark));
 }
 
+/// Its heart lights the ground around it at night, but not ground that neither sun nor sky gets to: that has its light
+/// from lamps, and was made thousands of times as bright.
+#[test]
+fn the_heart_of_a_spirit_does_not_blind_in_a_cave() {
+    let mut hero = Hero::read(POST).unwrap();
+    hero.paints.iter_mut().for_each(|p| p.spirit = 1);
+    let mut bones = [[[0.0; 4]; 3]; MOST_BONES];
+    Player::new(&hero, 0.0).matrices(&hero, &mut bones);
+    let (stand, turn) = stand(0.0, 1.0);
+    let over = |down: f32, sky| {
+        shoot(&Shot {
+            zone: ZoneRow {
+                sun_col: [0.0, 0.0, 0.0, 1.15],
+                ..night()
+            },
+            hero: &hero,
+            file: POST,
+            picture: (&[255; 16], [2, 2]),
+            bones,
+            stand,
+            size: [160, 120],
+            turn,
+            levels: &[(stand.from_camera.y - down, sky)],
+            grey: 0.05,
+        })
+    };
+    let Some(alone) = over(50.0, 0) else {
+        return eprintln!("no graphics card here: nothing checked");
+    };
+    // How much brighter the ground gets beside the body.
+    let ground = |sky| {
+        let there = over(0.0, sky).unwrap();
+        let beside = alone.iter().zip(&there).filter(|(a, _)| **a == alone[0]);
+        beside.map(|(a, p)| i32::from(p[0]) - i32::from(a[0])).max()
+    };
+    assert!(ground(0) <= Some(2), "in a cave: {:?}", ground(0));
+    assert!(ground(255) > Some(10), "at night: {:?}", ground(255));
+}
+
 #[test]
 fn one_body_fades_into_another() {
     let lit = Hero::read(POST).unwrap();

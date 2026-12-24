@@ -195,6 +195,8 @@ struct FallsOn { draw: vec4u, corners: array<u32> }
 // Depth is 1 / distance. This much nearer lets it win against the same surface, and darkens the grass right
 // above it too. The body gets the same, or the ground would cover its soles.
 const HERO_RAISED = 1.008;
+// With less light than this from sun and sky the ground takes less and less from a spirit's heart.
+const HERO_DIM = 0.005;
 
 // `centroid`, as in entry.wgsl: at an edge the middle of a pixel may lie outside the triangle, and the light read there
 // can be less than none.
@@ -247,6 +249,9 @@ struct Fallen {
     shade *= 0.7;
   }
   // What is taken away, and not what is left: where neither sun nor sky gets to, nothing changes.
-  let left = 1.0 - (sun * shade + sky * under - glow) / max(sun + sky, vec3f(1e-4));
+  let all = sun + sky;
+  // The heart's light goes the same way: what is hardly lit by sun or sky has its light from lamps, which aren't known
+  // here. Divided by next to nothing the heart would make it thousands of times as bright.
+  let left = 1.0 - (sun * shade + sky * under) / max(all, vec3f(1e-4)) + glow * all / (all * all + HERO_DIM * HERO_DIM);
   return vec4f(mix(vec3f(1.0), left, hero.low.w * hero.sun.w), 1.0);
 }
