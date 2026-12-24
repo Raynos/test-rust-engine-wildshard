@@ -49,6 +49,10 @@ Who: **zones** (sources and picture blocks), **cook** (cook and file form), **gr
 | 19b | Winzes for the travel version | Brasscap | zones | always eb5e58a |
 | 19c | Firs, solids, room at the lift | Cratefall | zones | always 9f185eb |
 | 19d | Cloud noise only where seen | Pine Hollow | zones | always 021f55e |
+| 20a | No white lines in the mill race | Mossgate | zones | branch 13493f9 |
+| 20b | No second sheet over the race | Mossgate | zones | branch 13493f9 |
+| 20c | No grass in points up the rock | Mossgate | zones | branch 13493f9 |
+| 20d | The mill wheel doesn't turn | Mossgate | zones | none, stays out |
 
 ## Proof, and what it costs
 
@@ -80,12 +84,16 @@ and not measured.
 | 16 | To come from the streamer's lane | no | ? |
 | 17 | Pairs of the brook, near and far | no | 0 |
 | 18a | Same source as tonight's file | in the file | 0 |
-| 18b | A rebuild gives the online pack | but for 1 solid | 0 |
+| 18b | A rebuild gives the online pack | **yes** | 0 |
 | 18c | Trees: as the file; coals: a picture | no | 0 |
 | 19a | Cook; pairs from 80 to 400 m | no | ? |
 | 19b | Cook; a walk down each winze | no | ? |
 | 19c | Build, cook, walk and ride | no | ? |
 | 19d | Pair of the sky, no pixel off | no | 0 |
+| 20a | Same pattern after 1 hour; pair | no | 0 |
+| 20b | No gap from pond to race; pair | no | 0 |
+| 20c | Green on steep rock; pairs of 3 walls | no | 0 |
+| 20d | Not a fault: it stands in the room too | out | 0 |
 
 11 blocks everything else: the writer rightly refuses Driftwood's file as it is, and all
 ten zones have to pass that check. 12 is in tonight's files already.
@@ -365,12 +373,48 @@ barrow's first room and door still 0.6 m lower.
 in two places, and the water for swimming, which has a file of its own. This is by
 comparing the sources with the folder in which the pack was built.
 
-A rebuild of both in the cloud is under way as the last proof.
+**Rebuilt in the cloud, Nalati:** with that one line put back, 5984069 gives the online pack
+to the byte: same hash, 0 of 2,383 arrays differ. One zone of ten. Pine Hollow's rebuild is
+still under way.
 
 ## 19. Sources that wait and were never cooked
 
 They stay out unless somebody proves them before the freeze. Driftwood's is built but not
 cooked. Brasscap's needs floors marked `always`. Cratefall's wasn't built on its commit.
+
+## 20. Mossgate: three finds of the play test on 37
+
+All causes are worked out from the pack and the shaders. No cure has been seen in a picture
+yet, and the cloud trial is still to come.
+
+**20a, white lines in the race before the mill wheel.** It isn't foam at an edge. The water's
+shader pushes its ripples by time times the speed at each point. Where the speed changes
+along the stream, the ripples are squeezed closer with every second the page runs. Between
+z 60 and 75 the speed grows by up to 5.5 m/s within a metre. After five minutes the finer
+pattern, 3.2 m wide at the start, repeats there every few millimetres. A fresh page looks
+right, so short tests miss it.
+
+- **Cure:** all running water is pushed at one speed, and the pattern itself is stretched
+  where the stream is faster, up to three times.
+- **Other zones:** a search of all zones' shaders for time multiplied by a speed found this
+  form in no other.
+
+**20b, the second sheet.** The millpond's sheet goes on over the race, 0.18 to 0.42 m above
+it, on about 76 m2, x 117 to 126, z 51 to 62.5, and then ends in the air.
+
+- **Cure:** the pond ends just under the stream's surface.
+
+**20c, green points on the rock by the road.** The ground's shader chooses rock or turf by the
+normals at the corners. A corner at the foot of a wall has the flat land in its normal, so
+the grass runs up the triangle in a point. It is all over the zone, on edges of 3.7 m on
+average. On ground steeper than 53 degrees 4,016 of 168,996 m2 are green.
+
+- **Cure:** on steep triangles the triangle's own slope counts. By the same count 89 m2 stay
+  green. The rock's shading on walls changes a little with it, which needs a picture.
+
+**20d, the wheel.** The room's own source calls this wheel static, and its spilling water and
+its solid are made for a wheel that stands. The one that turns is the Sunken Mill's,
+underground. Making this one turn would be something new, for after the recook.
 
 ## After the recook
 
