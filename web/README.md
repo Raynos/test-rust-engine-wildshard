@@ -234,7 +234,8 @@ nothing is loaded for it.
   menu away, so the loading screen shows, and that one leaves by itself.
 - **Fly early** doesn't wait for the download; the world gets sharper in flight. It opens once
   nothing in the picture is more than 13.6 pixels wrong, and nothing that a turn may show more than 27. A kind
-  that isn't open yet shows its far shape; that counts too if it is within 150 m, and so do its own shaders. Until then it says how much of the first view is still to
+  that isn't open yet shows its far shape; that counts too if it is within 150 m, and so do its own shaders, or if
+  the shape is wrong by more than 7.5% of the picture's height (`SHOWN` in world.rs). Until then it says how much of the first view is still to
   come, if the loader counts that (`near`). It isn't offered once all is downloaded or on the disk:
   then nothing is left to wait for but the first picture.
 - **Fly by itself** and **Benchmark** are `benchmark.js`: a calm way over all kinds of zone that any
