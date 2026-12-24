@@ -873,7 +873,8 @@ fn islands(on: &dyn Fn(usize) -> bool, w: usize, h: usize, gap: isize) -> (Vec<u
 /// for the thing. `own`: what of it is nearer to this thing than to any other. What neither has is lost; only `own` can
 /// be added or have a wrong colour. `tree`: the source and the step together with their leaves, if it's the wood of a
 /// tree. The shares are then of that outline, and `s` and `own` hold only what the leaves leave in sight. The same goes
-/// for whatever stands in front of other things, only that the first is then the whole thing.
+/// for whatever stands in front of other things, only that the first is then the whole thing. The third of `tree` is
+/// what of the step is the thing itself: only that can hang free.
 #[allow(clippy::too_many_arguments)]
 fn judge(
     s: &Mask,
@@ -883,7 +884,7 @@ fn judge(
     dot: f32,
     list: List,
     count_added: bool,
-    tree: Option<[&Mask; 2]>,
+    tree: Option<[&Mask; 3]>,
 ) -> Look {
     let crown = list == List::Crowns;
     let (w, h) = (s.w, s.h);
@@ -912,7 +913,7 @@ fn judge(
     if all == 0 {
         return out;
     }
-    if let Some([source, _]) = tree {
+    if let Some([source, ..]) = tree {
         all = (0..w * h).filter(|&i| source.has(i)).count() as u32;
     }
     if both > 0 {
@@ -938,7 +939,7 @@ fn judge(
     // Pieces that hang free, of what was one in the source.
     if !crown {
         let touch = (dot * 0.7).round().max(1.0) as isize;
-        let [before, after] = tree.unwrap_or([s, c]);
+        let [before, after, firm] = tree.unwrap_or([s, c, c]);
         let (whole, _) = islands(&|i| before.has(i), w, h, touch + 1);
         let (bits, size) = islands(&|i| after.has(i), w, h, touch);
         let least = (1.5 * dot * dot).max(3.0) as u32;
@@ -946,7 +947,7 @@ fn judge(
         let mut wood = size.clone();
         if tree.is_some() {
             wood = vec![0; size.len()];
-            (0..w * h).filter(|&i| bits[i] > 0 && own.has(i)).for_each(|i| wood[bits[i] as usize] += 1);
+            (0..w * h).filter(|&i| bits[i] > 0 && firm.has(i)).for_each(|i| wood[bits[i] as usize] += 1);
         }
         let mut homes: FxHashMap<u32, Vec<u32>> = FxHashMap::default();
         for i in (0..w * h).filter(|&i| bits[i] > 0 && whole[i] > 0 && size[bits[i] as usize] >= least) {
@@ -985,7 +986,9 @@ enum Front<'a> {
     All(&'a [(Tri, &'a Colors, bool)], Drawn<'a>),
 }
 
-/// Draws and judges one thing from one side. `widest`: samples across the picture, at most.
+/// Draws and judges one thing from one side. `widest`: samples across the picture, at most. `place`: with things beside
+/// it, how far a surface may stray, and whether one that isn't where the source has the thing is it all the same.
+/// Without that the rock behind a post would stand for the post.
 #[allow(clippy::too_many_arguments)]
 fn look(
     source: &[Tri],
@@ -993,6 +996,7 @@ fn look(
     drawn: &[(&Tri, &Colors, bool)],
     near: &dyn Fn(Vec3, bool) -> bool,
     own: Option<&dyn Fn(Vec3) -> bool>,
+    place: Option<(f32, &dyn Fn(Vec3) -> bool)>,
     inside: &dyn Fn(Vec3) -> bool,
     box_: (Vec3, Vec3),
     angle: usize,
@@ -1019,6 +1023,28 @@ fn look(
         l.iter().for_each(|(t, p)| view.draw(&mut m, t, p, &|_| true));
         m
     };
+    // The rest of `c` is what is drawn beside it or behind it.
+    let mut stands = c.clone();
+    if let Some((stray, its)) = place {
+        let r = ((ROUND * dot * if list == List::Crowns { 3.0 } else { 1.0 }).round() as usize).max(2);
+        let there = |i: usize| s.has(i) && c.depth[i] >= s.depth[i] - stray;
+        let drop = |m: &mut Mask, i: usize| (m.depth[i], m.color[i]) = (f32::MIN, [0.0; 3]);
+        (0..c.depth.len()).filter(|&i| c.has(i) && !there(i)).for_each(|i| drop(&mut stands, i));
+        // The first look asks only where something is missing without the rest.
+        let asked: Vec<f32> = if block > 1 {
+            let (rs, rc) = (s.round(r), stands.round(r));
+            let mut open = view.empty();
+            (0..rs.len()).filter(|&i| s.has(i) && rc[i] < rs[i] * LEFT).for_each(|i| open.depth[i] = 0.0);
+            open.round(r)
+        } else {
+            vec![1.0; c.depth.len()]
+        };
+        for i in (0..c.depth.len()).filter(|&i| asked[i] > 0.0 && c.has(i) && !stands.has(i)) {
+            if its(view.at(i, c.depth[i])) {
+                (stands.depth[i], stands.color[i]) = (c.depth[i], c.color[i]);
+            }
+        }
+    }
     // Whose the surface in sight is: asked once for a sample, and not for every triangle over it.
     let ours = |own: &dyn Fn(Vec3) -> bool| {
         let mut o = c.clone();
@@ -1039,9 +1065,9 @@ fn look(
     let (mut l, c) = match (front, own) {
         (Some(Front::Leaves(leaves)), own) => {
             let [before, after] = leaves.map(|l| mask(&l));
-            let ((seen, whole), (left, drawn)) = (s.behind(&before), c.behind(&after));
+            let ((seen, whole), (left, drawn)) = (s.behind(&before), stands.behind(&after));
             let left = own.map_or(left, |own| ours(own).behind(&after).0);
-            let l = judge(&seen, &whole, &drawn, &left, dot, list, count_added, Some([&whole, &drawn]));
+            let l = judge(&seen, &whole, &drawn, &left, dot, list, count_added, Some([&whole, &drawn, &left]));
             s = whole;
             (l, drawn)
         }
@@ -1050,21 +1076,22 @@ fn look(
             beside.iter().filter(|b| b.2).for_each(|(t, p, _)| view.draw(&mut before, t, p, &|_| true));
             let (seen, left) = (s.under(&before), o.under(&after));
             // Where the thing was, something may stand in front now that didn't quite before.
-            let mut drawn = c.clone();
+            let mut drawn = stands.clone();
             for i in 0..drawn.depth.len() {
                 if !drawn.has(i) && s.has(i) && after.has(i) && after.depth[i] > s.depth[i] {
                     (drawn.depth[i], drawn.color[i]) = (after.depth[i], after.color[i]);
                 }
             }
-            let l = judge(&seen, &round, &c, &left, dot, list, count_added, Some([&s, &drawn]));
+            let l =
+                judge(&seen, &round, &stands, &left, dot, list, count_added, Some([&s, &drawn, &stands.under(&after)]));
             s = s.behind(&before).1;
             (l, o.behind(&after).1)
         }
         (_, Some(own)) => {
             let o = ours(own);
-            (judge(&s, &round, &c, &o, dot, list, count_added, None), if count_added { o } else { c })
+            (judge(&s, &round, &stands, &o, dot, list, count_added, None), if count_added { o } else { c })
         }
-        _ => (judge(&s, &round, &c, &c, dot, list, count_added, None), c),
+        _ => (judge(&s, &round, &stands, &c, dot, list, count_added, None), c),
     };
     (l.distance, l.angle) = (away, angle as u8);
     (l, [s, c])
@@ -1212,6 +1239,10 @@ impl Thing {
                     0 => Some(&mine),
                     _ => None,
                 };
+                // Of a copy nobody knows at the first look what stands beside it: only its own place counts.
+                let its: &dyn Fn(Vec3) -> bool = own.unwrap_or(&|_| false);
+                let stray = if self.list == List::Crowns { reach } else { reach / REACH * 1.25 };
+                let place = (!alone && matches!(self.list, List::Things | List::Crowns)).then_some((stray, its));
                 // Beside a copy that the zone's own shape has taken over stand other copies, which are in no tree.
                 let count_added = self.batch.is_none();
                 let front = if !self.veils.is_empty() {
@@ -1228,6 +1259,7 @@ impl Thing {
                     &drawn,
                     &near,
                     own,
+                    place,
                     &inside,
                     (self.lo, self.hi),
                     angle,
@@ -1364,6 +1396,7 @@ mod tests {
                     &list,
                     &|_, _| true,
                     None,
+                    None,
                     &all,
                     bounds(source),
                     a,
@@ -1416,6 +1449,7 @@ mod tests {
                     &list,
                     &|_, _| true,
                     None,
+                    None,
                     &all,
                     bounds(&trunk),
                     a,
@@ -1459,6 +1493,7 @@ mod tests {
                     &list,
                     &|_, _| true,
                     own,
+                    Some((0.05, &all)),
                     &all,
                     box_,
                     a,
@@ -1487,6 +1522,45 @@ mod tests {
         // Itself in front of itself hides nothing.
         let l = score(&below, [&[], &below]);
         assert!(l.score > RED, "{l:?}");
+    }
+
+    #[test]
+    fn the_ground_behind_a_post_does_not_stand_for_it() {
+        let whole = post(0.0, 6.0, 0.3);
+        let p = |x: f32, z: f32| Vec3::new(x, 0.0, z);
+        let ground: [Tri; 2] =
+            [[p(-40.0, -40.0), p(40.0, -40.0), p(40.0, 40.0)], [p(-40.0, -40.0), p(40.0, 40.0), p(-40.0, 40.0)]];
+        let paint = vec![[[128; 4]; 3]; 48];
+        let score = |drawn: &[Tri], mine: bool| {
+            let list: Vec<_> = drawn.iter().zip(&paint).map(|(t, c)| (t, c, true)).collect();
+            let (all, its) = (|_: Vec3| true, move |_: Vec3| mine);
+            let place: Option<(f32, &dyn Fn(Vec3) -> bool)> = Some((0.2, &its));
+            // From above, so that there is ground behind it.
+            let near = |_: Vec3, _: bool| true;
+            look(
+                &whole,
+                &paint,
+                &list,
+                &near,
+                None,
+                place,
+                &all,
+                bounds(&whole),
+                1,
+                100.0,
+                List::Things,
+                false,
+                None,
+                WIDEST,
+                1,
+            )
+            .0
+        };
+        let l = score(&ground, false);
+        assert!(l.score > RED && l.lost > 0.8, "{l:?}");
+        assert_eq!(score(&ground, true).lost, 0.0, "if it were its own");
+        let l = score(&[&whole[..], &ground].concat(), false);
+        assert!(l.score < 5.0, "{l:?}");
     }
 
     #[test]
