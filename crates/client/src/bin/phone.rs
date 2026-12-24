@@ -312,6 +312,12 @@ mod native {
         behind: f32,
         px: f32,
         after: f64,
+        models: f32,
+        view: u32,
+        around: u32,
+        near: u32,
+        sharp: f32,
+        restless: u32,
     }
 
     pub fn run() -> Result<(), String> {
@@ -343,12 +349,14 @@ mod native {
             sizes.tiles
         );
         println!(
-            "| Zone and cell | place | pages | spare | tiles | detail | models | margin | behind | view | turn: px | groups | after s |"
+            "| Zone and cell | place | pages | spare | tiles | detail | models | margin | behind | view | turn: px | groups | after s | in view | around | near pages | nobody's | sharp |"
         );
-        println!("|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|");
+        println!(
+            "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|"
+        );
         let mut worst = vec![Worst::default(); world.names.len()];
         for (kind, sum) in worst.iter_mut().enumerate() {
-            sum.detail = f32::MAX;
+            (sum.detail, sum.models, sum.sharp) = (1.0, 1.0, 1.0);
             for cell in world.cells(kind) {
                 let h = &world.briefs[kind].head;
                 let [x, y, z] = h.spawn;
@@ -391,13 +399,17 @@ mod native {
                         after = after.max(last);
                     }
                     let s = t.brain.stats;
+                    // What the pool holds: shapes in the view, the rest of the circle, and near pages.
+                    let ([won, seen, around, near, idle], _) = check::held_for(&t.brain);
+                    let view = won + seen;
                     println!(
-                        "| {} {cell:?} | {name}{} | {needed} | {spare} | {tiles} | {detail:.2} | {:.2} | {:.2} | {behind:.2} | {:.2} | {px:.1} | {groups} | {after:.2} |",
+                        "| {} {cell:?} | {name}{} | {needed} | {spare} | {tiles} | {detail:.2} | {:.2} | {:.2} | {behind:.2} | {:.2} | {px:.1} | {groups} | {after:.2} | {view} | {around} | {near} | {idle} | {:.2} |",
                         world.names[kind],
                         if settled { "" } else { ", never at rest" },
                         s.models,
                         s.margin,
                         s.full[6],
+                        s.sharp,
                     );
                     sum.needed = sum.needed.max(needed);
                     sum.tiles = sum.tiles.max(tiles);
@@ -405,16 +417,35 @@ mod native {
                     sum.behind = sum.behind.max(behind);
                     sum.px = sum.px.max(px);
                     sum.after = sum.after.max(after);
+                    sum.models = sum.models.min(s.models);
+                    sum.sharp = sum.sharp.min(s.sharp);
+                    sum.view = sum.view.max(view);
+                    sum.around = sum.around.max(around);
+                    sum.near = sum.near.max(near);
+                    sum.restless += u32::from(!settled);
                 }
             }
         }
         println!("\nWorst of each zone\n");
-        println!("| Zone | pages | tiles | detail | behind | turn: px | after s |");
-        println!("|---|---:|---:|---:|---:|---:|---:|");
+        println!(
+            "| Zone | pages | tiles | detail | models | behind | turn: px | after s | in view | around | near pages | sharp | never at rest |"
+        );
+        println!("|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|");
         for (name, w) in world.names.iter().zip(&worst) {
             println!(
-                "| {name} | {} | {} | {:.2} | {:.2} | {:.1} | {:.2} |",
-                w.needed, w.tiles, w.detail, w.behind, w.px, w.after
+                "| {name} | {} | {} | {:.2} | {:.2} | {:.2} | {:.1} | {:.2} | {} | {} | {} | {:.2} | {} |",
+                w.needed,
+                w.tiles,
+                w.detail,
+                w.models,
+                w.behind,
+                w.px,
+                w.after,
+                w.view,
+                w.around,
+                w.near,
+                w.sharp,
+                w.restless
             );
         }
         Ok(())
