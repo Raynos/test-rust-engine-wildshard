@@ -1004,6 +1004,8 @@ fn one_sees_through_a_spirit_and_once_only() {
 fn the_heart_of_a_spirit_does_not_blind_in_a_cave() {
     let mut hero = Hero::read(POST).unwrap();
     hero.paints.iter_mut().for_each(|p| p.spirit = 1);
+    // The post has no heart, and without one it would lie on the ground and light nothing: its upper bone, 1 m up.
+    hero.bones[1].name = "heart".into();
     let mut bones = [[[0.0; 4]; 3]; MOST_BONES];
     Player::new(&hero, 0.0).matrices(&hero, &mut bones);
     let (stand, turn) = stand(0.0, 1.0);
