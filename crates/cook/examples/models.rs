@@ -1,8 +1,10 @@
 //! models <zone file> <out.json> [--shots <of each list>] [--cleared <so many>] [--break <one in so many>] [--all]
+//!     [--check <so many>]
 //!
 //! Every thing of a zone, scored, worst first, and whether the zone may go out like that. `--shots` and `--cleared`
 //! make pictures: of the worst, and of what was red only at the first look. `--break` leaves out clusters, to see that
-//! it's noticed. `--all` gives everything the fine second look, to see that nothing is missed without it.
+//! it's noticed. `--all` gives everything the fine second look, to see that nothing is missed without it, and
+//! `--check` gives it to so many that are well at the first look.
 fn main() {
     let a: Vec<String> = std::env::args().skip(1).collect();
     let file = std::fs::read(&a[0]).expect("the zone file");
@@ -17,7 +19,8 @@ fn main() {
     let start = std::time::Instant::now();
     let number =
         |name: &str| a.iter().position(|v| v == name).map_or(0, |i| a[i + 1].parse::<usize>().expect("a number"));
-    let (rows, shots) = cook::sheet::sheet(&zone, number("--shots"), number("--cleared"));
+    zone.check = number("--check");
+    let (rows, shots, checked) = cook::sheet::sheet(&zone, number("--shots"), number("--cleared"));
     for s in shots {
         // Upside up, the source on the left.
         let mut out = format!("P6 {} {} 255\n", s.size[0] * 2 + 4, s.size[1]).into_bytes();
@@ -63,6 +66,9 @@ fn main() {
                 w.tier
             );
         }
+    }
+    if checked[0] > 0 {
+        println!("CHECKED {} that were well at the first look: {} red after all", checked[0], checked[1]);
     }
     let (good, red) = cook::sheet::verdict(&rows);
     println!("{}: {} red things and crowns", if good { "GOOD" } else { "NOT GOOD" }, red.len());

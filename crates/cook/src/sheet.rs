@@ -89,6 +89,8 @@ pub struct Zone {
     pub break_one_in: u32,
     /// Everything gets the second look: slow, to prove that nothing is missed otherwise.
     pub all: bool,
+    /// So many of the things that are well at the first look get the second all the same.
+    pub check: usize,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Hash, PartialOrd, Ord)]
@@ -197,7 +199,7 @@ impl Zone {
                 });
             }
         }
-        Ok(Self { groups, models, copies, break_one_in: 0, all: false })
+        Ok(Self { groups, models, copies, break_one_in: 0, all: false, check: 0 })
     }
 
     /// Whether a group is drawn, seen from `eye` in the metres of its model. The way to its ball and its error grow
@@ -1005,7 +1007,7 @@ fn look(
     count_added: bool,
     front: Option<Front>,
     widest: f32,
-    block: usize,
+    quick: bool,
 ) -> (Look, [Mask; 2]) {
     let long = (box_.1 - box_.0).length().max(1e-3);
     // Land is many cells, and what tears there is large.
@@ -1031,13 +1033,14 @@ fn look(
         let drop = |m: &mut Mask, i: usize| (m.depth[i], m.color[i]) = (f32::MIN, [0.0; 3]);
         (0..c.depth.len()).filter(|&i| c.has(i) && !there(i)).for_each(|i| drop(&mut stands, i));
         // The first look asks only where something is missing without the rest.
-        let asked: Vec<f32> = if block > 1 {
+        let asked: Vec<f32> = if quick {
             let (rs, rc) = (s.round(r), stands.round(r));
             let mut open = view.empty();
             (0..rs.len()).filter(|&i| s.has(i) && rc[i] < rs[i] * LEFT).for_each(|i| open.depth[i] = 0.0);
             open.round(r)
         } else {
-            vec![1.0; c.depth.len()]
+            // What is further away stands for nothing here and joins nothing.
+            s.round(2 * r)
         };
         for i in (0..c.depth.len()).filter(|&i| asked[i] > 0.0 && c.has(i)) {
             if !stands.has(i) && its(view.at(i, c.depth[i])) {
@@ -1049,7 +1052,8 @@ fn look(
     let ours = |own: &dyn Fn(Vec3) -> bool| {
         let mut o = c.clone();
         let ask = |i: usize| own(view.at(i, c.depth[i]));
-        // The first look asks once for `block` samples each way, and again only where another surface begins.
+        // It asks once for `block` samples each way, and again only where another surface begins.
+        let block = if place.is_some() { 3 } else { 1 };
         let mut asked: Vec<Option<bool>> = vec![None; if block > 1 { c.depth.len() } else { 0 }];
         for i in (0..o.depth.len()).filter(|&i| c.has(i)) {
             let (x, y) = (i % c.w, i / c.w);
@@ -1171,6 +1175,13 @@ impl Thing {
             let away = near * (far / near).powf(k as f32 / (DISTANCES - 1) as f32);
             let reach = REACH * away / K_OVER_LIMIT / self.size + 0.01;
             let mut worst = Look { distance: away, ..Look::default() };
+            // The first look takes more for missing than the second. Where it was as fine and found nothing, all is well.
+            let fine = SAMPLES * FOCAL / away * self.size * long <= WIDEST;
+            let well = |f: &Row| f.looks.iter().any(|l| l.distance == away && l.score < 5.0);
+            if fine && !z.all && first.is_some_and(well) {
+                looks.push(worst);
+                continue;
+            }
             for angle in 0..3 {
                 if only.is_some_and(|o| o != (away, angle as u8)) {
                     continue;
@@ -1268,7 +1279,7 @@ impl Thing {
                     count_added,
                     front,
                     widest,
-                    if first.is_some() || matches!(self.list, List::Land | List::Water) { 1 } else { 3 },
+                    first.is_none(),
                 );
                 l.distance = away;
                 if only.is_some() {
@@ -1327,17 +1338,27 @@ pub struct Shot {
 
 /// Every thing of a zone, worst first, and pictures of the worst of each list. Of a model and its copies the worst
 /// stands for all. `cleared`: pictures of so many, evenly spread, that were red at the first look and aren't any more.
-pub fn sheet(z: &Zone, shots: usize, cleared: usize) -> (Vec<Row>, Vec<Shot>) {
+/// Last, how many of the well ones were checked, and how many of those are red after all.
+pub fn sheet(z: &Zone, shots: usize, cleared: usize) -> (Vec<Row>, Vec<Shot>, [usize; 2]) {
     let (list, whole) = things(z);
     // What is red is looked at again, finer, with what stands beside it and in front of it: a tree that stands once has
     // its leaves there, and a tree at a cliff isn't taken for the cliff.
-    let score = |t: &Thing| {
+    let small = |t: &Thing| matches!(t.list, List::Things | List::Crowns);
+    let one_in = if z.check > 0 { (list.iter().filter(|t| small(t)).count() / z.check).max(1) as u32 } else { 0 };
+    let score = |(i, t): (usize, &Thing)| {
         let first = t.row(z, &whole, None, None, &mut None)?;
-        let again = (z.all || first.worst.score > RED) && matches!(t.list, List::Things | List::Crowns);
-        Some(if again { (t.row(z, &whole, Some(&first), None, &mut None)?, Some(first)) } else { (first, None) })
+        let red = first.worst.score > RED;
+        let check = !red && one_in > 0 && mix(i as u32).is_multiple_of(one_in) && small(t);
+        if !(small(t) && (red || check || z.all)) {
+            return Some(((first, (i, None)), None));
+        }
+        let second = t.row(z, &whole, Some(&first), None, &mut None)?;
+        let missed = check.then_some(second.worst.score > RED);
+        Some(((second, (i, Some(first))), missed))
     };
-    let scored = list.par_iter().enumerate().filter_map(|(i, t)| score(t).map(|(r, first)| (r, (i, first))));
-    let mut rows: Vec<(Row, (usize, Option<Row>))> = scored.collect();
+    let scored: Vec<_> = list.par_iter().enumerate().filter_map(score).collect();
+    let checked = scored.iter().filter_map(|s| s.1).fold([0, 0], |n, missed| [n[0] + 1, n[1] + missed as usize]);
+    let mut rows: Vec<(Row, (usize, Option<Row>))> = scored.into_iter().map(|s| s.0).collect();
     rows.sort_by(|(a, _), (b, _)| b.worst.score.total_cmp(&a.worst.score).then(a.at[0].total_cmp(&b.at[0])));
     let mut seen = rustc_hash::FxHashSet::default();
     rows.retain(|(r, _)| r.model == 0 || seen.insert(r.model));
@@ -1369,7 +1390,7 @@ pub fn sheet(z: &Zone, shots: usize, cleared: usize) -> (Vec<Row>, Vec<Shot>) {
         *n += 1;
         out.extend(picture(row, *i, first.as_ref(), &r.worst, None));
     }
-    (rows.into_iter().map(|r| r.0).collect(), out)
+    (rows.into_iter().map(|r| r.0).collect(), out, checked)
 }
 
 #[cfg(test)]
@@ -1405,7 +1426,7 @@ mod tests {
                     true,
                     None,
                     WIDEST,
-                    1,
+                    false,
                 )
                 .0
             })
@@ -1458,7 +1479,7 @@ mod tests {
                     true,
                     Some(Front::Leaves([of(&crown), of(leaves)])),
                     WIDEST,
-                    1,
+                    false,
                 )
                 .0
             };
@@ -1502,7 +1523,7 @@ mod tests {
                     true,
                     Some(front),
                     WIDEST,
-                    1,
+                    false,
                 )
                 .0
             };
@@ -1552,7 +1573,7 @@ mod tests {
                 false,
                 None,
                 WIDEST,
-                1,
+                false,
             )
             .0
         };
