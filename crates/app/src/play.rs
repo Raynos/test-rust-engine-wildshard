@@ -187,7 +187,14 @@ impl Player {
         let rate = new / (now - self.frames.1).as_secs_f64();
         let rows = engine.frames((new as usize).min(frame::ROWS / 2));
         let (cpu, card) = (spread(&rows, frame::CPU), spread(&rows, frame::GPU));
-        let millions = n(Now::SceneTriangles) / 1e6;
+        // They are known once the card has drawn the frame.
+        let counted = rows.iter().rev().map(|r| r[frame::TRIANGLES]);
+        let millions = counted.into_iter().find(|t| *t > 0.0).unwrap_or(0.0) / 1e6;
+        let mut gaps = rows.clone();
+        for i in (1..gaps.len()).rev() {
+            gaps[i][frame::RAF] -= gaps[i - 1][frame::RAF];
+        }
+        let gaps = spread(gaps.get(1..).unwrap_or_default(), frame::RAF);
         // From handing the picture over until the card says that it is done.
         let mut waits = rows.clone();
         waits.retain(|r| r[frame::DONE] > 0.0 && r[frame::SUBMIT] > 0.0);
@@ -197,12 +204,12 @@ impl Player {
         let done = spread(&waits, frame::DONE);
         self.frames = (frames, now);
         println!(
-            "{:.1} s: state {}, {frames} frames, {rate:.0} a second, {}x{}, at {:.1} {:.1} {:.1}, \
+            "{:.1} s: state {}, {frames} frames, {rate:.0} a second, {gaps} ms apart, {}x{}, at {:.1} {:.1} {:.1}, \
              {:.1} above the ground, speed {:.1}, way {}, processor {cpu} ms, card {card} ms, done \
              after {done} ms, \
              {millions:.2} M triangles, \
              {} shaders ready, {} failed, {} errors, {} losses, \
-             body {}",
+             body {}, could fly at {:.0} ms",
             self.began.elapsed().as_secs_f64(),
             n(Now::State),
             n(Now::Width),
@@ -218,6 +225,7 @@ impl Player {
             n(Now::GpuErrors),
             n(Now::DeviceLosses),
             engine.hero(),
+            n(Now::FliesAt),
         );
     }
 }
