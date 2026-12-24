@@ -2,8 +2,12 @@
 //! is the one for now; another with messages that may get lost can take its place, since none depends on the
 //! one before.
 
+use net::Why;
 use std::io::{ErrorKind, Read, Write};
 use std::net::TcpStream;
+use std::time::Instant;
+
+use crate::door::Pass;
 
 /// The other side went away, or said something that nobody understands.
 #[derive(Debug, PartialEq)]
@@ -17,6 +21,8 @@ pub trait Wire: Send {
     fn is_free(&mut self) -> Result<bool, Gone>;
     /// Sends what `write` puts into a buffer and returns the length of. Only when it is free.
     fn send(&mut self, write: &mut dyn FnMut(&mut [u8]) -> usize) -> Result<(), Gone>;
+    /// The last word, and why. Whoever gets it hangs up by themselves.
+    fn end(&mut self, _why: Why) {}
 }
 
 /// The longest message that has its length in the second byte.
@@ -26,6 +32,10 @@ const MOST: usize = net::News::MOST_BYTES;
 /// In front of a message: two bytes, or four if it is long, and four more if it is masked.
 const HEAD: usize = 4;
 const MASK: usize = 4;
+/// A page says about 22 messages a second. More than so many a second for long, and it is none of ours. So many at
+/// once are what a line saves up that hung for some seconds.
+const A_SECOND: f32 = 40.0;
+const AT_ONCE: f32 = 200.0;
 
 /// One side of a WebSocket after the handshake. Every message is binary and in one frame.
 pub struct WebSocket {
@@ -39,6 +49,12 @@ pub struct WebSocket {
     rest: (usize, usize),
     /// Whoever pings gets this back: what it said, and how long that is.
     pong: Option<([u8; SHORT], usize)>,
+    /// Messages that it may still say now, and when that was reckoned.
+    left: (f32, Instant),
+    /// Nothing goes out any more: the last word is said.
+    is_over: bool,
+    /// Goes when the line does.
+    _keeps: Option<Pass>,
 }
 
 const BINARY: u8 = 2;
@@ -65,11 +81,28 @@ impl WebSocket {
             out: room(out),
             rest: (0, 0),
             pong: None,
+            left: (AT_ONCE, Instant::now()),
+            is_over: false,
+            _keeps: None,
         })
     }
 
+    /// Holds a pass for as long as the line lasts.
+    pub fn keep(&mut self, pass: Option<Pass>) {
+        self._keeps = pass;
+    }
+
+    /// One more message has come. Whether that is still in order.
+    fn count(&mut self) -> bool {
+        let now = Instant::now();
+        let since = now.saturating_duration_since(self.left.1).as_secs_f32();
+        let left = (self.left.0 + since * A_SECOND).min(AT_ONCE) - 1.0;
+        self.left = (left.max(-1.0), now);
+        self.is_page || left >= 0.0
+    }
+
     /// Takes the first frame off what came: its kind and how long the message is, which is put into `into`.
-    fn frame(&mut self, into: &mut [u8]) -> Result<Option<(u8, usize)>, Gone> {
+    fn frame(&mut self, into: &mut [u8]) -> Result<Option<(u8, usize)>, Why> {
         let b = &self.came[..self.came_len];
         let [first, second, ..] = *b else {
             return Ok(None);
@@ -77,16 +110,16 @@ impl WebSocket {
         let (is_whole, kind) = (first & 0x80 != 0, first & 0x0f);
         let is_masked = second & 0x80 != 0;
         if !is_whole || first & 0x70 != 0 || is_masked == self.is_page {
-            return Err(Gone);
+            return Err(Why::NOT_OURS);
         }
         let (len, at) = match second & 0x7f {
             126 if b.len() < 4 => return Ok(None),
             126 => (usize::from(u16::from_be_bytes([b[2], b[3]])), 4),
-            127 => return Err(Gone),
+            127 => return Err(Why::TOO_LARGE),
             n => (usize::from(n), 2),
         };
         if len > into.len() || HEAD + MASK + len > self.came.len() {
-            return Err(Gone);
+            return Err(Why::TOO_LARGE);
         }
         let from = at + if is_masked { MASK } else { 0 };
         let Some(said) = b.get(from..from + len) else {
@@ -133,7 +166,19 @@ impl WebSocket {
 impl Wire for WebSocket {
     fn hear(&mut self, into: &mut [u8]) -> Result<Option<usize>, Gone> {
         loop {
-            while let Some((kind, len)) = self.frame(into)? {
+            loop {
+                let (kind, len) = match self.frame(into) {
+                    Ok(Some(one)) => one,
+                    Ok(None) => break,
+                    Err(why) => {
+                        self.end(why);
+                        return Err(Gone);
+                    }
+                };
+                if !self.count() {
+                    self.end(Why::TOO_MANY);
+                    return Err(Gone);
+                }
                 match kind {
                     BINARY => return Ok(Some(len)),
                     PING if len <= SHORT => {
@@ -172,15 +217,33 @@ impl Wire for WebSocket {
 
     fn send(&mut self, write: &mut dyn FnMut(&mut [u8]) -> usize) -> Result<(), Gone> {
         debug_assert!(self.rest.0 == self.rest.1);
+        if self.is_over {
+            return Err(Gone);
+        }
         self.put(BINARY, write);
         self.push()
+    }
+
+    fn end(&mut self, why: Why) {
+        // In the middle of a message it can't be said.
+        if self.is_over || self.rest.0 < self.rest.1 {
+            return;
+        }
+        self.put(CLOSE, &mut |to| {
+            let len = 2 + why.word.len();
+            to[..2].copy_from_slice(&why.code.to_be_bytes());
+            to[2..len].copy_from_slice(why.word.as_bytes());
+            len
+        });
+        let _ = self.push();
+        self.is_over = true;
     }
 }
 
 impl Drop for WebSocket {
     fn drop(&mut self) {
         // A page that hears this knows that it wasn't the line.
-        if self.rest.0 == self.rest.1 {
+        if self.rest.0 == self.rest.1 && !self.is_over {
             self.put(CLOSE, &mut |_| 0);
             let _ = self.push();
         }
@@ -352,6 +415,27 @@ mod tests {
         std::thread::sleep(Duration::from_millis(20));
         raw.read_exact(&mut back).unwrap();
         assert_eq!(back, [0x8a, 2, 5, 6]);
+    }
+
+    #[test]
+    fn who_talks_without_end_hears_why_they_have_to_go() {
+        let (mut ours, _page, mut raw) = pair();
+        let mut into = [0; 200];
+        // As a line that hung for some seconds: all of it is heard.
+        let one = [0x82, 0x81, 0, 0, 0, 0, 7];
+        raw.write_all(&one.repeat(150)).unwrap();
+        for _ in 0..150 {
+            assert_eq!(wait(&mut ours, &mut into), Ok(1));
+        }
+        // Pings count like all else.
+        raw.write_all(&[0x89, 0x80, 0, 0, 0, 0].repeat(150))
+            .unwrap();
+        assert_eq!(wait(&mut ours, &mut into), Err(Gone));
+        std::thread::sleep(Duration::from_millis(20));
+        let mut back = [0; 4];
+        raw.read_exact(&mut back).unwrap();
+        assert_eq!(back[0], 0x88);
+        assert_eq!(u16::from_be_bytes([back[2], back[3]]), 1008);
     }
 
     #[test]

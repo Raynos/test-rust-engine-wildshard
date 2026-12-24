@@ -2,7 +2,7 @@
 //! network, for a page that has the server in itself.
 
 use client::people::{Me, People, Said};
-use net::{Ask, Called, Hello, IsBot, Mine, Name, VERSION};
+use net::{Ask, Called, Hello, IsBot, Mine, Name};
 use server::wire::{Gone, Wire};
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -62,7 +62,7 @@ impl Talk {
     /// A new wire. Without the server's key it has no name.
     pub fn begin(&mut self, now: f64, key: Option<[u8; 16]>) {
         (self.asked, self.asks_at) = (0, now);
-        self.first = VecDeque::from([Hello { version: VERSION }.write().to_vec()]);
+        self.first = VecDeque::from([Hello::OURS.write().to_vec()]);
         let name = Name::of(&format!("Bot {}", name(self.number)));
         if let (Some(key), Some(name)) = (key, name) {
             let mut b = [0; Called::MOST_BYTES];

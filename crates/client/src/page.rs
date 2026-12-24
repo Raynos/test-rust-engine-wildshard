@@ -29,6 +29,8 @@ const WAITS_MS: i32 = 100;
 /// Milliseconds between two looks whether the picture has to go dark. A wind goes 1.5 m in that time.
 const DARK_MS: i32 = 50;
 const ASLEEP_LOOKS: u32 = 10;
+/// A card that isn't open again after so many looks won't be: 30 s. Then only a new page helps.
+const REOPEN_LOOKS: u32 = 120;
 const OVERLAY_MS: i32 = 250;
 /// How long leaving the page may wait for the graphics card, in milliseconds.
 const LEAVE_MS: f64 = 250.0;
@@ -144,7 +146,7 @@ impl Page {
     }
 
     /// Loads the page once more, because it can't go on. Too often in a minute, and it says so.
-    fn again(&self, why: &str) {
+    fn again(&self, why: &str, within_ms: f64) {
         let now = js_sys::Date::now();
         let before = store(&self.window, "sessionStorage", "getItem", &[AGAIN_MARK]);
         let mut times: Vec<f64> = before
@@ -152,7 +154,7 @@ impl Page {
             .unwrap_or_default()
             .split(' ')
             .filter_map(|t| t.parse().ok())
-            .filter(|t| now - t < AGAIN_MS)
+            .filter(|t| now - t < within_ms)
             .collect();
         if times.len() < MANY_AGAIN {
             times.push(now);
@@ -164,7 +166,7 @@ impl Page {
             return;
         }
         let text = format!(
-            "The graphics card was lost {} times in a minute: {why}. Please close other programs \
+            "The graphics card was lost {} times: {why}. Please close other programs \
              and tabs, and load the page again.",
             times.len() + 1
         );
@@ -958,6 +960,7 @@ fn publish(page: &Rc<Page>) {
                 ("mode", bits.into()),
                 ("block", block.round().into()),
                 ("size", get(&mode, "size")),
+                ("stillAt", get(&mode, "stillAt")),
                 ("detailFrom", Float64Array::new(&from).into()),
             ],
         )
@@ -1047,6 +1050,8 @@ const KNOWN_MARK: &str = "engine2.pools";
 const AGAIN_MARK: &str = "engine2.again";
 const MANY_AGAIN: usize = 3;
 const AGAIN_MS: f64 = 60_000.0;
+/// The same for a page that waited 30 s for its card each time.
+const AGAIN_SLOW_MS: f64 = 600_000.0;
 
 /// Calls the browser's small store for this address. Some pages may not have one, and then nothing
 /// is remembered.
@@ -1158,7 +1163,7 @@ pub fn start() -> Result<(), JsValue> {
                 errors.push(t);
             }
         }
-        if let Some(t) = text("warning") {
+        if let Some(t) = text("warning").or_else(|| text("silent")) {
             web_sys::console::warn_1(&(&t).into());
             p.warnings.borrow_mut().push(t);
         }
@@ -1185,7 +1190,7 @@ pub fn start() -> Result<(), JsValue> {
             p.fail(&why);
         }
         if let Some(why) = text("again") {
-            p.again(&why);
+            p.again(&why, AGAIN_MS);
         }
         for (name, place) in [
             ("seed", &p.seed),
@@ -1286,9 +1291,15 @@ pub fn start() -> Result<(), JsValue> {
 fn watch_frames(window: &Window, document: &Document, page: &Rc<Page>) -> Result<(), JsValue> {
     let (d, p) = (document.clone(), page.clone());
     let (last, still, asleep) = (Cell::new(0.0), Cell::new(0), Cell::new(0.0));
+    let opens = Cell::new(0);
     let ask: JsValue = obj(&[("awake", true.into())]).into();
     let look = Closure::<dyn FnMut()>::new(move || {
         let (beat, says) = (p.shared.get(Now::Beat), p.shared.get(Now::Asleep));
+        let waits = p.shared.get(Now::State) == crate::draw::RESTARTING && !d.hidden();
+        opens.set(if waits { opens.get() + 1 } else { 0 });
+        if opens.get() == REOPEN_LOOKS {
+            p.again("the graphics card went away and doesn't come back", AGAIN_SLOW_MS);
+        }
         let stands = last.replace(beat) == beat && beat > 0.0 && !d.hidden();
         still.set(if stands { still.get() + 1 } else { 0 });
         if still.get() < ASLEEP_LOOKS {
@@ -1300,7 +1311,7 @@ fn watch_frames(window: &Window, document: &Document, page: &Rc<Page>) -> Result
         }
         if says >= asleep.get() + ASLEEP_LOOKS as f64 {
             asleep.set(f64::INFINITY);
-            p.again("the browser stopped asking for pictures, though the page still answers");
+            p.again("the browser stopped asking for pictures, though the page still answers", AGAIN_MS);
         }
     });
     window.set_interval_with_callback_and_timeout_and_arguments_0(

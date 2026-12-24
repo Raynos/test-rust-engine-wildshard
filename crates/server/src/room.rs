@@ -11,7 +11,7 @@ use net::say::Writer;
 use net::state::{OLDEST, Packed};
 use net::{
     Answer, Ask, Called, Hello, Id, IsBot, MOST_PEOPLE, MOST_SEEN, Mine, Name, Names, News, PITCH,
-    State, VERSION, Welcome,
+    State, VERSION, Welcome, Why,
 };
 use std::collections::VecDeque;
 
@@ -42,6 +42,9 @@ const QUIET_MS: u32 = 500;
 const SILENT_MS: u32 = 10_000;
 /// Messages that are read of one person in one tick. More wait in their own line.
 const HEARS: usize = 8;
+/// Whoever was refused has so long to hang up by themselves, and so many at once may take it.
+const GOES_MS: u32 = 2_000;
+const GOING: usize = 256;
 /// Milliseconds a second by which a page's clock may seem to fall behind, before we believe it.
 const CREEPS: f32 = 1.0;
 
@@ -106,6 +109,8 @@ struct Slot {
     /// `Mine::begun`, by its last word.
     begun: u8,
     is_bot: bool,
+    /// They heard why, and are to go.
+    is_refused: bool,
     /// What they are called, the how manieth of their names that is (0: none yet), since when, and whether the
     /// last one has still to be passed on.
     name: Option<Name>,
@@ -154,6 +159,8 @@ pub struct Room {
     walks: Vec<(u16, Walks)>,
     /// Who knows it is a bot, and may be called one.
     pub bot_key: Option<[u8; 16]>,
+    /// Whoever was refused, and since when.
+    going: Vec<(Box<dyn Wire>, u32)>,
 }
 
 impl Default for Room {
@@ -194,6 +201,7 @@ impl Slot {
             knows: [None; CELLS],
             begun: 0,
             is_bot: false,
+            is_refused: false,
             name: None,
             names: 0,
             named: 0,
@@ -220,7 +228,12 @@ impl Slot {
             let Some(hello) = Hello::read(said) else {
                 return false;
             };
-            // Another version hears ours, and then the end.
+            // It wouldn't understand half of what is said here.
+            if hello != Hello::OURS {
+                wire.end(Why::OTHER_RELEASE);
+                self.is_refused = true;
+                return false;
+            }
             self.has_said_hello = true;
             self.spoke = now;
             let welcome = Welcome {
@@ -229,7 +242,7 @@ impl Slot {
             };
             let answer = say(wire, &welcome.write());
             (self.sent, self.heard) = (now, now as u16);
-            return hello.version == VERSION && answer.is_ok();
+            return answer.is_ok();
         }
         if let Some(Ask { sent }) = Ask::read(said) {
             // Behind something else it would come late, and be worth nothing.
@@ -349,17 +362,19 @@ impl Room {
             yards: None,
             walks: Vec::with_capacity(people),
             bot_key: None,
+            going: Vec::new(),
         }
     }
 
     pub fn is_empty(&self) -> bool {
-        self.free.len() == self.wires.len()
+        self.free.len() == self.wires.len() && self.going.is_empty()
     }
 
-    /// Somebody new. If all numbers are taken they hear the end at once.
-    pub fn enter(&mut self, wire: Box<dyn Wire>, now: u32) {
+    /// Somebody new. If all numbers are taken they hear that at once.
+    pub fn enter(&mut self, mut wire: Box<dyn Wire>, now: u32) {
         let Some(number) = self.free.pop_front() else {
-            return;
+            wire.end(Why::FULL);
+            return self.goes(wire, now);
         };
         let slot = &mut self.slots[usize::from(number)];
         slot.times += 1;
@@ -372,12 +387,23 @@ impl Room {
         slot.seen.clear();
         (slot.walked, slot.knows, slot.begun) = (None, [None; CELLS], 0);
         (slot.is_bot, slot.name, slot.names, slot.is_new_name) = (false, None, 0, false);
+        slot.is_refused = false;
+    }
+
+    /// The last word is said. If the line were cut now, what is still coming in would take it away again.
+    fn goes(&mut self, wire: Box<dyn Wire>, now: u32) {
+        if self.going.len() < GOING {
+            self.going.push((wire, now));
+        }
     }
 
     fn leave(&mut self, i: usize) {
-        self.wires[i] = None;
+        let wire = self.wires[i].take();
         self.slots[i].known = None;
         self.free.push_back(i as u16);
+        if let Some(wire) = wire.filter(|_| self.slots[i].is_refused) {
+            self.goes(wire, self.slots[i].spoke);
+        }
     }
 
     /// `now`: milliseconds, `TICK_MS` after the last time.
@@ -402,6 +428,10 @@ impl Room {
 
     fn hear(&mut self, now: u32) {
         let mut said = [0; 128];
+        self.going.retain_mut(|(wire, since)| {
+            let more = (0..HEARS).try_for_each(|_| wire.hear(&mut said).map(drop));
+            more.is_ok() && now.wrapping_sub(*since) < GOES_MS
+        });
         for i in 0..self.wires.len() {
             for _ in 0..HEARS {
                 let slot = &mut self.slots[i];
@@ -691,6 +721,7 @@ mod tests {
         to_page: VecDeque<Vec<u8>>,
         is_shut: bool,
         is_stuck: bool,
+        last_word: Option<Why>,
     }
     #[derive(Clone, Default)]
     struct End(Arc<Mutex<Line>>);
@@ -716,6 +747,9 @@ mod tests {
             self.0.lock().unwrap().to_page.push_back(b);
             Ok(())
         }
+        fn end(&mut self, why: Why) {
+            self.0.lock().unwrap().last_word = Some(why);
+        }
     }
 
     struct Page {
@@ -732,7 +766,7 @@ mod tests {
     impl Page {
         fn enter(room: &mut Room, now: u32) -> Page {
             let end = End::default();
-            let hello = Hello { version: VERSION }.write().to_vec();
+            let hello = Hello::OURS.write().to_vec();
             end.0.lock().unwrap().to_room.push_back(hello);
             room.enter(Box::new(end.clone()), now);
             Page {
@@ -1048,11 +1082,31 @@ mod tests {
         let silent = Page::enter(&mut room, 0);
         let odd = Page::enter(&mut room, 0);
         let mut old = Page::enter(&mut room, 0);
-        old.end.0.lock().unwrap().to_room[0] = Hello { version: 0 }.write().to_vec();
+        let mut newer = Page::enter(&mut room, 0);
+        for (page, hello) in [
+            (&old, vec![0, 5]),
+            (
+                &newer,
+                Hello {
+                    release: 1,
+                    ..Hello::OURS
+                }
+                .write()
+                .to_vec(),
+            ),
+        ] {
+            page.end.0.lock().unwrap().to_room[0] = hello;
+        }
         room.go(50);
         assert_eq!(room.stats.people, 2);
-        old.hear(50, [0, 0]);
-        assert_ne!(old.id, Id(0), "it hears which version is spoken here");
+        for page in [&mut old, &mut newer] {
+            page.hear(50, [0, 0]);
+            assert_eq!(page.id, Id(0), "it isn't let in");
+            assert_eq!(
+                page.end.0.lock().unwrap().last_word,
+                Some(Why::OTHER_RELEASE)
+            );
+        }
         odd.end.0.lock().unwrap().to_room.push_back(vec![1, 2, 3]);
         room.go(100);
         assert_eq!(room.stats.people, 1);
@@ -1067,5 +1121,7 @@ mod tests {
             .collect();
         room.go(20_000);
         assert_eq!((room.stats.people, all.len()), (1024, 1029));
+        let is_full = |p: &&Page| p.end.0.lock().unwrap().last_word == Some(Why::FULL);
+        assert_eq!(all.iter().filter(is_full).count(), 5);
     }
 }

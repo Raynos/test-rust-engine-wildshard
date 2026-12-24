@@ -2,15 +2,15 @@
 //! the connection; both write into memory that they share, so nothing here ever waits, and a frame only reads
 //! what has come and works out where everybody is.
 //!
-//! Only a page from this computer asks for it, and only from a server that says it can. Anywhere else, and
-//! without such a server, the page has inhabitants of its own: `web/life/village.js` plays the server for them, in
-//! the same way and without any network. As soon as a real server answers they go, one after the other and where the
-//! player doesn't see it.
+//! Only a page from this computer asks for it, and only from a server that says it can, or a page that was built
+//! for a server (`people::SERVER`). Anywhere else, and without such a server, the page has inhabitants of its own:
+//! `web/life/village.js` plays the server for them, in the same way and without any network. As soon as a real
+//! server answers they go, one after the other and where the player doesn't see it.
 
 use glam::Vec3;
 use gpu::js::{CLOCK_START, callback, get, obj, set};
 use js_sys::{Atomics, Float32Array, Float64Array, Int32Array, SharedArrayBuffer, Uint8Array};
-use net::{Ask, Called, Hello, Mine, Name, News, Things, VERSION};
+use net::{Ask, Called, Hello, Mine, Name, News, Things};
 use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::rc::Rc;
@@ -19,7 +19,7 @@ use web_sys::{DedicatedWorkerGlobalScope, Event, Worker, WorkerOptions};
 
 use crate::camera::WorldPos;
 use crate::others::Other;
-use crate::people::{Decks, Me, People, Said, may_ask};
+use crate::people::{Decks, Me, People, SERVER, Said, may_ask};
 use crate::world::World;
 
 /// Counters: messages that have come, own states that were written, and 1 to never connect again.
@@ -33,6 +33,8 @@ const WANTED: u32 = 4;
 const THERE: u32 = 5;
 /// 1: there is no server here.
 const NOBODY: u32 = 6;
+/// Why the server doesn't let this page in: 1 for another release, 2 if it is full.
+const WHY: u32 = 7;
 const COUNTERS: u32 = 16;
 /// Messages that are kept, each in a place of this many bytes. A second's worth is 20.
 const PLACES: u32 = 32;
@@ -193,11 +195,9 @@ impl Line {
             ("place", PLACE.into()),
             ("says", SAYS.into()),
             ("ask", Ask::KIND.into()),
+            ("server", SERVER.into()),
             ("tick", net::TICK_MS.into()),
-            (
-                "hello",
-                Uint8Array::from(&Hello { version: VERSION }.write()[..]).into(),
-            ),
+            ("hello", Uint8Array::from(&Hello::OURS.write()[..]).into()),
             ("eyes", (&eyes).into()),
         ]);
         for (name, value) in more {
@@ -485,6 +485,12 @@ impl Live {
         server.chain(home).find_map(|s| f(&s.people))
     }
 
+    /// The server has said that this page can't come in: 1 for another release, 2 if it is full, or 0.
+    pub fn refused(&self) -> i32 {
+        let server = self.server.iter().flatten().next();
+        server.map_or(0, |s| s.line.count(WHY))
+    }
+
     /// See `People::yards`: a real server's as soon as it has said something about them, and never both.
     pub fn yards(&self, now: f64) -> Option<(f64, &[net::Yard])> {
         let home = match &self.village {
@@ -502,7 +508,9 @@ impl Live {
         if !is_real && self.yards(now).is_none() {
             return false;
         }
-        self.decided.replace(is_real).is_some_and(|was| was != is_real)
+        self.decided
+            .replace(is_real)
+            .is_some_and(|was| was != is_real)
     }
 
     /// The server's clock at that time, in seconds, once it is known. Whatever has a path goes by it.

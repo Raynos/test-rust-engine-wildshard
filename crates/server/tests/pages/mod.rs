@@ -6,7 +6,7 @@ pub mod zone;
 
 use format::solid::SLOT;
 use glam::{Quat, Vec3};
-use net::{Deck, Hello, Mine, News, Packed, State, Things, VERSION, Yard};
+use net::{Deck, Hello, Mine, News, Packed, State, Things, Yard};
 use server::room::Room;
 use server::wire::{Gone, Wire};
 use server::yards::Yards;
@@ -75,7 +75,7 @@ pub struct Page {
 impl Page {
     pub fn open(room: &mut Room, touch: Touch, at: Vec3, ms: f64, takes: f64) -> Page {
         let end = End::default();
-        end.0.lock().unwrap()[0].push_back(Hello { version: VERSION }.write().to_vec());
+        end.0.lock().unwrap()[0].push_back(Hello::OURS.write().to_vec());
         room.enter(Box::new(end.clone()), ms as u32);
         Page {
             near: HERE,
@@ -100,7 +100,7 @@ impl Page {
     /// From here on another server decides.
     pub fn joins(&mut self, room: &mut Room, ms: f64) {
         let end = End::default();
-        end.0.lock().unwrap()[0].push_back(Hello { version: VERSION }.write().to_vec());
+        end.0.lock().unwrap()[0].push_back(Hello::OURS.write().to_vec());
         room.enter(Box::new(end.clone()), ms as u32);
         (self.end, self.lines) = (end, Default::default());
         (self.yard, self.heard) = (None, 0);

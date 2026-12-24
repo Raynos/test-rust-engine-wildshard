@@ -19,8 +19,9 @@ use format::{
 };
 use gpu::rows::{LampRow, MaterialRow, ModelRow, PageUse, PartShape, PlacedRow, SKIP};
 use gpu::wgsl::{self, GROUP_SIZE, Variant, ZoneShader};
-use stream::ZoneInfo;
 use stream::meta::{MAX_PARENTS, MAX_TEX};
+use stream::nearest::Stands;
+use stream::{Costs, ZoneInfo};
 
 use crate::front::Start;
 use crate::links::{Links, kid_from};
@@ -157,6 +158,8 @@ pub struct Facts {
     pub field_blocks: Vec<[u32; 2]>,
     /// What its shapes cost to draw: `Costs::to_words`.
     pub costs: Vec<u32>,
+    /// Where the copies of its models stand: `Stands::to_words`.
+    pub stands: Vec<u32>,
 }
 
 #[repr(C)]
@@ -200,6 +203,14 @@ pub(crate) fn words<T: Pod>(bytes: &[u8]) -> Vec<T> {
 }
 
 impl Facts {
+    /// Takes over all that is there of plants, for a zone that was opened without its fields.
+    pub fn take_plants(&mut self, from: Facts) {
+        self.fields = from.fields;
+        self.field_tiles = from.field_tiles;
+        self.plant_shapes = from.plant_shapes;
+        self.plant_pages = from.plant_pages;
+    }
+
     /// Hands over each part as its length in bytes and then its bytes.
     pub fn pack(&self, out: &mut dyn FnMut(&[u8])) {
         let mut put = |bytes: &[u8]| {
@@ -229,6 +240,7 @@ impl Facts {
         put(cast_slice(&self.field_tiles));
         put(cast_slice(&self.field_blocks));
         put(cast_slice(&self.costs));
+        put(cast_slice(&self.stands));
     }
 
     /// Reads what `pack` handed over, or nothing if it is something else.
@@ -262,6 +274,7 @@ impl Facts {
             field_tiles: take(b)?,
             field_blocks: take(b)?,
             costs: take(b)?,
+            stands: take(b)?,
         })
     }
 }
@@ -363,6 +376,8 @@ impl Zone {
         }
         facts.field_blocks = links.field_blocks.clone();
         facts.costs = links.costs.clone();
+        let costs = Costs::from_words(&facts.costs);
+        facts.stands = costs.map_or(Vec::new(), |c| Stands::of(&shard, &c).to_words());
         let limits = PageLimits {
             groups: shard.tables.groups.len() as u32,
             materials: shard.materials.len() as u32,
@@ -384,6 +399,11 @@ impl Zone {
             first_part,
         };
         Ok((zone, facts, codes))
+    }
+
+    /// It was opened without its fields of plants, which the file has.
+    pub fn lacks_plants(&self) -> bool {
+        self.today.as_ref().is_some_and(|t| t.lacks_plants)
     }
 
     /// The map of one of its fields.
@@ -431,7 +451,7 @@ impl Zone {
     pub fn plan(&self, ask: &Ask) -> Result<Plan, String> {
         let (tiles, around) = match *ask {
             Ask::Tiles(first, count) => (Some((first, count)), None),
-            Ask::Group(group) => (None, Some(self.around(group))),
+            Ask::Group(group) => (None, Some(self.around(group)?)),
             Ask::Near(..) => (None, None),
             Ask::Solid(_) => return Err("solid pages come as they are".into()),
         };
@@ -444,17 +464,20 @@ impl Zone {
         Ok(Plan::Pages { around, pages })
     }
 
-    fn around(&self, group: u32) -> Around {
+    fn around(&self, group: u32) -> Result<Around, String> {
+        if group >= self.shard.tables.groups.len() as u32 {
+            return Err("no such group".into());
+        }
         let kids = self.links.kids(group);
         let part = |k: &[u32; 8]| self.first_part[kid_from(k).group as usize];
-        Around {
+        Ok(Around {
             group,
             first_part: self.first_part[group as usize],
             kids: kids.to_vec(),
             kid_parts: kids.iter().map(part).collect(),
             textures: self.links.tex(group).to_vec(),
             coarser: self.ups.of_group(&self.links, group).copied().collect(),
-        }
+        })
     }
 
     fn sheet(&self, number: u32) -> Result<(PageEntry, Sheet), String> {
@@ -1047,12 +1070,37 @@ mod cut_test;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::front::{cut, front_len, mended};
+    use crate::front::{cut, front_len, mended, way};
     use crate::links::kid_words;
     use crate::pieces::Pieces;
     use crate::plan::{self, Bench};
     use format::Model;
     use stream::ChildRef;
+
+    /// The page looks up a field's tiles by its rows, so a part that stays behind ends the flight.
+    #[test]
+    fn a_zone_whose_plants_come_later_has_all_that_one_has_with_them() {
+        use crate::plants::Tile;
+        let whole = Facts {
+            head: Head {
+                pages: 7,
+                ..Head::default()
+            },
+            fields: vec![format::field::FieldRow::default(); 2],
+            field_tiles: vec![Tile::default(); 3],
+            plant_shapes: vec![bytemuck::Zeroable::zeroed()],
+            plant_pages: vec![5; 4],
+            field_blocks: vec![[0, 9]],
+            ..Facts::default()
+        };
+        let mut late = Facts {
+            head: whole.head,
+            field_blocks: whole.field_blocks.clone(),
+            ..Facts::default()
+        };
+        late.take_plants(whole.clone());
+        assert!(late == whole, "something of the plants stayed behind");
+    }
 
     #[test]
     fn a_step_ends_with_a_model_and_is_never_much_too_large() {
@@ -1219,6 +1267,13 @@ mod tests {
         let bench = &mut Bench::default();
         let groups = zone.shard.tables.groups.len() as u32;
         let coarser_of = coarser_groups(&file, zone.today().is_some());
+        // What it doesn't have is refused, and ends nothing.
+        let tiles = zone.shard.root.header.tile_count;
+        for g in [groups, groups + 137, NONE] {
+            let asks = [Ask::Group(g), Ask::Near(g, 1), Ask::Tiles(tiles, 1)];
+            assert!(asks.iter().all(|a| zone.answer(bench, a).is_err()), "{g}");
+            assert!(zone.solid(g).is_err() && zone.map(g).is_err(), "{g}");
+        }
         for g in 0..groups {
             let answer = zone.answer(bench, &Ask::Group(g));
             let answer = answer.unwrap_or_else(|e| panic!("group {g}: {e}"));
@@ -1435,6 +1490,11 @@ mod tests {
         let whole = Start::read(&file.to_vec()).unwrap();
         let pieces = Pieces::of(&whole).unwrap();
         let stored = cut(front);
+        // What a loader asks for of a zone file is just that.
+        if let Some(w) = way(&file[..20_000]).unwrap() {
+            assert_eq!(w.end, len);
+            assert!([&file[..w.hole.start], &file[w.hole.end..w.end]].concat() == stored);
+        }
         for front in [front.to_vec(), mended(stored.clone())] {
             let s = Start::of(&front).unwrap();
             assert!(

@@ -22,12 +22,18 @@ pub use clock::{Follows, Shared};
 pub use company::{Company, LATE_MS, Person};
 pub use fleet::{Berth, Fleet, Left, SHIP, SHIPS, Ship, ship_of};
 pub use name::{Called, IsBot, MOST_LETTERS, Name, Names};
-pub use say::{Answer, Ask, Hello, Mine, News, Welcome};
+pub use say::{Answer, Ask, Hello, Mine, News, Welcome, Why};
 pub use state::{Deck, Id, Packed, Stance, State};
 pub use things::{Lies, MOST_THINGS, Thing, Things, Yard};
 
-/// Changes whenever a message does. A page and a server with different numbers have nothing to say to each other.
-pub const VERSION: u8 = 5;
+/// Changes whenever a first word does, or the last one. All else is in [`RELEASE`].
+pub const VERSION: u8 = 6;
+/// Which messages and which rules of movement this was built with: `build.rs`. A page and a server with different
+/// numbers have nothing to say to each other.
+pub const RELEASE: u32 = match u32::from_str_radix(env!("RELEASE_PRINT"), 10) {
+    Ok(n) => n,
+    Err(_) => panic!("build.rs gives a number"),
+};
 /// People at once on one server: a number has ten bits.
 pub const MOST_PEOPLE: usize = 1024;
 /// Others that one page hears of at once.

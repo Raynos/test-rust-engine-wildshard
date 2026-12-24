@@ -240,6 +240,10 @@ impl Climb {
                 (self.held, self.free) = (None, FREE);
                 return Leads::Off;
             }
+            Goes::Ledge => {
+                self.held = None;
+                return Leads::Off;
+            }
         };
         self.held = self.pull.is_none().then_some(held);
         Leads::On(to)

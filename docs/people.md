@@ -1,7 +1,8 @@
 # How people see each other
 
-One server on this computer, 127.0.0.1 and nowhere else, and any number of pages up to 1,024. No
-accounts: a number for each visit, and a name that anybody may choose. The page that is online asks for no connection.
+One server, and any number of pages up to 1,024. No accounts: a number for each visit, and a name that anybody
+may choose. By default the server is on this computer, 127.0.0.1 and nowhere else, and the page that is online asks
+for no connection. What it takes to have it on a machine of its own stands near the end.
 
 - `crates/net` has the messages and the smoothing. The server, the page and the program that plays a
   crowd run the same code.
@@ -83,6 +84,35 @@ there or was put back after a fall. What isn't possible isn't passed on.
 
 **Open: the height over the ground.** The server doesn't know the ground yet, so somebody who hangs in
 the air is believed. That ends when it has the solid shapes and walks everybody by itself.
+
+## Who comes in
+
+- **The same release.** The first word of a page has a number for the code that it shares with the server: all of
+  `crates/net` and `crates/physics`, worked out by `crates/net/build.rs`. A page with another one hears
+  "another release: load the page again" (4001) and stays out; the small map says "load again to see others". It
+  asks again after 5 minutes. If all 1,024 places are taken it hears so (4002), and asks again after a minute.
+- **Not too much.** A page says about 22 messages a second. Whoever says more than 40 a second for long, or more
+  than 200 at once, is cut off (1008), and whoever says more than 512 bytes at once (1009). 10 s of silence end a
+  line too.
+
+## On a machine of its own
+
+Nothing here is online, and no name or address of a server is in this repository. Three things make it one:
+
+- **The server** still listens on 127.0.0.1 alone. Caddy stands in front of it on the same machine, speaks https
+  and wss, and says in `X-Real-IP` who asks: `tools/people/Caddyfile`.
+  - `--page no`: it hands out no page and no files, only the room. `/live/stats` is for the machine itself.
+  - `--pages https://example.org`: only that page may come in. A list has commas. Browsers say truly whose page is
+    open.
+  - `--behind yes`: `X-Real-IP` is believed, and one address gets 32 lines at once (`--per-address`), and 40 new
+    ones and then one every 2 s. A long address (IPv6) counts by its network.
+- **The page** is built with `PEOPLE_SERVER=wss://people.example.org/live web/build.sh`. Without that it looks
+  for nobody but on localhost. `tools/pages/publish.sh` only takes such a page with `--people`.
+- **One command** builds the server for Linux and puts it there with the zone files:
+  `tools/people/put-up.sh`. It comes right before the page of the same release.
+
+`tools/people/try.ts` tries the whole way in real browsers on one computer: a page on https, a program in front
+that speaks wss, and the server as above.
 
 ## Measured
 

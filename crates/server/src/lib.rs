@@ -2,6 +2,7 @@
 //! each other. `main.rs` is the server, and `bin/walkers.rs` plays a crowd against it.
 
 pub mod check;
+pub mod door;
 pub mod http;
 pub mod live;
 pub mod room;
@@ -19,4 +20,5 @@ pub struct Site {
     pub throttle: throttle::Throttle,
     /// Where people see each other, if they may.
     pub live: Option<live::Live>,
+    pub door: door::Door,
 }

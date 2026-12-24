@@ -79,6 +79,14 @@ pub struct Params {
     /// Frames the graphics card may be behind.
     pub ahead: u64,
     pub cap: usize,
+    /// Shaders made at once until one can fly.
+    pub compiles: usize,
+    /// KB of a piece, only to measure what the size is good for: on a visit with an empty disk.
+    pub packs: Option<u32>,
+    /// KB that nobody wants between two pieces of one request, at most.
+    pub gap: Option<u32>,
+    /// Until one can fly, only what that needs is asked for.
+    pub only: bool,
     pub autopilot: bool,
     pub overlay: bool,
     /// The loading screen; `web/loading.js` reads it for itself.
@@ -154,6 +162,10 @@ impl Default for Params {
             loaders: 4,
             ahead: 4,
             cap: 192,
+            compiles: 4,
+            packs: None,
+            gap: None,
+            only: false,
             autopilot: true,
             overlay: true,
             loading: true,
@@ -270,6 +282,10 @@ impl Params {
             "scale" => self.scale = between(value, 0.1, 2.0)?,
             "pools" => self.pools = Some(Share::named(value)?),
             "cap" => self.cap = between(value, 48, 192)?,
+            "compiles" => self.compiles = between(value, 1, 48)?,
+            "packs" => self.packs = Some(between(value, 1, 64)?),
+            "gap" => self.gap = Some(between(value, 0, 64)?),
+            "only" => self.only = on()?,
             "cam" => {
                 self.autopilot = match value {
                     "auto" => true,

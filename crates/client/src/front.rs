@@ -24,6 +24,10 @@ pub struct Start {
     pub size: u64,
 }
 
+/// Groups of this step and coarser are a zone's coarse look: an error of some 2 m and more. Step 6 was in it until
+/// 2026-12-23, and had 14.5 of the 21.8 MB that nine zones brought before the first picture.
+pub const COARSE: u8 = 7;
+
 fn is_zone_file(start: &[u8]) -> bool {
     start.get(8..10) == Some(&ZONE_MAJOR.to_le_bytes())
 }
@@ -41,6 +45,8 @@ struct Coarse {
     from: usize,
     to: usize,
     end: usize,
+    /// Where the fields of plants begin, if nothing but them lies between there and `end`.
+    plants: Option<usize>,
 }
 
 impl Coarse {
@@ -63,8 +69,17 @@ impl Coarse {
             // None, or not where the cook puts them: then nothing is cut out.
             (from, to) = (end, end);
         }
+        let before = front.parts.iter().filter(|p| p.offset.get() < end);
+        let last = before.max_by_key(|p| p.offset.get());
+        let plants = last.filter(|p| p.tag == part::FELD);
+        let plants = plants.map(|p| p.offset.get() as usize);
         let [from, to, end] = [from, to, end].map(|v| v as usize);
-        Ok(Coarse { from, to, end })
+        Ok(Coarse {
+            from,
+            to,
+            end,
+            plants: plants.filter(|&p| p >= to),
+        })
     }
 }
 
@@ -87,6 +102,32 @@ pub fn front_len(start: &[u8]) -> Result<Option<usize>, format::Error> {
     let root = start.get(..Root::len_from_prefix(start)?);
     let len = |root| Root::parse(cast_slice(&aligned(root))).map(|r| r.front_len() as usize);
     root.map(len).transpose()
+}
+
+/// Which bytes of a zone file's start hold packs of far groups, and where its front ends.
+pub struct Way {
+    pub hole: std::ops::Range<usize>,
+    pub end: usize,
+    /// Its fields of plants begin here and reach to `end`, if it has any.
+    pub plants: Option<usize>,
+}
+
+/// None if more has to be there to know, or if it is no zone file.
+pub fn way(start: &[u8]) -> Result<Option<Way>, format::Error> {
+    if !is_zone_file(start) || front_len(start)?.is_none() {
+        return Ok(None);
+    }
+    let Coarse {
+        from,
+        to,
+        end,
+        plants,
+    } = Coarse::of(start)?;
+    Ok(Some(Way {
+        hole: from..to,
+        end,
+        plants,
+    }))
 }
 
 /// The front as it goes on disk: without the coarse look, whose packs lie there as pieces like all others.
@@ -168,6 +209,11 @@ impl Start {
     /// The front, for a shard just as it lies in the file.
     pub fn bytes(&self) -> &[u8] {
         &cast_slice(&self.words)[..self.len]
+    }
+
+    /// It was opened without its fields of plants, which the file has.
+    pub fn lacks_plants(&self) -> bool {
+        self.today.as_ref().is_some_and(|t| t.lacks_plants)
     }
 
     pub fn shard(&self) -> Result<Shard<'_>, String> {
