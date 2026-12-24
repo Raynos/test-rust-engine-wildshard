@@ -280,13 +280,13 @@ fn a_lift_takes_nobodys_head_into_a_beam() {
 
 #[test]
 fn a_lift_keeps_who_stands_at_its_edge_under_the_edge_of_a_beam() {
-    // As on Cratefall's course lift: there is no room to step out from under it, and its side is so near that the
-    // way out of it may seem to lead over the edge of the deck.
-    let keys = way(Vec3::new(0., 0.2, 0.), Vec3::new(0., 10.2, 0.));
+    // As on Cratefall's course lift: there is no room to step out from under it, and the lift comes so slowly that the
+    // head gets into it by less than a centimetre in a step.
+    let keys = way(Vec3::new(0., 0.2, 0.), Vec3::new(0., 6.2, 0.));
     for i in 0..15 {
         let mut world = floor(0.0);
         let side = -1.74 - 0.26 - 0.01 * i as f32;
-        world.extend(block(Vec3::new(-5., 11.72, side), Vec3::new(5., 12.1, 5.)));
+        world.extend(block(Vec3::new(-5., 7.72, side), Vec3::new(5., 8.1, 5.)));
         let mut t = zone(&world, mover(&keys), &keys, false);
         let mut w = on(Vec3::new(0., 0.3, -1.74));
         go(&mut t, &mut w, Wish::default(), 0.0, 70.0, |w, now| {
@@ -321,6 +321,37 @@ fn a_lift_takes_along_who_stands_on_rock_that_reaches_through_its_floor() {
                 );
             });
             assert!(w.counts.rescued + w.counts.freed == 0, "{w:?}");
+        }
+    }
+}
+
+#[test]
+fn a_lift_takes_down_who_walks_about_past_a_bar_that_it_passes_through() {
+    // Just under the upper stop: whoever walks there while it leaves would step up onto the bar and stay on it.
+    let keys = way(Vec3::new(0., 10.2, 0.), Vec3::new(0., 0.2, 0.));
+    let mut world = floor(0.0);
+    world.extend(block(Vec3::new(-0.1, 9.5, -2.), Vec3::new(0.1, 9.8, 0.3)));
+    for z in [-1.5, -0.8, 0.0, 0.5] {
+        for begins in 0..8 {
+            for run in [false, true] {
+                let mut t = zone(&world, mover(&keys), &keys, false);
+                let mut w = on(Vec3::new(0.0, 10.3, z));
+                let mut now = 0.0;
+                while now < 60.0 {
+                    now += DT as f64;
+                    t.set_time(now);
+                    let s = now + begins as f64 * 0.25;
+                    let to = Vec3::new(if s % 2.0 < 1.0 { 0.9 } else { -0.9 }, 0.0, z);
+                    let way = ((to - w.feet()) * 3.0).with_y(0.0).clamp_length_max(1.0);
+                    w.go(&t, &HERE, Wish { run, ..walks(way) }, DT);
+                    let high = w.feet().y - place(&keys, now).y;
+                    assert!(
+                        now < 0.5 || (-0.1..0.9).contains(&high) && w.feet().z.abs() < 2.3,
+                        "{high} at {now}, from {z}, {begins}, {run}: {w:?}"
+                    );
+                }
+                assert!(w.counts.rescued + w.counts.freed == 0, "{w:?}");
+            }
         }
     }
 }

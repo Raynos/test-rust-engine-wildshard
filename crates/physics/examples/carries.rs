@@ -276,8 +276,9 @@ impl World<'_> {
                     let by = p.turn.inverse() * (feet - p.pos) - first;
                     let begins = secs < 1.5;
                     // At its end a lift's floor may lie a little below the one that it comes to.
-                    // The ground there may reach into it, and a board hovers half a metre over what is below it.
-                    let most = if how == "board" { 1.7 } else { 1.1 };
+                    // The ground there may reach into it, by up to 1.05 m in the Powder Hoist, and a board hovers half
+                    // a metre over what is below it.
+                    let most = if how == "board" { 1.7 } else { 1.3 };
                     // It may lead them further onto its floor, but not over its edge.
                     let on_it = first + by;
                     let over = on_it
