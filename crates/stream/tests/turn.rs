@@ -103,3 +103,39 @@ fn after_a_quick_turn_things_hurry_and_none_jumps() {
         assert!(secs > 0.0 || now.1[0] > 11, "what is new in view is there at once: {now:?}");
     }
 }
+
+/// Looks round and back in a pool too small for all round, and then stands still. Returns what is missing in view at the
+/// end of each rest, and the pixels that the worst of it is off by.
+fn look_round(world: &World, high: f32, slots: u32, sabotage: Sabotage) -> Vec<(u32, f32)> {
+    let cfg = Config { view_first: true, page_slots: slots, page_limit: slots / 20 * 17, sabotage, ..Config::laptop() };
+    let mut rig = Rig::new(cfg, Net { bytes_per_s: 60.0e6, ..Net::local() }, world, 7);
+    rig.step = 1.0 / 60.0;
+    let mut out = Vec::new();
+    // A half turn, one back, a quarter, and slow rounds: those leave the most behind.
+    for (from, to, turn, rest) in [(0.0, 0.0, 1, 1200), (0.0, 1.0, 30, 480), (1.0, 0.0, 30, 480), (0.0, 0.5, 20, 480), (0.5, 2.5, 480, 480), (0.5, 2.5, 754, 480), (0.5, -1.5, 480, 480)] {
+        for f in 1..=turn + rest {
+            let yaw = 0.7 + std::f32::consts::PI * (from + (to - from) * (f as f32 / turn as f32).min(1.0));
+            rig.brain.look([-yaw.sin(), -0.1, -yaw.cos()]);
+            rig.frame(WorldPos::new(0, 0, [270.0, high, 270.0]), [0.0; 3], false, &mut |f| f());
+        }
+        rig.check().unwrap();
+        out.push(check::absent(&rig.brain));
+    }
+    out
+}
+
+/// What was let go behind the camera can't say that it is in view again. For somebody who looked round and stood still
+/// it stayed away for good.
+#[test]
+fn nothing_in_view_is_missing_after_looking_round() {
+    let world = world();
+    let (mut forgotten, mut missing) = (0, 0);
+    for (high, slots) in [(2.0, 3_000), (2.0, 7_000), (30.0, 4_000), (100.0, 3_000), (100.0, 4_000)] {
+        let [now, old] = [Sabotage::None, Sabotage::ForgetGaps].map(|s| look_round(&world, high, slots, s));
+        println!("{high} m up, {slots} pages: missing at rest {now:?}, and if nobody is told {old:?}");
+        missing += now.iter().map(|&(n, _)| n).sum::<u32>();
+        forgotten += old.iter().map(|&(n, _)| n).sum::<u32>();
+    }
+    assert!(forgotten > 50, "only {forgotten} are missing if nobody is told: this wouldn't find the fault");
+    assert_eq!(missing, 0, "missing in view at rest");
+}

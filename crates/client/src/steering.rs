@@ -27,6 +27,9 @@ pub fn config(sizes: &PoolSizes, shapes: u32, detail: f32, (back, view): (f32, b
         limit_px: usual.limit_px / detail,
         back_px_per_s: back,
         view_first: view,
+        // In a phone's pool what comes back takes the room of something else: models in Sky Reach lost 15 % of their
+        // distance. Nobody has tried the middle one.
+        fill_gaps: sizes.pages >= PoolSizes::LAPTOP.pages,
         // Nine tenths of the card's own lists. When they are full all the same, they leave out the
         // farthest things by themselves.
         view_tris: 0.9 * 96.0 * sizes.placed as f32,
@@ -41,5 +44,17 @@ pub fn config(sizes: &PoolSizes, shapes: u32, detail: f32, (back, view): (f32, b
         seats: SEATS,
         budgets: BUDGETS,
         ..usual
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_largest_pool_has_room_for_what_was_let_go() {
+        let fills = |sizes: &PoolSizes| config(sizes, 0, 1.0, (0.0, true)).fill_gaps;
+        assert!(!fills(&PoolSizes::SMALL) && !fills(&PoolSizes::MIDDLE));
+        assert!(fills(&PoolSizes::LAPTOP));
     }
 }

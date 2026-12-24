@@ -51,6 +51,8 @@ pub enum Sabotage {
     FirstUserCounts,
     /// Ask for a shape's near pages by how far its zone's own shader reaches, though the shape waits for them.
     NearLast,
+    /// Let nobody know when something comes into view that isn't there for having been out of it.
+    ForgetGaps,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -147,6 +149,9 @@ pub struct Config {
     /// When the page pool is full, what lies outside the view gives way first. Needs
     /// [`Brain::arrived_with`], and [`Brain::look`] in every frame. `winners` takes its place.
     pub view_first: bool,
+    /// With that: whoever a finer group hangs from that was let go behind the camera looks again before it can come into
+    /// view. Without, it comes back only once the camera has moved. See [`crate::gaps`].
+    pub fill_gaps: bool,
     /// The least and the most halvings of its distance that it gives.
     pub behind: [f32; 2],
     pub sabotage: Sabotage,
@@ -200,6 +205,7 @@ impl Config {
             seats_ahead_s: 2.0,
             winners: false,
             view_first: false,
+            fill_gaps: true,
             behind: crate::winners::BEHIND,
             sabotage: Sabotage::None,
         }
@@ -746,6 +752,7 @@ pub struct Brain {
     pub(crate) follow: crate::follow::Follow,
     pub(crate) skyline: crate::skyline::Skyline,
     pub(crate) mist: crate::mist::Mist,
+    pub(crate) gaps: crate::gaps::Gaps,
     /// The share of all distances that the line leaves, as put to use.
     pub(crate) line_share: f32,
     /// Metres of reach for each metre of error.
@@ -1008,6 +1015,7 @@ impl Brain {
             skyline: Default::default(),
             mist: Default::default(),
             line_share: 1.0,
+            gaps: crate::gaps::Gaps::new(count),
         };
         for n in 0..fixed as u32 {
             b.cut_due.push(n);
@@ -1150,8 +1158,8 @@ impl Brain {
     }
     /// Main memory taken by `new`. There is never any more.
     pub fn bytes(&self) -> usize {
-        self.nodes.len() * (size_of::<Node>() + 4 + 4 + 2 * (8 + 5))
-            + 2 * 512 * 8
+        self.nodes.len() * (size_of::<Node>() + 4 + 4 + 2 * (8 + 5) + crate::gaps::BYTES)
+            + 3 * 512 * 8
             + self.occupied.capacity() * 8
             + self.near_power.capacity() * 8
             + (self.cfg.nodes as usize * 2).next_power_of_two() * 12
@@ -1335,6 +1343,7 @@ impl Brain {
         let grew = ((self.top - old_top).abs() * self.cfg.lead_s.max(self.cfg.tile_lead_s)).max((self.live_lead - old_lead).abs());
         self.cut_wheel.advance(f64::from(self.moved), &mut self.cut_due);
         self.want_wheel.advance(f64::from(self.moved.max(end) + grew), &mut self.want_due);
+        self.turn_gaps();
     }
 
     // ---- The cut ----
