@@ -55,9 +55,21 @@ const BOTH_STEPS: f32 = FIRST_STEP + SECOND_STEP;
 /// Its end. Further down the card's lists no longer matter: they drop the farthest things. Only
 /// for the brain's own pools does the land go on.
 const FLOOR: f32 = 2.0 * BOTH_STEPS;
+/// For trials: halvings that copies of models give for the pools after that, before the land goes on.
+static THIRD: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+/// For trials: do the card's lists take that step too?
+pub static LISTS_TOO: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub fn set_third(halvings: f32) {
+    THIRD.store(halvings.to_bits(), std::sync::atomic::Ordering::Relaxed);
+}
+fn third() -> f32 {
+    f32::from_bits(THIRD.load(std::sync::atomic::Ordering::Relaxed))
+}
 /// The first level at which copies have given anything, and the first at which they gave all.
 const FIRST_GIVE: usize = (FIRST_STEP * PER_HALVING) as usize + 1;
-const LAST_GIVE: usize = (FLOOR * PER_HALVING) as usize + 1;
+fn last_give() -> usize {
+    ((FLOOR + third()) * PER_HALVING) as usize + 1
+}
 /// Seconds in which the graphics card's count is believed, when it is higher and when lower.
 const UP_S: f32 = 0.5;
 const DOWN_S: f32 = 1.5;
@@ -409,6 +421,11 @@ impl Sizes {
         if self.dir == [0.0; 3] { worst(sum) } else { sum[EYE].max(sum[WIDE] * wide).max(worst(sum) * all) }
     }
 
+    /// For trials without a card: as if hiding left this share of what the sweep counts.
+    pub fn pretend(&self, share: f32) -> Two<f32> {
+        self.expected.map(|e| e * share)
+    }
+
     /// Learns from what the graphics card counted.
     pub fn compare(&mut self, real: Two<f32>, short: bool, down: f32, dt: f32, settling: bool) {
         let same = dot(self.dir, self.swept_dir) > SAME_VIEW && (down - self.expected_at).abs() < 0.04;
@@ -433,8 +450,8 @@ impl Sizes {
 /// How many halvings of their distances the land and copies of models have given, so far down
 /// the ladder.
 fn given_at(down: f32) -> [f32; 2] {
-    let land = down.min(FIRST_STEP) + (down - 2.0 * FIRST_STEP).clamp(0.0, SECOND_STEP) + (down - FLOOR).max(0.0);
-    let models = (down - FIRST_STEP).clamp(0.0, FIRST_STEP) + (down - FIRST_STEP - BOTH_STEPS).clamp(0.0, SECOND_STEP);
+    let land = down.min(FIRST_STEP) + (down - 2.0 * FIRST_STEP).clamp(0.0, SECOND_STEP) + (down - FLOOR - third()).max(0.0);
+    let models = (down - FIRST_STEP).clamp(0.0, FIRST_STEP) + (down - FIRST_STEP - BOTH_STEPS).clamp(0.0, SECOND_STEP + third());
     [land, models]
 }
 
@@ -445,14 +462,14 @@ pub(crate) fn detail_at(down: f32) -> [f32; 2] {
 
 /// How far down until the land has given more than so many halvings.
 fn land_gives(halvings: f32) -> f32 {
-    halvings + if halvings < FIRST_STEP { 0.0 } else if halvings < BOTH_STEPS { FIRST_STEP } else { BOTH_STEPS }
+    halvings + if halvings < FIRST_STEP { 0.0 } else if halvings < BOTH_STEPS { FIRST_STEP } else { BOTH_STEPS + third() }
 }
 
 /// The same for models, which never give more than both steps.
 fn models_give(halvings: f32) -> f32 {
     if halvings < FIRST_STEP {
         halvings + FIRST_STEP
-    } else if halvings < BOTH_STEPS {
+    } else if halvings < BOTH_STEPS + third() {
         halvings + BOTH_STEPS
     } else {
         COARSEST
@@ -840,7 +857,7 @@ impl Brain {
                     add_times(&mut self.sizes.sum.lists[i][level], &view, by);
                 }
                 // At the finer levels each copy costs more.
-                for k in (FIRST_GIVE - 1..level.min(LAST_GIVE)).rev().filter(|&k| given_at(k as f32 / PER_HALVING)[1] < given_at((k + 1) as f32 / PER_HALVING)[1]) {
+                for k in (FIRST_GIVE - 1..level.min(last_give())).rev().filter(|&k| given_at(k as f32 / PER_HALVING)[1] < given_at((k + 1) as f32 / PER_HALVING)[1]) {
                     let finer = at_level(k);
                     for i in 0..2 {
                         add_times(&mut self.sizes.sum.lists[i][k], &view, finer[i] - coarser[i]);
@@ -1060,7 +1077,8 @@ impl Brain {
             share = pools;
         }
         // What can't be had without falling off the ladder isn't asked of the card's lists.
-        let last = if self.cfg.lists_drop { FLOOR } else { COARSEST };
+        let more = if LISTS_TOO.load(std::sync::atomic::Ordering::Relaxed) { third() } else { 0.0 };
+        let last = if self.cfg.lists_drop { FLOOR + more } else { COARSEST };
         let own: Levels = std::array::from_fn(|k| entries[k].max((z.pools[which][k] + least[which]) * scale));
         let fits = |goal: f32| fit(&drawn, goal).min(last).max(fit(&own, goal));
         // Detail comes before loading far ahead. So whether it may rise is judged by the smallest margin, or

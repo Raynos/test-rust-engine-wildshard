@@ -167,6 +167,8 @@ mod native {
         behind_most: Option<f32>,
         /// The share of the slots that may be needed at once.
         fill: Option<f32>,
+        /// Hiding leaves this share of what the sweep counts.
+        hiding: Option<f32>,
     }
 
     pub struct Try<'w> {
@@ -174,6 +176,8 @@ mod native {
         pub brain: Brain,
         line: Line,
         now: f64,
+        hiding: Option<f32>,
+        vel: [f32; 3],
     }
 
     impl<'w> Try<'w> {
@@ -207,6 +211,8 @@ mod native {
                     shaders: Vec::new(),
                 },
                 now: 1.0,
+                hiding: tries.hiding,
+                vel: [0.0; 3],
             })
         }
 
@@ -259,13 +265,16 @@ mod native {
             let ground = self.world.briefs[kind].head.ground;
             self.brain.update(&FrameInput {
                 cam: at,
-                vel: [0.0; 3],
+                vel: self.vel,
                 surface: (at.m[1] - ground).abs().max(2.0),
                 now: self.now,
                 gpu_done: self.brain.frame.saturating_sub(2),
                 pose_bytes: 24_000,
                 jump,
             });
+            if let Some(share) = self.hiding {
+                self.brain.pretend_hiding(share);
+            }
             for s in self.brain.tables_gone() {
                 self.line.tables.retain(|t| t.1 != *s);
             }
@@ -369,7 +378,13 @@ mod native {
             behind: given("--behind")?,
             behind_most: given("--behind-most")?,
             fill: given("--fill")?,
+            hiding: given("--hiding")?,
         };
+        // Copies of models may go down to this share before the land goes on.
+        let least = num("--models-to", 0.6)? as f32;
+        stream::steer::set_third((0.6 / least).log2().max(0.0));
+        stream::steer::LISTS_TOO.store(args.iter().any(|a| a == "--lists-too"), std::sync::atomic::Ordering::Relaxed);
+        let fly = num("--fly", 0.0)? as f32;
         let quick = args.iter().any(|a| a == "--quick");
         let world = World::read(Path::new(folder))?;
         println!(
@@ -379,10 +394,10 @@ mod native {
             sizes.tiles
         );
         println!(
-            "| Zone and cell | place | pages | spare | tiles | detail | models | margin | behind | view | turn: px | groups | after s | in view | around | near pages | nobody's | sharp | land, models, copies: in view / around, each pages:only behind finer:drawn |"
+            "| Zone and cell | place | pages | spare | tiles | detail | models | margin | behind | view | turn: px | groups | after s | land, models against full detail: share, px | near: seen, rest, live | in view | around | near pages | nobody's | sharp | land, models, copies: in view / around, each pages:only behind finer:drawn |"
         );
         println!(
-            "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|"
+            "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|"
         );
         let mut worst = vec![Worst::default(); world.names.len()];
         for (kind, sum) in worst.iter_mut().enumerate() {
@@ -404,7 +419,8 @@ mod native {
                     let (mut needed, mut spare, mut tiles) = (0, 0, 0);
                     let mut settled = true;
                     let (mut px, mut groups, mut after) = (0.0f32, 0, 0.0f64);
-                    let (mut detail, mut behind) = (f32::MAX, 0.0f32);
+                    let (mut detail, mut behind, mut models) = (f32::MAX, 0.0f32, f32::MAX);
+                    let mut full = [(0.0f32, 0.0f32); 2];
                     for start in [0.8f32, 2.4] {
                         let first = start < 1.0;
                         settled &= t.settle(at, dir(start, pitch), 60.0, first).is_some();
@@ -413,6 +429,11 @@ mod native {
                         spare = spare.max(s.pages_spare);
                         tiles = tiles.max(s.tiles_needed);
                         detail = detail.min(s.quality);
+                        models = models.min(s.models);
+                        let f = check::off_full(&t.brain, WRONG_PX);
+                        for (o, f) in full.iter_mut().zip(f) {
+                            *o = (o.0.max(f.0), o.1.max(f.1));
+                        }
                         behind = behind.max(s.behind);
                         // Half a turn, and then what is still wrong after it.
                         let mut last = 0.0;
@@ -436,14 +457,16 @@ mod native {
                         let part = |p: &[f32; 3]| format!("{:.0}:{:.0}:{:.0}", p[0], p[1], p[2]);
                         format!("{} / {}", part(&s[0]), part(&s[1]))
                     };
+                    let nears = check::near_uses(&t.brain);
                     let uses = check::uses(&t.brain).each_ref().map(sort).join(", ");
                     println!(
-                        "| {} {cell:?} | {name}{} | {needed} | {spare} | {tiles} | {detail:.2} | {:.2} | {:.2} | {behind:.2} | {:.2} | {px:.1} | {groups} | {after:.2} | {view} | {around} | {near} | {idle} | {:.2} | {uses} |",
+                        "| {} {cell:?} | {name}{} | {needed} | {spare} | {tiles} | {detail:.2} | {:.2} | {:.2} | {behind:.2} | {:.2} | {px:.1} | {groups} | {after:.2} | {} | {nears:?} | {view} | {around} | {near} | {idle} | {:.2} | {uses} |",
                         world.names[kind],
                         if settled { "" } else { ", never at rest" },
-                        s.models,
+                        models,
                         s.margin,
                         s.full[6],
+                        full.map(|f| format!("{:.2}: {:.0}", f.0, f.1)).join(", "),
                         s.sharp,
                     );
                     sum.needed = sum.needed.max(needed);
@@ -452,12 +475,36 @@ mod native {
                     sum.behind = sum.behind.max(behind);
                     sum.px = sum.px.max(px);
                     sum.after = sum.after.max(after);
-                    sum.models = sum.models.min(s.models);
+                    sum.models = sum.models.min(models);
                     sum.sharp = sum.sharp.min(s.sharp);
                     sum.view = sum.view.max(view);
                     sum.around = sum.around.max(around);
                     sum.near = sum.near.max(near);
                     sum.restless += u32::from(!settled);
+                    if fly > 0.0 {
+                        // Straight off from rest, and what is missing on the way.
+                        t.settle(at, dir(0.8, pitch), 60.0, false);
+                        let from = t.brain.stats;
+                        let way = dir(0.8, 0.0);
+                        t.vel = way.map(|x| x * fly);
+                        let mut p = at.moved([0.0, (h.ground + 60.0 - at.m[1]).max(0.0), 0.0]);
+                        let (mut most, mut wrong, mut lowest, mut low_models) = (0.0f32, 0u32, 1.0f32, 1.0f32);
+                        let (mut pages, mut bare) = (0u32, 0usize);
+                        for _ in 0..480 {
+                            p = p.moved(way.map(|x| x * fly * FRAME as f32));
+                            t.frame(p, dir(0.8, pitch), false);
+                            let s = &t.brain.stats;
+                            (lowest, low_models) = (lowest.min(s.quality), low_models.min(s.models));
+                            pages = pages.max(s.pages_needed + s.pages_spare + s.in_flight);
+                            bare = bare.max(check::without_parents(&t.brain));
+                            let (many, px) = check::off(&t.brain, WRONG_PX);
+                            wrong += u32::from(many > 0);
+                            most = most.max(px);
+                        }
+                        t.vel = [0.0; 3];
+                        let s = &t.brain.stats;
+                        println!("FLY {} {cell:?} {name}: detail {:.2} to {lowest:.2}, models {:.2} to {low_models:.2}, {most:.1} px at most, {wrong} of 480 frames over {WRONG_PX}, pages {pages}, bare {bare}, late {} in view {}", world.names[kind], from.quality, from.models, s.late_pages - from.late_pages, s.late_seen - from.late_seen);
+                    }
                 }
             }
         }

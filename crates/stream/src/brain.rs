@@ -1071,6 +1071,12 @@ impl Brain {
         self.cfg.aspect = aspect;
     }
 
+    /// For trials without a card: hiding leaves this share of the lists.
+    pub fn pretend_hiding(&mut self, share: f32) {
+        let [entries, triangles] = self.sizes.pretend(share);
+        self.drawn(entries / 96.0, triangles, false);
+    }
+
     /// What the graphics card really had on its lists, a few frames ago. `short`: something
     /// was left out, so there would have been more.
     pub fn drawn(&mut self, clusters: f32, triangles: f32, short: bool) {

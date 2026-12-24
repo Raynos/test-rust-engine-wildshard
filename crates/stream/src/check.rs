@@ -579,6 +579,48 @@ pub fn uses(b: &Brain) -> [[[f32; 3]; 2]; 3] {
     out
 }
 
+/// Near pages held for groups in the view and for others, and those that a zone's own shader draws from now.
+pub fn near_uses(b: &Brain) -> [u32; 3] {
+    let mut of: HashMap<u64, [bool; 2]> = HashMap::new();
+    for n in b.nodes.iter().filter(|n| n.is(USED) && !n.is(FIXED)) {
+        let at = b.local(n.cell);
+        let seen = !n.is(crate::brain::UNSEEN);
+        let live = seen && n.is(ON) && box_dist(at, &n.bx) < b.live_reach();
+        let s = of.entry(b.pages.assets[n.asset as usize].key).or_default();
+        *s = [s[0] || seen, s[1] || live];
+    }
+    let mut out = [0; 3];
+    for a in b.pages.assets.iter().filter(|a| a.state == State::Live && a.refs > 0 && a.key as u32 & NEAR != 0) {
+        let s = of.get(&(a.key ^ u64::from(NEAR))).copied().unwrap_or_default();
+        out[usize::from(!s[0])] += u32::from(a.n);
+        out[2] += if s[1] { u32::from(a.n) } else { 0 };
+    }
+    out
+}
+
+/// How far what is drawn in view is from full detail, whatever quality the brain has gone down to. For the land and
+/// for parts of models: the share of the drawn groups with a finer one missing that `px` pixels would show, and the
+/// most pixels of any.
+pub fn off_full(b: &Brain, px: f32) -> [(f32, f32); 2] {
+    let mut out = [(0u32, 0u32, 0.0f32); 2];
+    for (id, n) in b.nodes.iter().enumerate().filter(|(_, n)| n.is(USED) && n.is(ON) && !n.is(FIXED) && b.sees(n.cell, &n.bx)) {
+        let at = b.local(n.cell);
+        let mut worst = [None, None];
+        for (bit, k, reach) in finer(b, id) {
+            let model = usize::from(k.tier & crate::meta::MODEL != 0);
+            let bx = k.bounds();
+            let d = box_dist(at, &bx).max(b.nearest(at, n.cell, k.group, false));
+            let by = if n.kids_on >> bit & 1 == 0 && d < reach { b.cfg.limit_px * reach / d.max(0.05) } else { 0.0 };
+            worst[model] = Some(by.max(worst[model].unwrap_or(0.0)));
+        }
+        for (o, w) in out.iter_mut().zip(worst) {
+            let Some(w) = w else { continue };
+            *o = (o.0 + 1, o.1 + u32::from(w > px), o.2.max(w));
+        }
+    }
+    out.map(|(all, wrong, most)| (wrong as f32 / all.max(1) as f32, most))
+}
+
 /// What is on: zone, group, pages, and the finer groups that stand in for a part of it.
 pub fn standing(b: &Brain) -> Vec<([u32; 3], Vec<u32>)> {
     let on = (0..b.nodes.len()).filter(|&i| b.nodes[i].is(USED) && b.nodes[i].is(ON) && !b.nodes[i].is(FIXED));

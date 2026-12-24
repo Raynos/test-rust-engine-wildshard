@@ -22,7 +22,7 @@ pub mod seats;
 mod winners;
 pub mod shaders;
 pub mod sim;
-mod steer;
+pub mod steer;
 pub mod view;
 pub mod wheel;
 
