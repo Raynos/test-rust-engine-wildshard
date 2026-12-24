@@ -408,7 +408,10 @@ impl Held {
                 return None;
             }
             s.waits += dt;
-            if way == 0.0 || s.waits < STALLS[1] || s.tries >= BACKS {
+            // Round something the way leads aside for a while, and no higher or lower.
+            let round = (aside - s.from[1]).abs() > STALLS[0];
+            let most = STALLS[1] * if round { 2.0 } else { 1.0 };
+            if way == 0.0 || s.waits < most || s.tries >= BACKS {
                 return None;
             }
             if s.tries == 0 {
