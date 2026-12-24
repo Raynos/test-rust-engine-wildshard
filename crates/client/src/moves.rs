@@ -7,6 +7,8 @@ use std::rc::Rc;
 use hero::Hero;
 use wasm_bindgen_futures::spawn_local;
 
+use crate::ready;
+
 const URL: &str = "./data/moves.wshero";
 /// Times it is asked for, if the line breaks off.
 const TRIES: u32 = 3;
@@ -16,7 +18,7 @@ enum State {
     #[default]
     Off,
     Coming,
-    Here(Vec<u8>),
+    Here(Result<Vec<Hero>, String>),
     /// It has been read, or there is none.
     Done,
 }
@@ -36,8 +38,8 @@ impl Moves {
             State::Here(_) => {}
             _ => return None,
         }
-        if let State::Here(file) = self.state.replace(State::Done) {
-            return match Hero::read_all(&file) {
+        if let State::Here(read) = self.state.replace(State::Done) {
+            return match read {
                 Ok(all) => {
                     self.teachers = all;
                     None
@@ -50,7 +52,10 @@ impl Moves {
         let state = self.state.clone();
         spawn_local(async move {
             let got = match crate::hero::fetch(URL, false).await {
-                Ok(file) => State::Here(file),
+                Ok(file) => {
+                    let read = move || Hero::read_all(&file).map_err(|e| e.to_string());
+                    State::Here(ready::aside(read).await)
+                }
                 Err(e) if e.ends_with("status 404") => State::Done,
                 Err(_) => State::Off,
             };

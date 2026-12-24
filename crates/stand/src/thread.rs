@@ -12,6 +12,7 @@ use std::sync::{Arc, Condvar, LazyLock, Mutex, MutexGuard, OnceLock, PoisonError
 use std::task::{Context, Wake, Waker};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use crate::aside::Gift;
 use crate::bytes::{Buffer, Of, View, Words, buffer_of};
 use crate::card::Canvas;
 use crate::value::{Array, Function, JsCast, JsValue, Kind, Object, V, sort};
@@ -364,6 +365,9 @@ pub enum Parcel {
     #[doc(hidden)]
     Port(Letterbox),
     Canvas(Arc<Canvas>),
+    /// See `aside::give`.
+    #[doc(hidden)]
+    Gift(Box<dyn std::any::Any + Send>),
     /// The same buffer as the one packed as this.
     Again(usize),
 }
@@ -406,6 +410,10 @@ impl Packing<'_> {
             Kind::Host(_) => {
                 if let Some(i) = self.seen.iter().position(|s| s == v) {
                     return Ok(Parcel::Again(i));
+                }
+                if let Some(g) = v.as_host::<Gift>() {
+                    let it = g.0.take().ok_or("it was given away already")?;
+                    return Ok(Parcel::Gift(it));
                 }
                 if let Some(b) = v.as_host::<Buffer>() {
                     self.seen.push(v.clone());
@@ -484,6 +492,7 @@ fn unpack(p: Parcel, seen: &mut Vec<JsValue>) -> JsValue {
         }
         Parcel::Port(Letterbox(end)) => Port::over(end, Sort::Port),
         Parcel::Canvas(c) => JsValue::host(c),
+        Parcel::Gift(it) => JsValue::host(Gift(RefCell::new(Some(it)))),
         Parcel::Again(i) => seen[i].clone(),
     }
 }
@@ -773,9 +782,9 @@ fn furnish(scope: JsValue) -> JsValue {
         let blob = with.first().and_then(|v| v.dyn_ref::<crate::Blob>());
         let read = match blob {
             Some(b) => crate::card::picture(b),
-            None => Err("no blob".into()),
+            None => crate::Promise::done(Err("no blob".into())),
         };
-        Ok(crate::Promise::done(read).into())
+        Ok(read.into())
     });
     scope
         .with("Blob", blob)
