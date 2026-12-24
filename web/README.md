@@ -433,7 +433,12 @@ waves. She does 13 m/s, 16 with Shift, about half of that against the wind, turn
 and jetties stop her. H again gets off: onto dry ground within 6 m, or else into the water beside her. Her numbers are
 in `crates/physics/src/boat.rs`.
 
-All four need the zone's solid shapes, which come after the picture. A zone cooked before
+In Sky Reach, H brings the Kestrel (`data/ship.wshero`, 0.4 MB), a small flying ship. She comes under whoever calls,
+also in the middle of a fall, but not under a low roof. She does 21 m/s, 27 with Shift. She climbs and sinks where one
+looks, and with Space and Q. Rock stops her, and she never leaves her zone. H again jumps off her. Her numbers are in
+`crates/physics/src/ship.rs`.
+
+All of these need the zone's solid shapes, which come after the picture. A zone cooked before
 2026-12-22 has none: the page says so, nothing in it stops the camera, and F stays in flight.
 Scripts' poses and flights, and P, always switch noclip on.
 

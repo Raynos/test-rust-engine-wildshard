@@ -1,7 +1,7 @@
 //! What H calls: each zone's own mount, and the horse where a zone has none, or where its own can't be. A new one is
-//! one line in `STEEDS`, its numbers in `crates/physics/src/horse.rs` or `boat.rs`, and its file in the data folder.
+//! one line in `STEEDS`, its numbers in `crates/physics/src/horse.rs`, `boat.rs` or `ship.rs`, and its file in the data folder.
 
-use touch::{BOAR, BOAT, CAMEL, HORSE, Mount};
+use touch::{BOAR, BOAT, CAMEL, HORSE, Mount, SHIP};
 
 use crate::who::Who;
 
@@ -22,7 +22,7 @@ pub struct Steed {
     pub leans: [f32; 2],
 }
 
-static STEEDS: [Steed; 4] = [
+static STEEDS: [Steed; 5] = [
     Steed {
         zone: "nalati",
         mount: &HORSE,
@@ -59,6 +59,16 @@ static STEEDS: [Steed; 4] = [
         higher: 0.65,
         farther: [0.4, 0.4],
         leans: [0.16, 0.0],
+    },
+    Steed {
+        zone: "sky-reach",
+        mount: &SHIP,
+        told: 7,
+        url: "./data/ship.wshero",
+        higher: 1.1,
+        // Its wings are 6 m wide.
+        farther: [1.7, 0.5],
+        leans: [0.6, 0.0],
     },
 ];
 
@@ -103,6 +113,7 @@ mod tests {
         assert_eq!(of(None), HORSE);
         let shore = Who::of_zone("driftwood");
         assert_eq!(of(shore), BOAT);
+        assert_eq!(of(Who::of_zone("sky-reach.travel")), SHIP);
         let inland = Steed::of(shore, |s| s.mount.water != OnWater::Floats);
         assert_eq!(*inland.mount, HORSE);
         for s in &STEEDS {

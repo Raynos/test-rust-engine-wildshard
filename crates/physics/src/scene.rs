@@ -167,7 +167,7 @@ impl Touch {
 }
 
 impl Here<'_> {
-    fn slide_by(
+    pub(crate) fn slide_by(
         self,
         near: &[Near],
         body: &Body,

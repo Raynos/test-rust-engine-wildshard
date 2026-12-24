@@ -69,6 +69,15 @@ fn ask_of(ticket: u32) -> Ask {
 
 /// Metres from the end of the world at which the board stops.
 const SHY: f32 = 0.6;
+/// And what flies.
+const WIDE: f32 = 4.0;
+/// What flies finds its place in shapes that are here so far round whoever calls it.
+const ROOM: f32 = 6.0;
+
+/// Whether enough is here to say if a mount can come. What floats says it at once.
+fn has_round(touch: &Touch, near: &[Near], mount: &Mount, feet: Vec3) -> bool {
+    mount.flies.is_none() || touch.has(near, feet, Vec3::ZERO, Vec3::splat(ROOM))
+}
 
 /// How far one may ride from the middle of the zone: to its border on a side where there is no other.
 fn ends(touch: &Touch, near: &[Near]) -> [Vec3; 2] {
@@ -125,7 +134,7 @@ pub struct Feet {
     /// On the hoverboard or the horse, in place of the walker, as soon as `mount` says so and it has found its feet.
     rider: Option<Rider>,
     mount: Option<&'static Mount>,
-    /// What floats was called, and there is no water for it any more.
+    /// What was called finds no water or no room here any more.
     strands: bool,
     /// Zones round `cell`, whose middle all places count from.
     near: [Near; CELLS],
@@ -195,14 +204,19 @@ impl Feet {
         self.strands &= on == self.mount;
         self.mount = on;
     }
-    /// Whether a mount can come here: what floats needs water near. `yaw` as in `walk`.
+    /// Whether a mount can come here: what floats needs water near, and what flies needs room. `yaw` as in `walk`.
     pub fn can_have(&self, mount: &'static Mount, yaw: f32) -> bool {
         let near = &self.near[..self.count];
-        mount.water != OnWater::Floats
-            || (self.walker.zip(self.touch.as_ref()))
-                .is_some_and(|(w, t)| Rider::afloat(mount, t, near, w.feet(), yaw).is_some())
+        !mount.needs_room()
+            || match (self.walker, &self.touch) {
+                (Some(w), Some(t)) if has_round(t, near, mount, w.feet()) => {
+                    Rider::called(mount, t, near, (w.feet(), w.velocity()), yaw).is_some()
+                }
+                // Nobody knows yet. In the air there mostly is room.
+                _ => mount.flies.is_some(),
+            }
     }
-    /// What was called needs water, and there is none near any more.
+    /// What was called can't come here any more.
     pub fn strands(&self) -> bool {
         self.strands
     }
@@ -593,11 +607,12 @@ impl Feet {
         // From one mount to another it gets off first.
         if let Some(r) = self.rider.filter(|r| self.mount != Some(r.mount())) {
             let counts = w.counts;
-            *w = if r.mount().water == OnWater::Floats {
-                Walker::new(r.off_board(touch, near), Vec3::ZERO).with_home(r.home())
+            let (eyes, velocity) = r.gets_off(touch, near);
+            let walker = Walker::new(eyes, velocity).with_home(r.home());
+            *w = if r.mount().needs_room() {
+                walker
             } else {
-                let walker = Walker::new(r.eyes(), r.velocity());
-                walker.with_home(r.home()).with_ride(r.ride())
+                walker.with_ride(r.ride())
             };
             w.counts = counts;
             w.counts.held += r.counts.held;
@@ -605,10 +620,13 @@ impl Feet {
             self.rider = None;
         }
         let comes = self.mount.filter(|_| self.rider.is_none() && self.ready);
-        if let Some(mount) = comes.filter(|m| m.water == OnWater::Floats) {
-            let rider = Rider::afloat(mount, touch, near, w.feet(), yaw);
-            self.strands = rider.is_none();
-            self.rider = rider.map(|r| r.with_home(w.home()));
+        if let Some(mount) = comes.filter(|m| m.needs_room()) {
+            // It waits for the shapes round it.
+            if has_round(touch, near, mount, w.feet()) {
+                let rider = Rider::called(mount, touch, near, (w.feet(), w.velocity()), yaw);
+                self.strands = rider.is_none();
+                self.rider = rider.map(|r| r.with_home(w.home()));
+            }
         } else if let Some(mount) = comes {
             let mut feet = w.feet();
             if mount.has_body {
@@ -624,7 +642,13 @@ impl Feet {
         let (eyes, holds) = if let Some(r) = &mut self.rider {
             let held = r.counts.held;
             r.go(touch, near, wish, water, dt);
-            let [low, high] = ends(touch, near);
+            let [low, high] = if r.mount().flies.is_some() {
+                // It belongs to its zone, and goes to no other.
+                let end = Vec3::splat(GROUND_CELL * 0.5 - WIDE);
+                [-end, end]
+            } else {
+                ends(touch, near)
+            };
             r.keep_in(low, high);
             self.moved = r.moved_by_it();
             (r.eyes(), r.counts.held > held)
