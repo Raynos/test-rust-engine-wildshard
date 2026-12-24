@@ -21,6 +21,7 @@ use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 use std::time::Instant;
 
 use client::brief::{self, Brief};
+use client::fits;
 use client::front::Start;
 use client::layout;
 use client::links::{Links, WANTED};
@@ -28,6 +29,7 @@ use client::pushed;
 use client::zone::{Body, Zone, check_all};
 use format::Shard;
 use format::field::Fields;
+use gpu::rows::PoolSizes;
 
 /// The most that one zone may take of a loader's memory while it opens, with the facts it sends off.
 /// Measured on 2026-12-22 for the ten zones: up to MOST_NOW MB.
@@ -126,12 +128,24 @@ fn brief_of(path: &Path, hash: [u8; 32]) -> Result<Brief, String> {
 fn write_kinds(name: &str, only_check: bool) -> Result<(), String> {
     let path = Path::new(name);
     let file = std::fs::read(path).map_err(|e| e.to_string())?;
-    let (files, _) = layout::from_world(&file)?;
+    let (files, layout) = layout::from_world(&file)?;
     let mut all = Vec::new();
     for f in &files {
         let hash = f.hash.ok_or("a zone without a hash")?;
         let zone = path.with_file_name(format!("{}.wshard", f.name));
         all.push(brief_of(&zone, hash).map_err(|e| format!("{}: {e}", zone.display()))?);
+    }
+    // The page would say so only when somebody opens it, or leave out what has no room.
+    let crowded = fits::crowded(&layout, &all.iter().map(|b| b.needs).collect::<Vec<_>>());
+    if !crowded.is_empty() {
+        return Err(format!(
+            "neighbours need more than there is room for: {}",
+            crowded.join("; ")
+        ));
+    }
+    let briefs: Vec<&Brief> = all.iter().collect();
+    for sizes in [PoolSizes::LAPTOP, PoolSizes::SMALL] {
+        fits::rows(&layout, &briefs, &sizes)?;
     }
     let (out, to) = (brief::to_bytes(&all), path.with_extension("kinds"));
     if std::fs::read(&to).is_ok_and(|old| old == out) {
