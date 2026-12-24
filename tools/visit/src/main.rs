@@ -162,7 +162,8 @@ fn layout(kinds: usize) -> Vec<usize> {
         .collect();
         all[i] = loop {
             let k = draw(kinds);
-            if !near.contains(&k) {
+            // With fewer than five kinds each may already stand next door.
+            if !near.contains(&k) || kinds < 5 {
                 break k;
             }
         };
