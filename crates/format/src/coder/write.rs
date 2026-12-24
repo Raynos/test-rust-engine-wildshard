@@ -1,6 +1,6 @@
 //! For the cook: packs with tables. The tables themselves are made by `crates/cook/examples/tables.rs`.
 
-use super::{BITS, CONTEXTS, Coder, FAMILIES, Loss, OF_GROUPS, OF_PICTURES, OF_SOLIDS, SCALE, SETS, TOKENS, Tables, first, model, picture, solid};
+use super::{BITS, CONTEXTS, Coder, FAMILIES, Loss, OF_GROUPS, OF_LINKED, OF_PICTURES, OF_SOLIDS, SCALE, SETS, TOKENS, Tables, first, linked, model, picture, solid};
 use crate::group::Group;
 use crate::read::{Error, Result};
 use std::ops::Range;
@@ -44,13 +44,27 @@ impl Written {
             None => drop(model::group(&mut w, Some(g), &mut to)?),
             Some(b) => model::near(&mut w, Some(g), b, &model::walk(b)?, &mut to)?,
         }
+        w.holds(g, &to)
+    }
+    /// The same by [`linked`]: for `packing::LINKED` if `above` is there, else for `packing::LEARNT`.
+    pub fn linked(g: &Group, base: Option<&Group>, above: Option<&[linked::Above]>) -> Result<Self> {
+        g.check()?;
+        let mut w = Self::default();
+        let mut to = Group::default();
+        match base {
+            None => drop(linked::group(&mut w, Some(g), above, &mut to)?),
+            Some(b) => linked::near(&mut w, Some(g), b, &linked::walk(b)?, &mut to)?,
+        }
+        w.holds(g, &to)
+    }
+    fn holds(self, g: &Group, to: &Group) -> Result<Self> {
         // `to` is what readers will have. A near part's clusters have parts, points and a uv unit, no more.
         let all = (&to.clusters, &to.corners, &to.textures, &to.slots, to.ranges, to.points.len());
         let same = all == (&g.clusters, &g.corners, &g.textures, &g.slots, g.ranges, g.points.len());
-        if !same || loss == Loss::default() && to.points != g.points {
+        if !same || self.loss == Loss::default() && to.points != g.points {
             return Err(Error::Bad("group that packs with tables can't hold"));
         }
-        Ok(w)
+        Ok(self)
     }
     pub fn solid(page: &solid::Triangles) -> Result<Self> {
         let mut w = Self::default();
@@ -116,6 +130,11 @@ impl Written {
     pub fn pack_group(self, t: &Tables) -> Result<Vec<u8>> {
         let mut out = vec![];
         self.pack(t, OF_GROUPS, &mut out)?;
+        Ok(out)
+    }
+    pub fn pack_linked(self, t: &Tables) -> Result<Vec<u8>> {
+        let mut out = vec![];
+        self.pack(t, OF_LINKED, &mut out)?;
         Ok(out)
     }
     pub fn pack_picture(self, t: &Tables) -> Result<Vec<u8>> {
