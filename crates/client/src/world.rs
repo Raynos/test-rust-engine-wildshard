@@ -45,7 +45,7 @@ use crate::loader::{MAP, SOLID, near_out};
 use crate::loaders::{LOADERS, Loaders};
 use crate::maps;
 use crate::mover::{Pose, pose};
-use crate::needs::{BUDGETS, SEATS};
+use crate::needs::{self, BUDGETS, SEATS};
 use crate::order::AROUND;
 use crate::packed::Message;
 use crate::params::Params;
