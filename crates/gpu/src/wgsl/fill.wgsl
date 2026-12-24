@@ -1,8 +1,29 @@
 // One workgroup writes the triangles of four seen clusters into their lists, 32 threads to each.
+struct Order {
+  triangles: array<u32, BUCKETS>, first: array<u32, BUCKETS>, before: array<u32, BUCKETS / 32u>, next: array<u32>,
+}
 @group(0) @binding(3) var<storage, read_write> ws_lists: Lists;
 @group(0) @binding(4) var<storage, read> ws_seen: array<SeenRow>;
 @group(0) @binding(5) var<storage, read_write> ws_indices: array<u32>;
-var<workgroup> wg_at: array<u32, 4>;
+@group(0) @binding(6) var<storage, read> ws_order: Order;
+@group(0) @binding(7) var<storage, read> ws_instances: array<InstanceRow>;
+var<workgroup> wg_before: array<atomic<u32>, 4>;   // the triangles before its own
+
+// Of two with the same key, does `a` come first? A copy has a number of 16 bits, so now and then two that stand
+// beside each other share it. Then it goes by where they stand, and by their place in the file.
+fn ws_comes_first(a: u32, b: u32) -> bool {
+  let ones = array<u32, 2>(a, b);
+  var words: array<array<u32, 4>, 2>;
+  for (var i = 0u; i < 2u; i++) {
+    let seen = ws_seen[ones[i]];
+    let inst = ws_instances[seen.instance];
+    words[i] = array<u32, 4>(bitcast<u32>(inst.r0.w), bitcast<u32>(inst.r2.w), bitcast<u32>(inst.r1.w), seen.cluster);
+  }
+  for (var k = 0u; k < 4u; k++) {
+    if (words[0][k] != words[1][k]) { return words[0][k] < words[1][k]; }
+  }
+  return a < b;
+}
 
 @compute @workgroup_size(128)
 fn fill(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) thread: u32) {
@@ -13,15 +34,32 @@ fn fill(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) threa
   let c = ws_cluster(seen.cluster);
   // The last group may have less than four to do.
   let triangles = select(0u, min(c.triangles, 96u), id < WARM_CLUSTERS + atomicLoad(&ws_lists.seen));
-  let sheet = seen.tie >> 8u;
-  if (me == 0u && triangles > 0u) {
-    var place = NONE;
-    if (sheet > 0u) { place = ws_lists.sheet[sheet - 1u].start; }
-    if (place == NONE) { place = atomicAdd(&ws_lists.steps[ws_step_of(seen.bits)], triangles * 3u); }
-    wg_at[which] = place;
+  var key = 0u;
+  if (triangles > 0u) {
+    key = ws_key_now(seen.tie);
+    if (key != 0u) {
+      // In front of it: all before these 32 buckets, those of the 32 before its own, and in that the smaller keys.
+      let bucket = ws_bucket(seen.bits, key);
+      let one = (bucket & ~31u) + me;
+      var before = 0u;
+      if (one < bucket) { before = ws_order.triangles[one]; }
+      if (me == 0u) {
+        before += ws_order.before[bucket >> 5u];
+        var other = ws_order.first[bucket];
+        while (other != 0u) {
+          let link = ws_order.next[other];
+          if (other == id) { other = link & 0xfffffu; continue; }
+          let its = ws_key_now(ws_seen[other].tie);
+          if (its < key || (its == key && ws_comes_first(other, id))) { before += link >> 20u; }
+          other = link & 0xfffffu;
+        }
+      }
+      if (before > 0u) { atomicAdd(&wg_before[which], before); }
+    }
   }
   workgroupBarrier();
-  let start = wg_at[which];
+  var start = atomicLoad(&wg_before[which]) * 3u;
+  if (triangles > 0u && key == 0u) { start = ws_lists.sheet[(seen.tie >> 8u) - 1u].start; }
   if (start > INDICES || start + triangles * 3u > INDICES - WARM_CLUSTERS * 3u) { return; }
   for (var t = me; t < triangles; t += 32u) {
     let tri = ws_pages[c.triangles_at + t];

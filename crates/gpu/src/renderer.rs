@@ -783,6 +783,7 @@ impl Renderer {
             );
         }
         encoder.clear_buffer(&self.pools.lists);
+        encoder.clear_buffer_with_u32_and_u32(&self.pools.order, 0, ORDER_CLEARED * 4);
         let mut timed = &self.cull_pass;
         if hiding {
             self.cover
@@ -792,7 +793,7 @@ impl Renderer {
         let pass = encoder.begin_compute_pass_with_descriptor(timed.unchecked_ref());
         pass.set_bind_group(1, Some(&self.targets.cover.seen));
         // The first five again, for the frame in which not everything fitted: `crowd` says so.
-        const ORDER: [(usize, bool); 14] = [
+        const ORDER: [(usize, bool); 16] = [
             (0, false),
             (1, false),
             (2, false),
@@ -807,6 +808,8 @@ impl Renderer {
             (6, false),
             (7, false),
             (8, false),
+            (9, false),
+            (10, false),
         ];
         for (step, again) in ORDER {
             let placed = self.entries == 0 && (step < 3 || step == 5 || again);
@@ -823,8 +826,9 @@ impl Renderer {
                 2 => pass.dispatch_workgroups_indirect_with_u32(&steps.chores, 0),
                 3 => pass.dispatch_workgroups(self.jobs),
                 4 => pass.dispatch_workgroups_indirect_with_u32(&steps.clusters, 0),
-                5 | 6 => pass.dispatch_workgroups(1),
+                5 | 6 | 9 => pass.dispatch_workgroups(1),
                 7 => pass.dispatch_workgroups(SHEETS / 64),
+                8 => pass.dispatch_workgroups_indirect_with_u32(&steps.fill, 16),
                 _ => pass.dispatch_workgroups_indirect_with_u32(&steps.fill, 0),
             }
         }

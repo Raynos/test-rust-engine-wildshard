@@ -46,6 +46,8 @@ pub struct Pools {
     fields: GpuBuffer,
     lamps: GpuBuffer,
     pub(crate) lists: GpuBuffer,
+    /// The order in them: `Order` in wgsl/order.wgsl.
+    pub(crate) order: GpuBuffer,
     pub(crate) steps: Steps,
     pub(crate) instances: GpuBuffer,
     zones: GpuBuffer,
@@ -182,6 +184,7 @@ impl Pools {
         let fields = store("fields", sizes.field_words, 4, 0)?;
         let lamps = store("lamps", sizes.lamps, size_of::<LampRow>(), 0)?;
         let lists = store("lists", LIST_WORDS, 4, 0)?;
+        let order = store("order in the lists", ORDER_CLEARED + sizes.seen, 4, 0)?;
         let step = |label: &str| store(label, 1, STEP_BYTES as usize, INDIRECT);
         let steps = Steps {
             spots: step("copies step")?,
@@ -389,7 +392,9 @@ impl Pools {
                 (&steps.chores, ro),
             ]),
             step(&[(&lists, rw), (&args, ro)]),
-            step(&[(&lists, rw), (&seen, ro), (&indices, rw)]),
+            step(&[(&lists, rw), (&seen, ro), (&order, rw)]),
+            step(&[(&order, rw)]),
+            step(&[(&lists, rw), (&seen, ro), (&indices, rw), (&order, ro), (&instances, ro)]),
         ];
         let tile_origin = obj(&[("x", 0.into()), ("y", 0.into()), ("z", 0.into())]);
         let tile_to = obj(&[
@@ -416,6 +421,7 @@ impl Pools {
             fields,
             lamps,
             lists,
+            order,
             steps,
             instances,
             zones,
@@ -649,6 +655,7 @@ impl Pools {
             &self.chores,
             &self.lamps,
             &self.lists,
+            &self.order,
             &self.steps.spots,
             &self.steps.chores,
             &self.steps.clusters,
