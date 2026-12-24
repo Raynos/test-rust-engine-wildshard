@@ -377,6 +377,42 @@ fn waits_for_the_ground_and_comes_back_from_below() {
 }
 
 #[test]
+fn whoever_falls_through_rock_from_behind_does_not_hang_under_it() {
+    // Inside the rock, as where it is open from above. Its underside stops nobody who comes from there.
+    let rock = block(Vec3::new(-6., 5., -6.), Vec3::new(6., 80., 6.));
+    let t = land(&[floor(0.0), rock].concat(), false);
+    for (high, speed) in [(8., 0.), (30., 0.), (30., -60.), (70., -20.)] {
+        let mut w = Walker::new(Vec3::Y * (high + EYES), Vec3::Y * speed);
+        go(&t, &mut w, Wish::default(), 6.0);
+        assert!(w.feet().y.abs() < 0.05, "from {high}: {w:?}");
+        assert!(w.stands_on().is_some(), "{w:?}");
+    }
+}
+
+#[test]
+fn whoever_falls_through_rock_goes_through_no_floor_under_it_and_can_walk_away() {
+    // Too little room between the rock and the floor under it, at any height of that.
+    let rock = block(Vec3::new(-6., 5., -6.), Vec3::new(6., 80., 6.));
+    for low in [3.4f32, 3.7, 4.0, 4.3, 4.6, 4.9] {
+        let t = land(&[floor(low), rock.clone()].concat(), false);
+        for (high, speed) in [(8., 0.), (30., -60.), (70., -20.)] {
+            let mut w = Walker::new(Vec3::Y * (high + EYES), Vec3::Y * speed);
+            for _ in 0..360 {
+                go(&t, &mut w, Wish::default(), 1.0 / 60.0);
+                assert!(w.feet().y > low - 0.05, "through {low} from {high}: {w:?}");
+            }
+            let from = w.feet();
+            go(&t, &mut w, walk(Vec3::X), 5.0);
+            let far = w.feet().distance(from);
+            assert!(
+                far > 1.5 && w.feet().y > low - 0.05,
+                "held over {low} from {high}: {w:?}"
+            );
+        }
+    }
+}
+
+#[test]
 fn may_count_from_another_place() {
     let t = land(&floor(0.0), false);
     let mut w = on(Vec3::ZERO);
