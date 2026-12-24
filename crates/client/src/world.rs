@@ -118,6 +118,8 @@ struct Answer {
 }
 
 type Inbox = Rc<RefCell<VecDeque<Answer>>>;
+/// `World::file_of`.
+type OfFile<'a> = (&'a str, &'a [u8; 32], &'a [Mover], &'a [ClipKey]);
 
 struct Source {
     places: Vec<Placement>,
@@ -374,6 +376,12 @@ impl World {
             .position(|k| name.is_empty() || k.name == name)?;
         let k = Some(&self.kinds[i]).filter(|k| k.is_open)?;
         Some((i as u32, &k.facts.movers, &k.facts.keys))
+    }
+
+    /// The name of an open kind, its file's `root_hash`, and what moves in it.
+    pub fn file_of(&self, kind: u32) -> Option<OfFile<'_>> {
+        let k = self.kinds.get(kind as usize).filter(|k| k.is_open)?;
+        Some((&k.name, &k.brief.hash, &k.facts.movers, &k.facts.keys))
     }
 
     /// Which of those names the zone at a cell has.
@@ -987,13 +995,22 @@ impl World {
 
     /// Asks the loader for solid shapes.
     pub fn ask_solid(&self, ask: touch::Ask) {
+        self.ask_solid_by(ask, feet::ticket(ask));
+    }
+
+    /// The same for the page's own inhabitants, so that both get their answers.
+    pub fn ask_solid_for_village(&self, ask: touch::Ask) {
+        self.ask_solid_by(ask, feet::ticket(ask) | feet::VILLAGE);
+    }
+
+    fn ask_solid_by(&self, ask: touch::Ask, ticket: u32) {
         let (zone, what) = match ask {
             touch::Ask::Tables { zone } => (zone, 0),
             touch::Ask::Page { zone, page } => (zone, page + 1),
         };
         let ask = Array::of5(
             &self.turn.into(),
-            &feet::ticket(ask).into(),
+            &ticket.into(),
             &zone.into(),
             &what.into(),
             &SOLID.into(),

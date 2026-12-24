@@ -13,7 +13,10 @@ self.onmessage = async ({ data }) => {
   if (!address) {
     // Asked first, since a connection that is refused leaves an error in the console, whatever one does.
     const page = await fetch("./", { method: "HEAD", cache: "no-store" }).catch(() => null);
-    if (!/\blive\b/.test(page?.headers.get("Server-Timing") ?? "")) return self.close();
+    if (!/\blive\b/.test(page?.headers.get("Server-Timing") ?? "")) {
+      Atomics.store(counters, NOBODY, 1);
+      return self.close();
+    }
     address = new URL("./live", self.location.href);
     address.protocol = "ws:";
   }
