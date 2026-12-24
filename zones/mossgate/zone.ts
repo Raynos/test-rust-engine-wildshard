@@ -1,6 +1,6 @@
 // Mossgate: green hills round a turf-roofed village, on a clear morning.
 import { BoxGeometry, BufferAttribute, BufferGeometry, Color, CylinderGeometry, Group, Matrix4, Mesh, type Texture } from 'three';
-import { defineZone, solid, surface } from '@engine2/sdk';
+import { defineZone, lightOn, solid, splitFlat, surface, thinLand } from '@engine2/sdk';
 import { AIR, BROOK, DAY, HAZE, MOST, UP } from './shaders/common.ts';
 import { ground } from './shaders/land.ts';
 import { sky } from './shaders/sky.ts';
@@ -35,6 +35,9 @@ export default defineZone({ slug: 'mossgate', name: 'Mossgate', seed: 2026, sour
   zone.add(world);
   const { report, boar, dress } = convert(room, zone, land, earth, world);
   solids();
+  // Large triangles where the land is even, unless a shadow's edge lies there: its light is stored at its points.
+  top.geometry = thinLand(top.geometry, { light: lightOn(zone, top, H.n) });
+  splitFlat(zone.scene);
   const { walkingHill } = await import('./src/walking-hill.ts'), hill = walkingHill((x, z) => Math.max(H.h(x, z), room.world.waterAt(x, z) - 1.2));
   for (const { name, mesh, poses } of hill.parts) zone.mover(`walking hill, ${name}`, dress(`walking hill ${name}`, mesh), { seconds: hill.lap, samples: hill.steps, pose: (t, o) => { const { p, q } = poses[Math.min(hill.steps, Math.round(t * hill.steps))]; o.position.set(p.x, p.y - UP, p.z); o.quaternion.copy(q); } });
   if (process.env.MOSSGATE_TELL) console.log(`the Walking Hill: ${hill.lap.toFixed(1)} s a round, ${hill.steps} poses, feet put right by ${hill.seam.toFixed(2)} m`);
