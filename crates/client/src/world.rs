@@ -1399,10 +1399,10 @@ impl World {
             let rank = if a.px > 0.0 { -a.px } else { a.due_in };
             ask.set(6, rank.into());
             self.asked_of[a.ticket as usize % TICKETS] = a.content;
-            self.loaders.ask(a.content, ask);
             if r.gpu.setup.compact_pages && !a.tiles {
                 ask.set(7, true.into()); // see `loader::is_packed`
             }
+            self.loaders.ask(a.content, ask);
         }
         self.order_lists(r);
         parts.was(part::LIST, now_ms());
