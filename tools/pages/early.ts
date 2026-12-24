@@ -8,12 +8,12 @@
 //   --watch 5            seconds that the pictures have to go on after it was pressed
 //   --break button       breaks the page on purpose: the engine's worker never answers. It has to go red
 //   --break pictures     the pictures end two seconds after the button was pressed. It has to go red
-//   --requests 3500      so many requests at most in the whole visit, until all of the world is here. Without it 3500, and
-//                        4000 with --private
+//   --requests 3500      so many requests at most in the whole visit, until all of the world is here. Without it as in
+//                        `REQUESTS`
 //   --private            a private window, which keeps nothing on disk. Its pieces are smaller, so there are more requests
-//   --refuse 2000:300    the server refuses everything (status 429) after so many requests in so many seconds. With a
-//                        small number it does that on every visit: `--refuse 150:20`. Then the page has to say so, to
-//                        wait, to ask once, and to go on by itself
+//   --refuse 1500:60     the server refuses everything (status 429) after so many requests in so many seconds. Without
+//                        it, it never does. The page has to say so, to wait, to ask once, and to go on by itself until
+//                        all of the world is here
 //   --turn <file>        where one stands in line for the card, if this copy of the tools isn't the repository
 //   --stand-in           a stand-in for the engine and the world, without a card: tries this check, not the page.
 //                        <built page> is web/ then, and there are no shard files
@@ -42,9 +42,13 @@ const ENGINES = [['chrome', 'chromium'], ['safari', 'webkit']] as const;
 const only = positionals.find((w) => ENGINES.some(([n]) => n === w)), [built, shards] = positionals.filter((w) => w !== only), standIn = o['stand-in'];
 if (o.at ? built || o.break : !built || (!shards && !standIn)) throw new Error('Usage: early.ts <built page> <shard files> [chrome|safari], or --at <address>; see the top of the file');
 if (o.break && !['button', 'pictures'].includes(o.break)) throw new Error('--break is button or pictures');
-const limit = Number(o.limit), watch = Number(o.watch), [refuseAt, refuseIn] = (o.refuse ?? '2000:300').split(':').map(Number) as [number, number];
+const limit = Number(o.limit), watch = Number(o.watch), [refuseAt, refuseIn] = (o.refuse ?? '').split(':').map(Number) as [number, number];
 /** Seconds for the rest of the world, after the flight was looked at. */
-const REST = 150;
+const REST = o.refuse ? 420 : 150;
+/** So many requests may a whole visit take: with a disk, and in a private window. Release 39.1 took 2,921 and 2,861 in
+ * Chrome, 2,475 and 1,720 in Safari's engine (24 December 2026, 50 Mbit/s, one visit each), and this is a tenth more.
+ * In visits with half a turn, release 39 took 6,200 and more in the first minute alone, and GitHub Pages refused. */
+const REQUESTS: Record<string, [number, number]> = { chrome: [3200, 3150], safari: [2750, 1900] };
 const pw = createRequire(import.meta.url)(process.env.PLAYWRIGHT ?? 'playwright-core'), sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const root = join(dirname(fileURLToPath(import.meta.url)), '../..'), out = join(root, 'out/early'), work = mkdtempSync(join(tmpdir(), 'early-'));
 mkdirSync(out, { recursive: true });
@@ -234,8 +238,12 @@ async function counted(site: Site, came: string, look: () => Promise<Look | null
   for (const a of all) sums.set(sort(a), (sums.get(sort(a)) ?? 0) + 1);
   const mb = all.reduce((sum, a) => sum + a.sent, 0) / 1e6, cut = all.filter((a) => a.cut).length;
   console.log(`      ${all.length} requests for ${mb.toFixed(0)} MB, ${before} of them before "Fly early", ${cut} broken off, ${refused.length} refused; ${[...sums].map(([what, n]) => `${what} ${n}`).join(', ')}`);
+  // Each group of refusals: when it came, and how many. After the first ones there may only be single tries.
+  const groups: number[][] = [];
+  for (const a of refused) (groups.length && a.at - began - groups.at(-1)![0]! < 2000 ? groups.at(-1)! : (groups.push([a.at - began]), groups.at(-1)!)).push(a.at);
+  if (refused.length) console.log(`      refused after ${groups.map((g) => `${(g[0]! / 1000).toFixed(1)} s (${g.length - 1})`).join(', ')}; the last request that was answered came after ${((all.findLast((a) => a.status !== 429)!.at - began) / 1000).toFixed(1)} s`);
   if (!now?.ready) return `not all of the world is here ${REST} s later`;
-  const most = Number(o.requests ?? (o.private ? 4000 : 3500));
+  const most = Number(o.requests ?? REQUESTS[name]![Number(o.private)]);
   if (!o.refuse) return refused.length ? `the server refused ${refused.length} requests, after ${all.indexOf(refused[0]!)}` : all.length > most ? `the visit took ${all.length} requests, and ${most} are allowed` : '';
   // The first refusals come together. Then nobody may ask for anything, until one tries.
   const starts = refused.filter((a, i) => !i || a.at - refused[i - 1]!.at > 2000);
@@ -259,7 +267,7 @@ try {
     // Another port each time is another address.
     const site = page ? await serve(page, data!, work) : null;
     site?.line(Number(o.mbit) || null, 50);
-    if (!standIn) site?.refuse(refuseAt, refuseIn);
+    if (o.refuse && !standIn) site?.refuse(refuseAt, refuseIn);
     if (!(await visit(name, engine, site))) bad++;
     site?.close();
   }
