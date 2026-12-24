@@ -320,6 +320,8 @@ fn feet_stand_while_they_are_down() {
     let mut files: Vec<_> = (std::fs::read_dir(folder).into_iter().flatten())
         .map(|f| f.unwrap().path())
         .filter(|p| p.extension().is_some_and(|e| e == "wshero"))
+        // Nobody walks about in that one.
+        .filter(|p| p.file_stem().is_some_and(|n| n != "moves"))
         .collect();
     files.sort();
     let mut wrong = String::new();
@@ -667,7 +669,14 @@ fn swum(hero: &Hero, at: &[f32]) -> (Vec<Vec3>, f32) {
     for i in 0..(9.0 / DT) as usize {
         p.go(hero, swims(i), DT);
         if i > 0 {
-            most = most.max(turned(hero, &before, p.pose()));
+            let by = turned(hero, &before, p.pose());
+            if by > 0.4 {
+                let one = |b: &usize| before.turns[*b].angle_between(p.pose().turns[*b]) > 0.4;
+                let which = (0..hero.bones.len()).filter(one);
+                let which: Vec<_> = which.map(|b| &hero.bones[b].name).collect();
+                println!("{by:.2} at {:.2} s: {which:?}", i as f32 * DT);
+            }
+            most = most.max(by);
         }
         before = *p.pose();
         let t = i as f32 * DT;
@@ -706,5 +715,90 @@ fn whoever_swims_lies_in_the_water_and_stands_up_in_it_and_dives_head_down() {
         assert!(rises.y > 0.3, "{name} comes up head first: {rises}");
         assert!(treads.y > 0.3, "{name} is upright at rest: {treads}");
         assert!(most < 0.8, "{name} jumps: {most}");
+    }
+}
+
+/// The clips that heroes teach each other. `wshard moves out/heroes` makes them.
+fn moves() -> Option<Vec<Hero>> {
+    let at = concat!(env!("CARGO_MANIFEST_DIR"), "/../../out/heroes/moves.wshero");
+    let file = std::fs::read(at).ok()?;
+    Some(Hero::read_all(&file).unwrap())
+}
+
+#[test]
+fn a_hero_learns_from_themselves_what_they_do_already() {
+    let file = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/post.wshero")).unwrap();
+    let twice = [&file[..], &file[..]].concat();
+    let both = Hero::read_all(&twice).unwrap();
+    assert_eq!(both.len(), 2);
+    assert!(Hero::read_all(&twice[..twice.len() - 1]).is_err());
+    let mut pupil = both[0].clone();
+    assert_eq!(pupil.learn(&both[1]), 0, "they know all of it");
+}
+
+#[test]
+fn whoever_learns_to_swim_lies_in_the_water_as_the_teacher_does() {
+    let (Some(moves), Some(mut rook)) = (moves(), rook()) else {
+        println!("no moves or no rook here, so it isn't tried");
+        return;
+    };
+    let teacher = &moves[0];
+    let mut late = Player::new(&rook, 0.0);
+    assert_eq!(rook.learn(teacher), teacher.clips.len());
+    late.looks_again(&rook);
+    for (i, clip) in teacher.clips.iter().enumerate() {
+        let own = rook.clip(&clip.name).unwrap();
+        for s in 0..clip.samples {
+            let there = Pose::at(teacher, i, s as f32).places(teacher);
+            let here = Pose::at(&rook, own, s as f32).places(&rook);
+            // Each limb goes the way that the teacher's goes, at whatever length.
+            for (a, b) in [
+                (Joint::UpperArmLeft, Joint::ForearmLeft),
+                (Joint::ForearmRight, Joint::HandRight),
+                (Joint::ThighRight, Joint::ShinRight),
+                (Joint::ShinLeft, Joint::FootLeft),
+            ] {
+                let way = |h: &Hero, p: &[glam::Affine3A]| {
+                    let [a, b] = [a, b].map(|j| p[h.joint(j).unwrap()].translation);
+                    Vec3::from(b - a).normalize()
+                };
+                let off = way(&rook, &here).angle_between(way(teacher, &there));
+                assert!(off < 0.02, "{} at {s}: {off}", clip.name);
+            }
+        }
+    }
+    let (at, most) = swum(&rook, &[2.9, 3.9, 6.9]);
+    assert!(
+        at[0].z > at[0].y.abs() && at[1].y < -0.2 && at[2].y > 0.3,
+        "{at:?}"
+    );
+    assert!(most < 0.8, "{most}");
+}
+
+#[test]
+fn hands_that_hold_on_to_something_are_where_the_teachers_are() {
+    let (Some(moves), Some(mut rook)) = (moves(), rook()) else {
+        println!("no moves or no rook here, so it isn't tried");
+        return;
+    };
+    // No clip of climbing is here yet. Hands and feet go to and fro before the body in this one too.
+    let mut teacher = moves[0].clone();
+    teacher.clips.retain(|c| c.name == "tread");
+    teacher.clips[0].name = "ladder".into();
+    assert_eq!(rook.learn(&teacher), 1);
+    let own = rook.clip("ladder").unwrap();
+    for s in 0..teacher.clips[0].samples {
+        let there = Pose::at(&teacher, 0, s as f32).places(&teacher);
+        let here = Pose::at(&rook, own, s as f32).places(&rook);
+        for joint in [
+            Joint::HandLeft,
+            Joint::HandRight,
+            Joint::FootLeft,
+            Joint::FootRight,
+        ] {
+            let [a, b] = [&rook, &teacher].map(|h| h.joint(joint).unwrap());
+            let off = (here[a].translation - there[b].translation).length();
+            assert!(off < 0.03, "{joint:?} at {s}: {off}");
+        }
     }
 }

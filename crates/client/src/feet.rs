@@ -206,7 +206,8 @@ impl Feet {
             _ => None,
         };
         let near = &self.near[..self.count];
-        at.zip(self.touch.as_ref()).is_some_and(|(at, t)| t.is_dark(near, at))
+        at.zip(self.touch.as_ref())
+            .is_some_and(|(at, t)| t.is_dark(near, at))
     }
 
     /// The water of a kind of zone, in the same way.
@@ -244,6 +245,11 @@ impl Feet {
     pub fn swims(&self) -> Option<bool> {
         let on_foot = self.walker.filter(|_| self.rider.is_none());
         on_foot?.swims()
+    }
+    /// Metres from a place up to the still water over it. The place counts from `middle`.
+    pub fn under_water(&self, at: Vec3) -> Option<f32> {
+        let near = &self.near[..self.count];
+        self.touch.as_ref()?.under_water(near, at)
     }
     /// In the air by a second jump.
     pub fn jumped_again(&self) -> bool {

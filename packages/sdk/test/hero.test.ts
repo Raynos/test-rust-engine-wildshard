@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import { Matrix4, Object3D, Quaternion, Vector3 } from 'three';
 import { decodeHero, encodeHero, fold, poseHero, skin, unfold, type Drive, type Hero } from '../src/hero.ts';
 import { fromAfar } from '../src/hero-far.ts';
+import { teacher } from '../src/hero-moves.ts';
 import { beyond, blank, clipOf, joinSurfaces, lighter, loop, Recorder, tidy, usedPaints, type Shot } from '../src/hero-kit.ts';
 
 const X = new Vector3(1, 0, 0), about = (angle: number): Quaternion => new Quaternion().setFromAxisAngle(X, angle);
@@ -152,4 +153,17 @@ test('crates/hero has the file that this writes', () => {
   assert.ok(existsSync(at), 'crates/hero is there');
   assert.ok(readFileSync(new URL('post.wshero', at)).equals(file), 'post.wshero is another file. If that is meant, raise VERSION and write it again');
   assert.ok(readFileSync(new URL('post.poses', at)).equals(want), 'post.poses differs');
+});
+
+test('what a hero teaches is the joints that all share, where they are in the clip', () => {
+  const { hero, root, low, high } = post(), recorder = new Recorder(root, [{ name: 'low', at: low }, { name: 'high', at: high, under: 'low' }]), shots: Shot[] = [];
+  for (let i = 0; i < 8; i++) { low.quaternion.copy(about(i * 0.1)); low.position.y = i * 0.01; shots.push(recorder.take()); }
+  hero.clips.push(clipOf({ name: 'nod', drive: 'time', seconds: 2, speed: 0, from: 0 }, shots, hero.bones));
+  const back = decodeHero(encodeHero(teacher(hero, ['nod']))), clip = hero.clips[0]!;
+  assert.deepEqual(back.bones.map((b) => b.joint), ['hips']);
+  for (let s = 0; s < clip.samples; s++) {
+    const [there, here] = [poseHero(hero, clip, s)[0]!, poseHero(back, back.clips[0], s)[0]!];
+    there.elements.forEach((v, i) => assert.ok(Math.abs(v - here.elements[i]!) < 1e-3, `${s}: ${v} and ${here.elements[i]}`));
+  }
+  assert.throws(() => teacher(hero, ['flies']), /no clip 'flies'.*\n {2}Fix/);
 });

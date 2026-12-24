@@ -693,6 +693,11 @@ mod card {
             &self.hero
         }
 
+        /// It learns clips of others. Those it has stay in their places.
+        pub fn learn(&mut self, of: &[Hero]) -> usize {
+            of.iter().map(|of| self.hero.learn(of)).sum()
+        }
+
         /// Where it is in the next frame, or that it isn't there. `bones` fills in its matrices.
         pub fn stand(
             &mut self,

@@ -5,10 +5,12 @@
 
 mod file;
 mod follow;
+mod learn;
 mod play;
 mod pose;
 
 pub use file::{Bone, Clip, Drive, Error, Hero, JOINTS, Joint, Level, MOST_BONES, Paint, VERTEX};
 pub use follow::{Follow, LENS, Look, Shot};
+pub use learn::Rest;
 pub use play::{Climb, Motion, Player, Ride};
 pub use pose::{Matrix, Pose};

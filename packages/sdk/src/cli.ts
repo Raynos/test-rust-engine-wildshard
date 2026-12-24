@@ -27,6 +27,7 @@ wshard inspect <pack>   lists what a pack holds
 wshard compare <old pack> <new pack>   finds surface that is gone, new or moved, for a zone that was made lighter
 wshard places <old pack> <new pack> <places.json>   finds named places that moved or were covered, and what went from where
 wshard hero <name> --room <folder>   records a body of a game with its movements, out/heroes/<name>.wshero (docs/hero-format.md)
+wshard moves <folder>   what heroes teach each other, such as swimming, out of the finished ones in out/heroes: moves.wshero
 
 build, check   --variant travel   the easy-to-cross version, out/<slug>.travel.wspack
                --rough            draw shaders that aren't ported yet in grey
@@ -237,8 +238,17 @@ async function hero(): Promise<number> {
   return 0;
 }
 
+/** The movements that heroes teach each other, out of a folder of finished heroes. */
+async function moves(): Promise<number> {
+  const folder = resolve(target), { file, heroes } = (await import('./hero-moves.ts')).movesOf(folder), out = resolve(flags.out ?? join(folder, 'moves.wshero'));
+  writeFileSync(out, file);
+  for (const h of heroes) console.log(`  from ${h.name}: ${h.clips.map((c) => c.name).join(', ')}, ${h.bones.length} bones`);
+  console.log(`  wrote ${out}, ${thousands(file.length)} bytes, sha256 ${createHash('sha256').update(file).digest('hex').slice(0, 16)}`);
+  return 0;
+}
+
 // `watch` goes here: keep this process alive, rerun buildZone in a child on each save, and hand changed parts to the cook.
-const commands: Record<string, () => number | Promise<number>> = { new: create, build, check, inspect, compare, places, hero, winds: only('winds'), water: only('water') };
+const commands: Record<string, () => number | Promise<number>> = { new: create, build, check, inspect, compare, places, hero, moves, winds: only('winds'), water: only('water') };
 try {
   const run = commands[command ?? ''];
   if (flags.help || !run || !target) { console.log(HELP); process.exitCode = flags.help ? 0 : 1; }
