@@ -17,6 +17,9 @@ use crate::promise::{Promise, Teller};
 use crate::thread::{Mail, inbox};
 use crate::value::{Array, Function, JsCast, JsValue, Object, sort};
 
+mod writes;
+use writes::Writes;
+
 type Done<T = ()> = Result<T, JsValue>;
 
 /// Between two pictures where no screen says otherwise.
@@ -229,6 +232,7 @@ struct Opened {
     queue: Queue,
     open: Rc<Cell<u32>>,
     scopes: Rc<RefCell<Vec<ErrorScopeGuard>>>,
+    writes: Rc<RefCell<Writes>>,
 }
 impl Opened {
     /// A promise that the card settles. Until then it is asked again and again.
@@ -457,6 +461,7 @@ fn opened(device: Device, queue: Queue) -> JsValue {
         queue,
         open: open.clone(),
         scopes: Rc::default(),
+        writes: Rc::new(RefCell::new(Writes::new(&device))),
     };
     let js = JsValue::host(it).with("lost", lost);
     let card = Card {
@@ -1060,7 +1065,9 @@ impl GpuBuffer {
         self.buffer().size() as f64
     }
     pub fn destroy(&self) {
-        self.buffer().destroy();
+        let m = it::<Memory>(self);
+        m.of.flush();
+        m.buffer.destroy();
     }
     /// Only for reading: `mode` is 1.
     pub fn map_async(&self, _mode: u32) -> Promise {
@@ -1144,16 +1151,18 @@ fn rows(d: &JsValue) -> TexelCopyBufferLayout {
 // The queue.
 
 impl GpuQueue {
-    fn queue(&self) -> &Queue {
-        &it::<Opened>(self).queue
+    fn of(&self) -> &Opened {
+        it(self)
     }
     pub fn submit(&self, buffers: &[GpuCommandBuffer]) {
         let all = buffers.iter().filter_map(|b| it::<Finished>(b).take());
-        self.queue().submit(all);
+        self.of().submit(all);
     }
     pub fn on_submitted_work_done(&self) -> Promise {
-        let (promise, teller) = it::<Opened>(self).promise();
-        self.queue()
+        self.of().flush();
+        let (promise, teller) = self.of().promise();
+        self.of()
+            .queue
             .on_submitted_work_done(move || teller.tell(|| Ok(JsValue::UNDEFINED)));
         promise
     }
@@ -1163,7 +1172,7 @@ impl GpuQueue {
         at: f64,
         bytes: &[u8],
     ) -> Done {
-        self.queue().write_buffer(to.buffer(), at as u64, bytes);
+        self.of().write_buffer(to.buffer(), at as u64, bytes);
         Ok(())
     }
     pub fn write_texture_with_u8_slice_and_gpu_extent_3d_dict(
@@ -1173,10 +1182,7 @@ impl GpuQueue {
         layout: &GpuTexelCopyBufferLayout,
         size: &GpuExtent3dDict,
     ) -> Done {
-        place(to, |to| {
-            self.queue()
-                .write_texture(to, bytes, rows(layout), extent(size));
-        });
+        self.of().write_texture(to, bytes, layout, size);
         Ok(())
     }
 }
@@ -1211,7 +1217,7 @@ pub mod queue {
         pub fn submit_array(&self, buffers: &Array) {
             let all = buffers.to_vec();
             let all = all.iter().filter_map(|b| it::<Finished>(b).take());
-            self.it().queue().submit(all);
+            self.it().of().submit(all);
         }
         pub fn work_done(&self) -> Answer {
             self.it().on_submitted_work_done().unchecked_into()
@@ -1225,7 +1231,7 @@ pub mod queue {
             size: u32,
         ) {
             let part = first as usize..(first + size) as usize;
-            let write = |b: &[u8]| self.it().queue().write_buffer(to.buffer(), at as u64, b);
+            let write = |b: &[u8]| self.it().of().write_buffer(to.buffer(), at as u64, b);
             within(from.view(), part, write);
         }
         pub fn write_texture(
@@ -1237,10 +1243,7 @@ pub mod queue {
         ) -> Done {
             let whole = 0..from.length() as usize;
             within(from.view(), whole, |bytes| {
-                place(to, |to| {
-                    let queue = self.it().queue();
-                    queue.write_texture(to, bytes, rows(layout), extent(size));
-                });
+                self.it().of().write_texture(to, bytes, layout, size);
             });
             Ok(())
         }
@@ -1252,7 +1255,8 @@ pub mod queue {
                 bytes_per_row: Some(p.width * 4),
                 rows_per_image: None,
             };
-            let queue = self.it().queue();
+            self.it().of().flush();
+            let queue = &self.it().of().queue;
             place(to, |to| {
                 queue.write_texture(to, &p.pixels, layout, extent(size))
             });
