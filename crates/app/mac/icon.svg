@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <!-- A piece of land that floats, and the shard that holds it. The rounded square is the one of Apple's grid. -->
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#0b2545"/>
+      <stop offset=".55" stop-color="#2f7fb8"/>
+      <stop offset="1" stop-color="#ffd9a0"/>
+    </linearGradient>
+    <linearGradient id="light" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#f2fdff"/>
+      <stop offset="1" stop-color="#8fe3ff"/>
+    </linearGradient>
+    <linearGradient id="shade" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#59bfe8"/>
+      <stop offset="1" stop-color="#1c6fa3"/>
+    </linearGradient>
+    <linearGradient id="rock" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#b8674a"/>
+      <stop offset="1" stop-color="#4b2340"/>
+    </linearGradient>
+    <radialGradient id="glow" cx=".5" cy=".5" r=".5">
+      <stop offset="0" stop-color="#c9f4ff" stop-opacity=".75"/>
+      <stop offset="1" stop-color="#8fe3ff" stop-opacity="0"/>
+    </radialGradient>
+    <clipPath id="square"><rect x="100" y="100" width="824" height="824" rx="186"/></clipPath>
+  </defs>
+  <g clip-path="url(#square)">
+    <rect x="100" y="100" width="824" height="824" fill="url(#sky)"/>
+    <circle cx="530" cy="400" r="380" fill="url(#glow)"/>
+    <!-- Hills far off -->
+    <path d="M100 800 L230 726 L330 772 L470 700 L610 776 L742 712 L924 800 V924 H100 Z" fill="#2c5f86" opacity=".55"/>
+    <path d="M100 862 L270 806 L450 850 L640 800 L800 846 L924 812 V924 H100 Z" fill="#1d4467" opacity=".8"/>
+    <!-- The shard -->
+    <path d="M534 158 L648 330 L606 620 L470 620 L418 372 Z" fill="url(#shade)"/>
+    <path d="M534 158 L418 372 L470 620 L528 620 L506 384 Z" fill="url(#light)"/>
+    <path d="M534 158 L506 384 L528 620 L560 620 L590 366 Z" fill="#a9ebff"/>
+    <path d="M356 440 L412 520 L404 620 L336 620 L318 530 Z" fill="url(#shade)"/>
+    <path d="M356 440 L318 530 L336 620 L366 620 L362 528 Z" fill="url(#light)"/>
+    <path d="M702 470 L738 548 L722 620 L664 620 L660 542 Z" fill="url(#shade)"/>
+    <path d="M702 470 L660 542 L664 620 L694 620 L692 546 Z" fill="url(#light)"/>
+    <!-- The land under it -->
+    <path d="M204 606 L820 606 L742 696 L676 728 L612 830 L540 878 L468 796 L388 748 L330 676 L262 660 Z" fill="url(#rock)"/>
+    <path d="M204 606 L330 676 L388 748 L468 796 L540 878 L520 716 L420 650 Z" fill="#d98a5b" opacity=".55"/>
+    <path d="M190 604 C250 566 330 584 400 574 C500 560 600 560 680 578 C740 588 800 580 834 604 C800 640 720 636 660 652 C600 640 540 662 470 646 C400 652 330 632 280 640 C240 634 206 628 190 604 Z" fill="#6fbf4a"/>
+    <path d="M190 604 C250 566 330 584 400 574 C500 560 600 560 680 578 C740 588 800 580 834 604 C720 590 620 596 520 590 C400 588 300 606 190 604 Z" fill="#a9e06a"/>
+  </g>
+</svg>

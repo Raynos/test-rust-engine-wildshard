@@ -1,0 +1,290 @@
+//! What the program remembers from one time to the next: where one stood, as whom, the window and the
+//! settings. It is written every few seconds, so a crash costs no more than those.
+
+use std::fs::{self, File};
+use std::hash::{BuildHasher, RandomState};
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
+
+use client::native::Engine;
+use client::report::Now;
+use serde::{Deserialize, Serialize};
+
+const EVERY: Duration = Duration::from_secs(5);
+/// `Now::Way`.
+const NOCLIP: f64 = 0.0;
+const WALKING: f64 = 2.0;
+/// A window smaller than this is no window.
+const LEAST: [f64; 2] = [400.0, 300.0];
+
+/// The window in the points of the screens, while it doesn't fill one.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Frame {
+    pub at: [f64; 2],
+    pub size: [f64; 2],
+}
+impl Frame {
+    /// Whether somebody could take it by its title on one of these screens: each is a place and a size.
+    pub fn can_be_seen(&self, screens: &[[[f64; 2]; 2]]) -> bool {
+        let title = [self.at[0] + self.size[0] / 2.0, self.at[1] + 10.0];
+        let is_on =
+            |s: &[[f64; 2]; 2]| (0..2).all(|i| (0.0..s[1][i]).contains(&(title[i] - s[0][i])));
+        self.size[0] >= LEAST[0] && self.size[1] >= LEAST[1] && screens.iter().any(is_on)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Saved {
+    /// Cell, metres in it, and the way one looks: `client::params::Params::at`.
+    pub at: Option<[f64; 7]>,
+    pub walks: bool,
+    pub noclip: bool,
+    /// Whom one is on foot, as `Engine::be` takes it.
+    pub hero: String,
+    /// What others read over one's head.
+    pub name: String,
+    /// How fast the mouse turns the camera.
+    pub mouse: f64,
+    /// From 0 to 1.
+    pub music: f32,
+    /// Numbers in the corner.
+    pub numbers: bool,
+    pub window: Option<Frame>,
+    pub is_full: bool,
+}
+
+impl Default for Saved {
+    fn default() -> Saved {
+        Saved {
+            at: None,
+            walks: false,
+            noclip: true,
+            hero: "auto".into(),
+            name: String::new(),
+            mouse: 1.0,
+            music: crate::music::VOLUME,
+            numbers: false,
+            window: None,
+            is_full: false,
+        }
+    }
+}
+
+impl Saved {
+    /// What the file says, as far as it makes sense.
+    fn read(text: &str) -> Saved {
+        let mut s: Saved = serde_json::from_str(text).unwrap_or_default();
+        s.mouse = s.mouse.clamp(0.2, 3.0);
+        s.music = s.music.clamp(0.0, 1.0);
+        s
+    }
+
+    /// The options that start the engine where one was, for behind those that are there already.
+    pub fn options(&self) -> String {
+        let mut all = String::new();
+        if let Some(at) = &self.at {
+            let at = at.map(|v| v.to_string()).join(",");
+            all += &format!("&at={at}");
+            all += if self.walks { "&walk=1" } else { "" };
+            all += if self.noclip { "" } else { "&noclip=0" };
+        }
+        all
+    }
+
+    /// Tells a new engine who one is.
+    pub fn tell(&mut self, engine: &Engine) {
+        engine.mouse_speed(self.mouse);
+        if !engine.be(&self.hero) {
+            self.hero = Saved::default().hero;
+        }
+        let name = engine.call_me(&self.name);
+        self.name = name.unwrap_or_else(|| {
+            let name = some_name();
+            engine.call_me(&name);
+            name
+        });
+    }
+
+    /// Where the player is now.
+    pub fn look(&mut self, engine: &Engine) {
+        self.hero = engine.who().into();
+        let Some([_, at @ ..]) = engine.pose() else {
+            return;
+        };
+        if at.iter().all(|v| v.is_finite()) {
+            self.at = Some(at);
+            let way = engine.now(Now::Way);
+            self.walks = way == WALKING;
+            self.noclip = way == NOCLIP;
+        }
+    }
+}
+
+/// Two words by chance, until one writes something else. The same words as in the page.
+fn some_name() -> String {
+    let page = include_str!("../../../web/menu.js");
+    let words = page.split_once("saved.name = `").map_or("", |p| p.1);
+    let mut lists = words.split("one([").skip(1).filter_map(|l| {
+        let list: Vec<&str> = l.split_once("])")?.0.split(", ").collect();
+        let one = RandomState::new().hash_one(0u8) as usize % list.len();
+        Some(list[one].trim_matches('"').to_string())
+    });
+    let two: Vec<String> = lists.by_ref().take(2).collect();
+    two.join(" ")
+}
+
+/// `~/Library/Application Support/Wildshard`
+pub fn folder() -> Option<PathBuf> {
+    let home = PathBuf::from(std::env::var_os("HOME")?);
+    Some(home.join("Library/Application Support/Wildshard"))
+}
+
+/// The file. Without one nothing is kept.
+pub struct Shelf {
+    file: Option<PathBuf>,
+    lies: Option<Saved>,
+    next: Instant,
+    writer: Option<JoinHandle<()>>,
+}
+impl Shelf {
+    pub fn open(file: Option<PathBuf>) -> (Shelf, Saved) {
+        let text = file.as_ref().and_then(|f| fs::read_to_string(f).ok());
+        let saved = text.map_or(Saved::default(), |t| Saved::read(&t));
+        let shelf = Shelf {
+            file,
+            lies: None,
+            next: Instant::now() + EVERY,
+            writer: None,
+        };
+        (shelf, saved)
+    }
+    /// Whether it is time to keep what is now.
+    pub fn is_due(&self, now: Instant) -> bool {
+        self.file.is_some() && now >= self.next
+    }
+    /// Keeps it, if anything is new. Another thread writes: a disk can take its time.
+    pub fn keep(&mut self, now: Instant, s: &Saved) {
+        self.next = now + EVERY;
+        let Some(file) = &self.file else { return };
+        if self.lies.as_ref() == Some(s) || self.writer.as_ref().is_some_and(|w| !w.is_finished()) {
+            return;
+        }
+        let (file, new) = (file.clone(), s.clone());
+        self.lies = Some(s.clone());
+        self.writer = Some(std::thread::spawn(move || {
+            if let Err(e) = write(&file, &new) {
+                eprintln!("app: can't keep where you are: {e}");
+            }
+        }));
+    }
+    /// The last time. It is on the disk when this returns.
+    pub fn end(&mut self, s: &Saved) {
+        if let Some(w) = self.writer.take() {
+            let _ = w.join();
+        }
+        self.keep(Instant::now(), s);
+        if let Some(w) = self.writer.take() {
+            let _ = w.join();
+        }
+    }
+}
+
+/// Beside the old file first, so that there is always a whole one.
+fn write(file: &Path, s: &Saved) -> std::io::Result<()> {
+    if let Some(folder) = file.parent() {
+        fs::create_dir_all(folder)?;
+    }
+    let new = file.with_extension("new");
+    let mut f = File::create(&new)?;
+    f.write_all(&serde_json::to_vec_pretty(s)?)?;
+    f.sync_all()?;
+    fs::rename(new, file)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use client::params::Params;
+
+    fn stood() -> Saved {
+        Saved {
+            at: Some([-2.0, 3.0, 12.25, 45.5, -150.125, 0.278, -0.255]),
+            walks: true,
+            noclip: false,
+            hero: "courier".into(),
+            name: "Quiet Heron".into(),
+            mouse: 1.5,
+            music: 0.0,
+            numbers: true,
+            window: Some(Frame {
+                at: [-1200.0, 40.0],
+                size: [1280.0, 800.0],
+            }),
+            is_full: true,
+        }
+    }
+
+    #[test]
+    fn it_comes_back_as_it_was() {
+        let folder = std::env::temp_dir().join(format!("wildshard-saved-{}", std::process::id()));
+        let file = folder.join("saved.json");
+        let (mut shelf, first) = Shelf::open(Some(file.clone()));
+        assert_eq!(first, Saved::default());
+        shelf.end(&stood());
+        assert_eq!(Shelf::open(Some(file.clone())).1, stood());
+        // Half a file, as after a power cut in a worse program, is no reason not to start.
+        let whole = fs::read_to_string(&file).unwrap();
+        fs::write(&file, &whole[..whole.len() / 2]).unwrap();
+        assert_eq!(Shelf::open(Some(file)).1, Saved::default());
+        fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn an_older_or_a_newer_file_says_what_it_can() {
+        let s = Saved::read(r#"{"music": 7.0, "hero": "rook", "from the future": 1}"#);
+        let hero = "rook".into();
+        assert_eq!(
+            s,
+            Saved {
+                music: 1.0,
+                hero,
+                ..Saved::default()
+            }
+        );
+    }
+
+    #[test]
+    fn the_engine_understands_where_one_was() {
+        let all = format!("world=world{}", stood().options());
+        let p = Params::parse(&all).unwrap();
+        let there = [0.0, -2.0, 3.0, 12.25, 45.5, -150.125, 0.278, -0.255];
+        assert_eq!((p.at, p.walk, p.noclip), (Some(there), true, false));
+        assert_eq!(Saved::default().options(), "");
+    }
+
+    #[test]
+    fn a_window_on_a_screen_that_is_gone_comes_back_on_another() {
+        let laptop = [[0.0, 0.0], [1728.0, 1117.0]];
+        let beside = [[-1920.0, 0.0], [1920.0, 1080.0]];
+        let w = stood().window.unwrap();
+        assert!(w.can_be_seen(&[laptop, beside]));
+        assert!(!w.can_be_seen(&[laptop]));
+        let tiny = Frame {
+            at: [10.0, 10.0],
+            size: [20.0, 5.0],
+        };
+        assert!(!tiny.can_be_seen(&[laptop]));
+    }
+
+    #[test]
+    fn a_name_by_chance_has_two_words() {
+        for _ in 0..20 {
+            let name = some_name();
+            assert_eq!(name.split(' ').count(), 2, "{name}");
+            assert!(name.chars().all(|c| c.is_ascii_alphabetic() || c == ' '));
+        }
+    }
+}
