@@ -99,10 +99,14 @@ export function landMaps(H: Heights, uniforms: Record<string, { value: any }>, p
   const map = (data: Uint8Array, name: string, srgb: boolean, s = S): Texture => asIs(pixels(data, s, s, { srgb, wrap: 'clamp', name }));
   /** Two maps hold nothing finer than a couple of metres, so a metre a pixel is enough for them. */
   const half = (data: Uint8Array): Uint8Array => { const h = S / 2, small = new Uint8Array(h * h * 4); for (let j = 0; j < h; j++) for (let i = 0; i < h; i++) for (let c = 0; c < 4; c++) { const o = (j * 2 * S + i * 2) * 4 + c; small[(j * h + i) * 4 + c] = (data[o] + data[o + 4] + data[o + S * 4] + data[o + S * 4 + 4] + 2) >> 2; } return small; };
-  const copy = noiseTex.image as { data: Uint8Array; width: number; height: number }, plants = reader(plantMask, false);
+  // The noise's four channels have nothing to do with each other, more than a block of 4 x 4 texels can hold: flat squares showed on the dam. Twice as large,
+  // a block covers half as much of the ground. Every other texel is the old one and those between are the mean, so it looks the same, a quarter of a texel aside.
+  const small = noiseTex.image as { width: number; height: number }, wide = small.width * 2, tall = small.height * 2, fine = new Uint8Array(wide * tall * 4), raw = reader(noiseTex, true);
+  for (let j = 0; j < tall; j++) for (let i = 0; i < wide; i++) raw((i / 2 + .5) / small.width, (j / 2 + .5) / small.height).forEach((v, c) => (fine[(j * wide + i) * 4 + c] = Math.round(v * 255)));
+  const plants = reader(plantMask, false);
   const stands = (x: number, z: number): number => { if (Math.max(Math.abs(x), Math.abs(z)) > 249) return 0; for (const [a, b] of [[0, 0], [2.4, 0], [-2.4, 0], [0, 2.4], [0, -2.4]]) if (H.isHole(x + a, z + b)) return 0; return 1; };
   return {
-    textures: { turf: map(near, 'turf near', true), far: map(half(off), 'turf far off', true, S / 2), lay: map(lay, 'what lies where', false), low: map(half(low), 'the lie of the land', false, S / 2), earth: map(soil, 'road earth', true), noise: asIs(pixels(Uint8Array.from(copy.data), copy.width, copy.height, { srgb: false, wrap: 'repeat', name: 'noise' })) },
+    textures: { turf: map(near, 'turf near', true), far: map(half(off), 'turf far off', true, S / 2), lay: map(lay, 'what lies where', false), low: map(half(low), 'the lie of the land', false, S / 2), earth: map(soil, 'road earth', true), noise: asIs(pixels(fine, wide, tall, { srgb: false, wrap: 'repeat', name: 'noise' })) },
     grass: (x, z) => {
       const p = place(x, z), m = plants(p.u, p.v), k = stands(x, z) * (1 - smooth(.25, .6, m[0])) * (1 - smooth(.3, .7, m[1])) * smooth(.6, .72, 1 - p.slope);
       const g = times(p.biome, mix(.84, 1.1, smooth(.44, .56, p.n2 * .75 + p.n1 * .45 - .08)));
