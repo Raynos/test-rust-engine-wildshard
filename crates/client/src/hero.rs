@@ -324,6 +324,7 @@ impl Walks {
             on_ground: o.feet.stands(),
             again: o.feet.jumped_again(),
             glides: o.feet.glides(),
+            swims: o.feet.swims(),
             ride: o.feet.riding().map(|r| Ride {
                 yaw: r.yaw,
                 bank: r.bank,
@@ -382,7 +383,8 @@ impl Walks {
             velocity: motion.velocity,
             turn: o.turn,
             aspect: o.aspect,
-            water: water.filter(|_| !first),
+            // Who dives is looked at from under the water.
+            water: water.filter(|_| !first && motion.swims != Some(true)),
             fast: motion.ride.map_or(0.0, |r| r.speed),
         };
         let shot = now.follow.go(look, dt, |from, way| {

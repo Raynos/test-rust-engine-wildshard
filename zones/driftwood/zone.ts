@@ -13,7 +13,7 @@ const light = (c: readonly number[]): Color => plain(c).multiplyScalar(Math.PI);
 
 export default defineZone({ slug: 'driftwood', name: 'Driftwood', seed: 1717, source: source.commit, ground: 0 }, async (zone) => {
   travel.on = zone.travel;
-  const [{ buildRoom }, { pictures }, { convert, craft, maker, missing }, { skyPicture }, { sail }, { headroom }] = await Promise.all([import('./src/build-room.ts'), import('./src/pictures.ts'), import('./src/convert.ts'), import('./src/sky-picture.ts'), import('./src/ways.ts'), import('./src/causeway.ts')]);
+  const [{ buildRoom }, { pictures }, { convert, craft, maker, missing }, { skyPicture }, { sail }, { headroom }, { swimming }] = await Promise.all([import('./src/build-room.ts'), import('./src/pictures.ts'), import('./src/convert.ts'), import('./src/sky-picture.ts'), import('./src/ways.ts'), import('./src/causeway.ts'), import('./src/sea-mesh.ts')]);
   const room = await buildRoom(), { T, shore, kitHigh } = await pictures(room); T.panorama = await skyPicture(room.world.env);
   const make = maker(T), dome = surface(sky, { panorama: T.panorama, noise: T.noise } as any);
   zone.sun({ towards: DAY.towards, colour: light(DAY.sun) });
@@ -55,6 +55,8 @@ export default defineZone({ slug: 'driftwood', name: 'Driftwood', seed: 1717, so
     }
     boat('middle', 21, -21, Math.PI * 1.75); manta('middle', 21, 21, Math.PI * 1.25);
   }
+  // The Dry Deep under the sea has air. Nothing stands in the Maelstrom's throat.
+  zone.water.add(swimming(room.world));
   zone.spawn([-70, room.world.terrain.upperAt(-70, 103) + .1, 103], 0);
   zone.loss('people, beasts, enemies and quest things the game puts in the zone');
   zone.loss('storm fronts, waterspouts and rain: they need zone code');

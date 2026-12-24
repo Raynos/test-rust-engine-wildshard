@@ -3,6 +3,7 @@
 use crate::ray;
 use crate::scene::Scene;
 use crate::walk::{Line, Tri, copies, land};
+use crate::water::{Water, Waters};
 use crate::wind::{Air, Winds};
 use bytemuck::{cast_slice, cast_slice_mut};
 use format::solid::{COPIES, LAND, MAX_PAGES, MAX_TABLES, SHAPES, SLOT, Solid, SolidView};
@@ -159,6 +160,7 @@ pub struct Pages {
     /// Goes up with everything that comes.
     changes: u32,
     pub(crate) air: Air,
+    pub(crate) waters: Waters,
 }
 
 fn below(at: Vec3, wide: f32, down: f32) -> Line {
@@ -222,9 +224,14 @@ impl Pages {
             missed: AtomicU32::new(0),
             changes: 0,
             air: Air::default(),
+            waters: Waters::default(),
         }
     }
 
+    /// The water of a zone, which stays from then on.
+    pub fn put_water(&mut self, zone: u32, water: Water) {
+        self.waters.put(zone, water);
+    }
     /// The winds of a zone, which stay from then on.
     pub fn put_winds(&mut self, zone: u32, winds: Winds) {
         self.air.put(zone, winds);

@@ -211,6 +211,7 @@ struct App {
     swings: f32,
     feet: Feet,
     winds: crate::winds::Coming,
+    water: crate::winds::Coming,
     /// Unless `Params::hero` says nobody.
     hero: Walks,
     /// When somebody wanted to walk where nothing is solid.
@@ -579,10 +580,12 @@ impl App {
             return;
         };
         let (at, calm) = (self.camera.at, w.unsettled() == 0);
-        if !feet.idle()
-            && let Some(e) = self.winds.step(&self.params, || w.names(), feet)
-        {
-            web_sys::console::warn_1(&e.into());
+        for coming in [&mut self.winds, &mut self.water] {
+            if !feet.idle()
+                && let Some(e) = coming.step(&self.params, || w.names(), feet)
+            {
+                web_sys::console::warn_1(&e.into());
+            }
         }
         feet.load(w.places(), at, self.camera.velocity(), calm, dt, &mut |a| {
             w.ask_solid(a)
@@ -603,6 +606,7 @@ impl App {
                 jump,
                 holds: input.keys & keys::JUMP != 0,
                 look: self.camera.rotation() * Vec3::NEG_Z,
+                up: input.way().y,
             };
             let ahead = self.camera.yaw + std::f32::consts::PI;
             let water = self.renderer.as_ref().and_then(|r| self.hero.water(r));
@@ -1587,7 +1591,8 @@ async fn run(
         boards: false,
         swings: 0.0,
         feet: Feet::default(),
-        winds: crate::winds::Coming::default(),
+        winds: crate::winds::Coming::winds(),
+        water: crate::winds::Coming::water(),
         hero: Walks::default(),
         refused_at: f64::NEG_INFINITY,
         solid_ms: [0.0; 2],
