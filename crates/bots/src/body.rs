@@ -235,6 +235,7 @@ impl Body {
                 .map(|r| [r.yaw, r.bank, r.low]),
             steed: self.rider.map(|r| r.mount()).and_then(Steed::on),
             deck,
+            left: None,
             turned: self.turned,
             goes: self.goes,
             choice: Choice::Zones,
