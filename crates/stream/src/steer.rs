@@ -426,9 +426,9 @@ impl Sizes {
     }
 
     /// Degrees by which any side of the view, or of where it is about to be, has turned since the last call.
-    pub fn swung(&mut self) -> f32 {
+    pub fn swung(&mut self, views: usize) -> f32 {
         let mut most = 0.0f32;
-        for (new, old) in self.aims.iter().zip(&self.old_aims) {
+        for (new, old) in self.aims[..views].iter().zip(&self.old_aims) {
             for (a, b) in new.iter().zip(old) {
                 most = most.max(len(std::array::from_fn(|k| a[k] - b[k])));
             }
@@ -439,14 +439,14 @@ impl Sizes {
     }
 
     /// How many degrees any of those has to turn before a ball at `c` can touch it. 0 if one does.
-    pub fn degrees_off(&self, c: V3, radius: f32) -> f32 {
+    pub fn degrees_off(&self, c: V3, radius: f32, views: usize) -> f32 {
         let far = len(c);
         if radius >= far {
             return 0.0;
         }
         let ball = (radius / far).asin();
         let off = |view: &[V3; 4]| view.iter().map(|p| (-dot(*p, c) / far).clamp(-1.0, 1.0).asin() - ball).fold(0.0, f32::max);
-        self.aims.iter().map(off).fold(f32::MAX, f32::min).to_degrees()
+        self.aims[..views].iter().map(off).fold(f32::MAX, f32::min).to_degrees()
     }
 
     pub fn dir(&self) -> V3 {

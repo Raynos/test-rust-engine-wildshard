@@ -625,9 +625,11 @@ impl Brain {
         let at = self.local(cell);
         let c: V3 = std::array::from_fn(|k| (bx[k] + bx[k + 3]) * 0.5 - at[k]);
         let (far, radius) = (len(c), 0.5 * len(std::array::from_fn(|k| bx[k + 3] - bx[k])));
-        let half = 0.5 * self.sizes.degrees_off(c, radius + crate::winners::MARGIN * far);
-        self.turn_slack = self.turn_slack.min(half);
-        far * half.to_radians().sin()
+        // 512: most of the way for turning. 1024: only for the view as it is, not where it is about to be.
+        let part = if self.cfg.trial & 512 != 0 { 0.9 } else { 0.5 };
+        let off = self.sizes.degrees_off(c, radius + crate::winners::MARGIN * far, if self.cfg.trial & 1024 != 0 { 1 } else { 3 });
+        self.turn_slack = self.turn_slack.min(part * off);
+        far * ((1.0 - part) * off).to_radians().sin()
     }
 
     /// `consider` with `round_leads`, for someone who may sleep for `slack` metres. Returns what is left of that.

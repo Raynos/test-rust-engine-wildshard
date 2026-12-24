@@ -1350,7 +1350,7 @@ impl Brain {
         self.want_wheel.advance(f64::from(self.moved.max(end) + grew), &mut self.want_due);
         if self.cfg.trial & 64 != 0 {
             let was = self.want_due.len();
-            self.turn_wheel.advance(f64::from(self.sizes.swung()), &mut self.want_due);
+            self.turn_wheel.advance(f64::from(self.sizes.swung(if self.cfg.trial & 1024 != 0 { 1 } else { 3 })), &mut self.want_due);
             self.view_woken += (self.want_due.len() - was) as u64;
         }
     }
