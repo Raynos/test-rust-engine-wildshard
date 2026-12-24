@@ -1,0 +1,74 @@
+// Water that somebody can swim in. It goes into a small text file of its own beside the zone's, `name.water`, so a zone needn't be cooked
+// again for it. What the lines mean is said at `Water::read` in crates/physics/src/water.rs.
+import { ZoneError } from './errors.ts';
+
+export interface WaterOptions {
+  /** How high it stands at a place while it is still. Nothing, or -Infinity, where there is none. */
+  high: (x: number, z: number) => number | undefined;
+  /** The ground under it. Where that is less than 1 m down nobody swims. */
+  bed: (x: number, z: number) => number;
+  /** There is no water below this, such as in a cave or a dry world under the sea. Left out, 2 m below the bed. */
+  low?: (x: number, z: number) => number;
+}
+
+/** Metres from one sample to the next. */
+const CELL = 2;
+/** The zone's edge, in cells from its middle. */
+const EDGE = 125;
+/** Less water than this over the bed is left out. */
+const SHALLOW = 1;
+/** Cells side by side share the lowest `low` of them, if theirs differ by no more than this. */
+const SAME = 3;
+
+/** What a zone says of its water. `zone.water` is one. */
+export class Water {
+  private readonly all: WaterOptions[] = [];
+  /** A sea, a lake or a river. Where two of them lie over each other, the lower one counts for who is under it. */
+  add(options: WaterOptions): void { this.all.push(options); }
+  /** The text of `name.water`, or nothing if there is no water to swim in. */
+  text(): string | undefined {
+    const lines = this.all.flatMap(rows);
+    return lines.length ? `water 1\ncell ${CELL}\n${lines.join('\n')}\n` : undefined;
+  }
+}
+
+const short = (n: number): string => `${Math.round(n * 100) / 100 || 0}`;
+
+function rows({ high, bed, low }: WaterOptions): string[] {
+  const wide = 2 * EDGE + 1, count = wide * wide, tops = new Float64Array(count).fill(-Infinity), beds = new Float64Array(count), place = (k: number): [number, number] => [(k % wide - EDGE) * CELL, (Math.floor(k / wide) - EDGE) * CELL];
+  for (let k = 0; k < count; k++) {
+    const [x, z] = place(k), top = high(x, z) ?? -Infinity;
+    beds[k] = bed(x, z);
+    if (Number.isNaN(top) || Number.isNaN(beds[k])) throw new ZoneError('zone.water', `its height at ${x}, ${z} isn't a number`, 'give one, or undefined where there is no water');
+    if (top - beds[k]! >= SHALLOW) tops[k] = top;
+  }
+  // One cell onto the shore, or whoever swims along a wall falls wherever a cell's middle is inside it.
+  const reach = tops.slice(), lows = tops.map((top, k) => (top === -Infinity ? Infinity : low ? low(...place(k)) : beds[k]! - 2));
+  for (let k = 0; k < count; k++) {
+    if (tops[k] !== -Infinity) continue;
+    for (const [i, j] of [[-1, 0], [1, 0], [0, -1], [0, 1], [-1, -1], [1, -1], [-1, 1], [1, 1]] as const) {
+      const x = k % wide + i, z = Math.floor(k / wide) + j; if (x < 0 || z < 0 || x >= wide || z >= wide) continue;
+      const top = tops[z * wide + x]!;
+      // Below a dam the ground is far under that water, and dry.
+      if (top === -Infinity || top - beds[k]! >= SHALLOW) continue;
+      // As deep as the water beside it, or at a steep bank it would end above who swims there.
+      reach[k] = Math.max(reach[k]!, top); lows[k] = Math.min(lows[k]!, lows[z * wide + x]!);
+    }
+  }
+  const out: string[] = [];
+  for (let z = 0; z < wide; z++) {
+    for (let x = 0; x < wide;) {
+      const first = z * wide + x; if (reach[first] === -Infinity) { x++; continue; }
+      let least = lows[first]!, most = least, end = x + 1;
+      for (; end < wide && reach[z * wide + end] !== -Infinity; end++) {
+        const l = lows[z * wide + end]!; if (Math.max(most, l) - Math.min(least, l) > SAME) break;
+        least = Math.min(least, l); most = Math.max(most, l);
+      }
+      const words: string[] = [];
+      for (let k = x; k < end;) { const h = short(reach[z * wide + k]!); let n = 1; while (k + n < end && short(reach[z * wide + k + n]!) === h) n++; words.push(n > 1 ? `${h}*${n}` : h); k += n; }
+      out.push(`row ${x - EDGE} ${z - EDGE} ${short(least)} ${words.join(' ')}`);
+      x = end;
+    }
+  }
+  return out;
+}

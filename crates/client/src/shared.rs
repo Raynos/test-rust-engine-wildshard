@@ -33,6 +33,8 @@ pub enum In {
     Hero,
     /// Goes up by one with a press of B.
     Board,
+    /// And of H.
+    Horse,
     Count,
 }
 

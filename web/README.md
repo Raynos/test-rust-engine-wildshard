@@ -164,6 +164,14 @@ that file nothing gets darker; one of another version of the zone is refused. It
 `world.winds`, which goes online. The page asks for it when somebody first walks or takes noclip off (`winds.rs`).
 Without that file nothing carries anybody. `crates/physics/src/wind.rs` says what the lines mean.
 
+**Moves.** `wshard moves out/heroes` takes swimming, diving and gliding out of the castaway's file and writes
+`moves.wshero`, 44 KB, which goes online beside the heroes. The page asks for it after the first hero is here, and
+every hero who can't do these learns them, fitted to their own bones (`crates/hero/src/learn.rs`, `moves.rs`).
+
+**Water.** `name.water` says in the same way where people swim, `wshard water <zone>`, `world.water`. It is still
+water: its height every 2 m, and how far down it goes. Without that file everybody walks on the bed
+(`crates/physics/src/water.rs`, `swim.rs`).
+
 **Which zones open when.** Given a world file too, named last, the same program writes `name.kinds`
 beside `name.wsworld`: under 1 KB for each kind, with what the page has to know of it before its file is
 open (`brief.rs`). With that only the kinds in the 5 x 5 cells round the start open at the start. In flight
@@ -380,6 +388,10 @@ Space again in the air jumps once more. Pressed in the air and held, it glides: 
 look, sinking by 2, until you let go. Looking far down is faster and sinks more. F in the air
 drops you, F again flies on from there.
 
+In water deeper than 1.25 m one swims, 4.2 m/s and 6 with Shift. Q dives, and so does swimming
+ahead while looking far down; under water one goes where one looks, Space held goes up. At the top
+Space leaps out, high enough for a quay.
+
 **B** steps on the hoverboard, on foot or out of the air, and off again. It does 40 m/s on roads
 and 20 elsewhere, less uphill, hovers over ground and water, and leans into curves. W A S D say where
 to go, as seen from the camera, S against the way it goes brakes, and Space jumps. To the side the
@@ -393,7 +405,14 @@ colour. Drag it, zoom with the wheel or two fingers, click a place and press "Go
 over what stands there, on foot on the ground. The small map turns with the camera, so left on it is left on
 the screen. `map.js` comes last, and until it is there M does nothing. Its pictures: `tools/map/README.md`.
 
-N, F and B need the zone's solid shapes, which come after the picture. A zone cooked before
+**H** calls the zone's own mount, and sends it away again: in Signal Dunes its camel, and Nalati's horse wherever a
+zone has none (`crates/client/src/steeds.rs`). Both have four paces. With a key held the horse canters (8.6 m/s), with
+Shift he gallops (14.8); the camel does 7.5 and 11.5. On a phone the thumb chooses, at the edge of its stick the gallop.
+They jump about a metre high, once, go into water up to the belly and no further, and stop at walls. The files,
+`data/horse.wshero` (0.8 MB) and `data/camel.wshero` (1.3 MB), are fetched at the first H that needs them. Without one
+the page says so, and one stays on foot. Any hero sits on them: `crates/hero/src/sit.rs`.
+
+All four need the zone's solid shapes, which come after the picture. A zone cooked before
 2026-12-22 has none: the page says so, nothing in it stops the camera, and F stays in flight.
 Scripts' poses and flights, and P, always switch noclip on.
 

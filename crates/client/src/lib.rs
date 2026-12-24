@@ -18,6 +18,7 @@ pub mod desk;
 pub mod feet;
 pub mod fit;
 pub mod flight;
+pub mod floats;
 pub mod front;
 pub mod grade;
 pub mod held;
@@ -44,6 +45,7 @@ pub mod shadergen;
 pub mod share;
 pub mod shelf;
 pub mod skies;
+pub mod steeds;
 pub mod steps;
 #[cfg(target_arch = "wasm32")]
 pub mod store;
@@ -70,6 +72,8 @@ mod loader;
 mod loaders;
 #[cfg(target_arch = "wasm32")]
 mod moved;
+#[cfg(target_arch = "wasm32")]
+mod moves;
 #[cfg(target_arch = "wasm32")]
 mod page;
 #[cfg(target_arch = "wasm32")]
