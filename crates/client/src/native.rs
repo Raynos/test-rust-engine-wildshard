@@ -225,6 +225,23 @@ impl Engine {
         let _ = self.worker.post_message(&ask);
     }
 
+    /// Flies along these poses, whose first number is the second at which one is there, and round again
+    /// `laps` times. `Said::Done(id)` comes at the end, or when something else is asked for.
+    pub fn play(&self, id: u32, poses: &[Pose], laps: f64, lap_seconds: f64) {
+        let poses = Float64Array::from(poses.as_flattened());
+        let ask = obj(&[
+            ("id", id.into()),
+            ("poses", poses.into()),
+            ("laps", laps.into()),
+            ("lapSeconds", lap_seconds.into()),
+        ]);
+        let _ = self.worker.post_message(&ask);
+    }
+    /// The camera is the player's again, where it is now.
+    pub fn stop(&self) {
+        let _ = self.worker.post_message(&obj(&[("stop", true.into())]));
+    }
+
     /// For tests: wind, water and light stand still if `is_still`, so that two pictures can be compared, and
     /// the world is drawn at `size` of the window's points each way instead of what the card can do.
     pub fn test(&self, id: u32, is_still: bool, size: Option<f64>) {

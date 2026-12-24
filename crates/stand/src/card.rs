@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 
 use wgpu::*;
 
+use crate::brush::{Brush, Drawing};
 use crate::bytes::{ArrayBuffer, Uint8Array, View, buffer_of};
 use crate::files::Blob;
 use crate::paper::Paper;
@@ -1489,6 +1490,9 @@ impl GpuRenderPassEncoder {
     pub fn draw(&self, points: u32) {
         self.with(|e| e.draw(0..points, 0..1));
     }
+    pub fn draw_with_instance_count(&self, points: u32, copies: u32) {
+        self.with(|e| e.draw(0..points, 0..copies));
+    }
     pub fn draw_with_instance_count_and_first_vertex_and_first_instance(
         &self,
         points: u32,
@@ -1563,7 +1567,18 @@ pub struct Canvas {
     /// How often the screen has said that it shows the next picture, and when it did last.
     beat: Mutex<(u64, Option<Instant>)>,
     /// The thread that draws here.
-    drawer: OnceLock<Arc<Inbox>>,
+    drawer: Mutex<Option<Arc<Inbox>>>,
+    /// What lies over every picture, the later one over the earlier, and whether that is new.
+    over: Mutex<[Over; LAYERS]>,
+}
+
+/// So many drawings can lie over the picture, each from a maker of its own.
+pub const LAYERS: usize = 2;
+#[derive(Default)]
+struct Over {
+    new: Option<Drawing>,
+    /// For the device and format it was made with.
+    brush: Option<(Device, TextureFormat, Brush)>,
 }
 
 #[derive(Default)]
@@ -1607,7 +1622,8 @@ impl Canvas {
             is_dark: AtomicBool::new(false),
             state: Mutex::default(),
             beat: Mutex::default(),
-            drawer: OnceLock::new(),
+            drawer: Mutex::default(),
+            over: Default::default(),
         })
     }
     /// As a value that a worker can be given.
@@ -1622,7 +1638,7 @@ impl Canvas {
     pub fn beat(&self, at: Instant) {
         let beat = &mut *self.beat.lock().unwrap();
         *beat = (beat.0 + 1, Some(at));
-        if let Some(d) = self.drawer.get() {
+        if let Some(d) = &*self.drawer.lock().unwrap() {
             d.nudge();
         }
     }
@@ -1631,7 +1647,39 @@ impl Canvas {
         Some((n, at?))
     }
     pub(crate) fn drawn_by(&self, inbox: Arc<Inbox>) {
-        let _ = self.drawer.set(inbox);
+        *self.drawer.lock().unwrap() = Some(inbox);
+    }
+    /// From the next picture on this lies over it. An empty drawing takes away what was there.
+    pub fn lay(&self, layer: usize, d: Drawing) {
+        let new = &mut self.over.lock().unwrap()[layer].new;
+        match new {
+            Some(waits) => waits.follow(d),
+            None => *new = Some(d),
+        }
+    }
+    fn paint_over(&self, by: &(Device, Queue, TextureFormat), t: &Texture) {
+        let (device, queue, format) = by;
+        for over in self.over.lock().unwrap().iter_mut() {
+            if let Some(new) = over.new.take() {
+                if over
+                    .brush
+                    .as_ref()
+                    .is_none_or(|b| b.0 != *device || b.1 != *format)
+                {
+                    let brush = Brush::new(device, *format);
+                    over.brush = Some((device.clone(), *format, brush));
+                }
+                if let Some((.., b)) = &mut over.brush {
+                    b.set(device, queue, new);
+                }
+            }
+            if let Some((on, _, b)) = &over.brush
+                && !b.is_empty()
+                && on == device
+            {
+                b.paint(device, queue, t, None);
+            }
+        }
     }
     /// From the next picture on nothing but black is seen, or again what is drawn.
     pub fn set_dark(&self, on: bool) {
@@ -1711,14 +1759,18 @@ impl Canvas {
     /// Shows what was drawn, if anything was.
     pub(crate) fn present(&self) {
         let state = &mut *self.state.lock().unwrap();
-        let Some((device, queue, _)) = &state.by else {
+        let Some(by) = &state.by else {
             return;
         };
+        let (device, queue, _) = by;
         if !std::mem::take(&mut state.is_drawn) {
             return; // the texture waits for the next frame
         }
         if let (true, Some(c)) = (self.is_dark.load(Ordering::Relaxed), &state.current) {
             blacken(device, queue, c.texture());
+        }
+        if let Some(c) = &state.current {
+            self.paint_over(by, c.texture());
         }
         match state.current.take() {
             Some(Current::Screen(t)) => queue.present(t),
