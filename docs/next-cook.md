@@ -74,7 +74,7 @@ and not measured.
 | --- | --- | --- | --- |
 | 1 | No channel worse; 8 tests on a card | no | +0.35 |
 | 2 | Error of the blocks; pair of the dam | numbers yes | +0.07 |
-| 3 | A walk through both ponds | no | 0 |
+| 3 | A walk through both ponds | **yes** | 0 |
 | 4a | 12 pairs of pictures, 1 zone | **yes** | +0.02 est. |
 | 4b | Ring and rays; pairs at 4 gates | numbers yes | +0.02 est. |
 | 5a | Walkers at 158 openings; rides | no | +0.01 est. |
@@ -94,7 +94,7 @@ and not measured.
 | 15d | No open edge there; pair of pictures | no | 0 |
 | 16 | To come from the streamer's lane | no | ? |
 | 17 | Pairs of the brook, near and far | no | 0 |
-| 18a | Same source as tonight's file | in the file | 0 |
+| 18a | A rebuild gives the pack | **yes** | 0 |
 | 18b | A rebuild gives the online pack | **yes** | 0 |
 | 18c | A rebuild gives the online pack | **yes** | 0 |
 | 19a | Cook; pairs from 80 to 400 m | no | ? |
@@ -158,8 +158,14 @@ only water is drawn there, and people walk on the bed, up to 3.9 m down.
 
 - **Place:** The Windfall, around 18, 19.4, -70, 577 m2; and the pond of Lowmere,
   around 20, -190.8, -150.
-- **Proof:** the cook no longer warns of either `shallows`, and a walk through both
-  ponds stays 18 cm under the water and comes out on the bank.
+- **Proven in the cloud**, Sky Reach cooked with and without the cure, 80 walks from five
+  places in each of the two ponds. Upper pond: people sank up to 3.69 m below the floor
+  before, 0.00 now. Lower pond: 0.23 m before, 0 now, so the cure hardly matters there. On
+  a grid of 25 cm no floor has a hole (17,761 and 9,601 places).
+- **Out on foot:** 75 of 80 ways at the upper pond, 80 of 80 at the lower. Five are
+  stopped by something solid. From the same three starts five are stopped without the cure
+  as well.
+- The walk doesn't check what it looks like; nothing drawn was changed.
 
 The cook's warnings about `roots` (188 m2) and `root stems` (123 m2) need no cure:
 nearly all of that is the underside of the islands' rock.
@@ -400,7 +406,9 @@ main's folder differs in 1,046 arrays and has 795,841 triangles against 1,380,06
 the online pack to the byte: same hash, 0 of 12,026 arrays differ. As committed, 38 arrays
 differ, all of them the coals.
 
-**The Village:** 6f2bfb7 is shown for its leaves only. Its whole rebuild is under way.
+**Rebuilt in the cloud, the Village:** 6f2bfb7 gives the pack to the byte, without the
+ring of roads: same hash, 0 of 2,071 arrays differ. With its ring that is the pack that
+lay ready for the recook, same hash.
 
 ## 19. Sources that wait and were never cooked
 
