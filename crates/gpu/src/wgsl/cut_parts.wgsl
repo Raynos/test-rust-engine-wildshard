@@ -44,20 +44,20 @@ fn choose(@builtin(global_invocation_id) id: vec3u) {
     // the coarser group has already made room for it.
     if (weight <= 0.0) { continue; }
     let page = (news & 0xffffu) * PAGE_WORDS;
-    let clusters = ws_pages[page + 3u] >> 16u;
-    let records = page + (ws_pages[page + 4u] & 0xffffu) / 4u;
+    let clusters = ws_word(page + 3u) >> 16u;
+    let records = page + (ws_word(page + 4u) & 0xffffu) / 4u;
     for (var k = 0u; k < clusters; k++) {
       let c = records + k * 16u;
-      let finer = ws_pages[c + 14u];
+      let finer = ws_word(c + 14u);
       if (finer == SKIP) { continue; }
       if (finer < 32u && ((ws_parts[i].hidden >> finer) & 1u) == 1u) {
-        let by = ws_pages[c + 13u];   // counted over all models of its kind
+        let by = ws_word(c + 13u);   // counted over all models of its kind
         if (ws_wanted(cell, by, inst, chore.big, grow, away) > 0.0) { continue; }
       }
       // Leaf children have at most half the reach. Leave room for the
       // change in that ratio when distant detail softens. The cut itself
       // and the amount of geometry drawn are unchanged.
-      let flags = ws_pages[c + 15u];
+      let flags = ws_word(c + 15u);
       var band = 0.25;
       if ((flags & 128u) != 0u && (flags & 0xff00u) != 0u) {
         band = min(0.445, 1.0 - 0.5 * exp2(min(0.5, ws_frame.soft.y)));
@@ -65,7 +65,7 @@ fn choose(@builtin(global_invocation_id) id: vec3u) {
       let slide = min(weight / band, f32(news >> 16u) / 65535.0);
       ws_offer(c, chore.instance, row, u32(round(slide * 65535.0)));
       offered++;
-      triangles += (ws_pages[c + 12u] >> 8u) & 0xffu;
+      triangles += (ws_word(c + 12u) >> 8u) & 0xffu;
     }
   }
   atomicAdd(&ws_clusters_next.of_copies, offered);

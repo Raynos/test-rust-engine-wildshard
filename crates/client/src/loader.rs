@@ -1531,6 +1531,11 @@ impl Loader {
     }
 }
 
+/// Whether the pages go into a pool that holds them packed: see `gpu::arena`.
+pub fn is_packed(ask: &Array) -> bool {
+    ask.get(7).as_bool() == Some(true)
+}
+
 /// Where each kind of zone stands, in metres from the middle of the world.
 fn places(kinds: usize, layout: &Layout) -> Vec<Vec<[f32; 3]>> {
     let mut all = vec![Vec::new(); kinds];
@@ -1750,7 +1755,8 @@ async fn open(
 /// and answers come in any order; the least `rank` is fetched first. `what` is a group if `tiles`
 /// is 0, and otherwise the first of so many texture tiles. If `near` isn't 0, it is the near pages
 /// of that group which are wanted, with a bit for each page that has one. With `SOLID` for
-/// `tiles`, `what` is what `Zone::solid` takes, and with `MAP` it is a field.
+/// `tiles`, `what` is what `Zone::solid` takes, and with `MAP` it is a field. An eighth part of `true` asks for
+/// pages that are packed: see `is_packed`.
 ///
 /// What `near_out` makes says which zones stay open whatever happens. `[turn, ticket]` says that nobody waits
 /// for that answer any more; it may still come.

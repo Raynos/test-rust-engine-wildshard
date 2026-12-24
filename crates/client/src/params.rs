@@ -117,6 +117,8 @@ pub struct Params {
     /// To find out what costs what, see `FrameView::test`.
     pub hide: u32,
     pub within: u32,
+    /// The smallest pools hold pages packed, in 284 MiB instead of 375: see `gpu::arena`.
+    pub compact_pages: bool,
     /// The glow round things brighter than white.
     pub bloom: bool,
     /// Kills the graphics device this long after measuring starts, to test recovery.
@@ -171,6 +173,7 @@ impl Default for Params {
             ms: 6.0,
             hide: 0,
             within: 0,
+            compact_pages: true,
             bloom: false,
             lose: None,
             lose_at: Vec::new(),
@@ -180,6 +183,11 @@ impl Default for Params {
 }
 
 impl Params {
+    /// Whether pools of this size hold their pages packed.
+    pub fn packs(&self, sizes: &gpu::rows::PoolSizes) -> bool {
+        self.compact_pages && self.real() && *sizes == gpu::rows::PoolSizes::SMALL
+    }
+
     /// Real zones, and not the made-up test world.
     pub fn real(&self) -> bool {
         self.world.is_some() || !self.zones.is_empty()
@@ -300,6 +308,7 @@ impl Params {
             "hiding" => self.hiding = on()?,
             "clock" => self.clock = on()?,
             "ms" => self.ms = between(value, 0.0, 100.0)?,
+            "compact_pages" => self.compact_pages = on()?,
             "hide" => self.hide = between(value, 0, 3)?,
             "within" => self.within = between(value, 0, 80)?,
             "bloom" => self.bloom = on()?,

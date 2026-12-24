@@ -16,17 +16,17 @@ fn place(@builtin(global_invocation_id) id: vec3u) {
   let batch = f32(spot.cell_morph >> 16u) / 65535.0;
   let cell = ws_cell_row(row);
   let carrier = ws_instances[spot.carrier];
-  let model = MODELS_AT + (cell.models + (ws_pages[spot.run] & 0xffffu)) * 8u;
+  let model = MODELS_AT + (cell.models + (ws_word(spot.run) & 0xffffu)) * 8u;
   let first_part = ws_tables[model];   // of its kind
   let parts = ws_tables[model + 1u];
   if (first_part + parts > cell.part_count) { return; }
   let r = spot.record;
   let pos = vec3f(ws_f32(r), ws_f32(r + 1u), ws_f32(r + 2u));
-  let turn_rank = vec2u(ws_pages[r + 4u], ws_pages[r + 3u]);
+  let turn_rank = vec2u(ws_word(r + 4u), ws_word(r + 3u));
   let xyz = vec3f(vec3i(extractBits(vec3i(vec3u(turn_rank.y, turn_rank.y >> 16u, turn_rank.x)), 0u, 16u))) / 32767.0;
   let rank = f32(turn_rank.x >> 16u) / 65535.0;
-  let w5 = ws_pages[r + 5u];
-  let w6 = ws_pages[r + 6u];
+  let w5 = ws_word(r + 5u);
+  let w6 = ws_word(r + 6u);
   let size = vec3f(unpack2x16float(w5), unpack2x16float(w6).x);
   let big = max(size.x, max(size.y, size.z)) * length(vec3f(carrier.r0.x, carrier.r1.x, carrier.r2.x));
   let ball = vec4f(ws_f32_of(model + 4u), ws_f32_of(model + 5u), ws_f32_of(model + 6u), ws_f32_of(model + 7u));
@@ -68,16 +68,16 @@ fn place(@builtin(global_invocation_id) id: vec3u) {
   inst.r0 = ws_row(carrier.r0, x, y, z, pos);
   inst.r1 = ws_row(carrier.r1, x, y, z, pos);
   inst.r2 = ws_row(carrier.r2, x, y, z, pos);
-  let root = unpack4x8unorm(ws_pages[r + 7u]);
+  let root = unpack4x8unorm(ws_word(r + 7u));
   inst.tint = vec4f(root.rgb * root.rgb, root.a) * carrier.tint;
   if (tree && gone_at > 0.0 && (test & 128u) != 0u) { inst.tint = vec4f(6.0, 0.05, 0.05, inst.tint.a); }
-  inst.space = (carrier.space & 0xffffu) + ((ws_pages[spot.run + 1u] >> 16u) & 0xffu) + ((w6 >> 16u) << 16u);
+  inst.space = (carrier.space & 0xffffu) + ((ws_word(spot.run + 1u) >> 16u) & 0xffu) + ((w6 >> 16u) << 16u);
   inst.cell = ws_with_dark(carrier.cell, ws_tables[model + 3u], f32((w6 >> 16u) & 255u) / 255.0);
   // What a tree grows by is its width: it comes out of its trunk, so whatever it stands inside hides
   // it until it reaches through, and no leaf is ever without its branch. All else grows from its foot.
   let high = select(grow, 1.0, tree);
   // 16 bits of it, always the same ones, so that `ws_copy_wide` has room.
-  inst.seed = select(0.0, round((1.0 - grow) * 255.0), tree) + floor(65536.0 * ws_unit(ws_pcg(ws_pages[(r & ~(PAGE_WORDS - 1u)) + 1u] * 1024u + (r & (PAGE_WORDS - 1u)) / 8u))) / 65536.0;
+  inst.seed = select(0.0, round((1.0 - grow) * 255.0), tree) + floor(65536.0 * ws_unit(ws_pcg(ws_word((r & ~(PAGE_WORDS - 1u)) + 1u) * 1024u + (r & (PAGE_WORDS - 1u)) / 8u))) / 65536.0;
 
   let at = ws_from_eye(inst, ball.xyz);
   if (!ws_ball_in_view(at, ball.w * big + 2.0)) { return; }   // a shader may move a point 2 m

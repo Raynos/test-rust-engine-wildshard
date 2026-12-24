@@ -17,6 +17,30 @@ struct Varying {
   @location(9) @interpolate(flat) lamps: vec3u, // as in SeenRow
 }
 
+// NEAR keeps the original header then four (base, offset/width/flags)
+// records. Each column stores the exact bits of a half pair.
+fn ws_near_word(at: u32) -> u32 {
+  if (ws_frame.blend.w == 0.0) { return ws_pages[at]; }
+  let page = at & ~(PAGE_WORDS - 1u);
+  if ((ws_pages[page >> 8u] & 0x80000000u) == 0u) { return ws_word(at); }
+  let header = page + 16u + (at & 3u) * 2u;
+  let base = ws_word(header);
+  let d = ws_word(header + 1u);
+  let width = (d >> 16u) & 255u;
+  if (width == 0u) { return base; }
+  let palette = (d >> 24u) != 0u;
+  let first = page + (d & 65535u);
+  let bit = ((at - page - 16u) >> 2u) * width;
+  let start = first + select(0u, base, palette) + (bit >> 5u);
+  let low = bit & 31u;
+  var x = ws_word(start) >> low;
+  if (low + width > 32u) { x |= ws_word(start + 1u) << (32u - low); }
+  if (width < 32u) { x &= (1u << width) - 1u; }
+  if (palette) { return ws_word(first + x); }
+  return base + x;
+}
+
+
 fn ws_oct(e: vec2f) -> vec3f {
   let n = vec3f(e, 1.0 - abs(e.x) - abs(e.y));
   let t = max(-n.z, 0.0);
@@ -30,11 +54,11 @@ const HAS_UV = 64u;      // a cluster whose points keep a texture's u and v
 // One point's numbers, as stored. Positions are in grid steps.
 struct Stored { pos: vec3f, nrm: vec3f, uv: vec2f, col: vec4f, light: vec2f }
 fn ws_point(at: u32) -> Stored {
-  let w0 = ws_pages[at];
-  let w1 = ws_pages[at + 1u];
-  let w3 = ws_pages[at + 3u];
-  let w4 = ws_pages[at + 4u];
-  let root = unpack4x8unorm(ws_pages[at + 2u]);
+  let w0 = ws_word(at);
+  let w1 = ws_word(at + 1u);
+  let w3 = ws_word(at + 3u);
+  let w4 = ws_word(at + 4u);
+  let root = unpack4x8unorm(ws_word(at + 2u));
   return Stored(vec3f(vec3u(w0 & 0x3ffffu, (w0 >> 18u) | ((w1 & 15u) << 14u), (w1 >> 4u) & 0x3ffffu)),
                 ws_oct(unpack4x8snorm(w3).xy), vec2f(vec2u(w4 & 0xffffu, w4 >> 16u)),
                 vec4f(root.rgb * root.rgb, root.a * root.a * 16.0), unpack4x8unorm(w3).zw);
@@ -55,7 +79,7 @@ fn ws_point(at: u32) -> Stored {
   // at every weight, or neighbours at other weights would show a crack.
   let weight = placed.material >> 16u;
   if (weight != 65535u) {
-    let to = ws_point(c.page_points + (ws_pages[at + 1u] >> 22u) * 5u);
+    let to = ws_point(c.page_points + (ws_word(at + 1u) >> 22u) * 5u);
     let k = 1.0 - f32(weight) / 65535.0;
     var slide = k;
     let stride = (c.flags >> 8u) & 255u;
@@ -63,7 +87,7 @@ fn ws_point(at: u32) -> Stored {
       // Dropped leaves send every corner to one point. Kept ones scale
       // about their centre. Interpolate area, then recover the width.
       let first = c.points_at + ((index & 63u) / stride) * stride * 5u;
-      let gone = (ws_pages[first + 1u] >> 22u) == (ws_pages[first + 6u] >> 22u);
+      let gone = (ws_word(first + 1u) >> 22u) == (ws_word(first + 6u) >> 22u);
       let s = select(f32(c.flags >> 16u) / 4096.0, 0.0, gone);
       // (sqrt(mix(1, s*s, k)) - 1) / (s - 1), stable even at s = 1.
       slide = k * (1.0 + s) / (1.0 + sqrt(mix(1.0, s * s, k)));
@@ -96,8 +120,8 @@ fn ws_point(at: u32) -> Stored {
   // A near page has only zeros for clusters in the painted look, and would take their opacity.
   if (near < MISSING && c.material != BAKED) {
     let e = near * PAGE_WORDS + 16u + (c.first_point + (index & 63u)) * 4u;
-    v.col = vec4f(unpack2x16float(ws_pages[e]), unpack2x16float(ws_pages[e + 1u])) * inst.tint;
-    v.extra = vec4f(unpack2x16float(ws_pages[e + 2u]), unpack2x16float(ws_pages[e + 3u]));
+    v.col = vec4f(unpack2x16float(ws_near_word(e)), unpack2x16float(ws_near_word(e + 1u))) * inst.tint;
+    v.extra = vec4f(unpack2x16float(ws_near_word(e + 2u)), unpack2x16float(ws_near_word(e + 3u)));
   }
   v.origin = vec3f(inst.r0.w, inst.r1.w, inst.r2.w);
   v.seed = fract(inst.seed);
@@ -152,7 +176,7 @@ fn ws_point(at: u32) -> Stored {
   if (ws_frame.cam_cell.z != 0) {
     // For test tools: a colour for this cluster of this copy, the same in every frame.
     let page = placed.cluster & ~(PAGE_WORDS - 1u);
-    let shape = ws_pcg(ws_pages[page + 1u] * 1024u + (placed.cluster - page) / 16u + (space << 25u));
+    let shape = ws_pcg(ws_word(page + 1u) * 1024u + (placed.cluster - page) / 16u + (space << 25u));
     let name = ws_pcg(shape ^ ws_pcg(bitcast<u32>(inst.r0.w) ^ ws_pcg(bitcast<u32>(inst.r2.w)))
                       ^ (u32(ws_home(inst).x * 4096 + ws_home(inst).y) * 0x9e3779b1u));
     o.baked = vec4f(vec3f((vec3u(name) >> vec3u(0u, 8u, 16u)) & vec3u(255u)) / 255.0, 1.0);

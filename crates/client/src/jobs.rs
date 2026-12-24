@@ -20,7 +20,7 @@ use web_sys::{MessageChannel, MessagePort};
 use crate::board::{
     self, ALL_FAILED, Board, Claim, Late, MOST_QUESTIONS, Memory, NEWS, SLOTS, Taken,
 };
-use crate::loader::{Held, Loader, hear, question};
+use crate::loader::{Held, Loader, hear, is_packed, question};
 use crate::pieces::Ask;
 use crate::plan::{Bench, Job, Kit, Wrong};
 
@@ -443,7 +443,10 @@ impl Loader {
         let Some(Held { zone, id, .. }) = all.first().and_then(|r| zones.get(&r.kind)) else {
             return false;
         };
-        let plan = |r: &Ready| Some((question(&r.ask), zone.plan(&r.wants).ok()?));
+        let plan = |r: &Ready| {
+            let plan = zone.plan(&r.wants).ok()?;
+            Some((question(&r.ask), plan.with_packed(is_packed(&r.ask))))
+        };
         let Some(plans) = all.iter().map(plan).collect::<Option<Vec<_>>>() else {
             return false;
         };
@@ -515,6 +518,7 @@ impl Loader {
             };
             let read = &mut |at: u64, out: &mut [u8]| zone.read(at, out);
             let plan = zone.plan(wants).map_err(Wrong::from);
+            let plan = plan.map(|p| p.with_packed(is_packed(ask)));
             let bench = &mut *self.jobs.bench.borrow_mut();
             plan.and_then(|plan| bench.make(*id, zone.kit(), &plan, read))
         };

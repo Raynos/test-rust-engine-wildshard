@@ -38,7 +38,9 @@ pub const SKY: u32 = 8;
 pub const MOST_KIDS: usize = 32;
 pub const TEXTURES_AT: usize = 16 + MOST_KIDS * 32;
 pub const COARSER_AT: usize = TEXTURES_AT + MAX_TEX * 12;
-pub const PAGES_AT: usize = COARSER_AT + MAX_PARENTS * 32;
+/// How many bytes each page is as `gpu::arena` packs them, if it was asked for so.
+pub const PACK_AT: usize = COARSER_AT + MAX_PARENTS * 32;
+pub const PAGES_AT: usize = PACK_AT + stream::meta::MAX_PAGES * 4;
 
 /// Where a zone's file is. It's never in memory as a whole.
 pub trait Body {
@@ -441,7 +443,11 @@ impl Zone {
         let pages = pages_of(&self.shard, ask)?;
         let pages = pages.into_iter().map(|p| self.sheet(p));
         let pages = pages.collect::<Result<_, _>>()?;
-        Ok(Plan::Pages { around, pages })
+        Ok(Plan::Pages {
+            around,
+            pages,
+            packed: false,
+        })
     }
 
     fn around(&self, group: u32) -> Around {

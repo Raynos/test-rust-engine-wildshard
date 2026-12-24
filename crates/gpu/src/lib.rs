@@ -7,6 +7,7 @@
 //! Those three have no browser in them and are tested natively. The rest only exists in
 //! WebAssembly: the device, the pools, the pipeline manager, the timers and the renderer.
 
+pub mod arena;
 pub mod crowd;
 pub mod hero;
 pub mod rows;

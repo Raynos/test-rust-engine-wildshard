@@ -117,6 +117,7 @@ impl Taken {
             clock: self.clock,
             transient: self.without < 1,
             warm_draws: self.without < 2,
+            compact_pages: false,
         }
     }
 

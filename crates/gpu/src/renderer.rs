@@ -255,7 +255,7 @@ impl Renderer {
                 return Err(e);
             }
         };
-        crate::js::step("memory", (sizes.bytes() as f64).into());
+        crate::js::step("memory", (pools.allocated_bytes() as f64).into());
         let engine = Engine::new(&gpu, &pools, bloom).await?;
         let timers = Timers::new(&gpu, sizes.draw_lists)?;
         canvas.set_width(width);
@@ -662,6 +662,7 @@ impl Renderer {
             return report;
         }
         let mut row = view.row(self.targets.width, self.targets.height);
+        row.blend[3] = u32::from(self.gpu.setup.compact_pages) as f32;
         let [w, h] = self.picture().map(|n| n as f32);
         row.screen = [w, h, 1.0 / w, 1.0 / h];
         let scaled = [

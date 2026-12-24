@@ -49,7 +49,7 @@ fn find(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) threa
   let id = (wg.y * FILL_ROW + wg.x) * 4u + thread + WARM_CLUSTERS;
   if (id >= min(WARM_CLUSTERS + ws_lists.seen, arrayLength(&ws_seen))) { return; }
   let seen = ws_seen[id];
-  let flags = ws_pages[seen.cluster + 15u];
+  let flags = ws_word(seen.cluster + 15u);
   let mirror = (seen.bits & MIRROR) != 0u;
   let wet = mirror || (flags & BLENDED) != 0u;
   if (!wet && ((seen.bits & 8u) != 0u || (flags & NOT_SOLID) != 0u)) { return; }
@@ -69,7 +69,7 @@ fn find(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) threa
     if (length(away.xz) > radius || away.y + radius < least || away.y - radius > most) { return; }
     let weight = f32(seen.material >> 16u) / 65535.0;
     for (var t = 0u; t < min(c.triangles, 96u); t++) {
-      let tri = ws_pages[c.triangles_at + t];
+      let tri = ws_word(c.triangles_at + t);
       let p = hero_corner(c, tri & 63u, weight, inst, base).pos;
       let q = hero_corner(c, (tri >> 8u) & 63u, weight, inst, base).pos - p;
       let r = hero_corner(c, (tri >> 16u) & 63u, weight, inst, base).pos - p;
@@ -93,7 +93,7 @@ fn find(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) threa
 
   let weight = f32(seen.material >> 16u) / 65535.0;
   for (var t = 0u; t < min(c.triangles, 96u); t++) {
-    let tri = ws_pages[c.triangles_at + t];
+    let tri = ws_word(c.triangles_at + t);
     let p = hero_corner(c, tri & 63u, weight, inst, base);
     let q = hero_corner(c, (tri >> 8u) & 63u, weight, inst, base);
     let r = hero_corner(c, (tri >> 16u) & 63u, weight, inst, base);

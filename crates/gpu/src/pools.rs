@@ -1,6 +1,7 @@
 //! The engine's graphics memory: a fixed set of buffers and one tile texture, taken once.
 
-use std::cell::Cell;
+use crate::arena::{self, Arena};
+use std::cell::{Cell, RefCell};
 
 use js_sys::Array;
 use wasm_bindgen::prelude::*;
@@ -28,7 +29,9 @@ const FRAGMENT: u32 = 2;
 const COMPUTE: u32 = 4;
 
 pub struct Pools {
+    compact: Option<RefCell<Arena>>,
     pub sizes: PoolSizes,
+    page_bytes: usize,
     queue: web_sys::GpuQueue,
     /// Bytes sent to the card so far.
     written: Cell<f64>,
@@ -162,7 +165,14 @@ impl Pools {
             size_of::<FrameRow>() as u64,
             UNIFORM | COPY_DST,
         )?;
-        let pages = store("pages", sizes.pages, PAGE_BYTES as usize, 0)?;
+        let compact = gpu.setup.compact_pages;
+        let pages = if compact {
+            buffer(gpu, "pages", arena::SMALL_BYTES as u64, STORAGE | COPY_DST)?
+        } else {
+            store("pages", sizes.pages, PAGE_BYTES as usize, 0)?
+        };
+        let actual_bytes =
+            sizes.bytes() - sizes.pages as u64 * PAGE_BYTES as u64 + pages.size() as u64;
         let near_pages = store("near pages", sizes.pages, 4, 0)?;
         let placed = store("placed", sizes.placed, size_of::<PlacedRow>(), 0)?;
         let seen = store("seen", sizes.seen, size_of::<SeenRow>(), 0)?;
@@ -197,7 +207,7 @@ impl Pools {
             INDIRECT | COPY_SRC,
         )?;
 
-        gpu.had_room(sizes.bytes() as f64).await?;
+        gpu.had_room(actual_bytes as f64).await?;
         first_use(
             gpu,
             &[
@@ -236,7 +246,7 @@ impl Pools {
             .device
             .create_texture(d.unchecked_ref())
             .map_err(|e| message(&e))?;
-        gpu.had_room(sizes.bytes() as f64).await?;
+        gpu.had_room(actual_bytes as f64).await?;
         first_use_of_tiles(gpu, &tiles, TILE_BYTES * TILES_PER_LAYER).await?;
         let view = |format: &str| {
             let d = obj(&[("dimension", "2d-array".into()), ("format", format.into())]);
@@ -395,6 +405,8 @@ impl Pools {
         let tile_size = obj(&[("width", 128.into()), ("height", 128.into())]);
         Ok(Pools {
             sizes,
+            page_bytes: pages.size() as usize,
+            compact: compact.then(|| RefCell::new(Arena::new(sizes.pages))),
             queue: gpu.queue.clone(),
             written: Cell::default(),
             frame,
@@ -448,10 +460,47 @@ impl Pools {
             .write_buffer_with_f64_and_u8_slice(to, at, bytemuck::cast_slice(rows));
     }
 
+    pub fn allocated_bytes(&self) -> u64 {
+        self.sizes.bytes() - self.sizes.pages as u64 * PAGE_BYTES as u64 + self.page_bytes as u64
+    }
+    pub fn release_pages(&self, slots: &[u16]) {
+        if let Some(c) = &self.compact {
+            let mut a = c.borrow_mut();
+            for &slot in slots {
+                a.release(slot)
+            }
+        }
+    }
+    fn place(
+        &self,
+        c: &RefCell<Arena>,
+        slot: u32,
+        descriptor: u32,
+        write: impl FnMut(usize, std::ops::Range<usize>),
+    ) {
+        let mut a = c.borrow_mut();
+        // All permanent slots are charged at the maximum, all streamed
+        // copies are funded by the reservation before their first write.
+        assert!(
+            a.place(slot, descriptor, self.page_bytes, write),
+            "unfunded page"
+        );
+        self.write(&self.pages, slot * 16, a.row(slot));
+    }
     /// Copies one whole page into a slot. Allowed during a frame; the caller keeps to the
     /// limit of 32 a frame.
     pub fn write_page(&self, slot: u32, page: &[u8]) {
         assert!(slot < self.sizes.pages && page.len() == PAGE_BYTES as usize);
+        if let Some(c) = &self.compact {
+            // Fixed slots, including plant forms, were charged literally.
+            self.place(c, slot, PAGE_BYTES, |at, r| {
+                self.count(r.len());
+                let _ =
+                    self.queue
+                        .write_buffer_with_f64_and_u8_slice(&self.pages, at as f64, &page[r]);
+            });
+            return;
+        }
         self.count(page.len());
         let at = slot as f64 * PAGE_BYTES as f64;
         let _ = self
@@ -465,7 +514,9 @@ impl Pools {
         let at = slot as f64 * PAGE_BYTES as f64 + byte as f64;
         self.count(words.len() * 4);
         let bytes = bytemuck::cast_slice(words);
-        let _ = self.queue.write_buffer_with_f64_and_u8_slice(&self.pages, at, bytes);
+        let _ = self
+            .queue
+            .write_buffer_with_f64_and_u8_slice(&self.pages, at, bytes);
     }
 
     /// Copies one 128 x 128 ASTC 4x4 tile into a slot. Allowed during a frame.
@@ -588,8 +639,23 @@ impl Pools {
 
     /// Copies one page, from byte `at` of a buffer JavaScript holds, straight to the graphics
     /// card.
-    pub fn write_page_from(&self, slot: u32, from: &js_sys::Uint8Array, at: u32) {
+    pub fn write_page_from(&self, slot: u32, from: &js_sys::Uint8Array, at: u32, descriptor: u32) {
         assert!(slot < self.sizes.pages);
+        if let Some(c) = &self.compact {
+            self.place(c, slot, descriptor, |dst, r| {
+                self.count(r.len());
+                self.queue
+                    .unchecked_ref::<crate::js::FrameQueue>()
+                    .write_part(
+                        &self.pages,
+                        dst as f64,
+                        from,
+                        at + r.start as u32,
+                        r.len() as u32,
+                    );
+            });
+            return;
+        }
         self.count(PAGE_BYTES as usize);
         self.queue
             .unchecked_ref::<crate::js::FrameQueue>()

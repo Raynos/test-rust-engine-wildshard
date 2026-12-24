@@ -83,15 +83,23 @@ fn ws_with_dark(cell: vec2i, dark: u32, sun: f32) -> vec2i {
   return (cell & vec2i(0xffff)) | bitcast<vec2i>(vec2u(d.x | (d.y << 8u), d.z | ((dark >> 24u) << 8u)) << vec2u(16u));
 }
 fn ws_copy_wide(inst: InstanceRow) -> f32 { return 1.0 - floor(inst.seed) / 255.0; }
-fn ws_f32(at: u32) -> f32 { return bitcast<f32>(ws_pages[at]); }
+// Keep PAGE_WORDS addresses until the last load. The high flag bit is
+// discarded by the shift. Zero in blend.w selects ordinary flat slots.
+fn ws_word(at: u32) -> u32 {
+  if (ws_frame.blend.w == 0.0) { return ws_pages[at]; }
+  return ws_pages[(ws_pages[at >> 8u] << 8u) + (at & 255u)];
+}
+
+
+fn ws_f32(at: u32) -> f32 { return bitcast<f32>(ws_word(at)); }
 fn ws_step(log2_byte: u32) -> f32 { return exp2(-f32(extractBits(i32(log2_byte), 0u, 8u))); }
 fn ws_cluster(at: u32) -> Cluster {
   let page = at & ~(PAGE_WORDS - 1u);
-  let w7 = ws_pages[at + 7u];
-  let w11 = ws_pages[at + 11u];
-  let w12 = ws_pages[at + 12u];
-  let offsets = ws_pages[page + 4u];         // clusters, then points: bytes into the page
-  let triangles = ws_pages[page + 5u] & 0xffffu;
+  let w7 = ws_word(at + 7u);
+  let w11 = ws_word(at + 11u);
+  let w12 = ws_word(at + 12u);
+  let offsets = ws_word(page + 4u);         // clusters, then points: bytes into the page
+  let triangles = ws_word(page + 5u) & 0xffffu;
   var c: Cluster;
   c.center = vec3f(ws_f32(at), ws_f32(at + 1u), ws_f32(at + 2u));
   c.radius = ws_f32(at + 3u);
@@ -99,21 +107,21 @@ fn ws_cluster(at: u32) -> Cluster {
   c.step = ws_step(w7);
   c.uv_step = vec2f(ws_step(w7 >> 8u), ws_step(w7 >> 16u));
   c.uv_offset = vec2f(ws_f32(at + 8u), ws_f32(at + 9u));
-  c.cone = unpack4x8snorm(ws_pages[at + 10u]);
+  c.cone = unpack4x8snorm(ws_word(at + 10u));
   c.first_point = w11 & 0xffffu;
   c.page_points = page + (offsets >> 16u) / 4u;
   c.points_at = c.page_points + c.first_point * 5u;
   c.triangles_at = page + triangles / 4u + (w11 >> 16u);
   c.triangles = (w12 >> 8u) & 0xffu;
   c.points = w12 & 0xffu;
-  c.flags = ws_pages[at + 15u];
+  c.flags = ws_word(at + 15u);
   c.space = w7 >> 24u;
   c.material = w12 >> 16u;
   return c;
 }
 // Where a point stands in its cluster, in steps of its grid.
 fn ws_grid(at: u32) -> vec3f {
-  let w0 = ws_pages[at];
-  let w1 = ws_pages[at + 1u];
+  let w0 = ws_word(at);
+  let w1 = ws_word(at + 1u);
   return vec3f(vec3u(w0 & 0x3ffffu, (w0 >> 18u) | ((w1 & 15u) << 14u), (w1 >> 4u) & 0x3ffffu));
 }

@@ -24,7 +24,7 @@ fn fill(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) threa
   let start = wg_at[which];
   if (start > INDICES || start + triangles * 3u > INDICES - WARM_CLUSTERS * 3u) { return; }
   for (var t = me; t < triangles; t += 32u) {
-    let tri = ws_pages[c.triangles_at + t];
+    let tri = ws_word(c.triangles_at + t);
     let o = start + t * 3u;
     ws_indices[o] = (id << 6u) | (tri & 63u);
     ws_indices[o + 1u] = (id << 6u) | ((tri >> 8u) & 63u);

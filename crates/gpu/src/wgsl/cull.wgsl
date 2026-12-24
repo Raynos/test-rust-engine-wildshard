@@ -20,7 +20,7 @@ fn ws_baked_list(flags: u32) -> u32 {
 // The number of a cluster in its file, and of the copy.
 fn ws_name(at: u32, seed: f32) -> u32 {
   let page = at & ~(PAGE_WORDS - 1u);
-  return ws_pages[page + 1u] * 261u + (at - page) / 16u + u32(fract(seed) * 65536.0) * 4099u;
+  return ws_word(page + 1u) * 261u + (at - page) / 16u + u32(fract(seed) * 65536.0) * 4099u;
 }
 
 // Where two surfaces lie in the same place, the one with the larger number wins: 0 to 255. The card fills
@@ -48,7 +48,7 @@ fn ws_points_hidden(c: Cluster, inst: InstanceRow, base: vec3f, weight: u32, roo
     let own = c.points_at + i * 5u;
     for (var k = 0u; k < ends; k++) {
       var at = own;
-      if (k == 1u) { at = c.page_points + (ws_pages[own + 1u] >> 22u) * 5u; }
+      if (k == 1u) { at = c.page_points + (ws_word(own + 1u) >> 22u) * 5u; }
       let local = vec4f(c.origin + ws_grid(at) * c.step, 1.0);
       let rel = vec3f(dot(inst.r0, local), dot(inst.r1, local), dot(inst.r2, local)) + base;
       let clip = ws_frame.view_proj * vec4f(rel, 1.0);

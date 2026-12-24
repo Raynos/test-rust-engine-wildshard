@@ -31,20 +31,20 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
     morph = 65535u;
   }
   let page = slot * PAGE_WORDS;
-  let what = ws_pages[page + 8u];
+  let what = ws_word(page + 8u);
   if ((test & select(2u, 1u, what == USE_SHAPE)) != 0u) { return; }
   if (what != USE_SHAPE && cell.parts == 0xffffffffu) { return; }   // no room for its models
   if (instead && kind == 0u && what == USE_SHAPE) { return; }
   if (what == USE_MODEL) {
-    if (ws_pages[page + 9u] >= cell.part_count) { return; }
-    let part = cell.parts + ws_pages[page + 9u];
+    if (ws_word(page + 9u) >= cell.part_count) { return; }
+    let part = cell.parts + ws_word(page + 9u);
     ws_parts[part].slot_morph = slot | (morph << 16u);
     ws_parts[part].hidden = e.hidden;
     ws_parts[part].frame = ws_frame.counts.x;
     return;
   }
-  let counts = ws_pages[page + 3u] >> 16u;        // clusters, or runs of copies
-  let records = page + (ws_pages[page + 4u] & 0xffffu) / 4u;
+  let counts = ws_word(page + 3u) >> 16u;        // clusters, or runs of copies
+  let records = page + (ws_word(page + 4u) & 0xffffu) / 4u;
   if (what == USE_SHAPE) {
     // Most of what is loaded is beside or behind the eye. Leaving it out here keeps the list
     // for what can be seen.
@@ -53,22 +53,22 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
     var offered = vec2u(0u);
     for (var i = 0u; i < counts; i++) {
       let c = records + i * 16u;
-      let finer = ws_pages[c + 14u];
+      let finer = ws_word(c + 14u);
       if (finer < 32u && ((e.hidden >> finer) & 1u) == 1u) { continue; }
       let ball = vec4f(ws_f32(c), ws_f32(c + 1u), ws_f32(c + 2u), ws_f32(c + 3u));
       let at = ball.xyz + stands;
       if (!ws_ball_in_view(at, ball.w + 2.0)) { continue; }   // a shader may move a point 2 m
       if (ws_hidden(at, ball.w + 2.0)) { atomicAdd(&ws_clusters_next.hidden, 1u); continue; }
       ws_offer(c, cell.instance, row, morph);
-      offered += vec2u(1u, (ws_pages[c + 12u] >> 8u) & 0xffu);
+      offered += vec2u(1u, (ws_word(c + 12u) >> 8u) & 0xffu);
     }
     atomicAdd(&ws_clusters_next.wanted[rank], offered.x);
     atomicAdd(&ws_clusters_next.wanted[RANKS + rank], offered.y);
     return;
   }
   if (end != 0u && rank + 1u >= end) { return; }   // copies rank right after their land
-  let copies = page + (ws_pages[page + 4u] >> 16u) / 4u;
-  let mover = bitcast<i32>(ws_pages[page + 7u]);
+  let copies = page + (ws_word(page + 4u) >> 16u) / 4u;
+  let mover = bitcast<i32>(ws_word(page + 7u));
   if (mover < 0) {
     // Most pages are beside or behind the eye, and would fill the list of copies.
     let away = vec2f(cell.cell - ws_frame.cam_cell.xy) * CELL;
@@ -79,8 +79,8 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   let carrier = select(cell.instance, cell.movers + bitcast<u32>(mover), mover >= 0);
   for (var r = 0u; r < counts; r++) {
     let run = records + r * 4u;
-    let first = ws_pages[run] >> 16u;
-    let count = ws_pages[run + 1u] & 0xffffu;
+    let first = ws_word(run) >> 16u;
+    let count = ws_word(run + 1u) & 0xffffu;
     atomicAdd(&ws_spots_next.wanted[rank + 1u], count);
     let at = atomicAdd(&ws_spots_next.items, count);
     let end = min(at + count, arrayLength(&ws_spots));

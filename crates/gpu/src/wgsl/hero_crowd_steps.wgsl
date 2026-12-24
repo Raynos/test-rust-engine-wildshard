@@ -95,7 +95,7 @@ fn crowd_find(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index)
   let id = (wg.y * FILL_ROW + wg.x) * 4u + thread + WARM_CLUSTERS;
   if (id >= min(WARM_CLUSTERS + ws_lists.seen, arrayLength(&ws_seen))) { return; }
   let seen = ws_seen[id];
-  let flags = ws_pages[seen.cluster + 15u];
+  let flags = ws_word(seen.cluster + 15u);
   if ((seen.bits & 0x8008u) != 0u || (flags & (NOT_SOLID | DOUBLE_SIDED)) != 0u) { return; }
   let c = ws_cluster(seen.cluster);
   let inst = ws_instances[seen.instance];
@@ -114,7 +114,7 @@ fn crowd_find(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index)
     let off = away - feet;
     if (length(off.xz) > radius + APART || off.y - radius > ABOVE || off.y + radius < ABOVE - deep) { continue; }
     for (var t = 0u; t < min(c.triangles, 96u); t++) {
-      let tri = ws_pages[c.triangles_at + t];
+      let tri = ws_word(c.triangles_at + t);
       let base = from_camera - feet;
       let p = hero_corner(c, tri & 63u, weight, inst, base);
       let q = hero_corner(c, (tri >> 8u) & 63u, weight, inst, base);

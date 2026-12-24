@@ -188,7 +188,7 @@ pub struct World {
     pub loader_ms: Rc<Cell<[f64; LOADERS as usize]>>,
     /// Goes up when the device is lost, so that old answers can't be taken for new ones.
     turn: u32,
-    held: Vec<Option<(u32, Uint8Array)>>,
+    held: Vec<Option<(u32, Uint8Array, [u32; stream::meta::MAX_PAGES])>>,
     changed: Vec<u32>,
     rows: Vec<EntryRow>,
     moved: Vec<InstanceRow>,
@@ -1219,7 +1219,7 @@ impl World {
         [now, time, clock]: [f64; 3],
         parts: &mut Parts,
     ) {
-        self.take_answers();
+        self.take_answers(r.gpu.setup.compact_pages);
         self.take_opened(at);
         if let Some([rate, answer]) = self.line_brings.take() {
             self.brain.line_brings(rate, answer);
@@ -1296,9 +1296,12 @@ impl World {
                 *place = None;
             }
         }
+        // The slot and its blocks become reusable together. Do this before a
+        // new copy can occupy a slot which was released in this update.
+        r.pools.release_pages(self.brain.released_pages());
         for c in self.brain.copies() {
             let place = &mut self.held[c.ticket as usize % TICKETS];
-            let Some((_, bytes)) = place.as_ref().filter(|h| h.0 == c.ticket) else {
+            let Some((_, bytes, packed)) = place.as_ref().filter(|h| h.0 == c.ticket) else {
                 r.gpu
                     .errors
                     .borrow_mut()
@@ -1310,7 +1313,8 @@ impl World {
                 r.pools.write_tile_from(c.slot as u32, bytes, from);
             } else {
                 let from = PAGES_AT as u32 + c.part as u32 * PAGE_BYTES;
-                r.pools.write_page_from(c.slot as u32, bytes, from);
+                r.pools
+                    .write_page_from(c.slot as u32, bytes, from, packed[c.part as usize]);
                 let mut stamp = [0; 8];
                 let at = from + PAGE_USE_AT;
                 bytes.subarray(at, at + 8).copy_to(&mut stamp);
@@ -1325,7 +1329,10 @@ impl World {
                     let mut number = [0; 4];
                     let at = from + std::mem::offset_of!(format::PageHeader, page) as u32;
                     bytes.subarray(at, at + 4).copy_to(&mut number);
-                    [self.asked_of[c.ticket as usize % TICKETS], u32::from_le_bytes(number)]
+                    [
+                        self.asked_of[c.ticket as usize % TICKETS],
+                        u32::from_le_bytes(number),
+                    ]
                 });
                 self.pushed.came(c.slot as u32, page);
             }
@@ -1393,6 +1400,9 @@ impl World {
             ask.set(6, rank.into());
             self.asked_of[a.ticket as usize % TICKETS] = a.content;
             self.loaders.ask(a.content, ask);
+            if r.gpu.setup.compact_pages && !a.tiles {
+                ask.set(7, true.into()); // see `loader::is_packed`
+            }
         }
         self.order_lists(r);
         parts.was(part::LIST, now_ms());
@@ -1506,7 +1516,7 @@ impl World {
         }
     }
 
-    fn take_answers(&mut self) {
+    fn take_answers(&mut self, compact: bool) {
         let mut inbox = self.inbox.borrow_mut();
         while let Some(a) = inbox.pop_front() {
             if a.turn != self.turn {
@@ -1527,8 +1537,20 @@ impl World {
             }
             let is_tiles = bytes.byte_length().is_multiple_of(TILE_BYTES);
             if is_tiles {
-                self.held[place] = Some((a.ticket, bytes));
-                self.brain.arrived(a.ticket, Some(Record::default()));
+                if self
+                    .brain
+                    .arrived_tiles(a.ticket, (bytes.byte_length() / TILE_BYTES) as usize)
+                {
+                    self.held[place] = Some((a.ticket, bytes, [0; stream::meta::MAX_PAGES]));
+                }
+                continue;
+            }
+            let length = bytes.length() as usize;
+            if length <= PAGES_AT
+                || !(length - PAGES_AT).is_multiple_of(PAGE_BYTES as usize)
+                || length > PAGES_AT + stream::meta::MAX_PAGES * PAGE_BYTES as usize
+            {
+                self.brain.arrived(a.ticket, None);
                 continue;
             }
             let mut head = [0u32; PAGES_AT / 4];
@@ -1556,13 +1578,24 @@ impl World {
             for (up, words) in ups[..coarser].iter_mut().zip(words) {
                 *up = kid_from(words);
             }
-            self.held[place] = Some((a.ticket, bytes));
+            let packed: [u32; stream::meta::MAX_PAGES] =
+                head[crate::zone::PACK_AT / 4..].try_into().unwrap();
+            let sizes = if compact {
+                packed.map(gpu::arena::blocks)
+            } else {
+                [(PAGE_BYTES / 1024) as u8; stream::meta::MAX_PAGES]
+            };
+            let pages = (length - PAGES_AT) / PAGE_BYTES as usize;
             let record = Record {
                 kids: &kids[..count],
                 tex: &tex[..blocks],
             };
-            self.brain
-                .arrived_with(a.ticket, Some(record), &ups[..coarser]);
+            if self
+                .brain
+                .arrived_sized(a.ticket, Some(record), &ups[..coarser], &sizes[..pages])
+            {
+                self.held[place] = Some((a.ticket, bytes, packed));
+            }
         }
     }
 
@@ -1967,6 +2000,11 @@ fn new_brain(
     let sizes = r.pools.sizes;
     let config = steering::config(&sizes, shapes, detail, (back, view));
     let mut brain = Brain::new(config, source)?;
+    if r.gpu.setup.compact_pages {
+        let blocks =
+            gpu::arena::budget(sizes.pages, shapes).ok_or("fixed pages exceed the arena")?;
+        brain.limit_page_blocks(blocks)?;
+    }
     set_picture(&mut brain, r.size(), sizes.rows());
     if brain.entries().len() > sizes.entries as usize {
         return Err("more pages in the cut than the pools have room for".into());

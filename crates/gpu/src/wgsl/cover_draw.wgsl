@@ -9,11 +9,11 @@
   let placed = ws_hiders[which];
   let c = ws_cluster(placed.cluster);
   if (n / 3u >= c.triangles) { return nowhere; }
-  let at = c.points_at + ((ws_pages[c.triangles_at + n / 3u] >> ((n % 3u) * 8u)) & 63u) * 5u;
+  let at = c.points_at + ((ws_word(c.triangles_at + n / 3u) >> ((n % 3u) * 8u)) & 63u) * 5u;
   var pos = ws_grid(at);
   let weight = placed.material >> 16u;
   if (weight != 65535u) {
-    let to = ws_grid(c.page_points + (ws_pages[at + 1u] >> 22u) * 5u);
+    let to = ws_grid(c.page_points + (ws_word(at + 1u) >> 22u) * 5u);
     pos += (to - pos) * (1.0 - f32(weight) / 65535.0);
   }
   let inst = ws_instances[placed.instance];

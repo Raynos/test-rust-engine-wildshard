@@ -378,6 +378,8 @@ pub struct Setup {
     pub transient: bool,
     /// Draws every new shader once out of sight before it is used.
     pub warm_draws: bool,
+    /// Use a smaller backing buffer for small world cuts.
+    pub compact_pages: bool,
 }
 
 /// How many of everything. Taken once at the start, never grown.
@@ -506,7 +508,8 @@ impl PoolSizes {
     /// For phones, for less than 8 GB, or for a card that refused more.
     pub const SMALL: PoolSizes = PoolSizes {
         pages: 24_000,
-        tiles: 8_192,
+        // At 8,192 every third place wore textures at half their sharpness or less, and one never came to rest.
+        tiles: 12_288,
         indices: 14 * 1024 * 1024,
         // The maps of plants round the camera only: 244 blocks at most in the ten zones.
         field_words: FIELD_MAPS + 288 * FIELD_BLOCK_WORDS,

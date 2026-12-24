@@ -167,7 +167,12 @@ impl Gpu {
             features.push("shader-f16".into());
         }
 
-        let biggest = (sizes.pages as f64 * PAGE_BYTES as f64).max(sizes.indices as f64 * 4.0);
+        let page_bytes = if setup.compact_pages {
+            crate::arena::SMALL_BYTES as f64
+        } else {
+            sizes.pages as f64 * PAGE_BYTES as f64
+        };
+        let biggest = page_bytes.max(sizes.indices as f64 * 4.0);
         let needs = [
             ("maxBufferSize", biggest),
             ("maxStorageBufferBindingSize", biggest),

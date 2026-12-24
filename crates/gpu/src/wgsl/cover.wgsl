@@ -20,7 +20,7 @@ fn cover(@builtin(global_invocation_id) id: vec3u) {
   let slot = e.slot_morph & 0xffffu;
   if (slot == NO_SLOT || (e.kind & 0xffu) != 0u) { return; }
   let page = slot * PAGE_WORDS;
-  if (ws_pages[page + 8u] != USE_SHAPE) { return; }
+  if (ws_word(page + 8u) != USE_SHAPE) { return; }
   let row = e.cell_space & 0xffffu;
   let cell = ws_cell_row(row);
   let test = u32(ws_frame.cut.w);      // `FrameView::test`
@@ -28,21 +28,21 @@ fn cover(@builtin(global_invocation_id) id: vec3u) {
   if ((test & 1u) != 0u || (test > 3u && max(cells.x, cells.y) > i32(test >> 2u))) { return; }
   let away = vec2f(cell.cell - ws_frame.cam_cell.xy) * CELL;
   let stands = vec3f(away.x, 0.0, away.y) - ws_frame.cam_pos.xyz;
-  let counts = ws_pages[page + 3u] >> 16u;
-  let records = page + (ws_pages[page + 4u] & 0xffffu) / 4u;
+  let counts = ws_word(page + 3u) >> 16u;
+  let records = page + (ws_word(page + 4u) & 0xffffu) / 4u;
   let half = length(ws_frame.up.xyz);
   for (var i = 0u; i < counts; i++) {
     let c = records + i * 16u;
-    let finer = ws_pages[c + 14u];
+    let finer = ws_word(c + 14u);
     if (finer < 32u && ((e.hidden >> finer) & 1u) == 1u) { continue; }
-    let flags = ws_pages[c + 15u];
+    let flags = ws_word(c + 15u);
     if ((flags & (DOUBLE_SIDED | 56u)) != 0u) { continue; }    // cut out, blended or added
     let ball = vec4f(ws_f32(c), ws_f32(c + 1u), ws_f32(c + 2u), ws_f32(c + 3u));
     let at = ball.xyz + stands;
     let one = half * max(dot(at, ws_frame.forward.xyz), 1e-3);
     if (ball.w < LEAST * one || ball.w >= MOST * one) { continue; }
     if (!ws_ball_in_view(at, ball.w)) { continue; }
-    let material = ws_pages[c + 12u] >> 16u;
+    let material = ws_word(c + 12u) >> 16u;
     // Past the blend nothing moves: see `keep` in entry.wgsl.
     if (length(at) - ball.w < ws_frame.blend.y && material != BAKED && cell.materials != NONE && (ws_tables[8u + cell.materials + material] & 8u) != 0u) { continue; }
     let mine = atomicAdd(&ws_hide_draw.clusters, 1u);

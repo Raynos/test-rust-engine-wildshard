@@ -1527,7 +1527,8 @@ async fn restart(app: Rc<RefCell<App>>) {
         a.put(Now::Height, size.1 as f64);
         (sizes, size, a.taken)
     };
-    let (block, setup) = (old.counter_block(), taken.setup(params.aa));
+    let (block, mut setup) = (old.counter_block(), taken.setup(params.aa));
+    setup.compact_pages = params.packs(&sizes);
     let blame = if taken.own_shaders() {
         blame
     } else {
@@ -1558,6 +1559,7 @@ async fn restart(app: Rc<RefCell<App>>) {
     }
     match filled {
         Ok(r) => {
+            a.put(Now::PoolBytes, r.pools.allocated_bytes() as f64);
             a.renderer = Some(r);
             a.feet.forget();
             a.hero.new_card();
@@ -1624,7 +1626,8 @@ async fn run(
         size = wanted_size(shared, &params, taken.share.pixels());
         let (canvas, sizes) = (canvas.clone(), taken.share.sizes());
         let (bloom, grades) = (params.bloom, params.real());
-        let setup = taken.setup(params.aa);
+        let mut setup = taken.setup(params.aa);
+        setup.compact_pages = params.packs(&sizes);
         match Renderer::open(canvas, sizes, limits, size, bloom, grades, setup).await {
             Ok(r) => break r,
             Err(e) => match taken.share.less() {
@@ -1700,7 +1703,7 @@ async fn run(
     for (n, v) in [
         (Now::Width, size.0 as f64),
         (Now::Height, size.1 as f64),
-        (Now::PoolBytes, taken.share.sizes().bytes() as f64),
+        (Now::PoolBytes, renderer.pools.allocated_bytes() as f64),
         (Now::TargetBytes, renderer.target_bytes() as f64),
         (Now::SceneTriangles, triangles as f64),
         (Now::Lists, renderer.lists() as f64),

@@ -2,7 +2,7 @@
 //!
 //! `phone <folder with world.wsworld, world.kinds and the .tables> [--pages N] [--tiles N] [--rows R]
 //! [--aspect A] [--turn SECONDS] [--mb-s N] [--behind HALVINGS]
-//! [--behind-most HALVINGS] [--fill SHARE] [--quick]`
+//! [--behind-most HALVINGS] [--fill SHARE] [--quick] [--packed]`
 //!
 //! For each kind it takes the place nearest to the middle and the one among the heaviest neighbours, stands
 //! at the start of the zone, at a corner of four and high above, looks round, and then turns by half a circle.
@@ -36,6 +36,8 @@ mod native {
     const FRAME: f64 = 1.0 / 60.0;
     /// Pages for plants, which the page keeps for itself: `seated::PLANT_SLOTS`.
     const PLANT_SLOTS: u32 = 192;
+    /// KiB that a page of shapes and a near page take when packed: the mean of the heaviest zone, rounded up.
+    const PACKED_KIB: [u8; 2] = [14, 4];
 
     pub struct Zone {
         links: Links,
@@ -174,6 +176,7 @@ mod native {
         pub brain: Brain,
         line: Line,
         now: f64,
+        packed: bool,
     }
 
     impl<'w> Try<'w> {
@@ -183,6 +186,7 @@ mod native {
             [rows, aspect]: [f32; 2],
             mb_s: f64,
             tries: Tries,
+            packed: bool,
         ) -> Result<Try<'w>, String> {
             let mut config = steering::config(sizes, world.shapes(), 1.0, (0.8, true));
             if let Some(b) = tries.behind {
@@ -196,6 +200,10 @@ mod native {
             }
             let mut brain = Brain::new(config, world)?;
             brain.set_picture(rows, aspect);
+            if packed {
+                let blocks = gpu::arena::budget(sizes.pages, world.shapes());
+                brain.limit_page_blocks(blocks.ok_or("fixed pages exceed the arena")?)?;
+            }
             Ok(Try {
                 world,
                 brain,
@@ -207,6 +215,7 @@ mod native {
                     shaders: Vec::new(),
                 },
                 now: 1.0,
+                packed,
             })
         }
 
@@ -216,6 +225,13 @@ mod native {
                 let Some((_, a)) = self.line.on_way.pop_front() else {
                     break;
                 };
+                if a.near && self.packed {
+                    let sizes = [PACKED_KIB[1]; 16];
+                    let record = Some(Record::default());
+                    let sizes = &sizes[..usize::from(a.pages)];
+                    self.brain.arrived_sized(a.ticket, record, &[], sizes);
+                    continue;
+                }
                 if a.tiles || a.near {
                     self.brain.arrived(a.ticket, Some(Record::default()));
                     continue;
@@ -235,7 +251,14 @@ mod native {
                     kids: &kids,
                     tex: &tex,
                 };
-                self.brain.arrived_with(a.ticket, Some(record), &ups);
+                if self.packed {
+                    let sizes = [PACKED_KIB[0]; 16];
+                    let sizes = &sizes[..usize::from(a.pages)];
+                    self.brain
+                        .arrived_sized(a.ticket, Some(record), &ups, sizes);
+                } else {
+                    self.brain.arrived_with(a.ticket, Some(record), &ups);
+                }
             }
             let (come, wait) = self.line.tables.iter().partition(|t| t.0 <= now);
             self.line.tables = wait;
@@ -371,6 +394,7 @@ mod native {
             fill: given("--fill")?,
         };
         let quick = args.iter().any(|a| a == "--quick");
+        let packed = args.iter().any(|a| a == "--packed");
         let world = World::read(Path::new(folder))?;
         println!(
             "{} pages, {} of them for what never leaves, {} tiles, {rows} rows, {aspect:.2} wide, half a turn in {turn} s, {mb_s} MB/s",
@@ -400,7 +424,7 @@ mod native {
                 }
                 for (name, m, pitch) in places {
                     let at = WorldPos { cell, m };
-                    let mut t = Try::new(&world, &sizes, [rows, aspect], mb_s, tries)?;
+                    let mut t = Try::new(&world, &sizes, [rows, aspect], mb_s, tries, packed)?;
                     let (mut needed, mut spare, mut tiles) = (0, 0, 0);
                     let mut settled = true;
                     let (mut px, mut groups, mut after) = (0.0f32, 0, 0.0f64);
