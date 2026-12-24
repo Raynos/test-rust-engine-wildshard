@@ -121,7 +121,9 @@ fn main() {
                 break;
             }
         }
-        let fine = up && down && held > 10 && held_down > 10 && !through && inside < 0.02;
+        // Hand over hand is no faster than this, and a fall is.
+        let fell = fastest.get() > 7.0;
+        let fine = up && down && held > 10 && held_down > 10 && !through && !fell && inside < 0.02;
         good += u32::from(fine);
         println!(
             "  {} {what} {name}, {:.1} m: up {up} in {secs:.1} s, down {down} in {back:.1} s, \

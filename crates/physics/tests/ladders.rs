@@ -193,3 +193,21 @@ fn what_is_written_wrong_is_said() {
         assert!(Winds::read(&format!("winds 1\n{bad}")).is_err(), "{bad}");
     }
 }
+
+#[test]
+fn a_strut_across_a_ladder_is_climbed_round_up_and_down() {
+    for z in [0.0, 0.12, -0.3] {
+        let strut = block(Vec3::new(0.0, 4.0, z - 0.1), Vec3::new(3.0, 4.6, z + 0.1));
+        let t = tower(LADDER, strut);
+        let mut w = on(Vec3::ZERO);
+        for _ in 0..480 {
+            go(&mut w, &t, Vec3::X, false);
+        }
+        assert!((w.feet().y - 8.0).abs() < 0.05, "{z}: {w:?}");
+        for _ in 0..480 {
+            go(&mut w, &t, -Vec3::X, false);
+            assert!(w.velocity().y > -7.0, "{z}: {w:?}");
+        }
+        assert!(w.feet().y < 0.02 && w.feet().x < 2.0, "{z}: {w:?}");
+    }
+}

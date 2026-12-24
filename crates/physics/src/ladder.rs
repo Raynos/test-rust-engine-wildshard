@@ -10,7 +10,12 @@ use glam::Vec3;
 
 /// Metres from the middle of the body to the rungs: as close as it gets, where it begins, and as far
 /// out as it goes round something.
-const OUT: [f32; 3] = [0.31, 0.38, 0.95];
+const OUT: [f32; 3] = [0.31, 0.38, 1.3];
+/// Round what stands in the way it feels for room so many metres further out and, on a ladder, aside. A way
+/// round counts if it leads on for `LOOKS` metres from there.
+const ROUND: [f32; 9] = [0.0, 0.01, 0.04, 0.1, 0.2, 0.35, 0.5, 0.7, 0.95];
+const DODGES: [f32; 5] = [0.0, 0.25, -0.25, 0.5, -0.5];
+const LOOKS: f32 = 0.25;
 /// They take hold this near to it, and this far beside it.
 const REACH: f32 = 0.8;
 const BESIDE: f32 = 0.2;
@@ -85,6 +90,8 @@ pub(crate) struct Held {
     face: Face,
     out: f32,
     aside: f32,
+    /// How far beside that it is, to get round something.
+    dodge: f32,
     /// Metres a second, up and along the wall.
     pub speed: [f32; 2],
     /// The height at which they last looked for the top.
@@ -157,6 +164,7 @@ impl Held {
             face,
             out: out.clamp(OUT[1], OUT[2]),
             aside: aside.clamp(-face.half, face.half),
+            dodge: 0.0,
             speed: [0.0; 2],
             looked: f32::MIN,
         })
@@ -213,25 +221,38 @@ impl Held {
         let most = (COMES + rise.abs() + (along * speeds[2]).abs()) * dt;
         // As close as it goes, and out round whatever juts out of it.
         let nearer = (self.out - 0.6 * dt).max(OUT[0]);
+        let free = |from: Vec3, leg: Vec3| {
+            touch.sweep(near, body, from + middle, leg).is_none()
+                && touch.sweep(near, body, from + middle + leg, -leg).is_none()
+        };
+        let on = Vec3::Y * LOOKS * rise.signum() * f32::from(rise != 0.0);
         let mut to = feet;
-        for more in [0.0, 0.01, 0.04, 0.1, 0.2, 0.35, 0.6] {
-            let out = nearer + more;
-            if out > OUT[2] {
+        'found: for dodge in DODGES {
+            if dodge != 0.0 && self.face.wall {
                 break;
             }
-            let goal = self.face.at(y) + self.face.side() * aside + self.face.out * out;
-            // Out first where something juts out, and only then on.
-            let leg = if more > 0.04 {
-                goal.with_y(feet.y)
-            } else {
-                goal
-            } - feet;
-            let leg = leg.clamp_length_max(most);
-            let free = touch.sweep(near, body, feet + middle, leg).is_none()
-                && touch.sweep(near, body, feet + middle + leg, -leg).is_none();
-            if free {
-                (to, self.out, self.aside) = (feet + leg, out, aside);
-                break;
+            for more in ROUND {
+                let out = nearer + more;
+                if out > OUT[2] {
+                    break;
+                }
+                let place = self.face.side() * (aside + dodge) + self.face.out * out;
+                let goal = self.face.at(y) + place;
+                let level = goal.with_y(feet.y) - feet;
+                // As long as nothing is in the way it comes nearer and goes on at once.
+                let straight = more <= 0.04 && dodge == 0.0 && self.dodge == 0.0;
+                let there = level.length() < 0.06;
+                let leg = if straight || there {
+                    goal - feet
+                } else {
+                    level
+                };
+                let leg = leg.clamp_length_max(most);
+                if free(feet, leg) && (straight || free(feet, level) && free(feet + level, on)) {
+                    to = feet + leg;
+                    (self.out, self.aside, self.dodge) = (out, aside, dodge);
+                    break 'found;
+                }
             }
         }
         let by = to - feet;
