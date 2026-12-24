@@ -265,7 +265,7 @@ fn everybody_is_light_from_afar() {
         // Moves and things aren't bodies that a crowd has.
         let named = |n: &str| file.file_stem().is_some_and(|s| s == n);
         if file.extension().is_none_or(|e| e != "wshero")
-            || ["moves", "boar", "boat"].iter().any(|n| named(n))
+            || ["moves", "boar"].iter().any(|n| named(n))
         {
             continue;
         }

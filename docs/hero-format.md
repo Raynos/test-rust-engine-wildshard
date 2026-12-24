@@ -72,6 +72,10 @@ no byte of their near body, clips or picture changed (`tidyBehind` in `packages/
 page takes 64 paints and Rook had 56, so his far steps use those too and bring only eight of their own. The
 engine says it in the console if somebody in a crowd has fewer than four levels.
 
+A boat has masts and sails, and thinning takes those first. So the fourth level of the boat and of the
+flying ship is built by hand from a few flat faces (`packages/sdk/src/hero-plain.ts`): the recipe says
+where they are, and each takes its colour and its bones from the near body.
+
 `crates/hero` plays it: `Hero::read(file)`, then for each body a `Player`, which is told each
 frame how fast it goes and whether it stands (`go`), and gives a matrix for each bone
 (`matrices`). It allocates nothing. The small file `crates/hero/tests/post.wshero` is written by

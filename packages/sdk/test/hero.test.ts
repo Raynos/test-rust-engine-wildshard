@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import { Matrix4, Object3D, Quaternion, Vector3 } from 'three';
 import { decodeHero, encodeHero, fold, poseHero, skin, unfold, type Drive, type Hero } from '../src/hero.ts';
 import { fromAfar } from '../src/hero-far.ts';
+import { Plain } from '../src/hero-plain.ts';
 import { teacher } from '../src/hero-moves.ts';
 import { beyond, blank, clipOf, joinSurfaces, lighter, loop, Recorder, tidy, tidyBehind, usedPaints, type Shot } from '../src/hero-kit.ts';
 
@@ -112,6 +113,25 @@ test('far steps come behind the near ones, and no byte of those changes', () => 
   // The box in which places are rounded, and then all near corners.
   assert.deepEqual([b.subarray(32, 60), b.subarray(128, end)], [a.subarray(32, 60), a.subarray(128, end)]);
   assert.deepEqual(now.levels[0]!.index, old.levels[0]!.index);
+});
+
+test('a last step built by hand takes looks and bones from the body, and no byte of the near ones changes', () => {
+  const { hero } = post(), own = hero.levels[0]!.index, plain = new Plain({ surface: hero.surface, index: own, kind: (v) => hero.surface.paint[v]! });
+  plain.post([0, 0, 0], [0, 2, 0], 0.2);
+  plain.face([[0, 1.2, 0], [0.5, 1.2, 0], [0, 1.9, 0]], { both: 0.02 });
+  plain.hull([{ z: -0.1, out: [[0, 0], [0.1, 0.5]] }, { z: 0.1, out: [[0, 0], [0.1, 0.5]] }], { y: 0.4, in: 0.02, looks: [0.1, 0.4, 0] });
+  const far = plain.behind([{ index: own, error: 0.1 }]), now = tidy(far.surface, far.levels), old = tidy(hero.surface, [{ index: own, error: 0 }]), { surface: s, levels } = now, last = levels[1]!.index;
+  const [a, b] = [encodeHero({ ...hero, ...old }), encodeHero({ ...hero, ...now })], end = 128 + old.surface.paint.length * 28;
+  assert.deepEqual([b.subarray(32, 60), b.subarray(128, end), levels[0]!.index], [a.subarray(32, 60), a.subarray(128, end), old.levels[0]!.index]);
+  // Four sides, a cloth with two, and of the hull two sides with their rail inside, a deck and a stern.
+  assert.equal(last.length / 3, 4 * 2 + 2 + (2 * 4 + 2 + 1));
+  for (let i = 0; i < last.length; i += 3) {
+    const [p, q, r] = [0, 1, 2].map((k) => new Vector3().fromArray(s.position, last[i + k]! * 3)) as [Vector3, Vector3, Vector3], face = q.clone().sub(p).cross(r.clone().sub(p)), n = new Vector3().fromArray(s.normal, last[i]! * 3);
+    assert.ok(i >= 24 || face.dot(n) > 0, 'a post is seen from outside');
+    // Nothing stands out of the post, or its near corners would be rounded in another way.
+    for (const v of [p, q, r]) { assert.ok(Math.abs(v.x) < 0.1001 && Math.abs(v.z) < 0.1001); if (Math.abs(v.y - 1) > 0.2) assert.equal(s.bones[last[i + [p, q, r].indexOf(v)]! * 4], v.y > 1 ? 1 : 0); }
+  }
+  assert.ok(Math.abs(levels[1]!.error - 0.15) < 1e-6);
 });
 
 test('from afar a body is one closed skin, though it is made of open parts', async () => {

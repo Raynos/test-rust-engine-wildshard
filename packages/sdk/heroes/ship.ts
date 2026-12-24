@@ -9,6 +9,7 @@ import type { BufferAttribute, BufferGeometry, DataTexture, Matrix4 as Turned, O
 import { Euler, Matrix4, Quaternion, Vector3 } from 'three';
 import type { HeroLevel } from '../src/hero.ts';
 import { blank, clipOf, lighter, tallOf, tidy, usedPaints, writeWebp, type Hero, type HeroBone, type HeroClip, type HeroRecipe, type HeroSurface, type Shot } from '../src/hero-kit.ts';
+import { Plain, type Rib } from '../src/hero-plain.ts';
 import type { Pixels } from '../src/png.ts';
 
 interface Paint { color: number | [number, number]; kind?: number; grain?: boolean | string; emissive?: number; ao?: number | [number, number] }
@@ -50,7 +51,45 @@ const THROUGH = 0.2;
 /** From afar: the part of a piece's triangles that stays, how many stay in any case, and metres below which a piece is left out. */
 /** `cloth`: the part that stays of all cloth, which is thinned as one, for it is sewn together of small patches. */
 interface Farther { part: number; cloth: number; few: number; least: number }
-const FARTHER: Farther = { part: 0.4, cloth: 1, few: 48, least: 0.45 }, CROWD: Farther = { part: 0.15, cloth: 0.55, few: 32, least: 1.1 };
+const FARTHER: Farther = { part: 0.4, cloth: 1, few: 48, least: 0.45 }, CROWD: Farther = { part: 0.15, cloth: 0.55, few: 48, least: 1.1 };
+
+/** Its hull from afar: the dark bottom, wood, and the painted bands up to the rail. */
+const RIBS: readonly Rib[] = [
+  { z: -2.3, out: [[0, -0.5], [0.36, -0.25], [0.67, 0.17], [0.76, 0.29], [0.83, 0.65], [0.85, 0.82], [0.9, 0.9]] },
+  { z: -1, out: [[0, -0.88], [0.4, -0.58], [0.77, -0.06], [0.87, 0.17], [0.93, 0.44], [0.97, 0.65], [1.02, 0.75]] },
+  { z: 0.9, out: [[0, -0.95], [0.36, -0.61], [0.7, -0.13], [0.81, 0.11], [0.86, 0.35], [0.88, 0.6], [0.93, 0.7]] },
+  { z: 2.4, out: [[0, -0.55], [0.2, -0.24], [0.36, 0.21], [0.4, 0.42], [0.44, 0.66], [0.46, 0.88], [0.51, 0.98]] },
+  { z: 3.2, out: [[0, 0], [0.08, 0.2], [0.1, 0.55], [0.11, 0.72], [0.12, 0.95], [0.12, 1.1], [0.14, 1.18]] },
+];
+/** Its sail, from the middle out: places from behind to the bow, and how high it is there. */
+const ROOF = [
+  [0.12, [-2.15, 3.32], [-0.9, 3.75], [0.3, 3.9], [1.55, 3.8]],
+  [1.1, [-2.45, 3.42], [-1.15, 3.82], [0.15, 3.93], [1.45, 3.78]],
+  [2.1, [-2.75, 3.38], [-1.65, 3.69], [-0.6, 3.76], [0.5, 3.58]],
+  [2.9, [-3, 3.12], [-2.15, 3.38], [-1.3, 3.42], [-0.5, 3.25]],
+  [3.33, [-3.08, 2.97], [-2.5, 3.15], [-1.9, 3.25], [-1.3, 3.08]],
+] as const;
+/** Its fans from afar, from the rim down: how wide and how high. */
+const RIMS = [[0.82, 0.19], [0.75, -0.16], [0.7, -0.31]] as const;
+/** The ship from afar. */
+function plain(p: Plain): void {
+  p.hull(RIBS, { y: 0.3, in: 0.26, looks: [0.4, 0.4, -1] }, [[0.33, -0.7, -0.2], [0.78, -0.16, -0.2], [0.88, 0.08, -0.2], [0.96, 0.26, -0.2], [0.96, 0.56, -0.2], [1.01, 0.62, -0.2]]);
+  for (const s of [1, -1]) {
+    const turned = <T>(all: T[]): T[] => (s > 0 ? all : all.reverse());
+    for (let i = 0; i < 4; i++) for (let k = 1; k < 4; k++) {
+      const [a, b] = [ROOF[i]!, ROOF[i + 1]!], at = (r: typeof a, n: number) => { const [z, y] = r[n] as readonly [number, number]; return [r[0] * s, y, z] as const; };
+      p.face(turned([at(a, k), at(a, k + 1), at(b, k + 1), at(b, k)]), { both: 0.03 });
+    }
+    p.post([0.82 * s, 0.38, 1.03], [0.46 * s, 3.83, 1.35], 0.14, 3);
+    p.post([0.8 * s, 0.38, 0.9], [1.95 * s, 3.72, 0.72], 0.12, 3);
+    p.post([1.81 * s, 0.09, -0.69], [2.35 * s, 3.59, -0.28], 0.08, 3);
+    p.post([0.6 * s, -0.25, -0.69], [1.5 * s, -0.1, -0.69], 0.2, 3, [1.1 * s, -0.1, -0.1]);
+    const rim = (n: number, i: number) => { const [r, y] = RIMS[n]!, a = (i * Math.PI) / 3; return [FAN.out * s + r * Math.cos(a), y, FAN.z + r * Math.sin(a)] as const; }, six = [0, 1, 2, 3, 4, 5];
+    for (const n of [0, 1]) for (const i of six) p.face([rim(n + 1, i + 1), rim(n + 1, i), rim(n, i), rim(n, i + 1)]);
+    p.face(six.map((i) => rim(0, -i)), { looks: [FAN.out * s, -0.05, FAN.z + 0.62] });
+    p.face([[0.1 * s, -0.1, -2.3], [0.1 * s, 0.73, -2.3], [0.62 * s, 0.73, -3.3], [0.62 * s, -0.17, -3.1]], { both: 0.05 });
+  }
+}
 const PAINTS_APART = 4, SAMPLES = 60;
 /** The picture has a strip for each paint: along it the paint goes from its first colour to its second, and across it is the grain. */
 const SIZE = 256, WIDE = 64, HIGH = 36, EDGE = 3, ACROSS = SIZE / WIDE;
@@ -158,7 +197,8 @@ export { Object3D } from 'three';`,
     };
     const levels: HeroLevel[] = [{ index: whole.index, error: 0 }, await farther(FARTHER), await farther(CROWD)];
     levels[2]!.error = Math.max(levels[2]!.error, levels[1]!.error * 1.5);
-    const { surface, levels: light } = tidy(whole.surface, levels);
+    const last = new Plain({ ...whole, kind: (v) => list[v]!.strip }); plain(last);
+    const far = last.behind(levels), { surface, levels: light } = tidy(far.surface, far.levels);
 
     // ---- the movements
     /** What of it isn't at rest. `spin`: how far the fans are round, in radians. */
