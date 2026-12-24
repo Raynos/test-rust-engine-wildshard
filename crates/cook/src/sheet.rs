@@ -30,6 +30,14 @@ const SAMPLES: f32 = 3.0;
 const WIDEST: f32 = 576.0;
 /// The same for the second look at what is red: with less than a sample to a pixel thin things seem torn.
 const FINEST: f32 = 1600.0;
+/// Metres: what lies closer together is in one plane.
+const ONE_PLANE: f32 = 0.005;
+/// Metres: a hand's width. What is no further behind counts as in sight.
+const HAND: f32 = 0.1;
+/// Pixels: how far a border between two colours may move, which is a little more than a step may stray.
+const MOVED: f32 = 2.0;
+/// Of 255: what is less off isn't another colour.
+const OFF: f32 = 24.0;
 /// Metres: what is larger is looked at by cells of `CELL`.
 const LARGE: f32 = 12.0;
 const CELL: f32 = 8.0;
@@ -92,6 +100,8 @@ pub struct Zone {
     pub all: bool,
     /// So many of the things that are well at the first look get the second all the same.
     pub check: usize,
+    /// If there are any: only the things whose middle is at one of these places.
+    pub at: Vec<Vec3>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Hash, PartialOrd, Ord)]
@@ -117,8 +127,13 @@ pub struct Look {
     /// The largest stretch that is gone: how long, and how wide the source is there.
     pub gap: f32,
     pub width: f32,
-    /// Mean difference inside the common outline, of 255.
+    /// Difference of the mean colours of the common outline, of 255.
     pub color: f32,
+    /// Of a model, the best seen patch of a wrong colour: how good it is to see, 0 to 1, how long it is, and how far
+    /// off, of 255. It's a list of its own and not in the score, whose `color` is of the whole outline.
+    pub patched: f32,
+    pub patch: f32,
+    pub patch_off: f32,
     pub angle: u8,
     /// The coarsest step drawn, by its group.
     pub tier: u8,
@@ -200,7 +215,7 @@ impl Zone {
                 });
             }
         }
-        Ok(Self { groups, models, copies, break_one_in: 0, all: false, check: 0 })
+        Ok(Self { groups, models, copies, break_one_in: 0, all: false, check: 0, at: vec![] })
     }
 
     /// Whether a group is drawn, seen from `eye` in the metres of its model. The way to its ball and its error grow
@@ -709,6 +724,10 @@ struct View {
     h: usize,
 }
 
+fn mixed(c: &Colors, by: [f32; 3]) -> [f32; 3] {
+    [0, 1, 2].map(|k| (0..3).map(|v| c[v][k] as f32 * by[v]).sum())
+}
+
 impl View {
     fn new(angle: usize, lo: Vec3, hi: Vec3, scale: f32) -> Self {
         // From three sides: about level, a little from above, and nearly level again.
@@ -734,7 +753,8 @@ impl View {
         }
     }
 
-    fn draw(&self, into: &mut Mask, t: &Tri, c: &Colors, keep: &dyn Fn(Vec3) -> bool) {
+    /// Every sample of a triangle, with its three shares.
+    fn samples(&self, t: &Tri, mut each: impl FnMut(usize, [f32; 3])) {
         let p = t.map(|p| (Vec2::new(p.dot(self.right), p.dot(self.up)) - self.corner) * self.scale);
         let area = (p[1] - p[0]).perp_dot(p[2] - p[0]);
         if area.abs() < 1e-9 {
@@ -767,17 +787,37 @@ impl View {
             for x in from as usize..to.max(0.0) as usize {
                 let (a, b) = (a0 + da * x as f32, b0 + db * x as f32);
                 let g = 1.0 - a - b;
-                let at = t[0] * a + t[1] * b + t[2] * g;
-                let near = at.dot(self.back);
-                let i = y * self.w + x;
-                if near <= into.depth[i] || !keep(at) {
-                    continue;
-                }
-                into.depth[i] = near;
-                let mixed = [0, 1, 2].map(|k| c[0][k] as f32 * a + c[1][k] as f32 * b + c[2][k] as f32 * g);
-                into.color[i] = mixed;
+                each(y * self.w + x, [a, b, g]);
             }
         }
+    }
+
+    fn draw(&self, into: &mut Mask, t: &Tri, c: &Colors, keep: &dyn Fn(Vec3) -> bool) {
+        self.samples(t, |i, by| {
+            let at = t[0] * by[0] + t[1] * by[1] + t[2] * by[2];
+            let near = at.dot(self.back);
+            if near > into.depth[i] && keep(at) {
+                (into.depth[i], into.color[i]) = (near, mixed(c, by));
+            }
+        });
+    }
+
+    /// Where surfaces lie in one another, or at most `before` in front, nobody can say which is in sight: takes the one
+    /// most like the other side's.
+    fn alike(&self, into: &mut Mask, other: &Mask, t: &Tri, c: &Colors, before: f32) {
+        self.samples(t, |i, by| {
+            if !other.has(i) || !into.has(i) {
+                return;
+            }
+            let near = (t[0] * by[0] + t[1] * by[1] + t[2] * by[2]).dot(self.back);
+            let off = |v: &[f32; 3]| (0..3).map(|k| (v[k] - other.color[i][k]).abs()).fold(0.0, f32::max);
+            if (-ONE_PLANE..=before).contains(&(near - into.depth[i])) {
+                let v = mixed(c, by);
+                if off(&v) < off(&into.color[i]) {
+                    into.color[i] = v;
+                }
+            }
+        });
     }
 
     /// The point of a sample at a depth.
@@ -795,7 +835,7 @@ impl Mask {
     /// What stays in sight behind something that is nearer by more than a hand's width.
     fn under(&self, front: &Mask) -> Mask {
         let mut seen = self.clone();
-        for i in (0..self.depth.len()).filter(|&i| front.has(i) && front.depth[i] > self.depth[i] + 0.1) {
+        for i in (0..self.depth.len()).filter(|&i| front.has(i) && front.depth[i] > self.depth[i] + HAND) {
             (seen.depth[i], seen.color[i]) = (f32::MIN, [0.0; 3]);
         }
         seen
@@ -813,6 +853,31 @@ impl Mask {
     }
     fn has(&self, i: usize) -> bool {
         self.depth[i] > f32::MIN
+    }
+    /// The mean colour round each place, of the places that are `on`.
+    fn blurred(&self, on: &[bool], r: usize) -> Vec<[f32; 3]> {
+        if r == 0 {
+            return self.color.clone();
+        }
+        let (w, h) = (self.w as isize, self.h as isize);
+        // First along the lines, then across them.
+        let mut sum: Vec<[f32; 4]> =
+            self.color.iter().zip(on).map(|(c, &on)| if on { [c[0], c[1], c[2], 1.0] } else { [0.0; 4] }).collect();
+        for step in [1, w] {
+            let from = sum.clone();
+            for i in 0..from.len() {
+                let (x, y) = (i as isize % w, i as isize / w);
+                let (at, end) = if step == 1 { (x, w) } else { (y, h) };
+                let r = r as isize;
+                let (a, b) = ((-r).max(-at), r.min(end - 1 - at));
+                sum[i] = [0.0; 4];
+                for d in a..=b {
+                    let v = from[(i as isize + d * step) as usize];
+                    (0..4).for_each(|k| sum[i][k] += v[k]);
+                }
+            }
+        }
+        sum.iter().map(|v| [0, 1, 2].map(|k| v[k] / v[3].max(1.0))).collect()
     }
     /// How many of the places round each one hold something.
     fn round(&self, r: usize) -> Vec<f32> {
@@ -835,6 +900,55 @@ impl Mask {
         }
         out
     }
+}
+
+/// The largest patch of a wrong colour: how good it is to see (0 to 1), its length in pixels, and how far off it is.
+/// Blurred to a pixel, as one sees it. A place is right if the other side has its colour within `MOVED`, so that a
+/// border may move, but a stripe that wasn't there, or is gone, is wrong however small its share of the whole is.
+fn patch(s: &Mask, own: &Mask, dot: f32) -> (f32, f32, f32) {
+    let on: Vec<bool> = (0..s.depth.len()).map(|i| s.has(i) && own.has(i)).collect();
+    let far = |a: &[f32; 3], b: &[f32; 3]| (0..3).map(|k| (a[k] - b[k]).abs()).fold(0.0, f32::max);
+    if !(0..on.len()).any(|i| on[i] && far(&s.color[i], &own.color[i]) > OFF) {
+        return (0.0, 0.0, 0.0);
+    }
+    let sides = [s.blurred(&on, (dot / 2.0) as usize), own.blurred(&on, (dot / 2.0) as usize)];
+    let r = (MOVED * dot).round().max(1.0) as usize;
+    let mut off = vec![0.0f32; on.len()];
+    for i in (0..on.len()).filter(|&i| on[i] && far(&sides[0][i], &sides[1][i]) > OFF) {
+        let (x, y) = (i % s.w, i / s.w);
+        for (a, b) in [(0, 1), (1, 0)] {
+            let mut least = f32::MAX;
+            'round: for v in y.saturating_sub(r)..(y + r + 1).min(s.h) {
+                for j in v * s.w + x.saturating_sub(r)..v * s.w + (x + r + 1).min(s.w) {
+                    if on[j] {
+                        least = least.min(far(&sides[a][i], &sides[b][j]));
+                        if least <= OFF {
+                            break 'round;
+                        }
+                    }
+                }
+            }
+            off[i] = off[i].max(if least > OFF { least } else { 0.0 });
+        }
+    }
+    let (name, size) = islands(&|i| off[i] > 0.0, s.w, s.h, 1);
+    let mut of = vec![([usize::MAX, usize::MAX, 0, 0], 0.0f32); size.len()];
+    for (i, &n) in name.iter().enumerate().filter(|n| *n.1 > 0) {
+        let ((b, sum), x, y) = (&mut of[n as usize], i % s.w, i / s.w);
+        *b = [b[0].min(x), b[1].min(y), b[2].max(x + 1), b[3].max(y + 1)];
+        *sum += off[i];
+    }
+    let mut worst = (0.0, 0.0, 0.0);
+    for ((b, sum), n) in of.iter().zip(&size).skip(1) {
+        let long = Vec2::new((b[2] - b[0]) as f32, (b[3] - b[1]) as f32).length();
+        let (wide, off) = (*n as f32 / long / dot, sum / *n as f32);
+        let long = long / dot;
+        let seen = ((long - 3.0) / 5.0).clamp(0.0, 1.0) * wide.min(1.0) * ((off - 16.0) / 48.0).clamp(0.0, 1.0);
+        if seen > worst.0 {
+            worst = (seen, long, off);
+        }
+    }
+    worst
 }
 
 /// Numbers what hangs together, counting places at most `gap` apart as touching. 0 is nothing.
@@ -1021,6 +1135,7 @@ fn look(
     let mut round = view.empty();
     source.iter().zip(paint).for_each(|(t, p)| view.draw(&mut round, t, p, &|q| near(q, true)));
     drawn.iter().for_each(|(t, p, sure)| view.draw(&mut c, t, p, &|q| near(q, *sure)));
+    drawn.iter().for_each(|(t, p, _)| view.alike(&mut c, &s, t, p, ONE_PLANE));
     let mask = |l: &Drawn| {
         let mut m = view.empty();
         l.iter().for_each(|(t, p)| view.draw(&mut m, t, p, &|_| true));
@@ -1079,7 +1194,16 @@ fn look(
         (Some(Front::All(beside, front)), Some(own)) => {
             let (mut before, after, o) = (view.empty(), mask(&front), ours(own));
             beside.iter().filter(|b| b.2).for_each(|(t, p, _)| view.draw(&mut before, t, p, &|_| true));
-            let (seen, left) = (s.under(&before), o.under(&after));
+            let (mut seen, mut left) = (s.under(&before), o.under(&after));
+            // A board a hand's width behind a beam counts as in sight, but the colour there is the beam's.
+            for i in 0..seen.depth.len() {
+                if seen.has(i) && before.depth[i] > seen.depth[i] {
+                    seen.color[i] = before.color[i];
+                }
+            }
+            drawn.iter().for_each(|(t, p, _)| view.alike(&mut left, &seen, t, p, ONE_PLANE));
+            // Leaves with holes in them may be what one sees there, or not.
+            beside.iter().filter(|b| !b.2).for_each(|(t, p, _)| view.alike(&mut seen, &left, t, p, HAND));
             // Where the thing was, something may stand in front now that didn't quite before.
             let mut drawn = stands.clone();
             for i in 0..drawn.depth.len() {
@@ -1099,6 +1223,10 @@ fn look(
         _ => (judge(&s, &round, &stands, &c, dot, list, count_added, None), c),
     };
     (l.distance, l.angle) = (away, angle as u8);
+    // Beside other things nobody can say whose a small patch is.
+    if place.is_none() && list == List::Things {
+        (l.patched, l.patch, l.patch_off) = patch(&s, &c, dot);
+    }
     (l, [s, c])
 }
 
@@ -1289,9 +1417,11 @@ impl Thing {
                 if let Some(p) = there.iter().map(|t| t.1).max_by_key(|p| z.groups[p.group as usize].tier) {
                     (l.tier, l.group) = (z.groups[p.group as usize].tier, p.group);
                 }
+                let patch = if l.patched > worst.patched { l } else { worst };
                 if l.score > worst.score || angle == 0 {
                     worst = l;
                 }
+                (worst.patched, worst.patch, worst.patch_off) = (patch.patched, patch.patch, patch.patch_off);
             }
             looks.push(worst);
         }
@@ -1341,7 +1471,9 @@ pub struct Shot {
 /// stands for all. `cleared`: pictures of so many, evenly spread, that were red at the first look and aren't any more.
 /// Last, how many of the well ones were checked, and how many of those are red after all.
 pub fn sheet(z: &Zone, shots: usize, cleared: usize) -> (Vec<Row>, Vec<Shot>, [usize; 2]) {
-    let (list, whole) = things(z);
+    let (mut list, whole) = things(z);
+    let here = |t: &Thing| z.at.iter().any(|p| p.distance((t.lo + t.hi) / 2.0) < 0.6);
+    list.retain(|t| z.at.is_empty() || here(t));
     // What is red is looked at again, finer, with what stands beside it and in front of it: a tree that stands once has
     // its leaves there, and a tree at a cliff isn't taken for the cliff.
     let small = |t: &Thing| matches!(t.list, List::Things | List::Crowns);
@@ -1583,6 +1715,71 @@ mod tests {
         assert_eq!(score(&ground, true).lost, 0.0, "if it were its own");
         let l = score(&[&whole[..], &ground].concat(), false);
         assert!(l.score < 5.0, "{l:?}");
+    }
+
+    #[test]
+    fn of_two_surfaces_in_one_plane_either_may_be_in_sight() {
+        let wall = post(0.0, 8.0, 2.0);
+        let (red, blue) = (vec![[[200, 40, 40, 255]; 3]; 12], vec![[[40, 40, 200, 255]; 3]; 12]);
+        // A skin of another colour round it, that belongs to something else.
+        let score = |by: f32| {
+            let skin: Vec<Tri> = wall.iter().map(|t| t.map(|p| p * (1.0 + by))).collect();
+            let own = wall.iter().zip(&red);
+            let list: Vec<_> = own.chain(skin.iter().zip(&blue)).map(|(t, c)| (t, c, true)).collect();
+            let all = |_: Vec3| true;
+            let near = |_: Vec3, _: bool| true;
+            let box_ = bounds(&wall);
+            look(&wall, &red, &list, &near, None, None, &all, box_, 0, 100.0, List::Things, true, None, WIDEST, false).0
+        };
+        let l = score(0.0001);
+        assert!(l.color < 5.0, "in one plane: {l:?}");
+        assert!(score(0.05).color > 100.0, "well in front of it");
+    }
+
+    #[test]
+    fn a_board_just_behind_a_beam_has_the_colour_one_sees_there() {
+        let (board, beam) = (post(0.0, 8.0, 1.0), post(-0.05, 8.05, 1.1));
+        let (red, blue) = (vec![[[200, 40, 40, 255]; 3]; 12], vec![[[40, 40, 200, 255]; 3]; 12]);
+        let score = |now: &[Colors]| {
+            let list: Vec<_> = board.iter().zip(&blue).chain(beam.iter().zip(now)).map(|(t, c)| (t, c, true)).collect();
+            let beside: Vec<_> = beam.iter().zip(&red).map(|(t, c)| (*t, c, true)).collect();
+            let all = |_: Vec3| true;
+            let near = |_: Vec3, _: bool| true;
+            let front = Front::All(&beside, beam.iter().copied().zip(now).collect());
+            let (box_, list_) = (bounds(&board), List::Things);
+            let own: Option<&dyn Fn(Vec3) -> bool> = Some(&all);
+            look(&board, &blue, &list, &near, own, None, &all, box_, 0, 100.0, list_, true, Some(front), WIDEST, false)
+                .0
+        };
+        assert!(score(&red).color < 1.0, "as it was");
+        assert!(score(&blue).color > 100.0, "the beam has turned blue");
+    }
+
+    #[test]
+    fn a_stripe_of_a_wrong_colour_is_listed_and_a_border_that_moves_a_little_is_not() {
+        // A red wall of 34 by 136 pixels, blue from 4 m up.
+        let paint = |c: [u8; 3]| vec![[[c[0], c[1], c[2], 255]; 3]; 12];
+        let (red, blue, orange) = (paint([255, 70, 40]), paint([40, 40, 200]), paint([255, 160, 80]));
+        let wall = |border: f32| [post(0.0, border, 2.0), post(border, 8.0, 2.0)].concat();
+        let two = [red, blue].concat();
+        let score = |border: f32, stripe: &[Tri]| {
+            let now = wall(border);
+            let list: Vec<_> =
+                now.iter().zip(&two).chain(stripe.iter().zip(&orange)).map(|(t, c)| (t, c, true)).collect();
+            let all = |_: Vec3| true;
+            let (box_, near) = (bounds(&now), |_: Vec3, _: bool| true);
+            let source = wall(4.0);
+            look(&source, &two, &list, &near, None, None, &all, box_, 0, 100.0, List::Things, true, None, WIDEST, false)
+                .0
+        };
+        let l = score(4.0, &[]);
+        assert!(l.score == 0.0, "{l:?}");
+        let l = score(4.08, &[]);
+        assert!(l.score < 1.0 && l.patched == 0.0, "moved by 1.4 pixels: {l:?}");
+        let l = score(4.0, &post(2.0, 2.2, 2.02));
+        assert!(l.patched > 0.8 && l.patch > 30.0 && l.color < 10.0, "a stripe of 3 pixels: {l:?}");
+        let l = score(4.5, &[]);
+        assert!(l.patched > 0.8, "moved by 8 pixels: {l:?}");
     }
 
     #[test]

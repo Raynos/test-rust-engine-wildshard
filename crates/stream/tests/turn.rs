@@ -66,6 +66,28 @@ fn a_sudden_turn_loads_what_is_seen_now() {
     assert!(all[0] * 10 < all[1] * 9, "{all:?} frames to 2 px");
 }
 
+/// Whoever turns round wants what is on its way and is in view now before all else. The loaders may have put it last.
+#[test]
+fn a_sudden_turn_says_what_is_more_urgent_now() {
+    let world = world();
+    // So slow that a lot is on its way at any time.
+    let mut rig = Rig::new(Config::laptop(), Net { bytes_per_s: 6.0e6, ..Net::local() }, &world, 7);
+    rig.step = 1.0 / 60.0;
+    let at = WorldPos::new(0, 0, [40.0, 30.0, 60.0]);
+    let mut unseen = std::collections::HashSet::new();
+    for f in 0..900 {
+        rig.brain.look([0.0, -0.1, 1.0]);
+        rig.frame(at, [0.0; 3], f == 0, &mut |f| f());
+        unseen.extend(rig.brain.asks().iter().filter(|a| a.px == 0.0).map(|a| a.ticket));
+        assert!(f == 0 || rig.brain.sooner().is_empty(), "nobody turned");
+    }
+    rig.brain.look([0.0, -0.1, -1.0]);
+    rig.frame(at, [0.0; 3], false, &mut |f| f());
+    let sooner = rig.brain.sooner();
+    println!("{} are more urgent now", sooner.len());
+    assert!(!sooner.is_empty() && sooner.iter().all(|s| s.px > 0.0 && unseen.contains(&s.ticket)));
+}
+
 /// Turns half round in so many seconds, at rest in a pool that is too small to hold all round. Returns the seconds from
 /// the end of the turn until nothing in view is off by more than 3 pixels, and the most things that changed at once in a
 /// frame: in the first `new` ones, and after them.

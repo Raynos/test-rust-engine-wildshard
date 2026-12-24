@@ -101,6 +101,7 @@ Who: **zones** (sources and picture blocks), **cook** (cook and file form), **gr
 | 24 | Pale things as dull as the room's | Brasscap | zones | 220d1fa7 |
 | 25 | Each lamp's own colour | Brasscap | zones | 418e525d |
 | 26 | Soft round lights | Glowfen | zones | 74818675, 49577afb |
+| 27 | Plants aren't solid | Cratefall | zones | 2c2614ae |
 
 ## Proof, and what it costs
 
@@ -150,6 +151,7 @@ and not measured.
 | 24 | Nearer to the room in 4 views; 3 other things | **yes** | 0 est. |
 | 25 | Nearer to the room in 12 views | **yes**, 10 of 12 | ? |
 | 26 | Pairs at 1, 5, 40 m; film; card's time | **yes** | in 23 |
+| 27 | Cooked with and without it | **yes** | -0.08 |
 
 11 blocks everything else: the writer rightly refuses Driftwood's file as it is, and all
 ten zones have to pass that check. 12 is in tonight's files already.
@@ -732,6 +734,16 @@ diamonds near the camera.
   1.3 now. No view had many large dots over each other.
 - **Names** are drawn after the lights, so a light can't cover them (from the code).
 
+## 27. Cratefall: plants aren't solid
+
+The cards of the herbs and firs were solid, because their material was called "herb" and
+the cook goes by the name. Now it is "herb leaves".
+
+- **Pack:** built again, 304,138,304 bytes. Against the one before only these two names
+  differ, everything else is the same byte for byte.
+- **File:** cooked with and without it, all that is drawn is the same byte for byte. 91 KB
+  less is solid, and the file is 82 KB smaller.
+
 ## The ten packs
 
 Built from main on 24 December, about 10:00, with Chrome's check of the shaders, and held
@@ -743,7 +755,7 @@ pictures, movers. Everything that differs:
 | Village, Driftwood | nothing, byte for byte | |
 | Glowfen | low mist, light on trees, shader for what glows, lights | 23, 26 |
 | Nalati | the wooden solid faces up | 18b |
-| Cratefall | lift's mast 0.5 m higher; 81 unused lake points gone | 22 |
+| Cratefall | lift's mast 0.5 m higher; 81 unused points; a name | 22, 27 |
 | Signal Dunes | two spaces in one shader | |
 | Sky Reach | the wall round the zone; the ponds' floor holds | 3, 4b |
 | Mossgate | water, noise, 11 shaders that read it | 2, 15d, 20 |
@@ -790,6 +802,29 @@ some 40 to 70 m of the player as near shade, and leaves it dark. Ours counts onl
 
 ## After the recook
 
+- **All zones, the order in the file:** pieces that are seen together should lie side by
+  side. Today what the first view wants is scattered over the file, so a first visit at
+  50 Mbit/s asks for 1,200 to 1,600 runs of pieces, although each may skip 96 KB (four
+  recorded visits, replayed with 39.1's planner). GitHub Pages refuses everything after
+  some thousands of requests in a few minutes. The aim is 600. Not tried.
+- **Smoke, flames and soft light that end too early,** in four zones, as one cure: a thing
+  should end where its shader hides it, not where the painted look begins. Today it is
+  gone from 71 to 82 m on a screen with 720 rows, 134 to 155 m with 1,330 and 198 to 218 m
+  with 1,964. Its shader shows it up to 241 m, in Sky Reach to 189 or 412 m. Found by the tool `hides`, which runs the shaders. The
+  same in the packs online. Not looked at in pictures yet.
+
+  | Zone | Things | How many |
+  | --- | --- | --- |
+  | Nalati | smoke, fires, the barrow's torches | 82 |
+  | Mossgate | flames, smoke | 80 |
+  | Sky Reach | soft light, storm, bridge of light | 10 |
+  | Brasscap | the loco's plume, smoke, fires | 3 |
+
+- **`hides` in every check:** `wshard check` calls this tool, but its source wasn't on main,
+  so it only said "Not checked". It is ported and waits for the last cook, since it
+  touches the cook's code.
+- **Driftwood, footprints in the sand:** 83 things, the other way round. They still show
+  between 95 and 148 m, though their shader has hidden them. Less visible.
 - **Nalati, lighter:** the 47 stone warriors as copies of one shape instead of welded into
   the camp. Main's folder held a first try (`camp-kit.ts`, `copies.ts`, `slim.ts`), never
   finished. What it saves wasn't measured.

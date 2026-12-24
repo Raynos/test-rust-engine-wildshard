@@ -1,10 +1,10 @@
 //! models <zone file> <out.json> [--shots <of each list>] [--cleared <so many>] [--break <one in so many>] [--all]
-//!     [--check <so many>]
+//!     [--check <so many>] [--at "<x,y,z> <x,y,z> ..."]
 //!
 //! Every thing of a zone, scored, worst first, and whether the zone may go out like that. `--shots` and `--cleared`
 //! make pictures: of the worst, and of what was red only at the first look. `--break` leaves out clusters, to see that
 //! it's noticed. `--all` gives everything the fine second look, to see that nothing is missed without it, and
-//! `--check` gives it to so many that are well at the first look.
+//! `--check` gives it to so many that are well at the first look. `--at` scores only what has its middle there.
 fn main() {
     let a: Vec<String> = std::env::args().skip(1).collect();
     let file = std::fs::read(&a[0]).expect("the zone file");
@@ -16,6 +16,11 @@ fn main() {
         zone.break_one_in = a[i + 1].parse().expect("a number");
     }
     zone.all = a.iter().any(|v| v == "--all");
+    if let Some(i) = a.iter().position(|v| v == "--at") {
+        let number = |v: &str| v.parse::<f32>().expect("metres");
+        let place = |p: &str| <[f32; 3]>::try_from(p.split(',').map(number).collect::<Vec<_>>()).expect("x,y,z");
+        zone.at = a[i + 1].split(' ').map(|p| place(p).into()).collect();
+    }
     let start = std::time::Instant::now();
     let number =
         |name: &str| a.iter().position(|v| v == name).map_or(0, |i| a[i + 1].parse::<usize>().expect("a number"));

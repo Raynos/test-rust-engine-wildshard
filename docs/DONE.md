@@ -17,8 +17,8 @@ was a first one. Four times in one night a yes came from too few looks.
       ten zones in a visible Chrome window on the M5 Max, with at most 1 frame
       in 1,000 late. Needs Jake's yes for the window.
 - [ ] **200 other players.** Proof: at most 1.0 ms on the card in Glowfen and
-      in the village, quiet. Now 1.67 ms in Glowfen with release 38's hero
-      files, 2.49 with the old ones. The village had 0.80 before them.
+      in the village, quiet. No number now: the old ones were taken while
+      the card's clock was low, so they said more about the clock.
 - [ ] **No jumps between models.** Proof: the film of a half turn and of a fast
       flight in every zone, looked at frame by frame, shows no change.
       The first visit to every zone shows no step in the sky either; in
@@ -113,8 +113,7 @@ was a first one. Four times in one night a yes came from too few looks.
       starts as a pale figure. Proof: pictures from two tabs.
 - [ ] **Names over heads.** Proof: two tabs, readable at 40 m, hidden behind
       a wall, and still at most 1.0 ms for 200 players.
-      Not yet: 200 people with names cost 1.67 ms on the card in Glowfen with
-      release 38's hero files, and 2.49 ms with those before (24 December).
+      Not yet. For the cost see "200 other players" above.
 - [ ] **Waving.** Proof: two tabs, on foot and from a mount, on a computer and
       with the button at phone size. In the engine since release 38, not yet
       seen in two real tabs. The inhabitants wave.

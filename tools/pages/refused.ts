@@ -40,25 +40,27 @@ const rules = (): Rule[] => ([
   ['the middle of the world', (n, zones) => n.endsWith('.wshard') && zones > 250, 3],
 ] as [string, Rule['fits'], number][]).map(([what, fits, seconds]) => ({ what, fits, seconds, from: 0, to: 0 }));
 
+/** `says`: only what one sees of it. The menu lies over the loading screen, whose text is there all the same. */
 const LOOK = `(() => {
+  const seen = (pick) => { const e = document.querySelector(pick); return e?.checkVisibility({ visibilityProperty: true, opacityProperty: true }) ? e.innerText.replace(/\\s+/g, " ").trim() : ""; };
   const how = window.loadingScreen?.progress?.() ?? {}, button = document.querySelector("#menu .early");
-  return { all: document.body?.innerText.replace(/\\s+/g, " ").trim().slice(0, 3000) ?? "", isolated: self.crossOriginIsolated, cards: document.querySelectorAll("#menu .card").length,
+  const flies = document.getElementById("menu")?.dataset.mode === "flying";
+  return { says: seen("#slower") || (flies ? seen("#sharpening") : seen("#menu") ? seen("#menu .come") : seen("#loading")), all: document.body?.innerText.replace(/\\s+/g, " ").trim().slice(0, 3000) ?? "", isolated: self.crossOriginIsolated, cards: document.querySelectorAll("#menu .card").length,
     button: !!button && !button.disabled && button.checkVisibility(), ready: !!how.ready, frames: window.engine2?.progress?.()?.frames ?? 0, mode: document.getElementById("menu")?.dataset.mode ?? "" };
 })()`;
-interface Look { all: string; isolated: boolean; cards: number; button: boolean; ready: boolean; frames: number; mode: string }
+interface Look { says: string; all: string; isolated: boolean; cards: number; button: boolean; ready: boolean; frames: number; mode: string }
 
 async function visit(name: string, engine: string): Promise<string[]> {
   const wrong: string[] = [], reports: string[] = [], all = rules(), chrome = name === 'chrome';
   const site = await serve(page!, data!, work), looks: [at: number, look: Look][] = [];
   site.line(Number(o.mbit), 50);
-  let zones = 0, now: Rule | null = null, calm = 0;
+  let zones = 0, now: Rule | null = null;
   const reload: Rule = { what: 'loaded again meanwhile', fits: () => false, seconds: 7, from: 0, to: 0 };
   site.refuseThese((n) => {
     const at = Date.now();
     zones += n.endsWith('.wshard') ? 1 : 0;
-    if (now && at >= now.to) [now, calm] = [null, at];
-    // A moment of peace in between, or two of them would be one.
-    if (!now && at - calm > 1000) {
+    if (now && at >= now.to) now = null;
+    if (!now) {
       now = all.find((r) => !r.from && r.fits(n, zones)) ?? null;
       if (now) [now.from, now.to] = [at, at + now.seconds * 1000];
     }
@@ -100,6 +102,7 @@ async function visit(name: string, engine: string): Promise<string[]> {
     all.push(reload);
     await p.reload({ waitUntil: 'commit' }).catch((e: Error) => wrong.push(`it can't be loaded again: ${e.message.slice(0, 200)}`));
     if (!(await until(6, (l) => l.isolated && l.cards === 10))) wrong.push(`loaded again while the server refuses, it isn't the page: ${last?.all.slice(0, 300)}`);
+    await until(6, (l) => /asked us to slow down/.test(l.says));
     await p.screenshot({ path: join(out, `${name}-again.png`), timeout: 10_000 }).catch(() => {});
     await pressed();
 
@@ -108,9 +111,11 @@ async function visit(name: string, engine: string): Promise<string[]> {
     for (const r of all.filter((r) => r.from)) {
       const its = refused.filter((a) => a.at >= r.from && a.at < r.to), begins = its[0]?.at;
       if (!begins) { console.log(`      ${name}, ${r.what}: nobody asked`); continue; }
-      const early = site.asked.filter((a: Asked) => a.at > begins + 1500 && a.at < begins + 3900), says = looks.filter(([at, l]) => at > begins && at < r.to + 60_000 && /asked us to slow down/.test(l.all));
+      // After each load the browser itself looks whether there is a new service worker. Nobody can hold that back.
+      const mine = r === reload ? site.asked.filter((a) => a.name !== 'isolate.js') : site.asked;
+      const early = mine.filter((a: Asked) => a.at > begins + 1500 && a.at < begins + 3900), says = looks.filter(([at, l]) => at > begins && at < r.to + 60_000 && /asked us to slow down/.test(l.says));
       const next = site.asked.find((a) => a.at > begins + 1500 && a.status !== 429);
-      console.log(`      ${name}, ${r.what}: ${its.length} refused in ${r.seconds} s, ${early.length} in the middle of the pause, answered again ${next ? `${((next.at - begins) / 1000).toFixed(1)} s later` : 'never'}, ${says.length ? `it says "${/[^.]*asked us to slow down\.[^.]*\./.exec(says[0]![1].all)?.[0].trim()}"` : 'it says nothing'}`);
+      console.log(`      ${name}, ${r.what}: ${its.length} refused in ${r.seconds} s, ${early.length} in the middle of the pause, answered again ${next ? `${((next.at - begins) / 1000).toFixed(1)} s later` : 'never'}, ${says.length ? `one reads "${says[0]![1].says.slice(-160)}"` : 'one reads nothing of it'}`);
       if (early.length > 0) wrong.push(`${r.what}: ${early.length} requests in the middle of the pause: ${[...new Set(early.map((a) => a.name))].slice(0, 5).join(', ')}`);
       if (!says.length) wrong.push(`${r.what}: the page never says so`);
     }

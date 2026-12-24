@@ -37,7 +37,7 @@ use crate::brief::{self, Brief, GRADE_WORDS};
 use crate::camera::{Camera, Edge, WorldPos};
 use crate::closing::ROOM;
 use crate::feet;
-use crate::fetcher::eye_out;
+use crate::fetcher::{Stage, eye_out};
 use crate::fits;
 use crate::grade::Grades;
 use crate::layout::{Layout, Place};
@@ -91,6 +91,12 @@ const NO_MORE: [f32; 2] = [1.0, 3.0];
 const PATIENCE: [f64; 2] = [10_000.0, 30_000.0];
 /// Seconds without anything on its way before a view counts as complete.
 const CALM: f64 = 0.3;
+/// Milliseconds without anything missing in view before the loaders hear that the picture is sharp. While it gets there,
+/// the next step is known within a fraction of that.
+const SHARP: f64 = 500.0;
+/// What is missing where nobody looks comes after what is missing in the picture, and after what a flight needs within
+/// so many seconds.
+const UNSEEN: f32 = 2.0;
 /// Bytes a second and seconds for an answer, once all of the world is on the disk.
 const FROM_DISK: [f32; 2] = [200e6, 0.01];
 /// Seconds without a single page, while some are missing, before the page says so.
@@ -273,7 +279,9 @@ pub struct World {
     line_brings: Rc<Cell<Option<[f32; 2]>>>,
     told_at: f64,
     told_from: Option<WorldPos>,
-    told_fit: bool,
+    told_stage: Stage,
+    /// Since when nothing is missing in view, in milliseconds. Infinite while something is.
+    whole_since: f64,
     /// The cell whose neighbours the loaders keep open, and how many bytes all of them together.
     told_near: Option<([i32; 2], u32)>,
     keep_open: u32,
@@ -608,7 +616,8 @@ impl World {
             line_brings,
             told_at: 0.0,
             told_from: None,
-            told_fit: false,
+            told_stage: Stage::Opens,
+            whole_since: f64::INFINITY,
             told_near: None,
             keep_open: keep_open(r),
             idle_for: 0.0,
@@ -1544,10 +1553,18 @@ impl World {
             );
             ask.set(5, near.into());
             // What the picture lacks now comes first, the worst of it before the rest.
-            let rank = if a.px > 0.0 { -a.px } else { a.due_in };
+            // Until one can fly, what nobody sees goes with it: whoever turns round at take-off must see no holes.
+            let rank = match a.px > 0.0 {
+                true => -a.px,
+                false if self.fit_here && a.due_in <= 0.0 => UNSEEN,
+                false => a.due_in,
+            };
             ask.set(6, rank.into());
             self.asked_of[a.ticket as usize % TICKETS] = a.content;
             self.loaders.ask(a.content, ask);
+        }
+        for s in self.brain.sooner() {
+            self.loaders.sooner([self.turn, s.ticket], -s.px);
         }
         self.order_lists(r);
         parts.was(part::LIST, now_ms());
@@ -1559,12 +1576,23 @@ impl World {
     /// Tells the worker that downloads where the camera is, so that it can load ahead.
     fn tell_line(&mut self, at: WorldPos) {
         let now = now_ms();
+        let s = &self.brain.stats;
+        let is_whole = self.fit_here && s.near_px.iter().chain(&s.seen_px).all(|&px| px == 0.0);
+        self.whole_since = match is_whole {
+            true => self.whole_since.min(now),
+            false => f64::INFINITY,
+        };
+        let stage = match self.fit_here {
+            false => Stage::Opens,
+            true if now - self.whole_since < SHARP => Stage::Flies,
+            true => Stage::Sharp,
+        };
         let time = (now - self.told_at) / 1000.0;
-        // That one can fly now is said at once: the other zones wait for it.
-        if time < 0.5 && self.told_fit == self.fit_here {
+        // Each new stage is said at once: the other zones wait for the flight.
+        if time < 0.5 && self.told_stage == stage {
             return;
         }
-        self.told_fit = self.fit_here;
+        self.told_stage = stage;
         let from = |p: WorldPos| {
             let [x, z] = p.cell.map(|c| c as f32 * CELL_METRES);
             p.pos + glam::Vec3::new(x, 0.0, z)
@@ -1579,7 +1607,7 @@ impl World {
             true => Vec::new(),
             false => self.closed_in_view(),
         };
-        let news = eye_out(eye.into(), speed.min(1_000.0), self.fit_here, &shown);
+        let news = eye_out(eye.into(), speed.min(1_000.0), stage, &shown);
         self.loaders.tell_first(&news);
         let near = Some((at.cell, self.keep_open));
         if self.told_near != near {

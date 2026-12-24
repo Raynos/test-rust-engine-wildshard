@@ -198,7 +198,7 @@ export function convert(room: Room, maps: Maps, worlds: Record<Place, Object3D>)
     if (g.attributes.aFlutter) return put(o, at, 'standards', plain(g, m.color, ['aFlutter']), material(things.cloth, { base: picture(m.map) }, DOUBLE));
     if (g.attributes.aMRE) return put(o, at, 'hoverboards', dyed(g, m), material(things.board, { base: picture(m.map2.value) }));
     if (m.type === 'MeshStandardMaterial' && m.normalMap && m.roughnessMap) { const p = plain(g, m.color); return put(o, at, 'stones', p, material(things.stone, { base: picture(m.map), detail: picture(m.normalMap), arm: picture(m.roughnessMap) }, m.side === 2 ? DOUBLE : {})); }
-    if (m.type === 'MeshStandardMaterial' && m.alphaTest > 0 && m.side === 2) return put(o, at, 'herbs', plain(g, m.color), material(things.herb, { base: picture(m.map) }, { ...CUT, cutoff: m.alphaTest }));
+    if (m.type === 'MeshStandardMaterial' && m.alphaTest > 0 && m.side === 2) return put(o, at, 'herbs', plain(g, m.color), material(things.herb, { base: picture(m.map) }, { ...CUT, cutoff: m.alphaTest, name: 'herb leaves' }));
     if (m.type === 'MeshStandardMaterial' && at === 'outside' && within(o, 'Mainspring')) {
       const hex = m.color.getHex(); if (hex === 0xa7c0b9 || hex === 0x60827e) return put(o, at, 'fountain', plain(g, m.color), material(things.fountain, { pool: hex === 0x60827e ? 1 : 0 }, hex === 0x60827e ? {} : { alpha: 'blend' }));
       return put(o, at, 'fountain', plain(g, m.color), material(things.casting, { base: picture(m.map), rough: m.roughness, metal: m.metalness }));
