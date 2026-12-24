@@ -33,6 +33,8 @@ const WAKES: f32 = 0.3;
 const TOUCHES: f32 = 0.05;
 /// Metres that a body is smaller than what is drawn, to each side: many are sunk into the ground a little.
 const SHY: f32 = 0.01;
+/// Metres by which a box's edges are round. Where a lift's floor meets the landing, a sharp one would catch and topple.
+const SOFT: f32 = 0.02;
 /// The ground is gathered so many metres round a body, and anew when it has moved by a part of that.
 const ROUND: f32 = 0.6;
 /// For so many bodies in one frame: a whole stack that wakes takes a few frames, and none of them is long.
@@ -244,7 +246,9 @@ impl Block {
         if self.round {
             SharedShape::cylinder(h.y, h.x)
         } else {
-            SharedShape::cuboid(h.x, h.y, h.z)
+            let soft = SOFT.min(h.min_element() * 0.5);
+            let h = h - soft;
+            SharedShape::round_cuboid(h.x, h.y, h.z, soft)
         }
     }
     fn pose(&self) -> Pose {

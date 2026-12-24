@@ -276,7 +276,7 @@ impl Tumble {
         for p in self.world.narrow_phase.contact_pairs_with(me) {
             let (other, way) = if p.collider2 == me { (p.collider1, 1.0) } else { (p.collider2, -1.0) };
             let up = |m: &ContactManifold| m.data.normal.y * way > 0.5 && !m.data.solver_contacts.is_empty();
-            if !p.manifolds().iter().any(up) {
+            if !p.solver_manifolds().iter().any(up) {
                 continue;
             }
             let body = self.world.colliders.get(other).and_then(|c| c.parent());

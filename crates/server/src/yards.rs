@@ -555,7 +555,7 @@ impl Kind {
 }
 
 /// The names of a world's kinds and which one each cell has, from a world file, new or old.
-fn plan(bytes: &[u8]) -> Result<(Vec<String>, Vec<u32>), format::Error> {
+pub fn plan(bytes: &[u8]) -> Result<(Vec<String>, Vec<u32>), format::Error> {
     let words = aligned(bytes);
     let bytes = &bytemuck::cast_slice::<_, u8>(&words)[..bytes.len()];
     let of = |cells: &[format::world::WorldCell]| cells.iter().map(|c| c.shard).collect();

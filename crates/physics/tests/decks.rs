@@ -169,10 +169,12 @@ fn a_crate_pushed_off_a_deck_stays_where_it_falls() {
     p.stands(p.at(0) + Vec3::X * 0.9);
     p.go(Vec3::NEG_X, 1.7);
     p.stands(Vec3::new(-8., 0., -8.));
+    p.go(Vec3::ZERO, 0.5);
     let was = p.at(0);
     assert!(was.x < -0.5, "{was}");
     p.until(Vec3::ZERO, 20.0);
-    assert!(p.at(0).distance(p.at(0).with_y(0.)) < 0.02 && p.at(0).x < -0.5 && p.at(0).z.abs() < 1.0, "{}", p.at(0));
+    println!("pushed back to {was}, and at last at {}", p.at(0));
+    assert!(p.at(0).distance(was) < 0.3 && p.at(0).y.abs() < 0.02, "{}", p.at(0));
 }
 
 #[test]

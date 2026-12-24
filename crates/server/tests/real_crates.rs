@@ -4,11 +4,10 @@
 
 mod pages;
 
-use format::worldfile::{WORLD_MAJOR, WorldFront};
 use glam::Vec3;
 use pages::zone::Zone;
 use pages::{Page, World};
-use server::yards::Yards;
+use server::yards::{Yards, plan};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use touch::{Body, Carries, Loose, Near, Touch, Water};
@@ -31,12 +30,8 @@ fn text(data: &Path, ending: &str) -> String {
 /// All zones with loose things. `winds`: the text that has those.
 fn zones(data: &Path, winds: &str) -> Vec<Real> {
     let world = std::fs::read(data.join("world.wsworld")).expect("world.wsworld");
-    let mut words = vec![0u128; world.len().div_ceil(16)];
-    bytemuck::cast_slice_mut::<_, u8>(&mut words)[..world.len()].copy_from_slice(&world);
-    let world = &bytemuck::cast_slice::<_, u8>(&words)[..world.len()];
-    assert_eq!(world.get(8..10), Some(&WORLD_MAJOR.to_le_bytes()[..]));
-    let front = WorldFront::read(world).expect("a world");
-    let side = (front.cells.len() as f64).sqrt() as i32;
+    let (names, cells) = plan(&world).expect("a world");
+    let side = (cells.len() as f64).sqrt() as i32;
     let (mut carries, mut water) = (
         Carries::read_all(&text(data, "carries")).expect("the decks"),
         Water::read_all(&text(data, "water")).expect("the water"),
@@ -47,8 +42,8 @@ fn zones(data: &Path, winds: &str) -> Vec<Real> {
             continue;
         }
         let is_it = |n: &String| n.trim_end_matches(".wshard") == name;
-        let zone = front.names.iter().position(is_it).expect("its number");
-        let cell = front.cells.iter().position(|c| c.shard as usize == zone);
+        let zone = names.iter().position(is_it).expect("its number");
+        let cell = cells.iter().position(|c| *c as usize == zone);
         let cell = cell.expect("a cell with it") as i32;
         let path = data.join(format!("{name}.wshard"));
         let file = Zone::open(path.to_str().expect("a path"));
