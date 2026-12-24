@@ -868,10 +868,17 @@ impl Walker {
             self.feet = start;
             self.ground = face;
             self.carried.under = under;
-        } else {
+        } else if out.length() <= RADIUS
+            || (touch.still().sweep(near, &body(), middle(self.feet), out)).is_none()
+        {
+            // Never out of a mover and through a wall.
+            let from = self.feet;
             self.feet += out;
             if out.length_squared() > 0.0001 {
                 self.feet += touch.out_of(near, &body(), middle(self.feet));
+                if (self.carried).is_pressed(touch, near, &body(), middle(self.feet)) {
+                    self.feet = from + touch.still().out_of(near, &body(), middle(from));
+                }
             }
         }
         if face.is_some() {

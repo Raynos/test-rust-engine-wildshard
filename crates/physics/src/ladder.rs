@@ -357,9 +357,12 @@ impl Held {
         self.stalls.from[0] -= by.y;
         self.stalls.high -= by.y;
     }
-    /// There is something to hold at that height.
-    pub fn has(&self, feet: Vec3) -> bool {
-        self.face.has(feet.y)
+    /// Whether something pushes them past its end, or further past it: over its head there may be a rim that they
+    /// climb over by themselves.
+    pub fn loses(&self, from: Vec3, to: Vec3) -> bool {
+        let past =
+            |p: Vec3| (p.y - self.face.head.y - ENDS[1]).max(self.face.foot.y - ENDS[0] - p.y);
+        past(to) > past(from).max(0.0)
     }
     /// Whether they can hold on when something pushes them from one place to another.
     pub fn bears(&self, from: Vec3, to: Vec3) -> bool {

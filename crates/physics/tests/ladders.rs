@@ -357,3 +357,24 @@ fn whoever_takes_hold_at_the_edge_under_a_bulge_gets_up_too() {
         assert!(w.feet().y > 7.9 && w.climbing().is_none(), "{z}: {w:?}");
     }
 }
+
+/// The floor may lie over the ladder's head, and a rim over that: nothing pushes them, so they hold on.
+#[test]
+fn over_a_floor_that_is_higher_than_the_ladder_they_climb_down_and_do_not_fall() {
+    let t = tower("ladder a 2.9 0 0 2.9 7.65 0 -1 0 0.4", vec![]);
+    let mut w = on(Vec3::new(3.6, 8.0, 0.0));
+    for _ in 0..30 {
+        go(&mut w, &t, Vec3::ZERO, false);
+    }
+    let (mut held, mut fastest) = (0, 0.0f32);
+    for _ in 0..300 {
+        let before = w.feet().y;
+        go(&mut w, &t, -Vec3::X, false);
+        held += u32::from(w.climbing().is_some());
+        fastest = fastest.max((before - w.feet().y) / DT);
+    }
+    assert!(
+        w.feet().y < 0.05 && held > 60 && fastest < 5.0,
+        "{held}, {fastest} m/s: {w:?}"
+    );
+}

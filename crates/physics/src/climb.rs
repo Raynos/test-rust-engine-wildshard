@@ -270,7 +270,7 @@ impl Climb {
         if !held.bears(from, to) {
             return false;
         }
-        if !held.has(to) {
+        if held.loses(from, to) {
             (self.held, self.free) = (None, FREE);
         }
         true
