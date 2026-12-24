@@ -903,7 +903,7 @@ mod tests {
             to.set(with.first().and_then(JsValue::as_f64));
             Ok(JsValue::UNDEFINED)
         });
-        HOME.with(|h| h.frame.replace(Some(f)));
+        HOME.with(|h| h.frame.replace(Some(f.unchecked_into())));
         while round() {}
         time.get()
     }
@@ -947,7 +947,7 @@ mod tests {
             done.set(true);
             Ok(JsValue::UNDEFINED)
         });
-        HOME.with(|h| h.frame.replace(Some(f)));
+        HOME.with(|h| h.frame.replace(Some(f.unchecked_into())));
         let began = Instant::now();
         let screen = std::thread::spawn(move || {
             std::thread::sleep(Duration::from_millis(20));

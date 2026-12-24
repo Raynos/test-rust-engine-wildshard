@@ -87,7 +87,7 @@ pub struct Menu {
 }
 
 fn id(name: &str) -> Id {
-    Id::new(("menu", name))
+    Id::unique(("menu", name))
 }
 
 /// Which keys do what, as in the page.
@@ -1038,7 +1038,7 @@ impl Trouble {
         for (text, does) in [(copy, Act::Copy(self.report.clone())), ("Quit", Act::Quit)] {
             let r = Rect::from_min_size(pos2(x, low), vec2(130.0, 44.0));
             x = r.right() + 12.0;
-            let b = press(ui, r, id("trouble").with(&does_name(&does)));
+            let b = press(ui, r, id("trouble").with(does_name(&does)));
             if b.hovered() || b.has_focus() {
                 p.rect_filled(r, 0.0, glass(143, 227, 255, 0.16));
             }
