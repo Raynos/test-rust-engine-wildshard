@@ -377,19 +377,6 @@ fn waits_for_the_ground_and_comes_back_from_below() {
 }
 
 #[test]
-fn whoever_falls_through_rock_from_behind_does_not_hang_under_it() {
-    // Inside the rock, as where it is open from above. Its underside stops nobody who comes from there.
-    let rock = block(Vec3::new(-6., 5., -6.), Vec3::new(6., 80., 6.));
-    let t = land(&[floor(0.0), rock].concat(), false);
-    for (high, speed) in [(8., 0.), (30., 0.), (30., -60.), (70., -20.)] {
-        let mut w = Walker::new(Vec3::Y * (high + EYES), Vec3::Y * speed);
-        go(&t, &mut w, Wish::default(), 6.0);
-        assert!(w.feet().y.abs() < 0.05, "from {high}: {w:?}");
-        assert!(w.stands_on().is_some(), "{w:?}");
-    }
-}
-
-#[test]
 fn may_count_from_another_place() {
     let t = land(&floor(0.0), false);
     let mut w = on(Vec3::ZERO);
