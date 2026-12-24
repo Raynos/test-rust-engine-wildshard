@@ -51,6 +51,8 @@ pub struct Tally {
     limit: Limit,
     /// Bytes at which nothing more is loaded.
     stop_at: u64,
+    /// The files lie on the player's own disk, so reading them again costs nothing.
+    is_free: bool,
 }
 
 impl Tally {
@@ -62,9 +64,18 @@ impl Tally {
             files: files.map(file).collect(),
             limit: Limit::None,
             stop_at: 0,
+            is_free: false,
         };
         tally.stop_at = 2 * tally.needed();
         tally
+    }
+    /// The same for files on the player's own disk. It counts, and never stops anything.
+    pub fn of_own_disk(files: impl Iterator<Item = (String, u64)>) -> Tally {
+        Tally {
+            stop_at: u64::MAX,
+            is_free: true,
+            ..Tally::new(files)
+        }
     }
 
     /// The player wants it to go on.
@@ -80,6 +91,9 @@ impl Tally {
         let file = file.min(self.files.len() - 1);
         let sums = &mut self.files[file].came[why as usize];
         *sums = [sums[0] + requests, sums[1] + bytes];
+        if self.is_free {
+            return false;
+        }
         let came = self.came();
         let limit = match came * 100 >= self.needed() * CAREFUL {
             true if came >= self.stop_at => Limit::Stop,
@@ -138,6 +152,16 @@ impl Tally {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_own_disk_is_read_as_often_as_it_takes() {
+        let mut t = Tally::of_own_disk([("a".to_string(), 1000)].into_iter());
+        for _ in 0..100 {
+            assert!(!t.add(0, Why::WantedAgain, 1, 1000));
+        }
+        assert_eq!((t.came(), t.limit()), (100_000, Limit::None));
+        assert!(t.left() > 1 << 60);
+    }
 
     #[test]
     fn a_visit_that_loads_too_much_is_stopped_in_two_steps() {

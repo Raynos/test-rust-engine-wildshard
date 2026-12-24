@@ -45,6 +45,8 @@ pub struct Asked {
     ghost: bool,
     menu: bool,
     scale: f64,
+    /// Pictures in a second without a window.
+    rate: u32,
     people: Option<u16>,
     /// None: as it is remembered.
     volume: Option<f32>,
@@ -65,7 +67,7 @@ fn asked() -> Result<Asked, String> {
     let (mut data, mut store, mut play) = (None, None, None);
     let (mut query, mut size, mut hidden) = ("world=world".to_string(), [1280, 800], false);
     let (mut people, mut volume, mut saved, mut ghost) = (None, None, None, false);
-    let (mut menu, mut scale) = (false, 1.0);
+    let (mut menu, mut scale, mut rate) = (false, 1.0, 60);
     while let Some(name) = all.next() {
         let mut value = || all.next().ok_or(format!("{name} needs a value"));
         match &name[..] {
@@ -89,6 +91,11 @@ fn asked() -> Result<Asked, String> {
                 let v = value()?;
                 let given = v.parse().ok().filter(|v| (0.5..=4.0).contains(v));
                 scale = given.ok_or(format!("{v} is no scale from 0.5 to 4"))?;
+            }
+            "--rate" => {
+                let v = value()?;
+                let given = v.parse().ok().filter(|v| (10..=240).contains(v));
+                rate = given.ok_or(format!("{v} is no rate from 10 to 240"))?;
             }
             "--people" => {
                 let v = value()?;
@@ -130,6 +137,7 @@ fn asked() -> Result<Asked, String> {
         ghost,
         menu: menu || !is_test,
         scale,
+        rate,
         people,
         volume,
     })

@@ -32,6 +32,17 @@ give.
   fourth time in a minute, or in ten if it had to wait, it says so, with a report
   to copy. The report goes nowhere by itself.
 
+- **The whole picture as long as the card keeps up.** A card with little to do
+  goes slower to save power, so its milliseconds don't say how much more it could
+  do. The app counts the beats of the screen that got no picture because two were
+  still at the card. Only when that goes on for more than 3 s does the picture get
+  smaller, and later a larger one is tried again (`client/src/fit.rs`, `beat`).
+  The page still goes by its aim of 6 ms, with up to four pictures at the card.
+- **Reading the own disk is free.** The page stops loading when far too much was
+  downloaded. The app counts what it reads, and never stops.
+- **What lies over the picture outlives the card.** The small map and the text
+  are kept whole beside the canvas, and a new card gets all of it at once.
+
 ## What it can do and the page can't
 
 - **The screen's own beat.** The page draws when the browser asks. The app hears
@@ -114,7 +125,8 @@ at on a Mac yet.
 ## How each point is proven
 
 Out of sight means steps with `--play`, drawn into a picture. `--menu` begins
-them at the menu and shows all that a player sees. `--ghost` is a real window that
+them at the menu and shows all that a player sees. `--rate 120` draws as often
+as a screen with 120 pictures a second would ask for. `--ghost` is a real window that
 nobody sees and that takes neither mouse nor keyboard.
 
 | What                      | Proof                                       |

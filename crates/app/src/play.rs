@@ -292,7 +292,8 @@ impl Player {
              after {done} ms, \
              {millions:.2} M triangles, \
              {} shaders ready, {} failed, {} errors, {} losses, \
-             body {}, could fly at {:.0} ms, {} others, in {}, waits for {}, {:.1} MB loaded",
+             body {}, could fly at {:.0} ms, {} others, in {}, waits for {}, {:.1} MB loaded, \
+             picture {:.0}%, at the least {:.0}%",
             self.began.elapsed().as_secs_f64(),
             n(Now::State),
             n(Now::Width),
@@ -313,6 +314,8 @@ impl Player {
             engine.place().map_or(String::new(), |p| p.kind),
             engine.hint().unwrap_or("nothing"),
             stand::fetched() as f64 / 1e6,
+            n(Now::Picture) * 100.0,
+            n(Now::PictureLowest) * 100.0,
         );
         let l = client::native::loading();
         println!(
@@ -384,7 +387,11 @@ pub fn lands(a: &Asked) -> Lands {
 
 /// Without a window.
 pub fn unseen(a: &Asked, steps: &[Step]) -> Result<(), String> {
-    let canvas: Arc<Canvas> = Canvas::new(None, a.size, Duration::from_nanos(1_000_000_000 / 60));
+    let canvas: Arc<Canvas> = Canvas::new(
+        None,
+        a.size,
+        Duration::from_nanos(1_000_000_000 / u64::from(a.rate)),
+    );
     let heard = Rc::new(RefCell::new(Heard::default()));
     let h = heard.clone();
     let (mut shelf, mut saved) = Shelf::open(a.saved.clone());

@@ -1956,7 +1956,12 @@ async fn open(
             let (scope, steps) = (scope.clone(), steps.clone());
             let mut names: Vec<_> = files.iter().map(|f| (f.name.clone(), f.size)).collect();
             names.push(("the world file".into(), world_size));
-            let tally = Tally::new(names.into_iter());
+            // The app has the world beside it.
+            let tally = if cfg!(target_arch = "wasm32") {
+                Tally::new(names.into_iter())
+            } else {
+                Tally::of_own_disk(names.into_iter())
+            };
             fetcher = Some(Fetcher::start(
                 scope,
                 steps,

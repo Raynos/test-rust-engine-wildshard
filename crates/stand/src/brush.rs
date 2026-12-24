@@ -51,6 +51,32 @@ pub struct Drawing {
     pub parts: Vec<Part>,
 }
 impl Drawing {
+    /// Takes over a newer one, with every image whole: a patch goes into the image that it belongs to.
+    pub(crate) fn keep(&mut self, newer: &Drawing) {
+        for new in &newer.images {
+            let old = self.images.iter_mut().find(|i| i.id == new.id);
+            match (new.at, old) {
+                (None, Some(old)) => *old = new.clone(),
+                (None, None) => self.images.push(new.clone()),
+                (Some([x, y]), Some(old)) => {
+                    let [from, to] = [new.size[0], old.size[0]].map(|w| w as usize * 4);
+                    let start = y as usize * to + x as usize * 4;
+                    let rows = old.pixels.get_mut(start..).unwrap_or_default();
+                    for (to, from) in rows
+                        .chunks_mut(to.max(1))
+                        .zip(new.pixels.chunks(from.max(1)))
+                    {
+                        if let Some(to) = to.get_mut(..from.len()) {
+                            to.copy_from_slice(from);
+                        }
+                    }
+                }
+                (Some(_), None) => {}
+            }
+        }
+        self.images.retain(|i| !newer.gone.contains(&i.id));
+        (self.points, self.parts) = (newer.points, newer.parts.clone());
+    }
     /// Puts a newer one in the place of this one. The images of both have to come.
     pub(crate) fn follow(&mut self, newer: Drawing) {
         let Drawing {
@@ -414,5 +440,34 @@ impl Glass {
         }
         // Buffers come back to the belt only when somebody looks.
         let _ = self.device.poll(PollType::Poll);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_is_kept_has_every_image_whole() {
+        let image = |id, at, size: [u32; 2], v: u8| Image {
+            id,
+            at,
+            size,
+            pixels: vec![v; (size[0] * size[1] * 4) as usize],
+        };
+        let mut kept = Drawing::default();
+        let of = |images, gone| Drawing {
+            images,
+            gone,
+            ..Default::default()
+        };
+        kept.keep(&of(
+            vec![image(1, None, [4, 3], 1), image(2, None, [1, 1], 9)],
+            vec![],
+        ));
+        kept.keep(&of(vec![image(1, Some([2, 1]), [2, 2], 5)], vec![2]));
+        assert_eq!(kept.images.len(), 1);
+        let first: Vec<u8> = kept.images[0].pixels.chunks(4).map(|p| p[0]).collect();
+        assert_eq!(first, [1, 1, 1, 1, 1, 1, 5, 5, 1, 1, 5, 5]);
     }
 }
