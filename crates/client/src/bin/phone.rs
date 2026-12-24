@@ -505,6 +505,18 @@ mod native {
         }
     }
 
+    /// What is there at a rest besides the gaps, so that nothing can have been thrown out for them unseen.
+    fn holds(b: &mut stream::Brain, zone: impl std::fmt::Display, cell: [i32; 2], place: &str, after: &str) {
+        let mut wrong = 0;
+        let ([gaps, _], gap_px) = check::absent_each(b, |_, px| wrong += u32::from(px > 0.5));
+        let (off, _) = check::off(b, 0.5);
+        let ([won, seen, around, near, _], _) = check::held_for(b);
+        let ([have, all], s) = (check::sharp_in_view(b), b.stats);
+        println!("HOLDS {zone} {cell:?} {place} {after}: gaps {gaps} gap_px {gap_px:.2} off {} quality {:.3} models {:.3} sharp {:.3} sharp_low {:.3} have {have} all {all} near_lacks {} behind {:.2} won {won} seen {seen} around {around} near {near} pages {:.3} tiles {:.3} late {}",
+            off - wrong, s.quality, s.models, s.sharp, s.sharp_min, check::near_lacks(b)[0], s.behind, s.full[0], s.full[1], s.late_seen);
+        b.forget_history();
+    }
+
     fn dir(yaw: f32, pitch: f32) -> [f32; 3] {
         [
             -yaw.sin() * pitch.cos(),
@@ -669,6 +681,7 @@ mod native {
                             println!("SWING {} {cell:?} {name} {what}: mean {:.0} p99 {:.0} most {:.0} us, {:.1} woken a frame", world.names[kind],
                                 t.cpu.iter().sum::<u64>() as f64 / n as f64 / 1e3, t.cpu[n * 99 / 100] as f64 / 1e3, t.cpu[n - 1] as f64 / 1e3, (t.brain.view_woken - woken) as f64 / f64::from(frames));
                             t.settle(at, dir(0.8, pitch), 10.0, false);
+                            holds(&mut t.brain, &world.names[kind], cell, name, what);
                             println!("ABSENT {} {cell:?} {name}: at rest after {what} {:?}, behind {:.2}, pages full {:.2}", world.names[kind], check::absent(&t.brain), t.brain.stats.behind, t.brain.stats.full[0]);
                         }
                         // Half a turn and back, as somebody does who looks round.
@@ -676,6 +689,7 @@ mod native {
                             let from = if half == 0.0 { std::f32::consts::PI } else { 0.0 };
                             (0..30).for_each(|k| t.frame(at, dir(0.8 + from + (half - from) * k as f32 / 30.0, pitch), false));
                             let calm = t.settle(at, dir(0.8 + half, pitch), 10.0, false);
+                            holds(&mut t.brain, &world.names[kind], cell, name, if half > 0.0 { "half" } else { "back" });
                             println!("ABSENT {} {cell:?} {name}: at rest after a half turn {:?}, behind {:.2}, pages full {:.2}, still after {calm:.1?}", world.names[kind], check::absent(&t.brain), t.brain.stats.behind, t.brain.stats.full[0]);
                         }
                         continue;

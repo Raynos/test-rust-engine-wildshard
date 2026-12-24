@@ -430,9 +430,10 @@ impl Sizes {
         if radius >= far {
             return 0.0;
         }
-        let ball = (radius / far).asin();
-        let off = |view: &[V3; 4]| view.iter().map(|p| (-dot(*p, c) / far).clamp(-1.0, 1.0).asin() - ball).fold(0.0, f32::max);
-        self.aims.iter().map(off).fold(f32::MAX, f32::min).to_degrees()
+        // Of the sines first, because this is asked for every group out of view.
+        let off = |view: &[V3; 4]| view.iter().map(|p| -dot(*p, c)).fold(0.0, f32::max);
+        let least = self.aims.iter().map(off).fold(f32::MAX, f32::min) / far;
+        (least.min(1.0).asin() - (radius / far).asin()).max(0.0).to_degrees()
     }
 
     pub fn dir(&self) -> V3 {
