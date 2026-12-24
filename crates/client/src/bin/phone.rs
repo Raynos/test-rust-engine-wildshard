@@ -7,7 +7,8 @@
 //! For each kind it takes the place nearest to the middle and the one among the heaviest neighbours, stands
 //! at the start of the zone, at a corner of four and high above, looks round, and then turns by half a circle.
 //! It prints what the streamer needs, how much detail it had to give up, and how wrong the picture is while
-//! it turns. Whatever is loaded comes from the disk of the phone, at `--mb-s` with unpacking.
+//! it turns. Where the .wshard lies beside the .tables, a part of a model counts by its nearest copy, as in the
+//! page; without it by one box round all of them. Whatever is loaded comes from the disk of the phone, at `--mb-s` with unpacking.
 
 #[cfg(not(target_arch = "wasm32"))]
 fn main() {
@@ -29,24 +30,28 @@ mod native {
     use client::links::{Links, kid_from};
     use client::steering;
     use client::ups::Ups;
+    use client::zone::Zone;
     use gpu::rows::PoolSizes;
     use stream::meta::{MAX_TEX, Placement, Record, WorldSource, ZoneInfo};
+    use stream::nearest::Stands;
+    use stream::seats::MODELS;
     use stream::{Brain, Costs, FrameInput, Needs, TexRef, WorldPos, check};
 
     const FRAME: f64 = 1.0 / 60.0;
     /// Pages for plants, which the page keeps for itself: `seated::PLANT_SLOTS`.
     const PLANT_SLOTS: u32 = 192;
 
-    pub struct Zone {
+    struct Kind {
         links: Links,
         ups: Ups,
         costs: Costs,
+        stands: Stands,
     }
 
     pub struct World {
         pub names: Vec<String>,
         briefs: Vec<Brief>,
-        zones: Vec<Zone>,
+        zones: Vec<Kind>,
         layout: Layout,
         places: Vec<Placement>,
     }
@@ -90,10 +95,21 @@ mod native {
                 let groups = (len / 4).saturating_sub(1);
                 let links = Links::from_bytes(&tables, &b.hash, groups)
                     .ok_or(format!("{name}.tables: {}", client::links::WANTED))?;
-                let costs = Costs::from_words(&links.costs).ok_or("no costs")?;
+                let mut costs = Costs::from_words(&links.costs).ok_or("no costs")?;
+                let mut stands = Stands::default();
+                if let Ok(body) = std::fs::read(folder.join(format!("{name}.wshard"))) {
+                    let (_, facts, _) = Zone::open(Box::new(body), Some(&tables))?;
+                    costs = Costs::from_words(&facts.costs).ok_or("no costs")?;
+                    stands = Stands::from_words(&facts.stands).ok_or("no stands")?;
+                }
                 let ups = Ups::of(&links, groups);
                 names.push(name);
-                zones.push(Zone { links, ups, costs });
+                zones.push(Kind {
+                    links,
+                    ups,
+                    costs,
+                    stands,
+                });
             }
             let place = |p: &layout::Place| Placement {
                 origin: WorldPos {
@@ -240,7 +256,11 @@ mod native {
             let (come, wait) = self.line.tables.iter().partition(|t| t.0 <= now);
             self.line.tables = wait;
             for (_, s) in come {
-                let costs = self.world.zones[s.content as usize].costs.clone();
+                let zone = &self.world.zones[s.content as usize];
+                let costs = zone.costs.clone();
+                if usize::from(s.rung) == MODELS {
+                    self.brain.set_stands(s.content, zone.stands.clone());
+                }
                 self.brain.tables(s, Some(costs));
             }
             let (come, wait) = self.line.shaders.iter().partition(|t| t.0 <= now);
