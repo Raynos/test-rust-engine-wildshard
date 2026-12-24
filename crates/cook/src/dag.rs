@@ -46,6 +46,8 @@ const FAINT: f64 = 0.1;
 /// Metres: steps with a larger error don't look after slim parts, since hardly any are wide enough to be seen. A zone may
 /// have a few hundred triangles then.
 const OLD_RULES: f32 = 2.0;
+/// Up to this one everything slim is looked after, see `Goal::near`: such a step is drawn up to 1 km.
+const NEAR: f32 = 0.5;
 /// The same for branches, which are hidden among leaves.
 const HIDDEN: f32 = 0.25;
 /// The side of the squares whose highest places make the skyline, in metres.
@@ -2358,6 +2360,7 @@ impl Builder<'_> {
         } else {
             0
         };
+        let near = step.error * self.scale <= NEAR * 1.001;
         let goal = Goal {
             budget: budget.max(1e-3),
             color_tolerance: self.options.color_tolerance,
@@ -2373,8 +2376,9 @@ impl Builder<'_> {
             rough: false,
             // The far record has only so many points for a whole zone. A post that keeps its width there takes them from the land.
             parts: step.target.is_none() && step.error * self.scale <= if self.hidden { HIDDEN } else { OLD_RULES } * 1.001,
-            faint: FAINT,
-            stays: !self.hidden,
+            faint: if step.error * self.scale <= 1.001 { FAINT / 2.0 } else { FAINT },
+            stays: !near,
+            near,
         };
         let is_locked = |k| locked.binary_search(&k).is_ok();
         // The far record has a number of points to reach, whatever the error.

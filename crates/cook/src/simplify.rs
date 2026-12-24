@@ -61,6 +61,9 @@ pub struct Goal {
     pub faint: f64,
     /// But not where something would vanish as a whole or fall in two by it: see `Work::hold_together`.
     pub stays: bool,
+    /// Near by, whatever is narrower than `SLIM` errors keeps its width, long or not, and no place may lose what is seen
+    /// of it. That holds best, but further away a zone would have several times the triangles.
+    pub near: bool,
 }
 
 /// A surface is looked at from these sides, to tell whether a thin part is still there from each.
@@ -232,6 +235,8 @@ struct Work<'a> {
     faint: Vec<bool>,
     /// Half as wide as that, and nothing holds it.
     dust: Vec<bool>,
+    /// Whether anything of it is slim.
+    some_slim: bool,
     /// By place: it's on something slim or on a board, so what is seen of it has to stay, see `keeps`.
     slim: Vec<bool>,
     /// How much looks count, up to 1: see `Goal::fair`.
@@ -302,9 +307,10 @@ pub fn simplify(
             Err(mut misses) => {
                 extra.resize(w.at.len(), false);
                 misses.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
-                // The worst places first: fixing one often fixes its neighbours. When few are left they all stay as
-                // they are, and nothing else has to get finer for them.
-                let few = goal.parts && misses.len() * 20 <= mesh.tris.len();
+                // The worst places first: fixing one often fixes its neighbours. When few are left where something is
+                // slim they all stay as they are, and nothing else has to get finer for them. Plain ground goes on as
+                // it did: it would only get larger clusters, and more lamps on each than the renderer adds up.
+                let few = w.some_slim && misses.len() * 20 <= mesh.tris.len();
                 let n = if few { misses.len() } else { (misses.len() / 6).max(4) };
                 for (_, t) in misses.into_iter().take(n) {
                     for v in mesh.tris[t as usize] {
@@ -563,15 +569,17 @@ impl<'a> Work<'a> {
             strict: vec![1.0; if goal.parts { keys.len() } else { 0 }],
             faint: vec![false; if goal.parts { keys.len() } else { 0 }],
             dust: Vec::new(),
+            some_slim: false,
             slim: vec![false; if goal.parts { keys.len() } else { 0 }],
         };
         if goal.parts {
             let all: Vec<(f64, f64, bool)> = (0..keys.len()).map(|p| w.strictness(p)).collect();
             w.strict = all.iter().map(|a| a.0).collect();
             let limit = goal.faint * goal.budget;
+            w.some_slim = all.iter().any(|a| a.0 > 1.0);
             w.faint = all.iter().map(|a| a.1 < limit).collect();
             w.dust = all.iter().map(|a| a.1 < 0.5 * limit).collect();
-            w.slim = (0..keys.len()).map(|p| all[p].2 || w.board(p)).collect();
+            w.slim = (0..keys.len()).map(|p| goal.near || all[p].2 || w.board(p)).collect();
             if goal.stays {
                 w.hold_together();
             }
@@ -1016,7 +1024,7 @@ impl<'a> Work<'a> {
         }
         // `width` looks a quarter further than it's told.
         let (long, across) = self.width(p, LONG / 1.25 * width);
-        if long < LONG * width || across > 1.6 * width {
+        if !self.goal.near && (long < LONG * width || across > 1.6 * width) {
             return (1.0, width, false);
         }
         ((wide / width.max(1e-3 * wide)).powi(2), width, true)
@@ -1750,6 +1758,7 @@ mod tests {
             parts,
             faint: 0.05,
             stays: true,
+            near: false,
         }
     }
     fn made(mesh: &Mesh, locked: &dyn Fn(u64) -> bool, goal: Goal) -> Vec<[Vert; 3]> {
