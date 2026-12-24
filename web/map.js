@@ -1,8 +1,9 @@
 // The map: a small round one while you fly or walk, and with M the whole world, where a click takes you.
 //
-// It comes after everything that playing needs, and nothing waits for it. It asks the engine where you are
-// (`engine2.place()`, which only reads shared memory), the menu which zone stands where (`menuWorld.world`), and
-// goes to places the menu's way (`window.menu`). Without a menu, as in test tools, there is no map.
+// It comes at the first press, or else after everything that playing needs, and nothing waits for it. It asks the
+// engine where you are (`engine2.place()`, which only reads shared memory), the menu which zone stands where
+// (`menuWorld.world`), and goes to places the menu's way (`window.menu`). Without a menu, as in test tools, there is
+// no map.
 // The pictures are made by `tools/map/pictures.ts`. Until they are here, and where one is missing, a zone is a plain
 // square in its colour.
 (() => {
@@ -328,7 +329,9 @@
   function follow() {
     ticking = requestAnimationFrame(follow);
     const at = world() && here();
-    if (!at) return;
+    if (at) paintSmall(at);
+  }
+  function paintSmall(at) {
     if (people !== at.people) { people = at.people; paintFrame(); }
     if (!middle || middle[0] !== at.cell[0] || middle[1] !== at.cell[1] || painted !== edition) paintGround(at.cell);
     const wanted = at.onFoot ? NEAR : FAR;
@@ -343,6 +346,15 @@
     pen.fill();
     pen.drawImage(frame, 0, 0);
     pen.drawImage(north, c + Math.sin(at.heading) * radius * dots - north.width / 2, c - Math.cos(at.heading) * radius * dots - north.width / 2);
+  }
+  /** Paints the map once while nobody sees it. A browser builds its programs for lines, circles and pictures when they
+   *  are first drawn, and holds the engine's picture up meanwhile: 0.2 s the first time on a computer (Chrome on a Mac,
+   *  2026-12-24). That is at the press on PLAY now, and not when somebody flies already. */
+  function rehearse() {
+    [radius, dots] = [60, Math.min(3, devicePixelRatio || 1)];
+    [face.width, face.height] = [(radius + ROOM) * 2 * dots, (radius * 2 + ROOM + NAME) * dots].map(Math.round);
+    paintSmall({ x: 0, z: 0, cell: [0, 0], heading: 0.5, onFoot: false, people: 2 });
+    [middle, reach] = [null, 0];
   }
   /** Only while somebody flies. */
   function look() {
@@ -713,6 +725,7 @@
       if (!world()) return;
       document.body.dataset.map = "";                        // for the button in touch.js
       look();
+      if (small.hidden) rehearse();
       void whenQuiet();
     })();
   });

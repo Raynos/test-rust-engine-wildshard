@@ -442,7 +442,9 @@ because only then the water below is known: rider and board come as soon as thei
 It opens on you, about seven zones wide, and later as far out as it was left; far out each zone is one plain
 colour. Drag it, zoom with the wheel or two fingers, click a place and press "Go here". In the air one arrives 25 m
 over what stands there, on foot on the ground. The small map turns with the camera, so left on it is left on
-the screen. `map.js` comes last, and until it is there M does nothing. Its pictures: `tools/map/README.md`.
+the screen. `map.js` comes with the first press, and until it is there M does nothing. It paints the small map once
+right away, unseen: on a computer that has never painted one, Chrome needs 0.2 s for it, and the engine's picture
+stands still meanwhile. Its pictures: `tools/map/README.md`.
 
 **V**, or WAVE on a phone, waves to others for 2.4 s, on foot or on a ride. What one is called stands in the menu's
 settings, but only on a page from this computer, since only that one looks for others: `docs/people.md`.
