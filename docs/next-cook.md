@@ -823,6 +823,13 @@ some 40 to 70 m of the player as near shade, and leaves it dark. Ours counts onl
 - **`hides` in every check:** `wshard check` calls this tool, but its source wasn't on main,
   so it only said "Not checked". It is ported and waits for the last cook, since it
   touches the cook's code.
+- **Signal Dunes, a pit between two rocks:** its bottom is at 177.1, -1.2, 48.3, about 2 by
+  2 m between steep rock. The best jump reaches y 1.2 and doesn't get out. People fall in
+  from the ledges near 176.5, 14.6, 47.4 and 178.2, 21.8, 45.0. None of 600 ordinary walks
+  ended there, 1 of 100 from the ledges did. Close it with a stone, about 3 by 3 by 4 m
+  round 177.1, 0.5, 48.3, or at its top. Look at it from above first: a stone that only
+  lifts the floor leaves a pit. **Proof:** `stroll` from 177.07, -1.16, 48.26 and from both
+  ledges, none stuck.
 - **Driftwood, footprints in the sand:** 83 things, the other way round. They still show
   between 95 and 148 m, though their shader has hidden them. Less visible.
 - **Nalati, lighter:** the 47 stone warriors as copies of one shape instead of welded into

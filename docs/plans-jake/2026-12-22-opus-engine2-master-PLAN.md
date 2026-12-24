@@ -819,20 +819,31 @@ Newest first. Each line says what the plan said, what happened, and what replace
 
 - **2026-12-24, GitHub refused the page (429), and the first cure made it slower.** After many scripted visits in a row
   GitHub Pages answered this Mac with "Rate limit exceeded" for about five minutes, also for `index.html`. A first
-  visit with release 39 makes 4,400 (Chrome) to 5,300 (Safari's engine) requests, because every small gap between two
-  wanted pieces splits a request. What replaces it, for 39.1: all loaders share one pause when the server refuses, and
+  visit with release 39 makes 6,200 (Chrome) to 7,700 (Safari's engine) requests in its first minute, counted at the
+  server (the replay had said 4,400 and 5,300), because every small gap between two wanted pieces splits a request. What replaces it, for 39.1: all loaders share one pause when the server refuses, and
   the page itself is kept on the computer and says that it waits. The third part, fewer and larger requests, halved
   their number, but in ten clean visits in turns the picture was sharp after 20.3 instead of 16.2 s in Chrome and after
   26.5 instead of 18.6 s in Safari's engine: 29 and 47 MB came along that nobody needed yet. The replay had not shown
-  it. So: small gaps until the picture is sharp, large ones after that, and a real visit decides, not the replay.
+  it. So: small gaps until the picture is sharp, larger ones after that, and a real visit decides, not the replay.
+  What was asked for before a turn moves up when it comes into view, and once the picture is sharp, what nobody sees
+  comes in at most 8 requests at once. Measured in turns at 50 Mbit/s with equal load: 3,300 to 3,700 requests in
+  Chrome and 5,000 in Safari's engine, the picture as early sharp as in 39 (17.6 against 18.4 s in Safari's engine), and
+  after a sudden turn as soon whole (4.0 against 3.9 s). The first aim, 3,500 for a whole visit, is dropped: the
+  shared pause and the kept page are the cure, fewer requests only make it rarer.
 - **2026-12-24, "nobody gets stuck" has a yardstick.** At the end of a walk and wherever somebody counts as inside, eight
   directions are tried with and without a jump, for 10 s in all. Who doesn't get 3 m away is stuck, and none may be. In
-  600 walks a zone: 0 in six zones, 2 in Cratefall (tall crossed sheets are solid), 6 in Pine Hollow (cliffs open at the
-  back; the walker puts people back to another place inside the same rock). F frees everybody. Two zones still run.
+  600 walks a zone, today's files: 0 in Brasscap, Glowfen, Mossgate, Nalati, the Village and Signal Dunes (the bottom of
+  a cleft there is still looked at), 2 in Cratefall (plant cards that were solid by their name, cured in the zone), 6 in
+  Pine Hollow (cliffs open at the back, 0 on the new file), 4 in Sky Reach (whoever fell before they ever stood hung in
+  the air; with the walker's cure 0). Driftwood has to be walked again: the test had no water. F frees everybody.
 - **2026-12-24, the recook's gates.** Every model is compared with its source from twelve distances, worst first. A zone
   passes with fewer red things than release 37's file and none nearer than 200 m that isn't as red there. What is nearer
-  than 60 m and no worse than online today goes on the list for afterwards; what is visibly worse is looked at. The first
-  two final files pass that gate: Pine Hollow 37 red things (231 before), Nalati 23 (150).
+  than 60 m and no worse than online today goes on the list for afterwards; what is visibly worse is looked at. Pictures
+  found what no number showed, and each became a rule: flower heads turned into flat scraps (fields are never made
+  coarser than in the last release), pines lost their branches at 218 m (a branch goes only where it is under half a
+  pixel wide), strips turned at an angle lost their edge, and Glowfen's big lanterns lost their glow (the check that
+  a look doesn't change with distance now has to run; "not checked" counts as red). Until 500 m a missing piece over 10
+  pixels long that 37 has stops a zone; farther out only if it is over 2 pixels wide or in over 100 copies.
 - **2026-12-24, release 39 online (14:27), engine `81cb582c`: what stands behind you is there when you turn round.**
   On a computer, shapes that were let go behind the camera now come back when one looks that way again: in eight zones
   41 of 160 looks round had gaps before, none now. Phones and computers with little memory don't have it yet, because
