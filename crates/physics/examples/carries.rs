@@ -330,7 +330,12 @@ fn main() {
                         slid = slid.max((p - s).with_y(0.0).length());
                     }
                     if rides && how != "board" {
-                        deep = deep.max(world.in_things(stood.unwrap_or(feet)));
+                        // The body is up to one step ahead of the time that is shown.
+                        let body = stood.unwrap_or(feet);
+                        let here = world.in_things(body);
+                        world.touch.set_time(now + DT as f64 * 0.5);
+                        deep = deep.max(here.min(world.in_things(body)));
+                        world.touch.set_time(now);
                         seen = seen.max(world.in_things(feet));
                     }
                 }
