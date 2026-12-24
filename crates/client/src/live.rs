@@ -85,7 +85,7 @@ struct Side {
     line: Line,
     read: i32,
     people: People,
-    /// When it last said something.
+    /// When it last said something, and at first when it was asked.
     heard: f64,
     /// It knows the player's name.
     is_told: bool,
@@ -181,8 +181,12 @@ impl Line {
             news: Uint8Array::new_with_byte_offset_and_length(&memory, news, PLACES * PLACE),
             name: Uint8Array::new_with_byte_offset_and_length(&memory, name, NAME),
         };
-        // An error there is no reason to stop the engine: unheard, it would reach the page.
-        let heard = callback(|e| e.unchecked_into::<Event>().prevent_default());
+        // An error there is no reason to stop the engine: unheard, it would reach the page. Nobody comes from there.
+        let counters = line.counters.clone();
+        let heard = callback(move |e| {
+            e.unchecked_into::<Event>().prevent_default();
+            let _ = Atomics::store(&counters, THERE, -1);
+        });
         line._worker.set_onerror(Some(&heard));
         let eyes = Float32Array::new_with_byte_offset_and_length(&memory, eyes, EYES);
         let first = obj(&[
@@ -213,12 +217,12 @@ impl Line {
 }
 
 impl Side {
-    fn new(line: Line) -> Side {
+    fn new(line: Line, now: f64) -> Side {
         Side {
             line,
             read: 0,
             people: People::default(),
-            heard: f64::NEG_INFINITY,
+            heard: now,
             is_told: false,
         }
     }
@@ -299,7 +303,7 @@ impl Home {
         });
         line._worker.set_onmessage(Some(&hears));
         Ok(Home {
-            side: Side::new(line),
+            side: Side::new(line, now),
             eyes,
             zones: Vec::new(),
             asks,
@@ -398,7 +402,7 @@ impl Live {
         self.server.get_or_insert_with(|| {
             let is_here = may_ask(&scope().location().hostname());
             let line = is_here.then(|| Line::open("live", &[]).ok()).flatten();
-            line.map(|l| Side::new(l.0))
+            line.map(|l| Side::new(l.0, now))
         });
         self.page.resize(PLACE as usize, 0);
         let server = self.server.as_ref().and_then(Option::as_ref);

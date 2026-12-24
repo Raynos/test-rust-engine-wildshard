@@ -117,6 +117,8 @@ struct Answer {
 }
 
 type Inbox = Rc<RefCell<VecDeque<Answer>>>;
+/// `World::file_of`.
+type OfFile<'a> = (&'a str, &'a [u8; 32], &'a [Mover], &'a [ClipKey]);
 
 struct Source {
     places: Vec<Placement>,
@@ -376,7 +378,7 @@ impl World {
     }
 
     /// The name of an open kind, its file's `root_hash`, and what moves in it.
-    pub fn file_of(&self, kind: u32) -> Option<(&str, &[u8; 32], &[Mover], &[ClipKey])> {
+    pub fn file_of(&self, kind: u32) -> Option<OfFile<'_>> {
         let k = self.kinds.get(kind as usize).filter(|k| k.is_open)?;
         Some((&k.name, &k.brief.hash, &k.facts.movers, &k.facts.keys))
     }

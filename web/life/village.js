@@ -41,19 +41,25 @@ self.onmessage = async ({ data: first }) => {
   }
 
   const now = () => performance.timeOrigin + performance.now() - began;
-  let called = 0, said = 0, asks = 0, asked = 0, last = -Infinity;
+  let called = 0, said = 0, asks = 0, asked = 0, last = -Infinity, drew = 0, draws = 0;
   const tick = () => {
     if (Atomics.load(counters, STOP)) return end();
     const at = now();
-    // A page that nobody sees stands still, and so do they. The clock goes on, as a server's would.
-    if (at - last < every * 0.5) return;
+    // A page that nobody sees draws nothing and says nothing. It stands still, and so do they: else their server would
+    // take it for gone after 10 s, for good. The clock goes on, as a server's would.
+    const n = Atomics.load(counters, SAID);
+    if (n !== draws) [draws, drew] = [n, at];
+    if (at - last < every * 0.5 || at - drew > 2000) return;
     last = at;
     for (const { zone, root, movers, keys, kind } of zones.splice(0, 1)) {
       const number = village.open(zone, root, ...texts, movers, keys, ways);
       if (number >= 0) numbers.set(number, kind);
     }
-    // The page may have lost its card, and with it what it was asked.
-    for (const [kind, what, since] of open.values()) if (at - since > 10_000) waits.push({ kind, what });
+    // The page may have lost its card, and with it what it was asked. "It can't be had" would hold for good.
+    for (const ask of open.values()) if (at - ask[2] > 10_000) {
+      ask[2] = at;
+      self.postMessage([ask[0], ask[1]]);
+    }
     for (const { kind, what, words } of waits.splice(0)) {
       if (!open.delete(`${kind} ${what}`)) continue;
       for (const [number, k] of numbers) if (k === kind) village.bring(number, what, words && new Uint32Array(words.slice().buffer));
@@ -73,14 +79,14 @@ self.onmessage = async ({ data: first }) => {
       word.setFloat64(1, performance.timeOrigin + performance.now(), true);
       village.hear(new Uint8Array(word.buffer));
     }
-    const n = Atomics.load(counters, SAID);
     if (n !== said) {
       said = n;
       const from = ((n >>> 0) % says) * say + 1;
       village.hear(mine.slice(from, from + mine[from - 1]));
     }
 
-    village.go(at, new Int32Array([eyes[0], eyes[1]]), eyes.slice(2, 8));
+    // Not `at`: a zone that was opened in this tick took its time, and the page's clock would jump back by that.
+    village.go(now(), new Int32Array([eyes[0], eyes[1]]), eyes.slice(2, 8));
     for (let word; (word = village.tell()); ) {
       const came = Atomics.load(counters, CAME), to = (came >>> 0) % places;
       news.set(word, to * place);
