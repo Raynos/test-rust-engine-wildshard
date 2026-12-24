@@ -4,6 +4,7 @@ import {
   BufferAttribute, type BufferGeometry, type ColorRepresentation, type Material, type DirectionalLight,
 } from 'three';
 import { linear } from './colour.ts';
+import type { LooseOptions, LooseRule } from './loose.ts';
 import { Winds } from './winds.ts';
 import { ZoneError } from './errors.ts';
 import type { Grade } from './grade.ts';
@@ -346,6 +347,7 @@ export class Zone extends Space {
   readonly routes: { name: string; options: RouteOptions }[] = [];
   /** Air that carries somebody, and ground without a way on. `wshard winds` writes it into a file of its own, without a cook. */
   readonly winds = new Winds();
+  readonly looseRules: LooseRule[] = [];
   readonly losses: string[] = [];
   swaps: Swap[] = [];
   constructor(slug: string, seed: number, variant: Variant) { super('outside', {}); this.slug = slug; this.seed = seed; this.variant = variant; }
@@ -391,6 +393,8 @@ export class Zone extends Space {
   route(name: string, options: RouteOptions): void { this.routes.push({ name, options }); }
   /** Replaces materials while the scene is read. Handy for porting a room's shaders in one place. */
   swapMaterials(swap: Swap): void { this.swaps.push(swap); }
+  /** Things that somebody can push over: all copies of the shapes with such a name. `wshard loose` writes them into a file of their own, without a cook. */
+  loose(like: RegExp, options: LooseOptions): void { this.looseRules.push({ like, ...options }); }
   /** Records something the source had and this zone doesn't. */
   loss(text: string): void { this.losses.push(text); }
   /** Files that may be missing, and why that is right. Any other file that isn't found ends the build. */

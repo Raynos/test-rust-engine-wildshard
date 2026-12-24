@@ -28,8 +28,8 @@ const ROUND: f32 = 0.6;
 const STEP: f32 = 1.0 / 60.0;
 /// Steps in one frame. A slower frame sees them move slower.
 const STEPS: u32 = 4;
-/// Newtons that somebody pushes with, and how close they have to be.
-const PUSHES: f32 = 420.0;
+/// Newtons that somebody pushes with on foot and on the board, and how close they have to be.
+const PUSHES: [f32; 2] = [420.0, 4_000.0];
 const REACHES: f32 = 0.06;
 /// Somebody pushes a thing at this part of the pace they mean to go.
 const PACE: f32 = 0.6;
@@ -141,6 +141,27 @@ impl Loose {
                 }
                 _ => return Err(odd()),
             }
+        }
+        Ok(all)
+    }
+    /// Those of many zones with their names, from the text that has their winds too: a line `zone name` stands before
+    /// each one's.
+    pub fn read_all(text: &str) -> Result<Vec<(String, Loose)>, String> {
+        let (mut all, mut name) = (Vec::new(), "");
+        let mut lines = text.lines().peekable();
+        while let Some(line) = lines.next() {
+            if let Some(n) = line.strip_prefix("zone ") {
+                name = n.trim();
+            }
+            if line.trim() != "loose 1" {
+                continue;
+            }
+            let mut own = String::from("loose 1\n");
+            while let Some(l) = lines.next_if(|l| !l.starts_with("zone ")) {
+                own.push_str(l);
+                own.push('\n');
+            }
+            all.push((name.to_string(), Loose::read(&own).map_err(|e| format!("{name}: {e}"))?));
         }
         Ok(all)
     }
@@ -293,6 +314,8 @@ pub struct Pusher {
     pub going: Vec3,
     pub radius: f32,
     pub tall: f32,
+    /// Newtons.
+    pub force: f32,
 }
 
 struct Live {
@@ -382,6 +405,8 @@ impl Tumble {
         }
         let who = who.zip(here.filter(|n| n.zone == self.zone));
         let who = who.map(|(w, n)| Pusher { feet: w.feet - n.at, ..w });
+        // Who only looks on touches nothing.
+        let who = who.filter(|w| w.force > 0.0);
         if let Some(w) = who {
             self.wake(pages, &w);
         }
@@ -646,7 +671,7 @@ impl Tumble {
             let b = &mut self.world.bodies[l.body];
             let slow = (-hit.dist * LEAVES).min(LEAVES_AT_MOST) - g(b.velocity_at_point(at)).dot(to);
             if slow > 0.02 {
-                let most = (b.mass() * slow * 0.5).min(PUSHES * STEP);
+                let most = (b.mass() * slow * 0.5).min(w.force * STEP);
                 b.apply_impulse_at_point(v(to * most), at, true);
             }
         }
@@ -690,7 +715,7 @@ impl Tumble {
             let b = &mut self.world.bodies[l.body];
             let slow = going.length() * PACE - g(b.velocity_at_point(v(at))).dot(way);
             if slow > 0.0 {
-                let most = (b.mass() * slow * 0.5).min(PUSHES * STEP);
+                let most = (b.mass() * slow * 0.5).min(w.force * STEP);
                 b.apply_impulse_at_point(v(way * most), v(at), true);
             }
         }
@@ -779,6 +804,9 @@ impl Things {
 }
 
 impl Pages {
+    pub fn loose(&self, zone: u32) -> Option<&Loose> {
+        self.things.zones.iter().find(|z| z.0 == zone).map(|z| &z.1)
+    }
     /// The loose things of a kind of zone, which stay from then on.
     pub fn put_loose(&mut self, zone: u32, loose: Loose) {
         self.things.put(zone, loose);
@@ -794,6 +822,19 @@ impl Pusher {
             going,
             radius: body.radius,
             tall: (body.half.y + body.radius) * 2.0,
+            force: PUSHES[0],
         }
+    }
+    /// Somebody on foot, or on the board.
+    pub fn of(feet: Vec3, going: Vec3, rides: bool) -> Self {
+        let body = Body::capsule(0.3, crate::TALL);
+        Self {
+            force: PUSHES[rides as usize],
+            ..Self::new(feet, going, &body)
+        }
+    }
+    /// Somebody who flies by: things stay out as long as they are near.
+    pub fn looks_on(at: Vec3) -> Self {
+        Self { feet: at, ..Self::default() }
     }
 }

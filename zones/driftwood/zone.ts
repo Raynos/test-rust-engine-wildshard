@@ -22,6 +22,7 @@ export default defineZone({ slug: 'driftwood', name: 'Driftwood', seed: 1717, so
   // (who only passes through should see the far gate)
   const clear = zone.travel ? .6 : 1;
   zone.fog({ colour: plain(DAY.fog), density: HAZE.air.density * clear, most: HAZE.air.most });
+  zone.loose(/^kit\/crate small$/, { shape: 'box', kg: 40 }); zone.loose(/^kit\/barrel small$/, { shape: 'drum', kg: 35 }); zone.loose(/^kit\/sack small$/, { shape: 'box', kg: 30 });
   zone.exposure(1); zone.glow(.27); zone.halo(plain(DAY.horizon)); zone.grade((c) => roomGrade(c));
 
   // the sea and the Trench are one water; the Dry Deep under them has air, and a sky of water

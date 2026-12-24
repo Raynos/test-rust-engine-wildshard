@@ -443,6 +443,15 @@ impl Pools {
             .write_buffer_with_f64_and_u8_slice(&self.pages, at, page);
     }
 
+    /// Writes a few words into a page that is there already.
+    pub fn write_in_page(&self, slot: u32, byte: u32, words: &[u32]) {
+        assert!(slot < self.sizes.pages && byte as usize + words.len() * 4 <= PAGE_BYTES as usize);
+        let at = slot as f64 * PAGE_BYTES as f64 + byte as f64;
+        self.count(words.len() * 4);
+        let bytes = bytemuck::cast_slice(words);
+        let _ = self.queue.write_buffer_with_f64_and_u8_slice(&self.pages, at, bytes);
+    }
+
     /// Copies one 128 x 128 ASTC 4x4 tile into a slot. Allowed during a frame.
     pub fn write_tile(&self, slot: u32, tile: &[u8]) {
         assert!(slot < self.sizes.tiles && tile.len() == TILE_BYTES as usize);

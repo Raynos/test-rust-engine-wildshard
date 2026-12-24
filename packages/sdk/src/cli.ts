@@ -22,6 +22,7 @@ const HELP = `wshard new <slug>       makes a small working zone in zones/<slug>
 wshard build <zone>     runs the zone, writes out/<slug>.wspack, then cooks it if the cook exists
 wshard check <zone>     builds twice in fresh processes and compares; checks the travel rules too
 wshard winds <zone>     writes only out/<slug>.winds, the air that carries somebody. build writes it too
+wshard loose <zone>     writes only out/<slug>.loose, the things that can be pushed over. build writes it too
 wshard inspect <pack>   lists what a pack holds
 wshard compare <old pack> <new pack>   finds surface that is gone, new or moved, for a zone that was made lighter
 wshard places <old pack> <new pack> <places.json>   finds named places that moved or were covered, and what went from where
@@ -73,7 +74,7 @@ async function build(): Promise<number> {
   // A trial, with --out, is compared too, but leaves the file as it is. `check` compares for its two builds.
   const last = flags.rough || process.env.WSHARD_FINGERPRINT === 'off' ? null : compareWithLast(folder, reopen(built), { accept: flags.accept, keep: flags.out === undefined });
   if (last?.fault) { console.error(last.fault); return 1; }
-  const { hash } = writePack(out, pack, data); saveWinds(built.winds, out);
+  const { hash } = writePack(out, pack, data); saveBeside(out, built);
   describe(readPack(out));
   console.log(`  ran the zone in ${((ran - start) / 1000).toFixed(2)} s, wrote ${out} in ${((now() - ran) / 1000).toFixed(2)} s, sha256 ${hash.slice(0, 16)}`);
   const sheets = closeSheets(readPack(out)), leave = tooNear(readPack(out)), never = leave.filter((t) => t.never).length;
@@ -83,16 +84,19 @@ async function build(): Promise<number> {
   return flags['no-cook'] ? 0 : cook(root, out);
 }
 
-/** Beside the pack, or away with an old one if the zone has no winds any more. */
-function saveWinds(winds: string | undefined, pack: string): void {
-  const to = pack.replace(/\.wspack$/, '') + '.winds';
-  if (!winds) { rmSync(to, { force: true }); return; }
-  writeFileSync(to, winds); console.log(`  wrote ${to}: ${winds.trimEnd().split('\n').length - 1} winds and lost places, ${thousands(winds.length)} bytes`);
+/** The small files beside the pack. One that the zone has nothing for any more goes away. */
+function saveBeside(pack: string, built: { winds?: string; loose?: string }, only?: 'winds' | 'loose'): void {
+  for (const kind of only ? [only] : (['winds', 'loose'] as const)) {
+    const to = `${pack.replace(/\.wspack$/, '')}.${kind}`, text = built[kind];
+    if (!text) { rmSync(to, { force: true }); continue; }
+    const count = kind === 'winds' ? `${text.trimEnd().split('\n').length - 1} winds and lost places` : `${text.split('\nat ').length - 1} loose things`;
+    writeFileSync(to, text); console.log(`  wrote ${to}: ${count}, ${thousands(text.length)} bytes`);
+  }
 }
-async function winds(): Promise<number> {
+async function beside(kind: 'winds' | 'loose'): Promise<number> {
   const { folder, file } = findZone(target), variant = flags.variant as Variant, built = await buildZone(file, { variant, rough: flags.rough });
-  const out = resolve(flags.out ?? join(repoRoot(folder), 'out', `${built.pack.zone.slug}${variant === 'travel' ? '.travel' : ''}.winds`)); mkdirSync(dirname(out), { recursive: true });
-  saveWinds(built.winds, out.replace(/\.winds$/, '.wspack')); if (!built.winds) console.log('This zone says nothing of its air');
+  const out = resolve(flags.out ?? join(repoRoot(folder), 'out', `${built.pack.zone.slug}${variant === 'travel' ? '.travel' : ''}.${kind}`)); mkdirSync(dirname(out), { recursive: true });
+  saveBeside(out.replace(/\.(winds|loose)$/, '.wspack'), built, kind); if (!built[kind]) console.log(kind === 'winds' ? 'This zone says nothing of its air' : 'Nothing in this zone is loose');
   return 0;
 }
 
@@ -235,7 +239,7 @@ async function hero(): Promise<number> {
 }
 
 // `watch` goes here: keep this process alive, rerun buildZone in a child on each save, and hand changed parts to the cook.
-const commands: Record<string, () => number | Promise<number>> = { new: create, build, check, inspect, compare, places, hero, winds };
+const commands: Record<string, () => number | Promise<number>> = { new: create, build, check, inspect, compare, places, hero, winds: () => beside('winds'), loose: () => beside('loose') };
 try {
   const run = commands[command ?? ''];
   if (flags.help || !run || !target) { console.log(HELP); process.exitCode = flags.help ? 0 : 1; }

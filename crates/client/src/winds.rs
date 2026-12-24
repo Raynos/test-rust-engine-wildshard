@@ -1,4 +1,4 @@
-//! The winds of all kinds of zone, `name.winds` beside `name.wsworld`: a small file that comes when somebody first
+//! The winds of all kinds of zone and the things in them that can be pushed over, `name.winds` beside `name.wsworld`: a small file that comes when somebody first
 //! goes on foot or takes noclip off. A world without one has no winds.
 
 use std::cell::RefCell;
@@ -70,6 +70,13 @@ fn give(text: &str, names: &str, feet: &mut Feet) -> Result<(), String> {
         let is_it = |n: &str| n == name || name.is_empty();
         if let Some(kind) = names.lines().position(is_it) {
             feet.put_winds(kind as u32, winds);
+        }
+    }
+    let loose = touch::Loose::read_all(text).map_err(|e| format!("nothing is loose: {e}"))?;
+    for (name, loose) in loose {
+        let is_it = |n: &str| n == name || name.is_empty();
+        if let Some(kind) = names.lines().position(is_it) {
+            feet.put_loose(kind as u32, loose);
         }
     }
     Ok(())

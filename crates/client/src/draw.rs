@@ -489,6 +489,10 @@ impl App {
                 self.among_solids(input, raf, dt, height);
             }
         }
+        if let Some(w) = &mut self.world {
+            let mut show = |kind, drawn: &[[u32; 3]], at, turn| w.pushed.put(kind, drawn, at, turn);
+            self.feet.tumble(self.camera.at, dt, &mut show);
+        }
     }
 
     /// Keys N, F, Space and B.

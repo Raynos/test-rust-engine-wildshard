@@ -5,7 +5,8 @@
 //! See `links.rs`.
 //!
 //! `name.shade` beside a zone says how much light its models lose in shade: see `dark_of`. It isn't put online.
-//! `name.winds` beside a zone goes into the world's own `name.winds`, if a world file is given: see `write_winds`.
+//! `name.winds` and `name.loose` beside a zone go into the world's own `name.winds`, if a world file is given: see
+//! `write_winds`.
 //!
 //! It opens each zone as a loader does, and fails if that takes too much memory. A loader's memory
 //! never shrinks, so what is needed for a moment is gone from a phone until the page is closed.
@@ -23,6 +24,7 @@ use client::brief::{self, Brief};
 use client::front::Start;
 use client::layout;
 use client::links::{Links, WANTED};
+use client::pushed;
 use client::zone::{Body, Zone, check_all};
 use format::Shard;
 use format::field::Fields;
@@ -147,19 +149,32 @@ fn write_kinds(name: &str, only_check: bool) -> Result<(), String> {
     Ok(())
 }
 
-/// Writes or checks `name.winds` for a world: those of all its zones that have any, each with its name before it.
+/// Writes or checks `name.winds` for a world: the winds and the loose things of all its zones that have any, each
+/// zone's with its name before it.
 fn write_winds(name: &str, only_check: bool) -> Result<(), String> {
     let path = Path::new(name);
     let file = std::fs::read(path).map_err(|e| e.to_string())?;
     let to = path.with_extension("winds");
     let mut out = String::new();
     for f in layout::from_world(&file)?.0 {
-        let from = path.with_file_name(format!("{}.winds", f.name));
-        if let Ok(text) = std::fs::read_to_string(&from) {
-            touch::Winds::read(&text).map_err(|e| format!("{}: {e}", from.display()))?;
-            out += &format!("zone {}\n{text}", f.name);
+        let from = |end: &str| path.with_file_name(format!("{}.{end}", f.name));
+        let said = |end: &str, e: String| format!("{}: {e}", from(end).display());
+        let winds = std::fs::read_to_string(from("winds")).ok();
+        let loose = std::fs::read_to_string(from("loose")).ok();
+        if winds.is_none() && loose.is_none() {
+            continue;
+        }
+        let winds = winds.unwrap_or_else(|| "winds 1\n".into());
+        touch::Winds::read(&winds).map_err(|e| said("winds", e))?;
+        out += &format!("zone {}\n{winds}", f.name);
+        if let Some(text) = loose {
+            let body = std::fs::read(from("wshard")).map_err(|e| said("wshard", e.to_string()))?;
+            let mut start = Start::read(&body)?;
+            let found = pushed::look_up(&text, &mut start, &body);
+            out += &found.map_err(|e| said("loose", e))?;
         }
     }
+    touch::Loose::read_all(&out)?;
     let old = std::fs::read_to_string(&to).unwrap_or_default();
     if old == out {
         return Ok(());

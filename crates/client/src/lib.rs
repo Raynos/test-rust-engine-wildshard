@@ -36,6 +36,7 @@ pub mod params;
 pub mod pieces;
 pub mod plan;
 pub mod plants;
+pub mod pushed;
 pub mod report;
 pub mod rooms;
 pub mod scene;

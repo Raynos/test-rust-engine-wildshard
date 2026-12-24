@@ -26,3 +26,17 @@ test('a wind that cannot blow is refused with a way out', () => {
   assert.throws(() => winds.lift('d', { at: [0, 5, 0], top: 5, radius: 3, speed: 9 }), /height is 0/);
   assert.throws(() => winds.blast('e', { from: [0, 0, Number.NaN], to: [1, 1, 1], high: 2, seconds: 1 }), /numbers is missing/);
 });
+
+test('shapes that a zone calls loose become a list of their copies', async () => {
+  const { BoxGeometry, InstancedMesh, Matrix4, MeshStandardMaterial, Quaternion } = await import('three'), { lower } = await import('../src/lower.ts');
+  const make = (like: RegExp, stretched = 1): string | undefined => {
+    const zone = new Zone('crates', 1, 'travel'), crate = new InstancedMesh(new BoxGeometry(1, 2, 1).translate(0, 1, 0), new MeshStandardMaterial(), 2);
+    crate.name = 'old crate';
+    crate.setMatrixAt(0, new Matrix4().makeTranslation(3, 0, 1)); crate.setMatrixAt(1, new Matrix4().compose(new Vector3(-3, 1, 0), new Quaternion(0, 1, 0, 0), new Vector3(2, 2 * stretched, 2)));
+    zone.add(crate); zone.loose(like, { shape: 'box', kg: 40 });
+    return lower({ slug: 'crates', seed: 1, source: 'test' } as Parameters<typeof lower>[0], zone, 'test').loose;
+  };
+  assert.deepEqual(make(/crate/)?.trimEnd().split('\n'), ['loose 1', 'box old-crate 0.5 1 0.5 0 1 0 40', 'at 3 0 1 0 0 0 1 1', 'at -3 1 0 0 1 0 0 2']);
+  assert.throws(() => make(/barrel/), /no shape has such a name/);
+  assert.throws(() => make(/crate/, 1.5), /stretched/);
+});

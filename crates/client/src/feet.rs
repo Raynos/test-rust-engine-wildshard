@@ -3,8 +3,10 @@
 
 use format::GROUND_CELL;
 use format::solid::SLOT;
-use glam::Vec3;
-use touch::{Ask, Body, Hit, Near, Rider, Riding, Stats, Touch, Walker, Winds, Wish};
+use glam::{Quat, Vec3};
+use touch::{
+    Ask, Body, Hit, Loose, Near, Pusher, Rider, Riding, Stats, Touch, Tumble, Walker, Winds, Wish,
+};
 
 use crate::camera::WorldPos;
 use crate::layout::Place;
@@ -18,6 +20,9 @@ const CELLS: usize = 9;
 const BUSY: u32 = 1;
 const CALM: u32 = 6;
 const WAITED_FOR: u32 = 16;
+
+/// Is told of a copy that has moved: its kind of zone, the placements that draw it, its place and its turn.
+type Show<'a> = dyn FnMut(u32, &[[u32; 3]], Vec3, Quat) + 'a;
 
 /// How the camera moves.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -84,6 +89,8 @@ fn ends(touch: &Touch, near: &[Near]) -> [Vec3; 2] {
 const AGAIN: f32 = 5.0;
 /// Metres a second, over the ground, that somebody keeps who flew and now is on foot.
 const RUNS: f32 = 10.0;
+/// The pace at which somebody pushes things.
+const WALKS: f32 = 4.0;
 /// Metres below somebody in the air from which the shapes are asked for first.
 const DROP: f32 = 300.0;
 /// Seconds of waiting that nobody needs to be told of.
@@ -93,6 +100,11 @@ const SHORT: f32 = 0.3;
 pub struct Feet {
     /// 32 MB, made when it is first needed and kept from then on.
     touch: Option<Box<Touch>>,
+    /// The things that somebody pushes, once there are any.
+    tumble: Option<Box<Tumble>>,
+    /// The way that somebody on foot means to go, and the height of the water they are in or over.
+    goes: Vec3,
+    water: Option<f32>,
     /// How it moves now.
     pub way: Way,
     /// How it is meant to. Noclip only goes off once the shapes round the camera are here.
@@ -185,6 +197,38 @@ impl Feet {
     pub fn put_winds(&mut self, zone: u32, winds: Winds) {
         if let Some(touch) = &mut self.touch {
             touch.put_winds(zone, winds);
+        }
+    }
+
+    /// The same for things that can be pushed over.
+    pub fn put_loose(&mut self, zone: u32, loose: Loose) {
+        if let Some(touch) = &mut self.touch {
+            touch.put_loose(zone, loose);
+            self.tumble.get_or_insert_default();
+        }
+    }
+    /// Lets things tumble on for `dt` seconds, after everybody has moved. `eyes` is where the camera is. `show` gets
+    /// each one that has moved: its kind of zone, its copies in that file, its place and its turn.
+    pub fn tumble(
+        &mut self,
+        eyes: WorldPos,
+        dt: f32,
+        show: &mut Show,
+    ) {
+        let (Some(tumble), Some(touch)) = (&mut self.tumble, &mut self.touch) else {
+            return;
+        };
+        let cell = self.cell.unwrap_or(eyes.cell);
+        let who = match (&self.rider, &self.walker) {
+            (Some(r), _) => Pusher::of(r.feet(), r.velocity(), true),
+            (None, Some(w)) => Pusher::of(w.feet(), self.goes * WALKS, false),
+            _ => Pusher::looks_on(eyes.from(WorldPos::new(cell, Vec3::ZERO))),
+        };
+        tumble.step(touch, &self.near[..self.count], Some(who), self.water, dt);
+        for s in tumble.shown() {
+            if let Some(l) = touch.loose(s.zone) {
+                show(s.zone, l.drawn(s.thing), s.at, s.turn);
+            }
         }
     }
 
@@ -415,6 +459,7 @@ impl Feet {
         let (Some(w), Some(touch)) = (&mut self.walker, &self.touch) else {
             return at;
         };
+        (self.goes, self.water) = (wish.way, water);
         match self.rider {
             None if self.board && self.ready => {
                 self.rider = Some(Rider::new(w.feet(), w.velocity(), yaw).with_home(w.home()));
