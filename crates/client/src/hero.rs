@@ -5,14 +5,15 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use glam::{Quat, Vec3};
+use glam::{Quat, Vec2, Vec3};
 use gpu::device::Gpu;
 use gpu::hero::{DIPS, HeroPainter, Part, Stand, Tools};
 use gpu::js::{message, obj};
 use gpu::pools::Pools;
 use gpu::renderer::Renderer;
-use hero::{Follow, Hero, LENS, Look, Motion, Player, Ride, Saddle};
+use hero::{Climb, Follow, Hero, Holds, LENS, Look, Motion, Player, Ride, Saddle};
 use js_sys::Uint8Array;
+use touch::How;
 use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::{JsFuture, spawn_local};
 use web_sys::{DedicatedWorkerGlobalScope, Response};
@@ -423,6 +424,15 @@ impl Walks {
             again: o.feet.jumped_again(),
             glides: o.feet.glides(),
             swims: o.feet.swims(),
+            climb: o.feet.climbing().map(|c| Climb {
+                yaw: c.into.x.atan2(c.into.z),
+                ahead: c.edge[0],
+                holds: match c.how {
+                    How::Ledge => Holds::Edge(c.edge[1]),
+                    How::Ladder => Holds::Rungs(c.part * c.high),
+                    How::Wall => Holds::Wall(Vec2::new(-c.speed[1], c.speed[0])),
+                },
+            }),
             ..Default::default()
         };
         // The ground under the feet, or under the hooves.

@@ -5,8 +5,8 @@ use format::GROUND_CELL;
 use format::solid::SLOT;
 use glam::Vec3;
 use touch::{
-    Ask, Body, EYES, Hit, Mount, Near, Rider, Riding, Stats, TALL, Touch, Walker, Water, Winds,
-    Wish,
+    Ask, Body, Climbing, EYES, Hit, Mount, Near, Rider, Riding, Stats, TALL, Touch, Walker, Water,
+    Winds, Wish,
 };
 
 use crate::camera::WorldPos;
@@ -240,6 +240,11 @@ impl Feet {
             self.held + walks.held + rides.held,
             self.rescued + walks.rescued + rides.rescued,
         ]
+    }
+    /// How somebody on foot is on their way up a ledge, a ladder or a wall.
+    pub fn climbing(&self) -> Option<Climbing> {
+        let on_foot = self.walker.filter(|_| self.rider.is_none());
+        on_foot?.climbing()
     }
     pub fn glides(&self) -> bool {
         self.rider.is_none() && self.walker.is_some_and(|w| w.glides())

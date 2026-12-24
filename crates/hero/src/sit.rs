@@ -66,7 +66,7 @@ impl Saddle {
 }
 
 /// A turn that brings one way with its side to another way with its side.
-fn frame(way: Vec3, side: Vec3) -> Quat {
+pub(crate) fn frame(way: Vec3, side: Vec3) -> Quat {
     let way = way.normalize_or(Vec3::NEG_Y);
     let side = side
         .reject_from_normalized(way)

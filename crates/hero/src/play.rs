@@ -2,9 +2,10 @@
 //! jump begins, so it works the same for the player and for others seen from afar.
 
 use crate::file::{Drive, Hero, Joint, MOST_BONES};
+use crate::hold::{self, Climb, Holds};
 use crate::pose::{Matrix, Pose};
 use crate::sit::{Saddle, sit};
-use glam::{Quat, Vec3};
+use glam::{Quat, Vec2, Vec3};
 use std::f32::consts::{PI, TAU};
 
 /// What a body does at this moment.
@@ -23,6 +24,8 @@ pub struct Motion {
     pub ride: Option<Ride>,
     /// On a mount with a saddle. Whatever else they do, they sit.
     pub sits: Option<Saddle>,
+    /// Climbs. Not on a board or a mount.
+    pub climb: Option<Climb>,
 }
 
 /// How somebody stands on a board.
@@ -65,6 +68,9 @@ const LEAN: f32 = 0.125;
 /// Radians of lean for a turn of 1 radian a second at a run, at most this much.
 const LEANS: f32 = 0.0216;
 const MOST_LEAN: f32 = 0.24;
+/// Seconds to take hold of something and to let go of it.
+const HOLDS_ON: f32 = 0.12;
+const LETS_GO: f32 = 0.16;
 /// Seconds to spread out for a glide and to fold up again, and how much more it leans there.
 const SPREADS: f32 = 0.22;
 const BANKS_GLIDING: f32 = 6.0;
@@ -193,6 +199,10 @@ pub struct Player {
     /// How it rides, a little later. None on foot.
     ride: Option<Ride>,
     sits: bool,
+    /// Hands and feet are on what it climbs.
+    holds: bool,
+    /// Along a wall: rounds of the hands, and the way they go, to their left and up.
+    along: (f32, Vec2),
     /// Radians: how far it still has to turn after stepping on, and how far the wheel is round.
     aside: f32,
     wheel: f32,
@@ -202,7 +212,7 @@ pub struct Player {
     climbs: f32,
 }
 
-fn smooth(a: f32, b: f32, v: f32) -> f32 {
+pub(crate) fn smooth(a: f32, b: f32, v: f32) -> f32 {
     let t = ((v - a) / (b - a)).clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
 }
@@ -240,6 +250,8 @@ impl Player {
             lean: 0.0,
             ride: None,
             sits: false,
+            holds: false,
+            along: (0.0, Vec2::Y),
             aside: 0.0,
             wheel: 0.0,
             strokes: 0.0,
@@ -290,6 +302,15 @@ impl Player {
             (self.air, self.aloft, self.up) = (Air::No, 0.0, up);
             (self.gait, self.lean) = (0.0, 0.0);
             self.slide(MOUNTS);
+        }
+        if let Some(climb) = motion.climb {
+            let pose = self.climb(hero, climb, dt);
+            return self.show(hero, pose, dt);
+        }
+        if std::mem::take(&mut self.holds) {
+            (self.air, self.aloft, self.up) = (Air::No, 0.0, up);
+            (self.gait, self.lean) = (speed, 0.0);
+            self.slide(LETS_GO);
         }
         self.turn(level, speed, dt);
         self.change(motion, up, dt);
@@ -402,6 +423,47 @@ impl Player {
         }
         if let Some(wheel) = self.known.wheel {
             pose.turns[wheel] *= Quat::from_rotation_z(self.wheel);
+        }
+        pose
+    }
+
+    /// Face to what they climb, with hands and feet on it.
+    fn climb(&mut self, hero: &Hero, to: Climb, dt: f32) -> Pose {
+        if !std::mem::replace(&mut self.holds, true) {
+            self.slide(HOLDS_ON);
+            self.along = (0.0, Vec2::Y);
+        }
+        self.idle += dt;
+        self.yaw = apart(0.0, self.yaw + apart(self.yaw, to.yaw) * closes(dt, TURN));
+        let mut pose = self.standing(hero);
+        match to.holds {
+            Holds::Edge(up) => hold::pull_up(hero, &mut pose, to.ahead, up),
+            Holds::Rungs(above) => {
+                hold::climb(
+                    hero,
+                    &mut pose,
+                    to.ahead,
+                    above / hold::round(Vec2::Y),
+                    Vec2::Y,
+                    1.0,
+                );
+            }
+            Holds::Wall(speed) => {
+                let (gone, way) = &mut self.along;
+                let fast = speed.length();
+                if fast > 0.05 {
+                    // Back the way they came the hands go backwards. Else they turn to the new way.
+                    let new = speed / fast
+                        * if speed.dot(*way) < -0.2 * fast {
+                            -1.0
+                        } else {
+                            1.0
+                        };
+                    *way = way.lerp(new, closes(dt, 0.12)).normalize_or(Vec2::Y);
+                }
+                *gone = (*gone + speed.dot(*way) * dt / hold::round(*way)).rem_euclid(64.0);
+                hold::climb(hero, &mut pose, to.ahead, *gone, *way, 1.4);
+            }
         }
         pose
     }
