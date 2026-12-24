@@ -1,0 +1,802 @@
+//! Everybody else, drawn: who has whose body, and how fine. The few who are nearest get what one has oneself
+//! (`gpu::hero`), all others are drawn in a few calls (`gpu::crowd`), lighter the farther they are. There is room for
+//! so many of each and no more, so a crowd costs the same however close it stands. With nobody else there
+//! nothing here does anything.
+
+use glam::{Quat, Vec3};
+use gpu::crowd::{ASKED, Crowd, Share, Stands};
+use gpu::hero::{Part, SEATS};
+use hero::{Hero, Library, Motion, Player, Steps, Walker};
+
+use crate::camera::WorldPos;
+use crate::change::{Place, Worn};
+use crate::others::{MOST, Other};
+use crate::params::Choice;
+use crate::who::Who;
+
+/// Bodies like one's own, the lighter ones that come in three levels, and none.
+const NEAR: usize = 0;
+const GONE: usize = 4;
+/// Metres up to which each of the first three is wanted, as one sees with the usual lens.
+const OUT: [f32; 3] = [15.0, 32.0, 75.0];
+/// So many of each at the most, nearest first. The rest have the lightest.
+const ROOM: [usize; 3] = [3, 12, 56];
+/// Whoever has a level keeps it a little longer: metres as a part more, and places in the order.
+const STAYS: f32 = 1.08;
+const STAYS_BY: usize = 1;
+/// Places for the nearest: also for those that are on their way out.
+pub const PLACES: usize = ROOM[0] + STAYS_BY;
+/// Seconds in which one level grows over into the next.
+const GROWS: f32 = 0.25;
+/// Smaller than so many pixels nobody is drawn.
+const PIXELS: f32 = 2.0;
+/// Metres from head to foot, and those round a body that must be out of the picture before it isn't drawn.
+const TALL: f32 = 1.75;
+const ROUND: f32 = 2.5;
+/// Metres at which the spots under the feet begin to go, and at which they are gone.
+const SPOTS: [f32; 2] = [70.0, 110.0];
+/// The usual lens: half of what it sees, up and down, one metre ahead.
+const LENS: f32 = 0.5774;
+
+/// From where one looks.
+#[derive(Clone, Copy, Debug)]
+pub struct Sight {
+    pub eye: WorldPos,
+    pub turn: Quat,
+    pub fov_y: f32,
+    /// The picture's size in pixels.
+    pub size: [u32; 2],
+}
+
+/// What there is of a kind of body: `gpu::crowd::CrowdPainter` has it.
+pub struct Kind<'a> {
+    pub who: Who,
+    pub hero: &'a Hero,
+    pub library: &'a Library,
+    pub crowd: &'a mut Crowd,
+}
+
+/// One of the nearest, as `gpu::hero::Stand` wants it.
+pub struct Nearest<'a> {
+    pub id: u32,
+    pub at: WorldPos,
+    pub from_camera: Vec3,
+    pub yaw: f32,
+    pub part: Part,
+    pub shows: f32,
+    pub player: &'a Player,
+    pub rides: bool,
+}
+
+#[derive(Clone, Debug)]
+struct One {
+    id: u32,
+    /// Where the light of the ground under them is kept.
+    light: u32,
+    place: Place,
+    worn: Option<Worn>,
+    /// By seat: those that one sees.
+    walkers: [Option<Walker>; SEATS],
+    level: usize,
+    /// The level that comes, and how much of it is there.
+    next: Option<(usize, f32)>,
+    /// Their place among the nearest.
+    near: Option<usize>,
+    lit: bool,
+    /// They are in this frame's list, there.
+    now: Option<Other>,
+    /// Metres from the eye with the usual lens, and pixels from head to foot.
+    off: f32,
+    pixels: f32,
+}
+
+/// One of the places for the nearest.
+#[derive(Clone, Debug, Default)]
+struct Spot {
+    taken: bool,
+    players: [Option<Player>; SEATS],
+}
+
+#[derive(Debug)]
+pub struct Others {
+    /// Who had each seat in the last frame.
+    seated: [Option<Who>; SEATS],
+    all: Vec<One>,
+    near: [Spot; PLACES],
+    /// Places for the light that nobody has.
+    lights: Vec<u32>,
+    /// Who is nearest: places in `all`.
+    order: Vec<u16>,
+    /// Whose light is next.
+    turn: usize,
+}
+impl Default for Others {
+    fn default() -> Self {
+        Self {
+            seated: [None; SEATS],
+            all: Vec::with_capacity(MOST),
+            near: Default::default(),
+            lights: (0..MOST as u32).rev().collect(),
+            order: Vec::with_capacity(MOST),
+            turn: 0,
+        }
+    }
+}
+
+/// Not everybody begins with the same foot, or breathes at the same time.
+fn own_time(id: u32) -> [f32; 2] {
+    let mixed = (id ^ id >> 15).wrapping_mul(0x2c1b_3c6d);
+    let mixed = (mixed ^ mixed >> 12).wrapping_mul(0x297a_2d39);
+    [mixed & 0xffff, mixed >> 16].map(|v| v as f32 / 65536.0)
+}
+
+/// The level for somebody so far away, with so many nearer than them.
+fn level_for(now: usize, off: f32, pixels: f32, rank: usize) -> usize {
+    if pixels < PIXELS * if now == GONE { STAYS } else { 1.0 } {
+        return GONE;
+    }
+    let mut most = 0;
+    (0..OUT.len())
+        .find(|&l| {
+            let stays = now <= l;
+            most += ROOM[l];
+            off < OUT[l] * if stays { STAYS } else { 1.0 }
+                && rank < most + if stays { STAYS_BY } else { 0 }
+        })
+        .unwrap_or(OUT.len())
+}
+
+impl One {
+    /// How much of a pattern each of its levels has: the finer one always has the first part.
+    fn shares(&self) -> [(usize, Share); 2] {
+        let all = |l| (l, Share::ALL);
+        let Some((next, there)) = self.next else {
+            return [all(self.level), all(GONE)];
+        };
+        let (fine, coarse, part) = if next < self.level {
+            (next, self.level, there)
+        } else {
+            (self.level, next, 1.0 - there)
+        };
+        let (first, rest) = (
+            Share {
+                from: 0.0,
+                to: part,
+            },
+            Share {
+                from: part,
+                to: 1.0,
+            },
+        );
+        [(fine, first), (coarse, rest)]
+    }
+}
+
+impl Others {
+    /// Nobody is here any more, or the card was lost.
+    pub fn leave(&mut self) {
+        *self = Self::default();
+    }
+    pub fn is_empty(&self) -> bool {
+        self.all.is_empty()
+    }
+
+    /// Goes on for `dt` seconds and fills the crowds. `takes`: seconds in which one body turns into another.
+    #[allow(clippy::too_many_arguments)]
+    pub fn go(
+        &mut self,
+        others: &[Other],
+        sight: Sight,
+        kinds: &mut [Option<Kind>; SEATS],
+        hero_of: impl Fn([i32; 2]) -> Option<Who>,
+        space_of: impl Fn([i32; 2]) -> u32,
+        dt: f32,
+        takes: f32,
+    ) {
+        for kind in kinds.iter_mut().flatten() {
+            kind.crowd.clear();
+        }
+        self.sit(kinds);
+        self.meet(others);
+        self.sort(sight);
+        let ahead = sight.turn * Vec3::NEG_Z;
+        let half = (sight.fov_y / 2.0).tan();
+        let wide = half * sight.size[0] as f32 / sight.size[1].max(1) as f32;
+        // Half of the angle from corner to corner.
+        let (sin, cos) = half.hypot(wide).atan().sin_cos();
+        let mut asked = 0;
+        let order = std::mem::take(&mut self.order);
+        for (rank, &i) in order.iter().enumerate() {
+            let Self { all, near, .. } = self;
+            let one = &mut all[i as usize];
+            let Some(o) = one.now else { continue };
+            one.wear(&o, kinds, &hero_of, dt, takes);
+            let Some(worn) = one.worn else { continue };
+            one.grow(rank, near, dt);
+            one.step(&o, kinds, near, dt);
+            // Out of the picture nobody is drawn, but they go on.
+            let from_camera = o.at.from(sight.eye);
+            let along = from_camera.dot(ahead);
+            let aside = (from_camera.length_squared() - along * along)
+                .max(0.0)
+                .sqrt();
+            if aside * cos - along * sin > ROUND {
+                continue;
+            }
+            let shares = one.shares();
+            let near_part = shares.iter().find(|s| s.0 == NEAR).map_or(0.0, |s| s.1.to);
+            if o.shows <= 0.0
+                || near_part >= 1.0
+                || shares.iter().all(|s| s.0 == NEAR || s.0 == GONE)
+            {
+                continue;
+            }
+            let dark = 1.0 - ((one.off - SPOTS[0]) / (SPOTS[1] - SPOTS[0])).clamp(0.0, 1.0);
+            // Everybody whose light isn't known yet, and then in turns.
+            let ask = !one.lit || (rank + MOST - self.turn) % MOST < ASKED;
+            // Whoever fades has a part of the pattern less.
+            let shows = o.shows.clamp(0.0, 1.0);
+            for (k, kind) in kinds.iter_mut().enumerate() {
+                let (Some(w), Some(kind)) = (&one.walkers[k], kind) else {
+                    continue;
+                };
+                let Some(part) = worn.part(kind.who) else {
+                    continue;
+                };
+                let rides = w.steps.rides();
+                let yaw = if rides { w.steps.yaw() } else { o.yaw };
+                let moved = Quat::from_rotation_y(yaw) * w.moves();
+                let row = kind.crowd.add(&Stands {
+                    feet: o.at.pos + moved,
+                    from_camera: from_camera + moved,
+                    yaw,
+                    space: space_of(o.at.cell),
+                    part,
+                    turn: w.turn(),
+                    board: rides.then(|| w.board()),
+                    moments: w.mix().list(),
+                });
+                let Some(row) = row else { continue };
+                for (level, share) in shares {
+                    if level != NEAR && level != GONE {
+                        let board = rides && part.board;
+                        kind.crowd
+                            .draw(row, one.light, level - 1, share.of(shows), board);
+                    }
+                }
+                let dark = dark * part.shade * (1.0 - near_part) * shows;
+                if dark > 0.0 {
+                    kind.crowd.spot(row, one.light, dark);
+                }
+                if ask && part.shade >= 0.5 && asked < ASKED {
+                    asked += kind.crowd.ask(row, one.light, !one.lit) as usize;
+                    one.lit = true;
+                }
+            }
+        }
+        self.order = order;
+        self.turn = (self.turn + ASKED) % self.all.len().next_multiple_of(ASKED).max(ASKED);
+    }
+
+    /// Those that are near enough to be like oneself: their place, the seat of their body, and where they stand.
+    pub fn nearest(&self, eye: WorldPos, mut each: impl FnMut(usize, usize, Nearest)) {
+        for one in &self.all {
+            let (Some(o), Some(worn), Some(place)) = (one.now, one.worn, one.near) else {
+                continue;
+            };
+            let Some(share) = one.shares().iter().find(|s| s.0 == NEAR).map(|s| s.1) else {
+                continue;
+            };
+            for (k, who) in self.seated.iter().enumerate() {
+                let player = self.near[place].players[k].as_ref();
+                let walker = one.walkers[k].as_ref();
+                let part = who.and_then(|who| worn.part(who));
+                let (Some(part), Some(player), Some(w)) = (part, player, walker) else {
+                    continue;
+                };
+                let rides = w.steps.rides();
+                each(
+                    place,
+                    k,
+                    Nearest {
+                        id: one.id,
+                        at: o.at,
+                        from_camera: o.at.from(eye),
+                        yaw: if rides { w.steps.yaw() } else { o.yaw },
+                        part,
+                        shows: share.to * o.shows.clamp(0.0, 1.0),
+                        player,
+                        rides,
+                    },
+                );
+            }
+        }
+    }
+
+    /// Whoever had the body of somebody who gave up their seat has none for this moment.
+    fn sit(&mut self, kinds: &[Option<Kind>; SEATS]) {
+        let seated = kinds.each_ref().map(|k| k.as_ref().map(|k| k.who));
+        for k in (0..SEATS).filter(|&k| seated[k] != self.seated[k]) {
+            self.all.iter_mut().for_each(|one| one.walkers[k] = None);
+            self.near.iter_mut().for_each(|s| s.players[k] = None);
+        }
+        self.seated = seated;
+    }
+
+    /// All light is asked for again.
+    pub fn in_the_dark(&mut self) {
+        self.all.iter_mut().for_each(|one| one.lit = false);
+    }
+
+    /// Who came, who is still here, and who has gone.
+    fn meet(&mut self, others: &[Other]) {
+        self.all.iter_mut().for_each(|one| one.now = None);
+        for (i, o) in others.iter().enumerate().take(MOST) {
+            if o.choice == Choice::Nobody {
+                continue;
+            }
+            // Mostly the list has the same order as in the last frame.
+            let same = self.all.get(i).is_some_and(|one| one.id == o.id);
+            let at = if same {
+                Some(i)
+            } else {
+                self.all.iter().position(|one| one.id == o.id)
+            };
+            if let Some(at) = at {
+                self.all[at].now = Some(*o);
+                continue;
+            }
+            // Whoever has gone makes room first.
+            if self.lights.is_empty() {
+                let gone = |one: &One| !others.iter().any(|o| o.id == one.id);
+                self.part(gone);
+            }
+            if let Some(light) = self.lights.pop() {
+                self.all.push(One {
+                    id: o.id,
+                    light,
+                    place: Place::default(),
+                    worn: None,
+                    walkers: Default::default(),
+                    level: GONE,
+                    next: None,
+                    near: None,
+                    lit: false,
+                    now: Some(*o),
+                    off: 0.0,
+                    pixels: 0.0,
+                });
+            }
+        }
+        self.part(|one| one.now.is_none());
+    }
+    fn part(&mut self, gone: impl Fn(&One) -> bool) {
+        let Self {
+            all, near, lights, ..
+        } = self;
+        all.retain(|one| {
+            let stays = !gone(one);
+            if !stays {
+                lights.push(one.light);
+                if let Some(place) = one.near {
+                    near[place] = Spot::default();
+                }
+            }
+            stays
+        });
+    }
+
+    fn sort(&mut self, sight: Sight) {
+        let half = (sight.fov_y / 2.0).tan();
+        let pixels = sight.size[1] as f32 * TALL / (2.0 * half);
+        self.order.clear();
+        for (i, one) in self.all.iter_mut().enumerate() {
+            let Some(o) = one.now else { continue };
+            let metres = o.at.from(sight.eye).length().max(0.1);
+            (one.off, one.pixels) = (metres * half / LENS, pixels / metres);
+            self.order.push(i as u16);
+        }
+        let all = &self.all;
+        self.order
+            .sort_unstable_by(|&a, &b| all[a as usize].off.total_cmp(&all[b as usize].off));
+    }
+}
+
+impl One {
+    /// Whose body they have, or into whose they turn.
+    fn wear(
+        &mut self,
+        o: &Other,
+        kinds: &[Option<Kind>; SEATS],
+        hero_of: impl Fn([i32; 2]) -> Option<Who>,
+        dt: f32,
+        takes: f32,
+    ) {
+        let wanted = match o.choice {
+            Choice::Always(who) => who,
+            _ => self.place.who(o.at, self.worn.is_none(), hero_of),
+        };
+        let here = |who: Who| kinds.iter().flatten().any(|k| k.who == who);
+        match &mut self.worn {
+            Some(worn) => {
+                if !worn.go(wanted, here, dt, takes) {
+                    self.worn = None;
+                }
+            }
+            None => self.worn = Worn::new(wanted, here),
+        }
+    }
+
+    /// The level that is wanted now, and how it grows over.
+    fn grow(&mut self, rank: usize, near: &mut [Spot; PLACES], dt: f32) {
+        if let Some((next, there)) = &mut self.next {
+            *there += dt / GROWS;
+            if *there < 1.0 {
+                return;
+            }
+            (self.level, self.next) = (*next, None);
+            if self.level != NEAR
+                && let Some(place) = self.near.take()
+            {
+                near[place] = Spot::default();
+            }
+            return;
+        }
+        let first = self.walkers.iter().all(Option::is_none);
+        let mut to = level_for(self.level, self.off, self.pixels, rank);
+        if to == self.level {
+            return;
+        }
+        if to == NEAR {
+            // If all places are still taken, a moment later.
+            match near.iter().position(|s| !s.taken) {
+                Some(place) => {
+                    near[place].taken = true;
+                    self.near = Some(place);
+                }
+                None => to = NEAR + 1,
+            }
+        }
+        if first {
+            self.level = to;
+        } else if to != self.level {
+            self.next = Some((to, 0.0));
+        }
+    }
+
+    /// Goes on in every body that one sees of them.
+    fn step(
+        &mut self,
+        o: &Other,
+        kinds: &[Option<Kind>; SEATS],
+        near: &mut [Spot; PLACES],
+        dt: f32,
+    ) {
+        let Some(worn) = self.worn else { return };
+        let motion = Motion {
+            velocity: o.velocity,
+            on_ground: o.on_ground,
+            ride: o.ride,
+            ..Default::default()
+        };
+        let mut spot = self.near.map(|place| &mut near[place]);
+        for (k, kind) in kinds.iter().enumerate() {
+            let Some(kind) = kind.as_ref().filter(|kind| worn.part(kind.who).is_some()) else {
+                self.walkers[k] = None;
+                if let Some(spot) = &mut spot {
+                    spot.players[k] = None;
+                }
+                continue;
+            };
+            if self.walkers[k].is_none() {
+                let mut was = self.walkers.iter().zip(kinds);
+                let was = was.find_map(|(w, of)| Some((w.as_ref()?, of.as_ref()?.library)));
+                self.walkers[k] = Some(match was {
+                    Some((was, library)) => was.becomes(library, kind.hero, kind.library),
+                    None => {
+                        let [seconds, strides] = own_time(self.id);
+                        Walker::new(Steps::new(kind.hero, o.yaw).ahead(seconds * 14.0, strides))
+                    }
+                });
+            }
+            let Some(walker) = &mut self.walkers[k] else {
+                continue;
+            };
+            let recipe = walker.go(kind.hero, kind.library, motion, dt);
+            if let Some(spot) = &mut spot {
+                let player = spot.players[k]
+                    .get_or_insert_with(|| Player::at(kind.hero, walker.steps.clone()));
+                player.show(kind.hero, &recipe);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::change::TAKES;
+    use gpu::crowd::level_of;
+
+    const POST: &[u8] = include_bytes!("../../hero/tests/post.wshero");
+    const DT: f32 = 1.0 / 60.0;
+
+    fn sight() -> Sight {
+        Sight {
+            eye: WorldPos::new([0, 0], Vec3::new(0.0, 1.7, 0.0)),
+            turn: Quat::IDENTITY,
+            fov_y: 60.0_f32.to_radians(),
+            size: [1920, 1080],
+        }
+    }
+    fn person(id: u32, at: Vec3) -> Other {
+        Other {
+            id,
+            choice: Choice::Zones,
+            at: WorldPos::new([0, 0], at),
+            velocity: Vec3::ZERO,
+            yaw: 0.0,
+            on_ground: true,
+            ride: None,
+            shows: 1.0,
+        }
+    }
+
+    /// Both kinds, with the same small body.
+    struct Two {
+        hero: Hero,
+        library: Library,
+        crowds: [Crowd; 2],
+        people: Others,
+    }
+    impl Two {
+        fn new() -> Self {
+            let hero = Hero::read(POST).unwrap();
+            Self {
+                library: Library::new(&hero),
+                hero,
+                crowds: Default::default(),
+                people: Others::default(),
+            }
+        }
+        fn go(&mut self, others: &[Other], frames: usize) {
+            for _ in 0..frames {
+                let [a, b] = &mut self.crowds;
+                let kind = |who, crowd| {
+                    Some(Kind {
+                        who,
+                        hero: &self.hero,
+                        library: &self.library,
+                        crowd,
+                    })
+                };
+                let east = |cell: [i32; 2]| (cell == [1, 0]).then_some(Who::ROOK);
+                let kinds = &mut [kind(Who::SPIRIT, a), kind(Who::ROOK, b), None];
+                self.people
+                    .go(others, sight(), kinds, east, |_| 0, DT, TAKES);
+            }
+        }
+        /// How many bodies are drawn in each level, the nearest first.
+        fn levels(&self) -> [usize; 4] {
+            let mut n = [0; 4];
+            self.people.nearest(sight().eye, |_, _, _| n[NEAR] += 1);
+            for c in &self.crowds {
+                for (i, list) in c.order(&mut Vec::new()).iter().enumerate() {
+                    if let Some((false, level)) = level_of(i) {
+                        n[level] += list.len();
+                    }
+                }
+            }
+            n
+        }
+    }
+
+    #[test]
+    fn the_farther_the_lighter_and_at_last_nobody() {
+        let mut t = Two::new();
+        for (metres, want) in [
+            (5.0, [1, 0, 0, 0]),
+            (20.0, [0, 1, 0, 0]),
+            (50.0, [0, 0, 1, 0]),
+            (300.0, [0, 0, 0, 1]),
+            (900.0, [0, 0, 0, 0]),
+        ] {
+            t.people.leave();
+            t.go(&[person(1, Vec3::new(0.0, 0.0, -metres))], 1);
+            assert_eq!(t.levels(), want, "{metres} m");
+        }
+        // Behind one there is nobody to draw.
+        t.people.leave();
+        t.go(&[person(1, Vec3::new(0.0, 0.0, 30.0))], 1);
+        assert_eq!(t.levels(), [0; 4]);
+    }
+
+    #[test]
+    fn a_crowd_costs_the_same_however_close_it_stands() {
+        let mut t = Two::new();
+        for apart in [0.4, 1.5, 4.0] {
+            let all: Vec<_> = (0..MOST as u32 + 50)
+                .map(|i| {
+                    let (x, z) = ((i % 16) as f32 - 7.5, (i / 16) as f32 + 3.0);
+                    person(i + 1, Vec3::new(x * apart, 0.0, -z * apart))
+                })
+                .collect();
+            t.go(&all, 60);
+            let n = t.levels();
+            assert!(n.iter().sum::<usize>() <= MOST, "{n:?}");
+            assert!(n[0] <= PLACES, "{n:?}");
+            assert!(n[1] <= ROOM[1] + PLACES && n[2] <= ROOM[2] + 2, "{n:?}");
+        }
+    }
+
+    #[test]
+    fn one_level_grows_over_into_the_next_and_not_to_and_fro() {
+        let mut t = Two::new();
+        let at = |z: f32| [person(1, Vec3::new(0.0, 0.0, -z))];
+        t.go(&at(14.9), 1);
+        assert_eq!(t.levels(), [1, 0, 0, 0]);
+        // Just past the line it stays, and farther out both are there for a moment.
+        t.go(&at(15.5), 30);
+        assert_eq!(t.levels(), [1, 0, 0, 0]);
+        t.go(&at(17.0), 5);
+        assert_eq!(t.levels(), [1, 1, 0, 0]);
+        let [near, far] = t.people.all[0].shares();
+        assert_eq!((near.0, far.0), (0, 1));
+        assert!(near.1.to == far.1.from && near.1.from == 0.0 && far.1.to == 1.0);
+        t.go(&at(17.0), 20);
+        assert_eq!(t.levels(), [0, 1, 0, 0]);
+        t.go(&at(15.5), 30);
+        assert_eq!(t.levels(), [0, 1, 0, 0]);
+        t.go(&at(14.0), 30);
+        assert_eq!(t.levels(), [1, 0, 0, 0]);
+    }
+
+    #[test]
+    fn places_and_light_go_to_the_next_when_somebody_leaves() {
+        let mut t = Two::new();
+        for round in 0..20 {
+            let all: Vec<_> = (0..MOST as u32)
+                .map(|i| {
+                    let z = 3.0 + i as f32 * 0.3;
+                    person(1 + i + round * 150, Vec3::new(0.0, 0.0, -z))
+                })
+                .collect();
+            t.go(&all, 20);
+            assert_eq!(t.people.all.len(), MOST);
+            let mut lights: Vec<_> = t.people.all.iter().map(|o| o.light).collect();
+            lights.sort_unstable();
+            lights.dedup();
+            assert_eq!(lights.len(), MOST);
+        }
+        assert!(t.levels()[0] > 0);
+        t.go(&[], 1);
+        assert!(t.people.is_empty() && t.people.lights.len() == MOST);
+        assert!(t.people.near.iter().all(|s| !s.taken));
+        assert_eq!(t.levels(), [0; 4]);
+    }
+
+    #[test]
+    fn others_change_at_the_edge_too_and_have_both_bodies_meanwhile() {
+        let mut t = Two::new();
+        let edge = gpu::rows::CELL_METRES - crate::change::EDGE;
+        let at = |x: f32| {
+            let mut o = person(1, Vec3::ZERO);
+            o.at = WorldPos::new([0, 0], Vec3::new(x, 0.0, -20.0));
+            o
+        };
+        let bodies = |t: &Two| [0, 1].map(|k| t.crowds[k].rows().len());
+        let mut there = |x: f32, frames| {
+            let mut s = sight();
+            s.eye = WorldPos::new([0, 0], Vec3::new(edge, 1.7, 0.0));
+            for _ in 0..frames {
+                let [a, b] = &mut t.crowds;
+                let kind = |who, crowd| {
+                    Some(Kind {
+                        who,
+                        hero: &t.hero,
+                        library: &t.library,
+                        crowd,
+                    })
+                };
+                let east = |cell: [i32; 2]| (cell == [1, 0]).then_some(Who::ROOK);
+                let kinds = &mut [kind(Who::SPIRIT, a), kind(Who::ROOK, b), None];
+                t.people.go(&[at(x)], s, kinds, east, |_| 0, DT, TAKES);
+            }
+            bodies(&t)
+        };
+        assert_eq!(there(edge - 8.0, 5), [1, 0]);
+        assert_eq!(there(edge + 8.0, 5), [1, 1]);
+        assert_eq!(there(edge + 8.0, 30), [0, 1]);
+        assert_eq!(there(edge - 8.0, 60), [1, 0]);
+    }
+
+    #[test]
+    fn a_seat_that_goes_to_somebody_else_leaves_nobody_without_a_body() {
+        let mut t = Two::new();
+        let mut one = person(1, Vec3::new(0.0, 0.0, -20.0));
+        one.choice = Choice::Always(Who::ROOK);
+        t.go(&[one], 3);
+        assert_eq!([0, 1].map(|k| t.crowds[k].rows().len()), [0, 1]);
+        // Somebody who has no seat is the spirit until they have one.
+        let mut go = |who, frames| {
+            for _ in 0..frames {
+                let [a, b] = &mut t.crowds;
+                let kind = |who, crowd| Kind {
+                    who,
+                    hero: &t.hero,
+                    library: &t.library,
+                    crowd,
+                };
+                let kinds = &mut [Some(kind(Who::SPIRIT, a)), Some(kind(who, b)), None];
+                (t.people).go(&[one], sight(), kinds, |_| None, |_| 0, DT, TAKES);
+            }
+            [0, 1].map(|k| t.crowds[k].rows().len())
+        };
+        assert_eq!(go(Who::made_up(9), 1), [1, 0]);
+        assert_eq!(go(Who::made_up(9), 60), [1, 0]);
+        assert_eq!(go(Who::ROOK, 5), [1, 1]);
+        assert_eq!(go(Who::ROOK, 60), [0, 1]);
+    }
+
+    #[test]
+    fn whoever_fades_is_there_in_a_part_and_then_not_at_all() {
+        let mut t = Two::new();
+        let mut one = person(1, Vec3::new(0.0, 0.0, -5.0));
+        one.shows = 0.5;
+        t.go(&[one], 1);
+        let shown = |t: &Two| {
+            let mut n = 0.0;
+            t.people.nearest(sight().eye, |_, _, one| n = one.shows);
+            n
+        };
+        assert_eq!(shown(&t), 0.5);
+        one = person(2, Vec3::new(0.0, 0.0, -20.0));
+        one.shows = 0.0;
+        t.go(&[one], 1);
+        assert_eq!(t.levels(), [0; 4]);
+        one.shows = 0.1;
+        t.go(&[one], 1);
+        assert_eq!(t.levels(), [0, 1, 0, 0]);
+    }
+
+    #[test]
+    fn everybody_has_their_own_time() {
+        let mut t = Two::new();
+        let all: Vec<_> = (0..40u32)
+            .map(|i| {
+                let mut o = person(i + 1, Vec3::new(i as f32 * 0.5 - 10.0, 0.0, -30.0));
+                o.velocity = Vec3::new(0.0, 0.0, 4.0);
+                o
+            })
+            .collect();
+        t.go(&all, 60);
+        let first = |o: &One| o.walkers[0].as_ref().unwrap().mix().list()[0];
+        let mut moments: Vec<_> = t.people.all.iter().map(|o| first(o).which).collect();
+        moments.sort_unstable();
+        moments.dedup();
+        assert!(moments.len() > 4, "{moments:?}");
+    }
+
+    #[test]
+    fn light_is_found_for_everybody_and_again() {
+        let mut t = Two::new();
+        let all: Vec<_> = (0..150u32)
+            .map(|i| {
+                person(
+                    i + 1,
+                    Vec3::new((i % 10) as f32 - 5.0, 0.0, -25.0 - i as f32 * 0.4),
+                )
+            })
+            .collect();
+        t.go(&all, 1);
+        assert_eq!(t.people.all.iter().filter(|o| o.lit).count(), ASKED);
+        t.go(&all, 150usize.div_ceil(ASKED) + PLACES);
+        assert!(
+            t.people
+                .all
+                .iter()
+                .filter(|o| o.level != NEAR)
+                .all(|o| o.lit)
+        );
+    }
+}

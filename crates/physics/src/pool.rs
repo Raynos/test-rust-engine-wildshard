@@ -1,9 +1,11 @@
 //! The pages round the camera, in slots of a fixed size, and what a body meets in them.
 
+use crate::carry::{Carries, Moves};
 use crate::ray;
 use crate::scene::Scene;
 use crate::tumble::Things;
 use crate::walk::{Line, Tri, copies, land};
+use crate::water::{Water, Waters};
 use crate::wind::{Air, Winds};
 use bytemuck::{cast_slice, cast_slice_mut};
 use format::solid::{COPIES, LAND, MAX_PAGES, MAX_TABLES, SHAPES, SLOT, Solid, SolidView};
@@ -103,14 +105,17 @@ impl Default for Touch {
 impl Touch {
     /// Reserve the fixed page pool.
     pub fn new() -> Self {
-        Self { pages: Pages::new(), scene: RefCell::default() }
+        Self {
+            pages: Pages::new(),
+            scene: RefCell::default(),
+        }
     }
     /// The pages alone, for many who each have a scene.
     pub fn into_pages(self) -> Pages {
         self.pages
     }
     pub(crate) fn here(&self) -> Here<'_> {
-        Here { pages: &self.pages, scene: &self.scene }
+        self.pages.with(&self.scene)
     }
 }
 impl Deref for Touch {
@@ -125,11 +130,23 @@ impl DerefMut for Touch {
     }
 }
 
+/// What counts as solid.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Sees {
+    All,
+    /// Only what stands still, or only movers.
+    Still,
+    Movers,
+}
+
 /// The pages, which any number of threads may look at, with the scene of one body.
 #[derive(Clone, Copy)]
 pub(crate) struct Here<'a> {
     pub pages: &'a Pages,
     pub scene: &'a RefCell<Scene>,
+    /// The time that movers have here, if there are any.
+    pub moves: Option<Moves>,
+    pub sees: Sees,
 }
 impl Deref for Here<'_> {
     type Target = Pages;
@@ -163,6 +180,9 @@ pub struct Pages {
     came: u32,
     pub(crate) air: Air,
     pub(crate) things: Things,
+    pub(crate) waters: Waters,
+    pub(crate) carries: Vec<(u32, Carries)>,
+    pub(crate) moves: Option<Moves>,
 }
 
 fn below(at: Vec3, wide: f32, down: f32) -> Line {
@@ -228,9 +248,31 @@ impl Pages {
             came: 0,
             air: Air::default(),
             things: Things::default(),
+            waters: Waters::default(),
+            carries: Vec::new(),
+            moves: None,
         }
     }
 
+    pub(crate) fn with<'a>(&'a self, scene: &'a RefCell<Scene>) -> Here<'a> {
+        let moves = self.moves.filter(|_| !self.carries.is_empty());
+        Here {
+            pages: self,
+            scene,
+            moves,
+            sees: Sees::All,
+        }
+    }
+
+    /// The water of a zone, which stays from then on.
+    pub fn put_water(&mut self, zone: u32, water: Water) {
+        self.waters.put(zone, water);
+    }
+
+    /// Metres from a place up to the still water over it, if it is in water.
+    pub fn under_water(&self, near: &[Near], at: Vec3) -> Option<f32> {
+        Some(self.waters.over(near, at)? - at.y)
+    }
     /// The winds of a zone, which stay from then on.
     pub fn put_winds(&mut self, zone: u32, winds: Winds) {
         self.air.put(zone, winds);

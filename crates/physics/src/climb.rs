@@ -136,6 +136,15 @@ impl Climb {
         }
     }
 
+    /// What they climb on moved on: where its places are now, and its directions.
+    pub fn goes_along(&mut self, place: impl Fn(Vec3) -> Vec3, turn: impl Fn(Vec3) -> Vec3) {
+        if let Some(p) = &mut self.pull {
+            p.feet = place(p.feet);
+            p.into = turn(p.into);
+        }
+        self.drop = self.drop.map(turn);
+    }
+
     /// Where they go who want to go `way`: not down a deep drop right behind an edge, until they let
     /// go once or jump.
     pub fn halts(&mut self, way: Vec3, jump: bool) -> Vec3 {

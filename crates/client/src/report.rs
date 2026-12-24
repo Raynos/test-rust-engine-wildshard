@@ -302,6 +302,10 @@ pub enum Now {
     Rides,
     /// B was pressed, and the hero isn't here yet: the board comes with them.
     BoardWaits,
+    /// H was pressed, and the horse isn't here yet: 1. It can't be had: 2.
+    HorseWaits,
+    /// On the horse. Then `Rides` is 1, too.
+    Horse,
     /// The player waits for solid shapes: 1 while noclip doesn't go off yet, or they are held.
     SolidWaits,
     /// Somebody wanted to walk where nothing is solid, a moment ago.
@@ -326,6 +330,8 @@ pub enum Now {
     Heading,
     /// The kind of zone there, counted from 1, or 0.
     KindHere,
+    /// Seconds on the clock that moves everything in the world.
+    Clock,
     Count,
 }
 

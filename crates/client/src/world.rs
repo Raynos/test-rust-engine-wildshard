@@ -9,6 +9,7 @@ use std::collections::{HashMap, VecDeque};
 use std::rc::Rc;
 
 use format::field::FieldRow;
+use format::{ClipKey, Mover};
 use gpu::js::{get, message, now_ms};
 use gpu::pools::Pools;
 use gpu::renderer::{DrawList, Renderer};
@@ -352,6 +353,16 @@ impl World {
     pub fn names(&self) -> String {
         let names: Vec<_> = self.kinds.iter().map(|k| k.name.as_str()).collect();
         names.join("\n")
+    }
+
+    /// The number of a kind of zone, its movers and their keys, once its file is open. No name: the only one.
+    pub fn movers_of(&self, name: &str) -> Option<(u32, &[Mover], &[ClipKey])> {
+        let i = self
+            .kinds
+            .iter()
+            .position(|k| name.is_empty() || k.name == name)?;
+        let k = Some(&self.kinds[i]).filter(|k| k.is_open)?;
+        Some((i as u32, &k.facts.movers, &k.facts.keys))
     }
 
     /// Which of those names the zone at a cell has.

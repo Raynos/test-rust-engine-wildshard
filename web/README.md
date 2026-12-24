@@ -56,6 +56,7 @@ repeats what they say.
 |                 |          | the card: the spirit, and the nearest two.     |
 |                 |          | Loads `data/<name>.wshero` after PLAY is open  |
 | `change`        | 0.45     | seconds in which one body turns into another   |
+| `crowd`         | 0        | so many made-up people around, up to 200       |
 | `aa`            | 4        | samples a pixel: 1, or 4 for smooth edges      |
 | `plants`        | 1        | how far fields stay full, 0 to 4; 0 hides them |
 | `bloom`         | 0        | 1 adds the glow round bright things            |
@@ -169,6 +170,20 @@ Without that file nothing carries anybody. `crates/physics/src/wind.rs` says wha
 zone's file draw them and puts all of it into the same `world.winds`; it stops if one isn't drawn there, so the list
 and the zone file have to be of the same build. `crates/physics/src/tumble.rs` moves them, and `pushed.rs` writes
 their places into the pages of copies on the card. They stand at home again once nobody is within 120 m.
+**Moves.** `wshard moves out/heroes` takes swimming, diving and gliding out of the castaway's file and writes
+`moves.wshero`, 44 KB, which goes online beside the heroes. The page asks for it after the first hero is here, and
+every hero who can't do these learns them, fitted to their own bones (`crates/hero/src/learn.rs`, `moves.rs`).
+
+**Water.** `name.water` says in the same way where people swim, `wshard water <zone>`, `world.water`. It is still
+water: its height every 2 m, and how far down it goes. Without that file everybody walks on the bed
+(`crates/physics/src/water.rs`, `swim.rs`).
+
+**Lifts and ferries.** `name.carries` beside a zone holds solid shapes for what moves along a path and carries
+people. `zones/<slug>/src/carries.ts` names the movers, and `wshard carries <pack>` writes the file from a built pack,
+without a cook. `tables` joins them to `world.carries`, and the page asks for that when somebody first walks
+(`carries.rs`). A shape finds its mover by the length of its round and its place at time 0; if the zone file has none
+like that, the shape stays away and the console says so. Without the file one falls through whatever moves.
+`cargo run --release -p physics --example carries -- zone.wshard zone.carries` rides each for a whole round.
 
 **Which zones open when.** Given a world file too, named last, the same program writes `name.kinds`
 beside `name.wsworld`: under 1 KB for each kind, with what the page has to know of it before its file is
@@ -386,6 +401,10 @@ Space again in the air jumps once more. Pressed in the air and held, it glides: 
 look, sinking by 2, until you let go. Looking far down is faster and sinks more. F in the air
 drops you, F again flies on from there.
 
+In water deeper than 1.25 m one swims, 4.2 m/s and 6 with Shift. Q dives, and so does swimming
+ahead while looking far down; under water one goes where one looks, Space held goes up. At the top
+Space leaps out, high enough for a quay.
+
 **B** steps on the hoverboard, on foot or out of the air, and off again. It does 40 m/s on roads
 and 20 elsewhere, less uphill, hovers over ground and water, and leans into curves. W A S D say where
 to go, as seen from the camera, S against the way it goes brakes, and Space jumps. To the side the
@@ -399,7 +418,14 @@ colour. Drag it, zoom with the wheel or two fingers, click a place and press "Go
 over what stands there, on foot on the ground. The small map turns with the camera, so left on it is left on
 the screen. `map.js` comes last, and until it is there M does nothing. Its pictures: `tools/map/README.md`.
 
-N, F and B need the zone's solid shapes, which come after the picture. A zone cooked before
+**H** calls the zone's own mount, and sends it away again: in Signal Dunes its camel, and Nalati's horse wherever a
+zone has none (`crates/client/src/steeds.rs`). Both have four paces. With a key held the horse canters (8.6 m/s), with
+Shift he gallops (14.8); the camel does 7.5 and 11.5. On a phone the thumb chooses, at the edge of its stick the gallop.
+They jump about a metre high, once, go into water up to the belly and no further, and stop at walls. The files,
+`data/horse.wshero` (0.8 MB) and `data/camel.wshero` (1.3 MB), are fetched at the first H that needs them. Without one
+the page says so, and one stays on foot. Any hero sits on them: `crates/hero/src/sit.rs`.
+
+All four need the zone's solid shapes, which come after the picture. A zone cooked before
 2026-12-22 has none: the page says so, nothing in it stops the camera, and F stays in flight.
 Scripts' poses and flights, and P, always switch noclip on.
 
@@ -435,9 +461,10 @@ hero(who?: "auto" | "none" | name): string // whom one sees from behind on foot;
                                      // spirit. Fetches `data/<who>.wshero` when it may be wanted. Says "off",
                                      // "loading", "on" or, if it can't be had, "failed"
 push(right: number, ahead: number): void // a thumb, each -1 to 1; stays until the next call
-place(): { x, y, z, heading, cell: [i, j], kind, walking, riding } | null // where the eye is, as of the last frame, so
+place(): { x, y, z, heading, cell: [i, j], kind, walking, riding, clock } | null // where the eye is, as of the last frame, so
                                      // it may be asked in every one; null while there is no world. x and z are metres
-                                     // from the middle of the cell, heading is as in a pose: 0 north, growing to the left
+                                     // from the middle of the cell, heading is as in a pose: 0 north, growing to the left.
+                                     // clock is the time in seconds by which lifts, ferries and all else move
 canFly(): boolean                    // good enough to fly, though more detail may still arrive;
                                      // false again after a pose far away, until it is so there
 ```

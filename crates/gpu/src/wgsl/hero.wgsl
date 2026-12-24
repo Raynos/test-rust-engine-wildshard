@@ -1,13 +1,9 @@
 // Somebody with bones: the body in the light of the zone it is in, a depth picture of it as the sun
-// sees it, and the shadow that this lays on the ground. It follows world.wgsl, the helpers, shade.wgsl
-// and hero_row.wgsl.
+// sees it, and the shadow that this lays on the ground. It follows world.wgsl, the helpers, shade.wgsl,
+// hero_row.wgsl, and hero_own.wgsl or hero_crowd.wgsl.
 
-@group(1) @binding(0) var<uniform> hero: HeroRow;
-@group(1) @binding(1) var<uniform> hero_light: HeroLight;
 @group(2) @binding(0) var hero_picture: texture_2d<f32>;
 @group(2) @binding(1) var hero_smooth: sampler;
-@group(2) @binding(2) var hero_shadow: texture_depth_2d;
-@group(2) @binding(3) var hero_nearer: sampler_comparison;
 
 struct Corner {
   @location(0) place: vec4u,      // in the box; w = paint
@@ -38,27 +34,15 @@ fn hero_skin(v: Corner) -> Skinned {
   var r2 = vec4f(0.0);
   for (var i = 0u; i < 4u; i++) {
     let b = v.bones[i] * 3u;
-    r0 += hero.bones[b] * v.weights[i];
-    r1 += hero.bones[b + 1u] * v.weights[i];
-    r2 += hero.bones[b + 2u] * v.weights[i];
+    r0 += hero_bone(b) * v.weights[i];
+    r1 += hero_bone(b + 1u) * v.weights[i];
+    r2 += hero_bone(b + 2u) * v.weights[i];
   }
   return Skinned(hero_turned(vec3f(dot(r0, rest), dot(r1, rest), dot(r2, rest))),
                  normalize(hero_turned(vec3f(dot(r0.xyz, n), dot(r1.xyz, n), dot(r2.xyz, n)))));
 }
 
 // ---- the sun's picture ----
-const HERO_TEXEL = 1.0 / 512.0;
-// How much sun passes the body: 1 where nothing is in between. `soft` in texels.
-fn hero_unshaded(at: vec3f, soft: f32) -> f32 {
-  let uv = vec2f(at.x, -at.y) * 0.5 + 0.5;
-  var sum = 0.0;
-  for (var y = -1; y <= 1; y++) {
-    for (var x = -1; x <= 1; x++) {
-      sum += textureSampleCompareLevel(hero_shadow, hero_nearer, uv + vec2f(f32(x), f32(y)) * soft * HERO_TEXEL, at.z);
-    }
-  }
-  return sum / 9.0;
-}
 @vertex fn vs_sun(v: Corner) -> @builtin(position) vec4f {
   // An outline lies round the whole body, and would keep the sun off it.
   if (v.finish.w > 0.5) { return vec4f(2.0, 2.0, 2.0, 1.0); }
@@ -74,7 +58,8 @@ struct Body {
   @location(3) finish: vec4f,
   @location(4) @interpolate(flat) paint: vec4f,
 }
-@vertex fn vs_body(v: Corner) -> Body {
+@vertex fn vs_body(v: Corner) -> Body { return hero_vertex(v); }
+fn hero_vertex(v: Corner) -> Body {
   let s = hero_skin(v);
   var o: Body;
   o.clip = ws_frame.view_proj * vec4f(s.pos + hero.rel.xyz, 1.0);
@@ -83,7 +68,7 @@ struct Body {
   o.nrm = s.nrm;
   o.uv = v.uv;
   o.finish = v.finish;
-  o.paint = hero.paints[min(v.place.w, 63u)];
+  o.paint = hero_paint(v.place.w);
   return o;
 }
 // The ground all round throws light back at somebody, which the two colours of a zone's sky leave out. On a
@@ -92,6 +77,8 @@ const HERO_FILL = 1.45;
 // And one must see one's own hero in the darkest night: at least so much light comes from all round, in the
 // sky's colour, though half white, or red cloth would be black.
 const HERO_LEAST = 0.9;
+// Others don't need that, or a crowd would glow in the dark.
+const THEIR_LEAST = 0.3;
 fn hero_pixel(pos: vec3f, nrm: vec3f, px: vec2f, sun: f32) -> PixelIn {
   let z = ws_zones[hero.place.x];
   let to_eye = -(pos + hero.rel.xyz);
@@ -114,8 +101,7 @@ fn hero_pixel(pos: vec3f, nrm: vec3f, px: vec2f, sun: f32) -> PixelIn {
 // Over so many metres the two fade into each other, and so high the light is that runs along there.
 const HERO_SOFT = 0.09;
 const HERO_SEAM = 0.07;
-// How much of the body is there, so high over its feet. Where that is less than all, it is drawn without a depth
-// and after everything else, as `fs_body_edge` and `fs_spirit_edge` do it.
+// How much of the body is there, so high over its feet.
 fn hero_there(high: f32) -> f32 {
   let c = hero.change;
   return smoothstep(c.x - HERO_SOFT, c.x + HERO_SOFT, high) * (1.0 - smoothstep(c.y - HERO_SOFT, c.y + HERO_SOFT, high));
@@ -158,16 +144,15 @@ fn hero_shape(v: Body, nrm: vec3f, p: PixelIn, z: ZoneRow) -> vec3f {
   let light = hero_shape(v, nrm, hero_pixel(v.pos, nrm, v.clip.xy, 1.0), ws_zones[hero.place.x]);
   return vec4f(light, 1.0) * (there * hero.low.w);
 }
-@fragment fn fs_body(v: Body, @builtin(front_facing) front: bool) -> @location(0) vec4f {
+@fragment fn fs_body(v: Body, @builtin(front_facing) front: bool) -> @location(0) vec4f { return hero_body(v, front); }
+fn hero_body(v: Body, front: bool) -> vec4f {
   let seen = textureSample(hero_picture, hero_smooth, v.uv);
   let cloth = v.paint.w > 0.5;
-  // Fades in a pattern, so that it needs no order.
-  let grain = fract(52.9829189 * fract(dot(floor(v.clip.xy), vec2f(0.06711056, 0.00583715))));
   // A spirit's board is drawn by this too, and stays as it is.
   let changes = hero.heart.w == 0.0;
   // An outline is a second skin turned inside out: one sees only what sticks out behind the body.
   let inside = v.finish.w > 0.5 && !front;
-  if ((cloth && seen.a < 0.45) || inside || grain >= hero.low.w || (changes && hero_there(v.pos.y) < 1.0)) { discard; }
+  if ((cloth && seen.a < 0.45) || inside || hero_grain(v.clip.xy) >= hero_shown() || (changes && hero_leaves_out(v.pos.y, v.clip.xy))) { discard; }
   let painted = select(smoothstep(0.02, 0.9, seen.a), 1.0, cloth);
   let color = seen.rgb * mix(vec3f(1.0), v.paint.rgb, painted);
   let nrm = normalize(v.nrm) * select(1.0, -1.0, cloth && !front);
@@ -189,7 +174,7 @@ fn hero_shape(v: Body, nrm: vec3f, p: PixelIn, z: ZoneRow) -> vec3f {
   let tint = mix(vec3f(1.0), sky / max(dot(sky, grey), 1e-4), 0.35);
   let round = 0.7 + 0.3 * nrm.y;
   let has = dot(mix(z.amb_down.rgb, z.amb_up.rgb, 0.5), grey) * p.sky * z.sun_col.w;
-  light += color * tint * max(HERO_LEAST - has, 0.0) * round / (PI * max(z.sun_col.w, 1e-3));
+  light += color * tint * max(select(HERO_LEAST, THEIR_LEAST, hero.place.y == 1u) - has, 0.0) * round / (PI * max(z.sun_col.w, 1e-3));
   // Metal shows the sky, which `ws_shade` leaves out.
   light += color * metal * ws_space_sky(reflect(-p.view, nrm), z) * p.sky * (1.0 - 0.5 * s.rough);
   light = ws_fog(light, p, z) * z.sun_col.w;

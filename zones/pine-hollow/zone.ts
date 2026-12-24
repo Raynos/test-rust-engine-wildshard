@@ -21,6 +21,7 @@ import { water } from './src/water.ts';
 import { cutHoles, cutRoots, inHole, LAND_HOLES } from './src/ways.ts';
 // The treetop town clears its own gaps in the crowns when it loads.
 import './src/room/world/canopy.ts';
+import { groundHeight, waterLevel } from './src/room/world/layout.ts';
 import { Terrain } from './src/room/world/terrain.ts';
 
 /** Linear light, not a screen colour. */
@@ -56,6 +57,8 @@ export default defineZone({ slug: 'pine-hollow', name: 'Pine Hollow', seed: 2026
   // A trunk in the side of a cutting goes down to the lowest ground round its foot.
   const foot = (x: number, z: number, r: number): number => { const up = lift(x, z); return Math.abs(up) < 0.3 ? up : Math.min(...[[0, 0], [r, 0], [-r, 0], [0, r], [0, -r]].map(([a, b]) => zone.heightAt(x + a, z + b))) - Terrain.heightAt(x, z); };
   water(zone);
+  // The river and its pond. The mines go under them.
+  zone.water.add({ high: waterLevel, bed: groundHeight });
   const giant = await heart(zone) + await crown(zone);
   await sites(zone);
   const elves = await town(zone), dwarves = await mines(zone), wood = await hollow(zone);

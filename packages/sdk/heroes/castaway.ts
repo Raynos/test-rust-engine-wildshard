@@ -273,8 +273,8 @@ export { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';`,
     for (const [name, how] of [['ride left', { bank: -1 }], ['ride right', { bank: 1 }], ['ride fast', { speed: 1 }], ['ride low', { low: 1 }]] as const) add({ name, drive: 'time', seconds: 1, speed: 0, added: true }, beyond([leans(how)], [calm]));
     for (const b of body.bones.slice(1)) b.position.copy(straight[body.bones.indexOf(b)]!.move);
 
-    // What the engine has no use for yet: at the top of the water, under it, and through the air with the arms out.
-    for (const [name, its, ahead, sinks, wet, rounds, count] of [['swim', 'crawl', 4.2, 0, 0, 2, 56], ['dive', 'breast', 5, 0, 1, 2, 72], ['glide', 'glide', 10, 9, 0, 2, 60]] as const) {
+    // At the top of the water and under it, each on the way and at rest, and through the air with the arms out.
+    for (const [name, its, ahead, sinks, wet, rounds, count] of [['swim', 'crawl', 4.2, 0, 0, 2, 56], ['dive', 'breast', 5, 0, 1, 2, 72], ['tread', 'tread', 0, 0, 0, 2, 40], ['hover', 'hover', 0, 0, 1, 2, 40], ['glide', 'glide', 10, 9, 0, 2, 60]] as const) {
       speed.set(0, -sinks, ahead); body.springs.water = wet;
       const seconds = clip(its).dur * rounds, filmed = film((t) => show(its, t), seconds, count);
       check(`a ${name}`);

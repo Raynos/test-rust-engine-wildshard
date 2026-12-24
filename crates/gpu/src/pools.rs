@@ -130,6 +130,22 @@ pub(crate) fn bind(
 }
 
 impl Pools {
+    /// The buffers that `crowd.rs` reads: the frame, the pages, what is seen, the copies, and for its light the
+    /// spaces, the live values and the lamps.
+    pub(crate) fn for_a_crowd(&self) -> [GpuBuffer; 8] {
+        [
+            &self.frame,
+            &self.pages,
+            &self.lists,
+            &self.seen,
+            &self.instances,
+            &self.zones,
+            &self.live,
+            &self.lamps,
+        ]
+        .map(Clone::clone)
+    }
+
     pub async fn new(gpu: &Gpu, sizes: PoolSizes) -> Result<Pools, String> {
         gpu.watch_room();
         let store = |label: &str, count: u32, size: usize, extra: u32| {

@@ -5,6 +5,7 @@ import {
 } from 'three';
 import { linear } from './colour.ts';
 import type { LooseOptions, LooseRule } from './loose.ts';
+import { Water } from './water.ts';
 import { Winds } from './winds.ts';
 import { ZoneError } from './errors.ts';
 import type { Grade } from './grade.ts';
@@ -348,6 +349,8 @@ export class Zone extends Space {
   /** Air that carries somebody, and ground without a way on. `wshard winds` writes it into a file of its own, without a cook. */
   readonly winds = new Winds();
   readonly looseRules: LooseRule[] = [];
+  /** Water that somebody can swim in. `wshard water` writes it into a file of its own, without a cook. */
+  readonly water = new Water();
   readonly losses: string[] = [];
   swaps: Swap[] = [];
   constructor(slug: string, seed: number, variant: Variant) { super('outside', {}); this.slug = slug; this.seed = seed; this.variant = variant; }

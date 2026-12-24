@@ -338,7 +338,7 @@ fn the_board_stops_where_the_world_ends() {
         |_, _| (0.02, true),
     );
     g.press(Way::Walking);
-    g.feet.board(true);
+    g.feet.mount(Some(&touch::BOARD));
     g.go(Vec3::ZERO, 1.0);
     assert!(g.feet.riding().is_some());
     let mut far = 0.0_f32;

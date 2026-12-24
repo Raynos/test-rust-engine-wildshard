@@ -14,10 +14,12 @@ pub mod brief;
 pub mod camera;
 pub mod change;
 pub mod closing;
+pub mod crowd;
 pub mod desk;
 pub mod feet;
 pub mod fit;
 pub mod flight;
+pub mod floats;
 pub mod front;
 pub mod grade;
 pub mod held;
@@ -26,8 +28,8 @@ pub mod layout;
 pub mod links;
 pub mod lives;
 pub mod loss;
+pub mod made_up;
 pub mod maps;
-pub mod mover;
 pub mod needs;
 pub mod openings;
 pub mod order;
@@ -45,6 +47,7 @@ pub mod shadergen;
 pub mod share;
 pub mod shelf;
 pub mod skies;
+pub mod steeds;
 pub mod steps;
 #[cfg(target_arch = "wasm32")]
 pub mod store;
@@ -52,9 +55,14 @@ pub mod tally;
 pub mod ups;
 pub mod who;
 pub mod zone;
+pub use touch::mover;
 
 #[cfg(target_arch = "wasm32")]
 mod alloc;
+#[cfg(target_arch = "wasm32")]
+mod carries;
+#[cfg(target_arch = "wasm32")]
+mod company;
 #[cfg(target_arch = "wasm32")]
 mod draw;
 #[cfg(target_arch = "wasm32")]
@@ -72,6 +80,8 @@ mod loaders;
 #[cfg(target_arch = "wasm32")]
 mod moved;
 #[cfg(target_arch = "wasm32")]
+mod moves;
+#[cfg(target_arch = "wasm32")]
 mod page;
 #[cfg(target_arch = "wasm32")]
 mod shared;
@@ -80,8 +90,8 @@ mod source;
 #[cfg(target_arch = "wasm32")]
 mod start;
 #[cfg(target_arch = "wasm32")]
-mod world;
-#[cfg(target_arch = "wasm32")]
 mod winds;
+#[cfg(target_arch = "wasm32")]
+mod world;
 #[cfg(target_arch = "wasm32")]
 use start::spawn_worker;

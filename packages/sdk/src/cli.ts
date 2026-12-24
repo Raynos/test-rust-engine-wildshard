@@ -7,6 +7,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { comparePacks, touching, type Look, type Move, type Spot } from './compare.ts';
+import { carriesOf, type CarryList } from './carries.ts';
 import { compareWithLast } from './fingerprint.ts';
 import { comparePlaces, compareThings, GROUND, type Change, type Most, type Place } from './places.ts';
 import type { HeroRecipe } from './hero-kit.ts';
@@ -23,10 +24,14 @@ wshard build <zone>     runs the zone, writes out/<slug>.wspack, then cooks it i
 wshard check <zone>     builds twice in fresh processes and compares; checks the travel rules too
 wshard winds <zone>     writes only out/<slug>.winds, the air that carries somebody. build writes it too
 wshard loose <zone>     writes only out/<slug>.loose, the things that can be pushed over. build writes it too
+wshard water <zone>     the same for out/<slug>.water, the water that somebody can swim in
+wshard carries <pack>   writes only the .carries beside a pack: the solid shapes of its lifts and ferries, as
+                        zones/<slug>/src/carries.ts (or beside zone.ts) names them. build writes it too
 wshard inspect <pack>   lists what a pack holds
 wshard compare <old pack> <new pack>   finds surface that is gone, new or moved, for a zone that was made lighter
 wshard places <old pack> <new pack> <places.json>   finds named places that moved or were covered, and what went from where
 wshard hero <name> --room <folder>   records a body of a game with its movements, out/heroes/<name>.wshero (docs/hero-format.md)
+wshard moves <folder>   what heroes teach each other, such as swimming, out of the finished ones in out/heroes: moves.wshero
 
 build, check   --variant travel   the easy-to-cross version, out/<slug>.travel.wspack
                --rough            draw shaders that aren't ported yet in grey
@@ -74,7 +79,8 @@ async function build(): Promise<number> {
   // A trial, with --out, is compared too, but leaves the file as it is. `check` compares for its two builds.
   const last = flags.rough || process.env.WSHARD_FINGERPRINT === 'off' ? null : compareWithLast(folder, reopen(built), { accept: flags.accept, keep: flags.out === undefined });
   if (last?.fault) { console.error(last.fault); return 1; }
-  const { hash } = writePack(out, pack, data); saveBeside(out, built);
+  const { hash } = writePack(out, pack, data); for (const what of ['winds', 'water', 'loose'] as const) save(what, built[what], out);
+  await saveCarries(readPack(out), folder, out);
   describe(readPack(out));
   console.log(`  ran the zone in ${((ran - start) / 1000).toFixed(2)} s, wrote ${out} in ${((now() - ran) / 1000).toFixed(2)} s, sha256 ${hash.slice(0, 16)}`);
   const sheets = closeSheets(readPack(out)), leave = tooNear(readPack(out)), never = leave.filter((t) => t.never).length;
@@ -84,21 +90,32 @@ async function build(): Promise<number> {
   return flags['no-cook'] ? 0 : cook(root, out);
 }
 
-/** The small files beside the pack. One that the zone has nothing for any more goes away. */
-function saveBeside(pack: string, built: { winds?: string; loose?: string }, only?: 'winds' | 'loose'): void {
-  for (const kind of only ? [only] : (['winds', 'loose'] as const)) {
-    const to = `${pack.replace(/\.wspack$/, '')}.${kind}`, text = built[kind];
-    if (!text) { rmSync(to, { force: true }); continue; }
-    const count = kind === 'winds' ? `${text.trimEnd().split('\n').length - 1} winds and lost places` : `${text.split('\nat ').length - 1} loose things`;
-    writeFileSync(to, text); console.log(`  wrote ${to}: ${count}, ${thousands(text.length)} bytes`);
-  }
+/** The small text files beside the pack, or away with an old one if the zone has nothing to say there any more. */
+const besides = { winds: 'winds and lost places', water: 'rows of water to swim in', loose: 'things that can be pushed over' } as const;
+type Beside = keyof typeof besides;
+function save(what: Beside, text: string | undefined, pack: string): void {
+  const to = `${pack.replace(/\.wspack$/, '')}.${what}`;
+  if (!text) { rmSync(to, { force: true }); return; }
+  writeFileSync(to, text); console.log(`  wrote ${to}: ${text.split('\n').filter((l) => l && !/^((winds|water|cell|loose) \S+$|box |drum )/.test(l)).length} ${besides[what]}, ${thousands(text.length)} bytes`);
 }
-async function beside(kind: 'winds' | 'loose'): Promise<number> {
-  const { folder, file } = findZone(target), variant = flags.variant as Variant, built = await buildZone(file, { variant, rough: flags.rough });
-  const out = resolve(flags.out ?? join(repoRoot(folder), 'out', `${built.pack.zone.slug}${variant === 'travel' ? '.travel' : ''}.${kind}`)); mkdirSync(dirname(out), { recursive: true });
-  saveBeside(out.replace(/\.(winds|loose)$/, '.wspack'), built, kind); if (!built[kind]) console.log(kind === 'winds' ? 'This zone says nothing of its air' : 'Nothing in this zone is loose');
+/** Beside the pack, or away with an old one if nothing carries people there. */
+async function saveCarries(open: OpenPack, folder: string, pack: string): Promise<void> {
+  const to = pack.replace(/\.wspack$/, '') + '.carries', from = [join(folder, 'src', 'carries.ts'), join(folder, 'carries.ts')].find((f) => existsSync(f));
+  const text = from ? carriesOf(open, ((await import(from)) as { carries: CarryList }).carries) : undefined;
+  if (!text) { rmSync(to, { force: true }); return; }
+  writeFileSync(to, text); console.log(`  wrote ${to}: ${text.split('\nmover ').length - 1} that carry people, ${thousands(text.length)} bytes`);
+}
+async function carries(): Promise<number> {
+  const open = readPack(resolve(target));
+  await saveCarries(open, join(fileURLToPath(new URL('../../../zones', import.meta.url)), open.pack.zone.slug), resolve(flags.out ?? target));
   return 0;
 }
+const only = (what: Beside) => async (): Promise<number> => {
+  const { folder, file } = findZone(target), variant = flags.variant as Variant, built = await buildZone(file, { variant, rough: flags.rough });
+  const out = resolve(flags.out ?? join(repoRoot(folder), 'out', `${built.pack.zone.slug}${variant === 'travel' ? '.travel' : ''}.${what}`)); mkdirSync(dirname(out), { recursive: true });
+  save(what, built[what], out.replace(/\.(winds|water|loose)$/, '.wspack')); if (!built[what]) console.log(`This zone has no ${besides[what]}`);
+  return 0;
+};
 
 /** What the zone's shaders hide by distance, run by the cook's own evaluator. Set WSHARD_HIDES to choose a tool. */
 function hidden(root: string, pack: string): string[] {
@@ -238,8 +255,17 @@ async function hero(): Promise<number> {
   return 0;
 }
 
+/** The movements that heroes teach each other, out of a folder of finished heroes. */
+async function moves(): Promise<number> {
+  const folder = resolve(target), { file, heroes } = (await import('./hero-moves.ts')).movesOf(folder), out = resolve(flags.out ?? join(folder, 'moves.wshero'));
+  writeFileSync(out, file);
+  for (const h of heroes) console.log(`  from ${h.name}: ${h.clips.map((c) => c.name).join(', ')}, ${h.bones.length} bones`);
+  console.log(`  wrote ${out}, ${thousands(file.length)} bytes, sha256 ${createHash('sha256').update(file).digest('hex').slice(0, 16)}`);
+  return 0;
+}
+
 // `watch` goes here: keep this process alive, rerun buildZone in a child on each save, and hand changed parts to the cook.
-const commands: Record<string, () => number | Promise<number>> = { new: create, build, check, inspect, compare, places, hero, winds: () => beside('winds'), loose: () => beside('loose') };
+const commands: Record<string, () => number | Promise<number>> = { new: create, build, check, inspect, compare, places, hero, moves, carries, winds: only('winds'), water: only('water'), loose: only('loose') };
 try {
   const run = commands[command ?? ''];
   if (flags.help || !run || !target) { console.log(HELP); process.exitCode = flags.help ? 0 : 1; }
