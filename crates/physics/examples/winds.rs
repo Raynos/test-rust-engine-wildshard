@@ -19,6 +19,7 @@ use physics::{Ask, Body, EYES, Near, Rider, Touch, Walker, Winds, Wish};
 
 const DT: f32 = 1.0 / 60.0;
 
+#[allow(clippy::large_enum_variant, reason = "there is only one of them")]
 enum Who {
     Foot(Walker),
     Board(Rider),

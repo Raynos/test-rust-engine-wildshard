@@ -156,7 +156,7 @@ fn climbs_stairs_up_and_down_without_jerks() {
 fn a_wall_too_high_for_a_step_stops_it() {
     let list = [
         floor(0.0),
-        block(Vec3::new(3., -1., -9.), Vec3::new(9., 0.6, 9.)),
+        block(Vec3::new(3., -1., -9.), Vec3::new(9., 2.3, 9.)),
     ]
     .concat();
     let t = land(&list, false);
@@ -176,7 +176,7 @@ fn a_wall_too_high_for_a_step_stops_it() {
         },
         1.0,
     );
-    assert!((w.feet().y - 0.6).abs() < 0.02, "{w:?}");
+    assert!((w.feet().y - 2.3).abs() < 0.02, "{w:?}");
 }
 
 #[test]
@@ -489,8 +489,16 @@ fn a_well_does_not_keep_it_for_good() {
         ));
     }
     let t = land(&[list, floor(-3.0)].concat(), false);
+    // Who walks into it catches the other edge.
     let mut w = on(Vec3::new(-5.0, 0.0, 0.0));
     go(&t, &mut w, walk(Vec3::X), 2.0);
+    assert!(w.feet().y > -0.02 && w.feet().x > 1.5, "{w:?}");
+    // Who lets go over it falls in.
+    let mut w = on(Vec3::new(-5.0, 0.0, 0.0));
+    while w.feet().x < 0.35 {
+        go(&t, &mut w, walk(Vec3::X), DT);
+    }
+    go(&t, &mut w, walk(Vec3::ZERO), 1.0);
     assert!(w.feet().y < -2.9, "{w:?}");
     let mut secs = 0.0;
     while w.counts.freed == 0 {

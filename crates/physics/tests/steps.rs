@@ -133,15 +133,28 @@ fn a_low_sill_under_a_lintel_is_climbed() {
 }
 
 #[test]
-fn what_is_too_high_is_not_climbed_whatever_way_it_leans() {
+fn what_is_too_high_is_no_step_whatever_way_it_leans() {
     for lean in [-4.0, 0.0, 1.0, 4.0, 12.0] {
         let t = land(
             &[floor(0.0), step(3.0, 0.0, 0.62, lean * GRID)].concat(),
             false,
         );
         for aside in [0.0, 0.3, 1.0] {
-            let w = walks(&t, Vec3::ZERO, Vec3::new(1.0, 0.0, aside).normalize(), 2.0);
-            assert!(w.feet().y < 0.02 && w.feet().x < 3.0, "leans {lean}: {w:?}");
+            // Pushing straight against it they pull themselves up, see climbs.rs: until then it stops
+            // them, and slantwise always.
+            let mut w = Walker::new(Vec3::Y * EYES, Vec3::ZERO);
+            let wish = Wish {
+                way: Vec3::new(1.0, 0.0, aside).normalize(),
+                ..Default::default()
+            };
+            for _ in 0..120 {
+                w.go(&t, &HERE, wish, DT);
+                if w.climbing().is_some() {
+                    assert!(aside < 0.5, "leans {lean}: {w:?}");
+                    break;
+                }
+                assert!(w.feet().y < 0.02 && w.feet().x < 3.0, "leans {lean}: {w:?}");
+            }
         }
     }
     // A railing 0.9 m high with a bar 0.4 m up, that one can't stand on.
@@ -164,7 +177,12 @@ fn what_is_too_high_is_not_climbed_whatever_way_it_leans() {
 
 #[test]
 fn leaning_on_a_step_too_high_it_stands_still() {
-    let t = land(&[floor(0.0), step(3.0, 0.0, 0.6, GRID)].concat(), false);
+    // With no room to stand on it.
+    let lintel = block(Vec3::new(3.0, 2.0, -9.0), Vec3::new(9.0, 4.0, 9.0));
+    let t = land(
+        &[floor(0.0), step(3.0, 0.0, 0.6, GRID), lintel].concat(),
+        false,
+    );
     let mut w = walks(&t, Vec3::ZERO, Vec3::X, 2.0);
     let at = w.feet();
     let wish = Wish {
