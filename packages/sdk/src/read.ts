@@ -118,13 +118,14 @@ export function checkPack(open: OpenPack): string[] {
         const { each, steps } = m.leaves, count = idx.length / 3 / each;
         if (!(each >= 1) || steps[0]?.[0] !== count || steps[0][1] !== 1) say(`${at} has leaves whose first step is not all ${count} of them at scale 1`);
         // The area of the first leaves, measured, since leaves of one crown differ in size.
+        // Leaves hide each other, so fewer and bigger ones need less of it to look as dense.
         const pos = open.f32(m.pos, 3), sums = new Float64Array(count + 1), covers = (keep: number): number => sums[Math.min(keep, count)] || 1;
         for (let t = 0; t < idx.length / 3; t++) {
           const [a, b, c] = [idx[t * 3] * 3, idx[t * 3 + 1] * 3, idx[t * 3 + 2] * 3], u = [0, 1, 2].map((k) => pos[b + k] - pos[a + k]), v = [0, 1, 2].map((k) => pos[c + k] - pos[a + k]);
           sums[Math.floor(t / each) + 1] += Math.hypot(u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]);
         }
         for (let l = 1; l <= count; l++) sums[l] += sums[l - 1];
-        steps.forEach(([keep, scale], k) => { if (k > 0 && (!(keep >= 1) || keep >= steps[k - 1][0] || scale < steps[k - 1][1])) say(`${at} leaf step ${k} should keep fewer leaves and make them bigger`); else if (Math.abs((covers(keep) * scale * scale) / covers(count) - 1) > 0.15) say(`${at} leaf step ${k} changes the leaf area by more than 15%`); });
+        steps.forEach(([keep, scale], k) => { if (k > 0 && (!(keep >= 1) || keep >= steps[k - 1][0] || scale < steps[k - 1][1])) say(`${at} leaf step ${k} should keep fewer leaves and make them bigger`); else { const area = (covers(keep) * scale * scale) / covers(count); if (!(area > 0.25 && area < 1.15)) say(`${at} leaf step ${k} has ${area.toFixed(2)} of the crown's leaf area, not 0.25 to 1.15`); } });
       }
       if (idx.some((v) => v >= n)) say(`${at} has an index past its ${n} points`);
     });

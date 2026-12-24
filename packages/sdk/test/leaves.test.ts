@@ -29,12 +29,44 @@ test('a crown keeps every leaf, and any first part of it covers it evenly', asyn
   assert.ok(steps.at(-1)![0] >= 120 && steps.at(-1)![0] < 260, 'it goes down to a few hundred triangles');
   for (let k = 1; k < steps.length; k++) assert.ok(steps[k][0] < steps[k - 1][0] && steps[k][1] >= steps[k - 1][1]);
   for (const [keep, scale] of steps) {
-    assert.ok(Math.abs((keep * scale * scale) / 2000 - 1) < 0.15, 'the leaf area stays');
+    assert.ok(scale === 1 || (keep * scale * scale) / 2000 < 1.15, 'the leaf area never grows');
     const eighth = new Array(8).fill(0);
     for (let l = 0; l < keep; l++) { const v = idx[l * 6] * 3; eighth[(pos[v] > 0 ? 1 : 0) + (pos[v + 1] > 0 ? 2 : 0) + (pos[v + 2] > 0 ? 4 : 0)]++; }
     assert.ok(Math.min(...eighth) > (keep / 8) * 0.6, `each eighth of the crown has its share of ${keep}: ${eighth}`);
   }
   assert.equal(new Set(Array.from({ length: 2000 }, (_, l) => idx[l * 6])).size, 2000, 'no leaf is lost or doubled');
+});
+
+test('far crowns stay as dense as the whole one, and cost less than all of the leaf area', async () => {
+  // In a ball a third as wide, leaves hide each other.
+  const g = crown(2000).scale(1 / 3, 1 / 3, 1 / 3), p = g.getAttribute('position');
+  for (let i = 0; i < p.count; i += 4) {
+    const m = [0, 1, 2].map((k) => (p.getComponent(i, k) + p.getComponent(i + 3, k)) / 2), tilt = i * 0.7, r = ((i * 37) % 101) / 101;
+    for (let c = 0; c < 4; c++) { const x = (p.getX(i + c) - m[0]) * 6, z = (p.getZ(i + c) - m[2]) * 6; p.setXYZ(i + c, m[0] * r + x, m[1] + z * Math.sin(tilt), m[2] * r + z * Math.cos(tilt)); }
+  }
+  const open = await build((zone) => { zone.add(new THREE.Mesh(leaves(g), new THREE.MeshStandardMaterial({ side: THREE.DoubleSide }))); });
+  const mesh = open.pack.meshes[0], pos = open.f32(mesh.pos, 3), idx = open.u32(mesh.idx), { steps } = mesh.leaves!;
+  // How many of 80 x 80 rays along an axis the first leaves stop, if half of each is holes.
+  const shade = (keep: number, scale: number, axis: number): number => {
+    const hit = new Set<number>(), side = [0, 1, 2].filter((k) => k !== axis);
+    for (let l = 0; l < keep; l++) {
+      const c = Array.from({ length: 6 }, (_, k) => side.map((a) => pos[idx[l * 6 + k] * 3 + a])), m = [0, 1].map((a) => c.reduce((q, v) => q + v[a] / 6, 0)), t = c.map((q) => q.map((v, a) => ((m[a] + (v - m[a]) * scale) / 1.6 + 1) * 40));
+      for (const [a, b, d] of [t.slice(0, 3), t.slice(3)]) {
+        const e = (q: number[], r: number[], x: number, y: number): number => (r[0] - q[0]) * (y - q[1]) - (r[1] - q[1]) * (x - q[0]);
+        for (let y = Math.ceil(Math.min(a[1], b[1], d[1])); y <= Math.max(a[1], b[1], d[1]); y++) for (let x = Math.ceil(Math.min(a[0], b[0], d[0])); x <= Math.max(a[0], b[0], d[0]); x++) {
+          const k = [e(a, b, x, y), e(b, d, x, y), e(d, a, x, y)], hole = (Math.imul(l * 7919 + x * 131 + y * 37, 0x45d9f3b) >>> 0) / 2 ** 32 < 0.5;
+          if (!hole && (k.every((v) => v >= 0) || k.every((v) => v <= 0))) hit.add(y * 100 + x);
+        }
+      }
+    }
+    return hit.size;
+  };
+  for (const [keep, scale] of steps) {
+    const of = (s: number, k: number): number => (shade(k, s, 0) + shade(k, s, 2)) / 2, part = of(scale, keep) / of(1, 2000), before = of(Math.sqrt(2000 / keep), keep) / of(1, 2000);
+    assert.ok(Math.abs(part - 1) < 0.12, `${keep} leaves x${scale.toFixed(2)} cover ${part.toFixed(2)} of what all do, and with all of the area ${before.toFixed(2)}`);
+  }
+  const [keep, scale] = steps.at(-1)!;
+  assert.ok((keep * scale * scale) / 2000 < 0.85, `the last step still has ${((keep * scale * scale) / 2000).toFixed(2)} of the leaf area`);
 });
 
 test('mixed boughs keep their geometry and have no card schedule', async () => {
