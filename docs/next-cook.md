@@ -99,6 +99,8 @@ Who: **zones** (sources and picture blocks), **cook** (cook and file form), **gr
 | 22 | Off the course lift at the top | Cratefall | zones | 791ea465 |
 | 23 | Trees no longer pure black | Glowfen | zones | 091917f8 |
 | 24 | Pale things as dull as the room's | Brasscap | zones | 220d1fa7 |
+| 25 | Each lamp's own colour | Brasscap | zones | 418e525d |
+| 26 | Soft round lights | Glowfen | zones | 74818675, 49577afb |
 
 ## Proof, and what it costs
 
@@ -146,6 +148,8 @@ and not measured.
 | 22 | Off the lift at the top; 600 walks; one pair | **yes**, pair due | 0 |
 | 23 | Pairs with the glow on; at most 0.5 MB more | on the file | open |
 | 24 | Nearer to the room in 4 views; 3 other things | **yes** | 0 est. |
+| 25 | Nearer to the room in 12 views | **yes**, 10 of 12 | ? |
+| 26 | Pairs at 1, 5, 40 m; film; card's time | **yes** | in 23 |
 
 11 blocks everything else: the writer rightly refuses Driftwood's file as it is, and all
 ten zones have to pass that check. 12 is in tonight's files already.
@@ -677,8 +681,55 @@ sun, and small stones in the shade looked orange.
   stood at 1.0 for the crosses and the stones, and at 0.97 for the skulls.
 - **What is left:** the crosses are still 6 to 21 brighter than the room's. Their thin
   shadows are missing in part, since the cook stores sunlight at the corners of the
-  ground. The big rock behind them is lighter on its shaded side. Its cause isn't proven;
-  the room's evening glow, which follows the player there, is the likely one.
+  ground. The big rock behind them is lighter on its shaded side: see the known losses.
+
+## 25. Brasscap: each lamp's own colour
+
+**A change that people can see, and wanted.** A lamp post stood white in a hall where the
+room's is orange, tents in the upper hall were blue instead of white, and a pool black
+instead of blue.
+
+- **Why:** the room has orange, cream, red, blue and green lamps. Ours lit everything that
+  stands once with one orange, and near the lode with one blue. The ground was right.
+- **Cure:** each triangle keeps the colour its lamps really give it, one of 56. All 56 are
+  equally bright; how bright it is was stored already.
+- **Computed** over all 443,313 triangles that lamps reach, held against the lamps' true
+  light, in steps of 255:
+
+| | Before | Now |
+| --- | --- | --- |
+| Mean error | 7.4 | 0.6 |
+| Area more than 8 off | 17.9% | 0.5% |
+| Area more than 30 off | 7.3% | 0.0% |
+
+- **Seen** at 12 places, the room beside the old pack and the new one, with the room's eye
+  held at 1. Ten are nearer to the room, in 85 to 100% of the points that changed. The
+  graves are the same. At the small stones 0.5% of the picture changed, and that part is
+  no nearer (54 off before, 57 now).
+- **Cost:** 0.6% more points in these things, the same triangles. MB not measured.
+- **What is left:** see "Lamp light on copies" in the known losses.
+
+## 26. Glowfen: soft round lights
+
+**A change that people can see, and wanted.** The fireflies and spores were hard, flat
+diamonds near the camera.
+
+- **Why:** the room draws soft round dots that face the eye. Ours were solid beads with
+  eight sides.
+- **Cure:** squares that the shader turns to the eye, with the room's soft dot on them. Two
+  triangles each instead of eight. The room's code says 0.22 and 0.3 m, but three.js
+  leaves the camera's angle out when it sizes a point, so there they look 0.127 and
+  0.173 m wide. Ours are that wide.
+- **Held against the room's dot,** drawn on the processor with the room's own three.js and
+  passes, at 1 and 5 m, with and without the glow: the same width to 1 point, and the same
+  falloff. Only the outermost point differs, by up to 28 of 255.
+- **Seen** at 1, 5 and 40 m and close to one dot: soft and round. Near the edge of the
+  picture a dot is drawn out a little, as a ball would be. The room keeps it round.
+- **Flicker,** 45 pictures in a row at 40 m: 0.147% of the points blinked hard before,
+  0.001% now.
+- **The card's time,** old and new in turns, two rounds, 1280 x 720: 1.2 to 1.3 ms for
+  both, so no difference to be seen. No view had many large dots over each other.
+- **Names** are drawn after the lights, so a light can't cover them. That is from the code.
 
 ## The ten packs
 
@@ -689,14 +740,14 @@ pictures, movers. Everything that differs:
 | Zone | What differs from online | Entry |
 | --- | --- | --- |
 | Village, Driftwood | nothing, byte for byte | |
-| Glowfen | low mist, light on 70 trees, own shader for what glows | 23 |
+| Glowfen | low mist, light on trees, shader for what glows, lights | 23, 26 |
 | Nalati | the wooden solid faces up | 18b |
 | Cratefall | lift's mast 0.5 m higher; 81 unused lake points gone | 22 |
 | Signal Dunes | two spaces in one shader | |
 | Sky Reach | the wall round the zone; the ponds' floor holds | 3, 4b |
 | Mossgate | water, noise, 11 shaders that read it | 2, 15d, 20 |
 | Pine Hollow | 3 cliffs, crag, tree, coals, river's shader | 5, 18c, 20f |
-| Brasscap | river, hoist's pier, border, paint of 7 shapes | 6, 20e, 21, 24 |
+| Brasscap | river, hoist's pier, border, 7 paints, lamps | 6, 20e, 21, 24, 25 |
 
 Signal Dunes is held against the pack of its new file. In Cratefall all 3,318 triangles
 of the lake are the same. The lists beside the packs are those online, but for the
@@ -720,6 +771,21 @@ tin crates and at first before the wall of skulls, which is about a third darker
 skulls it was 0.97 in a second run. So it changes with where one came from. None was
 measured in the other two rooms. No such eye was found in the code of Pine Hollow, Sky
 Reach, Nalati, Driftwood, Signal Dunes and the Village. Glowfen wasn't searched.
+
+**Lamp light on copies, Brasscap.** Crates, mine timbers and sandbags stand many times.
+They know how much lamp light there is, but not where it comes from, and only one warm and
+one cold colour. The tin crates look orange where the room's are cream. Computed over
+their 23,702 m2: 34 of 255 off on average, and 40% of the area over 30. With the light's
+direction stored too it would be 17, and 17% of the area. That costs about 138 KB and two
+more reads of a picture per point. Not built.
+
+**Brasscap's barrels** show the grain of the wood. In the room they are plain, though its
+source asks for the same grain. The cause isn't known.
+
+**Brasscap's big rock at the graves** is too light on its shaded side. It isn't the lamps.
+Another rock, 30 to 38 m away, stands before the sun. The room counts everything within
+some 40 to 70 m of the player as near shade, and leaves it dark. Ours counts only up to
+24 m and gives the rest the evening's glow (`ROCK` in `zones/brasscap/src/light.ts`).
 
 ## After the recook
 
