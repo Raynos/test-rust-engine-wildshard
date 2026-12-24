@@ -111,13 +111,23 @@ function plain(points: [number, number][], off: number): [number, number][] {
   return far <= off ? [a, b] : [...plain(points.slice(0, at + 1), off).slice(0, -1), ...plain(points.slice(at), off)];
 }
 
+type Stand = [number, number] | null;
+/** In a wood, where less than half of the squares have clear ground, a level place far over a clear one near by is a tree's top. */
+function ground(stands: Stand[]): Stand[] {
+  if (stands.filter(Boolean).length > stands.length / 2) return stands;
+  return stands.map((s, i) => {
+    const x = i % TOPS, z = Math.floor(i / TOPS);
+    return s && stands.some((o, k) => o && Math.abs(k % TOPS - x) <= 3 && Math.abs(Math.floor(k / TOPS) - z) <= 3 && o[0] < s[0] - 12) ? null : s;
+  });
+}
+
 const DIGITS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
 const work = mkdtempSync(join(tmpdir(), 'above-')), facts: string[] = [];
 let bytes = 0;
 try {
   if (big) mkdirSync(big, { recursive: true });
   for (const file of readdirSync(folder).filter((f) => f.endsWith('.above')).sort()) {
-    const name = file.slice(0, -'.above'.length), raw = readFileSync(join(folder, file)), told = JSON.parse(readFileSync(join(folder, `${name}.json`), 'utf8')) as { routes: { width: number; points: [number, number][] }[]; tops: (number | null)[]; stands: ([number, number] | null)[] };
+    const name = file.slice(0, -'.above'.length), raw = readFileSync(join(folder, file)), told = JSON.parse(readFileSync(join(folder, `${name}.json`), 'utf8')) as { routes: { width: number; points: [number, number][] }[]; tops: (number | null)[]; stands: Stand[] };
     if (raw.length !== SIDE * SIDE * 24) throw new Error(`${file} isn't ${SIDE} x ${SIDE} columns in two layers`);
     const whole = light(layer(raw, 0), layer(raw, SIDE * SIDE * 12)), { data, mean } = print(smaller(whole, SIDE, SIDE / SIZE)), png = join(work, `${name}.png`), out = join(web, 'menu', `above-${name}.webp`);
     writeFileSync(png, encodePng({ data, width: SIZE, height: SIZE }));
@@ -128,7 +138,7 @@ try {
     const roads = told.routes.map((r) => plain(r.points, 0.6).map(([x, z], i) => `${i ? 'L' : 'M'}${Math.round(x)} ${Math.round(z)}`).join('')).join(''), there = told.tops.filter((t) => t !== null), low = Math.floor(Math.min(...there)), step = Math.ceil((Math.max(...there) - low) / 63 * 100) / 100;
     if (told.tops.length !== TOPS * TOPS || told.stands.length !== TOPS * TOPS) throw new Error(`${name}.json has ${told.tops.length} heights`);
     const digit = (t: number): string => DIGITS[Math.min(63, Math.max(0, Math.ceil((t - low) / step)))]!, tops = told.tops.map((t) => (t === null ? '.' : digit(t))).join('');
-    const stands = told.stands.map((s) => (s === null ? '..' : digit(s[0]) + DIGITS[s[1]]!)).join('');
+    const stands = ground(told.stands).map((s) => (s === null ? '..' : digit(s[0]) + DIGITS[s[1]]!)).join('');
     facts.push(`    ${JSON.stringify(name)}: { colour: "#${mean.map((v) => srgb(v).toString(16).padStart(2, '0')).join('')}", wide: ${Math.max(...told.routes.map((r) => r.width), 0)}, roads: "${roads}", low: ${low}, step: ${step},\n      tops: "${tops}",\n      stands: "${stands}" },`);
     bytes += statSync(out).size;
     console.log(`${name}: ${(statSync(out).size / 1024).toFixed(0)} KB, road ${roads.length} letters, ${low} m to ${Math.max(...there)} m`);

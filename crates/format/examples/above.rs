@@ -8,7 +8,7 @@
 //!   r, g, b (square roots of linear), glow; normal x and z (i8), light of the sky, flags (1 something is there,
 //!   2 it is finished light); height, f32.
 //! `name.json` has the routes and `tops`: the highest solid thing in each of 32 x 32 squares, or null. And `stands`:
-//! where one can stand in each, low and level and under the open sky, as [height, place], or null. The place counts
+//! where one can stand in each, low and level and under the open sky without leaves, as [height, place], or null. The place counts
 //! 8 x 8 spots of the square, row by row.
 use bytemuck::cast_slice;
 use format::point::decode_normal;
@@ -372,19 +372,26 @@ fn main() {
                             i / TOPS * wide + k / 8 * 2 + 1,
                         );
                         let (mut low, mut high) = (f32::INFINITY, f32::NEG_INFINITY);
-                        for n in 0..9 {
-                            let y = at(x + n % 3 - 1, z + n / 3 - 1);
+                        for n in 0..25 {
+                            let y =
+                                at((x + n % 5).saturating_sub(2), (z + n / 5).saturating_sub(2));
                             (low, high) = (low.min(y), high.max(y));
                         }
-                        if low == f32::NEG_INFINITY {
+                        // Nobody arrives in a tree: there are leaves over it, or it isn't level for 5 m.
+                        let leaves = (0..144).any(|n| {
+                            let (px, pz) = ((x - 1) * 4 + n % 12, (z - 1) * 4 + n / 12);
+                            let seen = picture.solid[pz.min(SIDE - 1) * SIDE + px.min(SIDE - 1)].y;
+                            seen > at(px / 4, pz / 4) + 0.6
+                        });
+                        if low == f32::NEG_INFINITY || leaves || high - low > 1.6 {
                             return None;
                         }
                         // Not in the water, not on a slope or an edge, and rather in the middle.
                         let wet = picture.clear[(z * 4 + 2) * SIDE + x * 4 + 2].y > high;
                         let off = (k as f32 % 8.0 - 3.5).hypot(k as f32 / 8.0 - 3.5);
-                        let steep = (high - low - 1.2).max(0.0);
+                        let steep = high - low;
                         Some((
-                            high + steep * 8.0 + off * 0.2 + if wet { 6.0 } else { 0.0 },
+                            high + steep + off * 0.2 + if wet { 6.0 } else { 0.0 },
                             high,
                             k,
                         ))
