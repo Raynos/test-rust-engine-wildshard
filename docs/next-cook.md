@@ -59,10 +59,10 @@ Who: **zones** (sources and picture blocks), **cook** (cook and file form), **gr
 | 19c | Firs, solids, room at the lift | Cratefall | zones | always 9f185eb |
 | 19d | Cloud noise only where seen | Pine Hollow | zones | always 021f55e |
 | 20a | No white lines in the mill race | Mossgate | zones | branch 13493f9 |
-| 20b | No second sheet over the race | Mossgate | zones | branch 13493f9 |
+| 20b | No second sheet over the race | Mossgate | zones | being rewritten |
 | 20c | No grass in points up the rock | Mossgate | zones | branch 13493f9 |
 | 20e | The river's ripples in bends | Brasscap | zones | branch e51b51e |
-| 20f | The river's ripples at joints | Pine Hollow | zones | branch e51b51e |
+| 20f | The river's ripples at joints | Pine Hollow | zones | being rewritten |
 | 20d | The mill wheel doesn't turn | Mossgate | zones | none, stays out |
 
 ## Proof, and what it costs
@@ -91,7 +91,7 @@ and not measured.
 | 15a | No water in the shaft or at the weir | in 37 | 0 |
 | 15b | No water in the ditch | in 37 | 0 |
 | 15c | The check over all ten zones | done, see 15 | 0 |
-| 15d | No open edge there; pair of pictures | no | 0 |
+| 15d | No open edge there; pair of pictures | numbers yes | 0 |
 | 16 | To come from the streamer's lane | no | ? |
 | 17 | Pairs of the brook, near and far | no | 0 |
 | 18a | A rebuild gives the recook's pack | **yes** | 0 |
@@ -101,10 +101,10 @@ and not measured.
 | 19b | Cook; a walk down each winze | no | ? |
 | 19c | Build, cook, walk and ride | no | ? |
 | 19d | Pair of the sky, no pixel off | no | 0 |
-| 20a | Same pattern after 1 hour; pair | no | 0 |
+| 20a | Same pattern after 1 hour; pair | numbers yes | 0 |
 | 20b | No gap from pond to race; pair | no | 0 |
-| 20c | Green on steep rock; pairs of 3 walls | no | 0 |
-| 20e | Same pattern after 1 hour; pair | no | 0 |
+| 20c | Green on steep rock; pairs of 3 walls | numbers yes | 0 |
+| 20e | Same pattern after 1 hour; pair | numbers yes | 0 |
 | 20f | The same, and no beat of 4 s | no | 0 |
 | 20d | Not a fault: it stands in the room too | out | 0 |
 
@@ -218,7 +218,10 @@ get in behind: test walkers behind 157 of them. All come from three scans in `co
   behind the rock closes it (`src/closed.ts`), drawn and solid, with about 115 more
   triangles for each scan. Checked on the shapes alone: no open edge is left, no road is
   nearer than 12 m to its middle line, and only loose rocks, stumps and trunks end up
-  inside. Not built, walked or looked at yet.
+  inside. Built and cooked as bare shapes in the cloud. In 1,200 random walks the old
+  shapes had 5 traps, 8 falls out of the world and 6 walks that ended inside something;
+  the new ones 0, 1 and 0. How many of the 170 copies still let somebody in behind them
+  isn't known: that job ended before its answer was read, and has to run again.
 - **Place, two traps for riders:** -64.67, -0.25, 144.73 and -100.39, 19.67, -81.78;
   nearly one more at -179.95, 38.87, -100.57.
 - **Place, the easiest openings on foot:** -64.7, 2.4, 142.7; -165.8, 51.0, -189.0;
@@ -341,7 +344,10 @@ open if the ground is over a metre lower. The Village has no water by that name.
 - **Mossgate, real:** where the bog meets the sinkhole, x 139 to 146, z 180 to 190, its
   water ends at the shaft's lip in open air. Over 10.9 m of the rim it stands more than
   5 cm above the land, at most 58 cm at 143.0, -37.6, 179.7. That is 15d. The cure lays
-  the water on the land at the lip and leaves the depth for the shader; not built yet.
+  the water on the land at the lip and leaves the depth for the shader. Built in the
+  cloud: no rim stands more than 5 cm up any more, at most 3 cm, by 7 lowered points, and
+  nothing else in the pack differs. The price: on 0.58 m2 beside the lip the water now
+  runs up to 10 cm under the land.
 - **Mossgate, the other places** are banks steeper than the search can see, by the
   four that were looked at one by one.
 - **Pine Hollow:** all ten lie at the head and the foot of the waterfall, x 164 to 170,
@@ -373,9 +379,11 @@ most clearly near the foot of the hill.
 - **The online brook has a fault too:** round -56.2, 7.6, -45.8 it stands more than a
   metre over the falling bank, in 8 of 3,591 places looked at. 1756f8d7 cured that.
 - **Cure:** a55621a lowers the same points and leaves the depth for the shader as it was.
-  If it isn't proven before the freeze, the brook stays as it is online. Not built yet.
-- **Proof:** only the water's points and normals differ from the online pack. Pairs of the
-  brook at the foot of the hill and at -56, 8, -46, near and from afar: no wider edge.
+  If it isn't proven before the freeze, the brook stays as it is online. Built in the
+  cloud: only the water's points and normals differ from the online pack, apart from 18b's
+  wooden solid, and its depth is the same to the byte.
+- **Still to prove:** pairs of the brook at the foot of the hill and at -56, 8, -46, near
+  and from afar: no wider edge.
 
 ## 18. Sources of finished files that aren't on main
 
@@ -420,6 +428,9 @@ The new one differs from that in two things, and in nothing else:
 pack to the byte once the wooden solid's one line is undone, and its six climbing walls
 are written.
 
+**Known and left:** Pine Hollow's typecheck shows 17 errors on main, with these commits or
+without. All lie in the room's own files.
+
 ## 19. Sources that wait and were never cooked
 
 They stay out unless somebody proves them before the freeze. Driftwood's is built but not
@@ -428,7 +439,7 @@ cooked. Brasscap's needs floors marked `always`. Cratefall's wasn't built on its
 ## 20. Mossgate: three finds of the play test on 37
 
 All causes are worked out from the pack and the shaders. No cure has been seen in a
-picture yet, and the cloud trial is still to come.
+picture yet.
 
 **20a, white lines in the race before the mill wheel.** It isn't foam at an edge. The
 water's shader pushes its ripples by time times the speed at each point. Where the speed
@@ -439,12 +450,18 @@ page looks right, so short tests miss it.
 
 - **Cure:** all running water is pushed at one speed, and the pattern itself is stretched
   where the stream is faster, up to three times.
+- **Built in the cloud:** all points are pushed alike. Along the current the pattern is as
+  large after an hour as at the start, 1.3 to 87 m and 0.55 to 37 m for the two sizes.
+  Before, it had shrunk to a millimetre in places. Chrome takes the shaders.
 - **Other zones:** see 20e and 20f. A first, quicker search had missed both.
 
 **20b, the second sheet.** The millpond's sheet goes on over the race, 0.18 to 0.42 m
 above it, on about 76 m2, x 117 to 126, z 51 to 62.5, and then ends in the air.
 
-- **Cure:** the pond ends just under the stream's surface.
+- **First cure, 13493f9, not good enough:** built in the cloud, the pond still lay up to
+  34 cm over the race on 19 m2, and 1.6 m2 at the shore had lost its water.
+- **Second cure:** the pond ends at the race's drawn edge and runs down to it over the
+  last 1.2 m. Being built.
 
 **20c, green points on the rock by the road.** The ground's shader chooses rock or turf by
 the normals at the corners. A corner at the foot of a wall has the flat land in its
@@ -452,7 +469,8 @@ normal, so the grass runs up the triangle in a point. It is all over the zone, o
 3.7 m on average. On ground steeper than 53 degrees 4,016 of 168,996 m2 are green.
 
 - **Cure:** on steep triangles the triangle's own slope counts. By the same count 89 m2
-  stay green. The rock's shading on walls changes a little with it, which needs a picture.
+  stay green. The rock's shading on walls changes a
+  little with it, which needs a picture. The rebuild in the cloud gave the same count.
 
 **20e and 20f, the same fault as 20a in other zones.** Every use of time in the shaders of
 all ten zones, and in the engine's own, was read: water, foam, lava, mist, smoke, flames,
@@ -468,11 +486,16 @@ have the fault: Mossgate, Brasscap and Pine Hollow. The other seven don't.
 
 - **Brasscap:** the ripples are pushed along each corner's own way. After ten minutes half
   of the river is squeezed 8.6 times or more. **Cure:** the pattern lies on metres along
-  and across the river, which the room already counts. It costs nothing.
+  and across the river, which the room already counts. It costs nothing. Built
+  in the cloud and run there as the shader itself: in the bends the slopes of the ripples
+  had grown from 1.26 to 6.7 after an hour, and stay at 1.3 now.
 - **Pine Hollow:** the river runs one way in each stretch, so the fault sits where two
-  stretches meet, and at the foot of the waterfall. **Cure:** there two patterns take
-  turns, 4 s each. It costs more work for the card on those bands only; how much is being
-  measured.
+  stretches meet, and at the foot of the waterfall. **First cure, e51b51e, not good
+  enough:** there two patterns took turns, 4 s each, on marked triangles. The cook joins
+  triangles without looking at such marks. In the cooked file 4,040 m2 of the river, a
+  quarter, ran different ways at their corners without the mark. **Second cure:** two
+  patterns take turns on the whole river. It costs the card more on all of the river that
+  is near; how much isn't measured. Being built.
 - **Why no picture showed it:** still pictures always stand at second 100. a25825e (branch
   `clock`) lets the test page set another second, so a pair at 10 s and at 10 min needs no
   waiting. It changes the page, so it waits for a word from the lead.
