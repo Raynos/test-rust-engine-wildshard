@@ -30,7 +30,7 @@ use web_sys::DedicatedWorkerGlobalScope;
 use stream::meta::{
     ChildRef, MAX_PARENTS, MAX_TEX, Placement, Record, TexRef, WorldSource, ZoneInfo,
 };
-use stream::seats::{FILE, Needs, PLANTS, SHADERS};
+use stream::seats::{FILE, Needs, PLANTS, SHADERS, TABLES};
 use stream::{Brain, Config, Costs, DrawEntry, FrameInput};
 
 use crate::brief::{self, Brief, GRADE_WORDS};
@@ -56,7 +56,7 @@ use crate::plants::{self, Eye, Tile};
 use crate::pushed::{Pushed, WIDE, WIDE_AT};
 use crate::report::{Parts, part};
 use crate::rooms::{News, Room, Rooms, Rows, Took, Want};
-use crate::skies::{Skies, shares_of_light};
+use crate::skies::{Own, Skies, shares_of_light};
 use crate::steering;
 use crate::steps::group_name;
 use crate::zone::{
@@ -151,6 +151,8 @@ struct Kind {
     is_bare: bool,
     facts: Facts,
     codes: Vec<JsString>,
+    /// The blocks of tiles without which its sky has no clouds.
+    clouds: Vec<u32>,
     /// What it has on the card.
     at: At,
     /// The world's time for which its movers were last put in place.
@@ -1071,10 +1073,33 @@ impl World {
         [s.all, s.far, s.start]
     }
 
+    /// The skies of all kinds with a seat stay on the card, though nobody sees most of them, and what belongs to the
+    /// camera's place is made first.
+    fn keep_skies(&mut self, r: &mut Renderer) {
+        let frame = r.frame_number();
+        for i in 0..self.tables.sits(TABLES).len() {
+            let n = self.tables.sits(TABLES)[i];
+            let is_here = self.kind_away(n) <= BESIDE;
+            let k = &mut self.kinds[n as usize];
+            if let Some(h) = k.sky_job() {
+                r.pipelines.draw_with(h, frame);
+            }
+            if is_here {
+                k.hurry_sky(r, self.own_shaders);
+            }
+        }
+    }
+
     /// Moves the skies to where the camera is and gives them to the renderer.
     fn move_skies(&mut self, r: &mut Renderer, at: WorldPos, dt: Option<f32>) {
+        self.keep_skies(r);
         let (places, place_at) = (&self.layout.places, &self.place_at);
         let kind_of = |cell| Some(places[*place_at.get(&cell)? as usize].kind);
+        let has_own = |cell| {
+            let Some(n) = kind_of(cell) else { return Own::Nothing };
+            let has_tile = |b| self.brain.tile_block(n, b).is_some();
+            self.kinds[n as usize].own_sky(r, has_tile)
+        };
         // Outside the world the last zone's sky stays.
         let here = places[self.here].cell;
         let from = |cell: [i32; 2]| [0, 1].map(|i| (cell[i] - at.cell[i]) as f32 * CELL_METRES);
@@ -1082,7 +1107,7 @@ impl World {
         let inside = [at.pos.x - x, at.pos.z - z];
         if self
             .skies
-            .step(here, inside, |cell| kind_of(cell).is_some(), dt)
+            .step(here, inside, |cell| kind_of(cell).is_some(), has_own, dt)
         {
             self.busy_at = self.last_time;
         }
@@ -1097,7 +1122,7 @@ impl World {
             let k = &self.kinds[kind as usize];
             // Until it sits, the engine's own sky in the light that its land has.
             let shut = self.shut_space(kind as usize);
-            let own = k.sky();
+            let own = k.sky().filter(|_| !s.plain);
             let space = || k.at.spaces().or(shut).unwrap_or(first_shared);
             let (space, material) = own.unwrap_or_else(|| (space(), 0));
             self.sky_views[i] = SkyView {
@@ -1106,9 +1131,7 @@ impl World {
                 from: from(s.cell),
                 share: s.share,
             };
-            let job = k.facts.skies.first().filter(|_| own.is_some());
-            let job = job.and_then(|&j| k.jobs.get(j as usize)).copied();
-            shaders[i] = job.filter(|&h| h != Handle::NONE);
+            shaders[i] = own.and_then(|_| k.sky_job());
             let shut = shut.map(|_| space_row(&k.brief.space, &k.brief.head.bounds));
             let other = shut.as_ref().unwrap_or(&self.shared[0]);
             let look = match k.spaces.first() {
@@ -1223,7 +1246,7 @@ impl World {
     /// The first group that is compiling now, counted the same way.
     pub fn compiling(&self, r: &Renderer) -> f64 {
         let made = |&j: &Handle| r.pipelines.state(j) == State::Compiling;
-        for &k in [PLANTS, SHADERS]
+        for &k in [TABLES, SHADERS]
             .into_iter()
             .flat_map(|r| self.tables.sits(r))
         {
@@ -1235,10 +1258,11 @@ impl World {
         -1.0
     }
 
-    /// What the streamer still has to load, slide or look at. 0 while standing still.
+    /// What the streamer still has to load, slide or look at, and skies that belong here and aren't whole. 0 while
+    /// standing still.
     pub fn unsettled(&self) -> u32 {
         let s = &self.brain.stats;
-        s.queued + s.in_flight + s.easing + s.cut_left + s.want_left
+        s.queued + s.in_flight + s.easing + s.cut_left + s.want_left + self.skies.unsettled()
     }
 
     /// Good enough to fly at the place where the camera was last put: the shaders of the zones around the camera are
@@ -1293,7 +1317,7 @@ impl World {
 
     fn has_shaders_within(&self, r: &Renderer, metres: f32) -> bool {
         let done = |&j: &Handle| matches!(r.pipelines.state(j), State::Ready | State::Dropped);
-        let kinds = [PLANTS, SHADERS].into_iter();
+        let kinds = [TABLES, SHADERS].into_iter();
         let mut kinds = kinds
             .flat_map(|r| self.tables.sits(r))
             .filter(|&&k| self.kind_away(k) <= metres);
@@ -2027,6 +2051,7 @@ impl Kind {
                 ..Facts::default()
             },
             codes: Vec::new(),
+            clouds: Vec::new(),
             at: At::default(),
             moved_at: f64::NAN,
             first_job: 0,
@@ -2046,6 +2071,7 @@ impl Kind {
         let facts = o.facts;
         let bare = |n| facts.field_blocks.iter().all(|b| b[0] != n) as u32 as f32;
         self.spread = (0..facts.fields.len() as u32).map(bare).collect();
+        self.clouds = facts.clouds();
         self.jobs = vec![Handle::NONE; facts.jobs.len()];
         self.lists = vec![NONE; facts.jobs.len()];
         self.through = vec![NONE; facts.looks.len()];

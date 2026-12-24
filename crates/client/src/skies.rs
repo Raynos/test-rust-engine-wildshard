@@ -1,6 +1,9 @@
 //! Whose sky the camera sees. In the middle of a zone it is that zone's own. Over the road strip
 //! between two zones one blends into the other, by where the camera is, so it stands still when
 //! the camera does. Only what surrounds the camera blends; every zone's land keeps its light.
+//!
+//! A sky is what one sees most of, so none comes in before it is whole: its shader and its coarse clouds.
+//! Until then the neighbour's stays, and then goes over softly.
 
 use gpu::rows::CELL_METRES;
 
@@ -8,10 +11,25 @@ use gpu::rows::CELL_METRES;
 const STARTS: f32 = 250.0;
 /// Seconds a sky needs to come or go at the least, for jumps and very fast flight.
 const LEAST: f32 = 0.3;
+/// The same for one that comes late, before everybody's eyes.
+const LATE: f32 = 1.5;
+/// After so many seconds a sky comes without its clouds, if all else of it is there: a tile may be broken for good.
+const PATIENCE: f32 = 20.0;
+
+/// What there is of a zone's own sky.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Own {
+    Nothing,
+    /// All but some tiles of its clouds.
+    NoClouds,
+    Whole,
+}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Sky {
     pub cell: [i32; 2],
+    /// Not its own, only the engine's in its colours: at the very start, when no other sky could stay.
+    pub plain: bool,
     /// All of them together make 1. The first is never 0.
     pub share: f32,
 }
@@ -19,6 +37,12 @@ pub struct Sky {
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Skies {
     pub shown: [Sky; 4],
+    /// Of those that belong to the place, so many aren't whole yet.
+    missing: u32,
+    /// One came late and is still on its way in.
+    late: bool,
+    /// Seconds since something of them is missing.
+    waited: f32,
 }
 
 /// How much of the neighbour beyond the nearer edge belongs to a place, from 0 to a half.
@@ -39,6 +63,7 @@ fn wanted(cell: [i32; 2], at: [f32; 2], is_zone: impl Fn([i32; 2]) -> bool) -> [
     ]
     .map(|(dx, dz, share)| Sky {
         cell: [cell[0] + dx, cell[1] + dz],
+        plain: false,
         share,
     });
     for s in &mut out[1..] {
@@ -69,40 +94,81 @@ fn whole(mut skies: [Sky; 4]) -> [Sky; 4] {
     skies
 }
 
+fn only(mut skies: [Sky; 4], stays: impl Fn(&Sky) -> bool) -> Option<[Sky; 4]> {
+    for s in &mut skies {
+        s.share *= stays(s) as u32 as f32;
+    }
+    skies.iter().any(|s| s.share > 0.0).then(|| whole(skies))
+}
+
 impl Skies {
+    /// Skies that belong here and aren't whole, or came late and are still on their way in.
+    pub fn unsettled(&self) -> u32 {
+        self.missing.max(self.late as u32)
+    }
+
+    /// What the camera should see until all that belongs to the place is whole: those of them that are, or else what
+    /// it saw before.
+    fn until_then(&self, wanted: [Sky; 4], is_whole: impl Fn([i32; 2]) -> bool) -> [Sky; 4] {
+        only(wanted, |s| is_whole(s.cell))
+            .or_else(|| only(self.shown, |s| !s.plain && is_whole(s.cell)))
+            .unwrap_or(wanted.map(|s| Sky { plain: true, ..s }))
+    }
+
     /// Moves towards what belongs to the place. `dt` is in seconds, or None to be there at once.
-    /// True while it is still on its way.
+    /// `own`: what there is of the own sky of the zone in this cell. True while it is still on its way.
     pub fn step(
         &mut self,
         cell: [i32; 2],
         at: [f32; 2],
         is_zone: impl Fn([i32; 2]) -> bool,
+        own: impl Fn([i32; 2]) -> Own,
         dt: Option<f32>,
     ) -> bool {
-        let wanted = wanted(cell, at, is_zone);
-        let most = dt.map_or(2.0, |dt| dt / LEAST);
+        let mut wanted = wanted(cell, at, is_zone);
+        let lacks = |s: &Sky| s.share > 0.0 && own(s.cell) != Own::Whole;
+        self.waited = match wanted.iter().any(lacks) {
+            true => self.waited + dt.unwrap_or(0.0),
+            false => 0.0,
+        };
+        let takes_any = self.waited > PATIENCE;
+        let is_whole = |cell| match own(cell) {
+            Own::Nothing => false,
+            Own::NoClouds => takes_any,
+            Own::Whole => true,
+        };
+        let misses = |s: &&Sky| s.share > 0.0 && !is_whole(s.cell);
+        self.missing = wanted.iter().filter(misses).count() as u32;
+        if self.missing > 0 {
+            wanted = self.until_then(wanted, is_whole);
+            self.late = true;
+        }
+        let takes = if self.late { LATE } else { LEAST };
+        let most = dt.map_or(2.0, |dt| dt / takes);
         let mut all = [Sky::default(); 8];
         let mut used = 0;
-        let share_in = |list: &[Sky; 4], cell| {
-            let same = list.iter().filter(|s| s.cell == cell);
+        let is_same = |a: &Sky, b: &Sky| (a.cell, a.plain) == (b.cell, b.plain);
+        let share_in = |list: &[Sky; 4], one| {
+            let same = list.iter().filter(|s| is_same(s, one));
             same.map(|s| s.share).sum::<f32>()
         };
-        let mut late = false;
+        let mut moves = false;
         for s in self.shown.iter().chain(&wanted) {
-            if s.share <= 0.0 || all[..used].iter().any(|a| a.cell == s.cell) {
+            if s.share <= 0.0 || all[..used].iter().any(|a| is_same(a, s)) {
                 continue;
             }
-            let (from, to) = (share_in(&self.shown, s.cell), share_in(&wanted, s.cell));
-            late |= (to - from).abs() > most + 1e-4;
+            let (from, to) = (share_in(&self.shown, s), share_in(&wanted, s));
+            moves |= (to - from).abs() > most + 1e-4;
             all[used] = Sky {
-                cell: s.cell,
                 share: from + (to - from).clamp(-most, most),
+                ..*s
             };
             used += 1;
         }
         all.sort_unstable_by(|a, b| b.share.total_cmp(&a.share));
         self.shown = whole([all[0], all[1], all[2], all[3]]);
-        late
+        self.late &= moves || self.missing > 0;
+        moves
     }
 }
 
@@ -119,8 +185,78 @@ mod tests {
 
     fn at(cell: [i32; 2], x: f32, z: f32) -> Skies {
         let mut s = Skies::default();
-        s.step(cell, [x, z], |_| true, None);
+        s.step(cell, [x, z], |_| true, |_| Own::Whole, None);
         s
+    }
+
+    fn whole_if(is_whole: impl Fn([i32; 2]) -> bool) -> impl Fn([i32; 2]) -> Own {
+        move |c| if is_whole(c) { Own::Whole } else { Own::Nothing }
+    }
+
+    /// The largest step that any sky's share makes in one frame, over so many seconds in the middle of a cell.
+    fn steps(s: &mut Skies, cell: [i32; 2], is_whole: impl Fn([i32; 2]) -> bool, secs: f32) -> f32 {
+        let mut most = 0.0f32;
+        for _ in 0..(secs * 60.0) as u32 {
+            let was = *s;
+            s.step(cell, [0.0; 2], |_| true, whole_if(&is_whole), Some(1.0 / 60.0));
+            for one in was.shown.iter().chain(&s.shown) {
+                let of = |s: &Skies| {
+                    let same = |o: &&Sky| (o.cell, o.plain) == (one.cell, one.plain);
+                    s.shown.iter().filter(same).map(|o| o.share).sum::<f32>()
+                };
+                most = most.max((of(&was) - of(s)).abs());
+            }
+        }
+        most
+    }
+
+    #[test]
+    fn a_neighbours_sky_stays_until_the_next_is_whole() {
+        let mut s = at([0, 0], 0.0, 0.0);
+        // Put into a zone far away, whose sky is nowhere near.
+        assert_eq!(steps(&mut s, [5, 5], |c| c == [0, 0], 3.0), 0.0);
+        assert_eq!((share(&s, [0, 0]), s.missing), (1.0, 1));
+        // Now it is there, and comes in softly. Until it is in, not all is there.
+        s.step([5, 5], [0.0; 2], |_| true, |_| Own::Whole, Some(0.0));
+        assert_eq!((s.missing, s.unsettled()), (0, 1));
+        let most = steps(&mut s, [5, 5], |_| true, 2.0);
+        assert!(most > 0.0 && most < 0.012, "{most}");
+        assert!((share(&s, [5, 5]) - 1.0).abs() < 1e-3 && s.unsettled() == 0);
+    }
+
+    #[test]
+    fn over_a_border_the_one_that_is_whole_fills_the_sky() {
+        let mut s = Skies::default();
+        let is_whole = |c| c == [0, 0];
+        s.step([0, 0], [EDGE, 0.0], |_| true, whole_if(is_whole), None);
+        assert_eq!((share(&s, [0, 0]), s.missing), (1.0, 1));
+        s.step([1, 0], [0.0; 2], |_| true, whole_if(is_whole), Some(0.1));
+        assert_eq!((share(&s, [0, 0]), s.missing), (1.0, 1));
+    }
+
+    #[test]
+    fn a_broken_cloud_holds_nobody_up_for_ever() {
+        let mut s = at([0, 0], 0.0, 0.0);
+        let own = |c| if c == [0, 0] { Own::Whole } else { Own::NoClouds };
+        let mut run = |secs: f32| {
+            for _ in 0..(secs * 10.0) as u32 {
+                s.step([5, 5], [0.0; 2], |_| true, own, Some(0.1));
+            }
+            s
+        };
+        assert_eq!(share(&run(PATIENCE - 1.0), [0, 0]), 1.0);
+        let s = run(5.0);
+        assert!(share(&s, [5, 5]) > 0.999 && s.unsettled() == 0);
+    }
+
+    #[test]
+    fn with_no_other_the_plain_one_goes_over_softly() {
+        let mut s = Skies::default();
+        s.step([0, 0], [0.0; 2], |_| true, |_| Own::Nothing, None);
+        assert!(s.shown[0].plain && s.shown[0].share == 1.0 && s.missing == 1);
+        let most = steps(&mut s, [0, 0], |_| true, 2.0);
+        assert!(most > 0.0 && most < 0.012, "{most}");
+        assert!(!s.shown[0].plain && s.shown[0].share > 0.999);
     }
 
     #[test]
@@ -162,7 +298,7 @@ mod tests {
             let x = 200.0 + i as f32 * 2000.0 / 120.0;
             let cell = (x / CELL_METRES).round() as i32;
             let inside = [x - cell as f32 * CELL_METRES, 0.0];
-            s.step([cell, 0], inside, |_| true, Some(1.0 / 120.0));
+            s.step([cell, 0], inside, |_| true, |_| Own::Whole, Some(1.0 / 120.0));
             let now = share(&s, [0, 0]);
             assert!((now - before).abs() < 0.06, "{before} to {now} at {x}");
             before = now;
@@ -174,7 +310,7 @@ mod tests {
     fn a_jump_takes_a_moment_and_ends() {
         let mut s = at([0, 0], 0.0, 0.0);
         let mut frames = 0;
-        while s.step([5, 5], [0.0, 0.0], |_| true, Some(1.0 / 60.0)) {
+        while s.step([5, 5], [0.0, 0.0], |_| true, |_| Own::Whole, Some(1.0 / 60.0)) {
             frames += 1;
             assert!(frames < 60);
         }
@@ -185,7 +321,7 @@ mod tests {
     #[test]
     fn past_the_last_zone_nothing_blends_in() {
         let mut s = Skies::default();
-        s.step([0, 0], [EDGE, 0.0], |c| c == [0, 0], None);
+        s.step([0, 0], [EDGE, 0.0], |c| c == [0, 0], |_| Own::Whole, None);
         assert_eq!(share(&s, [0, 0]), 1.0);
     }
 }

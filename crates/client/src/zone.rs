@@ -19,7 +19,7 @@ use format::{
 };
 use gpu::rows::{LampRow, MaterialRow, ModelRow, PageUse, PartShape, PlacedRow, SKIP};
 use gpu::wgsl::{self, GROUP_SIZE, Variant, ZoneShader};
-use stream::meta::{MAX_PARENTS, MAX_TEX};
+use stream::meta::{MAX_PAGES, MAX_PARENTS, MAX_TEX};
 use stream::nearest::Stands;
 use stream::{Costs, ZoneInfo};
 
@@ -903,6 +903,34 @@ fn looks(shard: &Shard) -> Result<(Facts, Vec<String>), String> {
     Ok((facts, codes))
 }
 
+/// Texels on a side that a tile adds to its texture.
+const TILE_SIDE: u32 = 120;
+/// As in `stream::real`: up to so many texels on the longer side a sky's texture is there early.
+const COARSE_SKY: u32 = 256;
+
+impl Facts {
+    /// The blocks of tiles without which the sky of its first space has no clouds.
+    pub fn clouds(&self) -> Vec<u32> {
+        let sky = self.spaces.first();
+        let sky = sky.and_then(|s| self.materials.get(s.sky_material as usize));
+        let own = sky.filter(|_| self.skies.first().is_some_and(|&j| j != NONE));
+        let mips = own.into_iter().flat_map(|m| m.textures);
+        let mips = mips.filter_map(|t| self.textures.get(t as usize));
+        let mips = mips.flat_map(|t| self.mips.iter().skip(t[0] as usize).take(t[1] as usize));
+        let blocks = mips.flat_map(|&[first, wide, _, size]| {
+            let high = (size >> 16).div_ceil(TILE_SIDE);
+            let coarse = (size & 0xffff).max(size >> 16) <= COARSE_SKY;
+            let tiles = if coarse { wide * high } else { 0 };
+            (0..tiles).step_by(MAX_PAGES).map(move |i| first + i)
+        });
+        let mut blocks: Vec<u32> = blocks.collect();
+        // Small mips share a tile.
+        blocks.sort_unstable();
+        blocks.dedup();
+        blocks
+    }
+}
+
 /// The first layer of each texture. No material can ask for another yet.
 fn textures(shard: &Shard) -> (Vec<[u32; 4]>, Vec<[u32; 4]>) {
     let pair = |a: u16, b: u16| a as u32 | (b as u32) << 16;
@@ -1257,6 +1285,17 @@ mod tests {
         assert!(Links::from_bytes(&tables, &root, n).is_some());
         assert!(Links::from_bytes(&tables, &[7; 32], n).is_none());
         assert!(Links::from_bytes(&tables[..tables.len() - 4], &root, n).is_none());
+        // What a sky waits for hangs on the zone's top group, as far out as a sky shows. Tiles that the land wears
+        // too aren't marked as the sky's.
+        let clouds = facts.clouds();
+        let early = (0..n).flat_map(|g| zone.links.tex(g)).filter(|t| {
+            f32::from_bits(t[1]) > stream::pos::PITCH
+        });
+        let early: Vec<u32> = early.map(|t| t[0]).collect();
+        assert!(clouds.iter().all(|b| early.contains(b)), "{clouds:?} {early:?}");
+        let text = codes.iter().zip(&facts.jobs).filter(|(_, j)| j.kind == SKY);
+        let text = text.map(|(c, _)| c.len()).sum::<usize>();
+        println!("{} blocks of coarse sky, {text} bytes of shader", clouds.len());
         for (code, job) in codes.iter().zip(&facts.jobs) {
             let module = naga::front::wgsl::parse_str(code)
                 .unwrap_or_else(|e| panic!("{}", e.emit_to_string(code)));
