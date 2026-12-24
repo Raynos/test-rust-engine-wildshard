@@ -378,3 +378,25 @@ fn over_a_floor_that_is_higher_than_the_ladder_they_climb_down_and_do_not_fall()
         "{held}, {fastest} m/s: {w:?}"
     );
 }
+
+/// Rails as far apart as somebody is wide, on the floor behind its edge: Cratefall has such a tower.
+#[test]
+fn between_rails_that_just_let_them_through_they_walk_on() {
+    let rail = |z: f32| {
+        block(
+            Vec3::new(3.32, 7.0, z - 0.05),
+            Vec3::new(3.48, 8.73, z + 0.05),
+        )
+    };
+    let marks = "ladder a 3.4 0 0 3.4 8 0 -1 0 0.3";
+    let t = tower(marks, [rail(0.35), rail(-0.35)].concat());
+    for z in [-0.3, 0.0, 0.3] {
+        let mut w = on(Vec3::new(1.7, 0.0, z));
+        for _ in 0..360 {
+            if w.feet().x < 4.5 {
+                go(&mut w, &t, Vec3::X, false);
+            }
+        }
+        assert!(w.feet().y > 7.9 && w.feet().x >= 4.5, "{z}: {w:?}");
+    }
+}
