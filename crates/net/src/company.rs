@@ -1,9 +1,12 @@
 //! Everybody in sight, as a page draws them: a little in the past, between two moments that the server has
 //! told. News comes 20 times a second at most, not always in order, sometimes twice and sometimes not at all.
+//!
+//! Whoever stands on a deck moves by its own axes here, so they stand still however fast it goes. Whoever draws them
+//! puts them where they have that deck at that moment.
 
 use crate::MOST_SEEN;
 use crate::say::News;
-use crate::state::{Id, Moves, State};
+use crate::state::{Deck, Id, State, turn};
 
 /// Milliseconds that others are behind at the least: two ticks. How much it is for each follows from how long
 /// one had to wait for news of them lately, at most this much.
@@ -50,6 +53,7 @@ const KEPT: usize = 12;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Person {
     pub id: Id,
+    /// On a deck, `deck.feet` is as smooth as `feet` is elsewhere, and `yaw` and `velocity` fit its `turn`.
     pub state: State,
     /// 0 to 1: how much of them is to be seen, while they come, go, or are suddenly somewhere else.
     pub shows: f32,
@@ -58,7 +62,7 @@ pub struct Person {
 #[derive(Clone, Copy, Default)]
 struct Track {
     id: Id,
-    /// Oldest first, on the server's clock.
+    /// Oldest first, on the server's clock. All states in here are `inside`, and of the same deck.
     moments: [(f64, State); KEPT],
     many: usize,
     /// The last news in which they were.
@@ -113,8 +117,9 @@ pub struct Company {
     clock: Clock,
     /// The news with the latest time: that time, and when it came here.
     newest: Option<(f64, f64)>,
-    /// When the last picture was.
+    /// When the last picture was, and the server's time then.
     last: f64,
+    time: Option<f64>,
     out: Vec<Person>,
 }
 
@@ -131,6 +136,7 @@ impl Company {
             clock: Clock::default(),
             newest: None,
             last: 0.0,
+            time: None,
             out: Vec::with_capacity(MOST_SEEN),
         }
     }
@@ -138,7 +144,13 @@ impl Company {
     /// Another visit to the server has begun, or it is gone: nobody that was known counts any more.
     pub fn clear(&mut self) {
         self.tracks.clear();
-        (self.clock, self.newest) = (Clock::default(), None);
+        (self.clock, self.newest, self.time) = (Clock::default(), None, None);
+    }
+
+    /// Milliseconds on the server's clock at the last picture, as near as the line tells. It runs evenly, and it is
+    /// the same for everybody, so whatever moves by it is at the same place for all.
+    pub fn time(&self) -> Option<f64> {
+        self.time
     }
 
     /// The last bits of the time of the latest news, for `Mine::heard`.
@@ -164,7 +176,8 @@ impl Company {
             }
         }
         for packed in news.states() {
-            let (id, age, state) = State::unpack(packed, near);
+            let (id, age, state) = State::unpack(&packed, near);
+            let state = inside(state);
             let at = time - f64::from(age);
             match self.tracks.iter_mut().find(|t| t.id == id) {
                 Some(t) if t.goes && time <= t.heard => {}
@@ -190,7 +203,8 @@ impl Company {
         self.out.clear();
         let dt = (here - self.last).clamp(0.0, 1000.0);
         self.last = here;
-        let (Some(server), Some((newest, came))) = (self.clock.at(here), self.newest) else {
+        self.time = self.clock.at(here);
+        let (Some(server), Some((newest, came))) = (self.time, self.newest) else {
             return &self.out;
         };
         if here - came > SILENCE_MS {
@@ -217,6 +231,56 @@ fn length(v: [f32; 3]) -> f32 {
     v.iter().map(|x| x * x).sum::<f32>().sqrt()
 }
 
+/// By the axes of the deck that carries them, if one does: `feet` and `deck.feet` change places, so the deck then
+/// has their place in the world.
+fn inside(s: State) -> State {
+    change(s, -1.0)
+}
+fn outside(s: State) -> State {
+    change(s, 1.0)
+}
+fn change(mut s: State, way: f32) -> State {
+    if let Some(d) = &mut s.deck {
+        std::mem::swap(&mut s.feet, &mut d.feet);
+        s.velocity = turn(s.velocity, way * d.turn);
+        s.yaw += way * d.turn;
+    }
+    s
+}
+fn same_deck(a: &State, b: &State) -> bool {
+    match (a.deck, b.deck) {
+        (None, None) => true,
+        (Some(p), Some(q)) => p.number == q.number && a.cell == b.cell,
+        _ => false,
+    }
+}
+/// Somebody known by the axes of `last`, at that moment, by those of `new`. All of them are `inside`.
+fn over(mut s: State, last: &State, new: &State) -> State {
+    let add = |a: [f32; 3], b: [f32; 3]| [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
+    if let Some(d) = last.deck {
+        s.feet = add(d.feet, turn(s.from(last), d.turn));
+        s.velocity = turn(s.velocity, d.turn);
+        s.yaw += d.turn;
+        s.deck = None;
+    }
+    if let Some(d) = new.deck {
+        let world = State {
+            feet: d.feet,
+            ..*new
+        };
+        let way = s.from(&world);
+        s.cell = new.cell;
+        s.feet = add(new.feet, turn(way, -d.turn));
+        s.velocity = turn(s.velocity, -d.turn);
+        s.yaw -= d.turn;
+        s.deck = Some(Deck {
+            feet: add(d.feet, way),
+            ..d
+        });
+    }
+    s
+}
+
 impl Track {
     fn new(id: Id, time: f64, at: f64, state: State) -> Track {
         let mut t = Track {
@@ -239,6 +303,19 @@ impl Track {
         self.heard = self.heard.max(time);
         self.goes = false;
         let (last_at, last) = self.moments[self.many - 1];
+        if !same_deck(&last, &state) {
+            // Late news of the deck before.
+            if at < last_at {
+                return;
+            }
+            for m in &mut self.moments[..self.many] {
+                m.1 = over(m.1, &last, &state);
+            }
+            if let Some(d) = &mut self.drawn {
+                d.1 = over(d.1, &last, &state);
+            }
+        }
+        let last = self.moments[self.many - 1].1;
         // Came before, or is the same word told once more, for want of a new one: old ages are only told
         // roughly, and up to `OLDEST`. Whoever moves isn't in the same place at two moments.
         let moves = state.velocity != [0.0; 3];
@@ -317,7 +394,7 @@ impl Track {
         }
         Some(Person {
             id: self.id,
-            state: self.ghost.unwrap_or(s),
+            state: outside(self.ghost.unwrap_or(s)),
             shows: self.shows,
         })
     }
@@ -363,6 +440,11 @@ impl Track {
         }
         s.yaw = turned(a.yaw, b.yaw, p);
         (s.bank, s.low) = (mix(a.bank, b.bank, p), mix(a.low, b.low, p));
+        if let (Some(d), Some(a), Some(b)) = (&mut s.deck, a.deck, b.deck) {
+            for k in 0..3 {
+                d.feet[k] = mix(a.feet[k], b.feet[k], p);
+            }
+        }
         s
     }
 
@@ -378,7 +460,7 @@ impl Track {
         s.feet[0] += (vx * cos + vz * sin) * on;
         s.feet[2] += (vz * cos - vx * sin) * on;
         // Whoever glides or climbs goes on as they went.
-        let falls = !s.on_ground && matches!(s.moves, Moves::Plain | Moves::Again);
+        let falls = !s.on_ground && s.stance.falls();
         if falls {
             let known = &self.moments[..self.many];
             let low = known.iter().map(|m| m.1.feet[1] - s.feet[1]);
@@ -432,7 +514,7 @@ mod tests {
             velocity: [-r * w * a.sin(), 0.0, r * w * a.cos()],
             yaw: -a,
             on_ground: true,
-            rides: true,
+            rides: 1,
             ..State::default()
         }
         .settled()
@@ -646,5 +728,91 @@ mod tests {
             was = x;
         }
         assert!(was > 207.9, "{was}");
+    }
+
+    /// A lift that goes up and down 20 m at up to 6 m/s, and turns.
+    fn lift(ms: f64) -> ([f32; 3], f32) {
+        let t = (ms / 1000.0) as f32;
+        ([30.0, 10.0 - 10.0 * (t * 0.6).cos(), -40.0], t * 0.2)
+    }
+    /// Walks to it along x at 2 m/s, is on it from 5 s to 15 s, and stands there after 6 s.
+    fn passenger(ms: f64) -> State {
+        let x = |s: f64| (s as f32 - 6.0) * 2.0;
+        let s = ms / 1000.0;
+        let world = |on: [f32; 3], ms: f64| {
+            let (at, by) = lift(ms);
+            let w = turn(on, by);
+            [at[0] + w[0], at[1] + w[1], at[2] + w[2]]
+        };
+        let (steps_on, on) = (5000.0, [x(s.min(6.0)), 0.5, 0.0]);
+        let goes = |ms| turn([2.0, 0.0, 0.0], lift(ms).1);
+        if ms < steps_on {
+            let (from, v) = (world([-2.0, 0.5, 0.0], steps_on), goes(steps_on));
+            let left = (s - 5.0) as f32;
+            return State {
+                feet: [from[0] + v[0] * left, from[1], from[2] + v[2] * left],
+                velocity: v,
+                on_ground: true,
+                ..State::default()
+            };
+        }
+        let feet = world(on, ms.min(15_000.0));
+        State {
+            feet,
+            velocity: if s < 6.0 { goes(ms) } else { [0.0; 3] },
+            yaw: lift(ms.min(15_000.0)).1,
+            on_ground: true,
+            deck: (ms < 15_000.0).then(|| Deck {
+                number: 3,
+                feet: on,
+                turn: lift(ms).1,
+            }),
+            ..State::default()
+        }
+    }
+
+    #[test]
+    fn whoever_stands_on_a_lift_doesnt_slide() {
+        let (mut c, mut to) = (Company::new(), [0; News::MOST_BYTES]);
+        let mut was = None::<([f32; 3], bool)>;
+        let (mut rides, mut most) = (0, 0.0f32);
+        for picture in 0..20 * 120u32 {
+            let now = f64::from(picture) * 1000.0 / 120.0;
+            if picture % 6 == 0 {
+                let mut w = Writer::new(&mut to, now as u32);
+                w.state(&passenger(f64::from(now as u32)).pack(Id(1), 0));
+                let len = w.done();
+                c.hear(&News::read(&to[..len]).unwrap(), now, [0, 0]);
+            }
+            let Some(p) = c.people(now).first().copied() else {
+                continue;
+            };
+            assert!(p.shows == 1.0 || now < 1000.0, "they never fade: {now}");
+            // As the page draws them: on the lift where it has it now.
+            let (at, by) = lift(now);
+            let (feet, on) = match p.state.deck {
+                Some(d) => {
+                    let w = turn(d.feet, by);
+                    ([at[0] + w[0], at[1] + w[1], at[2] + w[2]], true)
+                }
+                None => (p.state.feet, false),
+            };
+            if let Some(d) = p.state.deck.filter(|_| now > 7000.0) {
+                rides += 1;
+                let off = [d.feet[0], d.feet[1] - 0.5, d.feet[2]];
+                assert!(length(off) < 0.03, "{now}: {off:?} from where they stand");
+                assert!(turned(0.0, p.state.yaw - d.turn, 1.0).abs() < 0.02);
+            }
+            if let Some((before, true)) = was.filter(|w| w.1 == on) {
+                let step = [0, 1, 2].map(|k| feet[k] - before[k]);
+                most = most.max(length(step));
+            }
+            was = Some((feet, on));
+        }
+        assert!(rides > 900, "{rides}");
+        assert!(most < 0.1, "a step of {most} m");
+        let last = c.people(20_000.0)[0].state;
+        assert!((c.time().unwrap() - 20_000.0).abs() < 1.0);
+        assert!(last.deck.is_none() && length(last.from(&passenger(19_000.0))) < 0.05);
     }
 }

@@ -1,5 +1,5 @@
-//! One person at one moment, in 16 bytes. Nothing in it depends on who reads it, so the server packs each
-//! person once and copies those bytes to everybody near.
+//! One person at one moment, in 17 bytes, and in 25 while something carries them. Nothing in it depends on who
+//! reads it, so the server packs each person once and copies those bytes to everybody near.
 //!
 //! | Bits | What |
 //! | ---: | --- |
@@ -8,10 +8,16 @@
 //! | 3 x 16 | the soles of the feet in the cell: 9 mm level, 1 cm up |
 //! | 3 x 11 | speed, in sixteenths of a metre a second |
 //! | 9 | where the body looks |
-//! | 5 + 2 | on a board: leaning into a curve, and how deep in the knees. On foot the 2 are `Moves` |
-//! | 1 + 1 | on the ground, on a board |
+//! | 1 | on the ground |
+//! | 4 | what the body does |
+//! | 4 | what they ride |
 //! | 4 | who one wants to be |
 //! | 6 | how old this is |
+//! | 5 + 2 | riding: leaning into a curve, and how deep in the knees |
+//! | 1 | on a deck, and then also: |
+//! | 16 | which one |
+//! | 3 x 13 | the feet from its middle, by its own axes: 2 cm |
+//! | 9 | how it is turned |
 
 use crate::PITCH;
 use std::f32::consts::TAU;
@@ -19,13 +25,46 @@ use std::f32::consts::TAU;
 /// Metres of the lowest place that can be told. The highest is 655 m above it.
 const LOW: f32 = -300.0;
 const SPEEDS: f32 = 16.0;
+/// Steps in a metre on a deck, and the most of them to each side: 81 m.
+const ON_DECK: f32 = 50.0;
+const DECK_ENDS: f32 = 4095.0;
 /// Up to here an age is told to the millisecond, and beyond in steps, up to `OLDEST`.
 const FINE: u32 = 51;
 const COARSE: u32 = 17;
 /// Milliseconds. What is as old or older has this age.
 pub const OLDEST: u32 = FINE + (63 - FINE) * COARSE;
 
-pub type Packed = [u8; 16];
+const SHORT: usize = 17;
+const LONG: usize = 25;
+/// In the last of the first bytes: the rest comes, too.
+const CARRIED: u8 = 1 << 7;
+
+/// The bytes of one person.
+#[derive(Clone, Copy, Debug)]
+pub struct Packed {
+    bytes: [u8; LONG],
+    len: usize,
+}
+impl Packed {
+    /// The most that one takes.
+    pub const MOST: usize = LONG;
+    pub const NONE: Packed = Packed {
+        bytes: [0; LONG],
+        len: 0,
+    };
+    pub fn bytes(&self) -> &[u8] {
+        &self.bytes[..self.len]
+    }
+    /// The first person in a row of them, and what comes after.
+    pub fn first(b: &[u8]) -> Option<(Packed, &[u8])> {
+        let is_long = b.get(SHORT - 1)? & CARRIED != 0;
+        let len = if is_long { LONG } else { SHORT };
+        let (own, rest) = b.split_at_checked(len)?;
+        let mut bytes = [0; LONG];
+        bytes[..len].copy_from_slice(own);
+        Some((Packed { bytes, len }, rest))
+    }
+}
 
 /// A person's number and how often it was given out before, in 13 bits. Nobody else has the same for a while.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -40,42 +79,72 @@ impl Id {
     }
 }
 
-/// What speed and ground don't tell of somebody on foot.
+/// What the body does, as far as speed and ground don't tell it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Moves {
+pub enum Stance {
+    /// Stands, walks, jumps, falls or rides.
     #[default]
     Plain,
     /// In the air by a second jump.
     Again,
     Glides,
-    /// Pulls up over an edge.
+    /// Pulls up over an edge. The body looks at the wall.
     Climbs,
+    /// On top of the water, and under it.
+    Swims,
+    Dives,
 }
-impl Moves {
-    fn told(bits: u32) -> Moves {
-        [Moves::Plain, Moves::Again, Moves::Glides, Moves::Climbs][bits as usize & 3]
+impl Stance {
+    const ALL: [Stance; 6] = [
+        Stance::Plain,
+        Stance::Again,
+        Stance::Glides,
+        Stance::Climbs,
+        Stance::Swims,
+        Stance::Dives,
+    ];
+    /// A new one, from a page that knows more, looks plain.
+    fn told(n: u32) -> Stance {
+        Stance::ALL.get(n as usize).copied().unwrap_or_default()
     }
+    /// Without ground under them they fall.
+    pub fn falls(self) -> bool {
+        matches!(self, Stance::Plain | Stance::Again)
+    }
+}
+
+/// Something that moves and carries people: a lift, a ferry.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Deck {
+    /// Which one of the zone in `State::cell`.
+    pub number: u16,
+    /// The feet from its middle, by its own axes. Everybody has it somewhere else at the same moment, by as much as
+    /// their clocks and the way there take. On it everybody stands where they stand.
+    pub feet: [f32; 3],
+    /// Radians by which it is turned, as `State::yaw` counts.
+    pub turn: f32,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct State {
     pub cell: [i32; 2],
-    /// Metres from the middle of the cell to the soles of the feet, on a board too.
+    /// Metres from the middle of the cell to the soles of the feet, on a board or a mount, too.
     pub feet: [f32; 3],
-    /// Metres a second.
+    /// Metres a second, by themselves: without what carries them.
     pub velocity: [f32; 3],
     /// Where the body looks: 0 is +Z, and a quarter turn is +X.
     pub yaw: f32,
-    /// On a board: into a curve to the left, -1, or right, 1; and how deep in the knees, 0 to 1.
+    /// Riding: into a curve to the left, -1, or right, 1; and how deep in the knees, 0 to 1.
     pub bank: f32,
     pub low: f32,
     /// On a board: it hovers over something.
     pub on_ground: bool,
-    pub rides: bool,
-    /// On foot. On a board it is always plain.
-    pub moves: Moves,
+    pub stance: Stance,
+    /// What they ride, 1 to 15, and 0 on foot. Only the pages know what that means.
+    pub rides: u8,
     /// Who one wants to be, 0 to 15. Only the pages know what that means.
     pub choice: u8,
+    pub deck: Option<Deck>,
 }
 
 struct Bits(u128, u32);
@@ -89,11 +158,23 @@ impl Bits {
         self.0 >>= bits;
         v
     }
+    fn signed(&mut self, bits: u32) -> f32 {
+        ((self.take(bits) << (32 - bits)) as i32 >> (32 - bits)) as f32
+    }
 }
 
 /// Zero for what is no number.
 fn whole(v: f32, low: f32, high: f32) -> i32 {
     v.round().clamp(low, high) as i32
+}
+fn angle(v: f32) -> u32 {
+    whole(v.rem_euclid(TAU) / TAU * 512.0, 0.0, 512.0) as u32
+}
+
+/// Seen from above, `v` turned so that who looked along 0 looks along `by`.
+pub(crate) fn turn(v: [f32; 3], by: f32) -> [f32; 3] {
+    let (sin, cos) = by.sin_cos();
+    [v[0] * cos + v[2] * sin, v[1], v[2] * cos - v[0] * sin]
 }
 
 impl State {
@@ -117,9 +198,11 @@ impl State {
         ]
     }
 
-    /// `age`: milliseconds.
+    /// `age`: milliseconds. A deck of another cell than the feet are in, or one that is too large, isn't told of.
     pub fn pack(&self, id: Id, age: u32) -> Packed {
         let s = self.settled();
+        let fits = |d: &Deck| d.feet.iter().all(|v| (v * ON_DECK).abs() <= DECK_ENDS);
+        let deck = s.deck.filter(|d| s.cell == self.cell && fits(d));
         let mut b = Bits(0, 0);
         b.put(u32::from(id.0), 13);
         b.put(s.cell[0] as u32, 3);
@@ -131,24 +214,38 @@ impl State {
         for v in s.velocity {
             b.put(whole(v * SPEEDS, -1023.0, 1023.0) as u32, 11);
         }
-        b.put(
-            whole(s.yaw.rem_euclid(TAU) / TAU * 512.0, 0.0, 512.0) as u32,
-            9,
-        );
-        b.put(whole(s.bank * 15.0, -15.0, 15.0) as u32, 5);
-        let low = whole(s.low * 3.0, 0.0, 3.0) as u32;
-        b.put(if s.rides { low } else { s.moves as u32 }, 2);
+        b.put(angle(s.yaw), 9);
         b.put(s.on_ground.into(), 1);
-        b.put(s.rides.into(), 1);
+        b.put(s.stance as u32, 4);
+        b.put(s.rides.into(), 4);
         b.put(s.choice.into(), 4);
         b.put(age_out(age), 6);
-        b.0.to_le_bytes()
+        let mut bytes = [0; LONG];
+        bytes[..16].copy_from_slice(&b.0.to_le_bytes());
+        let mut b = Bits(0, 0);
+        b.put(whole(s.bank * 15.0, -15.0, 15.0) as u32, 5);
+        b.put(whole(s.low * 3.0, 0.0, 3.0) as u32, 2);
+        bytes[16] = b.0 as u8;
+        let Some(d) = deck else {
+            return Packed { bytes, len: SHORT };
+        };
+        bytes[16] |= CARRIED;
+        let mut b = Bits(0, 0);
+        b.put(d.number.into(), 16);
+        for v in d.feet {
+            b.put(whole(v * ON_DECK, -DECK_ENDS, DECK_ENDS) as u32, 13);
+        }
+        b.put(angle(d.turn), 9);
+        bytes[SHORT..].copy_from_slice(&(b.0 as u64).to_le_bytes());
+        Packed { bytes, len: LONG }
     }
 
     /// `near`: a cell less than four cells away, since only the last bits of a cell are told. Also returns
     /// whose it is and its age in milliseconds.
     pub fn unpack(from: &Packed, near: [i32; 2]) -> (Id, u32, State) {
-        let mut b = Bits(u128::from_le_bytes(*from), 0);
+        let word =
+            |at: usize| u64::from_le_bytes(from.bytes[at..at + 8].try_into().unwrap_or([0; 8]));
+        let mut b = Bits(u128::from(word(0)) | u128::from(word(8)) << 64, 0);
         let id = Id(b.take(13) as u16);
         let cell = near.map(|n| {
             n.wrapping_add(
@@ -163,25 +260,36 @@ impl State {
         let x = level(b.take(16));
         let y = b.take(16) as f32 / 100.0 + LOW;
         let feet = [x, y, level(b.take(16))];
-        let mut signed = |bits: u32| ((b.take(bits) << (32 - bits)) as i32 >> (32 - bits)) as f32;
-        let velocity = [0; 3].map(|_| signed(11) / SPEEDS);
-        let yaw = signed(9) / 512.0 * TAU;
-        let bank = signed(5) / 15.0;
-        let low = b.take(2);
-        let (on_ground, rides) = (b.take(1) == 1, b.take(1) == 1);
+        let velocity = [0; 3].map(|_| b.signed(11) / SPEEDS);
+        let yaw = b.signed(9) / 512.0 * TAU;
+        let on_ground = b.take(1) == 1;
+        let stance = Stance::told(b.take(4));
+        let (rides, choice) = (b.take(4) as u8, b.take(4) as u8);
+        let age = age_in(b.take(6));
+        let mut b = Bits(from.bytes[16].into(), 0);
+        let (bank, low) = (b.signed(5) / 15.0, b.take(2) as f32 / 3.0);
+        let deck = (from.len == LONG).then(|| {
+            let mut b = Bits(word(SHORT).into(), 0);
+            Deck {
+                number: b.take(16) as u16,
+                feet: [0; 3].map(|_| b.signed(13) / ON_DECK),
+                turn: b.signed(9) / 512.0 * TAU,
+            }
+        });
         let state = State {
             cell,
             feet,
             velocity,
             yaw,
             bank,
-            low: if rides { low as f32 / 3.0 } else { 0.0 },
+            low,
             on_ground,
+            stance,
             rides,
-            moves: Moves::told(if rides { 0 } else { low }),
-            choice: b.take(4) as u8,
+            choice,
+            deck,
         };
-        (id, age_in(b.take(6)), state)
+        (id, age, state)
     }
 }
 
@@ -223,8 +331,13 @@ mod tests {
                 bank: r.upto(1.0),
                 low: r.next(),
                 on_ground: i % 2 == 0,
-                rides: i % 3 == 0,
-                moves: Moves::told(if i % 3 == 0 { 0 } else { i / 3 }),
+                rides: (i / 5 % 16) as u8,
+                stance: Stance::told(i / 7 % 6),
+                deck: (i % 4 == 0).then(|| Deck {
+                    number: (i * 13) as u16,
+                    feet: [r.upto(81.0), r.upto(81.0), r.upto(81.0)],
+                    turn: r.upto(7.0),
+                }),
                 choice: (i % 16) as u8,
             };
             let id = Id::new(i as usize % 1024, i / 1024);
@@ -235,8 +348,8 @@ mod tests {
             let (who, age, t) = State::unpack(&s.pack(id, i % 300), near);
             assert_eq!((who, t.cell, t.choice), (id, s.cell, s.choice));
             assert_eq!(
-                (t.on_ground, t.rides, t.moves),
-                (s.on_ground, s.rides, s.moves)
+                (t.on_ground, t.stance, t.rides),
+                (s.on_ground, s.stance, s.rides)
             );
             let off = t.from(&s).map(f32::abs);
             assert!(
@@ -248,8 +361,14 @@ mod tests {
             }
             let turn = (t.yaw - s.yaw + TAU * 2.5).rem_euclid(TAU) - TAU / 2.0;
             assert!(turn.abs() < 0.0062, "{turn}");
-            let low = if s.rides { s.low } else { 0.0 };
-            assert!((t.bank - s.bank).abs() < 0.034 && (t.low - low).abs() < 0.168);
+            assert!((t.bank - s.bank).abs() < 0.034 && (t.low - s.low).abs() < 0.168);
+            let turns = |a: f32, b: f32| (a - b + TAU * 2.5).rem_euclid(TAU) - TAU / 2.0;
+            assert_eq!(t.deck.is_some(), s.deck.is_some());
+            if let (Some(t), Some(s)) = (t.deck, s.deck) {
+                let off = (0..3).map(|k| (t.feet[k] - s.feet[k]).abs());
+                assert!(t.number == s.number && off.fold(0.0, f32::max) < 0.0102);
+                assert!(turns(t.turn, s.turn).abs() < 0.0062);
+            }
             let real = (i % 300).min(OLDEST);
             assert!(age.abs_diff(real) <= COARSE / 2 && (real > FINE || age == real));
         }
@@ -265,6 +384,28 @@ mod tests {
         let (_, _, t) = State::unpack(&s.pack(Id(0), 0), [8, -40]);
         assert!(t.from(&s).iter().all(|d| d.abs() < 0.02), "{t:?}");
         assert_eq!(t.cell[1], -41);
+    }
+
+    #[test]
+    fn a_deck_that_cant_be_told_leaves_them_in_the_world() {
+        let on = |cell_x: f32, x: f32| State {
+            feet: [cell_x, 0.0, 0.0],
+            deck: Some(Deck {
+                feet: [x, 0.0, 0.0],
+                ..Deck::default()
+            }),
+            ..State::default()
+        };
+        let deck = |s: State| {
+            let p = s.pack(Id(0), 0);
+            let (first, rest) = Packed::first(p.bytes()).unwrap();
+            assert!(rest.is_empty());
+            State::unpack(&first, [0, 0]).2.deck
+        };
+        assert!(deck(on(280.0, 80.0)).is_some());
+        assert!(deck(on(282.0, 80.0)).is_none(), "of the next cell");
+        assert!(deck(on(280.0, 82.0)).is_none(), "too large");
+        assert!(deck(on(280.0, f32::NAN)).is_none());
     }
 
     #[test]

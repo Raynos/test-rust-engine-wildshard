@@ -2,7 +2,7 @@
 //! makes smooth movement of them again. Nothing here knows a browser, a socket or a clock, so that the server,
 //! the page and the program that plays a crowd all run the same code.
 //!
-//! - [`State`] is one person at one moment, 16 bytes on the way ([`state`]).
+//! - [`State`] is one person at one moment, 17 bytes on the way, or 25 ([`state`]).
 //! - [`Mine`] goes to the server, [`News`] comes back ([`say`]).
 //! - [`Company`] is everybody in sight, a little in the past ([`company`]).
 
@@ -12,10 +12,10 @@ pub mod state;
 
 pub use company::{Company, LATE_MS, Person};
 pub use say::{Hello, Mine, News, Welcome};
-pub use state::{Id, Moves, Packed, State};
+pub use state::{Deck, Id, Packed, Stance, State};
 
 /// Changes whenever a message does. A page and a server with different numbers have nothing to say to each other.
-pub const VERSION: u8 = 2;
+pub const VERSION: u8 = 3;
 /// People at once on one server: a number has ten bits.
 pub const MOST_PEOPLE: usize = 1024;
 /// Others that one page hears of at once.

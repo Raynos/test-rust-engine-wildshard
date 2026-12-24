@@ -75,10 +75,8 @@ fn truth(n: usize, wide: f32, ms: f64) -> State {
         velocity: [-speed * sin, 0.0, speed * cos],
         yaw: -a as f32,
         bank: if rides { 0.5 } else { 0.0 },
-        low: 0.0,
         on_ground: true,
-        rides,
-        choice: 0,
+        rides: rides.into(),
         ..State::default()
     }
     .settled()
@@ -255,7 +253,9 @@ impl Page {
                 time: (now + self.ahead) as u32,
                 state: me,
             };
-            self.lines[0].put(plan, now, &mine.write());
+            let mut b = [0; Mine::MOST_BYTES];
+            let len = mine.write(&mut b);
+            self.lines[0].put(plan, now, &b[..len]);
         }
         while wire.is_free().ok()? {
             let Some((_, what)) = self.lines[0].take(now) else {
