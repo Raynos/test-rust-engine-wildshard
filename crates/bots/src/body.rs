@@ -8,7 +8,8 @@ use client::people::Me;
 use client::steeds::Steed;
 use glam::Vec3;
 use net::Stance;
-use touch::{Body as Shape, EYES, Mount, Near, On, Rider, TALL, Touch, Walker, Wish};
+use std::task::Poll;
+use touch::{Body as Shape, EYES, GetsOff, Mount, Near, On, Rider, TALL, Touch, Walker, Wish};
 
 /// Seconds that it goes on for at once, at most: the walker does no more.
 pub const MOST: f32 = 0.1;
@@ -23,6 +24,9 @@ const RUNS: f32 = 6.5;
 /// Before it touches the ground again, so much of that has to be here, in metres to each side, and up and down.
 const GROUND: Vec3 = Vec3::new(3.0, 5.0, 3.0);
 
+/// So many steps of the search for a place to get off at once, and it begins again so many metres farther on.
+const LOOKS: u32 = 32;
+const RIDES_OFF: f32 = 1.0;
 /// Seconds until somebody who found no room to get off looks for it again.
 const ROOM: f32 = 2.0;
 
@@ -37,7 +41,8 @@ pub struct Body {
     rider: Option<Rider>,
     /// What it wants to ride.
     pub mount: Option<&'static Mount>,
-    /// Seconds until it looks again for room to get off.
+    /// It looks for room to get off, and seconds until it does so again.
+    search: Option<GetsOff>,
     waits: f32,
     /// Where it looks while it stands still.
     pub looks: f32,
@@ -63,6 +68,7 @@ impl Body {
             walker: Walker::new(feet + Vec3::Y * EYES, Vec3::ZERO),
             rider: None,
             mount: None,
+            search: None,
             waits: 0.0,
             looks: 0.0,
             turned: 0.0,
@@ -156,14 +162,27 @@ impl Body {
         if let Some(r) = self.rider.filter(|r| self.mount != Some(r.mount())) {
             let place = match self.glides {
                 Some(_) => Some((r.eyes(), r.velocity())),
-                None if self.waits > 0.0 => None,
-                None => r.gets_off(touch, near),
+                None if self.waits > 0.0 => return,
+                None => {
+                    let begun = self.search.take();
+                    let begun = begun.filter(|s| s.from().distance(r.feet()) < RIDES_OFF);
+                    let mut search = begun.unwrap_or_else(|| GetsOff::of(&r));
+                    match (0..LOOKS).find_map(|_| match search.go(touch, near) {
+                        Poll::Ready(found) => Some(found),
+                        Poll::Pending => None,
+                    }) {
+                        Some(found) => found,
+                        None => {
+                            self.search = Some(search);
+                            return;
+                        }
+                    }
+                }
             };
+            self.search = None;
             let Some((eyes, velocity)) = place else {
                 // No room: it rides on, and tries again elsewhere.
-                if self.waits <= 0.0 {
-                    self.waits = ROOM;
-                }
+                self.waits = ROOM;
                 return;
             };
             let counts = self.walker.counts;
@@ -301,6 +320,7 @@ impl Body {
         if let Some(r) = &mut self.rider {
             r.shift(by * PITCH);
         }
+        self.search = None;
     }
 
     /// As others see it. Everybody has the zone's hero, so they change at its edge by themselves.
