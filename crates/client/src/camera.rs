@@ -600,6 +600,20 @@ mod tests {
     }
 
     #[test]
+    fn whoever_does_nothing_beyond_the_stop_stays_there() {
+        // A click on the map may put somebody a metre from the border, and a script outside.
+        for x in [CELL_METRES * 0.5 - STOPS, 280.25, 2000.0] {
+            for held in [0, keys::UP, keys::FORWARD] {
+                let place = WorldPos::new([40, 0], Vec3::new(x, 50.0, 0.0));
+                let mut c = Camera::new(place, 0.0, 0.0);
+                out(&mut c, held, 1.0, 1.0 / 120.0, 0.0);
+                let went = c.at.from(place);
+                assert!(went.is_finite() && went.x == 0.0, "{x} {held}: {went}");
+            }
+        }
+    }
+
+    #[test]
     fn it_is_felt_only_by_who_wants_out() {
         let e = world().unwrap();
         let at = WorldPos::new([40, 0], Vec3::X * 260.0);
