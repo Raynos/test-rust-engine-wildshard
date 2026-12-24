@@ -59,6 +59,8 @@ pub struct Goal {
     pub parts: bool,
     /// What is slimmer than this share of an error can't be made out, and may fold up.
     pub faint: f64,
+    /// But not where something would vanish as a whole or fall in two by it: see `Work::hold_together`.
+    pub stays: bool,
 }
 
 /// A surface is looked at from these sides, to tell whether a thin part is still there from each.
@@ -557,6 +559,12 @@ impl<'a> Work<'a> {
         };
         if goal.parts {
             (w.strict, w.faint) = (0..keys.len()).map(|p| w.strictness(p)).unzip();
+            if goal.stays {
+                w.hold_together();
+            }
+            for (s, _) in w.strict.iter_mut().zip(&w.faint).filter(|f| *f.1) {
+                *s = 1.0;
+            }
             for t in 0..mesh.tris.len() as u32 {
                 let c = w.corners(t);
                 let s = seen_of(cross(&w.pos, c));
@@ -992,10 +1000,54 @@ impl<'a> Work<'a> {
             }
             width = width.min(self.width(p, width));
         }
-        if width < self.goal.faint * self.goal.budget {
-            return (1.0, true);
+        ((wide / width.max(1e-3 * wide)).powi(2), width < self.goal.faint * self.goal.budget)
+    }
+    /// What is too slim to be made out stays all the same if it's all there is of a thing longer than an error, if it holds
+    /// two parts together that are seen, as the pole does a lamp, or if it goes on in another group.
+    fn hold_together(&mut self) {
+        fn find(root: &mut [u32], mut i: u32) -> u32 {
+            while root[i as usize] != i {
+                root[i as usize] = root[root[i as usize] as usize];
+                i = root[i as usize];
+            }
+            i
         }
-        ((wide / width).powi(2), false)
+        // What hangs together of the faint, and of the rest.
+        let mut root: Vec<u32> = (0..self.at.len() as u32).collect();
+        let edges = |t: u32| {
+            let c = self.corners(t);
+            [[c[0], c[1]], [c[1], c[2]], [c[2], c[0]]]
+        };
+        for [a, b] in (0..self.tris.len() as u32).flat_map(edges) {
+            if self.faint[a] == self.faint[b] {
+                let (a, b) = (find(&mut root, a as u32), find(&mut root, b as u32));
+                root[a.max(b) as usize] = a.min(b);
+            }
+        }
+        let root: Vec<u32> = (0..root.len() as u32).map(|p| find(&mut root, p)).collect();
+        // By faint part: the one part beside it, whether there are more, and its box.
+        let mut parts: FxHashMap<u32, (u32, bool, DVec3, DVec3)> = FxHashMap::default();
+        for p in (0..self.at.len()).filter(|&p| self.faint[p]) {
+            let e = parts.entry(root[p]).or_insert((u32::MAX, false, DVec3::INFINITY, DVec3::NEG_INFINITY));
+            e.1 |= self.locked[p];
+            (e.2, e.3) = (e.2.min(self.pos[p]), e.3.max(self.pos[p]));
+        }
+        for [a, b] in (0..self.tris.len() as u32).flat_map(edges) {
+            for (a, b) in [(a, b), (b, a)] {
+                if self.faint[a] && !self.faint[b] {
+                    let e = parts.get_mut(&root[a]).expect("a faint part");
+                    e.1 |= e.0 != u32::MAX && e.0 != root[b];
+                    e.0 = root[b];
+                }
+            }
+        }
+        let budget = self.goal.budget;
+        for p in 0..self.at.len() {
+            if self.faint[p] {
+                let &(beside, holds, lo, hi) = &parts[&root[p]];
+                self.faint[p] = !holds && (beside != u32::MAX || (hi - lo).length() < budget);
+            }
+        }
     }
     /// How wide what is around a place is, as far as `wide` lets one see: from there on it's no matter.
     fn width(&self, p: usize, wide: f64) -> f64 {
@@ -1645,6 +1697,7 @@ mod tests {
             rough: false,
             parts,
             faint: 0.05,
+            stays: true,
         }
     }
     fn made(mesh: &Mesh, locked: &dyn Fn(u64) -> bool, goal: Goal) -> Vec<[Vert; 3]> {
@@ -1703,6 +1756,43 @@ mod tests {
         }
         // What this is about: before, a line was as good as a root.
         assert!(thinnest(&made(&mesh, &|k| ends.contains(&k), goal(200.0, false)), long) < 0.1 * wide);
+    }
+
+    #[test]
+    fn what_is_too_slim_to_be_seen_neither_vanishes_whole_nor_falls_in_two() {
+        // A mast of 20 by 6,000 at an error of 1,000: a fiftieth of a pixel.
+        let mast = tube(6, 20, 20.0, 6000.0);
+        let box_at = |y: u32, s: u32| {
+            let v = |i: u32| plain([WIDE - s + 2 * s * (i & 1), y + 2 * s * (i >> 1 & 1), WIDE - s + 2 * s * (i >> 2)]);
+            [[0, 1, 3], [0, 3, 2], [4, 7, 5], [4, 6, 7], [0, 5, 1], [0, 4, 5], [2, 3, 7], [2, 7, 6], [0, 2, 6], [0, 6, 4], [1, 5, 7], [1, 7, 3]].map(|t| t.map(v)).to_vec()
+        };
+        let long = |t: &[[Vert; 3]]| {
+            let y = t.iter().flatten().map(|v| v.pos[1]);
+            y.clone().max().unwrap_or(0) - y.min().unwrap_or(0)
+        };
+        let run = |tris: Vec<[Vert; 3]>, stays| {
+            let mesh = Mesh::build(tris.into_iter());
+            let mut left = made(&mesh, &|_| false, Goal { faint: 0.25, stays, ..goal(1000.0, true) });
+            left.retain(|t| { let p = t.map(|v| grid_vec(v.pos)); (p[1] - p[0]).cross(p[2] - p[0]).length() > 1.0 });
+            left
+        };
+        assert!(long(&run(mast.clone(), true)) > 5000);
+        assert!(long(&run(mast.clone(), false)) < 3000, "without the rule it goes");
+        // Between a foot and a head it holds, though the head alone would do.
+        let join = |y: u32, b: Vert| { 
+            let ring: Vec<Vert> = mast.iter().flatten().filter(|v| v.pos[1] == y).copied().collect();
+            [ring[0], *ring.iter().find(|v| v.pos != ring[0].pos).unwrap(), b]
+        };
+        let (foot, head) = (box_at(WIDE - 1600, 800), box_at(WIDE + 6000, 800));
+        let mut lamp = mast.clone();
+        lamp.push(join(WIDE, foot[2][0]));
+        lamp.push(join(WIDE + 6000, head[0][0]));
+        lamp.extend(foot);
+        lamp.extend(head);
+        let left = run(lamp, true);
+        // It may end in a point less than an error from the head.
+        let thin = (5..50).flat_map(|i| width(&left, WIDE as f64 + 0.37 + 100.0 * i as f64)).fold(f64::MAX, f64::min);
+        assert!(thin > 2.0, "{thin} wide at its thinnest");
     }
 
     #[test]

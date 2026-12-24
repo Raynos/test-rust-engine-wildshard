@@ -45,6 +45,8 @@ const FAR_STRAY: f32 = 36.0;
 /// that is slim that it would take several times the triangles a zone may have there.
 const FAINT: [f64; 2] = [0.1, 0.25];
 const FAR_ERROR: f32 = 0.6;
+/// The same for branches among leaves.
+const HIDDEN: f64 = 0.5;
 /// The side of the squares whose highest places make the skyline, in metres.
 const SKYLINE: f64 = 60.0;
 /// How often the far record is made again with more places held.
@@ -160,6 +162,8 @@ pub struct Builder<'a> {
     pub ground: Option<&'a Ground>,
     /// A model that stands in a few batches at most: its last group has room for more finer ones.
     pub few: bool,
+    /// The wood of a tree, see `scene::Set::hidden`.
+    pub hidden: bool,
 }
 
 /// An author's colour above this is a light: Driftwood has one at 27. The small form packs the colours of a group
@@ -2368,7 +2372,11 @@ impl Builder<'_> {
             rough: false,
             // The far record has only so many points for a whole zone. A post that keeps its width there takes them from the land.
             parts: step.target.is_none(),
-            faint: if step.error * self.scale > FAR_ERROR { FAINT[1] } else { FAINT[0] },
+            faint: match self.hidden {
+                true => HIDDEN,
+                false => FAINT[(step.error * self.scale > FAR_ERROR) as usize],
+            },
+            stays: !self.hidden,
         };
         let is_locked = |k| locked.binary_search(&k).is_ok();
         // The far record has a number of points to reach, whatever the error.
