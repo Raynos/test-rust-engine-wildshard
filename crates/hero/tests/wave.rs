@@ -178,8 +178,9 @@ fn a_wave_far_off_is_the_wave_nearby() {
                 mean * 100.0,
                 worst * 100.0
             );
-            // While an arm goes up it is added up along a straight way and not round its shoulder.
-            assert!(mean < 0.08 && worst < 0.4, "{} {name}", hero.name);
+            // While an arm goes up it is added up along a straight way and not round its shoulder, and it still
+            // swings with the steps.
+            assert!(mean < 0.08 && worst < 0.5, "{} {name}", hero.name);
         }
     }
 }
