@@ -7,6 +7,7 @@ use crate::data::{Ladder, PITCH, World};
 use crate::day::{Day, PATIENCE, Places, Thing, off_by, opens, soonest};
 use crate::finder::{Answer, Ask, Finder};
 use crate::paths::{Found, Goal, Need};
+use crate::ways::What;
 use client::camera::WorldPos;
 use client::params::Choice;
 use client::people::Me;
@@ -329,7 +330,10 @@ impl Bot {
         let own = |k: usize| Who::of_zone(&world.kinds[k].name);
         match self.choice() {
             Choice::Always(who) => who,
-            _ => world.kind(self.body.cell).and_then(own).unwrap_or(Who::SPIRIT),
+            _ => world
+                .kind(self.body.cell)
+                .and_then(own)
+                .unwrap_or(Who::SPIRIT),
         }
     }
     fn choice(&self) -> Choice {
@@ -440,6 +444,26 @@ impl Bot {
                 self.fails(now, "nothing there");
             }
         }
+    }
+
+    /// Where the lift is that it is near, as one looks for why somebody got stuck.
+    fn deck_by(&self, now: &Now) -> String {
+        let at = self.body.feet();
+        let Some(kind) = now.world.kind(self.body.cell) else {
+            return String::new();
+        };
+        let lifts = now.world.kinds[kind].spots.lifts.iter();
+        let decks = lifts.filter_map(|l| Some((l, now.touch.deck(kind as u32, l.number)?.pos)));
+        let near = decks.filter(|d| level(d.1 - at).length() < 8.0);
+        let near = near.min_by(|a, b| a.1.distance(at).total_cmp(&b.1.distance(at)));
+        near.map_or(String::new(), |(l, d)| {
+            let on = if self.body.is_carried() {
+                "on it"
+            } else {
+                "not on it"
+            };
+            format!(", {on}: {}'s deck is at {d:.2}", l.name)
+        })
     }
 
     pub(crate) fn says(&self, now: &mut Now, what: &str) {
@@ -584,7 +608,8 @@ impl Bot {
                     .map_or(String::new(), |p| format!(" on the way to {p:.1}")),
                 _ => String::new(),
             };
-            self.says(now, &format!("STUCK, {what}{to}"));
+            let deck = self.deck_by(now);
+            self.says(now, &format!("STUCK, {what}{to}{deck}"));
         }
         let turns = |secs: f32| (secs / TURNS) as u32;
         if turns(self.still) > turns((self.still - dt).max(0.0)) {
@@ -771,6 +796,15 @@ impl Bot {
             return;
         };
         let good: Vec<usize> = (0..ways.len()).filter(|i| ways[*i].is_some()).collect();
+        // Where only the lift leads nobody can go to get on, and nobody gets off.
+        let known = world
+            .kind(self.body.cell)
+            .and_then(|k| now.finder.ways_of(k));
+        let on_foot = |i: usize| {
+            let it = What::Lift(number as u16, i as u8);
+            known.is_none_or(|w| w.places.iter().any(|p| p.what == it))
+        };
+        let starts = good.iter().filter(|i| on_foot(**i));
         let Some(clock) = now.clock else { return };
         // The one at which it is time soonest, if it walks there at once.
         let at = self.body.feet();
@@ -778,7 +812,7 @@ impl Bot {
             let start = ways[*i].as_ref().map_or(at, |w| w[0]);
             (*i, f64::from(start.distance(at)) / 3.5 + 1.0)
         };
-        let far: Vec<(usize, f64)> = good.iter().map(far).collect();
+        let far: Vec<(usize, f64)> = starts.map(far).collect();
         let Some(on) = soonest(lift, &far, clock) else {
             // It isn't its fault, and another time it may come sooner.
             self.day.now = None;
@@ -793,7 +827,7 @@ impl Bot {
         let Some(off) = off else {
             return self.fails(now, "it leads nowhere else");
         };
-        let (Some(get_on), Some(mut get_off)) = (ways[on].clone(), ways[off].clone()) else {
+        let (Some(mut get_on), Some(mut get_off)) = (ways[on].clone(), ways[off].clone()) else {
             return;
         };
         get_off.reverse();
@@ -808,10 +842,22 @@ impl Bot {
         self.script.extend([
             Todo::Way(goal, pace, 20_000),
             Todo::At(number, on, first, true),
-            Todo::Along(get_on, pace),
-            Todo::At(number, off, last, false),
-            Todo::Along(get_off, pace),
+            Todo::Along(get_on.clone(), pace),
         ]);
+        if on_foot(off) {
+            self.script.extend([
+                Todo::At(number, off, last, false),
+                Todo::Along(get_off, pace),
+            ]);
+        } else {
+            // It has been there, and rides on until it is back where it got on.
+            get_on.reverse();
+            self.script.extend([
+                Todo::At(number, off, 0.0, false),
+                Todo::At(number, on, first, false),
+                Todo::Along(get_on, pace),
+            ]);
+        }
         if let Some((thing, _)) = self.day.now {
             self.script.push_back(Todo::Did(thing));
         }

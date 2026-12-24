@@ -174,6 +174,7 @@ impl Life {
         let Some(world) = Arc::get_mut(&mut self.crowd.world) else {
             return false;
         };
+        self.crowd.places.keep_to(z.number, &kind.spots, &ways);
         world.kinds[z.number] = kind;
         if let Some(home) = self.home {
             world.allow(home, WIDE);
@@ -319,9 +320,8 @@ impl Life {
             let free = |b: &(usize, &Bot)| hidden(b.1) && (comes || b.1.body.cell != here);
             let all = bots.iter().enumerate().filter(free);
             // First whoever the player hasn't met here.
-            let best = all.max_by(|a, b| {
-                (new(a.1).cmp(&new(b.1))).then(far(a.1).total_cmp(&far(b.1)))
-            });
+            let best =
+                all.max_by(|a, b| (new(a.1).cmp(&new(b.1))).then(far(a.1).total_cmp(&far(b.1))));
             best.map(|b| b.0)
         };
         let who = if bots.len() < self.people {

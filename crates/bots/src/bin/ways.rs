@@ -6,15 +6,12 @@
 //! into `<world>.ways`, which is the one that a page takes. `--stamps` is for zone
 //! files that were cut: lines with a zone's name and the 64 hexadecimal digits of the whole file's `root_hash`.
 
-use bots::data::{World, homes, texts, told};
+use bots::data::{ROOT, World, homes, texts, told};
 use bots::finder::Finder;
 use bots::ways::{Stamp, Ways, all};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Instant;
-
-/// Where `ZoneHead::root_hash` begins in the file: it is the last field.
-const ROOT: usize = 224;
 
 fn stamp(text: &str, name: &str) -> Option<[u8; 16]> {
     let of = |l: &str| Some(l.strip_prefix(name)?.strip_prefix(' ')?.trim().to_string());

@@ -5,8 +5,10 @@
 use crate::data::World;
 use crate::known::Known;
 use crate::paths::{DOWN, Feeler, Found, Goal, Need, Net, aboard};
+use crate::ways::Ways;
 use glam::Vec3;
-use std::collections::HashMap;
+use std::cell::{Cell, RefCell};
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering::{Acquire, Relaxed, Release};
@@ -21,9 +23,6 @@ const PAGES: [usize; 2] = [640, 192];
 const PLACES: usize = 500_000;
 /// Seconds that it works at a time, before it lets others.
 const SLICE: f64 = 0.004;
-/// When so many wait for a way it takes so many times its share: at first nobody knows any ground.
-const CROWDED: usize = 3;
-const HURRIES: f64 = 2.0;
 
 #[derive(Clone, Copy, Debug)]
 pub enum Ask {
@@ -54,14 +53,27 @@ pub enum Answer {
     /// For each stop the way from still ground onto the lift, if there is one.
     Lift(Arc<Vec<Option<Vec<Vec3>>>>),
 }
+impl Answer {
+    /// There is a way, or one gets on somewhere and off elsewhere.
+    fn helps(&self) -> bool {
+        match self {
+            Answer::Way(found) => matches!(found, Found::Way(_)),
+            Answer::Lift(stops) => stops.iter().flatten().count() > 1,
+        }
+    }
+}
 
 pub struct Finder {
     waiting: Arc<AtomicUsize>,
     /// Places that it knows, and how often it has forgotten a zone.
     known: Arc<[AtomicUsize; 2]>,
     asks: Option<Sender<(usize, usize, Ask)>>,
-    /// Instead of the thread.
+    /// Instead of the thread, or asked before it.
     knows: Option<(Known, Sender<(usize, Answer)>)>,
+    /// Who couldn't go on where the known way led: their next is looked for on the ground.
+    blocked: RefCell<HashSet<usize>>,
+    /// So often a known way was the answer.
+    at_once: Cell<usize>,
     pub answers: Receiver<(usize, Answer)>,
     thread: Option<JoinHandle<()>>,
 }
@@ -83,8 +95,14 @@ struct Looks {
 impl Finder {
     /// `share`: the part of a processor that it may use.
     pub fn new(world: Arc<World>, share: f64) -> Finder {
+        Finder::with(world, share, None)
+    }
+
+    /// One that looks at the ground only for what isn't known, or where a known way led nowhere.
+    pub fn with(world: Arc<World>, share: f64, known: Option<Known>) -> Finder {
         let (asks, asked) = channel::<(usize, usize, Ask)>();
         let (tells, answers) = channel();
+        let knows_too = known.map(|k| (k, tells.clone()));
         let waiting = Arc::new(AtomicUsize::new(0));
         let waits = waiting.clone();
         let known = Arc::new([AtomicUsize::new(0), AtomicUsize::new(0)]);
@@ -92,12 +110,9 @@ impl Finder {
         let thread = std::thread::spawn(move || {
             let mut looks = Looks::new(world);
             let mut began = Instant::now();
-            let crowd = waits.clone();
             let mut rest = move || {
                 let worked = began.elapsed().as_secs_f64();
                 if worked >= SLICE {
-                    let hurries = crowd.load(Relaxed) >= CROWDED;
-                    let share = share * if hurries { HURRIES } else { 1.0 };
                     // Whoever waited for something to do hasn't worked.
                     let pause = worked.min(0.05) * (1.0 / share.clamp(0.01, 1.0) - 1.0);
                     std::thread::sleep(Duration::from_secs_f64(pause));
@@ -121,7 +136,9 @@ impl Finder {
             waiting,
             known,
             asks: Some(asks),
-            knows: None,
+            knows: knows_too,
+            blocked: RefCell::default(),
+            at_once: Cell::new(0),
             answers,
             thread: Some(thread),
         }
@@ -135,6 +152,8 @@ impl Finder {
             known: Arc::default(),
             asks: None,
             knows: Some((known, tells)),
+            blocked: RefCell::default(),
+            at_once: Cell::new(0),
             answers,
             thread: None,
         }
@@ -143,6 +162,14 @@ impl Finder {
     /// The ways that it knows, if it is such a one.
     pub fn knows(&mut self) -> Option<&mut Known> {
         self.knows.as_mut().map(|k| &mut k.0)
+    }
+
+    /// The ways of this kind of zone, if they are known.
+    pub fn ways_of(&self, kind: usize) -> Option<&Ways> {
+        self.knows.as_ref()?.0.of(kind)
+    }
+    pub fn at_once(&self) -> usize {
+        self.at_once.get()
     }
 
     /// So many are asked and not answered yet.
@@ -157,10 +184,21 @@ impl Finder {
 
     /// `kind`: of the zone that all its places count in. All but `Ask::Shut` are answered, in their order.
     pub fn ask(&self, who: usize, kind: usize, ask: Ask) {
+        let looks = self.asks.is_some();
+        let mut blocked = self.blocked.borrow_mut();
+        let was = match ask {
+            Ask::Shut { .. } => looks && blocked.insert(who),
+            Ask::Way { .. } => blocked.remove(&who),
+            _ => false,
+        };
         if let Some((known, tells)) = &self.knows
+            && !was
             && let Some(answer) = known.answer(kind, ask)
+            && (!looks || answer.helps())
         {
+            self.at_once.set(self.at_once.get() + 1);
             let _ = tells.send((who, answer));
+            return;
         }
         if let Some(a) = &self.asks {
             self.waiting.fetch_add(1, Relaxed);
@@ -324,4 +362,66 @@ fn pool(f: &mut Feeler, rng: &mut crate::Rng, from: Vec3, within: f32) -> Option
         }
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::data::made;
+    use crate::ways::{Place, Way, What};
+
+    #[test]
+    fn a_known_way_is_taken_at_once_until_somebody_can_t_go_on() {
+        let place = |what, at| Place {
+            what,
+            at,
+            aboard: vec![],
+        };
+        let (a, b) = (Vec3::ZERO, Vec3::X * 8.0);
+        let way = |from, to, points| Way {
+            from,
+            to,
+            rides: false,
+            points,
+        };
+        let mut known = Known::new(1);
+        let ways = Ways {
+            places: vec![place(What::Middle(0), a), place(What::Middle(1), b)],
+            ways: vec![way(0, 1, vec![a, b]), way(1, 0, vec![b, a])],
+            ..Ways::default()
+        };
+        known.put(0, ways, vec![]);
+        let finder = Finder::with(Arc::new(made::yard()), 1.0, Some(known));
+        let to = |at| Ask::Way {
+            from: a,
+            goal: Goal {
+                at,
+                near: 1.0,
+                level: true,
+            },
+            need: Need {
+                rides: false,
+                most: 5000,
+            },
+        };
+        let asks = |at| {
+            finder.ask(3, 0, to(at));
+            let (who, answer) = finder.answers.recv().unwrap();
+            assert!(who == 3 && answer.helps(), "{answer:?}");
+            finder.at_once()
+        };
+        assert_eq!(asks(b), 1);
+        // Nobody knows a way there, so the ground is looked at.
+        assert_eq!(asks(Vec3::Z * -9.0), 1);
+        finder.ask(
+            3,
+            0,
+            Ask::Shut {
+                from: a,
+                to: a + Vec3::Z,
+            },
+        );
+        assert_eq!(asks(b), 1);
+        assert_eq!(asks(b), 2);
+    }
 }

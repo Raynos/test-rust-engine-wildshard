@@ -88,10 +88,15 @@ pub struct Kind {
     loose: Option<Loose>,
     /// Somebody else has what is solid in it: see `World::wants`.
     asks: bool,
+    /// The first half of its file's `root_hash`.
+    pub root: Option<[u8; 16]>,
 }
 
 /// What is solid, as somebody may ask for it.
 pub type Wants = Vec<Ask>;
+
+/// Where `ZoneHead::root_hash` begins in a zone's file: it is the last field.
+pub const ROOT: usize = 224;
 
 pub struct World {
     pub kinds: Vec<Kind>,
@@ -144,6 +149,7 @@ impl Kind {
             carries: None,
             loose: None,
             asks: false,
+            root: None,
         }
     }
 
@@ -341,7 +347,7 @@ fn part<'a>(text: &'a str, name: &str) -> Option<&'a str> {
 }
 
 /// A file as it is, or as it goes online: packed.
-fn plain(file: &Path) -> Result<Vec<u8>, String> {
+pub fn plain(file: &Path) -> Result<Vec<u8>, String> {
     client::pieces::unpacked(std::fs::read(file).map_err(|e| e.to_string())?)
 }
 
@@ -408,8 +414,10 @@ impl World {
         {
             kind.hear([&winds, &water, &carries], &mut world.notes);
             // The whole file is read, and only what is solid is kept.
-            let solid =
-                read(format!("{}.wshard", kind.name)).and_then(|b| kind.read(&b, &mut world.notes));
+            let solid = read(format!("{}.wshard", kind.name)).and_then(|b| {
+                kind.root = b.get(ROOT..ROOT + 16).and_then(|r| r.try_into().ok());
+                kind.read(&b, &mut world.notes)
+            });
             if let Err(e) = solid {
                 world.notes.push(format!("{}: {e}", kind.name));
             }

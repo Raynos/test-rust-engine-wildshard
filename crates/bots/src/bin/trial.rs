@@ -156,7 +156,11 @@ fn main() {
                     _ => {}
                 }
             }
-            let far = |b: &Bot| WorldPos::new(b.body.cell, b.body.feet()).from(eyes.at).length();
+            let far = |b: &Bot| {
+                WorldPos::new(b.body.cell, b.body.feet())
+                    .from(eyes.at)
+                    .length()
+            };
             let figure = |b: &Bot| b.figure(&files);
             let bots = &life.crowd().bots;
             let is_near = |w: &Who| bots.iter().any(|b| figure(b) == *w && far(b) < 150.0);
@@ -164,12 +168,20 @@ fn main() {
             seated.truncate(fixed);
             seated.extend(stay);
             while seated.len() < 3 {
-                let new = bots.iter().filter(|b| far(b) < 150.0 && !seated.contains(&figure(b)));
-                let Some(b) = new.min_by(|a, b| far(a).total_cmp(&far(b))) else { break };
+                let new = bots
+                    .iter()
+                    .filter(|b| far(b) < 150.0 && !seated.contains(&figure(b)));
+                let Some(b) = new.min_by(|a, b| far(a).total_cmp(&far(b))) else {
+                    break;
+                };
                 seated.push(figure(b));
             }
             for b in bots.iter().filter(|b| far(b) < 45.0) {
-                let who = if seated.contains(&figure(b)) { figure(b) } else { Who::SPIRIT };
+                let who = if seated.contains(&figure(b)) {
+                    figure(b)
+                } else {
+                    Who::SPIRIT
+                };
                 if !met.iter().any(|m| m.0 == who) {
                     met.push((who, (now - arrived) / 1000.0));
                 }
@@ -177,8 +189,15 @@ fn main() {
             company += u32::from(is.values().any(|b| b.0.length() < 70.0));
             was = is;
         }
-        let met: Vec<String> = met.iter().map(|(w, t)| format!("{} {t:.0} s", w.name())).collect();
-        println!("{kind}: {} figures within 45 m: {}", met.len(), met.join(", "));
+        let met: Vec<String> = met
+            .iter()
+            .map(|(w, t)| format!("{} {t:.0} s", w.name()))
+            .collect();
+        println!(
+            "{kind}: {} figures within 45 m: {}",
+            met.len(),
+            met.join(", ")
+        );
         println!(
             "{kind}: company in view after {} s, within 70 m for {:.0} % of the time, {:.1} within 170 m; {} seen to leap or appear {:?}; \
              a tick {:.2} ms, the longest {:.1}, {:.1} % of a processor; {asked} solid shapes asked for; {} there, {} pages",
