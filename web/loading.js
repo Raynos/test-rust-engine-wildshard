@@ -1224,7 +1224,7 @@
   hear.progress = () => {
     whole ||= gone && !rest?.missing;
     const wait = whole ? 0 : left(clock());
-    return { share: whole ? 1 : gone && total() ? got() / total() : shown, got: got(), total: total(), left: wait === null ? null : Math.max(0, wait / 1000), trouble: zones.find((z) => z.trouble)?.trouble ?? (much?.stopped ? "Downloading is paused" : restBroke ? "The download broke off" : ""), ready: whole, early: early(), near: near && !early() && !allHere() ? nearSays() : "", moving: p.moves.state === "on" ? `Moving the saved zones: ${p.moves.much()}` : "", fault: faulty, rate: rest?.missing ? restRate : 0, parts: every().map((s) => s.tell()) };
+    return { share: whole ? 1 : gone && total() ? got() / total() : shown, got: got(), total: total(), left: wait === null ? null : Math.max(0, wait / 1000), trouble: zones.find((z) => z.trouble)?.trouble ?? (much?.stopped ? "Downloading is paused" : restBroke ? "The download broke off" : ""), ready: whole, sharp: whole && sharp, early: early(), near: near && !early() && !allHere() ? nearSays() : "", moving: p.moves.state === "on" ? `Moving the saved zones: ${p.moves.much()}` : "", fault: faulty, rate: rest?.missing ? restRate : 0, parts: every().map((s) => s.tell()) };
   };
   /** Starts early if one can fly already, and says whether it did. For the menu. */
   hear.begin = () => {

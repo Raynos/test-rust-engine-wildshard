@@ -15,8 +15,8 @@ import { pipeline } from 'node:stream/promises';
 import { createGzip } from 'node:zlib';
 import { online, renamed } from './online.ts';
 
-const TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'application/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8', '.wasm': 'application/wasm', '.webp': 'image/webp', '.png': 'image/png', '.jpg': 'image/jpeg' };
-const AS_THEY_ARE = ['.webp', '.png', '.jpg'], TICK_MS = 4, PART = 64 << 10;
+const TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'application/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8', '.wasm': 'application/wasm', '.webp': 'image/webp', '.m4a': 'audio/mp4', '.mp3': 'audio/mpeg', '.png': 'image/png', '.jpg': 'image/jpeg' };
+const AS_THEY_ARE = ['.webp', '.png', '.jpg', '.m4a', '.mp3'], TICK_MS = 4, PART = 64 << 10;
 
 export interface Asked { /** Address without the first slash. */ name: string; at: number; /** First and last byte that went out. */ from: number | null; to: number | null; /** Bytes on the line, and which bytes of the plain file that is. */ sent: number; start: number; end: number; size: number; status: number; cut: boolean }
 export interface Heard { thread: string; load: number; heard: [kind: string, name: string, from: number, to: number | null, more: any][] }
@@ -42,7 +42,7 @@ export async function serve(dist: string, data: string, work: string, card = tru
     files.set(name, { path: text ? undefined : path, text, size, packedSize: 0, tag: `${Math.floor(s.mtimeMs).toString(16)}-${size.toString(16)}`, changed: s.mtime.toUTCString() });
   };
   for (const n of readdirSync(dist)) add(n, join(dist, n));
-  for (const n of readdirSync(data)) if (/\.(wshard|wsworld|kinds|tables|wshero|json|bin)$/.test(n)) add(`data/${n}`, join(data, n));
+  for (const n of readdirSync(data)) if (/\.(wshard|wsworld|kinds|tables|wshero|m4a|json|bin)$/.test(n)) add(`data/${n}`, join(data, n));
   // The folder of a page that is online already, as `prepare.ts` left it, goes out as it is.
   const pages = existsSync(join(dist, 'isolate.js')) ? Object.fromEntries(['index.html', 'page.html', 'isolate.js'].filter((n) => files.has(n)).map((n) => [n, readFileSync(join(dist, n), 'utf8')])) : online(dist, data);
   // The page's workers get an ear, and it has to know them as they are then.
