@@ -1212,6 +1212,7 @@ impl App {
             near: NEAR,
             skies,
             sky_look,
+            mist: world.as_deref().and_then(World::mist),
             time: self.time as f32,
             blend: (far * 160.0 / 240.0, far),
             holes: self.show_holes.then_some(cells),

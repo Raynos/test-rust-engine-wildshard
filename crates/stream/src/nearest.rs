@@ -108,6 +108,14 @@ impl Stands {
         };
         self.clumps[from..to].iter().map(away).fold(f32::MAX, f32::min)
     }
+
+    /// The boxes round the copies of a model within so many metres. Those that move are left out.
+    fn within<'a>(&'a self, costs: &'a Costs, model: usize, at: V3, metres: f32) -> impl Iterator<Item = Box3> + 'a {
+        let all = &self.clumps[self.first[model] as usize..self.first[model + 1] as usize];
+        let stand = all.iter().filter(|&&i| i & MOVES == 0).filter_map(|&i| costs.clumps.get(i as usize));
+        let near = stand.filter(move |c| len(sub(c.at, at)) - c.radius <= metres);
+        near.map(|c| std::array::from_fn(|k| if k < 3 { c.at[k] - c.radius } else { c.at[k - 3] + c.radius }))
+    }
 }
 
 /// The last distance that was worked out for a model in a placed zone, and from where.
@@ -166,6 +174,19 @@ impl Brain {
         let away = stands.nearest(&self.costs[content], model, at);
         place.set(Known { key, at, away });
         away
+    }
+
+    /// Does a group stand against the sky, or one of the copies of its model that are about as near as the nearest?
+    pub(crate) fn has_sky_behind(&self, at: V3, cell: u32, group: u32, bx: &Box3) -> bool {
+        let content = self.places[cell as usize].content as usize;
+        let stands = &self.stands[content];
+        match stands.model(group) {
+            0 => self.skyline.is_behind(at, bx),
+            model => {
+                let metres = self.nearest(at, cell, group, false) * 1.2 + 1.0;
+                stands.within(&self.costs[content], model, at, metres).any(|b| self.skyline.is_behind(at, &b))
+            }
+        }
     }
 
     /// Where the copies of a kind's models stand. They go with its costs, and count only with them.

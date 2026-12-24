@@ -19,6 +19,9 @@ struct Frame {
                              // blocks of plants
   detail: vec4f,             // from the camera to where detail is judged from: 0, but for tests
   skies: array<vec4f, 4>,    // space, material, and x and z of the zone's middle in the camera's cell
+  mist_from: vec4i,          // the first of 16 x 16 cells; z = 1 while there is mist
+  mist_eye: vec4f,           // from the camera to the place that it was hidden from
+  mist: array<vec4u, 16>,    // a byte for the zone in each of them: 255 is nothing but sky
 }
 struct ZoneRow {
   sun_dir: vec4f, sun_col: vec4f, sky_zenith: vec4f, sky_horizon: vec4f,

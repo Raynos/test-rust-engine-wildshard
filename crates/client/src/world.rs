@@ -15,9 +15,9 @@ use gpu::pools::Pools;
 use gpu::renderer::{DrawList, Renderer};
 use gpu::rows::{
     CELL_METRES, CellRow, EntryRow, FIELD_BLOCK_ROWS, FIELD_BLOCK_WORDS, FIELD_BLOCKS_AT,
-    FIELD_MAPS, FIELD_ROWS, FieldJob, InstanceRow, LampRow, Looks, MaterialRow, ModelRow, NONE,
-    PAGE_BYTES, PageUse, PlacedRow, PlantShapeRow, SHUT_SPACES, SKIES, SkyView, TILE_BYTES,
-    ZoneRow,
+    FIELD_MAPS, FIELD_ROWS, FieldJob, InstanceRow, LampRow, Looks, MaterialRow, Mist, ModelRow,
+    NONE, PAGE_BYTES, PageUse, PlacedRow, PlantShapeRow, SHUT_SPACES, SKIES, SkyView,
+    TILE_BYTES, ZoneRow,
 };
 use gpu::scheduler::{Handle, State};
 use gpu::timers::GpuSample;
@@ -71,9 +71,6 @@ use seated::{At, PLANT_SLOTS, Tables};
 
 pub use crate::loaders::Loading;
 
-/// A zone whose far shape is wrong by more than this share of the picture's height has to be open when a flight
-/// begins, however far it is. From the village's start that is all on the horizon that has a form of its own.
-const SHOWN: f32 = 0.075;
 /// Tickets the streamer has: an answer's place is its number, modulo this.
 const TICKETS: usize = 1024;
 /// Maps of fields that may come between two frames without a longer list for them.
@@ -247,8 +244,14 @@ pub struct World {
     /// Frames since the camera was put where it is, and whether one could fly there since.
     frames_here: u32,
     fit_here: bool,
-    /// See `Params::only`.
+    /// See `Params::only` and `Params::sky`.
     only: bool,
+    sky: f32,
+    /// A zone whose far shape is wrong by more than this share of the picture's height has to be open when a flight
+    /// begins, however far it is.
+    shown: f32,
+    /// See `Params::mist`, as a share.
+    mist: f32,
     /// What the poses of movers took of the last frame's uploads.
     pose_bytes: u32,
     /// Seconds without anything new, though something is on its way.
@@ -345,6 +348,11 @@ fn entry_row(e: &DrawEntry, places: u32, threes: u32, blocks: u32) -> EntryRow {
         e.hidden,
         kind as u32 | (e.far_pages as u32) << 8,
     ])
+}
+
+/// By kind, how many metres its far shape is off.
+fn far_errors(layout: &Layout) -> Vec<f32> {
+    layout.far.iter().map(|f| f.header.error).collect()
 }
 
 /// `bounds` is the box round the whole zone.
@@ -529,6 +537,7 @@ impl World {
         let shapes = shape_slots(&layout, kinds.len());
         let mut brain = new_brain(&source, r, shapes, p.detail, (p.back, p.view))?;
         shut_out(&mut brain, &kinds);
+        brain.mist_over(p.mist / 100.0, far_errors(&layout));
         let entries = brain.entries().len();
         let here = layout.places.iter().position(|p| p.cell == [0, 0]);
         let mut world = World {
@@ -577,6 +586,9 @@ impl World {
             frames_here: 0,
             fit_here: false,
             only: p.only,
+            sky: p.sky,
+            shown: p.shown / 100.0,
+            mist: p.mist / 100.0,
             pose_bytes: 0,
             stuck_for: 0.0,
             line_at,
@@ -688,6 +700,9 @@ impl World {
         let shapes = shape_slots(&self.layout, self.kinds.len());
         self.brain = new_brain(&self.source, r, shapes, self.detail, (self.back, self.view))?;
         shut_out(&mut self.brain, &self.kinds);
+        // Whoever flies already has seen it all.
+        let mist = if self.fit_here { 0.0 } else { self.mist };
+        self.brain.mist_over(mist, far_errors(&self.layout));
         self.most_rows = r.pools.sizes.rows();
         self.keep_open = keep_open(r);
         self.tables = Tables::new(&r.pools.sizes, plant_slots(r));
@@ -1121,6 +1136,17 @@ impl World {
         (self.sky_views, self.sky_look)
     }
 
+    /// The mist in the next picture: see `View::mist`.
+    pub fn mist(&self) -> Option<Mist> {
+        let (from, first, amounts) = self.brain.mist()?;
+        Some(Mist {
+            cell: from.cell,
+            eye: from.m.into(),
+            first,
+            amounts,
+        })
+    }
+
     pub fn config(&self) -> &Config {
         &self.brain.cfg
     }
@@ -1230,6 +1256,7 @@ impl World {
         // Finer detail would only take the line from the zones that one waits for.
         self.brain.wait_for_zones(waits);
         self.brain.only_to_fly(self.only && !self.fit_here);
+        self.brain.sky_counts(if self.fit_here { 1.0 } else { self.sky });
         if waits {
             return false;
         }
@@ -1239,13 +1266,13 @@ impl World {
                 && (good || self.idle_for > NO_MORE[0])
                 && self.has_near_shaders(r)
             || self.frames_here > 3 && self.waited_enough();
+        self.brain.flies(self.fit_here);
         self.fit_here
     }
 
     /// The kinds that the first picture shows large and that aren't open, the worst first.
     fn closed_in_view(&self) -> Vec<u32> {
-        let far = self.layout.far.iter().map(|f| f.header.error);
-        self.brain.closed_in_view(SHOWN, &far.collect::<Vec<_>>())
+        self.brain.closed_in_view(self.shown, &far_errors(&self.layout))
     }
 
     fn waited_enough(&self) -> bool {

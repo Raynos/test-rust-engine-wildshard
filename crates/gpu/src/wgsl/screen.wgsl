@@ -1,5 +1,5 @@
 // Only in groups that call ws_screen, so changing this never recompiles other shaders.
-@group(0) @binding(12) var ws_solid_picture: texture_2d<f32>;    // the solid scene so far
+// The solid scene so far gets a binding of its own once there is one: 12 is the sky's, in shade.wgsl.
 @group(0) @binding(13) var ws_mirror_picture: texture_2d<f32>;   // the one flat mirror
 
 var<private> ws_space: u32;
