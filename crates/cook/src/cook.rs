@@ -1,5 +1,6 @@
 //! The whole way from a scene pack to a shard file.
 
+use crate::rim::Rim;
 use crate::cluster::{clusterize, clusterize_leaves, width};
 use crate::dag::{BAKED_STEP, Builder, Dag, GroupOut, Joining, LAST_TIER, Options, Surfaces};
 use crate::ground::Ground;
@@ -257,7 +258,8 @@ pub fn cook(bytes: &[u8], options: &Options) -> Result<Cooked> {
         }
     }
 
-    let zone = Builder { grid, surfaces: &surfaces, options, scale: 1.0, squares, ground: ground.as_ref(), few: false };
+    let rim = if options.open.is_empty() { Rim::default() } else { Rim::of(&body_mesh, &squares, grid.step(), &options.open) };
+    let zone = Builder { grid, surfaces: &surfaces, options, scale: 1.0, squares, rim, ground: ground.as_ref(), few: false };
     let mut finest = zone.finest(&body_mesh);
     finest.extend(clusterize_leaves(body_leaves));
     let models: Vec<_> = choices.iter().collect();
@@ -1081,6 +1083,7 @@ fn trees(all: &[Set], baker: &mut Baker<'_>, options: &Options) -> (Vec<bool>, V
             options,
             scale: crown.scale,
             squares: [None; 2],
+            rim: Rim::default(),
             ground: None,
             few: false,
         };
@@ -1213,7 +1216,7 @@ fn build_model(
     let scale = set.list.iter().map(|p| scales(p).max_element()).fold(0.0, f32::max);
     let merges = set.mover.is_none() && !fades(set);
     // Errors are counted at the largest size, so that tiers mean the same as the zone's.
-    let builder = Builder { grid, surfaces, options, scale, squares: [None; 2], ground: None, few: fades(set) && set.list.len() <= 16 };
+    let builder = Builder { grid, surfaces, options, scale, squares: [None; 2], rim: Default::default(), ground: None, few: fades(set) && set.list.len() <= 16 };
     let mut finest = builder.finest(mesh);
     finest.extend(clusterize_leaves(leaves.clone()));
     let points = mesh.verts.iter().chain(leaves.iter().flat_map(|p| &p.verts)).map(|v| grid.decode(v.pos));

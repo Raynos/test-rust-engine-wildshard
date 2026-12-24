@@ -22,7 +22,7 @@ const QUIET = 5000;
 /** Milliseconds that a new service worker leaves to the one before it. */
 const AFTER = 30_000;
 
-const KEPT = "page-files", DATA = /^data\/(world\.(wsworld|kinds)|[\w-]+\.wshero)$/, OWN = /^(menu\/)?[\w-]+\.(js|css|wasm|webp)$/;
+const KEPT = "page-files", DATA = /^data\/(world\.(wsworld|kinds)|[\w-]+\.wshero|music-[\w-]+\.m4a)$/, OWN = /^(menu\/)?[\w-]+\.(js|css|wasm|webp)$/;
 /** Where a file is kept, and where the list of the page that was opened last is. */
 const place = (name, hash) => new URL(`kept/${hash}/${name}`, self.registration.scope).href, LIST = ["list", "last"];
 const sleep = (ms) => new Promise((go) => setTimeout(go, ms));

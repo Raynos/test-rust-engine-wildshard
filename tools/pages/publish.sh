@@ -5,7 +5,7 @@
 #
 # With --try it does everything but upload.
 #
-# Only the lead runs this: what it uploads is public.
+# Only the lead runs this: what it uploads is public. The music comes from out/music, or from the folder in MUSIC.
 #
 # Nothing goes up that isn't committed: the tools come from the last commit and not from the working copy,
 # and the built page has to have that commit's web/ files, or it stops. The engine in the page says itself
@@ -88,7 +88,18 @@ else
   mkdir -p out/browsers && echo "$sum" >> "$passed"
 fi
 
-node "$work/commit/tools/pages/prepare.ts" "$work/page" "$data" "$world" "$work"
+# The world's folder, and the music beside it if the page plays any. Music is never in git: tools/music makes it.
+mkdir "$work/in"
+ln -s "$data"/* "$work/in/"
+if [ -e "$work/page/music.js" ]; then
+  music=$(full "${MUSIC:-out/music}") pieces=0
+  for file in "$music"/music-*.m4a; do
+    [ -e "$file" ] || continue
+    ln -sf "$file" "$work/in/" && pieces=$((pieces + 1))
+  done
+  echo "music: $pieces pieces from $music"
+fi
+node "$work/commit/tools/pages/prepare.ts" "$work/page" "$work/in" "$world" "$work"
 
 # Whoever was here before comes back with the service worker of the page that is online now.
 mkdir "$work/was" "$work/was/site"

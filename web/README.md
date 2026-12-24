@@ -396,6 +396,9 @@ hero(who?: "spirit" | "rook" | "none"): string // whom one sees from behind on f
                                      // spirit. Fetches `data/<who>.wshero` the first time. Says "off",
                                      // "loading", "on" or, if it can't be had, "failed"
 push(right: number, ahead: number): void // a thumb, each -1 to 1; stays until the next call
+place(): { x, y, z, heading, cell: [i, j], kind, walking, riding } | null // where the eye is, as of the last frame, so
+                                     // it may be asked in every one; null while there is no world. x and z are metres
+                                     // from the middle of the cell, heading is as in a pose: 0 north, growing to the left
 canFly(): boolean                    // good enough to fly, though more detail may still arrive;
                                      // false again after a pose far away, until it is so there
 ```

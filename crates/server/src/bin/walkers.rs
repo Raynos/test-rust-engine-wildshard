@@ -112,10 +112,14 @@ struct Sums {
     down: u64,
     messages: [u64; 2],
     seen: Vec<f32>,
+    /// Microseconds that a picture's list took.
+    took: Vec<f32>,
     /// Of each one shown: metres to the side of their way, milliseconds ago, and metres of a step too much.
     off: Vec<f32>,
     ago: Vec<f32>,
     step: Vec<f32>,
+    /// Milliseconds for which somebody was more than a metre beside their way, each time.
+    astray: Vec<f32>,
     again: u32,
 }
 impl Sums {
@@ -124,9 +128,11 @@ impl Sums {
         self.down += o.down;
         self.messages = [0, 1].map(|i| self.messages[i] + o.messages[i]);
         self.seen.extend(o.seen);
+        self.took.extend(o.took);
         self.off.extend(o.off);
         self.ago.extend(o.ago);
         self.step.extend(o.step);
+        self.astray.extend(o.astray);
         self.again += o.again;
     }
 }
@@ -141,8 +147,8 @@ struct Page {
     ahead: f64,
     says_at: f64,
     draws_at: f64,
-    /// The last picture: when it was, and where each one stood.
-    was: HashMap<Id, (f64, State)>,
+    /// The last picture: when it was, where each one stood, and since when they are beside their way.
+    was: HashMap<Id, (f64, State, f64)>,
     sums: Sums,
 }
 
@@ -268,11 +274,14 @@ impl Page {
     }
 
     fn draw(&mut self, plan: &Plan, who: &[AtomicU16], now: f64, counts: bool) {
+        let began = Instant::now();
         let people = self.company.people(now + self.ahead);
+        let took = began.elapsed().as_secs_f32() * 1e6;
         if !counts {
             return;
         }
         self.sums.seen.push(people.len() as f32);
+        self.sums.took.push(took);
         let mut is = HashMap::with_capacity(people.len());
         for p in people {
             let n = usize::from(who[p.id.number()].load(Ordering::Relaxed));
@@ -288,14 +297,25 @@ impl Page {
                 ago += f64::from(along / speed) * 1000.0;
             }
             self.sums.ago.push(ago as f32);
-            let side = truth(n, plan.wide, now - ago).from(&p.state);
-            self.sums.off.push(length(side));
-            if let Some((then, was)) = self.was.get(&p.id) {
-                let went = length(p.state.from(was));
+            let side = length(truth(n, plan.wide, now - ago).from(&p.state));
+            self.sums.off.push(side);
+            let mut since = now;
+            if let Some(&(then, was, astray)) = self.was.get(&p.id) {
+                let went = length(p.state.from(&was));
                 let way = speed * ((now - then) / 1000.0) as f32;
-                self.sums.step.push((went - way).abs());
+                // Pictures here are up to some milliseconds late, so it is told for one of 120 a second. And when
+                // this computer itself hung, it wasn't a step for anybody.
+                if now - then < 25.0 {
+                    let part = (PICTURE_MS / (now - then)).min(1.0) as f32;
+                    self.sums.step.push((went - way).abs() * part);
+                }
+                if side > 1.0 {
+                    since = astray;
+                } else if then > astray {
+                    self.sums.astray.push((now - astray) as f32);
+                }
             }
-            is.insert(p.id, (now, p.state));
+            is.insert(p.id, (now, p.state, since));
         }
         self.was = is;
     }
@@ -474,11 +494,16 @@ fn main() {
         all.again
     );
     for (what, v) in [
+        ("microseconds for a picture's list", &mut all.took),
         ("metres beside their way", &mut all.off),
         ("milliseconds in the past", &mut all.ago),
         ("metres that a step was off", &mut all.step),
+        ("milliseconds more than a metre beside it", &mut all.astray),
     ] {
         let [half, most, worst] = parts(v);
-        println!("  {what}: half {half:.3}, 99 % {most:.3}, worst {worst:.3}");
+        println!(
+            "  {what}: half {half:.3}, 99 % {most:.3}, worst {worst:.3}, of {}",
+            v.len()
+        );
     }
 }

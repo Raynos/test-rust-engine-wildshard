@@ -15,7 +15,7 @@ pub use say::{Hello, Mine, News, Welcome};
 pub use state::{Id, Packed, State};
 
 /// Changes whenever a message does. A page and a server with different numbers have nothing to say to each other.
-pub const VERSION: u8 = 1;
+pub const VERSION: u8 = 2;
 /// People at once on one server: a number has ten bits.
 pub const MOST_PEOPLE: usize = 1024;
 /// Others that one page hears of at once.

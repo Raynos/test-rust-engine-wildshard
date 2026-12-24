@@ -1053,6 +1053,7 @@ impl App {
         ] {
             flags |= if on { bit } else { 0 };
         }
+        self.write_place();
         self.write_now(report.baked_lists);
         self.progress(start, all_ready);
         self.answer(report.drawn, all_ready);
@@ -1076,6 +1077,19 @@ impl App {
         self.rows += 1;
         self.put(Now::Frames, self.rows as f64);
         true
+    }
+
+    /// For `engine2.place()`: the map on the page follows every frame.
+    fn write_place(&self) {
+        let Some(w) = &self.world else { return };
+        let at = self.camera.at;
+        let world = |k: usize, v: f32| at.cell[k] as f64 * CELL_METRES as f64 + v as f64;
+        self.put(Now::WorldX, world(0, at.pos.x));
+        self.put(Now::WorldY, at.pos.y as f64);
+        self.put(Now::WorldZ, world(1, at.pos.z));
+        self.put(Now::Heading, self.camera.yaw as f64);
+        let kind = w.kind_at(at.cell).map_or(0, |k| k + 1);
+        self.put(Now::KindHere, kind as f64);
     }
 
     fn write_now(&self, baked_lists: u32) {

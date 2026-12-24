@@ -17,8 +17,8 @@ import { online } from './online.ts';
 
 const [port, dist, data] = process.argv.slice(2);
 if (!port || !dist || !data) throw new Error('Usage: like.ts <port> <built page> <shard files>');
-const TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'application/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8', '.wasm': 'application/wasm', '.webp': 'image/webp', '.png': 'image/png', '.jpg': 'image/jpeg' };
-const AS_THEY_ARE = ['.webp', '.png', '.jpg'];
+const TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'application/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8', '.wasm': 'application/wasm', '.webp': 'image/webp', '.m4a': 'audio/mp4', '.mp3': 'audio/mpeg', '.png': 'image/png', '.jpg': 'image/jpeg' };
+const AS_THEY_ARE = ['.webp', '.png', '.jpg', '.m4a', '.mp3'];
 
 /** By address: the file, the same packed, or a page that was changed on the way. */
 interface Served { file?: string; text?: Buffer; packed?: string; size: number; tag: string; changed: string }
@@ -33,7 +33,7 @@ function add(address: string, file: string): void {
   served.set(address, { file, size: s.size, tag: `${Math.floor(s.mtimeMs / 1000).toString(16)}-${s.size.toString(16)}`, changed: s.mtime.toUTCString() });
 }
 for (const n of readdirSync(dist)) add(`/${n}`, join(dist, n));
-for (const n of readdirSync(data)) if (/\.(wshard|wsworld|kinds|winds|tables|wshero|json|bin)$/.test(n)) add(`/data/${n}`, join(data, n));
+for (const n of readdirSync(data)) if (/\.(wshard|wsworld|kinds|winds|tables|wshero|m4a|json|bin)$/.test(n)) add(`/data/${n}`, join(data, n));
 for (const [name, text] of Object.entries(online(dist, data))) served.set(`/${name}`, { ...served.get('/index.html')!, file: undefined, text: Buffer.from(text), size: Buffer.byteLength(text) });
 served.set('/', served.get('/index.html')!);
 

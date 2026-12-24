@@ -28,7 +28,7 @@ const [now, was] = process.argv.slice(2);
 if (!now) throw new Error('Usage: back.ts <site> [the site that is online now]');
 const pw = createRequire(import.meta.url)(process.env.PLAYWRIGHT ?? 'playwright-core');
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-const TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'application/javascript', '.css': 'text/css', '.webp': 'image/webp' };
+const TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'application/javascript', '.css': 'text/css', '.webp': 'image/webp', '.m4a': 'audio/mp4', '.mp3': 'audio/mpeg' };
 /** Like the engine: takes the worker that the page has started, or starts it. `said` is what became of it. */
 const ENGINE = `export default async () => {};
 export const page_main = () => {

@@ -288,6 +288,28 @@
 <script src="./loading.js" defer></script>
 <script src="./benchmark.js" defer></script>
 <script src="./touch.js" defer></script>
+<script>
+  // What nobody waits for: these come one after another once the picture is sharp, or half a minute after PLAY
+  // could be pressed. Without one of them, or with a fault in it, the page is whole all the same.
+  window.later = [];
+  {
+    const files = JSON.parse(document.getElementById("files")?.textContent || "{}");
+    /** The address of a file that isn't in this page's text. Online it names the content, and is null for one that
+     *  isn't there: see `online.ts`. */
+    window.fileAt = (name) => (files[name] ? `./${name}?v=${files[name]}` : files["menu.js"] ? null : `./${name}`);
+    let since = 0;
+    const timer = setInterval(async () => {
+      const { ready, sharp } = window.loadingScreen?.progress?.() ?? {};
+      if (!ready) return;
+      since ||= performance.now();
+      if (!sharp && performance.now() - since < 30_000) return;
+      clearInterval(timer);
+      for (const src of window.later) await new Promise((next) => {
+        document.head.append(Object.assign(document.createElement("script"), { src, onload: next, onerror: next }));
+      });
+    }, 500);
+  }
+</script>
 <script type="module">
   const screen = window.loadingScreen;
   if (window.held) await new Promise(() => {});              // PLAY loads the page again

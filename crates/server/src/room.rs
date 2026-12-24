@@ -17,10 +17,13 @@ const SIGHT: [f32; 2] = [1000.0, 1150.0];
 /// full list. A part of the distance.
 const HOLDS: f32 = 0.85;
 /// So many of the nearest, within so many metres, are told of in every tick. All others in every fourth, and
-/// whoever stands still in every tenth.
+/// whoever stands still in every tenth. Who is fast goes far between two words, and a lost one is seen: they
+/// are told of in every second, wherever they are.
 const NEAR: usize = 40;
 const NEAR_M: f32 = 150.0;
 const FAR_TICKS: u8 = 4;
+const FAST: f32 = 12.0;
+const FAST_TICKS: u8 = 2;
 const STILL_TICKS: u8 = 10;
 /// In as many ticks it is looked who sees whom: a part of all in each.
 const LOOKS: u32 = 4;
@@ -51,6 +54,13 @@ struct Known {
     /// When that was, on our clock, and when they last moved.
     at: u32,
     moved: u32,
+}
+
+impl Known {
+    fn is_fast(&self) -> bool {
+        let [x, _, z] = self.state.velocity;
+        x.hypot(z) > FAST
+    }
 }
 
 struct Seen {
@@ -431,6 +441,7 @@ impl Room {
             let due = match now.wrapping_sub(known.moved) {
                 STILL_MS.. => STILL_TICKS,
                 _ if n < near => 1,
+                _ if known.is_fast() => FAST_TICKS,
                 _ => FAR_TICKS,
             };
             if s.waits < due {

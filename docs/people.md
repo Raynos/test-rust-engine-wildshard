@@ -15,13 +15,19 @@ last word of everybody and passes it on. One person at one moment takes 16 bytes
 and copied for all who see them.
 
 - In sight: whoever is nearer than 1,000 m, the nearest 200 at most. They go out of sight at 1,150 m.
-- The nearest 40 within 150 m are told of in every tick of 50 ms, all others in every fourth, and
-  whoever stands still in every tenth.
+- The nearest 40 within 150 m are told of in every tick of 50 ms, all others in every fourth, or every
+  second if they are fast. Whoever stands still is told of in every tenth.
 - Memory is taken once, for 1,024 people. News for a page that hasn't heard the last half second of it
   isn't sent, and nobody waits for that page. After 10 s without a word from it, it is gone.
 
-A page draws others 100 ms in the past, between two moments that it knows. Without news they go on for
-250 ms and then stand.
+A page draws others in the past, between two moments that it knows: 100 ms at the least, and up to 350 ms
+for those who are far, or over a line that loses much. It follows from how long one had to wait for news
+of them lately.
+
+- Without news they go on along the same curve for 250 ms, and slow down to a stand in the next 500.
+- When better news shows that they were drawn wrong, they are drawn to their place over about 200 ms, and
+  never faster than 20 m/s on top of how they move.
+- Only more than 20 m at once is another place. There they fade out and in, as when they come and go.
 
 ## What the server believes
 
@@ -29,12 +35,12 @@ It checks how far somebody can have come since their last word: 42 m/s level, 17
 something saved up for lines that hang. Another place at once is allowed every 3 s, for whoever flew
 there or was put back after a fall. What isn't possible isn't passed on.
 
-**It doesn't know the ground yet.** Somebody who hangs in the air is believed. That ends when the
-server has the solid shapes and walks everybody by itself.
+**Open: the height over the ground.** The server doesn't know the ground yet, so somebody who hangs in
+the air is believed. That ends when it has the solid shapes and walks everybody by itself.
 
 ## Measured
 
-23 December 2026, MacBook, with other work on it. Everybody on 400 x 400 m, a quarter of them riding
+23 December 2026, MacBook, with much other work on it. Everybody on 400 x 400 m, a quarter of them riding
 at 20 to 40 m/s, for 10 s. `walkers` plays them over real connections:
 
 ```sh
@@ -44,20 +50,20 @@ cargo run --release -p server --bin walkers -- --people 1000 --port 8300
 
 | People | Bytes/s up | Bytes/s down | ms a tick | One processor |
 | ---: | ---: | ---: | ---: | ---: |
-| 2 | 560 | 480 | 0.05 | 0.1 % |
-| 100 | 560 | 16,254 | 0.8 | 1.5 % |
-| 1,000 | 560 | 25,923 | 12.2 | 23 % |
+| 100 | 560 | 17,600 | 1.0 | 1.9 % |
+| 1,000 | 560 | 28,900 | 20.9 | 33 % |
 
-Bytes are for each page and without the line's own headers, which add about 1,200 a second each way.
+A tick has 50 ms. Bytes are for each page and without the line's own headers, which add about 1,200 a
+second each way.
 
-How true the picture is. "Off" is how much longer or shorter one step from picture to picture was
-than the real one, 120 times a second:
+How true the picture is, with 100 people. A step is from one picture to the next, 120 times a second.
+Who rides at 40 m/s goes 33 cm in it:
 
-| People | Lost, doubled | Late, up to | Behind, half | Off, 99 % |
+| Lost, doubled | Late, up to | Behind, half | Step off, 99 % | Worst |
 | ---: | ---: | ---: | ---: | ---: |
-| 100 | none | 0 ms | 115 ms | 0.6 cm |
-| 100 | 5 % each | 60 ms | 121 ms | 15 cm |
-| 100 | 20 % each | 200 ms | 148 ms | 41 cm |
-| 1,000 | 5 % each | 60 ms | 116 ms | 18 cm |
+| none | 0 ms | 195 ms | 1 cm | 4 cm |
+| 5 % each | 60 ms | 261 ms | 3 cm | 15 cm |
+| 20 % each | 200 ms | 344 ms | 4 cm | 28 cm |
 
-Over the bad lines with 100 and more people, the worst step was off by 1.5 to 5.3 m.
+Of 2 million places drawn over the worst line, one body was more than a metre beside its way, for 0.06 s.
+A WebSocket loses nothing, it only comes late. What is lost here is made up, for the lines to come.

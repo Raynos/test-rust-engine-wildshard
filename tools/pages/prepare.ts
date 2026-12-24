@@ -6,7 +6,7 @@
 // file over 100 MB: tools/pages/publish.sh puts the big ones in a release.
 import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { online } from './online.ts';
+import { LATE, online } from './online.ts';
 
 const [dist, data, world, out] = process.argv.slice(2);
 if (!dist || !data || !world || !out) throw new Error('Usage: prepare.ts <built page> <shard files> <world> <out>');
@@ -27,8 +27,8 @@ for (const name of readdirSync(data)) {
   if (name.endsWith('.wshard') && whole.test(file)) names.push(name);
   // What is needed first, all in one file.
   if (/^begin\..*\.bin$/.test(name)) names.push(name);
-  // Heroes: the page asks for one only when somebody walks as one.
-  if (name.endsWith('.wshero')) names.push(name);
+  // Heroes and music, each when somebody needs it. Music is never in git: `tools/music` makes it.
+  if (LATE.test(name)) names.push(name);
 }
 // Without its tables the page works them out itself, seconds for each zone. It takes them only if its own code
 // made them, for exactly this zone. Tables that don't fit would be loaded for nothing, so they stop it here.

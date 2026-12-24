@@ -29,8 +29,8 @@ export interface HeroBone {
   /** From the resting surface into the bone. */
   inverse: Matrix4;
 }
-/** Colours are linear. */
-export interface HeroPaint { name: string; colour: readonly [number, number, number]; cut?: boolean; spirit?: SpiritPart }
+/** Colours are linear. `outline`: a skin round the body, turned inside out, of which one sees only what sticks out behind it. */
+export interface HeroPaint { name: string; colour: readonly [number, number, number]; cut?: boolean; spirit?: SpiritPart; outline?: boolean }
 export interface HeroSurface {
   position: Float32Array; normal: Float32Array; uv: Float32Array;
   bones: Uint8Array; weights: Float32Array;
@@ -133,7 +133,7 @@ export function encodeHero(hero: Hero): Buffer {
     w.u16(unorm16(s.uv[i * 2]!), unorm16(s.uv[i * 2 + 1]!));
     const weights = whole([0, 1, 2, 3].map((k) => s.weights[i * 4 + k]!));
     w.u8(...weights.map((v, k) => (v ? s.bones[i * 4 + k]! : 0)), ...weights);
-    w.u8(unorm8(s.finish[i * 3]!), unorm8(s.finish[i * 3 + 1]!), unorm8(s.finish[i * 3 + 2]!), 0);
+    w.u8(unorm8(s.finish[i * 3]!), unorm8(s.finish[i * 3 + 1]!), unorm8(s.finish[i * 3 + 2]!), paints[s.paint[i]!]?.outline ? 255 : 0);
   }
   at.push(w.even(16));
   let first = 0;
@@ -203,6 +203,7 @@ export function decodeHero(file: Uint8Array): Hero {
     for (let k = 0; k < 4; k++) { s.bones[i * 4 + k] = file[at + 16 + k]!; s.weights[i * 4 + k] = file[at + 20 + k]! / 255; }
   }
   const index = Uint32Array.from({ length: indexes }, (_, i) => u16(atIndex + i * 2));
+  const lines = new Set(Array.from({ length: count }, (_, i) => i).filter((i) => file[atVertex + i * VERTEX + 27]).map((i) => s.paint[i]!));
   const three = (at: number): Vector3 => new Vector3(f32(at), f32(at + 4), f32(at + 8));
   const names = Array.from({ length: bones }, (_, i) => name(atBone + i * BONE));
   return {
@@ -212,7 +213,7 @@ export function decodeHero(file: Uint8Array): Hero {
       const at = atBone + i * BONE, parent = u16(at + 16), joint = u16(at + 18), m = Array.from({ length: 12 }, (_, k) => f32(at + 60 + k * 4));
       return { name, parent: parent === NONE ? -1 : parent, joint: JOINTS[joint], move: three(at + 20), turn: new Quaternion(f32(at + 32), f32(at + 36), f32(at + 40), f32(at + 44)), scale: three(at + 48), inverse: new Matrix4().set(m[0]!, m[1]!, m[2]!, m[3]!, m[4]!, m[5]!, m[6]!, m[7]!, m[8]!, m[9]!, m[10]!, m[11]!, 0, 0, 0, 1) };
     }),
-    paints: Array.from({ length: paints }, (_, i) => { const at = atPaint + i * PAINT; return { name: '', colour: [f32(at), f32(at + 4), f32(at + 8)] as const, cut: (u32(at + 12) & CUT) !== 0, ...(u32(at + 12) >> 8 ? { spirit: SPIRIT[(u32(at + 12) >> 8) - 1]! } : {}) }; }),
+    paints: Array.from({ length: paints }, (_, i) => { const at = atPaint + i * PAINT; return { name: '', colour: [f32(at), f32(at + 4), f32(at + 8)] as const, cut: (u32(at + 12) & CUT) !== 0, ...(u32(at + 12) >> 8 ? { spirit: SPIRIT[(u32(at + 12) >> 8) - 1]! } : {}), ...(lines.has(i) ? { outline: true } : {}) }; }),
     clips: Array.from({ length: clips }, (_, i) => {
       const at = atClip + i * CLIP, samples = u32(at + 24), from = u32(at + 28), first = u32(at + 32), n = u32(at + 36);
       return {
