@@ -214,7 +214,8 @@ mod here {
                 head = Some(Box::new(Head::read(&words)));
                 let page =
                     |p: &[u8]| Stamp::read(|at, out| out.copy_from_slice(&p[at..at + out.len()]));
-                stamps = pages.chunks_exact(PAGE_BYTES as usize).map(page).collect();
+                let pages = pages.as_chunks::<{ PAGE_BYTES as usize }>().0;
+                stamps = pages.iter().map(|p| page(p)).collect();
             }
             Made {
                 bytes: Load::new(bytes),

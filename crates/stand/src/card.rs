@@ -452,7 +452,7 @@ fn opened(device: Device, queue: Queue) -> JsValue {
     let gone = Arc::downgrade(&dock);
     device.set_device_lost_callback(move |reason, why| {
         if let Some(dock) = gone.upgrade() {
-            dock.close();
+            dock.shut();
         }
         let reason = match reason {
             DeviceLostReason::Destroyed => "destroyed",

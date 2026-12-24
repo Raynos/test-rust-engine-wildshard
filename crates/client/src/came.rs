@@ -99,11 +99,14 @@ impl<T: PartialEq> Later<T> {
         let at = self.0.iter().position(|l| l == it);
         at.is_some_and(|i| self.0.remove(i).is_some())
     }
-    pub fn next(&mut self) -> Option<T> {
-        self.0.pop_front()
-    }
     pub fn is_empty(&self) -> bool {
         self.0.is_empty()
+    }
+}
+impl<T> Iterator for Later<T> {
+    type Item = T;
+    fn next(&mut self) -> Option<T> {
+        self.0.pop_front()
     }
 }
 

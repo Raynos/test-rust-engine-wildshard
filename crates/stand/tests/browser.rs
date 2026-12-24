@@ -221,7 +221,7 @@ fn a_gift_goes_between_threads_as_it_is_and_once() {
     until(move || a.borrow().len() == 20);
     for (n, v) in all.borrow().iter().enumerate() {
         let v: &Array = v.unchecked_ref();
-        assert_eq!(v.get(0), (n as u32).into());
+        assert_eq!(v.get(0), JsValue::from(n as u32));
         assert_eq!(take::<String>(&v.get(1)), None, "it is something else");
         assert_eq!(take(&v.get(1)), Some(vec![n as u32; 3]));
         assert_eq!(take::<Vec<u32>>(&v.get(1)), None);
