@@ -16,6 +16,7 @@ use client::report::{FrameRow, Now, frame};
 use stand::{Canvas, Shot};
 
 use crate::Asked;
+use crate::saved::Shelf;
 
 #[derive(Clone, Debug)]
 pub enum Step {
@@ -296,17 +297,29 @@ pub fn unseen(a: &Asked, steps: &[Step]) -> Result<(), String> {
     let canvas: Arc<Canvas> = Canvas::new(None, a.size, Duration::from_nanos(1_000_000_000 / 60));
     let heard = Rc::new(RefCell::new(Heard::default()));
     let h = heard.clone();
-    let engine = Engine::start(&canvas, a.size, &a.query, move |s| h.borrow_mut().hear(s))?;
+    let (mut shelf, mut saved) = Shelf::open(a.saved.clone());
+    let query = a.query.clone() + &saved.options();
+    let engine = Engine::start(&canvas, a.size, &query, move |s| h.borrow_mut().hear(s))?;
+    if a.saved.is_some() {
+        saved.tell(&engine);
+    }
     let mut player = Player::new(steps);
     let done = loop {
         stand::pump();
         canvas.set_dark(engine.is_dark());
+        let now = Instant::now();
+        if shelf.is_due(now) {
+            saved.look(&engine);
+            shelf.keep(now, &saved);
+        }
         match player.go_on(&engine, &canvas, &heard.borrow()) {
             Ok(false) => std::thread::sleep(Duration::from_millis(2)),
             Ok(true) => break Ok(()),
             Err(e) => break Err(e),
         }
     };
+    saved.look(&engine);
+    shelf.end(&saved);
     leave(&engine);
     done
 }

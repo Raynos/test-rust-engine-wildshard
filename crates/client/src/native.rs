@@ -15,6 +15,7 @@ use crate::flight::Pose;
 use crate::params::Choice;
 use crate::report::{FrameRow, Now, frame};
 use crate::shared::{In, Shared};
+use crate::who::Who;
 
 /// In a browser each worker has a memory of its own and counts in it. Here all threads share one.
 pub mod alloc {
@@ -180,6 +181,7 @@ impl Engine {
             "KeyF" => In::Walk,
             "KeyB" => In::Board,
             "KeyH" => In::Horse,
+            "KeyV" => In::Wave,
             "KeyP" => In::Autopilot,
             "Space" => In::Jump,
             _ => return,
@@ -206,8 +208,9 @@ impl Engine {
         self.shared.add(In::Wheel, by.clamp(-300, 300));
     }
 
-    /// The window has so many real pixels now.
-    pub fn resize(&self, size: [u32; 2]) {
+    /// The window has so many real pixels now, and so many of them make a point.
+    pub fn resize(&self, size: [u32; 2], ratio: f64) {
+        self.shared.store(In::Ratio, (ratio * 100.0).round() as i32);
         self.shared.store(In::Width, size[0] as i32);
         self.shared.store(In::Height, size[1] as i32);
     }
@@ -261,6 +264,54 @@ impl Engine {
             at: world.map(|v| v - (v / pitch).round() * pitch),
             world,
         })
+    }
+
+    /// The middle of the picture as `Params::at` takes it: cell, metres in it, and the way it looks.
+    /// None while there is no picture of the world.
+    pub fn pose(&self) -> Option<Pose> {
+        self.place()?;
+        let pitch = f64::from(gpu::rows::CELL_METRES);
+        let [x, y, z] = [Now::WorldX, Now::WorldY, Now::WorldZ].map(|n| self.now(n));
+        let [cx, cz] = [x, z].map(|v| (v / pitch).round());
+        let looks = [Now::Heading, Now::Pitch].map(|n| self.now(n));
+        let (x, z) = (x - cx * pitch, z - cz * pitch);
+        Some([0.0, cx, cz, x, y, z, looks[0], looks[1]])
+    }
+
+    /// How fast the mouse turns the camera. 1 is as planned.
+    pub fn mouse_speed(&self, times: f64) {
+        self.shared
+            .store(In::MouseSpeed, (times * 100.0).round().max(1.0) as i32);
+    }
+
+    /// What others read over one's head from now on. Returns what the rules leave of it, or nothing if
+    /// nobody may be called that.
+    pub fn call_me(&self, name: &str) -> Option<String> {
+        let name = net::Name::of(name).filter(|n| !n.is_a_bots())?;
+        self.shared.call(&name);
+        Some(name.as_str().into())
+    }
+
+    /// Whom one is on foot: `auto`, or a name of `who::Who`. False if nobody is called that.
+    pub fn be(&self, who: &str) -> bool {
+        let choice = match who {
+            "0" => Some(Choice::Nobody),
+            "auto" => Some(Choice::Zones),
+            name => Who::named(name).map(Choice::Always),
+        };
+        if let Some(c) = choice {
+            self.shared.store(In::Hero, c.number() as i32);
+        }
+        choice.is_some()
+    }
+
+    /// Whom one is on foot, as `be` takes it.
+    pub fn who(&self) -> &'static str {
+        match Choice::numbered(self.shared.load(In::Hero) as usize) {
+            Some(Choice::Nobody) => "0",
+            Some(Choice::Always(who)) => who.name(),
+            Some(Choice::Zones) | None => "auto",
+        }
     }
 
     /// Shows the next one on foot, and says who that is: whoever lives in the zone, nobody, and each hero.

@@ -13,6 +13,7 @@ use wgpu::*;
 
 use crate::bytes::{ArrayBuffer, Uint8Array, View, buffer_of};
 use crate::files::Blob;
+use crate::paper::Paper;
 use crate::promise::{Promise, Teller};
 use crate::thread::{Mail, inbox};
 use crate::value::{Array, Function, JsCast, JsValue, Object, sort};
@@ -278,7 +279,8 @@ sort!(GpuCommandBuffer: Object, |v| v.as_host::<Finished>().is_some());
 sort!(GpuRenderPassEncoder: Object, |v| v.as_host::<Drawing>().is_some());
 sort!(GpuComputePassEncoder: Object, |v| v.as_host::<Working>().is_some());
 sort!(GpuCanvasContext: Object, |v| v.as_host::<Arc<Canvas>>().is_some());
-sort!(OffscreenCanvas: Object, |v| v.as_host::<Arc<Canvas>>().is_some());
+sort!(OffscreenCanvas: Object, |v| v.as_host::<Arc<Canvas>>().is_some()
+    || v.as_host::<Paper>().is_some());
 
 type Encoder = RefCell<Option<CommandEncoder>>;
 type Finished = RefCell<Option<CommandBuffer>>;
@@ -1771,6 +1773,13 @@ fn read(device: &Device, queue: &Queue, t: &Texture) -> Shot {
 }
 
 impl OffscreenCanvas {
+    /// One that no window shows. It only takes writing: see [`crate::paper`].
+    pub fn new(width: u32, height: u32) -> Done<OffscreenCanvas> {
+        Ok(JsValue::host(Paper::new(width, height)).into())
+    }
+    pub fn get_context_with_context_options(&self, _: &str, _: &JsValue) -> Done<Option<Object>> {
+        Ok(Some(JsValue::from(self).into()))
+    }
     fn it(&self) -> &Arc<Canvas> {
         it(self)
     }

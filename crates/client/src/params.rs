@@ -1,5 +1,6 @@
 //! The options in the page's address. `web/README.md` lists them.
 
+use crate::flight::{POSE, Pose};
 use crate::share::Share;
 use crate::who::Who;
 
@@ -95,6 +96,8 @@ pub struct Params {
     pub noclip: bool,
     /// Starts on foot. Key F.
     pub walk: bool,
+    /// Where one starts, if not in the middle: seven numbers, as they stand in a pose behind its time.
+    pub at: Option<Pose>,
     /// Whom one sees from behind on foot, if one doesn't look through their eyes.
     pub hero: Choice,
     /// Seconds in which one body turns into another.
@@ -171,6 +174,7 @@ impl Default for Params {
             loading: true,
             noclip: true,
             walk: false,
+            at: None,
             hero: Choice::Zones,
             change: crate::change::TAKES,
             crowd: 0,
@@ -300,6 +304,15 @@ impl Params {
             "menu" => _ = on()?, // for web/menu.js
             "noclip" => self.noclip = on()?,
             "walk" => self.walk = on()?,
+            "at" => {
+                let mut all = value.split(',').map(|v| between(v, -1e6, 1e6));
+                let mut pose = [0.0; POSE];
+                for n in &mut pose[1..] {
+                    *n = all.next()??;
+                }
+                self.at = all.next().is_none().then_some(pose);
+                self.at?;
+            }
             "hero" => {
                 self.hero = match value {
                     "0" => Choice::Nobody,
@@ -391,6 +404,14 @@ mod tests {
     }
 
     #[test]
+    fn a_place_can_be_the_start() {
+        let at = |s: &str| Params::parse(s).unwrap().at;
+        let there = [0.0, -2.0, 3.0, 279.0, 45.5, -150.0, 0.278, -0.255];
+        assert_eq!(at("?at=-2,3,279,45.5,-150,0.278,-0.255"), Some(there));
+        assert_eq!(at(""), None);
+    }
+
+    #[test]
     fn a_shared_link_opens_the_world() {
         for link in [
             "?fbclid=abc",
@@ -439,6 +460,9 @@ mod tests {
             "?zone=",
             "?zone=a,",
             "?world=.x",
+            "?at=1,2,3",
+            "?at=1,2,3,4,5,6,7,8",
+            "?at=1,2,3,4,5,6,NaN",
         ] {
             assert!(Params::parse(bad).is_err(), "{bad}");
         }
