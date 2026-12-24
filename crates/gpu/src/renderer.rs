@@ -22,7 +22,7 @@ use crate::js::{FrameQueue, callback, get, list, message, now_ms, obj, set};
 use crate::pipelines::{PipelineManager, Work, WorldDescriptor, blend_add};
 use crate::pools::{COPY_DST, Pools, STEP_BYTES, UNIFORM, buffer};
 use crate::rows::*;
-use crate::scheduler::{Blame, Handle, Limits};
+use crate::scheduler::{Blame, Handle, Limits, State};
 use crate::timers::{GpuSample, NOTES, Pass, Timers};
 use crate::wgsl::{self, Alpha, Variant};
 
@@ -50,7 +50,8 @@ const PANEL_FORMAT: &str = "rgba8unorm";
 /// One indirect draw: every visible cluster that shares a pipeline.
 #[derive(Clone, Copy, Debug)]
 pub struct DrawList {
-    /// The zone's shaders. Without them, or until they are ready, the baked look is drawn.
+    /// The zone's shaders. Without them, or until they are ready, the baked look is drawn; but
+    /// what a shader cuts out isn't drawn until that is ready.
     pub group: Option<Handle>,
     pub variant: Variant,
     /// Nobody has this list just now, so there is nothing on it.
@@ -854,11 +855,18 @@ impl Renderer {
             if l.idle {
                 continue;
             }
+            let comes = |g| self.pipelines.state(g) != State::Dropped;
+            let coming = l.group.is_some_and(comes);
             let ready = match l.group {
                 Some(g) => self.pipelines.draw_with(g, frame),
                 None => None,
             };
             report.baked_lists += (l.group.is_some() && ready.is_none()) as u32;
+            // The painted look can't cut by a picture, so whole squares would stand there for the leaves.
+            // Until the shader that does is ready, there is nothing. Where none will come, they stay.
+            if ready.is_none() && coming && l.variant.alpha == Alpha::Mask {
+                continue;
+            }
             let baked = &self.engine.baked[l.variant.bits() as usize];
             main.set_pipeline(ready.unwrap_or(baked));
             main.draw_indexed_indirect_with_u32(&self.pools.args, (i * ARGS) as u32);
