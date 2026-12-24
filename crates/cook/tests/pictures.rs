@@ -85,6 +85,8 @@ fn looks(zone: &[u8], before: &[u8], sources: &[Texels]) {
         assert!(!solid || db(&zone[i]) > 27.9 && db(&before[i]) > 27.9 || db(&zone[i]) > db(&before[i]) + 0.4, "tile {i}: {:.1} dB, {:.1} before", db(&zone[i]), db(&before[i]));
         let used = || (0..t.used.len()).filter(|at| t.used[*at]);
         let off = |tile: &[[u8; 4]], at: usize| tile[at][3].abs_diff(t.source[at][3]);
+        // Where blocks can't hold where something ends, a truer one does no worse than they did.
+        let ends_before = used().filter(|at| matches!(t.source[*at][3], 0 | 255)).map(|at| off(&before[i], at)).max().unwrap_or(0).max(4);
         let most = used().map(|at| off(&before[i], at)).max().unwrap_or(0).saturating_add(8).max(24);
         let colour = |tile: &[[u8; 4]], at: usize| (0..3).map(|k| tile[at][k].abs_diff(t.source[at][k])).max().unwrap_or(0);
         let solid = used().filter(|at| t.source[*at][3] == 255);
@@ -93,7 +95,7 @@ fn looks(zone: &[u8], before: &[u8], sources: &[Texels]) {
             let (now, from) = (zone[i][at], t.source[at]);
             let ends = matches!(from[3], 0 | 255);
             half += !ends as u32;
-            assert!(off(&zone[i], at) <= if ends { 4 } else { most }, "tile {i}, texel {at}: {now:?}, was {from:?}");
+            assert!(off(&zone[i], at) <= if ends { ends_before } else { most }, "tile {i}, texel {at}: {now:?}, was {from:?}");
             if from[3] == 255 {
                 assert!(colour(&zone[i], at) <= far, "tile {i}, texel {at}: {now:?}, was {from:?}, {far} allowed");
             }

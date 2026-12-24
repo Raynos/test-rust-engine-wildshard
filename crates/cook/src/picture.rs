@@ -553,16 +553,42 @@ impl Careful {
             let at = |x: usize, y: usize| (b / 32 * 4 + y) * SIDE + b % 32 * 4 + x;
             let of = |k, x, y| source.source[at(x, y)][k] as f32;
             let texels = std::array::from_fn(|k| std::array::from_fn(|y| std::array::from_fn(|x| of(k, x, y))));
-            let (block, off) = self.0.block(&texels, weigh);
-            let (mut before, mut n) = ([0f32; 4], 0);
-            astc_decode::astc_decode_block(was, astc_decode::Footprint::new(4, 4), |x, y, c| {
-                let from = source.source[at(x as usize, y as usize)];
+            let (block, _) = self.0.block(&texels, weigh);
+            let (mut before, mut after, mut n) = ([0f32; 4], [0f32; 4], 0);
+            // The furthest single texels: where opacity ends, opacity anywhere, and the colour of what is solid.
+            let furthest = |block: &[u8; 16], each: &mut dyn FnMut([u8; 4], [u8; 4], bool)| {
+                let mut most = [0u8; 3];
+                astc_decode::astc_decode_block(block, astc_decode::Footprint::new(4, 4), |x, y, c| {
+                    let at = at(x as usize, y as usize);
+                    let (from, used) = (source.source[at], source.used[at]);
+                    each(c, from, used);
+                    if used {
+                        let by = c[3].abs_diff(from[3]);
+                        if from[3] == 0 || from[3] == 255 && source.opacity {
+                            most[0] = most[0].max(by);
+                        }
+                        most[1] = most[1].max(by);
+                        if from[3] == 255 {
+                            most[2] = (0..3).map(|k| c[k].abs_diff(from[k])).fold(most[2], u8::max);
+                        }
+                    }
+                });
+                most
+            };
+            let old = furthest(was, &mut |c, from, used| {
                 (0..4).for_each(|k| before[k] += (c[k] as f32 - from[k] as f32).powi(2));
-                n += source.used[at(x as usize, y as usize)] as u32;
+                n += used as u32;
             });
+            let is = furthest(&block, &mut |c, from, _| {
+                (0..4).for_each(|k| after[k] += (c[k] as f32 - from[k] as f32).powi(2));
+            });
+            // As in [`Limit`], but block by block.
+            let fits = is[0] <= old[0].max(EDGE)
+                && is[1] <= old[1].saturating_add(8).max(MOST)
+                && is[2] <= old[2].saturating_add(COLOUR[1]).max(COLOUR[0]);
             // The old way is one of the new ones, but it looks for its ends a little longer.
             let sum = |v: [f32; 4]| (0..4).map(|k| v[k] * weigh[k]).sum::<f32>();
-            new.extend_from_slice(if n > 0 && sum(off) < sum(before) { &block } else { was });
+            new.extend_from_slice(if n > 0 && fits && sum(after) < sum(before) { &block } else { was });
         }
         new
     }
