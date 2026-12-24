@@ -95,12 +95,14 @@ the air is believed. That ends when it has the solid shapes and walks everybody 
   than 200 at once, is cut off (1008), and whoever says more than 512 bytes at once (1009). 10 s of silence end a
   line too.
 
-## On a machine of its own
+## On another machine
 
-Nothing here is online, and no name or address of a server is in this repository. Three things make it one:
+Nothing here is online, and no name or address of a server is in this repository. Three things make it one, and
+the machine may do other work beside it:
 
 - **The server** still listens on 127.0.0.1 alone. Caddy stands in front of it on the same machine, speaks https
-  and wss, and says in `X-Real-IP` who asks: `tools/people/Caddyfile`.
+  and wss, and says in `X-Real-IP` who asks. `tools/people/Caddyfile` and `people.service` are examples. Whoever
+  looks after the machine takes them over by hand, beside what is there.
   - `--page no`: it hands out no page and no files, only the room. `/live/stats` is for the machine itself.
   - `--pages https://example.org`: only that page may come in. A list has commas. Browsers say truly whose page is
     open.
@@ -108,11 +110,17 @@ Nothing here is online, and no name or address of a server is in this repository
     ones and then one every 2 s. A long address (IPv6) counts by its network.
 - **The page** is built with `PEOPLE_SERVER=wss://people.example.org/live web/build.sh`. Without that it looks
   for nobody but on localhost. `tools/pages/publish.sh` only takes such a page with `--people`.
-- **One command** builds the server for Linux and puts it there with the zone files:
-  `tools/people/put-up.sh`. It comes right before the page of the same release.
+- **Its files** come from `tools/people/put-up.sh`: `--build` makes the server for Linux, and `--send` puts it into
+  one new folder there, named by the commit, with the zone files that it reads.
+  - It doesn't come as root, starts and stops nothing, and changes nothing outside that folder. It takes no old
+    release away: each has about 115 MB.
+  - It stops if a Caddy file is in the target folder or above it, or anything in the target folder that it didn't
+    make, and if the disk would have less than 2 GB left.
+  - Pointing the service at the new folder and starting it again is the machine's own affair. It comes right before
+    the page of the same release.
 
 `tools/people/try.ts` tries the whole way in real browsers on one computer: a page on https, a program in front
-that speaks wss, and the server as above.
+that speaks wss, and the server as above. `tools/people/put-up.test.ts` tries `--send` with a stand-in for ssh.
 
 ## Measured
 
