@@ -485,7 +485,7 @@ fn say_waits(window: &Window, shared: &Shared) -> Result<(), JsValue> {
         let text = waits.then(|| match shared.get(Now::Way) as u32 {
             0 => "Noclip goes off as soon as the solid shapes are here.",
             1 => "The solid shapes ahead are still loading. N flies on through them.",
-            _ => "There is no solid ground here yet. F flies on.",
+            _ => "The ground here is still loading. You go on as soon as it is here. F flies on.",
         });
         let comes = shared.get(Now::BoardWaits) == 1.0;
         let text = text.or(comes.then_some("The hoverboard is on its way."));
