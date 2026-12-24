@@ -82,6 +82,8 @@ const AWAKE: f64 = 1.0;
 const ALONE: f64 = 30.0;
 /// For so many seconds at most the first view goes before everything that is loaded ahead.
 const FIRST_VIEW: f64 = 30.0;
+/// And for so many at most each request is for what the first picture lacks and hardly anything else.
+const SHARPENS: f64 = 60.0;
 /// Metres the camera has to move before what lies ahead is sorted anew.
 const MOVED: f32 = 50.0;
 /// More than this between two looks, in metres, was no flight: somebody has put the camera elsewhere.
@@ -204,6 +206,8 @@ pub struct Fetcher {
     eye: Cell<([f32; 3], f32)>,
     /// Until when the first view goes first, in seconds. None: nobody has said yet where the camera is.
     view_until: Cell<Option<f64>>,
+    /// Until when somebody waits for the first picture to get sharp.
+    sharp_until: Cell<Option<f64>>,
     /// Since when the first zone is open, while the other zones wait for the one at the start.
     alone_from: Cell<Option<f64>>,
     /// When it was last said, in seconds.
@@ -251,6 +255,7 @@ impl Fetcher {
         first.iter().for_each(|&k| line.opens(k as usize, true));
         // Beside the fronts only coarse looks come: see `has_opened`.
         line.open_first(f64::INFINITY);
+        line.sharpens(true);
         line.set_left(tally.left());
         line.set_room(keeper.room());
         if let Some(kb) = gap {
@@ -278,6 +283,7 @@ impl Fetcher {
             begun: Cell::new(false),
             eye: Cell::new(([0.0; 3], 0.0)),
             view_until: Cell::new(None),
+            sharp_until: Cell::new(None),
             alone_from: Cell::new(None),
             looked: Cell::new(None),
             way: Cell::default(),
@@ -816,9 +822,10 @@ impl Fetcher {
         let _ = self.worker_of(kind).post_message(&lost);
     }
 
-    /// The camera: metres from the middle of the world, and metres a second. `flies`: one can fly there. `shown`:
-    /// see `Openings::begins`.
-    pub fn look_from(self: &Rc<Self>, eye: [f32; 3], speed: f32, flies: bool, shown: &[u32]) {
+    /// The camera: metres from the middle of the world, and metres a second. `stage`: what has been reached there.
+    /// `shown`: see `Openings::begins`.
+    pub fn look_from(self: &Rc<Self>, eye: [f32; 3], speed: f32, stage: Stage, shown: &[u32]) {
+        let flies = stage >= Stage::Flies;
         let (old, _) = self.eye.replace((eye, speed));
         let now = now_ms() / 1000.0;
         let since = self.looked.replace(Some(now)).map_or(0.0, |at| now - at);
@@ -848,6 +855,14 @@ impl Fetcher {
         };
         self.view_until.set(Some(until));
         self.line.borrow_mut().view_first(until);
+        // Also only the first time.
+        let until = match self.sharp_until.get() {
+            _ if stage == Stage::Sharp => 0.0,
+            None => now + SHARPENS,
+            Some(until) => until,
+        };
+        self.sharp_until.set(Some(until));
+        self.line.borrow_mut().sharpens(now < until);
         self.pump();
         let beside = self.openings.borrow().coming_beside(eye);
         if !self.heard.replace(true) || self.beside.get() != beside {
@@ -1276,20 +1291,35 @@ pub fn refusal(answer: &Response) -> Option<f64> {
     pause::is_refusal(answer.status()).then(|| pause::asked_for(says.as_deref()))
 }
 
-/// The message that tells the first loading worker where the camera is, whether one can fly there, and which kinds
-/// the first picture needs.
-pub fn eye_out(eye: [f32; 3], speed: f32, flies: bool, shown: &[u32]) -> JsValue {
-    let mut numbers = vec![eye[0], eye[1], eye[2], speed, flies as u8 as f32];
+/// How far the picture has come where the camera is.
+#[derive(Clone, Copy, Debug, PartialEq, PartialOrd)]
+pub enum Stage {
+    Opens,
+    /// One can fly.
+    Flies,
+    /// And for a while nothing was missing in view.
+    Sharp,
+}
+
+/// The message that tells the first loading worker where the camera is, how far the picture has come there, and which
+/// kinds the first picture needs.
+pub fn eye_out(eye: [f32; 3], speed: f32, stage: Stage, shown: &[u32]) -> JsValue {
+    let mut numbers = vec![eye[0], eye[1], eye[2], speed, stage as u8 as f32];
     numbers.extend(shown.iter().map(|&k| k as f32));
     Float32Array::from(&numbers[..]).into()
 }
 
 /// None if the message is something else.
-pub fn eye_in(data: &JsValue) -> Option<([f32; 3], f32, bool, Vec<u32>)> {
+pub fn eye_in(data: &JsValue) -> Option<([f32; 3], f32, Stage, Vec<u32>)> {
     let numbers = data.dyn_ref::<Float32Array>()?.to_vec();
-    let &[x, y, z, speed, flies, ref shown @ ..] = &numbers[..] else {
+    let &[x, y, z, speed, stage, ref shown @ ..] = &numbers[..] else {
         return None;
     };
     let shown = shown.iter().map(|&k| k as u32).collect();
-    Some(([x, y, z], speed, flies > 0.0, shown))
+    let stage = match stage as u8 {
+        0 => Stage::Opens,
+        1 => Stage::Flies,
+        _ => Stage::Sharp,
+    };
+    Some(([x, y, z], speed, stage, shown))
 }

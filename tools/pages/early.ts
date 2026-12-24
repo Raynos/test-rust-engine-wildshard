@@ -8,9 +8,9 @@
 //   --watch 5            seconds that the pictures have to go on after it was pressed
 //   --break button       breaks the page on purpose: the engine's worker never answers. It has to go red
 //   --break pictures     the pictures end two seconds after the button was pressed. It has to go red
-//   --requests 2700      so many requests at most in the whole visit, until all of the world is here
-//   --private            a private window, which keeps nothing on disk. Its pieces are smaller, so there are more requests:
-//                        over 3500 it only says so
+//   --requests 3500      so many requests at most in the whole visit, until all of the world is here. Without it 3500, and
+//                        4000 with --private
+//   --private            a private window, which keeps nothing on disk. Its pieces are smaller, so there are more requests
 //   --refuse 2000:300    the server refuses everything (status 429) after so many requests in so many seconds. With a
 //                        small number it does that on every visit: `--refuse 150:20`. Then the page has to say so, to
 //                        wait, to ask once, and to go on by itself
@@ -35,7 +35,7 @@ import { serve, type Site } from './line.ts';
 
 const { values: o, positionals } = parseArgs({ allowPositionals: true, options: {
   at: { type: 'string' }, mbit: { type: 'string', default: '200' }, limit: { type: 'string', default: '40' }, watch: { type: 'string', default: '5' },
-  requests: { type: 'string', default: '2700' }, refuse: { type: 'string' }, private: { type: 'boolean', default: false },
+  requests: { type: 'string' }, refuse: { type: 'string' }, private: { type: 'boolean', default: false },
   break: { type: 'string' }, turn: { type: 'string' }, 'stand-in': { type: 'boolean', default: false },
 } });
 const ENGINES = [['chrome', 'chromium'], ['safari', 'webkit']] as const;
@@ -235,8 +235,8 @@ async function counted(site: Site, came: string, look: () => Promise<Look | null
   const mb = all.reduce((sum, a) => sum + a.sent, 0) / 1e6, cut = all.filter((a) => a.cut).length;
   console.log(`      ${all.length} requests for ${mb.toFixed(0)} MB, ${before} of them before "Fly early", ${cut} broken off, ${refused.length} refused; ${[...sums].map(([what, n]) => `${what} ${n}`).join(', ')}`);
   if (!now?.ready) return `not all of the world is here ${REST} s later`;
-  if (o.private && all.length > 3500) console.log(`      NOTE: more than 3500 requests in a private window`);
-  if (!o.refuse) return refused.length ? `the server refused ${refused.length} requests, after ${all.indexOf(refused[0]!)}` : !o.private && all.length > Number(o.requests) ? `the visit took ${all.length} requests, and ${o.requests} are allowed` : '';
+  const most = Number(o.requests ?? (o.private ? 4000 : 3500));
+  if (!o.refuse) return refused.length ? `the server refused ${refused.length} requests, after ${all.indexOf(refused[0]!)}` : all.length > most ? `the visit took ${all.length} requests, and ${most} are allowed` : '';
   // The first refusals come together. Then nobody may ask for anything, until one tries.
   const starts = refused.filter((a, i) => !i || a.at - refused[i - 1]!.at > 2000);
   const early = starts.flatMap((s) => all.filter((a) => a.at > s.at + 1000 && a.at < s.at + 3900 && !/music/.test(a.name)));

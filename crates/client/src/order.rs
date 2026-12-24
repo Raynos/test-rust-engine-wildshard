@@ -40,14 +40,14 @@ const LASTS: [f64; 2] = [0.25, 1.0];
 const ENOUGH: f64 = 0.4;
 /// But so many bytes at least, also before anybody knows the line.
 const ENOUGH_LEAST: u64 = 1 << 20;
-/// Bytes between two pieces of a request that nobody asked for, and that come along rather than asking twice: before one
-/// can fly, for what is wanted later, and for what is loaded ahead. They would come by themselves too, but until then
-/// they hold up what somebody waits for.
-const GAPS: [u64; 3] = [8 << 10, 128 << 10, 256 << 10];
-/// The same for what is missing in the picture, and where nothing is kept on disk: there the pieces are smaller, and
-/// there are more of them. Tried with four whole visits on a line of 50 Mbit/s: the picture is sharp a second later than
-/// with 8 KB and twice as many requests, and two seconds later with 96 KB.
-const GAPS_IN_VIEW: [u64; 2] = [40 << 10, 64 << 10];
+/// Bytes between two pieces of a request that nobody asked for, and that come along rather than asking twice. They would
+/// come by themselves too, but until then they hold up what somebody waits for. For what is missing in the picture, for
+/// what nobody sees missing until the picture is sharp and after that, and for what is loaded ahead.
+const GAPS: [u64; 4] = [16 << 10, 40 << 10, 128 << 10, 256 << 10];
+/// Until the picture is sharp, a request is as large as what comes in so many times the wait for an answer.
+const WAITS: [f64; 2] = [4.0, 8.0];
+/// Until then, pieces ahead go into one request if they are needed within so many seconds of each other.
+const TOGETHER: f32 = 4.0;
 /// Of the pieces that nobody sees missing yet, among so many of the most urgent the one goes first whose request brings
 /// the most of them. One that lies alone waits a little, and by then its neighbours are often wanted too. In the picture
 /// that would leave the lonely ones to the very end, so there the most urgent one goes first.
@@ -244,7 +244,7 @@ pub struct Line {
     /// Bytes on disk for what is loaded ahead. 0: nothing is.
     room: u64,
     /// `GAPS`, or what a test asks for.
-    gaps: [u64; 3],
+    gaps: [u64; 4],
     /// The visit has downloaded too much.
     limit: Limit,
     /// Requests made so far.
@@ -267,6 +267,8 @@ pub struct Line {
     open_until: f64,
     /// Zones are being opened that the first picture shows.
     fronts: bool,
+    /// Somebody waits for the picture to get sharp: see `sharpens`.
+    sharpens: bool,
     /// The server has asked for a pause.
     paused: bool,
 }
@@ -362,9 +364,9 @@ impl Line {
         f.wanted[piece] = f.wanted[piece].min(rank);
     }
 
-    /// Fetches at most so many bytes that nobody wants between two pieces, except of what is missing in the picture.
+    /// Fetches at most so many bytes that nobody wants between two pieces.
     pub fn set_gap(&mut self, bytes: u64) {
-        self.gaps = [bytes; 3];
+        self.gaps = [bytes; 4];
     }
 
     /// How much of what is loaded ahead has room on disk.
@@ -400,6 +402,12 @@ impl Line {
     /// something is loaded ahead only while nothing at all is under way.
     pub fn view_first(&mut self, until: f64) {
         self.view_until = until;
+    }
+
+    /// Somebody waits until the first picture is sharp. Then the requests stay small, whatever that costs: with larger
+    /// ones, that share the line with what is missing, it took 4 to 8 seconds longer at 50 Mbit/s.
+    pub fn sharpens(&mut self, is: bool) {
+        self.sharpens = is;
     }
 
     /// Zones are being opened that the first picture shows, so they get most of the line.
@@ -754,6 +762,11 @@ impl Line {
         best.1
     }
 
+    /// Is somebody waiting for a zone to open or for the first picture to get sharp?
+    fn is_urgent(&self) -> bool {
+        self.sharpens || self.now < self.open_until
+    }
+
     /// Is there a free request, and does the line have room for more?
     fn may_ask(&self, zone: usize, piece: usize, wanted: bool) -> bool {
         let most = match self.fronts && wanted {
@@ -761,7 +774,10 @@ impl Line {
             false => REQUESTS[!wanted as usize],
         };
         let coming: u64 = self.coming.iter().map(|c| c.1).sum();
-        let is_full = wanted && !self.files[zone].stashed[piece] && coming >= self.enough();
+        // What is missing in the picture never waits for that.
+        let f = &self.files[zone];
+        let may_wait = wanted && f.wanted[piece] >= 0.0 && !f.stashed[piece];
+        let is_full = may_wait && coming >= self.enough();
         self.running[!wanted as usize] < most && !is_full
     }
 
@@ -770,14 +786,15 @@ impl Line {
         let (left, now) = (self.left.saturating_sub(self.on_way), self.now);
         let f = &self.files[zone];
         let stashed = f.stashed[piece];
-        let first_look = now < self.open_until;
-        let gap = match (stashed, first_look, wanted) {
+        let is_urgent = self.is_urgent();
+        let gap = match (stashed, is_urgent, wanted) {
             // From the second store nothing comes along that nobody wants.
             (true, ..) => 0,
+            (_, _, true) if f.wanted[piece] < 0.0 => self.gaps[0],
+            (_, true, true) => self.gaps[1],
+            (_, _, true) => self.gaps[2],
             (_, true, _) => self.gaps[0],
-            (_, _, true) if f.wanted[piece] < 0.0 => GAPS_IN_VIEW[(self.room == 0) as usize],
-            (_, _, true) => self.gaps[1],
-            _ => self.gaps[2],
+            _ => self.gaps[3],
         };
         let most = match stashed {
             true => LEAST,
@@ -787,7 +804,10 @@ impl Line {
             true => f.wanted[i] < f32::INFINITY,
             // The coarse looks go by themselves, or a finer piece would hold them up. All else comes in any case, and
             // what lies side by side comes together.
-            false => f.fits[i] && f.pieces[i].first == f.pieces[piece].first,
+            false => {
+                let together = !is_urgent || f.ahead[i] <= f.ahead[piece] + TOGETHER;
+                f.fits[i] && together && f.pieces[i].first == f.pieces[piece].first
+            }
         };
         // Past the first limit nothing comes twice only because it lies beside something else.
         let once = self.limit != Limit::None;
@@ -799,7 +819,7 @@ impl Line {
             f.states[i] == State::Missing && same && !again && !alone && !f.rests(i, now)
         };
         // Where nobody waits, what is here already comes once more if that saves a request.
-        let bridges = !wanted && !first_look && !once && !stashed && self.room > 0;
+        let bridges = !wanted && !is_urgent && !once && !stashed && self.room > 0;
         let may_come = |i: usize| missing(i) || bridges && f.states[i] == State::Here;
         let end = |i: usize| f.pieces[i].at + f.pieces[i].len as u64;
         let (mut from, mut to) = (piece, piece + 1);
@@ -872,7 +892,11 @@ impl Line {
     /// So large that it lasts a while, and no larger: the most urgent one of the next moment waits for its end.
     fn request_bytes(&self, wanted: bool) -> u64 {
         let k = !wanted as usize;
-        ((self.rate * LASTS[k]) as u64).clamp(LEAST, MOST[k])
+        let lasts = match self.is_urgent() {
+            true => self.first_byte * WAITS[k] / REQUESTS[k] as f64,
+            false => LASTS[k],
+        };
+        ((self.rate * lasts) as u64).clamp(LEAST, MOST[k])
     }
 
     /// So many wanted bytes under way fill the line.
@@ -1997,7 +2021,7 @@ mod tests {
 
     #[test]
     fn neighbours_share_a_request_across_a_small_gap_only() {
-        let sizes = [100, 6, 100, 12, 20];
+        let sizes = [100, 6, 100, 20, 20];
         let mut at = 0;
         let pieces = sizes.map(|kb| {
             let p = Piece {
@@ -2008,24 +2032,26 @@ mod tests {
             at += p.len as u64;
             p
         });
-        let asked = |room: u64, gap: Option<u64>, flies: bool| {
+        let asked = |room: u64, gap: Option<u64>, rank: f32| {
             let mut l = Line::new(1);
             l.set_room(room);
-            l.open_first(if flies { 0.0 } else { 9.0 });
             gap.into_iter().for_each(|gap| l.set_gap(gap));
             l.add(0, pieces.to_vec(), &[], vec![[0.0; 3]]);
             for i in [0, 2, 4] {
-                // `set_gap` is for tests, and not for what is missing in the picture.
-                l.want(0, i, if gap.is_some() { 5.0 } else { 2.0 * HURRIES });
+                l.want(0, i, rank);
             }
             let all = std::iter::from_fn(|| l.next(0.0)).map(|f| f.pieces);
             all.collect::<Vec<_>>()
         };
         let one: Vec<_> = std::iter::once(0..5).collect();
-        assert_eq!(asked(u64::MAX, None, false), [0..3, 4..5], "6 KB, then 12");
-        assert_eq!(asked(u64::MAX, None, true), one, "later both are small");
-        assert_eq!(asked(0, None, true), one, "also without a disk");
-        assert_eq!(asked(u64::MAX, Some(0), true), [0..1, 2..3, 4..5], "a test");
+        for room in [u64::MAX, 0] {
+            assert_eq!(asked(room, None, -5.0), [0..3, 4..5], "6 KB, then 20");
+            assert_eq!(asked(room, None, 5.0), one, "later both are small");
+        }
+        for rank in [-5.0, 5.0] {
+            let none = asked(u64::MAX, Some(0), rank);
+            assert_eq!(none, [0..1, 2..3, 4..5], "a test");
+        }
     }
 
     /// 100 pieces of 20 KB, of which some are wanted. The first one is at `near` metres of the camera, and all
@@ -2083,21 +2109,42 @@ mod tests {
     }
 
     #[test]
-    fn less_comes_along_with_what_is_missing_in_the_picture() {
+    fn until_the_picture_is_sharp_less_comes_along() {
         // Of 20 KB each, so many lie between the first piece and the next one that is wanted.
-        let asked = |between: usize, rank: f32, room: u64| {
+        let asked = |between: usize, rank: f32, sharpens: bool| {
             let mut l = scattered(5_000.0, |_| false);
-            l.set_room(room);
+            l.sharpens(sharpens);
             l.want(0, 0, rank);
             l.want(0, between + 1, rank);
             l.next(0.0).unwrap().pieces.len()
         };
-        let disk = 1 << 30;
-        assert_eq!([2, 3].map(|n| asked(n, -5.0, disk)), [4, 1]);
-        assert_eq!([3, 4].map(|n| asked(n, -5.0, 0)), [5, 1], "without a disk");
-        for room in [disk, 0] {
-            assert_eq!([6, 7].map(|n| asked(n, 5.0, room)), [8, 1], "later");
+        for sharpens in [true, false] {
+            assert_eq!(asked(1, -5.0, sharpens), 1, "in the picture");
         }
+        assert_eq!([2, 3].map(|n| asked(n, 5.0, true)), [4, 1]);
+        assert_eq!([6, 7].map(|n| asked(n, 5.0, false)), [8, 1]);
+    }
+
+    #[test]
+    fn what_is_missing_in_the_picture_waits_for_nothing() {
+        let mut l = scattered(5_000.0, |i| i < 60);
+        let first = [0; 5].map(|_| l.next(0.0).unwrap());
+        assert!(first.iter().all(|f| f.wanted));
+        assert_eq!(l.next(0.0), None, "enough is under way");
+        for i in [70, 80, 90] {
+            l.want(0, i, -0.1);
+            assert_eq!(l.next(0.0).unwrap().pieces, i..i + 1);
+        }
+    }
+
+    #[test]
+    fn until_the_picture_is_sharp_requests_stay_small() {
+        let mut l = line_of(200);
+        l.measured(6.25e6, 0.1);
+        l.sharpens(true);
+        assert_eq!([true, false].map(|w| l.request_bytes(w)), [LEAST; 2]);
+        l.sharpens(false);
+        assert_eq!([true, false].map(|w| l.request_bytes(w)), MOST);
     }
 
     #[test]
