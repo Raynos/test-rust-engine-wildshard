@@ -17,7 +17,8 @@
 # times, and knows the known faults. `loads.ts` counts how often the page loads itself. A page that has passed
 # these two isn't put through them again; delete out/browsers/passed.txt to have them run. `back.ts` comes back
 # to it: after the browser's cache has run out, and from the page that is online now. `waterfall.ts` sees that
-# the start doesn't get worse. `tools/whole` compares each zone's file with its source: rooms, movers, places, walks.
+# the start doesn't get worse. `alone.ts` opens every zone alone and in the world. `tools/whole` compares
+# each zone's file with its source: rooms, movers, places, walks.
 # All of it in braces: bash reads a script while it runs, and somebody may change this one meanwhile.
 {
 set -euo pipefail
@@ -133,6 +134,11 @@ if [ -z "$good" ]; then
   echo "Not uploaded: the start got worse in three runs. The last waterfall stands above."
   exit 1
 fi
+# Every zone alone and in the whole world, with the real engine on the real card, and no error in any console.
+REPO=$root node "$work/commit/tools/pages/alone.ts" "$work/site" "$work/data" || {
+  echo "Not uploaded: a zone doesn't stay well alone or in the world. What is wrong stands above."
+  exit 1
+}
 if [ -n "$try" ]; then echo "Only tried: nothing is uploaded."; exit 0; fi
 
 ls "$work/data" > "$work/site/files.txt"
