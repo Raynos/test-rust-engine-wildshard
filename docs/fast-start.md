@@ -8,45 +8,48 @@ the service worker (`isolate.js`) and, as soon as that is active, loads the addr
 memory. The service worker answers that with page.html, the real page.
 
 **The service worker** begins the download when it is installed for the first time, before that second
-load. It asks at once for the page's own files, the engine's code and the **begin file**. It keeps what
+load. It asks at once for the page's own files, the engine's code and the world file. It keeps what
 comes in memory (at most 16 MB) and hands the running answers over when the second load asks for the same
-addresses, but not to a request with `no-store`. So the line never stops, and nothing comes twice.
+addresses, but not to a request with `no-store`. So the line never stops, and nothing comes twice. It also
+keeps the page's own files and the world for the next visit, each under its content's hash.
 
-**The begin file** (`data/begin.<hash>.bin`) holds all that "Fly early" needs, packed, in this order: a
-list of the zones (name, hash, sizes and counts), the world, and for each zone, the nearest first, its
-front, its tables and its first look, each with a checksum. One request, so the line is full from the
-first byte, and the rest can be asked for beside it. The page knows its hash and doesn't ask for it when
-it is on disk. Missing or old: separate requests. Built by a program beside `tables`.
+**The first loader** downloads the zones for all loaders (`fetcher.rs`), as a child of the drawing worker. It
+started 0.13 s after the second load began, measured on 2026-12-22, so it needs no wasm of its own and no
+place in the `<head>`. It alone writes the disk, with one handle, because no engine here allows a second
+one. Which zones open when is in `architecture.md` ("Which kinds open, and when"). It has up to 32 requests
+under way for what the picture lacks and 4 for what comes ahead, each 256 KB to 4 MB while there are
+neighbours to fill it with, all with `no-store`.
 
-**The download worker** belongs to the page and starts in the `<head>` with a small wasm of its own
-(`download.js`). It alone writes and reads the disk, with one handle, because no engine here allows a
-second one. It reads the begin file as it comes, then fetches the rest: the 5 x 5 zones round the
-player, at least three requests under way and pieces large enough to fill 200 Mbit/s at 100 ms, all with
-`no-store`. It never holds more than 32 MB. It parses the world once and hands the parts out. It tells
-the loading screen about bytes on a port of its own.
-
-**The engine's workers** also start in the `<head>`, before their code is there: one that draws, and the
-loaders, all children of the page. The engine is compiled while it comes. A worker first says that it is
-there, and only then gets its ports and the engine. One whose script doesn't come is started twice more,
-and then the screen says so (Safari reports that without a word).
+**The drawing worker** starts in the `<head>`, before its code is there. The engine is compiled while it
+comes. The worker first says that it is there, and only then gets the engine. If its script doesn't come it
+is started twice more, and then the screen says so (Safari reports that without a word). It starts the
+loaders, and their news reach the loading screen through it.
 
 **The card.** The drawing worker asks for the adapter in its first line of JavaScript, before the engine
 is there. Card, memory and the engine's shaders then run beside the download and the unpacking. The
-world opens as soon as the fronts are there, and each zone goes to the card as it comes.
+picture begins with the player's own zone, and each other zone goes to the card as it comes.
 
-**Two moments.** *Fly early:* first looks of all kinds on the card, engine's shaders ready, one picture
-drawn. *Play:* everything round the player on disk and sharp. The download goes on in between and after.
+**The zones' shaders** compile at most 4 at once. While nobody flies all 4 may start in one frame, and after
+that one a frame. Eight at once until the first flight is planned, not built.
 
-**The next visit** finds the service worker, so it loads once, and reads everything from disk. While the
-engine compiles, the download worker already reads the fronts.
+**Two moments.** *Fly early:* the zones that one sees from the start are in the picture, sharp enough to
+fly. *Play:* everything in the 5 x 5 cells round the player is on this computer. The download goes on in between.
 
-**Without a disk** (private windows) nobody holds whole files: the pieces go to the loaders, 16 MB each.
+**The next visit** finds the service worker, so it loads once, and reads the zones from disk. The world and
+the fronts are read as soon as the loaders run.
+
+**Without a disk** (private windows) the first loader keeps 64 MB of pieces in memory for all, and what came
+once is read from the browser's cache instead of the line, if there is one (`stash.rs`).
+
+**Planned, not built: the begin file** (`data/begin.<hash>.bin`), one request with all that "Fly early"
+needs: the world, and each zone's front, tables and first look, the nearest first. `online.ts` and
+`isolate.js` already take one if it lies there, but nothing writes it and the engine doesn't read it.
 
 **Main thread:** only words and buttons. Pictures are decoded aside, no file is parsed there.
 
 | Part                                         | Owner                 |
 |----------------------------------------------|-----------------------|
 | Order, `<head>`, `isolate.js`, waterfall, gate | start               |
-| Begin file, download worker, disk, loaders   | loader                |
+| First loader, disk, loaders                  | loader                |
 | Adapter in JS, memory, shaders, zones one by one | card               |
 | Loading screen, Play, Fly early              | menu                  |
