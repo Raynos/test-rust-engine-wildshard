@@ -179,11 +179,19 @@ impl Player {
         let rate = new / (now - self.frames.1).as_secs_f64();
         let rows = engine.frames((new as usize).min(frame::ROWS / 2));
         let (cpu, card) = (spread(&rows, frame::CPU), spread(&rows, frame::GPU));
-        let millions = rows.last().map_or(0.0, |r| r[frame::TRIANGLES] / 1e6);
+        let millions = n(Now::SceneTriangles) / 1e6;
+        // From handing the picture over until the card says that it is done.
+        let mut waits = rows.clone();
+        waits.retain(|r| r[frame::DONE] > 0.0 && r[frame::SUBMIT] > 0.0);
+        waits
+            .iter_mut()
+            .for_each(|r| r[frame::DONE] -= r[frame::SUBMIT]);
+        let done = spread(&waits, frame::DONE);
         self.frames = (frames, now);
         println!(
             "{:.1} s: state {}, {frames} frames, {rate:.0} a second, {}x{}, at {:.1} {:.1} {:.1}, \
-             {:.1} above the ground, speed {:.1}, way {}, processor {cpu} ms, card {card} ms, \
+             {:.1} above the ground, speed {:.1}, way {}, processor {cpu} ms, card {card} ms, done \
+             after {done} ms, \
              {millions:.2} M triangles, \
              {} shaders ready, {} failed, {} errors, {} losses, \
              body {}",
