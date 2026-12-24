@@ -2362,7 +2362,8 @@ impl Builder<'_> {
             whole: step.whole,
             carry: !step.whole,
             rough: false,
-            parts: true,
+            // The far record has only so many points for a whole zone. A post that keeps its width there takes them from the land.
+            parts: step.target.is_none(),
         };
         let is_locked = |k| locked.binary_search(&k).is_ok();
         // The far record has a number of points to reach, whatever the error.

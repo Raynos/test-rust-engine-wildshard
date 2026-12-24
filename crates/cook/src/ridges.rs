@@ -32,7 +32,8 @@ pub struct Sunk {
 impl Ridges {
     pub fn new(tris: &[[Vec3; 3]], source: &Bvh) -> Self {
         // The third points of the triangles at each edge.
-        let mut at: FxHashMap<[[i32; 3]; 2], ([Vec3; 2], Vec<Vec3>)> = FxHashMap::default();
+        type Edge = ([Vec3; 2], Vec<Vec3>);
+        let mut at: FxHashMap<[[i32; 3]; 2], Edge> = FxHashMap::default();
         let key = |p: Vec3| (p * 512.0).round().as_ivec3().to_array();
         for t in tris {
             for i in 0..3 {
