@@ -7,7 +7,8 @@
 //
 //   --each 4        so many pairs have to fit together, at least 3
 //   --share 20      by so many percent the loads of a pair may differ
-//   --no-card       the command needs no graphics card, so this doesn't stand in the line for it
+//   --no-card       the command needs no graphics card, so this doesn't stand in the line for it.
+//                   Without it, a visit in which another program drew is wrong (src/others.ts)
 //   --limit 300     seconds for one visit
 //
 // Ends with 0: numbers. 1: a visit went wrong. 3: NO NUMBER, and why.
@@ -21,7 +22,8 @@ import { parseArgs } from "node:util";
 import { serve } from "../pages/line.ts";
 import { Chrome, sleep } from "./src/chrome.ts";
 import { code, judge, RULES, type Rules, type Said, type Side, takeTurns, told, type Visit } from "./src/pair.ts";
-import { takeTurn } from "./src/steps.ts";
+import { watch } from "./src/others.ts";
+import { heldByParent, takeTurn } from "./src/steps.ts";
 
 const root = join(import.meta.dirname, "../.."), { values: o, positionals: [what, ...rest] } = parseArgs({ allowPositionals: true, options: {
   old: { type: "string" }, new: { type: "string" }, each: { type: "string", default: String(RULES.each) }, share: { type: "string", default: "20" }, "no-card": { type: "boolean", default: false }, limit: { type: "string", default: "300" },
@@ -30,6 +32,8 @@ const rules: Rules = { ...RULES, each: Number(o.each), share: Number(o.share) / 
 if (!(rules.each >= 3) || !(rules.share > 0 && rules.share < 1) || !(limit > 0)) throw new Error("--each is 3 or more, --share between 1 and 99, --limit more than 0");
 
 async function atTheCard() {
+  // A program that runs us several times holds the turn itself, so that nobody comes in between.
+  if (heldByParent(join(process.env.REPO ?? root, "out/flight/running"))) return;
   for (let said = ""; ;) {
     const before = takeTurn(join(process.env.REPO ?? root, "out/flight/running"));
     if (!before) return;
@@ -74,7 +78,7 @@ async function bench(page: string, data: string): Promise<Said> {
 }
 
 async function run(visit: (side: Side) => Promise<Said>): Promise<number> {
-  const { visits, verdict } = await takeTurns(visit, rules, { said: console.log }), text = told(visits, verdict), folder = join(root, "out/pair", new Date().toISOString().slice(0, 19).replaceAll(":", "-"));
+  const { visits, verdict } = await takeTurns(visit, rules, { said: console.log, ...(o["no-card"] ? {} : { watch }) }), text = told(visits, verdict), folder = join(root, "out/pair", new Date().toISOString().slice(0, 19).replaceAll(":", "-"));
   mkdirSync(folder, { recursive: true });
   writeFileSync(join(folder, "pair.md"), `${text}\n`); writeFileSync(join(folder, "pair.json"), JSON.stringify({ rules, visits, verdict }, null, 1));
   console.log(`\n${text}\n\n${folder}/pair.md`);

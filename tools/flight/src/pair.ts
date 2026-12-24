@@ -113,15 +113,16 @@ export function told(visits: readonly Visit[], v: Verdict): string {
 
 /** Makes the visits, and flies further pairs for those that don't fit, up to twice as many as are needed.
  *  Whoever measures says what they saw; load and turn are written down here, so nobody can leave them out. */
-export async function takeTurns(visit: (side: Side, nth: number) => Promise<Omit<Visit, "side" | "load">>, rules: Rules = RULES, more: { load?: () => number; said?: (line: string) => void; rest?: () => Promise<void> } = {}): Promise<{ visits: Visit[]; verdict: Verdict }> {
+export async function takeTurns(visit: (side: Side, nth: number) => Promise<Omit<Visit, "side" | "load">>, rules: Rules = RULES, more: { load?: () => number; said?: (line: string) => void; rest?: () => Promise<void>; /** Begins to watch who else draws; what it gives ends that and says what was wrong. */ watch?: () => Promise<() => Promise<string[]>> } = {}): Promise<{ visits: Visit[]; verdict: Verdict }> {
   const load = more.load ?? (() => loadavg()[0]!), each = Math.max(LEAST, rules.each), visits: Visit[] = [];
   let verdict = judge(visits, rules);
   for (let pair = 0; pair < 2 * each && verdict.fit.length < each; pair++) {
     for (const n of [2 * pair, 2 * pair + 1]) {
       await more.rest?.();
-      const side = turn(n), before = load();
+      const side = turn(n), before = load(), seen = await more.watch?.();
       let got: Omit<Visit, "side" | "load">;
       try { got = await visit(side, n); } catch (e) { got = { address: `none ${n}`, browser: "", size: "", mbit: null, delay: 0, wrong: [`it broke off: ${(e as Error).message}`], numbers: {} }; }
+      if (seen) got = { ...got, wrong: [...got.wrong, ...(await seen())] };
       visits.push({ ...got, side, load: [before, load()] });
       more.said?.(`visit ${n + 1}, ${side}: ${got.wrong.length ? `WRONG ${got.wrong.join("; ")}` : "right"}, load ${visits.at(-1)!.load.map((l) => l.toFixed(1)).join(" - ")}`);
     }
