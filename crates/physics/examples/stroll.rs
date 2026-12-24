@@ -12,7 +12,9 @@
 //!
 //! Every other walk never jumps. It counts falls out of the world, ending inside something, and
 //! traps. Whoever hasn't got 0.7 m away in 3 s tries 16 ways from there for 5 s each: a trap
-//! is where none leads out, first without a jump and then with jumps too.
+//! is where none leads out, first without a jump and then with jumps too. Whoever fell out of the
+//! world before they ever stood on something has no ground to be put back on and hangs where they
+//! began: that is no trap, and is counted by itself. In the game one flies on from there.
 
 use format::solid::SLOT;
 use glam::Vec3;
@@ -265,7 +267,7 @@ fn main() {
     let (mut walks, mut tries, mut fell, mut sank, mut held, mut waited) = (0, 0, 0, 0, 0, 0);
     let (mut metres, mut spent, mut climbed) = (0.0f64, 0.0f64, 0.0f64);
     let (mut lost, mut freed, mut overlaps, mut deepest) = (0, 0, 0, 0.0f32);
-    let mut through = 0;
+    let (mut through, mut groundless) = (0, 0);
     let mut times: Vec<f32> = Vec::new();
     let (top, low) = (solid.pages.iter()).fold((f32::MIN, f32::MAX), |(t, l), p| {
         (t.max(p.max[1]), l.min(p.min[1]))
@@ -321,7 +323,7 @@ fn main() {
         let (mut turn, mut run, mut next, mut jump) = (0.0f32, false, 0.0f32, false);
         let (mut anchor, mut since, mut tried, mut told) = (feet, 0.0f32, 0.0f32, false);
         // Where it stood last before its first fall, counted from the zone's middle.
-        let mut stood = feet;
+        let (mut stood, mut has_stood) = (feet, false);
         for _ in 0..(15.0 / DT) as u32 {
             fetch(&mut touch, w.feet(), w.velocity(), false);
             next -= DT;
@@ -357,6 +359,7 @@ fn main() {
                 overlaps += 1;
                 deepest = deepest.max(out);
             }
+            has_stood |= w.stands_on().is_some();
             if w.counts.rescued == 0 && w.stands_on().is_some() {
                 stood = w.feet();
             }
@@ -374,6 +377,10 @@ fn main() {
                 (tried, next) = (0.0, 1.0);
                 turn += 1.8 + rng.next() * 2.7;
                 jump = jumps && rng.next() < 0.5;
+            }
+            if since > 3.0 && !told && !has_stood && w.is_lost() {
+                told = true;
+                groundless += 1;
             }
             if since > 3.0 && !told {
                 told = true;
@@ -452,7 +459,7 @@ fn main() {
         "  {walks} walks of 15 s, {:.1} km, {:.0} m climbed: fell out of the world {fell}, ended \
          inside {sank}, traps {held}, of them for good \
          {lost}, put back out of a hole {freed}, \
-         over 1 cm in something in {overlaps} pictures, {deepest:.3} m at most, through something {through} times, waited for ground {waited} steps; ms a picture: \
+         over 1 cm in something in {overlaps} pictures, {deepest:.3} m at most, through something {through} times, never had ground {groundless}, waited for ground {waited} steps; ms a picture: \
          mean {:.3}, median {:.3}, 99% {:.3}, 99.9% {:.3}",
         metres / 1000.0,
         climbed,
