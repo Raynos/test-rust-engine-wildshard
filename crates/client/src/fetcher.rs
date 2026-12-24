@@ -738,6 +738,8 @@ impl Fetcher {
                 }
             }
         }
+        let fronts = self.openings.borrow().holds() && !shown.is_empty();
+        self.line.borrow_mut().fronts_first(fronts);
         self.open_ahead();
         // Only the first time: later nobody waits for a whole view.
         let until = match self.view_until.get() {

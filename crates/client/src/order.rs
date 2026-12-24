@@ -26,6 +26,9 @@ use crate::tally::{Limit, Why};
 /// lie scattered, so many have to be on their way at once to fill the line. One connection takes
 /// them all with HTTP/2; without it the browser sends six and keeps the rest waiting.
 pub const REQUESTS: [usize; 2] = [32, 4];
+/// So many for what is wanted while zones open that the first picture shows. All requests share the line alike, and a
+/// zone's front is only two or three of them.
+const BESIDE_FRONTS: usize = 6;
 /// Bytes of a request, at least and at most, while there are neighbours to fill it with.
 const LEAST: u64 = 256 << 10;
 const MOST: u64 = 4 << 20;
@@ -244,6 +247,8 @@ pub struct Line {
     view_until: f64,
     /// Until then zones are being opened, and nothing is loaded ahead beside that.
     open_until: f64,
+    /// Zones are being opened that the first picture shows.
+    fronts: bool,
 }
 
 /// The cell that a place lies in, east and south from the middle one. On the border between two it's the
@@ -364,6 +369,11 @@ impl Line {
     /// something is loaded ahead only while nothing at all is under way.
     pub fn view_first(&mut self, until: f64) {
         self.view_until = until;
+    }
+
+    /// Zones are being opened that the first picture shows, so they get most of the line.
+    pub fn fronts_first(&mut self, is: bool) {
+        self.fronts = is;
     }
 
     /// Zones are being opened. Until that time, in seconds, they get the line, together with what is wanted:
@@ -664,7 +674,11 @@ impl Line {
     /// Fills a request with the neighbours of a piece that are needed about as soon. None if there is
     /// no free request.
     fn ask(&mut self, zone: usize, piece: usize, wanted: bool) -> Option<Fetch> {
-        if self.running[!wanted as usize] >= REQUESTS[!wanted as usize] {
+        let most = match self.fronts && wanted {
+            true => BESIDE_FRONTS,
+            false => REQUESTS[!wanted as usize],
+        };
+        if self.running[!wanted as usize] >= most {
             return None;
         }
         let (left, now) = (self.left.saturating_sub(self.on_way), self.now);
@@ -1671,6 +1685,19 @@ mod tests {
     fn finish(l: &mut Line, f: &Fetch) {
         f.pieces.clone().for_each(|i| _ = l.came(f.zone, i));
         l.over(f, false, 0.0);
+    }
+
+    #[test]
+    fn zones_that_the_first_picture_shows_get_most_of_the_line() {
+        let mut l = alike(400, false);
+        l.set_room(0);
+        // Every other one, and too far apart to come along.
+        (0..400).step_by(8).for_each(|i| l.want(0, i, 1.0));
+        l.fronts_first(true);
+        let few = std::iter::from_fn(|| l.next(0.0)).count();
+        l.fronts_first(false);
+        let more = std::iter::from_fn(|| l.next(0.0)).count();
+        assert_eq!([few, few + more], [BESIDE_FRONTS, REQUESTS[0]]);
     }
 
     #[test]
