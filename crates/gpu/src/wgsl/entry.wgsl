@@ -86,7 +86,7 @@ fn ws_point(at: u32) -> Stored {
   v.uv = c.uv_offset + own.uv * c.uv_step;
   var baked = vec4f(own.col.rgb * inst.tint.rgb, own.col.a);
   // Trial: shade 1 is today's look.
-  if ((c.flags & UNLIT) != 0u && (ws_frame.cam_cell.w >> 3u) != 1u) { baked = vec4f(baked.rgb * (1.0 - ws_dark(inst, v.nrm, z.sun_dir.xyz)), baked.a); }
+  if ((c.flags & UNLIT) != 0u && (ws_frame.cam_cell.w >> 3u) != 1) { baked = vec4f(baked.rgb * (1.0 - ws_dark(inst, v.nrm, z.sun_dir.xyz)), baked.a); }
   v.col = vec4f(baked.rgb, inst.tint.a);
   var near = ws_near_page[placed.cluster / PAGE_WORDS];
   // For test tools: a fault on purpose, in one page of twenty.
