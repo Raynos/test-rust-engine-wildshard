@@ -9,7 +9,7 @@ use glam::{Quat, Vec3};
 use gpu::hero::{DIPS, HeroPainter, Part, Stand, Tools};
 use gpu::js::{message, obj};
 use gpu::renderer::Renderer;
-use hero::{Follow, Hero, LENS, Look, Motion, Player, Ride};
+use hero::{Climb, Follow, Hero, LENS, Look, Motion, Player, Ride};
 use js_sys::Uint8Array;
 use touch::EYES;
 use wasm_bindgen::prelude::*;
@@ -62,6 +62,7 @@ type Inbox = Rc<RefCell<Option<News>>>;
 #[derive(Clone, Copy, Debug)]
 pub struct Seat {
     pub at: WorldPos,
+    pub turn: Quat,
     pub fov: f32,
 }
 
@@ -330,6 +331,9 @@ impl Walks {
                 low: r.low,
                 face: r.face,
             }),
+            climb: o.feet.climbing().map(|c| Climb {
+                yaw: c.into.x.atan2(c.into.z),
+            }),
         };
 
         // Who comes takes over the step from who was there, and what is known of the water.
@@ -423,6 +427,7 @@ impl Walks {
         }
         Some(Seat {
             at: eye,
+            turn: shot.turn,
             fov: shot.fov,
         })
     }

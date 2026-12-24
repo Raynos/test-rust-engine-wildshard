@@ -1,0 +1,382 @@
+//! Over a ledge or a low wall: whoever pushes straight against an edge pulls themselves up on it.
+//!
+//! The way up is known before it begins: up beside the wall, round the edge, and on top. The whole body
+//! must fit through it in both directions, as a surface may stop only what comes from one side. So
+//! nobody is pulled through anything, nor up to where they can't stand.
+
+use crate::body::Body;
+use crate::pool::{Here, Near};
+use glam::Vec3;
+
+/// Metres from the feet to an edge that they can get up on: from the ground, and out of the air.
+const LOW: f32 = 0.5;
+const LOW_IN_AIR: f32 = 0.1;
+const HIGH: f32 = 2.2;
+/// Cosine of how far aside of the wall they may push: 37 degrees. Anybody else walks along it.
+const STRAIGHT: f32 = 0.8;
+/// They push if they get less than this part of their way.
+const GETS: f32 = 0.4;
+/// Seconds of pushing after which they go up: at once on what is low, later on what is high.
+const SOON: f32 = 0.1;
+const LATER: f32 = 0.25;
+const KNEES: f32 = 1.2;
+/// Nobody holds on who falls faster than this, in metres a second.
+const FALLS: f32 = 10.0;
+/// The finger that feels for the edge, and the metres between two tries.
+const FINGER: Body = Body::ball(0.04);
+const TRY: f32 = 0.1;
+/// Metres from the edge to where they stand in the end: the first that has room.
+const IN: [f32; 2] = [0.32, 0.17];
+/// Kept free of the edge on the way round it.
+const SPARE: f32 = 0.03;
+/// Metres by which the top may be uneven.
+const UNEVEN: f32 = 0.2;
+/// Behind a drop of so many metres nobody walks on by themselves.
+const DEEP: f32 = 4.0;
+/// Seconds that it takes, and more for each metre.
+const TAKES: f32 = 0.3;
+const TAKES_MORE: f32 = 0.24;
+
+/// How somebody is on their way up.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Climbing {
+    /// How much of the way is done, 0 to 1.
+    pub part: f32,
+    /// Metres from where the feet were to the top.
+    pub high: f32,
+    /// Level, towards the wall.
+    pub into: Vec3,
+}
+
+/// Of those that lead round the edge, and of the whole way.
+const ROUND: usize = 5;
+const POINTS: usize = ROUND + 3;
+
+/// A way up.
+#[derive(Clone, Copy, Debug)]
+struct Pull {
+    /// Where the feet were, and from there: metres to the edge, on from it to where they stand in the
+    /// end, and up to there.
+    feet: Vec3,
+    lip: f32,
+    deep: f32,
+    rise: f32,
+    /// How far they keep from the edge on the way round it.
+    round: f32,
+    long: f32,
+    into: Vec3,
+    high: f32,
+    takes: f32,
+    since: f32,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct Climb {
+    pull: Option<Pull>,
+    pushes: f32,
+    /// They stand before a deep drop, that way, and have pushed towards it ever since the climb.
+    drop: Option<Vec3>,
+}
+
+/// What a step of climbing leads to.
+pub(crate) enum Leads {
+    On(Vec3),
+    /// On top.
+    Up(Vec3),
+    /// They let go, or something is in the way.
+    Off,
+}
+
+fn ease(t: f32) -> f32 {
+    // Quick to start, and as fast at the end as a walk goes on.
+    t * t * (1.6 - 0.6 * t)
+}
+
+impl Pull {
+    /// All places of the feet, with straight ways between them.
+    fn points(&self) -> [Vec3; POINTS] {
+        let place = |x: f32, y: f32| self.feet + self.into * x + Vec3::Y * y;
+        let mut points = [self.feet; POINTS];
+        // The ground may rise behind them.
+        points[1] = place(self.lip - self.round, SPARE);
+        for (i, p) in points[2..2 + ROUND].iter_mut().enumerate() {
+            let turn = i as f32 / (ROUND - 1) as f32 * std::f32::consts::FRAC_PI_2;
+            let y = self.rise + SPARE - self.round * (1.0 - turn.sin());
+            *p = place(self.lip - self.round * turn.cos(), y.max(SPARE));
+        }
+        points[POINTS - 1] = place(self.lip + self.deep, self.rise);
+        points
+    }
+    fn at(&self, part: f32) -> Vec3 {
+        let points = self.points();
+        let mut left = part.clamp(0.0, 1.0) * self.long;
+        for p in points.windows(2) {
+            let long = p[0].distance(p[1]);
+            if left <= long && long > 0.0 {
+                return p[0].lerp(p[1], left / long);
+            }
+            left -= long;
+        }
+        points[POINTS - 1]
+    }
+}
+
+impl Climb {
+    pub fn climbing(&self) -> Option<Climbing> {
+        self.pull.map(|p| Climbing {
+            part: ease(p.since / p.takes),
+            high: p.high,
+            into: p.into,
+        })
+    }
+
+    pub fn shift(&mut self, by: Vec3) {
+        if let Some(p) = &mut self.pull {
+            p.feet -= by;
+        }
+    }
+
+    /// Where they go who want to go `way`: not down a deep drop right behind an edge, until they let
+    /// go once or jump.
+    pub fn halts(&mut self, way: Vec3, jump: bool) -> Vec3 {
+        self.drop = self.drop.filter(|d| !jump && way.dot(*d) > 0.3);
+        if self.drop.is_some() { Vec3::ZERO } else { way }
+    }
+
+    /// The next step of a way up, if they are on one. `way` is where they want to go.
+    pub fn go(
+        &mut self,
+        touch: Here,
+        near: &[Near],
+        body: &Body,
+        feet: Vec3,
+        way: Vec3,
+        dt: f32,
+    ) -> Option<Leads> {
+        let pull = self.pull.as_mut()?;
+        pull.since += dt;
+        let part = pull.since / pull.takes;
+        let to = pull.at(ease(part.min(1.0)));
+        let lets_go = way.dot(pull.into) < -0.5;
+        let up = Vec3::Y * body_middle(body);
+        if lets_go || touch.sweep(near, body, feet + up, to - feet).is_some() {
+            *self = Self::default();
+            return Some(Leads::Off);
+        }
+        if part >= 1.0 {
+            let into = pull.into;
+            *self = Self::default();
+            let far = into * 1.2;
+            let open = touch.sweep(near, body, to + up + Vec3::Y * 0.1, far);
+            let deep = [0.6, 1.0].iter().any(|k| {
+                let down = Vec3::Y * -(up.y + DEEP);
+                (touch.sweep(near, &FINGER, to + up + far * *k, down)).is_none()
+            });
+            self.drop = (open.is_none() && deep).then_some(into);
+            return Some(Leads::Up(to));
+        }
+        Some(Leads::On(to))
+    }
+
+    /// They wanted to go `wish` metres and got `got`. True if they begin to climb. `rises` is their
+    /// speed upwards if they are in the air.
+    #[allow(clippy::too_many_arguments, reason = "all that a push consists of")]
+    pub fn push(
+        &mut self,
+        touch: Here,
+        near: &[Near],
+        body: &Body,
+        feet: Vec3,
+        [wish, got]: [Vec3; 2],
+        rises: Option<f32>,
+        dt: f32,
+    ) -> bool {
+        let (wish, got) = (wish.with_y(0.0), got.with_y(0.0));
+        let pushes = wish.length() > 0.2 * dt && got.dot(wish) < GETS * wish.length_squared();
+        if !pushes || rises.is_some_and(|r| r < -FALLS) {
+            self.pushes = 0.0;
+            return false;
+        }
+        let before = self.pushes;
+        self.pushes += dt;
+        // Not in every step: in the air ten times a second, on the ground at two moments.
+        let passes = |at: f32| before < at && self.pushes >= at;
+        let most = if rises.is_some() {
+            if before > 0.0 && !passes(SOON) {
+                return false;
+            }
+            HIGH
+        } else if passes(SOON) {
+            KNEES
+        } else if passes(LATER) {
+            HIGH
+        } else {
+            if self.pushes > 2.0 * LATER {
+                self.pushes = 0.0;
+            }
+            return false;
+        };
+        if rises.is_some() && self.pushes >= SOON {
+            self.pushes = 0.0;
+        }
+        let low = if rises.is_some() { LOW_IN_AIR } else { LOW };
+        let Some(pull) = find(touch, near, body, feet, wish.normalize(), [low, most]) else {
+            return false;
+        };
+        // A jump that gets up there by itself is quicker.
+        if rises
+            .is_some_and(|r| r > 0.0 && r * r / (2.0 * crate::walker::GRAVITY) > pull.high + 0.05)
+        {
+            return false;
+        }
+        (self.pull, self.pushes) = (Some(pull), 0.0);
+        true
+    }
+}
+
+fn body_middle(body: &Body) -> f32 {
+    body.half.y + body.radius
+}
+
+/// The way up an edge that lies straight ahead, if there is one and room for all of it.
+fn find(
+    touch: Here,
+    near: &[Near],
+    body: &Body,
+    feet: Vec3,
+    ahead: Vec3,
+    [low, high]: [f32; 2],
+) -> Option<Pull> {
+    let r = body.radius;
+    let up = Vec3::Y * body_middle(body);
+    // All of what it could touch must be here.
+    let tall = high + 2.0 * body_middle(body) + 0.3;
+    let wide = Vec3::new(1.3, 0.1, 1.3);
+    if !touch.has(near, feet - Vec3::Y * 0.3, Vec3::Y * (tall + 0.3), wide) {
+        return None;
+    }
+    let wall = touch.sweep(near, body, feet + up, ahead * 0.1)?;
+    let into = -wall.normal.with_y(0.0).try_normalize()?;
+    if into.dot(ahead) < STRAIGHT {
+        return None;
+    }
+    let feel = |from: Vec3, way: Vec3| touch.sweep(near, &FINGER, from, way);
+    // A sheet that is solid from one side only could lie right across the body: felt from its feet
+    // to its head and back.
+    let core = Body::ball(r * 0.9);
+    let whole = |at: Vec3| {
+        let (low, high) = (at + Vec3::Y * r, at + Vec3::Y * (2.0 * up.y - r));
+        touch.sweep(near, &core, low, high - low).is_none()
+            && touch.sweep(near, &core, high, low - high).is_none()
+    };
+    // Both ways, or a surface that is only solid from the other side would let it through.
+    let fits = |a: Vec3, b: Vec3| {
+        a.distance_squared(b) < 1e-10
+            || touch.sweep(near, body, a + up, b - a).is_none()
+                && touch.sweep(near, body, b + up, a - b).is_none()
+                && whole(b)
+    };
+    let reach = r + 0.3 + IN[1];
+    // From below, where the wall is, to where a finger gets over it.
+    let mut face = None;
+    let mut h = low - TRY * 0.5;
+    while h < high + TRY {
+        let from = feet + Vec3::Y * h;
+        h += TRY;
+        if let Some(hit) = feel(from, into * reach) {
+            face = Some(hit.part * reach + FINGER.radius);
+            continue;
+        }
+        // It may be lower than the lowest try: then the wall is where the body met it.
+        let lip = face.take().unwrap_or(r);
+        if lip < r - 0.25 {
+            continue;
+        }
+        let Some(pull) = over(
+            touch,
+            near,
+            body,
+            feet,
+            into,
+            [from.y, lip],
+            [low, high],
+            &fits,
+        ) else {
+            continue;
+        };
+        return Some(pull);
+    }
+    None
+}
+
+/// The way over an edge at `lip` metres ahead whose top lies a little lower than `above`.
+#[allow(clippy::too_many_arguments, reason = "one place calls it")]
+fn over(
+    touch: Here,
+    near: &[Near],
+    body: &Body,
+    feet: Vec3,
+    into: Vec3,
+    [above, lip]: [f32; 2],
+    [low, high]: [f32; 2],
+    fits: &dyn Fn(Vec3, Vec3) -> bool,
+) -> Option<Pull> {
+    let r = body.radius;
+    let side = Vec3::new(-into.z, 0.0, into.x);
+    // The height of the top at a place, and how flat it is there.
+    let top = |at: Vec3, from: f32, down: f32| {
+        let hit = touch.sweep(near, &FINGER, at.with_y(from), Vec3::Y * -down)?;
+        Some((from - down * hit.part - FINGER.radius, hit.normal.y))
+    };
+    'depth: for deep in IN {
+        let stands = feet + into * (lip + deep);
+        let Some((y, flat)) = top(stands, above, 2.0 * TRY + UNEVEN) else {
+            continue;
+        };
+        let mut most = y;
+        let far = deep.min(0.2) - 0.05;
+        for aside in [into * far, into * -far, side * 0.15, side * -0.15] {
+            let Some((other, _)) = top(stands + aside, y + UNEVEN + FINGER.radius, 2.0 * UNEVEN)
+            else {
+                continue 'depth;
+            };
+            most = most.max(other);
+        }
+        let tall = most - feet.y;
+        if flat < crate::walker::STANDS || !(low..=high).contains(&tall) {
+            continue;
+        }
+        let mut pull = Pull {
+            feet,
+            lip,
+            deep,
+            rise: most + 0.012 - feet.y,
+            round: r + SPARE,
+            long: 0.0,
+            into,
+            high: tall,
+            takes: TAKES + TAKES_MORE * tall,
+            since: 0.0,
+        };
+        let points = pull.points();
+        // Where it stands in the end there must be room above the head as well.
+        let last = points[POINTS - 1];
+        // Nor may a sheet that is solid from its other side only stand across the body.
+        let free = || {
+            [into, side, -side].iter().all(|&d| {
+                [r, 0.9, 1.5].iter().all(|&h| {
+                    let (at, d) = (last + Vec3::Y * h, d * (r - FINGER.radius));
+                    touch.sweep(near, &FINGER, at + d, -d).is_none()
+                })
+            })
+        };
+        if points.windows(2).all(|p| fits(p[0], p[1]))
+            && fits(last, last + Vec3::Y * 0.08)
+            && free()
+        {
+            pull.long = points.windows(2).map(|p| p[0].distance(p[1])).sum();
+            return Some(pull);
+        }
+    }
+    None
+}

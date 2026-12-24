@@ -18,7 +18,7 @@
   /** Without anything new for so long, the player can copy what we know, while it goes on. */
   const SILENT_MS = 30_000;
   /** After so long the page loads itself again, once in each tab. */
-  const STUCK_MS = 60_000, AGAIN = "loading-again";
+  const STUCK_MS = 60_000, AGAIN = "loading-again", NEWER = "loading-newer";
 
   if (document.documentElement.className === "bare") {
     document.getElementById("loading").remove();
@@ -1155,9 +1155,21 @@
     [/status \d+|HTTP status|fetch|network|load failed|\.js\b/i, "The server doesn't answer", ["Look at your connection, or whether the server still runs.", RELOAD]],
   ];
 
+  /** A new version came online while this page was opening: loads the newest one. Once for each version of the
+   *  world, or a server that goes on giving the old page would keep it loading for ever. */
+  function newer() {
+    try {
+      const world = JSON.parse(document.getElementById("files").textContent)["data/world.wsworld"], done = JSON.parse(sessionStorage.getItem(NEWER) ?? "[]");
+      if (!world || done.includes(world)) return false;
+      sessionStorage.setItem(NEWER, JSON.stringify([...done, world]));
+    } catch { return false; }                // on a page that isn't online, or without storage
+    location.reload();
+    return true;
+  }
+
   /** Shows why it stopped, on this same screen, also when that happens in flight. */
   hear.fail = (error) => {
-    if (faulty) return;
+    if (faulty || (/has changed since this world was made/.test(error?.message ?? error) && newer())) return;
     faulty = true;
     clearInterval(timer);
     const why = (error?.name === "CompileError" ? "CompileError: " : "") + String(error?.message ?? error);

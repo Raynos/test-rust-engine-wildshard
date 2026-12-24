@@ -6,8 +6,8 @@
 // - the page is opened and loaded again when the browser's cache has run out, so that the server answers
 //   "not changed". Safari's workers once never started then, without a word. And the page's own files must
 //   come from the service worker by then, and the world's file too: nothing but the page is asked for again;
-// - a release with another world comes while the browser's cache still has the files of the last one: none of
-//   those may be used;
+// - a release with another world comes while the browser's cache still has the page and the files of the last
+//   one: none of those may be used;
 // - the drawing worker's code stops coming in the middle, and the page is loaded again: nobody may wait for the
 //   first answer then;
 // - somebody was on the page that is online now, with its service worker, and comes back to the new one;
@@ -63,7 +63,7 @@ for (const [name, engine, how] of BROWSERS) for (const [what, sites] of [['loade
       body = Buffer.from(Object.keys(STAND_IN).reduce((text, n) => renamed(text, page, n, standIn(n)), renamed(String(body), page, WORLD, world())));
     }
     // One second of cache: what GitHub's ten minutes are to somebody who comes back later.
-    const age = what === SOON && !file.endsWith('.html') ? 600 : 1, now = `${tag.slice(0, -1)}-${['client.js', 'page.html', 'isolate.js', WORLD].includes(file) ? release : ''}"`;
+    const age = what === SOON ? 600 : 1, now = `${tag.slice(0, -1)}-${['client.js', 'page.html', 'isolate.js', WORLD].includes(file) ? release : ''}"`;
     const head = { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream', 'cache-control': `max-age=${age}`, etag: now, 'last-modified': s.mtime.toUTCString() };
     if (ask.headers['if-none-match'] === now) return void answer.writeHead(304, head).end();
     answer.writeHead(200, { ...head, 'content-length': body.length });
@@ -92,7 +92,9 @@ for (const [name, engine, how] of BROWSERS) for (const [what, sites] of [['loade
       own.length = 0;
       const began = Date.now();
       if (what === LEFT && i) p = i === 1 ? await tab() : tabs[0];
-      if (i && !(what === LEFT && i === 1)) await p.reload().catch(() => {}); else await p.goto(`http://127.0.0.1:${port}/`).catch(() => {});
+      // Somebody who comes back, and not one who loads again: only then the browser would take the old page.
+      if (what === SOON && i === 1) { p = await tab(); await tabs[0].close(); }
+      if (i && !((what === LEFT || what === SOON) && i === 1)) await p.reload().catch(() => {}); else await p.goto(`http://127.0.0.1:${port}/`).catch(() => {});
       if (what === LOST && !i) { await sleep(6000); lost = false; continue; }
       let there: any = null;
       const fine = () => there?.isolated && there.said === 'runs' && there.zones === 10 && there.release === release && there.world === release;

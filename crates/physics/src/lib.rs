@@ -15,6 +15,8 @@ mod rider;
 mod scene;
 pub use rider::{FASTEST, HOVERS, Rider, Riding};
 pub use scene::Moved;
+mod climb;
+pub use climb::Climbing;
 mod walker;
 pub use walker::{Counts, EYES, TALL, Walker, Wish};
 mod wind;

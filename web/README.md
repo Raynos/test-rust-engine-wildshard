@@ -387,7 +387,13 @@ camera comes round behind it. It stops at walls, before shapes that aren't here 
 world ends. Stuck for 1.5 s with a key held, it hops back. With `?hero=0` B still shows the spirit,
 because only then the water below is known: rider and board come as soon as their file is here.
 
-All three need the zone's solid shapes, which come after the picture. A zone cooked before
+**M** opens the map and closes it, as Escape does; the small round map and MAP on a phone open it too.
+It opens on you, about seven zones wide, and later as far out as it was left; far out each zone is one plain
+colour. Drag it, zoom with the wheel or two fingers, click a place and press "Go here". In the air one arrives 25 m
+over what stands there, on foot on the ground. The small map turns with the camera, so left on it is left on
+the screen. `map.js` comes last, and until it is there M does nothing. Its pictures: `tools/map/README.md`.
+
+N, F and B need the zone's solid shapes, which come after the picture. A zone cooked before
 2026-12-22 has none: the page says so, nothing in it stops the camera, and F stays in flight.
 Scripts' poses and flights, and P, always switch noclip on.
 

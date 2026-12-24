@@ -48,7 +48,29 @@ const DRY: f32 = 0.35;
 const RISES: f32 = 5.0;
 const SINKS: f32 = 1.5;
 /// Nearer to the chest than the first, the body isn't drawn; from the second on, all of it is.
-const SHOWS: [f32; 2] = [0.7, 1.2];
+const SHOWS: [f32; 2] = [0.8, 1.3];
+/// But who stands still always sees at least so much of themselves. It takes about so many seconds.
+const STANDS: f32 = 0.5;
+const SETTLES: f32 = 0.3;
+/// With a wall or a slope behind them it rises and looks down on them, instead of coming in to their neck: just
+/// so far that it gets this many metres away, but never steeper than this. It tries every so many radians. From
+/// `BOWS` on it only goes up: it looks down no more, and they are lower in the picture.
+const ENOUGH: f32 = 1.7;
+const STEEP: f32 = 1.45;
+const BOWS: f32 = 1.24;
+/// The higher it rises, the nearer it stays, down to this, and the more it comes over them: so many metres ahead
+/// of where it hangs from otherwise, for whoever has their back flat against a wall.
+const ABOVE: f32 = 2.1;
+const OVER: f32 = 0.3;
+const TRIES: f32 = 0.2;
+/// Where that is never enough it takes the best, unless it is less than the first distance, or the gain less than
+/// the second. From there on it takes another so many metres until it rises all the way.
+const WORTH: [f32; 2] = [0.8, 0.2];
+const WHOLE: f32 = 0.3;
+/// Whoever looks up more than this wants to see the sky, and it stays low behind them.
+const UPWARDS: f32 = 0.25;
+/// About so many seconds up, and down again.
+const TILTS: [f32; 2] = [0.2, 0.5];
 
 /// How somebody stands, and how the player looks at them.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -70,6 +92,8 @@ pub struct Look {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Shot {
     pub eye: Vec3,
+    /// Which way it looks: as the player does, or more from above.
+    pub turn: Quat,
     /// Top to bottom, in radians.
     pub fov: f32,
     /// How much of the body to draw, 0 to 1: it fades when the camera is in its neck.
@@ -85,6 +109,10 @@ pub struct Follow {
     /// Metres that it is lifted to stay dry.
     lift: f32,
     fast: f32,
+    /// Radians that it looks down more than the player does.
+    tilt: f32,
+    /// 1 for somebody who stands still, 0 on the way, and between.
+    still: f32,
     /// Metres a second downwards in the last picture.
     falls: f32,
     /// How deep it sinks after a fall, and the seconds since then.
@@ -99,6 +127,44 @@ fn mix([a, b]: [f32; 2], part: f32) -> f32 {
     a + (b - a) * part
 }
 
+/// How far down it looks, in radians.
+fn downwards(turn: Quat) -> f32 {
+    -(turn * Vec3::NEG_Z).y.clamp(-1.0, 1.0).asin()
+}
+/// How far to rise, in radians, if it gets `straight` metres away without. `gets` says how far it gets then, up to
+/// `ENOUGH`.
+fn above(turn: Quat, straight: f32, mut gets: impl FnMut(f32) -> f32) -> f32 {
+    let down = downwards(turn);
+    let wants = (1.0 + down / UPWARDS).clamp(0.0, 1.0);
+    if straight >= ENOUGH || wants == 0.0 {
+        return 0.0;
+    }
+    let (mut most, mut best) = (straight, 0.0);
+    let mut low = 0.0;
+    while down + low < STEEP {
+        let mut tilt = (low + TRIES).min(STEEP - down);
+        let far = gets(tilt);
+        if far > most {
+            (most, best) = (far, tilt);
+        }
+        if far >= ENOUGH {
+            for _ in 0..3 {
+                let half = (low + tilt) * 0.5;
+                if gets(half) >= ENOUGH {
+                    tilt = half;
+                } else {
+                    low = half;
+                }
+            }
+            // It begins at 0, when it is just not enough without.
+            return tilt * wants;
+        }
+        low = tilt;
+    }
+    let worth = |over: f32| (over / WHOLE).clamp(0.0, 1.0);
+    best * wants * worth(most - WORTH[0]) * worth(most - straight - WORTH[1])
+}
+
 impl Follow {
     /// Forgets where it was. Call it when somebody is put elsewhere.
     pub fn new() -> Self {
@@ -111,10 +177,9 @@ impl Follow {
     }
 
     /// Goes on for `dt` seconds. `free` says which part of a way, 0 to 1, a ball of radius `LENS` gets from
-    /// a place. It is asked up to five times, and up to
-    /// eleven more for each of two ways if something is in them,
-    /// and once more in water. The places may count from another point each time, but
-    /// not in height.
+    /// a place. It is asked up to five times, up to eleven more for each of three ways if something is in them,
+    /// up to twelve times for a better place above, and once more in water. The places may count from another point
+    /// each time, but not in height.
     pub fn go(&mut self, look: Look, dt: f32, mut free: impl FnMut(Vec3, Vec3) -> f32) -> Shot {
         let dt = dt.max(0.0);
         let tall = 1.0 - ((look.aspect - 0.7) / 0.8).clamp(0.0, 1.0);
@@ -194,8 +259,33 @@ impl Follow {
         self.fast += (look.fast - self.fast) * part(dt, FAST_EASES);
         let far = (mix(FAR, tall) + FAST_FAR * self.fast) * mix([1.0, ROOF_NEAR], self.roof);
         // Straight back from the aim and a little to the side, in one line.
-        let back = look.turn * Vec3::new(mix(SIDE, tall) / mix(FAR, tall), 0.0, 1.0).normalize();
-        let now = looks(&mut gets, aim, back * far);
+        let turn = |tilt: f32| look.turn * Quat::from_rotation_x(-tilt);
+        let line = Vec3::new(mix(SIDE, tall) / mix(FAR, tall), 0.0, 1.0).normalize();
+        let straight = looks(&mut gets, aim, turn(0.0) * line * far);
+        let ahead = (look.turn * Vec3::NEG_Z).with_y(0.0).normalize_or_zero();
+        let over = if straight < ENOUGH || self.tilt > 0.0 {
+            gets(aim, ahead * OVER)
+        } else {
+            0.0
+        };
+        let hangs = |tilt: f32| aim + ahead * over * (tilt / STEEP).clamp(0.0, 1.0);
+        let wants = above(look.turn, straight, |tilt| {
+            gets(hangs(tilt), turn(tilt) * line * ENOUGH)
+        });
+        let takes = TILTS[(wants < self.tilt) as usize];
+        self.tilt += (wants - self.tilt) * if first { 1.0 } else { part(dt, takes) };
+        if self.tilt < 1e-3 {
+            self.tilt = 0.0;
+        }
+        let back = turn(self.tilt) * line;
+        let turn = turn(self.tilt.min((BOWS - downwards(look.turn)).max(0.0)));
+        let far = mix([far, far.min(ABOVE)], (self.tilt * 2.0).min(1.0));
+        let aim = hangs(self.tilt);
+        let now = if self.tilt == 0.0 {
+            straight
+        } else {
+            looks(&mut gets, aim, back * far)
+        };
         // The same from where they will be soon.
         let way = (look.velocity.with_y(0.0) * AHEAD).clamp_length_max(MOST_AHEAD);
         let soon = if way.length_squared() > 1.0 {
@@ -223,10 +313,14 @@ impl Follow {
         let up = Vec3::Y * self.lift;
         let eye = eye + up.normalize_or_zero() * gets(eye, up);
         let near = eye.distance(chest);
+        let still = look.velocity.length_squared() < 0.1;
+        self.still +=
+            (still as u8 as f32 - self.still) * if first { 1.0 } else { part(dt, SETTLES) };
         Shot {
             eye,
+            turn,
             fov: (mix(OPEN, tall) + ROOF_OPEN * self.roof + FAST_OPEN * self.fast).to_radians(),
-            shows: ((near - SHOWS[0]) / (SHOWS[1] - SHOWS[0])).clamp(0.0, 1.0),
+            shows: ((near - SHOWS[0]) / (SHOWS[1] - SHOWS[0])).clamp(STANDS * self.still, 1.0),
         }
     }
 }

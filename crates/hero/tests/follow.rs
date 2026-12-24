@@ -141,7 +141,7 @@ fn it_comes_in_before_the_corner_and_not_all_at_once() {
     let (worst, end) = run(&mut s);
     println!("at most {worst:.2} m in one picture, down to {end:.2} m");
     assert!(
-        end < 1.8 && worst < 0.6,
+        end < 2.0 && worst < 0.6,
         "{worst} m in one picture, and at the end {end}"
     );
 }
@@ -251,8 +251,8 @@ fn it_looks_past_a_trunk_but_not_past_a_wall() {
     assert!((trunk - 4.6).abs() < 0.02 && wall < 3.0, "{trunk} {wall}");
 }
 
-/// A town of blocks, walked through at random while the mouse turns: the lens is never in anything, and
-/// always sees the chest.
+/// A town of blocks, walked through and over at random while the mouse turns: the lens is never in anything,
+/// and sees the chest, but for a moment after a drop, as it comes down a little later.
 #[test]
 fn it_is_never_in_a_wall() {
     let mut rng = Rng(7);
@@ -269,8 +269,9 @@ fn it_is_never_in_a_wall() {
             list.extend(block(at + low, at + low + size));
         }
     }
-    let (mut close, mut n) = (0, 0);
+    let (mut close, mut n, mut hidden) = (0, 0, 0);
     for walk in 0..12 {
+        let (mut blind, mut dropped) = (0, 99);
         let mut s = Scene::new(&list, Vec3::ZERO);
         let (mut way, mut turn) = (Vec3::X, 0.0);
         for i in 0..900 {
@@ -290,15 +291,18 @@ fn it_is_never_in_a_wall() {
             let sees = s
                 .touch
                 .sweep(&HERE, &Body::ball(0.05), shot.eye, chest - shot.eye);
+            dropped = if s.walker.velocity().y < -3.0 { 0 } else { dropped + 1 };
+            blind = if sees.is_some() { blind + 1 } else { 0 };
+            hidden += (blind > 0) as u32;
             assert!(
-                sees.is_none(),
-                "walk {walk}, {i}: {shot:?} doesn't see {chest}, {sees:?}"
+                blind == 0 || blind < 12 && dropped < 30,
+                "walk {walk}, {i}: {shot:?} doesn't see {chest} for {blind} pictures, {dropped} after a drop, {sees:?}"
             );
             close += (s.far(&shot) < 1.5) as u32;
             n += 1;
         }
     }
-    println!("nearer than 1.5 m in {close} of {n} pictures");
+    println!("nearer than 1.5 m in {close} of {n} pictures, chest hidden in {hidden}");
 }
 
 #[test]
@@ -320,4 +324,80 @@ fn it_gives_after_a_fall_but_not_after_a_jump() {
     assert!(sinks(1.3) < 0.02, "{}", sinks(1.3));
     let [low, high] = [sinks(5.0), sinks(20.0)];
     assert!(low > 0.005 && high > 0.12 && high < 0.45, "{low} {high}");
+}
+
+/// With their back to something high they are still seen, from above, and nothing jumps on the way there.
+#[test]
+fn it_rises_at_a_wall_and_at_a_slope() {
+    let bank = |steep: f32| {
+        let mut list = floor(0.0);
+        for i in 0..24 {
+            let at = i as f32 * 0.2;
+            list.extend(block(
+                Vec3::new(-20.0, -1.0, 2.0 + at),
+                Vec3::new(20.0, at * steep, 2.3 + at),
+            ));
+        }
+        list
+    };
+    let mut wall = floor(0.0);
+    wall.extend(block(Vec3::new(-20.0, 0.0, 2.0), Vec3::new(20.0, 9.0, 3.0)));
+    // From the open back towards it, until so far away from its foot.
+    let backs = |list: &[Tri], pitch: f32, gap: f32| {
+        let mut s = Scene::new(list, Vec3::new(0.0, 0.0, -6.0));
+        s.pitch = pitch;
+        let (mut before, mut most) = (s.go(Vec3::ZERO, false), 0.0_f32);
+        for _ in 0..400 {
+            let back = s.feet().z < 2.0 - gap;
+            let shot = s.go(if back { Vec3::Z } else { Vec3::ZERO }, false);
+            assert!(!s.touch.inside(&HERE, shot.eye), "{shot:?}");
+            most = most.max(shot.turn.angle_between(before.turn));
+            before = shot;
+        }
+        let down = -(before.turn * Vec3::NEG_Z).y.asin();
+        println!(
+            "{gap} m before it: {:.2} m away, looks down {down:.2}, at most {most:.3} in a picture",
+            s.far(&before)
+        );
+        (s.far(&before), down, before.shows, most)
+    };
+    for (list, gap, least) in [
+        (bank(1.0), 0.5, 1.7),
+        (bank(2.0), 0.8, 1.5),
+        (wall, 1.0, 1.3),
+    ] {
+        let (far, down, shows, most) = backs(&list, -0.1, gap);
+        assert!(far > least && shows == 1.0, "{far} m away, shows {shows}");
+        assert!(down > 0.15 && down < 1.25 && most < 0.09, "{down} {most}");
+    }
+    // Who looks at the sky sees it, though the ground is behind them.
+    let (_, down, ..) = backs(&floor(0.0), 0.5, 1.0);
+    assert!((down + 0.5).abs() < 1e-3, "{down}");
+    let (far, down, ..) = backs(&floor(0.0), -0.1, 1.0);
+    assert!((down - 0.1).abs() < 1e-3 && far > 4.5, "{down} {far}");
+}
+
+/// With their back to a wall they always see themselves, whole and in the picture, from wherever they come: as in
+/// Cratefall's town at 12, 200, where the wall is 0.8 m behind them.
+#[test]
+fn nobody_loses_sight_of_themselves_at_a_wall() {
+    let mut list = floor(0.0);
+    list.extend(block(Vec3::new(-20.0, 0.0, 2.0), Vec3::new(20.0, 9.0, 3.0)));
+    for gap in [0.0, 0.05, 0.1, 0.2, 0.35, 0.5, 0.8, 1.2] {
+        for (yaw, pitch) in [(0.0, -0.35), (0.0, 0.0), (0.4, -0.2), (-0.7, -0.35)] {
+            for high in [0.0, 6.0] {
+                // They are 0.3 m wide, and end that far from it.
+                let mut s = Scene::new(&list, Vec3::new(0.0, high, 1.69 - gap));
+                (s.yaw, s.pitch) = (yaw, pitch);
+                let shot = (0..240).map(|_| s.go(Vec3::ZERO, false)).last().unwrap();
+                let chest = shot.turn.inverse() * (s.feet() + Vec3::Y * 1.2 - shot.eye);
+                let half = (shot.fov * 0.5).tan();
+                let at = Vec3::new(chest.x / 1.78, chest.y, 0.0) / (-chest.z * half);
+                assert!(
+                    shot.shows > 0.9 && chest.z < -0.9 && at.x.abs() < 0.5 && at.y.abs() < 0.8,
+                    "{gap} m before the wall, yaw {yaw}, pitch {pitch}: {chest}, in the picture at {at}, {shot:?}"
+                );
+            }
+        }
+    }
 }

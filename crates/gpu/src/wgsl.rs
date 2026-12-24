@@ -106,12 +106,20 @@ pub fn group_under(sky: Option<&ZoneShader>, shaders: &[ZoneShader], alpha: Alph
         surfaces.push_str("  let baked = ws_baked(v.baked, v.col.a, unlit, ws_finish(v.ids), p);\n  light = ws_shade(baked, p, z);\n");
         surfaces.push_str("  alpha = baked.alpha;\n");
     } else {
-        surfaces.push_str(
-            "  if (keep < 1.0) {\n    let baked = ws_baked(v.baked, v.col.a, unlit, ws_finish(v.ids), p);\n    \
-             light = ws_shade(baked, p, z);\n    alpha = baked.alpha;\n  }\n  \
-             if (keep > 0.0) {\n    let m = ws_materials[v.ids.y];\n    var s: Surface;\n    \
-             switch (v.ids.z & 7u) {\n",
-        );
+        // Far off, or without its near page, a cut-out thing wears its painted colours, but its own shader
+        // cuts it, by the picture. The painted look knows no picture: a fir on a square would stand there as
+        // a whole square.
+        let cut_out = alpha == Alpha::Mask;
+        let runs = if cut_out { "true" } else { "keep > 0.0" };
+        let cuts = if cut_out { "1.0" } else { "keep" };
+        write!(
+            surfaces,
+            "  if (keep < 1.0) {{\n    let baked = ws_baked(v.baked, v.col.a, unlit, ws_finish(v.ids), p);\n    \
+             light = ws_shade(baked, p, z);\n    alpha = baked.alpha;\n  }}\n  \
+             if ({runs}) {{\n    let m = ws_materials[v.ids.y];\n    var s: Surface;\n    \
+             switch (v.ids.z & 7u) {{\n",
+        )
+        .unwrap();
         for (i, s) in shaders.iter().enumerate() {
             writeln!(
                 surfaces,
@@ -128,11 +136,13 @@ pub fn group_under(sky: Option<&ZoneShader>, shaders: &[ZoneShader], alpha: Alph
                 .unwrap();
             }
         }
-        surfaces.push_str(
-            "      default: { s = ws_baked(v.baked, v.col.a, unlit, ws_finish(v.ids), p); }\n    }\n    \
+        write!(
+            surfaces,
+            "      default: {{ s = ws_baked(v.baked, v.col.a, unlit, ws_finish(v.ids), p); }}\n    }}\n    \
              light = mix(light, ws_shade(s, p, z), keep);\n    \
-             alpha = mix(alpha, s.alpha, keep);\n  }\n",
-        );
+             alpha = mix(alpha, s.alpha, {cuts});\n  }}\n",
+        )
+        .unwrap();
     }
     let cut = match alpha {
         // A solid pixel has no use for alpha, so it carries `Looks::code`.
@@ -494,7 +504,16 @@ mod tests {
             assert!(told.contains("let bare = near == MISSING && c.material != BAKED;"));
             assert!(told.contains("select(0u, BARE, bare)"));
             assert!(points.contains("let keep = select(live, 0.0, bare);"));
-            assert!(place("let keep = select(live, 0.0, bare);") < place("if (keep > 0.0) {"));
+            // What is cut out is cut by the picture even then, though it wears the painted colours.
+            let cut = alpha == Alpha::Mask;
+            let own = if cut {
+                "if (true) {"
+            } else {
+                "if (keep > 0.0) {"
+            };
+            assert!(place("let keep = select(live, 0.0, bare);") < place(own));
+            assert_eq!(code.contains("alpha = mix(alpha, s.alpha, 1.0);"), cut);
+            assert!(code.contains("light = mix(light, ws_shade(s, p, z), keep);"));
         }
     }
 
