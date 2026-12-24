@@ -830,10 +830,10 @@ fn outside_the_shadow_nothing_changes_at_the_edge_of_a_surface_either() {
     let mut bones = [[[0.0; 4]; 3]; MOST_BONES];
     Player::new(&hero, 0.0).matrices(&hero, &mut bones);
     // Towards the side of the square where the baked sun is 0, a little askew. The body stands behind the camera, and
-    // its shadow ends there too.
+    // its shadow ends there too. It is so near the middle that `find` lists both triangles: the one at that side counts.
     let turn = Quat::from_rotation_y(1.4) * Quat::from_rotation_x(-0.25);
     let (mut stand, _) = stand(0.0, 1.0);
-    stand.from_camera = Vec3::new(5.0, -2.5, 3.0);
+    stand.from_camera = Vec3::new(3.0, -2.5, 1.0);
     let shot = shoot(&Shot {
         zone: morning(),
         hero: &hero,
