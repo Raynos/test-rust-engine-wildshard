@@ -12,7 +12,8 @@ yet. An entry leaves this list when its proof has run on the new file.
 | 1 | all | Truer blocks for pictures | ready, branch |
 | 2 | Mossgate | Painter's noise twice as large | ready, branch |
 | 3 | Sky Reach | Pond floors hold people | ready, branch |
-| 4 | Sky Reach | The foot of the wall under the roads | main, d4bc8228 |
+| 4 | Sky Reach | The wall under the roads: its foot | main, d4bc8228 |
+| 4 | Sky Reach | The same wall under the gates | ready, branch |
 | 5 | Pine Hollow | Cliffs open at the back | ready but for one, branch |
 | 6 | Brasscap | A strut of the Powder Hoist | to do |
 | 7 | six zones | Leaves seen from behind, far off | cause to prove |
@@ -69,9 +70,29 @@ cut. It now hangs in ledges and ends unevenly.
 - **Proof:** the twelve pairs of pictures already looked at, once more on the new
   file, and one from the road.
 - **Better still, but no worse than online now:** in full sun the east wall looks
-  like cut paper there. At the east gate a dark wedge of the cliff sticks out of the
-  sill, near 249, -0.1, -8, about 3 m long; it has to stay under the sill's top, from
-  -0.01 m at the border to -0.4 m three metres further in.
+  like cut paper there.
+
+**The same wall under the four gates.** It stops on both sides of each gate and never
+closes below it. From below, one looks through under the road into the clouds. Now the
+ledged wall goes on there, 25 cm out from the border, behind the gate's island and the
+sill. This is ready on the branch.
+
+- **Place:** the middle of each side, x or z = 250 or -250, from just under the road to
+  the wall's foot. The opening along the side, 12 m down: north -22.5 to 10.4, east
+  -13.1 to 10.6, south -7.5 to 7.9, west -10.5 to 10.4. Only the north gate has been
+  seen open in pictures, from about y -13 to -58.
+- **It should also cure** a dark wedge of the cliff that sticks out of the sill at the
+  east gate, near 249, -0.1, -8, about 3 m long, and the ring's complaint about the
+  south gate at 8.7, -3.8, 250.2.
+- **Checked on made-up sides only:** a test sends rays at a wall with the four widths
+  above. None goes through down to y -44, where the ragged foot may begin; with the old
+  wall 5,720 go through at the north gate.
+- **Proof:** the ring of Sky Reach on its real pack, without those two complaints and
+  without a new one. Pictures of all four gates, old and new, from the zone's side and
+  from the road's, 80 and 250 m away and below the road: no sky between the road and the
+  foot, and on today's file the north gate shows its hole. A flight past all four.
+- **Watch:** the rule holds for every zone with free rock on both sides of a gate. Run
+  the ring for all ten zones and name those that change.
 
 ## 5. Pine Hollow: cliffs open at the back
 
