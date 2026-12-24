@@ -1,5 +1,5 @@
 import { CELL, GRID_N } from './room/world/heights.ts';
-import { HALF } from './room/world/layout.ts';
+import { HALF, STREAM, streamDist } from './room/world/layout.ts';
 
 /**
  * Where a pool lies: its level's wet ground that hangs together with its middle, by the land's own squares. Ground outside the
@@ -15,4 +15,14 @@ export function poolOf(h: (x: number, z: number) => number, [mx, mz]: readonly n
     for (const [ci, cj] of [[i, j], [i + 1, j], [i, j + 1], [i + 1, j + 1]]) if (wet(ci, cj)) todo.push([ci - 1, cj - 1], [ci, cj - 1], [ci - 1, cj], [ci, cj]);
   }
   return (x, z) => seen.has(key(cell(x), cell(z)));
+}
+
+/** Bends of the mill stream sharper than a right angle, by how far along it they lie. */
+const BENDS = STREAM.flatMap(([x, z], i) => { const a = STREAM[i - 1], b = STREAM[i + 1]; return a && b && (x - a[0]) * (b[0] - x) + (z - a[1]) * (b[1] - z) < 0 ? [i / (STREAM.length - 1)] : []; });
+
+/** How much of the way from the stream's middle out to an edge is this reach's own: inside a sharp bend it ends half way to the next reach, or the ribbon would lie on itself. */
+export function ownShare(t: number, x: number, z: number, [ex, ez]: readonly number[]): number {
+  const bend = BENDS.find((b) => Math.abs(b - t) < .1), N = 80; if (bend === undefined) return 1;
+  for (let k = 1; k <= N; k++) { const there = streamDist(x + (ex - x) * k / N, z + (ez - z) * k / N)[1]; if ((there - bend) * (t - bend) < 0 && Math.abs(there - bend) > .002) return (k - 1) / N; }
+  return 1;
 }

@@ -4,7 +4,7 @@ import { BufferAttribute, BufferGeometry, Color, DoubleSide, Group, InstancedMes
 import { far, kind, leaves, shareRepeats, solid, surface, throwsShade, type Leaving, type Shader, type SurfaceMaterial, type Zone, fadesOut } from '@engine2/sdk';
 import * as air from '../shaders/air.ts';
 import { BROOK } from '../shaders/common.ts';
-import { poolOf } from './pools.ts';
+import { ownShare, poolOf } from './pools.ts';
 import * as landing from '../shaders/land.ts';
 import * as plants from '../shaders/plants.ts';
 import * as things from '../shaders/things.ts';
@@ -168,7 +168,7 @@ export function convert(room: Room, zone: Zone, land: Land, ground: SurfaceMater
   }
 
   /** Water on the land's own grid, only where it is wet, so its depth is right at every point. The mill stream is the room's ribbon, eight strips wide; its
-   *  edges lie on the land where that falls away beside them, from the weir on; there it is nowhere deeper than `BROOK`. */
+   *  edges lie on the land where that falls away beside them, and from the weir on it is nowhere deeper than `BROOK`. Inside a sharp bend each reach ends half way to the next. */
   function water(): void {
     const H = w.H, pos: number[] = [], uv: number[] = [], deep: number[] = [], index: number[] = [];
     const sheet = (x0: number, z0: number, x1: number, z1: number, y: number, murk: number, inside: (x: number, z: number) => boolean): void => {
@@ -188,8 +188,8 @@ export function convert(room: Room, zone: Zone, land: Land, ground: SurfaceMater
     const steps = streamRibbon(H), COLS = 8; let run = 0, before = -1;
     steps.forEach((s, k) => {
       if (k) run += Math.hypot(s.x - steps[k - 1].x, s.z - steps[k - 1].z);
-      const first = pos.length / 3;
-      for (let c = 0; c <= COLS; c++) { const t = c / COLS, x = s.l[0] + (s.r[0] - s.l[0]) * t, z = s.l[1] + (s.r[1] - s.l[1]) * t; const out = Math.min(c, COLS - c), y = s.t < WEIR_FOOT - .025 ? s.y : Math.min(s.y, H.h(x, z) + (out > 1 ? BROOK : out ? 1 : .3)); pos.push(x, y, z); uv.push(run, t * (s.wl + s.wr)); deep.push(Math.max(-1, y - H.h(x, z)), s.murk, s.speed); }
+      const first = pos.length / 3, [own, other] = [s.l, s.r].map((e) => ownShare(s.t, s.x, s.z, e)), cut = (e: readonly number[], f: number): number[] => [s.x + (e[0] - s.x) * f, s.z + (e[1] - s.z) * f], l = cut(s.l, own), r = cut(s.r, other);
+      for (let c = 0; c <= COLS; c++) { const t = c / COLS, x = l[0] + (r[0] - l[0]) * t, z = l[1] + (r[1] - l[1]) * t; const out = Math.min(own < 1 ? COLS : c, other < 1 ? COLS : COLS - c), y = s.t < .06 ? s.y : Math.min(s.y, H.h(x, z) + (out > 1 ? s.t < WEIR_FOOT - .025 ? Infinity : BROOK : out ? 1 : .3)); pos.push(x, y, z); uv.push(run, t * (s.wl + s.wr)); deep.push(Math.max(-1, y - H.h(x, z)), s.murk, s.speed); }
       if (before >= 0) for (let c = 0; c < COLS; c++) { const a = before + c, b = first + c; index.push(a, b, a + 1, a + 1, b, b + 1); }
       before = first;
     });
