@@ -213,6 +213,8 @@ pub struct Others {
     /// Whose light is next, and whether it is looked for in this frame.
     turn: usize,
     looks: bool,
+    /// Somebody still has no light, as all the questions of a frame were taken.
+    waits: bool,
 }
 impl Default for Others {
     fn default() -> Self {
@@ -224,6 +226,7 @@ impl Default for Others {
             order: Vec::with_capacity(MOST),
             turn: 0,
             looks: false,
+            waits: false,
         }
     }
 }
@@ -314,8 +317,9 @@ impl Others {
         self.meet(others);
         self.sort(sight);
         let cone = sight.cone();
-        // Whose light is known already is looked at only in every second frame.
-        self.looks = !self.looks;
+        // Whose light is known already is looked at only in every second frame, and not while somebody still has none.
+        self.looks = !self.looks && !self.waits;
+        self.waits = false;
         let mut asked = 0;
         let order = std::mem::take(&mut self.order);
         for (rank, &i) in order.iter().enumerate() {
@@ -391,6 +395,7 @@ impl Others {
                     one.lit = true;
                 }
             }
+            self.waits |= !one.lit && asked == ASKED;
             let herd = one.steed.and_then(|s| herds[s.number()].as_mut());
             if let Some((_, crowd)) = herd.and_then(|h| h.far.as_mut())
                 && let (Some(w), Some((at, yaw))) = (&one.under.walker, one.under.stands)
