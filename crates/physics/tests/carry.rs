@@ -357,6 +357,34 @@ fn a_lift_takes_down_who_walks_about_past_a_bar_that_it_passes_through() {
 }
 
 #[test]
+fn whoever_walks_against_the_wall_of_a_shaft_stays_on_the_lift() {
+    // So narrow that it looks like a pit, which one is put back out of.
+    let keys = way(Vec3::new(0., 0.2, 0.), Vec3::new(0., 10.2, 0.));
+    let mut world = floor(0.0);
+    for (from, to) in [
+        (Vec3::new(-1.2, 3., -1.2), Vec3::new(-0.7, 14., 1.2)),
+        (Vec3::new(0.7, 3., -1.2), Vec3::new(1.2, 14., 1.2)),
+        (Vec3::new(-0.7, 3., -1.2), Vec3::new(0.7, 14., -0.7)),
+        (Vec3::new(-0.7, 3., 0.7), Vec3::new(0.7, 14., 1.2)),
+    ] {
+        world.extend(block(from, to));
+    }
+    let mut t = zone(&world, mover(&keys), &keys, false);
+    let mut w = on(Vec3::new(-6., 0.1, 0.));
+    let mut now = 0.0;
+    while now < 14.0 {
+        now += DT as f64;
+        t.set_time(now);
+        let to = if now < 5.0 { 0.0 } else { 3.0 };
+        let way = ((to - w.feet().x) * 3.0).clamp(-1.0, 1.0);
+        w.go(&t, &HERE, walks(Vec3::X * way), DT);
+        let high = w.feet().y - place(&keys, now).y;
+        assert!(now < 2.0 || high.abs() < 0.1, "{high} at {now}: {w:?}");
+    }
+    assert_eq!(w.counts.rescued + w.counts.freed, 0, "{w:?}");
+}
+
+#[test]
 fn a_wall_on_a_moving_deck_is_climbed_as_if_it_stood_still() {
     let keys = way(Vec3::new(0., 1., -20.), Vec3::new(0., 1., 20.));
     let mut t = zone(&floor(0.0), mover(&keys), &keys, true);
