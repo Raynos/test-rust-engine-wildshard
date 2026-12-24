@@ -309,8 +309,21 @@ fn same_things(s: &Shard<'_>, t: &Shard<'_>) -> Result<String, String> {
 }
 
 /// Checks that shard `new`, made by [`back`], shows what shard `old` does: the same tables, the same triangles
-/// in the same places at both ends of every change, and looks that differ by no more than the coarser steps.
+/// in the same places at both ends of every change, looks that differ by no more than the coarser steps, and no
+/// new edge between two clusters on the screen.
 pub fn same_pages(old: &[u8], new: &[u8]) -> Result<String, String> {
+    let (shown, rounded) = pages_as(old, new)?;
+    Ok(shown + &rounded? + &crate::sheen::screens(old, new)?)
+}
+/// The same for a file with finished light: what isn't only rounding is told and lets it pass, as long as no edge
+/// shows on the screen where a cluster with its highlights meets one that lost them.
+pub fn same_but_light(old: &[u8], new: &[u8]) -> Result<String, String> {
+    let (shown, rounded) = pages_as(old, new)?;
+    let screens = crate::sheen::screens(old, new)?;
+    Ok(shown + &rounded.unwrap_or_else(|e| format!("Finished light, so not held to rounding alone: {e}\n")) + &screens)
+}
+/// What the pages show, and whether they differ by rounding alone.
+fn pages_as(old: &[u8], new: &[u8]) -> Result<(String, Result<String, String>), String> {
     let (a, b) = (aligned(old), aligned(new));
     let old = &bytemuck::cast_slice::<u128, u8>(&a)[..old.len()];
     let new = &bytemuck::cast_slice::<u128, u8>(&b)[..new.len()];
@@ -416,8 +429,7 @@ pub fn same_pages(old: &[u8], new: &[u8]) -> Result<String, String> {
         }
     }
     out.push_str(&things);
-    out.push_str(&crate::rounds::compare(&a, &b)?);
-    Ok(out)
+    Ok((out, crate::rounds::compare(&a, &b)))
 }
 
 /// For each of the author's eight values the largest step between two that a zone file can hold in one group,

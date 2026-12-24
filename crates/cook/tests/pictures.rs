@@ -1,6 +1,6 @@
 //! Texture tiles with loss: small, good enough, and the same bytes each time.
 
-use ::cook::renew::{renew, renew_from, same, same_from};
+use ::cook::renew::{Form, renew, renew_from, same, same_from};
 use ::cook::picture::Texels;
 use ::cook::texture::sources_of;
 use format::zone::{TILES, Unpacker, ZoneFile, packing};
@@ -163,7 +163,7 @@ fn small_pictures_are_as_good() {
     );
     println!(
         "{}",
-        same_from(&shard, &small, Some(&sources)).expect("good enough")
+        same_from(&shard, &small, Form::default(), Some(&sources)).expect("good enough")
     );
     looks(&small, &plain, &sources);
     damage_is_refused(&small);
@@ -176,6 +176,7 @@ fn small_pictures_are_as_good() {
         same_from(
             &shard,
             &small,
+            Form::default(),
             Some(&sources_of(&pack(150)).expect("tiles"))
         )
         .is_err(),

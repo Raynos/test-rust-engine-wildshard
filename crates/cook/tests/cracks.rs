@@ -1956,7 +1956,14 @@ fn the_new_form_holds_the_same() {
     // Finished light in place of colour, normal, sun and sky isn't the same picture, and has to be refused.
     let frozen = cook::renew::Form { frozen: true, ..Default::default() };
     let (light, _) = cook::renew::renew_as(&file, frozen, None).expect("the form with finished light");
-    let e = same_pages(&file, &back(&light).expect("its pages")).expect_err("finished light passes for the same");
+    let lit = back(&light).expect("its pages");
+    let e = same_pages(&file, &lit).expect_err("finished light passes for the same");
+    // Who asks for it by name gets it, with that said. The file is held to its form, so it is no other.
+    println!("{}", cook::renew::same_from(&file, &light, frozen, None).expect("what was asked for"));
+    // What it does on the screen isn't let pass: clusters without highlights part from their neighbours that have them.
+    let parts = cook::back::same_but_light(&file, &lit).expect_err("finished light shows no edge");
+    assert!(parts.contains("part by more than 3 of 255 in") && !parts.contains(" in 0 of "), "{parts}");
+    cook::renew::same(&file, &light).expect_err("finished light that nobody asked for");
     println!("finished light: {e}");
     assert!(e.contains("more than rounding") || e.contains("material"), "{e}");
 

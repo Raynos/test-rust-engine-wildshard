@@ -361,6 +361,12 @@ impl<'a> Source<'a> {
         let coarse = self.parents[g as usize].iter().flat_map(|&p| &self.by_group[p as usize]);
         coarse.filter(|o| !o.has_uv()).any(|o| o.own().iter().any(|q| q.pos() == at))
     }
+    /// The widest step of places on a texture in the groups that were made from this one, or the least there is.
+    fn next_step(&self, g: u32) -> i8 {
+        let coarse = self.parents[g as usize].iter().map(|&p| &self.by_group[p as usize]);
+        let made = coarse.filter(|l| l.iter().any(|o| o.c.source == g));
+        made.flatten().filter(|o| o.has_uv()).map(|o| uv_step(o, self.metres(o.c))).max().unwrap_or(i8::MIN)
+    }
     /// Lamps that reach a cluster and stand still.
     pub fn lamps(&self, o: &Old<'_>) -> Vec<&format::Light> {
         let [x, y, z] = o.c.center;
@@ -803,6 +809,9 @@ fn renew_group(src: &Source<'_>, plans: &[Vec<Plan>], g: u32) -> Result<(Group, 
     let mut slots = Vec::new();
     // Clusters without triangles, for points of the far record: what the zone's top group becomes.
     let mut hidden: Vec<Hidden> = Vec::new();
+    let coarser = std::cell::OnceCell::new();
+    // By group and cluster: the step of its places on a texture.
+    let steps = std::cell::RefCell::new(FxHashMap::default());
     for (oi, (o, p)) in list.iter().zip(plan).enumerate() {
         let c = o.c;
         let grid = c.grid_log2 as i32;
@@ -822,6 +831,7 @@ fn renew_group(src: &Source<'_>, plans: &[Vec<Plan>], g: u32) -> Result<(Group, 
         for ((at, &was), &stays) in places.iter().zip(&p.order.points).zip(&p.stays) {
             let i = c.first_point as usize + was as usize;
             let mut q = look(src, o, i, p.parts[0], uv, &out.ranges, &lamps);
+            let step = uv;
             let fine = at.iter().map(|v| shift.saturating_sub(v.trailing_zeros())).max().unwrap_or(0);
             q.place = at.map(|v| v >> shift);
             q.fine_bits = fine as u8;
@@ -856,7 +866,22 @@ fn renew_group(src: &Source<'_>, plans: &[Vec<Plan>], g: u32) -> Result<(Group, 
                 // The picture slides towards an end long before it is reached, so it has to be the right one: what is off
                 // here comes on top of the rounding. The author's values don't slide, so an end needs none.
                 let near = |b: &(([u32; 3], u32), &There)| src.form.frozen || b.0.0[0] == 0;
-                let fits = best.as_ref().is_some_and(|b| near(b) && (!top || b.1.look == want));
+                // And in the right place on its texture, as finely as the group's coarser form is rounded. A corner of
+                // another group's can lie there too, with much coarser steps than those. Not where the coarser form
+                // has no picture, then the old end lay nowhere.
+                let slides = |a: &There| {
+                    let next = &src.by_group[a.group as usize][a.cluster as usize];
+                    if !o.has_uv() || !next.has_uv() {
+                        return false;
+                    }
+                    let mut steps = steps.borrow_mut();
+                    let step_there = *steps.entry((a.group, a.cluster)).or_insert_with(|| uv_step(next, src.metres(next.c)));
+                    let unit = 2f32.powi(step_there as i32);
+                    let slid = (0..2).map(|k| ((a.uv[k] / unit).round() * unit - uv[k]).abs()).fold(0.0, f32::max);
+                    let over = |step: i8| slid > 0.5 * 2f32.powi(step as i32);
+                    over(step) && over(*coarser.get_or_init(|| src.next_step(g))) && !src.bare_above(g, to.pos())
+                };
+                let fits = best.as_ref().is_some_and(|b| near(b) && (!top || b.1.look == want) && (src.form.frozen || !slides(b.1)));
                 let Some(((_, color), best)) = best.filter(|_| fits) else {
                     sums.nowhere += 1;
                     let (ci, pi) = hide(&mut hidden, list, plan, oi, t);
@@ -1486,15 +1511,16 @@ pub(crate) fn aligned(file: &[u8]) -> Vec<u128> {
 /// of the one is a proof of the other. Also that every ball and box holds what it should, and that no finer
 /// group can be wanted without the coarser ones above it.
 pub fn same(old: &[u8], new: &[u8]) -> Result<String, String> {
-    same_from(old, new, None)
+    same_from(old, new, Form::default(), None)
 }
-/// The same. Texture tiles that are packed with loss are held against `sources`.
-pub fn same_from(old: &[u8], new: &[u8], sources: Option<&[picture::Texels]>) -> Result<String, String> {
+/// The same for a file of that form. Texture tiles that are packed with loss are held against `sources`.
+pub fn same_from(old: &[u8], new: &[u8], form: Form, sources: Option<&[picture::Texels]>) -> Result<String, String> {
     let text = |e: format::Error| e.to_string();
     let copy = aligned(old);
     let file = &bytemuck::cast_slice::<u128, u8>(&copy)[..old.len()];
     let pages = aligned(&Shard::parse(file).and_then(|s| s.decode_all_pages()).map_err(text)?);
-    let src = Source::new(file, bytemuck::cast_slice(&pages))?;
+    let mut src = Source::new(file, bytemuck::cast_slice(&pages))?;
+    src.form = form;
     let bytes = aligned(new);
     let z = ZoneFile::read(&bytemuck::cast_slice::<u128, u8>(&bytes)[..new.len()]).map_err(text)?;
     if z.groups.records.len() != src.groups.len() {
