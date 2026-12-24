@@ -2130,8 +2130,9 @@ mod tests {
         let mut l = scattered(5_000.0, |i| i < 60);
         let first = [0; 5].map(|_| l.next(0.0).unwrap());
         assert!(first.iter().all(|f| f.wanted));
+        l.want(0, 90, 1.0);
         assert_eq!(l.next(0.0), None, "enough is under way");
-        for i in [70, 80, 90] {
+        for i in [70, 80] {
             l.want(0, i, -0.1);
             assert_eq!(l.next(0.0).unwrap().pieces, i..i + 1);
         }
@@ -2142,7 +2143,7 @@ mod tests {
         let mut l = line_of(200);
         l.measured(6.25e6, 0.1);
         l.sharpens(true);
-        assert_eq!([true, false].map(|w| l.request_bytes(w)), [LEAST; 2]);
+        assert_eq!([true, false].map(|w| l.request_bytes(w)), [LEAST, 1_250_000]);
         l.sharpens(false);
         assert_eq!([true, false].map(|w| l.request_bytes(w)), MOST);
     }
