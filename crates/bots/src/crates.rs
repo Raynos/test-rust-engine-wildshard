@@ -65,10 +65,10 @@ impl Yards {
 
     /// Where all things of a cell are, by their number: none where there are none.
     pub fn places(&self, world: &World, touch: &Touch, cell: [i32; 2]) -> Vec<Vec3> {
-        let homes = world
-            .kind(cell)
-            .map_or(&[][..], |k| &world.kinds[k].spots.crates);
-        let mut all = homes.to_vec();
+        let Some(kind) = world.kind(cell) else {
+            return Vec::new();
+        };
+        let mut all = world.kinds[kind].spots.crates.clone();
         let yard = self.0.iter().find(|y| y.cell == cell);
         for (thing, lies, _) in yard.iter().flat_map(|y| y.strewn.each()) {
             // What is on a lift counts from that.

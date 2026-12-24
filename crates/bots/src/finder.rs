@@ -1,6 +1,9 @@
 //! The thread that looks for ways, so that nobody who walks waits for it. It works for only a part of the time.
+//!
+//! In a page there is none: there all ways are known beforehand, and whoever asks has the answer at once.
 
 use crate::data::World;
+use crate::known::Known;
 use crate::paths::{DOWN, Feeler, Found, Goal, Need, Net, aboard};
 use glam::Vec3;
 use std::collections::HashMap;
@@ -56,6 +59,8 @@ pub struct Finder {
     /// Places that it knows, and how often it has forgotten a zone.
     known: Arc<[AtomicUsize; 2]>,
     asks: Option<Sender<(usize, usize, Ask)>>,
+    /// Instead of the thread.
+    knows: Option<(Known, Sender<(usize, Answer)>)>,
     pub answers: Receiver<(usize, Answer)>,
     thread: Option<JoinHandle<()>>,
 }
@@ -115,9 +120,28 @@ impl Finder {
             waiting,
             known,
             asks: Some(asks),
+            knows: None,
             answers,
             thread: Some(thread),
         }
+    }
+
+    /// One that never looks at any ground.
+    pub fn knowing(known: Known) -> Finder {
+        let (tells, answers) = channel();
+        Finder {
+            waiting: Arc::default(),
+            known: Arc::default(),
+            asks: None,
+            knows: Some((known, tells)),
+            answers,
+            thread: None,
+        }
+    }
+
+    /// The ways that it knows, if it is such a one.
+    pub fn knows(&mut self) -> Option<&mut Known> {
+        self.knows.as_mut().map(|k| &mut k.0)
     }
 
     /// How many places it knows, and how often it has forgotten all of a zone.
@@ -127,6 +151,11 @@ impl Finder {
 
     /// `kind`: of the zone that all its places count in. All but `Ask::Shut` are answered, in their order.
     pub fn ask(&self, who: usize, kind: usize, ask: Ask) {
+        if let Some((known, tells)) = &self.knows
+            && let Some(answer) = known.answer(kind, ask)
+        {
+            let _ = tells.send((who, answer));
+        }
         if let Some(a) = &self.asks {
             self.waiting.fetch_add(1, Relaxed);
             let _ = a.send((who, kind, ask));

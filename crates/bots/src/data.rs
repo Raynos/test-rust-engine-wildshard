@@ -3,8 +3,10 @@
 use format::solid::{SLOT, Solid};
 use format::worldfile::{WORLD_MAJOR, WorldFront};
 use format::zone::{SOLIDS, Unpacker, ZONE_MAJOR, ZoneFile};
+use format::{ClipKey, Mover};
 use glam::Vec3;
 use std::path::Path;
+use std::sync::Mutex;
 use touch::mover::Pose;
 use touch::{Ask, Carries, Loose, Near, Pages, Touch, Water, Winds, ZONES};
 
@@ -84,7 +86,12 @@ pub struct Kind {
     water: Option<Water>,
     carries: Option<Carries>,
     loose: Option<Loose>,
+    /// Somebody else has what is solid in it: see `World::wants`.
+    asks: bool,
 }
+
+/// What is solid, as somebody may ask for it.
+pub type Wants = Vec<Ask>;
 
 pub struct World {
     pub kinds: Vec<Kind>,
@@ -94,6 +101,8 @@ pub struct World {
     pub allowed: Vec<[i32; 2]>,
     /// What went wrong and doesn't matter much.
     pub notes: Vec<String>,
+    /// Solid shapes of zones of `Kind::told` that whoever has them should bring.
+    wants: Mutex<Wants>,
 }
 
 fn aligned(bytes: &[u8]) -> Vec<u128> {
@@ -132,7 +141,56 @@ impl Kind {
             water: None,
             carries: None,
             loose: None,
+            asks: false,
         }
+    }
+
+    /// A zone without its file: what the world's texts say of it, and what moves in it. What is solid there comes when
+    /// somebody asks for it.
+    pub fn told(
+        name: &str,
+        [winds, water, carries]: [&str; 3],
+        movers: &[Mover],
+        keys: &[ClipKey],
+        notes: &mut Vec<String>,
+    ) -> Kind {
+        let mut kind = Kind::empty(name);
+        kind.asks = true;
+        kind.hear([winds, water, carries], notes);
+        if let Some(c) = &mut kind.carries {
+            c.tie(movers, keys);
+            kind.spots.lifts = lifts(name, c, notes);
+        }
+        kind
+    }
+
+    /// What the world's texts say of it.
+    fn hear(&mut self, [winds, water, carries]: [&str; 3], notes: &mut Vec<String>) {
+        let mut odd = |what: &str, e: String| notes.push(format!("{}: {what}: {e}", self.name));
+        if let Some(t) = part(winds, &self.name) {
+            read_winds(t, &mut self.spots);
+            self.winds = Winds::read(t).map_err(|e| odd("winds", e)).ok();
+            let loose = Loose::read_all(&format!("zone {}\n{t}", self.name));
+            for (_, l) in loose.map_err(|e| odd("crates", e)).unwrap_or_default() {
+                self.spots.crates = (0..l.len()).map(|i| l.place(i)).collect();
+                self.loose = Some(l);
+            }
+        }
+        if let Some(t) = part(water, &self.name) {
+            self.water = Water::read(t).map_err(|e| odd("water", e)).ok();
+        }
+        if let Some(t) = part(carries, &self.name) {
+            self.carries = Carries::read(t).map_err(|e| odd("carries", e)).ok();
+        }
+    }
+
+    /// For the crates that everybody shares: `server::yards::Yards::add`.
+    pub fn shared(&self) -> Option<(Loose, Option<Carries>, Option<Water>)> {
+        Some((
+            self.loose.clone()?,
+            self.carries.clone(),
+            self.water.clone(),
+        ))
     }
 
     /// What is solid in a zone file of the new form, and what moves in it is tied to what carries people.
@@ -172,7 +230,7 @@ impl Kind {
     }
 
     pub fn is_solid(&self) -> bool {
-        !self.packs.is_empty()
+        self.asks || !self.packs.is_empty()
     }
 }
 
@@ -263,6 +321,16 @@ fn read_winds(text: &str, spots: &mut Spots) {
     }
 }
 
+/// Hands over an answer. None: it can't be had.
+pub fn put(pages: &mut Pages, ask: Ask, words: Option<&[u32]>) {
+    match ask {
+        Ask::Tables { zone } => {
+            pages.put_tables(zone, bytemuck::cast_slice(words.unwrap_or_default()))
+        }
+        Ask::Page { zone, page } => pages.put_page(zone, page, words),
+    }
+}
+
 /// The part of a text of many zones that is about one.
 fn part<'a>(text: &'a str, name: &str) -> Option<&'a str> {
     let all = text.strip_prefix("zone ")?;
@@ -284,15 +352,20 @@ pub fn homes(data: &Path, name: &str) -> Result<Vec<(String, [i32; 2])>, String>
     Ok(names.iter().enumerate().filter_map(home).collect())
 }
 
-/// `hash16` of what the world's texts say of a zone: its ladders, winds, water and lifts.
-pub fn told(data: &Path, name: &str, zone: &str) -> [u8; 16] {
+/// The world's texts, `name.winds`, `name.water` and `name.carries`: empty where there is none.
+pub fn texts(data: &Path, name: &str) -> [String; 3] {
+    ["winds", "water", "carries"].map(|ending| {
+        let bytes = std::fs::read(data.join(format!("{name}.{ending}")));
+        bytes.map_or(String::new(), |b| String::from_utf8_lossy(&b).into_owned())
+    })
+}
+
+/// `hash16` of what those say of a zone.
+pub fn told(texts: [&str; 3], zone: &str) -> [u8; 16] {
     let mut all = String::new();
-    for ending in ["winds", "water", "carries"] {
-        let text = std::fs::read_to_string(data.join(format!("{name}.{ending}")));
+    for text in texts {
         // An empty line at the end, by the zone's place in the file, is no change.
-        all += part(&text.unwrap_or_default(), zone)
-            .unwrap_or_default()
-            .trim_end();
+        all += part(text, zone).unwrap_or_default().trim_end();
         all.push('\0');
     }
     format::hash16(all.as_bytes())
@@ -304,10 +377,6 @@ impl World {
     pub fn open(data: &Path, name: &str, home: [i32; 2], wide: i32) -> Result<World, String> {
         let read =
             |name: String| std::fs::read(data.join(&name)).map_err(|e| format!("{name}: {e}"));
-        let text = |ending: &str| {
-            let bytes = std::fs::read(data.join(format!("{name}.{ending}")));
-            bytes.map_or(String::new(), |b| String::from_utf8_lossy(&b).into_owned())
-        };
         let file = read(format!("{name}.wsworld"))?;
         let (names, cells) = plan(&file).map_err(|e| format!("{name}.wsworld: {e}"))?;
         drop(file);
@@ -319,7 +388,7 @@ impl World {
             cells,
         );
         world.stay(home, wide);
-        let (winds, water, carries) = (text("winds"), text("water"), text("carries"));
+        let [winds, water, carries] = texts(data, name);
         let used: Vec<usize> = world
             .allowed
             .iter()
@@ -331,23 +400,7 @@ impl World {
             .enumerate()
             .filter(|k| used.contains(&k.0))
         {
-            let mut odd =
-                |what: &str, e: String| world.notes.push(format!("{}: {what}: {e}", kind.name));
-            if let Some(t) = part(&winds, &kind.name) {
-                read_winds(t, &mut kind.spots);
-                kind.winds = Winds::read(t).map_err(|e| odd("winds", e)).ok();
-                let loose = Loose::read_all(&format!("zone {}\n{t}", kind.name));
-                for (_, l) in loose.map_err(|e| odd("crates", e)).unwrap_or_default() {
-                    kind.spots.crates = (0..l.len()).map(|i| l.place(i)).collect();
-                    kind.loose = Some(l);
-                }
-            }
-            if let Some(t) = part(&water, &kind.name) {
-                kind.water = Water::read(t).map_err(|e| odd("water", e)).ok();
-            }
-            if let Some(t) = part(&carries, &kind.name) {
-                kind.carries = Carries::read(t).map_err(|e| odd("carries", e)).ok();
-            }
+            kind.hear([&winds, &water, &carries], &mut world.notes);
             // The whole file is read, and only what is solid is kept.
             let solid =
                 read(format!("{}.wshard", kind.name)).and_then(|b| kind.read(&b, &mut world.notes));
@@ -379,7 +432,23 @@ impl World {
             half: side / 2,
             allowed: Vec::new(),
             notes: Vec::new(),
+            wants: Mutex::default(),
         }
+    }
+
+    /// Bots may go to all cells within `wide` of `home` whose zones are here, and to no others.
+    pub fn allow(&mut self, home: [i32; 2], wide: i32) {
+        self.allowed.clear();
+        self.stay(home, wide);
+        let mut all = std::mem::take(&mut self.allowed);
+        all.retain(|c| self.kind(*c).is_some_and(|k| self.kinds[k].is_solid()));
+        self.allowed = all;
+    }
+
+    /// What somebody should bring: `pages.put_tables` or `put_page`, of each `Touch` that bots have.
+    pub fn wants(&self) -> Wants {
+        let all = self.wants.lock();
+        std::mem::take(&mut *all.unwrap_or_else(|e| e.into_inner()))
     }
 
     /// Chooses the cells that bots go to: the nearest first, as long as there aren't too many kinds.
@@ -425,22 +494,27 @@ impl World {
     /// Empty shapes, but with everything that isn't solid in them.
     pub fn touch(&self, moves: bool) -> Touch {
         let mut touch = Touch::new();
-        for (i, k) in self.kinds.iter().enumerate() {
-            let zone = i as u32;
-            if let Some(w) = &k.winds {
-                touch.put_winds(zone, w.clone());
-            }
-            if let Some(w) = &k.water {
-                touch.put_water(zone, w.clone());
-            }
-            if let (true, Some(c)) = (moves, &k.carries) {
-                touch.put_carries(zone, c.clone());
-            }
-            if let (true, Some(l)) = (moves, &k.loose) {
-                touch.put_loose(zone, l.clone());
-            }
+        for i in 0..self.kinds.len() {
+            self.tell(&mut touch, i, moves);
         }
         touch
+    }
+
+    /// Of one kind of zone all but what is solid.
+    pub fn tell(&self, touch: &mut Touch, kind: usize, moves: bool) {
+        let (k, zone) = (&self.kinds[kind], kind as u32);
+        if let Some(w) = &k.winds {
+            touch.put_winds(zone, w.clone());
+        }
+        if let Some(w) = &k.water {
+            touch.put_water(zone, w.clone());
+        }
+        if let (true, Some(c)) = (moves, &k.carries) {
+            touch.put_carries(zone, c.clone());
+        }
+        if let (true, Some(l)) = (moves, &k.loose) {
+            touch.put_loose(zone, l.clone());
+        }
     }
 
     /// The zones that somebody at a place of a cell may touch: its own first.
@@ -473,28 +547,37 @@ impl World {
         }
     }
 
+    /// The words that answer such an ask, for whoever has the zone files.
+    pub fn answer(&self, ask: Ask) -> Option<Vec<u32>> {
+        match ask {
+            Ask::Tables { zone } => Some(self.kinds[zone as usize].tables.clone()),
+            Ask::Page { zone, page } => {
+                let kind = &self.kinds[zone as usize];
+                let mut to = vec![0; SLOT];
+                let solid = Solid::trusted(bytemuck::cast_slice(&kind.tables)).ok()?;
+                let pack = kind.packs.get(page as usize)?;
+                if kind.raw {
+                    bytemuck::cast_slice_mut(&mut to[..])[..pack.len()].copy_from_slice(pack);
+                    let words = (&mut to[..]).try_into().ok()?;
+                    solid.finish(page as usize, pack.len(), words).ok()?;
+                } else {
+                    let words = (&mut to[..]).try_into().ok()?;
+                    solid.unpack(page as usize, pack, words).ok()?;
+                }
+                Some(to)
+            }
+        }
+    }
+
     /// Brings what was asked for.
     fn bring(&self, pages: &mut Pages, asks: &[Ask]) {
-        for ask in asks {
-            match *ask {
-                Ask::Tables { zone } => pages.put_tables(
-                    zone,
-                    bytemuck::cast_slice(&self.kinds[zone as usize].tables),
-                ),
-                Ask::Page { zone, page } => {
-                    let kind = &self.kinds[zone as usize];
-                    let mut to = Box::new([0; SLOT]);
-                    let solid = Solid::trusted(bytemuck::cast_slice(&kind.tables)).ok();
-                    let both = solid.zip(kind.packs.get(page as usize));
-                    let made = both.and_then(|(s, p)| {
-                        if kind.raw {
-                            bytemuck::cast_slice_mut(&mut to[..])[..p.len()].copy_from_slice(p);
-                            return s.finish(page as usize, p.len(), &mut to).ok();
-                        }
-                        s.unpack(page as usize, p, &mut to).ok()
-                    });
-                    pages.put_page(zone, page, made.map(|()| &to[..]));
-                }
+        for &ask in asks {
+            let (Ask::Tables { zone } | Ask::Page { zone, .. }) = ask;
+            if self.kinds[zone as usize].asks {
+                let all = self.wants.lock();
+                all.unwrap_or_else(|e| e.into_inner()).push(ask);
+            } else {
+                put(pages, ask, self.answer(ask).as_deref());
             }
         }
     }

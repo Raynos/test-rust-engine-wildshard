@@ -10,15 +10,21 @@
 //! - `bot`: what one of them is up to
 //! - `ways`: the same ways worked out beforehand, for a page without a server
 //! - `known`: answers by them what bots ask for
+//! - `line`: what they and the server say to each other, over the network or within a page
+//! - `crowd`: a moment of all of them
+//! - `life`: a page without a server: the server's room and the bots in one, without files, threads or a clock
 //! - `day`: where it goes, and what it wants to do there
 
 pub mod body;
 pub mod bot;
 pub mod crates;
+pub mod crowd;
 pub mod data;
 pub mod day;
 pub mod finder;
 pub mod known;
+pub mod life;
+pub mod line;
 pub mod paths;
 pub mod ways;
 

@@ -18,6 +18,10 @@ const WALKS: f32 = 4.0;
 
 /// Metres that somebody may get further in a moment.
 const REACH: f32 = 1.5;
+/// Metres a second of somebody who runs where nobody sees it.
+const RUNS: f32 = 6.5;
+/// Before it touches the ground again, so much of that has to be here, in metres to each side, and up and down.
+const GROUND: Vec3 = Vec3::new(3.0, 5.0, 3.0);
 
 pub struct Body {
     pub cell: [i32; 2],
@@ -35,6 +39,11 @@ pub struct Body {
     is_new: bool,
     /// Counts of walkers and riders that are no more.
     old: [u32; 2],
+    /// Nobody is near enough to see how it moves.
+    pub is_far: bool,
+    /// Where it is going right now, for as long as it glides, and how fast it does.
+    pub to: Option<Vec3>,
+    glides: Option<Vec3>,
 }
 
 impl Body {
@@ -51,6 +60,9 @@ impl Body {
             goes: None,
             is_new: true,
             old: [0; 2],
+            is_far: false,
+            to: None,
+            glides: None,
         }
     }
 
@@ -64,7 +76,14 @@ impl Body {
         let on_board = self.rider.as_ref().filter(|r| !r.mount().has_body);
         on_board.map_or(self.feet(), |r| r.feet())
     }
+    /// It moves along its way without touching anything.
+    pub fn glides(&self) -> bool {
+        self.glides.is_some()
+    }
     pub fn velocity(&self) -> Vec3 {
+        if let Some(v) = self.glides {
+            return v;
+        }
         self.rider
             .as_ref()
             .map_or(self.walker.velocity(), |r| r.velocity())
@@ -73,10 +92,11 @@ impl Body {
         self.rider.is_some()
     }
     pub fn stands(&self) -> bool {
-        match &self.rider {
-            Some(r) => r.rides(),
-            None => self.walker.stands_on().is_some(),
-        }
+        self.glides()
+            || match &self.rider {
+                Some(r) => r.rides(),
+                None => self.walker.stands_on().is_some(),
+            }
     }
     pub fn climbs(&self) -> bool {
         self.rider.is_none() && self.walker.climbing().is_some()
@@ -146,11 +166,55 @@ impl Body {
         }
     }
 
+    /// Whether it may glide from now on, or has to touch the ground again, which has to be here before.
+    fn wakes(&mut self, touch: &mut Touch, world: &World) {
+        if self.is_far {
+            // Not out of the middle of something.
+            let free = self.stands() && !self.climbs() && !self.swims() && !self.is_carried();
+            if free || self.is_new {
+                self.glides.get_or_insert(Vec3::ZERO);
+            }
+            return;
+        }
+        if self.glides() {
+            let at = self.feet() + Vec3::Y;
+            world.fetch(touch, &self.near, at, Vec3::ZERO, GROUND);
+            if touch.has(&self.near, at, Vec3::ZERO, GROUND) {
+                (self.glides, self.is_new) = (None, true);
+            }
+        }
+    }
+
+    fn glide(&mut self, touch: &Touch, wish: Wish, dt: f32) {
+        self.change_mount(touch);
+        let most = match &self.rider {
+            Some(r) => r.mount().fastest,
+            None if wish.run => RUNS,
+            None => WALKS,
+        };
+        let speed = wish.way.length().min(1.0) * most;
+        let to = self.to.unwrap_or(self.feet() + wish.way);
+        let by = (to - self.feet()).clamp_length_max(speed * dt);
+        self.walker.shift(-by);
+        if let Some(r) = &mut self.rider {
+            r.shift(-by);
+        }
+        if by.x.hypot(by.z) > 0.01 {
+            self.looks = by.x.atan2(by.z);
+        }
+        (self.glides, self.turned) = (Some(by / dt.max(1e-3)), 0.0);
+        self.settle();
+    }
+
     /// Goes on for `dt` seconds.
     pub fn go(&mut self, touch: &mut Touch, world: &World, wish: Wish, dt: f32) {
         (self.going, self.goes) = (wish.way * WALKS, None);
         let feet = self.feet();
         world.near(self.cell, feet, &mut self.near);
+        self.wakes(touch, world);
+        if self.glides() {
+            return self.glide(touch, wish, dt);
+        }
         // The walker takes no step whose end needs what isn't here, and all steps of a moment come
         // before the next look: so what is within reach of them must be here, too.
         let (at, wide, down) = self.walker.needs();

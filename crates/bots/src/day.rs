@@ -91,6 +91,19 @@ impl Day {
             been: HashMap::new(),
         }
     }
+
+    /// The same, but it knows where it was.
+    pub fn after(self, last: Day) -> Day {
+        Day {
+            been: last.been,
+            ..self
+        }
+    }
+}
+impl Default for Day {
+    fn default() -> Day {
+        Day::at([0, 0])
+    }
 }
 
 /// What all of them know: where nobody gets to.
@@ -259,6 +272,9 @@ impl Bot {
                 Thing::View => vec![0],
             };
             let failed = self.day.failed[thing as usize];
+            if self.body.glides() && !matches!(thing, Thing::View | Thing::Ladder) {
+                continue;
+            }
             // Twice in vain is enough for one stay, but one can always look about.
             if all.is_empty() || failed > 1 && thing != Thing::View {
                 continue;

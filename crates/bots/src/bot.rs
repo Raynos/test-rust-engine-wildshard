@@ -174,6 +174,9 @@ pub struct Bot {
     /// Where it was a second ago, how long ago that is, and whether it had moved then.
     was: (Vec3, f32),
     pub moves: bool,
+    /// Somebody else puts it elsewhere when nobody sees it, and has to: see `life`.
+    pub is_placed: bool,
+    pub is_lost: bool,
 }
 
 /// What came of a moment of doing something.
@@ -235,12 +238,30 @@ impl Bot {
             stood: 0.0,
             was: (Vec3::ZERO, 0.0),
             moves: false,
+            is_placed: false,
+            is_lost: false,
         }
+    }
+
+    /// The same bot with new plans, at a place of a cell, and first of all it goes this way.
+    pub fn put(&mut self, world: &World, cell: [i32; 2], way: Vec<Vec3>, runs: bool) {
+        let rng = self.rng.clone();
+        let been = std::mem::take(&mut self.day);
+        let tally = std::mem::take(&mut self.tally);
+        *self = Bot::new(self.number, world);
+        (self.rng, self.tally, self.is_placed) = (rng, tally, true);
+        self.day = Day::at(cell).after(been);
+        let at = way.first().copied().unwrap_or(Vec3::ZERO);
+        self.body = Body::new(cell, at + Vec3::Y * 0.1);
+        (self.anchor, self.spot, self.was) = (at, at, (at, 0.0));
+        let pace = if runs { Pace::Runs } else { Pace::Walks(0.9) };
+        self.script.push_back(Todo::Along(way, pace));
     }
 
     /// At a gate of one of the cells.
     fn comes_in(rng: &mut Rng, world: &World, n: usize) -> Body {
-        let cell = world.allowed[n % world.allowed.len()];
+        let cell = world.allowed.get(n % world.allowed.len().max(1));
+        let cell = cell.copied().unwrap_or_default();
         let side = SIDES[(n + n / 4) % 4];
         let aside = Vec3::new(flat(side).z, 0.0, flat(side).x) * rng.upto(-3.0, 3.0);
         Body::new(cell, gate(side, rng.upto(5.0, 9.0)) + aside + Vec3::Y * 0.3)
@@ -349,6 +370,10 @@ impl Bot {
 
     /// One moment of `dt` seconds.
     pub fn go(&mut self, now: &mut Now, dt: f32) {
+        if self.is_lost {
+            self.waves = None;
+            return self.body.go(now.touch, now.world, Wish::default(), dt);
+        }
         if let Some(w) = &mut self.asked {
             *w += dt;
         }
@@ -407,6 +432,12 @@ impl Bot {
             self.body.looks = to.x.atan2(to.z);
         }
         self.last = self.body.feet();
+        self.body.to = match self.script.front() {
+            Some(Todo::Along(p, _)) => p.get(self.leg).copied(),
+            Some(Todo::Up(l)) => Some(l.head + Vec3::Y * 0.1),
+            Some(Todo::Down(l)) => Some(l.foot + l.out * 0.9),
+            _ => None,
+        };
         let before = self.body.cell;
         self.body.go(now.touch, now.world, wish, dt);
         self.after(now, before, wants, dt);
@@ -471,7 +502,9 @@ impl Bot {
             self.forget();
             self.fails(now, "it got stuck");
         }
-        if self.still >= LEAVES {
+        if self.still >= LEAVES && self.is_placed {
+            self.is_lost = true;
+        } else if self.still >= LEAVES {
             self.tally.left += 1;
             let n = (self.rng.roll() * 1000.0) as usize;
             self.says(now, "leaves and comes in anew");
@@ -656,6 +689,15 @@ impl Bot {
 
     fn does(&mut self, todo: Option<Todo>, now: &mut Now) -> Goes {
         let Some(todo) = todo else { return Goes::Rests };
+        // Where nobody is near it does nothing that needs the ground.
+        let needs = matches!(
+            todo,
+            Todo::Swim(_) | Todo::Lift(_) | Todo::At(..) | Todo::Push(_)
+        );
+        if needs && self.body.glides() {
+            self.day.now = None;
+            return Goes::Fails("");
+        }
         let at = self.body.feet();
         let since = self.began.map_or(0.0, |b| now.time - b.0);
         if !matches!(

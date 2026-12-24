@@ -95,6 +95,7 @@ mod source;
 #[cfg(target_arch = "wasm32")]
 mod stable;
 #[cfg(target_arch = "wasm32")]
+#[cfg_attr(not(feature = "page"), allow(dead_code))]
 mod start;
 #[cfg(target_arch = "wasm32")]
 mod winds;

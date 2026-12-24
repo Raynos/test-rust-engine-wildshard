@@ -4,6 +4,7 @@ use crate::finder::{Answer, Ask};
 use crate::paths::{Found, Goal};
 use crate::ways::{Place, Ways, What};
 use glam::Vec3;
+use std::cell::RefCell;
 use std::sync::Arc;
 
 /// Somebody this near a way is on it: metres level, and up or down.
@@ -25,6 +26,42 @@ fn beside(at: Vec3, a: Vec3, b: Vec3) -> (Vec3, f32) {
     let part = (at - a).dot(by) / by.length_squared().max(1e-4);
     let there = a.lerp(b, part.clamp(0.0, 1.0));
     (there, level(at - there))
+}
+
+/// The ways of all kinds of zones that are here.
+pub struct Known {
+    /// By the number of the kind, with how many stops each of its lifts has.
+    zones: Vec<Option<(Ways, Vec<usize>)>>,
+    rng: RefCell<crate::Rng>,
+}
+
+impl Known {
+    pub fn new(seed: u32) -> Known {
+        Known {
+            zones: Vec::new(),
+            rng: RefCell::new(crate::Rng(seed)),
+        }
+    }
+
+    pub fn put(&mut self, kind: usize, ways: Ways, stops: Vec<usize>) {
+        if self.zones.len() <= kind {
+            self.zones.resize_with(kind + 1, || None);
+        }
+        self.zones[kind] = Some((ways, stops));
+    }
+
+    pub fn of(&self, kind: usize) -> Option<&Ways> {
+        self.zones.get(kind)?.as_ref().map(|z| &z.0)
+    }
+
+    /// All but `Ask::Shut` have an answer, also where nothing is known.
+    pub fn answer(&self, kind: usize, ask: Ask) -> Option<Answer> {
+        let roll = self.rng.borrow_mut().roll();
+        match self.zones.get(kind) {
+            Some(Some((ways, stops))) => ways.answer(ask, stops, roll),
+            _ => Ways::default().answer(ask, &[], roll),
+        }
+    }
 }
 
 impl Ways {
