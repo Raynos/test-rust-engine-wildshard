@@ -370,6 +370,28 @@ fn a_lift_goes_down_with_the_board_that_stands_before_its_landing() {
 }
 
 #[test]
+fn a_lift_keeps_the_board_that_is_beside_the_edge_of_its_landings() {
+    let keys = way(Vec3::new(0., 10.3, 0.), Vec3::new(0., 0.3, 0.));
+    let mut world = floor(0.0);
+    // Both edges are 0.2 m beside its middle. The one below is a little higher than the deck.
+    world.extend(block(Vec3::new(-3., 10., 0.2), Vec3::new(3., 10.3, 6.)));
+    world.extend(block(Vec3::new(-3., 0., 0.2), Vec3::new(3., 0.5, 6.)));
+    let mut t = zone(&world, mover(&keys), &keys, false);
+    let mut r = Rider::new(Vec3::new(0., 10.75, 0.), Vec3::ZERO, 0.0);
+    let mut now = 0.0;
+    while now < 60.0 {
+        now += DT as f64;
+        t.set_time(now);
+        r.go(&t, &HERE, Wish::default(), None, DT);
+        let deck = place(&keys, now).y;
+        let over = r.feet().y - deck;
+        assert!(over.abs() < 1.1, "{over} over it at {now}: {r:?}");
+        let between = (2.0..8.0).contains(&deck);
+        assert!(!between || r.rides_along(), "at {now}: {r:?}");
+    }
+}
+
+#[test]
 fn a_lift_takes_the_board_down_again_from_a_landing_with_a_low_ceiling() {
     // More than 1 cm a step, or the ceiling only holds the head back.
     let keys = way(Vec3::new(0., 0.3, 0.), Vec3::new(0., 10.3, 0.));
@@ -424,13 +446,22 @@ fn whoever_takes_a_ladder_from_a_deck_stays_on_it_when_the_deck_goes_on() {
             begins + 0.9,
             |_, _| {},
         );
+        // Their hands come to rest.
+        go(
+            &mut t,
+            &mut w,
+            Wish::default(),
+            begins + 0.9,
+            begins + 1.1,
+            |_, _| {},
+        );
         let held = w.feet();
         assert!(w.climbing().is_some() && held.y > from.y + 0.5, "{w:?}");
         go(
             &mut t,
             &mut w,
             Wish::default(),
-            begins + 0.9,
+            begins + 1.1,
             30.0,
             |w, now| {
                 let moved = w.feet().distance(held);

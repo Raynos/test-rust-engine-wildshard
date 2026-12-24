@@ -143,7 +143,9 @@ impl Held {
         wants: &mut f32,
         dt: f32,
     ) -> Option<Held> {
+        // Of several beside each other it is the one that they face and that is nearest.
         let mut close = None;
+        let mut best = f32::MIN;
         for n in near {
             let p = who.feet - n.at;
             if p.with_y(0.0).abs().max_element() > format::GROUND_CELL * 0.6 {
@@ -159,6 +161,10 @@ impl Held {
                     continue;
                 }
                 let into = -who.way.dot(face.out);
+                let fits = into.abs() - out.abs() * 0.5 - (aside.abs() - face.half).max(0.0);
+                if fits <= best {
+                    continue;
+                }
                 let means = if who.ground { TOWARDS } else { JUMPS_AT };
                 let near_top = if who.ground {
                     NEAR_TOP_ON_FOOT
@@ -174,7 +180,7 @@ impl Held {
                     && p.y > face.foot.y + 1.0
                     && (out > 0.0 || p.y > face.head.y - 1.0);
                 if front && who.velocity.y > -FALLS || behind {
-                    close = Some((*face, n.at, out, aside, behind, false));
+                    (close, best) = (Some((*face, n.at, out, aside, behind, false)), fits);
                 }
                 // Or on the floor there, on their way to it.
                 let on_top = who.ground && into < -TOWARDS && (p.y - face.head.y).abs() < 0.4;
@@ -187,7 +193,7 @@ impl Held {
                             .is_none()
                     });
                 if on_top && aside.abs() < face.half + 0.1 {
-                    close = Some((*face, n.at, out, aside, false, true));
+                    (close, best) = (Some((*face, n.at, out, aside, false, true)), fits);
                 }
             }
         }
