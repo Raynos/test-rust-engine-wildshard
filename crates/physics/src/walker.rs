@@ -870,8 +870,10 @@ impl Walker {
             self.carried.under = under;
         } else if out.length() <= RADIUS
             || (touch.still().sweep(near, &body(), middle(self.feet), out)).is_none()
+            || touch.still().out_of(near, &body(), middle(self.feet)) == out
         {
-            // Never out of a mover and through a wall.
+            // Never out of a mover and through a wall. Out of what stands still they always come, if nothing that
+            // moves has a share in it.
             let from = self.feet;
             self.feet += out;
             if out.length_squared() > 0.0001 {

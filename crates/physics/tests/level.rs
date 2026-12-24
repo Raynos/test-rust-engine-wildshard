@@ -84,3 +84,34 @@ fn the_withdrawn_cure_for_who_hangs_in_rock_is_not_back() {
     let walker = include_str!("../src/walker.rs");
     assert!(!walker.contains("falls_through") || walker.contains("&& leads_out("), "032864fa is back in walker.rs");
 }
+
+/// The rule that no mover pushes anybody through a wall once held people in rock where nothing moves: from inside it
+/// the way out is barred by the rock itself. They crept or stood there for good, and eight ways in the zones were lost.
+#[test]
+fn whoever_is_in_rock_that_stands_still_comes_out_and_walks_on() {
+    let wall = made::block(Vec3::new(-1.4, -9.0, -9.0), Vec3::new(-1.2, 9.0, 9.0));
+    let slope = |x: f32, z: f32| Vec3::new(x, x, z);
+    let slope = vec![
+        [slope(-9.0, -9.0), slope(-9.0, 9.0), slope(9.0, 9.0)],
+        [slope(-9.0, -9.0), slope(9.0, 9.0), slope(9.0, -9.0)],
+    ];
+    let beside = [made::floor(0.0), wall].concat();
+    for (rock, double, depths, far) in [
+        (&beside, false, &[0.05, 0.2, 0.35, 0.85][..], 6.0),
+        (&slope, false, &[0.05, 0.35, 0.55, 0.85], 6.0),
+        (&made::floor(0.0), true, &[0.95, 1.05, 1.15], 4.0),
+    ] {
+        let t = land(rock, double);
+        for deep in depths {
+            let mut w = Walker::new(Vec3::Y * (EYES - deep), Vec3::ZERO);
+            for _ in 0..90 {
+                let wish = Wish {
+                    way: Vec3::Z,
+                    ..Default::default()
+                };
+                w.go(&t, &HERE, wish, DT);
+            }
+            assert!(w.feet().z > far, "from {deep} m deep to {}", w.feet());
+        }
+    }
+}
