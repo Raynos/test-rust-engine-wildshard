@@ -33,7 +33,7 @@ const BESIDE_FRONTS: usize = 6;
 const LEAST: u64 = 256 << 10;
 const MOST: u64 = 4 << 20;
 /// Bytes between two wanted pieces that are fetched with them, rather than asking twice.
-const GAP: u64 = 64 << 10;
+const GAP: u64 = 8 << 10;
 /// The same where nothing is kept on disk: what comes along is seldom of use later.
 const GAP_IN_MEMORY: u64 = 4 << 10;
 /// Metres at which a metre of error is wanted away. As in the streamer.
@@ -409,7 +409,7 @@ impl Line {
         }
         let speed = speed.max(SPEED);
         let here = cell_of(&eye);
-        let mut all = Vec::new();
+        let (mut all, mut ids) = (Vec::new(), Vec::new());
         for (z, f) in self.files.iter_mut().enumerate() {
             let is_around = f.places.iter().any(|p| {
                 let cell = cell_of(p);
@@ -439,7 +439,7 @@ impl Line {
                 let near = places.iter().map(away).fold(f32::INFINITY, f32::min);
                 // The coarse looks of the zones around, then the rest of them, and then the coarse looks of
                 // the others, the nearest first.
-                let turn = match (is_around, p.first) {
+                let turn: u8 = match (is_around, p.first) {
                     (true, true) => 0,
                     (true, false) => 1,
                     _ => 2,
@@ -449,19 +449,20 @@ impl Line {
                     1 => (near - REACH * p.error).max(0.0) / speed,
                     _ => nearest,
                 };
-                all.push((turn, f.ahead[i], p.error, z, i));
+                // Of two that are needed at the same time, the coarser one comes first: without it the
+                // finer one can't show.
+                let key = [turn as u32, rising(f.ahead[i]), !rising(p.error), ids.len() as u32];
+                all.push(key.iter().fold(0, |k, &v| k << 32 | v as u128));
+                ids.push((z, i));
             }
         }
-        // Of two that are needed at the same time, the coarser one comes first: without it the
-        // finer one can't show.
-        all.sort_unstable_by(|a, b| {
-            let soon = a.0.cmp(&b.0).then(a.1.total_cmp(&b.1));
-            soon.then(b.2.total_cmp(&a.2))
-        });
+        // One number each, because there are tens of thousands.
+        all.sort_unstable();
         let mut left = self.room;
         self.order.clear();
         let mut is_far = false;
-        for (turn, _, _, z, i) in all {
+        for key in all {
+            let (turn, (z, i)) = ((key >> 96) as u8, ids[key as u32 as usize]);
             if turn == 2 && !std::mem::replace(&mut is_far, true) {
                 left = left.min(FAR_MOST[0]);
             }
@@ -959,6 +960,12 @@ impl Line {
     }
 }
 
+/// A number that sorts as the float does, by `total_cmp`.
+fn rising(v: f32) -> u32 {
+    let bits = v.to_bits();
+    bits ^ if v.is_sign_negative() { u32::MAX } else { 1 << 31 }
+}
+
 /// Cuts what comes of a request into its pieces.
 pub struct Cutter {
     /// Pieces that are still to come, the next one last: number, first byte, bytes.
@@ -981,6 +988,20 @@ impl Cutter {
             left: pieces.rev().map(piece).collect(),
             held: Vec::new(),
         }
+    }
+
+    /// For all that begin at this byte of the file or behind it.
+    pub fn from(at: u64, all: &[Piece]) -> Cutter {
+        let first = all.partition_point(|p| p.at < at);
+        Cutter {
+            at,
+            ..Cutter::of(first..all.len(), all)
+        }
+    }
+
+    /// The start of a piece whose end hasn't come, and where in the file it is.
+    pub fn begun(self) -> Option<(u64, Vec<u8>)> {
+        (!self.held.is_empty()).then_some((self.at, self.held))
     }
 
     /// The byte of the file that it takes next.
@@ -1025,6 +1046,49 @@ impl Cutter {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_number_rises_as_its_float_does() {
+        let all = [f32::NEG_INFINITY, -7.5, -1e-9, -0.0, 0.0, 1e-9, 0.3, 48.0, f32::INFINITY];
+        assert!(all.is_sorted_by(|a, b| rising(*a) < rising(*b)));
+    }
+
+    #[test]
+    fn what_a_front_brought_along_is_taken_from_the_next_request() {
+        let piece = |at, len| Piece {
+            at,
+            len,
+            ..Piece::default()
+        };
+        let all = [piece(2, 1), piece(10, 5), piece(16, 6), piece(22, 4)];
+        let file: Vec<u8> = (0..30).collect();
+        let is_right = |i: usize, bytes: &[u8]| {
+            let from = all[i].at as usize;
+            assert_eq!(bytes, &file[from..from + all[i].len as usize]);
+        };
+        let mut had = Vec::new();
+        let mut front = Cutter::from(10, &all);
+        front.add(&file[10..20], |i, bytes| {
+            is_right(i, bytes);
+            had.push(i);
+        });
+        let (at, begun) = front.begun().unwrap();
+        assert_eq!((at, &begun[..]), (16, &file[16..20]));
+        let mut next = Cutter::of(2..4, &all);
+        next.add(&begun, |_, _| panic!("none is whole yet"));
+        assert_eq!(next.at(), 20);
+        next.add(&file[20..26], |i, bytes| {
+            is_right(i, bytes);
+            had.push(i);
+        });
+        assert_eq!((had, next.is_done()), (vec![1, 2, 3], true));
+        // Up to the end of a piece, or into the bytes between two, there is no start of one.
+        for end in [15, 16] {
+            let mut front = Cutter::from(10, &all);
+            front.add(&file[10..end], is_right);
+            assert!(front.begun().is_none());
+        }
+    }
 
     #[test]
     fn a_request_is_cut_into_its_pieces_however_it_comes() {
@@ -1796,7 +1860,7 @@ mod tests {
 
     #[test]
     fn neighbours_share_a_request_across_a_small_gap_only() {
-        let sizes = [100, 40, 100, 100, 100];
+        let sizes = [100, 6, 100, 12, 100];
         let mut at = 0;
         let pieces = sizes.map(|kb| {
             let p = Piece {
@@ -1818,8 +1882,8 @@ mod tests {
             let all = std::iter::from_fn(|| l.next(0.0)).map(|f| f.pieces);
             all.collect::<Vec<_>>()
         };
-        assert_eq!(asked(u64::MAX, GAP), [0..3, 4..5], "40 KB between, then 100 KB");
-        assert_eq!(asked(u64::MAX, 8 << 10), [0..1, 2..3, 4..5], "a test asks for less");
+        assert_eq!(asked(u64::MAX, GAP), [0..3, 4..5], "6 KB between, then 12");
+        assert_eq!(asked(u64::MAX, 64 << 10), [0..5], "a test asks for more");
         assert_eq!(asked(0, GAP), [0..1, 2..3, 4..5], "nothing is kept on disk");
     }
 
