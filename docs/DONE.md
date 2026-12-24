@@ -137,10 +137,11 @@ few places were looked at.
 
 - [ ] **Ten zones in one world of 81 × 81, at full detail.** The seven test
       flights went over 2 of the 10 zones, and trees and props fell to 60% in
-      them. In films of four zones only Sky Reach has holes: it has no floor,
-      so sky shows between its islands and under its wall. Proof: a flight
-      over all ten zones without a hole, and land, trees and props at full
-      detail in each.
+      them. Films of four zones show sky only in Sky Reach, and sky between
+      and under Sky Reach's islands doesn't count. What counts there: the
+      wall under its roads ends in a straight edge, and is open under the
+      north gate. Proof: a flight over all ten zones without a hole, and
+      land, trees and props at full detail in each.
 - [ ] **Gliding, climbing, map, music, the spirit and eight heroes.** Only the
       music was counted: 11 pieces, tested on a stand-in page. Proof: glides
       and climbs in all ten zones, the map and the music in each on the real
