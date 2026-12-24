@@ -983,8 +983,8 @@ type Drawn<'a> = Vec<(Tri, &'a Colors)>;
 /// What is in front of a thing, in the source and in the step.
 enum Front<'a> {
     Leaves([Drawn<'a>; 2]),
-    /// Anything, and how far a surface may stray.
-    All(&'a [(Tri, &'a Colors, bool)], Drawn<'a>, f32),
+    /// Anything.
+    All(&'a [(Tri, &'a Colors, bool)], Drawn<'a>),
 }
 
 /// Draws and judges one thing from one side. `widest`: samples across the picture, at most.
@@ -1047,14 +1047,14 @@ fn look(
             s = whole;
             (l, drawn)
         }
-        (Some(Front::All(beside, front, reach)), Some(own)) => {
+        (Some(Front::All(beside, front)), Some(own)) => {
             let (mut before, after, o) = (view.empty(), mask(&front), ours(own));
             beside.iter().filter(|b| b.2).for_each(|(t, p, _)| view.draw(&mut before, t, p, &|_| true));
             let (seen, left) = (s.under(&before), o.under(&after));
             // Where the thing was, something may stand in front now that didn't quite before.
             let mut drawn = c.clone();
             for i in 0..drawn.depth.len() {
-                if !drawn.has(i) && s.has(i) && after.has(i) && after.depth[i] >= s.depth[i] - reach {
+                if !drawn.has(i) && s.has(i) && after.has(i) && after.depth[i] > s.depth[i] {
                     (drawn.depth[i], drawn.color[i]) = (after.depth[i], after.color[i]);
                 }
             }
@@ -1142,13 +1142,11 @@ impl Thing {
         let mut looks = vec![];
         // How far each triangle of a part is from the thing: its middle, and how far that is from its corners.
         let mut ways: FxHashMap<usize, Vec<(f32, f32)>> = FxHashMap::default();
-        // The same steps from further away are the same shape with fewer pixels: nothing new can break.
-        let mut last: [Vec<usize>; 3] = Default::default();
         for k in 0..DISTANCES {
             let away = near * (far / near).powf(k as f32 / (DISTANCES - 1) as f32);
             let reach = REACH * away / K_OVER_LIMIT / self.size + 0.01;
             let mut worst = Look { distance: away, ..Look::default() };
-            for (angle, last) in last.iter_mut().enumerate() {
+            for angle in 0..3 {
                 if only.is_some_and(|o| o != (away, angle as u8)) {
                     continue;
                 }
@@ -1170,11 +1168,6 @@ impl Thing {
                     // The source itself.
                     continue;
                 }
-                let steps: Vec<usize> = there.iter().map(|t| t.0).collect();
-                if !z.all && self.veils.is_empty() && only.is_none() && steps == *last {
-                    continue;
-                }
-                *last = steps;
                 if !z.all && first.is_some_and(|f| f.looks.iter().any(|l| l.distance == away && l.score < DOUBT)) {
                     continue;
                 }
@@ -1230,7 +1223,7 @@ impl Thing {
                     let source = self.leaves(None, eye, away, z);
                     Some(Front::Leaves([source, self.leaves(Some(reach * 2.0), eye, away, z)]))
                 } else if again {
-                    Some(Front::All(&beside, whole.front(z, room(reach), eye), reach))
+                    Some(Front::All(&beside, whole.front(z, room(reach), eye)))
                 } else {
                     None
                 };
@@ -1449,7 +1442,7 @@ mod tests {
             let all = |_: Vec3| true;
             let one = |a| {
                 let beside: Vec<_> = front[0].iter().zip(&paint).map(|(t, c)| (*t, c, true)).collect();
-                let front = Front::All(&beside, front[1].iter().copied().zip(&paint).collect(), 0.05);
+                let front = Front::All(&beside, front[1].iter().copied().zip(&paint).collect());
                 let box_ = bounds(&whole);
                 let own: Option<&dyn Fn(Vec3) -> bool> = Some(&all);
                 look(
@@ -1479,6 +1472,10 @@ mod tests {
         let below = [post(0.0, 1.0, 0.3), post(3.5, 8.0, 0.3)].concat();
         let l = score(&below, [&walls, &walls]);
         assert!(l.score > RED, "torn in sight: {l:?}");
+        // What stands right behind it doesn't stand for it.
+        let wall: Vec<Tri> = post(0.0, 9.0, 0.3).iter().map(|t| t.map(|p| p * Vec3::new(0.9, 1.0, 0.9))).collect();
+        let l = score(&[], [&wall, &wall]);
+        assert!(l.score > RED, "gone, and only what was behind it is left: {l:?}");
         // Itself in front of itself hides nothing.
         let l = score(&below, [&[], &below]);
         assert!(l.score > RED, "{l:?}");
