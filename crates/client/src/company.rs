@@ -138,7 +138,8 @@ impl Company {
         takes: f32,
     ) -> Option<String> {
         if others.is_empty() && self.people.is_empty() {
-            return None;
+            // The mounts that nobody rides any more still have to go.
+            return self.stable.go(r, others, dt);
         }
         self.sit(seated);
         let wrong = self.make(r).or_else(|| self.stable.go(r, others, dt));
