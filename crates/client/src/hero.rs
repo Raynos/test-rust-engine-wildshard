@@ -11,7 +11,7 @@ use gpu::hero::{DIPS, HeroPainter, Part, Stand, Tools};
 use gpu::js::{message, obj};
 use gpu::pools::Pools;
 use gpu::renderer::Renderer;
-use hero::{Climb, Follow, Hero, LENS, Look, Motion, Player, Ride, Saddle};
+use hero::{Climb, Follow, Hero, LENS, Look, Motion, Player, Ride};
 use js_sys::Uint8Array;
 use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::{JsFuture, spawn_local};
@@ -25,6 +25,7 @@ use crate::moves::Moves;
 use crate::others::Other;
 use crate::params::Choice;
 use crate::steeds::Steed;
+use crate::under::Under;
 use crate::who::Who;
 
 /// Something this many metres off, on the way to the sun, still lays its shadow on it.
@@ -45,12 +46,8 @@ pub const LOADS: usize = 1;
 const ON: usize = 2;
 pub const GONE: usize = 3;
 
-/// Seconds in which he is there, or gone again.
-const COMES: f32 = 0.35;
 /// The camera is as far off as on a board at this part of its speed: slow, and what a gallop adds.
 const FARTHER: [f32; 2] = [0.4, 0.4];
-/// Radians that he goes up and down with the ground at most.
-const CLIMBS: f32 = 0.45;
 
 #[derive(Default)]
 enum State {
@@ -93,7 +90,7 @@ pub struct OnFoot<'a> {
 
 /// One of the `SEATS`: somebody's body, here or on its way.
 #[derive(Default)]
-struct Body {
+pub struct Body {
     who: Option<Who>,
     state: State,
     inbox: Inbox,
@@ -104,7 +101,7 @@ struct Body {
 
 impl Body {
     /// The next step towards having it. Returns what went wrong, once.
-    fn load(
+    pub fn load(
         &mut self,
         (gpu, pools): (&Gpu, &Pools),
         to: &mut Option<HeroPainter>,
@@ -153,7 +150,7 @@ impl Body {
     }
 
     /// Nothing of it is on its way.
-    fn rests(&self) -> bool {
+    pub fn rests(&self) -> bool {
         matches!(self.state, State::Off | State::Ready)
     }
 }
@@ -181,12 +178,7 @@ struct Horse {
     steed: Option<&'static Steed>,
     body: Body,
     failed: bool,
-    player: Option<Player>,
-    /// How much of him is there, and how he is turned with the ground.
-    shows: f32,
-    tilt: Quat,
-    /// Where he was last, for as long as he fades.
-    stands: Option<(WorldPos, f32)>,
+    under: Under,
 }
 struct Now {
     worn: Worn,
@@ -426,7 +418,7 @@ impl Walks {
     /// Nobody is on foot, or they don't want to see anybody.
     pub fn leave(&mut self, r: &mut Renderer) {
         self.now = None;
-        (self.horse.player, self.horse.shows) = (None, 0.0);
+        self.horse.under = Under::default();
         for painter in r.heroes.iter_mut().flatten().chain(&mut r.mount) {
             painter.stand(&r.pools, None, |_, _| {});
         }
@@ -478,15 +470,18 @@ impl Walks {
         // The ground under the feet, or under the hooves.
         let ground = o.eyes.moved(Vec3::NEG_Y * o.feet.over());
         let on_horse = o.feet.is_on_horse();
-        motion.sits = (self.horse).go(r.mount.as_ref(), on_horse, &o, motion, ground, dt);
+        let ride = o.feet.riding().map(|r| Ride {
+            yaw: r.yaw,
+            bank: r.bank,
+            speed: r.speed,
+            low: r.low,
+            face: r.face,
+        });
+        let rides = ride.filter(|_| on_horse).map(|r| (r, ground));
+        let mount = r.mount.as_ref().map(|p| p.hero());
+        motion.sits = self.horse.under.go(mount, rides, motion, dt);
         if !on_horse {
-            motion.ride = o.feet.riding().map(|r| Ride {
-                yaw: r.yaw,
-                bank: r.bank,
-                speed: r.speed,
-                low: r.low,
-                face: r.face,
-            });
+            motion.ride = ride;
             motion.climb = o.feet.climbing().map(|c| Climb {
                 yaw: c.into.x.atan2(c.into.z),
             });
@@ -587,7 +582,7 @@ impl Walks {
             };
             if on_horse {
                 // From then on their shadow is in his.
-                part.shade *= 1.0 - self.horse.shows;
+                part.shade *= 1.0 - self.horse.under.shows;
             }
             let stand = Stand {
                 feet: feet.pos,
@@ -615,7 +610,7 @@ impl Walks {
         }
         r.ridden = on_horse;
         if let Some(painter) = &mut r.mount {
-            let (player, stands) = (&self.horse.player, self.horse.stands);
+            let (player, stands) = (&self.horse.under.player, self.horse.under.stands);
             let stand = player.as_ref().zip(stands).map(|(p, (at, yaw))| {
                 let stand = Stand {
                     feet: at.pos,
@@ -626,14 +621,14 @@ impl Walks {
                     follow: 1.0 - (-dt / BAKED).exp(),
                     feet_lit,
                     to_sun,
-                    shows: shot.shows * self.horse.shows,
+                    shows: shot.shows * self.horse.under.shows,
                     board: 0.0,
                     part: Part::ALL,
                     other: false,
                 };
                 (p, stand)
             });
-            let tilt = self.horse.tilt;
+            let tilt = self.horse.under.tilt;
             painter.stand(pools, stand.map(|s| s.1), |hero, bones| {
                 if let Some((player, _)) = stand {
                     player.matrices_on(hero, tilt, bones);
@@ -652,45 +647,7 @@ impl Horse {
     fn is(&self, steed: &'static Steed) -> bool {
         self.steed.is_some_and(|s| std::ptr::eq(s, steed))
     }
-
-    /// Goes on for `dt` seconds under somebody, or fades where he was left. Returns his saddle.
-    fn go(
-        &mut self,
-        painter: Option<&HeroPainter>,
-        ridden: bool,
-        o: &OnFoot,
-        motion: Motion,
-        ground: WorldPos,
-        dt: f32,
-    ) -> Option<Saddle> {
-        let step = dt / COMES;
-        self.shows = (self.shows + if ridden { step } else { -step }).clamp(0.0, 1.0);
-        let hero = painter.map(|p| p.hero());
-        let (Some(hero), true) = (hero, ridden || self.shows > 0.0) else {
-            (self.player, self.stands) = (None, None);
-            return None;
-        };
-        let Some(riding) = o.feet.riding().filter(|_| ridden) else {
-            // Nobody holds him any more. He stands where he was, and is gone in a moment.
-            return None;
-        };
-        let new = || Player::new(hero, riding.yaw);
-        let player = self.player.get_or_insert_with(new);
-        player.go(hero, motion, dt);
-        player.face(riding.yaw);
-        // Uphill his head goes up. To the side his legs make up for the slope.
-        let face = riding.face.normalize_or(Vec3::Y);
-        let ahead = Vec3::new(riding.yaw.sin(), 0.0, riding.yaw.cos());
-        let climb = (face.dot(ahead) / face.y.max(0.3)).atan();
-        let lean = Quat::from_rotation_z(riding.bank * LEANS * riding.speed);
-        let to = Quat::from_rotation_x(climb.clamp(-CLIMBS, CLIMBS)) * lean;
-        self.tilt = self.tilt.slerp(to, 1.0 - (-dt / 0.1).exp());
-        self.stands = Some((ground, riding.yaw));
-        player.saddle(hero, self.tilt, riding.speed)
-    }
 }
-/// Radians that he leans into the sharpest curve at a gallop.
-const LEANS: f32 = 0.16;
 
 /// After everything that the world still wants, unless the player waits for it.
 pub async fn fetch(url: &str, soon: bool) -> Result<Vec<u8>, String> {

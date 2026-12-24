@@ -9,6 +9,7 @@ use hero::Ride;
 use crate::camera::WorldPos;
 use crate::others::{MOST, Other};
 use crate::params::Choice;
+use crate::steeds::{KINDS, Steed};
 use crate::who::Who;
 
 /// Metres from the middle within which their rounds are.
@@ -48,11 +49,11 @@ pub struct MadeUp {
 }
 
 impl MadeUp {
-    /// `many` of them after `dt` more seconds. `feet`: where one stands oneself. `ground`: metres from there up to what is
+    /// `many` of them after `dt` more seconds, the first few on mounts. `feet`: where one stands oneself. `ground`: metres from there up to what is
     /// first met on the way down so far, if anything is known there.
     pub fn go(
         &mut self,
-        many: usize,
+        (many, riders): (usize, usize),
         feet: WorldPos,
         dt: f32,
         ground: impl Fn(WorldPos, f32) -> Option<f32>,
@@ -63,7 +64,12 @@ impl MadeUp {
         self.time += dt;
         self.all.clear();
         for i in 0..many {
-            let mut o = one(i as u32 + 1, middle, self.time);
+            let id = i as u32 + 1;
+            let mut o = if i < riders {
+                rider(id, middle, self.time)
+            } else {
+                one(id, middle, self.time)
+            };
             let [to, now, high] = &mut self.grounds[i];
             if (i + many - self.turn) % many < LOOK {
                 // Not from up in their jump.
@@ -81,6 +87,37 @@ impl MadeUp {
         }
         self.turn = (self.turn + LOOK) % many.max(1);
         &self.all
+    }
+}
+
+/// Everybody has another mount and another pace than the one before.
+fn rider(id: u32, middle: WorldPos, time: f32) -> Other {
+    let i = id as usize - 1;
+    let steed = Steed::numbered(i % KINDS);
+    let mount = steed.map(|s| s.mount);
+    let paces = mount.and_then(|m| m.paces).unwrap_or_default();
+    // They stand, walk, and so on up to a gallop.
+    let pace = [0.0, paces[0], paces[1], paces[2], paces[3]][(i / KINDS + i) % 5];
+    let wide = 3.0 + pace * 1.2;
+    let angle = dice(id, 6) * TAU + time * pace / wide;
+    let (sin, cos) = angle.sin_cos();
+    let velocity = Vec3::new(-sin, 0.0, cos) * pace;
+    let yaw = (-sin).atan2(cos);
+    let home = Vec3::new(((i * 7) % 5) as f32 - 2.0, 0.0, -9.0 - wide);
+    Other {
+        at: middle.moved(home + Vec3::new(cos, 0.0, sin) * wide),
+        velocity,
+        yaw,
+        on_ground: true,
+        ride: Some(Ride {
+            yaw,
+            bank: -0.3,
+            speed: pace / mount.map_or(1.0, |m| m.fastest),
+            low: 0.0,
+            face: Vec3::Y,
+        }),
+        steed,
+        ..one(id, middle, time)
     }
 }
 
@@ -161,7 +198,7 @@ mod tests {
         let dt = 1.0 / 60.0;
         let mut before: Vec<Other> = Vec::new();
         for frame in 0..600 {
-            let now = crowd.go(200, middle, dt, ground).to_vec();
+            let now = crowd.go((200, 9), middle, dt, ground).to_vec();
             assert_eq!(now.len(), 200);
             for (a, b) in before.iter().zip(&now) {
                 assert_eq!(a.id, b.id);
@@ -175,6 +212,6 @@ mod tests {
             before = now;
         }
         assert!(before.iter().filter(|o| o.ride.is_some()).count() > 5);
-        assert!(crowd.go(0, middle, dt, ground).is_empty());
+        assert!(crowd.go((0, 0), middle, dt, ground).is_empty());
     }
 }

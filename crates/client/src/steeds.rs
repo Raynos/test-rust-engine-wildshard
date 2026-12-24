@@ -35,7 +35,17 @@ static STEEDS: [Steed; 2] = [
     },
 ];
 
+/// So many kinds there are.
+pub const KINDS: usize = STEEDS.len();
+
 impl Steed {
+    /// Its place among them all, and which one has it.
+    pub fn number(&self) -> usize {
+        (STEEDS.iter().position(|s| std::ptr::eq(s, self))).unwrap_or(0)
+    }
+    pub fn numbered(number: usize) -> Option<&'static Steed> {
+        STEEDS.get(number)
+    }
     /// By who lives in the zone.
     pub fn of(who: Option<Who>) -> &'static Steed {
         let own = who.and_then(|w| STEEDS.iter().find(|s| Who::of_zone(s.zone) == Some(w)));

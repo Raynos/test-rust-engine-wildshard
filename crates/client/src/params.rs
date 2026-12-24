@@ -93,6 +93,8 @@ pub struct Params {
     pub change: f32,
     /// A made-up crowd, to look at and to measure: `made_up.rs`.
     pub crowd: usize,
+    /// So many of them ride, close by.
+    pub riders: usize,
     /// Samples a pixel: 1, or 4 for smooth edges.
     pub aa: u32,
     /// How many times as far out all plants of a field stand. 0 is no plants.
@@ -158,6 +160,7 @@ impl Default for Params {
             hero: Choice::Zones,
             change: crate::change::TAKES,
             crowd: 0,
+            riders: 0,
             aa: 4,
             plants: 1.0,
             detail: 1.0,
@@ -288,6 +291,7 @@ impl Params {
             }
             "change" => self.change = between(value, 0.0, 60.0)?,
             "crowd" => self.crowd = between(value, 0, crate::others::MOST)?,
+            "riders" => self.riders = between(value, 0, crate::others::MOST)?,
             "aa" => self.aa = value.parse().ok().filter(|n| matches!(n, 1 | 4))?,
             "plants" => self.plants = between(value, 0.0, 4.0)?,
             "detail" => self.detail = between(value, 0.25, 2.0)?,

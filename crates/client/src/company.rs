@@ -6,7 +6,7 @@ use std::rc::Rc;
 
 use glam::Vec3;
 use gpu::crowd::{CrowdPainter, Parts};
-use gpu::hero::{DIPS, SEATS, Stand};
+use gpu::hero::{DIPS, Part, SEATS, Stand};
 use gpu::renderer::Renderer;
 use wasm_bindgen_futures::spawn_local;
 
@@ -14,6 +14,8 @@ use crate::crowd::{Kind, Others, PLACES, Sight};
 use crate::feet::Feet;
 use crate::hero::{BAKED, EASE, SUN};
 use crate::others::Other;
+use crate::stable::Stable;
+use crate::steeds::KINDS;
 use crate::who::Who;
 use crate::world::World;
 
@@ -22,6 +24,9 @@ type Inbox = Rc<RefCell<Option<Result<CrowdPainter, String>>>>;
 #[derive(Default)]
 pub struct Company {
     people: Others,
+    stable: Stable,
+    /// Whose mount stands at each place, by kind.
+    mounted: [[bool; PLACES]; KINDS],
     /// The painter that is on its way, and whose.
     comes: Option<(usize, Inbox)>,
     /// Whose seat each is, by seat as all that follows, and whether their crowd can't be had.
@@ -136,10 +141,12 @@ impl Company {
             return None;
         }
         self.sit(seated);
-        let wrong = self.make(r);
+        let wrong = self.make(r).or_else(|| self.stable.go(r, others, dt));
+        let ready: [bool; KINDS] = std::array::from_fn(|k| Stable::has(r, k));
         let Renderer {
             crowds,
             others: near,
+            steeds,
             pools,
             ..
         } = r;
@@ -154,6 +161,7 @@ impl Company {
             others,
             sight,
             &mut kinds,
+            &std::array::from_fn(|k| Some(steeds.get(k).filter(|_| ready[k])?[0].hero())),
             |cell| world.hero_of(cell),
             |cell| world.light_at(cell).0,
             dt,
@@ -172,6 +180,7 @@ impl Company {
             sun,
             lit,
             turn,
+            mounted,
             ..
         } = self;
         people.nearest(sight.eye, |place, k, n| {
@@ -213,6 +222,43 @@ impl Company {
                 });
             }
         });
+        let mut here = [[false; PLACES]; KINDS];
+        people.mounts(|place, m| {
+            let Some(painter) = steeds.get_mut(m.kind).and_then(|s| s.get_mut(place)) else {
+                return;
+            };
+            here[m.kind][place] = true;
+            let (space, to_sun) = world.light_at(m.at.cell);
+            let at = Stand {
+                feet: m.at.pos,
+                from_camera: m.at.from(sight.eye),
+                yaw: m.yaw,
+                space,
+                light: [sun[place], 1.0],
+                follow: if mounted[m.kind][place] {
+                    1.0 - (-dt / BAKED).exp()
+                } else {
+                    1.0
+                },
+                feet_lit: lit[place],
+                to_sun,
+                shows: m.shows,
+                board: 0.0,
+                part: Part::ALL,
+                other: true,
+            };
+            painter.stand(pools, Some(at), |hero, bones| {
+                m.player.matrices_on(hero, m.tilt, bones)
+            });
+        });
+        for (kind, was) in mounted.iter().enumerate() {
+            for place in (0..PLACES).filter(|&p| was[p] && !here[kind][p]) {
+                if let Some(painter) = steeds.get_mut(kind).and_then(|s| s.get_mut(place)) {
+                    painter.stand(pools, None, |_, _| {});
+                }
+            }
+        }
+        *mounted = here;
         *turn = (*turn + 1) % PLACES;
         for k in 0..SEATS {
             for (place, painter) in near[k].iter_mut().enumerate() {

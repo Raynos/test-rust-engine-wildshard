@@ -51,6 +51,7 @@ pub mod steps;
 #[cfg(target_arch = "wasm32")]
 pub mod store;
 pub mod tally;
+pub mod under;
 pub mod ups;
 pub mod who;
 pub mod zone;
@@ -86,6 +87,8 @@ mod page;
 mod shared;
 #[cfg(target_arch = "wasm32")]
 mod source;
+#[cfg(target_arch = "wasm32")]
+mod stable;
 #[cfg(target_arch = "wasm32")]
 mod start;
 #[cfg(target_arch = "wasm32")]
