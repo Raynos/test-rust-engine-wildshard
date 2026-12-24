@@ -106,7 +106,13 @@ fn from_tables(bytes: &[u8], shard: &format::Shard<'_>, rides: &[(u32, u32)]) ->
     let (from, to) = (3 + groups * 2, 3 + groups * 2 + clumps * 9);
     let mut words = costs[..from].to_vec();
     for c in costs[from..to].as_chunks::<9>().0 {
-        words.extend(c);
+        // Older tables have clumps of copies that stand far apart, and whoever stands inside such a clump is near to all
+        // of them. Newer ones cut them into patches of 48 m; so much of a cap gives the same MB within 0.2.
+        let mut c = *c;
+        if f32::from_bits(c[4]) > 1.0 {
+            c[3] = f32::from_bits(c[3]).min(35.0).to_bits();
+        }
+        words.extend(&c);
         words.push(rides.iter().find(|r| r.0 == c[5]).map_or(0, |r| r.1 + 1));
     }
     words.extend(&costs[to..]);
