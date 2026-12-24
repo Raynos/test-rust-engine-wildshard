@@ -1,4 +1,5 @@
 //! Rapier queries over streamed solid pages.
+mod aboard;
 mod boat;
 mod body;
 mod carry;
@@ -19,9 +20,11 @@ mod horse;
 mod index;
 mod rider;
 mod scene;
+mod ship;
 pub use horse::{BOAR, CAMEL, ELK, HORSE};
-pub use rider::{BOARD, FASTEST, HOVERS, Hull, Mount, OnWater, Rider, Riding, Sails};
+pub use rider::{BOARD, FASTEST, Flies, HOVERS, Hull, Mount, OnWater, Rider, Riding, Sails, Spar};
 pub use scene::Moved;
+pub use ship::{ADRIFT, SHIP};
 mod climb;
 pub use climb::Climbing;
 mod swim;

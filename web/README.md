@@ -434,7 +434,18 @@ waves. She does 13 m/s, 16 with Shift, about half of that against the wind, turn
 and jetties stop her. H again gets off: onto dry ground within 6 m, or else into the water beside her. Her numbers are
 in `crates/physics/src/boat.rs`.
 
-All four need the zone's solid shapes, which come after the picture. A zone cooked before
+In Sky Reach, H brings the Kestrel (`data/ship.wshero`, 0.4 MB), a small flying ship. She comes under whoever calls,
+also in the middle of a fall, but not under a low roof. She does 21 m/s, 27 with Shift. She climbs and sinks where one
+looks, and with Space and Q. Rock stops her, her sail and her fans, so she fits through no low bridge, the wind
+tunnels let her in nowhere, and she never leaves her zone. H again lets go of the helm: she comes to rest and hovers
+there, and one stands on her deck, may jump off onto an island, and finds her where she was. H within 6 m of her takes
+the helm again; from further off it calls her. Others can stand on her deck while she flies
+(`crates/physics/src/aboard.rs`). Her numbers are in `crates/physics/src/ship.rs`.
+
+Where the sail of the boat or the ship would hide whoever the camera follows, one sees through it
+(`hero_is_in_the_way` in `crates/gpu/src/wgsl/hero_own.wgsl`).
+
+All of these need the zone's solid shapes, which come after the picture. A zone cooked before
 2026-12-22 has none: the page says so, nothing in it stops the camera, and F stays in flight.
 Scripts' poses and flights, and P, always switch noclip on.
 

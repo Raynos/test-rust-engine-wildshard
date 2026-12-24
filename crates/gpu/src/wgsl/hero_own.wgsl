@@ -24,6 +24,22 @@ fn hero_unshaded(at: vec3f, soft: f32) -> f32 {
 // Fades in a pattern, so that it needs no order.
 fn hero_grain(px: vec2f) -> f32 { return fract(52.9829189 * fract(dot(floor(px), vec2f(0.06711056, 0.00583715)))); }
 fn hero_shown() -> f32 { return hero.low.w; }
+// Where a sail would hide whoever the camera follows one sees through it, in the same pattern: all round them, as far
+// as the tangents of these angles, and whatever is right before the lens. So much of it is left.
+const HERO_HOLE = vec2f(0.17, 0.36);
+const HERO_VEIL = 0.12;
+fn hero_is_in_the_way(pos: vec3f, px: vec2f) -> bool {
+  let c = hero.clear;
+  if (c.w <= 0.0 || pos.y < c.w) { return false; }
+  let far = max(length(c.xyz), 0.01);
+  let at = pos + hero.rel.xyz;
+  let along = dot(at, c.xyz) / far;
+  let aside = length(at - c.xyz * (along / far));
+  let before = 1.0 - smoothstep(far - 1.3, far - 0.3, along);
+  let round = 1.0 - smoothstep(HERO_HOLE.x, HERO_HOLE.y, aside / max(along, 0.1));
+  let open = before * max(round, 1.0 - smoothstep(1.5, 3.0, along));
+  return hero_grain(px) >= 1.0 - open * (1.0 - HERO_VEIL);
+}
 // Others change into the ones of a crowd (`place.y`), and then a spirit has to do it in that pattern too. One's own
 // gets clearer.
 fn hero_clear() -> f32 { return select(hero.low.w, 1.0, hero.place.y == 1u); }

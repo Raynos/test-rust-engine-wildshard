@@ -4,8 +4,8 @@
 use crate::body::Body;
 use crate::pool::{Here, Near, Pages, Touch};
 use crate::rider::{
-    HOPS, Hull, Mount, OnWater, RADIUS, Rider, SKIN, STALLED, STANDS, Sails, apart, body, middle,
-    toward, way_of,
+    HOPS, Hull, Mount, OnWater, RADIUS, Rider, SKIN, STALLED, STANDS, Sails, Spar, apart, body,
+    middle, toward, way_of,
 };
 use crate::swim::FLOATS;
 use crate::walker::{EYES, STEP, TALL, Wish};
@@ -37,12 +37,14 @@ pub static BOAT: Mount = Mount {
         long: 1.7,
         radius: 0.9,
         above: 0.55,
+        spars: &[],
     }),
     // The way that the wind's streaks go on Driftwood's water (`zones/driftwood/shaders/water.ts`).
     sails: Some(Sails {
         blows: [0.8, 0.6],
         left: 0.55,
     }),
+    flies: None,
 };
 
 /// Metres below the water at which it is asked for.
@@ -53,9 +55,13 @@ const LANDS: f32 = 2.0;
 const STEPS: f32 = 0.5;
 /// Metres that a hull is put aside in one step at most, by turning against something.
 const ASIDE: f32 = 0.04;
+/// The same for one with wings, whose tips go round faster.
+const ASIDE_WIDE: f32 = 0.12;
 const WEDGED: f32 = 0.004;
 /// Metres a second back the way it came, once it has been stuck for a while.
 const POLES_OFF: f32 = 3.0;
+/// And in the air, where it soon is as fast again.
+const BACKS_OFF: f32 = 6.0;
 /// A boat comes to water that is so deep, so far away at most, and so far above or below, in metres. Nothing
 /// is over it for so many.
 const DEEP: f32 = 1.2;
@@ -71,26 +77,84 @@ const BESIDE: f32 = 1.7;
 const GOES_OVER: f32 = 2.4;
 
 impl Hull {
-    fn body(&self, yaw: f32) -> Body {
+    pub(crate) fn body(&self, yaw: f32) -> Body {
         Body {
             radius: self.radius,
             half: way_of(yaw) * self.long,
         }
     }
-    /// The way out of everything, level, for a hull whose middle is at `at`. None: there is no short one.
-    fn out(&self, touch: Here, near: &[Near], at: Vec3, yaw: f32) -> Option<Vec3> {
+    /// All that is solid of it, and where that is from the hull's middle.
+    pub(crate) fn bodies(&self, yaw: f32) -> impl Iterator<Item = (Body, Vec3)> {
+        let (ahead, left) = (way_of(yaw), Vec3::new(yaw.cos(), 0.0, -yaw.sin()));
+        let spar = move |s: &Spar| {
+            let body = Body {
+                radius: s.radius,
+                half: left * s.across + ahead * s.along,
+            };
+            (body, ahead * s.ahead + Vec3::Y * (s.above - self.above))
+        };
+        [(self.body(yaw), Vec3::ZERO)]
+            .into_iter()
+            .chain(self.spars.iter().map(spar))
+    }
+    /// How far it reaches from its middle to any side, and how high.
+    pub(crate) fn reaches(&self) -> [f32; 2] {
+        let hull = [self.long + self.radius, TALL];
+        self.spars.iter().fold(hull, |[round, high], s| {
+            let far = Vec3::new(s.across, 0.0, s.along + s.ahead.abs()).length();
+            [round.max(far + s.radius), high.max(s.above + s.radius)]
+        })
+    }
+    /// Metres that it is deep in something, below 0, with its middle there.
+    fn deepest(&self, touch: Here, near: &[Near], (at, yaw): (Vec3, f32)) -> f32 {
+        self.bodies(yaw)
+            .map(|(body, by)| touch.deepest(near, &body, at + by).0)
+            .fold(0.0, f32::min)
+    }
+    /// Nothing is in it.
+    pub(crate) fn is_free(&self, touch: Here, near: &[Near], (at, yaw): (Vec3, f32)) -> bool {
+        self.bodies(yaw)
+            .all(|(body, by)| touch.out_of(near, &body, at + by) == Vec3::ZERO)
+    }
+    /// The way out of everything for a hull whose middle is at the first of `now` and that faces the second. Where
+    /// there is no short one it may still be wherever it isn't deeper in than at `was`. `level`: only to the side.
+    pub(crate) fn free(
+        &self,
+        touch: Here,
+        near: &[Near],
+        was: (Vec3, f32),
+        now: (Vec3, f32),
+        level: bool,
+    ) -> Option<Vec3> {
+        self.out(touch, near, now, level).or_else(|| {
+            let deep = |at| self.deepest(touch, near, at);
+            (deep(now) >= deep(was) - 1e-4).then_some(Vec3::ZERO)
+        })
+    }
+    fn out(&self, touch: Here, near: &[Near], (at, yaw): (Vec3, f32), level: bool) -> Option<Vec3> {
         let mut by = Vec3::ZERO;
+        let most = if self.spars.is_empty() {
+            ASIDE
+        } else {
+            ASIDE_WIDE
+        };
         for _ in 0..4 {
-            let out = touch.out_of(near, &self.body(yaw), at + by);
+            let out = self.bodies(yaw).fold(Vec3::ZERO, |out, (body, off)| {
+                out + touch.out_of(near, &body, at + by + out + off)
+            });
             if out.length_squared() < 1e-6 {
                 // Between two walls what one pushes the other pushes back.
-                let (deepest, _) = touch.deepest(near, &self.body(yaw), at + by);
+                let deepest = self.deepest(touch, near, (at + by, yaw));
                 return (deepest > -WEDGED).then_some(by);
             }
-            // As far to the side as it takes to come up out of a slope.
-            let level = out.with_y(0.0);
-            by += level * (out.length_squared() / level.length_squared().max(1e-9));
-            if by.length() > ASIDE {
+            by += if level {
+                // As far to the side as it takes to come up out of a slope.
+                let aside = out.with_y(0.0);
+                aside * (out.length_squared() / aside.length_squared().max(1e-9))
+            } else {
+                out
+            };
+            if by.length() > most {
                 return None;
             }
         }
@@ -131,6 +195,33 @@ impl Pages {
 }
 
 impl Rider {
+    /// Brings what `needs_room` to whoever calls it: their feet and speed, and `yaw`. None: it can't come.
+    pub fn called(
+        on: &'static Mount,
+        touch: &Touch,
+        near: &[Near],
+        (feet, velocity): (Vec3, Vec3),
+        yaw: f32,
+    ) -> Option<Rider> {
+        if on.flies.is_some() {
+            Rider::aloft(on, touch, near, (feet, velocity), yaw)
+        } else {
+            Rider::afloat(on, touch, near, feet, yaw)
+        }
+    }
+
+    /// Where the eyes are of somebody who gets off, and how fast they go then.
+    pub fn gets_off(&self, touch: &Touch, near: &[Near]) -> (Vec3, Vec3) {
+        if self.mount().flies.is_some() {
+            // It stays where it is, and they stand on its deck: see `aboard.rs`.
+            (self.eyes(), self.velocity())
+        } else if self.mount().water == OnWater::Floats {
+            (self.off_board(touch, near), Vec3::ZERO)
+        } else {
+            (self.eyes(), self.velocity())
+        }
+    }
+
     /// Brings what floats to the nearest water that is deep and wide enough for it, its bow away from whoever
     /// called it. `feet` and `yaw` are theirs. None: there is no such water near.
     pub fn afloat(
@@ -246,17 +337,7 @@ impl Rider {
             if open { f32::INFINITY } else { LANDS },
         );
         self.velocity.y = 0.0;
-        // Where there is no short way out it may still go wherever it isn't deeper in.
-        let was = std::cell::LazyCell::new(|| {
-            let old = hull.body(yaw);
-            touch.deepest(near, &old, start + up).0
-        });
-        let out = |at: Vec3, yaw: f32| {
-            hull.out(touch, near, at, yaw).or_else(|| {
-                let (now, _) = touch.deepest(near, &hull.body(yaw), at);
-                (now >= *was - 1e-4).then_some(Vec3::ZERO)
-            })
-        };
+        let out = |at: Vec3, now: f32| hull.free(touch, near, (start + up, yaw), (at, now), true);
         match out(self.at + up, self.yaw) {
             Some(by) => self.at += by,
             None => (self.yaw, self.turns) = (yaw, 0.0),
@@ -298,18 +379,29 @@ impl Rider {
         if let Some(sails) = self.mount().sails {
             self.sail = sails.over(self.sail, self.yaw, STEP);
         }
-        if self.trail[0].is_none_or(|p| p.distance(self.at) > 2.0) {
+        self.keep_on(pushed);
+    }
+
+    /// Notes where it was free, and frees it where it gets nowhere. True: it noted this place.
+    pub(crate) fn keep_on(&mut self, pushed: bool) -> bool {
+        let far = self.trail[0].is_none_or(|p| p.distance(self.at) > 2.0);
+        if far {
             self.trail = [Some(self.at), self.trail[0]];
             self.faced = [self.yaw, self.faced[0]];
         }
         self.push_on(pushed);
         if self.stalled <= STALLED {
-            return;
+            return far;
         }
         self.stalled = 0.0;
         if self.hops < HOPS {
             // Aground: off again, back the way that it came.
-            (self.velocity, self.hops) = (self.back() * POLES_OFF, self.hops + 1);
+            let off = if self.mount().flies.is_some() {
+                BACKS_OFF
+            } else {
+                POLES_OFF
+            };
+            (self.velocity, self.hops) = (self.back() * off, self.hops + 1);
         } else if let Some((free, faced)) =
             (self.trail[1].zip(Some(self.faced[1]))).or(self.trail[0].zip(Some(self.faced[0])))
         {
@@ -318,6 +410,7 @@ impl Rider {
             (self.yaw, self.turns) = (faced, 0.0);
             self.counts.freed += 1;
         }
+        false
     }
 
     fn left(&self) -> Vec3 {

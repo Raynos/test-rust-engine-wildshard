@@ -15,6 +15,8 @@ struct HeroRow {
   // While one body turns into another, in metres over the feet: it is there from x up to y, and above z it is
   // nothing but light; w = how much of all of it is light.
   change: vec4f,
+  // Whom the camera follows, from the camera. w = metres over the feet: what is higher doesn't hide them; 0: it may.
+  clear: vec4f,
   paints: array<vec4f, 64>,   // w = 1 for hair and cloth, from 2 on parts of a spirit
   bones: array<vec4f, 216>,   // three rows for each
 }

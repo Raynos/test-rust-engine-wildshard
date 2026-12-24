@@ -97,6 +97,8 @@ pub struct Mount {
     pub hull: Option<Hull>,
     /// It is as fast as the wind lets it.
     pub sails: Option<Sails>,
+    /// It goes up and down as its rider looks, and needs no ground. It has a hull, too.
+    pub flies: Option<Flies>,
 }
 
 /// What water is to it.
@@ -118,6 +120,20 @@ pub struct Hull {
     pub long: f32,
     pub radius: f32,
     pub above: f32,
+    /// What else of it is solid.
+    pub spars: &'static [Spar],
+}
+
+/// A capsule that lies level, across a hull or along it: a wing, or a mast laid down.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Spar {
+    /// Metres from its middle to that of either round end, to the side and along the way the hull faces.
+    pub across: f32,
+    pub along: f32,
+    pub radius: f32,
+    /// Its middle: so high over the same as the hull's, and so far before that.
+    pub above: f32,
+    pub ahead: f32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -128,7 +144,19 @@ pub struct Sails {
     pub left: f32,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Flies {
+    /// Metres a second that it goes straight up or down for a key.
+    pub lifts: f32,
+    /// Its rider goes no lower and no higher than this.
+    pub between: [f32; 2],
+}
+
 impl Mount {
+    /// It only comes where there is water or room enough for it: see `Rider::called`.
+    pub fn needs_room(&self) -> bool {
+        self.water == OnWater::Floats || self.flies.is_some()
+    }
     fn wades(&self) -> Option<f32> {
         match self.water {
             OnWater::Wades(deep) => Some(deep),
@@ -156,6 +184,7 @@ pub static BOARD: Mount = Mount {
     water: OnWater::Over,
     hull: None,
     sails: None,
+    flies: None,
 };
 
 /// How somebody stands on it: what a body with bones needs to know.
@@ -187,7 +216,7 @@ pub struct Rider {
     pub(crate) yaw: f32,
     pub(crate) turns: f32,
     /// The way the ground below faces, slowly.
-    face: Vec3,
+    pub(crate) face: Vec3,
     /// What is below is a road.
     road: bool,
     pub(crate) rides: bool,
@@ -395,9 +424,15 @@ impl Rider {
     pub fn needs(&self) -> [Vec3; 3] {
         let level = self.velocity.with_y(0.0);
         let falls = -self.velocity.y.min(0.0) * 0.1;
-        let round = 1.0 + self.on.hull.map_or(RADIUS, |h| h.long + h.radius);
-        let wide = Vec3::new(round, TALL * 0.5 + 1.5 + falls, round);
-        let way = level * (level.length() / (2.0 * self.on.stops) + 0.05);
+        let [round, high] = self.on.hull.map_or([RADIUS, TALL], |h| h.reaches());
+        let round = 1.0 + round;
+        let wide = Vec3::new(round, high - TALL * 0.5 + 1.5 + falls, round);
+        let goes = if self.on.flies.is_some() {
+            self.velocity
+        } else {
+            level
+        };
+        let way = goes * (goes.length() / (2.0 * self.on.stops) + 0.05);
         [middle(self.at), way, wide]
     }
 
@@ -405,7 +440,7 @@ impl Rider {
     pub fn go(&mut self, touch: &Touch, near: &[Near], wish: Wish, water: Option<f32>, dt: f32) {
         self.rest = (self.rest + dt.max(0.0)).min(STEP * 12.0);
         (self.carried.turned, self.carried.lifted) = (0.0, 0.0);
-        if wish.jump && (self.rides || self.jumps < self.on.jumps) {
+        if wish.jump && self.on.flies.is_none() && (self.rides || self.jumps < self.on.jumps) {
             // Riding off an edge uses up the first jump. A ramp adds to it.
             (self.jumps, self.velocity.y) = if self.rides {
                 (1, self.on.jump + self.velocity.y.clamp(0.0, 4.0))
@@ -421,8 +456,13 @@ impl Rider {
     }
 
     fn step(&mut self, touch: Here, near: &[Near], wish: Wish, water: Option<f32>) {
-        let (wish, run) = (wish.way, wish.run);
         self.before = self.at;
+        // Its own deck mustn't push it, and those of others don't.
+        let touch = if self.on.flies.is_some() {
+            touch.without_ships()
+        } else {
+            touch
+        };
         if let Some(by) =
             (self.carried).along(touch, near, &body(), middle(Vec3::ZERO), &mut self.at)
         {
@@ -440,18 +480,13 @@ impl Rider {
         }
         if let (OnWater::Floats, Some(hull)) = (self.on.water, self.on.hull) {
             let short = way != Vec3::ZERO && !touch.has(near, at, way, wide);
-            return self.float(
-                touch,
-                near,
-                Wish {
-                    way: wish,
-                    run,
-                    ..Default::default()
-                },
-                hull,
-                short,
-            );
+            return self.float(touch, near, wish, hull, short);
         }
+        if let Some(both) = self.on.hull.zip(self.on.flies) {
+            let short = way != Vec3::ZERO && !touch.has(near, at, way, wide);
+            return self.fly(touch, near, wish, both, water, short);
+        }
+        let (wish, run) = (wish.way, wish.run);
         // It floats rather than drowns, but it doesn't go there.
         let water = water.map(|w| w - self.on.wades().unwrap_or(0.0));
         let deep = self.on.wades().is_some() && self.is_deep_ahead(touch, near, water);
@@ -543,7 +578,7 @@ impl Rider {
         let ahead = way_of(self.yaw);
         let mut along = level.dot(ahead);
         let slip = (level - ahead * along) * (-self.on.grips * STEP).exp();
-        let top = if self.road || run && self.on.sails.is_some() {
+        let top = if self.road || run && (self.on.sails.is_some() || self.on.flies.is_some()) {
             self.on.fastest
         } else {
             self.on.off_road

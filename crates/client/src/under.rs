@@ -9,8 +9,6 @@ use crate::steeds::Steed;
 
 /// Seconds in which it is there, or gone again.
 const COMES: f32 = 0.35;
-/// Radians that it goes up and down with the ground at most.
-const CLIMBS: f32 = 0.45;
 /// Radians that a boat goes up and down with the waves at most, and seconds in which it follows them.
 const PITCHES: f32 = 0.16;
 const NODS: f32 = 0.35;
@@ -87,15 +85,15 @@ impl Under {
             player.face(ride.yaw);
             self.walker = None;
         }
-        // Uphill its head goes up. To the side its legs make up for the slope.
-        let face = ride.face.normalize_or(Vec3::Y);
-        let ahead = Vec3::new(ride.yaw.sin(), 0.0, ride.yaw.cos());
-        let climb = (face.dot(ahead) / face.y.max(0.3)).atan();
-        let ([leans, heels], [_, sail]) = (steed.leans, motion.trim);
-        self.sail = sail;
-        let lean = Quat::from_rotation_z((ride.bank * leans - sail * heels) * ride.speed);
-        let to = Quat::from_rotation_x(climb.clamp(-CLIMBS, CLIMBS) - self.nods) * lean;
-        self.tilt = self.tilt.slerp(to, 1.0 - (-dt / 0.1).exp());
+        self.sail = motion.trim[1];
+        let to = steed.tilt(&ride, self.sail, self.nods);
+        // Where others stand on it, it is just as they feel it.
+        let part = if steed.has_deck() {
+            1.0
+        } else {
+            1.0 - (-dt / 0.1).exp()
+        };
+        self.tilt = self.tilt.slerp(to, part);
         self.stands = Some((ground, ride.yaw));
         match (&self.player, &self.walker) {
             (Some(player), _) => player.saddle(hero, self.tilt, ride.speed),

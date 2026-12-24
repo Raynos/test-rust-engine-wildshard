@@ -19,6 +19,7 @@ fn hero_paint(which: u32) -> vec4f { return crowd_kind.paints[min(which, 63u)]; 
 fn hero_unshaded(at: vec3f, soft: f32) -> f32 { return 1.0; }
 fn hero_shown() -> f32 { return 1.0; }
 fn hero_clear() -> f32 { return 1.0; }
+fn hero_is_in_the_way(pos: vec3f, px: vec2f) -> bool { return false; }
 fn hero_grain(px: vec2f) -> f32 { return fract(52.9829189 * fract(dot(floor(px), vec2f(0.06711056, 0.00583715)))); }
 
 // From the coarse body into the fine one, and from one body into another, it goes pixel by pixel in a pattern: that

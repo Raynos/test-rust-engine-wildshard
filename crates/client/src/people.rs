@@ -2,10 +2,11 @@
 
 use glam::{Quat, Vec3};
 use hero::Ride;
-use net::{Answer, Company, Deck, Mine, News, Person, Shared, Stance, State, Welcome};
+use net::{Answer, Company, Deck, Id, Mine, News, Person, Shared, Stance, State, Welcome};
 use touch::mover::Pose;
 
 use crate::camera::WorldPos;
+use crate::feet::{OWN_SHIP, SHIPS, ship_of};
 use crate::others::Other;
 use crate::params::Choice;
 use crate::steeds::Steed;
@@ -20,6 +21,11 @@ const BOARD: u8 = 1;
 /// Metres between where somebody says they are and where this page has their deck. If it is more, the deck with that
 /// number is another one here: the other page has other zone files.
 const ANOTHER: f32 = 60.0;
+
+/// Added to somebody's `Other::id`, it is that of the ship that they have left.
+const LEFT: u32 = 1 << 16;
+/// A ship that somebody has left is only put elsewhere by what they say of it if that is so many metres off.
+const DRIFTS: f32 = 0.05;
 
 /// Oneself in this frame.
 #[derive(Clone, Copy, Debug)]
@@ -70,6 +76,29 @@ pub struct People {
     /// Where one's own body looked last.
     yaw: Option<f32>,
     others: Vec<Other>,
+    /// One's own number, by which others know one's ship.
+    id: Option<Id>,
+    ships: Vec<Ship>,
+}
+
+/// Somebody's flying ship, as long as they are there: the server tells of people only, so each page remembers
+/// where they left it.
+#[derive(Clone, Copy, Debug)]
+struct Ship {
+    id: Id,
+    steed: &'static Steed,
+    at: WorldPos,
+    ride: Ride,
+    /// Nobody is at its helm.
+    empty: bool,
+    shows: f32,
+}
+impl Ship {
+    /// Its deck in the metres of a cell.
+    fn deck(&self, cell: [i32; 2]) -> Pose {
+        let at = self.at.from(WorldPos::new(cell, Vec3::ZERO));
+        self.steed.deck(at, &self.ride)
+    }
 }
 
 impl People {
@@ -88,6 +117,7 @@ impl People {
         } else if let Some(welcome) = Welcome::read(said) {
             // The first word of each connection. Whoever was known has another number there.
             self.begin();
+            self.id = Some(welcome.id);
             (self.shared, self.is_on_time) = (Shared::default(), false);
             if !welcome.fits() {
                 return Said::OtherVersion;
@@ -109,7 +139,7 @@ impl People {
             watches: me.watches || !is_on_time,
             heard: self.company.heard(),
             time: now as u64 as u32,
-            state: state(me, &mut self.yaw),
+            state: state(me, &mut self.yaw, self.id),
         }
         .write(b)
     }
@@ -119,9 +149,91 @@ impl People {
     pub fn others(&mut self, now: f64, decks: Decks) -> &[Other] {
         self.others.clear();
         let people = self.company.people(now);
-        self.others.extend(people.iter().map(|p| other(p, decks)));
+        let (ships, id) = (&mut self.ships, self.id);
+        ships.retain(|s| people.iter().any(|p| p.id == s.id));
+        for p in people {
+            follow_ship(ships, p);
+        }
+        // One's own is the one with one's own number, and those of others are here.
+        let decks = |cell: [i32; 2], number: u16| match number {
+            _ if number < SHIPS => decks(cell, number),
+            _ if id.is_some_and(|id| ship_of(id.0.into()) == number) => decks(cell, OWN_SHIP),
+            _ => {
+                let ship = ships.iter().find(|s| ship_of(s.id.0.into()) == number);
+                Some(ship?.deck(cell))
+            }
+        };
+        self.others.extend(people.iter().map(|p| other(p, &decks)));
+        let left = ships.iter().filter(|s| s.empty).map(|s| Other {
+            id: LEFT | u32::from(s.id.0),
+            choice: Choice::Always(Who::SPIRIT),
+            at: s.at,
+            velocity: Vec3::ZERO,
+            yaw: s.ride.yaw,
+            on_ground: true,
+            stance: Stance::Plain,
+            steed: Some(s.steed),
+            ride: Some(s.ride),
+            empty: true,
+            shows: s.shows,
+        });
+        self.others.extend(left);
         &self.others
     }
+}
+
+/// Goes on with somebody's ship: it is with them, or where they left it, or gone because they ride something else.
+fn follow_ship(ships: &mut Vec<Ship>, p: &Person) {
+    let s = &p.state;
+    let known = ships.iter().position(|ship| ship.id == p.id);
+    if let Some(steed) = Steed::told(s.rides) {
+        if let Some(k) = known {
+            ships.swap_remove(k);
+        }
+        if let Some(ride) = ride_as_told(s, s.yaw, Some(steed)).filter(|_| steed.has_deck()) {
+            ships.push(Ship {
+                id: p.id,
+                steed,
+                at: WorldPos::new(s.cell, s.feet.into()),
+                ride,
+                empty: false,
+                shows: p.shows,
+            });
+        }
+        return;
+    }
+    let Some(ship) = known.map(|k| &mut ships[k]) else {
+        return;
+    };
+    let level = Ride {
+        bank: 0.0,
+        speed: 0.0,
+        face: Vec3::Y,
+        ..ship.ride
+    };
+    (ship.empty, ship.ride, ship.shows) = (true, level, p.shows);
+    // While they stand on its deck, that says where it has come to.
+    if let Some(d) = s.deck.filter(|d| d.number == ship_of(p.id.0.into())) {
+        let turn = Quat::from_rotation_y(d.turn);
+        let feet = Vec3::from(s.feet) - turn * Vec3::from(d.feet);
+        let at = WorldPos::new(s.cell, feet);
+        if at.from(ship.at).length() > DRIFTS {
+            (ship.at, ship.ride.yaw) = (at, d.turn);
+        }
+    }
+}
+
+/// How somebody rides whose body looks along `yaw`. A ship goes up with its bow first.
+fn ride_as_told(s: &State, yaw: f32, steed: Option<&'static Steed>) -> Option<Ride> {
+    let velocity = Vec3::from(s.velocity);
+    let flies = steed.and_then(|s| s.mount.flies);
+    (s.rides == BOARD || steed.is_some()).then(|| Ride {
+        yaw,
+        bank: s.bank,
+        speed: (velocity.with_y(0.0).length() / FASTEST).min(1.0),
+        low: s.low,
+        face: flies.map_or(Vec3::Y, |f| f.face(velocity.y, yaw)),
+    })
 }
 
 /// See `People::others`. The pose is in the metres of its zone.
@@ -133,8 +245,8 @@ fn yaw_of(turn: Quat) -> f32 {
     z.x.atan2(z.z)
 }
 
-/// `yaw`: where the body looked before, and does now.
-fn state(me: &Me, yaw: &mut Option<f32>) -> State {
+/// `yaw`: where the body looked before, and does now. `id`: one's own.
+fn state(me: &Me, yaw: &mut Option<f32>, id: Option<Id>) -> State {
     let [vx, _, vz] = me.velocity.to_array();
     let (body, bank, low) = match me.ride {
         Some([yaw, bank, low]) => (yaw, bank, low),
@@ -146,6 +258,10 @@ fn state(me: &Me, yaw: &mut Option<f32>) -> State {
     let at = me.at.moved(Vec3::ZERO);
     // The message has one cell for both. Out of its own zone's cell a deck isn't told of.
     let own = me.deck.filter(|(_, middle, _)| middle.cell == at.cell);
+    let own = own.and_then(|(number, middle, pose)| match number {
+        OWN_SHIP => Some((ship_of(id?.0.into()), middle, pose)),
+        _ => Some((number, middle, pose)),
+    });
     let deck = own.map(|(number, middle, pose)| Deck {
         number,
         feet: (pose.turn.inverse() * (at.from(middle) - pose.pos)).to_array(),
@@ -206,13 +322,8 @@ fn other(p: &Person, decks: Decks) -> Other {
         stance: s.stance,
         steed,
         // What a newer page rides and this one doesn't know looks like on foot.
-        ride: (s.rides == BOARD || steed.is_some()).then(|| Ride {
-            yaw,
-            bank: s.bank,
-            speed: (velocity.with_y(0.0).length() / FASTEST).min(1.0),
-            low: s.low,
-            face: Vec3::Y,
-        }),
+        ride: ride_as_told(s, yaw, steed),
+        empty: false,
         shows: p.shows,
     }
 }
@@ -221,7 +332,7 @@ fn other(p: &Person, decks: Decks) -> Other {
 mod tests {
     use super::*;
     use gpu::rows::CELL_METRES;
-    use net::{Hello, Id, VERSION};
+    use net::{Hello, VERSION};
     use server::room::Room;
     use server::wire::{Gone, Wire};
     use std::collections::VecDeque;
@@ -245,7 +356,7 @@ mod tests {
 
     /// Through the few bytes to another page, whose own cell is `near`.
     fn seen(me: &Me, yaw: &mut Option<f32>, near: [i32; 2]) -> Other {
-        let packed = state(me, yaw).pack(Id(9), 0);
+        let packed = state(me, yaw, None).pack(Id(9), 0);
         let (id, _, state) = State::unpack(&packed, near);
         let p = Person {
             id,
@@ -317,6 +428,62 @@ mod tests {
         assert!((r.yaw - 0.5).abs() < 0.01 && (r.bank + 0.6).abs() < 0.04);
         assert!((r.speed - 0.5).abs() < 0.01 && (r.low - 0.4).abs() < 0.17);
         assert_eq!(o.choice, Choice::Zones);
+    }
+
+    #[test]
+    fn a_ship_stays_where_it_was_left_and_carries_whoever_stands_on_it() {
+        let ship = Steed::told(7).unwrap();
+        let steers = State {
+            feet: [10.0, 50.0, 0.0],
+            velocity: [0.0, 0.0, 20.0],
+            yaw: 0.0,
+            rides: 7,
+            ..State::default()
+        };
+        let told = |id: u16, state: State| Person {
+            id: Id(id),
+            state,
+            shows: 1.0,
+        };
+        let mut ships = Vec::new();
+        follow_ship(&mut ships, &told(4, steers));
+        assert!(ships.len() == 1 && !ships[0].empty && ships[0].steed == ship);
+        // Somebody else stands 1 m before its middle, on a page that has it 5 m further back.
+        let rides_along = State {
+            feet: [10.0, 50.3, -4.0],
+            deck: Some(Deck {
+                number: ship_of(4),
+                feet: [0.0, 0.3, 1.0],
+                turn: 0.0,
+            }),
+            ..State::default()
+        };
+        let decks =
+            |cell: [i32; 2], number: u16| (number == ship_of(4)).then(|| ships[0].deck(cell));
+        let seen = other(&told(5, rides_along), &decks);
+        assert!(seen.at.pos.distance(Vec3::new(10.0, 50.3, 1.0)) < 0.01);
+        // They let go of the helm, and it comes to rest 12 m further on. Then they jump off.
+        let stands = State {
+            feet: [10.0, 50.3, 12.0],
+            deck: Some(Deck {
+                number: ship_of(4),
+                feet: [0.0, 0.3, 0.0],
+                turn: 0.0,
+            }),
+            ..State::default()
+        };
+        follow_ship(&mut ships, &told(4, stands));
+        let walks = State {
+            feet: [40.0, 50.0, 12.0],
+            ..State::default()
+        };
+        follow_ship(&mut ships, &told(4, walks));
+        assert!(ships[0].empty);
+        assert!(ships[0].at.pos.distance(Vec3::new(10.0, 50.0, 12.0)) < 0.01);
+        // On a horse they have none any more.
+        let horse = State { rides: 2, ..walks };
+        follow_ship(&mut ships, &told(4, horse));
+        assert!(ships.is_empty());
     }
 
     #[test]

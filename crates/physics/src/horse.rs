@@ -28,6 +28,7 @@ pub static HORSE: Mount = Mount {
     water: OnWater::Wades(1.0),
     hull: None,
     sails: None,
+    flies: None,
 };
 
 /// The camel of Signal Dunes: slower than the horse, and wide in its curves.
@@ -52,6 +53,7 @@ pub static CAMEL: Mount = Mount {
     water: OnWater::Wades(1.0),
     hull: None,
     sails: None,
+    flies: None,
 };
 
 /// The boar of Mossgate: quick off the mark, quick round a corner, and he leaps like no other.
@@ -77,6 +79,7 @@ pub static BOAR: Mount = Mount {
     water: OnWater::Wades(0.7),
     hull: None,
     sails: None,
+    flies: None,
 };
 
 /// The canopy elk of Pine Hollow: no faster than a horse's canter, but he turns on the spot and clears a high gate.
@@ -101,4 +104,5 @@ pub static ELK: Mount = Mount {
     water: OnWater::Wades(0.85),
     hull: None,
     sails: None,
+    flies: None,
 };

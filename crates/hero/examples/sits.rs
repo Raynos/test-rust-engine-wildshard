@@ -13,9 +13,8 @@ fn main() {
         .map(|c| c.speed)
         .collect();
     paces.sort_by(f32::total_cmp);
-    let [walk, trot, canter, gallop] = paces[..] else {
-        panic!("a mount has four paces")
-    };
+    // Boats and ships have fewer than legs do.
+    let [walk, trot, canter, gallop] = [0, 1, 2, 3].map(|i| paces[i.min(paces.len() - 1)]);
     for name in files {
         let hero = read(&name);
         for (case, speed, up, secs) in [

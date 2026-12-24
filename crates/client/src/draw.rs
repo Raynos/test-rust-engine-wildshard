@@ -22,7 +22,7 @@ use web_sys::{DedicatedWorkerGlobalScope, ImageBitmap, MessageEvent, OffscreenCa
 use crate::camera::{Camera, Input, WorldPos, keys};
 use crate::company::Company;
 use crate::crowd::Sight;
-use crate::feet::{Feet, Known, Way};
+use crate::feet::{Feet, Known, OWN_SHIP, Way};
 use crate::fit::{Pace, within};
 use crate::flight::{POSE, Pose, Route, camera_at};
 use crate::hero::{GONE, LOADS, OnFoot, Walks};
@@ -970,11 +970,15 @@ impl App {
             self.made_up.go(many, feet, dt, ground)
         } else if lets_in && let Some(w) = &self.world {
             let feet = &self.feet;
-            let decks = |cell, number| feet.deck_of(w.kind_at(cell)?, number);
+            let decks = |cell, number| match number {
+                OWN_SHIP => feet.own_deck(cell),
+                _ => feet.deck_of(w.kind_at(cell)?, number),
+            };
             self.live.go(raf, &me, &decks)
         } else {
             &[]
         };
+        self.feet.put_ships(others);
         self.shared.put(Now::Others, others.len() as f64);
         // Behind the hero, if there is one on foot.
         let (mut here, mut fov_y) = (self.camera.at, FOV_Y);
@@ -1014,6 +1018,7 @@ impl App {
                 turn: self.camera.rotation(),
                 fov_y,
                 size: [width, height],
+                follows: self.camera.at.from(here),
             };
             let (company, seated) = (&mut self.company, self.hero.seated());
             let wrong = world.and_then(|w| {

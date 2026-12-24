@@ -16,7 +16,7 @@ use crate::feet::Feet;
 use crate::hero::{BAKED, EASE, SUN};
 use crate::others::Other;
 use crate::stable::Stable;
-use crate::steeds::KINDS;
+use crate::steeds::{KINDS, Steed};
 use crate::under::Moments;
 use crate::who::Who;
 use crate::world::World;
@@ -328,6 +328,8 @@ impl Company {
                 part: Part::ALL,
                 other: true,
             };
+            let clears = Steed::numbered(m.kind).map_or(0.0, |s| s.clears);
+            painter.clear(sight.follows, clears);
             painter.stand(pools, Some(at), |hero, bones| {
                 m.player.matrices_on(hero, m.tilt, bones)
             });
