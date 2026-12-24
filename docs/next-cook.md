@@ -587,5 +587,5 @@ underground. Making this one turn would be something new, for after the recook.
   **Cure, not built:** a dark pit of about eight triangles that never leaves. It has a
   floor just under the Undercroft's own (y about -39.2, on to z 126 under the hall), and
   sheets outside the stairwell's west, north and east walls. Close up the real walls hide
-  it. **Proof it needs:** the same pictures, and a walk down the stair and back on which no
-  sheet shows.
+  it. **Proof it needs:** the same pictures, and a walk down the stair and back on which
+  no sheet shows.
