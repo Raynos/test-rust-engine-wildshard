@@ -27,7 +27,7 @@ const FULL: [f32; 2] = [0.9, 0.6];
 const ANSWERED: u32 = 8;
 
 /// What lies this much outside the view, as a share of its distance, counts as in it.
-const MARGIN: f32 = 0.15;
+pub(crate) const MARGIN: f32 = 0.15;
 /// Halvings of its distance that what lies outside may lose before the picture itself loses any: from 1.7
 /// pixels wrong to 6.8, if the camera turns there. The first number is what it always loses.
 pub(crate) const BEHIND: [f32; 2] = [0.0, 2.0];

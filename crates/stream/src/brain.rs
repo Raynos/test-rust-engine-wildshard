@@ -51,6 +51,8 @@ pub enum Sabotage {
     FirstUserCounts,
     /// Ask for a shape's near pages by how far its zone's own shader reaches, though the shape waits for them.
     NearLast,
+    /// Let nobody know when something comes into view that isn't there for having been out of it.
+    ForgetGaps,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -735,6 +737,7 @@ pub struct Brain {
     pub(crate) follow: crate::follow::Follow,
     pub(crate) skyline: crate::skyline::Skyline,
     pub(crate) mist: crate::mist::Mist,
+    pub(crate) gaps: crate::gaps::Gaps,
     /// The share of all distances that the line leaves, as put to use.
     pub(crate) line_share: f32,
     /// Metres of reach for each metre of error.
@@ -997,6 +1000,7 @@ impl Brain {
             skyline: Default::default(),
             mist: Default::default(),
             line_share: 1.0,
+            gaps: crate::gaps::Gaps::new(count),
         };
         for n in 0..fixed as u32 {
             b.cut_due.push(n);
@@ -1324,6 +1328,7 @@ impl Brain {
         let grew = ((self.top - old_top).abs() * self.cfg.lead_s.max(self.cfg.tile_lead_s)).max((self.live_lead - old_lead).abs());
         self.cut_wheel.advance(f64::from(self.moved), &mut self.cut_due);
         self.want_wheel.advance(f64::from(self.moved.max(end) + grew), &mut self.want_due);
+        self.turn_gaps();
     }
 
     // ---- The cut ----

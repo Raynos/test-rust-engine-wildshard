@@ -1,10 +1,10 @@
 //! Checks that the picture is whole. They look at the imitation GPU, not at the brain's own
 //! notes, so a mistake in the brain can't hide itself.
 
-use crate::brain::{BLOCK_RECORD, BLOCK_TRIS, Brain, COPIES, DrawEntry, EASING, FIXED, GROW_WAY, NEAR_LACKS, NO_CAP, NO_SLOT, Node, ON, PAGE, SUPER_RECORD, USED, ZONE_RECORD, ZONE_TRIS};
+use crate::brain::{BLOCK_RECORD, BLOCK_TRIS, Brain, COPIES, DrawEntry, EASING, FIXED, GROW_WAY, NEAR_LACKS, NO_CAP, NO_SLOT, Node, ON, PAGE, SUPER_RECORD, USED, ZONE_RECORD, ZONE_TRIS, key};
 use crate::layout::mix;
-use crate::meta::NEAR;
-use crate::seats::{Needing, RUNGS};
+use crate::meta::{ChildRef, MODEL, NEAR};
+use crate::seats::{Needing, RUNGS, tighter};
 use crate::pool::State;
 use crate::pos::{Box3, WorldPos, box_dist, len, scale};
 use crate::view::{PerView, Views};
@@ -779,7 +779,7 @@ pub fn why_not(b: &Brain, cell: u32, group: u32) -> Vec<String> {
 }
 
 /// What in view is off by more than `px` pixels, because it isn't there yet or still slides: how many groups, and the most
-/// pixels of any.
+/// pixels of any. What nobody has even asked for counts too.
 pub fn off(b: &Brain, px: f32) -> (u32, f32) {
     let (mut count, mut most) = (0, 0.0f32);
     for n in b.nodes.iter().filter(|n| n.is(USED) && !n.is(FIXED)) {
@@ -791,6 +791,10 @@ pub fn off(b: &Brain, px: f32) -> (u32, f32) {
             most = most.max(by);
         }
     }
+    gaps(b, |_, by| {
+        count += u32::from(by > px);
+        most = most.max(by);
+    });
     (count, most)
 }
 
@@ -811,4 +815,47 @@ pub fn stand_behind(b: &Brain) -> [u32; 2] {
         }
     }
     out
+}
+
+/// Finer groups that would be drawn, being in view, near enough and with all in place that they hang from, and that don't
+/// even exist: how many, and the most pixels that one is off by. At rest there must be none.
+pub fn absent(b: &Brain) -> (u32, f32) {
+    let (mut count, mut most) = (0, 0.0f32);
+    gaps(b, |_, by| (count, most) = (count + 1, by.max(most)));
+    (count, most)
+}
+
+/// Calls `found` with the cell, the group and the pixels of each.
+fn gaps(b: &Brain, mut found: impl FnMut([u32; 2], f32)) {
+    let mut done = std::collections::HashSet::new();
+    let mut look = |cell: u32, k: &ChildRef, up: &Node| {
+        let (at, bx) = (b.local(cell), k.bounds());
+        let d = box_dist(at, &bx).max(if k.tier & MODEL != 0 { b.nearest(at, cell, k.group, false) } else { 0.0 });
+        let (reach, cap) = b.reach_of(k, up.reach, up.cap);
+        let held = b.seats.held(b.places[cell as usize].content, Needing::of(k), tighter(up.tight));
+        let far = b.far(&b.soft, [reach, cap], true).min(b.far(&b.soft_load, [reach, cap], true)).min(held);
+        if b.sees(cell, &bx) && d < far * 0.9 && b.by_key.get(key(cell, k.group)).is_none() && done.insert([cell, k.group]) {
+            found([cell, k.group], b.cfg.limit_px * b.whole(reach) / d.max(1.0));
+        }
+    };
+    for (id, n) in b.nodes.iter().enumerate().filter(|(_, n)| n.is(USED)) {
+        if n.is(FIXED) {
+            let Some(block) = id.checked_sub(b.supers as usize) else { continue };
+            for (bit, &cell) in b.members[block].iter().enumerate() {
+                let top = b.zones[b.places[cell as usize].content as usize].top;
+                if n.kids >> bit & 1 == 0 && top.pages > 0 {
+                    look(cell, &top, n);
+                }
+            }
+        } else if n.is(ON) {
+            let a = &b.pages.assets[n.asset as usize];
+            let mut list = a.kids;
+            for bit in 0..if a.has_record { usize::from(a.kids_n) } else { 0 } {
+                let k = b.kid_lists.step(&mut list, bit);
+                if n.kids >> bit & 1 == 0 {
+                    look(n.cell, &k, n);
+                }
+            }
+        }
+    }
 }

@@ -12,6 +12,7 @@ pub mod check;
 pub mod layout;
 pub mod costs;
 pub mod follow;
+mod gaps;
 mod load;
 pub mod nearest;
 pub mod meta;
