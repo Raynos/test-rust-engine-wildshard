@@ -193,6 +193,16 @@ impl Engine {
         let _ = self.worker.post_message(&ask);
     }
 
+    /// Wind, water and light stand still, so that two pictures can be compared.
+    pub fn hold_still(&self, id: u32) {
+        let mode = obj(&[
+            ("id", id.into()),
+            ("mode", (1 << 12).into()),
+            ("detailFrom", Float64Array::from(&[][..]).into()),
+        ]);
+        let _ = self.worker.post_message(&mode);
+    }
+
     /// Gives the card back in good order. `Now::Gone` says when that is done.
     pub fn leave(&self) {
         let _ = self.worker.post_message(&obj(&[("leave", true.into())]));
