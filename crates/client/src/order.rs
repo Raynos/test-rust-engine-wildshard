@@ -1883,7 +1883,8 @@ mod tests {
             all.collect::<Vec<_>>()
         };
         assert_eq!(asked(u64::MAX, GAP), [0..3, 4..5], "6 KB between, then 12");
-        assert_eq!(asked(u64::MAX, 64 << 10), [0..5], "a test asks for more");
+        let one: Vec<_> = std::iter::once(0..5).collect();
+        assert_eq!(asked(u64::MAX, 64 << 10), one, "a test asks for more");
         assert_eq!(asked(0, GAP), [0..1, 2..3, 4..5], "nothing is kept on disk");
     }
 
