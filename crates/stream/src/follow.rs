@@ -43,6 +43,8 @@ pub(crate) struct Follow {
     answer_s: f32,
     /// Halvings that detail stands below what the canvas could show.
     pub down: f32,
+    /// Zones are being opened that the first picture needs: see [`Brain::wait_for_zones`].
+    waits: bool,
     /// Still on the way to the first picture with every detail.
     first: bool,
     /// Pages and tiles that were asked for or wait for it: those for what is in view, and all that are
@@ -105,7 +107,7 @@ impl Brain {
                 return true;
             }
             let (at, top) = (self.local(c as u32), self.zones[content].top);
-            let b = top.bounds();
+            let b = self.in_its_cell(content);
             if box_dist(at, &b) > within {
                 return true;
             }
@@ -116,18 +118,30 @@ impl Brain {
         })
     }
 
+    /// The box of a zone, no wider than its cell. What sticks out is little, and the box of its top group reaches so
+    /// far that each neighbour would stand right here.
+    fn in_its_cell(&self, content: usize) -> Box3 {
+        let (b, half) = (self.zones[content].bounds, PITCH * 0.5);
+        std::array::from_fn(|k| if k % 3 == 1 { b[k] } else { b[k].clamp(-half, half) })
+    }
+
+    /// Nothing gets finer while this is so.
+    pub fn wait_for_zones(&mut self, waits: bool) {
+        self.follow.waits = waits;
+    }
+
     /// The kinds that aren't open, stand in the picture as it is now, and whose far shapes are wrong there by more than
-    /// `share` of its height. The worst first.
-    pub fn closed_in_view(&self, share: f32) -> Vec<u32> {
+    /// `share` of its height. The worst first. `errors`: by kind, how many metres its far shape is off.
+    pub fn closed_in_view(&self, share: f32, errors: &[f32]) -> Vec<u32> {
         let mut found: Vec<(f32, u32)> = Vec::new();
         for (c, place) in self.places.iter().enumerate() {
             let content = place.content;
             if self.closed[content as usize] == 0 {
                 continue;
             }
-            let (at, top) = (self.local(c as u32), self.zones[content as usize].top);
-            let b = top.bounds();
-            let px = self.cfg.limit_px * self.whole(top.error * self.reach) / box_dist(at, &b).max(1.5);
+            let (at, b) = (self.local(c as u32), self.in_its_cell(content as usize));
+            let error = errors.get(content as usize).copied().unwrap_or(0.0);
+            let px = self.cfg.limit_px * self.whole(error * self.reach) / box_dist(at, &b).max(1.5);
             if px < share * self.rows[0] || !self.sizes.sees_box(std::array::from_fn(|k| b[k] - at[k % 3])) {
                 continue;
             }
@@ -172,7 +186,7 @@ impl Brain {
         let late = (view / LATE_S).max(all / (LATE_S + self.cfg.lead_s));
         let step = if f.first {
             // What was asked for just now hasn't told yet what it leads to.
-            let known = self.want_due.len() < 256 && (self.good_enough() || f.waiting[0] == 0);
+            let known = !f.waits && self.want_due.len() < 256 && (self.good_enough() || f.waiting[0] == 0);
             let fast = FINER[usize::from(self.moved > 0.0)];
             if known { -fast * (1.0 - view / FEW_S).max(0.0) } else { 0.0 }
         } else if self.moved == 0.0 {

@@ -118,6 +118,12 @@ impl Openings {
         self.holds() && !self.cells[kind].iter().any(is_beside)
     }
 
+    /// How many kinds are larger in the first picture, if that waits for this one.
+    fn shows(&self, kind: usize) -> Option<usize> {
+        let is_it = |&k: &u32| k as usize == kind;
+        self.shown.iter().position(is_it).filter(|_| self.holds())
+    }
+
     pub fn all_fit(&mut self, fits: bool) {
         self.fits = fits;
     }
@@ -240,7 +246,9 @@ impl Openings {
             let here = near(&from[0]);
             let later = || from[1..].iter().filter_map(near).min_by(f32::total_cmp);
             // All that is needed here comes before what is needed next, unless the line can't keep up.
-            let Some(rank) = here.map(|d| (0, d)).or_else(|| later().map(|d| (1, d))) else {
+            let rank = here.map(|d| (0, d)).or_else(|| later().map(|d| (1, d)));
+            // What the first picture shows large opens however far off it is.
+            let Some(rank) = rank.or_else(|| self.shows(kind).map(|_| (2, 0.0))) else {
                 continue;
             };
             self.near[kind] |= here.is_some();
@@ -259,6 +267,8 @@ impl Openings {
             let far = a.1.total_cmp(&b.1);
             a.0.cmp(&b.0).then(far).then(i.cmp(k))
         });
+        // The largest of these goes first: a loader has only one at a time.
+        found.sort_by_key(|&(_, kind)| self.shows(kind).unwrap_or(usize::MAX));
         let mut busy = vec![false; self.loaders];
         for (kind, _) in self
             .is
@@ -442,6 +452,24 @@ mod tests {
         assert_eq!(o.coming_beside(eye), 0);
         o.go_on();
         assert_eq!(o.look(eye, [0.0; 2], 1.0, 0.0).len(), 22);
+    }
+
+    #[test]
+    fn the_largest_in_the_first_picture_opens_first() {
+        let here = [0.0, 2.0, 0.0];
+        // With one loader each has to wait for the one before.
+        let mut o = Openings::new(&all_new(), &[kind(0, 0)], 1);
+        o.alone();
+        o.opened(kind(0, 0) as usize);
+        let shown = [kind(2, 1), kind(0, 1)];
+        o.begins(&shown);
+        for next in shown {
+            assert_eq!(o.look(here, [0.0; 2], 0.0, 0.0), [next]);
+            o.opened(next as usize);
+        }
+        assert_eq!(o.look(here, [0.0; 2], 0.0, 0.0), [], "the others wait");
+        o.go_on();
+        assert_eq!(o.look(here, [0.0; 2], 0.0, 0.0).len(), 1);
     }
 
     #[test]

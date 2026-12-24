@@ -807,6 +807,9 @@ struct Opened {
 }
 
 /// Opens a zone from the front of its file.
+/// Milliseconds until plants that couldn't be had are asked for again.
+const DRESS_AGAIN_MS: i32 = 10_000;
+
 /// A zone that was opened without its fields of plants.
 struct Bare {
     kind: usize,
@@ -818,13 +821,13 @@ struct Bare {
 }
 
 /// Brings the fields of a zone that was opened without them. Returns the zone and its facts anew.
-async fn bring_plants(loader: &Loader, bare: Bare, name: &str) -> Result<(Zone, Facts), String> {
+async fn bring_plants(loader: &Loader, bare: &Bare, name: &str) -> Result<(Zone, Facts), String> {
     let (url, kind) = (format!("./data/{name}.wshard"), bare.kind);
     let way = front::way(&bare.bytes).map_err(|e| e.to_string())?;
     let mut file = Front {
         steps: &loader.steps,
         packs: loader.packs.get(),
-        bytes: bare.bytes,
+        bytes: bare.bytes.clone(),
         way,
         passed: true,
         bare: false,
@@ -841,7 +844,7 @@ async fn bring_plants(loader: &Loader, bare: Bare, name: &str) -> Result<(Zone, 
     for (number, part) in sealed(FRONT, &file.bytes) {
         loader.keep(kind, number, &part);
     }
-    let opened = Zone::from_start(start, Box::new(bare.kept), bare.links);
+    let opened = Zone::from_start(start, Box::new(bare.kept.clone()), bare.links.clone());
     let (zone, facts, _) = opened.map_err(|e| format!("{url}: {e}"))?;
     Ok((zone, facts))
 }
@@ -1460,11 +1463,19 @@ impl Loader {
         let name = self.all.borrow()[kind].name.clone();
         self.opening.set(Some(kind));
         self.steps.about(kind);
-        let done = bring_plants(self, bare, &name).await;
+        let done = bring_plants(self, &bare, &name).await;
         self.opening.set(None);
+        // While this went on, nobody could open it.
+        let is_its = |a: &Array| a.get(2).as_f64() == Some(kind as f64);
+        if !self.zones.borrow().contains_key(&kind) && self.shut.borrow().iter().any(is_its) {
+            self.to_open.borrow_mut().push_back(kind);
+        }
         let (zone, facts) = match done {
             Ok(done) => done,
-            Err(e) => return web_sys::console::warn_1(&e.into()),
+            Err(e) => {
+                web_sys::console::warn_1(&e.into());
+                return self.dress_later(bare);
+            }
         };
         // It may have been closed meanwhile, and be open again with all it has.
         let mut zones = self.zones.borrow_mut();
@@ -1484,6 +1495,18 @@ impl Loader {
         let _ = self
             .scope
             .post_message_with_transfer(&obj(&[kinds]), &given);
+    }
+
+    /// The plants couldn't be had now. Until they come nobody else gets their seat.
+    fn dress_later(&self, bare: Bare) {
+        let Some(me) = self.me.upgrade() else { return };
+        spawn_local(async move {
+            let _ = JsFuture::from(sleep(DRESS_AGAIN_MS)).await;
+            me.bare_ones.borrow_mut().push_back(bare);
+            if me.opening.get().is_none() && me.to_open.borrow().is_empty() {
+                me.open_all();
+            }
+        });
     }
 
     /// Opens the zone whose turn it is, and answers who asked about it.

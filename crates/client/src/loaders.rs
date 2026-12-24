@@ -302,7 +302,9 @@ impl Loaders {
             let n = |i| answer.get(i).as_f64().unwrap_or(0.0) as u32;
             self.asked.borrow_mut().remove(&(n(0), n(1)));
         } else if let Some(kinds) = get(&said, "kinds").dyn_ref::<Array>() {
-            let kinds = kinds.iter().filter_map(|k| get(&k, "kind").as_f64());
+            // One without its plants counts only when they are there, so whoever takes over opens it anew.
+            let kinds = kinds.iter().filter(|k| !get(k, "bare").is_truthy());
+            let kinds = kinds.filter_map(|k| get(&k, "kind").as_f64());
             self.open.borrow_mut().extend(kinds.map(|k| k as u32));
         }
         (self.hear)(i, said);

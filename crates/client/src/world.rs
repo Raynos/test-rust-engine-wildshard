@@ -1206,10 +1206,13 @@ impl World {
     pub fn fit_to_fly(&mut self, r: &Renderer) -> bool {
         // A file that can't be had now may never come.
         let soon = now_ms() - self.placed_at < PATIENCE[1];
-        let shows = || !self.brain.closed_in_view(SHOWN).is_empty();
+        let shows = || !self.closed_in_view().is_empty();
         let waits =
             || soon && self.some_open.get() && (!self.brain.closed_are_fit(BESIDE) || shows());
-        if !self.fit_here && waits() {
+        let waits = !self.fit_here && waits();
+        // Finer detail would only take the line from the zones that one waits for.
+        self.brain.wait_for_zones(waits);
+        if waits {
             return false;
         }
         let good = self.brain.fit_to_fly();
@@ -1219,6 +1222,12 @@ impl World {
                 && self.has_near_shaders(r)
             || self.frames_here > 3 && self.waited_enough();
         self.fit_here
+    }
+
+    /// The kinds that the first picture shows large and that aren't open, the worst first.
+    fn closed_in_view(&self) -> Vec<u32> {
+        let far = self.layout.far.iter().map(|f| f.header.error);
+        self.brain.closed_in_view(SHOWN, &far.collect::<Vec<_>>())
     }
 
     fn waited_enough(&self) -> bool {
@@ -1486,7 +1495,7 @@ impl World {
         // Once one can fly, all open anyway.
         let shown = match self.fit_here {
             true => Vec::new(),
-            false => self.brain.closed_in_view(SHOWN),
+            false => self.closed_in_view(),
         };
         let news = eye_out(eye.into(), speed.min(1_000.0), self.fit_here, &shown);
         self.loaders.tell_first(&news);
@@ -1998,10 +2007,8 @@ impl Kind {
 
     /// Its plants are here now.
     fn dress(&mut self, o: Opened) {
-        let (from, to) = (o.facts, &mut self.facts);
-        to.fields = from.fields;
-        to.plant_shapes = from.plant_shapes;
-        to.plant_pages = from.plant_pages;
+        self.facts.take_plants(o.facts);
+        let to = &self.facts;
         let bare = |n| to.field_blocks.iter().all(|b| b[0] != n) as u32 as f32;
         self.spread = (0..to.fields.len() as u32).map(bare).collect();
         self.is_bare = false;
