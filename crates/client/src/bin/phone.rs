@@ -429,6 +429,14 @@ mod native {
                 if quick {
                     places.truncate(1);
                 }
+                if let Some(heights) = text("--heights") {
+                    places.clear();
+                    for up in heights.split(',').filter_map(|h| h.parse::<f32>().ok()) {
+                        for (name, x, z) in [("middle", 0.0, 0.0), ("inside", 69.0, 75.0), ("rim", -200.0, 140.0)] {
+                            places.push((name, [x, h.ground + up, z], -0.2));
+                        }
+                    }
+                }
                 for (name, m, pitch) in places {
                     let at = WorldPos { cell, m };
                     let mut t = Try::new(&world, &sizes, [rows, aspect], mb_s, tries)?;
@@ -485,6 +493,7 @@ mod native {
                         full.map(|f| format!("{:.2}: {:.0}", f.0, f.1)).join(", "),
                         s.sharp,
                     );
+                    println!("BANDS {} {cell:?} {name} {:.0} m up: {detail:.2}/{models:.2}, {:.1?}", world.names[kind], m[1] - h.ground, check::bands(&t.brain));
                     sum.needed = sum.needed.max(needed);
                     sum.tiles = sum.tiles.max(tiles);
                     sum.detail = sum.detail.min(detail);
@@ -512,7 +521,7 @@ mod native {
                             t.frame(p, dir(0.8, pitch), false);
                             let s = &t.brain.stats;
                             if s.quality * s.even < lowest - 0.01 {
-                                low_at = Some((n, p, check::bands(&t.brain, 8.0), check::held_for(&t.brain).0, check::near_uses(&t.brain), check::uses(&t.brain)));
+                                low_at = Some((n, p, check::bands(&t.brain), check::held_for(&t.brain).0, check::near_uses(&t.brain), check::uses(&t.brain)));
                             }
                             if n % 30 == 0 {
                                 trace += &format!(" {:.2}/{:.2}/{:.2}/{:.2}", s.quality * s.even, s.models * s.even, s.even, s.full[6]);
@@ -537,7 +546,7 @@ mod native {
                         };
                         println!("REST {} {cell:?} {name}: landed {:.2}/{:.2}/{:.2} after {calm:?} s, jumped there {}", world.names[kind], landed.quality * landed.even, landed.models * landed.even, landed.even, there(p)?);
                         if let Some((n, at, bands, held, near, uses)) = low_at {
-                            println!("LOW {} {cell:?} {name}: at {:.1} s over {:?} at {:.0?}, at rest there {}. Bands {bands:.0?}. Held {held:?}, near {near:?}, uses {uses:.0?}", world.names[kind], f64::from(n) * FRAME, at.cell, at.m, there(at)?);
+                            println!("LOW {} {cell:?} {name}: at {:.1} s over {:?} at {:.0?}, at rest there {}. Bands {bands:.1?}. Held {held:?}, near {near:?}, uses {uses:.0?}", world.names[kind], f64::from(n) * FRAME, at.cell, at.m, there(at)?);
                         }
                         println!("TRACE land/models/even/full each 0.5 s:{trace}");
                         let s = &after;
