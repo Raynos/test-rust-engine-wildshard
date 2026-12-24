@@ -519,6 +519,11 @@ impl Carried {
         (self.speed, self.drift) = (Vec3::ZERO, Vec3::ZERO);
     }
 
+    /// It holds on to something and can't be pushed on: movers go through it until it is free.
+    pub fn is_held_back(&mut self) {
+        (self.through, self.squeezed) = (true, SQUEEZES);
+    }
+
     /// Before a step: moves the body on with what carries it, and out of the way of what comes at it. `middle` is the
     /// height of its middle over `feet`. Gives how all that is fixed to the carrier has moved.
     pub fn along(

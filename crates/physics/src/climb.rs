@@ -263,6 +263,19 @@ impl Climb {
         self.held.is_some()
     }
 
+    /// Something that moves pushed whoever hangs there. False if they hold on and it has to go through them. Past
+    /// the end of a ladder they let go.
+    pub fn is_pushed(&mut self, from: Vec3, to: Vec3) -> bool {
+        let Some(held) = &self.held else { return true };
+        if !held.bears(from, to) {
+            return false;
+        }
+        if !held.has(to) {
+            (self.held, self.free) = (None, FREE);
+        }
+        true
+    }
+
     /// What they climb on moved on: where its places are now, and its directions.
     pub fn goes_along(&mut self, place: impl Fn(Vec3) -> Vec3, turn: impl Fn(Vec3) -> Vec3) {
         if let Some(p) = &mut self.pull {

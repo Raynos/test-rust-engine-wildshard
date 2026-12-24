@@ -468,6 +468,10 @@ impl Walker {
             self.pit = self.pit.map(|p| by.of(p));
             self.climb.goes_along(|p| by.of(p), |v| by.turn(v));
         }
+        if !self.climb.is_pushed(self.before, self.feet) {
+            self.feet = self.before;
+            self.carried.is_held_back();
+        }
         let touch = self.carried.seen(touch);
         let ready = |w: &Self| {
             let (at, wide, down) = w.needs();
