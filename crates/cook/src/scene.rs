@@ -117,11 +117,23 @@ pub struct Set {
     pub shade: bool,
     /// Whether nothing throws shade on it, its own parts included. Never in a space without a sun.
     pub full_sun: bool,
+    /// The wood of a tree: it stands wherever loose leaves stand, and is hidden among them.
+    pub hidden: bool,
     pub list: Vec<Placement>,
 }
 
 /// Share of the distance at which copies are gone from which they thin out.
 pub const THIN_FROM: f32 = 0.35;
+
+/// Whatever stands in the same places as a crown of loose leaves is a tree's wood. A thing that stands only once doesn't
+/// count: a whole village may be one mesh at zero, and its leaves another.
+pub fn mark_wood(sets: &mut [Set], leaves: impl Fn(&Set) -> bool) {
+    let places = |s: &Set| s.list.iter().map(|p| p.to.translation.to_array().map(f32::to_bits)).collect::<Vec<_>>();
+    let crowns: FxHashSet<[u32; 3]> = sets.iter().filter(|s| leaves(s) && s.list.len() > 1).flat_map(places).collect();
+    for s in sets.iter_mut().filter(|s| s.list.len() > 1 && s.mover.is_none()) {
+        s.hidden = !leaves(s) && places(s).iter().filter(|p| crowns.contains(*p)).count() * 10 >= s.list.len() * 9;
+    }
+}
 
 pub fn sets(pack: &Pack) -> Result<Vec<Set>> {
     let mut out: Vec<Set> = Vec::new();
@@ -144,6 +156,7 @@ pub fn sets(pack: &Pack) -> Result<Vec<Set>> {
                 mover: i.mover,
                 shade,
                 full_sun,
+                hidden: false,
                 list: vec![],
             });
             out.len() - 1
@@ -414,6 +427,7 @@ impl<'a> Baker<'a> {
                     });
                     *self.near_index.entry((key, *more)).or_insert_with(|| {
                         self.surfaces.more.push(*more);
+                        self.surfaces.bright.push((0..3).any(|i| c[i] > crate::dag::BRIGHT));
                         self.near.push(NearPoint {
                             color: [key[0], key[1], key[2], key[3]],
                             extra: [key[4], key[5], key[6], key[7]],

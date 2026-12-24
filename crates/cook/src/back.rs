@@ -478,16 +478,26 @@ pub struct Meet {
     pub worst: f32,
     /// The group with the worst corner.
     pub group: u32,
+    /// Clusters that don't light themselves and that any lamp reaches, and those that as many reach as the renderer adds up: without these nothing can jump.
+    pub lit: [usize; 2],
+    /// From how near the nearest jump of more than `MUCH` can be seen, in metres.
+    pub much: f32,
 }
+/// What stands out at once, of 255.
+const MUCH: f32 = 40.0;
 impl std::fmt::Display for Meet {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let [a, b, c, d] = self.over;
         writeln!(
             f,
             "Where a group gives way to its coarser form the light jumps by {:.3} of 255 on the mean over {} corners; by more than 4 at {a}, \
-             8 at {b}, 16 at {c}, 32 at {d}. The worst is {:.1}, in group {}",
-            self.mean, self.corners, self.worst, self.group
-        )
+             8 at {b}, 16 at {c}, 32 at {d}. The worst is {:.1}, in group {}. Lamps reach {} clusters, {} of them {} or more",
+            self.mean, self.corners, self.worst, self.group, self.lit[0], self.lit[1], format::zone::light::SHOWN
+        )?;
+        if self.much < f32::MAX {
+            writeln!(f, "The nearest jump over {MUCH} is at {:.0} m", self.much)?;
+        }
+        Ok(())
     }
 }
 pub fn ends_meet(file: &[u8]) -> Result<Meet, String> {
@@ -544,12 +554,20 @@ pub fn ends_meet(file: &[u8]) -> Result<Meet, String> {
             Ok((out, g as u32))
         })
         .collect::<Result<_, String>>()?;
-    let mut m = Meet { corners: 0, mean: 0.0, over: [0; 4], worst: 0.0, group: 0 };
+    let mut m = Meet { corners: 0, mean: 0.0, over: [0; 4], worst: 0.0, group: 0, lit: [0; 2], much: f32::MAX };
+    let takes_lamps = |o: &&Old<'_>| o.c.flags & cluster_flags::UNLIT == 0;
+    for n in s.by_group.iter().flatten().filter(takes_lamps).map(|o| s.lamps_shown(o).len()) {
+        m.lit[0] += (n > 0) as usize;
+        m.lit[1] += (n >= format::zone::light::SHOWN) as usize;
+    }
     for (list, g) in all {
         m.corners += list.len();
         for v in list {
             m.mean += v as f64;
             m.over.iter_mut().zip([4.1, 8.2, 16.2, 32.4]).for_each(|(n, by)| *n += (v > by) as usize);
+            if v > MUCH {
+                m.much = m.much.min(s.groups[g as usize].error * format::lod::K_OVER_LIMIT);
+            }
             if v > m.worst {
                 (m.worst, m.group) = (v, g);
             }

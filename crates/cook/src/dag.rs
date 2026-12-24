@@ -41,6 +41,24 @@ fn most_triangles(error: f32) -> usize {
 /// How far the zone's far record may be from the shape before it, in metres: what a large world
 /// allows (`stream`'s limit for a zone's last group).
 const FAR_STRAY: f32 = 36.0;
+/// Of an error, which is 1.7 pixels: what is slimmer needn't be kept.
+const FAINT: f64 = 0.05;
+/// The same from `FAR_FROM` on: half a pixel. Kept at a tenth of an error, Sky Reach showed twice the triangles from 2 km,
+/// and most of them were too low to be made out: planks, rails, roots.
+const FAR_FAINT: f64 = 0.5 / 1.7;
+/// The error that is seen from 1 km on. Steps past `NEAR` keep less of what is slim, so a group with anything slim waits
+/// until then, and until all that it lets go is half a pixel.
+const FAR_FROM: f32 = 1.0;
+/// Metres: steps with a larger error don't look after slim parts, since hardly any are wide enough to be seen. A zone may
+/// have a few hundred triangles then.
+const OLD_RULES: f32 = 2.0;
+/// Up to this one no light may jump where a group gives way: such a step is drawn up to 4 km, and a lamp's reach is a few
+/// pixels there.
+const LIT_UNTIL: f32 = 2.0;
+/// Up to this one everything slim is looked after, see `Goal::near`: such a step is drawn up to 1 km.
+const NEAR: f32 = 0.5;
+/// The same for branches, which are hidden among leaves.
+const HIDDEN: f32 = 0.25;
 /// The side of the squares whose highest places make the skyline, in metres.
 const SKYLINE: f64 = 60.0;
 /// How often the far record is made again with more places held.
@@ -156,7 +174,16 @@ pub struct Builder<'a> {
     pub ground: Option<&'a Ground>,
     /// A model that stands in a few batches at most: its last group has room for more finer ones.
     pub few: bool,
+    /// The wood of a tree, see `scene::Set::hidden`.
+    pub hidden: bool,
+    /// For a zone's own shape, if it has lamps: see `light_jumps`.
+    pub lamps: Option<&'a crate::records::Lamps>,
 }
+
+/// An author's colour above this is a light: Driftwood has one at 27. The small form packs the colours of a group
+/// between its darkest and its brightest, in 255 steps of the root, so what is dark beside a light would be stored
+/// too coarsely. Lights get groups of their own, as long as their shader runs.
+pub const BRIGHT: f32 = 4.0;
 
 /// The surfaces of a zone, each followed by its baked twin.
 #[derive(Clone, Debug, Default)]
@@ -174,8 +201,14 @@ pub struct Surfaces {
     /// By `Vert::near`: how much more of each colour a point shows from near than its baked colour says, in 127ths of
     /// the screen's range. A zone's own shader may fade into haze, and then the bake is one colour everywhere.
     pub more: Vec<[i8; 3]>,
+    /// By `Vert::near`: whether its author made it brighter than `BRIGHT`.
+    pub bright: Vec<bool>,
 }
 impl Surfaces {
+    /// Whether something in a cluster is brighter than `BRIGHT`.
+    fn is_bright(&self, c: &Cluster) -> bool {
+        c.verts.iter().any(|v| self.bright.get(v.near as usize).is_some_and(|b| *b))
+    }
     /// `puffs` by material, see `marks::puffs`.
     pub fn new(puffs: Vec<bool>) -> Self {
         Self { puffs, ..Self::default() }
@@ -266,6 +299,57 @@ struct Result_ {
 }
 
 impl Builder<'_> {
+    /// Whether light would jump where these clusters give way to their coarser form. The renderer adds up eight lamps on
+    /// a cluster, those that come first in the file, so where more reach it the two forms can count different ones. Such a
+    /// group waits for a larger step, and falls in with others there.
+    fn light_jumps(&self, members: &[&Cluster], targets: &[Vec<Vert>], coarse: &[Cluster]) -> bool {
+        use format::zone::light::{SHOWN, falling, finish, lamps_shown};
+        let Some(all) = self.lamps else { return false };
+        // The renderer gives no lamps to what lights itself.
+        let unlit = |v: &Vert| self.surfaces.list[v.surface as usize].flags & format::types::cluster_flags::UNLIT != 0;
+        if targets.iter().flatten().all(unlit) {
+            return false;
+        }
+        let ball = |points: &mut dyn Iterator<Item = &Vert>| {
+            let list: Vec<[f64; 4]> = points.map(|v| self.grid.decode(v.pos)).map(|p| [p.x, p.y, p.z, 0.0]).collect();
+            sphere_around(&list).map(|v| v as f32)
+        };
+        let shown = |ball: [f32; 4]| -> Vec<usize> { lamps_shown(&all.lights, ball).map(|l| l.0).collect() };
+        let fine: Vec<Vec<usize>> = members.iter().zip(targets).map(|(c, t)| shown(ball(&mut c.verts.iter().chain(t)))).collect();
+        let next: Vec<Vec<usize>> = coarse.iter().map(|c| shown(ball(&mut c.verts.iter()))).collect();
+        // With fewer lamps than it can show, a cluster has all that reach any of its points.
+        if fine.iter().chain(&next).all(|l| l.len() < SHOWN) {
+            return false;
+        }
+        // Its sun and sky are the same on both sides.
+        let dark: format::Space = bytemuck::Zeroable::zeroed();
+        let lit = |v: &Vert, lamps: &[usize]| {
+            let space = self.surfaces.list[v.surface as usize].space as usize;
+            let at = self.grid.decode(v.pos).as_vec3().to_array();
+            let falls = falling(&dark, lamps.iter().map(|&l| &all.lights[l]), &all.live, at, v.normal, v.light);
+            // Some daylight, since a jump shows less in it.
+            finish(v.color, falls.map(|f| f + 0.1), 0.0, all.exposure.get(space).copied().unwrap_or(1.0))
+        };
+        let mut there: FxHashMap<Vert, Vec<usize>> = FxHashMap::default();
+        for (i, c) in coarse.iter().enumerate() {
+            for v in &c.verts {
+                there.entry(*v).or_default().push(i);
+            }
+        }
+        // More than 8 of 255 steps of the screen, in the 63 that finished light has.
+        const JUMP: u8 = 2;
+        targets.iter().zip(&fine).any(|(t, mine)| {
+            t.iter().any(|v| {
+                if unlit(v) {
+                    return false;
+                }
+                let Some(l) = there.get(v) else { return false };
+                let was = lit(v, mine);
+                // A corner of several clusters: one of them goes on from here.
+                l.iter().all(|&i| lit(v, &next[i]).iter().zip(was).any(|(a, b)| a.abs_diff(b) > JUMP))
+            })
+        })
+    }
     /// The finest level: the source with what can't be seen taken out.
     pub fn finest(&self, mesh: &Mesh) -> Vec<Cluster> {
         let clusters = clusterize(mesh, self.wide(0.0));
@@ -2089,8 +2173,9 @@ impl Builder<'_> {
         let room = group_room(step.tier);
         let room = if step.tier >= GATHER_STEP { room * 19 / 20 } else { room };
         let mut sets = Vec::new();
-        for crown in [false, true] {
-            let of: Vec<u32> = (0..pending.len() as u32).filter(|&i| pending[i as usize].crown == crown).collect();
+        let kinds: Vec<[bool; 2]> = pending.iter().map(|c| [self.surfaces.is_bright(c), c.crown]).collect();
+        for kind in [[false, false], [false, true], [true, false], [true, true]] {
+            let of: Vec<u32> = (0..pending.len() as u32).filter(|&i| kinds[i as usize] == kind).collect();
             if of.is_empty() {
                 continue;
             }
@@ -2337,6 +2422,7 @@ impl Builder<'_> {
         } else {
             0
         };
+        let near = step.error * self.scale <= NEAR * 1.001;
         let goal = Goal {
             budget: budget.max(1e-3),
             color_tolerance: self.options.color_tolerance,
@@ -2350,6 +2436,11 @@ impl Builder<'_> {
             whole: step.whole,
             carry: !step.whole,
             rough: false,
+            // The far record has only so many points for a whole zone. A post that keeps its width there takes them from the land.
+            parts: step.target.is_none() && step.error * self.scale <= if self.hidden { HIDDEN } else { OLD_RULES } * 1.001,
+            faint: if near { FAINT } else { FAR_FAINT },
+            stays: !near,
+            near,
         };
         let is_locked = |k| locked.binary_search(&k).is_ok();
         // The far record has a number of points to reach, whatever the error.
@@ -2390,14 +2481,19 @@ impl Builder<'_> {
         if target.is_none() && coarse_bytes * 100 > fine_bytes * 78 {
             return None;
         }
+        let targets: Vec<Vec<Vert>> =
+            places.iter().map(|ids| ids.iter().map(|&v| verts[s.to[v as usize] as usize]).collect()).collect();
+        if target.is_none() && step.error <= LIT_UNTIL * 1.001 && self.light_jumps(members, &targets, &coarse) {
+            return None;
+        }
         let moved = (s.error * grid) as f32;
         let own_error = own + moved;
-        let error = own_error.max(2.0002 * before).max(step.least);
+        let mut error = own_error.max(2.0002 * before).max(step.least);
+        if goal.parts && !near && s.slim {
+            error = error.max(FAR_FROM / self.scale).max((s.let_go * grid / FAR_FAINT) as f32);
+        }
         Some(Result_ {
-            targets: places
-                .iter()
-                .map(|ids| ids.iter().map(|&v| verts[s.to[v as usize] as usize]).collect())
-                .collect(),
+            targets,
             coarse,
             // The limit may be a hair under twice the last error. Halving is for a zone's far
             // end, where the next form takes over at a fixed distance, as in `finish`. A model

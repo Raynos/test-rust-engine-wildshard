@@ -12,7 +12,7 @@ use crate::mesh::{Mesh, Surface, Vert, grid_vec, pos_key};
 use format::point::decode_normal;
 use format::types::cluster_flags;
 use glam::DVec3;
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 use std::cmp::Ordering;
 use std::collections::BinaryHeap;
 
@@ -55,6 +55,41 @@ pub struct Goal {
     pub carry: bool,
     /// Nobody asks how far the shapes are apart, only that it's within the budget: much faster.
     pub rough: bool,
+    /// Thin parts stay whole: see `Work::keeps`, and what `measure` takes for gone.
+    pub parts: bool,
+    /// What is slimmer than this share of an error can't be made out, and may fold up.
+    pub faint: f64,
+    /// But not where something would vanish as a whole or fall in two by it: see `Work::hold_together`.
+    pub stays: bool,
+    /// Near by, whatever is narrower than `SLIM` errors keeps its width, long or not, and no place may lose what is seen
+    /// of it. That holds best, but further away a zone would have several times the triangles.
+    pub near: bool,
+}
+
+/// A surface is looked at from these sides, to tell whether a thin part is still there from each.
+const SIDES: usize = 9;
+type Seen = [f64; SIDES];
+/// Of what a place and its neighbours showed from a side at first, this much must be left. A round post that has become
+/// a prism of three faces shows 0.8 of it, one that is flat shows nothing from its edge.
+const LEFT: f64 = 0.6;
+/// The same near by for what lies flat, which is a floor, a bridge or a stair more often than not. Planks that may lose
+/// more become wedges, and all together a floor full of slits.
+const FLAT: f64 = 0.98;
+/// It lies flat if at least this share of the most is seen from above: a roof of planks at up to 53 degrees does.
+const SLOPE: f64 = 0.6;
+/// Sides from which less than this share of the most is seen don't count: a board may become a sheet.
+/// Near by only if what goes is lower than half a pixel, too.
+const NARROW: f64 = 0.4;
+/// What is slimmer than this many errors may only move by a quarter of its width, so that half of it is left at least.
+const SLIM: f64 = 4.0;
+/// And it's at least this many times as long as it's wide. A house far away or a sill on a wall isn't slim.
+const LONG: f64 = 3.0;
+/// An edge is a ridge if both sides together go down from it by this much, as a slope.
+const RIDGE: f64 = 0.35;
+/// What a triangle shows from each side, by its normal times twice its area.
+fn seen_of(n: DVec3) -> Seen {
+    let h = std::f64::consts::FRAC_1_SQRT_2;
+    [n.x, n.y, n.z, (n.x + n.y) * h, (n.x - n.y) * h, (n.x + n.z) * h, (n.x - n.z) * h, (n.y + n.z) * h, (n.y - n.z) * h].map(f64::abs)
 }
 
 /// From this many metres of budget on, the outline that both sides of a border share is the skyline.
@@ -70,6 +105,12 @@ pub struct Simplified {
     pub tris: Vec<[u32; 3]>,
     /// Grid steps between the shapes, at any point of the morph. Measured by sampling.
     pub error: f64,
+    /// Whether anything of it was slim, and could be made out.
+    pub slim: bool,
+    /// The widest that went because it's faint, in grid steps: see `Goal::faint`.
+    pub let_go: f64,
+    /// By triangle of the input: it is no more, though the piece it belonged to still is.
+    lost: Vec<bool>,
 }
 
 #[derive(Clone, Copy)]
@@ -192,6 +233,24 @@ struct Work<'a> {
     stamp: Vec<u32>,
     left: usize,
     points_left: usize,
+    /// What the triangles around each place show from each side, a third of them for each corner: at first, with all the
+    /// places that have come to it since, and now.
+    first: Vec<Seen>,
+    now: Vec<Seen>,
+    /// Triangles that went with their whole piece.
+    whole: Vec<bool>,
+    /// By place, see `strictness`.
+    strict: Vec<f64>,
+    /// By place: what is around it is too slim to be made out.
+    faint: Vec<bool>,
+    /// How wide what is around each place is, by `strictness`.
+    wide: Vec<f64>,
+    /// Half as wide as that, and nothing holds it.
+    dust: Vec<bool>,
+    /// Whether anything of it is slim.
+    some_slim: bool,
+    /// By place: it's on something slim or on a board, so what is seen of it has to stay, see `keeps`.
+    slim: Vec<bool>,
     /// How much looks count, up to 1: see `Goal::fair`.
     fade: f64,
 }
@@ -208,8 +267,10 @@ pub fn simplify(
     let mut budget = goal.budget;
     let fine: Vec<_> = mesh.tris.iter().map(|t| corner_places(mesh, *t)).collect();
     let fine_tree = Bvh::new(&fine);
+    let ridges = if goal.parts { ridges(mesh) } else { Vec::new() };
     for round in 0..8 {
         let mut w = Work::new(mesh, surfaces, locked, Goal { budget, ..goal });
+        w.hold_up(&ridges);
         for p in 0..w.at.len() {
             w.locked[p] |= held(pos_key(mesh.verts[w.at[p][0] as usize].pos));
         }
@@ -253,19 +314,22 @@ pub fn simplify(
         }
         let out = w.finish();
         let limit = if goal.target.is_some() { f64::INFINITY } else { goal.budget * stretch };
-        match measure(mesh, &fine, &fine_tree, &out, limit, goal.rough) {
+        match measure(mesh, &fine, &fine_tree, &ridges, &out, limit, goal.rough) {
             Ok(error) => return Some(Simplified { error, ..out }),
             Err(mut misses) => {
                 extra.resize(w.at.len(), false);
                 misses.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
-                // The worst places first: fixing one often fixes its neighbours.
-                let n = (misses.len() / 6).max(4);
+                // The worst places first: fixing one often fixes its neighbours. When few are left where something is
+                // slim they all stay as they are, and nothing else has to get finer for them. Plain ground goes on as
+                // it did: it would only get larger clusters, and more lamps on each than the renderer adds up.
+                let few = w.some_slim && misses.len() * 20 <= mesh.tris.len();
+                let n = if few { misses.len() } else { (misses.len() / 6).max(4) };
                 for (_, t) in misses.into_iter().take(n) {
                     for v in mesh.tris[t as usize] {
                         extra[w.place[v as usize] as usize] = true;
                     }
                 }
-                if round >= 2 {
+                if round >= if few { 5 } else { 2 } {
                     budget *= 0.7;
                 }
             }
@@ -280,22 +344,80 @@ fn corner_places(mesh: &Mesh, t: [u32; 3]) -> [glam::Vec3; 3] {
 
 /// Largest distance between the two shapes and halfway between them, or the triangles
 /// where it passes `limit`.
+/// Edges from which both sides go down, or one while the other is level, and a triangle of each. Against the sky one sees
+/// how far they sink. The nearest surface doesn't tell: a ridge that comes down between two slopes is close to both.
+fn ridges(mesh: &Mesh) -> Vec<[u32; 3]> {
+    let mut edges: FxHashMap<[u64; 2], ([u32; 3], Vec<u32>)> = FxHashMap::default();
+    for (i, t) in mesh.tris.iter().enumerate() {
+        for k in 0..3 {
+            let (a, b, c) = (t[k], t[(k + 1) % 3], t[(k + 2) % 3]);
+            let mut key = [a, b].map(|v| mesh.verts[v as usize].key());
+            key.sort_unstable();
+            edges.entry(key).or_insert(([a, b, i as u32], Vec::new())).1.push(c);
+        }
+    }
+    let at = |v: u32| grid_vec(mesh.verts[v as usize].pos);
+    let mut list: Vec<[u32; 3]> = edges
+        .into_values()
+        .filter(|([a, b, _], thirds)| {
+            let &[c, d] = &thirds[..] else { return false };
+            let way = at(*b) - at(*a);
+            if way.y.abs() > 0.7 * way.length() || way.length() < 1e-9 {
+                return false;
+            }
+            let along = way.normalize();
+            let over = along.cross(DVec3::Y).normalize();
+            let side = |v: u32| {
+                let f = at(v) - at(*a);
+                let f = (f - along * f.dot(along)).normalize_or_zero();
+                (f.dot(over), -f.y)
+            };
+            let (c, d) = (side(c), side(d));
+            c.0 * d.0 <= 1e-3 && c.1 >= -0.01 && d.1 >= -0.01 && c.1 + d.1 >= RIDGE
+        })
+        .map(|v| v.0)
+        .collect();
+    // Fixed order, since sums depend on it in the last bits.
+    list.sort_unstable();
+    list
+}
+/// How far the highest thing around a place is below it, no further than `limit` aside. Not known exactly past two limits.
+fn sinks(tree: &Bvh, p: glam::Vec3, limit: f32) -> f32 {
+    let mut least = 3.05 * limit;
+    for ring in [0.0, 0.1, 0.5, 1.0] {
+        for k in 0..if ring == 0.0 { 1 } else { 8 } {
+            let (s, c) = (k as f32 * std::f32::consts::FRAC_PI_4 + 0.2).sin_cos();
+            let from = p + glam::Vec3::new(c * ring, 1.05, s * ring) * limit;
+            if let Some((d, _)) = tree.hit(from, glam::Vec3::NEG_Y, least) {
+                least = least.min(d);
+            }
+            if least <= 2.05 * limit {
+                return least - 1.05 * limit;
+            }
+        }
+    }
+    least - 1.05 * limit
+}
+
 fn measure(
     mesh: &Mesh,
     fine: &[[glam::Vec3; 3]],
     fine_tree: &Bvh,
+    ridges: &[[u32; 3]],
     out: &Simplified,
     limit: f64,
     rough: bool,
 ) -> Result<f64, Vec<(f32, u32)>> {
     use glam::Vec3;
-    // Triangles that shrank to a line or a point count: that is where a small thing went.
+    // Triangles that shrank to a line or a point count only where their whole piece went: that is where a small thing is.
+    // Of anything else that is left, what shrank to a line isn't drawn, and something that is must be near.
     let moved: Vec<[Vec3; 3]> = mesh
         .tris
         .iter()
         .map(|t| t.map(|v| grid_vec(out.pos[out.to[v as usize] as usize]).as_vec3()))
         .collect();
-    let moved_tree = Bvh::new(&moved);
+    let there: Vec<[Vec3; 3]> = moved.iter().zip(&out.lost).filter(|m| !m.1).map(|m| *m.0).collect();
+    let moved_tree = Bvh::new(&there);
     // Below this there is no need to know the exact distance.
     let share = if rough { 1.0 } else { 0.4 };
     let fine_enough = if limit.is_finite() { limit as f32 * share } else { 0.0 };
@@ -328,10 +450,12 @@ fn measure(
         for (k, s) in spots.iter().enumerate() {
             let (p, q) = (on(a, *s), on(b, *s));
             let gap = p.distance(q);
-            if gap <= fine_enough {
+            if gap <= fine_enough && !out.lost[i as usize] {
                 check(gap, i);
                 continue;
             }
+            // How far it is to what is left where its own place is on a line now.
+            let gap = if out.lost[i as usize] { gap.max(2.0 * limit.min(1e6)) } else { gap };
             check(moved_tree.near_enough(p, gap * 1.001 + 1e-3, enough).map_or(gap, |n| n.0), i);
             check(fine_tree.near_enough((p + q) * 0.5, gap, enough).map_or(gap * 0.5, |n| n.0), i);
             if k < 4 {
@@ -366,7 +490,30 @@ fn measure(
         })
         .collect();
     let worst = parts.iter().map(|p| p.0).fold(0f32, f32::max);
-    let misses: Vec<(f32, u32)> = parts.into_iter().flat_map(|p| p.1).collect();
+    let mut misses: Vec<(f32, u32)> = parts.into_iter().flat_map(|p| p.1).collect();
+    if limit.is_finite() {
+        let sunk = |&[a, b, t]: &[u32; 3]| -> Option<(f32, u32)> {
+            let went = |v: u32| (grid_vec(mesh.verts[v as usize].pos).as_vec3(), grid_vec(out.pos[out.to[v as usize] as usize]).as_vec3());
+            let ((a, na), (b, nb)) = (went(a), went(b));
+            // A small thing may go as a whole.
+            let m = &moved[t as usize];
+            if (m[1] - m[0]).cross(m[2] - m[0]).length_squared() == 0.0 && !out.lost[t as usize] {
+                return None;
+            }
+            let worst = [0.02f32, 0.25, 0.5, 0.75, 0.98]
+                .into_iter()
+                .map(|s| {
+                    let (p, q) = (a.lerp(b, s), na.lerp(nb, s));
+                    let stays = !out.lost[t as usize] && p.y - q.y <= limit && (p - q).with_y(0.0).length() <= limit;
+                    if stays { 0.0 } else { sinks(&moved_tree, p, limit) }
+                })
+                .fold(0f32, f32::max);
+            // An upright sheet without thickness isn't seen from above in the source either.
+            let seen = || [0.25f32, 0.5, 0.75].iter().all(|s| sinks(fine_tree, a.lerp(b, *s), limit) <= 0.5 * limit);
+            (worst > limit * 1.001 && seen()).then_some((worst, t))
+        };
+        misses.extend(ridges.par_iter().filter_map(sunk).collect::<Vec<_>>());
+    }
     if misses.is_empty() { Ok(worst as f64) } else { Err(misses) }
 }
 
@@ -428,7 +575,38 @@ impl<'a> Work<'a> {
             normal,
             around,
             to: (0..n as u32).collect(),
+            first: vec![[0.0; SIDES]; if goal.parts { keys.len() } else { 0 }],
+            now: vec![],
+            whole: vec![false; mesh.tris.len()],
+            strict: vec![1.0; if goal.parts { keys.len() } else { 0 }],
+            faint: vec![false; if goal.parts { keys.len() } else { 0 }],
+            wide: vec![],
+            dust: Vec::new(),
+            some_slim: false,
+            slim: vec![false; if goal.parts { keys.len() } else { 0 }],
         };
+        if goal.parts {
+            let all: Vec<(f64, f64, bool)> = (0..keys.len()).map(|p| w.strictness(p)).collect();
+            w.strict = all.iter().map(|a| a.0).collect();
+            let limit = goal.faint * goal.budget;
+            w.wide = all.iter().map(|a| a.1).collect();
+            w.some_slim = all.iter().any(|a| a.0 > 1.0);
+            w.faint = all.iter().map(|a| a.1 < limit).collect();
+            w.dust = all.iter().map(|a| a.1 < 0.5 * limit).collect();
+            w.slim = (0..keys.len()).map(|p| goal.near || all[p].2 || w.board(p)).collect();
+            if goal.stays {
+                w.hold_together();
+            }
+            for (s, _) in w.strict.iter_mut().zip(&w.faint).filter(|f| *f.1) {
+                *s = 1.0;
+            }
+            for t in 0..mesh.tris.len() as u32 {
+                let c = w.corners(t);
+                let s = seen_of(cross(&w.pos, c));
+                c.iter().for_each(|&k| add(&mut w.first[k], &s, 1.0 / 3.0));
+            }
+            w.now = w.first.clone();
+        }
         w.fill_quadrics();
         w.beside = (0..w.at.len()).map(|p| w.near_sides(p)).collect();
         w.foot = (0..w.at.len())
@@ -700,9 +878,15 @@ impl<'a> Work<'a> {
                     false,
                 ));
                 e.0 += if a < b { 1 } else { -1 };
-                let other = self.mesh.tris[e.1 as usize][0];
-                e.2 |= self.mesh.verts[other as usize].surface
+                let other = self.mesh.tris[e.1 as usize];
+                e.2 |= self.mesh.verts[other[0] as usize].surface
                     != self.mesh.verts[t[0] as usize].surface;
+                // A painted stone in a flat wall has corners of its own. When its triangles fold up, nothing else would
+                // say that its colour is gone.
+                e.2 |= self.goal.parts && [a, b].iter().all(|&at| {
+                    let of = |t: &[u32; 3]| t.iter().copied().find(|&v| self.place[v as usize] == at);
+                    of(&other).zip(of(t)).is_some_and(|(x, y)| self.apart(x, y))
+                });
             }
         }
         let mut lines = Vec::new();
@@ -724,6 +908,26 @@ impl<'a> Work<'a> {
             self.shape[b as usize].add(&q);
         }
         self.hold_border(&lines);
+    }
+
+    /// Ridges cost what they sink, straight down.
+    fn hold_up(&mut self, ridges: &[[u32; 3]]) {
+        for &[a, b, _] in ridges {
+            let (a, b) = (self.place[a as usize] as usize, self.place[b as usize] as usize);
+            let (pa, pb) = (self.pos[a], self.pos[b]);
+            // Level across the edge, so that what slides along a sloping ridge costs nothing.
+            let along = (pb - pa).normalize();
+            let up = (DVec3::Y - along * along.y).normalize();
+            let q = Quadric::plane(up, -up.dot(pa), (pb - pa).length_squared());
+            self.shape[a].add(&q);
+            self.shape[b].add(&q);
+        }
+    }
+
+    /// Whether two points show clearly different colours, by the bake or by the zone's own shader from near.
+    fn apart(&self, a: u32, b: u32) -> bool {
+        let (x, y) = (&self.values[a as usize], &self.values[b as usize]);
+        a != b && [0, 1, 2, 3, 11, 12, 13].iter().any(|&k| (x[k] - y[k]).abs() > self.goal.budget)
     }
 
     fn look_quadric(&self, t: &[u32; 3], p: [usize; 3], w: f64) -> LookQuadric {
@@ -819,11 +1023,147 @@ impl<'a> Work<'a> {
         })
     }
 
+    /// How many times more a move counts at a place, squared, since what it is on is slim there: a post, a rope, a root.
+    /// Its width is the second of its three sizes, so a board or a wall isn't slim, however thin.
+    /// Also its width, if that's less than `SLIM` errors, and whether it's slim at all.
+    fn strictness(&self, p: usize) -> (f64, f64, bool) {
+        let wide = SLIM * self.goal.budget;
+        let mut width = self.width(p, wide).1;
+        // What bends looks wider the further one looks.
+        for _ in 0..3 {
+            if width >= wide {
+                return (1.0, f64::MAX, false);
+            }
+            width = width.min(self.width(p, width).1);
+        }
+        // `width` looks a quarter further than it's told.
+        let (long, across) = self.width(p, LONG / 1.25 * width);
+        if !self.goal.near && (long < LONG * width || across > 1.6 * width) {
+            return (1.0, width, false);
+        }
+        ((wide / width.max(1e-3 * wide)).powi(2), width, true)
+    }
+    /// Whether a place is on a board thinner than an error. Its back could fold onto its front, and nothing would be far
+    /// from where it was, but from behind one would look through it.
+    fn board(&self, p: usize) -> bool {
+        let mut near = self.neighbours(p);
+        near.push(p);
+        let mut tris: Vec<u32> = near.iter().flat_map(|&k| self.around[k].iter().copied()).collect();
+        tris.sort_unstable();
+        tris.dedup();
+        let (mut most, mut way) = (0.0, DVec3::ZERO);
+        let normals: Vec<DVec3> = tris.iter().map(|&t| cross(&self.pos, self.corners(t))).collect();
+        for n in &normals {
+            if n.length_squared() > most {
+                (most, way) = (n.length_squared(), n.normalize());
+            }
+        }
+        // Only what lies along it: a roof has a board on either side of its ridge.
+        let (mut front, mut back, mut deep) = (0.0, 0.0, (f64::MAX, f64::MIN));
+        for (n, &t) in normals.iter().zip(&tris) {
+            let d = n.dot(way);
+            if d.abs() < 0.9 * n.length() || d == 0.0 {
+                continue;
+            }
+            *if d > 0.0 { &mut front } else { &mut back } += d.abs();
+            for k in self.corners(t) {
+                let at = self.pos[k].dot(way);
+                deep = (deep.0.min(at), deep.1.max(at));
+            }
+        }
+        back >= NARROW * front && deep.1 - deep.0 < self.goal.budget
+    }
+    /// What is too slim to be made out stays all the same if it's all there is of a thing longer than an error, if it holds
+    /// two parts together that are seen, as the pole does a lamp, or if it goes on in another group. Not what is slimmer than
+    /// half of what can't be made out: a zone has thousands of fence posts, and from afar each would take its six triangles.
+    fn hold_together(&mut self) {
+        fn find(root: &mut [u32], mut i: u32) -> u32 {
+            while root[i as usize] != i {
+                root[i as usize] = root[root[i as usize] as usize];
+                i = root[i as usize];
+            }
+            i
+        }
+        // What hangs together of the faint, and of the rest.
+        let mut root: Vec<u32> = (0..self.at.len() as u32).collect();
+        let edges = |t: u32| {
+            let c = self.corners(t);
+            [[c[0], c[1]], [c[1], c[2]], [c[2], c[0]]]
+        };
+        for [a, b] in (0..self.tris.len() as u32).flat_map(edges) {
+            if self.faint[a] == self.faint[b] {
+                let (a, b) = (find(&mut root, a as u32), find(&mut root, b as u32));
+                root[a.max(b) as usize] = a.min(b);
+            }
+        }
+        let root: Vec<u32> = (0..root.len() as u32).map(|p| find(&mut root, p)).collect();
+        // By faint part: the one part beside it, whether there are more, and its box.
+        let mut parts: FxHashMap<u32, (u32, bool, DVec3, DVec3)> = FxHashMap::default();
+        for p in (0..self.at.len()).filter(|&p| self.faint[p]) {
+            let e = parts.entry(root[p]).or_insert((u32::MAX, false, DVec3::INFINITY, DVec3::NEG_INFINITY));
+            e.1 |= self.locked[p];
+            (e.2, e.3) = (e.2.min(self.pos[p]), e.3.max(self.pos[p]));
+        }
+        for [a, b] in (0..self.tris.len() as u32).flat_map(edges) {
+            for (a, b) in [(a, b), (b, a)] {
+                if self.faint[a] && !self.faint[b] {
+                    let e = parts.get_mut(&root[a]).expect("a faint part");
+                    e.1 |= e.0 != u32::MAX && e.0 != root[b];
+                    e.0 = root[b];
+                }
+            }
+        }
+        let budget = self.goal.budget;
+        for p in 0..self.at.len() {
+            if self.faint[p] {
+                let &(beside, holds, lo, hi) = &parts[&root[p]];
+                self.faint[p] = !holds && (beside != u32::MAX || (hi - lo).length() < budget) || self.dust[p];
+            }
+        }
+    }
+    /// How wide what is around a place is, as far as `wide` lets one see: from there on it's no matter.
+    /// How long, too.
+    fn width(&self, p: usize, wide: f64) -> (f64, f64) {
+        let at = self.pos[p];
+        let reach = 1.25 * wide;
+        let (mut seen, mut next, mut near) = (FxHashSet::from_iter([p]), std::collections::VecDeque::from([p]), vec![at]);
+        let mut look = 8;
+        let mut width = (0.0, 0.0);
+        while let Some(o) = next.pop_front() {
+            for k in self.neighbours(o) {
+                let (from, to) = (self.pos[o], self.pos[k]);
+                if to.distance(at) <= reach {
+                    if seen.insert(k) {
+                        next.push_back(k);
+                        near.push(to);
+                    }
+                } else {
+                    // As far along the edge as is still near.
+                    let (d, f) = (to - from, from - at);
+                    let (a, b, c) = (d.length_squared(), f.dot(d), f.length_squared() - reach * reach);
+                    near.push(from + d * (((b * b - a * c).max(0.0).sqrt() - b) / a).clamp(0.0, 1.0));
+                }
+            }
+            if near.len() >= look || next.is_empty() {
+                look = near.len() * 2;
+                let s = crate::levels::sizes(&near);
+                width = (s.0, s.1);
+                if width.1 >= wide {
+                    break;
+                }
+            }
+        }
+        width
+    }
+
     /// Cost of moving everything at `p` onto `q`, squared: shape, look.
     fn cost(&self, p: usize, q: usize) -> Option<(f64, f64)> {
         let to = self.pos[q];
         let s = &self.shape[p];
-        let shape = if s.w > 0.0 { (s.at(to) / s.w).max(0.0) } else { 0.0 };
+        let mut shape = if s.w > 0.0 { (s.at(to) / s.w).max(0.0) } else { 0.0 };
+        if self.goal.parts {
+            shape *= self.strict[p].max(self.strict[q]);
+        }
         let (mut look, mut weight) = (0.0, 0.0);
         for &a in &self.at[p] {
             let (b, stays) = self.partner(a, p, q)?;
@@ -893,7 +1233,42 @@ impl<'a> Work<'a> {
         if !open.is_empty() && (open.len() != 2 || !open.iter().any(|e| e.0 == q)) {
             return false;
         }
-        self.turns_none(p, q)
+        self.turns_none(p, q) && self.keeps(p, q)
+    }
+    /// Whether what is around `p` and `q` can still be seen from every side after `p` has become `q`. Without this a
+    /// post thinner than the error folds into a line in its middle, and only its ends stay.
+    fn keeps(&self, p: usize, q: usize) -> bool {
+        if !self.goal.parts || self.faint[p] || !self.slim[p] && !self.slim[q] {
+            return true;
+        }
+        let mut list = self.neighbours(p);
+        list.extend(self.neighbours(q));
+        list.extend([p, q]);
+        list.sort_unstable();
+        list.dedup();
+        let (mut first, mut now) = ([0.0; SIDES], [0.0; SIDES]);
+        for &k in &list {
+            add(&mut first, &self.first[k], 1.0);
+            add(&mut now, &self.now[k], 1.0);
+        }
+        let mut after = now;
+        for &t in &self.around[p] {
+            let c = self.corners(t);
+            add(&mut after, &seen_of(cross(&self.pos, c)), -1.0);
+            if !c.contains(&q) {
+                add(&mut after, &seen_of(cross(&self.pos, c.map(|k| if k == p { q } else { k }))), 1.0);
+            }
+        }
+        let most = first.iter().fold(0.0, |a: f64, b| a.max(*b));
+        let (left, narrow) = if self.goal.near {
+            // The steps of a stair are a fifth as high as they are deep, and without them one looks through it. From half a
+            // pixel on, since at a whole one the stones along a house's wall lost their edge at 35 m.
+            let pixel = 0.6 * self.goal.budget * (most / 2.0).sqrt();
+            (if first[1] >= SLOPE * most { FLAT } else { LEFT }, pixel.min(NARROW * most))
+        } else {
+            (LEFT, NARROW * most)
+        };
+        (0..SIDES).all(|i| first[i] < narrow || after[i] >= left * first[i] || after[i] >= now[i])
     }
     /// Whether every triangle that would move keeps the way it faces.
     fn turns_none(&self, p: usize, q: usize) -> bool {
@@ -958,6 +1333,21 @@ impl<'a> Work<'a> {
             match self.partner(a, p, q) {
                 Some((b, _)) => moves.push((a, b)),
                 None => return false,
+            }
+        }
+        if self.goal.parts {
+            let first = std::mem::replace(&mut self.first[p], [0.0; SIDES]);
+            add(&mut self.first[q], &first, 1.0);
+            self.strict[q] = self.strict[q].max(self.strict[p]);
+            for t in self.around[p].clone() {
+                let c = self.corners(t);
+                let s = seen_of(cross(&self.pos, c));
+                c.iter().for_each(|&k| add(&mut self.now[k], &s, -1.0 / 3.0));
+                if !c.contains(&q) {
+                    let c = c.map(|k| if k == p { q } else { k });
+                    let s = seen_of(cross(&self.pos, c));
+                    c.iter().for_each(|&k| add(&mut self.now[k], &s, 1.0 / 3.0));
+                }
             }
         }
         for t in std::mem::take(&mut self.around[p]) {
@@ -1088,7 +1478,7 @@ impl<'a> Work<'a> {
             let points = self.points_left;
             while let Some(c) = heap.pop() {
                 let (p, q) = (c.from as usize, c.to as usize);
-                if c.stamp == (self.stamp[p], self.stamp[q]) && self.turns_none(p, q) {
+                if c.stamp == (self.stamp[p], self.stamp[q]) && self.turns_none(p, q) && self.keeps(p, q) {
                     self.collapse(p, q);
                 }
             }
@@ -1173,6 +1563,7 @@ impl<'a> Work<'a> {
                 for t in std::mem::take(&mut self.around[p]) {
                     if std::mem::take(&mut self.alive[t as usize]) {
                         self.left -= 1;
+                        self.whole[t as usize] = true;
                     }
                 }
                 self.stamp[p] += 1;
@@ -1189,6 +1580,42 @@ impl<'a> Work<'a> {
         }
     }
 
+    /// Triangles that are gone while something of their piece is left. A piece is what hung together at first.
+    fn lost(&self) -> Vec<bool> {
+        // With a number of triangles to reach there is no limit to hold.
+        if !self.goal.parts || self.goal.target.is_some() {
+            return vec![false; self.alive.len()];
+        }
+        let mut root: Vec<u32> = (0..self.at.len() as u32).collect();
+        fn find(root: &mut [u32], mut i: u32) -> u32 {
+            while root[i as usize] != i {
+                root[i as usize] = root[root[i as usize] as usize];
+                i = root[i as usize];
+            }
+            i
+        }
+        // Places of the input, not where its points have gone.
+        let mut ids: FxHashMap<u64, u32> = FxHashMap::default();
+        let mut start = Vec::with_capacity(self.mesh.verts.len());
+        for v in &self.mesh.verts {
+            let n = ids.len() as u32;
+            start.push(*ids.entry(pos_key(v.pos)).or_insert(n));
+        }
+        for t in &self.mesh.tris {
+            let c = t.map(|v| start[v as usize]);
+            for k in 1..3 {
+                let (a, b) = (find(&mut root, c[0]), find(&mut root, c[k]));
+                root[a.max(b) as usize] = a.min(b);
+            }
+        }
+        let piece: Vec<u32> = self.mesh.tris.iter().map(|t| find(&mut root, start[t[0] as usize])).collect();
+        let mut stays = vec![false; self.at.len()];
+        piece.iter().zip(&self.alive).filter(|p| *p.1).for_each(|p| stays[*p.0 as usize] = true);
+        // A line stands for what is too slim to be made out.
+        let faint = |t: usize| self.mesh.tris[t].iter().all(|&v| self.faint[self.place[v as usize] as usize]);
+        (0..self.alive.len()).map(|t| !self.alive[t] && (stays[piece[t] as usize] || !self.whole[t]) && !faint(t)).collect()
+    }
+
     fn finish(&self) -> Simplified {
         let mut to = self.to.clone();
         for v in &mut to {
@@ -1202,7 +1629,17 @@ impl<'a> Work<'a> {
             to,
             tris: self.tris.iter().zip(&self.alive).filter(|t| *t.1).map(|t| *t.0).collect(),
             error: 0.0,
+            slim: self.some_slim,
+            let_go: self.let_go(),
+            lost: self.lost(),
         }
+    }
+    fn let_go(&self) -> f64 {
+        if !self.goal.parts || self.goal.target.is_some() {
+            return 0.0;
+        }
+        let gone = (0..self.alive.len()).filter(|&t| !self.alive[t]).map(|t| self.mesh.tris[t].map(|v| self.place[v as usize] as usize));
+        gone.filter(|c| c.iter().all(|&p| self.faint[p])).flatten().map(|p| self.wide[p]).fold(0.0, f64::max)
     }
 }
 
@@ -1277,6 +1714,10 @@ fn high_way(
     way
 }
 
+fn add(to: &mut Seen, s: &Seen, times: f64) {
+    to.iter_mut().zip(s).for_each(|(a, b)| *a += b * times);
+}
+
 fn cross(pos: &[DVec3], t: [usize; 3]) -> DVec3 {
     (pos[t[1]] - pos[t[0]]).cross(pos[t[2]] - pos[t[0]])
 }
@@ -1323,5 +1764,282 @@ pub fn plain(pos: [u32; 3]) -> Vert {
         light: [255; 2],
         near: crate::mesh::NO_NEAR,
         surface: 0,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const WIDE: u32 = 100_000;
+    fn goal(budget: f64, parts: bool) -> Goal {
+        Goal {
+            budget,
+            color_tolerance: 0.12,
+            target: None,
+            enough: 0,
+            reach: 0.0,
+            aim: 0,
+            fair: 0,
+            stretch: 1.0,
+            squares: [None; 2],
+            whole: false,
+            carry: true,
+            rough: false,
+            parts,
+            faint: 0.05,
+            stays: true,
+            near: false,
+        }
+    }
+    fn made(mesh: &Mesh, locked: &dyn Fn(u64) -> bool, goal: Goal) -> Vec<[Vert; 3]> {
+        let surfaces = [Surface { material: 0, space: 0, flags: 0 }];
+        let Some(s) = simplify(mesh, &surfaces, locked, &|_| false, goal) else {
+            return mesh.tris.iter().map(|t| t.map(|v| mesh.verts[v as usize])).collect();
+        };
+        let at = |v: u32| Vert { pos: s.pos[v as usize], ..mesh.verts[v as usize] };
+        s.tris.iter().map(|t| t.map(at)).collect()
+    }
+    /// A round tube of `sides` corners along y, `rings` rings from 0 to `long`, bent a little as a root is.
+    fn tube(sides: u32, rings: u32, wide: f64, long: f64) -> Vec<[Vert; 3]> {
+        let at = |s: u32, r: u32| {
+            let a = (s % sides) as f64 / sides as f64 * std::f64::consts::TAU;
+            let y = r as f64 / (rings - 1) as f64;
+            let bend = (y * 3.0).sin() * wide * 3.0;
+            let p = [a.cos() * wide / 2.0 + bend, y * long, a.sin() * wide / 2.0].map(|v| (v + WIDE as f64).round() as u32);
+            let normal = format::point::encode_normal([a.cos() as f32, 0.0, a.sin() as f32]);
+            Vert { normal, ..plain(p) }
+        };
+        let side = |(r, s)| [[at(s, r), at(s, r + 1), at(s + 1, r)], [at(s + 1, r), at(s, r + 1), at(s + 1, r + 1)]];
+        (0..rings - 1).flat_map(|r| (0..sides).map(move |s| (r, s))).flat_map(side).collect()
+    }
+    /// How wide what is left looks along x and along z, at a height.
+    fn width(tris: &[[Vert; 3]], y: f64) -> [f64; 2] {
+        let mut r = [[f64::MAX, f64::MIN]; 2];
+        for t in tris {
+            let p = t.map(|v| grid_vec(v.pos));
+            for k in 0..3 {
+                let (a, b) = (p[k], p[(k + 1) % 3]);
+                if (a.y - y) * (b.y - y) < 0.0 {
+                    let q = a + (b - a) * ((y - a.y) / (b.y - a.y));
+                    for (r, v) in r.iter_mut().zip([q.x, q.z]) {
+                        *r = [r[0].min(v), r[1].max(v)];
+                    }
+                }
+            }
+        }
+        r.map(|r| (r[1] - r[0]).max(0.0))
+    }
+    fn thinnest(tris: &[[Vert; 3]], long: f64) -> f64 {
+        (1..200).map(|i| WIDE as f64 + 0.37 + long * i as f64 / 200.0).flat_map(|y| width(tris, y)).fold(f64::MAX, f64::min)
+    }
+
+    #[test]
+    fn a_root_thinner_than_the_error_keeps_its_middle() {
+        let (wide, long) = (80.0, 6000.0);
+        let mesh = Mesh::build(tube(8, 40, wide, long).into_iter());
+        // Both ends hang on something that other groups hold.
+        let ends: Vec<u64> = mesh.verts.iter().filter(|v| v.pos[1] == WIDE || v.pos[1] == WIDE + long as u32).map(|v| v.key()).collect();
+        for budget in [30.0, 60.0, 100.0, 200.0, 400.0] {
+            let left = made(&mesh, &|k| ends.contains(&k), goal(budget, true));
+            println!("{budget}: {} wide with {} of {} triangles", thinnest(&left, long), left.len(), mesh.tris.len());
+            assert!(thinnest(&left, long) > 0.5 * wide, "{budget}: {} wide with {} triangles", thinnest(&left, long), left.len());
+            assert!(left.len() * 2 < mesh.tris.len(), "{budget}: {} of {} triangles", left.len(), mesh.tris.len());
+        }
+        // What this is about: before, a line was as good as a root.
+        assert!(thinnest(&made(&mesh, &|k| ends.contains(&k), goal(200.0, false)), long) < 0.1 * wide);
+    }
+
+    #[test]
+    fn a_board_keeps_both_its_faces() {
+        // 24 by 60 and 2 thick, in 48 squares a side, at errors of 5 and 10: too wide to be slim, and thin enough to fold.
+        let v = |x: u32, y: u32, z: u32| plain([WIDE + x * 400, WIDE + y * 500, WIDE + z * 200]);
+        let mut tris = Vec::new();
+        let mut face = |a, b, c, d| tris.extend([[a, b, c], [a, c, d]]);
+        for (x, y) in (0..6).flat_map(|x| (0..12).map(move |y| (x, y))) {
+            face(v(x, y, 0), v(x, y + 1, 0), v(x + 1, y + 1, 0), v(x + 1, y, 0));
+            face(v(x, y, 1), v(x + 1, y, 1), v(x + 1, y + 1, 1), v(x, y + 1, 1));
+        }
+        for x in 0..6 {
+            face(v(x, 0, 0), v(x + 1, 0, 0), v(x + 1, 0, 1), v(x, 0, 1));
+            face(v(x, 12, 0), v(x, 12, 1), v(x + 1, 12, 1), v(x + 1, 12, 0));
+        }
+        for y in 0..12 {
+            face(v(0, y, 0), v(0, y, 1), v(0, y + 1, 1), v(0, y + 1, 0));
+            face(v(6, y, 0), v(6, y + 1, 0), v(6, y + 1, 1), v(6, y, 1));
+        }
+        let mesh = Mesh::build(tris.into_iter());
+        let whole = 2400.0 * 6000.0;
+        for budget in [250.0, 500.0, 1000.0] {
+            let left = made(&mesh, &|_| false, Goal { faint: 0.1, ..goal(budget, true) });
+            let mut sides = [0.0f64; 2];
+            for t in &left {
+                let p = t.map(|v| grid_vec(v.pos));
+                let z = (p[1] - p[0]).cross(p[2] - p[0]).z / 2.0;
+                sides[(z > 0.0) as usize] += z.abs();
+            }
+            println!("board at {budget}: {:.2} and {:.2} of its faces with {} triangles", sides[0] / whole, sides[1] / whole, left.len());
+            assert!(sides.iter().all(|s| *s > 0.6 * whole), "{budget}: {sides:?} of {whole}");
+        }
+    }
+
+    /// Boxes, each from a corner to a corner.
+    fn boxes(list: &[[[u32; 3]; 2]]) -> Mesh {
+        const FACES: [[usize; 4]; 6] = [[0, 2, 3, 1], [4, 5, 7, 6], [0, 1, 5, 4], [2, 6, 7, 3], [0, 4, 6, 2], [1, 3, 7, 5]];
+        let faces = list.iter().flat_map(|b| {
+            let v = |i: usize| plain(std::array::from_fn(|k| WIDE + b[i >> k & 1][k]));
+            FACES.iter().flat_map(move |f| [[f[0], f[1], f[2]], [f[0], f[2], f[3]]].map(|t| t.map(v)))
+        });
+        Mesh::build(faces)
+    }
+    /// How much of a rectangle has something in front of it along x (0), y (1) or z (2), looked at every so many steps.
+    fn shut(tris: &[[Vert; 3]], along: usize, size: [u32; 2], every: u32) -> f64 {
+        let (u, v) = ((along + 1) % 3, (along + 2) % 3);
+        let (nu, nv) = (size[0] / every, size[1] / every);
+        let seen = |i: u32, k: u32| {
+            let c = [i, k].map(|n| (WIDE + n * every + every / 2) as f64 + 0.31);
+            tris.iter().any(|t| {
+                let p = t.map(|q| [q.pos[u] as f64 - c[0], q.pos[v] as f64 - c[1]]);
+                let s: [f64; 3] = std::array::from_fn(|n| p[n][0] * p[(n + 1) % 3][1] - p[n][1] * p[(n + 1) % 3][0]);
+                s.iter().all(|x| *x >= 0.0) || s.iter().all(|x| *x <= 0.0)
+            })
+        };
+        (0..nu * nv).filter(|n| seen(n % nu, n / nu)).count() as f64 / (nu * nv) as f64
+    }
+
+    #[test]
+    fn a_floor_of_planks_gets_no_slits_and_a_stair_no_gaps() {
+        // 16 planks, 257 wide, 6 m long and 140 thick, one beside the other, then what is left of them at twice the error.
+        let planks: Vec<_> = (0..16).map(|i| [[i * 257, 0, 0], [(i + 1) * 257, 140, 6000]]).collect();
+        // Five steps, 420 high and 2 m deep and 10 m wide, each on the one before.
+        let steps: Vec<_> = (0..5).map(|i| [[i * 2000, i * 420, 0], [10_000, (i + 1) * 420, 10_000]]).collect();
+        for (what, list, along, size, least) in [("floor", planks, 1, [6000, 16 * 257], 0.97), ("stair", steps, 0, [5 * 420, 10_000], 0.97)] {
+            let mut mesh = boxes(&list);
+            for budget in [125.0, 250.0, 500.0] {
+                let left = made(&mesh, &|_| false, Goal { near: true, stays: false, ..goal(budget, true) });
+                let shut = shut(&left, along, size, 50);
+                println!("{what} at {budget}: {shut:.3} shut with {} triangles", left.len());
+                assert!(shut > least, "{what} at {budget}: only {shut:.3} of it is left with {} triangles", left.len());
+                mesh = Mesh::build(left.into_iter());
+            }
+        }
+    }
+
+    /// The same planks as a roof: at 45 degrees the sky came through between them from 63 m on.
+    #[test]
+    fn a_roof_of_planks_gets_no_slits() {
+        let planks: Vec<_> = (0..16).map(|i| [[i * 257, 0, 0], [(i + 1) * 257, 140, 6000]]).collect();
+        for degrees in [30.0, 45.0, 50.0f64] {
+            let turned = |v: Vert, a: f64| {
+                let (x, y) = (v.pos[0] as f64 - WIDE as f64, v.pos[1] as f64 - WIDE as f64);
+                let (sin, cos) = a.to_radians().sin_cos();
+                Vert { pos: [x * cos - y * sin, x * sin + y * cos, 0.0].map(|v| (v + WIDE as f64).round() as u32), ..v }
+            };
+            let turn = |t: &[Vert; 3], a: f64| t.map(|v| { let mut n = turned(v, a); n.pos[2] = v.pos[2]; n });
+            let flat = boxes(&planks);
+            let mut mesh = Mesh::build(flat.tris.iter().map(|t| turn(&t.map(|v| flat.verts[v as usize]), degrees)));
+            for budget in [125.0, 250.0, 500.0] {
+                let left = made(&mesh, &|_| false, Goal { near: true, stays: false, ..goal(budget, true) });
+                let back: Vec<[Vert; 3]> = left.iter().map(|t| turn(t, -degrees)).collect();
+                let shut = shut(&back, 1, [6000, 16 * 257], 50);
+                println!("roof of {degrees} degrees at {budget}: {shut:.3} shut with {} triangles", left.len());
+                assert!(shut > 0.97, "roof of {degrees} degrees at {budget}: only {shut:.3} of it is left with {} triangles", left.len());
+                mesh = Mesh::build(left.into_iter());
+            }
+        }
+    }
+
+    #[test]
+    fn what_is_too_slim_to_be_seen_neither_vanishes_whole_nor_falls_in_two() {
+        // A mast of 20 by 6,000 at an error of 1,000: a fiftieth of a pixel.
+        let mast = tube(6, 20, 20.0, 6000.0);
+        let box_at = |y: u32, s: u32| {
+            let v = |i: u32| plain([WIDE - s + 2 * s * (i & 1), y + 2 * s * (i >> 1 & 1), WIDE - s + 2 * s * (i >> 2)]);
+            [[0, 1, 3], [0, 3, 2], [4, 7, 5], [4, 6, 7], [0, 5, 1], [0, 4, 5], [2, 3, 7], [2, 7, 6], [0, 2, 6], [0, 6, 4], [1, 5, 7], [1, 7, 3]].map(|t| t.map(v)).to_vec()
+        };
+        let long = |t: &[[Vert; 3]]| {
+            let y = t.iter().flatten().map(|v| v.pos[1]);
+            y.clone().max().unwrap_or(0) - y.min().unwrap_or(0)
+        };
+        let run = |tris: Vec<[Vert; 3]>, stays, faint| {
+            let mesh = Mesh::build(tris.into_iter());
+            let mut left = made(&mesh, &|_| false, Goal { faint, stays, ..goal(1000.0, true) });
+            left.retain(|t| { let p = t.map(|v| grid_vec(v.pos)); (p[1] - p[0]).cross(p[2] - p[0]).length() > 1.0 });
+            left
+        };
+        assert!(long(&run(mast.clone(), true, 0.03)) > 5000);
+        assert!(long(&run(mast.clone(), true, 0.05)) < 3000, "less than half of that may go");
+        assert!(long(&run(mast.clone(), false, 0.03)) < 3000, "without the rule it goes");
+        // Between a foot and a head it holds, though the head alone would do.
+        let join = |y: u32, b: Vert| {
+            let ring: Vec<Vert> = mast.iter().flatten().filter(|v| v.pos[1] == y).copied().collect();
+            [ring[0], *ring.iter().find(|v| v.pos != ring[0].pos).unwrap(), b]
+        };
+        let (foot, head) = (box_at(WIDE - 1600, 800), box_at(WIDE + 6000, 800));
+        let mut lamp = mast.clone();
+        lamp.push(join(WIDE, foot[2][0]));
+        lamp.push(join(WIDE + 6000, head[0][0]));
+        lamp.extend(foot);
+        lamp.extend(head);
+        let left = run(lamp, true, 0.03);
+        // It may end in a point less than an error from the head.
+        let thin = (5..50).flat_map(|i| width(&left, WIDE as f64 + 0.37 + 100.0 * i as f64)).fold(f64::MAX, f64::min);
+        assert!(thin > 2.0, "{thin} wide at its thinnest");
+    }
+
+    #[test]
+    fn a_roof_keeps_the_height_of_its_ridge() {
+        // A slab as Cratefall's roof is, closed all round: 24 rows along 7,200 steps, each slope 3,000 wide and 3,600 high.
+        const ROWS: u32 = 24;
+        const THICK: u32 = 160;
+        let v = |k: i64, low: bool, z: u32| {
+            plain([(WIDE as i64 + k * 750) as u32, WIDE + 3600 - k.unsigned_abs() as u32 * 900 - if low { THICK } else { 0 }, WIDE + z * 300])
+        };
+        let mut tris: Vec<[Vert; 3]> = Vec::new();
+        let mut face = |a, b, c, d| tris.extend([[a, b, c], [a, c, d]]);
+        for k in -4..4i64 {
+            for z in 0..ROWS {
+                face(v(k, false, z), v(k, false, z + 1), v(k + 1, false, z + 1), v(k + 1, false, z));
+                face(v(k, true, z), v(k + 1, true, z), v(k + 1, true, z + 1), v(k, true, z + 1));
+            }
+            face(v(k, false, 0), v(k + 1, false, 0), v(k + 1, true, 0), v(k, true, 0));
+            face(v(k, false, ROWS), v(k, true, ROWS), v(k + 1, true, ROWS), v(k + 1, false, ROWS));
+        }
+        for z in 0..ROWS {
+            face(v(-4, false, z), v(-4, true, z), v(-4, true, z + 1), v(-4, false, z + 1));
+            face(v(4, false, z), v(4, false, z + 1), v(4, true, z + 1), v(4, true, z));
+        }
+        let mesh = Mesh::build(tris.into_iter());
+        assert!(ridges(&mesh).len() >= ROWS as usize);
+        for budget in [200.0, 400.0, 600.0, 900.0, 1200.0, 1600.0, 2400.0] {
+            let sunk = |parts| {
+                let left = made(&mesh, &|_| false, goal(budget, parts));
+                let tree = Bvh::new(&left.iter().map(|t| t.map(|v| grid_vec(v.pos).as_vec3())).collect::<Vec<_>>());
+                let p = |z: u32| glam::Vec3::new(WIDE as f32, (WIDE + 3600) as f32, WIDE as f32 + 150.0 + z as f32 * 300.0);
+                let most = (0..ROWS).map(|z| sinks(&tree, p(z), budget as f32)).fold(0f32, f32::max);
+                (most / budget as f32, left.len())
+            };
+            let (with, without) = (sunk(true), sunk(false));
+            println!("{budget}: sinks by {:.2} errors with {} triangles, before {:.2} with {}, of {}", with.0, with.1, without.0, without.1, mesh.tris.len());
+            assert!(with.0 <= 1.001, "{budget}: {with:?}");
+        }
+    }
+
+    #[test]
+    fn a_painted_stone_in_a_flat_wall_keeps_its_area() {
+        const SIZE: u32 = 200;
+        let color = |x: u32, y: u32| if y == 1 && x.is_multiple_of(2) { [40, 60, 200, 0] } else { [150, 140, 130, 0] };
+        let stone = |(x, y): (u32, u32)| {
+            let c = |i: u32, j: u32| Vert { color: color(x, y), ..plain([WIDE + (x + i) * SIZE, WIDE + (y + j) * SIZE, WIDE]) };
+            [[c(0, 0), c(1, 0), c(1, 1)], [c(0, 0), c(1, 1), c(0, 1)]]
+        };
+        let mesh = Mesh::build((0..3).flat_map(|y| (0..7).map(move |x| (x, y))).flat_map(stone));
+        let blue = |l: &[[Vert; 3]]| -> f64 {
+            l.iter().filter(|t| t[0].color[2] == 200).map(|t| { let p = t.map(|v| grid_vec(v.pos)); (p[1] - p[0]).cross(p[2] - p[0]).length() / 2.0 }).sum()
+        };
+        let whole = 4.0 * (SIZE * SIZE) as f64;
+        let left = made(&mesh, &|_| false, goal(4.0, true));
+        assert!((blue(&left) - whole).abs() < 0.05 * whole, "{} of {whole}", blue(&left));
+        assert!(blue(&made(&mesh, &|_| false, goal(4.0, false))) < 0.6 * whole, "the fault this is about");
     }
 }
