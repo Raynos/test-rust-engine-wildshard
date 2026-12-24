@@ -79,7 +79,6 @@ const ROOM: f32 = 12.0;
 /// The deck of one's own ship by number, for `On::number`, and those of others from the second on: with the last bits
 /// of `Other::id`. Those of zones are lower.
 pub const OWN_SHIP: u16 = u16::MAX;
-pub const SHIPS: u16 = 1 << 15;
 const IDS: u32 = 0x1fff;
 /// So near to a ship that they have left, in metres, its helm is theirs again. From further off it is called.
 const HELM: f32 = 6.0;
@@ -88,7 +87,7 @@ const NEAR_BY: f32 = 60.0;
 
 /// By which number everybody knows the ship of somebody.
 pub fn ship_of(id: u32) -> u16 {
-    SHIPS | (id & IDS) as u16
+    net::ship_of(net::Id((id & IDS) as u16))
 }
 fn deck_of(ship: &Rider) -> Pose {
     let ride = ride_of(ship.riding());

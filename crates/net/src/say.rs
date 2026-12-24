@@ -244,6 +244,7 @@ impl<'a> Writer<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::fleet::Left;
     use crate::state::Deck;
 
     #[test]
@@ -261,6 +262,7 @@ mod tests {
             cell: [-40, 39],
             feet: [1.0, 2.0, 3.0],
             deck: Some(Deck::default()),
+            left: Some(Left::default()),
             on_ground: true,
             ..State::default()
         };
@@ -326,6 +328,11 @@ mod tests {
             ..State::default()
         };
         w.state(&on_deck.pack(Id(3), 0));
+        let has_left = State {
+            left: Some(Left::default()),
+            ..State::default()
+        };
+        w.state(&has_left.pack(Id(4), 0));
         w.gone(Id(2));
         let len = w.done();
         let mine = Mine {

@@ -2,10 +2,11 @@
 //! No wind carries it, no stream lets it in, and it needs no ground.
 
 use crate::body::Body;
+use crate::mover::Pose;
 use crate::pool::{Here, Near, Touch};
 use crate::rider::{Flies, Hull, Mount, OnWater, Rider, STANDS, Spar, apart, way_of};
 use crate::walker::{STEP, Wish};
-use glam::Vec3;
+use glam::{Quat, Vec3};
 use std::f32::consts::TAU;
 
 /// The windskiff of Sky Reach, with its game's own numbers.
@@ -100,6 +101,29 @@ pub const ADRIFT: Wish = Wish {
     up: 0.0,
 };
 
+/// Radians that it leans into the sharpest curve at full speed.
+const LEANS: f32 = 0.6;
+/// Radians that what one rides goes up and down with its bow or its head at most.
+const CLIMBS: f32 = 0.45;
+
+/// How something is turned that faces `face`, but for the way it looks. `leans`: radians to the side.
+pub fn tilt(face: Vec3, yaw: f32, nods: f32, leans: f32) -> Quat {
+    let face = face.normalize_or(Vec3::Y);
+    let climb = (face.dot(way_of(yaw)) / face.y.max(0.3)).atan();
+    Quat::from_rotation_x(climb.clamp(-CLIMBS, CLIMBS) - nods) * Quat::from_rotation_z(leans)
+}
+
+/// Where the deck of a ship is whose feet are at a place. All that is told of it is here, so everybody has it in the
+/// same place.
+pub fn ship_deck(feet: Vec3, velocity: Vec3, yaw: f32, bank: f32) -> Pose {
+    let face = SHIP.flies.map_or(Vec3::Y, |f| f.face(velocity.y, yaw));
+    let speed = (velocity.with_y(0.0).length() / SHIP.fastest).min(1.0);
+    Pose {
+        pos: feet,
+        turn: Quat::from_rotation_y(yaw) * tilt(face, yaw, 0.0, bank * LEANS * speed),
+    }
+}
+
 impl Flies {
     /// Which way its deck faces when it goes up so many metres a second: its bow goes up with it.
     pub fn face(&self, climbs: f32, yaw: f32) -> Vec3 {
@@ -131,11 +155,12 @@ impl Rider {
             }
             let faces = [0.0, 1.6, 0.8, -0.8].map(|t| apart(0.0, yaw + t));
             let here = touch.here().without_ships();
+            hull.gather(here, near, at + up);
             let free = |t: &f32| hull.is_free(here, near, (at + up, *t));
             let faces = faces.into_iter().find(free)?;
             let velocity = velocity.with_y(velocity.y.clamp(CATCHES, 0.0));
             let mut ship = Rider::on(on, at, velocity, faces);
-            ship.yaw = faces;
+            (ship.yaw, ship.looked) = (faces, faces);
             Some(ship)
         };
         (0..=(COMES / 2.0) as u32).find_map(|ring| {
@@ -183,6 +208,7 @@ impl Rider {
         self.velocity.y += (lift - self.velocity.y) * (1.0 - (-FOLLOWS * STEP).exp());
 
         let was = (start + up, yaw);
+        hull.gather(touch, near, start + up);
         match hull.free(touch, near, was, (start + up, self.yaw), false) {
             Some(by) => self.at += by,
             None => (self.yaw, self.turns) = (yaw, 0.0),
@@ -190,6 +216,9 @@ impl Rider {
         // What stops one part of it stops all.
         let from = self.at + up;
         let mut goes = self.velocity * STEP;
+        let [least, most] = self.ends;
+        let ends = |p: Vec3| p.clamp(least.with_y(p.y), most.with_y(p.y));
+        goes = ends(self.at + goes) - self.at;
         // The rivers of air are for those without a ship.
         for (body, by) in hull.bodies(self.yaw) {
             goes = touch.air.bars(near, &body, from + by, goes);

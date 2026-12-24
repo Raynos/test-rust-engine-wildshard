@@ -53,7 +53,7 @@ pub(crate) struct Ships {
 
 impl Default for Ships {
     fn default() -> Self {
-        let tris = shape();
+        let tris = ship_shape().to_vec();
         let boxes: Vec<_> = (tris.iter())
             .map(|([a, b, c], ..)| [a.min(*b).min(*c), a.max(*b).max(*c)])
             .collect();
@@ -181,6 +181,12 @@ const PIECES: usize = 8;
 const ROUND: usize = 8;
 /// The fans: their middles to the side and along, how wide, and how high their upper and lower rims are.
 const FANS: [f32; 5] = [1.91, -0.69, 0.83, 0.19, -0.43];
+
+/// The shape that `put_ship` puts into the world: triangles, whether they count from both sides, and of what kind.
+pub fn ship_shape() -> &'static [Tri] {
+    static SHAPE: std::sync::OnceLock<Vec<Tri>> = std::sync::OnceLock::new();
+    SHAPE.get_or_init(shape)
+}
 
 /// The Kestrel of Sky Reach, by the numbers of its game (`windskiff.ts`), without masts and sail: a hull with a deck,
 /// and the two fans. It counts from the same point as its picture, +Z is the bow.

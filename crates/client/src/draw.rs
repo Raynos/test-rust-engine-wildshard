@@ -743,6 +743,7 @@ impl App {
             steed: feet.mounted().and_then(Steed::on),
             deck: (feet.deck())
                 .map(|(on, middle, pose)| (on.number() as u16, middle.moved(Vec3::ZERO), pose)),
+            left: feet.left_ship().map(|(_, at, riding, _)| (at, riding.yaw)),
             turned: feet.moved_by_it()[0],
             goes: feet.pushes(),
             choice,

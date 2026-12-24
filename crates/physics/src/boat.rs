@@ -105,6 +105,12 @@ impl Hull {
             [round.max(far + s.radius), high.max(s.above + s.radius)]
         })
     }
+    /// Holds what is solid round it ready for all its bodies, and for the way that it goes in a step.
+    pub(crate) fn gather(&self, touch: Here, near: &[Near], middle: Vec3) {
+        let [round, high] = self.reaches();
+        let wide = Vec3::new(round, high + self.radius, round) + Vec3::splat(0.6);
+        touch.gather(near, middle, wide);
+    }
     /// Metres that it is deep in something, below 0, with its middle there.
     fn deepest(&self, touch: Here, near: &[Near], (at, yaw): (Vec3, f32)) -> f32 {
         self.bodies(yaw)
@@ -128,7 +134,7 @@ impl Hull {
     ) -> Option<Vec3> {
         self.out(touch, near, now, level).or_else(|| {
             let deep = |at| self.deepest(touch, near, at);
-            (deep(now) >= deep(was) - 1e-4).then_some(Vec3::ZERO)
+            (deep(now) >= deep(was)).then_some(Vec3::ZERO)
         })
     }
     fn out(&self, touch: Here, near: &[Near], (at, yaw): (Vec3, f32), level: bool) -> Option<Vec3> {
@@ -187,7 +193,7 @@ impl Sails {
 
 impl Pages {
     /// The height of the still water at a place, whether that is over it or under it.
-    fn water_level(&self, near: &[Near], at: Vec3) -> Option<f32> {
+    pub fn water_level(&self, near: &[Near], at: Vec3) -> Option<f32> {
         self.waters
             .level(near, at)
             .filter(|h| (h - at.y).abs() < LEVELS)
@@ -408,6 +414,8 @@ impl Rider {
             // Wedged in: it goes back to where it sailed freely.
             (self.at, self.velocity, self.hops) = (free, Vec3::ZERO, 0);
             (self.yaw, self.turns) = (faced, 0.0);
+            // It is there at once, and not on the way between.
+            (self.before, self.looked) = (free, faced);
             self.counts.freed += 1;
         }
         false

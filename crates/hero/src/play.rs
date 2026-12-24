@@ -385,6 +385,10 @@ impl Steps {
         let dt = dt.clamp(0.0, 0.25);
         self.begins = Begins::No;
         let mut r = Recipe::default();
+        if motion.ride.is_some() || motion.sits.is_some() {
+            // Whoever gets off later comes from there, and from no wall.
+            self.holds = false;
+        }
         if let Some(ride) = motion.ride.filter(|_| motion.sits.is_none()) {
             self.sits = false;
             self.ride(hero, ride, motion, dt, &mut r);

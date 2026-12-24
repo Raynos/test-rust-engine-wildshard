@@ -211,7 +211,7 @@ pub struct Riding {
 pub struct Rider {
     on: &'static Mount,
     pub(crate) at: Vec3,
-    before: Vec3,
+    pub(crate) before: Vec3,
     pub(crate) velocity: Vec3,
     pub(crate) yaw: f32,
     pub(crate) turns: f32,
@@ -237,6 +237,8 @@ pub struct Rider {
     pub(crate) hops: u8,
     anchor: Vec3,
     pub(crate) began: Vec3,
+    /// Where it looked before the last step.
+    pub(crate) looked: f32,
     /// Seconds left over for the next step.
     rest: f32,
     /// For so many seconds it has fallen without getting away from here.
@@ -245,6 +247,8 @@ pub struct Rider {
     pub(crate) sail: f32,
     /// Which way a boat faced at the two places of `trail`.
     pub(crate) faced: [f32; 2],
+    /// See `keep_in`.
+    pub(crate) ends: [Vec3; 2],
     pub counts: Counts,
 }
 
@@ -310,11 +314,13 @@ impl Rider {
             hops: 0,
             anchor: feet,
             began: feet,
+            looked: yaw,
             rest: 0.0,
             wedged: 0.0,
             hangs: feet,
             sail: 0.0,
             faced: [0.0; 2],
+            ends: [Vec3::NEG_INFINITY, Vec3::INFINITY],
             counts: Counts::default(),
         }
     }
@@ -384,8 +390,14 @@ impl Rider {
     }
     pub fn riding(&self) -> Riding {
         let speed = self.velocity.with_y(0.0).length();
+        // Wide wings are where their middle is, and no step ahead of it.
+        let late = if self.on.flies.is_some() {
+            1.0 - self.rest / STEP
+        } else {
+            0.0
+        };
         Riding {
-            yaw: self.yaw,
+            yaw: self.yaw - apart(self.looked, self.yaw) * late,
             bank: (-self.turns / 2.2 * (speed / 8.0).min(1.0)).clamp(-1.0, 1.0),
             speed: (speed / self.on.fastest).min(1.0),
             low: self.low,
@@ -397,6 +409,11 @@ impl Rider {
 
     /// Stops it where the world ends: beyond `low` and `high`, seen from above.
     pub fn keep_in(&mut self, low: Vec3, high: Vec3) {
+        if self.on.flies.is_some() {
+            // Its next steps mind them: put aside after a step, a wing would be in the rock beside it.
+            self.ends = [low, high];
+            return;
+        }
         let into = |p: Vec3| p.clamp(low.with_y(p.y), high.with_y(p.y));
         let by = into(self.at) - self.at;
         (self.at, self.before) = (into(self.at), into(self.before));
@@ -412,6 +429,7 @@ impl Rider {
         self.at -= by;
         self.before -= by;
         self.began -= by;
+        self.ends = self.ends.map(|p| p - by);
         self.hangs -= by;
         self.anchor -= by;
         self.trail = self.trail.map(|t| t.map(|p| p - by));
@@ -456,7 +474,7 @@ impl Rider {
     }
 
     fn step(&mut self, touch: Here, near: &[Near], wish: Wish, water: Option<f32>) {
-        self.before = self.at;
+        (self.before, self.looked) = (self.at, self.yaw);
         // Its own deck mustn't push it, and those of others don't.
         let touch = if self.on.flies.is_some() {
             touch.without_ships()
@@ -489,6 +507,7 @@ impl Rider {
         let (wish, run) = (wish.way, wish.run);
         // It floats rather than drowns, but it doesn't go there.
         let water = water.map(|w| w - self.on.wades().unwrap_or(0.0));
+        self.comes_up(touch, near, water);
         let deep = self.on.wades().is_some() && self.is_deep_ahead(touch, near, water);
         let short = deep || way != Vec3::ZERO && !touch.has(near, at, way, wide);
         let floor = self.floor(touch, near, water);
@@ -503,6 +522,10 @@ impl Rider {
             self.steer(wish, run, short, f32::INFINITY);
             self.rise(touch, near, floor.as_ref());
             self.keep_off(touch, near);
+        }
+        if let Some(least) = self.least(water).filter(|l| self.at.y >= *l) {
+            // However hard it comes down, water holds legs where they wade, as the ground does.
+            self.velocity.y = self.velocity.y.max((least - self.at.y) / STEP);
         }
         self.glide(touch, near);
         self.carried.under = floor.as_ref().and_then(|f| f.on);
@@ -534,6 +557,25 @@ impl Rider {
             (Some(s), Some(w)) => Some(if s.high > w.high { s } else { w }),
             (s, w) => s.or(w),
         }
+    }
+
+    /// The lowest that legs carry it in this water. `water`: the lowest ground at which it still stands.
+    fn least(&self, water: Option<f32>) -> Option<f32> {
+        self.on.wades()?;
+        water.map(|w| w + self.on.hovers)
+    }
+
+    /// Whoever gets on in deeper water is up at once where legs stand in it, as far as there is room.
+    fn comes_up(&mut self, touch: Here, near: &[Near], water: Option<f32>) {
+        let by = self.least(water).map_or(0.0, |l| l - self.at.y);
+        // Further below it `floor` doesn't see the water either.
+        if self.at != self.began || by <= 0.0 || by >= 4.0 + self.on.hovers {
+            return;
+        }
+        let up = Vec3::Y * by;
+        let hit = touch.sweep(near, &body(), middle(self.at), up);
+        self.at += up * hit.map_or(1.0, |h| (h.part - SKIN / by).max(0.0));
+        self.before = self.at;
     }
 
     /// The way ahead leads into water that is too deep. `water`: the lowest ground at which it still stands.
