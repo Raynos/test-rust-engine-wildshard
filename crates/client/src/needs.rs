@@ -84,6 +84,7 @@ fn kept(f: &Facts) -> usize {
         + size_of_val(&f.lamps[..])
         + size_of_val(&f.lamp_movers[..])
         + size_of_val(&f.movers[..])
+        + size_of_val(&f.mounts[..])
         + size_of_val(&f.keys[..])
         + size_of_val(&f.parts[..])
         + size_of_val(&f.fields[..])

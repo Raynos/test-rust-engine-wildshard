@@ -61,6 +61,7 @@ pub mod store;
 pub mod tally;
 pub mod under;
 pub mod ups;
+pub mod waiting;
 pub mod who;
 pub mod zone;
 pub use touch::mover;
