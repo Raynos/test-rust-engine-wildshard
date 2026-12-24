@@ -587,6 +587,8 @@ impl App {
             // Nothing to stand on here: on through the air.
             (self.walking, self.refused_at) = (false, raf);
             self.choose(raf);
+        } else if self.walking {
+            self.refused_at = f64::NEG_INFINITY; // what was said about it isn't so any more
         }
     }
 
