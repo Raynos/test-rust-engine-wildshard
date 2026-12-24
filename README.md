@@ -88,7 +88,12 @@ zones' heroes and the rest of the movement.
 **The spirit** is the trailer's own, made light enough to play. Its body underneath
 is a model of [MakeHuman](http://www.makehumancommunity.org/), which is given away
 under CC0; its clothes, hair and light are ours. Rook and his moves are Cratefall's,
-and the hoverboard is Sky Reach's.
+and the hoverboard is Sky Reach's. The rider is Nalati's: that game's own scripts built
+him in Blender, without a model from elsewhere, and its animator moves him.
+The courier, the castaway, the lamplighter, the drifter, the windrider and the hunter are
+those of Signal Dunes, Driftwood, Mossgate, Brasscap, Sky Reach and Pine Hollow, each with
+that game's own body and moves. The drifter's head and hands have parts of Meta's Momentum
+Human Rig, which is under Apache 2.0.
 
 ### Why Rust
 
