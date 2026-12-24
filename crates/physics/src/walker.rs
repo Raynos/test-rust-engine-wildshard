@@ -31,6 +31,10 @@ const JUMP: f32 = 7.6;
 const JUMPS: u8 = 2;
 /// Metres per second falling at most.
 const FALL: f32 = 60.0;
+/// Whoever steers for so many seconds inside of something and doesn't get so many metres away is put back to where they
+/// last stood outside: in rock that is open at the back they may run to and fro for as long as they like.
+const MIRES: f32 = 5.0;
+const MIRED: f32 = 3.0;
 /// What it climbs without a jump, and how far down it stays on the ground.
 const CLIMB: f32 = 0.5;
 /// Cosine of the steepest slope it can stand on, 50 degrees.
@@ -138,6 +142,15 @@ pub struct Walker {
     tries: u8,
     /// Two places where it stood firmly, 1.5 m apart, the later one first.
     trail: [Option<Vec3>; 2],
+    /// The last firm places outside of everything, `MIRED` metres apart, the latest first, and where that was last
+    /// looked at.
+    open: [Option<Vec3>; 8],
+    looked: Vec3,
+    /// Where it was when it last got on, for how many seconds it has steered since, and how often it was inside of
+    /// something then: looked at once a second.
+    mired: (Vec3, f32, u8),
+    /// Where it was last put back from for that, and how far.
+    mire: Option<(Vec3, f32)>,
     /// The pit it is getting out of.
     pit: Option<Vec3>,
     /// The last walk that led nowhere: from where, how fast, on what ground, and how many
@@ -268,6 +281,10 @@ impl Walker {
             stalled: 0.,
             tries: 0,
             trail: [None; 2],
+            open: [None; 8],
+            looked: feet,
+            mired: (feet, 0.0, 0),
+            mire: None,
             pit: None,
             nowhere: None,
             sure: None,
@@ -369,6 +386,10 @@ impl Walker {
         self.anchor -= by;
         self.pit = self.pit.map(|p| p - by);
         self.trail = self.trail.map(|t| t.map(|p| p - by));
+        self.open = self.open.map(|o| o.map(|p| p - by));
+        self.looked -= by;
+        self.mired.0 -= by;
+        self.mire = self.mire.map(|(p, far)| (p - by, far));
         self.began -= by;
         self.back = self.back.map(|(p, n)| (p - by, n));
         self.blown.shift(by);
@@ -724,6 +745,32 @@ impl Walker {
                 }
             }
         }
+        if swims || self.feet.distance(self.mired.0) > MIRED {
+            self.mired = (self.feet, 0.0, 0);
+        } else if want != Vec3::ZERO {
+            let second = self.mired.1.floor();
+            self.mired.1 += STEP;
+            if self.mired.1.floor() > second && touch.inside(near, middle(self.feet)) {
+                self.mired.2 += 1;
+            }
+            if self.mired.1 >= MIRES {
+                let (_, _, times) = std::mem::replace(&mut self.mired, (self.feet, 0.0, 0));
+                // In a hollow with many walls a place may pass for outside, so each time in the same one it goes twice as
+                // far back.
+                let again = self.mire.filter(|m| m.0.distance(self.feet) < 4.0 * MIRED);
+                let far = again.map_or(2.0 * MIRED, |m| 2.0 * m.1);
+                let away = |p: &&Vec3| p.distance(self.feet) > far;
+                let known = || self.open.iter().flatten().find(away).copied();
+                if times >= if again.is_some() { 1 } else { 2 }
+                    && let Some(open) = known().or_else(|| beside(touch, near, self.feet, far))
+                {
+                    let from = self.feet;
+                    self.backtrack(open);
+                    (self.mired, self.mire) = ((open, 0.0, 0), Some((from, far)));
+                    return;
+                }
+            }
+        }
         if self.ground.is_some() {
             self.glide = Glide::default();
             self.jumps = 0;
@@ -748,6 +795,15 @@ impl Walker {
                 if self.trail[0].is_none_or(|p| p.distance(self.feet) > 1.5) {
                     self.trail = [Some(self.feet), self.trail[0]];
                 }
+                if self.open[0].is_none() || self.looked.distance(self.feet) > MIRED {
+                    self.looked = self.feet;
+                    if self.open[0].is_none_or(|p| p.distance(self.feet) > MIRED)
+                        && !touch.inside(near, middle(self.feet))
+                    {
+                        self.open.rotate_right(1);
+                        self.open[0] = Some(self.feet);
+                    }
+                }
             }
         }
         if touch
@@ -767,6 +823,11 @@ impl Walker {
         *self = Self {
             counts,
             firm: Some(back),
+            open: self.open,
+            looked: self.looked,
+            // Put back to another place in the same hole, they haven't got on.
+            mired: self.mired,
+            mire: self.mire,
             began: self.began,
             back: self.back,
             ..Self::new(back + Vec3::Y * EYES, Vec3::ZERO)
@@ -796,6 +857,9 @@ impl Walker {
             before: to,
             counts: self.counts,
             firm: self.firm,
+            open: self.open,
+            looked: self.looked,
+            mire: self.mire,
             began: self.began,
             back: Some((to, same.map_or(1, |b| b.1 + 1))),
             ..Self::new(to + Vec3::Y * EYES, Vec3::ZERO)
