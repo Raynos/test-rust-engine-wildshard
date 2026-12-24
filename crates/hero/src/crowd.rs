@@ -17,7 +17,7 @@ const BEFORE: usize = 8;
 /// Of a clip in which time just goes by, every such sample does.
 const THIN: u32 = 4;
 /// Kinds of mounts that a body can be seen on at the most, and how it sits on each: at rest, and at full speed.
-pub const MOUNTS: usize = 4;
+pub const MOUNTS: usize = 8;
 const SITS: u32 = 2;
 
 /// Where a clip lies in the library.

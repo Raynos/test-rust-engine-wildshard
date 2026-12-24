@@ -112,6 +112,8 @@ pub fn ride_of(r: touch::Riding) -> Ride {
 
 /// So many kinds there are.
 pub const KINDS: usize = STEEDS.len();
+/// Whoever is far off is seen on theirs only if the crowd has room for each kind.
+const _: () = assert!(KINDS <= hero::MOUNTS);
 
 impl Steed {
     /// Its place among them all, and which one has it.
