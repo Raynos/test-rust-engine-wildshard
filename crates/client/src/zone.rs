@@ -1185,7 +1185,7 @@ mod tests {
         assert!(patch(&mut page_with(&clusters), &fewer, NONE).is_err());
     }
 
-    /// `ZONE_FILE=/path/x.wshard cargo test -p client` also tries a real one.
+    /// `ZONE_FILE=/path/x.wshard cargo test -p client` also tries a real one, of either form.
     #[test]
     fn a_real_file_is_ready_to_draw() {
         let Ok(path) = std::env::var("ZONE_FILE") else {
@@ -1218,16 +1218,20 @@ mod tests {
         }
         let bench = &mut Bench::default();
         let groups = zone.shard.tables.groups.len() as u32;
-        let real = stream::real::RealZone::read(&file).unwrap();
+        let coarser_of = coarser_groups(&file, zone.today().is_some());
         for g in 0..groups {
             let answer = zone.answer(bench, &Ask::Group(g));
             let answer = answer.unwrap_or_else(|e| panic!("group {g}: {e}"));
             assert!(answer.len() > PAGES_AT);
             let head: Vec<u32> = self::words(&answer[..PAGES_AT]);
             let coarser = &head[COARSER_AT / 4..].as_chunks::<8>().0[..head[2] as usize];
-            let mut same: Vec<[u32; 8]> = real.ups(g).iter().map(kid_words).collect();
-            same.sort_unstable_by_key(|k| k[3]);
-            assert_eq!(coarser, same, "the coarser groups of {g}");
+            let numbers: Vec<u32> = coarser.iter().map(|k| k[3]).collect();
+            let (same, all) = coarser_of(g);
+            assert_eq!(numbers, same, "the coarser groups of {g}");
+            assert!(
+                all.is_none_or(|all| coarser == all),
+                "what is said of the coarser groups of {g}"
+            );
             let shard = &zone.shard;
             let group = shard.tables.groups.get(g).unwrap();
             let pages = &shard.tables.pages;
@@ -1253,6 +1257,36 @@ mod tests {
             codes.len(),
             facts.fields.len()
         );
+    }
+
+    /// The coarser groups of each group as somebody else reads them out of the file, their numbers in order. A shard
+    /// says more of them than that.
+    #[expect(clippy::type_complexity, reason = "one use")]
+    fn coarser_groups(
+        file: &[u8],
+        is_zone_file: bool,
+    ) -> Box<dyn Fn(u32) -> (Vec<u32>, Option<Vec<[u32; 8]>>)> {
+        if !is_zone_file {
+            let real = stream::real::RealZone::read(file).unwrap();
+            return Box::new(move |g| {
+                let mut all: Vec<[u32; 8]> = real.ups(g).iter().map(kid_words).collect();
+                all.sort_unstable_by_key(|k| k[3]);
+                (all.iter().map(|k| k[3]).collect(), Some(all))
+            });
+        }
+        let mut words = vec![0u32; file.len().div_ceil(4)];
+        cast_slice_mut::<u32, u8>(&mut words)[..file.len()].copy_from_slice(file);
+        let groups = format::zone::ZoneFile::read(&cast_slice(&words)[..file.len()])
+            .unwrap()
+            .groups;
+        Box::new(move |g| {
+            let own = groups.records[g as usize].model;
+            let mut numbers: Vec<u32> = (groups.parents(g).iter().map(|&p| p as u32))
+                .filter(|&p| groups.records[p as usize].model == own)
+                .collect();
+            numbers.sort_unstable();
+            (numbers, None)
+        })
     }
 
     /// `BOTH_FORMS=/path/x.new,/path/x.wshard cargo test -p client` compares a zone file with the shard
