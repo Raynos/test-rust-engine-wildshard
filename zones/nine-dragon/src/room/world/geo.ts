@@ -79,19 +79,21 @@ export class GeoBuilder {
 
   private bucket(kind: string, x: number, z: number): Bucket {
     if (this.muted) return new Bucket(kind);
-    const reach = this.hidden ? NEAR : kind.startsWith('ground') || this.reach === 'stay' ? '' : this.reach === 'near' ? NEAR : MID;
+    const reach = this.hidden ? NEAR : this.reach === 'always' ? '' : kind.startsWith('ground') || this.reach === 'stay' ? STAY : this.reach === 'near' ? NEAR : MID;
     // A zone has room for 1,600 models, so only what holds most of the triangles is cut up finely.
     // A block that leaves early must fit one group of the cook at its last step, so the hidden levels' solid ones are cut too:
     // in cells of twice the side they held 40,000 triangles each. Neon there is hundreds of loose boxes, which don't get simpler.
     const cell = kind === 'solid' || (kind === 'facade' && !this.hidden) || (kind === 'neon' && this.hidden) ? this.chunk : this.chunk * 2;
-    const key = this.chunk > 0 && !this.single ? `${kind}|${Math.floor(x / cell)}|${Math.floor(z / cell)}${reach}` : kind;
+    const key = this.chunk > 0 && !this.single ? !reach ? `${kind}|all` : `${kind}|${Math.floor(x / cell)}|${Math.floor(z / cell)}${reach}` : kind;
     let b = this.buckets.get(key);
     if (!b) this.buckets.set(key, (b = new Bucket(kind)));
     return b;
   }
   private judge(near: boolean, build: () => void): void { this.reach = near ? 'near' : 'mid'; build(); this.reach = undefined; }
-  /** What is built in here is drawn from everywhere. */
+  /** What is built in here is drawn until the whole city is a few blocks in the mist. */
   stay(build: () => void): void { this.reach = 'stay'; build(); this.reach = undefined; }
+  /** What is built in here is drawn from everywhere: the few shapes the city is from kilometres off. */
+  always(build: () => void): void { this.reach = 'always'; build(); this.reach = undefined; }
   /** Water, stone and paving differ by fixed numbers, so they are materials of their own. */
   private kindOf(kind: string, params: readonly number[]): string { return kind === 'ground' ? `ground#${params[0]},${params[1]},${params[2]}` : kind; }
 
@@ -393,7 +395,7 @@ export class GeoBuilder {
     if (copies) { let grow = 0; for (let i = 0; i < copies.count; i++) { copies.getMatrixAt(i, m4); grow = Math.max(grow, m4.getMaxScaleOnAxis()); } size *= grow; }
     const [gone, thin] = this.hidden ? DEEP : LEAVES;
     // What rides about is built without cells, and leaves by its size.
-    if (this.chunk > 0 && size * 400 > gone) far(mesh, 'none', { gone, thin }); else far(mesh, 'none');
+    if (this.chunk > 0 && size * 400 > gone) goes(mesh, [gone, thin]); else far(mesh, 'none');
   }
 
   build(name = ''): THREE.Group {
@@ -419,8 +421,10 @@ export class GeoBuilder {
     for (const [key, b] of this.buckets) if (b.count > 0) {
       for (const [k, side] of sides(b, key).entries()) {
         const mesh = new THREE.Mesh(geometry(side), material(key.split('|')[0]));
-        const mid = key.endsWith(MID) && !key.includes(UNDER);
-        if (mid || key.includes(UNDER) || key.endsWith(NEAR)) { mesh.geometry.computeBoundingBox(); mesh.geometry.boundingBox!.getCenter(mesh.position); mesh.geometry.translate(-mesh.position.x, -mesh.position.y, -mesh.position.z); if (mid) { const [gone, thin] = this.skyline ? CROWN : HOUSES; far(mesh, 'none', { gone, thin }); } else this.leave(mesh); }
+        const mid = key.endsWith(MID) && !key.includes(UNDER), stays = key.endsWith(STAY) && !key.includes(UNDER);
+        // What rides about is built without cells. A mover leaves by its size and can't be told where.
+        if (this.chunk === 0) far(mesh, 'none');
+        else if (mid || stays || key.includes(UNDER) || key.endsWith(NEAR)) { mesh.geometry.computeBoundingBox(); mesh.geometry.boundingBox!.getCenter(mesh.position); mesh.geometry.translate(-mesh.position.x, -mesh.position.y, -mesh.position.z); if (mid || stays) { goes(mesh, stays ? CITY : this.skyline ? CROWN : HOUSES); } else this.leave(mesh); }
         mesh.name = `${name}${key}${k ? UNDER : ''}`;
         group.add(mesh);
       }
@@ -434,14 +438,23 @@ export class GeoBuilder {
  * What is gone by 250 m, thinning out before. The far city is its walls, floors, roofs and big signs. Everything else
  * was seven tenths of the triangles and a tenth of what shows from outside, where the mist hides nine tenths of it.
  */
-type Reach = 'near' | 'mid' | 'stay';
-const NEAR = '|near', MID = '|mid';
+type Reach = 'near' | 'mid' | 'stay' | 'always';
+const NEAR = '|near', MID = '|mid', STAY = '|stay';
 /** Metres by which things are gone, and where they start to go. Below, you can fall down a well at 200 m a second: there it takes longer. */
 const LEAVES = [250, 150] as const, DEEP = [400, 150] as const;
+/** Leaves at these metres from its nearest edge. The engine measures to where a thing stands, and a level's floor is 350 m from there to its corner:
+ * by the bare numbers it would shrink away under the feet of whoever stands in the corner. */
+export function goes(mesh: THREE.Mesh, [gone, thin]: readonly [number, number]): THREE.Mesh {
+  mesh.geometry.computeBoundingSphere(); const { center, radius } = mesh.geometry.boundingSphere!; let grow = 1;
+  if (mesh instanceof THREE.InstancedMesh) { grow = 0; for (let i = 0; i < mesh.count; i++) { mesh.getMatrixAt(i, m4); grow = Math.max(grow, m4.getMaxScaleOnAxis()); } }
+  const wide = (center.length() + radius) * grow, by = Math.round(gone + wide); return far(mesh, 'none', { gone: by, thin: Math.min(Math.floor(by * .8), Math.round(thin + wide)) });
+}
 /** For a whole part of a level that nobody outside can see. */
-export const deep = (mesh: THREE.Mesh): THREE.Mesh => far(mesh, 'none', { gone: DEEP[0], thin: DEEP[1] });
+export const deep = (mesh: THREE.Mesh): THREE.Mesh => goes(mesh, DEEP);
 /** The houses themselves, down to their large signs. Past this a level is its silhouette, its floor and its largest signs. */
 const HOUSES = [800, 550] as const, CROWN = [1300, 1000] as const;
+/** Floors, blocks and the largest signs: hundreds of loose boxes, which no cook makes simpler. Past this a level is its lit edge and its largest blocks. */
+export const CITY = [4500, 3200] as const;
 const NEAR_KINDS = /^(ac|aerial|awning|balcony|barrel|bracket|cable|column|crate|door|eave|handrail|lamp|lantern|leaves|pot|rail|roof|screen|shop|stall|tank)\|?/;
 /** Triangles. Copies that hold no more than this all together are joined with what stands around them. */
 const FEW = 3000;

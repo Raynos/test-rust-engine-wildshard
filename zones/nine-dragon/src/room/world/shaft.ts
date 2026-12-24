@@ -215,10 +215,10 @@ export function buildShafts(atlas: SignAtlas): ShaftBuild {
     const under = L > 1 ? THEMES[L - 1] : null, h = under && rgb(under.skyHorizon), s0 = under && rgb(under.skyGlow);
     const band: RGB = h && s0 ? [h[0] + s0[0] * 0.4, h[1] + s0[1] * 0.4, h[2] + s0[2] * 0.4] : low, lit = under ? [1.5, 0, 0, 0] : undefined;
     for (const [ax, az, bx, bz] of [[-H, H, H, H], [H, H, H, -H], [H, -H, -H, -H], [-H, -H, -H, H]]) {
-      const n = 10;
+      const n = 4;
       for (let i = 0; i < n; i++) {
         const p = (t: number, y: number) => [ax + (bx - ax) * t, y, az + (bz - az) * t], s = i / n, e = (i + 1) / n;
-        g.stay(() => g.quad('solid', p(s, y0 - SLAB_T), p(e, y0 - SLAB_T), p(e, y0), p(s, y0), band, 0, undefined, lit, under ? undefined : rimC, [false, true]));
+        g.always(() => g.quad('solid', p(s, y0 - SLAB_T), p(e, y0 - SLAB_T), p(e, y0), p(s, y0), band, 0, undefined, lit, under ? undefined : rimC, [false, true]));
       }
       g.stay(() => g.beam('neon', [ax, y0 - 0.6, az], [bx, y0 - 0.6, bz], 0.16, 0.16, th.neon[0][0], undefined, tube));
     }

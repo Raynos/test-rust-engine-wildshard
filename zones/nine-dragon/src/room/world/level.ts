@@ -1,4 +1,5 @@
 // Level generator: one whole district on one slab. Deterministic per level.
+import { edge } from './edge.ts';
 import { silhouette } from './silhouette.ts';
 import * as THREE from 'three';
 import { LevelCtx } from './ctx.ts';
@@ -8,7 +9,7 @@ import type { SignAtlas } from './signs.ts';
 import { WELLS, WORLD_HALF, wellPierces, wellTouches, SLAB_T } from '../core/constants.ts';
 import type { WellDef } from '../core/constants.ts';
 import { fbm } from '../core/rng.ts';
-import { deep, material, mul, rgb } from './geo.ts';
+import { CITY, deep, goes, material, mul, rgb } from './geo.ts';
 import * as K from './kit.ts';
 import { LANDMARKS } from './landmarks.ts';
 import { stairGaps } from './shaft.ts';
@@ -166,7 +167,9 @@ export async function buildLevel(level: number, atlas: SignAtlas, pause: Yield):
   for (let i = 0; i < tris.length; i += 3) {
     const a = tris[i], b = tris[i + 1], cc = tris[i + 2];
     // triangulateShape winds CCW in (x, z) which is clockwise seen from +y; flip
-    c.g.triangle('ground', [a[0], y0, a[1]], [cc[0], y0, cc[1]], [b[0], y0, b[1]], gcol, gid, [theme.paving, 0, 0, 0]);
+    // (from afar one looks down on the top level's floor only)
+    const lay = (): void => c.g.triangle('ground', [a[0], y0, a[1]], [cc[0], y0, cc[1]], [b[0], y0, b[1]], gcol, gid, [theme.paving, 0, 0, 0]);
+    if (level === 9) c.g.always(lay); else lay();
     const base = c.tris.verts.length / 3;
     c.tris.verts.push(a[0], y0, a[1], cc[0], y0, cc[1], b[0], y0, b[1]);
     c.tris.idx.push(base, base + 1, base + 2);
@@ -207,6 +210,7 @@ export async function buildLevel(level: number, atlas: SignAtlas, pause: Yield):
   dressStreets(c, lm?.calm);
   await pause();
 
+  edge(c);
   silhouette(c);
 
   // ---- 8. assemble
@@ -224,7 +228,7 @@ export async function buildLevel(level: number, atlas: SignAtlas, pause: Yield):
     geo.computeVertexNormals();
     const sky = new THREE.Mesh(geo, material(`screen#${level}`));
     sky.name = `level ${level} sky screen`;
-    if (level < 5) deep(sky);
+    if (level < 5) deep(sky); else goes(sky, CITY);
     group.add(sky);
   }
   return { level, group, colliders: c.colliders, tris: c.tris, anchors: c.anchors, places: c.places, streetPts: c.streetPts, spots: c.spots, light: c.light };

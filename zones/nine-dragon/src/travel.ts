@@ -18,6 +18,8 @@ export const onRoad = (level: number, x: number, z: number): boolean => travel.o
  */
 const ROAD_HALF = 6.15;
 export const ROAD_AIR = 6.1;
+/** How high the columns at the corners of the open top level stand. */
+export const CORNICE = 9;
 export function roadRoom(level: number, x: number, z: number, nx: number, nz: number): number {
   if (!travel.on || level !== 5) return Infinity;
   const room = (at: number, dir: number): number => (Math.abs(at) >= ROAD_HALF && at * dir < 0 ? Math.abs(at) - ROAD_HALF : Infinity);
