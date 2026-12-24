@@ -110,6 +110,18 @@ impl Pose {
         p
     }
 
+    /// A part of the way to another pose, by just these turns and not their other sides.
+    pub(crate) fn slid(&self, to: &Pose, part: f32, bones: usize) -> Self {
+        let mut p = *self;
+        for i in 0..bones {
+            let mixed = Vec4::from(self.turns[i]).lerp(Vec4::from(to.turns[i]), part);
+            let far = Vec4::from(to.turns[i]);
+            p.turns[i] = Quat::from_vec4(mixed.try_normalize().unwrap_or(far));
+            p.steps[i] = self.steps[i].lerp(to.steps[i], part);
+        }
+        p
+    }
+
     /// Part of the way to another pose: 0 stays, 1 is there.
     pub fn mix(&mut self, to: &Pose, part: f32, bones: usize) {
         for i in 0..bones {

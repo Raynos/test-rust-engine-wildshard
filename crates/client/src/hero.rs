@@ -19,6 +19,8 @@ use web_sys::{DedicatedWorkerGlobalScope, Response};
 use crate::camera::WorldPos;
 use crate::change::{Place, Worn, ahead};
 use crate::feet::Feet;
+use crate::floats::floats;
+use crate::moves::Moves;
 use crate::params::Choice;
 use crate::who::Who;
 
@@ -84,6 +86,8 @@ struct Body {
     state: State,
     inbox: Inbox,
     file: Rc<Vec<u8>>,
+    /// It has the `Moves` too.
+    learnt: bool,
 }
 
 impl Body {
@@ -95,6 +99,7 @@ impl Body {
             Some(News::File(file)) => (self.file, self.state) = (Rc::new(file), State::Here),
             Some(News::Painter(p)) => {
                 (r.heroes[seat], self.state) = (Some(*p), State::Ready);
+                self.learnt = false;
             }
             Some(News::Failed(why)) => return Some(format!("no hero: {why}")),
             None => {}
@@ -142,6 +147,7 @@ const SEATS: usize = gpu::hero::SEATS;
 #[derive(Default)]
 pub struct Walks {
     bodies: [Body; SEATS],
+    moves: Moves,
     /// Those that can't be had, a bit for each `Who`. Where one is wanted, somebody else goes on.
     failed: u32,
     place: Place,
@@ -156,6 +162,8 @@ struct Now {
     players: [Option<Player>; SEATS],
     follow: Follow,
     sun: f32,
+    /// Metres that the waves lift it.
+    floats: f32,
 }
 
 /// The seat that somebody has.
@@ -219,8 +227,29 @@ impl Walks {
             }
             rests &= body.rests();
         }
+        // The moves of others last, and one body in a frame.
+        if rests && calm && wrong.is_none() {
+            wrong = self.learn(r);
+        }
         wrong
     }
+
+    fn learn(&mut self, r: &mut Renderer) -> Option<String> {
+        let new = |b: &Body| matches!(b.state, State::Ready) && !b.learnt;
+        let own = self.bodies.iter().position(new)?;
+        let Some(teachers) = self.moves.teachers() else {
+            return self.moves.load();
+        };
+        self.bodies[own].learnt = true;
+        let painter = r.heroes[own].as_mut()?;
+        painter.learn(teachers);
+        let player = self.now.as_mut().and_then(|n| n.players[own].as_mut());
+        if let Some(player) = player {
+            player.looks_again(painter.hero());
+        }
+        None
+    }
+
     fn failed(&self, who: Who) -> bool {
         self.failed & 1 << who.number() != 0
     }
@@ -313,6 +342,7 @@ impl Walks {
                     players: Default::default(),
                     follow: Follow::new(),
                     sun: 1.0,
+                    floats: 0.0,
                 });
             }
         }
@@ -323,6 +353,7 @@ impl Walks {
             on_ground: o.feet.stands(),
             again: o.feet.jumped_again(),
             glides: o.feet.glides(),
+            swims: o.feet.swims(),
             ride: o.feet.riding().map(|r| Ride {
                 yaw: r.yaw,
                 bank: r.bank,
@@ -369,16 +400,28 @@ impl Walks {
         // Solid things count from the middle of the cell that the feet keep, until they look round again.
         let base = o.feet.middle();
         let feet = o.eyes.moved(Vec3::NEG_Y * EYES);
-        let at = feet.from(base);
         let water = heroes[seat(&self.bodies, now.worn.who())?]
             .as_ref()?
             .water();
+        let swims_at = feet.from(base);
+        let still = (o.feet.under_water(swims_at)).filter(|_| motion.swims == Some(false));
+        let off = still.zip(water).map(|(up, high)| high - feet.pos.y - up);
+        now.floats = floats(now.floats, off, dt);
+        // Not into the ground or a jetty.
+        let lift = Vec3::Y * now.floats;
+        let part = match o.feet.sweep(0.25, swims_at + Vec3::Y * 0.9, lift) {
+            Some(hit) if now.floats != 0.0 => hit.part,
+            _ => 1.0,
+        };
+        let feet = feet.moved(lift * part);
+        let at = feet.from(base);
         let look = Look {
             feet: at,
             velocity: motion.velocity,
             turn: o.turn,
             aspect: o.aspect,
-            water: water.filter(|_| !first),
+            // Who dives is looked at from under the water.
+            water: water.filter(|_| !first && motion.swims != Some(true)),
             fast: motion.ride.map_or(0.0, |r| r.speed),
         };
         let shot = now.follow.go(look, dt, |from, way| {
