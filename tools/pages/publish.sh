@@ -40,7 +40,7 @@ trap 'rm -rf "$work"' EXIT
 
 # The last commit's tools and page files, and the page that is tested and uploaded.
 mkdir "$work/commit"
-git archive HEAD tools web crates package.json Cargo.toml Cargo.lock | tar -x -C "$work/commit"
+git archive HEAD tools web crates packages/shader package.json Cargo.toml Cargo.lock | tar -x -C "$work/commit"
 [ ! -d node_modules ] || ln -s "$root/node_modules" "$work/commit/node_modules"
 cp -R "$dist" "$work/page"
 
@@ -77,6 +77,9 @@ engine=$(sed -n 's/.*<meta name="engine" content="\([^"]*\)">.*/\1/p' "$work/pag
 git merge-base --is-ancestor "$engine" HEAD 2>/dev/null || engine="$engine (file $(shasum -a 256 "$work/page/client_bg.wasm" | cut -c1-8))"
 sed -i '' -E "s/(<meta name=\"build\" content=\")[^,]*,/\1$commit,/; s/(<meta name=\"engine\" content=\")[^\"]*/\1$engine/" "$work/page/index.html"
 echo "page and tools: commit $commit; engine: $engine"
+
+# The check of the zones' shaders has to know the engine that goes online, or no zone passes at the next cook.
+(cd "$work/commit" && node --test tools/shaders/check.test.ts) || exit 1
 
 # Exactly this page, but for the names of its builds, may have passed these two before, with the same tools and
 # browsers. Then they aren't run again.
