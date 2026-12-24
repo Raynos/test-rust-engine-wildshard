@@ -81,8 +81,12 @@ fn ws_dark(inst: InstanceRow, nrm: vec3f, to_sun: vec3f) -> vec3f {
   let lost = vec4f(vec4u(up.x & 255u, up.x >> 8u, up.y & 255u, up.y >> 8u)) / 255.0;
   return lost.rgb * mix(lost.a, 1.0, sqrt(saturate(dot(nrm, to_sun))));
 }
+// Below this share of the sun a copy begins to lose light. With more of it, painted copies are as bright as the
+// zone's own shaders make them, or darker, so what they lose there would only make them worse.
+const SHADE_BEGINS = 0.6;
 fn ws_with_dark(cell: vec2i, dark: u32, sun: f32) -> vec2i {
-  let d = vec3u(unpack4x8unorm(dark).rgb * (1.0 - sun) * 255.0 + 0.5);
+  let part = saturate((SHADE_BEGINS - sun) / SHADE_BEGINS);
+  let d = vec3u(unpack4x8unorm(dark).rgb * part * 255.0 + 0.5);
   return (cell & vec2i(0xffff)) | bitcast<vec2i>(vec2u(d.x | (d.y << 8u), d.z | ((dark >> 24u) << 8u)) << vec2u(16u));
 }
 fn ws_copy_wide(inst: InstanceRow) -> f32 { return 1.0 - floor(inst.seed) / 255.0; }
