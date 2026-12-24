@@ -11,14 +11,14 @@ fn report_panics() {
     }));
 }
 
-#[wasm_bindgen]
+#[cfg_attr(feature = "page", wasm_bindgen)]
 pub fn page_main() -> Result<(), JsValue> {
     report_panics();
     crate::page::start()
 }
 
 /// `data` is the message that `spawn_worker` sent.
-#[wasm_bindgen]
+#[cfg_attr(feature = "page", wasm_bindgen)]
 pub async fn worker_main(data: JsValue) {
     report_panics();
     match get(&data, "role").as_string().as_deref() {

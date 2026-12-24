@@ -1,4 +1,5 @@
-# In front of the people's server (docs/people.md). PEOPLE_NAME is the name that the machine has; Caddy gets
+# An example of a site in front of the people's server (docs/people.md), to be added to what a machine has. Never put
+# it in place of the Caddy file of a machine that has one: its other sites would be gone. PEOPLE_NAME is the name that the machine has; Caddy gets
 # the certificate for it by itself, and renews it.
 #
 # With Cloudflare in front of Caddy, everybody comes from Cloudflare's addresses. Then {remote_host} below has to be

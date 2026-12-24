@@ -292,7 +292,7 @@ impl Player {
              after {done} ms, \
              {millions:.2} M triangles, \
              {} shaders ready, {} failed, {} errors, {} losses, \
-             body {}, could fly at {:.0} ms, {} others, in {}, waits for {}, {:.1} MB loaded, \
+             body {}, could fly at {:.0} ms, {} others, {} live here, in {}, waits for {}, {:.1} MB loaded, \
              picture {:.0}%, at the least {:.0}%",
             self.began.elapsed().as_secs_f64(),
             n(Now::State),
@@ -311,6 +311,7 @@ impl Player {
             engine.hero(),
             n(Now::FliesAt),
             n(Now::Others),
+            n(Now::Bots),
             engine.place().map_or(String::new(), |p| p.kind),
             engine.hint().unwrap_or("nothing"),
             stand::fetched() as f64 / 1e6,

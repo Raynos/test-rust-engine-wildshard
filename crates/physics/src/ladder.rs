@@ -63,6 +63,10 @@ const AWAY: f32 = 0.25;
 const BACKS: u8 = 6;
 /// Metres a second at which somebody on a ladder comes to its middle on their way up.
 const CENTRES: f32 = 1.0;
+/// Metres to a side that a mover pushes whoever hangs there. Then it goes through them, as they hold on.
+const PUSHED: f32 = 0.3;
+/// Metres below its foot and over its head at which there is still something to hold.
+const ENDS: [f32; 2] = [1.0, 0.4];
 /// Somebody pushes at least so much of the way, or they hold still.
 const PUSHES: f32 = 0.25;
 
@@ -96,6 +100,9 @@ impl Face {
     fn at(&self, y: f32) -> Vec3 {
         let part = (y - self.foot.y) / (self.head.y - self.foot.y);
         self.foot.lerp(self.head, part.clamp(0.0, 1.0)).with_y(y)
+    }
+    fn has(&self, y: f32) -> bool {
+        (self.foot.y - ENDS[0]..=self.head.y + ENDS[1]).contains(&y)
     }
     fn side(&self) -> Vec3 {
         Vec3::new(self.out.z, 0.0, -self.out.x)
@@ -181,7 +188,7 @@ impl Held {
                 continue;
             }
             for face in touch.air.faces(n.zone) {
-                if p.y < face.foot.y - 1.0 || p.y > face.head.y + 0.4 {
+                if !face.has(p.y) {
                     continue;
                 }
                 let [out, aside] = face.off(p);
@@ -350,6 +357,21 @@ impl Held {
         self.stalls.from[0] -= by.y;
         self.stalls.high -= by.y;
     }
+    /// Whether something pushes them past its end, or further past it: over its head there may be a rim that they
+    /// climb over by themselves.
+    pub fn loses(&self, from: Vec3, to: Vec3) -> bool {
+        let past =
+            |p: Vec3| (p.y - self.face.head.y - ENDS[1]).max(self.face.foot.y - ENDS[0] - p.y);
+        past(to) > past(from).max(0.0)
+    }
+    /// Whether they can hold on when something pushes them from one place to another.
+    pub fn bears(&self, from: Vec3, to: Vec3) -> bool {
+        let far = |p: Vec3| {
+            let [out, aside] = self.face.off(p);
+            (out - OUT[0]).hypot(aside - self.aside - self.dodge)
+        };
+        far(to) <= PUSHED.max(far(from) + 0.001)
+    }
     pub fn towards(&self) -> Vec3 {
         -self.face.out
     }
@@ -386,7 +408,10 @@ impl Held {
                 return None;
             }
             s.waits += dt;
-            if way == 0.0 || s.waits < STALLS[1] || s.tries >= BACKS {
+            // Round something the way leads aside for a while, and no higher or lower.
+            let round = (aside - s.from[1]).abs() > STALLS[0];
+            let most = STALLS[1] * if round { 2.0 } else { 1.0 };
+            if way == 0.0 || s.waits < most || s.tries >= BACKS {
                 return None;
             }
             if s.tries == 0 {

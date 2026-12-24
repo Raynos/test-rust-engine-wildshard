@@ -147,6 +147,8 @@ pub struct Config {
     /// When the page pool is full, what lies outside the view gives way first. Needs
     /// [`Brain::arrived_with`], and [`Brain::look`] in every frame. `winners` takes its place.
     pub view_first: bool,
+    /// The least and the most halvings of its distance that it gives.
+    pub behind: [f32; 2],
     pub sabotage: Sabotage,
 }
 
@@ -198,6 +200,7 @@ impl Config {
             seats_ahead_s: 2.0,
             winners: false,
             view_first: false,
+            behind: crate::winners::BEHIND,
             sabotage: Sabotage::None,
         }
     }
@@ -730,6 +733,8 @@ pub struct Brain {
     /// Rows of the canvas: how far detail has come towards them, and what they are.
     pub(crate) rows: [f32; 2],
     pub(crate) follow: crate::follow::Follow,
+    pub(crate) skyline: crate::skyline::Skyline,
+    pub(crate) mist: crate::mist::Mist,
     /// The share of all distances that the line leaves, as put to use.
     pub(crate) line_share: f32,
     /// Metres of reach for each metre of error.
@@ -989,6 +994,8 @@ impl Brain {
             glide: 0.0,
             rows: [cfg.rows; 2],
             follow: Default::default(),
+            skyline: Default::default(),
+            mist: Default::default(),
             line_share: 1.0,
         };
         for n in 0..fixed as u32 {
@@ -1147,6 +1154,8 @@ impl Brain {
             + self.zones.len() * (size_of::<ZoneInfo>() + size_of::<Costs>() + 2)
             + self.seats.bytes()
             + self.nearest.bytes()
+            + crate::skyline::BYTES
+            + self.places.len() * crate::mist::BYTES
     }
 
     // ---- The frame ----
@@ -1226,6 +1235,7 @@ impl Brain {
             zones: &self.zones,
         });
         self.judge();
+        self.lift_mist();
         self.report(cuts, wants);
     }
 
@@ -1275,6 +1285,10 @@ impl Brain {
         if self.jump {
             self.snap_until = i.now + SNAP_S;
             self.settling = true;
+            self.skyline.forget();
+            // Or half a round would count as one.
+            self.follow.judge_anew();
+            self.mist.jumped(i.cam.cell, i.cam.m);
             self.start_coarse();
         }
         self.snap = i.now < self.snap_until;

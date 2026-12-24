@@ -27,6 +27,7 @@ mod play;
 mod saved;
 mod screen;
 mod ui;
+mod village;
 mod window;
 mod world;
 
@@ -180,6 +181,7 @@ fn main() {
         if let Some(port) = a.people {
             people::use_port(port);
         }
+        village::use_it();
         match (&a.play, a.hidden || a.ghost) {
             (Some(steps), false) => play::unseen(&a, steps),
             _ => window::open(a),

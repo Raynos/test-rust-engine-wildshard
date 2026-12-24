@@ -226,3 +226,61 @@ fn a_flight_begins_with_fewer_bytes_when_nothing_else_is_asked_for() {
     let (few, usual) = (bytes(true), bytes(false));
     assert!(few < usual, "{few} bytes, and without it {usual}");
 }
+
+#[test]
+fn what_stands_against_the_sky_is_finer_when_a_flight_begins() {
+    let world = small_world(3);
+    let net = Net { bytes_per_s: 3.0e6, latency_s: 0.05, jitter_s: 0.01, segment: 1, ..Net::local() };
+    let bytes = |times: f32| {
+        let mut rig = Rig::new(small(), net, &world, 1);
+        rig.brain.sky_counts(times);
+        rig.brain.line_brings(net.bytes_per_s as f32, 0.06);
+        rig.brain.look([1.0, 0.0, 0.0]);
+        let mut fit = None;
+        for _ in 0..60 * 120 {
+            if fit.is_some() {
+                rig.brain.sky_counts(1.0);
+            }
+            rig.frame(WorldPos::new(0, 0, HERE), [0.0; 3], false, &mut |work| work());
+            rig.check().unwrap();
+            if fit.is_none() && rig.brain.fit_to_fly() {
+                fit = Some(rig.host.wire_bytes);
+            }
+        }
+        assert!(rig.brain.wanted_px() < 1.8, "all else comes after it");
+        assert_eq!(rig.brain.stats.rough, 0.0);
+        fit.expect("one can fly")
+    };
+    let (usual, more) = (bytes(1.0), bytes(2.0));
+    assert!(more > usual, "{more} bytes, and without it {usual}");
+}
+
+#[test]
+fn mist_only_lifts_once_one_flies_and_is_gone_in_the_end() {
+    let world = small_world(3);
+    let net = Net { bytes_per_s: 3.0e6, latency_s: 0.05, jitter_s: 0.01, segment: 1, ..Net::local() };
+    let mut rig = Rig::new(small(), net, &world, 1);
+    rig.brain.mist_over(0.005, vec![5.0; 64]);
+    rig.brain.line_brings(net.bytes_per_s as f32, 0.06);
+    rig.brain.look([1.0, 0.0, 0.0]);
+    let bytes = |b: &stream::Brain| -> Vec<u8> {
+        let table = b.mist().map_or([[0; 4]; 16], |m| m.2);
+        table.iter().flatten().flat_map(|w| w.to_le_bytes()).collect()
+    };
+    let (mut flies, mut before) = (false, Vec::new());
+    for _ in 0..60 * 60 {
+        rig.brain.flies(flies);
+        rig.frame(WorldPos::new(0, 0, HERE), [0.0; 3], false, &mut |work| work());
+        rig.check().unwrap();
+        let now = bytes(&rig.brain);
+        if flies {
+            assert!(now.iter().zip(&before).all(|(n, b)| n <= b && b - n <= 4), "it lifts slowly and never comes back");
+        }
+        before = now;
+        if !flies && rig.brain.fit_to_fly() {
+            flies = true;
+            assert!(before.contains(&255), "some of it isn't ready yet");
+        }
+    }
+    assert!(flies && rig.brain.mist().is_none());
+}

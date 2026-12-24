@@ -340,28 +340,34 @@ impl Slot {
 
 impl Room {
     pub fn new() -> Self {
+        Self::of(MOST_PEOPLE)
+    }
+
+    /// A smaller one, for at most so many.
+    pub fn of(people: usize) -> Self {
+        let people = people.min(MOST_PEOPLE);
         Self {
-            wires: (0..MOST_PEOPLE).map(|_| None).collect(),
-            slots: (0..MOST_PEOPLE).map(|_| Slot::empty()).collect(),
-            free: (0..MOST_PEOPLE as u16).collect(),
-            packed: vec![Packed::NONE; MOST_PEOPLE],
+            wires: (0..people).map(|_| None).collect(),
+            slots: (0..people).map(|_| Slot::empty()).collect(),
+            free: (0..people as u16).collect(),
+            packed: vec![Packed::NONE; people],
             first: [NOBODY; LISTS],
-            next: vec![NOBODY; MOST_PEOPLE],
-            around: Vec::with_capacity(MOST_PEOPLE),
-            was: vec![None; MOST_PEOPLE],
+            next: vec![NOBODY; people],
+            around: Vec::with_capacity(people),
+            was: vec![None; people],
             gone: Vec::with_capacity(MOST_SEEN),
             page: vec![0; News::MOST_BYTES],
             tick: 0,
             stats: Stats::default(),
             yards: None,
-            walks: Vec::with_capacity(MOST_PEOPLE),
+            walks: Vec::with_capacity(people),
             bot_key: None,
             going: Vec::new(),
         }
     }
 
     pub fn is_empty(&self) -> bool {
-        self.free.len() == MOST_PEOPLE && self.going.is_empty()
+        self.free.len() == self.wires.len() && self.going.is_empty()
     }
 
     /// Somebody new. If all numbers are taken they hear that at once.
@@ -405,7 +411,7 @@ impl Room {
         self.hear(now);
         self.sort_in(now);
         self.push(now);
-        for i in 0..MOST_PEOPLE {
+        for i in 0..self.wires.len() {
             let is_there = self.wires[i].is_some();
             if !is_there {
                 continue;
@@ -417,7 +423,7 @@ impl Room {
         }
         self.tick = self.tick.wrapping_add(1);
         self.stats.ticks += 1;
-        self.stats.people = (MOST_PEOPLE - self.free.len()) as u32;
+        self.stats.people = (self.wires.len() - self.free.len()) as u32;
     }
 
     fn hear(&mut self, now: u32) {
@@ -426,7 +432,7 @@ impl Room {
             let more = (0..HEARS).try_for_each(|_| wire.hear(&mut said).map(drop));
             more.is_ok() && now.wrapping_sub(*since) < GOES_MS
         });
-        for i in 0..MOST_PEOPLE {
+        for i in 0..self.wires.len() {
             for _ in 0..HEARS {
                 let slot = &mut self.slots[i];
                 let Some(wire) = &mut self.wires[i] else {

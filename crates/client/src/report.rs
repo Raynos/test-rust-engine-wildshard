@@ -335,6 +335,11 @@ pub enum Now {
     Clock,
     /// Others in sight, who have the page open too.
     Others,
+    /// How many who are played by the computer are known, metres to the nearest of them in the picture's middle
+    /// half or -1, and the most milliseconds that hearing of everybody else ever took.
+    Bots,
+    BotAhead,
+    OthersMsMost,
     /// Metres that crates and barrels are from home, all together.
     Pushed,
     Count,
@@ -809,6 +814,9 @@ pub fn results(f: &Facts) -> String {
         ("solid_missed", Now::SolidMissed),
         ("solid_short", Now::SolidShort),
         ("solid_ms_most", Now::SolidMsMost),
+        ("bots", Now::Bots),
+        ("bot_ahead", Now::BotAhead),
+        ("others_ms_most", Now::OthersMsMost),
         ("view_tris", Now::ViewTris),
         ("view_tris_most", Now::ViewTrisMost),
         ("pages_needed", Now::PagesNeeded),

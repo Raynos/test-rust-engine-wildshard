@@ -100,7 +100,7 @@ fn id(name: &str) -> Id {
 }
 
 /// Which keys do what, as in the page.
-const KEYS: [(&[&str], &str); 13] = [
+const KEYS: [(&[&str], &str); 14] = [
     (&["Mouse"], "look; click the picture first"),
     (&["W", "A", "S", "D"], "fly"),
     (&["Q", "E"], "down, up"),
@@ -109,6 +109,10 @@ const KEYS: [(&[&str], &str); 13] = [
     (&["F"], "walk, or fly again"),
     (&["B"], "onto the hoverboard, or off it"),
     (&["V"], "wave to others, on foot or on a ride"),
+    (
+        &["⌂"],
+        "at a name: somebody who lives here, played by the computer",
+    ),
     (
         &["H"],
         "onto a horse, a camel in the desert, a boar in Mossgate, an elk in Pine Hollow, a boat by Driftwood's sea, or a flying ship in Sky Reach, or off it; the ship waits where you leave it, and others can stand on it",

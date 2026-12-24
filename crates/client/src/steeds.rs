@@ -214,6 +214,6 @@ mod tests {
             ship.deck(feet, &ride),
             touch::ship_deck(feet, velocity, yaw, bank),
         );
-        assert!(a.pos == b.pos && a.turn.angle_between(b.turn) < 1e-3);
+        assert!(a.pos == b.pos && a.turn.abs_diff_eq(b.turn, 1e-5));
     }
 }

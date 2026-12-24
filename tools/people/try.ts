@@ -1,4 +1,4 @@
-// Tries the people's server as it stands on a machine of its own (docs/people.md), on one computer and in real
+// Tries the people's server as it stands on another machine (docs/people.md), on one computer and in real
 // browsers: a page on https, a program in front that speaks wss and says who asks, and the server behind it.
 // The page is `web/live.js` alone, with a stand-in for the engine, so it needs no graphics card and no world.
 //

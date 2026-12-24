@@ -15,6 +15,10 @@ all = "deny"
 client = { path = "../client", features = ["native"] }
 stand = { path = "../stand" }
 server = { path = "../server" }
+bots = { path = "../bots" }
+touch = { package = "physics", path = "../physics" }
+bytemuck = "1"
+glam = "0.34"
 egui = { version = "0.38.1", default-features = false }
 image-webp = "0.2.5"
 libc = "0.2"

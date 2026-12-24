@@ -15,9 +15,9 @@ use gpu::pools::Pools;
 use gpu::renderer::{DrawList, Renderer};
 use gpu::rows::{
     CELL_METRES, CellRow, EntryRow, FIELD_BLOCK_ROWS, FIELD_BLOCK_WORDS, FIELD_BLOCKS_AT,
-    FIELD_MAPS, FIELD_ROWS, FieldJob, InstanceRow, LampRow, Looks, MaterialRow, ModelRow, NONE,
-    PAGE_BYTES, PageUse, PlacedRow, PlantShapeRow, SHUT_SPACES, SKIES, SkyView, TILE_BYTES,
-    ZoneRow,
+    FIELD_MAPS, FIELD_ROWS, FieldJob, InstanceRow, LampRow, Looks, MaterialRow, Mist, ModelRow,
+    NONE, PAGE_BYTES, PageUse, PlacedRow, PlantShapeRow, SHUT_SPACES, SKIES, SkyView,
+    TILE_BYTES, ZoneRow,
 };
 use gpu::scheduler::{Handle, State};
 use gpu::timers::GpuSample;
@@ -38,23 +38,26 @@ use crate::camera::{Camera, WorldPos};
 use crate::closing::ROOM;
 use crate::feet;
 use crate::fetcher::eye_out;
+use crate::fits;
 use crate::grade::Grades;
 use crate::layout::{Layout, Place};
 use crate::loader::{MAP, SOLID, near_out};
 use crate::loaders::{LOADERS, Loaders};
 use crate::maps;
 use crate::mover::{Pose, pose};
-use crate::needs::{self, BUDGETS, SEATS};
+use crate::needs::{self, SEATS};
 use crate::openings::BESIDE;
 use crate::order::AROUND;
 use crate::packed::Message;
 use crate::params::Params;
+use crate::patches;
 use crate::plants::{self, Eye, Tile};
 use crate::pushed::{Pushed, WIDE, WIDE_AT};
 use crate::ready::{self, Made};
 use crate::report::{Parts, part};
 use crate::rooms::{News, Room, Rooms, Rows, Took, Want};
 use crate::skies::{Skies, shares_of_light};
+use crate::steering;
 use crate::steps::group_name;
 use crate::zone::{Facts, Job, PAGES_AT, PART_STEPS, SKY, record_page};
 
@@ -63,9 +66,6 @@ use seated::{At, PLANT_SLOTS, Tables};
 
 pub use crate::loaders::Loading;
 
-/// A zone whose far shape is wrong by more than this share of the picture's height has to be open when a flight
-/// begins, however far it is. From the village's start that is all on the horizon that has a form of its own.
-const SHOWN: f32 = 0.075;
 /// Tickets the streamer has: an answer's place is its number, modulo this.
 const TICKETS: usize = 1024;
 /// Maps of fields that may come between two frames without a longer list for them.
@@ -92,8 +92,6 @@ const STUCK: f32 = 20.0;
 const NO_ENTRY: u16 = u16::MAX;
 /// Rows of pixels that a model may have for nobody to see it go.
 const SEEN_PX: f32 = 1.5;
-/// A table fuller than this gets a warning: a few more kinds of zone, and nothing loads.
-const NEARLY: f32 = 0.7;
 const NO_PART: u32 = u32::MAX;
 /// Copies stand in for no part. Their models' pages are always on before they are.
 const COPIES: u32 = 0;
@@ -103,6 +101,9 @@ const PAGE: u8 = 0;
 const ZONE_RECORD: u8 = 1;
 const BLOCK_RECORD: u8 = 2;
 const SUPER_RECORD: u8 = 3;
+
+/// `World::file_of`.
+type OfFile<'a> = (&'a str, &'a [u8; 32], &'a [Mover], &'a [ClipKey]);
 
 struct Source {
     places: Vec<Placement>,
@@ -233,8 +234,14 @@ pub struct World {
     /// Frames since the camera was put where it is, and whether one could fly there since.
     frames_here: u32,
     fit_here: bool,
-    /// See `Params::only`.
+    /// See `Params::only` and `Params::sky`.
     only: bool,
+    sky: f32,
+    /// A zone whose far shape is wrong by more than this share of the picture's height has to be open when a flight
+    /// begins, however far it is.
+    shown: f32,
+    /// See `Params::mist`, as a share.
+    mist: f32,
     /// What the poses of movers took of the last frame's uploads.
     pose_bytes: u32,
     /// Seconds without anything new, though something is on its way.
@@ -333,6 +340,11 @@ fn entry_row(e: &DrawEntry, places: u32, threes: u32, blocks: u32) -> EntryRow {
     ])
 }
 
+/// By kind, how many metres its far shape is off.
+fn far_errors(layout: &Layout) -> Vec<f32> {
+    layout.far.iter().map(|f| f.header.error).collect()
+}
+
 /// `bounds` is the box round the whole zone.
 fn space_row(s: &format::Space, bounds: &[f32; 6]) -> ZoneRow {
     const FIXED: usize = std::mem::offset_of!(ZoneRow, box_min);
@@ -362,6 +374,12 @@ impl World {
             .position(|k| name.is_empty() || k.name == name)?;
         let k = Some(&self.kinds[i]).filter(|k| k.is_open)?;
         Some((i as u32, &k.facts.movers, &k.facts.keys))
+    }
+
+    /// The name of an open kind, its file's `root_hash`, and what moves in it.
+    pub fn file_of(&self, kind: u32) -> Option<OfFile<'_>> {
+        let k = self.kinds.get(kind as usize).filter(|k| k.is_open)?;
+        Some((&k.name, &k.brief.hash, &k.facts.movers, &k.facts.keys))
     }
 
     /// Which of those names the zone at a cell has.
@@ -506,6 +524,7 @@ impl World {
         let shapes = shape_slots(&layout, kinds.len());
         let mut brain = new_brain(&source, r, shapes, p.detail, (p.back, p.view))?;
         shut_out(&mut brain, &kinds);
+        brain.mist_over(p.mist / 100.0, far_errors(&layout));
         let entries = brain.entries().len();
         let here = layout.places.iter().position(|p| p.cell == [0, 0]);
         let mut world = World {
@@ -554,6 +573,9 @@ impl World {
             frames_here: 0,
             fit_here: false,
             only: p.only,
+            sky: p.sky,
+            shown: p.shown / 100.0,
+            mist: p.mist / 100.0,
             pose_bytes: 0,
             stuck_for: 0.0,
             line_at,
@@ -666,6 +688,9 @@ impl World {
         let shapes = shape_slots(&self.layout, self.kinds.len());
         self.brain = new_brain(&self.source, r, shapes, self.detail, (self.back, self.view))?;
         shut_out(&mut self.brain, &self.kinds);
+        // Whoever flies already has seen it all.
+        let mist = if self.fit_here { 0.0 } else { self.mist };
+        self.brain.mist_over(mist, far_errors(&self.layout));
         self.most_rows = r.pools.sizes.rows();
         self.keep_open = keep_open(r);
         self.tables = Tables::new(&r.pools.sizes, plant_slots(r));
@@ -835,8 +860,6 @@ impl World {
     fn check_room(&mut self, r: &Renderer) -> Result<(), String> {
         let sizes = r.pools.sizes;
         let briefs = || self.kinds.iter().map(|k| &k.brief);
-        let parts = briefs().map(|b| b.parts).max().unwrap_or(0);
-        let movers = briefs().map(|b| b.movers).max().unwrap_or(0);
         let (places, _, blocks) = self.block_counts;
         let stills = places + blocks;
         // What every zone in the world would need, but at most what copies leave.
@@ -855,25 +878,11 @@ impl World {
         self.rooms = Rooms::new(places as usize, all, self.poses);
         self.late = vec![(0, 0.0); places as usize];
         self.warnings = self.brain.warnings().to_vec();
-        let tight = needs::tight(&self.source.needs);
-        for (k, needs) in self.kinds.iter().zip(&self.source.needs) {
-            let much = needs::too_much(needs, &tight).into_iter();
-            self.warnings
-                .extend(much.map(|m| format!("{}: {m}", k.name)));
-        }
-        for (what, have, most) in [
-            ("zones and blocks", stills, gpu::rows::CELLS),
-            ("parts of models", parts, sizes.parts),
-            ("movers", stills + movers, sizes.instances / 2),
-        ] {
-            if have > most {
-                return Err(format!("{have} {what}, and there is room for {most}"));
-            }
-            if have as f32 > NEARLY * most as f32 {
-                let text = format!("{have} {what} of the {most} there is room for");
-                self.warnings.push(text);
-            }
-        }
+        self.warnings
+            .extend(fits::crowded(&self.layout, &self.source.needs));
+        let briefs: Vec<&Brief> = briefs().collect();
+        self.warnings
+            .extend(fits::rows(&self.layout, &briefs, &sizes)?);
         Ok(())
     }
 
@@ -989,13 +998,22 @@ impl World {
 
     /// Asks the loader for solid shapes.
     pub fn ask_solid(&self, ask: touch::Ask) {
+        self.ask_solid_by(ask, feet::ticket(ask));
+    }
+
+    /// The same for the page's own inhabitants, so that both get their answers.
+    pub fn ask_solid_for_village(&self, ask: touch::Ask) {
+        self.ask_solid_by(ask, feet::ticket(ask) | feet::VILLAGE);
+    }
+
+    fn ask_solid_by(&self, ask: touch::Ask, ticket: u32) {
         let (zone, what) = match ask {
             touch::Ask::Tables { zone } => (zone, 0),
             touch::Ask::Page { zone, page } => (zone, page + 1),
         };
         let ask = Array::of5(
             &self.turn.into(),
-            &feet::ticket(ask).into(),
+            &ticket.into(),
             &zone.into(),
             &what.into(),
             &SOLID.into(),
@@ -1004,7 +1022,7 @@ impl World {
     }
 
     /// Asks the loader for the map of a field.
-    fn ask_map(&self, ticket: u32, kind: u32, field: u32) {
+    fn ask_map(&self, ticket: u32, kind: u32, field: u32, blocks: &[u32]) {
         let ask = Array::of5(
             &self.turn.into(),
             &ticket.into(),
@@ -1012,6 +1030,7 @@ impl World {
             &field.into(),
             &MAP.into(),
         );
+        ask.set(7, js_sys::Uint32Array::from(blocks).into());
         self.loaders.ask(kind, ask);
     }
 
@@ -1110,6 +1129,17 @@ impl World {
     /// The skies the camera sees, and the code of their look.
     pub fn skies(&self) -> ([SkyView; SKIES], f32) {
         (self.sky_views, self.sky_look)
+    }
+
+    /// The mist in the next picture: see `View::mist`.
+    pub fn mist(&self) -> Option<Mist> {
+        let (from, first, amounts) = self.brain.mist()?;
+        Some(Mist {
+            cell: from.cell,
+            eye: from.m.into(),
+            first,
+            amounts,
+        })
     }
 
     pub fn config(&self) -> &Config {
@@ -1221,6 +1251,7 @@ impl World {
         // Finer detail would only take the line from the zones that one waits for.
         self.brain.wait_for_zones(waits);
         self.brain.only_to_fly(self.only && !self.fit_here);
+        self.brain.sky_counts(if self.fit_here { 1.0 } else { self.sky });
         if waits {
             return false;
         }
@@ -1230,13 +1261,13 @@ impl World {
                 && (good || self.idle_for > NO_MORE[0])
                 && self.has_near_shaders(r)
             || self.frames_here > 3 && self.waited_enough();
+        self.brain.flies(self.fit_here);
         self.fit_here
     }
 
     /// The kinds that the first picture shows large and that aren't open, the worst first.
     fn closed_in_view(&self) -> Vec<u32> {
-        let far = self.layout.far.iter().map(|f| f.header.error);
-        self.brain.closed_in_view(SHOWN, &far.collect::<Vec<_>>())
+        self.brain.closed_in_view(self.shown, &far_errors(&self.layout))
     }
 
     fn waited_enough(&self) -> bool {
@@ -1562,7 +1593,10 @@ impl World {
                 more,
             };
             let mut first = 0;
+            let maps = k.at.maps().filter(|_| self.tables.near_only());
+            let mut map = 0..0;
             for (n, f) in k.facts.fields.iter().enumerate() {
+                map = map.end..map.end + maps::blocks([f.w, f.h]) as usize;
                 let (_, size) = plants::grid(f);
                 let count = (size[0] * size[1]) as usize;
                 let tiles: &[Tile] = &k.facts.field_tiles[first..first + count];
@@ -1575,7 +1609,8 @@ impl World {
                     ..*f
                 };
                 let row = (first_field + n as u32, i);
-                self.plants_lost += plants::blocks(f, tiles, &eye, row, &mut self.jobs);
+                let has = |tile| maps.is_none_or(|m| patches::has_tile(f, &m[map.clone()], tile));
+                self.plants_lost += plants::blocks(f, tiles, &eye, row, has, &mut self.jobs);
             }
         }
         r.grow(&self.jobs);
@@ -2024,32 +2059,7 @@ fn new_brain(
     (back, view): (f32, bool),
 ) -> Result<Brain, String> {
     let sizes = r.pools.sizes;
-    let page_slots = sizes.pages.saturating_sub(shapes);
-    let part = |n: u32| (n as f32 * 0.85) as u32;
-    let usual = Config::laptop();
-    let config = Config {
-        page_slots,
-        page_limit: part(page_slots),
-        tile_slots: sizes.tiles,
-        tile_limit: part(sizes.tiles),
-        limit_px: usual.limit_px / detail,
-        back_px_per_s: back,
-        view_first: view,
-        // Nine tenths of the card's own lists. When they are full all the same, they leave out the
-        // farthest things by themselves.
-        view_tris: 0.9 * 96.0 * sizes.placed as f32,
-        seen_tris: 0.9 * sizes.triangles() as f32,
-        lists_drop: true,
-        // A page can take as long as its download. The loaders answer every question in the end.
-        timeout_s: f64::INFINITY,
-        // The rest is for the zones' records and what comes and goes.
-        entries: sizes.entries / 8 * 7,
-        // A zone with a hundred textures fills a quarter of this by itself. 52 bytes each.
-        tex_chunks: 131_072,
-        seats: SEATS,
-        budgets: BUDGETS,
-        ..usual
-    };
+    let config = steering::config(&sizes, shapes, detail, (back, view));
     let mut brain = Brain::new(config, source)?;
     set_picture(&mut brain, r.size(), sizes.rows());
     if brain.entries().len() > sizes.entries as usize {

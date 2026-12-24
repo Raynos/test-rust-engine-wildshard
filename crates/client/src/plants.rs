@@ -94,12 +94,13 @@ pub struct Eye {
 }
 
 /// Adds the blocks of one field in one placed zone to `out`, as far as there is room without
-/// taking more memory. Returns how many found none.
+/// taking more memory. Returns how many found none. `has` says of a tile whether the card has its map.
 pub fn blocks(
     f: &FieldRow,
     tiles: &[Tile],
     eye: &Eye,
     (field, cell): (u32, u32),
+    has: impl Fn([i32; 2]) -> bool,
     out: &mut Vec<FieldJob>,
 ) -> u32 {
     let (first, size) = grid(f);
@@ -133,6 +134,9 @@ pub fn blocks(
                 .iter()
                 .any(|&[a, b, c, d]| centre.dot(Vec3::new(a, b, c)) + d <= -ball);
             if out_of_view {
+                continue;
+            }
+            if !has(tile) {
                 continue;
             }
             let standing = ((rank * n as f32).ceil() as u32).min(n);
@@ -185,7 +189,7 @@ mod tests {
 
     fn seen(f: &FieldRow, t: &[Tile], eye: &Eye, room: usize) -> (Vec<FieldJob>, u32) {
         let mut out = Vec::with_capacity(room);
-        let lost = blocks(f, t, eye, (5, 9), &mut out);
+        let lost = blocks(f, t, eye, (5, 9), |_| true, &mut out);
         (out, lost)
     }
 

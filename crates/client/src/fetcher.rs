@@ -3,7 +3,9 @@
 //! writes them to disk, and tells the worker that has the zone where they lie. What can't go to
 //! disk goes to that worker as it is.
 
-use std::cell::{Cell, Ref, RefCell};
+use std::cell::{Cell, OnceCell, Ref, RefCell};
+use std::collections::BTreeMap;
+use std::collections::btree_map::Entry;
 use std::rc::Rc;
 
 use gpu::js::{get, message, now_ms, obj, set};
@@ -24,7 +26,8 @@ use crate::tally::{Limit, Tally, Why};
 /// What a worker says to the fetcher, as the first thing in a list. A kind comes next.
 pub mod says {
     /// Address, version or null, the pieces, and which of them the worker has in memory. Without
-    /// pieces the worker has the whole file already.
+    /// pieces the worker has the whole file already. Then perhaps a byte of the file and what begins there: the start
+    /// of a piece, which came along with the front.
     pub const ADD: u32 = 0;
     /// How soon, and then pieces.
     pub const WANT: u32 = 1;
@@ -203,6 +206,8 @@ pub struct Fetcher {
     running: Cell<u32>,
     /// The loading screen was told that the line broke.
     broke: Cell<bool>,
+    /// By kind, the start of a piece that is here already: see `says::ADD`.
+    ahead: RefCell<BTreeMap<usize, (u64, Vec<u8>)>>,
     /// When answers began of late, and how many seconds each took to.
     answers: RefCell<Vec<[f64; 2]>>,
     /// Counts what comes, and how often in a row all requests were lost at once, and when last.
@@ -268,6 +273,7 @@ impl Fetcher {
             since: Cell::new(0.0),
             running: Cell::new(0),
             broke: Cell::new(false),
+            ahead: RefCell::default(),
             answers: RefCell::default(),
             beats: Rc::default(),
             lost: Cell::default(),
@@ -416,6 +422,10 @@ impl Fetcher {
                     } else {
                         line.found(kind, &here); // by a worker that took over
                     }
+                }
+                if let Ok(begun) = said.get(7).dyn_into::<Uint8Array>() {
+                    let begun = (n(6) as u64, begun.to_vec());
+                    self.ahead.borrow_mut().insert(kind, begun);
                 }
                 line.opens(kind, false);
                 self.openings.borrow_mut().opened(kind);
@@ -673,9 +683,11 @@ impl Fetcher {
         let mut keeper = self.keeper.borrow_mut();
         // Before the first zones are known, nobody can say what is worth keeping.
         while self.begun.get() {
+            // A front has many parts, and what it is worth goes by all pieces of its zone.
+            let fronts: Vec<OnceCell<f32>> = vec![OnceCell::new(); self.places.len()];
             let worth = |id: (u32, u32)| match id.1 < FRONT {
                 true => line.worth(id.0 as usize, id.1 as usize, now),
-                false => line.worth_open(id.0 as usize, now),
+                false => *fronts[id.0 as usize].get_or_init(|| line.worth_open(id.0 as usize, now)),
             };
             let Some(leaving) = keeper.make_room(worth) else {
                 break;
@@ -909,7 +921,14 @@ impl Fetcher {
     ) -> Result<(), Ended> {
         let failed = |e: JsValue| watch.why().unwrap_or_else(|| message(&e));
         let Source { url, version } = self.sources.borrow()[fetch.zone].clone();
-        let (from, to) = (fetch.bytes.start, fetch.bytes.end - 1);
+        let to = fetch.bytes.end - 1;
+        // What the front brought along of it isn't asked for again.
+        if let Entry::Occupied(e) = self.ahead.borrow_mut().entry(fetch.zone)
+            && e.get().0 == fetch.bytes.start
+        {
+            cutter.add(&e.remove().1, |_, _| {});
+        }
+        let from = cutter.at();
         let headers = obj(&[("Range", format!("bytes={from}-{to}").into())]);
         if let Some(v) = &version {
             set(&headers, "If-Range", &v.as_str().into());

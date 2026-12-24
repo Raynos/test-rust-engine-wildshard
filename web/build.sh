@@ -33,6 +33,15 @@ wasm-opt -O3 --enable-simd --enable-bulk-memory --enable-bulk-memory-opt \
   --enable-nontrapping-float-to-int --enable-sign-ext --enable-mutable-globals \
   --enable-reference-types --enable-multivalue \
   "$out/client_bg.wasm" -o "$dist/client_bg.wasm"
+# The inhabitants of a page without a server, in a small file that comes after the player can fly.
+cargo build --release --target wasm32-unknown-unknown -p life
+wasm-bindgen --target no-modules --no-typescript --out-dir "$out" --out-name life \
+  "$CARGO_TARGET_DIR/wasm32-unknown-unknown/release/life.wasm"
+wasm-opt -Oz --enable-simd --enable-bulk-memory --enable-bulk-memory-opt \
+  --enable-nontrapping-float-to-int --enable-sign-ext --enable-mutable-globals \
+  --enable-reference-types --enable-multivalue \
+  "$out/life_bg.wasm" -o "$dist/life_bg.wasm"
+cat "$out/life.js" web/life/village.js > "$dist/village.js"
 cp web/*.js web/*.css web/*.webp web/*.txt "$out/client.js" "$dist/"
 python3 web/one-worker.py "$out/client.js" web/worker.js "$dist/worker.js"
 mkdir -p "$dist/menu"
