@@ -480,7 +480,7 @@ impl Walks {
             motion.trim = [-r.helm, r.sail];
         }
         motion.sits = (self.horse.steed)
-            .and_then(|steed| (self.horse.under).go(mount, steed, rides, motion, dt));
+            .and_then(|steed| (self.horse.under).go(mount, steed, (true, None), rides, motion, dt));
         if !on_horse {
             motion.ride = ride;
             motion.climb = o.feet.climbing().map(|c| Climb {

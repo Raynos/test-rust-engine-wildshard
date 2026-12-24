@@ -6,7 +6,7 @@ use crate::pose::Pose;
 use glam::{Affine3A, Mat3, Quat, Vec3};
 
 /// The bones of a mount that say where its rider goes. They carry no skin.
-const SEAT: &str = "seat";
+pub(crate) const SEAT: &str = "seat";
 const STIRRUPS: [&str; 2] = ["stirrup left", "stirrup right"];
 const REINS: [&str; 2] = ["rein left", "rein right"];
 

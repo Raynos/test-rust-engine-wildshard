@@ -11,7 +11,7 @@ mod play;
 mod pose;
 mod sit;
 
-pub use crowd::{Library, MOMENTS, Mix, Moment, Walker};
+pub use crowd::{Library, MOMENTS, MOUNTS, Mix, Moment, Walker, seat_in};
 pub use file::{Bone, Clip, Drive, Error, Hero, JOINTS, Joint, Level, MOST_BONES, Paint, VERTEX};
 pub use follow::{Follow, LENS, Look, Shot};
 pub use learn::Rest;

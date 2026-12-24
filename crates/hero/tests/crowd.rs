@@ -1,7 +1,10 @@
 //! A crowd's body is a sum of finished moments. It must look like the one that `Player` makes bone by bone.
 
-use glam::{Affine3A, Mat3A, Vec3, Vec3A};
-use hero::{COMES, Climb, Hero, Library, MOST_BONES, Matrix, Motion, Player, Ride, Steps, Walker};
+use glam::{Affine3A, Mat3A, Quat, Vec3, Vec3A};
+use hero::{
+    COMES, Climb, Hero, Library, MOST_BONES, Matrix, Motion, Player, Pose, Ride, Saddle, Steps,
+    Walker,
+};
 
 const DT: f32 = 1.0 / 60.0;
 const POST: &[u8] = include_bytes!("post.wshero");
@@ -81,6 +84,103 @@ fn day() -> impl Iterator<Item = Motion> {
             ..Default::default()
         }
     })
+}
+
+/// The mounts aren't in the repository: without them this does nothing.
+#[test]
+fn whoever_rides_far_off_sits_as_the_near_one() {
+    for (kind, name) in ["horse", "camel"].into_iter().enumerate() {
+        let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/../../out/heroes");
+        let Ok(file) = std::fs::read(format!("{folder}/{name}.wshero")) else {
+            println!("no {name} here");
+            continue;
+        };
+        let mount = Hero::read(&file).unwrap();
+        let own = Library::new(&mount);
+        let mut all = Vec::new();
+        own.fill(&mount, 0..own.len(), &mut all);
+        let seats: Vec<_> = (all.chunks(mount.bones.len()))
+            .map(|bones| hero::seat_in(&mount, bones).unwrap())
+            .collect();
+        let still = Saddle::of(&mount, &Pose::idle(&mount), Quat::IDENTITY, 0.0, 0.0).unwrap();
+        for hero in heroes() {
+            // A post has no legs, so it never sits.
+            if hero.joint(hero::Joint::ThighLeft).is_none() {
+                continue;
+            }
+            let mut library = Library::new(&hero);
+            let mut all = Vec::new();
+            library.fill(&hero, 0..library.len(), &mut all);
+            let mut sits = Vec::new();
+            let first = library.seat(&hero, kind, &still, &mut sits) * hero.bones.len();
+            all[first..first + sits.len()].copy_from_slice(&sits);
+
+            let mut far = Walker::new(Steps::new(&hero, 0.0));
+            far.on = Some(kind);
+            let mut near = Player::new(&hero, 0.0);
+            let mut under = Walker::new(Steps::new(&mount, 0.0));
+            let mut player = Player::new(&mount, 0.0);
+            let joints = [
+                hero::Joint::Hips,
+                hero::Joint::Head,
+                hero::Joint::FootLeft,
+                hero::Joint::HandRight,
+            ];
+            let (mut sum, mut worst, mut many, mut seat_off) = (0.0, 0.0_f32, 0, 0.0_f32);
+            for frame in 0..900 {
+                let fast = (frame as f32 / 900.0 * 1.2).min(1.0);
+                let motion = Motion {
+                    velocity: Vec3::Z * fast * 14.0,
+                    on_ground: true,
+                    ..Default::default()
+                };
+                under.go(&mount, &own, motion, DT);
+                player.go(&mount, motion, DT);
+                let tilt = Quat::from_rotation_x(-0.2);
+                let real = player.saddle(&mount, tilt, fast).unwrap();
+                let seen = under.saddle(&seats, tilt, 0.0, fast).unwrap();
+                near.go(
+                    &hero,
+                    Motion {
+                        sits: Some(real),
+                        ..motion
+                    },
+                    DT,
+                );
+                far.go(
+                    &hero,
+                    &library,
+                    Motion {
+                        sits: Some(seen),
+                        ..motion
+                    },
+                    DT,
+                );
+                // Until both have swung themselves up.
+                if frame < 60 {
+                    continue;
+                }
+                seat_off = seat_off.max(real.seat.translation.distance(seen.seat.translation));
+                let (places, bones) = (near.pose().places(&hero), added_up(&hero, &all, &far));
+                for joint in joints {
+                    let Some(b) = hero.joint(joint) else { continue };
+                    let rest = hero.bones[b].inverse.inverse().translation;
+                    let there = bones[b].transform_point3a(rest);
+                    let off = there.distance(places[b].translation);
+                    (sum, many, worst) = (sum + off, many + 1, worst.max(off));
+                }
+            }
+            let mean = sum / many as f32;
+            println!(
+                "{} on a {name}: joints {:.1} cm off, at most {:.1}; the seat at most {:.1}",
+                hero.name,
+                mean * 100.0,
+                worst * 100.0,
+                seat_off * 100.0
+            );
+            assert!(seat_off < 0.08 && mean < 0.08 && worst < 0.35);
+        }
+    }
 }
 
 #[test]

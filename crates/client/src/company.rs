@@ -4,18 +4,20 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use glam::Vec3;
+use glam::{Quat, Vec3};
 use gpu::crowd::{CrowdPainter, Parts};
 use gpu::hero::{DIPS, Part, SEATS, Stand};
 use gpu::renderer::Renderer;
+use hero::{Pose, Saddle};
 use wasm_bindgen_futures::spawn_local;
 
-use crate::crowd::{Kind, Others, PLACES, Sight};
+use crate::crowd::{Herd, Kind, Others, PLACES, Sight};
 use crate::feet::Feet;
 use crate::hero::{BAKED, EASE, SUN};
 use crate::others::Other;
 use crate::stable::Stable;
 use crate::steeds::KINDS;
+use crate::under::Moments;
 use crate::who::Who;
 use crate::world::World;
 
@@ -27,11 +29,13 @@ pub struct Company {
     stable: Stable,
     /// Whose mount stands at each place, by kind.
     mounted: [[bool; PLACES]; KINDS],
-    /// The painter that is on its way, and whose.
+    /// The painter that is on its way, and whose: a seat, or after all of them a kind of mount.
     comes: Option<(usize, Inbox)>,
     /// Whose seat each is, by seat as all that follows, and whether their crowd can't be had.
     seated: [Option<Who>; SEATS],
     failed: [bool; SEATS],
+    /// Mounts of this kind can't be had as a crowd.
+    no_herd: [bool; KINDS],
     /// For each place of the nearest: who stood there in the last frame. 0: nobody.
     stood: [[u32; PLACES]; SEATS],
     /// How much sun gets to each place, and whether anything solid is on the way to it.
@@ -50,6 +54,20 @@ fn kind(who: Who, painter: &mut CrowdPainter) -> Option<Kind<'_>> {
         library,
         crowd,
     })
+}
+
+/// Makes a painter over some frames, and puts it there.
+fn on_its_way(parts: Result<Parts, String>) -> Inbox {
+    let inbox = Inbox::default();
+    let there = inbox.clone();
+    spawn_local(async move {
+        let made = match parts {
+            Ok(parts) => CrowdPainter::new(parts).await,
+            Err(e) => Err(e),
+        };
+        *there.borrow_mut() = Some(made);
+    });
+    inbox
 }
 
 impl Company {
@@ -74,9 +92,15 @@ impl Company {
             let news = news?;
             self.comes = None;
             match news {
-                Ok(painter) => r.crowds[k] = Some(painter),
+                Ok(painter) if k < SEATS => r.crowds[k] = Some(painter),
+                // Unless nobody rides one any more.
+                Ok(painter) => r.herds[k - SEATS] = Stable::has(r, k - SEATS).then_some(painter),
                 Err(why) => {
-                    self.failed[k] = true;
+                    if k < SEATS {
+                        self.failed[k] = true;
+                    } else {
+                        self.no_herd[k - SEATS] = true;
+                    }
                     return Some(format!("no crowd: {why}"));
                 }
             }
@@ -87,23 +111,17 @@ impl Company {
                 continue;
             }
             // The next one shares the light with the one before, so they come one after the other.
-            let light = r.crowds.iter().position(Option::is_some);
-            let Some(crowd) = &mut r.crowds[k] else {
-                if light.is_none() {
+            if r.crowds[k].is_none() {
+                let other = r.crowds.iter().chain(&r.herds).flatten().next();
+                if other.is_none() {
                     self.people.in_the_dark();
                 }
-                let inbox = Inbox::default();
-                self.comes = Some((k, inbox.clone()));
-                let other = light.and_then(|i| r.crowds[i].as_ref());
                 let parts = Parts::new(&r.gpu, &r.pools, hero, other);
-                spawn_local(async move {
-                    let made = match parts {
-                        Ok(parts) => CrowdPainter::new(parts).await,
-                        Err(e) => Err(e),
-                    };
-                    *inbox.borrow_mut() = Some(made);
-                });
+                self.comes = Some((k, on_its_way(parts)));
                 return None;
+            }
+            let Some(crowd) = &mut r.crowds[k] else {
+                continue;
             };
             if crowd.library().is_none() {
                 crowd.fill(&r.pools);
@@ -120,7 +138,52 @@ impl Company {
                 return None;
             }
         }
+        self.make_herds(r);
         None
+    }
+
+    /// The same for the mounts that aren't near, once those that are near are there.
+    fn make_herds(&mut self, r: &mut Renderer) {
+        r.herds.resize_with(KINDS, || None);
+        for k in (0..KINDS).filter(|&k| !self.no_herd[k]) {
+            if !Stable::has(r, k) {
+                r.herds[k] = None;
+                continue;
+            }
+            let Some(herd) = &mut r.herds[k] else {
+                // It has everybody's light, so somebody's crowd comes first.
+                let Some(other) = r.crowds.iter().chain(&r.herds).flatten().next() else {
+                    return;
+                };
+                let parts = Parts::new(&r.gpu, &r.pools, &r.steeds[k][0], Some(other));
+                self.comes = Some((SEATS + k, on_its_way(parts)));
+                return;
+            };
+            if herd.library().is_none() {
+                herd.fill(&r.pools);
+                return;
+            }
+        }
+    }
+
+    /// Everybody whose moments are there learns how to sit on what is there, before anybody sees them.
+    fn teach(r: &mut Renderer) {
+        let herds = r.herds.iter().enumerate();
+        for (k, _) in herds.filter(|(_, h)| h.as_ref().is_some_and(|h| h.library().is_some())) {
+            let mut still = None;
+            for crowd in r.crowds.iter_mut().flatten() {
+                if crowd.library().is_none_or(|l| l.seated(k)) {
+                    continue;
+                }
+                let mount = r.steeds[k][0].hero();
+                let saddle = || Saddle::of(mount, &Pose::idle(mount), Quat::IDENTITY, 0.0, 0.0);
+                // What has no saddle is only seen near by.
+                let Some(still) = *still.get_or_insert_with(saddle) else {
+                    break;
+                };
+                crowd.seat(&r.pools, k, &still);
+            }
+        }
     }
 
     /// Everybody else as they are now, seen from there. `seated`: whose body each seat has. `takes`: seconds in which one body turns into another. Returns
@@ -143,16 +206,33 @@ impl Company {
         }
         self.sit(seated);
         let wrong = self.make(r).or_else(|| self.stable.go(r, others, dt));
+        Self::teach(r);
         let ready: [bool; KINDS] = std::array::from_fn(|k| Stable::has(r, k));
         let Renderer {
             crowds,
             others: near,
             steeds,
+            herds,
             pools,
             ..
         } = r;
         let failed = self.failed;
         let whole = |k: usize| near[k].len() == PLACES && !failed[k];
+        // Until everybody knows how to sit on it, a mount is only seen near by.
+        let knows = |k: usize| {
+            let all = crowds.iter().flatten().filter_map(CrowdPainter::library);
+            all.into_iter().all(|l| l.seated(k))
+        };
+        let known: [bool; KINDS] = std::array::from_fn(knows);
+        let mut herd = herds.iter_mut();
+        let mut herds: [Option<Herd>; KINDS] = std::array::from_fn(|k| {
+            let own = herd.next().and_then(Option::as_mut).filter(|_| known[k]);
+            let far = own.and_then(CrowdPainter::herd);
+            Some(Herd {
+                hero: steeds.get(k).filter(|_| ready[k])?[0].hero(),
+                far: far.map(|(library, seats, crowd)| (Moments { library, seats }, crowd)),
+            })
+        });
         let mut k = 0..;
         let mut kinds = crowds.each_mut().map(|crowd| {
             let k = k.next()?;
@@ -162,13 +242,13 @@ impl Company {
             others,
             sight,
             &mut kinds,
-            &std::array::from_fn(|k| Some(steeds.get(k).filter(|_| ready[k])?[0].hero())),
+            &mut herds,
             |cell| world.hero_of(cell),
             |cell| world.light_at(cell).0,
             dt,
             takes,
         );
-        for crowd in crowds.iter_mut().flatten() {
+        for crowd in crowds.iter_mut().chain(&mut r.herds).flatten() {
             crowd.write(pools);
         }
 

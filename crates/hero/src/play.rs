@@ -875,6 +875,9 @@ impl Player {
     pub fn turn_by(&mut self, by: f32) {
         self.steps.turn_by(by);
     }
+    pub fn steps(&self) -> &Steps {
+        &self.steps
+    }
     pub fn pose(&self) -> &Pose {
         &self.out
     }

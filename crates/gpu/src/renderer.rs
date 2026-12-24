@@ -138,6 +138,8 @@ pub struct Renderer {
     pub crowds: [Option<CrowdPainter>; SEATS],
     /// What the nearest few ride: by kind, and for each of them in the order of `others`. Empty until somebody does.
     pub steeds: Vec<Vec<HeroPainter>>,
+    /// And what all others ride, by kind.
+    pub herds: Vec<Option<CrowdPainter>>,
     canvas: OffscreenCanvas,
     context: GpuCanvasContext,
     engine: Engine,
@@ -314,6 +316,7 @@ impl Renderer {
             others: Default::default(),
             crowds: Default::default(),
             steeds: Vec::new(),
+            herds: Vec::new(),
             canvas,
             context,
             engine,
@@ -698,7 +701,7 @@ impl Renderer {
                 mount.prepare_with(&encoder, &self.pools, riders);
             }
         }
-        for crowd in self.crowds.iter().flatten() {
+        for crowd in self.crowds.iter().chain(&self.herds).flatten() {
             crowd.prepare(&encoder, &self.pools);
         }
         self.draw_world(&encoder, view, frame, &mut report);
@@ -822,7 +825,10 @@ impl Renderer {
                 let all = self.heroes.iter().flatten().chain(near).chain(&self.mount);
                 all.filter(|_| !view.names)
             };
-            let crowds = || self.crowds.iter().flatten().filter(|_| !view.names);
+            let crowds = || {
+                let all = self.crowds.iter().chain(&self.herds).flatten();
+                all.filter(|_| !view.names)
+            };
             for hero in heroes() {
                 hero.draw(&main, &self.pools);
             }

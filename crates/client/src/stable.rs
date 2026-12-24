@@ -32,6 +32,9 @@ impl Stable {
             let here = r.steeds.get(k).is_some_and(|s| !s.is_empty());
             if stall.idle > FORGETS && here {
                 r.steeds[k].clear();
+                if let Some(herd) = r.herds.get_mut(k) {
+                    *herd = None;
+                }
                 *stall = Stall::default();
             }
             let rests = stall.idle > 0.0 && stall.body.rests();
