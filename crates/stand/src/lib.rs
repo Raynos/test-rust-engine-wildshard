@@ -11,11 +11,13 @@
 //! - [`thread`]: workers and their messages, timers, the next picture.
 //! - [`files`]: `fetch` from a folder, and the browser's store as another folder.
 //! - [`card`]: WebGPU and the canvas.
+//! - [`brush`]: menus and lines of text over the picture.
 //! - [`paper`]: writing on a canvas that nobody sees.
 //!
 //! Whoever starts the program says where its files are ([`use_folders`]), and gives a worker a
 //! [`Canvas`]. Something that isn't here yet doesn't compile, so nothing is missing in silence.
 
+mod brush;
 mod bytes;
 mod card;
 mod files;
@@ -24,6 +26,7 @@ mod promise;
 mod thread;
 mod value;
 
+pub use brush::{Corner, Drawing, Glass, Image, Part};
 pub use bytes::{
     ArrayBuffer, Atomics, Float32Array, Float64Array, Int32Array, SharedArrayBuffer, Uint8Array,
     Uint32Array,
