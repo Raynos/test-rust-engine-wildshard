@@ -123,7 +123,7 @@ impl Pages {
 impl Tumble {
     /// Whether this world says where a thing is, and not a server.
     pub(super) fn decides(&self, thing: usize) -> bool {
-        self.homes != Homes::Told || self.follows.is_mine(thing)
+        self.homes != Homes::Told || self.follows.is_mine(thing) || self.hands.stays(self.zone, thing)
     }
 
     /// Somebody or something pushes it: it is free to move, and goes on as fast as it was taken along.
@@ -137,7 +137,7 @@ impl Tumble {
             b.set_angvel(w, true);
             (l.rides, l.stood.2) = (false, 0);
         }
-        if self.homes == Homes::Told {
+        if self.homes == Homes::Told && !self.hands.stays(self.zone, l.thing) {
             self.follows.touched(l.thing);
         }
     }

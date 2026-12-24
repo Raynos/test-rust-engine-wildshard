@@ -232,6 +232,8 @@ struct App {
     /// Unless `Params::hero` says nobody.
     hero: Walks,
     company: Company,
+    /// From where the last picture was taken.
+    saw: Option<Sight>,
     made_up: MadeUp,
     live: Live,
     over_heads: NamesOnCard,
@@ -525,7 +527,7 @@ impl App {
         if let Some(w) = &mut self.world {
             let kind_at = |cell| w.kind_at(cell);
             let (told, at) = (self.live.yards(raf), self.camera.at);
-            self.feet.follow(told, &kind_at, at, raf, dt);
+            self.feet.follow(told, &kind_at, at, raf, dt, self.saw);
             let mut show = |kind, drawn: &[[u32; 3]], at, turn| w.pushed.put(kind, drawn, at, turn);
             self.feet.tumble(self.camera.at, dt, &mut show);
             self.shared.put(Now::Pushed, self.feet.pushed().into());
@@ -1060,6 +1062,7 @@ impl App {
                 size: [width, height],
                 follows: self.camera.at.from(here),
             };
+            self.saw = Some(sight);
             let (company, seated) = (&mut self.company, self.hero.seated());
             let wrong = world.and_then(|w| {
                 company.go(
@@ -1805,6 +1808,7 @@ async fn run(
         carries: crate::carries::Coming::default(),
         hero: Walks::default(),
         company: Company::default(),
+        saw: None,
         made_up: MadeUp::default(),
         live: Live::default(),
         over_heads: NamesOnCard::default(),

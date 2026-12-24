@@ -426,6 +426,7 @@ pub struct Tumble {
     corners: Vec<Vector>,
     homes: Homes,
     follows: follow::Follows,
+    hands: follow::HandOver,
     decks: decks::Decks,
     /// Something fell off the world, and stands at home again.
     fell: bool,
@@ -459,6 +460,7 @@ impl Tumble {
             corners: Vec::new(),
             homes: Homes::default(),
             follows: Default::default(),
+            hands: Default::default(),
             decks: Default::default(),
             fell: false,
             waits: false,
@@ -545,6 +547,7 @@ impl Tumble {
 
     fn go(&mut self, pages: &mut Pages, near: &[Near], who: &[Pusher], water: Option<f32>, dt: f32) {
         self.clock += 1;
+        self.hands.age += dt.max(0.0);
         self.gathered = 0;
         self.waits = false;
         if pages.things.zones.is_empty() {
