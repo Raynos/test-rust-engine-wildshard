@@ -743,6 +743,7 @@ impl App {
             steed: feet.mounted().and_then(Steed::on),
             deck: (feet.deck())
                 .map(|(on, middle, pose)| (on.number() as u16, middle.moved(Vec3::ZERO), pose)),
+            left: feet.left_ship().map(|(_, at, riding, _)| (at, riding.yaw)),
             turned: feet.moved_by_it()[0],
             goes: feet.pushes(),
             choice,
@@ -1047,6 +1048,7 @@ impl App {
                 turn,
                 aspect: width as f32 / height as f32,
                 light: w.light_at(self.camera.at.cell),
+                waves: self.waved.map(|at| (self.time - at) as f32),
             });
             if let Some(seat) = self.hero.go(r, on_foot, dt, self.params.change) {
                 (here, turn, fov_y) = (seat.at, seat.turn, seat.fov);

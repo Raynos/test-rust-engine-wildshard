@@ -61,14 +61,17 @@ const RIBS: readonly Rib[] = [
   { z: 2.4, out: [[0, -0.55], [0.2, -0.24], [0.36, 0.21], [0.4, 0.42], [0.44, 0.66], [0.46, 0.88], [0.51, 0.98]] },
   { z: 3.2, out: [[0, 0], [0.08, 0.2], [0.1, 0.55], [0.11, 0.72], [0.12, 0.95], [0.12, 1.1], [0.14, 1.18]] },
 ];
-/** Its sail, from the middle out: places from behind to the bow, and how high it is there. */
+/** Its sail from afar, from the middle out: places from behind to the bow, and how high it is there. */
 const ROOF = [
-  [0.12, [-2.15, 3.32], [-0.9, 3.75], [0.3, 3.9], [1.55, 3.8]],
-  [1.1, [-2.45, 3.42], [-1.15, 3.82], [0.15, 3.93], [1.45, 3.78]],
-  [2.1, [-2.75, 3.38], [-1.65, 3.69], [-0.6, 3.76], [0.5, 3.58]],
-  [2.9, [-3, 3.12], [-2.15, 3.38], [-1.3, 3.42], [-0.5, 3.25]],
-  [3.33, [-3.08, 2.97], [-2.5, 3.15], [-1.9, 3.25], [-1.3, 3.08]],
+  [0.12, [-2.1, 3.34], [-1.45, 3.58], [0, 3.89], [1.55, 3.8]],
+  [0.62, [-2.3, 3.4], [-1.65, 3.64], [-0.05, 3.93], [1.5, 3.81]],
+  [1.7, [-2.65, 3.43], [-2, 3.64], [-0.5, 3.86], [0.95, 3.71]],
+  [2.1, [-2.77, 3.37], [-2.1, 3.6], [-0.75, 3.76], [0.52, 3.58]],
+  [2.75, [-2.95, 3.18], [-2.3, 3.41], [-1.3, 3.53], [-0.3, 3.33]],
+  [3.33, [-3.05, 2.98], [-2.4, 3.18], [-1.85, 3.26], [-1.3, 3.08]],
 ] as const;
+/** Where on the left side the colours of its stripes are, white, red and yellow. The hem behind is yellow. */
+const WHITE = [0.4, 3.9, 0], RED = [1.35, 3.91, 0], YELLOW = [0.9, 3.93, 0], STRIPES = [WHITE, RED, YELLOW, RED, WHITE];
 /** Its fans from afar, from the rim down: how wide and how high. */
 const RIMS = [[0.82, 0.19], [0.75, -0.16], [0.7, -0.31]] as const;
 /** The ship from afar. */
@@ -76,10 +79,10 @@ function plain(p: Plain): void {
   p.hull(RIBS, { y: 0.3, in: 0.26, looks: [0.4, 0.4, -1] }, [[0.33, -0.7, -0.2], [0.78, -0.16, -0.2], [0.88, 0.08, -0.2], [0.96, 0.26, -0.2], [0.96, 0.56, -0.2], [1.01, 0.62, -0.2]]);
   for (const s of [1, -1]) {
     const turned = <T>(all: T[]): T[] => (s > 0 ? all : all.reverse());
-    for (let i = 0; i < 4; i++) for (let k = 1; k < 4; k++) {
-      const [a, b] = [ROOF[i]!, ROOF[i + 1]!], at = (r: typeof a, n: number) => { const [z, y] = r[n] as readonly [number, number]; return [r[0] * s, y, z] as const; };
-      p.face(turned([at(a, k), at(a, k + 1), at(b, k + 1), at(b, k)]), { both: 0.03 });
-    }
+    STRIPES.forEach((stripe, i) => [1, 2, 3].forEach((k) => {
+      const [a, b] = [ROOF[i]!, ROOF[i + 1]!], at = (r: typeof a, n: number) => { const [z, y] = r[n] as readonly [number, number]; return [r[0] * s, y, z] as const; }, [x, y, z] = (k === 1 ? YELLOW : stripe) as [number, number, number];
+      p.face(turned([at(a, k), at(a, k + 1), at(b, k + 1), at(b, k)]), { both: 0.03, looks: [x * s, y, z] });
+    }));
     p.post([0.82 * s, 0.38, 1.03], [0.46 * s, 3.83, 1.35], 0.14, 3);
     p.post([0.8 * s, 0.38, 0.9], [1.95 * s, 3.72, 0.72], 0.12, 3);
     p.post([1.81 * s, 0.09, -0.69], [2.35 * s, 3.59, -0.28], 0.08, 3);

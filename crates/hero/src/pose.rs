@@ -63,7 +63,7 @@ impl Between {
 }
 
 /// A straight way from one turn to another, on the shorter side. Good enough for turns that are near.
-fn toward(a: Quat, b: Quat, part: f32) -> Quat {
+pub(crate) fn toward(a: Quat, b: Quat, part: f32) -> Quat {
     let b = if a.dot(b) < 0.0 { -b } else { b };
     let mixed = Vec4::from(a).lerp(Vec4::from(b), part);
     Quat::from_vec4(mixed.try_normalize().unwrap_or(Vec4::from(b)))

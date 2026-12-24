@@ -254,6 +254,11 @@ impl Climb {
         }
     }
 
+    /// On a ladder or a marked wall. Those stand in the world, whatever carried them there.
+    pub fn is_held(&self) -> bool {
+        self.held.is_some()
+    }
+
     /// What they climb on moved on: where its places are now, and its directions.
     pub fn goes_along(&mut self, place: impl Fn(Vec3) -> Vec3, turn: impl Fn(Vec3) -> Vec3) {
         if let Some(p) = &mut self.pull {

@@ -1,5 +1,6 @@
-//! One person at one moment, in 17 bytes, and in 25 while something carries them. Nothing in it depends on who
-//! reads it, so the server packs each person once and copies those bytes to everybody near.
+//! One person at one moment, in 18 bytes, 8 more while something carries them, and 9 more while a ship of theirs waits
+//! somewhere. Nothing in it depends on who reads it, so the server packs each person once and copies those bytes to
+//! everybody near.
 //!
 //! | Bits | What |
 //! | ---: | --- |
@@ -18,8 +19,12 @@
 //! | 16 | which one |
 //! | 3 x 13 | the feet from its middle, by its own axes: 2.5 cm |
 //! | 9 | how it is turned |
+//! | 1 of 8 | has a ship that waits, and then also: |
+//! | 3 + 3, 3 x 16 | where, like themselves |
+//! | 12 | how it is turned |
 
 use crate::PITCH;
+use crate::fleet::Left;
 use std::f32::consts::TAU;
 
 /// Metres of the lowest place that can be told. The highest is 655 m above it.
@@ -34,10 +39,14 @@ const COARSE: u32 = 17;
 /// Milliseconds. What is as old or older has this age.
 pub const OLDEST: u32 = FINE + (63 - FINE) * COARSE;
 
-const SHORT: usize = 17;
-const LONG: usize = 25;
-/// In the last of the first bytes: the rest comes, too.
+const SHORT: usize = 18;
+const DECK: usize = 8;
+const WAITS: usize = 9;
+const LONG: usize = SHORT + DECK + WAITS;
+/// In the byte before the last of the first ones: a deck comes, too.
 const CARRIED: u8 = 1 << 7;
+/// In the last one, whose other bits are still free: and a ship that waits.
+const HAS_LEFT: u8 = 1;
 
 /// The bytes of one person.
 #[derive(Clone, Copy, Debug)]
@@ -57,8 +66,10 @@ impl Packed {
     }
     /// The first person in a row of them, and what comes after.
     pub fn first(b: &[u8]) -> Option<(Packed, &[u8])> {
-        let is_long = b.get(SHORT - 1)? & CARRIED != 0;
-        let len = if is_long { LONG } else { SHORT };
+        let has = |at: usize, bit: u8| Some(b.get(at)? & bit != 0);
+        let deck = if has(SHORT - 2, CARRIED)? { DECK } else { 0 };
+        let waits = if has(SHORT - 1, HAS_LEFT)? { WAITS } else { 0 };
+        let len = SHORT + deck + waits;
         let (own, rest) = b.split_at_checked(len)?;
         let mut bytes = [0; LONG];
         bytes[..len].copy_from_slice(own);
@@ -148,6 +159,8 @@ pub struct State {
     /// Who one wants to be, 0 to 15. Only the pages know what that means.
     pub choice: u8,
     pub deck: Option<Deck>,
+    /// Their flying ship, while they aren't at its helm.
+    pub left: Option<Left>,
 }
 
 struct Bits(u128, u32);
@@ -163,6 +176,25 @@ impl Bits {
     }
     fn signed(&mut self, bits: u32) -> f32 {
         ((self.take(bits) << (32 - bits)) as i32 >> (32 - bits)) as f32
+    }
+    /// A settled place, in 54 bits.
+    fn place(&mut self, cell: [i32; 2], feet: [f32; 3]) {
+        self.put(cell[0] as u32, 3);
+        self.put(cell[1] as u32, 3);
+        let level = |v: f32| whole((v / PITCH + 0.5) * 65536.0, 0.0, 65535.0) as u32;
+        self.put(level(feet[0]), 16);
+        self.put(whole((feet[1] - LOW) * 100.0, 0.0, 65535.0) as u32, 16);
+        self.put(level(feet[2]), 16);
+    }
+    fn placed(&mut self, near: [i32; 2]) -> ([i32; 2], [f32; 3]) {
+        let cell = near.map(|n| {
+            let by = (self.take(3) as i32).wrapping_sub(n).wrapping_add(4);
+            n.wrapping_add(by.rem_euclid(8) - 4)
+        });
+        let level = |v: u32| (v as f32 / 65536.0 - 0.5) * PITCH;
+        let x = level(self.take(16));
+        let y = self.take(16) as f32 / 100.0 + LOW;
+        (cell, [x, y, level(self.take(16))])
     }
 }
 
@@ -208,12 +240,7 @@ impl State {
         let deck = s.deck.filter(|d| s.cell == self.cell && fits(d));
         let mut b = Bits(0, 0);
         b.put(u32::from(id.0), 13);
-        b.put(s.cell[0] as u32, 3);
-        b.put(s.cell[1] as u32, 3);
-        let level = |v: f32| whole((v / PITCH + 0.5) * 65536.0, 0.0, 65535.0) as u32;
-        b.put(level(s.feet[0]), 16);
-        b.put(whole((s.feet[1] - LOW) * 100.0, 0.0, 65535.0) as u32, 16);
-        b.put(level(s.feet[2]), 16);
+        b.place(s.cell, s.feet);
         for v in s.velocity {
             b.put(whole(v * SPEEDS, -1023.0, 1023.0) as u32, 11);
         }
@@ -229,18 +256,36 @@ impl State {
         b.put(whole(s.bank * 15.0, -15.0, 15.0) as u32, 5);
         b.put(whole(s.low * 3.0, 0.0, 3.0) as u32, 2);
         bytes[16] = b.0 as u8;
-        let Some(d) = deck else {
-            return Packed { bytes, len: SHORT };
-        };
-        bytes[16] |= CARRIED;
-        let mut b = Bits(0, 0);
-        b.put(d.number.into(), 16);
-        for v in d.feet {
-            b.put(whole(v * ON_DECK, -DECK_ENDS, DECK_ENDS) as u32, 13);
+        let mut len = SHORT;
+        if let Some(d) = deck {
+            bytes[SHORT - 2] |= CARRIED;
+            let mut b = Bits(0, 0);
+            b.put(d.number.into(), 16);
+            for v in d.feet {
+                b.put(whole(v * ON_DECK, -DECK_ENDS, DECK_ENDS) as u32, 13);
+            }
+            b.put(angle(d.turn), 9);
+            bytes[len..len + DECK].copy_from_slice(&(b.0 as u64).to_le_bytes());
+            len += DECK;
         }
-        b.put(angle(d.turn), 9);
-        bytes[SHORT..].copy_from_slice(&(b.0 as u64).to_le_bytes());
-        Packed { bytes, len: LONG }
+        if let Some(l) = s.left {
+            bytes[SHORT - 1] |= HAS_LEFT;
+            let at = State {
+                cell: l.cell,
+                feet: l.feet,
+                ..State::default()
+            };
+            let at = at.settled();
+            let mut b = Bits(0, 0);
+            b.place(at.cell, at.feet);
+            b.put(
+                whole(l.yaw.rem_euclid(TAU) / TAU * 4096.0, 0.0, 4096.0) as u32,
+                12,
+            );
+            bytes[len..len + WAITS].copy_from_slice(&b.0.to_le_bytes()[..WAITS]);
+            len += WAITS;
+        }
+        Packed { bytes, len }
     }
 
     /// `near`: a cell less than four cells away, since only the last bits of a cell are told. Also returns
@@ -250,19 +295,7 @@ impl State {
             |at: usize| u64::from_le_bytes(from.bytes[at..at + 8].try_into().unwrap_or([0; 8]));
         let mut b = Bits(u128::from(word(0)) | u128::from(word(8)) << 64, 0);
         let id = Id(b.take(13) as u16);
-        let cell = near.map(|n| {
-            n.wrapping_add(
-                (b.take(3) as i32)
-                    .wrapping_sub(n)
-                    .wrapping_add(4)
-                    .rem_euclid(8)
-                    - 4,
-            )
-        });
-        let level = |v: u32| (v as f32 / 65536.0 - 0.5) * PITCH;
-        let x = level(b.take(16));
-        let y = b.take(16) as f32 / 100.0 + LOW;
-        let feet = [x, y, level(b.take(16))];
+        let (cell, feet) = b.placed(near);
         let velocity = [0; 3].map(|_| b.signed(11) / SPEEDS);
         let yaw = b.signed(9) / 512.0 * TAU;
         let on_ground = b.take(1) == 1;
@@ -271,12 +304,23 @@ impl State {
         let age = age_in(b.take(6));
         let mut b = Bits(from.bytes[16].into(), 0);
         let (bank, low) = (b.signed(5) / 15.0, b.take(2) as f32 / 3.0);
-        let deck = (from.len == LONG).then(|| {
+        let deck = (from.bytes[SHORT - 2] & CARRIED != 0).then(|| {
             let mut b = Bits(word(SHORT).into(), 0);
             Deck {
                 number: b.take(16) as u16,
                 feet: [0; 3].map(|_| b.signed(13) / ON_DECK),
                 turn: b.signed(9) / 512.0 * TAU,
+            }
+        });
+        let left = (from.bytes[SHORT - 1] & HAS_LEFT != 0).then(|| {
+            let mut all = [0; 16];
+            all[..WAITS].copy_from_slice(&from.bytes[from.len - WAITS..from.len]);
+            let mut b = Bits(u128::from_le_bytes(all), 0);
+            let (cell, feet) = b.placed(near);
+            Left {
+                cell,
+                feet,
+                yaw: b.signed(12) / 4096.0 * TAU,
             }
         });
         let state = State {
@@ -291,6 +335,7 @@ impl State {
             rides,
             choice,
             deck,
+            left,
         };
         (id, age, state)
     }
@@ -342,11 +387,24 @@ mod tests {
                     turn: r.upto(7.0),
                 }),
                 choice: (i % 16) as u8,
+                left: (i % 3 == 0).then(|| Left {
+                    cell: [r.upto(2.0) as i32, r.upto(2.0) as i32],
+                    feet: [r.upto(281.0), r.upto(299.0), r.upto(281.0)],
+                    yaw: r.upto(7.0),
+                }),
+            };
+            // Nobody is further from their ship than the bits can tell.
+            let s = State {
+                left: s.left.map(|l| Left {
+                    cell: [s.cell[0] + l.cell[0], s.cell[1] + l.cell[1]],
+                    ..l
+                }),
+                ..s
             };
             let id = Id::new(i as usize % 1024, i / 1024);
             let near = [
-                s.cell[0] + r.upto(3.0) as i32,
-                s.cell[1] + r.upto(3.0) as i32,
+                s.cell[0] + r.upto(2.0) as i32,
+                s.cell[1] + r.upto(2.0) as i32,
             ];
             let (who, age, t) = State::unpack(&s.pack(id, i % 300), near);
             assert_eq!((who, t.cell, t.choice), (id, s.cell, s.choice));
@@ -371,6 +429,12 @@ mod tests {
                 let off = (0..3).map(|k| (t.feet[k] - s.feet[k]).abs());
                 assert!(t.number == s.number && off.fold(0.0, f32::max) < 0.0127);
                 assert!(turns(t.turn, s.turn).abs() < 0.0062);
+            }
+            assert_eq!(t.left.is_some(), s.left.is_some());
+            if let (Some(t), Some(s)) = (t.left, s.left) {
+                let off = (0..3).map(|k| (t.feet[k] - s.feet[k]).abs());
+                assert!(t.cell == s.cell && off.fold(0.0, f32::max) < 0.0051);
+                assert!(turns(t.yaw, s.yaw).abs() < 0.0008);
             }
             let real = (i % 300).min(OLDEST);
             assert!(age.abs_diff(real) <= COARSE / 2 && (real > FINE || age == real));

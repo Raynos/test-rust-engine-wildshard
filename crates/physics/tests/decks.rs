@@ -86,6 +86,10 @@ impl Place {
             self.last = now;
         }
     }
+    /// How far it leans over: 1 is upright.
+    fn upright(&self, thing: usize) -> f32 {
+        (self.tumble.all_shown(&self.touch).find(|s| s.thing == thing).expect("it is at home").turn * Vec3::Y).y
+    }
     /// Goes on until so many seconds of the round.
     fn until(&mut self, way: Vec3, seconds: f32) {
         self.go(way, seconds - self.seconds as f32);
@@ -101,7 +105,8 @@ fn a_crate_on_a_lift_goes_up_with_it_and_down_again_without_anybody() {
     p.go(Vec3::ZERO, 0.5);
     p.go(Vec3::X, 1.7);
     let pushed = p.at(0);
-    assert!((0.5..3.0).contains(&pushed.x), "{pushed}");
+    println!("pushed onto the lift: {pushed}, {} upright", p.upright(0));
+    assert!((0.5..3.0).contains(&pushed.x) && p.upright(0) > 0.999, "{pushed}");
     p.stands(Vec3::new(-6., 0., 0.));
     p.until(Vec3::ZERO, 7.5);
     let on_it = p.at(0) - p.deck();
@@ -169,10 +174,13 @@ fn a_crate_pushed_off_a_deck_stays_where_it_falls() {
     p.stands(p.at(0) + Vec3::X * 0.9);
     p.go(Vec3::NEG_X, 1.7);
     p.stands(Vec3::new(-8., 0., -8.));
+    p.go(Vec3::ZERO, 0.5);
     let was = p.at(0);
     assert!(was.x < -0.5, "{was}");
     p.until(Vec3::ZERO, 20.0);
-    assert!(p.at(0).distance(p.at(0).with_y(0.)) < 0.02 && p.at(0).x < -0.5 && p.at(0).z.abs() < 1.0, "{}", p.at(0));
+    println!("pushed back to {was}, and at last at {}, {} upright", p.at(0), p.upright(0));
+    assert!(p.upright(0) > 0.999);
+    assert!(p.at(0).distance(was) < 0.3 && p.at(0).y.abs() < 0.02, "{}", p.at(0));
 }
 
 #[test]

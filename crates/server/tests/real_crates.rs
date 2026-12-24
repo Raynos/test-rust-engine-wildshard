@@ -4,11 +4,10 @@
 
 mod pages;
 
-use format::worldfile::{WORLD_MAJOR, WorldFront};
 use glam::Vec3;
 use pages::zone::Zone;
 use pages::{Page, World};
-use server::yards::Yards;
+use server::yards::{Yards, plan};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use touch::{Body, Carries, Loose, Near, Touch, Water};
@@ -31,12 +30,8 @@ fn text(data: &Path, ending: &str) -> String {
 /// All zones with loose things. `winds`: the text that has those.
 fn zones(data: &Path, winds: &str) -> Vec<Real> {
     let world = std::fs::read(data.join("world.wsworld")).expect("world.wsworld");
-    let mut words = vec![0u128; world.len().div_ceil(16)];
-    bytemuck::cast_slice_mut::<_, u8>(&mut words)[..world.len()].copy_from_slice(&world);
-    let world = &bytemuck::cast_slice::<_, u8>(&words)[..world.len()];
-    assert_eq!(world.get(8..10), Some(&WORLD_MAJOR.to_le_bytes()[..]));
-    let front = WorldFront::read(world).expect("a world");
-    let side = (front.cells.len() as f64).sqrt() as i32;
+    let (names, cells) = plan(&world).expect("a world");
+    let side = (cells.len() as f64).sqrt() as i32;
     let (mut carries, mut water) = (
         Carries::read_all(&text(data, "carries")).expect("the decks"),
         Water::read_all(&text(data, "water")).expect("the water"),
@@ -47,8 +42,8 @@ fn zones(data: &Path, winds: &str) -> Vec<Real> {
             continue;
         }
         let is_it = |n: &String| n.trim_end_matches(".wshard") == name;
-        let zone = front.names.iter().position(is_it).expect("its number");
-        let cell = front.cells.iter().position(|c| c.shard as usize == zone);
+        let zone = names.iter().position(is_it).expect("its number");
+        let cell = cells.iter().position(|c| *c as usize == zone);
         let cell = cell.expect("a cell with it") as i32;
         let path = data.join(format!("{name}.wshard"));
         let file = Zone::open(path.to_str().expect("a path"));
@@ -107,7 +102,7 @@ fn two_pages_have_every_crate_at_the_same_place() {
     let data = data();
     let mut wrong = 0;
     for real in zones(&data, &text(&data, "winds")) {
-        let (mut moved, mut most, mut late) = (0, 0.0f32, 0.0f64);
+        let (mut moved, mut most, mut late, mut longest) = (0, 0.0f32, 0.0f64, 0.0f32);
         for thing in 0..real.loose.len() {
             let home = real.loose.place(thing);
             // From four sides, until it moves.
@@ -131,16 +126,25 @@ fn two_pages_have_every_crate_at_the_same_place() {
                     }
                 });
                 w.go(5.0, &[], |_, _| {});
+                // What rolls against somebody is their own for a while, and only then the server's again.
+                let apart = |w: &World| {
+                    let place = |p: &Page, i: usize| p.at(i).unwrap_or(real.loose.place(i));
+                    let all = 0..real.loose.len();
+                    all.map(|i| place(&w.pages[0], i).distance(place(&w.pages[1], i)))
+                        .fold(0.0, f32::max)
+                };
+                let mut waited = 5.0f32;
+                while apart(&w) > 0.02 && waited < 15.0 {
+                    w.go(0.5, &[], |_, _| {});
+                    waited += 0.5;
+                }
+                longest = longest.max(waited);
                 let went = |i: usize| w.pages[i].at(thing).unwrap_or(home);
                 if went(0).distance(home) < 0.1 {
                     continue;
                 }
                 moved += 1;
-                let mut apart = 0.0f32;
-                for i in 0..real.loose.len() {
-                    let place = |p: &Page| p.at(i).unwrap_or(real.loose.place(i));
-                    apart = apart.max(place(&w.pages[0]).distance(place(&w.pages[1])));
-                }
+                let apart = apart(&w);
                 most = most.max(apart);
                 if let [Some(a), Some(b)] = first {
                     late = late.max(b - a);
@@ -158,7 +162,7 @@ fn two_pages_have_every_crate_at_the_same_place() {
             }
         }
         println!(
-            "{}: {moved} of {} things moved; at most {:.1} mm apart at rest, and seen {late:.0} ms later by the other",
+            "{}: {moved} of {} things moved; at most {:.1} mm apart after at most {longest} s, and seen {late:.0} ms later by the other",
             real.name,
             real.loose.len(),
             most * 1000.0
@@ -168,7 +172,7 @@ fn two_pages_have_every_crate_at_the_same_place() {
     assert_eq!(wrong, 0);
 }
 
-/// Each deck of the zones with crates gets one of the first kind of thing, 1.5 m beside whoever stands on it.
+/// Each deck of the zones with crates gets one crate, 0.9 m before whoever stands on it.
 #[test]
 #[ignore = "it needs the zone files"]
 fn a_crate_rides_on_every_real_deck() {
@@ -185,39 +189,44 @@ fn a_crate_rides_on_every_real_deck() {
             let mut probe = real.page(&mut w, Vec3::ZERO, 0.0);
             probe.touch.set_time(1.0);
             let pose = probe.touch.deck(real.zone, number).expect("the deck");
-            let floor = |x: f32, z: f32| {
-                let from = pose.pos + pose.turn * Vec3::new(x, 1.7, z);
+            let floor = |high: f32, x: f32, z: f32| {
+                let from = pose.pos + pose.turn * Vec3::new(x, high, z);
                 let hit =
                     probe
                         .touch
                         .sweep(&probe.near, &Body::ball(0.25), from, Vec3::Y * -4.0)?;
                 hit.on.map(|_| from.y - 4.0 * hit.part - 0.25 - pose.pos.y)
             };
-            let spots = [
-                (0.6, 0.0),
-                (0.0, 0.6),
-                (0.9, 0.9),
-                (0.0, 1.5),
-                (0.0, 3.0),
-                (2.0, 2.0),
-            ];
-            let is_flat = |s: &&(f32, f32)| {
-                let all = [
-                    floor(s.0, s.1),
-                    floor(s.0 + 0.4, s.1),
-                    floor(s.0 - 0.4, s.1),
-                    floor(s.0, s.1 + 0.4),
-                    floor(s.0, s.1 - 0.4),
-                    floor(-s.0, -s.1),
+            // Somebody at the first place, and the crate 0.9 m before them, on the same flat floor.
+            let flat = |high: f32, [px, pz]: [f32; 2], [x, z]: [f32; 2]| {
+                let first = floor(high, x, z)?;
+                let around = [
+                    (x + 0.4, z),
+                    (x - 0.4, z),
+                    (x, z + 0.4),
+                    (x, z - 0.4),
+                    (px, pz),
+                    ((x + px) * 0.5, (z + pz) * 0.5),
                 ];
-                all.iter()
-                    .all(|h| h.zip(all[0]).is_some_and(|(a, b)| (a - b).abs() < 0.03))
+                let is_same = |(x, z)| floor(high, x, z).is_some_and(|h| (h - first).abs() < 0.03);
+                around.into_iter().all(is_same).then_some(first)
             };
-            let Some(&(x, z)) = spots.iter().find(is_flat) else {
-                println!("{} {name}: no flat floor for a crate", real.name);
+            let mut stands: Vec<[f32; 2]> = (0..625)
+                .map(|i| [(i % 25 - 12) as f32 * 0.5, (i / 25 - 12) as f32 * 0.5])
+                .collect();
+            stands.sort_by(|a, b| a[0].hypot(a[1]).total_cmp(&b[0].hypot(b[1])));
+            let ways = [[0.9, 0.0], [0.0, 0.9], [-0.9, 0.0], [0.0, -0.9]];
+            let found = [1.7, 3.5, 6.0, 9.0, 13.0].into_iter().find_map(|h| {
+                let mut all = stands
+                    .iter()
+                    .flat_map(|p| ways.map(|w| (*p, [p[0] + w[0], p[1] + w[1]])));
+                all.find_map(|(p, c)| Some((flat(h, p, c)?, p, c)))
+            });
+            let Some((high, [px, pz], [x, z])) = found else {
+                println!("FAULT {} {name}: no flat floor for a crate", real.name);
+                wrong += 1;
                 continue;
             };
-            let high = floor(x, z).expect("its floor");
             let at = pose.pos + pose.turn * Vec3::new(x, high, z);
             // The same list with one thing more, for the server too.
             let folder = std::env::temp_dir().join(format!("crates-{}-{number}", real.name));
@@ -257,13 +266,13 @@ fn a_crate_rides_on_every_real_deck() {
             let mut w = World::of(Yards::open(&folder, "world").expect("the server's world"));
             // From here on the world's time is 1 s: nobody is there before.
             w.go(1.0, &[], |_, _| {});
-            let other = pose.pos + pose.turn * Vec3::new(-x, high + 0.02, -z);
+            let other = pose.pos + pose.turn * Vec3::new(px, high + 0.02, pz);
             for (at, takes) in [(other, 40.0), (other, 15.0)] {
                 let page = now.page(&mut w, at, takes);
                 w.pages.push(page);
             }
             // It is the first of its list. One comes close, so that it stands on the deck, and touches it.
-            let pushes = pose.turn * Vec3::new(x, 0.0, z).normalize();
+            let pushes = pose.turn * Vec3::new(x - px, 0.0, z - pz).normalize();
             let place = |w: &World, i: usize| {
                 let d = w.pages[i].touch.deck(real.zone, number).expect("the deck");
                 w.pages[i].at(0).map(|at| d.turn.inverse() * (at - d.pos))
@@ -271,7 +280,7 @@ fn a_crate_rides_on_every_real_deck() {
             let until = |w: &World, at: Vec3| at.distance(w.pages[0].who.feet()) - 0.75;
             let far = until(&w, at);
             w.go((far.max(0.0) + 0.25) / 4.0, &[pushes], |_, _| {});
-            w.go(4.0, &[], |_, _| {});
+            w.go(8.0, &[], |_, _| {});
             let Some(first) = place(&w, 0) else {
                 println!("FAULT {} {name}: it never moved from {at}", real.name);
                 wrong += 1;

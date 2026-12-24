@@ -13,6 +13,7 @@
 
 mod decks;
 mod follow;
+mod rims;
 pub use decks::Lie;
 pub use follow::Told;
 
@@ -612,8 +613,8 @@ impl Tumble {
         for i in (0..things.away.len()).rev() {
             let a = things.away[i];
             let body = self.live.iter().flatten().find(|l| a.zone == zone && l.thing == a.thing);
-            // A lift may take it as far down.
-            let falls = || body.is_some_and(|l| self.world.bodies[l.body].linvel().y < -PLUNGES);
+            // A lift may take it as far down, and as fast.
+            let falls = || body.is_some_and(|l| l.on.is_none() && self.world.bodies[l.body].linvel().y < -PLUNGES);
             let sinks = homes != Homes::Told && a.now.at.y < a.home.at.y - FALLS && falls();
             let alone = homes == Homes::Alone && far(a.zone, a.now.at);
             let gone = alone || sinks || full && a.moved == oldest;
@@ -735,6 +736,7 @@ impl Tumble {
                 .mass(k.kg * t.size.powi(3))
                 .friction(ROUGH)
                 .restitution(0.1)
+                .active_hooks(ActiveHooks::MODIFY_SOLVER_CONTACTS)
                 .collision_groups(InteractionGroups::new(bit, Group::ALL, InteractionTestMode::And));
             self.world.insert_collider(co, Some(body));
             self.live[free] = Some(Live {
@@ -825,7 +827,7 @@ impl Tumble {
             }
         }
         self.float(pages, near, water);
-        self.world.step();
+        self.world.step_with_events(&rims::Rims, &());
         self.settle(pages, seconds);
         self.find_mine();
         let mut changed = false;

@@ -147,6 +147,14 @@ test('the travel check passes a good crossing and finds each kind of fault', asy
   assert.match(checkTravel(reopen(hole)).join('\n'), /across has no solid ground within 0\.6 m of its line: \d+ places, first at x -2[45]\d?/);
 });
 
+test('a solid shape can hold people whatever is drawn there', async () => {
+  const open = await build((zone) => {
+    for (const [name, always] of [['wall', false], ['light', true]] as const) { const hidden = box(name); hidden.visible = false; zone.add(solid(hidden, { always }), solid(box(`${name} drawn`), { always })); }
+  });
+  assert.deepEqual(open.pack.colliders.map((c) => [open.pack.meshes[c.mesh].name.includes('light'), c.always]).filter(([, always]) => always).length, 2);
+  assert.deepEqual(checkPack(open), []);
+});
+
 test('the reader catches fields and numbers the contract does not allow', async () => {
   const open = await build((zone) => zone.add(box('b')));
   const spoilt = (change: (p: typeof open.pack) => void): string => { const pack = structuredClone(open.pack); change(pack); return checkPack({ ...open, pack }).join('\n'); };

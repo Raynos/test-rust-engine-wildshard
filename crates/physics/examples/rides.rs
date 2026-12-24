@@ -1,6 +1,8 @@
 //! Rides about in a cooked zone on the hoverboard, 20 s at a time, each from a random place on top of
 //! whatever is there, and every other one from a road:
 //! `cargo run --release -p physics --example rides -- zone.wshard [rides] [water's height]`
+//! `MOUNT=elk`, or `horse`, `camel` or `boar`: on that instead. Then it gallops half of the time, and its rider gets
+//! off every few seconds, walks a little and gets on again. The water may be a zone's own file, `zone.water`, too.
 //!
 //! Pages come six at a time and a tenth of a second late, as over a network. It steers at random, turns
 //! back, lets go and jumps. After each step a second, thin sweep looks whether a surface lies between where
@@ -8,10 +10,16 @@
 //! rides that end inside something, and traps: places that no way and no jump leads out of in 8 s, though
 //! it hops back by itself when it is stuck.
 
+#[allow(dead_code)]
+mod zone;
+
 use format::solid::{SLOT, Solid};
 use glam::Vec3;
-use physics::{Ask, Body, HOVERS, Near, Rider, TALL, Touch, Wish};
+use physics::{
+    Ask, BOAR, BOARD, Body, CAMEL, ELK, HORSE, Near, Rider, TALL, Touch, Walker, Water, Wish,
+};
 use std::collections::VecDeque;
+use zone::Zone;
 
 const CELL: f32 = format::GROUND_CELL;
 /// A step of the rider.
@@ -29,7 +37,7 @@ impl Rng {
 }
 
 struct Loader<'a> {
-    shard: &'a format::Shard<'a>,
+    file: &'a Zone,
     solid: Solid<'a>,
     page: Box<[u32; SLOT]>,
     under_way: VecDeque<(u32, Ask)>,
@@ -38,10 +46,9 @@ struct Loader<'a> {
 impl Loader<'_> {
     fn put(&mut self, touch: &mut Touch, ask: Ask) {
         match ask {
-            Ask::Tables { zone } => touch.put_tables(zone, self.shard.solid),
+            Ask::Tables { zone } => touch.put_tables(zone, self.file.tables()),
             Ask::Page { zone, page } => {
-                let e = &self.solid.pages[page as usize];
-                let stored = &self.shard.solid_pages[e.offset as usize..][..e.stored as usize];
+                let stored = &self.file.pages[page as usize];
                 self.solid
                     .unpack(page as usize, stored, &mut self.page)
                     .expect("a page");
@@ -88,16 +95,24 @@ fn main() {
     let rides: u32 = args
         .next()
         .map_or(200, |n| n.parse().expect("how many rides"));
-    let water: Option<f32> = args.next().map(|n| n.parse().expect("a height"));
-    let bytes = std::fs::read(&path).expect("the file");
-    let mut words = vec![0u128; bytes.len().div_ceil(16)];
-    bytemuck::cast_slice_mut::<u128, u8>(&mut words)[..bytes.len()].copy_from_slice(&bytes);
-    let shard = format::Shard::parse(&bytemuck::cast_slice::<u128, u8>(&words)[..bytes.len()]);
-    let shard = shard.expect("a shard");
-    let solid = Solid::parse(shard.solid, shard.solid_pages.len() as u64).expect("its shapes");
+    let water = args.next();
+    let flat: Option<f32> = water.as_ref().and_then(|w| w.parse().ok());
+    let lakes = water.filter(|_| flat.is_none()).map(|path| {
+        let text = std::fs::read_to_string(path).expect("a height or a file");
+        Water::read(&text).expect("water")
+    });
+    let mount = match std::env::var("MOUNT").as_deref() {
+        Err(_) | Ok("board") => &BOARD,
+        Ok("horse") => &HORSE,
+        Ok("elk") => &ELK,
+        Ok("camel") => &CAMEL,
+        Ok("boar") => &BOAR,
+        Ok(other) => panic!("no mount {other}"),
+    };
+    let file = Zone::open(&path);
     let mut loader = Loader {
-        shard: &shard,
-        solid,
+        file: &file,
+        solid: file.solid(),
         page: Box::new([0u32; SLOT]),
         under_way: VecDeque::new(),
         now: 0,
@@ -116,11 +131,26 @@ fn main() {
     };
     let near = around(Vec3::ZERO);
     let mut touch = Touch::new();
+    let wet = lakes.is_some();
+    if let Some(w) = lakes {
+        touch.put_water(0, w);
+    }
+    let level = |touch: &Touch, at: Vec3| {
+        if wet {
+            touch.water_level(&near, at)
+        } else {
+            flat
+        }
+    };
     let mut rng = Rng(7);
     let (mut metres, mut fastest, mut walls, mut inside, mut traps) = (0.0, 0.0f32, 0, 0, 0);
     let (mut held, mut rescued, mut done, mut steps, mut slow) = (0, 0, 0, 0u32, 0.0f64);
     let (mut begins, mut enters) = (0, 0);
     let (mut on_time, mut fast, mut freed) = (0.0, 0, 0);
+    // How often somebody got off, was inside something then or fell out of the world, and how often it leapt.
+    let (mut offs, mut off_inside, mut off_fell, mut leaps) = (0, 0, 0, 0);
+    // Metres up, and the deepest water that it stood in.
+    let (mut climbed, mut deepest) = (0.0f32, 0.0f32);
     for ride in 0..rides {
         // The road runs along the zone's edges.
         let far = (rng.next() - 0.5) * CELL * 0.96;
@@ -136,14 +166,19 @@ fn main() {
         let Some(top) = top.filter(|h| h.normal.y > 0.65).map(|h| h.point.y) else {
             continue;
         };
-        let start = Vec3::new(x, top.max(water.unwrap_or(top)) + 0.3, z);
+        let high = level(&touch, Vec3::new(x, top, z)).unwrap_or(top);
+        if mount.paces.is_some() && high - top > 0.5 {
+            // Nobody calls it in the middle of a lake.
+            continue;
+        }
+        let start = Vec3::new(x, top.max(high) + 0.3, z);
         let turn = rng.next() * std::f32::consts::TAU;
         let turn = if ride % 2 == 0 {
             (turn / std::f32::consts::FRAC_PI_2).round() * std::f32::consts::FRAC_PI_2
         } else {
             turn
         };
-        let mut r = Rider::new(start, Vec3::ZERO, turn);
+        let mut r = Rider::on(mount, start, Vec3::ZERO, turn);
         done += 1;
         let (mut heading, mut push, mut next) = (turn, 1.0, 2.0 + rng.next() * 4.0);
         let (mut anchor, mut since) = (start, 0.0f32);
@@ -151,11 +186,48 @@ fn main() {
         // Where its middle was free the last time, and whether it began free at all.
         let mut free = (!touch.inside(&near, mid(&r))).then_some((r.feet(), 0.0));
         begins += free.is_none() as u32;
+        let (mut run, mut gets_off) = (false, 4.0 + rng.next() * 4.0);
         for step in 0..(SECONDS / DT) as u32 {
             let t = step as f32 * DT;
+            if mount.paces.is_some() && t > gets_off {
+                gets_off = t + 4.0 + rng.next() * 4.0;
+                offs += 1;
+                let (eyes, velocity) = r.gets_off(&touch, &near);
+                let mut w = Walker::new(eyes, velocity);
+                let way = Vec3::new(heading.cos(), 0.0, -heading.sin());
+                let mut was_in = false;
+                for s in 0..(1.5 / DT) as u32 {
+                    let wish = Wish {
+                        way,
+                        ..Default::default()
+                    };
+                    w.go(&touch, &near, wish, DT + 1e-6);
+                    let at = w.feet();
+                    if s % 6 == 0 && !was_in && touch.inside(&near, at + Vec3::Y * (TALL * 0.5)) {
+                        was_in = true;
+                        println!(
+                            "  gets off into something at {at:.2}, off at {:.2}",
+                            r.feet()
+                        );
+                    }
+                }
+                off_inside += was_in as u32;
+                off_fell += w.counts.rescued;
+                // Up into the saddle as in the game: as far as there is room.
+                let head = Body::ball(0.3);
+                let up = Vec3::Y * mount.hovers;
+                let hit = touch.sweep(&near, &head, w.feet() + Vec3::Y * (TALL - 0.3), up);
+                let feet = w.feet() + up * hit.map_or(1.0, |h| (h.part - 0.05).max(0.0));
+                let counts = r.counts;
+                r = Rider::on(mount, feet, w.velocity(), heading);
+                r.counts = counts;
+                (anchor, since) = (feet, 0.0);
+                free = (!touch.inside(&near, mid(&r))).then_some((feet, t));
+            }
             if t > next {
                 next = t + 0.3 + rng.next() * 2.5;
                 let kind = rng.next();
+                run = mount.paces.is_some() && rng.next() < 0.5;
                 push = if kind < 0.08 { 0.0 } else { 1.0 };
                 heading += if kind > 0.92 {
                     std::f32::consts::PI
@@ -186,10 +258,12 @@ fn main() {
             }
             let wish = Wish {
                 way: Vec3::new(heading.sin(), 0.0, heading.cos()) * push,
-                run: false,
+                run,
                 jump: rng.next() < 0.002,
                 ..Default::default()
             };
+            let water = level(&touch, r.feet());
+            leaps += (wish.jump && r.rides()) as u32;
             let before = r;
             let clock = std::time::Instant::now();
             r.go(&touch, &near, wish, water, DT + 1e-6);
@@ -206,6 +280,11 @@ fn main() {
             }
             if !put_back {
                 metres += a.distance(b);
+                if r.rides() {
+                    climbed += (b.y - a.y).max(0.0);
+                    let under = water.filter(|w| *w - r.ground().y < 5.0);
+                    deepest = deepest.max(under.map_or(0.0, |w| w - r.ground().y));
+                }
                 for high in [0.31, TALL * 0.5, TALL - 0.31] {
                     let up = Vec3::Y * high;
                     let hit = touch.sweep(&near, &Body::ball(0.01), a + up, b - a);
@@ -277,13 +356,20 @@ fn main() {
             println!("  ends inside something at {:.2}", r.feet());
         }
     }
+    if mount.paces.is_some() {
+        println!(
+            "{leaps} jumps, {climbed:.0} m up, {deepest:.2} m of water at most; got off and on {offs} times: \
+             {off_inside} into something, {off_fell} fell out of the world"
+        );
+    }
     println!(
         "{done} rides, {:.1} km, {fastest:.1} m/s at most, {:.0}% of the time over 30: \
          {walls} walls passed, {rescued} falls out of the world, {freed} freed from gaps, {enters} got inside something, {begins} began there and {inside} ended there, {traps} traps, \
-         {held} steps held, {:.0} µs a step, {:.1} ms at most (hovers at {HOVERS} m)",
+         {held} steps held, {:.0} µs a step, {:.1} ms at most (hovers at {} m)",
         metres / 1000.0,
         fast as f32 / steps.max(1) as f32 * 100.0,
         on_time / steps.max(1) as f64 * 1e6,
         slow * 1e3,
+        mount.hovers,
     );
 }

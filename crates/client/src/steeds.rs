@@ -34,9 +34,6 @@ pub struct Steed {
 /// `Steed::round` of what stands on four legs, with antlers.
 pub const LIKE_A_HORSE: f32 = 3.6;
 
-/// Radians that it goes up and down with the ground at most.
-const CLIMBS: f32 = 0.45;
-
 static STEEDS: [Steed; 6] = [
     Steed {
         zone: "nalati",
@@ -143,12 +140,9 @@ impl Steed {
     /// boat's bow up.
     pub fn tilt(&self, ride: &Ride, sail: f32, nods: f32) -> Quat {
         // Uphill its head goes up. To the side its legs make up for the slope.
-        let face = ride.face.normalize_or(Vec3::Y);
-        let ahead = Vec3::new(ride.yaw.sin(), 0.0, ride.yaw.cos());
-        let climb = (face.dot(ahead) / face.y.max(0.3)).atan();
         let [leans, heels] = self.leans;
-        let lean = Quat::from_rotation_z((ride.bank * leans - sail * heels) * ride.speed);
-        Quat::from_rotation_x(climb.clamp(-CLIMBS, CLIMBS) - nods) * lean
+        let lean = (ride.bank * leans - sail * heels) * ride.speed;
+        touch::tilt(ride.face, ride.yaw, nods, lean)
     }
     /// People stand on its deck while it goes, and when nobody steers it.
     pub fn has_deck(&self) -> bool {
@@ -196,5 +190,30 @@ mod tests {
             assert_eq!(Steed::told(s.told), Some(s), "two have this number");
             assert_eq!(Steed::on(s.mount), Some(s));
         }
+    }
+
+    /// The server has only `touch::ship_deck`, and the crates on a deck are where that says.
+    #[test]
+    fn a_ship_leans_for_the_server_as_it_does_here() {
+        let ship = Steed::told(net::SHIP).unwrap();
+        assert!(ship.has_deck() && *ship.mount == SHIP);
+        let (feet, velocity, yaw, bank) = (
+            Vec3::new(3.0, 40.0, 5.0),
+            Vec3::new(9.0, 6.0, 12.0),
+            0.7,
+            0.8,
+        );
+        let ride = Ride {
+            yaw,
+            bank,
+            speed: velocity.with_y(0.0).length() / SHIP.fastest,
+            low: 0.0,
+            face: SHIP.flies.unwrap().face(velocity.y, yaw),
+        };
+        let (a, b) = (
+            ship.deck(feet, &ride),
+            touch::ship_deck(feet, velocity, yaw, bank),
+        );
+        assert!(a.pos == b.pos && a.turn.angle_between(b.turn) < 1e-3);
     }
 }

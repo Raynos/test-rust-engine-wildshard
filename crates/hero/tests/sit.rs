@@ -13,8 +13,67 @@ fn every_hero_reaches_the_reins_and_the_stirrups() {
     };
     let folder = Path::new(&folder);
     let mut seen = 0;
-    for mount in ["horse.wshero", "camel.wshero", "boar.wshero", "elk.wshero"] {
-        seen += all_sit_on(&read(&folder.join(mount)), folder);
+    for mount in ["horse", "camel", "boar", "elk", "boat", "ship"] {
+        let file = folder.join(format!("{mount}.wshero"));
+        if !file.exists() {
+            println!("no {mount} here");
+            continue;
+        }
+        seen += all_sit_on(&read(&file), folder);
+    }
+    assert!(seen > 0);
+}
+
+/// In a boat one sits with the tiller or the sheet in hand, and on a ship one stands at the helm: no reins hang there.
+#[test]
+fn every_hero_holds_the_boats_and_the_ships_helm() {
+    let Ok(folder) = std::env::var("HEROES") else {
+        return;
+    };
+    let folder = Path::new(&folder);
+    let mut seen = 0;
+    for name in ["boat.wshero", "ship.wshero"] {
+        let mount = read(&folder.join(name));
+        for entry in std::fs::read_dir(folder).unwrap() {
+            let path = entry.unwrap().path();
+            let who = path.file_name().unwrap().to_string_lossy().into_owned();
+            if !who.ends_with(".wshero") {
+                continue;
+            }
+            let hero = read(&path);
+            // Neither another mount nor a post.
+            let is_mount = hero.bones.iter().any(|b| b.name == "seat");
+            if is_mount || hero.joint(hero::Joint::ThighLeft).is_none() {
+                continue;
+            }
+            seen += 1;
+            let mut under = Player::new(&mount, 0.0);
+            let mut over = Player::new(&hero, 0.0);
+            let mut on = None;
+            for _ in 0..120 {
+                let motion = Motion {
+                    on_ground: true,
+                    ..Default::default()
+                };
+                under.go(&mount, motion, 1.0 / 60.0);
+                on = under.saddle(&mount, Quat::IDENTITY, 0.0);
+                over.go(&hero, Motion { sits: on, ..motion }, 1.0 / 60.0);
+            }
+            let on = on.unwrap();
+            let places = over.pose().places(&hero);
+            let at = |j| Vec3::from(places[hero.joint(j).unwrap()].translation);
+            let hands = [HandLeft, HandRight].into_iter().zip(on.reins);
+            let hands = hands.map(|(j, to)| at(j).distance(to));
+            let feet = [FootLeft, FootRight].into_iter().zip(on.stirrups);
+            let feet = feet.map(|(j, to)| at(j).distance(to));
+            let (hands, feet) = (hands.fold(0.0, f32::max), feet.fold(0.0, f32::max));
+            println!("{who} on {name}: hands {hands:.3} m off, feet {feet:.3} m");
+            // The fist is 0.08 m before the wrist.
+            assert!(
+                hands < 0.12 && feet < 0.5,
+                "{who} on {name}: {hands} {feet}"
+            );
+        }
     }
     assert!(seen > 0);
 }

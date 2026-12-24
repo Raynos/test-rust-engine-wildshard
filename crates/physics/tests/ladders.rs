@@ -121,6 +121,42 @@ fn a_ladder_holds_whoever_does_nothing_and_a_jump_leads_off() {
 }
 
 #[test]
+fn of_two_beside_each_other_they_take_the_one_that_they_face() {
+    // The other one goes down at the tower's side, 0.9 m from there. Whichever is written last.
+    let other = "wall b 4 0 -5 4 8 -5 0 -1 1.2";
+    for marks in [format!("{WALL}\n{other}"), format!("{other}\n{WALL}")] {
+        let t = tower(&marks.replace("8 0 -1 0 3", "8 0 -1 0 4.6"), vec![]);
+        // They come over the edge in the air, as from a stone that lies up there.
+        let mut w = on(Vec3::new(3.6, 8.3, -4.4));
+        for _ in 0..90 {
+            go(&mut w, &t, Vec3::new(-0.9, 0., -0.43), false);
+        }
+        let held = w.climbing().expect("they hold on");
+        assert!(held.into.distance(Vec3::X) < 0.01, "{w:?}");
+    }
+}
+
+#[test]
+fn from_a_ledge_close_under_the_top_they_get_up_too() {
+    // On the last rung, on a narrow ledge and on a wide one: too high for a step from there, or too low for a pull.
+    for (front, back) in [(2.86, 2.92), (2.7, 2.9), (2.0, 2.9)] {
+        for high in [7.5, 7.6, 7.7, 7.76] {
+            let ledge = block(
+                Vec3::new(front, high - 0.05, -0.35),
+                Vec3::new(back, high, 0.35),
+            );
+            let t = tower(LADDER, ledge);
+            let mut w = on(Vec3::new(2.68, high + 0.02, 0.));
+            let up = (0..150).any(|_| {
+                go(&mut w, &t, Vec3::X, false);
+                w.feet().y > 7.95 && w.feet().x > 3.0
+            });
+            assert!(up, "from {front} at {high}: {w:?}");
+        }
+    }
+}
+
+#[test]
 fn whoever_walks_past_a_ladder_or_off_beside_it_does_not_take_it() {
     let t = tower(LADDER, vec![]);
     for way in [

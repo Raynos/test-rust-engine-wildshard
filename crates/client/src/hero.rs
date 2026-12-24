@@ -84,6 +84,8 @@ pub struct OnFoot<'a> {
     pub aspect: f32,
     /// The space of the zone they are in, and the way to its sun.
     pub light: (u32, Vec3),
+    /// Seconds since they began to wave.
+    pub waves: Option<f32>,
 }
 
 /// One of the `SEATS`: somebody's body, here or on its way.
@@ -465,6 +467,7 @@ impl Walks {
             again: o.feet.jumped_again(),
             glides: o.feet.glides(),
             swims: o.feet.swims(),
+            waves: o.waves,
             ..Default::default()
         };
         // The ground under the feet, or under the hooves.

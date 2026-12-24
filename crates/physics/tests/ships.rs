@@ -34,14 +34,23 @@ fn level(way: Vec3) -> Wish {
         ..Default::default()
     }
 }
-/// Its hull, a little smaller: three balls along the keel.
+/// Its hull, its fans and its sail, a little smaller: balls in a row, each solid by itself.
 fn is_free(t: &Touch, r: &Rider) -> bool {
+    let hull = SHIP.hull.expect("a hull");
     let yaw = r.riding().yaw;
     let along = Vec3::new(yaw.sin(), 0.0, yaw.cos());
-    [-1.5, 0.0, 1.5].into_iter().all(|k| {
-        let at = r.ground() + along * k + Vec3::Y * 0.6;
-        t.out_of(&HERE, &Body::ball(1.48), at).length() < 0.01
-    })
+    let left = Vec3::new(yaw.cos(), 0.0, -yaw.sin());
+    let row = |middle: Vec3, half: Vec3, wide: f32| {
+        (-4..=4).all(|k| {
+            let at = r.ground() + middle + half * (k as f32 / 4.0);
+            t.out_of(&HERE, &Body::ball(wide - 0.02), at).length() < 0.01
+        })
+    };
+    row(Vec3::Y * hull.above, along * hull.long, hull.radius)
+        && hull.spars.iter().all(|s| {
+            let middle = along * s.ahead + Vec3::Y * s.above;
+            row(middle, left * s.across + along * s.along, s.radius)
+        })
 }
 
 #[test]
@@ -265,6 +274,56 @@ fn its_sail_and_fans_fit_through_nothing_that_is_too_low_or_too_narrow() {
         assert_eq!(r.counts.freed, 0);
         go(&t, &mut r, level(-Vec3::Z), 3.0);
         assert!(r.feet().z < -15.0, "off again: {}", r.feet());
+    }
+}
+
+/// What goes in between the middle of a wing and its tip has neither of them in front of all its sides.
+#[test]
+fn no_rock_goes_through_its_sail_or_its_fans() {
+    let mut all = block(Vec3::new(-90., -2., -90.), Vec3::new(90., 0., 90.));
+    // A needle 0.4 m thick, and a slope of narrow steps that a wing's end comes to first.
+    all.extend(block(Vec3::new(-0.2, 0., -0.2), Vec3::new(0.2, 40., 0.2)));
+    for i in 1..30 {
+        let x = 30.0 + i as f32 * 0.5;
+        all.extend(block(
+            Vec3::new(x, 0., -20.),
+            Vec3::new(x + 0.5, i as f32, 20.),
+        ));
+    }
+    let t = land(&all, false);
+    for aside in [-3.0f32, -2.4, -1.6, -0.7, 0.0, 1.1, 2.0, 2.9] {
+        // Down onto it.
+        let mut r = call(&t, Vec3::new(aside, 50., 0.7), Vec3::ZERO).expect("a ship");
+        let sinks = Wish {
+            up: -1.0,
+            ..level(Vec3::ZERO)
+        };
+        go(&t, &mut r, sinks, 6.0);
+        // Against it, and round it, at the height of its fans and of its sail.
+        for high in [20.0, 37.5] {
+            let mut r = call(&t, Vec3::new(aside, high, -20.), Vec3::ZERO).expect("a ship");
+            go(&t, &mut r, level(Vec3::Z), 3.0);
+            for i in 0..12 {
+                let round = i as f32 * 2.1;
+                go(
+                    &t,
+                    &mut r,
+                    level(Vec3::new(round.sin(), 0.0, round.cos())),
+                    0.6,
+                );
+            }
+        }
+        let mut r = call(&t, Vec3::new(20., 6., aside), Vec3::ZERO).expect("a ship");
+        for i in 0..8 {
+            let round = i as f32 * 0.8;
+            go(&t, &mut r, level(Vec3::X), 1.0);
+            go(
+                &t,
+                &mut r,
+                level(Vec3::new(round.sin(), 0.0, round.cos())),
+                0.7,
+            );
+        }
     }
 }
 

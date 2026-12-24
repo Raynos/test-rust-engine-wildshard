@@ -1,7 +1,7 @@
 // Mossgate: green hills round a turf-roofed village, on a clear morning.
 import { BoxGeometry, BufferAttribute, BufferGeometry, Color, CylinderGeometry, Group, Matrix4, Mesh, type Texture } from 'three';
 import { defineZone, solid, surface } from '@engine2/sdk';
-import { AIR, DAY, HAZE, MOST, UP } from './shaders/common.ts';
+import { AIR, BROOK, DAY, HAZE, MOST, UP } from './shaders/common.ts';
 import { ground } from './shaders/land.ts';
 import { sky } from './shaders/sky.ts';
 import source from './source.json' with { type: 'json' };
@@ -16,7 +16,7 @@ const colour = (c: readonly number[]): Color => new Color(c[0], c[1], c[2]);
 export default defineZone({ slug: 'mossgate', name: 'Mossgate', seed: 2026, source: source.commit, ground: 0 }, async (zone) => {
   // The room lays its roads out while its modules load, so they load after the switch is set.
   travel.on = zone.travel;
-  const [{ buildRoom }, { convert }, { landMaps }, { heavens }, { HOLE_A, HOLE_B }] = await Promise.all([import('./src/build-room.ts'), import('./src/convert.ts'), import('./src/maps.ts'), import('./src/heavens.ts'), import('./src/room/world/heights.ts')]);
+  const [{ buildRoom }, { convert }, { landMaps }, { heavens }, { HOLE_A, HOLE_B }, { BOG_WATER_Y, MILLPOND_Y, P, POND_Y, TARN_Y }, { poolOf }] = await Promise.all([import('./src/build-room.ts'), import('./src/convert.ts'), import('./src/maps.ts'), import('./src/heavens.ts'), import('./src/room/world/heights.ts'), import('./src/room/world/layout.ts'), import('./src/pools.ts')]);
   const room = buildRoom(), H = room.world.H, terrain = room.scene.getObjectByName('terrain')!.children[0] as Mesh, land = landMaps(H, (terrain.material as any).uniforms, room.world.maps.maskTex as Texture);
   // The room's gates stand at 250 m, the zone's at 0.
   const world = new Group(); world.name = 'world'; world.position.y = -UP;
@@ -49,7 +49,9 @@ export default defineZone({ slug: 'mossgate', name: 'Mossgate', seed: 2026, sour
   zone.winds.lift('updraft hall', { at: [FOOT.x, H.floorAt(FOOT.x, FOOT.z) - UP, FOOT.z], top: rim + 14, radius: 2.6, speed: 30, lands: [RIM.x, rim, RIM.z] });
   zone.winds.dark('updraft hall', { at: [FOOT.x, H.ceilAt(FOOT.x, FOOT.z) - UP - 3, FOOT.z], top: H.h(FOOT.x, FOOT.z) - UP + 3, radius: 6 });
   // Ponds, the millpond, the tarn and the bog. There are halls under them, so they end at their beds.
-  zone.water.add({ high: (x, z) => room.world.waterAt(x, z) - UP, bed: (x, z) => H.h(x, z) - UP });
+  // None over a shaft, and the brook as it is drawn.
+  const still: number[] = [POND_Y, MILLPOND_Y, TARN_Y, BOG_WATER_Y], mill = poolOf((x, z) => H.h(x, z), P.millpond, 27, MILLPOND_Y), wet = (x: number, z: number): number => { const y = room.world.waterAt(x, z); return y === MILLPOND_Y && !mill(x, z) ? -Infinity : still.includes(y) || y > MILLPOND_Y - 1 ? y : Math.min(y, H.h(x, z) + BROOK); };
+  zone.water.add({ high: (x, z) => (H.isHole(x, z) ? undefined : wet(x, z) - UP), bed: (x, z) => H.h(x, z) - UP });
   zone.spawn([3, H.h(3, 236) - UP + .1, 236], 0);
   if (zone.travel) {
     const y = (x: number, z: number): number => H.h(x, z) - UP, turn = RING.length - 1;

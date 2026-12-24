@@ -2,15 +2,17 @@
 //! makes smooth movement of them again. Nothing here knows a browser, a socket or a clock, so that the server,
 //! the page and the program that plays a crowd all run the same code.
 //!
-//! - [`State`] is one person at one moment, 17 bytes on the way, or 25 ([`state`]).
+//! - [`State`] is one person at one moment, 18 bytes on the way and up to 35 ([`state`]).
 //! - [`Mine`] goes to the server, [`News`] comes back ([`say`]).
 //! - [`Company`] is everybody in sight, a little in the past ([`company`]).
+//! - [`Fleet`] is the flying ships, also those that their owner has left ([`fleet`]).
 //! - [`Things`] is where the crates of a cell lie that somebody has pushed ([`things`]).
 //! - [`Called`] is what one is called, and [`Names`] what others are ([`name`]).
 //! - [`Ask`] and [`Answer`] make one clock for all, so that a ferry is at the same place for everybody ([`clock`]).
 
 pub mod clock;
 pub mod company;
+pub mod fleet;
 pub mod name;
 pub mod say;
 pub mod state;
@@ -18,6 +20,7 @@ pub mod things;
 
 pub use clock::{Follows, Shared};
 pub use company::{Company, LATE_MS, Person};
+pub use fleet::{Berth, Fleet, Left, SHIP, SHIPS, Ship, ship_of};
 pub use name::{Called, IsBot, MOST_LETTERS, Name, Names};
 pub use say::{Answer, Ask, Hello, Mine, News, Welcome};
 pub use state::{Deck, Id, Packed, Stance, State};

@@ -191,7 +191,9 @@ impl Tumble {
         }
         self.follows.mine.retain(|m| {
             let rests = m.still > HOLDS_STILL && m.touched > HOLDS_STILL;
-            !rests && m.touched < HOLDS_LONG && m.wrong.0.length() < LEAPS
+            // Without a word about oneself nothing is mended any more.
+            let is_near = yours.is_some() || m.touched < HOLDS_STILL;
+            !rests && is_near && m.touched < HOLDS_LONG && m.wrong.0.length() < LEAPS
         });
     }
 
@@ -228,7 +230,8 @@ impl Tumble {
         if self.homes != Homes::Told || self.follows.mine.is_empty() {
             return;
         }
-        let mut new = 0u32;
+        // And since when: or two that lean on each other would keep each other from the server for ever.
+        let mut new = [None::<f32>; MOST];
         for (i, l) in self.live.iter().enumerate().filter_map(|(i, l)| Some((i, l.as_ref()?))) {
             let b = &self.world.bodies[l.body];
             if self.follows.is_mine(l.thing) || b.is_sleeping() {
@@ -236,16 +239,19 @@ impl Tumble {
             }
             let own = |other: ColliderHandle| {
                 let body = self.world.colliders.get(other).and_then(|c| c.parent());
-                let of = self.live.iter().flatten().find(|o| Some(o.body) == body);
-                of.is_some_and(|o| self.follows.is_mine(o.thing))
+                let of = self.live.iter().flatten().find(|o| Some(o.body) == body)?;
+                self.follows.mine.iter().find(|m| m.thing == of.thing).map(|m| m.touched)
             };
-            let mut pairs = self.world.narrow_phase.contact_pairs_with(b.colliders()[0]);
-            if pairs.any(|p| p.has_any_active_contact() && (own(p.collider1) || own(p.collider2))) {
-                new |= 1 << i;
-            }
+            let pairs = self.world.narrow_phase.contact_pairs_with(b.colliders()[0]);
+            let pairs = pairs.filter(|p| p.has_any_active_contact());
+            new[i] = pairs.filter_map(|p| own(p.collider1).or(own(p.collider2))).reduce(f32::min);
         }
-        for i in (0..self.live.len()).filter(|i| new >> i & 1 != 0) {
+        for (i, since) in new.into_iter().enumerate().filter_map(|(i, s)| Some((i, s?))) {
             self.loosen(i);
+            let Some(thing) = self.live[i].as_ref().map(|l| l.thing) else { continue };
+            if let Some(m) = self.follows.mine.iter_mut().find(|m| m.thing == thing) {
+                m.touched = since;
+            }
         }
     }
 
@@ -298,13 +304,15 @@ impl Tumble {
         }
         let of = |l: &&Live| zone == self.zone && l.thing == t.thing;
         if let Some(l) = self.live.iter_mut().flatten().find(|l| of(&&**l)) {
-            (l.on, l.rel, l.rides) = (now.on, (now.at, now.turn), false);
+            // What rests on a deck is no more loosened by somebody who leans on it than what sleeps on the ground.
+            let rides = now.on.is_some() && !t.moves;
+            (l.on, l.rel, l.rides) = (now.on, (now.at, now.turn), rides);
             let b = &mut self.world.bodies[l.body];
             if t.moves || slides || now.on.is_some() {
                 if !b.is_kinematic() {
                     b.set_body_type(RigidBodyType::KinematicPositionBased, true);
                 }
-                b.set_next_kinematic_position(place.pose());
+                decks::send(b, place.pose());
             } else if b.is_kinematic() || now != was || !b.is_sleeping() {
                 b.set_body_type(RigidBodyType::Dynamic, false);
                 b.set_position(place.pose(), false);
