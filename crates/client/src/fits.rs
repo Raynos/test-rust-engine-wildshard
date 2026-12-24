@@ -12,13 +12,18 @@ use crate::needs::{BUDGETS, NAMES};
 const NEARLY: f32 = 0.7;
 
 /// What stands in the world, against the rows there are for it. An error if there are too few, or else what is
-/// nearly full. The number of zones and blocks goes with the size of the world, not with the number of kinds.
+/// nearly full. The number of zones and blocks goes with the size of the world, not with the number of kinds: it is
+/// known when the world is made and never changes, so nobody is warned of it. 82 x 82 zones are the most.
 pub fn rows(layout: &Layout, kinds: &[&Brief], sizes: &PoolSizes) -> Result<Vec<String>, String> {
     let stills = (layout.places.len() + layout.blocks.len()) as u32;
     let most = |of: fn(&Brief) -> u32| kinds.iter().map(|b| of(b)).max().unwrap_or(0);
+    if stills > CELLS {
+        return Err(format!(
+            "{stills} zones and blocks, and there is room for {CELLS}"
+        ));
+    }
     let mut nearly = Vec::new();
     for (what, have, most) in [
-        ("zones and blocks", stills, CELLS),
         ("parts of models", most(|b| b.parts), sizes.parts),
         ("movers", stills + most(|b| b.movers), sizes.instances / 2),
     ] {
@@ -158,18 +163,30 @@ mod tests {
 
     #[test]
     fn a_world_with_too_many_zones_is_an_error() {
-        let with = |blocks: usize| Layout {
-            places: vec![Place::default(); 6_561],
-            blocks: vec![Block::default(); blocks],
+        // So many zones along each side, with their blocks of 3 x 3 and 9 x 9.
+        let with = |side: usize| Layout {
+            places: vec![Place::default(); side * side],
+            blocks: vec![Block::default(); side.div_ceil(3).pow(2) + side.div_ceil(9).pow(2)],
             ..Default::default()
         };
-        let sizes = PoolSizes::SMALL;
-        let nearly = rows(&with(810), &[], &sizes).unwrap();
+        let says = |side| rows(&with(side), &[], &PoolSizes::SMALL);
+        // The table is nearly full, and there is nothing to warn of.
+        assert_eq!(says(81), Ok(vec![]));
+        assert_eq!(says(82), Ok(vec![]));
+        let much = "7773 zones and blocks, and there is room for 7680";
+        assert_eq!(says(83), Err(much.into()));
+    }
+
+    #[test]
+    fn what_kinds_fill_is_still_warned_of() {
+        let brief = Brief {
+            parts: PoolSizes::SMALL.parts / 4 * 3,
+            ..bytemuck::Zeroable::zeroed()
+        };
+        let nearly = rows(&Layout::default(), &[&brief], &PoolSizes::SMALL);
         assert_eq!(
-            nearly[0],
-            "7371 zones and blocks of the 7680 there is room for"
+            nearly.unwrap(),
+            ["1500000 parts of models of the 2000000 there is room for"]
         );
-        let much = rows(&with(1_120), &[], &sizes).unwrap_err();
-        assert_eq!(much, "7681 zones and blocks, and there is room for 7680");
     }
 }
