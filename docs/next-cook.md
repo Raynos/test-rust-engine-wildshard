@@ -7,11 +7,18 @@
 After that nobody touches the cook's code or a zone's source until all ten zones are
 cooked and photographed. Trials run on numbers and in the cloud.
 
-**The hard stop.** The cook takes no pack whose source isn't on main. Whoever builds a
-pack stamps it with its commit, and the recook refuses a pack without a stamp, with
-another sum, with a commit that isn't on main, or if main has changed since in what the
-pack is made from. None of the ten packs that lie ready has one: all are built anew after
-the freeze.
+**The hard stops.** The recook's script refuses a zone unless all five hold. The script
+has not run on a zone yet.
+
+1. **The source is on main.** Whoever builds a pack stamps it with its commit. A pack is
+   refused without a stamp, with another sum, with a commit that isn't on main, or if main
+   has changed since in what the pack is made from. None of the ten packs that lie ready
+   has one: all are built anew after the freeze.
+2. **The ground reaches out to 281 m** on all four sides, so the ring of roads is in it.
+3. **No slim part is broken** (see 9). Whether none at all can be reached isn't known. If
+   not, the lead sets another limit.
+4. **600 walks end no worse** than in the file that is online.
+5. **All side files are there** and stamped: every kind that the zone has online.
 
 A yes names its proof with three numbers: what was counted, in how many places, in how
 many of the ten zones. "Proven" is about the change itself. The pictures of the
@@ -39,9 +46,9 @@ Who: **zones** (sources and picture blocks), **cook** (cook and file form), **gr
 | 6 | A strut of the Powder Hoist | Brasscap | zones | none |
 | 7 | Leaves from behind keep the sun | six zones | graphics | none |
 | 8 | Ridge of the long dark roof | Cratefall | cook | none |
-| 9 | Thin parts keep their width | all | cook | none |
-| 10 | Painted stones stay | Nalati, all | cook | none |
-| 11 | Nine clusters off by 4.96 | Driftwood | cook | none |
+| 9 | Thin parts keep their width | all | cook | cure ab49c9af |
+| 10 | Painted stones stay | Nalati, all | cook | cure ab49c9af |
+| 11 | Nine clusters off by 4.96 | Driftwood | cook | cure 1f237956 |
 | 12 | Dark places stay dark from far | all | cook | a7a7c741 |
 | 13 | New coder, packing 5 and 6 | all | cook | 17590414 |
 | 14 | Bridges of light, winds home | Sky Reach | zones | 21f7f6c7 |
@@ -84,9 +91,9 @@ and not measured.
 | 8 | Outline moves under a pixel | no | ? |
 | 9 | Count against the source, 10 zones | no | ? |
 | 10 | Test wall of 21 stones; the hall | no | ? |
-| 11 | The writer takes Driftwood's file | no | 0 |
+| 11 | The writer takes Driftwood's file | no | ? |
 | 12 | Tests on a card; stairwell, 8 distances | **yes** | in the files |
-| 13 | Every page and tile the same, 10 zones | no, 8 of 10 | -17.6 for 8 |
+| 13 | Every page and tile the same, 10 zones | **yes** | -26.1 for 10 |
 | 14 | A walk over each bridge; the winds | no | 0 |
 | 15a | No water in the shaft or at the weir | in 37 | 0 |
 | 15b | No water in the ditch | in 37 | 0 |
@@ -287,6 +294,8 @@ faintly. Cap and roof as one shape would cure it in the zone's source.
 - **Place:** from 38.38, 9.19, 99.94 to 44.62, 9.19, 116.50.
 - **Proof:** still pictures from 270 to 400 m at 982 rows differ nowhere along the
   ridge.
+- **State:** nothing is written yet. It is another fault than 9: the ridge sinks as a
+  whole, by less than the error that is allowed.
 
 ## 9. Thin parts keep their width
 
@@ -298,6 +307,10 @@ triangle that has shrunk to a line as still there, so it sees no error.
   -126.5, 2.5, -68.5; and -50, 2, -105, where the crown floats. In Pine Hollow a whole
   lamp post at 7, 3, -228.5. Seen in pictures, 8 places in 4 zones; none in 19 views of
   the Village and 25 of Signal Dunes. The other four zones weren't looked at.
+- **More places:** ring lamps in the Village at 225, 5, 273, and in Pine Hollow at -75.5,
+  5.5, 273.5.
+- **Cure:** what is slimmer than four errors keeps at least half its width. Shown on one
+  made-up root at five sizes of error, in none of the ten zones yet.
 - **Proof:** every thin part at every step counted against its source, in all ten
   zones, and none broken; those eight places again; megabytes for each zone.
 
@@ -310,14 +323,18 @@ whose triangles all vanish aren't counted. It is gone from near by too.
   144, y -4.30 to -3.85, seen from 143, -4.6, 44 towards 123, -6, 47. The source has 15
   painted stones there and 6 worn ones. By rays, 2 of 3 painted ones are gone in the
   finest step. Not searched in the other nine zones.
+- **State:** the test wall of 21 stones passes with the cure. The hall isn't cooked yet.
 - **Proof:** a test wall of 21 stones; the same view with all 15 painted stones and a
   straight band; megabytes for Nalati and for the zone with the most painted corners.
 
 ## 11. Driftwood: nine clusters
 
 Nine clusters come back from the small form with a value for the zone's own shader that
-is off by up to 4.96, where 2 is rounding. The cause isn't known yet.
+is off by up to 4.96, where 2 is rounding.
 
+- **Cause:** a lamp whose colour goes up to 27.2 shares its group with things at 2.4 or
+  less. All colours of a group share 255 steps, so the dark ones become too coarse.
+- **Cure:** lights above 4 get groups of their own. It compiles; nothing more is shown.
 - **Proof:** the writer takes Driftwood's file, and those of the other nine.
 
 ## 15. Water that floats
