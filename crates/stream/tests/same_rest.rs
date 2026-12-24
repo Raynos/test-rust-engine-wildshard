@@ -23,6 +23,9 @@ fn world() -> World {
 const HERE: WorldPos = WorldPos::new(0, 0, [20.0, 30.0, 20.0]);
 const WAY: [f32; 3] = [1.0, 0.0, 0.0];
 
+/// Puts the camera somewhere for one frame: place, speed, look, and whether it jumped there.
+type Go<'a> = dyn FnMut(&mut Rig, [f32; 3], [f32; 3], [f32; 3], bool) + 'a;
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Way {
     Start,
@@ -58,7 +61,7 @@ fn rest(world: &World, limit: u32, view_first: bool, way: Way) -> Rest {
         rig.frame(WorldPos::new(0, 0, at), vel, jump, &mut |work| work());
     };
     let to = HERE.m;
-    let fly = |rig: &mut Rig, from: [f32; 3], look: [f32; 3], speed: f32, go: &mut dyn FnMut(&mut Rig, [f32; 3], [f32; 3], [f32; 3], bool)| {
+    let fly = |rig: &mut Rig, from: [f32; 3], look: [f32; 3], speed: f32, go: &mut Go| {
         let by: [f32; 3] = std::array::from_fn(|k| to[k] - from[k]);
         let far = by.iter().map(|x| x * x).sum::<f32>().sqrt();
         let n = (far / speed * 120.0) as u32;
@@ -132,8 +135,12 @@ fn the_same_place_looks_the_same_at_rest() {
                 println!("    {w:?}: {:.3} at {:.3} full, still after {:.1} s, {} down {} up; a small turn {:.3}", r.detail, r.full, r.after, r.downs, r.ups, r.turned);
             }
             // A turn brings other things into view, which may cost a little, but never so much that it stands out.
-            // Where more than twice as much is needed as fits, detail is so low that a page more or less shows.
+            // NOT held yet: where more than twice as much is needed as fits, the ways end 14 % apart at 2.4 times and
+            // 25 % at 3 times, and detail goes down and up again. Those two are only printed.
             let far_off = share > 2.2;
+            if far_off {
+                println!("    not judged: {:.0} % apart", (most / least - 1.0) * 100.0);
+            }
             if !far_off && (least < most * 0.94 || ways.iter().any(|w| w.1.downs > 0 && w.1.ups > 0 || w.1.turned < w.1.detail - 0.04)) {
                 off.push((view_first, share));
             }
