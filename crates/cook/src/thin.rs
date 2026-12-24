@@ -195,6 +195,30 @@ fn seen(tree: &Bvh, at: Vec3, side: Vec3, over: Vec3, half: f32, deep: f32, gap:
     (-n..=n).filter(ray).count() as f32 * gap
 }
 
+/// The width of a place at the finest step and as drawn, if too little is left of it from either side.
+fn judge(source: &Bvh, tree: &Bvh, p: &Place, error: f32) -> Option<[f32; 2]> {
+    let (u, v) = p.along.any_orthonormal_pair();
+    let (half, gap) = (p.width * 0.75, p.width / 12.0);
+    let deep = p.width + error;
+    let mut worst: Option<[f32; 2]> = None;
+    for (side, over) in [(u, v), (v, u)] {
+        let was = seen(source, p.at, side, over, half, deep, gap);
+        if was < 3.0 * gap {
+            continue;
+        }
+        // It may have moved by an error, along itself too: an end that is a millimetre shorter is no hole.
+        let gap = gap.max((half + error) / 60.0);
+        let now = [0.0, -error, error]
+            .map(|by| seen(tree, p.at + p.along * by, side, over, half + error, deep + error, gap))
+            .into_iter()
+            .fold(0f32, f32::max);
+        if now < LEFT * was - gap && worst.is_none_or(|w| now / was < w[1] / w[0]) {
+            worst = Some([was, now]);
+        }
+    }
+    worst
+}
+
 /// Every step of a large file against its finest shapes, from 35 m to 9 km.
 pub fn count(file: &[u8]) -> Result<Vec<Step>, String> {
     let (mut all, copies) = crate::levels::read(file)?;
@@ -230,25 +254,7 @@ pub fn count(file: &[u8]) -> Result<Vec<Step>, String> {
             let list: Vec<&Place> = places.iter().filter(|p| p.width >= FAINTEST * error && size(p) >= error && taken.insert((cell(p), p.part))).collect();
             let found: Vec<(u32, Option<[f32; 2]>)> = list
                 .par_iter()
-                .map(|p| {
-                    let (u, v) = p.along.any_orthonormal_pair();
-                    let (half, gap) = (p.width * 0.75, p.width / 12.0);
-                    let deep = p.width + error;
-                    let mut worst: Option<[f32; 2]> = None;
-                    for (side, over) in [(u, v), (v, u)] {
-                        let was = seen(&source, p.at, side, over, half, deep, gap);
-                        if was < 3.0 * gap {
-                            continue;
-                        }
-                        // It may have moved by an error.
-                        let gap = gap.max((half + error) / 60.0);
-                        let now = seen(&tree, p.at, side, over, half + error, deep + error, gap);
-                        if now < LEFT * was - gap && worst.is_none_or(|w| now / was < w[1] / w[0]) {
-                            worst = Some([was, now]);
-                        }
-                    }
-                    (p.part, worst)
-                })
+                .map(|p| (p.part, judge(&source, &tree, p, error)))
                 .collect();
             let mut parts: std::collections::BTreeMap<u32, (u32, Option<Broken>)> = Default::default();
             for (p, (part, worst)) in list.iter().zip(&found) {
@@ -329,5 +335,24 @@ mod tests {
         let ends: Vec<_> = [post(0.0, 0.1, 0.0, 1.0, 1), post(0.0, 0.1, 5.0, 6.0, 1)].concat();
         assert_eq!(look(&ends)[1], 0.0);
         assert!(look(&post(0.0, 0.03, 0.0, 6.0, 1))[1] < 0.05);
+    }
+
+    #[test]
+    fn a_post_that_moved_by_less_than_an_error_is_whole() {
+        let error = 0.035;
+        let fine = post(0.0, 0.1, 0.0, 6.0, 4);
+        let (list, _) = places(&fine);
+        let source = Bvh::new(&fine);
+        let broken = |now: &[[Vec3; 3]]| {
+            let tree = Bvh::new(now);
+            list.iter().filter(|p| judge(&source, &tree, p, error).is_some()).count()
+        };
+        assert_eq!(broken(&fine), 0);
+        // Its ends a millimetre in, as rounding to a coarser grid leaves them, and all of it a little aside.
+        assert_eq!(broken(&post(0.001, 0.1, 0.001, 5.999, 1)), 0);
+        assert_eq!(broken(&post(0.02, 0.1, 0.02, 5.98, 1)), 0);
+        // But not without its middle, nor as thin as a wire.
+        assert!(broken(&[post(0.0, 0.1, 0.0, 2.0, 1), post(0.0, 0.1, 4.0, 6.0, 1)].concat()) > 5);
+        assert!(broken(&post(0.0, 0.02, 0.0, 6.0, 1)) > list.len() / 2);
     }
 }
