@@ -8,7 +8,7 @@ use format::zone::today::{self, Maker, Order, Pack, Trouble};
 use format::{Model, NONE, PAGE_SIZE, PageEntry, PageLimits, SEGMENT_PAGES, Segment, U64};
 
 use crate::zone::{
-    COARSER_AT, MOST_KIDS, PACK_AT, PAGES_AT, TEXTURES_AT, note_ball, patch, words as list_from,
+    COARSER_AT, MOST_KIDS, PAGES_AT, TEXTURES_AT, note_ball, patch, words as list_from,
 };
 
 /// Unpacked segments kept in case a neighbour is asked for next: up to 4 MiB. Segments of a
@@ -115,9 +115,10 @@ pub enum Plan {
     Pages {
         around: Option<Around>,
         pages: Vec<(PageEntry, Sheet)>,
-        /// Whether they go into a pool that holds them packed: see `gpu::arena`.
-        packed: bool,
     },
+    /// The same for a pool that holds its pages packed: see `gpu::arena`. Behind the pages stands one word for each,
+    /// which says what it takes.
+    Packed(Box<Plan>),
     /// Texture tiles, one after another.
     Tiles(Vec<TileFrom>),
 }
@@ -132,27 +133,21 @@ pub enum TileFrom {
 const PAGES: u32 = 0;
 const NEAR: u32 = 1;
 const TILES: u32 = 2;
-/// Together with the first or the second.
-const PACKED: u32 = 4;
+const PACKED: u32 = 3;
 
 impl Plan {
-    /// The same, for a pool that holds its pages packed or for one that doesn't.
-    pub fn with_packed(mut self, yes: bool) -> Plan {
-        if let Plan::Pages { packed, .. } = &mut self {
-            *packed = yes;
+    /// For a pool that holds its pages packed, if `yes`. Tiles are never packed.
+    pub fn with_packed(self, yes: bool) -> Plan {
+        match self {
+            Plan::Pages { .. } if yes => Plan::Packed(Box::new(self)),
+            as_it_is => as_it_is,
         }
-        self
     }
 
     pub fn put(&self, out: &mut Vec<u32>) {
         match self {
-            Plan::Pages {
-                around,
-                pages,
-                packed,
-            } => {
-                let what = if around.is_some() { PAGES } else { NEAR };
-                out.push(what | if *packed { PACKED } else { 0 });
+            Plan::Pages { around, pages } => {
+                out.push(if around.is_some() { PAGES } else { NEAR });
                 if let Some(a) = around {
                     out.extend([a.group, a.first_part]);
                     put(out, &a.kids);
@@ -174,6 +169,10 @@ impl Plan {
                         }
                     }
                 }
+            }
+            Plan::Packed(plan) => {
+                out.push(PACKED);
+                plan.put(out);
             }
             Plan::Tiles(tiles) => {
                 out.extend([TILES, tiles.len() as u32]);
@@ -200,7 +199,11 @@ impl Plan {
             *from = rest;
             Some(bytemuck::pod_read_unaligned(cast_slice(words)))
         }
-        let what: u32 = one(from)?;
+        let mut what: u32 = one(from)?;
+        let packed = what == PACKED;
+        if packed {
+            what = one(from)?;
+        }
         if what == TILES {
             let count: u32 = one(from)?;
             let tile = |_| {
@@ -214,8 +217,7 @@ impl Plan {
             };
             return (0..count).map(tile).collect::<Option<_>>().map(Plan::Tiles);
         }
-        let packed = what & PACKED != 0;
-        let around = match what & !PACKED {
+        let around = match what {
             PAGES => Some(Around {
                 group: one(from)?,
                 first_part: one(from)?,
@@ -239,11 +241,7 @@ impl Plan {
             Some((entry, sheet))
         };
         let pages = (0..count).map(page).collect::<Option<_>>()?;
-        Some(Plan::Pages {
-            around,
-            pages,
-            packed,
-        })
+        Some(Plan::Pages { around, pages }.with_packed(packed))
     }
 
     /// Hands over each stretch of the file that it takes: its first byte and its length. Some may come twice.
@@ -252,6 +250,7 @@ impl Plan {
         let pack = |p: &Pack| (p.at.get(), p.len);
         let mut all = |(from, len)| each(from, len);
         match self {
+            Plan::Packed(plan) => plan.reads(each),
             Plan::Pages { pages, .. } => pages.iter().for_each(|(_, sheet)| match sheet {
                 Sheet::Lies { segment, .. } => all(lying(segment)),
                 Sheet::Made(order) => order.packs.iter().for_each(|p| all(pack(p))),
@@ -338,11 +337,7 @@ impl Bench {
         read: &mut Read<'_>,
     ) -> Result<Vec<u32>, Wrong> {
         match plan {
-            Plan::Pages {
-                around,
-                pages,
-                packed,
-            } => {
+            Plan::Pages { around, pages } => {
                 let mut out = vec![0u32; (PAGES_AT + pages.len() * PAGE_SIZE) / 4];
                 let (head, room) = out.split_at_mut(PAGES_AT / 4);
                 if let Some(a) = around {
@@ -362,10 +357,17 @@ impl Bench {
                         patch(to, a, part).map_err(|e| bad(&e))?;
                         note_ball(to, &kit.balls);
                     }
-                    if *packed {
-                        head[PACK_AT / 4 + i] = self.packer.prepare(cast_slice_mut(to));
-                    }
                 }
+                Ok(out)
+            }
+            Plan::Packed(plan) => {
+                let mut out = self.make_from(zone, kit, plan, read)?;
+                let pages = out[PAGES_AT / 4..].as_chunks_mut::<{ PAGE_SIZE / 4 }>().0;
+                let sizes: Vec<u32> = pages
+                    .iter_mut()
+                    .map(|page| self.packer.prepare(cast_slice_mut(page)))
+                    .collect();
+                out.extend(sizes);
                 Ok(out)
             }
             Plan::Tiles(tiles) => {
@@ -474,7 +476,7 @@ fn write_head(out: &mut [u32], a: &Around) -> Result<(), Wrong> {
     let most = [
         MOST_KIDS,
         (COARSER_AT - TEXTURES_AT) / 12,
-        (PACK_AT - COARSER_AT) / 32,
+        (PAGES_AT - COARSER_AT) / 32,
     ];
     let counts = [a.kids.len(), a.textures.len(), a.coarser.len()];
     if counts.iter().zip(most).any(|(n, most)| *n > most) {
@@ -625,7 +627,6 @@ mod tests {
         Plan::Pages {
             around,
             pages: vec![page(3), page(4)],
-            packed: false,
         }
     }
 

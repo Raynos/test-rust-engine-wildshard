@@ -1546,10 +1546,13 @@ impl World {
                 continue;
             }
             let length = bytes.length() as usize;
-            if length <= PAGES_AT
-                || !(length - PAGES_AT).is_multiple_of(PAGE_BYTES as usize)
-                || length > PAGES_AT + stream::meta::MAX_PAGES * PAGE_BYTES as usize
-            {
+            let behind = length.saturating_sub(PAGES_AT);
+            let pages = behind / PAGE_BYTES as usize;
+            // Behind packed pages stands what each takes: see `Plan::Packed`. An answer to a question from before the
+            // card was lost may be for the other kind of pool, and is asked for again.
+            let sizes_at = PAGES_AT + pages * PAGE_BYTES as usize;
+            let tail = if compact { pages * 4 } else { 0 };
+            if !(1..=stream::meta::MAX_PAGES).contains(&pages) || length != sizes_at + tail {
                 self.brain.arrived(a.ticket, None);
                 continue;
             }
@@ -1578,14 +1581,17 @@ impl World {
             for (up, words) in ups[..coarser].iter_mut().zip(words) {
                 *up = kid_from(words);
             }
-            let packed: [u32; stream::meta::MAX_PAGES] =
-                head[crate::zone::PACK_AT / 4..].try_into().unwrap();
+            let mut packed = [0u32; stream::meta::MAX_PAGES];
+            if compact {
+                bytes
+                    .subarray(sizes_at as u32, length as u32)
+                    .copy_to(bytemuck::cast_slice_mut(&mut packed[..pages]));
+            }
             let sizes = if compact {
                 packed.map(gpu::arena::blocks)
             } else {
                 [(PAGE_BYTES / 1024) as u8; stream::meta::MAX_PAGES]
             };
-            let pages = (length - PAGES_AT) / PAGE_BYTES as usize;
             let record = Record {
                 kids: &kids[..count],
                 tex: &tex[..blocks],
