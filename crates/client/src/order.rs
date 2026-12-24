@@ -546,12 +546,13 @@ impl Line {
         let files = &self.files;
         self.waiting
             .retain(|&(z, i)| files[z].states[i] == State::Missing);
-        let ready = |z: usize| files[z].not_before <= now;
+        // The second store can be read while the line is broken.
+        let ready = |z: usize, i: usize| files[z].stashed[i] || files[z].not_before <= now;
         let left = self.left.saturating_sub(self.on_way);
         let (too_much, held_back) = (Cell::new(false), Cell::new(false));
         // Near the limit a small piece may still come where a larger one can't.
         let may = |&&(z, i): &&(usize, usize)| {
-            let asks = files[z].states[i] == State::Missing && ready(z);
+            let asks = files[z].states[i] == State::Missing && ready(z, i);
             let rests = asks && files[z].rests(i, now);
             held_back.set(held_back.get() || rests);
             let asks = asks && !rests;
@@ -766,15 +767,18 @@ impl Line {
         }
         f.states[piece] = State::Here;
         f.came[piece] = true;
-        let (times, last) = &mut f.often[piece];
-        *times = match self.now - *last > NEW_AGAIN {
-            true => 1,
-            false => times.saturating_add(1),
-        };
-        *last = self.now;
-        f.failed = 0;
+        // What comes from the second store says nothing about the line.
+        if !f.stashed[piece] {
+            let (times, last) = &mut f.often[piece];
+            *times = match self.now - *last > NEW_AGAIN {
+                true => 1,
+                false => times.saturating_add(1),
+            };
+            *last = self.now;
+            f.failed = 0;
+            f.all_short = 0;
+        }
         f.short[piece] = 0;
-        f.all_short = 0;
         if f.trial.is_some() {
             f.is_back();
             self.lacks = true;
@@ -784,8 +788,10 @@ impl Line {
 
     /// A piece is in the second store now, or isn't any more.
     pub fn stashed(&mut self, zone: usize, piece: usize, is: bool) {
-        if let Some(s) = self.files[zone].stashed.get_mut(piece) {
-            *s = is;
+        let f = &mut self.files[zone];
+        if let Some(s) = f.stashed.get_mut(piece) {
+            // The worker may have found it damaged before it was written.
+            *s = is && f.damaged[piece] == 0;
         }
     }
 
@@ -1174,10 +1180,24 @@ mod tests {
             assert!(f.stashed && f.pieces == (1..2) && !l.holds_back());
             finish(&mut l, &f);
         }
-        // One that comes damaged is asked for over the line.
-        l.damaged(0, 2);
+        // Once it is lost there, the line brings it at once, though it was read so often.
+        l.gone(0, 1);
+        l.stashed(0, 1, false);
+        l.want(0, 1, 0.0);
+        let f = l.next(1.0).unwrap();
+        assert!(!f.stashed && f.pieces == (1..2) && !l.holds_back());
+        // While the line is broken, the store is still read.
+        l.gone(0, 2);
+        l.over(&f, true, 1.0);
         l.want(0, 2, 0.0);
-        assert!(!l.next(1.0).unwrap().stashed);
+        let f = l.next(1.0).unwrap();
+        assert!(f.stashed && f.pieces == (2..3));
+        finish(&mut l, &f);
+        // One that comes damaged is asked for over the line, also if it is written only after that.
+        l.damaged(0, 2);
+        l.stashed(0, 2, true);
+        l.want(0, 2, 0.0);
+        assert!(!l.next(100.0).unwrap().stashed);
     }
 
     #[test]

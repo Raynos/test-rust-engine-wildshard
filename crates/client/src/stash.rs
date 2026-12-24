@@ -10,8 +10,9 @@ use std::cell::Cell;
 use gpu::js::{get, now_ms, obj};
 use js_sys::{Array, Promise, Uint8Array};
 use wasm_bindgen::prelude::*;
-use wasm_bindgen_futures::JsFuture;
 use web_sys::{Cache, CacheStorage, DedicatedWorkerGlobalScope, Response, ResponseInit};
+
+use crate::steps::{let_go, within};
 
 /// Its name begins so, and goes on with when it was made: another window may have one too.
 const NAME: &str = "pieces-";
@@ -21,6 +22,8 @@ const OLD_MS: f64 = 86_400_000.0;
 const SHARE: f64 = 0.8;
 /// After so many failures nobody asks it any more.
 const FAILS: u32 = 3;
+/// It has this long for each answer: to give something back, and to take something in.
+const PATIENCE_MS: [i32; 2] = [8_000, 30_000];
 
 pub struct Stash {
     cache: Cache,
@@ -34,6 +37,11 @@ fn caches(scope: &DedicatedWorkerGlobalScope) -> Option<CacheStorage> {
     caches.is_object().then(|| caches.unchecked_into())
 }
 
+/// None if it fails or takes too long.
+async fn told(what: &Promise) -> Option<JsValue> {
+    within(what, PATIENCE_MS[0]).await.ok().flatten()
+}
+
 /// Not a real address: nobody ever asks a server for it.
 fn address(kind: usize, piece: u32) -> String {
     format!("https://pieces.invalid/{kind}/{piece}")
@@ -42,13 +50,13 @@ fn address(kind: usize, piece: u32) -> String {
 /// Throws away what an earlier visit left behind, which only a window without a disk that isn't private does.
 pub async fn sweep(scope: &DedicatedWorkerGlobalScope) {
     let Some(caches) = caches(scope) else { return };
-    let Ok(names) = JsFuture::from(caches.keys()).await else {
+    let Some(names) = told(&caches.keys()).await else {
         return;
     };
     for name in Array::from(&names).iter().filter_map(|n| n.as_string()) {
         let made = name.strip_prefix(NAME).and_then(|t| t.parse::<f64>().ok());
         if made.is_some_and(|t| now_ms() - t > OLD_MS) {
-            let _ = JsFuture::from(caches.delete(&name)).await;
+            let _ = told(&caches.delete(&name)).await;
         }
     }
 }
@@ -57,9 +65,9 @@ impl Stash {
     pub async fn open(scope: &DedicatedWorkerGlobalScope) -> Option<Stash> {
         let caches = caches(scope)?;
         let cache = caches.open(&format!("{NAME}{}", now_ms()));
-        let cache = JsFuture::from(cache).await.ok()?;
+        let cache = told(&cache).await?;
         let estimate = scope.navigator().storage().estimate().ok()?;
-        let estimate = JsFuture::from(estimate).await.ok()?;
+        let estimate = told(&estimate).await?;
         let [allowed, used] = ["quota", "usage"].map(|k| get(&estimate, k).as_f64().unwrap_or(0.0));
         let stash = Stash {
             cache: cache.unchecked_into(),
@@ -88,11 +96,11 @@ impl Stash {
         let answer = Response::new_with_opt_buffer_source_and_init(Some(&body), &how);
         let Ok(answer) = answer else { return false };
         let put = self.cache.put_with_str(&address(kind, piece), &answer);
-        let kept = JsFuture::from(put).await.is_ok();
+        let put = within(&put, PATIENCE_MS[1]).await;
+        let kept = put.is_ok_and(|p| p.is_some());
         if !kept {
-            // The browser allows less than it said.
+            // The browser allows less than it said. What is in there can still be read.
             self.room.set(0.0);
-            self.failed();
         }
         kept
     }
@@ -107,7 +115,7 @@ impl Stash {
         for &p in pieces {
             found.push(&self.cache.match_with_str(&address(kind, p)));
         }
-        let Ok(found) = JsFuture::from(Promise::all(&found)).await else {
+        let Some(found) = told(&Promise::all(&found)).await else {
             self.failed();
             return none();
         };
@@ -117,11 +125,18 @@ impl Stash {
             let body = body.and_then(|a| a.array_buffer().ok());
             bytes.push(&body.map_or(JsValue::NULL, JsValue::from));
         }
-        let Ok(bytes) = JsFuture::from(Promise::all(&bytes)).await else {
+        let Some(bytes) = told(&Promise::all(&bytes)).await else {
             self.failed();
             return none();
         };
-        let one = |b: JsValue| b.is_object().then(|| Uint8Array::new(&b).to_vec());
+        let one = |b: JsValue| {
+            b.is_object().then(|| {
+                let b = Uint8Array::new(&b);
+                let held = b.to_vec();
+                let_go(&b);
+                held
+            })
+        };
         Array::from(&bytes).iter().map(one).collect()
     }
 }
