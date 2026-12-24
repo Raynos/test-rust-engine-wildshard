@@ -21,9 +21,9 @@ const LOOPS = [.../const LOOPS = \{([\s\S]*?)\};/.exec(script)![1]!.matchAll(/'(
 
 const PAGE = `<!doctype html><title>music</title><div id="menu" data-mode="title"></div><button style="position:fixed;inset:0;width:100%">PLAY</button><script>
   window.here = { cell: [0, 0], x: 0, y: 2, z: 0, kind: "village", walking: true };
-  window.whole = false;
+  window.whole = window.sharp = false;
   window.menuWorld = { place: () => window.here };
-  window.loadingScreen = { progress: () => ({ ready: window.whole }) };
+  window.loadingScreen = { progress: () => ({ ready: window.whole, sharp: window.sharp }) };
   window.wrong = [];
   addEventListener("error", (e) => wrong.push(e.message));
   addEventListener("unhandledrejection", (e) => wrong.push(String(e.reason)));
@@ -121,7 +121,11 @@ for (const engine of ENGINES.filter((e) => !only || e === only)) {
     await v.page.mouse.click(50, 50);
     await v.page.waitForTimeout(1200);
     check('nothing is fetched while the world still comes', !asked.length, asked);
+    check('but the loudspeakers are ready from the press on', (await v.now()).state === 'running', await v.now());
     await v.page.evaluate(() => { (window as any).whole = true; });
+    await v.page.waitForTimeout(1200);
+    check('nor while the picture is not sharp yet', !asked.length, asked);
+    await v.page.evaluate(() => { (window as any).sharp = true; });
     await v.until('the village plays after it', plays('village'));
     await v.page.waitForTimeout(900);
     const loud = await v.level();
@@ -197,7 +201,7 @@ for (const engine of ENGINES.filter((e) => !only || e === only)) {
     await v.context.close();
 
     v = await open(true, '{"music":0}');
-    await v.page.evaluate(() => { (window as any).whole = true; });
+    await v.page.evaluate(() => { (window as any).whole = (window as any).sharp = true; });
     await v.page.mouse.click(50, 50);
     await v.page.waitForTimeout(1500);
     check('off is remembered, and then nothing is fetched', !asked.length && (await v.now()).volume === 0, asked);
@@ -223,7 +227,7 @@ for (const engine of ENGINES.filter((e) => !only || e === only)) {
 
     for (broken of ['gone', 'garbage']) {
       v = await open();
-      await v.page.evaluate(() => { (window as any).whole = true; });
+      await v.page.evaluate(() => { (window as any).whole = (window as any).sharp = true; });
       await v.page.mouse.click(50, 50);
       await v.page.waitForTimeout(3000);
       const n = await v.now(), wrong = await v.wrong();

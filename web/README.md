@@ -278,7 +278,9 @@ An error takes the menu away for good, because the loading screen says what happ
 ## The music
 
 `music.js` plays the piece of the zone where the player is, and between the zones that of the roads. It
-comes after PLAY with the other late scripts, and nothing waits for it.
+comes with the first press, because the first sound holds the page still for up to 0.2 s, and nobody flies yet
+then. It fetches its first piece once the picture is sharp, or half a minute after PLAY could be pressed.
+Nothing waits for it.
 
 - **When it changes:** a zone's piece comes 244 m from its middle and goes at 257 m, after a second and a
   half at the new place, and the two fade into each other for 2 s. Whoever crosses zones faster than

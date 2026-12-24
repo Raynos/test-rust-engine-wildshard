@@ -747,7 +747,7 @@
     return make("div", "setting", make("span", "", "Your name, over your head"), field);
   }
 
-  /** How loud `web/music.js` plays. It comes after PLAY and then reads what is saved here. */
+  /** How loud `web/music.js` plays. It comes with the first press and then reads what is saved here. */
   function musicRow() {
     const says = () => (range.value > 0 ? `${Math.round(range.value * 100)}%` : "off"), range = make("input"), now = make("output");
     Object.assign(range, { type: "range", min: 0, max: 1, step: 0.1, value: saved.music ?? 0.7 });

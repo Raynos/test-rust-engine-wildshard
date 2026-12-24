@@ -291,12 +291,22 @@
 <script>
   // What nobody waits for: these come one after another once the picture is sharp, or half a minute after PLAY
   // could be pressed. Without one of them, or with a fault in it, the page is whole all the same.
-  window.later = ["./map.js", "./music.js"];
+  window.later = ["./map.js"];
   {
     const files = JSON.parse(document.getElementById("files")?.textContent || "{}");
     /** The address of a file that isn't in this page's text. Online it names the content, and is null for one that
      *  isn't there: see `online.ts`. */
     window.fileAt = (name) => (files[name] ? `./${name}?v=${files[name]}` : files["menu.js"] ? null : `./${name}`);
+    const add = (src) => new Promise((next) => {
+      document.head.append(Object.assign(document.createElement("script"), { src, onload: next, onerror: next }));
+    });
+    // The first sound holds the page still for a fifth of a second. That is at the first press, while the menu goes,
+    // and not when somebody flies already. Its music still waits for the sharp picture.
+    let pressed = false;
+    for (const what of ["click", "keydown"]) window.addEventListener(what, () => {
+      if (!pressed) void add("./music.js");
+      pressed = true;
+    }, { capture: true, once: true });
     let since = 0;
     const timer = setInterval(async () => {
       const { ready, sharp } = window.loadingScreen?.progress?.() ?? {};
@@ -304,9 +314,7 @@
       since ||= performance.now();
       if (!sharp && performance.now() - since < 30_000) return;
       clearInterval(timer);
-      for (const src of window.later) await new Promise((next) => {
-        document.head.append(Object.assign(document.createElement("script"), { src, onload: next, onerror: next }));
-      });
+      for (const src of window.later) await add(src);
     }, 500);
   }
 </script>
