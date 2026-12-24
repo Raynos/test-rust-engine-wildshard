@@ -353,9 +353,9 @@ mod hard {
     use crate::{Config, check};
 
     /// Jumps, losses, damage and a budget far below the slots; then a rest in which all must come in.
-    fn storm(seed: u64, full_pages: u32, slots: u32, view_first: bool, lost: f32) -> bool {
+    fn storm(seed: u64, full_pages: u32, (slots, share): (u32, u32), view_first: bool, lost: f32) -> bool {
         let world = World::nine_kinds(5, seed, true, 650);
-        let cfg = Config { page_slots: slots, page_limit: slots * 85 / 100, view_first, ..Config::laptop() };
+        let cfg = Config { page_slots: slots, page_limit: slots * share / 100, view_first, ..Config::laptop() };
         let net = Net { lost, broken: lost, latency_s: 0.03, jitter_s: 0.05, bytes_per_s: 60.0e6, ..Net::local() };
         let mut rig = Rig::new(cfg, net, &world, seed);
         rig.host.packed = true;
@@ -410,7 +410,7 @@ mod hard {
     }
 
     /// Few blocks for many slots, and for few: what fits must not hang on that.
-    fn storms(slots: u32, view_first: bool) {
+    fn storms(slots: (u32, u32), view_first: bool) {
         let mut busy = Vec::new();
         for seed in 1..=4 {
             for pages in [900, 2000, 3500] {
@@ -425,23 +425,32 @@ mod hard {
     #[ignore = "for looking"]
     fn looking() {
         let n = |k: &str| std::env::var(k).ok().and_then(|v| v.parse().ok()).unwrap_or(0);
-        let rests = storm(n("SEED").into(), n("PAGES"), n("SLOTS"), n("VIEW") == 1, 0.04);
+        let rests = storm(n("SEED").into(), n("PAGES"), (n("SLOTS"), n("SHARE").max(1)), n("VIEW") == 1, 0.04);
         assert!(rests);
     }
     #[test]
     fn a_storm_with_many_slots() {
-        storms(9000, false);
+        storms((9000, 85), false);
     }
     #[test]
     fn a_storm_with_few_slots() {
-        storms(3000, false);
+        storms((3000, 85), false);
     }
     #[test]
     fn many_slots_and_the_view_first() {
-        storms(9000, true);
+        storms((9000, 85), true);
     }
     #[test]
     fn few_slots_and_the_view_first() {
-        storms(3000, true);
+        storms((3000, 85), true);
+    }
+    /// What a phone does, see `new_brain` in client: it leaves only a twentieth for what is on its way.
+    #[test]
+    fn many_slots_and_few_to_spare() {
+        storms((9000, 95), true);
+    }
+    #[test]
+    fn few_slots_and_few_to_spare() {
+        storms((3000, 95), true);
     }
 }
