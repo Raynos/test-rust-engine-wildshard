@@ -2,6 +2,7 @@
 //! says who sits: `stream::seats`. "One seat for each kind of zone" in `docs/architecture.md` says
 //! what each rung holds, and what stands in for a kind without it.
 
+use stream::nearest::Stands;
 use stream::seats::{MODELS, RUNGS, Seat, TABLES};
 
 use super::*;
@@ -276,12 +277,18 @@ impl World {
                 self.seats_filled += 1;
                 self.tables.quiet = 0;
             }
-            let costs = || Costs::from_words(&self.kinds[s.content as usize].facts.costs);
+            let facts = &self.kinds[s.content as usize].facts;
+            let costs = || Costs::from_words(&facts.costs);
             let costs = match usize::from(s.rung) {
                 _ if !there => None,
                 MODELS => costs(),
                 _ => Some(Costs::default()),
             };
+            if costs.is_some() && usize::from(s.rung) == MODELS {
+                // Without these a part of a model counts by one box round all its copies.
+                let stands = Stands::from_words(&facts.stands);
+                self.brain.set_stands(s.content, stands.unwrap_or_default());
+            }
             self.brain.tables(s, costs);
         }
         // Whose plants have come since then gets them now.

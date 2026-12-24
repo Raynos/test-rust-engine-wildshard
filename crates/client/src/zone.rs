@@ -19,8 +19,9 @@ use format::{
 };
 use gpu::rows::{LampRow, MaterialRow, ModelRow, PageUse, PartShape, PlacedRow, SKIP};
 use gpu::wgsl::{self, GROUP_SIZE, Variant, ZoneShader};
-use stream::ZoneInfo;
 use stream::meta::{MAX_PARENTS, MAX_TEX};
+use stream::nearest::Stands;
+use stream::{Costs, ZoneInfo};
 
 use crate::front::Start;
 use crate::links::{Links, kid_from};
@@ -157,6 +158,8 @@ pub struct Facts {
     pub field_blocks: Vec<[u32; 2]>,
     /// What its shapes cost to draw: `Costs::to_words`.
     pub costs: Vec<u32>,
+    /// Where the copies of its models stand: `Stands::to_words`.
+    pub stands: Vec<u32>,
 }
 
 #[repr(C)]
@@ -237,6 +240,7 @@ impl Facts {
         put(cast_slice(&self.field_tiles));
         put(cast_slice(&self.field_blocks));
         put(cast_slice(&self.costs));
+        put(cast_slice(&self.stands));
     }
 
     /// Reads what `pack` handed over, or nothing if it is something else.
@@ -270,6 +274,7 @@ impl Facts {
             field_tiles: take(b)?,
             field_blocks: take(b)?,
             costs: take(b)?,
+            stands: take(b)?,
         })
     }
 }
@@ -371,6 +376,8 @@ impl Zone {
         }
         facts.field_blocks = links.field_blocks.clone();
         facts.costs = links.costs.clone();
+        let costs = Costs::from_words(&facts.costs);
+        facts.stands = costs.map_or(Vec::new(), |c| Stands::of(&shard, &c).to_words());
         let limits = PageLimits {
             groups: shard.tables.groups.len() as u32,
             materials: shard.materials.len() as u32,
