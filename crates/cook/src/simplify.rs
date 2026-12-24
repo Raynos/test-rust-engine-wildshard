@@ -16,7 +16,7 @@ use rustc_hash::FxHashMap;
 use std::cmp::Ordering;
 use std::collections::BinaryHeap;
 
-const ATTRS: usize = 11;
+const ATTRS: usize = 14;
 /// Strong edges of colour stay even where triangles are small.
 const LEAST_FADE: f64 = 0.1;
 
@@ -657,6 +657,8 @@ impl<'a> Work<'a> {
             let uv = if s.flags & cluster_flags::HAS_UV != 0 { uv_scale } else { 0.0 };
             self.has_uv[self.place[i] as usize] |= uv > 0.0;
             let byte = |b: u8| b as f64 / 255.0 * c;
+            // What the zone's own shader shows from near and the bake doesn't.
+            let more = self.mesh.more.get(i).map_or([0.0; 3], |m| m.map(|v| v as f64 / 127.0 * c));
             self.values[i] = [
                 byte(v.color[0]),
                 byte(v.color[1]),
@@ -669,6 +671,9 @@ impl<'a> Work<'a> {
                 n[2] as f64 * nw,
                 v.uv[0] as f64 * uv,
                 v.uv[1] as f64 * uv,
+                more[0],
+                more[1],
+                more[2],
             ];
         }
         let mut edges: FxHashMap<(u32, u32), (i32, u32, bool)> = FxHashMap::default();

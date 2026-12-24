@@ -2,17 +2,19 @@
 //!
 //! Everything that stands still is solid, but for plants, leaves, water, glass, fire,
 //! smoke and whatever its own shader bends. Its shapes are made simpler, to within
-//! [`ERROR`] metres, and cut into pages. The authors' own solid shapes are used only for
-//! trunks of trees that are drawn in one piece with their leaves: elsewhere they are often
-//! plain boxes, and would close open doors.
+//! [`ERROR`] metres, and cut into pages. The authors' own solid shapes are used for trunks of
+//! trees that are drawn in one piece with their leaves, and where the author says so (a bridge
+//! of light): elsewhere they are often plain boxes, and would close open doors.
 
+use crate::evaluate::Evaluator;
+use crate::look::Spot;
 use crate::mesh::{Grid, Mesh, Surface, Vert, pos_key};
-use crate::scene::{Set, Source, affine};
+use crate::scene::{Placement, Set, Source, affine};
 use crate::simplify::{Goal, plain, simplify};
-use crate::wspack::{Alpha, Kind, Pack, Result, Side};
+use crate::wspack::{Alpha, Collider, Kind, Pack, Result, Side};
 use format::solid::*;
 use format::types::cluster_flags;
-use glam::{Affine3A, Vec3};
+use glam::{Affine3A, Vec3, Vec3A, Vec4};
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::collections::BTreeMap;
@@ -26,6 +28,11 @@ const STEP: f32 = 1.0 / 128.0;
 const SMALL: f32 = 0.3;
 /// Metres a shader may move something that is solid all the same.
 const BENDS: f32 = 0.25;
+/// What hangs together and moves no farther than this in any corner stands still, whatever
+/// else its shader bends. Bushes sway by less than [`BENDS`] and must let people through.
+const STILL: f32 = 0.02;
+/// Copies looked at first: a piece that moves in one of them needs no look at the others.
+const FIRST: usize = 32;
 /// Land is made simpler in squares of so many metres, all cores at once.
 const TILE: f64 = 48.0;
 const PAGE_TRIANGLES: usize = LEAF * MAX_LEAVES;
@@ -69,6 +76,8 @@ fn kind_of(name: &str) -> Option<u8> {
     })
 }
 
+const BENT: &str = "bent by its shader";
+
 /// Why something isn't solid.
 fn soft(pack: &Pack, s: &Set) -> Option<&'static str> {
     let m = &pack.json.materials[s.material];
@@ -92,10 +101,81 @@ fn soft(pack: &Pack, s: &Set) -> Option<&'static str> {
     {
         Some("leaves")
     } else if bends {
-        Some("bent by its shader")
+        Some(BENT)
     } else {
         None
     }
+}
+
+/// What to make solid of each set: its triangles, or why none.
+type Hard = std::result::Result<Vec<[u32; 3]>, &'static str>;
+/// A square of the ground, by its number each way.
+type Square = (i32, i32);
+/// What is stored once for all its places: its triangles, the set it is, its kind of surface, and the places.
+type Model<'a> = (&'a [[u32; 3]], &'a Set, u8, Vec<Affine3A>);
+
+/// A shader that bends cloth may be told by a deck's corners not to bend them. So where a
+/// shader is the only reason, the pieces that it moves nowhere in any copy are solid.
+fn hard(pack: &Pack, src: &[Source], sets: &[Set], shaders: Option<&Evaluator>) -> Result<Vec<Hard>> {
+    let mut out = vec![];
+    for s in sets {
+        let mesh = &src[s.mesh];
+        let shaders = match (soft(pack, s), shaders) {
+            (None, _) => {
+                out.push(Ok(mesh.tris.clone()));
+                continue;
+            }
+            (Some(BENT), Some(e)) => e,
+            (Some(reason), _) => {
+                out.push(Err(reason));
+                continue;
+            }
+        };
+        let tris: Vec<Tri> = mesh.tris.iter().map(|t| t.map(|v| mesh.pos[v as usize])).collect();
+        let mut still = pieces(&tris);
+        let (first, others) = s.list.split_at(FIRST.min(s.list.len()));
+        for copies in std::iter::once(first).chain(others.chunks(FIRST * 32)) {
+            let mut corners: Vec<u32> =
+                still.iter().flatten().flat_map(|&t| mesh.tris[t as usize]).collect();
+            corners.sort_unstable();
+            corners.dedup();
+            if corners.is_empty() {
+                break;
+            }
+            let spots: Vec<(u32, Spot)> =
+                copies.iter().flat_map(|p| corners.iter().map(|&v| corner(s, mesh, p, v))).collect();
+            let mut most: FxHashMap<u32, f32> = FxHashMap::default();
+            for (m, v) in shaders.moves(pack, &spots)?.into_iter().zip(corners.iter().cycle()) {
+                let far = most.entry(*v).or_default();
+                *far = far.max(m);
+            }
+            still.retain(|p| p.iter().flat_map(|&t| mesh.tris[t as usize]).all(|v| most[&v] <= STILL));
+        }
+        let mut keep: Vec<u32> = still.into_iter().flatten().collect();
+        keep.sort_unstable();
+        let keep: Vec<_> = keep.into_iter().map(|t| mesh.tris[t as usize]).collect();
+        out.push(if keep.is_empty() { Err(BENT) } else { Ok(keep) });
+    }
+    Ok(out)
+}
+
+/// A corner of a copy, as the engine gives it to the zone's shader.
+fn corner(s: &Set, mesh: &Source, p: &Placement, v: u32) -> (u32, Spot) {
+    let v = v as usize;
+    let normal = mesh.nrm.get(v).copied().unwrap_or(Vec3::Y);
+    let spot = Spot {
+        pos: p.to.transform_point3(mesh.pos[v]),
+        normal: (p.to.matrix3.inverse().transpose() * Vec3A::from(normal)).into(),
+        uv: mesh.uv.get(v).copied().unwrap_or_default(),
+        uv_size: 0.0,
+        color: mesh.col.get(v).copied().unwrap_or(Vec4::ONE) * p.tint,
+        extra: mesh.extra.get(v).copied().unwrap_or_default(),
+        light: [1.0, 1.0],
+        space: s.space,
+        size: 1.0,
+        origin: p.to.translation.into(),
+    };
+    (s.material as u32, spot)
 }
 
 /// The least any direction is stretched, and the most.
@@ -569,24 +649,175 @@ fn trunks(pack: &Pack, src: &[Source], bare: &[Vec3]) -> Result<Vec<(Tri, u8)>> 
     Ok(out)
 }
 
+/// The author's shapes that hold people whatever is drawn there, each with its mesh.
+fn always(pack: &Pack, src: &[Source]) -> Result<Vec<(Tri, u8, usize)>> {
+    let mut out = vec![];
+    for c in pack.json.colliders.iter().filter(|c| c.always) {
+        for a in stands(pack, c)? {
+            let place = |t: &[u32; 3]| t.map(|v| a.transform_point3(src[c.mesh].pos[v as usize]));
+            let kind = kind_of(&c.surface).unwrap_or(0);
+            out.extend(src[c.mesh].tris.iter().map(|t| (place(t), kind, c.mesh)));
+        }
+    }
+    Ok(out)
+}
+
+/// Where a solid shape of the author's stands: nowhere if it moves.
+fn stands(pack: &Pack, c: &Collider) -> Result<Vec<Affine3A>> {
+    let i = c.instances.map(|i| &pack.json.instances[i]);
+    if c.mover.or(i.and_then(|i| i.mover)).is_some() {
+        return Ok(vec![]);
+    }
+    match i {
+        Some(i) => Ok(pack.vectors::<12>(i.xf, "solid shapes")?.iter().map(affine).collect()),
+        None => Ok(vec![Affine3A::IDENTITY]),
+    }
+}
+
+/// Metres between the points at which [`through`] looks.
+const GRID: f32 = 0.5;
+/// Square metres from which it says so.
+const HOLE: usize = 4;
+
+/// The points of a grid on a triangle that somebody could stand on, and whether it faces up.
+fn footing(t: &Tri, mut each: impl FnMut((i32, i32), f32, bool)) {
+    let [a, b, c] = *t;
+    let (u, v) = (b - a, c - a);
+    let n = u.cross(v);
+    if n.y.abs() <= 0.64 * n.length() {
+        return;
+    }
+    let (low, high) = (a.min(b).min(c) / GRID, a.max(b).max(c) / GRID);
+    for x in low.x.ceil() as i32..=high.x.floor() as i32 {
+        for z in low.z.ceil() as i32..=high.z.floor() as i32 {
+            let (px, pz) = (x as f32 * GRID - a.x, z as f32 * GRID - a.z);
+            let (s, t) = ((pz * v.x - px * v.z) / n.y, (px * u.z - pz * u.x) / n.y);
+            if s >= 0.0 && t >= 0.0 && s + t <= 1.0 {
+                each((x, z), a.y + s * u.y + t * v.y, n.y > 0.0);
+            }
+        }
+    }
+}
+
+/// Floors that the author gave a solid shape, and through which people fall all the same
+/// because what is drawn there isn't solid.
+fn through(pack: &Pack, src: &[Source], sets: &[Set], hard: &[Hard]) -> Result<Vec<String>> {
+    let mut meant: FxHashMap<(i32, i32), Vec<f32>> = FxHashMap::default();
+    for c in pack.json.colliders.iter().filter(|c| !c.always) {
+        for a in stands(pack, c)? {
+            let mesh = &src[c.mesh];
+            for t in &mesh.tris {
+                let t = t.map(|v| a.transform_point3(mesh.pos[v as usize]));
+                footing(&t, |at, y, _| meant.entry(at).or_default().push(y));
+            }
+        }
+    }
+    let look = |set: usize, tris: &[[u32; 3]], each: &mut dyn FnMut((i32, i32), f32)| {
+        let (s, mesh) = (&sets[set], &src[sets[set].mesh]);
+        let double = pack.json.materials[s.material].side == Side::Double;
+        for a in s.list.iter().map(|p| p.to) {
+            let mirrored = a.matrix3.determinant() < 0.0;
+            for t in tris {
+                let t = t.map(|v| a.transform_point3(mesh.pos[v as usize]));
+                footing(&t, |at, y, up| {
+                    if double || up != mirrored {
+                        each(at, y);
+                    }
+                });
+            }
+        }
+    };
+    let mut open: FxHashMap<Square, Vec<(f32, &str, &str)>> = FxHashMap::default();
+    for (i, h) in hard.iter().enumerate().filter(|h| sets[h.0].mover.is_none()) {
+        let all = &src[sets[i].mesh].tris;
+        // Of a set that is solid in part, the rest is what moves.
+        let (reason, tris): (_, Vec<_>) = match h {
+            Err(reason) => (*reason, all.clone()),
+            Ok(t) if t.len() < all.len() => {
+                let kept: FxHashSet<_> = t.iter().collect();
+                (BENT, all.iter().filter(|t| !kept.contains(t)).copied().collect())
+            }
+            _ => continue,
+        };
+        let name = pack.json.meshes[sets[i].mesh].name.as_str();
+        look(i, &tris, &mut |at, y| {
+            if meant.get(&at).is_some_and(|m| m.iter().any(|h| (h - y).abs() < 0.25)) {
+                open.entry(at).or_default().push((y, name, reason));
+            }
+        });
+    }
+    // Something else that holds, from a step below to a step above.
+    let mut held = |at: (i32, i32), y: f32| {
+        if let Some(o) = open.get_mut(&at) {
+            o.retain(|o| y <= o.0 - 0.5 || y >= o.0 + 0.6);
+        }
+    };
+    for (t, ..) in always(pack, src)? {
+        footing(&t, |at, y, _| held(at, y));
+    }
+    for (i, h) in hard.iter().enumerate() {
+        if let (Ok(tris), None) = (h, sets[i].mover) {
+            look(i, tris, &mut held);
+        }
+    }
+    let mut sums: BTreeMap<(&str, &str), BTreeMap<Square, f32>> = BTreeMap::new();
+    for (at, o) in open {
+        for (y, name, reason) in o {
+            let to = sums.entry((name, reason)).or_default().entry(at).or_insert(y);
+            *to = to.max(y);
+        }
+    }
+    let mut out: Vec<_> = sums
+        .into_iter()
+        .map(|(k, p)| ((p.len() as f32 * GRID * GRID) as usize, k, p))
+        .filter(|s| s.0 >= HOLE)
+        .collect();
+    out.sort_by_key(|s| (std::cmp::Reverse(s.0), s.1));
+    let told = out
+        .iter()
+        .filter_map(|(m2, (name, reason), p)| {
+            let ((x, z), y) = p.iter().nth(p.len() / 2)?;
+            let (x, z) = (*x as f32 * GRID, *z as f32 * GRID);
+            Some(format!(
+                "WARNING: people fall through {m2} m2 of '{name}' that the author made solid ({reason}), \
+                 for one at {x:.0}, {y:.1}, {z:.0}"
+            ))
+        })
+        .collect();
+    Ok(told)
+}
+
 /// Every drawn triangle that ought to stop somebody, where it stands, and whether from both
 /// sides, and the number of its mesh: what a test compares the cooked shapes with.
-pub fn drawn(pack: &Pack, src: &[Source], sets: &[Set]) -> Vec<(Tri, bool, usize)> {
+pub fn drawn(
+    pack: &Pack,
+    src: &[Source],
+    sets: &[Set],
+    shaders: Option<&Evaluator>,
+) -> Result<Vec<(Tri, bool, usize)>> {
     let mut out = vec![];
-    for s in sets.iter().filter(|s| soft(pack, s).is_none()) {
+    for (s, tris) in sets.iter().zip(hard(pack, src, sets, shaders)?) {
+        let Ok(tris) = tris else { continue };
         let mesh = &src[s.mesh];
         let double = pack.json.materials[s.material].side == Side::Double;
         let size = (mesh.max - mesh.min).max_element();
         for a in s.list.iter().map(|p| p.to).filter(|a| size * stretch(a).1 >= SMALL) {
             let place = |t: &[u32; 3]| t.map(|v| a.transform_point3(mesh.pos[v as usize]));
-            out.extend(mesh.tris.iter().map(|t| (place(t), double, s.mesh)));
+            out.extend(tris.iter().map(|t| (place(t), double, s.mesh)));
         }
     }
-    large(&out, |t| t.0)
+    out.extend(always(pack, src)?.into_iter().map(|(t, _, mesh)| (t, false, mesh)));
+    Ok(large(&out, |t| t.0))
 }
 
-/// `sets` as `scene::sets` gives them.
-pub fn solid(pack: &Pack, src: &[Source], sets: &[Set]) -> Result<Solids> {
+/// `sets` as `scene::sets` gives them. Without `shaders` all that one may bend is left out.
+pub fn solid(
+    pack: &Pack,
+    src: &[Source],
+    sets: &[Set],
+    shaders: Option<&Evaluator>,
+) -> Result<Solids> {
+    let hard = hard(pack, src, sets, shaders)?;
     // What the authors call the surface of each drawn thing.
     let mut said: FxHashMap<(usize, usize), u8> = FxHashMap::default();
     for c in &pack.json.colliders {
@@ -597,23 +828,30 @@ pub fn solid(pack: &Pack, src: &[Source], sets: &[Set]) -> Result<Solids> {
     }
     let mut why: BTreeMap<&str, (usize, BTreeMap<&str, usize>)> = BTreeMap::new();
     let mut land: Vec<(Tri, u8)> = vec![];
-    let mut models: Vec<(&Set, u8, Vec<Affine3A>)> = vec![];
+    let mut models: Vec<Model> = vec![];
     let (mut trees, mut wood) = (vec![], FxHashSet::default());
     let spot = |a: &Affine3A| (a.translation * 2.0).round().as_ivec3();
     let mut drawn = 0;
-    for s in sets {
+    let mut kept: BTreeMap<&str, usize> = BTreeMap::new();
+    for (s, tris) in sets.iter().zip(&hard) {
         let m = &pack.json.materials[s.material];
         if s.kind == Kind::Tree && s.mover.is_none() {
             trees.extend(s.list.iter().map(|p| p.to));
         }
-        if let Some(reason) = soft(pack, s) {
-            let w = why.entry(reason).or_default();
-            w.0 += s.list.len();
-            *w.1.entry(&m.name).or_default() += s.list.len();
-            continue;
+        let tris = match tris {
+            Ok(tris) => tris,
+            Err(reason) => {
+                let w = why.entry(*reason).or_default();
+                w.0 += s.list.len();
+                *w.1.entry(&m.name).or_default() += s.list.len();
+                continue;
+            }
+        };
+        if soft(pack, s).is_some() {
+            *kept.entry(&m.name).or_default() += tris.len() * s.list.len();
         }
         let mesh = &src[s.mesh];
-        if mesh.tris.is_empty() {
+        if tris.is_empty() {
             continue;
         }
         if s.kind == Kind::Tree {
@@ -635,17 +873,17 @@ pub fn solid(pack: &Pack, src: &[Source], sets: &[Set]) -> Result<Solids> {
         let size = (mesh.max - mesh.min).max_element();
         let list: Vec<Affine3A> =
             s.list.iter().map(|p| p.to).filter(|a| size * stretch(a).1 >= SMALL).collect();
-        drawn += list.len() * mesh.tris.len();
+        drawn += list.len() * tris.len();
         if list.len() < s.list.len() {
             why.entry("too small").or_default().0 += s.list.len() - list.len();
         }
-        if list.len() >= 3 && mesh.tris.len() >= 8 {
-            models.push((s, kind, list));
+        if list.len() >= 3 && tris.len() >= 8 {
+            models.push((tris, s, kind, list));
             continue;
         }
         for a in &list {
             let mirrored = a.matrix3.determinant() < 0.0;
-            land.extend(mesh.tris.iter().map(|t| {
+            land.extend(tris.iter().map(|t| {
                 let mut t = t.map(|v| a.transform_point3(mesh.pos[v as usize]));
                 if mirrored {
                     t.swap(1, 2);
@@ -659,15 +897,16 @@ pub fn solid(pack: &Pack, src: &[Source], sets: &[Set]) -> Result<Solids> {
     let trunks = trunks(pack, src, &bare)?;
     let own = trunks.len();
     land.extend(trunks);
+    land.extend(always(pack, src)?.into_iter().map(|(t, kind, _)| (t, kind)));
 
     let land = simpler(&large(&land, |t| t.0), ERROR as f64, true);
     let shapes: Vec<Shape> = models
         .par_iter()
-        .map(|(s, kind, list)| {
+        .map(|(tris, s, kind, list)| {
             let most = list.iter().map(|a| stretch(a).1).fold(0.0, f32::max);
             let mesh = &src[s.mesh];
             let tris: Vec<(Tri, u8)> =
-                mesh.tris.iter().map(|t| (t.map(|v| mesh.pos[v as usize]), *kind)).collect();
+                tris.iter().map(|t| (t.map(|v| mesh.pos[v as usize]), *kind)).collect();
             // Small ones among its pieces are found by their size where it is largest.
             let grown = |t: &(Tri, u8)| t.0.map(|p| p * most);
             Shape { tris: simpler(&large(&tris, grown), (ERROR / most) as f64, false) }
@@ -681,7 +920,7 @@ pub fn solid(pack: &Pack, src: &[Source], sets: &[Set]) -> Result<Solids> {
     out.land(land);
     let of = out.models(shapes.into_iter().map(|s| s.tris).collect());
     let mut copies = vec![];
-    for ((_, _, list), shapes) in models.iter().zip(&of) {
+    for ((_, _, _, list), shapes) in models.iter().zip(&of) {
         for a in list {
             let (r, t) = (a.matrix3.transpose(), a.translation);
             let row = |v: glam::Vec3A, t: f32| [v.x, v.y, v.z, t];
@@ -698,6 +937,10 @@ pub fn solid(pack: &Pack, src: &[Source], sets: &[Set]) -> Result<Solids> {
             bare.len()
         ));
     }
+    for (name, n) in kept {
+        out.notes.push(format!("solid: {n} triangles of '{name}' that its shader doesn't bend"));
+    }
+    out.notes.extend(through(pack, src, sets, &hard)?);
     for (reason, (n, names)) in why {
         let mut names: Vec<_> = names.into_iter().collect();
         names.sort_by_key(|n| std::cmp::Reverse(n.1));

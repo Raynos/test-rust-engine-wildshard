@@ -753,6 +753,10 @@ Which parts a cluster has is in its `parts`:
 - **Live** parts except the author's colour and the extra values are in the base at every step. Those two
   are in the near part from step 4 on (half a metre), and only for clusters that can be seen from within
   240 m, since no zone's shader runs further away.
+- **A near part never repeats a part that its group has.** A reader opens the group first and takes it from
+  there. Files made before 24 December 2026 have the u, v of what stands more than once in both.
+- **What a coarser step keeps** follows from the baked look, which is taken from 400 m, and from what a zone's own
+  shader makes of the points' values from 12 m. Haze can hide from afar that a wall is dark in its middle.
 - **Part 5** has only its share of ground in use: for a cluster in the baked look without u, v that has
   any. Its three colours are 0.
 - **An end that no point of the coarser form says right** is a hidden point of its own.

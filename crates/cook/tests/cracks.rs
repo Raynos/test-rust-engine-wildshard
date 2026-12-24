@@ -1839,6 +1839,130 @@ fn every_cluster_keeps_its_lamps() {
     ::cook::back::same_pages(&file, &made).expect("the same lamps in its pages");
 }
 
+/// A reader has a group open before its near part. So what stands more than once has its places on the texture in the
+/// group, and only the author's values in the near part.
+#[test]
+fn a_near_part_leaves_out_what_its_group_has() {
+    use ::cook::wspack::{Material, ShaderModule, SurfaceUse};
+    use format::group::{Group, parts};
+    use format::zone::{NO_NEAR, Unpacker, ZoneFile};
+    let mut b = PackBuilder::new("marked", [-60.0, -30.0, -60.0, 60.0, 90.0, 60.0]);
+    b.json.shaders.push(ShaderModule {
+        name: "marks".into(),
+        wgsl: "fn surface_marks(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface { return Surface(vec3f(fract(p.uv), 0.5), 1.0, p.nrm, 1.0, vec3f(0.0), p.extra.x, 0.0); }".into(),
+        hash: "marks".into(),
+        nodes: 10,
+        textures: 0,
+        max_offset: 0.0,
+        uses_extra: vec!["lamps".into()],
+        animated: false,
+    });
+    let look = Material {
+        name: "marks".into(),
+        standard: None,
+        surface: Some(SurfaceUse { shader: 0, params: vec![], textures: vec![] }),
+        ..b.json.materials[0].clone()
+    };
+    b.json.materials.push(look);
+    let (pos, tris, col) = ground(60);
+    let land = b.mesh("land", &pos, &tris, &col);
+    b.place(land, 0, Kind::Static, &[IDENTITY]);
+    let (pos, tris, col) = ball(24, |d| d * (3.0 + noise(d * 9.0) * 0.8));
+    let rock = b.mesh("rock", &pos, &tris, &col);
+    let uv: Vec<[f32; 2]> = pos.iter().map(|p| [p[0] * 0.3 + p[1], p[2] * 0.3]).collect();
+    b.json.meshes[rock].uv = Some(b.floats(&uv));
+    b.extra(rock, "lamps", &pos.iter().map(|p| 0.5 + 0.1 * p[1]).collect::<Vec<_>>());
+    let at = |i: u32| [(i % 8) as f32 * 14.0 - 49.0, (i / 8) as f32 * 20.0 - 40.0];
+    let rocks: Vec<[f32; 12]> =
+        (0..40).map(at).map(|[x, z]| [1.0, 0.0, 0.0, x, 0.0, 1.0, 0.0, 0.6, 0.0, 0.0, 1.0, z]).collect();
+    b.place(rock, b.json.materials.len() - 1, Kind::Rock, &rocks);
+    let file = cook_pack(&b.finish(), &Options { rounded: true, ..Default::default() }).expect("cook").file;
+    let (new, _) = ::cook::renew::renew(&file).expect("new form");
+    let mut words = vec![0u128; new.len().div_ceil(16)];
+    bytemuck::cast_slice_mut::<u128, u8>(&mut words)[..new.len()].copy_from_slice(&new);
+    let zone = ZoneFile::read(&bytemuck::cast_slice(&words)[..new.len()]).expect("zone");
+    let mut u = Unpacker::default();
+    let (mut base, mut near) = (Group::default(), Group::default());
+    let mut textured = 0;
+    for (g, r) in (0..).zip(&zone.groups.records).filter(|(_, r)| r.near != NO_NEAR) {
+        zone.read_group(g, None, &mut u, &mut base).expect("a group");
+        zone.read_group(g, Some(&base), &mut u, &mut near).expect("a near part");
+        for (b, n) in base.clusters.iter().zip(&near.clusters) {
+            assert_eq!(b.parts & n.parts, 0, "group {g} of step {} has something twice", r.step);
+            textured += (b.parts & parts::UV != 0 && n.parts & parts::AUTHOR != 0) as usize;
+        }
+    }
+    assert!(textured > 0, "no textured copy has a near part");
+    let made = ::cook::back::back(&new).expect("pages");
+    ::cook::back::same_pages(&file, &made).expect("the same pages");
+}
+
+/// A zone's own shader paints each point's colour and lets it fade into haze. From 400 m, where the bake looks, the wall
+/// is one colour everywhere. From near its middle is dark, and stays so in every step that still has the points' colour.
+#[test]
+fn a_dark_place_that_only_shows_from_near_stays_dark() {
+    use ::cook::wspack::{Far, Material, ShaderModule, SurfaceUse};
+    let mut b = PackBuilder::new("cellar", [-160.0, -30.0, -160.0, 160.0, 90.0, 160.0]);
+    b.json.shaders.push(ShaderModule {
+        name: "cellar".into(),
+        wgsl: "fn surface_cellar(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface { return Surface(vec3f(0.0), 1.0, p.nrm, 1.0, mix(p.col.rgb, vec3f(0.02), 1.0 - exp(-p.dist * 0.02)), 1.0, 0.0); }".into(),
+        hash: "cellar".into(),
+        nodes: 10,
+        textures: 0,
+        max_offset: 0.0,
+        uses_extra: vec![],
+        animated: false,
+    });
+    let look = Material {
+        name: "cellar".into(),
+        standard: None,
+        surface: Some(SurfaceUse { shader: 0, params: vec![], textures: vec![] }),
+        ..b.json.materials[0].clone()
+    };
+    b.json.materials.push(look);
+    let (pos, tris, col) = ground(60);
+    let land = b.mesh("land", &pos, &tris, &col);
+    b.place(land, 0, Kind::Static, &[IDENTITY]);
+    // Flat, 32 m wide and 8 m high, in squares of 25 cm.
+    let at = |x: u32, y: u32| [x as f32 / 4.0 - 16.0, y as f32 / 4.0 + 20.0, 0.0];
+    let pos: Vec<[f32; 3]> = (0..=32).flat_map(|y| (0..=128).map(move |x| at(x, y))).collect();
+    let tris: Vec<[u32; 3]> = (0..32)
+        .flat_map(|y| (0..128).map(move |x| y * 129 + x))
+        .flat_map(|a| [[a, a + 1, a + 130], [a, a + 130, a + 129]])
+        .collect();
+    let col: Vec<[f32; 4]> = pos.iter().map(|p| [if p[0].abs() < 4.5 { 0.03 } else { 0.3 }; 3]).map(|c| [c[0], c[1], c[2], 1.0]).collect();
+    let wall = b.mesh("wall", &pos, &tris, &col);
+    let i = b.place(wall, b.json.materials.len() - 1, Kind::Static, &[IDENTITY]);
+    b.json.instances[i].far = Some(Far::None);
+    let file = cook_pack(&b.finish(), &Options::default()).expect("cook").file;
+    let shard = format::Shard::parse(&file).expect("file");
+    let pages = shard.decode_all_pages().expect("pages");
+    let mut words = vec![0u128; pages.len() / 16];
+    bytemuck::cast_slice_mut::<u128, u8>(&mut words).copy_from_slice(&pages);
+    let page = |i: usize| &bytemuck::cast_slice::<u128, u8>(&words)[i * format::PAGE_SIZE..][..format::PAGE_SIZE];
+    // By step: points in the wall's middle, and how many of them are dark.
+    let mut middle = std::collections::BTreeMap::<u8, [usize; 2]>::new();
+    for (i, e) in shard.tables.pages.iter().enumerate().filter(|(_, e)| e.kind == format::page_kind::GEOMETRY && e.near_page != format::NONE) {
+        let p = format::Page::parse(page(i)).expect("page");
+        let near = format::Page::parse_near(page(e.near_page as usize)).expect("near page");
+        for c in p.clusters.iter().filter(|c| c.material == 1) {
+            let step = shard.tables.groups.get(c.group).expect("a group").tier;
+            for k in c.first_point as usize..c.first_point as usize + c.point_count as usize {
+                let x = c.origin[0] + p.points[k].pos()[0] as f32 * 2f32.powi(-(c.grid_log2 as i32));
+                let seen = middle.entry(step).or_default();
+                if x.abs() < 4.5 {
+                    *seen = [seen[0] + 1, seen[1] + (format::zone::half::decode(near[k].color[0]) < 0.05) as usize];
+                }
+            }
+        }
+    }
+    println!("{middle:?}");
+    assert!(middle.len() > 1, "more than one step has the points' colour: {middle:?}");
+    for (step, [points, dark]) in middle {
+        assert!(points > 0 && dark == points, "step {step}: {dark} of {points} points in the middle are dark");
+    }
+}
+
 /// The boat of a ride that has one at each gate is in the file once. A boat with another deck is another model.
 #[test]
 fn movers_that_carry_the_same_share_a_model() {
