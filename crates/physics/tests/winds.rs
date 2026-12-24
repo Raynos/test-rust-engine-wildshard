@@ -82,6 +82,28 @@ fn a_fall_into_a_stream_ends_and_steering_moves_to_the_side() {
 }
 
 #[test]
+fn a_stream_takes_who_glides_into_it_and_they_glide_on_only_behind_it() {
+    let t = zone(WINDS);
+    let mut w = Walker::new(Vec3::new(10., 32., 0.), Vec3::ZERO);
+    let holds = Wish { holds: true, look: Vec3::X, ..Default::default() };
+    // The second jump is used up first, and glides from its top.
+    w.go(&t, &HERE, Wish { jump: true, ..holds }, DT);
+    let (mut glided, mut taken) = (false, false);
+    for _ in 0..1200 {
+        w.go(&t, &HERE, holds, DT);
+        glided |= !taken && w.glides();
+        taken |= w.is_carried();
+        assert!(!(w.is_carried() && w.glides()), "{w:?}");
+        if w.stands_on().is_some() {
+            break;
+        }
+    }
+    assert!(glided && taken, "glided {glided}, taken {taken}: {w:?}");
+    assert!(w.stands_on().is_some() && (60.0..80.0).contains(&w.feet().x), "{w:?}");
+    assert!((w.feet().y - 20.0).abs() < 0.1 && w.counts.rescued == 0, "{w:?}");
+}
+
+#[test]
 fn the_board_goes_through_a_stream_too_and_stops_on_the_island() {
     let t = zone(WINDS);
     let mut r = Rider::new(Vec3::new(-2., 0.4, 0.), Vec3::ZERO, std::f32::consts::FRAC_PI_2);
