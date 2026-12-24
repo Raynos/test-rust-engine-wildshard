@@ -17,6 +17,12 @@ const LET_GO: u8 = 3;
 /// And seconds without any sign of life, after which the card counts as lost: when nothing else is being made, and
 /// while shaders are. A slow computer may need long for a single one.
 const DEAD_S: [f32; 2] = [10.0, 25.0];
+/// While pictures stay without a report, the browser is asked something that needs no card, so many seconds after the
+/// last picture. If it answers, it is well and not just busy, and the reports are lost: then this is how long one more
+/// picture waits, and how long it takes until the card counts as lost after all of them.
+const ASK_S: f32 = 0.5;
+const SURE_QUIET_S: f32 = 1.25;
+const SURE_DEAD_S: f32 = 5.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Silence {
@@ -42,6 +48,13 @@ pub struct Reports {
     /// `done` and the other signs of life when they last changed, and the seconds since then.
     heard: Cell<[u64; 2]>,
     quiet: Cell<[f32; 2]>,
+    /// Questions to the browser: how many were asked, and the newest one answered.
+    asked: Cell<u64>,
+    answered: Cell<u64>,
+    /// The newest question is about the silence since the last picture.
+    is_asked: Cell<bool>,
+    /// A card was given up in this visit already. If that was a mistake, it isn't made twice: only the long times count.
+    patient: Cell<bool>,
 }
 
 impl Default for Reports {
@@ -56,6 +69,10 @@ impl Default for Reports {
             waits: Cell::new(false),
             heard: Cell::new([0; 2]),
             quiet: Cell::new([0.0; 2]),
+            asked: Cell::new(0),
+            answered: Cell::new(0),
+            is_asked: Cell::new(false),
+            patient: Cell::new(false),
         }
     }
 }
@@ -113,12 +130,23 @@ impl Reports {
         quiet[0] = if said { 0.0 } else { quiet[0] + seconds };
         self.times.set(if said { 0 } else { self.times.get() });
         quiet[1] = if said || heard[1] != signs { 0.0 } else { quiet[1] + seconds };
+        if said {
+            self.is_asked.set(false);
+        }
+        // An answer to an older question says nothing about now.
+        let sure = self.is_asked.get() && self.answered.get() == self.asked.get();
+        let (rest, dead) = match sure {
+            true if self.times.get() == LET_GO => (SURE_QUIET_S, SURE_DEAD_S),
+            true => (SURE_QUIET_S, DEAD_S[makes as usize]),
+            false => (QUIET_S, DEAD_S[makes as usize]),
+        };
         let mut says = Silence::None;
-        if quiet[1] >= DEAD_S[makes as usize] {
+        if quiet[1] >= dead {
             quiet = [0.0; 2];
             says = Silence::Dead;
-        } else if quiet[0] >= QUIET_S && self.times.get() < LET_GO {
+        } else if quiet[0] >= rest && self.times.get() < LET_GO {
             quiet[0] = 0.0;
+            self.is_asked.set(false);
             self.times.set(self.times.get() + 1);
             self.let_go.set(self.sent.get());
             says = Silence::LetGo;
@@ -128,6 +156,26 @@ impl Reports {
         let slow = || now - self.sent_at[next as usize % KEPT].get() > SLOW_CARD;
         self.waits.set(self.awaited() > 0 && (self.waits.get() || slow()));
         says
+    }
+
+    /// After `pass`: the number of a question that the browser should be asked now, if any.
+    pub fn asks(&self) -> Option<u64> {
+        if self.patient.get() || self.is_asked.get() || self.quiet.get()[0] < ASK_S {
+            return None;
+        }
+        self.is_asked.set(true);
+        self.asked.set(self.asked.get() + 1);
+        Some(self.asked.get())
+    }
+
+    /// The browser has answered this question.
+    pub fn answers(&self, question: u64) {
+        self.answered.set(self.answered.get().max(question));
+    }
+
+    /// From now on only the long times count.
+    pub fn be_patient(&self) {
+        self.patient.set(true);
     }
 
     /// When we heard that a recent picture was finished, on the `performance.now()` clock.
@@ -147,6 +195,12 @@ mod tests {
     /// A card that takes `takes` frames for each picture and never reports those in `lost`. Returns the frames in
     /// which a picture went out, and what was said when.
     fn play(frames: u64, most: u64, takes: u64, lost: impl Fn(u64) -> bool, signs: impl Fn(u64) -> u64, makes: bool) -> (Vec<u64>, Vec<(u64, Silence)>) {
+        asked(frames, most, takes, lost, signs, makes, |_| None)
+    }
+
+    /// The same with a browser that answers a question from this frame after so many frames, or never.
+    fn asked(frames: u64, most: u64, takes: u64, lost: impl Fn(u64) -> bool, signs: impl Fn(u64) -> u64, makes: bool, answer: impl Fn(u64) -> Option<u64>) -> (Vec<u64>, Vec<(u64, Silence)>) {
+        let mut open: Vec<(u64, u64)> = Vec::new();
         let (r, dt) = (Reports::default(), 1.0 / 60.0);
         let (mut due, mut out, mut said) = (Vec::new(), Vec::new(), Vec::new());
         for f in 0..frames {
@@ -158,7 +212,16 @@ mod tests {
                 }
                 at > f
             });
+            open.retain(|&(at, question)| {
+                if at <= f {
+                    r.answers(question);
+                }
+                at > f
+            });
             let s = r.pass(dt as f32, signs(f), makes, now);
+            if let (Some(question), Some(wait)) = (r.asks(), answer(f)) {
+                open.push((f + wait, question));
+            }
             if s != Silence::None {
                 said.push((f, s));
             }
@@ -206,6 +269,57 @@ mod tests {
             assert!(more.len() == 3 && more.iter().map(|s| s.0).eq(out[5..].iter().copied()), "{said:?} {out:?}");
             assert!(frames.contains(&(last.0 - out[4])), "{last:?}");
         }
+    }
+
+    /// The browser answers and the card doesn't, whether shaders are being made or not.
+    #[test]
+    fn a_browser_that_answers_makes_it_quick() {
+        for (makes, wait) in [(false, 1), (true, 1), (true, 30)] {
+            let (out, said) = asked(3000, 1, 2, |n| n >= 5, |_| 0, makes, |_| Some(wait));
+            let (last, more) = said.split_last().unwrap();
+            assert!(last.1 == Silence::Dead && more.len() == 3, "{said:?}");
+            assert!((295..310).contains(&(last.0 - out[4])), "{said:?} {out:?}");
+            // One lost report, and three in a row, on a card that is well.
+            for row in 1..=3 {
+                let (out, said) = asked(3000, 1, 2, |n| (5..5 + row).contains(&n), |_| 0, makes, |_| Some(wait));
+                assert!(said.len() as u64 == row && said.iter().all(|s| s.1 == Silence::LetGo), "{said:?}");
+                assert!(out.windows(2).all(|w| w[1] - w[0] < 80) && out.last().unwrap() + 5 > 3000);
+            }
+        }
+    }
+
+    /// The browser is as busy as the card: it answers late, or answered only before it got busy.
+    #[test]
+    fn a_browser_that_is_busy_too_gets_the_long_times() {
+        for (makes, frames) in [(false, 595..610), (true, 1495..1510)] {
+            for quiet_from in [0, 60, 150, 200] {
+                let answer = |f| (f < quiet_from).then_some(1);
+                let (out, said) = asked(3000, 1, 2, |n| n >= 5, |_| 0, makes, answer);
+                assert!(frames.contains(&(said.last().unwrap().0 - out[4])), "{makes} {quiet_from}: {said:?}");
+            }
+        }
+    }
+
+    /// A weak card that needs 4 s for each picture is slow and not silent.
+    #[test]
+    fn a_slow_card_is_kept_though_the_browser_answers() {
+        for takes in [60, 120, 240] {
+            let (_, said) = asked(9000, 1, takes, |_| false, |_| 0, false, |_| Some(1));
+            assert!(said.iter().all(|s| s.1 == Silence::LetGo), "{takes}: {said:?}");
+        }
+    }
+
+    #[test]
+    fn once_given_up_it_has_the_long_times() {
+        let r = Reports::default();
+        r.be_patient();
+        r.send(0.0);
+        let mut seconds = 0.0;
+        while r.pass(0.1, 0, false, 5000.0) != Silence::Dead {
+            assert_eq!(r.asks(), None);
+            seconds += 0.1;
+        }
+        assert!((9.8..10.2).contains(&seconds), "{seconds}");
     }
 
     /// A slow computer makes one shader after the other, each for 20 s. Its card isn't taken away.
