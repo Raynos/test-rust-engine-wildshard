@@ -8,7 +8,7 @@ use client::people::Me;
 use client::steeds::Steed;
 use glam::Vec3;
 use net::Stance;
-use touch::{Body as Shape, EYES, Mount, Near, Rider, TALL, Touch, Walker, Wish};
+use touch::{Body as Shape, EYES, Mount, Near, On, Rider, TALL, Touch, Walker, Wish};
 
 /// Seconds that it goes on for at once, at most: the walker does no more.
 pub const MOST: f32 = 0.1;
@@ -81,11 +81,18 @@ impl Body {
     pub fn swims(&self) -> bool {
         self.rider.is_none() && self.walker.swims().is_some()
     }
-    /// Its feet, how fast it means to go, and whether it rides: for what it pushes.
-    pub fn pushes(&self) -> (Vec3, Vec3, bool) {
+    /// Its feet, how fast it means to go, whether it rides, and the number of the lift that it is on: for what it
+    /// pushes.
+    pub fn pushes(&self) -> (Vec3, Vec3, bool, Option<u16>) {
+        let on = |on: Option<On>| on.filter(|on| !on.is_ship()).map(|on| on.number() as u16);
         match &self.rider {
-            Some(r) => (r.feet(), r.velocity(), true),
-            None => (self.walker.feet(), self.going, false),
+            Some(r) => (r.feet(), r.velocity(), true, on(r.rides_on())),
+            None => (
+                self.walker.feet(),
+                self.going,
+                false,
+                on(self.walker.rides_on()),
+            ),
         }
     }
     /// Something that moves carries it.

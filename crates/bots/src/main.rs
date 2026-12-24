@@ -374,7 +374,7 @@ fn main() {
         let dt = dt.min(bots::body::MOST);
         for cell in cells {
             let mut here: Vec<&mut Bot> = bots.iter_mut().filter(|b| b.body.cell == cell).collect();
-            let places = yards.places(&world, cell);
+            let places = yards.places(&world, &touch, cell);
             yards.with(&world, &mut touch, cell, |touch| {
                 for bot in &mut here {
                     let i = bot.number;

@@ -5,7 +5,7 @@ use crate::bot::Bot;
 use crate::data::World;
 use glam::{Quat, Vec3};
 use net::PITCH;
-use touch::{Near, Pusher, Strewn, Told, Touch, Tumble};
+use touch::{Lie, Near, Pusher, Strewn, Told, Touch, Tumble};
 
 /// Metres from a thing within which the server lets somebody push it.
 const REACH: f32 = 2.5;
@@ -64,14 +64,16 @@ impl Yards {
     }
 
     /// Where all things of a cell are, by their number: none where there are none.
-    pub fn places(&self, world: &World, cell: [i32; 2]) -> Vec<Vec3> {
+    pub fn places(&self, world: &World, touch: &Touch, cell: [i32; 2]) -> Vec<Vec3> {
         let homes = world
             .kind(cell)
             .map_or(&[][..], |k| &world.kinds[k].spots.crates);
         let mut all = homes.to_vec();
         let yard = self.0.iter().find(|y| y.cell == cell);
         for (thing, lies, _) in yard.iter().flat_map(|y| y.strewn.each()) {
-            if let (Some(to), Some((at, _))) = (all.get_mut(thing), lies) {
+            // What is on a lift counts from that.
+            let place = lies.and_then(|l| touch.lies(kind as u32, &l));
+            if let (Some(to), Some((at, _))) = (all.get_mut(thing), place) {
                 *to = at;
             }
         }
@@ -90,7 +92,7 @@ impl Yards {
         now: f64,
         dt: f32,
     ) {
-        let places = self.places(world, cell);
+        let places = self.places(world, touch, cell);
         let Some(kind) = world.kind(cell).filter(|_| !places.is_empty()) else {
             return;
         };
@@ -100,11 +102,14 @@ impl Yards {
         }];
         let mut who = Vec::new();
         for b in bots.iter_mut() {
-            let (feet, going, rides) = b.body.pushes();
+            let (feet, going, rides, on) = b.body.pushes();
             let is_near = places.iter().any(|p| p.distance(feet) < REACH + 0.4);
             b.body.goes = is_near.then_some([going.x, going.z]);
             if is_near {
-                who.push(Pusher::of(feet, going, rides));
+                who.push(Pusher {
+                    on,
+                    ..Pusher::of(feet, going, rides)
+                });
             }
         }
         let yard = self.yard(cell);
@@ -113,7 +118,11 @@ impl Yards {
         match told {
             Some((time, yards)) => {
                 if let Some(y) = yards.iter().find(|y| y.cell() == Some(cell)) {
-                    let lies = |l: net::Lies| (Vec3::from(l.at), Quat::from_array(l.turn));
+                    let lies = |l: net::Lies| Lie {
+                        on: l.on.map(u16::from),
+                        at: l.at.into(),
+                        turn: Quat::from_array(l.turn),
+                    };
                     let told = y.seen(time).map(|s| Told {
                         thing: s.number,
                         late: Some(lies(s.late)),
