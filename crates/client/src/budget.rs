@@ -21,6 +21,8 @@ const COPIES: f64 = 0.5;
 const LEAST: u32 = 32;
 /// About how long one takes until that has been seen, in milliseconds.
 const FIRST_GUESS: f64 = 0.004;
+/// Less time than this is none: only sums that were rounded leave it.
+const NOTHING: f64 = 1e-9;
 
 pub struct Budget {
     most: f64,
@@ -63,7 +65,7 @@ impl Budget {
     /// Whether another piece may go after `done` of its kind, up to this share of the whole. The first one
     /// always may, or a picture that takes long would stop loading for good.
     pub fn goes_on(&self, done: u32, share: f64, clock: impl Fn() -> f64) -> bool {
-        done == 0 || self.is_endless() || self.left(share, clock()) > 0.0
+        done == 0 || self.is_endless() || self.left(share, clock()) > NOTHING
     }
 
     /// So many copies went to the card in so many milliseconds.

@@ -25,6 +25,7 @@ use crate::floats::floats;
 use crate::moves::Moves;
 use crate::others::Other;
 use crate::params::Choice;
+use crate::ready;
 use crate::steeds::{Steed, ride_of};
 use crate::under::{Seen, Under};
 use crate::who::Who;
@@ -61,7 +62,7 @@ enum State {
 
 enum News {
     /// The file, and what is in it.
-    File(Vec<u8>, Result<Hero, String>),
+    File(Vec<u8>, Box<Result<Hero, String>>),
     Painter(Box<HeroPainter>),
     Failed(String),
 }
@@ -114,7 +115,7 @@ impl Body {
         let news = self.inbox.borrow_mut().take();
         match news {
             Some(News::File(file, read)) => {
-                (self.file, self.read) = (Rc::new(file), Some(read));
+                (self.file, self.read) = (Rc::new(file), Some(*read));
                 self.state = State::Here;
             }
             Some(News::Painter(p)) => {
@@ -133,7 +134,7 @@ impl Body {
                         Ok(file) => {
                             let read = move || (read(&file), file);
                             let (read, file) = ready::aside(read).await;
-                            News::File(file, read)
+                            News::File(file, Box::new(read))
                         }
                         Err(e) => News::Failed(e),
                     };
