@@ -1196,6 +1196,10 @@ impl App {
         if !self.still {
             self.pace.passed(dt, r.frame_number() + 1);
         }
+        #[cfg(not(target_arch = "wasm32"))]
+        if r.most_in_flight > 1 {
+            r.most_in_flight = most_ahead(&self.params, self.taken.share).min(self.pace.ahead);
+        }
         // Pictures for comparing are always whole.
         let part = if self.still { 1.0 } else { self.pace.part };
         r.set_part(self.part.unwrap_or(part));
@@ -1319,6 +1323,7 @@ impl App {
         while self.done_seen < r.submits_done() {
             self.done_seen += 1;
             let (frame, row) = self.frame_of_submit[self.done_seen as usize % 64];
+            self.pace.waited(r.waited(self.done_seen) as f32);
             if !self.taken.clock {
                 self.pace.answered(frame, r.busy(self.done_seen) as f32);
             }
@@ -2026,9 +2031,9 @@ impl App {
     }
 }
 
-/// So many pictures may be under way at the card. The app hears the screen's own beat, so for it more than two
-/// would only be a line that every key waits behind, and one that a card with little to spare never works off.
+/// So many pictures may be under way at the card. The app hears the screen's own beat, so for it a longer line would
+/// only be one that every key waits behind.
 fn most_ahead(params: &Params, share: Share) -> u64 {
-    let most = if cfg!(target_arch = "wasm32") { 4 } else { 2 };
+    let most = if cfg!(target_arch = "wasm32") { 4 } else { 3 };
     params.ahead.min(share.ahead()).min(most)
 }
