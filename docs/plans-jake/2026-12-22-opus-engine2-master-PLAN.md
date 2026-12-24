@@ -817,6 +817,26 @@ Nothing is open. All settled on 2026-12-22:
 
 Newest first. Each line says what the plan said, what happened, and what replaced it.
 
+- **2026-12-24, release 36 online (00:02).** Swimming, diving, lifts, ferries, horse, camel, boar, sailboat, crates,
+  the Undercroft, two tabs in one world on this laptop. 419 MB for ten zones. Seen in pictures: camel, boar, boat,
+  swimming, two lifts, the other player on foot, on a camel and in the sea. Not filmed: the whale, the crowd
+  by night and in the meadow, the boat on a phone, diving as anybody but the spirit.
+  Known faults, for 37: others' boats don't follow the waves and others lean too little; Mossgate's pond is
+  wider than its hollow and looks like a turquoise wall from below; private windows in Safari; two lifts lose
+  you (Cratefall's course lift, Brasscap's Powder Hoist on the board); edges of a house glowed in one
+  picture and in none of the 120 taken at the same place after it.
+- **2026-12-23, the quiet test.** Load 5 to 11, headless, old and new in turns: the slowest corner went from 11.3
+  to 9.7 ms, Pine Hollow at 2234 rows from 18.4 to 11.6 ms. 120 FPS needs 8.3 and isn't proven. The next goal is 7,
+  by the cost of pixels, with the same detail. 200 other people cost 2.65 ms in Glowfen, over the limit of 1:
+  Rook and the spirit had no light bodies for far away, and the lookup of light does too much.
+- **2026-12-23, the first visit, measured in the quiet.** At 50 Mbit/s the line is the limit, not shaders:
+  "Fly early" after 11.7 s in Chrome and 12.7 in Safari's engine, all in view sharp after 23.0 and 26.5 s. Of 71 to
+  77 MB only 19 to 24 are needed. Goal 5 to 6 s: plant maps out of the zones' fronts, half-metre step out of
+  the coarse look, nothing ahead before one can fly.
+- **2026-12-23, solid shapes made while loading: dropped.** They need 10.6 MB of drawn shapes where 1.3 MB of
+  solids do, take 15 times as long and fit only 76% of the land.
+- **2026-12-23, copies with their own light.** Copies are written out today only because each has its own light:
+  27 MB. One shape plus the light of each copy should save 12 to 18 MB. Goes into the next packing.
 - **2026-12-23, release 35 online (22:18).** Pine Hollow's mines and Cratefall's four halls, bridges that
   hold, winds home, gliding, climbing, the camera at walls, a map around you. 451 MB for ten zones.
   The trees' cure costs 2% of a picture at Pine Hollow in the undisturbed round (19.92 to 20.32 ms at 2234

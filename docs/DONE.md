@@ -22,7 +22,7 @@ The slowest corner is the place (34,35) on the grid, next to Pine Hollow.
 ## Size and loading
 
 - [ ] **All ten zones under 240 MB.** Proof: the sum of the files online. Now
-      451 MB. About 365 is possible without any change of the picture. The rest
+      419 MB. About 365 is possible without any change of the picture. The rest
       changes the zones, so Jake sees each pair of pictures first.
 - [ ] **"Fly early" within 6 seconds** at 50 Mbit/s, in Chrome and in Safari's
       engine at phone size. Proof: the first-visit timeline, quiet. Now 11.7
@@ -49,11 +49,13 @@ The slowest corner is the place (34,35) on the grid, next to Pine Hollow.
 - [ ] **All 28 ladders, up and down,** on and off at both ends, for the spirit
       and every hero. Proof: one table from the cloud test, no gap in it.
 - [ ] **Two lifts keep you:** Cratefall's course lift while you walk or run on
-      it, and Brasscap's Powder Hoist on the board. Proof: ten rounds each.
+      it, and Brasscap's Powder Hoist on the board. Proof: ten rounds each in
+      the real zones, and no head in a beam.
 - [ ] **Nobody gets stuck.** Proof: 600 random walks in each zone end free, and
       no open passage is closed.
 - [ ] **The pond in Mossgate** ends at its bank. Proof: no water over open
-      ground in any zone, and pictures from below.
+      ground in any zone, and pictures from below. Cratefall's lake has a strip
+      over the meadow by the race track.
 
 ## Rides
 
@@ -95,3 +97,6 @@ The slowest corner is the place (34,35) on the grid, next to Pine Hollow.
 - [x] Ten zones in one world of 81 × 81, at full detail (`166ec32`)
 - [x] Pine Hollow's mines and Cratefall's four halls (`166ec32`)
 - [x] Gliding, climbing, map, music, the spirit and eight heroes (`166ec32`)
+- [x] The Undercroft below Signal Dunes (`5a6e9da`)
+- [x] Swimming, diving, ferries, horse, camel, boar and sailboat (`5a6e9da`)
+- [x] Two tabs in one world on one computer (`5a6e9da`)
