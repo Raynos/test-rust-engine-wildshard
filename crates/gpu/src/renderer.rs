@@ -648,7 +648,7 @@ impl Renderer {
     }
 
     /// What everybody with bones needs before the picture: all copies, all of the computing, all shadows.
-    fn prepare_people(&self, encoder: &GpuCommandEncoder) {
+    fn prepare_people(&self, encoder: &web_sys::GpuCommandEncoder) {
         let people = || (self.heroes.iter().flatten()).chain(self.others.iter().flatten());
         let near = || {
             let mounts = self.mount.iter().chain(self.steeds.iter().flatten());
