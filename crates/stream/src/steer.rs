@@ -17,6 +17,7 @@
 //! What it can't know is what hills hide, and plants. So the graphics card's own count, a few
 //! frames late, corrects it: up at once, down slowly. It never steers by itself.
 
+use crate::Fill;
 use crate::brain::{BLOCK_TRIS, Brain, Config, NO_CAP, Node, Soft, FAR_PAGE_TRIS, FIXED, MARGIN_MIN, NEAR_ERROR, NEAR_POWER, NO_SLOT, ON, UNSEEN, USED, WHOLE_WITHIN, ZONE_TRIS, key};
 use crate::pool::State;
 use crate::seats::{Needing, loads_to, tighter};
