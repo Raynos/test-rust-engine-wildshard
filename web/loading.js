@@ -544,7 +544,16 @@
       note(`The server gives ${name} again`);
       // A panel that the player closed stays closed.
       if (!renewedBox?.isConnected) return;
-      if (renewed.size) sayRenewed(); else hide(renewedBox);
+      if (renewed.size || unread.size) sayRenewed(); else hide(renewedBox);
+    },
+    /** A piece of this file comes damaged each time, and the loader has given it up. The rest of the file is fine. */
+    unread(address, zone) {
+      const [its, name] = zoneOf(address, zone);
+      tellRefused(address, "stays damaged");
+      note(`A part of ${name} can't be read`);
+      if (its) its.partly = true;
+      unread.add(name);
+      sayRenewed();
     },
     /** A loader died or stood still, and another one has taken over `what` it had. Nobody loses anything, so
      *  only the report says it. */
@@ -599,16 +608,20 @@
     if (panels.firstChild) show(panels.firstChild);
     else panels.remove();
   }
-  const renewed = new Set();
+  const renewed = new Set(), unread = new Set();
   let renewedBox = null;
   function sayRenewed() {
     hide(renewedBox);
     const box = renewedBox = notice("renewed"), keys = make("div", "keys"), names = [...renewed], it = names.length > 1 ? "them" : "it";
     keys.append(key(button("Reload", () => location.reload()), "R"), key(button("Close", () => hide(renewedBox)), "X"));
+    // The Mac app says the same (`lacks` in `crates/app/src/ui.rs`), with other advice.
+    const damaged = [...unread].filter((name) => !renewed.has(name));
+    if (damaged.length) box.append(make("p", "", `A part of the world can't be read: ${both(damaged)}. Everything else goes on. Reload the page to load it afresh.`));
     // Most of the zones at once: that is an update, and ten names wouldn't say so.
-    box.append(make("p", "", names.length > 3
+    if (names.length) box.append(make("p", "", names.length > 3
       ? "A new version of the world is here. What has loaded stays, but the rest of this version is no longer there. Reload the page to get the new one."
-      : `The server no longer gives this version of ${both(names)}, so the rest of ${it} is missing. The page asks for ${it} again now and then, and everything else goes on. Reload the page to load ${it} afresh.`), keys);
+      : `The server no longer gives this version of ${both(names)}, so the rest of ${it} is missing. The page asks for ${it} again now and then, and everything else goes on. Reload the page to load ${it} afresh.`));
+    box.append(keys);
     show(box);
   }
   /** Lies over the menu, the loading screen and the flight: it has to be read wherever the player is. They can
@@ -659,7 +672,7 @@
     // `flows` is about the whole line; a zone that isn't open yet says itself that it goes on.
     if (data.step === "flows") restBroke = false;
     if (data.step === "broken" && (gone || zones[data.zone]?.opened)) restBroke = true;
-    if (gone && !faulty && ["rest", "part", "too_much", "changed", "back", "left", "replaced", "slower", "faster"].includes(data.step)) LOADER[data.step](data.value, zones[data.zone]);
+    if (gone && !faulty && ["rest", "part", "too_much", "changed", "unread", "back", "left", "replaced", "slower", "faster"].includes(data.step)) LOADER[data.step](data.value, zones[data.zone]);
     if (!gone && !faulty) LOADER[data.step]?.(data.value, zones[data.zone] ?? reading());
   };
   // The service worker waits for the page's own files (`tools/pages/isolate.js`).
@@ -1071,7 +1084,8 @@
   /** Kinds of trouble by what the loader says. Whatever else it is, the line broke. */
   const SORTS = [[/\bstatus \d+/, (why) => `the server said ${/\bstatus (\d+)/.exec(why)[1]}`], [/too early/, () => "the answer ended too early"],
     [/another part|more of it here/, () => "another part than asked for"], [/ for [\d.]+ s|within [\d.]+ s|took too long/, () => "nothing came for too long"],
-    [/has changed since/, () => "another file than the world was made with"], [/without anything in it/, () => "an empty answer"]];
+    [/has changed since/, () => "another file than the world was made with"], [/without anything in it/, () => "an empty answer"],
+    [/stays damaged/, () => "a piece of it stays damaged"]];
   const sortOf = (why) => SORTS.find(([is]) => is.test(why))?.[1](why) ?? "the line broke";
   const fileAnd = (text, sort) => `${/([\w-]+\.[a-z]+)(?=[?:\s]|$)/.exec(String(text).split(/[?#]/)[0])?.[1] ?? "a file"}: ${sort}`;
   function trouble(text, sort) {
