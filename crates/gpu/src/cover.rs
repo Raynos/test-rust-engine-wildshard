@@ -24,14 +24,14 @@ pub const HIDERS: u32 = 8_192;
 const POINTS: u32 = 288;
 const LEVELS: u32 = 4;
 /// To each pixel of the small depth picture, which is a quarter of the screen's. pyramid.wgsl counts on 4.
-const SAMPLES: u32 = 4;
+pub(crate) const SAMPLES: u32 = 4;
 /// Radius as a share of half the screen's height: hardly worth it, large, and no limit.
 const SIZES: [f64; 3] = [0.02, 0.08, 1e9];
 const DRAW_BYTES: u32 = 16;
 
 // GPUShaderStage and GPUTextureUsage values, from the WebGPU specification.
 const VERTEX: u32 = 1;
-const COMPUTE: u32 = 4;
+pub(crate) const COMPUTE: u32 = 4;
 const TEXTURE_BINDING: u32 = 0x4;
 const STORAGE_BINDING: u32 = 0x8;
 const RENDER_ATTACHMENT: u32 = 0x10;
@@ -53,6 +53,8 @@ pub(crate) struct Screen {
     depth: GpuTexture,
     grid: GpuTexture,
     depth_pass: Object,
+    /// Draws on top of what is there.
+    pub(crate) more_pass: Object,
     pyramid: GpuBindGroup,
     groups: [u32; 2],
     /// For the steps of the cut that ask: see `asked`.
@@ -92,7 +94,7 @@ fn bind(gpu: &Gpu, layout: &GpuBindGroupLayout, parts: Vec<(u32, JsValue)>) -> G
 }
 
 /// Frame and pages at 0 and 1, then these buffers from 3 on, as in the steps of the cut.
-fn world_group(
+pub(crate) fn world_group(
     gpu: &Gpu,
     pools: &Pools,
     stage: u32,
@@ -280,12 +282,21 @@ impl Cover {
             ("depthStoreOp", "store".into()),
             ("depthClearValue", 0.into()),
         ]);
+        let more = obj(&[
+            ("view", view(&depth)?),
+            ("depthLoadOp", "load".into()),
+            ("depthStoreOp", "store".into()),
+        ]);
         Ok(Screen {
             depth,
             grid,
             depth_pass: obj(&[
                 ("colorAttachments", Array::new().into()),
                 ("depthStencilAttachment", attachment.into()),
+            ]),
+            more_pass: obj(&[
+                ("colorAttachments", Array::new().into()),
+                ("depthStencilAttachment", more.into()),
             ]),
             pyramid,
             groups,
@@ -324,6 +335,11 @@ impl Cover {
             pass.draw_indirect_with_u32(&self.args, 0);
             pass.end();
         }
+        self.pyramid(encoder, screen);
+    }
+
+    /// From the depth picture as it is now.
+    pub(crate) fn pyramid(&self, encoder: &GpuCommandEncoder, screen: &Screen) {
         let pass = encoder.begin_compute_pass();
         pass.set_pipeline(&self.pyramid.0);
         pass.set_bind_group(0, Some(&screen.pyramid));

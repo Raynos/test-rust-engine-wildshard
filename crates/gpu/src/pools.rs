@@ -19,7 +19,7 @@ use crate::rows::*;
 pub(crate) const MAP_READ: u32 = 0x1;
 pub(crate) const COPY_SRC: u32 = 0x4;
 pub(crate) const COPY_DST: u32 = 0x8;
-const INDEX: u32 = 0x10;
+pub(crate) const INDEX: u32 = 0x10;
 pub(crate) const UNIFORM: u32 = 0x40;
 pub(crate) const STORAGE: u32 = 0x80;
 pub(crate) const INDIRECT: u32 = 0x100;
@@ -36,7 +36,7 @@ pub struct Pools {
     pub(crate) frame: GpuBuffer,
     pub(crate) pages: GpuBuffer,
     near_pages: GpuBuffer,
-    placed: GpuBuffer,
+    pub(crate) placed: GpuBuffer,
     pub(crate) seen: GpuBuffer,
     pub(crate) entries: GpuBuffer,
     pub(crate) tables: GpuBuffer,
@@ -498,6 +498,13 @@ impl Pools {
             changes: Cell::default(),
             cut,
         })
+    }
+
+    /// As `world_plain`, with other rows for the seen ones.
+    pub(crate) fn world_with_rows(&self, gpu: &Gpu, rows: &GpuBuffer) -> GpuBindGroup {
+        let mut parts = self.world_parts.clone();
+        parts.iter_mut().filter(|p| p.0 == 3).for_each(|p| p.1 = obj(&[("buffer", rows.into())]).into());
+        with_pictures(gpu, &self.world_layout, &parts, &self.empty_views)
     }
 
     /// Shaders see this picture of the sky from now on, or none.
