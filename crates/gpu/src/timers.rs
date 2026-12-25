@@ -57,8 +57,9 @@ pub struct GpuSample {
     /// Clusters of all kinds that passed those tests and turned out hidden by their own ball, and their triangles.
     pub hidden_in_cull: u32,
     pub hidden_triangles: u32,
-    /// Clusters that may hide others: see `cover::HIDERS`.
+    /// Clusters that may hide others, and those of them there was no room for: see `PoolSizes::hiders`.
     pub hiders: u32,
+    pub hiders_left_out: u32,
     /// Clusters, copies or triangles left out because a list was full. Always 0 in a good run.
     pub lost: u32,
     /// 0 if all found room. Otherwise the first rank left out (see `ws_rank` in cut.wgsl): from
@@ -259,14 +260,18 @@ impl Timers {
             (self.lists * size_of::<DrawArgs>()) as u32,
         );
         if let Some(hiders) = hiders {
-            let at = (self.lists - NOTES) * size_of::<DrawArgs>() + offset_of!(DrawArgs, base);
-            let _ = encoder.copy_buffer_to_buffer_with_u32_and_u32_and_u32(
-                hiders,
-                4,
-                &slot.buffer,
-                TIME_BYTES + at as u32,
-                4,
-            );
+            // How many there are, and how many are drawn.
+            for (from, note) in [(16, 0), (4, 2)] {
+                let row = (self.lists - NOTES + note) * size_of::<DrawArgs>();
+                let at = row + offset_of!(DrawArgs, base);
+                let _ = encoder.copy_buffer_to_buffer_with_u32_and_u32_and_u32(
+                    hiders,
+                    from,
+                    &slot.buffer,
+                    TIME_BYTES + at as u32,
+                    4,
+                );
+            }
         }
     }
 
@@ -328,6 +333,8 @@ impl Timers {
             hidden_in_cull: args[self.lists - NOTES + 2].count,
             hidden_triangles: args[self.lists - NOTES + 2].instances,
             hiders: args[self.lists - NOTES].base as u32,
+            hiders_left_out: (args[self.lists - NOTES].base as u32)
+                .saturating_sub(args[self.lists - NOTES + 2].base as u32),
             short: args[self.lists - NOTES].first_instance,
             copies_looked_at: args[self.lists - NOTES + 1].count,
             seen: args[self.lists - NOTES + 1].instances,

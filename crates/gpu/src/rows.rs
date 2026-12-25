@@ -420,6 +420,8 @@ pub struct PoolSizes {
     pub seen: u32,
     /// Pages in the cut.
     pub entries: u32,
+    /// Clusters that may hide others: see `cover.rs`. If there are more, the largest are taken.
+    pub hiders: u32,
     /// Copies of models near enough to be looked at.
     pub spots: u32,
     /// `Chore`s of wgsl/cut.wgsl: portions of 16 parts of the copies in view.
@@ -503,6 +505,8 @@ impl PoolSizes {
         seen: 393_216,
         // The list of the streamer, and one for each zone and block of zones.
         entries: 196_608,
+        // 19,409 at the fullest corner while one turns.
+        hiders: 32_768,
         spots: 262_144,
         chores: 131_072,
         // All 1,713 zones that show models from 6 km up ask for 1,540,000 together at most.
@@ -538,6 +542,8 @@ impl PoolSizes {
     pub const SMALL: PoolSizes = PoolSizes {
         pages: 24_000,
         tiles: 8_192,
+        // A phone held sideways has 11,381 at the fullest corner, and a small laptop 8,511.
+        hiders: 14_336,
         indices: 14 * 1024 * 1024,
         // The maps of plants round the camera only: 244 blocks at most in the ten zones.
         field_words: FIELD_MAPS + 288 * FIELD_BLOCK_WORDS,
@@ -578,6 +584,7 @@ impl PoolSizes {
             + n(self.table_words(), 4)
             + n(self.instances, size_of::<InstanceRow>())
             + n(self.spaces, size_of::<ZoneRow>())
+            + n(self.hiders, size_of::<PlacedRow>())
             + n(self.materials, size_of::<MaterialRow>())
             + n(
                 self.live + self.tex_table + self.indices + self.field_words,

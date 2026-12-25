@@ -185,6 +185,8 @@ pub enum Now {
     HiddenTriangles,
     /// Clusters large enough on the screen to hide others.
     Hiders,
+    /// Those there was no room for: the smallest.
+    HidersLeftOut,
     /// How far everything keeps its detail, of the distance it should.
     Quality,
     /// How full each of the streamer's own limits is, in the order of `STREAM_LIMITS`.
@@ -779,6 +781,7 @@ pub fn results(f: &Facts) -> String {
         ("clusters_hidden_in_cull", Now::HiddenInCull),
         ("triangles_hidden_in_cull", Now::HiddenTriangles),
         ("hiders", Now::Hiders),
+        ("hiders_left_out", Now::HidersLeftOut),
         ("left_out", Now::LeftOut),
         ("crowded", Now::Crowded),
         ("crowded_from", Now::CrowdedFrom),

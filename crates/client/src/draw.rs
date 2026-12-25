@@ -1371,6 +1371,7 @@ impl App {
                 (Now::HiddenInCull, s.hidden_in_cull),
                 (Now::HiddenTriangles, s.hidden_triangles),
                 (Now::Hiders, s.hiders),
+                (Now::HidersLeftOut, s.hiders_left_out),
                 (Now::LeftOut, s.lost),
             ] {
                 self.shared.put(now, v as f64);

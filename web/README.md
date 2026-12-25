@@ -642,7 +642,8 @@ interface Results1 {
             clusters_hidden: number; copies_hidden: number;
             // left out after that, each for its own ball: clusters of all kinds, and their triangles
             clusters_hidden_in_cull: number; triangles_hidden_in_cull: number;
-            hiders: number;       // clusters large enough to hide others; the first 8,192 are used
+            hiders: number;       // clusters large enough to hide others
+            hiders_left_out: number; // the smallest of them, when there was no room for all
             left_out: number;
             // 1 is full detail. When those lists would fill, everything changes to coarser
             // shapes nearer to the eye (detail), and copies of models more so (copy_detail),

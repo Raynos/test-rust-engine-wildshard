@@ -19,7 +19,9 @@ const CUT_PAGES: &str = include_str!("wgsl/cut_pages.wgsl");
 const CUT_COPIES: &str = include_str!("wgsl/cut_copies.wgsl");
 const CUT_PARTS: &str = include_str!("wgsl/cut_parts.wgsl");
 const HIDDEN: &str = include_str!("wgsl/hidden.wgsl");
+const COVER_STEPS: &str = include_str!("wgsl/cover_steps.wgsl");
 const COVER: &str = include_str!("wgsl/cover.wgsl");
+const COVER_ROOM: &str = include_str!("wgsl/cover_room.wgsl");
 const COVER_DRAW: &str = include_str!("wgsl/cover_draw.wgsl");
 pub const PYRAMID: &str = include_str!("wgsl/pyramid.wgsl");
 const PLANT: &str = include_str!("wgsl/plant.wgsl");
@@ -265,7 +267,12 @@ pub const ASKS: [bool; 12] = [
 
 /// Picks what hides other things.
 pub fn cover() -> String {
-    format!("{WORLD}{CUT}{CELL_TABLE}{COVER}")
+    format!("{WORLD}{CUT}{CELL_TABLE}{COVER_STEPS}{COVER}")
+}
+
+/// Leaves out the smallest of them if there is no room for all.
+pub fn cover_room() -> String {
+    format!("{WORLD}{COVER_STEPS}{COVER_ROOM}")
 }
 
 /// Draws it.
@@ -401,7 +408,7 @@ mod tests {
         {
             assert_eq!(code.contains("fn ws_hidden("), asks, "{entry}");
         }
-        for code in [cover(), cover_draw(), PYRAMID.into()] {
+        for code in [cover(), cover_room(), cover_draw(), PYRAMID.into()] {
             check(&code);
         }
         check(TONE);

@@ -18,16 +18,13 @@ use crate::rows::PlacedRow;
 use crate::timers::{Pass, Timers};
 use crate::wgsl;
 
-/// Clusters that may hide others. The nearest ones come from the first pages of the cut.
-pub const HIDERS: u32 = 8_192;
 /// Points of a cluster with all its 96 triangles.
 const POINTS: u32 = 288;
 const LEVELS: u32 = 4;
 /// To each pixel of the small depth picture, which is a quarter of the screen's. pyramid.wgsl counts on 4.
 const SAMPLES: u32 = 4;
-/// Radius as a share of half the screen's height: hardly worth it, large, and no limit.
-const SIZES: [f64; 3] = [0.02, 0.08, 1e9];
-const DRAW_BYTES: u32 = 16;
+/// `Hide` in wgsl/cover_steps.wgsl: the draw, how many there are, and how many of each size.
+const HIDE_WORDS: usize = 6 + 256;
 
 // GPUShaderStage and GPUTextureUsage values, from the WebGPU specification.
 const VERTEX: u32 = 1;
@@ -37,12 +34,15 @@ const STORAGE_BINDING: u32 = 0x8;
 const RENDER_ATTACHMENT: u32 = 0x10;
 
 pub(crate) struct Cover {
-    /// For the large hiders, then for the rest.
+    /// For all hiders, and for the largest if there is no room for all.
     pick: ([GpuComputePipeline; 2], GpuBindGroup),
+    /// Whether there is, and how often the second has to run: never, or once for each page.
+    room: (GpuComputePipeline, GpuBindGroup),
+    again: GpuBuffer,
     draw: (GpuRenderPipeline, GpuBindGroup),
     pyramid: (GpuComputePipeline, GpuBindGroupLayout),
     hiders: GpuBuffer,
-    /// How many hiders there are is its second word.
+    /// Its second word is how many hiders are drawn, and its fifth how many there are.
     pub(crate) args: GpuBuffer,
     fresh: GpuBuffer,
     first_pass: Object,
@@ -122,7 +122,7 @@ fn world_group(
 }
 
 impl Cover {
-    pub(crate) const PIPELINES: usize = 4;
+    pub(crate) const PIPELINES: usize = 5;
 
     /// `before` of the engine's own pipelines are there already.
     pub(crate) async fn new(
@@ -132,13 +132,17 @@ impl Cover {
         before: usize,
     ) -> Result<Cover, String> {
         let (ro, rw) = ("read-only-storage", "storage");
-        let bytes = HIDERS as u64 * size_of::<PlacedRow>() as u64;
+        let bytes = pools.sizes.hiders as u64 * size_of::<PlacedRow>() as u64;
         let hiders = buffer(gpu, "hiders", bytes, STORAGE)?;
         let usage = STORAGE | INDIRECT | crate::pools::COPY_DST;
-        let args = buffer(gpu, "hiders' draw", DRAW_BYTES as u64, usage | COPY_SRC)?;
+        let words = HIDE_WORDS as u64 * 4;
+        let args = buffer(gpu, "hiders' draw", words, usage | COPY_SRC)?;
+        let again = buffer(gpu, "hiders again", 12, STORAGE | INDIRECT)?;
         let usage = COPY_SRC | crate::pools::COPY_DST;
-        let fresh = buffer(gpu, "fresh hiders' draw", DRAW_BYTES as u64, usage)?;
-        pools.write(&fresh, 0, &[POINTS, 0, 0, 0]);
+        let fresh = buffer(gpu, "fresh hiders' draw", words, usage)?;
+        let mut none = [0; HIDE_WORDS];
+        none[0] = POINTS;
+        pools.write(&fresh, 0, &none);
 
         let device = &gpu.device;
         let module = |code: String| {
@@ -155,6 +159,8 @@ impl Cover {
             (&args, rw),
         ];
         let (pick_layout, pick_group) = world_group(gpu, pools, COMPUTE, &parts);
+        let parts = [(&hiders, ro), (&args, rw), (&again, rw)];
+        let (room_layout, room_group) = world_group(gpu, pools, COMPUTE, &parts);
         let parts = [(&hiders, ro), (&pools.instances, ro)];
         let (draw_layout, draw_group) = world_group(gpu, pools, VERTEX, &parts);
 
@@ -173,12 +179,12 @@ impl Cover {
         let pyramid_layout = layout(gpu, &parts);
 
         let compute =
-            |code: String, layout: &GpuBindGroupLayout, sizes: Option<&[f64]>| -> (Promise, _) {
+            |code: String, layout: &GpuBindGroupLayout, again: Option<bool>| -> (Promise, _) {
                 let m = module(code);
                 let step = obj(&[("module", (&m).into())]);
-                if let Some(&[least, most]) = sizes {
-                    let sizes = obj(&[("LEAST", least.into()), ("MOST", most.into())]);
-                    set(&step, "constants", &sizes);
+                if let Some(again) = again {
+                    let again = obj(&[("AGAIN", f64::from(u8::from(again)).into())]);
+                    set(&step, "constants", &again);
                 }
                 let d = obj(&[
                     ("layout", layout_of(layout).into()),
@@ -207,10 +213,13 @@ impl Cover {
             let p = device.create_render_pipeline_async(d.unchecked_ref());
             (p.unchecked_into(), m)
         };
-        let pick = |sizes| compute(wgsl::cover(), &pick_layout, Some(sizes));
+        let pick = |again| compute(wgsl::cover(), &pick_layout, Some(again));
         let orders = vec![
-            Order::new("large hiders", || pick(&SIZES[1..])),
-            Order::new("small hiders", || pick(&SIZES[..2])),
+            Order::new("hiders", || pick(false)),
+            Order::new("largest hiders", || pick(true)),
+            Order::new("room for hiders", || {
+                compute(wgsl::cover_room(), &room_layout, None)
+            }),
             Order::new("depth in steps", || {
                 compute(wgsl::PYRAMID.into(), &pyramid_layout, None)
             }),
@@ -221,11 +230,14 @@ impl Cover {
         let first_pass = obj(&[]);
         timers.time(&first_pass, Pass::Cull, true, false);
         let mut done = done.into_iter();
-        let mut next = || done.next().expect_throw("four pipelines");
-        let [large, small, pyramid] = [next(), next(), next()].map(|p| p.unchecked_into());
+        let mut next = || done.next().expect_throw("five pipelines");
+        let [all, largest, room, pyramid] =
+            [next(), next(), next(), next()].map(|p| p.unchecked_into());
         let draw = next().unchecked_into();
         Ok(Cover {
-            pick: ([large, small], pick_group),
+            pick: ([all, largest], pick_group),
+            room: (room, room_group),
+            again,
             draw: (draw, draw_group),
             pyramid: (pyramid, pyramid_layout),
             hiders,
@@ -307,14 +319,19 @@ impl Cover {
             0,
             &self.args,
             0,
-            DRAW_BYTES,
+            HIDE_WORDS as u32 * 4,
         );
         let pass = encoder.begin_compute_pass_with_descriptor(self.first_pass.unchecked_ref());
-        pass.set_bind_group(0, Some(&self.pick.1));
-        for size in &self.pick.0 {
-            pass.set_pipeline(size);
-            pass.dispatch_workgroups(pages.div_ceil(64));
-        }
+        let ([all, largest], hiders) = &self.pick;
+        pass.set_bind_group(0, Some(hiders));
+        pass.set_pipeline(all);
+        pass.dispatch_workgroups(pages.div_ceil(64));
+        pass.set_bind_group(0, Some(&self.room.1));
+        pass.set_pipeline(&self.room.0);
+        pass.dispatch_workgroups(1);
+        pass.set_bind_group(0, Some(hiders));
+        pass.set_pipeline(largest);
+        pass.dispatch_workgroups_indirect_with_u32(&self.again, 0);
         pass.end();
         if let Ok(pass) = encoder.begin_render_pass(screen.depth_pass.unchecked_ref()) {
             pass.set_pipeline(&self.draw.0);
@@ -332,7 +349,7 @@ impl Cover {
     }
 
     pub(crate) fn destroy(&self) {
-        for b in [&self.hiders, &self.args, &self.fresh] {
+        for b in [&self.hiders, &self.args, &self.again, &self.fresh] {
             b.destroy();
         }
     }
