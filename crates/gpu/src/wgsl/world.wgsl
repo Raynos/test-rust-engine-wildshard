@@ -8,7 +8,8 @@ struct Frame {
   cam_cell: vec4i,           // xy = cell; z = 1 while pixels name their shape; w: 1 looks for holes, 2 for missing colours, 4 loses some,
                              // 8 has a sea of cloud round the land
   screen: vec4f,             // width, height, 1/width, 1/height
-  blend: vec4f,              // real shaders fully in at x metres, fully out at y; z = the sky's look
+  blend: vec4f,              // real shaders fully in at x metres, fully out at y; z = the sky's look;
+                             // w = how much of the sky belongs to a zone that is open below: `ws_sunk`
   right: vec4f, up: vec4f, forward: vec4f,   // right and up reach the edge of the view; forward.w
                              // = metres to the near plane
   world: vec4f,              // least x, z and greatest x, z of the land, relative to the camera

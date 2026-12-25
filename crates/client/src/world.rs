@@ -56,7 +56,7 @@ use crate::plants::{self, Eye, Tile};
 use crate::pushed::{Pushed, WIDE, WIDE_AT};
 use crate::report::{Parts, part};
 use crate::rooms::{News, Room, Rooms, Rows, Took, Want};
-use crate::skies::{Own, Skies, is_cheap, shares_of_light};
+use crate::skies::{Own, Skies, is_cheap, is_open_below, shares_of_light};
 use crate::steering;
 use crate::steps::group_name;
 use crate::waiting::{Call, REACH, Taken};
@@ -1153,6 +1153,7 @@ impl World {
                 share: s.share,
                 // The engine's own sky is a plain one.
                 cheap: own.is_none() || is_cheap(&k.name),
+                open: is_open_below(&k.name),
             };
             shaders[i] = own.and_then(|_| k.sky_job());
             let shut = shut.map(|_| space_row(&k.brief.space, &k.brief.head.bounds));

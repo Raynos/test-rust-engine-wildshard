@@ -29,6 +29,13 @@ pub fn is_cheap(zone: &str) -> bool {
     CHEAP.contains(&zone)
 }
 
+/// Zones without ground, whose sky one also sees below: their neighbours' deep sides sink into it.
+const OPEN_BELOW: [&str; 1] = ["sky-reach"];
+
+pub fn is_open_below(zone: &str) -> bool {
+    OPEN_BELOW.contains(&zone)
+}
+
 /// What there is of a zone's own sky.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Own {

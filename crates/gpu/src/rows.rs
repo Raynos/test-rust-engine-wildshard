@@ -575,6 +575,8 @@ pub struct SkyView {
     pub share: f32,
     /// In full it costs the card less than a smaller picture of it would. See `View::small_sky`.
     pub cheap: bool,
+    /// Its zone has no ground: down there one sees its sky, and the neighbours' sides sink into that. `ws_sunk`.
+    pub open: bool,
 }
 
 /// What waits in front of the sky until it has its right shape.
@@ -641,6 +643,15 @@ pub struct View {
 }
 
 impl View {
+    /// How much of the sky belongs to zones without ground, like Sky Reach, 0 to 1. Goes with the sea of cloud.
+    /// The neighbours of such a zone stand round it as walls that go down as far as their caves do, and end in a
+    /// straight line above its clouds, which lie at -238 at the highest. So `ws_sunk` in shade.wgsl lets their sides go
+    /// over into its sky, unevenly, from the foot of the roads on. Whoever is in the neighbour itself sees all of it.
+    pub fn open_below(&self) -> f32 {
+        let open = self.skies.iter().filter(|s| s.open && self.sea.is_some());
+        open.map(|s| s.share).sum()
+    }
+
     /// Fills the shader's record. The world is drawn relative to the camera, so nothing
     /// loses precision far from the centre. Depth is reversed: 1 is near, 0 is infinity.
     pub fn row(&self, width: u32, height: u32) -> FrameRow {
@@ -687,7 +698,7 @@ impl View {
                 1.0 / width as f32,
                 1.0 / height as f32,
             ],
-            blend: [self.blend.0, self.blend.1, self.sky_look, 0.0],
+            blend: [self.blend.0, self.blend.1, self.sky_look, self.open_below()],
             right: axis(Vec3::X, aspect / f),
             up: axis(Vec3::Y, 1.0 / f),
             forward: (self.rotation * Vec3::NEG_Z).extend(self.near).into(),

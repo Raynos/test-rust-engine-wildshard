@@ -501,7 +501,8 @@ state(): "loading" | "running" | "done" | "error" | "restarting"
 // `testMode` also takes `hide` and `within`, as in the address, `bare`: no plants, and
 // `still`: wind, water, light and the steering of detail stand still, for comparing pictures.
 // `showHidden` draws also what near ground and buildings hide; the picture must stay the same.
-// `noSea` leaves out the sea of cloud round the world, to see what it costs.
+// `noSea` leaves out the sea of cloud round the world, and the way neighbours sink into Sky Reach's
+// clouds, to see what they cost.
 // `backs` paints cyan what a zone's own shader would draw without its colours, and `gaps` takes
 // them from one page of twenty, to see that the test finds it.
 // `names` gives every pixel a colour that names its cluster and copy instead of its light, the

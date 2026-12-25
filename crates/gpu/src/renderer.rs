@@ -736,7 +736,10 @@ impl Renderer {
         let [w, h] = self.picture().map(|n| n as f32);
         row.screen = [w, h, 1.0 / w, 1.0 / h];
         let small_sky = self.small_sky_pays(view) && !view.names && view.holes.is_none();
-        let there = self.make_sky_picture(view.mist.is_some() || small_sky);
+        let there = self.make_sky_picture(view.mist.is_some() || small_sky || row.blend[3] > 0.0);
+        if !there {
+            row.blend[3] = 0.0;
+        }
         row.mist_from[2] = (there && view.mist.is_some()) as i32;
         self.small_sky = there && small_sky;
         row.mist_from[3] = self.small_sky as i32;

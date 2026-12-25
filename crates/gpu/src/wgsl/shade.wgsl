@@ -169,6 +169,17 @@ fn ws_mist(cell: vec2i, p: PixelIn) -> f32 {
   let away = length(rel);
   return amount * smoothstep(-0.01, 0.02, rel.y / max(away, 1.0)) * smoothstep(150.0, 300.0, away);
 }
+// How deep a neighbour's side is in the clouds of a zone that is open below: `View::open_below`.
+const SUNK_FROM = -60.0;   // metres; the foot of the rock under the roads
+const SUNK_ALL = -190.0;
+fn ws_sunk(p: PixelIn) -> f32 {
+  if (ws_frame.blend.w <= 0.0 || p.pos.y >= SUNK_FROM) { return 0.0; }
+  let at = vec2f(p.pos.x + p.pos.z, p.pos.y) * vec2f(0.013, 0.021);
+  let heaps = ws_noise2(at) * 0.7 + ws_noise2(at * 3.0 + 7.0) * 0.3;
+  let down = saturate((SUNK_FROM - p.pos.y) / (SUNK_FROM - SUNK_ALL));
+  let deep = saturate(down + (heaps - 0.5) * 2.4 * down * (1.0 - down));
+  return ws_frame.blend.w * smoothstep(0.0, 1.0, deep) * smoothstep(0.0, 40.0, p.dist - p.air);
+}
 // So many pixels of the finished picture lie in one of the small picture of the sky, each way: `SKY_SMALLER` in renderer.rs.
 const SKY_SMALLER = 4.0;
 // The sky behind a pixel, with its look in alpha.
