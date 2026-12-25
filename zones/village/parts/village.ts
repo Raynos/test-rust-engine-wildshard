@@ -9,7 +9,7 @@ import { rng } from '../trailer/rng.js';
 import { HOUSES, windmill } from '../trailer/village.js';
 import { noise2 } from '../trailer/rng.js';
 import { eavesMaterial, matterMaterial, plantMaterial, thatchMaterial } from '../shaders/index.ts';
-import { strawPicture } from './straw.ts';
+import { hayPicture, strawPicture, wrapped } from './straw.ts';
 import { height } from './land.ts';
 import { smoke } from './smoke.ts';
 import { swing } from './trees.ts';
@@ -47,7 +47,7 @@ export function worn(): void { WORN.push([9.6, 8.4, 8, 6.6, 1.9] as never); }
 export function village(zone: Zone, clear: Clear): void {
   const r = rng('village') as any;
   const mats: Record<string, Material> = {
-    wall: matterMaterial('plaster'), eavesWall: eavesMaterial('plaster'), eavesWood: eavesMaterial('wood'), eavesGlass: eavesMaterial('glass'), stone: matterMaterial('stone'), wood: matterMaterial('wood'), straw: matterMaterial('straw'), thatch: thatchMaterial(strawPicture(512)),
+    wall: matterMaterial('plaster'), eavesWall: eavesMaterial('plaster'), eavesWood: eavesMaterial('wood'), eavesGlass: eavesMaterial('glass'), stone: matterMaterial('stone'), wood: matterMaterial('wood'), straw: matterMaterial('straw'), thatch: thatchMaterial(strawPicture(512)), hay: thatchMaterial(hayPicture(256), 'hay'),
     // Wisps are loose straw too, but they don't leave with distance.
     // 'grass' in the name: the cook makes nothing solid of what grows. Without it every straw on a roof is something to stand on.
     straws: plantMaterial('loose straw grass', { through: 0.12, rough: 0.75, sway: 0 }), cloth: plantMaterial('washing', { through: 0.45, rough: 0.9, sway: 0.62 }), leafy: plantMaterial('vegetables', { through: 0.4, rough: 0.6, sway: 0.3 }),
@@ -84,7 +84,7 @@ export function village(zone: Zone, clear: Clear): void {
   const heaped = (g: Group, stretches: Leave[]): Group => {
     const straws = g.children.find((c) => c.name === `${g.name} straws`) as Mesh; if (!zone.travel) return g;
     // Seen from its back, a stalk asks for its sun a little way inside the heap, and its foot turned black. So the skin throws no shadow: a core a hand's breadth or two inside it does, down to the same foot, and the stalks throw none.
-    const skin = g.children.find((c) => c.name === `${g.name} straw`) as Mesh, inner = skin.geometry.clone(), box = (inner.computeBoundingBox(), inner.boundingBox!), mid = box.getCenter(new Vector3()), size = box.getSize(new Vector3()), foot = box.min.y;     // the box moves along with the shape
+    const skin = g.children.find((c) => c.name === `${g.name} straw`) as Mesh, inner = (skin.geometry = wrapped(skin.geometry), skin.material = mats.hay, skin.geometry.clone()), box = (inner.computeBoundingBox(), inner.boundingBox!), mid = box.getCenter(new Vector3()), size = box.getSize(new Vector3()), foot = box.min.y;     // the box moves along with the shape
     inner.translate(-mid.x, -foot, -mid.z).scale(1 - 2 * CORE / size.x, 1 - CORE / size.y, 1 - 2 * CORE / size.z).translate(mid.x, foot, mid.z); inner.name = `${g.name} core`;
     const core = new Mesh(inner, skin.material); core.name = inner.name; castsShadow(skin, false); g.add(core);
     const all = straws.geometry, index = all.index!; g.remove(straws);

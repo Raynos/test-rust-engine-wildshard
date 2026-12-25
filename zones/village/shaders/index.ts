@@ -124,7 +124,7 @@ fn surface_village_thatch(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   return s;
 }`,
 });
-export const thatchMaterial = (straw: Texture): SurfaceMaterial => surface(thatch, { straw }, { name: 'thatch' });
+export const thatchMaterial = (straw: Texture, name = 'thatch'): SurfaceMaterial => surface(thatch, { straw }, { name });
 const KIND = { plaster: [0, 0, 0.95], stone: [1, 0.22, 0.9], wood: [2, 0, 0.82], bark: [2, 0.3, 0.9], straw: [3, 0, 1], plain: [4, 0, 0.9], glass: [4, 0, 0.12] } as const;
 export const matterMaterial = (is: keyof typeof KIND): SurfaceMaterial => surface(matter, { kind: KIND[is][0], moss: KIND[is][1], rough: KIND[is][2] }, { name: is });
 /** The same on a mesh that carries `eave`. */

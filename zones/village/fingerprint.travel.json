@@ -46,6 +46,7 @@
   "textures": {
     "clouds": [2621440, 0.497, 0.23],
     "grit": [1048576, 0.157, 1],
+    "hay": [65536, 0.457, 1],
     "land colour": [4194304, 0.346, 1],
     "land mask": [4194304, 0.164, 0.0593],
     "straw": [262144, 0.533, 1]
@@ -72,6 +73,7 @@
     "board light": [480],
     "glass": [24],
     "glass under eaves": [1524],
+    "hay": [3296],
     "leaf": [15464654],
     "loose straw grass": [108626],
     "plain": [55096],
@@ -84,7 +86,7 @@
     "stone # -#": [24],
     "stone -# #": [24],
     "stone -# -#": [12],
-    "straw": [29532],
+    "straw": [26236],
     "thatch": [9576],
     "vegetables": [728148],
     "village_ground": [524288],
