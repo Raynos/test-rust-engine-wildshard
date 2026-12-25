@@ -175,6 +175,8 @@ pub struct Renderer {
     cull_pass: Object,
     /// The same after `cover`, which starts the clock.
     cull_last: Object,
+    /// The same steps for the shadow picture. Its time ends with `SunPicture::pass`.
+    sun_cut: Object,
     tone_target: Object,
     tone_pass: Object,
     warm_pass: Object,
@@ -297,7 +299,7 @@ impl Renderer {
         let warm_light = small("warm light", gpu.light_format)?;
         let (warm_pass, _) = world_pass(&gpu, &warm_light)?;
         timers.time(&warm_pass, Pass::Warm, true, true);
-        let (cull_pass, cull_last) = (obj(&[]), obj(&[]));
+        let (cull_pass, cull_last, sun_cut) = (obj(&[]), obj(&[]), obj(&[]));
         timers.time(&cull_pass, Pass::Cull, true, true);
         timers.time(&cull_last, Pass::Cull, false, true);
         let tone_target = obj(&[("loadOp", "clear".into()), ("storeOp", "store".into())]);
@@ -340,6 +342,7 @@ impl Renderer {
             cover,
             cull_pass,
             cull_last,
+            sun_cut,
             tone_target,
             tone_pass,
             warm_pass,
@@ -740,6 +743,7 @@ impl Renderer {
         let hiding = view.hiding && self.entries > 0;
         row.soft[3] = hiding as u32 as f32;
         let sun = self.sun_due(view, &mut row, frame);
+        let sunned = sun.is_some();
         self.pools.write(&self.pools.frame, 0, &[row]);
         self.write_test(view, number);
 
@@ -763,6 +767,7 @@ impl Renderer {
             frame,
             report.warmed,
             !self.targets.glow.is_empty(),
+            sunned,
         );
         self.submit_list.set(0, encoder.finish().into());
         self.frame_queue.submit_array(&self.submit_list);
@@ -778,7 +783,7 @@ impl Renderer {
     }
 
     /// From pages to draws, all on the graphics card. `wgsl::cut_steps` lists the steps.
-    /// `sun`: for the shadow picture, without the fields of plants and off the clock.
+    /// `sun`: for the shadow picture, without the fields of plants.
     fn cut(&self, encoder: &web_sys::GpuCommandEncoder, hiding: bool, sun: bool) {
         let steps = &self.pools.steps;
         let first = [&steps.spots, &steps.chores, &steps.clusters];
@@ -799,7 +804,7 @@ impl Renderer {
             timed = &self.cull_last;
         }
         let pass = if sun {
-            encoder.begin_compute_pass()
+            encoder.begin_compute_pass_with_descriptor(self.sun_cut.unchecked_ref())
         } else {
             encoder.begin_compute_pass_with_descriptor(timed.unchecked_ref())
         };
@@ -850,6 +855,7 @@ impl Renderer {
         let to_sun = view.sun.filter(|_| self.entries > 0);
         let Some(to_sun) = to_sun else {
             if let Some(old) = self.sun.take() {
+                self.timers.forget(&[Pass::Sun]);
                 self.pools.show_sun(&self.gpu, None);
                 old.destroy();
             }
@@ -857,6 +863,8 @@ impl Renderer {
         };
         if self.sun.is_none() {
             let new = SunPicture::new(&self.gpu).ok()?;
+            self.timers.time(&self.sun_cut, Pass::Sun, true, false);
+            self.timers.time(&new.pass, Pass::Sun, false, true);
             self.pools.show_sun(&self.gpu, Some(new.view.clone()));
             self.sun = Some(new);
         }
