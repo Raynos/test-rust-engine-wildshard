@@ -1184,7 +1184,8 @@ some 40 to 70 m of the player as near shade, and leaves it dark. Ours counts onl
   the whisper-lift one who runs from (1.05, 0, 1.48) at the upper stop. **Still open:** the
   Powder Hoist gains nothing: one stander is carried 115 m further than before and then
   slides, the three others stay behind at the upper stop as before. On balance
-  the cure doesn't help those who walk or run. 41's root-lift has new solids and was not ridden with this cure.
+  the cure doesn't help those who walk or run. 41's root-lift
+  (6bcf69c3) has new solids: 3 of 64 wrong instead of 4, and none new.
 - **Lifts, three open ones:** on Cratefall's course-lift a person at (-78.9, 8, 101) sinks
   through the deck's edge at the upper stop. On Pine Hollow's whisper-lift a runner ends up
   on the cage's roof and is lost at the upper landing. On Mossgate's root-lift, with the new
