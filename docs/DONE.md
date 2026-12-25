@@ -154,12 +154,12 @@ on 25 December against release 40, the files online: page `f1eb4ca8`, engine
       Missing:
       - The cure in the walker. It is written and green in the lift tests, but
         not online: nobody hangs on a ledge that a lift goes down past, or
-        walks onto one. It comes with release 43.
+        walks onto one. It comes with release 44.
       - The 704 rides again with that cure, and the root-lift's 64 before and
         after, by the three rules.
       - Why two runners ended on the roof of the whisper-lift's cage.
       - Two boards that slide off the root-lift's rim while it rests.
-      - The film from the page, all 11 lifts, on release 43.
+      - The film from the page, all 11 lifts, on release 44.
 - [ ] **Nobody gets stuck.** Proof: 600 random walks in each zone end free, and
       no open passage is closed.
       Release 40, the files online, 600 walks in each of the ten zones, among

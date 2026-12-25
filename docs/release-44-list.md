@@ -1,0 +1,60 @@
+# Release 44: clouds, light and rock
+
+> Written by: Claude, 25 December 2026. Split off from release 43, which is the village alone.
+
+## First: the trailer's clouds
+
+The trailer has large white clouds standing over the horizon, ours are thin smears, and that is half the picture on the
+way into the village. Yes when the picture from the path holds beside the film, the price in milliseconds is known on the
+computer and on a phone, and each zone says for itself whether it has such clouds.
+
+## The headline: light and rock
+
+1. **Warm shade.** Walls and ground out of the sun are as bright and as warm as in the original. Yes when, at ten
+   matching spots, the shade is within 15 % of the original's brightness and has its hue, and the sunlit side hasn't
+   moved.
+2. **Real shadows of palms and roofs,** on walls and on the ground, near and far. Yes when the pair beside the original
+   shows the same patches of sun and shade.
+3. **Cracks and layers back in the cliffs,** near and at 300 m. Yes when the pair beside the original holds.
+
+Found on the way and part of the headline: folds in far rock no longer shine (a corner's glow was blended the wrong way;
+needs a look at all ten zones, and nothing that is meant to glow from afar may go dark), and the dark edge of the
+picture that eight of the ten originals have, each zone its own, blended like the sky.
+
+**How it is built.** Signal Dunes first, in the page alone if that is possible. Then the same cure in Brasscap, to see
+whether it holds. Then the other zones where the patches of sun are missing: Cratefall, Driftwood, Pine Hollow. A zone
+keeps its old light until its own pictures have been looked at.
+
+**Where it stands,** 25 December, 08:15. In Signal Dunes all three are on one trial page, and twelve measured spots are
+within 7 % of the original's brightness. Light and shadows also hold in Brasscap and the Village. Open: Brasscap's far
+cliffs, the cracks on sunlit rock (fainter than in the original), the film for edges that crawl, and the price.
+
+**What it costs.** Shadows take time. Their price is given in the card's clocks, next to what drawing trunks before
+boughs gives back in the forest.
+
+**How it is judged.** The same picture again, the original, 42 and the new one side by side.
+
+## Rides along if green
+
+Cratefall's and Pine Hollow's grass out to 45 m, and Brasscap's street, whose dark patches probably come from a height
+that was stored with loss. In Sky Reach one arrives over solid ground: whoever drops straight down now falls 165 m
+beside the island. On phones the land in Sky Reach gets too coarse in places, as in 41 and 42.
+
+Lifts that lose nobody; a way out of the Maelstrom's Deep; the sea of cloud and its wall; memory that stays the same
+with a hundred kinds of zones; lids over Pine Hollow's clefts; steps of a model that open no holes; far ships that move
+in every picture. They don't get the graphics card or the processor before the headline does.
+
+Places where a ride gets caught, found on release 42's files (`eb985ad1`) without a page, in each zone's own metres:
+
+- The sailboat in Driftwood: 5 of 400 voyages, and turning round doesn't free it. Four times at (-229, -207), once at
+  (-67, 238).
+- The horse in Sky Reach: 1 of 234 rides, at (152, -17, -31). No way and no jump led out of there in 8 s.
+- The horse in Nalati: 1 of 283 rides ends inside something, at (95, 52, -230).
+
+Yes when the same rides, from the same starts, leave none of them caught.
+
+## The Mac app
+
+It goes to main with this release. Its proofs are being made on its own branch: it remembers where one stood, even after
+a crash, and it runs without a network in all ten zones. Found there and mended on the branch, not proven yet: when the
+village's file is missing, one stands on an empty plain and the app says nothing.
