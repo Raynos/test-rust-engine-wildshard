@@ -417,32 +417,36 @@ people to have it, it still needs the signing key.
       Proof: the page's own film, taken in the app, next to the page's.
       Missing: the film.
 - [ ] **Other people, names and waving.**\
-      Who: Mac app. When: no hour yet, because the runs on the app that goes to
-      main come first. Needs: a clean run of the
-      meeting there, and its two breaks on purpose.\
+      Who: Mac app. When: 25 December, 23:00. Needs: the two breaks on purpose,
+      after 21:00.\
       Proof: the app and a tab meet.
-      Missing: the meeting.
+      Right on `870889d0`, 12 of 12 checks, with a tab of release 44
+      (`8880352b`) and its people's server on this Mac: one place in 1 of 10
+      zones, Cratefall, once. App and tab see each other, each sees the other
+      wave, the names can be read both ways at 40 m, there is none at 46 m and
+      none behind a wall. The server refused nothing.
+      Missing: the breaks on purpose.
 - [ ] **Menu, map with travel, settings, hints, hero sheet, "Fly by itself" and
       credits.**\
-      Who: Mac app. When: no hour yet, because the runs on the app that goes to
-      main come first. Needs: a clean run there,
-      and its three breaks on purpose.\
+      Who: Mac app. When: 25 December, 23:00. Needs: the three breaks on
+      purpose, after 21:00.\
       Proof: one picture of each, and each does what it says.
-      Missing: the pictures.
-- [ ] **Music.**\
-      Who: Mac app. When: 25 December, 22:00. Needs:
-      the same run once more on the app that goes to main.\
-      Proof: every zone's piece plays, checked without sound.
-      Proven on `3867e1f2`, waits for the release. Without a window and without
-      sound: the app wrote its music into memory, 10 s in each place, and 5 s
-      of that were looked for in all 11 pieces. 11 places, all ten zones and a
-      road, once each: every place played its own piece (likeness 0.991 to
-      1.000) and was no more like the next one than the two files are by
-      themselves, plus 0.02. Broken on purpose, with the Village's and
-      Mossgate's files swapped, both places turn red, and Nalati, unchanged,
-      stays right. An earlier run on `97ebdc73` had Nalati red, because its
-      piece and Cratefall's are alike by 0.732 and the limit was a fixed 0.7:
-      the check was wrong there, not the app. Not tested: the way to the
+      Right on `870889d0`, 17 of 17 checks, 18 pictures looked at: the menu,
+      PLAY, the pause with ten cards, travel by card to Nalati, the map and "Go
+      here" (0 m off), hints, controls, numbers off, the mouse twice as fast,
+      the music quieter, the name, the hero sheet, the credits and "Fly by
+      itself" (210 m in 7 s). At the next start all of the settings were kept.
+      The full-screen switch wasn't tried, it needs a window.
+      Missing: the breaks on purpose.
+- [x] **Music.** Proof: every zone's piece plays, checked without sound.
+      `870889d0`, 25 December, without a window and without sound: the app
+      wrote its music into memory, 10 s in each place, and 5 s of that were
+      looked for in all 11 pieces. 11 places, all ten zones and a road, once
+      each: every place played its own piece (likeness 0.991 to 1.000) and was
+      no more like the next one than the two files are by themselves, plus
+      0.02. No failed shader, no error, no lost card. Broken on purpose, on
+      `3867e1f2`, with the Village's and Mossgate's files swapped, both turned
+      red, and Nalati, unchanged, stayed right. Not tested: the way to the
       loudspeaker, and whether a visit was a first one.
 - [ ] **It says what went wrong** and starts again after the graphics card is
       lost.\
