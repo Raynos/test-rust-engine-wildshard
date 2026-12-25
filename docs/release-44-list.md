@@ -8,6 +8,21 @@ The trailer has large white clouds standing over the horizon, ours are thin smea
 way into the village. Yes when the picture from the path holds beside the film, the price in milliseconds is known on the
 computer and on a phone, and each zone says for itself whether it has such clouds.
 
+**Their shade on the land.** In the film the grass by the path lies in half sun. That shade is no cloud's: it is a noise
+pattern over the ground, its broadest patches about 240 m wide, and it takes away up to half the sunlight. The Village's
+own shaders get the same pattern at the same depth, standing still, and darken each surface by the sun's share of its
+light; the cook then carries it into the far land. Not cooked and not built before 43 is online. Yes when
+
+- the grass by the path lies in half sun like the film's, in a picture from the same camera;
+- near and far land match, with no edge where one becomes the other;
+- its price and the clouds' together stay within the clouds' bar;
+- people and animals in the shade don't stand out. They don't darken with it, so this needs a picture of its own.
+
+On paper there is room for it without another read on the ground: the fourth channel of the land's colour picture is
+empty, and the shader reads that picture anyway. The mask's four channels are all taken. Grass, houses and trees don't
+read that picture, so they need the pattern some other way. Open: what a fourth channel does to the picture's size and
+to the cook, which may take it for opacity.
+
 ## The headline: light and rock
 
 1. **Warm shade.** Walls and ground out of the sun are as bright and as warm as in the original. Yes when, at ten
@@ -53,8 +68,35 @@ Places where a ride gets caught, found on release 42's files (`eb985ad1`) withou
 
 Yes when the same rides, from the same starts, leave none of them caught.
 
+**Climbing walls where one gets stuck on the way down,** found on 42's files with 42's walker, in 34 of 1,358 climbs
+that began at a run or a walk from the ground round six ladders and walls:
+
+- `hw_scramble` in Cratefall, 26 times: a boulder stands in front of its left half. Whoever climbs down over it stops
+  between (131.6, 7, 87.9) and (131.6, 6.2, 88.7), 0.5 to 1.3 m over the foot.
+- `eyrie-2` in Nalati, 6 times: at (-128.5, 72.4, -195.1), 1.7 m over the foot.
+- `eyrie-3` in Nalati, twice, by people who went up `eyrie-2` and came down next door: at
+  (-126.05, 73.9, -197.1), 4 m up, they go round and round above a ledge. Once, in
+  another run, somebody stepped off that ledge and fell 5.5 m.
+
+They hang there for as long as they press S. A jump or going back up helps, going aside to one of the two sides too.
+Nobody is lost. The cause at the first two: what lies below is too steep to stand on, and the walker only lets go over
+ground that one can stand on. One more on `hw_scramble`, in 3 of 90 runs and only when they aim at its right edge,
+z 89.6: they take hold in a hollow under its foot and don't rise until they let go once.
+
+Yes when all 1,358 climbs from the same places come down to the ground, when people come down from 21 places across
+every one of the 28 ladders and walls, and when the 28 come out as before.
+
 ## The Mac app
 
 It goes to main with this release. Its proofs are being made on its own branch: it remembers where one stood, even after
 a crash, and it runs without a network in all ten zones. Found there and mended on the branch, not proven yet: when the
 village's file is missing, one stands on an empty plain and the app says nothing.
+
+**The page is silent in one such case too.** Read in the code on 25 December: if a zone's file or its tables can't be had,
+or half of the file is missing, the page says so and offers to reload. But if a piece of the file comes damaged each
+time, the loader gives it up, only the browser's console says it, and the place stays coarse. Mended on the app's branch,
+in the same words as in the app: "A part of the world can't be read: Village. Everything else goes on." The page then
+advises to reload, the app to get it anew.
+
+- Yes when the built page, with 4 MB of rubbish in a copy of a zone's file, shows that panel in the menu and in flight,
+  shows it once for each zone and not for each piece, and shows nothing with the whole file.

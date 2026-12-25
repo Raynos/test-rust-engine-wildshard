@@ -9,6 +9,10 @@
 Run from the repo root as `node packages/sdk/src/cli.ts ...`, or as `pnpm wshard ...` inside
 a zone that depends on the SDK. `<zone>` is a folder or a slug.
 
+First, once: `pnpm install` in the repo root, or `new` fails with "Cannot find package 'three'". For the cook,
+`cargo build --release -p cook`, with rustup's `cargo`: Homebrew's own doesn't follow the version in
+`rust-toolchain.toml`.
+
 | Command | Does |
 | --- | --- |
 | `wshard new <slug>` | Makes a small working zone |
@@ -28,7 +32,9 @@ a zone that depends on the SDK. `<zone>` is a folder or a slug.
   writes a file for Blender. Neither runs your shaders, so those show a stand-in colour. Add
   `--exposure 4` for dark zones.
 - `build` cooks only if `WSHARD_COOK`, `target-cook/release/cook` or `target/release/cook`
-  exists. `watch` isn't built yet.
+  exists. `cargo build --release -p cook` makes the last one. `watch` isn't built yet.
+- `check` says "Not checked: what shaders hide by distance" until you have built that tool with
+  `cargo build --release -p cook --example hides`. A zone without shaders of its own can do without.
 - `build` has Chrome compile every shader of the pack, on its software adapter, and fails with the
   line Chrome refuses: naga lets through some that a browser then doesn't draw. It needs Chrome, or
   `CHROME` with its path; `WSHARD_SHADERS=off` builds without this check.
@@ -93,8 +99,30 @@ export default defineZone({ slug: 'pine-watch', name: 'Pine Watch', seed: 7 }, (
 
 A space has the same calls as the zone, from `part` to `mover`.
 
+**Lamps.** `range` is how many metres the light reaches, `intensity` is in candela as in three.js, and `cone`
+makes a spotlight, with half angles in degrees. The lamp is only light: draw its glass yourself.
+
+```ts
+zone.light({ at: [34, 9, 26], range: 18, colour: '#ffb860', intensity: 30 });
+zone.light({ at: [0, 12, 0], range: 25, intensity: 80, cone: { to: [0, 0, 0], outer: 30, inner: 20 } });
+```
+
+**Water.** `zone.water.add` is for swimming only, and draws nothing. `high` and `bed` are functions of x and z:
+how high the water stands, or `undefined` where there is none, and the ground under it. Water less than 1 m deep
+is left out, so dig the bowl into your ground first. If all of it is too shallow, `build` writes no
+`<zone>.water` and doesn't say so. The surface that one sees is a mesh of your own, see-through or with a shader:
+
+```ts
+const inPond = (x: number, z: number) => Math.hypot(x - 62, z - 48) < 15;
+zone.water.add({ high: (x, z) => (inPond(x, z) ? 1.2 : undefined), bed: (x, z) => zone.heightAt(x, z) });
+const pond = new THREE.Mesh(new THREE.CircleGeometry(15, 48).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: '#2f5d6b', roughness: 0.1, transparent: true, opacity: 0.8 }));
+pond.position.set(62, 1.2, 48);
+zone.part('pond', (part) => part.add(pond));
+```
+
 **Marks on objects:** `solid(object, { shape, surface })`, `kind(object, 'tree')` and
-`far(object, 'none')`. On a group they cover everything inside. `shape` is `'mesh'`, `'box'`
+`far(object, 'none')`. On a group they cover everything inside. A kind is `'static'`, `'plant'`, `'tree'` or
+`'rock'`; there is none for water. `shape` is `'mesh'`, `'box'`
 or `'none'`, and `solid` works on hidden objects too. **But the cook makes solid what is drawn**,
 not these shapes: they serve the checks here and trunks of trees. It leaves out water, glass, leaves,
 what is seen through, and the pieces that their shader really moves. For a floor that must hold all the same, such as a
@@ -199,6 +227,18 @@ single texels can be off by half their range where values jump. It costs as much
 `pixels(bytes, w, h)` or a `DataTexture`. Say `srgb: false` for normal maps and masks. For
 canvas painting, add `@napi-rs/canvas` to the zone and use `canvasTexture` from
 `@engine2/sdk/canvas`.
+
+## The travel version
+
+`build` alone makes the full zone, enough to look at it with `?zone=`. In the world stands the travel version,
+from `--variant travel`. It is the same `zone.ts`, which can ask `zone.travel`. `check --variant travel` wants:
+
+- a route from each of the four gates, which are the middles of the sides (250 m out, height 0), joined to each
+  other: `zone.road` with `from` and `to` makes one;
+- each at least 12 m wide, no steeper than 20 degrees, on solid ground, with nothing solid up to 3 m over it;
+- a `zone.ride` within 30 m of each gate, and one within 60 m of the middle.
+
+**The zone from `wshard new` has none of these yet,** so its travel check lists 12 faults. That isn't your mistake.
 
 ## The last colour step
 
@@ -433,7 +473,8 @@ brightness, meshes, solid shapes with their area, movers, water, plants, and the
 in names are read as `#`, except in textures.
 
 - If anything is gone, or has lost more than a fifth, the build stops with one line and writes
-  nothing. Is it meant? Build again with `--accept`, and commit the file.
+  nothing. Is it meant? Build again with `--accept`, and commit the file. In a new zone that happens
+  as soon as you take out the example's tower and lift.
 - A good build takes in what is new or has grown. It never lowers a number, so small losses
   can't add up. With `--out`, or in `check`, only `--accept` writes the file.
 - `--rough` builds aren't compared.
