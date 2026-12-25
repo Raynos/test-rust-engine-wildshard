@@ -15,6 +15,8 @@ this file, and the one thing it still needs. An hour is a plan, not a promise.
 Online is release 43 since 25 December, 13:58: page `9c046546`, engine
 `8f7d6485`. Only the Village's file is new in it. The other nine zones have
 release 42's files, byte for byte. A number from an older release says so.
+Release 44 has a new Village. Its Signal Dunes differs from 43's only in three
+shader texts, so walks, climbs, holes and sizes counted there still count.
 
 ## Speed
 
@@ -183,8 +185,9 @@ release 42's files, byte for byte. A number from an older release says so.
 
 - [ ] **All 28 ladders, up and down,** on and off at both ends, for the spirit
       and every hero.\
-      Who: Ladders and lifts. When: 25 December, 19:45, with release 44.
-      Needs: the film of all 28 on 44's page.\
+      Who: Ladders and lifts. When: with release 45, no hour yet; not today,
+      because climbs still go wrong at three walls in Nalati. Needs: all 28
+      right for people who come running, then the film.\
       Proof: one table from the ladder test, no gap in it: each taken at its
       left edge, right edge and middle, standing and running, and a film from
       the page.
@@ -197,24 +200,37 @@ release 42's files, byte for byte. A number from an older release says so.
       27 more starts, on six ladders, have no room to stand. So people came to
       those six from the ground round them, round corners and with a jump where
       one is needed, and climbed up and down: 658 at a run, 700 at a walk.
-      1,270 came out right. 54 never got to the ladder. 34 got stuck on the
-      way down, on three climbing walls: 26 on hw_scramble in Cratefall, 8 on
-      eyrie-2 and eyrie-3 in Nalati. They hang there as long as they press S;
-      a jump or going back up helps, and nobody is lost. The places are on
-      release 44's list. A drop of up to 1 m at the foot counts as a step in
-      this count, not 0.7 m as in the table: 48 runners stepped down 0.7 to
-      1 m at the two eyries. Broken on purpose, with nothing marked to climb,
-      none come out right.
+      With release 44's walker, on the files that stay online, the table is as
+      before, 28 of 28, and 1,302 of these 1,358 climbs come out right. 54
+      never got to the ladder and have no verdict. 2 get stuck on the way down,
+      both walkers in Nalati who went up eyrie-2 and came down on the ledge
+      beside eyrie-3, at (-126, 73.9, -197): they hang there while they press
+      sideways against the rock too, S alone gets them down. With release 42's
+      walker 34 got stuck, 26 of them on hw_scramble. From the top 540 of 540
+      come down, on 26 of the 28; on chimney_2 and walk_4 there is no room to
+      start there. A drop of up to 1 m at the foot counts as a step in this
+      count, not 0.7 m as in the table: 56 runners stepped down 0.7 to 1 m.
+      Broken on purpose, with nothing marked to climb, none came out right
+      (tried with 42's).
+      The 1,358 climbs are on six of the 28 ladders and walls. A seventh,
+      eyrie-1 in Nalati, shows 24 of 315 wrong, 23 of them at a walk: most
+      touch the rock 4 to 6 cm deep while they climb, where 2 cm is the limit,
+      and one didn't find the way down from the top until they pressed S alone.
+      Nobody is stuck for good. In that run a trial version of eyrie-3's wall
+      stood next door. The other 21 haven't been tried yet with people who come
+      running.
       All heroes have one body: nothing in the walker or in what moves it
       knows who one is.
       The film from the page, on release 42, has 6 of the 28 so far, all in
       Brasscap, right up and down with the spirit, Rook and the Rider; 36
       pictures looked at. A hero who goes back over the head on purpose turns
       it red.
-      Missing: the count again with the cure for the three walls, which is
-      built, and the film of all 28 on release 44's page, with the spirit and
-      all eight heroes. The six from release 42 don't count any more, because
-      the walker has changed.
+      Missing: all 28 with people who come running, on release 45's files; a
+      cure for eyrie-1; the ledge beside eyrie-3 and the hollow at
+      hw_scramble's right edge, whose cure in the zones' lists of walls isn't
+      proven yet; and after that the film of all 28 on release 45's page, with
+      the spirit and all eight heroes. The six from release 42 don't count any
+      more, because the walker has changed.
 - [ ] **Lifts keep you,** wherever you stand on them.\
       Who: Ladders and lifts. When: with release 45, no hour yet; not today,
       because 5 of 704 rides are still wrong. Needs: a cure for these five.\
@@ -237,13 +253,14 @@ release 42's files, byte for byte. A number from an older release says so.
       0.52 to 0.55 m aside. They stay on the deck.
       The better walker goes online with release 44 all the same.
       Missing:
-      - Why somebody who gets on the root-lift at its foot loses it on the way
-        up, in 5 of 16 tries. The 704 rides all start at a rest and don't show
-        it. It may be real, or a fault of the test's own walker.
-      - A cure for boards on the root-lift's rim, and for the course-lift's
-        push.
-      - The 704 rides again after that, and the film from the page, all 11
-        lifts, on release 45.
+      - Mossgate's next cook, with a strip of deck outside the root-lift's rail
+        filled, up to 0.35 m wide. The two boards started on it, and so did all
+        who got on at the foot and lost the lift on the way up, in 5 of 16
+        tries. The cure is written (`1a2cd44b`), not cooked and not ridden.
+      - A cure for the course-lift's push.
+      - The 704 rides again after that, and new with them people who get on the
+        root-lift at its foot from all sides, since the 704 didn't show this.
+      - The film from the page, all 11 lifts, on release 45.
 - [ ] **Nobody gets stuck.**\
       Who: Walks. When: not today, because Pine Hollow has to be cooked anew.
       Needs: lids over its narrow clefts.\
@@ -375,21 +392,33 @@ branches of its own.
       Proof: the page's own film, taken in the app, next to the page's.
       Missing: the film.
 - [ ] **Other people, names and waving.**\
-      Who: Mac app. When: 25 December, 22:00, right after release 44. Needs: a
-      clean run of the meeting, and its two breaks on purpose.\
+      Who: Mac app. When: no hour yet; not before release 44 is online, because
+      it has to run on the app that goes to main. Needs: a clean run of the
+      meeting there, and its two breaks on purpose.\
       Proof: the app and a tab meet.
       Missing: the meeting.
 - [ ] **Menu, map with travel, settings, hints, hero sheet, "Fly by itself" and
       credits.**\
-      Who: Mac app. When: 25 December, 22:00, right after release 44. Needs: a
-      clean run, and its three breaks on purpose.\
+      Who: Mac app. When: no hour yet; not before release 44 is online, because
+      it has to run on the app that goes to main. Needs: a clean run there,
+      and its three breaks on purpose.\
       Proof: one picture of each, and each does what it says.
       Missing: the pictures.
 - [ ] **Music.**\
       Who: Mac app. When: 25 December, 22:00, right after release 44. Needs:
-      the break on purpose in the app itself.\
+      the same run once more on the app that goes to main.\
       Proof: every zone's piece plays, checked without sound.
-      Missing: the check.
+      Proven on `3867e1f2`, waits for the release. Without a window and without
+      sound: the app wrote its music into memory, 10 s in each place, and 5 s
+      of that were looked for in all 11 pieces. 11 places, all ten zones and a
+      road, once each: every place played its own piece (likeness 0.991 to
+      1.000) and was no more like the next one than the two files are by
+      themselves, plus 0.02. Broken on purpose, with the Village's and
+      Mossgate's files swapped, both places turn red, and Nalati, unchanged,
+      stays right. An earlier run on `97ebdc73` had Nalati red, because its
+      piece and Cratefall's are alike by 0.732 and the limit was a fixed 0.7:
+      the check was wrong there, not the app. Not tested: the way to the
+      loudspeaker, and whether a visit was a first one.
 - [ ] **It says what went wrong** and starts again after the graphics card is
       lost.\
       Who: Mac app. When: 25 December, 22:00, right after release 44. Needs: a
@@ -466,12 +495,15 @@ few places were looked at.
       Only the music was counted: 11 pieces, tested on a stand-in page. Proof:
       glides and climbs in all ten zones, the map and the music in each on the
       real page, and every hero walking, jumping, climbing and gliding.
-      Without a page, on release 42's files (`eb985ad1`), in ten of ten zones:
+      Without a page, on release 42's files (`eb985ad1`), in ten of ten zones,
+      the Village still in its old shape:
       4,000 glides, 400 in each, and none ends stuck. 230 in Sky Reach and 4 in
       Driftwood fell out and were put back; in Sky Reach one step of one glide
       was inside something. Of 3,000 climbs by walking up 2,984 got there (12
       missed in Pine Hollow, 4 in Mossgate), and of 257 with a jump 251 (4
       missed in Signal Dunes, 2 in Pine Hollow).
+      The Village again in its new shape, on release 44's file with its walker
+      (`8880352b`): 400 of 400 glides land, and 12 of 12 climbs get there.
       Missing: two films from the page on release 43: the map and the music in
       each zone, and every hero walking, jumping and gliding.
 - [ ] **Swimming, diving, ferries, horse, camel, boar and sailboat.**\
@@ -493,6 +525,8 @@ few places were looked at.
       it ends inside something at (95, 52, -230). The sailboat in Driftwood,
       400 voyages: nobody loses it, 179 were put back, and 5 get stuck, 4 at
       (-229, -207) and 1 at (-67, 238). These places are on release 45's list.
+      The Village again on release 44's file (`8880352b`): 292 rides on the
+      horse, none passes a wall and none gets caught.
       Missing: the film of every hero diving, on release 43.
 - [x] **Two tabs in one world on one computer.** Proof: two tabs see each
       other in all ten zones, on foot, on a mount, in the water and on a lift.
