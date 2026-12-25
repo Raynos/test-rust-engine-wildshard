@@ -1,7 +1,7 @@
 // From the trailer: hub/modules/village/house.js at shard-showcase@65485a9eae81. Changed: far fewer triangles. The roof's straw is a picture, with some real straws on it; walls and roofs are coarser.
 // Thatched houses: stone foot, timber frame, limewashed walls, deep straw roof.
 import { tint, hex } from './mesh.js';
-import { noise2, smooth } from './rng.js';
+import { noise2, rng, smooth } from './rng.js';
 
 const OAK = hex(0x5b4330), OLD = hex(0x7a6350), STONE = [hex(0xa29682), hex(0x8b8272), hex(0xb3a58c)], GLASS = hex(0x1b2226), IRON = hex(0x2a2a2c);
 const WALLS = [0xe9dcc0, 0xe4d2ad, 0xdcc3a0, 0xefe6d2, 0xd9b98f], SHUTTERS = [0x4f6f78, 0x7d3b2c, 0x52683b, 0x8a6a34, 0x3f5a6b];
@@ -62,8 +62,12 @@ function block(m, r, o) {
 
 /** Metres of roof that the picture of its straw covers. */
 const THATCH = 1.6;
+/** Takes shapes and keeps none. */
+const NOTHING = { v: () => 0, tri() {}, quad() {} };
 /** a straw roof over -w..w along x, eaves at d, as a thick quilt with real straws on it */
 function thatch(m, r, { w, d, h, pitch, seed, over = 0.62, end = 0.5, dormer = [], hip = 0.5 }) {
+  // Straws have dice of their own. The house's are still thrown as often as before, or its barrel, bench and stones would move.
+  const own = rng(`straw ${seed}`), throws = (count, n) => [[r, count, NOTHING], [own, n, m.straws]];
   const rise = d * Math.tan(pitch), T = 0.42, nU = Math.ceil((w + end) * 2 / 0.5), nV = 9, L = w + end, c = Math.cos(pitch), s = Math.sin(pitch);
   const slope = (d + over) / c;
   // point on the top face of the quilt: u along -1..1, v 0 ridge .. 1 eave, side ±1
@@ -83,21 +87,20 @@ function thatch(m, r, { w, d, h, pitch, seed, over = 0.62, end = 0.5, dormer = [
     const low = []; for (let i = 0; i <= nU; i++) { const u = i / nU * 2 - 1, q = face(u, 1, side); low.push([m.straw.v(q[0], q[1], q[2], tint(STRAW2, 0.75), null), m.straw.v(q[0], q[1] - T * 0.45, q[2] - side * 0.14, tint(STRAW2, 0.5), null), m.straw.v(q[0] * 0.97, h + 0.12, side * (d - 0.1), tint(STRAW2, 0.3), null)]); }
     for (let i = 0; i < nU; i++) for (let j = 0; j < 2; j++) { const a = low[i][j], b = low[i + 1][j], e = low[i + 1][j + 1], f = low[i][j + 1]; if (side > 0) m.straw.quad(a, f, e, b); else m.straw.quad(a, b, e, f); }
     // straws: each a thin blade lying down the slope, the last ones past the eave
-    const count = Math.round(L * slope * 30);
-    for (let i = 0; i < count; i++) {
+    for (const [r, count, to] of throws(Math.round(L * slope * 14), Math.round(L * slope * 30))) for (let i = 0; i < count; i++) {
       const u = r() * 2 - 1, v = Math.min(1, r() * 1.03), len = r.range(0.22, 0.5), p = face(u, v, side, 0.005 + r() * 0.035), q = face(u + r.range(-0.02, 0.02), Math.min(1.07, v + len / slope), side, 0.0 + r() * 0.05), wd = r.range(0.007, 0.016);
       const course = 0.86 + 0.16 * smooth(0.2, 0.9, (v * 6 + noise2(u * 9 + seed, 1) * 0.3) % 1), k = r.range(0.72, 1.3) * course, col = r() < 0.16 ? tint(hex(0xd9bd80), k) : r() < 0.2 ? tint(STRAW2, k * 0.8) : tint(STRAW, k), n = [0, c, side * s];
-      const a = m.straws.v(p[0] - wd, p[1], p[2], tint(col, 0.8), n), b = m.straws.v(p[0] + wd, p[1], p[2], tint(col, 0.8), n), e = m.straws.v(q[0] + wd * 0.6, q[1], q[2], col, n), f = m.straws.v(q[0] - wd * 0.6, q[1], q[2], col, n); m.straws.quad(a, f, e, b);
+      const a = to.v(p[0] - wd, p[1], p[2], tint(col, 0.8), n), b = to.v(p[0] + wd, p[1], p[2], tint(col, 0.8), n), e = to.v(q[0] + wd * 0.6, q[1], q[2], col, n), f = to.v(q[0] - wd * 0.6, q[1], q[2], col, n); to.quad(a, f, e, b);
     }
     // a fringe at the eave
-    for (let i = 0, n = Math.round(L * 2 * 80); i < n; i++) { const u = r() * 2 - 1, p = face(u, r.range(0.93, 1), side, 0.01), k = r.range(0.6, 1.2), wd = r.range(0.007, 0.016), dy = r.range(0.14, 0.34), n2 = [0, 0.4, side]; const a = m.straws.v(p[0] - wd, p[1], p[2], tint(STRAW, k), n2), b = m.straws.v(p[0] + wd, p[1], p[2], tint(STRAW, k), n2), e = m.straws.v(p[0] + r.range(-0.03, 0.03), p[1] - dy, p[2] - side * r.range(-0.02, 0.1), tint(STRAW2, k), n2); m.straws.tri(a, e, b); }
+    for (const [r, n, to] of throws(Math.round(L * 2 * 24), Math.round(L * 2 * 80))) for (let i = 0; i < n; i++) { const u = r() * 2 - 1, p = face(u, r.range(0.93, 1), side, 0.01), k = r.range(0.6, 1.2), wd = r.range(0.007, 0.016), dy = r.range(0.14, 0.34), n2 = [0, 0.4, side]; const a = to.v(p[0] - wd, p[1], p[2], tint(STRAW, k), n2), b = to.v(p[0] + wd, p[1], p[2], tint(STRAW, k), n2), e = to.v(p[0] + r.range(-0.03, 0.03), p[1] - dy, p[2] - side * r.range(-0.02, 0.1), tint(STRAW2, k), n2); to.tri(a, e, b); }
     // the ridge roll, cut in scallops and pinned with hazel rods
     const R = 12; for (let i = 0; i < R * 3; i++) { const u0 = (i / (R * 3) * 2 - 1) * 0.97, u1 = ((i + 1) / (R * 3) * 2 - 1) * 0.97, cut = (u) => 0.15 + 0.05 * Math.abs(Math.sin((u + 1) * R * 0.5 * Math.PI)); const a = face(u0, 0, side, 0.07), b = face(u1, 0, side, 0.07), e = face(u1, cut(u1), side, 0.07), f = face(u0, cut(u0), side, 0.07), e2 = face(u1, cut(u1), side, 0), f2 = face(u0, cut(u0), side, 0); const col = tint(RIDGE, 0.85 + 0.25 * noise2(i * 1.7, seed)), pts = side > 0 ? [a, f, e, b] : [a, b, e, f], lip = side > 0 ? [f, f2, e2, e] : [f, e, e2, f2]; m.straw.face(pts, col); m.straw.face(lip, tint(col, 0.6)); }
     for (const v of [0.05, 0.115]) { let last = null; for (let i = 0; i <= 7; i++) { const q = face((i / 7 * 2 - 1) * 0.96, v, side, 0.1); if (last) m.wood.beam(last, q, 0.03, 0.03, tint(OLD, 0.9), { bevel: 0.006 }); last = q; } }
   }
   // gable ends of the quilt
   for (const e of [-1, 1]) { let prev = null; for (let j = -nV; j <= nV; j++) { const side = j < 0 ? -1 : 1, v = Math.abs(j) / nV, q = face(e, v, side), y2 = q[1] - T / c * (1 - 0.35 * v), a = m.straw.v(...q, tint(STRAW, 0.8), null), b = m.straw.v(q[0] - e * 0.06, y2, q[2] * 0.97, tint(STRAW2, 0.55), null), x2 = m.straw.v(e * (w - 0.05), y2 + 0.04, q[2] * 0.93, tint(STRAW2, 0.3), null); if (prev) { if (e < 0) { m.straw.quad(prev[0], prev[1], b, a); m.straw.quad(prev[1], prev[2], x2, b); } else { m.straw.quad(prev[0], a, b, prev[1]); m.straw.quad(prev[1], b, x2, prev[2]); } } prev = [a, b, x2]; }
-    for (let i = 0; i < 160; i++) { const side = r.sign(), v = r(), p = face(e, v, side), k = r.range(0.6, 1.15), y = p[1] - r() * T * 0.8, x = p[0] + e * 0.01, l = r.range(0.1, 0.26), wd = 0.014, n = [e, 0.2, 0]; const a = m.straws.v(x, y + wd, p[2], tint(STRAW, k), n), b = m.straws.v(x, y - wd, p[2], tint(STRAW, k), n), q = m.straws.v(x + e * l * 0.5, y - l * 0.5, p[2] + side * l * 0.6, tint(STRAW2, k), n); m.straws.tri(a, b, q); m.straws.tri(a, q, b); } }
+    for (const [r, count, to] of throws(70, 160)) for (let i = 0; i < count; i++) { const side = r.sign(), v = r(), p = face(e, v, side), k = r.range(0.6, 1.15), y = p[1] - r() * T * 0.8, x = p[0] + e * 0.01, l = r.range(0.1, 0.26), wd = 0.014, n = [e, 0.2, 0]; const a = to.v(x, y + wd, p[2], tint(STRAW, k), n), b = to.v(x, y - wd, p[2], tint(STRAW, k), n), q = to.v(x + e * l * 0.5, y - l * 0.5, p[2] + side * l * 0.6, tint(STRAW2, k), n); to.tri(a, b, q); to.tri(a, q, b); } }
   return face;
 }
 
