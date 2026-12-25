@@ -97,7 +97,7 @@ the air is believed. That ends when it has the solid shapes and walks everybody 
 
 ## On another machine
 
-Nothing here is online, and no name or address of a server is in this repository. Three things make it one, and
+Nothing here is online, and no name or address of a server is in this repository. Four things make it one, and
 the machine may do other work beside it:
 
 - **The server** still listens on 127.0.0.1 alone. Caddy stands in front of it on the same machine, speaks https
@@ -110,6 +110,9 @@ the machine may do other work beside it:
     ones and then one every 2 s. A long address (IPv6) counts by its network.
 - **The page** is built with `PEOPLE_SERVER=wss://people.example.org/live web/build.sh`. Without that it looks
   for nobody but on localhost. `tools/pages/publish.sh` only takes such a page with `--people`.
+- **With every release** the server is built anew, from the very commit that the page is built from, and laid beside the
+  page with its sum: `tools/people/put-up.sh --build <folder>`. If the code of `crates/net` or `crates/physics` has
+  changed, as from release 40 to 41, the server of the last release turns the new page away.
 - **Its files** come from `tools/people/put-up.sh`: `--build` makes the server for Linux, and `--send` puts it into
   one new folder there, named by the commit, with the zone files that it reads.
   - It doesn't come as root, starts and stops nothing, and changes nothing outside that folder. It takes no old
