@@ -83,7 +83,6 @@ fn @course(q: vec2f, sz: vec2f, px: f32) -> vec3f {
 }
 /** Sand: brushed patches, the wet margin with its dark line, broad rolls the wind leaves. */
 fn @sand(m: MaterialRow, p: PixelIn, ny: f32, sea: f32, px: f32) -> vec3f {
-  let w1 = @vn(m, p, .035, 0.0);
   let w2 = @vn(m, p, .11, 3.1);
   let w3 = @vn(m, p, .3, 1.7);
   let q = p.pos.xz;
@@ -100,6 +99,8 @@ fn @sand(m: MaterialRow, p: PixelIn, ny: f32, sea: f32, px: f32) -> vec3f {
   let field = max(.3, max(dune, .7 * atoll));
   let base = field * smoothstep(.72, .9, ny) * (1.0 - .6 * wet * (1.0 - field));
   let wind = normalize(mix(vec2f(.1, -.995), vec2f(-.88, -.47), dune));
+  var w1 = .5;
+  if (base > 0.0 && px < 3.6) { w1 = @vn(m, p, .035, 0.0); }
   let qr = q + (vec2f(w1, w2) - .5) * 18.0;
   let s = fract(dot(qr, wind) / 13.0 + .3 * sin(dot(qr, vec2f(-wind.y, wind.x)) * .19) + p.pos.y * .2);
   let ar = base * (.55 + .45 * smoothstep(.3, .6, w2)) * (1.0 - smoothstep(1.3, 3.6, px));
@@ -107,38 +108,49 @@ fn @sand(m: MaterialRow, p: PixelIn, ny: f32, sea: f32, px: f32) -> vec3f {
   let sf = fract(dot(q, wind) / 2.6 + (w1 - .5) * 5.0 + (w2 - .5) * 1.1 + p.pos.y * .5);
   let af = base * dune * smoothstep(.3, .62, w3) * (1.0 - smoothstep(.26, .73, px));
   c *= 1.0 + af * (.06 * (smoothstep(0.0, .7, sf) - .5) + .1 * smoothstep(.5, .7, sf) * (1.0 - smoothstep(.7, .76, sf)) - .2 * smoothstep(.7, .76, sf) * (1.0 - smoothstep(.84, 1.0, sf)));
+  let grain = 1.0 - smoothstep(.2, .5, px);
+  if (grain <= 0.0) { return c; }
   let gc = q * 2.1;
   let gh = @hash(floor(gc));
   let fleck = (1.0 - smoothstep(.07, .16, length(fract(gc) - .5 - (vec2f(fract(gh * 17.3), fract(gh * 41.7)) - .5) * .6))) * step(.78, gh);
-  return c * (1.0 + (1.0 - smoothstep(.2, .5, px)) * (.14 * (@vn(m, p, 3.3, 11.3) - .5) - .12 * fleck));
+  return c * (1.0 + grain * (.14 * (@vn(m, p, 3.3, 11.3) - .5) - .12 * fleck));
 }
 fn surface_land(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let nn = @stand(p);
   let gn = ws_tex(m, $noise, p.pos.xz * .021 + p.pos.y * .013, p.ddx_pos.xz * .021, p.ddy_pos.xz * .021).rg;
-  let gf = ws_tex(m, $noise, p.pos.xz * .11 + p.pos.y * .07, p.ddx_pos.xz * .11, p.ddy_pos.xz * .11).r;
-  let rock = smoothstep(.47, .53, p.extra.w + (gn.r - .5) * .5 + (gf - .5) * .3);
+  // Every picture is read only where it shows: a look costs more than all the sums around it. The fine noise moves the stone's edge by .15 at most.
+  let edge = p.extra.w + (gn.r - .5) * .5;
+  var gf = .5;
+  if (edge > .32) { gf = ws_tex(m, $noise, p.pos.xz * .11 + p.pos.y * .07, p.ddx_pos.xz * .11, p.ddy_pos.xz * .11).r; }
+  let rock = smoothstep(.47, .53, edge + (gf - .5) * .3);
   let lean = vec3f(gn.r, gf, gn.g);
   let own = p.col.rgb;
   let green = smoothstep(.05, .16, own.g - max(own.r, own.b));
   var c = own * (.94 + .12 * smoothstep(.38, .62, gn.g));
 
   // turf near the eye is drawn in the leaves the bushes wear, a spray to a cell, each turned its own way
+  let bare = rock < 1.0;
   let turf = green * (1.0 - smoothstep(45.0, 120.0, p.dist));
-  let tq = vec2f(p.pos.x + p.pos.y * .35, p.pos.z - p.pos.y * .35) * .95 + (gn - .5) * 1.6;
-  let ta = @hash(floor(tq)) * 6.2832;
-  let tr = mat2x2f(cos(ta), sin(ta), -sin(ta), cos(ta));
-  let tu = clamp(tr * (fract(tq) - .5) * .86 + .5, vec2f(.01), vec2f(.99));
-  let lf = ws_tex(m, $leaf, vec2f(.5 + tu.x * .5, tu.y * .5), tr * p.ddx_pos.xz * .41, tr * p.ddy_pos.xz * .41);
-  c *= mix(vec3f(1.0), mix(vec3f(.8, .86, .9), vec3f(1.2, 1.17, 1.0) * (.5 + .66 * lf.r), smoothstep(.45, .55, lf.a)), turf * .85);
+  if (bare && turf > 0.0) {
+    let tq = vec2f(p.pos.x + p.pos.y * .35, p.pos.z - p.pos.y * .35) * .95 + (gn - .5) * 1.6;
+    let ta = @hash(floor(tq)) * 6.2832;
+    let tr = mat2x2f(cos(ta), sin(ta), -sin(ta), cos(ta));
+    let tu = clamp(tr * (fract(tq) - .5) * .86 + .5, vec2f(.01), vec2f(.99));
+    let lf = ws_tex(m, $leaf, vec2f(.5 + tu.x * .5, tu.y * .5), tr * p.ddx_pos.xz * .41, tr * p.ddy_pos.xz * .41);
+    c *= mix(vec3f(1.0), mix(vec3f(.8, .86, .9), vec3f(1.2, 1.17, 1.0) * (.5 + .66 * lf.r), smoothstep(.45, .55, lf.a)), turf * .85);
+  }
   // far off, clumps of lit and shaded grass, and the meadow's flowers as specks in drifts
   let far = green * smoothstep(50.0, 90.0, p.dist);
-  let k = @N(m, p, .031, vec2f(0.0)).b;
-  c *= 1.0 + far * (vec3f(.15, .12, .03) * smoothstep(.54, .6, k) - .12 * smoothstep(.46, .4, k) + (@N(m, p, .013, vec2f(.61)).r - .5) * .16);
-  let fq = p.pos.xz * .62;
-  let fh = @hash(floor(fq));
-  let speck = (1.0 - smoothstep(.1, .2, length(fract(fq) - .5 - (vec2f(fract(fh * 17.3), fract(fh * 41.7)) - .5) * .5))) * step(.72, fh) * smoothstep(.5, .62, @N(m, p, .009, vec2f(.23)).g) * far * (1.0 - smoothstep(200.0, 240.0, p.dist));
-  c = mix(c, select(select(vec3f(1.0, .88, .4), vec3f(1.0, .98, .92), fh > .8), vec3f(1.0, .62, .78), fh > .9), speck);
-  c = mix(c, p.extra.rgb * @planes(p, nn, lean), rock);
+  if (bare && far > 0.0) {
+    let k = @N(m, p, .031, vec2f(0.0)).b;
+    c *= 1.0 + far * (vec3f(.15, .12, .03) * smoothstep(.54, .6, k) - .12 * smoothstep(.46, .4, k) + (@N(m, p, .013, vec2f(.61)).r - .5) * .16);
+    let fq = p.pos.xz * .62;
+    let fh = @hash(floor(fq));
+    var speck = (1.0 - smoothstep(.1, .2, length(fract(fq) - .5 - (vec2f(fract(fh * 17.3), fract(fh * 41.7)) - .5) * .5))) * step(.72, fh) * far * (1.0 - smoothstep(200.0, 240.0, p.dist));
+    if (speck > 0.0) { speck *= smoothstep(.5, .62, @N(m, p, .009, vec2f(.23)).g); }
+    c = mix(c, select(select(vec3f(1.0, .88, .4), vec3f(1.0, .98, .92), fh > .8), vec3f(1.0, .62, .78), fh > .9), speck);
+  }
+  if (rock > 0.0) { c = mix(c, p.extra.rgb * @planes(p, nn, lean), rock); }
   c *= mix(vec3f(.5, .44, .6), vec3f(1.0), @open(m, p, nn.y));
 
   // the painted tiles: one to a pixel, picked by the ground's colour, its height over the sea, and its steepness
@@ -147,24 +159,28 @@ fn surface_land(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let lum = dot(own, vec3f(.3, .55, .15));
   let quay = max(abs(p.pos.x - ${n(QUAY.x)}) - ${n(QUAY.hx)}, abs(p.pos.z - ${n(QUAY.z)}) - ${n(QUAY.hz)}) < 0.0 && p.pos.y < ${n(QUAY.top)} && (rock > .5 || nn.y < .965);
   let stone = rock > .5 || quay;
-  let grass = !stone && own.g - max(own.r, own.b) > .08 + (@vn(m, p, .35, 0.0) - .5) * .06;
+  let lush = own.g - max(own.r, own.b);
+  let grass = !stone && (lush > .11 || (lush > .05 && lush > .08 + (@vn(m, p, .35, 0.0) - .5) * .06));
   let earth = lum < .36 || (own.g > .86 * own.r && lum < .6);
   let paved = !stone && !grass && !earth && !(sea < 1.6 && lum < .6) && lum < .75 && own.r - own.b < .48 * own.r && length(p.pos.xz - vec2f(${n(PORT[0])}, ${n(PORT[1])})) < 66.0;
-  var t = select(${at(AIR, 'sand')}, ${at(AIR, 'sandwet')}, sea < .42);
-  if (paved) { t = ${at(AIR, 'paving')}; }
-  if (earth) { t = select(${at(AIR, 'path')}, ${at(AIR, 'sandwet')}, sea < 1.6); }
-  if (grass) { t = select(${at(AIR, 'grass')}, ${at(AIR, 'meadow')}, @vn(m, p, .03, 0.0) > .6); }
-  if (stone) { t = select(${at(AIR, 'rock')}, ${at(AIR, 'cliff')}, nn.y < .55 && !quay); }
-  if (quay) { c = vec3f(.539, .456, .361); }
   let built = paved || quay;
   // near the eye at its painted size; past fifty metres at three times that, so its repeat never shows
   let wide = smoothstep(45.0, 95.0, p.dist) * select(1.0, 0.0, built);
+  var t = select(${at(AIR, 'sand')}, ${at(AIR, 'sandwet')}, sea < .42);
+  if (paved) { t = ${at(AIR, 'paving')}; }
+  if (earth) { t = select(${at(AIR, 'path')}, ${at(AIR, 'sandwet')}, sea < 1.6); }
+  // (turf near the eye wears no tile, so nothing is read there to pick one)
+  if (grass) { t = ${at(AIR, 'grass')}; if (wide > .5) { t = select(t, ${at(AIR, 'meadow')}, @vn(m, p, .03, 0.0) > .6); } }
+  if (stone) { t = select(${at(AIR, 'rock')}, ${at(AIR, 'cliff')}, nn.y < .55 && !quay); }
+  if (quay) { c = vec3f(.539, .456, .361); }
   let s = @span(t);
   let near = select(select(1.0 - smoothstep(60.0, 100.0, p.dist), 0.0, grass), 1.0 - smoothstep(220.0, 340.0, p.dist), built);
   let size = select(s.x, s.x * .3, wide > .5);
   let laid = select(near * (1.0 - wide), wide * select(select(1.0, .75, grass), .6, stone) * select(1.0, .35, t < 2u), wide > .5);
-  let paint = @tile(m, p, nn, @slot(t), size, false, false);
-  c *= max(mix(vec3f(1.0), select(paint, @stone(paint), stone || (grass && wide > .5)), s.y * laid * select(1.0, .46, quay)), vec3f(0.0));
+  if (laid > 0.0) {
+    let paint = @tile(m, p, nn, @slot(t), size, false, false);
+    c *= max(mix(vec3f(1.0), select(paint, @stone(paint), stone || (grass && wide > .5)), s.y * laid * select(1.0, .46, quay)), vec3f(0.0));
+  }
   if (t < 2u && !stone) { c *= @sand(m, p, nn.y, sea, px); }
   if (quay) {
     let along = select(p.pos.x, p.pos.z, abs(nn.x) > abs(nn.z));
@@ -184,26 +200,33 @@ export const bed = shader({
 fn surface_bed(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let nn = @stand(p);
   let gn = ws_tex(m, $noise, p.pos.xz * .021 + p.pos.y * .013, p.ddx_pos.xz * .021, p.ddy_pos.xz * .021).rg;
-  let gf = @vn(m, p, .11, 3.1);
   let rock = smoothstep(.47, .53, p.extra.w + (gn.r - .5) * .6);
   let own = p.col.rgb;
   let lum = dot(own, vec3f(.3, .55, .15));
-  var c = mix(own * (.94 + .12 * smoothstep(.38, .62, gn.g)), p.extra.rgb * mix(@planes(p, nn, vec3f(gn.r + gf, gf * 1.6, gn.g - gf)), .84 + (gf - .5) * .5, .65 * saturate(p.extra.w - 1.0)), rock);
-  c *= mix(vec3f(.5, .44, .6), vec3f(1.0), @open(m, p, nn.y));
   let reef = p.pos.y < ${n(SEA - 1.5)} && lum > .3 && (own.g < .5 * own.r || own.b > .75 * own.g);
-  let t = select(select(${at(BED, 'sand')}, ${at(BED, 'coral')}, reef), ${at(BED, 'rock')}, rock > .5 || lum < .12);
-  let s = @span(t);
-  let paint = @tile(m, p, nn, @slot(t), s.x, false, false);
-  c *= max(mix(vec3f(1.0), select(paint, @stone(paint), t == ${at(BED, 'rock')}), s.y * (1.0 - smoothstep(60.0, 100.0, p.dist))), vec3f(0.0));
-  // smooth ribs the swell leaves, each bowed the other way from the next
-  let w1 = @vn(m, p, .035, 0.0);
-  let q = p.pos.xz + (vec2f(w1, gf) - .5) * 9.0;
-  let u = dot(q, vec2f(.82, .57)) / 4.4;
-  let v = dot(q, vec2f(-.57, .82)) / 4.4;
-  let f = fract(u + .3 * sin(v * 2.4 + u * 3.1416) + (@vn(m, p, .3, 1.7) - .5) * .5);
+  // how strongly the swell's ribs show: where they don't, and there is no stone, their noise isn't read
   let px = length(abs(p.ddx_pos) + abs(p.ddy_pos));
   let amp = (1.0 - smoothstep(${n(SEA - 1.8)}, ${n(SEA - .7)}, p.pos.y)) * smoothstep(.6, .85, nn.y) * (1.0 - smoothstep(.44, 1.23, px)) * (1.0 - rock) * select(1.0, 0.0, reef);
-  c *= mix(vec3f(1.0), vec3f(.46, .6, .82), amp * smoothstep(.56, .62, f) * (1.0 - smoothstep(.62, 1.0, f))) * (1.0 + .1 * amp * smoothstep(.1, .56, f) * (1.0 - smoothstep(.56, .62, f)));
+  var gf = .5;
+  if (rock > 0.0 || amp > 0.0) { gf = @vn(m, p, .11, 3.1); }
+  var c = own * (.94 + .12 * smoothstep(.38, .62, gn.g));
+  if (rock > 0.0) { c = mix(c, p.extra.rgb * mix(@planes(p, nn, vec3f(gn.r + gf, gf * 1.6, gn.g - gf)), .84 + (gf - .5) * .5, .65 * saturate(p.extra.w - 1.0)), rock); }
+  c *= mix(vec3f(.5, .44, .6), vec3f(1.0), @open(m, p, nn.y));
+  let t = select(select(${at(BED, 'sand')}, ${at(BED, 'coral')}, reef), ${at(BED, 'rock')}, rock > .5 || lum < .12);
+  let s = @span(t);
+  if (p.dist < 100.0) {
+    let paint = @tile(m, p, nn, @slot(t), s.x, false, false);
+    c *= max(mix(vec3f(1.0), select(paint, @stone(paint), t == ${at(BED, 'rock')}), s.y * (1.0 - smoothstep(60.0, 100.0, p.dist))), vec3f(0.0));
+  }
+  if (amp > 0.0) {
+    // smooth ribs the swell leaves, each bowed the other way from the next
+    let w1 = @vn(m, p, .035, 0.0);
+    let q = p.pos.xz + (vec2f(w1, gf) - .5) * 9.0;
+    let u = dot(q, vec2f(.82, .57)) / 4.4;
+    let v = dot(q, vec2f(-.57, .82)) / 4.4;
+    let f = fract(u + .3 * sin(v * 2.4 + u * 3.1416) + (@vn(m, p, .3, 1.7) - .5) * .5);
+    c *= mix(vec3f(1.0), vec3f(.46, .6, .82), amp * smoothstep(.56, .62, f) * (1.0 - smoothstep(.62, 1.0, f))) * (1.0 + .1 * amp * smoothstep(.1, .56, f) * (1.0 - smoothstep(.56, .62, f)));
+  }
   return @end(@veil(@cel(c, nn, p, m, .03, 0.0, .35), vec3f(0.0), p, z), 1.0, nn);
 }`,
 });
@@ -219,8 +242,10 @@ export const floor = shader({
 fn surface_floor(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let nn = @stand(p);
   let gn = ws_tex(m, $noise, p.pos.xz * .021 + p.pos.y * .013, p.ddx_pos.xz * .021, p.ddy_pos.xz * .021).rg;
-  let gf = ws_tex(m, $noise, p.pos.xz * .11 + p.pos.y * .07, p.ddx_pos.xz * .11, p.ddy_pos.xz * .11).r;
-  let rock = smoothstep(.47, .53, p.extra.w + (gn.r - .5) * .5 + (gf - .5) * .3);
+  let edge = p.extra.w + (gn.r - .5) * .5;
+  var gf = .5;
+  if (edge > .32) { gf = ws_tex(m, $noise, p.pos.xz * .11 + p.pos.y * .07, p.ddx_pos.xz * .11, p.ddy_pos.xz * .11).r; }
+  let rock = smoothstep(.47, .53, edge + (gf - .5) * .3);
   let own = p.col.rgb;
   let lum = dot(own, vec3f(.3, .55, .15));
   let open = @open(m, p, nn.y);
@@ -235,8 +260,9 @@ fn surface_floor(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let paint = @tile(m, p, nn, @slot(t), select(s.x, s.x * .3, wide), false, false);
   c *= max(mix(vec3f(1.0), select(paint, @stone(paint), stone), s.y * select(1.0, .46, throne || flags || wide)), vec3f(0.0));
   let px = length(abs(p.ddx_pos) + abs(p.ddy_pos));
-  let w1 = @vn(m, p, .035, 0.0);
-  let w2 = @vn(m, p, .11, 3.1);
+  var w1 = .5;
+  var w2 = .5;
+  if (!stone || throne || flags) { w1 = @vn(m, p, .035, 0.0); w2 = @vn(m, p, .11, 3.1); }
   if (!stone) {
     // steep dunes with a broad dark lee
     let f = fract(dot(p.pos.xz, vec2f(.1, -.995)) / 11.0 + (w1 - .5) * 2.2 + (w2 - .5) * .45 + p.pos.y * .34);
@@ -256,20 +282,22 @@ fn surface_floor(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
     let h = @hash(floor(q) + 17.0);
     c *= mix(1.0, (.9 + .2 * floor(h * 4.0) / 3.0) * (1.0 - .4 * (1.0 - smoothstep(.05, .05 + px, min(e.x, e.y)))), 1.0 - smoothstep(.6, 1.3, px));
   }
-  let l = @lamp(m, p, nn.y);
   var o = @cel(c, nn, p, m, .03, 0.0, .35);
   // the net of light the sea throws on what faces up: broad soft cells with a fine sparkle in them, in patches
-  let q = p.pos.xz + p.pos.y * vec2f(.31, .17);
-  let a = @net(m, p, q / 12.5 + .37, .08, p.time * .3);
-  let b = @net(m, p, q / 4.4, .227, p.time * .55);
-  let broad = smoothstep(.08, .5, a.x) * .46 + smoothstep(.1, .56, a.y) * .38 + smoothstep(.5, .92, a.x) * .36 + smoothstep(0.0, .5, a.x) * .36 + smoothstep(0.0, .55, a.y) * .3;
-  let fine = smoothstep(.14, .4, b.x) * .3 + smoothstep(.16, .44, b.y) * .26 + smoothstep(.5, .9, b.x) * .42 + (b.x + b.y) * .16;
   let up = smoothstep(.84, .95, nn.y) * smoothstep(.62, .84, dot(nn, ${v3(DEEP.towards)}));
   var spot = mix(.36, .6, ${NEAR(place.falls)});
   spot = mix(0.0, spot, ${NEAR(place.dunes)});
   spot = mix(0.0, spot, ${NEAR(place.lanternroot, 1, 1.5)});
   spot = mix(1.0, spot, ${NEAR(place.throne)});
-  o += (c * .6 + .4) * vec3f(.52, .95, 1.0) * ((broad * 1.05 + fine * (.14 + .3 * min(broad, 1.0))) * (.1 + 1.35 * smoothstep(.34, .66, @N(m, p, .0075, vec2f(p.time * .0015, 0.0)).g)) * mix(.5, 1.0, smoothstep(10.0, 45.0, p.dist)) * spot * up * smoothstep(.3, .7, p.sun) * (1.0 - .9 * smoothstep(.55, 1.05, l.a)) * open * open);
+  if (spot * up * smoothstep(.3, .7, p.sun) > 0.0) {
+    let l = @lamp(m, p, nn.y);
+    let q = p.pos.xz + p.pos.y * vec2f(.31, .17);
+    let a = @net(m, p, q / 12.5 + .37, .08, p.time * .3);
+    let b = @net(m, p, q / 4.4, .227, p.time * .55);
+    let broad = smoothstep(.08, .5, a.x) * .46 + smoothstep(.1, .56, a.y) * .38 + smoothstep(.5, .92, a.x) * .36 + smoothstep(0.0, .5, a.x) * .36 + smoothstep(0.0, .55, a.y) * .3;
+    let fine = smoothstep(.14, .4, b.x) * .3 + smoothstep(.16, .44, b.y) * .26 + smoothstep(.5, .9, b.x) * .42 + (b.x + b.y) * .16;
+    o += (c * .6 + .4) * vec3f(.52, .95, 1.0) * ((broad * 1.05 + fine * (.14 + .3 * min(broad, 1.0))) * (.1 + 1.35 * smoothstep(.34, .66, @N(m, p, .0075, vec2f(p.time * .0015, 0.0)).g)) * mix(.5, 1.0, smoothstep(10.0, 45.0, p.dist)) * spot * up * smoothstep(.3, .7, p.sun) * (1.0 - .9 * smoothstep(.55, 1.05, l.a)) * open * open);
+  }
   return @end(@veil(o, vec3f(0.0), p, z), 1.0, nn);
 }`,
 });

@@ -105,12 +105,16 @@ fn @cel(alb: vec3f, nn: vec3f, p: PixelIn, m: MaterialRow, wrap: f32, dab: f32, 
   let e = min(.018 + p.dist * .0004, .1);
   let sh = smoothstep(.3, .7, p.sun);
   let deep = max(${n(SEA)} - p.pos.y, 0.0);
-  let sn = @net(m, p, (p.pos.xz + p.pos.y * vec2f(.13, .09)) / 8.5, .1176, p.time * .7);
-  let a = smoothstep(.14, .42, sn.x);
-  let b = smoothstep(.16, .46, sn.y);
-  let net = (a * .65 + b * .5 + a * b * .7 + smoothstep(.5, .9, sn.x) * .5 + (sn.x + sn.y) * .3) * smoothstep(0.0, 1.5, deep) * (1.0 - smoothstep(18.0, 50.0, deep));
+  // the net of light is read only where it lies: on what faces up in the sun, down to fifty metres
+  var net = smoothstep(0.0, 1.5, deep) * (1.0 - smoothstep(18.0, 50.0, deep)) * max(nn.y, 0.0) * sh;
+  if (net > 0.0) {
+    let sn = @net(m, p, (p.pos.xz + p.pos.y * vec2f(.13, .09)) / 8.5, .1176, p.time * .7);
+    let a = smoothstep(.14, .42, sn.x);
+    let b = smoothstep(.16, .46, sn.y);
+    net *= a * .65 + b * .5 + a * b * .7 + smoothstep(.5, .9, sn.x) * .5 + (sn.x + sn.y) * .3;
+  }
   let absorb = exp(-deep * vec3f(.045, .014, .008));
-  return @sum(alb, nn, p, smoothstep(wrap - e, wrap + e, ndl) * sh * (.8 + .2 * smoothstep(.05, .85, ndl)) + net * .85 * max(nn.y, 0.0) * sh, ${v3(DAY.sun)} * absorb,
+  return @sum(alb, nn, p, smoothstep(wrap - e, wrap + e, ndl) * sh * (.8 + .2 * smoothstep(.05, .85, ndl)) + net * .85, ${v3(DAY.sun)} * absorb,
     (${v3(DAY.ambSky)} * (.84 + .16 * nn.y) + ${v3(DAY.ambGround)} * (.5 - .5 * nn.y)) * absorb * vec3f(.8, 1.0, 1.15), ${v3(DAY.floor)}) + @rim(alb, nn, p, ndl, sh) * ${v3(DAY.rim)} * rim;
 }`,
   /** The Dry Deep: light through the sea overhead, teal and violet from the sides, pools round the lamps. */
