@@ -330,7 +330,11 @@ impl Params {
             "names" => self.names = on()?,
             "aa" => self.aa = value.parse().ok().filter(|n| matches!(n, 1 | 4))?,
             "plants" => self.plants = between(value, 0.0, 4.0)?,
-            "detail" => self.detail = between(value, 0.25, 2.0)?,
+            "detail" => self.detail = between(value, 0.25, 4.0)?,
+            "longer" => {
+                let n: f32 = between(value, 0.1, 4.0)?;
+                stream::shaders::LONGER.store(n.to_bits(), std::sync::atomic::Ordering::Relaxed);
+            }
             "back" => self.back = between(value, 0.0, 4.0)?,
             "view" => self.view = on()?,
             "hiding" => self.hiding = on()?,

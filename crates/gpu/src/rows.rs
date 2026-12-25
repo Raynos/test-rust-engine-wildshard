@@ -71,6 +71,7 @@ pub struct ZoneRow {
     pub sun_fog: [f32; 4],
     /// Ours, and not in a zone's file. `x`: 1 where things in the shade get all the light of sky and
     /// ground, 0 where the cook's share of open sky dims it.
+    /// `z`: 1 + the material whose cracks far rock wears, or 0. `ws_rock` in shade.wgsl reads it.
     pub light: [f32; 4],
 }
 

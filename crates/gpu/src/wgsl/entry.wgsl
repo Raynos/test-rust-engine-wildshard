@@ -74,7 +74,8 @@ fn ws_point(at: u32) -> Stored {
     own.pos += (to.pos - own.pos) * slide;
     own.nrm = mix(own.nrm, to.nrm, k);
     own.uv += (to.uv - own.uv) * k;
-    own.col = mix(own.col, to.col, k);
+    own.col = mix(ws_glow_across(own.col), ws_glow_across(to.col), k);
+    own.col.a /= max(ws_bright(own.col.rgb), 1e-5);
     own.light = mix(own.light, to.light, k);
   }
 
@@ -91,6 +92,7 @@ fn ws_point(at: u32) -> Stored {
   // Finished light was painted for full sun. A copy in the shade of something else gets less.
   if ((c.flags & UNLIT) != 0u) { baked = vec4f(baked.rgb * (1.0 - ws_dark(inst, v.nrm, z.sun_dir.xyz)), baked.a); }
   v.col = vec4f(baked.rgb, inst.tint.a);
+  baked = ws_glow_across(baked);
   var near = ws_near_page[placed.cluster / PAGE_WORDS];
   // For test tools: a fault on purpose, in one page of twenty.
   if ((ws_frame.cam_cell.w & 4) != 0 && near != NONE && ws_pcg(placed.cluster / PAGE_WORDS) % 20u == 0u) { near = MISSING; }
@@ -223,6 +225,7 @@ fn ws_pixel(v: Varying, front: bool, ddx: vec2f, ddy: vec2f, dx: vec3f, dy: vec3
   let keep = select(live, 0.0, bare);
   ws_lamps_here = v.lamps;
   ws_ground(select(0.0, v.extra.x, v.ids.y == BAKED), v.uv, p.dist, z);
+  ws_rock(v.ids.y, p, z);
 //@SCREEN
   var light = vec3f(0.0);
   var alpha = 1.0;
