@@ -7,8 +7,9 @@
 //!
 //! Numbers of pictures and shaders and places in the file may move, so those are followed to what they stand for.
 use bytemuck::bytes_of;
+use format::group::Group;
 use format::read::Things;
-use format::zone::{SOLIDS, TILES, Unpacker, ZoneFile};
+use format::zone::{NO_NEAR, TILES, Unpacker, ZoneFile, packing};
 use format::{NONE, PAGE_SIZE, Shard, tag};
 use std::collections::BTreeMap;
 
@@ -20,6 +21,8 @@ struct Zone<'a> {
     tiles: Vec<u8>,
     ground: Option<format::types::Ground>,
     fixed: Vec<(String, Vec<u8>)>,
+    /// Every group of a file for pages with its near part, opened: packed, they also say which pictures they wear.
+    groups: Vec<(u8, Group, Option<Group>)>,
 }
 
 /// Every function, constant and struct of a shader's text by its name. What is outside of them is under "".
@@ -89,6 +92,7 @@ fn large<'a>(s: &Shard<'a>) -> Result<Zone<'a>, Error> {
         tiles: s.decode_all_tiles()?,
         ground: s.things.ground.copied(),
         fixed,
+        groups: vec![],
     })
 }
 
@@ -96,18 +100,12 @@ fn small<'a>(z: &'a ZoneFile<'_>) -> Result<Zone<'a>, Error> {
     let p = z.parts()?;
     let mut fixed: Vec<(String, Vec<u8>)> = vec![];
     for step in 0..format::zone::STEPS {
-        let (mut records, mut packs) = (vec![], vec![]);
+        let mut records = vec![];
         for g in p.groups.iter().filter(|g| g.record.step == step) {
             records.extend(bytes_of(&g.record));
             records.extend(bytemuck::cast_slice::<u16, u8>(&g.parents));
-            for k in std::iter::once(&g.base).chain(&g.near) {
-                packs.push(k.packing);
-                packs.extend((k.stored.len() as u32).to_le_bytes());
-                packs.extend(&k.stored);
-            }
         }
         fixed.push((format!("records of step {step}"), records));
-        fixed.push((format!("shapes of step {step}"), packs));
     }
     fixed.push((
         "solid pages".into(),
@@ -136,7 +134,27 @@ fn small<'a>(z: &'a ZoneFile<'_>) -> Result<Zone<'a>, Error> {
     for i in 0..z.entries(TILES).map_or(0, |l| l.len()) {
         tiles.extend(z.pack(TILES, i, &mut u)?);
     }
-    let _ = SOLIDS;
+    let (mut groups, mut placed) = (vec![], vec![]);
+    for (i, g) in p.groups.iter().enumerate() {
+        // Placements of copies are packs of their own kind, that say nothing of pictures.
+        if matches!(g.base.packing, packing::PLAIN | packing::ZSTD) {
+            let line = z.group(i as u32, false, &mut u)?;
+            if line.first().is_none_or(|kind| *kind > 1) {
+                placed.extend((i as u32).to_le_bytes());
+                placed.extend(line);
+                continue;
+            }
+        }
+        let (mut base, mut near) = (Group::default(), None);
+        z.read_group(i as u32, None, &mut u, &mut base)?;
+        if g.record.near != NO_NEAR {
+            let mut to = Group::default();
+            z.read_group(i as u32, Some(&base), &mut u, &mut to)?;
+            near = Some(to);
+        }
+        groups.push((g.record.step, base, near));
+    }
+    fixed.push(("placements of copies".into(), placed));
     macro_rules! list { ($($f:ident)*) => { $( fixed.push((stringify!($f).into(), bytemuck::cast_slice(t.$f).to_vec())); )* } }
     list!(spaces openings movers clip_keys lights live spawns rides routes route_points grades);
     let h = z.front.head;
@@ -153,6 +171,7 @@ fn small<'a>(z: &'a ZoneFile<'_>) -> Result<Zone<'a>, Error> {
         things: t,
         tiles,
         fixed,
+        groups,
     })
 }
 
@@ -435,6 +454,49 @@ fn check(old: &Zone<'_>, new: &Zone<'_>, named: &[String]) -> Result<bool, Error
         }
     }
     println!("the same {equal} of {} materials", x.materials.len());
+
+    if old.groups.len() != new.groups.len() {
+        bad("the number of groups".into());
+    }
+    // What a group wears goes by its materials. More pictures are only for those that a named shader draws.
+    let (mut equal, mut more, mut near) = (0, 0, 0);
+    let bare = |g: &Group| Group {
+        textures: vec![],
+        ..g.clone()
+    };
+    for (i, ((step, a, an), (_, b, bn))) in old.groups.iter().zip(&new.groups).enumerate() {
+        near += usize::from(an.is_some());
+        let of_named = b.clusters.iter().any(|c| {
+            let m = y.materials.get(c.material as usize);
+            m.and_then(|m| t.get(m.shader as usize))
+                .is_some_and(|f| named.contains(&f.0))
+        });
+        let mut fine = bare(a) == bare(b) && an.as_ref().map(bare) == bn.as_ref().map(bare);
+        for (a, b) in std::iter::once((a, b)).chain(an.iter().zip(bn)) {
+            let wears =
+                |mine: u16, mip: u8| b.textures.iter().any(|w| (w.texture, w.mip) == (mine, mip));
+            fine &= a.textures.iter().all(|w| {
+                goes.get(w.texture as usize)
+                    .is_some_and(|k| wears(*k as u16, w.mip))
+            });
+            fine &= b.textures.len() == a.textures.len() || of_named;
+        }
+        if !fine {
+            bad(format!("group {i} of step {step}"));
+        } else if a.textures.len() != b.textures.len() {
+            more += 1;
+        } else {
+            equal += 1;
+        }
+    }
+    if !old.groups.is_empty() {
+        println!(
+            "the same {equal} groups when opened, {near} near parts among them and the next: every cluster, point and corner"
+        );
+        println!(
+            "the same shape in {more} groups that wear more pictures now, all with a named shader"
+        );
+    }
     Ok(good)
 }
 
