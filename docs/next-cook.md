@@ -994,6 +994,70 @@ much, and nobody has seen that in a picture yet.
   and 10 px long that 40 doesn't have or has smaller, by the cause of 36 or not: not looked
   into.
 
+## 38. Pine Hollow: the wood of its spruces, and what grew at 400 m
+
+**Decided on 25 December, not built.** The recook of 41 (03:04, with the cure of 36) has
+more triangles than 40's file. This counts the whole zone as if all of it stood at one
+distance, copies only where they're still drawn. The middle and the cheap way are worked
+out from the steps, not cooked.
+
+| Way                        |  200 m |  250 m |  275 m |  300 m |
+|----------------------------|-------:|-------:|-------:|-------:|
+| Recook as it is            | +7.5 % |  +16 % |  +17 % |  +15 % |
+| Middle                     | +4.6 % | +5.9 % | +6.9 % | +6.3 % |
+| Cheap: 40's distances      | +0.6 % | +1.7 % | +3.9 % | +3.9 % |
+
+- **Cause:** `spruce 0 wood` (1,073 copies) and `spruce 1 wood` (540). They keep all their
+  branches to 329 and 341 m, in 40 most of them to 238 and 274 m.
+- **Middle way:** the first with 2,202 triangles to 220 m, 1,374 to 274 m, then 109. The
+  second with 1,865 to 220 m, 1,361 to 300 m, then 83.
+- **Cheap way:** the same steps from 40's distances on. The first with 1,374 from 175 m and
+  109 from 238 m, the second with 1,361 from 178 m and 83 from 274 m. Still a little
+  better than 40, since these steps keep the trunk's tip.
+- **Which one:** the middle way, unless a real pair at 220 and 280 m shows that the needles
+  hide the branches; then the cheap one. The needles are models of their own (`spruce 0
+  boughs`, `spruce 1 boughs`), so the score sees the wood bare and calls it red where the
+  game may show nothing. Triangles in this wood are the dearest in the world.
+- The distances are those of a tree as large as it was made; the copies are 0.7 to 1.4
+  times that.
+
+How much of the source each step still draws, from three sides:
+
+| Tree     | Triangles | Drawn     | Longest gap           |
+|----------|----------:|-----------|-----------------------|
+| spruce 0 |     2,202 | 100 %     | 0                     |
+|          |     1,374 | 93-94 %   | 11 px, 220 m; 6, 300 m |
+|          |       109 | 69-72 %   | 19 px, 274 m; 12, 340 m |
+| spruce 1 |     1,865 | 100 %     | 0                     |
+|          |     1,361 | 96-97 %   | 11 px, 220 m; 4, 300 m |
+|          |        83 | 71-76 %   | 19 px, 300 m; 13, 340 m |
+
+**At 400 m it is +17 %,** 2,854,964 triangles against 2,431,212. The ten models that grow
+most make 394,000 of the 424,000:
+
+| Model                     | Copies |     40 |  Recook |     More |
+|---------------------------|-------:|-------:|--------:|---------:|
+| dry_branches_medium_01    |    506 | 52,624 | 236,094 | +183,470 |
+| dead_tree_trunk_02        |    174 | 53,254 | 116,508 |  +63,254 |
+| dead_tree_trunk           |    173 | 23,998 |  71,062 |  +47,064 |
+| cliff 24                  |     52 | 65,110 | 109,453 |  +44,343 |
+| a trunk of 65 triangles   |  1,096 | 29,114 |  47,496 |  +18,382 |
+| pine_roots                |    279 |  9,726 |  20,067 |  +10,341 |
+| giant limbs               |      9 |  8,217 |  15,556 |   +7,339 |
+| tree_stump, 1,399 tri.    |    176 |  4,000 |  11,226 |   +7,226 |
+| cliff 22                  |     58 | 56,374 |  63,086 |   +6,712 |
+| a trunk of 65 triangles   |    540 | 17,620 |  23,508 |   +5,888 |
+
+- **Seven of the ten buy nothing by the score:** 40 has 0 for them at 322 to 371 m, and at
+  500 m too, except pine_roots with 12. They are the dry branches, both dead trunks, both
+  cliffs, the roots and the stump, 362,000 triangles together.
+- **The dry branches are the first to change.** One is 0.5 x 0.5 x 2.0 m. Their step of 182
+  triangles is there and scores 0 at 322 m, but the large copies still draw 991 at 400 m.
+  40's step of 104 was red at 207 m (42), so the change belongs between those two.
+- **Keep the giant limbs' growth:** their red of 48 to 89 between 338 and 800 m is gone.
+- **Proof:** the triangles anew at 200 to 450 m; the score of these models; the pair at 220
+  and 280 m; the price beside the slowest corner.
+
 ## The ten packs
 
 Built from main on 24 December, about 10:00, and Glowfen, Driftwood, Pine Hollow,
