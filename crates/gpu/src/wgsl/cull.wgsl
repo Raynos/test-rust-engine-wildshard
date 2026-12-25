@@ -140,7 +140,8 @@ fn cull(@builtin(global_invocation_id) id: vec3u) {
     bits = (bits & ~0x3ff0u) | (ws_baked_list(c.flags) << 4u);
   }
 
-  if (far_list != 0u && length(at) - radius < FAR_LOOK_END) { bits = far_list << 4u; }
+  // For the picture of what the sun sees the shape is enough.
+  if (far_list != 0u && ws_frame.soft.w >= 0.0 && length(at) - radius < FAR_LOOK_END) { bits = far_list << 4u; }
 
   var near = vec2u(0u);
   if ((c.flags & UNLIT) == 0u) {
