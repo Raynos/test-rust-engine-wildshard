@@ -8,6 +8,21 @@ The trailer has large white clouds standing over the horizon, ours are thin smea
 way into the village. Yes when the picture from the path holds beside the film, the price in milliseconds is known on the
 computer and on a phone, and each zone says for itself whether it has such clouds.
 
+**Their shade on the land.** In the film the grass by the path lies in half sun. That shade is no cloud's: it is a noise
+pattern over the ground, its broadest patches about 240 m wide, and it takes away up to half the sunlight. The Village's
+own shaders get the same pattern at the same depth, standing still, and darken each surface by the sun's share of its
+light; the cook then carries it into the far land. Not cooked and not built before 43 is online. Yes when
+
+- the grass by the path lies in half sun like the film's, in a picture from the same camera;
+- near and far land match, with no edge where one becomes the other;
+- its price and the clouds' together stay within the clouds' bar;
+- people and animals in the shade don't stand out. They don't darken with it, so this needs a picture of its own.
+
+On paper there is room for it without another read on the ground: the fourth channel of the land's colour picture is
+empty, and the shader reads that picture anyway. The mask's four channels are all taken. Grass, houses and trees don't
+read that picture, so they need the pattern some other way. Open: what a fourth channel does to the picture's size and
+to the cook, which may take it for opacity.
+
 ## The headline: light and rock
 
 1. **Warm shade.** Walls and ground out of the sun are as bright and as warm as in the original. Yes when, at ten
