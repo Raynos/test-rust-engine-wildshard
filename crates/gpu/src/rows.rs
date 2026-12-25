@@ -102,6 +102,28 @@ impl InstanceRow {
     }
 }
 
+/// Up to `CARRY` movers of one placed zone, for wgsl/carry.wgsl.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Pod, Zeroable)]
+pub struct Carry {
+    /// Their first pose among those of all kinds, and how many.
+    pub first: u32,
+    pub count: u32,
+    /// Where the zone has its own, among the instances.
+    pub to: u32,
+    /// As in [`InstanceRow`].
+    pub space: u32,
+    pub cell: [i32; 2],
+    /// A bit for each that is away in this zone alone, because somebody took it.
+    pub away: [u32; 2],
+}
+pub const CARRY: u32 = 64;
+/// So far down goes what is away: nobody sees it there, nor its shadow.
+pub const AWAY: f32 = 5000.0;
+/// Room for the poses of the movers of all kinds in sight, and for `Carry`s.
+pub const POSES: u32 = 16_384;
+pub const CARRIES: u32 = 8_192;
+
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Pod, Zeroable)]
 pub struct PlacedRow {
@@ -233,6 +255,10 @@ pub const SHEETS: u32 = 8192;
 pub const SHEETS_IN_ORDER: u32 = 2048;
 /// `Lists` in wgsl/cut.wgsl, in words.
 pub const LIST_WORDS: u32 = 262 + 64 + 4 * SHEETS + LIST_STEPS;
+/// Buckets in which the clusters of a list get their order: wgsl/order.wgsl. Two words for each and one for each
+/// 32 are empty at the start of a frame. After them comes a word for each cluster in view.
+pub const BUCKETS: u32 = 65_536;
+pub const ORDER_CLEARED: u32 = 2 * BUCKETS + BUCKETS / 32;
 /// Draw lists, and steps of distance in each.
 const LIST_STEPS: u32 = 256 * 4;
 
@@ -542,7 +568,10 @@ impl PoolSizes {
             + n(self.tiles, TILE_BYTES as usize)
             + n(self.pages, 4)
             + n(self.placed, size_of::<PlacedRow>())
-            + n(self.seen, size_of::<SeenRow>())
+            + n(self.seen, size_of::<SeenRow>() + 4)
+            + n(ORDER_CLEARED, 4)
+            + n(POSES, 48)
+            + n(CARRIES, size_of::<Carry>())
             + n(self.entries + self.spots + self.chores, 16)
             + n(self.parts, size_of::<PartRow>())
             + n(self.lamps, size_of::<LampRow>())
@@ -761,11 +790,18 @@ mod tests {
     }
 
     #[test]
+    fn what_is_away_goes_as_far_down_on_the_card() {
+        let line = format!("const AWAY = {AWAY:?};");
+        assert!(include_str!("wgsl/carry.wgsl").contains(&line), "{line}");
+    }
+
+    #[test]
     fn the_card_has_as_many_sheets_as_we_think() {
         let code = include_str!("wgsl/cut.wgsl");
         for line in [
             format!("const SHEETS = {SHEETS}u;"),
             format!("const IN_ORDER = {SHEETS_IN_ORDER}u;"),
+            format!("const BUCKETS = {BUCKETS}u;"),
             format!(
                 "const RINGS = {}u;",
                 LIST_WORDS - 262 - 4 * SHEETS - LIST_STEPS

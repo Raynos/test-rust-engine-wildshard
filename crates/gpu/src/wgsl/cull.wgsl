@@ -32,6 +32,22 @@ fn ws_tie(at: u32, material: u32, seed: f32) -> u32 {
   return select(((material & 15u) << 4u) | (which & 15u), (which * 0x9e3779b1u) >> 24u, material == BAKED);
 }
 
+// By this a cluster of a copy has its place in its list: see order.wgsl. The same in every picture, wherever its page
+// and its copy lie on the card.
+fn ws_key(at: u32, inst: InstanceRow) -> u32 {
+  let page = at & ~(PAGE_WORDS - 1u);
+  let home = inst.cell & vec2i(0xffff);
+  let parts = vec4u(ws_pages[page + 1u] * 1024u + (at - page) / 16u, bitcast<u32>(fract(inst.seed)),
+                    bitcast<u32>(home.x | (home.y << 16u)), inst.space & 0xffffu);
+  var key = 0u;
+  for (var i = 0u; i < 4u; i++) {
+    key = (key ^ parts[i]) * 0x9e3779b1u;
+    key = (key ^ (key >> 15u)) * 0x85ebca6bu;
+    key ^= key >> 13u;
+  }
+  return key;
+}
+
 // The same for the points themselves. A ball round a flat piece of ground reaches far above it and past its ends, so
 // most of what is hidden showed over the edge of what hides it. `inst` and `base` put them where entry.wgsl does, and
 // a shader may move them `room` metres from there.
@@ -151,16 +167,17 @@ fn cull(@builtin(global_invocation_id) id: vec3u) {
   let list = (bits >> 4u) & 0xffu;
   atomicAdd(&ws_lists.rows[list], triangles * 3u);
   atomicAdd(&ws_lists.steps[ws_step_of(bits)], triangles * 3u);
-  var tie = ws_tie(placed.cluster, c.material, inst.seed);
-  // Light that is added comes out the same in any order.
+  let key = ws_key(placed.cluster, inst);
+  var place = KEYED | (key >> 9u);
   if (beside && (c.flags & BLENDED) != 0u) {
     let sheet = atomicAdd(&ws_lists.sheets, 1u);
     if (sheet < SHEETS) {
       let far = length(at);
       atomicAdd(&ws_lists.rings[ws_ring(far)], 1u);
-      ws_lists.sheet[sheet] = Sheet(far, ws_name(placed.cluster, inst.seed), list | (triangles << 16u), NONE);
-      tie |= (sheet + 1u) << 8u;
+      ws_lists.sheet[sheet] = Sheet(far, key, list | (triangles << 16u), NONE);
+      place = sheet + 1u;
     }
   }
+  let tie = ws_tie(placed.cluster, c.material, inst.seed) | (place << 8u);
   ws_seen[mine] = SeenRow(placed.cluster, placed.instance, material | (placed.material & 0xffff0000u), bits, near, lamps_at, tie);
 }

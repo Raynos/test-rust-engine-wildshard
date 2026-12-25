@@ -46,7 +46,11 @@ pub struct Pools {
     fields: GpuBuffer,
     lamps: GpuBuffer,
     pub(crate) lists: GpuBuffer,
+    /// The order in them: `Order` in wgsl/order.wgsl.
+    pub(crate) order: GpuBuffer,
     pub(crate) steps: Steps,
+    poses: GpuBuffer,
+    carries: GpuBuffer,
     pub(crate) instances: GpuBuffer,
     zones: GpuBuffer,
     materials: GpuBuffer,
@@ -182,6 +186,7 @@ impl Pools {
         let fields = store("fields", sizes.field_words, 4, 0)?;
         let lamps = store("lamps", sizes.lamps, size_of::<LampRow>(), 0)?;
         let lists = store("lists", LIST_WORDS, 4, 0)?;
+        let order = store("order in the lists", ORDER_CLEARED + sizes.seen, 4, 0)?;
         let step = |label: &str| store(label, 1, STEP_BYTES as usize, INDIRECT);
         let steps = Steps {
             spots: step("copies step")?,
@@ -191,6 +196,8 @@ impl Pools {
             fresh: store("fresh steps", 3, STEP_BYTES as usize, COPY_SRC)?,
             again: store("second round", 1, 32, INDIRECT)?,
         };
+        let poses = store("poses", POSES, 48, 0)?;
+        let carries = store("zones with movers", CARRIES, size_of::<Carry>(), 0)?;
         let instances = store("instances", sizes.instances, size_of::<InstanceRow>(), 0)?;
         let zones = store("spaces", sizes.spaces, size_of::<ZoneRow>(), 0)?;
         let materials = store("materials", sizes.materials, size_of::<MaterialRow>(), 0)?;
@@ -389,7 +396,10 @@ impl Pools {
                 (&steps.chores, ro),
             ]),
             step(&[(&lists, rw), (&args, ro)]),
-            step(&[(&lists, rw), (&seen, ro), (&indices, rw)]),
+            step(&[(&lists, rw), (&seen, ro), (&order, rw)]),
+            step(&[(&order, rw)]),
+            step(&[(&lists, rw), (&seen, ro), (&indices, rw), (&order, ro), (&instances, ro)]),
+            step(&[(&poses, ro), (&carries, ro), (&instances, rw)]),
         ];
         let tile_origin = obj(&[("x", 0.into()), ("y", 0.into()), ("z", 0.into())]);
         let tile_to = obj(&[
@@ -416,7 +426,10 @@ impl Pools {
             fields,
             lamps,
             lists,
+            order,
             steps,
+            poses,
+            carries,
             instances,
             zones,
             materials,
@@ -532,6 +545,12 @@ impl Pools {
     }
     pub fn write_instances(&self, first: u32, rows: &[InstanceRow]) {
         self.write(&self.instances, first, rows);
+    }
+    pub(crate) fn write_poses(&self, rows: &[[f32; 12]]) {
+        self.write(&self.poses, 0, rows);
+    }
+    pub(crate) fn write_carries(&self, rows: &[Carry]) {
+        self.write(&self.carries, 0, rows);
     }
     pub fn write_spaces(&self, first: u32, rows: &[ZoneRow]) {
         self.write(&self.zones, first, rows);
@@ -649,12 +668,15 @@ impl Pools {
             &self.chores,
             &self.lamps,
             &self.lists,
+            &self.order,
             &self.steps.spots,
             &self.steps.chores,
             &self.steps.clusters,
             &self.steps.fill,
             &self.steps.fresh,
             &self.steps.again,
+            &self.poses,
+            &self.carries,
             &self.instances,
             &self.zones,
             &self.materials,
