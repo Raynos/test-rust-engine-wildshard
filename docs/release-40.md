@@ -7,10 +7,10 @@ without exceptions. The release's own checks at the end are not items; they alwa
 
 - The phone's rule for detail (accepted on pictures; its count of gaps is repeated, one condition not met, see below)
 - The layout refuses when a zone's shade numbers are missing
-- Seven zones cooked anew with one set of rules: Village, Glowfen, Nalati, Mossgate, Brasscap, Signal Dunes and
-  Driftwood. In Village the roofs' loose straws are gone from 60 m on, in Glowfen the low mist is gone, in Driftwood
-  the walls under the road stay whole
-- Sky Reach, Pine Hollow and Cratefall stay as on 39.1, see below
+- Six zones cooked anew with one set of rules: Village, Glowfen, Nalati, Brasscap, Signal Dunes and Driftwood. In
+  Village the roofs' loose straws are gone from 60 m on, in Glowfen the low mist is gone, in Driftwood the walls under
+  the road stay whole
+- Sky Reach, Pine Hollow, Cratefall and Mossgate stay as on 39.1, see below
 - The page says that the server refuses, as measured in one visit with two pauses
 - Ground first after a pause: 1 request before the first solid page, 317 on 39.1. The player is free 1.6 s after the
   server's answer, 4.8 s on 39.1. The limit of this proof: one visit per page, the order tested in one pause
@@ -24,7 +24,7 @@ without exceptions. The release's own checks at the end are not items; they alwa
   in no zone more people get stuck than with 39.1's, where both were walked. In Village, Nalati, Brasscap and Pine
   Hollow the two make the same walks, line for line; in Sky Reach 0 get stuck instead of 6
 
-## Three zones stay as on 39.1
+## Four zones stay as on 39.1
 
 Their new files moved to the next recook, and with them what was changed in their sources:
 
@@ -33,6 +33,10 @@ Their new files moved to the next recook, and with them what was changed in thei
 | Sky Reach | a third heavier from 500 m | wide blocks stay whole |
 | Pine Hollow | rock slabs above the ground | the waterfall keeps moving |
 | Cratefall | cliffs nearly black from afar | rim blocks get a bottom |
+| Mossgate | places without a way out on foot | nothing |
+
+Mossgate's new file has 13 places that one gets into and can't get out of on foot. 9 of them were tried again with the
+real walker: on 39.1's file one gets out of all 9. Besides that, 386 places near (24, -10, 12) are out of reach on foot.
 
 ## The rule for the corner was wrong
 
@@ -81,11 +85,7 @@ What else has to be said:
 
 ## Got worse
 
-- **Mossgate:** pale stone patches with hard edges on some grassy banks at the water. The cure comes with the next
-  recook.
 - **Sky Reach on the phone:** the place "high" in the slow turn, see the table above.
-- **Mossgate loads more in the first minute on foot:** 1,692 KB of solid pages instead of 1,279 KB, the median of 40
-  places. Until one stands it is 119 KB instead of 124 KB.
 
 ## Moved to 41
 
@@ -114,7 +114,8 @@ For the rest, the price needs a quiet half hour, and that can't come before the 
 ## The recook's rules
 
 The rule for Driftwood's hanging vines was the last one. What is found from now on goes on the next recook's list,
-unless it's a hole or a place where somebody falls through. Mossgate and Village cook first and wait for nobody.
+unless it's a hole or a place where somebody falls through. Mossgate and Village cooked first and waited for
+nobody; Mossgate's file stayed out in the end all the same.
 
 ## Checks at the end, always
 
