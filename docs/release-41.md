@@ -67,8 +67,13 @@ detail, in Pine Hollow's wood, on one Mac.
 - **Why we compared again:** the rule took it that 40 stays coarse in about 1 opening of 10. In the same run 40 did so in
   1 of 2, and in 2 of 13 over the whole night. So the rule couldn't tell 41 from 40
 - **Second comparison:** 41 directly against 40, six openings each in turn, with the rule written down before the first
-  one: at least three more coarse openings than 40 mean no. RESULT_DETAIL
-- **Price in the same openings:** RESULT_PRICE
+  one: at least three more coarse openings than 40 mean no. Six openings each, taking turns: the
+  new page came to rest coarse in Pine Hollow's wood in 1 of 6, release 40 in 2 of 6; not worse than 40 as far as we
+  can see.
+- **Price in the same openings:** Not known by our rule at any of the four places, because too few pairs
+  counted. The pairs that did count average +0.03 ms at Driftwood's camp (3), -0.02 ms in the village (4) and 0.00 ms
+  in Brasscap's middle (4). In Pine Hollow's wood only one pair counted, +1.12 ms; a second pair at equal detail, not
+  counted because something else was drawing, said +1.21 ms. That place is measured again after the release.
 
 ## Known faults
 
