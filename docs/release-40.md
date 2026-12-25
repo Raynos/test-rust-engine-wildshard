@@ -14,7 +14,7 @@ without exceptions. The release's own checks at the end are not items; they alwa
   server's answer, 4.8 s on 39.1. The limit of this proof: one visit per page, the order tested in one pause
 - More inhabitants at a zone's corner: 3 before, 20 and 19 now, see below
 - Loading follows what is shown, with the large pool and in slow turns only; and turning looks again after 2 degrees,
-  on every device. The table is below
+  with the large pool and on the phone. With the middle pool nothing changes against 39 here. The table is below
 
 ## In, if proven by 23:00
 
@@ -65,7 +65,13 @@ What else has to be said:
   longest gap 2.57 -> 4.95 s.
 - **Fast turns with the large pool stay as they were:** up to 1.43 s until everything is there.
 - **Land on the phone keeps less than 95 % of its distance** at two places in Sky Reach: 93 % and 94 %.
-- **Not measured:** how far single runs differ, other speeds of the line, the middle pool, and the time per picture.
+- **Not measured:** how far single runs differ, other speeds of the line, and the time per picture.
+
+## Got worse
+
+- **Mossgate:** pale stone patches with hard edges on some grassy banks at the water. The cure comes with the next
+  recook.
+- **Sky Reach on the phone:** the place "high" in the slow turn, see the table above.
 
 ## Moved to 41
 
