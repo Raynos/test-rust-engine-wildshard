@@ -198,6 +198,9 @@ fn the_same_rest_whatever_the_way() {
     let at = |x: f32| WorldPos::new(0, 0, [20.0, 30.0, 20.0]).moved([x, 0.0, 0.0]);
     let mut apart = Vec::new();
     for limit in LIMITS.map(|k| 100 * k) {
+            if std::env::var("ONLY").is_ok_and(|o| !o.contains(&limit.to_string())) {
+                continue;
+            }
         // From so many metres off at so many metres a second, with the eyes ahead. The last 5 m take a second.
         let come = |rig: &mut Rig, metres: f32, speed: f32| {
             for f in 0..120 * 20 {
@@ -228,6 +231,10 @@ fn the_same_rest_whatever_the_way() {
                 look(&mut rig, 0.0, false);
             }
             check::books(&rig.brain).unwrap();
+            if std::env::var_os("TRACE").is_some() {
+                let s = &rig.brain.stats;
+                println!("  {limit} {name}: behind {:.3} margin {:.3} goal {:.4} pages {:?} needed {} full {:.4?}", s.behind, s.margin, s.goal, check::held_for(&rig.brain).0, s.pages_needed, s.full);
+            }
             (name, look(&mut rig, 0.0, false), rig.brain.stats.full[0])
         });
         let spread = |k: usize| ends.iter().map(|e| e.1[k]).fold(0.0, f32::max) - ends.iter().map(|e| e.1[k]).fold(1.0, f32::min);

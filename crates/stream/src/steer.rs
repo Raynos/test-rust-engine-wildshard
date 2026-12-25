@@ -62,7 +62,9 @@ const DOWN_STEP: f32 = 0.12;
 /// Fewer halvings than this aren't worth a change at rest.
 const REST_STEP: f32 = 0.01;
 /// Seconds of rest after which it is forgotten what a look aside took.
-const FORGETS_S: f32 = 5.0;
+const FORGETS_S: f32 = 4.0;
+/// Seconds of quiet rest after which detail stays as it is.
+const FREEZES_S: f32 = 6.0;
 /// And in flight detail that stands gives way over this. The gap is room for a look aside.
 const GIVES: f32 = 0.97;
 /// And going up, where part of what will come isn't known yet.
@@ -267,6 +269,8 @@ pub(crate) struct Sizes {
     lets_go: bool,
     /// And how long it had rested at the last rise.
     risen_s: f32,
+    /// Seconds of this rest in which nothing was on its way any more.
+    quiet_s: f32,
     /// The level that turned out too fine in this rest. What fits lies between it and what is shown.
     too_fine: Option<f32>,
     /// How often detail was taken back in this rest.
@@ -365,6 +369,7 @@ impl Sizes {
             barred: 0.0,
             lets_go: false,
             risen_s: 0.0,
+            quiet_s: 0.0,
             too_fine: None,
             rest_rises: 0,
             rest: Rest::default(),
@@ -1128,6 +1133,10 @@ impl Brain {
         if self.loads > self.down && (stands || self.holds()) {
             return;
         }
+        // Whoever stands still for a while sees nothing change any more, unless something is about to overflow.
+        if self.sizes.quiet_s >= knob("FREEZES", FREEZES_S) && self.brims() == 0.0 {
+            return;
+        }
         let z = &self.sizes;
         let drawn: Levels = std::array::from_fn(|k| z.drawn[0][k].max(z.drawn[1][k]));
         // The picture itself gives way only when the rest has given all it may.
@@ -1189,7 +1198,8 @@ impl Brain {
                 // go too far and come back.
                 new = new.min(halvings + knob("DOWN", DOWN_STEP).max((new - halvings) * 0.5));
             }
-            if stands && new > halvings && !self.holds() {
+            // Only a rise of this rest can tell. Before it, what was kept from the way here filled the pool.
+            if stands && new > halvings && self.sizes.rest_rises > 0 && !self.holds() {
                 self.sizes.too_fine = Some(halvings);
             }
             if new > halvings && self.now - self.sizes.raised_at < TAKEN_BACK {
@@ -1201,10 +1211,7 @@ impl Brain {
         } else if rests && aims < halvings {
             // What was taken back at rest stays the goal while it fits.
             new = may_rise(knob("MARK", MARK) + MARK_ISHELD).clamp(aims, halvings);
-            if new > aims {
-                self.sizes.too_fine = Some(aims);
-            }
-        } else if rests && halvings > 0.0 && self.sizes.rest_rises < REST_RISES && back < halvings - REST_STEP {
+        } else if rests && halvings > 0.0 && self.sizes.rest_rises < knob("RISES", REST_RISES as f32) as u32 && back < halvings - REST_STEP {
             // Nothing new comes into view, so there is no need to wait for as much room as a flight wants. On arrival the pool
             // may get as full as that and stays so. And what had to go on the way here says nothing about this place.
             if z.begun.min(z.begun_here) >= z.changed_at + 0.05 && at(&z.blind, halvings) <= 16.0 + 0.02 * self.pages.needed as f32 {
@@ -1265,6 +1272,9 @@ impl Brain {
         if new > halvings && self.holds() {
             new = halvings;
         }
+        if std::env::var_os("SAY").is_some() && stands && self.rested_s < 16.0 && (new - self.aims).abs() > 1.0e-4 {
+            println!("    {:.2} s: shown {halvings:.4} goal {:.4} -> {new:.4}, back {back:.4} too fine {:?} rises {} quiet {:.1} full {:.4} said {said:.4} scale {scale:.4}", self.rested_s, self.aims, self.sizes.too_fine, self.sizes.rest_rises, self.sizes.quiet_s, real);
+        }
         self.set_goal(new.min(COARSEST), new_m);
         self.set_behind(behind);
     }
@@ -1272,7 +1282,9 @@ impl Brain {
     /// Nobody sees it, so it may change at once.
     fn set_behind(&mut self, behind: f32) {
         let was = self.winners.behind;
-        if (behind - was).abs() < 0.06 && (behind > 0.0 || was == 0.0) {
+        // All the way is all the way, or it would tell in which steps it got there.
+        let whole = self.cfg.back_px_per_s > 0.0 && behind == self.cfg.behind[1] && behind != was;
+        if (behind - was).abs() < 0.06 && (behind > 0.0 || was == 0.0) && !whole {
             return;
         }
         self.winners.behind = behind;
@@ -1292,7 +1304,8 @@ impl Brain {
     fn set_goal(&mut self, aims: f32, new_m: f32) {
         let m = self.stats.margin;
         // Too little to see isn't worth waking everything for.
-        let near = if aims == self.down || aims == 0.0 { 0.0 } else { 0.03 };
+        let stands = self.cfg.back_px_per_s > 0.0 && self.moved == 0.0 && !self.sizes.turned;
+        let near = if aims == self.down || aims == 0.0 { 0.0 } else if stands { REST_STEP * 0.5 } else { 0.03 };
         let same = (aims - self.aims).abs() <= near && ((new_m - m).abs() < 0.01 && new_m < 1.0 || new_m == m);
         if same {
             return;
@@ -1435,6 +1448,8 @@ impl Brain {
     /// Counts the seconds of rest, and what a look aside took since the last one.
     pub(crate) fn count_rest(&mut self, cam: &WorldPos) {
         let still = self.moved == 0.0 && !self.sizes.turned;
+        let quiet = still && !self.settling && self.cfg.back_px_per_s > 0.0 && self.still();
+        self.sizes.quiet_s = if quiet { self.sizes.quiet_s + self.dt } else if still { self.sizes.quiet_s } else { 0.0 };
         let was = self.rested_s;
         self.rested_s = if still { was + self.dt } else { 0.0 };
         let z = &mut self.sizes;
@@ -1492,6 +1507,8 @@ impl Brain {
             self.sizes.flown_s += if self.moved > 0.0 { self.dt } else { 0.0 };
             if !self.snap && (self.sizes.calm >= 2 || self.sizes.flown_s > SETTLES_S) {
                 self.settling = false;
+                // What the jump asked too much of may still give way.
+                self.sizes.risen_s = self.rested_s;
             }
         }
         if self.down == self.aims && self.glide == self.aims {
