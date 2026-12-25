@@ -1,7 +1,7 @@
 // The houses and all that stands about them. What repeats (sheaves, hives, vegetables, animals) is stored once and copied.
 import { BufferAttribute, BufferGeometry, Color, Group, Matrix4, Mesh, MeshStandardMaterial, Object3D, type Material } from 'three';
 import { far, solid, type Zone } from '@engine2/sdk';
-import { FIELDS, PLACES, fromField } from '../trailer/ground.js';
+import { FIELDS, PLACES, WORN, fromField } from '../trailer/ground.js';
 import { house } from '../trailer/house.js';
 import { Mesher, hex, tint } from '../trailer/mesh.js';
 import { barrel, basket, cart, crop, gardens, hay, hen, hive, rails, sheep, signpost, stook, washing, wattle, well } from '../trailer/props.js';
@@ -24,6 +24,15 @@ function kit(): Kit {
   const m = Object.fromEntries(NAMES.map((n) => [n, new Mesher()])) as unknown as Kit;
   m.turn = (x, y, z, ry, fn) => { const q = new Matrix4().makeRotationY(ry).setPosition(x, y, z); for (const n of NAMES) m[n].push(q); fn(); for (const n of NAMES) m[n].pop(); };
   return m;
+}
+
+/** Feet wear the grass away before a door and round the well. Call it before anything asks for the maps. */
+export function worn(): void {
+  for (const o of HOUSES as unknown as { at: [number, number]; to: [number, number]; d: number; door?: number }[]) {
+    const a = Math.atan2(o.to[0] - o.at[0], o.to[1] - o.at[1]), s = Math.sin(a), c = Math.cos(a), at = (side: number, out: number): [number, number] => [o.at[0] + side * c + out * s, o.at[1] - side * s + out * c];
+    WORN.push([...at(o.door ?? 0, o.d / 2 + 0.7), ...at((o.door ?? 0) * 0.6, o.d / 2 + 2.3), 0.75] as never);
+  }
+  WORN.push([9.6, 8.4, 8, 6.6, 1.9] as never);
 }
 
 export function village(zone: Zone, clear: Clear): void {

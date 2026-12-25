@@ -2,6 +2,7 @@
 import type { Texture } from 'three';
 import { paint, type Zone } from '@engine2/sdk';
 import { grade } from '../trailer/grade.js';
+import { ridge } from '../trailer/ground.js';
 import { noise } from '../trailer/noise.js';
 import { height, map, mix3, smooth, STEP } from './land.ts';
 import { groundMaterial } from '../shaders/index.ts';
@@ -29,12 +30,11 @@ function pictures(size: number): { colour: Texture; mask: Texture } {
     const green = meadow(x, z, map('wear', 3, x, z)).map((v) => v * DEEP.grass), grown = smooth(0.02, 0.11, grass0 * 1.2 + (nB - 0.5) * 0.1 + 0.05 * (nA - 0.5)), deep = 0.5 + 0.5 * smooth(0.16, 0.26, grass0 * 1.2); // the shader opens a lawn's earth close to
     let c = mix3(mix3([0.115, 0.072, 0.042], [0.21, 0.145, 0.085], grit), green, grown);
     // Roads: pale packed earth, grass creeping in from the sides and down the middle.
-    const way = way0 + (nA - 0.5) * 0.7 + (nB - 0.5) * 0.25, on = 1 - smooth(-0.35, 0.35, way);
+    const way = way0 + (nA - 0.5) * 0.7 + (nB - 0.5) * 0.25, on = 1 - smooth(-0.6, 0.7, way);
     let road = mix3([0.205, 0.145, 0.085], [0.33, 0.245, 0.15], noise(x * 0.6, z * 0.6) * 0.5 + grit * 0.6);
     road = mix3(road, [0.13, 0.09, 0.055], smooth(0.55, 0.8, noise(x * 1.3 + 30, z * 1.3 + 30)) * 0.35);
-    const middle = smooth(-2.05, -2.45, way0) * smooth(0.3, 0.6, noise(x * 0.35 + 60, z * 0.35 + 60)) * smooth(0.25, 0.6, nB + 0.2) * 0.75;
-    road = mix3(road, [green[0] * 0.9, green[1] * 0.9, green[2] * 0.9], middle);
-    c = mix3(c, road.map((v) => v * DEEP.earth), on);
+    const trod = on * (1 - ridge(x, z, way0 + (nB - 0.5) * 0.3) * 0.95);
+    c = mix3(c, road.map((v) => v * DEEP.earth), trod);
     const far = 0.7 + 0.6 * nB, soil = mix3(mix3([0.075, 0.045, 0.028], [0.16, 0.1, 0.06], grit), [0.085 * far, 0.135 * far, 0.032 * far], 0.25);
     c = mix3(c, soil.map((v) => v * DEEP.soil), soilHere);
     const w = 0.91 + 0.13 * nA + 0.1 * nB, d = 0.75 + 0.3 * grit;
@@ -47,7 +47,7 @@ function pictures(size: number): { colour: Texture; mask: Texture } {
     const bare = smooth(0.2, 0.42, 1 - ny + (nB - 0.5) * 0.14), lip = smooth(0.05, 0.45, crack + (nB - 0.5) * 0.12), core = smooth(0.6, 0.97, crack) * smooth(0.45, 0.9, ny);
     c = mix3(c, rock, bare);
     c = mix3(c, [rock[0] * 0.62, rock[1] * 0.62, rock[2] * 0.62], lip * 0.85);
-    mask.set([at(deep * grown * (1 - on) * (1 - soilHere) * (1 - wheat) * (1 - bare)), at(core + 0.035 * lip * (1 - core)), at(on * (1 - middle) * (1 - bare)), at((wheat + 0.5 * soilHere * (1 - wheat)) * (1 - bare))], (py * size + px) * 4);
+    mask.set([at(deep * grown * (1 - trod) * (1 - soilHere) * (1 - wheat) * (1 - bare)), at(core + 0.035 * lip * (1 - core)), at(trod * (1 - bare)), at((wheat + 0.5 * soilHere * (1 - wheat)) * (1 - bare))], (py * size + px) * 4);
     return grade(c).map(srgb);
   }, { wrap: 'clamp', name: 'land colour' });
   return { colour, mask: paint(size, size, (_u, _v, x, y) => mask.subarray((y * size + x) * 4, (y * size + x) * 4 + 4) as unknown as number[], { wrap: 'clamp', srgb: false, name: 'land mask' }) };

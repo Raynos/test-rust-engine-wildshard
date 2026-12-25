@@ -5,8 +5,10 @@ import { grade, gradeLight } from '../trailer/grade.js';
 
 /** From the air you look down on lit tips, not in among shaded stems. How much brighter that is, measured against the film's own frames, and between which distances it comes in. */
 export const AIR = { grass: [1.55, 1.6, 1.6], corn: [1.8, 1.88, 1.6], from: 60, to: 190 } as const;
-/** Under a lawn: its earth, how much its blades darken it, and between which distances they close over it. */
-export const LAWN = { earth: grade([0.13, 0.084, 0.05]) as number[], shade: 0.15, from: 5, to: 24 } as const;
+/** Under grass: `under` is how dark it is between blades close to, `tone` what blades look like that close over it, both times the ground's own colour, and `from` and `to` where the one turns into the other.
+ * Measured in the preview against the blades themselves, so that nothing changes colour where they end. `earth` shows through a lawn close to, `much` of it. */
+export const LAWN = { under: 0.8, tone: [1.2, 1.12, 1.1], from: 6, to: 20, earth: grade([0.13, 0.084, 0.05]) as number[], much: 0.35 } as const;
+export const TALL = { under: 0.75, tone: [1.1, 1.1, 1.02], from: 14, to: 45 } as const;
 const AIR_CODE = `smoothstep(${AIR.from.toFixed(1)}, ${AIR.to.toFixed(1)}, p.dist)`, vec = (c: readonly number[]): string => `vec3f(${c.join(', ')})`;
 
 const ground = wgsl({
@@ -21,12 +23,14 @@ fn surface_village_ground(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
     let g = ws_tex(m, $grain, p.pos.xz * 0.2, p.ddx_pos.xz * 0.2, p.ddy_pos.xz * 0.2);
     // Close to you see earth between the blades of a lawn. Farther off they close over it.
     let earth = short * (1.0 - smoothstep(${LAWN.from.toFixed(1)}, ${LAWN.to.toFixed(1)}, p.dist));
-    if (earth > 0.0) { col = mix(col, ${vec(LAWN.earth)}, earth * smoothstep(0.3, 0.7, ws_noise2(p.pos.xz * 1.9)) * 0.8) * (1.0 - ${LAWN.shade} * earth); }
+    if (earth > 0.0) { col = mix(col, ${vec(LAWN.earth)}, earth * smoothstep(0.35, 0.75, ws_noise2(p.pos.xz * 1.9)) * ${LAWN.much}); }
     col *= mix(1.0, 0.5 + g.r, near);
     col = mix(col, vec3f(0.36, 0.32, 0.265) * (0.6 + 0.7 * g.b), g.g * k.b * near * 0.85);
   }
-  let air = ${AIR_CODE};     // under the grass it is dark; from the air you see its tips
-  col *= mix(vec3f(1.0), mix(vec3f(mix(0.75, 0.95, smoothstep(30.0, 160.0, p.dist))), ${vec(AIR.grass)}, air), cover) * mix(vec3f(1.0), ${vec(AIR.corn)}, air * k.a);
+  let air = ${AIR_CODE};     // under the grass it is dark; farther off you see its blades, and from the air its tips
+  let lawn = mix(vec3f(${LAWN.under}), ${vec(LAWN.tone)}, smoothstep(${LAWN.from.toFixed(1)}, ${LAWN.to.toFixed(1)}, p.dist));
+  let tall = mix(vec3f(${TALL.under}), ${vec(TALL.tone)}, smoothstep(${TALL.from.toFixed(1)}, ${TALL.to.toFixed(1)}, p.dist));
+  col *= mix(vec3f(1.0), mix(mix(tall, lawn, short / max(cover, 0.001)), ${vec(AIR.grass)}, air), cover) * mix(vec3f(1.0), ${vec(AIR.corn)}, air * k.a);
   var s: Surface;
   s.color = col; s.alpha = 1.0; s.nrm = p.nrm; s.rough = 0.96; s.metal = 0.0; s.lit = 0.0;
   s.glow = vec3f(0.0);

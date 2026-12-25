@@ -120,7 +120,7 @@ export function plants(zone: Zone): void {
   });
   // Last, so that the fields before it keep their places. Its blades hardly shade each other, so they are brighter than the meadow's.
   const cut = rng('lawn') as typeof r;
-  add('lawn', four.map((k) => { const t = new Tuft(); t.foot = 0.5; for (let i = 0; i < 7; i++) blade(t, i, k, cut, { spread: 0.75, tall: [0.6, 1.3], width: [0.032, 0.048], parts: 2, bright: 1.5 }); return t.mesh(`lawn ${k}`, grass); }), {
+  add('lawn', four.map((k) => { const t = new Tuft(); t.foot = 0.5; for (let i = 0; i < 7; i++) blade(t, i, k, cut, { spread: 0.75, tall: [0.6, 1.3], width: [0.032, 0.048], parts: 2, bright: 1.8 }); return t.mesh(`lawn ${k}`, grass); }), {
     perM2: 75, reach: 160, density: (x, z) => sward(x, z) * lawn(x, z), tint: meadowTint(true), ...span(0.05, 0.3, tall),
   });
 }
