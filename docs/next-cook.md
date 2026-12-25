@@ -22,6 +22,25 @@ has not run on a zone yet.
 4. **600 walks end no worse** than in the file that is online.
 5. **All side files are there** and stamped: every kind that the zone has online.
 
+**Before any cook: what did the change do?** After every change to a zone's source, build
+its pack and hold it against the last one. It takes seconds and needs no cook and no card:
+
+    node tools/changed/changed.ts <last pack> <new pack>
+
+It compares every painted picture byte for byte (the shade on the ground, the ground's
+colours, all others) and counts every drawn surface that only the new pack has, by thing
+and place. Whatever it names is either wanted, and then the commit says so, or it is
+cured before the zone is cooked. Both faults that kept a zone out of release 40 are in its
+answer:
+
+| Zone | The change | What the tool says |
+| --- | --- | --- |
+| Cratefall | bottoms for the blocks | shade picture: 7.1% darker by over 40 |
+| Pine Hollow | backs for the cliffs | 170 places, up to 345 m2 each, that show |
+
+It doesn't see what a shader's own code changes, nor colours stored on points. Those still
+need pictures.
+
 **On the file.** Three changes can only be judged once a zone is cooked, and there are no
 trial cooks for them. Their checks run right after the zone comes out, as hard stops. So
 these zones are cooked first: Pine Hollow, Sky Reach, Nalati.
