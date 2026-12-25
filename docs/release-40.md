@@ -1,5 +1,7 @@
 # Release 40: the closed list
 
+**Live since 25 December 2026, 00:24 (EST): page f1eb4ca8, engine dc057bc6.**
+
 Closed on 2026-12-24 at 21:05 (EST). Nothing new comes in. What isn't measured and proven by 23:00 moves to 41,
 without exceptions. The release's own checks at the end are not items; they always run.
 
@@ -106,10 +108,10 @@ first on 41's list.
 
 ## Moved to 41
 
-Two things come first. The price: Driftwood's camp and Pine Hollow's wood are over the 8.3 ms that 120 pictures a second
-need, see above. And the ground on the way: **on foot at Mossgate with 10 Mbit/s the ground is missing in 116 of 253 looks**
-(one visit of 20 s at the mill race, straight after "Fly early"), already on 39.1. The ground has to be fetched on the
-way.
+Two things come first. The price: Driftwood's camp and Pine Hollow's wood are over the 8.3 ms that 120 pictures a
+second need, see above. And the ground on the way: **on foot at Mossgate with 10 Mbit/s the ground is missing in 116 of
+253 looks** (one visit of 20 s at the mill race, straight after "Fly early"), already on 39.1. The ground has to be
+fetched on the way.
 
 Places where people get stuck. Unless it says otherwise, they are the same on 39.1:
 
@@ -120,7 +122,23 @@ Places where people get stuck. Unless it says otherwise, they are the same on 39
   a metre from an old one, and (176, -3, 30) and (171, 31, -66) weren't compared with the online file
 - Village: 27 of 600 walks are put back out of a hole, 18 with an older walker. That came before 39.1
 
-For the rest, the price needs a quiet half hour, and that can't come before the cooks are done:
+Nothing may be given up for a whole visit. Both of these are the same on 39.1:
+
+- **A visit without inhabitants:** if the server refuses in the seconds in which the inhabitants load, that visit may
+  have none. Flying and the zones go on
+- **A visit without winds, water or lifts that carry:** they are fetched at the first step on foot, or when noclip is
+  taken off first. If the line breaks just then, three tries follow at once, and after that nobody asks again. In Sky
+  Reach nobody gets up by wind then. If the server only refuses, the page waits and asks again. This is read in the
+  code and not tried yet
+
+For the looks:
+
+- Driftwood's edge under the road, seen from Sky Reach's abyss, is a flat, nearly black wall 500 m long, and the road's
+  cliff meets it in a straight line. It should look like rock or fade into the cloud. On 39.1 it was cut off at both
+  sides and other zones showed through; 40 closes that
+- Glowfen's small floating lights are flat green squares when they come close to the camera
+
+For the rest, the price of each has to be measured in a quiet half hour first:
 
 - more room for hidden things, the two flicker cures, the small sky, Nalati's light in the shade
 - the sea of cloud
