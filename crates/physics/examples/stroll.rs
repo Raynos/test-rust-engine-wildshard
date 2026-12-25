@@ -30,6 +30,9 @@
 //! at a time to eight sides, walking, running and jumping, until one way leads 12 m off. If none does, that place is
 //! closed: a pit, or a rock that one can only fall from. What is closed but wider than 12 m to every side isn't seen.
 //!
+//! BESIDE=file,file,... puts nine zones round, from the least x and z on and x first; the middle one is always the zone
+//! itself. Without it the zone lies beside itself.
+//!
 //! FROM=x,y,z,x,y,z begins walks at those feet first. PEN=w puts a closed box round each of them, w metres wide: such a
 //! walk has to come out as a trap or a closed place, else this program doesn't see what holds people.
 
@@ -372,11 +375,20 @@ fn main() {
     }
     let solid = file.solid();
     println!("{path}: {} solid pages", solid.pages.len());
-    // The zone with itself all round, so nobody comes to an end of the world.
-    let mut near: Vec<Near> = (-1..=1)
-        .flat_map(|x| (-1..=1).map(move |z| Vec3::new(x as f32, 0.0, z as f32) * CELL))
-        .map(|at| Near { zone: 0, at })
-        .collect();
+    // The zone with itself all round, so nobody comes to an end of the world, or with its real neighbours.
+    let beside: Vec<String> = std::env::var("BESIDE").map_or(vec![], |b| b.split(',').map(String::from).collect());
+    let mut kinds = vec![path.clone()];
+    let mut near: Vec<Near> = vec![];
+    for (i, [x, z]) in (-1..=1).flat_map(|z| (-1..=1).map(move |x| [x, z])).enumerate() {
+        let kind = beside.get(i).filter(|_| [x, z] != [0, 0]).unwrap_or(&path);
+        let zone = kinds.iter().position(|k| k == kind).unwrap_or_else(|| {
+            kinds.push(kind.clone());
+            kinds.len() - 1
+        });
+        near.push(Near { zone: zone as u32, at: Vec3::new(x as f32, 0.0, z as f32) * CELL });
+    }
+    let files: Vec<zone::Zone> = kinds.iter().map(|k| zone::Zone::open(k)).collect();
+    let solids: Vec<Solid> = files.iter().map(|f| f.solid()).collect();
     near.sort_by(|a, b| a.at.length_squared().total_cmp(&b.at.length_squared()));
     let numbers: Vec<f32> = std::env::var("FROM").map_or(vec![], |f| f.split(',').map(|n| n.trim().parse().expect("x,y,z")).collect());
     let mut first: Vec<Vec3> = numbers.as_chunks::<3>().0.iter().rev().map(|n| Vec3::from(*n)).collect();
@@ -387,15 +399,18 @@ fn main() {
         near.extend(first.iter().map(|f| Near { zone: 1, at: *f + Vec3::Y * (half.y - 0.05) }));
     }
     let mut touch = Touch::new();
-    // Its water, if there is a file of it beside the zone: without that people sink where a player swims.
-    if let Ok(text) = std::fs::read_to_string(std::path::Path::new(&path).with_extension("water")) {
-        touch.put_water(0, physics::Water::read(&text).expect("its water"));
-        println!("  with its water");
-    }
-    // Its winds say how deep a fall may go.
-    if let Ok(text) = std::fs::read_to_string(std::path::Path::new(&path).with_extension("winds")) {
-        touch.put_winds(0, physics::Winds::read(&text).expect("its winds"));
-        println!("  with its winds");
+    // Its water, if there is a file of it beside the zone: without that people sink where a player swims. Its winds say
+    // how deep a fall may go.
+    for (i, kind) in kinds.iter().enumerate() {
+        let text = |end: &str| std::fs::read_to_string(std::path::Path::new(kind).with_extension(end)).ok();
+        if let Some(text) = text("water") {
+            touch.put_water(i as u32, physics::Water::read(&text).expect("its water"));
+            println!("  with its water");
+        }
+        if let Some(text) = text("winds") {
+            touch.put_winds(i as u32, physics::Winds::read(&text).expect("its winds"));
+            println!("  with its winds");
+        }
     }
     let mut page = Box::new([0u32; SLOT]);
     let mut fetch = |touch: &mut Touch, at: Vec3, velocity: Vec3, whole: bool| {
@@ -406,12 +421,12 @@ fn main() {
             quiet = if n == 0 { quiet + 1 } else { 0 };
             for a in &asks[..n] {
                 match *a {
-                    Ask::Tables { zone: 1 } => touch.put_tables(1, bytemuck::cast_slice(&pen_tables)),
-                    Ask::Page { zone: 1, page } => touch.put_page(1, page, Some(&pen_page[..])),
-                    Ask::Tables { zone } => touch.put_tables(zone, file.tables()),
+                    Ask::Tables { zone: 1 } if beside.is_empty() => touch.put_tables(1, bytemuck::cast_slice(&pen_tables)),
+                    Ask::Page { zone: 1, page } if beside.is_empty() => touch.put_page(1, page, Some(&pen_page[..])),
+                    Ask::Tables { zone } => touch.put_tables(zone, files[zone as usize].tables()),
                     Ask::Page { zone, page: p } => {
-                        let stored = &file.pages[p as usize];
-                        solid.unpack(p as usize, stored, &mut page).expect("a page");
+                        let stored = &files[zone as usize].pages[p as usize];
+                        solids[zone as usize].unpack(p as usize, stored, &mut page).expect("a page");
                         touch.put_page(zone, p, Some(&page[..]));
                     }
                 }
@@ -434,6 +449,7 @@ fn main() {
     });
     let mut air = Air::default();
     let (mut closed, mut nowhere): (Vec<Vec3>, Vec<Vec3>) = (vec![], vec![]);
+    let (mut trodden, mut by_edge): (HashSet<[i32; 3]>, u32) = (HashSet::new(), 0);
     let mut seen: HashSet<Spot> = HashSet::new();
     for line in places.lines() {
         let v: Vec<f32> = (line.split_whitespace().take(3))
@@ -515,6 +531,7 @@ fn main() {
         let mut behind: Vec<(f32, f32, Vec3, Vec3)> = vec![];
         // The square that the second half of the walk is in, and how far the zone's middle has been moved.
         let (mut least, mut most, mut moved) = (Vec3::MAX, Vec3::MIN, Vec3::ZERO);
+        let mut edge = f32::MAX;
         let trace = std::env::var("TRACE").is_ok_and(|t| t.split(',').any(|n| n == tries.to_string()));
         for picture in 0..(15.0 / DT) as u32 {
             fetch(&mut touch, w.feet(), w.velocity(), false);
@@ -589,7 +606,8 @@ fn main() {
             {
                 through += 1;
                 if through <= 12 {
-                    println!("    through something at {:.2}, facing {:.2}", h.point, h.normal);
+                    let on = if w.stands_on().is_some() { "on foot" } else if w.is_carried() { "in a wind" } else { "in the air" };
+                    println!("    through something at {:.2}, facing {:.2}, {on}, {:.1} m/s", h.point, h.normal, leg.length() / DT);
                 }
             }
             let person = Body::capsule(0.3, physics::TALL);
@@ -656,9 +674,13 @@ fn main() {
                     }
                 }
             }
+            edge = edge.min(CELL * 0.5 - w.feet().with_y(0.0).abs().max_element());
+            if w.stands_on().is_some() {
+                trodden.insert(w.feet().round().as_ivec3().to_array());
+            }
             for i in [0, 2] {
                 let by = (w.feet()[i] / CELL).round() * CELL;
-                if by != 0.0 {
+                if by != 0.0 && beside.is_empty() {
                     let mut v = Vec3::ZERO;
                     v[i] = by;
                     w.shift(v);
@@ -667,12 +689,15 @@ fn main() {
                 }
             }
         }
+        by_edge += u32::from(edge < 15.0);
         if (most - least).with_y(0.0).max_element() < 10.0 {
             suspects += 1;
             if let Some((spots, falls)) = closed_in(&mut touch, &near, &mut fetch, w.feet()) {
                 let what = if falls > 0 { "a rock that one can only fall from" } else { "a closed place" };
                 (pits, rocks) = (pits + u32::from(falls == 0), rocks + u32::from(falls > 0));
                 println!("    try {tries}: {what} at {:.2}: {spots} spots to stand on, {falls} steps fall, start {feet:.2}", w.feet());
+                let sides = flies(&mut touch, &near, &mut fetch, w.feet() + Vec3::Y * EYES);
+                println!("      F leads to {sides} of 18 sides from there");
             }
         }
         fell += w.counts.rescued;
@@ -709,6 +734,7 @@ fn main() {
     println!("  STUCK {stuck} of {looked} (ends of walks and places inside something), the slowest got away after {slow:.1} s; F frees nobody at {shut_in}");
     println!("  the old number: ended inside something {sank} of {walks}, never left again {lost}");
     println!("  {sank} walks ended inside something, and from {shut} of those places no way leads out");
+    println!("  {by_edge} walks came within 15 m of the zone's edge, beside {} other kinds of zone", kinds.len() - 1);
     println!("  {suspects} walks stayed within 10 m for their second half: {pits} of them in a closed place, {rocks} on a rock that one can only fall from");
     println!("  {} starts thrown away: whoever is put down there falls where there is no ground at all", nowhere.len());
     for c in &nowhere {
@@ -716,8 +742,9 @@ fn main() {
     }
     if !closed.is_empty() {
         println!(
-            "  {} starts in closed space, not walked and not counted:",
-            closed.len()
+            "  {} starts in closed space, not walked and not counted, and in {} of them somebody stood on a walk:",
+            closed.len(),
+            closed.iter().filter(|c| trodden.iter().any(|t| (Vec3::from(t.map(|v| v as f32)) - **c).abs().max_element() < 1.5)).count()
         );
         for c in &closed {
             println!("    closed {:.2} {:.2} {:.2}", c.x, c.y, c.z);
