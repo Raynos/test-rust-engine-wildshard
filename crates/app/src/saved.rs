@@ -173,8 +173,12 @@ fn some_name() -> String {
     two.join(" ")
 }
 
-/// `~/Library/Application Support/Wildshard`
+/// `~/Library/Application Support/Wildshard`, or for tests what WILDSHARD_FOLDER names, so that they never touch
+/// what a player keeps.
 pub fn folder() -> Option<PathBuf> {
+    if let Some(own) = std::env::var_os("WILDSHARD_FOLDER").filter(|f| !f.is_empty()) {
+        return Some(own.into());
+    }
     let home = PathBuf::from(std::env::var_os("HOME")?);
     Some(home.join("Library/Application Support/Wildshard"))
 }
