@@ -49,7 +49,7 @@ fn takes(mover: i32, soft: f32) -> Option<u32> {
     };
     let store = |words: &[u32]| buffer(bytemuck::cast_slice(words), wgpu::BufferUsages::STORAGE);
     let next = store(&[0; 8 + 128]);
-    let all = [
+    let mut all = vec![
         (0, buffer(bytemuck::bytes_of(&frame), wgpu::BufferUsages::UNIFORM)),
         (1, store(&page)),
         (3, store(&EntryRow([0; 4]).0)),
@@ -59,9 +59,9 @@ fn takes(mover: i32, soft: f32) -> Option<u32> {
         (7, store(&[0; 256])),
         (8, store(&[0; 8 + 128])),
     ];
-    let entry = |binding, b: &wgpu::Buffer| wgpu::BindGroupEntry { binding, resource: b.as_entire_binding() };
-    let mut entries: Vec<_> = all.iter().map(|(at, b)| entry(*at, b)).collect();
-    entries.push(entry(9, &next));
+    all.push((9, next.clone()));
+    let entries = all.iter().map(|(at, b)| wgpu::BindGroupEntry { binding: *at, resource: b.as_entire_binding() });
+    let entries: Vec<_> = entries.collect();
     let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: None,
         layout: &pipeline.get_bind_group_layout(0),
@@ -76,6 +76,7 @@ fn takes(mover: i32, soft: f32) -> Option<u32> {
         format: wgpu::TextureFormat::R32Float,
         usage: wgpu::TextureUsages::TEXTURE_BINDING,
         view_formats: &[],
+        texture_binding_view_dimension: None,
     });
     let cover = wgpu::BindingResource::TextureView(&cover.create_view(&Default::default()));
     let hidden = device.create_bind_group(&wgpu::BindGroupDescriptor {
