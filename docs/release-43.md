@@ -36,9 +36,10 @@ What the village costs, on one Mac at 0.85 of 3456 x 1964 and full detail:
 - **The village** is cooked anew. Its file has 24.3 MB, 3.8 MB more than before. The nine other zones have 42's files,
   byte for byte
 - **Those nine look as in 42.** Each part of the new light has a switch for each zone, and only the village's is on. We
-  compared two places in each of the nine zones on the finished page with 42: [? 16 of 18 the same; two in Brasscap and
-  Cratefall are being looked at]. The measure was a second visit to 42's own page, since water, leaves and people move by
-  themselves
+  compared two places in each of the nine zones on the finished page with 42, 18 in all, beside a second visit to 42's own
+  page, since water, leaves and people move by themselves. 16 were the same. In Brasscap and Cratefall one place each was
+  a little softer, because the page makes its picture smaller by itself when the card is slow. At full size both are the
+  same as well
 - In the repository the sources of seven other zones are already ahead of their files online. They are cooked for 44
 
 ## How it was checked
@@ -58,6 +59,8 @@ What the village costs, on one Mac at 0.85 of 3456 x 1964 and full detail:
 
 ## Known faults
 
+- **The other zones cost a little more than in 42:** 2 % measured at Nalati far, 4 % at Brasscap near, about 0.1 to 0.2 ms
+  a frame, because every zone now runs the longer shader. The cure is in work for 44
 - **The village takes about half a second longer until everything is sharp:** 8.5 s instead of 8.1 s, the middle of eight
   pairs. The new village has a bigger file and throws shadows; which of the two costs the half second we haven't measured.
   One can fly as early as before, after about 2 s. That was a new profile on one Mac, with shaders the Mac already knew
