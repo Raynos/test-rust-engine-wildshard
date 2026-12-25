@@ -232,7 +232,7 @@
   /** All of them. Those that run do so side by side. */
   const every = () => [...first, ...(real ? [p.world] : []), ...(p.moves.state === "wait" ? [] : [p.moves]), ...zones, ...last];
 
-  let zones = [], shaderNames = [], pools = [], slowest = [0, ""], cardName = "", numbers = null;
+  let zones = [], shaderNames = [], pools = [], slowest = [0, ""], cardName = "", takes = "", numbers = null;
   let gone = false, faulty = false, shown = 0, finish = 0, timer = 0, offered = false, asked = false;
   /** What broke off and waits for the server: a zone, or the world file. Only its own bytes end that. */
   const broken = new Map();
@@ -758,6 +758,12 @@
     if (typeof data.error === "string") return hear.fail(data.error);
     if (typeof data.machine === "string") machine = data.machine;
     if (typeof data.sharp === "boolean") sharp = data.sharp;
+    if (typeof data.takes === "string") {
+      takes = data.takes.replace(/^pools /, "");
+      // Beside the version, so that a screenshot tells it too: with a smaller size far things are much coarser.
+      const line = document.getElementById("version");
+      if (line) line.textContent = `${line.dataset.is ??= line.textContent} · ${takes.split(",")[0]} pools`;
+    }
     if (typeof data.lost === "string") {
       back = true;
       const why = data.lost.trim().replace(/:$/, "") || "the browser gave no reason";
@@ -1016,7 +1022,7 @@
     const line = ([at, text]) => `${(at / 1000).toFixed(3).padStart(8)} ${text}`;
     const latest = log.slice(0, 8), start = oldest.filter((l) => !latest.includes(l));
     const running = every().filter((s) => s.state === "on").map((s) => s.name);
-    return [`build    ${build}`, ...(engine ? [`engine   ${engine}`] : []), `card     ${cardName || "not opened"}`, `address  ${address()}`, `browser  ${navigator.userAgent}`,
+    return [`build    ${build}`, ...(engine ? [`engine   ${engine}`] : []), `card     ${cardName || "not opened"}`, `pools    ${takes || "not chosen"}`, `address  ${address()}`, `browser  ${navigator.userAgent}`,
       `window   ${innerWidth} x ${innerHeight} at ${devicePixelRatio}`,
       `time     ${new Date().toISOString()}, after ${took(clock())}`, `doing    ${gone ? "flying" : running.join(", ") || "starting"}`,
       `quiet    ${took(clock() - news)} since anything new`, ...[...heard.values()].map(([when, text]) => `heard    ${text}, ${took(clock() - when)} ago`),
