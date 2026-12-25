@@ -391,6 +391,15 @@ mod native {
         left: usize,
         /// Frames that each stayed open.
         open: Vec<u32>,
+        /// The most pixels that each open one is off by; then frames and those pixels of each closed one, and so many a frame by pixels.
+        worst: std::collections::HashMap<[u32; 2], f32>,
+        sizes: Vec<(u32, f32)>,
+        by_px: [u64; 6],
+    }
+
+    /// Up to 2, 3.4, 5, 8 and 16 pixels, and more.
+    fn bin(px: f32) -> usize {
+        [2.0, 3.4, 5.0, 8.0, 16.0].iter().position(|&m| px <= m).unwrap_or(5)
     }
 
     impl Watch {
@@ -403,14 +412,20 @@ mod native {
                 *e = if e[0] + 1 == now { [now, e[1] + 1, if px > WRONG_PX { e[2] + 1 } else { 0 }] } else { [now, 1, u32::from(px > WRONG_PX)] };
                 self.longest = [self.longest[0].max(e[1]), self.longest[1].max(e[2])];
                 (count, worst) = (count + 1, worst.max(px));
+                self.by_px[bin(px)] += 1;
+                let w = self.worst.entry(g).or_insert(0.0);
+                *w = if e[1] == 1 { px } else { w.max(px) };
             });
             (self.sum, self.px, self.left) = (self.sum + count as u64, self.px + f64::from(worst), count);
-            let open = &mut self.open;
-            self.since.retain(|_, e| e[0] == now || { open.push(e[1]); false });
+            let (open, sizes, worst) = (&mut self.open, &mut self.sizes, &mut self.worst);
+            self.since.retain(|g, e| e[0] == now || { open.push(e[1]); sizes.push((e[1], worst.remove(g).unwrap_or(0.0))); false });
         }
 
         fn look_end(&mut self) {
-            self.open.extend(self.since.drain().map(|(_, e)| e[1]));
+            for (g, e) in self.since.drain() {
+                self.open.push(e[1]);
+                self.sizes.push((e[1], self.worst.remove(&g).unwrap_or(0.0)));
+            }
             self.open.sort_unstable();
         }
     }
@@ -694,6 +709,12 @@ mod native {
                                     watch.longest[0] as f64 * FRAME, watch.longest[1] as f64 * FRAME, watch.sum as f64 / watch.frames as f64, watch.px / watch.frames as f64, watch.left);
                                 let at = |p: usize| watch.open.get((watch.open.len() * p / 100).min(watch.open.len().saturating_sub(1))).map_or(0.0, |&f| f64::from(f) * FRAME);
                                 println!("OPEN {} {cell:?} {name} {what}: {} gaps, half closed after {:.3} s, 95 % {:.3}, 99 % {:.3}, {} open for over 0.3 s", world.names[kind], watch.open.len(), at(50), at(95), at(99), watch.open.iter().filter(|&&f| f64::from(f) * FRAME > 0.3).count());
+                                println!("SIZES {} {cell:?} {name} {what}: a frame, by pixels up to 2, 3.4, 5, 8, 16, more: {:.1?}", world.names[kind], watch.by_px.map(|n| n as f64 / f64::from(watch.frames)));
+                                for (from, to) in [(0, 6), (6, 18), (18, 60), (60, u32::MAX)] {
+                                    let mut n = [0; 6];
+                                    watch.sizes.iter().filter(|(f, _)| *f > from && *f <= to).for_each(|(_, px)| n[bin(*px)] += 1);
+                                    println!("SIZES {} {cell:?} {name} {what}: open {from} to {to} frames: {n:?}", world.names[kind]);
+                                }
                                 watch = Watch::default();
                             }
                             if let Some(c) = t.brain.churn.take() {
