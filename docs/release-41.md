@@ -63,6 +63,8 @@ Sky Reach's abyss is left out: who falls into it on 40 or 41 is put back at its 
 - **Mossgate:** the millpond's shore just under the dam now has small teeth, seen from near
 - **Brasscap:** the pit at its south-east corner is still open, as in 40. In a test, 19 of 52 rides from the east bank
   ended in it. On foot nobody got out of it again; press F to fly out
+- **Sky Reach,** on phones and on laptops with 8 GB of memory or less: after a turn, firs and the crowns of other trees
+  can stay coarse while you stand still. The cure comes with 42
 - Driftwood: if you swim into the Maelstrom's throat, you fall to the Deep, and there is no way back up on foot. Press F
   to fly out. It is the same in 40
 
@@ -75,6 +77,7 @@ Sky Reach's abyss is left out: who falls into it on 40 or 41 is put back at its 
   pictures of the wall
 - **The small sky:** the smooth parts of the sky come from a small picture, the rest in full. Still missing: a price that
   counts
+- **Detail comes back at rest after a turn,** on phones and small laptops. It gives a little too little on a phone still
 - **Room for everything that hides what lies behind it.** Full places have more of it than there is room for, so too much
   is drawn there. Still missing: a price that counts, and a check of fast turns that can judge it
 - **The small files for winds, water, lifts and ways are kept by the page like everything else.** Today only the browser
