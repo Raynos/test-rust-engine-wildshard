@@ -857,14 +857,21 @@ impl World {
     }
 
     /// Tells the tables which tiles came or went.
-    pub(super) fn write_tiles(&self, r: &Renderer) {
+    pub(super) fn write_tiles(&mut self, r: &Renderer) {
         for t in self.brain.tile_changes() {
             let mut slots = [NONE; stream::meta::MAX_PAGES];
             if t.loaded {
                 slots = t.slots.map(u32::from);
             }
-            let slots = &slots[..t.count as usize];
             let k = &self.kinds[t.content as usize];
+            for (i, &slot) in t.slots[..t.count as usize].iter().enumerate() {
+                if !t.loaded {
+                    self.numbers.left(slot);
+                } else if k.facts.holds_numbers(t.first + i as u32) {
+                    slots[i] = self.numbers.place(slot);
+                }
+            }
+            let slots = &slots[..t.count as usize];
             if let Some(tables) = k.at.tables {
                 r.pools.write_tex_table(tables.tiles + t.first, slots);
             }
