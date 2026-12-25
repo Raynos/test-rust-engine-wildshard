@@ -61,8 +61,8 @@ Sky Reach's abyss is left out: who falls into it on 40 or 41 is put back at its 
 ## Known faults
 
 - **Mossgate:** the millpond's shore just under the dam now has small teeth, seen from near
-- **Brasscap:** the pit at its corner is still open, as in 40. In a test, 27 of 208 rides across its rim on horse and elk
-  ended in it
+- **Brasscap:** the pit at its south-east corner is still open, as in 40. In a test, 19 of 52 rides from the east bank
+  ended in it. On foot nobody got out of it again; press F to fly out
 - Driftwood: if you swim into the Maelstrom's throat, you fall to the Deep, and there is no way back up on foot. Press F
   to fly out. It is the same in 40
 
