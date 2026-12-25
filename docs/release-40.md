@@ -5,20 +5,34 @@ without exceptions. The release's own checks at the end are not items; they alwa
 
 ## In, joined and tested
 
-- Wide blocks of small things stay whole beside whoever stands there; loose straws gone from 60 m (zone changes)
 - The phone's rule for detail (accepted on pictures; its count of gaps is repeated, one condition not met, see below)
 - The layout refuses when a zone's shade numbers are missing
-- All ten zones, cooked anew with one set of rules
+- Seven zones cooked anew with one set of rules: Village, Glowfen, Nalati, Mossgate, Brasscap, Signal Dunes and
+  Driftwood. In Village the roofs' loose straws are gone from 60 m on, in Glowfen the low mist is gone, in Driftwood
+  the walls under the road stay whole
+- Sky Reach, Pine Hollow and Cratefall stay as on 39.1, see below
 - The page says that the server refuses, as measured in one visit with two pauses
 - Ground first after a pause: 1 request before the first solid page, 317 on 39.1. The player is free 1.6 s after the
   server's answer, 4.8 s on 39.1. The limit of this proof: one visit per page, the order tested in one pause
 - More inhabitants at a zone's corner: 3 before, 20 and 19 now, see below
 - Loading follows what is shown, with the large pool and in slow turns only; and turning looks again after 2 degrees,
-  with the large pool and on the phone. With the middle pool nothing changes against 39 here. The table is below
+  with the large pool and on the phone. The table is below. On computers with
+  the middle pool nothing changes against 39 by the code; the cure for missing shapes after a turn isn't in there yet,
+  and how often it happens hasn't been measured properly
 - Out again from under the ground: whoever is under the ground with nothing to fall on is put back on it. All 27 starts
-  inside a hill stand again, the slowest after 5.2 s. 600 walks each in Sky Reach, Brasscap, Nalati, Cratefall,
-  Mossgate and Pine Hollow count the same with it and without it. The limit of this proof: Village, Glowfen,
-  Signal Dunes and Driftwood were walked with the version before, which lacks only the exception for gliders
+  inside a hill stand again, the slowest after 5.2 s. 600 walks in each of the ten zones with the final program:
+  in no zone more people get stuck than with 39.1's, where both were walked. In Village, Nalati, Brasscap and Pine
+  Hollow the two make the same walks, line for line; in Sky Reach 0 get stuck instead of 6
+
+## Three zones stay as on 39.1
+
+Their new files moved to the next recook, and with them what was changed in their sources:
+
+| Zone | Its new file | What waits with it |
+| --- | --- | --- |
+| Sky Reach | a third heavier from 500 m | wide blocks stay whole |
+| Pine Hollow | rock slabs above the ground | the waterfall keeps moving |
+| Cratefall | cliffs nearly black from afar | rim blocks get a bottom |
 
 ## The rule for the corner was wrong
 
@@ -70,14 +84,31 @@ What else has to be said:
 - **Mossgate:** pale stone patches with hard edges on some grassy banks at the water. The cure comes with the next
   recook.
 - **Sky Reach on the phone:** the place "high" in the slow turn, see the table above.
+- **Mossgate loads more in the first minute on foot:** 1,692 KB of solid pages instead of 1,279 KB, the median of 40
+  places. Until one stands it is 119 KB instead of 124 KB.
 
 ## Moved to 41
 
-Their price needs a quiet half hour, and that can't come before the cooks are done:
+First of all, the ground on the way: **on foot at Mossgate with 10 Mbit/s the ground is missing in 116 of 253 looks**
+(one visit of 20 s at the mill race, straight after "Fly early"), already on 39.1. The ground has to be fetched on the
+way.
+
+Places where people get stuck. Unless it says otherwise, they are the same on 39.1:
+
+- Pine Hollow: four walkers of 600 hang inside something, near (-94, 37, -151), (-127, 68, -136), (-96, 16, -127) and
+  (93, 9, -225). An idea: whoever is inside something for 5 s goes back to where they last stood
+- Brasscap: (-64, -126, 24), (-58, -126, 16) and at the zone's edge (-132, 6, -242)
+- Signal Dunes: four places, found with an older walker; with the final one nobody of 600 gets stuck. One is old, one is
+  a metre from an old one, and (176, -3, 30) and (171, 31, -66) weren't compared with the online file
+- Village: 27 of 600 walks are put back out of a hole, 18 with an older walker. That came before 39.1
+
+For the rest, the price needs a quiet half hour, and that can't come before the cooks are done:
 
 - more room for hidden things, the two flicker cures, the small sky, Nalati's light in the shade
 - the sea of cloud
-- fewer requests in a fast flight, the ground fetched on the way
+- fewer requests in a fast flight
+- the cure for missing shapes after a turn with the middle pool; and a machine whose visit broke off never gets back to
+  the large pool by itself
 - whoever jumps over the abyss without gliding before the winds are loaded goes back after 1.5 s, not at the bottom
 
 ## The recook's rules
