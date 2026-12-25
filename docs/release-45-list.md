@@ -330,11 +330,15 @@ they get out alone. That place is in the same new run.
 **The ladders and climbing walls, all 28 with people who come running.** With 44's walker 1,358 climbs were played on six
 of them; 2 get stuck, 54 never reached the ladder. For 45:
 
-- `eyrie-3` in Nalati: whoever climbs `eyrie-2` and comes down on `eyrie-3`'s outermost left edge circles there with S and
-  sideways together, at x -126, z -197, 73.5 m up; S alone gets them down. Cure on the branch `narrow-wall` (`c88f37f5`):
-  the wall is 0.8 m wide instead of 1.2. With it 569 of 585 climbs on `eyrie-2` and `eyrie-3` came out right, 16 never
-  reached the wall and nobody got stuck. It needs the new list of walls and no cook. Still to do: the plain table, and
-  the same count with more people.
+- **`eyrie-3` in Nalati: cured, in the walker and not at the wall.** Whoever got stuck beside a ledge was brought to the
+  wall's middle, and the sideways key pulled them straight back: they went round and round there or lost their hold. Now
+  they stay in the middle until they are 1 m past it. Pressing back in 11 directions, 57 of 165 fell more than 7 m from
+  `eyrie-3` before and none does now. On 27 of the 28 there were 4,114 such tries, and nobody hangs or goes in circles.
+  On `dl_chamber` in Cratefall the count found no hold to begin from, so it isn't tried this way yet.
+- One of 2,135 people who came to `eyrie-2` and `eyrie-3` stood still on top of the crag at (-127.8, 79.5, -198.1). They
+  pressed back and to the side against its rim, and S alone frees them. With 44's walker it is the same.
+- Under a flat overhang right over a wall's middle, W with a little sideways gets nobody further; sideways alone does.
+  Only seen on a wall made for a test, with 44's walker too. Still to count: the way up in all directions.
 - `hw_scramble` in Cratefall, right edge, x 131.5, z 89.65: 2 of 604 who got there hang under the wall's foot until they
   let go.
 - `eyrie-1` in Nalati: 24 of 315 come out wrong by the test, most because they touch the rock 4 to 6 cm deep while they
