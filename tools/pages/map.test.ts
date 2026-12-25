@@ -81,7 +81,7 @@ test('a menu that goes before the map has its style leaves no map', () => page(a
   await leftAlone(chrome);
 }));
 
-test('the map comes too when its files didn't come at first', () => page(async (chrome, until, style) => {
+test('the map comes too when its files were an error at first', () => page(async (chrome, until, style) => {
   style();
   await chrome.evaluate(CLICK);
   await until(STYLED);
