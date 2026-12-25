@@ -56,7 +56,7 @@ export interface Tunnel {
    * it meets (the points themselves, which the way-finding reads as doorways, stay where they are) */
   runOut?: number;
 }
-export interface Shaft { id: string; x: number; z: number; r: number }
+export interface Shaft { id: string; x: number; z: number; r: number; /** How far from it the middle of a cell cut out of the land may lie, where that isn't `r`. */ cut?: number }
 
 // ---------------------------------------------------------------- the map
 /** Where the Long Stair's top step is: inside the Hollow's well-house. */
@@ -125,7 +125,8 @@ export const TUNNELS: Tunnel[] = [
 export const SHAFTS: Shaft[] = [
   { id: 'way_down', x: -170, z: -28, r: 4.2 },
   { id: 'sinkhole', x: 146, z: 186, r: 6.5 },
-  { id: 'root_lift', x: -36.5, z: 5.5, r: 2.3 },
+  // (cut to the ninth cell: with only the cells whose middle lies within `r`, two corners of turf and rock stood 0.8 m inside the deck, and took whoever stood there off it)
+  { id: 'root_lift', x: -36.5, z: 5.5, r: 2.3, cut: 2.45 },
 ];
 
 /** Still water under the hills: wherever the floor inside the circle lies below `y`. */
@@ -335,7 +336,11 @@ export class Under {
       const cut = (sky[k] || sky[k + 1] || sky[k + n] ? HOLE_A : 0) | (sky[k + 1] || sky[k + n] || sky[k + n + 1] ? HOLE_B : 0);
       if (cut) { H.hole[j * m + i] = cut; continue; }
       const cx = -HALF + (i + 0.5) * CELL, cz = -HALF + (j + 0.5) * CELL;
-      for (const s of SHAFTS) if (Math.hypot(cx - s.x, cz - s.z) < s.r) H.hole[j * m + i] = HOLE_A | HOLE_B;
+      for (const s of SHAFTS) {
+        const far = Math.hypot(cx - s.x, cz - s.z);
+        if (far < (s.cut ?? s.r)) H.hole[j * m + i] = HOLE_A | HOLE_B;
+        if (far < (s.cut ?? s.r) && far >= s.r) H.late.add(j * m + i);
+      }
     }
     // where a mouth is open to the sky there is no roof
     for (let k = 0; k < n * n; k++) if (sky[k]) H.ceil[k] = Math.max(H.ceil[k], H.surf[k] + 0.5);

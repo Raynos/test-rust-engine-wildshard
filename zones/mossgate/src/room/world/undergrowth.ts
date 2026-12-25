@@ -23,6 +23,9 @@ import { ROOMS, SHAFTS, TUNNELS, UNDER_FIRE_XZ } from './under.ts';
 import type { Under, UnderZone } from './under.ts';
 
 const TAU = Math.PI * 2;
+/** The Lantern Market's tall poles, a ring of lantern strings from one to the next. */
+// (the fourth stands so far west that its string to the fifth passes the root lift's deck, and doesn't hang through it)
+const LANTERN_POLES: readonly (readonly [number, number])[] = [[-52, 28], [-66, 12], [-56, -4], [-39.6, 3.2], [-36, 20]];
 /** The root lift's foot in the Lantern Market (its shaft). */
 const LIFT_FOOT: readonly [number, number] = (() => { const s = SHAFTS.find((q) => q.id === 'root_lift')!; return [s.x, s.z] as const; })();
 
@@ -786,13 +789,12 @@ export function buildUndergrowth(H: Heights, U: Under): { sets: Map<UnderZone, P
     }
     ps.spot('npc:glim', UNDER_NPCS.glim[0], fl(UNDER_NPCS.glim[0], UNDER_NPCS.glim[1]), UNDER_NPCS.glim[1], UNDER_NPCS.glim[2]);
     // lantern strings from tall poles to the housetops
-    const poles: [number, number][] = [[-52, 28], [-66, 12], [-56, -4], [-38, 2], [-36, 20]];
-    poles.forEach(([x, z], i) => {
+    LANTERN_POLES.forEach(([x, z], i) => {
       const y = fl(x, z);
       ps.wood.limb(x, y - 0.3, z, x + 0.15, y + 7.2, z, 0.16, 0.1, 5, { color: C.timber, colorTop: C.plank });
       ps.cyl(x, y + 1.5, z, 0.2, 1.6);
       hangLantern(ps, lantern, x + 0.15, y + 7.5, z, 0xffd27a, 1.6);
-      const [nx, nz] = poles[(i + 1) % poles.length];
+      const [nx, nz] = LANTERN_POLES[(i + 1) % LANTERN_POLES.length];
       lanternString(ps, lantern, x + 0.15, y + 7.1, z, nx + 0.15, fl(nx, nz) + 7.1, nz, 9, [0xffc46b, 0xff9a6a, 0x8fe8c8, 0xffe2a0]);
       lanternString(ps, lantern, x + 0.15, y + 7.1, z, -52, fl(-52, 18) + 9.5, 18 - 0.01 * i, 7, [0xffc46b, 0xffe2a0]);
     });
@@ -1469,6 +1471,6 @@ export function buildUndergrowth(H: Heights, U: Under): { sets: Map<UnderZone, P
   stars.frustumCulled = false;
   stars.name = 'glowworms';
   pool(-170, -28, 16, 0xe8683a, 0.7);
-  for (const [x, z] of [[-52, 28], [-66, 12], [-56, -4], [-38, 2], [-36, 20]]) pool(x, z, 14, 0xffc878, 0.8);
+  for (const [x, z] of LANTERN_POLES) pool(x, z, 14, 0xffc878, 0.8);
   return { sets, stars, glows };
 }

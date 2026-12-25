@@ -43,6 +43,12 @@ const NO_WORDS: [&str; 16] = [
     "glass", "water", "river", "waterfall", "foam", "fire", "flame", "smoke", "steam", "mist",
     "fog", "cloud", "clouds", "leaf", "leaves", "foliage",
 ];
+/// What grows holds nobody up and bars nobody's way, though its shader leaves it where it is:
+/// moss on a roof, a cushion on a path, a curtain of vines before a door.
+const GROWS: [&str; 21] = [
+    "plant", "plants", "crown", "crowns", "moss", "mosses", "reed", "reeds", "bough", "boughs",
+    "grass", "fern", "ferns", "bush", "bushes", "vine", "vines", "ivy", "frond", "blossom", "flower",
+];
 const WOOD_WORDS: [&str; 7] = ["bark", "wood", "trunk", "trunks", "branch", "branches", "stem"];
 
 /// The two chunks, and what the report says of them.
@@ -115,9 +121,11 @@ type Square = (i32, i32);
 type Model<'a> = (&'a [[u32; 3]], &'a Set, u8, Vec<Affine3A>);
 
 /// A shader that bends cloth may be told by a deck's corners not to bend them. So where a
-/// shader is the only reason, the pieces that it moves nowhere in any copy are solid.
+/// shader is the only reason, the pieces that it moves nowhere in any copy are solid. Of what
+/// [`GROWS`] only what lies on a floor of the author's.
 fn hard(pack: &Pack, src: &[Source], sets: &[Set], shaders: Option<&Evaluator>) -> Result<Vec<Hard>> {
     let mut out = vec![];
+    let mut floors: Option<Floors> = None;
     for s in sets {
         let mesh = &src[s.mesh];
         let shaders = match (soft(pack, s), shaders) {
@@ -150,6 +158,24 @@ fn hard(pack: &Pack, src: &[Source], sets: &[Set], shaders: Option<&Evaluator>) 
                 *far = far.max(m);
             }
             still.retain(|p| p.iter().flat_map(|&t| mesh.tris[t as usize]).all(|v| most[&v] <= STILL));
+        }
+        if !still.is_empty() && any(&pack.json.materials[s.material].name, &GROWS) {
+            let floors = match &floors {
+                Some(f) => f,
+                None => floors.insert(meant(pack, src)?),
+            };
+            // Triangle by triangle: a sheet of moss may run from a floor on over open air.
+            let on = |t: u32| {
+                s.list.iter().all(|c| {
+                    let [a, b, d] = tris[t as usize].map(|v| c.to.transform_point3(v));
+                    let (n, m) = ((b - a).cross(d - a), (a + b + d) / 3.0);
+                    let at = ((m.x / GRID).round() as i32, (m.z / GRID).round() as i32);
+                    n.y.abs() > 0.64 * n.length() && lies(floors, at, m.y)
+                })
+            };
+            for p in &mut still {
+                p.retain(|&t| on(t));
+            }
         }
         let mut keep: Vec<u32> = still.into_iter().flatten().collect();
         keep.sort_unstable();
@@ -700,19 +726,31 @@ fn footing(t: &Tri, mut each: impl FnMut((i32, i32), f32, bool)) {
     }
 }
 
-/// Floors that the author gave a solid shape, and through which people fall all the same
-/// because what is drawn there isn't solid.
-fn through(pack: &Pack, src: &[Source], sets: &[Set], hard: &[Hard]) -> Result<Vec<String>> {
-    let mut meant: FxHashMap<(i32, i32), Vec<f32>> = FxHashMap::default();
+/// The heights of the author's floors at each point of the grid.
+type Floors = FxHashMap<(i32, i32), Vec<f32>>;
+
+/// Where the author's own solid shapes give somebody to stand on.
+fn meant(pack: &Pack, src: &[Source]) -> Result<Floors> {
+    let mut out = Floors::default();
     for c in pack.json.colliders.iter().filter(|c| !c.always) {
         for a in stands(pack, c)? {
             let mesh = &src[c.mesh];
             for t in &mesh.tris {
                 let t = t.map(|v| a.transform_point3(mesh.pos[v as usize]));
-                footing(&t, |at, y, _| meant.entry(at).or_default().push(y));
+                footing(&t, |at, y, _| out.entry(at).or_default().push(y));
             }
         }
     }
+    Ok(out)
+}
+fn lies(floors: &Floors, at: (i32, i32), y: f32) -> bool {
+    floors.get(&at).is_some_and(|m| m.iter().any(|h| (h - y).abs() < 0.25))
+}
+
+/// Floors that the author gave a solid shape, and through which people fall all the same
+/// because what is drawn there isn't solid.
+fn through(pack: &Pack, src: &[Source], sets: &[Set], hard: &[Hard]) -> Result<Vec<String>> {
+    let floors = meant(pack, src)?;
     let look = |set: usize, tris: &[[u32; 3]], each: &mut dyn FnMut((i32, i32), f32)| {
         let (s, mesh) = (&sets[set], &src[sets[set].mesh]);
         let double = pack.json.materials[s.material].side == Side::Double;
@@ -742,7 +780,7 @@ fn through(pack: &Pack, src: &[Source], sets: &[Set], hard: &[Hard]) -> Result<V
         };
         let name = pack.json.meshes[sets[i].mesh].name.as_str();
         look(i, &tris, &mut |at, y| {
-            if meant.get(&at).is_some_and(|m| m.iter().any(|h| (h - y).abs() < 0.25)) {
+            if lies(&floors, at, y) {
                 open.entry(at).or_default().push((y, name, reason));
             }
         });

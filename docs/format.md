@@ -500,6 +500,14 @@ climbing will use the same ones. `crates/format/src/solid.rs` has the layout,
 `crates/cook/src/solid.rs` says what counts as solid, and `crates/touch` finds the hits.
 A zone without them still loads, and nothing in it is solid.
 
+What a shader bends isn't solid, but for the pieces that it leaves where they are in every copy: a deck in one
+shape with its sail. What grows (plant, crown, moss, reed, bough and the like, by its material's name) isn't solid even
+then, except where it lies on a floor to which the author gave a collider. Moss on a roof and cushions on a slope else
+made pits that nobody got out of.
+
+`cargo run --release -p cook --example solid -- zone.wspack zone.solid` makes only what is solid, in one or two minutes, and
+`tools/ways/ways.sh` takes such a file in place of a zone: look at the ways on foot before the long part of a cook.
+
 ```text
 SOLI  0     32   SolidHead        version, pages, shapes, needs, error in metres
       .     64n  SolidPage        box, offset in SOLD, stored bytes, hash, kind, needs

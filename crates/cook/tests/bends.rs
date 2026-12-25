@@ -81,3 +81,50 @@ fn surface_paint(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface { return Sur
     assert!(told(None).contains(&warned(two.floor())), "{}", told(None));
     assert!(told(None).contains("of 'dim'") && !told(None).contains("of 'bright'"), "{}", told(None));
 }
+
+/// Moss on a roof stands as still as the roof, and yet nobody is held up or shut in by it, but where the author
+/// made the place solid. Mossgate had two pits of it that nobody got out of.
+#[test]
+fn what_grows_is_solid_only_on_the_authors_floor() {
+    let mut b = PackBuilder::new("grows", [-50.0, 0.0, -50.0, 50.0, 60.0, 50.0]);
+    b.json.shaders.push(ShaderModule {
+        name: "sway".into(),
+        wgsl: "fn move_sway(v: VertexIn, m: MaterialRow, z: ZoneRow) -> vec3f { return vec3f(v.col.r * sin(v.time), 0.0, 0.0); }
+fn surface_sway(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface { return Surface(p.col.rgb, 1.0, p.nrm, 1.0, vec3f(0.0), 0.0, 0.0); }".into(),
+        hash: "sway".into(),
+        nodes: 10,
+        textures: 0,
+        max_offset: 1.0,
+        uses_extra: vec![],
+        animated: true,
+    });
+    let surface = Some(SurfaceUse { shader: 0, params: vec![], textures: vec![] });
+    for name in ["plant", "old moss", "sail"] {
+        let look = Material { name: name.into(), alpha: Alpha::Opaque, standard: None, surface: surface.clone(), ..b.json.materials[0].clone() };
+        b.json.materials.push(look);
+    }
+    let black = [[0.0, 0.0, 0.0, 1.0]; 8];
+    let board = |x: f32, y: f32| [[x, y, 0.0], [x, y, 8.0], [x + 8.0, y, 8.0], [x + 8.0, y, 0.0]];
+    let wall = |x: f32| [[x, 5.0, 0.0], [x, 5.0, 8.0], [x, 9.0, 8.0], [x, 9.0, 0.0]];
+    let (one, two) = ([[0, 1, 2], [0, 2, 3]], [[0, 1, 2], [0, 2, 3], [4, 5, 6], [4, 6, 7]]);
+    // Moss on the author's floor and on over open air beside it, with a curtain hanging down to the floor.
+    let floor = b.mesh("floor", &board(0.0, 5.0), &one, &black[..4]);
+    b.json.colliders.push(Collider { mesh: floor, instances: None, surface: "wood".into(), mover: None, always: false });
+    let carpet = b.mesh("carpet", &[board(0.0, 5.1), board(8.0, 5.1)].concat(), &two, &black);
+    let curtain = b.mesh("curtain", &wall(4.0), &one, &black[..4]);
+    let roof = b.mesh("roof", &board(0.0, 12.0), &one, &black[..4]);
+    let sail = b.mesh("sail", &board(20.0, 12.0), &one, &black[..4]);
+    for (mesh, material) in [(carpet, 1), (curtain, 1), (roof, 2), (sail, 3)] {
+        b.place(mesh, material, Kind::Static, &[IDENTITY]);
+    }
+    let bytes = b.finish();
+    let pack = Pack::read(&bytes).expect("a good pack");
+    let src = scene::sources(&pack).expect("shapes");
+    let sets = scene::sets(&pack).expect("placements");
+    let pictures = Pictures::new(&pack).expect("pictures");
+    let shaders = Evaluator::new(&pack, &pictures).expect("shaders").expect("one shader");
+    let all = solid::drawn(&pack, &src, &sets, Some(&shaders)).expect("drawn");
+    let of = |mesh| all.iter().filter(|t| t.2 == mesh).collect::<Vec<_>>();
+    assert_eq!([carpet, curtain, roof, sail].map(|m| of(m).len()), [2, 0, 0, 2]);
+    assert!(of(carpet).iter().all(|t| t.0.iter().all(|p| p.x <= 8.0)), "beside the floor the moss holds nobody");
+}
