@@ -948,10 +948,10 @@ to 32.0 m. No water stands over land.
 - **Proof:** the 96 places have water; `brims` finds nothing outside the circle; a picture
   from the page of somebody who swims 30 m from the middle, 20 m under the lip.
 
-## 37. Things of loose boards vanish as one from 500 m on
+## 36. Things of loose boards vanish as one from 500 m on
 
-**Not built.** Found on 25 December in the recooks of 41, by holding every piece at 12
-distances against its source and against 40's file. px are those of a picture 3,024 wide.
+**Built in part, not on `main` yet.** Found on 25 December in the recooks of 41, by holding
+every piece at 12 distances against its source and against 40's file. px are those of a picture 3,024 wide.
 
 - **Cause:** from the step that is drawn from 500 m on, the cook only looks after what is at
   least 2 px wide, 0.59 m there (`FAR_CARE` in `crates/cook/src/dag.rs`). It measures
@@ -972,7 +972,8 @@ distances against its source and against 40's file. px are those of a picture 3,
 - **Cure:** measure together what lies side by side.
 - **State:** built for models that stand once or a few times. There single parts are looked
   after from 1 px on, and loose parts side by side count as one. In a trial of Pine
-  Hollow's five ring models, 0 of 10 views are worse than in 40. The 69 models of the trial,
+  Hollow's five ring models, none is worse than in 40 at 537 or 675 m, from three sides.
+  Four of the five keep all their triangles there. The 69 models of the trial,
   each drawn once, have 105,125 triangles at 501 m instead of 74,256. Not yet cooked in a
   whole zone, and no price.
 - **Open:** the zone's own shape, where Brasscap's and Mossgate's places are and 13 of
