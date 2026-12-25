@@ -13,8 +13,8 @@ this file, and the one thing it still needs. An hour is a plan, not a promise.
 "Missing" says more, where there is more to say.
 
 Online is release 44.1 since 25 December, 17:12, with release 44's page
-`afe310fd` and engine `8880352b`. Only Driftwood's file is new in it, and in that
-only the texts of five shaders. Release 44 had a new Village, and three new
+`afe310fd` and engine `8880352b`. Only Driftwood's file is new in it, and in
+that only the texts of five shaders. Release 44 had a new Village, and three new
 shader texts in Signal Dunes. So what was counted in Driftwood and Signal Dunes
 about walks, climbs, rides, water and holes still counts. The other seven zones
 have release 42's files, byte for byte. A number from an older release says so.
