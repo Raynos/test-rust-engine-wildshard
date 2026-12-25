@@ -23,7 +23,12 @@ own. `web/build.sh` warns when the last build in the folder came from somewhere 
 `.tables` hold a fingerprint of the code, and `tools/pages/prepare.ts` stops when the page's is another one.
 
 An address without options opens the one world, `data/world.wsworld`. `?zone=glowfen` draws single
-zones; see below. For that, `out/glowfen.wshard` is enough, as `wshard build glowfen` writes it. With `?mode=scene` and no zone or world the page draws a made-up test world of
+zones; see below. For that, `out/glowfen.wshard` is enough, as `wshard build glowfen` writes it.
+Online the world's files and the tables have the release in their names, such as
+`world-43.wsworld` and `village-43.tables`, so that the page of the release before goes on finding
+its own. `tools/pages/names.ts` has the number and says how long old names stay; the page reads the
+ending from `<meta name="made">`, which only a page that goes online has.
+With `?mode=scene` and no zone or world the page draws a made-up test world of
 12 zones: 4 million triangles, about half of
 them in view, in 48 draw calls with 48 different pipelines. It is built as real geometry
 pages, so shard files take the same path.

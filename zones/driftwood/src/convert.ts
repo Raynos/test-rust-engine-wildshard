@@ -3,7 +3,7 @@
 import { BufferAttribute, BufferGeometry, Group, InstancedMesh, Matrix3, Mesh, Quaternion, Vector3, Matrix4, type Material, type Object3D, type Texture } from 'three';
 import { ISLES } from './room/world/layout.ts';
 import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { leaves, far, keepShade, shareRepeats, surface, throwsShade, type Leaving, type ScatterOptions, type Shader, type Space, type SurfaceMaterial } from '@engine2/sdk';
+import { castsShadow, leaves, far, keepShade, shareRepeats, surface, throwsShade, type Leaving, type ScatterOptions, type Shader, type Space, type SurfaceMaterial } from '@engine2/sdk';
 import { CEIL, SEA, TRENCH, type Place } from '../shaders/common.ts';
 import * as land from '../shaders/land.ts';
 import * as things from '../shaders/things.ts';
@@ -188,7 +188,9 @@ export function convert(room: Room, spaces: Record<Where, Space>, make: Maker, s
   let lifted = 0; const dry: BufferGeometry[] = [], report: Report = {}, solids: Object3D[] = [], v = new Vector3(), q = new Quaternion(), s = new Vector3();
   const tell = (what: string, tris: number, copies: number): void => { const r = (report[what] ??= { shapes: 0, copies: 0, stored: 0, placed: 0 }); r.shapes++; r.copies += copies; r.stored += tris; r.placed += tris * copies; };
   /** `leaves`: nobody sees it from afar, so it is gone from 500 m on. It stands round its own middle, from which the engine measures. */
-  const add = (what: string, where: Where, g: BufferGeometry, m: Material, solid = false, leaves: boolean | Leaving = false): Mesh | null => { if (!g.index!.count) return null; const mesh = new Mesh(g, m); if (leaves) { g.computeBoundingBox(); const at = g.boundingBox!.getCenter(new Vector3()); g.translate(-at.x, -at.y, -at.z); mesh.position.copy(at); far(mesh, 'none', leaves === true ? undefined : leaves); } mesh.name = what; spaces[where].add(mesh); tell(`${what}, ${where}`, g.index!.count / 3, 1); if (solid) solids.push(mesh); if (/^(roots|sea from below|open sea floor|ceiling)/.test(what)) throwsShade(mesh, false); return mesh; };
+  const add = (what: string, where: Where, g: BufferGeometry, m: Material, solid = false, leaves: boolean | Leaving = false): Mesh | null => { if (!g.index!.count) return null; const mesh = new Mesh(g, m); if (leaves) { g.computeBoundingBox(); const at = g.boundingBox!.getCenter(new Vector3()); g.translate(-at.x, -at.y, -at.z); mesh.position.copy(at); far(mesh, 'none', leaves === true ? undefined : leaves); } mesh.name = what; spaces[where].add(mesh); tell(`${what}, ${where}`, g.index!.count / 3, 1); if (solid) solids.push(mesh); if (/^(roots|sea from below|open sea floor|ceiling)/.test(what)) throwsShade(mesh, false); if (SILENT.test(what)) castsShadow(mesh, false); return mesh; };
+  /** What throws no shadow in the room (`castShadow` in room/render): sheets, falls and light, the roots, the rocks against the cliffs, for which the land behind them does it, and what lies on the shore. */
+  const SILENT = /^(small )?(roots|sea$|sea from below|the Maelstrom|open sea floor|ceiling|falls|risers|hot air|molten seam|prints|cliff|shore)/;
   /** What can be seen from above through clear water, and what lies deeper. The two overlap, so no slit opens between them. */
   const add2 = (what: string, where: Where, part: Soup, m: Material, solid: boolean): void => {
     if (where === 'air') {
@@ -275,12 +277,17 @@ export function convert(room: Room, spaces: Record<Where, Space>, make: Maker, s
   });
 
   // ---- what the room sows: each shape once, its copies by the space they stand in
-  const bins = new Map<string, { type: string; variant: number; where: Where; at: { m: Matrix4; c: { r: number; g: number; b: number } }[] }>();
+  const bins = new Map<string, { type: string; variant: number; where: Where; land: boolean; at: { m: Matrix4; c: { r: number; g: number; b: number } }[] }>();
   for (const L of room.scatter.lists.values()) L.m.forEach((m, i) => {
     const x = m.elements[12], y = m.elements[13], z = m.elements[14]; if (Math.abs(x) > HALF || Math.abs(z) > HALF) return;
     const where: Where = L.layer === 'upper' ? (y > SEA - .3 ? 'air' : y < CEIL && inTrench(x, z) ? 'trench' : 'sea') : L.layer === 'root' ? 'deep' : y > CEIL ? 'sea' : whereOf(x, y, z), key = `${L.type} ${L.variant} ${where}`; let b = bins.get(key);
-    if (!b) bins.set(key, (b = { type: L.type, variant: L.variant, where, at: [] })); b.at.push({ m, c: L.c[i] ?? { r: 1, g: 1, b: 1 } });
+    if (!b) bins.set(key, (b = { type: L.type, variant: L.variant, where, land: L.layer === 'upper', at: [] })); b.at.push({ m, c: L.c[i] ?? { r: 1, g: 1, b: 1 } });
   });
+  /** Only some kinds throw a shadow, and of the stones on land only the big ones. */
+  const byShadow = <T extends { m: Matrix4 }>(all: T[], td: { cast: boolean; sized?: number }, land: boolean): [T[], boolean][] => {
+    if (!td.cast || td.sized === undefined || !land) return [[all, td.cast]];
+    const does = (a: T): boolean => { const e = a.m.elements; return Math.hypot(e[0], e[1], e[2]) >= td.sized!; }; return [[all.filter(does), true], [all.filter((a) => !does(a)), false]];
+  };
   const shapes = new Map<string, BufferGeometry>();
   for (const b of bins.values()) {
     const td = room.scatter.types[b.type], how = PLANTS[td.mat], p = lit(b.where), id = `${b.type} ${b.variant} ${how.shader === 'built' ? p : ''}`; let g = shapes.get(id);
@@ -290,9 +297,9 @@ export function convert(room: Room, spaces: Record<Where, Space>, make: Maker, s
     const big = b.at.filter(({ m }) => td.cull >= NEAR && reach(g!, [m]) >= SMALL), little = td.cull < NEAR ? b.at : b.at.filter((a) => !big.includes(a));
     // (a tree seen from afar is a trunk and a crown, which the cook makes one simple shape of; a palm is one piece and gets simpler as it is)
     const halves = how.shader === 'leaf' && b.type !== 'palm' && big.length ? trunkAndCrown(g) : null; if (halves) leaves(halves.crown, { islands: true });
-    for (const [list, how2, shape, part] of [...halves ? [[big, options, halves.trunk, ' trunk'], [big, options, halves.crown, ' crown']] as const : [[big, options, g, '']] as const, [little, { ...options, far: 'none' }, g, '']] as const) if (list.length && shape.index!.count) spaces[b.where].scatter(`${b.type}${part}`, b.type === 'palm' && list === big ? far(named(new Mesh(shape, look), b.type), 'none', PALMS) : named(new Mesh(shape, look), `${b.type}${part}`), list.length, (at, i) => {
+    for (const [all, how2, shape, part] of [...halves ? [[big, options, halves.trunk, ' trunk'], [big, options, halves.crown, ' crown']] as const : [[big, options, g, '']] as const, [little, { ...options, far: 'none' }, g, '']] as const) for (const [list, casts] of byShadow(all, td, b.land)) if (list.length && shape.index!.count) castsShadow(spaces[b.where].scatter(`${b.type}${part}`, b.type === 'palm' && all === big ? far(named(new Mesh(shape, look), b.type), 'none', PALMS) : named(new Mesh(shape, look), `${b.type}${part}`), list.length, (at, i) => {
       list[i].m.decompose(v, q, s); at.position.copy(v); at.quaternion.copy(q); at.scale.copy(s); const c = list[i].c; at.tint.setRGB(c.r, c.g, c.b); at.alpha = how.shader === 'leaf' ? s.x : how.shader === 'plant' ? s.x / s.y : 1;
-    }, how2);
+    }, how2), casts);
     tell(`${how.shader === 'built' ? 'stones and coral' : how.shader === 'leaf' ? 'trees and bushes' : 'grass and weeds'}, ${b.where}`, g.index!.count / 3, b.at.length);
   }
 
@@ -324,8 +331,8 @@ export function convert(room: Room, spaces: Record<Where, Space>, make: Maker, s
   // (the cliffs' kit rocks throw no shade in the room either: the land behind them does)
   // (small things and all that lies under water leave far away in any case, so there a copy pays from a few triangles on. The room tints every
   // triangle by chance, 6% either way, so two copies may differ by 13%: each then wears the first one's chance.)
-  for (const [where, s] of Object.entries(spaces)) for (const [name, which] of [['built', /^(buildings|shore|lifts)/], ['cliffs', /^cliff/], ['small things', /^small (buildings|shore|lifts)/], ['small rocks', /^small cliff/]] as const) {
-    const own = new Group(); own.name = name; if (/^(cliffs|small rocks)$/.test(name)) throwsShade(own, false); for (const o of [...s.scene.children]) if (which.test(o.name)) { own.add(o); const i = solids.indexOf(o as Mesh); if (i >= 0) solids.splice(i, 1); }
+  for (const [where, s] of Object.entries(spaces)) for (const [name, which] of [['built', /^(buildings|lifts)/], ['shore', /^shore/], ['cliffs', /^cliff/], ['small things', /^small (buildings|lifts)/], ['small shore', /^small shore/], ['small rocks', /^small cliff/]] as const) {
+    const own = new Group(); own.name = name === 'shore' ? 'built' : name === 'small shore' ? 'small things' : name; if (/^(cliffs|small rocks)$/.test(name)) throwsShade(own, false); if (/^(small )?(cliffs|rocks|shore)$/.test(name)) { own.userData.silent = true; castsShadow(own, false); } for (const o of [...s.scene.children]) if (which.test(o.name)) { own.add(o); const i = solids.indexOf(o as Mesh); if (i >= 0) solids.splice(i, 1); }
     if (!own.children.length) continue; const goes = where !== 'air' || name.startsWith('small');
     s.add(own); solids.push(own); const found = shareRepeats(own, { least: 150 }), pieces = goes ? sharePieces(own, LEAST, .13) : null, done = new Map<BufferGeometry, BufferGeometry>(), single: BufferGeometry[] = [];
     own.traverse((o: any) => { if (!o.isMesh) return; let g = done.get(o.geometry); if (!g) { done.set(o.geometry, (g = joinCorners(o.geometry))); if (!o.isInstancedMesh) single.push(g); } o.geometry = g; });
@@ -341,8 +348,9 @@ export function convert(room: Room, spaces: Record<Where, Space>, make: Maker, s
     s.scene.traverse((o: any) => { if (o.isMesh && !o.isInstancedMesh && /(^piece |copies ).*welded$/.test(o.name)) out.push(o); });
     for (const { geometry: g } of out) { const C = g.attributes.color; if (C.itemSize === 4) g.setAttribute('color', new BufferAttribute(Float32Array.from({ length: C.count * 3 }, (_, i) => C.getComponent(Math.floor(i / 3), i % 3)), 3)); }
     if (where !== 'air') { for (const o of out) o.name = 'buildings and props'; continue; }
-    for (const o of out) if (o.name.startsWith('piece ')) { let l = by.get(o.material as Material); if (!l) by.set(o.material as Material, (l = [])); l.push(o.geometry); o.removeFromParent(); }
-    for (const [m, l] of by) for (const b of apart(mergeGeometries(l)!, Infinity).blocks) add('small things in half shade', where, b, m, true, true);
+    const quiet = new Map<Material, BufferGeometry[]>(), silent = (o: Object3D | null): boolean => o !== null && (!!o.userData.silent || silent(o.parent));
+    for (const o of out) if (o.name.startsWith('piece ')) { const to = silent(o.parent) ? quiet : by; let l = to.get(o.material as Material); if (!l) to.set(o.material as Material, (l = [])); l.push(o.geometry); o.removeFromParent(); }
+    for (const [some, casts] of [[by, true], [quiet, false]] as const) for (const [m, l] of some) for (const b of apart(mergeGeometries(l)!, Infinity).blocks) { const o = add('small things in half shade', where, b, m, true, true); if (o) castsShadow(o, casts); }
   }
   // the land's points go last, when all that throws a shadow on it stands
   shadeEdges(spaces.air, dry.map((geometry) => ({ geometry }))).forEach((hold, i) => slim(dry[i], SLIM_DRY, { normal: .05, color: .3, aRock: .15 }, hold));
@@ -365,7 +373,7 @@ export function convert(room: Room, spaces: Record<Where, Space>, make: Maker, s
       const loose = list.some((o) => /^(buildings|shore|lifts|cliff)/.test(o.name)), wide = !m.transparent && list.some((o) => /^(ground|roots|open sea floor)/.test(o.name)), { rest, blocks } = loose ? apart(g, YARD / 2) : { rest: g, blocks: [] }, all = [...wide ? tiles(rest, TILE_ACROSS, 1.5) : [rest], ...blocks].filter((p) => p.index!.count);
       // (from beside the zone the shoals are near when its middle is far, so what lies in the sea goes by its own middle: the water over it is closed by then)
       const own = where === 'sea' && !m.transparent && !list.some((o) => /^sea from below/.test(o.name));
-      const ones = all.map((p) => { if (own) { p.computeBoundingBox(); p.boundingBox!.getCenter(v); } else v.set(x, y, z); const one = new Mesh(p.translate(-v.x, -v.y, -v.z), m); one.name = `${where}: ${[...new Set(list.map((o) => o.name.replace(LOW, '')))].join(', ')}`; one.position.copy(v); far(one, 'none', own ? undefined : together(where, one.geometry)); if (list.some((o) => /^(roots|sea from below|open sea floor|ceiling)/.test(o.name))) throwsShade(one, false); return one; });
+      const ones = all.map((p) => { if (own) { p.computeBoundingBox(); p.boundingBox!.getCenter(v); } else v.set(x, y, z); const one = new Mesh(p.translate(-v.x, -v.y, -v.z), m); one.name = `${where}: ${[...new Set(list.map((o) => o.name.replace(LOW, '')))].join(', ')}`; one.position.copy(v); far(one, 'none', own ? undefined : together(where, one.geometry)); if (list.some((o) => /^(roots|sea from below|open sea floor|ceiling)/.test(o.name))) throwsShade(one, false); if (list.every((o) => SILENT.test(o.name))) castsShadow(one, false); return one; });
       let solid = false; for (const o of list) { const i = solids.indexOf(o); if (i >= 0) { solids.splice(i, 1); solid = true; } else if (solids.includes(o.parent as Object3D)) solid = true; o.removeFromParent(); } if (solid) solids.push(...ones); spaces[where].add(...ones);
     }
   }

@@ -823,13 +823,10 @@ fn near_in(data: &JsValue) -> Option<(u64, Vec<u32>)> {
 }
 
 /// Begins to load what the `tables` program wrote for a zone. Null if there is no such file.
-fn ask_for_tables(
-    scope: &DedicatedWorkerGlobalScope,
-    steps: &Steps,
-    name: &str,
-    must_come: bool,
-) -> Promise {
-    ask_for_help(scope, steps, format!("./data/{name}.tables"), must_come)
+fn ask_for_tables(loader: &Loader, steps: &Steps, name: &str, must_come: bool) -> Promise {
+    let made = &loader.made;
+    let url = format!("./data/{name}{made}.tables");
+    ask_for_help(&loader.scope, steps, url, must_come)
 }
 
 /// The same for any file that one can do without.
@@ -949,7 +946,7 @@ async fn open_front(
     let old_tables = unsealed(TABLES, on_disk);
     let ask_now = old_tables
         .is_none()
-        .then(|| ask_for_tables(scope, steps, name, false));
+        .then(|| ask_for_tables(loader, steps, name, false));
     let cached = old.is_some();
     let (mut rest, mut ahead) = (None, None);
     let (start, kept, bytes) = match old {
@@ -1035,7 +1032,7 @@ async fn open_front(
     let links = match old_tables.and_then(|t| fits(&t).ok()) {
         Some(links) => links,
         None => {
-            let asked = ask_now.unwrap_or_else(|| ask_for_tables(scope, steps, name, false));
+            let asked = ask_now.unwrap_or_else(|| ask_for_tables(loader, steps, name, false));
             steps.at(&format!("loading the tables of {name}"));
             // They may be missing, or belong to another version of the file or of this page.
             let came = |t: Option<Vec<u8>>| t.ok_or("there are none".into());
@@ -1044,7 +1041,7 @@ async fn open_front(
             if let (Err(e), Some(_)) = (&all, &start.today) {
                 // Its packs lie in no order that tables could be worked out in on the way.
                 web_sys::console::warn_1(&format!("the tables of {url}: {e}").into());
-                let asked = ask_for_tables(scope, steps, name, true);
+                let asked = ask_for_tables(loader, steps, name, true);
                 all = tables(asked).await.and_then(came).and_then(with);
                 all = all.map_err(|e| format!("the tables of {url}: {e}"));
                 all.as_ref().map_err(String::clone)?;
@@ -1127,7 +1124,7 @@ async fn open_whole(
     };
     let bytes = body.size();
     steps.at(&format!("loading the tables of {name}"));
-    let tables = tables(ask_for_tables(scope, steps, name, false)).await;
+    let tables = tables(ask_for_tables(loader, steps, name, false)).await;
     let tables = tables.ok().flatten();
     let tables = tables.and_then(|t| unpacked(t).ok());
     steps.at(&format!("unpacking {name}"));
@@ -1174,6 +1171,8 @@ pub struct Loader {
     pub me: Weak<Loader>,
     pub scope: DedicatedWorkerGlobalScope,
     pub steps: Steps,
+    /// `Params::made`
+    made: String,
     /// All files of the world, and whether a world file vouches for them, so that they come in pieces.
     all: RefCell<Vec<KindFile>>,
     in_pieces: Cell<bool>,
@@ -2195,6 +2194,7 @@ pub async fn start(data: &JsValue) {
         me: me.clone(),
         scope: scope.clone(),
         steps: Steps::new(get(data, "steps"), share),
+        made: get(data, "made").as_string().unwrap_or_default(),
         all: RefCell::default(),
         closing: RefCell::default(),
         in_pieces: Cell::default(),

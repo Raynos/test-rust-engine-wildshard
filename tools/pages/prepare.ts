@@ -1,18 +1,20 @@
 // Lays out the online demo in a folder: the built page, and a world with the shards it names.
 //
-//   node tools/pages/prepare.ts <built page> <shard files> <world> <out>
+//   node tools/pages/prepare.ts <built page> <shard files> <world> <out> [the data of the release before]
 //
 // `<out>/site` is the page, `<out>/data` the big files. They travel apart, because git takes no
-// file over 100 MB: tools/pages/publish.sh puts the big ones in a release.
+// file over 100 MB: tools/pages/publish.sh puts the big ones in a release. The world's files get their names of this
+// release there, and those of the one before stay beside them for its pages: `names.ts`.
 import { closeSync, copyFileSync, cpSync, existsSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { constants, zstdCompress, zstdDecompressSync } from 'node:zlib';
+import { lay, named, wrongNames } from './names.ts';
 import { LATE, online } from './online.ts';
 import { lacksShade } from './shade.ts';
 
-const [dist, data, world, out] = process.argv.slice(2);
-if (!dist || !data || !world || !out) throw new Error('Usage: prepare.ts <built page> <shard files> <world> <out>');
+const [dist, data, world, out, old] = process.argv.slice(2);
+if (!dist || !data || !world || !out) throw new Error('Usage: prepare.ts <built page> <shard files> <world> <out> [the data of the release before]');
 
 for (const folder of ['site', 'data']) {
   rmSync(join(out, folder), { recursive: true, force: true });
@@ -35,6 +37,8 @@ for (const name of readdirSync(data)) {
 // Without its tables the page works them out itself, seconds for each zone. It takes them only if its own code
 // made them, for exactly this zone. Tables that don't fit would be loaded for nothing, so they stop it here.
 const wasm = readFileSync(join(dist, 'client_bg.wasm'));
+// An engine from before the names would ask for the old ones, and get the world of the release before.
+if (!wasm.includes('meta[name=made]')) throw new Error('this engine knows nothing of the names in names.ts: build it anew');
 /** The first half of a zone file's `root_hash`, by which its ways know it. */
 function rootOf(zone: string): Buffer {
   const to = Buffer.alloc(16), file = openSync(zone, 'r');
@@ -80,7 +84,7 @@ if (!names.some((n) => n.endsWith('.wshard'))) throw new Error(`${names[0]} name
 let bytes = 0;
 const pack = promisify(zstdCompress), { ZSTD_c_compressionLevel: LEVEL, ZSTD_c_checksumFlag: SUM, ZSTD_c_windowLog: BACK } = constants;
 await Promise.all(names.map(async (name) => {
-  const to = join(out, 'data', name);
+  const to = join(out, 'data', named(name));
   if (/\.(wsworld|tables)$/.test(name)) {
     // GitHub Pages packs with gzip, which looks back 32 KB, and these repeat themselves over much longer stretches: the
     // world file is 2.4 MB so, and 0.4 with zstd. The engine unpacks it, and has to be told the length. Whoever unpacks
@@ -91,8 +95,11 @@ await Promise.all(names.map(async (name) => {
   } else copyFileSync(join(data, name), to);
   bytes += statSync(to).size;
 }));
+const stay = lay(old, join(out, 'data')), odd = wrongNames(join(out, 'data'));
+if (odd.length) throw new Error(odd.join('\n'));
+for (const n of stay) bytes += statSync(join(out, 'data', n)).size;
 // Last of all: the page names what the files hold as they go out.
 for (const [name, text] of Object.entries(online(dist, join(out, 'data')))) writeFileSync(join(out, 'site', name), text);
-console.log(`${names.length} files, ${(bytes / 1e6).toFixed(0)} MB: ${names.join(' ')}`);
+console.log(`${names.length + stay.length} files, ${(bytes / 1e6).toFixed(0)} MB: ${names.map((n) => named(n)).join(' ')}${stay.length ? `; from the release before: ${stay.join(' ')}` : ''}`);
 // GitHub Pages takes sites up to 1 GB.
 if (bytes > 950e6) throw new Error('too big for GitHub Pages');

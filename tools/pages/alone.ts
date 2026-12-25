@@ -19,6 +19,7 @@ import { loadavg } from 'node:os';
 import { zstdDecompressSync } from 'node:zlib';
 import { Chrome, sleep } from '../flight/src/chrome.ts';
 import { takeTurn } from '../flight/src/steps.ts';
+import { lying } from './names.ts';
 
 const words = process.argv.slice(2);
 const option = (name: string) => { const at = words.indexOf(name); return at < 0 ? '' : words.splice(at, 2)[1] ?? ''; };
@@ -77,7 +78,7 @@ await new Promise<void>((up) => server.listen(0, '127.0.0.1', up));
 // The site online opens through a service worker, only for the two headers that this server sends itself.
 const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/${existsSync(join(page, 'page.html')) ? 'page.html' : 'index.html'}`;
 
-const world = join(data, 'world.wsworld'), places = existsSync(world) ? cells(readFileSync(world)) : null;
+const world = lying(data, 'world.wsworld'), places = existsSync(world) ? cells(readFileSync(world)) : null;
 const zones = readdirSync(data).filter((n) => n.endsWith('.wshard')).map((n) => n.slice(0, -7)).filter((n) => !only.length || only.includes(n));
 if (!zones.length) throw new Error(`${data} has none of these zones`);
 

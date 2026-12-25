@@ -66,14 +66,17 @@ const rock: Shader = wgsl({
   name: 'pine_rock', params: { moss: 1, scale: 0.15 }, textures: ['rockA', 'rockN', 'mossA'],
   code: /* wgsl */ `
 fn surface_pine_rock(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
-  let gn = p.nrm; var b = pow(abs(gn), vec3f(4.0)); b /= b.x + b.y + b.z;
+  // a side is read only where it has a fiftieth of the look, and moss only where it grows
+  let gn = p.nrm; var b = pow(abs(gn), vec3f(4.0)); b *= step(vec3f(0.02 * (b.x + b.y + b.z)), b); b /= b.x + b.y + b.z;
   let w = p.pos * $scale; let dx = p.ddx_pos * $scale; let dy = p.ddy_pos * $scale;
-  let a = ws_tex(m, $rockA, w.zy, dx.zy, dy.zy).rgb * b.x + ws_tex(m, $rockA, w.xz, dx.xz, dy.xz).rgb * b.y + ws_tex(m, $rockA, w.xy, dx.xy, dy.xy).rgb * b.z;
-  let kx = ws_tex(m, $rockN, w.zy, dx.zy, dy.zy); let ky = ws_tex(m, $rockN, w.xz, dx.xz, dy.xz); let kz = ws_tex(m, $rockN, w.xy, dx.xy, dy.xy);
+  var a = vec3f(0.0); var kx = vec4f(0.0); var ky = vec4f(0.0); var kz = vec4f(0.0);
+  if (b.x > 0.0) { a += ws_tex(m, $rockA, w.zy, dx.zy, dy.zy).rgb * b.x; kx = ws_tex(m, $rockN, w.zy, dx.zy, dy.zy); }
+  if (b.y > 0.0) { a += ws_tex(m, $rockA, w.xz, dx.xz, dy.xz).rgb * b.y; ky = ws_tex(m, $rockN, w.xz, dx.xz, dy.xz); }
+  if (b.z > 0.0) { a += ws_tex(m, $rockA, w.xy, dx.xy, dy.xy).rgb * b.z; kz = ws_tex(m, $rockN, w.xy, dx.xy, dy.xy); }
   let tx = kx.xy * 2.0 - 1.0; let ty = ky.xy * 2.0 - 1.0; let tz = kz.xy * 2.0 - 1.0; let k = kx * b.x + ky * b.y + kz * b.z;
   let n = normalize(vec3f(0.0, tx.y, tx.x) * b.x * 1.5 + vec3f(ty.x, 0.0, ty.y) * b.y * 1.5 + vec3f(tz.x, tz.y, 0.0) * b.z * 1.5 + gn);
   let moss = smoothstep(0.55, 0.85, n.y + (a.g - 0.35) * 0.5) * $moss;
-  let green = ws_tex(m, $mossA, p.pos.xz * 0.3, p.ddx_pos.xz * 0.3, p.ddy_pos.xz * 0.3).rgb * vec3f(0.7, 0.9, 0.55);
+  var green = vec3f(0.0); if (moss > 0.0) { green = ws_tex(m, $mossA, p.pos.xz * 0.3, p.ddx_pos.xz * 0.3, p.ddy_pos.xz * 0.3).rgb * vec3f(0.7, 0.9, 0.55); }
   var s: Surface;
   s.color = mix(a * p.col.rgb, green, moss) * mix(1.0, k.a, 0.5); s.nrm = n; s.rough = mix(k.b, 0.95, moss); s.alpha = 1.0; s.metal = 0.0; s.lit = 0.0; s.glow = vec3f(0.0);
   ${SKYLIGHT}

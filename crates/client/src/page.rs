@@ -965,6 +965,9 @@ fn publish(page: &Rc<Page>) {
                 ("block", block.round().into()),
                 ("size", get(&mode, "size")),
                 ("stillAt", get(&mode, "stillAt")),
+                ("sun", get(&mode, "sun")),
+                ("sunEdge", get(&mode, "sunEdge")),
+                ("frame", get(&mode, "frame")),
                 ("detailFrom", Float64Array::new(&from).into()),
             ],
         )
@@ -1131,6 +1134,9 @@ pub fn start() -> Result<(), JsValue> {
     // The file with all that is needed first, if there is one: `tools/pages/online.ts` names it.
     let begin = document.query_selector("meta[name=begin]")?;
     let begin = begin.and_then(|m| m.get_attribute("content"));
+    // What the names of the world's files end in, if they have the release in them.
+    let made = document.query_selector("meta[name=made]")?;
+    let made = made.and_then(|m| m.get_attribute("content"));
     let passed = Array::of1(&off);
     if let Some(port) = &steps {
         passed.push(port);
@@ -1146,6 +1152,7 @@ pub fn start() -> Result<(), JsValue> {
             ("known", known),
             ("phone", is_phone(&window).into()),
             ("begin", begin.into()),
+            ("made", made.into()),
         ],
         &passed,
     )?;

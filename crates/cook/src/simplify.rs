@@ -1907,14 +1907,14 @@ fn cross(pos: &[DVec3], t: [usize; 3]) -> DVec3 {
     (pos[t[1]] - pos[t[0]]).cross(pos[t[2]] - pos[t[0]])
 }
 
-/// Colour, light, and how much it is ground.
-pub type Gathered = ([u8; 4], [u8; 2], i32);
+/// Colour, light, how much it is ground, and how much of each look that keeps its picture.
+pub type Gathered = ([u8; 4], [u8; 2], i32, [u8; 2]);
 
 /// Mean stored colour, light and ground of the points that end at each point, weighted by the
 /// area around them. This is what keeps a far view from picking one odd colour or one shadow
 /// out of many.
 pub fn gathered_looks(mesh: &Mesh, to: &[u32]) -> Vec<Option<Gathered>> {
-    let mut sums = vec![[0f64; 8]; mesh.verts.len()];
+    let mut sums = vec![[0f64; 10]; mesh.verts.len()];
     for t in &mesh.tris {
         let p = t.map(|v| grid_vec(mesh.verts[v as usize].pos));
         let area = (p[1] - p[0]).cross(p[2] - p[0]).length();
@@ -1924,17 +1924,20 @@ pub fn gathered_looks(mesh: &Mesh, to: &[u32]) -> Vec<Option<Gathered>> {
                 *s += area * (c as f64) * (c as f64);
             }
             s[4] += area;
-            for (s, l) in s[5..].iter_mut().zip(mesh.verts[v as usize].light) {
+            for (s, l) in s[5..7].iter_mut().zip(mesh.verts[v as usize].light) {
                 *s += area * l as f64;
             }
             s[7] += area * mesh.verts[v as usize].uv[0] as f64;
+            for (s, l) in s[8..].iter_mut().zip(format::far::split(mesh.verts[v as usize].uv[1])) {
+                *s += area * l as f64;
+            }
         }
     }
     sums.iter()
         .map(|s| {
             let color = |i: usize| (s[i] / s[4]).sqrt().round() as u8;
             let light = |i: usize| (s[i] / s[4]).round() as u8;
-            (s[4] > 0.0).then(|| ([0, 1, 2, 3].map(color), [5, 6].map(light), (s[7] / s[4]).round() as i32))
+            (s[4] > 0.0).then(|| ([0, 1, 2, 3].map(color), [5, 6].map(light), (s[7] / s[4]).round() as i32, [8, 9].map(light)))
         })
         .collect()
 }

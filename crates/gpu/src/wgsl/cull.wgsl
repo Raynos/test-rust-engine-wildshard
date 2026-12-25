@@ -10,6 +10,8 @@
 
 // The draw list for a cluster with the baked look, by how it is blended and its sides.
 const CUT_OUT = 8u;
+const FAR_LOOK = 256u;
+const FAR_LOOK_END = 1100.0;   // FAR_LOOK_ENDS.y in shade.wgsl
 fn ws_baked_list(flags: u32) -> u32 {
   var variant = select(0u, 1u, (flags & CUT_OUT) != 0u);
   variant = select(variant, 2u, (flags & 16u) != 0u);
@@ -52,7 +54,7 @@ fn ws_key(at: u32, inst: InstanceRow) -> u32 {
 // most of what is hidden showed over the edge of what hides it. `inst` and `base` put them where entry.wgsl does, and
 // a shader may move them `room` metres from there.
 fn ws_points_hidden(c: Cluster, inst: InstanceRow, base: vec3f, weight: u32, room: f32) -> bool {
-  if (ws_frame.soft.w == 0.0) { return false; }   // off in this frame
+  if (ws_frame.soft.w <= 0.0) { return false; }   // off in this frame
   var lo = vec2f(1e9);
   var hi = vec2f(-1e9);
   var near = 1e9;
@@ -94,10 +96,13 @@ fn cull(@builtin(global_invocation_id) id: vec3u) {
   var lamps_at = 0u;
   var lamps = 0u;
   var baked = c.material == BAKED;
+  var far_list = 0u;
   if (bits == FROM_TABLE) {
     let cell = ws_cell_row(material);
     lamps_at = cell.lamps;
     lamps = cell.lamp_count;
+    // The zone's pipeline for this has one side, and no holes.
+    if (baked && (c.flags & (FAR_LOOK | LOOSE | DOUBLE_SIDED | SEE_THROUGH | CUT_OUT)) == FAR_LOOK) { far_list = cell.open >> 8u; }
     baked = baked || cell.materials == NONE;
     if (baked) {
       bits = (ws_baked_list(c.flags) << 4u) | select(0u, 0x800000u, (c.flags & CUT_OUT) != 0u);
@@ -108,6 +113,8 @@ fn cull(@builtin(global_invocation_id) id: vec3u) {
     }
   }
 
+  // The sun doesn't see what throws no shadow in its room.
+  if (ws_frame.soft.w < 0.0 && (c.flags & NO_SHADOW) != 0u) { return; }
   let centre = vec4f(c.center, 1.0);
   let stands = vec3f(dot(inst.r0, centre), dot(inst.r1, centre), dot(inst.r2, centre));
   let cell = vec2f(ws_home(inst) - ws_frame.cam_cell.xy) * CELL;
@@ -124,8 +131,9 @@ fn cull(@builtin(global_invocation_id) id: vec3u) {
   for (var i = 0; i < 5; i++) {
     if (dot(ws_frame.planes[i], vec4f(at, 1.0)) <= -radius) { return; }
   }
-  // Turned away from the eye. The cone doesn't hold for clusters a shader moves, nor in a narrow tree.
-  if (c.cone.w < 1.0 && !moves && inst.seed < 1.0 && (c.flags & DOUBLE_SIDED) == 0u) {
+  // Turned away from the eye. The cone doesn't hold for clusters a shader moves, nor in a narrow tree. And what is
+  // turned away from the eye throws shadows all the same.
+  if (ws_frame.soft.w >= 0.0 && c.cone.w < 1.0 && !moves && inst.seed < 1.0 && (c.flags & DOUBLE_SIDED) == 0u) {
     let axis = normalize(vec3f(dot(cross(inst.r1.xyz, inst.r2.xyz), c.cone.xyz),
                                dot(cross(inst.r2.xyz, inst.r0.xyz), c.cone.xyz),
                                dot(cross(inst.r0.xyz, inst.r1.xyz), c.cone.xyz)));
@@ -148,8 +156,11 @@ fn cull(@builtin(global_invocation_id) id: vec3u) {
     bits = (bits & ~0x3ff0u) | (ws_baked_list(c.flags) << 4u);
   }
 
+  // For the picture of what the sun sees the shape is enough.
+  if (far_list != 0u && ws_frame.soft.w >= 0.0 && length(at) - radius < FAR_LOOK_END) { bits = far_list << 4u; }
+
   var near = vec2u(0u);
-  if ((c.flags & UNLIT) == 0u) {
+  if ((c.flags & UNLIT) == 0u && ws_frame.soft.w >= 0.0) {   // the shadow picture has no use for lamps
     var n = 0u;
     for (var i = 0u; i < min(lamps, 255u) && n < 8u; i++) {
       let lamp = ws_lamps[(lamps_at + i) * 4u];

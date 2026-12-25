@@ -34,6 +34,7 @@ fn @clouds(p: PixelIn, m: MaterialRow) -> f32 {
   let s = ${S2};
   let q = vec2f(dot(q0, s) * .42 + p.time * .006, dot(q0, vec2f(-s.y, s.x)) * .6 + .31);
   let near = 1.0 - smoothstep(150.0, 240.0, p.dist);
+  if (near <= 0.0) { return .89; }
   return 1.0 - mix(.22, smoothstep(.52, .68, ws_tex(m, $cloud, q, p.ddx_pos.xz * .002, p.ddy_pos.xz * .002).r), near) * .5;
 }`,
   /** The painted ambient: lavender above, warm rock below, and light off the sunlit walls in a canyon. \`land\` is 1 for rock and ground, 0 for what stands on it; \`face\` is the face a block sits in. */

@@ -7,14 +7,15 @@ struct Frame {
   cam_pos: vec4f,            // metres inside the camera's cell; w = time in seconds
   cam_cell: vec4i,           // xy = cell; z = 1 while pixels name their shape; w: 1 looks for holes, 2 for missing colours, 4 loses some
   screen: vec4f,             // width, height, 1/width, 1/height
-  blend: vec4f,              // real shaders fully in at x metres, fully out at y; z = the sky's look
+  blend: vec4f,              // real shaders fully in at x metres, fully out at y; z = the sky's look;
+                             // w = metres to the side of the camera in which the shadow picture is read
   right: vec4f, up: vec4f, forward: vec4f,   // right and up reach the edge of the view; forward.w
                              // = metres to the near plane
   world: vec4f,              // least x, z and greatest x, z of the land, relative to the camera
   cut: vec4f,                // x = metres of reach for each metre of error; z = the same for plants in
                              // fields; y = how much further out than usual all of them stand
   soft: vec4f,               // when not all fits: see ws_wanted in cut_parts.wgsl; w = 1 while hidden
-                             // things are left out
+                             // things are left out, -1 while the sun looks
   counts: vec4u,             // frame number, entries in the cut, first instance the cut may write,
                              // blocks of plants
   detail: vec4f,             // from the camera to where detail is judged from: 0, but for tests
@@ -22,6 +23,14 @@ struct Frame {
   mist_from: vec4i,          // the first of 16 x 16 cells; z = 1 while there is mist
   mist_eye: vec4f,           // from the camera to the place that it was hidden from
   mist: array<vec4u, 16>,    // a byte for the zone in each of them: 255 is nothing but sky
+  // The shadow picture, which lies in strips side by side: sun.rs. To the right across them; w = metres from the first
+  // one's side to the camera. Up along them; w = pixels across one. Then metres across one, pixels to its middle, 1 /
+  // metres of depth and pixels at its sides that its neighbour has too. Then to the sun; w = metres to a pixel, 0
+  // while there is none.
+  sun: array<vec4f, 4>,
+  // Of each: metres from its middle to the camera, along it; the camera's depth, 1 nearest to the sun; its layer; is
+  // it there?
+  strips: array<vec4f, 11>,
 }
 struct ZoneRow {
   sun_dir: vec4f, sun_col: vec4f, sky_zenith: vec4f, sky_horizon: vec4f,
@@ -30,6 +39,9 @@ struct ZoneRow {
   // 1 + where its row starts in the texture table, or 0, and how much of it shows.
   box_min: vec4f, box_max: vec4f,
   sun_fog: vec4f,            // what the fog's colour turns to towards the sun; w = power, 0 = it doesn't
+  light: vec4f,              // x: 1 = nothing dims the light of sky and ground, 2 = see ws_sky_light;
+                             // y: 1 = takes the sun from the shadow picture, see `PixelIn.sky`; + 2 = `ws_glow_across`
+                             // z, w: 1 + the materials of the looks that far_<name> gives, or 0
 }
 struct MaterialRow { p: array<vec4f, 8>, tex: array<u32, 16> }
 // `space` is the first space of its zone, then baked sun and sky << 16 and << 24. Whole numbers in

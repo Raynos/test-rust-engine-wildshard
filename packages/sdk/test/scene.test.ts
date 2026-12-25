@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as THREE from 'three';
-import { far, kind, Random, solid, takesShade, throwsShade, type Zone } from '../src/index.ts';
+import { castsShadow, far, kind, Random, solid, takesShade, throwsShade, type Zone } from '../src/index.ts';
 import { box, build, close, faceNormal, soup } from './helpers.ts';
 
 /** What three.js itself would draw: corners in world metres, turned the right way round for mirrored objects. */
@@ -164,6 +164,16 @@ test('only what is marked so throws no shade, and one shape with and without the
   const { pack } = await build((zone) => { zone.add(at(0)); zone.add(sheets); });
   assert.equal(pack.meshes.length, 1);
   assert.deepEqual(pack.instances.map((i) => [i.xf.n, 'shade' in i ? i.shade : 'left out']).sort(), [[2, 'left out'], [2, false]].sort());
+});
+
+test('only what is marked so throws no shadow: groups hand it on, a part may say otherwise, and it is not read from three.js', async () => {
+  const shape = new THREE.BoxGeometry(), look = new THREE.MeshStandardMaterial(), at = (x: number): THREE.Mesh => { const m = new THREE.Mesh(shape, look); m.position.x = x; return m; };
+  const plain = at(0), wires = castsShadow(new THREE.Group(), false); assert.equal(plain.castShadow, false); wires.add(at(3), at(6), castsShadow(at(9), true));
+  const plants = (name: string, more: object) => (zone: Zone): void => { zone.field(name, new THREE.Mesh(new THREE.ConeGeometry(.1, 1, 3), look), { density: () => 1, perM2: 1, size: [1, 1], reach: 50, height: () => 0, area: { centre: [0, 0], size: [8, 8] }, ...more }); };
+  const { pack } = await build((zone) => { zone.add(plain); zone.add(wires); plants('grass', { casts: false })(zone); plants('reeds', {})(zone); });
+  assert.equal(pack.materials.length, 1);
+  assert.deepEqual(pack.instances.map((i) => [i.xf.n, i.casts ?? 'left out', i.shade ?? 'left out']).sort(), [[2, 'left out', 'left out'], [2, false, 'left out']].sort());
+  assert.deepEqual(pack.fields.map((f) => [f.name, 'casts' in f ? f.casts : 'left out']), [['grass', false], ['reeds', 'left out']]);
 });
 
 test('only what is marked so takes no shade: groups hand it on, a part may say otherwise, and it is not read from three.js', async () => {

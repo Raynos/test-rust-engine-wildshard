@@ -15,11 +15,14 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   var morph = e.slot_morph >> 16u;
   let row = e.cell_space & 0xffffu;
   let cell = ws_cell_row(row);
+  // Only zones that take their sun from the shadow picture throw shadows into it. A neighbour's mountain would darken
+  // their land up to the border, and neither the originals nor the cook know of it.
+  if (ws_frame.soft.w < 0.0 && (cell.open & 2u) == 0u) { return; }
   // The second time round: what ranks from here on found no room.
   let end = atomicLoad(&ws_spots_next.of_copies);
   let rank = ws_rank(cell.cell, false);
   // A zone whose ground has to go shows its far shape instead.
-  let instead = end != 0u && rank >= end && cell.open == 1u;
+  let instead = end != 0u && rank >= end && (cell.open & 1u) == 1u;
   if (kind > 1u || (slot == NO_SLOT && !(instead && kind == 1u))) { return; }
   let test = u32(ws_frame.cut.w);      // `FrameView::test`
   if (test > 3u) {
@@ -69,6 +72,8 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   if (end != 0u && rank + 1u >= end) { return; }   // copies rank right after their land
   let copies = page + (ws_pages[page + 4u] >> 16u) / 4u;
   let mover = bitcast<i32>(ws_pages[page + 7u]);
+  // What goes round throws no shadow, as in the cook: the shadow picture stays for seconds, and would hold it still.
+  if (mover >= 0 && ws_frame.soft.w < 0.0) { return; }
   if (mover < 0) {
     // Most pages are beside or behind the eye, and would fill the list of copies.
     let away = vec2f(cell.cell - ws_frame.cam_cell.xy) * CELL;

@@ -135,6 +135,12 @@ half: it gets the whole sun, whatever stands before it. Use it only for what the
 shadows on it, which in three.js is a mesh whose `receiveShadow` is false. The SDK doesn't read that
 flag, because it is false on every new `Mesh`, and most zones never set it.
 
+`castsShadow(object, false)` is for what throws no shadow in the room, a mesh whose `castShadow` is false:
+grass, wires, a skirt of land. The sun shines through it, in the baked light and in the page's moving
+shadows. For a field of plants say `casts: false` in its options. The SDK doesn't read this flag either,
+for the same reason. `throwsShade` is something else: it is about the bake alone, and what stands in for
+another shape far away says it and still throws a moving shadow. A sheet that light comes through needs both.
+
 **Where shade begins.** A three.js room looks for the sun's shade a little way off each surface, so what
 stands nearer than that shades nothing: a batten on its roof, a shutter on its wall. The cook looks from
 2 cm off, and would draw those shadows. Give the sun the room's own distances, in metres:
@@ -212,6 +218,10 @@ own. `boxed` turns each loose piece into a box, which is right for planks and ba
 `least` leaves out pieces shorter than that many metres; `coarse: [.5, .15]` joins corners that lie that
 near to each other, sideways and in height, for ships and beasts. `wshard carries <pack>` writes the shapes to
 `name.carries` beside the pack without a cook, and `build` does it too.
+
+**Pictures of numbers**, such as heights: `exact(texture)` keeps every one of them. It has one channel, the same
+in red, green and blue, and `srgb: false`. Without the mark a picture is packed like a photograph, and
+single texels can be off by half their range where values jump. It costs as much on the card as a picture of colours.
 
 **Textures:** `image('textures/bark.png')`, `paint(w, h, (u, v) => [r, g, b, a])`,
 `pixels(bytes, w, h)` or a `DataTexture`. Say `srgb: false` for normal maps and masks. For

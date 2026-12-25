@@ -30,6 +30,8 @@ fn place(@builtin(global_invocation_id) id: vec3u) {
   let size = vec3f(unpack2x16float(w5), unpack2x16float(w6).x);
   let big = max(size.x, max(size.y, size.z)) * length(vec3f(carrier.r0.x, carrier.r1.x, carrier.r2.x));
   let ball = vec4f(ws_f32_of(model + 4u), ws_f32_of(model + 5u), ws_f32_of(model + 6u), ws_f32_of(model + 7u));
+  // Most copies are out of view, whichever way they are turned. The exact test comes once it is known how.
+  if (!ws_ball_in_view(ws_from_eye(carrier, pos), (length(ball.xyz) + ball.w) * big + 2.0)) { return; }
 
   // Copies with nothing to replace them shrink away one by one, in a fixed order. When their batch
   // comes or goes, each takes all of its time for that: a tenth of it would be a single picture.

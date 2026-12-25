@@ -2,7 +2,9 @@
 //! what is seen. On this machine's own card; without one the test says so and passes.
 
 use bytemuck::Zeroable;
-use gpu::rows::{BUCKETS, InstanceRow, LIST_WORDS, ORDER_CLEARED, PoolSizes, SHEETS, SeenRow};
+use gpu::rows::{
+    BUCKETS, FrameRow, InstanceRow, LIST_WORDS, ORDER_CLEARED, PoolSizes, SHEETS, SeenRow,
+};
 use std::collections::HashMap;
 use wgpu::util::DeviceExt as _;
 
@@ -128,6 +130,11 @@ fn draw(seen: &[Seen], rounds: usize) -> Option<Drawn> {
         bytemuck::cast_slice(&layers),
         wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::INDIRECT,
     );
+    // The eye's picture, not the shadow picture: that one has no order.
+    let frame = make(
+        bytemuck::bytes_of(&FrameRow::zeroed()),
+        wgpu::BufferUsages::UNIFORM,
+    );
     let [clusters, spots, chores] = [8, 8, 8].map(|n| store(&vec![0; n]));
 
     let steps = gpu::wgsl::cut_steps(&sizes);
@@ -160,6 +167,9 @@ fn draw(seen: &[Seen], rounds: usize) -> Option<Drawn> {
             let mut bound: Vec<_> = (3..).zip(buffers).collect();
             if ["order", "fill"].contains(&name) {
                 bound.push((1, &pages));
+            }
+            if name == "fill" {
+                bound.push((0, &frame));
             }
             let entries: Vec<_> = bound
                 .iter()

@@ -4,6 +4,8 @@
 use bytemuck::{Pod, Zeroable};
 use glam::{Mat4, Quat, Vec3, Vec4};
 
+use crate::sun::STRIPS;
+
 /// Metres from one cell's centre to the next.
 pub const CELL_METRES: f32 = 562.5;
 pub const PAGE_BYTES: u32 = 16_384;
@@ -39,6 +41,8 @@ pub struct FrameRow {
     pub mist_from: [i32; 4],
     pub mist_eye: [f32; 4],
     pub mist: [[u32; 4]; 16],
+    pub sun: [[f32; 4]; 4],
+    pub strips: [[f32; 4]; STRIPS],
 }
 
 /// Light and air of one space. The spare `w`s are given in architecture.md section 5.
@@ -68,6 +72,13 @@ pub struct ZoneRow {
     pub box_max: [f32; 4],
     /// What the fog's colour turns to towards the sun. `w`: power, 0 for one colour all round.
     pub sun_fog: [f32; 4],
+    /// Ours, and not in a zone's file. `x`: 1 where things in the shade get all the light of sky and
+    /// ground, 0 where the cook's share of open sky dims it.
+    /// `y`: 1 where the sun comes from the shadow picture, and 2 more where glow goes across a triangle. What
+    /// it has beyond a whole number: the most sun a leaf gets in a crown the shadow picture doesn't reach, 0 for what the
+    /// cook stored.
+    /// `z`, `w`: 1 + the materials of the zone's looks that keep their picture far away, or 0. See `wgsl::far`.
+    pub light: [f32; 4],
 }
 
 #[repr(C)]
@@ -180,6 +191,19 @@ impl Looks {
         code
     }
 
+    /// The picture gets darker towards its corners: by how much there, and from where on, from 0 in the middle to 1
+    /// in a corner. It belongs to the camera and not to a place, so neighbours mix by their share of the sky. Gives
+    /// whether it is another than before. After [`Looks::sky`], whose rows it shares.
+    pub fn frame(&mut self, frames: [([f32; 2], f32); SKIES]) -> bool {
+        let dark: f32 = frames.iter().map(|([d, _], share)| d * share).sum();
+        let from: f32 = frames.iter().map(|([d, f], share)| d * f * share).sum();
+        let new = [dark, if dark > 0.0 { from / dark } else { 0.0 }];
+        let row = &mut self.rows[LOOKS];
+        let other = row[2..] != new;
+        row[2..].copy_from_slice(&new);
+        other
+    }
+
     /// The binary digits of a number, read in base 5. Four of these add up without a carry, so
     /// their average is only one of them if all four are the same. Exact as a 16-bit float.
     fn code_of(number: u32) -> f32 {
@@ -285,7 +309,8 @@ pub struct CellRow {
     pub cell: [i32; 2],
     /// How many parts it has room for: those of the models that can be seen from here.
     pub part_count: u32,
-    /// 1 while it shows more than its far shape.
+    /// Bit 0: it shows more than its far shape. `THROWS`. From bit 8: the draw list of its looks that keep their
+    /// picture far away, or 0.
     pub open: u32,
     /// Models with parts from this one on, counted from 1, only got their room at `came`, in the
     /// world's seconds, and grow in from then on. 0: there are none.
@@ -293,6 +318,11 @@ pub struct CellRow {
     pub came: f32,
     /// The first of its kind's `PartShape`s.
     pub shapes: u32,
+}
+
+impl CellRow {
+    /// In `open`: what stands in it throws shadows into the shadow picture.
+    pub const THROWS: u32 = 2;
 }
 
 /// A model: which of its zone's parts it is made of, coarsest first, and a ball round it.
@@ -392,6 +422,9 @@ pub struct Setup {
 pub struct PoolSizes {
     pub pages: u32,
     pub tiles: u32,
+    /// Tiles of pictures that hold numbers: a byte a texel, as many bytes as the others. Not in `bytes`, since they are only
+    /// made when the first one comes: see `Pools::make_numbers`.
+    pub numbers: u32,
     /// Clusters that may be drawn, before culling.
     pub placed: u32,
     /// Clusters in view. `fill` takes four at a time, in rows of 4,096 workgroups.
@@ -477,6 +510,8 @@ impl PoolSizes {
     pub const LAPTOP: PoolSizes = PoolSizes {
         pages: 49_152,
         tiles: 16_384,
+        // 4 MiB. Brasscap's roads have 121.
+        numbers: 256,
         placed: 393_216,
         seen: 393_216,
         // The list of the streamer, and one for each zone and block of zones.
@@ -636,6 +671,15 @@ pub struct View {
     pub detail_from: Vec3,
     /// Leave out what near ground and buildings hide. The picture is the same without.
     pub hiding: bool,
+    /// To the sun of a zone that takes its shadows from the shadow picture, as its `ZoneRow` has it. None: no such picture.
+    pub sun: Option<Vec3>,
+    /// For test tools: draw that picture anew each time.
+    pub sun_always: bool,
+    /// Pixels each way of the shadow picture.
+    pub sun_edge: u32,
+    /// Metres from the camera down to the ground, more or less, and 0 for whoever is on foot: from high up that
+    /// picture is of less use.
+    pub high: f32,
 }
 
 impl View {
@@ -710,15 +754,17 @@ impl View {
                 (Vec3::new(x, 0.0, z) + m.eye - self.pos).extend(0.0).into()
             }),
             mist: self.mist.map_or([[0; 4]; 16], |m| m.amounts),
+            sun: [[0.0; 4]; 4],
+            strips: [[0.0; 4]; STRIPS],
         }
     }
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
-    fn view() -> View {
+    pub(crate) fn view() -> View {
         View {
             cell: [3, -2],
             pos: Vec3::new(10.0, 20.0, 30.0),
@@ -741,6 +787,10 @@ mod tests {
             lose_near: false,
             detail_from: Vec3::ZERO,
             hiding: true,
+            sun: None,
+            sun_always: false,
+            sun_edge: 4096,
+            high: 0.0,
         }
     }
 
@@ -822,6 +872,12 @@ mod tests {
         assert!(both != code && both != first);
         assert_eq!(looks.rows[LOOKS][..2], [4.0, 0.75]);
         assert_eq!(looks.rows[LOOKS + 1][..2], [3.0, 0.25]);
+        // The dark frame of two zones, by their shares. One without any only makes the other's weaker.
+        let none = ([0.0; 2], 0.0);
+        assert!(looks.frame([([0.4, 0.2], 0.75), ([0.0, 0.0], 0.25), none, none]));
+        assert!((looks.rows[LOOKS][2] - 0.3).abs() < 1e-6 && (looks.rows[LOOKS][3] - 0.2).abs() < 1e-6);
+        assert_eq!(looks.rows[LOOKS][..2], [4.0, 0.75]);
+        assert!(!looks.frame([([0.4, 0.2], 0.75), ([0.0, 0.0], 0.25), none, none]));
     }
 
     #[test]

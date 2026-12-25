@@ -78,6 +78,7 @@ const NO_SLOT = 0xffffu;
 const BAKED = 0xffffu;
 const DOUBLE_SIDED = 1u;
 const BLENDED = 16u;
+const NO_SHADOW = 32768u;
 const SEE_THROUGH = 48u;   // blended or added
 const THREADS = 64u;
 // The second word of `ws_use`, which the loader writes into every page's header.
