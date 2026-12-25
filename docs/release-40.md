@@ -13,13 +13,13 @@ without exceptions. The release's own checks at the end are not items; they alwa
 - Ground first after a pause: 1 request before the first solid page, 317 on 39.1. The player is free 1.6 s after the
   server's answer, 4.8 s on 39.1. The limit of this proof: one visit per page, the order tested in one pause
 - More inhabitants at a zone's corner: 3 before, 20 and 19 now, see below
+- Loading follows what is shown, with the large pool and in slow turns only; and turning looks again after 2 degrees,
+  on every device. The table is below
 
 ## In, if proven by 23:00
 
 | What | Proof that is missing |
 | --- | --- |
-| Loading follows what is shown | table of ten zones, large and phone |
-| Turning looks again after 2 degrees | the same table, else it goes out |
 | Out again from under the ground | tests and walks in ten zones |
 
 ## The rule for the corner was wrong
@@ -38,21 +38,34 @@ corner the far ones of the 20 can be up to 1.6 km away. The rule was changed aft
 A count without a browser at 100 places in nine zones has 20 at each. Any later check asks for at least 14 at both
 corners in the browser.
 
-## The phone's rule: one condition is not met
+## Turning: what the table shows, and one condition that is not met
 
-**"Nothing missing at rest in the real zones" is not met word for word: 1 of 80 rests still has something missing.** The
-rule stays in, because on the whole it is clearly better than 39. Counted without a browser in all ten zones, at 60 MB/s,
-one run each:
+Counted without a browser in all ten zones, at 60 MB/s, 80 turns per column, one run each. "39" has the corrected
+counter. On the phone 40 has the phone's rule and the 2 degrees, with the large pool the cure for loading and the
+2 degrees.
 
-| Phone | 39 | 40's rule |
+| 39 -> 40 | Large pool | Phone |
 | --- | --- | --- |
-| Rests with something missing | 40 of 80 | 1 of 80 |
-| Missing groups per picture | | 26 % fewer, fewer in every zone |
-| Longest gap | | shorter in every zone |
+| Missing groups per picture, mean | 339 -> 338 | 120 -> 89 |
+| Zones with more missing | 0 | 0 |
+| Gaps in the slow turn, Sky Reach | 209 -> 0 | |
+| Gaps in the slow turn, Brasscap | 433 -> 0 | |
+| Longest gap in all zones | 2.47 -> 1.43 s | 6.85 -> 4.95 s |
+| Rests with something missing | 0 -> 0 | 40 -> 1 |
 
-**The one rest** is in Sky Reach, at the place "start", after a slow turn: 464 groups are missing, by up to 2.8 pixels. On
-39 it is 173 there, by up to 6.4 pixels: fewer, but larger. For 248 of the 464 something coarser is drawn. For up to 216
-nothing is: small things that shrink away in the distance, with the land under them there. A cure is planned for 41.
+**"Nothing missing at rest in the real zones" is not met word for word on the phone: 1 of 80 rests still has something
+missing.** The phone's rule stays in, because on the whole it is clearly better than 39. That rest is in Sky Reach, at the
+place "start", after a slow turn: 464 groups are missing, by up to 2.8 pixels. On 39 it is 173 there, by up to 6.4 pixels:
+fewer, but larger. For 248 of the 464 something coarser is drawn. For up to 216 nothing is: small things that shrink away
+in the distance, with the land under them there. A cure is on the list for 41.
+
+What else has to be said:
+
+- **One place gets worse on the phone:** Sky Reach "high" in the slow turn, 148 -> 253 missing per picture, and the
+  longest gap 2.57 -> 4.95 s.
+- **Fast turns with the large pool stay as they were:** up to 1.43 s until everything is there.
+- **Land on the phone keeps less than 95 % of its distance** at two places in Sky Reach: 93 % and 94 %.
+- **Not measured:** how far single runs differ, other speeds of the line, the middle pool, and the time per picture.
 
 ## Moved to 41
 
