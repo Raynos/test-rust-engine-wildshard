@@ -3,6 +3,61 @@
 > Written by: Claude, 25 December 2026. Split off from [release 44](release-44-list.md), which is the clouds and what was
 > already built.
 
+## The order, with a name and an hour for each
+
+Release 44 has been online since 25 December, 15:35. Names as in [DONE.md](DONE.md). An hour says when it is on main with
+its proof, or when its cooked file is ready. It is a plan and not a promise: the release's keeper wrote the hours down on 25
+December, 15:45, and those who do the work haven't confirmed them yet. What isn't there at its hour waits for 46.
+
+| Step | When |
+| --- | --- |
+| Engine and page: last change on main | 26 December, 22:00 |
+| Zones: last cooked file ready | 27 December, 09:00 |
+| All checks on the final files | 27 December, 09:00 to 15:00 |
+| Online | 27 December, 16:00 |
+
+Not earlier than 15:35 that day, because the 48 hours without a new error run until then and begin anew with each release.
+
+**First, the headline.** It gets the graphics card and the processor before everything else.
+
+| What | Who | When |
+| --- | --- | --- |
+| Where the 4 ms go: a table each for wood and camp | Prices | 26th, 12:00 |
+| The cuts, both places under 8.3 ms | Prices | 26th, 18:00 |
+| The village's dense grass ends at 32 m | Village | 26th, 18:00 |
+
+**What rides along,** in this order when two want the same hour.
+
+| What | Who | When |
+| --- | --- | --- |
+| Walks judged by pairs | Release | 25th, 18:00 |
+| Words for a damaged zone file, with the app | Mac app | 25th, 22:00 |
+| The other 21 ladders, people come running | Ladders and lifts | 26th, 08:00 |
+| The narrow wall at `eyrie-3`, no cook | Ladders and lifts | 26th, 12:00 |
+| "Fly early" at 10 Mbit/s, 43 against 44 | Release | 26th, 10:00 |
+| naga: the page's cure, checks 1 and 3 | Page | 26th, 12:00 |
+| naga: check 2, in the cook | Page | 26th, 18:00 |
+| The rule for thin parts, on the worst models | Zones | 26th, 12:00 |
+| Cratefall cooked with it, sheet and walks | Zones | 26th, 23:00 |
+| Driftwood cooked, sheet and walks | Zones | 27th, 05:00 |
+| Mossgate, one cook: the lift's rail, the pond | Ladders and lifts | 26th, 22:00 |
+| The Village, one cook: see below | Village | 27th, 05:00 |
+| The menu's pictures, from that file | Village | 27th, 09:00 |
+| The phone that never stops loading | Phone | 26th, 18:00 |
+| Boats follow the waves | People | 26th, 18:00 |
+| A really cold start; Safari's second loading | Release | 26th, 22:00 |
+| Signal Dunes' town wall beside the original | Light | 26th, 12:00 |
+| Light and rock: Signal Dunes, then Brasscap | Light | 27th, 05:00 |
+
+**The Village's one cook** takes all its leftovers together: barrel and bench, the straw's shadow on the wall, the shade on
+the land, the grass by the path, the stalks that come in bursts, the hay through the cart, the loose board, the fences, the
+squares in the thin cloud, the hard line and the black step at its edge, and the two pockets. Whatever isn't ready at 22:00
+on the 26th stays out of the cook, and the cook doesn't wait for it.
+
+**Not in 45 unless somebody has time left:** Pine Hollow's cook with lids over its clefts and thin parts, light and rock in
+Cratefall, Driftwood and Pine Hollow, the clouds' price at phone size, the three rides that get caught, `hw_scramble`'s right
+edge, and everything under "Rides along if green" at the end.
+
 ## The headline: 120 pictures a second in the two heaviest places
 
 A picture may take 8.3 ms. When last measured, Pine Hollow's wood took 11.5 and Driftwood's camp 12.6, and nobody has
@@ -60,7 +115,7 @@ boughs gives back in the forest.
 **Their shade on the land.** In the film the grass by the path lies in half sun. That shade is no cloud's: it is a noise
 pattern over the ground, its broadest patches about 240 m wide, and it takes away up to half the sunlight. The Village's
 own shaders get the same pattern at the same depth, standing still, and darken each surface by the sun's share of its
-light; the cook then carries it into the far land. Not cooked and not built before 43 is online. Yes when
+light; the cook then carries it into the far land. Not cooked and not built yet. Yes when
 
 - the grass by the path lies in half sun like the film's, in a picture from the same camera;
 - near and far land match, with no edge where one becomes the other;
