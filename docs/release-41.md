@@ -18,7 +18,8 @@ Mossgate and one line of Cratefall's.
 - **Leaves and crowns no longer flicker while you stand still,** and ships and carts in far zones move in every picture
   instead of one of sixteen. Filmed on this Mac with the time stopped, in Brasscap and at two places in Driftwood. At
   Brasscap's ranch one pixel changed once in 50 moments, by the smallest step of brightness (1 of 255), where 40 had 611
-  pixels that changed. In the middle of Brasscap (500) and at its hub (862) none did
+  pixels that changed. In the middle of Brasscap (500) and at its hub (862) none did.
+  At Driftwood's camp about 1.7 pixels still change in each moment
 - **Whoever lands and stands still** is seen by others looking where their own eyes do, not along their last flight. This
   only shows where people see each other, which the public page doesn't have
 - **Others stand there as themselves sooner:** after 0.8 s instead of 2.75 s in one visit on this Mac. Until then they are
