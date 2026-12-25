@@ -21,6 +21,8 @@ export interface CloudOptions {
   seed?: string;
   /** Where the clouds are seen from, in metres, and how far they lie further along. */
   eye?: Vec3; shift?: readonly [number, number];
+  /** Degrees by which all of them stand further to the right. The light on them stays the sun's. */
+  turn?: number;
   /** Metres a second along x and z. They are some 7 km away. */
   wind?: readonly [number, number];
   /** Seconds until the same clouds come by again. In between they fade into others. */
@@ -43,7 +45,7 @@ const EVEN = 0.6, BOW = 1 - EVEN, TOP = Math.PI / 2, AWAY = 7000;
 const root = (v: number): number => Math.sqrt(Math.max(0, v)),  f = (v: number): string => (Number.isInteger(v) ? v.toFixed(1) : String(+v.toPrecision(7)));
 
 export function clouds(o: CloudOptions): Clouds {
-  const { cover = 0.5, seed = 'heaps', eye = [0, 2, 0], shift = [0, 0], wind = [4.7, 1.7], round = 480, wide = 4096, high = 640, grade = (c: Vec3): Vec3 => c } = o;
+  const { cover = 0.5, seed = 'heaps', eye = [0, 2, 0], shift = [0, 0], turn = 0, wind = [2.5, 0.9], round = 1200, wide = 4096, high = 640, grade = (c: Vec3): Vec3 => c } = o;
   const a = (o.sun.azimuth * Math.PI) / 180, e = (o.sun.elevation * Math.PI) / 180, sun: Vec3 = [Math.sin(a) * Math.cos(e), Math.sin(e), -Math.cos(a) * Math.cos(e)];
   const heights = Array.from({ length: high }, (_, j) => { const v = (j + 0.5) / high; return v * (EVEN + BOW * v) * TOP; });
   // A belly gets at least half its shade colour, haze and thin cloud lie in between, and no top gets more than its light and shade together.
@@ -51,7 +53,7 @@ export function clouds(o: CloudOptions): Clouds {
   let made: Texture | undefined;
   const paint = (): Texture => {
     if (made) return made;
-    const seen = march({ sun, eye, cover, seed, shift, wide, heights }, noiseBox(), heaps(seed, cover), 0, high), data = new Uint8Array(wide * high * 4);
+    const seen = march({ sun, eye, cover, seed, shift, turn: (turn * Math.PI) / 180, wide, heights }, noiseBox(), heaps(seed, cover), 0, high), data = new Uint8Array(wide * high * 4);
     for (let j = 0, p = 0, q = 0; j < high; j++) for (let i = 0; i < wide; i++, p += PER, q += 4) {
       const lit = seen[p]!, shade = seen[p + 1]!, far = seen[p + 2]!, left = seen[p + 3]!, ice = seen[p + 4]!, cloud = 1 - left, all = 1 - left * (1 - ice);
       const az = ((i + 0.5) / wide - 0.5) * Math.PI * 2, el = heights[j]!, air = o.air([Math.cos(el) * Math.cos(az), Math.sin(el), Math.cos(el) * Math.sin(az)]), haze = far > 0 ? 1 - Math.exp(-Math.max(far - 2500, 0) / 26000) : 0;

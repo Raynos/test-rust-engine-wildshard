@@ -185,13 +185,13 @@ export const smokeMaterial = (): SurfaceMaterial => surface(smoke, {}, { name: '
 
 export const SKY = { zenith: gradeLight([0.075, 0.205, 0.56]), horizon: gradeLight([0.5, 0.7, 0.95]), warm: gradeLight([1.28, 1.14, 0.9]), glow: [1.5, 1.2, 0.76], below: gradeLight([0.6, 0.72, 0.88]) };
 const v = (c: readonly number[]): string => `vec3f(${c.map((x) => x.toFixed(4)).join(', ')})`;
-/** The film's own sky by day (hub/core/sky.js): its air in a direction, the light on its clouds, and the same heaps from the footpath, at the same moment. */
+/** The film's own sky by day (hub/core/sky.js): its air in a direction, the light on its clouds, and the same heaps at the same moment. They are turned to the right and seen from 400 m further down, which raises them, so that from the footpath the big one stands free between Pine Hollow's trees and Cratefall's butte, and the next one over the islands. */
 const FILM = { zenith: [0.075, 0.205, 0.56], horizon: [0.5, 0.7, 0.95], warm: [1.28, 1.14, 0.9], glow: [1.5, 1.2, 0.76] } as const, TO_SUN = [0.5856, 0.6691, 0.4575] as const;
 const air = ([x, y, z]: Vec3): Vec3 => {
   y = Math.max(y, 0) * 0.6 + 0.035; const l = Math.hypot(x, y, z), flat = Math.hypot(x, z) * Math.hypot(TO_SUN[0], TO_SUN[2]) + 1e-6, warm = (((x * TO_SUN[0] + z * TO_SUN[2]) / flat) * 0.5 + 0.5) ** 6, up = 1 - (1 - y / l) ** 2.6, near = Math.max(0, (x * TO_SUN[0] + y * TO_SUN[1] + z * TO_SUN[2]) / l), g = near ** 9 * 0.22 + near ** 90 * 0.5 + near ** 1400 * 2.2;
   return [0, 1, 2].map((k) => { const low = FILM.horizon[k]! + (FILM.warm[k]! - FILM.horizon[k]!) * warm; return low + (FILM.zenith[k]! - low) * up + FILM.glow[k]! * g; }) as unknown as Vec3;
 };
-export const heaped = clouds({ sun: { azimuth: 128, elevation: 42 }, lit: [1.75, 1.62, 1.42], shade: [0.4, 0.5, 0.68], air, grade: (c) => gradeLight(c) as unknown as Vec3, eye: [-74, 2.4, 88], shift: [-277.2, -97] });
+export const heaped = clouds({ sun: { azimuth: 128, elevation: 42 }, lit: [1.75, 1.62, 1.42], shade: [0.4, 0.5, 0.68], air, grade: (c) => gradeLight(c) as unknown as Vec3, eye: [-74, -400, 88], shift: [-277.2, -97], turn: 17 });
 /** Pale and warm low towards the sun, deep overhead, with the film's heaped clouds standing over the horizon. */
 export const sky = wgsl({
   name: 'village_sky', textures: ['clouds'],

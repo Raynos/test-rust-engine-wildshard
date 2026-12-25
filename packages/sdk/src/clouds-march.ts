@@ -13,6 +13,8 @@ export interface March {
   seed: string;
   /** Metres by which the clouds lie further along. */
   shift: readonly [number, number];
+  /** Radians by which all of them stand further to the right, seen from the eye. The sun stays where it is, and so does the light on them. */
+  turn: number;
   /** The picture's size, and the height in radians of the middle of each row. */
   wide: number; heights: readonly number[];
 }
@@ -91,6 +93,7 @@ function broad(x: number, y: number): number { let s = 0, a = 0.5; for (let i = 
 /** Rows `from` to `to` of the picture. */
 export function march(o: March, box: Uint8Array, top: Float32Array, from: number, to: number, step = 1): Float32Array {
   const { wide, eye, shift, sun } = o, out = new Float32Array(Math.ceil((to - from) / step) * wide * PER), n4 = [0, 0, 0, 0];
+  const tc = Math.cos(o.turn), ts = Math.sin(o.turn);
   const at = (x: number, y: number, z: number, first: number, last: number): void => {   // the box, between its points
     x = fract(x) * S - 0.5; y = fract(y) * S - 0.5; z = fract(z) * S - 0.5;
     const i = Math.floor(x), j = Math.floor(y), k = Math.floor(z), a = x - i, b = y - j, c = z - k, i0 = (i + S) % S, i1 = (i + 1) % S, j0 = ((j + S) % S) * S, j1 = ((j + 1) % S) * S, k0 = ((k + S) % S) * S * S, k1 = ((k + 1) % S) * S * S;
@@ -106,7 +109,7 @@ export function march(o: March, box: Uint8Array, top: Float32Array, from: number
   };
   const dense = (x: number, y: number, z: number, fine: number): number => {
     const h = y - LOW; if (h < 0 || y > HIGH) return 0;
-    x += shift[0]; z += shift[1]; const t = reach(x, z); if (t < -200) return 0;
+    const dx = x - eye[0], dz = z - eye[2]; x = eye[0] + dx * tc + dz * ts + shift[0]; z = eye[2] - dx * ts + dz * tc + shift[1]; const t = reach(x, z); if (t < -200) return 0;
     at(x * 0.00037, y * 0.00037, z * 0.00037, 0, 0); let d = Math.min(Math.min((t - h) / 470, 1), h / 120 - 0.2) + (n4[0]! - 0.6) * 1.75; if (d < -0.5) return 0;
     if (fine > 0) { at(x * 0.0017 + 0.3, y * 0.0017 + 0.3, z * 0.0017 + 0.3, 1, 3); d += (n4[1]! * 0.6 + n4[2]! * 0.3 + n4[3]! * 0.1 - 0.5) * 0.8; }
     if (fine > 1) { at(x * 0.0067 + 0.7, y * 0.0067 + 0.7, z * 0.0067 + 0.7, 1, 2); d += (n4[1]! * 0.6 + n4[2]! * 0.4 - 0.5) * 0.3; }
@@ -127,7 +130,7 @@ export function march(o: March, box: Uint8Array, top: Float32Array, from: number
       lit += left * a * beer * ph * (0.6 + 0.4 * (1 - Math.exp(-m * 9))); shade += left * a * (0.5 + 0.75 * (py - LOW) / (HIGH - LOW)); left *= 1 - a;
     }
     // high thin ice cloud, combed along the wind
-    const tc = 7500 / y, wx = eye[0] + x * tc + shift[0] * 3, wz = eye[2] + z * tc + shift[0] * 3, rx = wx * 0.8 + wz * 0.6, rz = wz * 0.8 - wx * 0.6, own = noise(rx * 0.0002, rz * 0.0002) * 1.2;
+    const away = 7500 / y, wx = eye[0] + (x * tc + z * ts) * away + shift[0] * 3, wz = eye[2] + (z * tc - x * ts) * away + shift[0] * 3, rx = wx * 0.8 + wz * 0.6, rz = wz * 0.8 - wx * 0.6, own = noise(rx * 0.0002, rz * 0.0002) * 1.2;
     const fade = smooth(0.012, 0.06, y), ice = smooth(0.5, 0.95, broad(rx * 0.00011 + own, rz * 0.0005 + own)) * smooth(0.45, 0.7, noise(rx * 0.00007 + 9, rz * 0.00007 + 9)) * 0.42 * smooth(0.04, 0.3, y);
     out[p] = lit * fade; out[p + 1] = shade * fade; out[p + 2] = first; out[p + 3] = 1 - (1 - left) * fade; out[p + 4] = ice * fade;
   }
