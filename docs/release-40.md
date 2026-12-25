@@ -35,8 +35,10 @@ Their new files moved to the next recook, and with them what was changed in thei
 | Cratefall | cliffs nearly black from afar | rim blocks get a bottom |
 | Mossgate | places without a way out on foot | nothing |
 
-Mossgate's new file has 13 places that one gets into and can't get out of on foot. 9 of them were tried again with the
-real walker: on 39.1's file one gets out of all 9. Besides that, 386 places near (24, -10, 12) are out of reach on foot.
+Mossgate's new file has two places that one gets into and can't get out of on foot, with 24 tries each: one of 81
+half-metre steps near (173, 8, -145) and one of 4 near (-166, -56, -27). On 39.1's file nobody gets in there. Besides
+that, part of the floor round the hall near (24, -10, 12) and all of the place near (193, -58, -126) are out of reach on
+foot.
 
 ## The rule for the corner was wrong
 
@@ -83,13 +85,29 @@ What else has to be said:
 - **Land on the phone keeps less than 95 % of its distance** at two places in Sky Reach: 93 % and 94 %.
 - **Not measured:** how far single runs differ, other speeds of the line, and the time per picture.
 
+## Price
+
+39.1 and 40 in turns on an M5 Max, without a window, two counting pairs each, limit 0.3 ms:
+
+| Place | 39.1 | 40 |
+| --- | --- | --- |
+| Village, the middle | 4.43 ms | 4.46 ms |
+| Driftwood, the camp | 13.34 ms | 13.48 ms |
+| Pine Hollow, the wood | 13.00 ms | 13.14 ms |
+| The slowest corner, one pair only | 9.93 ms | 9.96 ms |
+
+At the slowest corner only one pair counts, so it isn't known there. Six of seven counting pairs are slightly above zero:
+40 may cost about 0.1 ms more. 120 pictures a second need 8.3 ms, so the camp and the wood aren't there yet; that's
+first on 41's list.
+
 ## Got worse
 
 - **Sky Reach on the phone:** the place "high" in the slow turn, see the table above.
 
 ## Moved to 41
 
-First of all, the ground on the way: **on foot at Mossgate with 10 Mbit/s the ground is missing in 116 of 253 looks**
+Two things come first. The price: Driftwood's camp and Pine Hollow's wood are over the 8.3 ms that 120 pictures a second
+need, see above. And the ground on the way: **on foot at Mossgate with 10 Mbit/s the ground is missing in 116 of 253 looks**
 (one visit of 20 s at the mill race, straight after "Fly early"), already on 39.1. The ground has to be fetched on the
 way.
 
