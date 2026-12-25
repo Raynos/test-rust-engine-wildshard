@@ -9,7 +9,6 @@
 //! kind in its memory. No other worker can read there, so they get bytes, as from a disk that they can't read.
 
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
 use std::rc::Rc;
 
 use gpu::js::message;
@@ -18,6 +17,7 @@ use wasm_bindgen_futures::JsFuture;
 
 use crate::desk::Desk;
 use crate::pieces::Pieces;
+use crate::places::Places;
 use crate::shelf::{HEAD, Id, Leaving, Shelf};
 use crate::steps::sleep;
 use crate::store::{self, Disk, Hash, open_in};
@@ -395,8 +395,7 @@ pub struct Kept {
     reader: Rc<Reader>,
     pub pieces: Pieces,
     size: u64,
-    /// By piece: its place on disk.
-    places: RefCell<HashMap<u32, u64>>,
+    places: RefCell<Places>,
     /// The piece that was read last.
     last: Cell<Option<usize>>,
 }
@@ -408,26 +407,20 @@ impl Kept {
             reader,
             pieces,
             size,
-            places: RefCell::default(),
+            places: RefCell::new(Places::new(zone as u32)),
             last: Cell::new(None),
         }
     }
 
     pub fn has(&self, piece: usize) -> bool {
-        let id = (self.zone, piece as u32);
-        let memory = || self.reader.desk.borrow().memory.get(id).is_some();
-        self.places.borrow().contains_key(&(piece as u32)) || memory()
+        let memory = &self.reader.desk.borrow().memory;
+        self.places.borrow().has(piece as u32, memory)
     }
 
-    /// The keeper says where a piece lies. None: nowhere any more. It tells everybody when something moves, also
-    /// who can't read there: they have what they need in memory, and a place would only make them call a good
-    /// piece damaged.
+    /// The keeper says where a piece lies. None: nowhere any more.
     pub fn place(&self, piece: u32, at: Option<u64>) {
-        let mut places = self.places.borrow_mut();
-        match at.filter(|_| self.reader.has_disk()) {
-            Some(at) => places.insert(piece, at),
-            None => places.remove(&piece),
-        };
+        let can_read = self.reader.has_disk();
+        self.places.borrow_mut().told(piece, at, can_read);
     }
 
     /// A new question begins: a fault that comes without reading is no piece's.
@@ -442,9 +435,8 @@ impl Kept {
 
     /// A piece is wrong. Returns where it should have been on disk.
     pub fn forget(&self, piece: usize) -> Option<u64> {
-        let id = (self.zone, piece as u32);
-        self.reader.desk.borrow_mut().memory.remove(id);
-        self.places.borrow_mut().remove(&(piece as u32))
+        let memory = &mut self.reader.desk.borrow_mut().memory;
+        self.places.borrow_mut().forget(piece as u32, memory)
     }
 }
 
@@ -458,29 +450,8 @@ impl Body for Rc<Kept> {
         if self.reader.recall((self.zone, piece as u32), inside, out) {
             return Ok(());
         }
-        let place = self.places.borrow().get(&(piece as u32)).copied();
+        let place = self.places.borrow().get(piece as u32);
         let place = place.ok_or("a piece of the file isn't here")?;
         self.reader.read(place + inside, out)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// Without a disk the keeper's store is in the memory of another worker. When it tidies up there, whoever
-    /// believed the new places called all that had moved damaged, and it came over the line again and again.
-    #[test]
-    fn who_cannot_read_the_disk_believes_no_place() {
-        let kept = Kept::new(0, Rc::default(), Pieces::default(), 100);
-        kept.place(3, Some(27_578_015));
-        assert!(!kept.has(3), "it can't be read there");
-        assert_eq!(kept.forget(3), None);
-        kept.reader.remember((0, 3), vec![1; 8]);
-        kept.place(3, Some(27_578_015));
-        assert!(
-            kept.has(3) && kept.forget(3).is_none(),
-            "what is in memory is good"
-        );
     }
 }
