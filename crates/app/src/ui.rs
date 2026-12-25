@@ -1269,7 +1269,6 @@ fn numbers(s: &Scene, lands: &Lands) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use client::native::Said;
 
     #[test]
     fn keys_have_eguis_names() {
@@ -1291,8 +1290,10 @@ mod tests {
     #[test]
     fn a_file_that_is_missing_is_named() {
         let mut heard = Heard::default();
+        // As the loaders write them into the console: nothing else tells the app of a file that isn't there.
         let mut hear = |t: &str| {
-            heard.hear(Said::Word("warning".into(), t.into()));
+            stand::console::warn_1(&t.into());
+            heard.listen();
             lacks(&heard.lacks)
         };
         assert_eq!(hear("something else: is odd"), None);

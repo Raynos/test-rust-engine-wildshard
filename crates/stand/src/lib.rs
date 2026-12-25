@@ -84,7 +84,7 @@ pub mod console {
 
     /// More than this nobody reads, and whoever doesn't ask for them needn't keep them.
     const MOST: usize = 256;
-    static ERRORS: Mutex<Vec<String>> = Mutex::new(Vec::new());
+    static SAID: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
     fn say(sort: &str, v: &JsValue) -> String {
         let text = v.as_string().unwrap_or_else(|| format!("{v:?}"));
@@ -92,18 +92,21 @@ pub mod console {
         text
     }
     pub fn error_1(v: &JsValue) {
-        let text = say("error", v);
-        let mut all = ERRORS.lock().unwrap_or_else(PoisonError::into_inner);
+        keep(say("error", v));
+    }
+    pub fn warn_1(v: &JsValue) {
+        keep(say("warning", v));
+    }
+    fn keep(text: String) {
+        let mut all = SAID.lock().unwrap_or_else(PoisonError::into_inner);
         if all.len() < MOST {
             all.push(text);
         }
     }
-    /// The errors of all threads since this was last asked. In a page the player could open the console and read them.
-    pub fn take_errors() -> Vec<String> {
-        std::mem::take(&mut *ERRORS.lock().unwrap_or_else(PoisonError::into_inner))
-    }
-    pub fn warn_1(v: &JsValue) {
-        let _ = say("warning", v);
+    /// The errors and warnings of all threads since this was last asked. In a page the player could open the console
+    /// and read them.
+    pub fn take_said() -> Vec<String> {
+        std::mem::take(&mut *SAID.lock().unwrap_or_else(PoisonError::into_inner))
     }
     pub fn info_1(v: &JsValue) {
         let _ = say("info", v);
