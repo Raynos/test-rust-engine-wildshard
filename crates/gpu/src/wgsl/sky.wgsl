@@ -34,7 +34,11 @@ struct SkyVarying {
   let looks = d;
   let sea = ws_sea_share(looks);
   if (sea > 0.0) { d = ws_sea_level(looks, sea); }
+  // A sky is dear, and most of the sea shows nothing of it.
+  var light = z.sky_horizon.rgb;
+  if (!ws_sea_hides(looks, sea)) {
 //@SKY
+  }
   if (ws_frame.cam_cell.z != 0) { return vec4f(0.0, 0.0, 0.0, 1.0); }
   return vec4f(ws_sea(light, looks, sea, z) * z.sun_col.w, ws_frame.blend.z);
 }

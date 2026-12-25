@@ -40,7 +40,9 @@ fn seen(frame: &FrameRow, zone: &ZoneRow, ways: &[Vec3]) -> Option<Vec<[f32; 4]>
   let sea = ws_sea_share(looks);
   if (sea > 0.0) { d = ws_sea_level(looks, sea); }
   // `blend.x` puts towers onto the horizon.
-  let sky = zone.sky_horizon.rgb * (1.0 + 0.2 * d + ws_frame.blend.x * step(0.5, fract(d.z * 9.0)));
+  var sky = zone.sky_horizon.rgb * (1.0 + 0.2 * d + ws_frame.blend.x * step(0.5, fract(d.z * 9.0)));
+  // As if it wasn't worked out.
+  if (ws_sea_hides(looks, sea)) { sky = vec3f(1000.0); }
   out[id.x] = vec4f(ws_sea(sky, looks, sea, zone), sea);
 }",
     ]

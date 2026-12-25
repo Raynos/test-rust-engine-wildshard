@@ -5,6 +5,7 @@ const SEA_TOP = -26.0;      // metres; the roads lie at 0
 const SEA_DEEP = 60.0;      // from there down to the deepest gaps, for an eye high above it
 const SEA_FAR = 2600.0;     // metres in which 63% of it goes over into the sky at the horizon
 const SEA_ENDS = 14000.0;   // from here on it is nothing but that sky
+const SEA_SKY = 0.05;       // so far below the horizon, about 3 degrees, one still sees something of it
 
 // How much there is of it in this direction, 0 to 1. Whoever dives under it with noclip loses it softly.
 fn ws_sea_share(d: vec3f) -> f32 {
@@ -15,6 +16,8 @@ fn ws_sea_share(d: vec3f) -> f32 {
   if (all(hit > ws_frame.world.xy) && all(hit < ws_frame.world.zw)) { return 0.0; }
   return smoothstep(0.0, 4.0, over);
 }
+// Whether nothing is left of the zone's own sky there, only its one colour of the horizon.
+fn ws_sea_hides(d: vec3f, share: f32) -> bool { return share >= 1.0 && -d.y >= SEA_SKY; }
 // Where the zone's own sky is looked at instead: level, so that the sea ends in the sky that stands over it.
 fn ws_sea_level(d: vec3f, share: f32) -> vec3f { return normalize(vec3f(d.x, min(d.y * (1.0 - share), -1e-5), d.z)); }
 
@@ -40,7 +43,7 @@ fn ws_sea(sky: vec3f, d: vec3f, share: f32, z: ZoneRow) -> vec3f {
   // Far off it goes over into the zone's one colour of the horizon. Its sky itself has towers, mountains and the sun
   // there, which would hang down as stripes, so only the last three degrees are that.
   let air = z.sky_horizon.rgb;
-  let haze = mix(sky, air, smoothstep(0.0, 0.05, down) * share);
+  let haze = mix(sky, air, smoothstep(0.0, SEA_SKY, down) * share);
   let over = ws_frame.cam_pos.y - SEA_TOP;
   let first = over / down;
   // The last degrees are haze from any height, or somebody on the road would see a hard line there.

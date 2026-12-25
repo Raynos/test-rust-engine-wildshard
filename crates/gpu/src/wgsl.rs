@@ -199,14 +199,14 @@ fn hole(shaders: &[ZoneShader]) -> String {
 /// The sky: the engine's own gradient, or a zone's sky shader.
 pub fn sky(shader: Option<&ZoneShader>) -> String {
     let body = match shader {
-        None => "  let light = ws_space_sky(d, z);\n".to_string(),
+        None => "  light = ws_space_sky(d, z);\n".to_string(),
         Some(s) => format!(
             "  let m = ws_materials[u32(own.y)];\n  \
              let eye = ws_frame.cam_pos.xyz - vec3f(own.z, 0.0, own.w);\n  \
              let p = PixelIn(eye, d, vec2f(0.0), vec4f(1.0), vec4f(0.0), -d, 1e6, 1.0, 1.0, \
              ws_frame.cam_pos.w, 0.0, vec2f(0.0), vec2f(0.0), \
              across, down, vec3f(0.0), true, v.clip.xy, 1e6);\n  \
-             let s = surface_{}(p, m, z);\n  let light = s.color + s.glow;\n",
+             let s = surface_{}(p, m, z);\n  light = s.color + s.glow;\n",
             s.name
         ),
     };
@@ -385,7 +385,11 @@ mod tests {
             check(&group(&[], alpha));
         }
         check(&sky(None));
-        check(&sky(Some(&shader("dusk", false))));
+        let dusk = sky(Some(&shader("dusk", false)));
+        check(&dusk);
+        // The dear part comes only where something of it is seen.
+        let [asks, draws] = ["if (!ws_sea_hides(", "let s = surface_dusk("].map(|w| dusk.find(w).unwrap());
+        assert!(asks < draws);
         for (entry, code) in cut_steps(&crate::rows::PoolSizes::LAPTOP) {
             let module = check(&code);
             assert_eq!(module.entry_points[0].name, entry);
