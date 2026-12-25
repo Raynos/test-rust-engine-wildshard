@@ -106,6 +106,7 @@ Who: **zones** (sources and picture blocks), **cook** (cook and file form), **gr
 | 29 | Walls under the road stay whole | Driftwood | zones | 30e41d76 |
 | 30 | Small things don't slide near by | Sky Reach | zones | 9126325b |
 | 31 | No loose straws on far roofs | Village | zones | 6c2a29af |
+| 32 | Nobody gets in under the crag | Cratefall | zones | see its commit |
 
 ## Proof, and what it costs
 
@@ -160,6 +161,7 @@ and not measured.
 | 29 | Pairs at 90, 150, 300, 600 m | on the file | 0 |
 | 30 | 14 views beside the widest blocks | on the file | 0 |
 | 31 | Pair of the mill at 100 m | on the file | 0 |
+| 32 | 600 walks, and walks from two spots | on the file | ? |
 
 11 blocks everything else: the writer rightly refuses Driftwood's file as it is, and all
 ten zones have to pass that check. 12 is in tonight's files already.
@@ -810,10 +812,34 @@ as in the original, and from 100 m they looked like a ring of noise.
 - **Cure:** the straws of the 13 houses and the mill are shapes of their own. They sink into
   their roof from 40 m on and are gone at 60 m. The roof below stays as it is.
 
+## 32. Cratefall: the crag's blocks are open below
+
+Test walkers got in under two rocks on the west rim and ran about behind their faces, at
+-227.8, 1.5, -126.2 and at -228.4, 2.2, 78.9.
+
+- **Why:** the rim's rocks are blocks with sides and a top but no bottom (`jointBlock` in
+  `src/room/world/flora.ts`). On a slope the lower side stands clear of the ground.
+- **Cure:** ten triangles close each block from below, drawn and solid. All 32 shapes of
+  the block have no open edge left, and their sides and top are number for number the same.
+  The bed outcrops of the works' cliffs use the same block. The small
+  loose stones are closed balls. The large boulder is open below too, but it stands nearly
+  upright and sunk in: at 0.3 m over the ground none of its 46 copies has a way in.
+- **The pack:** all 187,196 rock triangles of the old one are in their places, and 8,436
+  are new, 50,345 m2. All that isn't rock is the same, but for a new name and order.
+- **Drawn** from both packs at walker's height, three views at each spot: between 886 and
+  109,249 of 921,600 points differ, and all of them show the underside of a rock.
+- **On the finished file:** nobody gets in behind a face, from 600 starts and from the two
+  spots.
+- **Left open, older, and not in this recook:** at the zone's line `inward()` in
+  `src/convert.ts` pushes a copy that reaches past it back in, by up to 9 m. Of two of the
+  six rocks a few triangles are stored apart from the copies, and those stay where they
+  were. About 20 of their 64 copies have a hole there, in the file online too. Of the
+  edges that hang in the air, 4,218 before, 306 are left, all from this.
+
 ## The ten packs
 
 Built from main on 24 December, about 10:00, and Glowfen, Driftwood, Pine Hollow,
-Sky Reach and Village again in the evening, with Chrome's check of the shaders, and held
+Sky Reach, Village and Cratefall again in the evening, with Chrome's check of the shaders, and held
 against the packs behind the files online, list by list: shapes, places, solids, shaders,
 pictures, movers. Everything that differs:
 
@@ -823,7 +849,7 @@ pictures, movers. Everything that differs:
 | Driftwood | from where the four walls leave | 29 |
 | Glowfen | light on trees, lights | 23, 26 |
 | Nalati | the wooden solid faces up | 18b |
-| Cratefall | lift's mast 0.5 m higher; 81 unused points; a name | 22, 27 |
+| Cratefall | lift's mast 0.5 m higher; a name; crag's bottoms | 22, 27, 32 |
 | Signal Dunes | two spaces in one shader | |
 | Sky Reach | the wall round the zone; ponds' floor; far blocks | 3, 4b, 30 |
 | Mossgate | water, noise, 11 shaders that read it | 2, 15d, 20 |
