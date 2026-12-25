@@ -197,24 +197,26 @@ release 42's files, byte for byte. A number from an older release says so.
       27 more starts, on six ladders, have no room to stand. So people came to
       those six from the ground round them, round corners and with a jump where
       one is needed, and climbed up and down: 658 at a run, 700 at a walk.
-      1,270 came out right. 54 never got to the ladder. 34 got stuck on the
-      way down, on three climbing walls: 26 on hw_scramble in Cratefall, 8 on
-      eyrie-2 and eyrie-3 in Nalati. They hang there as long as they press S;
-      a jump or going back up helps, and nobody is lost. The places are on
-      release 44's list. A drop of up to 1 m at the foot counts as a step in
-      this count, not 0.7 m as in the table: 48 runners stepped down 0.7 to
-      1 m at the two eyries. Broken on purpose, with nothing marked to climb,
-      none come out right.
+      With release 44's walker, on the files that stay online, the table is as
+      before, 28 of 28, and 1,302 of these 1,358 climbs come out right. 54
+      never got to the ladder. 2 get stuck on the way down, both walkers in
+      Nalati who went up eyrie-2 and came down on the ledge beside eyrie-3, at
+      (-126, 73.9, -197): they hang there while they press sideways against
+      the rock too, S alone gets them down. With release 42's walker 34 got
+      stuck, 26 of them on hw_scramble. From the top 540 of 540 come down, on
+      26 of the 28; on chimney_2 and walk_4 there is no room to start there. A
+      drop of up to 1 m at the foot counts as a step in this count, not 0.7 m
+      as in the table: 56 runners stepped down 0.7 to 1 m. Broken on purpose,
+      with nothing marked to climb, none came out right (tried with 42's).
       All heroes have one body: nothing in the walker or in what moves it
       knows who one is.
       The film from the page, on release 42, has 6 of the 28 so far, all in
       Brasscap, right up and down with the spirit, Rook and the Rider; 36
       pictures looked at. A hero who goes back over the head on purpose turns
       it red.
-      Missing: the count again with the cure for the three walls, which is
-      built, and the film of all 28 on release 44's page, with the spirit and
+      Missing: the film of all 28 on release 44's page, with the spirit and
       all eight heroes. The six from release 42 don't count any more, because
-      the walker has changed.
+      the walker has changed. And the ledge beside eyrie-3 for those 2.
 - [ ] **Lifts keep you,** wherever you stand on them.\
       Who: Ladders and lifts. When: with release 45, no hour yet; not today,
       because 5 of 704 rides are still wrong. Needs: a cure for these five.\
@@ -237,13 +239,14 @@ release 42's files, byte for byte. A number from an older release says so.
       0.52 to 0.55 m aside. They stay on the deck.
       The better walker goes online with release 44 all the same.
       Missing:
-      - Why somebody who gets on the root-lift at its foot loses it on the way
-        up, in 5 of 16 tries. The 704 rides all start at a rest and don't show
-        it. It may be real, or a fault of the test's own walker.
-      - A cure for boards on the root-lift's rim, and for the course-lift's
-        push.
-      - The 704 rides again after that, and the film from the page, all 11
-        lifts, on release 45.
+      - Mossgate's next cook, with a strip of deck outside the root-lift's rail
+        filled, up to 0.35 m wide. The two boards started on it, and so did all
+        who got on at the foot and lost the lift on the way up, in 5 of 16
+        tries. The cure is written (`1a2cd44b`), not cooked and not ridden.
+      - A cure for the course-lift's push.
+      - The 704 rides again after that, and new with them people who get on the
+        root-lift at its foot from all sides, since the 704 didn't show this.
+      - The film from the page, all 11 lifts, on release 45.
 - [ ] **Nobody gets stuck.**\
       Who: Walks. When: not today, because Pine Hollow has to be cooked anew.
       Needs: lids over its narrow clefts.\
