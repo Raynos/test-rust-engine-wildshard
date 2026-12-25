@@ -3,6 +3,62 @@
 > Written by: Claude, 25 December 2026. Split off from [release 44](release-44-list.md), which is the clouds and what was
 > already built.
 
+## The order, with a name and an hour for each
+
+Release 44 has been online since 25 December, 15:35. Names as in [DONE.md](DONE.md). An hour says when it is on main with
+its proof, or when its cooked file is ready. It is a plan and not a promise: the release's keeper wrote the hours down on 25
+December, 15:45, and those who do the work haven't confirmed them yet. What isn't there at its hour waits for 46.
+
+| Step | When |
+| --- | --- |
+| Engine and page: last change on main | 26 December, 22:00 |
+| Zones: last cooked file ready | 27 December, 09:00 |
+| All checks on the final files | 27 December, 09:00 to 15:00 |
+| Online | 27 December, 16:00 |
+
+The 48 hours without a new error begin anew with each release. If 44.1 goes online on the evening of the 25th, they run until
+the evening of the 27th. So 45 either waits until then, or that box in [DONE.md](DONE.md) starts over with 45.
+
+**First, the headline.** It gets the graphics card and the processor before everything else.
+
+| What | Who | When |
+| --- | --- | --- |
+| Where the 4 ms go: a table each for wood and camp | Prices | 26th, 12:00 |
+| The cuts, both places under 8.3 ms | Prices | 26th, 18:00 |
+| The village's dense grass ends at 32 m | Village | 26th, 18:00 |
+
+**What rides along,** in this order when two want the same hour.
+
+| What | Who | When |
+| --- | --- | --- |
+| Walks judged by pairs | Release | 25th, 18:00 |
+| Words for a damaged zone file, with the app | Mac app | 25th, 22:00 |
+| The other 21 ladders, people come running | Ladders and lifts | 26th, 08:00 |
+| The narrow wall at `eyrie-3`, no cook | Ladders and lifts | 26th, 12:00 |
+| "Fly early" at 10 Mbit/s, 43 against 44 | Release | 26th, 10:00 |
+| naga: the page's cure, checks 1 and 3 | Page | 26th, 12:00 |
+| naga: check 2, in the cook | Page | 26th, 18:00 |
+| The rule for thin parts, on the worst models | Zones | 26th, 12:00 |
+| Cratefall cooked with it, sheet and walks | Zones | 26th, 23:00 |
+| Driftwood cooked, sheet and walks | Zones | 27th, 05:00 |
+| Mossgate, one cook: the lift's rail, pond | Ladders and lifts | 26th, 22:00 |
+| The Village, one cook: see below | Village | 27th, 05:00 |
+| The menu's pictures, from that file | Village | 27th, 09:00 |
+| The phone that never stops loading | Phone | 26th, 18:00 |
+| Boats follow the waves | People | 26th, 18:00 |
+| A really cold start; Safari's second loading | Release | 26th, 22:00 |
+| Signal Dunes' town wall beside the original | Light | 26th, 12:00 |
+| Light and rock: Signal Dunes, then Brasscap | Light | 27th, 05:00 |
+
+**The Village's one cook** takes all its leftovers together: barrel and bench, the straw's shadow on the wall, the shade on
+the land, the grass by the path, the stalks that come in bursts, the hay through the cart, the loose board, the fences, the
+squares in the thin cloud, the hard line and the black step at its edge, and the two pockets. Whatever isn't ready at 22:00
+on the 26th stays out of the cook, and the cook doesn't wait for it.
+
+**Not in 45 unless somebody has time left:** Pine Hollow's cook with lids over its clefts and thin parts, light and rock in
+Cratefall, Driftwood and Pine Hollow, the clouds' price at phone size, the three rides that get caught, `hw_scramble`'s right
+edge, and everything under "Rides along if green" at the end.
+
 ## The headline: 120 pictures a second in the two heaviest places
 
 A picture may take 8.3 ms. When last measured, Pine Hollow's wood took 11.5 and Driftwood's camp 12.6, and nobody has
@@ -60,7 +116,7 @@ boughs gives back in the forest.
 **Their shade on the land.** In the film the grass by the path lies in half sun. That shade is no cloud's: it is a noise
 pattern over the ground, its broadest patches about 240 m wide, and it takes away up to half the sunlight. The Village's
 own shaders get the same pattern at the same depth, standing still, and darken each surface by the sun's share of its
-light; the cook then carries it into the far land. Not cooked and not built before 43 is online. Yes when
+light; the cook then carries it into the far land. Not cooked and not built yet. Yes when
 
 - the grass by the path lies in half sun like the film's, in a picture from the same camera;
 - near and far land match, with no edge where one becomes the other;
@@ -259,14 +315,31 @@ Places where a ride gets caught, found on release 42's files (`eb985ad1`) withou
 
 Yes when the same rides, from the same starts, leave none of them caught.
 
+**The camp's red awning in Driftwood holds back whoever walks out from under it,** a2f47f70, after the ten pairs. At its front
+edge, feet at (-72.0, 2.4, 100.7), one stops dead on the way to the fire with nothing to see in front, and a jump doesn't
+help. In the play test of 44.1 somebody stood there for 21 s, pressing south-west, south and south-east; west let them out
+at once. Counted on 44's file, without the card: 120 walks of 15 s from there, nobody stuck, the slowest away after 7.6 s,
+and 51 times somebody was put back out of something. F isn't needed. Likely, not proven: the front edge hangs lower than a
+body is tall, 1.8 m.
+
+Yes when one walks straight out to the fire from anywhere under the awning, and the picture stays the same.
+
+**The gap behind the camp's yellow-striped awning is no trap,** and is only written down. Feet from (-79.5, 3.3, 98.2) to
+(-80.1, 4.5, 98.1), between the awning and the cliff: whoever keeps pressing west there runs up a leaning stone and slides
+back, 14 s in the play test of 44. 120 walks from there: nobody stuck, the slowest away after 3.0 s.
+
 **The ladders and climbing walls, all 28 with people who come running.** With 44's walker 1,358 climbs were played on six
 of them; 2 get stuck, 54 never reached the ladder. For 45:
 
-- `eyrie-3` in Nalati: whoever climbs `eyrie-2` and comes down on `eyrie-3`'s outermost left edge circles there with S and
-  sideways together, at x -126, z -197, 73.5 m up; S alone gets them down. Cure on the branch `narrow-wall` (`c88f37f5`):
-  the wall is 0.8 m wide instead of 1.2. With it 569 of 585 climbs on `eyrie-2` and `eyrie-3` came out right, 16 never
-  reached the wall and nobody got stuck. It needs the new list of walls and no cook. Still to do: the plain table, and
-  the same count with more people.
+- **`eyrie-3` in Nalati: cured, in the walker and not at the wall.** Whoever got stuck beside a ledge was brought to the
+  wall's middle, and the sideways key pulled them straight back: they went round and round there or lost their hold. Now
+  they stay in the middle until they are 1 m past it. Pressing back in 11 directions, 57 of 165 fell more than 7 m from
+  `eyrie-3` before and none does now. On 27 of the 28 there were 4,114 such tries, and nobody hangs or goes in circles.
+  On `dl_chamber` in Cratefall the count found no hold to begin from, so it isn't tried this way yet.
+- One of 2,135 people who came to `eyrie-2` and `eyrie-3` stood still on top of the crag at (-127.8, 79.5, -198.1). They
+  pressed back and to the side against its rim, and S alone frees them. With 44's walker it is the same.
+- Under a flat overhang right over a wall's middle, W with a little sideways gets nobody further; sideways alone does.
+  Only seen on a wall made for a test, with 44's walker too. Still to count: the way up in all directions.
 - `hw_scramble` in Cratefall, right edge, x 131.5, z 89.65: 2 of 604 who got there hang under the wall's foot until they
   let go.
 - `eyrie-1` in Nalati: 24 of 315 come out wrong by the test, most because they touch the rock 4 to 6 cm deep while they

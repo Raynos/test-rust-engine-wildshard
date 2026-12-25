@@ -15,9 +15,9 @@ Dunes gets new shader texts, and the eight other zones keep their files.
     triangles. Not measured at a phone's size
 - **Thin straw.** The haystack and the hay on the carts are round piles with thin single straws, where there were thick
   spikes with gaps between them. Over the doors the straw's edge hangs down in single straws instead of a row of teeth
-- **The signpost, the second hay cart and the well** are back at the village's crossroads, just outside the free way. So the
-  signpost stands a little farther along than the trailer's, closer to the big house, and in the walk-in film the camera
-  passes it a moment later
+- **The signpost, the second hay cart and the well** are back at the village's crossroads, just outside the free way. The
+  signpost isn't in the trailer's place: it stands a little farther along, closer to the big house, because nothing may
+  stand in the middle of a road one can ride along. In the walk-in film the camera passes it a moment later
 - **Lifts lose far fewer people.** When a lift went down past a ledge, whoever stood at the deck's edge could stay behind on
   it. Of 704 rides on eleven lifts 5 still go wrong, instead of 30 with 42's walker. Which ones stands under the known
   faults
@@ -107,6 +107,8 @@ Dunes gets new shader texts, and the eight other zones keep their files.
 - **On a slow line "Fly early" may let you go before the ground is there.** At 10 Mbit/s it came after 5.4 s, and right
   after it the page held the walker for 43 steps with "The ground here is still loading", then let them go on by itself.
   In 43 it came after 6.7 s and nobody was held. That was one visit each, so it isn't known whether 44 is worse
+- **In front of the big house it isn't the trailer yet.** Barrel and bench stand on the wrong sides of the red door, and the
+  straw's shadow on the wall, thin stripes beside the door in the trailer, is missing. 43 has both too. On 45's list
 - **Seen while playing, all on 45's list:** the bottom row of bricks in Signal Dunes' town wall has black gaps, a loose
   board lies at the village's crossroads, and the menu's large picture and the village's small one still show the old
   village. The last two are in 43 too
