@@ -15,7 +15,7 @@ use web_sys::{GpuPipelineLayout, GpuRenderPipeline};
 use crate::device::Gpu;
 use crate::js::{Answer, callback, get, list, message, now_ms, obj, set};
 use crate::scheduler::*;
-use crate::wgsl::{Alpha, Variant};
+use crate::wgsl::{Alpha, Uses, Variant};
 
 /// Finished jobs waiting to be read. At most one can finish its hidden draw in each frame.
 const JOB_LOG: usize = 64;
@@ -52,6 +52,8 @@ type Inbox = Rc<RefCell<Vec<Done>>>;
 
 /// Stands in for `Variant::bits` in the key of a sky.
 const SKY: u8 = 8;
+/// From this bit on a key's variant has `Uses::bits`.
+const USES: u8 = 4;
 
 /// A pipeline descriptor that is used again and again, with only the module changed.
 pub(crate) struct WorldDescriptor {
@@ -64,6 +66,12 @@ impl WorldDescriptor {
     pub fn set_module(&self, module: &web_sys::GpuShaderModule) {
         set(&self.vertex, "module", module);
         set(&self.fragment, "module", module);
+    }
+
+    /// `constants`: of a `Uses`. Without them the module's own go.
+    fn set_constants(&self, constants: &js_sys::Object) {
+        set(&self.vertex, "constants", constants);
+        set(&self.fragment, "constants", constants);
     }
 
     pub fn new(gpu: &Gpu, layout: &GpuPipelineLayout, variant: Variant) -> Self {
@@ -156,6 +164,8 @@ struct Browser {
     device: web_sys::GpuDevice,
     /// One for each `Variant::bits`, then the sky's.
     descriptors: Vec<WorldDescriptor>,
+    /// One for each `Uses::bits`.
+    constants: [js_sys::Object; Uses::ALL_BITS],
     module_descriptor: js_sys::Object,
     jobs: Vec<Job>,
     inbox: Inbox,
@@ -192,6 +202,10 @@ impl Browser {
                 .map(descriptor)
                 .chain([WorldDescriptor::sky(gpu, layout)])
                 .collect(),
+            constants: std::array::from_fn(|bits| {
+                let all = Uses::from_bits(bits as u8).constants();
+                obj(&all.map(|(name, on)| (name, JsValue::from(on as u32))))
+            }),
             module_descriptor: obj(&[]),
             jobs: (0..outstanding).map(make_job).collect(),
             inbox,
@@ -244,20 +258,22 @@ impl PipelineManager {
         &mut self,
         content: u64,
         variant: Variant,
+        uses: Uses,
         code: &JsString,
         deadline: f64,
     ) -> Result<Handle, RequestError> {
-        self.request_as(content, variant.bits(), code, deadline)
+        self.request_as(content, variant.bits() | uses.bits() << USES, code, deadline)
     }
 
     /// The same for a sky, whose `code` is from `wgsl::sky`.
     pub fn request_sky(
         &mut self,
         content: u64,
+        uses: Uses,
         code: &JsString,
         deadline: f64,
     ) -> Result<Handle, RequestError> {
-        self.request_as(content, SKY, code, deadline)
+        self.request_as(content, SKY | uses.bits() << USES, code, deadline)
     }
 
     fn request_as(
@@ -428,8 +444,9 @@ impl PipelineManager {
         let module = b
             .device
             .create_shader_module(b.module_descriptor.unchecked_ref());
-        let d = &b.descriptors[key.variant as usize];
+        let d = &b.descriptors[(key.variant & ((1 << USES) - 1)) as usize];
         d.set_module(&module);
+        d.set_constants(&b.constants[(key.variant >> USES) as usize]);
         let promise = b
             .device
             .create_render_pipeline_async(d.whole.unchecked_ref());
