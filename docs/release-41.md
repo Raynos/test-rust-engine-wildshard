@@ -50,13 +50,16 @@ Sky Reach's abyss is left out: who falls into it on 40 or 41 is put back at its 
 
 ## In the world
 
-- **Mossgate** is cooked anew, for how it looks and where one can walk. The lift at the root no longer leaves you behind
-  when you stand or walk on it. Rock lies only on real walls now and fades into the turf; before, grassy banks turned to
-  stone with hard edges. From about 40 m away, the climbing net keeps nearly all its mesh, where 40 had lost much of it.
+- **Mossgate** is cooked anew, for how it looks and where one can walk. In a test with 64 rides on the lift at the
+  root, 16 went wrong on 40 and 4 on 41. On 41 nobody who stood or walked was lost, 40 lost six of them. The four left
+  over began at the very rim of the upper stop: three on the board and one running. This holds for this one lift only.
+  Nobody has ridden it in the finished page yet, it rests on the zone's own walking checks.
+  Rock lies only on real walls now and fades into the turf; before, grassy banks turned to stone with hard edges. From
+  about 40 m away, the climbing net keeps nearly all its mesh, where 40 had lost much of it.
   The street lamps along Mossgate are whole again. It costs a little: 5.25 ms a picture in the village
   instead of 5.01, and 3.45 at the oak instead of 3.34, measured on one Mac at 3456 x 1964
 - **Cratefall:** at the scramble the climb reaches lower. Whoever came down at the wall's right edge fell the last 0.8 m,
-  now it is 0.25 m
+  now it is 0.25 m. Nobody has tried it in the finished page yet, it rests on the zone's own walking checks
 
 ## How often the wood stays coarse
 
@@ -86,6 +89,12 @@ detail, in Pine Hollow's wood, on one Mac.
   cure is on 42's list
 - **Sky Reach,** on phones and on laptops with 8 GB of memory or less: after a turn, firs and the crowns of other trees
   can stay coarse while you stand still. The cure comes with 42
+- **Mossgate's lift at the root** still loses who stands at the very rim of the upper stop on the board or runs there. The
+  cure comes with 42
+- **Driftwood's edge under the road** is a dark wall 500 m long, seen while you fall in Sky Reach's abyss. It is the same
+  in 40, and the cure is on 42's list
+- **"Failed to fetch":** if the line breaks while the world loads, the page can write this one error line. We saw no harm
+  from it
 - Driftwood: if you swim into the Maelstrom's throat, you fall to the Deep, and there is no way back up on foot. Press F
   to fly out. It is the same in 40
 
