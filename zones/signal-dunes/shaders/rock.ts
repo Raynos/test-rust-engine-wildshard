@@ -6,7 +6,7 @@ import { AMBS, LIGHT, SUNC, TRI } from './common.ts';
 /** `own` stone carries its beds with it, as the Sleeper's do: its extra numbers are where its texture lies, less where it stands. */
 const make = (name: string, own: boolean, toll = false): Shader => wgsl({
   name, params: { dark: '#70503f', light: '#be906b', dust: '#d19e70', strata: 1, dustAmount: 0.8, facet: 0.22, ...(own ? { atX: 0, atY: 0, atZ: 0, yaw: 0 } : {}) }, textures: ['noise', 'beds', ...(toll ? ['toll'] : [])], extra: own ? ['aOff', 'aDust'] : ['aDust', 'aHollow'],
-  code: /* wgsl */ `${LIGHT(name)}${TRI(name)}
+  code: /* wgsl */ `${LIGHT(name)}${TRI(name, true)}
 fn ${name}_n(p: PixelIn, m: MaterialRow, uv: vec2f, dx: vec2f, dy: vec2f) -> vec4f { return ws_tex(m, $noise, uv, dx, dy); }
 fn ${name}_slope(axis: i32, t: vec2f) -> vec3f { return select(select(vec3f(t.x, t.y, 0.0), vec3f(t.x, 0.0, t.y), axis == 1), vec3f(0.0, t.y, t.x), axis == 0); }
 struct ${name}_Bed { slope: vec3f, tone: vec2f }
