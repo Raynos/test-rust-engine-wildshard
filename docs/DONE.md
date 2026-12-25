@@ -12,11 +12,12 @@ Under the title of each open box stands who has it, when its proof will be in
 this file, and the one thing it still needs. An hour is a plan, not a promise.
 "Missing" says more, where there is more to say.
 
-Online is release 44 since 25 December, 15:35: page `afe310fd`, engine
-`8880352b`. The Village has a new file. Signal Dunes differs from 43 only in
-three shader texts, so walks, climbs, holes and sizes counted there still
-count. The other eight zones have release 42's files, byte for byte. A number
-from an older release says so.
+Online is release 44.1 since 25 December, 17:12, with release 44's page
+`afe310fd` and engine `8880352b`. Only Driftwood's file is new in it, and in that
+only the texts of five shaders. Release 44 had a new Village, and three new
+shader texts in Signal Dunes. So what was counted in Driftwood and Signal Dunes
+about walks, climbs, rides, water and holes still counts. The other seven zones
+have release 42's files, byte for byte. A number from an older release says so.
 
 ## Speed
 
@@ -29,15 +30,15 @@ from an older release says so.
       Missing: 3 ms. Release 40 took 9.96 ms there, from one pair only. Nobody
       has measured this corner since.
 - [ ] **120 FPS over the whole world.**\
-      Who: Prices, then Jake. When: no hour yet; the wood and the camp come
-      first. Needs: both places under 8.3 ms; then it waits for Jake: the yes
-      to a window.\
+      Who: Prices, then Jake. When: no hour yet; Pine Hollow's wood comes
+      first. Needs: the wood under 8.3 ms; then it waits for Jake: the yes to a
+      window.\
       Proof: a 10-minute flight through all ten zones in a visible Chrome
       window on the M5 Max, with at most 1 frame in 1,000 late. Needs Jake's
       yes for the window.
-      Missing: Jake's yes, and the flight. Two places are too slow for it: when
-      last measured, Pine Hollow's wood took 11.5 ms and Driftwood's camp 12.6.
-      They are the headline of release 45.
+      Missing: Jake's yes, and the flight. Pine Hollow's wood is too slow for
+      it: 11.5 ms when last measured. Driftwood's camp has come down from 12.6
+      to about 6.9 ms with release 44.1.
 - [ ] **200 other players.**\
       Who: People. When: 25 December, 17:30. Needs: one quiet turn at the
       card.\
@@ -105,7 +106,7 @@ from an older release says so.
       Proof: the sum of the files online. About 360 is possible without any
       change of the picture. The rest changes the zones, so Jake sees each pair
       of pictures first.
-      Missing: 151 MB. The ten zone files of release 44 have 390.7 MB, and the
+      Missing: 151 MB. The ten zone files of release 44.1 have 390.7 MB, and the
       music, the heroes and the page come on top.
 - [x] **"Fly early" within 6 seconds** at 50 Mbit/s, in Chrome and in Safari's
       engine at phone size. Proof: the first-visit timeline, quiet. `06a76f31`:
@@ -377,8 +378,9 @@ from an older release says so.
 
 ## Mac app
 
-The app is on main since 25 December (`972cdcc6`): the build of `870889d0`, with
-release 44's world. For other people to have it, it still needs the signing key.
+The app is on main since 25 December (`7e726805`), with release 44's world. Its
+build is called `870889d0`; on main that is `3a17bc61`, file for file. For other
+people to have it, it still needs the signing key.
 
 - [ ] **An app with an icon** that starts with a double click, with the world
       inside.\
@@ -470,7 +472,7 @@ release 44's world. For other people to have it, it still needs the signing key.
       release 44 is online; then it waits for Jake. Needs: a yes to each pair.\
       Proof: the whole-zone check, and Jake's yes to one pair of pictures for
       each.
-      The check is right on release 44's files (`8880352b`), in ten of ten
+      The check is right on release 44.1's files (`8880352b`), in ten of ten
       zones: each has all its rooms and movers, the 56 named places have a
       floor, and the 168 named walks work there and back. Given Glowfen's file
       under Mossgate's name it turns red. It doesn't look at how a zone looks.
@@ -485,9 +487,10 @@ release 44's world. For other people to have it, it still needs the signing key.
 ## The end
 
 - [ ] **No unknown error report** for 48 hours after the last release.\
-      Who: Release. When: 27 December, 15:35. Needs: 48 hours without a new
-      kind of error.\
-      Missing: the 48 hours. Release 44 went online on 25 December at 15:35.
+      Who: Release. When: 27 December, 17:12; release 45 goes up after that,
+      unless there is a hole or a fall. Needs: 48 hours without a new kind of
+      error.\
+      Missing: the 48 hours. Release 44.1 went online on 25 December at 17:12.
       They begin anew with each release.
 - [ ] **All tests green** on this Mac on the last commit, and the README says
       how to build a zone.\
