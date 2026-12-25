@@ -242,6 +242,9 @@ const material = surface(moss, { scale: 0.6, grain: image('grain.png') }, { side
   read that picture with `ws_screen(p, bend)`.
 - A sky is a surface too: `zone.sky({ zenith, horizon, ground, shader: surface(sky, settings) })`.
   `p.nrm` is the way you look, and the colour is finished light.
+- `clouds({ sun, lit, shade, air })` gives a sky heaped clouds: `paint()` marches through them once,
+  while the zone is built, for the sky shader's picture `clouds`, and `code('<name>')` is the WGSL
+  whose `<name>_clouds(p, m, c)` lays them over colour `c`. It takes 12 to 50 s of the build. See the Village's sky.
 - `fog: false` in the last argument of `surface()` leaves the haze off.
 - Data that differs for each copy goes in the copy's tint, which arrives as `p.col`.
 - A graph compiler only has to return the `Shader` type, and `surface()` takes it. It also
