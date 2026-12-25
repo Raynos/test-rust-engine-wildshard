@@ -8,7 +8,7 @@ use std::io::BufWriter;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
-use std::sync::mpsc::Receiver;
+use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::{Duration, Instant};
 
 use client::native::{Engine, Said};
@@ -17,6 +17,7 @@ use stand::{Canvas, Shot};
 
 use crate::Asked;
 use crate::lands::Lands;
+use crate::music::Music;
 use crate::saved::Shelf;
 use crate::ui::{Front, Scene};
 
@@ -36,6 +37,8 @@ pub enum Step {
     Tap([f64; 2]),
     /// `type:Heron`
     Type(String),
+    /// `call:Marigold_Vex`: what others read over one's head; prints what the rules leave of it
+    Call(String),
     /// `hero`: the next one
     Hero,
     /// `still`: from now on wind, water and light stand still
@@ -48,6 +51,15 @@ pub enum Step {
     Me,
     /// `window:1100x700`: the window gets that size, in points. Only with a window.
     Window([f64; 2]),
+    /// `tell`: how things stand, as one line of JSON behind the word `tell`
+    Tell,
+    /// `wheel:-300`: the mouse's wheel over the menu, in points, above 0 for up
+    Wheel(f64),
+    /// `music:/some/where.f32`: ten seconds of the music as it would be heard now, both sides mixed, 32000 numbers a
+    /// second. Only without a window and with `--volume`: it is rendered into memory, and nothing sounds.
+    Music(PathBuf),
+    /// `listen`: from now on each line of the standard input has steps. After each it prints `done`.
+    Listen,
     /// `shown`: what the screen showed since the last time. Only with a window that is on it.
     Shown,
 }
@@ -78,6 +90,7 @@ fn step(s: &str) -> Option<Step> {
             Step::Tap([x.parse().ok()?, y.parse().ok()?])
         }
         "type" => Step::Type(with.into()),
+        "call" => Step::Call(with.replace('_', " ")),
         "hero" => Step::Hero,
         "still" => Step::Still,
         "size" => Step::Size(with.parse().ok()?),
@@ -87,6 +100,10 @@ fn step(s: &str) -> Option<Step> {
             let (w, h) = with.split_once('x')?;
             Step::Window([w.parse().ok()?, h.parse().ok()?])
         }
+        "tell" => Step::Tell,
+        "wheel" => Step::Wheel(with.parse().ok()?),
+        "music" => Step::Music(with.into()),
+        "listen" => Step::Listen,
         "shown" => Step::Shown,
         _ => return None,
     })
@@ -107,6 +124,10 @@ pub struct Player {
     frames: (f64, Instant),
     /// The size that the window is to have. Whoever has the window takes it.
     pub window: Option<[f64; 2]>,
+    /// Lines that come while it runs, and whether the last one has yet to be answered.
+    lines: Option<(Receiver<String>, bool)>,
+    /// Where the music goes that is to be written down.
+    pub records: Option<PathBuf>,
 }
 enum Waits {
     Nothing,
@@ -174,6 +195,8 @@ impl Player {
             size: None,
             frames: (0.0, now),
             window: None,
+            lines: None,
+            records: None,
         }
     }
 
@@ -207,8 +230,25 @@ impl Player {
                 _ => return Ok(false),
             }
             (self.waits, self.since) = (Waits::Nothing, Instant::now());
+            if self.records.is_some() {
+                return Ok(false);
+            }
             let Some(step) = self.steps.pop_front() else {
-                return Ok(true);
+                let Some((lines, owes)) = &mut self.lines else {
+                    return Ok(true);
+                };
+                if std::mem::take(owes) {
+                    println!("done");
+                }
+                match lines.try_recv() {
+                    Ok(line) => {
+                        self.steps.extend(steps(&line)?);
+                        *owes = true;
+                        continue;
+                    }
+                    Err(TryRecvError::Empty) => return Ok(false),
+                    Err(TryRecvError::Disconnected) => return Ok(true),
+                }
             };
             match step {
                 Step::Key(code, down, up) => {
@@ -244,6 +284,9 @@ impl Player {
                             f.key(s, "", true, false, Some(&c.to_string()));
                         }
                     }
+                }
+                Step::Call(name) => {
+                    println!("called {}", engine.call_me(&name).unwrap_or_default());
                 }
                 Step::Look(x, y) => engine.look(x, y),
                 Step::Go(pose) => {
@@ -285,6 +328,23 @@ impl Player {
                     );
                 }
                 Step::Window(size) => self.window = Some(size),
+                Step::Tell => println!("tell {}", tell(s, front.as_deref())),
+                Step::Wheel(by) => {
+                    if let Some(f) = &mut front {
+                        f.wheel([0.0, by]);
+                    }
+                }
+                Step::Music(to) => self.records = Some(to),
+                Step::Listen => {
+                    let (to, from) = channel();
+                    std::thread::spawn(move || {
+                        std::io::stdin()
+                            .lines()
+                            .map_while(Result::ok)
+                            .try_for_each(|l| to.send(l))
+                    });
+                    self.lines = Some((from, true));
+                }
                 Step::Shown => println!("{}", crate::screen::report()),
             }
         }
@@ -374,6 +434,32 @@ impl Player {
     }
 }
 
+/// How things stand, for a check that drives this program.
+fn tell(s: &Scene, front: Option<&Front>) -> serde_json::Value {
+    let n = |n| s.engine.now(n);
+    let place = s.engine.place();
+    serde_json::json!({
+        "kind": place.map(|p| p.kind),
+        "at": [n(Now::WorldX), n(Now::WorldY), n(Now::WorldZ)],
+        "heading": n(Now::Heading),
+        "way": n(Now::Way),
+        "speed": n(Now::Speed),
+        "others": n(Now::Others),
+        "bots": n(Now::Bots),
+        "picture": n(Now::Frames),
+        "can_fly": n(Now::CanFly) == 1.0,
+        "hero": s.engine.hero(),
+        "who": s.engine.who(),
+        "hint": s.engine.hint(),
+        "numbers": s.saved.numbers,
+        "mouse": s.saved.mouse,
+        "music": s.saved.music,
+        "name": s.saved.name,
+        "chosen_hero": s.saved.hero,
+        "front": front.map(Front::tell),
+    })
+}
+
 /// A column's middle and what one frame in a hundred is over. Below 0 stands for unknown.
 fn spread(rows: &[FrameRow], column: usize) -> String {
     let mut all: Vec<f64> = rows
@@ -440,6 +526,14 @@ pub fn unseen(a: &Asked, steps: &[Step]) -> Result<(), String> {
     }
     let mut front = a.menu.then(|| Front::new(lands(a), &saved, None));
     let mut player = Player::new(steps);
+    // Only when somebody asks for a loudness: unpacking takes time.
+    let mut music = a
+        .volume
+        .filter(|v| *v > 0.0)
+        .and_then(|v| Music::in_memory(&a.data, v));
+    if let Some(v) = a.volume {
+        saved.music = v;
+    }
     let done = loop {
         stand::pump();
         canvas.set_dark(engine.is_dark());
@@ -464,13 +558,25 @@ pub fn unseen(a: &Asked, steps: &[Step]) -> Result<(), String> {
             is_full: false,
         };
         if let Some(f) = &mut front {
+            let was = scene.saved.clone();
             for ask in f.go_on(&mut scene, true) {
                 println!("asks for {ask:?}");
             }
+            scene.saved.tell_new(&was, &engine);
             if let (Some(e), false) = (&heard.error, f.has_failed()) {
                 let report = f.report(e, &scene);
                 f.fail(e, report);
             }
+        }
+        if let Some(m) = &mut music {
+            m.set_volume(scene.saved.music);
+            if let Some(loud) = front.as_ref().map_or(Some(1.0), Front::loudness) {
+                m.go_on(now, engine.place().as_ref(), true, loud);
+            }
+        }
+        if let Some(to) = player.records.take() {
+            let m = music.as_mut().ok_or("no music without --volume")?;
+            m.write_down(&to)?;
         }
         match player.go_on(&mut scene, front.as_mut()) {
             Ok(false) => std::thread::sleep(Duration::from_millis(2)),
