@@ -1,6 +1,6 @@
 // The houses and all that stands about them. What repeats (sheaves, hives, vegetables, animals) is stored once and copied.
 import { BufferAttribute, BufferGeometry, Color, Group, Matrix4, Mesh, MeshStandardMaterial, Object3D, type Material } from 'three';
-import { solid, type Zone } from '@engine2/sdk';
+import { far, solid, type Zone } from '@engine2/sdk';
 import { FIELDS, PLACES, fromField } from '../trailer/ground.js';
 import { house } from '../trailer/house.js';
 import { Mesher, hex, tint } from '../trailer/mesh.js';
@@ -15,6 +15,9 @@ import { swing } from './trees.ts';
 const NAMES = ['wall', 'stone', 'wood', 'straw', 'straws', 'glass', 'cloth', 'leafy'] as const;
 type Kit = Record<(typeof NAMES)[number], any> & { turn(x: number, y: number, z: number, ry: number, fn: () => void): void };
 export type Clear = (x: number, z: number) => boolean;
+
+/** Loose straws stand up to 0.66 m off a roof, as in the trailer. From afar that is a ring of specks, so there they sink into the roof. */
+const STRAWS = { thin: 40, gone: 60 };
 
 function kit(): Kit {
   const m = Object.fromEntries(NAMES.map((n) => [n, new Mesher()])) as unknown as Kit;
@@ -44,13 +47,19 @@ export function village(zone: Zone, clear: Clear): void {
     return g;
   };
   const plot = (name: string, fn: (m: Kit) => void): void => { zone.scene.add(shapes(name, fn)); };
+  /** Something with a straw roof. How far away the straws are counts from their origin, which is the zone's middle: it moves into the roof's. */
+  const roofed = (name: string, fn: (m: Kit) => void): void => {
+    const g = shapes(name, fn), straws = g.children.find((c) => c.name === `${name} straws`) as Mesh | undefined;
+    if (zone.travel && straws) { straws.geometry.computeBoundingBox(); const c = straws.geometry.boundingBox!.getCenter(straws.position); straws.geometry.translate(-c.x, -c.y, -c.z); far(straws, 'none', STRAWS); }
+    zone.scene.add(g);
+  };
   const stand = (name: string, x: number, z: number, ry: number, fn: (m: Kit) => void): void => { if (!clear(x, z)) plot(name, (m) => m.turn(x, height(x, z), z, ry, () => fn(m))); };
   const copies = (name: string, thing: Object3D, places: { x: number; z: number; turn: number; size?: number; lift?: number }[], of?: 'plant'): void => {
     const list = places.filter((p) => !clear(p.x, p.z));
     if (list.length) zone.scatter(name, thing, list.length, (at, i) => { const p = list[i]; at.position.set(p.x, height(p.x, p.z) + (p.lift ?? 0), p.z); at.rotation.y = p.turn; at.scale.setScalar(p.size ?? 1); }, of ? { kind: of } : {});
   };
 
-  (HOUSES as unknown as { at: [number, number]; to: [number, number]; d: number; door?: number }[]).forEach((o, i) => plot(`house ${i}`, (m) => {
+  (HOUSES as unknown as { at: [number, number]; to: [number, number]; d: number; door?: number }[]).forEach((o, i) => roofed(`house ${i}`, (m) => {
     const [x, z] = o.at, hr = rng('house' + i) as any;
     m.turn(x, height(x, z), z, Math.atan2(o.to[0] - x, o.to[1] - z), () => {
       house(m, hr, o);
@@ -105,7 +114,7 @@ export function village(zone: Zone, clear: Clear): void {
 
   // The windmill on its knoll; its sails turn once in eleven seconds.
   let sails: any;
-  plot('windmill', (m) => { sails = windmill(m, r); });
+  roofed('windmill', (m) => { sails = windmill(m, r); });
   sails.geometry.deleteAttribute('extra'); sails.geometry.name = 'sails';
   const hub = new Group(), wheel = new Mesh(sails.geometry as BufferGeometry, new MeshStandardMaterial({ name: 'sails', vertexColors: true, roughness: 0.85 }));
   hub.position.copy(sails.at); hub.rotation.y = sails.facing; hub.add(wheel); zone.scene.add(hub);
