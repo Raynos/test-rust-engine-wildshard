@@ -175,7 +175,11 @@ mod tests {
             [0.0, 2.0, 0.0, 0.0],
             "the Undercroft"
         );
-        assert!(wide_of("glowfen", 0) > 0.0 && wide_of("glowfen", 1) == 0.0 && wide_of("village", 0) == 0.0);
+        assert!(
+            wide_of("glowfen", 0) > 0.0
+                && wide_of("glowfen", 1) == 0.0
+                && wide_of("village", 0) == 0.0
+        );
         assert_eq!(light("village", 0, false), [2.0, 1.8, 0.0, 0.0]);
         assert_eq!(light("village", 0, true), [2.0, 3.8, 0.0, 0.0]);
         assert_eq!(light("village", 1, false), [0.0; 4], "under a roof");
