@@ -826,6 +826,9 @@ Which parts a cluster has is in its `parts`:
   place where a copy stands: the middle moves until it does. If none can be written, the comparison
   allows no point to get more than 8 of 255 brighter or darker (`LAMPS_OFF`), and the report counts
   such clusters. Lamps on something that moves aren't looked at.
+  The middle is written within the box round the cluster's own points. If they all slide far to one
+  side it may lie outside, and no ball will do: then the cluster gets one point more at the middle, the
+  last of its points, which no triangle uses.
 - **Ranges** belong to the group: lowest and highest of each of the 8 values. Whole numbers stay
   whole.
 - **Where even steps would lose small extra values beside large ones**, such as a lamp's light beside a
