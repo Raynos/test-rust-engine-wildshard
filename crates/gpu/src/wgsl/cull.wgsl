@@ -92,6 +92,8 @@ fn cull(@builtin(global_invocation_id) id: vec3u) {
     }
   }
 
+  // The sun doesn't see what throws no shadow in its room.
+  if (ws_frame.soft.w < 0.0 && (c.flags & NO_SHADOW) != 0u) { return; }
   let centre = vec4f(c.center, 1.0);
   let stands = vec3f(dot(inst.r0, centre), dot(inst.r1, centre), dot(inst.r2, centre));
   let cell = vec2f(ws_home(inst) - ws_frame.cam_cell.xy) * CELL;
