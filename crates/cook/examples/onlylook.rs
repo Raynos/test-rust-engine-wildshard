@@ -15,6 +15,9 @@ use std::collections::BTreeMap;
 
 type Error = Box<dyn std::error::Error>;
 
+/// A shader's name, its group, its numbers, and its group's text by pieces.
+type Shader = (String, u32, String, BTreeMap<String, String>);
+
 /// What both kinds of file have, with everything that isn't look as named bytes.
 struct Zone<'a> {
     things: Things<'a>,
@@ -355,29 +358,28 @@ fn check(old: &Zone<'_>, new: &Zone<'_>, named: &[String]) -> Result<bool, Error
     }
 
     // Shaders by name, each with all that its group's text says under names of its own.
-    let texts =
-        |t: &Things<'_>| -> Result<Vec<(String, u32, String, BTreeMap<String, String>)>, Error> {
-            t.shader_functions
-                .iter()
-                .map(|f| {
-                    let g = t.shader_groups.get(f.group as usize).ok_or("no group")?;
-                    let name = std::str::from_utf8(&f.name)?
-                        .trim_end_matches('\0')
-                        .to_owned();
-                    let text = t
-                        .wgsl
-                        .get(g.wgsl_offset as usize..)
-                        .and_then(|t| t.get(..g.wgsl_len as usize))
-                        .ok_or("text")?;
-                    Ok((
-                        name,
-                        f.group,
-                        format!("{} {} {} {}", f.nodes, f.textures, f.flags, f.max_offset),
-                        blocks(&plain(text)),
-                    ))
-                })
-                .collect()
-        };
+    let texts = |t: &Things<'_>| -> Result<Vec<Shader>, Error> {
+        t.shader_functions
+            .iter()
+            .map(|f| {
+                let g = t.shader_groups.get(f.group as usize).ok_or("no group")?;
+                let name = std::str::from_utf8(&f.name)?
+                    .trim_end_matches('\0')
+                    .to_owned();
+                let text = t
+                    .wgsl
+                    .get(g.wgsl_offset as usize..)
+                    .and_then(|t| t.get(..g.wgsl_len as usize))
+                    .ok_or("text")?;
+                Ok((
+                    name,
+                    f.group,
+                    format!("{} {} {} {}", f.nodes, f.textures, f.flags, f.max_offset),
+                    blocks(&plain(text)),
+                ))
+            })
+            .collect()
+    };
     let (s, t) = (texts(x)?, texts(y)?);
     // A heavier shader may be compiled in another company, and all then get other numbers. That is told, and is no fault.
     if s.iter()
@@ -422,7 +424,7 @@ fn check(old: &Zone<'_>, new: &Zone<'_>, named: &[String]) -> Result<bool, Error
         }
     }
     // Pieces have a name of their own in the whole zone, but for what lies outside of all of them.
-    let pieces = |l: &[(String, u32, String, BTreeMap<String, String>)]| {
+    let pieces = |l: &[Shader]| {
         let mut out: BTreeMap<String, String> = BTreeMap::new();
         for (name, text) in l.iter().flat_map(|f| &f.3) {
             if name.is_empty() {
