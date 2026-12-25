@@ -4,6 +4,7 @@
 //! itself. So all of it is of the same frame, and nothing is late after a turn.
 
 use std::cell::RefCell;
+use std::collections::HashMap;
 
 use js_sys::Object;
 use wasm_bindgen::prelude::*;
@@ -45,6 +46,8 @@ pub(crate) struct Trunks {
     pub(crate) shapes: Shapes,
     /// What the card has now: the limits' bits, and the slot of each list.
     told: RefCell<Vec<u32>>,
+    /// By the name of a group: does any of its shaders move things?
+    moves: HashMap<u64, bool>,
 }
 
 impl Trunks {
@@ -86,7 +89,7 @@ impl Trunks {
         let pick = done.into_iter().next().expect_throw("one pipeline").unchecked_into();
         let world = pools.world_with_rows(gpu, &rows);
         let told = RefCell::default();
-        Ok(Trunks { pick: (pick, group), world, rows, indices, args, fresh, shapes: Shapes::of_the_screen(), told })
+        Ok(Trunks { pick: (pick, group), world, rows, indices, args, fresh, shapes: Shapes::of_the_screen(), told, moves: HashMap::new() })
     }
 
     /// Which list goes to which slot. `least`: a hider's radius as a share of half the screen's height. `far`: metres.
@@ -103,6 +106,11 @@ impl Trunks {
             pools.write(&self.args, LIMITS as u32, &words);
             *told = words;
         }
+    }
+
+    /// Only groups that move something need a slot: for all others the engine's own shape stands where they do.
+    pub(crate) fn moves(&mut self, name: u64, code: &js_sys::JsString) -> bool {
+        *self.moves.entry(name).or_insert_with(|| code.includes("offset = move_", 0))
     }
 
     /// Makes what it needs to draw things that stand still.

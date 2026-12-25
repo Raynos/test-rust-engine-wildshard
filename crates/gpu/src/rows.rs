@@ -20,8 +20,8 @@ pub const MISSING: u32 = u32::MAX - 1;
 /// functions in a group.
 pub const WARM_CLUSTERS: u32 = 8;
 /// Of the second round of hiders: see `trunks.rs`.
-pub const HIDE_SLOTS: usize = 6;
-pub const HIDE_ROOM: usize = 1_024;
+pub const HIDE_SLOTS: usize = 10;
+pub const HIDE_ROOM: usize = 512;
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Pod, Zeroable)]

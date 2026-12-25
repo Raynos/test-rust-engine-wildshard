@@ -886,6 +886,9 @@ impl Renderer {
             }
             let ready = l.group.filter(|&g| self.pipelines.state(g) == State::Ready);
             let Some((name, code)) = ready.and_then(|g| self.pipelines.code(g)) else { continue };
+            if !self.trunks.moves(name, code) {
+                continue;
+            }
             self.trunks.shapes.want(&self.gpu, layout, name, || code.clone());
             if self.trunks.shapes.get(name).is_none() || names.len() + 1 == SLOTS && !names.contains(&name) {
                 continue;
