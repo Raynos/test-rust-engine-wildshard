@@ -2711,6 +2711,27 @@ impl Builder<'_> {
             (goal.tells, goal.parts, goal.near, goal.stays, goal.faint) = (false, true, false, wide == 0.0, seen);
             s = simplify(&mesh, &self.surfaces.list, &is_locked, &is_held, goal, &self.surfaces.looks)?;
         }
+        // One slim thing that goes makes the whole group wait until it is under a pixel, the walls and the ground beside it too. If
+        // it costs less to keep that thing and let the rest get coarser at its time, it stays.
+        if self.squares.iter().any(Option::is_some) && wide > 0.0 && bound && !step.halve {
+            let least = (2.0002 * before).max(step.least).max(thick.as_ref().map_or(0.0, |t| t.1.max(t.2)));
+            let free = |s: &crate::simplify::Simplified| (own + (s.error * grid) as f32).max(least);
+            let begins = |s: &crate::simplify::Simplified| free(s).max(bare(s)).max((2.0 * bare(s)).min(FAR_CARE / self.scale)).min(nominal);
+            // What is drawn from there to where the next step may end, by the ground it's seen on.
+            let costs = |s: &crate::simplify::Simplified| {
+                let (e, last) = (begins(s) as f64, 2.0 * nominal as f64);
+                mesh.tris.len() as f64 * e * e + s.tris.len() as f64 * (last * last - e * e)
+            };
+            if begins(&s) > 1.05 * free(&s) {
+                let share = if free(&s) < FAR_CARE / self.scale { 0.5 } else { 1.0 };
+                let kept = Goal { faint: (free(&s) as f64 * share * seen / grid / goal.budget).min(goal.faint), ..goal };
+                if let Some(k) = simplify(&mesh, &self.surfaces.list, &is_locked, &is_held, kept, &self.surfaces.looks)
+                    && costs(&k) < costs(&s)
+                {
+                    s = k;
+                }
+            }
+        }
         let mut verts = mesh.verts.clone();
         for (v, &pos) in verts.iter_mut().zip(&s.pos) {
             v.pos = pos;
