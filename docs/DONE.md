@@ -294,9 +294,17 @@ few places were looked at.
       each animal and the boat from many places, every ferry for a whole
       round, and every hero diving.
       Missing: the swims, the rides and the dives.
-- [ ] **Two tabs in one world on one computer.** One run in 3 of the 10 zones,
-      and on Cratefall's lift it came out wrong. Proof: two tabs see each
+- [x] **Two tabs in one world on one computer.** Proof: two tabs see each
       other in all ten zones, on foot, on a mount, in the water and on a lift.
+      `586262cd`, on release 40's page and files, each tab against the other's
+      own place. On foot in ten zones: at most 6 mm off. On a mount in ten: at
+      most 6 mm, in Sky Reach one way 15 cm. In the water in Pine Hollow,
+      Mossgate and Driftwood: at most 6 mm; in the other seven no water deep
+      enough to swim was found. On one moving lift, raft or ship in each of
+      seven zones, 7 to 12 s: at most 2 cm off on the deck; Village, Nalati
+      and Signal Dunes: none here. Films: two-tabs-<zone>.jpg. With places
+      told 2 m wrong by the server every line on foot and on a mount goes red
+      (tried in Cratefall; not tried on a lift or in the water).
 
 ## Done
 
