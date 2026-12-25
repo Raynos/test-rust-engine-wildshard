@@ -8,6 +8,10 @@ The trailer has large white clouds standing over the horizon, ours are thin smea
 way into the village. Yes when the picture from the path holds beside the film, the price in milliseconds is known on the
 computer and on a phone, and each zone says for itself whether it has such clouds.
 
+Built on the branch `clouds44` (`0d2b97f1`), and its picture from the path is accepted. Still to cure: one patch of thin high
+cloud has a slightly hard edge, seen from the footpath when looking away from the sun, at the upper right. Yes when its
+edge is as soft there as the film's thin clouds.
+
 **Their shade on the land.** In the film the grass by the path lies in half sun. That shade is no cloud's: it is a noise
 pattern over the ground, its broadest patches about 240 m wide, and it takes away up to half the sunlight. The Village's
 own shaders get the same pattern at the same depth, standing still, and darken each surface by the sun's share of its
@@ -59,6 +63,41 @@ Lifts that lose nobody; a way out of the Maelstrom's Deep; the sea of cloud and 
 with a hundred kinds of zones; lids over Pine Hollow's clefts; steps of a model that open no holes; far ships that move
 in every picture. They don't get the graphics card or the processor before the headline does.
 
+**The village's grass, cheaper.** 43's village costs the card more than 42's, and all of that is plants: with the plants
+off, both cost the same within 0.1 M clocks. Measured on 25 December on 42's page while other programs drew too, so the
+start view's price is rough. Walls, thatch and stones are not worth a look, nor are the meadow flowers beyond 136 m.
+
+1. **The dense grass near the eye** is the dearest part: two fields that end at 44 m (lawn) and 48 m (tall grass). They
+   are 0.55 million triangles at the start view, nearly all that 43 has there over 42, and cost about 0.7 M clocks
+   there and 0.45 M on the path. Idea: let both end at 32 m. Yes when nobody sees a difference in pictures from the
+   start, the path, near the house and the lawn, and it saves at least 0.4 M clocks at the start view.
+2. **The other 0.9 M on the path.** Probably the wider blades of the lawn and the tall grass, which cover more of the
+   picture; not measured by itself yet. Yes when it is known what costs it, and any cure passes the same four pictures.
+
+Two small things for the eye in the same place: a little more brown earth between the tufts right before the house, and
+flowers in the near lawn like the film's. Yes when both hold beside the film's picture.
+
+**A hard line round the village,** where its yellow meadow meets the green strip along the roads. The colour changes from
+one side to the other with nothing in between, dead straight, at both corners looked at. 42 has it too. At the north-west
+corner it got stronger in 43, because the meadow turned yellow and the strip stayed as it was: the step between the two
+is 13 there now and was 9 (distance in Lab, mean of three places). At the south-east corner it is 12 and was 14, measured
+at one place. To see from (-225, 14, -225) and (225, 14, 225), in each case looking out over the crossing.
+
+Yes when, in the same two pictures, the meadow fades into the strip over at least 5 m, no straight line is left to see
+from there or from the road, and the strip still meets the neighbours' strips across the road as it does now.
+
+**What a really cold start costs.** Loading must be fast for somebody who comes for the first time, and our "first visits"
+don't show that yet. Each has a new, empty browser profile, but in a trial on 25 December only the first visit of a turn
+was slow to make the engine's own shaders ready, and the next one, in another new profile, was not. Probably macOS keeps
+compiled shaders for Chrome outside the profile; that isn't proven. Old against new still compares, since both sides are
+equally warm after the first visit. But a newcomer waits longer than those numbers say, and nobody knows how much.
+
+- To measure without touching anybody's Chrome or the Mac's own caches: each visit gets shaders whose text differs in
+  some harmless way, so that no cache knows them. A changed comment may not be enough, if the cache goes by what the
+  browser makes of the text.
+- Yes when the engine's shaders take as long on the sixth visit of a turn as on the first, when at least six such visits
+  give the time from the address to the running picture, and when it is known which shaders one waits for.
+
 Places where a ride gets caught, found on release 42's files (`eb985ad1`) without a page, in each zone's own metres:
 
 - The sailboat in Driftwood: 5 of 400 voyages, and turning round doesn't free it. Four times at (-229, -207), once at
@@ -79,12 +118,17 @@ that began at a run or a walk from the ground round six ladders and walls:
   another run, somebody stepped off that ledge and fell 5.5 m.
 
 They hang there for as long as they press S. A jump or going back up helps, going aside to one of the two sides too.
-Nobody is lost. The cause at the first two: what lies below is too steep to stand on, and the walker only lets go over
-ground that one can stand on. One more on `hw_scramble`, in 3 of 90 runs and only when they aim at its right edge,
-z 89.6: they take hold in a hollow under its foot and don't rise until they let go once.
+Nobody is lost. One more on `hw_scramble`, in 3 of 90 runs and only when they aim at its right edge, z 89.6: they take
+hold in a hollow under its foot and don't rise until they let go once.
 
-Yes when all 1,358 climbs from the same places come down to the ground, when people come down from 21 places across
-every one of the 28 ladders and walls, and when the 28 come out as before.
+**The cure is built** and comes with the lifts' cure, it is the walker and needs no cook. The walker found no way on as
+soon as a ledge lay less than 25 cm below, but let go only 6 cm over it; it never let go over rock too steep to stand
+on; and beside the middle of a wall its wait for the next try never ended. With it 2 of the same 1,358 climbs still get
+stuck, both on `eyrie-3`, by people who press sideways against the rock as well; S alone gets them down. The 28 ladders
+and walls come out as before, line for line.
+
+Yes when the 1,358 climbs and the 28 are played again on 44's own files with no more than those 2 stuck, and somebody
+has looked at the ledge on `eyrie-3` and the hollow on `hw_scramble`: these two are not cured.
 
 ## The Mac app
 
