@@ -17,6 +17,7 @@ use web_sys::{
 };
 
 use crate::kept::{FRONT, Keeper, MOST};
+use crate::naps::all_sit;
 use crate::openings::{FAR_MOST, Openings};
 use crate::order::{Cutter, Fetch, Line, Piece, cell_of};
 use crate::pause::{self, Pause};
@@ -72,6 +73,8 @@ pub mod tells {
     pub const OPEN: u32 = 5;
     /// One can fly, so the plants of the zones that were opened without them may come.
     pub const PLANTS: u32 = 6;
+    /// A kind whose pieces the fetcher has to know again: the worker sends `ADD`, and then again what it wants of it.
+    pub const LISTS: u32 = 8;
     /// In place of a kind 1: the server has asked for a pause, so nobody asks for anything new. What is under way comes
     /// to its end. 0: go on.
     pub const PAUSED: u32 = 7;
@@ -402,6 +405,11 @@ impl Fetcher {
 
     fn save(self: &Rc<Self>) {
         self.keeper.borrow_mut().save();
+        let mut line = self.line.borrow_mut();
+        if self.begun.get() && !all_sit(line.kinds()) {
+            line.fold(self.eye.get().0, now_ms() / 1000.0);
+        }
+        drop(line);
         // What had to go or came damaged after it was loaded ahead, though nobody has moved.
         let lacks = self.line.borrow_mut().lacks();
         let due = {
@@ -458,6 +466,17 @@ impl Fetcher {
                 let mut openings = self.openings.borrow_mut();
                 openings.failed(kind, now);
                 self.go_on(&mut openings);
+            }
+            says::WANT | says::DAMAGED if line.is_folded(kind) => {
+                if n(0) as u32 == says::DAMAGED {
+                    self.keeper
+                        .borrow_mut()
+                        .forget((kind as u32, n(2) as u32));
+                }
+                // What it wants the worker says again after the lists.
+                if line.unfolds(kind, now_ms() / 1000.0) {
+                    self.tell_lists(kind);
+                }
             }
             says::WANT => {
                 let mut there = Vec::new();
@@ -706,6 +725,11 @@ impl Fetcher {
         let _ = self.worker_of(kind as usize).post_message(&open);
     }
 
+    fn tell_lists(&self, kind: usize) {
+        let say = Array::of2(&tells::LISTS.into(), &(kind as u32).into());
+        let _ = self.worker_of(kind).post_message(&say);
+    }
+
     /// Tells a worker where pieces lie that are on disk. One that isn't any more is fetched.
     fn tell_places(&self, line: &mut Line, kind: usize, pieces: &[u32], rank: f32) {
         let mut parcel = Parcel::default();
@@ -882,6 +906,9 @@ impl Fetcher {
         if self.aimed.get().is_none_or(anew) {
             self.aimed.set(Some(eye));
             line.aim(eye, speed);
+        }
+        for kind in line.unfold(now) {
+            self.tell_lists(kind);
         }
         while let Some(fetch) = line.next(now) {
             if self.running.replace(self.running.get() + 1) == 0 {

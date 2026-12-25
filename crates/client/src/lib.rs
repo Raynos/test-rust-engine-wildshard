@@ -33,6 +33,8 @@ pub mod made_up;
 pub mod maps;
 pub mod names;
 pub mod naps;
+#[cfg(test)]
+mod grows_test;
 pub mod needs;
 pub mod openings;
 pub mod order;

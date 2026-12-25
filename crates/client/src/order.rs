@@ -93,6 +93,13 @@ const ALL_SHORT: u8 = 2 * SHORT;
 /// seconds. If it comes, the whole file loads as before.
 const TRIES: [f64; 4] = [30.0, 60.0, 120.0, 300.0];
 
+/// Lists are folded once a zone is more than so many cells away and none of it was used for so many seconds. They come
+/// again in the 5 x 5, or if somebody wants a piece, so nobody who goes to and fro folds and unfolds them.
+const FOLDS: i32 = 3;
+const FOLDS_AFTER: f64 = 30.0;
+/// Seconds after which a loader is asked for them again.
+const LISTS_AGAIN: f64 = 5.0;
+
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Piece {
     /// Where it lies in the file.
@@ -115,9 +122,25 @@ enum State {
     Broken,
 }
 
+/// What stays of a file's lists while nobody is near its zone. They take 0.2 MB for a zone, and with every zone that
+/// was ever open they would grow for as long as somebody flies on. Its loader has them too, and gives them again.
+struct Folded {
+    /// A bit for each piece that has come on this visit.
+    came: Vec<u8>,
+    /// See `Line::opening`.
+    opening: Option<u64>,
+    /// Every piece was here.
+    whole: bool,
+    /// When, in seconds.
+    since: f64,
+    /// When its loader was last asked for them.
+    asked: f64,
+}
+
 /// One zone's file.
 #[derive(Default)]
 struct File {
+    folded: Option<Box<Folded>>,
     pieces: Vec<Piece>,
     states: Vec<State>,
     /// By piece: how soon the streamer needs it, least first. `INFINITY`: it didn't ask.
@@ -167,6 +190,23 @@ struct Trial {
 }
 
 impl File {
+    /// Something went wrong with it lately, or it is being opened.
+    fn is_troubled(&self) -> bool {
+        let failed = self.failed > 0 || self.others.0 > 0 || self.all_short > 0;
+        failed || self.trial.is_some() || self.opens
+    }
+
+    /// Is this piece under way, wanted, still to come by itself or given up? `once`: nothing comes twice by itself.
+    fn awaits(&self, i: usize, once: bool) -> bool {
+        match self.states[i] {
+            State::Here => false,
+            State::Asked | State::Broken => true,
+            State::Missing => {
+                self.wanted[i] < f32::INFINITY || self.fits[i] && !(once && self.came[i])
+            }
+        }
+    }
+
     /// Nothing more comes of this file. Returns the pieces that somebody waits for.
     fn give_up(&mut self, now: f64) -> Vec<usize> {
         self.others.0 = OTHERS;
@@ -310,7 +350,14 @@ impl Line {
             Some(true) => State::Here,
             _ => State::Missing,
         };
+        let old = std::mem::take(&mut self.files[zone]);
+        let came = |i: usize| {
+            let bits = old.folded.as_ref().and_then(|f| f.came.get(i / 8));
+            bits.is_some_and(|b| b >> (i % 8) & 1 == 1)
+        };
         self.files[zone] = File {
+            is_around: old.is_around,
+            away: old.away,
             states: (0..n).map(state).collect(),
             wanted: vec![f32::INFINITY; n],
             ahead: vec![f32::INFINITY; n],
@@ -318,7 +365,7 @@ impl Line {
             short: vec![0; n],
             fits: vec![false; n],
             used: vec![-1.0; n],
-            came: (0..n).map(|i| here.get(i) == Some(&true)).collect(),
+            came: (0..n).map(|i| here.get(i) == Some(&true) || came(i)).collect(),
             stashed: vec![false; n],
             often: vec![(0, 0.0); n],
             asked_by: vec![0; n],
@@ -326,6 +373,69 @@ impl Line {
             places,
             ..File::default()
         };
+    }
+
+    /// Folds the lists of zones that are far from `eye`: see `Folded`. Not while something of them is under way,
+    /// wanted, still to come by itself or given up.
+    pub fn fold(&mut self, eye: [f32; 3], now: f64) {
+        let here = cell_of(&eye);
+        let once = self.limit != Limit::None;
+        for (z, f) in self.files.iter_mut().enumerate() {
+            let near = |p: &[f32; 3]| {
+                let cell = cell_of(p);
+                (0..2).all(|k| (cell[k] - here[k]).abs() <= FOLDS)
+            };
+            let last = f.used.iter().fold(-1.0, |a: f32, &b| a.max(b));
+            if f.pieces.is_empty()
+                || now - (last as f64) < FOLDS_AFTER
+                || f.is_troubled()
+                || (0..f.pieces.len()).any(|i| f.awaits(i, once))
+                || f.places.iter().any(near)
+            {
+                continue;
+            }
+            let mut came = vec![0; f.came.len().div_ceil(8)];
+            for i in (0..f.came.len()).filter(|&i| f.came[i]) {
+                came[i / 8] |= 1 << (i % 8);
+            }
+            let folded = Folded {
+                came,
+                opening: opening_of(&f.pieces),
+                whole: f.states.iter().all(|s| *s == State::Here),
+                since: now,
+                asked: f64::NEG_INFINITY,
+            };
+            *f = File {
+                folded: Some(Box::new(folded)),
+                places: std::mem::take(&mut f.places),
+                away: f.away,
+                ..File::default()
+            };
+            self.waiting.retain(|w| w.0 != z);
+            self.order.retain(|w| w.0 != z);
+        }
+    }
+
+    pub fn kinds(&self) -> usize {
+        self.files.len()
+    }
+
+    pub fn is_folded(&self, zone: usize) -> bool {
+        self.files[zone].folded.is_some()
+    }
+
+    /// Somebody needs the lists of a zone. True if its loader has to be asked for them now.
+    pub fn unfolds(&mut self, zone: usize, now: f64) -> bool {
+        let folded = self.files[zone].folded.as_mut();
+        let due = folded.filter(|f| now - f.asked >= LISTS_AGAIN);
+        due.map(|f| f.asked = now).is_some()
+    }
+
+    /// The zones in the 5 x 5 whose loaders have to be asked for the lists now.
+    pub fn unfold(&mut self, now: f64) -> Vec<usize> {
+        let near = |z: &usize| self.files[*z].is_around && self.files[*z].folded.is_some();
+        let near: Vec<usize> = (0..self.files.len()).filter(near).collect();
+        near.into_iter().filter(|&z| self.unfolds(z, now)).collect()
     }
 
     /// The zone is being opened, or that failed. [`Line::add`] ends it too.
@@ -350,6 +460,10 @@ impl Line {
             + size_of_val(&f.often[..])
             + size_of_val(&f.asked_by[..])
             + size_of_val(&f.short[..])
+            + size_of::<File>()
+            + f.folded
+                .as_ref()
+                .map_or(0, |f| size_of::<Folded>() + f.came.len())
     }
 
     pub fn pieces(&self, zone: usize) -> &[Piece] {
@@ -545,9 +659,8 @@ impl Line {
 
     /// How many bytes it takes to open a zone, without its tables. None: it isn't open.
     pub fn opening(&self, zone: usize) -> Option<u64> {
-        let pieces = &self.files[zone].pieces;
-        let first = pieces.iter().filter(|p| p.first).map(|p| p.len as u64);
-        Some(pieces.first()?.at + first.sum::<u64>())
+        let f = &self.files[zone];
+        f.folded.as_ref().map_or_else(|| opening_of(&f.pieces), |f| f.opening)
     }
 
     /// Nothing is on its way or waits for its turn.
@@ -560,7 +673,8 @@ impl Line {
     /// everything that has room on disk. The third is how much that is in all.
     pub fn rest(&self) -> impl Iterator<Item = [u64; 3]> {
         self.files.iter().map(|f| {
-            let mut sums = [0; 3];
+            // Nobody knows yet what is missing.
+            let mut sums = [(f.is_around && f.folded.is_some()) as u64; 3];
             let near = if f.is_around { &f.fits[..] } else { &[] };
             for (i, ((p, s), &fits)) in f.pieces.iter().zip(&f.states).zip(near).enumerate() {
                 let again = self.limit != Limit::None && f.came[i];
@@ -576,7 +690,8 @@ impl Line {
     /// Every piece is here, also those that need more room than there may be.
     pub fn is_whole(&self) -> bool {
         let here = |s: &State| matches!(s, State::Here | State::Broken);
-        self.files.iter().all(|f| f.states.iter().all(here))
+        let mut files = self.files.iter();
+        files.all(|f| f.states.iter().all(here) && f.folded.as_ref().is_none_or(|f| f.whole))
     }
 
     /// The streamer has just had a piece.
@@ -590,6 +705,9 @@ impl Line {
     /// lately it was used.
     pub fn worth(&self, zone: usize, piece: usize, now: f64) -> f32 {
         let f = &self.files[zone];
+        if let Some(folded) = f.folded.as_ref().filter(|_| !f.opens) {
+            return if f.is_around { 1.0 } else { lately(now - folded.since) };
+        }
         if f.pieces.is_empty() {
             // From an earlier visit. Nobody has come near the zone on this one.
             return if f.opens { 1.0 } else { 0.5 };
@@ -598,7 +716,7 @@ impl Line {
             // What only looks better from afar goes first, and of that the farthest.
             (Some(true), _) if !f.is_around => 0.5 + 0.4 / (1.0 + f.away),
             (Some(true), _) => 1.0,
-            (_, Some(&at)) if at >= 0.0 => 0.5 / (1.0 + (now as f32 - at).max(0.0) / 60.0),
+            (_, Some(&at)) if at >= 0.0 => lately(now - at as f64),
             _ => 0.0,
         }
     }
@@ -995,6 +1113,9 @@ impl Line {
     /// There was no room for a piece any more.
     pub fn gone(&mut self, zone: usize, piece: usize) {
         let f = &mut self.files[zone];
+        if let Some(folded) = &mut f.folded {
+            folded.whole = false;
+        }
         if f.states.get(piece) == Some(&State::Here) {
             f.states[piece] = f.without();
             self.lacks |= f.fits[piece];
@@ -1015,7 +1136,7 @@ impl Line {
     /// A piece isn't what the file should hold. Says whether to give it up.
     pub fn damaged(&mut self, zone: usize, piece: usize) -> bool {
         let f = &mut self.files[zone];
-        if f.states[piece] != State::Here {
+        if f.states.get(piece) != Some(&State::Here) {
             return false; // Said before, and it is on its way again or given up.
         }
         f.damaged[piece] += 1;
@@ -1132,6 +1253,17 @@ impl Line {
         let held = self.files.iter().map(|f| f.not_before);
         held.fold(0.0, f64::max)
     }
+}
+
+/// Bytes from the start of a file to the end of its coarse look, if that lay in one piece.
+fn opening_of(pieces: &[Piece]) -> Option<u64> {
+    let first = pieces.iter().filter(|p| p.first).map(|p| p.len as u64);
+    Some(pieces.first()?.at + first.sum::<u64>())
+}
+
+/// What something is worth that was last used so many seconds ago.
+fn lately(seconds: f64) -> f32 {
+    0.5 / (1.0 + seconds.max(0.0) as f32 / 60.0)
 }
 
 /// A number that sorts as the float does, by `total_cmp`.
@@ -1506,6 +1638,89 @@ mod tests {
         assert_eq!(l.rest().next().unwrap()[1], 0);
     }
 
+    /// Zones in a row, eight cells apart, with all that comes by itself already here.
+    fn three_far_apart() -> Line {
+        let mut l = Line::new(3);
+        for z in 0..3 {
+            l.add(z, file(8), &[], vec![[8.0 * z as f32 * CELL_METRES, 0.0, 0.0]]);
+        }
+        l.set_room(1 << 30);
+        l.aim([0.0; 3], 0.0);
+        while let Some(f) = l.next(0.0) {
+            finish(&mut l, &f);
+        }
+        l
+    }
+
+    #[test]
+    fn the_lists_of_zones_far_away_are_folded_and_come_again() {
+        let mut l = three_far_apart();
+        let (full, opening) = (l.weight(1), l.opening(1));
+        l.used(2, 0, 20.0);
+        l.fold([0.0; 3], 40.0);
+        let folded = [0, 1, 2].map(|z| l.is_folded(z));
+        assert_eq!(folded, [false, true, false], "near, far, and just used");
+        assert!(l.weight(1) < full - 500 && l.opening(1) == opening);
+        assert!(l.unfold(40.0).is_empty() && l.is_idle());
+        // Four cells further it's in the 5 x 5 of nobody yet, and two further on it is.
+        let at = |cells: f32| [cells * CELL_METRES, 0.0, 0.0];
+        l.aim(at(5.0), 0.0);
+        assert!(l.unfold(50.0).is_empty());
+        l.aim(at(6.0), 0.0);
+        assert_eq!((l.unfold(51.0), l.unfold(52.0)), (vec![1], vec![]));
+        assert_eq!(l.unfold(57.0), [1], "nobody has answered");
+        assert!(!l.is_idle(), "nobody knows what is missing");
+        // Its coarse look is here. The rest comes now, and that isn't again.
+        let here = [true, true, false, false, false, false, false, false];
+        l.add(1, file(8), &here, vec![at(8.0)]);
+        l.aim(at(6.0), 0.0);
+        let f = l.next(57.0).unwrap();
+        assert_eq!((f.zone, f.pieces.start, f.why), (1, 2, Why::Ahead));
+        assert!(!l.is_folded(1) && l.unfold(99.0).is_empty());
+    }
+
+    #[test]
+    fn a_folded_zone_knows_what_has_come_and_what_is_gone() {
+        let mut l = Line::new(1);
+        l.add(0, file(8), &[true; 8], vec![[0.0; 3]]);
+        let far = [9.0 * CELL_METRES, 0.0, 0.0];
+        l.fold(far, 40.0);
+        assert!(l.is_folded(0) && l.is_whole());
+        assert!(l.worth(0, 5, 41.0) > l.worth(0, 5, 400.0), "the longest left goes first");
+        // All that a loader or the disk may still say about it does no harm.
+        l.gone(0, 5);
+        l.used(0, 5, 41.0);
+        l.stashed(0, 5, true);
+        assert!(!l.damaged(0, 5) && !l.is_whole());
+        l.add(0, file(8), &[true; 5], vec![[0.0; 3]]);
+        l.want(0, 5, 0.0);
+        let f = l.next(50.0).unwrap();
+        assert_eq!((f.pieces.start, f.why), (5, Why::WantedAgain));
+    }
+
+    #[test]
+    fn what_is_wanted_under_way_or_broken_is_never_folded() {
+        let far = [9.0 * CELL_METRES, 0.0, 0.0];
+        for what in 0..4 {
+            let mut l = Line::new(1);
+            l.add(0, file(8), &[true, true], vec![[0.0; 3]]);
+            match what {
+                0 => l.want(0, 4, 0.0),
+                1 => {
+                    l.want(0, 4, 0.0);
+                    l.next(0.0).unwrap();
+                }
+                2 => l.opens(0, true),
+                _ => {
+                    l.is_another(0, 10.0);
+                    l.is_another(0, 20.0);
+                }
+            }
+            l.fold(far, 40.0);
+            assert!(!l.is_folded(0), "{what}");
+        }
+    }
+
     /// Whatever goes wrong in whatever order: once the line is good again everything comes by itself,
     /// though nobody moves or asks.
     #[test]
@@ -1530,7 +1745,13 @@ mod tests {
             for _ in 0..turns {
                 now += roll(3) as f64;
                 let (z, i) = (roll(2) as usize, roll(8) as usize);
-                match roll(9) {
+                if l.is_folded(z) {
+                    // Its loader sends the lists again. Of what was here some may be gone.
+                    let here: Vec<bool> = (0..8).map(|_| roll(2) == 0).collect();
+                    l.add(z, file(8), &here, vec![[z as f32 * 300.0, 0.0, 0.0]]);
+                }
+                match roll(10) {
+                    9 => l.fold([9_000.0, 0.0, 0.0], now + 40.0),
                     0 => l.aim([roll(900) as f32, 0.0, 0.0], 100.0),
                     1 => l.gone(z, i),
                     2 => _ = l.damaged(z, i),
@@ -1547,6 +1768,10 @@ mod tests {
             }
             for f in under_way {
                 l.over(&f, true, now);
+            }
+            for z in (0..2).filter(|&z| l.is_folded(z)).collect::<Vec<_>>() {
+                l.add(z, file(8), &[], vec![[z as f32 * 300.0, 0.0, 0.0]]);
+                l.aim([0.0; 3], 0.0);
             }
             let mut asked = 0;
             for _ in 0..20 {

@@ -30,6 +30,11 @@ pub struct Naps {
     pub woken: u32,
 }
 
+/// In a world whose kinds all have a seat nobody ever sleeps, and no list is folded.
+pub fn all_sit(kinds: usize) -> bool {
+    kinds <= SEATS[TABLES] as usize
+}
+
 impl Naps {
     pub fn new(kinds: usize) -> Naps {
         Naps {
@@ -42,9 +47,8 @@ impl Naps {
         }
     }
 
-    /// In a world whose kinds all have a seat nobody ever sleeps.
     pub fn may_be(&self) -> bool {
-        self.used.len() > SEATS[TABLES] as usize
+        !all_sit(self.used.len())
     }
 
     pub fn is_asleep(&self, kind: u32) -> bool {

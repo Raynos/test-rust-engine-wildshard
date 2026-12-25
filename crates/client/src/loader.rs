@@ -1189,6 +1189,8 @@ pub struct Loader {
     bare_ones: RefCell<VecDeque<Bare>>,
     /// The page has let go of what it knew of these, and needs it again.
     woken: RefCell<Vec<usize>>,
+    /// Of these the fetcher has let its lists go, and needs them again: see `order::Folded`.
+    listed: RefCell<Vec<usize>>,
     /// The first answer is out. Before that no other zone is opened.
     has_begun: Cell<bool>,
     opening: Cell<Option<usize>>,
@@ -1339,6 +1341,7 @@ impl Loader {
                 }
                 self.open_later(n(1));
             }
+            tells::LISTS => self.list(n(1)),
             tells::PLANTS => {
                 self.bare.borrow_mut().clear();
                 if self.opening.get().is_none() && self.to_open.borrow().is_empty() {
@@ -1532,6 +1535,40 @@ impl Loader {
         if begun && is_first {
             self.open_all();
         }
+    }
+
+    /// Tells the fetcher once more what pieces a zone has, and what it waits for.
+    fn list(&self, kind: usize) {
+        let zones = self.zones.borrow();
+        let Some(kept) = zones.get(&kind).and_then(|z| z.kept.clone()) else {
+            drop(zones);
+            if !self.listed.borrow().contains(&kind) {
+                self.listed.borrow_mut().push(kind);
+            }
+            return self.open_later(kind); // it says so once it is open
+        };
+        drop(zones);
+        let _ = self.line.post_message(&self.add_of(kind, Some(&kept)));
+        for w in self.waiting.borrow().iter().filter(|w| w.kind == kind) {
+            let rank = w.ask.get(6).as_f64().unwrap_or(0.0);
+            self.tell_line(says::WANT, kind, Some(rank), &w.missing);
+        }
+    }
+
+    /// `says::ADD` for a zone.
+    fn add_of(&self, kind: usize, kept: Option<&Rc<Kept>>) -> Array {
+        let pieces = kept.map_or(&[][..], |k| &k.pieces.list[..]);
+        let has = |i| kept.is_some_and(|k| k.has(i));
+        let here: Vec<u8> = (0..pieces.len()).map(|i| has(i) as u8).collect();
+        let add = Array::of5(
+            &says::ADD.into(),
+            &(kind as u32).into(),
+            &self.address(kind),
+            &JsValue::NULL,
+            &pieces_out(pieces),
+        );
+        add.push(&Uint8Array::from(&here[..]));
+        add
     }
 
     /// Works out the facts of a zone once more. For that it is opened again, even if it is open.
@@ -1744,21 +1781,14 @@ impl Loader {
             }
         }
         // What `keep` was given may not be on disk yet, but it is in memory.
-        let pieces = match &opened.held.kept {
-            Some(k) => &k.pieces.list[..],
-            None => &[],
+        let is_listed = self.listed.borrow().contains(&kind);
+        self.listed.borrow_mut().retain(|&k| k != kind);
+        // Usually an old zone's pieces are known, and there may be thousands.
+        let add = match !again || is_listed {
+            true => self.add_of(kind, opened.held.kept.as_ref()),
+            false => Array::new(),
         };
-        let has = |i| opened.held.kept.as_ref().is_some_and(|k| k.has(i));
-        let here: Vec<u8> = (0..pieces.len()).map(|i| has(i) as u8).collect();
-        let add = Array::of5(
-            &says::ADD.into(),
-            &(kind as u32).into(),
-            &url.as_str().into(),
-            &JsValue::NULL,
-            &pieces_out(pieces),
-        );
-        add.push(&Uint8Array::from(&here[..]));
-        if let Some((at, begun)) = &opened.ahead {
+        if let Some((at, begun)) = opened.ahead.as_ref().filter(|_| add.length() > 0) {
             add.push(&(*at as f64).into());
             add.push(&Uint8Array::from(&begun[..]));
         }
@@ -1775,11 +1805,11 @@ impl Loader {
         if !is_open {
             self.zones.borrow_mut().insert(kind, opened.held);
         }
+        if in_pieces && add.length() > 0 {
+            let _ = self.line.post_message(&add);
+        }
         if again {
             return Ok((obj(&fields).into(), given));
-        }
-        if in_pieces {
-            let _ = self.line.post_message(&add);
         }
         steps.tell("opened", obj(&[("shaders", shaders)]).into());
         Ok((obj(&fields).into(), given))
@@ -2232,6 +2262,7 @@ pub async fn start(data: &JsValue) {
         bare: RefCell::default(),
         bare_ones: RefCell::default(),
         woken: RefCell::default(),
+        listed: RefCell::default(),
         has_begun: Cell::default(),
         opening: Cell::default(),
         moved: RefCell::default(),
