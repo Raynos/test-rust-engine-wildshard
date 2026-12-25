@@ -527,6 +527,7 @@ neighbour. When the first ends, the second takes over `running`, so whoever want
     node tools/zonegen/kinds.ts --kinds 9,32,100     # makes the worlds, once; 600,1000 take about 17 GB
     node tools/zonegen/kinds.ts --set heavy          # 32 zones as heavy as the heaviest real one, 2 GB
     node flight.ts kinds <build folder or url> [--data ../../out/honest/kinds] [--set heavy] [--only 9,32]
+    node flight.ts kinds <build folder> <build that never lets go> --only 10,32,100    # and first the red proof
 
 The rule: "a fixed amount of memory / ram / disk whether its 9 32 100 or 1000". The same flight
 over the same land, made of 9, 32, 100, 600 and 1,000 different zones. In every world a cell comes from
@@ -546,7 +547,11 @@ a line of its own for every world:
 | frame              | takes over 0.5 ms more: 32 kinds against 9, and more    |
 |                    | kinds against 32; by the page's own clock               |
 | draws a frame      | over 5% more, counted in the worker from outside        |
-| free page slots    | over 5% fewer at the fewest, by the page's own report   |
+| memory of the      | the drawing worker's memory grows by over 5%            |
+| page's own workers |                                                         |
+| late pieces        | over 5% and 20 groups more came late in flight          |
+| free page slots    | over 5% fewer at the fewest, by the page's own report;  |
+|                    | only between worlds whose way meets as many zones       |
 | rows visited       | over 5% more for the zones that show something, by the  |
 |                    | page's own report, or a page that doesn't say. A row    |
 |                    | for each open file and each kind with plants is told    |
@@ -574,6 +579,11 @@ a line of its own for every world:
 - **Openings.** Of any other zone the front, the .tables and the coarse look (segments of tier 8 and above) may
   come, so that the land far away isn't empty. A request that begins behind them asks for detail, and fails;
   so does one that isn't broken off within 2 MB of their end.
+- **The red proof.** A second build, made with `sabotage: Sabotage::KeepAll` in `steering.rs`, never lets go of
+  what it has loaded. It flies the largest world first. If no rule for memory, disk, late pieces or the
+  picture is broken by it, the whole run fails.
+- **Free page slots.** With 10 kinds the same zone stands several times round the player and needs its pages
+  once. So 10 kinds need fewer pages at once than 32, in the same slots: that is told, not judged.
 - **Larger worlds.** `--cells 33,81 --only 32` flies the same 32 zones in 33 x 33 and in 81 x 81 cells, under the
   same rules. The world comes from `kinds.ts --kinds 32 --size 81`, and the way meets the same zones in both.
 - **Two sets of zones.** The usual ones are 16 MB each. `--set heavy` flies 9 and 32 zones made from

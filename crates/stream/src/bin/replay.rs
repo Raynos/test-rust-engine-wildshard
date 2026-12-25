@@ -154,6 +154,9 @@ fn main() {
     cfg.back_px_per_s = args.num("--back", cfg.back_px_per_s);
     cfg.aspect = args.num("--aspect", cfg.aspect);
     cfg.view_first = args.has("--view-first");
+    if args.has("--keep-all") {
+        cfg.sabotage = stream::Sabotage::KeepAll;
+    }
     cfg.morph_step = args.num("--morph-step", cfg.morph_step);
     if args.has("--measure-only") {
         // See the true need, with nothing pushing back.

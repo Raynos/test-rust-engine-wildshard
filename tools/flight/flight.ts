@@ -381,7 +381,7 @@ async function main(): Promise<number> {
     const set = v.set === "heavy" ? "heavy" : "light", { flyKinds, KINDS, toldKinds } = await import("./src/kinds.ts"), [width, height] = (v.size ?? "3456x2234").split("x").map(Number);
     const { worldOf } = await import("../zonegen/kinds.ts"), kinds = v.only?.split(",").map(Number) ?? (v.cells ? [32] : set === "heavy" ? [9, 32] : KINDS), cells = v.cells?.split(",").map(Number) ?? [33];
     const url = await address(0, cells.flatMap((c) => kinds.map((k) => worldOf(k, set, c))));
-    const r = await flyKinds({ url, folder, steps: new Steps(), width, height, scenario: loadScenario(v.scenario ?? "kinds"), kinds, set, cells });
+    const r = await flyKinds({ url, folder, steps: new Steps(), width, height, scenario: loadScenario(v.scenario ?? "kinds"), kinds, set, cells, red: rest[1] ? await address(1, kinds.map((k) => worldOf(k, set, cells[0]))) : undefined });
     console.log(`\n${toldKinds(r)}\n${folder}`);
     return r.verdict.some((m) => !m.ok) ? 1 : 0;
   }
