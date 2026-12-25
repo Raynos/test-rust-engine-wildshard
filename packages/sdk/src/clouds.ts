@@ -61,7 +61,8 @@ export function clouds(o: CloudOptions): Clouds {
       for (let k = 0; k < 3; k++) data[q + k] = Math.round(Math.sqrt(Math.min(1, Math.max(0, c[k]! / MOST))) * 255);
       data[q + 3] = Math.round(all * 255);
     }
-    return (made = pixels(data, wide, high, { srgb: false, name: 'clouds' }));
+    made = pixels(data, wide, high, { srgb: false, name: 'clouds' }); made.flipY = false;     // the first row is the horizon, where v is 0
+    return made;
   };
   const about = Math.atan2(sun[2], sun[0]) / Math.PI / 2 + 0.5;
   // The same picture serves twice, the second time turned over at the sun: the light on it stays right, and the clouds are others.

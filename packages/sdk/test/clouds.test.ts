@@ -15,6 +15,7 @@ test('the same words give the same clouds, other words others, and no cover none
 });
 
 test('tops are brighter than bellies, and nothing hangs under the horizon', () => {
+  assert.equal(some().paint().flipY, false, 'v = 0 is the horizon, in the shader too');
   const c = some(), d = data(c), sum = [0, 0], n = [0, 0];
   for (let i = 0; i < 256; i++) {
     const column = Array.from({ length: 48 }, (_, j) => (j * 256 + i) * 4).filter((q) => d[q + 3]! > 250); if (column.length < 6) continue;
