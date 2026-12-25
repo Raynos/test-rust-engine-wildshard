@@ -38,8 +38,20 @@ pub fn light_code() -> String {
     ]
     .concat()
 }
+/// How the vertex stage of a group of a zone's shaders begins, and as a function that others may call.
+const STAGE: [&str; 2] = [
+    "@vertex fn vs(@builtin(vertex_index) index: u32) -> Varying {",
+    "fn vs(index: u32) -> Varying {",
+];
+const HEAVE: &str = include_str!("wgsl/heave.wgsl");
+/// The step `heave`, which asks a group's own vertex stage how high it draws water. `group` is from `wgsl::group`.
+pub fn heave_code(group: &str) -> String {
+    let code = group.replacen(STAGE[0], STAGE[1], 1);
+    assert_ne!(code, group, "it has no vertex stage");
+    code + HEAVE
+}
 /// Bytes of `Found` in hero_light.wgsl, all of them 255 at first, and of `HeroLight`.
-pub const FOUND: usize = 44;
+pub const FOUND: usize = 52;
 pub const KEPT: usize = 48;
 /// `HeroLight` in hero_row.wgsl.
 #[repr(C)]
@@ -165,6 +177,11 @@ impl HeroRow {
         self.sun = s.to_sun.extend(s.part.shade).into();
         self.change = [s.part.from, s.part.to, s.part.colours, s.part.light];
         self.place = [s.space, s.other as u32, 0, 0];
+    }
+
+    /// 1 + the draw list of the water around it, if its own shader moves that, or 0. After `stand`.
+    pub fn waves_from(&mut self, list: u32) {
+        self.place[2] = list;
     }
 
     /// One sees through what is higher than so many metres over its feet, where it hides somebody `from_camera` whom

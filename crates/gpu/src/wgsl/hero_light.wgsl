@@ -16,7 +16,9 @@ struct SeenLists { rows: array<u32, 256>, seen: u32, lost: u32 }
 // `cluster`: how far down, 0 if its lamps are the body's already, then its place in `ws_seen`, which is another in
 // every frame: where two clusters meet, the lamps would take turns. `water`: how far up, in millimetres. Under a
 // board the highest water counts: how far it is below the most that water may be up.
-struct Found { light: array<atomic<u32>, POINTS>, cluster: atomic<u32>, water: atomic<u32> }
+// `wet`: the same height, coarser, << 19, and that water's place in `ws_seen`. `waves`: metres from the feet up to where its
+// own shader draws it, as a float: heave.wgsl.
+struct Found { light: array<atomic<u32>, POINTS>, cluster: atomic<u32>, water: atomic<u32>, wet: atomic<u32>, waves: atomic<u32> }
 // The triangles that the shadow may fall on, as an indirect draw and then its corners, as in `fill`.
 struct FallsOn { corners: atomic<u32>, copies: u32, first: u32, first_copy: u32, list: array<u32> }
 
@@ -80,7 +82,9 @@ fn find(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) threa
       let v = hero_across(q.xz, -p.xz) / area;
       let high = p.y + q.y * u + r.y * v;
       if (u < 0.0 || v < 0.0 || u + v > 1.0 || high < least || high > most) { continue; }
-      atomicMin(&hero_found.water, u32(select(high, WADES[1] - high, board) * 1000.0));
+      let off = select(high, WADES[1] - high, board);
+      atomicMin(&hero_found.water, u32(off * 1000.0));
+      atomicMin(&hero_found.wet, (min(u32(off * 500.0), 8190u) << SEEN_BITS) | id);
     }
     return;
   }
@@ -144,14 +148,20 @@ fn keep() {
   }
   let cluster = atomicExchange(&hero_found.cluster, NONE);
   let first = hero.sky.y >= 1.0;
-  if (first) { hero_light = HeroLight(vec4f(1.0, 1.0, 0.0, 0.0), vec4u(0u), vec4f(NO_WATER)); }
+  if (first) { hero_light = HeroLight(vec4f(1.0, 1.0, 0.0, 0.0), vec4u(0u), vec4f(NO_WATER, 0.0, 0.0, 0.0)); }
   // If neither water nor ground is in view, what was known holds.
   let high = atomicExchange(&hero_found.water, NONE);
+  let wet = atomicExchange(&hero_found.wet, NONE);
+  let waves = atomicExchange(&hero_found.waves, NONE);
   if (high != NONE) {
     let up = f32(high) / 1000.0;
-    hero_light.water.x = hero.at.y + select(up, WADES[1] - up, hero.sky.w > 0.0);
+    let calm = select(up, WADES[1] - up, hero.sky.w > 0.0);
+    hero_light.water.x = hero.at.y + select(calm, bitcast<f32>(waves), waves != NONE);
+    // Whose shader has to be asked for its waves: 1 + the draw list, or 0.
+    let bits = ws_seen[wet & (OTHER - 1u)].bits;
+    hero_light.water.y = f32(select(0u, ((bits >> 4u) & 0x3ffu) + 1u, (bits & 8u) != 0u));
   } else if (middle != NONE) {
-    hero_light.water.x = NO_WATER;
+    hero_light.water = vec4f(NO_WATER, 0.0, 0.0, 0.0);
   }
   if (middle == NONE || cluster == NONE) { return; }
   let had = hero_light.light;
