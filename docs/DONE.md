@@ -191,8 +191,8 @@ on 25 December against release 40, the files online: page `f1eb4ca8`, engine
       who finds no way leaves and comes in anew. The hour before the cure, on
       a server, came out wrong: 8 stuck for 10 s.
 - [ ] **Online for everyone.** Proof: two people on two networks meet on the
-      public page. Needs Jake's yes for the server.
-      Missing: Jake's yes, then the meeting.
+      public page.
+      Missing: the server's public address, then the meeting.
 
 ## Mac app
 
