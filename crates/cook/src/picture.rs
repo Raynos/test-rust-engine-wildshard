@@ -179,7 +179,8 @@ impl Tile {
         let mut offs: Vec<f32> = cells.iter().filter(|c| c[3] > 32.0).map(|c| (0..3).map(|k| (c[k] / c[3]).abs()).fold(0.0, f32::max)).collect();
         offs.sort_by(f32::total_cmp);
         let flat = offs.get(offs.len() * 98 / 100).copied().unwrap_or(0.0);
-        (error as f32, Opacity { edge, mean: off as f32 / count.max(1) as f32, most, colour, turned, flat })
+        let square = offs.last().copied().unwrap_or(0.0);
+        (error as f32, Opacity { edge, mean: off as f32 / count.max(1) as f32, most, colour, turned, flat, square })
     }
     pub fn error(&self, blocks: &[u8]) -> f32 {
         self.compare(blocks).0
@@ -266,6 +267,8 @@ pub struct Opacity {
     pub turned: u32,
     /// How far the mean colour of a square of 8 texels is off, for all but the worst 2 % of them.
     pub flat: f32,
+    /// The same for the worst of them.
+    pub square: f32,
 }
 /// More than this and an edge isn't one any more. Where the channel isn't opacity but, say, roughness, blocks
 /// that were further off before may stay so.
@@ -281,6 +284,8 @@ const COLOUR: [u8; 2] = [48, 16];
 /// tenth more than in the cooked blocks. Such a picture is seen much enlarged and is smooth over many metres, so squares
 /// that are off by 3 or 4 show as a checkerboard, while the mean error of the tile says that all is well.
 const FLAT: f32 = 1.0;
+/// The same for the worst 2 % of a tile's squares: [`FLAT`] is for the others.
+const SQUARE: f32 = 2.5;
 
 /// No tile with loss is further than this from its source, in dB, and none that was further before gets one. The
 /// cooked blocks hold some reliefs no better than 23 dB, and what is wrong with them is a pattern that shows from
@@ -297,6 +302,7 @@ pub struct Limit {
     colour: u8,
     turned: u32,
     flat: f32,
+    square: f32,
 }
 impl Limit {
     /// `today`: the tile's blocks as they were cooked. At most `worse` dB more than theirs, or at `enough` dB, but
@@ -306,8 +312,9 @@ impl Limit {
         let at = |db: f32| 65025.0 / 10f32.powf(db / 10.0);
         let error = if error > at(LEAST) { 0.0 } else { (error * 10f32.powf(worse / 10.0)).max(at(enough)).min(at(LEAST)) };
         let edge = if t.opacity || !t.alpha { EDGE } else { o.edge.max(EDGE) };
+        let only = |v: f32| if t.land { v } else { f32::MAX };
         let (most, colour) = (o.most.saturating_add(8).max(MOST), o.colour.saturating_add(COLOUR[1]).max(COLOUR[0]));
-        Self { error, opacity: o.mean + MEAN, edge, most, colour, turned: o.turned, flat: if t.land { FLAT.max(o.flat * 1.1) } else { f32::MAX } }
+        Self { error, opacity: o.mean + MEAN, edge, most, colour, turned: o.turned, flat: only(FLAT.max(o.flat * 1.1)), square: only(SQUARE.max(o.square * 1.1)) }
     }
     /// The cook's own: nobody sees the difference.
     pub fn ours(t: &Tile, today: &[u8]) -> Self {
@@ -336,6 +343,9 @@ impl Limit {
         }
         if o.flat > self.flat {
             return Err(format!("the mean colour of its squares is off by {} of 255, {} allowed", o.flat, self.flat));
+        }
+        if o.square > self.square {
+            return Err(format!("the mean colour of one square is off by {} of 255, {} allowed", o.square, self.square));
         }
         if error > self.error {
             return Err(format!("mean square error {error}, {} allowed", self.error));
