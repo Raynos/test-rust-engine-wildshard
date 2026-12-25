@@ -68,22 +68,22 @@ Places where a ride gets caught, found on release 42's files (`eb985ad1`) withou
 
 Yes when the same rides, from the same starts, leave none of them caught.
 
-**A climbing wall where one gets stuck half a body over the ground:** `hw_scramble` in Cratefall, foot at (131, 5.7, 88),
-found on 42's files with 42's walker. A boulder stands in front of its left half. Whoever climbs down over it, between
-z 87.5 and 88.2, stops at (131.6, 7, 87.9), 0.9 to 1.3 m over the foot, and hangs there for as long as they press S. A
-jump always frees them, going right does too, going left doesn't. Nobody falls and nobody is lost. The way down onto the
-boulder is too steep to stand on, and the walker only lets go over ground that one can stand on. Yes when people come
-down from 21 places across the wall and from every place round its foot, and none of them still hangs there, and when
-the other 27 ladders and walls come out as before.
+**Climbing walls where one gets stuck on the way down,** found on 42's files with 42's walker, in 34 of 1,358 climbs
+that began at a run or a walk from the ground round six ladders and walls:
 
-## A new zone that can go into the world
+- `hw_scramble` in Cratefall, 26 times: a boulder stands in front of its left half. Whoever climbs down over it stops
+  between (131.6, 7, 87.9) and (131.6, 6.2, 88.7), 0.5 to 1.3 m over the foot.
+- `eyrie-2` in Nalati, 6 times: at (-128.5, 72.4, -195.1), 1.7 m over the foot.
+- `eyrie-3` in Nalati, twice: at (-126.05, 73.9, -197.1), 4 m up, they go round and round above a ledge. Once, in
+  another run, somebody stepped off that ledge and fell 5.5 m.
 
-Somebody new followed the instructions on 25 December and had a zone of their own cooked. It can be looked at alone, but
-not go into the world: the zone that `wshard new` makes fails `wshard check --variant travel` with 12 faults, untouched.
-No route reaches any of the four gates, the gates aren't joined, and no ride waits at them or in the middle.
+They hang there for as long as they press S. A jump or going back up helps, going aside to one of the two sides too.
+Nobody is lost. The cause at the first two: what lies below is too steep to stand on, and the walker only lets go over
+ground that one can stand on. One more on `hw_scramble`, in 3 of 90 runs and only when they aim at its right edge,
+z 89.6: they take hold in a hollow under its foot and don't rise until they let go once.
 
-- Yes when a zone fresh from `wshard new` passes `wshard check` and `wshard check --variant travel` without a change,
-  a test makes one and runs both, and that zone stands in a small world between two others, with its roads joined.
+Yes when all 1,358 climbs from the same places come down to the ground, when people come down from 21 places across
+every one of the 28 ladders and walls, and when the 28 come out as before.
 
 ## The Mac app
 
