@@ -1,13 +1,16 @@
 # Release 44
 
-Big white clouds over the village, lifts that lose far fewer people, and climbing walls one comes down from again. The
-village is cooked anew, Signal Dunes gets new shader texts, and the eight other zones keep their files.
+Big white clouds and thin straw in the village, lifts that lose far fewer people, and climbing walls one comes down from
+again. Only the village looks different: the other zones look as they did in 43. The village is cooked anew, Signal
+Dunes gets new shader texts, and the eight other zones keep their files.
 
 ## In
 
 - **The village has the trailer's clouds.** Large white clouds with grey bellies stand over the horizon, where there were
   thin smears. They drift so slowly that you don't see it. Only the village has them. Their shade on the land isn't there
   yet, so the grass by the path is still lighter than the trailer's. [? price on 44's page]
+- **Thin straw.** The haystack and the hay on the carts are round piles with thin single straws, where there were thick
+  spikes with gaps between them. Over the doors the straw's edge hangs down in single straws instead of a row of teeth
 - **The signpost, the second hay cart and the well** are back at the village's crossroads, just outside the free way. [? in
   the file, seen in the picture]
 - **Lifts lose far fewer people.** When a lift went down past a ledge, whoever stood at the deck's edge could stay behind on
@@ -39,7 +42,9 @@ village is cooked anew, Signal Dunes gets new shader texts, and the eight other 
 
 ## In the world
 
-- **The village** is cooked anew, 25.4 MB, with thin straw on its roofs and stacks
+- **The village** is cooked anew, 25.4 MB (25,412,792 bytes). At the start it costs what it did, no measurable
+  change: 10.06 M clocks in 44 and 10.18 M in 43 at the same detail, over five and four fresh visits; over all twelve
+  visits 10.17 M and 10.22 M
 - **Signal Dunes** has new texts for three of its shaders, and nothing else in its file changed: compared part by part
   with the file that was online. Without that, browsers that read shaders with naga, as Firefox does, would refuse four
   of its shaders on 44's page and show the land without its own ground and sky. All 195 shaders of the page and its ten
