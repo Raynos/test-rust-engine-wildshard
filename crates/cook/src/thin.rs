@@ -204,10 +204,11 @@ fn places(tris: &[[Vec3; 3]]) -> (Vec<Place>, u32, Vec<u32>) {
 
 /// How wide something looks from `side`, across `over`, within so much around a place.
 /// Only what `counts` says by its triangle and by the point on it, and if `first`, only where nothing stands before it.
-fn seen(tree: &Bvh, at: Vec3, [side, over]: [Vec3; 2], [half, deep, gap]: [f32; 3], first: bool, counts: &dyn Fn(u32, Vec3) -> bool) -> f32 {
+/// It looks from the middle outwards, and no further once it has found `enough`.
+fn seen(tree: &Bvh, at: Vec3, [side, over]: [Vec3; 2], [half, deep, gap]: [f32; 3], first: bool, enough: f32, counts: &dyn Fn(u32, Vec3) -> bool) -> f32 {
     let n = (half / gap).ceil() as i32;
-    let ray = |i: &i32| {
-        let from = at + over * (*i as f32 * gap) - side * deep;
+    let ray = |i: i32| {
+        let from = at + over * (i as f32 * gap) - side * deep;
         let mut gone = 0.0;
         while let Some((far, t)) = tree.hit(from + side * gone, side, 2.0 * deep - gone) {
             gone += far;
@@ -221,7 +222,18 @@ fn seen(tree: &Bvh, at: Vec3, [side, over]: [Vec3; 2], [half, deep, gap]: [f32; 
         }
         false
     };
-    (-n..=n).filter(ray).count() as f32 * gap
+    let mut wide = 0.0;
+    let mut count = 0;
+    for i in (0..=n).flat_map(|i| [i, -i]).skip(1) {
+        if ray(i) {
+            count += 1;
+            wide = count as f32 * gap;
+            if wide >= enough {
+                break;
+            }
+        }
+    }
+    wide
 }
 
 /// The finest step, and which of its triangles belong to which slim part.
@@ -249,17 +261,21 @@ fn judge(fine: &Fine, tree: &Bvh, p: &Place, error: f32) -> Option<[f32; 2]> {
     let deep = p.width + error;
     let mut worst: Option<[f32; 2]> = None;
     for (side, over) in [(u, v), (v, u)] {
-        let was = seen(&fine.tree, p.at, [side, over], [half, deep, gap], true, &|t, _| fine.of[t as usize] == p.part);
+        let was = seen(&fine.tree, p.at, [side, over], [half, deep, gap], true, f32::INFINITY, &|t, _| fine.of[t as usize] == p.part);
         if was < 3.0 * gap {
             continue;
         }
         // It may have moved by an error, along itself too: an end that is a millimetre shorter is no hole.
         let gap = gap.max((half + error) / 60.0);
-        let now = [0.0, -error, error]
-            .map(|by| seen(tree, p.at + p.along * by, [side, over], [half + error, deep + error, gap], false, &|_, at| fine.stands_for(p.part, at, deep + 2.0 * error)))
-            .into_iter()
-            .fold(0f32, f32::max);
-        if now < LEFT * was - gap && worst.is_none_or(|w| now / was < w[1] / w[0]) {
+        // With so much left it isn't broken, and nobody asks how much there is.
+        let enough = LEFT * was - gap;
+        let mut now = 0f32;
+        for by in [0.0, -error, error] {
+            if now < enough {
+                now = now.max(seen(tree, p.at + p.along * by, [side, over], [half + error, deep + error, gap], false, enough, &|_, at| fine.stands_for(p.part, at, deep + 2.0 * error)));
+            }
+        }
+        if now < enough && worst.is_none_or(|w| now / was < w[1] / w[0]) {
             worst = Some([was, now]);
         }
     }
