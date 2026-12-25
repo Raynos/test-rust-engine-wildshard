@@ -77,6 +77,15 @@ start view's price is rough. Walls, thatch and stones are not worth a look, nor 
 Two small things for the eye in the same place: a little more brown earth between the tufts right before the house, and
 flowers in the near lawn like the film's. Yes when both hold beside the film's picture.
 
+**A hard line round the village,** where its yellow meadow meets the green strip along the roads. The colour changes from
+one side to the other with nothing in between, dead straight, at both corners looked at. 42 has it too. At the north-west
+corner it got stronger in 43, because the meadow turned yellow and the strip stayed as it was: the step between the two
+is 13 there now and was 9 (distance in Lab, mean of three places). At the south-east corner it is 12 and was 14, measured
+at one place. To see from (-225, 14, -225) and (225, 14, 225), in each case looking out over the crossing.
+
+Yes when, in the same two pictures, the meadow fades into the strip over at least 5 m, no straight line is left to see
+from there or from the road, and the strip still meets the neighbours' strips across the road as it does now.
+
 **What a really cold start costs.** Loading must be fast for somebody who comes for the first time, and our "first visits"
 don't show that yet. Each has a new, empty browser profile, but in a trial on 25 December only the first visit of a turn
 was slow to make the engine's own shaders ready, and the next one, in another new profile, was not. Probably macOS keeps
