@@ -63,10 +63,11 @@ function cross(T: Float32Array, v: number, x: number, y: number, z: number, dx: 
 }
 export interface Shape { at: Float32Array; tree: Tree; low: number[]; high: number[] }
 export class Shades {
-  readonly casters: { shape: Shape; back: number[] }[] = [];
+  readonly casters: { shape: Shape; back: number[]; casts: boolean }[] = [];
   private readonly shapes = new Map<BufferGeometry, Shape>(); private readonly low: number[] = []; private readonly high: number[] = [];
   private top!: Tree; private readonly outer = new Int32Array(128); private readonly inner = new Int32Array(128);
-  add(g: BufferGeometry, m: Matrix4): void {
+  /** `casts`: false if the sun shines through it, and only the sky's light doesn't. */
+  add(g: BufferGeometry, m: Matrix4, casts = true): void {
     let s = this.shapes.get(g);
     if (!s) {
       const P = g.getAttribute('position'), I = g.index?.array, n = I ? I.length : P.count, at = new Float32Array(n * 3), lo = new Float32Array(n), hi = new Float32Array(n), low = [Infinity, Infinity, Infinity], high = [-Infinity, -Infinity, -Infinity];
@@ -77,7 +78,7 @@ export class Shades {
     const c = new Vector3(), lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
     for (let k = 0; k < 8; k++) { c.set(k & 1 ? s.high[0] : s.low[0], k & 2 ? s.high[1] : s.low[1], k & 4 ? s.high[2] : s.low[2]).applyMatrix4(m); for (let j = 0; j < 3; j++) { lo[j] = Math.min(lo[j], c.getComponent(j)); hi[j] = Math.max(hi[j], c.getComponent(j)); } }
     // A thing scaled to nothing is hidden: it keeps its number, and no ray finds it.
-    const flat = Math.abs(m.determinant()) < 1e-12; this.casters.push({ shape: s, back: flat ? [] : [...m.clone().invert().elements] }); this.low.push(...(flat ? [1e9, 1e9, 1e9] : lo)); this.high.push(...(flat ? [1e9, 1e9, 1e9] : hi));
+    const flat = Math.abs(m.determinant()) < 1e-12; this.casters.push({ shape: s, back: flat ? [] : [...m.clone().invert().elements], casts }); this.low.push(...(flat ? [1e9, 1e9, 1e9] : lo)); this.high.push(...(flat ? [1e9, 1e9, 1e9] : hi));
   }
   close(): void { this.top = tree(this.casters.length, Float32Array.from(this.low), Float32Array.from(this.high)); }
   /** Whether a point is under the ground or inside something: the first face over it, within 1.5 m, shows it its back. */
@@ -90,10 +91,10 @@ export class Shades {
     });
     return back;
   }
-  /** Whether anything stands in the way from `p` along `d`, leaving out one caster by its number. */
+  /** Whether anything stands in the way from `p` along `d`, leaving out one caster by its number. As far as `SUN_REACH` it is the sun that is asked for. */
   blocked(p: Vector3, d: Vector3, reach: number, but: number): boolean {
     return meets(this.top, p.x, p.y, p.z, d.x, d.y, d.z, reach, this.outer, (i) => {
-      const { shape, back: m } = this.casters[i]; if (i === but || !m.length) return false;
+      const { shape, back: m, casts } = this.casters[i]; if (i === but || !m.length || !casts && reach === SUN_REACH) return false;
       const x = m[0] * p.x + m[4] * p.y + m[8] * p.z + m[12], y = m[1] * p.x + m[5] * p.y + m[9] * p.z + m[13], z = m[2] * p.x + m[6] * p.y + m[10] * p.z + m[14];
       const dx = m[0] * d.x + m[4] * d.y + m[8] * d.z, dy = m[1] * d.x + m[5] * d.y + m[9] * d.z, dz = m[2] * d.x + m[6] * d.y + m[10] * d.z, T = shape.at;
       return meets(shape.tree, x, y, z, dx, dy, dz, reach, this.inner, (t) => { const h = cross(T, t * 9, x, y, z, dx, dy, dz); return !!h && h.far < reach; });

@@ -56,7 +56,13 @@ export function paint(width: number, height: number, at: (u: number, v: number, 
   return pixels(data, width, height, options);
 }
 
-export interface RawTexture { w: number; h: number; layers: number; srgb: boolean; wrap: 'repeat' | 'clamp'; rgba: Uint8Array }
+/**
+ * Says that a picture holds numbers and not colours, say heights in metres, so none may change. It has one channel: the
+ * same value in red, green and blue. Any other picture is packed like a photograph, and single texels come out wrong.
+ */
+export function exact<T extends Texture>(texture: T): T { texture.userData = { ...texture.userData, exact: true }; return texture; }
+
+export interface RawTexture { w: number; h: number; layers: number; srgb: boolean; wrap: 'repeat' | 'clamp'; rgba: Uint8Array; exact?: true }
 interface Context { getImageData(x: number, y: number, w: number, h: number): { data: Uint8ClampedArray } }
 interface Source { data?: ArrayLike<number>; width?: number; height?: number; depth?: number; getContext?: (kind: '2d') => Context }
 interface Flags { isCompressedTexture?: boolean; isData3DTexture?: boolean; isCubeTexture?: boolean; isRenderTargetTexture?: boolean }
@@ -100,5 +106,14 @@ export function readTexture(texture: Texture, owner: string, lose: (text: string
   const wrap = texture.wrapS === ClampToEdgeWrapping && texture.wrapT === ClampToEdgeWrapping ? 'clamp' : 'repeat';
   const wanted = wrap === 'clamp' ? ClampToEdgeWrapping : RepeatWrapping;
   if (texture.wrapS !== wanted || texture.wrapT !== wanted) lose(`${label}: mirrored or mixed wrapping became '${wrap}' both ways`);
-  return { w, h, layers, srgb: texture.colorSpace === SRGBColorSpace, wrap, rgba };
+  const srgb = texture.colorSpace === SRGBColorSpace, row = { w, h, layers, srgb, wrap, rgba } as const;
+  if ((texture.userData as { exact?: boolean } | undefined)?.exact !== true) return row;
+  if (srgb || layers !== 1) throw new ZoneError(label, 'it is marked with exact, which is for numbers, and is sRGB or has layers', 'say srgb: false, and give each layer a picture of its own');
+  for (let i = 0; i < rgba.length; i += 4) {
+    if (channels === 1) rgba[i + 1] = rgba[i + 2] = rgba[i];
+    else if (rgba[i + 1] !== rgba[i] || rgba[i + 2] !== rgba[i] || rgba[i + 3] !== 255) {
+      throw new ZoneError(label, `it is marked with exact, but pixel ${(i / 4) % w}, ${Math.floor(i / 4 / w)} is ${[...rgba.subarray(i, i + 4)]}: that is more than one channel`, 'give each number a picture of its own, the same in red, green and blue');
+    }
+  }
+  return { ...row, exact: true };
 }

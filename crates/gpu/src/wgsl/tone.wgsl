@@ -114,6 +114,10 @@ fn ws_scaled(at: vec2f) -> vec3f {
   } else {
     srgb = ws_final(light + glow, u32(ws_looks[look].x));
   }
+  // Darker towards the corners, as the zone's original is: `Looks::frame`.
+  let dark = ws_looks[LOOKS].zw;
+  let out = at.xy / vec2f(textureDimensions(ws_light)) * 2.0 - 1.0;
+  srgb *= 1.0 - dark.x * smoothstep(min(dark.y, 0.99), 1.0, dot(out * out, vec2f(0.55, 0.45)));
   let dither = (fract(52.9829189 * fract(dot(at.xy, vec2f(0.06711056, 0.00583715)))) - 0.5) / 255.0;
   let spot = vec2u(at.xy) - vec2u(ws_test.w);   // wraps to something huge above and left of it
   if (ws_test.w != 0u && all(spot < textureDimensions(ws_panel))) {

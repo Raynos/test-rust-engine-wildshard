@@ -23,8 +23,10 @@ fn surface_dunes_ground(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
 
   // Broad and fine windrows, and the loose grit that gathers between them.
   let wrap = wq + (n1.rg - 0.5) * 6.4 + (n2.gr - 0.5) * 0.93; let cs = 1.0 / vec2f(10.8, 14.7); let bs = vec2f(0.026, -0.021);
-  let comb = ws_tex(m, $comb, wrap * cs, wdx * cs, wdy * cs); let broad = ws_tex(m, $comb, wrap * bs + 0.127, wdx * bs, wdy * bs);
+  // (every picture is read only where it shows: a look costs more than all the sums around it)
   let ripple = (1.0 - 0.87 * lee) * (1.0 - salt) * (1.0 - rock) * (1.0 - soil * 0.88) * (1.0 - road * 0.91) * (1.0 - scree * 0.71) * (0.3 + 0.7 * smoothstep(0.32, 0.74, n1.b + n2.r * 0.23));
+  var comb = vec4f(0.5); var broad = vec4f(0.5);
+  if (ripple > 0.0) { comb = ws_tex(m, $comb, wrap * cs, wdx * cs, wdy * cs); broad = ws_tex(m, $comb, wrap * bs + 0.127, wdx * bs, wdy * bs); }
   let bed = ((comb.rg - 0.5) * vec2f(3.53, 2.35) * mix(0.51, 1.24, smoothstep(0.23, 0.73, n2.a)) + (broad.rg - 0.5) * vec2f(1.65, -1.24)) * ripple;
   let sandSlope = w * bed.x + across * bed.y; let scuff = smoothstep(0.39, 0.76, n1.g * 0.44 + n2.b * 0.49 + n3.r * 0.24);
   let town = soil * (1.0 - smoothstep(32.0, 49.0, length(at - vec2f(${f(TOWN.x)}, ${f(TOWN.z)})))); let poolR = length(at - vec2f(${f(POOL.x)}, ${f(POOL.z)}));
@@ -32,8 +34,11 @@ fn surface_dunes_ground(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   var lag = clamp((scuff * scuff * 0.43 + scree * 0.84 + soil * 0.75 + rock * 0.84 + red * 0.42) + 0.57 * smoothstep(1.82, 2.68, roadD) * (1.0 - smoothstep(3.25, 4.1, roadD)) - 0.22 * crest - 0.23 * lee, 0.0, 1.0);
   lag *= 1.0 - town * (0.73 - 0.46 * smoothstep(0.56, 0.8, n2.a * 0.61 + n3.g * 0.58));
   let turn = mat2x2f(0.93, -0.37, 0.37, 0.93);
-  let gravel = ws_tex(m, $minerals, at * 0.085 + (n2.bg - 0.5) * 0.19, p.ddx_pos.xz * 0.085, p.ddy_pos.xz * 0.085); let grains = ws_tex(m, $minerals, at.yx * 0.391 + (n3.gr - 0.5) * 0.059, p.ddx_pos.zx * 0.391, p.ddy_pos.zx * 0.391);
-  let quartz = ws_tex(m, $minerals, turn * at * 1.41, turn * p.ddx_pos.xz * 1.41, turn * p.ddy_pos.xz * 1.41);
+  var gravel = vec4f(0.5, 0.5, 1.0, 0.51);
+  if (lag > 0.0 || soil > 0.01 || road > 0.01) { gravel = ws_tex(m, $minerals, at * 0.085 + (n2.bg - 0.5) * 0.19, p.ddx_pos.xz * 0.085, p.ddy_pos.xz * 0.085); }
+  let grains = ws_tex(m, $minerals, at.yx * 0.391 + (n3.gr - 0.5) * 0.059, p.ddx_pos.zx * 0.391, p.ddy_pos.zx * 0.391);
+  // (from 23 m on quartz is an even tone without a flake, which only salt still shows)
+  var quartz = vec4f(0.5, 0.5, 1.0, 0.49); if (dist < 30.0 || salt > 0.01) { quartz = ws_tex(m, $minerals, turn * at * 1.41, turn * p.ddx_pos.xz * 1.41, turn * p.ddy_pos.xz * 1.41); }
   let near = 1.0 - smoothstep(4.0, 23.0, dist); let dry = 1.0 - salt * 0.72;
   let rough = ((gravel.rg - 0.5) * lag * 1.78 + (grains.gr - 0.5) * (0.54 + lag * 1.29) + (quartz.rg - 0.5) * near * 0.91) * dry * (1.0 - lee * 0.48) * (1.0 - town * 0.21);
   var Nd = normalize(N - vec3f(sandSlope.x + rough.x, 0.0, sandSlope.y + rough.y)); let sunward = clamp(dot(N, L) * 2.5, 0.0, 1.0);
@@ -43,7 +48,7 @@ fn surface_dunes_ground(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   // ---- colour ----
   let ROCKC = ${hex(0xa86a4c)}; let ROADC = ${hex(0xc9a47a)}; let tone = n1.r * 0.6 + n2.b * 0.4;
   var sand = mix(${hex(0xc69a6a)}, ${hex(0xdcb888)}, clamp(tone * 0.9 + crest * 1.6 + 0.1, 0.0, 1.0)); let tg = vec2f(0.035, 0.62);
-  sand = mix(sand, sand * (0.93 + ws_tex(m, $noise, wq * tg, wdx * tg, wdy * tg).g * 0.2), lee);
+  if (lee > 0.0) { sand = mix(sand, sand * (0.93 + ws_tex(m, $noise, wq * tg, wdx * tg, wdy * tg).g * 0.2), lee); }
   var c = mix(sand, ${hex(0x574a4c)} * (0.82 + tone * 0.4), ash);
   c = mix(c, mix(${hex(0xbb7a52)}, ROCKC, smoothstep(0.35, 0.75, n2.r + slope * 1.5)) * (0.85 + tone * 0.3), red);
   c = mix(c, ${hex(0x8f7a66)} * (0.7 + n3.a * 0.5 + n2.g * 0.2), scree * (0.75 + 0.25 * n3.r));
@@ -95,8 +100,14 @@ fn surface_dunes_ground(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   }
   // Sand skimming over the ground in the wind.
   let s1 = vec2f(0.011, 0.09); let s2 = vec2f(0.029, 0.31); let s3 = vec2f(0.08, 1.1); let gust = ${f(WIND.gust)};
-  var wisp = smoothstep(0.5, 0.82, ws_tex(m, $noise, wq * s1 - vec2f(p.time * 0.085, 0.0), wdx * s1, wdy * s1).r * 0.5 + ws_tex(m, $noise, wq * s2 - vec2f(p.time * 0.19, 0.0) + 0.3, wdx * s2, wdy * s2).g * 0.32 + ws_tex(m, $noise, wq * s3 - vec2f(p.time * 0.46, 0.0) + 0.6, wdx * s3, wdy * s3).b * 0.18 + crest * 0.5 + gust * 0.16 - 0.08);
-  wisp *= (0.35 + gust) * (1.0 - lee * 0.6) * (sandy * (1.0 - scree) + salt * 0.5 + road * 0.5); c = mix(c, c * 1.16 + vec3f(0.05, 0.04, 0.03), wisp * 0.55);
+  // (the finer strands add 0.32 and 0.18 at most: where that can't reach 0.5, they aren't read)
+  var wisp = 0.0; let skims = (0.35 + gust) * (1.0 - lee * 0.6) * (sandy * (1.0 - scree) + salt * 0.5 + road * 0.5);
+  if (skims > 0.0) {
+    var gusts = ws_tex(m, $noise, wq * s1 - vec2f(p.time * 0.085, 0.0), wdx * s1, wdy * s1).r * 0.5 + crest * 0.5 + gust * 0.16 - 0.08;
+    if (gusts > 0.0) { gusts += ws_tex(m, $noise, wq * s2 - vec2f(p.time * 0.19, 0.0) + 0.3, wdx * s2, wdy * s2).g * 0.32; }
+    if (gusts > 0.32) { gusts += ws_tex(m, $noise, wq * s3 - vec2f(p.time * 0.46, 0.0) + 0.6, wdx * s3, wdy * s3).b * 0.18; }
+    wisp = smoothstep(0.5, 0.82, gusts) * skims; c = mix(c, c * 1.16 + vec3f(0.05, 0.04, 0.03), wisp * 0.55);
+  }
 
   c *= clamp(0.956 + (comb.a - 0.36) * ripple * 0.33 + grain * dry + ((n1.b - 0.5) * 0.32 + (n2.g - 0.5) * 0.38 + (n3.g - 0.5) * 0.15) * mix(0.72, 1.0, sandy), 0.35, 1.7) * mix(0.88, 1.0, ao);
   c *= mix(vec3f(1.0), vec3f(0.81, 0.74, 0.72), sandy * lag) * mix(vec3f(1.0), vec3f(0.55, 0.48, 0.49), clamp(cavity, 0.0, 0.89)) * mix(vec3f(1.0), vec3f(1.02, 0.897, 0.846), sandy);

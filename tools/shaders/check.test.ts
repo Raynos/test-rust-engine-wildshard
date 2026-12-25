@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import { groupWgsl } from '../../packages/shader/src/check/engine.ts';
 
 const read = (name: string): string => readFileSync(new URL(`../../crates/gpu/src/${name}`, import.meta.url), 'utf8'), LOOKS = ['opaque', 'mask', 'blend', 'add'] as const;
-const entry = read('wgsl/entry.wgsl'), rust = read('wgsl.rs'), group = rust.slice(rust.indexOf('pub fn group('), rust.indexOf('fn hole('));
+const entry = read('wgsl/entry.wgsl'), suns = read('wgsl/sun_holes.wgsl'), rust = read('wgsl.rs'), group = rust.slice(rust.indexOf('pub fn group('), rust.indexOf('fn hole('));
 const own = [{ module: { name: 'own', maxOffset: 1, wgsl: 'fn move_own() {}\nfn surface_own() { ws_screen(); }' }, info: { state: { alpha: 'opaque' } } }] as unknown as Parameters<typeof groupWgsl>[0];
 
 test('the check fills every marker in entry.wgsl, with and without a shader of the zone, for every way to be seen through', () => {
@@ -17,7 +17,13 @@ test('the check fills every marker in entry.wgsl, with and without a shader of t
 });
 test('it knows the same markers as `group` in wgsl.rs', () => {
   const sorted = (found: Iterable<string>): string[] => [...new Set(found)].sort();
-  assert.deepEqual(sorted(entry.match(/\/\/@\w+/g) ?? []), sorted([...group.matchAll(/\.replace\(\s*"(\/\/@\w+)/g)].map((m) => m[1]!)));
+  assert.deepEqual(sorted((entry + suns).match(/\/\/@\w+/g) ?? []), sorted([...group.matchAll(/\.replace\(\s*"(\/\/@\w+)/g)].map((m) => m[1]!)));
+});
+test('leaves are cut out of the shadow picture by the same words as in the engine', () => {
+  const code = groupWgsl(own, 'mask'), from = code.indexOf('fn fs_sun('), sun = code.slice(from), hole = rust.slice(rust.indexOf('fn hole('), rust.indexOf('pub fn sky('));
+  assert.ok(from > 0 && !groupWgsl(own, 'opaque').includes('fn fs_sun('), 'only what has holes');
+  assert.match(sun, /case 0u: \{ there = surface_own\(p, m, z\)\.alpha; \}/);
+  for (const line of ['  var there = 1.0;', '    switch (v.ids.z & 7u) {', '  if (there < f32((v.ids.z >> 16u) & 255u) / 255.0) { discard; return']) assert.ok(sun.includes(line) && hole.includes(line.replaceAll('{ discard', '{ discard')), line);
 });
 test('the mist is the engine\'s, line by line', () => {
   for (const [line, alpha] of [

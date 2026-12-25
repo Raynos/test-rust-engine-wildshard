@@ -42,10 +42,11 @@ const PACK: Shape = {
     name: 'string', side: ['front', 'double'], alpha: ['opaque', 'mask', 'blend', 'add'], 'cutoff?': 'number', 'screen?': ['refract', 'mirror'], 'fog?': 'boolean', 'takesShade?': 'boolean',
     'standard?': { color: 'vec3', rough: 'number', metal: 'number', emissive: 'vec3', 'map?': 'whole', 'normal?': 'whole', vertexColor: 'boolean' },
     'surface?': { shader: 'whole', params: list('number'), textures: list('whole') },
+    'far?': { look: 'string', turns: list('number') },
   }),
-  textures: list({ name: 'string', w: 'whole', h: 'whole', layers: 'whole', srgb: 'boolean', wrap: ['repeat', 'clamp'], rgba: 'ref' }),
+  textures: list({ name: 'string', w: 'whole', h: 'whole', layers: 'whole', srgb: 'boolean', wrap: ['repeat', 'clamp'], rgba: 'ref', 'exact?': 'boolean' }),
   shaders: list({ name: 'string', wgsl: 'string', hash: 'string', nodes: 'whole', textures: 'whole', maxOffset: 'number', usesExtra: list('string'), animated: 'boolean' }),
-  instances: list({ mesh: 'whole', material: 'whole', space: 'whole', xf: 'ref', 'tint?': 'ref', kind: ['static', 'plant', 'tree', 'rock'], 'far?': ['auto', 'none', 'card', 'keep'], 'gone?': 'number', 'thin?': 'number', 'shade?': 'boolean', 'mover?': 'whole' }),
+  instances: list({ mesh: 'whole', material: 'whole', space: 'whole', xf: 'ref', 'tint?': 'ref', kind: ['static', 'plant', 'tree', 'rock'], 'far?': ['auto', 'none', 'card', 'keep'], 'gone?': 'number', 'thin?': 'number', 'shade?': 'boolean', 'casts?': 'boolean', 'mover?': 'whole' }),
   spaces: list({
     name: 'string', sun: { either: null, or: { dir: 'vec3', color: 'vec3', 'offset?': { normal: 'number', along: 'number' } } }, sky: { zenith: 'vec3', horizon: 'vec3', ground: 'vec3', 'material?': 'whole' },
     ambient: { up: 'vec3', down: 'vec3' }, fog: { color: 'vec3', density: 'number', start: 'number', 'low?': { density: 'number', height: 'number' }, 'most?': 'number', 'sun?': { color: 'vec3', power: 'number' } }, halo: 'vec3', exposure: 'number', 'glow?': 'number', 'grade?': 'ref', 'mist?': list('number'), 'faceLight?': 'boolean', box: 'box',
@@ -61,7 +62,7 @@ const PACK: Shape = {
   spawns: list({ pos: 'vec3', facing: 'number' }),
   fields: list({
     name: 'string', meshes: list('whole'), material: 'whole', space: 'whole', origin: list('number'), step: 'number', w: 'whole', h: 'whole', height: 'ref', density: 'ref', 'tint?': 'ref', 'tall?': 'ref',
-    perM2: 'number', size: list('number'), upright: 'number', reach: 'number',
+    perM2: 'number', size: list('number'), upright: 'number', reach: 'number', 'casts?': 'boolean',
   }),
   rides: list({ name: 'string', kind: ['board', 'animal', 'boat', 'flyer', 'swimmer'], pos: 'vec3', facing: 'number', mover: 'whole', cruise: 'number', boost: 'number' }),
   routes: list({ name: 'string', pts: 'ref', width: 'number', from: GATES, to: GATES }),
@@ -128,12 +129,13 @@ export function checkPack(open: OpenPack): string[] {
       }
       if (idx.some((v) => v >= n)) say(`${at} has an index past its ${n} points`);
     });
-    p.textures.forEach((t, i) => { if (t.w < 1 || t.h < 1 || t.layers < 1 || t.rgba.n !== t.w * t.h * t.layers) say(`textures[${i}] ${t.name} has ${t.rgba.n} pixels for ${t.w} x ${t.h} x ${t.layers}`); open.u8(t.rgba, 4); });
+    p.textures.forEach((t, i) => { if (t.w < 1 || t.h < 1 || t.layers < 1 || t.rgba.n !== t.w * t.h * t.layers) say(`textures[${i}] ${t.name} has ${t.rgba.n} pixels for ${t.w} x ${t.h} x ${t.layers}`); const rgba = open.u8(t.rgba, 4); if (t.exact && (t.srgb || t.layers !== 1 || rgba.some((v, k) => v !== (k % 4 === 3 ? 255 : rgba[k - (k % 4)])))) say(`textures[${i}] ${t.name} is exact, but is sRGB, has layers or has more than one channel`); });
     p.materials.forEach((m, i) => {
       const at = `materials[${i}] ${m.name}`;
       if (Boolean(m.standard) === Boolean(m.surface)) say(`${at} should have one of standard and surface`);
       if ((m.alpha === 'mask') !== (m.cutoff !== undefined)) say(`${at} should have a cutoff only with alpha mask`);
       link(`${at} map`, m.standard?.map, p.textures); link(`${at} normal`, m.standard?.normal, p.textures);
+      if (m.far && (!m.surface || m.alpha !== 'opaque' || m.far.turns.length !== m.surface.textures.length)) say(`${at} keeps its picture far away, and should be an opaque surface with a number of turns for each texture`);
       if (m.surface) {
         link(`${at} shader`, m.surface.shader, p.shaders);
         for (const t of m.surface.textures) link(`${at} texture`, t, p.textures);
@@ -142,6 +144,7 @@ export function checkPack(open: OpenPack): string[] {
         if (wants !== undefined && wants !== m.surface.textures.length) say(`${at} gives ${m.surface.textures.length} textures to a shader that reads ${wants}`);
       }
     });
+    const kept = new Set(p.materials.flatMap((m) => m.far?.look ?? [])); if (kept.size > 2) say(`it has ${kept.size} looks that keep their picture far away; the most is 2`);
     const names = new Set<string>();
     p.shaders.forEach((s, i) => { if (names.has(s.name)) say(`shaders[${i}] repeats the name ${s.name}`); names.add(s.name); if (s.maxOffset < 0 || s.maxOffset > 2) say(`shaders[${i}] ${s.name} moves points ${s.maxOffset} m; the most is 2`); });
     p.instances.forEach((g, i) => {

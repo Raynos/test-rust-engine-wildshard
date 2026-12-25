@@ -1,4 +1,4 @@
-// The easy-to-cross version: the same dirt roads twice as wide, nothing standing on them, tall banners at the gates and boards to ride.
+// The easy-to-cross version: the same roads kept free twice as wide, nothing standing on them, tall banners at the gates and boards to ride.
 import { BoxGeometry, BufferAttribute, Color, CylinderGeometry, Group, Mesh, MeshStandardMaterial } from 'three';
 import type { Zone } from '@engine2/sdk';
 import { ROADS } from '../trailer/ground.js';
@@ -12,7 +12,8 @@ type P = [number, number];
 /** Call it before anything asks for the land: it widens the roads. Returns whether a place must stay free. */
 export function crossing(zone: Zone): (x: number, z: number) => boolean {
   if (!zone.travel) return () => false;
-  for (const road of ROADS) road.half = 6.5;
+  // Free and level over 13 m, but trodden over less than half of it; the rest is lawn.
+  for (const road of ROADS as { half: number; paint?: number }[]) { road.half = 6.5; road.paint = 2.7; }
   // The shelter at the end of this house would stand on the wider west road.
   const house = (HOUSES as { at: number[]; to: number[] }[])[3]; house.at[1] += 1.5; house.to[1] += 1.5;
   const [north, south, east, west] = ROADS.map((r) => (r.pts as P[]).slice(1, -1).concat([[Math.sign(r.pts.at(-1)![0]) * 250, Math.sign(r.pts.at(-1)![1]) * 250]]));

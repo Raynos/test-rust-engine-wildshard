@@ -20,6 +20,8 @@ pub struct Texels {
     /// The fourth channel may be how opaque a texel is, so 255 in it is as much an edge as 0. It may as well be
     /// something else: Cratefall's ground has the grass in it. So the colour under it always counts.
     pub opacity: bool,
+    /// Numbers in one channel: the tile holds them as they are.
+    pub exact: bool,
 }
 
 /// A tile's texels, and how much each of them matters.
@@ -38,7 +40,7 @@ pub struct Tile {
 
 impl Tile {
     pub fn new(from: &Texels) -> Self {
-        let Texels { source, used, opacity } = from;
+        let Texels { source, used, opacity, .. } = from;
         let alpha = source.iter().zip(used).any(|(p, u)| *u && p[3] != 255);
         let weights = used.iter().map(|u| *u as u8 as f32).collect();
         let mut t = Self {
@@ -644,6 +646,9 @@ pub fn pack_all(old: &[u8], sources: &[Texels]) -> Result<Vec<Made>, String> {
             let Some(from) = sources.get(i) else {
                 return Ok(Made::Same);
             };
+            if from.exact {
+                return numbers(i, old, from).map(|()| Made::Same);
+            }
             let t = Tile::new(from);
             belongs(i, &t, old)?;
             let base = careful.tile(old, from);
@@ -654,6 +659,15 @@ pub fn pack_all(old: &[u8], sources: &[Texels]) -> Result<Vec<Made>, String> {
             })
         })
         .collect()
+}
+
+/// Does tile `i` of a picture of numbers hold every one of them?
+pub fn numbers(i: usize, tile: &[u8], source: &Texels) -> Result<(), String> {
+    let Some(at) = source.source.iter().zip(tile).position(|(s, t)| s[0] != *t) else {
+        return Ok(());
+    };
+    let (is, was) = (tile[at], source.source[at][0]);
+    Err(format!("texture tile {i} holds numbers: {is} at texel {}, {}, where its source has {was}", at % SIDE, at / SIDE))
 }
 
 /// Is tile `i`, as it was cooked, made from this source at all?

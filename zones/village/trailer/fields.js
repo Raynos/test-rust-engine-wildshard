@@ -4,7 +4,7 @@
 //   lie    height, metres in from the rim, metres off a road or path, shade of trees
 //   grows  wheat, dug soil, crack, height of grass (metres)
 //   wear   flax, short yard grass 0..1, flowers 0..1, dry 0..1
-import { FIELDS, HALF, PLACES, fieldDepth, heightAt, longCrack, pathDistance, plate, rimDistance, roadDistance } from './ground.js';
+import { FIELDS, HALF, PLACES, fieldDepth, heightAt, longCrack, pathDistance, plate, rimDistance, ridge, roadDistance, troddenDistance } from './ground.js';
 import { clamp, fbm, noise2, smooth } from './rng.js';
 
 export const SPAN = 502.5, SIZE = 804;
@@ -18,13 +18,13 @@ export function fields() {
     const k = (j * SIZE + i) * 4, x = ((i + 0.5) / SIZE - 0.5) * SPAN, z = ((j + 0.5) / SIZE - 0.5) * SPAN;
     const rim = rimDistance(x, z);
     const calm = smooth(2, 16, HALF - Math.max(Math.abs(x), Math.abs(z)));
-    const road = roadDistance(x, z), path = pathDistance(x, z), way = Math.min(road, path);
+    const road = roadDistance(x, z), path = pathDistance(x, z), free0 = Math.min(road, path), way = Math.min(troddenDistance(x, z), path);
     lie[k] = heightAt(x, z); lie[k + 1] = rim; lie[k + 2] = way; lie[k + 3] = 0;
     let wheat = 0, soil = 0, flax = 0, hay = 0, crop = -9;
     for (const f of FIELDS) {
       if (Math.abs(x - f.at[0]) > 45 || Math.abs(z - f.at[1]) > 45) continue;
       const d = fieldDepth(f, x, z); if (d > crop) crop = d;
-      const on = smooth(0, 0.7, d) * smooth(0.1, 0.8, way);
+      const on = smooth(0, 0.7, d) * smooth(0.1, 0.8, free0);
       if (f.kind === 'wheat') wheat = Math.max(wheat, on);
       else if (f.kind === 'flax') flax = Math.max(flax, on);
       else if (f.kind === 'hay') hay = Math.max(hay, on);
@@ -48,8 +48,10 @@ export function fields() {
     tall *= smooth(-0.1, 0.9, way) * (0.5 + 0.5 * smooth(0.4, 3, way));
     tall *= 1 - Math.max(wheat, soil, flax * 0.6); tall *= 1 - crack;
     if (crop > -1.5 && crop < 0.2) tall += 0.18; // the uncut edge of a field
+    if (way < 0) tall = Math.max(tall, 0.05 * ridge(x, z, way) * (1 - Math.max(wheat, soil)));
+    const verge = smooth(-0.5, 1.5, road); tall = tall * verge + Math.min(tall, 0.13) * (1 - verge); // boards ride over the whole road: short beside its earth
     grows[k] = wheat * 255; grows[k + 1] = soil * 255; grows[k + 2] = crack * 255; grows[k + 3] = clamp(tall / 1.2) * 255;
-    const flower = smooth(0.12, 0.42, fbm(x / 27 + 70, z / 27, 3)) * (1 - yard * 0.6);
+    const flower = smooth(0.12, 0.42, fbm(x / 27 + 70, z / 27, 3)) * (1 - yard * 0.6) * verge;
     wear[k] = flax * 255; wear[k + 1] = yard * 255; wear[k + 2] = clamp(flower + wake * 0.35) * 255;
     wear[k + 3] = clamp(0.5 + 0.9 * fbm(x / 48 - 20, z / 48, 3) - green * 0.5 + wake * 0.21 + hay * 0.35 + 0.14 * (1 - smooth(4, 30, rim))) * 255;
   }

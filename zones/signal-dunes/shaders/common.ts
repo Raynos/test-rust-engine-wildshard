@@ -28,13 +28,14 @@ struct ${name}_Two { a: i32, b: i32, wa: f32, wb: f32 }
 fn ${name}_two(n: vec3f, sharp: f32) -> ${name}_Two {
   let w = pow(abs(n), vec3f(sharp)); var t: ${name}_Two;
   if (w.x >= w.y && w.x >= w.z) { t.a = 0; t.b = select(2, 1, w.y >= w.z); } else if (w.y >= w.z) { t.a = 1; t.b = select(2, 0, w.x >= w.z); } else { t.a = 2; t.b = select(1, 0, w.x >= w.y); }
-  let ka = select(select(w.z, w.y, t.a == 1), w.x, t.a == 0); let kb = select(select(w.z, w.y, t.b == 1), w.x, t.b == 0);
-  t.wa = ka / (ka + kb); t.wb = 1.0 - t.wa; return t;
+  t.wa = w[t.a] / (w[t.a] + w[t.b]); t.wb = 1.0 - t.wa; return t;
 }
 fn ${name}_flat(axis: i32, q: vec3f) -> vec2f { return select(select(q.xy, q.xz, axis == 1), q.zy, axis == 0); }`;
-/** `name_tri(p, m, t, place, scale)`: one noise lookup laid that way. */
-export const TRI = (name: string): string => /* wgsl */ `${SIDES(name)}
+/** `name_tri(p, m, t, place, scale)`: one noise lookup laid that way. `lean` doesn't read a side without a share. It is for the rock, which fills the
+ * screen: twenty small shaders have this piece too, and the zone's eight groups of shaders have little room for more steps in each. */
+export const TRI = (name: string, lean = false): string => /* wgsl */ `${SIDES(name)}
+fn ${name}_side(p: PixelIn, m: MaterialRow, axis: i32, q: vec3f, s: f32) -> vec4f { return ws_tex(m, $noise, ${name}_flat(axis, q) * s, ${name}_flat(axis, p.ddx_pos) * s, ${name}_flat(axis, p.ddy_pos) * s); }
 fn ${name}_tri(p: PixelIn, m: MaterialRow, t: ${name}_Two, q: vec3f, s: f32) -> vec4f {
-  return ws_tex(m, $noise, ${name}_flat(t.a, q) * s, ${name}_flat(t.a, p.ddx_pos) * s, ${name}_flat(t.a, p.ddy_pos) * s) * t.wa
-    + ws_tex(m, $noise, ${name}_flat(t.b, q) * s, ${name}_flat(t.b, p.ddx_pos) * s, ${name}_flat(t.b, p.ddy_pos) * s) * t.wb;
+  let a = ${name}_side(p, m, t.a, q, s) * t.wa;${lean ? ' if (t.wb <= 0.0) { return a; }' : ''}
+  return a + ${name}_side(p, m, t.b, q, s) * t.wb;
 }`;

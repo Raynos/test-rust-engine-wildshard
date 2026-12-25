@@ -11,6 +11,46 @@ This is the rust engine prototype to demonstrate it works.
 
 > Written by: Claude. Everything above the line is Jake's; agents never edit it.
 
+### Build a zone of your own
+
+A zone is a folder with one TypeScript file, `zones/<name>/zone.ts`, that builds an
+ordinary three.js scene. You need Node 24.18, pnpm 10.21, Chrome, and Rust through
+rustup, because only rustup's `cargo` follows the version this repo pins. For the page
+also `wasm-bindgen` 0.2.130 and `wasm-opt` (`brew install binaryen`).
+
+```sh
+# once
+pnpm install
+export PATH="/opt/homebrew/opt/rustup/bin:$PATH"   # if Homebrew has a Rust of its own
+cargo build --release -p cook                      # makes the cook
+
+# your zone: a small one that works, to change as you like
+node packages/sdk/src/cli.ts new my-zone
+pnpm install --filter ./zones/my-zone
+pnpm --dir zones/my-zone build       # writes out/my-zone.wspack, cooks my-zone.wshard
+pnpm --dir zones/my-zone check
+
+# a picture without the engine: from one point, looking at another
+node packages/sdk/src/cli.ts inspect out/my-zone.wspack --png look.png \
+  --from 48,17,72 --to 5,8,0
+
+# in the engine
+web/build.sh                         # once: makes the page
+web/run.sh                           # then open the address below
+```
+
+Open `http://127.0.0.1:8200/?zone=my-zone`. Without `?zone=` the page looks for a whole
+world, which you don't have yet.
+
+- The first build after you take out the example's tower and lift stops, because things
+  are gone. That is meant to be: build once more with `--accept`.
+- `pnpm install` adds your zone to `pnpm-lock.yaml`. Commit that with the zone.
+- Every call, with lamps, water, roads and shaders:
+  [packages/sdk/README.md](packages/sdk/README.md). The page's options and keys:
+  [web/README.md](web/README.md).
+- To stand in the world between other zones, a zone also needs a travel version with
+  roads and rides. The example has none yet: see "The travel version" in the kit's README.
+
 ### The point of Engine 2
 
 Jake, 2026-12-22: turn the Wildshard MMO trailer into a real, high-performance,

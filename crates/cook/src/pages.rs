@@ -66,9 +66,9 @@ struct Part {
 }
 
 /// The look of a point: what must match for it to serve as a target.
-type Look = (u64, [u8; 4], [i8; 2], [u8; 2], i32);
+type Look = (u64, [u8; 4], [i8; 2], [u8; 2], [i32; 2]);
 fn look(v: &Vert) -> Look {
-    (v.key(), v.color, v.normal, v.light, v.uv[0])
+    (v.key(), v.color, v.normal, v.light, v.uv)
 }
 
 /// Finds or adds the points that a set of clusters needs as targets.
@@ -101,8 +101,8 @@ impl<'a> Targets<'a> {
     }
     fn find(&self, target: &Vert, surfaces: &Surfaces) -> Option<u32> {
         if surfaces.list[target.surface as usize].material == BAKED {
-            // Out there a point's only UV is how much it is ground, the same number for every
-            // surface. So any point that looks the same and has that number will do.
+            // Out there a point's UV is how much it is ground and how much it is of a look that keeps its
+            // picture, the same numbers for every surface. So any point that looks the same and has that number will do.
             self.looks.get(&look(target)).copied()
         } else {
             self.exact.get(target).copied()
@@ -668,7 +668,7 @@ impl Writer<'_> {
             material: s.material,
             group: numbers[i.index],
             source: if cl.source == NONE { NONE } else { numbers[cl.source as usize] },
-            flags: s.flags | leaf_slide(cl, &i.group.targets[c], i.group.error),
+            flags: s.flags | leaf_slide(cl, &i.group.targets[c], i.group.error) | keeps(&s, cl, &i.group.targets[c]),
         }
     }
 }
@@ -712,12 +712,18 @@ impl<'a> Frames<'a> {
     }
 }
 
+/// `FAR_LOOK`, if any point says so, here or where it ends.
+fn keeps(s: &crate::mesh::Surface, c: &Cluster, targets: &[Vert]) -> u32 {
+    let bare = s.material == BAKED && s.flags & (cluster_flags::HAS_UV | cluster_flags::LOOSE) == 0;
+    if bare && c.verts.iter().chain(targets).any(|v| v.uv[1] != 0) { cluster_flags::FAR_LOOK } else { 0 }
+}
+
 /// Only independent leaves scaling about their centres. A crown fitted
 /// from the same points is a different kind of morph. Leave it alone.
 fn leaf_slide(c: &Cluster, targets: &[Vert], error: f32) -> u32 {
     let Some(first) = c.leaves.first() else { return 0 };
     let n = usize::from(first.verts);
-    if n < 3 || c.source_error * 2.0 > error || c.leaves.iter().any(|l| l.verts != first.verts) {
+    if !(3..128).contains(&n) || c.source_error * 2.0 > error || c.leaves.iter().any(|l| l.verts != first.verts) {
         return 0;
     }
     let pos = |v: &Vert| DVec3::from_array(v.pos.map(f64::from));

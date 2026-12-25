@@ -22,13 +22,23 @@ pub enum Pass {
     Bloom = 2,
     Tone = 3,
     Warm = 4,
+    /// The shadow picture, in the frames that draw one. It counts in the total.
+    Sun = 5,
 }
-const PASSES: usize = 5;
+const PASSES: usize = 6;
 const SLOTS: usize = 8;
 const TIME_BYTES: u32 = 256; // copies out of a query start on a multiple of 256
 const MAX_LISTS: usize = 256;
 /// Rows at the end of the draws that share.wgsl uses for counts.
 pub(crate) const NOTES: usize = 3;
+
+/// Which passes a frame had, of those that not every frame has.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Ran {
+    pub warm: bool,
+    pub bloom: bool,
+    pub sun: bool,
+}
 
 /// One frame, measured by the graphics card, in milliseconds. All times are -1 while its clock
 /// isn't running.
@@ -105,8 +115,7 @@ struct Slot {
     buffer: GpuBuffer,
     state: Rc<Cell<u8>>,
     frame: u64,
-    warmed: bool,
-    bloomed: bool,
+    ran: Ran,
     timed: bool,
     on_mapped: Function,
     on_failed: Function,
@@ -157,8 +166,7 @@ impl Timers {
                 buffer: buffer(gpu, "readback", bytes, MAP_READ | COPY_DST)?,
                 state,
                 frame: 0,
-                warmed: false,
-                bloomed: false,
+                ran: Ran::default(),
                 timed: false,
                 on_mapped: callback(move |_| ok.set(MAPPED)),
                 on_failed: callback(move |_| bad.set(BROKEN)),
@@ -231,15 +239,13 @@ impl Timers {
         args: &GpuBuffer,
         hiders: Option<&GpuBuffer>,
         frame: u64,
-        warmed: bool,
-        bloomed: bool,
+        ran: Ran,
     ) {
         self.current = self.slots.iter().position(|s| s.state.get() == FREE);
         let Some(i) = self.current else { return };
         let slot = &mut self.slots[i];
         slot.frame = frame;
-        slot.warmed = warmed;
-        slot.bloomed = bloomed;
+        slot.ran = ran;
         slot.timed = self.running.get();
         if let (true, Some(q)) = (slot.timed, &self.queries) {
             encoder.resolve_query_set_with_u32(q, 0, PASSES as u32 * 2, &self.resolved, 0);
@@ -305,7 +311,9 @@ impl Timers {
         };
         // A pass that didn't run leaves nothing, or an old time.
         let ran = |p: usize| {
-            (p != Pass::Warm as usize || slot.warmed) && (p != Pass::Bloom as usize || slot.bloomed)
+            (p != Pass::Warm as usize || slot.ran.warm)
+                && (p != Pass::Bloom as usize || slot.ran.bloom)
+                && (p != Pass::Sun as usize || slot.ran.sun)
         };
         let times_of = |i: usize| (0..PASSES).filter(|p| ran(*p)).map(move |p| p * 2 + i);
         let first = times_of(0).map(|i| times[i]).min().unwrap_or(0);

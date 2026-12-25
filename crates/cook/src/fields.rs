@@ -53,6 +53,7 @@ pub fn fields(
                 diameter: 0.,
                 mover: None,
                 shade: false,
+                casts: f.casts.unwrap_or(true),
                 full_sun: false,
                 hidden: false,
                 small: false,

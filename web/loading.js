@@ -1038,7 +1038,7 @@
   }
 
   /** The address with our own options only. What others hang on a shared link may stand for a person. */
-  const OPTIONS = "mode zone world copies secs warmup rate pipelines shaders ops props seed cold live swap w h scale pools cap cam ahead loaders overlay loading menu noclip walk hero change crowd riders names aa plants detail back view hiding clock ms hide within bloom lose lose_at lose_why packs";
+  const OPTIONS = "mode zone world copies secs warmup rate pipelines shaders ops props seed cold live swap w h scale pools cap cam ahead loaders overlay loading menu noclip walk hero change crowd riders names aa plants detail back view hiding sun frame looks clock ms hide within bloom lose lose_at lose_why packs";
   function address() {
     const named = [...query].filter(([name]) => OPTIONS.split(" ").includes(name)).map((option) => option.join("="));
     return location.origin + location.pathname + (named.length ? `?${named.join("&")}` : "");
@@ -1245,7 +1245,8 @@
    *  world, or a server that goes on giving the old page would keep it loading for ever. */
   function newer() {
     try {
-      const world = JSON.parse(document.getElementById("files").textContent)["data/world.wsworld"], done = JSON.parse(sessionStorage.getItem(NEWER) ?? "[]");
+      const made = document.querySelector("meta[name=made]")?.content ?? "";
+      const world = JSON.parse(document.getElementById("files").textContent)[`data/world${made}.wsworld`], done = JSON.parse(sessionStorage.getItem(NEWER) ?? "[]");
       if (!world || done.includes(world)) return false;
       sessionStorage.setItem(NEWER, JSON.stringify([...done, world]));
     } catch { return false; }                // on a page that isn't online, or without storage

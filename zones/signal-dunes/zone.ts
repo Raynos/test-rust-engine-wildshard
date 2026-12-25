@@ -1,7 +1,7 @@
 // Signal Dunes: a desert crossroads on a golden afternoon, with an old town at its well, red mesas, a salt lake and a mountain that sleeps.
 import './src/cuts/browser.ts';
 import { BufferAttribute, BufferGeometry, Color, Matrix4, Mesh, type Texture } from 'three';
-import { defineZone, far, solid, surface, type Zone } from '@engine2/sdk';
+import { castsShadow, defineZone, far, solid, surface, type Zone } from '@engine2/sdk';
 import source from './source.json' with { type: 'json' };
 import { AMB_GROUND, AMB_SKY, FOG, HORIZON, MOOD, SUN, SUN_DIR, ZENITH } from './shaders/common.ts';
 import { fireMaterial, flames } from './shaders/fire.ts';
@@ -56,8 +56,8 @@ export default defineZone({ slug: 'signal-dunes', name: 'Signal Dunes', seed: 7,
   if (zone.travel) {
     const under = zone.space('undercroft'), dark = new Color(0.014, 0.019, 0.024); under.ambient(dark, dark, 1); under.sky({ zenith: dark, horizon: dark, ground: dark }); under.exposure(MOOD.exposure); under.glow(0.09); under.grade(grade);
     const deep = undercroft(zone, under, noise, rockMaterial('well', { ...palette('tan'), facet: 0.22 }, maps, false), height); told['the Undercroft'] = { meshes: 6, triangles: deep.triangles };
-    deep.fires.forEach(([x, y, z], i) => { const m = new Mesh(flame, hot); m.name = `brazier ${i + 1}`; m.position.set(x, y, z); m.scale.setScalar(0.75); under.add(far(m, 'none', { gone: 85, thin: 60 })); });
-  } fires.forEach(([x, y, z], i) => { const m = new Mesh(flame, hot); m.name = `flames ${i + 1}`; m.position.set(x, y, z); zone.add(zone.travel ? far(m, 'none', { gone: 85, thin: 60 }) : m); });
+    deep.fires.forEach(([x, y, z], i) => { const m = new Mesh(flame, hot); m.name = `brazier ${i + 1}`; m.position.set(x, y, z); m.scale.setScalar(0.75); under.add(far(castsShadow(m, false), 'none', { gone: 85, thin: 60 })); });
+  } fires.forEach(([x, y, z], i) => { const m = new Mesh(flame, hot); m.name = `flames ${i + 1}`; m.position.set(x, y, z); castsShadow(m, false); zone.add(zone.travel ? far(m, 'none', { gone: 85, thin: 60 }) : m); });
   kites(zone, height);
   console.log(`${fires.length} fires`);
   for (const lost of [

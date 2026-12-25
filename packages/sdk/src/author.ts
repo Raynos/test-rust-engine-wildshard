@@ -26,7 +26,7 @@ export interface SolidOptions {
   always?: boolean;
 }
 export interface Pulse { /** Seconds for one beat. */ period: number; /** The dimmest it gets, 0 to 1. */ min: number }
-export interface Marks { solid?: Required<SolidOptions>; kind?: Kind; far?: Far; leaving?: Leaving; shade?: boolean; takes?: boolean; motion?: Motion; pulse?: Pulse; live?: LiveValue }
+export interface Marks { solid?: Required<SolidOptions>; kind?: Kind; far?: Far; leaving?: Leaving; shade?: boolean; casts?: boolean; takes?: boolean; motion?: Motion; pulse?: Pulse; live?: LiveValue }
 const MARKS = new WeakMap<Object3D, Marks>();
 export const marksOf = (o: Object3D): Marks => MARKS.get(o) ?? {};
 const mark = <T extends Object3D>(o: T, more: Marks): T => { MARKS.set(o, { ...MARKS.get(o), ...more }); return o; };
@@ -54,6 +54,10 @@ export function far<T extends Object3D>(object: T, how: Far, leaving?: Leaving):
 }
 /** Whether it throws shade on the rest of its space. It is lit either way. Turn it off for sheets that light comes through and that must still be solid: a sea seen from below, a cloud sheet, glass. */
 export const throwsShade = <T extends Object3D>(object: T, does: boolean): T => mark(object, { shade: does });
+/** Whether it throws a shadow in the sun, as a three.js mesh does whose `castShadow` is true. With false the sun shines through it, in the light the cook bakes and in the page's moving shadows; the sky's
+ *  soft light stays as it is. `throwsShade` is about the bake alone, for shapes that stand in for others. Only say so where the room does: `castShadow` is false on every new Mesh, so the SDK never
+ *  reads it by itself. */
+export const castsShadow = <T extends Object3D>(object: T, does: boolean): T => mark(object, { casts: does });
 /** Whether other things, and its own parts, throw the sun's shade on it. With false it gets the whole sun wherever it stands, as a three.js mesh does whose `receiveShadow` is false; the
  *  sky's soft light stays as it is. Only say so where the room does: `receiveShadow` is false on every new Mesh, so the SDK never reads it by itself. */
 export const takesShade = <T extends Object3D>(object: T, does: boolean): T => mark(object, { takes: does });
@@ -122,6 +126,8 @@ export interface RideOptions {
 export interface RouteOptions { from: Gate; to: Gate; width: number; points: readonly Point[] }
 
 export interface FieldOptions {
+  /** False if the room's plants throw no shadow, see `castsShadow`. */
+  casts?: boolean;
   /** How thick it grows at each place, 0 to 1. */
   density: (x: number, z: number, y: number) => number;
   /** Plants on a square metre where density is 1. */

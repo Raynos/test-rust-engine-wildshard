@@ -321,6 +321,12 @@ struct App {
     still_at: f64,
     /// Draw also what is hidden.
     show_hidden: bool,
+    /// `Params::sun`, or what `testMode` says instead.
+    sun: u32,
+    /// Pixels each way of the shadow picture, if `testMode` says so.
+    sun_edge: Option<u32>,
+    /// `Params::frame`, or what `testMode` says instead.
+    frames: bool,
     names: bool,
     /// Colours that a zone's own shader lacks: `View::show_missing` and `View::lose_near`.
     show_missing: bool,
@@ -348,8 +354,8 @@ struct Playing {
     late_before: u64,
 }
 
-/// Good frames to draw before saying a pose is on screen.
-const HOLD_FRAMES: u32 = 4;
+/// Good frames to draw before saying a pose is on screen. The shadow picture alone takes `gpu::sun::STRIPS`.
+const HOLD_FRAMES: u32 = 12;
 
 /// A smooth lap round the scene, looking across it, at about 100 m/s.
 fn route(seconds: f64) -> Camera {
@@ -408,6 +414,10 @@ impl App {
             let from: Float64Array = get(data, "detailFrom").unchecked_into();
             let from = from.to_vec();
             self.detail_from = <&Pose>::try_from(&from[..]).ok().map(|p| camera_at(p).at);
+            // The shadow picture in the same page with and without, to find out what it costs: `Params::sun`.
+            self.sun = n("sun").map_or(self.params.sun, |s| s as u32);
+            self.sun_edge = n("sunEdge").map(|e| e as u32).filter(|e| [1024, 2048, 4096].contains(e));
+            self.frames = n("frame").map_or(self.params.frame, |f| f != 0.0);
             self.part = n("size").filter(|&s| s > 0.0).map(|s| s as f32);
             if let Some(r) = &mut self.renderer {
                 r.show_counter(n("block").unwrap_or(0.0) as u32);
@@ -1128,6 +1138,7 @@ impl App {
             let around = Around {
                 world: w,
                 name: self.params.world.as_deref(),
+                made: &self.params.made,
                 eyes: self.camera.at,
                 ahead: self.camera.rotation() * Vec3::NEG_Z,
                 is_phone: self.phone,
@@ -1243,6 +1254,7 @@ impl App {
             && r.has_room()
         {
             w.still = self.still;
+            w.frames = self.frames;
             w.look(turn * Vec3::NEG_Z);
             // If its file fails, nobody comes, and the one that stands there stays.
             let wants = self.horses && self.walking && self.hero.have_horse(self.steed) != GONE;
@@ -1306,6 +1318,7 @@ impl App {
         // Pictures for comparing have it on all the time, or never.
         let pays = self.hiding.now(r.frame_number() + 1) || self.still;
         let hiding = self.params.hiding && self.taken.hiding() && !self.show_hidden && pays;
+        let small = r.pools.sizes.pages < gpu::rows::PoolSizes::LAPTOP.pages;
         let view = View {
             cell: here.cell,
             pos: here.pos,
@@ -1327,6 +1340,12 @@ impl App {
             lose_near: self.lose_near,
             detail_from,
             hiding,
+            // Not on phones, until its price is known there.
+            sun: world.as_deref().and_then(World::sun).filter(|_| self.sun > 0 && !self.phone),
+            sun_always: self.sun == 2,
+            // 32 MB, or 8 for a card that has less room.
+            sun_edge: self.sun_edge.unwrap_or(if small { 2048 } else { 4096 }),
+            high: world.as_deref().filter(|_| !self.walking).map_or(0.0, |w| w.surface(self.camera.at)),
             plants: (
                 world.as_deref().map_or(1.0, World::reach) / PLANT_ERROR,
                 if self.bare { 0.0 } else { self.params.plants },
@@ -1613,6 +1632,7 @@ impl App {
             (Now::CutLeft, s.cut_left as f64),
             (Now::WantLeft, s.want_left as f64),
             (Now::Written, r.pools.written()),
+            (Now::PoolBytes, r.pools.bytes() as f64),
             (Now::LongestWait, r.gpu.longest_wait()),
             (Now::NearPx, s.near_px[0].max(s.near_px[1]) as f64),
             (Now::SeenPx, s.seen_px[0].max(s.seen_px[1]) as f64),
@@ -1620,6 +1640,7 @@ impl App {
             (Now::StreamAspect, w.config().aspect as f64),
             (Now::PlantBlocks, w.plant_blocks() as f64),
             (Now::PlantBlocksLost, w.plants_lost as f64),
+            (Now::NumbersLost, w.numbers.lost as f64),
             (Now::SeatsFile, seats[0] as f64),
             (Now::SeatsTables, seats[1] as f64),
             (Now::SeatsPlants, seats[2] as f64),
@@ -1841,6 +1862,7 @@ async fn run(
     data: &JsValue,
 ) -> Result<(), String> {
     let mut params = Params::parse(&get(data, "query").as_string().unwrap_or_default())?;
+    params.made = get(data, "made").as_string().unwrap_or_default();
     if params.real() {
         params.pipelines = 0;
         params.swap = false; // streamed test shaders have no place in a real zone
@@ -2063,6 +2085,9 @@ async fn run(
         still: false,
         still_at: STILL_AT,
         show_hidden: false,
+        sun: params.sun,
+        sun_edge: None,
+        frames: params.frame,
         names: false,
         show_missing: false,
         lose_near: false,

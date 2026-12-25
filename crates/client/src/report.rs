@@ -257,6 +257,8 @@ pub enum Now {
     /// Blocks of 64 plants looked at, and how many found no room.
     PlantBlocks,
     PlantBlocksLost,
+    /// Tiles of numbers that found no room so far.
+    NumbersLost,
     /// Zones that show models, and those that should but found no room for them.
     ModelRooms,
     ModelRoomsShort,
@@ -805,6 +807,7 @@ pub fn results(f: &Facts) -> String {
         ("picture_lowest", Now::PictureLowest),
         ("plant_blocks", Now::PlantBlocks),
         ("plant_blocks_lost", Now::PlantBlocksLost),
+        ("numbers_lost", Now::NumbersLost),
         ("model_rooms", Now::ModelRooms),
         ("model_rooms_short", Now::ModelRoomsShort),
         ("model_rooms_sent_away_ever", Now::ModelRoomsSentAway),

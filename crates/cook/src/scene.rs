@@ -115,6 +115,8 @@ pub struct Set {
     pub mover: Option<usize>,
     /// Whether it throws shade.
     pub shade: bool,
+    /// Whether the room lets it throw a shadow, see `Instances::casts`. Unlike `shade` this is no matter of the cook's alone.
+    pub casts: bool,
     /// Whether nothing throws shade on it, its own parts included. Never in a space without a sun.
     pub full_sun: bool,
     /// The wood of a tree: it stands wherever loose leaves stand, and is hidden among them.
@@ -202,9 +204,10 @@ pub fn sets(pack: &Pack) -> Result<Vec<Set>> {
     for i in &pack.json.instances {
         let far = i.far.unwrap_or(Far::Auto);
         let shade = i.shade.unwrap_or(true);
+        let casts = i.casts.unwrap_or(true);
         let full_sun = pack.json.materials[i.material].takes_shade == Some(false) && pack.json.spaces[i.space].sun.is_some();
         let leave = i.gone.map(|gone| [i.thin.unwrap_or(gone * THIN_FROM), gone]);
-        let key = (i.mesh, i.material, i.space, i.kind, far, leave.map(|l| l.map(f32::to_bits)), i.mover, shade);
+        let key = (i.mesh, i.material, i.space, i.kind, far, leave.map(|l| l.map(f32::to_bits)), i.mover, shade, casts);
         let at = *index.entry(key).or_insert_with(|| {
             out.push(Set {
                 mesh: i.mesh,
@@ -216,6 +219,7 @@ pub fn sets(pack: &Pack) -> Result<Vec<Set>> {
                 diameter: 0.,
                 mover: i.mover,
                 shade,
+                casts,
                 full_sun,
                 hidden: false,
                 small: false,
@@ -331,7 +335,7 @@ impl<'a> Baker<'a> {
             shade,
             stand_ins,
             faces: Faces::default(),
-            surfaces: Surfaces::new(crate::marks::puffs(pack, sources)),
+            surfaces: Surfaces::new(crate::marks::puffs(pack, sources), pack.far_looks().unwrap_or_default()),
             stuck: Default::default(),
             near: Vec::new(),
             crown_at: None,
@@ -341,13 +345,13 @@ impl<'a> Baker<'a> {
 
     fn surface(
         &mut self,
-        material: usize,
-        space: usize,
+        set: &Set,
         flat: bool,
         has_uv: bool,
         loose: bool,
     ) -> u32 {
         use cluster_flags::*;
+        let (material, space) = (set.material, set.space);
         let m = &self.pack.json.materials[material];
         let mut flags = match m.alpha {
             Alpha::Opaque => 0,
@@ -370,6 +374,9 @@ impl<'a> Baker<'a> {
         if self.looks.is_unlit(material) {
             flags |= UNLIT;
         }
+        if !set.casts {
+            flags |= NO_SHADOW;
+        }
         self.surfaces.add(Surface { material: material as u16, space: space as u8, flags })
     }
 
@@ -386,7 +393,7 @@ impl<'a> Baker<'a> {
             let src = &self.sources[set.mesh];
             let plan = self.plan(set.mesh);
             let uses_uv = !src.uv.is_empty() && self.looks.needs_uv(set.material);
-            let surface = self.surface(set.material, set.space, src.flat, uses_uv, plan.is_some());
+            let surface = self.surface(set, src.flat, uses_uv, plan.is_some());
             for p in *list {
                 let turn = Mat3::from(p.to.matrix3).inverse().transpose();
                 let light_of = self.stand_ins.of(set, &self.crown_at.unwrap_or(p.to));
@@ -1144,7 +1151,7 @@ pub fn shade(pack: &Pack, sources: &[Source], sets: &[Set]) -> Shade {
                 min = min.min(c);
                 max = max.max(c);
             }
-            casters[s.space].push(Caster { mesh: s.mesh, to_zone: p.to, min, max });
+            casters[s.space].push(Caster { mesh: s.mesh, to_zone: p.to, casts: s.casts, min, max });
         }
     }
     let offset = |s: &crate::wspack::Space| s.sun.as_ref()?.offset.as_ref().map(|o| [o.normal, o.along]);

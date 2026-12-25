@@ -20,6 +20,8 @@
   };
   const ELSEWHERE = [0, 150, 265, 0, -0.38];
   const HOME = "village";
+  /** What the world's files end in online, such as "-43": `tools/pages/names.ts`. */
+  const MADE = document.querySelector("meta[name=made]")?.content ?? "";
   /** The one world, `data/world.wsworld`, which the engine opens by itself. */
   const WORLD = "world", OLD_WORLDS = [WORLD, "all", "81-four"];
   const POLL_MS = 200, SWAP_MS = 450, COVER_MOST_MS = 2500, COARSE_MOST_MS = 5000, GROUND_MOST_MS = 12_000, STEERS_MOST_MS = 30_000;
@@ -130,7 +132,7 @@
   /** The same from the start of the world's own file, `crates/format/src/world.rs`. */
   async function zonesInFile(file) {
     // Not through the cache: the engine asks for the same file, and one would wait for the other.
-    const answer = await fetch(`./data/${file}.wsworld`, { cache: "no-store" });
+    const answer = await fetch(`./data/${file}${MADE}.wsworld`, { cache: "no-store" });
     if (!answer.ok) return null;
     const reader = answer.body.getReader();
     let bytes = new Uint8Array(0);

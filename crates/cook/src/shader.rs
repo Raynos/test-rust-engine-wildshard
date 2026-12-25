@@ -81,13 +81,14 @@ pub fn group_shaders(pack: &Pack, out: &mut ShardParts) -> Result<Vec<u32>> {
             let mut name = [0; 40];
             name[..s.name.len()].copy_from_slice(s.name.as_bytes());
             let moves = s.wgsl.contains(&format!("fn move_{}(", s.name));
+            let far = s.wgsl.contains(&format!("fn far_{}(", s.name));
             numbers[i] = out.shader_functions.len() as u32;
             out.shader_functions.push(ShaderFunction {
                 name,
                 group: g as u32,
                 nodes: s.nodes,
                 textures: s.textures as u16,
-                flags: moves as u16 | (s.animated as u16) << 1 | (!s.uses_extra.is_empty() as u16) << 2,
+                flags: moves as u16 | (s.animated as u16) << 1 | (!s.uses_extra.is_empty() as u16) << 2 | (far as u16) << 3,
                 max_offset: s.max_offset,
                 ..Default::default()
             });
