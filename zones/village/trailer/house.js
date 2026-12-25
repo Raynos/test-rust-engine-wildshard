@@ -86,11 +86,11 @@ function thatch(m, r, { w, d, h, pitch, seed, over = 0.62, end = 0.5, dormer = [
     // underside and the cut edge of the eave
     const low = []; for (let i = 0; i <= nU; i++) { const u = i / nU * 2 - 1, q = face(u, 1, side); low.push([m.straw.v(q[0], q[1], q[2], tint(STRAW2, 0.75), null), m.straw.v(q[0], q[1] - T * 0.45, q[2] - side * 0.14, tint(STRAW2, 0.5), null), m.straw.v(q[0] * 0.97, h + 0.12, side * (d - 0.1), tint(STRAW2, 0.3), null)]); }
     for (let i = 0; i < nU; i++) for (let j = 0; j < 2; j++) { const a = low[i][j], b = low[i + 1][j], e = low[i + 1][j + 1], f = low[i][j + 1]; if (side > 0) m.straw.quad(a, f, e, b); else m.straw.quad(a, b, e, f); }
-    // straws: each a thin blade lying down the slope, the last ones past the eave
+    // straws: each a thin blade lying down the slope and coming to a point, the last ones past the eave
     for (const [r, count, to] of throws(Math.round(L * slope * 14), Math.round(L * slope * 30))) for (let i = 0; i < count; i++) {
-      const u = r() * 2 - 1, v = Math.min(1, r() * 1.03), len = r.range(0.22, 0.5), p = face(u, v, side, 0.005 + r() * 0.035), q = face(u + r.range(-0.02, 0.02), Math.min(1.07, v + len / slope), side, 0.0 + r() * 0.05), wd = r.range(0.007, 0.016);
+      const u = r() * 2 - 1, v = Math.min(1, r() * 1.03), len = r.range(0.22, 0.5), p = face(u, v, side, 0.005 + r() * 0.035), q = face(u + r.range(-0.02, 0.02), Math.min(1.07, v + len / slope), side, 0.0 + r() * 0.05), wd = r.range(0.009, 0.02);
       const course = 0.86 + 0.16 * smooth(0.2, 0.9, (v * 6 + noise2(u * 9 + seed, 1) * 0.3) % 1), k = r.range(0.72, 1.3) * course, col = r() < 0.16 ? tint(hex(0xd9bd80), k) : r() < 0.2 ? tint(STRAW2, k * 0.8) : tint(STRAW, k), n = [0, c, side * s];
-      const a = to.v(p[0] - wd, p[1], p[2], tint(col, 0.8), n), b = to.v(p[0] + wd, p[1], p[2], tint(col, 0.8), n), e = to.v(q[0] + wd * 0.6, q[1], q[2], col, n), f = to.v(q[0] - wd * 0.6, q[1], q[2], col, n); to.quad(a, f, e, b);
+      const a = to.v(p[0] - wd, p[1], p[2], tint(col, 0.8), n), b = to.v(p[0] + wd, p[1], p[2], tint(col, 0.8), n), e = to.v(q[0], q[1], q[2], col, n); to.tri(a, e, b);
     }
     // a fringe at the eave
     for (const [r, n, to] of throws(Math.round(L * 2 * 24), Math.round(L * 2 * 80))) for (let i = 0; i < n; i++) { const u = r() * 2 - 1, p = face(u, r.range(0.93, 1), side, 0.01), k = r.range(0.6, 1.2), wd = r.range(0.007, 0.016), dy = r.range(0.14, 0.34), n2 = [0, 0.4, side]; const a = to.v(p[0] - wd, p[1], p[2], tint(STRAW, k), n2), b = to.v(p[0] + wd, p[1], p[2], tint(STRAW, k), n2), e = to.v(p[0] + r.range(-0.03, 0.03), p[1] - dy, p[2] - side * r.range(-0.02, 0.1), tint(STRAW2, k), n2); to.tri(a, e, b); }

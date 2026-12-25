@@ -61,7 +61,9 @@ export function plants(zone: Zone): void {
   const r = rng('blades') as (() => number) & { range(a: number, b: number): number }, four = [0, 1, 2, 3];
   const grass = plantMaterial('grass', { through: 0.6, lift: 0.62, rough: 0.62, sway: 0.55, grown: true, air: AIR.grass }), stalk = plantMaterial('stalk', { through: 0.6, lift: 0.4, rough: 0.75, sway: 0.6, grown: true, air: AIR.grass }), corn = plantMaterial('corn', { through: 0.5, lift: 0.4, rough: 0.75, sway: 0.3, grown: true, air: AIR.corn });
   const tall = (x: number, z: number): number => map('grows', 3, x, z) * 1.2, span = (lo: number, hi: number, at: (x: number, z: number) => number) => ({ size: [lo, hi] as const, tall: (x: number, z: number) => (at(x, z) - lo) / (hi - lo) });
-  const add = (name: string, shapes: Mesh[], o: Omit<FieldOptions, 'height'>): void => zone.field(name, shapes, { height: (x, z) => height(x, z) - 0.015, ...o });
+  // The maps say things in steps that no eye sees: their last digits are noise, and noise is what a player would download.
+  const steps = (n: number, f: (x: number, z: number) => number) => (x: number, z: number): number => Math.round(f(x, z) * n) / n;
+  const add = (name: string, shapes: Mesh[], o: Omit<FieldOptions, 'height'>): void => zone.field(name, shapes, { height: steps(100, (x, z) => height(x, z) - 0.015), ...o });
 
   // Short grass is a field of its own. A shape shrinks as a whole, so tall grass made 12 cm high has blades of 3 mm, far less than a pixel.
   const sward = (x: number, z: number): number => smooth(0.02, 0.11, tall(x, z)), lawn = (x: number, z: number): number => 1 - smooth(0.17, 0.25, tall(x, z)), 
@@ -76,7 +78,7 @@ export function plants(zone: Zone): void {
     for (let i = 0; i < 5; i++) blade(t, i, k, r, { spread: 0.16, tall: [0.55, 1.15], width: [0.011, 0.018], parts: 3 });
     return t.mesh(`grass ${k}`, grass);
   }), {
-    perM2: 45, reach: 160, density: (x, z) => sward(x, z) * (1 - lawn(x, z)), tint: meadowTint(false),
+    perM2: 45, reach: 160, density: steps(16, (x, z) => sward(x, z) * (1 - lawn(x, z))), tint: meadowTint(false),
     ...span(0.08, 0.95, (x, z) => { const h = tall(x, z); return h * (1 + (noise(x * 0.62 + 2, z * 0.62 + 2) - 0.5) * smooth(0.12, 0.45, h)); }),
   });
 
@@ -121,6 +123,6 @@ export function plants(zone: Zone): void {
   // Last, so that the fields before it keep their places. Its blades hardly shade each other, so they are brighter than the meadow's.
   const cut = rng('lawn') as typeof r;
   add('lawn', four.map((k) => { const t = new Tuft(); t.foot = 0.5; for (let i = 0; i < 7; i++) blade(t, i, k, cut, { spread: 0.75, tall: [0.6, 1.3], width: [0.032, 0.048], parts: 2, bright: 1.8 }); return t.mesh(`lawn ${k}`, grass); }), {
-    perM2: 75, reach: 160, density: (x, z) => sward(x, z) * lawn(x, z), tint: meadowTint(true), ...span(0.05, 0.3, tall),
+    perM2: 75, reach: 160, density: steps(16, (x, z) => sward(x, z) * lawn(x, z)), tint: meadowTint(true), ...span(0.05, 0.3, steps(128, tall)),
   });
 }
