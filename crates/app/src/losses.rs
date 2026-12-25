@@ -35,6 +35,7 @@ pub enum Verdict {
 impl Losses {
     /// What went wrong, if anything did.
     pub fn judge(&mut self, heard: &mut Heard, engine: &Engine, is_seen: bool) -> Option<Verdict> {
+        heard.listen();
         let waits = is_seen && engine.now(Now::State) == RESTARTING;
         self.judge_at(Instant::now(), heard, waits)
     }

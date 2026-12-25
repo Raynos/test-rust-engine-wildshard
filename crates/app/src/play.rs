@@ -157,10 +157,11 @@ pub struct Heard {
     pub known: Option<String>,
     pub pools: Option<String>,
 }
-/// The file that a warning is about, as in `./data/village.wshard: status 404`.
-fn file_of(warning: &str) -> Option<String> {
-    let path = warning.strip_prefix("./data/")?.split_once(": ")?.0;
-    Some(path.split('?').next()?.to_string())
+/// The file that something is said about, as in `no hero: ./data/spirit.wshero: status 404`.
+fn file_of(said: &str) -> Option<String> {
+    let path = said.split_once("./data/")?.1;
+    let end = path.find([':', ' ', '?', ',']).unwrap_or(path.len());
+    Some(path[..end].to_string()).filter(|f| !f.is_empty())
 }
 impl Heard {
     pub fn hear(&mut self, s: Said) {
@@ -178,10 +179,8 @@ impl Heard {
                 if name == "pools" {
                     self.pools = Some(text.clone());
                 }
-                if let ("warning", Some(file)) = (&name[..], file_of(&text))
-                    && !self.lacks.contains(&file)
-                {
-                    self.lacks.push(file);
+                if name == "warning" {
+                    self.lack(&text);
                 }
                 if name == "again" {
                     self.again = Some(text.clone());
@@ -191,6 +190,20 @@ impl Heard {
                 }
                 self.log.push_back(format!("{name}: {text}"));
             }
+        }
+    }
+    /// What the engine only wrote into the console: a player of the app has none.
+    pub fn listen(&mut self) {
+        for e in stand::console::take_errors() {
+            self.lack(&e);
+        }
+    }
+    fn lack(&mut self, said: &str) {
+        if let Some(file) = file_of(said)
+            && !self.lacks.contains(&file)
+        {
+            self.log.push_back(format!("can't read: {said}"));
+            self.lacks.push(file);
         }
     }
     pub fn is_done(&self, id: u32) -> bool {
