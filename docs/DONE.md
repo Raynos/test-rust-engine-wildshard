@@ -377,8 +377,8 @@ from an older release says so.
 
 ## Mac app
 
-Missing for all nine: the app isn't on main and in no release. It stands on
-branches of its own.
+The app is on main since 25 December (`972cdcc6`): the build of `870889d0`, with
+release 44's world. For other people to have it, it still needs the signing key.
 
 - [ ] **An app with an icon** that starts with a double click, with the world
       inside.\
@@ -387,18 +387,26 @@ branches of its own.
       that opens the real window.\
       Proof: it starts on this Mac with the network off. For other Macs it
       needs a signing key, which only Jake can give.
-      The start with the network off is right on `97ebdc73`, without a window
+      On `870889d0`, the app on main, it isn't proven: with the network blocked
+      eight zones are right, then the app hung before Driftwood and never came
+      to the last two. The reason isn't found yet.
+      The start with the network off was right on `97ebdc73`, without a window
       and with the world of release 42: with the network blocked for the app
       alone it starts from its own world, and all ten zones are there, one
       place in each, 150 m flown, no error. The block was checked too: with it
       a try at this Mac and one outside fail, without it both succeed.
-      Missing: the double click with its real window, the same start again on
-      the app that goes to main, and for other Macs the signing key.
-- [ ] **It remembers** where you stood, as whom, the window and the settings.\
-      Who: Mac app. When: 25 December, 22:00. Needs: a
-      clean run over the five places, on the app that goes to main.\
+      Missing: the double click with its real window, all ten zones without a
+      network on the app on main, and for other Macs the signing key.
+- [x] **It remembers** where you stood, as whom, the window and the settings.
       Proof: closed and opened again at five places, once by a crash.
-      Missing: the five places.
+      `870889d0`, with release 44's world: closed and started again at five
+      places in 5 of the 10 zones (Village, Nalati, Driftwood, Pine Hollow,
+      Brasscap), four times by quitting and once by a crash. Each time the
+      place, the view, the hero, walking or flying, the name, the mouse, the
+      music, the numbers and the window's size came back as they were. Without
+      its file the same check turns red in all nine. Not looked at: a real
+      window on the screen. All of it ran without one, so the size is what the
+      app asked for.
 - [ ] **Heroes, rides, water, lifts, gliding, crates and board.**\
       Who: Mac app. When: not today; the hour follows on 26 December, 11:00.
       Needs: a way to play the page's film path in the app.\
@@ -434,11 +442,15 @@ branches of its own.
       loudspeaker, and whether a visit was a first one.
 - [ ] **It says what went wrong** and starts again after the graphics card is
       lost.\
-      Who: Mac app. When: 25 December, 22:00. Needs: a
-      clean run of both faults.\
+      Who: Mac app. When: with release 45, no hour yet; not today, because the
+      cure needs a new build. Needs: a message when a zone's file is missing.\
       Proof: both faults made on purpose.
-      Missing: the messages seen on the screen, for a damaged file and for a
-      lost card, and that "Start again" works.
+      On `870889d0`, without a window: the check with a lost card is right. Of
+      five faults in the world's files two are wrong: when a zone's file or its
+      tables are missing altogether, the app doesn't name them, neither in the
+      menu nor in flight. Half a file, a damaged one and a missing hero are
+      right.
+      Missing: those two messages, and then the whole run again.
 - [ ] **Smooth:** 120 pictures a second without a late one for 10 minutes over
       all ten zones.\
       Who: Mac app, then Jake. When: waits for Jake: the yes to a window on
