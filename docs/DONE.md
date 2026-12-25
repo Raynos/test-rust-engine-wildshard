@@ -349,11 +349,19 @@ have release 42's files, byte for byte. A number from an older release says so.
 - [ ] **Names over heads.**\
       Who: People. When: 25 December, 21:00, if the card is free for it by
       20:30; not at 17:30, because the first try ran on the wrong files. Needs:
-      the Village, and the cost of 200 names.\
+      the cost of 200 names.\
       Proof: two tabs, readable at 40 m, hidden behind a wall, and still at
       most 1.0 ms for 200 players.
       Over the inhabitants since release 38.
-      Missing: two tabs, 40 m, a wall, and the cost of 200.
+      On release 44's page (`8880352b`), 25 December, with two tabs on this
+      Mac, in 2 of 10 zones, pictures looked at. In the Village the name can be
+      read at 5 m and, in both tabs, at 40 m; it is gone at 46 m and behind a
+      house at 12.7 m, and back after one step out. The same in Cratefall, but
+      for the 46 m: there the other one stayed at 40 m on purpose, and that
+      check turned red. With everybody called the same, all three checks for a
+      name turned red. The check behind the wall was broken on purpose on
+      release 42 only.
+      Missing: the cost of 200.
 - [x] **Waving.** Proof: two tabs, on foot and from a mount, on a computer and
       with the button at phone size. `b6ac299b`, on release 40's page and files:
       11 of 11 waves seen in the other tab, the arm up in the picture, in 4 of
