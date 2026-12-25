@@ -13,7 +13,7 @@ import { tmpdir } from 'node:os';
 import { extname, join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { createGzip } from 'node:zlib';
-import { named } from './names.ts';
+import { givenOut } from './names.ts';
 import { online } from './online.ts';
 
 const [port, dist, data] = process.argv.slice(2);
@@ -34,7 +34,8 @@ function add(address: string, file: string): void {
   served.set(address, { file, size: s.size, tag: `${Math.floor(s.mtimeMs / 1000).toString(16)}-${s.size.toString(16)}`, changed: s.mtime.toUTCString() });
 }
 for (const n of readdirSync(dist)) add(`/${n}`, join(dist, n));
-for (const n of readdirSync(data)) if (/\.(wshard|wsworld|kinds|winds|water|carries|ways|tables|wshero|m4a|json|bin)$/.test(n)) add(`/data/${named(n)}`, join(data, n));
+const given = givenOut(data);
+for (const n of readdirSync(data)) if (/\.(wshard|wsworld|kinds|winds|water|carries|ways|tables|wshero|m4a|json|bin)$/.test(n)) add(`/data/${given(n)}`, join(data, n));
 for (const [name, text] of Object.entries(online(dist, data))) served.set(`/${name}`, { ...served.get('/index.html')!, file: undefined, text: Buffer.from(text), size: Buffer.byteLength(text) });
 served.set('/', served.get('/index.html')!);
 

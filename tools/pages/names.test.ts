@@ -6,7 +6,7 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSyn
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
-import { BEFORE, MADE, lay, lying, madeOf, named, note, stay, wrongNames } from './names.ts';
+import { BEFORE, MADE, givenOut, lay, lying, madeOf, named, note, stay, wrongNames } from './names.ts';
 import { online } from './online.ts';
 
 const work = mkdtempSync(join(tmpdir(), 'names-'));
@@ -20,7 +20,7 @@ const folder = (files: Record<string, string>) => {
 };
 /** Release 42 as it was online, and what 43 lays out: the Village is another one, Glowfen stays. */
 const OLD = { 'world.wsworld': 'w42', 'world.kinds': 'k42', 'world.ways': 'p42', 'village.tables': 'tv42', 'glowfen.tables': 'tg42', 'village.wshard': 'v42', 'glowfen.wshard': 'g' };
-const NEW = { 'world-43.wsworld': 'w43', 'world-43.kinds': 'k43', 'village-43.tables': 'tv43', 'glowfen-43.tables': 'tg43', 'village.wshard': 'v43', 'glowfen.wshard': 'g', 'rook.wshero': 'r' };
+const NEW = { 'world-43.wsworld': 'w43', 'world-43.kinds': 'k43', 'world-43.ways': 'p43', 'village-43.tables': 'tv43', 'glowfen-43.tables': 'tg43', 'village.wshard': 'v43', 'glowfen.wshard': 'g', 'rook.wshero': 'r' };
 const before = note(folder(OLD), 42, 'abc', '');
 const laid = () => { const old = folder(OLD), data = folder(NEW); lay(old, data, before); return data; };
 const wrong = (data: string, release?: number) => wrongNames(data, release, before, '-43');
@@ -49,15 +49,33 @@ test('red: an old file that is missing, changed, of no use, or stays too long', 
   const more = laid();
   writeFileSync(join(more, 'village.tables'), 'tv42');
   assert.deepEqual(wrong(more), ['village.tables has an old name and helps nobody']);
-  assert.match(wrong(laid(), 44).join(), /release 42 stay for the one release after it, and this is 44/);
-  assert.match(wrongNames(laid(), 43, null, '-43').join(), /world\.kinds has an old name/);
-  assert.match(wrongNames(laid(), 43, { ...before, made: '-43' }, '-43').join(), /today's own names/);
+  assert.match(wrong(laid(), 44).join(), /lists release 42, and this is 44/);
 });
 
-test('red: one of today\'s own names is missing', () => {
-  const data = laid();
-  rmSync(join(data, 'world-43.kinds'));
-  assert.deepEqual(wrong(data), ["world-43.kinds is missing, which this release's page asks for"]);
+test('a name stays only for the very same bytes', () => {
+  const online = note(folder(NEW), 43, 'def', '-43');
+  assert.deepEqual(stay(folder(NEW), online, '-43'), []);
+  assert.deepEqual(lay(undefined, folder(NEW), online, '-43'), []);
+  assert.deepEqual(wrongNames(folder(NEW), 44, online, '-43'), []);
+  for (const name of Object.keys(online.files)) assert.deepEqual(wrongNames(folder({ ...NEW, [name]: 'one byte' }), 44, online, '-43'), [`${name} has other bytes under a name that is online already: raise MADE in tools/pages/names.ts`]);
+  assert.match(wrongNames(laid(), 44, online, '-43').join(), /world\.kinds has an old name/);
+});
+
+test('red: one of today\'s own names is missing, and no old one takes its place', () => {
+  for (const name of ['kinds', 'ways']) {
+    const data = laid();
+    rmSync(join(data, `world-43.${name}`));
+    assert.deepEqual(wrong(data), [`world-43.${name} is missing, which this release's page asks for`]);
+    assert.equal(lying(data, `world.${name}`), join(data, named(`world.${name}`)));
+  }
+});
+
+/** A page before `prepare.ts` with the data after it: what `like.ts` and `line.ts` may be given. */
+test('a server gives out no old file under a new name', () => {
+  const made = Object.fromEntries(Object.entries({ ...OLD, 'music.m4a': 'm' }).map(([f, text]) => [named(f), text]));
+  const mixed = givenOut(folder({ ...OLD, ...made })), working = givenOut(folder(OLD));
+  for (const f of [...Object.keys(OLD), ...Object.keys(made)]) assert.equal(mixed(f), f);
+  for (const f of Object.keys(OLD)) assert.equal(working(f), named(f));
 });
 
 test('nothing is laid out from a folder that isn\'t what was online', () => {
@@ -67,12 +85,9 @@ test('nothing is laid out from a folder that isn\'t what was online', () => {
 });
 
 test('the repo\'s own list fits its names', () => {
-  if (BEFORE) {
-    assert.notEqual(BEFORE.made, MADE);
-    assert.ok(Object.values(BEFORE.files).every((s) => /^[0-9a-f]{64}$/.test(s)));
-  }
+  assert.ok(Object.values(BEFORE.files).every((s) => /^[0-9a-f]{64}$/.test(s)));
   const run = (...args: string[]) => spawnSync(process.execPath, ['--no-warnings', join(import.meta.dirname, 'names.ts'), ...args], { encoding: 'utf8' });
-  assert.deepEqual(run('list').stdout.split('\n').filter(Boolean), Object.keys(BEFORE?.files ?? {}));
+  assert.deepEqual(run('list').stdout.split('\n').filter(Boolean), BEFORE.made === MADE ? [] : Object.keys(BEFORE.files));
   assert.equal(run('check', folder(NEW)).status, 1);
   assert.equal(run('nonsense').status, 1);
 });
