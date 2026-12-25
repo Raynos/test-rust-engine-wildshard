@@ -221,7 +221,7 @@ than with the file that is online.
   middle between two posts up to 0.35 m of deck lie outside it. Whoever comes from the side without the gap gets onto that
   strip, the rail holds them there, and at a height of -67 m the shaft wipes them off. All who came in by the gap were kept.
   The cure is the zone's: something solid but unseen round the deck's edge, from post to post, with the gap left open. It
-  needs a cook of Mossgate. Not built yet.
+  is written on the branch `rail-cure` (`1a2cd44b`), and needs a cook of Mossgate; not cooked or ridden yet.
 
 Yes when nobody can stand outside that rail, the 704 rides and the root-lift's 64 have none wrong by the rules in [DONE.md](DONE.md), and
 the film shows all 11 lifts for one whole round each.
@@ -239,8 +239,10 @@ Yes when the same rides, from the same starts, leave none of them caught.
 of them; 2 get stuck, 54 never reached the ladder. For 45:
 
 - `eyrie-3` in Nalati: whoever climbs `eyrie-2` and comes down on `eyrie-3`'s outermost left edge circles there with S and
-  sideways together, at x -126, z -197, 73.5 m up; S alone gets them down. The trial is to make that wall narrower or to
-  move it off the ledge, in Nalati's list of walls.
+  sideways together, at x -126, z -197, 73.5 m up; S alone gets them down. Cure on the branch `narrow-wall` (`c88f37f5`):
+  the wall is 0.8 m wide instead of 1.2. With it 569 of 585 climbs on `eyrie-2` and `eyrie-3` came out right, 16 never
+  reached the wall and nobody got stuck. It needs the new list of walls and no cook. Still to do: the plain table, and
+  the same count with more people.
 - `hw_scramble` in Cratefall, right edge, x 131.5, z 89.65: 2 of 604 who got there hang under the wall's foot until they
   let go.
 - `eyrie-1` in Nalati: 24 of 315 come out wrong by the test, most because they touch the rock 4 to 6 cm deep while they
