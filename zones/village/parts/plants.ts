@@ -66,7 +66,11 @@ export function plants(zone: Zone): void {
   const add = (name: string, shapes: Mesh[], o: Omit<FieldOptions, 'height'>): void => zone.field(name, shapes, { height: steps(100, (x, z) => height(x, z) - 0.015), ...o });
 
   // Short grass is a field of its own. A shape shrinks as a whole, so tall grass made 12 cm high has blades of 3 mm, far less than a pixel.
-  const sward = (x: number, z: number): number => smooth(0.02, 0.11, tall(x, z)), lawn = (x: number, z: number): number => 1 - smooth(0.17, 0.25, tall(x, z)), 
+  // A map's samples are a metre or two apart, and between them it runs down evenly. So a sample keeps to the least round it, or blades stood over the beds and the paths.
+  const edged = (by: number) => (x: number, z: number): number => Math.min(...[[0, 0], [by, by], [-by, by], [by, -by], [-by, -by]].map(([a, b]) => smooth(0.02, 0.11, tall(x + a, z + b)))), sward = edged(0.35);
+  /** Round the path of the trailer and the crossroads the blades at your feet are mapped twice as finely as elsewhere: with a sample every 2 m they stood in the beds and on the path. */
+  const PATH = { centre: [-44, 54], size: [132, 132] } as const, outside = (x: number, z: number): number => (Math.abs(x + 44) < 66 && Math.abs(z - 54) < 66 ? 0 : smooth(0.02, 0.11, tall(x, z)));
+  const lawn = (x: number, z: number): number => 1 - smooth(0.17, 0.25, tall(x, z)), 
     // In steps of a 64th: a map of round numbers is a third smaller, and no eye sees it.
     meadowTint = (even: boolean) => (x: number, z: number): number[] => meadowShown(x, z, map('wear', 3, x, z), even).map((v) => Math.round((v / DIM) * 64) / 64);
   const blade = (t: Tuft, i: number, k: number, r2: typeof r, o: { spread: number; tall: readonly [number, number]; width: readonly [number, number]; parts: number; bright?: number; lean?: readonly [number, number]; vary?: boolean }): void => {
@@ -128,10 +132,12 @@ export function plants(zone: Zone): void {
   });
   // At your feet you see blades that bend. These stand all only a few metres round you, a quarter of them at twice that, and cost nothing farther off.
   const feet = rng('feet') as typeof r;
-  add('turf', four.map((k) => { const t = new Tuft(); t.foot = 0.25; for (let i = 0; i < 8; i++) blade(t, i, k, feet, { spread: 0.22, tall: [0.5, 1.35], width: [0.012, 0.02], parts: 3, bright: 1.75, lean: [0.35, 1.6], vary: true }); return t.mesh(`turf ${k}`, grass, true); }), {
-    perM2: 130, reach: 44, step: 2, density: steps(16, (x, z) => sward(x, z) * lawn(x, z)), tint: meadowTint(true), ...span(0.05, 0.3, steps(64, tall)),
-  });
-  add('thicket', four.map((k) => { const t = new Tuft(); for (let i = 0; i < 9; i++) blade(t, i, k, feet, { spread: 0.24, tall: [0.5, 1.2], width: [0.005, 0.0085], parts: 3, bright: 1.1, lean: [0.25, 1.15] }); return t.mesh(`thicket ${k}`, grass, true); }), {
-    perM2: 55, reach: 48, step: 2, density: steps(16, (x, z) => sward(x, z) * (1 - lawn(x, z))), tint: meadowTint(true), ...span(0.08, 0.95, steps(64, tall)),
-  });
+  const turf = four.map((k) => { const t = new Tuft(); t.foot = 0.25; for (let i = 0; i < 8; i++) blade(t, i, k, feet, { spread: 0.22, tall: [0.5, 1.35], width: [0.012, 0.02], parts: 3, bright: 1.75, lean: [0.35, 1.6], vary: true }); return t.mesh(`turf ${k}`, grass, true); });
+  const turfLook = { perM2: 130, reach: 44, tint: meadowTint(true), ...span(0.05, 0.3, steps(64, tall)) };
+  add('turf', turf, { ...turfLook, step: 2, density: steps(16, (x, z) => outside(x, z) * lawn(x, z)) });
+  add('turf by the path', turf, { ...turfLook, area: PATH, density: steps(16, (x, z) => sward(x, z) * lawn(x, z)) });
+  const thicket = four.map((k) => { const t = new Tuft(); for (let i = 0; i < 9; i++) blade(t, i, k, feet, { spread: 0.24, tall: [0.5, 1.2], width: [0.005, 0.0085], parts: 3, bright: 1.1, lean: [0.25, 1.15] }); return t.mesh(`thicket ${k}`, grass, true); });
+  const thicketLook = { perM2: 55, reach: 48, tint: meadowTint(true), ...span(0.08, 0.95, steps(64, tall)) };
+  add('thicket', thicket, { ...thicketLook, step: 2, density: steps(16, (x, z) => outside(x, z) * (1 - lawn(x, z))) });
+  add('thicket by the path', thicket, { ...thicketLook, area: PATH, density: steps(16, (x, z) => sward(x, z) * (1 - lawn(x, z))) });
 }

@@ -8,26 +8,32 @@ import { barrel, basket, cart, crop, gardens, hay, hen, hive, rails, sheep, sign
 import { rng } from '../trailer/rng.js';
 import { HOUSES, windmill } from '../trailer/village.js';
 import { noise2 } from '../trailer/rng.js';
-import { matterMaterial, plantMaterial, thatchMaterial } from '../shaders/index.ts';
+import { eavesMaterial, matterMaterial, plantMaterial, thatchMaterial } from '../shaders/index.ts';
 import { strawPicture } from './straw.ts';
 import { height } from './land.ts';
 import { smoke } from './smoke.ts';
 import { swing } from './trees.ts';
+import { eaveShade, type Eave } from './eaves.ts';
 
 const NAMES = ['wall', 'stone', 'wood', 'straw', 'thatch', 'straws', 'wisps', 'glass', 'cloth', 'leafy'] as const;
-type Kit = Record<(typeof NAMES)[number], any> & { turn(x: number, y: number, z: number, ry: number, fn: () => void): void };
+type Kit = Record<(typeof NAMES)[number], any> & { eaves: Eave[]; turn(x: number, y: number, z: number, ry: number, fn: () => void): void };
 export type Clear = (x: number, z: number) => boolean;
 
 /** Loose straws stand up to 0.66 m off a roof, as in the trailer. From afar that is a ring of specks, so there they sink into the roof. */
 const STRAWS = { thin: 40, gone: 60 };
 /** The stalks of a heap go in shares, one after the other, each sinking into the heap on its own stretch of the way. The round heap below them stays. */
-const HEAP: Leave[] = [[20, 35], [23, 37], [27, 40], [32, 44], [40, 55]], LOAD: Leave[] = [[25, 35], [32, 43], [42, 58]];
+const HEAP = shares(12, 18, 40), LOAD = shares(10, 22, 44);
 type Leave = [thin: number, gone: number];
+/** Nearly all of a stalk is under the skin a metre or two after it starts to sink. So with few shares each went in a burst: many small ones start at even distances. */
+function shares(n: number, from: number, to: number): Leave[] { return Array.from({ length: n }, (_, i) => { const thin = from + ((to - from) * i) / (n - 1); return [thin, Math.max(35, thin * 1.4)]; }); }
+/** How many dice the trailer's own houses throw. Ours throw fewer, and what stands at a door comes after them: at 9 of 13 it fell on the wrong side. */
+const THROWS = [273055, 166877, 294414, 171303, 175144, 155298, 178608, 159170, 174899, 158752, 251586, 171253, 155356];
 /** Metres from a heap's skin to the core that throws its shadow. */
 const CORE = 0.15;
 
 function kit(): Kit {
   const m = Object.fromEntries(NAMES.map((n) => [n, new Mesher()])) as unknown as Kit;
+  m.eaves = [];
   m.turn = (x, y, z, ry, fn) => { const q = new Matrix4().makeRotationY(ry).setPosition(x, y, z); for (const n of NAMES) m[n].push(q); fn(); for (const n of NAMES) m[n].pop(); };
   return m;
 }
@@ -38,7 +44,7 @@ export function worn(): void { WORN.push([9.6, 8.4, 8, 6.6, 1.9] as never); }
 export function village(zone: Zone, clear: Clear): void {
   const r = rng('village') as any;
   const mats: Record<string, Material> = {
-    wall: matterMaterial('plaster'), stone: matterMaterial('stone'), wood: matterMaterial('wood'), straw: matterMaterial('straw'), thatch: thatchMaterial(strawPicture(512)),
+    wall: matterMaterial('plaster'), eavesWall: eavesMaterial('plaster'), eavesWood: eavesMaterial('wood'), stone: matterMaterial('stone'), wood: matterMaterial('wood'), straw: matterMaterial('straw'), thatch: thatchMaterial(strawPicture(512)),
     // Wisps are loose straw too, but they don't leave with distance.
     // 'grass' in the name: the cook makes nothing solid of what grows. Without it every straw on a roof is something to stand on.
     straws: plantMaterial('loose straw grass', { through: 0.12, rough: 0.75, sway: 0 }), cloth: plantMaterial('washing', { through: 0.45, rough: 0.9, sway: 0.62 }), leafy: plantMaterial('vegetables', { through: 0.4, rough: 0.6, sway: 0.3 }),
@@ -53,7 +59,10 @@ export function village(zone: Zone, clear: Clear): void {
       const geometry = m[n].geometry({ normals: n === 'straw' || n === 'thatch' ? 'smooth' : 'keep' }) as BufferGeometry;
       if (n === 'cloth' || n === 'leafy') swing(geometry, (_x, _y, _z, extra) => extra * extra); else if (n === 'straws' || n === 'wisps') swing(geometry, () => 0); else geometry.deleteAttribute('extra');
       geometry.name = `${name} ${n}`;
-      const mesh = new Mesh(geometry, mats[n]); mesh.name = geometry.name;
+      const shaded = m.eaves.length > 0 && (n === 'wall' || n === 'wood'); if (shaded) eaveShade(geometry, m.eaves);
+      const mesh = new Mesh(geometry, mats[shaded ? (n === 'wall' ? 'eavesWall' : 'eavesWood') : n]); mesh.name = geometry.name;
+      // What hangs from an eave is thinner than a pixel of the shadow picture, which made blots of it. The wall's shader draws its shade.
+      if (m.eaves.length && (n === 'straws' || n === 'wisps')) castsShadow(mesh, false);
       if (n === 'wall' || n === 'stone' || n === 'wood') solid(mesh, { surface: n === 'wood' ? 'wood' : 'stone' });
       // The cook asks for light at a wall's points only, and a beam or a foot stone before one would darken a foot of wall. The roof goes on throwing its shade.
       if (name.startsWith('house') && (n === 'stone' || n === 'wood')) throwsShade(mesh, false);
@@ -68,7 +77,7 @@ export function village(zone: Zone, clear: Clear): void {
     if (zone.travel && straws) { straws.geometry.computeBoundingBox(); const c = straws.geometry.boundingBox!.getCenter(straws.position); straws.geometry.translate(-c.x, -c.y, -c.z); far(straws, 'none', STRAWS); }
     zone.scene.add(g);
   };
-  /** Deals the loose stalks of a heap out to as many meshes as there are stretches: every fifth to the first, and so on. A stalk is one triangle with three corners of its own. */
+  /** Deals the loose stalks of a heap out to as many meshes as there are stretches: one to the first, one to the second, and so on. A stalk is one triangle with three corners of its own. */
   const heaped = (g: Group, stretches: Leave[]): Group => {
     const straws = g.children.find((c) => c.name === `${g.name} straws`) as Mesh; if (!zone.travel) return g;
     // Seen from its back, a stalk asks for its sun a little way inside the heap, and its foot turned black. So the skin throws no shadow: a core a hand's breadth or two inside it does, down to the same foot, and the stalks throw none.
@@ -93,10 +102,10 @@ export function village(zone: Zone, clear: Clear): void {
 
   const mouths: [number, number, number][] = [];
   (HOUSES as unknown as { at: [number, number]; to: [number, number]; d: number; door?: number }[]).forEach((o, i) => roofed(`house ${i}`, (m) => {
-    const [x, z] = o.at, hr = rng('house' + i) as any;
+    const [x, z] = o.at, own = rng('house' + i) as any, hr = rng('house' + i) as any; for (let k = 0; k < THROWS[i]; k++) hr();
     const turn = Math.atan2(o.to[0] - x, o.to[1] - z);
     m.turn(x, height(x, z), z, turn, () => {
-      const [cx, cy, cz] = house(m, hr, o) as unknown as [number, number, number], s = Math.sin(turn), c = Math.cos(turn);
+      const [cx, cy, cz] = house(m, own, o) as unknown as [number, number, number], s = Math.sin(turn), c = Math.cos(turn);
       if (i % 5 !== 3) mouths.push([x + cx * c + cz * s, height(x, z) + cy, z - cx * s + cz * c]);     // one house in five has no fire
       const dx = (o.door ?? 0) + (hr() < 0.5 ? 1.5 : -1.6), dz = o.d / 2 + 0.55;
       if (hr() < 0.75) barrel(m, hr, dx, dz, hr.range(0.8, 1));

@@ -1,9 +1,10 @@
 // The easy-to-cross version: the same roads kept free twice as wide, nothing standing on them, tall banners at the gates and boards to ride.
-import { BoxGeometry, BufferAttribute, Color, CylinderGeometry, Group, Mesh, MeshStandardMaterial } from 'three';
+import { BoxGeometry, BufferAttribute, Color, CylinderGeometry, Group, Mesh } from 'three';
 import type { Zone } from '@engine2/sdk';
 import { ROADS } from '../trailer/ground.js';
 import { HOUSES } from '../trailer/village.js';
 import { matterMaterial, plantMaterial } from '../shaders/index.ts';
+import { hoverboard } from './board.ts';
 import { height } from './land.ts';
 import { swing } from './trees.ts';
 
@@ -29,7 +30,7 @@ export function crossing(zone: Zone): (x: number, z: number) => boolean {
 }
 
 function furnish(zone: Zone): void {
-  const wood = matterMaterial('wood'), cloth = plantMaterial('banner', { through: 0.45, rough: 0.9, sway: 1 }), tan = new MeshStandardMaterial({ name: 'board', color: '#8a6a44', roughness: 0.7 });
+  const wood = matterMaterial('wood'), cloth = plantMaterial('banner', { through: 0.45, rough: 0.9, sway: 1 });
   // Two banners at each gate, eighteen metres up, so the far gate shows from the near one.
   const banner = new Group(), sheet = new BoxGeometry(0.03, 7, 2.6, 1, 6, 4).translate(0, 14, 1.4);
   const paint = (g: BoxGeometry | CylinderGeometry, c: string): void => { const m = new Color(c).toArray(), n = g.getAttribute('position').count; g.setAttribute('color', new BufferAttribute(Float32Array.from({ length: n * 3 }, (_, i) => m[i % 3]), 3)); };
@@ -38,6 +39,6 @@ function furnish(zone: Zone): void {
   banner.add(new Mesh(pole, wood), new Mesh(swing(sheet, (_x, _y, z) => 0.35 * Math.max(0, z - 0.1)), cloth));
   const at: [number, number, number][] = [[-10, -244, 0], [10, -244, 0], [-10, 244, 0], [10, 244, 0], [-244, -10, 1], [-244, 10, 1], [244, -10, 1], [244, 10, 1]];
   zone.scatter('gate banners', banner, at.length, (p, i) => { const [x, z, side] = at[i]; p.position.set(x, height(x, z) - 0.3, z); p.rotation.y = side ? 0 : Math.PI / 2; });
-  const spots: [string, number, number, number][] = [['north', 3.5, -236, Math.PI], ['south', 3.5, 236, 0], ['east', 236, 3.5, Math.PI / 2], ['west', -236, 3.5, -Math.PI / 2], ['middle', 5, 2, 0]];
-  for (const [name, x, z, facing] of spots) { const g = new Group(), plank = new Mesh(new BoxGeometry(0.6, 0.08, 1.9), tan); plank.name = 'board'; g.add(plank); zone.ride(`board-${name}`, { kind: 'board', at: [x, height(x, z) + 0.45, z], facing, craft: g }); }
+  const spots: [string, number, number, number][] = [['north', 3.5, -236, Math.PI], ['south', 3.5, 236, 0], ['east', 236, 3.5, Math.PI / 2], ['west', -236, 3.5, -Math.PI / 2], ['middle', 13.2, 8.7, -1.1] /* past the well: small and in the shade from the film's path, in full view from the crossroads */];
+  for (const [name, x, z, facing] of spots) zone.ride(`board-${name}`, { kind: 'board', at: [x, height(x, z) + 0.45, z], facing, craft: hoverboard() });
 }

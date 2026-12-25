@@ -53,7 +53,10 @@ function strew(m, r, first, count, floor, w, c) {
 export function hay(m, r, x, y, z, rx, ry, rz, count = 700, c = STRAW) {
   const first = m.straw.i.length, big = ry > 1.5, slim = (ny) => (big ? 1 - 0.42 * Math.max(0, ny) ** 1.5 : 1); // a tall stack draws in to its pole
   if (big) { m.straw.tube([0, 0.2, 0.4, 0.6, 0.8, 0.93, 1].map((t) => { const b = Math.sqrt(1 - t * t); return [x, y + ry * (0.35 + 0.75 * t) - (t ? 0 : ry * 0.3), z, Math.max(0.05, rx * b * slim(t) * 0.97)]; }), 24, tint(c, 0.72)); m.wood.tube([[x, y, z, 0.07], [x, y + ry * 1.3, z, 0.05]], 6, OAK); }
-  else m.straw.stone(x, y + ry * 0.35, z, rx, ry * 0.75, rz, tint(c, 0.72), { seed: x + z, detail: 4, sharp: 0.15, flat: false });
+  else {
+    const from = m.straw.p.length; m.straw.stone(x, y + ry * 0.35, z, rx, ry * 0.75, rz, tint(c, 0.72), { seed: x + z, detail: 4, sharp: 0.15, flat: false });
+    for (let k = from + 1; k < m.straw.p.length; k += 3) m.straw.p[k] = Math.max(m.straw.p[k], y - 0.005);     // it lies on the boards and doesn't hang through them
+  }
   // The village's dice are thrown as often as they always were, or its hens and sheep would move. The straws have dice of their own.
   for (let i = 0; i < 900; i++) { r(); if (y + ry * 0.35 + (1 - r() * 1.15) * ry * 0.74 < y) continue; for (let k = 0; k < 4; k++) r(); }
   strew(m, rng(`hay ${rx}`), first, count, y, big ? 0.011 : 0.009, c);

@@ -94,6 +94,7 @@ function thatch(m, r, { w, d, h, pitch, seed, over = 0.62, end = 0.5, dormer = [
     for (let j = 0; j < nV; j++) for (let i = 0; i < nU; i++) { const a = grid[j][i], b = grid[j][i + 1], e = grid[j + 1][i + 1], f = grid[j + 1][i]; if (side > 0) m.thatch.quad(a, f, e, b); else m.thatch.quad(a, b, e, f); }
     // underside and the cut edge of the eave
     const low = []; for (let i = 0; i <= nU; i++) { const u = i / nU * 2 - 1, q = face(u, 1, side); low.push([m.straw.v(q[0], q[1], q[2], tint(STRAW2, 0.95), null), m.straw.v(q[0], q[1] - T * 0.45, q[2] - side * 0.14, tint(STRAW2, 0.8), null), m.straw.v(q[0] * 0.97, h + 0.12, side * (d - 0.1), tint(STRAW2, 0.3), null)]); }
+    m.eaves?.push(low.map((ids) => ids.map((k) => m.straw.p.slice(k * 3, k * 3 + 3))));
     for (let i = 0; i < nU; i++) for (let j = 0; j < 2; j++) { const a = low[i][j], b = low[i + 1][j], e = low[i + 1][j + 1], f = low[i][j + 1]; if (side > 0) m.straw.quad(a, f, e, b); else m.straw.quad(a, b, e, f); }
     // straws: each a thin blade lying down the slope and coming to a point, the last ones past the eave
     for (const [r, count, to] of throws(Math.round(L * slope * 14), Math.round(L * slope * 14))) for (let i = 0; i < count; i++) {

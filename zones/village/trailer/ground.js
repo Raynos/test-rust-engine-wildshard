@@ -182,8 +182,9 @@ function rolling(x, z) {
 }
 
 /** the ground's height: rolling land, plates lifted and tipped toward the rim, cracks */
+const PITS = [[-228.9, -70.5], [107.4, -236.5]];
 export function heightAt(x, z) {
-  let h = rolling(x, z);
+  let h = rolling(x, z), cut = 0;
   const rim = rimDistance(x, z);
   const free = smooth(10, 26, Math.max(0, roadDistance(x, z)));
   const strip = z < -30 ? (z < -236 ? 1 - smooth(62, 50, Math.abs(x)) : x > -30 && x < 56 ? Math.max(smooth(34, 56, x), smooth(-18, -30, x)) : 1) : 1;
@@ -193,10 +194,13 @@ export function heightAt(x, z) {
     const p = plate(x, z, 15), r1 = cell(p.id, 1), r2 = cell(p.id, 2) - 0.5, r3 = cell(p.id, 3) - 0.5;
     const lift = (r1 < 0.28 ? 1.4 + 3.6 * r1 / 0.28 : r1 > 0.7 ? -3.4 * (r1 - 0.7) / 0.3 : 0.4 * r2);
     h += near * (lift + (x - p.cx) * r2 * 0.28 + (z - p.cz) * r3 * 0.28);
-    h -= near * 3.2 * (1 - smooth(0.1, 0.9, p.joint));
+    cut = near * 3.2 * (1 - smooth(0.1, 0.9, p.joint));
   }
   const c = longCrack(x, z);
-  if (c < 1.2) h -= 4.5 * calm * (1 - smooth(-0.9, 0.25, c)) * strip - 0.16 * smooth(1.2, 0.4, c) * smooth(0.1, 0.5, c); // calm
+  if (c < 1.2) { cut += 4.5 * calm * (1 - smooth(-0.9, 0.25, c)) * strip; h += 0.16 * smooth(1.2, 0.4, c) * smooth(0.1, 0.5, c); } // calm
+  // where a long crack meets a joint they made a pit that one hardly found a way out of
+  for (const [px, pz] of PITS) { const by = 1 - smooth(9, 14, Math.hypot(x - px, z - pz)); if (by > 0) cut = lerp(cut, Math.min(cut, 0.7), by); }
+  h -= cut;
   // worn a hand deep by feet and wheels
   const w = Math.min(roadDistance(x, z), pathDistance(x, z));
   if (w < 0.7) h -= 0.07 * smooth(0.6, -0.5, w);

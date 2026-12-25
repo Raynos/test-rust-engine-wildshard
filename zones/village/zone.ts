@@ -10,6 +10,7 @@ import { crossing } from './parts/travel.ts';
 import { trees } from './parts/trees.ts';
 import { table, village, worn } from './parts/village.ts';
 import { SKY, heaped, sky } from './shaders/index.ts';
+import { AZIMUTH, ELEVATION } from './shaders/sun.ts';
 
 /** Linear light, not a screen colour. */
 const colour = (c: readonly number[]): Color => new Color(c[0], c[1], c[2]);
@@ -22,7 +23,7 @@ export default defineZone({
   worn();
 
   // A clear late morning. The numbers are the trailer's: sunlight, and its sky added up over the half dome.
-  zone.sun({ azimuth: 128, elevation: 42, colour: colour([1, 0.9, 0.74]), intensity: 5 });
+  zone.sun({ azimuth: AZIMUTH, elevation: ELEVATION, colour: colour([1, 0.9, 0.74]), intensity: 5 });
   zone.ambient(colour([0.368, 0.66, 1.387]), colour([0.34, 0.34, 0.17]));
   zone.sky({ zenith: colour(SKY.zenith), horizon: colour(SKY.horizon), ground: colour(SKY.below), shader: surface(sky, { clouds: heaped.paint() }) });
   zone.fog({ colour: colour([0.52, 0.68, 0.88]), density: 0.00023, start: 60, low: { density: 0.00022, height: 60 } });
