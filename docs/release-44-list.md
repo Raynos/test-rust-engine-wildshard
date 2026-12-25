@@ -8,6 +8,10 @@ The trailer has large white clouds standing over the horizon, ours are thin smea
 way into the village. Yes when the picture from the path holds beside the film, the price in milliseconds is known on the
 computer and on a phone, and each zone says for itself whether it has such clouds.
 
+Built on the branch `clouds44` (`0d2b97f1`), and its picture from the path is accepted. Still to cure: one patch of thin high
+cloud has a slightly hard edge, seen from the footpath when looking away from the sun, at the upper right. Yes when its
+edge is as soft there as the film's thin clouds.
+
 **Their shade on the land.** In the film the grass by the path lies in half sun. That shade is no cloud's: it is a noise
 pattern over the ground, its broadest patches about 240 m wide, and it takes away up to half the sunlight. The Village's
 own shaders get the same pattern at the same depth, standing still, and darken each surface by the sun's share of its
