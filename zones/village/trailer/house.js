@@ -7,6 +7,12 @@ const OAK = hex(0x5b4330), OLD = hex(0x7a6350), STONE = [hex(0xa29682), hex(0x8b
 const WALLS = [0xe9dcc0, 0xe4d2ad, 0xdcc3a0, 0xefe6d2, 0xd9b98f], SHUTTERS = [0x4f6f78, 0x7d3b2c, 0x52683b, 0x8a6a34, 0x3f5a6b];
 const STRAW = hex(0xb08f56), STRAW2 = hex(0x8a6e44), RIDGE = hex(0x9c7b45);
 
+/** Small round flowers over leaves, as many as the film has. Their dice are their own: the house's are still thrown as often as before, or its barrel and bench would move. */
+function flowers(r, hw, hh, put) {
+  for (let i = 0; i < 16; i++) put(r.range(-hw, hw), 0.08 - hh + r() * 0.13, 0.24 + r.range(-0.1, 0.13), 0.055, hex(0x4d7a2a, r.range(0.7, 1.2)), i);
+  for (let i = 0; i < 24; i++) put(r.range(-hw, hw), 0.15 - hh + r() * 0.17, 0.24 + r.range(-0.12, 0.16), 0.034, hex(r.pick([0xd8342c, 0xe9e2d6, 0xd85a8a, 0xe7b02c])), i);
+}
+
 /** one room-block: walls from -w..w by -d..d, roof along x. m = { wall, stone, wood, straw, straws } meshers */
 function block(m, r, o) {
   const { w, d, h, pitch, seed, wall, door = null, windows = [], half = true, foot = 0.55, shutter, skip = [] } = o;
@@ -15,14 +21,16 @@ function block(m, r, o) {
   for (const [ax, az, bx, bz, side] of [[-w, d, w, d, 'f'], [w, -d, -w, -d, 'b'], [w, d, w, -d, 'r'], [-w, -d, -w, d, 'l']]) {
     if (skip.includes(side)) continue;
     const L = Math.hypot(bx - ax, bz - az), ux = (bx - ax) / L, uz = (bz - az) / L;
+    // A stone's back faces the house and is left out, but at a corner and beside the door you see round it.
+    const whole = (c) => c < 0.75 || c > L - 0.75 || (door && side === 'f' && Math.abs(-w + c - door.x) < 1.2);
     for (let row = 0, y = -0.35; row < 3; row++) { const hh = [0.36, 0.3, 0.26][row]; let t = -0.1 + r() * 0.2;
       while (t < L) { const l = r.range(0.28, 0.6), c = t + l / 2;
-        if (!(door && side === 'f' && Math.abs(-w + c - door.x) < 0.6 && y > -0.2)) m.stone.stone(ax + ux * c + uz * -0.02, y + hh / 2, az + uz * c + ux * 0.02, side === 'f' || side === 'b' ? l * 0.56 : 0.2, hh * 0.58, side === 'f' || side === 'b' ? 0.2 : l * 0.56, tint(r.pick(STONE), r.range(0.8, 1.15)), { seed: seed + t * 7 + row, detail: 1, sharp: 0.55 });
+        if (!(door && side === 'f' && Math.abs(-w + c - door.x) < 0.6 && y > -0.2)) m.stone.stone(ax + ux * c + uz * -0.02, y + hh / 2, az + uz * c + ux * 0.02, side === 'f' || side === 'b' ? l * 0.56 : 0.2, hh * 0.58, side === 'f' || side === 'b' ? 0.2 : l * 0.56, tint(r.pick(STONE), r.range(0.8, 1.15)), { seed: seed + t * 7 + row, detail: row ? 2 : 1, sharp: 0.55, hidden: whole(c) ? null : [uz, 0, -ux] });
         t += l; }
       y += hh; }
   }
   // walls, in strips so the limewash swells and sags
-  const strip = (A, B, y0, topAt) => { const n = Math.ceil(Math.hypot(B[0] - A[0], B[1] - A[1]) / 1.1), rows = 3; let prev = null; const L = Math.hypot(B[0] - A[0], B[1] - A[1]), nx = (B[1] - A[1]) / L, nz = -(B[0] - A[0]) / L;
+  const strip = (A, B, y0, topAt) => { const n = Math.ceil(Math.hypot(B[0] - A[0], B[1] - A[1]) / 0.35), rows = 9; let prev = null; const L = Math.hypot(B[0] - A[0], B[1] - A[1]), nx = (B[1] - A[1]) / L, nz = -(B[0] - A[0]) / L;
     for (let i = 0; i <= n; i++) { const t = i / n, x = A[0] + (B[0] - A[0]) * t, z = A[1] + (B[1] - A[1]) * t, top = topAt(t), col = []; for (let j = 0; j <= rows; j++) { const y = y0 + (top - y0) * j / rows, b = 0.035 * noise2(x * 1.3 + z * 1.1 + seed, y * 1.4 + seed); col.push(m.wall.v(x - nx * b, y, z - nz * b, tint(wall, 0.96 + 0.08 * noise2(x * 3 + seed, y * 3 + z)), [-nx, 0, -nz])); }
       if (prev) for (let j = 0; j < rows; j++) m.wall.quad(prev[j], col[j], col[j + 1], prev[j + 1]); prev = col; } };
   strip([-w, d], [w, d], foot - 0.15, () => h + 0.1); strip([w, -d], [-w, -d], foot - 0.15, () => h + 0.1);
@@ -56,7 +64,8 @@ function block(m, r, o) {
     for (const s of [-1, 1]) { at(s * (hw + 0.05), y, 0.05, 0.06, hh + 0.1, 0.05, tint(OAK, 1.1)); for (let i = 0; i < 3; i++) at(s * (hw + 0.2 + i * 0.12), y, 0.07 + 0.01 * i, 0.055, hh + 0.04, 0.02, tint(hex(shutter), r.range(0.85, 1.12))); at(s * (hw + 0.32), y + 0.22, 0.105, 0.17, 0.035, 0.012, tint(hex(shutter), 0.75)); at(s * (hw + 0.32), y - 0.22, 0.105, 0.17, 0.035, 0.012, tint(hex(shutter), 0.75)); }
     at(0, y + hh + 0.06, 0.06, hw + 0.12, 0.06, 0.06, tint(OAK, 1.1)); at(0, y - hh - 0.06, 0.1, hw + 0.14, 0.05, 0.12, tint(OAK, 1.1));
     if (q.box !== false) { at(0, y - hh - 0.02, 0.24, hw + 0.02, 0.09, 0.1, tint(OLD, 0.9));
-      for (let i = 0; i < 12; i++) { const x = r.range(-hw, hw), zz = 0.24 + r.range(-0.12, 0.16), yy = y - hh + 0.1 + r() * 0.2, f = r() < 0.55, c = f ? hex(r.pick([0xd8342c, 0xe9e2d6, 0xd85a8a, 0xe7b02c])) : hex(0x4d7a2a, r.range(0.7, 1.2)), s = f ? 0.055 : 0.08; at(x, yy, zz, s, s * 0.7, s, c, m.wood, { bevel: s * 0.5 }); } }
+      for (let i = 0; i < 12; i++) { const x = r.range(-hw, hw), zz = 0.24 + r.range(-0.12, 0.16), yy = y - hh + 0.1 + r() * 0.2, f = r() < 0.55, c = f ? hex(r.pick([0xd8342c, 0xe9e2d6, 0xd85a8a, 0xe7b02c])) : hex(0x4d7a2a, r.range(0.7, 1.2)), s = f ? 0.055 : 0.08; void [x, zz, yy, c, s]; }
+      flowers(rng(`box ${seed + along * 7 + side * 3 + (q.z ?? 0)}`), hw, hh, (x, yy, zz, s, c, k) => (q.z ? m.wood.stone(along + x * q.z, y + yy, q.z * (d + zz), s, s * 0.8, s, c, { detail: 1, sharp: 0.2, flat: false, seed: k }) : m.wood.stone(side * (w + zz), y + yy, along - x * side, s, s * 0.8, s, c, { detail: 1, sharp: 0.2, flat: false, seed: k }))); }
   }
 }
 
@@ -84,7 +93,7 @@ function thatch(m, r, { w, d, h, pitch, seed, over = 0.62, end = 0.5, dormer = [
     for (let j = 0; j <= nV; j++) { const row = [], v = j / nV; for (let i = 0; i <= nU; i++) { const u = i / nU * 2 - 1, q = face(u, v, side), k = 0.75 + 0.3 * noise2(q[0] * 0.9 + seed, v * 3) - 0.2 * (v > 0.96 ? 1 : 0); row.push(m.thatch.uv(m.thatch.v(...q, tint(STRAW2, k), null), (q[0] + seed * 0.37) / THATCH, (v * slope + side * 0.6) / THATCH)); } grid.push(row); }
     for (let j = 0; j < nV; j++) for (let i = 0; i < nU; i++) { const a = grid[j][i], b = grid[j][i + 1], e = grid[j + 1][i + 1], f = grid[j + 1][i]; if (side > 0) m.thatch.quad(a, f, e, b); else m.thatch.quad(a, b, e, f); }
     // underside and the cut edge of the eave
-    const low = []; for (let i = 0; i <= nU; i++) { const u = i / nU * 2 - 1, q = face(u, 1, side); low.push([m.straw.v(q[0], q[1], q[2], tint(STRAW2, 0.75), null), m.straw.v(q[0], q[1] - T * 0.45, q[2] - side * 0.14, tint(STRAW2, 0.5), null), m.straw.v(q[0] * 0.97, h + 0.12, side * (d - 0.1), tint(STRAW2, 0.3), null)]); }
+    const low = []; for (let i = 0; i <= nU; i++) { const u = i / nU * 2 - 1, q = face(u, 1, side); low.push([m.straw.v(q[0], q[1], q[2], tint(STRAW2, 0.95), null), m.straw.v(q[0], q[1] - T * 0.45, q[2] - side * 0.14, tint(STRAW2, 0.8), null), m.straw.v(q[0] * 0.97, h + 0.12, side * (d - 0.1), tint(STRAW2, 0.3), null)]); }
     for (let i = 0; i < nU; i++) for (let j = 0; j < 2; j++) { const a = low[i][j], b = low[i + 1][j], e = low[i + 1][j + 1], f = low[i][j + 1]; if (side > 0) m.straw.quad(a, f, e, b); else m.straw.quad(a, b, e, f); }
     // straws: each a thin blade lying down the slope and coming to a point, the last ones past the eave
     for (const [r, count, to] of throws(Math.round(L * slope * 14), Math.round(L * slope * 22))) for (let i = 0; i < count; i++) {
@@ -93,7 +102,12 @@ function thatch(m, r, { w, d, h, pitch, seed, over = 0.62, end = 0.5, dormer = [
       const a = to.v(p[0] - wd, p[1], p[2], tint(col, 0.8), n), b = to.v(p[0] + wd, p[1], p[2], tint(col, 0.8), n), e = to.v(q[0], q[1], q[2], col, n); to.tri(a, e, b);
     }
     // a fringe at the eave
-    for (const [r, n, to] of throws(Math.round(L * 2 * 24), Math.round(L * 2 * 52))) for (let i = 0; i < n; i++) { const u = r() * 2 - 1, p = face(u, r.range(0.93, 1), side, 0.01), k = r.range(0.6, 1.2), wd = r.range(0.009, 0.021), dy = r.range(0.14, 0.34), n2 = [0, 0.4, side]; const a = to.v(p[0] - wd, p[1], p[2], tint(STRAW, k), n2), b = to.v(p[0] + wd, p[1], p[2], tint(STRAW, k), n2), e = to.v(p[0] + r.range(-0.03, 0.03), p[1] - dy, p[2] - side * r.range(-0.02, 0.1), tint(STRAW2, k), n2); to.tri(a, e, b); }
+    for (const [r, n, to] of throws(Math.round(L * 2 * 24), Math.round(L * 2 * 52))) for (let i = 0; i < n; i++) { const u = r() * 2 - 1, p = face(u, r.range(0.93, 1), side, 0.05), k = r.range(0.6, 1.2), wd = r.range(0.009, 0.019), dy = r.range(0.14, 0.34), n2 = [0, 0.4, side]; const a = to.v(p[0] - wd, p[1], p[2], tint(STRAW, k), n2), b = to.v(p[0] + wd, p[1], p[2], tint(STRAW, k), n2), e = to.v(p[0] + r.range(-0.03, 0.03), p[1] - dy, p[2] - side * r.range(-0.02, 0.1), tint(STRAW2, k), n2); to.tri(a, e, b); }
+    // Under it hang two closer layers: the film has two hundred thin straws on a metre, and nothing of the quilt's cut edge shows between them. The broad wisps stay at any distance and throw the fringe's shade on the wall.
+    for (const [to, many, v0, v1, lift, back, lo, hi, dark, light, thin, fat] of [[m.wisps, 20, 0.985, 1, 0.02, 0.07, 0.24, 0.46, 0.6, 0.95, 0.026, 0.044], [m.straws, 48, 0.95, 0.99, 0.045, 0.02, 0.24, 0.46, 0.7, 1.15, 0.011, 0.02]]) for (let i = 0, n = Math.round(L * 2 * many); i < n; i++) {
+      const u = (i + own()) / n * 2 - 1, p = face(u, own.range(v0, v1), side, lift), k = own.range(dark, light), wd = own.range(thin, fat), dy = own.range(lo, hi), n2 = [0, 0.4, side], c0 = own() < 0.18 ? hex(0xd9bd80) : own() < 0.3 ? STRAW2 : STRAW;
+      const a = to.v(p[0] - wd, p[1], p[2], tint(c0, k * 0.85), n2), b = to.v(p[0] + wd, p[1], p[2], tint(c0, k * 0.85), n2), e = to.v(p[0] + own.range(-0.04, 0.04), p[1] - dy, p[2] - side * (back + own.range(-0.03, 0.05)), tint(c0, k), n2); to.tri(a, e, b);
+    }
     // the ridge roll, cut in scallops and pinned with hazel rods
     const R = 12; for (let i = 0; i < R * 3; i++) { const u0 = (i / (R * 3) * 2 - 1) * 0.97, u1 = ((i + 1) / (R * 3) * 2 - 1) * 0.97, cut = (u) => 0.15 + 0.05 * Math.abs(Math.sin((u + 1) * R * 0.5 * Math.PI)); const a = face(u0, 0, side, 0.07), b = face(u1, 0, side, 0.07), e = face(u1, cut(u1), side, 0.07), f = face(u0, cut(u0), side, 0.07), e2 = face(u1, cut(u1), side, 0), f2 = face(u0, cut(u0), side, 0); const col = tint(RIDGE, 0.85 + 0.25 * noise2(i * 1.7, seed)), pts = side > 0 ? [a, f, e, b] : [a, b, e, f], lip = side > 0 ? [f, f2, e2, e] : [f, e, e2, f2]; m.straw.face(pts, col); m.straw.face(lip, tint(col, 0.6)); }
     for (const v of [0.05, 0.115]) { let last = null; for (let i = 0; i <= 7; i++) { const q = face((i / 7 * 2 - 1) * 0.96, v, side, 0.1); if (last) m.wood.beam(last, q, 0.03, 0.03, tint(OLD, 0.9), { bevel: 0.006 }); last = q; } }

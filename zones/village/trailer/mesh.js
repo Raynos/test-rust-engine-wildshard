@@ -91,14 +91,15 @@ export class Mesher {
   }
 
   /** a stone: a ball of points pushed about until it looks broken, not rolled */
-  stone(cx, cy, cz, rx, ry, rz, c, { seed = 0, detail = 1, sharp = 0.5, flat = true, top = null, extra = 0 } = {}) {
+  stone(cx, cy, cz, rx, ry, rz, c, { seed = 0, detail = 1, sharp = 0.5, flat = true, top = null, extra = 0, hidden = null } = {}) {
     const g = stones(Math.max(0, detail - 1)), pos = g.p.map((q, k) => {
       let d = 1; // cut the ball with a few planes
       for (let j = 0; j < 9; j++) { const a = noise2(j * 5.1 + seed, 1.3) * 9, b = noise2(j * 3.7 - seed, 7.9) * 1.6, n = [Math.cos(a) * Math.cos(b), Math.sin(b), Math.sin(a) * Math.cos(b)], o = 0.62 + 0.3 * Math.abs(noise2(j * 2.3 + seed * 1.7, 3.3)), dot = q[0] * n[0] + q[1] * n[1] + q[2] * n[2]; if (dot > 0.05) d = Math.min(d, o / dot); }
       d = 1 + (d - 1) * sharp + 0.06 * noise2(q[0] * 3 + seed, q[1] * 3 + q[2] * 2.2 + k * 0);
       return [cx + q[0] * rx * d, cy + q[1] * ry * d, cz + q[2] * rz * d];
     });
-    if (flat) for (const [a, b, d] of g.f) { const u = pos[a], v = pos[b], w = pos[d]; const up = (v[2] - u[2]) * (w[0] - u[0]) - (v[0] - u[0]) * (w[2] - u[2]), l = Math.hypot(up, (v[1] - u[1]) * (w[2] - u[2]) - (v[2] - u[2]) * (w[1] - u[1]), (v[0] - u[0]) * (w[1] - u[1]) - (v[1] - u[1]) * (w[0] - u[0])) || 1;
+    // `hidden`: a direction from which nobody looks. Faces that only show from there are left out.
+    if (flat) for (const [a, b, d] of g.f) { const u = pos[a], v = pos[b], w = pos[d]; if (hidden && [0, 1, 2].reduce((q, k) => q + (g.p[a][k] + g.p[b][k] + g.p[d][k]) / 3 * hidden[k], 0) > 0.3) continue; const up = (v[2] - u[2]) * (w[0] - u[0]) - (v[0] - u[0]) * (w[2] - u[2]), l = Math.hypot(up, (v[1] - u[1]) * (w[2] - u[2]) - (v[2] - u[2]) * (w[1] - u[1]), (v[0] - u[0]) * (w[1] - u[1]) - (v[1] - u[1]) * (w[0] - u[0])) || 1;
       this.face([u, v, w], top && up / l > 0.55 ? top : c, extra); }
     else { const ids = pos.map((q, k) => this.v(...q, c, g.p[k], extra)); for (const [a, b, d] of g.f) this.tri(ids[a], ids[b], ids[d]); }
     return this;
