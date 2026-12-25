@@ -855,8 +855,9 @@ fn renew_group(src: &Source<'_>, plans: &[Vec<Plan>], g: u32) -> Result<(Group, 
                     let n = Vec3::from(decode_normal([a.look[1] as i8, (a.look[1] >> 8) as i8]));
                     let m = Vec3::from(decode_normal([want[1] as i8, (want[1] >> 8) as i8]));
                     let turned = n.dot(m).clamp(-1.0, 1.0).acos().to_degrees().round() as u32;
-                    // Two surfaces without a look of their own say in u how much they are ground.
-                    let bare = c.material == BAKED && a.material == BAKED && !o.has_uv();
+                    // A surface without a look of its own says in u how much it is ground, and reads its end's u as that
+                    // too, whatever the end belongs to.
+                    let bare = c.material == BAKED && !o.has_uv();
                     let ground = if bare { ((a.uv[0] - uv[0]).abs() * 255.0).round() as u32 } else { 0 };
                     let slid = if o.has_uv() { (a.uv[0] - uv[0]).hypot(a.uv[1] - uv[1]).min(1e3) } else { 0.0 };
                     // The look counts first. Coordinates of another material mean nothing.
