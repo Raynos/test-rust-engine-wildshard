@@ -187,9 +187,9 @@ have release 42's files, byte for byte. A number from an older release says so.
 
 - [ ] **All 28 ladders, up and down,** on and off at both ends, for the spirit
       and every hero.\
-      Who: Ladders and lifts. When: with release 45, no hour yet; not today,
-      because climbs still go wrong at three walls in Nalati. Needs: all 28
-      right for people who come running, then the film.\
+      Who: Ladders and lifts. When: 26 December, 21:00, with release 45; not
+      today, because climbs still go wrong at three walls in Nalati. Needs: all
+      28 right for people who come running, then the film.\
       Proof: one table from the ladder test, no gap in it: each taken at its
       left edge, right edge and middle, standing and running, and a film from
       the page.
@@ -234,8 +234,9 @@ have release 42's files, byte for byte. A number from an older release says so.
       the spirit and all eight heroes. The six from release 42 don't count any
       more, because the walker has changed.
 - [ ] **Lifts keep you,** wherever you stand on them.\
-      Who: Ladders and lifts. When: with release 45, no hour yet; not today,
-      because 5 of 704 rides are still wrong. Needs: a cure for these five.\
+      Who: Ladders and lifts. When: 26 December, 21:00, with release 45; not
+      today, because 5 of 704 rides are still wrong. Needs: a cure for these
+      five.\
       Proof: ten rounds each in the real zones from places all over the deck,
       its edges too: standing, walking, running, on the board and jumping on
       late; no head in a beam; and a film from the page.
@@ -341,8 +342,9 @@ have release 42's files, byte for byte. A number from an older release says so.
       also kept them from the second tab, not only from who came later.
 - [ ] **Others look right:** boats follow the waves, riders lean, and nobody
       starts as a pale figure.\
-      Who: People. When: not today, because boats on the waves come with
-      release 45. Needs: a boat that follows the waves, seen from two tabs.\
+      Who: People. When: 26 December, 21:00, if boats on the waves are on main
+      by 11:00 and ride in release 45; if not, with release 46. Needs: a boat
+      that follows the waves, seen from two tabs.\
       Proof: pictures from two tabs.
 - [ ] **Names over heads.**\
       Who: People. When: 25 December, 21:00, if the card is free for it by
@@ -451,8 +453,9 @@ people to have it, it still needs the signing key.
       loudspeaker, and whether a visit was a first one.
 - [ ] **It says what went wrong** and starts again after the graphics card is
       lost.\
-      Who: Mac app. When: with release 45, no hour yet; not today, because the
-      cure needs a new build. Needs: a message when a zone's file is missing.\
+      Who: Mac app. When: 26 December, 21:00, with release 45; not today,
+      because the cure needs a new build. Needs: a message when a zone's file
+      is missing.\
       Proof: both faults made on purpose.
       On `870889d0`, without a window: the check with a lost card is right. Of
       five faults in the world's files two are wrong: when a zone's file or its
@@ -498,12 +501,6 @@ people to have it, it still needs the signing key.
 
 ## The end
 
-- [ ] **No unknown error report** for 48 hours after the last release.\
-      Who: Release. When: 27 December, 17:12; release 45 goes up after that,
-      unless there is a hole or a fall. Needs: 48 hours without a new kind of
-      error.\
-      Missing: the 48 hours. Release 44.1 went online on 25 December at 17:12.
-      They begin anew with each release.
 - [ ] **All tests green** on this Mac on the last commit, and the README says
       how to build a zone.\
       Who: Release. When: 25 December, 22:00, on release 44's commit. Needs:
@@ -581,6 +578,13 @@ few places were looked at.
       and Signal Dunes: none here. Films: two-tabs-<zone>.jpg. With places
       told 2 m wrong by the server every line on foot and on a mount goes red
       (tried in Cratefall; not tried on a lift or in the water).
+
+## Last of all
+
+- [ ] **No unknown error report** for 48 hours after the last release.\
+      Who: Release. When: last of all, without an hour, because every release
+      begins the 48 hours anew. Needs: the last release, then 48 hours without a
+      new kind of error.
 
 ## Done
 
