@@ -911,6 +911,21 @@ some 40 to 70 m of the player as near shade, and leaves it dark. Ours counts onl
 
 ## After the recook
 
+- **Pine Hollow, number 1: no slabs behind the cliffs.** The back that 10417dd1 drew (5a) is
+  a cone behind the rock, half as deep again. Where a cliff leans or stands free it stands
+  out of the ground as a big flat slab with creases like a fan. That is why release 40
+  kept the zone's file of 37. Seen in pictures at the gate (196, 10, 35), at the pond's
+  cliff (-64.7, 4, 142.7), and at (-126.9, 71, -136.5), (-143, 71, -113) and
+  (104, 31, -236). Counted in the pack: the three cliff shapes have such a back at 170
+  places. **Cure, in the source, not built and not cooked yet:** no back at all. The cliffs'
+  rock has two sides, so from behind one sees rock, and both sides hold people.
+  **Proof it needs:** the walkers behind the cliffs and the riders' two traps of section 5
+  (a shell with two sides may hold somebody inside its hollow), and pictures of these five
+  places from in front and from behind.
+- **Pine Hollow, the crag's tunnel** (121, 13, -120): in the file that stayed behind, a
+  grey-green post covers part of the arch. Most likely it is the new wall of the giant
+  tree's wood, where the stair cuts through it (dc04360d: 132 m2 new in the pack, bark with
+  upright grain). Walks passed there. Look at it before the next cook all the same.
 - **All zones, the order in the file:** pieces that are seen together should lie side by
   side. Today what the first view wants is scattered over the file, so a first visit at
   50 Mbit/s asks for 1,200 to 1,600 runs of pieces, although each may skip 96 KB (four

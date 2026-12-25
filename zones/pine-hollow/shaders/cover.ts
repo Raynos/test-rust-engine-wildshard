@@ -80,4 +80,4 @@ fn surface_pine_rock(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   return s;
 }`,
 });
-export const rockMaterial = (rockA: Texture, rockN: Texture, mossA: Texture, moss = 1, scale = 0.15): SurfaceMaterial => surface(rock, { rockA, rockN, mossA, moss, scale }, { name: `granite ${moss}` });
+export const rockMaterial = (rockA: Texture, rockN: Texture, mossA: Texture, moss = 1, scale = 0.15, side: 'front' | 'double' = 'front'): SurfaceMaterial => surface(rock, { rockA, rockN, mossA, moss, scale }, { name: `granite ${moss}${side === 'double' ? ' both sides' : ''}`, side });
