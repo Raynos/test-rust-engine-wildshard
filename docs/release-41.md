@@ -16,6 +16,8 @@ Smaller and quicker than 40: what is proven goes, and nothing waits for the reco
 - **The middle pool** fills gaps in turns too, and a page that went down to smaller pools tries the larger ones again
 - **Whoever lands and stands still** is seen by others looking where their own eyes do, not along their last flight. This
   only shows where people see each other, which the public page doesn't have
+- **Others stand there as themselves sooner:** after 0.8 s instead of 2.75 s in one visit on this Mac. Until then they are
+  pale spirits. This too only shows where people see each other
 
 | 20 Mbit/s, 120 ms a request | 40 | 41 |
 | --- | --- | --- |
