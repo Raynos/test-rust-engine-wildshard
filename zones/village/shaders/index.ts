@@ -83,27 +83,30 @@ const matter = wgsl({ name: 'village_matter', params: matterParams, code: matter
  * stripe is less than two pixels wide it has gone over into the mean of all. */
 const eaves = wgsl({
   name: 'village_eaves', params: matterParams, extra: ['eave'],
-  code: `fn village_eaves_straws(r: f32, v: f32, gap: f32, wide: f32, short: f32, long: f32, lean: f32, soft: f32, own: f32) -> f32 {
-  let first = floor(r / gap - 0.5); var most = 0.0;
+  code: `// How much light the straws of one layer leave at r, v metres below the edge: each its own width, blur (1.5 to 3.5 cm), length and strength; a third fade out before their end, a quarter are broken in the middle.
+fn village_eaves_straws(r: f32, v: f32, gap: f32, wide: f32, short: f32, long: f32, soft: f32, own: f32) -> f32 {
+  let first = floor(r / gap - 0.5); var light = 1.0;
   for (var k = 0; k < 2; k++) {
-    let cell = first + f32(k); let a = ws_hash2(vec2f(cell, own)); let b = ws_hash2(vec2f(cell, own + 1.0)); let c = ws_hash2(vec2f(cell, own + 2.0));
-    let long_here = mix(short, long, b); let half = wide * (0.7 + 0.6 * c) * (1.0 - 0.5 * v / long_here);
-    let off = abs(r - (cell + 0.5 + 0.8 * (a - 0.5)) * gap - v * (lean + 0.36 * (fract(c * 7.0) - 0.5)));
-    most = max(most, (1.0 - smoothstep(half - soft, half + soft, off)) * (1.0 - smoothstep(long_here - 0.02, long_here, v)));
+    let cell = first + f32(k); let a = ws_hash2(vec2f(cell, own)); let b = ws_hash2(vec2f(cell, own + 1.0)); let c = ws_hash2(vec2f(cell, own + 2.0)); let e = fract(b * 17.0);
+    let t = v / mix(short, long, b); let half = wide * (0.6 + 0.8 * c) * (1.0 - 0.4 * t); let blur = soft + 0.007 + 0.011 * fract(c * 13.0);
+    let off = abs(r - (cell + 0.5 + 0.5 * (a - 0.5)) * gap - v * 1.8 * gap * (fract(c * 7.0) - 0.5));
+    let end = select(1.0 - smoothstep(0.8, 1.0, t), 1.0 - smoothstep(0.2, 0.75, t), e < 0.34); let whole = select(1.0, 0.25 + 0.75 * smoothstep(0.0, 0.22, abs(t - 0.5)), e > 0.75);
+    light *= 1.0 - (1.0 - smoothstep(half - blur, half + blur, off)) * end * whole * (0.62 + 0.38 * fract(c * 29.0));
   }
-  return most;
+  return light;
 }
 ${matterCode('village_eaves', `  let below = p.extra.x;
-  if (below < 0.38 && p.sun > 0.0 && p.dist < 55.0) {
-    let pixel = max(length(p.ddx_pos), length(p.ddy_pos)); let soft = 0.004 + 0.5 * pixel;
-    let across = ${vec([ACROSS[0], ACROSS[1], ACROSS[2]])}; let r = dot(p.pos, across); let lean = 0.8 * dot(p.nrm, across);
-    let seen = 1.0 - smoothstep(0.006, 0.011, pixel);
-    var shade = 0.58 * (1.0 - smoothstep(-0.06, 0.32, below));
+  if (below < 0.42 && p.sun > 0.0 && p.dist < 55.0) {
+    let pixel = max(length(p.ddx_pos), length(p.ddy_pos)); let soft = 0.5 * pixel;
+    let across = ${vec([ACROSS[0], ACROSS[1], ACROSS[2]])}; let r = dot(p.pos, across) - below * 0.8 * dot(p.nrm, across);
+    let seen = 1.0 - smoothstep(0.008, 0.014, pixel); let v = max(below, 0.0);
+    var shade = 0.7 * exp(-8.0 * v) * (1.0 - smoothstep(0.25, 0.4, v)); var edge = below;
     if (seen > 0.0) {
-      let stripes = max(village_eaves_straws(r, below, 0.036, 0.0085, 0.02, 0.3, lean, soft, 3.0), village_eaves_straws(r, below, 0.075, 0.0105, 0.1, 0.38, lean, soft, 11.0));
-      shade = mix(shade, stripes, seen);
+      let torn = ws_noise2(vec2f(r * 24.0, below * 9.0)); edge -= 0.045 * torn * seen;
+      let light = village_eaves_straws(r, v, 0.05, 0.013, 0.06, 0.32, soft, 3.0) * village_eaves_straws(r, v, 0.085, 0.019, 0.1, 0.4, soft, 11.0);
+      shade = mix(shade, (1.0 - light) * mix(0.55, 1.0, smoothstep(0.2, 0.6, torn)), seen);
     }
-    shade = mix(shade, 1.0, 1.0 - smoothstep(-soft, soft, below)) * (1.0 - smoothstep(35.0, 55.0, p.dist));
+    shade = mix(shade, 1.0, 1.0 - smoothstep(-0.012, 0.02 + soft, edge)) * (1.0 - smoothstep(35.0, 55.0, p.dist));
     let sky = mix(z.amb_down.rgb, z.amb_up.rgb, p.nrm.y * 0.5 + 0.5) * p.sky; let sun = z.sun_col.rgb * p.sun * max(dot(p.nrm, z.sun_dir.xyz), 0.0);
     col *= (sky + sun * (1.0 - shade)) / max(sky + sun, vec3f(1e-4));
   }
@@ -122,10 +125,10 @@ fn surface_village_thatch(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
 }`,
 });
 export const thatchMaterial = (straw: Texture): SurfaceMaterial => surface(thatch, { straw }, { name: 'thatch' });
-const KIND = { plaster: [0, 0, 0.95], stone: [1, 0.22, 0.9], wood: [2, 0, 0.82], bark: [2, 0.3, 0.9], straw: [3, 0, 1], plain: [4, 0, 0.9] } as const;
+const KIND = { plaster: [0, 0, 0.95], stone: [1, 0.22, 0.9], wood: [2, 0, 0.82], bark: [2, 0.3, 0.9], straw: [3, 0, 1], plain: [4, 0, 0.9], glass: [4, 0, 0.12] } as const;
 export const matterMaterial = (is: keyof typeof KIND): SurfaceMaterial => surface(matter, { kind: KIND[is][0], moss: KIND[is][1], rough: KIND[is][2] }, { name: is });
 /** The same on a mesh that carries `eave`. */
-export const eavesMaterial = (is: 'plaster' | 'wood'): SurfaceMaterial => surface(eaves, { kind: KIND[is][0], moss: KIND[is][1], rough: KIND[is][2] }, { name: `${is} under eaves` });
+export const eavesMaterial = (is: 'plaster' | 'wood' | 'glass'): SurfaceMaterial => surface(eaves, { kind: KIND[is][0], moss: KIND[is][1], rough: KIND[is][2] }, { name: `${is} under eaves` });
 
 /** How the wind crosses the land, the same for all that bends. A shader's helpers must carry its own name. */
 const gust = (name: string): string => `

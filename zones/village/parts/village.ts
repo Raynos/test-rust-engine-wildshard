@@ -28,6 +28,9 @@ type Leave = [thin: number, gone: number];
 function shares(n: number, from: number, to: number): Leave[] { return Array.from({ length: n }, (_, i) => { const thin = from + ((to - from) * i) / (n - 1); return [thin, Math.max(35, thin * 1.4)]; }); }
 /** How many dice the trailer's own houses throw. Ours throw fewer, and what stands at a door comes after them: at 9 of 13 it fell on the wrong side. */
 const THROWS = [273055, 166877, 294414, 171303, 175144, 155298, 178608, 159170, 174899, 158752, 251586, 171253, 155356];
+/** And how many before each flower box of a house. */
+const BOXES = [[649, 885, 1121], [648], [683, 919, 1155], [595, 837, 1097], [652, 888, 1124, 1384], [591], [625, 861, 1097], [591, 851], [619, 855, 1091], [584], [608, 844, 1080], [620, 856, 1116], [584, 844]];
+const thrown = (of: string, times: number): any => { const r = rng(of) as any; for (let k = 0; k < times; k++) r(); return r; };
 /** Metres from a heap's skin to the core that throws its shadow. */
 const CORE = 0.15;
 
@@ -44,7 +47,7 @@ export function worn(): void { WORN.push([9.6, 8.4, 8, 6.6, 1.9] as never); }
 export function village(zone: Zone, clear: Clear): void {
   const r = rng('village') as any;
   const mats: Record<string, Material> = {
-    wall: matterMaterial('plaster'), eavesWall: eavesMaterial('plaster'), eavesWood: eavesMaterial('wood'), stone: matterMaterial('stone'), wood: matterMaterial('wood'), straw: matterMaterial('straw'), thatch: thatchMaterial(strawPicture(512)),
+    wall: matterMaterial('plaster'), eavesWall: eavesMaterial('plaster'), eavesWood: eavesMaterial('wood'), eavesGlass: eavesMaterial('glass'), stone: matterMaterial('stone'), wood: matterMaterial('wood'), straw: matterMaterial('straw'), thatch: thatchMaterial(strawPicture(512)),
     // Wisps are loose straw too, but they don't leave with distance.
     // 'grass' in the name: the cook makes nothing solid of what grows. Without it every straw on a roof is something to stand on.
     straws: plantMaterial('loose straw grass', { through: 0.12, rough: 0.75, sway: 0 }), cloth: plantMaterial('washing', { through: 0.45, rough: 0.9, sway: 0.62 }), leafy: plantMaterial('vegetables', { through: 0.4, rough: 0.6, sway: 0.3 }),
@@ -59,8 +62,8 @@ export function village(zone: Zone, clear: Clear): void {
       const geometry = m[n].geometry({ normals: n === 'straw' || n === 'thatch' ? 'smooth' : 'keep' }) as BufferGeometry;
       if (n === 'cloth' || n === 'leafy') swing(geometry, (_x, _y, _z, extra) => extra * extra); else if (n === 'straws' || n === 'wisps') swing(geometry, () => 0); else geometry.deleteAttribute('extra');
       geometry.name = `${name} ${n}`;
-      const shaded = m.eaves.length > 0 && (n === 'wall' || n === 'wood'); if (shaded) eaveShade(geometry, m.eaves);
-      const mesh = new Mesh(geometry, mats[shaded ? (n === 'wall' ? 'eavesWall' : 'eavesWood') : n]); mesh.name = geometry.name;
+      const shaded = m.eaves.length > 0 && (n === 'wall' || n === 'wood' || n === 'glass'); if (shaded) eaveShade(geometry, m.eaves);
+      const mesh = new Mesh(geometry, mats[shaded ? (n === 'wall' ? 'eavesWall' : n === 'wood' ? 'eavesWood' : 'eavesGlass') : n]); mesh.name = geometry.name;
       // What hangs from an eave is thinner than a pixel of the shadow picture, which made blots of it. The wall's shader draws its shade.
       if (m.eaves.length && (n === 'straws' || n === 'wisps')) castsShadow(mesh, false);
       if (n === 'wall' || n === 'stone' || n === 'wood') solid(mesh, { surface: n === 'wood' ? 'wood' : 'stone' });
@@ -102,10 +105,10 @@ export function village(zone: Zone, clear: Clear): void {
 
   const mouths: [number, number, number][] = [];
   (HOUSES as unknown as { at: [number, number]; to: [number, number]; d: number; door?: number }[]).forEach((o, i) => roofed(`house ${i}`, (m) => {
-    const [x, z] = o.at, own = rng('house' + i) as any, hr = rng('house' + i) as any; for (let k = 0; k < THROWS[i]; k++) hr();
+    const [x, z] = o.at, own = rng('house' + i) as any, hr = thrown('house' + i, THROWS[i]); let box = 0;
     const turn = Math.atan2(o.to[0] - x, o.to[1] - z);
     m.turn(x, height(x, z), z, turn, () => {
-      const [cx, cy, cz] = house(m, own, o) as unknown as [number, number, number], s = Math.sin(turn), c = Math.cos(turn);
+      const [cx, cy, cz] = house(m, own, { ...o, bloom: () => thrown('house' + i, BOXES[i][box++]) }) as unknown as [number, number, number], s = Math.sin(turn), c = Math.cos(turn);
       if (i % 5 !== 3) mouths.push([x + cx * c + cz * s, height(x, z) + cy, z - cx * s + cz * c]);     // one house in five has no fire
       const dx = (o.door ?? 0) + (hr() < 0.5 ? 1.5 : -1.6), dz = o.d / 2 + 0.55;
       if (hr() < 0.75) barrel(m, hr, dx, dz, hr.range(0.8, 1));

@@ -7,15 +7,23 @@ const OAK = hex(0x5b4330), OLD = hex(0x7a6350), STONE = [hex(0xa29682), hex(0x8b
 const WALLS = [0xe9dcc0, 0xe4d2ad, 0xdcc3a0, 0xefe6d2, 0xd9b98f], SHUTTERS = [0x4f6f78, 0x7d3b2c, 0x52683b, 0x8a6a34, 0x3f5a6b];
 const STRAW = hex(0xb08f56), STRAW2 = hex(0x8a6e44), RIDGE = hex(0x9c7b45);
 
-/** Small round flowers over leaves, as many as the film has. Their dice are their own: the house's are still thrown as often as before, or its barrel and bench would move. */
-function flowers(r, hw, hh, put) {
-  for (let i = 0; i < 16; i++) put(r.range(-hw, hw), 0.08 - hh + r() * 0.13, 0.24 + r.range(-0.1, 0.13), 0.055, hex(0x4d7a2a, r.range(0.7, 1.2)), i);
-  for (let i = 0; i < 24; i++) put(r.range(-hw, hw), 0.15 - hh + r() * 0.17, 0.24 + r.range(-0.12, 0.16), 0.034, hex(r.pick([0xd8342c, 0xe9e2d6, 0xd85a8a, 0xe7b02c])), i);
+/** What stands in a flower box: the film's own leaves and flowers, thrown with its own dice. Each is a box with broad worn edges; what the wall and the box below hide is left out, 26 triangles of 44. */
+function flowers(r, m, hw, hh, put) {
+  for (let i = 0; i < 46; i++) {
+    const x = r.range(-hw, hw), z = 0.24 + r.range(-0.12, 0.16), y = 0.1 - hh + r() * 0.2, f = r() < 0.55, c = f ? hex(r.pick([0xd8342c, 0xe9e2d6, 0xd85a8a, 0xe7b02c])) : hex(0x4d7a2a, r.range(0.7, 1.2)), s = f ? 0.035 : 0.045, e = tint(c, 1.12);
+    const at = (a, b, d) => put(x + a * s, y + b * s, z + d * s), one = (k, ...p) => m.face(p.map((q) => at(...q)), k);
+    one(c, [-0.5, -0.2, 1], [0.5, -0.2, 1], [0.5, 0.2, 1], [-0.5, 0.2, 1]); one(c, [-0.5, 0.7, 0.5], [0.5, 0.7, 0.5], [0.5, 0.7, -0.5], [-0.5, 0.7, -0.5]);
+    one(c, [1, -0.2, 0.5], [1, -0.2, -0.5], [1, 0.2, -0.5], [1, 0.2, 0.5]); one(c, [-1, -0.2, -0.5], [-1, -0.2, 0.5], [-1, 0.2, 0.5], [-1, 0.2, -0.5]);
+    one(e, [1, 0.2, 0.5], [1, 0.2, -0.5], [0.5, 0.7, -0.5], [0.5, 0.7, 0.5]); one(e, [-1, 0.2, -0.5], [-1, 0.2, 0.5], [-0.5, 0.7, 0.5], [-0.5, 0.7, -0.5]); one(e, [0.5, -0.7, 0.5], [1, -0.2, -0.5], [1, -0.2, 0.5]); one(e, [-0.5, -0.7, 0.5], [-1, -0.2, 0.5], [-1, -0.2, -0.5]);
+    one(e, [-0.5, 0.2, 1], [0.5, 0.2, 1], [0.5, 0.7, 0.5], [-0.5, 0.7, 0.5]); one(e, [-0.5, -0.7, 0.5], [0.5, -0.7, 0.5], [0.5, -0.2, 1], [-0.5, -0.2, 1]);
+    one(e, [0.5, -0.2, 1], [1, -0.2, 0.5], [1, 0.2, 0.5], [0.5, 0.2, 1]); one(e, [-1, -0.2, 0.5], [-0.5, -0.2, 1], [-0.5, 0.2, 1], [-1, 0.2, 0.5]);
+    one(e, [0.5, 0.2, 1], [1, 0.2, 0.5], [0.5, 0.7, 0.5]); one(e, [-1, 0.2, 0.5], [-0.5, 0.2, 1], [-0.5, 0.7, 0.5]); one(e, [0.5, -0.7, 0.5], [1, -0.2, 0.5], [0.5, -0.2, 1]); one(e, [-0.5, -0.2, 1], [-1, -0.2, 0.5], [-0.5, -0.7, 0.5]);
+  }
 }
 
 /** one room-block: walls from -w..w by -d..d, roof along x. m = { wall, stone, wood, straw, straws } meshers */
 function block(m, r, o) {
-  const { w, d, h, pitch, seed, wall, door = null, windows = [], half = true, foot = 0.55, shutter, skip = [] } = o;
+  const { w, d, h, pitch, seed, wall, door = null, windows = [], half = true, foot = 0.55, shutter, skip = [], bloom = null } = o;
   const rise = d * Math.tan(pitch);
   // foot of rough stones, a little proud of the wall
   for (const [ax, az, bx, bz, side] of [[-w, d, w, d, 'f'], [w, -d, -w, -d, 'b'], [w, d, w, -d, 'r'], [-w, -d, -w, d, 'l']]) {
@@ -65,7 +73,7 @@ function block(m, r, o) {
     at(0, y + hh + 0.06, 0.06, hw + 0.12, 0.06, 0.06, tint(OAK, 1.1)); at(0, y - hh - 0.06, 0.1, hw + 0.14, 0.05, 0.12, tint(OAK, 1.1));
     if (q.box !== false) { at(0, y - hh - 0.02, 0.24, hw + 0.02, 0.09, 0.1, tint(OLD, 0.9));
       for (let i = 0; i < 12; i++) { const x = r.range(-hw, hw), zz = 0.24 + r.range(-0.12, 0.16), yy = y - hh + 0.1 + r() * 0.2, f = r() < 0.55, c = f ? hex(r.pick([0xd8342c, 0xe9e2d6, 0xd85a8a, 0xe7b02c])) : hex(0x4d7a2a, r.range(0.7, 1.2)), s = f ? 0.055 : 0.08; void [x, zz, yy, c, s]; }
-      flowers(rng(`box ${seed + along * 7 + side * 3 + (q.z ?? 0)}`), hw, hh, (x, yy, zz, s, c, k) => (q.z ? m.wood.stone(along + x * q.z, y + yy, q.z * (d + zz), s, s * 0.8, s, c, { detail: 1, sharp: 0.2, flat: false, seed: k, hidden: [0, -0.7, -0.7 * q.z] }) : m.wood.stone(side * (w + zz), y + yy, along - x * side, s, s * 0.8, s, c, { detail: 1, sharp: 0.2, flat: false, seed: k, hidden: [-0.7 * side, -0.7, 0] }))); }
+      if (bloom) flowers(bloom(), m.wood, hw, hh, (x, yy, zz) => (q.z ? [along + x * q.z, y + yy, q.z * (d + zz)] : [side * (w + zz), y + yy, along - x * side])); }
   }
 }
 
@@ -138,7 +146,7 @@ export function house(m, r, o) {
   for (let x = -w + 1.1; x < w - 0.8; x += 1.9) { if (Math.abs(x - (o.door ?? 0)) > 1.35) windows.push({ x, z: 1, box: r() < 0.7 }); }
   for (let x = -w + 1.3; x < w - 0.9; x += 2.4) windows.push({ x, z: -1, box: false });
   windows.push({ x: 0.3, side: 1, box: false }, { x: -0.3, side: -1, box: r() < 0.5 }, { x: 0, side: 1, y: h + 0.75, w: 0.24, h: 0.28, box: false }, { x: 0, side: -1, y: h + 0.75, w: 0.24, h: 0.28, box: false });
-  block(m, r, { w, d, h, pitch, seed, wall, shutter, door: { x: o.door ?? 0 }, windows });
+  block(m, r, { w, d, h, pitch, seed, wall, shutter, door: { x: o.door ?? 0 }, windows, bloom: o.bloom });
   thatch(m, r, { w, d, h, pitch, seed });
   const rise = d * Math.tan(pitch), cx = (o.chimney ?? 0.55) * w;
   if (o.wing) { // a lower part built on at the back

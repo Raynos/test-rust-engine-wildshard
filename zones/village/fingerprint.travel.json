@@ -21,7 +21,7 @@
     "hive wood, wood": [5, 7.03],
     "house # stone, stone": [13, 1096],
     "house # wall, stone": [13, 1194],
-    "house # wood, wood": [13, 2457],
+    "house # wood, wood": [13, 2460],
     "seats, stone": [1, 20.6],
     "signpost stone, stone": [1, 0.838],
     "signpost wood, wood": [1, 7.06],
@@ -70,7 +70,8 @@
     "banner": [1088],
     "bark": [1047372],
     "board light": [480],
-    "glass": [1548],
+    "glass": [24],
+    "glass under eaves": [1524],
     "leaf": [15464654],
     "loose straw grass": [108626],
     "plain": [55096],
@@ -89,7 +90,7 @@
     "village_ground": [524288],
     "washing": [1800],
     "wood": [29574],
-    "wood under eaves": [77584]
+    "wood under eaves": [96656]
   },
   "meshes": {
     "apple# leaves": [307536, 25],
@@ -121,7 +122,7 @@
     "house # thatch": [9576, 13],
     "house # wall": [12628, 13],
     "house # wisps": [5204, 13],
-    "house # wood": [77584, 13],
+    "house # wood": [96656, 13],
     "leek #": [103536, 2157],
     "linden# leaves": [4334130, 193],
     "linden# wood": [381188, 193],
