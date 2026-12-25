@@ -1,0 +1,58 @@
+# Release 44
+
+Big white clouds over the village, lifts that lose far fewer people, and climbing walls one comes down from again. The
+village is cooked anew, the nine other zones keep their files.
+
+## In
+
+- **The village has the trailer's clouds.** Large white clouds with grey bellies stand over the horizon, where there were
+  thin smears. They drift so slowly that you don't see it. Only the village has them. Their shade on the land isn't there
+  yet, so the grass by the path is still lighter than the trailer's. [? price on 44's page]
+- **The signpost, the second hay cart and the well** are back at the village's crossroads, just outside the free way. [? in
+  the file, seen in the picture]
+- **Lifts lose far fewer people.** When a lift went down past a ledge, whoever stood at the deck's edge could stay behind on
+  it. Of 704 rides on eleven lifts 5 still go wrong, instead of 30 with 42's walker. Which ones stands under the known
+  faults
+- **You come down from climbing walls again.** On three walls, two in Nalati and one in Cratefall, you could hang over a
+  ledge or a boulder for as long as you pressed S. [? 1,358 climbs, how many still stuck]
+- **The other zones cost nearly what they cost in 42 again.** 43 had made them a little dearer, because every zone ran the
+  shader's new parts, which only the village uses. Now a zone leaves out what it doesn't use. In millions of the card's
+  clocks for a picture of 2560 x 1440; our limit was 0.1 over 42:
+
+  | Place | 42 | 43 | 44 | 44 over 42 |
+  | --- | --- | --- | --- | --- |
+  | Nalati far | 7.93 | 8.18 | 8.00 | 0.07 |
+  | Brasscap near | 6.91 | 7.10 | 6.96 | 0.05 |
+  | Cratefall far | [? | | | ] |
+  | Cratefall near | [? | | | ] |
+
+  Nalati is the middle of two clean pairs, 0.06 and 0.08. For Brasscap there is only one clean pair, the other two were
+  disturbed by other programs. [? the second turn at Brasscap] 43 was loaded once at each place. Measured with the cure
+  on 43's page
+
+## In the world
+
+- **The village** is cooked anew. [? MB]
+- The nine other zones have 43's files, byte for byte. [? do they look as in 43]
+- The files of the world end in `-44`. 43's names stay online for one release
+
+## How it was checked
+
+- [? tests]
+- [? 600 walks in each of the ten zones, beside 43's]
+- [? from 43 to 44, in Chrome and in Safari's engine]
+- [? played]
+- No real phone was used
+
+## Known faults
+
+- **5 of 704 rides on lifts still go wrong.** On Mossgate's root-lift two people on a board, on the outermost rim of the
+  deck, fall 83 and 86 m. They aren't hurt and can ride again. On Cratefall's course-lift three people are pushed 0.52 to
+  0.55 m aside once and ride on. The cure is on 45's list
+- [? what else isn't fully met]
+
+## Not in, though it was on the list
+
+- **The Mac app** comes to main right after this release. Its message for a part of the world that can't be read comes
+  to the page with 45
+- [? the straw]
