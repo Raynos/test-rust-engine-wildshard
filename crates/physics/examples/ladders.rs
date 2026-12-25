@@ -1,5 +1,13 @@
 //! Climbs every ladder and wall that is marked in a zone, on what is solid there: on from the ground, up, off at the
 //! top, on again up there, down, and off at the bottom. Then up and down at its left edge, its right edge and between, standing, walking and running, on by a jump from either side, off by a jump half way, and two at once who meet. `cargo run --release -p physics --example ladders -- a.wshard a.winds`
+//!
+//! `COMES=name,name` (or `COMES=all`) instead: how a player comes to those. From the foot it goes everywhere up to 12 m
+//! off from where somebody gets there, on foot or with a jump, and from up to 150 of these places somebody runs and
+//! somebody walks to it by that way, round corners too, up and down again. They aim at five parts of its width in turn.
+//! Then it tells how fast they were as they took hold, at which part, and where in front of it one can stand at all.
+//! `TOPS=name,name` (or `TOPS=all`): over the edge at its head from 21 places across it, and straight down until they stand.
+//! Whoever still hangs there after that tries it with a jump, and by going along it to either side.
+//! `BARE=1`, broken on purpose: nothing can be climbed, and nobody may come out right.
 
 #[allow(dead_code)] // Nothing moves here.
 mod zone;
@@ -218,7 +226,10 @@ fn main() {
         .collect();
     near.sort_by(|a, b| a.at.length_squared().total_cmp(&b.at.length_squared()));
     let mut touch = Touch::new();
-    touch.put_winds(0, Winds::read(&text).expect("the marks"));
+    // Broken on purpose: nothing there can be climbed, so nobody may get up.
+    if std::env::var("BARE").is_err() {
+        touch.put_winds(0, Winds::read(&text).expect("the marks"));
+    }
     let world = &mut World {
         touch,
         near,
@@ -243,6 +254,18 @@ fn main() {
             out: Vec3::new(n[6], 0.0, n[7]),
             half: n[8],
         };
+        let asks = ["COMES", "TOPS"].map(|a| std::env::var(a).ok());
+        if asks.iter().any(Option::is_some) {
+            let [come, tops] =
+                asks.map(|a| a.is_some_and(|a| a == "all" || a.split(',').any(|n| n == name)));
+            if come {
+                comes(world, name, m);
+            }
+            if tops {
+                from_the_top(world, name, m);
+            }
+            continue;
+        }
         all += 1;
         let long = m.head.y - m.foot.y;
         let most = (60.0 * (5.0 + long)) as usize;
@@ -367,7 +390,9 @@ fn main() {
         }
         let wrong = edges.iter().filter(|e| !e.0).count();
         // Straight up and straight back down again, wherever they came to rest up there: nobody steers at all.
-        for part in [-1.0, -0.75, -0.5, -0.35, -0.2, 0.0, 0.2, 0.35, 0.5, 0.75, 1.0] {
+        for part in [
+            -1.0, -0.75, -0.5, -0.35, -0.2, 0.0, 0.2, 0.35, 0.5, 0.75, 1.0,
+        ] {
             for late in [0, 12, 24] {
                 let from = m.foot + m.out * 1.3 + side * m.half * part + Vec3::Y * 0.3;
                 let mut e = One::at(world, from);
@@ -549,6 +574,450 @@ fn main() {
             ));
         }
     }
+    if all == 0 {
+        return;
+    }
     why.iter().for_each(|w| println!("{w}"));
     println!("{path}: {good} of {all} are right in everything");
+}
+
+/// Five parts of its width.
+const PARTS: [f32; 5] = [-1.0, -0.5, 0.0, 0.5, 1.0];
+
+/// Gets from one place straight to another near by, on foot or with a jump at the start.
+fn gets_to(world: &mut World, m: &Mark, from: Vec3, to: Vec3, jump: bool) -> bool {
+    let mut e = One::at(world, from);
+    e.rest(world, m, 6);
+    for i in 0..45 {
+        let left = (to - e.w.feet()).with_y(0.0);
+        if left.length() < 0.08 && e.stands() {
+            break;
+        }
+        e.go(world, m, left / left.length().max(0.3), jump && i == 0);
+    }
+    e.rest(world, m, 12);
+    let at = e.w.feet();
+    e.stands() && (at - to).with_y(0.0).length() < 0.2 && (at.y - to.y).abs() < 0.3
+}
+
+/// Where somebody stands who is put down there, from a metre over that height to three metres under it.
+fn ground_at(world: &mut World, m: &Mark, at: Vec3) -> Option<Vec3> {
+    world.fetch(at);
+    let ball = Body::ball(0.25);
+    for over in [0.6, 1.4] {
+        let from = at + Vec3::Y * (over + 0.25);
+        let Some(h) = world.touch.sweep(&world.near, &ball, from, Vec3::Y * -4.0) else {
+            continue;
+        };
+        let mut e = One::at(world, at + Vec3::Y * (over - 4.0 * h.part + 0.05));
+        e.rest(world, m, 20);
+        let feet = e.w.feet();
+        if e.stands() && (feet - at).with_y(0.0).length() < 0.2 {
+            return Some(feet);
+        }
+    }
+    None
+}
+
+/// All the ways to it: from every place round its foot from where somebody gets to it on foot.
+fn comes(world: &mut World, name: &str, m: &Mark) {
+    let side = Vec3::new(-m.out.z, 0.0, m.out.x);
+    let key = |p: Vec3| [p.x * 2.0, p.y, p.z * 2.0].map(|v| v.round() as i32);
+    // Places, each with the one through which it leads to the foot, and metres to there.
+    // way: and whether that begins with a jump.
+    let mut places: Vec<(Vec3, usize, f32, bool)> = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    let mut ground = Vec::new();
+    for part in PARTS {
+        let mut fits = Vec::new();
+        for k in 2..=15 {
+            let far = k as f32 * 0.2;
+            let from = m.foot + m.out * far + side * m.half * part;
+            let mut e = One::at(world, from + Vec3::Y * 0.4);
+            e.rest(world, m, 30);
+            let at = e.w.feet();
+            if e.stands()
+                && (at - from).with_y(0.0).length() < 0.15
+                && (at.y - m.foot.y).abs() < 0.9
+            {
+                fits.push(format!("{far:.1}"));
+                if far < 1.4 && seen.insert(key(at)) {
+                    places.push((at, places.len(), 0.0, false));
+                }
+            }
+        }
+        ground.push(format!(
+            "{part}: {}",
+            if fits.is_empty() {
+                "none".into()
+            } else {
+                fits.join(" ")
+            }
+        ));
+    }
+    let (mut next, mut long) = (0, false);
+    while next < places.len() {
+        let (at, _, way, _) = places[next];
+        let hops: &[f32] = if long {
+            &[0.5, 1.0, 1.5, 2.0, 2.5]
+        } else {
+            &[0.5]
+        };
+        for (turn, hop) in hops.iter().flat_map(|h| (0..8).map(move |t| (t, *h))) {
+            let (sin, cos) = (turn as f32 * std::f32::consts::FRAC_PI_4).sin_cos();
+            let to = at + Vec3::new(cos, 0.0, sin) * hop;
+            let off = to - m.foot;
+            if off.with_y(0.0).length() > 12.0 || off.y.abs() > 4.0 {
+                continue;
+            }
+            let Some(there) = ground_at(world, m, to) else {
+                continue;
+            };
+            if seen.contains(&key(there)) {
+                continue;
+            }
+            // Whoever is there gets here: that is what counts, not the way back.
+            let Some(jump) = [false, true]
+                .into_iter()
+                .find(|&j| gets_to(world, m, there, at, j))
+            else {
+                continue;
+            };
+            seen.insert(key(there));
+            places.push((there, next, way + hop, jump));
+        }
+        next += 1;
+        // They end close by: then it needs a longer jump, over a gap or down from somewhere.
+        if next == places.len() && !long && places.iter().all(|p| p.2 < 3.0) {
+            long = true;
+            next = 0;
+        }
+    }
+    let on_foot = (0..places.len())
+        .filter(|&(mut k)| {
+            while places[k].1 != k && !places[k].3 {
+                k = places[k].1;
+            }
+            places[k].1 == k
+        })
+        .count();
+    let far = places.iter().map(|p| p.2).fold(0.0, f32::max);
+    println!(
+        "COMES {name}: {} places round it from where one gets to it, {} of them without a jump, up to {far:.1} m of way",
+        places.len(),
+        on_foot
+    );
+    println!(
+        "  metres in front of it where one can stand, by part: {}",
+        ground.join(" | ")
+    );
+    let most = (60.0 * (5.0 + m.head.y - m.foot.y)) as usize;
+    for run in [true, false] {
+        let (mut tries, mut right, mut missed) = (0, 0, Vec::new());
+        let (mut fast, mut parts, mut sides) = (Vec::new(), [0; 5], [0; 8]);
+        let (mut wrong, mut full, mut stepped) = (Vec::new(), Vec::new(), 0);
+        // An odd step, so that all five parts get their turn.
+        let each = (places.len() / 150) | 1;
+        let each = if each % 5 == 0 { each + 2 } else { each };
+        for (k, &(start, _, way, _)) in places.iter().enumerate().step_by(each) {
+            // Whoever runs needs some way for it.
+            if run && way < 2.0 {
+                continue;
+            }
+            tries += 1;
+            let part = PARTS[k % 5];
+            let aim = m.foot + side * m.half * part;
+            let mut e = One::at(world, start);
+            (e.aside, e.run) = (m.half * part, run);
+            e.rest(world, m, 12);
+            let (mut now, mut held, mut up) = (k, None, false);
+            let mut speeds = [Vec3::ZERO; 6];
+            // What they did, every tenth of a second, and for how long they have been on another one than this.
+            let (mut ring, mut other) = (Vec::new(), 0);
+            let tell = |i: usize, e: &One, ring: &mut Vec<String>| {
+                if i % 6 == 0 {
+                    ring.push(format!(
+                        "{:5.1} s {:.2} {:?} {}",
+                        i as f32 / 60.0,
+                        e.w.feet(),
+                        e.w.climbing().map(|c| c.how),
+                        if e.w.stands_on().is_some() {
+                            "stands"
+                        } else {
+                            ""
+                        }
+                    ));
+                }
+            };
+            for i in 0..most + (way * 24.0) as usize {
+                let feet = e.w.feet();
+                // Along the places to its front, and from there straight at it.
+                // They turn to the next one as soon as nothing stands between.
+                let mut jump = false;
+                while places[now].1 != now && (places[now].0 - feet).with_y(0.0).length() < 0.7 {
+                    let next = places[places[now].1].0;
+                    let chest = Vec3::Y * 0.95;
+                    if !places[now].3
+                        && (places[now].0 - feet).with_y(0.0).length() > 0.15
+                        && world.hits(&Body::ball(0.32), feet + chest, next.with_y(feet.y) + chest)
+                    {
+                        break;
+                    }
+                    jump |= places[now].3;
+                    now = places[now].1;
+                }
+                let end = places[now].1 == now;
+                // Whoever is beside it goes in front of it first.
+                let beside = (feet - aim).dot(side).abs() > 0.35
+                    && (feet - m.foot).dot(side).abs() > m.half + 0.1;
+                let front = if beside { m.out * 0.8 } else { Vec3::ZERO };
+                let to = if end { aim + front } else { places[now].0 };
+                let to = (to - feet).with_y(0.0);
+                let way = if held.is_some() || end && !beside {
+                    -m.out
+                } else {
+                    to.normalize_or_zero()
+                };
+                speeds[i % 6] = e.w.velocity().with_y(0.0);
+                e.go(world, m, way, jump && e.stands());
+                tell(i, &e, &mut ring);
+                let holds = e.w.climbing().is_some_and(|c| c.how != How::Ledge);
+                let by = e.w.feet() - m.foot;
+                let ours = by.dot(side).abs() < m.half + 0.6 && by.dot(m.out).abs() < 1.5;
+                other = if holds && !ours && held.is_none() {
+                    other + 1
+                } else {
+                    0
+                };
+                if other > 60 {
+                    break;
+                }
+                if held.is_none() && holds && ours {
+                    let v = speeds.into_iter().fold(Vec3::ZERO, |a, b| {
+                        if b.length() > a.length() { b } else { a }
+                    });
+                    held = Some((e.w.feet(), v));
+                }
+                up = e.stands() && e.w.feet().y > m.head.y - 0.4;
+                if up {
+                    break;
+                }
+            }
+            let top = e.w.feet();
+            e.rest(world, m, 30);
+            // Between two rocks they may be held without standing.
+            let stays = up && e.w.climbing().is_none() && e.w.feet().y > m.head.y - 0.4;
+            e.counts();
+            let mut down = false;
+            for i in 0..if stays { most } else { 0 } {
+                down = e.down(world, m);
+                tell(i, &e, &mut ring);
+                if down {
+                    break;
+                }
+            }
+            let Some((hold, v)) = held else {
+                let what = if other > 60 { ", on another one" } else { "" };
+                missed.push(format!("{start:.2} to {:.2}{what}", e.w.feet()));
+                continue;
+            };
+            // Whoever lets go over ground that falls away steps down up to a metre, and runs on.
+            let steps = down && e.dropped >= DROPS && e.dropped < 1.0 && e.fastest < FALLS;
+            stepped += usize::from(steps);
+            if !(down && (steps || !e.falls()) && e.whole()) {
+                if std::env::var("TELL").is_ok_and(|n| wrong.len() < n.parse().unwrap_or(1)) {
+                    ring.iter().for_each(|l| println!("      {l}"));
+                }
+                let ended = format!(
+                    "up {up} {top:.2}, stays {stays}, down {down} {:.2}, a drop of {:.2} m, {:.1} m/s, through {}, \
+                     inside {:.3}, {}",
+                    e.w.feet(),
+                    e.dropped,
+                    e.fastest,
+                    e.through,
+                    e.inside,
+                    if e.w.climbing().is_some() {
+                        "hangs"
+                    } else if e.stands() {
+                        "stands"
+                    } else {
+                        "neither"
+                    },
+                );
+                // What frees them, one thing after the other: back, forwards, along it to either side, a jump.
+                let mut frees = String::from("nothing frees them");
+                let before = e.w.feet();
+                for (what, way, jump) in [
+                    ("S", m.out, false),
+                    ("W", -m.out, false),
+                    ("one side", side, false),
+                    ("the other side", -side, false),
+                    ("a jump", m.out, true),
+                ] {
+                    for i in 0..90 {
+                        e.go(world, m, way, jump && i % 45 == 0);
+                    }
+                    if !down && (e.w.feet() - before).length() > 1.0 {
+                        frees = format!("freed by {what}, then at {:.2}", e.w.feet());
+                        break;
+                    }
+                }
+                wrong.push(format!(
+                    "from {start:.2}, {way:.1} m of way, at part {part}, held {hold:.2} at {:.1} m/s, {ended}; {}",
+                    v.length(),
+                    if down { "" } else { &frees }
+                ));
+                continue;
+            }
+            right += 1;
+            let across = (hold - m.foot).dot(side) / m.half;
+            parts[((across.clamp(-1.0, 1.0) + 1.0) * 2.0).round() as usize] += 1;
+            let from = start - m.foot;
+            let turn = from.dot(side).atan2(from.dot(m.out)) / std::f32::consts::FRAC_PI_4;
+            sides[(turn.round() as i32).rem_euclid(8) as usize] += 1;
+            fast.push(v.length());
+            let slant = v
+                .normalize_or_zero()
+                .dot(-m.out)
+                .clamp(-1.0, 1.0)
+                .acos()
+                .to_degrees();
+            full.push((v.length(), start, way, slant, across));
+        }
+        fast.sort_by(f32::total_cmp);
+        let at = |k: usize| fast.get(k).copied().unwrap_or(0.0);
+        println!(
+            "  {}: from {tries} places, {right} right up and down, {} wrong, {} never got to it; took hold at {:.1} m/s \
+             in the middle, {:.1} at most, {} of them over 6; {stepped} stepped down 0.7 to 1 m at its foot; by part {parts:?}; by the side they came from, from in front \
+             and round it {sides:?}",
+            if run { "runs" } else { "walks" },
+            wrong.len(),
+            missed.len(),
+            at(fast.len() / 2),
+            at(fast.len().saturating_sub(1)),
+            fast.iter().filter(|v| **v > 6.0).count(),
+        );
+        // The fastest ones that don't begin beside each other.
+        full.sort_by(|a, b| b.0.total_cmp(&a.0));
+        let mut told: Vec<Vec3> = Vec::new();
+        for (v, start, way, slant, across) in full {
+            if told.len() < 8 && told.iter().all(|t| t.distance(start) > 1.0) {
+                told.push(start);
+                println!(
+                    "    right: from {start:.2}, {way:.1} m of way, took hold at {v:.1} m/s, {slant:.0} degrees aslant, at {across:.2} of its half width"
+                );
+            }
+        }
+        wrong
+            .iter()
+            .take(12)
+            .for_each(|w| println!("    WRONG {w}"));
+        missed
+            .iter()
+            .take(6)
+            .for_each(|w| println!("    never got to it: from {w}"));
+    }
+}
+
+/// Over the edge from the floor at its head, at many places across it, and straight down.
+fn from_the_top(world: &mut World, name: &str, m: &Mark) {
+    let side = Vec3::new(-m.out.z, 0.0, m.out.x);
+    let most = (60.0 * (5.0 + m.head.y - m.foot.y)) as usize;
+    let (mut tries, mut fine) = (0, 0);
+    let mut told = Vec::new();
+    for k in -10..=10 {
+        let part = k as f32 * 0.1;
+        let start = [0.7, 1.0, 1.4, 0.4].into_iter().find_map(|far| {
+            let from = m.head - m.out * far + side * m.half * part;
+            let mut e = One::at(world, from + Vec3::Y * 0.3);
+            e.rest(world, m, 30);
+            let at = e.w.feet();
+            let by = (at - from).with_y(0.0).length();
+            (e.stands() && by < 0.15 && (at.y - m.head.y).abs() < 0.6).then_some(at)
+        });
+        let Some(start) = start else {
+            continue;
+        };
+        let mut e = One::at(world, start);
+        e.rest(world, m, 6);
+        let (mut held, mut low, mut since) = (false, start.y, 0);
+        for _ in 0..most {
+            e.go(world, m, m.out, false);
+            held |= e.w.climbing().is_some_and(|c| c.how != How::Ledge);
+            since += 1;
+            if e.w.feet().y < low - 0.05 {
+                (low, since) = (e.w.feet().y, 0);
+            }
+            if held && e.stands() && e.w.feet().y < m.head.y - 1.0 || since > 300 {
+                break;
+            }
+        }
+        if !held {
+            told.push(format!("{part:.1}: took no hold, {:.2}", e.w.feet()));
+            continue;
+        }
+        tries += 1;
+        let at = e.w.feet();
+        if e.stands() && at.y < m.head.y - 1.0 {
+            fine += 1;
+            // Every step on the ground beside it counts, also one that lies higher than its foot.
+            if at.y > m.foot.y + 0.9 {
+                told.push(format!(
+                    "{part:.1}: stands on something at {at:.2}, {:.2} m over its foot",
+                    at.y - m.foot.y
+                ));
+            }
+            continue;
+        }
+        let hangs = e.w.climbing().is_some();
+        if !hangs && std::env::var("TELL").is_ok() && told.is_empty() {
+            for i in 0..12 {
+                let way = if i < 6 { m.out } else { Vec3::ZERO };
+                e.go(world, m, way, false);
+                println!(
+                    "      {i} {:.3} {:?} {:.2}",
+                    e.w.feet(),
+                    e.w.stands_on(),
+                    e.w.velocity()
+                );
+            }
+        }
+        // What frees them.
+        let ways = [
+            ("a jump", Vec3::ZERO, true),
+            ("to one side", side, false),
+            ("to the other", -side, false),
+        ]
+        .map(|(what, way, jump)| {
+            let mut e = One::at(world, start);
+            e.rest(world, m, 6);
+            for _ in 0..most {
+                e.go(world, m, m.out, false);
+            }
+            e.counts();
+            for i in 0..180 {
+                // Along it for a second and a half, then down again.
+                let way = if !jump && i > 90 { m.out } else { way };
+                e.go(world, m, way, jump && i == 0);
+            }
+            e.rest(world, m, 60);
+            format!(
+                "{what}: {} at {:.2}",
+                if e.stands() { "stands" } else { "STILL NOT" },
+                e.w.feet()
+            )
+        });
+        told.push(format!(
+            "{part:.1}: {} at {at:.2}, {:.2} m over its foot; {}",
+            if hangs {
+                "HANGS"
+            } else {
+                "NEITHER STANDS NOR HANGS"
+            },
+            at.y - m.foot.y,
+            ways.join("; ")
+        ));
+    }
+    println!("TOPS {name}: {fine} of {tries} came down from the top and stand");
+    told.iter().for_each(|t| println!("    {t}"));
 }
