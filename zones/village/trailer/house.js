@@ -21,9 +21,11 @@ function block(m, r, o) {
   for (const [ax, az, bx, bz, side] of [[-w, d, w, d, 'f'], [w, -d, -w, -d, 'b'], [w, d, w, -d, 'r'], [-w, -d, -w, d, 'l']]) {
     if (skip.includes(side)) continue;
     const L = Math.hypot(bx - ax, bz - az), ux = (bx - ax) / L, uz = (bz - az) / L;
+    // A stone's back faces the house and is left out, but at a corner and beside the door you see round it.
+    const whole = (c) => c < 0.75 || c > L - 0.75 || (door && side === 'f' && Math.abs(-w + c - door.x) < 1.2);
     for (let row = 0, y = -0.35; row < 3; row++) { const hh = [0.36, 0.3, 0.26][row]; let t = -0.1 + r() * 0.2;
       while (t < L) { const l = r.range(0.28, 0.6), c = t + l / 2;
-        if (!(door && side === 'f' && Math.abs(-w + c - door.x) < 0.6 && y > -0.2)) m.stone.stone(ax + ux * c + uz * -0.02, y + hh / 2, az + uz * c + ux * 0.02, side === 'f' || side === 'b' ? l * 0.56 : 0.2, hh * 0.58, side === 'f' || side === 'b' ? 0.2 : l * 0.56, tint(r.pick(STONE), r.range(0.8, 1.15)), { seed: seed + t * 7 + row, detail: row ? 2 : 1, sharp: 0.55, hidden: [uz, 0, -ux] });
+        if (!(door && side === 'f' && Math.abs(-w + c - door.x) < 0.6 && y > -0.2)) m.stone.stone(ax + ux * c + uz * -0.02, y + hh / 2, az + uz * c + ux * 0.02, side === 'f' || side === 'b' ? l * 0.56 : 0.2, hh * 0.58, side === 'f' || side === 'b' ? 0.2 : l * 0.56, tint(r.pick(STONE), r.range(0.8, 1.15)), { seed: seed + t * 7 + row, detail: row ? 2 : 1, sharp: 0.55, hidden: whole(c) ? null : [uz, 0, -ux] });
         t += l; }
       y += hh; }
   }
