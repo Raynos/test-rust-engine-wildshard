@@ -53,6 +53,8 @@ village is cooked anew, the nine other zones keep their files.
   0.55 m aside once and ride on. The cure is on 45's list
 - **On one climbing wall in Nalati one can still get stuck:** 2 of 1,358 climbs, both on the ledge beside `eyrie-3`. Going
   back up frees you
+- **Faint squares in one thin cloud** over the village can be seen when one looks away from the sun. Its edge is soft. The
+  squares are on 45's list
 - [? what else isn't fully met]
 
 ## Not in, though it was on the list
