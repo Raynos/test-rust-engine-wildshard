@@ -36,8 +36,7 @@ fn main() {
             }
         }
     }
-    let looks = cook::gaps::Looks::default();
-    let (mut found, count) = (0, groups.len());
+    let (mut found, mut near, count) = (0, 0, groups.len());
     for (g, [own, to]) in groups {
         let group = s.tables.groups.get(g).unwrap();
         let model = &s.tables.models[group.model as usize];
@@ -45,15 +44,18 @@ fn main() {
         if !(group.error > 0.0 && group.error < 1e6) {
             continue;
         }
+        let looks = cook::gaps::Looks::default();
         let list = cook::gaps::gaps(&own, &to, &vec![true; own.len()], group.error / step / 1.7, 0.5, &looks);
         if list.is_empty() {
             continue;
         }
         found += 1;
+        near += looks.too_near() as usize;
+        let how = if looks.too_near() { ", found only by the look from too near for one picture" } else { "" };
         let corners = || list.iter().flat_map(|&t| own[t as usize]).map(|p| Vec3::from(model.origin) + p * step);
         let (lo, hi) = corners().fold((Vec3::MAX, Vec3::MIN), |r, p| (r.0.min(p), r.1.max(p)));
         let from = group.error * format::lod::K_OVER_LIMIT;
-        println!("model {} group {g}: {} triangles at {:.2} .. {:.2}, error {} m, seen from {from:.1} m on", group.model, list.len(), lo, hi, group.error);
+        println!("model {} group {g}: {} triangles at {:.2} .. {:.2}, error {} m, seen from {from:.1} m on{how}", group.model, list.len(), lo, hi, group.error);
     }
-    println!("{found} of {count} groups open a gap; {}", looks.note());
+    println!("{found} of {count} groups open a gap, {near} of them such as the look from too near for one picture finds");
 }

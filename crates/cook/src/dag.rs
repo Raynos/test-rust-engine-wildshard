@@ -2730,6 +2730,20 @@ impl Builder<'_> {
         } else if beads {
             error = step.error;
         }
+        // A model that stands once or a few times is looked at as one thing, and it costs little to keep it whole: while a
+        // step would open something that one sees, it begins further off, and if that doesn't help the finer form stays.
+        if self.few && target.is_none() {
+            let place = |p: [u32; 3]| grid_vec(p).as_vec3();
+            let fine: Vec<_> = mesh.tris.iter().map(|t| t.map(|v| place(mesh.verts[v as usize].pos))).collect();
+            let now: Vec<_> = mesh.tris.iter().map(|t| t.map(|v| place(s.pos[s.to[v as usize] as usize]))).collect();
+            error = error.min(step.error).max(2.0 * before);
+            while crate::gaps::open(&fine, &now, (f64::from(error) / grid / 1.7) as f32, &self.surfaces.looks) {
+                if error >= step.error {
+                    return None;
+                }
+                error = (error * 1.25).min(step.error);
+            }
+        }
         Some(Result_ {
             targets,
             coarse,
