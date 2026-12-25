@@ -22,8 +22,6 @@ Last call: 25 December, 12:00. The upload follows when every check is green.
 **How it is judged:** one page of pictures for Jake, the original, 41 and 42 side by side, from the same spot, near and
 far, all ten zones, the ugliest pair on top. No numbers on it.
 
-## In 43, each the minute it has its yeses
+## What comes after
 
-Lifts that lose nobody; a way out of the Maelstrom's Deep; the sea of cloud and its wall; Brasscap with its pit filled;
-Pine Hollow, Cratefall and Sky Reach cooked anew; memory that stays the same with a hundred kinds of zones; far ships
-that move in every picture; files of one release that never reach another's page.
+`docs/release-43-list.md`: light and rock. What stood here before rides along there if it is green.
