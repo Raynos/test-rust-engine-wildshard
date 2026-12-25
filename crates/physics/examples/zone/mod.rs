@@ -20,6 +20,20 @@ impl Zone {
         let bytes: &mut [u8] = bytemuck::cast_slice_mut(&mut words);
         bytes[..file.len()].copy_from_slice(&file);
         let bytes = &bytes[..file.len()];
+        // Only what is solid, as `crates/cook/examples/solid.rs` writes it before the rest is cooked.
+        if let Some(rest) = bytes.strip_prefix(b"WSSOLID1") {
+            let (len, rest) = rest.split_first_chunk::<8>().expect("its length");
+            let (tables, raw) = rest.split_at(u64::from_le_bytes(*len) as usize);
+            let tables = words_of(tables);
+            let solid = Solid::parse(bytemuck::cast_slice(&tables), raw.len() as u64);
+            let pages = solid.expect("its shapes").pages.iter();
+            return Zone {
+                pages: pages.map(|p| raw[p.offset as usize..][..p.stored as usize].to_vec()).collect(),
+                tables,
+                movers: vec![],
+                clip_keys: vec![],
+            };
+        }
         if let Ok(shard) = Shard::parse(bytes) {
             let solid = Solid::parse(shard.solid, shard.solid_pages.len() as u64);
             let pages = solid.expect("its shapes").pages.iter();
