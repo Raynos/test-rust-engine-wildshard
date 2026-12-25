@@ -87,11 +87,14 @@ export function village(zone: Zone, clear: Clear): void {
   }));
 
   smoke(zone, mouths);
-  stand('well', 9.6, 8.4, 0.5, (m) => well(m, r));
-  stand('signpost', -6.4, -6.2, 0, (m) => signpost(m, r));
-  copies('cart', shapes('cart', (m) => cart(m, r)), [{ x: -27, z: 33, turn: 2.3 }, { x: 13, z: -7.4, turn: -0.25 }]);
+  // On the wide roads of the version one rides through, what stands in the way moves just outside instead of going. Dice of their own, so that nothing after them moves.
+  const aside = (x: number, z: number, X: number, Z: number): [number, number] => (clear(x, z) ? [X, Z] : [x, z]);
+  stand('well', ...aside(9.6, 8.4, 9.8, 9), 0.5, (m) => well(m, zone.travel ? rng('well') : r));
+  stand('signpost', ...aside(-6.4, -6.2, -8.75, -8.95), 0, (m) => signpost(m, zone.travel ? rng('signpost') : r));
+  const [cx, cz] = aside(13, -7.4, 13, -9.2);
+  copies('cart', shapes('cart', (m) => cart(m, r)), [{ x: -27, z: 33, turn: 2.3 }, { x: cx, z: cz, turn: -0.25 }]);
   copies('hive', shapes('hive', (m) => hive(m, r)), [[-45, 30], [-46.2, 31.2], [-47.6, 31.8], [52, -78], [53.4, -78.6]].map(([x, z]) => ({ x, z, turn: 2.2 })));
-  copies('haystack', shapes('haystack', (m) => hay(m, r, 0, 0, 0, 2.1, 2.6, 2.1, 900)), [{ x: -51, z: 55, turn: 0.3 }, { x: 48, z: -34, turn: 1.4, size: 1.1 }, { x: -66, z: -24, turn: 2.7 }]);
+  copies('haystack', shapes('haystack', (m) => hay(m, r, 0, 0, 0, 2.1, 2.6, 2.1, 5000)), [{ x: -51, z: 55, turn: 0.3 }, { x: 48, z: -34, turn: 1.4, size: 1.1 }, { x: -66, z: -24, turn: 2.7 }]);
   const meadow = (FIELDS as any[]).find((f) => f.kind === 'hay'), sheaves: { x: number; z: number; turn: number }[] = [];
   for (let u = -24; u <= 24; u += 8) for (let v = -18; v <= 18; v += 7) { const [x, z] = fromField(meadow, u + r.range(-1, 1), v + r.range(-1, 1)); sheaves.push({ x, z, turn: r() * 6 }); }
   copies('sheaves', shapes('sheaves', (m) => stook(m, r)), sheaves);

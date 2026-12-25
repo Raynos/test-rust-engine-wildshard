@@ -2,8 +2,9 @@
 // What makes the village lived in: well, signpost, cart, fences, washing,
 // hives, kitchen gardens, stooks, hens and sheep.
 import { Mesher, hex, tint } from './mesh.js';
+import { Vector3 } from 'three';
 import { FIELDS, fromField, heightAt, pathDistance, roadDistance } from './ground.js';
-import { noise2 } from './rng.js';
+import { noise2, rng } from './rng.js';
 
 const OAK = hex(0x5b4330), OLD = hex(0x85705a), STONE = [hex(0xa29682), hex(0x8b8272), hex(0xb3a58c)], IRON = hex(0x2a2a2c), STRAW = hex(0xc39b54);
 
@@ -32,12 +33,28 @@ export function cart(m, r) {
   hay(m, r, 0, 0.88, 0, 1.25, 0.95, 0.72, 900);
 }
 
+/** `count` thin stalks on the round body that `m.straw` holds from index `first` on. Each begins on the body's own skin: begun a hand's breadth under it, its foot lay in the body's shade, and the dark feet looked like holes. */
+function strew(m, r, first, count, floor, w, c) {
+  const { p, i } = m.straw, at = (k) => new Vector3(p[k * 3], p[k * 3 + 1], p[k * 3 + 2]), back = m.straw.m.clone().invert(), faces = [], far = []; let all = 0;
+  for (let k = first; k < i.length; k += 3) { const q = [at(i[k]), at(i[k + 1]), at(i[k + 2])].map((v) => v.applyMatrix4(back)), n = q[1].clone().sub(q[0]).cross(q[2].clone().sub(q[0])), size = n.length(); if (size < 1e-9 || n.y / size < -0.2) continue; faces.push([...q, n.divideScalar(size)]); far.push(all += size); }
+  for (let k = 0; k < count; k++) {
+    const pick = r() * all; let lo = 0, hi = far.length - 1; while (lo < hi) { const h = (lo + hi) >> 1; if (far[h] < pick) lo = h + 1; else hi = h; }
+    let u = r(), v = r(); if (u + v > 1) { u = 1 - u; v = 1 - v; } const [A, B, C, n] = faces[lo], q = A.clone().multiplyScalar(1 - u - v).addScaledVector(B, u).addScaledVector(C, v).addScaledVector(n, 0.012);
+    const t = r() * 6.28, l = r.range(0.1, 0.26), end = [q.x + (Math.cos(t) + n.x * 0.5) * l, q.y + (r.range(-0.6, 0.3) + n.y * 0.4) * l, q.z + (Math.sin(t) + n.z * 0.5) * l], col = tint(c, r.range(0.65, 1.35)); if (q.y < floor + 0.02) continue;
+    // Its flat side lies on the pile, and its front is the side one sees.
+    const along = new Vector3(end[0] - q.x, end[1] - q.y, end[2] - q.z), side = n.clone().cross(along).normalize().multiplyScalar(w), o = n.toArray();
+    m.straws.tri(m.straws.v(q.x - side.x, q.y - side.y, q.z - side.z, col, o), m.straws.v(...end, col, o), m.straws.v(q.x + side.x, q.y + side.y, q.z + side.z, col, o));
+  }
+}
+
 /** a heap of hay with its stalks sticking out */
 export function hay(m, r, x, y, z, rx, ry, rz, count = 700, c = STRAW) {
-  const big = ry > 1.5, slim = (ny) => (big ? 1 - 0.42 * Math.max(0, ny) ** 1.5 : 1); // a tall stack draws in to its pole
+  const first = m.straw.i.length, big = ry > 1.5, slim = (ny) => (big ? 1 - 0.42 * Math.max(0, ny) ** 1.5 : 1); // a tall stack draws in to its pole
   if (big) { m.straw.tube([0, 0.2, 0.4, 0.6, 0.8, 0.93, 1].map((t) => { const b = Math.sqrt(1 - t * t); return [x, y + ry * (0.35 + 0.75 * t) - (t ? 0 : ry * 0.3), z, Math.max(0.05, rx * b * slim(t) * 0.97)]; }), 24, tint(c, 0.72)); m.wood.tube([[x, y, z, 0.07], [x, y + ry * 1.3, z, 0.05]], 6, OAK); }
   else m.straw.stone(x, y + ry * 0.35, z, rx, ry * 0.75, rz, tint(c, 0.72), { seed: x + z, detail: 4, sharp: 0.15, flat: false });
-  for (let i = 0; i < count; i++) { const a = r() * 6.28, b = Math.acos(1 - r() * 1.15), n = [Math.sin(b) * Math.cos(a), Math.cos(b), Math.sin(b) * Math.sin(a)], g = slim(n[1]), p = [x + n[0] * rx * g * 0.97, y + ry * 0.35 + n[1] * ry * 0.74, z + n[2] * rz * g * 0.97]; if (p[1] < y) continue; const t = r() * 6.28, l = r.range(0.14, 0.32), q = [p[0] + (Math.cos(t) + n[0] * 0.5) * l, p[1] + (r.range(-0.6, 0.3) + n[1] * 0.4) * l, p[2] + (Math.sin(t) + n[2] * 0.5) * l], col = tint(c, r.range(0.65, 1.35)), w = 0.03; const A = m.straws.v(p[0], p[1] - w, p[2], col, n), B = m.straws.v(p[0] + w, p[1] + w, p[2], col, n), C = m.straws.v(...q, col, n); m.straws.tri(A, B, C); }
+  // The village's dice are thrown as often as they always were, or its hens and sheep would move. The straws have dice of their own.
+  for (let i = 0; i < 900; i++) { r(); if (y + ry * 0.35 + (1 - r() * 1.15) * ry * 0.74 < y) continue; for (let k = 0; k < 4; k++) r(); }
+  strew(m, rng(`hay ${rx}`), first, count, y, big ? 0.011 : 0.009, c);
 }
 
 /** sheaves leaned together to dry */
