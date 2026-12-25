@@ -947,7 +947,7 @@ some 40 to 70 m of the player as near shade, and leaves it dark. Ours counts onl
    reached any more. Everything else gets looked at once and named.
 4. **"exit 0" in a log is not a pass.** Only `ALL WAYS OPEN` is.
 5. **Random walks don't replace it.** Mossgate had nobody stuck in 600 walks, and still had
-   13 places without a way out on foot.
+   two new places without a way out on foot.
 6. **The number of parts that the walk is split into stays the same** from start to finish.
    Another number changes the starts and brings up other borderline places.
 
