@@ -974,8 +974,18 @@ every piece at 12 distances against its source and against 40's file. px are tho
   after from 1 px on, and loose parts side by side count as one. In a trial of Pine
   Hollow's five ring models, none is worse than in 40 at 537 or 675 m, from three sides.
   Four of the five keep all their triangles there. The 69 models of the trial,
-  each drawn once, have 105,125 triangles at 501 m instead of 74,256. Not yet cooked in a
-  whole zone, and no price.
+  each drawn once, have 105,125 triangles at 501 m instead of 74,256.
+- **Cooked in the whole of Pine Hollow (25 December, 03:04), and not good enough:** the rings
+  hold, red is 105 instead of 231 in 40, but seven models break that are whole in 40. So
+  this cure goes into no other zone yet.
+  - **A fan of beams, 50 x 56 m** (model 472 there): 94 % gone at 682 m, a gap of 45 x 2.1
+    px. Its beams stand close together only at the hub, so only the hub is kept. Before the
+    cure all of it was too slim, the step was refused, and the whole fan stayed. What's
+    needed: a step that loses much of a model's area is refused, not only one that loses
+    all of it.
+  - **Six bent beams** (models 2, 9, 12, 14, 18, 23): they come apart at the bends, from 257
+    to 363 m on, with gaps 7 to 14 px long and 1.1 to 1.4 px wide. Cause not known. The cook
+    also had a new cure for lamps in it, so the two have to be tried apart.
 - **Open:** the zone's own shape, where Brasscap's and Mossgate's places are and 13 of
   Cratefall's.
 - **Proof:** in no recooked zone a gap over 1.5 px wide and 10 px long that the file online
@@ -1051,7 +1061,8 @@ most make 394,000 of the 424,000:
 - **Seven of the ten buy nothing by the score:** 40 has 0 for them at 322 to 371 m, and at
   500 m too, except pine_roots with 12. They are the dry branches, both dead trunks, both
   cliffs, the roots and the stump, 362,000 triangles together.
-- **The dry branches are the first to change.** One is 0.5 x 0.5 x 2.0 m. Their step of 182
+- **These seven come first in the next cook of Pine Hollow, before the trees,** and of them
+  the dry branches. One is 0.5 x 0.5 x 2.0 m. Their step of 182
   triangles is there and scores 0 at 322 m, but the large copies still draw 991 at 400 m.
   40's step of 104 was red at 207 m (42), so the change belongs between those two.
 - **Keep the giant limbs' growth:** their red of 48 to 89 between 338 and 800 m is gone.
