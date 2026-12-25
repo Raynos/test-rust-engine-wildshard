@@ -28,9 +28,9 @@ village is cooked anew, the nine other zones keep their files.
   | Cratefall far | [? | | | ] |
   | Cratefall near | [? | | | ] |
 
-  Nalati is the middle of two clean pairs, 0.06 and 0.08. **Brasscap is exactly at the limit, not below it:** three clean
-  pairs say 0.09, 0.10 and 0.11, which is 1.5 % and less than 0.1 ms. An earlier turn there had one clean pair, 0.05. 43
-  was loaded once at each place, at Brasscap in that earlier turn. Measured with the cure on 43's page
+  So nearly 42's price again, but not exactly. Nalati is 0.06 and 0.08 over in two clean pairs. Brasscap is 0.05 to 0.11
+  over in four, where 43 was 0.2 to 0.3 over, so the limit isn't held in every pair there. 0.1 is less than 0.1 ms.
+  Measured with the cure on 43's page
 
 ## In the world
 
