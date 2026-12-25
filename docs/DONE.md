@@ -177,9 +177,15 @@ on 25 December against release 40, the files online: page `f1eb4ca8`, engine
       a wall, and still at most 1.0 ms for 200 players.
       Over the inhabitants since release 38.
       Missing: two tabs, 40 m, a wall, and the cost of 200.
-- [ ] **Waving.** Proof: two tabs, on foot and from a mount, on a computer and
-      with the button at phone size. In the engine since release 38, not yet
-      seen in two real tabs. The inhabitants wave.
+- [x] **Waving.** Proof: two tabs, on foot and from a mount, on a computer and
+      with the button at phone size. `b6ac299b`, on release 40's page and files:
+      11 of 11 waves seen in the other tab, the arm up in the picture, in 4 of
+      the ten zones: on foot and with the button in Village, Nalati, Driftwood
+      and Cratefall, from a horse in all but Driftwood. Films:
+      two-tabs-<zone>.jpg. With waves dropped by the server the check goes
+      red, on foot and from the horse; the button wasn't tried that way.
+      Left over: from Driftwood's boat the wave arrives too, but in the two
+      pictures no arm goes up.
 - [x] **20 bots walk around with you.** Proof: one hour, none stuck for more
       than 10 seconds, at most half a core together. In the page since release
       38, without a server: 20 of them, 6 on a phone. `dc057bc6`, on the files
@@ -192,6 +198,8 @@ on 25 December against release 40, the files online: page `f1eb4ca8`, engine
 - [ ] **Online for everyone.** Proof: two people on two networks meet on the
       public page.
       Missing: the server's public address, then the meeting.
+      The server has to be built from the same source as each release: it
+      doesn't let in a page with other messages or other rules of movement.
 
 ## Mac app
 
