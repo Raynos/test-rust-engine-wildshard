@@ -41,14 +41,14 @@ const ROOMY: f32 = 0.84;
 const GOAL: f32 = 0.94;
 /// Up to here detail comes back at full speed, and from there ever slower: `Config::back_px_per_s`.
 const MUCH_ROOM: [f32; 2] = [0.7, 0.9];
-/// So full it may get at rest, where all that will come is known: nearly as full as on arrival. How often it is tried
-/// before the camera moves or turns again.
-const REST_TO: f32 = 0.93;
+/// How often detail is taken back in one rest.
 const REST_RISES: u32 = 3;
 /// After so many seconds without a move or a turn, the camera rests.
 const RESTS_S: f32 = 0.5;
 /// The cosine of 50 degrees. Who turns less far than that between two rests only looks aside.
 const ASIDE: f32 = 0.643;
+/// The cosine of 100 degrees: what one side took still holds after a look to the other.
+const AWAY: f32 = -0.17;
 /// Metres within which it is the same place to rest at.
 const NEAR_BY: f32 = 20.0;
 /// And going up, where part of what will come isn't known yet.
@@ -1145,7 +1145,7 @@ impl Brain {
         let tight: Levels = std::array::from_fn(|k| entries[k].max((z.pools[1][k] + least[1]) * scale));
         let may_rise = |goal: f32| fit(&drawn, goal).min(last).max(fit(&tight, goal));
         let rests = self.rests();
-        let back = may_rise(REST_TO).max(self.sizes.kept.asked);
+        let back = may_rise(RAISE_TO).max(self.sizes.kept.asked);
         let mut new = halvings;
         // A slide takes its time, so it begins before a list is full. Where all may change at
         // once, it's soon enough when it is.
@@ -1162,8 +1162,8 @@ impl Brain {
             // What was taken back at rest stays the goal while it fits.
             new = may_rise(GOAL).clamp(aims, halvings);
         } else if rests && halvings > 0.0 && self.sizes.rest_rises < REST_RISES && back < halvings - 0.03 {
-            // Nothing new comes into view, so there is no need for the room that a flight wants. And what had to go on
-            // the way here says nothing about this place.
+            // Nothing new comes into view, so there is no need to wait for as much room as a flight wants. On arrival the pool
+            // may get as full as that and stays so. And what had to go on the way here says nothing about this place.
             if z.begun.min(z.begun_here) >= z.changed_at + 0.05 && at(&z.blind, halvings) <= 16.0 + 0.02 * self.pages.needed as f32 {
                 new = back;
                 self.sizes.rest_rises += 1;
@@ -1404,12 +1404,12 @@ impl Brain {
         // The goal goes back up as soon as nobody turns, and then what a look aside would have needed is forgotten.
         z.rest.asked = z.rest.asked.max(self.aims);
         if was < RESTS_S && self.rested_s >= RESTS_S {
-            let same = |at: &WorldPos, dir: V3| len(cam.rel(at)) <= NEAR_BY && dot(z.dir, dir) > ASIDE;
-            if !same(&z.kept.at, z.kept.dir) {
+            let same = |r: &Rest, within: f32| len(cam.rel(&r.at)) <= NEAR_BY && dot(z.dir, r.dir) > within;
+            if !same(&z.kept, AWAY) {
                 z.kept = Rest::default();
             }
             let r = z.rest;
-            if r.turned > ASIDE && same(&r.at, r.dir) && r.asked > r.had {
+            if r.turned > ASIDE && same(&r, ASIDE) && r.asked > r.had {
                 // It keeps the place it was first lost at, or looks to one side and the other would make it forget.
                 z.kept = if z.kept.asked > 0.0 { Rest { asked: r.asked, ..z.kept } } else { r };
             }

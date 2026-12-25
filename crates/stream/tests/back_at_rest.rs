@@ -66,7 +66,7 @@ fn detail_comes_back_after_a_turn() {
         for _ in 0..120 * 3 {
             now = look(&mut rig, 0.0, false);
         }
-        let after = now;
+        let (after, filled) = (now, rig.brain.stats.full[0]);
         let mut changes = 0;
         for f in 0..120 * 30 {
             let next = look(&mut rig, 0.0, false);
@@ -79,7 +79,8 @@ fn detail_comes_back_after_a_turn() {
         }
         all += 1;
         lost += u32::from((0..2).any(|k| down[k] < 0.98 * had[k]));
-        if (0..2).any(|k| after[k] < 0.98 * had[k]) {
+        // A pool that arrived fuller than 90 % gets as much back as fits under that. No room is left lying idle.
+        if (0..2).any(|k| after[k] < 0.98 * had[k]) && filled < 0.89 {
             coarse.push((limit, had, after));
         }
         if changes > 0 {
@@ -88,7 +89,7 @@ fn detail_comes_back_after_a_turn() {
         rig.check().unwrap();
         check::books(&rig.brain).unwrap();
     }
-    println!("{lost} of {all} pools gave detail up while it turned; not back within 3 s: {coarse:.3?}; restless: {restless:?}");
+    println!("{lost} of {all} pools gave detail up while it turned; not back within 3 s though there is room: {coarse:.3?}; restless: {restless:?}");
     assert!(4 * lost >= all, "only {lost} of {all} pools gave anything up: the test says nothing");
     assert!(coarse.is_empty(), "it stays coarser than before: {coarse:.3?}");
     assert!(restless.is_empty(), "it never rests: {restless:?}");
