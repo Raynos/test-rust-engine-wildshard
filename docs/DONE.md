@@ -184,8 +184,8 @@ release 42's files, byte for byte. A number from an older release says so.
 - [ ] **All 28 ladders, up and down,** on and off at both ends, for the spirit
       and every hero.\
       Who: Ladders and lifts. When: with release 45, no hour yet; not today,
-      because 2 of 1,358 climbs still get stuck. Needs: the ledge beside
-      eyrie-3 in Nalati, then the film.\
+      because climbs still go wrong at three walls in Nalati. Needs: all 28
+      right for people who come running, then the film.\
       Proof: one table from the ladder test, no gap in it: each taken at its
       left edge, right edge and middle, standing and running, and a film from
       the page.
@@ -210,17 +210,27 @@ release 42's files, byte for byte. A number from an older release says so.
       count, not 0.7 m as in the table: 56 runners stepped down 0.7 to 1 m.
       Broken on purpose, with nothing marked to climb, none came out right
       (tried with 42's).
+      The 1,358 climbs are on six of the 28 ladders and walls. A seventh,
+      eyrie-1 in Nalati, shows 24 of 315 wrong, 23 of them at a walk: most
+      touch the rock 4 to 6 cm deep while they climb, where 2 cm is the limit,
+      and one didn't find the way down from the top until they pressed S alone.
+      Nobody is stuck for good. In that run a trial version of eyrie-3's wall
+      stood next door. The other 21 haven't been tried yet with people who come
+      running.
       All heroes have one body: nothing in the walker or in what moves it
       knows who one is.
       The film from the page, on release 42, has 6 of the 28 so far, all in
       Brasscap, right up and down with the spirit, Rook and the Rider; 36
       pictures looked at. A hero who goes back over the head on purpose turns
       it red.
-      Missing: a cure for the ledge beside eyrie-3, and the film of all 28 with
-      the spirit and all eight heroes. The film is made on release 44's page in
-      the night to 26 December, after the upload. The six from release 42 don't
-      count any more, because the walker has changed; if the cure changes it
-      again, the film has to be made again too.
+      Missing: all 28 with people who come running, on release 45's files; a
+      cure for eyrie-1; the ledge beside eyrie-3 and the hollow at
+      hw_scramble's right edge, whose cure in the zones' lists of walls isn't
+      proven yet; and the film of all 28 with the spirit and all eight heroes.
+      The film is made on release 44's page in the night to 26 December, after
+      the upload. The six from release 42 don't count any more, because the
+      walker has changed. If a cure changes the walker or a wall, that part of
+      the film has to be made again.
 - [ ] **Lifts keep you,** wherever you stand on them.\
       Who: Ladders and lifts. When: with release 45, no hour yet; not today,
       because 5 of 704 rides are still wrong. Needs: a cure for these five.\
