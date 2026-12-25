@@ -7,6 +7,7 @@ use stream::seats::{MODELS, RUNGS, Seat, TABLES};
 
 use super::*;
 use crate::held::{Held, ROWS_FOR_TWO};
+use crate::lists::take_list;
 use crate::needs::{BUDGETS, SEATS};
 use crate::patches::{AWAY, COMES, is_here};
 use crate::steps::let_go;
@@ -643,14 +644,12 @@ impl World {
             return None;
         }
         k.request(r, self.own_shaders, SHADERS, false);
-        // The lowest numbers come first, so that they follow the order of the file.
-        lists[1].sort_unstable_by(|a, b| b.cmp(a));
         let sheets = k.facts.looks.iter().enumerate();
         let sheets = sheets.filter(|(_, l)| through(l.variant) == 1);
         // When there are too few for that, those with one shader share a list.
         let each = sheets.clone().count() <= lists[1].len();
         for (i, look) in sheets.filter(|_| each) {
-            k.through[i] = lists[1].pop()?;
+            k.through[i] = take_list(&mut lists[1], Variant::from_bits(look.variant as u8))?;
             let job = k.jobs.get(look.job as usize);
             let list = DrawList {
                 group: job.copied().filter(|&h| h != Handle::NONE),
@@ -663,10 +662,11 @@ impl World {
             if job.kind == SKY || each && through(job.kind) == 1 {
                 continue;
             }
-            k.lists[i] = lists[through(job.kind)].pop()?;
+            let variant = Variant::from_bits(job.kind as u8);
+            k.lists[i] = take_list(&mut lists[through(job.kind)], variant)?;
             let list = DrawList {
                 group: Some(k.jobs[i]).filter(|&h| h != Handle::NONE),
-                variant: Variant::from_bits(job.kind as u8),
+                variant,
                 idle: false,
             };
             r.set_list(k.lists[i], list);
