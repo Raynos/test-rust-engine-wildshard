@@ -12,8 +12,17 @@ The village release: the village looks like the trailer. Only the village is new
   shade gets the warm light of sky and ground instead of being black. So a wall in the sun is white again. Trees too far
   away for these shadows still have a light side and a dark side
   - The shadows are drawn in narrow strips, at most one of them in a picture, so that no picture gets much dearer than its
-    neighbours. The dearest strip costs [? clean number; so far about 0.8 near and far, up to 1.2 at the start] million of
-    the card's clocks. Our limit was 0.75, so [? held or missed]
+    neighbours. Our limit was 0.75 million of the card's clocks more for such a picture, and **we didn't hold it
+    everywhere:**
+
+    | In the village | normal strip | dearest strip |
+    | --- | --- | --- |
+    | Near | 0.55 | 0.66 |
+    | At the start | 0.62 | 0.84 |
+    | Far | 0.77 | 0.89 |
+
+    The dearest is 0.14 over the limit, about 0.1 ms on this Mac. By calculation, 56 of 600 pictures draw a strip while
+    one walks. The others cost 0.2 to 0.3 more than without shadows
   - The shadows' edges stay calm while you walk. At 15 of 15 places, one centimetre further on, strips drawn earlier never
     changed more pixels than fresh ones, and no seam between strips can be seen
 - **The page never gets another release's files any more.** The world's files and the zones' tables have the release in
