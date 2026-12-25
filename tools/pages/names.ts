@@ -3,7 +3,7 @@
 // A page only goes with files that were made for it, and a browser keeps each of them for ten minutes without asking.
 // So one name never stands for two different files: whoever comes back within these minutes would get the old one, and
 // a tab that is still open would get a new one. That is true even where the form stays the same: from release 41 to 42
-// 16 bytes of `world.ways` changed, and with 41's file nobody lives in Mossgate. So the names carry the release: `world.kinds` in a working folder is `world-43.kinds` online, and `village.tables` is `village-43.tables`.
+// 16 bytes of `world.ways` changed, and with 41's file nobody lives in Mossgate. So the names carry the release: `world.kinds` in a working folder is `world-44.kinds` online, and `village.tables` is `village-44.tables`.
 // Working folders, the people's server and all other tools know nothing of it: `prepare.ts` renames, `online.ts` tells
 // the page in <meta name="made">, and the page and its engine put that behind the names.
 // The zones themselves keep their names: a page of another release sees by their hash that they aren't its own.
@@ -26,7 +26,7 @@ import { copyFileSync, existsSync, readFileSync, readdirSync, writeFileSync } fr
 import { join } from 'node:path';
 
 /** The release that these very files first came with. */
-export const MADE = '-43';
+export const MADE = '-44';
 
 /** The world's own files, then what goes with a zone. */
 const WORLD = /^([\w-]+)\.(wsworld|kinds|winds|water|carries|ways)$/, TABLES = /^([\w-]+)\.tables$/;

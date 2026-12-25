@@ -1,24 +1,24 @@
 {
- "release": 42,
- "page": "a0a1fbcf",
- "made": "",
+ "release": 43,
+ "page": "9c046546",
+ "made": "-43",
  "files": {
-  "brasscap.tables": "9c0a7a97a35876c16880364d3c084d3a963cdd572ab9e0daeba871f64e99a8ae",
-  "cratefall.tables": "6f02784b2278be98498239f4237fe134cb809bc1b2b1531f9e854487bdfb1a46",
-  "driftwood.tables": "7a291e727f01c2b6be9218d056b6e523dc787cb9e4aa6e40ff6b6dca50709087",
-  "glowfen.tables": "191f94d822dc1d0ce0247ae7789e2534c810455cb605533a67756fcdad45d724",
-  "mossgate.tables": "1d7f6e9a95a94494e59806d0ec61fb7b0d74a74ba352bc23cb838c4ab277b1ff",
-  "nalati.tables": "5efbb8571d1a674c02412b3b19e14cbee35dab7f61574024312b82c5f47a0e02",
-  "pine-hollow.tables": "fbc6b467924cd8f8229d4f15f6dd7f8fb218944545d652096a4d8e926205fdee",
-  "signal-dunes.tables": "9c75680dfa51176650999bebf283456942ae821b5a8a9f5284971ad2140458cb",
-  "sky-reach.tables": "9a33565d6d2e3964075d401cfd2f0d2389ebedeeaa9b73d43262de823e5faf49",
-  "village.tables": "00fc6a18af40f2429763cd706bec1cebe92d0d4f9d82ff0fd1261aa6a812cf23",
-  "world.carries": "915fb85458ed4bd499f8ecc38275af5ff04f2934cc5845c307bf2ff490b8e0cc",
-  "world.kinds": "4b475e7715bbcdf52e223fb3f3e7f16f3796e9e53bee6bcfa17c6a564940dab0",
-  "world.water": "1fc03beccb2e77e4ae98595d44a53165476c8cf77cd308546240df8d19f040e9",
-  "world.ways": "5b18dafe6ecfca182902f14fea30b42ddbeec4e12b410066b134ddcc10b3d4f9",
-  "world.winds": "64e5e9e180f33c4e2cb9195d5bdfdb10b6c3de8e199f6db64f141d54475e6308",
-  "world.wsworld": "c28fed37b44fb2c49b96580a7d4554d6981cdbb7c041040d835c3e9a1fe88cd8"
+  "brasscap-43.tables": "5c72983b95dc894c2ad510a1b9956c1fdafa8f4a4f361d8e0956c59ccfd8f6c5",
+  "cratefall-43.tables": "9d3441529ffd61cdc328b32b875af89643d9538943c7029d908d7de0cac68ab5",
+  "driftwood-43.tables": "b06ff822a4dc7a5ef4b97e4194c1d2c1abd70f817735ce04c9d820319fc61b52",
+  "glowfen-43.tables": "9126ef70c76cc36ba9d6e2e3efd319ae531570bdede239002f745d60094e6cbd",
+  "mossgate-43.tables": "4e5ad2524e7f6f55b0ea1469a02afffc5a6030a5846ab002a44a1960831b5bbc",
+  "nalati-43.tables": "77cb3bade8a4913b4d1a53796f2353151f54e4d0d7f4041d4cdc9fad4c4789ee",
+  "pine-hollow-43.tables": "2b01c7fa147213515d0f89bbf4c41b3cb8fed952a79f153ec951208533870b55",
+  "signal-dunes-43.tables": "3d6c14bd59c8a515ce275170e3d6410e030081588cb2e8365409744227dabf8b",
+  "sky-reach-43.tables": "20aa2a12102b2924bdc956b9b41959572d50f47ad982262d903642cd3a7043e0",
+  "village-43.tables": "d0e8120a2ba79e62c863648d5982bef77a6dc6d74919afb9d53c241616f794cb",
+  "world-43.carries": "915fb85458ed4bd499f8ecc38275af5ff04f2934cc5845c307bf2ff490b8e0cc",
+  "world-43.kinds": "9efc7bcb6785161c7eea80f6bc3dd59ba3fa1161d8cf4d9602a9290ca307be84",
+  "world-43.water": "1fc03beccb2e77e4ae98595d44a53165476c8cf77cd308546240df8d19f040e9",
+  "world-43.ways": "231afb5dd6fd90e0b48e054eb1bc8bc3321614ceb434c72c86042189591b4fce",
+  "world-43.winds": "64e5e9e180f33c4e2cb9195d5bdfdb10b6c3de8e199f6db64f141d54475e6308",
+  "world-43.wsworld": "6591a11803dd817f875e0a5f7b312c95b31c3f6afdeb9dfeceae5ffd3c9e1e3c"
  },
  "zones": {
   "brasscap.wshard": "1c91415a149de840774b36179de1ca8b9a3bb801adec1af6d89e3c1518d686a1",
@@ -30,6 +30,6 @@
   "pine-hollow.wshard": "a8c2d75cdc3a0e0a29533f22c8c9be962dda3a83f09009bdb96d2d5444c86df7",
   "signal-dunes.wshard": "d19e48c747c088e40bf0d7f21b8d4ff84caeec3ba1af1ba7e4d343196cdc14bc",
   "sky-reach.wshard": "e2460b9b66a9571a8aac2220bc7cc463db61df5f5d256f18d79298d3cb5648cd",
-  "village.wshard": "22187be4324cdf4c6df97995c404ed6226be0568aa19b2308b80e79923583182"
+  "village.wshard": "e6291ef04ed56c7084d8574bd259fdd59a9005556b4f0ba685f4821faaba020e"
  }
 }

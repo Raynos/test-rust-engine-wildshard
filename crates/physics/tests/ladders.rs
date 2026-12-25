@@ -346,6 +346,99 @@ fn a_bump_in_a_wall_lets_nobody_fall_and_a_gap_before_the_ladder_neither() {
     }
 }
 
+/// A rock that leans against the tower between two heights, so steep that nobody stands on it.
+fn steep(front: f32, low: f32, high: f32) -> Vec<Tri> {
+    let far = front - (high - low) * 0.55;
+    let [a, b] = [-2.0, 2.0].map(|z| {
+        [
+            Vec3::new(front, high, z),
+            Vec3::new(far, low, z),
+            Vec3::new(front, low, z),
+        ]
+    });
+    vec![
+        [a[0], a[1], b[1]],
+        [a[0], b[1], b[0]],
+        [a[1], a[2], b[2]],
+        [a[1], b[2], b[1]],
+        [a[0], a[2], a[1]],
+        [b[0], b[1], b[2]],
+    ]
+    .into_iter()
+    .flat_map(|t| [t, [t[0], t[2], t[1]]])
+    .collect()
+}
+
+#[test]
+fn under_a_bulge_they_come_all_the_way_down_onto_a_ledge() {
+    for thick in [0.2, 0.35, 0.5, 0.7] {
+        for high in [0.6, 0.9, 1.4, 3.0] {
+            // The wall juts out below, and a ledge lies before that: they come down a good way out from the wall.
+            let bulge = block(Vec3::new(3.0 - thick, 0.0, -5.0), Vec3::new(3.0, 4.0, 5.0));
+            let ledge = block(Vec3::new(0.0, 0.0, -5.0), Vec3::new(3.0 - thick, high, 5.0));
+            let t = tower(WALL, [bulge, ledge].concat());
+            for z in [0.0, 1.0] {
+                let mut w = on(Vec3::new(3.8, 8.0, z));
+                for _ in 0..420 {
+                    go(&mut w, &t, Vec3::NEG_X, false);
+                    if w.climbing().is_none() && w.feet().x < 2.0 && w.stands_on().is_some() {
+                        break;
+                    }
+                }
+                assert!(
+                    w.climbing().is_none() && w.feet().y < high + 0.02,
+                    "{thick} m thick, the ledge {high} m up, z {z}: {:.2}",
+                    w.feet()
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn over_a_steep_rock_at_its_foot_they_let_go_but_not_high_up() {
+    // From the top straight down, and nothing but down.
+    let comes_down = |rock: Vec<Tri>, z: f32| {
+        let t = tower(WALL, rock);
+        let mut w = on(Vec3::new(3.8, 8.0, z));
+        let (mut lowest, mut falls) = (8.0f32, 0.0f32);
+        for _ in 0..600 {
+            go(&mut w, &t, Vec3::NEG_X, false);
+            falls = falls.max(-w.velocity().y);
+            lowest = lowest.min(w.feet().y);
+            if w.stands_on().is_some() && w.climbing().is_none() && w.feet().y < 1.0 {
+                break;
+            }
+        }
+        (w, lowest, falls)
+    };
+    for z in [0.0, 0.6, -1.3] {
+        for (high, thick) in [0.8, 1.2, 1.6]
+            .into_iter()
+            .flat_map(|h| [(h, 0.0), (h, 0.35)])
+        {
+            // It leans against the wall, or against a bulge in it that keeps them away from the wall.
+            let bulge = block(Vec3::new(2.99 - thick, 0.0, -5.0), Vec3::new(3.0, 4.0, 5.0));
+            let rock = steep(2.99 - thick, 0.0, high);
+            let (w, _, falls) = comes_down([bulge, rock].concat(), z);
+            assert!(
+                w.climbing().is_none() && w.feet().y < 0.3,
+                "z {z}, {high} m high, a bulge of {thick} m: {:.2}, on it {:?}",
+                w.feet(),
+                w.climbing().is_some()
+            );
+            assert!(falls < 9.0, "z {z}, {high} m high: {falls:.1} m/s");
+        }
+        // The same rock high up, with nothing below it: letting go there would be a fall.
+        let (w, lowest, falls) = comes_down(steep(3.0, 4.0, 5.2), z);
+        assert!(
+            w.climbing().is_some() || lowest < 0.3 && falls < 5.0,
+            "z {z}: fell from it, {falls:.1} m/s, {:.2}",
+            w.feet()
+        );
+    }
+}
+
 #[test]
 fn whoever_takes_hold_at_the_edge_under_a_bulge_gets_up_too() {
     // It juts out 2 m over the left part, and leaves the middle free.

@@ -57,9 +57,17 @@ const swamped = (v: Visit) => v.load > 2 * cpus().length;
 /** By how many seconds the world was asked for after the page itself. Together with it is the right order, and that
  *  holds at any speed: the page's code can't have asked by then. */
 const after = (v: Visit) => { const first = (is: (name: string) => boolean) => Math.min(...v.asked.filter((a) => is(a.name)).map((a) => a.at)); return (first((n) => n.startsWith('data/')) - first((n) => n === 'page.html')) / 1000; };
+/** By how many seconds the browser itself was late: until it asks for index.html, nothing of the page can run. On 25 December,
+ *  at load 13, that took Safari's engine 0.32 to 0.84 s, with the page online and with the new one alike. */
+const before = (v: Visit) => (Math.min(...v.asked.filter((a) => a.name === 'index.html').map((a) => a.at)) - v.began) / 1000;
+/** What the page may take from there until the world starts to come, and by how much it may ask for the world later than for
+ *  itself. Releases 42 and 43 took 0.43 to 0.50 s at any load from 12 to 51, and asked at most 0.01 s later. */
+const OWN = 0.55, TOGETHER = 0.05;
+/** They stand in the table with their seconds, also for a single visit: they say whose time it was. */
+const BROWSER = '  the browser, before it asked', PAGE = '  the page, from there on', ASKED = 'World asked for after the page';
 /** Known until release 38: the first 32 KB of the zone one starts in come twice. Then 0.05 goes back to 0.01.
  *  Goals that have been reached, and that no release may lose again. A busy Mac gets a quarter of a second. */
-const HELD: Record<string, (now: string) => boolean> = { 'World starts to come': (now) => parseFloat(now) <= 0.75, 'Downloaded twice': (now) => parseFloat(now) < 0.05 };
+const HELD: Record<string, (now: string) => boolean> = { 'World starts to come': (now) => parseFloat(now) <= 0.75, [ASKED]: (now) => parseFloat(now) <= TOGETHER, 'Downloaded twice': (now) => parseFloat(now) < 0.05 };
 const mbit = Number(o.mbit) || null, delay = Number(o.delay), slower = Number(o.slow), limit = Number(o.limit) * 1000;
 
 type Event = [kind: string, name: string, from: number, to: number | null, more: any];
@@ -233,6 +241,9 @@ function understand(v: Visit): Facts {
   const memory: Facts['marks'] = [['Most memory, page and workers', '', mb(v.most.page), null], ['Most memory, graphics process', '', mb(v.most.card), null]];
   const marks: Facts['marks'] = v.visit === 1 ? [
     ['World starts to come', '0.5 s', Number.isFinite(firstWorld) ? `${t(firstWorld).toFixed(2)} s` : 'never', firstWorld - v.began <= 500],
+    [BROWSER, '', `${before(v).toFixed(2)} s`, null],
+    [PAGE, `${OWN} s`, Number.isFinite(firstWorld) ? `${(t(firstWorld) - before(v)).toFixed(2)} s` : 'never', null],
+    [ASKED, `${TOGETHER} s`, Number.isFinite(after(v)) ? `${after(v).toFixed(3)} s` : 'never', after(v) <= TOGETHER],
     ['Zones start to come', '', Number.isFinite(firstZone) ? s(firstZone) : 'never', null],
     ['One can fly', '', s(early ?? fly), null],
     ['All is there', '', s(ready ?? whole), null],
@@ -295,7 +306,7 @@ function told(v: Visit, f: Facts, whole: boolean): string {
   const bar = (r: Row) => (r.name.startsWith('*') ? `${' '.repeat(sign(r.from))}*` : ' '.repeat(sign(r.from)) + '█'.repeat(Math.max(1, sign(r.to) - sign(r.from) + (r.to > r.from ? 1 : 0)))).padEnd(WIDE).slice(0, WIDE);
   return [`## ${v.browser === 'safari' ? "Safari's engine" : 'Chrome'}, ${v.visit === 1 ? 'first visit' : 'next visit'}`, '', `Load average ${v.load.toFixed(0)} on ${cpus().length} cores.`, '',
     '| Goal                             | Goal   | Now      | Met |', '|----------------------------------|-------:|---------:|-----|',
-    ...(whole ? f.marks : f.marks.map(([n, g, now, ok]) => [n, g, now === 'never' ? now : timeless(now), ok] as const)).map(([n, g, now, ok]) => `| ${n.padEnd(32)} | ${g.padStart(6)} | ${now.padStart(8)} | ${(ok === null ? '' : ok ? 'yes' : 'NO').padEnd(3)} |`), '', ...(whole ? [f.line, '',
+    ...(whole ? f.marks : f.marks.map(([n, g, now, ok]) => [n, g, now === 'never' || [BROWSER, PAGE, ASKED].includes(n) ? now : timeless(now), ok] as const)).map(([n, g, now, ok]) => `| ${n.padEnd(32)} | ${g.padStart(6)} | ${now.padStart(8)} | ${(ok === null ? '' : ok ? 'yes' : 'NO').padEnd(3)} |`), '', ...(whole ? [f.line, '',
     '```', `${'seconds from the opening'.padEnd(30)}    from      to  |${'0'.padEnd(WIDE - 6)}${f.end.toFixed(1).padStart(6)}|`,
     ...f.rows.map((r) => `${r.name.slice(0, 30).padEnd(30)} ${r.from.toFixed(2).padStart(7)} ${r.to.toFixed(2).padStart(7)}  |${bar(r)}| ${r.note}`), '```', ''] : [])].join('\n');
 }
@@ -347,6 +358,7 @@ try {
     for (const [i, visit] of seen.entries()) {
       const facts = all[i]!, { site: _, ...more } = visit;
       for (const [goal, aim, now] of facts.marks) if (HELD[goal] && !HELD[goal](now)) {
+        if (goal === 'World starts to come' && visit.visit === 1 && parseFloat(now) - before(visit) <= OWN && after(visit) <= TOGETHER) { say(`MET BY THE PAGE in ${browser}: the world is asked for together with the page, and starts to come at most ${OWN} s after index.html was asked for. The rest is the browser's own start.\n`); continue; }
         if (goal === 'World starts to come' && visit.visit === 1 && now !== 'never' && swamped(visit) && after(visit) < 0.1) { say(`NOT JUDGED by seconds in ${browser}, at load ${visit.load.toFixed(0)}: the world starts to come later than ${aim}, but in the right order: it is asked for together with the page itself.\n`); continue; }
         lost++; say(`LOST in ${browser}: "${goal}" was met before, and isn't now${now === 'never' ? ': it never happens' : ` (goal ${aim})`}.\n`);
       }

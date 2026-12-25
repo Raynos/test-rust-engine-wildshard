@@ -13,7 +13,7 @@ use gpu::renderer::{DrawList, Renderer};
 use gpu::reports::Silence;
 use gpu::rows::{CELL_METRES, InstanceRow, Looks, MaterialRow, PlacedRow, SkyView, View, ZoneRow};
 use gpu::scheduler::{Blame, Handle, Limits, State};
-use gpu::wgsl::Variant;
+use gpu::wgsl::{Uses, Variant};
 use js_sys::{Array, Float64Array, JsString};
 use net::{Follows, Stance};
 use touch::Wish;
@@ -860,7 +860,7 @@ impl App {
         // First the ones the picture needs.
         if let Some(empty) = self.groups.iter().position(Option::is_none) {
             if let Some(t) = source.take()
-                && let Ok(h) = r.pipelines.request(t.hash, Variant::SOLID, &t.code, due)
+                && let Ok(h) = r.pipelines.request(t.hash, Variant::SOLID, Uses::ALL, &t.code, due)
             {
                 self.groups[empty] = Some(h);
                 r.set_group(empty, Some(h));
@@ -883,7 +883,7 @@ impl App {
                 && let Some(t) = source.take()
             {
                 self.streamed += 1;
-                if let Ok(h) = r.pipelines.request(t.hash, Variant::SOLID, &t.code, due) {
+                if let Ok(h) = r.pipelines.request(t.hash, Variant::SOLID, Uses::ALL, &t.code, due) {
                     self.coming.push_back(h);
                 }
             }
