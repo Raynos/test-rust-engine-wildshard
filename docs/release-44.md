@@ -24,13 +24,13 @@ village is cooked anew, the nine other zones keep their files.
   | Place | 42 | 43 | 44 | 44 over 42 |
   | --- | --- | --- | --- | --- |
   | Nalati far | 7.93 | 8.18 | 8.00 | 0.07 |
-  | Brasscap near | 6.91 | 7.10 | 6.96 | 0.05 |
+  | Brasscap near | 6.87 | 7.10 | 6.97 | 0.10 |
   | Cratefall far | [? | | | ] |
   | Cratefall near | [? | | | ] |
 
-  Nalati is the middle of two clean pairs, 0.06 and 0.08. For Brasscap there is only one clean pair, the other two were
-  disturbed by other programs. [? the second turn at Brasscap] 43 was loaded once at each place. Measured with the cure
-  on 43's page
+  Nalati is the middle of two clean pairs, 0.06 and 0.08. **Brasscap is exactly at the limit, not below it:** three clean
+  pairs say 0.09, 0.10 and 0.11, which is 1.5 % and less than 0.1 ms. An earlier turn there had one clean pair, 0.05. 43
+  was loaded once at each place, at Brasscap in that earlier turn. Measured with the cure on 43's page
 
 ## In the world
 
