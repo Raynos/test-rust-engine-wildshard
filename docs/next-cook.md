@@ -1351,3 +1351,18 @@ crowns 40 to 80 m away stand as clumps of leaf cushions in the original, each wi
 smooth lump with streaks. Release 40's file wasn't looked at. Cause not looked for; the first thing to compare is the
 crown's step at 60 m with its source.
 **Proof it needs:** the same pair, near and far, and the crown's price in the card's clocks.
+
+### 40. A plant's coarse step may not lose a whole part
+
+**Seen** on 25 December in Mossgate, in pictures and in the zone file: a star flower's next step is its bare stalk
+(25 triangles, then 2, from 5 to 17 m on), a bell's or foxglove's is petals without a stalk (76, then 17, from 7 to
+26 m on). So red flowers seem to be missing, and blue and pink petals float. In every release that has these steps.
+**Cure for 42, in the page:** Mossgate's flowers stay whole to 45 m. **Cure for the cook:** each step keeps every colour
+of the plant at about its share of the area, or the step isn't offered. Other zones' plants weren't looked at yet.
+**Proof it needs:** a list of every plant's steps in all ten zones with the parts that go missing, and pairs at 10, 25
+and 50 m.
+
+### 41. Our wide roads move Mossgate's small trees and rocks
+
+The room scatters by a seed, and our travel version has wider roads, so small trees and rocks stand elsewhere than in
+the room. Read in the code, not proven. Not a fault for a player, but pairs beside the room never match there.
