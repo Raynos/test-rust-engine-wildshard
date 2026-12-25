@@ -23,6 +23,22 @@ test("each of the four alone makes a visit wrong", () => {
   for (const [all, others, says] of cases) { const wrong = judge(all, others); assert.equal(wrong.length, 1, wrong.join("; ")); assert.match(wrong[0]!, says); }
 });
 
+test("the clock is held against the same place only", () => {
+  const at = (place: string, was: string, mhz: number): Stretch => ({ name: `${place}, ${was}`, place, ms: 6, awake: 1, mhz });
+  const empty: Stretch = { name: "empty", ms: 1.6, awake: 1, mhz: 600 };
+  // A light scene and two heavy ones, each with a clock of its own that stands still.
+  assert.deepEqual(judge([empty, at("camp", "old", 1250), at("camp", "new", 1250), at("town", "new", 1475), at("town", "old", 1475), empty]), []);
+  // 8 % apart at one place, whichever of the two is higher.
+  for (const [a, b] of [[1250, 1350], [1350, 1250]] as const) {
+    const wrong = judge([empty, at("camp", "old", a), at("camp", "new", b), at("town", "old", 1475), at("town", "new", 1475), empty]);
+    assert.deepEqual(wrong, [`camp: the clock moved: ${a}, ${b} MHz`]);
+  }
+  // Old and new under two names of the place: nothing would be compared.
+  assert.match(judge([empty, at("camp", "old", 1250), at("kamp", "new", 1350), empty]).join(), /camp: measured once only.*kamp: measured once only/);
+  // Without a place nothing is taken for granted.
+  assert.match(judge([empty, { ...at("camp", "old", 1250), place: undefined }, { ...at("town", "old", 1475), place: undefined }, empty]).join(), /all but the empty scene: the clock moved/);
+});
+
 test("what wasn't measured doesn't pass", () => {
   assert.match(judge(good.slice(0, 3)).join(), /wasn't measured twice/);
   assert.match(judge([]).join(), /wasn't measured twice/);
