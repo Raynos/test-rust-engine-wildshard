@@ -361,7 +361,8 @@ send `"again"` by itself: that would end every download under way.
 
 **A file that changed on the server** comes as `{step: "changed", value: address, zone}`, also in flight.
 The loader gives up what is missing of it, goes on with the rest and asks again now and then. A panel names
-all such zones, with **Reload** (or R) and **Close** (or X), and the zone's row says "in part". When the
+all such zones, with **Reload** (or R) and **Close** (or X), and the zone's row says "in part". With more than
+three, or if a zone has a higher number than the page knows, it says "A new version of the world is here". When the
 server gives the file again, `{step: "back", value: address, zone}` takes the zone off the panel. If a zone is
 missing from the start, the world opens without it: its far shape stands there. That takes `name.kinds`.
 

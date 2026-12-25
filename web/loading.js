@@ -534,6 +534,7 @@
         if (next) next.start(); else p.lay.start();
       }
       renewed.add(name);
+      unknown ||= /version \d+\.\d+ not supported/.test(why);
       sayRenewed();
     },
     /** It gives that version again, so the rest of the file still comes. */
@@ -601,12 +602,14 @@
   }
   const renewed = new Set();
   let renewedBox = null;
+  /** One of them has a higher number than this page knows, so it is of a newer release, however many it is. */
+  let unknown = false;
   function sayRenewed() {
     hide(renewedBox);
     const box = renewedBox = notice("renewed"), keys = make("div", "keys"), names = [...renewed], it = names.length > 1 ? "them" : "it";
     keys.append(key(button("Reload", () => location.reload()), "R"), key(button("Close", () => hide(renewedBox)), "X"));
     // Most of the zones at once: that is an update, and ten names wouldn't say so.
-    box.append(make("p", "", names.length > 3
+    box.append(make("p", "", unknown || names.length > 3
       ? "A new version of the world is here. What has loaded stays, but the rest of this version is no longer there. Reload the page to get the new one."
       : `The server no longer gives this version of ${both(names)}, so the rest of ${it} is missing. The page asks for ${it} again now and then, and everything else goes on. Reload the page to load ${it} afresh.`), keys);
     show(box);
