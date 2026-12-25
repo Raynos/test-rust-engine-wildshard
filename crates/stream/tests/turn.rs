@@ -6,7 +6,7 @@ use stream::pos::WorldPos;
 use stream::sim::flight::Rig;
 use stream::sim::host::Net;
 use stream::sim::model::{FOREST, Kind, World, Zone};
-use stream::{Config, Sabotage, check};
+use stream::{Config, Fill, Sabotage, check};
 
 fn world() -> World {
     let (mut zones, mut places) = (Vec::new(), Vec::new());
@@ -126,24 +126,35 @@ fn after_a_quick_turn_things_hurry_and_none_jumps() {
     }
 }
 
-/// Looks round and back in a pool too small for all round, and then stands still. Returns what is missing in view at the
-/// end of each rest, and the pixels that the worst of it is off by.
-fn look_round(world: &World, high: f32, slots: u32, sabotage: Sabotage) -> Vec<(u32, f32)> {
-    let cfg = Config { view_first: true, page_slots: slots, page_limit: slots / 20 * 17, sabotage, ..Config::laptop() };
+/// What there is at the end of a rest: how much is missing in view, the pixels that the worst of it is off by, and the share
+/// of their distances that land and models keep.
+#[derive(Clone, Copy, Debug)]
+struct Rest {
+    missing: u32,
+    px: f32,
+    keeps: [f32; 2],
+}
+
+/// Looks round and back in a pool too small for all round, and then stands still. Returns each rest, and how full the pool
+/// ever was.
+fn look_round(world: &World, high: f32, slots: u32, fill_gaps: Fill) -> (Vec<Rest>, f32) {
+    let cfg = Config { view_first: true, page_slots: slots, page_limit: slots / 20 * 17, fill_gaps, ..Config::laptop() };
     let mut rig = Rig::new(cfg, Net { bytes_per_s: 60.0e6, ..Net::local() }, world, 7);
     rig.step = 1.0 / 60.0;
-    let mut out = Vec::new();
+    let (mut out, mut full) = (Vec::new(), 0.0f32);
     // A half turn, one back, a quarter, and slow rounds: those leave the most behind.
     for (from, to, turn, rest) in [(0.0, 0.0, 1, 1200), (0.0, 1.0, 30, 480), (1.0, 0.0, 30, 480), (0.0, 0.5, 20, 480), (0.5, 2.5, 480, 480), (0.5, 2.5, 754, 480), (0.5, -1.5, 480, 480)] {
         for f in 1..=turn + rest {
             let yaw = 0.7 + std::f32::consts::PI * (from + (to - from) * (f as f32 / turn as f32).min(1.0));
             rig.brain.look([-yaw.sin(), -0.1, -yaw.cos()]);
             rig.frame(WorldPos::new(0, 0, [270.0, high, 270.0]), [0.0; 3], false, &mut |f| f());
+            full = if out.is_empty() { 0.0 } else { full.max(rig.brain.stats.full[0]) };
         }
         rig.check().unwrap();
-        out.push(check::absent(&rig.brain));
+        let ((missing, px), s) = (check::absent(&rig.brain), &rig.brain.stats);
+        out.push(Rest { missing, px, keeps: [s.quality, s.models] });
     }
-    out
+    (out, full)
 }
 
 /// What was let go behind the camera can't say that it is in view again. For somebody who looked round and stood still
@@ -153,10 +164,17 @@ fn nothing_in_view_is_missing_after_looking_round() {
     let world = world();
     let (mut forgotten, mut missing) = (0, 0);
     for (high, slots) in [(2.0, 3_000), (2.0, 7_000), (30.0, 4_000), (100.0, 3_000), (100.0, 4_000)] {
-        let [now, old] = [Sabotage::None, Sabotage::ForgetGaps].map(|s| look_round(&world, high, slots, s));
-        println!("{high} m up, {slots} pages: missing at rest {now:?}, and if nobody is told {old:?}");
-        missing += now.iter().map(|&(n, _)| n).sum::<u32>();
-        forgotten += old.iter().map(|&(n, _)| n).sum::<u32>();
+        let [now, rest, old] = [Fill::InTurns, Fill::AtRest, Fill::Moved].map(|f| look_round(&world, high, slots, f));
+        for (what, (v, full)) in [("in turns", &now), ("at rest", &rest), ("never", &old)] {
+            println!("{high} m up, {slots} pages, told {what}: at most {full:.3} full");
+            v.iter().for_each(|r| println!("    {} missing, {:.1} px, keeps {:.3} {:.3}", r.missing, r.px, r.keeps[0], r.keeps[1]));
+        }
+        missing += now.0.iter().chain(&rest.0).map(|r| r.missing).sum::<u32>();
+        forgotten += old.0.iter().map(|r| r.missing).sum::<u32>();
+        for (r, o) in rest.0.iter().zip(&old.0) {
+            assert!((0..2).all(|k| r.keeps[k] >= o.keeps[k] - 0.001), "what comes back at rest takes nothing: {r:?}, without {o:?}");
+        }
+        assert!(rest.1 <= old.1.max(0.97), "{} full", rest.1);
     }
     assert!(forgotten > 50, "only {forgotten} are missing if nobody is told: this wouldn't find the fault");
     assert_eq!(missing, 0, "missing in view at rest");

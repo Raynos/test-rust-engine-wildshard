@@ -2,6 +2,7 @@
 //! See the crate notes for the rule that keeps the cut whole.
 
 use crate::costs::Costs;
+use crate::gaps::Fill;
 use crate::nearest::{Nearest, Stands};
 use crate::winners::Winners;
 use crate::seats::{Needing, Needs, RUNGS, Seats};
@@ -51,8 +52,6 @@ pub enum Sabotage {
     FirstUserCounts,
     /// Ask for a shape's near pages by how far its zone's own shader reaches, though the shape waits for them.
     NearLast,
-    /// Let nobody know when something comes into view that isn't there for having been out of it.
-    ForgetGaps,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -150,8 +149,8 @@ pub struct Config {
     /// [`Brain::arrived_with`], and [`Brain::look`] in every frame. `winners` takes its place.
     pub view_first: bool,
     /// With that: whoever a finer group hangs from that was let go behind the camera looks again before it can come into
-    /// view. Without, it comes back only once the camera has moved. See [`crate::gaps`].
-    pub fill_gaps: bool,
+    /// view, or at rest. See [`crate::gaps`].
+    pub fill_gaps: Fill,
     /// The least and the most halvings of its distance that it gives.
     pub behind: [f32; 2],
     pub sabotage: Sabotage,
@@ -205,7 +204,7 @@ impl Config {
             seats_ahead_s: 2.0,
             winners: false,
             view_first: false,
-            fill_gaps: true,
+            fill_gaps: Fill::InTurns,
             behind: crate::winners::BEHIND,
             sabotage: Sabotage::None,
         }
