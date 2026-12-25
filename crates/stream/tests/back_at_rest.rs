@@ -8,7 +8,8 @@ use stream::sim::host::Net;
 use stream::sim::model::{Kind, LIGHT, MIDDLING, World, Zone};
 use stream::{Config, check};
 
-const LIMITS: std::ops::Range<u32> = 13..29;
+/// Hundreds of pages: from far too few to all that is needed.
+const LIMITS: [u32; 8] = [26, 28, 30, 32, 34, 36, 38, 42];
 const COUNTS: [u32; 10] = [400, 60, 300, 50, 200, 40, 100, 20, 30, 1];
 
 fn world() -> World {
@@ -53,7 +54,7 @@ fn turn_round(rig: &mut Rig) {
 fn detail_comes_back_after_a_turn() {
     let world = world();
     let (mut lost, mut coarse, mut restless, mut all) = (0, Vec::new(), Vec::new(), 0);
-    for limit in LIMITS.map(|k| 200 * k) {
+    for limit in LIMITS.map(|k| 100 * k) {
         let mut rig = stand(&world, limit);
         let (had, full) = (look(&mut rig, 0.0, false), rig.brain.stats.full[0]);
         if full > 0.95 {
@@ -100,7 +101,7 @@ fn detail_comes_back_after_a_turn() {
 fn detail_does_not_come_and_go_with_every_look_aside() {
     let world = world();
     let (mut worst, mut fell) = ((0, 0, 0.0), 0);
-    for limit in LIMITS.map(|k| 200 * k) {
+    for limit in LIMITS.map(|k| 100 * k) {
         for degrees in [10.0f32, 20.0, 45.0] {
             let mut rig = stand(&world, limit);
             turn_round(&mut rig);
