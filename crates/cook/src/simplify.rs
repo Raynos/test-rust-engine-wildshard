@@ -78,6 +78,9 @@ pub struct Goal {
     /// Loose pieces no larger than this many errors may go whole, though they are slim or wide: the beads on the strands of
     /// a hanging plant. None at 0.
     pub beads: f64,
+    /// What is faint alone isn't where it lies beside others of its kind and all of them together are as wide as what is
+    /// looked after: the boards of a walkway, see `Work::together`.
+    pub together: bool,
 }
 
 /// A surface is looked at from these sides, to tell whether a thin part is still there from each.
@@ -107,6 +110,9 @@ const NARROW: f64 = 0.4;
 const SLIM: f64 = 4.0;
 /// And it's at least this many times as long as it's wide. A house far away or a sill on a wall isn't slim.
 const LONG: f64 = 3.0;
+/// What lies side by side is looked after from this share of the width on that a single part needs: the faces of a beam that
+/// aren't joined, each of them narrower than the beam.
+const TOGETHER: f64 = 0.75;
 /// An edge is a ridge if both sides together go down from it by this much, as a slope.
 const RIDGE: f64 = 0.35;
 /// What a triangle shows from each side, by its normal times twice its area.
@@ -658,6 +664,11 @@ impl<'a> Work<'a> {
             w.some_slim = all.iter().any(|a| a.0 > 1.0 && (goal.stays || a.1 >= limit));
             w.faint = all.iter().map(|a| a.1 < limit).collect();
             w.dust = all.iter().map(|a| a.1 < 0.5 * limit).collect();
+            if goal.together && w.faint.contains(&true) {
+                for p in w.together(limit) {
+                    (w.faint[p], w.dust[p]) = (false, false);
+                }
+            }
             w.slim = (0..keys.len()).map(|p| goal.near || all[p].2 || w.board(p)).collect();
             if goal.beads > 0.0 {
                 w.beads = w.loose(goal.beads * goal.budget);
@@ -1200,6 +1211,52 @@ impl<'a> Work<'a> {
                 self.faint[p] = !holds && (beside != u32::MAX || (hi - lo).length() < budget) || self.dust[p];
             }
         }
+    }
+    /// The faint places where what lies side by side, no more than a sixth of `limit` apart or so, is wide enough all
+    /// together. Each board of a walkway is slimmer than that, and one after the other would go until none is left.
+    fn together(&self, limit: f64) -> Vec<usize> {
+        // What all that is faint fills, in cubes of a sixth of `limit`. A post on the ground is none the wider for the ground.
+        let side = limit / 6.0;
+        let cube = |p: DVec3| (p / side).floor().as_i64vec3();
+        let mut full: FxHashSet<glam::I64Vec3> = FxHashSet::default();
+        for t in (0..self.tris.len() as u32).filter(|&t| self.corners(t).iter().all(|&p| self.faint[p])) {
+            let [a, b, c] = self.corners(t).map(|p| self.pos[p]);
+            let longest = (b - a).length().max((c - b).length()).max((a - c).length());
+            let n = (longest / (0.7 * side)).ceil().clamp(1.0, 4096.0) as i64;
+            for i in 0..=n {
+                for k in 0..=n - i {
+                    full.insert(cube(a + (b - a) * (i as f64 / n as f64) + (c - a) * (k as f64 / n as f64)));
+                }
+            }
+        }
+        // As far as `width` looks.
+        let reach = 1.25 * limit;
+        let wide = |p: usize| {
+            let at = self.pos[p];
+            let first = cube(at);
+            let (mut seen, mut next) = (FxHashSet::from_iter([first]), vec![first]);
+            let mut list = Vec::new();
+            while let Some(c) = next.pop() {
+                list.push((c.as_dvec3() + 0.5) * side);
+                for (x, y, z) in (-2..=2).flat_map(|x| (-2..=2).flat_map(move |y| (-2..=2).map(move |z| (x, y, z)))) {
+                    let k = c + glam::I64Vec3::new(x, y, z);
+                    if ((k.as_dvec3() + 0.5) * side).distance(at) <= reach && full.contains(&k) && seen.insert(k) {
+                        next.push(k);
+                    }
+                }
+            }
+            let (long, across, along) = crate::levels::sizes(&list);
+            if across < TOGETHER * limit {
+                return false;
+            }
+            // Bars that cross are as wide, but one looks through them: from the side that shows most, half has to be filled.
+            let middle = list.iter().sum::<DVec3>() / list.len() as f64;
+            let off = list.iter().map(|&q| (q - middle) - along * (q - middle).dot(along)).fold(DVec3::ZERO, |a, v| if v.length_squared() > a.length_squared() { v } else { a });
+            let beside = off.normalize_or_zero();
+            let shown: FxHashSet<[i64; 2]> = list.iter().map(|&q| [along, beside].map(|w| ((q - middle).dot(w) / side).round() as i64)).collect();
+            shown.len() as f64 * side * side >= 0.5 * (long + side) * (across + side)
+        };
+        (0..self.at.len()).into_par_iter().filter(|&p| self.faint[p] && wide(p)).collect()
     }
     /// The points of loose pieces that are no larger than this from end to end, whichever way, and may move.
     fn loose(&self, size: f64) -> Vec<bool> {
@@ -1924,6 +1981,7 @@ mod tests {
             least: budget,
             seen: 0.5,
             beads: 0.0,
+            together: false,
         }
     }
     fn made(mesh: &Mesh, locked: &dyn Fn(u64) -> bool, goal: Goal) -> Vec<[Vert; 3]> {
@@ -2025,6 +2083,27 @@ mod tests {
             FACES.iter().flat_map(move |f| [[f[0], f[1], f[2]], [f[0], f[2], f[3]]].map(|t| t.map(v)))
         });
         Mesh::build(faces)
+    }
+    /// Seen from above, a walkway of loose boards is there as long as all of it can be made out, though none of its boards can.
+    #[test]
+    fn a_walkway_of_loose_boards_stays() {
+        let (wide, long, count) = (41, 190, 24);
+        let boards: Vec<_> = (0..count).map(|i| [[0, 0, i * (wide + 2)], [long, 7, i * (wide + 2) + wide]]).collect();
+        let mesh = boxes(&boards);
+        let left = |together| {
+            let left = made(&mesh, &|_| false, Goal { stays: false, faint: 2.0 / 1.7, strip: 2.0, seen: 2.0, together, ..goal(50.0, true) });
+            shut(&left, 1, [count * (wide + 2), long], 5, 5)
+        };
+        let (alone, together) = (left(false), left(true));
+        println!("{alone} of the walkway left with each board alone, {together} together");
+        assert!(alone < 0.5 && together > 0.8, "{alone} {together}");
+    }
+    /// A single board of that width still goes, and so do two that lie far apart.
+    #[test]
+    fn a_lone_board_that_nobody_can_make_out_goes() {
+        let mesh = boxes(&[[[0, 0, 0], [900, 7, 30]], [[0, 0, 400], [900, 7, 430]]]);
+        let left = made(&mesh, &|_| false, Goal { stays: false, faint: 2.0 / 1.7, strip: 2.0, seen: 2.0, together: true, ..goal(50.0, true) });
+        assert!(left.len() < mesh.tris.len() / 2, "{} of {}", left.len(), mesh.tris.len());
     }
     /// How much of a rectangle has something in front of it along x (0), y (1) or z (2), looked at every so many steps, but not
     /// nearer to its edge than `inside`.

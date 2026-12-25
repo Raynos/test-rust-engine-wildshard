@@ -56,6 +56,11 @@ const NEAR: f32 = 0.5;
 /// From this step on, which is drawn from 500 m, only parts and gaps at least two pixels wide are looked after. With all of
 /// them a zone alone took up to 43 % more clusters from 1 km than release 37, and nobody could tell what they were.
 const FAR_CARE: f32 = 0.5;
+/// The same for a model that stands once or a few times, and whether what lies side by side counts as one there. With 1.0 and
+/// `true` Pine Hollow's rings of beams stay, 26 m wide and made of faces of 0.4 m, but a fan of beams went but for its hub and
+/// six bent ones came apart from 257 m on. So both are off until nothing breaks by them: see `docs/next-cook.md`, number 36.
+const FEW_CARE: f64 = 2.0;
+const FEW_TOGETHER: bool = false;
 /// From this one on, which is drawn from 250 m, a gap counts only in what is a pixel wide, before that in half a pixel.
 const HALF_CARE: f32 = 0.25;
 /// From this one on a bush of cards has fewer and larger ones with every step: such a step begins at 125 m.
@@ -2615,7 +2620,7 @@ impl Builder<'_> {
         let far = step.error * self.scale;
         let near = far <= NEAR * 1.001;
         // In pixels: what is slimmer than this out there is nobody's care.
-        let wide = if far >= FAR_CARE * 0.999 { 2.0 } else { 0.0 };
+        let wide = if far >= FAR_CARE * 0.999 { if self.few { FEW_CARE } else { 2.0 } } else { 0.0 };
         // A hanging plant is mostly strands. Without them a curtain of it covers a seventh less, so it has no step after that of its beads.
         if self.hangs && far >= FAR_CARE * 0.999 {
             return None;
@@ -2636,6 +2641,7 @@ impl Builder<'_> {
             least: (2.0002 * before).max(step.least) as f64 / grid,
             seen: if wide > 0.0 { wide } else if far >= HALF_CARE * 0.999 { 1.0 } else { 0.5 },
             beads: if beads { BEADS } else { 0.0 },
+            together: FEW_TOGETHER && wide > 0.0 && self.few,
             carry: !step.whole,
             rough: false,
             // The far record has only so many points for a whole zone. A post that keeps its width there takes them from the land.

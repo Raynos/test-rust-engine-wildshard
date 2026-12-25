@@ -11,6 +11,9 @@ export interface WaterOptions {
   low?: (x: number, z: number) => number;
 }
 
+/** Where water ends in the open and is meant to: a throat, whose wall of water the zone draws. */
+export interface OpenWater { x: number; z: number; /** Metres from its middle to the drawn wall, where that is widest. */ r: number }
+
 /** Metres from one sample to the next. */
 const CELL = 2;
 /** The zone's edge, in cells from its middle. */
@@ -23,12 +26,20 @@ const SAME = 3;
 /** What a zone says of its water. `zone.water` is one. */
 export class Water {
   private readonly all: WaterOptions[] = [];
+  private throat?: OpenWater;
   /** A sea, a lake or a river. Where two of them lie over each other, the lower one counts for who is under it. */
   add(options: WaterOptions): void { this.all.push(options); }
+  /** Says that inside this circle the water may end in the open. One in a zone, and no wider than what is drawn: `brims` in crates/physics leaves out
+   * what lies in it, and tells how much that is. The engine takes no notice. */
+  open(circle: OpenWater): void {
+    if (this.throat) throw new ZoneError('zone.water.open', 'there is one already', 'a zone may have one opening in its water');
+    if (![circle.x, circle.z, circle.r].every(Number.isFinite) || circle.r <= 0) throw new ZoneError('zone.water.open', 'its middle or its radius is no number', 'give x, z and r in metres');
+    this.throat = circle;
+  }
   /** The text of `name.water`, or nothing if there is no water to swim in. */
   text(): string | undefined {
-    const lines = this.all.flatMap(rows);
-    return lines.length ? `water 1\ncell ${CELL}\n${lines.join('\n')}\n` : undefined;
+    const lines = this.all.flatMap(rows), open = this.throat ? `open ${short(this.throat.x)} ${short(this.throat.z)} ${short(this.throat.r)}\n` : '';
+    return lines.length ? `water 1\ncell ${CELL}\n${open}${lines.join('\n')}\n` : undefined;
   }
 }
 

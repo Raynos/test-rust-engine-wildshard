@@ -88,8 +88,12 @@ on 25 December against release 40, the files online: page `f1eb4ca8`, engine
 - [ ] **32 kinds of zones.** Proof: a world with 32 different zone files flies
       with the same memory on the card, and downloads only what is around you.
       Missing: the flight. The 32 files are made, nobody has flown over them.
-- [ ] **100 kinds of zones.** Proof: the same with 100, and the numbers differ
-      from the world with ten kinds by less than 5%.
+- [ ] **100 kinds of zones.** Proof: the same with 100. Memory in the page and
+      on the card and the detail differ from the world with ten kinds by less
+      than 5%. The disk stays under one fixed limit, the same for 10 and 100.
+      Downloads can't be the same: with ten kinds one zone stands around you
+      several times and comes once. So there the rule is: only what is around
+      you, and nothing twice.
       Missing: the world with 100 files, and the flight.
 
 ## iPhone
@@ -103,6 +107,8 @@ on 25 December against release 40, the files online: page `f1eb4ca8`, engine
 - [ ] **It fits a phone.** Proof: the smallest memory on the graphics card
       that turns without a coarse moment. Now about 760 MB; 298 was too few.
       Missing: 1 of 80 rests on release 40 still lacks something, in Sky Reach.
+      That was counted without a browser. In the page the land at Sky Reach's
+      start stands at 78 and 80 % ten seconds after quick turns, in 2 visits.
 - [ ] **A real iPhone 17 Pro** opens the page, flies and walks for 10 minutes.
       Proof: Jake's phone, and no error report from it.
       Missing: Jake's ten minutes.
@@ -113,8 +119,9 @@ on 25 December against release 40, the files online: page `f1eb4ca8`, engine
       and every hero. Proof: one table from the ladder test, no gap in it: each
       taken at its left edge, right edge and middle, standing and running, and
       a film from the page.
-      Missing: 1 of the 28, the film from the page, and a look at whether all
-      heroes have the one body of the table. On release 40's files 27 are
+      Missing: 1 of the 28, and the film from the page. All heroes have one
+      body: nothing in the walker or in what moves it knows who one is. The
+      film takes one ladder with each. On release 40's files 27 are
       right in everything, in 3 of 3 zones that have any (check `5d61ed40`).
       At the right edge of Cratefall's wall hw_scramble the last step down is
       a fall of 0.83 m; its new foot comes with the next files. Six of the 28
@@ -144,13 +151,17 @@ on 25 December against release 40, the files online: page `f1eb4ca8`, engine
       Reach 8, Driftwood 2). That no passage is closed was shown on
       `3ba5dcb9`, not on 40.
 - [ ] **The pond in Mossgate** ends at its bank. Proof: no water over open
-      ground in any zone, and pictures from below. Mossgate's pond and
+      ground in any zone, and pictures from below. One place is left out,
+      because it is drawn open on purpose: the Maelstrom's throat in Driftwood,
+      one circle of 32 m that the zone's own file names. The check says how
+      many places it left out there, and where. Mossgate's pond and
       Cratefall's lake are right in release 37.
-      Missing: water stands in open air at 145 places in 3 zones: Driftwood
-      126 (x 110 to 170, z -176 to -114, water at -14.1), Mossgate 17 along
-      the mill race, Pine Hollow 2 (168, 6.6, -172). The water of the
-      other seven is only drawn and isn't counted. And the pictures from
-      below.
+      Missing: water ends in open air at 19 places on release 40's files:
+      Mossgate 17 at the steps of its brook, Pine Hollow 2 (168, 6.6, -172).
+      Driftwood has none outside the circle and 126 left out in it, on its list
+      of water made anew; the one online doesn't name the circle yet. With the
+      circle moved by 50 m the check finds 102. The water of the other seven is
+      only drawn and isn't counted. And the pictures from below.
 
 ## Rides
 
@@ -158,7 +169,9 @@ on 25 December against release 40, the files online: page `f1eb4ca8`, engine
       In release 38. Played once: H calls it, and it carries.
       Missing: the film, and clean rides. Of 538 without a page, on the file
       online, none passed a wall or fell out, but 3 end inside something and 4
-      are trapped, at open cliffs of the zone.
+      are trapped, at open cliffs of the zone. Waits for release 42: 41 keeps
+      40's file for Pine Hollow, because the new pack, where those cliffs are
+      closed, broke beams that are whole today (docs/next-cook.md, 36).
 - [x] **The flying ship** in Sky Reach. Proof: it lands at three islands, and
       never flies through one. In release 38. Played once: H calls it in the
       air, it flies, and it stops at a rock.
