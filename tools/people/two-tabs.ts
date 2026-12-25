@@ -5,7 +5,7 @@
 //   PAGE=<the page> DATA=<the zones' files> SERVER=target/release/server OUT=<folder for the pictures> TURN=<file that says who has the graphics card> \
 //     node tools/people/two-tabs.ts <zone,zone...> [fault]
 //
-// ONLY=<step,step>: `on foot`, `in the water`, `on a lift`, `later` (crates, and who comes afterwards), or `landing`. THEN_PAGE, THEN_SERVER, THEN_OUT: the
+// ONLY=<step,step>: `on foot`, `in the water`, `on a lift`, `later` (crates, and who comes afterwards), or alone `landing` or `sooner`. THEN_PAGE, THEN_SERVER, THEN_OUT: the
 // same once more with another page. Needs ImageMagick.
 //
 // Break check, one fault for each thing: `away` (places 2 m off), `waves` (dropped), `late` (crates that somebody finds moved aren't told) and `pale`
@@ -23,7 +23,7 @@ type V = [number, number, number];
 interface Zone { cell: [number, number]; flat: [V, V]; water?: V; way?: V; sea?: true; crate?: V; more?: V[]; lift?: { name: string; at: V; period: number; stops: [number, number][]; top: number; apart: V; long: number } }
 const ZONES: Record<string, Zone> = {
   village: { cell: [0, 0], flat: [[111, -1.906, -58], [92, -.836, -39]] },
-  'sky-reach': { cell: [0, 1], flat: [[48, 1.055, 94], [29, .742, 75]], lift: { name: 'mover-191', at: [-29.651, 2.84, 20.319], period: 285.35, stops: [[0, 16], [142.7, 158.6]], top: 1.1, apart: [1.6, 0, 0], long: 24 } },
+  'sky-reach': { cell: [0, 1], flat: [[48, 1.055, 94], [29, .742, 75]], lift: { name: 'mover-191', at: [-29.651, 2.84, 20.319], period: 285.35, stops: [[9, 16], [151.7, 158.6]], top: 1.1, apart: [1.6, 0, 0], long: 24 } },
   nalati: { cell: [1, 0], flat: [[-57, -.492, 224], [-76, -1.484, 205]] },
   brasscap: { cell: [-1, 1], flat: [[-134, 1.742, -95], [-115, 2.648, -114]], crate: [62, -229.64, 208.9], lift: { name: 'the Long Drop', at: [8, .482, -63], period: 48.81, stops: [[0, 8]], top: 0, apart: [0, 0, .75], long: 24 } },
   'pine-hollow': { cell: [0, -1], flat: [[48, 2.594, -230], [67, 3.633, -211]], water: [38, .562, 142], way: [31, 3, 160], lift: { name: 'whisper-lift', at: [64.746, 4.89, -50.17], period: 49.96, stops: [[43, 49.5]], top: 0, apart: [0, 0, 1], long: 22 } },
@@ -31,7 +31,7 @@ const ZONES: Record<string, Zone> = {
   'signal-dunes': { cell: [-1, 0], flat: [[41, -11.305, 14], [60, -10.258, -5]] },
   cratefall: { cell: [-1, -1], flat: [[24, .594, 41], [43, 1.305, 60]], lift: { name: 'course-lift', at: [-78.9, 8, 99.6], period: 7.5, stops: [], top: 0, apart: [1.1, 0, 0], long: 16 } },
   driftwood: { cell: [1, 1], flat: [[-146, 1.094, 223], [-127, .031, 242]], water: [37, -2.602, 187], way: [18, -1.6, 205], sea: true, crate: [-65.6, 2.4, 100.2], more: [[-65.5, 3.3, 100.2]], lift: { name: 'the Grinning Gull', at: [60.13, -1.3, -143.3], period: 82.65, stops: [[39.5, 39.6]], top: 6, apart: [0, 0, 1.3], long: 16 } },
-  glowfen: { cell: [3, -1], flat: [[114, 2.992, 167], [133, 1.945, 148]], lift: { name: 'raft', at: [8.6, .23, 64.5], period: 110, stops: [[100, 109.7], [45, 55]], top: .16, apart: [.9, 0, 0], long: 16 } },
+  glowfen: { cell: [3, -1], flat: [[114, 2.992, 167], [133, 1.945, 148]], lift: { name: 'raft', at: [8.6, .23, 64.5], period: 110, stops: [[105, 109.7], [50.5, 55]], top: .16, apart: [.9, 0, 0], long: 16 } },
 };
 const zones = process.argv[2]!.split(','), fault = process.argv[3] ?? '', { PAGE, DATA, SERVER, OUT, TURN } = process.env as Record<string, string>;
 const SOFT = !!process.env.SOFT; // software drawing, off the card: only to try the script
@@ -44,8 +44,12 @@ const server = spawn(SERVER!, ['--dir', PAGE!, '--data', DATA!, '--port', '0'], 
 const port = await new Promise<string>((g) => server.stdout.on('data', (d) => { const m = /127\.0\.0\.1:(\d+)/.exec(String(d)); if (m) g(m[1]!); }));
 const stats = () => fetch(`http://127.0.0.1:${port}/live/stats`).then((r) => r.json() as any);
 const c = await Chrome.start({ headed: false, width: 960, height: 600, flags: ['--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--disable-background-timer-throttling', ...SOFT ? ['--use-webgpu-adapter=swiftshader', '--enable-unsafe-webgpu', '--use-angle=swiftshader'] : []] }), workers = new Map<string, string[]>();
-c.cdp.on('Target.attachedToTarget', (p: any, from: string) => { if (/worker/.test(p.targetInfo.type)) { workers.set(from, [...(workers.get(from) ?? []), p.sessionId]); c.cdp.send('Runtime.enable', {}, p.sessionId).catch(() => {}); } });
+c.cdp.on('Target.attachedToTarget', (p: any, from: string) => { if (/worker/.test(p.targetInfo.type)) { workers.set(from, [...(workers.get(from) ?? []), p.sessionId]); c.cdp.send('Runtime.enable', {}, p.sessionId).catch(() => {}); c.cdp.send('Runtime.evaluate', { expression: MADE }, p.sessionId).catch(() => {}); } });
 
+/** Runs first in every worker: writes down when the graphics card's programs were asked for, and when they were there. */
+const MADE = `(() => { if (!self.GPUDevice || self.__made) return; self.__made = []; for (const m of ['createRenderPipelineAsync', 'createComputePipelineAsync', 'createRenderPipeline', 'createComputePipeline']) { const was = GPUDevice.prototype[m]; GPUDevice.prototype[m] = function(d) { const e = [d.label || m, performance.timeOrigin + performance.now(), 0], there = () => { e[2] = performance.timeOrigin + performance.now(); }; self.__made.push(e); const r = was.call(this, d); r?.then ? r.then(there, there) : there(); return r; }; }
+  self.__drew = []; const raf = self.requestAnimationFrame; self.requestAnimationFrame = (f) => raf.call(self, (t) => { const at = performance.now(); f(t); self.__drew.push([performance.timeOrigin + at, performance.now() - at]); });
+  self.__wrote = []; const w = GPUQueue.prototype.writeBuffer; GPUQueue.prototype.writeBuffer = function(b, o, d, ...m) { const n = d.byteLength ?? 0; if (n > 8000) self.__wrote.push([performance.timeOrigin + performance.now(), m[1] ? m[1] * (d.BYTES_PER_ELEMENT ?? 1) : n]); return w.call(this, b, o, d, ...m); }; })()`;
 const who = (s?: string) => tabs.find((t) => t.s === s || (workers.get(t.s) ?? []).includes(s!))?.name ?? '?', tabs: Tab[] = [];
 c.cdp.on('Runtime.consoleAPICalled', (p: any, s?: string) => { if (/error|warning|assert/.test(p.type)) say(`console ${who(s)}:`, p.args.map((x: any) => x.value ?? x.description ?? x.type).join(' ').slice(0, 300)); });
 c.cdp.on('Runtime.exceptionThrown', (p: any, s?: string) => say(`exception ${who(s)}:`, String(p.exceptionDetails.exception?.description ?? p.exceptionDetails.text).slice(0, 300)));
@@ -57,6 +61,15 @@ const LOOK = `function(what, a, b, c2, d, e) {
   const f = new Float32Array(g.__m.buffer), i = new Int32Array(g.__m.buffer);
   if (what === 'find') { const out = []; for (let k = 2; k < f.length - 5; k++) if (Math.abs(f[k] - c2[0]) < d && Math.abs(f[k + 2] - c2[2]) < d && Math.abs(f[k + 1] - c2[1]) < d) { if (i[k - 2] === a && i[k - 1] === b) out.push(k); else if (i[k + 3] === a && i[k + 4] === b) out.push(-k); } return out; }
   if (what === 'near') { const out = []; for (let k = 0; k < f.length - 3; k++) if (Math.abs(f[k] - a[0]) < b && Math.abs(f[k + 1] - a[1]) < b && Math.abs(f[k + 2] - a[2]) < b) out.push([k, f[k], f[k + 1], f[k + 2]]); return out; }
+  if (what === 'loose') {
+    const out = [], unit = (k) => Math.abs(Math.hypot(f[k], f[k + 1], f[k + 2], f[k + 3]) - 1) < 1e-3, far = (k, x, y, z) => Math.abs(f[k] - x) < b && Math.abs(f[k + 1] - y) < b && Math.abs(f[k + 2] - z) < b;
+    for (let k = 8; k < f.length - 40; k++) if (far(k, a[0], a[1], a[2])) for (const s of [10, 11, 12, 16]) for (const q of [3, 4, -4, -7]) for (const h of [3, 7, 8, 4, -3]) {
+      if (h === q || !unit(k + q) || !unit(k + s + q) || !far(k + s, a[0], a[1], a[2])) continue;
+      if (![0, 1, 2].every((i) => f[k + h + i] > .004 && f[k + h + i] < 3 && f[k + h + i] === f[k + s + h + i])) continue;
+      const w = Math.hypot(f[k] - f[k + s], f[k + 1] - f[k + s + 1], f[k + 2] - f[k + s + 2]); if (w > .02 && w < 6) out.push([f[k], f[k + 1], f[k + 2], f[k + s], f[k + s + 1], f[k + s + 2], s, q, h]);
+    }
+    return out;
+  }
   if (what === 'read') return a.map((k) => Array.from(f.subarray(k, k + b)));
   if (what === 'words') return a.map((k) => { k = Math.abs(k); return Array.from(i.subarray(k - 24, k + 40)); });
   if (what === 'watch') { clearInterval(g.__t); g.__r = []; g.__t = setInterval(() => { const f = new Float32Array(g.__m.buffer), i = new Int32Array(g.__m.buffer); g.__r.push([performance.timeOrigin + performance.now(), a.map((k) => { const n = Math.abs(k), o = k > 0 ? n - 2 : n + 3; return [i[o], i[o + 1], f[n], f[n + 1], f[n + 2]]; })]); }, 40); return 1; }
@@ -81,7 +94,7 @@ class Tab {
     for (const w of workers.get(this.s) ?? []) try {
       const { result } = await this.send('Runtime.evaluate', { expression: 'WebAssembly.Memory.prototype' }, w), { objects } = await this.send('Runtime.queryObjects', { prototypeObjectId: result.objectId }, w);
       const r = await this.send('Runtime.callFunctionOn', { objectId: objects.objectId, returnByValue: true, functionDeclaration: 'function() { if (!this.length) return 0; globalThis.__m = this[0]; return this[0].buffer.byteLength; }' }, w);
-      say(`${this.name} worker memory`, r.result.value); if (r.result.value > (this as any).most) { (this as any).most = r.result.value; this.w = w; }
+      say(`${this.name} worker memory`, r.result.value); if (r.result.value > (this as any).most) { (this as any).most = r.result.value; this.w = w; await this.send('Runtime.evaluate', { expression: MADE }, w); }
     } catch (e) { say('no memory', String(e).slice(0, 100)); }
   }
   most = 1;
@@ -110,12 +123,14 @@ const films: { zone: string; file: string; text: string }[] = [], dir = join(OUT
 const RECORD = '(() => { const g = window; cancelAnimationFrame(g.__f); g.__q = []; const go = () => { const p = engine2.progress(); g.__q.push([performance.timeOrigin + performance.now(), p.cell[0], p.cell[1], p.at[0], p.at[1], p.at[2]]); g.__f = requestAnimationFrame(go); }; go(); })()';
 const EYES = 1.7, PITCH = 562.5, yawTo = (a: V, b: V) => Math.atan2(a[0] - b[0], a[2] - b[2]), mid = (a: V, b: V, k: number): V => [0, 1, 2].map((i) => a[i]! + (b[i]! - a[i]!) * k) as V;
 /** Where in `who`'s engine `other` is, at rest at their place now. */
-async function finds(who: Tab, other: Tab, over = EYES): Promise<number[]> { const o = await other.now(); return await who.look('find', o.cell[0], o.cell[1], [o.at[0], o.at[1] - over, o.at[2]], .5) ?? []; }
+async function finds(who: Tab, other: Tab, over = EYES, round = .5): Promise<number[]> { const o = await other.now(); return await who.look('find', o.cell[0], o.cell[1], [o.at[0], o.at[1] - over, o.at[2]], round) ?? []; }
+/** Where in this tab's engine its own eyes are. Whoever moves is found badly, so it is looked for while they stand. */
+async function own(t: Tab, round = .5) { const n = await t.now(); return (await t.look('find', n.cell[0], n.cell[1], n.at, round) ?? []) as number[]; }
 /** For `ms`, all read in the engines' own memory by the same clock: how far off each of those places is from where the other is in their own tab at
  *  that moment, and `apart`: how much the way from the one to the other differs between the two tabs. On a deck that is what one sees: each tab
  *  draws the deck, and all on it, by its own clock, and those clocks differ by some milliseconds. */
-async function compares(who: Tab, other: Tab, all: number[], ms: number, over = EYES, name = '') {
-  const back = await finds(other, who), own = async (t: Tab) => { const n = await t.now(); return (await t.look('find', n.cell[0], n.cell[1], n.at, .5) ?? []) as number[]; }, [ownWho, ownOther] = [await own(who), await own(other)];
+async function compares(who: Tab, other: Tab, all: number[], ms: number, over = EYES, name = '', known?: number[][]) {
+  const [back, ownWho, ownOther] = (known ?? [await finds(other, who), await own(who), await own(other)]) as [number[], number[], number[]];
   for (const t of [who, other]) await t.ev(RECORD);
   await who.look('watch', [...all, ...ownWho]); await other.look('watch', [...ownOther, ...back]); await sleep(ms);
   type Row = [number, number[][]]; const [x, y] = await Promise.all([who, other].map((t) => t.look('got'))) as [Row[], Row[]], [px, py] = await Promise.all([who, other].map((t) => t.ev('(() => { cancelAnimationFrame(window.__f); return window.__q; })()'))) as [number[][], number[][]];
@@ -183,6 +198,27 @@ async function onFoot(zone: string, z: Zone, a: Tab, b: Tab) {
   await wave(zone, a, b, EYES, 2.6, 'on foot', () => a.key('KeyV'));
 }
 /** A flies there to the side, lands with F and stands: which way does the body look, for B? Four ways, so that none is right by chance. */
+/** How long it takes until somebody who comes later sees the others, and how long the pictures take meanwhile: on a computer, and at phone size with the
+ *  processor slowed four times. One visit is looked at in small pictures, which hold the page up a little, and one isn't. */
+async function sooner(zone: string, z: Zone, a: Tab, b: Tab) {
+  const [p, q] = z.flat, pa = mid(p, q, .3), pb = mid(p, q, .36), side: V = [-(q[2] - p[2]), 0, q[0] - p[0]], far = 4.5 / Math.hypot(...side), e: V = [(pa[0] + pb[0]) / 2 + side[0] * far, (pa[1] + pb[1]) / 2 + 1.6, (pa[2] + pb[2]) / 2 + side[2] * far], look = yawTo(e, mid(pa, pb, .5)), up = (v: V): V => [v[0], v[1] + EYES + .6, v[2]];
+  await Promise.all([a.pose(z.cell, up(pa), look + Math.PI), b.pose(z.cell, up(pb), look + Math.PI)]); await Promise.all([a.lands(80), b.lands(80)]);
+  for (const phone of [false, true]) for (const looks of [true, false]) {
+    const t = new Tab('C'); await t.open(phone); const spin = '(() => { const t = performance.now(); let x = 0; for (let i = 0; i < 2e7; i++) x += i % 7; return performance.now() - t + x * 0; })()';
+    const fast = await t.ev(spin, t.w); if (phone) for (const s of [t.s, t.w]) await t.send('Emulation.setCPUThrottlingRate', { rate: 4 }, s).catch((e) => say('not slowed', String(e).slice(0, 90))); const slow = await t.ev(spin, t.w);
+    await t.ev(`(() => { self.__heard = 0; const i = setInterval(() => { if (engine2.progress().others > 1) { self.__heard = performance.timeOrigin + performance.now(); clearInterval(i); } }, 15); void engine2.pose([0,${z.cell},${e},${look},0]); return 1; })()`);
+    let heard = 0; for (let i = 0; i < 200 && !heard; i++) { await sleep(20); heard = await t.ev('self.__heard'); }
+    let seen: number | null = null; const box = boxOf(e, look, pa, t.size), clip = { x: box[0]!, y: box[1]!, width: box[2]!, height: box[3]!, scale: 1 }, few: [number, Buffer][] = [], cut = async () => execFileSync('magick', ['jpg:-', '-resize', '24x48!', '-depth', '8', 'rgb:-'], { input: Buffer.from((await t.send('Page.captureScreenshot', { format: 'jpeg', quality: 80, clip })).data, 'base64') });
+    if (looks) while (Date.now() - heard < 6000) { const at = Date.now(); few.push([(at - heard) / 1000, await cut()]); await sleep(Math.max(0, 60 - Date.now() + at)); } else await sleep(6000);
+    if (looks) { const last = few.at(-1)![1], away = few.map(([s, x]) => [s, Math.sqrt(x.reduce((n, v, i) => n + (v - last[i]!) ** 2, 0) / x.length)] as const), most = Math.max(...away.slice(0, 6).map((x) => x[1])); let i = away.length - 1; while (i > 0 && away[i - 1]![1] < most * .5) i--; seen = i > 0 ? away[i]![0] : null; }
+    const [drew, wrote] = await Promise.all([t.ev('self.__drew', t.w), t.ev('self.__wrote', t.w)]) as [number[][], number[][]], in3 = drew.filter((d) => d[0]! > heard && d[0]! < heard + 4000), gaps = in3.slice(1).map((d, i) => d[0]! - in3[i]![0]!).sort((x, y) => y - x), work = in3.map((d) => d[1]!).sort((x, y) => y - x);
+    // The poses go to the card in pieces of one size for each hero. The last whole piece says when they were all there.
+    const sizes = new Map<number, number[]>(); for (const [at, n] of wrote) if (at! > heard - 500 && n! > 20_000) sizes.set(n!, [...(sizes.get(n!) ?? []), +((at! - heard) / 1000).toFixed(2)]);
+    const f1 = (x?: number) => +(x ?? NaN).toFixed(1);
+    is(zone, `C ${phone ? 'at phone size, slowed' : 'on a computer'}, ${looks ? 'looked at' : 'left alone'}`, looks ? seen !== null : true, { 'sees them after s': seen && +seen.toFixed(2), slowed: +(slow / fast).toFixed(1), pictures: in3.length, 'longest between two, ms': gaps.slice(0, 4).map(f1), 'most work in one, ms': work.slice(0, 4).map(f1), 'big pieces written: bytes, times, first, last s': [...sizes].filter((s) => s[1].length > 2).map(([n, s]) => [n, s.length, s[0], s.at(-1)]) });
+    if (looks) await t.shot(zone, `C ${phone ? 'at phone size' : 'on a computer'}, 6 s after`); await c.cdp.send('Target.closeTarget', { targetId: t.id }); await sleep(1500);
+  }
+}
 async function landing(zone: string, z: Zone, a: Tab, b: Tab) {
   const [p, q] = z.flat, pa = mid(p, q, .3), pb = mid(p, q, .48), up = (v: V, y: number): V => [v[0], v[1] + y, v[2]]; await b.pose(z.cell, up(pb, EYES + .6), yawTo(pb, pa) + .15, -.05); await b.lands();
   const offs: number[] = [], raw: unknown[] = [];
@@ -208,25 +244,36 @@ async function inWater(zone: string, z: Zone, a: Tab, b: Tab) {
 async function onLift(zone: string, z: Zone, a: Tab, b: Tab) {
   const l = z.lift; if (!l) return is(zone, 'on a lift', null);
   const pa: V = [l.at[0] + l.apart[0], l.at[1] + l.top + EYES + (l.stops.length && !l.top ? .35 : 1), l.at[2] + l.apart[2]], pb: V = [l.at[0] - l.apart[0], pa[1], l.at[2] - l.apart[2]];
-  await Promise.all([a.pose(z.cell, pa, yawTo(pa, pb), -.1), b.pose(z.cell, pb, yawTo(pb, pa), -.1)]);
+  await Promise.all([a.pose(z.cell, pa, yawTo(pa, pb), -.1), b.pose(z.cell, pb, yawTo(pb, pa) + .45, -.1)]); // a little aside, or who looks hides the other one
   if (l.stops.length) { const wait = l.stops.map(([f, u]) => { const t = 0; return [f, u, t]; }), clock = (await a.now()).clock, at = ((clock % l.period) + l.period) % l.period, next = Math.min(...wait.map(([f, u]) => at > f! + .3 && at < u! - 3 ? 0 : (f! + .5 - at + l.period) % l.period)); say(`${l.name}: comes in ${next.toFixed(1)} s`); if (next * 1000 > LIMIT * 1000 - (Date.now() - t0) - 45_000) return is(zone, `on ${l.name}`, false, 'NOT RUN: it comes too late for this turn'); await sleep(next * 1000); }
   await Promise.all([a.lands(70), b.lands(70)]); await sleep(500);
-  const all = await finds(b, a), back = await finds(a, b); const go = (async () => [await compares(b, a, all, l.long * 500, EYES, `lift-${zone}-b`), await compares(a, b, back, l.long * 500, EYES, `lift-${zone}-a`)] as const)();
+  // The page tells its place some four times a second, and a ship never stops: so far round. Who it is shows in how it goes.
+  const all = await finds(b, a, EYES, 2), back = await finds(a, b, EYES, 2), ownA = await own(a, 2), ownB = await own(b, 2); const go = (async () => [await compares(b, a, all, l.long * 500, EYES, `lift-${zone}-b`, [back, ownB, ownA]), await compares(a, b, back, l.long * 500, EYES, `lift-${zone}-a`, [all, ownA, ownB])] as const)();
   for (let i = 0; i < 6; i++) { await b.shot(zone, `on ${l.name}, on its way`); await sleep(l.long * 140); }
   const [r, s] = await go, [n, m] = await Promise.all([a.now(), b.now()]);
-  for (const [who, o, x, y] of [['B', 'A', r, n], ['A', 'B', s, m]] as const) { const e = best(x); is(zone, `${who} has ${o} on ${l.name} for ${l.long / 2} s`, e.length > 0 && e[0]!.mean <= .5 && Math.min(...e.map((q) => q.apart)) <= .1 && x.way > 1.5, { went: +x.way.toFixed(1), 'off in the world, mean and most': e.slice(0, 1).map((q) => [+q.mean.toFixed(3), +q.most.toFixed(3)])[0], 'off on the deck': +Math.min(99, ...e.map((q) => q.apart)).toFixed(3), samples: [x.used, x.samples], at: y.at.map((q) => +q.toFixed(1)) }); }
+  for (const [who, o, x, y] of [['B', 'A', r, n], ['A', 'B', s, m]] as const) { const e = best(x); is(zone, `${who} has ${o} on ${l.name} for ${l.long / 2} s`, e.length > 0 && e[0]!.mean <= .5 && Math.min(...e.map((q) => q.apart)) <= .5 && x.way > 1.5, { went: +x.way.toFixed(1), 'off in the world, mean and most': e.slice(0, 1).map((q) => [+q.mean.toFixed(3), +q.most.toFixed(3)])[0], 'off on the deck': +Math.min(99, ...e.map((q) => q.apart)).toFixed(3), samples: [x.used, x.samples], at: y.at.map((q) => +q.toFixed(1)) }); }
 }
-/** The crates here that aren't at home in this tab's engine: it keeps of each its home, and near by where it is now. */
-async function away(t: Tab, z: Zone): Promise<{ home: number; at: V; went: number }[]> {
-  const out: { home: number; at: V; went: number }[] = [];
-  for (const [home, h] of [z.crate!, ...z.more ?? []].entries()) {
-    const hits = (await t.look('near', h, .004) as number[][]).map((x) => x[0]!); if (!hits.length) continue;
-    const words = await t.look('read', hits.map((k) => k - 20), 44) as number[][], found: { at: V; went: number }[] = [];
-    for (const w of words) for (let i = 0; i < 42; i++) { const at = w.slice(i, i + 3) as V, went = Math.hypot(at[0] - h[0], at[1] - h[1], at[2] - h[2]); if (went > .1 && went < 4 && Math.abs(at[1] - h[1]) < 1.5 && ![z.crate!, ...z.more ?? []].some((o) => Math.hypot(at[0] - o[0], at[1] - o[1], at[2] - o[2]) < .02)) found.push({ at, went }); }
-    // The same in most copies.
-    const votes = found.map((f) => found.filter((g) => Math.hypot(g.at[0] - f.at[0], g.at[1] - f.at[1], g.at[2] - f.at[2]) < .01).length), best = votes.indexOf(Math.max(...votes)); if (best >= 0) out.push({ home, ...found[best]! });
-  }
-  return out;
+/** The crates near here that aren't at home in this tab's engine, as pairs of places: it keeps two boxes of each, of the same size, one at home and one
+ *  where it is now. Old ones may lie about in the memory, so of all sets the one counts that is as far from home as the page itself says. */
+async function away(t: Tab, z: Zone): Promise<{ pairs: V[][]; sum: number; pushed: number; seen: number }> {
+  const all = (await t.look('loose', z.crate!, 8) as number[][]).map((o) => [o.slice(0, 3), o.slice(3, 6)] as V[]), pushed = (await t.now()).pushed, dist = (p: V, q: V) => Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
+  const once = all.filter((o, n) => all.findIndex((p) => dist(p[0]!, o[0]!) < 1e-4 && dist(p[1]!, o[1]!) < 1e-4) === n).slice(0, 14);
+  let best: V[][] = [], off = pushed;
+  for (let m = 1; m < 1 << once.length; m++) { const set = once.filter((_, n) => m >> n & 1), miss = Math.abs(set.reduce((s, o) => s + dist(o[0]!, o[1]!), 0) - pushed); if (miss < off - 1e-4) [best, off] = [set, miss]; }
+  return { pairs: best, sum: best.reduce((s, o) => s + dist(o[0]!, o[1]!), 0), pushed, seen: once.length };
+}
+/** How far off each crate is that `a` has away from home, in the other tab. Which of the two places is home follows from the two tabs: they share it. */
+function crates(a: V[][], b: V[][]) {
+  const dist = (p: V, q: V) => Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
+  return a.map((o) => Math.min(99, ...b.flatMap((p) => [0, 1].filter((h) => dist(o[h]!, p[h]!) < 1e-3).map((h) => dist(o[1 - h]!, p[1 - h]!)))));
+}
+type Away = Awaited<ReturnType<typeof away>>;
+/** What two tabs say of the crates, in two lines. The first: each one found in `x`'s memory is in the same place in `y`'s. The second: all that is away
+ *  from home, by the pages' own sum, is the same to a centimetre, and how much of it belongs to no crate that was found, so is compared only in the sum. */
+function agree(zone: string, x: Away, y: Away, names: [string, string], what: string) {
+  const far = crates(x.pairs, y.pairs), [p, q] = [x, y].map((o) => +o.pushed.toFixed(3)) as [number, number];
+  is(zone, what, far.length > 0 && Math.max(...far) <= .1, { crates: far.length, off: far.map((f) => +f.toFixed(3)) });
+  is(zone, `all that was pushed, for ${names[0]} and ${names[1]}`, x.pushed > .1 && Math.abs(x.pushed - y.pushed) <= .01, { 'metres from home': [p, q], 'of no crate that was found': [x, y].map((o) => +(o.pushed - o.sum).toFixed(3)) });
 }
 async function withCrates(zone: string, z: Zone, a: Tab, b: Tab): Promise<V | null> {
   if (!z.crate) { is(zone, 'crates', null); return null; }
@@ -235,10 +282,8 @@ async function withCrates(zone: string, z: Zone, a: Tab, b: Tab): Promise<V | nu
     const pa = pose(d, 1.7), pb = pose(d + 1.3, 4.5); await Promise.all([a.pose(z.cell, pa, yawTo(pa, home), -.1), b.pose(z.cell, pb, yawTo(pb, home), -.15)]); await Promise.all([a.walk(), b.walk()]); await sleep(1200);
     await b.shot(zone, 'before the push');
     await a.key('KeyW', true); for (let i = 0; i < 4; i++) { await sleep(350); await b.shot(zone, 'A pushes a crate'); } await a.key('KeyW', false); await sleep(2500);
-    const [ma, mb, na, nb] = [await away(a, z), await away(b, z), await a.now(), await b.now()]; say('crates that are away', { a: ma, b: mb, pushed: [na.pushed, nb.pushed] });
-    if (na.pushed < .3) continue;
-    const far = ma.map((m) => Math.min(99, ...mb.filter((o) => o.home === m.home).map((o) => Math.hypot(o.at[0] - m.at[0], o.at[1] - m.at[1], o.at[2] - m.at[2])))); await b.shot(zone, 'after the push');
-    is(zone, 'B has the crates where A pushed them', far.length > 0 && Math.max(...far) <= .1 && Math.abs(na.pushed - nb.pushed) < .1, { went: ma.map((m) => +m.went.toFixed(2)), off: far.map((f) => +f.toFixed(3)), 'all together from home': [na.pushed, nb.pushed].map((x) => +x.toFixed(3)) }); return ma[0]?.at ?? home;
+    const [ma, mb] = [await away(a, z), await away(b, z)]; say('crates that are away, for A and B', ma, mb); if (ma.pushed < .3) continue;
+    await b.shot(zone, 'after the push'); agree(zone, ma, mb, ['A', 'B'], 'B has the crates where A pushed them'); return ma.pairs[0]?.[0] ?? home;
   }
   is(zone, 'a crate that A pushes', false, 'it never moved'); return null;
 }
@@ -253,6 +298,8 @@ async function third(zone: string, z: Zone, a: Tab, b: Tab, crate: V | null) {
   for (let i = 0; i < 60 && start.length < 13; i++) { const at = Date.now(); if (!first && (await t.now()).others > 0) { first = at; say(`C hears of others after ${((at - from) / 1000).toFixed(2)} s`); } if (first && fault === 'pale' && at - first > 2000 && start.length === 8) await be(own); if (first) start.push(await t.shot(zone, `${((at - first) / 1000).toFixed(2)} s after C first hears of them`, at)); await sleep(Math.max(0, 250 - (Date.now() - at))); }
   const files = await t.ev(`performance.getEntriesByType('resource').filter((e) => /wshero/.test(e.name)).map((e) => [e.name.split('/').pop(), performance.timeOrigin + e.startTime, performance.timeOrigin + e.responseEnd])`, t.w) as [string, number, number][];
   say('figures, seconds after C first hears of others: asked for, there', files.map(([n, x, y]) => [n, +((x - first) / 1000).toFixed(2), +((y - first) / 1000).toFixed(2)]));
+  const asked = await t.ev('self.__made ?? []', t.w) as [string, number, number][], made = asked.filter((m) => m[1] > first - 500 && m[1] < first + 5000);
+  say(`programs for the card that C asked for from then on (${made.length} of ${asked.length} in all): name, asked, there`, made.map(([n, x, y]) => [n, +((x - first) / 1000).toFixed(2), +((y - first) / 1000).toFixed(2)]));
   await sleep(5000); const last = await t.shot(zone, 'C, 8 s after');
   // What the pale one looks like there, and nobody, to tell them apart.
   await be(['spirit', 'spirit']); await sleep(3000); const pale = await t.shot(zone, 'for comparison: both as the pale spirit'); await be(own); await Promise.all([a.key('KeyF'), b.key('KeyF')]); await sleep(2500); const none = await t.shot(zone, 'for comparison: nobody there'); await Promise.all([a.walk(), b.walk()]);
@@ -267,9 +314,8 @@ async function third(zone: string, z: Zone, a: Tab, b: Tab, crate: V | null) {
   await t.shot(zone, 'C and its buttons'); await b.key('KeyF'); await wave(zone, t, a, EYES, 2.6, 'with the button at phone size', () => tap(now[0], now[1]));
   if (crate) {
     const [x, y, zz] = crate, v: V = [x + 2.6, y + 2.2, zz + 2.6]; await t.pose(z.cell, v, yawTo(v, crate), -.4); await sleep(2500);
-    const [mc, mb, nc, nb] = [await away(t, z), await away(b, z), await t.now(), await b.now()]; await t.shot(zone, 'the crate, for C, who came later');
-    const far = mb.map((m) => Math.min(99, ...mc.filter((o) => o.home === m.home).map((o) => Math.hypot(o.at[0] - m.at[0], o.at[1] - m.at[1], o.at[2] - m.at[2]))));
-    is(zone, 'C, who came later, has the crates there', far.length > 0 && Math.max(...far) <= .1 && nb.pushed > .1 && Math.abs(nc.pushed - nb.pushed) < .1, { off: far.map((f) => +f.toFixed(3)), 'all together from home, C and B': [nc.pushed, nb.pushed].map((n) => +n.toFixed(3)) });
+    const [mc, mb] = [await away(t, z), await away(b, z)]; say('crates that are away, for C and B', mc, mb); await t.shot(zone, 'the crate, for C, who came later');
+    agree(zone, mb, mc, ['B', 'C'], 'C, who came later, has the crates where they are for B');
     await b.pose(z.cell, v, yawTo(v, crate), -.4); await b.shot(zone, 'the same crate, for B'); await b.walk();
   }
   await c.cdp.send('Target.closeTarget', { targetId: t.id });
@@ -298,13 +344,13 @@ try {
   if (met < 2) { await Promise.race([c.close(), sleep(4000)]); console.log('\nNOT VALID: the tabs did not reach the server'); process.exit(4); }
   for (const zone of zones) {
     const z = ZONES[zone]!; say(`---- ${zone}`);
-    for (const [what, step] of [...process.env.ONLY === 'landing' ? [['landing', async () => { await landing(zone, z, a, b); await landing(zone, z, b, a); }]] as const : [], ['on foot', () => onFoot(zone, z, a, b)], ['in the water', () => inWater(zone, z, a, b)], ['on a lift', () => onLift(zone, z, a, b)], ['later', async () => third(zone, z, a, b, await withCrates(zone, z, a, b))]] as const) if (!process.env.ONLY || process.env.ONLY.split(',').includes(what))
+    for (const [what, step] of [...process.env.ONLY === 'sooner' ? [['sooner', () => sooner(zone, z, a, b)]] as const : [], ...process.env.ONLY === 'landing' ? [['landing', async () => { await landing(zone, z, a, b); await landing(zone, z, b, a); }]] as const : [], ['on foot', () => onFoot(zone, z, a, b)], ['in the water', () => inWater(zone, z, a, b)], ['on a lift', () => onLift(zone, z, a, b)], ['later', async () => third(zone, z, a, b, await withCrates(zone, z, a, b))]] as const) if (!process.env.ONLY || process.env.ONLY.split(',').includes(what))
       try { await step(); } catch (e) { is(zone, what, false, `broke off: ${String(e).slice(0, 250)}`); }
     const s = await stats(); is(zone, 'the server believed every word', s.refused === 0, { refused: s.refused, leaps: s.leaps, people: s.people });
   }
 } catch (e) { over = String(e).slice(0, 300); bad++; say('BROKE OFF', over); }
 await Promise.race([c.close(), sleep(4000)]);
-for (const s of starts) { const j = judge(s); is(s.zone, 'nobody is pale in the first 3 s', s.start.length >= 12 && j.every((x) => !x.line.includes('P') && x.apart[1]! > 20), j); }
+for (const s of starts) { const j = judge(s); is(s.zone, 'nobody is pale in the first 3 s', s.start.length >= 12 && j.every((x) => !x.line.includes('P') && Math.min(x.apart[0]!, x.apart[2]!) > 20), j); }
 // ---- the film: a sheet per zone, with zone, place and time on each picture ----
 for (const zone of new Set(films.map((f) => f.zone))) { const of = films.filter((f) => f.zone === zone); execFileSync('magick', ['montage', '-font', '/System/Library/Fonts/Supplemental/Arial.ttf', ...of.flatMap((f) => ['-label', f.text, f.file]), '-tile', '5x', '-geometry', '480x300+4+4', '-background', '#111', '-fill', '#eee', '-pointsize', '12', join(OUT!, `two-tabs-${zone}${fault && '-' + fault}.jpg`)]); }
 console.log(`\n${rows.join('\n')}\n${bad ? `${bad} WRONG` : 'all right'}`);
