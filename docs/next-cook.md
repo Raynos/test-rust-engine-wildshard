@@ -930,6 +930,17 @@ some 40 to 70 m of the player as near shade, and leaves it dark. Ours counts onl
 
 ## After the recook
 
+- **Brasscap: a pit that holds people, at the zone's south-east corner** (248.5, -25, 248.3).
+  In the world since 39.1. 5 of 24 walks from (255.7, -9.8, 248) end in it, none gets out on
+  foot, F leads out. It isn't meant to be anything: the canyon's floor ran on out of the
+  zone there, and the cut left a scrap 5 m wide, 13 m under the road's bank, with a few
+  tufts of grass and stones. **Cure, in the source, not built and not cooked yet:** rock
+  fills it up to the bank (`FILLED` in `zones/brasscap/src/edge.ts`, 18 triangles). Its rim
+  has the bank's own points, so there is no step. **Proof it needs,** on the finished file:
+  - The walking program with real neighbours, from the same place at the same six places in
+    the world: 0 of 24 held.
+  - `cook border` without an exception.
+  - Two pictures at the corner, from the bank at (256.5, -7.5, 243) and from above.
 - **Pine Hollow, number 1: no slabs behind the cliffs.** The back that 10417dd1 drew (5a) is
   a cone behind the rock, half as deep again. Where a cliff leans or stands free it stands
   out of the ground as a big flat slab with creases like a fan. That is why release 40

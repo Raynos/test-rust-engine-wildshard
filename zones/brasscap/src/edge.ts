@@ -35,6 +35,13 @@ const UNDER_ROAD: Partial<Record<Side, [number, [number, number][]][]>> = {
 };
 /** A plate inside the rock, seen from the road. The rock's upright edge there steps back 0.25 m from far away, and one looked past it. */
 const IN_ROCK: typeof UNDER_ROAD = { south: [[74.4, [[209.8, 76.7], [211.5, 76.7]]]] };
+/** The canyon's floor runs out of the zone at the south-east corner. The cut leaves a scrap of it there, 5 m wide and 13 m under the road's bank, with rock on two
+ *  sides and the canyon's mouths on the others: whoever slid in never got out on foot. Nothing belongs there, so rock fills it up to the bank. Heights by place, rows
+ *  from north to south. The east and south rims lie on the border, on the bank's own points, so there is neither a step nor a slit; the others end inside the rock. */
+export const FILLED: { x: readonly number[]; z: readonly number[]; high: readonly (readonly number[])[] } = {
+  x: [242.5, 245, 247.5, MIDDLE], z: [242.5, 245, 247.5, MIDDLE],
+  high: [[-10.2, -10.4, -10.4, -10.1468], [-10.4, -10.9, -11.4, -BANK], [-10.4, -11.1, -11.7, -BANK], [-10.2377, -11.3245, -BANK, -BANK]],
+};
 /** One edge of a rock triangle that lies in the cut: along the side, up, and whether the rock is under it. An upright one has both ends at one place along the side, and `under` says nothing. */
 export interface Cut { a: [number, number]; b: [number, number]; under: boolean }
 export type Side = 'west' | 'east' | 'north' | 'south';
@@ -144,6 +151,11 @@ export function walls(side: Side, found: readonly Cut[]): Wall[] {
     const w: Wall = { points: [], index: [], mouth, leaf: true }, d = sign * (MIDDLE - tuck), flip = (sign > 0) === (axis === 0) !== mouth; out.push(w);
     for (const [s, h] of top) for (const y of [low, h]) w.points.push(...(axis === 0 ? [d, y, s] : [s, y, d]));
     for (let i = 0; i + 1 < top.length; i++) { const [a, b, c, e] = [0, 1, 2, 3].map((k) => i * 2 + k); w.index.push(...(flip ? [a, e, c, a, b, e] : [a, c, e, a, e, b])); }
+  }
+  if (side === 'east') {
+    const { x, z, high: rows } = FILLED, w: Wall = { points: [], index: [], mouth: true, leaf: true }, n = x.length; out.push(w);
+    z.forEach((b, j) => x.forEach((a, i) => w.points.push(a, rows[j][i], b)));
+    for (let j = 0; j + 1 < z.length; j++) for (let i = 0; i + 1 < n; i++) { const a = j * n + i; w.index.push(a, a + n, a + 1, a + 1, a + n, a + n + 1); }
   }
   return out.filter((w) => w.index.length);
 }
