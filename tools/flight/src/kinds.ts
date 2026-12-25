@@ -62,6 +62,7 @@ export interface Flown {
   /** The disk, every two seconds. */ kept: Look[]; /** So many bytes were all that the browser let the page keep. */ quota?: number;
   drew: Drew[]; errors: number; /** Shaders the page gave up on: what wears them is drawn with the shared look. */ refused: number; load: number; build: string;
 }
+let flights = 0;
 const nothing = (kinds: number, again: boolean): Flown => ({ kinds, zones: kinds, again, failed: "", seconds: 0, started: false, tables: null, cpu: null, draws: null, empty: { gpu: 0, page: 0, rest: 0 }, rest: null, flying: null, peak: null, card: null, until: null, came: null, start: null, route: null, first: null, whole: null, outside: null, kept: [], drew: [], errors: 0, refused: 0, load: loadavg()[0], build: "" });
 const middle = (a: number[]) => [...a].sort((x, y) => x - y)[a.length >> 1];
 const size = (b: number | null) => (b === null ? "-" : `${(b / 1e6).toFixed(b < 1e7 ? 1 : 0)} MB`);
@@ -279,9 +280,11 @@ const NOTE = `(() => { const rows = window.__drew = []; window.__drewing = setIn
 
 export interface KindsOptions { /** The address without a world. */ url: string; folder: string; steps: Steps; width: number; height: number; scenario: Scenario; kinds: number[]; /** Which zones. */ set: Kind;
   /** The cells of each world each way. More than one: then `kinds` has one number, and the worlds differ in size. */ cells: number[];
-  /** The address of the page that never lets go. It flies first. */ red?: string; /** The largest world flies once more, and the browser lets the page keep only so many bytes. */ quota?: number }
+  /** The address of the page that never lets go. It flies first. */ red?: string; /** The largest world flies once more, and the browser lets the page keep only so many bytes. */ quota?: number;
+  /** Between two flights: others at the card may come first. */ between?: () => Promise<void> }
 
 async function flyOne(o: KindsOptions, kinds: number, size: number, again: boolean, quota?: number): Promise<Flown> {
+  if (flights++) await o.between?.();
   const { steps, scenario: s } = o, f = nothing(o.cells.length > 1 ? size : kinds, again), world = worldOf(kinds, o.set, size), site = new URL(o.url);
   f.zones = kinds;
   f.quota = quota;

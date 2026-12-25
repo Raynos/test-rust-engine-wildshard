@@ -92,6 +92,9 @@ function giveBack(file: string, second: string, alive: (pid: number) => boolean)
   rmSync(file, { force: true });
 }
 
+/** Gives the place back before the process ends. Whoever goes on after that asks anew, and stands behind all others. */
+export function leaveTurn(file: string) { giveBack(file, `${file}.2`, lives); }
+
 /** Takes the place on the card, or says who has it. A place left by a dead run is free. Whoever asks again
  *  and again stands in a line, and gets it in the order of asking. Pages of `ownServer` are checked once more.
  *  With `shares`, two runs that both say so may use the card at the same time, in `<file>` and `<file>.2`; that is
