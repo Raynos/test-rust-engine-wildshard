@@ -11,8 +11,7 @@ Dunes gets new shader texts, and the eight other zones keep their files.
   yet, so the grass by the path is still lighter than the trailer's. [? price on 44's page]
 - **Thin straw.** The haystack and the hay on the carts are round piles with thin single straws, where there were thick
   spikes with gaps between them. Over the doors the straw's edge hangs down in single straws instead of a row of teeth
-- **The signpost, the second hay cart and the well** are back at the village's crossroads, just outside the free way. [? in
-  the file, seen in the picture]
+- **The signpost, the second hay cart and the well** are back at the village's crossroads, just outside the free way
 - **Lifts lose far fewer people.** When a lift went down past a ledge, whoever stood at the deck's edge could stay behind on
   it. Of 704 rides on eleven lifts 5 still go wrong, instead of 30 with 42's walker. Which ones stands under the known
   faults
@@ -49,7 +48,7 @@ Dunes gets new shader texts, and the eight other zones keep their files.
   with the file that was online. Without that, browsers that read shaders with naga, as Firefox does, would refuse four
   of its shaders on 44's page and show the land without its own ground and sky. All 195 shaders of the page and its ten
   zones now pass naga 30.0.0 and 31.0.1. We haven't seen the page in Firefox on a graphics card: the Firefox we test
-  with, 159.0, gets none
+  with, 159.0, gets none. In Chrome the zone looks as in 43 at both places we compared
 - The eight other zones have 43's files, byte for byte. On 44's page they look as they did: 16 places in the eight
   zones, each beside 43's own picture. Only what moves by itself differs
 - The files of the world end in `-44`. 43's names stay online for one release
