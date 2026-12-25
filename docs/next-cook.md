@@ -948,6 +948,51 @@ to 32.0 m. No water stands over land.
 - **Proof:** the 96 places have water; `brims` finds nothing outside the circle; a picture
   from the page of somebody who swims 30 m from the middle, 20 m under the lip.
 
+## 37. Things of loose boards vanish as one from 500 m on
+
+**Not built.** Found on 25 December in the recooks of 41, by holding every piece at 12
+distances against its source and against 40's file. px are those of a picture 3,024 wide.
+
+- **Cause:** from the step that is drawn from 500 m on, the cook only looks after what is at
+  least 2 px wide, 0.59 m there (`FAR_CARE` in `crates/cook/src/dag.rs`). It measures
+  each connected part alone. A walkway of loose boards 0.41 m wide, or a beam whose faces
+  aren't joined, has no part of that width, so all of it goes at once, however large it is.
+- **Brasscap,** nine places that 40 still shows, from 510 m on. The largest: a walkway of 36
+  parts at 61, -234, 32 (42 x 2.7 px, from 523 m), the trestle's posts at 90, -236, -72
+  (21 x 2.7 px, from 567 m) and at -13, -236, 47 (29 x 3.1 px, from 563 m).
+- **Mossgate,** passed in 41 by name, as faults: -164, 31, 52 (21 x 2.6 px, from 528 m);
+  -146, 177, -175 (14 x 2.7 px, from 538 m); the bridge beam at -127, 21, 31 (19 x 1.9 px,
+  from 527 m).
+- **Cratefall,** 30 entries, 17 of them in models that stand one to three times and 13 in
+  the zone's own shape. Its recook stayed out of 41 for this.
+- **Pine Hollow,** five models of the town's pale wood: rings up to 26 m wide, with a spiral
+  between them (up to 86 x 4.1 px, from 536 m).
+- **The rule for 42:** nothing wider than 1.5 px vanishes, at any distance. A smaller limit
+  alone doesn't do it: at 1.5 px it is 0.44 m at 500 m, and the walkway's boards have 0.41.
+- **Cure:** measure together what lies side by side.
+- **State:** built for models that stand once or a few times. There single parts are looked
+  after from 1 px on, and loose parts side by side count as one. In a trial of Pine
+  Hollow's five ring models, 0 of 10 views are worse than in 40. The 69 models of the trial,
+  each drawn once, have 105,125 triangles at 501 m instead of 74,256. Not yet cooked in a
+  whole zone, and no price.
+- **Open:** the zone's own shape, where Brasscap's and Mossgate's places are and 13 of
+  Cratefall's.
+- **Proof:** in no recooked zone a gap over 1.5 px wide and 10 px long that the file online
+  doesn't have; the triangles of each zone from 500, 1,000 and 2,000 m before any cook; the
+  price in the wide view.
+
+## 37. Sky Reach's file that stayed out of 40
+
+**Its small file is `000881257cd0`.** 476 copies lose much of their light and 312 gain as
+much, and nobody has seen that in a picture yet.
+
+- **Open:** walks (1 stuck of 604 so far, not with 40's final walker); the ways on foot, all
+  anew, since all 1,469 solid pages differ from 40's; score; pictures; the border by eye;
+  the price.
+- **Score so far:** 1,003 red things against 2,058 in 40's file. 17 entries over 2 px wide
+  and 10 px long that 40 doesn't have or has smaller, by the cause of 36 or not: not looked
+  into.
+
 ## The ten packs
 
 Built from main on 24 December, about 10:00, and Glowfen, Driftwood, Pine Hollow,
