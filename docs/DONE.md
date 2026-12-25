@@ -419,15 +419,19 @@ people to have it, it still needs the signing key.
       Proof: the page's own film, taken in the app, next to the page's.
       Missing: the film.
 - [ ] **Other people, names and waving.**\
-      Who: Mac app. When: 25 December, 21:20. Needs: the two breaks on
-      purpose.\
+      Who: Mac app. When: 25 December, 23:45; not 21:20, because one check of
+      the waving is worth nothing yet. Needs: a check that sees by itself
+      whether the tab waves, then the good run and both breaks again.\
       Proof: the app and a tab meet.
-      Right on `870889d0`, 12 of 12 checks, with a tab of release 44
-      (`8880352b`) and its people's server on this Mac: one place in 1 of 10
-      zones, Cratefall, once. App and tab see each other, each sees the other
-      wave, the names can be read both ways at 40 m, there is none at 46 m and
-      none behind a wall. The server refused nothing.
-      Missing: the breaks on purpose.
+      On `870889d0`, with a tab of release 44 (`8880352b`) and its people's
+      server on this Mac: one place in 1 of 10 zones, Cratefall, once. App and
+      tab see each other, the tab sees the app wave, the names can be read both
+      ways at 40 m, there is none at 46 m and none behind a wall. The server
+      refused nothing. Broken on purpose, with nobody waving: the tab's look at
+      the app's wave turned red, as it should. The app's look at the tab's wave
+      stayed right, so its result doesn't count, in the good run either; there
+      the wave is only seen in a picture.
+      Missing: that check, cured; the good run once more; and the breaks.
 - [x] **Menu, map with travel, settings, hints, hero sheet, "Fly by itself" and
       credits.** Proof: one picture of each, and each does what it says.
       `870889d0`, 25 December, without a window and without sound: 17 of 17
