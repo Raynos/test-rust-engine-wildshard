@@ -205,6 +205,20 @@ Places where a ride gets caught, found on release 42's files (`eb985ad1`) withou
 
 Yes when the same rides, from the same starts, leave none of them caught.
 
+**The ladders and climbing walls, all 28 with people who come running.** With 44's walker 1,358 climbs were played on six
+of them; 2 get stuck, 54 never reached the ladder. For 45:
+
+- `eyrie-3` in Nalati: whoever climbs `eyrie-2` and comes down on `eyrie-3`'s outermost left edge circles there with S and
+  sideways together, at x -126, z -197, 73.5 m up; S alone gets them down. The trial is to make that wall narrower or to
+  move it off the ledge, in Nalati's list of walls.
+- `hw_scramble` in Cratefall, right edge, x 131.5, z 89.65: 2 of 604 who got there hang under the wall's foot until they
+  let go.
+- `eyrie-1` in Nalati: 24 of 315 come out wrong by the test, most because they touch the rock 4 to 6 cm deep while they
+  climb, where 2 cm are allowed.
+- The other 21 have not been tried this way. It runs without the card, in the night after 44.
+
+Yes when all 28 are played by people who come running and nobody gets stuck on any of them, and then the film.
+
 **Boats follow the waves.** Built on the branch `sea41` (`0a6b8ee0`), which changes 65 files of the engine, so it was too
 big for the evening of 44. Yes when that branch is merged with all tests green, a boat rises and falls with the water
 under it in Driftwood, and a second tab sees the same. The box "Others look right" waits for this.
