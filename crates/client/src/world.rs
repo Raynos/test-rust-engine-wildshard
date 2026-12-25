@@ -328,6 +328,9 @@ pub struct World {
     skies: Skies,
     /// What the renderer gets of them.
     sky_views: [SkyView; SKIES],
+    /// The sun of the zone in `skies` that has most of the sky, of those in `SHADOWS`.
+    to_sun: Option<glam::Vec3>,
+    sun_share: f32,
     sky_look: f32,
     looks: Looks,
     /// Nothing may take time, for comparing pictures.
@@ -377,10 +380,15 @@ fn far_errors(layout: &Layout) -> Vec<f32> {
 /// It holds for a zone's first space, under the open sky. Caves and vaults are spaces of their own and stay.
 const SHADE: [(&str, f32); 2] = [("signal-dunes", 1.0), ("village", 2.0)];
 
+/// Zones that take the sun from the shadow picture and not from what the cook stored at the corners of triangles.
+/// The others stay as they are until they had a look of their own.
+const SHADOWS: [&str; 1] = ["signal-dunes"];
+
 /// `ZoneRow::light` of a zone's space.
 fn light_of(zone: &str, space: usize) -> [f32; 4] {
     let known = SHADE.iter().find(|s| space == 0 && s.0 == zone);
-    [known.map_or(0.0, |s| s.1), 0.0, 0.0, 0.0]
+    let shadows = space == 0 && SHADOWS.contains(&zone);
+    [known.map_or(0.0, |s| s.1), shadows as u32 as f32, 0.0, 0.0]
 }
 
 /// `bounds` is the box round the whole zone.
@@ -588,6 +596,8 @@ impl World {
             first_shared: r.pools.sizes.spaces - 2,
             skies: Skies::default(),
             sky_views: Default::default(),
+            to_sun: None,
+            sun_share: 0.0,
             sky_look: 0.0,
             looks: Looks::default(),
             still: false,
@@ -1154,6 +1164,7 @@ impl World {
         let first_shared = self.shared_space();
         let (mut shaders, mut looks) = ([None; SKIES], [(0.0, 0.0); SKIES]);
         self.sky_views = Default::default();
+        (self.to_sun, self.sun_share) = (None, 0.0);
         let mut light = [0.0; SKIES];
         for (i, s) in self.skies.shown.iter().enumerate() {
             let Some(kind) = kind_of(s.cell).filter(|_| s.share > 0.0) else {
@@ -1179,6 +1190,10 @@ impl World {
                 None => self.looks.code(0, other.sky_ground[3]),
             };
             let row = k.spaces.first().unwrap_or(other);
+            if light_of(&k.name, 0)[1] > 0.0 && s.share > self.sun_share {
+                let [x, y, z, _] = row.sun_dir;
+                (self.to_sun, self.sun_share) = (Some([x, y, z].into()), s.share);
+            }
             looks[i] = (look, s.share);
             let both = [row.sky_zenith, row.sky_horizon].map(|c| c[0] + 2.0 * c[1] + c[2]);
             light[i] = (both[0] + both[1]) * row.sun_col[3];
@@ -1197,6 +1212,11 @@ impl World {
     /// The skies the camera sees, and the code of their look.
     pub fn skies(&self) -> ([SkyView; SKIES], f32) {
         (self.sky_views, self.sky_look)
+    }
+
+    /// To the sun of the zone in view that takes its shadows from the shadow picture: `View::sun`.
+    pub fn sun(&self) -> Option<glam::Vec3> {
+        self.to_sun
     }
 
     /// The mist in the next picture: see `View::mist`.

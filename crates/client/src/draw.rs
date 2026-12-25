@@ -1318,6 +1318,9 @@ impl App {
             lose_near: self.lose_near,
             detail_from,
             hiding,
+            // Not on phones, until its price is known there.
+            sun: world.as_deref().and_then(World::sun).filter(|_| self.params.sun > 0 && !self.phone),
+            sun_always: self.params.sun == 2,
             plants: (
                 world.as_deref().map_or(1.0, World::reach) / PLANT_ERROR,
                 if self.bare { 0.0 } else { self.params.plants },

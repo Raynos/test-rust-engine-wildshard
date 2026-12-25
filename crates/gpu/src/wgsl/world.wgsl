@@ -14,7 +14,7 @@ struct Frame {
   cut: vec4f,                // x = metres of reach for each metre of error; z = the same for plants in
                              // fields; y = how much further out than usual all of them stand
   soft: vec4f,               // when not all fits: see ws_wanted in cut_parts.wgsl; w = 1 while hidden
-                             // things are left out
+                             // things are left out, -1 while the sun looks
   counts: vec4u,             // frame number, entries in the cut, first instance the cut may write,
                              // blocks of plants
   detail: vec4f,             // from the camera to where detail is judged from: 0, but for tests
@@ -22,6 +22,9 @@ struct Frame {
   mist_from: vec4i,          // the first of 16 x 16 cells; z = 1 while there is mist
   mist_eye: vec4f,           // from the camera to the place that it was hidden from
   mist: array<vec4u, 16>,    // a byte for the zone in each of them: 255 is nothing but sky
+  // The shadow picture. From metres relative to the camera to its right, down and depth, which is 1 nearest to the
+  // sun. Then to the sun; w = metres to a pixel, 0 while there is none.
+  sun: array<vec4f, 4>,
 }
 struct ZoneRow {
   sun_dir: vec4f, sun_col: vec4f, sky_zenith: vec4f, sky_horizon: vec4f,
@@ -30,7 +33,8 @@ struct ZoneRow {
   // 1 + where its row starts in the texture table, or 0, and how much of it shows.
   box_min: vec4f, box_max: vec4f,
   sun_fog: vec4f,            // what the fog's colour turns to towards the sun; w = power, 0 = it doesn't
-  light: vec4f,              // x: 1 = nothing dims the light of sky and ground, 2 = see ws_sky_light, see `PixelIn.sky`
+  light: vec4f,              // x: 1 = nothing dims the light of sky and ground, 2 = see ws_sky_light;
+                             // y: 1 = takes the sun from the shadow picture, see `PixelIn.sky`
 }
 struct MaterialRow { p: array<vec4f, 8>, tex: array<u32, 16> }
 // `space` is the first space of its zone, then baked sun and sky << 16 and << 24. Whole numbers in

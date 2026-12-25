@@ -36,7 +36,7 @@ fn ws_tie(at: u32, material: u32, seed: f32) -> u32 {
 // most of what is hidden showed over the edge of what hides it. `inst` and `base` put them where entry.wgsl does, and
 // a shader may move them `room` metres from there.
 fn ws_points_hidden(c: Cluster, inst: InstanceRow, base: vec3f, weight: u32, room: f32) -> bool {
-  if (ws_frame.soft.w == 0.0) { return false; }   // off in this frame
+  if (ws_frame.soft.w <= 0.0) { return false; }   // off in this frame
   var lo = vec2f(1e9);
   var hi = vec2f(-1e9);
   var near = 1e9;
@@ -108,8 +108,9 @@ fn cull(@builtin(global_invocation_id) id: vec3u) {
   for (var i = 0; i < 5; i++) {
     if (dot(ws_frame.planes[i], vec4f(at, 1.0)) <= -radius) { return; }
   }
-  // Turned away from the eye. The cone doesn't hold for clusters a shader moves, nor in a narrow tree.
-  if (c.cone.w < 1.0 && !moves && inst.seed < 1.0 && (c.flags & DOUBLE_SIDED) == 0u) {
+  // Turned away from the eye. The cone doesn't hold for clusters a shader moves, nor in a narrow tree. And what is
+  // turned away from the eye throws shadows all the same.
+  if (ws_frame.soft.w >= 0.0 && c.cone.w < 1.0 && !moves && inst.seed < 1.0 && (c.flags & DOUBLE_SIDED) == 0u) {
     let axis = normalize(vec3f(dot(cross(inst.r1.xyz, inst.r2.xyz), c.cone.xyz),
                                dot(cross(inst.r2.xyz, inst.r0.xyz), c.cone.xyz),
                                dot(cross(inst.r0.xyz, inst.r1.xyz), c.cone.xyz)));

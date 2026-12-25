@@ -162,8 +162,23 @@ pub fn group_under(sky: Option<&ZoneShader>, shaders: &[ZoneShader], alpha: Alph
         .replace("//@SURFACES\n", &surfaces)
         .replace("//@ALPHA\n", cut)
         .replace("//@MIST\n", mist);
+    let mut entry = entry;
+    if alpha == Alpha::Mask {
+        // For the shadow picture: nothing but the holes, so that leaves throw the shadows of leaves.
+        entry.push_str(&SUN_HOLES.replace("//@HOLE\n", &hole(shaders).replace("return vec4f(0.0);", "return;")));
+    }
     join(shaders, sky, &entry)
 }
+
+const SUN_HOLES: &str = r"
+@fragment fn fs_sun(v: Varying, @builtin(front_facing) front: bool) {
+  let p = ws_pixel(v, front, dpdx(v.uv), dpdy(v.uv), -dpdx(v.to_eye), -dpdy(v.to_eye));
+  let unlit = ((v.ids.z >> 24u) & UNLIT) != 0u;
+  let z = ws_zones[v.ids.x];
+  ws_first_live = ws_own(z).x;
+//@HOLE
+}
+";
 
 /// What a zone's shader cuts out by a picture it cuts at any distance, and without its near page too, though
 /// there the painted look gives the colours: that knows no picture, and a fir on a square would stand there as a
@@ -422,9 +437,10 @@ mod tests {
         }
         assert!(!code.contains("//@"), "every marker is filled in");
         // A hole ends before anything is lit, and only what has holes asks.
-        let hole = code.rfind("{ discard; return").expect("no holes");
-        let pixel = code.find("fn fs(").unwrap();
-        assert!(code[hole..].contains(" ws_shade(") && !code[pixel..hole].contains(" ws_shade("));
+        let (pixels, shadows) = code[code.find("fn fs(").unwrap()..].split_once("fn fs_sun(").unwrap();
+        let (before, after) = pixels.split_once("{ discard; return").expect("no holes");
+        assert!(after.contains(" ws_shade(") && !before.contains(" ws_shade("));
+        assert!(shadows.contains("{ discard; return") && !shadows.contains(" ws_shade("));
         assert!(!group(&shaders, Alpha::Solid).contains("discard;"));
     }
 

@@ -64,6 +64,8 @@ fn view(rotation: Quat) -> View {
         names: false,
         detail_from: Vec3::ZERO,
         hiding: false,
+        sun: None,
+        sun_always: false,
     }
 }
 
