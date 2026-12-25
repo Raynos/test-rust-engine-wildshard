@@ -102,6 +102,16 @@ at one place. To see from (-225, 14, -225) and (225, 14, 225), in each case look
 Yes when, in the same two pictures, the meadow fades into the strip over at least 5 m, no straight line is left to see
 from there or from the road, and the strip still meets the neighbours' strips across the road as it does now.
 
+**A black step at the village's south-west corner,** on the same line: south edge, x from -245 to -222.5. The strip lies up
+to 0.8 m above the meadow there, because in the last 40 m before a corner it goes over to the corner's height while the
+meadow keeps its own. A rock face closes the step, and in its own shade it is nearly black. 42 has it with the same
+heights; new in 43 is a bright, saw-toothed rim along its top. Nobody falls through: 84 walks from both sides of the line
+and a search on foot all round found no hole there. The small notch at x -240 is ground too. To see from
+(-225, 14, 225) and from (-232, 3.2, 242), looking south-west.
+
+Yes when, in the same two pictures, the strip runs into the meadow without a black face or a saw-toothed rim, the ring's
+check still finds no hole, and the same walks still find none.
+
 **What a really cold start costs.** Loading must be fast for somebody who comes for the first time, and our "first visits"
 don't show that yet. Each has a new, empty browser profile, but in a trial on 25 December only the first visit of a turn
 was slow to make the engine's own shaders ready, and the next one, in another new profile, was not. Probably macOS keeps
