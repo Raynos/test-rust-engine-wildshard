@@ -6,6 +6,18 @@
 **Why.** Photographed from the same spot, Signal Dunes in release 41 looks like a different game than its original:
 houses in shade are nearly black, the cliffs look like wax, and no palm throws a shadow.
 
+## First: the village looks like the trailer
+
+Jake asked after release 42 why the grass zone looks nothing like the trailer. So the village goes up first, without
+waiting for any other zone: a full lawn, roofs covered with straw, white walls through the warm shade. Then grass that
+stands upright and close from nearby, round stones, flowers, chimney smoke.
+
+- Yes when the pairs beside the film hold, near, far, close to the lawn and on foot; when no place in the village takes
+  more than 7 ms; and when its walks, stairs and the play test are green.
+- Each part of the new light has a switch per zone, and only the village's warm shade is on. Yes when the other nine
+  zones give the same pictures as in release 42.
+- Real shadows go up with it only if their price and the film of their edges are done by then.
+
 ## The headline
 
 1. **Warm shade.** Walls and ground out of the sun are as bright and as warm as in the original. Yes when, at ten
@@ -46,10 +58,19 @@ also covers the file of ways: with 42, whoever had 41 open less than ten minutes
 
 ## Rides along if green
 
-First the Village's lawn and thatch: near the big house the ground is bare and the roof smooth where the film has a full
-lawn and a full cover of straw, and it is the first picture everyone sees. Then Cratefall's and Pine Hollow's grass out
-to 45 m, and Brasscap's street, whose dark patches probably come from a height that was stored with loss.
+Cratefall's and Pine Hollow's grass out to 45 m, and Brasscap's street, whose dark patches probably come from a height
+that was stored with loss. In Sky Reach one arrives over solid ground: whoever drops straight down now falls 165 m
+beside the island. On phones the land in Sky Reach gets too coarse in places, as in 41 and 42.
 
 Lifts that lose nobody; a way out of the Maelstrom's Deep; the sea of cloud and its wall; memory that stays the same
 with a hundred kinds of zones; lids over Pine Hollow's clefts; steps of a model that open no holes; far ships that move
 in every picture. They don't get the graphics card or the processor before the headline does.
+
+Places where a ride gets caught, found on release 42's files (`eb985ad1`) without a page, in each zone's own metres:
+
+- The sailboat in Driftwood: 5 of 400 voyages, and turning round doesn't free it. Four times at (-229, -207), once at
+  (-67, 238).
+- The horse in Sky Reach: 1 of 234 rides, at (152, -17, -31). No way and no jump led out of there in 8 s.
+- The horse in Nalati: 1 of 283 rides ends inside something, at (95, 52, -230).
+
+Yes when the same rides, from the same starts, leave none of them caught.
