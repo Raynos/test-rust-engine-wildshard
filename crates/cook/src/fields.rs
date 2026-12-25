@@ -56,6 +56,7 @@ pub fn fields(
                 full_sun: false,
                 hidden: false,
                 small: false,
+                hangs: false,
                 cards: false,
                 list: vec![],
             };
@@ -72,7 +73,7 @@ pub fn fields(
     for (grid, (mesh, leaves)) in &meshes {
         let build = |source_error: f32| {
             let options = Options { source_error, ..options.clone() };
-            let b = Builder { grid: *grid, surfaces: &surfaces, options: &options, scale: 1.0, squares: [None; 2], rim: Default::default(), ground: None, few: false, hidden: false, plant: true, small: false, cards: false, lamps: None };
+            let b = Builder { grid: *grid, surfaces: &surfaces, options: &options, scale: 1.0, squares: [None; 2], rim: Default::default(), ground: None, few: false, hidden: false, plant: true, small: false, hangs: false, cards: false, lamps: None };
             let mut c = b.finest(mesh);
             c.extend(clusterize_leaves(leaves.clone()));
             c
@@ -89,7 +90,7 @@ pub fn fields(
             }
             error *= 1.5;
         }
-        let few = Builder { grid: *grid, surfaces: &surfaces, options, scale: 1.0, squares: [None; 2], rim: Default::default(), ground: None, few: false, hidden: false, plant: true, small: false, cards: false, lamps: None };
+        let few = Builder { grid: *grid, surfaces: &surfaces, options, scale: 1.0, squares: [None; 2], rim: Default::default(), ground: None, few: false, hidden: false, plant: true, small: false, hangs: false, cards: false, lamps: None };
         let mut last = one_group(*grid, less.clone());
         few.trim(&mut last, LAST_TRIANGLES, f32::INFINITY);
         let last = last.groups.pop().map(|g| g.clusters).unwrap_or_default();

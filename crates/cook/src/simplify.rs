@@ -75,6 +75,9 @@ pub struct Goal {
     pub least: f64,
     /// In pixels: a gap in what is narrower than this is nobody's care.
     pub seen: f64,
+    /// Loose pieces no larger than this many errors may go whole, though they are slim or wide: the beads on the strands of
+    /// a hanging plant. None at 0.
+    pub beads: f64,
 }
 
 /// A surface is looked at from these sides, to tell whether a thin part is still there from each.
@@ -284,6 +287,8 @@ struct Work<'a> {
     dust: Vec<bool>,
     /// Whether anything of it is slim.
     some_slim: bool,
+    /// Points of pieces that may go whole, see `Goal::beads`.
+    beads: Vec<bool>,
     /// By place: it's on something slim or on a board, so what is seen of it has to stay, see `keeps`.
     slim: Vec<bool>,
     /// How much looks count, up to 1: see `Goal::fair`.
@@ -641,6 +646,7 @@ impl<'a> Work<'a> {
             wide: vec![],
             dust: Vec::new(),
             some_slim: false,
+            beads: Vec::new(),
             slim: vec![false; if goal.parts { keys.len() } else { 0 }],
         };
         if goal.parts {
@@ -653,6 +659,10 @@ impl<'a> Work<'a> {
             w.faint = all.iter().map(|a| a.1 < limit).collect();
             w.dust = all.iter().map(|a| a.1 < 0.5 * limit).collect();
             w.slim = (0..keys.len()).map(|p| goal.near || all[p].2 || w.board(p)).collect();
+            if goal.beads > 0.0 {
+                w.beads = w.loose(goal.beads * goal.budget);
+                (0..keys.len()).filter(|&p| w.beads[p]).for_each(|p| w.faint[p] = true);
+            }
             if goal.stays {
                 w.hold_together();
             }
@@ -1191,6 +1201,30 @@ impl<'a> Work<'a> {
             }
         }
     }
+    /// The points of loose pieces that are no larger than this from end to end, whichever way, and may move.
+    fn loose(&self, size: f64) -> Vec<bool> {
+        let mut out = vec![false; self.at.len()];
+        let mut seen = vec![false; self.at.len()];
+        for p in 0..self.at.len() {
+            if std::mem::replace(&mut seen[p], true) || self.around[p].is_empty() {
+                continue;
+            }
+            let (mut list, mut next) = (vec![p], 0);
+            while next < list.len() {
+                for k in self.neighbours(list[next]) {
+                    if !std::mem::replace(&mut seen[k], true) {
+                        list.push(k);
+                    }
+                }
+                next += 1;
+            }
+            let (lo, hi) = list.iter().fold((DVec3::INFINITY, DVec3::NEG_INFINITY), |(a, b), &k| (a.min(self.pos[k]), b.max(self.pos[k])));
+            if (hi - lo).max_element() <= size && !list.iter().any(|&k| self.locked[k] || self.sides[k] != 0) {
+                list.iter().for_each(|&k| out[k] = true);
+            }
+        }
+        out
+    }
     /// How wide what is around a place is, as far as `wide` lets one see: from there on it's no matter.
     /// How long, too.
     fn width(&self, p: usize, wide: f64) -> (f64, f64) {
@@ -1626,7 +1660,7 @@ impl<'a> Work<'a> {
                 continue;
             };
             let reach = list.iter().map(|&p| self.pos[p].distance(self.pos[c])).fold(0.0, f64::max);
-            if reach > self.goal.budget * 0.5 {
+            if reach > self.goal.budget * 0.5 && !self.beads.get(c).is_some_and(|b| *b) {
                 stays.extend(list);
             } else {
                 gone.push((list, c, reach));
@@ -1889,6 +1923,7 @@ mod tests {
             own: 0.0,
             least: budget,
             seen: 0.5,
+            beads: 0.0,
         }
     }
     fn made(mesh: &Mesh, locked: &dyn Fn(u64) -> bool, goal: Goal) -> Vec<[Vert; 3]> {
@@ -2025,6 +2060,25 @@ mod tests {
         }
     }
 
+    /// A strand with a bead on it: the bead may go whole where it's allowed to, and the strand keeps its width.
+    #[test]
+    fn a_strand_loses_its_bead_and_nothing_else() {
+        let mut tris = tube(3, 2, 17.0, 900.0);
+        let strand = tris.len();
+        let mid = tris.iter().flatten().map(|v| glam::UVec3::from(v.pos).as_dvec3()).sum::<DVec3>() / (3 * strand) as f64;
+        let corner = |k: usize| plain((mid + [DVec3::X, DVec3::Z, -DVec3::X, -DVec3::Z, DVec3::Y, -DVec3::Y][k] * 20.0).round().as_uvec3().to_array());
+        for k in 0..4 {
+            tris.extend([[corner((k + 1) % 4), corner(k), corner(4)], [corner(k), corner((k + 1) % 4), corner(5)]]);
+        }
+        let mesh = Mesh::build(tris.iter().copied());
+        for (beads, left) in [(0.0, strand + 1..strand + 9), (1.2, 1..strand + 1)] {
+            let own = Goal { near: true, stays: false, strip: 1.0, beads, ..goal(35.7, true) };
+            let made = made(&mesh, &|_| false, own);
+            assert!(left.contains(&made.len()), "{beads}: {} of {} triangles, the strand has {strand}", made.len(), tris.len());
+            let [_, wide] = width(&made, mid.y + 200.0);
+            assert!(wide > 0.6 * 14.0, "{beads}: the strand is {wide} wide");
+        }
+    }
     /// Threads as they glow in Mossgate: 1.2 cm thick, 7 cm wide and 33 cm long, turned every which way. From the edge all are
     /// more than half a pixel wide until 41 m, and before the rule those that stood between the nine sides had half of it at 16 m.
     #[test]

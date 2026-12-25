@@ -79,8 +79,8 @@ pub fn cook(bytes: &[u8], options: &Options) -> Result<Cooked> {
     crate::scene::mark_small(&mut all, &src, &pack_file);
     crate::scene::mark_cards(&mut all, &src, &pack_file);
     if options.progress {
-        for s in all.iter().filter(|s| s.cards || s.small) {
-            eprintln!("cook: {} x {}: {}", json.meshes[s.mesh].name, s.list.len(), if s.cards { "a bush of cards" } else { "a small plant in a crowd" });
+        for s in all.iter().filter(|s| s.cards || s.small || s.hangs) {
+            eprintln!("cook: {} x {}: {}", json.meshes[s.mesh].name, s.list.len(), if s.cards { "a bush of cards" } else if s.hangs { "a hanging plant in a crowd" } else { "a small plant in a crowd" });
         }
     }
     let shadows = shade(&pack_file, &src, &all);
@@ -275,7 +275,7 @@ pub fn cook(bytes: &[u8], options: &Options) -> Result<Cooked> {
 
     let rim = if options.open.is_empty() { Rim::default() } else { Rim::of(&body_mesh, &squares, grid.step(), &options.open) };
     let lamps = (!json.lights.is_empty()).then(|| records::lamps(json));
-    let zone = Builder { grid, surfaces: &surfaces, options, scale: 1.0, squares, rim, ground: ground.as_ref(), few: false, hidden: false, plant: false, small: false, cards: false, lamps: lamps.as_ref() };
+    let zone = Builder { grid, surfaces: &surfaces, options, scale: 1.0, squares, rim, ground: ground.as_ref(), few: false, hidden: false, plant: false, small: false, hangs: false, cards: false, lamps: lamps.as_ref() };
     let mut finest = zone.finest(&body_mesh);
     finest.extend(clusterize_leaves(body_leaves));
     let models: Vec<_> = choices.iter().collect();
@@ -1105,6 +1105,7 @@ fn trees(all: &[Set], baker: &mut Baker<'_>, options: &Options) -> (Vec<bool>, V
             hidden: true,
             plant: false,
             small: false,
+            hangs: false,
             cards: false,
             lamps: None,
         };
@@ -1237,7 +1238,7 @@ fn build_model(
     let scale = set.list.iter().map(|p| scales(p).max_element()).fold(0.0, f32::max);
     let merges = set.mover.is_none() && !fades(set);
     // Errors are counted at the largest size, so that tiers mean the same as the zone's.
-    let builder = Builder { grid, surfaces, options, scale, squares: [None; 2], rim: Default::default(), ground: None, few: fades(set) && set.list.len() <= 16, hidden: set.hidden, plant: false, small: set.small, cards: set.cards, lamps: None };
+    let builder = Builder { grid, surfaces, options, scale, squares: [None; 2], rim: Default::default(), ground: None, few: fades(set) && set.list.len() <= 16, hidden: set.hidden, plant: false, small: set.small, hangs: set.hangs, cards: set.cards, lamps: None };
     let mut finest = builder.finest(mesh);
     finest.extend(clusterize_leaves(leaves.clone()));
     let points = mesh.verts.iter().chain(leaves.iter().flat_map(|p| &p.verts)).map(|v| grid.decode(v.pos));

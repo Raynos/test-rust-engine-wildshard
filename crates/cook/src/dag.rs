@@ -62,6 +62,9 @@ const HALF_CARE: f32 = 0.25;
 const THIN_CARDS: f32 = 0.125;
 /// From this one on nobody looks after what is slim in a crowd of small plants: such a step begins at 62 m.
 const CROWDED: f32 = 0.0625;
+/// The beads of a hanging plant go with the step of `HALF_CARE`, which then begins where its budget says and no nearer.
+/// They are this many errors large at most, two pixels, and reach out from their strand by half a pixel to either side.
+const BEADS: f64 = 1.2;
 /// The same as `NEAR` for branches, which are hidden among leaves.
 const HIDDEN: f32 = 0.25;
 /// The side of the squares whose highest places make the skyline, in metres.
@@ -275,6 +278,8 @@ pub struct Builder<'a> {
     pub plant: bool,
     /// One of a crowd of small plants, see `scene::mark_small`. From 62 m on it's treated like a field's.
     pub small: bool,
+    /// See `scene::Set::hangs`.
+    pub hangs: bool,
     /// A bush of loose cards, see `thin_cards`.
     pub cards: bool,
     /// For a zone's own shape, if it has lamps: see `light_jumps`.
@@ -2611,6 +2616,11 @@ impl Builder<'_> {
         let near = far <= NEAR * 1.001;
         // In pixels: what is slimmer than this out there is nobody's care.
         let wide = if far >= FAR_CARE * 0.999 { 2.0 } else { 0.0 };
+        // A hanging plant is mostly strands. Without them a curtain of it covers a seventh less, so it has no step after that of its beads.
+        if self.hangs && far >= FAR_CARE * 0.999 {
+            return None;
+        }
+        let beads = self.hangs && step.target.is_none() && far >= HALF_CARE * 0.999;
         let mut goal = Goal {
             budget: budget.max(1e-3),
             color_tolerance: self.options.color_tolerance,
@@ -2625,6 +2635,7 @@ impl Builder<'_> {
             own: own as f64 / grid,
             least: (2.0002 * before).max(step.least) as f64 / grid,
             seen: if wide > 0.0 { wide } else if far >= HALF_CARE * 0.999 { 1.0 } else { 0.5 },
+            beads: if beads { BEADS } else { 0.0 },
             carry: !step.whole,
             rough: false,
             // The far record has only so many points for a whole zone. A post that keeps its width there takes them from the land.
@@ -2696,6 +2707,8 @@ impl Builder<'_> {
             error = error.max(bare(&s)).max((2.0 * bare(&s)).min(FAR_CARE / self.scale));
         } else if goal.tells {
             error = error.max(bare(&s));
+        } else if beads {
+            error = step.error;
         }
         Some(Result_ {
             targets,

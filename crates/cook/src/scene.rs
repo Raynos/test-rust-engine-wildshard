@@ -121,6 +121,8 @@ pub struct Set {
     pub hidden: bool,
     /// A small plant of a crowd, see `mark_small`.
     pub small: bool,
+    /// A hanging plant of a crowd that is too tall to be a small one, see `mark_small`.
+    pub hangs: bool,
     /// A bush of loose cards, see `mark_cards`.
     pub cards: bool,
     pub list: Vec<Placement>,
@@ -149,6 +151,7 @@ const PLANTS: [&str; 4] = ["grass", "fern", "herb", "reed"];
 /// Small plants that stand one by one in a crowd: what its author calls a plant, or has the name of one, `CROWD` times
 /// or more in all its shapes together, and `SMALL` tall at most. They cover one another like those of a field, and get its rule from 62 m on.
 /// Nalati's shrubs aren't among them: there are fewer, and each is seen alone.
+/// Nor are Driftwood's hanging vines, `hangVine`: 7,500 of them, but 3 to 7 m long. They only lose the beads on their strands.
 pub fn mark_small(sets: &mut [Set], src: &[Source], pack: &Pack) {
     let mut crowds: FxHashMap<&str, usize> = FxHashMap::default();
     for s in sets.iter().filter(|s| s.mover.is_none()) {
@@ -159,6 +162,7 @@ pub fn mark_small(sets: &mut [Set], src: &[Source], pack: &Pack) {
         let tall = s.list.iter().map(|p| p.to.matrix3.y_axis.length()).sum::<f32>() / s.list.len() as f32;
         let plant = s.kind == Kind::Plant || PLANTS.iter().any(|n| name.contains(n));
         s.small = plant && (src[s.mesh].max.y - src[s.mesh].min.y) * tall <= SMALL;
+        s.hangs = !s.small && s.kind == Kind::Plant && name.contains("hangvine");
     }
 }
 
@@ -215,6 +219,7 @@ pub fn sets(pack: &Pack) -> Result<Vec<Set>> {
                 full_sun,
                 hidden: false,
                 small: false,
+                hangs: false,
                 cards: false,
                 list: vec![],
             });

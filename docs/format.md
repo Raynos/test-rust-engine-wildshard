@@ -179,6 +179,8 @@ error of 1 m begins to be drawn 1,000.5 m away.
   points stay. A gap counts in what is half a pixel wide up to 250 m, one pixel up to 500 m, two from there on.
 - **Small plants in crowds** are outside these rules from 60 m on: shapes up to 2 m high with 500 copies or more, counted
   by name over all their shapes. The cook prints which they are.
+- **Hanging vines in crowds** (`hangVine`, taller than 2 m) lose the beads on their strands where those reach out by less
+  than half a pixel. Strands and bulbs stay at every distance.
 - **Bushes of cards.** No loose card can get simpler. So where over 80% of a shape is loose cut-out cards, half of them go
   at each step from 125 m on, and the others grow by as much. They may stray as far as leaves do, and the cook prints each
   model that needs it.
