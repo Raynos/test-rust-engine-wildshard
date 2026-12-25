@@ -226,11 +226,9 @@ release 42's files, byte for byte. A number from an older release says so.
       Missing: all 28 with people who come running, on release 45's files; a
       cure for eyrie-1; the ledge beside eyrie-3 and the hollow at
       hw_scramble's right edge, whose cure in the zones' lists of walls isn't
-      proven yet; and the film of all 28 with the spirit and all eight heroes.
-      The film is made on release 44's page in the night to 26 December, after
-      the upload. The six from release 42 don't count any more, because the
-      walker has changed. If a cure changes the walker or a wall, that part of
-      the film has to be made again.
+      proven yet; and after that the film of all 28 on release 45's page, with
+      the spirit and all eight heroes. The six from release 42 don't count any
+      more, because the walker has changed.
 - [ ] **Lifts keep you,** wherever you stand on them.\
       Who: Ladders and lifts. When: with release 45, no hour yet; not today,
       because 5 of 704 rides are still wrong. Needs: a cure for these five.\
