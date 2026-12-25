@@ -51,8 +51,11 @@ village is cooked anew, the nine other zones keep their files.
 - **5 of 704 rides on lifts still go wrong.** On Mossgate's root-lift two people on a board, on the outermost rim of the
   deck, fall 83 and 86 m. They aren't hurt and can ride again. On Cratefall's course-lift three people are pushed 0.52 to
   0.55 m aside once and ride on. The cure is on 45's list
-- **On one climbing wall in Nalati one can still get stuck:** 2 of 1,358 climbs, both on the ledge beside `eyrie-3`. Going
-  back up frees you
+- **At two climbing walls one can still get caught.** Nobody is lost at either
+  - `eyrie-3` in Nalati: 2 of 1,358 climbs. Whoever presses S and sideways together goes round and round on the ledge under
+    its left edge. S alone gets you down
+  - `hw_scramble` in Cratefall: of 642 people sent at exactly its right edge, 2 took hold just under the wall's foot and
+    hung there until they let go. In the usual count, 185 climbs there, nobody was caught
 - **Faint squares in one thin cloud** over the village can be seen when one looks away from the sun. Its edge is soft. The
   squares are on 45's list
 - [? what else isn't fully met]
