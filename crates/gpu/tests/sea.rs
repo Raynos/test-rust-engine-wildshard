@@ -180,8 +180,8 @@ fn it_lies_only_where_the_land_has_ended() {
         let now = seen(&at_the_edge(up), &zone, &ways).unwrap();
         let mut there = 0;
         for ((d, p), was) in ways.iter().zip(&now).zip(&plain) {
-            // Where it meets the height of the clouds, from the border on.
-            let out = d.y < 0.0 && d.x * (up + 26.0) / -d.y > 0.7;
+            // Over the end of the land, 0.6 m away.
+            let out = d.y < 0.0 && d.x > 0.0 && up + d.y * 0.6 / d.x > -0.9;
             if out && all {
                 assert_eq!(p[3], 1.0, "none from {up} m towards {d}");
                 there += 1;
@@ -194,6 +194,29 @@ fn it_lies_only_where_the_land_has_ended() {
         }
         assert!(!all || there > 3000, "only {there} from {up} m");
     }
+}
+
+#[test]
+fn under_the_last_road_a_zones_own_sky_stays() {
+    // In Sky Reach one looks down between the islands and out under the road, onto a sea that the zone has itself.
+    let (ways, zone) = (all_round(), driftwood());
+    let from = |up: f32| seen(&frame([40, 0], Vec3::new(EDGE - 200.0, up, 30.0), 100.0), &zone, &ways);
+    let Some(over) = from(50.0) else { return eprintln!("{NO_CARD}") };
+    let (mut above, mut below) = (0, 0);
+    // Only looks that leave over the eastern border, not over one of the others.
+    for (d, p) in ways.iter().zip(&over).filter(|(d, _)| d.x > 0.05 && d.y < 0.0) {
+        let height = 50.0 + d.y * 200.0 / d.x;
+        if height > -0.9 {
+            assert_eq!(p[3], 1.0, "over the road towards {d}");
+            above += 1;
+        } else if height < -1.1 {
+            assert_eq!(p[3], 0.0, "under the road towards {d}");
+            below += 1;
+        }
+    }
+    assert!(above > 100 && below > 1000, "{above} above, {below} below");
+    let low = from(-20.0).unwrap();
+    assert!(low.iter().all(|p| p[3] == 0.0), "a line through the sky below the roads");
 }
 
 #[test]
