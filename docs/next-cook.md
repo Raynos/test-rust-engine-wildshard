@@ -1343,3 +1343,11 @@ some 40 to 70 m of the player as near shade, and leaves it dark. Ours counts onl
   sheets outside the stairwell's west, north and east walls. Close up the real walls hide
   it. **Proof it needs:** the same pictures, and a walk down the stair and back on which
   no sheet shows.
+
+### 39. Mossgate's crowns look melted in the middle distance
+
+**Seen** on 25 December in two pictures from the same spot, the original room and 41's zone file: the yellow-green
+crowns 40 to 80 m away stand as clumps of leaf cushions in the original, each with its own shade. In ours they are one
+smooth lump with streaks. Release 40's file wasn't looked at. Cause not looked for; the first thing to compare is the
+crown's step at 60 m with its source.
+**Proof it needs:** the same pair, near and far, and the crown's price in the card's clocks.
