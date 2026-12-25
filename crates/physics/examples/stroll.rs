@@ -629,12 +629,12 @@ fn main() {
                 through += 1;
                 if through <= 12 {
                     let on = if w.stands_on().is_some() { "on foot" } else if w.is_carried() { "in a wind" } else { "in the air" };
-                    println!("    through something at {:.2}, facing {:.2}, {on}, {:.1} m/s", h.point, h.normal, leg.length() / DT);
+                    println!("    try {tries}, {:.2} s: through something at {:.2}, facing {:.2}, {on}, {:.1} m/s, {:.2} m tall, from {before:.2} to {:.2}", picture as f32 * DT, h.point, h.normal, leg.length() / DT, w.tall(), w.feet());
                 }
             }
-            let person = Body::capsule(0.3, physics::TALL);
+            let person = Body::capsule(0.3, w.tall());
             let out = touch
-                .out_of(&near, &person, w.feet() + Vec3::Y * 0.9)
+                .out_of(&near, &person, w.feet() + Vec3::Y * w.tall() * 0.5)
                 .length();
             if out > 0.01 {
                 overlaps += 1;

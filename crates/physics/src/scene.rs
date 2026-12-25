@@ -479,7 +479,7 @@ impl Here<'_> {
 
 impl Here<'_> {
     // The controller prepared this region, including the full snap distance.
-    pub(crate) fn ground(self, at: Vec3, down: f32) -> Option<crate::Hit> {
+    pub(crate) fn ground(self, body: &Body, at: Vec3, down: f32) -> Option<crate::Hit> {
         let scene = self.scene.borrow();
         let p = v(at - scene.origin);
         let mut queries = scene.queries();
@@ -488,7 +488,7 @@ impl Here<'_> {
         let (handle, h) = queries.cast_shape(
             &Pose::from_translation(p),
             -Vector::Y,
-            &crate::walker::body().shape(),
+            &body.shape(),
             query::ShapeCastOptions {
                 max_time_of_impact: down,
                 stop_at_penetration: false,
@@ -507,7 +507,7 @@ impl Here<'_> {
     /// Somebody on foot goes from `at` along `way`, and gives the part of it that is free with a
     /// skin's width to spare, and what they meet. `seen` is where the controller looked from: what
     /// was behind a surface there is left out here as well.
-    pub(crate) fn feel(self, seen: Vec3, at: Vec3, way: Vec3) -> (f32, Option<Vec3>) {
+    pub(crate) fn feel(self, body: &Body, seen: Vec3, at: Vec3, way: Vec3) -> (f32, Option<Vec3>) {
         let scene = self.scene.borrow();
         let mut queries = scene.queries();
         let p = v(seen - scene.origin);
@@ -516,7 +516,7 @@ impl Here<'_> {
         let hit = queries.cast_shape(
             &Pose::from_translation(v(at - scene.origin)),
             v(way),
-            &crate::walker::body().shape(),
+            &body.shape(),
             query::ShapeCastOptions {
                 target_distance: SKIN,
                 max_time_of_impact: 1.,
