@@ -216,8 +216,10 @@ impl Drops {
             touch.has(near, from, down, Vec3::splat(RADIUS)) && touch.sweep(near, &ball, from, down).is_none()
         };
         let all = from.y - low + 1.0;
-        // Whoever stood somewhere may be falling from an overhang.
-        is_free(all) || !stood && is_free(HOLLOW.min(all)) && is_under(touch, near, from)
+        // Whoever glides may do so over nothing: the page may not know yet how deep the zone is. Whoever stood somewhere
+        // may be falling from an overhang.
+        is_free(all) && (!glides || is_under(touch, near, from))
+            || !stood && is_free(HOLLOW.min(all)) && is_under(touch, near, from)
     }
 }
 

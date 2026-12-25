@@ -110,3 +110,25 @@ fn whoever_hangs_in_rock_that_they_began_in_comes_out_on_top() {
     go(&t, &mut w, Vec3::ZERO, 3.0);
     assert!(w.counts.rescued == 1 && (w.feet().y - 80.0).abs() < 0.05, "{w:?}");
 }
+
+#[test]
+fn whoever_glides_over_nothing_is_left_alone_but_not_under_the_ground() {
+    let t = hill();
+    let home = Vec3::new(-30.0, 0.0, 5.0);
+    let glides = |feet: Vec3| {
+        let mut w = on(feet).with_home(Some(home));
+        let holds = Wish { jump: true, holds: true, ..Default::default() };
+        w.go(&t, &HERE, holds, DT);
+        let mut glided = 0;
+        for _ in 0..240 {
+            w.go(&t, &HERE, Wish { jump: false, ..holds }, DT);
+            glided += u32::from(w.glides());
+        }
+        (glided, w)
+    };
+    // Beside the land, where no ground is at any depth.
+    let (glided, w) = glides(Vec3::new(150.0, 80.0, 0.0));
+    assert!(glided > 200 && w.counts.rescued == 0, "{glided}: {w:?}");
+    let (glided, w) = glides(Vec3::new(5.0, -5.0, 5.0));
+    assert!(glided > 0 && w.counts.rescued == 1 && w.feet().distance(home) < 0.5, "{glided}: {w:?}");
+}
