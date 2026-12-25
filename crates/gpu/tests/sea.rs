@@ -120,6 +120,10 @@ fn frame(cell: [i32; 2], pos: Vec3, time: f32) -> FrameRow {
         names: false,
         detail_from: Vec3::ZERO,
         hiding: false,
+        sun: None,
+        sun_always: false,
+        sun_edge: 4096,
+        high: 0.0,
     };
     view.row(3456, 1964)
 }
