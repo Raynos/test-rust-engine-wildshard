@@ -1,7 +1,7 @@
 # Release 44
 
 Big white clouds over the village, and nobody hangs on a lift's ledge or a climbing wall any more. The village is cooked
-anew, the other zones keep their files. [? Cratefall, if it rides along]
+anew, the nine other zones keep their files.
 
 ## In
 
@@ -18,7 +18,7 @@ anew, the other zones keep their files. [? Cratefall, if it rides along]
 ## In the world
 
 - **The village** is cooked anew. [? MB]
-- The other zones have 43's files, byte for byte. [? without Cratefall, if it rides along] [? do they look as in 43]
+- The nine other zones have 43's files, byte for byte. [? do they look as in 43]
 - The files of the world end in `-44`. 43's names stay online for one release
 
 ## How it was checked
