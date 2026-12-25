@@ -1234,6 +1234,9 @@ impl Brain {
         let (p, n) = (self.pool(h), u32::from(a.n));
         let room = (p.slots.free() + p.slots.waiting()) as u32 + p.spare;
         if self.ring_used + n > ring || room < p.promised + n {
+            if room < p.promised + n {
+                self.no_room[usize::from(h & TILE != 0)] += 1;
+            }
             return false;
         }
         let Some(ticket) = self.free_tickets.pop() else { return false };

@@ -757,6 +757,9 @@ pub struct Brain {
     pub(crate) mist: crate::mist::Mist,
     pub(crate) gaps: crate::gaps::Gaps,
     pub view_woken: u64,
+    /// Trial: requests that found no room for pages and for tiles, by frame, and the most of the slots that was needed and in use.
+    pub no_room: [u32; 2],
+    pub most_used: [f32; 2],
     pub churn: Option<Churn>,
     /// The share of all distances that the line leaves, as put to use.
     pub(crate) line_share: f32,
@@ -1022,6 +1025,8 @@ impl Brain {
             line_share: 1.0,
             gaps: crate::gaps::Gaps::new(count),
             view_woken: 0,
+            no_room: [0; 2],
+            most_used: [0.0; 2],
             churn: None,
         };
         for n in 0..fixed as u32 {

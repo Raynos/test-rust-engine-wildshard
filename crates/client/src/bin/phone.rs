@@ -520,8 +520,9 @@ mod native {
         let (off, _) = check::off(b, 0.5);
         let ([won, seen, around, near, _], _) = check::held_for(b);
         let ([have, all], s) = (check::sharp_in_view(b), b.stats);
-        println!("HOLDS {zone} {cell:?} {place} {after}: gaps {gaps} gap_px {gap_px:.2} off {} quality {:.3} models {:.3} sharp {:.3} sharp_low {:.3} have {have} all {all} near_lacks {} behind {:.2} won {won} seen {seen} around {around} near {near} pages {:.3} tiles {:.3} late {}",
-            off - wrong, s.quality, s.models, s.sharp, s.sharp_min, check::near_lacks(b)[0], s.behind, s.full[0], s.full[1], s.late_seen);
+        println!("HOLDS {zone} {cell:?} {place} {after}: gaps {gaps} gap_px {gap_px:.2} off {} quality {:.3} models {:.3} sharp {:.3} sharp_low {:.3} have {have} all {all} near_lacks {} behind {:.2} won {won} seen {seen} around {around} near {near} pages {:.3} tiles {:.3} late {} no_room {} no_room_tiles {} most_used {:.3} most_tiles {:.3} queued {}",
+            off - wrong, s.quality, s.models, s.sharp, s.sharp_min, check::near_lacks(b)[0], s.behind, s.full[0], s.full[1], s.late_seen, b.no_room[0], b.no_room[1], b.most_used[0], b.most_used[1], s.queued);
+        (b.no_room, b.most_used) = ([0; 2], [0.0; 2]);
         b.forget_history();
     }
 

@@ -125,6 +125,10 @@ impl Gaps {
 impl Brain {
     /// Once a frame.
     pub(crate) fn turn_gaps(&mut self) {
+        for (k, p) in [&self.pages, &self.tiles].into_iter().enumerate() {
+            let used = p.needed as f32 / p.slots.all() as f32;
+            self.most_used[k] = self.most_used[k].max(used);
+        }
         let degrees = self.sizes.swung();
         self.gaps.turn(degrees, self.sizes.dir(), self.dt);
         self.gaps.rests_s = if self.holds() { self.gaps.rests_s + self.dt } else { 0.0 };
