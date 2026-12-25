@@ -11,6 +11,16 @@ Last call: 25 December, 12:00. The upload follows when every check is green.
 2. **Firs keep their needles after a turn,** on phones and on laptops with 8 GB. Yes when Sky Reach's start is at 0.95
    of its detail or more ten seconds after the last quick turn, in three openings of three, and the pictures show whole
    firs. The cure for the middle pool belongs here, tested as a whole page.
+   *Changed on 25 December, before the end page was measured.* The small pool, for phones, keeps its bar of 0.95. The
+   middle pool, for laptops with 8 GB, can't hold 0.95 of the land's detail at Sky Reach's start even without a turn: 41's
+   real page rests there at 0.84, and the replay says 0.89 for 42. What the point means is that a turn takes nothing
+   away. So the bar for the middle pool is now, in three openings of three:
+   - ten seconds after the last quick turn, at least 0.98 of what was there before the turns
+   - ten seconds after ten quick looks to either side, the same
+   - before the turns at least 0.88 of the land's detail, and never less than 41
+
+   On the small pool the first two ask for 0.95. During the looks detail may dip; how deep and in how many steps is
+   written down.
 3. **Grass as thick as in the original, out to 45 m, Mossgate first.** Near and far: the hill right in front of you
    counts as much as the slope across the valley. Yes when the pairs beside the original room hold at both distances.
    Cratefall and Pine Hollow follow if they have their own yes by the last call.
