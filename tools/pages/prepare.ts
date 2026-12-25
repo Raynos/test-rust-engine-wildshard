@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { constants, zstdCompress, zstdDecompressSync } from 'node:zlib';
 import { LATE, online } from './online.ts';
+import { lacksShade } from './shade.ts';
 
 const [dist, data, world, out] = process.argv.slice(2);
 if (!dist || !data || !world || !out) throw new Error('Usage: prepare.ts <built page> <shard files> <world> <out>');
@@ -52,6 +53,8 @@ function inCode(n: bigint): Buffer {
 }
 for (const zone of names.filter((n) => n.endsWith('.wshard'))) {
   const name = zone.replace('.wshard', '.tables');
+  const bright = lacksShade(zone.replace('.wshard', ''), existsSync(join(data, name)) ? readFileSync(join(data, name)) : null);
+  if (bright) throw new Error(bright);
   if (!existsSync(join(data, name))) { console.log(`no ${name}: the page has to work it out itself`); continue; }
   const tables = readFileSync(join(data, name)), hash = tables.subarray(16, 48);
   if (!wasm.includes(inCode(tables.readBigUInt64LE(8)))) throw new Error(`${name} was made by other code than this page's: make it again with this build's program tables`);
