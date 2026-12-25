@@ -61,6 +61,9 @@ Sky Reach's abyss is left out: who falls into it on 40 or 41 is put back at its 
 ## Known faults
 
 - **Mossgate:** the millpond's shore just under the dam now has small teeth, seen from near
+- **Mossgate:** on the bank with the great roots, seen from far away, 32 points of the ground are drawn up to 1.75 m beside
+  where they are, the most just before 500 m. No gap was counted there, and nothing was seen from 195 m and 490 m, but
+  bushes and a tree stand in front of the worst point. Whether 40 has it too isn't known, today's check can't count its file
 - Driftwood: if you swim into the Maelstrom's throat, you fall to the Deep, and there is no way back up on foot. Press F
   to fly out. It is the same in 40
 
