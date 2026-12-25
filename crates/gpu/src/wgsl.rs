@@ -216,17 +216,7 @@ fn assemble(
     join(if text.is_empty() { shaders } else { text }, sky, &entry)
 }
 
-const SUN_HOLES: &str = r"
-@fragment fn fs_sun(v: Varying, @builtin(front_facing) front: bool) {
-  // Finer copies of the leaves' pictures than its pixels ask for. In the small ones leaflets run into each other, and
-  // a shader may ask for less leaf there, so that far crowns don't go bald: a shadow would have no gaps left.
-  let p = ws_pixel(v, front, dpdx(v.uv) * 0.25, dpdy(v.uv) * 0.25, dpdx(v.to_eye) * -0.25, dpdy(v.to_eye) * -0.25);
-  let unlit = ((v.ids.z >> 24u) & UNLIT) != 0u;
-  let z = ws_zones[v.ids.x];
-  ws_first_live = ws_own(z).x;
-//@HOLE
-}
-";
+const SUN_HOLES: &str = include_str!("wgsl/sun_holes.wgsl");
 
 /// What a zone's shader cuts out by a picture it cuts at any distance, and without its near page too, though
 /// there the painted look gives the colours: that knows no picture, and a fir on a square would stand there as a
