@@ -1,6 +1,6 @@
 // The room's fires, each with its flames, embers and smoke, and the plume over the locomotive (shaders/puffs.ts).
 import { BufferAttribute, BufferGeometry, Mesh, type Vector3 } from 'three';
-import { fadesOut, far, surface, type Zone } from '@engine2/sdk';
+import { castsShadow, fadesOut, far, surface, type Zone } from '@engine2/sdk';
 import { MIDDLE } from '../shaders/common.ts';
 import { THROWS, fire, middle, smoke } from '../shaders/puffs.ts';
 
@@ -22,8 +22,8 @@ export function fires(zone: Zone, at: readonly Vector3[]): void {
   for (const [name, g, look] of [['fires', puffs('flame', 'ember'), surface(fire, {}, { alpha: 'add', side: 'double', fog: false })], ['smoke', puffs('smoke'), SMOKE]] as const) {
     // The squares are open only while their shader runs, which is as far as 240 m, so they pale away before that and are gone after it. Each
     // fire leaves by the distance to its foot. The foot is also where the shader counts from, so it has to stay the origin.
-    for (const f of here) { const mesh = far(fadesOut(new Mesh(g, look)), 'none', { gone: 250, thin: 200 }); mesh.name = name; mesh.position.set(f.x - MIDDLE, f.y - MIDDLE, f.z - MIDDLE); zone.add(mesh); }
+    for (const f of here) { const mesh = far(fadesOut(castsShadow(new Mesh(g, look), false)), 'none', { gone: 250, thin: 200 }); mesh.name = name; mesh.position.set(f.x - MIDDLE, f.y - MIDDLE, f.z - MIDDLE); zone.add(mesh); }
   }
 }
 /** What comes out of the locomotive's stack, left behind along -z of the car it is put in. */
-export function plume(): Mesh { const m = fadesOut(new Mesh(puffs('plume'), SMOKE)); m.name = 'plume'; return m; }
+export function plume(): Mesh { const m = fadesOut(castsShadow(new Mesh(puffs('plume'), SMOKE), false)); m.name = 'plume'; return m; }
