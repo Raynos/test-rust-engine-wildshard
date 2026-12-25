@@ -64,13 +64,35 @@ const at = (list: readonly TileName[], t: TileName): string => `${list.indexOf(t
 /** Value noise from the room's picture: one of its cells to a unit. */
 const VN = `
 fn @vn(m: MaterialRow, p: PixelIn, s: f32, o: f32) -> f32 { return ws_tex(m, $noise, (p.pos.xz * s + o) / 32.0, p.ddx_pos.xz * s / 32.0, p.ddy_pos.xz * s / 32.0).b; }`;
+/** The numbers the room's fine noise is made of, 32 x 32 cells, four to a word (the room: noiseTex.ts, `grid(32, 3)`). */
+const CELLS = (() => {
+  const words: number[] = [];
+  for (let i = 0, s = 3; i < 1024; i++) { s = (s * 1664525 + 1013904223) >>> 0; words[i >> 2] = (words[i >> 2] ?? 0) + Math.floor(s / 4294967296 * 255) * 256 ** (i & 3); }
+  return words;
+})();
+/** The same noise worked out and not looked up: sand asks for it five times at every pixel, and each look at a picture goes through three tables, twice.
+ * Where a pixel covers more than a quarter of a cell the picture's smaller copies get fainter, and so does this: by `.969 / (1 + w * w)` for w cells.
+ * (.0038 is .969 / 255, and .472 is .969 of .487, the mean of all the numbers.) */
+const VN_SUM = `
+const @cells = array<u32, 256>(${CELLS.map((w) => `${w}u`).join(', ')});
+fn @cell(x: u32, y: u32) -> f32 { let i = (y & 31u) * 32u + (x & 31u); return f32((@cells[i >> 2u] >> (i % 4u * 8u)) & 255u); }
+fn @vn(m: MaterialRow, p: PixelIn, s: f32, o: f32) -> f32 {
+  let q = p.pos.xz * s + o - .125;
+  let i = floor(q);
+  let f = q - i;
+  let k = f * f * (3.0 - 2.0 * f);
+  let c = vec2u(vec2i(i));
+  let d = c + 1u;
+  let v = mix(mix(@cell(c.x, c.y), @cell(d.x, c.y), k.x), mix(@cell(c.x, d.y), @cell(d.x, d.y), k.x), k.y);
+  return .487 + (v * .0038 - .472) / (1.0 + s * s * max(dot(p.ddx_pos.xz, p.ddx_pos.xz), dot(p.ddy_pos.xz, p.ddy_pos.xz)));
+}`;
 /** Port Barnacle's quay: a level pad on a wall of dressed stone (the room: tiles.ts QUAY). */
 const [QX, QZ] = on('port', 0, -192), PORT = on('port', 0, -212);
 const QUAY = { x: QX, z: QZ, hx: 15.5, hz: 10.5, top: 3.7 };
 
 export const land = shader({
   name: 'land', place: 'air', uses: ['hash', 'noise', 'tile'], extra: ['aRock'], textures: [...AIR, 'noise', 'leaf', 'shade'],
-  code: STAND + tiles(AIR) + SHADE(false) + PLANES(DAY.towards) + VN + /* wgsl */ `
+  code: STAND + tiles(AIR) + SHADE(false) + PLANES(DAY.towards) + VN_SUM + /* wgsl */ `
 /** One course of blocks: x along it, y up it, both in blocks. */
 fn @course(q: vec2f, sz: vec2f, px: f32) -> vec3f {
   let row = floor(q.y);

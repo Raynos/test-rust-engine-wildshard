@@ -61,6 +61,19 @@ test('a name stays only for the very same bytes', () => {
   assert.match(wrongNames(laid(), 44, online, '-43').join(), /world\.kinds has an old name/);
 });
 
+test('a small release between two others: 44.1 ends in -441, comes after 44, and 45 comes after it', () => {
+  const as = (made: string) => Object.fromEntries(Object.entries(NEW).map(([name, text]) => [name.replace('-43.', `${made}.`), text]));
+  const now = { ...as('-441'), 'world-441.wsworld': 'w441', 'village-441.tables': 'tv441', 'village.wshard': 'v441' };
+  const online = note(folder(as('-44')), 44, 'def', '-44'), data = folder(now);
+  assert.deepEqual(lay(folder(as('-44')), data, online, '-441').sort(), ['glowfen-44.tables', 'world-44.kinds', 'world-44.ways', 'world-44.wsworld']);
+  assert.deepEqual(wrongNames(data, 44.1, online, '-441'), []);
+  assert.match(wrongNames(data, 44.2, online, '-441').join(), /lists release 44, and this is 44\.2/);
+  assert.match(wrongNames(data, 44, online, '-441').join(), /release 44 with the names of release 441/);
+  const small = note(data, 44.1, 'ghi', '-441');
+  assert.deepEqual(wrongNames(folder(now), 45, small, '-441'), []);
+  assert.match(wrongNames(folder(now), 46, small, '-441').join(), /lists release 44\.1, and this is 46/);
+});
+
 test('red: one of today\'s own names is missing, and no old one takes its place', () => {
   for (const name of ['kinds', 'ways']) {
     const data = laid();
