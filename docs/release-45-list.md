@@ -40,7 +40,7 @@ Not earlier than 15:35 that day, because the 48 hours without a new error run un
 | The rule for thin parts, on the worst models | Zones | 26th, 12:00 |
 | Cratefall cooked with it, sheet and walks | Zones | 26th, 23:00 |
 | Driftwood cooked, sheet and walks | Zones | 27th, 05:00 |
-| Mossgate, one cook: the lift's rail, the pond | Ladders and lifts | 26th, 22:00 |
+| Mossgate, one cook: the lift's rail, pond | Ladders and lifts | 26th, 22:00 |
 | The Village, one cook: see below | Village | 27th, 05:00 |
 | The menu's pictures, from that file | Village | 27th, 09:00 |
 | The phone that never stops loading | Phone | 26th, 18:00 |
