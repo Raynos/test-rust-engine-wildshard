@@ -1,6 +1,6 @@
 // Heaped clouds for a zone's own sky: fat and white on the sun's side, with a flat grey belly. They are marched through once, while the zone
 // is built, and painted into one picture of the sky all round. The zone's sky shader lays that picture over its own sky and lets it drift, so
-// on screen they cost one or two looks at a picture, on a phone as well. A zone that wants none leaves this out; the engine knows nothing of it.
+// on screen they cost one look at a picture, on a phone as well. A zone that wants none leaves this out; the engine knows nothing of it.
 import type { Texture } from 'three';
 import { PER, heaps, march, noiseBox } from './clouds-march.ts';
 import type { Vec3 } from './pack.ts';
@@ -25,7 +25,7 @@ export interface CloudOptions {
   turn?: number;
   /** Metres a second along x and z. They are some 7 km away. */
   wind?: readonly [number, number];
-  /** Seconds until the same clouds come by again. In between they fade into others. */
+  /** Seconds until the same clouds come by again. Half way they thin out and others come. */
   round?: number;
   /** The picture's size. Its rows lie closest at the horizon. */
   wide?: number; high?: number;
@@ -86,11 +86,11 @@ fn ${name}_heaps(m: MaterialRow, d: vec3f, s: f32, along: f32, turned: bool) -> 
 }
 fn ${name}_clouds(p: PixelIn, m: MaterialRow, under: vec3f) -> vec3f {
   let d = normalize(p.nrm); if (d.y <= 0.012) { return under; }
-  let s = length(p.ddx_pos) + length(p.ddy_pos); let round = fract(p.time / ${f(round)} + 0.5); let other = fract(round + 0.5);
-  let share = smoothstep(0.3, 0.7, 1.0 - abs(2.0 * round - 1.0)); var c = under;
-  if (share > 0.0) { let k = ${name}_heaps(m, d, s, (round - 0.5) * ${f(round)}, false); c = mix(c, k.rgb, k.a * share); }
-  if (share < 1.0) { let k = ${name}_heaps(m, d, s, (other - 0.5) * ${f(round)}, true); c = mix(c, k.rgb, k.a * (1.0 - share)); }
-  return c;
+  // One set of clouds at a time, so there is one look at the picture and never two: it drifts past, thins out, and the other one comes.
+  let round = fract(p.time / ${f(round)} + 0.5); let turned = abs(round - 0.5) > 0.25; let at = select(round, fract(round + 0.5), turned) - 0.5;
+  let there = 1.0 - smoothstep(0.215, 0.248, abs(at)); if (there <= 0.0) { return under; }
+  let k = ${name}_heaps(m, d, length(p.ddx_pos) + length(p.ddy_pos), at * ${f(round)}, turned);
+  return mix(under, k.rgb, k.a * there);
 }`;
   const over = (d: Vec3, under: Vec3): Vec3 => {
     const l = Math.hypot(...d), y = d[1] / l; if (y <= 0.012) return under;
