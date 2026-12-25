@@ -25,16 +25,22 @@ isn't there at its hour rides in 46, and nobody waits for anybody. Names as in [
 | Signal Dunes: the far cliffs | cook | 11:30 |
 | Glowfen: black water and the wide glow | page, cook | 11:00, 11:30 |
 | Climbing walls | page | on main |
-| Ducking, if green | page | 11:00 |
+| Rook's scarf, which stood straight up in every jump | page, his file | on main |
 | The phone that never stops loading | page | on main |
 | Shaders that only some browsers take | page | on main |
 | The wood's cuts that are measured by then | page | 11:00 |
+| Maybe: the cure for walkers left hanging, alone | page | 11:00 |
+| Maybe: the hero loads before far land | page | 09:30 |
 
 **When a zone rides:** its pair beside the original is a yes, and its price is at most 0.3 M of the card's clocks over 44's.
 Both, or it waits for 46.
 
 **In 46, unless finished on their own by the hours above:** Cratefall, Nalati, Mossgate, Pine Hollow's cook, boats that
 follow the waves, the sea, Brasscap and Driftwood.
+
+**Ducking is out, and waits for 46.** With it, walkers went through a rock in Cratefall 36 times in 2,880 walks; without it,
+never. The places are (-218.6, 24.8, 237.7) and (-229.5, 32.2, 246.2). So the red awning in Driftwood goes on holding
+people back, and the release notes say so.
 
 **Pine Hollow without a new cook,** if it is ready by then: the finished file with one byte changed in 69 packs of
 placements (sum 595f7716), and the page's part for it (`038a931b`). A tree then doesn't draw its coarser crown where its own
@@ -59,7 +65,7 @@ shader hides it anyway. The new file needs new tables and new ways, and passes e
 `crates/net` and `crates/physics`, and a server lets in only programs with its own mark. One changed line there, and the
 app and a tab no longer see each other. So before 45's app goes to anybody, all three are built from the page's commit.
 If a cure in one of the two crates comes in after that, all three are built again. Yes when app and tab have met with
-those three.
+those three: they see each other, see each other wave and read the names.
 
 ## 120 pictures a second in the two heaviest places
 
