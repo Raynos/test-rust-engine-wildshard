@@ -8,54 +8,48 @@ use wasm_bindgen_futures::spawn_local;
 
 use crate::feet::Feet;
 use crate::params::Params;
+use crate::ready;
 
-#[derive(Default)]
-enum State {
-    #[default]
+enum State<T> {
     Off,
     Coming,
-    Here(String),
+    /// What was read of it.
+    Here(Result<T, String>),
     /// The feet have it, or it can't be had. While the line is gone `fetch` goes on asking.
     Done,
 }
 
-/// What to do with the text, and the names of the kinds of zone.
-type Give = fn(&str, &str, &mut Feet) -> Result<(), String>;
+/// Gives the feet what was in a file, by the names of the kinds of zone.
+pub type Give = Box<dyn FnOnce(&str, &mut Feet) -> Result<(), String> + Send>;
 
-pub struct Coming {
+pub struct Coming<T> {
     ending: &'static str,
-    give: Give,
-    state: Rc<RefCell<State>>,
+    /// Reads the text. That can take longer than a picture may.
+    read: fn(&str) -> Result<T, String>,
+    state: Rc<RefCell<State<T>>>,
 }
 
-impl Coming {
+impl Coming<Give> {
     pub fn winds() -> Self {
-        Self::new("winds", |text, names, feet| {
+        Self::new("winds", |text| {
             let all = touch::Winds::read_all(text)?;
-            give(all, names, |kind, winds| feet.put_winds(kind, winds));
             let loose = touch::Loose::read_all(text);
-            let loose = loose.map_err(|e| format!("nothing is loose: {e}"))?;
-            give(loose, names, |kind, loose| feet.put_loose(kind, loose));
-            Ok(())
+            let loose = loose.map_err(|e| format!("nothing is loose: {e}"));
+            Ok(Box::new(move |names, feet| {
+                give(all, names, |kind, winds| feet.put_winds(kind, winds));
+                give(loose?, names, |kind, loose| feet.put_loose(kind, loose));
+                Ok(())
+            }))
         })
     }
     pub fn water() -> Self {
-        Self::new("water", |text, names, feet| {
+        Self::new("water", |text| {
             let all = touch::Water::read_all(text)?;
-            give(all, names, |kind, water| feet.put_water(kind, water));
-            Ok(())
+            Ok(Box::new(move |names, feet| {
+                give(all, names, |kind, water| feet.put_water(kind, water));
+                Ok(())
+            }))
         })
-    }
-    /// Only the text, by `come`.
-    pub fn text(ending: &'static str) -> Self {
-        Self::new(ending, |_, _, _| Ok(()))
-    }
-    fn new(ending: &'static str, give: Give) -> Self {
-        Self {
-            ending,
-            give,
-            state: Default::default(),
-        }
     }
 
     /// Call it in each frame in which the feet need solid things. `names` gives the kinds of zone, a line for each.
@@ -66,19 +60,28 @@ impl Coming {
         names: impl FnOnce() -> String,
         feet: &mut Feet,
     ) -> Option<String> {
-        let text = self.come(p)?;
-        let given = (self.give)(&text, &names(), feet);
+        let given = self.come(p)?.and_then(|give| give(&names(), feet));
         given.err().map(|e| format!("no {}: {e}", self.ending))
     }
+}
 
-    /// Asks for the file when it is first called, and gives its text once it is there.
-    pub fn come(&mut self, p: &Params) -> Option<String> {
+impl<T: Send + 'static> Coming<T> {
+    pub fn new(ending: &'static str, read: fn(&str) -> Result<T, String>) -> Self {
+        Self {
+            ending,
+            read,
+            state: Rc::new(RefCell::new(State::Off)),
+        }
+    }
+
+    /// Asks for the file when it is first called, and gives what is in it once it is there.
+    pub fn come(&mut self, p: &Params) -> Option<Result<T, String>> {
         match &*self.state.borrow() {
             State::Off | State::Here(_) => {}
             _ => return None,
         }
-        if let State::Here(text) = self.state.replace(State::Done) {
-            return Some(text);
+        if let State::Here(read) = self.state.replace(State::Done) {
+            return Some(read);
         }
         // A page of one zone alone takes that one's own list.
         let name = p.world.as_ref().or(match &p.zones[..] {
@@ -87,9 +90,13 @@ impl Coming {
         })?;
         self.state.replace(State::Coming);
         let (url, state) = (format!("./data/{name}.{}", self.ending), self.state.clone());
+        let read = self.read;
         spawn_local(async move {
             let got = match crate::hero::fetch(&url, false).await {
-                Ok(bytes) => State::Here(String::from_utf8_lossy(&bytes).into_owned()),
+                Ok(bytes) => {
+                    let read = move || read(&String::from_utf8_lossy(&bytes));
+                    State::Here(ready::aside(read).await)
+                }
                 Err(_) => State::Done,
             };
             state.replace(got);

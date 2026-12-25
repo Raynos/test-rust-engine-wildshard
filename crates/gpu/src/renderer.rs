@@ -645,6 +645,11 @@ impl Renderer {
         self.timers.run(on);
     }
 
+    /// Milliseconds from sending that submit to the word that it is done.
+    pub fn waited(&self, submit: u64) -> f64 {
+        self.done_at(submit) - self.reports.sent_at(submit)
+    }
+
     /// How long the card was busy with a finished submit, in milliseconds, by our own clock. It
     /// includes what other programs did on the card meanwhile, and the browser's messages.
     pub fn busy(&self, submit: u64) -> f64 {
