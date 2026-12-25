@@ -342,10 +342,11 @@ of them; 2 get stuck, 54 never reached the ladder. For 45:
   Only seen on a wall made for a test, with 44's walker too. Still to count: the way up in all directions.
 - `hw_scramble` in Cratefall stays as it is, 1.6 m to each side: 2 of 603 who aim at its right edge hang under the
   wall's foot, at x 131.5, z 89.65, until they let go. Narrower is worse: 1.5 m gives 12, 1.4 m 9, 1.3 m 6.
-- `eyrie-1` in Nalati: 27 of 309 came out wrong, most because they touch the rock 4 to 6 cm deep while they climb, where
-  2 cm are allowed. A wall 0.9 m wide and 0.15 m aside gave 0 of 300. `zones/nalati/zone.ts` has it since `441d981e`, for
-  the next cook, **but the exact wall that comes out of it isn't counted yet:** its foot is 9 cm lower and 1 cm further
-  aside. If it is worse than 0, the source goes to the wall that was counted.
+- **`eyrie-1` in Nalati: cured in the zone's source, waits for the next list of walls.** 27 of 309 came out wrong, most
+  because they touch the rock 4 to 6 cm deep while they climb, where 2 cm are allowed. A wall 0.9 m wide and 0.155 m aside:
+  0 of 300, 21 of 21 down from the top, 15 of 15 edges. A first try with a foot 9 cm lower had 4 of 306 wrong, so it goes
+  by centimetres there: whoever changes that crag counts again.
+- The place beside `eyrie-3`, (-116.7, 66.0, -203.1), holds nobody: 0 of 9 people put down there are stuck.
 - Of the 14 others that people came running to, 11 have nobody wrong. `wallA` 9 of 308, `dl_chamber` 2 of 56 and `walk_3`
   1 of 100 are open.
 - **On the way up with W and a sideways key held** 24 hang (`walk_1` 11, `walk_6` 2, `hw_scramble` 11) and 40 go in circles
