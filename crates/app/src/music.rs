@@ -11,7 +11,8 @@ use client::native::Place;
 use objc2::AnyThread;
 use objc2::rc::Retained;
 use objc2_avf_audio::{
-    AVAudioEngine, AVAudioFile, AVAudioMixing, AVAudioPCMBuffer, AVAudioPlayerNode,
+    AVAudioEngine, AVAudioEngineManualRenderingMode, AVAudioEngineManualRenderingStatus,
+    AVAudioFile, AVAudioFormat, AVAudioMixing, AVAudioPCMBuffer, AVAudioPlayerNode,
     AVAudioPlayerNodeBufferOptions,
 };
 use objc2_foundation::{NSString, NSURL};
@@ -37,6 +38,15 @@ const TURNS: f32 = 0.3;
 /// After a file that didn't open.
 const AGAIN: Duration = Duration::from_secs(60);
 const ROADS: &str = "roads";
+/// Into memory: so many numbers a second, and at a time.
+const RATE: f64 = 32_000.0;
+const PART: u32 = 4096;
+fn by_hand() -> Option<Retained<AVAudioFormat>> {
+    // SAFETY: a plain call.
+    unsafe {
+        AVAudioFormat::initStandardFormatWithSampleRate_channels(AVAudioFormat::alloc(), RATE, 2)
+    }
+}
 
 /// Seconds of each loop. `tools/music/render.ts` writes them into the page's script, and only there.
 fn loops() -> HashMap<&'static str, f64> {
@@ -162,6 +172,62 @@ impl Music {
             failed: HashMap::new(),
         }
     }
+    /// The same into memory: an engine that renders by hand has no device, so nothing sounds. None if it can't be.
+    pub fn in_memory(folder: &Path, volume: f32) -> Option<Music> {
+        let mut m = Music::new(folder, volume);
+        // SAFETY: plain calls on objects of our own.
+        unsafe {
+            let engine = AVAudioEngine::new();
+            let format = by_hand()?;
+            let offline = AVAudioEngineManualRenderingMode::Offline;
+            engine
+                .enableManualRenderingMode_format_maximumFrameCount_error(offline, &format, PART)
+                .ok()?;
+            m.engine = Some(engine);
+        }
+        Some(m)
+    }
+    /// Writes ten seconds of what would be heard now, both sides mixed, as numbers of four bytes.
+    pub fn write_down(&mut self, to: &Path) -> Result<(), String> {
+        let engine = self.engine.as_ref().ok_or("no engine for the music")?;
+        let mut all: Vec<u8> = Vec::new();
+        // SAFETY: plain calls; the pointers are to a buffer that lives here, read within its length.
+        unsafe {
+            let format = by_hand().ok_or("no format for the music")?;
+            let out = AVAudioPCMBuffer::initWithPCMFormat_frameCapacity(
+                AVAudioPCMBuffer::alloc(),
+                &format,
+                PART,
+            )
+            .ok_or("no room for the music")?;
+            while engine.isRunning() && all.len() < 4 * 10 * RATE as usize {
+                let how: AVAudioEngineManualRenderingStatus = objc2::msg_send![
+                    &**engine,
+                    renderOffline: PART,
+                    toBuffer: &*out,
+                    error: std::ptr::null_mut::<*mut objc2_foundation::NSError>()
+                ];
+                if how != AVAudioEngineManualRenderingStatus::Success {
+                    return Err(format!("the music can't be rendered: {how:?}"));
+                }
+                let n = out.frameLength() as usize;
+                let sides = [0, 1].map(|i| {
+                    std::slice::from_raw_parts((*out.floatChannelData().add(i)).as_ptr(), n)
+                });
+                for (l, r) in sides[0].iter().zip(sides[1]) {
+                    all.extend(((l + r) / 2.0).to_le_bytes());
+                }
+            }
+        }
+        std::fs::write(to, &all).map_err(|e| format!("{}: {e}", to.display()))?;
+        println!(
+            "{}: {:.1} s of music",
+            to.display(),
+            all.len() as f64 / 4.0 / RATE
+        );
+        Ok(())
+    }
+
     pub fn set_volume(&mut self, v: f32) {
         self.volume = v.clamp(0.0, 1.0);
     }
@@ -288,9 +354,6 @@ impl Music {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use objc2_avf_audio::{
-        AVAudioEngineManualRenderingMode, AVAudioEngineManualRenderingStatus, AVAudioFormat,
-    };
     use objc2_foundation::NSError;
 
     fn follow() -> Follow {

@@ -351,12 +351,7 @@ impl App {
             front.go_on(&mut s, self.is_seen)
         };
         let s = &self.saved;
-        if was.mouse != s.mouse {
-            open.engine.mouse_speed(s.mouse);
-        }
-        if was.hero != s.hero {
-            open.engine.be(&s.hero);
-        }
+        s.tell_new(&was, &open.engine);
         if let (Some(m), true) = (&mut self.music, was.music != s.music) {
             m.set_volume(s.music);
         }
@@ -675,6 +670,9 @@ impl ApplicationHandler<Ring> for App {
             );
             let went = player.go_on(&mut s, open.front.as_mut());
             drop(heard);
+            if let Some(to) = player.records.take() {
+                eprintln!("app: no {} with a window", to.display());
+            }
             if let Some([w, h]) = player.window.take() {
                 let _ = open.window.request_inner_size(LogicalSize::new(w, h));
             }

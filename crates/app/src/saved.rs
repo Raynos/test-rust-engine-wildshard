@@ -146,6 +146,16 @@ impl Saved {
         });
     }
 
+    /// Tells the engine what somebody has set in the menu since `was`.
+    pub fn tell_new(&self, was: &Saved, engine: &Engine) {
+        if was.mouse != self.mouse {
+            engine.mouse_speed(self.mouse);
+        }
+        if was.hero != self.hero {
+            engine.be(&self.hero);
+        }
+    }
+
     /// Where the player is now.
     pub fn look(&mut self, engine: &Engine) {
         let Some([_, at @ ..]) = engine.pose() else {

@@ -339,6 +339,18 @@ impl Front {
         }
     }
 
+    /// For checks: what is open, what it says, and which cards there are.
+    pub fn tell(&self) -> serde_json::Value {
+        serde_json::json!({
+            "mode": format!("{:?}", self.mode),
+            "note": self.note.as_ref().map(|n| n.0.to_string()),
+            "ready": self.is_ready,
+            "trouble": self.trouble.is_some(),
+            "cards": self.menu.row,
+            "chosen": self.menu.chosen,
+        })
+    }
+
     /// Something lies over the whole picture, and has keys and mouse.
     pub fn is_open(&self) -> bool {
         self.trouble.is_some() || !matches!(self.mode, Mode::Flying | Mode::Touring)
