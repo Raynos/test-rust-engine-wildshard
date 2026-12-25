@@ -240,6 +240,8 @@ fn main() {
         zone: &zone,
     };
     let rises_up = std::env::var("UP").is_ok();
+    // TRACE=part,height,degrees: where that one is, ten times a second.
+    let trace = std::env::var("TRACE").ok();
     let ahead = if rises_up { -1.0 } else { 1.0 };
     for line in text.lines() {
         let mut parts = line.split_whitespace();
@@ -293,6 +295,10 @@ fn main() {
                     for i in 0..most {
                         e.go(world, m, way, false);
                         let y = e.w.feet().y;
+                        if i % 6 == 0 && i < 1800 && trace.as_deref() == Some(&format!("{part},{k},{turn}")) {
+                            let to = e.w.feet() - m.foot;
+                            println!("T {:.1} s up {:.2} out {:.2} aside {:.2} {:?} | {}", i as f32 * DT, to.y, to.dot(m.out), to.dot(side), e.w.climbing().map(|c| c.how), world.stops(e.w.feet()));
+                        }
                         if i + 300 >= most {
                             rises += ((y - last) * ahead).max(0.0);
                             (low, high) = (low.min(y), high.max(y));
@@ -327,14 +333,24 @@ fn main() {
                         hangs += 1
                     }
                     let at = e.w.feet();
-                    let mut freed = false;
-                    for _ in 0..480 {
-                        e.go(world, m, m.out * ahead, false);
-                        freed |= e.stands() && e.w.climbing().is_none();
+                    // Which key frees them within 8 s, and how they hold on.
+                    let how = e.w.climbing().map(|c| c.how);
+                    let keys = [("on", m.out * ahead, false), ("back", -m.out * ahead, false), ("left", side, false), ("right", -side, false), ("jump", m.out, true)];
+                    let mut frees = Vec::new();
+                    for (key, way, jump) in keys {
+                        let mut w = One { w: e.w, ..One::at(world, at) };
+                        for i in 0..480 {
+                            w.go(world, m, way, jump && i == 0);
+                            if w.stands() || w.w.feet().distance(at) > 2.0 {
+                                frees.push(key);
+                                break;
+                            }
+                        }
                     }
+                    let freed = format!("{frees:?}, {how:?}, put at {:.2}", from);
                     told.push(format!(
-                        "    {} part {part} from {:.1} m up, {turn} degrees: at {at:.2}, {low:.2} to {high:.2} m; S or W alone frees them: {}",
-                        if round { "CIRCLES" } else { "HANGS" }, from.y - m.foot.y, say(freed)
+                        "    {} part {part} from {:.1} m up, {turn} degrees: at {at:.2}, {low:.2} to {high:.2} m; freed by {}",
+                        if round { "CIRCLES" } else { "HANGS" }, from.y - m.foot.y, freed
                     ));
                 }
             }
@@ -344,8 +360,4 @@ fn main() {
         );
         told.iter().for_each(|t| println!("{t}"));
     }
-}
-
-fn say(good: bool) -> &'static str {
-    if good { "yes" } else { "NO" }
 }

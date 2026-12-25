@@ -632,9 +632,9 @@ fn main() {
                     println!("    through something at {:.2}, facing {:.2}, {on}, {:.1} m/s", h.point, h.normal, leg.length() / DT);
                 }
             }
-            let person = Body::capsule(0.3, physics::TALL);
+            let person = Body::capsule(0.3, w.tall());
             let out = touch
-                .out_of(&near, &person, w.feet() + Vec3::Y * 0.9)
+                .out_of(&near, &person, w.feet() + Vec3::Y * w.tall() * 0.5)
                 .length();
             if out > 0.01 {
                 overlaps += 1;

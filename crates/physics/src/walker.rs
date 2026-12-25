@@ -77,8 +77,12 @@ const SCRAMBLE_SPEED: f32 = 0.4;
 const LEANS: f32 = 0.4;
 /// So many times in one place, and it goes back to the ground it came from.
 const TRIES: u8 = 6;
-/// Room that a step up must leave above the head: else it gets in where it can't get out.
+/// Room that a step up must leave above the head, at full height: else it gets in where it can't get out.
 const HEADROOM: f32 = 0.08;
+/// Whoever is only stopped by something over their head ducks by the least of these that lets them through: an awning's
+/// edge, a lamp, a branch. It must be free for so many metres ahead: a round head gets a little way under what is too low.
+const DUCKS: [f32; 3] = [0.05, 0.1, 0.15];
+const DUCKS_FOR: f32 = RADIUS;
 /// Put back this near to where it was put back before is the same place, in metres.
 const AGAIN: f32 = 3.0;
 
@@ -127,6 +131,9 @@ pub struct Walker {
     /// The eyes are this much away from where they should be, after a step.
     lag: f32,
     lag_before: f32,
+    /// Metres by which it is shorter now, and by which the eyes are lower for that: before the step and after it.
+    duck: f32,
+    stoop: [f32; 2],
     /// Seconds left over for the next step.
     rest: f32,
     /// For so many seconds it has fallen without getting away from here.
@@ -187,7 +194,14 @@ impl Drops {
     /// After each step: whether they fell through the ground, or began under it, and fall where nothing will stop them.
     /// `falls`: they are in the air, and they glide there. `stood`: they have stood somewhere before. Where a zone
     /// says itself at which depth falls end, that holds.
-    pub fn is_lost(&mut self, touch: Here, near: &[Near], falls: [bool; 2], feet: Vec3, stood: bool) -> bool {
+    pub fn is_lost(
+        &mut self,
+        touch: Here,
+        near: &[Near],
+        falls: [bool; 2],
+        feet: Vec3,
+        stood: bool,
+    ) -> bool {
         let [falls, glides] = falls;
         if !falls {
             *self = Self::default();
@@ -207,13 +221,16 @@ impl Drops {
         let Some(low) = touch.lowest(near).filter(|l| *l < from.y) else {
             return false;
         };
-        if touch.air.has_deep(near, feet) || touch.waters.level(near, feet).is_some_and(|w| w < feet.y) {
+        if touch.air.has_deep(near, feet)
+            || touch.waters.level(near, feet).is_some_and(|w| w < feet.y)
+        {
             return false;
         }
         let ball = Body::ball(RADIUS);
         let is_free = |far: f32| {
             let down = Vec3::Y * -far;
-            touch.has(near, from, down, Vec3::splat(RADIUS)) && touch.sweep(near, &ball, from, down).is_none()
+            touch.has(near, from, down, Vec3::splat(RADIUS))
+                && touch.sweep(near, &ball, from, down).is_none()
         };
         let all = from.y - low + 1.0;
         // Whoever glides may do so over nothing: the page may not know yet how deep the zone is. Whoever stood somewhere
@@ -228,7 +245,10 @@ fn is_under(touch: Here, near: &[Near], from: Vec3) -> bool {
     let ball = Body::ball(RADIUS);
     let up = Vec3::Y * 1000.0;
     let high = touch.sweep(near, &ball, from, up).map_or(1.0, |h| h.part) * up.y - SKIN;
-    high > 0.0 && touch.sweep(near, &ball, from + Vec3::Y * high, Vec3::Y * -high).is_some()
+    high > 0.0
+        && touch
+            .sweep(near, &ball, from + Vec3::Y * high, Vec3::Y * -high)
+            .is_some()
 }
 
 /// The highest ground at a place, from 100 m below it on.
@@ -266,10 +286,10 @@ fn beside(touch: Here, near: &[Near], from: Vec3, least: f32) -> Option<Vec3> {
 /// step leaves room for, and where a shoulder brushes a wall or the next flight's riser. So this
 /// goes back a little, up as far as there is room, ahead along what it brushes, and down. It counts
 /// only if there is ground to stand on.
-fn step_up(touch: Here, from: Vec3, level: Vec3) -> Option<Vec3> {
+fn step_up(touch: Here, body: &Body, room: f32, from: Vec3, level: Vec3) -> Option<Vec3> {
     let long = level.length();
     let ahead = level.try_normalize()?;
-    let feel = |at, way| touch.feel(from, at, way);
+    let feel = |at, way| touch.feel(body, from, at, way);
     let back = ahead * -BACKS;
     let at = from + back * feel(from, back).0;
     let up = CLIMB * feel(at, Vec3::Y * CLIMB).0;
@@ -297,7 +317,7 @@ fn step_up(touch: Here, from: Vec3, level: Vec3) -> Option<Vec3> {
         let (high, n) = lands(to)?;
         if n.y >= STANDS {
             let on = Vec3::new(to.x, from.y + high, to.z);
-            if feel(on, Vec3::Y * HEADROOM).1.is_some() {
+            if feel(on, Vec3::Y * room).1.is_some() {
                 return None;
             }
             let on = level + (to - straight).with_y(0.0);
@@ -333,6 +353,8 @@ impl Walker {
             firm: None,
             lag: 0.0,
             lag_before: 0.0,
+            duck: 0.0,
+            stoop: [0.0; 2],
             rest: 0.0,
             wedged: 0.0,
             drops: Drops::default(),
@@ -365,7 +387,19 @@ impl Walker {
         let part = self.rest / STEP;
         let feet = self.before.lerp(self.feet, part);
         let lag = self.lag_before + (self.lag - self.lag_before) * part;
-        feet + Vec3::Y * (EYES + lag)
+        let stoop = self.stoop[0] + (self.stoop[1] - self.stoop[0]) * part;
+        feet + Vec3::Y * (EYES + lag - stoop)
+    }
+    /// Metres from its feet to the top of its head: less than `TALL` while it ducks.
+    pub fn tall(&self) -> f32 {
+        TALL - self.duck
+    }
+    /// As tall as it is now, and its middle.
+    fn body(&self) -> Body {
+        Body::capsule(RADIUS, TALL - self.duck)
+    }
+    fn middle(&self, feet: Vec3) -> Vec3 {
+        feet + Vec3::Y * ((TALL - self.duck) * 0.5)
     }
     pub fn feet(&self) -> Vec3 {
         self.feet
@@ -475,7 +509,7 @@ impl Walker {
     /// how far down.
     pub fn needs(&self) -> (Vec3, f32, f32) {
         let falls = -self.velocity.y.min(0.0) * 0.1;
-        (middle(self.feet), RADIUS + 1.0, 3.0 + falls)
+        (self.middle(self.feet), RADIUS + 1.0, 3.0 + falls)
     }
 
     /// It was put back to the same place again and again, or has no ground at all to go to.
@@ -502,13 +536,18 @@ impl Walker {
         }
     }
 
-    /// Whether there is no way out on any side, not even up a step.
+    /// Whether there is no way out on any side, neither up a step nor straight on: under a low roof there is no room
+    /// for a step up, and yet it is no pit.
     fn in_a_pit(&self, touch: Here, near: &[Near]) -> bool {
-        let from = middle(self.feet) + Vec3::Y * CLIMB;
+        let from = self.middle(self.feet);
         (0..8).all(|k| {
             let a = k as f32 * std::f32::consts::FRAC_PI_4;
             let way = Vec3::new(a.cos(), 0.0, a.sin());
-            touch.sweep(near, &body(), from, way).is_some()
+            [CLIMB, 0.0].iter().all(|up| {
+                touch
+                    .sweep(near, &self.body(), from + Vec3::Y * *up, way)
+                    .is_some()
+            })
         })
     }
 
@@ -582,6 +621,11 @@ impl Walker {
         self.before = self.feet;
         self.lag_before = self.lag;
         self.lag *= (-STEP / EYE_EASE).exp();
+        let stoop = self.stoop[1];
+        self.stoop = [
+            stoop,
+            stoop + (self.duck - stoop) * (1.0 - (-STEP / EYE_EASE).exp()),
+        ];
         let changes = touch.changes();
         if self.no_ground == Some(changes) {
             self.hold();
@@ -590,9 +634,13 @@ impl Walker {
         self.no_ground = None;
         self.carried.wants = wish.way;
         self.carried.leads = (self.velocity * STEP + wish.way * 0.1).with_y(0.0);
-        if let Some(by) =
-            (self.carried).along(touch, near, &body(), middle(Vec3::ZERO), &mut self.feet)
-        {
+        if let Some(by) = (self.carried).along(
+            touch,
+            near,
+            &self.body(),
+            self.middle(Vec3::ZERO),
+            &mut self.feet,
+        ) {
             self.velocity = by.turn(self.velocity);
             (self.anchor, self.hangs) = (by.of(self.anchor), by.of(self.hangs));
             self.pit = self.pit.map(|p| by.of(p));
@@ -664,12 +712,12 @@ impl Walker {
             ground: self.ground.is_some(),
             steps_off: self.jumps == 0,
         };
-        self.climb.takes(touch, near, &body(), &who, STEP);
+        self.climb.takes(touch, near, &self.body(), &who, STEP);
         if self.climb.is_held() {
             self.carried.lets_go();
         }
         let wants = [way, if wish.jump { Vec3::Y } else { Vec3::ZERO }];
-        let Some(leads) = (self.climb).go(touch, near, &body(), from, wants, STEP) else {
+        let Some(leads) = (self.climb).go(touch, near, &self.body(), from, wants, STEP) else {
             return false;
         };
         self.ground = None;
@@ -693,7 +741,64 @@ impl Walker {
         true
     }
 
+    /// Up to its full height again, as soon as there is room.
+    fn straightens(&mut self, touch: Here, near: &[Near]) {
+        let up = Vec3::Y * self.duck;
+        if touch
+            .sweep(near, &self.body(), self.middle(self.feet), up)
+            .is_none()
+            && touch.out_of(near, &body(), middle(self.feet)) == Vec3::ZERO
+        {
+            (self.duck, self.nowhere) = (0.0, None);
+        }
+    }
+
+    /// A step on the ground. If only something over the head is in the way it ducks, no deeper than it must.
+    fn walk(&mut self, touch: Here, near: &[Near], velocity: Vec3, face: Vec3) {
+        let start = *self;
+        self.motion(touch, near, velocity, Some(face));
+        let Some(ahead) = velocity.with_y(0.0).try_normalize() else {
+            return;
+        };
+        let got = |w: &Self| (w.feet - start.feet).dot(ahead);
+        let long = velocity.with_y(0.0).length() * STEP;
+        // It has tried this very step before.
+        let again = start.nowhere.is_some() && start.nowhere == self.nowhere;
+        // Where something moves, what is over the head may come down further.
+        let moves = self.carried.awake || self.carried.is_on() || start.carried.is_on();
+        if again || moves || got(self) > 0.95 * long {
+            return;
+        }
+        // What it steps over doesn't count.
+        let fits = |duck: f32| {
+            let high = TALL - duck - CLIMB;
+            let from = start.feet + Vec3::Y * (CLIMB + high * 0.5);
+            let slim = Body::capsule(RADIUS, high);
+            touch.sweep(near, &slim, from, ahead * DUCKS_FOR).is_none()
+        };
+        // Most often it is a wall, and no ducking helps. Or a step or a slope: then it isn't their head that is stopped.
+        // Whoever ducks already may have to go lower: a ceiling can graze them.
+        if !fits(DUCKS[2]) || (start.duck == 0.0 && fits(0.0)) {
+            return;
+        }
+        for duck in DUCKS.into_iter().filter(|d| *d > start.duck && fits(*d)) {
+            let mut low = Self {
+                duck,
+                nowhere: None,
+                ..start
+            };
+            low.motion(touch, near, velocity, Some(face));
+            if got(&low) > got(self) + 0.1 * long {
+                *self = low;
+                return;
+            }
+        }
+    }
+
     fn stride(&mut self, touch: Here, near: &[Near], wish: Wish) {
+        if self.duck > 0.0 {
+            self.straightens(touch, near);
+        }
         if self.climbs(touch, near, wish) {
             return;
         }
@@ -737,7 +842,7 @@ impl Walker {
             self.swim = Swim::No;
             // It may jump once more when the air lets go.
             (self.jumps, self.wedged, self.leans) = (1, 0.0, 0.0);
-            if (self.blown).is_through(touch, near, &body(), middle(self.feet)) {
+            if (self.blown).is_through(touch, near, &self.body(), self.middle(self.feet)) {
                 (self.feet, self.velocity) = (self.feet + blown * STEP, blown);
             } else {
                 self.motion(touch, near, blown, None);
@@ -756,12 +861,12 @@ impl Walker {
             }
             self.velocity = v;
             let start = self.feet;
-            self.motion(touch, near, v, Some(face));
+            self.walk(touch, near, v, face);
             let moved = [want * STEP, self.feet - start];
             let on = self.carried.on();
             if self
                 .climb
-                .push(touch, near, &body(), self.feet, moved, None, on, STEP)
+                .push(touch, near, &self.body(), self.feet, moved, None, on, STEP)
             {
                 self.ground = None;
                 return;
@@ -800,7 +905,16 @@ impl Walker {
             let moved = [along * v.dot(along).max(0.0) * STEP, self.feet - start];
             let rises = Some(self.velocity.y);
             if self.ground.is_none()
-                && (self.climb).push(touch, near, &body(), self.feet, moved, rises, None, STEP)
+                && (self.climb).push(
+                    touch,
+                    near,
+                    &self.body(),
+                    self.feet,
+                    moved,
+                    rises,
+                    None,
+                    STEP,
+                )
             {
                 return;
             }
@@ -819,7 +933,7 @@ impl Walker {
             if self.stalled > 1.5 {
                 self.stalled = 0.;
                 if let Some(back) = self.trail[1]
-                    && (self.in_a_pit(touch, near) || touch.inside(near, middle(self.feet)))
+                    && (self.in_a_pit(touch, near) || touch.inside(near, self.middle(self.feet)))
                 {
                     self.backtrack(back);
                     return;
@@ -842,6 +956,7 @@ impl Walker {
             if !rides
                 && !swims
                 && self.settled
+                && self.duck == 0.0
                 && !self.blown.is_no_home(&touch.air, near, self.feet)
             {
                 self.firm = Some(self.feet);
@@ -852,12 +967,19 @@ impl Walker {
                 }
             }
         }
-        let falls = self.ground.is_none() && !swims && !self.blown.is_carried() && !self.carried.is_on();
+        let falls =
+            self.ground.is_none() && !swims && !self.blown.is_carried() && !self.carried.is_on();
         if touch
             .lowest(near)
             .is_some_and(|low| self.feet.y < low - LOST)
             || touch.air.is_deep(near, self.feet)
-            || self.drops.is_lost(touch, near, [falls, self.glide.is_open()], self.feet, self.firm.is_some())
+            || self.drops.is_lost(
+                touch,
+                near,
+                [falls, self.glide.is_open()],
+                self.feet,
+                self.firm.is_some(),
+            )
         {
             self.rescue(touch, near);
         }
@@ -928,7 +1050,7 @@ impl Walker {
             max_slope_climb_angle: if face.is_some()
                 && !self.settled
                 && touch
-                    .sweep(near, &body(), middle(start), Vec3::Y * CLIMB)
+                    .sweep(near, &self.body(), self.middle(start), Vec3::Y * CLIMB)
                     .is_some()
             {
                 std::f32::consts::FRAC_PI_2
@@ -949,15 +1071,15 @@ impl Walker {
             normal_nudge_factor: 0.00002,
             ..Default::default()
         };
-        let centre = middle(start);
+        let centre = self.middle(start);
         let level = way.with_y(0.0);
-        let mut movement = touch.control(near, &body(), centre, way, &kcc, &mut |_| {});
+        let mut movement = touch.control(near, &self.body(), centre, way, &kcc, &mut |_| {});
         // Where the ground goes down, if only by some micrometres on a floor whose normal is a hair short of 1, Rapier
         // may take the way for slipping, and give none at all. Then it goes level, if nothing else is in the way, and
         // the snap brings it down.
         let part = |to: Vec3| (to - centre).dot(level) / level.length_squared();
         if face.is_some() && way.y < 0.0 && level != Vec3::ZERO && part(movement.to) < 0.01 {
-            let other = touch.control(near, &body(), centre, level, &kcc, &mut |_| {});
+            let other = touch.control(near, &self.body(), centre, level, &kcc, &mut |_| {});
             if part(other.to) > 0.5 {
                 movement = other;
             }
@@ -967,14 +1089,19 @@ impl Walker {
             && movement.touched.is_some()
             && self.feet.y < start.y + way.y.max(0.0) + 0.02
             && (self.feet - start).dot(level) < 0.5 * level.length_squared()
-            && let Some(way) = step_up(touch, centre, level)
+            && let Some(way) = step_up(touch, &self.body(), HEADROOM + self.duck, centre, level)
         {
             self.feet = start + way;
         }
         if face.is_some()
             && self.feet.y > start.y + way.y + 0.05
             && touch
-                .sweep(near, &body(), middle(self.feet), Vec3::Y * HEADROOM)
+                .sweep(
+                    near,
+                    &self.body(),
+                    self.middle(self.feet),
+                    Vec3::Y * (HEADROOM + self.duck),
+                )
                 .is_some()
         {
             self.feet = start;
@@ -983,7 +1110,7 @@ impl Walker {
         self.ground = None;
         self.by_mover |= self.carried.awake;
         if velocity.y <= 0.
-            && let Some(h) = touch.ground(middle(self.feet), down)
+            && let Some(h) = touch.ground(&self.body(), self.middle(self.feet), down)
             && h.normal.y > 0.02
             && let support = if h.normal.y > 0.99999 {
                 h.normal
@@ -1003,27 +1130,33 @@ impl Walker {
         // A snap or a newly loaded surface may overlap even without a
         // controller impact. Stop a correction from pushing us through
         // a thin wall if the previous position was already clear.
-        let out = touch.out_of(near, &body(), middle(self.feet));
+        let out = touch.out_of(near, &self.body(), self.middle(self.feet));
         let mut held = false;
         if out.length_squared() > 0.01 * 0.01
-            && touch.out_of(near, &body(), middle(start)) == Vec3::ZERO
+            && touch.out_of(near, &self.body(), self.middle(start)) == Vec3::ZERO
         {
             held = true;
             self.feet = start;
             self.ground = face;
             self.carried.under = under;
         } else if out.length() <= RADIUS
-            || (touch.still().sweep(near, &body(), middle(self.feet), out)).is_none()
-            || touch.still().out_of(near, &body(), middle(self.feet)) == out
+            || (touch
+                .still()
+                .sweep(near, &self.body(), self.middle(self.feet), out))
+            .is_none()
+            || touch
+                .still()
+                .out_of(near, &self.body(), self.middle(self.feet))
+                == out
         {
             // Never out of a mover and through a wall. Out of what stands still they always come, if nothing that
             // moves has a share in it.
             let from = self.feet;
             self.feet += out;
             if out.length_squared() > 0.0001 {
-                self.feet += touch.out_of(near, &body(), middle(self.feet));
-                if (self.carried).is_pressed(touch, near, &body(), middle(self.feet)) {
-                    self.feet = from + touch.still().out_of(near, &body(), middle(from));
+                self.feet += touch.out_of(near, &self.body(), self.middle(self.feet));
+                if (self.carried).is_pressed(touch, near, &self.body(), self.middle(self.feet)) {
+                    self.feet = from + touch.still().out_of(near, &self.body(), self.middle(from));
                 }
             }
         }
@@ -1061,7 +1194,8 @@ impl Walker {
             let falls = !self.glide.is_open() && !self.blown.is_carried() && self.swim == Swim::No;
             if held && falls && self.ground.is_none() && !self.by_mover && self.wedged > HANGS {
                 if !self.steers {
-                    velocity = Quat::from_rotation_y(TURNS * f32::from(self.hops)) * self.heads * WALK;
+                    velocity =
+                        Quat::from_rotation_y(TURNS * f32::from(self.hops)) * self.heads * WALK;
                 }
                 (velocity.y, self.jumps, self.wedged) = (JUMP, 1, 0.0);
                 self.hops = self.hops.saturating_add(1);
