@@ -49,6 +49,9 @@ type Bed = (x: number, z: number) => number;
 /** How wide the Maelstrom's throat is, or 0 if an island stands in its place. */
 const throatIn = (bed: Bed): number => (Array.from({ length: 24 }, (_, i) => i / 12 * Math.PI).every((a) => [20, 45].every((r) => bed(MAELSTROM.x + Math.cos(a) * r, MAELSTROM.z + Math.sin(a) * r) < SEA - 16)) ? MAELSTROM.rHole : 0);
 
+/** Where the sea is meant to end in the open: the Maelstrom's throat, as wide as its drawn wall is at the lip. */
+export const OPENING = { x: MAELSTROM.x, z: MAELSTROM.z, r: MAELSTROM.rWall };
+
 /** The sea as water to swim in (the room: Sea.surfaceAt and floorAt, without the swell). It ends at the Dry Deep's ceiling, but over the Trench it goes on. */
 export function swimming(world: GameWorld): WaterOptions {
   const land = world.terrain, bed: Bed = (x, z) => Math.max(land.upperRawAt(x, z), CEIL), throat = throatIn(bed);

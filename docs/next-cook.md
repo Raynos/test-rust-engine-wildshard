@@ -934,17 +934,25 @@ to 32.0 m. No water stands over land.
   `rHole`, 28 m (`Sea.inHole`). So between 28 and 32 m, behind the drawn wall and in the
   middle of the sea, there is only air, and under it the sea's floor at y -80. That floor
   is solid all the way round, measured at 24 places each at 28.5, 29.5, 30.5 and 31.5 m.
-  So one should fall up to 65 m there and stand dry; that follows from the file, nobody
-  has played it.
+- **The fall is real,** with the walker on the file of 40, from 24 sides and 5 depths, without
+  a page. Who swims in and stops at the wall falls 24 to 65 m to the sea's floor; from there
+  all of them got back into the water and up to the surface, in about 15 s. Who keeps on
+  inwards falls 57 to 105 m into the Deep. No way
+  leads out of there on foot: 111 people who roamed it for 10 minutes each (1,161 of the
+  zone's 2,500 squares of 10 m) neither got out nor came to water, and its risers and root
+  lifts are only drawn, they carry nobody. F frees everybody, from both.
 - **Cure:** in that ring the water stands as high as the drawn wall does there:
   `const t = .4 * (1 - ((r - rHole) / (rWall - rHole)) ** (1 / 2.6))`, height
   `top + (foot - top) * t` with `top` and `foot` of `throat()`, and no water only for
   `r < rHole`. The curve belongs in one function for both.
 - **Tried on the list of water alone,** not in a cook: 188 cells more, from -15.4 down to
-  -52.3, and water at all 96 of those places instead of at 6.
-- **What stays:** `brims` still finds 110 places, all at the wall of the throat, since that
-  opening is meant. The check has to be told of it: a circle that the zone names, inside
-  which water may end in the open.
+  -52.3, and water at all 96 of those places instead of at 6. **But it takes the ledge away:**
+  of 72 who stop at the wall 15 m deep or more, 45 then fall into the Deep; on the old list
+  all 72 land on the sea's floor. So the Deep needs a way out first.
+- **What stays:** the wall of the throat itself, since that opening is meant. The zone names it
+  (`zone.water.open`, a line `open 140 -145 32` in its list of water), and `brims` leaves out
+  what lies in that circle and says how much: 126 places now, 110 with the cure. One circle in
+  a zone, no wider than 32 m. The engine takes no notice of the line.
 - **Proof:** the 96 places have water; `brims` finds nothing outside the circle; a picture
   from the page of somebody who swims 30 m from the middle, 20 m under the lip.
 

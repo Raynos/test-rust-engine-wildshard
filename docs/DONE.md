@@ -145,14 +145,17 @@ on 25 December against release 40, the files online: page `f1eb4ca8`, engine
       Reach 8, Driftwood 2). That no passage is closed was shown on
       `3ba5dcb9`, not on 40.
 - [ ] **The pond in Mossgate** ends at its bank. Proof: no water over open
-      ground in any zone, and pictures from below. Mossgate's pond and
+      ground in any zone, and pictures from below. One place is left out,
+      because it is drawn open on purpose: the Maelstrom's throat in Driftwood,
+      one circle of 32 m that the zone's own file names. The check says how
+      many places it left out there, and where. Mossgate's pond and
       Cratefall's lake are right in release 37.
       Missing: water ends in open air at 19 places on release 40's files:
-      Mossgate 17 at the steps of its brook, Pine Hollow 2 (168, 6.6, -172). In
-      Driftwood there are 126 more, all at the Maelstrom's throat, which is
-      meant to be open; the check has to be told (docs/next-cook.md, 35). The
-      water of the other seven is only drawn and isn't counted. And the
-      pictures from below.
+      Mossgate 17 at the steps of its brook, Pine Hollow 2 (168, 6.6, -172).
+      Driftwood has none outside the circle and 126 left out in it, on its list
+      of water made anew; the one online doesn't name the circle yet. With the
+      circle moved by 50 m the check finds 102. The water of the other seven is
+      only drawn and isn't counted. And the pictures from below.
 
 ## Rides
 
@@ -160,7 +163,9 @@ on 25 December against release 40, the files online: page `f1eb4ca8`, engine
       In release 38. Played once: H calls it, and it carries.
       Missing: the film, and clean rides. Of 538 without a page, on the file
       online, none passed a wall or fell out, but 3 end inside something and 4
-      are trapped, at open cliffs of the zone.
+      are trapped, at open cliffs of the zone. Waits for release 42: 41 keeps
+      40's file for Pine Hollow, because the new pack, where those cliffs are
+      closed, broke beams that are whole today (docs/next-cook.md, 36).
 - [x] **The flying ship** in Sky Reach. Proof: it lands at three islands, and
       never flies through one. In release 38. Played once: H calls it in the
       air, it flies, and it stops at a rock.

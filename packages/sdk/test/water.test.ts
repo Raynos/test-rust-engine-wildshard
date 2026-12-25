@@ -31,3 +31,11 @@ test('a height that is no number is refused', () => {
   const zone = new Zone('odd', 1, 'full'); zone.water.add({ high: () => 1, bed: () => Number.NaN });
   assert.throws(() => zone.water.text(), /isn't a number/);
 });
+
+test('a zone may say once where its water ends in the open', () => {
+  const zone = new Zone('throat', 1, 'full'); zone.water.add({ high: (x) => (x < 0 ? 5 : undefined), bed: () => 0 });
+  const before = zone.water.text()!; zone.water.open({ x: 140, z: -145, r: 32 });
+  assert.equal(zone.water.text(), before.replace('cell 2\n', 'cell 2\nopen 140 -145 32\n'));
+  assert.throws(() => zone.water.open({ x: 0, z: 0, r: 5 }), /one already/);
+  assert.throws(() => new Zone('odd', 1, 'full').water.open({ x: 0, z: 0, r: Number.NaN }), /no number/);
+});
