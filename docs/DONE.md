@@ -418,20 +418,23 @@ people to have it, it still needs the signing key.
       Needs: a way to play the page's film path in the app.\
       Proof: the page's own film, taken in the app, next to the page's.
       Missing: the film.
-- [ ] **Other people, names and waving.**\
-      Who: Mac app. When: 25 December, 23:45; not 21:20, because one check of
-      the waving is worth nothing yet. Needs: a check that sees by itself
-      whether the tab waves, then the good run and both breaks again.\
-      Proof: the app and a tab meet.
-      On `870889d0`, with a tab of release 44 (`8880352b`) and its people's
-      server on this Mac: one place in 1 of 10 zones, Cratefall, once. App and
-      tab see each other, the tab sees the app wave, the names can be read both
-      ways at 40 m, there is none at 46 m and none behind a wall. The server
-      refused nothing. Broken on purpose, with nobody waving: the tab's look at
-      the app's wave turned red, as it should. The app's look at the tab's wave
-      stayed right, so its result doesn't count, in the good run either; there
-      the wave is only seen in a picture.
-      Missing: that check, cured; the good run once more; and the breaks.
+- [x] **Other people, names and waving.** Proof: the app and a tab meet.
+      `870889d0`, 25 December, with a tab of release 44's page (`8880352b`) and
+      a people's server on this Mac: one place in 1 of 10 zones, Cratefall,
+      once; 12 of 12 checks right, pictures looked at. Each sees the other
+      where the other says it stands. The tab sees the app wave, and the app
+      sees the tab wave: 992 to 1,336 pixels change where the raised hand is, 7
+      at rest. The name can be read close by and at 40 m, is gone at 46 m and
+      behind a wall, and comes back when one steps out from behind it. The
+      server refused nothing.
+      Broken on purpose: with nobody waving both checks of the waving turn red
+      and the other four of that run stay right; with everybody called the
+      same, all four checks that look for a name turn red.
+      Limits: not over the internet and not at the live server. In the app the
+      name was only looked at from 40 m; close by, 46 m and the wall were
+      looked at from the tab. App, page and server have to be built from the
+      same `crates/net` and `crates/physics`, or the app sees nobody. So this
+      has to run again with release 45's three before its app goes to anybody.
 - [x] **Menu, map with travel, settings, hints, hero sheet, "Fly by itself" and
       credits.** Proof: one picture of each, and each does what it says.
       `870889d0`, 25 December, without a window and without sound: 17 of 17
