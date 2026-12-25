@@ -14,7 +14,7 @@ Mossgate and one line of Cratefall's.
   inhabitants and the map are asked for again, less and less often, until they come
 - **While the server refuses,** the inhabitants' files and the heroes wait behind the same pause as the page's own
 - **No time left in the corner before there is a sound one.** It said 27 minutes first and 2 minutes half a minute later
-- **The middle pool** fills gaps in turns too, and a page that went down to smaller pools tries the larger ones again
+- **A page that went down to smaller pools** tries the larger ones again
 - **Whoever lands and stands still** is seen by others looking where their own eyes do, not along their last flight. This
   only shows where people see each other, which the public page doesn't have
 - **Others stand there as themselves sooner:** after 0.8 s instead of 2.75 s in one visit on this Mac. Until then they are
@@ -77,7 +77,9 @@ Sky Reach's abyss is left out: who falls into it on 40 or 41 is put back at its 
   pictures of the wall
 - **The small sky:** the smooth parts of the sky come from a small picture, the rest in full. Still missing: a price that
   counts
-- **Detail comes back at rest after a turn,** on phones and small laptops. It gives a little too little on a phone still
+- **Detail comes back at rest after a turn,** on phones and small laptops. It gives a little too little on a phone still.
+  And the middle pool, for laptops with 8 GB, fills its gaps during turns like the large one: too little seen on the
+  real page so far
 - **Room for everything that hides what lies behind it.** Full places have more of it than there is room for, so too much
   is drawn there. Still missing: a price that counts, and a check of fast turns that can judge it
 - **The small files for winds, water, lifts and ways are kept by the page like everything else.** Today only the browser
