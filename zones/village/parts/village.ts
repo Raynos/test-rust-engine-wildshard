@@ -1,6 +1,6 @@
 // The houses and all that stands about them. What repeats (sheaves, hives, vegetables, animals) is stored once and copied.
 import { BufferAttribute, BufferGeometry, Color, Group, Matrix4, Mesh, MeshStandardMaterial, Object3D, type Material } from 'three';
-import { far, solid, type Zone } from '@engine2/sdk';
+import { far, solid, throwsShade, type Zone } from '@engine2/sdk';
 import { FIELDS, PLACES, WORN, fromField } from '../trailer/ground.js';
 import { house } from '../trailer/house.js';
 import { Mesher, hex, tint } from '../trailer/mesh.js';
@@ -11,9 +11,10 @@ import { noise2 } from '../trailer/rng.js';
 import { matterMaterial, plantMaterial, thatchMaterial } from '../shaders/index.ts';
 import { strawPicture } from './straw.ts';
 import { height } from './land.ts';
+import { smoke } from './smoke.ts';
 import { swing } from './trees.ts';
 
-const NAMES = ['wall', 'stone', 'wood', 'straw', 'thatch', 'straws', 'glass', 'cloth', 'leafy'] as const;
+const NAMES = ['wall', 'stone', 'wood', 'straw', 'thatch', 'straws', 'wisps', 'glass', 'cloth', 'leafy'] as const;
 type Kit = Record<(typeof NAMES)[number], any> & { turn(x: number, y: number, z: number, ry: number, fn: () => void): void };
 export type Clear = (x: number, z: number) => boolean;
 
@@ -26,33 +27,31 @@ function kit(): Kit {
   return m;
 }
 
-/** Feet wear the grass away before a door and round the well. Call it before anything asks for the maps. */
-export function worn(): void {
-  for (const o of HOUSES as unknown as { at: [number, number]; to: [number, number]; d: number; door?: number }[]) {
-    const a = Math.atan2(o.to[0] - o.at[0], o.to[1] - o.at[1]), s = Math.sin(a), c = Math.cos(a), at = (side: number, out: number): [number, number] => [o.at[0] + side * c + out * s, o.at[1] - side * s + out * c];
-    WORN.push([...at(o.door ?? 0, o.d / 2 + 0.7), ...at((o.door ?? 0) * 0.6, o.d / 2 + 2.3), 0.75] as never);
-  }
-  WORN.push([9.6, 8.4, 8, 6.6, 1.9] as never);
-}
+/** Feet wear the grass away round the well. Call it before anything asks for the maps. */
+export function worn(): void { WORN.push([9.6, 8.4, 8, 6.6, 1.9] as never); }
 
 export function village(zone: Zone, clear: Clear): void {
   const r = rng('village') as any;
   const mats: Record<string, Material> = {
     wall: matterMaterial('plaster'), stone: matterMaterial('stone'), wood: matterMaterial('wood'), straw: matterMaterial('straw'), thatch: thatchMaterial(strawPicture(512)),
+    // Wisps are loose straw too, but they don't leave with distance.
     // 'grass' in the name: the cook makes nothing solid of what grows. Without it every straw on a roof is something to stand on.
     straws: plantMaterial('loose straw grass', { through: 0.12, rough: 0.75, sway: 0 }), cloth: plantMaterial('washing', { through: 0.45, rough: 0.9, sway: 0.62 }), leafy: plantMaterial('vegetables', { through: 0.4, rough: 0.6, sway: 0.3 }),
     glass: new MeshStandardMaterial({ name: 'glass', vertexColors: true, roughness: 0.12, metalness: 0.1 }),
   };
+  mats.wisps = mats.straws;
   const plain = matterMaterial('plain');
   /** Shapes from each mesher, one mesh for each material. */
   const shapes = (name: string, fn: (m: Kit) => void): Group => {
     const m = kit(), g = new Group(); g.name = name; fn(m);
     for (const n of NAMES) if (m[n].i.length) {
       const geometry = m[n].geometry({ normals: n === 'straw' || n === 'thatch' ? 'smooth' : 'keep' }) as BufferGeometry;
-      if (n === 'cloth' || n === 'leafy') swing(geometry, (_x, _y, _z, extra) => extra * extra); else if (n === 'straws') swing(geometry, () => 0); else geometry.deleteAttribute('extra');
+      if (n === 'cloth' || n === 'leafy') swing(geometry, (_x, _y, _z, extra) => extra * extra); else if (n === 'straws' || n === 'wisps') swing(geometry, () => 0); else geometry.deleteAttribute('extra');
       geometry.name = `${name} ${n}`;
       const mesh = new Mesh(geometry, mats[n]); mesh.name = geometry.name;
       if (n === 'wall' || n === 'stone' || n === 'wood') solid(mesh, { surface: n === 'wood' ? 'wood' : 'stone' });
+      // The cook asks for light at a wall's points only, and a beam or a foot stone before one would darken a foot of wall. The roof goes on throwing its shade.
+      if (name.startsWith('house') && (n === 'stone' || n === 'wood')) throwsShade(mesh, false);
       g.add(mesh);
     }
     return g;
@@ -70,10 +69,13 @@ export function village(zone: Zone, clear: Clear): void {
     if (list.length) zone.scatter(name, thing, list.length, (at, i) => { const p = list[i]; at.position.set(p.x, height(p.x, p.z) + (p.lift ?? 0), p.z); at.rotation.y = p.turn; at.scale.setScalar(p.size ?? 1); }, of ? { kind: of } : {});
   };
 
+  const mouths: [number, number, number][] = [];
   (HOUSES as unknown as { at: [number, number]; to: [number, number]; d: number; door?: number }[]).forEach((o, i) => roofed(`house ${i}`, (m) => {
     const [x, z] = o.at, hr = rng('house' + i) as any;
-    m.turn(x, height(x, z), z, Math.atan2(o.to[0] - x, o.to[1] - z), () => {
-      house(m, hr, o);
+    const turn = Math.atan2(o.to[0] - x, o.to[1] - z);
+    m.turn(x, height(x, z), z, turn, () => {
+      const [cx, cy, cz] = house(m, hr, o) as unknown as [number, number, number], s = Math.sin(turn), c = Math.cos(turn);
+      if (i % 5 !== 3) mouths.push([x + cx * c + cz * s, height(x, z) + cy, z - cx * s + cz * c]);     // one house in five has no fire
       const dx = (o.door ?? 0) + (hr() < 0.5 ? 1.5 : -1.6), dz = o.d / 2 + 0.55;
       if (hr() < 0.75) barrel(m, hr, dx, dz, hr.range(0.8, 1));
       if (hr() < 0.8) basket(m, hr, dx + 0.75, 0, dz + 0.1, 1, [0xb5281a, 0xd9a03a, 0x7a9a3a]);
@@ -84,6 +86,7 @@ export function village(zone: Zone, clear: Clear): void {
     });
   }));
 
+  smoke(zone, mouths);
   stand('well', 9.6, 8.4, 0.5, (m) => well(m, r));
   stand('signpost', -6.4, -6.2, 0, (m) => signpost(m, r));
   copies('cart', shapes('cart', (m) => cart(m, r)), [{ x: -27, z: 33, turn: 2.3 }, { x: 13, z: -7.4, turn: -0.25 }]);

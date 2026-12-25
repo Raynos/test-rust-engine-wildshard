@@ -17,11 +17,14 @@ export const looks: Record<string, Look> = {
     const near = 1 - smooth(20, 90, p.dist), grit = noise(p.x * 7, p.z * 7) * 0.4 + noise(p.x * 23, p.z * 23) * 0.35 + 0.125, high = map('grows', 3, p.x, p.z) * 1.2, wheat = map('grows', 0, p.x, p.z), crop = wheat + 0.5 * map('grows', 1, p.x, p.z) * (1 - wheat);
     const cover = smooth(0.02, 0.11, high) * smooth(-0.6, 0.7, map('lie', 2, p.x, p.z)) * (1 - crop), short = 1 - smooth(0.16, 0.26, high), air = smooth(AIR.from, AIR.to, p.dist), shut = smooth(LAWN.from, LAWN.to, p.dist), far = smooth(TALL.from, TALL.to, p.dist);
     const e = cover * short * (1 - shut) * smooth(0.35, 0.75, noise(p.x * 1.9, p.z * 1.9)) * LAWN.much, k = 1 + (grit - 0.5) * near;
-    const [r, g, b] = [p.r, p.g, p.b].map((v, i) => {
+    let [r, g, b] = [p.r, p.g, p.b].map((v, i) => {
       const lawn = LAWN.under + (LAWN.tone[i] - LAWN.under) * shut, tall = TALL.under + (TALL.tone[i] - TALL.under) * far, own = tall + (lawn - tall) * short;
       return (v + (LAWN.earth[i] - v) * e) * k * (1 + (own + (AIR.grass[i] - own) * air - 1) * cover) * (1 + (AIR.corn[i] - 1) * air * crop);
     });
-    p.r = r; p.g = g; p.b = b;
+    const way = (1 - smooth(-0.6, 0.7, map('lie', 2, p.x, p.z))) * (1 - crop) + (grit - 0.5) * 0.5, rim = smooth(0.12, 0.4, way) * (1 - smooth(0.55, 0.95, way)) * near * 0.75;
+    const feet = cover * (1 - smooth(5, 15, p.dist)), streak = (a: number, b: number): number => noise(a * 3.8, b * 44) * 0.4 + noise(a * 12.5, b * 103) * 0.35 + 0.125, s = smooth(0.4, 0.62, Math.max(streak(p.x * 0.9 - p.z * 0.42, p.x * 0.42 + p.z * 0.9), streak(p.x * 0.36 - p.z * 0.93, p.x * 0.93 + p.z * 0.36)));
+    r *= 1 + (0.55 + 1.15 * s - 1) * feet; g *= 1 + (0.58 + 0.97 * s - 1) * feet; b *= 1 + (0.55 + 0.55 * s - 1) * feet;
+    p.r = r + (LAWN.soil[0] * (0.5 + grit) - r) * rim; p.g = g + (LAWN.soil[1] * (0.5 + grit) - g) * rim; p.b = b + (LAWN.soil[2] * (0.5 + grit) - b) * rim;
     const core = smooth(0.6, 0.97, map('grows', 2, p.x, p.z)) * smooth(0.45, 0.9, p.ny) * (0.35 + 0.65 * noise(p.x * 0.22, p.z * 0.22));
     p.glowR = 0.75 * core; p.glowG = 1.75 * core; p.glowB = 1.6 * core;
   } },
