@@ -93,11 +93,12 @@ impl Trunks {
     }
 
     /// Which list goes to which slot. `least`: a hider's radius as a share of half the screen's height. `far`: metres.
-    pub(crate) fn tell(&self, pools: &Pools, limits: [f32; 2], slots: &[(usize, usize)]) {
+    pub(crate) fn tell(&self, pools: &Pools, limits: [f32; 3], slots: &[(usize, usize)]) {
         let mut words = vec![0u32; 4 + LISTS];
         words[0] = limits[0].to_bits();
         words[1] = limits[1].to_bits();
         words[2] = LARGE.to_bits();
+        words[3] = limits[2].to_bits();
         for &(list, slot) in slots {
             words[4 + list] = slot as u32 + 1;
         }

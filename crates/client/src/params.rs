@@ -133,6 +133,8 @@ pub struct Params {
     /// The least size of a near trunk that hides things, in thousandths of half the screen's height. 0: none does.
     pub trunks: u32,
     pub trunks_far: f32,
+    /// The same for large leaves. 0: none does.
+    pub boughs: u32,
     /// The shadow picture: 0 never, 1 where a zone asks for it, 2 the same but drawn anew each time.
     pub sun: u32,
     /// The picture gets darker towards its corners, in zones whose original does.
@@ -205,6 +207,7 @@ impl Default for Params {
             hiding: true,
             trunks: 0,
             trunks_far: 150.0,
+            boughs: 0,
             sun: 1,
             frame: true,
             clock: false,
@@ -358,6 +361,7 @@ impl Params {
             "hiding" => self.hiding = on()?,
             "trunks" => self.trunks = between(value, 0, 1000)?,
             "leasthider" => gpu::rows::LEAST_HIDER.store(between(value, 1, 800)?, std::sync::atomic::Ordering::Relaxed),
+            "boughs" => self.boughs = between(value, 0, 1000)?,
             "trunksfar" => self.trunks_far = between(value, 1.0, 1e6)?,
             "frame" => self.frame = on()?,
             "looks" => crate::looks::ALL.store(on()?, std::sync::atomic::Ordering::Relaxed),

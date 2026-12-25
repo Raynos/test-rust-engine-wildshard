@@ -36,6 +36,8 @@ pub(crate) struct Shapes {
 /// Their names in `Shapes`; groups have their hashes.
 pub(crate) const SOLID: u64 = 0;
 pub(crate) const HOLES: u64 = 1;
+/// In the names of what hides things on the screen: a group whose picture cuts holes.
+pub(crate) const LEAVES: u64 = 1 << 63;
 
 pub(crate) struct SunPicture {
     texture: GpuTexture,
@@ -168,7 +170,7 @@ impl Shapes {
         }
         let module = gpu.device.create_shader_module(obj(&[("code", code().into())]).unchecked_ref());
         let vertex = obj(&[("module", (&module).into()), ("entryPoint", "vs".into())]);
-        let shape = obj(&[("topology", "triangle-list".into()), ("cullMode", if self.screen { "back" } else { "none" }.into())]);
+        let shape = obj(&[("topology", "triangle-list".into()), ("cullMode", if self.screen && name & LEAVES == 0 { "back" } else { "none" }.into())]);
         let depth = obj(&[
             ("format", FORMAT.into()),
             ("depthWriteEnabled", true.into()),
@@ -187,10 +189,10 @@ impl Shapes {
             crate::js::set(&d, "depthStencil", &crate::pipelines::depth_state(true, "greater"));
             crate::js::set(&d, "multisample", &obj(&[("count", crate::cover::SAMPLES.into())]));
         }
-        if name != SOLID && !self.screen {
+        if name != SOLID && !self.screen || self.screen && name & LEAVES != 0 {
             let holes = obj(&[
                 ("module", (&module).into()),
-                ("entryPoint", "fs_sun".into()),
+                ("entryPoint", if self.screen { "fs_hide" } else { "fs_sun" }.into()),
                 ("targets", list(&[])),
             ]);
             crate::js::set(&d, "fragment", &holes);

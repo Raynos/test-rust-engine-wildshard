@@ -18,13 +18,17 @@ struct Hide {
 @group(0) @binding(8) var<storage, read_write> ws_stand_indices: array<u32>;
 @group(0) @binding(9) var<storage, read_write> ws_hide: Hide;
 
+const CUT_OUT = 8u;
 @compute @workgroup_size(64)
 fn trunks(@builtin(global_invocation_id) id: vec3u) {
   if (id.x >= min(ws_clusters_done[3], arrayLength(&ws_placed))) { return; }
   let placed = ws_placed[id.x];
   if (placed.bits != FROM_TABLE) { return; }
   let c = ws_cluster(placed.cluster);
-  if ((c.flags & (DOUBLE_SIDED | 56u)) != 0u || c.triangles == 0u) { return; }   // cut out, blended or added
+  if ((c.flags & SEE_THROUGH) != 0u || c.triangles == 0u) { return; }
+  // Leaves cut out by their picture hide too, if they are large ones.
+  let leaves = (c.flags & CUT_OUT) != 0u;
+  if (select((c.flags & DOUBLE_SIDED) != 0u, ws_hide.limits.w <= 0.0, leaves)) { return; }
   let inst = ws_instances[placed.instance];
   let centre = vec4f(c.center, 1.0);
   let cell = vec2f(ws_home(inst) - ws_frame.cam_cell.xy) * CELL;
@@ -35,7 +39,7 @@ fn trunks(@builtin(global_invocation_id) id: vec3u) {
   let radius = c.radius * sqrt(max(dot(sx, sx), max(dot(sy, sy), dot(sz, sz))));
   if (length(at) - radius > ws_hide.limits.y) { return; }
   let one = length(ws_frame.up.xyz) * max(dot(at, ws_frame.forward.xyz), 1e-3);
-  if (radius < ws_hide.limits.x * one) { return; }
+  if (radius < select(ws_hide.limits.x, ws_hide.limits.w, leaves) * one) { return; }
   if (!ws_ball_in_view(at, radius)) { return; }
 
   let zone = ws_cell_row(placed.material & 0xffffu);
@@ -46,12 +50,12 @@ fn trunks(@builtin(global_invocation_id) id: vec3u) {
     material = zone.materials + c.material;
     bits = ws_tables[8u + material];
     // Past the blend nothing moves: see `keep` in entry.wgsl.
-    if ((bits & 8u) != 0u && length(at) - radius < ws_frame.blend.y) {
+    if (leaves || ((bits & 8u) != 0u && length(at) - radius < ws_frame.blend.y)) {
       let own = ws_hide.slot_of[(bits >> 4u) & 0xffu];
       if (own == 0u) { return; }
       slot = own - 1u;
     } else { bits &= ~15u; }
-  }
+  } else if (leaves) { return; }
   slot = slot * 2u + select(1u, 0u, radius >= ws_hide.limits.z * one);
   atomicAdd(&ws_hide.asked, 1u);
   let mine = atomicAdd(&ws_hide.taken[slot], 1u);

@@ -28,7 +28,7 @@ use crate::reports::{KEPT, Reports, Silence};
 use crate::rows::*;
 use crate::scheduler::{Blame, Handle, Limits, State};
 use crate::timers::{GpuSample, NOTES, Pass, Ran, Timers};
-use crate::sun_picture::{self, HOLES, SOLID, SunPicture};
+use crate::sun_picture::{self, HOLES, LEAVES, SOLID, SunPicture};
 use crate::wgsl::{self, Alpha, Variant};
 
 /// Frames the graphics card may be behind before we skip one instead of piling up more.
@@ -876,19 +876,21 @@ impl Renderer {
 
     /// Tells the card which lists may hide things in this frame: those whose own shader draws them, in the picture and in
     /// the depth picture alike. The names of their groups, in the order of the slots from 1 on.
-    fn trunks_due(&mut self, limits: [f32; 2]) -> Option<Vec<u64>> {
+    fn trunks_due(&mut self, limits: [f32; 3]) -> Option<Vec<u64>> {
         let layout = &self.engine.pipeline_layout;
         let there = self.trunks.ready(&self.gpu, layout);
         let (mut names, mut slots) = (Vec::new(), Vec::new());
         for (i, l) in self.lists.iter().enumerate() {
-            if l.idle || l.variant != Variant::SOLID {
+            let leaves = l.variant.alpha == Alpha::Mask;
+            if l.idle || !(l.variant == Variant::SOLID || leaves && limits[2] > 0.0) {
                 continue;
             }
             let ready = l.group.filter(|&g| self.pipelines.state(g) == State::Ready);
             let Some((name, code)) = ready.and_then(|g| self.pipelines.code(g)) else { continue };
-            if !self.trunks.moves(name, code) {
+            if !leaves && !self.trunks.moves(name & !LEAVES, code) {
                 continue;
             }
+            let name = if leaves { name | LEAVES } else { name & !LEAVES };
             self.trunks.shapes.want(&self.gpu, layout, name, || code.clone());
             if self.trunks.shapes.get(name).is_none() || names.len() + 1 == SLOTS && !names.contains(&name) {
                 continue;

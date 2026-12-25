@@ -25,7 +25,7 @@ pub static LEAST_HIDER: std::sync::atomic::AtomicU32 = std::sync::atomic::Atomic
 pub fn least_hider() -> f64 {
     LEAST_HIDER.load(std::sync::atomic::Ordering::Relaxed) as f64 / 10_000.0
 }
-pub const HIDE_SLOTS: usize = 10;
+pub const HIDE_SLOTS: usize = 16;
 pub const HIDE_ROOM: usize = 512;
 
 #[repr(C)]
@@ -681,7 +681,7 @@ pub struct View {
     pub hiding: bool,
     /// Near trunks, rocks and houses hide things too: the least radius of one as a share of half the screen's height, and how
     /// far off they may be, in metres. None: only the land does.
-    pub trunks: Option<[f32; 2]>,
+    pub trunks: Option<[f32; 3]>,
     /// To the sun of a zone that takes its shadows from the shadow picture, as its `ZoneRow` has it. None: no such picture.
     pub sun: Option<Vec3>,
     /// For test tools: draw that picture anew each time.

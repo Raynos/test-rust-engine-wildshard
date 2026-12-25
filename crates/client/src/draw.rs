@@ -1331,7 +1331,7 @@ impl App {
             lose_near: self.lose_near,
             detail_from,
             hiding,
-            trunks: (self.params.trunks > 0).then(|| [self.params.trunks as f32 / 1000.0, self.params.trunks_far]),
+            trunks: (self.params.trunks > 0).then(|| [self.params.trunks as f32 / 1000.0, self.params.trunks_far, self.params.boughs as f32 / 1000.0]),
             // Not on phones, until its price is known there.
             sun: world.as_deref().and_then(World::sun).filter(|_| self.sun > 0 && !self.phone),
             sun_always: self.sun == 2,
