@@ -147,3 +147,53 @@ fn too_few_tiles_keep_nobody_busy() {
     assert!(4 * both >= all, "only {both} of {all} had both: the test says nothing");
     assert!(busy.is_empty(), "limit, yaw, asks, changes and frames with more than 64 to look at in 30 s of rest: {busy:?}");
 }
+
+/// Where even the least sharp textures find no room, many of them wait for as long as somebody stands there. The arrival
+/// ends all the same, and what counts the rest says 0: a page waits for that before it calls the picture sharp.
+#[test]
+fn an_arrival_ends_though_textures_find_no_room() {
+    let world = world();
+    let (mut all, mut many, mut faults) = (0, 0, Vec::new());
+    for (k, slots) in [40u32, 80, 120, 160, 240, 320].into_iter().enumerate() {
+        for yaw in [0.0f32, 1.0, 2.1, 4.0] {
+            let cfg = Config { page_slots: 9000, page_limit: 8000 - 700 * k as u32, tile_slots: slots, tile_limit: slots * 19 / 20, back_px_per_s: 0.8, view_first: true, ..Config::laptop() };
+            let net = Net { bytes_per_s: 60.0e6, latency_s: 0.03, jitter_s: 0.01, segment: 1, ..Net::local() };
+            let mut rig = Rig::new(cfg, net, &world, 1);
+            rig.brain.line_brings(net.bytes_per_s as f32, 0.04);
+            // When it last loaded something, when it had arrived, when nothing was left to do, and what came after that.
+            let (mut last, mut arrived, mut done, mut later, mut sharp) = (0.0f32, None, None, 0, 1.0);
+            for f in 0..120 * 40 {
+                let t = f as f32 / 120.0;
+                rig.brain.look([yaw.cos(), 0.0, yaw.sin()]);
+                rig.frame(WorldPos::new(0, 0, [20.0, 30.0, 20.0]), [0.0; 3], f == 0, &mut |work| work());
+                if !rig.brain.asks().is_empty() {
+                    last = t;
+                }
+                if rig.brain.is_settled() {
+                    arrived.get_or_insert(t);
+                } else {
+                    sharp = rig.brain.stats.sharp;
+                }
+                if rig.brain.stats.unsettled() > 0 {
+                    done = None;
+                } else {
+                    done.get_or_insert(t);
+                }
+                later += u32::from(t > 30.0 && !rig.brain.asks().is_empty());
+            }
+            check::books(&rig.brain).unwrap();
+            let s = &rig.brain.stats;
+            all += 1;
+            many += u32::from(s.queued >= 32);
+            if std::env::var_os("TRACE").is_some() {
+                println!("{slots} slots, {yaw}: {} in the queue, {} without room, sharp {sharp:.3} on arrival and {:.3} in the end; last load {last:.1} s, arrived {arrived:?}, nothing left {done:?}, {later} loads after 30 s", s.queued, s.no_room, s.sharp);
+            }
+            if arrived.is_none_or(|t| t > last + 5.0) || done.is_none_or(|t| t > last + 5.0) || later > 0 {
+                faults.push((slots, yaw, s.queued, last, arrived, done, later));
+            }
+        }
+    }
+    println!("{many} of {all} had 32 or more in the queue at the end; faults: {}", faults.len());
+    assert!(4 * many >= all, "only {many} of {all} had so many: the test says nothing");
+    assert!(faults.is_empty(), "slots, yaw, queue, last load, arrived, nothing left, later loads: {faults:?}");
+}

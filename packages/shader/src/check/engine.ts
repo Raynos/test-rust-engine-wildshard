@@ -18,14 +18,14 @@ export function groupWgsl(shaders: readonly Compiled[], alpha = shaders[0]?.info
   const cases = list.map((s, i) => `      case ${i}u: { s = surface_${s.name}(p, m, z); }\n`).join('');
   const moves = list.map((s, i) => (s.maxOffset > 0 ? `      case ${i}u: { offset = move_${s.name}(v, m, z); }\n` : '')).join('');
   const surfaces = `  if (keep < 1.0) {\n    let baked = ws_baked(v.baked, v.col.a, unlit, ws_finish(v.ids), p);\n    light = ws_shade(baked, p, z);\n    alpha = baked.alpha;\n  }\n  if (keep > 0.0) {\n    let m = ws_materials[v.ids.y];\n    var s: Surface;\n    switch (v.ids.z & 7u) {\n${cases}      default: { s = ws_baked(v.baked, v.col.a, unlit, ws_finish(v.ids), p); }\n    }\n    light = mix(light, ws_shade(s, p, z), keep);\n    alpha = mix(alpha, s.alpha, keep);\n  }\n`;
-  const cut = alpha === 'opaque' ? '  alpha = 1.0;\n' : alpha === 'mask' ? '  if (alpha < f32((v.ids.z >> 16u) & 255u) / 255.0) { discard; }\n  alpha = 1.0;\n' : '';
+  const cut = alpha === 'opaque' || alpha === 'mask' ? '  alpha = z.sky_ground.w;\n' : '';
   const mist = alpha === 'opaque' || alpha === 'mask' ? '      let sky = ws_sky_behind(v.clip.xy);\n      light = mix(sky.rgb, mix(ws_fog_color(p.view, z) * z.sun_col.w, light, clear), clear);\n      if (ws_grain(v.clip.xy) >= clear) { alpha = sky.a; }\n' : '      alpha *= clear;\n';
-  const entry = engineText('entry').replace('//@SCREEN\n', () => (usesScreen(list) ? '  ws_space = v.ids.x;\n  ws_mirrors = (v.ids.z & 0x8000u) != 0u;\n' : '')).replace('//@MOVES\n', () => moves).replace('//@KEPT\n', '').replace('//@FAR\n', '').replace('//@SURFACES\n', () => surfaces).replace('//@ALPHA\n', () => cut).replace('//@MIST\n', () => mist);
-  // What leaves cut out of the shadow picture stands in the same module, so the zone's shader has to fit there too: `hole` in wgsl.rs.
+  // What leaves cut out ends before colour and light, and in the shadow picture in the same module too: `hole` in wgsl.rs.
   const baked = 'ws_baked(v.baked, v.col.a, unlit, ws_finish(v.ids), p).alpha', holes = list.map((s, i) => `      case ${i}u: { there = surface_${s.name}(p, m, z).alpha; }\n`).join('');
   const there = list.length ? `  {\n    let m = ws_materials[v.ids.y];\n    switch (v.ids.z & 7u) {\n${holes}      default: { there = ${baked}; }\n    }\n  }\n` : `  there = ${baked};\n`;
-  const hole = `  var there = 1.0;\n${there}  if (there < f32((v.ids.z >> 16u) & 255u) / 255.0) { discard; return; }\n`;
-  return join(list, alpha === 'mask' ? entry + engineText('sun_holes').replace('//@HOLE\n', () => hole) : entry);
+  const hole = `  var there = 1.0;\n${there}  if (there < f32((v.ids.z >> 16u) & 255u) / 255.0) { discard; return vec4f(0.0); }\n`;
+  const entry = engineText('entry').replace('//@SCREEN\n', () => (usesScreen(list) ? '  ws_space = v.ids.x;\n  ws_mirrors = (v.ids.z & 0x8000u) != 0u;\n' : '')).replace('//@MOVES\n', () => moves).replace('//@HOLE\n', () => (alpha === 'mask' ? hole : '')).replace('//@KEPT\n', '').replace('//@FAR\n', '').replace('//@SURFACES\n', () => surfaces).replace('//@ALPHA\n', () => cut).replace('//@MIST\n', () => mist);
+  return join(list, alpha === 'mask' ? entry + engineText('sun_holes').replace('//@HOLE\n', () => hole.replace('return vec4f(0.0);', 'return;')) : entry);
 }
 /** What the engine adds around a group's own functions, in bytes. */
 export const engineBytes = (): number => groupWgsl([], 'opaque').length;
