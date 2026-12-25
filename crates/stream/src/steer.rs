@@ -17,7 +17,8 @@
 //! What it can't know is what hills hide, and plants. So the graphics card's own count, a few
 //! frames late, corrects it: up at once, down slowly. It never steers by itself.
 
-use crate::brain::{BLOCK_TRIS, Brain, Config, NO_CAP, Node, Soft, FAR_PAGE_TRIS, FIXED, MARGIN_MIN, NEAR_ERROR, NEAR_POWER, NO_SLOT, ON, UNSEEN, USED, WHOLE_WITHIN, ZONE_TRIS, key};
+use crate::brain::{BLOCK_TRIS, Brain, Config, NO_CAP, Node, Soft, FAR_PAGE_TRIS, FIXED, MARGIN_MIN, NEAR_ERROR, NEAR_POWER, NO_SLOT, ON, Sabotage, UNSEEN, USED, WHOLE_WITHIN, ZONE_TRIS, key};
+use crate::gaps::Fill;
 use crate::pool::State;
 use crate::seats::{Needing, loads_to, tighter};
 use crate::shaders::{LIVE_AT, live_until};
@@ -1220,12 +1221,22 @@ impl Brain {
     }
 
     /// Finer detail loads before it is shown, and what is shown stays loaded until it has gone.
-    /// Only when the pools are full nothing new comes in for what is about to go.
+    /// Only when the pools are full nothing new comes in for what is about to go, unless it is in view.
     fn load_for_goal(&mut self) {
         let pools = self.fullest(3);
         self.loads = if pools > POOLS_FULL { self.aims } else { self.aims.min(self.down) };
         self.soft_load = self.soft_at(self.loads);
+        self.load_for_shown();
         self.soft_least = self.soft_at(self.aims.max(self.down));
+    }
+
+    /// While the picture slides towards less, what comes into view must be there as finely as the rest is still shown, or it
+    /// is missing until the slide is over; at rest that is for good. Room for it comes from what is out of view.
+    /// Only where gaps are filled in turns: in a smaller pool that room is too little, and other things are missing longer.
+    /// Nor in a quick turn: more comes into view there than can be loaded, and finer things would hold up the coarser.
+    pub(crate) fn load_for_shown(&mut self) {
+        let shown = self.winners.by_view && self.gaps.calm && self.cfg.fill_gaps == Fill::InTurns && self.cfg.sabotage != Sabotage::LoadForGoal;
+        self.soft_seen = if shown { self.soft_at(self.loads.min(self.down)) } else { self.soft_load };
     }
 
     /// Thresholds moved, so any sleeper may be wrong. Wake them; the budget spreads it.
@@ -1249,6 +1260,7 @@ impl Brain {
         (self.down, self.glide) = (down, down);
         [self.stats.quality, self.stats.models] = detail_at(down);
         self.soft = self.soft_at(down);
+        self.load_for_shown();
         let there = down == self.aims;
         if there {
             self.sizes.changed_at = self.now;

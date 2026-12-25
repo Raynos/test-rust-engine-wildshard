@@ -137,8 +137,8 @@ struct Rest {
 
 /// Looks round and back in a pool too small for all round, and then stands still. Returns each rest, and how full the pool
 /// ever was.
-fn look_round(world: &World, high: f32, slots: u32, fill_gaps: Fill) -> (Vec<Rest>, f32) {
-    let cfg = Config { view_first: true, page_slots: slots, page_limit: slots / 20 * 17, fill_gaps, ..Config::laptop() };
+fn look_round(world: &World, high: f32, slots: u32, fill_gaps: Fill, sabotage: Sabotage) -> (Vec<Rest>, f32) {
+    let cfg = Config { view_first: true, page_slots: slots, page_limit: slots / 20 * 17, fill_gaps, sabotage, ..Config::laptop() };
     let mut rig = Rig::new(cfg, Net { bytes_per_s: 60.0e6, ..Net::local() }, world, 7);
     rig.step = 1.0 / 60.0;
     let (mut out, mut full) = (Vec::new(), 0.0f32);
@@ -162,20 +162,49 @@ fn look_round(world: &World, high: f32, slots: u32, fill_gaps: Fill) -> (Vec<Res
 #[test]
 fn nothing_in_view_is_missing_after_looking_round() {
     let world = world();
-    let (mut forgotten, mut missing) = (0, 0);
+    let (mut forgotten, mut missing, mut unloaded) = (0, 0, 0);
     for (high, slots) in [(2.0, 3_000), (2.0, 7_000), (30.0, 4_000), (100.0, 3_000), (100.0, 4_000)] {
-        let [now, rest, old] = [Fill::InTurns, Fill::AtRest, Fill::Moved].map(|f| look_round(&world, high, slots, f));
-        for (what, (v, full)) in [("in turns", &now), ("at rest", &rest), ("never", &old)] {
+        let [now, rest, old] = [Fill::InTurns, Fill::AtRest, Fill::Moved].map(|f| look_round(&world, high, slots, f, Sabotage::None));
+        let coarse = look_round(&world, high, slots, Fill::InTurns, Sabotage::LoadForGoal);
+        for (what, (v, full)) in [("in turns", &now), ("at rest", &rest), ("never", &old), ("in turns, but loads only for the goal", &coarse)] {
             println!("{high} m up, {slots} pages, told {what}: at most {full:.3} full");
             v.iter().for_each(|r| println!("    {} missing, {:.1} px, keeps {:.3} {:.3}", r.missing, r.px, r.keeps[0], r.keeps[1]));
         }
-        missing += now.0.iter().chain(&rest.0).map(|r| r.missing).sum::<u32>();
+        missing += now.0.iter().map(|r| r.missing).sum::<u32>();
+        // In a small pool what comes into view loads for the goal alone. Nothing else may be missing there.
+        for (r, c) in rest.0.iter().zip(&coarse.0) {
+            assert!(r.missing <= c.missing, "missing at rest: {r:?}, by what is loaded for alone {c:?}");
+        }
         forgotten += old.0.iter().map(|r| r.missing).sum::<u32>();
+        unloaded += coarse.0.iter().map(|r| r.missing).sum::<u32>();
         for (r, o) in rest.0.iter().zip(&old.0) {
             assert!((0..2).all(|k| r.keeps[k] >= o.keeps[k] - 0.001), "what comes back at rest takes nothing: {r:?}, without {o:?}");
         }
         assert!(rest.1 <= old.1.max(0.97), "{} full", rest.1);
     }
     assert!(forgotten > 50, "only {forgotten} are missing if nobody is told: this wouldn't find the fault");
+    assert!(unloaded > 50, "only {unloaded} are missing if less is loaded for than is shown: this wouldn't find the fault");
     assert_eq!(missing, 0, "missing in view at rest");
+}
+
+/// The counter of what is missing in view, tried on groups that are taken away on purpose. Also while less is loaded for
+/// than is shown: there an earlier one was blind.
+#[test]
+fn the_counter_finds_each_group_that_is_taken_away() {
+    let world = world();
+    for (high, slots) in [(2.0, 20_000), (30.0, 20_000), (2.0, 4_000)] {
+        let cfg = Config { view_first: true, page_slots: slots, page_limit: slots / 20 * 17, fill_gaps: Fill::InTurns, ..Config::laptop() };
+        let mut rig = Rig::new(cfg, Net { bytes_per_s: 60.0e6, ..Net::local() }, &world, 7);
+        rig.step = 1.0 / 60.0;
+        for _ in 0..1200 {
+            rig.brain.look([-0.7, -0.1, -0.7]);
+            rig.frame(WorldPos::new(0, 0, [270.0, high, 270.0]), [0.0; 3], false, &mut |f| f());
+        }
+        for coarser in [false, true] {
+            let [took, found] = check::finds_each(&mut rig.brain, 200, coarser);
+            println!("{high} m up, {slots} pages, loads for less: {coarser}. Took {took}, found {found}");
+            assert!(took > 20 && found == took, "took {took}, found {found}");
+        }
+        rig.check().unwrap();
+    }
 }
