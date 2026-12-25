@@ -90,7 +90,8 @@ async function visit(name: string, engine: string): Promise<string[]> {
     };
     void p.goto(chrome ? site.url.replace('localhost', HOST) : site.url).catch(() => {});
     // The first visit, until everything on the list was tried and a while of peace after it.
-    const over = () => all.every((r) => r.to && Date.now() > r.to);
+    // Whoever presses asks for the map and the music, so the press comes when the last pause is looked at to its end.
+    const over = () => all.every((r) => r.to && Date.now() > Math.max(r.to, r.from + 4500));
     if (!(await until(240, () => over()))) wrong.push(`not tried in 240 s: ${all.filter((r) => !r.to).map((r) => r.what).join(', ')}`);
     await pressed();
     const first = reports.length;

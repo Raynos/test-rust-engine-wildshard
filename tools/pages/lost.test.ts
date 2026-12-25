@@ -74,14 +74,14 @@ test('they stop asking when a real server answers meanwhile', async () => {
   assert.deepEqual([...v.asked.values()], before);
 });
 
-test('the service worker holds back the four small files of the world while the server refuses', async () => {
+test('the service worker holds back the small files of the world while the server refuses', async () => {
   const heard = new Map<string, (e: any) => void>(), told: number[] = [];
   const { fetch, asked } = network((_, times) => (times < 2 ? new Response('', { status: 429 }) : good()));
   const scope = 'https://x.test/demo/', caches = { open: async () => ({ match: async () => undefined, put: async () => {}, keys: async () => [] }) };
   const clients = { matchAll: async () => [{ postMessage: ({ slower }: { slower: number }) => told.push(slower) }], claim: async () => {} };
   const self = { registration: { scope, active: null }, clients, addEventListener: (what: string, f: (e: any) => void) => heard.set(what, f), skipWaiting() {} };
   vm.runInNewContext(readFileSync(join(import.meta.dirname, 'isolate.js'), 'utf8'), { self, caches, fetch, setTimeout: quick, Response, Headers, URL, Math, Date, Promise, AbortController, crypto, Blob, console, ReadableStream });
-  const names = ['winds', 'water', 'carries', 'ways'].map((e) => `data/world.${e}`);
+  const names = [...['winds', 'water', 'carries', 'ways'].map((e) => `data/world.${e}`), 'data/rook.wshero'];
   const answers = names.map((name) => new Promise<Response>((done, no) => {
     let taken = false;
     heard.get('fetch')!({ request: { url: scope + name, method: 'GET', mode: 'cors', cache: 'default', headers: new Headers(), destination: '' }, waitUntil() {}, respondWith: (r: Promise<Response>) => { taken = true; void Promise.resolve(r).then(done, no); } });
