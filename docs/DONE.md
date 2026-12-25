@@ -417,8 +417,8 @@ people to have it, it still needs the signing key.
       Proof: the page's own film, taken in the app, next to the page's.
       Missing: the film.
 - [ ] **Other people, names and waving.**\
-      Who: Mac app. When: 25 December, 23:00. Needs: the two breaks on purpose,
-      after 21:00.\
+      Who: Mac app. When: 25 December, 21:20. Needs: the two breaks on
+      purpose.\
       Proof: the app and a tab meet.
       Right on `870889d0`, 12 of 12 checks, with a tab of release 44
       (`8880352b`) and its people's server on this Mac: one place in 1 of 10
@@ -428,15 +428,16 @@ people to have it, it still needs the signing key.
       Missing: the breaks on purpose.
 - [ ] **Menu, map with travel, settings, hints, hero sheet, "Fly by itself" and
       credits.**\
-      Who: Mac app. When: 25 December, 23:00. Needs: the three breaks on
-      purpose, after 21:00.\
+      Who: Mac app. When: 25 December, 21:20. Needs: the three breaks on
+      purpose.\
       Proof: one picture of each, and each does what it says.
       Right on `870889d0`, 17 of 17 checks, 18 pictures looked at: the menu,
       PLAY, the pause with ten cards, travel by card to Nalati, the map and "Go
       here" (0 m off), hints, controls, numbers off, the mouse twice as fast,
       the music quieter, the name, the hero sheet, the credits and "Fly by
       itself" (210 m in 7 s). At the next start all of the settings were kept.
-      The full-screen switch wasn't tried, it needs a window.
+      The full-screen switch isn't tried: it needs a window, and with it Jake's
+      yes to windows.
       Missing: the breaks on purpose.
 - [x] **Music.** Proof: every zone's piece plays, checked without sound.
       `870889d0`, 25 December, without a window and without sound: the app
