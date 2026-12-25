@@ -41,7 +41,7 @@ fn surface_dunes_sky(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   c = dunes_sky_moon(c, d, normalize(vec3f(0.2, 0.74, -0.64)), 0.021, vec3f(0.69, 0.78, 1.0), 0.31, sun);
   c += mix(SUNC, FOGS * 2.0, 0.32) * (pow(sd, 70.0) * 0.22 + pow(sd, 790.0) * 0.64 + (1.0 - smoothstep(0.016, 0.018, length(d - sun))) * 8.4);
   if (d.y > 0.0) {
-    let low = 1.0 - smoothstep(0.075, 0.3, sun.y); let w = ${wind}; let right = vec2f(-w.y, w.x); let k = 1.0 / (d.y + 0.35);
+    let low = 1.0 - smoothstep(0.075, 0.3, sun.y); const w = ${wind}; let right = vec2f(-w.y, w.x); let k = 1.0 / (d.y + 0.35);
     let q = vec2f(dot(w, d.xz), dot(right, d.xz)) * k; let dx = vec2f(dot(w, p.ddx_pos.xz), dot(right, p.ddx_pos.xz)) * k; let dy = vec2f(dot(w, p.ddy_pos.xz), dot(right, p.ddy_pos.xz)) * k;
     // Cirrus, combed along the wind.
     var a = q; a.x -= p.time * 0.0022; let group = dunes_sky_at(m, a * 0.26 + 0.27, dx, dy, vec2f(0.26)); let warp = dunes_sky_at(m, a * 0.4 + 0.66, dx, dy, vec2f(0.4)).ba - 0.5;

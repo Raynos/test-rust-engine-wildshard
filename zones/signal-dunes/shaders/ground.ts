@@ -14,7 +14,7 @@ fn surface_dunes_ground(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let nt = ws_tex(m, $shape, uvZ, zx, zy); var N = vec3f(nt.r * 2.0 - 1.0, 0.0, nt.g * 2.0 - 1.0); N.y = sqrt(max(1.0 - dot(N.xz, N.xz), 0.0)); N = normalize(N);
   let crest = nt.b * 2.0 - 1.0; let ao = nt.a; let sA = ws_tex(m, $kinds, uvZ, zx, zy); let sB = ws_tex(m, $stones, uvZ, zx, zy);
   let ash = sA.r; let salt = sA.g; let red = sA.b; let soil = sA.a; let rock = sB.g; let scree = sB.b; let roadD = (1.0 - sB.r) * 10.0;
-  let w = vec2f(${f(WIND.x)}, ${f(WIND.z)}); let across = vec2f(-w.y, w.x); let wq = vec2f(dot(at, w), dot(at, across)); let wdx = vec2f(dot(p.ddx_pos.xz, w), dot(p.ddx_pos.xz, across)); let wdy = vec2f(dot(p.ddy_pos.xz, w), dot(p.ddy_pos.xz, across));
+  const w = vec2f(${f(WIND.x)}, ${f(WIND.z)}); let across = vec2f(-w.y, w.x); let wq = vec2f(dot(at, w), dot(at, across)); let wdx = vec2f(dot(p.ddx_pos.xz, w), dot(p.ddx_pos.xz, across)); let wdy = vec2f(dot(p.ddy_pos.xz, w), dot(p.ddy_pos.xz, across));
   let slope = 1.0 - N.y; let lee = smoothstep(0.1, 0.155, slope) * smoothstep(0.1, 0.7, dot(normalize(N.xz + 1e-5), w));
   let n1 = dunes_ground_n(p, m, at * 0.011, 0.011); let n2 = dunes_ground_n(p, m, at * 0.053 + 0.31, 0.053); let n3 = dunes_ground_n(p, m, at * 0.37 + 0.67, 0.37);
   let waterline = (n1.r - 0.5) * 3.8 + (n2.g - 0.5) * 1.46 + (n3.b - 0.5) * 0.37;
