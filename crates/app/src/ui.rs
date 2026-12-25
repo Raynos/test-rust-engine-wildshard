@@ -1159,15 +1159,23 @@ fn me(e: &Engine) -> Option<Me> {
     })
 }
 
-/// What a player reads if files of the world are missing or damaged. The rest of it is there.
+/// What a player reads if files of the world are missing or damaged. The rest of it is there. The page says the same
+/// in `web/loading.js`, and there it helps to load it again.
 fn lacks(files: &[String]) -> Option<String> {
-    let first = files.first()?;
-    let more = match files.len() - 1 {
-        0 => String::new(),
-        n => format!(" and {n} more"),
+    let mut names = Vec::new();
+    for f in files {
+        let name = lands::name_of(f.split('.').next().unwrap_or(f));
+        if !names.contains(&name) {
+            names.push(name);
+        }
+    }
+    let last = names.pop()?;
+    let all = match names.len() {
+        0 => last,
+        _ => format!("{} and {last}", names.join(", ")),
     };
     Some(format!(
-        "A part of the world can't be read: {first}{more}. The app isn't whole. Get it anew."
+        "A part of the world can't be read: {all}. Everything else goes on. The app isn't whole: get it anew."
     ))
 }
 
@@ -1289,12 +1297,20 @@ mod tests {
         };
         assert_eq!(hear("something else: is odd"), None);
         let one = hear("./data/village.wshard: status 404").unwrap();
-        assert!(one.contains(": village.wshard. The app"), "{one}");
+        assert!(one.contains("read: Village. Every"), "{one}");
+        // The page has the same words.
+        let page = include_str!("../../../web/loading.js");
+        for words in [
+            "A part of the world can't be read: ",
+            ". Everything else goes on. ",
+        ] {
+            assert!(one.contains(words) && page.contains(words), "{words}");
+        }
         assert_eq!(hear("./data/village.wshard: status 404"), Some(one));
         let one = hear("the tables of ./data/village.wshard: there are none");
-        assert!(one.unwrap().contains(": village.wshard. The app"));
+        assert!(one.unwrap().contains("read: Village. Every"));
         let two = hear("no hero: ./data/spirit.wshero: status 404").unwrap();
-        assert!(two.contains("village.wshard and 1 more."), "{two}");
+        assert!(two.contains("read: Village and Spirit. Every"), "{two}");
         // As `fetcher.rs` writes them into the console.
         for said in [
             "./data/nalati.wshard: piece 1550 stays broken",
