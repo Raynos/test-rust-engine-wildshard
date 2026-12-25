@@ -346,6 +346,14 @@ have release 42's files, byte for byte. A number from an older release says so.
       by 11:00 and ride in release 45; if not, with release 46. Needs: a boat
       that follows the waves, seen from two tabs.\
       Proof: pictures from two tabs.
+      On release 44's page (`8880352b`), 25 December, with three tabs on this
+      Mac, in 3 of 10 zones, Village, Cratefall and Nalati, pictures looked at.
+      Riders lean: one bend in each zone, seen from the other tab. Nobody is
+      pale: somebody who comes later sees the two others fade in with their own
+      look after 0.75 to 1.25 s, and the pale spirit in none of 13 pictures
+      over 3 s. Broken on purpose in Cratefall, both checks turned red: the
+      rider rides straight on, and the others begin as the spirit.
+      Missing: the boat on the waves.
 - [ ] **Names over heads.**\
       Who: People. When: 25 December, 21:00, if the card is free for it by
       20:30; not at 17:30, because the first try ran on the wrong files. Needs:
