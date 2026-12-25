@@ -1,6 +1,7 @@
 # Release 41
 
-Smaller and quicker than 40: what is proven goes, and nothing waits for the recook. The zones are those of 40.
+Smaller and quicker than 40: what is proven goes, and nothing waits for the recook. The zones are those of 40, but for a new
+Mossgate and one line of Cratefall's.
 
 ## In
 
@@ -49,11 +50,17 @@ Sky Reach's abyss is left out: who falls into it on 40 or 41 is put back at its 
 
 ## In the world
 
+- **Mossgate** is cooked anew, for how it looks and where one can walk. The lift at the root no longer leaves you behind
+  when you stand or walk on it. Rock lies only on real walls now and fades into the turf; before, grassy banks turned to
+  stone with hard edges. From about 40 m away, the climbing net keeps nearly all its mesh, where 40 had lost much of it.
+  The street lamps along Mossgate are whole again. It costs a little: 5.25 ms a picture in the village
+  instead of 5.01, and 3.45 at the oak instead of 3.34, measured on one Mac at 3456 x 1964
 - **Cratefall:** at the scramble the climb reaches lower. Whoever came down at the wall's right edge fell the last 0.8 m,
   now it is 0.25 m
 
 ## Known faults
 
+- **Mossgate:** the millpond's shore just under the dam now has small teeth, seen from near
 - Driftwood: if you swim into the Maelstrom's throat, you fall to the Deep, and there is no way back up on foot. Press F
   to fly out. It is the same in 40
 
