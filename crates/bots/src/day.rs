@@ -114,6 +114,9 @@ impl Places {
     pub fn shun(&mut self, kind: usize, thing: Thing, number: usize, now: f64) {
         self.0.insert((kind, thing, number), now + SHUNS);
     }
+    pub fn forget(&mut self, kind: usize) {
+        self.0.retain(|k, _| k.0 != kind);
+    }
     fn is_open(&self, kind: usize, thing: Thing, number: usize, now: f64) -> bool {
         self.0.get(&(kind, thing, number)).is_none_or(|t| now > *t)
     }

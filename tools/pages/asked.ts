@@ -52,17 +52,24 @@ export function zonesIn(sent: Buffer): string[] {
   throw new Error('this world file has no zones');
 }
 
+/** The ways of each zone, out of the one file that has them all: `crates/bots/src/ways.rs`, `all`. */
+export function waysIn(all: Buffer): Map<string, Buffer> {
+  const out = new Map<string, Buffer>();
+  for (let at = 0; at < all.length; ) {
+    const from = at + 1 + all[at]!, to = from + 4 + all.readUInt32LE(from);
+    if (to > all.length) throw new Error('the file of the ways is cut short');
+    out.set(all.toString('utf8', at + 1, from), all.subarray(from + 4, to));
+    at = to;
+  }
+  return out;
+}
+
 export interface Known { world: string; zones: string[]; heroes: string[]; music: string[] }
 /** Which names there can be where one is put together. */
 const NAMES: Record<string, (k: Known) => string[]> = {
   'data/*.wsworld': (k) => [`data/${k.world}.wsworld`],
   'data/*.kinds': (k) => [`data/${k.world}.kinds`],
-  'data/*.ways': (k) => [`data/${k.world}.ways`],
-  'data/*.winds': (k) => [`data/${k.world}.winds`],
-  'data/*.water': (k) => [`data/${k.world}.water`],
-  'data/*.carries': (k) => [`data/${k.world}.carries`],
-  // In `village.js`: the three before this one.
-  'data/*.*': (k) => ['winds', 'water', 'carries'].map((e) => `data/${k.world}.${e}`),
+  'data/*.wsways': (k) => k.zones.map((z) => `data/${z}.wsways`),
   'data/*.wshard': (k) => k.zones.map((z) => `data/${z}.wshard`),
   'data/*.walk': (k) => k.zones.map((z) => `data/${z}.walk`),
   'data/*.tables': (k) => k.zones.map((z) => `data/${z}.tables`),
@@ -119,13 +126,13 @@ export async function lives(page: string, data: string, world: string): Promise<
   try {
     const bind = new Function('self', `${readFileSync(join(page, 'village.js'), 'utf8')}\n;return wasm_bindgen;`)({});
     await bind({ module_or_path: read(join(page, 'life_bg.wasm')) });
-    const sent = readFileSync(join(data, `${world}.wsworld`)), zones = zonesIn(sent).map((z) => z.replace(/\.wshard$/, '')), ways = read(join(data, `${world}.ways`));
-    const texts = ['winds', 'water', 'carries'].map((e) => join(data, `${world}.${e}`)).map((f) => existsSync(f) ? readFileSync(f, 'utf8') : '');
+    const sent = readFileSync(join(data, `${world}.wsworld`)), zones = zonesIn(sent).map((z) => z.replace(/\.wshard$/, ''));
     const village = new bind.Village(new Uint8Array(sent), 0, 1);
     for (const zone of zones) {
       // Bytes 224 to 240 of a zone's file are the first half of its `root_hash`. Without its movers nobody rides here.
       const none = new Uint8Array(), root = read(join(data, `${zone}.wshard`)).subarray(224, 240);
-      if (village.open(zone, root, ...texts, none, none, ways) < 0) wrong.push(`nobody would live in ${zone}: ${village.notes().join(', ') || `${world}.ways has none for it`}`);
+      const [walk, ways] = [readFileSync(join(data, `${zone}.walk`), 'utf8'), read(join(data, `${zone}.wsways`))];
+      if (village.open(zone, root, walk, none, none, ways) < 0) wrong.push(`nobody would live in ${zone}: ${village.notes().join(', ') || 'it has no ways'}`);
     }
     village.should_be(20);
     // Half a minute, in steps of 50 ms. What is solid can't be had here, so they only stand and walk on their ways.

@@ -423,6 +423,8 @@ still downloaded ahead at full speed, seen or not.
 - *On foot* (`texts.rs`, `Feet::lets_go`): the winds, water, loose things and lifts of a kind come as `name.walk` for
   the 5 x 5, and go three cells away, once its solid shapes have gone too. Its ground counts as missing until they are
   there, so nobody stands on the ground of a sea or falls past a lift.
+- *The inhabitants* of a page without a server (`Life::close`) learn a zone's `name.walk` and `name.wsways` when the
+  player is in the 3 x 3, and forget it once it isn't in the 5 x 5 and none of them is there.
 - *Three answers:* the bytes, "broken for good", and "late", after which the seat is given back. Each
   carries the page's turn and the seat's, since a lost card starts the seats' turns at 0 again.
 - *Facts by rung:* 0 `head`, `spaces`. 1 `skies`, `materials`, `looks`, `jobs`, `lamps`,

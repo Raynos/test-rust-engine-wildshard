@@ -23,18 +23,27 @@ self.onmessage = async ({ data: first }) => {
     if (!got.ok) throw new Error(`${path}: ${got.status}`);
     return got[kind]();
   };
-  let village, texts, ways;
+  let village;
+  /** Zones whose own texts are here too, and what the page is told of a kind that it shall bring again. */
+  const ready = [], FORGOTTEN = -1;
+  const again = (kind) => self.postMessage([kind, FORGOTTEN]);
+  /** What a zone says besides its file, and its ways. Where it has none nobody lives. */
+  const learn = async (zone) => {
+    try {
+      const [walk, ways] = await Promise.all([file(`./data/${zone.zone}.walk`, "text"), file(`./data/${zone.zone}.wsways`, "arrayBuffer")]);
+      ready.push({ ...zone, walk, ways: new Uint8Array(ways) });
+    } catch (e) {
+      // Without a line it is worth another try, and else not.
+      if (!/: 4\d\d$/.test(e.message)) setTimeout(again, 5000, zone.kind);
+    }
+  };
   /** The page's number of each zone, by the number here. */
   const numbers = new Map();
   /** What the page was asked for: its number of the zone, which shape, and when. */
   const open = new Map();
   try {
-    const [code, plan, all, ...told] = await Promise.all([
-      file("./life_bg.wasm", "arrayBuffer"), file(`./data/${world}.wsworld`, "arrayBuffer"), file(`./data/${world}.ways`, "arrayBuffer"),
-      ...["winds", "water", "carries"].map((e) => file(`./data/${world}.${e}`, "text").catch(() => "")),
-    ]);
+    const [code, plan] = await Promise.all([file("./life_bg.wasm", "arrayBuffer"), file(`./data/${world}.wsworld`, "arrayBuffer")]);
     await wasm_bindgen({ module_or_path: code });
-    [texts, ways] = [told, new Uint8Array(all)];
     village = new wasm_bindgen.Village(new Uint8Array(plan), began, seed);
     if (phone) village.only_boards();
     village.hear(hello);
@@ -53,9 +62,15 @@ self.onmessage = async ({ data: first }) => {
     if (n !== draws) [draws, drew] = [n, at];
     if (at - last < every * 0.5 || at - drew > 2000) return;
     last = at;
-    for (const { zone, root, movers, keys, kind } of zones.splice(0, 1)) {
-      const number = village.open(zone, root, ...texts, movers, keys, ways);
+    zones.splice(0).forEach(learn);
+    for (const { zone, root, movers, keys, kind, walk, ways } of ready.splice(0, 1)) {
+      const number = village.open(zone, root, walk, movers, keys, ways);
       if (number >= 0) numbers.set(number, kind);
+    }
+    const left = village.close();
+    if (left >= 0) {
+      again(numbers.get(left));
+      numbers.delete(left);
     }
     // The page may have lost its card, and with it what it was asked. "It can't be had" would hold for good.
     for (const ask of open.values()) if (at - ask[2] > 10_000) {

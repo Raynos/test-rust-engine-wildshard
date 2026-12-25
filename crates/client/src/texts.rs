@@ -26,19 +26,24 @@ pub struct Texts {
 /// The first line of each part.
 const HEADS: [&str; 3] = ["winds 1", "water 1", "carries 1"];
 
+/// The winds with the loose things, the water, and what carries people, each as a text of its own or empty.
+pub fn parts(text: &str) -> [String; 3] {
+    let mut parts = [const { String::new() }; 3];
+    let mut now = None;
+    for line in text.lines() {
+        now = HEADS.iter().position(|h| *h == line.trim()).or(now);
+        if let Some(i) = now {
+            parts[i] += line;
+            parts[i].push('\n');
+        }
+    }
+    parts
+}
+
 impl Texts {
     /// From the texts of the parts, one after another. A part with a fault is left out, and the others hold.
     pub fn read(text: &str) -> (Texts, Vec<String>) {
-        let mut parts = [const { String::new() }; 3];
-        let mut now = None;
-        for line in text.lines() {
-            now = HEADS.iter().position(|h| *h == line.trim()).or(now);
-            if let Some(i) = now {
-                parts[i] += line;
-                parts[i].push('\n');
-            }
-        }
-        let [winds, water, carries] = parts;
+        let [winds, water, carries] = parts(text);
         let mut faults = Vec::new();
         let mut all = Texts::default();
         if !winds.is_empty() {

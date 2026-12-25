@@ -8,6 +8,7 @@ import { closeSync, copyFileSync, cpSync, existsSync, mkdirSync, openSync, readF
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { constants, zstdCompress, zstdDecompressSync } from 'node:zlib';
+import { waysIn } from './asked.ts';
 import { LATE, online } from './online.ts';
 import { lacksShade } from './shade.ts';
 
@@ -78,13 +79,21 @@ for (const zone of names.filter((n) => n.endsWith('.wshard'))) {
   if (!existsSync(join(data, walk))) throw new Error(`no ${walk}: nobody could swim or use a lift there. This build's program tables makes it, given the world file`);
   names.push(walk);
 }
-// Nobody lives in a zone without ways of its own, and the page says nothing of it. So it is said here.
+// Nobody lives in a zone without ways of its own, and the page says nothing of it. So it is said here. A page takes those
+// of the zones that it is in. The one file of all of them, like the world's three texts, stays online for pages that were
+// open before.
 const ways = existsSync(join(data, `${world}.ways`)) ? readFileSync(join(data, `${world}.ways`)) : Buffer.alloc(0);
 const empty = names.filter((n) => n.endsWith('.wshard') && !ways.includes(rootOf(join(data, n))));
 if (empty.length) console.log(`no ways in ${world}.ways for ${empty.join(' ')}: nobody will live there. \`cargo run --release -p bots --bin ways -- --data ${data}\` makes them, after \`tables\``);
 if (!names.some((n) => n.endsWith('.wshard'))) throw new Error(`${names[0]} names none of the shards in ${data}`);
 let bytes = 0;
 const pack = promisify(zstdCompress), { ZSTD_c_compressionLevel: LEVEL, ZSTD_c_checksumFlag: SUM, ZSTD_c_windowLog: BACK } = constants;
+const each = waysIn(ways);
+for (const zone of names.filter((n) => n.endsWith('.wshard')).map((n) => n.replace('.wshard', ''))) {
+  const own = each.get(zone) ?? Buffer.alloc(0);
+  writeFileSync(join(out, 'data', `${zone}.wsways`), own);
+  bytes += own.length;
+}
 await Promise.all(names.map(async (name) => {
   const to = join(out, 'data', name);
   if (/\.(wsworld|tables)$/.test(name)) {

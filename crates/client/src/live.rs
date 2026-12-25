@@ -42,6 +42,8 @@ const PLACES: u32 = 32;
 const PLACE: u32 = 8192;
 const _: () = assert!(News::MOST_BYTES <= PLACE as usize);
 const _: () = assert!(Things::MOST_BYTES <= PLACE as usize);
+/// In place of a solid shape: they have let this kind of zone go, and hear of it again once the player is near.
+const FORGOTTEN: u32 = u32::MAX;
 /// More than this many behind, the page was asleep, and begins anew with the last.
 const BEHIND: i32 = PLACES as i32 - 8;
 /// Own states, so that the one that is being sent isn't written over.
@@ -385,7 +387,10 @@ impl Home {
             let _ = self.side.line._worker.post_message(&zone);
             break;
         }
-        if let Some([kind, what]) = self.asks.borrow_mut().pop_front() {
+        let asked = self.asks.borrow_mut().pop_front();
+        if let Some([kind, FORGOTTEN]) = asked {
+            self.zones.retain(|k| *k != kind);
+        } else if let Some([kind, what]) = asked {
             let ask = match what.checked_sub(1) {
                 None => touch::Ask::Tables { zone: kind },
                 Some(page) => touch::Ask::Page { zone: kind, page },

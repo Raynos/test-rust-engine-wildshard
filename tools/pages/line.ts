@@ -13,6 +13,7 @@ import type { AddressInfo } from 'node:net';
 import { extname, join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { createGzip } from 'node:zlib';
+import { waysIn } from './asked.ts';
 import { online, renamed } from './online.ts';
 
 const TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'application/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8', '.wasm': 'application/wasm', '.webp': 'image/webp', '.m4a': 'audio/mp4', '.mp3': 'audio/mpeg', '.png': 'image/png', '.jpg': 'image/jpeg' };
@@ -42,7 +43,9 @@ export async function serve(dist: string, data: string, work: string, card = tru
     files.set(name, { path: text ? undefined : path, text, size, packedSize: 0, tag: `${Math.floor(s.mtimeMs).toString(16)}-${size.toString(16)}`, changed: s.mtime.toUTCString() });
   };
   for (const n of readdirSync(dist)) add(n, join(dist, n));
-  for (const n of readdirSync(data)) if (/\.(wshard|wsworld|kinds|winds|water|carries|walk|ways|tables|wshero|m4a|json|bin)$/.test(n)) add(`data/${n}`, join(data, n));
+  for (const n of readdirSync(data)) if (/\.(wshard|wsworld|kinds|winds|water|carries|walk|ways|wsways|tables|wshero|m4a|json|bin)$/.test(n)) add(`data/${n}`, join(data, n));
+  // `prepare.ts` puts the ways of each zone beside it. A folder that it hasn't seen has only those of all zones.
+  for (const n of readdirSync(data)) if (n.endsWith('.ways')) for (const [zone, own] of waysIn(readFileSync(join(data, n)))) if (!files.has(`data/${zone}.wsways`)) add(`data/${zone}.wsways`, join(data, n), own);
   // The folder of a page that is online already, as `prepare.ts` left it, goes out as it is.
   const pages = existsSync(join(dist, 'isolate.js')) ? Object.fromEntries(['index.html', 'page.html', 'isolate.js'].filter((n) => files.has(n)).map((n) => [n, readFileSync(join(dist, n), 'utf8')])) : online(dist, data);
   // The page's workers get an ear, and it has to know them as they are then.
