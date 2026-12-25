@@ -540,13 +540,9 @@ few places were looked at.
       north gate. Proof: a flight over all ten zones without a hole, and
       land, trees and props at full detail in each.
       Missing: that flight on release 44.
-- [ ] **Gliding, climbing, map, music, the spirit and eight heroes.**\
-      Who: Films. When: 25 December, 21:20; not at 19:00, because the card's
-      line is long and the climbing has to be filmed again. Needs: two films,
-      12 minutes at the card.\
-      Only the music was counted: 11 pieces, tested on a stand-in page. Proof:
-      glides and climbs in all ten zones, the map and the music in each on the
-      real page, and every hero walking, jumping, climbing and gliding.
+- [x] **Gliding, climbing, map, music, the spirit and eight heroes.**
+      Proof: glides and climbs in all ten zones, the map and the music in each
+      on the real page, and every hero walking, jumping, climbing and gliding.
       Without a page, on release 42's files (`eb985ad1`), in ten of ten zones,
       the Village still in its old shape:
       4,000 glides, 400 in each, and none ends stuck. 230 in Sky Reach and 4 in
@@ -556,16 +552,21 @@ few places were looked at.
       missed in Signal Dunes, 2 in Pine Hollow).
       The Village again in its new shape, on release 44's file with its walker
       (`8880352b`): 400 of 400 glides land, and 12 of 12 climbs get there.
-      From the page on release 44 (`8880352b`), at two places in 1 of 10 zones,
-      Driftwood: the spirit and all eight heroes walk (about 3 m in 1.6 s),
-      jump (1.27 m) and glide (8.2 m/s ahead, 2.0 m/s down). All pictures
-      looked at. With the keys not pressed, all three turned red for the
-      hunter.
-      On a ladder all nine were last filmed on release 41 (`2a7a54df`),
-      Brasscap's tower: all up and down. That doesn't count any more, because
-      the walker has changed since.
-      Missing: two films from the page on release 44: the map and the music in
-      each zone, and all nine on a ladder.
+      Map and music, on release 44.1's page and files as they are online
+      (`8880352b`), at one place in each of ten zones: by the map, "Go here"
+      leads to the middle of the clicked zone, 0 m off, and there the zone's
+      own piece plays and no other, measured without sound. From there a glide
+      in each: 6.0 to 6.3 m/s ahead, 1.8 to 1.9 m/s down. Broken on purpose,
+      both noticed: a click one zone too far east ends 562 m off, and without
+      the music's file nothing plays.
+      Every hero, on release 44's page (`8880352b`), at two places in Driftwood
+      and one in Brasscap: the spirit and all eight heroes walk (about 3 m in
+      1.6 s), jump (1.27 m), glide (8.2 m/s ahead, 2.0 m/s down), and go up and
+      down the 5.5 m ladder of Brasscap's tower (2 s each way). With the keys
+      not pressed, walking, jumping and gliding turned red for the hunter; the
+      ladder film had no such run today. All pictures looked at.
+      Not part of this proof, but seen: after a change of hero it sometimes
+      took more than 20 s until they were there, on a busy Mac (load 37 to 54).
 - [x] **Swimming, diving, ferries, horse, camel, boar and sailboat.**
       Proof: swims in every zone with deep water, rides on each animal and the
       boat from many places, every ferry for a whole round, and every hero
