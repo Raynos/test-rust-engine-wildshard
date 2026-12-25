@@ -1343,3 +1343,7 @@ some 40 to 70 m of the player as near shade, and leaves it dark. Ours counts onl
   sheets outside the stairwell's west, north and east walls. Close up the real walls hide
   it. **Proof it needs:** the same pictures, and a walk down the stair and back on which
   no sheet shows.
+- **All zones, the dark frame of the picture:** two numbers per zone, how much darker the
+  corners are and from where on. They stand in the page now (`FRAMES` in
+  `crates/client/src/world.rs`), fitted to the originals. They belong into the zone's file,
+  so that whoever writes a zone can set them. `SHADE` and `SHADOWS` beside them as well.

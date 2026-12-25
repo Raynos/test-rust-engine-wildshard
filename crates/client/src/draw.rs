@@ -323,6 +323,8 @@ struct App {
     show_hidden: bool,
     /// `Params::sun`, or what `testMode` says instead.
     sun: u32,
+    /// `Params::frame`, or what `testMode` says instead.
+    frames: bool,
     names: bool,
     /// Colours that a zone's own shader lacks: `View::show_missing` and `View::lose_near`.
     show_missing: bool,
@@ -412,6 +414,7 @@ impl App {
             self.detail_from = <&Pose>::try_from(&from[..]).ok().map(|p| camera_at(p).at);
             // The shadow picture in the same page with and without, to find out what it costs: `Params::sun`.
             self.sun = n("sun").map_or(self.params.sun, |s| s as u32);
+            self.frames = n("frame").map_or(self.params.frame, |f| f != 0.0);
             self.part = n("size").filter(|&s| s > 0.0).map(|s| s as f32);
             if let Some(r) = &mut self.renderer {
                 r.show_counter(n("block").unwrap_or(0.0) as u32);
@@ -1247,6 +1250,7 @@ impl App {
             && r.has_room()
         {
             w.still = self.still;
+            w.frames = self.frames;
             w.look(turn * Vec3::NEG_Z);
             // If its file fails, nobody comes, and the one that stands there stays.
             let wants = self.horses && self.walking && self.hero.have_horse(self.steed) != GONE;
@@ -2050,6 +2054,7 @@ async fn run(
         still_at: STILL_AT,
         show_hidden: false,
         sun: params.sun,
+        frames: params.frame,
         names: false,
         show_missing: false,
         lose_near: false,
