@@ -91,3 +91,13 @@ fn the_cook_stops_at_such_a_shader() {
     let e = cook::cook(&b.finish(), &Default::default()).err().expect("refused");
     assert!(e.contains("shader rope: ") && e.contains("line 2 of its WGSL"), "{e}");
 }
+
+/// `PACKS="a.wspack b.wspack" cargo test -p cook --test browsers` takes real ones as well, without cooking them.
+#[test]
+fn real_packs_are_taken() {
+    for path in std::env::var("PACKS").unwrap_or_default().split_whitespace() {
+        let pack = Pack::read(&std::fs::read(path).expect("a file")).expect("a pack");
+        println!("{path}: {} shaders", pack.json.shaders.len());
+        take(&pack).unwrap_or_else(|e| panic!("{path}: {e}"));
+    }
+}
