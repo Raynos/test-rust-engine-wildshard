@@ -69,11 +69,12 @@ fn far_land(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Far {
   let course = @D(m, wall, wx, wy, vec2f(.04545455, .1), vec2f(0.0));
   let yy = wp.y + (@N(m, xz, gx, gy, .00322581, 0.0).r - .5) * 16.0 + (@N(m, xz, gx, gy, .02173913, 0.0).g - .5) * 3.0;
   // The points know the strata as they are over some twenty metres; what is finer comes from the picture.
-  let beds = clamp(@rock(m, yy, p.ddx_pos.y, p.ddy_pos.y) / max(@rock(m, yy, 20.0, 20.0), vec3f(.01)), vec3f(.4), vec3f(2.0));
+  // The last numbers are the mean of this over the picture, so that it makes no face brighter or darker as a whole.
+  let beds = clamp(@rock(m, yy, p.ddx_pos.y, p.ddy_pos.y) / max(@rock(m, yy, 20.0, 20.0), vec3f(.01)), vec3f(.4), vec3f(2.0)) / vec3f(.98, .93, .89);
   let face = ws_tex(m, $noise, vec2f((wp.x + wp.z) / 23.0, wp.y / 90.0), vec2f((gx.x + gx.y) / 23.0, p.ddx_pos.y / 90.0), vec2f((gy.x + gy.y) / 23.0, p.ddy_pos.y / 90.0)).g;
-  // As in surface_land. .8 is about its mean over the pictures.
+  // As in surface_land. .884 is its mean over the pictures.
   let tone = (1.0 - smoothstep(.56, .78, face) * .42) * (column.g * .3 + .85) * (course.g * .2 + .9)
-    * (1.0 - @fall(0.0, max(.3, min(p.dist, 240.0) * .0035), blk.z) * .4) * (1.0 - smoothstep(.3, .7, column.r) * .08) * (1.0 - course.r * .09) / .8;
+    * (1.0 - @fall(0.0, max(.3, min(p.dist, 240.0) * .0035), blk.z) * .4) * (1.0 - smoothstep(.3, .7, column.r) * .08) * (1.0 - course.r * .09) / .884;
   let side = normalize(vec3f(sn.z, 0.0, -sn.x) + vec3f(1e-4, 0.0, 0.0));
   let toSun = (dot(side, ${SUN}) * (blk.x - .5) + (blk.y - .5) * ${SKY.towards[1].toFixed(5)}) * 2.0;
   let tint = mix(vec3f(.84, .74, .8), vec3f(1.12, 1.2, 1.02), smoothstep(-.5, .5, toSun)) / vec3f(.98, .97, .91);
