@@ -50,8 +50,14 @@ Sky Reach's abyss is left out: who falls into it on 40 or 41 is put back at its 
 - **Cratefall:** at the scramble the climb reaches lower. Whoever came down at the wall's right edge fell the last 0.8 m,
   now it is 0.25 m
 
+## Known faults
+
+- Driftwood: if you swim into the Maelstrom's throat, you fall to the Deep, and there is no way back up on foot. Press F
+  to fly out. It is the same in 40
+
 ## Moved to 42
 
+- **Driftwood:** a way out of the Deep first, then the ledge at the Maelstrom's throat
 - **The small files for winds, water, lifts and ways are kept by the page like everything else.** Today only the browser
   keeps them, for ten minutes, so each later visit fetches 0.2 MB again. After that a return visit fetches nothing.
   They have to go into the page's own list of files with their sums (`tools/pages/online.ts`, `isolate.js`), so that a
