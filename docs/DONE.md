@@ -15,6 +15,8 @@ this file, and the one thing it still needs. An hour is a plan, not a promise.
 Online is release 43 since 25 December, 13:58: page `9c046546`, engine
 `8f7d6485`. Only the Village's file is new in it. The other nine zones have
 release 42's files, byte for byte. A number from an older release says so.
+Release 44 has a new Village. Its Signal Dunes differs from 43's only in three
+shader texts, so walks, climbs, holes and sizes counted there still count.
 
 ## Speed
 
@@ -493,7 +495,8 @@ few places were looked at.
       Only the music was counted: 11 pieces, tested on a stand-in page. Proof:
       glides and climbs in all ten zones, the map and the music in each on the
       real page, and every hero walking, jumping, climbing and gliding.
-      Without a page, on release 42's files (`eb985ad1`), in ten of ten zones:
+      Without a page, on release 42's files (`eb985ad1`), in ten of ten zones,
+      the Village still in its old shape:
       4,000 glides, 400 in each, and none ends stuck. 230 in Sky Reach and 4 in
       Driftwood fell out and were put back; in Sky Reach one step of one glide
       was inside something. Of 3,000 climbs by walking up 2,984 got there (12
