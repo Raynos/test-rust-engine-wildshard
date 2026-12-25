@@ -726,6 +726,8 @@ mod native {
                                 t.cpu.iter().sum::<u64>() as f64 / n as f64 / 1e3, t.cpu[n * 99 / 100] as f64 / 1e3, t.cpu[n - 1] as f64 / 1e3, (t.brain.view_woken - woken) as f64 / f64::from(frames));
                             t.settle(at, dir(0.8, pitch), 10.0, false);
                             holds(&mut t.brain, &world.names[kind], cell, name, what);
+                            let (n, most) = check::holes(&t.brain);
+                            println!("HOLES {} {cell:?} {name} after {what}: {} missing, {} whose coarser one isn't drawn, {} of which it shows nothing (at most {:.2} px, box {:.1} m); {} models, {} copies, {} from the far shape", world.names[kind], n[0], n[1], n[2], most[0], most[1], n[3], n[4], n[5]);
                             println!("ABSENT {} {cell:?} {name}: at rest after {what} {:?}, behind {:.2}, pages full {:.2}", world.names[kind], check::absent(&t.brain), t.brain.stats.behind, t.brain.stats.full[0]);
                         }
                         if args.iter().any(|a| a == "--pan") {

@@ -1090,3 +1090,38 @@ pub fn finds_each(b: &mut Brain, most: usize, coarser: bool) -> [u32; 3] {
     (b.soft_load, b.soft_seen) = kept;
     out
 }
+
+/// Of what is missing in view: how many, how many whose coarser one isn't drawn, how many of which that one shows nothing at all, and the most
+/// pixels and metres across among those; then models, copies, and those that hang from a zone's far shape.
+pub fn holes(b: &Brain) -> ([u32; 6], [f32; 2]) {
+    let (mut out, mut most) = ([0; 6], [0.0f32; 2]);
+    let mut done = std::collections::HashSet::new();
+    for n in b.nodes.iter().filter(|n| n.is(USED) && n.is(ON) && !n.is(FIXED)) {
+        let a = &b.pages.assets[n.asset as usize];
+        let mut list = a.kids;
+        for bit in 0..if a.has_record { usize::from(a.kids_n) } else { 0 } {
+            let k = b.kid_lists.step(&mut list, bit);
+            if n.kids >> bit & 1 == 1 {
+                continue;
+            }
+            let (at, bx) = (b.local(n.cell), k.bounds());
+            let d = box_dist(at, &bx).max(if k.tier & MODEL != 0 { b.nearest(at, n.cell, k.group, false) } else { 0.0 });
+            let (reach, cap) = b.reach_of(&k, n.reach, n.cap);
+            let held = b.seats.held(b.places[n.cell as usize].content, Needing::of(&k), tighter(n.tight));
+            let far = b.far(&b.soft, [reach, cap], true).min(held);
+            if b.sees(n.cell, &bx) && d < far * 0.9 && b.by_key.get(key(n.cell, k.group)).is_none() && done.insert([n.cell, k.group]) {
+                out[0] += 1;
+                out[1] += u32::from(n.w <= 0.0);
+                if k.coarse == 0 {
+                    out[2] += 1;
+                    most[0] = most[0].max(b.cfg.limit_px * b.whole(reach) / d.max(1.0));
+                    most[1] = most[1].max(len(std::array::from_fn(|i| bx[i + 3] - bx[i])));
+                }
+                out[3] += u32::from(k.tier & MODEL != 0);
+                out[4] += u32::from(k.tier & crate::meta::COPIES != 0);
+                out[5] += u32::from(n.group == b.zones[b.places[n.cell as usize].content as usize].top.group);
+            }
+        }
+    }
+    (out, most)
+}
