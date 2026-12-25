@@ -14,6 +14,8 @@ Smaller and quicker than 40: what is proven goes, and nothing waits for the reco
 - **While the server refuses,** the inhabitants' files and the heroes wait behind the same pause as the page's own
 - **No time left in the corner before there is a sound one.** It said 27 minutes first and 2 minutes half a minute later
 - **The middle pool** fills gaps in turns too, and a page that went down to smaller pools tries the larger ones again
+- **Whoever lands and stands still** is seen by others looking where their own eyes do, not along their last flight. This
+  only shows where people see each other, which the public page doesn't have
 
 | 20 Mbit/s, 120 ms a request | 40 | 41 |
 | --- | --- | --- |
@@ -23,8 +25,8 @@ Smaller and quicker than 40: what is proven goes, and nothing waits for the reco
 | Longest wait after a landing | 1.7 s | 0 s |
 | At the mill race with 10 Mbit/s | 1.6 s | 0 s |
 
-How long the picture takes to get sharp after a landing stays the same: 17.0 s with 41 and 17.9 s with 40, on the same
-line, as the mean of three runs each. In the first minute 41 asks for 1 % more files (2,827 instead of 2,805).
+How long the picture takes to get sharp after a landing stays the same: 17.3 s with 41 and 17.7 s with 40, on the same
+line, as the mean of four runs each. So does the number of files asked for in the first minute (2,774 and 2,826).
 
 ## On phones
 
