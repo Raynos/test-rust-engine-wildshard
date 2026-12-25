@@ -920,6 +920,34 @@ and with jumps. How many got no further:
 - **Proof:** `stroll` with HOLDS=1 and these places holds nobody, and SECS=60 finds no
   stuck walker in 600.
 
+## 35. Driftwood: the sea ends before the Maelstrom's wall
+
+**Not built. For 42.** `brims` finds water in open air at 126 places in the file of 40,
+round 110..170, -14.1, -176..-114. All 126 are the edge of the Maelstrom's throat: a ring
+round 140, -145, the last wet cell 32.0 to 33.8 m from its middle, the first dry one 30.0
+to 32.0 m. No water stands over land.
+
+- **What is meant:** the throat is open, with a wall of standing water round it. That
+  wall is drawn: 32 m from the middle at the lip (y -15.25), 28 m from y -57.6 on down.
+- **What is wrong:** the water one swims in ends at 32 m at every depth (`swimming` in
+  `zones/driftwood/src/sea-mesh.ts` asks for `MAELSTROM.rWall`). In the room it ends at
+  `rHole`, 28 m (`Sea.inHole`). So between 28 and 32 m, behind the drawn wall and in the
+  middle of the sea, there is only air, and under it the sea's floor at y -80. That floor
+  is solid all the way round, measured at 24 places each at 28.5, 29.5, 30.5 and 31.5 m.
+  So one should fall up to 65 m there and stand dry; that follows from the file, nobody
+  has played it.
+- **Cure:** in that ring the water stands as high as the drawn wall does there:
+  `const t = .4 * (1 - ((r - rHole) / (rWall - rHole)) ** (1 / 2.6))`, height
+  `top + (foot - top) * t` with `top` and `foot` of `throat()`, and no water only for
+  `r < rHole`. The curve belongs in one function for both.
+- **Tried on the list of water alone,** not in a cook: 188 cells more, from -15.4 down to
+  -52.3, and water at all 96 of those places instead of at 6.
+- **What stays:** `brims` still finds 110 places, all at the wall of the throat, since that
+  opening is meant. The check has to be told of it: a circle that the zone names, inside
+  which water may end in the open.
+- **Proof:** the 96 places have water; `brims` finds nothing outside the circle; a picture
+  from the page of somebody who swims 30 m from the middle, 20 m under the lip.
+
 ## The ten packs
 
 Built from main on 24 December, about 10:00, and Glowfen, Driftwood, Pine Hollow,
