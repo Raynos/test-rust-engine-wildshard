@@ -69,6 +69,8 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   if (end != 0u && rank + 1u >= end) { return; }   // copies rank right after their land
   let copies = page + (ws_pages[page + 4u] >> 16u) / 4u;
   let mover = bitcast<i32>(ws_pages[page + 7u]);
+  // What goes round throws no shadow, as in the cook: the shadow picture stays for seconds, and would hold it still.
+  if (mover >= 0 && ws_frame.soft.w < 0.0) { return; }
   if (mover < 0) {
     // Most pages are beside or behind the eye, and would fill the list of copies.
     let away = vec2f(cell.cell - ws_frame.cam_cell.xy) * CELL;

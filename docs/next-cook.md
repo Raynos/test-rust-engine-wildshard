@@ -1374,3 +1374,32 @@ release 41 it is a smooth brown slope with a few scattered straws on it. The sha
 **To find out first:** whether the straws were thinned when the zone was made lighter, or whether the coarse steps lose
 them near by already. Goes together with 31, the same straws. **Proof it needs:** the near pair beside the film, and from
 25 and 60 m, with the price in the card's clocks. The grass in front of the house is missing in the same picture.
+
+### 43. Seen while the shadow picture was made
+
+- **All zones, the dark frame of the picture:** two numbers per zone, how much darker the
+  corners are and from where on. They stand in the page now (`FRAMES` in
+  `crates/client/src/world.rs`), fitted to the originals. They belong into the zone's file,
+  so that whoever writes a zone can set them. `SHADE` and `SHADOWS` beside them as well.
+- **Signal Dunes, the foot of the dome house:** seen from -32, -4, 50 (the far picture),
+  the tops of two or three footing stones show as a flat grey-blue strip along the
+  wall. The original's ground covers them. Release 41 has them at the same place, only
+  dark; with the shade of release 43 they are easier to see. One house looked at. Why the
+  ground lies lower there wasn't looked into.
+- **What throws no shadow has to say so.** Since release 43 a zone can take its shadows from
+  a picture drawn from the sun, and everything solid that stands still is in it. The rooms
+  say for each thing whether it throws one (`castShadow`), and our files don't carry it: the
+  SDK only hands it on from a mesh to its repeats (`packages/sdk/src/repeats.ts:198`). To do:
+  a mark on each part, set from the room's `castShadow`, that keeps it out of the shadow
+  picture and out of the baked sun. Seen without it: dark fringes under the grass that hangs
+  over Driftwood's cliff, near the camp. (Its cable's line on the sand is another matter. The
+  room lets that cable throw a shadow, `render/traversalFx.ts:216`. In our world the
+  cable runs over the beach, and in the room it doesn't, so there the mark must be set by hand.)
+- **Pine Hollow, the wood is too bright in the shade,** by 22 % in release 41 at
+  119.1, 9.8, 133.8. The room dims the light of the sky by the dark places in its
+  textures, in full (`src/core/gfx.ts:175`), and leaves the sun alone. Ours takes half of that,
+  and off everything, the sun too: `mix(1.0, ao, 0.5)` in `shaders/ground.ts:42`, `kit.ts:16`,
+  `cover.ts:78`, `tree.ts:75` and `:114`. The moss lets 48 % through on the mean and the needles
+  69 %; ours come to 74 % and 84 %. To do: leave the colour whole and take the missing part off
+  the sky's light alone, where `SKYLIGHT` in `shaders/light.ts` gives it back. Only text of
+  shaders changes. Worked out from the source, not tried yet.

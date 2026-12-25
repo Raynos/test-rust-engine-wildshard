@@ -3,7 +3,7 @@
 //! It covers a square round the camera and is drawn with the same steps as the picture itself, only that the
 //! sun looks and not the eye. The detail is still judged from the camera, so what throws a shadow has the shape
 //! that is seen. The world stands still in it, without wind. So it is drawn again only when the camera has gone
-//! some way, or when something else is loaded.
+//! some way, or when something else is loaded. From high up less of it is read and it is drawn less often: `reach`.
 //!
 //! `ws_sun` in entry.wgsl reads it, for the zones that ask for it: `ZoneRow::light`. Outside of the square the
 //! baked sun goes on.
@@ -12,17 +12,37 @@ use glam::{DVec3, Vec3};
 
 use crate::rows::{CELL_METRES, FrameRow, View};
 
-/// Pixels each way.
-pub const EDGE: u32 = 4096;
 /// Metres from the middle to a side.
 const HALF: f64 = 90.0;
 /// Metres towards the sun, and away from it, in which things count.
 const ABOVE: f64 = 800.0;
 const BELOW: f64 = 400.0;
-/// It is drawn again when the camera is this many metres from its middle.
-const GONE: f64 = 8.0;
+/// How far to the side of the camera it is read, in metres, at most. The camera may go from its middle as far as
+/// that leaves room, and then it is drawn again: `room`.
+const REACH: f32 = 80.0;
+/// So much less far for each metre that the camera is above the ground, from `LOW` metres on.
+const LESS: f32 = 0.4;
+const LOW: f32 = 10.0;
+/// Metres at its edge that are never read, for the soft edge of a shadow.
+const EDGE: f64 = 2.0;
+/// Metres that the reach changes from one picture to the next, at most.
+const EASE: f32 = 2.0;
 /// Pictures between two of them, if only what is loaded has changed.
 const REST: u64 = 45;
+
+/// How far it is to be read from a camera so high above the ground. `was`: how far it was read in the last picture.
+///
+/// Whoever flies is fast, and what is further off than `REACH` has the baked sun anyway. So it is of no use from high
+/// up, and in between it may be read less far, to be drawn less often.
+pub fn reach(high: f32, was: Option<f32>) -> f32 {
+    let to = (REACH - LESS * (high - LOW).max(0.0)).max(0.0);
+    was.map_or(to, |was| to.clamp(was - EASE, was + EASE))
+}
+
+/// How far the camera may be from its middle.
+fn room(reach: f32) -> f64 {
+    HALF - EDGE - reach as f64
+}
 
 /// Where the drawn one is.
 #[derive(Clone, Copy)]
@@ -32,6 +52,8 @@ pub struct Stands {
     up: DVec3,
     /// Its middle along `right`, `up` and to the sun, in metres of the whole world.
     middle: DVec3,
+    /// Pixels each way.
+    edge: u32,
     pub frame: u64,
     /// `Pools::changes` then.
     pub changes: u64,
@@ -44,17 +66,17 @@ impl Stands {
         let sun = to_sun.as_dvec3().normalize();
         let right = sun.any_orthonormal_vector();
         let up = sun.cross(right);
-        let pixel = 2.0 * HALF / EDGE as f64;
+        let pixel = 2.0 * HALF / view.sun_edge as f64;
         let whole = |v: f64| (v / pixel).round() * pixel;
         let middle = DVec3::new(whole(right.dot(here)), whole(up.dot(here)), sun.dot(here));
-        Stands { to_sun, right, up, middle, frame, changes }
+        Stands { to_sun, right, up, middle, edge: view.sun_edge, frame, changes }
     }
 
     /// Does it still do? `more`: there is something it doesn't have.
-    pub fn stays(&self, view: &View, to_sun: Vec3, frame: u64, more: bool) -> bool {
+    pub fn stays(&self, view: &View, to_sun: Vec3, reach: f32, frame: u64, more: bool) -> bool {
         let here = place(view);
         let [x, y] = [self.right.dot(here) - self.middle.x, self.up.dot(here) - self.middle.y];
-        self.to_sun == to_sun && x.hypot(y) < GONE && !(more && frame >= self.frame + REST)
+        self.to_sun == to_sun && x.hypot(y) < room(reach) && !(more && frame >= self.frame + REST)
     }
 
     /// The record to draw it with, made from the eye's.
@@ -96,7 +118,7 @@ impl Stands {
             return [[0.0; 4]; 4];
         }
         let [x, y, z] = self.lay(place(view));
-        let pixel = (2.0 * HALF / EDGE as f64) as f32;
+        let pixel = (2.0 * HALF / self.edge as f64) as f32;
         [x, y, z, to_sun.extend(pixel).into()]
     }
 
@@ -147,10 +169,23 @@ mod tests {
             assert!((one[i] - two[i]).abs() < 1e-5, "{one:?} {two:?}");
             assert!((0.0..1.0).contains(&one[i]));
         }
-        assert!(s.stays(&b, SUN, 1, false) && s.stays(&b, SUN, 1, true));
-        assert!(!s.stays(&b, SUN, REST, true), "something new is loaded");
+        assert!(s.stays(&b, SUN, REACH, 1, false) && s.stays(&b, SUN, REACH, 1, true));
+        assert!(!s.stays(&b, SUN, REACH, REST, true), "something new is loaded");
         b.pos.x += 30.0;
-        assert!(!s.stays(&b, SUN, 1, false), "too far");
+        assert!(!s.stays(&b, SUN, REACH, 1, false), "too far");
+        assert!(s.stays(&b, SUN, reach(80.0, None), 1, false), "not from high up");
+    }
+
+    /// Whatever is read is on the picture, however high the camera is, and the reach never jumps.
+    #[test]
+    fn from_high_up_it_is_read_less_far() {
+        assert_eq!((reach(2.0, None), reach(500.0, None)), (REACH, 0.0));
+        let mut was = REACH;
+        for high in [0.0, 60.0, 300.0, 300.0, 0.0] {
+            let now = reach(high, Some(was));
+            assert!((now - was).abs() <= EASE && now as f64 + room(now) < HALF);
+            was = now;
+        }
     }
 
     /// What stands between a point and the sun has to be nearer in the picture, at the same place.

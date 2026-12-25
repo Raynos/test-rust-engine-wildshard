@@ -323,6 +323,10 @@ struct App {
     show_hidden: bool,
     /// `Params::sun`, or what `testMode` says instead.
     sun: u32,
+    /// Pixels each way of the shadow picture, if `testMode` says so.
+    sun_edge: Option<u32>,
+    /// `Params::frame`, or what `testMode` says instead.
+    frames: bool,
     names: bool,
     /// Colours that a zone's own shader lacks: `View::show_missing` and `View::lose_near`.
     show_missing: bool,
@@ -412,6 +416,8 @@ impl App {
             self.detail_from = <&Pose>::try_from(&from[..]).ok().map(|p| camera_at(p).at);
             // The shadow picture in the same page with and without, to find out what it costs: `Params::sun`.
             self.sun = n("sun").map_or(self.params.sun, |s| s as u32);
+            self.sun_edge = n("sunEdge").map(|e| e as u32).filter(|e| [1024, 2048, 4096].contains(e));
+            self.frames = n("frame").map_or(self.params.frame, |f| f != 0.0);
             self.part = n("size").filter(|&s| s > 0.0).map(|s| s as f32);
             if let Some(r) = &mut self.renderer {
                 r.show_counter(n("block").unwrap_or(0.0) as u32);
@@ -1247,6 +1253,7 @@ impl App {
             && r.has_room()
         {
             w.still = self.still;
+            w.frames = self.frames;
             w.look(turn * Vec3::NEG_Z);
             // If its file fails, nobody comes, and the one that stands there stays.
             let wants = self.horses && self.walking && self.hero.have_horse(self.steed) != GONE;
@@ -1301,6 +1308,7 @@ impl App {
         // Pictures for comparing have it on all the time, or never.
         let pays = self.hiding.now(r.frame_number() + 1) || self.still;
         let hiding = self.params.hiding && self.taken.hiding() && !self.show_hidden && pays;
+        let small = r.pools.sizes.pages < gpu::rows::PoolSizes::LAPTOP.pages;
         let view = View {
             cell: here.cell,
             pos: here.pos,
@@ -1325,6 +1333,9 @@ impl App {
             // Not on phones, until its price is known there.
             sun: world.as_deref().and_then(World::sun).filter(|_| self.sun > 0 && !self.phone),
             sun_always: self.sun == 2,
+            // 32 MB, or 8 for a card that has less room.
+            sun_edge: self.sun_edge.unwrap_or(if small { 2048 } else { 4096 }),
+            high: world.as_deref().filter(|_| !self.walking).map_or(0.0, |w| w.surface(self.camera.at)),
             plants: (
                 world.as_deref().map_or(1.0, World::reach) / PLANT_ERROR,
                 if self.bare { 0.0 } else { self.params.plants },
@@ -2052,6 +2063,8 @@ async fn run(
         still_at: STILL_AT,
         show_hidden: false,
         sun: params.sun,
+        sun_edge: None,
+        frames: params.frame,
         names: false,
         show_missing: false,
         lose_near: false,

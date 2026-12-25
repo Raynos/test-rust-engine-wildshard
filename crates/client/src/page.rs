@@ -966,6 +966,8 @@ fn publish(page: &Rc<Page>) {
                 ("size", get(&mode, "size")),
                 ("stillAt", get(&mode, "stillAt")),
                 ("sun", get(&mode, "sun")),
+                ("sunEdge", get(&mode, "sunEdge")),
+                ("frame", get(&mode, "frame")),
                 ("detailFrom", Float64Array::new(&from).into()),
             ],
         )

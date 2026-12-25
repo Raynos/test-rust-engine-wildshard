@@ -175,16 +175,25 @@ fn ws_sun(baked: f32, rel: vec3f, nrm: vec3f, space: u32) -> f32 {
   let off = to_sun.w * (1.0 + 2.0 * (1.0 - saturate(dot(nrm, to_sun.xyz))));
   let at = vec4f(rel + nrm * off, 1.0);
   let to = vec2f(dot(ws_frame.sun[0], at), dot(ws_frame.sun[1], at));
-  let rim = max(abs(to.x - 0.5), abs(to.y - 0.5)) * 2.0;
-  if (rim >= 1.0) { return baked; }
+  // How far to the side of the camera, and not of the picture's middle: that one jumps when a new one is drawn. So
+  // much of it is always there: `room` in sun.rs.
+  let size = vec2f(textureDimensions(ws_sun_picture));
+  let reach = ws_frame.blend.w;
+  let aside = length(rel - to_sun.xyz * dot(rel, to_sun.xyz));
+  if (aside >= reach) { return baked; }
   let depth = dot(ws_frame.sun[2], at);
-  let step = 0.8 / vec2f(textureDimensions(ws_sun_picture));
-  var sun = 0.0;
-  for (var i = 0u; i < 4u; i++) {
-    let a = vec2f(f32(i & 1u) * 2.0 - 1.0, f32(i >> 1u) * 2.0 - 1.0);
-    sun += textureSampleCompareLevel(ws_sun_picture, ws_sun_nearer, to + vec2f(a.x + 0.5 * a.y, a.y - 0.5 * a.x) * step, depth);
-  }
-  return mix(sun * 0.25, baked, smoothstep(0.8, 0.98, rim));
+  // Three by three pixels, the middle ones counting most, from four looks that each blend four pixels.
+  let corner = floor(to * size + 0.5);
+  let s = to * size + 0.5 - corner;
+  let near = 3.0 - 2.0 * s;
+  let far = 1.0 + 2.0 * s;
+  let a = (corner - 0.5 + (2.0 - s) / near - 1.0) / size;
+  let b = (corner - 0.5 + s / far + 1.0) / size;
+  let sun = near.x * near.y * textureSampleCompareLevel(ws_sun_picture, ws_sun_nearer, a, depth)
+    + far.x * near.y * textureSampleCompareLevel(ws_sun_picture, ws_sun_nearer, vec2f(b.x, a.y), depth)
+    + near.x * far.y * textureSampleCompareLevel(ws_sun_picture, ws_sun_nearer, vec2f(a.x, b.y), depth)
+    + far.x * far.y * textureSampleCompareLevel(ws_sun_picture, ws_sun_nearer, b, depth);
+  return mix(sun / 16.0, baked, smoothstep(0.7, 1.0, aside / reach));
 }
 
 // `dx` and `dy` are how far the surface moves across a pixel. They come from `to_eye`, which is
