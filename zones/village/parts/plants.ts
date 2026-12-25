@@ -4,7 +4,7 @@ import type { FieldOptions, SurfaceMaterial, Zone } from '@engine2/sdk';
 import { grade } from '../trailer/grade.js';
 import { noise } from '../trailer/noise.js';
 import { rng } from '../trailer/rng.js';
-import { AIR, plantMaterial } from '../shaders/index.ts';
+import { AIR, bladeMaterial, plantMaterial } from '../shaders/index.ts';
 import { DEEP, meadowShown } from './ground.ts';
 import { height, map, smooth } from './land.ts';
 
@@ -14,11 +14,11 @@ const GREEN = shown(0.06, 0.1, 0.021), STRAW = shown(0.5, 0.36, 0.13), EAR = sho
 
 /** Stems that lean, with things hung on them. The foot is dark, as if deep in the others. */
 class Tuft {
-  p: number[] = []; n: number[] = []; c: number[] = []; s: number[] = []; i: number[] = [];
+  p: number[] = []; n: number[] = []; c: number[] = []; s: number[] = []; i: number[] = []; /** Which side of its blade a point is on, times how wide the blade is there. */ e: number[] = []; #side = 0;
   /** How much light the foot still has. */ foot = 0.25;
   #v(x: number, y: number, z: number, n: C, c: C, swing: number): number {
     const dark = this.foot + (1 - this.foot) * smooth(0, 0.7, y), l = Math.hypot(...n) || 1;
-    this.p.push(x, y, z); this.n.push(n[0] / l, n[1] / l, n[2] / l); this.c.push(c[0] * dark, c[1] * dark, c[2] * dark); this.s.push(swing);
+    this.p.push(x, y, z); this.n.push(n[0] / l, n[1] / l, n[2] / l); this.c.push(c[0] * dark, c[1] * dark, c[2] * dark); this.s.push(swing); this.e.push(this.#side);
     return this.s.length - 1;
   }
   /** A stem from (x, z) up to `tall`, falling over by `lean` towards `turn`. Returns where it is at t, 0 to 1. */
@@ -29,7 +29,7 @@ class Tuft {
     for (let k = 0; k <= o.parts; k++) {
       const u = k / o.parts, t = u * end, q = at(t), col = mix(o.foot, o.tip, t), w = o.width * Math.min(1, (1 - u) * 1.6) * (0.75 + 0.3 * Math.sin(u * 3)), sw = t * t * o.tall;
       if (k === o.parts) { this.i.push(a, b, this.#v(...q, nn, col, sw)); break; }
-      const l = this.#v(q[0] - wx * w, q[1], q[2] - wz * w, [nn[0] - wx * 0.5, nn[1], nn[2] - wz * 0.5], col, sw), r = this.#v(q[0] + wx * w, q[1], q[2] + wz * w, [nn[0] + wx * 0.5, nn[1], nn[2] + wz * 0.5], col, sw);
+      this.#side = -w / o.width; const l = this.#v(q[0] - wx * w, q[1], q[2] - wz * w, [nn[0] - wx * 0.5, nn[1], nn[2] - wz * 0.5], col, sw); this.#side = w / o.width; const r = this.#v(q[0] + wx * w, q[1], q[2] + wz * w, [nn[0] + wx * 0.5, nn[1], nn[2] + wz * 0.5], col, sw); this.#side = 0;
       if (k) this.i.push(a, b, r, a, r, l);
       a = l; b = r;
     }
@@ -47,19 +47,19 @@ class Tuft {
     const a = v(0, 0, 0, col), l = v(length * 0.55, width, up * 0.65, col), r = v(length * 0.55, -width, up * 0.65, col), e = v(length, 0, up, tip);
     this.i.push(a, l, r, l, e, r);
   }
-  mesh(name: string, material: SurfaceMaterial): Mesh {
+  mesh(name: string, material: SurfaceMaterial, blade = false): Mesh {
     const g = new BufferGeometry(), f = (a: number[], k: number): BufferAttribute => new BufferAttribute(new Float32Array(a), k);
-    g.setAttribute('position', f(this.p, 3)); g.setAttribute('normal', f(this.n, 3)); g.setAttribute('color', f(this.c, 3)); g.setAttribute('swing', f(this.s, 1)); g.setIndex(this.i); g.name = name;
+    g.setAttribute('position', f(this.p, 3)); g.setAttribute('normal', f(this.n, 3)); g.setAttribute('color', f(this.c, 3)); if (blade) g.setAttribute('blade', f(this.s.flatMap((s, i) => [s, this.e[i]]), 2)); else g.setAttribute('swing', f(this.s, 1)); g.setIndex(this.i); g.name = name;
     const m = new Mesh(g, material); m.name = name; return m;
   }
 }
 
 /** Grass colour is the meadow's, from the field; blades only say how they differ. Kept dark here and bright there, so dark greens don't fall into steps. */
-const DIM = 0.35, FOOT: C = [0.55, 0.55, 0.55], TIP: C = [1.25, 1.2, 1];
+const DIM = 0.35, FOOT: C = [0.55, 0.55, 0.28], TIP: C = [1.25, 1.2, 0.42];
 
 export function plants(zone: Zone): void {
   const r = rng('blades') as (() => number) & { range(a: number, b: number): number }, four = [0, 1, 2, 3];
-  const grass = plantMaterial('grass', { through: 0.6, lift: 0.62, rough: 0.62, sway: 0.55, grown: true, air: AIR.grass }), stalk = plantMaterial('stalk', { through: 0.6, lift: 0.4, rough: 0.75, sway: 0.6, grown: true, air: AIR.grass }), corn = plantMaterial('corn', { through: 0.5, lift: 0.4, rough: 0.75, sway: 0.3, grown: true, air: AIR.corn });
+  const grass = bladeMaterial('grass', AIR.grass), stalk = plantMaterial('stalk', { through: 0.6, lift: 0.4, rough: 0.75, sway: 0.6, grown: true, air: AIR.grass }), corn = plantMaterial('corn', { through: 0.5, lift: 0.4, rough: 0.75, sway: 0.3, grown: true, air: AIR.corn });
   const tall = (x: number, z: number): number => map('grows', 3, x, z) * 1.2, span = (lo: number, hi: number, at: (x: number, z: number) => number) => ({ size: [lo, hi] as const, tall: (x: number, z: number) => (at(x, z) - lo) / (hi - lo) });
   // The maps say things in steps that no eye sees: their last digits are noise, and noise is what a player would download.
   const steps = (n: number, f: (x: number, z: number) => number) => (x: number, z: number): number => Math.round(f(x, z) * n) / n;
@@ -69,14 +69,14 @@ export function plants(zone: Zone): void {
   const sward = (x: number, z: number): number => smooth(0.02, 0.11, tall(x, z)), lawn = (x: number, z: number): number => 1 - smooth(0.17, 0.25, tall(x, z)), 
     // In steps of a 64th: a map of round numbers is a third smaller, and no eye sees it.
     meadowTint = (even: boolean) => (x: number, z: number): number[] => meadowShown(x, z, map('wear', 3, x, z), even).map((v) => Math.round((v / DIM) * 64) / 64);
-  const blade = (t: Tuft, i: number, k: number, r2: typeof r, o: { spread: number; tall: readonly [number, number]; width: readonly [number, number]; parts: number; bright?: number }): void => {
-    const a = r2() * 6.28, d = o.spread * Math.sqrt(r2()), hue = r2(), straw = i === 4 && k % 2 === 0, tone: C = straw ? [2.6, 1.7, 1.1] : [1 + 0.7 * hue * hue, 1 + 0.32 * hue * hue, 1 - 0.16 * hue * hue], q = DIM * r2.range(0.86, 1.16) * (o.bright ?? 1);
-    t.stem(Math.cos(a) * d, Math.sin(a) * d, { tall: r2.range(...o.tall), lean: 0.55 * r2.range(0.35, 1.45), turn: a + r2.range(-0.9, 0.9), width: r2.range(...o.width), parts: o.parts, foot: [FOOT[0] * tone[0] * q, FOOT[1] * tone[1] * q, FOOT[2] * tone[2] * q], tip: [TIP[0] * tone[0] * q, TIP[1] * tone[1] * q, TIP[2] * tone[2] * q] });
+  const blade = (t: Tuft, i: number, k: number, r2: typeof r, o: { spread: number; tall: readonly [number, number]; width: readonly [number, number]; parts: number; bright?: number; lean?: readonly [number, number]; vary?: boolean }): void => {
+    const a = r2() * 6.28, d = o.spread * Math.sqrt(r2()), hue = r2(), straw = i === 4 && k % 2 === 0, tone: C = straw ? [2.6, 1.7, 1.1] : [1 + 0.7 * hue * hue, 1 + 0.32 * hue * hue, 1 - 0.16 * hue * hue], q = DIM * (o.vary ? 0.5 + 1.5 * r2() ** 3 : r2.range(0.86, 1.16)) * (o.bright ?? 1);     // a lawn is dark with single bright blades
+    t.stem(Math.cos(a) * d, Math.sin(a) * d, { tall: r2.range(...o.tall), lean: 0.55 * r2.range(...(o.lean ?? [0.35, 1.45])), turn: a + r2.range(-0.9, 0.9), width: r2.range(...o.width), parts: o.parts, foot: [FOOT[0] * tone[0] * q, FOOT[1] * tone[1] * q, FOOT[2] * tone[2] * q], tip: [TIP[0] * tone[0] * q, TIP[1] * tone[1] * q, TIP[2] * tone[2] * q] });
   };
   add('grass', four.map((k) => {
     const t = new Tuft();
-    for (let i = 0; i < 5; i++) blade(t, i, k, r, { spread: 0.16, tall: [0.55, 1.15], width: [0.011, 0.018], parts: 3 });
-    return t.mesh(`grass ${k}`, grass);
+    for (let i = 0; i < 5; i++) blade(t, i, k, r, { spread: 0.16, tall: [0.55, 1.2], width: [0.0065, 0.0105], parts: 3, lean: [0.25, 1.15] });
+    return t.mesh(`grass ${k}`, grass, true);
   }), {
     perM2: 45, reach: 160, density: steps(16, (x, z) => sward(x, z) * (1 - lawn(x, z))), tint: meadowTint(false),
     ...span(0.08, 0.95, (x, z) => { const h = tall(x, z); return h * (1 + (noise(x * 0.62 + 2, z * 0.62 + 2) - 0.5) * smooth(0.12, 0.45, h)); }),
@@ -112,17 +112,26 @@ export function plants(zone: Zone): void {
   add('flax', flower('flax', 3, 0.04, 0.012, 4, shown(0.16, 0.24, 0.7), shown(0.34, 0.45, 0.95), shown(0.6, 0.6, 0.3)), { perM2: 34, reach: 170, density: (x, z) => smooth(0.4, 0.8, map('wear', 0, x, z)), ...span(0.5, 0.64, (x, z) => 0.5 + 0.14 * noise(x * 0.6, z * 0.6)) });
   const wild: [string, number, number, C, C, C, number, number, number, (x: number, z: number) => number][] = [
     ['poppy', 1.6, 0.36, shown(0.75, 0.06, 0.02), shown(0.95, 0.16, 0.05), shown(0.03, 0.02, 0.03), 4, 0.09, 0.06, (x, z) => smooth(0.56, 0.72, noise(x * 0.11 + 21, z * 0.11 + 21))],
-    ['daisy', 5, 0.24, shown(0.82, 0.82, 0.78), shown(0.95, 0.95, 0.92), shown(0.75, 0.45, 0.04), 6, 0.08, 0.015, (x, z) => smooth(0.5, 0.7, noise(x * 0.13 + 5, z * 0.13 + 5))],
+    ['daisy', 8, 0.24, shown(0.82, 0.82, 0.78), shown(0.95, 0.95, 0.92), shown(0.75, 0.45, 0.04), 6, 0.08, 0.015, (x, z) => smooth(0.5, 0.7, noise(x * 0.13 + 5, z * 0.13 + 5))],
     ['blue', 2.2, 0.36, shown(0.1, 0.16, 0.62), shown(0.22, 0.32, 0.9), shown(0.16, 0.1, 0.4), 5, 0.055, 0.02, (x, z) => smooth(0.55, 0.72, noise(x * 0.12 + 51, z * 0.12 + 51))],
     ['butter', 5, 0.28, shown(0.85, 0.55, 0.02), shown(0.98, 0.78, 0.08), shown(0.6, 0.36, 0.02), 4, 0.055, 0.025, (x, z) => smooth(0.5, 0.68, noise(x * 0.1 + 83, z * 0.1 + 83))],
   ];
   for (const [name, perM2, low, col, tip, eye, petals, size, up, patch] of wild) add(name, flower(name, 1, size, up, petals, col, tip, eye), {
-    perM2, reach: 130, step: 2, ...span(low, 0.85, (x, z) => Math.max(low, tall(x, z) * 0.92)),
+    perM2, reach: 136, step: 2, ...span(low, 0.85, (x, z) => Math.max(low, tall(x, z) * 0.92)),
     density: (x, z) => map('wear', 2, x, z) * patch(x, z) * smooth(0.08, 0.2, tall(x, z)) * (1 - smooth(0.9, 1.2, map('grows', 0, x, z) + map('grows', 1, x, z))),
   });
-  // Last, so that the fields before it keep their places. Its blades hardly shade each other, so they are brighter than the meadow's.
+  // Last, so that the fields before it keep their places. A blade is one triangle and a plant four: the cook's last step keeps four, so
+  // the lawn goes on beyond it. With more to a plant it ended at a line 20 m away.
   const cut = rng('lawn') as typeof r;
-  add('lawn', four.map((k) => { const t = new Tuft(); t.foot = 0.5; for (let i = 0; i < 7; i++) blade(t, i, k, cut, { spread: 0.75, tall: [0.6, 1.3], width: [0.032, 0.048], parts: 2, bright: 1.8 }); return t.mesh(`lawn ${k}`, grass); }), {
-    perM2: 75, reach: 160, density: steps(16, (x, z) => sward(x, z) * lawn(x, z)), tint: meadowTint(true), ...span(0.05, 0.3, steps(128, tall)),
+  add('lawn', four.map((k) => { const t = new Tuft(); t.foot = 0.3; for (let i = 0; i < 4; i++) blade(t, i, k, cut, { spread: 0.4, tall: [0.6, 1.35], width: [0.018, 0.03], parts: 1, bright: 1.6, lean: [0.1, 0.7], vary: true }); return t.mesh(`lawn ${k}`, grass, true); }), {
+    perM2: 80, reach: 160, density: steps(16, (x, z) => sward(x, z) * lawn(x, z)), tint: meadowTint(true), ...span(0.05, 0.3, steps(128, tall)),
+  });
+  // At your feet you see blades that bend. These stand all only a few metres round you, a quarter of them at twice that, and cost nothing farther off.
+  const feet = rng('feet') as typeof r;
+  add('turf', four.map((k) => { const t = new Tuft(); t.foot = 0.25; for (let i = 0; i < 8; i++) blade(t, i, k, feet, { spread: 0.22, tall: [0.5, 1.35], width: [0.012, 0.02], parts: 3, bright: 1.75, lean: [0.35, 1.6], vary: true }); return t.mesh(`turf ${k}`, grass, true); }), {
+    perM2: 130, reach: 44, step: 2, density: steps(16, (x, z) => sward(x, z) * lawn(x, z)), tint: meadowTint(true), ...span(0.05, 0.3, steps(64, tall)),
+  });
+  add('thicket', four.map((k) => { const t = new Tuft(); for (let i = 0; i < 9; i++) blade(t, i, k, feet, { spread: 0.24, tall: [0.5, 1.2], width: [0.005, 0.0085], parts: 3, bright: 1.1, lean: [0.25, 1.15] }); return t.mesh(`thicket ${k}`, grass, true); }), {
+    perM2: 55, reach: 48, step: 2, density: steps(16, (x, z) => sward(x, z) * (1 - lawn(x, z))), tint: meadowTint(true), ...span(0.08, 0.95, steps(64, tall)),
   });
 }

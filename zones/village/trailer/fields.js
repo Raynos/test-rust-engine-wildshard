@@ -48,7 +48,7 @@ export function fields() {
     tall *= smooth(-0.1, 0.9, way) * (0.5 + 0.5 * smooth(0.4, 3, way));
     tall *= 1 - Math.max(wheat, soil, flax * 0.6); tall *= 1 - crack;
     if (crop > -1.5 && crop < 0.2) tall += 0.18; // the uncut edge of a field
-    if (way < 0) tall = Math.max(tall, 0.13 * ridge(x, z, way) * (1 - Math.max(wheat, soil)));
+    if (way < 0) tall = Math.max(tall, 0.05 * ridge(x, z, way) * (1 - Math.max(wheat, soil)));
     const verge = smooth(-0.5, 1.5, road); tall = tall * verge + Math.min(tall, 0.13) * (1 - verge); // boards ride over the whole road: short beside its earth
     grows[k] = wheat * 255; grows[k + 1] = soil * 255; grows[k + 2] = crack * 255; grows[k + 3] = clamp(tall / 1.2) * 255;
     const flower = smooth(0.12, 0.42, fbm(x / 27 + 70, z / 27, 3)) * (1 - yard * 0.6) * verge;

@@ -108,7 +108,7 @@ export function troddenDistance(x, z) {
 }
 
 /** Where wheels and feet miss: the grass down the middle of a way, 0 to 1. `way` is troddenDistance. */
-export const ridge = (x, z, way) => smooth(-1.3, -1.85, way) * (0.55 + 0.45 * smooth(0.25, 0.5, noise2(x * 0.17 + 60, z * 0.17 + 60) * 0.5 + 0.5));
+export const ridge = (x, z, way) => smooth(-2.05, -2.45, way) * smooth(0.3, 0.6, noise2(x * 0.35 + 60, z * 0.35 + 60) * 0.5 + 0.5);
 
 /** how far the land reaches on one side (0 n, 1 e, 2 s, 3 w) at t metres along it */
 export function limit(side, t) {

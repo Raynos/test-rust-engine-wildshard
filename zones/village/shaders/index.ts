@@ -4,11 +4,11 @@ import { surface, wgsl, type SurfaceMaterial } from '@engine2/sdk';
 import { grade, gradeLight } from '../trailer/grade.js';
 
 /** From the air you look down on lit tips, not in among shaded stems. How much brighter that is, measured against the film's own frames, and between which distances it comes in. */
-export const AIR = { grass: [1.55, 1.6, 1.6], corn: [1.8, 1.88, 1.6], from: 60, to: 190 } as const;
+export const AIR = { grass: [1.7, 1.55, 0.9], corn: [1.8, 1.88, 1.6], from: 60, to: 190 } as const;
 /** Under grass: `under` is how dark it is between blades close to, `tone` what blades look like that close over it, both times the ground's own colour, and `from` and `to` where the one turns into the other.
  * Measured in the preview against the blades themselves, so that nothing changes colour where they end. `earth` shows through a lawn close to, `much` of it. */
-export const LAWN = { under: 0.8, tone: [1.2, 1.12, 1.1], from: 6, to: 20, earth: grade([0.13, 0.084, 0.05]) as number[], much: 0.35 } as const;
-export const TALL = { under: 0.75, tone: [1.1, 1.1, 1.02], from: 14, to: 45 } as const;
+export const LAWN = { under: [0.54, 0.6, 0.3], tone: [1.85, 1.42, 0.4], from: 9, to: 32, earth: grade([0.13, 0.084, 0.05]) as number[], much: 0.35, soil: grade([0.105, 0.066, 0.04]) as number[] } as const;
+export const TALL = { under: [0.78, 0.75, 0.42], tone: [1.25, 1.15, 0.6], from: 14, to: 45 } as const;
 const AIR_CODE = `smoothstep(${AIR.from.toFixed(1)}, ${AIR.to.toFixed(1)}, p.dist)`, vec = (c: readonly number[]): string => `vec3f(${c.join(', ')})`;
 
 const ground = wgsl({
@@ -25,16 +25,20 @@ fn surface_village_ground(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
     let earth = short * (1.0 - smoothstep(${LAWN.from.toFixed(1)}, ${LAWN.to.toFixed(1)}, p.dist));
     if (earth > 0.0) { col = mix(col, ${vec(LAWN.earth)}, earth * smoothstep(0.35, 0.75, ws_noise2(p.pos.xz * 1.9)) * ${LAWN.much}); }
     col *= mix(1.0, 0.5 + g.r, near);
+    // Where the way ends lies dark soil, in ragged tongues between the blades.
+    let way = k.b + (g.r - 0.5) * 0.5;
+    col = mix(col, ${vec(LAWN.soil)} * (0.5 + g.r), smoothstep(0.12, 0.4, way) * (1.0 - smoothstep(0.55, 0.95, way)) * near * 0.75);
     col = mix(col, vec3f(0.36, 0.32, 0.265) * (0.6 + 0.7 * g.b), g.g * k.b * near * 0.85);
   }
   let air = ${AIR_CODE};     // under the grass it is dark; farther off you see its blades, and from the air its tips
-  let lawn = mix(vec3f(${LAWN.under}), ${vec(LAWN.tone)}, smoothstep(${LAWN.from.toFixed(1)}, ${LAWN.to.toFixed(1)}, p.dist));
-  let tall = mix(vec3f(${TALL.under}), ${vec(TALL.tone)}, smoothstep(${TALL.from.toFixed(1)}, ${TALL.to.toFixed(1)}, p.dist));
+  let lawn = mix(${vec(LAWN.under)}, ${vec(LAWN.tone)}, smoothstep(${LAWN.from.toFixed(1)}, ${LAWN.to.toFixed(1)}, p.dist));
+  let tall = mix(${vec(TALL.under)}, ${vec(TALL.tone)}, smoothstep(${TALL.from.toFixed(1)}, ${TALL.to.toFixed(1)}, p.dist));
   col *= mix(vec3f(1.0), mix(mix(tall, lawn, short / max(cover, 0.001)), ${vec(AIR.grass)}, air), cover) * mix(vec3f(1.0), ${vec(AIR.corn)}, air * k.a);
   var s: Surface;
   s.color = col; s.alpha = 1.0; s.nrm = p.nrm; s.rough = 0.96; s.metal = 0.0; s.lit = 0.0;
   s.glow = vec3f(0.0);
-  if (k.g > 0.002) { s.glow = vec3f(0.75, 1.75, 1.6) * k.g * (0.35 + 0.65 * ws_noise2(p.pos.xz * 0.22)); }
+  // Small numbers here are the picture's own compression, where a way's edge changes the others: they gave each way a pale blue rim.
+  if (k.g > 0.05) { s.glow = vec3f(0.75, 1.75, 1.6) * (k.g - 0.05) * 1.05 * (0.35 + 0.65 * ws_noise2(p.pos.xz * 0.22)); }
   return s;
 }`,
 });
@@ -90,26 +94,18 @@ export const thatchMaterial = (straw: Texture): SurfaceMaterial => surface(thatc
 const KIND = { plaster: [0, 0, 0.95], stone: [1, 0.22, 0.9], wood: [2, 0, 0.82], bark: [2, 0.3, 0.9], straw: [3, 0, 1], plain: [4, 0, 0.9] } as const;
 export const matterMaterial = (is: keyof typeof KIND): SurfaceMaterial => surface(matter, { kind: KIND[is][0], moss: KIND[is][1], rough: KIND[is][2] }, { name: is });
 
-/** Everything thin that the wind bends and the sun shines through. `swing` says how freely a point moves. */
-const plant = wgsl({
-  name: 'village_plant', params: { through: 0.5, lift: 0, rough: 0.65, sway: 1, grown: 0, air: '#ffffff' }, extra: ['swing'], maxOffset: 1.3,
-  code: /* wgsl */ `
-fn village_plant_gust(xz: vec2f, t: f32) -> f32 {
+/** How the wind crosses the land, the same for all that bends. A shader's helpers must carry its own name. */
+const gust = (name: string): string => `
+fn ${name}_gust(xz: vec2f, t: f32) -> f32 {
   let w = vec2f(0.9, -0.42); let a = xz - w * t * 7.0;
   let q = vec2f(dot(a, w) * 0.055, dot(a, vec2f(0.42, 0.9)) * 0.021);
   let g = ws_noise2(q); return g * g * 1.3 + ws_noise2(q * vec2f(3.1, 4.7) + 9.0) * 0.35;
-}
-fn move_village_plant(v: VertexIn, m: MaterialRow, z: ZoneRow) -> vec3f {
-  // A plant of a field bends by so many of its own heights. Counted in metres, short grass would lie flat.
-  let own = $grown > 0.5; let tall = select(1.0, max(v.pos.y - v.origin.y, 0.0), own);
-  let much = select(v.extra.x, sqrt(max(v.extra.x, 0.0)), own) * $sway; let g = village_plant_gust(v.origin.xz + (v.pos.xz - v.origin.xz) * 0.5, v.time);
-  let phase = v.seed * 6.28 + dot(v.pos, vec3f(0.9, 0.7, 1.1));
-  let f = sin(v.time * 5.2 + phase) * 0.5 + sin(v.time * 8.7 + phase * 1.93) * 0.3;
-  let bend = (vec2f(0.9, -0.42) * (0.12 + g + f * (0.05 + 0.14 * g)) + vec2f(0.42, 0.9) * f * (0.03 + 0.1 * g)) * much;
-  return clamp(vec3f(bend.x, -0.35 * dot(bend, bend), bend.y) * tall, vec3f(-0.75), vec3f(0.75));
-}
-fn surface_village_plant(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
-  let own = p.nrm * select(-1.0, 1.0, p.front);     // a leaf keeps its own normal, seen from either side
+}`;
+/** The sun and the sky on a leaf and through it. */
+const leafy = (name: string, turned = false): string => `
+fn surface_${name}(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
+  ${turned ? 'let own = p.nrm * select(-1.0, 1.0, dot(p.nrm, p.view) >= 0.0);     // a blade turns its flat side to the eye, as in the trailer: against the sun it shines through and has no white gloss'
+    : 'let own = p.nrm * select(-1.0, 1.0, p.front);     // a leaf keeps its own normal, seen from either side'}
   var s: Surface;
   s.nrm = normalize(mix(own, vec3f(0.0, 1.0, 0.0), $lift));
   // The sun and the sky through a leaf: greener and warmer than off it.
@@ -119,9 +115,67 @@ fn surface_village_plant(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   s.glow = leaf * (z.sun_col.rgb * p.sun * through + z.amb_up.rgb * p.sky * 0.25) * $through * 0.3183;
   s.color = col; s.alpha = 1.0; s.rough = $rough; s.metal = 0.0; s.lit = 0.0;
   return s;
-}`,
+}`;
+/** Everything thin that the wind bends and the sun shines through. `swing` says how freely a point moves. */
+const plant = wgsl({
+  name: 'village_plant', params: { through: 0.5, lift: 0, rough: 0.65, sway: 1, grown: 0, air: '#ffffff' }, extra: ['swing'], maxOffset: 1.3,
+  code: /* wgsl */ `${gust('village_plant')}
+fn move_village_plant(v: VertexIn, m: MaterialRow, z: ZoneRow) -> vec3f {
+  // A plant of a field bends by so many of its own heights. Counted in metres, short grass would lie flat.
+  let own = $grown > 0.5; let tall = select(1.0, max(v.pos.y - v.origin.y, 0.0), own);
+  let much = select(v.extra.x, sqrt(max(v.extra.x, 0.0)), own) * $sway; let g = village_plant_gust(v.origin.xz + (v.pos.xz - v.origin.xz) * 0.5, v.time);
+  let phase = v.seed * 6.28 + dot(v.pos, vec3f(0.9, 0.7, 1.1));
+  let f = sin(v.time * 5.2 + phase) * 0.5 + sin(v.time * 8.7 + phase * 1.93) * 0.3;
+  let bend = (vec2f(0.9, -0.42) * (0.12 + g + f * (0.05 + 0.14 * g)) + vec2f(0.42, 0.9) * f * (0.03 + 0.1 * g)) * much;
+  return clamp(vec3f(bend.x, -0.35 * dot(bend, bend), bend.y) * tall, vec3f(-0.75), vec3f(0.75));
+}
+${leafy('village_plant')}`,
 });
 export const plantMaterial = (name: string, o: { through: number; lift?: number; rough?: number; sway?: number; grown?: boolean; air?: readonly [number, number, number] }): SurfaceMaterial => surface(plant, { air: new Color(...(o.air ?? [1, 1, 1])), through: o.through, lift: o.lift ?? 0, rough: o.rough ?? 0.65, sway: o.sway ?? 1, grown: o.grown ? 1 : 0 }, { name, side: 'double' });
+
+/** Metres that half a blade gains with distance, and between which distances. Close to you see how thin grass is. Farther off fewer blades stand, and thin ones would be less than a pixel. */
+export const WIDEN = { by: 0.0042, from: 4, to: 20 } as const;
+/** A blade of grass: `blade` is how freely a point moves, and which side of the blade it is on, times how wide the blade is there. */
+const blade = wgsl({
+  name: 'village_blade', params: { through: 0.8, lift: 0.62, rough: 0.85, sway: 0.42, air: '#ffffff' }, extra: ['blade'], maxOffset: 1.3,
+  code: /* wgsl */ `${gust('village_blade')}
+fn move_village_blade(v: VertexIn, m: MaterialRow, z: ZoneRow) -> vec3f {
+  // It bends by so many of its own heights. Counted in metres, short grass would lie flat. A steady wind leans all blades one way.
+  let tall = max(v.pos.y - v.origin.y, 0.0); let g = village_blade_gust(v.origin.xz + (v.pos.xz - v.origin.xz) * 0.5, v.time);
+  let phase = v.seed * 6.28 + dot(v.pos, vec3f(0.9, 0.7, 1.1));
+  let f = sin(v.time * 5.2 + phase) * 0.5 + sin(v.time * 8.7 + phase * 1.93) * 0.3;
+  let bend = (vec2f(0.9, -0.42) * (0.18 + g + f * (0.05 + 0.14 * g)) + vec2f(0.42, 0.9) * f * (0.03 + 0.1 * g)) * sqrt(max(v.extra.x, 0.0)) * $sway;
+  // The normals of a blade's two edges are turned 29 degrees from the way it falls, so they tell where its sides are.
+  let h = normalize(v.nrm.xz + vec2f(1e-5, 0.0)); let s = sign(v.extra.y);
+  let side = h * (s * 0.4856) + vec2f(-h.y, h.x) * 0.8742;
+  let wide = side * (v.extra.y * ${WIDEN.by} * smoothstep(${WIDEN.from.toFixed(1)}, ${WIDEN.to.toFixed(1)}, distance(v.eye, v.pos)));
+  return clamp(vec3f(bend.x, -0.35 * dot(bend, bend), bend.y) * tall + vec3f(wide.x, 0.0, wide.y), vec3f(-0.75), vec3f(0.75));
+}${leafy('village_blade', true)}`,
+});
+export const bladeMaterial = (name: string, air: readonly [number, number, number]): SurfaceMaterial => surface(blade, { air: new Color(...air) }, { name, side: 'double' });
+
+/** Smoke: an upright ribbon that turns to face you. uv.x is -1 to 1 across, uv.y 0 at the mouth to 1 at the top. `puff`: half the width here in metres, and a number of its own. */
+const smoke = wgsl({
+  name: 'village_smoke', params: { thick: 0.85 }, extra: ['puff'], maxOffset: 2,
+  code: /* wgsl */ `
+fn move_village_smoke(v: VertexIn, m: MaterialRow, z: ZoneRow) -> vec3f {
+  let to = v.eye.xz - v.pos.xz; let side = vec2f(to.y, -to.x) / max(length(to), 0.01); let up = v.uv.y;
+  let sway = vec2f(sin(v.time * 0.5 + v.extra.y * 6.3 - up * 7.0), cos(v.time * 0.4 + v.extra.y * 9.1 - up * 6.0)) * up * 0.4;
+  let out = side * v.uv.x * v.extra.x + sway;
+  return vec3f(out.x, 0.0, out.y);
+}
+fn surface_village_smoke(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
+  let q = vec2f(p.uv.x * p.extra.x * 1.3 + p.extra.y * 37.0, p.uv.y * 9.0 - p.time * 0.6);
+  let puff = ws_noise2(q) * 0.6 + ws_noise2(q * 2.3 + 4.0) * 0.4;
+  let edge = 1.0 - smoothstep(0.1, 1.0, abs(p.uv.x) + (puff - 0.5) * 1.1);
+  let fade = smoothstep(0.0, 0.04, p.uv.y) * pow(1.0 - p.uv.y, 1.5);
+  var s: Surface;
+  s.color = (z.sun_col.rgb * 0.16 * (0.75 + 0.5 * puff) + z.amb_up.rgb * 0.3183) * p.col.rgb;
+  s.alpha = edge * fade * (0.45 + 0.8 * puff) * $thick; s.nrm = vec3f(0.0, 1.0, 0.0); s.rough = 1.0; s.metal = 0.0; s.lit = 1.0; s.glow = vec3f(0.0);
+  return s;
+}`,
+});
+export const smokeMaterial = (): SurfaceMaterial => surface(smoke, {}, { name: 'smoke', alpha: 'blend', side: 'double' });
 
 export const SKY = { zenith: gradeLight([0.075, 0.205, 0.56]), horizon: gradeLight([0.5, 0.7, 0.95]), warm: gradeLight([1.28, 1.14, 0.9]), glow: [1.5, 1.2, 0.76], below: gradeLight([0.6, 0.72, 0.88]), cloudShade: gradeLight([0.42, 0.52, 0.7]), cloudLit: gradeLight([1.7, 1.58, 1.4]) };
 const v = (c: readonly number[]): string => `vec3f(${c.map((x) => x.toFixed(4)).join(', ')})`;
