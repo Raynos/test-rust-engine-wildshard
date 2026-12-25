@@ -128,6 +128,28 @@ at on a Mac yet.
 - **Others from other computers.** Only 127.0.0.1 is ever asked.
 - **A signature for other Macs.**
 
+## What it changes for the page
+
+The page is built from the same `crates/client` and `crates/gpu`, so its .wasm has
+other bytes with the app than without it. `web`, `crates/net` and `crates/physics`
+are untouched, and so is the number that a page and its server share. To look at
+before a release:
+
+- **`?at=` is new**: cell, metres in it, and the way one looks, seven numbers. A
+  page with it starts there. One without it starts as before.
+- **Loading goes through queues** (`came.rs`, `Later` in `world/seated.rs`). For
+  the page the limit is endless (`budget::MS`), so all that has come is still taken
+  in the same picture. A seat that is asked for and given up before it was filled
+  is no longer filled.
+- **Small files are read when they come** (winds, water, moves, heroes), and not
+  when they are first used. It is the same worker, a little earlier.
+- **What stands before the pages of an answer** is read in `ready.rs`, by the
+  same code as before.
+- **`Now::Pitch` is new**, so the numbers behind it in the shared memory moved by
+  one. Only our own code reads them.
+- The beat of the screen, two pictures at the card and reading without counting
+  are for the app alone.
+
 ## How each point is proven
 
 Out of sight means steps with `--play`, drawn into a picture. `--menu` begins
