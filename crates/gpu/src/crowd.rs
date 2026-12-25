@@ -257,8 +257,8 @@ impl Crowd {
     }
 }
 
-/// Moments that are worked out in one frame, until all are there.
-const A_FRAME: usize = 12;
+/// Moments that are worked out in one frame, until all are there. A hero has about 800, and nobody sees one before.
+const A_FRAME: usize = 64;
 /// Bytes that one body's bones take up on the card.
 pub fn bytes_of_bones(hero: &Hero) -> usize {
     (hero.bones.len() * 3 + 2) * 16
