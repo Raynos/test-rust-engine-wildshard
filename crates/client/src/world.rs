@@ -863,7 +863,10 @@ impl World {
             row.sky_ground[3] = looks.code(0, row.sky_ground[3]);
         }
         r.pools.write_spaces(first, &shared);
-        for &i in self.tables.sits(FILE) {
+        // Not in the order in which their files came, or the same place could look different in every opening.
+        let mut open = self.tables.sits(FILE).to_vec();
+        open.sort_unstable();
+        for i in open {
             let k = &mut self.kinds[i as usize];
             let Some(first) = k.at.spaces() else {
                 continue;
