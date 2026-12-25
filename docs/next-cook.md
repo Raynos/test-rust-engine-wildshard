@@ -941,6 +941,29 @@ some 40 to 70 m of the player as near shade, and leaves it dark. Ours counts onl
   ledges, none stuck.
 - **Driftwood, footprints in the sand:** 83 things, the other way round. They still show
   between 95 and 148 m, though their shader has hidden them. Less visible.
+- **Mossgate, 20c with a soft edge** (second on the list, after the single thin things):
+  the cure of 20c starts at 49 degrees, so it also turns steep grassy banks to stone,
+  triangle by triangle, with hard straight edges. **Seen** in release 40's file in
+  pictures of the dam, both banks of the mill race, the bog's edge and one of three
+  walker's views. One zone; no other zone's shader has this rule.
+  **Counted** over all of the zone's ground, 411,666 m2, without the painter's noise.
+  Hard borders are edges where stone meets grass and the land bends under 30 degrees:
+
+  | Own slope counts from | Hard borders | Green on walls |
+  | --- | --- | --- |
+  | never (release 38) | 376 m | 4,413 m2 |
+  | 49 degrees (release 40) | 4,599 m | 10 m2 |
+  | 57 degrees | 735 m | 3,099 m2 |
+  | 63 degrees | 406 m | 3,782 m2 |
+
+  A steeper angle alone therefore gives most of the green points back. **Cure, not
+  built:** only on real walls, and with a soft border. Likely in the zone's source: a row
+  of corners just above a wall's foot, so that the change from grass to stone happens
+  there, and the shader's rule goes. **Proof it needs:** both columns near the best of
+  each, and the same picture pairs.
+- **Glowfen, the jetty by the middle island:** seen from above at 360 m its deck is gone
+  except for a thin line, about 7 x 6 points. In release 38 it is there. One jetty; the
+  others weren't looked at.
 - **Nalati, lighter:** the 47 stone warriors as copies of one shape instead of welded into
   the camp. Main's folder held a first try (`camp-kit.ts`, `copies.ts`, `slim.ts`), never
   finished. What it saves wasn't measured.
