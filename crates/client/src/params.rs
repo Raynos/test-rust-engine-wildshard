@@ -48,6 +48,9 @@ pub struct Params {
     pub zones: Vec<String>,
     /// A world file there, without `.wsworld`, which names its own shards.
     pub world: Option<String>,
+    /// What stands behind the names of the world's files and the tables online, such as "-43": the page says so,
+    /// `tools/pages/names.ts` has it, and no address can. Empty on a page that isn't online.
+    pub made: String,
     /// The zones fill `copies` x `copies` cells, shuffled.
     pub copies: i32,
     /// How long to measure, in seconds; 0 goes on for ever.
@@ -154,6 +157,7 @@ impl Default for Params {
             mode: Mode::Scene,
             zones: Vec::new(),
             world: None,
+            made: String::new(),
             copies: 1,
             secs: 0.0,
             warmup: 2.0,
@@ -214,6 +218,12 @@ impl Params {
     /// Real zones, and not the made-up test world.
     pub fn real(&self) -> bool {
         self.world.is_some() || !self.zones.is_empty()
+    }
+
+    /// The address of a file that goes with the world as a whole.
+    pub fn beside(&self, name: &str, ending: &str) -> String {
+        let made = &self.made;
+        format!("./data/{name}{made}.{ending}")
     }
 
     /// The options in an address, or nothing if none of them is ours: Facebook, mail programs and others
@@ -380,6 +390,15 @@ fn file_name(s: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn names_of_a_release() {
+        let mut p = Params::default();
+        assert_eq!(p.beside("world", "kinds"), "./data/world.kinds");
+        p.made = "-43".into();
+        assert_eq!(p.beside("world", "wsworld"), "./data/world-43.wsworld");
+        assert_eq!(Params::parse("?zone=a&made=-42").unwrap_err(), "can't use made=…");
+    }
 
     #[test]
     fn reads_the_address() {

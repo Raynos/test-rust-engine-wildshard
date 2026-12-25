@@ -1,0 +1,35 @@
+{
+ "release": 42,
+ "page": "a0a1fbcf",
+ "made": "",
+ "files": {
+  "brasscap.tables": "9c0a7a97a35876c16880364d3c084d3a963cdd572ab9e0daeba871f64e99a8ae",
+  "cratefall.tables": "6f02784b2278be98498239f4237fe134cb809bc1b2b1531f9e854487bdfb1a46",
+  "driftwood.tables": "7a291e727f01c2b6be9218d056b6e523dc787cb9e4aa6e40ff6b6dca50709087",
+  "glowfen.tables": "191f94d822dc1d0ce0247ae7789e2534c810455cb605533a67756fcdad45d724",
+  "mossgate.tables": "1d7f6e9a95a94494e59806d0ec61fb7b0d74a74ba352bc23cb838c4ab277b1ff",
+  "nalati.tables": "5efbb8571d1a674c02412b3b19e14cbee35dab7f61574024312b82c5f47a0e02",
+  "pine-hollow.tables": "fbc6b467924cd8f8229d4f15f6dd7f8fb218944545d652096a4d8e926205fdee",
+  "signal-dunes.tables": "9c75680dfa51176650999bebf283456942ae821b5a8a9f5284971ad2140458cb",
+  "sky-reach.tables": "9a33565d6d2e3964075d401cfd2f0d2389ebedeeaa9b73d43262de823e5faf49",
+  "village.tables": "00fc6a18af40f2429763cd706bec1cebe92d0d4f9d82ff0fd1261aa6a812cf23",
+  "world.carries": "915fb85458ed4bd499f8ecc38275af5ff04f2934cc5845c307bf2ff490b8e0cc",
+  "world.kinds": "4b475e7715bbcdf52e223fb3f3e7f16f3796e9e53bee6bcfa17c6a564940dab0",
+  "world.water": "1fc03beccb2e77e4ae98595d44a53165476c8cf77cd308546240df8d19f040e9",
+  "world.ways": "5b18dafe6ecfca182902f14fea30b42ddbeec4e12b410066b134ddcc10b3d4f9",
+  "world.winds": "64e5e9e180f33c4e2cb9195d5bdfdb10b6c3de8e199f6db64f141d54475e6308",
+  "world.wsworld": "c28fed37b44fb2c49b96580a7d4554d6981cdbb7c041040d835c3e9a1fe88cd8"
+ },
+ "zones": {
+  "brasscap.wshard": "1c91415a149de840774b36179de1ca8b9a3bb801adec1af6d89e3c1518d686a1",
+  "cratefall.wshard": "044b0fd7e528849a68079abb7cf07d2e0113c79fee8b3232f0edf91d7db7eb82",
+  "driftwood.wshard": "639eb9e3d213b7509a252d19015f335974e8870869b7dd5b3aefd9c103958dff",
+  "glowfen.wshard": "a9b4a204e1f6994431df656a16e6f157ccdc644c1b42720fd87a7b85e7969007",
+  "mossgate.wshard": "b505efd2bf3297a26ad853a19b5bb818077b64c890a425f5984599048106f9cd",
+  "nalati.wshard": "6181acf88bb8abbeee02d26be3f9d30e8b0d5b920dfcbdc8b266e36e0056d3bb",
+  "pine-hollow.wshard": "a8c2d75cdc3a0e0a29533f22c8c9be962dda3a83f09009bdb96d2d5444c86df7",
+  "signal-dunes.wshard": "d19e48c747c088e40bf0d7f21b8d4ff84caeec3ba1af1ba7e4d343196cdc14bc",
+  "sky-reach.wshard": "e2460b9b66a9571a8aac2220bc7cc463db61df5f5d256f18d79298d3cb5648cd",
+  "village.wshard": "22187be4324cdf4c6df97995c404ed6226be0568aa19b2308b80e79923583182"
+ }
+}

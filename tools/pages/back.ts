@@ -25,6 +25,7 @@ import { createRequire } from 'node:module';
 import { createServer as listen, type AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { extname, join } from 'node:path';
+import { madeOf } from './names.ts';
 import { renamed } from './online.ts';
 
 const [now, was] = process.argv.slice(2);
@@ -37,14 +38,14 @@ const ENGINE = `export default async () => {};
 export const page_main = () => {
   window.release = 1;
   window.engine2 = { state: () => "loading", overlay() {}, progress: () => ({}) };
-  fetch("./data/world.wsworld").then((r) => r.arrayBuffer()).then((b) => { window.world = new Uint8Array(b).at(-1); });
+  fetch("./data/world" + (document.querySelector("meta[name=made]")?.content ?? "") + ".wsworld").then((r) => r.arrayBuffer()).then((b) => { window.world = new Uint8Array(b).at(-1); });
   if (window.begun?.draw) return void (window.said = "runs");
   const worker = new Worker("./worker.js", { type: "module", name: "draw" });
   worker.onmessage = () => { window.said = "runs"; };
   worker.onerror = (e) => { window.said = "doesn't start: " + (e.message || "the browser gives no reason"); };
 };
 `;
-const STAND_IN: Record<string, string> = { 'client.js': ENGINE, 'worker.js': 'postMessage({ here: true });', 'client_bg.wasm': '' }, WORLD = 'data/world.wsworld';
+const STAND_IN: Record<string, string> = { 'client.js': ENGINE, 'worker.js': 'postMessage({ here: true });', 'client_bg.wasm': '' };
 const BROWSERS = [['chrome', 'chromium', { channel: 'chrome', args: ['--mute-audio', '--use-mock-keychain', '--password-store=basic', '--disable-gpu'] }], ['safari', 'webkit', {}], ['firefox', 'firefox', {}]] as const;
 
 /** The new site with other engine code, as after the next release. */
@@ -56,7 +57,7 @@ for (const [name, engine, how] of BROWSERS) for (const [what, sites] of [['loade
   let words = '';
   const own: string[] = [];
   const server = createServer((ask, answer) => {
-    const file = decodeURIComponent(new URL(ask.url!, 'http://x').pathname).slice(1) || 'index.html', path = file.startsWith('data/') ? join(site, '..', file) : join(site, file);
+    const file = decodeURIComponent(new URL(ask.url!, 'http://x').pathname).slice(1) || 'index.html', path = file.startsWith('data/') ? join(site, '..', file) : join(site, file), WORLD = `data/world${madeOf(site)}.wsworld`;
     if (what === BUSY && file !== 'index.html') busy ||= Date.now() + 7000;
     if (Date.now() < busy) return void answer.writeHead(429, { 'retry-after': '0', 'content-type': 'text/html' }).end('Rate limit exceeded');
     if (!existsSync(path) || statSync(path).isDirectory()) return void answer.writeHead(404).end('no such file');

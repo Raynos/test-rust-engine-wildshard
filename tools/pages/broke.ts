@@ -14,6 +14,7 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { takeTurn } from '../flight/src/steps.ts';
 import { serve } from './line.ts';
+import { madeOf, named } from './names.ts';
 
 const { values: o, positionals } = parseArgs({ allowPositionals: true, options: { turn: { type: 'string' }, mbit: { type: 'string', default: '50' }, seconds: { type: 'string', default: '5' } } });
 const ENGINES = [['chrome', 'chromium'], ['safari', 'webkit']] as const;
@@ -24,12 +25,12 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '../..'), out = join(
 mkdirSync(out, { recursive: true });
 /** Seconds after the line is back within which all has to be there, and what the feet ask for: the inhabitants begin
  *  20 s after the player, and ask for the same files themselves. */
-const SOON = 45, FEET = 9, SMALL = ['winds', 'water', 'carries', 'ways'].map((e) => `data/world.${e}`);
+const SOON = 45, FEET = 9, SMALL = ['winds', 'water', 'carries', 'ways'].map((e) => `data/${named(`world.${e}`, madeOf(page))}`);
 
 async function visit(name: string, engine: string): Promise<string[]> {
   const wrong: string[] = [], site = await serve(page!, data!, work);
   site.line(Number(o.mbit), 50);
-  const began = site.breaks((n) => n === 'data/world.winds', Number(o.seconds));
+  const began = site.breaks((n) => n === SMALL[0], Number(o.seconds));
   const context = await pw[engine].launchPersistentContext(mkdtempSync(join(work, 'profile-')), { headless: true, viewport: { width: 1280, height: 720 }, ...(name === 'chrome'
     ? { channel: 'chrome', args: ['--mute-audio', '--use-mock-keychain', '--password-store=basic', site.trust] } : { ignoreHTTPSErrors: true }) });
   try {
@@ -55,7 +56,7 @@ async function visit(name: string, engine: string): Promise<string[]> {
     let people = 0;
     for (const end = began() + (Number(o.seconds) + SOON) * 1000; Date.now() < end && !(SMALL.every(here) && people > 0); await sleep(300)) people = await lives();
     const came = SMALL.map((n) => [n, here(n)] as const), late = (at: number) => `${((at - began()) / 1000).toFixed(1)} s`;
-    console.log(`      ${name}: ${site.asked.filter((a) => a.status === 0).length} requests broke; ${came.map(([n, a]) => `${n.slice(11)} ${a ? `after ${late(a.at)}` : 'never'}`).join(', ')}; ${people} people near`);
+    console.log(`      ${name}: ${site.asked.filter((a) => a.status === 0).length} requests broke; ${came.map(([n, a]) => `${n.replace(/.*\./, '')} ${a ? `after ${late(a.at)}` : 'never'}`).join(', ')}; ${people} people near`);
     for (const [n, a] of came) if (a && !n.endsWith('.ways') && a.at > began() + (Number(o.seconds) + FEET) * 1000) wrong.push(`the feet gave up ${n}: it came after ${late(a.at)}`);
     for (const [n, a] of came) if (!a) wrong.push(`${n} never came: asked for ${site.asked.filter((r) => r.name === n).length} times`);
     if (!people) wrong.push(`nobody lives there ${SOON} s after the line is back`);

@@ -1138,6 +1138,7 @@ impl App {
             let around = Around {
                 world: w,
                 name: self.params.world.as_deref(),
+                made: &self.params.made,
                 eyes: self.camera.at,
                 ahead: self.camera.rotation() * Vec3::NEG_Z,
                 is_phone: self.phone,
@@ -1850,6 +1851,7 @@ async fn run(
     data: &JsValue,
 ) -> Result<(), String> {
     let mut params = Params::parse(&get(data, "query").as_string().unwrap_or_default())?;
+    params.made = get(data, "made").as_string().unwrap_or_default();
     if params.real() {
         params.pipelines = 0;
         params.swap = false; // streamed test shaders have no place in a real zone

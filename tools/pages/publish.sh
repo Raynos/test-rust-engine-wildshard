@@ -1,12 +1,15 @@
 #!/bin/bash
 # Puts a built page and a world online with GitHub Pages. Only files that changed are uploaded.
 #
-#   tools/pages/publish.sh [built page] [shard files] [world] [--try] [--people] [--no-card] [--gate=<program>]     (default: dist out all)
+#   tools/pages/publish.sh [built page] [shard files] [world] [--try] [--people] [--no-card] [--gate=<program>] [--old=<folder>]     (default: dist out all)
 #
 # A page that was built for a server where people see each other (docs/people.md) only goes up with --people.
 #
 # With --try it does everything but upload. With --gate it does all its checks and then waits, before it uploads anything, until
 # that program, given the folder that goes online, ends with 0.
+#
+# The files of the release before that its pages still ask for stay online under their old names (tools/pages/names.ts). They come from
+# what is online now, or with --old from a folder.
 #
 # Only the lead runs this: what it uploads is public. The music comes from out/music, or from the folder in MUSIC.
 #
@@ -30,8 +33,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 root=$PWD
-try= people= card=1 gate= rest=()
-for word in "$@"; do if [ "$word" = --try ]; then try=1; elif [ "$word" = --people ]; then people=1; elif [ "$word" = --no-card ]; then card=; elif [ "${word#--gate=}" != "$word" ]; then gate=${word#--gate=}; else rest+=("$word"); fi; done
+try= people= card=1 gate= old= rest=()
+for word in "$@"; do if [ "$word" = --try ]; then try=1; elif [ "$word" = --people ]; then people=1; elif [ "$word" = --no-card ]; then card=; elif [ "${word#--gate=}" != "$word" ]; then gate=${word#--gate=}; elif [ "${word#--old=}" != "$word" ]; then old=${word#--old=}; else rest+=("$word"); fi; done
 set -- ${rest[@]+"${rest[@]}"}
 full() { case "$1" in /*) echo "$1" ;; *) echo "$root/$1" ;; esac; }
 dist=$(full "${1:-dist}") data=$(full "${2:-out}") world=${3:-all}
@@ -108,7 +111,13 @@ fi
 # takes a while, and once with exactly what goes online.
 asked() { node "$work/commit/tools/pages/asked.ts" "$1" "$2" "$world" || { echo "Not uploaded: the page may ask for files that don't go online. Which ones stands above."; exit 1; }; }
 asked "$work/page" "$work/in"
-node "$work/commit/tools/pages/prepare.ts" "$work/page" "$work/in" "$world" "$work"
+names() { node "$work/commit/tools/pages/names.ts" "$@"; }
+if [ -n "$old" ]; then old=$(full "$old"); elif [ -n "$(names list)" ]; then
+  old=$work/old; mkdir "$old"; which=()
+  for name in $(names list); do which+=(--pattern "$name"); done
+  gh release download $tag "${which[@]}" --dir "$old" || { echo "Not uploaded: the files of the release before don't come from where they are online."; exit 1; }
+fi
+node "$work/commit/tools/pages/prepare.ts" "$work/page" "$work/in" "$world" "$work" ${old:+"$old"}
 asked "$work/site" "$work/data"
 
 # From here on everything that goes online lies ready, and none of these checks changes it. So they run side by side: they take
@@ -205,6 +214,7 @@ if [ -n "$gate" ]; then
   until "$gate" "$work/data"; do sleep 20; done
 fi
 
+names check "$work/data" || { echo "Not uploaded: the names of the world's files aren't right. What is wrong stands above."; exit 1; }
 ls "$work/data" > "$work/site/files.txt"
 # The same bytes in give the same archive out.
 find "$work/site" -exec touch -t 202601010000 {} +

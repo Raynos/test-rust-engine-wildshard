@@ -12,6 +12,7 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { zstdDecompressSync } from 'node:zlib';
+import { lying, named } from './names.ts';
 
 /** No files, or files that this release may do without, and why. */
 export const MAY_LACK: Record<string, string> = {
@@ -35,10 +36,11 @@ export function inPage(text: string): string[] {
 export function inEngine(text: string): string[] {
   const bare = without(text.split(/^#\[cfg\(test\)\]\s*\nmod /m)[0]!), found: string[] = [];
   for (const m of bare.matchAll(/"(\.\/[^"\s]+)"/g)) found.push(m[1]!.replace(/\{[^}]*\}/g, '*'));
-  // `url.replace(".wsworld", ".kinds")`: beside the world's file.
-  for (const m of bare.matchAll(/replace\("\.wsworld", "(\.\w+)"\)/g)) found.push(`data/*${m[1]}`);
+  // `p.beside(name, "wsworld")` in `params.rs`, then `url.replace(".wsworld", ".kinds")`: beside the world's file.
+  for (const m of bare.matchAll(/\.beside\(\w+, "(\w+)"\)/g)) found.push(`data/**.${m[1]}`);
+  for (const m of bare.matchAll(/replace\("\.wsworld", "(\.\w+)"\)/g)) found.push(`data/**${m[1]}`);
   // `Coming::text("carries")`: `winds.rs` puts that behind the world's name.
-  for (const m of bare.matchAll(/(?:Coming::text|Self::new)\("([a-z]+)"/g)) if (/winds|water|carries|Coming/.test(bare)) found.push(`data/*.${m[1]}`);
+  for (const m of bare.matchAll(/(?:Coming::text|Self::new)\("([a-z]+)"/g)) if (/winds|water|carries|Coming/.test(bare)) found.push(`data/**.${m[1]}`);
   return found.map(plain);
 }
 
@@ -55,18 +57,21 @@ export function zonesIn(sent: Buffer): string[] {
 }
 
 export interface Known { world: string; zones: string[]; heroes: string[]; music: string[] }
-/** Which names there can be where one is put together. */
+/** Which names there can be where one is put together. The second star of two is what `names.ts` puts there online. */
 const NAMES: Record<string, (k: Known) => string[]> = {
-  'data/*.wsworld': (k) => [`data/${k.world}.wsworld`],
-  'data/*.kinds': (k) => [`data/${k.world}.kinds`],
+  'data/**.wsworld': (k) => [`data/${k.world}.wsworld`],
+  'data/**.kinds': (k) => [`data/${k.world}.kinds`],
   'data/*.ways': (k) => [`data/${k.world}.ways`],
-  'data/*.winds': (k) => [`data/${k.world}.winds`],
-  'data/*.water': (k) => [`data/${k.world}.water`],
-  'data/*.carries': (k) => [`data/${k.world}.carries`],
-  // In `winds.rs` and `village.js`: the three before this one.
+  'data/**.winds': (k) => [`data/${k.world}.winds`],
+  'data/**.water': (k) => [`data/${k.world}.water`],
+  'data/**.carries': (k) => [`data/${k.world}.carries`],
+  // In `village.js`, which gets the world's whole name, and in `params.rs`: the three before this one.
+  'data/**.*': (k) => ['winds', 'water', 'carries'].map((e) => `data/${k.world}.${e}`),
+  'data/*.wsworld': (k) => [`data/${k.world}.wsworld`],
+  'data/world*.wsworld': (k) => [`data/${k.world}.wsworld`],
   'data/*.*': (k) => ['winds', 'water', 'carries'].map((e) => `data/${k.world}.${e}`),
   'data/*.wshard': (k) => k.zones.map((z) => `data/${z}.wshard`),
-  'data/*.tables': (k) => k.zones.map((z) => `data/${z}.tables`),
+  'data/**.tables': (k) => k.zones.map((z) => `data/${z}.tables`),
   'data/*.wshero': (k) => k.heroes.map((h) => `data/${h}.wshero`),
   'data/music-*.m4a': (k) => k.music.map((m) => `data/music-${m}.m4a`),
   'menu/above-*.webp': (k) => k.zones.map((z) => `menu/above-${z}.webp`),
@@ -99,14 +104,16 @@ export function check(page: string, data: string, world: string, crates: string)
   const heroes = [...readFileSync(join(crates, 'client/src/who.rs'), 'utf8').matchAll(/^\s*hero\("([\w-]+)"/gm)].map((m) => m[1]!);
   const script = existsSync(join(page, 'music.js')) ? readFileSync(join(page, 'music.js'), 'utf8') : '';
   const music = [...(/const LOOPS = \{([\s\S]*?)\};/.exec(script)?.[1] ?? '').matchAll(/["']?([a-z-]+)["']?: [\d.]+/g)].map((m) => m[1]!);
-  const zones = zonesIn(readFileSync(join(data, `${world}.wsworld`)));
+  const zones = zonesIn(readFileSync(lying(data, `${world}.wsworld`)));
   // Nothing is asked for where a list is empty, so an empty one would pass.
   for (const [what, list] of Object.entries({ heroes, zones, ...(script ? { music } : {}) })) if (!list.length) wrong.push(`no ${what} found: this check no longer understands where they stand`);
 
+  // In a folder that goes online only today's own names count: one of the release before is another file.
+  const online = existsSync(join(page, 'page.html')), where = (n: string) => join(data, online ? named(n) : n);
   const { files, unknown } = spelled(found.keys(), { world, zones, heroes, music });
   for (const n of unknown) wrong.push(`${n} in ${found.get(n)}: nobody has told tools/pages/asked.ts which names that can be`);
   for (const n of [...files].sort()) {
-    if (MAY_LACK[n] || existsSync(n.startsWith('data/') ? join(data, n.slice(5)) : join(page, n))) continue;
+    if (MAY_LACK[n] || existsSync(n.startsWith('data/') ? where(n.slice(5)) : join(page, n))) continue;
     wrong.push(`${n} is missing. ${found.has(n) ? `It stands in ${found.get(n)}` : 'Its name is put together'}`);
   }
   return { wrong, files: files.size };
@@ -120,8 +127,8 @@ export async function lives(page: string, data: string, world: string): Promise<
   try {
     const bind = new Function('self', `${readFileSync(join(page, 'village.js'), 'utf8')}\n;return wasm_bindgen;`)({});
     await bind({ module_or_path: read(join(page, 'life_bg.wasm')) });
-    const sent = readFileSync(join(data, `${world}.wsworld`)), zones = zonesIn(sent).map((z) => z.replace(/\.wshard$/, '')), ways = read(join(data, `${world}.ways`));
-    const texts = ['winds', 'water', 'carries'].map((e) => join(data, `${world}.${e}`)).map((f) => existsSync(f) ? readFileSync(f, 'utf8') : '');
+    const sent = readFileSync(lying(data, `${world}.wsworld`)), zones = zonesIn(sent).map((z) => z.replace(/\.wshard$/, '')), ways = read(lying(data, `${world}.ways`));
+    const texts = ['winds', 'water', 'carries'].map((e) => lying(data, `${world}.${e}`)).map((f) => existsSync(f) ? readFileSync(f, 'utf8') : '');
     const village = new bind.Village(new Uint8Array(sent), 0, 1);
     for (const zone of zones) {
       // Bytes 224 to 240 of a zone's file are the first half of its `root_hash`. Without its movers nobody rides here.
