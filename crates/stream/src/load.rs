@@ -389,7 +389,7 @@ impl Brain {
     fn round_wanted(&self, d: f32, [reach, cap]: [f32; 2], lead: f32, [have, seen]: [bool; 2]) -> (bool, f32) {
         let reach = self.loads_from([reach, cap], seen).min(f32::MAX);
         let lead = if seen { lead } else { lead.min(reach) };
-        let keep = if have { reach * 0.02 + 4.0 } else { 0.0 };
+        let keep = self.keeps(reach, have);
         let gap = d - ((reach + lead).min(f32::MAX) + keep);
         (gap <= 0.0, gap.abs())
     }
@@ -414,7 +414,7 @@ impl Brain {
         if !seen {
             lead = lead.min(reach);
         }
-        let keep = if have { reach * 0.02 + 4.0 } else { 0.0 };
+        let keep = self.keeps(reach, have);
         let all_round = eye - ((reach * self.cfg.lead_mul + lead).min(held) + keep);
         let on_path = path - (reach + keep);
         let gap = all_round.min(on_path);
@@ -434,7 +434,7 @@ impl Brain {
         let own = if on { f32::MAX } else { self.loads_from([n.reach, n.cap], seen).min(loads_to(self.held_worn(n, false))) };
         let live = self.live[1];
         let (gap, lead) = (box_dist(at, &n.bx).max(self.nearest(at, n.cell, n.group, false)), self.live_lead);
-        let gap = gap - live.min(own) - lead - if have { 4.0 } else { 0.0 };
+        let gap = gap - live.min(own) - lead - self.keeps(0.0, have);
         let (want, slack) = (gap <= 0.0, gap.abs());
         if bare <= 0.0 || !self.stays_replaced(n) {
             return (want, slack); // a finer group that comes or goes wakes it
@@ -448,7 +448,7 @@ impl Brain {
         }
         // Its furthest corner, and how much nearer than those reaches it is.
         let far = len(std::array::from_fn(|k| (at[k] - n.bx[k]).abs().max((at[k] - n.bx[k + 3]).abs())));
-        let keep = if have { 4.0 } else { 0.0 };
+        let keep = self.keeps(0.0, have);
         let inside = finer - far - lead - keep;
         if inside > 0.0 { (false, inside) } else { (want, slack.min(-inside)) }
     }
