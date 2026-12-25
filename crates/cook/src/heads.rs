@@ -1,0 +1,236 @@
+//! Flowers of a field: something of another colour held up on a green stalk. Made coarser as one mesh they lose the head
+//! or the stalk, and far meadows are bare. So the stalk gets simpler for itself, and each head becomes a few triangles of
+//! the same surface and the same mean colour in the same place. Grass has no head: its ears are the stalk's colour, only
+//! brighter.
+
+use crate::bvh::triangle_distance2;
+use crate::cluster::clusterize;
+use crate::mesh::{Cluster, Grid, Mesh, Vert};
+use glam::{DVec3, Vec3};
+
+/// A plant has heads if they are this share of its surface.
+const HEAD: f64 = 0.25;
+/// Another colour: this much more of all its light is red, green or blue than at the plant's foot. Ears of dry grass come to
+/// 0.06, the palest flower to 0.1.
+const HUE: f64 = 0.08;
+/// A stalk begins this near to the plant's lowest point, as a share of its height.
+const ROOT: f64 = 0.05;
+/// Blades hide each other's mistakes, and a field's plants may be six pixels wrong for that. A head stands out: two.
+const SHOWS: f32 = 3.0;
+/// A coarser stalk still reaches to this share of its height.
+const REACHES: f64 = 0.75;
+
+/// Surface in square metres, its mean colour, and the lowest and highest point.
+#[derive(Clone, Copy, Debug)]
+pub struct Sight {
+    pub area: f64,
+    pub colour: [f64; 4],
+    pub low: f64,
+    pub high: f64,
+}
+impl Sight {
+    fn hue(&self) -> DVec3 {
+        let c = DVec3::new(self.colour[0], self.colour[1], self.colour[2]);
+        c / c.element_sum().max(1e-9)
+    }
+}
+
+fn area([a, b, c]: [DVec3; 3]) -> f64 {
+    (b - a).cross(c - a).length() / 2.0
+}
+fn sight(grid: Grid, triangles: impl Iterator<Item = [Vert; 3]>) -> Sight {
+    let mut s = Sight { area: 0.0, colour: [0.0; 4], low: f64::MAX, high: f64::MIN };
+    for t in triangles {
+        let at = t.map(|v| grid.decode(v.pos));
+        let area = area(at);
+        s.area += area;
+        for (v, at) in t.iter().zip(at) {
+            for (sum, c) in s.colour.iter_mut().zip(v.color) {
+                *sum += c as f64 * (area / 3.0);
+            }
+            (s.low, s.high) = (s.low.min(at.y), s.high.max(at.y));
+        }
+    }
+    s.colour = s.colour.map(|c| c / s.area.max(1e-12));
+    s
+}
+fn corners(m: &Mesh) -> impl Iterator<Item = [Vert; 3]> + '_ {
+    m.tris.iter().map(|t| t.map(|v| m.verts[v as usize]))
+}
+fn corners_of(list: &[Cluster]) -> impl Iterator<Item = [Vert; 3]> + '_ {
+    list.iter().flat_map(|c| c.tris.iter().map(|t| t.map(|v| c.verts[v as usize])))
+}
+
+/// Whether a coarser stalk still stands on the ground and reaches up to the head.
+pub fn is_stalk(grid: Grid, was: &Mesh, now: &[Cluster]) -> bool {
+    let (was, now) = (sight(grid, corners(was)), sight(grid, corners_of(now)));
+    let tall = was.high - was.low;
+    now.area > 0.0 && now.low <= was.low + ROOT * tall && now.high >= was.low + REACHES * tall
+}
+
+/// The stalk of a flower with its leaves, and its heads. None for a plant that isn't one.
+pub fn parts(grid: Grid, mesh: &Mesh) -> Option<(Mesh, Vec<Vec<[Vert; 3]>>)> {
+    let all = sight(grid, corners(mesh));
+    let stands = |t: &[Vert; 3]| {
+        t.iter().any(|v| grid.decode(v.pos).y <= all.low + ROOT * (all.high - all.low))
+    };
+    let foot = sight(grid, corners(mesh).filter(stands)).hue();
+    let is_head = |t: &[Vert; 3]| {
+        !stands(t) && (sight(grid, std::iter::once(*t)).hue() - foot).abs().max_element() > HUE
+    };
+    let (heads, stalk): (Vec<_>, Vec<_>) = corners(mesh).partition(is_head);
+    let share = sight(grid, heads.iter().copied()).area;
+    if stalk.is_empty() || heads.is_empty() || share < HEAD * all.area {
+        return None;
+    }
+    // Without `Mesh::more`: a stalk and its leaves are one green.
+    Some((Mesh::build(stalk.into_iter()), apart(grid, heads)))
+}
+
+/// Petals that touch or lie as near as they are long are one head.
+fn apart(grid: Grid, triangles: Vec<[Vert; 3]>) -> Vec<Vec<[Vert; 3]>> {
+    let mut list: Vec<Vec<[Vert; 3]>> = triangles.into_iter().map(|t| vec![t]).collect();
+    let touch = |a: &[[Vert; 3]], b: &[[Vert; 3]]| {
+        a.iter().flatten().any(|v| b.iter().flatten().any(|w| v.pos == w.pos))
+    };
+    let ball = |part: &[[Vert; 3]]| {
+        let at = || part.iter().flatten().map(|v| grid.decode(v.pos));
+        let middle = at().sum::<DVec3>() / (part.len() * 3) as f64;
+        (middle, at().map(|p| p.distance(middle)).fold(0.0, f64::max))
+    };
+    let near = |a: &[[Vert; 3]], b: &[[Vert; 3]]| {
+        let ((a, r), (b, s)) = (ball(a), ball(b));
+        a.distance(b) < r + s
+    };
+    // First what touches, then those pieces that lie together. A plant has some dozens of triangles.
+    for joins in [&touch as &dyn Fn(&[[Vert; 3]], &[[Vert; 3]]) -> bool, &near] {
+        let mut again = true;
+        while again {
+            again = false;
+            'pairs: for i in 0..list.len() {
+                for k in i + 1..list.len() {
+                    if joins(&list[i], &list[k]) {
+                        let more = list.remove(k);
+                        list[i].extend(more);
+                        again = true;
+                        break 'pairs;
+                    }
+                }
+            }
+        }
+    }
+    list
+}
+
+/// A head as a cap of 4 triangles, or as a tent of 2. As it was if it has no more than that.
+pub fn simple(grid: Grid, head: &[[Vert; 3]], few: bool) -> Vec<[Vert; 3]> {
+    if head.len() <= if few { 2 } else { 4 } {
+        return head.to_vec();
+    }
+    let is = sight(grid, head.iter().copied());
+    let (mut middle, mut faces) = (DVec3::ZERO, DVec3::ZERO);
+    for t in head {
+        let [a, b, c] = t.map(|v| grid.decode(v.pos));
+        let cross = (b - a).cross(c - a) / 2.0;
+        middle += (a + b + c) / 3.0 * cross.length();
+        faces += cross;
+    }
+    middle /= is.area.max(1e-12);
+    let points: Vec<DVec3> =
+        head.iter().flatten().map(|v| grid.decode(v.pos) - middle).collect();
+    // Its longest side, the next, and the way it is flat.
+    let along = longest(&points, None);
+    let side = longest(&points, Some(along));
+    let mut out = along.cross(side).normalize_or(DVec3::Y);
+    let mut side = side;
+    if out.dot(faces) < 0.0 {
+        (out, side) = (-out, -side);
+    }
+    let reach = |way: DVec3| points.iter().map(|p| p.dot(way).abs()).fold(1e-6, f64::max);
+    let most = [reach(along), reach(side)];
+    // How far its middle and its rim stand out: petals hang down from the middle.
+    let ring = |p: &DVec3| (p.dot(along) / most[0]).hypot(p.dot(side) / most[1]);
+    let mean = |inner: bool| {
+        let (mut sum, mut n) = (0.0, 0);
+        for p in points.iter().filter(|p| (ring(p) < 0.4) == inner) {
+            (sum, n) = (sum + p.dot(out), n + 1);
+        }
+        (n > 0).then(|| sum / n as f64)
+    };
+    let rim = mean(false).unwrap_or(0.0);
+    let top = mean(true).unwrap_or(rim);
+    let shape = |s: f64| {
+        let a = along * (most[0] * s).min(most[0]) + out * if few { top } else { rim };
+        let b = side * (most[1] * s).min(most[1]) + out * rim;
+        let far = |p: DVec3| out * 2.0 * p.dot(out) - p;
+        let (a, b, c, d) = (a, b, far(a), far(b));
+        if few {
+            vec![[c, a, b], [a, c, d]]
+        } else {
+            let t = out * top;
+            vec![[t, a, b], [t, b, c], [t, c, d], [t, d, a]]
+        }
+    };
+    let size = |s: f64| shape(s).into_iter().map(area).sum::<f64>();
+    // The same surface, but never wider than it was.
+    let (mut less, mut more) = (0.0, 1.0);
+    for _ in 0..24 {
+        let s = (less + more) / 2.0;
+        if size(s) < is.area { less = s } else { more = s }
+    }
+    let colour = is.colour.map(|c| c.round() as u8);
+    let off = |v: &&Vert| {
+        (0..4).map(|k| (v.color[k] as f64 - is.colour[k]).powi(2)).sum::<f64>()
+    };
+    let like = head.iter().flatten().min_by(|a, b| off(a).total_cmp(&off(b)));
+    let Some(like) = like else { return head.to_vec() };
+    shape(more)
+        .into_iter()
+        .map(|t| {
+            t.map(|p| {
+                // Its place in a picture is that of the nearest point it had.
+                let far = |v: &&Vert| grid.decode(v.pos).distance_squared(middle + p);
+                let nearest = head.iter().flatten().min_by(|a, b| far(a).total_cmp(&far(b)));
+                let uv = nearest.map_or(like.uv, |v| v.uv);
+                Vert { pos: grid.encode(middle + p), color: colour, uv, ..*like }
+            })
+        })
+        .collect()
+}
+
+/// The way in which points lie furthest apart, square to another.
+fn longest(points: &[DVec3], not: Option<DVec3>) -> DVec3 {
+    let flat = |p: DVec3| not.map_or(p, |n| p - n * p.dot(n));
+    let mut way = points.iter().map(|p| flat(*p)).fold(DVec3::ZERO, |a, b| {
+        if b.length_squared() > a.length_squared() * 1.0001 { b } else { a }
+    });
+    for _ in 0..32 {
+        way = points.iter().map(|p| flat(*p)).map(|p| p * p.dot(way)).sum::<DVec3>();
+        way = way.normalize_or_zero();
+    }
+    if way != DVec3::ZERO {
+        return way;
+    }
+    not.map_or(DVec3::X, |n| n.any_orthonormal_vector())
+}
+
+/// Metres between a head and its simpler form, either way, times `SHOWS`.
+pub fn error(grid: Grid, was: &[[Vert; 3]], now: &[[Vert; 3]]) -> f32 {
+    let shape = |list: &[[Vert; 3]]| -> Vec<[Vec3; 3]> {
+        list.iter().map(|t| t.map(|v| grid.decode(v.pos).as_vec3())).collect()
+    };
+    let (was, now) = (shape(was), shape(now));
+    let from = |a: &[[Vec3; 3]], b: &[[Vec3; 3]]| {
+        let near = |p: Vec3| b.iter().map(|t| triangle_distance2(p, t)).fold(f32::MAX, f32::min);
+        a.iter().flatten().map(|p| near(*p)).fold(0.0, f32::max)
+    };
+    from(&was, &now).max(from(&now, &was)).sqrt() * SHOWS
+}
+
+/// Stalk and heads in as few clusters as they have room in: the card pays for each.
+pub fn joined(stalk: &[Cluster], heads: impl Iterator<Item = [Vert; 3]>, own_error: f32) -> Vec<Cluster> {
+    let mesh = Mesh::build(corners_of(stalk).chain(heads));
+    let mut made = clusterize(&mesh, f64::INFINITY);
+    made.iter_mut().for_each(|c| c.own_error = own_error);
+    made
+}

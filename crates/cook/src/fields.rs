@@ -3,9 +3,10 @@
 
 use crate::cluster::clusterize_leaves;
 use crate::dag::{Builder, Dag, GroupOut, Options};
+use crate::heads;
 use crate::light::Shade;
 use crate::look::Looks;
-use crate::mesh::{Cluster, Grid, sphere_around};
+use crate::mesh::{Cluster, Grid, Mesh, sphere_around};
 use crate::pages::pack as pack_pages;
 use crate::scene::{Baker, Placement, Set, Source};
 use crate::wspack::{Far, Field, Kind, Pack, Result};
@@ -72,20 +73,44 @@ pub fn fields(
     let mut dags: Vec<Dag> = Vec::new();
     let mut errors: Vec<f32> = Vec::new();
     for (grid, (mesh, leaves)) in &meshes {
-        let build = |source_error: f32| {
+        let build = |mesh: &Mesh, source_error: f32| {
             let options = Options { source_error, ..options.clone() };
             let b = Builder { grid: *grid, surfaces: &surfaces, options: &options, scale: 1.0, squares: [None; 2], rim: Default::default(), ground: None, few: false, hidden: false, plant: true, small: false, hangs: false, cards: false, lamps: None };
             let mut c = b.finest(mesh);
             c.extend(clusterize_leaves(leaves.clone()));
             c
         };
-        let first = build(0.0);
+        let first = build(mesh, 0.0);
+        if leaves.is_empty()
+            && let Some((stalk, flowers)) = heads::parts(*grid, mesh)
+        {
+            // The coarsest stalk that still holds them up, and from which error on.
+            let (mut less, mut lost, mut error) = (build(&stalk, 0.0), 0.0, 0.002);
+            while error < 0.2 {
+                let next = build(&stalk, error);
+                if (1..count(&less)).contains(&count(&next)) && heads::is_stalk(*grid, &stalk, &next) {
+                    (less, lost) = (next, error);
+                }
+                error *= 1.5;
+            }
+            dags.push(one_group(*grid, first));
+            errors.push(0.0);
+            for few in [false, true] {
+                let made: Vec<_> = flowers.iter().map(|f| heads::simple(*grid, f, few)).collect();
+                for (f, m) in flowers.iter().zip(&made) {
+                    lost = lost.max(heads::error(*grid, f, m));
+                }
+                dags.push(one_group(*grid, heads::joined(&less, made.into_iter().flatten(), lost)));
+                errors.push(lost);
+            }
+            continue;
+        }
         let most = count(&first);
         let mut less = first.clone();
         let (mut error, mut lost) = (0.002, 0.0);
         // Up to a fifth of a metre: more than that and a plant is only a smear.
         while count(&less) * 3 > most && error < 0.2 {
-            let next = build(error);
+            let next = build(mesh, error);
             if (1..count(&less)).contains(&count(&next)) {
                 (less, lost) = (next, error);
             }

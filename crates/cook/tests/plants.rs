@@ -2,10 +2,14 @@
 
 use ::cook::wspack::{Field, IDENTITY, Kind, PackBuilder};
 use ::cook::{Options, cook};
+use ::cook::heads;
+use ::cook::mesh::{Grid, Vert};
 use format::{PAGE_SIZE, Page, Shard};
+use glam::{DVec3, Vec3};
 
 /// A bent stalk with a star of `petals` on it, as Nalati grows them: `wide` is from the middle to a petal's tip.
-fn flower(b: &mut PackBuilder, petals: u32, wide: f32) -> usize {
+/// `grown`: its petals begin at the stalk's own tip, as in the Village.
+fn flower(b: &mut PackBuilder, petals: u32, wide: f32, grown: bool) -> usize {
     let (mut pos, mut col, mut tris) = (vec![], vec![], vec![]);
     for (k, w) in [(0u32, 0.0006f32), (1, 0.0055)] {
         let t = k as f32 / 2.0;
@@ -18,19 +22,54 @@ fn flower(b: &mut PackBuilder, petals: u32, wide: f32) -> usize {
     col.push([0.3, 0.6, 0.2, 1.0]);
     tris.extend([[0, 1, 2], [2, 1, 3], [2, 3, 4]]);
     let mid = pos.len() as u32;
-    pos.push([0.13, 0.97, 0.0]);
+    let [x, y] = if grown { [0.15, 1.0] } else { [0.13, 0.97] };
+    pos.push([x, y, 0.0]);
     col.push([2.4, 1.1, 0.1, 1.0]);
     for k in 0..petals * 2 {
         let (a, r) = (k as f32 / petals as f32 * std::f32::consts::PI, if k % 2 == 1 { wide * 0.55 } else { wide });
-        pos.push([0.13 + a.cos() * r, 0.97 - r * 0.45, a.sin() * r]);
+        pos.push([x + a.cos() * r, y - r * 0.45, a.sin() * r]);
         col.push([2.8, 2.6, 2.5, 1.0]);
         tris.push([mid, mid + 1 + (k + 1) % (petals * 2), mid + 1 + k]);
     }
     b.mesh("flower", &pos, &tris, &col)
 }
 
-/// Triangles with a corner that isn't green, for each step of the only plant.
-fn heads(petals: u32, wide: f32) -> Vec<usize> {
+/// A clump of blades that lean outwards, as Nalati and the Village grow them.
+fn clump(b: &mut PackBuilder, blades: u32) -> usize {
+    let (mut pos, mut col, mut tris) = (vec![], vec![], vec![]);
+    for i in 0..blades {
+        let a = i as f32 * 2.4;
+        let (x, z, tall) = (a.cos(), a.sin(), 0.8 + 0.05 * i as f32);
+        let from = pos.len() as u32;
+        for k in 0..3u32 {
+            let t = k as f32 / 3.0;
+            for s in [-1.0, 1.0] {
+                let (w, out) = (0.02 * (1.0 - t * 0.5) * s, 0.05 + 0.4 * t * t);
+                pos.push([x * out - z * w, tall * t, z * out + x * w]);
+                col.push([0.3 + t * 0.2, 0.5 + t * 0.2, 0.15, 1.0]);
+            }
+        }
+        pos.push([x * 0.45, tall, z * 0.45]);
+        col.push([0.5, 0.7, 0.15, 1.0]);
+        for k in [0, 2] {
+            tris.extend([[from + k, from + k + 1, from + k + 2], [from + k + 1, from + k + 3, from + k + 2]]);
+        }
+        tris.push([from + 4, from + 5, from + 6]);
+    }
+    b.mesh("clump", &pos, &tris, &col)
+}
+
+/// What a field's file says of its only plant.
+struct Told {
+    /// Triangles with a corner that isn't green and those that are green, for each step.
+    seen: Vec<[usize; 2]>,
+    errors: Vec<f32>,
+    clusters: Vec<u32>,
+    /// Changes with any byte of the steps.
+    sum: u64,
+}
+
+fn steps(plant: impl Fn(&mut PackBuilder) -> usize) -> Told {
     let mut b = PackBuilder::new("plants", [-250.0, -1.0, -250.0, 250.0, 60.0, 250.0]);
     // Rolling land, or the zone would have nothing to make coarser.
     let n = 12u32;
@@ -45,7 +84,7 @@ fn heads(petals: u32, wide: f32) -> Vec<usize> {
     }
     let land = b.mesh("land", &pos, &tris, &vec![[0.3, 0.5, 0.2, 1.0]; pos.len()]);
     b.place(land, 0, Kind::Static, &[IDENTITY]);
-    let mesh = flower(&mut b, petals, wide);
+    let mesh = plant(&mut b);
     let height = b.floats(&[[0.0f32]; 16]);
     let mut density = b.texels(&[[255; 4]; 4]);
     density.n = 16;
@@ -62,20 +101,90 @@ fn heads(petals: u32, wide: f32) -> Vec<usize> {
         let p = Page::parse(&bytes[row.page as usize * PAGE_SIZE..][..PAGE_SIZE]).unwrap();
         let of = p.clusters.iter().skip(row.first_cluster.into()).take(row.clusters.into());
         of.flat_map(|c| p.triangles[c.first_triangle as usize..][..c.triangle_count as usize].iter().map(move |t| (c, t)))
-            .filter(|(c, t)| t[..3].iter().any(|&v| { let q = p.points[c.first_point as usize + v as usize].color(); q[1] <= q[0] }))
-            .count()
+            .fold([0; 2], |mut n, (c, t)| {
+                let green = t[..3].iter().all(|&v| { let q = p.points[c.first_point as usize + v as usize].color(); q[1] > q[0] });
+                n[green as usize] += 1;
+                n
+            })
     };
-    fields.shapes.iter().map(head).collect()
+    let mut sum = 0xcbf2_9ce4_8422_2325u64;
+    for b in bytemuck::cast_slice::<_, u8>(fields.shapes).iter().chain(&pages) {
+        sum = (sum ^ *b as u64).wrapping_mul(0x100_0000_01b3);
+    }
+    Told {
+        seen: fields.shapes.iter().map(head).collect(),
+        errors: fields.shapes.iter().map(|s| s.error).collect(),
+        clusters: fields.shapes.iter().map(|s| s.clusters.into()).collect(),
+        sum,
+    }
 }
 
-/// Plants of a field change to a coarser step from 8 m on. There a star whose few triangles left make a flat plate is a pale
-/// scrap in the grass, bigger than the flowers beside it, so a head has at least half of its triangles or it goes.
+/// Plants of a field change to a coarser step some metres off. No step is a stalk without a head or a head without a stalk:
+/// Nalati's far meadows were bare for that, and the Village had no poppies or daisies.
 #[test]
-fn a_flower_is_a_flower_or_gone() {
+fn a_flower_is_a_flower_at_every_step() {
     // Nalati's daisies and its smallest flowers.
-    for (petals, wide) in [(5, 0.072), (9, 0.092), (3, 0.076)] {
-        let steps = heads(petals, wide);
-        assert_eq!((steps.len(), steps[0]), (3, 2 * petals as usize), "{steps:?}");
-        assert!(steps[1] == 0 || steps[1] >= petals as usize, "{petals} petals: a plate of {} triangles, {steps:?}", steps[1]);
+    for (petals, wide) in [(5, 0.072), (9, 0.092), (4, 0.112), (3, 0.076)] {
+        for grown in [false, true] {
+            let steps = steps(|b| flower(b, petals, wide, grown)).seen;
+            let what = format!("{petals} petals, grown on the stalk {grown}: {steps:?}");
+            assert_eq!((steps.len(), steps[0]), (3, [2 * petals as usize, 3]), "{what}");
+            assert_eq!([steps[1][0], steps[2][0]], [4, 2], "{what}");
+            assert!((1..=3).contains(&steps[1][1]) && steps[1][1] == steps[2][1], "{what}");
+        }
+    }
+}
+
+/// Its colour and its surface from far away are those it had.
+#[test]
+fn a_far_head_shows_as_much_as_the_whole_one() {
+    let grid = Grid::fit(Vec3::splat(-1.0), Vec3::splat(2.0));
+    let point = |at: [f32; 3], color: [u8; 4]| Vert { pos: grid.encode(Vec3::from(at).as_dvec3()), uv: [0; 2], color, normal: [0; 2], light: [0; 2], near: 0, surface: 0 };
+    // Flat and hanging petals, from above and from the side.
+    for (petals, droop) in [(5u32, 0.0f32), (5, 0.45), (9, 0.45), (4, 1.0)] {
+        for lies in [false, true] {
+            let turn = |[x, y, z]: [f32; 3]| if lies { [y, x, z] } else { [x, y, z] };
+            let tip = |k: u32| {
+                let (a, r) = (k as f32 / petals as f32 * std::f32::consts::PI, if k % 2 == 1 { 0.04 } else { 0.072 });
+                point(turn([a.cos() * r, 1.0 - r * droop, a.sin() * r]), [250, 240, 230, 9])
+            };
+            let whole: Vec<_> = (0..petals * 2).map(|k| [point(turn([0.0, 1.0, 0.0]), [255, 180, 20, 9]), tip(k + 1), tip(k)]).collect();
+            for few in [false, true] {
+                let far = heads::simple(grid, &whole, few);
+                let area = |list: &[[Vert; 3]]| list.iter().map(|t| { let [a, b, c] = t.map(|v| grid.decode(v.pos)); (b - a).cross(c - a) / 2.0 }).fold((0.0, DVec3::ZERO), |s, n| (s.0 + n.length(), s.1 + n));
+                let ((was, faced), (is, faces)) = (area(&whole), area(&far));
+                let what = format!("{petals} petals, droop {droop}, lies {lies}, few {few}: {was:.5} m2, then {is:.5}");
+                assert_eq!(far.len(), if few { 2 } else { 4 }, "{what}");
+                assert!((0.8..1.05).contains(&(is / was)), "{what}");
+                // It faces the same way.
+                assert!(faces.normalize().dot(faced.normalize()) > 0.95, "{what}");
+                assert!(far.iter().flatten().all(|v| v.color == [252, 220, 160, 9]), "{what}: {:?}", far[0][0].color);
+            }
+        }
+    }
+}
+
+/// Grass holds nothing up. Its steps are what they were before heads had a rule of their own.
+#[test]
+fn grass_is_what_it_was() {
+    let told = [5, 9, 16].map(|n| steps(|b| clump(b, n)).sum);
+    assert_eq!(told, GRASS, "{told:#x?}");
+}
+const GRASS: [u64; 3] = [0xc17e_9e3c_eccc_72ba, 0x73bf_1ecd_f5d7_b29a, 0x5629_39f2_c188_0461];
+
+/// `grow` takes the last step whose error is small enough for its distance. So exactly one is drawn at any distance, if no step
+/// has a smaller error than the one before; and where two steps are the same plant their errors are too, or it would change
+/// for nothing.
+#[test]
+fn of_a_flowers_steps_one_is_drawn_at_every_distance() {
+    for (petals, wide) in [(2, 0.072), (3, 0.076), (5, 0.072), (9, 0.092)] {
+        let t = steps(|b| flower(b, petals, wide, false));
+        let what = format!("{petals} petals: {:?} {:?} {:?}", t.seen, t.errors, t.clusters);
+        assert_eq!(t.errors[0], 0.0, "{what}");
+        assert!(t.errors.windows(2).all(|e| e[0] <= e[1]), "{what}");
+        assert!(t.clusters.iter().all(|&n| n == 1), "{what}");
+        for k in 1..3 {
+            assert!(t.seen[k] != t.seen[k - 1] || t.errors[k] == t.errors[k - 1], "{what}");
+        }
     }
 }

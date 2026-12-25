@@ -57,7 +57,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 }
             }
             let wide = if heads > 0 { (hi - lo).to_array() } else { [0.0; 3] };
-            println!("  shape {} step {}: {tris} triangles, error {:.4}, area {:.5}; not green: {heads} triangles, {:.5} m2, {:.3} x {:.3} x {:.3} m", k / r.steps, k % r.steps, w.error, area, head, wide[0], wide[1], wide[2]);
+            println!("  shape {} step {}: {tris} triangles in {} clusters, error {:.4}, area {:.5}; not green: {heads} triangles, {:.5} m2, {:.3} x {:.3} x {:.3} m", k / r.steps, k % r.steps, w.clusters, w.error, area, head, wide[0], wide[1], wide[2]);
             told.iter().for_each(|t| println!("{t}"));
         }
     }
