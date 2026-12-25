@@ -23,9 +23,9 @@ export interface CloudOptions {
   eye?: Vec3; shift?: readonly [number, number];
   /** Degrees by which all of them stand further to the right. The light on them stays the sun's. */
   turn?: number;
-  /** Metres a second along x and z. They are some 7 km away. */
+  /** Metres a second along x and z at their fastest. They are some 7 km away. */
   wind?: readonly [number, number];
-  /** Seconds until the same clouds come by again. Half way they thin out and others come. */
+  /** Seconds for the way out, back, out the other way and back. */
   round?: number;
   /** The picture's size. Its rows lie closest at the horizon. */
   wide?: number; high?: number;
@@ -45,7 +45,7 @@ const EVEN = 0.6, BOW = 1 - EVEN, TOP = Math.PI / 2, AWAY = 7000;
 const root = (v: number): number => Math.sqrt(Math.max(0, v)),  f = (v: number): string => (Number.isInteger(v) ? v.toFixed(1) : String(+v.toPrecision(7)));
 
 export function clouds(o: CloudOptions): Clouds {
-  const { cover = 0.5, seed = 'heaps', eye = [0, 2, 0], shift = [0, 0], turn = 0, wind = [2.5, 0.9], round = 1200, wide = 4096, high = 640, grade = (c: Vec3): Vec3 => c } = o;
+  const { cover = 0.5, seed = 'heaps', eye = [0, 2, 0], shift = [0, 0], turn = 0, wind = [2.2, 0.8], round = 1200, wide = 4096, high = 640, grade = (c: Vec3): Vec3 => c } = o;
   const a = (o.sun.azimuth * Math.PI) / 180, e = (o.sun.elevation * Math.PI) / 180, sun: Vec3 = [Math.sin(a) * Math.cos(e), Math.sin(e), -Math.cos(a) * Math.cos(e)];
   const heights = Array.from({ length: high }, (_, j) => { const v = (j + 0.5) / high; return v * (EVEN + BOW * v) * TOP; });
   // A belly gets at least half its shade colour, haze and thin cloud lie in between, and no top gets more than its light and shade together.
@@ -68,16 +68,14 @@ export function clouds(o: CloudOptions): Clouds {
     made = pixels(data, wide, high, { srgb: false, name: 'clouds' }); made.flipY = false;     // the first row is the horizon, where v is 0
     return made;
   };
-  const about = Math.atan2(sun[2], sun[0]) / Math.PI / 2 + 0.5;
-  // The same picture serves twice, the second time turned over at the sun: the light on it stays right, and the clouds are others.
   const code = (name: string): string => /* wgsl */ `
-fn ${name}_heaps(m: MaterialRow, d: vec3f, s: f32, along: f32, turned: bool) -> vec4f {
+fn ${name}_heaps(m: MaterialRow, d: vec3f, s: f32, along: f32) -> vec4f {
   let flat = max(length(d.xz), 1e-4);
   let at = d.xz / flat * ${f(AWAY)} - vec2f(${f(wind[0])}, ${f(wind[1])}) * along;     // they stand on a ring that far away, which moves past the eye
   let up = clamp(atan(d.y / flat * ${f(AWAY)} / max(length(at), 1.0)) / ${f(TOP)}, 0.0, 1.0);
   let bow = sqrt(${f(EVEN * EVEN)} + ${f(4 * BOW)} * up);
   let u = atan2(at.y, at.x) * 0.15915494 + 0.5;
-  let uv = vec2f(select(u, ${f(2 * about)} - u, turned), clamp((bow - ${f(EVEN)}) / ${f(2 * BOW)}, ${f(1 / high)}, ${f(1 - 1 / high)}));
+  let uv = vec2f(u, clamp((bow - ${f(EVEN)}) / ${f(2 * BOW)}, ${f(1 / high)}, ${f(1 - 1 / high)}));
   let k = ws_tex(m, $clouds, uv,
     vec2f(s * 0.079577 / max(flat, 0.05), 0.0), vec2f(0.0, s * ${f(0.5 / TOP)} / bow));
   // A grain that stands still on the cloud, as fine as the picture: without it a smooth grey belly shows the squares it was packed in.
@@ -86,11 +84,10 @@ fn ${name}_heaps(m: MaterialRow, d: vec3f, s: f32, along: f32, turned: bool) -> 
 }
 fn ${name}_clouds(p: PixelIn, m: MaterialRow, under: vec3f) -> vec3f {
   let d = normalize(p.nrm); if (d.y <= 0.012) { return under; }
-  // One set of clouds at a time, so there is one look at the picture and never two: it drifts past, thins out, and the other one comes.
-  let round = fract(p.time / ${f(round)} + 0.5); let turned = abs(round - 0.5) > 0.25; let at = select(round, fract(round + 0.5), turned) - 0.5;
-  let there = 1.0 - smoothstep(0.215, 0.248, abs(at)); if (there <= 0.0) { return under; }
-  let k = ${name}_heaps(m, d, length(p.ddx_pos) + length(p.ddy_pos), at * ${f(round)}, turned);
-  return mix(under, k.rgb, k.a * there);
+  // The wind turns so slowly that nobody sees it: out, back, and out the other way. So the clouds stay the ones that the zone's sky was
+  // composed with, the light on them stays right, there is one look at the picture, and never a moment without clouds.
+  let k = ${name}_heaps(m, d, length(p.ddx_pos) + length(p.ddy_pos), sin(p.time * ${f((2 * Math.PI) / round)}) * ${f(round / 2 / Math.PI)});
+  return mix(under, k.rgb, k.a);
 }`;
   const over = (d: Vec3, under: Vec3): Vec3 => {
     const l = Math.hypot(...d), y = d[1] / l; if (y <= 0.012) return under;
