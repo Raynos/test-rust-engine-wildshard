@@ -14,6 +14,8 @@
 //! traps. Whoever hasn't got 0.7 m away in 3 s tries 16 ways from there for 5 s each: a trap
 //! is where none leads out, first without a jump and then with jumps too.
 //!
+//! HOLDS=1 only asks at each of the `places` whether it holds somebody who is there or half a metre beside it.
+//!
 //! SEED=n walks from other starts, each with numbers of its own: the same try is the same walk in two versions of the
 //! walker until they differ. TRACE=n,n tells each picture of those tries and walks no others.
 //!
@@ -462,6 +464,20 @@ fn main() {
             .map(|n| n.parse().expect("x y z"))
             .collect();
         let feet = Vec3::from_slice(&v);
+        if std::env::var("HOLDS").is_ok() {
+            // Whether somebody who is there, or half a metre beside it, gets away.
+            let mut held = 0;
+            for k in 0..9 {
+                let (s, c) = (k as f32 * std::f32::consts::FRAC_PI_4).sin_cos();
+                let at = feet + Vec3::new(c, 0.0, s) * if k == 8 { 0.0 } else { 0.5 };
+                fetch(&mut touch, at, Vec3::ZERO, true);
+                let mut w = Walker::new(at + Vec3::Y * (EYES + 0.05), Vec3::ZERO);
+                (0..30).for_each(|_| w.go(&touch, &near, Wish::default(), DT));
+                held += u32::from(leaves(&mut touch, &near, &mut fetch, w).is_none());
+            }
+            println!("  HOLDS {held} of 9 at {line}");
+            continue;
+        }
         air.known(&mut touch, &near, &mut fetch, feet + Vec3::Y * 0.9);
         let before = seen.len();
         let falls = around(&mut touch, &near, &mut fetch, feet, &mut seen);

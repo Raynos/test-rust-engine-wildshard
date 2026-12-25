@@ -885,7 +885,7 @@ Flying (F) gets everybody out. At their feet:
 | Zone | Place | What is there |
 | --- | --- | --- |
 | Village | -227.7, -8.5, -71.2 | not looked up yet |
-| Pine Hollow | -140.1, 10.6, -48.3 | not looked up yet |
+| Pine Hollow | -140.1, 10.6, -48.3 | a placed cliff (`cliff 23`) on the forest floor |
 | Driftwood | 154.2, -54.2, 224.3 | not looked up yet |
 | Signal Dunes | 178.0, -2.3, 31.5 | between `mesa_kestrel` and `butte_gate_s` |
 | Signal Dunes | 220.0, -3.6, -40.6 | between `butte_e` and the sand |
@@ -894,6 +894,31 @@ Flying (F) gets everybody out. At their feet:
   that is online didn't get there in its 600 walks.
 - **Cure:** fill each cleft, or lay a stone in it that one can walk out over.
 - **Proof:** `stroll` with SECS=60 on the new file: nobody ends there.
+
+## 34. Pine Hollow: clefts at the placed cliffs hold people
+
+**Not built. Not new with the recook of 41:** the file of 40 has every one of these. Eight
+of 600 walkers get stuck there within 60 s in 40's file, six in the new solids. F frees
+everybody. At each place nine starts were tried, half a metre apart, for 10 s to all sides
+and with jumps. How many got no further:
+
+| Place | 40 | New | Beside |
+| --- | --- | --- | --- |
+| 219.1, 16.9, -111.0 | 8 | 9 | `cliff 22`, `rock_moss_set_01 12` |
+| -95.6, 15.5, -127.0 | 9 | 9 | not looked up yet |
+| -75.7, -0.5, 137.2 | 7 | 9 | `cliff 22` |
+| -170.5, 48.9, -109.2 | 5 | 9 | `cliff 22` |
+| -121.2, 58.5, -136.5 | 7 | 7 | `cliff 22` |
+| -120.5, 60.5, -140.8 | 2 | 4 | `cliff 22` |
+| -224.2, 33.4, -153.1 | 6 | 4 | `cliff 22` |
+| 119.4, 9.5, -202.5 | 6 | 2 | `cliff 23`, `cliff 22` |
+
+- **One cause:** all the places that were looked up lie at the three scanned cliffs, where
+  a cliff leans over the ground or two of them meet. The first place is the worst: from its
+  middle no way leads out in either file, not even with jumps.
+- **Cure:** close the clefts under and between the cliffs, not single places.
+- **Proof:** `stroll` with HOLDS=1 and these places holds nobody, and SECS=60 finds no
+  stuck walker in 600.
 
 ## The ten packs
 
