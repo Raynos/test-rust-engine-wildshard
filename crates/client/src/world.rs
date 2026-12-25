@@ -21,7 +21,7 @@ use gpu::rows::{
 };
 use gpu::scheduler::{Handle, State};
 use gpu::timers::GpuSample;
-use gpu::wgsl::{Alpha, Variant};
+use gpu::wgsl::{Alpha, Uses, Variant};
 use js_sys::{Array, JsString, Uint8Array};
 use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::JsFuture;

@@ -985,14 +985,17 @@ impl Kind {
     /// card or because the list is full, draws as baked. `first`: before all that nobody sees yet.
     fn request(&mut self, r: &mut Renderer, own_shaders: bool, rung: usize, first: bool) {
         let now = gpu::js::now_ms() / 1000.0 - if first { FIRST } else { 0.0 };
+        let uses = Uses {
+            numbers: self.facts.textures.iter().any(|t| t[2] & 4 != 0),
+        };
         let jobs = self.facts.jobs.iter().zip(&self.codes).enumerate();
         for (i, (job, code)) in jobs.filter(|j| own_shaders && needs::rung_of(j.1.0) == rung) {
             let hash = content(job);
             let handle = if job.kind == SKY {
-                r.pipelines.request_sky(hash, code, now)
+                r.pipelines.request_sky(hash, uses, code, now)
             } else {
                 let variant = Variant::from_bits(job.kind as u8);
-                r.pipelines.request(hash, variant, code, now)
+                r.pipelines.request(hash, variant, uses, code, now)
             };
             self.jobs[i] = handle.unwrap_or(Handle::NONE);
         }

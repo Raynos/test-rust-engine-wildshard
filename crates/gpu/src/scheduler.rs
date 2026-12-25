@@ -15,7 +15,7 @@ use std::collections::VecDeque;
 pub struct PipelineKey {
     /// Hash of the group's WGSL.
     pub content: u64,
-    /// Fixed state: see `wgsl::Variant::bits`.
+    /// Fixed state: `wgsl::Variant::bits`, and from bit 4 on `wgsl::Uses::bits`.
     pub variant: u8,
     pub generation: u32,
 }

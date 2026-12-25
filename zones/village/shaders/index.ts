@@ -1,6 +1,6 @@
 // The village's own shaders: WGSL for the engine, and a twin in JS for each so the SDK's preview picture looks alike.
 import { Color, type Texture } from 'three';
-import { surface, wgsl, type SurfaceMaterial } from '@engine2/sdk';
+import { clouds, surface, wgsl, type SurfaceMaterial, type Vec3 } from '@engine2/sdk';
 import { grade, gradeLight } from '../trailer/grade.js';
 
 /** From the air you look down on lit tips, not in among shaded stems. How much brighter that is, measured against the film's own frames, and between which distances it comes in. */
@@ -177,26 +177,26 @@ fn surface_village_smoke(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
 });
 export const smokeMaterial = (): SurfaceMaterial => surface(smoke, {}, { name: 'smoke', alpha: 'blend', side: 'double' });
 
-export const SKY = { zenith: gradeLight([0.075, 0.205, 0.56]), horizon: gradeLight([0.5, 0.7, 0.95]), warm: gradeLight([1.28, 1.14, 0.9]), glow: [1.5, 1.2, 0.76], below: gradeLight([0.6, 0.72, 0.88]), cloudShade: gradeLight([0.42, 0.52, 0.7]), cloudLit: gradeLight([1.7, 1.58, 1.4]) };
+export const SKY = { zenith: gradeLight([0.075, 0.205, 0.56]), horizon: gradeLight([0.5, 0.7, 0.95]), warm: gradeLight([1.28, 1.14, 0.9]), glow: [1.5, 1.2, 0.76], below: gradeLight([0.6, 0.72, 0.88]) };
 const v = (c: readonly number[]): string => `vec3f(${c.map((x) => x.toFixed(4)).join(', ')})`;
-/** Pale and warm low towards the sun, deep overhead, with heaped clouds in thin streets. */
+/** The film's own sky by day (hub/core/sky.js): its air in a direction, the light on its clouds, and the same heaps at the same moment. They are turned to the right and seen from 400 m further down, which raises them, so that from the footpath the big one stands free between Pine Hollow's trees and Cratefall's butte, and the next one over the islands. */
+const FILM = { zenith: [0.075, 0.205, 0.56], horizon: [0.5, 0.7, 0.95], warm: [1.28, 1.14, 0.9], glow: [1.5, 1.2, 0.76] } as const, TO_SUN = [0.5856, 0.6691, 0.4575] as const;
+const air = ([x, y, z]: Vec3): Vec3 => {
+  y = Math.max(y, 0) * 0.6 + 0.035; const l = Math.hypot(x, y, z), flat = Math.hypot(x, z) * Math.hypot(TO_SUN[0], TO_SUN[2]) + 1e-6, warm = (((x * TO_SUN[0] + z * TO_SUN[2]) / flat) * 0.5 + 0.5) ** 6, up = 1 - (1 - y / l) ** 2.6, near = Math.max(0, (x * TO_SUN[0] + y * TO_SUN[1] + z * TO_SUN[2]) / l), g = near ** 9 * 0.22 + near ** 90 * 0.5 + near ** 1400 * 2.2;
+  return [0, 1, 2].map((k) => { const low = FILM.horizon[k]! + (FILM.warm[k]! - FILM.horizon[k]!) * warm; return low + (FILM.zenith[k]! - low) * up + FILM.glow[k]! * g; }) as unknown as Vec3;
+};
+export const heaped = clouds({ sun: { azimuth: 128, elevation: 42 }, lit: [1.75, 1.62, 1.42], shade: [0.4, 0.5, 0.68], air, grade: (c) => gradeLight(c) as unknown as Vec3, eye: [-74, -400, 88], shift: [-277.2, -97], turn: 17 });
+/** Pale and warm low towards the sun, deep overhead, with the film's heaped clouds standing over the horizon. */
 export const sky = wgsl({
-  name: 'village_sky',
-  code: /* wgsl */ `
+  name: 'village_sky', textures: ['clouds'],
+  code: /* wgsl */ `${heaped.code('village_sky')}
 fn surface_village_sky(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let d = normalize(p.nrm); let sun = z.sun_dir.xyz; let sd = max(dot(d, sun), 0.0);
   let az = dot(normalize(d.xz + 1e-5), normalize(sun.xz)) * 0.5 + 0.5;
   var c = mix(mix(${v(SKY.horizon)}, ${v(SKY.warm)}, pow(az, 6.0)), ${v(SKY.zenith)}, 1.0 - pow(1.0 - clamp(d.y, 0.0, 1.0), 2.6));
   c = mix(c, ${v(SKY.below)}, smoothstep(0.0, -0.35, d.y));
-  if (d.y > 0.01) {
-    let q = d.xz / (d.y + 0.06) * 0.95 + vec2f(3.1, 1.7) + vec2f(0.9, -0.42) * p.time * 0.002;
-    let thick = ws_fbm2(q, 5); let lee = ws_fbm2(q + normalize(sun.xz) * 0.22, 4);
-    let cover = smoothstep(0.53, 0.68, thick) * smoothstep(0.02, 0.12, d.y);
-    let lit = clamp(0.75 + (thick - lee) * 3.2 - smoothstep(0.62, 0.85, thick) * 0.35, 0.0, 1.0);
-    let cloud = mix(${v(SKY.cloudShade)}, ${v(SKY.cloudLit)}, lit) * (1.0 + 0.5 * pow(sd, 8.0));
-    c = mix(c, mix(cloud, c, 0.55 * (1.0 - smoothstep(0.05, 0.35, d.y))), cover * 0.92);
-  }
   c += ${v(SKY.glow)} * (pow(sd, 9.0) * 0.22 + pow(sd, 90.0) * 0.5 + pow(sd, 1400.0) * 2.2);
+  c = village_sky_clouds(p, m, c);
   var s: Surface;
   s.color = c; s.alpha = 1.0; s.nrm = p.nrm; s.rough = 1.0; s.glow = vec3f(0.0); s.metal = 0.0; s.lit = 1.0;
   return s;
