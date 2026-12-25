@@ -428,19 +428,21 @@ people to have it, it still needs the signing key.
       wave, the names can be read both ways at 40 m, there is none at 46 m and
       none behind a wall. The server refused nothing.
       Missing: the breaks on purpose.
-- [ ] **Menu, map with travel, settings, hints, hero sheet, "Fly by itself" and
-      credits.**\
-      Who: Mac app. When: 25 December, 21:20. Needs: the three breaks on
-      purpose.\
-      Proof: one picture of each, and each does what it says.
-      Right on `870889d0`, 17 of 17 checks, 18 pictures looked at: the menu,
-      PLAY, the pause with ten cards, travel by card to Nalati, the map and "Go
-      here" (0 m off), hints, controls, numbers off, the mouse twice as fast,
-      the music quieter, the name, the hero sheet, the credits and "Fly by
-      itself" (210 m in 7 s). At the next start all of the settings were kept.
-      The full-screen switch isn't tried: it needs a window, and with it Jake's
-      yes to windows.
-      Missing: the breaks on purpose.
+- [x] **Menu, map with travel, settings, hints, hero sheet, "Fly by itself" and
+      credits.** Proof: one picture of each, and each does what it says.
+      `870889d0`, 25 December, without a window and without sound: 17 of 17
+      checks, 18 pictures looked at: the menu, PLAY, the pause with ten cards,
+      travel by card to Nalati, the map and "Go here" (0 m off), hints,
+      controls, numbers off, the mouse twice as fast, the music quieter, the
+      name, the hero sheet (Lamplighter), the credits and "Fly by itself" (210
+      m in 7 s). At the next start all of the settings were kept. No failed
+      shader, no error, no lost card. Travel was tried with one card and one
+      place on the map, in 1 of 10 zones. Broken on purpose three times on the
+      same build, and only what had to turn red did: the place measured 100 m
+      beside the click ("Go here" 100 m off), nobody presses "Fly by itself" (0
+      m in 7 s, and nothing to take over), and nothing kept between two starts
+      (all settings forgotten). Not tried: the full-screen switch, because it
+      needs a window, and with it Jake's yes to windows.
 - [x] **Music.** Proof: every zone's piece plays, checked without sound.
       `870889d0`, 25 December, without a window and without sound: the app
       wrote its music into memory, 10 s in each place, and 5 s of that were
