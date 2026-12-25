@@ -1335,7 +1335,6 @@ impl Brain {
         self.snap = i.now < self.snap_until;
         self.count_rest(&i.cam);
         self.cam = i.cam;
-        self.note_rest();
         // How fast the nearest surface is coming, for each metre flown.
         if self.jump || self.moved > 500.0 {
             self.closing = 0.0;

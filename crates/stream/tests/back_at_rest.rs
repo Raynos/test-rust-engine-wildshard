@@ -22,12 +22,18 @@ fn world() -> World {
     World { places, zones, real: Vec::new() }
 }
 
-/// Somebody who stands in one place, in a world that needs about as much as `limit` pages.
-fn stand(world: &World, limit: u32) -> Rig<'_> {
+/// A visit that begins, in a world that needs about as much as `limit` pages.
+fn visit(world: &World, limit: u32) -> Rig<'_> {
     let cfg = Config { page_slots: 2 * limit, page_limit: limit, tile_slots: 6000, tile_limit: 5500, back_px_per_s: 0.8, view_first: true, ..Config::laptop() };
     let net = Net { bytes_per_s: 60.0e6, latency_s: 0.03, jitter_s: 0.01, segment: 1, ..Net::local() };
     let mut rig = Rig::new(cfg, net, world, 1);
     rig.brain.line_brings(net.bytes_per_s as f32, 0.04);
+    rig
+}
+
+/// Somebody who stands in one place.
+fn stand(world: &World, limit: u32) -> Rig<'_> {
+    let mut rig = visit(world, limit);
     for f in 0..120 * 20 {
         look(&mut rig, 0.0, f == 0);
     }
@@ -165,8 +171,8 @@ fn all_that_a_long_rest_had_comes_back() {
         if std::env::var_os("TRACE").is_some() {
             println!("{limit}: had {had:.3?} at {full:.3}, after the rounds {down:.3?}, in the end {now:.3?} at {:.3}", rig.brain.stats.full[0]);
         }
-        // Fuller than that a flight would give way, so what arrived fuller can't all come back.
-        if full <= 0.945 {
+        // No rest is fuller than its mark, so all of it counts.
+        if full <= 0.97 {
             all += 1;
             lost += u32::from((0..2).any(|k| down[k] < 0.98 * had[k]));
             if (0..2).any(|k| now[k] < 0.98 * had[k]) {
@@ -179,4 +185,58 @@ fn all_that_a_long_rest_had_comes_back() {
     println!("{lost} of {all} pools had less after the turns; still less in the end: {coarse:.3?}");
     assert!(lost > 0, "nothing was lost: the test says nothing");
     assert!(coarse.is_empty(), "not all of it came back: {coarse:.3?}");
+}
+
+/// How somebody gets to a place.
+type Way<'a> = &'a dyn Fn(&mut Rig);
+
+/// One place, one way to look, five ways to get there: the detail at rest is the same, whether somebody jumped there, turned
+/// round quickly or slowly, flew in, or came on foot from a rest close by. Otherwise chance decides what one sees.
+#[test]
+fn the_same_rest_whatever_the_way() {
+    let world = world();
+    let at = |x: f32| WorldPos::new(0, 0, [20.0, 30.0, 20.0]).moved([x, 0.0, 0.0]);
+    let mut apart = Vec::new();
+    for limit in LIMITS.map(|k| 100 * k) {
+        // From so many metres off at so many metres a second, with the eyes ahead. The last 5 m take a second.
+        let come = |rig: &mut Rig, metres: f32, speed: f32| {
+            for f in 0..120 * 20 {
+                rig.brain.look([1.0, 0.0, 0.0]);
+                rig.frame(at(-metres), [0.0; 3], f == 0, &mut |work| work());
+            }
+            let (mut left, mut now) = (metres, speed);
+            while left > 0.01 {
+                now = now.min((left * 2.0).max(0.2));
+                left = (left - now / 120.0).max(0.0);
+                rig.brain.look([1.0, 0.0, 0.0]);
+                rig.frame(at(-left), [now, 0.0, 0.0], false, &mut |work| work());
+            }
+        };
+        let ways: [(&str, Way<'_>); 5] = [
+            ("jump", &|_| {}),
+            ("quick rounds", &|rig| turn_round(rig)),
+            ("slow round", &|rig| (0..120 * 16).for_each(|f| { look(rig, f as f32 / 960.0 * std::f32::consts::PI, false); })),
+            ("flight", &|rig| come(rig, 600.0, 100.0)),
+            ("on foot", &|rig| come(rig, 40.0, 5.0)),
+        ];
+        let ends = ways.map(|(name, way)| {
+            // Whoever comes from elsewhere has not stood here before.
+            let far = matches!(name, "flight" | "on foot");
+            let mut rig = if far { visit(&world, limit) } else { stand(&world, limit) };
+            way(&mut rig);
+            for _ in 0..120 * 15 {
+                look(&mut rig, 0.0, false);
+            }
+            check::books(&rig.brain).unwrap();
+            (name, look(&mut rig, 0.0, false), rig.brain.stats.full[0])
+        });
+        let spread = |k: usize| ends.iter().map(|e| e.1[k]).fold(0.0, f32::max) - ends.iter().map(|e| e.1[k]).fold(1.0, f32::min);
+        if std::env::var_os("TRACE").is_some() {
+            println!("{limit}: land {:.3} models {:.3} apart: {ends:.3?}", spread(0), spread(1));
+        }
+        if spread(0).max(spread(1)) > 0.02 {
+            apart.push((limit, spread(0), spread(1)));
+        }
+    }
+    assert!(apart.is_empty(), "the way there decides what is seen, by land and models: {apart:.3?}");
 }
