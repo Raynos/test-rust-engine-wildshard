@@ -827,6 +827,15 @@ Nothing is open. All settled on 2026-12-22:
 
 Newest first. Each line says what the plan said, what happened, and what replaced it.
 
+- **2026-12-25, release 41 is live, and from now on a release has one theme.** 41 began with about twenty things and six
+  made it. So 42's list closed at 06:01 with five things that are all about looks (`docs/release-42-list.md`); lifts, the
+  Deep, the sea of cloud, Brasscap and the sleeping zones go into 43, each once it is proven.
+- **2026-12-25, trees don't work as cover in a wood.** Letting single trees hide what stands behind them left out 1 % of
+  the pieces in Pine Hollow from above, 4 % on the ground, 4 % in Mossgate and 21 % in Driftwood's camp. The bar was a
+  third. It is dropped before its price was measured. What the time in the wood is spent on is measured first.
+- **2026-12-25, sleeping zones are written, not yet seen in a browser.** Computed from the ten real zones, what stays
+  per kind falls to about 1 MB for 100 kinds and 10 MB for 1,000, where it was about 225 MB and 2,250 MB. The
+  inhabitants' worker still loads its walking texts for the whole world, about 64 KB per kind, and follows.
 - **2026-12-25, why a place sometimes looks coarser than a minute ago.** When a place comes into view, detail falls, the
   pieces load, and detail rises again, but only if the picture's list of triangles is then less than 84 % full. Pine
   Hollow's wood lands between 82 and 85 %, so the last per cent decides whether it rests at 0.78 or 0.85 of its detail.
