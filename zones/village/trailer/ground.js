@@ -1,4 +1,4 @@
-// From the trailer: hub/core/ground.js at shard-showcase@65485a9eae81. Changed: plates and cracks fade out in the last 16 m, where the road strip begins.
+// From the trailer: hub/core/ground.js at shard-showcase@65485a9eae81. Changed: a road may be painted narrower than it is kept free, feet wear spots, plates and cracks fade out in the last 16 m, where the road strip begins.
 // The lie of the village square: where everything is, and the height of the
 // ground at any x, z. Metres; the crossroads is 0, 0; x east, z south.
 import { cell, clamp, fbm, lerp, noise2, smooth } from './rng.js';
@@ -94,6 +94,21 @@ export function pathDistance(x, z) {
   for (const r of PATHS) d = Math.min(d, polyDistance(r.pts, wx, wz) - r.half);
   return d;
 }
+
+/** Trodden earth beside the ways: [x, z, towards x, towards z, radius], before the maps are made. */
+export const WORN = [];
+const DOOR = 30;
+/** metres outside what is painted as trodden: a road's own `paint` half width, which opens to its full one on the last 30 m, and worn spots. The edge wanders. */
+export function troddenDistance(x, z) {
+  const wander = 0.55 * noise2(x * 0.19 + 3, z * 0.19) + 0.4 * noise2(x * 0.63, z * 0.63 + 7), out = smooth(HALF - DOOR, HALF, Math.max(Math.abs(x), Math.abs(z)));
+  let d = 1e9;
+  for (const r of ROADS) { const own = r.paint === undefined ? 1 : out; d = Math.min(d, polyDistance(r.pts, x, z) - lerp(r.paint ?? r.half, r.half, own) + (r.paint === undefined ? 0 : wander * (1 - out))); }
+  for (const [ax, az, bx, bz, r] of WORN) if (Math.abs(x - ax) < 9 && Math.abs(z - az) < 9) d = Math.min(d, polyDistance([[ax, az], [bx, bz]], x, z) - r + 0.4 * wander);
+  return d;
+}
+
+/** Where wheels and feet miss: the grass down the middle of a way, 0 to 1. `way` is troddenDistance. */
+export const ridge = (x, z, way) => smooth(-1.3, -1.85, way) * (0.55 + 0.45 * smooth(0.25, 0.5, noise2(x * 0.17 + 60, z * 0.17 + 60) * 0.5 + 0.5));
 
 /** how far the land reaches on one side (0 n, 1 e, 2 s, 3 w) at t metres along it */
 export function limit(side, t) {
