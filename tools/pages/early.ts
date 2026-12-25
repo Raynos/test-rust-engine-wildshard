@@ -48,9 +48,12 @@ const limit = Number(o.limit), watch = Number(o.watch), [refuseAt, refuseIn] = (
 /** Seconds for the rest of the world, after the flight was looked at. */
 const REST = o.refuse ? 420 : 150;
 /** So many requests may a whole visit take: with a disk, and in a private window. Release 39.1 took 2,921 and 2,861 in
- * Chrome, 2,475 and 1,720 in Safari's engine (24 December 2026, 50 Mbit/s, one visit each), and this is a tenth more.
+ * Chrome and 1,720 in a private window of Safari's engine (24 December 2026, 50 Mbit/s, one visit each), and this is a
+ * tenth more. Safari's engine with a disk took 2,998, 2,972 and 2,921 with release 40, by turns with 2,850, 2,995 and
+ * 2,992 with 39.1 (the same day, 200 Mbit/s, all of it within half a minute): its limit is the 2,998 and a twentieth
+ * more. The 2,750 before came from a single visit of 39.1, which had taken 2,475.
  * In visits with half a turn, release 39 took 6,200 and more in the first minute alone, and GitHub Pages refused. */
-const REQUESTS: Record<string, [number, number]> = { chrome: [3200, 3150], safari: [2750, 1900] };
+const REQUESTS: Record<string, [number, number]> = { chrome: [3200, 3150], safari: [3148, 1900] };
 const pw = createRequire(import.meta.url)(process.env.PLAYWRIGHT ?? 'playwright-core'), sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const root = join(dirname(fileURLToPath(import.meta.url)), '../..'), out = join(root, 'out/early'), work = mkdtempSync(join(tmpdir(), 'early-'));
 mkdirSync(out, { recursive: true });
