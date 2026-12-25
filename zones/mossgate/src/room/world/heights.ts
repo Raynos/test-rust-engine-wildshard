@@ -75,6 +75,12 @@ export class Heights {
       || this.ceil[b] - this.floor[b] > 0.6 || this.ceil[b + 1] - this.floor[b + 1] > 0.6;
   }
 
+  /** Cells cut out of the land for a lift's deck, beyond what its shaft had when the verges were strewn. */
+  late = new Set<number>();
+  isLate(x: number, z: number): boolean {
+    return this.late.has(Math.floor((z + HALF) / CELL) * (this.n - 1) + Math.floor((x + HALF) / CELL));
+  }
+
   isHole(x: number, z: number): boolean {
     const n = this.n - 1;
     const fx = (x + HALF) / CELL, fz = (z + HALF) / CELL;

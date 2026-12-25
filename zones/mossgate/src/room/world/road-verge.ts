@@ -34,11 +34,13 @@ export function roadVerge(heights: Heights, maps: Pick<Maps, 'mask'>): THREE.Gro
     const col = Math.floor((x + HALF) / texel), row = Math.floor((z + HALF) / texel);
     return maps.mask[(row * MASK_N + col) * 4] / 255;
   };
+  // Every throw of the dice comes after all those before it: a cell cut later still takes its throws, or every stone in the land would lie elsewhere.
+  const cut = (x: number, z: number) => heights.isHole(x, z) && !heights.isLate(x, z);
   function supportsPatch(x: number, z: number, radius: number) {
     const floor = heights.h(x, z);
     for (const [dx, dz] of supportDirections) {
       const px = x + dx * radius, pz = z + dz * radius;
-      if (heights.isHole(px, pz) || Number.isFinite(waterAt(heights, px, pz))) return false;
+      if (cut(px, pz) || Number.isFinite(waterAt(heights, px, pz))) return false;
       if (Math.abs(heights.h(px, pz) - floor) > radius * 0.6) return false;
     }
     return true;
@@ -47,6 +49,14 @@ export function roadVerge(heights: Heights, maps: Pick<Maps, 'mask'>): THREE.Gro
     tint.setHex(paint, THREE.SRGBColorSpace).multiplyScalar(value);
     batch.color.push(tint.r, tint.g, tint.b);
     return batch.position.push(x, y, z) / 3 - 1;
+  }
+  /** Makes something, and takes it back if it would hang over a cell cut later. */
+  function lands(batch: VergeBatch, x: number, z: number, make: () => void): boolean {
+    const [points, first] = [batch.position.length, batch.indices.length];
+    make();
+    const over = supportDirections.some(([dx, dz]) => heights.isLate(x + dx! * .5, z + dz! * .5));
+    if (over) { batch.position.length = batch.color.length = points; batch.indices.length = first; }
+    return !over;
   }
   function flint(batch: VergeBatch, x: number, z: number, size: number, turn: number, paint: number) {
     const top = 0.025 + size * (0.15 + dice() * 0.15);
@@ -96,7 +106,7 @@ export function roadVerge(heights: Heights, maps: Pick<Maps, 'mask'>): THREE.Gro
     // Exposed stone occasionally continues into the worn bed, among much
     // longer stretches of earth. The yard and open quarry use their own paving.
     if (!shoulder && (road < 0.90 || dice() > 0.09 || Math.hypot(x, z) < 25)) continue;
-    if (heights.slope(x, z) > 0.66 || heights.isHole(x, z)) continue;
+    if (heights.slope(x, z) > 0.66 || cut(x, z)) continue;
     if (Number.isFinite(waterAt(heights, x, z)) || fbm(x * 0.095, z * 0.095, 2, 282) < -0.28) continue;
     const tile = Math.floor((x + HALF) / 50) + 10 * Math.floor((z + HALF) / 50);
     let batch = batches.get(tile);
@@ -124,11 +134,10 @@ export function roadVerge(heights: Heights, maps: Pick<Maps, 'mask'>): THREE.Gro
       // Ochre sandstone and pale flint break up the cooler local aggregate.
       const ore = dice();
       const paint = ore > 0.83 ? 0xb2a78b : ore < 0.21 ? 0x86705a : stone;
-      flint(batch, px, pz, size, tangent + (dice() - 0.5) * 1.85, paint);
-      if (size > 0.37) batch.distantIndices.push(...batch.indices.slice(first));
+      if (lands(batch, px, pz, () => flint(batch, px, pz, size, tangent + (dice() - 0.5) * 1.85, paint)) && size > 0.37) batch.distantIndices.push(...batch.indices.slice(first));
     }
     if (road < 0.78 && dice() < 0.74 && supportsPatch(x, z, 0.94)) {
-      sedge(batch, x, z, country === 'bog' ? 0x718252 : 0x819650);
+      lands(batch, x, z, () => sedge(batch, x, z, country === 'bog' ? 0x718252 : 0x819650));
     }
   }
   for (const batch of batches.values()) {
