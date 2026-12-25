@@ -21,16 +21,16 @@ function block(m, r, o) {
   for (const [ax, az, bx, bz, side] of [[-w, d, w, d, 'f'], [w, -d, -w, -d, 'b'], [w, d, w, -d, 'r'], [-w, -d, -w, d, 'l']]) {
     if (skip.includes(side)) continue;
     const L = Math.hypot(bx - ax, bz - az), ux = (bx - ax) / L, uz = (bz - az) / L;
-    // A stone's back faces the house and is left out, but at a corner and beside the door you see round it.
-    const whole = (c) => c < 0.75 || c > L - 0.75 || (door && side === 'f' && Math.abs(-w + c - door.x) < 1.2);
+    // A stone's back faces the house and is left out. At a corner you see round it, so there only what faces both walls goes; beside the door it stays whole.
+    const back = (c) => { if (door && side === 'f' && Math.abs(-w + c - door.x) < 1.2) return null; const e = c < 0.75 ? 1 : c > L - 0.75 ? -1 : 0, k = e ? Math.SQRT1_2 : 1; return [k * (uz + e * ux), 0, k * (e * uz - ux)]; };
     for (let row = 0, y = -0.35; row < 3; row++) { const hh = [0.36, 0.3, 0.26][row]; let t = -0.1 + r() * 0.2;
       while (t < L) { const l = r.range(0.28, 0.6), c = t + l / 2;
-        if (!(door && side === 'f' && Math.abs(-w + c - door.x) < 0.6 && y > -0.2)) m.stone.stone(ax + ux * c + uz * -0.02, y + hh / 2, az + uz * c + ux * 0.02, side === 'f' || side === 'b' ? l * 0.56 : 0.2, hh * 0.58, side === 'f' || side === 'b' ? 0.2 : l * 0.56, tint(r.pick(STONE), r.range(0.8, 1.15)), { seed: seed + t * 7 + row, detail: row ? 2 : 1, sharp: 0.55, hidden: whole(c) ? null : [uz, 0, -ux] });
+        if (!(door && side === 'f' && Math.abs(-w + c - door.x) < 0.6 && y > -0.2)) m.stone.stone(ax + ux * c + uz * -0.02, y + hh / 2, az + uz * c + ux * 0.02, side === 'f' || side === 'b' ? l * 0.56 : 0.2, hh * 0.58, side === 'f' || side === 'b' ? 0.2 : l * 0.56, tint(r.pick(STONE), r.range(0.8, 1.15)), { seed: seed + t * 7 + row, detail: row ? 2 : 1, sharp: 0.55, hidden: back(c) });
         t += l; }
       y += hh; }
   }
   // walls, in strips so the limewash swells and sags
-  const strip = (A, B, y0, topAt) => { const n = Math.ceil(Math.hypot(B[0] - A[0], B[1] - A[1]) / 0.35), rows = 9; let prev = null; const L = Math.hypot(B[0] - A[0], B[1] - A[1]), nx = (B[1] - A[1]) / L, nz = -(B[0] - A[0]) / L;
+  const strip = (A, B, y0, topAt) => { const n = Math.ceil(Math.hypot(B[0] - A[0], B[1] - A[1]) / 0.45), rows = 7; let prev = null; const L = Math.hypot(B[0] - A[0], B[1] - A[1]), nx = (B[1] - A[1]) / L, nz = -(B[0] - A[0]) / L;
     for (let i = 0; i <= n; i++) { const t = i / n, x = A[0] + (B[0] - A[0]) * t, z = A[1] + (B[1] - A[1]) * t, top = topAt(t), col = []; for (let j = 0; j <= rows; j++) { const y = y0 + (top - y0) * j / rows, b = 0.035 * noise2(x * 1.3 + z * 1.1 + seed, y * 1.4 + seed); col.push(m.wall.v(x - nx * b, y, z - nz * b, tint(wall, 0.96 + 0.08 * noise2(x * 3 + seed, y * 3 + z)), [-nx, 0, -nz])); }
       if (prev) for (let j = 0; j < rows; j++) m.wall.quad(prev[j], col[j], col[j + 1], prev[j + 1]); prev = col; } };
   strip([-w, d], [w, d], foot - 0.15, () => h + 0.1); strip([w, -d], [-w, -d], foot - 0.15, () => h + 0.1);
@@ -65,7 +65,7 @@ function block(m, r, o) {
     at(0, y + hh + 0.06, 0.06, hw + 0.12, 0.06, 0.06, tint(OAK, 1.1)); at(0, y - hh - 0.06, 0.1, hw + 0.14, 0.05, 0.12, tint(OAK, 1.1));
     if (q.box !== false) { at(0, y - hh - 0.02, 0.24, hw + 0.02, 0.09, 0.1, tint(OLD, 0.9));
       for (let i = 0; i < 12; i++) { const x = r.range(-hw, hw), zz = 0.24 + r.range(-0.12, 0.16), yy = y - hh + 0.1 + r() * 0.2, f = r() < 0.55, c = f ? hex(r.pick([0xd8342c, 0xe9e2d6, 0xd85a8a, 0xe7b02c])) : hex(0x4d7a2a, r.range(0.7, 1.2)), s = f ? 0.055 : 0.08; void [x, zz, yy, c, s]; }
-      flowers(rng(`box ${seed + along * 7 + side * 3 + (q.z ?? 0)}`), hw, hh, (x, yy, zz, s, c, k) => (q.z ? m.wood.stone(along + x * q.z, y + yy, q.z * (d + zz), s, s * 0.8, s, c, { detail: 1, sharp: 0.2, flat: false, seed: k }) : m.wood.stone(side * (w + zz), y + yy, along - x * side, s, s * 0.8, s, c, { detail: 1, sharp: 0.2, flat: false, seed: k }))); }
+      flowers(rng(`box ${seed + along * 7 + side * 3 + (q.z ?? 0)}`), hw, hh, (x, yy, zz, s, c, k) => (q.z ? m.wood.stone(along + x * q.z, y + yy, q.z * (d + zz), s, s * 0.8, s, c, { detail: 1, sharp: 0.2, flat: false, seed: k, hidden: [0, -0.7, -0.7 * q.z] }) : m.wood.stone(side * (w + zz), y + yy, along - x * side, s, s * 0.8, s, c, { detail: 1, sharp: 0.2, flat: false, seed: k, hidden: [-0.7 * side, -0.7, 0] }))); }
   }
 }
 
