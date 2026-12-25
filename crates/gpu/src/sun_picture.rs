@@ -13,7 +13,7 @@ use crate::device::Gpu;
 use crate::js::{Answer, callback, list, message, obj};
 use crate::pools::buffer;
 use crate::rows::{FrameRow, View};
-use crate::sun::Stands;
+use crate::sun::{self, Stands};
 use crate::wgsl::{self, Alpha};
 
 const FORMAT: &str = "depth16unorm";
@@ -45,6 +45,8 @@ pub(crate) struct SunPicture {
     pub rows: [GpuBuffer; 2],
     pub shapes: Shapes,
     stands: Option<Stands>,
+    /// How far to the side of the camera it is read, in metres.
+    reach: Option<f32>,
 }
 
 impl SunPicture {
@@ -79,6 +81,7 @@ impl SunPicture {
                 fresh: false,
             },
             stands: None,
+            reach: None,
         })
     }
 
@@ -91,8 +94,13 @@ impl SunPicture {
     /// it costs.
     pub fn due(&mut self, view: &View, to_sun: Vec3, eye: &FrameRow, frame: u64, changes: u64, always: bool) -> Option<FrameRow> {
         self.shapes.get(SOLID)?;
+        let reach = sun::reach(view.high, self.reach);
+        self.reach = Some(reach);
+        if reach == 0.0 {
+            return None;
+        }
         let fresh = self.shapes.fresh;
-        let stays = |s: Stands| s.stays(view, to_sun, frame, fresh || s.changes != changes);
+        let stays = |s: Stands| s.stays(view, to_sun, reach, frame, fresh || s.changes != changes);
         if self.stands.is_some_and(stays) && !always {
             return None;
         }
@@ -100,6 +108,11 @@ impl SunPicture {
         let s = Stands::new(view, to_sun, frame, changes);
         self.stands = Some(s);
         Some(s.row(view, eye))
+    }
+
+    /// How far it is read, in metres. 0: not at all.
+    pub fn reach(&self) -> f32 {
+        self.stands.and(self.reach).unwrap_or(0.0)
     }
 
     pub fn lies(&self, view: &View, to_sun: Vec3) -> [[f32; 4]; 4] {

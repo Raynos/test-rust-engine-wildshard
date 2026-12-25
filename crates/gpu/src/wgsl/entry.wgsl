@@ -174,10 +174,10 @@ fn ws_sun(baked: f32, rel: vec3f, nrm: vec3f, space: u32) -> f32 {
   let off = to_sun.w * (1.0 + 2.0 * (1.0 - saturate(dot(nrm, to_sun.xyz))));
   let at = vec4f(rel + nrm * off, 1.0);
   let to = vec2f(dot(ws_frame.sun[0], at), dot(ws_frame.sun[1], at));
-  // How far to the side of the camera, and not of the picture's middle: that one jumps when a new one is drawn. The
-  // camera is never more than 8 m from it (GONE in sun.rs), so 10 m less than half of the picture is always there.
+  // How far to the side of the camera, and not of the picture's middle: that one jumps when a new one is drawn. So
+  // much of it is always there: `room` in sun.rs.
   let size = vec2f(textureDimensions(ws_sun_picture));
-  let reach = 0.5 * size.x * to_sun.w - 10.0;
+  let reach = ws_frame.blend.w;
   let aside = length(rel - to_sun.xyz * dot(rel, to_sun.xyz));
   if (aside >= reach) { return baked; }
   let depth = dot(ws_frame.sun[2], at);

@@ -881,6 +881,7 @@ impl Renderer {
         }
         let due = sun.due(view, to_sun, row, frame, self.pools.changes(), view.sun_always);
         row.sun = sun.lies(view, to_sun);
+        row.blend[3] = sun.reach();
         due
     }
 

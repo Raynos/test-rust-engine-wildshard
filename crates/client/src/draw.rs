@@ -1335,6 +1335,7 @@ impl App {
             sun_always: self.sun == 2,
             // 32 MB, or 8 for a card that has less room.
             sun_edge: self.sun_edge.unwrap_or(if small { 2048 } else { 4096 }),
+            high: world.as_deref().filter(|_| !self.walking).map_or(0.0, |w| w.surface(self.camera.at)),
             plants: (
                 world.as_deref().map_or(1.0, World::reach) / PLANT_ERROR,
                 if self.bare { 0.0 } else { self.params.plants },

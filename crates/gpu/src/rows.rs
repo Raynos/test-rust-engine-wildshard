@@ -655,6 +655,9 @@ pub struct View {
     pub sun_always: bool,
     /// Pixels each way of the shadow picture.
     pub sun_edge: u32,
+    /// Metres from the camera down to the ground, more or less, and 0 for whoever is on foot: from high up that
+    /// picture is of less use.
+    pub high: f32,
 }
 
 impl View {
@@ -764,6 +767,7 @@ pub(crate) mod tests {
             sun: None,
             sun_always: false,
             sun_edge: 4096,
+            high: 0.0,
         }
     }
 
