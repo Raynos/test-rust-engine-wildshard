@@ -68,6 +68,9 @@ pub struct ZoneRow {
     pub box_max: [f32; 4],
     /// What the fog's colour turns to towards the sun. `w`: power, 0 for one colour all round.
     pub sun_fog: [f32; 4],
+    /// Ours, and not in a zone's file. `x`: 1 where things in the shade get all the light of sky and
+    /// ground, 0 where the cook's share of open sky dims it.
+    pub light: [f32; 4],
 }
 
 #[repr(C)]
