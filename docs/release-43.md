@@ -64,6 +64,8 @@ What the village costs, on one Mac at 0.85 of 3456 x 1964 and full detail:
   early" on a line of 10 Mbit/s, on the board, by horse from the village into Nalati and back, over the map to Signal
   Dunes, menu and music. The ground was never missing, nobody fell through, and the page had no error. In Sky Reach and
   Driftwood the horse only crossed an edge, and the other five zones weren't played this time
+- The check of the start now counts from the page's first request, because Safari's engine needed 0.3 to 0.8 seconds on
+  this busy Mac before it asked for anything, with 42 just the same
 - No real phone was used
 
 ## Known faults
