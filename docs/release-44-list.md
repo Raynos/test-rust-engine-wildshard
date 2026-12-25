@@ -85,6 +85,14 @@ the roads may be gone for the same reason.
 Yes when whatever the rule leaves out stands just outside the free way instead, the signpost can be seen in the walk-in
 film from the same place as in the trailer, and the village's check of its free ways still passes.
 
+**In front of the big house** two things differ from the trailer, seen in the last three seconds of the walk-in film. The
+barrel and the basket stand to the right of the red door and the bench to its left; in the trailer it is the other way
+round. And in the trailer the straw's edge throws a fringe of narrow shadows on the wall, the shutters and the door; ours
+is a faint, soft edge without single straws. The cause of neither is known. To see from (-11.9, 1.7, -9.9) in both.
+
+Yes when, in the film's last picture, barrel, basket and bench stand on the trailer's sides, and when single straws can be
+told apart in the shadow on the wall as in the trailer, without flickering while one walks up to the door.
+
 **A hard line round the village,** where its yellow meadow meets the green strip along the roads. The colour changes from
 one side to the other with nothing in between, dead straight, at both corners looked at. 42 has it too. At the north-west
 corner it got stronger in 43, because the meadow turned yellow and the strip stayed as it was: the step between the two
