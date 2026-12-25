@@ -20,9 +20,9 @@ use crate::rows::{CELL_METRES, FrameRow, View};
 /// Metres from the middle of a strip to its ends.
 const HALF: f64 = 90.0;
 /// How many lie side by side: as many as whatever is read may touch, with the way that the camera goes meanwhile.
-pub const STRIPS: usize = 9;
+pub const STRIPS: usize = 11;
 /// Metres across one.
-const WIDE: f64 = 2.0 * HALF / 8.0;
+const WIDE: f64 = 2.0 * HALF / 10.0;
 /// Pixels on both sides of a strip that its neighbour has too, for the soft edge of a shadow.
 pub const RIM: u32 = 4;
 /// Metres towards the sun, and away from it, in which things count.
@@ -34,6 +34,8 @@ const REACH: f32 = 80.0;
 /// So much less far for each metre that the camera is above the ground, from `LOW` metres on.
 const LESS: f32 = 0.4;
 const LOW: f32 = 10.0;
+/// So much less far for each metre from one picture to the next, from the first one on, for all strips to keep up.
+const HURRY: f32 = 6.0;
 /// Metres at its edge that are never read, for the soft edge of a shadow.
 const EDGE: f64 = 2.0;
 /// Metres that the reach grows from one picture to the next, at most, and that it shrinks for being higher up.
@@ -43,12 +45,13 @@ const REST: u64 = 45;
 /// Whoever goes further from one picture to the next was put there.
 const LEAP: f64 = 10.0;
 
-/// How far it is to be read from a camera so high above the ground. `was`: how far it was read in the last picture.
+/// How far it is to be read from a camera so high above the ground that goes so far from one picture to the next:
+/// `Strips::pace`. `was`: how far it was read in the last picture.
 ///
 /// Whoever flies is fast, and what is further off than `REACH` has the baked sun anyway. So it is of no use from high
 /// up, and in between it may be read less far, to be drawn less often.
-pub fn reach(high: f32, was: Option<f32>) -> f32 {
-    let to = (REACH - LESS * (high - LOW).max(0.0)).max(0.0);
+pub fn reach(high: f32, pace: f32, was: Option<f32>) -> f32 {
+    let to = (REACH - LESS * (high - LOW).max(0.0) - HURRY * (pace - 1.0).max(0.0)).max(0.0);
     was.map_or(to, |was| to.clamp(was - EASE, was + EASE))
 }
 
@@ -57,9 +60,14 @@ fn room(reach: f32) -> f64 {
     HALF - EDGE - reach as f64
 }
 
+/// How many pixels a strip is wide, without its rims.
+fn across(edge: u32) -> f64 {
+    WIDE / (2.0 * HALF) * edge as f64
+}
+
 /// Pixels across a strip and along it. `edge`: pixels to `2.0 * HALF`.
 pub fn size(edge: u32) -> [u32; 2] {
-    [edge / 8 + 2 * RIM, edge]
+    [across(edge).ceil() as u32 + 2 * RIM, edge]
 }
 
 /// One that is drawn.
@@ -105,6 +113,11 @@ impl Strips {
         self.was = Some(here);
         let went = DVec2::new(self.right.dot(went), self.up.dot(went));
         self.goes = if went.length() > LEAP { DVec2::ZERO } else { self.goes.lerp(went, 0.25) };
+    }
+
+    /// Metres that the camera goes from one picture to the next.
+    pub fn pace(&self) -> f32 {
+        self.goes.length() as f32
     }
 
     fn at(&self, number: i64) -> Option<&Strip> {
@@ -166,7 +179,7 @@ impl Strips {
         let s = self.drawn[layer]?;
         let here = place(view);
         let mut row = *eye;
-        let half = WIDE * 0.5 * (1.0 + 16.0 * RIM as f64 / self.edge as f64);
+        let half = size(self.edge)[0] as f64 * HALF / self.edge as f64;
         // `off`: how far the camera is from the middle along `axis`.
         let off = [
             self.right.dot(here) - (s.number as f64 + 0.5) * WIDE,
@@ -209,10 +222,12 @@ impl Strips {
         let first = (u / WIDE).floor() as i64 - STRIPS as i64 / 2;
         let pixel = 2.0 * HALF / self.edge as f64;
         let deep = ABOVE + BELOW;
+        // To its edge from that of its layer, which has whole pixels.
+        let rim = (size(self.edge)[0] as f64 - across(self.edge)) / 2.0;
         row.sun = [
             self.right.as_vec3().extend((u - first as f64 * WIDE) as f32).into(),
             self.up.as_vec3().extend((WIDE / pixel) as f32).into(),
-            [WIDE as f32, (HALF / pixel) as f32, (1.0 / deep) as f32, RIM as f32],
+            [WIDE as f32, (HALF / pixel) as f32, (1.0 / deep) as f32, rim as f32],
             self.to_sun.extend(pixel as f32).into(),
         ];
         row.strips = std::array::from_fn(|i| {
@@ -248,7 +263,7 @@ mod tests {
     fn at(r: &FrameRow, p: Vec3) -> Option<[f32; 4]> {
         let dot = |a: [f32; 4]| a[0] * p.x + a[1] * p.y + a[2] * p.z;
         let u = dot(r.sun[0]) + r.sun[0][3];
-        let k = (u / r.sun[2][0]).floor().clamp(0.0, 8.0);
+        let k = (u / r.sun[2][0]).floor().clamp(0.0, STRIPS as f32 - 1.0);
         let s = r.strips[k as usize];
         let x = (u - k * r.sun[2][0]) / r.sun[3][3] + r.sun[2][3];
         let y = r.sun[2][1] - (dot(r.sun[1]) + s[0]) / r.sun[3][3];
@@ -305,8 +320,8 @@ mod tests {
     /// On foot, on the board and in flight, and wherever to: all that is read is there, and how many are drawn.
     #[test]
     fn it_keeps_up_with_the_camera() {
-        for (speed, high, most) in [(5.0, 0.0, 0.08), (40.0, 1.0, 0.7), (100.0, 10.0, 1.0), (100.0, 60.0, 0.6)] {
-            let far = reach(high, None);
+        for (speed, high, most) in [(5.0, 0.0, 0.1), (40.0, 1.0, 0.8), (100.0, 10.0, 1.0), (100.0, 60.0, 0.4)] {
+            let far = reach(high, speed / 60.0, None);
             let (mut worst, mut shortest) = (0, REACH);
             for way in 0..16 {
                 let way = Vec3::new((way as f32 * 0.39).cos(), 0.0, (way as f32 * 0.39).sin());
@@ -331,10 +346,10 @@ mod tests {
     /// The reach never jumps.
     #[test]
     fn from_high_up_it_is_read_less_far() {
-        assert_eq!((reach(2.0, None), reach(500.0, None)), (REACH, 0.0));
+        assert_eq!((reach(2.0, 0.7, None), reach(500.0, 0.0, None)), (REACH, 0.0));
         let mut was = REACH;
         for high in [0.0, 60.0, 300.0, 300.0, 0.0] {
-            let now = reach(high, Some(was));
+            let now = reach(high, 0.0, Some(was));
             assert!((now - was).abs() <= EASE && now as f64 + room(now) < HALF);
             was = now;
         }

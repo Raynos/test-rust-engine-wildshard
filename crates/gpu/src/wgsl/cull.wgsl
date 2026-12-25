@@ -160,7 +160,7 @@ fn cull(@builtin(global_invocation_id) id: vec3u) {
   if (far_list != 0u && ws_frame.soft.w >= 0.0 && length(at) - radius < FAR_LOOK_END) { bits = far_list << 4u; }
 
   var near = vec2u(0u);
-  if ((c.flags & UNLIT) == 0u) {
+  if ((c.flags & UNLIT) == 0u && ws_frame.soft.w >= 0.0) {   // the shadow picture has no use for lamps
     var n = 0u;
     for (var i = 0u; i < min(lamps, 255u) && n < 8u; i++) {
       let lamp = ws_lamps[(lamps_at + i) * 4u];

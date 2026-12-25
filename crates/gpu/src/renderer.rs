@@ -781,7 +781,8 @@ impl Renderer {
     }
 
     /// From pages to draws, all on the graphics card. `wgsl::cut_steps` lists the steps.
-    /// `sun`: for the shadow picture, without the fields of plants.
+    /// `sun`: for the shadow picture, without the fields of plants. It has only depth, so its lists need no order, and
+    /// there is no second round for what found no room. Each step costs the card a pause, however little it does.
     fn cut(&self, encoder: &web_sys::GpuCommandEncoder, hiding: bool, sun: bool) {
         let steps = &self.pools.steps;
         let first = [&steps.spots, &steps.chores, &steps.clusters];
@@ -795,7 +796,9 @@ impl Renderer {
             );
         }
         encoder.clear_buffer(&self.pools.lists);
-        encoder.clear_buffer_with_u32_and_u32(&self.pools.order, 0, ORDER_CLEARED * 4);
+        if !sun {
+            encoder.clear_buffer_with_u32_and_u32(&self.pools.order, 0, ORDER_CLEARED * 4);
+        }
         let mut timed = &self.cull_pass;
         if hiding {
             self.cover
@@ -829,7 +832,8 @@ impl Renderer {
         ];
         for (step, again) in ORDER {
             let placed = self.entries == 0 && (step < 3 || step == 5 || again);
-            if placed || step == 3 && (self.jobs == 0 || sun) {
+            let unasked = sun && (again || matches!(step, 3 | 5 | 7 | 8 | 9));
+            if placed || unasked || step == 3 && self.jobs == 0 {
                 continue; // the clusters are already placed, or nothing grows here
             }
             pass.set_pipeline(&self.engine.cut[step]);

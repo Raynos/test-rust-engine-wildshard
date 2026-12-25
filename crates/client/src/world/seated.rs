@@ -844,6 +844,7 @@ impl World {
         let k = &self.kinds[kind as usize];
         let (tables, room) = (k.at.tables, self.rooms.of(place));
         let [models, shapes, parts, part_count] = model_rows(k.at.models, room);
+        let throws = if takes_shadows(light_of(&k.name, 0)) { CellRow::THROWS } else { 0 };
         CellRow {
             instance: place as u32,
             spaces: self.spaces_of(place),
@@ -852,7 +853,7 @@ impl World {
             shapes,
             parts,
             part_count,
-            open: (self.opened[place] > 0) as u32 | k.far_list() << 8,
+            open: (self.opened[place] > 0) as u32 | throws | k.far_list() << 8,
             movers: room.map_or(NONE, |r| r.poses.first),
             lamps: tables.map_or(0, |t| t.lamps),
             lamp_count: tables.map_or(0, |_| k.facts.lamps.len() as u32),

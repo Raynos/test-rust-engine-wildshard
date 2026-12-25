@@ -27,6 +27,7 @@ fn ws_oct(e: vec2f) -> vec3f {
 }
 
 const BAKED = 0xffffu;   // the material number of the engine's own look
+const TWO_SIDED = 1u;    // of a cluster: seen from both sides, as blades and leaves are
 const BARE = 32u;        // in `ids.z`: its near page isn't here yet, so it wears the painted look
 const HAS_UV = 64u;      // a cluster whose points keep a texture's u and v
 
@@ -170,27 +171,40 @@ fn ws_point(at: u32) -> Stored {
 
 // How much sun gets to a point. `baked` has it from the cook, stored at the corners of a triangle only. A zone may
 // take it from the shadow picture instead, as far as that reaches: one or the other, never both.
-fn ws_sun(baked: f32, rel: vec3f, nrm: vec3f, space: u32) -> f32 {
+fn ws_sun(stored: f32, rel: vec3f, nrm: vec3f, space: u32, flags: u32) -> f32 {
   let to_sun = ws_frame.sun[3];
-  if (to_sun.w == 0.0 || (u32(ws_zones[space].light.y) & 1u) == 0u || distance(ws_zones[space].sun_dir.xyz, to_sun.xyz) > 1e-4) { return baked; }
+  let own_sun = ws_zones[space].sun_dir.xyz;
+  let look = ws_zones[space].light.y;
+  var baked = stored;
+  // A tree that stands in many places is stored once, without the shade its leaves throw on each other. So a leaf
+  // gets as much sun as those on the outside of a crown do that face the same way.
+  let crown = fract(look);
+  ws_in_crown = crown > 0.0 && (flags & LOOSE) != 0u;
+  if (ws_in_crown) { baked = min(baked, crown * (0.5 + 0.5 * dot(nrm, own_sun))); }
+  if (to_sun.w == 0.0 || (u32(look) & 1u) == 0u || distance(own_sun, to_sun.xyz) > 1e-4) { return baked; }
+  // How far to the side of the camera, and not of a strip's middle: that one jumps when it is drawn again. So much
+  // of them is always there: `there` in sun.rs.
+  let reach = ws_frame.blend.w;
+  let aside = length(rel - to_sun.xyz * dot(rel, to_sun.xyz));
+  if (aside >= reach) { return baked; }
   // A little off the surface, more where the sun only grazes it.
   let off = to_sun.w * (1.0 + 2.0 * (1.0 - saturate(dot(nrm, to_sun.xyz))));
   let at = vec4f(rel + nrm * off, 1.0);
   let across = dot(ws_frame.sun[0], at);
-  let which = clamp(floor(across / ws_frame.sun[2].x), 0.0, 8.0);
+  let which = clamp(floor(across / ws_frame.sun[2].x), 0.0, 10.0);
   let strip = ws_frame.strips[u32(which)];
   if (strip.w == 0.0) { return baked; }
   let layer = u32(strip.z);
   // In pixels.
   let to = vec2f((across - which * ws_frame.sun[2].x) / to_sun.w + ws_frame.sun[2].w,
                  ws_frame.sun[2].y - (dot(ws_frame.sun[1].xyz, at.xyz) + strip.x) / to_sun.w);
-  // How far to the side of the camera, and not of a strip's middle: that one jumps when it is drawn again. So much
-  // of them is always there: `there` in sun.rs.
   let size = vec2f(textureDimensions(ws_sun_picture));
-  let reach = ws_frame.blend.w;
-  let aside = length(rel - to_sun.xyz * dot(rel, to_sun.xyz));
-  if (aside >= reach) { return baked; }
   let depth = dot(to_sun.xyz, at.xyz) * ws_frame.sun[2].z + strip.y;
+  let part = smoothstep(0.7, 1.0, aside / reach);
+  // Blades and leaves are thinner than the soft edge of a shadow, and many lie in front of each other. One look does.
+  if ((flags & TWO_SIDED) != 0u) {
+    return mix(textureSampleCompareLevel(ws_sun_picture, ws_sun_nearer, to / size, layer, depth), baked, part);
+  }
   // Three by three pixels, the middle ones counting most, from four looks that each blend four pixels.
   let corner = floor(to + 0.5);
   let s = to + 0.5 - corner;
@@ -202,7 +216,7 @@ fn ws_sun(baked: f32, rel: vec3f, nrm: vec3f, space: u32) -> f32 {
     + far.x * near.y * textureSampleCompareLevel(ws_sun_picture, ws_sun_nearer, vec2f(b.x, a.y), layer, depth)
     + near.x * far.y * textureSampleCompareLevel(ws_sun_picture, ws_sun_nearer, vec2f(a.x, b.y), layer, depth)
     + far.x * far.y * textureSampleCompareLevel(ws_sun_picture, ws_sun_nearer, b, layer, depth);
-  return mix(sun / 16.0, baked, smoothstep(0.7, 1.0, aside / reach));
+  return mix(sun / 16.0, baked, part);
 }
 
 // `dx` and `dy` are how far the surface moves across a pixel. They come from `to_eye`, which is
@@ -222,7 +236,7 @@ fn ws_pixel(v: Varying, front: bool, ddx: vec2f, ddy: vec2f, dx: vec3f, dy: vec3
   let r2 = ws_instances[v.ids.w].r2.w;
   let air = ws_air(v.pos, view, dist, ws_zones[v.ids.x].box_min.xyz, ws_zones[v.ids.x].box_max.xyz);
   return PixelIn(v.pos, nrm, v.uv, v.col, v.extra, view, dist,
-                 ws_sun(v.light.x, -v.to_eye, nrm, v.ids.x), select(v.light.y, 1.0, ws_zones[v.ids.x].light.x == 1.0), ws_frame.cam_pos.w, fract(ws_instances[v.ids.w].seed),
+                 ws_sun(v.light.x, -v.to_eye, nrm, v.ids.x, v.ids.z >> 24u), select(v.light.y, 1.0, ws_zones[v.ids.x].light.x == 1.0), ws_frame.cam_pos.w, fract(ws_instances[v.ids.w].seed),
                  ddx, ddy, dx, dy, vec3f(r0, r1, r2), front, v.clip.xy, air);
 }
 

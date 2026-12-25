@@ -113,7 +113,7 @@ impl SunPicture {
         };
         strips.follow(view);
         self.more += std::mem::take(&mut self.shapes.fresh) as u64;
-        let reach = sun::reach(view.high, self.reach);
+        let reach = sun::reach(view.high, strips.pace(), self.reach);
         let due = (reach > 0.0).then(|| strips.due(view, reach, frame, changes + self.more, always)).flatten();
         // At first all of it comes at once, when it is there.
         let there = strips.there(view, reach);

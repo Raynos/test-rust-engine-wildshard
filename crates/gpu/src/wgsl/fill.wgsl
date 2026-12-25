@@ -35,7 +35,12 @@ fn fill(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) threa
   // The last group may have less than four to do.
   let triangles = select(0u, min(c.triangles, 96u), id < WARM_CLUSTERS + atomicLoad(&ws_lists.seen));
   var key = 0u;
-  if (triangles > 0u) {
+  // The shadow picture has only depth, so there each takes the next free place in its list.
+  let any_order = ws_frame.soft.w < 0.0;
+  if (any_order && me == 0u && triangles > 0u) {
+    atomicStore(&wg_before[which], atomicAdd(&ws_lists.rows[(seen.bits >> 4u) & 0xffu], triangles * 3u) / 3u);
+  }
+  if (triangles > 0u && !any_order) {
     key = ws_key_now(seen.tie);
     if (key != 0u) {
       // In front of it: all before these 32 buckets, those of the 32 before its own, and in that the smaller keys.
@@ -59,7 +64,7 @@ fn fill(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) threa
   }
   workgroupBarrier();
   var start = atomicLoad(&wg_before[which]) * 3u;
-  if (triangles > 0u && key == 0u) { start = ws_lists.sheet[(seen.tie >> 8u) - 1u].start; }
+  if (triangles > 0u && key == 0u && !any_order) { start = ws_lists.sheet[(seen.tie >> 8u) - 1u].start; }
   if (start > INDICES || start + triangles * 3u > INDICES - WARM_CLUSTERS * 3u) { return; }
   for (var t = me; t < triangles; t += 32u) {
     let tri = ws_pages[c.triangles_at + t];
