@@ -1,6 +1,6 @@
 // The houses and all that stands about them. What repeats (sheaves, hives, vegetables, animals) is stored once and copied.
-import { BufferAttribute, BufferGeometry, Color, Group, Matrix4, Mesh, MeshStandardMaterial, Object3D, type Material } from 'three';
-import { far, solid, throwsShade, type Zone } from '@engine2/sdk';
+import { BufferAttribute, BufferGeometry, Color, Group, Matrix4, Mesh, MeshStandardMaterial, Object3D, Vector3, type Material } from 'three';
+import { castsShadow, far, solid, throwsShade, type Zone } from '@engine2/sdk';
 import { FIELDS, PLACES, WORN, fromField } from '../trailer/ground.js';
 import { house } from '../trailer/house.js';
 import { Mesher, hex, tint } from '../trailer/mesh.js';
@@ -20,6 +20,11 @@ export type Clear = (x: number, z: number) => boolean;
 
 /** Loose straws stand up to 0.66 m off a roof, as in the trailer. From afar that is a ring of specks, so there they sink into the roof. */
 const STRAWS = { thin: 40, gone: 60 };
+/** The stalks of a heap go in shares, one after the other, each sinking into the heap on its own stretch of the way. The round heap below them stays. */
+const HEAP: Leave[] = [[20, 35], [23, 37], [27, 40], [32, 44], [40, 55]], LOAD: Leave[] = [[25, 35], [32, 43], [42, 58]];
+type Leave = [thin: number, gone: number];
+/** Metres from a heap's skin to the core that throws its shadow. */
+const CORE = 0.15;
 
 function kit(): Kit {
   const m = Object.fromEntries(NAMES.map((n) => [n, new Mesher()])) as unknown as Kit;
@@ -63,6 +68,23 @@ export function village(zone: Zone, clear: Clear): void {
     if (zone.travel && straws) { straws.geometry.computeBoundingBox(); const c = straws.geometry.boundingBox!.getCenter(straws.position); straws.geometry.translate(-c.x, -c.y, -c.z); far(straws, 'none', STRAWS); }
     zone.scene.add(g);
   };
+  /** Deals the loose stalks of a heap out to as many meshes as there are stretches: every fifth to the first, and so on. A stalk is one triangle with three corners of its own. */
+  const heaped = (g: Group, stretches: Leave[]): Group => {
+    const straws = g.children.find((c) => c.name === `${g.name} straws`) as Mesh; if (!zone.travel) return g;
+    // Seen from its back, a stalk asks for its sun a little way inside the heap, and its foot turned black. So the skin throws no shadow: a core a hand's breadth or two inside it does, down to the same foot, and the stalks throw none.
+    const skin = g.children.find((c) => c.name === `${g.name} straw`) as Mesh, inner = skin.geometry.clone(), box = (inner.computeBoundingBox(), inner.boundingBox!), mid = box.getCenter(new Vector3()), size = box.getSize(new Vector3());
+    inner.translate(-mid.x, -box.min.y, -mid.z).scale(1 - 2 * CORE / size.x, 1 - CORE / size.y, 1 - 2 * CORE / size.z).translate(mid.x, box.min.y, mid.z); inner.name = `${g.name} core`;
+    const core = new Mesh(inner, skin.material); core.name = inner.name; castsShadow(skin, false); g.add(core);
+    const all = straws.geometry, index = all.index!; g.remove(straws);
+    stretches.forEach(([thin, gone], share) => {
+      const rows: number[] = []; for (let k = share * 3; k < index.count; k += stretches.length * 3) rows.push(index.getX(k), index.getX(k + 1), index.getX(k + 2));
+      const some = new BufferGeometry(); some.name = `${all.name} ${share}`;
+      for (const [name, a] of Object.entries(all.attributes) as [string, BufferAttribute][]) { const n = a.itemSize, to = new (a.array.constructor as Float32ArrayConstructor)(rows.length * n); rows.forEach((r, i) => { for (let c = 0; c < n; c++) to[i * n + c] = a.array[r * n + c]; }); some.setAttribute(name, new BufferAttribute(to, n, a.normalized)); }
+      some.setIndex(rows.map((_, i) => i)); some.computeBoundingBox();
+      const mesh = new Mesh(some, straws.material), c = some.boundingBox!.getCenter(mesh.position); some.translate(-c.x, -c.y, -c.z); mesh.name = some.name; g.add(castsShadow(far(mesh, 'none', { thin, gone }), false));     // it sinks into the heap's middle, not into the ground
+    });
+    return g;
+  };
   const stand = (name: string, x: number, z: number, ry: number, fn: (m: Kit) => void): void => { if (!clear(x, z)) plot(name, (m) => m.turn(x, height(x, z), z, ry, () => fn(m))); };
   const copies = (name: string, thing: Object3D, places: { x: number; z: number; turn: number; size?: number; lift?: number }[], of?: 'plant'): void => {
     const list = places.filter((p) => !clear(p.x, p.z));
@@ -87,11 +109,14 @@ export function village(zone: Zone, clear: Clear): void {
   }));
 
   smoke(zone, mouths);
-  stand('well', 9.6, 8.4, 0.5, (m) => well(m, r));
-  stand('signpost', -6.4, -6.2, 0, (m) => signpost(m, r));
-  copies('cart', shapes('cart', (m) => cart(m, r)), [{ x: -27, z: 33, turn: 2.3 }, { x: 13, z: -7.4, turn: -0.25 }]);
+  // On the wide roads of the version one rides through, what stands in the way moves just outside instead of going. Dice of their own, so that nothing after them moves.
+  const aside = (x: number, z: number, X: number, Z: number): [number, number] => (clear(x, z) ? [X, Z] : [x, z]);
+  stand('well', ...aside(9.6, 8.4, 9.8, 9), 0.5, (m) => well(m, zone.travel ? rng('well') : r));
+  stand('signpost', ...aside(-6.4, -6.2, -8.75, -8.95), 0, (m) => signpost(m, zone.travel ? rng('signpost') : r));
+  const [cx, cz] = aside(13, -7.4, 13, -9.2);
+  copies('cart', heaped(shapes('cart', (m) => cart(m, r)), LOAD), [{ x: -27, z: 33, turn: 2.3 }, { x: cx, z: cz, turn: -0.25 }]);
   copies('hive', shapes('hive', (m) => hive(m, r)), [[-45, 30], [-46.2, 31.2], [-47.6, 31.8], [52, -78], [53.4, -78.6]].map(([x, z]) => ({ x, z, turn: 2.2 })));
-  copies('haystack', shapes('haystack', (m) => hay(m, r, 0, 0, 0, 2.1, 2.6, 2.1, 900)), [{ x: -51, z: 55, turn: 0.3 }, { x: 48, z: -34, turn: 1.4, size: 1.1 }, { x: -66, z: -24, turn: 2.7 }]);
+  copies('haystack', heaped(shapes('haystack', (m) => hay(m, r, 0, 0, 0, 2.1, 2.6, 2.1, 5000)), HEAP), [{ x: -51, z: 55, turn: 0.3 }, { x: 48, z: -34, turn: 1.4, size: 1.1 }, { x: -66, z: -24, turn: 2.7 }]);
   const meadow = (FIELDS as any[]).find((f) => f.kind === 'hay'), sheaves: { x: number; z: number; turn: number }[] = [];
   for (let u = -24; u <= 24; u += 8) for (let v = -18; v <= 18; v += 7) { const [x, z] = fromField(meadow, u + r.range(-1, 1), v + r.range(-1, 1)); sheaves.push({ x, z, turn: r() * 6 }); }
   copies('sheaves', shapes('sheaves', (m) => stook(m, r)), sheaves);

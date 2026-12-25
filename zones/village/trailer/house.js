@@ -96,17 +96,22 @@ function thatch(m, r, { w, d, h, pitch, seed, over = 0.62, end = 0.5, dormer = [
     const low = []; for (let i = 0; i <= nU; i++) { const u = i / nU * 2 - 1, q = face(u, 1, side); low.push([m.straw.v(q[0], q[1], q[2], tint(STRAW2, 0.95), null), m.straw.v(q[0], q[1] - T * 0.45, q[2] - side * 0.14, tint(STRAW2, 0.8), null), m.straw.v(q[0] * 0.97, h + 0.12, side * (d - 0.1), tint(STRAW2, 0.3), null)]); }
     for (let i = 0; i < nU; i++) for (let j = 0; j < 2; j++) { const a = low[i][j], b = low[i + 1][j], e = low[i + 1][j + 1], f = low[i][j + 1]; if (side > 0) m.straw.quad(a, f, e, b); else m.straw.quad(a, b, e, f); }
     // straws: each a thin blade lying down the slope and coming to a point, the last ones past the eave
-    for (const [r, count, to] of throws(Math.round(L * slope * 14), Math.round(L * slope * 22))) for (let i = 0; i < count; i++) {
+    for (const [r, count, to] of throws(Math.round(L * slope * 14), Math.round(L * slope * 14))) for (let i = 0; i < count; i++) {
       const u = r() * 2 - 1, v = Math.min(1, r() * 1.03), len = r.range(0.22, 0.5), p = face(u, v, side, 0.005 + r() * 0.035), q = face(u + r.range(-0.02, 0.02), Math.min(1.07, v + len / slope), side, 0.0 + r() * 0.05), wd = r.range(0.009, 0.02);
       const course = 0.86 + 0.16 * smooth(0.2, 0.9, (v * 6 + noise2(u * 9 + seed, 1) * 0.3) % 1), k = r.range(0.72, 1.3) * course, col = r() < 0.16 ? tint(hex(0xd9bd80), k) : r() < 0.2 ? tint(STRAW2, k * 0.8) : tint(STRAW, k), n = [0, c, side * s];
       const a = to.v(p[0] - wd, p[1], p[2], tint(col, 0.8), n), b = to.v(p[0] + wd, p[1], p[2], tint(col, 0.8), n), e = to.v(q[0], q[1], q[2], col, n); to.tri(a, e, b);
     }
-    // a fringe at the eave
-    for (const [r, n, to] of throws(Math.round(L * 2 * 24), Math.round(L * 2 * 52))) for (let i = 0; i < n; i++) { const u = r() * 2 - 1, p = face(u, r.range(0.93, 1), side, 0.05), k = r.range(0.6, 1.2), wd = r.range(0.009, 0.019), dy = r.range(0.14, 0.34), n2 = [0, 0.4, side]; const a = to.v(p[0] - wd, p[1], p[2], tint(STRAW, k), n2), b = to.v(p[0] + wd, p[1], p[2], tint(STRAW, k), n2), e = to.v(p[0] + r.range(-0.03, 0.03), p[1] - dy, p[2] - side * r.range(-0.02, 0.1), tint(STRAW2, k), n2); to.tri(a, e, b); }
-    // Under it hang two closer layers: the film has two hundred thin straws on a metre, and nothing of the quilt's cut edge shows between them. The broad wisps stay at any distance and throw the fringe's shade on the wall.
-    for (const [to, many, v0, v1, lift, back, lo, hi, dark, light, thin, fat] of [[m.wisps, 20, 0.985, 1, 0.02, 0.07, 0.24, 0.46, 0.6, 0.95, 0.026, 0.044], [m.straws, 48, 0.95, 0.99, 0.045, 0.02, 0.24, 0.46, 0.7, 1.15, 0.011, 0.02]]) for (let i = 0, n = Math.round(L * 2 * many); i < n; i++) {
-      const u = (i + own()) / n * 2 - 1, p = face(u, own.range(v0, v1), side, lift), k = own.range(dark, light), wd = own.range(thin, fat), dy = own.range(lo, hi), n2 = [0, 0.4, side], c0 = own() < 0.18 ? hex(0xd9bd80) : own() < 0.3 ? STRAW2 : STRAW;
-      const a = to.v(p[0] - wd, p[1], p[2], tint(c0, k * 0.85), n2), b = to.v(p[0] + wd, p[1], p[2], tint(c0, k * 0.85), n2), e = to.v(p[0] + own.range(-0.04, 0.04), p[1] - dy, p[2] - side * (back + own.range(-0.03, 0.05)), tint(c0, k), n2); to.tri(a, e, b);
+    // a fringe at the eave: the film's own straws, thin and many. Broad ones were a row of teeth. First the last bundles of the slope, blunt and reaching past the edge, then what hangs from it.
+    for (let i = 0, n = Math.round(L * 2 * 24); i < n; i++) for (let k = 0; k < 7; k++) r();
+    const straw = (k) => (own() < 0.16 ? tint(hex(0xd9bd80), k) : own() < 0.2 ? tint(STRAW2, k * 0.8) : tint(STRAW, k));
+    for (let i = 0, n = Math.round(L * 2 * 80); i < n; i++) {
+      const u = (i + own()) / n * 2 - 1, v = own.range(0.88, 1), len = own.range(0.22, 0.5), p = face(u, v, side, 0.015 + own() * 0.04), q = face(u + own.range(-0.02, 0.02), Math.min(1.075, v + len / slope), side, own() * 0.05), wd = own.range(0.006, 0.013), col = straw(own.range(0.72, 1.3)), n2 = [0, c, side * s];
+      const a = m.straws.v(p[0] - wd, p[1], p[2], tint(col, 0.8), n2), b = m.straws.v(p[0] + wd, p[1], p[2], tint(col, 0.8), n2), e = m.straws.v(q[0] + wd * 0.6, q[1], q[2], col, n2), f = m.straws.v(q[0] - wd * 0.6, q[1], q[2], col, n2); if (side > 0) m.straws.quad(a, f, e, b); else m.straws.quad(a, b, e, f);
+    }
+    // The wisps are as thin, but stay at any distance.
+    for (const [to, many] of [[m.straws, 70], [m.wisps, 20]]) for (let i = 0, n = Math.round(L * 2 * many); i < n; i++) {
+      const u = (i + own()) / n * 2 - 1, p = face(u, own.range(0.96, 1), side, 0.015), k = own.range(0.6, 1.2), wd = own.range(0.006, 0.013), dy = own.range(0.14, 0.34), n2 = [0, 0.4, side];
+      const a = to.v(p[0] - wd, p[1], p[2], tint(STRAW, k), n2), b = to.v(p[0] + wd, p[1], p[2], tint(STRAW, k), n2), e = to.v(p[0] + own.range(-0.05, 0.05), p[1] - dy, p[2] - side * own.range(-0.02, 0.1), tint(STRAW2, k), n2); if (side > 0) to.tri(a, e, b); else to.tri(a, b, e);
     }
     // the ridge roll, cut in scallops and pinned with hazel rods
     const R = 12; for (let i = 0; i < R * 3; i++) { const u0 = (i / (R * 3) * 2 - 1) * 0.97, u1 = ((i + 1) / (R * 3) * 2 - 1) * 0.97, cut = (u) => 0.15 + 0.05 * Math.abs(Math.sin((u + 1) * R * 0.5 * Math.PI)); const a = face(u0, 0, side, 0.07), b = face(u1, 0, side, 0.07), e = face(u1, cut(u1), side, 0.07), f = face(u0, cut(u0), side, 0.07), e2 = face(u1, cut(u1), side, 0), f2 = face(u0, cut(u0), side, 0); const col = tint(RIDGE, 0.85 + 0.25 * noise2(i * 1.7, seed)), pts = side > 0 ? [a, f, e, b] : [a, b, e, f], lip = side > 0 ? [f, f2, e2, e] : [f, e, e2, f2]; m.straw.face(pts, col); m.straw.face(lip, tint(col, 0.6)); }
