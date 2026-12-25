@@ -57,7 +57,8 @@ Dunes gets new shader texts, and the eight other zones keep their files.
 
 - 887 tests without a graphics card passed and none failed; 8 are left out as always. All 19 test programs that need the
   card passed too
-- [? 600 walks in each of the ten zones, beside 43's]
+- 600 walks of 15 s in each of the ten zones, on these files. Nobody ends up stuck more often than in 43, and nowhere does
+  F free nobody. Of the 6,000 walks 10 end stuck, 7 of them in Pine Hollow, 2 in Cratefall and 1 in Nalati, as in 43
   - In the village 29 of these walks were put back out of a hole: the walker gets nowhere for a while and is set down a
     little further on. In 43 it was 16, and our limit is 26, so 44 goes out with a named exception. It is chance: with the
     same dice on both files, 1,800 walks give 61 holes in 44 and 55 in 43, and 43 alone swings from 11 to 24. None of the
@@ -76,9 +77,11 @@ Dunes gets new shader texts, and the eight other zones keep their files.
     its left edge. S alone gets you down
   - `hw_scramble` in Cratefall: of 604 people who reached the wall at exactly its right edge, 2 took hold just under its
     foot and hung there until they let go. In the usual count, 178 climbs there, nobody was caught
-- **At the foot of the village's outer hills one can get caught in a pocket.** One of 1,800 walks in 44 stayed there for
-  15 s, at x -228.9, y -6.3, z -70.5. F frees it. 43 has the pocket too: from four spots there it held the walker in 9 of
-  36 tries, 44 in 15. Whether it got worse is open. On 45's list
+- **At two places at the foot of the village's outer hills one can get caught for a while**, at x -228.9, y -6.3, z -70.5
+  and at x 107.4, y -4.3, z -236.5. In 44 it happened in 2 of 4,800 walks, in 43 in none of 4,800. Both places are in 43
+  too, and tried on purpose the two files behave alike: 600 people at each, from the same starts. Of those who want to get
+  out, 123 and 35 are still there after 15 s in 44 (43: 114 and 44), 9 and 0 after 30 s (43: 2 and 0), and none after a
+  minute in either. F frees everybody who was still there after 15 s. On 45's list
 - **Faint squares in one thin cloud** over the village can be seen when one looks away from the sun. Its edge is soft. The
   squares are on 45's list
 - **The haystack's loose stalks come into sight in small bursts** as you walk up to it, at about 42, 33 and 28 m: fine

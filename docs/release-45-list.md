@@ -258,11 +258,23 @@ each zone is walked with three dice, 600 walks each, on the old file and on the 
 
 Yes when the judge of the walks works that way for all ten zones, and turns red on a file made worse on purpose.
 
-**A pocket at the foot of the Village's outer hills**, at x -228.9, y -6.3, z -70.5. In 44 one of 1,800 walks stayed caught
-there for 15 s; F frees it. From four spots there 44's file holds the walker in 15 of 36 tries and 43's in 9, so whether
-it got worse is open.
+**Two pockets at the foot of the Village's outer hills**, a at x -228.9, y -6.3, z -70.5 and b at x 107.4, y -4.3,
+z -236.5. In 44 a walker stayed caught there in 2 of 4,800 walks, in 43 in none, but both files have both pockets. 600
+people at each, within 3 m, from the same starts and with the same dice; how many are still within 3 m of their start:
 
-Yes when nobody is held there from the same 36 tries.
+| Pocket, file | Who | 15 s | 30 s | 60 s |
+| --- | --- | --- | --- | --- |
+| a, 43 | wants out | 114 | 2 | 0 |
+| a, 44 | wants out | 123 | 9 | 0 |
+| b, 43 | wants out | 44 | 0 | 0 |
+| b, 44 | wants out | 35 | 0 | 0 |
+| a, 43 | walks by chance | 365 | 315 | 254 |
+| a, 44 | walks by chance | 363 | 317 | 261 |
+| b, 43 | walks by chance | 223 | 102 | 39 |
+| b, 44 | walks by chance | 234 | 115 | 42 |
+
+F frees everybody who was still there after 15 s. Yes when of 600 who want to get out nobody is there after 15 s, at
+either place.
 
 **Boats follow the waves.** Built on the branch `sea41` (`0a6b8ee0`), which changes 65 files of the engine, so it was too
 big for the evening of 44. Yes when that branch is merged with all tests green, a boat rises and falls with the water
