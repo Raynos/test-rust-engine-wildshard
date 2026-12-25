@@ -55,7 +55,7 @@ class Tuft {
 }
 
 /** Grass colour is the meadow's, from the field; blades only say how they differ. Kept dark here and bright there, so dark greens don't fall into steps. */
-const DIM = 0.35, FOOT: C = [0.55, 0.55, 0.55], TIP: C = [1.25, 1.2, 1];
+const DIM = 0.35, FOOT: C = [0.55, 0.55, 0.28], TIP: C = [1.25, 1.2, 0.42];
 
 export function plants(zone: Zone): void {
   const r = rng('blades') as (() => number) & { range(a: number, b: number): number }, four = [0, 1, 2, 3];
@@ -69,8 +69,8 @@ export function plants(zone: Zone): void {
   const sward = (x: number, z: number): number => smooth(0.02, 0.11, tall(x, z)), lawn = (x: number, z: number): number => 1 - smooth(0.17, 0.25, tall(x, z)), 
     // In steps of a 64th: a map of round numbers is a third smaller, and no eye sees it.
     meadowTint = (even: boolean) => (x: number, z: number): number[] => meadowShown(x, z, map('wear', 3, x, z), even).map((v) => Math.round((v / DIM) * 64) / 64);
-  const blade = (t: Tuft, i: number, k: number, r2: typeof r, o: { spread: number; tall: readonly [number, number]; width: readonly [number, number]; parts: number; bright?: number; lean?: readonly [number, number] }): void => {
-    const a = r2() * 6.28, d = o.spread * Math.sqrt(r2()), hue = r2(), straw = i === 4 && k % 2 === 0, tone: C = straw ? [2.6, 1.7, 1.1] : [1 + 0.7 * hue * hue, 1 + 0.32 * hue * hue, 1 - 0.16 * hue * hue], q = DIM * r2.range(0.86, 1.16) * (o.bright ?? 1);
+  const blade = (t: Tuft, i: number, k: number, r2: typeof r, o: { spread: number; tall: readonly [number, number]; width: readonly [number, number]; parts: number; bright?: number; lean?: readonly [number, number]; vary?: boolean }): void => {
+    const a = r2() * 6.28, d = o.spread * Math.sqrt(r2()), hue = r2(), straw = i === 4 && k % 2 === 0, tone: C = straw ? [2.6, 1.7, 1.1] : [1 + 0.7 * hue * hue, 1 + 0.32 * hue * hue, 1 - 0.16 * hue * hue], q = DIM * (o.vary ? 0.5 + 1.5 * r2() ** 3 : r2.range(0.86, 1.16)) * (o.bright ?? 1);     // a lawn is dark with single bright blades
     t.stem(Math.cos(a) * d, Math.sin(a) * d, { tall: r2.range(...o.tall), lean: 0.55 * r2.range(...(o.lean ?? [0.35, 1.45])), turn: a + r2.range(-0.9, 0.9), width: r2.range(...o.width), parts: o.parts, foot: [FOOT[0] * tone[0] * q, FOOT[1] * tone[1] * q, FOOT[2] * tone[2] * q], tip: [TIP[0] * tone[0] * q, TIP[1] * tone[1] * q, TIP[2] * tone[2] * q] });
   };
   add('grass', four.map((k) => {
@@ -120,14 +120,15 @@ export function plants(zone: Zone): void {
     perM2, reach: 300, step: 2, ...span(low, 0.85, (x, z) => Math.max(low, tall(x, z) * 0.92)),
     density: (x, z) => map('wear', 2, x, z) * patch(x, z) * smooth(0.08, 0.2, tall(x, z)) * (1 - smooth(0.9, 1.2, map('grows', 0, x, z) + map('grows', 1, x, z))),
   });
-  // Last, so that the fields before it keep their places. Its blades hardly shade each other, so they are brighter than the meadow's.
+  // Last, so that the fields before it keep their places. A blade is one triangle and a plant four: the cook's last step keeps four, so
+  // the lawn goes on beyond it. With more to a plant it ended at a line 20 m away.
   const cut = rng('lawn') as typeof r;
-  add('lawn', four.map((k) => { const t = new Tuft(); t.foot = 0.5; for (let i = 0; i < 7; i++) blade(t, i, k, cut, { spread: 0.75, tall: [0.75, 1.6], width: [0.014, 0.024], parts: 3, bright: 1.8, lean: [0.2, 0.95] }); return t.mesh(`lawn ${k}`, grass, true); }), {
+  add('lawn', four.map((k) => { const t = new Tuft(); t.foot = 0.3; for (let i = 0; i < 4; i++) blade(t, i, k, cut, { spread: 0.4, tall: [0.6, 1.35], width: [0.018, 0.03], parts: 1, bright: 1.6, lean: [0.1, 0.7], vary: true }); return t.mesh(`lawn ${k}`, grass, true); }), {
     perM2: 80, reach: 160, density: steps(16, (x, z) => sward(x, z) * lawn(x, z)), tint: meadowTint(true), ...span(0.05, 0.3, steps(128, tall)),
   });
-  // At your feet no ground may show through. These stand all only a few metres round you, a quarter of them at twice that, and cost nothing farther off.
+  // At your feet you see blades that bend. These stand all only a few metres round you, a quarter of them at twice that, and cost nothing farther off.
   const feet = rng('feet') as typeof r;
-  add('turf', four.map((k) => { const t = new Tuft(); t.foot = 0.4; for (let i = 0; i < 14; i++) blade(t, i, k, feet, { spread: 0.8, tall: [0.65, 1.7], width: [0.013, 0.022], parts: 3, bright: 1.8, lean: [0.2, 1.05] }); return t.mesh(`turf ${k}`, grass, true); }), {
+  add('turf', four.map((k) => { const t = new Tuft(); t.foot = 0.25; for (let i = 0; i < 8; i++) blade(t, i, k, feet, { spread: 0.22, tall: [0.5, 1.35], width: [0.012, 0.02], parts: 3, bright: 1.75, lean: [0.35, 1.6], vary: true }); return t.mesh(`turf ${k}`, grass, true); }), {
     perM2: 130, reach: 44, step: 2, density: steps(16, (x, z) => sward(x, z) * lawn(x, z)), tint: meadowTint(true), ...span(0.05, 0.3, steps(64, tall)),
   });
   add('thicket', four.map((k) => { const t = new Tuft(); for (let i = 0; i < 9; i++) blade(t, i, k, feet, { spread: 0.24, tall: [0.5, 1.2], width: [0.005, 0.0085], parts: 3, bright: 1.1, lean: [0.25, 1.15] }); return t.mesh(`thicket ${k}`, grass, true); }), {

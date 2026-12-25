@@ -33,7 +33,7 @@ function pictures(size: number): { colour: Texture; mask: Texture } {
     const way = way0 + (nA - 0.5) * 0.7 + (nB - 0.5) * 0.25, on = 1 - smooth(-0.6, 0.7, way);
     let road = mix3([0.205, 0.145, 0.085], [0.33, 0.245, 0.15], noise(x * 0.6, z * 0.6) * 0.5 + grit * 0.6);
     road = mix3(road, [0.13, 0.09, 0.055], smooth(0.55, 0.8, noise(x * 1.3 + 30, z * 1.3 + 30)) * 0.35);
-    const trod = on * (1 - ridge(x, z, way0 + (nB - 0.5) * 0.3) * 0.95);
+    const trod = on * (1 - ridge(x, z, way0 + (nB - 0.5) * 0.3) * 0.75 * smooth(0.25, 0.6, nB + 0.2));
     c = mix3(c, road.map((v) => v * DEEP.earth), trod);
     const far = 0.7 + 0.6 * nB, soil = mix3(mix3([0.075, 0.045, 0.028], [0.16, 0.1, 0.06], grit), [0.085 * far, 0.135 * far, 0.032 * far], 0.25);
     c = mix3(c, soil.map((v) => v * DEEP.soil), soilHere);
