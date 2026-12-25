@@ -139,7 +139,7 @@ mod tests {
     fn a_step_without_error_has_no_gaps() {
         // Six pieces in a row, 6 cm wide. Then the points between them slide along it.
         let plank = |slid: f32| -> Vec<[Vec3; 3]> {
-            let at = |i: usize, y: f32| Vec3::new(i as f32 + if i % 6 == 0 { 0.0 } else { slid }, y, 0.0);
+            let at = |i: usize, y: f32| Vec3::new(i as f32 + if i.is_multiple_of(6) { 0.0 } else { slid }, y, 0.0);
             (0..6).flat_map(|i| [[at(i, 0.0), at(i + 1, 0.0), at(i + 1, 0.06)], [at(i, 0.0), at(i + 1, 0.06), at(i, 0.06)]]).collect()
         };
         for pixel in [0.0, f32::MIN_POSITIVE, 1e-12] {
