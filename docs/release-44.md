@@ -63,7 +63,9 @@ Dunes gets new shader texts, and the eight other zones keep their files.
     little further on. In 43 it was 16, and our limit is 26, so 44 goes out with a named exception. It is chance: with the
     same dice on both files, 1,800 walks give 61 holes in 44 and 55 in 43, and 43 alone swings from 11 to 24. None of the
     61 lies within 10 m of the signpost, the well, the carts or the haystacks
-- [? from 43 to 44, in Chrome and in Safari's engine]
+- From 43 to 44 in Chrome and in Safari's engine, three ways each: somebody who had 43 comes back, 44 opens beside a tab
+  that still runs 43, and somebody comes while only half the zones are new. All 92 points right, and no page asks for
+  the other release's files
 - [? played]
 - No real phone was used
 
