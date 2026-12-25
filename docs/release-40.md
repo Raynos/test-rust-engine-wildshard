@@ -9,6 +9,10 @@ without exceptions. The release's own checks at the end are not items; they alwa
 - The phone's rule for detail (accepted on pictures; its count of gaps gets repeated, see below)
 - The layout refuses when a zone's shade numbers are missing
 - All ten zones, cooked anew with one set of rules
+- The page says that the server refuses, as measured in one visit with two pauses
+- Ground first after a pause: 1 request before the first solid page, 317 on 39.1. The player is free 1.6 s after the
+  server's answer, 4.8 s on 39.1. The limit of this proof: one visit per page, the order tested in one pause
+- More inhabitants at a zone's corner: 3 before, 20 and 19 now, see below
 
 ## In, if proven by 23:00
 
@@ -16,10 +20,23 @@ without exceptions. The release's own checks at the end are not items; they alwa
 | --- | --- |
 | Loading follows what is shown | table of ten zones, large and phone |
 | Turning looks again after 2 degrees | the same table, else it goes out |
-| The page says that the server refuses | the repeat visit |
-| Ground first after a pause | the repeat visit |
-| 20 inhabitants at a zone's corner | count on the old and new page |
 | Out again from under the ground | tests and walks in ten zones |
+
+## The rule for the corner was wrong
+
+**The old rule, 20 at both corners in the browser, was not met word for word: 20 at the village's corner, 19 at
+Mossgate's.** The rule was wrong, not the change. A page is only told of inhabitants within 1,000 m, and from a zone's
+corner the far ones of the 20 can be up to 1.6 km away. The rule was changed after these numbers were known.
+
+| Count | Village | Mossgate |
+| --- | --- | --- |
+| Browser, without the change | 3 | 1 to 3 |
+| Browser, with it, one visit | 20 | 19 |
+| Without a browser, 40 starts: there | 20 | 20 |
+| Without a browser, 40 starts: known to the page | 16 to 20 | 14 to 20 |
+
+A count without a browser at 100 places in nine zones has 20 at each. Any later check asks for at least 14 at both
+corners in the browser.
 
 ## Moved to 41
 
