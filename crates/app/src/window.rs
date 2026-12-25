@@ -186,7 +186,11 @@ impl App {
         let front = self.asked.menu.then(|| {
             // In a window that nobody sees the menu goes into the picture, so that a test can look at it.
             let glass = screen.glass().inspect_err(|e| eprintln!("app: {e}"));
-            Front::new(lands(&self.asked), &self.saved, glass.ok().filter(|_| is_seen))
+            Front::new(
+                lands(&self.asked),
+                &self.saved,
+                glass.ok().filter(|_| is_seen),
+            )
         });
         let engine = self.engine(&canvas, size, window.scale_factor())?;
         if self.asked.ghost {
@@ -236,6 +240,8 @@ impl App {
         self.saved.heed(&mut self.heard.borrow_mut(), &open.engine);
         self.saved.starting = None;
         let (size, scale) = (open.window.inner_size().into(), open.window.scale_factor());
+        // A test's own losses of the card were for the engine before this one.
+        self.asked.query = without_losses(&self.asked.query);
         let new = self.engine(&open.canvas, size, scale);
         if let (Ok(_), Some(f)) = (&new, &mut open.front) {
             f.restarted(&self.saved);
@@ -355,8 +361,11 @@ impl App {
             m.set_volume(s.music);
         }
         let mut again = false;
+        let is_test = self.asked.hidden || self.asked.ghost;
         for ask in asks {
             match ask {
+                // Full screen would show the window, and the clipboard is the player's.
+                Ask::Full(_) | Ask::Copy(_) if is_test => println!("asks for {ask:?}"),
                 // A test never takes anybody's mouse.
                 Ask::Capture(on) => open.capture(on && open.window.has_focus()),
                 Ask::Full(on) if on != open.window.fullscreen().is_some() => open.turn_full(),
@@ -419,6 +428,12 @@ impl App {
         self.end = end;
         events.exit();
     }
+}
+
+/// The options without those that have a test lose the card: `lose`, `lose_at` and `lose_why`.
+fn without_losses(query: &str) -> String {
+    let all = query.split('&').filter(|o| !o.starts_with("lose"));
+    all.collect::<Vec<_>>().join("&")
 }
 
 /// How long the window's screen shows a picture.
@@ -521,7 +536,8 @@ impl ApplicationHandler<Ring> for App {
     fn window_event(&mut self, events: &ActiveEventLoop, _: WindowId, event: WindowEvent) {
         let Some(open) = &mut self.open else { return };
         match event {
-            WindowEvent::Occluded(is_hidden) => self.is_seen = !is_hidden,
+            // A test's window is never seen, and has to go on all the same.
+            WindowEvent::Occluded(is_hidden) => self.is_seen = !is_hidden || self.asked.hidden,
             WindowEvent::CloseRequested => self.stop(events, Ok(())),
             WindowEvent::Resized(size) if size.width > 0 && size.height > 0 => {
                 let scale = open.window.scale_factor();
@@ -709,6 +725,12 @@ impl ApplicationHandler<Ring> for App {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_new_engine_loses_no_card_on_purpose() {
+        let q = "world=world&lose_at=9,12&seed=1&lose_why=unknown";
+        assert_eq!(without_losses(q), "world=world&seed=1");
+    }
 
     #[test]
     fn a_thread_that_draws_nothing_hangs_only_when_it_should_draw() {

@@ -264,10 +264,18 @@ impl Player {
                 Step::Say => self.say(engine),
                 Step::Me => {
                     let points = s.size.map(|v| f64::from(v) / s.scale);
+                    let at = engine
+                        .pose()
+                        .map(|p| p.map(|v| (v * 1000.0).round() / 1000.0));
                     println!(
-                        "me: {} on foot, {}, called {}, mouse {}, music {}, numbers {}, window {} x {} points",
+                        "me: at {:?}, {} on foot, {}, called {}, mouse {}, music {}, numbers {}, window {} x {} points",
+                        at.map_or(vec![], |a| a[1..].to_vec()),
                         engine.who(),
-                        if engine.now(Now::Way) == 2.0 { "walks" } else { "flies" },
+                        if engine.now(Now::Way) == 2.0 {
+                            "walks"
+                        } else {
+                            "flies"
+                        },
                         s.saved.name,
                         s.saved.mouse,
                         s.saved.music,
