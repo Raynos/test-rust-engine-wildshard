@@ -123,14 +123,14 @@ on 25 December against release 40, the files online: page `f1eb4ca8`, engine
       the real zones from places all over the deck, its edges too: standing,
       walking, running, on the board and jumping on late; no head in a beam;
       and a film from the page.
-      Missing: on release 40's files 43 of 692 rides from all over the floor
-      of the 11 lifts go wrong, ten rounds each: root-lift 16 (its side at x
-      -37.73), Hollis Shaft 9 and Consolidated 6 (corners, going down),
-      deep-lift 4 (running in corners), whisper-lift 3, Long Drop 2,
-      course-lift 2 (z 101.01), gallery-lift 1. Late jumps: root-lift loses 73
-      of 164 who got on, whisper-lift 39 of 63, the others none. From the
-      middle all 11 are right.
-      The film from the page is missing too.
+      Missing: the film from the page, and 41 of 704 rides. So many go wrong on
+      release 40's files, from places all over the floor of the 11 lifts, ten
+      rounds each: root-lift 16 (its side at x -37.73; the shaft is narrower
+      than the deck), Hollis Shaft 9, Consolidated 6 and Powder Hoist 4
+      (corners, left behind going down), whisper-lift 3, course-lift 2 (z
+      101.01), gallery-lift 1; Long Drop, deep-lift, Winze 2 and express-lift
+      none. Jumping on late is right: 1,246 got on at 10 lifts, none was lost.
+      At the express-lift there is nowhere to jump from.
 - [ ] **Nobody gets stuck.** Proof: 600 random walks in each zone end free, and
       no open passage is closed.
       Release 40, the files online, 600 walks in each of the ten zones, among
