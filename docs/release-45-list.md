@@ -315,17 +315,18 @@ Places where a ride gets caught, found on release 42's files (`eb985ad1`) withou
 
 Yes when the same rides, from the same starts, leave none of them caught.
 
-**A gap behind the camp's awning in Driftwood** where one slides back again and again. It lies between the striped awning and
-the cliff, at x -79.5 to -80.3, z 97.9 to 98.2, eyes at y 5.0 to 6.5. In the play test of 44 somebody ran from the hilltop
-over the edge near (-75, 11.4, 87.8), fell in behind the awning and pressed on due west against the rock. For 14 s they ran
-up a leaning stone and slid back, about once a second; one jump the same way didn't help, and they never tried another way.
-**Whether one gets out by another way is open:** the 120 walks that said so began 1.7 m too high, at the eyes instead of
-the feet. They are walked again from the right height.
+**The camp's red awning in Driftwood holds back whoever walks out from under it,** a2f47f70, after the ten pairs. At its front
+edge, feet at (-72.0, 2.4, 100.7), one stops dead on the way to the fire with nothing to see in front, and a jump doesn't
+help. In the play test of 44.1 somebody stood there for 21 s, pressing south-west, south and south-east; west let them out
+at once. Counted on 44's file, without the card: 120 walks of 15 s from there, nobody stuck, the slowest away after 7.6 s,
+and 51 times somebody was put back out of something. F isn't needed. Likely, not proven: the front edge hangs lower than a
+body is tall, 1.8 m.
 
-**The camp in Driftwood near (-72, 2.4, 99),** a2f47f70, after the ten pairs: in 9 of those 120 walks somebody got nowhere
-for a while and was set down a little further on; over the whole zone it was 2 of 600. In the play test of 44.1 somebody
-stood fast for 21 s under the red awning, at (-72.0, 100.7), eyes at 4.1. To find out: what holds them there, and whether
-they get out alone. That place is in the same new run.
+Yes when one walks straight out to the fire from anywhere under the awning, and the picture stays the same.
+
+**The gap behind the camp's yellow-striped awning is no trap,** and is only written down. Feet from (-79.5, 3.3, 98.2) to
+(-80.1, 4.5, 98.1), between the awning and the cliff: whoever keeps pressing west there runs up a leaning stone and slides
+back, 14 s in the play test of 44. 120 walks from there: nobody stuck, the slowest away after 3.0 s.
 
 **The ladders and climbing walls, all 28 with people who come running.** With 44's walker 1,358 climbs were played on six
 of them; 2 get stuck, 54 never reached the ladder. For 45:
