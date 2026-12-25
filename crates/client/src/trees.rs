@@ -37,13 +37,13 @@ impl TreesOnCard {
         let name = params.trees.as_ref().filter(|_| !self.asked)?;
         self.asked = true;
         let (url, at) = (format!("./data/{name}"), params.trees_at);
-        let (make, queue, list, world) = FarTrees::needs(&r.gpu, &r.pools);
+        let needs = FarTrees::needs(&r.gpu, &r.pools);
         let inbox = Inbox::default();
         let there = inbox.clone();
         spawn_local(async move {
             let file = crate::hero::fetch(&url, true).await.and_then(File::read);
             let made = match file {
-                Ok(file) => FarTrees::new(make, queue, list, world, file, at).await,
+                Ok(file) => FarTrees::new(needs, file, at).await,
                 Err(e) => Err(e),
             };
             *there.borrow_mut() = Some(made);

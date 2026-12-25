@@ -59,8 +59,8 @@ struct FarOut {
   return o;
 }
 
-fn far_mix(of: texture_2d_array<f32>, v: FarOut, dx: vec2f, dy: vec2f, second: f32) -> vec4f {
-  return mix(textureSampleGrad(of, far_smooth, v.uv.xz, v.ids.y, dx, dy), textureSampleGrad(of, far_smooth, v.uv.yz, v.ids.y, dx, dy), second);
+fn far_mix(maps: texture_2d_array<f32>, v: FarOut, dx: vec2f, dy: vec2f, second: f32) -> vec4f {
+  return mix(textureSampleGrad(maps, far_smooth, v.uv.xz, v.ids.y, dx, dy), textureSampleGrad(maps, far_smooth, v.uv.yz, v.ids.y, dx, dy), second);
 }
 
 @fragment fn fs_far_tree(o: FarOut) -> @location(0) vec4f {

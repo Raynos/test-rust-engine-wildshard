@@ -83,6 +83,8 @@ mod card {
     use wasm_bindgen::prelude::*;
     use web_sys::{GpuBindGroup, GpuBuffer, GpuRenderPassEncoder, GpuRenderPipeline};
 
+    pub struct Needs(Maker, web_sys::GpuQueue, GpuBuffer, web_sys::GpuBindGroupLayout);
+
     pub struct FarTrees {
         pipeline: GpuRenderPipeline,
         own: GpuBindGroup,
@@ -92,7 +94,8 @@ mod card {
 
     impl FarTrees {
         /// `whole_at`: from so many metres on a tree is nothing but its picture.
-        pub async fn new(make: Maker, queue: web_sys::GpuQueue, list_of: GpuBuffer, world: web_sys::GpuBindGroupLayout, file: File, whole_at: f32) -> Result<Self, String> {
+        pub async fn new(needs: Needs, file: File, whole_at: f32) -> Result<Self, String> {
+            let Needs(make, queue, list_of, world) = needs;
             let t = &make;
             let many = file.sizes.len() as u32;
             let mut from = file.at;
@@ -152,8 +155,8 @@ mod card {
         }
 
         /// What the file needs of the renderer, so that nothing of that is borrowed while it waits.
-        pub fn needs(gpu: &Gpu, pools: &Pools) -> (Maker, web_sys::GpuQueue, GpuBuffer, web_sys::GpuBindGroupLayout) {
-            (Maker::new(gpu), gpu.queue.clone(), pools.far_trees.clone(), pools.world_layout.clone())
+        pub fn needs(gpu: &Gpu, pools: &Pools) -> Needs {
+            Needs(Maker::new(gpu), gpu.queue.clone(), pools.far_trees.clone(), pools.world_layout.clone())
         }
 
         /// In the world's pass, with the world's own group in place.
