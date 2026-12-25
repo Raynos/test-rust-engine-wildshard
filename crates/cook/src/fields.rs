@@ -3,9 +3,10 @@
 
 use crate::cluster::clusterize_leaves;
 use crate::dag::{Builder, Dag, GroupOut, Options};
+use crate::heads;
 use crate::light::Shade;
 use crate::look::Looks;
-use crate::mesh::{Cluster, Grid, sphere_around};
+use crate::mesh::{Cluster, Grid, Mesh, sphere_around};
 use crate::pages::pack as pack_pages;
 use crate::scene::{Baker, Placement, Set, Source};
 use crate::wspack::{Far, Field, Kind, Pack, Result};
@@ -18,6 +19,8 @@ use rayon::prelude::*;
 /// Steps of detail: whole, about a third of the triangles, and a few that stand for all.
 const STEPS: usize = 3;
 const LAST_TRIANGLES: usize = 4;
+/// A head on a stalk may have more in its last step: this many halves of that.
+const MORE: [usize; 4] = [2, 3, 4, 6];
 /// How far above the ground light is measured. The ground's own triangles cut its bumps.
 const LIFT: f32 = 0.15;
 
@@ -72,20 +75,63 @@ pub fn fields(
     let mut dags: Vec<Dag> = Vec::new();
     let mut errors: Vec<f32> = Vec::new();
     for (grid, (mesh, leaves)) in &meshes {
-        let build = |source_error: f32| {
+        let build = |mesh: &Mesh, source_error: f32| {
             let options = Options { source_error, ..options.clone() };
             let b = Builder { grid: *grid, surfaces: &surfaces, options: &options, scale: 1.0, squares: [None; 2], rim: Default::default(), ground: None, few: false, hidden: false, plant: true, small: false, hangs: false, cards: false, lamps: None };
             let mut c = b.finest(mesh);
             c.extend(clusterize_leaves(leaves.clone()));
             c
         };
-        let first = build(0.0);
+        let first = build(mesh, 0.0);
+        // Something held up on a stalk gets coarser apart from it, or one of them would go.
+        if leaves.is_empty()
+            && let Some(parts) = heads::parts(*grid, mesh)
+        {
+            let few = Builder { grid: *grid, surfaces: &surfaces, options, scale: 1.0, squares: [None; 2], rim: Default::default(), ground: None, few: false, hidden: false, plant: true, small: false, hangs: false, cards: false, lamps: None };
+            let steps = parts.each_ref().map(|part| {
+                let is = if std::ptr::eq(part, &parts[0]) { heads::is_stalk } else { heads::is_head };
+                let was = heads::of_mesh(*grid, part);
+                let good = |c: &[Cluster]| count(c) > 0 && is(&was, &heads::of_clusters(*grid, c));
+                let whole = build(part, 0.0);
+                let most = count(&whole);
+                let (mut less, mut lost, mut error) = (whole.clone(), 0.0, 0.002);
+                while count(&less) * 3 > most && error < 0.2 {
+                    let next = build(part, error);
+                    if count(&next) < count(&less) && good(&next) {
+                        (less, lost) = (next, error);
+                    }
+                    error *= 1.5;
+                }
+                // As few as will do, and what the step before has if nothing less will.
+                let mut last = (less.clone(), lost);
+                for triangles in MORE.map(|m| LAST_TRIANGLES * m / 2) {
+                    let mut dag = one_group(*grid, less.clone());
+                    few.trim(&mut dag, triangles, f32::INFINITY);
+                    let made = dag.groups.pop().map(|g| g.clusters).unwrap_or_default();
+                    if count(&made) < count(&less) && good(&made) {
+                        let error = made.iter().map(|c| c.own_error).fold(lost, f32::max);
+                        last = (made, error);
+                        break;
+                    }
+                }
+                [(less, lost), last]
+            });
+            let [stalk, head] = steps;
+            dags.push(one_group(*grid, first));
+            errors.push(0.0);
+            for ((mut step, a), (more, b)) in stalk.into_iter().zip(head) {
+                step.extend(more);
+                dags.push(one_group(*grid, step));
+                errors.push(a.max(b));
+            }
+            continue;
+        }
         let most = count(&first);
         let mut less = first.clone();
         let (mut error, mut lost) = (0.002, 0.0);
         // Up to a fifth of a metre: more than that and a plant is only a smear.
         while count(&less) * 3 > most && error < 0.2 {
-            let next = build(error);
+            let next = build(mesh, error);
             if (1..count(&less)).contains(&count(&next)) {
                 (less, lost) = (next, error);
             }
