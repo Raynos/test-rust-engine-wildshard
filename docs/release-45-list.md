@@ -23,7 +23,7 @@ the evening of the 27th. So 45 either waits until then, or that box in [DONE.md]
 
 | What | Who | When |
 | --- | --- | --- |
-| Where the 4 ms go: a table each for wood and camp | Prices | 26th, 12:00 |
+| [Where the 4 ms go](release-45-cost.md): wood and camp | Prices | done |
 | The cuts, both places under 8.3 ms | Prices | 26th, 18:00 |
 | The village's dense grass ends at 32 m | Village | 26th, 18:00 |
 
