@@ -19,6 +19,7 @@ use crate::crowd::CrowdPainter;
 use crate::names::NamesPainter;
 use crate::device::{ErrorLog, Gpu};
 use crate::gently::{LOT, Order, compile};
+use crate::heaves::Heaves;
 use crate::hero::{HeroPainter, SEATS};
 use crate::js::{FrameQueue, callback, get, list, message, now_ms, obj, set};
 use crate::pipelines::{PipelineManager, Work, WorldDescriptor, blend_add};
@@ -139,6 +140,7 @@ pub struct Renderer {
     /// The bodies on this card. Only those that stand somewhere are drawn: one, and two while the one turns
     /// into the other.
     pub heroes: [Option<HeroPainter>; SEATS],
+    heaves: Heaves,
     /// What whoever is on foot rides, if that is a body of its own.
     pub mount: Option<HeroPainter>,
     /// They sit on it, and lay one shadow with it.
@@ -311,6 +313,7 @@ impl Renderer {
             callback(move |_| longest.set(longest.get().max(reports.finished(place, now_ms()))))
         });
         let on_done = on_done.collect();
+        let heaves = Heaves::new(&gpu, &pools);
         Ok(Renderer {
             frame_queue: gpu.queue.clone().unchecked_into(),
             submit_list: Array::of1(&JsValue::NULL),
@@ -318,6 +321,7 @@ impl Renderer {
             gpu,
             pools,
             pipelines,
+            heaves,
             heroes: Default::default(),
             mount: None,
             ridden: false,
@@ -682,6 +686,28 @@ impl Renderer {
         screen * (light + 4) + glow
     }
 
+    /// The step that says how high the water around them is drawn, once that water has its shader.
+    fn heave_of(&self, n: &HeroPainter) -> Option<(GpuComputePipeline, &GpuBindGroup)> {
+        let group = self.lists.get(n.waves()?)?.group?;
+        let (content, _) = self.pipelines.ready(group)?;
+        Some((self.heaves.find(content)?, &self.heaves.world))
+    }
+
+    /// Has that step made for whoever needs it, while nothing else is being made.
+    fn ask_for_waves(&mut self) {
+        if !self.pipelines.rests() {
+            return;
+        }
+        let float = self.heroes.iter().flatten();
+        let float = float.chain(self.steeds.iter().flatten());
+        for list in float.filter_map(HeroPainter::waves) {
+            let group = self.lists.get(list).and_then(|l| l.group);
+            if let Some((content, code)) = group.and_then(|g| self.pipelines.ready(g)) {
+                self.heaves.ask(content, code);
+            }
+        }
+    }
+
     /// What everybody with bones needs before the picture: all copies, all of the computing, all shadows.
     fn prepare_people(&self, encoder: &web_sys::GpuCommandEncoder) {
         let people = || (self.heroes.iter().flatten()).chain(self.others.iter().flatten());
@@ -693,7 +719,13 @@ impl Renderer {
         near().for_each(|n| n.begin(encoder));
         if near().any(HeroPainter::is_there) || crowds().any(CrowdPainter::is_there) {
             let pass = encoder.begin_compute_pass();
-            near().for_each(|n| n.find(&pass, &self.pools));
+            // Only heroes and what others ride are asked for their water: `HeroPainter::water`.
+            let still = self.others.iter().flatten().chain(&self.mount);
+            still.for_each(|n| n.find(&pass, &self.pools, None));
+            let float = self.heroes.iter().flatten();
+            float.chain(self.steeds.iter().flatten()).for_each(|n| {
+                n.find(&pass, &self.pools, self.heave_of(n));
+            });
             crowds().for_each(|c| c.prepare(&pass, &self.pools));
             pass.end();
         }
@@ -752,6 +784,7 @@ impl Renderer {
             self.draw_sun(&encoder, &sun, &row);
         }
         self.cut(&encoder, hiding, false);
+        self.ask_for_waves();
         self.prepare_people(&encoder);
         self.draw_sky_picture(&encoder, view, frame);
         self.draw_world(&encoder, view, frame, &mut report);

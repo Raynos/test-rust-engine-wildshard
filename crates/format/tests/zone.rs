@@ -432,7 +432,9 @@ fn chain(wide: u16) -> Vec<u8> {
     ]);
     let head = ZoneHead { models: 1, ..Default::default() };
     let pages = (n as u32, format::zone::today::write_part(&rows, &vec![[0.0; 4]; n], &[]));
-    ZoneParts { head, groups, tables, more: write_bundle(&[]), pages, ..Default::default() }.write(&zstd_off).unwrap()
+    let bytes = |n: u8| Pack { packing: packing::PLAIN, stored: vec![n; 100] };
+    let (tiles, solids) = (vec![bytes(1), bytes(2)], vec![bytes(3), bytes(4), bytes(5)]);
+    ZoneParts { head, groups, tiles, solids, tables, more: write_bundle(&[]), pages, ..Default::default() }.write(&zstd_off).unwrap()
 }
 
 #[test]
@@ -453,4 +455,24 @@ fn what_a_linked_group_may_lead_into() {
     assert_eq!(made(&chain(1), &[2, 1, 0]), [false, true, true]);
     // More than a group can name: refused before they are all opened.
     assert_eq!(made(&chain(200), &[200, 0]), [false, true]);
+}
+
+#[test]
+fn a_tile_or_solid_page_that_there_isnt_is_none() {
+    use format::zone::today::{Of, Today};
+    let file = chain(1);
+    let mut read = |at: u64, to: &mut [u8]| {
+        to.copy_from_slice(&file[at as usize..][..to.len()]);
+        Ok(())
+    };
+    let (_, z) = Today::open(&mut read, file.len() as u64).map_err(|e| e.to_string()).unwrap();
+    let is = |piece: Option<u32>| piece.map(|p| z.pieces()[p as usize].of);
+    for i in 0..3 {
+        assert_eq!(is(z.tile_piece(i)), (i < 2).then_some(Of::Tile(i)));
+        assert_eq!(is(z.solid_piece(i)), Some(Of::Solid(i)));
+    }
+    // Other pieces lie before them, so with the highest numbers a sum would go over the end.
+    for i in [3, 4, u32::MAX - 1, u32::MAX] {
+        assert_eq!((z.tile_piece(i), z.solid_piece(i)), (None, None), "{i}");
+    }
 }
