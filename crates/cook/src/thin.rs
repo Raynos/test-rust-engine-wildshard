@@ -434,7 +434,7 @@ mod tests {
             let tree = Bvh::new(now);
             let source = Bvh::new(&post(0.0, 0.1, 0.0, 6.0, 4));
             let at = Vec3::new(0.05, 3.0, 0.05);
-            [&source, &tree].map(|t| seen(t, at, [Vec3::X, Vec3::Z], [0.2, 0.3, 0.01], true, &|_, _| true))
+            [&source, &tree].map(|t| seen(t, at, [Vec3::X, Vec3::Z], [0.2, 0.3, 0.01], true, f32::INFINITY, &|_, _| true))
         };
         let whole = look(&post(0.0, 0.1, 0.0, 6.0, 1));
         assert!((whole[0] - whole[1]).abs() < 0.02 && whole[0] > 0.08, "{whole:?}");
