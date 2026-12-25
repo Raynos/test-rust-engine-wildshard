@@ -386,6 +386,10 @@ impl Air {
             })
         })
     }
+    /// Whether falls end at some depth in the zone there.
+    pub fn has_deep(&self, near: &[Near], at: Vec3) -> bool {
+        self.under(near, at).is_some_and(|(w, _)| w.deep.is_some())
+    }
     /// Whether a fall ends there.
     pub fn is_deep(&self, near: &[Near], at: Vec3) -> bool {
         self.under(near, at).is_some_and(|(w, p)| w.deep.is_some_and(|d| p.y < d))

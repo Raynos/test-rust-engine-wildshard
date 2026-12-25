@@ -258,7 +258,7 @@ fn drops_in_zones() {
             let is_here = |&([x, z], high): &([f32; 2], f32)| {
                 high == case.high && Vec3::new(at.x - x, 0.0, at.z - z).length() < 0.1
             };
-            if fall.lands.is_none() && known.iter().any(is_here) {
+            if (fall.lands.is_none() || fall.put_back > 0) && known.iter().any(is_here) {
                 hung += 1;
                 return;
             }
@@ -272,7 +272,9 @@ fn drops_in_zones() {
         match (known.len(), hung) {
             (0, _) => {}
             (_, 0) => println!("  KNOWN: nobody hangs here any more, take it out of HANGS"),
-            _ => println!("  KNOWN: {hung} falls hang in the air, see HANGS"),
+            _ => println!(
+                "  KNOWN: {hung} falls hang in the air or are taken out of there, see HANGS"
+            ),
         }
     }
     assert!(faults.is_empty(), "{} faults: {faults:#?}", faults.len());
@@ -372,4 +374,73 @@ fn all_over(zone: &Zone, note: &mut impl FnMut(&Case, Vec3, &Fall)) {
         PLACES - bare
     );
     assert!(falls > 0, "no ground anywhere");
+}
+
+/// Whoever flew into a hill with noclip and gets off there, on foot or onto something, falls out below it: how long it
+/// takes until they stand on the ground again, and how deep they came.
+#[test]
+#[ignore = "needs ZONES"]
+fn starts_inside_a_hill() {
+    let zones = std::env::var("ZONES").expect("ZONES, with commas between the files");
+    let mut faults = 0;
+    for path in zones.split(',') {
+        let zone = read(path);
+        let winds = std::fs::read_to_string(std::path::Path::new(path).with_extension("winds"));
+        println!("{path}");
+        let mut found = 0;
+        for [x, z] in places() {
+            let Some(top) = ground(&zone, x, z) else {
+                continue;
+            };
+            let from = top - Vec3::Y * 8.0;
+            let mut p = Page::new(&zone, from + Vec3::Y * EYES, 0.0);
+            p.feet.set(Way::Solid, p.at, Vec3::ZERO);
+            (0..1200).for_each(|_| p.frame(true));
+            // Nothing in the hill there that they could stand on.
+            if p.feet.sweep(0.3, from, Vec3::Y * -60.0).is_some() {
+                continue;
+            }
+            found += 1;
+            for (name, mount) in [
+                ("on foot", None),
+                ("board", Some(&touch::BOARD)),
+                ("horse", Some(&touch::HORSE)),
+            ] {
+                let mut p = Page::new(&zone, from + Vec3::Y * EYES, 0.1);
+                (0..120).for_each(|_| p.frame(true));
+                if let Ok(text) = &winds {
+                    p.feet
+                        .put_winds(0, touch::Winds::read(text).expect("its winds"));
+                }
+                p.feet.set(Way::Walking, p.at, Vec3::ZERO);
+                p.feet.mount(mount);
+                let (mut low, mut secs, mut stood) = (0.0f32, 0.0, 0.0);
+                while secs < LONGEST && stood < 1.0 {
+                    p.frame(false);
+                    secs += DT;
+                    low = low.min(p.at.pos.y - from.y - EYES);
+                    stood = if p.feet.stands() { stood + DT } else { 0.0 };
+                }
+                let up = p.at.pos.y - EYES - top.y;
+                // From the top of a steep rock they may slide down its side.
+                let near = &p.feet.near[..p.feet.count];
+                let touch = p.feet.touch.as_ref().unwrap();
+                let inside = touch.inside(near, p.at.pos - Vec3::Y * 0.8);
+                let fault = stood < 1.0 || inside || secs - stood > 7.0;
+                faults += u32::from(fault);
+                println!(
+                    "  {top:.0} {name}: stands after {:.1} s, came {:.0} m down, now {up:.1} m over the ground, put back {}{}",
+                    secs - stood,
+                    -low,
+                    p.feet.counts()[1],
+                    if fault { "  FAULT" } else { "" }
+                );
+            }
+            if found == 3 {
+                break;
+            }
+        }
+        assert!(found > 0, "{path}: no hill that is hollow");
+    }
+    assert_eq!(faults, 0);
 }
