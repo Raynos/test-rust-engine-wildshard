@@ -85,8 +85,8 @@ the other changes wins the difference on the slope.
 
 ## How it was checked
 
-- 1,119 tests, all known to the end run: 868 passed and 8 are marked to be skipped, on the release's own commit and without
-  the graphics card. On the card, 46 more passed
+- 1,119 tests: 1,113 passed, 46 of them on the graphics card, and none failed. Six didn't run: they need
+  the real zones' files or only show how long something takes, and are started by hand
 - 600 walks of 15 seconds in each of the ten zones, on exactly the files that go online: in each zone the same counts as
   with 41, and nobody stuck for good
 - Played for seven minutes on the finished page, in all ten zones, on foot, on the board and over a slow line: nobody
