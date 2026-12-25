@@ -47,9 +47,10 @@ proven, and where it falls short of our own rule, the place is named. What isn't
   | Signal Dunes, the pool | 451 and 479 | 21 and 19 |
 
   - Driftwood's ember is just over, with 2.5
-  - Calm: Mossgate, Sky Reach, the Village, Brasscap, Glowfen, Cratefall (its rock exactly at 2.4) and Signal Dunes' fire. In
+  - Calm: Mossgate, Sky Reach, the Village, Brasscap, Glowfen, Nalati (from 121 to 1.2 in the middle, from 195 to 0.8 at the
+    stream), Cratefall (its rock exactly at 2.4) and Signal Dunes' fire. In
     Brasscap's middle and on Glowfen's road 41 was calm already
-  - Nalati isn't measured yet. The calm zones and the ember were filmed on an earlier page with the same cure, without
+  - The calm zones and the ember were filmed on an earlier page with the same cure, without
     the grass and the changes to detail at rest
   - What is left comes only where a pixel is drawn from four samples. By the code, phones and computers with less than 8 GB
     draw one and shouldn't show it, but we didn't measure that. The cure comes with 43
