@@ -51,6 +51,10 @@ const ASIDE: f32 = 0.643;
 const AWAY: f32 = -0.17;
 /// Metres within which it is the same place to rest at.
 const NEAR_BY: f32 = 20.0;
+/// After so many seconds of rest, with all in, what stands there has shown that it fits.
+const LONG_S: f32 = 3.0;
+/// And so full the pool may get with it again: just under where a flight gives way.
+const STOOD_TO: f32 = 0.935;
 /// And going up, where part of what will come isn't known yet.
 const RAISE_TO: f32 = 0.9;
 /// Pools are held a little lower, because other things share them for a while.
@@ -255,6 +259,9 @@ pub(crate) struct Sizes {
     /// go with every look.
     rest: Rest,
     kept: Rest,
+    /// The last long rests, one for each way somebody looked, and which is written over next.
+    stood: [Stood; 4],
+    stood_next: usize,
     /// The halvings of the last try that failed. The next ones stay coarser.
     barred: f32,
     /// Where the camera was when it had to go again.
@@ -270,6 +277,15 @@ struct Rest {
     had: f32,
     asked: f32,
     turned: f32,
+}
+
+/// What a long rest had: the place and the way it looked, in halvings, and how full the pool was.
+#[derive(Clone, Copy, Default)]
+struct Stood {
+    at: WorldPos,
+    dir: V3,
+    had: f32,
+    full: f32,
 }
 
 /// Turns "needs level x or finer" into "in use at level x".
@@ -346,6 +362,8 @@ impl Sizes {
             rest_rises: 0,
             rest: Rest::default(),
             kept: Rest::default(),
+            stood: [Stood::default(); 4],
+            stood_next: 0,
             taken_at: WorldPos::default(),
         }
     }
@@ -1145,7 +1163,7 @@ impl Brain {
         let tight: Levels = std::array::from_fn(|k| entries[k].max((z.pools[1][k] + least[1]) * scale));
         let may_rise = |goal: f32| fit(&drawn, goal).min(last).max(fit(&tight, goal));
         let rests = self.rests();
-        let back = may_rise(RAISE_TO).max(self.sizes.kept.asked);
+        let back = may_rise(RAISE_TO).min(self.stood().map_or(COARSEST, |s| may_rise(s.full.min(STOOD_TO)).max(s.had))).max(self.sizes.kept.asked);
         let mut new = halvings;
         // A slide takes its time, so it begins before a list is full. Where all may change at
         // once, it's soon enough when it is.
@@ -1412,6 +1430,35 @@ impl Brain {
             if r.turned > ASIDE && same(&r, ASIDE) && r.asked > r.had {
                 // It keeps the place it was first lost at, or looks to one side and the other would make it forget.
                 z.kept = if z.kept.asked > 0.0 { Rest { asked: r.asked, ..z.kept } } else { r };
+            }
+        }
+    }
+
+    /// The long rest that looked about this way from about here.
+    fn stood(&self) -> Option<&Stood> {
+        let here = |s: &&Stood| s.full > 0.0 && len(self.cam.rel(&s.at)) <= NEAR_BY && dot(self.sizes.dir, s.dir) > ASIDE;
+        self.sizes.stood.iter().find(here)
+    }
+
+    /// Remembers what a long rest has. Less than an earlier one had there says only that not all has come back yet.
+    pub(crate) fn note_rest(&mut self) {
+        let s = &self.stats;
+        if self.rested_s < LONG_S || self.settling || self.down != self.aims || s.queued + s.in_flight > 0 {
+            return;
+        }
+        let now = Stood { at: self.cam, dir: self.sizes.dir, had: self.down, full: self.stats.full[0] };
+        let had = self.stood().map(|s| (s.dir, s.had));
+        match had {
+            Some((_, had)) if had <= now.had => {}
+            Some((dir, _)) => {
+                if let Some(s) = self.sizes.stood.iter_mut().find(|s| s.dir == dir) {
+                    *s = now;
+                }
+            }
+            None => {
+                let z = &mut self.sizes;
+                z.stood[z.stood_next] = now;
+                z.stood_next = (z.stood_next + 1) % z.stood.len();
             }
         }
     }

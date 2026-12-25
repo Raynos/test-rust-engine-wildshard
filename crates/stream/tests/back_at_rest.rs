@@ -137,3 +137,46 @@ fn detail_does_not_come_and_go_with_every_look_aside() {
     assert!(fell > 0, "nothing ever moved: the test says nothing");
     assert!(worst.0 <= 3, "it comes and goes: {worst:?}");
 }
+
+/// What stood there in a long rest fitted, so all of it comes back, also where the pool was fuller then than new detail may
+/// make it: after rounds, and after a rest that looked another way.
+#[test]
+fn all_that_a_long_rest_had_comes_back() {
+    let world = world();
+    let (mut lost, mut coarse, mut all) = (0, Vec::new(), 0);
+    for limit in LIMITS.map(|k| 100 * k) {
+        let mut rig = stand(&world, limit);
+        let (had, full) = (look(&mut rig, 0.0, false), rig.brain.stats.full[0]);
+        turn_round(&mut rig);
+        let down = look(&mut rig, 0.0, false);
+        for _ in 0..120 * 13 {
+            look(&mut rig, 0.0, false);
+        }
+        for f in 0..120 * 8 {
+            look(&mut rig, f as f32 / 960.0 * 4.0, false);
+        }
+        for _ in 0..120 * 3 {
+            look(&mut rig, 4.0, false);
+        }
+        let mut now = [0.0; 2];
+        for _ in 0..120 * 10 {
+            now = look(&mut rig, 0.0, false);
+        }
+        if std::env::var_os("TRACE").is_some() {
+            println!("{limit}: had {had:.3?} at {full:.3}, after the rounds {down:.3?}, in the end {now:.3?} at {:.3}", rig.brain.stats.full[0]);
+        }
+        // Fuller than that a flight would give way, so what arrived fuller can't all come back.
+        if full <= 0.945 {
+            all += 1;
+            lost += u32::from((0..2).any(|k| down[k] < 0.98 * had[k]));
+            if (0..2).any(|k| now[k] < 0.98 * had[k]) {
+                coarse.push((limit, had, now));
+            }
+        }
+        rig.check().unwrap();
+        check::books(&rig.brain).unwrap();
+    }
+    println!("{lost} of {all} pools had less after the turns; still less in the end: {coarse:.3?}");
+    assert!(lost > 0, "nothing was lost: the test says nothing");
+    assert!(coarse.is_empty(), "not all of it came back: {coarse:.3?}");
+}
