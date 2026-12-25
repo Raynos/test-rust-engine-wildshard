@@ -216,36 +216,34 @@ release 42's files, byte for byte. A number from an older release says so.
       all eight heroes. The six from release 42 don't count any more, because
       the walker has changed.
 - [ ] **Lifts keep you,** wherever you stand on them.\
-      Who: Ladders and lifts. When: 25 December, 19:45, with release 44.
-      Needs: the film of all 11 lifts on 44's page.\
+      Who: Ladders and lifts. When: with release 45, no hour yet; not today,
+      because 5 of 704 rides are still wrong. Needs: a cure for these five.\
       Proof: ten rounds each in the real zones from places all over the deck,
       its edges too: standing, walking, running, on the board and jumping on
       late; no head in a beam; and a film from the page.
-      What is no fault, set before the count: (1) somebody walks or runs off
-      by their own will within half a metre of a stop, onto a landing where a
-      way leads on; whoever only stands never may. (2) Somebody who stands is
-      moved aside by at most half a metre because a beam or a ledge really
-      comes through their place, and is on the deck at the end. (3) A board
-      starts where its middle is over the deck. The count names beside it how
-      many of the same rides would be wrong without these three.
-      Counted without these three, with the walker that is online: 41 of 704
-      rides wrong on release 40's files, from places all over the floor of
-      the 11 lifts, ten rounds each: root-lift 16, Hollis Shaft 9,
-      Consolidated 6, Powder Hoist 4, whisper-lift 3, course-lift 2,
-      gallery-lift 1; Long Drop, deep-lift, Winze 2 and express-lift none.
-      Release 41's files have a new root-lift: 4 of its 64, three on the board
-      and one running, all from the deck's rim and lost at the upper stop. The
-      other lifts are as in 40. Jumping on late: 1,246 got on at 10 lifts,
-      none was lost. At the express-lift there is nowhere to jump from.
+      What is no fault, set before the count: (1) somebody who gives way to a
+      beam or a ledge that really comes through their place is moved aside by
+      at most half a metre, and is on the deck at the end. (2) A board starts
+      where its middle is over the deck. A third rule, for people who walk off
+      by their own will at a stop, is gone: no ride needed it.
+      Counted with release 44's walker, on the zone files that stay online: all
+      11 lifts, in 4 of 10 zones, ten rounds each, 5 of 704 rides wrong. With
+      release 42's walker it was 30 on the same files. The other nine lifts
+      have none. Of 1,928 late jumps 1,238 got on, and nobody who got on lost
+      the lift; at the express-lift there is nowhere to jump from.
+      The five: two boards on the outermost rim of Mossgate's root-lift slide
+      off and fall 83 and 86 m; they land unharmed, but the lift didn't keep
+      them. Three people who only stand on Cratefall's course-lift are pushed
+      0.52 to 0.55 m aside. They stay on the deck.
+      The better walker goes online with release 44 all the same.
       Missing:
-      - The cure in the walker. It is written and green in the lift tests, but
-        not online: nobody hangs on a ledge that a lift goes down past, or
-        walks onto one. It comes with release 44.
-      - The 704 rides again with that cure, and the root-lift's 64 before and
-        after, by the three rules.
-      - Why two runners ended on the roof of the whisper-lift's cage.
-      - Two boards that slide off the root-lift's rim while it rests.
-      - The film from the page, all 11 lifts, on release 44.
+      - Why somebody who gets on the root-lift at its foot loses it on the way
+        up, in 5 of 16 tries. The 704 rides all start at a rest and don't show
+        it. It may be real, or a fault of the test's own walker.
+      - A cure for boards on the root-lift's rim, and for the course-lift's
+        push.
+      - The 704 rides again after that, and the film from the page, all 11
+        lifts, on release 45.
 - [ ] **Nobody gets stuck.**\
       Who: Walks. When: not today, because Pine Hollow has to be cooked anew.
       Needs: lids over its narrow clefts.\
