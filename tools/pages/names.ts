@@ -25,8 +25,12 @@ import { createHash } from 'node:crypto';
 import { copyFileSync, existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-/** The release that these very files first came with. */
-export const MADE = '-44';
+/** The release that these very files first came with. A small release between two others, 44.1, is `-441` here: a dot would end the name. */
+export const MADE = '-441';
+/** The number of the release in such an ending: 44 in "-44", 44.1 in "-441". */
+const numberOf = (made: string) => Number(made.slice(1, 3)) + Number(made.slice(3) || 0) / 10;
+/** After 44 comes 44.1 or 45, and after 44.1 comes 45. */
+const follows = (number: number, before: number) => number === Math.floor(before) + 1 || number === Math.round(before * 10 + 1) / 10;
 
 /** The world's own files, then what goes with a zone. */
 const WORLD = /^([\w-]+)\.(wsworld|kinds|winds|water|carries|ways)$/, TABLES = /^([\w-]+)\.tables$/;
@@ -88,11 +92,11 @@ export function lay(old: string | undefined, data: string, before = BEFORE, made
 /** What is wrong with the names in a folder that goes online. `number` is its release, if somebody knows it. */
 export function wrongNames(data: string, number?: number, before = BEFORE, made = MADE): string[] {
   const wrong: string[] = [], old = stay(data, before, made);
-  if (number !== undefined && number !== before.release + 1) wrong.push(`before.json lists release ${before.release}, and this is ${number}: it has to list the one before, whose old names stay for one release only`);
+  if (number !== undefined && !follows(number, before.release)) wrong.push(`before.json lists release ${before.release}, and this is ${number}: it has to list the one before, whose old names stay for one release only`);
   if (before.made === made) for (const n of Object.keys(before.files)) {
     if (existsSync(join(data, n)) && sum(join(data, n)) !== before.files[n]) wrong.push(`${n} has other bytes under a name that is online already: raise MADE in tools/pages/names.ts`);
   }
-  if (number !== undefined && made && number < -Number(made)) wrong.push(`release ${number} with the names of release ${made.slice(1)}`);
+  if (number !== undefined && made && number < numberOf(made)) wrong.push(`release ${number} with the names of release ${made.slice(1)}`);
   // Every world file that the release before had, today's page asks for too.
   const world = Object.keys(before.files).filter((n) => WORLD.test(n)).map((n) => n.replace(`${before.made}.`, '.'));
   for (const n of new Set(['world.wsworld', 'world.kinds', ...world])) if (!existsSync(join(data, named(n, made)))) wrong.push(`${named(n, made)} is missing, which this release's page asks for`);
