@@ -77,6 +77,14 @@ start view's price is rough. Walls, thatch and stones are not worth a look, nor 
 Two small things for the eye in the same place: a little more brown earth between the tufts right before the house, and
 flowers in the near lawn like the film's. Yes when both hold beside the film's picture.
 
+**The signpost and the second hay cart are missing at the village's crossroads.** The trailer has both. We leave them out
+on purpose: in the version one can ride through, nothing may stand within 8.5 m of the middle of a road
+(`zones/village/parts/travel.ts`), and they stand at (-6.4, -6.2) and (13, -7.4). The well and other small things near
+the roads may be gone for the same reason.
+
+Yes when whatever the rule leaves out stands just outside the free way instead, the signpost can be seen in the walk-in
+film from the same place as in the trailer, and the village's check of its free ways still passes.
+
 **A hard line round the village,** where its yellow meadow meets the green strip along the roads. The colour changes from
 one side to the other with nothing in between, dead straight, at both corners looked at. 42 has it too. At the north-west
 corner it got stronger in 43, because the meadow turned yellow and the strip stayed as it was: the step between the two
