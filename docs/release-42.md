@@ -93,7 +93,9 @@ the other changes wins the difference on the slope.
 
 ## Known faults
 
-- [?ways 41 to 42: what isn't right, or "nothing new"]
+- **Whoever had 41 open less than ten minutes before finds Mossgate without its people.** The browser still hands out
+  41's file of ways, and the people only go where that file fits the zone. A visit after those ten minutes is right.
+  The cure is written for 43: these files get the release in their names
 - **Leaves still flicker** in Pine Hollow and at Signal Dunes' pool, far less than in 41 (see above)
 - **Mossgate:** the lift at the root still loses who stands at the very rim of the upper stop on the board or runs there,
   and the millpond's shore just under the dam has small teeth, seen from near. Both as in 41

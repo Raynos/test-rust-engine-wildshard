@@ -32,6 +32,18 @@ boughs gives back in the forest.
 
 **How it is judged.** The same picture again, the original, 41 and the new one side by side.
 
+## Must be in
+
+**No page ever meets another release's file.** The world's files and the tables get the release in their names, such as
+`world-43.ways`, and 42's names stay online for one release. It is written on the branch `names43`, not merged yet. It
+also covers the file of ways: with 42, whoever had 41 open less than ten minutes before finds Mossgate without its people.
+
+- Yes when somebody goes from 42 to 43 within seconds, in Chrome and in Safari's engine, and the page asks for
+  `world-43.ways` and all other files of 43, and Mossgate has its people.
+- Still to do there: the number in the names has to rise as soon as one of these files has other bytes, not only when
+  its form changes. From 41 to 42 the file of ways changed by 16 bytes, because Mossgate did. The check before an upload
+  has to refuse an old name with new bytes.
+
 ## Rides along if green
 
 First the Village's lawn and thatch: near the big house the ground is bare and the roof smooth where the film has a full
