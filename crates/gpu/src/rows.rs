@@ -492,6 +492,10 @@ pub const CELLS: u32 = 7_680;
 pub const TABLE_MODELS: u32 = TABLE_CELLS + CELLS * 16;
 pub const TABLE_SHAPES: u32 = TABLE_MODELS + PoolSizes::LAPTOP.models * 8;
 
+/// Pieces of trees and other copies that may hide others, behind the placed clusters in their buffer. If there are more,
+/// none does.
+pub const TREES: u32 = 16_384;
+
 impl PoolSizes {
     pub fn table_words(&self) -> u32 {
         TABLE_SHAPES + self.part_shapes * (size_of::<PartShape>() / 4) as u32
@@ -573,7 +577,7 @@ impl PoolSizes {
         n(self.pages, PAGE_BYTES as usize)
             + n(self.tiles, TILE_BYTES as usize)
             + n(self.pages, 4)
-            + n(self.placed, size_of::<PlacedRow>())
+            + n(self.placed + TREES, size_of::<PlacedRow>())
             + n(self.seen, size_of::<SeenRow>() + 4)
             + n(ORDER_CLEARED, 4)
             + n(POSES, 48)

@@ -5,6 +5,8 @@
 
 use std::fmt::Write;
 
+use crate::rows::TREES;
+
 const WORLD: &str = include_str!("wgsl/world.wgsl");
 const SHADE: &str = include_str!("wgsl/shade.wgsl");
 const SCREEN: &str = include_str!("wgsl/screen.wgsl");
@@ -22,6 +24,7 @@ const HIDDEN: &str = include_str!("wgsl/hidden.wgsl");
 const COVER_STEPS: &str = include_str!("wgsl/cover_steps.wgsl");
 const COVER: &str = include_str!("wgsl/cover.wgsl");
 const COVER_ROOM: &str = include_str!("wgsl/cover_room.wgsl");
+const COVER_TREES: &str = include_str!("wgsl/cover_trees.wgsl");
 const COVER_DRAW: &str = include_str!("wgsl/cover_draw.wgsl");
 pub const PYRAMID: &str = include_str!("wgsl/pyramid.wgsl");
 const PLANT: &str = include_str!("wgsl/plant.wgsl");
@@ -229,13 +232,13 @@ pub(crate) const FILL_ROW: &str = "const FILL_ROW = 4096u;\n";
 pub fn cut_steps(sizes: &crate::rows::PoolSizes) -> [(&'static str, String); 12] {
     let sizes = format!(
         "const INDICES = {}u;\nconst SEEN = {}u;\nconst PLACED = {}u;\n\
-         const SPOTS = {}u;\nconst CHORES = {}u;\n{FILL_ROW}",
+         const SPOTS = {}u;\nconst CHORES = {}u;\nconst TREES = {TREES}u;\n{FILL_ROW}",
         sizes.indices, sizes.seen, sizes.placed, sizes.spots, sizes.chores
     );
     [
         (
             "main",
-            format!("{WORLD}{CUT}{HIDDEN}{CELL_TABLE}{OFFER}{CUT_PAGES}"),
+            format!("{sizes}{WORLD}{CUT}{HIDDEN}{CELL_TABLE}{OFFER}{CUT_PAGES}"),
         ),
         (
             "place",
@@ -243,11 +246,11 @@ pub fn cut_steps(sizes: &crate::rows::PoolSizes) -> [(&'static str, String); 12]
         ),
         (
             "choose",
-            format!("{WORLD}{CUT}{CELL_TABLE}{OFFER}{CUT_PARTS}"),
+            format!("{sizes}{WORLD}{CUT}{CELL_TABLE}{OFFER}{CUT_PARTS}"),
         ),
         (
             "grow",
-            format!("{WORLD}{HELPERS}{CUT}{HIDDEN}{CELL_TABLE}{OFFER}{PLANT}{GROW}"),
+            format!("{sizes}{WORLD}{HELPERS}{CUT}{HIDDEN}{CELL_TABLE}{OFFER}{PLANT}{GROW}"),
         ),
         ("cull", format!("{WORLD}{CUT}{HIDDEN}{CELL_TABLE}{CULL}")),
         ("crowd", format!("{sizes}{WORLD}{CUT}{CROWD}")),
@@ -273,6 +276,11 @@ pub fn cover() -> String {
 /// Leaves out the smallest of them if there is no room for all.
 pub fn cover_room() -> String {
     format!("{WORLD}{COVER_STEPS}{COVER_ROOM}")
+}
+
+/// Counts the pieces of trees among them.
+pub fn cover_trees() -> String {
+    format!("const TREES = {TREES}u;\n{WORLD}{COVER_TREES}")
 }
 
 /// Draws it.
@@ -408,7 +416,7 @@ mod tests {
         {
             assert_eq!(code.contains("fn ws_hidden("), asks, "{entry}");
         }
-        for code in [cover(), cover_room(), cover_draw(), PYRAMID.into()] {
+        for code in [cover(), cover_room(), cover_trees(), cover_draw(), PYRAMID.into()] {
             check(&code);
         }
         check(TONE);

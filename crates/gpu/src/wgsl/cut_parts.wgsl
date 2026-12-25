@@ -20,6 +20,19 @@ fn ws_wanted(cell: Cell, part: u32, inst: InstanceRow, big: f32, grow: f32, away
   return (reach - max(far, away)) / max(reach, 1e-6);
 }
 
+// Trunks, boughs and rocks that are large on the screen hide others too, as long as they stand still: what is
+// nearer than `blend.y` and moved by its shader hides nothing. No leaves, nothing with holes or two sides. The picture
+// for hiding draws them at the same weight as the finished one: see cover_draw.wgsl.
+fn ws_hides(c: u32, flags: u32, inst: InstanceRow, cell: Cell, big: f32) -> bool {
+  if (ws_frame.soft.w == 0.0 || (flags & (DOUBLE_SIDED | 56u | 128u)) != 0u) { return false; }
+  let at = ws_from_eye(inst, vec3f(ws_f32(c), ws_f32(c + 1u), ws_f32(c + 2u)));
+  let radius = ws_f32(c + 3u) * big;
+  if (radius < HIDES * length(ws_frame.up.xyz) * max(dot(at, ws_frame.forward.xyz), 1e-3) || !ws_ball_in_view(at, radius)) { return false; }
+  let material = ws_pages[c + 12u] >> 16u;
+  return length(at) - radius >= ws_frame.blend.y || material == BAKED || cell.materials == NONE
+    || (ws_tables[8u + cell.materials + material] & 8u) == 0u;
+}
+
 @compute @workgroup_size(64)
 fn choose(@builtin(global_invocation_id) id: vec3u) {
   if (id.x >= min(ws_chores_done[3], arrayLength(&ws_chores))) { return; }
@@ -63,7 +76,12 @@ fn choose(@builtin(global_invocation_id) id: vec3u) {
         band = min(0.445, 1.0 - 0.5 * exp2(min(0.5, ws_frame.soft.y)));
       }
       let slide = min(weight / band, f32(news >> 16u) / 65535.0);
-      ws_offer(c, chore.instance, row, u32(round(slide * 65535.0)));
+      let morph = u32(round(slide * 65535.0));
+      ws_offer(c, chore.instance, row, morph);
+      if (ws_hides(c, flags, inst, cell, chore.big)) {
+        let at = atomicAdd(&ws_clusters_next.trees, 1u);
+        if (at < TREES) { ws_placed[PLACED + at] = PlacedRow(c, chore.instance, row | (morph << 16u), FROM_TABLE); }
+      }
       offered++;
       triangles += (ws_pages[c + 12u] >> 8u) & 0xffu;
     }

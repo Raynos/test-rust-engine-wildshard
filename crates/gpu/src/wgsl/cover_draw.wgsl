@@ -3,8 +3,12 @@
 @group(0) @binding(3) var<storage, read> ws_hiders: array<PlacedRow>;
 @group(0) @binding(4) var<storage, read> ws_instances: array<InstanceRow>;
 
-@vertex fn vs(@builtin(vertex_index) n: u32, @builtin(instance_index) which: u32) -> @builtin(position) vec4f {
+// Where the first of them stands: pieces of trees lie behind all others, see `ws_hides`.
+override FROM: u32 = 0u;
+
+@vertex fn vs(@builtin(vertex_index) n: u32, @builtin(instance_index) number: u32) -> @builtin(position) vec4f {
   let nowhere = vec4f(0.0, 0.0, 0.0, 1.0);
+  let which = FROM + number;
   if (which >= arrayLength(&ws_hiders)) { return nowhere; }
   let placed = ws_hiders[which];
   let c = ws_cluster(placed.cluster);

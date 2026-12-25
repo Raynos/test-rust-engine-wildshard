@@ -122,7 +122,7 @@ fn draw(seen: &[Seen], rounds: usize) -> Option<Drawn> {
     let order = empty(ORDER_CLEARED + sizes.seen, wgpu::BufferUsages::COPY_DST);
     let args = store(&vec![0; 256 * 5]);
     // One layer of workgroups: the page writes that once, at the start.
-    let mut layers = [0u32; 136];
+    let mut layers = [0u32; 137];
     layers[2] = 1;
     let next = make(
         bytemuck::cast_slice(&layers),

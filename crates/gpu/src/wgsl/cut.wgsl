@@ -18,6 +18,9 @@ struct Chore { instance: u32, parts: u32, cell_grow: u32, big: f32 }
 const CHORE = 16u;
 const AWAY = 0x80000000u;
 
+// What hides others has a radius of at least this share of half the screen's height. Below it is hardly worth it.
+const HIDES = 0.02;
+
 const WHOLE_WITHIN = 15.0;
 const NEAR_POWER = 0.415;
 // From how near a copy of size `big` wants what has this error: the streamer's own rule.
@@ -31,7 +34,7 @@ fn ws_reach(error: f32, big: f32) -> f32 {
   return max(soft_reach, min(full, WHOLE_WITHIN * pow(max(full, 1e-3) / WHOLE_WITHIN, NEAR_POWER)));
 }
 // How many workgroups the next step needs, and how many items it has.
-struct Steps { x: atomic<u32>, y: u32, z: u32, items: atomic<u32>, instances: atomic<u32>, lost: atomic<u32>, of_copies: atomic<u32>, hidden: atomic<u32>, wanted: array<atomic<u32>, 128> }
+struct Steps { x: atomic<u32>, y: u32, z: u32, items: atomic<u32>, instances: atomic<u32>, lost: atomic<u32>, of_copies: atomic<u32>, hidden: atomic<u32>, wanted: array<atomic<u32>, 128>, trees: atomic<u32> }
 
 // When a list is full, the furthest things go, and never the ground: see crowd.wgsl. Things rank
 // by how far their zone is, in steps that grow with it, and in each step land comes before copies.

@@ -253,10 +253,10 @@ fn on_the_card(
     let placed = store(&vec![0; MOST * 16]);
     let instances = vec![still; FIRST_COPY as usize + spots.len()];
     let instances = store(cast_slice(&instances));
-    let next = store(&[0; 32 + 128 * 4]);
+    let next = store(&[0; 36 + 128 * 4]);
     let done = [0, 0, 0, spots.len() as u32, 0, 0, 0, 0];
     let uniform = wgpu::BufferUsages::UNIFORM;
-    let (chores, chores_next) = (store(&vec![0; MOST * 16]), store(&[0; 32 + 128 * 4]));
+    let (chores, chores_next) = (store(&vec![0; MOST * 16]), store(&[0; 36 + 128 * 4]));
     let frame = buffer(bytemuck::bytes_of(&frame), uniform);
     let pages_there = store(cast_slice(pages));
     let (tables, parts) = (store(cast_slice(tables)), store(cast_slice(parts)));

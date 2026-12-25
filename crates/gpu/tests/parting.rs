@@ -154,7 +154,7 @@ fn shoot_all(shots: &[Shot]) -> Option<Vec<(Drawn, Stands)>> {
         let instances = store(bytemuck::cast_slice(&instances));
         let chores = store(&[0; 64]);
         let done = store(&[0, 0, 0, 1, 0, 0, 0, 0]);
-        let (chores_next, clusters_next) = (store(&[0; 136]), store(&[0; 136]));
+        let (chores_next, clusters_next) = (store(&[0; 137]), store(&[0; 137]));
         let placed = store(&[0; 64]);
         let own: [&[(u32, &wgpu::Buffer)]; 2] = [
             &[

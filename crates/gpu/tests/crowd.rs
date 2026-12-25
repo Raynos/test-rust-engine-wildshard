@@ -10,11 +10,11 @@ const BLOCKS: u32 = 77;
 const RANKS: usize = 64;
 
 /// One of the buffers called `Steps` in cut.wgsl.
-struct Steps([u32; 136]);
+struct Steps([u32; 137]);
 
 impl Steps {
     fn new(items: u32, lost: u32) -> Self {
-        let mut all = [0; 136];
+        let mut all = [0; 137];
         (all[0], all[1], all[2]) = (items.div_ceil(64), 1, 1);
         (all[3], all[5]) = (items, lost);
         Steps(all)

@@ -6,8 +6,6 @@
 @group(0) @binding(5) var<storage, read_write> ws_hiders: array<PlacedRow>;
 @group(0) @binding(6) var<storage, read_write> ws_hide_draw: Hide;
 
-// A hider's radius is at least this share of half the screen's height. Below it is hardly worth it.
-const LEAST = 0.02;
 // First everything is taken, and counted by its size. If there wasn't room for all of it, the step runs `AGAIN` and
 // takes only what is large enough: see cover_room.wgsl. Whoever comes first may not decide, since the card counts in
 // another order in every frame, and then in every frame something else is hidden.
@@ -40,8 +38,8 @@ fn cover(@builtin(global_invocation_id) id: vec3u) {
     let ball = vec4f(ws_f32(c), ws_f32(c + 1u), ws_f32(c + 2u), ws_f32(c + 3u));
     let at = ball.xyz + stands;
     let size = ball.w / (half * max(dot(at, ws_frame.forward.xyz), 1e-3));
-    if (size < LEAST) { continue; }
-    let step = min(u32(log2(size / LEAST) * 32.0), HIDE_STEPS - 1u);
+    if (size < HIDES) { continue; }
+    let step = min(u32(log2(size / HIDES) * 32.0), HIDE_STEPS - 1u);
     if (AGAIN && step < ws_hide_draw.least) { continue; }
     if (!ws_ball_in_view(at, ball.w)) { continue; }
     let material = ws_pages[c + 12u] >> 16u;

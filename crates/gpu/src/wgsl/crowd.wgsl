@@ -77,6 +77,7 @@ fn crowd(@builtin(local_invocation_index) i: u32) {
   atomicStore(&ws_clusters_next.lost, 0u);
   atomicStore(&ws_clusters_next.of_copies, 0u);
   atomicStore(&ws_clusters_next.hidden, 0u);
+  atomicStore(&ws_clusters_next.trees, 0u);
   for (var i = 0u; i < 128u; i++) {
     atomicStore(&ws_spots_next.wanted[i], 0u);
     atomicStore(&ws_chores_next.wanted[i], 0u);

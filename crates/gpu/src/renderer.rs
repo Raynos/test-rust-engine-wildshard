@@ -766,7 +766,7 @@ impl Renderer {
         self.timers.record(
             &encoder,
             &self.pools.args,
-            hiding.then_some(&self.cover.args),
+            hiding.then_some([&self.cover.args, &self.cover.tree_args]),
             frame,
             report.warmed,
             !self.targets.glow.is_empty(),
@@ -805,14 +805,20 @@ impl Renderer {
                 .draw(encoder, &self.targets.cover, self.picture(), self.entries);
             timed = &self.cull_last;
         }
-        let pass = encoder.begin_compute_pass_with_descriptor(timed.unchecked_ref());
+        // The time ends with the last pass. With hiding there are two, and the trees are drawn in between.
+        let mut pass = if hiding {
+            encoder.begin_compute_pass()
+        } else {
+            encoder.begin_compute_pass_with_descriptor(timed.unchecked_ref())
+        };
         // What hides others stands still, so the movers may come after it.
         if !self.carries.is_empty() {
             pass.set_pipeline(&self.engine.cut[CARRY_STEP]);
             pass.set_bind_group(0, Some(&self.pools.cut[CARRY_STEP].1));
             pass.dispatch_workgroups(self.carries.len() as u32);
         }
-        pass.set_bind_group(1, Some(&self.targets.cover.seen));
+        let [seen, with_trees] = &self.targets.cover.seen;
+        pass.set_bind_group(1, Some(seen));
         // The first five again, for the frame in which not everything fitted: `crowd` says so.
         const ORDER: [(usize, bool); 16] = [
             (0, false),
@@ -836,6 +842,19 @@ impl Renderer {
             let placed = self.entries == 0 && (step < 3 || step == 5 || again);
             if placed || step == 3 && self.jobs == 0 {
                 continue; // the clusters are already placed, or nothing grows here
+            }
+            // The second round leaves the furthest trees out, so there they may not hide anything either.
+            if hiding && step == 4 {
+                let grid = if again { seen } else { with_trees };
+                if !again {
+                    pass.end();
+                    self.cover
+                        .add_trees(encoder, &self.targets.cover, self.picture());
+                    pass = encoder.begin_compute_pass_with_descriptor(timed.unchecked_ref());
+                }
+                pass.set_bind_group(1, Some(grid));
+            } else if hiding && step == 0 {
+                pass.set_bind_group(1, Some(seen));
             }
             pass.set_pipeline(&self.engine.cut[step]);
             pass.set_bind_group(0, Some(&self.pools.cut[step].1));

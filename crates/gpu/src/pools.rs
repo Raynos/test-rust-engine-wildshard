@@ -35,7 +35,7 @@ pub struct Pools {
     pub(crate) frame: GpuBuffer,
     pub(crate) pages: GpuBuffer,
     near_pages: GpuBuffer,
-    placed: GpuBuffer,
+    pub(crate) placed: GpuBuffer,
     pub(crate) seen: GpuBuffer,
     pub(crate) entries: GpuBuffer,
     pub(crate) tables: GpuBuffer,
@@ -86,7 +86,7 @@ pub(crate) struct Steps {
     pub again: GpuBuffer,
 }
 /// Eight numbers, and then what each rank wanted: see `Steps` in cut.wgsl.
-pub(crate) const STEP_BYTES: u32 = 32 + 128 * 4;
+pub(crate) const STEP_BYTES: u32 = 32 + 128 * 4 + 4;
 
 pub(crate) fn buffer(gpu: &Gpu, label: &str, bytes: u64, usage: u32) -> Result<GpuBuffer, String> {
     let d = obj(&[
@@ -175,7 +175,7 @@ impl Pools {
         )?;
         let pages = store("pages", sizes.pages, PAGE_BYTES as usize, 0)?;
         let near_pages = store("near pages", sizes.pages, 4, 0)?;
-        let placed = store("placed", sizes.placed, size_of::<PlacedRow>(), 0)?;
+        let placed = store("placed", sizes.placed + TREES, size_of::<PlacedRow>(), 0)?;
         let seen = store("seen", sizes.seen, size_of::<SeenRow>(), 0)?;
         let entries = store("cut", sizes.entries, size_of::<EntryRow>(), 0)?;
         let tables = store("cut tables", sizes.table_words(), 4, 0)?;

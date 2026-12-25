@@ -187,6 +187,8 @@ pub enum Now {
     Hiders,
     /// Those there was no room for: the smallest.
     HidersLeftOut,
+    /// Pieces of trees and other copies that may hide others.
+    HidersOfCopies,
     /// How far everything keeps its detail, of the distance it should.
     Quality,
     /// How full each of the streamer's own limits is, in the order of `STREAM_LIMITS`.
@@ -782,6 +784,7 @@ pub fn results(f: &Facts) -> String {
         ("triangles_hidden_in_cull", Now::HiddenTriangles),
         ("hiders", Now::Hiders),
         ("hiders_left_out", Now::HidersLeftOut),
+        ("hiders_of_copies", Now::HidersOfCopies),
         ("left_out", Now::LeftOut),
         ("crowded", Now::Crowded),
         ("crowded_from", Now::CrowdedFrom),
