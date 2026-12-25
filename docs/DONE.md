@@ -392,14 +392,14 @@ branches of its own.
       Proof: the page's own film, taken in the app, next to the page's.
       Missing: the film.
 - [ ] **Other people, names and waving.**\
-      Who: Mac app. When: no hour yet; not before 25 December, 22:00, because
+      Who: Mac app. When: no hour yet; not before release 44 is online, because
       it has to run on the app that goes to main. Needs: a clean run of the
       meeting there, and its two breaks on purpose.\
       Proof: the app and a tab meet.
       Missing: the meeting.
 - [ ] **Menu, map with travel, settings, hints, hero sheet, "Fly by itself" and
       credits.**\
-      Who: Mac app. When: no hour yet; not before 25 December, 22:00, because
+      Who: Mac app. When: no hour yet; not before release 44 is online, because
       it has to run on the app that goes to main. Needs: a clean run there,
       and its three breaks on purpose.\
       Proof: one picture of each, and each does what it says.
