@@ -404,9 +404,19 @@ branches of its own.
       Missing: the pictures.
 - [ ] **Music.**\
       Who: Mac app. When: 25 December, 22:00, right after release 44. Needs:
-      the break on purpose in the app itself.\
+      only the app on main and in a release.\
       Proof: every zone's piece plays, checked without sound.
-      Missing: the check.
+      Proven on `3867e1f2`, waits for the release. Without a window and without
+      sound: the app wrote its music into memory, 10 s in each place, and 5 s
+      of that were looked for in all 11 pieces. 11 places, all ten zones and a
+      road, once each: every place played its own piece (likeness 0.991 to
+      1.000) and was no more like the next one than the two files are by
+      themselves, plus 0.02. Broken on purpose, with the Village's and
+      Mossgate's files swapped, both places turn red, and Nalati, unchanged,
+      stays right. An earlier run on `97ebdc73` had Nalati red, because its
+      piece and Cratefall's are alike by 0.732 and the limit was a fixed 0.7:
+      the check was wrong there, not the app. Not tested: the way to the
+      loudspeaker, and whether a visit was a first one.
 - [ ] **It says what went wrong** and starts again after the graphics card is
       lost.\
       Who: Mac app. When: 25 December, 22:00, right after release 44. Needs: a
