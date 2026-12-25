@@ -16,7 +16,8 @@ December, 15:45, and those who do the work haven't confirmed them yet. What isn'
 | All checks on the final files | 27 December, 09:00 to 15:00 |
 | Online | 27 December, 16:00 |
 
-Not earlier than 15:35 that day, because the 48 hours without a new error run until then and begin anew with each release.
+The 48 hours without a new error begin anew with each release. If 44.1 goes online on the evening of the 25th, they run until
+the evening of the 27th. So 45 either waits until then, or that box in [DONE.md](DONE.md) starts over with 45.
 
 **First, the headline.** It gets the graphics card and the processor before everything else.
 
