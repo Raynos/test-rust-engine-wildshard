@@ -357,6 +357,7 @@ impl Params {
             "view" => self.view = on()?,
             "hiding" => self.hiding = on()?,
             "trunks" => self.trunks = between(value, 0, 1000)?,
+            "leasthider" => gpu::rows::LEAST_HIDER.store(between(value, 1, 800)?, std::sync::atomic::Ordering::Relaxed),
             "trunksfar" => self.trunks_far = between(value, 1.0, 1e6)?,
             "frame" => self.frame = on()?,
             "looks" => crate::looks::ALL.store(on()?, std::sync::atomic::Ordering::Relaxed),

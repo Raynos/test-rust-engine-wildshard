@@ -20,6 +20,11 @@ pub const MISSING: u32 = u32::MAX - 1;
 /// functions in a group.
 pub const WARM_CLUSTERS: u32 = 8;
 /// Of the second round of hiders: see `trunks.rs`.
+/// For a trial: the least radius of land that hides things, in ten thousandths of half the screen's height.
+pub static LEAST_HIDER: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(200);
+pub fn least_hider() -> f64 {
+    LEAST_HIDER.load(std::sync::atomic::Ordering::Relaxed) as f64 / 10_000.0
+}
 pub const HIDE_SLOTS: usize = 10;
 pub const HIDE_ROOM: usize = 512;
 

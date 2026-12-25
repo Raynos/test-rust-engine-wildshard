@@ -19,7 +19,7 @@ use crate::timers::{Pass, Timers};
 use crate::wgsl;
 
 /// Clusters that may hide others. The nearest ones come from the first pages of the cut.
-pub const HIDERS: u32 = 8_192;
+pub const HIDERS: u32 = 65_536;
 /// Points of a cluster with all its 96 triangles.
 const POINTS: u32 = 288;
 const LEVELS: u32 = 4;
@@ -212,7 +212,7 @@ impl Cover {
         let pick = |sizes| compute(wgsl::cover(), &pick_layout, Some(sizes));
         let orders = vec![
             Order::new("large hiders", || pick(&SIZES[1..])),
-            Order::new("small hiders", || pick(&SIZES[..2])),
+            Order::new("small hiders", || pick(&[crate::rows::least_hider(), SIZES[1]])),
             Order::new("depth in steps", || {
                 compute(wgsl::PYRAMID.into(), &pyramid_layout, None)
             }),
