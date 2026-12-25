@@ -1155,42 +1155,11 @@ some 40 to 70 m of the player as near shade, and leaves it dark. Ours counts onl
 
 ## After the recook
 
-- **Lifts: a ledge beside a sinking deck holds people back.** This is the walker, not a
-  zone, and needs no cook. Whoever stands within some 20 cm of the deck's edge overlaps the
-  landing's ledge a little under it, and stays there when the lift goes down. On release
-  40's files that is 22 of 704 rides: Hollis Shaft 9, Consolidated 6, Powder Hoist 4,
-  whisper-lift 2, gallery-lift 1. **Cure, on the branch
-  `ledge-cure2`, not on main:** on the way down people give way to a ledge that the deck goes
-  past, not to the ground that it ends on. A first form (branch `ledge-cure`) didn't tell
-  the two apart and pushed people off at the last stop.
-  **Measured** on 40's files with the same starts for both walkers: eleven lifts, 704 rides
-  of ten rounds each. All faults together, not only the ledge's: 42 wrong before, 29 with
-  the cure. Of the single starts 15 are mended and 2 are newly wrong.
-
-  | lift           | main | cure |
-  |----------------|-----:|-----:|
-  | root-lift      |   16 |   14 |
-  | Hollis Shaft   |    9 |    4 |
-  | Consolidated   |    6 |    2 |
-  | Powder Hoist   |    4 |    4 |
-  | course-lift    |    3 |    3 |
-  | whisper-lift   |    3 |    2 |
-  | gallery-lift   |    1 |    0 |
-  | the other four |    0 |    0 |
-
-  By kind: standing 22 to 9, walking 7 to 8, running 9 to 9, on the board 4 to 3. Nobody who
-  got on by a late jump lost the lift, before or after. **The two new ones:** on the
-  root-lift one who walks from (-1.23, 0, 0) on the deck stays behind at the lower stop, on
-  the whisper-lift one who runs from (1.05, 0, 1.48) at the upper stop. **Still open:** the
-  Powder Hoist gains nothing: one stander is carried 115 m further than before and then
-  slides, the three others stay behind at the upper stop as before. On balance
-  the cure doesn't help those who walk or run. 41's root-lift
-  (6bcf69c3) has new solids: 3 of 64 wrong instead of 4, and none new.
-- **Lifts, three open ones:** on Cratefall's course-lift a person at (-78.9, 8, 101) sinks
-  through the deck's edge at the upper stop. On Pine Hollow's whisper-lift a runner ends up
-  on the cage's roof and is lost at the upper landing. On Mossgate's root-lift, with the new
-  solids, a hoverboard that starts at the very edge slides off the resting deck, twice down
-  the shaft; and one runner stays behind at the upper stop.
+- **Lifts: done in the walker, without a cook.** On release 40's files 42 of 704 rides went
+  wrong, most of them because a ledge beside a sinking deck held people back. With release
+  44's walker, on the files that were online then, it is 5 of 704: two boards on the rim of
+  Mossgate's root-lift, three people on Cratefall's course-lift. Those five, and what each
+  still needs, stand in [release-45-list.md](release-45-list.md) under "On foot and on rides".
 - **Brasscap: the filled corner is bright where the bank round it lies in dark shade**
   (248, -11.5, 248). Seen in the page on the recook's file 484099e6: the sand is
   (214, 103, 48), the bank a hand's breadth beside it (55, 18, 35), so the rim is a hard
