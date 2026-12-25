@@ -41,8 +41,6 @@ const ROOMY: f32 = 0.84;
 const GOAL: f32 = 0.94;
 /// Up to here detail comes back at full speed, and from there ever slower: `Config::back_px_per_s`.
 const MUCH_ROOM: [f32; 2] = [0.7, 0.9];
-/// The list of triangles may get so full at rest, just under where a flight gives way: it takes no room from what loads.
-const LIST_AT_REST: f32 = 0.93;
 /// How often detail is taken back in one rest.
 const REST_RISES: u32 = 3;
 /// After so many seconds without a move or a turn, the camera rests.
@@ -1147,7 +1145,7 @@ impl Brain {
         let tight: Levels = std::array::from_fn(|k| entries[k].max((z.pools[1][k] + least[1]) * scale));
         let may_rise = |goal: f32| fit(&drawn, goal).min(last).max(fit(&tight, goal));
         let rests = self.rests();
-        let back = fit(&drawn, LIST_AT_REST).min(last).max(fit(&tight, RAISE_TO)).max(self.sizes.kept.asked);
+        let back = may_rise(RAISE_TO).max(self.sizes.kept.asked);
         let mut new = halvings;
         // A slide takes its time, so it begins before a list is full. Where all may change at
         // once, it's soon enough when it is.
