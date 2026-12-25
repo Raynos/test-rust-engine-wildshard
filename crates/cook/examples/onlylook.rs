@@ -25,6 +25,28 @@ struct Zone<'a> {
     groups: Vec<(u8, Group, Option<Group>)>,
 }
 
+/// A shader's text without its remarks, which draw nothing. Those between `/*` and `*/` may lie in each other.
+fn plain(text: &str) -> String {
+    let (mut out, mut rest, mut deep) = (String::new(), text, 0);
+    while let Some(c) = rest.chars().next() {
+        if rest.starts_with("/*") {
+            deep += 1;
+            rest = &rest[2..];
+        } else if deep > 0 && rest.starts_with("*/") {
+            deep -= 1;
+            rest = &rest[2..];
+        } else if deep == 0 && rest.starts_with("//") {
+            rest = &rest[rest.find('\n').unwrap_or(rest.len())..];
+        } else {
+            if deep == 0 {
+                out.push(c);
+            }
+            rest = &rest[c.len_utf8()..];
+        }
+    }
+    out
+}
+
 /// Every function, constant and struct of a shader's text by its name. What is outside of them is under "".
 fn blocks(text: &str) -> BTreeMap<String, String> {
     let mut out: BTreeMap<String, String> = BTreeMap::new();
@@ -351,7 +373,7 @@ fn check(old: &Zone<'_>, new: &Zone<'_>, named: &[String]) -> Result<bool, Error
                         name,
                         f.group,
                         format!("{} {} {} {}", f.nodes, f.textures, f.flags, f.max_offset),
-                        blocks(text),
+                        blocks(&plain(text)),
                     ))
                 })
                 .collect()
@@ -400,13 +422,19 @@ fn check(old: &Zone<'_>, new: &Zone<'_>, named: &[String]) -> Result<bool, Error
         }
     }
     // Pieces have a name of their own in the whole zone, but for what lies outside of all of them.
-    let pieces =
-        |l: &[(String, u32, String, BTreeMap<String, String>)]| -> BTreeMap<String, String> {
-            l.iter()
-                .flat_map(|f| f.3.clone())
-                .filter(|(_, v)| !v.trim().is_empty())
-                .collect()
-        };
+    let pieces = |l: &[(String, u32, String, BTreeMap<String, String>)]| {
+        let mut out: BTreeMap<String, String> = BTreeMap::new();
+        for (name, text) in l.iter().flat_map(|f| &f.3) {
+            if name.is_empty() {
+                for line in text.lines().filter(|l| !l.trim().is_empty()) {
+                    out.insert(format!("outside of all: {line}"), String::new());
+                }
+            } else {
+                out.insert(name.clone(), text.clone());
+            }
+        }
+        out
+    };
     let (p, q, mut equal) = (pieces(&s), pieces(&t), 0);
     for k in p.keys().chain(q.keys().filter(|k| !p.contains_key(*k))) {
         if p.get(k) == q.get(k) {
