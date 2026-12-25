@@ -101,11 +101,59 @@ check still finds no hole, and the same walks still find none.
 
 **The grass by the path** is lighter and more even than in the trailer. The missing shade above is one cause; whether it
 is the only one isn't known. Yes when both hold beside the film's picture from the path.
+First numbers, from 43's first village at the same camera: at nine spots of grass it is 1.3 to 4 times as bright as in the
+film, on the path itself 1.7 to 1.8 times. By the film's formula nearly all these spots lie in half sun, which explains
+at most twice. So the path may be the shade alone, and the grass has a second cause.
+
+**The haystack's loose stalks come in bursts.** For the Village's next repack. Seen from afar the stalks sink into the
+heap in five shares, each over 11 to 15 m of the way. But a share lies just under the skin for nearly all of that, and
+comes into sight within 1 to 2 m. Measured on 25 December in 413 pictures of the walk from 60 to 6 m, on a trial of 44's
+village with the same stalks: light dots cover 4.9 % of the heap's upper part at 44 m and 11.0 % at 42 m; smaller bursts
+follow near 33 and 28 m. The heap is about 130 pixels wide there, and its outline and colour stay. How the heap of 43
+does on the same walk isn't measured yet.
+
+Yes when, on the same walk, the share of light dots, averaged over each metre, never rises by more than 1 percentage
+point from one metre to the next.
+
+**The fences vanish from 280 to 480 m on,** whole stretches of 11 m at once, and the bean poles with them; the well goes at
+512 m and the signpost at 729 m. In the sheet of all models 43 lose a clear part by 500 m and 106 by 1 km (43: 35 and 93).
+The cure is the one for Cratefall's rails, the rule for thin parts below. It counts more here, because these models stand
+close to where people start.
+
+Yes when, in the sheet, no fence, pole, well or signpost vanishes as a whole while it covers a pixel, and the start view
+costs no more than 0.1 M clocks more.
+
+**A loose board** lies in the middle of the village's crossroads, in 43 too. Yes when it is known where it comes from, and it
+is gone or lies where the trailer has it.
+
+**Old pictures in the menu.** Its large picture and the village's small one still show the old village with pale trees. Yes
+when both are taken in the village that is online.
+
+**The hay hangs through the cart.** For the same repack. The load is a round body, and its underside reaches 39 cm below
+the top of the planks. From wheel height one sees it under the cart, dark and in the shade. 43 has it too.
+
+Yes when no corner of the hay lies below the top of the planks, at both carts, checked by the zone's own test beside the
+one for the heaps' cores.
+
+**Faint squares inside one thin cloud,** seen from the footpath when looking away from the sun, at the upper right. The
+cloud itself is soft; the cause is how the cook packs the picture. 44 keeps the root of the opacity in it, which made the
+cloud's stepped edge soft. A grain against the squares puts dots on the other thin clouds, so that isn't the cure.
+Yes when, in the three views from the footpath, no square and no dot shows, even with three times the contrast.
 
 **The clouds' price at phone size** has to be known. Yes when it is measured in Safari's engine at phone size, with and
 without them.
 
+## Signal Dunes
+
+**Its town wall has gaps.** The bottom row of bricks has black gaps between the bricks, and one dark opening floats at the
+wall's top edge. To see from (-9.9, 54.3) at heading 2.2. First look whether the original room has both too. Yes when the
+wall looks like the original's from there, or it is written down that the original has them.
+
 ## Loading
+
+**"Fly early" on a slow line.** At 10 Mbit/s 44 let go after 5.4 s and then held the walker for 43 steps, because the ground
+was still loading; 43 let go after 6.7 s and held nobody. One visit each, so nobody may call it a change yet. Yes when 43 and
+44 have been measured in turn, at least six visits each at 10 Mbit/s, and nobody is held after "Fly early".
 
 **What a really cold start costs.** Loading must be fast for somebody who comes for the first time, and our "first visits"
 don't show that yet. Each has a new, empty browser profile, but in a trial on 25 December only the first visit of a turn
@@ -136,6 +184,20 @@ advises to reload, the app to get it anew.
 
 - Yes when the built page, with 4 MB of rubbish in a copy of a zone's file, shows that panel in the menu and in flight,
   shows it once for each zone and not for each piece, and shows nothing with the whole file.
+
+**Shaders that only some browsers take.** Firefox and the Mac app read our shaders with a library called naga. It refuses
+some correct ones while it makes a pipeline, though it reads and checks the same text without complaint: 4 of 131 in 44,
+all in Signal Dunes, cured there in the zone's own text. A zone by somebody else can hit the same fault. The page's half
+of the cure and the first and third check are on the branch `nooverride44`, not built yet. Three checks, each through
+naga the whole way that a pipeline goes:
+
+1. **In the release checks:** every shader of all ten zones, with each version of naga that Firefox and the app use. By
+   hand for 44. Yes when the checks for a release run it by themselves, it says 0 refused, and it first refuses a small text
+   that has the fault. The old files of Signal Dunes can't show that any more: with the page's half of the cure they pass.
+2. **In the cook:** a shader that naga refuses is an error. Yes when a zone with such a shader isn't cooked, the message
+   names the shader and the line in the author's own text, and all ten zones still cook.
+3. **In the unit tests of `crates/gpu`:** the engine's own shaders, `cover.wgsl` with its two constants among them. Yes when
+   the test is green, and turns red with the old constant beside a shader that hits the fault.
 
 **The shore of Mossgate's pond** (`7d2074f5`) needs a cook of the zone and its proof. Yes when no water ends over open
 ground there and the walks along the shore are as good as online.
@@ -183,7 +245,7 @@ than with the file that is online.
   middle between two posts up to 0.35 m of deck lie outside it. Whoever comes from the side without the gap gets onto that
   strip, the rail holds them there, and at a height of -67 m the shaft wipes them off. All who came in by the gap were kept.
   The cure is the zone's: something solid but unseen round the deck's edge, from post to post, with the gap left open. It
-  needs a cook of Mossgate. Not built yet.
+  is written on the branch `rail-cure` (`1a2cd44b`), and needs a cook of Mossgate; not cooked or ridden yet.
 
 Yes when nobody can stand outside that rail, the 704 rides and the root-lift's 64 have none wrong by the rules in [DONE.md](DONE.md), and
 the film shows all 11 lifts for one whole round each.
@@ -196,6 +258,47 @@ Places where a ride gets caught, found on release 42's files (`eb985ad1`) withou
 - The horse in Nalati: 1 of 283 rides ends inside something, at (95, 52, -230).
 
 Yes when the same rides, from the same starts, leave none of them caught.
+
+**The ladders and climbing walls, all 28 with people who come running.** With 44's walker 1,358 climbs were played on six
+of them; 2 get stuck, 54 never reached the ladder. For 45:
+
+- `eyrie-3` in Nalati: whoever climbs `eyrie-2` and comes down on `eyrie-3`'s outermost left edge circles there with S and
+  sideways together, at x -126, z -197, 73.5 m up; S alone gets them down. Cure on the branch `narrow-wall` (`c88f37f5`):
+  the wall is 0.8 m wide instead of 1.2. With it 569 of 585 climbs on `eyrie-2` and `eyrie-3` came out right, 16 never
+  reached the wall and nobody got stuck. It needs the new list of walls and no cook. Still to do: the plain table, and
+  the same count with more people.
+- `hw_scramble` in Cratefall, right edge, x 131.5, z 89.65: 2 of 604 who got there hang under the wall's foot until they
+  let go.
+- `eyrie-1` in Nalati: 24 of 315 come out wrong by the test, most because they touch the rock 4 to 6 cm deep while they
+  climb, where 2 cm are allowed.
+- The other 21 have not been tried this way. It runs without the card, in the night after 44.
+
+Yes when all 28 are played by people who come running and nobody gets stuck on any of them, and then the film.
+
+**Walks are judged by pairs.** Up to 44 each zone's 600 walks ran once and were held against the release before. That
+can't tell chance from change: the Village of 43 alone gives 11, 24 and 20 holes with three different dice. From 45 on
+each zone is walked with three dice, 600 walks each, on the old file and on the new one with the same dice (`SEED` in
+`crates/physics/examples/stroll.rs`), and the sums are compared.
+
+Yes when the judge of the walks works that way for all ten zones, and turns red on a file made worse on purpose.
+
+**Two pockets at the foot of the Village's outer hills**, a at x -228.9, y -6.3, z -70.5 and b at x 107.4, y -4.3,
+z -236.5. In 44 a walker stayed caught there in 2 of 4,800 walks, in 43 in none, but both files have both pockets. 600
+people at each, within 3 m, from the same starts and with the same dice; how many are still within 3 m of their start:
+
+| Pocket, file | Who | 15 s | 30 s | 60 s |
+| --- | --- | --- | --- | --- |
+| a, 43 | wants out | 114 | 2 | 0 |
+| a, 44 | wants out | 123 | 9 | 0 |
+| b, 43 | wants out | 44 | 0 | 0 |
+| b, 44 | wants out | 35 | 0 | 0 |
+| a, 43 | walks by chance | 365 | 315 | 254 |
+| a, 44 | walks by chance | 363 | 317 | 261 |
+| b, 43 | walks by chance | 223 | 102 | 39 |
+| b, 44 | walks by chance | 234 | 115 | 42 |
+
+F frees everybody who was still there after 15 s. Yes when of 600 who want to get out nobody is there after 15 s, at
+either place.
 
 **Boats follow the waves.** Built on the branch `sea41` (`0a6b8ee0`), which changes 65 files of the engine, so it was too
 big for the evening of 44. Yes when that branch is merged with all tests green, a boat rises and falls with the water
