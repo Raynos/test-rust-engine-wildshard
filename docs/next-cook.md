@@ -964,6 +964,10 @@ some 40 to 70 m of the player as near shade, and leaves it dark. Ours counts onl
 - **Glowfen, the jetty by the middle island:** seen from above at 360 m its deck is gone
   except for a thin line, about 7 x 6 points. In release 38 it is there. One jetty; the
   others weren't looked at.
+- **Sky Reach, before its new file goes out:** the file cooked for release 40 stayed out,
+  since it is too heavy in the wide view. No picture of it was taken. By count, 476 copies
+  lose over 60 of 255 of their stored light against release 37, and 312 gain as much. Look
+  at the darker ones first: things that were light must not turn black. One zone.
 - **Nalati, lighter:** the 47 stone warriors as copies of one shape instead of welded into
   the camp. Main's folder held a first try (`camp-kit.ts`, `copies.ts`, `slim.ts`), never
   finished. What it saves wasn't measured.
