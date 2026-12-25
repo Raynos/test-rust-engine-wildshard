@@ -14,6 +14,9 @@ Last call: 25 December, 12:00. The upload follows when every check is green.
 3. **Grass as thick as in the original, out to 45 m, Mossgate first.** Near and far: the hill right in front of you
    counts as much as the slope across the valley. Yes when the pairs beside the original room hold at both distances.
    Cratefall and Pine Hollow follow if they have their own yes by the last call.
+   *Mossgate's price against 41, in millions of the card's clocks (25 December, two tabs in turns, six pairs a view):*
+   far slope +0.37, far meadow -0.12, near meadow -0.51, west far +0.08, west near +0.01. **Not counted: the near
+   slope.** Its two tabs came to rest at different detail, so it has no price until it is measured on 42's final page.
 4. **Leaves stop flickering.** Yes when, standing still, at most 2.4 pixels change per moment in every zone, and point 1
    still holds with it.
 5. **The forest's time.** First whether 41 is dearer there than 40, then what the time in the wood is spent on, then
