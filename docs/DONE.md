@@ -479,10 +479,11 @@ people to have it, it still needs the signing key.
       floor, and the 168 named walks work there and back. Given Glowfen's file
       under Mossgate's name it turns red. It doesn't look at how a zone looks.
       The ten pairs show release 44 beside the original, one view in each zone,
-      with a list of what still differs. The Village, Nalati and Driftwood come
-      closest. Signal Dunes (dark houses, melted cliffs) and Glowfen (water too
-      bright, the wide glow missing) are farthest away, and Mossgate's hill,
-      Brasscap and Sky Reach are doubtful.
+      with a list of what still differs. The Village and Driftwood come
+      closest, then Nalati, where things in front are missing. Signal Dunes
+      (dark houses, melted cliffs) and Glowfen (water too bright, the wide glow
+      missing) are farthest away, then Sky Reach. Mossgate's hill, where a pale
+      trunk stands for a thick brown tree, and Brasscap are doubtful.
       Missing: Jake's ten yeses, and a cure for each zone that gets a no.
 - [ ] **Nine Dragon** is light enough and online as the eleventh zone.\
       Who: Kinds. When: not today, because no small file exists. Needs: a
