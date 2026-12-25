@@ -459,15 +459,26 @@ people to have it, it still needs the signing key.
       loudspeaker, and whether a visit was a first one.
 - [ ] **It says what went wrong** and starts again after the graphics card is
       lost.\
-      Who: Mac app. When: 25 December, 23:45, on a new build that is being made
-      now. Needs: a message when a zone's file is missing.\
+      Who: Release. When: 25 December, 21:20. Needs: the app's cure
+      (`2d6d8789`) on main; everything else is there.\
       Proof: both faults made on purpose.
-      On `870889d0`, without a window: the check with a lost card is right. Of
-      five faults in the world's files two are wrong: when a zone's file or its
-      tables are missing altogether, the app doesn't name them, neither in the
-      menu nor in flight. Half a file, a damaged one and a missing hero are
-      right.
-      Missing: those two messages, and then the whole run again.
+      On `2d6d8789`, 25 December, with release 44.1's world and without a
+      window: 16 runs, all right, in 4 of 10 zones, and the pictures looked at.
+      With nothing damaged the app says nothing.
+      Files: the Village's file missing, cut in half or damaged, its tables
+      missing, the spirit's file missing, and Glowfen's file or tables missing:
+      one line names the part, in the menu and in flight, and one can fly on in
+      Nalati. The world's own file missing, cut in half or damaged: a panel
+      says so, with a report to copy.
+      Card: lost once, and once for want of memory: it goes on by itself at the
+      same spot. Lost nine times in a row: a panel says so, and "Start again"
+      brings the world back at the same spot, with a coarser picture on
+      purpose.
+      The same check on the old app, `870889d0`, turned red four times: file
+      and tables missing, for the Village and for Glowfen. The losses were made
+      up by a switch for tests; no real card was lost. "Get it anew" names no
+      address, because there is no download yet.
+      Missing: the cure on main.
 - [ ] **Smooth:** 120 pictures a second without a late one for 10 minutes over
       all ten zones.\
       Who: Mac app, then Jake. When: waits for Jake: the yes to a window on
