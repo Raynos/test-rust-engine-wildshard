@@ -39,13 +39,15 @@ export interface Clouds {
 
 /** Rows from the horizon to straight up: at the horizon as close as `1 / EVEN` times as many even ones, overhead half as close as there. */
 const EVEN = 0.6, BOW = 1 - EVEN, TOP = Math.PI / 2, AWAY = 7000;
-/** Light over 1 is kept in the picture as the root of its half. */
-const MOST = 2, f = (v: number): string => (Number.isInteger(v) ? v.toFixed(1) : String(+v.toPrecision(7)));
+/** The picture keeps the root of a cloud's light, from the darkest belly to the brightest top: the smaller that range, the finer the greys. */
+const root = (v: number): number => Math.sqrt(Math.max(0, v)),  f = (v: number): string => (Number.isInteger(v) ? v.toFixed(1) : String(+v.toPrecision(7)));
 
 export function clouds(o: CloudOptions): Clouds {
   const { cover = 0.5, seed = 'heaps', eye = [0, 2, 0], shift = [0, 0], wind = [4.7, 1.7], round = 480, wide = 4096, high = 640, grade = (c: Vec3): Vec3 => c } = o;
   const a = (o.sun.azimuth * Math.PI) / 180, e = (o.sun.elevation * Math.PI) / 180, sun: Vec3 = [Math.sin(a) * Math.cos(e), Math.sin(e), -Math.cos(a) * Math.cos(e)];
   const heights = Array.from({ length: high }, (_, j) => { const v = (j + 0.5) / high; return v * (EVEN + BOW * v) * TOP; });
+  // A belly gets at least half its shade colour, haze and thin cloud lie in between, and no top gets more than its light and shade together.
+  const ends = [grade(o.shade.map((v) => v * 0.45) as unknown as Vec3), grade(o.lit.map((v, k) => v * 1.05 + o.shade[k]! * 0.6) as unknown as Vec3)], low = root(Math.min(...ends[0]!)), span = root(Math.max(...ends[1]!)) - low;
   let made: Texture | undefined;
   const paint = (): Texture => {
     if (made) return made;
@@ -58,7 +60,7 @@ export function clouds(o: CloudOptions): Clouds {
         if (all < 0.004) return thin(k);
         const heap = o.lit[k]! * lit + o.shade[k]! * shade; return (heap + (air[k]! * cloud - heap) * haze + left * ice * thin(k)) / all;
       }) as unknown as Vec3, c = grade(own);
-      for (let k = 0; k < 3; k++) data[q + k] = Math.round(Math.sqrt(Math.min(1, Math.max(0, c[k]! / MOST))) * 255);
+      for (let k = 0; k < 3; k++) data[q + k] = Math.round(Math.min(1, Math.max(0, (root(c[k]!) - low) / span)) * 255);
       data[q + 3] = Math.round(all * 255);
     }
     made = pixels(data, wide, high, { srgb: false, name: 'clouds' }); made.flipY = false;     // the first row is the horizon, where v is 0
@@ -73,15 +75,19 @@ fn ${name}_heaps(m: MaterialRow, d: vec3f, s: f32, along: f32, turned: bool) -> 
   let up = clamp(atan(d.y / flat * ${f(AWAY)} / max(length(at), 1.0)) / ${f(TOP)}, 0.0, 1.0);
   let bow = sqrt(${f(EVEN * EVEN)} + ${f(4 * BOW)} * up);
   let u = atan2(at.y, at.x) * 0.15915494 + 0.5;
-  return ws_tex(m, $clouds, vec2f(select(u, ${f(2 * about)} - u, turned), clamp((bow - ${f(EVEN)}) / ${f(2 * BOW)}, ${f(1 / high)}, ${f(1 - 1 / high)})),
+  let uv = vec2f(select(u, ${f(2 * about)} - u, turned), clamp((bow - ${f(EVEN)}) / ${f(2 * BOW)}, ${f(1 / high)}, ${f(1 - 1 / high)}));
+  let k = ws_tex(m, $clouds, uv,
     vec2f(s * 0.079577 / max(flat, 0.05), 0.0), vec2f(0.0, s * ${f(0.5 / TOP)} / bow));
+  // A grain that stands still on the cloud, as fine as the picture: without it a smooth grey belly shows the squares it was packed in.
+  let light = ${f(low)} + ${f(span)} * k.rgb + (ws_noise2(uv * vec2f(${f(wide * 0.8)}, ${f(high * 0.8)})) - 0.5) * 0.03;
+  return vec4f(light * light, k.a);
 }
 fn ${name}_clouds(p: PixelIn, m: MaterialRow, under: vec3f) -> vec3f {
   let d = normalize(p.nrm); if (d.y <= 0.012) { return under; }
   let s = length(p.ddx_pos) + length(p.ddy_pos); let round = fract(p.time / ${f(round)} + 0.5); let other = fract(round + 0.5);
   let share = smoothstep(0.3, 0.7, 1.0 - abs(2.0 * round - 1.0)); var c = under;
-  if (share > 0.0) { let k = ${name}_heaps(m, d, s, (round - 0.5) * ${f(round)}, false); c = mix(c, k.rgb * k.rgb * ${f(MOST)}, k.a * share); }
-  if (share < 1.0) { let k = ${name}_heaps(m, d, s, (other - 0.5) * ${f(round)}, true); c = mix(c, k.rgb * k.rgb * ${f(MOST)}, k.a * (1.0 - share)); }
+  if (share > 0.0) { let k = ${name}_heaps(m, d, s, (round - 0.5) * ${f(round)}, false); c = mix(c, k.rgb, k.a * share); }
+  if (share < 1.0) { let k = ${name}_heaps(m, d, s, (other - 0.5) * ${f(round)}, true); c = mix(c, k.rgb, k.a * (1.0 - share)); }
   return c;
 }`;
   const over = (d: Vec3, under: Vec3): Vec3 => {
@@ -89,7 +95,7 @@ fn ${name}_clouds(p: PixelIn, m: MaterialRow, under: vec3f) -> vec3f {
     const { data } = paint().image as { data: Uint8Array }, up = Math.asin(y) / TOP, v = (Math.sqrt(EVEN * EVEN + 4 * BOW * up) - EVEN) / 2 / BOW, u = Math.atan2(d[2], d[0]) / Math.PI / 2 + 0.5;
     const X = u * wide - 0.5, Y = Math.min(high - 1.001, Math.max(0, v * high - 0.5)), i = Math.floor(X), j = Math.floor(Y), x = X - i, z = Y - j;
     const at = (a: number, b: number, k: number): number => data[(b * wide + ((a + wide) % wide)) * 4 + k]! / 255, k4 = [0, 1, 2, 3].map((k) => (at(i, j, k) * (1 - x) + at(i + 1, j, k) * x) * (1 - z) + (at(i, j + 1, k) * (1 - x) + at(i + 1, j + 1, k) * x) * z);
-    return under.map((c, k) => c + (k4[k]! ** 2 * MOST - c) * k4[3]!) as unknown as Vec3;
+    return under.map((c, k) => c + ((low + span * k4[k]!) ** 2 - c) * k4[3]!) as unknown as Vec3;
   };
   return { paint, code, over };
 }
