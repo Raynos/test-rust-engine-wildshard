@@ -11,7 +11,9 @@ workspace = true
 [dependencies]
 astc-decode = "0.3.1"
 format.workspace = true
+gpu.workspace = true
 stream.workspace = true
+naga = { version = "31.0.1", features = ["wgsl-in", "msl-out"] }
 bytemuck.workspace = true
 glam.workspace = true
 blake3 = { version = "1.8", default-features = false, features = ["std"] }
