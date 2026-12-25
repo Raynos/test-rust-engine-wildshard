@@ -965,6 +965,7 @@ fn publish(page: &Rc<Page>) {
                 ("block", block.round().into()),
                 ("size", get(&mode, "size")),
                 ("stillAt", get(&mode, "stillAt")),
+                ("sun", get(&mode, "sun")),
                 ("detailFrom", Float64Array::new(&from).into()),
             ],
         )
