@@ -183,7 +183,7 @@ fn surface_village_smoke(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
 });
 export const smokeMaterial = (): SurfaceMaterial => surface(smoke, {}, { name: 'smoke', alpha: 'blend', side: 'double' });
 
-export const SKY = { zenith: gradeLight([0.075, 0.205, 0.56]), horizon: gradeLight([0.5, 0.7, 0.95]), warm: gradeLight([1.28, 1.14, 0.9]), glow: [1.5, 1.2, 0.76], below: gradeLight([0.6, 0.72, 0.88]), cloudShade: gradeLight([0.42, 0.52, 0.7]), cloudLit: gradeLight([1.7, 1.58, 1.4]) };
+export const SKY = { zenith: gradeLight([0.075, 0.205, 0.56]), horizon: gradeLight([0.5, 0.7, 0.95]), warm: gradeLight([1.28, 1.14, 0.9]), glow: [1.5, 1.2, 0.76], below: gradeLight([0.6, 0.72, 0.88]) };
 const v = (c: readonly number[]): string => `vec3f(${c.map((x) => x.toFixed(4)).join(', ')})`;
 /** The film's own sky by day (hub/core/sky.js): its air in a direction, the light on its clouds, and the same heaps from the footpath, at the same moment. */
 const FILM = { zenith: [0.075, 0.205, 0.56], horizon: [0.5, 0.7, 0.95], warm: [1.28, 1.14, 0.9], glow: [1.5, 1.2, 0.76] } as const, TO_SUN = [0.5856, 0.6691, 0.4575] as const;

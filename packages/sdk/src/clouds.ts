@@ -33,6 +33,8 @@ export interface Clouds {
   paint: () => Texture;
   /** WGSL for a sky shader called `name` with a picture called `clouds`: `name_clouds(p, m, under) -> vec3f` lays them over the sky's colour. */
   code: (name: string) => string;
+  /** The same for the SDK's preview picture: the clouds as they stand at the start, over the sky's colour in a direction. */
+  over: (d: Vec3, under: Vec3) => Vec3;
 }
 
 /** Rows from the horizon to straight up: at the horizon as close as `1 / EVEN` times as many even ones, overhead half as close as there. */
@@ -41,23 +43,25 @@ const EVEN = 0.6, BOW = 1 - EVEN, TOP = Math.PI / 2, AWAY = 7000;
 const MOST = 2, f = (v: number): string => (Number.isInteger(v) ? v.toFixed(1) : String(+v.toPrecision(7)));
 
 export function clouds(o: CloudOptions): Clouds {
-  const { cover = 0.5, seed = 'heaps', eye = [0, 2, 0], shift = [0, 0], wind = [-4.7, -1.7], round = 480, wide = 4096, high = 640, grade = (c: Vec3): Vec3 => c } = o;
+  const { cover = 0.5, seed = 'heaps', eye = [0, 2, 0], shift = [0, 0], wind = [4.7, 1.7], round = 480, wide = 4096, high = 640, grade = (c: Vec3): Vec3 => c } = o;
   const a = (o.sun.azimuth * Math.PI) / 180, e = (o.sun.elevation * Math.PI) / 180, sun: Vec3 = [Math.sin(a) * Math.cos(e), Math.sin(e), -Math.cos(a) * Math.cos(e)];
   const heights = Array.from({ length: high }, (_, j) => { const v = (j + 0.5) / high; return v * (EVEN + BOW * v) * TOP; });
+  let made: Texture | undefined;
   const paint = (): Texture => {
-  const seen = march({ sun, eye, cover, seed, shift, wide, heights }, noiseBox(), heaps(seed, cover), 0, high), data = new Uint8Array(wide * high * 4);
-  for (let j = 0, p = 0, q = 0; j < high; j++) for (let i = 0; i < wide; i++, p += PER, q += 4) {
-    const lit = seen[p]!, shade = seen[p + 1]!, far = seen[p + 2]!, left = seen[p + 3]!, ice = seen[p + 4]!, cloud = 1 - left, all = 1 - left * (1 - ice);
-    const az = ((i + 0.5) / wide - 0.5) * Math.PI * 2, el = heights[j]!, air = o.air([Math.cos(el) * Math.cos(az), Math.sin(el), Math.cos(el) * Math.sin(az)]), haze = far > 0 ? 1 - Math.exp(-Math.max(far - 2500, 0) / 26000) : 0;
-    // Where there is no cloud, the picture has the colour of one, so that no dark rim comes in between two pixels.
-    const thin = (k: number): number => o.lit[k]! * 0.42 + o.shade[k]! * 0.5, own = [0, 1, 2].map((k) => {
-      if (all < 0.004) return thin(k);
-      const heap = o.lit[k]! * lit + o.shade[k]! * shade; return (heap + (air[k]! * cloud - heap) * haze + left * ice * thin(k)) / all;
-    }) as unknown as Vec3, c = grade(own);
-    for (let k = 0; k < 3; k++) data[q + k] = Math.round(Math.sqrt(Math.min(1, Math.max(0, c[k]! / MOST))) * 255);
-    data[q + 3] = Math.round(all * 255);
-  }
-  return pixels(data, wide, high, { srgb: false, name: 'clouds' });
+    if (made) return made;
+    const seen = march({ sun, eye, cover, seed, shift, wide, heights }, noiseBox(), heaps(seed, cover), 0, high), data = new Uint8Array(wide * high * 4);
+    for (let j = 0, p = 0, q = 0; j < high; j++) for (let i = 0; i < wide; i++, p += PER, q += 4) {
+      const lit = seen[p]!, shade = seen[p + 1]!, far = seen[p + 2]!, left = seen[p + 3]!, ice = seen[p + 4]!, cloud = 1 - left, all = 1 - left * (1 - ice);
+      const az = ((i + 0.5) / wide - 0.5) * Math.PI * 2, el = heights[j]!, air = o.air([Math.cos(el) * Math.cos(az), Math.sin(el), Math.cos(el) * Math.sin(az)]), haze = far > 0 ? 1 - Math.exp(-Math.max(far - 2500, 0) / 26000) : 0;
+      // Where there is no cloud, the picture has the colour of one, so that no dark rim comes in between two pixels.
+      const thin = (k: number): number => o.lit[k]! * 0.42 + o.shade[k]! * 0.5, own = [0, 1, 2].map((k) => {
+        if (all < 0.004) return thin(k);
+        const heap = o.lit[k]! * lit + o.shade[k]! * shade; return (heap + (air[k]! * cloud - heap) * haze + left * ice * thin(k)) / all;
+      }) as unknown as Vec3, c = grade(own);
+      for (let k = 0; k < 3; k++) data[q + k] = Math.round(Math.sqrt(Math.min(1, Math.max(0, c[k]! / MOST))) * 255);
+      data[q + 3] = Math.round(all * 255);
+    }
+    return (made = pixels(data, wide, high, { srgb: false, name: 'clouds' }));
   };
   const about = Math.atan2(sun[2], sun[0]) / Math.PI / 2 + 0.5;
   // The same picture serves twice, the second time turned over at the sun: the light on it stays right, and the clouds are others.
@@ -65,7 +69,7 @@ export function clouds(o: CloudOptions): Clouds {
 fn ${name}_heaps(m: MaterialRow, d: vec3f, s: f32, along: f32, turned: bool) -> vec4f {
   let flat = max(length(d.xz), 1e-4);
   let at = d.xz / flat * ${f(AWAY)} - vec2f(${f(wind[0])}, ${f(wind[1])}) * along;     // they stand on a ring that far away, which moves past the eye
-  let up = clamp(atan(d.y / flat * length(at) / ${f(AWAY)}) / ${f(TOP)}, 0.0, 1.0);
+  let up = clamp(atan(d.y / flat * ${f(AWAY)} / max(length(at), 1.0)) / ${f(TOP)}, 0.0, 1.0);
   let bow = sqrt(${f(EVEN * EVEN)} + ${f(4 * BOW)} * up);
   let u = atan2(at.y, at.x) * 0.15915494 + 0.5;
   return ws_tex(m, $clouds, vec2f(select(u, ${f(2 * about)} - u, turned), clamp((bow - ${f(EVEN)}) / ${f(2 * BOW)}, ${f(1 / high)}, ${f(1 - 1 / high)})),
@@ -79,5 +83,12 @@ fn ${name}_clouds(p: PixelIn, m: MaterialRow, under: vec3f) -> vec3f {
   if (share < 1.0) { let k = ${name}_heaps(m, d, s, (other - 0.5) * ${f(round)}, true); c = mix(c, k.rgb * k.rgb * ${f(MOST)}, k.a * (1.0 - share)); }
   return c;
 }`;
-  return { paint, code };
+  const over = (d: Vec3, under: Vec3): Vec3 => {
+    const l = Math.hypot(...d), y = d[1] / l; if (y <= 0.012) return under;
+    const { data } = paint().image as { data: Uint8Array }, up = Math.asin(y) / TOP, v = (Math.sqrt(EVEN * EVEN + 4 * BOW * up) - EVEN) / 2 / BOW, u = Math.atan2(d[2], d[0]) / Math.PI / 2 + 0.5;
+    const X = u * wide - 0.5, Y = Math.min(high - 1.001, Math.max(0, v * high - 0.5)), i = Math.floor(X), j = Math.floor(Y), x = X - i, z = Y - j;
+    const at = (a: number, b: number, k: number): number => data[(b * wide + ((a + wide) % wide)) * 4 + k]! / 255, k4 = [0, 1, 2, 3].map((k) => (at(i, j, k) * (1 - x) + at(i + 1, j, k) * x) * (1 - z) + (at(i, j + 1, k) * (1 - x) + at(i + 1, j + 1, k) * x) * z);
+    return under.map((c, k) => c + (k4[k]! ** 2 * MOST - c) * k4[3]!) as unknown as Vec3;
+  };
+  return { paint, code, over };
 }
