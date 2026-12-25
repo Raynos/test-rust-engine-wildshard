@@ -54,6 +54,8 @@ export interface Meadow {
   blade: (x: number, z: number) => C;
   /** Flowers: how thick a drift is here, and which of the six kinds it is. */
   drift: (x: number, z: number) => [thick: number, kind: number];
+  /** Which kind a flower is that stands here alone, outside the drifts; -1 where the grass is too thin for any. */
+  stray: (x: number, z: number) => number;
   /** Tall grass, 0 to 1. */
   wild: (x: number, z: number) => number;
 }
@@ -118,7 +120,7 @@ export function meadow(): Meadow {
   const map = (data: Uint8Array, n: number, name: string, srgb = false, wrap: 'clamp' | 'repeat' = 'clamp'): Texture => asIs(pixels(data, n, n, { srgb, wrap, name }));
   return {
     textures: { meadow: map(grass, N, 'meadow', true), cover: map(cover, N, 'what lies where'), lines: map(line, N, 'roads and shores'), relief: map(lean, S, 'soil relief', false, 'repeat'), stones: map(stones, T, 'river stones', true, 'repeat'), soil, noise: G.uNoiseTex.value!, clouds: G.uCloudTex.value! },
-    cover: coverAt, drift: driftAt, wild: (x, z) => m2(uv(x), uv(z))[0],
+    cover: coverAt, drift: driftAt, stray: (x, z) => (coverAt(x, z) > .45 ? Math.min(5, Math.floor(hash(Math.floor(x / 2) + 5.7, Math.floor(z / 2) + 5.7) * 6)) : -1), wild: (x, z) => m2(uv(x), uv(z))[0],
     tall: (x, z) => {
       const a = m2(uv(x), uv(z)), b = m3(uv(x), uv(z)), tall = a[0];
       let h = mix(.42, 1.2, tall) * mix(1, .72, b[0]) * mix(1, .6, b[2]) * mix(1, .55, a[2]) * mix(1, 1.25, a[3] * (1 - tall));

@@ -11,6 +11,7 @@ const FILES = [
   'flora/broadleaf_nrm.webp', 'flora/conifer_nrm.webp', 'flora/bark_poplar_nrm.webp', 'flora/bark_spruce_nrm.webp',
   'rocks/cliffs.bin', 'rocks/crag-near.bin', 'rocks/crag.bin', 'rocks/rocks-near.bin', 'rocks/rocks.bin',
   'camp/camp-near.bin', 'camp/inside-near.bin', 'bushes/bushes.bin',
+  'bodies/sheep-mid.glb', 'bodies/sheep/sheep-c-512.webp',
 ];
 let bytes = 0, kept = 0;
 for (const f of FILES) {

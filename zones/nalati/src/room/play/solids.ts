@@ -31,7 +31,7 @@ export function addSolids(physics: Physics, src: SolidSource): void {
     else if (c.kind === 'box') physics.addStaticBox(c.x, c.y, c.z, c.hx, c.hy, c.hz, c.yaw);
     else if (c.verts && c.tris) physics.addStaticTrimesh(c.verts, c.tris);
   }
-  // (cut: the archery butts and the lane's marks; the game draws them, so here they would be unseen walls)
+  // (cut: the archery butts and the lane's marks: src/placed.ts sets them up, clear of the wide roads)
   // the zone ends where the map does: four unseen walls a stride past the edge (the lens passes through them)
   for (const s of [-1, 1]) {
     physics.addStaticBox(s * (HALF + 11.5), 0, 0, 10, 600, HALF + 40, 0, GROUP.EDGE);

@@ -5,6 +5,7 @@ import { Physics } from './cuts/solids.ts';
 import { G } from './room/gfx/globals.ts';
 import { HAND, makeDabTexture } from './room/gfx/hand.ts';
 import { makeCloudTexture, makeNoiseTexture } from './room/gfx/textures.ts';
+import { placedSolids } from './placed.ts';
 import { addSolids } from './room/play/solids.ts';
 import { Barrow } from './room/world/barrow.ts';
 import { makeStoneTexture } from './room/world/ground-paint.ts';
@@ -21,6 +22,7 @@ export async function buildRoom() {
   await treeLevel(1); await treeLevel(0);
   const physics = new Physics();
   addSolids(physics as any, { zone: world.zone, placed: world.flora.placed, props: world.props.colliders, ground: (x, z) => world.ground(x, z) });
+  placedSolids(physics, (x, z) => world.ground(x, z));
   const barrow = new Barrow(physics as any) as any; engine.scene.add(barrow.group);
   engine.scene.updateMatrixWorld(true);
   return { scene: engine.scene, world, physics, barrow, trees: treeKit()! };

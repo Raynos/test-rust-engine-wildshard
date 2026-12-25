@@ -37,7 +37,7 @@ export default defineZone({ slug: 'nalati', name: 'Nalati', seed: 2026, source: 
   const cave = (s: { group: number }): boolean => s.group === 16, barrow = zone.spaces.find((s) => s.name === 'barrow')!;
   (room.barrow as any).goldHandle.setEnabled(false);   // the door itself is solid, and moves
   solids(zone, room.physics.solids.filter((s) => !cave(s))); solids(barrow, room.physics.solids.filter(cave));
-  zone.loss('people, horse herds, beasts, archery targets, the grates in the barrow and other things the game puts in the valley');
+  zone.loss('people, horse herds, wild beasts, the grates in the barrow and other things the game puts in the valley; the sheep stand still');
   zone.loss('night and weather: it is always five on a clear afternoon, so torches, lanterns and hearths outside are unlit');
   zone.loss('glow round bright things, light shafts, contact shadows, the dark frame and grain');
   zone.loss('far woods and hills beyond the square as solid land: they are painted in the sky');

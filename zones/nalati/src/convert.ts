@@ -15,6 +15,7 @@ import { LAKE_Y, ROADS } from './room/world/layout.ts';
 import { DAY } from '../shaders/common.ts';
 import { roomGrade } from './grade.ts';
 import { halved } from './far-cards.ts';
+import { placed } from './placed.ts';
 import { plainRock } from './plain-rock.ts';
 import { vapours } from './vapours.ts';
 
@@ -172,6 +173,8 @@ export async function convert(room: Room, zone: Zone, maps: Meadow, world: Objec
     else if (a.aData && u.uBrush) put(u.uSway.value ? 'cloth' : 'props', plain(o.geometry, 'aColor', ['aData']), material(things.paint, { sway: u.uSway.value, wrap: u.uWrap.value, sheen: u.uSheen.value, brush: u.uBrush.value.x, scale: u.uBrush.value.y, glow: u.uEmissive.value }, { side: o.material.side === 2 ? 'double' : 'front' }));
     else if (u.uMode) water(o, u);
   });
+  const straw = material(things.paint, { wrap: .4, brush: .2, scale: 3 }), fleece = material(things.paint, { wrap: .3, brush: .05, scale: 3, sheen: .4 });
+  for (const p of await placed((x, z) => w.ground(x, z))) copies(p.name, p.look === 'straw' ? plain(p.geometry, 'aColor', ['aData']) : p.geometry, p.look === 'straw' ? straw : fleece, p.at);
 
   /** The two doors sink into the floor to open: the barrow's own by 3.3 m, the gold one by 4.3 m. They stand open, since nobody can work a switch yet. */
   function door(o: Mesh, u: Settings): void {
@@ -347,10 +350,12 @@ function meadowPlants(zone: Zone, maps: Meadow, m: Material): void {
       density: (x, z) => (maps.cover(x, z) - .19) / .3 * (tall ? share(x, z) : 1 - share(x, z)), tall: (x, z) => (maps.tall(x, z) - LOW) / (HIGH - LOW),
     });
   }
+  // Between the drifts a few stand alone, of any kind: this share of the thickest. From 23 m on fewer and fewer are drawn; the room has its flowers whole to 44 m.
+  const STRAYS = .02;
   // Heads this wide in metres, on a stalk made for .5 m.
   const SIZE = [.036, .042, .046, .056, .04, .038], PETALS = [5, 5, 9, 4, 5, 3];
   FLOWERS.forEach((colour, k) => {
     const plant = (): Mesh => { const f = new Plant(), h = pick(.95, 1.15), t = colour.map((v) => v * 3); f.blade(0, 0, h, .006, .15, pick(0, 6.28), [.2, .45, .12], [.3, .6, .2], 2); f.head(.13, h * .95, 0, SIZE[k] * 2, PETALS[k], t, k === 3 ? [.15, .12, .1] : [2.4, 1.1, .1]); return f.mesh(m, `flower ${k}`); };
-    zone.field(`flowers ${k}`, [plant(), plant()], { perM2: 12, reach: 110, size: [.25, 1.3], step: 1, density: (x, z) => { const [thick, kindOf] = maps.drift(x, z); return kindOf === k ? thick * 1.2 : 0; }, tall: (x, z) => (maps.tall(x, z) * 1.15 + .06 - .25) / 1.05 });
+    zone.field(`flowers ${k}`, [plant(), plant()], { perM2: 12, reach: 180, size: [.25, 1.3], step: 1, density: (x, z) => { const [thick, kindOf] = maps.drift(x, z); return (kindOf === k ? thick * 1.2 : 0) + (maps.stray(x, z) === k ? STRAYS : 0); }, tall: (x, z) => (maps.tall(x, z) * 1.15 + .06 - .25) / 1.05 });
   });
 }
