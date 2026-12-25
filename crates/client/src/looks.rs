@@ -40,7 +40,7 @@ struct Goes {
 const GOES: [Goes; 1] = [Goes {
     zone: "village",
     shade: true,
-    shadows: false,
+    shadows: true,
     frame: false,
     glow: false,
 }];
@@ -118,7 +118,7 @@ mod tests {
             assert_eq!(light(zone, 0, false), [0.0; 4], "{zone}");
             assert!(frame[0] > 0.0 && !goes(zone, false).frame && goes(zone, true).frame);
         }
-        assert_eq!(light("village", 0, false), [2.0, 0.0, 0.0, 0.0]);
+        assert_eq!(light("village", 0, false), [2.0, 1.0, 0.0, 0.0]);
         assert_eq!(light("village", 0, true), [2.0, 3.0, 0.0, 0.0]);
         assert!(
             takes_shadows(light("brasscap", 0, true)) && !takes_shadows(light("nalati", 0, true))
