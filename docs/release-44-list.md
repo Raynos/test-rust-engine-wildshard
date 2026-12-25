@@ -42,10 +42,12 @@ straws. Probably one cause for both, not known yet.
 Yes when both hold beside the trailer's picture, no hole can be seen in the pile from any side, and it costs at most
 1.5 MB and 0.2 M of the card's clocks at the start view. If that can't be said by 15:30, it is in 45.
 
-## 5. Lifts that lose nobody
+## 5. Lifts that lose far fewer
 
-The cure is in the walker and needs no cook. Yes when the 704 rides on 11 lifts and the root-lift's 64 are played again
-by the three rules in [DONE.md](DONE.md), none is wrong, and the film shows all 11 lifts.
+The cure is in the walker and needs no cook. Counted on 25 December with 44's walker on the files online: 5 of 704 rides
+wrong, 30 with 42's walker. Two boards on the outermost rim of Mossgate's root-lift still fall beside it, 83 and 86 m, and
+land unharmed. Three people on Cratefall's course-lift are pushed 0.52 to 0.55 m aside, a little over the half metre
+that was allowed beforehand, and ride on. The cure goes online; these five and the film are 45's.
 
 ## 6. Climbing walls
 
@@ -84,8 +86,8 @@ Decided at 14:09. Cratefall's new file was the only one near ready, but its shee
 posts losing most of themselves between 260 and 600 m. It goes into [45](release-45-list.md) with Driftwood, Pine Hollow
 and Signal Dunes.
 
-## Five boxes that go with it
+## Four boxes that go with it
 
-It remembers, it says what went wrong, lifts, ladders, names over heads: ticked in [DONE.md](DONE.md) with this release,
-each only with its proof in the file. "Others look right" gets its riders and pale figures proven, but stays open: the
-boats on the waves come with 45.
+It remembers, it says what went wrong, ladders, names over heads: ticked in [DONE.md](DONE.md) with this release, each only
+with its proof in the file. "Lifts" stays open for the five rides above. "Others look right" gets its riders and pale
+figures proven, but stays open: the boats on the waves come with 45.
