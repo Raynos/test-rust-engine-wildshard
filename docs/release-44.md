@@ -15,7 +15,20 @@ village is cooked anew, the nine other zones keep their files.
   faults
 - **You come down from climbing walls again.** On three walls, two in Nalati and one in Cratefall, you could hang over a
   ledge or a boulder for as long as you pressed S. [? 1,358 climbs, how many still stuck]
-- **The other zones cost what they cost in 42 again.** [? price at Nalati far, Brasscap near, Cratefall near and far]
+- **The other zones cost nearly what they cost in 42 again.** 43 had made them a little dearer, because every zone ran the
+  shader's new parts, which only the village uses. Now a zone leaves out what it doesn't use. In millions of the card's
+  clocks for a picture of 2560 x 1440; our limit was 0.1 over 42:
+
+  | Place | 42 | 43 | 44 | 44 over 42 |
+  | --- | --- | --- | --- | --- |
+  | Nalati far | 7.93 | 8.18 | 8.00 | 0.07 |
+  | Brasscap near | 6.91 | 7.10 | 6.96 | 0.05 |
+  | Cratefall far | [? | | | ] |
+  | Cratefall near | [? | | | ] |
+
+  Nalati is the middle of two clean pairs, 0.06 and 0.08. For Brasscap there is only one clean pair, the other two were
+  disturbed by other programs. [? the second turn at Brasscap] 43 was loaded once at each place. Measured with the cure
+  on 43's page
 
 ## In the world
 
