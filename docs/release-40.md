@@ -6,7 +6,7 @@ without exceptions. The release's own checks at the end are not items; they alwa
 ## In, joined and tested
 
 - Wide blocks of small things stay whole beside whoever stands there; loose straws gone from 60 m (zone changes)
-- The phone's rule for detail (accepted on pictures; its count of gaps gets repeated, see below)
+- The phone's rule for detail (accepted on pictures; its count of gaps is repeated, one condition not met, see below)
 - The layout refuses when a zone's shade numbers are missing
 - All ten zones, cooked anew with one set of rules
 - The page says that the server refuses, as measured in one visit with two pauses
@@ -37,6 +37,22 @@ corner the far ones of the 20 can be up to 1.6 km away. The rule was changed aft
 
 A count without a browser at 100 places in nine zones has 20 at each. Any later check asks for at least 14 at both
 corners in the browser.
+
+## The phone's rule: one condition is not met
+
+**"Nothing missing at rest in the real zones" is not met word for word: 1 of 80 rests still has something missing.** The
+rule stays in, because on the whole it is clearly better than 39. Counted without a browser in all ten zones, at 60 MB/s,
+one run each:
+
+| Phone | 39 | 40's rule |
+| --- | --- | --- |
+| Rests with something missing | 40 of 80 | 1 of 80 |
+| Missing groups per picture | | 26 % fewer, fewer in every zone |
+| Longest gap | | shorter in every zone |
+
+**The one rest** is in Sky Reach, at the place "start", after a slow turn: 464 groups are missing, by up to 2.8 pixels. On
+39 it is 173 there, by up to 6.4 pixels: fewer, but larger. For 248 of the 464 something coarser is drawn. For up to 216
+nothing is: small things that shrink away in the distance, with the land under them there. A cure is planned for 41.
 
 ## Moved to 41
 
