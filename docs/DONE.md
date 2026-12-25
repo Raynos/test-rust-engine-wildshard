@@ -354,9 +354,9 @@ branches of its own.
 
 - [ ] **An app with an icon** that starts with a double click, with the world
       inside.\
-      Who: Mac app, then Jake. When: 25 December, 22:00, right after release
-      44. Needs: the double click with its real window; for other Macs it
-      waits for Jake: the signing key.\
+      Who: Mac app, then Jake. When: waits for Jake: the yes to a window on
+      this screen, and for other Macs the signing key. Needs: a double click
+      that opens the real window.\
       Proof: it starts on this Mac with the network off. For other Macs it
       needs a signing key, which only Jake can give.
       The start with the network off is right on `97ebdc73`, without a window
@@ -364,11 +364,11 @@ branches of its own.
       alone it starts from its own world, and all ten zones are there, one
       place in each, 150 m flown, no error. The block was checked too: with it
       a try at this Mac and one outside fail, without it both succeed.
-      Missing: the double click with its real window, the release, and for
-      other Macs the signing key.
+      Missing: the double click with its real window, the same start again on
+      the app that goes to main, and for other Macs the signing key.
 - [ ] **It remembers** where you stood, as whom, the window and the settings.\
       Who: Mac app. When: 25 December, 22:00, right after release 44. Needs: a
-      clean run over the five places.\
+      clean run over the five places, on the app that goes to main.\
       Proof: closed and opened again at five places, once by a crash.
       Missing: the five places.
 - [ ] **Heroes, rides, water, lifts, gliding, crates and board.**\
@@ -397,11 +397,12 @@ branches of its own.
       Who: Mac app. When: 25 December, 22:00, right after release 44. Needs: a
       clean run of both faults.\
       Proof: both faults made on purpose.
-      Missing: both faults.
+      Missing: the messages seen on the screen, for a damaged file and for a
+      lost card, and that "Start again" works.
 - [ ] **Smooth:** 120 pictures a second without a late one for 10 minutes over
       all ten zones.\
-      Who: Mac app. When: 26 December, 18:00. Needs: ten quiet minutes alone
-      at the card.\
+      Who: Mac app, then Jake. When: waits for Jake: the yes to a window on
+      this screen. Needs: ten quiet minutes with that window.\
       Proof: the app's own log, on a quiet Mac.
       Missing: the ten minutes.
 - [ ] **At least as fast as Chrome** in the slowest corner.\
