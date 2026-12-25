@@ -875,6 +875,208 @@ Test walkers got in under two rocks on the west rim and ran about behind their f
   were. About 20 of their 64 copies have a hole there, in the file online too. Of the
   edges that hang in the air, 4,218 before, 306 are left, all from this.
 
+## 33. Five tight places in the open
+
+**Not built, not for the recook of 41.** Walks of 60 s on the files online with 40, among
+their real neighbours, end in places where nobody gets away from within 10 s on foot or by
+jumps. They are not inside anything, so the walker takes them for a place like any other.
+Flying (F) gets everybody out. At their feet:
+
+| Zone | Place | What is there |
+| --- | --- | --- |
+| Village | -227.7, -8.5, -71.2 | not looked up yet |
+| Pine Hollow | -140.1, 10.6, -48.3 | a placed cliff (`cliff 23`) on the forest floor |
+| Driftwood | 154.2, -54.2, 224.3 | not looked up yet |
+| Signal Dunes | 178.0, -2.3, 31.5 | between `mesa_kestrel` and `butte_gate_s` |
+| Signal Dunes | 220.0, -3.6, -40.6 | between `butte_e` and the sand |
+
+- **Pine Hollow's** was found with a changed walker that isn't in the engine. The walker
+  that is online didn't get there in its 600 walks.
+- **Cure:** fill each cleft, or lay a stone in it that one can walk out over.
+- **Proof:** `stroll` with SECS=60 on the new file: nobody ends there.
+
+## 34. Pine Hollow: clefts at the placed cliffs hold people
+
+**Not built. Not new with the recook of 41:** the file of 40 has every one of these. Eight
+of 600 walkers get stuck there within 60 s in 40's file, six in the new solids. F frees
+everybody. At each place nine starts were tried, half a metre apart, for 10 s to all sides
+and with jumps. How many got no further:
+
+| Place | 40 | New | Beside |
+| --- | --- | --- | --- |
+| 219.1, 16.9, -111.0 | 8 | 9 | `cliff 22`, `rock_moss_set_01 12` |
+| -95.6, 15.5, -127.0 | 9 | 9 | not looked up yet |
+| -75.7, -0.5, 137.2 | 7 | 9 | `cliff 22` |
+| -170.5, 48.9, -109.2 | 5 | 9 | `cliff 22` |
+| -121.2, 58.5, -136.5 | 7 | 7 | `cliff 22` |
+| -120.5, 60.5, -140.8 | 2 | 4 | `cliff 22` |
+| -224.2, 33.4, -153.1 | 6 | 4 | `cliff 22` |
+| 119.4, 9.5, -202.5 | 6 | 2 | `cliff 23`, `cliff 22` |
+
+- **One cause:** all the places that were looked up lie at the three scanned cliffs, where
+  a cliff leans over the ground or two of them meet. The first place is the worst: from its
+  middle no way leads out in either file, not even with jumps.
+- **Cure:** close the clefts under and between the cliffs, not single places.
+- **Proof:** `stroll` with HOLDS=1 and these places holds nobody, and SECS=60 finds no
+  stuck walker in 600.
+
+## 35. Driftwood: the sea ends before the Maelstrom's wall
+
+**Not built. For 42.** `brims` finds water in open air at 126 places in the file of 40,
+round 110..170, -14.1, -176..-114. All 126 are the edge of the Maelstrom's throat: a ring
+round 140, -145, the last wet cell 32.0 to 33.8 m from its middle, the first dry one 30.0
+to 32.0 m. No water stands over land.
+
+- **What is meant:** the throat is open, with a wall of standing water round it. That
+  wall is drawn: 32 m from the middle at the lip (y -15.25), 28 m from y -57.6 on down.
+- **What is wrong:** the water one swims in ends at 32 m at every depth (`swimming` in
+  `zones/driftwood/src/sea-mesh.ts` asks for `MAELSTROM.rWall`). In the room it ends at
+  `rHole`, 28 m (`Sea.inHole`). So between 28 and 32 m, behind the drawn wall and in the
+  middle of the sea, there is only air, and under it the sea's floor at y -80. That floor
+  is solid all the way round, measured at 24 places each at 28.5, 29.5, 30.5 and 31.5 m.
+- **The fall is real,** with the walker on the file of 40, from 24 sides and 5 depths, without
+  a page. Who swims in and stops at the wall falls 24 to 65 m to the sea's floor; from there
+  all of them got back into the water and up to the surface, in about 15 s. Who keeps on
+  inwards falls 57 to 105 m into the Deep. No way
+  leads out of there on foot: 111 people who roamed it for 10 minutes each (1,161 of the
+  zone's 2,500 squares of 10 m) neither got out nor came to water, and its risers and root
+  lifts are only drawn, they carry nobody. F frees everybody, from both.
+- **Cure:** in that ring the water stands as high as the drawn wall does there:
+  `const t = .4 * (1 - ((r - rHole) / (rWall - rHole)) ** (1 / 2.6))`, height
+  `top + (foot - top) * t` with `top` and `foot` of `throat()`, and no water only for
+  `r < rHole`. The curve belongs in one function for both.
+- **Tried on the list of water alone,** not in a cook: 188 cells more, from -15.4 down to
+  -52.3, and water at all 96 of those places instead of at 6. **But it takes the ledge away:**
+  of 72 who stop at the wall 15 m deep or more, 45 then fall into the Deep; on the old list
+  all 72 land on the sea's floor. So the Deep needs a way out first.
+- **What stays:** the wall of the throat itself, since that opening is meant. The zone names it
+  (`zone.water.open`, a line `open 140 -145 32` in its list of water), and `brims` leaves out
+  what lies in that circle and says how much: 126 places now, 110 with the cure. One circle in
+  a zone, no wider than 32 m. The engine takes no notice of the line.
+- **Proof:** the 96 places have water; `brims` finds nothing outside the circle; a picture
+  from the page of somebody who swims 30 m from the middle, 20 m under the lip.
+
+## 36. Things of loose boards vanish as one from 500 m on
+
+**Built in part, not on `main` yet.** Found on 25 December in the recooks of 41, by holding
+every piece at 12 distances against its source and against 40's file. px are those of a picture 3,024 wide.
+
+- **Cause:** from the step that is drawn from 500 m on, the cook only looks after what is at
+  least 2 px wide, 0.59 m there (`FAR_CARE` in `crates/cook/src/dag.rs`). It measures
+  each connected part alone. A walkway of loose boards 0.41 m wide, or a beam whose faces
+  aren't joined, has no part of that width, so all of it goes at once, however large it is.
+- **Brasscap,** nine places that 40 still shows, from 510 m on. The largest: a walkway of 36
+  parts at 61, -234, 32 (42 x 2.7 px, from 523 m), the trestle's posts at 90, -236, -72
+  (21 x 2.7 px, from 567 m) and at -13, -236, 47 (29 x 3.1 px, from 563 m).
+- **Mossgate,** passed in 41 by name, as faults: -164, 31, 52 (21 x 2.6 px, from 528 m);
+  -146, 177, -175 (14 x 2.7 px, from 538 m); the bridge beam at -127, 21, 31 (19 x 1.9 px,
+  from 527 m).
+- **Cratefall,** 30 entries, 17 of them in models that stand one to three times and 13 in
+  the zone's own shape. Its recook stayed out of 41 for this.
+- **Pine Hollow,** five models of the town's pale wood: rings up to 26 m wide, with a spiral
+  between them (up to 86 x 4.1 px, from 536 m).
+- **The rule for 42:** nothing wider than 1.5 px vanishes, at any distance. A smaller limit
+  alone doesn't do it: at 1.5 px it is 0.44 m at 500 m, and the walkway's boards have 0.41.
+- **Cure:** measure together what lies side by side.
+- **State:** built for models that stand once or a few times. There single parts are looked
+  after from 1 px on, and loose parts side by side count as one. In a trial of Pine
+  Hollow's five ring models, none is worse than in 40 at 537 or 675 m, from three sides.
+  Four of the five keep all their triangles there. The 69 models of the trial,
+  each drawn once, have 105,125 triangles at 501 m instead of 74,256.
+- **Cooked in the whole of Pine Hollow (25 December, 03:04), and not good enough:** the rings
+  hold, red is 105 instead of 231 in 40, but seven models break that are whole in 40. So
+  this cure goes into no other zone yet.
+  - **A fan of beams, 50 x 56 m** (model 472 there): 94 % gone at 682 m, a gap of 45 x 2.1
+    px. Its beams stand close together only at the hub, so only the hub is kept. Before the
+    cure all of it was too slim, the step was refused, and the whole fan stayed. What's
+    needed: a step that loses much of a model's area is refused, not only one that loses
+    all of it.
+  - **Six bent beams** (models 2, 9, 12, 14, 18, 23): they come apart at the bends, from 257
+    to 363 m on, with gaps 7 to 14 px long and 1.1 to 1.4 px wide. Cause not known. The cook
+    also had a new cure for lamps in it, so the two have to be tried apart.
+- **Open:** the zone's own shape, where Brasscap's and Mossgate's places are and 13 of
+  Cratefall's.
+- **Proof:** in no recooked zone a gap over 1.5 px wide and 10 px long that the file online
+  doesn't have; the triangles of each zone from 500, 1,000 and 2,000 m before any cook; the
+  price in the wide view.
+
+## 37. Sky Reach's file that stayed out of 40
+
+**Its small file is `000881257cd0`.** 476 copies lose much of their light and 312 gain as
+much, and nobody has seen that in a picture yet.
+
+- **Open:** walks (1 stuck of 604 so far, not with 40's final walker); the ways on foot, all
+  anew, since all 1,469 solid pages differ from 40's; score; pictures; the border by eye;
+  the price.
+- **Score so far:** 1,003 red things against 2,058 in 40's file. 17 entries over 2 px wide
+  and 10 px long that 40 doesn't have or has smaller, by the cause of 36 or not: not looked
+  into.
+
+## 38. Pine Hollow: the wood of its spruces, and what grew at 400 m
+
+**Decided on 25 December, not built.** The recook of 41 (03:04, with the cure of 36) has
+more triangles than 40's file. This counts the whole zone as if all of it stood at one
+distance, copies only where they're still drawn. The middle and the cheap way are worked
+out from the steps, not cooked.
+
+| Way                        |  200 m |  250 m |  275 m |  300 m |
+|----------------------------|-------:|-------:|-------:|-------:|
+| Recook as it is            | +7.5 % |  +16 % |  +17 % |  +15 % |
+| Middle                     | +4.6 % | +5.9 % | +6.9 % | +6.3 % |
+| Cheap: 40's distances      | +0.6 % | +1.7 % | +3.9 % | +3.9 % |
+
+- **Cause:** `spruce 0 wood` (1,073 copies) and `spruce 1 wood` (540). They keep all their
+  branches to 329 and 341 m, in 40 most of them to 238 and 274 m.
+- **Middle way:** the first with 2,202 triangles to 220 m, 1,374 to 274 m, then 109. The
+  second with 1,865 to 220 m, 1,361 to 300 m, then 83.
+- **Cheap way:** the same steps from 40's distances on. The first with 1,374 from 175 m and
+  109 from 238 m, the second with 1,361 from 178 m and 83 from 274 m. Still a little
+  better than 40, since these steps keep the trunk's tip.
+- **Which one:** the middle way, unless a real pair at 220 and 280 m shows that the needles
+  hide the branches; then the cheap one. The needles are models of their own (`spruce 0
+  boughs`, `spruce 1 boughs`), so the score sees the wood bare and calls it red where the
+  game may show nothing. Triangles in this wood are the dearest in the world.
+- The distances are those of a tree as large as it was made; the copies are 0.7 to 1.4
+  times that.
+
+How much of the source each step still draws, from three sides:
+
+| Tree     | Triangles | Drawn     | Longest gap           |
+|----------|----------:|-----------|-----------------------|
+| spruce 0 |     2,202 | 100 %     | 0                     |
+|          |     1,374 | 93-94 %   | 11 px, 220 m; 6, 300 m |
+|          |       109 | 69-72 %   | 19 px, 274 m; 12, 340 m |
+| spruce 1 |     1,865 | 100 %     | 0                     |
+|          |     1,361 | 96-97 %   | 11 px, 220 m; 4, 300 m |
+|          |        83 | 71-76 %   | 19 px, 300 m; 13, 340 m |
+
+**At 400 m it is +17 %,** 2,854,964 triangles against 2,431,212. The ten models that grow
+most make 394,000 of the 424,000:
+
+| Model                     | Copies |     40 |  Recook |     More |
+|---------------------------|-------:|-------:|--------:|---------:|
+| dry_branches_medium_01    |    506 | 52,624 | 236,094 | +183,470 |
+| dead_tree_trunk_02        |    174 | 53,254 | 116,508 |  +63,254 |
+| dead_tree_trunk           |    173 | 23,998 |  71,062 |  +47,064 |
+| cliff 24                  |     52 | 65,110 | 109,453 |  +44,343 |
+| a trunk of 65 triangles   |  1,096 | 29,114 |  47,496 |  +18,382 |
+| pine_roots                |    279 |  9,726 |  20,067 |  +10,341 |
+| giant limbs               |      9 |  8,217 |  15,556 |   +7,339 |
+| tree_stump, 1,399 tri.    |    176 |  4,000 |  11,226 |   +7,226 |
+| cliff 22                  |     58 | 56,374 |  63,086 |   +6,712 |
+| a trunk of 65 triangles   |    540 | 17,620 |  23,508 |   +5,888 |
+
+- **Seven of the ten buy nothing by the score:** 40 has 0 for them at 322 to 371 m, and at
+  500 m too, except pine_roots with 12. They are the dry branches, both dead trunks, both
+  cliffs, the roots and the stump, 362,000 triangles together.
+- **These seven come first in the next cook of Pine Hollow, before the trees,** and of them
+  the dry branches. One is 0.5 x 0.5 x 2.0 m. Their step of 182
+  triangles is there and scores 0 at 322 m, but the large copies still draw 991 at 400 m.
+  40's step of 104 was red at 207 m (42), so the change belongs between those two.
+- **Keep the giant limbs' growth:** their red of 48 to 89 between 338 and 800 m is gone.
+- **Proof:** the triangles anew at 200 to 450 m; the score of these models; the pair at 220
+  and 280 m; the price beside the slowest corner.
+
 ## The ten packs
 
 Built from main on 24 December, about 10:00, and Glowfen, Driftwood, Pine Hollow,
@@ -953,6 +1155,30 @@ some 40 to 70 m of the player as near shade, and leaves it dark. Ours counts onl
 
 ## After the recook
 
+- **Lifts: a ledge beside a sinking deck holds people back.** This is the walker, not a
+  zone, and needs no cook. Whoever stands within some 20 cm of the deck's edge overlaps the
+  landing's ledge a little under it, and stays there when the lift goes down. On release
+  40's files that is 22 of 704 rides: Hollis Shaft 9, Consolidated 6, Powder Hoist 4,
+  whisper-lift 2, gallery-lift 1. **A first cure doesn't do:** they give way to the
+  ledge as they do to a beam on the way up. It cleared 12 of those on four lifts, but it
+  also pushes people aside at the last stop, where they only arrive: on the Long Drop 8
+  of 64 rides wrong instead of 0, on the Powder Hoist 13 instead of 4. Its own test is red
+  for walkers, too. **What's missing:** it must know a ledge that the lift goes past from
+  the ground that it ends on. The try, its test and the lift test are on a branch,
+  `ledge-cure`, and not on main.
+- **Lifts, three open ones:** on Cratefall's course-lift a person at (-78.9, 8, 101) sinks
+  through the deck's edge at the upper stop. On Pine Hollow's whisper-lift a runner ends up
+  on the cage's roof and is lost at the upper landing. On Mossgate's root-lift, with the new
+  solids, a hoverboard that starts at the very edge slides off the resting deck, twice down
+  the shaft; and one runner stays behind at the upper stop.
+- **Brasscap: the filled corner is bright where the bank round it lies in dark shade**
+  (248, -11.5, 248). Seen in the page on the recook's file 484099e6: the sand is
+  (214, 103, 48), the bank a hand's breadth beside it (55, 18, 35), so the rim is a hard
+  line. The bare wall there was as bright in release 40. **The cause isn't found.** It
+  isn't the evening glow that the zone gives to the shade of a far cliff: that number
+  (`aShade`) is 0 to 0.07 on eight of the sand's nine points, and 0.34 on the ninth. The
+  sky seen (`aSky`) is 0.42, as on the wall beside it. **Look first** whether the sun
+  reaches the zone's own rock and sand here while the road's bank lies in shade.
 - **Brasscap: a pit that holds people, at the zone's south-east corner** (248.5, -25, 248.3).
   In the world since 39.1. 5 of 24 walks from (255.7, -9.8, 248) end in it, none gets out on
   foot, F leads out. It isn't meant to be anything: the canyon's floor ran on out of the

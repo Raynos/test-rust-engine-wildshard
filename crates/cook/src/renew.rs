@@ -929,7 +929,17 @@ fn renew_group(src: &Source<'_>, plans: &[Vec<Plan>], g: u32) -> Result<(Group, 
         cluster.enclose(&points, ends.clone()).ok_or_else(|| bad("a cluster's ball is too large to write"))?;
         // The first eight lamps that reach the ball light it, so where more do, the ball has to pick the same ones as
         // before, or other lamps go out than those one knows.
-        let off = keep_lamps(src, o, &mut cluster, &points, ends);
+        let mut off = keep_lamps(src, o, &mut cluster, &points, ends.clone());
+        // A ball's middle is written within the box round its cluster's own points. Where they all slide far to one side,
+        // the middle that it had lies outside, and no ball will do. So one point more goes there, which no triangle uses.
+        let middle = off > LAMPS_OFF && points.len() < format::MAX_CLUSTER_POINTS;
+        if middle {
+            let place = o.c.center.map(|v| (v as f64 / 2f64.powi(unit as i32)).round() as i32);
+            points.push(Point { place, aim: NO_AIM, fine: [0; 3], fine_bits: 0, ..points[0] });
+            cluster.points += 1;
+            cluster.enclose(&points, ends.clone()).ok_or_else(|| bad("a cluster's ball is too large to write"))?;
+            off = keep_lamps(src, o, &mut cluster, &points, ends);
+        }
         sums.other_lamps += (off > 0.0) as usize;
         sums.lamps_off = sums.lamps_off.max(off);
         if !moves {
@@ -948,6 +958,9 @@ fn renew_group(src: &Source<'_>, plans: &[Vec<Plan>], g: u32) -> Result<(Group, 
         let first_point = near.points.len() as u32;
         if live != 0 {
             near.points.extend(p.order.points.iter().map(|&v| look(src, o, c.first_point as usize + v as usize, live, uv, &near.ranges, &lamps)));
+            if middle {
+                near.points.push(near.points[first_point as usize]);
+            }
         }
         near.clusters.push(Cluster {
             first_point,
@@ -1907,6 +1920,11 @@ fn looks(
     let live = near.map(|(c, g)| (c, g, g.points_of(c)));
     for (i, p) in points.iter().enumerate() {
         let at = p.at(c.unit);
+        // The one more point that a ball's middle may need: no triangle uses it, so it has no look.
+        let middle = (0..3).all(|k| (at[k] - o.c.center[k] as f64).abs() <= 2f64.powi(c.unit as i32) * 0.51 + 1e-4);
+        if i + 1 == points.len() && middle && !g.corners_of(c).contains(&(i as u8)) {
+            continue;
+        }
         let there = by.get(&[whole(at[0], 0), whole(at[1], 1), whole(at[2], 2)]).ok_or("a point in a new place")?;
         let good = |q: &&usize| {
             close(c, &g.ranges, p, **q)
@@ -1929,6 +1947,20 @@ mod tests {
         half::decode(half::encode(v))
     }
 
+    /// Why [`renew_group`] gives a cluster one point more: all of these slide 40 units to one side.
+    #[test]
+    fn a_balls_middle_needs_a_point_beside_it() {
+        let mut points: Vec<Point> = [[0, 0, 0], [8, 0, 0], [0, 8, 1]].map(|place| Point { place, ..Default::default() }).to_vec();
+        let ends = points.iter().map(|p| [p.place[0] as f64, p.place[1] as f64, 40.0]).collect::<Vec<_>>();
+        let want = [4.0, 4.0, 20.0, 21.0];
+        let mut c = Cluster { points: 3, ..Default::default() };
+        let off = |c: &Cluster, points: &[Point]| (0..3).map(|k| (c.ball_with(points)[k] as f64 - want[k]).abs()).fold(0.0, f64::max);
+        c.enclose_round(&points, ends.iter().copied(), Some(want)).unwrap();
+        assert!(off(&c, &points) > 18.0 && c.ball_with(&points)[3] > 1.8 * 21.0);
+        points.push(Point { place: [4, 4, 20], ..points[0] });
+        c.enclose_round(&points, ends.iter().copied(), Some(want)).unwrap();
+        assert!(off(&c, &points) < 0.1 && c.ball_with(&points)[3] < 1.1 * 21.0);
+    }
     #[test]
     fn small_values_beside_a_flame_stay() {
         let dim: Vec<f32> = (0..200).map(|i| halved(0.02 + 0.003 * i as f32)).chain([halved(1101.0), 0.0]).collect();

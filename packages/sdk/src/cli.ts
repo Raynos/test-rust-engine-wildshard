@@ -107,7 +107,7 @@ type Beside = keyof typeof besides;
 function save(what: Beside, text: string | undefined, pack: string): void {
   const to = `${pack.replace(/\.wspack$/, '')}.${what}`;
   if (!text) { rmSync(to, { force: true }); return; }
-  writeFileSync(to, text); console.log(`  wrote ${to}: ${text.split('\n').filter((l) => l && !/^((winds|water|cell|loose) \S+$|box |drum )/.test(l)).length} ${besides[what]}, ${thousands(text.length)} bytes`);
+  writeFileSync(to, text); console.log(`  wrote ${to}: ${text.split('\n').filter((l) => l && !/^((winds|water|cell|loose) \S+$|box |drum |open )/.test(l)).length} ${besides[what]}, ${thousands(text.length)} bytes`);
 }
 /** Beside the pack, or away with an old one if nothing carries people there. */
 async function saveCarries(open: OpenPack, folder: string, pack: string): Promise<void> {

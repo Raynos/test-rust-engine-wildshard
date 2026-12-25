@@ -122,8 +122,9 @@ export class Workings implements System {
   private buildOutside() {
     const g = this.game, footY = g.terrain.h(PITCH1.x + 0.6, PITCH1.z);
     const near = () => !g.interior && Math.abs(g.player.pos.x - 128) < 14 && Math.abs(g.player.pos.z - 90) < 14;
+    // (the scramble begins 0.6 m under the ground at its middle: at its right edge the ground lies that much lower, and whoever climbs down there would drop)
     climbFaces(g, [
-      { id: 'hw_scramble', kind: 'wall', x: PITCH1.x, z: PITCH1.z, nx: 1, nz: 0, half: PITCH1.half, y0: footY, y1: MOUTH.bench },
+      { id: 'hw_scramble', kind: 'wall', x: PITCH1.x, z: PITCH1.z, nx: 1, nz: 0, half: PITCH1.half, y0: footY - 0.6, y1: MOUTH.bench },
       { id: 'hw_ladder', kind: 'ladder', x: PITCH2.x, z: PITCH2.z, nx: 1, nz: 0, half: 0.45, y0: MOUTH.bench, y1: MOUTH.y, onTop: () => this.reachedMouth() },
     ], near);
     g.interact.add({ id: 'hw_mouth', pos: new THREE.Vector3(LIFT_X + 0.9, MOUTH.y + 1, MOUTH.z), radius: 3.4, icon: 'star', priority: 1,

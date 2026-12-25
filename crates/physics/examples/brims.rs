@@ -3,6 +3,9 @@
 //!
 //! Lists the places where it ends in open air: the ground beside the last cell is more than a metre lower than the
 //! water, and no wall stands between. Whoever walks there would swim in the air.
+//!
+//! A zone may say of one circle that its water is meant to end there, by a line `open x z radius` in its `.water`
+//! (`zone.water.open`). What is dry inside of it is left out, and told with its number and where it is.
 
 #[allow(dead_code)]
 mod zone;
@@ -18,6 +21,8 @@ const CELL: f32 = 2.0;
 /// Cells from the middle to the zone's edge. What lies beyond is the neighbour's.
 const EDGE: i32 = 125;
 const OPEN: f32 = 1.0;
+/// No circle may be wider: that of the Maelstrom in Driftwood, the one throat that is drawn.
+const WIDEST: f32 = 32.0;
 /// A cell beside the water, the water's height, and how far below it the ground is.
 type Open = ((i32, i32), f32, f32);
 const HERE: [Near; 1] = [Near {
@@ -29,7 +34,28 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let file = Zone::open(&args[0]);
     let solid = file.solid();
-    let water = Water::read(&std::fs::read_to_string(&args[1]).expect("the water")).expect("water");
+    let text = std::fs::read_to_string(&args[1]).expect("the water");
+    let water = Water::read(&text).expect("water");
+    let throats: Vec<Vec3> = (text.lines())
+        .filter_map(|l| l.strip_prefix("open "))
+        .map(|l| {
+            let n: Vec<f32> = l
+                .split(' ')
+                .map(|n| n.parse().expect("open x z radius"))
+                .collect();
+            Vec3::new(n[0], n[2], n[1])
+        })
+        .collect();
+    assert!(
+        throats.len() < 2,
+        "a zone may have one opening in its water, not {}",
+        throats.len()
+    );
+    assert!(
+        throats.iter().all(|t| t.y <= WIDEST),
+        "an opening wider than {WIDEST} m"
+    );
+    let meant = |at: Vec3| throats.iter().any(|t| (at - *t).with_y(0.0).length() < t.y);
     let mut touch = Touch::new();
     let mut page = Box::new([0u32; SLOT]);
     let mut fetch = |touch: &mut Touch, at: Vec3| {
@@ -42,9 +68,7 @@ fn main() {
                     Ask::Tables { zone } => touch.put_tables(zone, file.tables()),
                     Ask::Page { zone, page: p } => {
                         let stored = &file.pages[p as usize];
-                        solid
-                            .unpack(p as usize, stored, &mut page)
-                            .expect("a page");
+                        solid.unpack(p as usize, stored, &mut page).expect("a page");
                         touch.put_page(zone, p, Some(&page[..]));
                     }
                 }
@@ -52,7 +76,7 @@ fn main() {
         }
     };
     let place = |x: i32, z: i32| Vec3::new(x as f32 * CELL, 0.0, z as f32 * CELL);
-    let (mut cells, mut open, mut steps) = (0, vec![], 0);
+    let (mut cells, mut open, mut steps, mut left_out) = (0, vec![], 0, vec![]);
     let ball = Body::ball(0.05);
     for z in -EDGE..=EDGE {
         for x in -EDGE..=EDGE {
@@ -93,6 +117,8 @@ fn main() {
                 }
                 if next.is_some() {
                     steps += 1;
+                } else if meant(place(x, z)) {
+                    left_out.push(place(x, z));
                 } else {
                     open.push(((x, z), high, high - ground));
                 }
@@ -104,6 +130,22 @@ fn main() {
         args[0],
         open.len()
     );
+    for t in &throats {
+        let side = |v: fn(f32, f32) -> f32, of: fn(&Vec3) -> f32| {
+            left_out.iter().map(of).reduce(v).unwrap_or(f32::NAN)
+        };
+        println!(
+            "  left out: {} places in the circle round x {}, z {}, {} m wide to each side, that the zone says is open; they lie at x {}..{}, z {}..{}",
+            left_out.len(),
+            t.x,
+            t.z,
+            t.y,
+            side(f32::min, |p| p.x),
+            side(f32::max, |p| p.x),
+            side(f32::min, |p| p.z),
+            side(f32::max, |p| p.z)
+        );
+    }
     // Those within 3 cells of each other are one place.
     let mut left: HashSet<usize> = (0..open.len()).collect();
     while let Some(&first) = left.iter().min() {
@@ -125,10 +167,7 @@ fn main() {
         let all = || group.iter().map(|&i| open[i]);
         let range = |v: fn(Open) -> i32| {
             let list = || all().map(v);
-            (
-                list().min().unwrap_or(0) * 2,
-                list().max().unwrap_or(0) * 2,
-            )
+            (list().min().unwrap_or(0) * 2, list().max().unwrap_or(0) * 2)
         };
         let (xs, zs) = (range(|o| o.0.0), range(|o| o.0.1));
         let most = all().map(|o| o.2).fold(0.0, f32::max);
