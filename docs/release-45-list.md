@@ -148,12 +148,12 @@ advises to reload, the app to get it anew.
 **Shaders that only some browsers take.** Firefox and the Mac app read our shaders with a library called naga. It refuses
 some correct ones while it makes a pipeline, though it reads and checks the same text without complaint: 4 of 131 in 44,
 all in Signal Dunes, cured there in the zone's own text. A zone by somebody else can hit the same fault. The page's half
-of the cure is on the branch `nooverride44` (`8041dd1b`), not tested yet. Three checks, each through naga the whole way
-that a pipeline goes:
+of the cure and the first and third check are on the branch `nooverride44`, not built yet. Three checks, each through
+naga the whole way that a pipeline goes:
 
 1. **In the release checks:** every shader of all ten zones, with each version of naga that Firefox and the app use. By
-   hand for 44. Yes when the checks for a release run it by themselves, it says 0 refused, and it finds the 4 in the old
-   files of Signal Dunes.
+   hand for 44. Yes when the checks for a release run it by themselves, it says 0 refused, and it first refuses a small text
+   that has the fault. The old files of Signal Dunes can't show that any more: with the page's half of the cure they pass.
 2. **In the cook:** a shader that naga refuses is an error. Yes when a zone with such a shader isn't cooked, the message
    names the shader and the line in the author's own text, and all ten zones still cook.
 3. **In the unit tests of `crates/gpu`:** the engine's own shaders, `cover.wgsl` with its two constants among them. Yes when
