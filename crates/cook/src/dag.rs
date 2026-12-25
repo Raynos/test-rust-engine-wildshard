@@ -2630,6 +2630,11 @@ impl Builder<'_> {
         let far = step.error * self.scale;
         let near = far <= NEAR * 1.001;
         // In pixels: what is slimmer than this out there is nobody's care.
+        // TRIAL: the rules of 45, each by itself. OPEN for models that stand a few times, LASTS too, or for everything with `all`. CARE: from how many pixels on
+        // the thickness and the gaps of such a model are looked after.
+        static LASTS: std::sync::LazyLock<Option<bool>> = std::sync::LazyLock::new(|| std::env::var("THIN_LASTS").ok().map(|v| v == "all"));
+        static CARE: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| std::env::var("THIN_CARE").map_or(2.0, |v| v.parse().expect("a number")));
+        let lasts = LASTS.is_some_and(|all| all || self.few) && step.error * self.scale >= FAR_CARE * 0.999;
         let wide = if far >= FAR_CARE * 0.999 { if self.few { FEW_CARE } else { 2.0 } } else { 0.0 };
         // A hanging plant is mostly strands. Without them a curtain of it covers a seventh less, so it has no step after that of its beads.
         if self.hangs && far >= FAR_CARE * 0.999 {
@@ -2649,7 +2654,7 @@ impl Builder<'_> {
             whole: step.whole,
             own: own as f64 / grid,
             least: (2.0002 * before).max(step.least) as f64 / grid,
-            seen: if wide > 0.0 { wide } else if far >= HALF_CARE * 0.999 { 1.0 } else { 0.5 },
+            seen: if lasts { CARE.min(wide) } else if wide > 0.0 { wide } else if far >= HALF_CARE * 0.999 { 1.0 } else { 0.5 },
             beads: if beads { BEADS } else { 0.0 },
             together: FEW_TOGETHER && wide > 0.0 && self.few,
             carry: !step.whole,
@@ -2657,9 +2662,10 @@ impl Builder<'_> {
             // The far record has only so many points for a whole zone. A post that keeps its width there takes them from the land.
             parts: !self.plant && !(self.small && far >= CROWDED * 0.999) && step.target.is_none() && step.error * self.scale <= if self.hidden { HIDDEN } else { OLD_RULES } * 1.001,
             faint: if wide > 0.0 { wide / 1.7 } else { FAINT },
-            stays: false,
+            stays: lasts,
+            lasts,
             near,
-            strip: if wide > 0.0 { wide } else if far <= CROWDED * 1.001 { 0.5 } else { 1.0 },
+            strip: if lasts { CARE.min(wide) } else if wide > 0.0 { wide } else if far <= CROWDED * 1.001 { 0.5 } else { 1.0 },
             tells: self.hidden && step.target.is_none() && step.error * self.scale > HIDDEN * 1.001,
         };
         let is_locked = |k| locked.binary_search(&k).is_ok();
@@ -2729,6 +2735,21 @@ impl Builder<'_> {
             error = error.max(bare(&s));
         } else if beads {
             error = step.error;
+        }
+        // A model that stands once or a few times is looked at as one thing, and it costs little to keep it whole: while a
+        // step would open something that one sees, it begins further off, and if that doesn't help the finer form stays.
+        static OPEN: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| std::env::var("THIN_OPEN").is_ok());
+        if *OPEN && self.few && target.is_none() {
+            let place = |p: [u32; 3]| grid_vec(p).as_vec3();
+            let fine: Vec<_> = mesh.tris.iter().map(|t| t.map(|v| place(mesh.verts[v as usize].pos))).collect();
+            let now: Vec<_> = mesh.tris.iter().map(|t| t.map(|v| place(s.pos[s.to[v as usize] as usize]))).collect();
+            error = error.min(step.error).max(2.0 * before);
+            while crate::gaps::open(&fine, &now, (f64::from(error) / grid / 1.7) as f32, &self.surfaces.looks) {
+                if error >= step.error {
+                    return None;
+                }
+                error = (error * 1.25).min(step.error);
+            }
         }
         Some(Result_ {
             targets,

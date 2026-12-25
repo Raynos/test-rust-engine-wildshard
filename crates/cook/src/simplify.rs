@@ -61,6 +61,9 @@ pub struct Goal {
     pub faint: f64,
     /// But not where something would vanish as a whole or fall in two by it: see `Work::hold_together`.
     pub stays: bool,
+    /// And not where a part as long as an error would go, though it hangs on one thing only: a rail on its floor, a strut on
+    /// its mast. What is slimmer than a pixel goes all the same.
+    pub lasts: bool,
     /// Near by, whatever is narrower than `SLIM` errors keeps its width, long or not, and no place may lose what is seen
     /// of it. That holds best, but further away a zone would have several times the triangles.
     pub near: bool,
@@ -110,6 +113,11 @@ const NARROW: f64 = 0.4;
 const SLIM: f64 = 4.0;
 /// And it's at least this many times as long as it's wide. A house far away or a sill on a wall isn't slim.
 const LONG: f64 = 3.0;
+/// From so many sides one looks at a cut through what is slim, half the way round, and up to so many pixels of width.
+const ACROSS: usize = 8;
+const LASTING: f64 = 4.0;
+/// So much of its width may go in a step where it's slimmer than a pixel from that side. Where it's wider a pixel has to be left.
+const CUT: f64 = 0.95;
 /// What lies side by side is looked after from this share of the width on that a single part needs: the faces of a beam that
 /// aren't joined, each of them narrower than the beam.
 const TOGETHER: f64 = 0.75;
@@ -297,6 +305,9 @@ struct Work<'a> {
     beads: Vec<bool>,
     /// By place: it's on something slim or on a board, so what is seen of it has to stay, see `keeps`.
     slim: Vec<bool>,
+    /// By place, with `Goal::lasts`: which way what is slim there runs, and how wide it is across that at first, from `ACROSS`
+    /// sides. `None` where it isn't slim, too slim, or wider than `LASTING` pixels.
+    strand: Vec<Option<(DVec3, [f64; ACROSS])>>,
     /// How much looks count, up to 1: see `Goal::fair`.
     fade: f64,
 }
@@ -653,6 +664,7 @@ impl<'a> Work<'a> {
             wide: vec![],
             dust: Vec::new(),
             some_slim: false,
+            strand: Vec::new(),
             beads: Vec::new(),
             slim: vec![false; if goal.parts { keys.len() } else { 0 }],
         };
@@ -664,7 +676,8 @@ impl<'a> Work<'a> {
             // Without `stays` what is faint is nobody's care.
             w.some_slim = all.iter().any(|a| a.0 > 1.0 && (goal.stays || a.1 >= limit));
             w.faint = all.iter().map(|a| a.1 < limit).collect();
-            w.dust = all.iter().map(|a| a.1 < 0.5 * limit).collect();
+            let dust = if goal.lasts { limit.min(goal.budget / 1.7) } else { 0.5 * limit };
+            w.dust = all.iter().map(|a| a.1 < dust).collect();
             if goal.together && w.faint.contains(&true) {
                 for p in w.together(limit) {
                     (w.faint[p], w.dust[p]) = (false, false);
@@ -677,6 +690,10 @@ impl<'a> Work<'a> {
             }
             if goal.stays {
                 w.hold_together();
+            }
+            if goal.lasts {
+                let most = LASTING / 1.7 * goal.budget;
+                w.strand = (0..keys.len()).map(|p| (!w.faint[p]).then(|| w.strand(p, all[p].1.min(0.5 * most), most)).flatten()).collect();
             }
             for (s, _) in w.strict.iter_mut().zip(&w.faint).filter(|f| *f.1) {
                 *s = 1.0;
@@ -1209,7 +1226,8 @@ impl<'a> Work<'a> {
         for p in 0..self.at.len() {
             if self.faint[p] {
                 let &(beside, holds, lo, hi) = &parts[&root[p]];
-                self.faint[p] = !holds && (beside != u32::MAX || (hi - lo).length() < budget) || self.dust[p];
+                let short = (hi - lo).length() < budget;
+                self.faint[p] = !holds && (beside != u32::MAX && !self.goal.lasts || short) || self.dust[p];
             }
         }
     }
@@ -1286,11 +1304,16 @@ impl<'a> Work<'a> {
     /// How wide what is around a place is, as far as `wide` lets one see: from there on it's no matter.
     /// How long, too.
     fn width(&self, p: usize, wide: f64) -> (f64, f64) {
+        let s = self.extent(p, wide);
+        (s.0, s.1)
+    }
+    /// And which way it's longest.
+    fn extent(&self, p: usize, wide: f64) -> (f64, f64, DVec3) {
         let at = self.pos[p];
         let reach = 1.25 * wide;
         let (mut seen, mut next, mut near) = (FxHashSet::from_iter([p]), std::collections::VecDeque::from([p]), vec![at]);
         let mut look = 8;
-        let mut width = (0.0, 0.0);
+        let mut width = (0.0, 0.0, DVec3::ZERO);
         while let Some(o) = next.pop_front() {
             for k in self.neighbours(o) {
                 let (from, to) = (self.pos[o], self.pos[k]);
@@ -1308,8 +1331,7 @@ impl<'a> Work<'a> {
             }
             if near.len() >= look || next.is_empty() {
                 look = near.len() * 2;
-                let s = crate::levels::sizes(&near);
-                width = (s.0, s.1);
+                width = crate::levels::sizes(&near);
                 if width.1 >= wide {
                     break;
                 }
@@ -1397,10 +1419,130 @@ impl<'a> Work<'a> {
         }
         self.turns_none(p, q) && self.keeps(p, q)
     }
+    /// Which way what is slim around a place runs, and how wide a cut through it is just beside the place. The narrowest cut
+    /// tells, not `strictness`: that looks far around, and close to what a pole stands on it's as wide as that.
+    fn strand(&self, p: usize, wide: f64, most: f64) -> Option<(DVec3, [f64; ACROSS])> {
+        let mut ways = vec![self.extent(p, 1.5 * wide).2, self.extent(p, 3.0 * wide).2];
+        ways.extend(self.neighbours(p).iter().map(|&n| (self.pos[n] - self.pos[p]).normalize_or_zero()));
+        let whole = |c: &[f64; ACROSS]| c.iter().sum::<f64>();
+        let widest = |c: &[f64; ACROSS]| c.iter().fold(0.0, |a: f64, b| a.max(*b));
+        let mut best: Option<(DVec3, [f64; ACROSS])> = None;
+        for along in ways.into_iter().filter(|a| *a != DVec3::ZERO) {
+            // On either side, since a place may be at an end.
+            let cuts = [-0.02, 0.02].map(|s| self.cut(&self.around[p], self.pos[p].dot(along) + s * wide, along, None));
+            let cut = if whole(&cuts[0]) > whole(&cuts[1]) { cuts[0] } else { cuts[1] };
+            let across = widest(&cut);
+            if across > 0.0 && across < most && best.is_none_or(|b| across < widest(&b.1)) && self.runs(p, along, LONG * across) {
+                best = Some((along, cut));
+            }
+        }
+        best
+    }
+    /// Whether what a place is on goes on so far along a way, to one side or to both.
+    fn runs(&self, p: usize, along: DVec3, far: f64) -> bool {
+        let from = self.pos[p];
+        let (mut seen, mut next, mut span) = (FxHashSet::from_iter([p]), vec![p], (0.0, 0.0));
+        while let Some(o) = next.pop() {
+            for k in self.neighbours(o) {
+                let to = self.pos[k] - from;
+                let d = to.dot(along);
+                if (to - along * d).length() > 0.5 * far {
+                    continue;
+                }
+                span = (d.min(span.0), d.max(span.1));
+                if span.1 - span.0 >= far {
+                    return true;
+                }
+                if seen.len() < 256 && seen.insert(k) {
+                    next.push(k);
+                }
+            }
+        }
+        false
+    }
+    /// How wide what hangs together with some triangles is where a plane across `along` cuts it, from `ACROSS` sides, once the
+    /// first of `moved` lies on the second.
+    fn cut(&self, start: &[u32], height: f64, along: DVec3, moved: Option<(usize, usize)>) -> [f64; ACROSS] {
+        let on = |k: usize| moved.map_or(k, |(p, q)| if k == p { q } else { k });
+        let (u, v) = along.any_orthonormal_pair();
+        let sides: [DVec3; ACROSS] = std::array::from_fn(|i| {
+            let a = i as f64 / ACROSS as f64 * std::f64::consts::PI;
+            u * a.cos() + v * a.sin()
+        });
+        let mut span = [(f64::MAX, f64::MIN); ACROSS];
+        let (mut seen, mut next) = (FxHashSet::default(), start.to_vec());
+        while let Some(t) = next.pop() {
+            if !self.alive[t as usize] || !seen.insert(t) || seen.len() > 256 {
+                continue;
+            }
+            let c = self.corners(t);
+            let k = c.map(on);
+            if k[0] == k[1] || k[1] == k[2] || k[2] == k[0] {
+                // It closes up, and what lay on either side of it now lies side by side.
+                if let Some((p, q)) = moved {
+                    next.extend(self.around[p].iter().chain(&self.around[q]).filter(|t| !seen.contains(t)));
+                }
+                continue;
+            }
+            for i in 0..3 {
+                let (a, b) = (k[i], k[(i + 1) % 3]);
+                let (x, y) = (self.pos[a], self.pos[b]);
+                let (h, l) = (x.dot(along) - height, y.dot(along) - height);
+                if h * l >= 0.0 {
+                    continue;
+                }
+                let at = x + (y - x) * (h / (h - l));
+                for (r, s) in span.iter_mut().zip(&sides) {
+                    let d = at.dot(*s);
+                    *r = (r.0.min(d), r.1.max(d));
+                }
+                // On to what shares this edge.
+                let has = |t: &&u32| { let c = self.corners(**t).map(on); c.contains(&a) && c.contains(&b) };
+                let near = |k: usize| self.around[k].iter().filter(has);
+                next.extend(near(a));
+                next.extend(near(b));
+                if let Some((p, q)) = moved && (a == q || b == q) {
+                    next.extend(near(p));
+                }
+            }
+        }
+        span.map(|r| (r.1 - r.0).max(0.0))
+    }
+    /// Whether what is slim stays wide enough all along what changes: a pixel from each side from which it was that wide, and
+    /// otherwise nearly what it was. A strip that turns has an edge somewhere, and there one looks through it.
+    fn unbroken(&self, p: usize, q: usize) -> bool {
+        if self.strand.is_empty() {
+            return true;
+        }
+        let pixel = self.goal.budget / 1.7;
+        let near = self.neighbours(p);
+        let mut start: Vec<u32> = near.iter().chain([&p]).flat_map(|&k| self.around[k].iter().copied()).collect();
+        start.sort_unstable();
+        start.dedup();
+        near.iter().chain([&p]).all(|&n| {
+            // Whichever of the two is wider tells: one may be at an end.
+            let whole = |s: &(DVec3, [f64; ACROSS])| s.1.iter().sum::<f64>();
+            let Some((along, wide)) = self.strand[p].into_iter().chain(self.strand[n]).max_by(|a, b| whole(a).total_cmp(&whole(b))) else {
+                return true;
+            };
+            let (h, to) = (self.pos[n].dot(along), self.pos[q].dot(along));
+            // Nothing lies between places at about the same height.
+            (h - to).abs() < 0.1 * pixel || [0.1, 0.3, 0.5, 0.7, 0.9].iter().all(|s| {
+                let now = self.cut(&start, to + (h - to) * s, along, Some((p, q)));
+                now.iter().zip(&wide).all(|(now, was)| *was < 0.5 * pixel || *now >= (CUT * was).min(pixel))
+            })
+        })
+    }
     /// Whether what is around `p` and `q` can still be seen from every side after `p` has become `q`. Without this a
     /// post thinner than the error folds into a line in its middle, and only its ends stay.
     fn keeps(&self, p: usize, q: usize) -> bool {
-        if !self.goal.parts || self.faint[p] || !self.slim[p] && !self.slim[q] {
+        if !self.goal.parts || self.faint[p] {
+            return true;
+        }
+        if !self.unbroken(p, q) {
+            return false;
+        }
+        if !self.slim[p] && !self.slim[q] {
             return true;
         }
         let mut list = self.neighbours(p);
@@ -1978,6 +2120,7 @@ mod tests {
             parts,
             faint: 0.05,
             stays: true,
+            lasts: false,
             near: false,
             tells: false,
             strip: 0.0,
@@ -2319,6 +2462,108 @@ mod tests {
         // It may end in a point less than an error from the head.
         let thin = (5..50).flat_map(|i| width(&left, WIDE as f64 + 0.37 + 100.0 * i as f64)).fold(f64::MAX, f64::min);
         assert!(thin > 2.0, "{thin} wide at its thinnest");
+    }
+
+    /// A pole that stands on a block and carries nothing, at an error of 1,000, which is 1.7 pixels.
+    #[test]
+    fn a_pole_on_one_thing_stays_while_it_is_a_pixel_wide() {
+        let run = |across: f64, lasts, care: f64| {
+            let pole = tube(6, 20, across, 9000.0);
+            let v = |i: u32| plain([WIDE - 2000 + 4000 * (i & 1), WIDE - 4000 + 4000 * (i >> 1 & 1), WIDE - 2000 + 4000 * (i >> 2)]);
+            let block = [[0, 1, 3], [0, 3, 2], [4, 7, 5], [4, 6, 7], [0, 5, 1], [0, 4, 5], [2, 3, 7], [2, 7, 6], [0, 2, 6], [0, 6, 4], [1, 5, 7], [1, 7, 3]].map(|t| t.map(v));
+            let ring: Vec<Vert> = pole.iter().flatten().filter(|v| v.pos[1] == WIDE).copied().collect();
+            let mut tris = pole.clone();
+            tris.push([ring[0], *ring.iter().find(|v| v.pos != ring[0].pos).unwrap(), block[6][0]]);
+            tris.extend(block);
+            let mesh = Mesh::build(tris.into_iter());
+            let left = made(&mesh, &|_| false, Goal { faint: 2.0 / 1.7, stays: lasts, lasts, strip: care, seen: care, ..goal(1000.0, true) });
+            // As the eye has it where this step begins to be drawn: a picture whose pixel is 1/1.7 of the error, from 16 sides,
+            // the grid of its pixels shifted a quarter of a pixel at a time. A row is empty if no pixel's middle in it is covered.
+            let pixel = 1000.0 / 1.7;
+            let rows = |tris: &[[Vert; 3]], side: usize, shift: usize| -> Vec<Vec<bool>> {
+                let a = side as f64 / 16.0 * std::f64::consts::TAU;
+                let flat = |v: Vert| { let p = grid_vec(v.pos) - WIDE as f64; [(p.x * a.cos() + p.z * a.sin()) / pixel + 24.0 + (shift % 4) as f64 / 4.0, p.y / pixel + (shift / 4) as f64 / 4.0] };
+                let mut out = vec![vec![false; 48]; 17];
+                for t in tris {
+                    let q = t.map(flat);
+                    let cross = |a: [f64; 2], b: [f64; 2], c: [f64; 2]| (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+                    let way = cross(q[0], q[1], q[2]);
+                    for (y, row) in out.iter_mut().enumerate() {
+                        for (x, spot) in row.iter_mut().enumerate() {
+                            let c = [x as f64 + 0.5, y as f64 + 0.5];
+                            *spot |= way != 0.0 && (0..3).all(|k| cross(q[k], q[(k + 1) % 3], c) * way >= 0.0);
+                        }
+                    }
+                }
+                out
+            };
+            // The pole is 15 pixels long: its first and its last are left out, where its ends may lie on either side of a pixel.
+            let (mut looks, mut holes, mut most, mut own) = (0, 0, 0, 0);
+            let mut middle = (0, 0);
+            for (side, shift) in (0..16).flat_map(|s| (0..16).map(move |o| (s, o))) {
+                let (was, now) = (rows(&pole, side, shift), rows(&left, side, shift));
+                let mut run = 0;
+                for y in 1..14 {
+                    let (there, gone) = (was[y].contains(&true), !now[y].contains(&true));
+                    looks += there as usize;
+                    own += !there as usize;
+                    run = if there && gone { run + 1 } else { 0 };
+                    holes += (run > 0) as usize;
+                    most = most.max(run);
+                    // Not joined to what is missing at an end.
+                    if (4..11).contains(&y) && run > 0 {
+                        middle = (middle.0 + 1, middle.1.max(run));
+                    }
+                }
+            }
+            // And the least width at any height, seen from the side that shows least, in pixels.
+            let thin = |tris: &[[Vert; 3]]| (0..80).map(|i| {
+                let y = WIDE as f64 + 600.37 + 100.0 * i as f64;
+                let least = (0..8).map(|s| {
+                    let a = s as f64 / 8.0 * std::f64::consts::PI;
+                    let mut r = (f64::MAX, f64::MIN);
+                    for t in tris {
+                        let p = t.map(|v| grid_vec(v.pos));
+                        for k in 0..3 {
+                            let (a0, b0) = (p[k], p[(k + 1) % 3]);
+                            if (a0.y - y) * (b0.y - y) < 0.0 {
+                                let q = a0 + (b0 - a0) * ((y - a0.y) / (b0.y - a0.y));
+                                let d = q.x * a.cos() + q.z * a.sin();
+                                r = (r.0.min(d), r.1.max(d));
+                            }
+                        }
+                    }
+                    (r.1 - r.0).max(0.0) / pixel
+                }).fold(f64::MAX, f64::min);
+                (least, 600 + 100 * i)
+            }).fold((f64::MAX, 0), |a, b| if b.0 < a.0 { b } else { a });
+            let (before, after) = (thin(&pole), thin(&left));
+            println!("{across} across = {:.2} pixels, lasts {lasts} care {care}: {holes} of {looks} rows empty, {most} in a row at most, in the middle {} and {} ({own} empty in the source); narrowest {:.2} pixels at height {} of 9000, source {:.2}; {} triangles of {}", across / pixel, middle.0, middle.1, after.0, after.1, before.0, left.len(), mesh.tris.len());
+            if let Ok(to) = std::env::var("THIN_PICTURE") {
+                // Six sides: left the pole as it was, right what is left.
+                let mut text = format!("P3 {} 17 255\n", 6 * 98);
+                let sides: Vec<_> = (0..6).map(|s| (rows(&pole, s * 2, 5), rows(&left, s * 2, 5))).collect();
+                for y in (0..17).rev() {
+                    for (was, now) in &sides {
+                        for (r, c) in [(was, "230 200 140 "), (now, "255 255 255 ")] {
+                            r[y].iter().for_each(|b| text += if *b { c } else { "0 0 0 " });
+                            text += "70 70 90 ";
+                        }
+                    }
+                    text += "\n";
+                }
+                std::fs::write(format!("{to}/pole-{across}-{lasts}-{care}.ppm"), text).unwrap();
+            }
+            (holes, most, after.0, left.len())
+        };
+        let without = run(700.0, false, 2.0);
+        assert!(without.1 >= 3, "without the rule it goes");
+        for across in [620.0, 700.0, 800.0, 900.0, 1000.0, 1100.0, 1200.0, 1500.0, 2000.0] {
+            let with = run(across, true, 1.0);
+            assert_eq!(with.0, 0, "{across}: {with:?}");
+        }
+        // What is under a pixel may still go.
+        assert!(run(400.0, true, 1.0).3 < 60);
     }
 
     #[test]

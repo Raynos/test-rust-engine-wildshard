@@ -10,6 +10,8 @@ use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 const ROUND: usize = 4;
 /// So many missing spots in a row are a gap.
 const ROW: usize = 3;
+/// In a model that stands once or a few times nothing may be open that is this wide and this long, in pixels.
+const OPEN: [f32; 2] = [0.7, 8.0];
 /// A picture with more spots than this costs more than it can show.
 const LARGEST: usize = 1 << 24;
 
@@ -22,6 +24,10 @@ pub struct Looks {
     found: AtomicU64,
 }
 impl Looks {
+    /// Whether a gap was found where one picture is too large: a check without that look says nothing there.
+    pub fn too_near(&self) -> bool {
+        self.found.load(Relaxed) > 0
+    }
     pub fn note(&self) -> String {
         let [all, large, coarser, found] = [&self.all, &self.large, &self.coarser, &self.found].map(|n| n.load(Relaxed));
         format!("gaps in narrow things: {all} looks, {large} of them from too near for one picture: {coarser} of these coarser at first, {found} with a gap; none skipped")
@@ -38,16 +44,29 @@ pub fn gaps(fine: &[[Vec3; 3]], now: &[[Vec3; 3]], narrow: &[bool], pixel: f32, 
     if list.iter().all(|&t| fine[t] == now[t]) {
         return Vec::new();
     }
-    let mut all: Vec<u32> = SIDES.into_par_iter().flat_map_iter(|to| from_side(Vec3::from_array(to).normalize(), fine, now, &list, pixel / 2.0, (seen * std::f32::consts::SQRT_2).ceil() as usize, looks)).collect();
+    let mut all: Vec<u32> = SIDES.into_par_iter().flat_map_iter(|to| from_side(Vec3::from_array(to).normalize(), fine, now, &list, pixel / 2.0, spots(seen), 0.0, looks)).collect();
     all.sort_unstable();
     all.dedup();
     all
 }
 
-fn from_side(to: Vec3, fine: &[[Vec3; 3]], now: &[[Vec3; 3]], list: &[usize], sample: f32, wide: usize, looks: &Looks) -> Vec<u32> {
+/// How many spots of half a pixel something so many pixels wide covers at least, whichever way it runs.
+fn spots(pixels: f32) -> usize {
+    (pixels * std::f32::consts::SQRT_2).ceil() as usize
+}
+
+/// Whether anything is gone, narrow or not, that one sees from `pixel` on: see `OPEN`.
+pub fn open(fine: &[[Vec3; 3]], now: &[[Vec3; 3]], pixel: f32, looks: &Looks) -> bool {
+    let list: Vec<usize> = (0..fine.len()).filter(|&t| fine[t] != now[t]).collect();
+    let side = |to: &[f32; 3]| !from_side(Vec3::from_array(*to).normalize(), fine, now, &list, pixel / 2.0, spots(OPEN[0]), 2.0 * OPEN[1], looks).is_empty();
+    !list.is_empty() && SIDES.par_iter().any(side)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn from_side(to: Vec3, fine: &[[Vec3; 3]], now: &[[Vec3; 3]], list: &[usize], sample: f32, wide: usize, long: f32, looks: &Looks) -> Vec<u32> {
     looks.all.fetch_add(1, Relaxed);
     let look = |list: &[usize], how: Look| look(to, fine, now, list, how);
-    let full = Look { sample, wide, round: ROUND, touched: None };
+    let full = Look { sample, wide, long, round: ROUND, touched: None };
     if let Some(found) = look(list, full) {
         return found;
     }
@@ -77,7 +96,7 @@ fn from_side(to: Vec3, fine: &[[Vec3; 3]], now: &[[Vec3; 3]], list: &[usize], sa
     let mut coarse = sample.max((hi - lo).max_element() / LARGEST as f32).max(f32::MIN_POSITIVE);
     let found = loop {
         let as_coarse = |spots: usize| ((spots as f32 * sample / coarse).ceil() as usize).max(1);
-        if let Some(found) = look(&moved, Look { sample: coarse, wide: as_coarse(wide), round: as_coarse(ROUND), touched: Some(thin) }) {
+        if let Some(found) = look(&moved, Look { sample: coarse, wide: as_coarse(wide), long: long * sample / coarse, round: as_coarse(ROUND), touched: Some(thin) }) {
             break found;
         }
         coarse *= 1.1;
@@ -106,12 +125,13 @@ fn is_there(t: &[Vec3; 3], thin: f32) -> bool {
     normal(t).length() > thin * longest
 }
 
-/// `sample`: how wide a spot is. `wide` and `round` are in spots. `touched`: a triangle covers every spot that it
+/// `sample`: how wide a spot is. `wide`, `long` and `round` are in spots, `long` from corner to corner. `touched`: a triangle covers every spot that it
 /// touches, instead of those whose middle it covers, and is there at all if it is wider than this.
 #[derive(Clone, Copy)]
 struct Look {
     sample: f32,
     wide: usize,
+    long: f32,
     round: usize,
     touched: Option<f32>,
 }
@@ -163,7 +183,7 @@ fn rows(q: [Vec2; 3], touched: bool, [w, h]: [usize; 2], mut put: impl FnMut(usi
 
 /// None if the picture would be too large.
 fn look(to: Vec3, fine: &[[Vec3; 3]], now: &[[Vec3; 3]], list: &[usize], how: Look) -> Option<Vec<u32>> {
-    let Look { sample, wide, round: beside, touched } = how;
+    let Look { sample, wide, long, round: beside, touched } = how;
     let (right, up) = to.any_orthonormal_pair();
     let flat = |t: &[Vec3; 3]| t.map(|p| Vec2::new(p.dot(right), p.dot(up)) / sample);
     let (lo, hi) = list.iter().flat_map(|&t| flat(&fine[t])).fold((Vec2::MAX, Vec2::MIN), |r, p| (r.0.min(p), r.1.max(p)));
@@ -225,7 +245,8 @@ fn look(to: Vec3, fine: &[[Vec3; 3]], now: &[[Vec3; 3]], list: &[usize], how: Lo
                 }
             }
         }
-        if whole && (b[0] - a[0]).max(b[1] - a[1]) + 1 >= ROW {
+        let size = [0, 1].map(|k| b[k] - a[k] + 1);
+        if whole && size[0].max(size[1]) >= ROW && (size[0] as f32).hypot(size[1] as f32) >= long {
             all.extend(spot.into_iter().map(|t| t - 1));
         }
     }
@@ -269,6 +290,20 @@ mod tests {
         assert!(gaps(&whole, &ring(18), &narrow, 0.05, 2.0).is_empty());
         // What isn't narrow is another rule's.
         assert!(gaps(&whole, &ring(21), &[false; 48], 0.02, 0.5).is_empty());
+    }
+
+    #[test]
+    fn what_is_open_is_as_wide_and_as_long_as_one_sees() {
+        let (whole, looks) = (ring(24), Looks::default());
+        let is_open = |now: &[[Vec3; 3]], pixel| open(&whole, now, pixel, &looks);
+        assert!(!is_open(&whole, 0.02));
+        // 30 cm of a ring 6 cm wide: 15 by 3 pixels, 10 by 2, then 6 by 1.2.
+        assert!(is_open(&ring(21), 0.02));
+        assert!(!is_open(&ring(21), 0.03));
+        // A half of the ring is long enough from far off, but there it's a third of a pixel wide.
+        assert!(is_open(&ring(12), 0.06) && !is_open(&ring(12), 0.2));
+        // And from so near that the picture is too large.
+        assert!(is_open(&ring(21), 1e-6) && !is_open(&whole, 1e-6));
     }
 
     /// From so near that the picture is too large, the check once said nothing at all.
