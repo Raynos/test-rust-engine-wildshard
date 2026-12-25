@@ -67,6 +67,37 @@ pub fn tiles(f: &FieldRow, map: &[Sample]) -> Vec<Tile> {
     out
 }
 
+/// How far each field of a zone stands whole, in metres and in the order of the zone's file.
+/// Mossgate's are as in the room it comes from, whose meadow is whole to 45 m ahead of the eye and gone
+/// at 54 m; here the grass is gone at 60 m. Who isn't named has an eighth of its reach, and so have
+/// all where the card has room only for the maps near the camera, as on phones: nobody has timed
+/// more plants there.
+const WHOLE: [(&str, &[f32]); 1] = [("mossgate", &[45.0; 4])];
+
+/// The word of `FieldRow::reserved` that says how many times as far out as an eighth of its reach a field
+/// stands whole. The files have 0 there, which counts as once. `wgsl/grow.wgsl` reads it as well. (It has no
+/// name in crates/format because the tables of all zones go by the files there.)
+const FURTHER: usize = 1;
+
+/// Tells a zone's fields how far they stand whole.
+pub fn stand_whole(zone: &str, near_only: bool, fields: &mut [FieldRow]) {
+    let own = WHOLE
+        .iter()
+        .find(|w| w.0 == zone && !near_only)
+        .map_or(&[][..], |w| w.1);
+    for (i, f) in fields.iter_mut().enumerate() {
+        f.reserved[FURTHER] = own
+            .get(i)
+            .map_or(0, |metres| (metres * 8.0 / f.reach).to_bits());
+    }
+}
+
+/// How many times as far out as an eighth of its reach it stands whole.
+fn further(f: &FieldRow) -> f32 {
+    let own = f32::from_bits(f.reserved[FURTHER]);
+    if own > 0.0 { own } else { 1.0 }
+}
+
 /// Seconds in which a field spreads from the eye to its full reach.
 const SPREAD_S: f32 = 1.0;
 
@@ -104,7 +135,7 @@ pub fn blocks(
     out: &mut Vec<FieldJob>,
 ) -> u32 {
     let (first, size) = grid(f);
-    let n = f.plants();
+    let (n, more) = (f.plants(), further(f));
     let mut lost = 0;
     let from = eye.at + eye.detail;
     let range = |i: usize| {
@@ -122,7 +153,7 @@ pub fn blocks(
             let max = Vec3::new(min.x + TILE, t.high, min.z + TILE);
             let away = (from - from.clamp(min, max)).length();
             // A plant stands while its rank is below this.
-            let rank = f.thin_more(away, eye.more).keep * 1.1;
+            let rank = f.thin_more(away, eye.more * more).keep * 1.1;
             if rank <= 0.0 {
                 continue;
             }
@@ -204,10 +235,81 @@ mod tests {
         assert_eq!(t[25].density, 1.0);
     }
 
+    #[test]
+    fn only_the_named_zones_stand_whole_further_out() {
+        let rows = |reaches: &[f32]| -> Vec<FieldRow> {
+            let row = |&reach| FieldRow {
+                reach,
+                ..meadow().0
+            };
+            reaches.iter().map(row).collect()
+        };
+        let mut moss = rows(&[60.0, 160.0, 160.0, 160.0]);
+        let phone = moss.clone();
+        stand_whole("mossgate", false, &mut moss);
+        for f in &moss {
+            assert_eq!(f.thin_more(44.9, further(f)).keep, 1.0);
+            assert!(f.thin_more(45.5, further(f)).keep < 1.0);
+            assert_eq!(f.thin_more(f.reach, further(f)).keep, 0.0);
+        }
+        let was = rows(&[160.0, 90.0, 80.0, 220.0, 170.0, 130.0, 130.0, 130.0, 130.0]);
+        for zone in [
+            "village",
+            "nalati",
+            "cratefall",
+            "pine-hollow",
+            "a new zone",
+            "",
+        ] {
+            let mut now = was.clone();
+            stand_whole(zone, false, &mut now);
+            assert_eq!(now, was, "{zone}");
+            assert!(now.iter().all(|f| further(f) == 1.0), "{zone}");
+        }
+        stand_whole("mossgate", true, &mut moss);
+        assert_eq!(moss, phone);
+    }
+
+    /// How many metres ahead of the eye a tenth of the leaves is missing first, up to 60, when detail is
+    /// judged from `judged` metres ahead.
+    fn thins_at(f: &FieldRow, judged: f32) -> Option<u32> {
+        let n = f.plants();
+        (1..60).find(|&m| {
+            let t = f.thin_more((m as f32 - judged).abs(), further(f));
+            let grown = |i| t.grown(f.plant(3, i, n).rank).powi(2);
+            (0..n).map(grown).sum::<f32>() < 0.9 * n as f32
+        })
+    }
+
+    /// The hill at one's feet as much as the slope across the valley.
+    #[test]
+    fn mossgates_grass_is_thick_from_the_eye_to_45_metres() {
+        let mut f = [FieldRow {
+            reach: 60.0,
+            per_m2: 13.8,
+            ..meadow().0
+        }];
+        // Judged at a tree 37 m away, as in a trial picture, the far slope was thick and the hill
+        // under the camera bare. That was the test's doing: a player's detail is judged from the eye.
+        assert_eq!(thins_at(&f[0], 37.0), Some(1));
+        assert_eq!(f[0].thin(0.0).keep, 1.0);
+        let before = thins_at(&f[0], 0.0).unwrap();
+        assert!((7..10).contains(&before), "{before}");
+        stand_whole("mossgate", false, &mut f);
+        let now = thins_at(&f[0], 0.0).unwrap();
+        assert!((45..50).contains(&now), "{now}");
+    }
+
     /// Every plant the shader would show is in one of the blocks.
     #[test]
     fn no_plant_that_stands_is_left_out() {
-        let (f, map) = meadow();
+        all_that_stand_are_named(0.0);
+        all_that_stand_are_named(6.0);
+    }
+
+    fn all_that_stand_are_named(own: f32) {
+        let (mut f, map) = meadow();
+        f.reserved[FURTHER] = own.to_bits();
         let t = tiles(&f, &map);
         let at = Vec3::new(30.0, 2.0, 0.0);
         // Looks east.
@@ -237,7 +339,7 @@ mod tests {
                     let pos = Vec3::new(place(0), 0.0, place(1));
                     let bare = pos.x < 1.0 || pos.x > 100.0 || pos.z.abs() > 50.0;
                     let away = (pos - at).length();
-                    if bare || pos.x < at.x || f.thin(away).grown(p.rank) <= 0.0 {
+                    if bare || pos.x < at.x || f.thin_more(away, further(&f)).grown(p.rank) <= 0.0 {
                         continue;
                     }
                     standing += 1;

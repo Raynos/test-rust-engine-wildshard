@@ -661,8 +661,16 @@ impl World {
             ("blocks", (threes + blocks).into()),
         ];
         gpu::js::step("laid", gpu::js::obj(&laid).into());
+        world.stand_whole();
         world.fill(r).await?;
         Ok(world)
+    }
+
+    /// Tells all fields of plants how far they stand whole, whenever some came or the tables are new.
+    fn stand_whole(&mut self) {
+        for k in &mut self.kinds {
+            plants::stand_whole(&k.name, self.tables.near_only(), &mut k.facts.fields);
+        }
     }
 
     /// The canvas has another size.
@@ -678,6 +686,7 @@ impl World {
         if next.as_ref().is_some_and(is_bare) {
             if let Some(o) = next.filter(|o| !o.bare) {
                 self.kinds[o.kind].dress(o);
+                self.stand_whole();
             }
             return;
         }
@@ -688,6 +697,7 @@ impl World {
         };
         let kind = o.kind;
         self.kinds[kind].open(o);
+        self.stand_whole();
         self.brain.opened(kind as u32);
         self.measure_grades(at.cell);
     }
@@ -725,6 +735,7 @@ impl World {
         self.most_rows = r.pools.sizes.rows();
         self.keep_open = keep_open(r);
         self.tables = Tables::new(&r.pools.sizes, plant_slots(r));
+        self.stand_whole();
         for k in &mut self.kinds {
             k.at = At::default();
             k.jobs.fill(Handle::NONE);

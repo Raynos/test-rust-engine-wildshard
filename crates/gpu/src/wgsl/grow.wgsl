@@ -55,7 +55,8 @@ fn grow(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) threa
   let away = vec2f(cell.cell - ws_frame.cam_cell.xy) * CELL;
   let from_eye = pos + vec3f(away.x, 0.0, away.y) - ws_frame.cam_pos.xyz;
   let far = length(from_eye - ws_frame.detail.xyz);
-  let thin = ws_thin(far, reach, ws_frame.cut.y, plant.rank);
+  let own = ws_ff(f + 21u);   // how much further out this field stands whole: `FURTHER` in crates/client/src/plants.rs
+  let thin = ws_thin(far, reach, ws_frame.cut.y * select(1.0, own, own > 0.0), plant.rank);
   let grown = ws_grown(thin.x, plant.rank);
   if (grown <= 0.0) { return; }
   let tall = select(plant.tall, dot(vec4f(a >> vec4u(24u)), mixed) / 255.0, (ws_fields[f + 6u] & TALL) != 0u);
