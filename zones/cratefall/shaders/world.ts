@@ -175,6 +175,14 @@ fn @story(st: vec4f, a: vec4f, ruts: f32, p: PixelIn, m: MaterialRow, tilt: ptr<
   let gy = p.ddy_pos.xz;
   var alb = a.rgb;
   var rough = a.a;
+  // how far the next wheel track is; a clean place away from it needs no noise
+  var tr = vec4f(0.0);
+  var d = 9.0;
+  if (ruts > 0.0 && p.dist < 70.0) {
+    tr = ws_tex(m, $track, (at + 250.0) * .002, gx * .002, gy * .002);
+    d = 3.0 * sqrt(tr.r * 1.00394);
+  }
+  if (st.g <= .01 && st.b <= .01 && d >= 2.7) { return a; }
   let n1 = @n(m, at, vec2f(.21), vec2f(0.0), gx, gy);
   let n2 = @n(m, at, vec2f(.9), vec2f(.37), gx, gy);
   if (st.g > .01) {
@@ -194,30 +202,26 @@ fn @story(st: vec4f, a: vec4f, ruts: f32, p: PixelIn, m: MaterialRow, tilt: ptr<
     alb = mix(alb, vec3f(.035, .032, .032) + .03 * n2.b, burn * .9) + vec3f(.12, .115, .11) * (burn * smoothstep(.72, .8, n2.a));
     rough = mix(rough, 1.0, burn);
   }
-  if (ruts > 0.0 && p.dist < 70.0) {
-    let tr = ws_tex(m, $track, (at + 250.0) * .002, gx * .002, gy * .002);
-    let d = 3.0 * sqrt(tr.r * 1.00394);
-    if (d < 2.7) {
-      let e = abs(d - .85);
-      let worn = mix(.38, 1.0, smoothstep(.24, .62, @n(m, at, vec2f(.045), vec2f(.13), gx, gy).r + (n1.b - .5) * .3));
-      let fw = length(gx) + length(gy);
-      let vis = ruts * worn * (1.0 - smoothstep(.16, .45, fw)) * (1.0 - smoothstep(45.0, 70.0, p.dist));
-      let rut = (1.0 - smoothstep(.09, .22, e + (n2.r - .5) * .2)) * mix(.5, 1.0, n2.a);
-      let lip = smoothstep(.15, .2, e) * (1.0 - smoothstep(.22, .4, e));
-      let gr = vec2f(3.0 * sqrt(ws_tex(m, $track, (at + vec2f(.25, 0.0) + 250.0) * .002, gx * .002, gy * .002).r * 1.00394) - d, 3.0 * sqrt(ws_tex(m, $track, (at + vec2f(0.0, .25) + 250.0) * .002, gx * .002, gy * .002).r * 1.00394) - d);
-      let across = gr / max(length(gr), .001);
-      let ph = tr.gb * 2.0 - 1.0;
-      let groove = cos(atan2(ph.y, ph.x + 1e-6) * 22.0 + 6.28318 * (e * .88 + (n2.g - .5) * .15));
-      let shoe = smoothstep(-.16, .54, groove) * vis * (1.0 - smoothstep(12.0, 32.0, p.dist));
-      let crust = alb;
-      alb = mix(crust, dot(crust, vec3f(.27, .56, .17)) * vec3f(.49, .32, .21), rut * vis) * (1.0 - .39 * shoe * rut);
-      let spoil = lip * vis * smoothstep(.16, .72, n2.g + .24 * (n1.r - .5));
-      alb = mix(alb, crust * vec3f(1.16, .98, .75), spoil);
-      rough = mix(rough, max(.47, rough - .14), rut * vis);
-      let wall = smoothstep(.06, .17, e) * (1.0 - smoothstep(.17, .24, e));
-      let lean = across * (sign(d - .85) * (spoil * .37 - wall * .65) * vis);
-      *tilt = vec3f(lean.x, 0.0, lean.y);
-    }
+  if (d < 2.7) {
+    let e = abs(d - .85);
+    let worn = mix(.38, 1.0, smoothstep(.24, .62, @n(m, at, vec2f(.045), vec2f(.13), gx, gy).r + (n1.b - .5) * .3));
+    let fw = length(gx) + length(gy);
+    let vis = ruts * worn * (1.0 - smoothstep(.16, .45, fw)) * (1.0 - smoothstep(45.0, 70.0, p.dist));
+    let rut = (1.0 - smoothstep(.09, .22, e + (n2.r - .5) * .2)) * mix(.5, 1.0, n2.a);
+    let lip = smoothstep(.15, .2, e) * (1.0 - smoothstep(.22, .4, e));
+    let gr = vec2f(3.0 * sqrt(ws_tex(m, $track, (at + vec2f(.25, 0.0) + 250.0) * .002, gx * .002, gy * .002).r * 1.00394) - d, 3.0 * sqrt(ws_tex(m, $track, (at + vec2f(0.0, .25) + 250.0) * .002, gx * .002, gy * .002).r * 1.00394) - d);
+    let across = gr / max(length(gr), .001);
+    let ph = tr.gb * 2.0 - 1.0;
+    let groove = cos(atan2(ph.y, ph.x + 1e-6) * 22.0 + 6.28318 * (e * .88 + (n2.g - .5) * .15));
+    let shoe = smoothstep(-.16, .54, groove) * vis * (1.0 - smoothstep(12.0, 32.0, p.dist));
+    let crust = alb;
+    alb = mix(crust, dot(crust, vec3f(.27, .56, .17)) * vec3f(.49, .32, .21), rut * vis) * (1.0 - .39 * shoe * rut);
+    let spoil = lip * vis * smoothstep(.16, .72, n2.g + .24 * (n1.r - .5));
+    alb = mix(alb, crust * vec3f(1.16, .98, .75), spoil);
+    rough = mix(rough, max(.47, rough - .14), rut * vis);
+    let wall = smoothstep(.06, .17, e) * (1.0 - smoothstep(.17, .24, e));
+    let lean = across * (sign(d - .85) * (spoil * .37 - wall * .65) * vis);
+    *tilt = vec3f(lean.x, 0.0, lean.y);
   }
   return vec4f(alb, rough);
 }`;
