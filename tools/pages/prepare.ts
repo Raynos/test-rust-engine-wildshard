@@ -72,6 +72,12 @@ names.push(list);
 // The same for water that somebody can swim in, `wshard water`, and solid shapes for lifts and ferries, `wshard carries`,
 // and the ways of the inhabitants, `ways` in crates/bots. They stay out of a zone whose file is another one than their ways were made for.
 for (const n of ['winds', 'water', 'carries', 'ways'].map((e) => `${world}.${e}`)) if (existsSync(join(data, n))) names.push(n);
+// The same of each zone alone, for whoever is on foot near it. Where a page finds none, nobody swims and no lift carries anybody.
+for (const zone of names.filter((n) => n.endsWith('.wshard'))) {
+  const walk = zone.replace('.wshard', '.walk');
+  if (!existsSync(join(data, walk))) throw new Error(`no ${walk}: nobody could swim or use a lift there. This build's program tables makes it, given the world file`);
+  names.push(walk);
+}
 // Nobody lives in a zone without ways of its own, and the page says nothing of it. So it is said here.
 const ways = existsSync(join(data, `${world}.ways`)) ? readFileSync(join(data, `${world}.ways`)) : Buffer.alloc(0);
 const empty = names.filter((n) => n.endsWith('.wshard') && !ways.includes(rootOf(join(data, n))));

@@ -324,6 +324,9 @@ impl Air {
         self.zones.retain(|z| z.0 != zone);
         self.zones.push((zone, winds));
     }
+    pub fn lose(&mut self, zone: u32) {
+        self.zones.retain(|z| z.0 != zone);
+    }
     /// What can be climbed in a kind of zone.
     pub fn faces(&self, zone: u32) -> &[Face] {
         self.of(zone).map_or(&[], |w| &w.faces)

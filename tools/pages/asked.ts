@@ -19,7 +19,7 @@ export const MAY_LACK: Record<string, string> = {
   'life_bg.js': 'the name by which the built engine asks for its functions, and no file',
 };
 
-const ENDS = 'js|css|html|wasm|webp|png|jpe?g|svg|ico|txt|m4a|bin|json|ws[a-z]+|tables|kinds|ways|loose|shade|winds|water|carries';
+const ENDS = 'js|css|html|wasm|webp|png|jpe?g|svg|ico|txt|m4a|bin|json|ws[a-z]+|tables|kinds|ways|loose|shade|winds|water|carries|walk';
 const without = (text: string) => text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|\s)\/\/.*$/gm, '$1');
 const plain = (name: string) => name.replace(/^\.?\//, '').replace(/\?.*$/s, '');
 
@@ -37,8 +37,6 @@ export function inEngine(text: string): string[] {
   for (const m of bare.matchAll(/"(\.\/[^"\s]+)"/g)) found.push(m[1]!.replace(/\{[^}]*\}/g, '*'));
   // `url.replace(".wsworld", ".kinds")`: beside the world's file.
   for (const m of bare.matchAll(/replace\("\.wsworld", "(\.\w+)"\)/g)) found.push(`data/*${m[1]}`);
-  // `Coming::text("carries")`: `winds.rs` puts that behind the world's name.
-  for (const m of bare.matchAll(/(?:Coming::text|Self::new)\("([a-z]+)"/g)) if (/winds|water|carries|Coming/.test(bare)) found.push(`data/*.${m[1]}`);
   return found.map(plain);
 }
 
@@ -63,9 +61,10 @@ const NAMES: Record<string, (k: Known) => string[]> = {
   'data/*.winds': (k) => [`data/${k.world}.winds`],
   'data/*.water': (k) => [`data/${k.world}.water`],
   'data/*.carries': (k) => [`data/${k.world}.carries`],
-  // In `winds.rs` and `village.js`: the three before this one.
+  // In `village.js`: the three before this one.
   'data/*.*': (k) => ['winds', 'water', 'carries'].map((e) => `data/${k.world}.${e}`),
   'data/*.wshard': (k) => k.zones.map((z) => `data/${z}.wshard`),
+  'data/*.walk': (k) => k.zones.map((z) => `data/${z}.walk`),
   'data/*.tables': (k) => k.zones.map((z) => `data/${z}.tables`),
   'data/*.wshero': (k) => k.heroes.map((h) => `data/${h}.wshero`),
   'data/music-*.m4a': (k) => k.music.map((m) => `data/music-${m}.m4a`),

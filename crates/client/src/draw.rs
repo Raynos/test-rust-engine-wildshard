@@ -236,9 +236,7 @@ struct App {
     steed: &'static Steed,
     swings: f32,
     feet: Feet,
-    winds: crate::winds::Coming,
-    water: crate::winds::Coming,
-    carries: crate::carries::Coming,
+    texts: crate::hear::Coming,
     /// Unless `Params::hero` says nobody.
     hero: Walks,
     company: Company,
@@ -665,6 +663,14 @@ impl App {
         }
     }
 
+    /// What there is to know on foot of the zones round the camera.
+    fn hear_texts(&mut self) {
+        let Some(w) = &self.world else { return };
+        for fault in self.texts.step(w, &mut self.feet, self.camera.at.cell) {
+            web_sys::console::warn_1(&fault.into());
+        }
+    }
+
     /// The shapes that have come.
     fn take_solids(&mut self) {
         let (Some(w), feet) = (&self.world, &mut self.feet) else {
@@ -687,6 +693,7 @@ impl App {
     /// Fetches what is under who flies low, once the picture is complete. Not on phones, which have no
     /// memory to spare.
     fn look_below(&mut self, height: f32) {
+        self.hear_texts();
         self.take_solids();
         let (Some(w), feet) = (&self.world, &mut self.feet) else {
             return;
@@ -699,24 +706,13 @@ impl App {
 
     fn among_solids(&mut self, input: Input, raf: f64, dt: f32, height: f32) {
         let began = now_ms();
+        self.hear_texts();
         self.take_solids();
         let edge = self.edge();
         let (Some(w), feet) = (&self.world, &mut self.feet) else {
             return;
         };
         let (at, calm) = (self.camera.at, w.unsettled() == 0);
-        for coming in [&mut self.winds, &mut self.water] {
-            if !feet.idle()
-                && let Some(e) = coming.step(&self.params, || w.names(), feet)
-            {
-                web_sys::console::warn_1(&e.into());
-            }
-        }
-        if !feet.idle()
-            && let Some(e) = self.carries.step(&self.params, w, feet)
-        {
-            web_sys::console::warn_1(&e.into());
-        }
         feet.set_time(self.clock);
         feet.load(w.places(), at, self.camera.velocity(), calm, dt, &mut |a| {
             w.ask_solid(a)
@@ -1979,9 +1975,7 @@ async fn run(
         steed: Steed::of(None, |_| true),
         swings: 0.0,
         feet: Feet::default(),
-        winds: crate::winds::Coming::winds(),
-        water: crate::winds::Coming::water(),
-        carries: crate::carries::Coming::default(),
+        texts: crate::hear::Coming::default(),
         hero: Walks::default(),
         company: Company::default(),
         saw: None,

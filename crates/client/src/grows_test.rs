@@ -8,7 +8,9 @@ use crate::order::Line;
 use crate::pieces::Pieces;
 use crate::front::Start;
 use crate::zone::{Facts, Zone};
+use crate::texts::Texts;
 use format::world::FarRecord;
+use touch::{Carries, Loose, Water, Winds};
 
 const CELL: f32 = gpu::rows::CELL_METRES;
 
@@ -44,9 +46,8 @@ fn nothing_grows_much_with_the_kinds() {
         let small = facts.jobs.len() * 8 + facts.looks.len() * 4 + facts.spaces.len() * 128;
         facts.rest(false);
         sums[1] += bytes(&facts) + small;
-        let texts = ["carries", "water", "winds", "loose"];
-        let text = |end| std::fs::metadata(name.replace("wshard", end)).map_or(0, |m| m.len());
-        sums[4] += texts.map(text).iter().sum::<u64>() as usize;
+        let text = std::fs::metadata(name.replace("wshard", "walk"));
+        sums[4] += text.map_or(0, |m| m.len()) as usize;
     }
     let [awake, asleep, open, folded, texts] = sums.map(|s| s / files.len());
     let rows = [
@@ -57,12 +58,55 @@ fn nothing_grows_much_with_the_kinds() {
         ("list of kinds, in the page and in the streamer", 2 * size_of::<Brief>()),
         ("far shape from the world's file", size_of::<FarRecord>()),
         ("a place in the world", size_of::<Place>()),
-        ("on foot: carries, water, wind, loose things, as text", texts),
+        ("on foot: carries, water, wind (before: all of them)", texts),
     ];
     println!("{:55} {:>9} {:>9} {:>9} {:>9}", "KB", "a kind", "10", "100", "1,000");
     for (what, each) in rows {
         let kb = |n: usize| format!("{:.1}", (n * each) as f64 / 1e3);
         println!("{what:55} {:>9} {:>9} {:>9} {:>9}", kb(1), kb(10), kb(100), kb(1_000));
     }
+    // Three cells to each side: `naps::STAYS`.
+    println!("On foot these texts are here for 49 zones at most, {} KB.", 49 * texts / 1_000);
     assert!(asleep < 10_000 && folded < 2_000, "{asleep} {folded}");
+}
+
+/// A world's own texts, which the people's server reads, and those beside its zones say the same.
+#[test]
+fn a_zones_text_says_what_the_worlds_say_of_it() {
+    let files = std::env::var("SHARDS").unwrap_or_default();
+    let Some(first) = files.split_whitespace().next() else {
+        return;
+    };
+    let folder = std::path::Path::new(first).parent().unwrap();
+    let world = |end: &str| std::fs::read_to_string(folder.join(format!("world.{end}"))).unwrap();
+    let (winds, water, carries) = (world("winds"), world("water"), world("carries"));
+    let mut found = [0; 4];
+    for name in files.split_whitespace() {
+        let path = std::path::Path::new(name);
+        let Ok(own) = std::fs::read_to_string(path.with_extension("walk")) else {
+            return println!("no {name} with its .walk: this program's tables makes it");
+        };
+        let zone = path.file_stem().unwrap().to_str().unwrap();
+        fn of<T>(all: Result<Vec<(String, T)>, String>, zone: &str) -> Option<T> {
+            all.unwrap().into_iter().find(|a| a.0 == zone).map(|a| a.1)
+        }
+        let (got, faults) = Texts::read(&own);
+        assert!(faults.is_empty(), "{zone}: {faults:?}");
+        let old = (
+            of(Winds::read_all(&winds), zone),
+            of(Loose::read_all(&winds), zone),
+            of(Water::read_all(&water), zone),
+            of(Carries::read_all(&carries), zone),
+        );
+        let here = [
+            old.0.is_some(),
+            old.1.is_some(),
+            old.2.is_some(),
+            old.3.is_some(),
+        ];
+        found = std::array::from_fn(|i| found[i] + here[i] as u32);
+        let new = (got.winds, got.loose, got.water, got.carries);
+        assert_eq!(format!("{old:?}"), format!("{new:?}"), "{zone}");
+    }
+    println!("zones with winds, loose things, water, carriers: {found:?}, all the same");
 }

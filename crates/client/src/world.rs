@@ -394,14 +394,18 @@ impl World {
         names.join("\n")
     }
 
-    /// The number of a kind of zone, its movers and their keys, once its file is open. No name: the only one.
-    pub fn movers_of(&self, name: &str) -> Option<(u32, &[Mover], &[ClipKey])> {
-        let i = self
-            .kinds
-            .iter()
-            .position(|k| name.is_empty() || k.name == name)?;
-        let k = Some(&self.kinds[i]).filter(|k| k.knows_movers())?;
-        Some((i as u32, &k.facts.movers, &k.facts.keys))
+    pub fn kinds(&self) -> usize {
+        self.kinds.len()
+    }
+    pub fn name_of(&self, kind: u32) -> &str {
+        &self.kinds[kind as usize].name
+    }
+
+    /// The movers of a kind of zone and their keys, once its file is open.
+    pub fn movers_of(&self, kind: u32) -> Option<(&[Mover], &[ClipKey])> {
+        let k = self.kinds.get(kind as usize);
+        let k = k.filter(|k| k.knows_movers())?;
+        Some((&k.facts.movers, &k.facts.keys))
     }
 
     /// The name of an open kind, its file's `root_hash`, and what moves in it.

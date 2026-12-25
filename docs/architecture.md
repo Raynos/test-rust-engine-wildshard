@@ -420,6 +420,9 @@ still downloaded ahead at full speed, seen or not.
   go after 10 s more than three cells away, and has them again from the loader at two cells, before a
   seat asks for them. Under 2 KB in the first loader, which lets the lists of its pieces go after 30 s and
   has them again from the kind's own loader. With no more kinds than seats on rung 1 all of it stays.
+- *On foot* (`texts.rs`, `Feet::lets_go`): the winds, water, loose things and lifts of a kind come as `name.walk` for
+  the 5 x 5, and go three cells away, once its solid shapes have gone too. Its ground counts as missing until they are
+  there, so nobody stands on the ground of a sea or falls past a lift.
 - *Three answers:* the bytes, "broken for good", and "late", after which the seat is given back. Each
   carries the page's turn and the seat's, since a lost card starts the seats' turns at 0 again.
 - *Facts by rung:* 0 `head`, `spaces`. 1 `skies`, `materials`, `looks`, `jobs`, `lamps`,

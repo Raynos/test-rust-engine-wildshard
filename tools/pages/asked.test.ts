@@ -86,7 +86,7 @@ test("the repo's own page and engine: every way to put a name together is known,
   const { files, unknown } = spelled(found, known);
   assert.deepEqual(unknown, []);
   for (const f of ['wsworld', 'kinds', 'ways', 'winds', 'water', 'carries'].map((e) => `data/world.${e}`)) assert.ok(files.has(f), f);
-  for (const f of ['data/dunes.wshard', 'data/dunes.tables', 'data/rook.wshero', 'data/elk.wshero', 'data/moves.wshero', 'data/music-roads.m4a', 'menu/above-dunes.webp', 'village.js', 'credits.txt', 'map.css']) assert.ok(files.has(f), f);
+  for (const f of ['data/dunes.wshard', 'data/dunes.tables', 'data/dunes.walk', 'data/rook.wshero', 'data/elk.wshero', 'data/moves.wshero', 'data/music-roads.m4a', 'menu/above-dunes.webp', 'village.js', 'credits.txt', 'map.css']) assert.ok(files.has(f), f);
 });
 
 test('a file that is no world is refused', () => assert.throws(() => zonesIn(Buffer.alloc(200)), /no world file/));
