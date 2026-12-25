@@ -47,6 +47,8 @@ type Later = Rc<RefCell<Vec<(usize, JsValue)>>>;
 /// What every loader is told at its start.
 struct Start {
     world: JsValue,
+    /// `Params::made`, for the names of the tables.
+    made: String,
     zones: Array,
     copies: i32,
     packs: Option<u32>,
@@ -75,6 +77,7 @@ impl Start {
         let given: Array = given.collect();
         let fields = [
             ("world", self.world.clone()),
+            ("made", self.made.as_str().into()),
             ("zones", self.zones.clone().into()),
             ("copies", self.copies.into()),
             ("packs", self.packs.into()),
@@ -98,7 +101,8 @@ impl Loading {
         let world = p.world.as_ref();
         let shares = world.map_or(p.zones.len() as u32, |_| LOADERS);
         let start = Start {
-            world: world.map_or(JsValue::NULL, |w| format!("./data/{w}.wsworld").into()),
+            world: world.map_or(JsValue::NULL, |w| p.beside(w, "wsworld").into()),
+            made: p.made.clone(),
             zones: p.zones.iter().map(|z| JsValue::from_str(z)).collect(),
             copies: p.copies,
             packs: p.packs,

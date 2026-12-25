@@ -28,7 +28,7 @@ const QUIET = 5000;
 /** Milliseconds that a new service worker leaves to the one before it. */
 const AFTER = 30_000;
 
-const KEPT = "page-files", DATA = /^data\/(world\.(wsworld|kinds)|[\w-]+\.wshero|music-[\w-]+\.m4a)$/, OWN = /^(menu\/)?[\w-]+\.(js|css|wasm|webp)$/;
+const KEPT = "page-files", DATA = /^data\/(world(-\d+)?\.(wsworld|kinds)|[\w-]+\.wshero|music-[\w-]+\.m4a)$/, OWN = /^(menu\/)?[\w-]+\.(js|css|wasm|webp)$/;
 /** They wait like the page's own. */
 const SMALL = /^data\/[\w-]+\.(winds|water|carries|ways|wshero)$/;
 /** Where a file is kept, and where the list of the page that was opened last is. */

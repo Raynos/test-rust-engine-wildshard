@@ -1231,7 +1231,8 @@
    *  world, or a server that goes on giving the old page would keep it loading for ever. */
   function newer() {
     try {
-      const world = JSON.parse(document.getElementById("files").textContent)["data/world.wsworld"], done = JSON.parse(sessionStorage.getItem(NEWER) ?? "[]");
+      const made = document.querySelector("meta[name=made]")?.content ?? "";
+      const world = JSON.parse(document.getElementById("files").textContent)[`data/world${made}.wsworld`], done = JSON.parse(sessionStorage.getItem(NEWER) ?? "[]");
       if (!world || done.includes(world)) return false;
       sessionStorage.setItem(NEWER, JSON.stringify([...done, world]));
     } catch { return false; }                // on a page that isn't online, or without storage

@@ -1,0 +1,117 @@
+// The names that carry the release, and the old ones that stay for one release more: `names.ts`.
+//   node --test tools/pages/names.test.ts
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, test } from 'node:test';
+import { BEFORE, MADE, lay, lying, madeOf, named, note, stay, wrongNames } from './names.ts';
+import { online } from './online.ts';
+
+const work = mkdtempSync(join(tmpdir(), 'names-'));
+after(() => rmSync(work, { recursive: true, force: true }));
+let n = 0;
+const folder = (files: Record<string, string>) => {
+  const at = join(work, String(n++));
+  mkdirSync(at);
+  for (const [name, text] of Object.entries(files)) writeFileSync(join(at, name), text);
+  return at;
+};
+/** Release 42 as it was online, and what 43 lays out: the Village is another one, Glowfen stays. */
+const OLD = { 'world.wsworld': 'w42', 'world.kinds': 'k42', 'world.ways': 'p42', 'village.tables': 'tv42', 'glowfen.tables': 'tg42', 'village.wshard': 'v42', 'glowfen.wshard': 'g' };
+const NEW = { 'world-43.wsworld': 'w43', 'world-43.kinds': 'k43', 'village-43.tables': 'tv43', 'glowfen-43.tables': 'tg43', 'village.wshard': 'v43', 'glowfen.wshard': 'g', 'rook.wshero': 'r' };
+const before = note(folder(OLD), 42, 'abc', '');
+const laid = () => { const old = folder(OLD), data = folder(NEW); lay(old, data, before); return data; };
+const wrong = (data: string, release?: number) => wrongNames(data, release, before, '-43');
+
+test('only the names of the world and the tables get the release, and only once', () => {
+  for (const [is, will] of [['world.wsworld', 'world-43.wsworld'], ['world.kinds', 'world-43.kinds'], ['pine-hollow.tables', 'pine-hollow-43.tables'], ['world-43.ways', 'world-43.ways']] as const) assert.equal(named(is, '-43'), will);
+  for (const name of ['village.wshard', 'rook.wshero', 'music-roads.m4a', 'begin.1f.bin', 'worlds.json']) assert.equal(named(name, '-43'), name);
+  assert.equal(named('world.kinds', ''), 'world.kinds');
+});
+
+test('the old files stay, but the tables of a zone that is another one now', () => {
+  const data = laid();
+  assert.deepEqual(readdirSync(data).filter((f) => f in OLD && !f.endsWith('.wshard')).sort(), ['glowfen.tables', 'world.kinds', 'world.ways', 'world.wsworld']);
+  assert.deepEqual(wrong(data, 43), []);
+  assert.equal(readFileSync(join(data, 'world.wsworld'), 'utf8'), 'w42');
+});
+
+test('red: an old file that is missing, changed, of no use, or stays too long', () => {
+  for (const name of stay(laid(), before)) {
+    const gone = laid(), other = laid();
+    rmSync(join(gone, name));
+    writeFileSync(join(other, name), 'made anew');
+    assert.deepEqual(wrong(gone), [`${name} is missing, which release 42's page asks for`]);
+    assert.deepEqual(wrong(other), [`${name} isn't the one that was online with release 42`]);
+  }
+  const more = laid();
+  writeFileSync(join(more, 'village.tables'), 'tv42');
+  assert.deepEqual(wrong(more), ['village.tables has an old name and helps nobody']);
+  assert.match(wrong(laid(), 44).join(), /release 42 stay for the one release after it, and this is 44/);
+  assert.match(wrongNames(laid(), 43, null, '-43').join(), /world\.kinds has an old name/);
+  assert.match(wrongNames(laid(), 43, { ...before, made: '-43' }, '-43').join(), /today's own names/);
+});
+
+test('red: one of today\'s own names is missing', () => {
+  const data = laid();
+  rmSync(join(data, 'world-43.kinds'));
+  assert.deepEqual(wrong(data), ["world-43.kinds is missing, which this release's page asks for"]);
+});
+
+test('nothing is laid out from a folder that isn\'t what was online', () => {
+  assert.throws(() => lay(undefined, folder(NEW), before), /say in which folder/);
+  assert.throws(() => lay(folder({ ...OLD, 'world.kinds': 'other' }), folder(NEW), before), /world\.kinds in .* isn't the one that was online/);
+  assert.throws(() => note(folder(NEW), 42, 'abc', ''), /has no wsworld/);
+});
+
+test('the repo\'s own list fits its names', () => {
+  if (BEFORE) {
+    assert.notEqual(BEFORE.made, MADE);
+    assert.ok(Object.values(BEFORE.files).every((s) => /^[0-9a-f]{64}$/.test(s)));
+  }
+  const run = (...args: string[]) => spawnSync(process.execPath, ['--no-warnings', join(import.meta.dirname, 'names.ts'), ...args], { encoding: 'utf8' });
+  assert.deepEqual(run('list').stdout.split('\n').filter(Boolean), Object.keys(BEFORE?.files ?? {}));
+  assert.equal(run('check', folder(NEW)).status, 1);
+  assert.equal(run('nonsense').status, 1);
+});
+
+/** The page asks for its own world file and list, from a working folder and from one that goes online. */
+test('a page says which names it goes with, and they are in its list', () => {
+  const page = join(work, 'page');
+  mkdirSync(page);
+  writeFileSync(join(page, 'index.html'), '<meta charset="utf-8"><script type="module"></script>');
+  writeFileSync(join(page, 'menu.js'), '');
+  const file = Buffer.alloc(256 + 32);
+  file.write('WSWORLD1');
+  file.writeUInt32LE(192, 12);
+  file.write('SHRD', 128);
+  [80, 192, 1].forEach((v, i) => file.writeUInt32LE(v, 132 + i * 4));
+  file.write('CELL', 160);
+  [8, 272, 1].forEach((v, i) => file.writeUInt32LE(v, 164 + i * 4));
+  file.write('dunes', 192 + 40);
+  for (const names of [['world.wsworld', 'world.kinds'], [named('world.wsworld'), named('world.kinds')]]) {
+    const data = folder({});
+    writeFileSync(join(data, names[0]!), file);
+    writeFileSync(join(data, names[1]!), 'k');
+    const made = online(page, data), html = made['page.html']!, list = JSON.parse(/id="files">([^<]*)</.exec(html)![1]!);
+    assert.ok(html.includes(`<meta name="made" content="${MADE}">`));
+    for (const f of ['world.wsworld', 'world.kinds']) assert.ok(list[`data/${named(f)}`], f);
+    assert.ok(made['isolate.js']!.includes(`"data/${named('world.wsworld')}"`));
+    assert.ok(lying(data, 'world.kinds').endsWith(names[1]!));
+    const site = join(work, `site${n++}`);
+    mkdirSync(site);
+    writeFileSync(join(site, 'page.html'), html);
+    assert.equal(madeOf(site), MADE);
+    writeFileSync(join(site, 'page.html'), 'a page from before the names');
+    assert.equal(madeOf(site), '');
+  }
+});
+
+test('the service worker keeps the world under every name', () => {
+  const line = /DATA = (\/.*?\/), OWN/.exec(readFileSync(join(import.meta.dirname, 'isolate.js'), 'utf8'))![1]!;
+  const kept = new RegExp(line.slice(1, -1));
+  for (const f of ['world.wsworld', 'world.kinds']) { assert.match(`data/${f}`, kept); assert.match(`data/${named(f)}`, kept); }
+  assert.doesNotMatch('data/worlds.kinds', kept);
+});

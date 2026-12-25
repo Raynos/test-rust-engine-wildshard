@@ -147,6 +147,8 @@ pub struct Around<'a> {
     pub world: &'a World,
     /// The world file's name.
     pub name: Option<&'a str>,
+    /// `Params::made`
+    pub made: &'a str,
     pub eyes: WorldPos,
     pub ahead: Vec3,
     pub is_phone: bool,
@@ -331,8 +333,9 @@ impl Home {
         let phone = usize::from(a.is_phone);
         // Their clock goes on from the page's, or all lifts would jump.
         let began = CLOCK_START.with(|v| *v) + now - a.clock * 1000.0;
+        let world = a.name.unwrap_or_default().to_owned() + a.made;
         let more = [
-            ("world", a.name.unwrap_or_default().into()),
+            ("world", world.into()),
             ("began", began.into()),
             ("every", EVERY[phone].into()),
             ("phone", a.is_phone.into()),
