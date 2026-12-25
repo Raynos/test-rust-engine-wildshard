@@ -227,9 +227,9 @@ fn main() {
     let (mut all, mut good, mut why) = (0, 0, Vec::new());
     println!("{path}");
     println!(
-        "| what | m | on | up | off | on top | down | off | edges | side | let go | two | drop |"
+        "| what | m | on | up | off | on top | down | off | edges | straight | side | let go | two | drop |"
     );
-    println!("|---|---|---|---|---|---|---|---|---|---|---|---|---|");
+    println!("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|");
     for line in text.lines() {
         let mut parts = line.split_whitespace();
         let (Some(what @ ("ladder" | "wall")), Some(name)) = (parts.next(), parts.next()) else {
@@ -365,6 +365,7 @@ fn main() {
                 }
             }
         }
+        let wrong = edges.iter().filter(|e| !e.0).count();
         // Straight up and straight back down again, wherever they came to rest up there: nobody steers at all.
         for part in [-1.0, -0.75, -0.5, -0.35, -0.2, 0.0, 0.2, 0.35, 0.5, 0.75, 1.0] {
             for late in [0, 12, 24] {
@@ -384,7 +385,10 @@ fn main() {
                 let (mut low, mut since, mut held) = (top.y, 0, false);
                 while since < 300 && low > m.foot.y + 0.8 {
                     e.go(world, m, m.out, false);
-                    held |= e.w.climbing().is_some_and(|c| c.how != How::Ledge);
+                    // Over a landing they may get to the next ladder. That one isn't asked for here.
+                    let off = e.w.feet() - m.head;
+                    let here = off.dot(m.out).abs() < 1.5 && off.dot(side).abs() < m.half + 1.0;
+                    held |= here && e.w.climbing().is_some_and(|c| c.how != How::Ledge);
                     since += 1;
                     if e.w.feet().y < low - 0.05 {
                         (low, since) = (e.w.feet().y, 0);
@@ -402,7 +406,7 @@ fn main() {
                 }
             }
         }
-        let wrong = edges.iter().filter(|e| !e.0).count();
+        let straight = edges.iter().filter(|e| !e.0).count() - wrong;
 
         // On by a jump from either side, if there is room to come from there.
         let (mut jumps, mut told) = (Vec::new(), Vec::new());
@@ -494,13 +498,13 @@ fn main() {
             && off
             && on_top
             && bottom
-            && wrong == 0
+            && wrong + straight == 0
             && jumps.iter().all(|j| *j)
             && lets
             && two;
         good += u32::from(fine);
         println!(
-            "| {name}{} | {long:.1} | {} | {} | {} | {} | {} | {} | {} of {tries} | {from} | {} | {} | {:.2} |",
+            "| {name}{} | {long:.1} | {} | {} | {} | {} | {} | {} | {} of {tries} | {} | {from} | {} | {} | {:.2} |",
             if m.wall { " (wall)" } else { "" },
             say(on),
             say(reached),
@@ -509,6 +513,7 @@ fn main() {
             say(on_top && slow),
             say(bottom),
             tries - wrong,
+            say(straight == 0),
             say(lets),
             say(two),
             most_down.max(one.dropped).max(a.dropped),

@@ -1,4 +1,4 @@
-//! Walks about in a cooked zone, 15 s at a time, each from a random place on top of whatever
+//! Walks about in a cooked zone, 15 s at a time (or SECS=n), each from a random place on top of whatever
 //! is there: `cargo run --release -p physics --example stroll -- zone.wshard [walks] [places]`
 //!
 //! A walk starts only where somebody can get to: under the open sky, or where a ball as wide as
@@ -145,6 +145,12 @@ fn around(
 /// Metres to get away, and seconds for it.
 const AWAY: f32 = 3.0;
 const TRIES: f32 = 10.0;
+
+/// For how long each of them walks.
+fn secs() -> f32 {
+    static SECS: std::sync::OnceLock<f32> = std::sync::OnceLock::new();
+    *SECS.get_or_init(|| std::env::var("SECS").map_or(15.0, |s| s.parse().expect("SECS=seconds")))
+}
 
 /// After how many seconds somebody has got away on foot, if they do.
 fn leaves(touch: &mut Touch, near: &[Near], fetch: &mut Fetch, mut w: Walker) -> Option<f32> {
@@ -533,7 +539,7 @@ fn main() {
         let (mut least, mut most, mut moved) = (Vec3::MAX, Vec3::MIN, Vec3::ZERO);
         let mut edge = f32::MAX;
         let trace = std::env::var("TRACE").is_ok_and(|t| t.split(',').any(|n| n == tries.to_string()));
-        for picture in 0..(15.0 / DT) as u32 {
+        for picture in 0..(secs() / DT) as u32 {
             fetch(&mut touch, w.feet(), w.velocity(), false);
             next -= DT;
             if next <= 0.0 {
@@ -553,7 +559,7 @@ fn main() {
                 let inside = touch.inside(&near, w.feet() + Vec3::Y * 0.9);
                 println!("TRACE {tries} {:.2} at {:.2} v {:.1} stands {} inside {inside} counts {:?}", picture as f32 * DT, w.feet(), w.velocity(), w.stands_on().is_some(), w.counts);
             }
-            let last = picture + 1 == (15.0 / DT) as u32;
+            let last = picture + 1 == (secs() / DT) as u32;
             if picture % 6 == 0 || last {
                 let inside = touch.inside(&near, w.feet() + Vec3::Y * 0.9);
                 if inside && !was_in || last {
@@ -753,11 +759,12 @@ fn main() {
     times.sort_by(f32::total_cmp);
     let at = |p: f64| times[((times.len() - 1) as f64 * p) as usize];
     println!(
-        "  {walks} walks of 15 s, {:.1} km, {:.0} m climbed: fell out of the world {fell}, ended \
+        "  {walks} walks of {} s, {:.1} km, {:.0} m climbed: fell out of the world {fell}, ended \
          inside {sank}, traps {held}, of them for good \
          {lost}, put back out of a hole {freed}, \
          over 1 cm in something in {overlaps} pictures, {deepest:.3} m at most, through something {through} times, waited for ground {waited} steps; ms a picture: \
          mean {:.3}, median {:.3}, 99% {:.3}, 99.9% {:.3}",
+        secs(),
         metres / 1000.0,
         climbed,
         spent / times.len().max(1) as f64,
