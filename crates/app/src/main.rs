@@ -11,6 +11,7 @@
 //!     [--menu]             with --play: begins at the menu, and shows all that a player sees
 //!     [--scale 2]          with --play: so many pixels make a point
 //!     [--hidden]           with a window that nobody sees, for tests; also takes --play
+//!                          WILDSHARD_FOLDER names the folder for what is remembered, instead of the player's own
 //! app --update FROM        gets the files of a newer world, from a folder or an address, and ends
 //! app --list FOLDER        writes the list of a world's files into its folder, and ends
 //! ```

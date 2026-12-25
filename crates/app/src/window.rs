@@ -184,8 +184,9 @@ impl App {
         let size: [u32; 2] = window.inner_size().into();
         let canvas = Canvas::new(Some(surface), size, period(&window));
         let front = self.asked.menu.then(|| {
+            // In a window that nobody sees the menu goes into the picture, so that a test can look at it.
             let glass = screen.glass().inspect_err(|e| eprintln!("app: {e}"));
-            Front::new(lands(&self.asked), &self.saved, glass.ok())
+            Front::new(lands(&self.asked), &self.saved, glass.ok().filter(|_| is_seen))
         });
         let engine = self.engine(&canvas, size, window.scale_factor())?;
         if self.asked.ghost {
@@ -658,6 +659,9 @@ impl ApplicationHandler<Ring> for App {
             );
             let went = player.go_on(&mut s, open.front.as_mut());
             drop(heard);
+            if let Some([w, h]) = player.window.take() {
+                let _ = open.window.request_inner_size(LogicalSize::new(w, h));
+            }
             match went {
                 Ok(false) => {
                     let tick = Instant::now() + TICK;

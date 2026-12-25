@@ -44,6 +44,10 @@ pub enum Step {
     Size(f64),
     /// `say`: a line of numbers
     Say,
+    /// `me`: who one is, the settings and the window
+    Me,
+    /// `window:1100x700`: the window gets that size, in points. Only with a window.
+    Window([f64; 2]),
     /// `shown`: what the screen showed since the last time. Only with a window that is on it.
     Shown,
 }
@@ -78,6 +82,11 @@ fn step(s: &str) -> Option<Step> {
         "still" => Step::Still,
         "size" => Step::Size(with.parse().ok()?),
         "say" => Step::Say,
+        "me" => Step::Me,
+        "window" => {
+            let (w, h) = with.split_once('x')?;
+            Step::Window([w.parse().ok()?, h.parse().ok()?])
+        }
         "shown" => Step::Shown,
         _ => return None,
     })
@@ -96,6 +105,8 @@ pub struct Player {
     is_still: bool,
     size: Option<f64>,
     frames: (f64, Instant),
+    /// The size that the window is to have. Whoever has the window takes it.
+    pub window: Option<[f64; 2]>,
 }
 enum Waits {
     Nothing,
@@ -162,6 +173,7 @@ impl Player {
             is_still: false,
             size: None,
             frames: (0.0, now),
+            window: None,
         }
     }
 
@@ -250,6 +262,21 @@ impl Player {
                 Step::Shot(to) => self.waits = Waits::Shot(to, canvas.shoot()),
                 Step::Hero => println!("on foot now: {}", engine.next_hero()),
                 Step::Say => self.say(engine),
+                Step::Me => {
+                    let points = s.size.map(|v| f64::from(v) / s.scale);
+                    println!(
+                        "me: {} on foot, {}, called {}, mouse {}, music {}, numbers {}, window {} x {} points",
+                        engine.who(),
+                        if engine.now(Now::Way) == 2.0 { "walks" } else { "flies" },
+                        s.saved.name,
+                        s.saved.mouse,
+                        s.saved.music,
+                        s.saved.numbers,
+                        points[0],
+                        points[1],
+                    );
+                }
+                Step::Window(size) => self.window = Some(size),
                 Step::Shown => println!("{}", crate::screen::report()),
             }
         }
