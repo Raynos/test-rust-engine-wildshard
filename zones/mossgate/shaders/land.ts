@@ -1,9 +1,9 @@
 // The ground and the water.
 import { DAY, UP, hex, num, shader, v3 } from './common.ts';
 
-/** `turf`, `far`: the turf's colour near and far. `lay`: road, mud, leaf litter, how deep in the wood. `low`: wash, marsh, hidden sky, broad noise. `earth`: the road's own colour, and how steep the walls are. */
+/** `turf`, `far`: the turf's colour near and far. `lay`: road, mud, leaf litter, how deep in the wood. `low`: wash, marsh, hidden sky, broad noise. `earth`: the road's own colour, and how steep the walls are. `marks`: roots of real trunks, flowering meadow. */
 export const ground = shader({
-  name: 'ground', uses: ['nz', 'luma', 'paint', 'under', 'end'], textures: ['turf', 'far', 'lay', 'low', 'earth'], params: { granite: 0 },
+  name: 'ground', uses: ['nz', 'luma', 'paint', 'under', 'end'], textures: ['turf', 'far', 'lay', 'low', 'earth', 'noise', 'marks'], params: { granite: 0 },
   code: /* wgsl */ `
 fn @map(m: MaterialRow, p: PixelIn) -> array<vec4f, 2> {
   let uv = p.pos.xz * .002 + .5;
@@ -28,6 +28,40 @@ fn @face(m: MaterialRow, w: vec3f, f: f32, r1: f32, r2: f32, bedding: f32) -> ve
   c = mix(c, vec3f(.22, .119, .065), .32 * smoothstep(.54, .69, g.g) * (1.0 - smoothstep(.06, .39, e)));
   return mix(c, vec3f(.062, .081, .094), .74 * open) + vec3f(.092, .082, .055) * lip;
 }
+fn @hills(v: vec2f) -> vec2f { return vec2f(.8 * v.x + .6 * v.y, .8 * v.y - .6 * v.x); }
+/** What the room paints on its turf: fallen leaves under real trunks out to 16 m, and from 8 to 160 m the heads of flowers whose stems stand nearer. Past that the turf is as it was, to the bit: the cook paints from 400 m. */
+fn @strew(turf: vec3f, m: MaterialRow, p: PixelIn, w: vec3f, open: f32, slope: f32, wide: f32, n1: f32, wash: f32, bend: vec3f) -> vec3f {
+  let marks = ws_tex(m, $marks, p.pos.xz * .002 + .5, p.ddx_pos.xz * .002, p.ddy_pos.xz * .002).rg;
+  let at = @hills(w.xz);
+  let px = abs(@hills(p.ddx_pos.xz)) + abs(@hills(p.ddy_pos.xz));
+  var c = turf;
+  let bed = marks.r * open * smoothstep(.2, .65, bend.x * .62 + bend.z * .38) * (1.0 - smoothstep(5.0, 16.0, p.dist));
+  if (bed > .004) {
+    let q = at * 3.8 + bend.xy;
+    let seed = ws_hash2(floor(q) + 13.8);
+    let turn = vec2f(cos(seed * 6.283185), sin(seed * 6.283185));
+    let o = fract(q) - .5;
+    let leaf = vec2f(turn.x * o.x + turn.y * o.y, turn.x * o.y - turn.y * o.x);
+    let edge = abs(leaf.y - .12 * leaf.x * leaf.x) + .095 * pow(abs(leaf.x) / (.19 + .12 * seed), 1.7) - .095;
+    let aa = clamp(length(px) * 2.6, .012, .25);
+    let tone = mix(vec3f(.205, .104, .041), vec3f(.35, .27, .087), seed) * mix(.63, 1.18, smoothstep(-.035, .035, leaf.y));
+    c = mix(c, tone, (1.0 - smoothstep(-aa, aa, edge)) * smoothstep(.48, .76, seed) * bed);
+  }
+  let colony = smoothstep(.49, .79, marks.g * .64 + .35 * bend.x + .2 * bend.z + .07 * n1) * (1.0 - smoothstep(.18, .33, slope)) * (1.0 - smoothstep(94.0, 160.0, p.dist)) * .89;
+  if (colony > .004) {
+    let q = at * vec2f(1.38, 2.02) + bend.xy * 2.5;
+    let cell = floor(q);
+    let seed = vec2f(ws_hash2(cell), ws_hash2(cell + 71.3));
+    let o = (fract(q) - (.22 + .56 * seed)) * vec2f(.86, 1.0);
+    let soft = clamp(length(px * vec2f(1.19, 2.02)) * .8, .025, .2);
+    let size = mix(.075, .21, seed.x);
+    let head = (1.0 - smoothstep(size - soft, size + soft, length(o))) * smoothstep(.22, .42, seed.y);
+    let petals = mix(mix(vec3f(.89, .73, .27), vec3f(.94, .92, .75), step(.48, wash)), vec3f(.59, .38, .67), smoothstep(.55, .68, n1));
+    // the picture of the far turf already holds their mean tone (src/maps.ts): that much comes off again where the heads are drawn
+    c = mix(c, petals, colony * (head * smoothstep(8.0, 28.0, p.dist) - .059 * wide));
+  }
+  return max(c, vec3f(0.0));
+}
 fn surface_ground(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let w = p.pos + vec3f(0.0, ${num(UP)}, 0.0);
   let n = p.nrm;
@@ -50,7 +84,8 @@ fn surface_ground(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let rr = @nz(m, rp * .072, f * .072).rg;
   let n1 = low.a;
   let wash = low.r;
-  let turf = mix(ws_tex(m, $turf, uv, dx, dy).rgb, ws_tex(m, $far, uv, dx, dy).rgb, far) * (.93 + n3.x * .14);
+  var turf = mix(ws_tex(m, $turf, uv, dx, dy).rgb, ws_tex(m, $far, uv, dx, dy).rgb, far) * (.93 + n3.x * .14);
+  if (p.dist < 160.0 && $granite < .5) { turf = @strew(turf, m, p, w, (1.0 - lay.r) * (1.0 - lay.g), slope, far, n1, wash, vec3f(n2, rr.y, n3.x)); }
 
   let bare = max(smoothstep(.24, .4, slope + (rr.y - .5) * .12), $granite);
   let slab = smoothstep(.4, .58, rr.y * .72 + rr.x * .28 + n.z * .16);
