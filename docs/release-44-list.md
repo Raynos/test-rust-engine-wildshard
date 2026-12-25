@@ -77,6 +77,18 @@ start view's price is rough. Walls, thatch and stones are not worth a look, nor 
 Two small things for the eye in the same place: a little more brown earth between the tufts right before the house, and
 flowers in the near lawn like the film's. Yes when both hold beside the film's picture.
 
+**What a really cold start costs.** Loading must be fast for somebody who comes for the first time, and our "first visits"
+don't show that yet. Each has a new, empty browser profile, but in a trial on 25 December only the first visit of a turn
+was slow to make the engine's own shaders ready, and the next one, in another new profile, was not. Probably macOS keeps
+compiled shaders for Chrome outside the profile; that isn't proven. Old against new still compares, since both sides are
+equally warm after the first visit. But a newcomer waits longer than those numbers say, and nobody knows how much.
+
+- To measure without touching anybody's Chrome or the Mac's own caches: each visit gets shaders whose text differs in
+  some harmless way, so that no cache knows them. A changed comment may not be enough, if the cache goes by what the
+  browser makes of the text.
+- Yes when the engine's shaders take as long on the sixth visit of a turn as on the first, when at least six such visits
+  give the time from the address to the running picture, and when it is known which shaders one waits for.
+
 Places where a ride gets caught, found on release 42's files (`eb985ad1`) without a page, in each zone's own metres:
 
 - The sailboat in Driftwood: 5 of 400 voyages, and turning round doesn't free it. Four times at (-229, -207), once at
