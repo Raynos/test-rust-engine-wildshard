@@ -74,18 +74,9 @@ has looked at the ledge on `eyrie-3` and the hollow on `hw_scramble`: these two 
 
 ## 7. The Mac app comes to main
 
-It goes to main with this release. Its proofs are being made on its own branch: it remembers where one stood, even after
-a crash, and it runs without a network in all ten zones. Found there and mended on the branch, not proven yet: when the
-village's file is missing, one stands on an empty plain and the app says nothing.
-
-**The page is silent in one such case too.** Read in the code on 25 December: if a zone's file or its tables can't be had,
-or half of the file is missing, the page says so and offers to reload. But if a piece of the file comes damaged each
-time, the loader gives it up, only the browser's console says it, and the place stays coarse. Mended on the app's branch,
-in the same words as in the app: "A part of the world can't be read: Village. Everything else goes on." The page then
-advises to reload, the app to get it anew.
-
-- Yes when the built page, with 4 MB of rubbish in a copy of a zone's file, shows that panel in the menu and in flight,
-  shows it once for each zone and not for each piece, and shows nothing with the whole file.
+Right after the upload, the same evening. Its branch has 20,500 new lines in the same engine files as the shader cure, so
+44's page is built without it. Its proofs run on an app built from 44 and the branch together. The page's words for a
+damaged zone file come with [45](release-45-list.md).
 
 ## Zones that may ride along
 

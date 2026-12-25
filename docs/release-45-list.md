@@ -128,6 +128,18 @@ worker goes through the browser's cache alone.
 Yes when Safari's engine comes back to an unchanged release five times, each in a new profile, and fetches nothing of the
 world but the small files, about 0.2 MB. If it does fetch more, when the cause is known and cured.
 
+**The page is silent in one such case too.** Read in the code on 25 December: if a zone's file or its tables can't be had,
+or half of the file is missing, the page says so and offers to reload. But if a piece of the file comes damaged each
+time, the loader gives it up, only the browser's console says it, and the place stays coarse. Mended on the app's branch,
+in the same words as in the app: "A part of the world can't be read: Village. Everything else goes on." The page then
+advises to reload, the app to get it anew.
+
+- Yes when the built page, with 4 MB of rubbish in a copy of a zone's file, shows that panel in the menu and in flight,
+  shows it once for each zone and not for each piece, and shows nothing with the whole file.
+
+**The shore of Mossgate's pond** (`7d2074f5`) needs a cook of the zone and its proof. Yes when no water ends over open
+ground there and the walks along the shore are as good as online.
+
 ## On foot and on rides
 
 Places where a ride gets caught, found on release 42's files (`eb985ad1`) without a page, in each zone's own metres:
