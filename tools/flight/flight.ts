@@ -96,7 +96,8 @@ const HELP = `flight: does Engine 2 really hold 120 FPS?
   flight weigh <url>                what the page's memory consists of (--size 3456x2234)
   flight kinds <url>                fails if 32, 100 or 1,000 different zones take more memory, disk or download
                                     (worlds from tools/zonegen/kinds.ts, --only 9,32 for a trial, --set heavy for heavy zones,
-                                    --cells 33,81 --only 32 for the same zones in a larger world)
+                                    --cells 33,81 --only 32 for the same zones in a larger world,
+                                    --room 300 for one more flight in which the browser gives 300 MB of disk)
   flight tours <url> --only 32      visits a zone of every kind twice, after another world: memory, disk and the view
                                     at home may not change (--most 100 zones)
   flight load-prove                 stalls of known length, and pages that don't come up
@@ -120,7 +121,7 @@ const { values: v, positionals } = parseArgs({
     headed: { type: "boolean" }, "jake-agreed": { type: "boolean" }, fullscreen: { type: "boolean" }, holes: { type: "boolean" }, overlay: { type: "boolean" },
     "trace-only": { type: "boolean" }, trace: { type: "boolean" }, "no-control": { type: "boolean" }, anyway: { type: "boolean" }, help: { type: "boolean" },
     seconds: { type: "string" }, scenario: { type: "string" }, laps: { type: "string" }, checks: { type: "string" },
-    size: { type: "string" }, at: { type: "string" }, from: { type: "string" }, worst: { type: "string" }, "per-second": { type: "string" }, fault: { type: "string", multiple: true }, moving: { type: "boolean" }, edges: { type: "boolean" }, movie: { type: "boolean" }, whole: { type: "boolean" }, parts: { type: "string" }, against: { type: "string" }, save: { type: "boolean" }, keep: { type: "boolean" }, "jumps-ok": { type: "boolean" }, frames: { type: "string" }, bare: { type: "boolean" }, leaves: { type: "boolean" }, mode: { type: "string" }, times: { type: "string" }, small: { type: "boolean" }, poor: { type: "boolean" }, first: { type: "string" }, busy: { type: "string" }, line: { type: "string" }, slower: { type: "string" }, flight: { type: "string" }, wait: { type: "boolean" }, share: { type: "boolean" }, unmarked: { type: "boolean" }, data: { type: "string" }, server: { type: "string" }, delivery: { type: "string" }, unpack: { type: "string" }, only: { type: "string" }, set: { type: "string" }, most: { type: "string" }, cells: { type: "string" },
+    size: { type: "string" }, at: { type: "string" }, from: { type: "string" }, worst: { type: "string" }, "per-second": { type: "string" }, fault: { type: "string", multiple: true }, moving: { type: "boolean" }, edges: { type: "boolean" }, movie: { type: "boolean" }, whole: { type: "boolean" }, parts: { type: "string" }, against: { type: "string" }, save: { type: "boolean" }, keep: { type: "boolean" }, "jumps-ok": { type: "boolean" }, frames: { type: "string" }, bare: { type: "boolean" }, leaves: { type: "boolean" }, mode: { type: "string" }, times: { type: "string" }, small: { type: "boolean" }, poor: { type: "boolean" }, first: { type: "string" }, busy: { type: "string" }, line: { type: "string" }, slower: { type: "string" }, flight: { type: "string" }, wait: { type: "boolean" }, share: { type: "boolean" }, unmarked: { type: "boolean" }, data: { type: "string" }, server: { type: "string" }, delivery: { type: "string" }, unpack: { type: "string" }, only: { type: "string" }, set: { type: "string" }, most: { type: "string" }, cells: { type: "string" }, room: { type: "string" },
   },
 });
 const [command, ...rest] = positionals;
@@ -381,7 +382,7 @@ async function main(): Promise<number> {
     const set = v.set === "heavy" ? "heavy" : "light", { flyKinds, KINDS, toldKinds } = await import("./src/kinds.ts"), [width, height] = (v.size ?? "3456x2234").split("x").map(Number);
     const { worldOf } = await import("../zonegen/kinds.ts"), kinds = v.only?.split(",").map(Number) ?? (v.cells ? [32] : set === "heavy" ? [9, 32] : KINDS), cells = v.cells?.split(",").map(Number) ?? [33];
     const url = await address(0, cells.flatMap((c) => kinds.map((k) => worldOf(k, set, c))));
-    const r = await flyKinds({ url, folder, steps: new Steps(), width, height, scenario: loadScenario(v.scenario ?? "kinds"), kinds, set, cells, red: rest[1] ? await address(1, kinds.map((k) => worldOf(k, set, cells[0]))) : undefined });
+    const r = await flyKinds({ url, folder, steps: new Steps(), width, height, scenario: loadScenario(v.scenario ?? "kinds"), kinds, set, cells, red: rest[1] ? await address(1, kinds.map((k) => worldOf(k, set, cells[0]))) : undefined, quota: v.room === undefined ? undefined : number("room", v.room)! * 1e6 });
     console.log(`\n${toldKinds(r)}\n${folder}`);
     return r.verdict.some((m) => !m.ok) ? 1 : 0;
   }

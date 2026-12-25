@@ -333,6 +333,15 @@ impl Loaders {
         asked.insert(key, asked_now);
     }
 
+    /// Asks whoever has that kind for its facts and shaders once more: see `naps`.
+    pub fn wake(&self, kind: u32) {
+        let workers = self.workers.borrow();
+        let i = kind as usize % workers.len();
+        if self.lives.borrow().is_there(i) {
+            let _ = workers[i].post_message(&obj(&[("wake", kind.into())]));
+        }
+    }
+
     /// Something for the first one, which downloads.
     pub fn tell_first(&self, news: &JsValue) {
         let _ = self.workers.borrow()[0].post_message(news);

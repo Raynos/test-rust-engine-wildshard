@@ -561,8 +561,8 @@ a line of its own for every world:
 |                    | world, the first too                                    |
 | the picture        | over 5% fewer triangles or coarser detail, anything     |
 |                    | left out, or errors of the card                         |
-| disk               | over 1 GB is kept; below that it may differ from world  |
-|                    | to world                                                |
+| disk               | more is kept than the page's own limit, `MOST` in       |
+|                    | `kept.rs`; below it, it may differ from world to world  |
 | download until you | more came than the whole files, with their .tables, of  |
 | fly                | the zones that the start needs; detail of a zone it     |
 |                    | doesn't need; one that came twice; or over 5% more than |
@@ -582,6 +582,10 @@ a line of its own for every world:
 - **The red proof.** A second build, made with `sabotage: Sabotage::KeepAll` in `steering.rs`, never lets go of
   what it has loaded. It flies the largest world first. If no rule for memory, disk, late pieces or the
   picture is broken by it, the whole run fails.
+- **Little room on disk.** Below its limit the page's store has room for all files of the world, so light zones
+  never fill it. With `--room 300` the largest world flies once more in a browser that lets the page keep only
+  300 MB. The page takes 50 less, has to throw out what is far away, and fails if it keeps more, if anything is
+  missing in the picture, or if the store never got full.
 - **Free page slots.** With 10 kinds the same zone stands several times round the player and needs its pages
   once. So 10 kinds need fewer pages at once than 32, in the same slots: that is told, not judged.
 - **Larger worlds.** `--cells 33,81 --only 32` flies the same 32 zones in 33 x 33 and in 81 x 81 cells, under the

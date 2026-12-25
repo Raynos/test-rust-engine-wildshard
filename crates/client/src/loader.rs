@@ -1187,6 +1187,8 @@ pub struct Loader {
     /// Until one can fly, these open without their fields of plants. Those that did wait here for the rest.
     bare: RefCell<Vec<usize>>,
     bare_ones: RefCell<VecDeque<Bare>>,
+    /// The page has let go of what it knew of these, and needs it again.
+    woken: RefCell<Vec<usize>>,
     /// The first answer is out. Before that no other zone is opened.
     has_begun: Cell<bool>,
     opening: Cell<Option<usize>>,
@@ -1532,6 +1534,22 @@ impl Loader {
         }
     }
 
+    /// Works out the facts of a zone once more. For that it is opened again, even if it is open.
+    fn wake(&self, kind: usize) {
+        if kind >= self.all.borrow().len() || self.woken.borrow().contains(&kind) {
+            return;
+        }
+        self.woken.borrow_mut().push(kind);
+        if self.opening.get() == Some(kind) || self.to_open.borrow().contains(&kind) {
+            return;
+        }
+        let is_first = self.opening.get().is_none() && self.to_open.borrow().is_empty();
+        self.to_open.borrow_mut().push_back(kind);
+        if is_first {
+            self.open_all();
+        }
+    }
+
     /// Opens one after another what is named in `to_open`.
     fn open_all(&self) {
         let Some(me) = self.me.upgrade() else {
@@ -1621,11 +1639,13 @@ impl Loader {
     async fn open_one(&self, kind: usize) {
         let (again, began) = (self.closing.borrow().was_open(kind as u32), now_ms());
         let opened = self.open_kind(kind).await;
+        let is_woken = self.woken.borrow().contains(&kind);
+        self.woken.borrow_mut().retain(|&k| k != kind);
         self.to_open.borrow_mut().retain(|&k| k != kind);
         let is_its = |a: &mut Array| a.get(2).as_f64() == Some(kind as f64);
         let asks: Vec<Array> = self.shut.borrow_mut().extract_if(.., is_its).collect();
         match opened {
-            Ok(_) if again => {
+            Ok(_) if again && !is_woken => {
                 self.steps.tell("reopened", (now_ms() - began).into());
                 asks.iter().for_each(|ask| self.hear_ask(ask));
             }
@@ -1744,10 +1764,17 @@ impl Loader {
         }
         let bytes = opened.held.bytes;
         let mut closing = self.closing.borrow_mut();
-        closing.opened(kind as u32, bytes, now_ms());
+        let is_open = self.zones.borrow().contains_key(&kind);
+        match is_open {
+            // Only its facts were wanted: see `wake`. Whoever works on it goes on with the one that was there.
+            true => closing.failed(),
+            false => closing.opened(kind as u32, bytes, now_ms()),
+        }
         self.jobs.has_open(closing.bytes());
         drop(closing);
-        self.zones.borrow_mut().insert(kind, opened.held);
+        if !is_open {
+            self.zones.borrow_mut().insert(kind, opened.held);
+        }
         if again {
             return Ok((obj(&fields).into(), given));
         }
@@ -2162,6 +2189,8 @@ async fn open(
 /// `instead` says why another worker is gone, if this one takes over from it. The first worker then gets
 /// `{line, share, open}`: see `Fetcher::replaced`.
 ///
+/// `{wake: kind}` asks for the facts and shaders of a zone once more. They come as they did when it was first opened.
+///
 /// `[turn, ticket, rank]` is the new rank of a question that was asked earlier.
 /// The first worker also takes `{stuck: [count, seconds]}` for the page's report, and what `eye_out` makes, and sends six numbers now and then while
 /// something comes: bytes a second, bytes missing of the coarse looks, 1 if nothing at all is
@@ -2202,6 +2231,7 @@ pub async fn start(data: &JsValue) {
         to_open: RefCell::default(),
         bare: RefCell::default(),
         bare_ones: RefCell::default(),
+        woken: RefCell::default(),
         has_begun: Cell::default(),
         opening: Cell::default(),
         moved: RefCell::default(),
@@ -2262,6 +2292,9 @@ pub async fn start(data: &JsValue) {
             };
         }
         let said = |name| get(&e.data(), name);
+        if let Some(kind) = said("wake").as_f64() {
+            return loader.wake(kind as usize);
+        }
         if !said("stuck").is_undefined() {
             return loader.steps.tell("stuck", said("stuck"));
         }

@@ -333,6 +333,25 @@ impl Line {
         self.files[zone].opens = opens;
     }
 
+    /// Bytes that the lists about one file take, for tests.
+    #[cfg(test)]
+    pub fn weight(&self, zone: usize) -> usize {
+        let f = &self.files[zone];
+        size_of_val(&f.pieces[..])
+            + size_of_val(&f.states[..])
+            + size_of_val(&f.wanted[..])
+            + size_of_val(&f.ahead[..])
+            + size_of_val(&f.damaged[..])
+            + size_of_val(&f.places[..])
+            + size_of_val(&f.fits[..])
+            + size_of_val(&f.used[..])
+            + size_of_val(&f.came[..])
+            + size_of_val(&f.stashed[..])
+            + size_of_val(&f.often[..])
+            + size_of_val(&f.asked_by[..])
+            + size_of_val(&f.short[..])
+    }
+
     pub fn pieces(&self, zone: usize) -> &[Piece] {
         &self.files[zone].pieces
     }

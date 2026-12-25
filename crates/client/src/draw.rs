@@ -1608,6 +1608,8 @@ impl App {
             (Now::SeatsModels, seats[3] as f64),
             (Now::SeatsShaders, seats[4] as f64),
             (Now::SeatsFilled, w.seats_filled as f64),
+            (Now::KindsAsleep, w.naps.count as f64),
+            (Now::KindsWoken, w.naps.woken as f64),
             (Now::RowsVisited, w.visited() as f64),
             (Now::ModelRooms, w.rooms_used() as f64),
             (Now::ModelRoomsShort, w.no_room as f64),

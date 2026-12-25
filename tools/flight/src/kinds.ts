@@ -2,7 +2,7 @@
 // and 1,000 kinds of zones, each in a fresh Chrome. The first world is flown twice: if it doesn't agree with
 // itself, nothing can be said about the others, and that isn't a pass. The worlds come from tools/zonegen/kinds.ts.
 import { createHash } from "node:crypto";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { loadavg } from "node:os";
 import { join } from "node:path";
 import { Chrome, SHARP, sleep } from "./chrome.ts";
@@ -14,19 +14,25 @@ import { apart as inParts, type Look, mostKept, storedIn } from "./stored.ts";
 import { type Bytes, emptyChrome, most, total, usual, WholeMeter } from "./whole.ts";
 import { cellsOf, fileOf, type Kind, worldOf } from "../../zonegen/kinds.ts";
 
+/** The most that the page ever keeps on disk, by its own source: one limit for any number of kinds. */
+export function storeLimit(source = readFileSync(new URL("../../../crates/client/src/kept.rs", import.meta.url), "utf8")): number {
+  const said = /^pub const MOST: u64 = ([\d_]+);/m.exec(source);
+  if (!said) throw new Error("crates/client/src/kept.rs doesn't say any more how much the page keeps at most");
+  return Number(said[1].replaceAll("_", ""));
+}
+
 /** 600 and 1,000 both have more openings than may come: only two such worlds show that the limit doesn't grow. */
 export const KINDS = [9, 32, 100, 600, 1000];
 /** Jake's rule: "a fixed amount of memory / ram / disk whether its 9 32 100 or 1000". How much more more kinds may
  *  take, how much poorer their picture may be, seconds until ready, seconds of chance in that, bytes kept on the
  *  player's disk, and milliseconds more of the drawing worker's time in a frame than in the world before.
- *  The disk takes 108% of the files that the 5 x 5 cells round the player need, never over 1 GB, whatever the number of
- *  zones or kinds. It goes back to 250 MB as soon as the ten zones together are under 240 MB (688 MB today). Below that
- *  ceiling it may differ from world to world, so only the ceiling is judged (docs/architecture.md, seats).
+ *  The disk takes 108% of the files of all zones of the world, and never more than the page's own limit, whatever the
+ *  number of zones or kinds. Below it, it may differ from world to world, so only the limit is judged.
  *  Of a zone that isn't needed only the opening may come, with its .tables: so many bytes of one, and of all of them.
  *  `late`: so many groups more than in the first world may come late in a flight: a handful is chance.
  *  `atOnce`: the share of the page slots that stays free for what is on its way.
  *  `past` is what may be on its way when the page breaks off its first request at the opening's end. */
-export const LIMITS = { more: 0.05, poorer: 0.05, ready: 120, slower: 2, disk: 1e9, cpu: 0.5, opening: 6.5e6, openings: 4e8, past: 2e6, top: 0.1, late: 20, atOnce: 0.15 };
+export const LIMITS = { more: 0.05, poorer: 0.05, ready: 120, slower: 2, disk: storeLimit(), cpu: 0.5, opening: 6.5e6, openings: 4e8, past: 2e6, top: 0.1, late: 20, atOnce: 0.15 };
 /** Cells that the player needs on every side of the one they are in, corners included. */
 const NEAR = 2;
 /** Seconds of standing still before the flight, and the part of its end that is judged. */
@@ -53,7 +59,7 @@ export interface Flown {
   /** What came of which zones until one could fly, and in all. */ first: Taken | null; whole: Taken | null;
   /** Bytes of the page's workers and its picture's targets, as the page says. */ inPage?: number | null;
   /** The openings of all zones of the world that the way doesn't need. */ outside: Met | null;
-  /** The disk, every two seconds. */ kept: Look[];
+  /** The disk, every two seconds. */ kept: Look[]; /** So many bytes were all that the browser let the page keep. */ quota?: number;
   drew: Drew[]; errors: number; /** Shaders the page gave up on: what wears them is drawn with the shared look. */ refused: number; load: number; build: string;
 }
 const nothing = (kinds: number, again: boolean): Flown => ({ kinds, zones: kinds, again, failed: "", seconds: 0, started: false, tables: null, cpu: null, draws: null, empty: { gpu: 0, page: 0, rest: 0 }, rest: null, flying: null, peak: null, card: null, until: null, came: null, start: null, route: null, first: null, whole: null, outside: null, kept: [], drew: [], errors: 0, refused: 0, load: loadavg()[0], build: "" });
@@ -155,7 +161,7 @@ export function judgeKinds(flown: Flown[], asked: number[], unit = "kinds"): Mar
     else if (kept < 1e6) add(name("disk"), true, `keeps nothing to speak of (${size(kept)})`);
     else {
       const parts = inParts(f.kept);
-      add(name("disk"), kept <= LIMITS.disk, `${size(kept)} kept (at most ${size(LIMITS.disk)})${parts ? `: ${size(parts.own)} by the page, ${size(parts.cache)} in the browser's cache` : ""}`);
+      add(name("disk"), kept <= LIMITS.disk, `${size(kept)} kept (at most ${size(LIMITS.disk)})${parts ? `: ${size(parts.own)} by the page, ${size(parts.cache)} in the browser's cache` : ""}${(parts?.own ?? kept) < FULL * LIMITS.disk ? "; so the limit wasn't reached" : ""}`);
     }
 
     // The openings of other zones have a line of their own, so that they don't hide in the room for the rest.
@@ -273,11 +279,12 @@ const NOTE = `(() => { const rows = window.__drew = []; window.__drewing = setIn
 
 export interface KindsOptions { /** The address without a world. */ url: string; folder: string; steps: Steps; width: number; height: number; scenario: Scenario; kinds: number[]; /** Which zones. */ set: Kind;
   /** The cells of each world each way. More than one: then `kinds` has one number, and the worlds differ in size. */ cells: number[];
-  /** The address of the page that never lets go. It flies first. */ red?: string }
+  /** The address of the page that never lets go. It flies first. */ red?: string; /** The largest world flies once more, and the browser lets the page keep only so many bytes. */ quota?: number }
 
-async function flyOne(o: KindsOptions, kinds: number, size: number, again: boolean): Promise<Flown> {
+async function flyOne(o: KindsOptions, kinds: number, size: number, again: boolean, quota?: number): Promise<Flown> {
   const { steps, scenario: s } = o, f = nothing(o.cells.length > 1 ? size : kinds, again), world = worldOf(kinds, o.set, size), site = new URL(o.url);
   f.zones = kinds;
+  f.quota = quota;
   site.searchParams.set("world", world);
   const weigh = async (file: string) => { const r = await fetch(new URL(`data/${file}`, site), { method: "HEAD" }).catch(() => null); return r?.ok ? Number(r.headers.get("content-length")) : null; };
   if (await weigh(`${world}.wsworld`) === null) { f.failed = `the world ${world} isn't there`; return f; }
@@ -316,6 +323,7 @@ async function flyOne(o: KindsOptions, kinds: number, size: number, again: boole
     f.empty = (await steps.within("waiting until the empty Chrome's memory stands still", 120, () => emptyChrome(meter))).before;
     const had = storedIn(chrome.profile);
     meter.start();
+    if (quota) await chrome.send("Storage.overrideQuotaForOrigin", { origin: url.origin, quotaSize: quota });
     const from = Date.now(), look = <T>(what: string) => chrome.evaluate<T>(what, 10_000).catch(() => null);
     steps.say(`${world}: ${url}`);
     const read = async () => {
@@ -378,6 +386,19 @@ async function flyOne(o: KindsOptions, kinds: number, size: number, again: boole
   }
 }
 
+/** A store counts as full from this share of its room on: some of it always stays empty. */
+const FULL = 0.8;
+/** What `kept.rs` leaves free of what the browser allows. */
+const LEFT_FREE = 50 * 1024 * 1024;
+/** One flight in which the browser lets the page keep only a little, so that its store gets full and it has to throw
+ *  things out. A flight in which that didn't happen shows nothing, and fails. */
+export function judgeFull(f: Flown): Mark {
+  const quota = f.quota ?? 0, name = `${f.kinds} kinds, with room for only ${size(quota)}: the disk`, own = inParts(f.kept)?.own ?? null;
+  if (f.failed || own === null) return { name, ok: false, detail: f.failed || "the disk wasn't read" };
+  const out = Math.max(...f.drew.map((x) => x.leftOut)), full = own >= FULL * (quota - LEFT_FREE), passed = (f.came ?? 0) > own;
+  return { name, ok: full && passed && own <= quota && !out && !f.errors, detail: `${size(own)} kept of ${size(f.came)} that came${full && passed ? "" : ", so it never had to throw anything out, and this shows nothing"}; at most ${out} left out, ${f.errors} errors of the card` };
+}
+
 /** The proof that the rules can fail: the largest world, flown by a page that never lets go of anything (`Sabotage::KeepAll`
  *  of crates/stream). One of these lines has to be red, and that it got ready and flew to its end has to be green. */
 const BREAKS = ["memory", "graphics memory", "memory of the page's own workers", "late pieces", "the picture", "disk"];
@@ -388,7 +409,7 @@ export function judgeBreak(flown: Flown[], broken: Flown, first: number): Mark {
   return { name, ok: marks.length > 0, detail: marks.length ? marks.map((m) => `${m.name.replace(`${kinds} kinds: `, "")}: ${m.detail}`).join("; ") : "no rule noticed it, so the rules prove nothing" };
 }
 
-export interface KindsReport { url: string; scenario: string; size: string; flown: Flown[]; broken?: Flown | null; verdict: Mark[] }
+export interface KindsReport { url: string; scenario: string; size: string; flown: Flown[]; broken?: Flown | null; /** The one with little room on disk. */ full?: Flown | null; verdict: Mark[] }
 export async function flyKinds(o: KindsOptions): Promise<KindsReport> {
   mkdirSync(o.folder, { recursive: true });
   const flown: Flown[] = [];
@@ -406,8 +427,15 @@ export async function flyKinds(o: KindsOptions): Promise<KindsReport> {
     flown.push(f);
     o.steps.say(`${w.id} ${unit}: ${f.failed || `${mb(f.rest)} at rest, ${mb(f.flying)} in flight, ${mb(f.peak)} at most`}`);
   }
+  let full: Flown | null = null;
+  if (o.quota) {
+    const kinds = Math.max(...o.kinds), folder = join(o.folder, "little-room");
+    mkdirSync(folder, { recursive: true });
+    full = await flyOne({ ...o, folder }, kinds, o.cells[0], false, o.quota).catch((e: Error): Flown => ({ ...nothing(kinds, false), quota: o.quota, failed: `the measuring broke off: ${e.message}` }));
+    o.steps.say(`${kinds} kinds with room for ${size(o.quota)}: ${full.failed || `${size(mostKept(full.kept))} kept`}`);
+  }
   const red = broken && judgeBreak(flown, broken, o.kinds[0]);
-  const report = { url: o.url, scenario: o.scenario.name, size: `${o.width}x${o.height}`, flown, broken, verdict: [...(red ? [red] : []), ...judgeKinds(flown, worlds.map((w) => w.id), unit)] };
+  const report = { url: o.url, scenario: o.scenario.name, size: `${o.width}x${o.height}`, flown, broken, full, verdict: [...(red ? [red] : []), ...(full ? [judgeFull(full)] : []), ...judgeKinds(flown, worlds.map((w) => w.id), unit)] };
   writeFileSync(join(o.folder, "kinds.json"), JSON.stringify(report));
   writeFileSync(join(o.folder, "kinds.md"), toldKinds(report));
   return report;

@@ -274,6 +274,9 @@ pub enum Now {
     SeatsShaders,
     /// Seats filled so far, on all rungs.
     SeatsFilled,
+    /// Kinds that sleep just now, and how often one woke so far: see `naps`.
+    KindsAsleep,
+    KindsWoken,
     /// Rows of lists of zones and kinds that a frame goes through.
     RowsVisited,
     /// Milliseconds that each loader has worked on answers: see `world::LOADERS`.
@@ -816,6 +819,8 @@ pub fn results(f: &Facts) -> String {
         ("seats_models", Now::SeatsModels),
         ("seats_shaders", Now::SeatsShaders),
         ("seats_filled_ever", Now::SeatsFilled),
+        ("kinds_asleep", Now::KindsAsleep),
+        ("kinds_woken_ever", Now::KindsWoken),
         ("rows_visited", Now::RowsVisited),
     ] {
         j.key(k).number(now(n));

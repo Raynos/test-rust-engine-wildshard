@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
-import { along, COUNT, type Drew, type Flown, judgeBreak, judgeKinds, madeFor, openingEnd, type Part, passed, sorted } from "../src/kinds.ts";
+import { along, COUNT, type Drew, type Flown, judgeBreak, judgeFull, judgeKinds, madeFor, openingEnd, type Part, passed, sorted, storeLimit } from "../src/kinds.ts";
 import { mayKeep, openLine } from "../src/line.ts";
 import { loadScenario } from "../src/scenario.ts";
 import { type Look, storedIn } from "../src/stored.ts";
@@ -129,6 +129,23 @@ test("disk: never over 1 GB, whatever the number of kinds; below that it may dif
   assert.deepEqual(failed(all({ 100: { kept: kept(1200, 50).map((l) => ({ ...l, told: null })) } })), ["100 kinds: disk"]);
   // A page that keeps nothing keeps a fixed amount.
   assert.deepEqual(failed(all(Object.fromEntries(WORLDS.map((k) => [k, { kept: kept(0) }])))), []);
+});
+test("disk: the limit is the page's own, and it's said when a flight didn't reach it", () => {
+  assert.equal(storeLimit(), 1e9);
+  assert.equal(storeLimit("// x\npub const MOST: u64 = 250_000_000;\n"), 250 * MB);
+  assert.throws(() => storeLimit("const LESS: u64 = 1;"), /doesn't say/);
+  const told = (most: number) => all({ 100: { kept: kept(most, 50) } }).find((m) => m.name === "100 kinds: disk")!;
+  assert.match(told(500).detail, /the limit wasn't reached/);
+  assert.doesNotMatch(told(950).detail, /wasn't reached/);
+});
+test("little room on disk: the store has to get full, stay within it, and nothing may be missing", () => {
+  const full = (most: number, o: Partial<Flown> = {}) => judgeFull(flown(100, 1000, { quota: 300 * MB, came: 600 * MB, kept: kept(most).map((l) => ({ ...l, cache: 0 })), ...o }));
+  assert.equal(full(245).ok, true);
+  assert.equal(full(301).ok, false);
+  assert.match(full(150).detail, /shows nothing/);
+  assert.equal(full(245, { came: 200 * MB }).ok, false);
+  assert.equal(full(245, { drew: [drew({ leftOut: 1 })] }).ok, false);
+  assert.equal(full(245, { failed: "it broke off" }).ok, false);
 });
 test("disk: one that was never read doesn't pass", () => { assert.deepEqual(failed(all({ 1000: { kept: [] } })), ["1000 kinds: disk"]); });
 test("download: it may depend on the way, never on the number of kinds in the world", () => {
