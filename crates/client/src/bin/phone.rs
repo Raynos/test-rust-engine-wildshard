@@ -586,6 +586,84 @@ mod native {
             let share: f32 = share.parse().map_err(|_| "--live-share wants a number")?;
             stream::shaders::LONGER.store(share.to_bits(), std::sync::atomic::Ordering::Relaxed);
         }
+        if let Some(list) = text("--busy") {
+            // First visits that last 90 s: in each 5 s, in how many frames something was still going on, by kind, and what steers.
+            for v in list.split(';').filter(|v| !v.is_empty()) {
+                let v: Vec<f32> = v.split(',').filter_map(|n| n.parse().ok()).collect();
+                let at = WorldPos { cell: [v[0] as i32, v[1] as i32], m: [v[2], v[3], v[4]] };
+                let mut t = Try::new(&world, &sizes, [rows, aspect], mb_s, tries)?;
+                t.card = Some(num("--card", 0.3)? as f32);
+                println!("BUSY {v:?}");
+                for k in 0..18 {
+                    let (mut n, mut asks, mut swings, mut was) = ([0u32; 5], 0, 0, t.brain.stats.behind);
+                    for f in 0..300 {
+                        t.frame(at, dir(v[5], 0.0), k == 0 && f == 0);
+                        let s = &t.brain.stats;
+                        for (n, b) in n.iter_mut().zip([s.queued, s.in_flight, s.easing, s.cut_left, s.want_left]) { *n += u32::from(b > 0); }
+                        asks += t.brain.asks().len();
+                        swings += u32::from(s.behind != was);
+                        was = s.behind;
+                    }
+                    let s = &t.brain.stats;
+                    println!("  {:>2} s: queued, in flight, easing, cut, want in {n:?} of 300 frames; now {:?}; {asks} asks, behind changed {swings} times, now {:.2}; goal {:.3} land {:.3} sharp {:.4} pages {:.3} tiles {:.3}; settled {} left {} no room {}", (k + 1) * 5, [s.queued, s.in_flight, s.easing, s.cut_left, s.want_left], s.behind, s.goal, s.quality, s.sharp, s.full[0], s.full[1], t.brain.is_settled(), s.unsettled(), s.no_room);
+                }
+            }
+            return Ok(());
+        }
+        if let Some(list) = text("--half") {
+            // `cx,cz,x,y,z,yaw` or the name of a zone, for its start; with `;` between them. First visit, loads in 20 s of rest,
+            // then half a turn, 10 s, back, 1 s, and round again: what is off in view after each, for how long, and what is missing at rest.
+            for v in list.split(';').filter(|v| !v.is_empty()) {
+                let (at, yaw) = if let Some(kind) = world.names.iter().position(|n| n == v) {
+                    let h = &world.briefs[kind].head;
+                    (WorldPos { cell: *world.cells(kind).first().ok_or("a kind without a place")?, m: [h.spawn[0], h.spawn[1] + 1.7, h.spawn[2]] }, 0.8)
+                } else {
+                    let v: Vec<f32> = v.split(',').filter_map(|n| n.parse().ok()).collect();
+                    (WorldPos { cell: [v[0] as i32, v[1] as i32], m: [v[2], v[3], v[4]] }, v[5])
+                };
+                let mut t = Try::new(&world, &sizes, [rows, aspect], mb_s, tries)?;
+                t.card = Some(num("--card", 0.3)? as f32);
+                let long = t.settle(at, dir(yaw, 0.0), 60.0, true);
+                let rest = |t: &mut Try, yaw: f32, seconds: f64| {
+                    let (mut asks, mut kb, mut fullest) = (0, 0u64, 0.0f32);
+                    for _ in 0..(seconds / FRAME).round() as u32 {
+                        t.frame(at, dir(yaw, 0.0), false);
+                        asks += t.brain.asks().len();
+                        kb += t.brain.asks().iter().map(|a| u64::from(a.pages) * 16).sum::<u64>();
+                        fullest = fullest.max(t.brain.stats.full[0]);
+                    }
+                    (asks, kb, fullest)
+                };
+                let (asks, kb, fullest) = rest(&mut t, yaw, 20.0);
+                let s = t.brain.stats;
+                println!("HALF {v}: first rest after {:.1} s; in 20 s of rest {asks} loads, {} MB, pool at most {fullest:.3}, behind {:.2}, tiles {:.3}, land {:.3}", long.unwrap_or(99.0), kb / 1024, s.behind, s.full[1], s.quality);
+                let steps = (turn / FRAME).round() as u32;
+                let mut from = yaw;
+                for (what, wait) in [("round", 10.0), ("back after 10 s", 1.0), ("round after 1 s", 10.0)] {
+                    let before = t.brain.stats.behind;
+                    let (mut px, mut groups, mut gaps, mut last, mut sharp) = (0.0f32, 0, 0u64, 0.0f64, 0.0f64);
+                    let mut quality = Vec::new();
+                    for n in 1..=steps + 180 {
+                        let part = (f64::from(n) / f64::from(steps)).min(1.0) as f32;
+                        t.frame(at, dir(from + part * std::f32::consts::PI, 0.0), false);
+                        let (many, most) = check::off(&t.brain, WRONG_PX);
+                        (px, groups, gaps) = (px.max(most), groups.max(many), gaps + u64::from(many));
+                        if most > WRONG_PX { last = f64::from(n) * FRAME - turn; }
+                        // Everything that the picture is to have is there.
+                        if check::off(&t.brain, 1.0).0 > 0 { sharp = f64::from(n) * FRAME - turn; }
+                        quality.push(t.brain.stats.quality);
+                    }
+                    from += std::f32::consts::PI;
+                    let (asks, kb, _) = rest(&mut t, from, wait);
+                    let end = t.brain.stats.quality;
+                    let back = quality.iter().rposition(|q| (q - end).abs() > 0.02).map_or(0.0, |k| (k + 1) as f64 * FRAME - turn).max(0.0);
+                    let gone = check::absent(&t.brain);
+                    println!("  {what}: let go before {before:.2}; most {px:.1} px, {groups} groups at once, {gaps} group-pictures over {WRONG_PX} px, the last {last:.2} s after the turn; all to 1 px {sharp:.2} s; land as at the end {back:.2} s, least {:.3}, end {end:.3}; missing then {} by {:.1} px; {asks} loads, {} MB; behind {:.2}, sharp {:.3}",
+                        quality.iter().copied().fold(9.0f32, f32::min), gone.0, gone.1, kb / 1024, t.brain.stats.behind, t.brain.stats.sharp);
+                }
+            }
+            return Ok(());
+        }
         if let Some(list) = text("--views") {
             // `cx,cz,x,y,z,yaw;…`: only these, each a first visit.
             for v in list.split(';').filter(|v| !v.is_empty()) {
