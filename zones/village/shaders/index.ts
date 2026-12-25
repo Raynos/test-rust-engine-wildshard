@@ -2,6 +2,7 @@
 import { Color, type Texture } from 'three';
 import { clouds, surface, wgsl, type SurfaceMaterial, type Vec3 } from '@engine2/sdk';
 import { grade, gradeLight } from '../trailer/grade.js';
+import { CHANNEL } from '../parts/shade.ts';
 import { ACROSS } from './sun.ts';
 
 /** From the air you look down on lit tips, not in among shaded stems. How much brighter that is, measured against the film's own frames, and between which distances it comes in. */
@@ -16,7 +17,7 @@ const ground = wgsl({
   name: 'village_ground', textures: ['colour', 'mask', 'grain'],
   code: /* wgsl */ `
 fn surface_village_ground(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
-  var col = ws_tex(m, $colour, p.uv, p.ddx_uv, p.ddy_uv).rgb;
+  let seen = ws_tex(m, $colour, p.uv, p.ddx_uv, p.ddy_uv); var col = seen.rgb;
   let k = ws_tex(m, $mask, p.uv, p.ddx_uv, p.ddy_uv);
   let near = 1.0 - smoothstep(20.0, 90.0, p.dist);
   let cover = min(k.r * 2.0, 1.0); let short = cover - clamp(k.r * 2.0 - 1.0, 0.0, 1.0);     // half is a lawn, one is tall grass
@@ -35,6 +36,10 @@ fn surface_village_ground(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let lawn = mix(${vec(LAWN.under)}, ${vec(LAWN.tone)}, smoothstep(${LAWN.from.toFixed(1)}, ${LAWN.to.toFixed(1)}, p.dist));
   let tall = mix(${vec(TALL.under)}, ${vec(TALL.tone)}, smoothstep(${TALL.from.toFixed(1)}, ${TALL.to.toFixed(1)}, p.dist));
   col *= mix(vec3f(1.0), mix(mix(tall, lawn, short / max(cover, 0.001)), ${vec(AIR.grass)}, air), cover) * mix(vec3f(1.0), ${vec(AIR.corn)}, air * k.a);
+  // A cloud's shade takes some of the sun and leaves the sky: parts/shade.ts.
+  let left = clamp(0.5 + 0.5 * (seen.a * 255.0 - ${CHANNEL.half.toFixed(1)}) / ${(CHANNEL.all - CHANNEL.half).toFixed(1)}, 0.5, 1.0);
+  let sky = mix(z.amb_down.rgb, z.amb_up.rgb, p.nrm.y * 0.5 + 0.5) * p.sky; let sun = z.sun_col.rgb * p.sun * max(dot(p.nrm, z.sun_dir.xyz), 0.0);
+  col *= (sky + sun * left) / max(sky + sun, vec3f(1e-4));
   var s: Surface;
   s.color = col; s.alpha = 1.0; s.nrm = p.nrm; s.rough = 0.96; s.metal = 0.0; s.lit = 0.0;
   s.glow = vec3f(0.0);

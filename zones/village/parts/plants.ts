@@ -7,6 +7,7 @@ import { rng } from '../trailer/rng.js';
 import { AIR, bladeMaterial, plantMaterial } from '../shaders/index.ts';
 import { DEEP, meadowShown } from './ground.ts';
 import { height, map, smooth } from './land.ts';
+import { grassLight } from './shade.ts';
 
 type C = readonly [number, number, number];
 const shown = (r: number, g: number, b: number): C => grade([r, g, b]) as unknown as C;
@@ -63,7 +64,11 @@ export function plants(zone: Zone): void {
   const tall = (x: number, z: number): number => map('grows', 3, x, z) * 1.2, span = (lo: number, hi: number, at: (x: number, z: number) => number) => ({ size: [lo, hi] as const, tall: (x: number, z: number) => (at(x, z) - lo) / (hi - lo) });
   // The maps say things in steps that no eye sees: their last digits are noise, and noise is what a player would download.
   const steps = (n: number, f: (x: number, z: number) => number) => (x: number, z: number): number => Math.round(f(x, z) * n) / n;
-  const add = (name: string, shapes: Mesh[], o: Omit<FieldOptions, 'height'>): void => zone.field(name, shapes, { height: steps(100, (x, z) => height(x, z) - 0.015), ...o });
+  const add = (name: string, shapes: Mesh[], o: Omit<FieldOptions, 'height'>): void => zone.field(name, shapes, {
+    height: steps(100, (x, z) => height(x, z) - 0.015), ...o,
+    // The clouds' shade is in the colour of all that grows. In steps of a 64th, as the meadow's own.
+    tint: (x, z) => { const own = (o.tint?.(x, z, 0) ?? [1, 1, 1]) as readonly number[]; return grassLight(x, z).map((v, k) => Math.round(own[k] * v * 64) / 64); },
+  });
 
   // Short grass is a field of its own. A shape shrinks as a whole, so tall grass made 12 cm high has blades of 3 mm, far less than a pixel.
   // A map's samples are a metre or two apart, and between them it runs down evenly. So a sample keeps to the least round it, or blades stood over the beds and the paths.
