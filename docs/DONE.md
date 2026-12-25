@@ -124,6 +124,13 @@ on 25 December against release 40, the files online: page `f1eb4ca8`, engine
       the real zones from places all over the deck, its edges too: standing,
       walking, running, on the board and jumping on late; no head in a beam;
       and a film from the page.
+      What is no fault, set before the count: (1) somebody walks or runs off
+      by their own will within half a metre of a stop, onto a landing where a
+      way leads on; whoever only stands never may. (2) Somebody who stands is
+      moved aside by at most half a metre because a beam or a ledge really
+      comes through their place, and is on the deck at the end. (3) A board
+      starts where its middle is over the deck. The count names beside it how
+      many of the same rides would be wrong without these three.
       Missing: the film from the page, and 41 of 704 rides. So many go wrong on
       release 40's files, from places all over the floor of the 11 lifts, ten
       rounds each: root-lift 16 (its side at x -37.73; the shaft is narrower
