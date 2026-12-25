@@ -58,9 +58,10 @@ What the village costs, on one Mac at 0.85 of 3456 x 1964 and full detail:
 
 ## Known faults
 
-- **The village takes a little longer until everything is sharp,** because its file is bigger. On one Mac, with the files
-  on that Mac, a new profile and shaders it already knew, one can fly after [? s, before: s], and everything is sharp
-  after [? s, before: s]. A real newcomer waits longer, for the download and the shaders
+- **The village takes about half a second longer until everything is sharp:** 8.5 s instead of 8.1 s, the middle of eight
+  pairs. The new village has a bigger file and throws shadows; which of the two costs the half second we haven't measured.
+  One can fly as early as before, after about 2 s. That was a new profile on one Mac, with shaders the Mac already knew
+  and files from the same Mac. A real newcomer waits longer
 - **The grass by the path is lighter than in the trailer,** and walls in the sun are 15 to 21 % brighter. The clouds'
   shade on the land is still missing. It comes with 44
 - **The trailer's big white clouds are missing.** They come first in 44
