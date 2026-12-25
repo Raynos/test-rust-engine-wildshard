@@ -1,6 +1,6 @@
 //! The options in the page's address. `web/README.md` lists them.
 
-use crate::flight::{POSE, Pose};
+use crate::flight::Pose;
 use crate::share::Share;
 use crate::who::Who;
 
@@ -106,7 +106,8 @@ pub struct Params {
     pub noclip: bool,
     /// Starts on foot. Key F.
     pub walk: bool,
-    /// Where one starts, if not in the middle: seven numbers, as they stand in a pose behind its time.
+    /// Where one starts, if not in the middle: seven numbers, as they stand in a pose behind its time. Only the app
+    /// takes it, no address of the page can.
     pub at: Option<Pose>,
     /// Whom one sees from behind on foot, if one doesn't look through their eyes.
     pub hero: Choice,
@@ -333,9 +334,10 @@ impl Params {
             "menu" => _ = on()?, // for web/menu.js
             "noclip" => self.noclip = on()?,
             "walk" => self.walk = on()?,
+            #[cfg(any(test, feature = "native"))] // the page has one world and no such option
             "at" => {
                 let mut all = value.split(',').map(|v| between(v, -1e6, 1e6));
-                let mut pose = [0.0; POSE];
+                let mut pose = [0.0; crate::flight::POSE];
                 for n in &mut pose[1..] {
                     *n = all.next()??;
                 }

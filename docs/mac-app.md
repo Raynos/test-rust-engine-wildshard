@@ -135,8 +135,6 @@ other bytes with the app than without it. Of `web` only `loading.js` is
 changed. `crates/net` and `crates/physics` are untouched, and so is the number that a page and its server share. To look at
 before a release:
 
-- **`?at=` is new**: cell, metres in it, and the way one looks, seven numbers. A
-  page with it starts there. One without it starts as before.
 - **Loading goes through queues** (`came.rs`, `Later` in `world/seated.rs`). For
   the page the limit is endless (`budget::MS`), so all that has come is still taken
   in the same picture. A seat that is asked for and given up before it was filled
@@ -148,10 +146,10 @@ before a release:
 - **A piece of a file that stays damaged is said** (`unread` in `fetcher.rs` and
   `web/loading.js`). Before, only the browser's console had it. The panel is the
   one that says that a file is gone. The app has the same words.
-- **`Now::Pitch` is new**, so the numbers behind it in the shared memory moved by
-  one. Only our own code reads them.
-- The beat of the screen, two pictures at the card and reading without counting
-  are for the app alone.
+- **`Now::Pitch` is new**, at the end of its list, so the others keep their
+  numbers.
+- The beat of the screen, two pictures at the card, reading without counting and
+  `?at=` (where one starts) are for the app alone.
 
 ## How each point is proven
 
