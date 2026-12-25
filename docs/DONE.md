@@ -88,8 +88,12 @@ on 25 December against release 40, the files online: page `f1eb4ca8`, engine
 - [ ] **32 kinds of zones.** Proof: a world with 32 different zone files flies
       with the same memory on the card, and downloads only what is around you.
       Missing: the flight. The 32 files are made, nobody has flown over them.
-- [ ] **100 kinds of zones.** Proof: the same with 100, and the numbers differ
-      from the world with ten kinds by less than 5%.
+- [ ] **100 kinds of zones.** Proof: the same with 100. Memory in the page and
+      on the card and the detail differ from the world with ten kinds by less
+      than 5%. The disk stays under one fixed limit, the same for 10 and 100.
+      Downloads can't be the same: with ten kinds one zone stands around you
+      several times and comes once. So there the rule is: only what is around
+      you, and nothing twice.
       Missing: the world with 100 files, and the flight.
 
 ## iPhone
@@ -103,6 +107,8 @@ on 25 December against release 40, the files online: page `f1eb4ca8`, engine
 - [ ] **It fits a phone.** Proof: the smallest memory on the graphics card
       that turns without a coarse moment. Now about 760 MB; 298 was too few.
       Missing: 1 of 80 rests on release 40 still lacks something, in Sky Reach.
+      That was counted without a browser. In the page the land at Sky Reach's
+      start stands at 78 and 80 % ten seconds after quick turns, in 2 visits.
 - [ ] **A real iPhone 17 Pro** opens the page, flies and walks for 10 minutes.
       Proof: Jake's phone, and no error report from it.
       Missing: Jake's ten minutes.

@@ -64,6 +64,14 @@ Counted without a browser in all ten zones, at 60 MB/s, 80 turns per column, one
 counter. On the phone 40 has the phone's rule and the 2 degrees, with the large pool the cure for loading and the
 2 degrees.
 
+**Correction of 25 December, after the release: don't rely on this table.** The count behind it takes the list of triangles
+for far fuller than it is in the real page in three zones (24 to 37 % at rest there with the large pool, at one place
+each). It isn't so everywhere: in Pine Hollow's wood the real list is 90 % full as well. So the gaps in
+the slow turn, the missing groups per picture and the longest gaps are open for both pools, and maybe release 39 never had
+the 209 and 433 gaps. The rests on the phone probably hold, because the list isn't the limit there. In the real page the
+phone is worse than the 93 % below: ten seconds after quick turns the land at Sky Reach's start stood at 78 and 80 % in
+two visits. The table is being counted again.
+
 | 39 -> 40 | Large pool | Phone |
 | --- | --- | --- |
 | Missing groups per picture, mean | 339 -> 338 | 120 -> 89 |
