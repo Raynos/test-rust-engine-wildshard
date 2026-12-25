@@ -273,6 +273,8 @@ pub(crate) struct Sizes {
     quiet_s: f32,
     /// The level that turned out too fine in this rest. What fits lies between it and what is shown.
     too_fine: Option<f32>,
+    /// What was shown before the last rise of this rest. That fitted, so giving way goes no further back.
+    fitted: Option<f32>,
     /// How often detail was taken back in this rest.
     pub(crate) rest_rises: u32,
     /// The last rest, and the one that a look aside took detail from. It isn't taken back there, or it would come and
@@ -371,6 +373,7 @@ impl Sizes {
             risen_s: 0.0,
             quiet_s: 0.0,
             too_fine: None,
+            fitted: None,
             rest_rises: 0,
             rest: Rest::default(),
             kept: Rest::default(),
@@ -1197,6 +1200,9 @@ impl Brain {
                 // How much is enough is only known once it is shown. So at rest it goes half the way at a time, or it would
                 // go too far and come back.
                 new = new.min(halvings + DOWN_STEP.max((new - halvings) * 0.5));
+                if let Some(fitted) = self.sizes.fitted.filter(|f| *f > halvings) {
+                    new = new.min(fitted);
+                }
             }
             // Only a rise of this rest can tell. Before it, what was kept from the way here filled the pool.
             if stands && new > halvings && self.sizes.rest_rises > 0 && !self.holds() {
@@ -1217,7 +1223,7 @@ impl Brain {
             if z.begun.min(z.begun_here) >= z.changed_at + 0.05 && at(&z.blind, halvings) <= 16.0 + 0.02 * self.pages.needed as f32 {
                 new = back;
                 self.sizes.rest_rises += 1;
-                self.sizes.risen_s = self.rested_s;
+                (self.sizes.risen_s, self.sizes.fitted) = (self.rested_s, Some(halvings));
                 (self.sizes.barred, self.sizes.raised_at) = (0.0, f64::MIN);
                 new_m = MARGIN_MIN;
             }
@@ -1455,7 +1461,8 @@ impl Brain {
                 z.rest = Rest { at: self.cam, dir: z.dir, had: self.down.max(self.aims), asked: 0.0, turned: 1.0 };
             }
             z.rest.turned = z.rest.turned.min(dot(z.dir, z.rest.dir));
-            (z.rest_rises, z.lets_go, z.risen_s, z.too_fine) = (0, false, 0.0, None);
+            (z.rest_rises, z.lets_go, z.risen_s) = (0, false, 0.0);
+            (z.too_fine, z.fitted) = (None, None);
         }
         // The goal goes back up as soon as nobody turns, and then what a look aside would have needed is forgotten.
         z.rest.asked = z.rest.asked.max(self.aims);
