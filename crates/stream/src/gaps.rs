@@ -21,6 +21,9 @@ const MOST: usize = 256;
 const QUICK: f32 = 1.57;
 /// The share of the way into view that is left for turning. The rest is for moving, because the two add up.
 const TURNS: f32 = 0.9;
+/// The least degrees for that. Without it one looks again ever more often the nearer it gets. Eight degrees round the
+/// view count as in it, so this is never seen.
+const LEAST: f32 = 2.0;
 /// At rest: so long after the last movement, in seconds, up to this share of what the pool may hold, and at most so many
 /// in a frame. Pages that nobody has read yet may lead to so many more. The steering gives way at 0.97.
 const RESTS_S: f32 = 0.1;
@@ -192,7 +195,7 @@ impl Brain {
         let c: V3 = std::array::from_fn(|k| (bx[k] + bx[k + 3]) * 0.5 - at[k]);
         let (far, radius) = (len(c), 0.5 * len(std::array::from_fn(|k| bx[k + 3] - bx[k])));
         let off = self.sizes.degrees_off(c, radius + MARGIN * far);
-        (self.gaps.slack, self.gaps.px) = (self.gaps.slack.min(TURNS * off), self.gaps.px.max(px));
+        (self.gaps.slack, self.gaps.px) = (self.gaps.slack.min((TURNS * off).max(LEAST)), self.gaps.px.max(px));
         far * ((1.0 - TURNS) * off).to_radians().sin()
     }
 }
