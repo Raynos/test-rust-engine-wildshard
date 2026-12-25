@@ -14,6 +14,11 @@ const SHADE: [(&str, f32); 2] = [("signal-dunes", 1.0), ("village", 2.0)];
 /// The others stay as they are until they had a look of their own.
 const SHADOWS: [&str; 3] = ["signal-dunes", "brasscap", "village"];
 
+/// How much sun a leaf gets on the outside of a crown where it faces the sun, as a share; less the more it faces away,
+/// down to none. For crowns the shadow picture doesn't reach. The Village's is calculated from the trailer's oaks and
+/// lindens, with the leaves they have there. Less than 1, as it shares a number with the bits below.
+const CROWNS: [(&str, f32); 1] = [("village", 0.8)];
+
 /// How much darker the corners of the picture are, and from where on: `Looks::frame`. From the originals' last steps,
 /// fitted to their own formulas. Glowfen's and the Village's have none.
 const FRAMES: [(&str, [f32; 2]); 8] = [
@@ -33,6 +38,8 @@ struct Goes {
     zone: &'static str,
     shade: bool,
     shadows: bool,
+    /// Far crowns lie in the shade of their own leaves: `CROWNS`.
+    crowns: bool,
     frame: bool,
     /// How bright a painted point glows goes across a triangle, and not how many times its colour: `ws_glow` in shade.wgsl.
     glow: bool,
@@ -41,6 +48,7 @@ const GOES: [Goes; 1] = [Goes {
     zone: "village",
     shade: true,
     shadows: true,
+    crowns: true,
     frame: false,
     glow: false,
 }];
@@ -53,6 +61,7 @@ fn goes(zone: &str, all: bool) -> Goes {
         zone: "",
         shade: all,
         shadows: all,
+        crowns: all,
         frame: all,
         glow: all,
     };
@@ -72,7 +81,15 @@ fn light(zone: &str, space: usize, all: bool) -> [f32; 4] {
         .find(|s| goes.shade && space == 0 && s.0 == zone);
     let shadow = goes.shadows && space == 0 && SHADOWS.contains(&zone);
     let bits = if shadow { SHADOW } else { 0 } | if goes.glow { GLOW } else { 0 };
-    [shade.map_or(0.0, |s| s.1), bits as f32, 0.0, 0.0]
+    let crown = CROWNS
+        .iter()
+        .find(|c| goes.crowns && space == 0 && c.0 == zone);
+    [
+        shade.map_or(0.0, |s| s.1),
+        bits as f32 + crown.map_or(0.0, |c| c.1),
+        0.0,
+        0.0,
+    ]
 }
 
 /// `ZoneRow::light` of a zone's space.
@@ -118,8 +135,9 @@ mod tests {
             assert_eq!(light(zone, 0, false), [0.0; 4], "{zone}");
             assert!(frame[0] > 0.0 && !goes(zone, false).frame && goes(zone, true).frame);
         }
-        assert_eq!(light("village", 0, false), [2.0, 1.0, 0.0, 0.0]);
-        assert_eq!(light("village", 0, true), [2.0, 3.0, 0.0, 0.0]);
+        assert_eq!(light("village", 0, false), [2.0, 1.8, 0.0, 0.0]);
+        assert_eq!(light("village", 0, true), [2.0, 3.8, 0.0, 0.0]);
+        assert_eq!(light("village", 1, false), [0.0; 4], "under a roof");
         assert!(
             takes_shadows(light("brasscap", 0, true)) && !takes_shadows(light("nalati", 0, true))
         );
@@ -128,7 +146,11 @@ mod tests {
     #[test]
     fn every_name_is_a_zone() {
         let zones = concat!(env!("CARGO_MANIFEST_DIR"), "/../../zones");
-        let names = SHADE.iter().map(|s| s.0).chain(SHADOWS);
+        let names = SHADE
+            .iter()
+            .chain(&CROWNS)
+            .map(|s| s.0)
+            .chain(SHADOWS);
         for name in names
             .chain(FRAMES.iter().map(|f| f.0))
             .chain(GOES.iter().map(|g| g.zone))

@@ -30,7 +30,7 @@ struct Frame {
   sun: array<vec4f, 4>,
   // Of each: metres from its middle to the camera, along it; the camera's depth, 1 nearest to the sun; its layer; is
   // it there?
-  strips: array<vec4f, 9>,
+  strips: array<vec4f, 11>,
 }
 struct ZoneRow {
   sun_dir: vec4f, sun_col: vec4f, sky_zenith: vec4f, sky_horizon: vec4f,

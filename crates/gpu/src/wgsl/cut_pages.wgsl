@@ -15,6 +15,12 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   var morph = e.slot_morph >> 16u;
   let row = e.cell_space & 0xffffu;
   let cell = ws_cell_row(row);
+  if (ws_frame.soft.w < 0.0) {
+    // Only zones close by throw shadows, up to 150 m off. What stands in a zone further off never did: neither the
+    // originals nor the cook know of it.
+    let off = abs(vec2f(cell.cell - ws_frame.cam_cell.xy) * CELL - ws_frame.cam_pos.xz) - 0.5 * CELL;
+    if (max(off.x, off.y) > 150.0) { return; }
+  }
   // The second time round: what ranks from here on found no room.
   let end = atomicLoad(&ws_spots_next.of_copies);
   let rank = ws_rank(cell.cell, false);

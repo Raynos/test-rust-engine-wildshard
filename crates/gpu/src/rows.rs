@@ -74,7 +74,9 @@ pub struct ZoneRow {
     pub sun_fog: [f32; 4],
     /// Ours, and not in a zone's file. `x`: 1 where things in the shade get all the light of sky and
     /// ground, 0 where the cook's share of open sky dims it.
-    /// `y`: 1 where the sun comes from the shadow picture, and 2 more where glow goes across a triangle.
+    /// `y`: 1 where the sun comes from the shadow picture, and 2 more where glow goes across a triangle. What
+    /// it has beyond a whole number: the most sun a leaf gets in a crown the shadow picture doesn't reach, 0 for what the
+    /// cook stored.
     /// `z`, `w`: 1 + the materials of the zone's looks that keep their picture far away, or 0. See `wgsl::far`.
     pub light: [f32; 4],
 }

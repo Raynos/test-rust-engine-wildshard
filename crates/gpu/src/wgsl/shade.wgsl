@@ -267,11 +267,15 @@ fn ws_glow_across(kept: vec4f) -> vec4f { return vec4f(kept.rgb, kept.a * ws_bri
 fn ws_glow(across: vec4f) -> vec3f { return across.rgb * (across.a / max(ws_bright(across.rgb), 1e-5)); }
 // Only in zones that somebody has looked at with it: `ZoneRow.light.y`. In the others the product comes as it always did.
 var<private> ws_glows: bool = false;
+// A leaf of a crown whose share of sun isn't what the cook stored: `ws_sun` in entry.wgsl.
+var<private> ws_in_crown: bool = false;
 // The baked look: what the build painted onto the points. `baked.a` is how bright it glows, or how many
 // times its colour.
 // `finish` is how rough and how metallic it is.
 fn ws_baked(baked: vec4f, alpha: f32, unlit: bool, finish: vec2f, p: PixelIn) -> Surface {
-  let glow = select(baked.rgb * baked.a, ws_glow(baked), ws_glows) * ws_far_tone * ws_far_sun;
+  var glow = select(baked.rgb * baked.a, ws_glow(baked), ws_glows) * ws_far_tone * ws_far_sun;
+  // What shines through a leaf was painted in full sun. A fifteenth of it comes from the sky.
+  if (ws_in_crown) { glow *= mix(0.07, 1.0, p.sun); }
   let ground = ws_ground_seen;
   if (unlit) {
     let seen = mix(glow, ground.rgb * ws_ground_light, ground.a);
