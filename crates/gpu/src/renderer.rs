@@ -26,7 +26,7 @@ use crate::pools::{COPY_DST, Pools, STEP_BYTES, UNIFORM, buffer};
 use crate::reports::{KEPT, Reports, Silence};
 use crate::rows::*;
 use crate::scheduler::{Blame, Handle, Limits, State};
-use crate::timers::{GpuSample, NOTES, Pass, Timers};
+use crate::timers::{GpuSample, NOTES, Pass, Ran, Timers};
 use crate::sun_picture::{self, HOLES, SOLID, SunPicture};
 use crate::wgsl::{self, Alpha, Variant};
 
@@ -765,9 +765,7 @@ impl Renderer {
             &self.pools.args,
             hiding.then_some(&self.cover.args),
             frame,
-            report.warmed,
-            !self.targets.glow.is_empty(),
-            sunned,
+            Ran { warm: report.warmed, bloom: !self.targets.glow.is_empty(), sun: sunned },
         );
         self.submit_list.set(0, encoder.finish().into());
         self.frame_queue.submit_array(&self.submit_list);
