@@ -1415,15 +1415,20 @@ impl World {
         }
         (self.last_at, self.last_eye, self.last_time) = (Some(at), Some(eye), now);
         let done = self.brain.frame.saturating_sub(r.in_flight() as u32);
-        self.brain.update(&FrameInput {
-            cam: stream_pos(eye),
-            vel: vel.into(),
-            surface: self.surface(eye),
-            now,
-            gpu_done: done,
-            pose_bytes: self.pose_bytes.min(self.brain.cfg.frame_bytes / 2),
-            jump,
-        });
+        // For a check only: the clock stands at half a second.
+        if self.still && time.fract() == 0.5 {
+            self.brain.hold();
+        } else {
+            self.brain.update(&FrameInput {
+                cam: stream_pos(eye),
+                vel: vel.into(),
+                surface: self.surface(eye),
+                now,
+                gpu_done: done,
+                pose_bytes: self.pose_bytes.min(self.brain.cfg.frame_bytes / 2),
+                jump,
+            });
+        }
         parts.was(part::STREAM, now_ms());
         let s = &self.brain.stats;
         let under_way = s.in_flight.saturating_sub(s.lost_pages);

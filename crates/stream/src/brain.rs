@@ -1199,16 +1199,7 @@ impl Brain {
 
     pub fn update(&mut self, i: &FrameInput) {
         self.frame += 1;
-        self.changed.clear();
-        self.asks.clear();
-        self.sooner.clear();
-        self.copies.clear();
-        self.tile_changes.clear();
-        self.near_changes.clear();
-        self.drops.clear();
-        self.seats.asks.clear();
-        self.seats.gone.clear();
-        if let Some(b) = &mut self.pages.slots.blocks { b.released.clear(); }
+        self.no_news();
         self.begin(i);
         let done = if self.cfg.sabotage == Sabotage::IgnoreGpu { u32::MAX } else { i.gpu_done };
         self.pages.slots.reclaim(done);
@@ -1275,6 +1266,25 @@ impl Brain {
         self.judge();
         self.lift_mist();
         self.report(cuts, wants);
+    }
+
+    /// Instead of `update`, to compare pictures: loads nothing, lets nothing go and changes no detail.
+    pub fn hold(&mut self) {
+        self.frame += 1;
+        self.no_news();
+    }
+
+    fn no_news(&mut self) {
+        self.changed.clear();
+        self.asks.clear();
+        self.sooner.clear();
+        self.copies.clear();
+        self.tile_changes.clear();
+        self.near_changes.clear();
+        self.drops.clear();
+        self.seats.asks.clear();
+        self.seats.gone.clear();
+        if let Some(b) = &mut self.pages.slots.blocks { b.released.clear(); }
     }
 
     /// What this frame may take, in nanoseconds. Right after a jump nothing is there yet, and a longer
