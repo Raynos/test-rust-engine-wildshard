@@ -31,9 +31,12 @@ fn @face(m: MaterialRow, w: vec3f, f: f32, r1: f32, r2: f32, bedding: f32) -> ve
 fn @hills(v: vec2f) -> vec2f { return vec2f(.8 * v.x + .6 * v.y, .8 * v.y - .6 * v.x); }
 /** What the room paints on its turf: fallen leaves under real trunks out to 16 m, and from 8 to 160 m the heads of flowers whose stems stand nearer. Past that the turf is as it was, to the bit: the cook paints from 400 m. */
 fn @strew(turf: vec3f, m: MaterialRow, p: PixelIn, w: vec3f, open: f32, slope: f32, wide: f32, n1: f32, wash: f32, bend: vec3f) -> vec3f {
+  let px = abs(@hills(p.ddx_pos.xz)) + abs(@hills(p.ddy_pos.xz));
+  // how many heads' places a pixel covers: from .7 on nobody can tell them apart, and the far turf's own picture has their mean tone
+  let blur = length(px * vec2f(1.19, 2.02));
+  if (p.dist > 16.0 && blur > .7) { return turf; }
   let marks = ws_tex(m, $marks, p.pos.xz * .002 + .5, p.ddx_pos.xz * .002, p.ddy_pos.xz * .002).rg;
   let at = @hills(w.xz);
-  let px = abs(@hills(p.ddx_pos.xz)) + abs(@hills(p.ddy_pos.xz));
   var c = turf;
   let bed = marks.r * open * smoothstep(.2, .65, bend.x * .62 + bend.z * .38) * (1.0 - smoothstep(5.0, 16.0, p.dist));
   if (bed > .004) {
@@ -47,13 +50,13 @@ fn @strew(turf: vec3f, m: MaterialRow, p: PixelIn, w: vec3f, open: f32, slope: f
     let tone = mix(vec3f(.205, .104, .041), vec3f(.35, .27, .087), seed) * mix(.63, 1.18, smoothstep(-.035, .035, leaf.y));
     c = mix(c, tone, (1.0 - smoothstep(-aa, aa, edge)) * smoothstep(.48, .76, seed) * bed);
   }
-  let colony = smoothstep(.49, .79, marks.g * .64 + .35 * bend.x + .2 * bend.z + .07 * n1) * (1.0 - smoothstep(.18, .33, slope)) * (1.0 - smoothstep(94.0, 160.0, p.dist)) * .89;
+  let colony = smoothstep(.49, .79, marks.g * .64 + .35 * bend.x + .2 * bend.z + .07 * n1) * (1.0 - smoothstep(.18, .33, slope)) * (1.0 - smoothstep(94.0, 160.0, p.dist)) * (1.0 - smoothstep(.35, .7, blur)) * .89;
   if (colony > .004) {
     let q = at * vec2f(1.38, 2.02) + bend.xy * 2.5;
     let cell = floor(q);
     let seed = vec2f(ws_hash2(cell), ws_hash2(cell + 71.3));
     let o = (fract(q) - (.22 + .56 * seed)) * vec2f(.86, 1.0);
-    let soft = clamp(length(px * vec2f(1.19, 2.02)) * .8, .025, .2);
+    let soft = clamp(blur * .8, .025, .2);
     let size = mix(.075, .21, seed.x);
     let head = (1.0 - smoothstep(size - soft, size + soft, length(o))) * smoothstep(.22, .42, seed.y);
     let petals = mix(mix(vec3f(.89, .73, .27), vec3f(.94, .92, .75), step(.48, wash)), vec3f(.59, .38, .67), smoothstep(.55, .68, n1));
@@ -80,14 +83,20 @@ fn surface_ground(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let rp = w.xz + w.y * vec2f(.58, .81);
   let n2 = @nz(m, w.xz * .063, f * .063).g;
   let n3 = @nz(m, w.xz * .41, f * .41).ba;
-  let r1 = @nz(m, rp * .37, f * .37).b;
   let rr = @nz(m, rp * .072, f * .072).rg;
   let n1 = low.a;
   let wash = low.r;
-  var turf = mix(ws_tex(m, $turf, uv, dx, dy).rgb, ws_tex(m, $far, uv, dx, dy).rgb, far) * (.93 + n3.x * .14);
+  // Every picture is read only where it shows: a look costs more than all the sums around it. On flat turf that is eight of thirteen.
+  var turf = vec3f(0.0);
+  if (far < 1.0) { turf = ws_tex(m, $turf, uv, dx, dy).rgb; }
+  if (far > 0.0) { turf = mix(turf, ws_tex(m, $far, uv, dx, dy).rgb, far); }
+  turf *= .93 + n3.x * .14;
   if (p.dist < 160.0 && $granite < .5) { turf = @strew(turf, m, p, w, (1.0 - lay.r) * (1.0 - lay.g), slope, far, n1, wash, vec3f(n2, rr.y, n3.x)); }
 
   let bare = max(smoothstep(.24, .4, slope + (rr.y - .5) * .12), $granite);
+  let steep = slope > .23;
+  var r1 = 0.0;
+  if (bare > 0.0 || steep) { r1 = @nz(m, rp * .37, f * .37).b; }
   let slab = smoothstep(.4, .58, rr.y * .72 + rr.x * .28 + n.z * .16);
   var rock = mix(${hex(0x7c7f74)} * (.92 + r1 * .16), mix(${hex(0x6b6f69)} * vec3f(.72, .85, 1.02), ${hex(0xb3a88c)} * vec3f(1.04, 1.01, .83), slab), .75);
   let ledge = smoothstep(.7, .77, fract(w.y * .3 + n1 * 1.5 + (w.x - w.z) * .014) + (rr.y - .5) * .6 + (r1 - .5) * .16) * (1.0 - smoothstep(.4, .7, slope)) * (1.0 - $granite);
@@ -111,9 +120,10 @@ fn surface_ground(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   alb = mix(alb, ${hex(0x4b4630)} * (.8 + n2 * .5), mud * .85);
   alb = mix(alb, rock, bare);
   let flank = select(w.xy, w.zy, abs(n.x) > abs(n.z));
-  let bedding = @nz(m, flank * .043, f * .043).r;
+  var bedding = 0.0;
+  if (steep) { bedding = @nz(m, flank * .043, f * .043).r; }
   let close = smoothstep(.28, .46, slope) * (1.0 - road) * (1.0 - mud) * (1.0 - smoothstep(13.0, 42.0, p.dist)) * .88;
-  alb = mix(alb, @face(m, w, f, r1, rr.x, bedding), close);
+  if (close > 0.0) { alb = mix(alb, @face(m, w, f, r1, rr.x, bedding), close); }
   var c = @paint(alb, n, sh, p, z);
 
   // the lie of the land: a cool lee and a warm sunny side
@@ -134,17 +144,19 @@ fn surface_ground(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   c = mix(c, mix(c, vec3f(@luma(c)) * vec3f(1.06, .91, 1.12), .56) * vec3f(.6, .64, .79), (1.0 - key) * earth * (1.0 - lay.g) * .9);
 
   // cliffs: big jointed blocks that turn from slate to straw with the sun
-  var j = flank * vec2f(.18, .31);
-  j.y += .13 * j.x + .66 * @nz(m, flank * .012, f * .012).r;
-  j.x += .18 * j.y + ws_hash2(vec2f(floor(j.y), 3.0));
-  let block = ws_hash2(floor(j));
-  let e = min(fract(j), 1.0 - fract(j));
-  let lip = (1.0 - smoothstep(.015, .1, e.y)) * smoothstep(.35, .65, bedding);
-  let split = (1.0 - smoothstep(.012, .044, e.x)) * smoothstep(.52, .7, bedding);
-  var cliff = mix(vec3f(.1, .13, .15), vec3f(.29, .27, .2), smoothstep(-.39, .63, ndl + (block - .5) * .38 + (bedding - .5) * .24));
-  cliff *= (.88 + .2 * block - .2 * lip - .16 * split);
-  cliff *= ${v3(DAY.sky.map((v) => v * .74))} + ${v3(DAY.sun)} * (.25 + .38 * smoothstep(-.35, .5, ndl));
-  c = mix(c, cliff, smoothstep(.23, .57, slope) * .83 * (1.0 - close));
+  if (steep) {
+    var j = flank * vec2f(.18, .31);
+    j.y += .13 * j.x + .66 * @nz(m, flank * .012, f * .012).r;
+    j.x += .18 * j.y + ws_hash2(vec2f(floor(j.y), 3.0));
+    let block = ws_hash2(floor(j));
+    let e = min(fract(j), 1.0 - fract(j));
+    let lip = (1.0 - smoothstep(.015, .1, e.y)) * smoothstep(.35, .65, bedding);
+    let split = (1.0 - smoothstep(.012, .044, e.x)) * smoothstep(.52, .7, bedding);
+    var cliff = mix(vec3f(.1, .13, .15), vec3f(.29, .27, .2), smoothstep(-.39, .63, ndl + (block - .5) * .38 + (bedding - .5) * .24));
+    cliff *= (.88 + .2 * block - .2 * lip - .16 * split);
+    cliff *= ${v3(DAY.sky.map((v) => v * .74))} + ${v3(DAY.sun)} * (.25 + .38 * smoothstep(-.35, .5, ndl));
+    c = mix(c, cliff, smoothstep(.23, .57, slope) * .83 * (1.0 - close));
+  }
 
   // the marsh lies in a cut of blue slate, and its foot sees little sky
   let marsh = low.g * smoothstep(.17, .43, slope) * (1.0 - road) * .9;

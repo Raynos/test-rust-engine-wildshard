@@ -1366,3 +1366,11 @@ and 50 m.
 
 The room scatters by a seed, and our travel version has wider roads, so small trees and rocks stand elsewhere than in
 the room. Read in the code, not proven. Not a fault for a player, but pairs beside the room never match there.
+
+### 42. Village: the thatch near by is a bare slope with single straws
+
+**Seen** on 25 December, at true size, 8 m in front of the big house: in the film the roof is a full cover of straw; in
+release 41 it is a smooth brown slope with a few scattered straws on it. The shape and colour of the roof are right.
+**To find out first:** whether the straws were thinned when the zone was made lighter, or whether the coarse steps lose
+them near by already. Goes together with 31, the same straws. **Proof it needs:** the near pair beside the film, and from
+25 and 60 m, with the price in the card's clocks. The grass in front of the house is missing in the same picture.
