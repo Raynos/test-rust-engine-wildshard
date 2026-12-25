@@ -307,6 +307,11 @@ than with the file that is online.
   The cure is the zone's: something solid but unseen round the deck's edge, from post to post, with the gap left open. It
   is written on the branch `rail-cure` (`1a2cd44b`), and needs a cook of Mossgate; not cooked or ridden yet.
 
+**From where a player can really get to, nobody falls off a lift.** 400 people were put down at each stop of four lifts,
+in Brasscap, Cratefall and Pine Hollow, and only those counted who could have walked there. Out of place at the end: 0 of 82
+on the course-lift, 0 of 115 on Consolidated, 4 of 108 on the Powder Hoist, 0 of 63 at the whisper-lift's top and 15 of 103
+at its foot. All 19 stand safe on the landing: they stepped off or never got on. The root-lift waits for its rail.
+
 Yes when nobody can stand outside that rail, the 704 rides and the root-lift's 64 have none wrong by the rules in [DONE.md](DONE.md), and
 the film shows all 11 lifts for one whole round each.
 
