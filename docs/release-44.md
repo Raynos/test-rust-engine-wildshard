@@ -58,6 +58,10 @@ Dunes gets new shader texts, and the eight other zones keep their files.
 - 887 tests without a graphics card passed and none failed; 8 are left out as always. All 19 test programs that need the
   card passed too
 - [? 600 walks in each of the ten zones, beside 43's]
+  - In the village 29 of these walks were put back out of a hole: the walker gets nowhere for a while and is set down a
+    little further on. In 43 it was 16, and our limit is 26, so 44 goes out with a named exception. It is chance: with the
+    same dice on both files, 1,800 walks give 61 holes in 44 and 55 in 43, and 43 alone swings from 11 to 24. None of the
+    61 lies within 10 m of the signpost, the well, the carts or the haystacks
 - [? from 43 to 44, in Chrome and in Safari's engine]
 - [? played]
 - No real phone was used
@@ -72,6 +76,9 @@ Dunes gets new shader texts, and the eight other zones keep their files.
     its left edge. S alone gets you down
   - `hw_scramble` in Cratefall: of 604 people who reached the wall at exactly its right edge, 2 took hold just under its
     foot and hung there until they let go. In the usual count, 178 climbs there, nobody was caught
+- **At the foot of the village's outer hills one can get caught in a pocket.** One of 1,800 walks in 44 stayed there for
+  15 s, at x -228.9, y -6.3, z -70.5. F frees it. 43 has the pocket too: from four spots there it held the walker in 9 of
+  36 tries, 44 in 15. Whether it got worse is open. On 45's list
 - **Faint squares in one thin cloud** over the village can be seen when one looks away from the sun. Its edge is soft. The
   squares are on 45's list
 - **The haystack's loose stalks come into sight in small bursts** as you walk up to it, at about 42, 33 and 28 m: fine

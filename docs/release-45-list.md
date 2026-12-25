@@ -249,6 +249,19 @@ of them; 2 get stuck, 54 never reached the ladder. For 45:
 
 Yes when all 28 are played by people who come running and nobody gets stuck on any of them, and then the film.
 
+**Walks are judged by pairs.** Up to 44 each zone's 600 walks ran once and were held against the release before. That
+can't tell chance from change: the Village of 43 alone gives 11, 24 and 20 holes with three different dice. From 45 on
+each zone is walked with three dice, 600 walks each, on the old file and on the new one with the same dice (`SEED` in
+`crates/physics/examples/stroll.rs`), and the sums are compared.
+
+Yes when the judge of the walks works that way for all ten zones, and turns red on a file made worse on purpose.
+
+**A pocket at the foot of the Village's outer hills**, at x -228.9, y -6.3, z -70.5. In 44 one of 1,800 walks stayed caught
+there for 15 s; F frees it. From four spots there 44's file holds the walker in 15 of 36 tries and 43's in 9, so whether
+it got worse is open.
+
+Yes when nobody is held there from the same 36 tries.
+
 **Boats follow the waves.** Built on the branch `sea41` (`0a6b8ee0`), which changes 65 files of the engine, so it was too
 big for the evening of 44. Yes when that branch is merged with all tests green, a boat rises and falls with the water
 under it in Driftwood, and a second tab sees the same. The box "Others look right" waits for this.
