@@ -74,7 +74,7 @@ fn ws_point(at: u32) -> Stored {
     own.pos += (to.pos - own.pos) * slide;
     own.nrm = mix(own.nrm, to.nrm, k);
     own.uv += (to.uv - own.uv) * k;
-    own.col = vec4f(mix(own.col.rgb, to.col.rgb, k), mix(own.col.a * ws_bright(own.col.rgb), to.col.a * ws_bright(to.col.rgb), k));
+    own.col = mix(ws_glow_across(own.col), ws_glow_across(to.col), k);
     own.col.a /= max(ws_bright(own.col.rgb), 1e-5);
     own.light = mix(own.light, to.light, k);
   }
@@ -92,9 +92,7 @@ fn ws_point(at: u32) -> Stored {
   // Finished light was painted for full sun. A copy in the shade of something else gets less.
   if ((c.flags & UNLIT) != 0u) { baked = vec4f(baked.rgb * (1.0 - ws_dark(inst, v.nrm, z.sun_dir.xyz)), baked.a); }
   v.col = vec4f(baked.rgb, inst.tint.a);
-  // A point keeps how many times its colour it glows: 16 on black, nearly 0 on paint. Between the two the pixels would
-  // get the mean of each, and their product is many times what either point has. So how bright it glows goes across.
-  baked.a *= ws_bright(baked.rgb);
+  baked = ws_glow_across(baked);
   var near = ws_near_page[placed.cluster / PAGE_WORDS];
   // For test tools: a fault on purpose, in one page of twenty.
   if ((ws_frame.cam_cell.w & 4) != 0 && near != NONE && ws_pcg(placed.cluster / PAGE_WORDS) % 20u == 0u) { near = MISSING; }
