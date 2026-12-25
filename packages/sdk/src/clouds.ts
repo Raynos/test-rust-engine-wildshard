@@ -63,7 +63,7 @@ export function clouds(o: CloudOptions): Clouds {
         const heap = o.lit[k]! * lit + o.shade[k]! * shade; return (heap + (air[k]! * cloud - heap) * haze + left * ice * thin(k)) / all;
       }) as unknown as Vec3, c = grade(own);
       for (let k = 0; k < 3; k++) data[q + k] = Math.round(Math.min(1, Math.max(0, (root(c[k]!) - low) / span)) * 255);
-      data[q + 3] = Math.round(all * 255);
+      data[q + 3] = Math.round(root(all) * 255);     // the root here too: a thin cloud ends softly, where a packed square would else drop its last few steps at once
     }
     made = pixels(data, wide, high, { srgb: false, name: 'clouds' }); made.flipY = false;     // the first row is the horizon, where v is 0
     return made;
@@ -80,7 +80,7 @@ fn ${name}_heaps(m: MaterialRow, d: vec3f, s: f32, along: f32) -> vec4f {
     vec2f(s * 0.079577 / max(flat, 0.05), 0.0), vec2f(0.0, s * ${f(0.5 / TOP)} / bow));
   // A grain that stands still on the cloud, as fine as the picture: without it a smooth grey belly shows the squares it was packed in.
   let light = ${f(low)} + ${f(span)} * k.rgb + (ws_noise2(uv * vec2f(${f(wide * 0.8)}, ${f(high * 0.8)})) - 0.5) * 0.03;
-  return vec4f(light * light, k.a);
+  return vec4f(light * light, k.a * k.a);
 }
 fn ${name}_clouds(p: PixelIn, m: MaterialRow, under: vec3f) -> vec3f {
   let d = normalize(p.nrm); if (d.y <= 0.012) { return under; }
@@ -94,7 +94,7 @@ fn ${name}_clouds(p: PixelIn, m: MaterialRow, under: vec3f) -> vec3f {
     const { data } = paint().image as { data: Uint8Array }, up = Math.asin(y) / TOP, v = (Math.sqrt(EVEN * EVEN + 4 * BOW * up) - EVEN) / 2 / BOW, u = Math.atan2(d[2], d[0]) / Math.PI / 2 + 0.5;
     const X = u * wide - 0.5, Y = Math.min(high - 1.001, Math.max(0, v * high - 0.5)), i = Math.floor(X), j = Math.floor(Y), x = X - i, z = Y - j;
     const at = (a: number, b: number, k: number): number => data[(b * wide + ((a + wide) % wide)) * 4 + k]! / 255, k4 = [0, 1, 2, 3].map((k) => (at(i, j, k) * (1 - x) + at(i + 1, j, k) * x) * (1 - z) + (at(i, j + 1, k) * (1 - x) + at(i + 1, j + 1, k) * x) * z);
-    return under.map((c, k) => c + ((low + span * k4[k]!) ** 2 - c) * k4[3]!) as unknown as Vec3;
+    return under.map((c, k) => c + ((low + span * k4[k]!) ** 2 - c) * k4[3]! ** 2) as unknown as Vec3;
   };
   return { paint, code, over };
 }
