@@ -65,3 +65,12 @@ beside the island. On phones the land in Sky Reach gets too coarse in places, as
 Lifts that lose nobody; a way out of the Maelstrom's Deep; the sea of cloud and its wall; memory that stays the same
 with a hundred kinds of zones; lids over Pine Hollow's clefts; steps of a model that open no holes; far ships that move
 in every picture. They don't get the graphics card or the processor before the headline does.
+
+Places where a ride gets caught, found on release 42's files (`eb985ad1`) without a page, in each zone's own metres:
+
+- The sailboat in Driftwood: 5 of 400 voyages, and turning round doesn't free it. Four times at (-229, -207), once at
+  (-67, 238).
+- The horse in Sky Reach: 1 of 234 rides, at (152, -17, -31). No way and no jump led out of there in 8 s.
+- The horse in Nalati: 1 of 283 rides ends inside something, at (95, 52, -230).
+
+Yes when the same rides, from the same starts, leave none of them caught.
