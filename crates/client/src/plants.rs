@@ -75,16 +75,21 @@ struct Meadow {
     /// How much light the painted look of each loses in shade, as `ModelRow::dark` has it. Far plants know
     /// only that look, and without a number they stand on dark ground as bright as in the sun.
     dark: &'static [u32],
+    /// How many of each field's steps, finest first, still show the whole plant; 0 for all of them.
+    steps: &'static [u32],
 }
 
 /// Mossgate's room has its meadow whole to 45 m ahead of the eye and gone at 54 m; here the grass is
 /// gone at 60 m. Its light comes from the zone's own shaders, run with sun and without.
+/// Of its flowers' coarser steps the cook left the daisies a stalk without petals and the bells petals without a
+/// stalk. Only the umbels have a second one with both.
 /// Who isn't named stands whole to an eighth of its reach, and so do all where the card has room only for
 /// the maps near the camera, as on phones: nobody has timed more plants there.
 const MEADOWS: [Meadow; 1] = [Meadow {
     zone: "mossgate",
     whole: &[45.0; 4],
     dark: &[0xed9a_d4e3, 0xff84_a0ae, 0xff84_a0ae, 0xff84_a0ae],
+    steps: &[0, 1, 2, 1],
 }];
 
 /// The word that says how much light a field loses in shade. A zone's tables may have it, and then it stays.
@@ -93,6 +98,8 @@ const DARK: usize = 0;
 /// stands whole. The files have 0 there, which counts as once. `wgsl/grow.wgsl` reads it as well. (It has no
 /// name in crates/format because the tables of all zones go by the files there.)
 const FURTHER: usize = 1;
+/// The word that says how many steps of a field's plants may be drawn, 0 for all. Read by `wgsl/grow.wgsl` too.
+const STEPS: usize = 2;
 
 /// Tells a zone's fields how far they stand whole, and how dark they are in shade.
 pub fn stand_whole(zone: &str, near_only: bool, fields: &mut [FieldRow]) {
@@ -100,6 +107,8 @@ pub fn stand_whole(zone: &str, near_only: bool, fields: &mut [FieldRow]) {
     for (i, f) in fields.iter_mut().enumerate() {
         let whole = own.filter(|_| !near_only).and_then(|m| m.whole.get(i));
         f.reserved[FURTHER] = whole.map_or(0, |metres| (metres * 8.0 / f.reach).to_bits());
+        let steps = own.filter(|_| !near_only).and_then(|m| m.steps.get(i));
+        f.reserved[STEPS] = steps.map_or(0, |&n| n);
         if let Some(&dark) = own.and_then(|m| m.dark.get(i))
             && f.reserved[DARK] == 0
         {
@@ -289,10 +298,23 @@ mod tests {
             f.reserved[DARK] = 0;
             assert_eq!(f, was);
         }
-        // What the zone's tables say goes first.
+        // Phones draw the steps they always did; what the zone's tables say goes first.
         moss[0].reserved[DARK] = 7;
         stand_whole("mossgate", false, &mut moss);
         assert_eq!(moss[0].reserved[DARK], 7);
+    }
+
+    /// A daisy's coarser steps are a stalk without petals, a bell's are petals without a stalk.
+    #[test]
+    fn no_flower_of_mossgate_loses_its_petals_or_its_stalk() {
+        let three = FieldRow { steps: 3, ..meadow().0 };
+        let mut moss = vec![three; 4];
+        stand_whole("mossgate", false, &mut moss);
+        assert_eq!(moss.iter().map(|f| f.reserved[STEPS]).collect::<Vec<_>>(), [0, 1, 2, 1]);
+        for (zone, phone) in [("mossgate", true), ("village", false)] {
+            stand_whole(zone, phone, &mut moss);
+            assert!(moss.iter().all(|f| f.reserved[STEPS] == 0), "{zone}");
+        }
     }
 
     /// Far off, grass on dark ground was as bright as in the sun.

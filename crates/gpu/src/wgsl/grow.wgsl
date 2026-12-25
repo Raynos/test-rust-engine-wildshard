@@ -64,10 +64,12 @@ fn grow(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) threa
 
   // The coarsest step that looks the same from here. Plants hide each other's mistakes, so more
   // is allowed than elsewhere: `cut.z` metres away for each metre of error.
+  // A field may forbid its last ones: `STEPS` in crates/client/src/plants.rs.
   let steps = ws_fields[f + 4u];
+  let most = select(steps, min(ws_fields[f + 22u], steps), ws_fields[f + 22u] > 0u);
   let shape = SHAPES_AT + (ws_fields[f + 2u] + plant.shape * steps) * 4u;
   var chosen = shape;
-  for (var s = 1u; s < steps; s++) {
+  for (var s = 1u; s < most; s++) {
     // Not all at one distance, or a line would run over the field.
     if (ws_ff(shape + s * 4u + 2u) * size * ws_frame.cut.z * (0.8 + 0.4 * plant.tall) < far) { chosen = shape + s * 4u; }
   }
