@@ -94,20 +94,20 @@ pub struct Uses {
 impl Uses {
     pub const ALL: Uses = Uses { numbers: true };
     /// How many there are of `bits`.
-    pub(crate) const ALL_BITS: usize = 2;
+    pub const ALL_BITS: usize = 2;
 
-    pub(crate) fn bits(self) -> u8 {
+    pub fn bits(self) -> u8 {
         self.numbers as u8
     }
 
-    pub(crate) fn from_bits(bits: u8) -> Uses {
+    pub fn from_bits(bits: u8) -> Uses {
         Uses {
             numbers: bits & 1 != 0,
         }
     }
 
     /// The constants in shade.wgsl. A pipeline that is made without them has all.
-    pub(crate) fn constants(self) -> [(&'static str, bool); 1] {
+    pub fn constants(self) -> [(&'static str, bool); 1] {
         [("ws_has_numbers", self.numbers)]
     }
 }
