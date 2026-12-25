@@ -4,6 +4,10 @@ pub mod across;
 pub mod astc;
 pub mod back;
 pub mod bvh;
+/// Unfinished, and nothing calls it: here for its own tests alone.
+#[cfg(test)]
+#[allow(dead_code)]
+mod chart;
 pub mod cluster;
 pub mod compare;
 pub mod cook;
