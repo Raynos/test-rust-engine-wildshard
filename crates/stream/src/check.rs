@@ -901,3 +901,9 @@ fn gaps(b: &Brain, mut found: impl FnMut([u32; 2], f32)) {
         }
     }
 }
+
+/// As if the graphics card had counted this part of what the streamer reckons is in view.
+pub fn card(b: &mut Brain, part: f32) {
+    let real = b.sizes.expected.map(|e| e * part);
+    b.drawn(real[0] / 96.0, real[1], false);
+}

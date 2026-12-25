@@ -4,6 +4,9 @@
 //! [--aspect A] [--turn SECONDS] [--mb-s N] [--behind HALVINGS]
 //! [--behind-most HALVINGS] [--fill SHARE] [--quick]`
 //!
+//! `--rests [--card PART] [--zones A,B]` does something else: at each kind's start it comes to rest in seven ways, and prints the
+//! detail and what is missing 10 s later. The card's count is then PART of what the streamer reckons with, 0.25 if not said.
+//!
 //! For each kind it takes the place nearest to the middle and the one among the heaviest neighbours, stands
 //! at the start of the zone, at a corner of four and high above, looks round, and then turns by half a circle.
 //! It prints what the streamer needs, how much detail it had to give up, and how wrong the picture is while
@@ -190,6 +193,9 @@ mod native {
         pub brain: Brain,
         line: Line,
         now: f64,
+        vel: [f32; 3],
+        /// The card counts this part of what the streamer reckons with. Without it there is no card that answers.
+        card: Option<f32>,
     }
 
     impl<'w> Try<'w> {
@@ -223,6 +229,8 @@ mod native {
                     shaders: Vec::new(),
                 },
                 now: 1.0,
+                vel: [0.0; 3],
+                card: None,
             })
         }
 
@@ -279,13 +287,16 @@ mod native {
             let ground = self.world.briefs[kind].head.ground;
             self.brain.update(&FrameInput {
                 cam: at,
-                vel: [0.0; 3],
+                vel: self.vel,
                 surface: (at.m[1] - ground).abs().max(2.0),
                 now: self.now,
                 gpu_done: self.brain.frame.saturating_sub(2),
                 pose_bytes: 24_000,
                 jump,
             });
+            if let Some(part) = self.card {
+                check::card(&mut self.brain, part);
+            }
             for s in self.brain.tables_gone() {
                 self.line.tables.retain(|t| t.1 != *s);
             }
@@ -340,6 +351,45 @@ mod native {
             pitch.sin(),
             -yaw.cos() * pitch.cos(),
         ]
+    }
+
+    /// The ways to one place. The first four begin there, the others elsewhere.
+    const WAYS: [&str; 7] = ["opened", "slow line", "quick rounds", "slow round", "jump", "flight", "on foot"];
+
+    impl Try<'_> {
+        /// Comes in a straight line from so far behind and so far above, at so many metres a second, and brakes in the end.
+        fn come(&mut self, at: WorldPos, yaw: f32, [far, above]: [f32; 2], speed: f32) {
+            let (d, whole) = (dir(yaw, 0.0), far.hypot(above));
+            let along = |left: f32| at.moved([-d[0] * far * left, above * left, -d[2] * far * left]);
+            self.settle(along(1.0), d, 30.0, true);
+            let mut left = whole;
+            while left > 0.01 {
+                let now = speed.min((left * 1.5).max(0.3));
+                self.vel = [d[0] * far, -above, d[2] * far].map(|v| v / whole * now);
+                left = (left - now * FRAME as f32).max(0.0);
+                self.frame(along(left / whole), d, false);
+            }
+            self.vel = [0.0; 3];
+        }
+
+        fn take(&mut self, way: &str, at: WorldPos, yaw: f32, away: WorldPos) {
+            use std::f32::consts::TAU;
+            match way {
+                "jump" => {
+                    self.settle(away, dir(0.49, -0.015), 30.0, true);
+                    self.frame(at, dir(yaw, 0.0), true);
+                }
+                "flight" => self.come(at, yaw, [600.0, 60.0], 100.0),
+                "on foot" => self.come(at, yaw, [40.0, 0.0], 5.0),
+                _ => {
+                    self.settle(at, dir(yaw, 0.0), 30.0, true);
+                    let (rounds, frames) = if way == "quick rounds" { (4.0, 480) } else { (1.0, 960) };
+                    if way.ends_with("rounds") || way.ends_with("round") {
+                        (1..=frames).for_each(|k| self.frame(at, dir(yaw + rounds * TAU * k as f32 / frames as f32, 0.0), false));
+                    }
+                }
+            }
+        }
     }
 
     /// Pixels of the picture's own rows that count as wrong in a turn: twice the usual limit.
@@ -404,6 +454,45 @@ mod native {
         println!(
             "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|"
         );
+        if args.iter().any(|a| a == "--rests") {
+            let (card, only) = (num("--card", 0.25)? as f32, text("--zones"));
+            for kind in 0..world.names.len() {
+                let name = &world.names[kind];
+                if only.is_some_and(|o| !o.split(',').any(|z| z == name)) {
+                    continue;
+                }
+                let h = &world.briefs[kind].head;
+                let cell = *world.cells(kind).first().ok_or("a kind without a place")?;
+                let mut places = vec![("start", WorldPos { cell, m: [h.spawn[0], h.spawn[1] + 1.7, h.spawn[2]] }, 0.8f32)];
+                if name == "pine-hollow" {
+                    // Where the card's list is what is full.
+                    places.push(("wood", WorldPos { cell: [0, -1], m: [150.0, 50.0, 150.0] }, 0.785));
+                }
+                for (place, at, yaw) in places {
+                    println!("PLACE {name} {place} {:?} {:?} {yaw}", at.cell, at.m);
+                    for way in WAYS {
+                        let speed = if way == "slow line" { 10.0 } else { mb_s };
+                        let mut t = Try::new(&world, &sizes, [rows, aspect], speed, tries)?;
+                        t.card = Some(card);
+                        t.take(way, at, yaw, WorldPos { cell: [1, 1], m: [-62.0, 4.5, 122.0] });
+                        // Whatever is on its way comes first.
+                        let long = t.settle(at, dir(yaw, 0.0), 60.0, false).unwrap_or(60.0);
+                        // The detail right after, then 10 s of rest, in which nothing may get coarser.
+                        let after = t.brain.stats.quality;
+                        let (mut least, mut last) = (0.0f32, after);
+                        for _k in 0..600 {
+                            t.frame(at, dir(yaw, 0.0), false);
+                            least = least.max(last - t.brain.stats.quality);
+                            last = t.brain.stats.quality;
+                        }
+                        let (s, gone) = (t.brain.stats, check::absent(&t.brain));
+                        println!("REST {name} {place} {}: land {:.4} models {:.4} pool {:.3} tiles {:.3} list {:.3}; after {after:.3}, coarser at rest by {least:.4}; missing {} by {:.1} px; left {}, still after {long:.1} s",
+                            way.replace(' ', "-"), s.quality, s.models, s.full[0], s.full[1], s.full[6], gone.0, gone.1, s.queued + s.in_flight);
+                    }
+                }
+            }
+            return Ok(());
+        }
         let mut worst = vec![Worst::default(); world.names.len()];
         for (kind, sum) in worst.iter_mut().enumerate() {
             (sum.detail, sum.models, sum.sharp) = (1.0, 1.0, 1.0);

@@ -41,6 +41,28 @@ const ROOMY: f32 = 0.84;
 const GOAL: f32 = 0.94;
 /// Up to here detail comes back at full speed, and from there ever slower: `Config::back_px_per_s`.
 const MUCH_ROOM: [f32; 2] = [0.7, 0.9];
+/// How often detail is taken back in one rest.
+const REST_RISES: u32 = 5;
+/// After so many seconds without a move or a turn, the camera rests.
+const RESTS_S: f32 = 0.5;
+/// The cosine of 50 degrees. Who turns less far than that between two rests only looks aside.
+const ASIDE: f32 = 0.643;
+/// The cosine of 100 degrees: what one side took still holds after a look to the other.
+const AWAY: f32 = -0.17;
+/// Metres within which it is the same place to rest at.
+const NEAR_BY: f32 = 20.0;
+/// The one mark for every rest: as full as this, whichever way one came, by a jump as well.
+const MARK: f32 = 0.935;
+/// So much over it is still that mark.
+const MARK_IS_HELD: f32 = 0.002;
+/// Seconds after coming to rest in which detail may still give way to reach it.
+const CALM_S: f32 = 2.5;
+/// Fewer halvings than this aren't worth a change at rest.
+const REST_STEP: f32 = 0.01;
+/// Seconds of rest after which it is forgotten what a look aside took.
+const FORGETS_S: f32 = 5.0;
+/// And in flight detail that stands gives way over this. The gap is room for a look aside.
+const GIVES: f32 = 0.97;
 /// And going up, where part of what will come isn't known yet.
 const RAISE_TO: f32 = 0.9;
 /// Pools are held a little lower, because other things share them for a while.
@@ -187,7 +209,7 @@ pub(crate) struct Sizes {
     swept_dir: V3,
     /// `aims` when it was last asked how far they turned.
     old_aims: [[V3; 4]; 3],
-    expected: Two<f32>,
+    pub(crate) expected: Two<f32>,
     expected_at: f32,
     /// What the graphics card counts, against that.
     pub fix: Two<f32>,
@@ -239,10 +261,29 @@ pub(crate) struct Sizes {
     /// Halvings to take back at the next try, at most, and how many the last one took.
     raise: f32,
     raised_by: f32,
+    /// It rests, so nothing is kept only because it was there.
+    lets_go: bool,
+    /// How often detail was taken back in this rest.
+    pub(crate) rest_rises: u32,
+    /// The last rest, and the one that a look aside took detail from. It isn't taken back there, or it would come and
+    /// go with every look.
+    rest: Rest,
+    kept: Rest,
     /// The halvings of the last try that failed. The next ones stay coarser.
     barred: f32,
     /// Where the camera was when it had to go again.
     taken_at: WorldPos,
+}
+
+/// Where the camera stood still, and which way it looked. In halvings, what it had then and the coarsest that was asked
+/// for since. The least cosine to that way since.
+#[derive(Clone, Copy, Default)]
+struct Rest {
+    at: WorldPos,
+    dir: V3,
+    had: f32,
+    asked: f32,
+    turned: f32,
 }
 
 /// Turns "needs level x or finer" into "in use at level x".
@@ -316,6 +357,10 @@ impl Sizes {
             raise: RAISE,
             raised_by: 0.0,
             barred: 0.0,
+            lets_go: false,
+            rest_rises: 0,
+            rest: Rest::default(),
+            kept: Rest::default(),
             taken_at: WorldPos::default(),
         }
     }
@@ -573,7 +618,7 @@ impl Brain {
         }
         let mut lead = self.cfg.lead_s * self.top;
         // As in `wanted`: what is here already is kept a little longer.
-        let keep = if have { reach * 0.02 + 4.0 } else { 0.0 };
+        let keep = self.keeps(reach, have);
         // The ladder is there at any quality.
         let ladder = if self.winners.on { self.ladder(reach) } else { 0.0 };
         let seen = seen || self.winners.by_view;
@@ -610,7 +655,7 @@ impl Brain {
     #[inline]
     fn outside(&self, d: f32, reach: f32, have: bool) -> [usize; 3] {
         let lead = (self.cfg.lead_s * self.top).min(reach);
-        let keep = if have { reach * 0.02 + 4.0 } else { 0.0 };
+        let keep = self.keeps(reach, have);
         [d - lead * self.stats.margin - keep, d - lead * MARGIN_MIN - keep, d].map(|d| {
             if d <= self.ladder(reach) { LEVELS - 1 } else { (((reach / d).log2() * PER_HALVING).max(0.0) as usize).min(LEVELS - 1) }
         })
@@ -1067,7 +1112,7 @@ impl Brain {
     fn choose(&mut self) {
         // The pools gave up what is shown, though it still stands there. So they tell what the goal needs, and that
         // looks like room for more.
-        if self.loads > self.down && self.holds() {
+        if self.loads > self.down && self.holds() && self.cfg.back_px_per_s == 0.0 {
             return;
         }
         let z = &self.sizes;
@@ -1092,7 +1137,9 @@ impl Brain {
         let least = [outside(0, self.cfg.behind[1]), outside(1, self.cfg.behind[1])];
         let (pools, pools_least) = ((at(&z.pools[0], halvings) + least[0]) * scale, (at(&z.pools[1], halvings) + least[1]) * scale);
         let mut share = POOLS_GOAL;
-        if pools > POOLS_FULL && m > MARGIN_MIN {
+        // After a jump loading ahead gives way before detail does, so that the first rest is like every other.
+        let ahead = if self.settling && self.cfg.back_px_per_s > 0.0 { MARK } else { POOLS_FULL };
+        if pools > ahead && m > MARGIN_MIN {
             if pools_least < POOLS_GOAL {
                 new_m = MARGIN_MIN + (m - MARGIN_MIN) * (POOLS_GOAL - pools_least) / (pools - pools_least).max(1.0e-6);
             } else {
@@ -1109,10 +1156,18 @@ impl Brain {
         // a margin that once found room would keep the picture coarse for good.
         let tight: Levels = std::array::from_fn(|k| entries[k].max((z.pools[1][k] + least[1]) * scale));
         let may_rise = |goal: f32| fit(&drawn, goal).min(last).max(fit(&tight, goal));
+        let rests = self.rests();
+        let back = may_rise(MARK).max(if self.rested_s < FORGETS_S { self.sizes.kept.asked } else { 0.0 });
         let mut new = halvings;
         // A slide takes its time, so it begins before a list is full. Where all may change at
         // once, it's soon enough when it is.
-        let (over, to) = if self.settling { (FULL, GOAL) } else { (GOAL, RAISE_TO) };
+        let (over, to) = match (self.settling, self.cfg.back_px_per_s > 0.0) {
+            (true, true) => (MARK + MARK_IS_HELD, MARK),
+            (false, true) if self.moved == 0.0 && !self.sizes.turned => (MARK + MARK_IS_HELD, MARK),
+            (false, true) => (GIVES, MARK),
+            (true, false) => (FULL, GOAL),
+            (false, false) => (GOAL, RAISE_TO),
+        };
         if at(&drawn, halvings) > over && halvings < last || at(&entries, halvings).max(share) > over {
             new = fits(to).max(halvings);
             if new > halvings && self.now - self.sizes.raised_at < TAKEN_BACK {
@@ -1120,6 +1175,18 @@ impl Brain {
                 self.sizes.raise = (self.sizes.raised_by * 0.5).max(RAISE_LEAST);
                 self.sizes.barred = halvings + RAISE_LEAST * 0.5;
                 (self.sizes.raised_at, self.sizes.taken_at) = (f64::MIN, self.cam);
+            }
+        } else if rests && aims < halvings {
+            // What was taken back at rest stays the goal while it fits.
+            new = may_rise(MARK + MARK_IS_HELD).clamp(aims, halvings);
+        } else if rests && halvings > 0.0 && self.sizes.rest_rises < REST_RISES && back < halvings - REST_STEP {
+            // Nothing new comes into view, so there is no need to wait for as much room as a flight wants. On arrival the pool
+            // may get as full as that and stays so. And what had to go on the way here says nothing about this place.
+            if z.begun.min(z.begun_here) >= z.changed_at + 0.05 && at(&z.blind, halvings) <= 16.0 + 0.02 * self.pages.needed as f32 {
+                new = back;
+                self.sizes.rest_rises += 1;
+                (self.sizes.barred, self.sizes.raised_at) = (0.0, f64::MIN);
+                new_m = MARGIN_MIN;
             }
         } else if aims < halvings && fits(RAISE_TO) < halvings {
             new = fits(RAISE_TO).clamp(aims, halvings);
@@ -1285,6 +1352,13 @@ impl Brain {
         self.queued.len() + self.held.len() + self.want_due.len() + self.easing.len() < 32
     }
 
+    /// Is all in view there that belongs to so much detail? What is most wrong loads first, so detail can come as fast
+    /// as the pages do, and nobody waits for the last of them.
+    fn shows(&self, down: f32) -> bool {
+        let [land, models] = detail_at(down);
+        self.stats.seen_px[0] * land.max(models) <= self.cfg.limit_px * 1.02
+    }
+
     /// Lets detail follow the size of the canvas. All distances go by the same share, so what is
     /// coarser still reaches further.
     fn slide_rows(&mut self) {
@@ -1332,10 +1406,56 @@ impl Brain {
         part(self.fullest(6), POOL_BRIM).max(part(self.stats.full[6], LIST_BRIM))
     }
 
+    /// Counts the seconds of rest, and what a look aside took since the last one.
+    pub(crate) fn count_rest(&mut self, cam: &WorldPos) {
+        let still = self.moved == 0.0 && !self.sizes.turned;
+        let was = self.rested_s;
+        self.rested_s = if still { was + self.dt } else { 0.0 };
+        let z = &mut self.sizes;
+        if !still {
+            if was >= RESTS_S {
+                z.rest = Rest { at: self.cam, dir: z.dir, had: self.down.max(self.aims), asked: 0.0, turned: 1.0 };
+            }
+            z.rest.turned = z.rest.turned.min(dot(z.dir, z.rest.dir));
+            (z.rest_rises, z.lets_go) = (0, false);
+        }
+        // The goal goes back up as soon as nobody turns, and then what a look aside would have needed is forgotten.
+        z.rest.asked = z.rest.asked.max(self.aims);
+        let wake = !z.lets_go && self.cfg.back_px_per_s > 0.0 && !self.settling && self.rested_s >= RESTS_S;
+        z.lets_go |= wake;
+        if was < RESTS_S && self.rested_s >= RESTS_S {
+            let same = |r: &Rest, within: f32| len(cam.rel(&r.at)) <= NEAR_BY && dot(z.dir, r.dir) > within;
+            if !same(&z.kept, AWAY) {
+                z.kept = Rest::default();
+            }
+            let r = z.rest;
+            if r.turned > ASIDE && same(&r, ASIDE) && r.asked > r.had {
+                // It keeps the place it was first lost at, or looks to one side and the other would make it forget.
+                z.kept = if z.kept.asked > 0.0 { Rest { asked: r.asked, ..z.kept } } else { r };
+            }
+        }
+        if wake {
+            self.wake(false, true);
+        }
+    }
+
+    /// The camera has neither moved nor turned for a while, and what comes back slides in.
+    fn rests(&self) -> bool {
+        self.rested_s >= RESTS_S && !self.settling && self.cfg.back_px_per_s > 0.0
+    }
+
+    /// What is here already is kept a little longer, so that nothing comes and goes on a line that is walked to and fro.
+    /// At rest nobody does, and it would only tell which way one came.
+    #[inline]
+    pub(crate) fn keeps(&self, reach: f32, have: bool) -> f32 {
+        if have && !self.sizes.lets_go { reach * 0.02 + 4.0 } else { 0.0 }
+    }
+
     /// Does what is shown stay, though less would be better? Nothing gets coarser before the eyes of somebody who
-    /// stands still, unless it is about to overflow.
+    /// stands still, unless it is about to overflow, or it has only just come to rest.
     pub(crate) fn holds(&self) -> bool {
         self.moved == 0.0 && !self.sizes.turned && !self.settling && self.brims() == 0.0
+            && (self.cfg.back_px_per_s == 0.0 || self.rested_s >= CALM_S)
     }
 
     /// Goes a little further down or up the ladder, towards what fits: only in flight, and too
@@ -1356,9 +1476,16 @@ impl Brain {
         let hurry = self.brims();
         let urgent = coarser && hurry > 0.0;
         // With room it comes back fast, whether anybody moves or not, and ever slower towards the limit.
-        let room = ((MUCH_ROOM[1] - pools.max(self.stats.full[6])) / (MUCH_ROOM[1] - MUCH_ROOM[0])).clamp(0.0, 1.0);
+        // At rest it comes as soon as its pages are there: it is known to fit.
+        let room = if self.rests() {
+            f32::from(pools <= POOL_BRIM[0] && self.shows((self.glide - SHOWN).max(self.aims)))
+        } else {
+            ((MUCH_ROOM[1] - pools.max(self.stats.full[6])) / (MUCH_ROOM[1] - MUCH_ROOM[0])).clamp(0.0, 1.0)
+        };
         let back = if coarser { 0.0 } else { room * self.cfg.back_px_per_s };
-        if self.moved == 0.0 && !self.sizes.turned && !urgent && back == 0.0 {
+        // What began before it stood still is finished.
+        let ends = coarser && self.cfg.back_px_per_s > 0.0;
+        if self.moved == 0.0 && !self.sizes.turned && !urgent && back == 0.0 && !ends {
             return;
         }
         // What is at its distance is wrong by so many pixels, so this share of them changes in a second.
