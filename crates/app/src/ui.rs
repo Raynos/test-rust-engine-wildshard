@@ -255,6 +255,8 @@ pub struct Front {
     tour: u32,
     /// One line at the top, and until when.
     note: Option<(String, Instant)>,
+    /// What stays there while nothing else does: a part of the world can't be read.
+    lacks: Option<String>,
     /// The way before N or F, and since when somebody looks for a new one.
     was: Option<(u32, Instant)>,
     /// Somebody was told that the world ends. Once is enough.
@@ -329,6 +331,7 @@ impl Front {
             asked: OURS,
             tour: 0,
             note: None,
+            lacks: None,
             was: None,
             at_end: false,
             why_at: None,
@@ -343,7 +346,7 @@ impl Front {
     pub fn tell(&self) -> serde_json::Value {
         serde_json::json!({
             "mode": format!("{:?}", self.mode),
-            "note": self.note.as_ref().map(|n| n.0.to_string()),
+            "note": self.line(),
             "ready": self.is_ready,
             "trouble": self.trouble.is_some(),
             "cards": self.menu.row,
@@ -683,6 +686,11 @@ impl Front {
         );
     }
 
+    /// What stands at the top now.
+    fn line(&self) -> Option<String> {
+        let note = self.note.as_ref().map(|n| n.0.clone());
+        note.or(self.lacks.clone())
+    }
     fn say(&mut self, text: &str, until: Instant) {
         self.note = Some((text.into(), until));
         self.next = Instant::now();
@@ -731,6 +739,10 @@ impl Front {
     fn follow(&mut self, s: &mut Scene, now: Instant) {
         if self.trouble.is_some() {
             return;
+        }
+        let lacks = lacks(&s.heard.lacks);
+        if lacks != self.lacks {
+            (self.lacks, self.next) = (lacks, now);
         }
         let is_whole = WHOLE.contains(&s.engine.now(Now::State));
         let no_hero = s.engine.hero() == "failed";
@@ -920,7 +932,7 @@ impl Front {
         };
         let cover = self.art.cover(now);
         let turned = part(self.art.since, now);
-        let (mode, note) = (self.mode, self.note.as_ref().map(|n| n.0.clone()));
+        let (mode, note) = (self.mode, self.line());
         let (mut act, mut wish) = (None, None);
         let was = s.saved.clone();
         let mut saved = was.clone();
@@ -1048,7 +1060,7 @@ impl Front {
             String::new()
         };
         let hint = s.engine.hint();
-        let note = self.note.as_ref().map(|n| n.0.clone());
+        let note = self.line();
         let place = me.unwrap_or_default();
         // To the centimetre, and to a thousandth of a turn's part.
         let at = [
@@ -1147,6 +1159,18 @@ fn me(e: &Engine) -> Option<Me> {
     })
 }
 
+/// What a player reads if files of the world are missing or damaged. The rest of it is there.
+fn lacks(files: &[String]) -> Option<String> {
+    let first = files.first()?;
+    let more = match files.len() - 1 {
+        0 => String::new(),
+        n => format!(" and {n} more"),
+    };
+    Some(format!(
+        "A part of the world can't be read: {first}{more}. The app isn't whole. Get it anew."
+    ))
+}
+
 /// One line at the top of the picture.
 fn say_above(p: &egui::Painter, screen: Rect, text: &str) {
     let g = look::laid(p, text, PLAIN, TEXT, screen.width() - 60.0);
@@ -1237,6 +1261,7 @@ fn numbers(s: &Scene, lands: &Lands) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use client::native::Said;
 
     #[test]
     fn keys_have_eguis_names() {
@@ -1253,6 +1278,21 @@ mod tests {
             assert_eq!(key_of(code), Some(key), "{code}");
         }
         assert_eq!(key_of("Unidentified"), None);
+    }
+
+    #[test]
+    fn a_file_that_is_missing_is_named() {
+        let mut heard = Heard::default();
+        let mut hear = |t: &str| {
+            heard.hear(Said::Word("warning".into(), t.into()));
+            lacks(&heard.lacks)
+        };
+        assert_eq!(hear("something else: is odd"), None);
+        let one = hear("./data/village.wshard: status 404").unwrap();
+        assert!(one.contains(": village.wshard. The app"), "{one}");
+        assert_eq!(hear("./data/village.wshard: status 404"), Some(one));
+        let two = hear("./data/nalati.wshard: checksum mismatch").unwrap();
+        assert!(two.contains("village.wshard and 1 more."), "{two}");
     }
 
     #[test]

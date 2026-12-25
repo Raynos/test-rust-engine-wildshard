@@ -113,6 +113,9 @@ fn step(s: &str) -> Option<Step> {
 /// For so long at most a step may wait for the engine.
 const PATIENCE: Duration = Duration::from_secs(120);
 
+/// If no picture comes for so long after the engine has stopped, none will.
+const NO_PICTURE: Duration = Duration::from_secs(3);
+
 /// Does one step after another, a little in each round, so that a window's loop can drive it too.
 pub struct Player {
     steps: VecDeque<Step>,
@@ -147,10 +150,17 @@ pub struct Heard {
     pub machine: String,
     /// The last things it said.
     pub log: VecDeque<String>,
+    /// The files of the world that can't be read. The engine goes on without them.
+    pub lacks: Vec<String>,
     pub done: Vec<u32>,
     /// For [`crate::saved::Saved::heed`].
     pub known: Option<String>,
     pub pools: Option<String>,
+}
+/// The file that a warning is about, as in `./data/village.wshard: status 404`.
+fn file_of(warning: &str) -> Option<String> {
+    let path = warning.strip_prefix("./data/")?.split_once(": ")?.0;
+    Some(path.split('?').next()?.to_string())
 }
 impl Heard {
     pub fn hear(&mut self, s: Said) {
@@ -167,6 +177,11 @@ impl Heard {
                 println!("{name}: {text}");
                 if name == "pools" {
                     self.pools = Some(text.clone());
+                }
+                if let ("warning", Some(file)) = (&name[..], file_of(&text))
+                    && !self.lacks.contains(&file)
+                {
+                    self.lacks.push(file);
                 }
                 if name == "again" {
                     self.again = Some(text.clone());
@@ -207,6 +222,7 @@ impl Player {
         if let (Some(e), None) = (&heard.error, &front) {
             return Err(e.clone());
         }
+        let has_failed = front.as_ref().is_some_and(|f| f.has_failed());
         loop {
             match &self.waits {
                 Waits::Nothing => {}
@@ -214,6 +230,12 @@ impl Player {
                 Waits::Request if heard.is_done(self.asked) => {
                     let s = self.since.elapsed().as_secs_f64();
                     println!("there after {s:.2} s");
+                }
+                // The engine has stopped, and the player reads why.
+                Waits::Shot(to, _) if has_failed && self.since.elapsed() > NO_PICTURE => {
+                    let shot = canvas.shoot_what_lies_over()?;
+                    save(&shot, to)?;
+                    println!("{} has no world, only what lies over it", to.display());
                 }
                 Waits::Shot(to, from) => match from.try_recv() {
                     Ok(shot) => {

@@ -1777,6 +1777,45 @@ impl Canvas {
         shot
     }
 
+    /// What lies over the picture, on black and drawn by a device of its own: for when the engine has stopped, and no
+    /// next picture comes. As [`crate::Glass`] shows it in a window.
+    pub fn shoot_what_lies_over(&self) -> Result<Shot, String> {
+        let found = instance().request_adapter(&Default::default());
+        let adapter = pollster::block_on(found).map_err(|e| e.to_string())?;
+        let made = pollster::block_on(adapter.request_device(&Default::default()));
+        let (device, queue) = made.map_err(|e| e.to_string())?;
+        let [width, height] = *self.size.lock().unwrap();
+        let format = TextureFormat::Bgra8Unorm;
+        let t = device.create_texture(&TextureDescriptor {
+            label: Some("what lies over the picture"),
+            size: Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: TextureDimension::D2,
+            format,
+            usage: TextureUsages::RENDER_ATTACHMENT | TextureUsages::COPY_SRC,
+            view_formats: &[],
+            texture_binding_view_dimension: None,
+        });
+        blacken(&device, &queue, &t);
+        for over in self.over.lock().unwrap().iter() {
+            let mut all = over.kept.clone();
+            if let Some(new) = &over.new {
+                all.keep(new);
+            }
+            let mut brush = Brush::new(&device, format);
+            brush.set(&device, &queue, all);
+            if !brush.is_empty() {
+                brush.paint(&device, &queue, &t, None);
+            }
+        }
+        Ok(read(&device, &queue, &t))
+    }
+
     /// Gets the texture for the next picture. False if nobody could see it now.
     pub(crate) fn begin(&self) -> bool {
         let size = *self.size.lock().unwrap();
