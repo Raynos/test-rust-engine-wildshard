@@ -853,16 +853,14 @@ impl Renderer {
     /// where the picture lies.
     fn sun_due(&mut self, view: &View, row: &mut FrameRow, frame: u64) -> Option<FrameRow> {
         let to_sun = view.sun.filter(|_| self.entries > 0);
-        let Some(to_sun) = to_sun else {
-            if let Some(old) = self.sun.take() {
-                self.timers.forget(&[Pass::Sun]);
-                self.pools.show_sun(&self.gpu, None);
-                old.destroy();
-            }
-            return None;
-        };
+        if let Some(old) = self.sun.take_if(|s| to_sun.is_none() || s.edge != view.sun_edge) {
+            self.timers.forget(&[Pass::Sun]);
+            self.pools.show_sun(&self.gpu, None);
+            old.destroy();
+        }
+        let to_sun = to_sun?;
         if self.sun.is_none() {
-            let new = SunPicture::new(&self.gpu).ok()?;
+            let new = SunPicture::new(&self.gpu, view.sun_edge).ok()?;
             self.timers.time(&self.sun_cut, Pass::Sun, true, false);
             self.timers.time(&new.pass, Pass::Sun, false, true);
             self.pools.show_sun(&self.gpu, Some(new.view.clone()));

@@ -12,8 +12,6 @@ use glam::{DVec3, Vec3};
 
 use crate::rows::{CELL_METRES, FrameRow, View};
 
-/// Pixels each way.
-pub const EDGE: u32 = 4096;
 /// Metres from the middle to a side.
 const HALF: f64 = 90.0;
 /// Metres towards the sun, and away from it, in which things count.
@@ -32,6 +30,8 @@ pub struct Stands {
     up: DVec3,
     /// Its middle along `right`, `up` and to the sun, in metres of the whole world.
     middle: DVec3,
+    /// Pixels each way.
+    edge: u32,
     pub frame: u64,
     /// `Pools::changes` then.
     pub changes: u64,
@@ -44,10 +44,10 @@ impl Stands {
         let sun = to_sun.as_dvec3().normalize();
         let right = sun.any_orthonormal_vector();
         let up = sun.cross(right);
-        let pixel = 2.0 * HALF / EDGE as f64;
+        let pixel = 2.0 * HALF / view.sun_edge as f64;
         let whole = |v: f64| (v / pixel).round() * pixel;
         let middle = DVec3::new(whole(right.dot(here)), whole(up.dot(here)), sun.dot(here));
-        Stands { to_sun, right, up, middle, frame, changes }
+        Stands { to_sun, right, up, middle, edge: view.sun_edge, frame, changes }
     }
 
     /// Does it still do? `more`: there is something it doesn't have.
@@ -96,7 +96,7 @@ impl Stands {
             return [[0.0; 4]; 4];
         }
         let [x, y, z] = self.lay(place(view));
-        let pixel = (2.0 * HALF / EDGE as f64) as f32;
+        let pixel = (2.0 * HALF / self.edge as f64) as f32;
         [x, y, z, to_sun.extend(pixel).into()]
     }
 

@@ -653,6 +653,8 @@ pub struct View {
     pub sun: Option<Vec3>,
     /// For test tools: draw that picture anew each time.
     pub sun_always: bool,
+    /// Pixels each way of the shadow picture.
+    pub sun_edge: u32,
 }
 
 impl View {
@@ -761,6 +763,7 @@ pub(crate) mod tests {
             hiding: true,
             sun: None,
             sun_always: false,
+            sun_edge: 4096,
         }
     }
 

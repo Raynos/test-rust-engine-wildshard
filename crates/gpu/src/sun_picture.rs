@@ -13,7 +13,7 @@ use crate::device::Gpu;
 use crate::js::{Answer, callback, list, message, obj};
 use crate::pools::buffer;
 use crate::rows::{FrameRow, View};
-use crate::sun::{EDGE, Stands};
+use crate::sun::Stands;
 use crate::wgsl::{self, Alpha};
 
 const FORMAT: &str = "depth16unorm";
@@ -37,6 +37,8 @@ pub(crate) const HOLES: u64 = 1;
 
 pub(crate) struct SunPicture {
     texture: GpuTexture,
+    /// Pixels each way.
+    pub edge: u32,
     pub view: JsValue,
     pub pass: Object,
     /// The frame's record for the sun, and the one for the eye that comes back after it.
@@ -46,8 +48,8 @@ pub(crate) struct SunPicture {
 }
 
 impl SunPicture {
-    pub fn new(gpu: &Gpu) -> Result<SunPicture, String> {
-        let texture = depth_texture(gpu, EDGE)?;
+    pub fn new(gpu: &Gpu, edge: u32) -> Result<SunPicture, String> {
+        let texture = depth_texture(gpu, edge)?;
         let view = JsValue::from(texture.create_view().map_err(|e| message(&e))?);
         let depth = obj(&[
             ("view", view.clone()),
@@ -64,6 +66,7 @@ impl SunPicture {
         let (good, bad) = (inbox.clone(), inbox.clone());
         Ok(SunPicture {
             texture,
+            edge,
             view,
             pass,
             rows: [row()?, row()?],
