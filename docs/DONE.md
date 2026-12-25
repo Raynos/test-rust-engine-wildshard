@@ -125,12 +125,25 @@ on 25 December against release 40, the files online: page `f1eb4ca8`, engine
       walking and running. Cratefall's hw_scramble, the one that was wrong on
       40, has a foot 0.6 m lower: its last step down is 0.25 m instead of
       0.83. With release 40's list the same check still calls it wrong.
-      27 more starts, on six ladders, have no room to stand and weren't
-      played. On two of the six, ladderB and eyrie-3, that is every start at
-      a run.
+      27 more starts, on six ladders, have no room to stand. So people came to
+      those six from the ground round them, round corners and with a jump where
+      one is needed, and climbed up and down: 658 at a run, 700 at a walk.
+      1,270 came out right. 54 never got to the ladder. 34 got stuck on the
+      way down, on three climbing walls: 26 on hw_scramble in Cratefall, 8 on
+      eyrie-2 and eyrie-3 in Nalati. They hang there as long as they press S;
+      a jump or going back up helps, and nobody is lost. The places are on
+      release 44's list. A drop of up to 1 m at the foot counts as a step in
+      this count, not 0.7 m as in the table: 48 runners stepped down 0.7 to
+      1 m at the two eyries. Broken on purpose, with nothing marked to climb,
+      none come out right.
       All heroes have one body: nothing in the walker or in what moves it
       knows who one is.
-      Missing: the film from the page, all 28 up and down, nine heroes.
+      The film from the page, on release 42, has 6 of the 28 so far, all in
+      Brasscap, right up and down with the spirit, Rook and the Rider; 36
+      pictures looked at. A hero who goes back over the head on purpose turns
+      it red.
+      Missing: the cure for the three walls, and the film of the other 22 with
+      the other six heroes.
 - [ ] **Lifts keep you,** wherever you stand on them. Proof: ten rounds each in
       the real zones from places all over the deck, its edges too: standing,
       walking, running, on the board and jumping on late; no head in a beam;
