@@ -172,11 +172,14 @@ fn ws_sun(baked: f32, rel: vec3f, nrm: vec3f, space: u32) -> f32 {
   let off = to_sun.w * (1.0 + 2.0 * (1.0 - saturate(dot(nrm, to_sun.xyz))));
   let at = vec4f(rel + nrm * off, 1.0);
   let to = vec2f(dot(ws_frame.sun[0], at), dot(ws_frame.sun[1], at));
-  let rim = max(abs(to.x - 0.5), abs(to.y - 0.5)) * 2.0;
-  if (rim >= 1.0) { return baked; }
+  // How far to the side of the camera, and not of the picture's middle: that one jumps when a new one is drawn. The
+  // camera is never more than 8 m from it (GONE in sun.rs), so 10 m less than half of the picture is always there.
+  let size = vec2f(textureDimensions(ws_sun_picture));
+  let reach = 0.5 * size.x * to_sun.w - 10.0;
+  let aside = length(rel - to_sun.xyz * dot(rel, to_sun.xyz));
+  if (aside >= reach) { return baked; }
   let depth = dot(ws_frame.sun[2], at);
   // Three by three pixels, the middle ones counting most, from four looks that each blend four pixels.
-  let size = vec2f(textureDimensions(ws_sun_picture));
   let corner = floor(to * size + 0.5);
   let s = to * size + 0.5 - corner;
   let near = 3.0 - 2.0 * s;
@@ -187,7 +190,7 @@ fn ws_sun(baked: f32, rel: vec3f, nrm: vec3f, space: u32) -> f32 {
     + far.x * near.y * textureSampleCompareLevel(ws_sun_picture, ws_sun_nearer, vec2f(b.x, a.y), depth)
     + near.x * far.y * textureSampleCompareLevel(ws_sun_picture, ws_sun_nearer, vec2f(a.x, b.y), depth)
     + far.x * far.y * textureSampleCompareLevel(ws_sun_picture, ws_sun_nearer, b, depth);
-  return mix(sun / 16.0, baked, smoothstep(0.8, 0.98, rim));
+  return mix(sun / 16.0, baked, smoothstep(0.7, 1.0, aside / reach));
 }
 
 // `dx` and `dy` are how far the surface moves across a pixel. They come from `to_eye`, which is
