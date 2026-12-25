@@ -85,12 +85,29 @@ struct Meadow {
 /// stalk. Only the umbels have a second one with both.
 /// Who isn't named stands whole to an eighth of its reach, and so do all where the card has room only for
 /// the maps near the camera, as on phones: nobody has timed more plants there.
-const MEADOWS: [Meadow; 1] = [Meadow {
-    zone: "mossgate",
-    whole: &[45.0; 4],
-    dark: &[0xed9a_d4e3, 0xff84_a0ae, 0xff84_a0ae, 0xff84_a0ae],
-    steps: &[0, 1, 2, 1],
-}];
+/// Cratefall's room draws thirty cards a square metre to 20 m and then 2.7 to 60 or 80. The field has seven
+/// all over, and whole to 36 m it has as many leaves as the room between the two. Pine Hollow's room has all
+/// its ferns to 60 m and all its grass to 46. Its tables say themselves how dark they are.
+const MEADOWS: [Meadow; 3] = [
+    Meadow {
+        zone: "mossgate",
+        whole: &[45.0; 4],
+        dark: &[0xed9a_d4e3, 0xff84_a0ae, 0xff84_a0ae, 0xff84_a0ae],
+        steps: &[0, 1, 2, 1],
+    },
+    Meadow {
+        zone: "cratefall",
+        whole: &[36.0],
+        dark: &[0x3b7a_bbd7],
+        steps: &[],
+    },
+    Meadow {
+        zone: "pine-hollow",
+        whole: &[60.0, 46.0],
+        dark: &[],
+        steps: &[],
+    },
+];
 
 /// The word that says how much light a field loses in shade. A zone's tables may have it, and then it stays.
 const DARK: usize = 0;
@@ -278,14 +295,7 @@ mod tests {
             assert_eq!(f.thin_more(f.reach, further(f)).keep, 0.0);
         }
         let was = rows(&[160.0, 90.0, 80.0, 220.0, 170.0, 130.0, 130.0, 130.0, 130.0]);
-        for zone in [
-            "village",
-            "nalati",
-            "cratefall",
-            "pine-hollow",
-            "a new zone",
-            "",
-        ] {
+        for zone in ["village", "nalati", "a new zone", ""] {
             let mut now = was.clone();
             stand_whole(zone, false, &mut now);
             assert_eq!(now, was, "{zone}");
@@ -304,13 +314,48 @@ mod tests {
         assert_eq!(moss[0].reserved[DARK], 7);
     }
 
+    /// The files have one field in Cratefall, and in Pine Hollow the ferns before the grass.
+    #[test]
+    fn cratefall_and_pine_hollow_stand_whole_as_far_as_their_rooms() {
+        for (zone, fields) in [
+            ("cratefall", &[(130.0, 36.0)][..]),
+            ("pine-hollow", &[(200.0, 60.0), (160.0, 46.0)][..]),
+        ] {
+            let was: Vec<FieldRow> = fields
+                .iter()
+                .map(|&(reach, _)| FieldRow {
+                    reach,
+                    ..meadow().0
+                })
+                .collect();
+            let mut now = was.clone();
+            stand_whole(zone, false, &mut now);
+            for (f, &(reach, whole)) in now.iter().zip(fields) {
+                assert_eq!(f.thin_more(whole - 0.1, further(f)).keep, 1.0, "{zone}");
+                assert!(f.thin_more(whole + 0.5, further(f)).keep < 1.0, "{zone}");
+                assert_eq!(f.thin_more(reach, further(f)).keep, 0.0, "{zone}");
+            }
+            stand_whole(zone, true, &mut now);
+            assert!(
+                now.iter().all(|f| further(f) == 1.0),
+                "{zone}: a phone draws as many as before"
+            );
+        }
+    }
+
     /// A daisy's coarser steps are a stalk without petals, a bell's are petals without a stalk.
     #[test]
     fn no_flower_of_mossgate_loses_its_petals_or_its_stalk() {
-        let three = FieldRow { steps: 3, ..meadow().0 };
+        let three = FieldRow {
+            steps: 3,
+            ..meadow().0
+        };
         let mut moss = vec![three; 4];
         stand_whole("mossgate", false, &mut moss);
-        assert_eq!(moss.iter().map(|f| f.reserved[STEPS]).collect::<Vec<_>>(), [0, 1, 2, 1]);
+        assert_eq!(
+            moss.iter().map(|f| f.reserved[STEPS]).collect::<Vec<_>>(),
+            [0, 1, 2, 1]
+        );
         for (zone, phone) in [("mossgate", true), ("village", false)] {
             stand_whole(zone, phone, &mut moss);
             assert!(moss.iter().all(|f| f.reserved[STEPS] == 0), "{zone}");
@@ -322,7 +367,9 @@ mod tests {
     fn far_grass_in_shade_is_a_third_as_bright_as_in_the_sun_at_most() {
         let mut moss = vec![meadow().0];
         stand_whole("mossgate", false, &mut moss);
-        let [red, green, blue, away] = moss[0].reserved[DARK].to_le_bytes().map(|b| b as f32 / 255.0);
+        let [red, green, blue, away] = moss[0].reserved[DARK]
+            .to_le_bytes()
+            .map(|b| b as f32 / 255.0);
         // As `ws_dark` does it, for a face that looks away from the sun: that one loses least.
         for (lost, name) in [(red, "red"), (green, "green"), (blue, "blue")] {
             assert!(1.0 - lost * away < 0.5, "{name}");
