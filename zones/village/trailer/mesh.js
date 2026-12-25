@@ -1,4 +1,4 @@
-// From the trailer: hub/core/mesh.js at shard-showcase@65485a9eae81. Changed: small boxes have no worn edges, stones are one step coarser, surface() is gone, and hex() fits colours to the engine's curve.
+// From the trailer: hub/core/mesh.js at shard-showcase@65485a9eae81. Changed: a mesh may have places in a picture, small boxes have no worn edges, stones are one step coarser, surface() is gone, and hex() fits colours to the engine's curve.
 // Building shapes in code: points, faces and a colour on each point, merged
 // into one mesh per material.
 import * as THREE from 'three';
@@ -23,6 +23,8 @@ export class Mesher {
     return this.p.length / 3 - 1;
   }
   tri(a, b, c) { this.i.push(a, b, c); }
+  /** where point `id` is in the material's picture; all points of a mesh, or none */
+  uv(id, u, v) { (this.t ??= [])[id * 2] = u; this.t[id * 2 + 1] = v; return id; }
   quad(a, b, c, d) { this.i.push(a, b, c, a, c, d); }
   /** flat face from points in order, counter-clockwise from outside */
   face(points, c, extra = 0) {
@@ -105,6 +107,7 @@ export class Mesher {
   geometry({ normals = 'keep' } = {}) {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(this.p, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(this.c, 3)); g.setAttribute('extra', new THREE.Float32BufferAttribute(this.x, 1));
+    if (this.t) g.setAttribute('uv', new THREE.Float32BufferAttribute(this.t, 2));
     g.setIndex(this.i); if (normals === 'smooth') g.computeVertexNormals(); else g.setAttribute('normal', new THREE.Float32BufferAttribute(this.n, 3));
     g.computeBoundingSphere(); return g;
   }

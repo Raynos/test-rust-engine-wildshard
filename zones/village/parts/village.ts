@@ -8,11 +8,12 @@ import { barrel, basket, cart, crop, gardens, hay, hen, hive, rails, sheep, sign
 import { rng } from '../trailer/rng.js';
 import { HOUSES, windmill } from '../trailer/village.js';
 import { noise2 } from '../trailer/rng.js';
-import { matterMaterial, plantMaterial } from '../shaders/index.ts';
+import { matterMaterial, plantMaterial, thatchMaterial } from '../shaders/index.ts';
+import { strawPicture } from './straw.ts';
 import { height } from './land.ts';
 import { swing } from './trees.ts';
 
-const NAMES = ['wall', 'stone', 'wood', 'straw', 'straws', 'glass', 'cloth', 'leafy'] as const;
+const NAMES = ['wall', 'stone', 'wood', 'straw', 'thatch', 'straws', 'glass', 'cloth', 'leafy'] as const;
 type Kit = Record<(typeof NAMES)[number], any> & { turn(x: number, y: number, z: number, ry: number, fn: () => void): void };
 export type Clear = (x: number, z: number) => boolean;
 
@@ -28,7 +29,7 @@ function kit(): Kit {
 export function village(zone: Zone, clear: Clear): void {
   const r = rng('village') as any;
   const mats: Record<string, Material> = {
-    wall: matterMaterial('plaster'), stone: matterMaterial('stone'), wood: matterMaterial('wood'), straw: matterMaterial('straw'),
+    wall: matterMaterial('plaster'), stone: matterMaterial('stone'), wood: matterMaterial('wood'), straw: matterMaterial('straw'), thatch: thatchMaterial(strawPicture(512)),
     straws: plantMaterial('loose straw', { through: 0.12, rough: 0.75, sway: 0 }), cloth: plantMaterial('washing', { through: 0.45, rough: 0.9, sway: 0.62 }), leafy: plantMaterial('vegetables', { through: 0.4, rough: 0.6, sway: 0.3 }),
     glass: new MeshStandardMaterial({ name: 'glass', vertexColors: true, roughness: 0.12, metalness: 0.1 }),
   };
@@ -37,7 +38,7 @@ export function village(zone: Zone, clear: Clear): void {
   const shapes = (name: string, fn: (m: Kit) => void): Group => {
     const m = kit(), g = new Group(); g.name = name; fn(m);
     for (const n of NAMES) if (m[n].i.length) {
-      const geometry = m[n].geometry({ normals: n === 'straw' ? 'smooth' : 'keep' }) as BufferGeometry;
+      const geometry = m[n].geometry({ normals: n === 'straw' || n === 'thatch' ? 'smooth' : 'keep' }) as BufferGeometry;
       if (n === 'cloth' || n === 'leafy') swing(geometry, (_x, _y, _z, extra) => extra * extra); else if (n === 'straws') swing(geometry, () => 0); else geometry.deleteAttribute('extra');
       geometry.name = `${name} ${n}`;
       const mesh = new Mesh(geometry, mats[n]); mesh.name = geometry.name;

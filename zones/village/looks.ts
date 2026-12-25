@@ -3,7 +3,7 @@ import type { Look } from '@engine2/sdk/picture';
 import type { Vec3 } from '@engine2/sdk/pack';
 import { fbm, fbm3, noise, noise3 } from './trailer/noise.js';
 import { map, mix3, smooth } from './parts/land.ts';
-import { AIR, SKY } from './shaders/index.ts';
+import { AIR, LAWN, SKY, STRAW_MOST } from './shaders/index.ts';
 
 const SUN = [0.5856, 0.6691, 0.4575], POWER = [5, 4.5, 3.7];
 const plant = (air: readonly number[]): Look => ({ keepNormals: true, shade: (p) => {
@@ -14,14 +14,17 @@ const plant = (air: readonly number[]): Look => ({ keepNormals: true, shade: (p)
   } });
 export const looks: Record<string, Look> = {
   village_ground: { shade: (p) => {
-    const near = 1 - smooth(20, 90, p.dist), grit = noise(p.x * 7, p.z * 7) * 0.4 + noise(p.x * 23, p.z * 23) * 0.35 + 0.125, grass = smooth(0.02, 0.2, map('grows', 3, p.x, p.z)), k = 1 + (grit - 0.5) * near, under = 0.75 + 0.2 * smooth(30, 160, p.dist), air = smooth(AIR.from, AIR.to, p.dist), wheat = map('grows', 0, p.x, p.z), crop = wheat + 0.5 * map('grows', 1, p.x, p.z) * (1 - wheat), clear = map('lie', 2, p.x, p.z) > 0 ? 1 : 0;
+    const near = 1 - smooth(20, 90, p.dist), grit = noise(p.x * 7, p.z * 7) * 0.4 + noise(p.x * 23, p.z * 23) * 0.35 + 0.125, high = map('grows', 3, p.x, p.z) * 1.2, grass = smooth(0.02, 0.11, high), k = 1 + (grit - 0.5) * near, under = 0.75 + 0.2 * smooth(30, 160, p.dist), air = smooth(AIR.from, AIR.to, p.dist), wheat = map('grows', 0, p.x, p.z), crop = wheat + 0.5 * map('grows', 1, p.x, p.z) * (1 - wheat), clear = map('lie', 2, p.x, p.z) > 0 ? 1 : 0;
+    const bare = grass * clear * (1 - wheat) * (1 - smooth(0.16, 0.26, high)) * (1 - smooth(LAWN.from, LAWN.to, p.dist)), e = bare * smooth(0.3, 0.7, noise(p.x * 1.9, p.z * 1.9)) * 0.8, dark = 1 - LAWN.shade * bare;
+    p.r = (p.r + (LAWN.earth[0] - p.r) * e) * dark; p.g = (p.g + (LAWN.earth[1] - p.g) * e) * dark; p.b = (p.b + (LAWN.earth[2] - p.b) * e) * dark;
     const [r, g, b] = [0, 1, 2].map((i) => k * (1 + (under + (AIR.grass[i] - under) * air - 1) * grass * clear * (1 - wheat)) * (1 + (AIR.corn[i] - 1) * air * crop));
     p.r *= r; p.g *= g; p.b *= b;
     const core = smooth(0.6, 0.97, map('grows', 2, p.x, p.z)) * smooth(0.45, 0.9, p.ny) * (0.35 + 0.65 * noise(p.x * 0.22, p.z * 0.22));
     p.glowR = 0.75 * core; p.glowG = 1.75 * core; p.glowB = 1.6 * core;
   } },
   village_matter: { shade: (p) => { const k = p.dist > 150 ? 0.95 : 0.64 + 0.4 * fbm3(p.x * 2, p.y * 2, p.z * 2) + (p.dist < 60 ? 0.25 * noise3(p.x * 23, p.y * 7, p.z * 23) : 0.125); p.r *= k; p.g *= k; p.b *= k; } },
-  village_plant: plant([1, 1, 1]), grass: plant(AIR.grass), stalk: plant(AIR.grass), corn: plant(AIR.corn),
+  village_thatch: { shade: (p) => { p.r *= STRAW_MOST; p.g *= STRAW_MOST; p.b *= STRAW_MOST; } },
+  village_plant: plant([1, 1, 1]), lawn: plant(AIR.grass), grass: plant(AIR.grass), stalk: plant(AIR.grass), corn: plant(AIR.corn),
 };
 export function sky(x: number, y: number, z: number): Vec3 {
   const sd = Math.max(0, x * SUN[0] + y * SUN[1] + z * SUN[2]), sl = Math.hypot(SUN[0], SUN[2]), hl = Math.hypot(x, z) + 1e-5, az = ((x * SUN[0] + z * SUN[2]) / (sl * hl)) * 0.5 + 0.5;

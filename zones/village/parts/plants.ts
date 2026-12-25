@@ -15,8 +15,9 @@ const GREEN = shown(0.06, 0.1, 0.021), STRAW = shown(0.5, 0.36, 0.13), EAR = sho
 /** Stems that lean, with things hung on them. The foot is dark, as if deep in the others. */
 class Tuft {
   p: number[] = []; n: number[] = []; c: number[] = []; s: number[] = []; i: number[] = [];
+  /** How much light the foot still has. */ foot = 0.25;
   #v(x: number, y: number, z: number, n: C, c: C, swing: number): number {
-    const dark = 0.25 + 0.75 * smooth(0, 0.7, y), l = Math.hypot(...n) || 1;
+    const dark = this.foot + (1 - this.foot) * smooth(0, 0.7, y), l = Math.hypot(...n) || 1;
     this.p.push(x, y, z); this.n.push(n[0] / l, n[1] / l, n[2] / l); this.c.push(c[0] * dark, c[1] * dark, c[2] * dark); this.s.push(swing);
     return this.s.length - 1;
   }
@@ -58,21 +59,25 @@ const DIM = 0.35, FOOT: C = [0.55, 0.55, 0.55], TIP: C = [1.25, 1.2, 1];
 
 export function plants(zone: Zone): void {
   const r = rng('blades') as (() => number) & { range(a: number, b: number): number }, four = [0, 1, 2, 3];
-  const grass = plantMaterial('grass', { through: 0.6, lift: 0.62, rough: 0.62, sway: 0.55, air: AIR.grass }), stalk = plantMaterial('stalk', { through: 0.6, lift: 0.4, rough: 0.75, sway: 0.6, air: AIR.grass }), corn = plantMaterial('corn', { through: 0.5, lift: 0.4, rough: 0.75, sway: 0.3, air: AIR.corn });
+  const grass = plantMaterial('grass', { through: 0.6, lift: 0.62, rough: 0.62, sway: 0.55, grown: true, air: AIR.grass }), stalk = plantMaterial('stalk', { through: 0.6, lift: 0.4, rough: 0.75, sway: 0.6, grown: true, air: AIR.grass }), corn = plantMaterial('corn', { through: 0.5, lift: 0.4, rough: 0.75, sway: 0.3, grown: true, air: AIR.corn });
   const tall = (x: number, z: number): number => map('grows', 3, x, z) * 1.2, span = (lo: number, hi: number, at: (x: number, z: number) => number) => ({ size: [lo, hi] as const, tall: (x: number, z: number) => (at(x, z) - lo) / (hi - lo) });
   const add = (name: string, shapes: Mesh[], o: Omit<FieldOptions, 'height'>): void => zone.field(name, shapes, { height: (x, z) => height(x, z) - 0.015, ...o });
 
+  // Short grass is a field of its own. A shape shrinks as a whole, so tall grass made 12 cm high has blades of 3 mm, far less than a pixel.
+  const sward = (x: number, z: number): number => smooth(0.02, 0.11, tall(x, z)), lawn = (x: number, z: number): number => 1 - smooth(0.17, 0.25, tall(x, z)), 
+    // In steps of a 64th: a map of round numbers is a third smaller, and no eye sees it.
+    meadowTint = (even: boolean) => (x: number, z: number): number[] => meadowShown(x, z, map('wear', 3, x, z), even).map((v) => Math.round((v / DIM) * 64) / 64);
+  const blade = (t: Tuft, i: number, k: number, r2: typeof r, o: { spread: number; tall: readonly [number, number]; width: readonly [number, number]; parts: number; bright?: number }): void => {
+    const a = r2() * 6.28, d = o.spread * Math.sqrt(r2()), hue = r2(), straw = i === 4 && k % 2 === 0, tone: C = straw ? [2.6, 1.7, 1.1] : [1 + 0.7 * hue * hue, 1 + 0.32 * hue * hue, 1 - 0.16 * hue * hue], q = DIM * r2.range(0.86, 1.16) * (o.bright ?? 1);
+    t.stem(Math.cos(a) * d, Math.sin(a) * d, { tall: r2.range(...o.tall), lean: 0.55 * r2.range(0.35, 1.45), turn: a + r2.range(-0.9, 0.9), width: r2.range(...o.width), parts: o.parts, foot: [FOOT[0] * tone[0] * q, FOOT[1] * tone[1] * q, FOOT[2] * tone[2] * q], tip: [TIP[0] * tone[0] * q, TIP[1] * tone[1] * q, TIP[2] * tone[2] * q] });
+  };
   add('grass', four.map((k) => {
     const t = new Tuft();
-    for (let i = 0; i < 5; i++) {
-      const a = r() * 6.28, d = 0.16 * Math.sqrt(r()), hue = r(), straw = i === 4 && k % 2 === 0, tone: C = straw ? [2.6, 1.7, 1.1] : [1 + 0.7 * hue * hue, 1 + 0.32 * hue * hue, 1 - 0.16 * hue * hue], q = DIM * r.range(0.86, 1.16);
-      t.stem(Math.cos(a) * d, Math.sin(a) * d, { tall: r.range(0.55, 1.15), lean: 0.55 * r.range(0.35, 1.45), turn: a + r.range(-0.9, 0.9), width: r.range(0.011, 0.018), parts: 3, foot: [FOOT[0] * tone[0] * q, FOOT[1] * tone[1] * q, FOOT[2] * tone[2] * q], tip: [TIP[0] * tone[0] * q, TIP[1] * tone[1] * q, TIP[2] * tone[2] * q] });
-    }
+    for (let i = 0; i < 5; i++) blade(t, i, k, r, { spread: 0.16, tall: [0.55, 1.15], width: [0.011, 0.018], parts: 3 });
     return t.mesh(`grass ${k}`, grass);
   }), {
-    perM2: 45, reach: 160, density: (x, z) => smooth(0.02, 0.11, tall(x, z)),
+    perM2: 45, reach: 160, density: (x, z) => sward(x, z) * (1 - lawn(x, z)), tint: meadowTint(false),
     ...span(0.08, 0.95, (x, z) => { const h = tall(x, z); return h * (1 + (noise(x * 0.62 + 2, z * 0.62 + 2) - 0.5) * smooth(0.12, 0.45, h)); }),
-    tint: (x, z) => meadowShown(x, z, map('wear', 3, x, z)).map((v) => v / DIM),
   });
 
   add('seed', four.map((k) => { const t = new Tuft(), turn = k * 1.7, at = t.stem(0, 0, { tall: 1, lean: 0.35 + 0.1 * k, turn, width: 0.003, parts: 3, foot: GREEN, tip: STRAW }); t.head(at(0.74), at(1), 0.013, STRAW, shown(0.7, 0.55, 0.28), 0.8); return t.mesh(`seed ${k}`, stalk); }), {
@@ -112,5 +117,10 @@ export function plants(zone: Zone): void {
   for (const [name, perM2, low, col, tip, eye, petals, size, up, patch] of wild) add(name, flower(name, 1, size, up, petals, col, tip, eye), {
     perM2, reach: 130, step: 2, ...span(low, 0.85, (x, z) => Math.max(low, tall(x, z) * 0.92)),
     density: (x, z) => map('wear', 2, x, z) * patch(x, z) * smooth(0.08, 0.2, tall(x, z)) * (1 - smooth(0.9, 1.2, map('grows', 0, x, z) + map('grows', 1, x, z))),
+  });
+  // Last, so that the fields before it keep their places. Its blades hardly shade each other, so they are brighter than the meadow's.
+  const cut = rng('lawn') as typeof r;
+  add('lawn', four.map((k) => { const t = new Tuft(); t.foot = 0.5; for (let i = 0; i < 7; i++) blade(t, i, k, cut, { spread: 0.75, tall: [0.6, 1.3], width: [0.032, 0.048], parts: 2, bright: 1.5 }); return t.mesh(`lawn ${k}`, grass); }), {
+    perM2: 75, reach: 160, density: (x, z) => sward(x, z) * lawn(x, z), tint: meadowTint(true), ...span(0.05, 0.3, tall),
   });
 }
