@@ -24,13 +24,13 @@ const KEPT: Record<number, string> = { 1: 'red', 1.2: 'tan' };
 /** `own` stone carries its beds with it, as the Sleeper's do: its extra numbers are where its texture lies, less where it stands. */
 const make = (name: string, own: boolean, toll = false): Shader => wgsl({
   name, params: { dark: '#70503f', light: '#be906b', dust: '#d19e70', strata: 1, dustAmount: 0.8, facet: 0.22, ...(own ? { atX: 0, atY: 0, atZ: 0, yaw: 0 } : {}) }, textures: ['noise', 'beds', ...(toll ? ['toll'] : [])], extra: own ? ['aOff', 'aDust'] : ['aDust', 'aHollow'],
-  code: /* wgsl */ `${LIGHT(name)}${TRI(name)}${own ? '' : FAR(name)}
+  code: /* wgsl */ `${LIGHT(name)}${TRI(name, true)}${own ? '' : FAR(name)}
 fn ${name}_n(p: PixelIn, m: MaterialRow, uv: vec2f, dx: vec2f, dy: vec2f) -> vec4f { return ws_tex(m, $noise, uv, dx, dy); }
 fn ${name}_slope(axis: i32, t: vec2f) -> vec3f { return select(select(vec3f(t.x, t.y, 0.0), vec3f(t.x, 0.0, t.y), axis == 1), vec3f(0.0, t.y, t.x), axis == 0); }
 struct ${name}_Bed { slope: vec3f, tone: vec2f }
 fn ${name}_bed(p: PixelIn, m: MaterialRow, t: ${name}_Two, n: vec3f, q: vec3f, s: vec3f) -> ${name}_Bed {
   let push = array<vec2f, 3>(vec2f(0.0), vec2f(0.27, 0.45), vec2f(0.17, 0.0)); let dx = p.ddx_pos * s; let dy = p.ddy_pos * s;
-  let a = ws_tex(m, $beds, ${name}_flat(t.a, q) + push[t.a], ${name}_flat(t.a, dx), ${name}_flat(t.a, dy)); let b = ws_tex(m, $beds, ${name}_flat(t.b, q) + push[t.b], ${name}_flat(t.b, dx), ${name}_flat(t.b, dy));
+  let a = ws_tex(m, $beds, ${name}_flat(t.a, q) + push[t.a], ${name}_flat(t.a, dx), ${name}_flat(t.a, dy)); var b = vec4f(0.5); if (t.wb > 0.0) { b = ws_tex(m, $beds, ${name}_flat(t.b, q) + push[t.b], ${name}_flat(t.b, dx), ${name}_flat(t.b, dy)); }
   var o: ${name}_Bed; let g = (${name}_slope(t.a, a.rg - 0.5) * t.wa + ${name}_slope(t.b, b.rg - 0.5) * t.wb) * 4.24; o.slope = g - n * dot(n, g); o.tone = a.ba * t.wa + b.ba * t.wb; return o;
 }
 fn surface_${name}(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
@@ -40,13 +40,16 @@ fn surface_${name}(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   ${own ? `let c = cos($yaw); let s0 = sin($yaw); let rel = wp - vec3f($atX, $atY, $atZ);
   let tp = vec3f(c * rel.x - s0 * rel.z, rel.y, s0 * rel.x + c * rel.z) + p.extra.xyz; let NT = vec3f(c * Ns.x - s0 * Ns.z, Ns.y, s0 * Ns.x + c * Ns.z);` : 'let tp = wp; let NT = Ns;'}
   let t = ${name}_two(NT, 5.0); let near = 1.0 - smoothstep(24.0, 118.0, p.dist); let steep = 1.0 - abs(NT.y);
-  let nLo = ${name}_tri(p, m, t, tp, 0.017); let nMid = ${name}_tri(p, m, t, tp, 0.066); let nHi = ${name}_tri(p, m, t, tp, 0.47); let nFine = ${name}_tri(p, m, t, tp, 2.71);
+  let nLo = ${name}_tri(p, m, t, tp, 0.017); let nMid = ${name}_tri(p, m, t, tp, 0.066);
+  // What only tints, and doesn't move the beds, does without a side that has less than a fiftieth of the look; and from 300 m on the finest noise is one even tone.
+  var u = t; if (t.wb < 0.02) { u.wa = 1.0; u.wb = 0.0; }
+  let nHi = ${name}_tri(p, m, u, tp, 0.47); var nFine = vec4f(0.499, 0.476, 0.506, 0.475); if (p.dist < 300.0) { nFine = ${name}_tri(p, m, u, tp, 2.71); }
   // The same dipping bed runs on round a corner; the small faults stop and start.
   let sy = (tp.y + dot(tp.xz, vec2f(0.034, 0.019)) + (nMid.b - 0.5) * 0.71 + (${name}_n(p, m, tp.xz * 0.021, p.ddx_pos.xz * 0.021, p.ddy_pos.xz * 0.021).r - 0.5) * 3.6) * $strata;
   let ux = vec2f(p.ddx_pos.y, 0.0) * $strata; let uy = vec2f(p.ddy_pos.y, 0.0) * $strata; let b1 = ${name}_n(p, m, vec2f(sy * 0.018, 0.31), ux * 0.018, uy * 0.018).r; let b2 = ${name}_n(p, m, vec2f(sy * 0.074, 0.57), ux * 0.074, uy * 0.074).g;
   let bed = vec3f(tp.x, sy, tp.z); let vein = (nLo.rgb - 0.5) * vec3f(6.67, 1.84, 5.03) + (nMid.brg - 0.5) * vec3f(0.91, 0.25, 0.75);
   let s1 = vec3f(0.024, 0.030, 0.024); let s2 = vec3f(0.083, 0.106, 0.083); let s3 = vec3f(0.419, 0.37, 0.419);
-  let main = ${name}_bed(p, m, t, NT, (bed + vein) * s1, s1); let chip = ${name}_bed(p, m, t, NT, (bed + vein * 0.34) * s2 + 0.37, s2); let grit = ${name}_bed(p, m, t, NT, (bed + (nMid.gbr - 0.5) * 0.24) * s3 + 0.74, s3);
+  let main = ${name}_bed(p, m, u, NT, (bed + vein) * s1, s1); let chip = ${name}_bed(p, m, u, NT, (bed + vein * 0.34) * s2 + 0.37, s2); let grit = ${name}_bed(p, m, u, NT, (bed + (nMid.gbr - 0.5) * 0.24) * s3 + 0.74, s3);
   var a = mix($dark, $light, smoothstep(0.245, 0.754, 0.55 * b1 + 0.45 * b2 + 0.29 * (nMid.r - 0.5) + 0.19 * (nLo.g - 0.5)));
   let mineral = mix(main.tone, chip.tone, 0.42); let lichen = 0.97 + (mineral.y - 0.5) * 1.32 + (chip.tone.y - 0.54) * 0.51 + (grit.tone.y - 0.55) * 0.59 * near + (nHi.g - 0.5) * 0.27;
   let ds = vec2f(0.17, 0.011); let side = select(2, 0, abs(NT.x) > abs(NT.z)); let run = ${name}_n(p, m, ${name}_flat(side, tp) * ds, ${name}_flat(side, p.ddx_pos) * ds, ${name}_flat(side, p.ddy_pos) * ds).a;

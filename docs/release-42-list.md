@@ -14,6 +14,9 @@ Last call: 25 December, 12:00. The upload follows when every check is green.
 3. **Grass as thick as in the original, out to 45 m, Mossgate first.** Near and far: the hill right in front of you
    counts as much as the slope across the valley. Yes when the pairs beside the original room hold at both distances.
    Cratefall and Pine Hollow follow if they have their own yes by the last call.
+   *Mossgate's price against 41, in millions of the card's clocks (25 December, two tabs in turns, six pairs a view):*
+   far slope +0.37, far meadow -0.12, near meadow -0.51, west far +0.08, west near +0.01. **Not counted: the near
+   slope.** Its two tabs came to rest at different detail, so it has no price until it is measured on 42's final page.
 4. **Leaves stop flickering.** Yes when, standing still, at most 2.4 pixels change per moment in every zone, and point 1
    still holds with it.
 5. **The forest's time.** First whether 41 is dearer there than 40, then what the time in the wood is spent on, then
@@ -22,8 +25,6 @@ Last call: 25 December, 12:00. The upload follows when every check is green.
 **How it is judged:** one page of pictures for Jake, the original, 41 and 42 side by side, from the same spot, near and
 far, all ten zones, the ugliest pair on top. No numbers on it.
 
-## In 43, each the minute it has its yeses
+## What comes after
 
-Lifts that lose nobody; a way out of the Maelstrom's Deep; the sea of cloud and its wall; Brasscap with its pit filled;
-Pine Hollow, Cratefall and Sky Reach cooked anew; memory that stays the same with a hundred kinds of zones; far ships
-that move in every picture; files of one release that never reach another's page.
+`docs/release-43-list.md`: light and rock. What stood here before rides along there if it is green.

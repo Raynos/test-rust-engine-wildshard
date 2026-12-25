@@ -827,6 +827,20 @@ Nothing is open. All settled on 2026-12-22:
 
 Newest first. Each line says what the plan said, what happened, and what replaced it.
 
+- **2026-12-25, why Signal Dunes looked like another game, four causes, all curable in the page.** One: light from sky
+  and ground was multiplied by the cook's share of open sky, which the original doesn't do; houses in shade came out
+  almost black. Two: the engine drew no shadow of one thing on another at all, the sun was one number per corner; now a
+  picture of depth from the sun is drawn near the viewer. Three: beyond about 60 to 175 m every zone's own shader is
+  switched off and far shapes have only a colour per corner, so cracks in cliffs vanish. Four: a corner's glow is stored
+  as colour and strength, and the page blended both apart and multiplied afterwards, so folds in far rock shone. One and
+  two are seen in a trial page; three and four are written. Release 43.
+- **2026-12-25, the wood has two prices, and why.** Draw lists were handed out in the order files arrived, so boughs were
+  drawn sometimes before trunks and sometimes after. Before costs 1.19 million clocks of the card more, about 0.8 ms.
+  Now solid things come first, always: 8 of 8 jumps on the cheap level, where release 41 had 5 of 7 on the dear one.
+- **2026-12-25, prices are given in the card's clocks beside milliseconds.** The card changes its speed while measuring,
+  so milliseconds scatter ten times more than clocks do.
+- **2026-12-25, eleven tests had never run,** because they stood in parts that are only built for the browser or in
+  files nobody named. They run now, and the end run refuses a test that isn't on its list.
 - **2026-12-25, release 41 is live, and from now on a release has one theme.** 41 began with about twenty things and six
   made it. So 42's list closed at 06:01 with five things that are all about looks (`docs/release-42-list.md`); lifts, the
   Deep, the sea of cloud, Brasscap and the sleeping zones go into 43, each once it is proven.

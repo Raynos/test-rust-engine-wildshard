@@ -16,7 +16,7 @@ fn main() {
     let [least, most] = [2, 3].map(|i: usize| a[i].parse::<f32>().unwrap());
     let models = a.get(4).is_some_and(|a| a == "models");
     let (mut out, mut n, mut painted) = (Vec::new(), 0, 0);
-    for (i, e) in s.tables.pages.iter().enumerate().filter(|(_, e)| e.kind == format::page_kind::GEOMETRY) {
+    for (i, _) in s.tables.pages.iter().enumerate().filter(|(_, e)| e.kind == format::page_kind::GEOMETRY) {
         let p = format::Page::parse(&bytes[i * format::PAGE_SIZE..][..format::PAGE_SIZE]).unwrap();
         for c in p.clusters {
             if s.tables.groups.get(c.group).is_none_or(|g| (g.model != 0) != models) || until(c.group) < least || until(c.source) > most {

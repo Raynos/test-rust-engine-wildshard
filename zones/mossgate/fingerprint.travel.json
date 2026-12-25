@@ -48,6 +48,7 @@
     "leaf strokes 0": [16384, 0.35, 1],
     "leaf strokes 1": [16384, 0.108, 1],
     "leaf strokes 2": [16384, 0.082, 1],
+    "leaves and flower heads": [262144, 0.181, 1],
     "noise": [65536, 0.486, 0.498],
     "road earth": [1048576, 0.558, 0.117],
     "the lie of the land": [262144, 0.211, 0.418],
