@@ -973,6 +973,14 @@ some 40 to 70 m of the player as near shade, and leaves it dark. Ours counts onl
 
 ## After the recook
 
+- **Brasscap: the filled corner is bright where the bank round it lies in dark shade**
+  (248, -11.5, 248). Seen in the page on the recook's file 484099e6: the sand is
+  (214, 103, 48), the bank a hand's breadth beside it (55, 18, 35), so the rim is a hard
+  line. The bare wall there was as bright in release 40. **The cause isn't found.** It
+  isn't the evening glow that the zone gives to the shade of a far cliff: that number
+  (`aShade`) is 0 to 0.07 on eight of the sand's nine points, and 0.34 on the ninth. The
+  sky seen (`aSky`) is 0.42, as on the wall beside it. **Look first** whether the sun
+  reaches the zone's own rock and sand here while the road's bank lies in shade.
 - **Brasscap: a pit that holds people, at the zone's south-east corner** (248.5, -25, 248.3).
   In the world since 39.1. 5 of 24 walks from (255.7, -9.8, 248) end in it, none gets out on
   foot, F leads out. It isn't meant to be anything: the canyon's floor ran on out of the
