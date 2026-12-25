@@ -1000,7 +1000,8 @@ pub struct Absent {
     pub gone: Option<f64>,
 }
 
-pub fn absent_where(b: &Brain) -> Vec<Absent> {
+/// With `loads`, only what is also meant to be loaded now; without, all that the picture's own detail asks for.
+pub fn absent_where(b: &Brain, loads: bool) -> Vec<Absent> {
     let mut out = Vec::new();
     let mut done = std::collections::HashSet::new();
     for (id, n) in b.nodes.iter().enumerate().filter(|(_, n)| n.is(USED) && n.is(ON) && !n.is(FIXED)) {
@@ -1016,7 +1017,7 @@ pub fn absent_where(b: &Brain) -> Vec<Absent> {
             let d = box_dist(at, &bx).max(if model { b.nearest(at, n.cell, k.group, false) } else { 0.0 });
             let (reach, cap) = b.reach_of(&k, n.reach, n.cap);
             let held = b.seats.held(b.places[n.cell as usize].content, Needing::of(&k), tighter(n.tight));
-            let far = b.far(&b.soft, [reach, cap], true).min(b.far(&b.soft_load, [reach, cap], true)).min(held);
+            let far = b.far(&b.soft, [reach, cap], true).min(if loads { b.far(&b.soft_load, [reach, cap], true) } else { f32::MAX }).min(held);
             let key = key(n.cell, k.group);
             if b.sees(n.cell, &bx) && d < far * 0.9 && b.by_key.get(key).is_none() && done.insert([n.cell, k.group]) {
                 let c: [f32; 3] = std::array::from_fn(|i| (bx[i] + bx[i + 3]) * 0.5 - at[i]);
