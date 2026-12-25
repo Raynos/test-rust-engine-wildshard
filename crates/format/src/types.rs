@@ -347,7 +347,8 @@ records! {
         first: u16,
         count: u16,
         space: u8,
-        flags: u8,
+        /// Two metres times this: its shader hides all of it nearer than that, so nearer than that it isn't drawn. 0: always drawn.
+        shown: u8,
         /// Up to this distance all are shown; at `gone_at` none are. Zero means no thinning.
         thin_from: f32,
         gone_at: f32,
