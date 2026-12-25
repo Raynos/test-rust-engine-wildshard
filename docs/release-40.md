@@ -15,12 +15,10 @@ without exceptions. The release's own checks at the end are not items; they alwa
 - More inhabitants at a zone's corner: 3 before, 20 and 19 now, see below
 - Loading follows what is shown, with the large pool and in slow turns only; and turning looks again after 2 degrees,
   with the large pool and on the phone. With the middle pool nothing changes against 39 here. The table is below
-
-## In, if proven by 23:00
-
-| What | Proof that is missing |
-| --- | --- |
-| Out again from under the ground | tests and walks in ten zones |
+- Out again from under the ground: whoever is under the ground with nothing to fall on is put back on it. All 27 starts
+  inside a hill stand again, the slowest after 5.2 s. 600 walks each in Sky Reach, Brasscap, Nalati, Cratefall,
+  Mossgate and Pine Hollow count the same with it and without it. The limit of this proof: Village, Glowfen,
+  Signal Dunes and Driftwood were walked with the version before, which lacks only the exception for gliders
 
 ## The rule for the corner was wrong
 
@@ -80,6 +78,7 @@ Their price needs a quiet half hour, and that can't come before the cooks are do
 - more room for hidden things, the two flicker cures, the small sky, Nalati's light in the shade
 - the sea of cloud
 - fewer requests in a fast flight, the ground fetched on the way
+- whoever jumps over the abyss without gliding before the winds are loaded goes back after 1.5 s, not at the bottom
 
 ## The recook's rules
 
