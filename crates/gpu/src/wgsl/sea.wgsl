@@ -2,6 +2,7 @@
 // no sky shows below the horizon it costs nothing. It hangs on places in the world and on the time, never on the zone or
 // the pixel: so all skies that are blended at a border have the same heaps, and so has their small picture.
 const SEA_TOP = -26.0;      // metres; the roads lie at 0
+const SEA_ROAD = -1.0;      // metres; whatever passes deeper goes under the last road
 const SEA_DEEP = 60.0;      // from there down to the deepest gaps, for an eye high above it
 const SEA_FAR = 2600.0;     // metres in which 63% of it goes over into the sky at the horizon
 const SEA_ENDS = 14000.0;   // from here on it is nothing but that sky
@@ -12,8 +13,15 @@ fn ws_sea_share(d: vec3f) -> f32 {
   if ((ws_frame.cam_cell.w & 8) == 0 || d.y >= 0.0) { return 0.0; }
   let over = ws_frame.cam_pos.y - SEA_TOP;
   if (over <= 0.0) { return 0.0; }
-  let hit = d.xz * min(over / -d.y, 1e7);
-  if (all(hit > ws_frame.world.xy) && all(hit < ws_frame.world.zw)) { return 0.0; }
+  if (all(ws_frame.world.xy < vec2f(0.0)) && all(ws_frame.world.zw > vec2f(0.0))) {
+    // Out of the land only over its last road. Below that one looks from a zone that is open downwards, like Sky Reach,
+    // and such a zone's sky has a sea of its own there. So the line between the two lies behind the road.
+    let ends = select(ws_frame.world.xy, ws_frame.world.zw, d.xz > vec2f(0.0)) / select(d.xz, vec2f(1e-6), abs(d.xz) < vec2f(1e-6));
+    if (ws_frame.cam_pos.y + d.y * min(abs(ends.x), abs(ends.y)) < SEA_ROAD) { return 0.0; }
+  } else {
+    let hit = d.xz * min(over / -d.y, 1e7);
+    if (all(hit > ws_frame.world.xy) && all(hit < ws_frame.world.zw)) { return 0.0; }
+  }
   return smoothstep(0.0, 4.0, over);
 }
 // Whether nothing is left of the zone's own sky there, only its one colour of the horizon.
