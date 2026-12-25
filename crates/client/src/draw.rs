@@ -27,7 +27,7 @@ use crate::feet::{Feet, Known, Leaves, OWN_SHIP, Way};
 use crate::fit::{Pace, within};
 use crate::flight::{POSE, Pose, Route, camera_at};
 use crate::hero::{GONE, LOADS, OnFoot, Walks};
-use crate::hiding::Hiding;
+use crate::hiding::{Hiding, Trunks};
 use crate::live::{Around, Live};
 use crate::loss;
 use crate::made_up::MadeUp;
@@ -336,6 +336,7 @@ struct App {
     /// Judge detail from here and not from the camera.
     detail_from: Option<WorldPos>,
     hiding: Hiding,
+    trunks: Trunks,
     /// Where the camera looked in the last frame.
     looked: Vec3,
     most_pipelines: u32,
@@ -1292,6 +1293,7 @@ impl App {
         self.looked = looks;
         if turned || world.as_deref().is_some_and(|w| w.jumped) {
             self.hiding.jumped();
+            self.trunks.jumped();
         }
         #[cfg(not(target_arch = "wasm32"))]
         if self.params.ms == Params::default().ms {
@@ -1318,6 +1320,7 @@ impl App {
         // Pictures for comparing have it on all the time, or never.
         let pays = self.hiding.now(r.frame_number() + 1) || self.still;
         let hiding = self.params.hiding && self.taken.hiding() && !self.show_hidden && pays;
+        let trunks = self.trunks.now(r.frame_number() + 1) || self.still;
         let small = r.pools.sizes.pages < gpu::rows::PoolSizes::LAPTOP.pages;
         let view = View {
             cell: here.cell,
@@ -1340,6 +1343,7 @@ impl App {
             lose_near: self.lose_near,
             detail_from,
             hiding,
+            trunks: (self.params.trunks > 0 && trunks).then_some(self.params.trunks as f32 / 1000.0),
             // Not on phones, until its price is known there.
             sun: world.as_deref().and_then(World::sun).filter(|_| self.sun > 0 && !self.phone),
             sun_always: self.sun == 2,
@@ -1389,6 +1393,7 @@ impl App {
             let full = s.full(&r.pools.sizes, r.pools.sizes.triangles());
             self.hiding
                 .counted(s.frame, s.hidden + s.hidden_in_cull, s.hidden_copies, full);
+            self.trunks.counted(s.frame, s.seen, s.hidden > 0);
             newest = Some(s);
             for (now, v) in [
                 (Now::LookedAt, s.looked_at),
@@ -2094,6 +2099,7 @@ async fn run(
         part: None,
         detail_from: None,
         hiding: Hiding::default(),
+        trunks: Trunks::default(),
         looked: Vec3::ZERO,
         most_pipelines: 0,
         on_frame: None,
