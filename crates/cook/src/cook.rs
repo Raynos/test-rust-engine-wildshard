@@ -74,7 +74,15 @@ pub fn cook(bytes: &[u8], options: &Options) -> Result<Cooked> {
     let pack_file = Pack::read(bytes)?;
     let json = &pack_file.json;
     let src = sources(&pack_file)?;
-    let all = sets(&pack_file)?;
+    let mut all = sets(&pack_file)?;
+    crate::scene::mark_wood(&mut all, |s| json.meshes[s.mesh].leaves.is_some());
+    crate::scene::mark_small(&mut all, &src, &pack_file);
+    crate::scene::mark_cards(&mut all, &src, &pack_file);
+    if options.progress {
+        for s in all.iter().filter(|s| s.cards || s.small || s.hangs) {
+            eprintln!("cook: {} x {}: {}", json.meshes[s.mesh].name, s.list.len(), if s.cards { "a bush of cards" } else if s.hangs { "a hanging plant in a crowd" } else { "a small plant in a crowd" });
+        }
+    }
     let shadows = shade(&pack_file, &src, &all);
     let pictures = Pictures::new(&pack_file)?;
     let looks = Looks::new(&pack_file, &pictures)?;
@@ -187,6 +195,11 @@ pub fn cook(bytes: &[u8], options: &Options) -> Result<Cooked> {
         models.push(&all[i]);
         built.push(b);
     }
+    // Rounding moves points once the copies stand, so their balls have room for that.
+    built.par_iter_mut().for_each(|b| {
+        let room = if options.rounded { crate::round::furthest(&b.dag) } else { 0.0 };
+        b.dag.tighten(room);
+    });
     let mut crown_notes = vec![];
     for (set, b) in models.iter().zip(&built) {
         let m = &json.meshes[set.mesh];
@@ -261,7 +274,8 @@ pub fn cook(bytes: &[u8], options: &Options) -> Result<Cooked> {
     }
 
     let rim = if options.open.is_empty() { Rim::default() } else { Rim::of(&body_mesh, &squares, grid.step(), &options.open) };
-    let zone = Builder { grid, surfaces: &surfaces, options, scale: 1.0, squares, rim, ground: ground.as_ref(), few: false };
+    let lamps = (!json.lights.is_empty()).then(|| records::lamps(json));
+    let zone = Builder { grid, surfaces: &surfaces, options, scale: 1.0, squares, rim, ground: ground.as_ref(), few: false, hidden: false, plant: false, small: false, hangs: false, cards: false, lamps: lamps.as_ref() };
     let mut finest = zone.finest(&body_mesh);
     finest.extend(clusterize_leaves(body_leaves));
     let models: Vec<_> = choices.iter().collect();
@@ -354,9 +368,8 @@ pub fn cook(bytes: &[u8], options: &Options) -> Result<Cooked> {
 
     for (m, d) in dags.iter().enumerate() {
         let (first_root, root_count) = packed.roots[m];
-        let spheres: Vec<_> = d.groups.iter().map(|g| g.sphere).collect();
         shard.models.push(Model {
-            sphere: sphere_around(&spheres).map(|v| v as f32),
+            sphere: d.around().map(|v| v as f32),
             origin: d.grid.origin,
             grid_log2: d.grid.log2,
             first_root,
@@ -1089,6 +1102,12 @@ fn trees(all: &[Set], baker: &mut Baker<'_>, options: &Options) -> (Vec<bool>, V
             rim: Rim::default(),
             ground: None,
             few: false,
+            hidden: true,
+            plant: false,
+            small: false,
+            hangs: false,
+            cards: false,
+            lamps: None,
         };
         let Some(dag) = builder.tree(crown.dag, wood.dag, &stem, l.min.y as f64) else { continue };
         let g = &dag.groups[dag.top_group.unwrap()];
@@ -1219,7 +1238,7 @@ fn build_model(
     let scale = set.list.iter().map(|p| scales(p).max_element()).fold(0.0, f32::max);
     let merges = set.mover.is_none() && !fades(set);
     // Errors are counted at the largest size, so that tiers mean the same as the zone's.
-    let builder = Builder { grid, surfaces, options, scale, squares: [None; 2], rim: Default::default(), ground: None, few: fades(set) && set.list.len() <= 16 };
+    let builder = Builder { grid, surfaces, options, scale, squares: [None; 2], rim: Default::default(), ground: None, few: fades(set) && set.list.len() <= 16, hidden: set.hidden, plant: false, small: set.small, hangs: set.hangs, cards: set.cards, lamps: None };
     let mut finest = builder.finest(mesh);
     finest.extend(clusterize_leaves(leaves.clone()));
     let points = mesh.verts.iter().chain(leaves.iter().flat_map(|p| &p.verts)).map(|v| grid.decode(v.pos));
@@ -1399,6 +1418,17 @@ fn dark_tops(models: &[&Set], src: &[Source], crowns: &[bool], shadows: &Shade, 
     }
 }
 
+/// Where a model's sphere is with this copy, from the numbers as the file has them: a shape far from its own middle is moved a
+/// few centimetres by their rounding.
+pub fn ball_of_copy(i: &Instance, model: [f64; 4]) -> [f64; 4] {
+    let turn = i.rot.map(|v| v as f64 / 32767.0);
+    let w = (1.0 - turn.iter().map(|v| v * v).sum::<f64>()).max(0.0).sqrt();
+    let size = DVec3::from(i.scale.map(|v| half::decode(v) as f64));
+    let turn = glam::DQuat::from_xyzw(turn[0], turn[1], turn[2], w).normalize();
+    let at = DVec3::from(i.pos.map(f64::from)) + turn * (DVec3::new(model[0], model[1], model[2]) * size);
+    [at.x, at.y, at.z, model[3] * size.abs().max_element()]
+}
+
 #[allow(clippy::too_many_arguments)]
 fn place(
     model: usize,
@@ -1416,9 +1446,6 @@ fn place(
     let q = Quat::from_mat3(&turn).normalize();
     let q = if q.w < 0.0 { -q } else { q };
     let pos: Vec3 = p.to.translation.into();
-    let spheres: Vec<_> = built.dag.groups.iter().map(|g| g.sphere).collect();
-    let ms = sphere_around(&spheres);
-    let c = p.to.transform_point3(Vec3::new(ms[0] as f32, ms[1] as f32, ms[2] as f32));
     let light = if set.mover.is_none() && !built.prelit {
         match stand_ins.of(set, &p.to) {
             Some(LightOf::Copy(light)) => *light,
@@ -1428,25 +1455,17 @@ fn place(
         [1.0, 1.0]
     };
     let tint = [0, 1, 2].map(|i| encode_channel(p.tint[i]));
-    Placed {
-        model,
-        instance: Instance {
-            pos: pos.to_array(),
-            rot: [q.x, q.y, q.z].map(|v| (v * 32767.0).round() as i16),
-            rank: 0,
-            scale: s.to_array().map(half::encode),
-            light: light.map(|v| (v * 255.0).round() as u8),
-            tint: [tint[0], tint[1], tint[2], (p.tint.w.clamp(0.0, 1.0) * 255.0).round() as u8],
-        },
-        to: p.to,
-        tint: p.tint,
-        sphere: [
-            c.x as f64,
-            c.y as f64,
-            c.z as f64,
-            ms[3] * s.max_element() as f64 * 1.0001 + 0.002,
-        ],
-    }
+    let instance = Instance {
+        pos: pos.to_array(),
+        rot: [q.x, q.y, q.z].map(|v| (v * 32767.0).round() as i16),
+        rank: 0,
+        scale: s.to_array().map(half::encode),
+        light: light.map(|v| (v * 255.0).round() as u8),
+        tint: [tint[0], tint[1], tint[2], (p.tint.w.clamp(0.0, 1.0) * 255.0).round() as u8],
+    };
+    let mut sphere = ball_of_copy(&instance, built.dag.around());
+    sphere[3] = sphere[3] * 1.0001 + 0.002;
+    Placed { model, instance, to: p.to, tint: p.tint, sphere }
 }
 
 /// Splits placements into batches: one mover or none, one way of ending, near together.

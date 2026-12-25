@@ -57,6 +57,18 @@ fn run(args: &[String]) -> Result<(), String> {
             print!("{}", cook::compare::compare(&read(old)?, &read(new)?)?);
             Ok(())
         }
+        // Every step of every model, or of one, as plain numbers: see `cook::levels`.
+        [cmd, path, to, more @ ..] if cmd == "levels" && more.len() < 2 => {
+            let only = more.first().map(|m| m.parse().map_err(|_| "a model's number")).transpose()?;
+            let (levels, copies) = cook::levels::read(&read(path)?)?;
+            write(to, &cook::levels::plain(&levels, &copies, only))
+        }
+        // Posts, ropes, roots at every step against the finest shapes.
+        [cmd, path, more @ ..] if cmd == "thin" && more.len() < 2 => {
+            let places = more.first().map_or(Ok(4), |n| n.parse().map_err(|_| "a number of places"))?;
+            print!("{}", cook::thin::told(&cook::thin::count(&read(path)?)?, places));
+            Ok(())
+        }
         [cmd, path] if cmd == "pieces" => {
             println!("{}", cook::pieces(&read(path)?)?);
             Ok(())
@@ -85,6 +97,8 @@ fn run(args: &[String]) -> Result<(), String> {
             println!("{report}{}", cook::renew::same_from(&old, &new, form, sources.as_deref())?);
             write(output, &new)
         }
+        // A finished zone file with the better coder for shapes, everything else as it is stored.
+        [cmd, input, output] if cmd == "relink" => write(output, &cook::renew::relink(&read(input)?)?),
         // For files that are there already. The zone file says how fine its steps are.
         [cmd, old, zone, made] if cmd == "check-back" => {
             print!("{}{}", cook::back::same_pages(&read(old)?, &read(made)?)?, cook::back::steps(&read(zone)?)?);
@@ -146,8 +160,12 @@ fn run(args: &[String]) -> Result<(), String> {
             println!("{}", world.report);
             Ok(())
         }
-        [input, output, how @ ..] if how.iter().all(|h| h == "rounded" || h == "shut" || h.starts_with("shut=")) => {
-            let options = cook::Options { progress: true, rounded: how.iter().any(|h| h == "rounded"), ..Default::default() };
+        [input, output, how @ ..] if how.iter().all(|h| h == "rounded" || h == "shut" || h.starts_with("shut=") || h.starts_with("held=")) => {
+            let mut options = cook::Options { progress: true, rounded: how.iter().any(|h| h == "rounded"), ..Default::default() };
+            // `held=<file>`: the open borders that an earlier cook named, one a line as it said them, held from the start.
+            if let Some(h) = how.iter().find_map(|h| h.strip_prefix("held=")) {
+                options.open = cook::rim::named(&String::from_utf8_lossy(&read(h)?))?;
+            }
             let pack = read(input)?;
             // `shut`: cooks again where a border opens, with the outline held there. As many cooks more as that takes.
             // `shut=<file>`: that file is what this cook made of the pack before, so the first one is done.
@@ -159,12 +177,13 @@ fn run(args: &[String]) -> Result<(), String> {
             println!("{report}");
             Ok(())
         }
-        _ => Err("usage: cook <in.wspack> <out.wshard> [rounded] [shut or shut=<the file it made before>] | cook check <file.wshard> | cook border <file.wshard> \
+        _ => Err("usage: cook <in.wspack> <out.wshard> [rounded] [shut or shut=<the file it made before>] [held=<open borders>] | cook check <file.wshard> | cook border <file.wshard> \
                   | cook compare <old.wshard> <new.wshard> \
                   | cook world <layout.json> <out.wsworld> | cook pieces <in.wspack> \
                   | cook repack <in.wshard> <out.wshard> [alone] | cook renew <in.wshard> <out.wshard> [its pack, for smaller pictures] [--near-first] \
                   | cook back <in.wshard, new form> <out.wshard> [the old shard] [--frozen] | cook check-back <old shard> <in.wshard, new form> <what back wrote> | cook check-screen <old shard> <what back wrote> \
                   | cook check-made <what back wrote> \
+                  | cook relink <in.wshard, new form> <out.wshard> | cook thin <file.wshard> [places] | cook levels <file.wshard> <out> [model] \
                   | cook light <in.wspack> <its shard> [one face in how many [x y z metres]] \
                   | cook size <in.wspack> [its shard] | cook size <in.wshard>".into()),
     }

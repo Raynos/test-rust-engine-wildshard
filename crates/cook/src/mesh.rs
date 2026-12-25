@@ -259,6 +259,27 @@ pub fn grid_vec(p: [u32; 3]) -> DVec3 {
     DVec3::new(p[0] as f64, p[1] as f64, p[2] as f64)
 }
 
+/// Lists of triangles that hang together at a point, in the order of their first triangle.
+pub fn hanging(tris: &[[u64; 3]]) -> Vec<Vec<usize>> {
+    fn find(root: &mut [usize], mut i: usize) -> usize {
+        while root[i] != i {
+            root[i] = root[root[i]];
+            i = root[i];
+        }
+        i
+    }
+    let mut root: Vec<usize> = (0..tris.len()).collect();
+    let mut first: FxHashMap<u64, usize> = FxHashMap::default();
+    for (i, k) in tris.iter().enumerate().flat_map(|(i, t)| t.iter().map(move |k| (i, *k))) {
+        let (a, b) = (*first.entry(k).or_insert(i), i);
+        let (a, b) = (find(&mut root, a), find(&mut root, b));
+        root[a.max(b)] = a.min(b);
+    }
+    let mut out: std::collections::BTreeMap<usize, Vec<usize>> = Default::default();
+    (0..tris.len()).for_each(|i| out.entry(find(&mut root, i)).or_default().push(i));
+    out.into_values().collect()
+}
+
 /// Interleaves the top bits of a grid position, so that close places get close numbers.
 pub fn morton(p: DVec3) -> u64 {
     let spread = |v: f64| {

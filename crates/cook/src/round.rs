@@ -34,6 +34,12 @@ pub fn unit(c: &Cluster, scale: f32) -> i32 {
     ((c.source_error * 1.01 / 8.0).log2().floor() as i32).clamp(finest, COARSEST)
 }
 
+/// The furthest that a point may move, in metres: to a corner of its cluster's cell from the middle, with a hair on top.
+pub fn furthest(dag: &Dag) -> f64 {
+    let all = dag.groups.iter().flat_map(|g| &g.clusters).chain(&dag.top);
+    all.map(|c| 2f64.powi(unit(c, dag.scale)) * 0.8662).fold(0.0, f64::max)
+}
+
 /// One use of a place: the group that holds it, and the finer group that cluster stands for.
 type Use = (u64, u32, u32, i8);
 

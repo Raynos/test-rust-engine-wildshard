@@ -164,6 +164,34 @@ group with more of them than that lets colour, light and normals count for less,
 tenth, until few enough are left. Shape counts in full, mean colours stay, and so do strong
 edges between colours.
 
+### What a coarser step has to keep
+
+A step may be coarser, but it has no holes that the author didn't make. An error is 1.7 pixels at 1,964 rows, and an
+error of 1 m begins to be drawn 1,000.5 m away.
+
+- **Up to 500 m** whatever is narrower than four errors keeps its width: at least 0.6 of what it showed from each side,
+  0.9 if it lies flat, as floors, bridges and stairs do, and 0.98 if it is a board on a slope of up to 53 degrees, as in a
+  roof. A side lower than half a pixel may close.
+- **From 500 m on** only what is at least two pixels wide is looked after. If such a step begins nearer, what it lets go
+  is under a pixel wide there. It leaves in the slow transition, like everything else.
+- **A strip keeps its thickness:** it may lose half a pixel of it up to 62 m, then a whole one.
+- **A ring stays closed.** Each narrow thing is drawn from nine sides, before and after, and where one would see a gap its
+  points stay. A gap counts in what is half a pixel wide up to 250 m, one pixel up to 500 m, two from there on.
+- **Small plants in crowds** are outside these rules from 60 m on: shapes up to 2 m high with 500 copies or more, counted
+  by name over all their shapes. The cook prints which they are.
+- **Hanging vines in crowds** (`hangVine`, taller than 2 m) lose the beads on their strands where those reach out by less
+  than half a pixel. Strands and bulbs stay at every distance.
+- **Bushes of cards.** No loose card can get simpler. So where over 80% of a shape is loose cut-out cards, half of them go
+  at each step from 125 m on, and the others grow by as much. They may stray as far as leaves do, and the cook prints each
+  model that needs it.
+- **Long edges of large faces are cut** where the face is over 1 m wide, whether the thing throws shade or not, since
+  light is kept at corners only.
+- **Boards** keep both faces, **ridges** their height.
+- **Light:** up to 4 km a group waits for a larger step if its light would jump by more than 8 of 255.
+
+`cook thin` counts what is slim and broken at each step, `cook check` finds cracks, and `cook levels` writes every step
+as plain numbers.
+
 ### Borders between cells
 
 Neighbours are cooked apart and drawn at different steps, so nothing may open between
@@ -277,6 +305,9 @@ the cluster, and a zero), then zeros.
   points of each leaf (at least 3), and bits 16 to 31 how much wider those that stay get,
   x 4096. The page lets their area change evenly, not their width: a crown keeps its cover
   while it changes. 0 in bits 8 to 15 means the plain way, as in older files.
+- **Balls hold what they are for,** since the page never draws what is outside. A cluster's holds each of its points and
+  where that goes. A model's holds all of its points and its groups' spheres, that of a page of copies each copy's model
+  sphere. The cook writes no file that breaks this, and `cook check` finds it.
 - `center`, `radius` and `cone` hold at every weight. Hide a cluster when
   `dot(normalize(center - eye), cone.xyz / 127) >= cone.w / 127 + radius / distance`. A
   `cone.w` of 127 means never.
@@ -727,6 +758,8 @@ check-screen <old shard> <new shard>`): the stored look with highlights, haze an
 before, or in which more than one cluster in twenty is off by over 8 of 255 on the mean. It looks at one
 border corner in eight. It doesn't see what a zone's own shaders draw nearer than 160 m.
 
+**No zone ships finished light, and none may until this is cured:** over 24 grounds with 100 lamps each it jumps by
+more than 8 of 255 at 121 corners where a group gives way to its coarser form, and no test guards it.
 `cook renew --frozen` stores finished light from step 4 on instead. Such files are
 smaller and only **nearly** the same: a wall has the light of its front from behind too, a shader finds a
 made-up sun at the end of a change, and the share of ground is lost. So the comparison refuses such a file

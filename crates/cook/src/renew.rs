@@ -855,8 +855,9 @@ fn renew_group(src: &Source<'_>, plans: &[Vec<Plan>], g: u32) -> Result<(Group, 
                     let n = Vec3::from(decode_normal([a.look[1] as i8, (a.look[1] >> 8) as i8]));
                     let m = Vec3::from(decode_normal([want[1] as i8, (want[1] >> 8) as i8]));
                     let turned = n.dot(m).clamp(-1.0, 1.0).acos().to_degrees().round() as u32;
-                    // Two surfaces without a look of their own say in u how much they are ground.
-                    let bare = c.material == BAKED && a.material == BAKED && !o.has_uv();
+                    // A surface without a look of its own says in u how much it is ground, and reads its end's u as that
+                    // too, whatever the end belongs to.
+                    let bare = c.material == BAKED && !o.has_uv();
                     let ground = if bare { ((a.uv[0] - uv[0]).abs() * 255.0).round() as u32 } else { 0 };
                     let slid = if o.has_uv() { (a.uv[0] - uv[0]).hypot(a.uv[1] - uv[1]).min(1e3) } else { 0.0 };
                     // The look counts first. Coordinates of another material mean nothing.
@@ -1076,12 +1077,15 @@ fn keep_lamps(src: &Source<'_>, o: &Old<'_>, c: &mut Cluster, points: &[Point], 
         seed as f32 / u32::MAX as f32 * 2.0 - 1.0
     };
     let mut around = (Vec3::from(o.c.center), o.c.radius);
-    for i in 0..5000 {
-        if best.0 <= 0.5 {
+    for i in 0..60_000 {
+        // What is too far off after that would be refused, so then balls count too that are up to twice as wide.
+        let far = i >= 5000;
+        if best.0 <= if far { LAMPS_OFF * 0.75 } else { 0.5 } {
             break;
         }
-        let step = around.1 * [0.15, 0.05, 0.015][i % 3];
-        let (at, wide) = (around.0 + Vec3::new(dice(), dice(), dice()) * step, o.c.radius * (1.05 + dice() * 0.2));
+        let step = around.1 * [0.15, 0.05, 0.015][i % 3] * if far { 3.0 } else { 1.0 };
+        let wide = o.c.radius * if far { 1.4 + dice() * 0.6 } else { 1.05 + dice() * 0.2 };
+        let at = around.0 + Vec3::new(dice(), dice(), dice()) * step;
         if c.enclose_round(points, ends.clone(), Some([at.x as f64, at.y as f64, at.z as f64, wide as f64])).is_some() {
             let off = src.lamps_off(o, c.ball_with(points));
             if off < best.0 {
@@ -1129,6 +1133,62 @@ fn pack_linked(g: &Group, base: Option<&Group>, above: Option<&[Above]>) -> Resu
         Ok(stored) if stored.len() < zipped.stored.len() => Pack { packing, stored },
         _ => zipped,
     })
+}
+
+/// A finished zone file with its groups packed by `packing::LEARNT` and `packing::LINKED` where that is worth it, and
+/// everything else as it is stored: opened, it's the same to the last bit.
+pub fn relink(file: &[u8]) -> Result<Vec<u8>, String> {
+    let text = |e: format::Error| e.to_string();
+    let words = aligned(file);
+    let z = format::zone::ZoneFile::read(&bytemuck::cast_slice(&words)[..file.len()]).map_err(text)?;
+    let mut parts = z.parts().map_err(text)?;
+    let zip = |b: &[u8]| zstd::bulk::compress(b, 19).expect("zstd into memory");
+    let n = parts.groups.len();
+    let shapes: Vec<Option<Shape>> = (0..n)
+        .into_par_iter()
+        .map(|g| {
+            let p = &parts.groups[g];
+            if p.record.flags & group_flags::BATCH != 0 {
+                return Ok(None);
+            }
+            let read = |base: Option<&Group>| {
+                let mut to = Group::default();
+                z.read_group(g as u32, base, &mut format::zone::Unpacker::default(), &mut to).map(|_| to).map_err(|e| format!("group {g}: {e}"))
+            };
+            let base = read(None)?;
+            let near = p.near.is_some().then(|| read(Some(&base))).transpose()?;
+            Ok(Some((base, near)))
+        })
+        .collect::<Result<_, String>>()?;
+    let mut led = vec![false; n];
+    parts.groups.iter().flat_map(|g| &g.parents).for_each(|p| led[*p as usize] = true);
+    let linked = link(&shapes, &led)?;
+    take_smaller(&mut parts.groups, linked);
+    parts.write(&zip).map_err(text)
+}
+/// A group in the new packing, and its near part if it has one.
+type Linked = (Pack, Option<Pack>);
+/// Every group and its near part in the new packing. Those that nothing finer leads into have their coarser ones in view.
+fn link(shapes: &[Option<Shape>], led: &[bool]) -> Result<Vec<Option<Linked>>, String> {
+    let one = |(g, shape): (usize, &Option<Shape>)| {
+        let Some((base, near)) = shape else { return Ok(None) };
+        let above: Vec<Above> = base.slots.iter().filter_map(|s| Some(Above { number: s.group, group: &shapes[s.group as usize].as_ref()?.0 })).collect();
+        let above = (!led[g] && !above.is_empty()).then_some(&above[..]);
+        let near = near.as_ref().map(|n| pack_linked(n, Some(base), None)).transpose()?;
+        Ok(Some((pack_linked(base, None, above)?, near)))
+    };
+    shapes.par_iter().enumerate().map(one).collect()
+}
+/// Opening the new packing takes a little longer, so it has to be worth it. Both parts of a group go the same way.
+fn take_smaller(groups: &mut [GroupPacks], linked: Vec<Option<Linked>>) {
+    let size = |base: &Pack, near: &Option<Pack>| base.stored.len() + near.as_ref().map_or(0, |n| n.stored.len());
+    for (to, l) in groups.iter_mut().zip(linked) {
+        if let Some((base, near)) = l
+            && size(&base, &near) * 100 < size(&to.base, &to.near) * (100 - WORTH)
+        {
+            (to.base, to.near) = (base, near);
+        }
+    }
 }
 
 /// The solid pages by whichever packer makes them shorter, and the tables that say so.
@@ -1283,15 +1343,16 @@ fn tiles(file: &[u8], sources: Option<&[picture::Texels]>) -> Result<Vec<Pack>, 
     };
     let small = match sources {
         Some(sources) => picture::pack_all(&tiles, sources)?,
-        None => vec![None; tiles.len() / PAGE_SIZE],
+        None => (0..tiles.len() / PAGE_SIZE).map(|_| picture::Made::Same).collect(),
     };
-    let pack = |(t, small): (&[u8], Option<Vec<u8>>)| {
+    let pack = |(t, made): (&[u8], picture::Made)| match made {
         // A picture that repeats may be smaller as it is.
-        let plain = pack(t);
-        match small {
-            Some(stored) if stored.len() < plain.stored.len() => Pack { packing: packing::PICTURE, stored },
-            _ => plain,
+        picture::Made::Small(stored) => {
+            let plain = pack(t);
+            if stored.len() < plain.stored.len() { Pack { packing: packing::PICTURE, stored } } else { plain }
         }
+        picture::Made::Better(blocks) => pack(&blocks),
+        picture::Made::Same => pack(t),
     };
     Ok(tiles.par_chunks(PAGE_SIZE).zip(small).map(pack).collect())
 }
@@ -1381,31 +1442,12 @@ fn renew_with(file: &[u8], form: Form, tiles: &[Pack]) -> Result<(Vec<u8>, Strin
         .collect::<Result<_, String>>()?;
     let mut sums = Sums::default();
     done.iter().for_each(|d| sums.add(&d.1));
-    let shapes: Vec<&Option<Shape>> = done.iter().map(|d| &d.2).collect();
+    let (mut groups, shapes): (Vec<GroupPacks>, Vec<Option<Shape>>) = done.into_iter().map(|d| (d.0, d.2)).unzip();
     let mut led = vec![false; n];
     src.parents.iter().flatten().for_each(|p| led[*p as usize] = true);
-    // Now that all groups are there, those that nothing finer leads into are written with their coarser ones in view.
-    let linked: Vec<Option<(Pack, Option<Pack>)>> = shapes
-        .par_iter()
-        .enumerate()
-        .map(|(g, shape)| {
-            let Some((base, near)) = shape else { return Ok(None) };
-            let above: Vec<Above> = base.slots.iter().filter_map(|s| Some(Above { number: s.group, group: &shapes[s.group as usize].as_ref()?.0 })).collect();
-            let above = (!led[g] && !above.is_empty()).then_some(&above[..]);
-            let near = near.as_ref().map(|n| pack_linked(n, Some(base), None)).transpose()?;
-            Ok(Some((pack_linked(base, None, above)?, near)))
-        })
-        .collect::<Result<_, String>>()?;
-    let mut groups: Vec<GroupPacks> = done.into_iter().map(|d| d.0).collect();
-    for (to, l) in groups.iter_mut().zip(linked) {
-        // Opening the new packing takes a little longer, so it has to be worth it. Both parts of a group go the same way.
-        let size = |base: &Pack, near: &Option<Pack>| base.stored.len() + near.as_ref().map_or(0, |n| n.stored.len());
-        if let Some((base, near)) = l
-            && size(&base, &near) * 100 < size(&to.base, &to.near) * (100 - WORTH)
-        {
-            (to.base, to.near) = (base, near);
-        }
-    }
+    // Now that all groups are there, those that nothing finer leads into can have their coarser ones in view.
+    let linked = link(&shapes, &led)?;
+    take_smaller(&mut groups, linked);
 
     let (solids, solid_tables) = solids(s).map_err(text)?;
 
@@ -1617,6 +1659,7 @@ pub fn same_from(old: &[u8], new: &[u8], form: Form, sources: Option<&[picture::
     let mut u = format::zone::Unpacker::default();
     let tiles = src.s.decode_all_tiles().map_err(text)?;
     let (mut others, mut kept, mut coarse, mut worst) = (0, 0, 0, picture::Opacity::default());
+    let (careful, mut better) = (picture::Careful::default(), 0);
     for (i, t) in tiles.chunks(PAGE_SIZE).enumerate() {
         let new = z.pack(format::zone::TILES, i, &mut u).map_err(text)?;
         match sources {
@@ -1628,7 +1671,13 @@ pub fn same_from(old: &[u8], new: &[u8], form: Form, sources: Option<&[picture::
             }
             _ if new == t => {}
             Some(sources) if i < sources.len() => {
-                let o = picture::good(i, t, new, &sources[i])?;
+                // Held against the better blocks, where the cook's own were too far off.
+                let base = careful.tile(t, &sources[i]);
+                if *new == *base {
+                    better += 1;
+                    continue;
+                }
+                let o = picture::good(i, &base, new, &sources[i])?;
                 if sources[i].opacity {
                     worst.edge = worst.edge.max(o.edge);
                 }
@@ -1651,7 +1700,7 @@ pub fn same_from(old: &[u8], new: &[u8], form: Form, sources: Option<&[picture::
             "Every texture tile was held against its source: {others} with loss, within 1 dB of before or at 42 dB, \
              none under 28 dB before or now, opacity off by {} of 255 at most where it is none or all, a fourth channel by {} anywhere and by {:.2} on \
              average in the worst tile; \
-             {kept} kept as they were, {coarse} of which are further off than 4 there. ",
+             {better} in blocks that are nearer to it than the shard's; {kept} kept as they were, {coarse} of which are further off than 4 there. ",
             worst.edge, worst.most, worst.mean
         ),
         None => String::new(),
