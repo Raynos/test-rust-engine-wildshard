@@ -20,14 +20,16 @@
 # Before anything goes up, the page has to pass in Chrome, Safari's engine and Firefox, on a computer and in
 # phone sizes. That needs no graphics card, but Playwright: set PLAYWRIGHT to the folder of playwright-core
 # (tools/pages/browsers.ts says more). `twice.ts` lets each browser repeat once, stops at what goes wrong both
-# times, and knows the known faults. `loads.ts` counts how often the page loads itself. A page that has passed
-# these two isn't put through them again; delete out/browsers/passed.txt to have them run. `back.ts` comes back
+# times, and knows the known faults. `loads.ts` counts how often the page loads itself. `back.ts` comes back
 # to it: after the browser's cache has run out, and from the page that is online now. `waterfall.ts` sees that
 # the start doesn't get worse. `early.ts` opens the finished page with the real engine, in Chrome and in Safari's
 # engine, and presses "Fly early": it needs the graphics card, waits for its turn there, and
 # is left out with --no-card. `alone.ts` opens every zone alone and in the world, on the card too.
 # `tools/whole` compares each zone's file with its source: rooms, movers, places, walks.
 # `asked.ts` looks whether all is there that the page may ask for.
+#
+# What these have passed with exactly the same page, data, tools and browsers, they aren't put through again (passed.sh): the browsers,
+# the source, who comes back, "Fly early", every zone alone. The start always is. Delete out/passed.txt to have all of them run.
 # All of it in braces: bash reads a script while it runs, and somebody may change this one meanwhile.
 {
 set -euo pipefail
@@ -85,20 +87,6 @@ echo "page and tools: commit $commit; engine: $engine"
 # The check of the zones' shaders has to know the engine that goes online, or no zone passes at the next cook.
 (cd "$work/commit" && node --test tools/shaders/check.test.ts) || exit 1
 
-# Exactly this page, but for the names of its builds, may have passed these two before, with the same tools and
-# browsers. Then they aren't run again.
-sums() { (cd "$1" && find . -type f ! -path ./index.html | LC_ALL=C sort | tr '\n' '\0' | xargs -0 shasum -a 256); }
-browsers() {
-  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --version || true
-  cat "${PLAYWRIGHT:-/nowhere}/package.json" "${PLAYWRIGHT:-/nowhere}/browsers.json" || true
-}
-sums "$work/page" > "$work/sums"
-sums "$work/commit/tools/pages" >> "$work/sums"
-(cd "$work/commit/tools/flight/src" && shasum -a 256 chrome.ts steps.ts) >> "$work/sums"
-shasum -a 256 < "$work/index-page" >> "$work/sums"
-browsers >> "$work/sums" 2>/dev/null
-sum=$(shasum -a 256 < "$work/sums" | cut -d' ' -f1)
-passed=$root/out/browsers/passed.txt
 # The world's folder, and the music beside it if the page plays any. Music is never in git: tools/music makes it.
 mkdir "$work/in"
 ln -s "$data"/* "$work/in/"
@@ -120,6 +108,14 @@ fi
 node "$work/commit/tools/pages/prepare.ts" "$work/page" "$work/in" "$world" "$work" ${old:+"$old"}
 asked "$work/site" "$work/data"
 
+# What each check depends on. A pass with all of it the same counts again.
+passed=$root/out/passed.txt
+. "$work/commit/tools/pages/passed.sh"
+things "$work/commit" "$work/page" "$work/index-page" "$work/data" "$world" "$work" || { echo "Not uploaded: what the checks depend on can't be read."; exit 1; }
+browsers > "$work/browsers.sums" 2>/dev/null || : > "$work/browsers.sums"
+git ls-tree -r HEAD -- zones crates tools/whole Cargo.toml Cargo.lock rust-toolchain.toml > "$work/source.sums"
+all=("$work/page.sums" "$work/data.sums" "$work/tools.sums" "$work/browsers.sums")
+
 # From here on everything that goes online lies ready, and none of these checks changes it. So they run side by side: they take
 # as long as the longest, not as long as all together. Each writes a log of its own, and all logs stand below in the old order.
 side() {
@@ -127,19 +123,16 @@ side() {
   (set -euo pipefail; "$name") >> "$work/$name.log" 2>&1 & wait $! || end=$?
   echo "$end $((SECONDS - since))" >> "$work/$name.end"
 }
-the_browsers() {
-  if [ -n "${PLAYWRIGHT:-}" ] && grep -qx "$sum" "$passed" 2>/dev/null; then
-    echo "This page has passed loads.ts and twice.ts before, with the same tools and browsers."
-  else
-    (cd "$work/commit" && node tools/pages/loads.ts "$work/page" && node tools/pages/twice.ts "$work/page") || {
-      mkdir -p out/browsers && cp -R "$work/commit/out/browsers/." out/browsers/ || true
-      echo "Not uploaded: the page doesn't pass. What is wrong stands above, the pictures are in out/browsers."
-      exit 1
-    }
-    mkdir -p out/browsers && echo "$sum" >> "$passed"
-  fi
+the_browsers() { once browsers "$work/page.sums" "$work/tools.sums" "$work/browsers.sums" -- in_browsers; }
+in_browsers() {
+  (cd "$work/commit" && node tools/pages/loads.ts "$work/page" && node tools/pages/twice.ts "$work/page") || {
+    mkdir -p out/browsers && cp -R "$work/commit/out/browsers/." out/browsers/ || true
+    echo "Not uploaded: the page doesn't pass. What is wrong stands above, the pictures are in out/browsers."
+    exit 1
+  }
 }
-the_source() {
+the_source() { once source "$work/data.sums" "$work/source.sums" -- against_source; }
+against_source() {
   # Every room, every mover, every named place and every walk of the zones' source has to be in these files.
   # rustup's cargo takes the compiler that rust-toolchain.toml names. Homebrew's own one may be older and stand first in PATH.
   if [ -d /opt/homebrew/opt/rustup/bin ]; then PATH=/opt/homebrew/opt/rustup/bin:$PATH; fi
@@ -161,6 +154,11 @@ who_comes_back() {
     tar -xzf "$work/was/site.tar.gz" -C "$work/was/site"
     was=$work/was/site
   fi
+  # The page that is online now belongs to it: after the next upload somebody else comes back.
+  { if [ -n "$was" ]; then shasum -a 256 < "$work/was/site.tar.gz"; else echo "nobody was here"; fi; } > "$work/online.sums"
+  once back "${all[@]}" "$work/online.sums" -- comes_back
+}
+comes_back() {
   node "$work/commit/tools/pages/back.ts" "$work/site" ${was:+"$was"} || {
     echo "Not uploaded: who comes back doesn't find the page. What is wrong stands above."
     exit 1
@@ -170,11 +168,17 @@ on_the_card() {
   # A first visit as a person has it: the button has to come, and the world has to go on after it.
   if [ -z "$card" ]; then
     echo "NOT LOOKED AT: whether \"Fly early\" comes and works with the real engine (--no-card)."
-  elif ! node "$work/commit/tools/pages/early.ts" "$work/site" "$work/data" --turn "$root/out/flight/running"; then
+  else once early "${all[@]}" -- first_visit; fi
+  once alone "${all[@]}" -- every_zone
+}
+first_visit() {
+  node "$work/commit/tools/pages/early.ts" "$work/site" "$work/data" --turn "$root/out/flight/running" || {
     mkdir -p out/early && cp -R "$work/commit/out/early/." out/early/ || true
     echo "Not uploaded: a first visit goes wrong. The page's own words stand above, the pictures are in out/early."
     exit 1
-  fi
+  }
+}
+every_zone() {
   # Every zone alone and in the whole world, with the real engine on the real card, and no error in any console.
   REPO=$root node "$work/commit/tools/pages/alone.ts" "$work/site" "$work/data" || {
     echo "Not uploaded: a zone doesn't stay well alone or in the world. What is wrong stands above."
