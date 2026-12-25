@@ -45,11 +45,17 @@ follow the waves, the sea, Brasscap and Driftwood.
 | Every shader through both versions of naga, for Firefox | all | no |
 | Pictures beside the original and beside 44's | changed | yes |
 | Price, in clean pairs against 44 | changed | yes |
-| From 44 to 45, three ways, Chrome and Safari's engine | all | yes |
+| From 44.1 to 45, three ways, Chrome and Safari's engine | all | yes |
 | The size of a phone, both ways up | changed | yes |
 | Each changed zone drawn in Safari's engine | changed | yes |
 | Rehearsal of the upload | all | yes |
 | Somebody plays, as the last gate | changed | yes |
+
+**Page, Mac app and people's server come from one commit.** `crates/net/build.rs` makes a mark from all source files of
+`crates/net` and `crates/physics`, and a server lets in only programs with its own mark. One changed line there, and the
+app and a tab no longer see each other. So before 45's app goes to anybody, all three are built from the page's commit.
+If a cure in one of the two crates comes in after that, all three are built again. Yes when app and tab have met with
+those three.
 
 ## 120 pictures a second in the two heaviest places
 
