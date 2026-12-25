@@ -20,6 +20,7 @@
 
 mod lands;
 mod look;
+mod losses;
 mod map;
 mod menu;
 mod music;

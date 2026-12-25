@@ -17,9 +17,10 @@ use stand::{Canvas, Shot};
 
 use crate::Asked;
 use crate::lands::Lands;
+use crate::losses::{Losses, Verdict, without_losses};
 use crate::music::Music;
-use crate::saved::Shelf;
-use crate::ui::{Front, Scene};
+use crate::saved::{Frame, Saved, Shelf};
+use crate::ui::{Ask, Front, Scene};
 
 #[derive(Clone, Debug)]
 pub enum Step {
@@ -49,7 +50,7 @@ pub enum Step {
     Say,
     /// `me`: who one is, the settings and the window
     Me,
-    /// `window:1100x700`: the window gets that size, in points. Only with a window.
+    /// `window:1100x700`: the window gets that size, in points. Without one the picture does, and what is remembered.
     Window([f64; 2]),
     /// `tell`: how things stand, as one line of JSON behind the word `tell`
     Tell,
@@ -507,6 +508,10 @@ pub fn lands(a: &Asked) -> Lands {
     lands.unwrap_or_default()
 }
 
+fn pixels(points: [f64; 2], scale: f64) -> [u32; 2] {
+    points.map(|v| (v * scale).round().clamp(16.0, 8192.0) as u32)
+}
+
 /// Without a window.
 pub fn unseen(a: &Asked, steps: &[Step]) -> Result<(), String> {
     let canvas: Arc<Canvas> = Canvas::new(
@@ -515,15 +520,23 @@ pub fn unseen(a: &Asked, steps: &[Step]) -> Result<(), String> {
         Duration::from_nanos(1_000_000_000 / u64::from(a.rate)),
     );
     let heard = Rc::new(RefCell::new(Heard::default()));
-    let h = heard.clone();
     let (mut shelf, mut saved) = Shelf::open(a.saved.clone());
-    let query = a.query.clone() + &saved.options();
-    let hear = move |s| h.borrow_mut().hear(s);
-    let engine = Engine::start(&canvas, a.size, &query, &saved.before(), hear)?;
-    engine.resize(a.size, a.scale);
-    if a.saved.is_some() {
-        saved.tell(&engine);
-    }
+    let mut size = saved.window.map_or(a.size, |w| pixels(w.size, a.scale));
+    let begin = |query: &str, size: [u32; 2], saved: &mut Saved| {
+        // What the one before it said counts no more.
+        *heard.borrow_mut() = Heard::default();
+        let h = heard.clone();
+        let hear = move |s| h.borrow_mut().hear(s);
+        let query = query.to_string() + &saved.options();
+        let engine = Engine::start(&canvas, size, &query, &saved.before(), hear)?;
+        engine.resize(size, a.scale);
+        if a.saved.is_some() {
+            saved.tell(&engine);
+        }
+        Ok::<_, String>(engine)
+    };
+    let mut engine = begin(&a.query, size, &mut saved)?;
+    let mut losses = Losses::default();
     let mut front = a.menu.then(|| Front::new(lands(a), &saved, None));
     let mut player = Player::new(steps);
     // Only when somebody asks for a loudness: unpacking takes time.
@@ -547,13 +560,19 @@ pub fn unseen(a: &Asked, steps: &[Step]) -> Result<(), String> {
             }
             shelf.keep(now, &saved);
         }
-        let heard = heard.borrow();
+        let verdict = losses.judge(&mut heard.borrow_mut(), &engine, true);
+        let mut is_anew = false;
+        if let Some(Verdict::Anew(says)) = &verdict {
+            eprintln!("app: a new engine: {says}");
+            is_anew = true;
+        }
+        let said = heard.borrow();
         let mut scene = Scene {
             engine: &engine,
             canvas: &canvas,
             saved: &mut saved,
-            heard: &heard,
-            size: a.size,
+            heard: &said,
+            size,
             scale: a.scale,
             is_full: false,
         };
@@ -561,9 +580,11 @@ pub fn unseen(a: &Asked, steps: &[Step]) -> Result<(), String> {
             let was = scene.saved.clone();
             for ask in f.go_on(&mut scene, true) {
                 println!("asks for {ask:?}");
+                is_anew |= matches!(ask, Ask::Restart);
             }
             scene.saved.tell_new(&was, &engine);
-            if let (Some(e), false) = (&heard.error, f.has_failed()) {
+            if let (Some(Verdict::Failed(e)), false) = (&verdict, f.has_failed()) {
+                eprintln!("app: {e}");
                 let report = f.report(e, &scene);
                 f.fail(e, report);
             }
@@ -578,7 +599,29 @@ pub fn unseen(a: &Asked, steps: &[Step]) -> Result<(), String> {
             let m = music.as_mut().ok_or("no music without --volume")?;
             m.write_down(&to)?;
         }
-        match player.go_on(&mut scene, front.as_mut()) {
+        if is_anew {
+            drop(said);
+            if front.as_ref().is_none_or(Front::is_in_world) {
+                saved.look(&engine);
+            }
+            engine.end();
+            saved.heed(&mut heard.borrow_mut(), &engine);
+            saved.starting = None;
+            // A test's own losses of the card were for the engine before this one.
+            engine = begin(&without_losses(&a.query), size, &mut saved)?;
+            if let Some(f) = &mut front {
+                f.restarted(&saved);
+            }
+            continue;
+        }
+        let went = player.go_on(&mut scene, front.as_mut());
+        if let Some(points) = player.window.take() {
+            size = pixels(points, a.scale);
+            engine.resize(size, a.scale);
+            let at = [0.0; 2];
+            saved.window = Some(Frame { at, size: points });
+        }
+        match went {
             Ok(false) => std::thread::sleep(Duration::from_millis(2)),
             Ok(true) => break Ok(()),
             Err(e) => break Err(e),
