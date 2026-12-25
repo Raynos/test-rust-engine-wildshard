@@ -10,6 +10,8 @@ without exceptions. The release's own checks at the end are not items; they alwa
 - The layout refuses when a zone's shade numbers are missing
 - All ten zones, cooked anew with one set of rules
 - The page says that the server refuses, as measured in one visit with two pauses
+- Ground first after a pause: 1 request before the first solid page, 317 on 39.1. The player is free 1.6 s after the
+  server's answer, 4.8 s on 39.1. The limit of this proof: one visit per page, the order tested in one pause
 - More inhabitants at a zone's corner: 3 before, 20 and 19 now, see below
 
 ## In, if proven by 23:00
@@ -18,7 +20,6 @@ without exceptions. The release's own checks at the end are not items; they alwa
 | --- | --- |
 | Loading follows what is shown | table of ten zones, large and phone |
 | Turning looks again after 2 degrees | the same table, else it goes out |
-| Ground first after a pause | the repeat visit |
 | Out again from under the ground | tests and walks in ten zones |
 
 ## The rule for the corner was wrong
