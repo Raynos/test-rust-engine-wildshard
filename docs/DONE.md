@@ -418,7 +418,11 @@ branches of its own.
       pairs. Needs: those ten yeses.\
       Proof: the whole-zone check, and Jake's yes to one pair of pictures for
       each.
-      Missing: the check on release 43's files, and Jake's ten yeses.
+      The check is right on release 43's files (`8f7d6485`), in ten of ten
+      zones: each has all its rooms and movers, the 56 named places have a
+      floor, and the 168 named walks work there and back. Given Glowfen's file
+      under Mossgate's name it turns red. It doesn't look at how a zone looks.
+      Missing: Jake's ten yeses.
 - [ ] **Nine Dragon** is light enough and online as the eleventh zone.\
       Who: Kinds. When: not today, because no small file exists. Needs: a
       file under 25 MB.\
