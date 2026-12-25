@@ -140,7 +140,7 @@ function hidden(root: string, pack: string): string[] {
 /** The Rust cook, once it is built. Set WSHARD_COOK to choose one. */
 function cook(root: string, pack: string): number {
   const tool = [process.env.WSHARD_COOK, ...['target-cook', 'target'].map((t) => join(root, t, 'release', 'cook'))].find((p) => p && existsSync(p));
-  if (!tool) { console.log('  not cooked: there is no cook at target-cook/release/cook yet'); return 0; }
+  if (!tool) { console.log('  not cooked: there is no cook yet. Make it once, in the repo root, and build again: cargo build --release -p cook'); return 0; }
   const run = spawnSync(tool, [pack, pack.replace(/\.wspack$/, '.wshard')], { stdio: 'inherit' });
   if (run.status !== 0) console.error(`The cook failed (${run.error?.message ?? `exit ${run.status}`}): ${tool}`);
   return run.status ?? 1;
