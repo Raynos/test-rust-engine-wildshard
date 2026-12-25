@@ -16,9 +16,9 @@ struct SeenLists { rows: array<u32, 256>, seen: u32, lost: u32 }
 // `cluster`: how far down, 0 if its lamps are the body's already, then its place in `ws_seen`, which is another in
 // every frame: where two clusters meet, the lamps would take turns. `water`: how far up, in millimetres. Under a
 // board the highest water counts: how far it is below the most that water may be up.
-// `wet`: the same height, coarser, << 19, and that water's place in `ws_seen`. `waves`: metres from the feet up to where its
-// own shader draws it, as a float: heave.wgsl.
-struct Found { light: array<atomic<u32>, POINTS>, cluster: atomic<u32>, water: atomic<u32>, wet: atomic<u32>, waves: atomic<u32> }
+// `wet`: the same height, coarser, << 19, and that water's place in `ws_seen`. `tri`: that height again, 12 bits of the
+// place, and which triangle of it. `waves`: metres from the feet up to where its own shader draws it, as a float: heave.wgsl.
+struct Found { light: array<atomic<u32>, POINTS>, cluster: atomic<u32>, water: atomic<u32>, wet: atomic<u32>, tri: atomic<u32>, waves: atomic<u32> }
 // The triangles that the shadow may fall on, as an indirect draw and then its corners, as in `fill`.
 struct FallsOn { corners: atomic<u32>, copies: u32, first: u32, first_copy: u32, list: array<u32> }
 
@@ -84,7 +84,9 @@ fn find(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) threa
       if (u < 0.0 || v < 0.0 || u + v > 1.0 || high < least || high > most) { continue; }
       let off = select(high, WADES[1] - high, board);
       atomicMin(&hero_found.water, u32(off * 1000.0));
-      atomicMin(&hero_found.wet, (min(u32(off * 500.0), 8190u) << SEEN_BITS) | id);
+      let coarse = min(u32(off * 500.0), 8190u) << SEEN_BITS;
+      atomicMin(&hero_found.wet, coarse | id);
+      atomicMin(&hero_found.tri, coarse | ((id & 0xfffu) << 7u) | t);
     }
     return;
   }
@@ -152,6 +154,7 @@ fn keep() {
   // If neither water nor ground is in view, what was known holds.
   let high = atomicExchange(&hero_found.water, NONE);
   let wet = atomicExchange(&hero_found.wet, NONE);
+  atomicStore(&hero_found.tri, NONE);
   let waves = atomicExchange(&hero_found.waves, NONE);
   if (high != NONE) {
     let up = f32(high) / 1000.0;

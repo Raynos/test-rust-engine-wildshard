@@ -302,6 +302,19 @@ impl PipelineManager {
         }
     }
 
+    /// What it draws and its whole module, once it draws.
+    pub(crate) fn ready(&self, h: Handle) -> Option<(u64, &JsString)> {
+        let key = self.scheduler.key(h)?;
+        let ready = self.scheduler.state(h) == State::Ready;
+        ready.then_some((key.content, self.code[h.index()].as_ref()?))
+    }
+
+    /// Nothing waits to be made, and nothing is being made.
+    pub(crate) fn rests(&self) -> bool {
+        let c = self.scheduler.counts();
+        c.queued + c.compiling + c.warming == 0
+    }
+
     pub fn state(&self, h: Handle) -> State {
         self.scheduler.state(h)
     }

@@ -1303,7 +1303,12 @@ mod tests {
         let text = codes.iter().zip(&facts.jobs).filter(|(_, j)| j.kind == SKY);
         let text = text.map(|(c, _)| c.len()).sum::<usize>();
         println!("{} blocks of coarse sky, {text} bytes of shader", clouds.len());
-        for (code, job) in codes.iter().zip(&facts.jobs) {
+        // Water of any of them can be asked how high it is drawn.
+        let land = codes.iter().zip(&facts.jobs).filter(|(_, j)| j.kind != SKY);
+        let heaves = land.map(|(c, j)| (gpu::hero::heave_code(c), j));
+        let both = codes.iter().cloned().zip(&facts.jobs).chain(heaves);
+        for (code, job) in both {
+            let code = &code;
             let module = naga::front::wgsl::parse_str(code)
                 .unwrap_or_else(|e| panic!("{}", e.emit_to_string(code)));
             naga::valid::Validator::new(Default::default(), naga::valid::Capabilities::all())

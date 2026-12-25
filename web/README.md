@@ -522,7 +522,9 @@ place(): { x, y, z, heading, cell: [i, j], kind, walking, riding, clock, water, 
                                      // last frame, so it may be asked in every one; null while there is no world. x and z
                                      // are metres from the middle of the cell, heading is as in a pose: 0 north, growing
                                      // to the left. clock is the time in seconds by which lifts, ferries and all else
-                                     // move. people: oneself and those in sight, see "Other people"
+                                     // move. water is how high the water around the hero is drawn, in metres
+                                     // like y, some frames late; null where there is none. people: oneself and those in
+                                     // sight, see "Other people"
 canFly(): boolean                    // good enough to fly, though more detail may still arrive;
                                      // false again after a pose far away, until it is so there
 ```
