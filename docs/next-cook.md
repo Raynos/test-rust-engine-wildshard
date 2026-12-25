@@ -957,7 +957,7 @@ some 40 to 70 m of the player as near shade, and leaves it dark. Ours counts onl
   In the world since 39.1. 5 of 24 walks from (255.7, -9.8, 248) end in it, none gets out on
   foot, F leads out. It isn't meant to be anything: the canyon's floor ran on out of the
   zone there, and the cut left a scrap 5 m wide, 13 m under the road's bank, with a few
-  tufts of grass and stones. **Cure, in the source, not built and not cooked yet:** rock
+  tufts of grass and stones. **Cure, in the source and its pack built, not cooked yet:** rock
   fills it up to the bank (`FILLED` in `zones/brasscap/src/edge.ts`, 18 triangles). Its rim
   has the bank's own points, so there is no step. **Proof it needs,** on the finished file:
   - The walking program with real neighbours, from the same place at the same six places in
@@ -973,7 +973,7 @@ some 40 to 70 m of the player as near shade, and leaves it dark. Ours counts onl
   kept the zone's file of 37. Seen in pictures at the gate (196, 10, 35), at the pond's
   cliff (-64.7, 4, 142.7), and at (-126.9, 71, -136.5), (-143, 71, -113) and
   (104, 31, -236). Counted in the pack: the three cliff shapes have such a back at 170
-  places. **Cure, in the source, not built and not cooked yet:** no back at all. The cliffs'
+  places. **Cure, in the source and its pack built, not cooked yet:** no back at all. The cliffs'
   rock has two sides, so from behind one sees rock, and both sides hold people.
   **Proof it needs,** all of it on the finished file:
   - `tools/changed` finds none of the 170 places.
@@ -994,7 +994,7 @@ some 40 to 70 m of the player as near shade, and leaves it dark. Ours counts onl
   a dark spot on the zone's line darkens the cliff there from top to foot. In the picture
   the four edges fell from 255 of 255 to about 210, 210, 211 and 244. The cook had no part in
   it: on the north cliff's points only the painted brightness differs. **Cure, in the
-  source, not built yet:** the bottoms stay, drawn and solid, but don't count for that
+  source and its pack built, not cooked yet:** the bottoms stay, drawn and solid, but don't count for that
   picture. **Proof it needs:** the picture is byte for byte that of 37's pack, by
   `tools/changed`; then pairs from outside at 30, 100, 200 and 560 m.
 - **Sky Reach, too heavy round 500 m.** From 500 m the file that stayed out draws 1,986
