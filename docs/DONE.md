@@ -502,6 +502,8 @@ few places were looked at.
       was inside something. Of 3,000 climbs by walking up 2,984 got there (12
       missed in Pine Hollow, 4 in Mossgate), and of 257 with a jump 251 (4
       missed in Signal Dunes, 2 in Pine Hollow).
+      The Village again in its new shape, on release 44's file with its walker
+      (`8880352b`): 400 of 400 glides land, and 12 of 12 climbs get there.
       Missing: two films from the page on release 43: the map and the music in
       each zone, and every hero walking, jumping and gliding.
 - [ ] **Swimming, diving, ferries, horse, camel, boar and sailboat.**\
@@ -523,6 +525,8 @@ few places were looked at.
       it ends inside something at (95, 52, -230). The sailboat in Driftwood,
       400 voyages: nobody loses it, 179 were put back, and 5 get stuck, 4 at
       (-229, -207) and 1 at (-67, 238). These places are on release 45's list.
+      The Village again on release 44's file (`8880352b`): 292 rides on the
+      horse, none passes a wall and none gets caught.
       Missing: the film of every hero diving, on release 43.
 - [x] **Two tabs in one world on one computer.** Proof: two tabs see each
       other in all ten zones, on foot, on a mount, in the water and on a lift.
