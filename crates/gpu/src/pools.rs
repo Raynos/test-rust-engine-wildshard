@@ -12,7 +12,7 @@ use web_sys::{
 use crate::device::Gpu;
 use crate::gently::{first_use, first_use_of_tiles};
 use crate::js::{message, obj, set};
-use crate::sun_picture::depth_texture;
+use crate::sun_picture::{all_strips, depth_texture};
 use crate::rows::*;
 
 // GPUBufferUsage and GPUShaderStage values, from the WebGPU specification.
@@ -108,7 +108,7 @@ pub(crate) fn layout(gpu: &Gpu, entries: &[(u32, u32, &str)]) -> GpuBindGroupLay
             "tiles" => ("texture", obj(&[("viewDimension", "2d-array".into())])),
             "picture" => ("texture", obj(&[])),
             "sampler" => ("sampler", obj(&[])),
-            "depth" => ("texture", obj(&[("sampleType", "depth".into())])),
+            "depth" => ("texture", obj(&[("sampleType", "depth".into()), ("viewDimension", "2d-array".into())])),
             "nearer" => ("sampler", obj(&[("type", "comparison".into())])),
             "uniform" => ("buffer", obj(&[])),
             _ => ("buffer", obj(&[("type", kind.into())])),
@@ -330,8 +330,8 @@ impl Pools {
                 (14, whole(&lamps)),
                 (16, nearer.into()),
         ];
-        let none = depth_texture(gpu, 1)?.create_view().map_err(|e| message(&e))?;
-        let empty = [(SKY_PICTURE, empty_picture), (SUN_PICTURE, none.into())];
+        let none = all_strips(&depth_texture(gpu, [1, 1], 1)?)?;
+        let empty = [(SKY_PICTURE, empty_picture), (SUN_PICTURE, none)];
         world_parts.extend(empty.clone());
         let world_plain = bind(gpu, &world_layout, &world_parts);
         world_parts.truncate(world_parts.len() - empty.len());

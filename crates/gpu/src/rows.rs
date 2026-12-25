@@ -4,6 +4,8 @@
 use bytemuck::{Pod, Zeroable};
 use glam::{Mat4, Quat, Vec3, Vec4};
 
+use crate::sun::STRIPS;
+
 /// Metres from one cell's centre to the next.
 pub const CELL_METRES: f32 = 562.5;
 pub const PAGE_BYTES: u32 = 16_384;
@@ -40,6 +42,7 @@ pub struct FrameRow {
     pub mist_eye: [f32; 4],
     pub mist: [[u32; 4]; 16],
     pub sun: [[f32; 4]; 4],
+    pub strips: [[f32; 4]; STRIPS],
 }
 
 /// Light and air of one space. The spare `w`s are given in architecture.md section 5.
@@ -733,6 +736,7 @@ impl View {
             }),
             mist: self.mist.map_or([[0; 4]; 16], |m| m.amounts),
             sun: [[0.0; 4]; 4],
+            strips: [[0.0; 4]; STRIPS],
         }
     }
 }

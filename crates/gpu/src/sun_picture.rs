@@ -1,4 +1,4 @@
-//! The shadow picture on the card: see `sun.rs`.
+//! The shadow picture on the card: see `sun.rs`. A layer for each strip.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -13,7 +13,7 @@ use crate::device::Gpu;
 use crate::js::{Answer, callback, list, message, obj};
 use crate::pools::buffer;
 use crate::rows::{FrameRow, View};
-use crate::sun::{self, Stands};
+use crate::sun::{self, STRIPS, Strips};
 use crate::wgsl::{self, Alpha};
 
 const FORMAT: &str = "depth16unorm";
@@ -39,29 +39,36 @@ pub(crate) struct SunPicture {
     texture: GpuTexture,
     /// Pixels each way.
     pub edge: u32,
+    /// All its strips, to read.
     pub view: JsValue,
+    /// One of them, to draw.
     pub pass: Object,
+    depth: Object,
+    layers: Vec<JsValue>,
     /// The frame's record for the sun, and the one for the eye that comes back after it.
     pub rows: [GpuBuffer; 2],
     pub shapes: Shapes,
-    stands: Option<Stands>,
+    strips: Option<Strips>,
+    /// How often `Shapes::fresh` was true. What is drawn may then lack something, as when a page is loaded.
+    more: u64,
     /// How far to the side of the camera it is read, in metres.
     reach: Option<f32>,
 }
 
 impl SunPicture {
     pub fn new(gpu: &Gpu, edge: u32) -> Result<SunPicture, String> {
-        let texture = depth_texture(gpu, edge)?;
-        let view = JsValue::from(texture.create_view().map_err(|e| message(&e))?);
+        let texture = depth_texture(gpu, sun::size(edge), STRIPS as u32)?;
+        let view = all_strips(&texture)?;
+        let layers = (0..STRIPS).map(|i| strips(&texture, "2d", i as u32)).collect::<Result<Vec<_>, _>>()?;
         let depth = obj(&[
-            ("view", view.clone()),
+            ("view", layers[0].clone()),
             ("depthLoadOp", "clear".into()),
             ("depthStoreOp", "store".into()),
             ("depthClearValue", 0.into()),
         ]);
         let pass = obj(&[
             ("colorAttachments", list(&[])),
-            ("depthStencilAttachment", depth.into()),
+            ("depthStencilAttachment", (&depth).into()),
         ]);
         let row = || buffer(gpu, "frame of the sun", size_of::<FrameRow>() as u64, 0x4 | 0x8); // COPY_SRC | COPY_DST
         let inbox = Inbox::default();
@@ -71,6 +78,8 @@ impl SunPicture {
             edge,
             view,
             pass,
+            depth,
+            layers,
             rows: [row()?, row()?],
             shapes: Shapes {
                 made: HashMap::new(),
@@ -80,7 +89,8 @@ impl SunPicture {
                 bad: callback(move |_| *bad.borrow_mut() = Some(None)),
                 fresh: false,
             },
-            stands: None,
+            strips: None,
+            more: 0,
             reach: None,
         })
     }
@@ -90,33 +100,39 @@ impl SunPicture {
         self.rows.iter().for_each(GpuBuffer::destroy);
     }
 
-    /// Is a new one due? Then this is its record, made from the eye's. `always`: in every picture, to find out what
+    /// Is a strip due? Then this is its record, made from the eye's. `always`: one in every picture, to find out what
     /// it costs.
     pub fn due(&mut self, view: &View, to_sun: Vec3, eye: &FrameRow, frame: u64, changes: u64, always: bool) -> Option<FrameRow> {
         self.shapes.get(SOLID)?;
+        let strips = match &mut self.strips {
+            Some(s) if s.to_sun == to_sun => s,
+            other => {
+                self.reach = None;
+                other.insert(Strips::new(to_sun, self.edge))
+            }
+        };
+        strips.follow(view);
+        self.more += std::mem::take(&mut self.shapes.fresh) as u64;
         let reach = sun::reach(view.high, self.reach);
-        self.reach = Some(reach);
-        if reach == 0.0 {
-            return None;
-        }
-        let fresh = self.shapes.fresh;
-        let stays = |s: Stands| s.stays(view, to_sun, reach, frame, fresh || s.changes != changes);
-        if self.stands.is_some_and(stays) && !always {
-            return None;
-        }
-        self.shapes.fresh = false;
-        let s = Stands::new(view, to_sun, frame, changes);
-        self.stands = Some(s);
-        Some(s.row(view, eye))
+        let due = (reach > 0.0).then(|| strips.due(view, reach, frame, changes + self.more, always)).flatten();
+        // At first all of it comes at once, when it is there.
+        let there = strips.there(view, reach);
+        self.reach = (self.reach.is_some() || there == reach).then_some(there);
+        let layer = due?;
+        crate::js::set(&self.depth, "view", &self.layers[layer]);
+        strips.row(layer, view, eye)
     }
 
     /// How far it is read, in metres. 0: not at all.
     pub fn reach(&self) -> f32 {
-        self.stands.and(self.reach).unwrap_or(0.0)
+        self.reach.unwrap_or(0.0)
     }
 
-    pub fn lies(&self, view: &View, to_sun: Vec3) -> [[f32; 4]; 4] {
-        self.stands.map_or([[0.0; 4]; 4], |s| s.lies(view, to_sun))
+    /// Tells the eye's record where they lie.
+    pub fn lie(&self, view: &View, row: &mut FrameRow) {
+        if let Some(s) = &self.strips {
+            s.lie(view, row);
+        }
     }
 }
 
@@ -176,11 +192,24 @@ pub(crate) fn code(name: u64) -> JsString {
     wgsl::group(&[], alpha).into()
 }
 
-/// A picture of depth that shaders can read. With an edge of 1 it stands for none.
-pub(crate) fn depth_texture(gpu: &Gpu, edge: u32) -> Result<GpuTexture, String> {
+/// Some layers of a picture to look at: all from the first one on, or one.
+fn strips(texture: &GpuTexture, how: &str, from: u32) -> Result<JsValue, String> {
+    let d = obj(&[("dimension", how.into()), ("baseArrayLayer", from.into())]);
+    if how == "2d" {
+        crate::js::set(&d, "arrayLayerCount", &1.into());
+    }
+    texture.create_view_with_descriptor(d.unchecked_ref()).map(Into::into).map_err(|e| message(&e))
+}
+
+pub(crate) fn all_strips(texture: &GpuTexture) -> Result<JsValue, String> {
+    strips(texture, "2d-array", 0)
+}
+
+/// A picture of depth that shaders can read. With one pixel it stands for none.
+pub(crate) fn depth_texture(gpu: &Gpu, [wide, high]: [u32; 2], layers: u32) -> Result<GpuTexture, String> {
     let d = obj(&[
         ("label", "sun's depth".into()),
-        ("size", js_sys::Array::of2(&edge.into(), &edge.into()).into()),
+        ("size", js_sys::Array::of3(&wide.into(), &high.into(), &layers.into()).into()),
         ("format", FORMAT.into()),
         ("usage", (0x10 | 0x4).into()), // RENDER_ATTACHMENT | TEXTURE_BINDING
     ]);

@@ -354,8 +354,8 @@ struct Playing {
     late_before: u64,
 }
 
-/// Good frames to draw before saying a pose is on screen.
-const HOLD_FRAMES: u32 = 4;
+/// Good frames to draw before saying a pose is on screen. The shadow picture alone takes `gpu::sun::STRIPS`.
+const HOLD_FRAMES: u32 = 12;
 
 /// A smooth lap round the scene, looking across it, at about 100 m/s.
 fn route(seconds: f64) -> Camera {
