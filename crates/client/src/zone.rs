@@ -1318,6 +1318,16 @@ mod tests {
         let bench = &mut Bench::default();
         let groups = zone.shard.tables.groups.len() as u32;
         let coarser_of = coarser_groups(&file, zone.today().is_some());
+        // Every tile and every solid page is where its number says.
+        if let Some(today) = zone.today() {
+            use format::zone::today::Of;
+            let is = |p: Option<u32>| today.pieces()[p.unwrap() as usize].of;
+            let (solid, tiles) = (pages_of_solid(&zone), zone.shard.root.header.tile_count);
+            assert!((0..tiles).all(|t| is(today.tile_piece(t)) == Of::Tile(t)));
+            assert!((0..solid).all(|p| is(today.solid_piece(p)) == Of::Solid(p)));
+            assert!((0..solid).all(|p| zone.solid(p + 1).is_ok()));
+            println!("{tiles} tiles and {solid} solid pages, each in its place");
+        }
         // What it doesn't have is refused, and ends nothing.
         let tiles = zone.shard.root.header.tile_count;
         for g in [groups, groups + 137, NONE] {
@@ -1363,6 +1373,14 @@ mod tests {
             codes.len(),
             facts.fields.len()
         );
+    }
+
+    fn pages_of_solid(zone: &Zone) -> u32 {
+        let tables = zone.solid(0).unwrap();
+        match tables.len() {
+            0 => 0,
+            _ => Solid::trusted(&tables).unwrap().pages.len() as u32,
+        }
     }
 
     /// The coarser groups of each group as somebody else reads them out of the file, their numbers in order. A shard
