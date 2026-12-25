@@ -900,6 +900,7 @@ impl Kind {
             // TRIAL: the red sandstone of Signal Dunes, by its darkest colour.
             let rock = f.materials.iter().position(|m| stream::real::is_rock(&m.params[0]));
             row.light[2] = self.at.tables.zip(rock).map_or(0.0, |(t, i)| (t.materials + i as u32 + 1) as f32);
+            row.light[3] = stream::shaders::ROCK.load(std::sync::atomic::Ordering::Relaxed) as f32;
             // Mirrors only know the first space's sky shader.
             let known = sky != NONE && sky == f.skies[0];
             row.amb_down[3] = self.at.tables.map_or(0.0, |t| {

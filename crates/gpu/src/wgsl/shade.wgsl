@@ -127,6 +127,7 @@ fn ws_ground(weight: f32, at: vec2f, dist: f32, z: ZoneRow) {
 // A far shape knows only the colours at its points, which are metres apart. So where it is rock, the picture of
 // beds and joints that the zone's own rock wears near by is laid over it, at the same place and size.
 
+var<private> ws_rock_glow: f32;     // TRIAL: what the bent normal does to the sun that is kept as glow
 var<private> ws_rock_seen: vec4f;   // how it bends the normal, and what it does to the colour
 // TRIAL: where Signal Dunes has rock, seen from above, 64 x 64 squares over its cell.
 const ws_rock_chart = array<u32, 128>(0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0xfffffff8u, 0x1fffffffu, 0x8u, 0x10000000u, 0x8u, 0x10000600u, 0x200008u, 0x10000200u, 0xf80208u, 0x11000040u, 0xf81008u, 0x10820000u, 0x2d80808u, 0x1380a140u, 0xf80008u, 0x100cc000u, 0xf00408u, 0x16800200u, 0x8u, 0x16a38000u, 0x20008u, 0x1207c080u, 0x8u, 0x1001a180u, 0x8u, 0x1180c180u, 0x8u, 0x10900040u, 0x8u, 0x10300880u, 0x108u, 0x10460900u, 0x112088u, 0x10004400u, 0x820008u, 0x13cb0000u, 0x2008u, 0x1ffbd000u, 0x8u, 0x1ffff060u, 0x8u, 0x1e3ff1f0u, 0x8u, 0x1c3f71b0u, 0x8u, 0x1e3d38f0u, 0x8u, 0x1f7cf8e0u, 0x8u, 0x1ffff800u, 0x3c000008u, 0x1ffff000u, 0xfc000008u, 0x1fffc003u, 0xf6000008u, 0x1ff82001u, 0x3e000008u, 0x1c270000u, 0x1c000008u, 0x13ff8000u, 0x8u, 0x1fff8000u, 0x308u, 0x1fffc000u, 0x108u, 0x1ffdc000u, 0x208u, 0x1ef8c000u, 0x8u, 0x1f38c000u, 0x8u, 0x1d3dc000u, 0x8u, 0x1c3cc000u, 0x8u, 0x1e7fc000u, 0x8u, 0x1fffc000u, 0x40008u, 0x1ff780c0u, 0xe0008u, 0x17e304c0u, 0x1c0008u, 0x12000000u, 0x180008u, 0x10000000u, 0x8u, 0x10000000u, 0x8u, 0x10000000u, 0x8u, 0x10000000u, 0x10008u, 0x10000000u, 0x8u, 0x10000000u, 0x8u, 0x10000000u, 0x8u, 0x10000000u, 0x8u, 0x10000000u, 0x1000008u, 0x10000000u, 0x1000008u, 0x10000000u, 0x8u, 0x10000000u, 0x8u, 0x10000000u, 0x8u, 0x10000000u, 0x8u, 0x10000000u, 0xfffffff8u, 0x1fffffffu, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u);
@@ -152,7 +153,9 @@ fn ws_rock_bed(m: MaterialRow, t: RockSides, p: PixelIn, q: vec3f, s: vec3f) -> 
   let g = (ws_unside(t.a, a.rg - 0.5) * t.wa + ws_unside(t.b, b.rg - 0.5) * t.wb) * 4.24;
   return RockBed(g - p.nrm * dot(p.nrm, g), a.ba * t.wa + b.ba * t.wb);
 }
-fn ws_rock(look: u32, p: PixelIn, z: ZoneRow) {
+fn ws_rock(look: u32, seen: PixelIn, z: ZoneRow) {
+  ws_rock_glow = 1.0; let knobs = u32(z.light.w); let gain = f32(knobs % 1000u) * 0.01; let loud = f32(knobs / 1000u % 1000u) * 0.01; let sharp = knobs / 1000000u;
+  var p = seen; let finer = exp2(-0.25 * f32(sharp & 7u)); p.ddx_pos *= finer; p.ddy_pos *= finer;
   ws_rock_seen = vec4f(0.0, 0.0, 0.0, 1.0);
   if (z.light.z <= 0.0) { return; }
   let m = ws_materials[u32(z.light.z) - 1u];
@@ -175,7 +178,12 @@ fn ws_rock(look: u32, p: PixelIn, z: ZoneRow) {
   let cavity = clamp(main.tone.x * 0.78 + chip.tone.x * 0.41 - 0.10, 0.06, 1.0);
   let dark = max(0.25, lichen) * (0.49 + 0.62 * cavity) * (0.42 + 0.72 * smoothstep(0.21, 0.91, cavity));
   // 1.33 is what the mean of the picture comes to, and that much is in the points' colours already.
-  ws_rock_seen = vec4f((main.slope * 0.94 + chip.slope * 0.64) * (0.48 + 0.42 * (1.0 - abs(n.y))) * weight, mix(1.0, dark / 1.33, weight));
+  let bend = (main.slope * 0.94 + chip.slope * 0.64) * (0.48 + 0.42 * (1.0 - abs(n.y))) * weight * gain;
+  ws_rock_seen = vec4f(bend, mix(1.0, pow(max(dark / 1.33, 0.01), loud), weight));
+  if ((sharp & 8u) != 0u) {
+    let l = z.sun_dir.xyz; let flat_on = max(dot(n, l), 0.0); let bent = max(dot(normalize(n - bend), l), 0.0);
+    ws_rock_glow = mix(1.0, min(bent / max(flat_on, 0.1), 2.0), p.sun * smoothstep(0.05, 0.3, flat_on) * 0.75);
+  }
 }
 
 // ---- light, fog and sky ----
@@ -295,7 +303,7 @@ fn ws_glow(across: vec4f) -> vec3f { return across.rgb * (across.a / max(ws_brig
 // The baked look: what the build painted onto the points. `baked.a` is how bright it glows.
 // `finish` is how rough and how metallic it is.
 fn ws_baked(baked: vec4f, alpha: f32, unlit: bool, finish: vec2f, p: PixelIn) -> Surface {
-  let glow = ws_glow(baked) * ws_rock_seen.w;
+  let glow = ws_glow(baked) * ws_rock_seen.w * ws_rock_glow;
   let ground = ws_ground_seen;
   if (unlit) {
     let seen = mix(glow, ground.rgb * ws_ground_light, ground.a);

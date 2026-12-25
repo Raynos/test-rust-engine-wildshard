@@ -533,7 +533,7 @@ fn rock_wears(shard: &Shard<'_>) -> Vec<TexRef> {
     for (k, t) in rock.iter().flat_map(|m| &m.textures[..2]).enumerate() {
         let Some(t) = shard.textures.get(*t as usize) else { continue };
         // Turns of the picture to a metre, as `ws_rock` lays it.
-        add_mips(&mut worn, shard, t, f32::from(t.width) * [0.021, 0.03][k]);
+        add_mips(&mut worn, shard, t, f32::from(t.width) * [0.0105, 0.015][k]);
     }
     let mut list: Vec<_> = worn.into_iter().map(|(block, (tiles, reach))| TexRef { block, reach: reach.min(1700.0), tiles }).collect();
     list.sort_by(|a, b| b.reach.total_cmp(&a.reach));

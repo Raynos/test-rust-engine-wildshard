@@ -25,6 +25,9 @@ pub const OWN_LOOK: f32 = 0.7;
 /// TRIAL: so many times as far, as the bits of a float. 0 is as ever. The page's address sets it: `longer`.
 pub static LONGER: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
+/// TRIAL: how strong the cracks of far rock are, as `ws_rock` takes it apart. The page's address sets it: `rock`.
+pub static ROCK: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(100_100);
+
 /// How far off zones' own shaders draw anything, when a metre of error may show from `reach` metres and
 /// land and copies keep these shares of their distances. Coarser shapes than these have no near pages.
 pub fn live_until(reach: f32, [land, copies]: [f32; 2]) -> f32 {
