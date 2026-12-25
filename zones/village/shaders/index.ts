@@ -13,10 +13,12 @@ const ground = wgsl({
 fn surface_village_ground(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   var col = ws_tex(m, $colour, p.uv, p.ddx_uv, p.ddy_uv).rgb;
   let k = ws_tex(m, $mask, p.uv, p.ddx_uv, p.ddy_uv);
-  let g = ws_tex(m, $grain, p.pos.xz * 0.2, p.ddx_pos.xz * 0.2, p.ddy_pos.xz * 0.2);
   let near = 1.0 - smoothstep(20.0, 90.0, p.dist);
-  col *= mix(1.0, 0.5 + g.r, near);
-  col = mix(col, vec3f(0.36, 0.32, 0.265) * (0.6 + 0.7 * g.b), g.g * k.b * near * 0.85);
+  if (near > 0.0) {     // a picture is read only where it shows
+    let g = ws_tex(m, $grain, p.pos.xz * 0.2, p.ddx_pos.xz * 0.2, p.ddy_pos.xz * 0.2);
+    col *= mix(1.0, 0.5 + g.r, near);
+    col = mix(col, vec3f(0.36, 0.32, 0.265) * (0.6 + 0.7 * g.b), g.g * k.b * near * 0.85);
+  }
   let air = ${AIR_CODE};     // under the grass it is dark; from the air you see its tips
   col *= mix(vec3f(1.0), mix(vec3f(mix(0.75, 0.95, smoothstep(30.0, 160.0, p.dist))), ${vec(AIR.grass)}, air), k.r) * mix(vec3f(1.0), ${vec(AIR.corn)}, air * k.a);
   var s: Surface;
