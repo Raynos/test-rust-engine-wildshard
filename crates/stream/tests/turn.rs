@@ -115,8 +115,8 @@ struct Rest {
 
 /// Looks round and back in a pool too small for all round, and then stands still. Returns each rest, and how full the pool
 /// ever was.
-fn look_round(world: &World, high: f32, slots: u32, fill_gaps: Fill) -> (Vec<Rest>, f32) {
-    let cfg = Config { view_first: true, page_slots: slots, page_limit: slots / 20 * 17, fill_gaps, ..Config::laptop() };
+fn look_round(world: &World, high: f32, slots: u32, fill_gaps: Fill, shown_loads: bool) -> (Vec<Rest>, f32) {
+    let cfg = Config { view_first: true, page_slots: slots, page_limit: slots / 20 * 17, fill_gaps, shown_loads, ..Config::laptop() };
     let mut rig = Rig::new(cfg, Net { bytes_per_s: 60.0e6, ..Net::local() }, world, 7);
     rig.step = 1.0 / 60.0;
     let (mut out, mut full) = (Vec::new(), 0.0f32);
@@ -140,10 +140,12 @@ fn look_round(world: &World, high: f32, slots: u32, fill_gaps: Fill) -> (Vec<Res
 #[test]
 fn nothing_in_view_is_missing_after_looking_round() {
     let world = world();
-    let (mut forgotten, mut missing) = (0, 0);
+    let (mut forgotten, mut missing, mut less) = (0, 0, 0);
     for (high, slots) in [(2.0, 3_000), (2.0, 7_000), (30.0, 4_000), (100.0, 3_000), (100.0, 4_000)] {
-        let [now, rest, old] = [Fill::InTurns, Fill::AtRest, Fill::Moved].map(|f| look_round(&world, high, slots, f));
-        for (what, (v, full)) in [("in turns", &now), ("at rest", &rest), ("never", &old)] {
+        let [now, rest, old] = [Fill::InTurns, Fill::AtRest, Fill::Moved].map(|f| look_round(&world, high, slots, f, true));
+        let coarse = look_round(&world, high, slots, Fill::InTurns, false);
+        less += coarse.0.iter().map(|r| r.missing).sum::<u32>();
+        for (what, (v, full)) in [("in turns", &now), ("at rest", &rest), ("never", &old), ("in turns, loading for the goal alone", &coarse)] {
             println!("{high} m up, {slots} pages, told {what}: at most {full:.3} full");
             v.iter().for_each(|r| println!("    {} missing, {:.1} px, keeps {:.3} {:.3}", r.missing, r.px, r.keeps[0], r.keeps[1]));
         }
@@ -155,5 +157,27 @@ fn nothing_in_view_is_missing_after_looking_round() {
         assert!(rest.1 <= old.1.max(0.97), "{} full", rest.1);
     }
     assert!(forgotten > 50, "only {forgotten} are missing if nobody is told: this wouldn't find the fault");
+    assert!(less > 50, "only {less} are missing if what is in view loads for the goal alone");
     assert_eq!(missing, 0, "missing in view at rest");
+}
+
+/// The counter of what is missing in view, tried on groups that are taken away on purpose. Also while less is loaded for
+/// than is shown: there an earlier one was blind.
+#[test]
+fn the_counter_finds_each_group_that_is_taken_away() {
+    let world = world();
+    for (high, slots) in [(2.0, 20_000), (30.0, 20_000), (2.0, 4_000)] {
+        let cfg = Config { view_first: true, page_slots: slots, page_limit: slots / 20 * 17, fill_gaps: Fill::InTurns, ..Config::laptop() };
+        let mut rig = Rig::new(cfg, Net { bytes_per_s: 60.0e6, ..Net::local() }, &world, 7);
+        rig.step = 1.0 / 60.0;
+        for _ in 0..1200 {
+            rig.brain.look([-0.7, -0.1, -0.7]);
+            rig.frame(WorldPos::new(0, 0, [270.0, high, 270.0]), [0.0; 3], false, &mut |f| f());
+        }
+        let [as_is, coarser] = [false, true].map(|c| check::finds_each(&mut rig.brain, 200, c));
+        println!("{high} m up, {slots} pages: took {}, found {}; while less is loaded for: took {}, found {}, the old counter {}", as_is[0], as_is[1], coarser[0], coarser[1], coarser[2]);
+        assert!(as_is[0] > 20 && as_is[1] == as_is[0], "{as_is:?}");
+        assert!(coarser[0] > 20 && coarser[1] == coarser[0] && coarser[2] < coarser[0], "{coarser:?}");
+        rig.check().unwrap();
+    }
 }

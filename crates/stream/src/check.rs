@@ -1045,3 +1045,48 @@ pub fn absent_where(b: &Brain, loads: bool) -> Vec<Absent> {
 pub fn steering(b: &Brain) -> [f32; 7] {
     [b.aims, b.down, b.loads, b.winners.behind, b.stats.margin, b.fullest(3), b.want_due.len() as f32]
 }
+
+/// Tries [`absent`] itself: takes groups that stand in view away, one at a time, with nothing finer on them, and puts each back.
+/// With `coarser`, while far less is loaded for than is shown. Returns how many it took, and for how many exactly that one
+/// was found on top of what is missing anyway; then the same by a counter that asks only for what is loaded for.
+pub fn finds_each(b: &mut Brain, most: usize, coarser: bool) -> [u32; 3] {
+    let kept = (b.soft_load, b.soft_seen);
+    if coarser {
+        let less = b.soft_at(4.0);
+        (b.soft_load, b.soft_seen) = (less, less);
+    }
+    let all = |b: &Brain| {
+        let mut v = Vec::new();
+        gaps(b, |who, _| v.push(who));
+        v
+    };
+    let (before, before_loads) = (all(b), absent_where(b, true).len());
+    let mut out = [0; 3];
+    for id in 0..b.nodes.len() {
+        let n = b.nodes[id];
+        if out[0] as usize == most || !n.is(USED) || !n.is(ON) || n.is(FIXED) || n.kids != 0 || !b.sees(n.cell, &n.bx) {
+            continue;
+        }
+        let d = box_dist(b.local(n.cell), &n.bx).max(b.nearest(b.local(n.cell), n.cell, n.group, false));
+        let up = n.parents().iter().any(|&p| b.nodes[(p >> 5) as usize].is(ON) && !b.nodes[(p >> 5) as usize].is(FIXED));
+        if !up || d >= b.far(&b.soft, [n.reach, n.cap], true).min(b.held(&n)) * 0.85 {
+            continue;
+        }
+        let of = key(n.cell, n.group);
+        b.by_key.remove(of);
+        for &p in n.parents() {
+            b.nodes[(p >> 5) as usize].kids &= !(1 << (p & 31));
+        }
+        let now = all(b);
+        out[0] += 1;
+        out[1] += u32::from(now.len() == before.len() + 1 && now.contains(&[n.cell, n.group]));
+        out[2] += u32::from(absent_where(b, true).len() > before_loads);
+        for &p in n.parents() {
+            b.nodes[(p >> 5) as usize].kids |= 1 << (p & 31);
+        }
+        b.by_key.insert(of, id as u32);
+    }
+    assert_eq!(all(b), before, "all is back");
+    (b.soft_load, b.soft_seen) = kept;
+    out
+}
