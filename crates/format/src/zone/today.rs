@@ -494,10 +494,10 @@ impl Today {
         &self.pages
     }
     pub fn tile_piece(&self, tile: u32) -> Option<u32> {
-        (tile < self.head.tiles).then_some(self.first_tile + tile)
+        (tile < self.head.tiles).then(|| self.first_tile + tile)
     }
     pub fn solid_piece(&self, page: u32) -> Option<u32> {
-        (page < self.head.solid_pages).then_some(self.first_solid + page)
+        (page < self.head.solid_pages).then(|| self.first_solid + page)
     }
     /// The page whose clusters a near page belongs to, or the page itself.
     fn owner(&self, page: u32) -> Result<(u32, PageEntry)> {
