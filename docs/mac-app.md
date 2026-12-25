@@ -88,6 +88,15 @@ be cut further.
 
 The page does as before: there the limit is off.
 
+## Switches in the shaders
+
+WGSL's `override` lets a pipeline set a value in a finished shader. wgpu 31 refuses
+some correct shaders once there is one in them, with "ExpressionAlreadyInScope": a
+`let` that holds a vector of plain numbers, read by its parts, is enough. So
+`crates/stand` writes the values into the text first (`settled` in `card.rs`), and
+wgpu never sees an `override`. A shader that fails says nothing to the player: its
+things have the baked look. `say` counts them.
+
 ## What the page has, and the app
 
 Gone through on the code of both, point by point. Nothing of it has been looked

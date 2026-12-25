@@ -1,12 +1,13 @@
 //! WebGPU as the browser has it, over wgpu. Descriptors are plain objects here too, with the names and
 //! the defaults of the WebGPU specification.
 
+use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
 use std::ops::Range;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
-use std::sync::{Arc, LazyLock, Mutex, OnceLock};
+use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use wgpu::*;
@@ -683,7 +684,7 @@ impl GpuDevice {
     pub fn create_shader_module(&self, d: &Object) -> GpuShaderModule {
         let module = Arc::new(Module {
             code: text(d, "code").unwrap_or_default(),
-            made: OnceLock::new(),
+            made: Mutex::default(),
         });
         // wgpu says all there is to say in the pipeline's error.
         let info = JsValue::call(|_, _| {
@@ -808,26 +809,61 @@ fn layout_entry(e: &JsValue) -> BindGroupLayoutEntry {
 
 // Pipelines. A plan holds all that a descriptor says, so that it can go to another thread.
 
+type Constants = Vec<(Arc<str>, f64)>;
+
 struct Module {
     code: Arc<str>,
-    made: OnceLock<ShaderModule>,
+    /// One for each set of constants that a pipeline gave it.
+    made: Mutex<Vec<(Constants, ShaderModule)>>,
 }
 impl Module {
-    fn get(&self, device: &Device) -> &ShaderModule {
-        self.made.get_or_init(|| {
-            device.create_shader_module(ShaderModuleDescriptor {
-                label: None,
-                source: ShaderSource::Wgsl(self.code.as_ref().into()),
-            })
-        })
+    fn get(&self, device: &Device, constants: &Constants) -> ShaderModule {
+        // Who comes second waits here and doesn't read the code again.
+        let mut made = self.made.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some((_, m)) = made.iter().find(|m| m.0 == *constants) {
+            return m.clone();
+        }
+        let m = device.create_shader_module(ShaderModuleDescriptor {
+            label: None,
+            source: ShaderSource::Wgsl(settled(&self.code, constants).into()),
+        });
+        made.push((constants.clone(), m.clone()));
+        m
     }
+}
+
+/// The code with each `override` as a `const`: with the value it is given, or else its own. wgpu 31 can do that
+/// itself, but it refuses some correct shaders then ("ExpressionAlreadyInScope"), four of Signal Dunes among them.
+/// An `override` has to begin its line. One without any value stays, and wgpu says so.
+fn settled(code: &str, constants: &Constants) -> String {
+    let line = |line: &str| -> Option<String> {
+        let (head, rest) = line.strip_prefix("override ")?.split_once(';')?;
+        let (head, own) = match head.split_once('=') {
+            Some((head, own)) => (head, Some(own.trim().to_string())),
+            None => (head, None),
+        };
+        let (name, kind) = head.split_once(':')?;
+        let (name, kind) = (name.trim(), kind.trim());
+        let given = constants.iter().find(|c| *c.0 == *name).map(|c| c.1);
+        let given = given.map(|v| match kind {
+            "bool" => (v != 0.0).to_string(),
+            "f32" => format!("{:?}", v as f32),
+            _ => v.to_string(),
+        });
+        let value = given.or(own)?;
+        Some(format!("const {name}: {kind} = {value};{rest}"))
+    };
+    let lines = code.split_inclusive('\n');
+    lines
+        .map(|l| line(l).map_or(Cow::Borrowed(l), Cow::Owned))
+        .collect()
 }
 
 /// A stage: its code, where it begins, and the values it is given.
 struct Stage {
     module: Arc<Module>,
     entry: Option<Arc<str>>,
-    constants: Vec<(Arc<str>, f64)>,
+    constants: Constants,
 }
 impl Stage {
     fn of(d: &JsValue) -> Stage {
@@ -841,14 +877,8 @@ impl Stage {
                 .collect(),
         }
     }
-    fn values(&self) -> Vec<(&str, f64)> {
-        self.constants.iter().map(|(k, v)| (&**k, *v)).collect()
-    }
-}
-fn given<'a>(constants: &'a [(&'a str, f64)]) -> PipelineCompilationOptions<'a> {
-    PipelineCompilationOptions {
-        constants,
-        ..Default::default()
+    fn module(&self, device: &Device) -> ShaderModule {
+        self.module.get(device, &self.constants)
     }
 }
 
@@ -1017,24 +1047,25 @@ impl DrawPlan {
             })
         });
         let buffers: Vec<_> = buffers.collect();
-        let values = self.vertex.values();
-        let fragment = self.fragment.as_ref().map(|(s, to)| (s, s.values(), to));
+        let vertex = self.vertex.module(device);
+        let fragment = self.fragment.as_ref();
+        let fragment = fragment.map(|(s, to)| (s, s.module(device), to));
         device.create_render_pipeline(&RenderPipelineDescriptor {
             label: None,
             layout: self.layout.as_ref(),
             vertex: VertexState {
-                module: self.vertex.module.get(device),
+                module: &vertex,
                 entry_point: self.vertex.entry.as_deref(),
-                compilation_options: given(&values),
+                compilation_options: Default::default(),
                 buffers: &buffers,
             },
             primitive: self.primitive,
             depth_stencil: self.depth.clone(),
             multisample: self.samples,
-            fragment: fragment.as_ref().map(|(stage, values, to)| FragmentState {
-                module: stage.module.get(device),
+            fragment: fragment.as_ref().map(|(stage, module, to)| FragmentState {
+                module,
                 entry_point: stage.entry.as_deref(),
-                compilation_options: given(values),
+                compilation_options: Default::default(),
                 targets: to,
             }),
             multiview_mask: None,
@@ -1058,9 +1089,9 @@ impl WorkPlan {
         device.create_compute_pipeline(&ComputePipelineDescriptor {
             label: None,
             layout: self.layout.as_ref(),
-            module: self.stage.module.get(device),
+            module: &self.stage.module(device),
             entry_point: self.stage.entry.as_deref(),
-            compilation_options: given(&self.stage.values()),
+            compilation_options: Default::default(),
             cache: None,
         })
     }
@@ -2145,6 +2176,35 @@ mod dark_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn constants_go_into_the_code() {
+        let code = "override A: bool = true;   // one\noverride B: f32;\noverride C: u32 = 3;\nfn override_me() {}\n";
+        let given = |all: &[(&str, f64)]| all.iter().map(|&(k, v)| (k.into(), v)).collect();
+        let all = given(&[("A", 0.0), ("B", 2.0)]);
+        let want = "const A: bool = false;   // one\nconst B: f32 = 2.0;\nconst C: u32 = 3;\nfn override_me() {}\n";
+        assert_eq!(settled(code, &all), want);
+        // Without a value it stays as it is, and wgpu refuses it.
+        assert!(settled(code, &given(&[])).contains("\noverride B: f32;\n"));
+    }
+
+    /// Each one in the engine's shaders is found, or wgpu would work it out.
+    #[test]
+    fn no_override_of_the_engine_is_missed() {
+        let mut found = 0;
+        for f in std::fs::read_dir("../gpu/src/wgsl").unwrap() {
+            let code = std::fs::read_to_string(f.unwrap().path()).unwrap();
+            let all = code
+                .lines()
+                .filter_map(|l| l.trim().strip_prefix("override "));
+            let all: Constants = all
+                .map(|l| (l.split(':').next().unwrap().into(), 1.0))
+                .collect();
+            found += all.len();
+            assert!(!settled(&code, &all).contains("override "));
+        }
+        assert!(found >= 2, "{found}");
+    }
 
     /// A new one in the engine would otherwise end the drawing thread, and only where it is first used.
     #[test]
