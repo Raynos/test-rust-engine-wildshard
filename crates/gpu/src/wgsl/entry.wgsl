@@ -201,8 +201,9 @@ fn ws_pixel(v: Varying, front: bool, ddx: vec2f, ddy: vec2f, dx: vec3f, dy: vec3
   if ((v.ids.z & NO_FOG) == 0u) { light = ws_fog(light, p, z); }
   light *= z.sun_col.w;
   if (ws_frame.mist_from.z != 0 || ws_frame.blend.w > 0.0) {
-    var mist = ws_sunk(p);
-    if (ws_frame.mist_from.z != 0) { mist = max(mist, ws_mist(ws_home(ws_instances[v.ids.w]), p)); }
+    let home = ws_home(ws_instances[v.ids.w]);
+    var mist = ws_sunk(p, home);
+    if (ws_frame.mist_from.z != 0) { mist = max(mist, ws_mist(home, p)); }
     if (mist > 0.0) {
       // First the sky, then its own zone's mist, and out of that it comes itself.
       let clear = 1.0 - mist;

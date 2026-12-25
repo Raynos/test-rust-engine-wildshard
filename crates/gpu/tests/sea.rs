@@ -102,6 +102,7 @@ fn frame(cell: [i32; 2], pos: Vec3, time: f32) -> FrameRow {
         fov_y: 60f32.to_radians(),
         near: 0.1,
         skies: [SkyView::default(); 4],
+        open: None,
         sky_look: 0.0,
         mist: None,
         small_sky: 0,

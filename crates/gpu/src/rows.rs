@@ -575,8 +575,6 @@ pub struct SkyView {
     pub share: f32,
     /// In full it costs the card less than a smaller picture of it would. See `View::small_sky`.
     pub cheap: bool,
-    /// Its zone has no ground: down there one sees its sky, and the neighbours' sides sink into that. `ws_sunk`.
-    pub open: bool,
 }
 
 /// What waits in front of the sky until it has its right shape.
@@ -602,6 +600,9 @@ pub struct View {
     pub fov_y: f32,
     pub near: f32,
     pub skies: [SkyView; SKIES],
+    /// The nearest zone without ground, like Sky Reach: down there one sees its sky, and its neighbours' sides sink
+    /// into that. `ws_sunk`.
+    pub open: Option<[i32; 2]>,
     /// The code of their look, from [`Looks::sky`].
     pub sky_look: f32,
     /// None if there is none anywhere.
@@ -643,13 +644,22 @@ pub struct View {
 }
 
 impl View {
-    /// How much of the sky belongs to zones without ground, like Sky Reach, 0 to 1. Goes with the sea of cloud.
+    /// How near a zone without ground is, like Sky Reach: 1 in it and as far as its neighbours' walls stand behind the
+    /// edge, and 0 from 90 m on. Goes with the sea of cloud.
     /// The neighbours of such a zone stand round it as walls that go down as far as their caves do, and end in a
     /// straight line above its clouds, which lie at -238 at the highest. So `ws_sunk` in shade.wgsl lets their sides go
     /// over into its sky, unevenly, from the foot of the roads on. Whoever is in the neighbour itself sees all of it.
     pub fn open_below(&self) -> f32 {
-        let open = self.skies.iter().filter(|s| s.open && self.sea.is_some());
-        open.map(|s| s.share).sum()
+        let Some(open) = self.open.filter(|_| self.sea.is_some()) else {
+            return 0.0;
+        };
+        let away = |i: usize, at: f32| {
+            let middle = (open[i] - self.cell[i]) as f32 * CELL_METRES;
+            ((at - middle).abs() - CELL_METRES / 2.0).max(0.0)
+        };
+        let far = away(0, self.pos.x).hypot(away(1, self.pos.z));
+        let t = ((far - 31.0) / 59.0).clamp(0.0, 1.0);
+        1.0 - t * t * (3.0 - 2.0 * t)
     }
 
     /// Fills the shader's record. The world is drawn relative to the camera, so nothing
@@ -668,7 +678,8 @@ impl View {
         let (x, y, w) = (r.x_axis, r.y_axis, r.w_axis);
         // The front plane sits at the eye, which is a little safe.
         let planes = [w + x, w - x, w + y, w - y, w].map(|p| (p / p.truncate().length()).into());
-        let axis = |v: Vec3, scale: f32| (self.rotation * v * scale).extend(0.0).into();
+        let open = self.open.unwrap_or_default().map(|c| c as f32);
+        let axis = |v: Vec3, scale: f32, w| (self.rotation * v * scale).extend(w).into();
         let (first, last) = self.holes.or(self.sea).unwrap_or_default();
         let edge = |cell: i32, i: usize, side: f32| {
             ((cell - self.cell[i]) as f32 + side) * CELL_METRES - [self.pos.x, self.pos.z][i]
@@ -699,8 +710,8 @@ impl View {
                 1.0 / height as f32,
             ],
             blend: [self.blend.0, self.blend.1, self.sky_look, self.open_below()],
-            right: axis(Vec3::X, aspect / f),
-            up: axis(Vec3::Y, 1.0 / f),
+            right: axis(Vec3::X, aspect / f, open[0]),
+            up: axis(Vec3::Y, 1.0 / f, open[1]),
             forward: (self.rotation * Vec3::NEG_Z).extend(self.near).into(),
             world,
             cut: [
@@ -740,6 +751,7 @@ mod tests {
             fov_y: 60f32.to_radians(),
             near: 0.1,
             skies: Default::default(),
+            open: None,
             sky_look: 0.0,
             mist: None,
             small_sky: 0,
@@ -779,6 +791,29 @@ mod tests {
         ] {
             assert!(code.contains(&line), "{line}");
         }
+    }
+
+    #[test]
+    fn how_near_a_zone_without_ground_is_changes_nowhere_at_once() {
+        let at = |x: f32, z: f32| {
+            // The eye may be named from any cell.
+            let cell = [(x / CELL_METRES).round() as i32, (z / CELL_METRES).round() as i32];
+            let pos = [x - cell[0] as f32 * CELL_METRES, z - cell[1] as f32 * CELL_METRES];
+            let v = View { cell, pos: Vec3::new(pos[0], 0.0, pos[1]), open: Some([0, 0]), ..view() };
+            View { sea: Some(([-9, -9], [9, 9])), ..v }.open_below()
+        };
+        let edge = CELL_METRES / 2.0;
+        for x in [0.0, 200.0, edge, edge + 31.0] {
+            assert_eq!((at(x, 5.0), at(-5.0, -x)), (1.0, 1.0), "{x}");
+        }
+        assert_eq!((at(edge + 90.1, 0.0), at(edge + 70.0, -edge - 70.0)), (0.0, 0.0));
+        for i in 0..2000 {
+            let (a, b) = (at(200.0 + 0.1 * i as f32, 280.0), at(200.1 + 0.1 * i as f32, 280.0));
+            assert!(a >= b && a - b < 0.005, "{i}: from {a} to {b}");
+        }
+        let none = View { open: Some([3, -2]), ..view() };
+        assert_eq!(none.open_below(), 0.0, "without a sea of cloud");
+        assert!(include_str!("wgsl/shade.wgsl").contains(&format!("const SUNK_HALF = {edge};")));
     }
 
     #[test]

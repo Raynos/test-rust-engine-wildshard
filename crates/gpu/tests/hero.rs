@@ -49,6 +49,7 @@ fn view(rotation: Quat) -> View {
         fov_y: 0.6,
         near: 0.1,
         skies: [SkyView::default(); 4],
+        open: None,
         sky_look: 0.0,
         mist: None,
         small_sky: 0,

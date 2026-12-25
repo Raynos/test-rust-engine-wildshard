@@ -9,9 +9,9 @@ struct Frame {
                              // 8 has a sea of cloud round the land
   screen: vec4f,             // width, height, 1/width, 1/height
   blend: vec4f,              // real shaders fully in at x metres, fully out at y; z = the sky's look;
-                             // w = how much of the sky belongs to a zone that is open below: `ws_sunk`
-  right: vec4f, up: vec4f, forward: vec4f,   // right and up reach the edge of the view; forward.w
-                             // = metres to the near plane
+                             // w = how near a zone is that is open below: `ws_sunk`
+  right: vec4f, up: vec4f, forward: vec4f,   // right and up reach the edge of the view, and their w's are the cell
+                             // of that zone; forward.w = metres to the near plane
   world: vec4f,              // least x, z and greatest x, z of the land, relative to the camera
   cut: vec4f,                // x = metres of reach for each metre of error; z = the same for plants in
                              // fields; y = how much further out than usual all of them stand

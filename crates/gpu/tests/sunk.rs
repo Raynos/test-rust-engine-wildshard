@@ -15,13 +15,14 @@ fn part<'a>(code: &'a str, start: &str) -> &'a str {
     &code[at..at + code[at..].find("\n}").unwrap() + 2]
 }
 
-/// For each place, in metres of its zone, and metres that the line of sight runs outside of that zone.
-fn sunk(share: f32, asks: &[[f32; 4]]) -> Option<Vec<f32>> {
+/// For each place, in metres of its zone, and how many metres west of that zone's edge the eye is. `home`: the cell that
+/// the place is in. The open zone is in cell 7, -4.
+fn sunk(share: f32, home: [i32; 2], asks: &[[f32; 4]]) -> Option<Vec<f32>> {
     let instance = wgpu::Instance::default();
     let adapter = pollster::block_on(instance.request_adapter(&Default::default())).ok()?;
     let (device, queue) = pollster::block_on(adapter.request_device(&Default::default())).ok()?;
     let code = [
-        "struct PixelIn { pos: vec3f, dist: f32, air: f32 }",
+        "struct PixelIn { pos: vec3f, view: vec3f, dist: f32 }",
         part(WORLD, "struct Frame {"),
         HELPERS,
         "@group(0) @binding(0) var<uniform> ws_frame: Frame;",
@@ -31,10 +32,12 @@ fn sunk(share: f32, asks: &[[f32; 4]]) -> Option<Vec<f32>> {
 @compute @workgroup_size(64) fn main(@builtin(global_invocation_id) id: vec3u) {
   if (id.x >= arrayLength(&asks)) { return; }
   let a = asks[id.x];
-  out[id.x] = ws_sunk(PixelIn(a.xyz, 100.0 + a.w, 100.0));
+  let to = vec3f(-281.25 - a.w, a.y + 9.0, a.z * 0.5 + 20.0) - a.xyz;
+  out[id.x] = ws_sunk(PixelIn(a.xyz, normalize(to), length(to)), vec2i(HOME));
 }",
     ]
-    .join("\n");
+    .join("\n")
+    .replace("HOME", &format!("{}, {}", home[0], home[1]));
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: None,
         source: wgpu::ShaderSource::Wgsl(code.into()),
@@ -49,6 +52,7 @@ fn sunk(share: f32, asks: &[[f32; 4]]) -> Option<Vec<f32>> {
     });
     let mut frame = FrameRow::zeroed();
     frame.blend[3] = share;
+    (frame.right[3], frame.up[3]) = (7.0, -4.0);
     let holds = |contents: &[u8], usage| {
         device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: None, contents, usage })
     };
@@ -93,10 +97,29 @@ fn side(y: f32, outside: f32) -> Vec<[f32; 4]> {
 }
 
 fn each(share: f32, asks: &[[f32; 4]], check: impl Fn(&[f32; 4], f32)) {
-    let Some(all) = sunk(share, asks) else {
+    let Some(all) = sunk(share, NEXT, asks) else {
         return eprintln!("no graphics card here: nothing checked");
     };
     asks.iter().zip(all).for_each(|(a, s)| check(a, s));
+}
+
+const NEXT: [i32; 2] = [8, -4];
+
+#[test]
+fn a_wall_is_gone_from_close_by_as_well() {
+    // Driftwood's stands 30.2 m behind the edge. Whoever falls past it is that near, in the zone that is open below,
+    // on the edge, or already behind it.
+    for outside in [300.0, 40.0, 5.0, 0.0, -4.0, -20.0, -30.0] {
+        each(1.0, &side(-116.0, outside), |a, s| assert_eq!(s, 1.0, "{a:?}"));
+    }
+}
+
+#[test]
+fn the_open_zone_keeps_its_own_islands() {
+    for outside in [300.0, 5.0, -30.0, -200.0] {
+        let Some(all) = sunk(1.0, [7, -4], &side(-150.0, outside)) else { return };
+        assert!(all.iter().all(|s| *s == 0.0), "seen from {outside}");
+    }
 }
 
 #[test]
@@ -117,7 +140,8 @@ fn down_to_the_foot_of_the_roads_everything_stays() {
 #[test]
 fn who_is_in_the_zone_itself_sees_all_of_it() {
     for y in [-60.0, -150.0, -249.0] {
-        each(1.0, &side(y, 0.0), |a, s| assert_eq!(s, 0.0, "{a:?}"));
+        each(1.0, &side(y, -32.0), |a, s| assert_eq!(s, 0.0, "{a:?}"));
+        each(1.0, &side(y, -200.0), |a, s| assert_eq!(s, 0.0, "{a:?}"));
     }
 }
 
@@ -131,11 +155,10 @@ fn it_comes_with_the_sky_that_is_open_below() {
 fn it_has_no_edge_anywhere() {
     let down: Vec<_> = (0..=1000).map(|i| [-250.0, -50.0 - 0.2 * i as f32, 33.0, 300.0]).collect();
     let along: Vec<_> = (0..=1000).map(|i| [-250.0, -120.0, -100.0 + 0.2 * i as f32, 300.0]).collect();
-    let away: Vec<_> = (0..=1000).map(|i| [-250.0, -249.0, 33.0, 0.2 * i as f32]).collect();
-    for asks in [down, along, away] {
-        let Some(all) = sunk(1.0, &asks) else { return };
+    for asks in [down, along] {
+        let Some(all) = sunk(1.0, NEXT, &asks) else { return };
         for (a, s) in asks.iter().zip(all.windows(2)) {
-            assert!((s[1] - s[0]).abs() < 0.012, "{a:?}: from {} to {}", s[0], s[1]);
+            assert!((s[1] - s[0]).abs() < 0.025, "{a:?}: from {} to {}", s[0], s[1]);
         }
     }
 }

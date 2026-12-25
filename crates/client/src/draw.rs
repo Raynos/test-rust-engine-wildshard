@@ -1311,6 +1311,7 @@ impl App {
             near: NEAR,
             skies,
             sky_look,
+            open: world.as_deref().and_then(World::open_below),
             mist: world.as_deref().and_then(World::mist),
             small_sky: if self.full_sky { 0 } else { self.params.small_sky.min(2) },
             time: self.shown_time as f32,
