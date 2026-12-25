@@ -109,12 +109,17 @@ that began at a run or a walk from the ground round six ladders and walls:
   another run, somebody stepped off that ledge and fell 5.5 m.
 
 They hang there for as long as they press S. A jump or going back up helps, going aside to one of the two sides too.
-Nobody is lost. The cause at the first two: what lies below is too steep to stand on, and the walker only lets go over
-ground that one can stand on. One more on `hw_scramble`, in 3 of 90 runs and only when they aim at its right edge,
-z 89.6: they take hold in a hollow under its foot and don't rise until they let go once.
+Nobody is lost. One more on `hw_scramble`, in 3 of 90 runs and only when they aim at its right edge, z 89.6: they take
+hold in a hollow under its foot and don't rise until they let go once.
 
-Yes when all 1,358 climbs from the same places come down to the ground, when people come down from 21 places across
-every one of the 28 ladders and walls, and when the 28 come out as before.
+**The cure is built** and comes with the lifts' cure, it is the walker and needs no cook. The walker found no way on as
+soon as a ledge lay less than 25 cm below, but let go only 6 cm over it; it never let go over rock too steep to stand
+on; and beside the middle of a wall its wait for the next try never ended. With it 2 of the same 1,358 climbs still get
+stuck, both on `eyrie-3`, by people who press sideways against the rock as well; S alone gets them down. The 28 ladders
+and walls come out as before, line for line.
+
+Yes when the 1,358 climbs and the 28 are played again on 44's own files with no more than those 2 stuck, and somebody
+has looked at the ledge on `eyrie-3` and the hollow on `hw_scramble`: these two are not cured.
 
 ## The Mac app
 
