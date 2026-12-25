@@ -4,8 +4,13 @@
 //! looks again just before they can be in view: after so many metres, like everybody ([`crate::wheel`]), or after so many
 //! degrees. In a quick turn that would be a thousand groups in a frame, and nobody's eye can follow it. So they wait
 //! until the turn slows down, and then the ones that are most wrong come first.
+//!
+//! In a pool that is always full, what came back during a turn would take the room of what is drawn, and the picture would
+//! lose some of its distance for it. There they wait until the camera rests, and take only pages that are free:
+//! [`Fill::AtRest`].
 
-use crate::brain::{Brain, Sabotage};
+use crate::brain::{Brain, FIXED};
+use crate::load::TILE;
 use crate::pos::{Box3, V3, len};
 use crate::wheel::{Due, Wheel};
 use crate::winners::MARGIN;
@@ -16,8 +21,25 @@ const MOST: usize = 256;
 const QUICK: f32 = 1.57;
 /// The share of the way into view that is left for turning. The rest is for moving, because the two add up.
 const TURNS: f32 = 0.9;
+/// At rest: so long after the last movement, in seconds, up to this share of what the pool may hold, and at most so many
+/// in a frame. Pages that nobody has read yet may lead to so many more. The steering gives way at 0.97.
+const RESTS_S: f32 = 0.1;
+const UP_TO: f32 = 0.965;
+const MOST_AT_REST: usize = 64;
+const BRINGS: u32 = 3;
 /// What this takes for each group: the wheel, `due`, and the four lists below.
 pub(crate) const BYTES: usize = 8 + 5 + 4 + 1 + 1 + 4;
+
+/// When what was let go outside the view comes back.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Fill {
+    /// Once the camera has moved far enough.
+    Moved,
+    /// Also at rest, as far as pages are free.
+    AtRest,
+    /// Also just before it can be in view.
+    InTurns,
+}
 
 pub(crate) struct Gaps {
     wheel: Wheel,
@@ -31,6 +53,9 @@ pub(crate) struct Gaps {
     due: Due,
     list: Vec<u32>,
     dir: V3,
+    /// Whether it turns too fast for any eye, and for how many seconds the camera has been at rest.
+    quick: bool,
+    rests_s: f32,
 }
 
 impl Gaps {
@@ -45,6 +70,8 @@ impl Gaps {
             due: Due::new(count),
             list: Vec::with_capacity(count),
             dir: [0.0; 3],
+            quick: false,
+            rests_s: 0.0,
         }
     }
 
@@ -69,7 +96,7 @@ impl Gaps {
     }
 
     /// The view has turned by so many degrees at most, and looks along `dir`.
-    fn turn(&mut self, degrees: f32, dir: V3, dt: f32, out: &mut Due) {
+    fn turn(&mut self, degrees: f32, dir: V3, dt: f32) {
         self.wheel.advance(f64::from(degrees), &mut self.due);
         while let Some(id) = self.due.pop() {
             self.waits[id as usize] = true;
@@ -78,10 +105,11 @@ impl Gaps {
             }
         }
         let by = len(std::array::from_fn(|k| dir[k] - self.dir[k]));
-        self.dir = dir;
-        if by > QUICK * dt {
-            return;
-        }
+        (self.dir, self.quick) = (dir, by > QUICK * dt);
+    }
+
+    /// Puts the ones that are most wrong first. Returns how many that are.
+    fn worst_first(&mut self) -> usize {
         let (waits, listed) = (&self.waits, &mut self.listed);
         self.list.retain(|&id| {
             listed[id as usize] = waits[id as usize];
@@ -91,10 +119,7 @@ impl Gaps {
             let worst = &self.worst;
             self.list.select_nth_unstable_by(MOST, |&a, &b| worst[b as usize].total_cmp(&worst[a as usize]));
         }
-        for id in self.list.drain(..MOST.min(self.list.len())) {
-            (self.waits[id as usize], self.listed[id as usize]) = (false, false);
-            out.push(id);
-        }
+        MOST.min(self.list.len())
     }
 }
 
@@ -102,14 +127,65 @@ impl Brain {
     /// Once a frame.
     pub(crate) fn turn_gaps(&mut self) {
         let degrees = self.sizes.swung();
-        self.gaps.turn(degrees, self.sizes.dir(), self.dt, &mut self.want_due);
+        self.gaps.turn(degrees, self.sizes.dir(), self.dt);
+        self.gaps.rests_s = if self.holds() { self.gaps.rests_s + self.dt } else { 0.0 };
+        match self.cfg.fill_gaps {
+            Fill::InTurns if !self.gaps.quick => self.wake_gaps(None),
+            Fill::AtRest if self.gaps.rests_s >= RESTS_S && !self.gaps.list.is_empty() => {
+                let free = self.free_for_gaps();
+                if free > 0 {
+                    self.wake_gaps(Some(free));
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// How many may look again at rest, so that what they bring back finds its room.
+    fn free_for_gaps(&self) -> usize {
+        let limit = self.cfg.page_limit as f32 * UP_TO;
+        if self.fullest(6) > UP_TO {
+            return 0;
+        }
+        // What is on its way counts as needed already, but not what it leads to.
+        let queued = self.queued.iter().filter(|&&h| h & TILE == 0).map(|&h| u32::from(self.asset(h).n)).sum::<u32>();
+        let used = self.pages.needed + BRINGS * (queued + self.pages.promised);
+        ((limit - used as f32) / (1 + BRINGS) as f32).clamp(0.0, MOST_AT_REST as f32) as usize
+    }
+
+    /// The most wrong look again, at most so many of those that are in view. Outside it nothing comes back.
+    fn wake_gaps(&mut self, seen: Option<usize>) {
+        let count = self.gaps.worst_first();
+        let mut list = std::mem::take(&mut self.gaps.list);
+        let mut left = seen.unwrap_or(MOST);
+        if seen.is_some() {
+            let worst = &self.gaps.worst;
+            list[..count].sort_unstable_by(|&a, &b| worst[b as usize].total_cmp(&worst[a as usize]));
+        }
+        let mut kept = 0;
+        for at in 0..count {
+            let id = list[at];
+            let n = &self.nodes[id as usize];
+            if seen.is_some() && (n.is(FIXED) || self.around_view(n.cell, &n.bx)) {
+                if left == 0 {
+                    list[kept] = id;
+                    kept += 1;
+                    continue;
+                }
+                left -= 1;
+            }
+            (self.gaps.waits[id as usize], self.gaps.listed[id as usize]) = (false, false);
+            self.want_due.push(id);
+        }
+        list.drain(kept..count);
+        self.gaps.list = list;
     }
 
     /// A finer group of the one that is being looked at would be there if it were in view. Without it that is off by `px`
     /// pixels. Returns after how many metres it may come into view.
     pub(crate) fn waits_for_view(&mut self, cell: u32, bx: &Box3, px: f32) -> f32 {
         // Otherwise the card names what it sees.
-        if !self.winners.by_view || !self.cfg.fill_gaps || self.cfg.sabotage == Sabotage::ForgetGaps {
+        if !self.winners.by_view || self.cfg.fill_gaps == Fill::Moved {
             return f32::MAX;
         }
         let at = self.local(cell);

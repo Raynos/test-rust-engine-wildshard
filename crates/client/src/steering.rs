@@ -2,7 +2,7 @@
 //! smaller pools without a card, both ask here, so what the one finds out holds for the other.
 
 use gpu::rows::PoolSizes;
-use stream::Config;
+use stream::{Config, Fill};
 
 use crate::needs::{BUDGETS, SEATS};
 
@@ -27,9 +27,14 @@ pub fn config(sizes: &PoolSizes, shapes: u32, detail: f32, (back, view): (f32, b
         limit_px: usual.limit_px / detail,
         back_px_per_s: back,
         view_first: view,
-        // In a phone's pool what comes back takes the room of something else: models in Sky Reach lost 15 % of their
-        // distance. Nobody has tried the middle one.
-        fill_gaps: sizes.pages >= PoolSizes::LAPTOP.pages,
+        // Without it mountains stay cones after a turn, on a phone too. But in a phone's pool what comes back during a turn
+        // takes the room of something else: models in Sky Reach lost 15 % of their distance. So there it waits until the
+        // camera rests, and takes only what is free. Nobody has tried the middle pool.
+        fill_gaps: match sizes.pages {
+            n if n >= PoolSizes::LAPTOP.pages => Fill::InTurns,
+            n if n <= PoolSizes::SMALL.pages => Fill::AtRest,
+            _ => Fill::Moved,
+        },
         // Nine tenths of the card's own lists. When they are full all the same, they leave out the
         // farthest things by themselves.
         view_tris: 0.9 * 96.0 * sizes.placed as f32,
@@ -52,9 +57,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_the_largest_pool_has_room_for_what_was_let_go() {
+    fn a_phone_fills_gaps_only_at_rest() {
         let fills = |sizes: &PoolSizes| config(sizes, 0, 1.0, (0.0, true)).fill_gaps;
-        assert!(!fills(&PoolSizes::SMALL) && !fills(&PoolSizes::MIDDLE));
-        assert!(fills(&PoolSizes::LAPTOP));
+        assert_eq!([&PoolSizes::SMALL, &PoolSizes::MIDDLE, &PoolSizes::LAPTOP].map(fills), [Fill::AtRest, Fill::Moved, Fill::InTurns]);
     }
 }
