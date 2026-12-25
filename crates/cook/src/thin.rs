@@ -19,9 +19,9 @@ const WIDEST: f32 = 1.0;
 const LONG: f32 = 3.0;
 /// Of an error, which is 1.7 pixels: what is slimmer can't be made out, and isn't looked at.
 const FAINTEST: f32 = 0.1;
-/// The same from 1 km on, where the cook lets go what is slimmer than half a pixel.
-const FAR_FAINTEST: f32 = 0.5 / 1.7;
-const FAR: f32 = 0.99;
+/// The same from 500 m on, where the cook lets go what is slimmer than two pixels.
+const FAR_FAINTEST: f32 = 2.0 / 1.7;
+const FAR: f32 = 0.495;
 /// Of the width at the finest step, so much has to be left.
 const LEFT: f32 = 0.5;
 

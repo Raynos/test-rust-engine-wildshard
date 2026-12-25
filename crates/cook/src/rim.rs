@@ -158,6 +158,23 @@ impl Rim {
     }
 }
 
+/// The open borders that a cook has named, out of what it said. With them held from the start (`Options::open`) the first
+/// round is what else would be the last, to the byte, if pack and cook are the same.
+pub fn named(said: &str) -> Result<Vec<crate::prove::Gap>, String> {
+    let one = |l: &str| -> Option<crate::prove::Gap> {
+        let (half, l) = l.split_once(" m, side ")?;
+        let (side, l) = l.split_once(", from ")?;
+        let (a, l) = l.split_once(" to ")?;
+        let (b, l) = l.split_once(" m, at ")?;
+        let error = l.strip_suffix(" m of error")?;
+        let n = |v: &str| v.parse().ok();
+        Some(crate::prove::Gap { half: n(half)?, side: side.parse().ok().filter(|s| *s < 4)?, along: [n(a)?, n(b)?], error: n(error)? })
+    };
+    let lines = said.lines().filter(|l| l.contains(": open at "));
+    let list = lines.map(|l| l.split_once(": open at ").and_then(|p| one(p.1.trim_end())).ok_or_else(|| format!("no open border: {l}")));
+    list.collect()
+}
+
 /// Cooks a pack, and again with the outline held where the proof finds a border open, until none is or `ROUNDS` are
 /// over. Says what was held. A border that the pack itself leaves open can't be shut like that. `first` is the file that
 /// this very cook has made of the pack before, with the same options: then the first round is only the proof.
@@ -180,7 +197,7 @@ pub fn cook_shut(pack: &[u8], options: &crate::Options, first: Option<Vec<u8>>) 
             return Ok((file, report + "\n" + &said));
         }
         for g in &proof.gaps {
-            let line = format!("round {round}: open at {} m, side {}, from {:.0} to {:.0} m, at {} m of error\n", g.half, g.side, g.along[0], g.along[1], g.error);
+            let line = format!("round {round}: open at {} m, side {}, from {} to {} m, at {} m of error\n", g.half, g.side, g.along[0], g.along[1], g.error);
             if options.progress {
                 eprint!("cook: {line}");
             }

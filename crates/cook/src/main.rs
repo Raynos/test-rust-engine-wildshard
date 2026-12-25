@@ -160,8 +160,12 @@ fn run(args: &[String]) -> Result<(), String> {
             println!("{}", world.report);
             Ok(())
         }
-        [input, output, how @ ..] if how.iter().all(|h| h == "rounded" || h == "shut" || h.starts_with("shut=")) => {
-            let options = cook::Options { progress: true, rounded: how.iter().any(|h| h == "rounded"), ..Default::default() };
+        [input, output, how @ ..] if how.iter().all(|h| h == "rounded" || h == "shut" || h.starts_with("shut=") || h.starts_with("held=")) => {
+            let mut options = cook::Options { progress: true, rounded: how.iter().any(|h| h == "rounded"), ..Default::default() };
+            // `held=<file>`: the open borders that an earlier cook named, one a line as it said them, held from the start.
+            if let Some(h) = how.iter().find_map(|h| h.strip_prefix("held=")) {
+                options.open = cook::rim::named(&String::from_utf8_lossy(&read(h)?))?;
+            }
             let pack = read(input)?;
             // `shut`: cooks again where a border opens, with the outline held there. As many cooks more as that takes.
             // `shut=<file>`: that file is what this cook made of the pack before, so the first one is done.
@@ -173,7 +177,7 @@ fn run(args: &[String]) -> Result<(), String> {
             println!("{report}");
             Ok(())
         }
-        _ => Err("usage: cook <in.wspack> <out.wshard> [rounded] [shut or shut=<the file it made before>] | cook check <file.wshard> | cook border <file.wshard> \
+        _ => Err("usage: cook <in.wspack> <out.wshard> [rounded] [shut or shut=<the file it made before>] [held=<open borders>] | cook check <file.wshard> | cook border <file.wshard> \
                   | cook compare <old.wshard> <new.wshard> \
                   | cook world <layout.json> <out.wsworld> | cook pieces <in.wspack> \
                   | cook repack <in.wshard> <out.wshard> [alone] | cook renew <in.wshard> <out.wshard> [its pack, for smaller pictures] [--near-first] \

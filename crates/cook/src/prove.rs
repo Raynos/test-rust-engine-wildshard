@@ -55,6 +55,8 @@ struct Tree {
     next: Vec<Vec<u32>>,
     origin: Vec3,
     step: f32,
+    /// The model's own, as the file has it.
+    sphere: [f32; 4],
     far_error: f32,
     /// A model other than the zone is drawn only once this group is loaded.
     top: u32,
@@ -160,6 +162,40 @@ fn canonical(t: Tri) -> Option<Tri> {
     })
 }
 
+/// The card leaves out a cluster whose ball is out of view or behind something. So the ball has to hold each of its points,
+/// where it is and where it goes: then it holds all between them. A 32-bit number may round the middle by a little.
+fn points_in_ball(c: &format::Cluster, points: &[format::Point]) -> Result<(), String> {
+    let (mid, step) = (c.center.map(f64::from), 2f64.powi(-(c.grid_log2 as i32)));
+    let most = c.radius as f64 + 2e-7 * mid.iter().fold(0.0, |a: f64, v| a.max(v.abs()));
+    for q in &points[c.first_point as usize..][..c.point_count as usize] {
+        for v in [q, &points[q.target() as usize]] {
+            let p = v.pos();
+            let off = (0..3).map(|k| (c.origin[k] as f64 + p[k] as f64 * step - mid[k]).powi(2)).sum::<f64>().sqrt();
+            if off > most {
+                return Err(format!("group {}: a point is {off} m from the middle of its cluster's ball, which is {} m wide", c.group, c.radius));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The same for a page of copies, which goes as a whole: its ball has to hold each copy's.
+fn copies_in_ball(page: &[u8], ball: [f32; 4], trees: &[Tree]) -> Result<(), String> {
+    let (runs, list) = Page::parse_instances(page).map_err(|e| e.to_string())?;
+    let (mid, wide) = (glam::DVec3::new(ball[0] as f64, ball[1] as f64, ball[2] as f64), ball[3] as f64);
+    for r in runs {
+        let own = trees[r.model as usize].sphere.map(f64::from);
+        for i in &list[r.first as usize..][..r.count as usize] {
+            let [x, y, z, big] = crate::cook::ball_of_copy(i, own);
+            let reach = glam::DVec3::new(x, y, z).distance(mid) + big;
+            if reach > wide * 1.00001 + 0.001 {
+                return Err(format!("model {}: a copy at {:?} reaches {reach} m from the middle of its page's ball, which is {wide} m wide", r.model, i.pos));
+            }
+        }
+    }
+    Ok(())
+}
+
 impl Prover {
     pub fn new(file: &[u8]) -> Result<Self, String> {
         Self::open(file, true)
@@ -187,6 +223,7 @@ impl Prover {
                 next: vec![],
                 origin: Vec3::from(m.origin),
                 step: 2f32.powi(-m.grid_log2),
+                sphere: m.sphere,
                 far_error: s.far.header.error,
                 top: m.top,
             })
@@ -217,6 +254,10 @@ impl Prover {
         }
         for (page, e) in bytes.as_chunks::<{ format::PAGE_SIZE }>().0.iter().zip(s.tables.pages.iter())
         {
+            // Copies on a mover have their places in its frame, and the page doesn't go by their ball.
+            if e.kind == format::page_kind::INSTANCES && Page::header(page).is_ok_and(|h| h.mover < 0) {
+                copies_in_ball(page, e.sphere, &trees)?;
+            }
             if e.kind != format::page_kind::GEOMETRY {
                 continue;
             }
@@ -228,6 +269,7 @@ impl Prover {
                 {
                     return Err("a cluster uses another grid than its model".into());
                 }
+                points_in_ball(c, p.points)?;
                 let first = tree.points.len() as u32;
                 let at = c.first_point as usize;
                 for q in &p.points[at..at + c.point_count as usize] {
@@ -269,6 +311,7 @@ impl Prover {
         };
         p.check_ends(looks)?;
         p.check_strays()?;
+        p.check_spheres()?;
         p.stats = Stats::default();
         Ok(p)
     }
@@ -332,10 +375,50 @@ impl Prover {
         Ok(())
     }
 
+    /// A model's sphere has to hold every point of its at every step, and the spheres of all its groups. The page looks no
+    /// further than its edge: which parts can be wanted at all, whether it is on the screen, whether something hides it.
+    fn check_spheres(&self) -> Result<(), String> {
+        let inside = |tree: &Tree, at: Vec3, r: f32| {
+            let [x, y, z, all] = tree.sphere;
+            at.distance(Vec3::new(x, y, z)) + r <= all + all * 2e-6 + 1e-4
+        };
+        for (i, g) in self.groups.iter().enumerate().filter(|(_, g)| g.model > 0 && g.flags & group_flags::BATCH == 0) {
+            let [x, y, z, r] = g.sphere;
+            if !inside(&self.trees[g.model as usize], Vec3::new(x, y, z), r) {
+                return Err(format!("model {}: the sphere of group {i}, {:?}, reaches out of the model's, {:?}", g.model, g.sphere, self.trees[g.model as usize].sphere));
+            }
+        }
+        let place = |tree: &Tree, p: [u32; 3]| tree.origin + Vec3::from(p.map(|v| v as f32)) * tree.step;
+        let out = self.trees.par_iter().filter(|t| t.model > 0).find_map_any(|t| {
+            let p = t.points.iter().flat_map(|p| [p.own, p.to]).map(|p| place(t, p)).find(|&p| !inside(t, p, 0.0))?;
+            Some(format!("model {}: a point at {p:?} lies outside its sphere {:?}", t.model, t.sphere))
+        });
+        out.map_or(Ok(()), Err)
+    }
+
+    /// Whether a model's group is nothing but loose cards with cut-out edges and what little stands behind them: a bush, as
+    /// `Set::cards` knows it. It is a cloud as a crown is, so its cards may be as large and as far apart as leaves.
+    fn card_cloud(&self, group: u32) -> bool {
+        self.trees.iter().filter(|t| t.model > 0).any(|tree| {
+            let of: Vec<&C> = tree.clusters.iter().filter(|c| c.group == group).collect();
+            let tris: Vec<[[u32; 3]; 3]> =
+                of.iter().flat_map(|c| c.tris.iter().map(|t| t.map(|v| tree.points[c.first as usize + v as usize].own))).collect();
+            let area = |t: &[[u32; 3]; 3]| {
+                let [a, b, c] = t.map(|p| Vec3::from(p.map(|v| v as f32)));
+                (b - a).cross(c - a).length()
+            };
+            let keys: Vec<[u64; 3]> = tris.iter().map(|t| t.map(crate::mesh::pos_key)).collect();
+            let cards = crate::mesh::hanging(&keys).into_iter().filter(|p| p.len() <= crate::scene::CARD_TRIANGLES);
+            let of_cards: f32 = cards.flatten().map(|t| area(&tris[t])).sum();
+            !of.is_empty() && of.iter().all(|c| c.flags & cluster_flags::MASK != 0) && of_cards > 0.8 * tris.iter().map(area).sum::<f32>()
+        })
+    }
+
     /// Every group must turn into something no further away than its error allows. Leaves may
     /// be as large as their rule says. From the 0.25 m step on, a shape that is still too heavy
     /// may stray further to get few enough triangles.
     fn check_strays(&self) -> Result<(), String> {
+        let mut clouds: std::collections::BTreeMap<u32, (usize, f32)> = Default::default();
         for (g, far, crown) in self.strays() {
             let r = &self.groups[g as usize];
             let stretch = match r.tier {
@@ -345,7 +428,10 @@ impl Prover {
             };
             let most = if crown { stretch.max(crate::dag::CARD as f32) } else { stretch };
             let slack = 2.0 * self.trees[r.model as usize].step / r.error;
-            if far > most * 1.02 + slack {
+            if far > most * 1.02 + slack && far <= crate::dag::CARD as f32 * 1.02 + slack && self.card_cloud(g) {
+                let c = clouds.entry(r.model as u32).or_default();
+                *c = (c.0 + 1, c.1.max(far));
+            } else if far > most * 1.02 + slack {
                 return Err(format!(
                     "model {}: group {g} is replaced at an error of {} m, but part of it is {} m \
                      from what it becomes",
@@ -354,6 +440,9 @@ impl Prover {
                     far * r.error
                 ));
             }
+        }
+        for (model, (n, far)) in clouds {
+            eprintln!("cook: model {model} is a bush of cards: {n} of its groups may stray as far as leaves, at most {far:.1} times their error");
         }
         Ok(())
     }
@@ -1273,6 +1362,7 @@ mod tests {
         let mut t = Tree {
             model: 0,
             points: vec![],
+            sphere: [0.0, 0.0, 0.0, 1e9],
             clusters: vec![],
             next: vec![],
             origin: Vec3::ZERO,
@@ -1316,6 +1406,20 @@ mod tests {
         let groups = [group(16.0), group(8.0), group(8.0), group(4.0)];
         t.link();
         t.check(&vec![0.0; 4], &groups, Sabotage::None).map(|r| r.0)
+    }
+
+    #[test]
+    fn a_point_outside_its_ball_is_found() {
+        let mut c = format::Cluster { center: [100.0, 0.0, 0.0], radius: 1.0, origin: [99.0, 0.0, 0.0], grid_log2: 8, point_count: 1, ..Default::default() };
+        // Two points, 1 m to either side of the middle; the first goes to the second.
+        let at = |x: u32, to: u32| format::Point::new([x, 0, 0], to);
+        let points = [at(0, 1), at(512, 1)];
+        assert!(points_in_ball(&c, &points).is_ok());
+        c.radius = 0.99;
+        assert!(points_in_ball(&c, &points).is_err());
+        // The point itself is inside, but where it goes isn't.
+        (c.center[0], c.radius) = (99.5, 1.0);
+        assert!(points_in_ball(&c, &points).is_err());
     }
 
     #[test]

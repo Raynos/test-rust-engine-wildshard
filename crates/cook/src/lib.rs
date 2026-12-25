@@ -10,6 +10,7 @@ pub mod cook;
 pub mod dag;
 pub mod evaluate;
 pub mod fields;
+pub mod gaps;
 pub mod ground;
 pub mod levels;
 pub mod light;

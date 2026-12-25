@@ -64,11 +64,23 @@ pub struct Goal {
     /// Near by, whatever is narrower than `SLIM` errors keeps its width, long or not, and no place may lose what is seen
     /// of it. That holds best, but further away a zone would have several times the triangles.
     pub near: bool,
+    /// Without `parts`, say how wide what went is: see `Simplified::let_go`. A branch that shrinks to a line is as near to the
+    /// first shape as a line can be, so the error alone knows nothing of it.
+    pub tells: bool,
+    /// Strips thicker than this many pixels keep `STRIP` of their thickness; an error is 1.7 pixels. None do at 0.
+    pub strip: f64,
+    /// The error the shape has already, and the least its step will get: it is drawn from as near as what comes out of that,
+    /// often half as far away as its budget says. There a gap has to be looked for.
+    pub own: f64,
+    pub least: f64,
+    /// In pixels: a gap in what is narrower than this is nobody's care.
+    pub seen: f64,
 }
 
 /// A surface is looked at from these sides, to tell whether a thin part is still there from each.
 const SIDES: usize = 9;
-type Seen = [f64; SIDES];
+/// What is seen from each, and then the six numbers of a matrix that says it for any side: see `thin_side`.
+type Seen = [f64; SIDES + 6];
 /// Of what a place and its neighbours showed from a side at first, this much must be left. A round post that has become
 /// a prism of three faces shows 0.8 of it, one that is flat shows nothing from its edge.
 const LEFT: f64 = 0.6;
@@ -81,6 +93,10 @@ const ROOF: f64 = 0.98;
 const SLOPE: f64 = 0.6;
 /// ... and at most this from one of the sides halfway up, where one looks along it. Not so a rail: it is as wide from all of them.
 const EDGE: f64 = 0.45;
+/// This much must be left of the thickness of a strip that is thicker than half a pixel, whichever way it stands. The nine
+/// sides miss one that is turned by 20 degrees: from there its face hides that its edge is gone, and from its edge one sees
+/// nothing but dots, as of Mossgate's glowing threads.
+const STRIP: f64 = 0.67;
 /// Sides from which less than this share of the most is seen don't count: a board may become a sheet.
 /// Near by only if what goes is lower than half a pixel, too.
 const NARROW: f64 = 0.4;
@@ -93,7 +109,24 @@ const RIDGE: f64 = 0.35;
 /// What a triangle shows from each side, by its normal times twice its area.
 fn seen_of(n: DVec3) -> Seen {
     let h = std::f64::consts::FRAC_1_SQRT_2;
-    [n.x, n.y, n.z, (n.x + n.y) * h, (n.x - n.y) * h, (n.x + n.z) * h, (n.x - n.z) * h, (n.y + n.z) * h, (n.y - n.z) * h].map(f64::abs)
+    let [a, b, c, d, e, f, g, i, k] = [n.x, n.y, n.z, (n.x + n.y) * h, (n.x - n.y) * h, (n.x + n.z) * h, (n.x - n.z) * h, (n.y + n.z) * h, (n.y - n.z) * h].map(f64::abs);
+    let m = n / n.length().max(1e-300);
+    [a, b, c, d, e, f, g, i, k, n.x * m.x, n.y * m.y, n.z * m.z, n.x * m.y, n.x * m.z, n.y * m.z]
+}
+
+/// How much is seen of a strip from its face, and from its edge: the largest and the second of the matrix' three own values.
+fn thin_side(s: &Seen) -> (f64, f64) {
+    let [xx, yy, zz, xy, xz, yz] = std::array::from_fn(|i| s[SIDES + i]);
+    let mean = (xx + yy + zz) / 3.0;
+    let (a, b, c) = (xx - mean, yy - mean, zz - mean);
+    let p = ((a * a + b * b + c * c + 2.0 * (xy * xy + xz * xz + yz * yz)) / 6.0).sqrt();
+    if p <= 1e-12 * mean.abs() || p == 0.0 {
+        return (mean, mean);
+    }
+    let det = a * (b * c - yz * yz) - xy * (xy * c - yz * xz) + xz * (xy * yz - b * xz);
+    let turn = (det / (2.0 * p * p * p)).clamp(-1.0, 1.0).acos() / 3.0;
+    let (most, least) = (mean + 2.0 * p * turn.cos(), mean + 2.0 * p * (turn + std::f64::consts::TAU / 3.0).cos());
+    (most, 3.0 * mean - most - least)
 }
 
 /// From this many metres of budget on, the outline that both sides of a border share is the skyline.
@@ -109,9 +142,7 @@ pub struct Simplified {
     pub tris: Vec<[u32; 3]>,
     /// Grid steps between the shapes, at any point of the morph. Measured by sampling.
     pub error: f64,
-    /// Whether anything of it was slim, and could be made out.
-    pub slim: bool,
-    /// The widest that went because it's faint, in grid steps: see `Goal::faint`.
+    /// The widest that went, in grid steps, because it's faint, see `Goal::faint`, or because nobody looks after it, see `Goal::tells`.
     pub let_go: f64,
     /// By triangle of the input: it is no more, though the piece it belonged to still is.
     lost: Vec<bool>,
@@ -281,6 +312,12 @@ pub fn simplify(
         for (l, e) in w.locked.iter_mut().zip(&extra) {
             *l |= e;
         }
+        // Which triangles belong to something narrow, before anything moves.
+        let narrow: Vec<bool> = if goal.parts && goal.target.is_none() && w.some_slim {
+            (0..mesh.tris.len() as u32).map(|t| w.corners(t).iter().all(|&p| !w.faint[p] && w.wide[p] < SLIM * goal.budget)).collect()
+        } else {
+            Vec::new()
+        };
         w.run(true);
         w.vanish();
         w.join();
@@ -319,7 +356,24 @@ pub fn simplify(
         let out = w.finish();
         let limit = if goal.target.is_some() { f64::INFINITY } else { goal.budget * stretch };
         match measure(mesh, &fine, &fine_tree, &ridges, &out, limit, goal.rough) {
-            Ok(error) => return Some(Simplified { error, ..out }),
+            Ok(error) => {
+                // Where a gap can be seen the points stay. After the last round it's as it is.
+                let pixel = (goal.own + error).max(goal.least).min(goal.budget) / 1.7;
+                let open = if round < 7 && narrow.contains(&true) {
+                    let moved: Vec<_> = mesh.tris.iter().map(|t| t.map(|v| grid_vec(out.pos[out.to[v as usize] as usize]).as_vec3())).collect();
+                    crate::gaps::gaps(&fine, &moved, &narrow, pixel as f32, goal.seen as f32)
+                } else {
+                    Vec::new()
+                };
+                extra.resize(w.at.len(), false);
+                let mut news = false;
+                for v in open.into_iter().flat_map(|t| mesh.tris[t as usize]) {
+                    news |= !std::mem::replace(&mut extra[w.place[v as usize] as usize], true);
+                }
+                if !news {
+                    return Some(Simplified { error, ..out });
+                }
+            }
             Err(mut misses) => {
                 extra.resize(w.at.len(), false);
                 misses.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
@@ -579,7 +633,7 @@ impl<'a> Work<'a> {
             normal,
             around,
             to: (0..n as u32).collect(),
-            first: vec![[0.0; SIDES]; if goal.parts { keys.len() } else { 0 }],
+            first: vec![[0.0; SIDES + 6]; if goal.parts { keys.len() } else { 0 }],
             now: vec![],
             whole: vec![false; mesh.tris.len()],
             strict: vec![1.0; if goal.parts { keys.len() } else { 0 }],
@@ -594,7 +648,8 @@ impl<'a> Work<'a> {
             w.strict = all.iter().map(|a| a.0).collect();
             let limit = goal.faint * goal.budget;
             w.wide = all.iter().map(|a| a.1).collect();
-            w.some_slim = all.iter().any(|a| a.0 > 1.0);
+            // Without `stays` what is faint is nobody's care.
+            w.some_slim = all.iter().any(|a| a.0 > 1.0 && (goal.stays || a.1 >= limit));
             w.faint = all.iter().map(|a| a.1 < limit).collect();
             w.dust = all.iter().map(|a| a.1 < 0.5 * limit).collect();
             w.slim = (0..keys.len()).map(|p| goal.near || all[p].2 || w.board(p)).collect();
@@ -610,6 +665,9 @@ impl<'a> Work<'a> {
                 c.iter().for_each(|&k| add(&mut w.first[k], &s, 1.0 / 3.0));
             }
             w.now = w.first.clone();
+        }
+        if goal.tells {
+            w.wide = (0..keys.len()).map(|p| w.width(p, goal.budget).1).collect();
         }
         w.fill_quadrics();
         w.beside = (0..w.at.len()).map(|p| w.near_sides(p)).collect();
@@ -1032,7 +1090,15 @@ impl<'a> Work<'a> {
     /// Also its width, if that's less than `SLIM` errors, and whether it's slim at all.
     fn strictness(&self, p: usize) -> (f64, f64, bool) {
         let wide = SLIM * self.goal.budget;
-        let mut width = self.width(p, wide).1;
+        // A ring of which one sees half is as wide as it is high: then look at less of it.
+        let mut width = f64::MAX;
+        for part in if self.goal.near { &[1.0, 0.5, 0.25][..] } else { &[1.0] } {
+            width = self.width(p, part * wide).1;
+            if width < part * wide {
+                break;
+            }
+            width = f64::MAX;
+        }
         // What bends looks wider the further one looks.
         for _ in 0..3 {
             if width >= wide {
@@ -1250,7 +1316,7 @@ impl<'a> Work<'a> {
         list.extend([p, q]);
         list.sort_unstable();
         list.dedup();
-        let (mut first, mut now) = ([0.0; SIDES], [0.0; SIDES]);
+        let (mut first, mut now) = ([0.0; SIDES + 6], [0.0; SIDES + 6]);
         for &k in &list {
             add(&mut first, &self.first[k], 1.0);
             add(&mut now, &self.now[k], 1.0);
@@ -1280,6 +1346,17 @@ impl<'a> Work<'a> {
         } else {
             (LEFT, NARROW * most)
         };
+        if self.goal.strip > 0.0 {
+            // Wider than `SLIM` errors is wide enough to be counted as just that.
+            let wide = self.wide[p].min(self.wide[q]).min(SLIM * self.goal.budget);
+            let (face, edge) = thin_side(&first);
+            if wide * edge > self.goal.strip / 1.7 * self.goal.budget * face {
+                let after = thin_side(&after).1;
+                if after < STRIP * edge && after < thin_side(&now).1 {
+                    return false;
+                }
+            }
+        }
         (0..SIDES).all(|i| first[i] < narrow || after[i] >= left * first[i] || after[i] >= now[i])
     }
     /// Whether every triangle that would move keeps the way it faces.
@@ -1348,7 +1425,7 @@ impl<'a> Work<'a> {
             }
         }
         if self.goal.parts {
-            let first = std::mem::replace(&mut self.first[p], [0.0; SIDES]);
+            let first = std::mem::replace(&mut self.first[p], [0.0; SIDES + 6]);
             add(&mut self.first[q], &first, 1.0);
             self.strict[q] = self.strict[q].max(self.strict[p]);
             for t in self.around[p].clone() {
@@ -1641,12 +1718,17 @@ impl<'a> Work<'a> {
             to,
             tris: self.tris.iter().zip(&self.alive).filter(|t| *t.1).map(|t| *t.0).collect(),
             error: 0.0,
-            slim: self.some_slim,
             let_go: self.let_go(),
             lost: self.lost(),
         }
     }
     fn let_go(&self) -> f64 {
+        if self.goal.tells {
+            let drawn: Vec<[glam::Vec3; 3]> = (0..self.alive.len() as u32).filter(|&t| self.alive[t as usize]).map(|t| self.corners(t).map(|p| self.pos[p].as_vec3())).collect();
+            let (tree, budget) = (Bvh::new(&drawn), self.goal.budget as f32);
+            let first = |p: usize| grid_vec(self.mesh.verts[self.at[p][0] as usize].pos).as_vec3();
+            return (0..self.at.len()).filter(|&p| tree.near_enough(first(p), budget, budget).is_none()).map(|p| self.wide[p]).fold(0.0, f64::max);
+        }
         if !self.goal.parts || self.goal.target.is_some() {
             return 0.0;
         }
@@ -1802,6 +1884,11 @@ mod tests {
             faint: 0.05,
             stays: true,
             near: false,
+            tells: false,
+            strip: 0.0,
+            own: 0.0,
+            least: budget,
+            seen: 0.5,
         }
     }
     fn made(mesh: &Mesh, locked: &dyn Fn(u64) -> bool, goal: Goal) -> Vec<[Vert; 3]> {
@@ -1904,12 +1991,13 @@ mod tests {
         });
         Mesh::build(faces)
     }
-    /// How much of a rectangle has something in front of it along x (0), y (1) or z (2), looked at every so many steps.
-    fn shut(tris: &[[Vert; 3]], along: usize, size: [u32; 2], every: u32) -> f64 {
+    /// How much of a rectangle has something in front of it along x (0), y (1) or z (2), looked at every so many steps, but not
+    /// nearer to its edge than `inside`.
+    fn shut(tris: &[[Vert; 3]], along: usize, size: [u32; 2], every: u32, inside: u32) -> f64 {
         let (u, v) = ((along + 1) % 3, (along + 2) % 3);
-        let (nu, nv) = (size[0] / every, size[1] / every);
+        let (nu, nv) = ((size[0] - 2 * inside) / every, (size[1] - 2 * inside) / every);
         let seen = |i: u32, k: u32| {
-            let c = [i, k].map(|n| (WIDE + n * every + every / 2) as f64 + 0.31);
+            let c = [i, k].map(|n| (WIDE + inside + n * every + every / 2) as f64 + 0.31);
             tris.iter().any(|t| {
                 let p = t.map(|q| [q.pos[u] as f64 - c[0], q.pos[v] as f64 - c[1]]);
                 let s: [f64; 3] = std::array::from_fn(|n| p[n][0] * p[(n + 1) % 3][1] - p[n][1] * p[(n + 1) % 3][0]);
@@ -1929,12 +2017,108 @@ mod tests {
             let mut mesh = boxes(&list);
             for budget in [125.0, 250.0, 500.0] {
                 let left = made(&mesh, &|_| false, Goal { near: true, stays: false, ..goal(budget, true) });
-                let shut = shut(&left, along, size, 50);
+                let shut = shut(&left, along, size, 50, 0);
                 println!("{what} at {budget}: {shut:.3} shut with {} triangles", left.len());
                 assert!(shut > least, "{what} at {budget}: only {shut:.3} of it is left with {} triangles", left.len());
                 mesh = Mesh::build(left.into_iter());
             }
         }
+    }
+
+    /// Threads as they glow in Mossgate: 1.2 cm thick, 7 cm wide and 33 cm long, turned every which way. From the edge all are
+    /// more than half a pixel wide until 41 m, and before the rule those that stood between the nine sides had half of it at 16 m.
+    #[test]
+    fn a_strip_keeps_its_thickness_whichever_way_it_stands() {
+        for (degrees, budget) in [0.0f64, 11.0, 22.5, 30.0, 45.0, 67.0, 80.0].into_iter().flat_map(|d| [15.6, 31.2].map(|b| (d, b))) {
+            let turned = |v: &Vert, a: f64| {
+                let [x, z] = [0, 2].map(|k| v.pos[k] as f64 - WIDE as f64);
+                let (sin, cos) = a.to_radians().sin_cos();
+                [x * cos - z * sin, z * cos + x * sin]
+            };
+            let strip = boxes(&[[[0, 0, 0], [700, 3300, 120]]]);
+            let mesh = Mesh::build(strip.tris.iter().map(|t| {
+                t.map(|v| {
+                    let v = strip.verts[v as usize];
+                    let [x, z] = turned(&v, degrees).map(|k| (k + WIDE as f64).round() as u32);
+                    Vert { pos: [x, v.pos[1], z], ..v }
+                })
+            }));
+            let left = made(&mesh, &|_| false, Goal { near: true, stays: false, strip: 0.5, ..goal(budget * 10.0, true) });
+            // From its edge, at 50 heights: how wide it looks there.
+            let across = |y: f64| {
+                let mut r = [f64::MAX, f64::MIN];
+                for t in &left {
+                    let p = t.map(|v| glam::DVec2::new(v.pos[1] as f64, turned(&v, -degrees)[1]));
+                    for (a, b) in [(0, 1), (1, 2), (2, 0)].map(|(a, b)| (p[a], p[b])) {
+                        if (a.x - y) * (b.x - y) < 0.0 {
+                            let z = a.y + (b.y - a.y) * (y - a.x) / (b.x - a.x);
+                            r = [r[0].min(z), r[1].max(z)];
+                        }
+                    }
+                }
+                (r[1] - r[0]).max(0.0)
+            };
+            let thick = (0..50).map(|i| across(WIDE as f64 + 33.3 + i as f64 * 66.0)).sum::<f64>() / 50.0;
+            println!("{degrees} degrees at {budget} mm: {thick:.0} of 120 thick with {} triangles", left.len());
+            assert!(thick > 0.67 * 120.0, "{degrees} degrees at {budget} mm: {thick:.0} of 120 thick with {} triangles", left.len());
+        }
+    }
+
+    /// A ring of Mossgate's, as its author made it: 85 cm across, 6 cm wide and 2.4 thick. From 62 m on it was open at the top,
+    /// seven pixels of it.
+    #[test]
+    #[rustfmt::skip]
+    fn a_ring_stays_closed() {
+        // In millimetres.
+        const POINTS: [[i32; 3]; 48] = [
+            [-330, 425, 268], [-314, 425, 285], [-287, 213, 230], [-287, 638, 230], [-285, 425, 229], [-271, 213, 248], [-271, 638, 248], [-270, 425, 246],
+            [-248, 242, 196], [-248, 607, 196], [-232, 242, 215], [-232, 607, 215], [-169, 57, 129], [-169, 793, 129], [-153, 57, 147], [-153, 793, 147],
+            [-146, 109, 109], [-146, 741, 109], [-131, 109, 128], [-131, 741, 128], [-8, 0, -9], [-8, 61, -9], [-8, 790, -9], [-8, 850, -9],
+            [8, 0, 9], [8, 61, 9], [8, 790, 9], [8, 850, 9], [131, 109, -128], [131, 741, -128], [146, 109, -109], [146, 741, -109],
+            [153, 57, -147], [153, 793, -147], [169, 57, -129], [169, 793, -129], [232, 242, -215], [232, 607, -215], [248, 242, -196], [248, 607, -196],
+            [270, 425, -246], [271, 213, -248], [271, 638, -248], [285, 425, -229], [287, 213, -230], [287, 638, -230], [315, 425, -285], [331, 425, -268],
+        ];
+        const TRIS: [[u8; 3]; 96] = [
+            [32, 20, 28], [34, 24, 32], [20, 32, 24], [24, 34, 25], [21, 28, 20], [30, 25, 34], [28, 21, 30], [25, 30, 21], [25, 18, 24], [30, 38, 28],
+            [21, 16, 25], [20, 12, 21], [16, 21, 12], [18, 25, 16], [24, 14, 20], [14, 24, 18], [12, 20, 14], [18, 10, 14], [16, 8, 18], [10, 18, 8],
+            [12, 2, 16], [8, 16, 2], [14, 5, 12], [5, 14, 10], [2, 12, 5], [10, 7, 5], [8, 4, 10], [7, 10, 4], [2, 0, 8], [4, 8, 0],
+            [5, 1, 2], [1, 5, 7], [0, 2, 1], [7, 11, 1], [4, 9, 7], [11, 7, 9], [0, 3, 4], [9, 4, 3], [1, 6, 0], [6, 1, 11],
+            [3, 0, 6], [11, 19, 6], [9, 17, 11], [19, 11, 17], [3, 13, 9], [17, 9, 13], [6, 15, 3], [15, 6, 19], [13, 3, 15], [19, 26, 15],
+            [17, 22, 19], [26, 19, 22], [13, 23, 17], [22, 17, 23], [15, 27, 13], [27, 15, 26], [23, 13, 27], [26, 31, 27], [22, 29, 26], [31, 26, 29],
+            [28, 36, 32], [36, 28, 38], [38, 43, 36], [34, 44, 30], [38, 30, 44], [32, 41, 34], [41, 32, 36], [44, 34, 41], [40, 36, 43], [36, 40, 41],
+            [43, 39, 40], [29, 37, 31], [39, 31, 37], [37, 40, 39], [29, 22, 33], [23, 33, 22], [44, 47, 38], [43, 38, 47], [40, 37, 46], [46, 41, 40],
+            [41, 46, 44], [47, 44, 46], [37, 29, 42], [42, 46, 37], [33, 42, 29], [46, 42, 47], [47, 45, 43], [45, 47, 42], [42, 33, 45], [39, 43, 45],
+            [31, 39, 35], [45, 35, 39], [35, 27, 31], [35, 45, 33], [33, 23, 35], [27, 35, 23],
+        ];
+        let at = |i: u8| plain(POINTS[i as usize].map(|v| (WIDE as i32 + v * 10) as u32));
+        let mesh = Mesh::build(TRIS.iter().map(|t| t.map(at)));
+        // From 125 mm on it was taken for something wide, since one sees half of it from any of its points. In the zone, with its
+        // light and corners as they are, that opened it.
+        let surfaces = [Surface { material: 0, space: 0, flags: 0 }];
+        for budget in [312.0, 625.0, 1250.0] {
+            let own = Goal { near: true, stays: false, strip: 1.0, ..goal(budget, true) };
+            let w = Work::new(&mesh, &surfaces, &|_| false, own);
+            assert!(w.some_slim && w.wide.iter().all(|w| *w < 1500.0), "at {budget}: {:?}", w.wide);
+        }
+        let mut worst = 0.0f64;
+        for (budget, strip) in [31.2, 45.0, 62.5, 90.0, 125.0].into_iter().flat_map(|b| [0.5, 1.0].map(|s| (b, s))) {
+            let left = made(&mesh, &|_| false, Goal { near: true, stays: false, strip, ..goal(budget * 10.0, true) });
+            // Turned by 39 degrees, one sees it from its front.
+            let (sin, cos) = 39.0f64.to_radians().sin_cos();
+            let flat = left.iter().map(|t| t.map(|v| grid_vec(v.pos) - DVec3::splat(WIDE as f64)).map(|p| glam::DVec2::new(p.x * cos - p.z * sin, p.y - 4250.0))).collect::<Vec<_>>();
+            let open: Vec<bool> = (0..360).map(|a| {
+                let way = glam::DVec2::from_angle((a as f64 + 0.123).to_radians());
+                !(200..500).any(|r| flat.iter().any(|q| {
+                    let (c, area) = (way * r as f64 * 10.0, (q[1] - q[0]).perp_dot(q[2] - q[0]));
+                    area.abs() > 1e-6 && (0..3).all(|k| (q[(k + 1) % 3] - q[k]).perp_dot(c - q[k]) * area >= 0.0)
+                }))
+            }).collect();
+            let long = (0..360).map(|a| (0..360).take_while(|b| open[(a + b) % 360]).count()).max().unwrap_or(0);
+            let gap = long as f64 / 360.0 * std::f64::consts::TAU * 4000.0 / (budget * 10.0 / 1.7);
+            println!("{budget} mm, strips from {strip}: gap of {gap:.1} pixels with {} of {} triangles", left.len(), mesh.tris.len());
+            worst = worst.max(gap);
+        }
+        assert!(worst < 5.0, "a gap of {worst:.1} pixels");
     }
 
     /// The same planks as a roof: at 45 degrees the sky came through between them from 63 m on.
@@ -1953,9 +2137,10 @@ mod tests {
             for budget in [125.0, 250.0, 500.0] {
                 let left = made(&mesh, &|_| false, Goal { near: true, stays: false, ..goal(budget, true) });
                 let back: Vec<[Vert; 3]> = left.iter().map(|t| turn(t, -degrees)).collect();
-                let shut = shut(&back, 1, [6000, 16 * 257], 50);
+                // Its outline may lie a pixel further in. Inside of that nothing may be open.
+                let shut = shut(&back, 1, [6000, 16 * 257], 50, (budget / 1.7) as u32);
                 println!("roof of {degrees} degrees at {budget}: {shut:.3} shut with {} triangles", left.len());
-                assert!(shut > 0.97, "roof of {degrees} degrees at {budget}: only {shut:.3} of it is left with {} triangles", left.len());
+                assert!(shut > 0.999, "roof of {degrees} degrees at {budget}: only {shut:.3} of it is left with {} triangles", left.len());
                 mesh = Mesh::build(left.into_iter());
             }
         }

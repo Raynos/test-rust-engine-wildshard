@@ -43,12 +43,8 @@ fn most_triangles(error: f32) -> usize {
 const FAR_STRAY: f32 = 36.0;
 /// Of an error, which is 1.7 pixels: what is slimmer needn't be kept.
 const FAINT: f64 = 0.05;
-/// The same from `FAR_FROM` on: half a pixel. Kept at a tenth of an error, Sky Reach showed twice the triangles from 2 km,
-/// and most of them were too low to be made out: planks, rails, roots.
+/// Half a pixel: branches that are slimmer may go.
 const FAR_FAINT: f64 = 0.5 / 1.7;
-/// The error that is seen from 1 km on. Steps past `NEAR` keep less of what is slim, so a group with anything slim waits
-/// until then, and until all that it lets go is half a pixel.
-const FAR_FROM: f32 = 1.0;
 /// Metres: steps with a larger error don't look after slim parts, since hardly any are wide enough to be seen. A zone may
 /// have a few hundred triangles then.
 const OLD_RULES: f32 = 2.0;
@@ -57,7 +53,16 @@ const OLD_RULES: f32 = 2.0;
 const LIT_UNTIL: f32 = 2.0;
 /// Up to this one everything slim is looked after, see `Goal::near`: such a step is drawn up to 1 km.
 const NEAR: f32 = 0.5;
-/// The same for branches, which are hidden among leaves.
+/// From this step on, which is drawn from 500 m, only parts and gaps at least two pixels wide are looked after. With all of
+/// them a zone alone took up to 43 % more clusters from 1 km than release 37, and nobody could tell what they were.
+const FAR_CARE: f32 = 0.5;
+/// From this one on, which is drawn from 250 m, a gap counts only in what is a pixel wide, before that in half a pixel.
+const HALF_CARE: f32 = 0.25;
+/// From this one on a bush of cards has fewer and larger ones with every step: such a step begins at 125 m.
+const THIN_CARDS: f32 = 0.125;
+/// From this one on nobody looks after what is slim in a crowd of small plants: such a step begins at 62 m.
+const CROWDED: f32 = 0.0625;
+/// The same as `NEAR` for branches, which are hidden among leaves.
 const HIDDEN: f32 = 0.25;
 /// The side of the squares whose highest places make the skyline, in metres.
 const SKYLINE: f64 = 60.0;
@@ -147,8 +152,97 @@ pub struct Dag {
     pub top_group: Option<usize>,
     /// `Builder::scale`.
     pub scale: f32,
+    /// The model's sphere by its points, once `tighten` ran.
+    pub ball: Option<[f64; 4]>,
     /// How full a zone's last group is, for the report.
     pub note: String,
+}
+
+impl Dag {
+    /// Puts the spheres of a model's groups inside the sphere around its points. A sphere around spheres is wider than what
+    /// they hold, more so with every step, and the page takes the model's own for its size: a wall of 500 m that ends far away
+    /// began to shrink at 288 m instead of 314. Spheres stay nested, and each still holds all its group has.
+    /// The model's has `room` metres more.
+    pub fn tighten(&mut self, room: f64) {
+        let at = |v: &Vert| {
+            let p = self.grid.decode(v.pos);
+            [p.x, p.y, p.z, 0.0]
+        };
+        let own: Vec<Vec<[f64; 4]>> = self.groups.iter().map(|g| g.clusters.iter().flat_map(|c| &c.verts).chain(g.targets.iter().flatten()).map(at).collect()).collect();
+        let points: Vec<_> = own.iter().flatten().copied().chain(self.top.iter().flat_map(|c| &c.verts).map(at)).collect();
+        if points.is_empty() || self.groups.iter().any(|g| g.batch.is_some()) {
+            return;
+        }
+        let mut ball = sphere_around(&points);
+        // Each step up adds a hair, and there are a dozen of them.
+        ball[3] = ball[3] * 1.0002 + 0.013;
+        let mut new: Vec<Option<[f64; 4]>> = vec![None; self.groups.len()];
+        for first in 0..self.groups.len() {
+            let mut todo = vec![first];
+            while let Some(&g) = todo.last() {
+                let group = &self.groups[g];
+                let mut below: Vec<usize> = group.clusters.iter().filter(|c| c.source != NONE).map(|c| c.source as usize).chain(group.vanished.iter().copied()).collect();
+                below.sort_unstable();
+                below.dedup();
+                let open: Vec<usize> = below.iter().copied().filter(|&b| new[b].is_none()).collect();
+                if new[g].is_none() && !open.is_empty() {
+                    todo.extend(open);
+                    continue;
+                }
+                todo.pop();
+                let list: Vec<_> = below.iter().filter_map(|&b| new[b]).chain(own[g].iter().copied()).collect();
+                new[g].get_or_insert_with(|| sphere_within(&list, ball));
+            }
+        }
+        for g in &mut self.groups {
+            for c in g.clusters.iter_mut().filter(|c| c.source != NONE) {
+                c.source_sphere = new[c.source as usize].unwrap_or(ball);
+            }
+        }
+        for c in self.top.iter_mut().filter(|c| c.source != NONE) {
+            c.source_sphere = new[c.source as usize].unwrap_or(ball);
+        }
+        for (g, s) in self.groups.iter_mut().zip(new) {
+            g.sphere = s.unwrap_or(ball);
+        }
+        ball[3] += room;
+        self.ball = Some(ball);
+    }
+
+    /// `ball`, or a wider one if groups have come that reach out of it.
+    pub fn around(&self) -> [f64; 4] {
+        let inside = |s: &[f64; 4], b: &[f64; 4]| (0..3).map(|k| (s[k] - b[k]).powi(2)).sum::<f64>().sqrt() + s[3] <= b[3] + 1e-9;
+        match self.ball {
+            Some(b) if self.groups.iter().all(|g| inside(&g.sphere, &b)) => b,
+            _ => sphere_around(&self.groups.iter().map(|g| g.sphere).collect::<Vec<_>>()),
+        }
+    }
+}
+
+/// A sphere around spheres that lie inside `ball`, and itself inside it: `ball` where no smaller one was found.
+fn sphere_within(list: &[[f64; 4]], ball: [f64; 4]) -> [f64; 4] {
+    let at = |s: &[f64; 4]| DVec3::new(s[0], s[1], s[2]);
+    let (from, to) = (at(&sphere_around(list)), at(&ball));
+    let tried = |t: f64| {
+        let c = from.lerp(to, t);
+        // So that rounding to f32 can't put a finer sphere outside.
+        let r = list.iter().map(|s| at(s).distance(c) + s[3]).fold(0.0, f64::max) * 1.00001 + 1e-3;
+        (c.distance(to) + r <= ball[3]).then_some([c.x, c.y, c.z, r])
+    };
+    if let Some(s) = tried(0.0) {
+        return s;
+    }
+    // What fits stays so all the way to the middle, but for the hair.
+    let (mut out, mut fits) = (0.0, 0.97);
+    let Some(mut best) = tried(fits) else { return ball };
+    for _ in 0..24 {
+        let t = (out + fits) / 2.0;
+        match tried(t) {
+            Some(s) => (fits, best) = (t, s),
+            None => out = t,
+        }
+    }
+    best
 }
 
 /// Merged copies of placements that join the zone's shape at step `step`.
@@ -179,6 +273,10 @@ pub struct Builder<'a> {
     /// A plant of a field. There are thousands of them, they hide one another, and each stands for several from further
     /// off, so none is looked after like a post or a rope: a flower's head that may not go becomes a flat scrap.
     pub plant: bool,
+    /// One of a crowd of small plants, see `scene::mark_small`. From 62 m on it's treated like a field's.
+    pub small: bool,
+    /// A bush of loose cards, see `thin_cards`.
+    pub cards: bool,
     /// For a zone's own shape, if it has lamps: see `light_jumps`.
     pub lamps: Option<&'a crate::records::Lamps>,
 }
@@ -529,7 +627,7 @@ impl Builder<'_> {
             };
             note = format!("{sign}the zone's last group is {:.0}% full after the last regular step: {left} triangles in {bytes} bytes of {GROUP_BYTES}, from {from} groups of {most}{then}", full * 100.0);
         }
-        Ok(Dag { grid: self.grid, groups, top: pending, top_group, scale: self.scale, note })
+        Ok(Dag { grid: self.grid, groups, top: pending, top_group, scale: self.scale, ball: None, note })
     }
 
     /// Makes the last form of a model simpler still: down to about so many triangles, if that
@@ -1087,7 +1185,7 @@ impl Builder<'_> {
             batch: None,
             vanished: vec![],
         };
-        Dag { grid: self.grid, groups: vec![g], top: vec![], top_group: Some(0), scale: self.scale, note: String::new() }
+        Dag { grid: self.grid, groups: vec![g], top: vec![], top_group: Some(0), scale: self.scale, ball: None, note: String::new() }
     }
     /// A foliage mesh can mix quads, curved sprays and an entire leader.
     /// Leave its live levels to ordinary edge collapse. Only the last model group
@@ -2192,7 +2290,8 @@ impl Builder<'_> {
             .par_iter()
             .map(|set| {
                 let members: Vec<&Cluster> = set.iter().map(|&c| &pending[c as usize]).collect();
-                let r = self.simplify_group(&members, &locked, step)?;
+                let thin = if self.cards { self.thin_cards(&members, &locked, step) } else { None };
+                let r = thin.or_else(|| self.simplify_group(&members, &locked, step))?;
                 Some((self.sphere(&members), r))
             })
             .collect();
@@ -2348,13 +2447,8 @@ impl Builder<'_> {
         Some(Result_ { targets, coarse, error: error.max(own_error), own_error })
     }
 
-    fn simplify_group(
-        &self,
-        members: &[&Cluster],
-        locked: &[u64],
-        step: &Step,
-    ) -> Option<Result_> {
-        // One mesh out of the clusters, remembering where each point went.
+    /// One mesh out of clusters, and by cluster which of its points each of theirs is.
+    fn one_mesh(&self, members: &[&Cluster], step: &Step) -> (Mesh, Vec<Vec<u32>>) {
         let mut index = FxHashMap::default();
         let mut mesh = Mesh::default();
         let mut places: Vec<Vec<u32>> = Vec::with_capacity(members.len());
@@ -2394,6 +2488,94 @@ impl Builder<'_> {
             mesh.tris.extend(c.tris.iter().map(|t| t.map(|v| ids[v as usize])));
             places.push(ids);
         }
+        (mesh, places)
+    }
+
+    /// Every other card of a bush goes into its neighbour, which grows by as much, so that the bush neither gets thin nor
+    /// vanishes at once. Such a bush is a cloud, like a crown of leaves: how far one card moves isn't its error, how large
+    /// the cards look is. Its stems, which stand behind them, go where they are half a pixel wide.
+    fn thin_cards(&self, members: &[&Cluster], locked: &[u64], step: &Step) -> Option<Result_> {
+        let own = members.iter().map(|c| c.own_error).fold(0.0, f32::max);
+        let before = members.iter().map(|c| c.source_error).fold(0.0, f32::max);
+        if step.target.is_some() || step.halve || step.error * self.scale < THIN_CARDS * 0.999 || 2.0 * before > step.error * 1.0001 {
+            return None;
+        }
+        let (mesh, places) = self.one_mesh(members, step);
+        let limit = step.error as f64 / self.grid.step();
+        let at = |v: u32| grid_vec(mesh.verts[v as usize].pos);
+        let keys: Vec<[u64; 3]> = mesh.tris.iter().map(|t| t.map(|v| pos_key(mesh.verts[v as usize].pos))).collect();
+        struct Card {
+            points: Vec<u32>,
+            tris: Vec<usize>,
+            middle: DVec3,
+            area: f64,
+            reach: f64,
+        }
+        let (mut cards, mut stems) = (Vec::new(), Vec::new());
+        for tris in crate::mesh::hanging(&keys) {
+            if tris.iter().any(|&t| keys[t].iter().any(|k| locked.binary_search(k).is_ok())) {
+                continue;
+            }
+            let mut points: Vec<u32> = tris.iter().flat_map(|&t| mesh.tris[t]).collect();
+            points.sort_unstable();
+            points.dedup();
+            let middle = points.iter().map(|&v| at(v)).sum::<DVec3>() / points.len() as f64;
+            let reach = points.iter().map(|&v| at(v).distance(middle)).fold(0.0, f64::max);
+            let area = tris.iter().map(|&t| mesh.tris[t].map(at)).map(|[a, b, c]| (b - a).cross(c - a).length() / 2.0).sum::<f64>();
+            let is_card = tris.len() <= crate::scene::CARD_TRIANGLES;
+            if is_card { &mut cards } else { &mut stems }.push(Card { points, tris, middle, area, reach });
+        }
+        cards.sort_by_cached_key(|c: &Card| (crate::mesh::morton(c.middle), c.points[0]));
+        let mut to = mesh.verts.clone();
+        let mut gone = vec![false; mesh.tris.len()];
+        let (mut widest, mut left) = (0.0f64, Vec::new());
+        for pair in cards.as_chunks::<2>().0 {
+            let (stays, goes) = if pair[0].area >= pair[1].area { (&pair[0], &pair[1]) } else { (&pair[1], &pair[0]) };
+            let grow = ((stays.area + goes.area) / stays.area.max(1e-9)).sqrt();
+            // A card may go no further than leaves may: the proof asks for it.
+            let far = |v: &u32| at(*v).distance(stays.middle);
+            if stays.reach * grow > CARD * limit || goes.points.iter().map(far).fold(0.0, f64::max) > CARD * limit {
+                continue;
+            }
+            left.push(stays.middle);
+            widest = widest.max(stays.reach * grow);
+            for &v in &stays.points {
+                let max = format::point::COORD_MAX as f64;
+                to[v as usize].pos = (stays.middle + (at(v) - stays.middle) * grow).to_array().map(|v| v.round().clamp(0.0, max) as u32);
+            }
+            goes.tris.iter().for_each(|&t| gone[t] = true);
+            // Onto a point that is there anyway.
+            let end = to[stays.points[0] as usize];
+            goes.points.iter().for_each(|&v| to[v as usize] = end);
+        }
+        // Without its cards one would see its stems.
+        let near = cards.first().filter(|_| widest > 0.0)?;
+        let end = to[near.points[0] as usize];
+        let beside = |v: &u32| left.iter().any(|m| m.distance(at(*v)) <= CARD * limit);
+        let slim = |s: &&Card| s.area / (2.0 * s.reach * std::f64::consts::PI) < FAR_FAINT * limit;
+        for s in stems.iter().filter(slim).filter(|s| s.points.iter().all(beside)) {
+            s.tris.iter().for_each(|&t| gone[t] = true);
+            s.points.iter().for_each(|&v| to[v as usize] = end);
+        }
+        let left = mesh.tris.iter().zip(&gone).filter(|t| !t.1).map(|t| t.0.map(|v| to[v as usize]));
+        let coarse = clusterize(&Mesh::build(left), self.wide(step.error));
+        let bytes = |l: &mut dyn Iterator<Item = usize>| l.sum::<usize>();
+        if bytes(&mut coarse.iter().map(Cluster::bytes)) * 100 > bytes(&mut members.iter().map(|c| c.bytes())) * 85 {
+            return None;
+        }
+        let targets = places.iter().map(|ids| ids.iter().map(|&v| to[v as usize]).collect()).collect();
+        let own_error = own.max(step.error * 0.5).max((widest / CARD * self.grid.step()) as f32);
+        let error = own_error.max(2.0002 * before).max(step.least).min(step.error).max(2.0 * before);
+        Some(Result_ { targets, coarse, error: error.max(own_error), own_error })
+    }
+
+    fn simplify_group(
+        &self,
+        members: &[&Cluster],
+        locked: &[u64],
+        step: &Step,
+    ) -> Option<Result_> {
+        let (mut mesh, places) = self.one_mesh(members, step);
         mesh.more = self.surfaces.more_of(&mesh.verts);
         let grid = self.grid.step();
         let own = members.iter().map(|c| c.own_error).fold(0.0, f32::max);
@@ -2425,8 +2607,11 @@ impl Builder<'_> {
         } else {
             0
         };
-        let near = step.error * self.scale <= NEAR * 1.001;
-        let goal = Goal {
+        let far = step.error * self.scale;
+        let near = far <= NEAR * 1.001;
+        // In pixels: what is slimmer than this out there is nobody's care.
+        let wide = if far >= FAR_CARE * 0.999 { 2.0 } else { 0.0 };
+        let mut goal = Goal {
             budget: budget.max(1e-3),
             color_tolerance: self.options.color_tolerance,
             target,
@@ -2437,19 +2622,32 @@ impl Builder<'_> {
             stretch: if step.tier + 1 == LAST_TIER { LAST_STRETCH } else { STRETCH },
             squares: step.squares.unwrap_or(self.squares),
             whole: step.whole,
+            own: own as f64 / grid,
+            least: (2.0002 * before).max(step.least) as f64 / grid,
+            seen: if wide > 0.0 { wide } else if far >= HALF_CARE * 0.999 { 1.0 } else { 0.5 },
             carry: !step.whole,
             rough: false,
             // The far record has only so many points for a whole zone. A post that keeps its width there takes them from the land.
-            parts: !self.plant && step.target.is_none() && step.error * self.scale <= if self.hidden { HIDDEN } else { OLD_RULES } * 1.001,
-            faint: if near { FAINT } else { FAR_FAINT },
-            stays: !near,
+            parts: !self.plant && !(self.small && far >= CROWDED * 0.999) && step.target.is_none() && step.error * self.scale <= if self.hidden { HIDDEN } else { OLD_RULES } * 1.001,
+            faint: if wide > 0.0 { wide / 1.7 } else { FAINT },
+            stays: false,
             near,
+            strip: if wide > 0.0 { wide } else if far <= CROWDED * 1.001 { 0.5 } else { 1.0 },
+            tells: self.hidden && step.target.is_none() && step.error * self.scale > HIDDEN * 1.001,
         };
         let is_locked = |k| locked.binary_search(&k).is_ok();
         // The far record has a number of points to reach, whatever the error.
         let bound = step.target.is_none();
         let is_held = |k| bound && self.rim.holds(k, nominal);
-        let s = simplify(&mesh, &self.surfaces.list, &is_locked, &is_held, goal)?;
+        let mut s = simplify(&mesh, &self.surfaces.list, &is_locked, &is_held, goal)?;
+        // The branches of a tree go where the widest of them is half a pixel. The shape's error can't say so: a branch that is
+        // a line now is as near to the first shape as a line can be. While they are seen, they get the care of other slim things.
+        let seen = if wide > 0.0 { wide / 1.7 } else { FAR_FAINT };
+        let bare = |s: &crate::simplify::Simplified| (s.let_go * grid / seen) as f32;
+        if goal.tells && bare(&s) > step.error {
+            (goal.tells, goal.parts, goal.near, goal.stays, goal.faint) = (false, true, false, wide == 0.0, seen);
+            s = simplify(&mesh, &self.surfaces.list, &is_locked, &is_held, goal)?;
+        }
         let mut verts = mesh.verts.clone();
         for (v, &pos) in verts.iter_mut().zip(&s.pos) {
             v.pos = pos;
@@ -2480,8 +2678,9 @@ impl Builder<'_> {
         let bytes = |l: &mut dyn Iterator<Item = usize>| l.sum::<usize>();
         let fine_bytes = bytes(&mut members.iter().map(|c| c.bytes()));
         let coarse_bytes = bytes(&mut coarse.iter().map(Cluster::bytes));
-        // Not worth a page of its own: wait for a larger error.
-        if target.is_none() && coarse_bytes * 100 > fine_bytes * 78 {
+        // Not worth a page of its own: wait for a larger error. The wood of a tree may save less: its next step is a long way off,
+        // since its branches stay while they are seen, and a zone has a thousand of each.
+        if target.is_none() && coarse_bytes * 100 > fine_bytes * if self.hidden { 85 } else { 78 } {
             return None;
         }
         let targets: Vec<Vec<Vert>> =
@@ -2492,8 +2691,11 @@ impl Builder<'_> {
         let moved = (s.error * grid) as f32;
         let own_error = own + moved;
         let mut error = own_error.max(2.0002 * before).max(step.least);
-        if goal.parts && !near && s.slim {
-            error = error.max(FAR_FROM / self.scale).max((s.let_go * grid / FAR_FAINT) as f32);
+        if wide > 0.0 {
+            // A step begins nearer than its budget says. There, too, what goes is that slim, and up to 500 m half as slim.
+            error = error.max(bare(&s)).max((2.0 * bare(&s)).min(FAR_CARE / self.scale));
+        } else if goal.tells {
+            error = error.max(bare(&s));
         }
         Some(Result_ {
             targets,

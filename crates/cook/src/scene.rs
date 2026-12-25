@@ -119,6 +119,10 @@ pub struct Set {
     pub full_sun: bool,
     /// The wood of a tree: it stands wherever loose leaves stand, and is hidden among them.
     pub hidden: bool,
+    /// A small plant of a crowd, see `mark_small`.
+    pub small: bool,
+    /// A bush of loose cards, see `mark_cards`.
+    pub cards: bool,
     pub list: Vec<Placement>,
 }
 
@@ -134,6 +138,59 @@ pub fn mark_wood(sets: &mut [Set], leaves: impl Fn(&Set) -> bool) {
         s.hidden = !leaves(s) && places(s).iter().filter(|p| crowns.contains(*p)).count() * 10 >= s.list.len() * 9;
     }
 }
+
+/// So many copies of a shape are a crowd.
+const CROWD: usize = 500;
+/// How tall a small plant is at most, in metres, the mean of its copies.
+const SMALL: f32 = 2.0;
+/// Names by which one knows a plant that its author didn't call one.
+const PLANTS: [&str; 4] = ["grass", "fern", "herb", "reed"];
+
+/// Small plants that stand one by one in a crowd: what its author calls a plant, or has the name of one, `CROWD` times
+/// or more in all its shapes together, and `SMALL` tall at most. They cover one another like those of a field, and get its rule from 62 m on.
+/// Nalati's shrubs aren't among them: there are fewer, and each is seen alone.
+pub fn mark_small(sets: &mut [Set], src: &[Source], pack: &Pack) {
+    let mut crowds: FxHashMap<&str, usize> = FxHashMap::default();
+    for s in sets.iter().filter(|s| s.mover.is_none()) {
+        *crowds.entry(&pack.json.meshes[s.mesh].name).or_default() += s.list.len();
+    }
+    for s in sets.iter_mut().filter(|s| s.mover.is_none() && crowds[pack.json.meshes[s.mesh].name.as_str()] >= CROWD) {
+        let name = pack.json.meshes[s.mesh].name.to_lowercase();
+        let tall = s.list.iter().map(|p| p.to.matrix3.y_axis.length()).sum::<f32>() / s.list.len() as f32;
+        let plant = s.kind == Kind::Plant || PLANTS.iter().any(|n| name.contains(n));
+        s.small = plant && (src[s.mesh].max.y - src[s.mesh].min.y) * tall <= SMALL;
+    }
+}
+
+/// Bushes that are nothing but loose cards with pictures of twigs: `FEW` cards or more of up to four triangles, most of
+/// what one sees, a hundred copies or more, and no author who said how its leaves get fewer. No card can get simpler, so
+/// a bush kept them all until it went at once: see `Builder::thin_cards`.
+pub fn mark_cards(sets: &mut [Set], src: &[Source], pack: &Pack) {
+    const FEW: usize = 100;
+    for s in sets.iter_mut().filter(|s| s.list.len() >= 100 && s.mover.is_none() && !s.hidden) {
+        let (m, shape) = (&pack.json.meshes[s.mesh], &src[s.mesh]);
+        if pack.json.materials[s.material].alpha != Alpha::Mask || m.leaves.is_some() || m.uv.is_none() {
+            continue;
+        }
+        let mut at: FxHashMap<[u32; 3], u64> = FxHashMap::default();
+        let ids: Vec<[u64; 3]> = shape.tris.iter().map(|t| t.map(|v| *at.entry(shape.pos[v as usize].to_array().map(f32::to_bits)).or_insert(u64::from(v)))).collect();
+        let (mut few, mut on, mut all) = (0, 0.0, 0.0);
+        for list in crate::mesh::hanging(&ids) {
+            let area = |t: &usize| {
+                let [a, b, c] = shape.tris[*t].map(|v| shape.pos[v as usize]);
+                (b - a).cross(c - a).length()
+            };
+            let area: f32 = list.iter().map(area).sum();
+            all += area;
+            if list.len() <= CARD_TRIANGLES {
+                (few, on) = (few + 1, on + area);
+            }
+        }
+        s.cards = few >= FEW && on > 0.8 * all;
+    }
+}
+/// A card has no more triangles than this.
+pub const CARD_TRIANGLES: usize = 4;
 
 pub fn sets(pack: &Pack) -> Result<Vec<Set>> {
     let mut out: Vec<Set> = Vec::new();
@@ -157,6 +214,8 @@ pub fn sets(pack: &Pack) -> Result<Vec<Set>> {
                 shade,
                 full_sun,
                 hidden: false,
+                small: false,
+                cards: false,
                 list: vec![],
             });
             out.len() - 1
@@ -248,6 +307,8 @@ type NearKey = ([u16; 8], [i8; 3]);
 pub const NO_LIGHT: u8 = 5;
 /// Edges longer than this are cut where light or colour changes along them.
 const LONG_EDGE: f32 = 3.0;
+/// Metres across, from its longest side to the corner over it, from which a face isn't thin.
+const WIDE_FACE: f32 = 1.0;
 const EDGE_ROUNDS: usize = 5;
 
 impl<'a> Baker<'a> {
@@ -368,7 +429,8 @@ impl<'a> Baker<'a> {
             }
         }
         drop(index);
-        // What throws no shade is small or thin, and light that changes along it isn't worth points.
+        // What throws no shade is mostly small or thin, and light that changes along it isn't worth points. But some of it is a
+        // cliff: there a face without points in it took the shade of one corner all over, 25 m2 of it.
         let mut whole: FxHashSet<u64> = FxHashSet::default();
         if in_zone {
             for shade in [false, true] {
@@ -385,6 +447,16 @@ impl<'a> Baker<'a> {
                         } else {
                             whole.insert(key)
                         };
+                    }
+                }
+            }
+            for (set, list) in parts.iter().filter(|p| !p.0.shade) {
+                let src = &self.sources[set.mesh];
+                for (p, t) in list.iter().flat_map(|p| src.tris.iter().map(move |t| (p, t))) {
+                    let [a, b, c] = t.map(|v| p.to.transform_point3(src.pos[v as usize]));
+                    let longest = a.distance(b).max(b.distance(c)).max(c.distance(a));
+                    if (b - a).cross(c - a).length() > WIDE_FACE * longest {
+                        [a, b, c].iter().for_each(|v| _ = whole.remove(&pos_key(grid.encode(v.as_dvec3()))));
                     }
                 }
             }

@@ -820,7 +820,7 @@ fn nothing_has_steps_past_where_it_is_gone() {
     // Tubes in many small heaps: each heap goes on its own, and its group with it. What can still be seen may not
     // go: at 250 m, where the author ends the first ones, a tube 6 cm wide is a quarter of a pixel and has four sides
     // already, so only wires have a coarser step before that. The same tubes in the zone's own shape, which has no such
-    // end, go once they are too thin to be made out.
+    // end, are all there up to 250 m, and go further away, once they are under a pixel wide.
     let mut heaps = |name: &str, wide: f32, high: f32, own: bool| {
         let (mut pos, mut tris) = (vec![], vec![]);
         for heap in 0..24 {
@@ -856,7 +856,7 @@ fn nothing_has_steps_past_where_it_is_gone() {
     // The distance from which a copy of full size shows the last step of each.
     let [size, near, mixed, far, wires] = ["by size", "near", "mixed", "far", "wires"].map(last);
     let (levels, _) = ::cook::levels::read(&file).expect("levels");
-    let tubes = [30.0, 300.0, 700.0, 1100.0, 2100.0, 4200.0].map(|d: f32| {
+    let tubes = [30.0, 240.0, 700.0, 1100.0, 2100.0, 4200.0].map(|d: f32| {
         let drawn = levels.iter().filter(|l| l.model == 0 && (l.from..l.to).contains(&d));
         drawn.flat_map(|l| &l.tris).filter(|t| t.iter().all(|p| p.y > 50.0)).count()
     });
@@ -865,16 +865,17 @@ fn nothing_has_steps_past_where_it_is_gone() {
     assert!((60.0..260.0).contains(&near), "gone by 120 m, but its last step begins at {near} m");
     assert!(mixed * 0.125 >= 60.0, "its small copy lacks steps: the last begins at {} m", mixed * 0.125);
     assert!((100.0..600.0).contains(&wires), "gone by 250 m, but their last step begins at {wires} m");
-    assert!(tubes[1] >= 24 * 40 * 2, "tubes can be seen at 300 m, but {tubes:?} triangles are left");
+    assert!(tubes[1] >= 24 * 40 * 2, "tubes can be seen at 240 m, but {tubes:?} triangles are left");
     assert_eq!(tubes[4], 0, "tubes are too thin to be made out at 2,100 m, but {tubes:?} triangles are left");
     assert!(far >= 1500.0, "gone by 3,000 m, but its last step begins at {far} m");
     Prover::new(&file).and_then(|mut p| p.run(20, 9)).expect("no crack");
 }
 
-/// Rails of all widths, each on a thick block: up to 1 km all of them are there, and further away those that are half a pixel
-/// wide or more. Whatever is slimmer may go, and does, or a zone would have twice the triangles from 2 km.
+/// Rails of all widths, each on a thick block: up to 245 m all of them are there, up to 500 m those that are a pixel wide or
+/// more, and further away those of two pixels. Whatever is slimmer may go, and does, or a zone would have twice the
+/// triangles from 2 km.
 #[test]
-fn a_rail_stays_until_it_is_half_a_pixel() {
+fn a_rail_stays_while_one_sees_it() {
     let mut b = PackBuilder::new("rails", [-281.25, -40.0, -281.25, 281.25, 80.0, 281.25]);
     let (pos, tris, col) = cell();
     let land = b.mesh("land", &pos, &tris, &col);
@@ -905,12 +906,12 @@ fn a_rail_stays_until_it_is_half_a_pixel() {
     let mut went = 0;
     for step in 0..60 {
         let d = 200.0 * 1.05f32.powi(step);
-        let half = 0.5 * d / 1700.9;
+        let seen = if d < 500.0 { 1.0 } else { 2.0 } * d / 1700.9;
         let drawn: Vec<&[Vec3; 3]> = levels.iter().filter(|l| l.model == 0 && (l.from..l.to).contains(&d)).flat_map(|l| &l.tris).collect();
         for r in 0..RAILS {
             let end = at(r) + Vec3::X * 10.0;
             let there = drawn.iter().any(|t| t.iter().any(|p| p.distance(end) < 1.5));
-            assert!(there || d >= 995.0 && wide(r) < 1.02 * half, "a rail {:.2} m wide is gone from {d:.0} m, where half a pixel is {half:.2} m", wide(r));
+            assert!(there || d >= 245.0 && wide(r) < 1.02 * seen, "a rail {:.2} m wide is gone from {d:.0} m, where one sees what is {seen:.2} m", wide(r));
             went += (!there && d < 3000.0) as usize;
         }
     }
@@ -1015,6 +1016,11 @@ fn an_outline_that_opens_is_held_there() {
     // The first cook may be one that is there already.
     let again = ::cook::rim::cook_shut(&pack, &Options::default(), Some(plain.file.clone())).expect("square");
     assert!(held == again.0, "another file when the first cook was given");
+    // Or one says from the start what has to be held, as an earlier cook named it.
+    let open = ::cook::rim::named(&report).expect("its own words");
+    assert!(!open.is_empty());
+    let once = ::cook::rim::cook_shut(&pack, &Options { open, ..Default::default() }, None).expect("square");
+    assert!(held == once.0 && once.1.contains("after 0 rounds"), "another file, or more rounds: {}", once.1);
     // What holds the outline takes the place of other points: no more of anything, within 1%.
     let size = |f: &[u8]| {
         let s = format::Shard::parse(f).expect("file");
