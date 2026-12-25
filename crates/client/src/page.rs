@@ -328,7 +328,7 @@ impl Page {
             _ if now(Now::WalkRefused) == 1.0 => {
                 "no walking here: this zone has no solid shapes yet"
             }
-            _ if now(Now::SolidWaits) == 1.0 => "waits for solid shapes",
+            _ if now(Now::SolidWaits) > 0.0 => "waits for solid shapes",
             0 if way != 0 => "solid shapes are loading",
             1 if way != 0 => "this zone has no solid shapes yet",
             _ => "",
@@ -527,12 +527,8 @@ fn say_waits(window: &Window, shared: &Shared) -> Result<(), JsValue> {
         if shared.get(Now::AtEnd) == 1.0 && !told.replace(true) {
             note(&w, "The world ends here.");
         }
-        let waits = shared.get(Now::SolidWaits) == 1.0;
-        let text = waits.then(|| match shared.get(Now::Way) as u32 {
-            0 => "Noclip goes off as soon as the solid shapes are here.",
-            1 => "The solid shapes ahead are still loading. N flies on through them.",
-            _ => "The ground here is still loading. You go on as soon as it is here. F flies on.",
-        });
+        let (waits, way) = (shared.get(Now::SolidWaits), shared.get(Now::Way) as u32);
+        let text = (waits > 0.0).then(|| crate::feet::waits_for(way, waits == 2.0));
         let comes = shared.get(Now::BoardWaits) == 1.0;
         let text = text.or(comes.then_some("The hoverboard is on its way."));
         let text = text.or(match shared.get(Now::HorseWaits) as u32 {

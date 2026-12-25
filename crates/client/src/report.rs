@@ -319,7 +319,8 @@ pub enum Now {
     HorseWaits,
     /// On the horse. Then `Rides` is 1, too.
     Horse,
-    /// The player waits for solid shapes: 1 while noclip doesn't go off yet, or they are held.
+    /// The player waits for solid shapes: 1 while noclip doesn't go off yet, or they are held. 2 if the server has
+    /// asked for a pause meanwhile.
     SolidWaits,
     /// Somebody wanted to walk where nothing is solid, a moment ago.
     WalkRefused,

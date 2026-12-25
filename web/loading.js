@@ -1165,7 +1165,8 @@
         return corner.remove();
       }
       corner.hidden = !!much?.stopped;           // the panel stands there, and says it
-      if (missing && slower) set(corner, `${HOST} has asked us to slow down. ${mb(missing)} to go, and it goes on by itself.`);
+      // Early on nobody knows yet how much is missing, and the server may refuse all the same.
+      if (slower) set(corner, `${HOST} has asked us to slow down. ${missing ? `${mb(missing)} to go, and it` : "It"} goes on by itself.`);
       else if (missing && restBroke) set(corner, `The download broke off, ${mb(missing)} to go. It goes on by itself.`);
       else if (missing) set(corner, `Loading the world: ${mb(missing)} to go${restRate ? `, ${about(missing / restRate)}` : ""}`);
       else if (n) set(corner, `Sharpening: ${count(n.coming)} groups to come`);

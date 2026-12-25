@@ -1541,7 +1541,10 @@ impl App {
             (Now::Horse, self.feet.is_on_horse() as u8 as f64),
             (
                 Now::SolidWaits,
-                (self.feet.waits() && !self.autopilot) as u8 as f64,
+                match self.feet.waits() && !self.autopilot {
+                    true if crate::hero::PAUSED.get() => 2.0,
+                    waits => waits as u8 as f64,
+                },
             ),
             (Now::Dark, self.feet.is_dark() as u8 as f64),
             (

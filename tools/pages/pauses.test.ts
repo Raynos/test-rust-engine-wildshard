@@ -9,7 +9,7 @@ import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { serve, type Asked } from './line.ts';
-import { pausesIn, wholeOnes } from './pauses.ts';
+import { pausesIn, silentIn, wholeOnes, type Pause } from './pauses.ts';
 
 const work = mkdtempSync(join(tmpdir(), 'pauses-')), page = join(dirname(fileURLToPath(import.meta.url)), '../../web'), data = join(work, 'data');
 mkdirSync(data);
@@ -88,3 +88,15 @@ test('a whole visit that was saved', { skip: !process.env.ASKED }, () => {
   assert.deepEqual([pauses.flatMap((p) => p.wrong), wholeOnes(asked, there)], [[], []]);
 });
 test.after(() => rmSync(work, { recursive: true, force: true }));
+
+test('the page has to say in each pause that the server refuses', () => {
+  const pause = (from: number, to: number): Pause => ({ from, to, asked: [], wrong: [] }), pauses = [pause(10_000, 80_000), pause(90_000, 110_000)];
+  const REFUSES = 'The server has asked us to slow down. It goes on by itself.', COMES = 'Sharpening: 1,451 groups to come';
+  const looks = (says: (at: number) => string) => Array.from({ length: 240 }, (_, i) => ({ at: i * 500, text: says(i * 500) }));
+  const on = (at: number) => pauses.some((p) => at > p.from + 600 && at < p.to);
+  assert.deepEqual(silentIn(pauses, looks((at) => (on(at) ? REFUSES : COMES))), []);
+  // As release 39.1 did: only once it knew how much was to come.
+  const late = silentIn(pauses, looks((at) => (on(at) && at > 85_000 ? REFUSES : COMES)));
+  assert.equal(late.length, 1);
+  assert.match(late[0]!, /^pause 1: in 135 of 135 looks .*Sharpening/);
+});

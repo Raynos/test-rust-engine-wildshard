@@ -34,6 +34,18 @@ export function pausesIn(all: Asked[]): Pause[] {
   return pauses;
 }
 
+/** Milliseconds until the page has to say it: it hears of a refusal at once, and writes twice a second. */
+const SAYS_BY = 2000;
+
+/** The pauses, of those longer than that, in which the page didn't say why nothing comes. `seen`: what stood on it, and
+ *  when. A sentence in one pause says nothing about another. */
+export function silentIn(pauses: Pause[], seen: { at: number; text: string }[]): string[] {
+  return pauses.flatMap((p, i) => {
+    const meanwhile = seen.filter((s) => s.at > p.from + SAYS_BY && s.at < p.to), silent = meanwhile.filter((s) => !/asked us to slow down/.test(s.text));
+    return silent.length ? [`pause ${i + 1}: in ${silent.length} of ${meanwhile.length} looks it doesn't say that the server refuses, but "${silent[0]!.text.slice(0, 80)}"`] : [];
+  });
+}
+
 /** Parts of zones that came as whole files. One that the server refused brought nothing, nor did one that broke off
  *  before the answer (404 of a file that is there). */
 export const wholeOnes = (asked: Asked[], has: (name: string) => boolean): Asked[] =>

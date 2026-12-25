@@ -7,7 +7,7 @@ use format::solid::{LAND, SLOT, Solid, SolidPage, write_tables, write_triangles}
 use glam::Vec3;
 use touch::{Ask, Wish};
 
-use super::{Feet, Leaves, Way, ask_of, ticket};
+use super::{Feet, Leaves, Way, ask_of, ticket, waits_for};
 use crate::camera::WorldPos;
 use crate::layout::Place;
 
@@ -768,4 +768,16 @@ fn whoever_rides_on_while_they_look_for_room_stays_up() {
     // And that was that.
     sail(&mut g, Vec3::ZERO, false, 0.5);
     assert!(g.feet.is_on_horse() && g.feet.leaves().is_none());
+}
+
+#[test]
+fn who_waits_for_the_ground_reads_why_while_the_server_refuses() {
+    for way in [Way::Noclip, Way::Solid, Way::Walking] {
+        let [loads, refused] = [false, true].map(|r| waits_for(way as u32, r));
+        assert!(!loads.contains("slow down"), "{loads}");
+        assert!(refused.starts_with("The server has asked us to slow down"));
+        // The way out of it stays the same.
+        let end = |s: &str| s.rsplit(". ").next().unwrap().to_string();
+        assert_eq!(end(loads), end(refused));
+    }
 }

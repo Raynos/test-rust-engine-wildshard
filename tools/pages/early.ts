@@ -33,7 +33,7 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { takeTurn } from '../flight/src/steps.ts';
 import { serve, type Site } from './line.ts';
-import { askerOf, pausesIn, wholeOnes } from './pauses.ts';
+import { askerOf, pausesIn, silentIn, wholeOnes } from './pauses.ts';
 
 const { values: o, positionals } = parseArgs({ allowPositionals: true, options: {
   at: { type: 'string' }, mbit: { type: 'string', default: '200' }, limit: { type: 'string', default: '40' }, watch: { type: 'string', default: '5' },
@@ -138,11 +138,11 @@ const LOOK = `(() => {
   return {
     button: seen(button) && !button.disabled, ready: how.ready ?? ask(() => window.engine2?.canFly?.()) === true, share: how.share ?? 0,
     frames: ask(() => window.engine2?.progress?.()?.frames) ?? 0, mode: document.getElementById("menu")?.dataset.mode ?? "no menu", state: ask(() => window.engine2?.state?.()) ?? "no engine",
-    fault: of("#loading .fault"), menu: of("#menu .come"), waits: of("#menu .early"), alert: [...document.querySelectorAll("[role=alert], [role=status], #menu-note, #paused")].map(text).filter(Boolean).join(" | "),
+    corner: of("#sharpening"), fault: of("#loading .fault"), menu: of("#menu .come"), waits: of("#menu .early"), alert: [...document.querySelectorAll("[role=alert], [role=status], #menu-note, #paused")].map(text).filter(Boolean).join(" | "),
     isolated: self.crossOriginIsolated, all: document.body?.innerText.replace(/\\s+/g, " ").trim().slice(0, 500) ?? "",
   };
 })()`;
-interface Look { button: boolean; ready: boolean; share: number; frames: number; mode: string; state: string; fault: string; menu: string; waits: string; alert: string; isolated: boolean; all: string }
+interface Look { button: boolean; ready: boolean; share: number; frames: number; mode: string; state: string; corner: string; fault: string; menu: string; waits: string; alert: string; isolated: boolean; all: string }
 
 async function visit(name: 'chrome' | 'safari', engine: string, site: Site | null): Promise<boolean> {
   const phone = name === 'safari', profile = mkdtempSync(join(work, 'profile-')), said: string[] = [];
@@ -240,9 +240,11 @@ async function visit(name: 'chrome' | 'safari', engine: string, site: Site | nul
  *  everything after some thousands in a few minutes, for all who share an address. */
 async function counted(name: string, site: Site, came: string, look: () => Promise<Look | null>): Promise<string> {
   let now: Look | null = null, says = 0;
+  const corner: { at: number; text: string }[] = [];
   for (const end = Date.now() + REST * 1000; Date.now() < end && !now?.ready; await sleep(250)) {
     now = await look();
     if (/slow down/.test(`${now?.all} ${now?.alert}`)) says++;
+    if (now?.mode === 'flying' && now.corner) corner.push({ at: Date.now(), text: now.corner });
   }
   await sleep(1000);
   const began = site.asked[0]!.at, all = site.asked, before = all.filter((a) => a.at - began < Number(came) * 1000).length, refused = all.filter((a) => a.status === 429);
@@ -264,6 +266,8 @@ async function counted(name: string, site: Site, came: string, look: () => Promi
   if (!refused.length) return 'the server never had to refuse anything, which says nothing';
   const early = pauses.flatMap((p) => p.wrong);
   if (early.length) return `the server asked for a pause, and ${early.length} requests came in the middle of it: ${early.slice(0, 5).join('; ')}`;
+  const silent = silentIn(pauses, corner);
+  if (silent.length) return silent.join('; ');
   return says ? '' : 'the server asked for a pause, and the page never said so';
 }
 

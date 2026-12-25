@@ -75,6 +75,27 @@ pub const TICKET: u32 = 1 << 31;
 /// In a ticket: the page's own inhabitants have asked, and not the player's feet.
 pub const VILLAGE: u32 = 1 << 30;
 
+/// What the player reads while they wait for solid shapes, by `Way`. `refused`: the server has asked for a pause, and
+/// that can take minutes.
+pub fn waits_for(way: u32, refused: bool) -> &'static str {
+    match (way, refused) {
+        (0, false) => "Noclip goes off as soon as the solid shapes are here.",
+        (0, true) => {
+            "The server has asked us to slow down. Noclip goes off as soon as the solid shapes are here."
+        }
+        (1, false) => "The solid shapes ahead are still loading. N flies on through them.",
+        (1, true) => {
+            "The server has asked us to slow down, so the solid shapes ahead come later. N flies on through them."
+        }
+        (_, false) => {
+            "The ground here is still loading. You go on as soon as it is here. F flies on."
+        }
+        (_, true) => {
+            "The server has asked us to slow down, so the ground here comes later. You go on as soon as it is here. F flies on."
+        }
+    }
+}
+
 pub fn ticket(ask: Ask) -> u32 {
     let (zone, page) = match ask {
         Ask::Tables { zone } => (zone, 0),
