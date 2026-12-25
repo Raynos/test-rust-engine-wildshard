@@ -287,10 +287,11 @@ fn ws_shade(s: Surface, p: PixelIn, z: ZoneRow) -> vec3f {
   }
   return light + s.glow;
 }
-// The baked look: what the build painted onto the points. `baked.a` is glow.
+// The baked look: what the build painted onto the points. `baked.a` is how bright it glows.
 // `finish` is how rough and how metallic it is.
+fn ws_bright(c: vec3f) -> f32 { return dot(c, vec3f(0.2126, 0.7152, 0.0722)); }
 fn ws_baked(baked: vec4f, alpha: f32, unlit: bool, finish: vec2f, p: PixelIn) -> Surface {
-  let glow = baked.rgb * baked.a * ws_rock_seen.w;
+  let glow = baked.rgb * (baked.a / max(ws_bright(baked.rgb), 1e-5)) * ws_rock_seen.w;
   let ground = ws_ground_seen;
   if (unlit) {
     let seen = mix(glow, ground.rgb * ws_ground_light, ground.a);
