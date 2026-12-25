@@ -14,3 +14,10 @@
   - The words don't say "too old": the server only knows that the two differ, not which one is newer.
   - A full server gets its line at the same place: "Too many people are here right now. You come in when there is room."
   - Done when a picture of each shows the line with a server of another version, and none shows it with the right one.
+
+## Zones that aren't in the world yet
+
+- [ ] **Nine Dragon has too many triangles of its own.** Its test "repeats stay copies" is red: 3,527,817, and 3,200,000 are
+  allowed. Nobody saw it, because the release's run of all tests left out the ones in TypeScript, so since when is not
+  known. Nobody works on it before it is this zone's turn. Done when the test is green, or when the number it allows is
+  another one, with the reason beside it.

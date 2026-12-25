@@ -36,6 +36,10 @@ Both, or it waits for 46.
 **In 46, unless finished on their own by the hours above:** Cratefall, Nalati, Mossgate, Pine Hollow's cook, boats that
 follow the waves, the sea, Brasscap and Driftwood.
 
+**Pine Hollow without a new cook,** if it is ready by then: the finished file with one byte changed in 69 packs of
+placements (sum 595f7716), and the page's part for it (`038a931b`). A tree then doesn't draw its coarser crown where its own
+shader hides it anyway. The new file needs new tables and new ways, and passes every check below like a cooked one.
+
 **What the final files have to pass,** between 11:30 and 16:30. No turn at the graphics card lasts longer than 5 minutes.
 
 | Check | Which zones | Card |
