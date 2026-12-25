@@ -15,11 +15,6 @@ Mossgate and one line of Cratefall's.
 - **While the server refuses,** the inhabitants' files and the heroes wait behind the same pause as the page's own
 - **No time left in the corner before there is a sound one.** It said 27 minutes first and 2 minutes half a minute later
 - **A page that went down to smaller pools** tries the larger ones again
-- **Leaves and crowns no longer flicker while you stand still,** and ships and carts in far zones move in every picture
-  instead of one of sixteen. Filmed on this Mac with the time stopped, in Brasscap and at two places in Driftwood. At
-  Brasscap's ranch one pixel changed once in 50 moments, by the smallest step of brightness (1 of 255), where 40 had 611
-  pixels that changed. In the middle of Brasscap (500) and at its hub (862) none did.
-  At Driftwood's camp about 1.7 pixels still change in each moment
 - **Whoever lands and stands still** is seen by others looking where their own eyes do, not along their last flight. This
   only shows where people see each other, which the public page doesn't have
 - **Others stand there as themselves sooner:** after 0.8 s instead of 2.75 s in one visit on this Mac. Until then they are
@@ -63,13 +58,27 @@ Sky Reach's abyss is left out: who falls into it on 40 or 41 is put back at its 
 - **Cratefall:** at the scramble the climb reaches lower. Whoever came down at the wall's right edge fell the last 0.8 m,
   now it is 0.25 m
 
+## How often the wood stays coarse
+
+41 failed our first rule for this, and goes out by a second comparison. "Coarse" means at rest below 0.795 of the full
+detail, in Pine Hollow's wood, on one Mac.
+
+- **First rule:** two or more coarse openings of four mean no. 41 had 2 of 4, so it failed
+- **Why we compared again:** the rule took it that 40 stays coarse in about 1 opening of 10. In the same run 40 did so in
+  1 of 2, and in 2 of 13 over the whole night. So the rule couldn't tell 41 from 40
+- **Second comparison:** 41 directly against 40, six openings each in turn, with the rule written down before the first
+  one: at least three more coarse openings than 40 mean no. RESULT_DETAIL
+- **Price in the same openings:** RESULT_PRICE
+
 ## Known faults
 
+- **Leaves and crowns flicker** in single pixels while you stand still, as in 40
 - **Mossgate:** the millpond's shore just under the dam now has small teeth, seen from near
 - **Brasscap:** the pit at its south-east corner is still open, as in 40. In a test, 19 of 52 rides from the east bank
   ended in it. On foot nobody got out of it again; press F to fly out
-- **Pine Hollow's wood** may come to rest at 0.78 of its full detail instead of 0.85, so trees turn simpler a little nearer
-  by. It depends on how a visit begins, and happens in 40 too. The cure is on 42's list
+- **Pine Hollow's wood** can come to rest at 0.78 of its full detail instead of 0.85, so trees turn simpler a little
+  nearer by. It depends on how a visit begins, and it happens in 40 too (see "How often the wood stays coarse"). The
+  cure is on 42's list
 - **Sky Reach,** on phones and on laptops with 8 GB of memory or less: after a turn, firs and the crowns of other trees
   can stay coarse while you stand still. The cure comes with 42
 - Driftwood: if you swim into the Maelstrom's throat, you fall to the Deep, and there is no way back up on foot. Press F
@@ -87,6 +96,9 @@ Sky Reach's abyss is left out: who falls into it on 40 or 41 is put back at its 
 - **Detail comes back at rest after a turn,** on phones and small laptops. It gives a little too little on a phone still.
   And the middle pool, for laptops with 8 GB, fills its gaps during turns like the large one: too little seen on the
   real page so far
+- **Both flicker cures:** the one for leaves and crowns, and the one that moves far ships and carts in every picture.
+  They work, but a trial page with both came to rest coarse in Pine Hollow's wood in all six openings of one
+  comparison, where 40 never did. In eight other openings it did so twice. The cause isn't found yet
 - **Room for everything that hides what lies behind it.** Full places have more of it than there is room for, so too much
   is drawn there. Still missing: a price that counts, and a check of fast turns that can judge it
 - **The small files for winds, water, lifts and ways are kept by the page like everything else.** Today only the browser
