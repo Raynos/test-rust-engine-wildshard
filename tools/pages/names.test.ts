@@ -66,7 +66,8 @@ test('red: one of today\'s own names is missing, and no old one takes its place'
     const data = laid();
     rmSync(join(data, `world-43.${name}`));
     assert.deepEqual(wrong(data), [`world-43.${name} is missing, which this release's page asks for`]);
-    assert.equal(lying(data, `world.${name}`), join(data, named(`world.${name}`)));
+    const today = folder({ [named('world.wsworld')]: 'w', [`world.${name}`]: 'the old one' });
+    assert.equal(lying(today, `world.${name}`), join(today, named(`world.${name}`)));
   }
 });
 
