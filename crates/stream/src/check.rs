@@ -1039,3 +1039,8 @@ pub fn absent_where(b: &Brain) -> Vec<Absent> {
     }
     out
 }
+
+/// What the steering holds to now: the steps down that are aimed at, shown, and loaded for, the detail behind the camera, and the groups in line.
+pub fn steering(b: &Brain) -> [f32; 7] {
+    [b.aims, b.down, b.loads, b.winners.behind, b.stats.margin, b.fullest(3), b.want_due.len() as f32]
+}

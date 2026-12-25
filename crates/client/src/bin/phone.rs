@@ -674,6 +674,8 @@ mod native {
                                 }
                                 if each && what == "slow" {
                                     let s = t.brain.stats;
+                                    let [aims, down, loads, behind, margin, full, line] = check::steering(&t.brain);
+                                    println!("STEER {name} {k} aims {aims:.3} down {down:.3} loads {loads:.3} behind {behind:.2} margin {margin:.2} full {full:.3} line {line} absent {}", check::absent_where(&t.brain).len());
                                     for a in check::absent_where(&t.brain) {
                                         println!("EACH {name} {k} {} {} px {:.2} inside {:.2} wide {:.2} away {:.0} tier {} model {} pages {} up_on {} up_due {} gone {:.2} | goal {:.3} land {:.3} models {:.3} behind {:.2} full {:.3} due {}", a.who[0], a.who[1], a.px, a.inside, a.wide, a.away,
                                             a.tier, u8::from(a.model), a.pages, a.up_on, u8::from(a.up_due), a.gone.unwrap_or(-1.0), s.goal, s.quality, s.models, s.behind, s.full[0], s.want_left);
