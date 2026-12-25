@@ -12,10 +12,15 @@ struct Again { pages: vec3u, spare: u32, fields: vec3u, spare2: u32 }   // workg
 // What far shapes may take when they stand in for ground that doesn't fit.
 const FAR_SHAPES = 24576u;
 
-@compute @workgroup_size(1)
-fn crowd() {
-  var indices = 0u;
-  for (var i = 0u; i < 256u; i++) { indices += atomicLoad(&ws_lists.rows[i]); }
+var<workgroup> wg_indices: atomic<u32>;
+
+@compute @workgroup_size(256)
+fn crowd(@builtin(local_invocation_index) i: u32) {
+  // Together, for one thread alone would wait 256 times for the card's memory. The rest is for the first.
+  atomicAdd(&wg_indices, atomicLoad(&ws_lists.rows[i]));
+  workgroupBarrier();
+  if (i > 0u) { return; }
+  let indices = atomicLoad(&wg_indices);
   let lost = atomicLoad(&ws_lists.lost) + atomicLoad(&ws_spots_next.lost)
     + atomicLoad(&ws_chores_next.lost) + atomicLoad(&ws_clusters_next.lost);
   let room = INDICES - WARM_CLUSTERS * 3u;
