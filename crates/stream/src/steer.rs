@@ -271,6 +271,9 @@ pub(crate) struct Sizes {
     risen_s: f32,
     /// Seconds of this rest in which nothing was on its way any more.
     quiet_s: f32,
+    /// Something behind the camera was brought back in this rest. And the halvings it had to go again by, if it didn't fit.
+    brought_back: bool,
+    behind_least: f32,
     /// The level that turned out too fine in this rest. What fits lies between it and what is shown.
     too_fine: Option<f32>,
     /// What was shown before the last rise of this rest. That fitted, so giving way goes no further back.
@@ -372,6 +375,8 @@ impl Sizes {
             lets_go: false,
             risen_s: 0.0,
             quiet_s: 0.0,
+            brought_back: false,
+            behind_least: 0.0,
             too_fine: None,
             fitted: None,
             rest_rises: 0,
@@ -1260,8 +1265,10 @@ impl Brain {
             let z = &self.sizes;
             let seen = at(&z.pools[which], new.min(self.down)) * scale;
             let drawn: Two<f32> = z.entries.map(|e| at(&e, new.min(self.down)));
+            let cheap = self.cfg.sabotage == Sabotage::MissingLooksCheap;
             let rest: Levels = std::array::from_fn(|k| {
-                (z.outside[which][k] * scale + seen).max(drawn[0] + z.entries_outside[0][k]).max(drawn[1] + z.entries_outside[1][k])
+                let known = if cheap && (k as f32) < behind * PER_HALVING - 0.5 { 0.6 } else { 1.0 };
+                (z.outside[which][k] * known * scale + seen).max(drawn[0] + z.entries_outside[0][k]).max(drawn[1] + z.entries_outside[1][k])
             });
             let now = at(&rest, behind);
             // While a pool is full, `steer` lets go of more. Asking for it back here would go on for ever, also where
@@ -1270,7 +1277,7 @@ impl Brain {
             if now > POOLS_FULL {
                 behind = behind.max(fits);
             } else if now < ROOMY && behind > 0.0 && real <= POOLS_FULL {
-                behind = fits;
+                behind = fits.max(z.behind_least);
             }
             behind = behind.max(self.cfg.behind[0]);
         }
@@ -1279,7 +1286,22 @@ impl Brain {
             new = halvings;
         }
         self.set_goal(new.min(COARSEST), new_m);
+        self.let_go_behind(behind);
+    }
+
+    /// What isn't there can't say what hangs on it, so more may seem to fit behind the camera than does. Whoever stands
+    /// still finds that out once and not over and over.
+    fn let_go_behind(&mut self, behind: f32) {
+        let was = self.winners.behind;
         self.set_behind(behind);
+        let now = self.winners.behind;
+        // Also on arrival: while this goes on, that has no end.
+        let still = self.moved == 0.0 && !self.sizes.turned;
+        let z = &mut self.sizes;
+        if still && now > was && z.brought_back {
+            z.behind_least = now;
+        }
+        z.brought_back |= still && now < was;
     }
 
     /// Nobody sees it, so it may change at once.
@@ -1463,6 +1485,7 @@ impl Brain {
             z.rest.turned = z.rest.turned.min(dot(z.dir, z.rest.dir));
             (z.rest_rises, z.lets_go, z.risen_s) = (0, false, 0.0);
             (z.too_fine, z.fitted) = (None, None);
+            (z.brought_back, z.behind_least) = (false, 0.0);
         }
         // The goal goes back up as soon as nobody turns, and then what a look aside would have needed is forgotten.
         z.rest.asked = z.rest.asked.max(self.aims);
@@ -1593,8 +1616,14 @@ impl Brain {
         }
         let step = 0.5 * (full.max(0.01) / POOLS_GOAL).log2();
         let most = if self.settling { 1.0 } else if full > POOL_BRIM[1] { HURRIES * waited } else { self.cfg.coarser_per_s * waited };
-        self.blur = (self.blur + step.clamp(-most, most)).clamp(0.0, COARSEST);
+        let was = self.blur;
+        self.blur = (was + step.clamp(-most, most)).clamp(0.0, COARSEST);
         self.blur_at = self.now;
+        // Where even the least sharp textures don't fit, nothing changes any more. To wake everything all the same would
+        // never let whoever stands there come to rest.
+        if self.blur == was {
+            return;
+        }
         self.stats.sharp = (-self.blur).exp2();
         self.stats.sharp_min = self.stats.sharp_min.min(self.stats.sharp);
         self.wake(false, true);
@@ -1633,7 +1662,7 @@ impl Brain {
         let (q, m) = (self.aims, self.stats.margin);
         if pools > 0.98 && self.winners.by_view && self.winners.behind < self.cfg.behind[1] {
             if self.now - self.sizes.changed_at > 0.1 {
-                self.set_behind((self.winners.behind + 0.25).min(self.cfg.behind[1]));
+                self.let_go_behind((self.winners.behind + 0.25).min(self.cfg.behind[1]));
             }
         } else if pools > 0.98 && m > MARGIN_MIN && self.now - self.sizes.changed_at > 0.25 {
             self.set_goal(q, (m * 0.8).max(MARGIN_MIN));

@@ -54,6 +54,8 @@ pub enum Sabotage {
     NearLast,
     /// While less is aimed for than is shown, load only that, in view as well.
     LoadForGoal,
+    /// What was let go behind the camera seems to need less than it does, so more of it seems to fit.
+    MissingLooksCheap,
 }
 
 #[derive(Clone, Copy, Debug)]
