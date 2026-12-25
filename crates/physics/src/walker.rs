@@ -53,6 +53,13 @@ const SHOULDER: f32 = 0.1;
 const SKIN: f32 = 0.002;
 /// Metres below the lowest solid thing where a fall ends.
 const LOST: f32 = 5.0;
+/// After so many seconds in the air it is looked at whether there is anything to fall on, and then again each time.
+const DROPS: f32 = 1.5;
+const LOOKS: f32 = 0.25;
+/// After so many seconds in the air inside of something, whoever never stood is taken out of it.
+const HELD: f32 = 5.0;
+/// Under the ground, nothing within so many metres below is nothing.
+const HOLLOW: f32 = 60.0;
 /// Seconds in one place in the air, touching nothing, after which it jumps by itself.
 const HANGS: f32 = 0.5;
 /// The way of that jump if no key says one: where they last wanted to go, and after each jump that did not help so far
@@ -124,6 +131,7 @@ pub struct Walker {
     rest: f32,
     /// For so many seconds it has fallen without getting away from here.
     wedged: f32,
+    drops: Drops,
     /// A mover has been near since they last stood on something.
     by_mover: bool,
     /// Where they last wanted to go, whether they want it now, and the jumps by itself since they last stood.
@@ -164,6 +172,73 @@ pub(crate) fn body() -> Body {
 }
 fn middle(feet: Vec3) -> Vec3 {
     feet + Vec3::Y * (TALL * 0.5)
+}
+
+/// For so long somebody has been in the air, and when it is looked at next whether they fall for nothing.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct Drops {
+    secs: f32,
+    /// The same without gliding.
+    hangs: f32,
+    next: f32,
+}
+
+impl Drops {
+    /// After each step: whether they fell through the ground, or began under it, and fall where nothing will stop them.
+    /// `falls`: they are in the air, and they glide there. `stood`: they have stood somewhere before. Where a zone
+    /// says itself at which depth falls end, that holds.
+    pub fn is_lost(&mut self, touch: Here, near: &[Near], falls: [bool; 2], feet: Vec3, stood: bool) -> bool {
+        let [falls, glides] = falls;
+        if !falls {
+            *self = Self::default();
+            return false;
+        }
+        self.secs += STEP;
+        self.hangs = if glides { 0.0 } else { self.hangs + STEP };
+        if self.secs < self.next.max(DROPS) {
+            return false;
+        }
+        self.next = self.secs + LOOKS;
+        let from = middle(feet);
+        // Whoever began in rock may hang in it between its sides, too. First the jumps by itself get their chance.
+        if !stood && self.hangs > HELD && touch.inside(near, from) {
+            return true;
+        }
+        let Some(low) = touch.lowest(near).filter(|l| *l < from.y) else {
+            return false;
+        };
+        if touch.air.has_deep(near, feet) || touch.waters.level(near, feet).is_some_and(|w| w < feet.y) {
+            return false;
+        }
+        let ball = Body::ball(RADIUS);
+        let is_free = |far: f32| {
+            let down = Vec3::Y * -far;
+            touch.has(near, from, down, Vec3::splat(RADIUS)) && touch.sweep(near, &ball, from, down).is_none()
+        };
+        let all = from.y - low + 1.0;
+        // Whoever stood somewhere may be falling from an overhang.
+        is_free(all) || !stood && is_free(HOLLOW.min(all)) && is_under(touch, near, from)
+    }
+}
+
+/// Whether ground is over a place, seen from behind. Under a bridge or an overhang its underside is seen first.
+fn is_under(touch: Here, near: &[Near], from: Vec3) -> bool {
+    let ball = Body::ball(RADIUS);
+    let up = Vec3::Y * 1000.0;
+    let high = touch.sweep(near, &ball, from, up).map_or(1.0, |h| h.part) * up.y - SKIN;
+    high > 0.0 && touch.sweep(near, &ball, from + Vec3::Y * high, Vec3::Y * -high).is_some()
+}
+
+/// The highest ground at a place, from 100 m below it on.
+fn top(touch: Here, near: &[Near], at: Vec3) -> Option<Vec3> {
+    let above = Vec3::new(at.x, at.y + 1000.0, at.z);
+    let hit = touch.sweep(near, &Body::ball(RADIUS), above, Vec3::Y * -1100.0);
+    hit.map(|h| Vec3::new(above.x, h.point.y + 0.1, above.z))
+}
+
+/// Where somebody goes who has no firm place to go back to.
+pub(crate) fn nearest(touch: Here, near: &[Near], at: Vec3, began: Vec3) -> Option<Vec3> {
+    top(touch, near, at).or_else(|| beside(touch, near, began, 1.0))
 }
 
 /// The nearest ground round a place, `least` metres off or more, for whoever has no firm place to go back to: they fell
@@ -258,6 +333,7 @@ impl Walker {
             lag_before: 0.0,
             rest: 0.0,
             wedged: 0.0,
+            drops: Drops::default(),
             by_mover: false,
             heads: Vec3::ZERO,
             steers: false,
@@ -750,10 +826,12 @@ impl Walker {
                 }
             }
         }
+        let falls = self.ground.is_none() && !swims && !self.blown.is_carried() && !self.carried.is_on();
         if touch
             .lowest(near)
             .is_some_and(|low| self.feet.y < low - LOST)
             || touch.air.is_deep(near, self.feet)
+            || self.drops.is_lost(touch, near, [falls, self.glide.is_open()], self.feet, self.firm.is_some())
         {
             self.rescue(touch, near);
         }
@@ -776,10 +854,8 @@ impl Walker {
     /// Back to the last firm ground, or to whatever is on top here.
     fn rescue(&mut self, touch: Here, near: &[Near]) {
         self.counts.rescued += 1;
-        let above = Vec3::new(self.feet.x, self.feet.y + 1000.0, self.feet.z);
-        let top = touch.sweep(near, &Body::ball(RADIUS), above, Vec3::Y * -1100.0);
-        let top = top.map(|h| Vec3::new(above.x, h.point.y + 0.1, above.z));
-        match self.firm.or(top).or_else(|| beside(touch, near, self.began, 1.0)) {
+        let nearest = || nearest(touch, near, self.feet, self.began);
+        match self.firm.or_else(nearest) {
             Some(to) => self.put_back(to),
             None => {
                 // Nothing to stand on far and wide.

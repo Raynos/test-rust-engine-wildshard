@@ -7,7 +7,7 @@
 use crate::body::Body;
 use crate::carry::{Carried, On, Ride};
 use crate::pool::{Here, Near, Touch};
-use crate::walker::{Counts, EYES, STEP, TALL, Wish};
+use crate::walker::{Counts, Drops, EYES, STEP, TALL, Wish, nearest};
 use crate::wind::{Blown, Goes};
 use glam::Vec3;
 use rapier3d::control::{CharacterLength::Absolute, KinematicCharacterController};
@@ -270,6 +270,7 @@ pub struct Rider {
     pub(crate) faced: [f32; 2],
     /// See `keep_in`.
     pub(crate) ends: [Vec3; 2],
+    drops: Drops,
     pub counts: Counts,
 }
 
@@ -343,6 +344,7 @@ impl Rider {
             sail: 0.0,
             faced: [0.0; 2],
             ends: [Vec3::NEG_INFINITY, Vec3::INFINITY],
+            drops: Drops::default(),
             counts: Counts::default(),
         }
     }
@@ -909,9 +911,15 @@ impl Rider {
             }
         }
         let lowest = touch.lowest(near).is_some_and(|low| self.at.y < low - LOST);
-        if lowest || touch.air.is_deep(near, self.at) || astray && self.home.is_some() {
+        let back = self.home.or(self.trail[0]);
+        let falls = !self.rides && !self.blown.is_carried() && !self.carried.is_on();
+        if lowest
+            || touch.air.is_deep(near, self.at)
+            || astray && self.home.is_some()
+            || self.drops.is_lost(touch, near, [falls, false], self.at, back.is_some())
+        {
             self.counts.rescued += 1;
-            return self.put_back(self.home.or(self.trail[0]));
+            return self.put_back(back.or_else(|| nearest(touch, near, self.at, self.began)));
         }
         self.push_on(pushed);
         if self.stuck > STUCK || self.stalled > STALLED && self.hops >= HOPS {
