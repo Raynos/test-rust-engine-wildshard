@@ -186,9 +186,10 @@ on 25 December against release 40, the files online: page `f1eb4ca8`, engine
       In release 38. Played once: H calls it, and it carries.
       Missing: the film, and clean rides. Of 538 without a page, on the file
       online, none passed a wall or fell out, but 3 end inside something and 4
-      are trapped, at open cliffs of the zone. Waits for release 42: 41 keeps
-      40's file for Pine Hollow, because the new pack, where those cliffs are
-      closed, broke beams that are whole today (docs/next-cook.md, 36).
+      are trapped, at open cliffs of the zone. Waits for a new file of Pine
+      Hollow: 41 keeps 40's, and so does 42 (`eb985ad1`), because the new
+      pack, where those cliffs are closed, broke beams that are whole today
+      (docs/next-cook.md, 36).
 - [x] **The flying ship** in Sky Reach. Proof: it lands at three islands, and
       never flies through one. In release 38. Played once: H calls it in the
       air, it flies, and it stops at a rock.
