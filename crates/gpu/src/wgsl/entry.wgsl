@@ -58,7 +58,7 @@ fn ws_point(at: u32) -> Stored {
     let to = ws_point(c.page_points + (ws_pages[at + 1u] >> 22u) * 5u);
     let k = 1.0 - f32(weight) / 65535.0;
     var slide = k;
-    let stride = (c.flags >> 8u) & 255u;
+    let stride = (c.flags >> 8u) & 127u;
     if ((c.flags & LOOSE) != 0u && stride >= 3u) {
       // Dropped leaves send every corner to one point. Kept ones scale
       // about their centre. Interpolate area, then recover the width.
