@@ -1,4 +1,5 @@
 // What a change to a zone's source does to its pack, before anybody cooks it:
+// First of all both packs need their half of the roads (`roads.ts`), or it ends with 3 and compares nothing.
 //   node tools/changed/changed.ts <last pack> <new pack> [--rows 12] [--skip <pattern of names>] [--wanted <pattern of names>]
 // 1. Every painted picture (ground, shade, stories, grain) against the last pack's, byte for byte: how much of it changed and by how
 //    much, as a whole and along its four edges, where the cliffs at the zone's line take their colour from.
@@ -7,6 +8,7 @@
 // Ends with 1 if a picture differs or a place shows 1 m2 or more, unless `--wanted` names it. It draws nothing and takes under a minute.
 import { createHash } from 'node:crypto';
 import { readPack } from '../../packages/sdk/src/read.ts';
+import { lacks } from './roads.ts';
 
 type Open = ReturnType<typeof readPack>;
 const args = process.argv.slice(2), flag = (name: string): string | undefined => { const i = args.indexOf(`--${name}`); return i < 0 ? undefined : args.splice(i, 2)[1]; };
@@ -14,6 +16,8 @@ const rows = +(flag('rows') ?? 12), skip = flag('skip'), wanted = flag('wanted')
 const [oldFile, newFile] = args;
 if (!oldFile || !newFile) { console.error('changed.ts <last pack> <new pack> [--rows n] [--skip pattern] [--wanted pattern]'); process.exit(2); }
 const old = readPack(oldFile), now = readPack(newFile);
+const roadless = [lacks(oldFile, old), lacks(newFile, now)].filter((said) => said !== undefined);
+if (roadless.length) { console.log(roadless.join('\n')); process.exit(3); }
 const skips = (name: string): boolean => !!skip && new RegExp(skip).test(name), isWanted = (name: string): boolean => !!wanted && new RegExp(wanted).test(name);
 let bad = 0;
 

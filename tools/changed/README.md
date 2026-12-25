@@ -13,3 +13,10 @@ It ends with 1 if a picture differs or a place shows 1 m2 or more. `--wanted` ta
 of names that were meant to change, `--skip` leaves things out of the count of surface. A
 thing that was only moved counts as new. It doesn't see a shader's own code, nor colours
 stored on points.
+
+**Roads first.** A zone's build doesn't add its half of the roads, `tools/world/world.ts ring`
+does. If a pack lacks any of the 28 pieces that every zone gets, `changed` ends with 3 and
+compares nothing, and no flag gets round that. The same check by itself, for any number of
+packs, ends with 1:
+
+    node tools/changed/roads.ts <pack> [<pack> ...]

@@ -27,6 +27,11 @@ its pack and hold it against the last one. It takes seconds and needs no cook an
 
     node tools/changed/changed.ts <last pack> <new pack>
 
+**The pack needs its half of the roads first.** A zone's build doesn't add them, `node
+tools/world/world.ts ring` does. A pack without them is red here (exit 3, nothing is
+compared), and `node tools/changed/roads.ts <pack> ...` says the same of any number of
+packs. No pack goes to the cook unless that is green.
+
 It compares every painted picture byte for byte (the shade on the ground, the ground's
 colours, all others) and counts every drawn surface that only the new pack has, by thing
 and place. Whatever it names is either wanted, and then the commit says so, or it is
