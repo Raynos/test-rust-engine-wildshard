@@ -18,10 +18,10 @@ fn filled<'a>(rows: &'a str, field: &str) -> Vec<&'a str> {
         + start.len();
     // Up to the next line that is no further in: that is the next field.
     let next = |i: &usize| rows[*i + 13..].starts_with(|c: char| c.is_ascii_lowercase());
-    let ends = rows[at..]
+    let mut ends = rows[at..]
         .match_indices("\n            ")
         .map(|(i, _)| at + i);
-    let text = &rows[at..ends.filter(next).next().unwrap_or(rows.len())];
+    let text = &rows[at..ends.find(next).unwrap_or(rows.len())];
     if let Some((_, w)) = text.rsplit_once(".extend(") {
         return vec![
             "?",
