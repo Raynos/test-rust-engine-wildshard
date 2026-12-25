@@ -310,6 +310,8 @@ pub enum Now {
     /// On foot: steps held for want of ground, falls out of the world, and whether it stands.
     WalkHeld,
     WalkRescued,
+    /// How high the card found the water around the hero, in metres of the cell, or less than -1e5.
+    WaterHere,
     Stands,
     /// On the hoverboard.
     Rides,

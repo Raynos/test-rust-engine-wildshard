@@ -1536,6 +1536,7 @@ impl App {
             (Now::SolidShort, self.feet.stats().short as f64),
             (Now::WalkHeld, self.feet.counts()[0] as f64),
             (Now::WalkRescued, self.feet.counts()[1] as f64),
+            (Now::WaterHere, self.hero.water(r).map_or(-1e6, f64::from)),
             (Now::Stands, self.feet.stands() as u8 as f64),
             (Now::Rides, self.feet.riding().is_some() as u8 as f64),
             (Now::Horse, self.feet.is_on_horse() as u8 as f64),

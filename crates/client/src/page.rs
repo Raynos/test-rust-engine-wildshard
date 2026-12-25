@@ -306,6 +306,10 @@ impl Page {
             ("walking", (now(Now::Way) == 2.0).into()),
             ("riding", (now(Now::Rides) == 1.0).into()),
             ("clock", now(Now::Clock).into()),
+            (
+                "water",
+                Some(now(Now::WaterHere)).filter(|h| *h > -1e5).into(),
+            ),
             ("people", (now(Now::Others) + 1.0).into()),
         ])
         .into()
