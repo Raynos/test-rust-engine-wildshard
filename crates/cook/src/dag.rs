@@ -316,6 +316,8 @@ pub struct Surfaces {
     pub more: Vec<[i8; 3]>,
     /// By `Vert::near`: whether its author made it brighter than `BRIGHT`.
     pub bright: Vec<bool>,
+    /// For the report alone.
+    pub looks: std::sync::Arc<crate::gaps::Looks>,
 }
 impl Surfaces {
     /// Whether something in a cluster is brighter than `BRIGHT`.
@@ -2664,14 +2666,14 @@ impl Builder<'_> {
         // The far record has a number of points to reach, whatever the error.
         let bound = step.target.is_none();
         let is_held = |k| bound && self.rim.holds(k, nominal);
-        let mut s = simplify(&mesh, &self.surfaces.list, &is_locked, &is_held, goal)?;
+        let mut s = simplify(&mesh, &self.surfaces.list, &is_locked, &is_held, goal, &self.surfaces.looks)?;
         // The branches of a tree go where the widest of them is half a pixel. The shape's error can't say so: a branch that is
         // a line now is as near to the first shape as a line can be. While they are seen, they get the care of other slim things.
         let seen = if wide > 0.0 { wide / 1.7 } else { FAR_FAINT };
         let bare = |s: &crate::simplify::Simplified| (s.let_go * grid / seen) as f32;
         if goal.tells && bare(&s) > step.error {
             (goal.tells, goal.parts, goal.near, goal.stays, goal.faint) = (false, true, false, wide == 0.0, seen);
-            s = simplify(&mesh, &self.surfaces.list, &is_locked, &is_held, goal)?;
+            s = simplify(&mesh, &self.surfaces.list, &is_locked, &is_held, goal, &self.surfaces.looks)?;
         }
         let mut verts = mesh.verts.clone();
         for (v, &pos) in verts.iter_mut().zip(&s.pos) {
