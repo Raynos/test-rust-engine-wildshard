@@ -25,8 +25,8 @@ pub static LEAST_HIDER: std::sync::atomic::AtomicU32 = std::sync::atomic::Atomic
 pub fn least_hider() -> f64 {
     LEAST_HIDER.load(std::sync::atomic::Ordering::Relaxed) as f64 / 10_000.0
 }
-pub const HIDE_SLOTS: usize = 16;
-pub const HIDE_ROOM: usize = 512;
+pub const HIDE_SLOTS: usize = 48;
+pub const HIDE_ROOM: usize = 256;
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Pod, Zeroable)]
