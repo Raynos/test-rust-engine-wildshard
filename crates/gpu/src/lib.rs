@@ -14,6 +14,7 @@ pub mod names;
 pub mod reports;
 pub mod rows;
 pub mod scheduler;
+pub mod sun;
 pub mod wgsl;
 
 #[cfg(target_arch = "wasm32")]
@@ -32,5 +33,7 @@ pub mod pipelines;
 pub mod pools;
 #[cfg(target_arch = "wasm32")]
 pub mod renderer;
+#[cfg(target_arch = "wasm32")]
+pub(crate) mod sun_picture;
 #[cfg(target_arch = "wasm32")]
 pub mod timers;

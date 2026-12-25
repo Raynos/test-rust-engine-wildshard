@@ -127,6 +127,8 @@ pub struct Params {
     pub view: bool,
     /// Leave out what near ground and buildings hide.
     pub hiding: bool,
+    /// The shadow picture: 0 never, 1 where a zone asks for it, 2 the same but drawn anew each time.
+    pub sun: u32,
     /// The card times its passes, once all is loaded. Some Macs lose the card by that.
     pub clock: bool,
     /// Milliseconds a frame may take on the card before detail gives way. 0: as long as it likes.
@@ -192,6 +194,7 @@ impl Default for Params {
             back: 0.8,
             view: true,
             hiding: true,
+            sun: 1,
             clock: false,
             ms: 6.0,
             hide: 0,
@@ -335,6 +338,7 @@ impl Params {
             "back" => self.back = between(value, 0.0, 4.0)?,
             "view" => self.view = on()?,
             "hiding" => self.hiding = on()?,
+            "sun" => self.sun = between(value, 0, 2)?,
             "clock" => self.clock = on()?,
             "ms" => self.ms = between(value, 0.0, 100.0)?,
             "hide" => self.hide = between(value, 0, 3)?,

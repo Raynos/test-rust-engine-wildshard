@@ -321,6 +321,8 @@ struct App {
     still_at: f64,
     /// Draw also what is hidden.
     show_hidden: bool,
+    /// `Params::sun`, or what `testMode` says instead.
+    sun: u32,
     names: bool,
     /// Colours that a zone's own shader lacks: `View::show_missing` and `View::lose_near`.
     show_missing: bool,
@@ -408,6 +410,8 @@ impl App {
             let from: Float64Array = get(data, "detailFrom").unchecked_into();
             let from = from.to_vec();
             self.detail_from = <&Pose>::try_from(&from[..]).ok().map(|p| camera_at(p).at);
+            // The shadow picture in the same page with and without, to find out what it costs: `Params::sun`.
+            self.sun = n("sun").map_or(self.params.sun, |s| s as u32);
             self.part = n("size").filter(|&s| s > 0.0).map(|s| s as f32);
             if let Some(r) = &mut self.renderer {
                 r.show_counter(n("block").unwrap_or(0.0) as u32);
@@ -1318,6 +1322,9 @@ impl App {
             lose_near: self.lose_near,
             detail_from,
             hiding,
+            // Not on phones, until its price is known there.
+            sun: world.as_deref().and_then(World::sun).filter(|_| self.sun > 0 && !self.phone),
+            sun_always: self.sun == 2,
             plants: (
                 world.as_deref().map_or(1.0, World::reach) / PLANT_ERROR,
                 if self.bare { 0.0 } else { self.params.plants },
@@ -2042,6 +2049,7 @@ async fn run(
         still: false,
         still_at: STILL_AT,
         show_hidden: false,
+        sun: params.sun,
         names: false,
         show_missing: false,
         lose_near: false,

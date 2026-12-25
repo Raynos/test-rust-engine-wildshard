@@ -39,6 +39,7 @@ pub struct FrameRow {
     pub mist_from: [i32; 4],
     pub mist_eye: [f32; 4],
     pub mist: [[u32; 4]; 16],
+    pub sun: [[f32; 4]; 4],
 }
 
 /// Light and air of one space. The spare `w`s are given in architecture.md section 5.
@@ -635,6 +636,10 @@ pub struct View {
     pub detail_from: Vec3,
     /// Leave out what near ground and buildings hide. The picture is the same without.
     pub hiding: bool,
+    /// To the sun of a zone that takes its shadows from the shadow picture, as its `ZoneRow` has it. None: no such picture.
+    pub sun: Option<Vec3>,
+    /// For test tools: draw that picture anew each time.
+    pub sun_always: bool,
 }
 
 impl View {
@@ -709,15 +714,16 @@ impl View {
                 (Vec3::new(x, 0.0, z) + m.eye - self.pos).extend(0.0).into()
             }),
             mist: self.mist.map_or([[0; 4]; 16], |m| m.amounts),
+            sun: [[0.0; 4]; 4],
         }
     }
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
-    fn view() -> View {
+    pub(crate) fn view() -> View {
         View {
             cell: [3, -2],
             pos: Vec3::new(10.0, 20.0, 30.0),
@@ -740,6 +746,8 @@ mod tests {
             lose_near: false,
             detail_from: Vec3::ZERO,
             hiding: true,
+            sun: None,
+            sun_always: false,
         }
     }
 

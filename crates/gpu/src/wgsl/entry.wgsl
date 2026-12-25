@@ -1,6 +1,9 @@
 @group(0) @binding(3) var<storage, read> ws_seen: array<SeenRow>;
 @group(0) @binding(4) var<storage, read> ws_instances: array<InstanceRow>;
 
+@group(0) @binding(15) var ws_sun_picture: texture_depth_2d;
+@group(0) @binding(16) var ws_sun_nearer: sampler_comparison;
+
 struct Varying {
   @builtin(position) clip: vec4f,
   // With several samples the middle of a pixel may lie outside the triangle, and what is read
@@ -164,6 +167,27 @@ fn ws_point(at: u32) -> Stored {
   return o;
 }
 
+// How much sun gets to a point. `baked` has it from the cook, stored at the corners of a triangle only. A zone may
+// take it from the shadow picture instead, as far as that reaches: one or the other, never both.
+fn ws_sun(baked: f32, rel: vec3f, nrm: vec3f, space: u32) -> f32 {
+  let to_sun = ws_frame.sun[3];
+  if (to_sun.w == 0.0 || ws_zones[space].light.y == 0.0 || distance(ws_zones[space].sun_dir.xyz, to_sun.xyz) > 1e-4) { return baked; }
+  // A little off the surface, more where the sun only grazes it.
+  let off = to_sun.w * (1.0 + 2.0 * (1.0 - saturate(dot(nrm, to_sun.xyz))));
+  let at = vec4f(rel + nrm * off, 1.0);
+  let to = vec2f(dot(ws_frame.sun[0], at), dot(ws_frame.sun[1], at));
+  let rim = max(abs(to.x - 0.5), abs(to.y - 0.5)) * 2.0;
+  if (rim >= 1.0) { return baked; }
+  let depth = dot(ws_frame.sun[2], at);
+  let step = 0.8 / vec2f(textureDimensions(ws_sun_picture));
+  var sun = 0.0;
+  for (var i = 0u; i < 4u; i++) {
+    let a = vec2f(f32(i & 1u) * 2.0 - 1.0, f32(i >> 1u) * 2.0 - 1.0);
+    sun += textureSampleCompareLevel(ws_sun_picture, ws_sun_nearer, to + vec2f(a.x + 0.5 * a.y, a.y - 0.5 * a.x) * step, depth);
+  }
+  return mix(sun * 0.25, baked, smoothstep(0.8, 0.98, rim));
+}
+
 // `dx` and `dy` are how far the surface moves across a pixel. They come from `to_eye`, which is
 // small near the camera, so they stay exact where zone metres would have run out of digits.
 fn ws_pixel(v: Varying, front: bool, ddx: vec2f, ddy: vec2f, dx: vec3f, dy: vec3f) -> PixelIn {
@@ -180,7 +204,7 @@ fn ws_pixel(v: Varying, front: bool, ddx: vec2f, ddy: vec2f, dx: vec3f, dy: vec3
   let r2 = ws_instances[v.ids.w].r2.w;
   let air = ws_air(v.pos, view, dist, ws_zones[v.ids.x].box_min.xyz, ws_zones[v.ids.x].box_max.xyz);
   return PixelIn(v.pos, nrm, v.uv, v.col, v.extra, view, dist,
-                 v.light.x, select(v.light.y, 1.0, ws_zones[v.ids.x].light.x == 1.0), ws_frame.cam_pos.w, fract(ws_instances[v.ids.w].seed),
+                 ws_sun(v.light.x, -v.to_eye, nrm, v.ids.x), select(v.light.y, 1.0, ws_zones[v.ids.x].light.x == 1.0), ws_frame.cam_pos.w, fract(ws_instances[v.ids.w].seed),
                  ddx, ddy, dx, dy, vec3f(r0, r1, r2), front, v.clip.xy, air);
 }
 

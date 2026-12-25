@@ -12,6 +12,7 @@ use web_sys::{
 use crate::device::Gpu;
 use crate::gently::{first_use, first_use_of_tiles};
 use crate::js::{message, obj, set};
+use crate::sun_picture::depth_texture;
 use crate::rows::*;
 
 // GPUBufferUsage and GPUShaderStage values, from the WebGPU specification.
@@ -63,8 +64,13 @@ pub struct Pools {
     pub(crate) world: GpuBindGroup,
     /// The same without a picture of the sky, to draw that picture with.
     pub(crate) world_plain: GpuBindGroup,
-    /// What is in it, but for that picture.
+    /// What is in it, but for the pictures of the sky and of shadows.
     world_parts: Vec<(u32, JsValue)>,
+    /// Those two, as `world` has them now, and what stands there for none.
+    seen_now: [JsValue; 2],
+    empty_views: [JsValue; 2],
+    /// How often `entries` was written.
+    changes: Cell<u64>,
     /// Layout and buffers of each of `wgsl::cut_steps`.
     pub(crate) cut: Vec<(GpuBindGroupLayout, GpuBindGroup)>,
 }
@@ -102,6 +108,8 @@ pub(crate) fn layout(gpu: &Gpu, entries: &[(u32, u32, &str)]) -> GpuBindGroupLay
             "tiles" => ("texture", obj(&[("viewDimension", "2d-array".into())])),
             "picture" => ("texture", obj(&[])),
             "sampler" => ("sampler", obj(&[])),
+            "depth" => ("texture", obj(&[("sampleType", "depth".into())])),
+            "nearer" => ("sampler", obj(&[("type", "comparison".into())])),
             "uniform" => ("buffer", obj(&[])),
             _ => ("buffer", obj(&[("type", kind.into())])),
         };
@@ -135,6 +143,8 @@ pub(crate) fn bind(
 
 /// The binding of the sky's own picture.
 const SKY_PICTURE: u32 = 12;
+/// That of the shadow picture.
+const SUN_PICTURE: u32 = 15;
 
 impl Pools {
     /// The buffers that `crowd.rs` reads: the frame, the pages, what is seen, the copies, and for its light the
@@ -292,8 +302,16 @@ impl Pools {
                 (12, f, "picture"),
                 (13, f, "picture"),
                 (14, f, ro),
+                (SUN_PICTURE, f, "depth"),
+                (16, f, "nearer"),
             ],
         );
+        let d = obj(&[
+            ("magFilter", "linear".into()),
+            ("minFilter", "linear".into()),
+            ("compare", "greater-equal".into()),
+        ]);
+        let nearer = gpu.device.create_sampler_with_descriptor(d.unchecked_ref());
         let whole = |b: &GpuBuffer| JsValue::from(obj(&[("buffer", b.into())]));
         let mut world_parts = vec![
                 (0, whole(&frame)),
@@ -310,10 +328,14 @@ impl Pools {
                 (11, tiles_srgb.into()),
                 (13, empty_picture.clone()),
                 (14, whole(&lamps)),
+                (16, nearer.into()),
         ];
-        world_parts.push((SKY_PICTURE, empty_picture));
+        let none = depth_texture(gpu, 1)?.create_view().map_err(|e| message(&e))?;
+        let empty = [(SKY_PICTURE, empty_picture), (SUN_PICTURE, none.into())];
+        world_parts.extend(empty.clone());
         let world_plain = bind(gpu, &world_layout, &world_parts);
-        world_parts.pop();
+        world_parts.truncate(world_parts.len() - empty.len());
+        let empty_views = empty.map(|e| e.1);
         // What each step reads (`ro`) and writes, from binding 3 on; 0 and 1 are the frame
         // and the pages. The buffer that says how much work a step has may only be read by it.
         let rw = "storage";
@@ -433,20 +455,33 @@ impl Pools {
             world: world_plain.clone(),
             world_plain,
             world_parts,
+            seen_now: empty_views.clone(),
+            empty_views,
+            changes: Cell::default(),
             cut,
         })
     }
 
     /// Shaders see this picture of the sky from now on, or none.
     pub(crate) fn show_sky(&mut self, gpu: &Gpu, sky: Option<JsValue>) {
-        self.world = match sky {
-            None => self.world_plain.clone(),
-            Some(view) => {
-                let mut parts = self.world_parts.clone();
-                parts.push((SKY_PICTURE, view));
-                bind(gpu, &self.world_layout, &parts)
-            }
-        };
+        self.show(gpu, 0, sky);
+    }
+
+    /// The same for the shadow picture.
+    pub(crate) fn show_sun(&mut self, gpu: &Gpu, sun: Option<JsValue>) {
+        self.show(gpu, 1, sun);
+    }
+
+    fn show(&mut self, gpu: &Gpu, which: usize, view: Option<JsValue>) {
+        self.seen_now[which] = view.unwrap_or_else(|| self.empty_views[which].clone());
+        let mut parts = self.world_parts.clone();
+        parts.extend([SKY_PICTURE, SUN_PICTURE].into_iter().zip(self.seen_now.clone()));
+        self.world = bind(gpu, &self.world_layout, &parts);
+    }
+
+    /// Changes whenever other pages are drawn.
+    pub(crate) fn changes(&self) -> u64 {
+        self.changes.get()
     }
 
     /// Bytes sent to the card so far.
@@ -549,6 +584,7 @@ impl Pools {
         self.write(&self.lamps, first, rows);
     }
     pub fn write_entries(&self, first: u32, rows: &[EntryRow]) {
+        self.changes.set(self.changes.get() + 1);
         self.write(&self.entries, first, rows);
     }
     pub fn write_jobs(&self, rows: &[FieldJob]) {

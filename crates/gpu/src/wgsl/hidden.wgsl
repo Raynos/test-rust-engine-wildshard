@@ -7,7 +7,7 @@ fn ws_shows(from_eye: vec3f, radius: f32) -> bool {
   return ws_ball_in_view(from_eye, radius) && !ws_hidden(from_eye, radius);
 }
 fn ws_hidden(from_eye: vec3f, radius: f32) -> bool {
-  if (ws_frame.soft.w == 0.0) { return false; }   // off in this frame
+  if (ws_frame.soft.w <= 0.0) { return false; }   // off in this frame
   let depth = dot(from_eye, ws_frame.forward.xyz);
   let near = depth - radius;
   if (near < 1.0) { return false; }
