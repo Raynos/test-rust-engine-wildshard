@@ -922,6 +922,17 @@ some 40 to 70 m of the player as near shade, and leaves it dark. Ours counts onl
   **Proof it needs:** the walkers behind the cliffs and the riders' two traps of section 5
   (a shell with two sides may hold somebody inside its hollow), and pictures of these five
   places from in front and from behind.
+- **Cratefall, number 1: no shade from the blocks' bottoms.** Release 40 kept the zone's file
+  of 37, because long stretches of its outer cliffs were nearly black, from 30 to 560 m.
+  **Why:** the room paints a picture of the shade on its ground from everything that faces
+  down near the land or under it. The bottoms of section 32 count there too, however deep
+  they lie in the hill. The land's shader looks the picture up by place on the map only, so
+  a dark spot on the zone's line darkens the cliff there from top to foot. In the picture
+  the four edges fell from 255 of 255 to about 210, 210, 211 and 244. The cook had no part in
+  it: on the north cliff's points only the painted brightness differs. **Cure, in the
+  source, not built yet:** the bottoms stay, drawn and solid, but don't count for that
+  picture. **Proof it needs:** the picture is byte for byte that of 37's pack, by
+  `tools/changed`; then pairs from outside at 30, 100, 200 and 560 m.
 - **Pine Hollow, the crag's tunnel** (121, 13, -120): in the file that stayed behind, a
   grey-green post covers part of the arch. Most likely it is the new wall of the giant
   tree's wood, where the stair cuts through it (dc04360d: 132 m2 new in the pack, bark with

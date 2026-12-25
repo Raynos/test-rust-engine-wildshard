@@ -114,6 +114,9 @@ export function jointBlock(variant: number, weathered = false) {
       n.setXYZ(i, x / l, y / l, z / l);
     }
   }
+  // The room's picture of the shade on its ground was painted without the bottoms. With them, those deep in the hill darken the land
+  // above, and the cliff at the zone's line from top to foot (world/chunks.ts).
+  flat.userData.bottom = 3 * count;
   return jointBlocks[slot]=flat;
 }
 
