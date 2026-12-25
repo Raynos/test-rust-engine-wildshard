@@ -61,6 +61,9 @@ const STALLS: [f32; 3] = [0.1, 0.3, 0.08];
 const BACK: f32 = 0.6;
 const AWAY: f32 = 0.25;
 const BACKS: u8 = 6;
+/// Metres that they then stay in its middle past what held them up, also if they keep pressing to a side: else that
+/// leads them back to it, and round and round.
+const CLEAR: f32 = 1.0;
 /// Metres a second at which somebody on a ladder comes to its middle on their way up.
 const CENTRES: f32 = 1.0;
 /// Metres to a side that a mover pushes whoever hangs there. Then it goes through them, as they hold on.
@@ -161,6 +164,8 @@ struct Stalls {
     /// Where they got no further, and how often they have tried it since.
     high: f32,
     tries: u8,
+    /// The height up to which they stay in the middle.
+    clear: Option<f32>,
 }
 
 pub(crate) enum Goes {
@@ -360,6 +365,7 @@ impl Held {
         self.rim -= by.y;
         self.stalls.from[0] -= by.y;
         self.stalls.high -= by.y;
+        self.stalls.clear = self.stalls.clear.map(|y| y - by.y);
     }
     /// Whether something pushes them past its end, or further past it: over its head there may be a rim that they
     /// climb over by themselves.
@@ -429,6 +435,8 @@ impl Held {
                 return None;
             }
             let times = f32::from(s.tries - 1);
+            // Is the middle no way either, the last try is theirs.
+            s.clear = (s.tries + 1 < BACKS).then_some(feet.y + way * CLEAR);
             let away = (AWAY * times).min(OUT[2] - self.out).max(0.0);
             s.tries += 1;
             s.leads = away / COMES;
@@ -488,6 +496,9 @@ impl Held {
         let much = |n: f32| if n.abs() < PUSHES { 0.0 } else { n };
         let up = much(-way.dot(self.face.out));
         let along = much(way.dot(self.face.side())) * speeds[2];
+        let clear = self.stalls.clear.filter(|y| (y - feet.y) * up > 0.0);
+        self.stalls.clear = clear;
+        let along = if clear.is_some() { 0.0 } else { along };
         let homes = if self.over {
             None
         } else {

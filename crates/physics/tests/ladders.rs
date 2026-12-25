@@ -493,3 +493,164 @@ fn between_rails_that_just_let_them_through_they_walk_on() {
         assert!(w.feet().y > 7.9 && w.feet().x >= 4.5, "{z}: {w:?}");
     }
 }
+
+/// A rock that juts out of one half of the wall, too far to climb round: the middle and the other half are free.
+fn beside(low: f32, high: f32) -> Vec<Tri> {
+    let to_side = |t: Tri| t.map(|p| Vec3::new(p.x, p.y, p.z * 1.2 + 3.0));
+    let mut rock: Vec<Tri> = steep(3.0, low, high).into_iter().map(to_side).collect();
+    rock.extend(block(
+        Vec3::new(1.2, low - 0.2, 0.6),
+        Vec3::new(3.0, low, 5.4),
+    ));
+    rock
+}
+/// Back or on, and so many degrees to the side with the rock.
+fn slanting(ahead: f32, degrees: f32) -> Vec3 {
+    let (s, c) = degrees.to_radians().sin_cos();
+    Vec3::new(ahead * c, 0.0, s)
+}
+/// Holding on to the wall, there. From its head on they came down over the edge.
+fn holds_at(t: &Touch, y: f32, z: f32) -> Walker {
+    let above = y > 7.9;
+    let (x, way) = if above {
+        (3.8, -Vec3::X)
+    } else {
+        (2.6, Vec3::X)
+    };
+    let mut w = on(Vec3::new(x, y, z));
+    for _ in 0..90 {
+        go(&mut w, t, way, false);
+        if w.climbing().is_some_and(|c| c.how == How::Wall) {
+            return w;
+        }
+    }
+    panic!("they never held on at {y}, {z}: {w:?}");
+}
+
+#[test]
+fn beside_a_rock_they_come_down_and_up_wherever_it_ends() {
+    // How high the rock ends, also right over the foot and right under the head, and where they begin.
+    for (high, from) in [(0.4, 3.0), (0.8, 3.0), (1.6, 4.0), (4.0, 6.0), (7.2, 8.0)] {
+        let t = tower(WALL, beside(high - 3.0, high));
+        for degrees in [0.0, 30.0, 60.0, 72.0] {
+            for z in [0.0, 1.5] {
+                let mut w = holds_at(&t, from, z);
+                for _ in 0..1800 {
+                    if w.climbing().is_none() && w.stands_on().is_some() && w.feet().y < 0.1 {
+                        break;
+                    }
+                    go(&mut w, &t, slanting(-1.0, degrees), false);
+                }
+                let what = format!("rock to {high}, {degrees} degrees, from {z}: {w:?}");
+                assert!(w.climbing().is_none() && w.feet().y < 0.1, "{what}");
+            }
+        }
+    }
+    // Where the rock begins that is over them, also over the head of the wall.
+    for low in [2.6, 5.0, 8.4, 9.2, 9.7] {
+        let t = tower(WALL, beside(low, low + 3.0));
+        for degrees in [0.0, 30.0, 60.0, 72.0] {
+            for z in [0.0, 1.5] {
+                let mut w = holds_at(&t, 0.5, z);
+                for _ in 0..1800 {
+                    if w.climbing().is_none() && w.feet().y > 7.95 {
+                        break;
+                    }
+                    go(&mut w, &t, slanting(1.0, degrees), false);
+                }
+                let what = format!("rock from {low}, {degrees} degrees, from {z}: {w:?}");
+                assert!(w.climbing().is_none() && w.feet().y > 7.95, "{what}");
+            }
+        }
+    }
+}
+
+#[test]
+fn in_the_middle_beside_a_rock_every_key_works_at_once() {
+    let t = tower(WALL, beside(1.0, 4.0));
+    let way = slanting(-1.0, 45.0);
+    // They got stuck on the rock and were brought to the middle, and still press to the side.
+    let brought = || {
+        let mut w = holds_at(&t, 6.0, 1.5);
+        let mut frames = 0;
+        while w.feet().z > 0.1 || w.feet().y > 3.9 {
+            go(&mut w, &t, way, false);
+            frames += 1;
+            assert!(frames < 600, "{w:?}");
+        }
+        assert!(w.climbing().is_some());
+        w
+    };
+    let mut w = brought();
+    go(&mut w, &t, way, true);
+    assert!(w.climbing().is_none(), "a jump lets go: {w:?}");
+    for side in [Vec3::Z, -Vec3::Z] {
+        let mut w = brought();
+        let z = w.feet().z;
+        // Up again a little first, or the rock itself is in the way.
+        for _ in 0..if side.z > 0.0 { 50 } else { 0 } {
+            go(&mut w, &t, Vec3::X, false);
+        }
+        for _ in 0..12 {
+            go(&mut w, &t, side, false);
+        }
+        let went = (w.feet().z - z) * side.z;
+        assert!(went > 0.25, "sideways alone goes sideways: {went} {w:?}");
+    }
+    let mut w = brought();
+    let y = w.feet().y;
+    for _ in 0..30 {
+        go(&mut w, &t, Vec3::X, false);
+    }
+    assert!(w.feet().y > y + 0.8, "back up: {w:?}");
+    let mut w = brought();
+    let at = w.feet();
+    for _ in 0..60 {
+        go(&mut w, &t, Vec3::ZERO, false);
+    }
+    assert!(
+        w.climbing().is_some() && w.feet().distance(at) < 0.3,
+        "without a key they stay: {w:?}"
+    );
+    // Past the rock the side key counts again.
+    let small = tower(WALL, beside(3.2, 4.0));
+    let mut w = holds_at(&small, 6.0, 1.5);
+    let mut middle = false;
+    for _ in 0..600 {
+        go(&mut w, &small, way, false);
+        middle |= w.feet().z < 0.1;
+        if w.feet().y < 0.8 {
+            break;
+        }
+    }
+    assert!(
+        middle && w.feet().z > 0.5,
+        "past it they go sideways: {middle} {w:?}"
+    );
+}
+
+/// The other way about: the middle is no way, and only the side that they press to leads past.
+#[test]
+fn a_rock_in_the_middle_is_passed_by_the_side_key() {
+    for (ahead, from, low) in [(-1.0, 6.0, 1.0), (1.0, 0.5, 4.0)] {
+        let over = |t: Tri| t.map(|p| Vec3::new(p.x, p.y, p.z - 1.6));
+        let rock = beside(low, low + 3.0).into_iter().map(over).collect();
+        let t = tower(WALL, rock);
+        for degrees in [-40.0, -60.0] {
+            for z in [0.0, 1.5] {
+                let there = |w: &Walker| {
+                    let y = w.feet().y;
+                    w.climbing().is_none() && if ahead > 0.0 { y > 7.95 } else { y < 0.1 }
+                };
+                let mut w = holds_at(&t, from, z);
+                for _ in 0..1800 {
+                    if there(&w) {
+                        break;
+                    }
+                    go(&mut w, &t, slanting(ahead, degrees), false);
+                }
+                assert!(there(&w), "{ahead}, {degrees} degrees, from {z}: {w:?}");
+            }
+        }
+    }
+}
