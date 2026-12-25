@@ -141,6 +141,7 @@ pub struct Renderer {
     /// into the other.
     pub heroes: [Option<HeroPainter>; SEATS],
     heaves: Heaves,
+    pub no_waves: bool,
     /// What whoever is on foot rides, if that is a body of its own.
     pub mount: Option<HeroPainter>,
     /// They sit on it, and lay one shadow with it.
@@ -322,6 +323,7 @@ impl Renderer {
             pools,
             pipelines,
             heaves,
+            no_waves: false,
             heroes: Default::default(),
             mount: None,
             ridden: false,
@@ -688,6 +690,9 @@ impl Renderer {
 
     /// The step that says how high the water around them is drawn, once that water has its shader.
     fn heave_of(&self, n: &HeroPainter) -> Option<(GpuComputePipeline, &GpuBindGroup)> {
+        if self.no_waves {
+            return None;
+        }
         let group = self.lists.get(n.waves()?)?.group?;
         let (content, _) = self.pipelines.ready(group)?;
         Some((self.heaves.find(content)?, &self.heaves.world))

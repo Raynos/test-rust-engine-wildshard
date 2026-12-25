@@ -420,6 +420,7 @@ impl App {
             self.frames = n("frame").map_or(self.params.frame, |f| f != 0.0);
             self.part = n("size").filter(|&s| s > 0.0).map(|s| s as f32);
             if let Some(r) = &mut self.renderer {
+                r.no_waves = mode >> 28 & 1 != 0;
                 r.show_counter(n("block").unwrap_or(0.0) as u32);
             }
             self.modes.push(id);
