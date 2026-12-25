@@ -117,7 +117,7 @@ export function plants(zone: Zone): void {
     ['butter', 5, 0.28, shown(0.85, 0.55, 0.02), shown(0.98, 0.78, 0.08), shown(0.6, 0.36, 0.02), 4, 0.055, 0.025, (x, z) => smooth(0.5, 0.68, noise(x * 0.1 + 83, z * 0.1 + 83))],
   ];
   for (const [name, perM2, low, col, tip, eye, petals, size, up, patch] of wild) add(name, flower(name, 1, size, up, petals, col, tip, eye), {
-    perM2, reach: 300, step: 2, ...span(low, 0.85, (x, z) => Math.max(low, tall(x, z) * 0.92)),
+    perM2, reach: 136, step: 2, ...span(low, 0.85, (x, z) => Math.max(low, tall(x, z) * 0.92)),
     density: (x, z) => map('wear', 2, x, z) * patch(x, z) * smooth(0.08, 0.2, tall(x, z)) * (1 - smooth(0.9, 1.2, map('grows', 0, x, z) + map('grows', 1, x, z))),
   });
   // Last, so that the fields before it keep their places. A blade is one triangle and a plant four: the cook's last step keeps four, so
