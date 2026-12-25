@@ -398,6 +398,7 @@ export class Chunks {
       this.parts.push({ st, from: w - (i1 - i0), count: i1 - i0, size: big, name: this.nameOf(named), lit: glow > .2 });
       this.pSt.push(st); this.pRef.push(base + v0, vc, w - (i1 - i0), i1 - i0);
       this.pFlag.push((leaf ? P_LEAF : 0) | (named ? P_NAMED : 0) | (key === KEY_FLAT ? P_FLAT : 0) | (glow >= LAMP_EMIT ? P_GLOW : 0));
+      this.pBottom.push(g.primBottom?.get(p >> 2) ?? 0);
       if (glow >= LAMP_EMIT) this.lampFrom(g, v0, vc, glow, ex, ey, ez);
       // the widest low slab of an interior is its floor: lamp light is baked falling onto it
       if (named && ex * ez > 30 && ey < 2) { const l = lampLayer(y1); if (y1 < this.floorY[l]) this.floorY[l] = y1; }
@@ -408,7 +409,7 @@ export class Chunks {
   /** every primitive flushed so far: box, where its vertices and indices sit in which store, flags */
   /** (the zone's own) everything flushed, in the order it was built, so that whole things can be found in it again */
   readonly parts: { st?: any; from?: number; count?: number; /** Triangles laid by hand: their store, the first of their three numbers there, and the points as the builder knew them. */ run?: any[]; size: number; name?: string; lit: boolean }[] = [];
-  private pBox: number[] = []; private pSt: Store[] = []; private pRef: number[] = []; private pFlag: number[] = [];
+  private pBox: number[] = []; private pSt: Store[] = []; private pRef: number[] = []; private pFlag: number[] = []; private pBottom: number[] = [];
   /** floor height of each lamp-map layer (surface is the terrain) */
   private floorY = [0, Infinity, Infinity];
 
@@ -487,7 +488,7 @@ export class Chunks {
   private clear(g: Geo) {
     g.pos.length = 0; g.nor.length = 0; g.col.length = 0; g.uv.length = 0;
     g.lay.length = 0; g.emi.length = 0; g.swy.length = 0; g.idx.length = 0;
-    g.prims!.length = 0; g.primK?.clear();
+    g.prims!.length = 0; g.primK?.clear(); g.primBottom?.clear();
   }
 
   build(physics: Physics): { tris: number; meshes: number; colliders: number; bakeMs: number } {
@@ -657,7 +658,7 @@ export class Chunks {
       if (top < 0.15) continue;
       const strength = Math.min(1, (top - 0.15) / 0.55) * 255;
       const I = st.I;
-      for (let i = R[p * 4 + 2], ie = i + R[p * 4 + 3]; i < ie; i += 3) {
+      for (let i = R[p * 4 + 2], ie = i + R[p * 4 + 3] - this.pBottom[p]; i < ie; i += 3) {
         const a = I[i] * 3, bb = I[i + 1] * 3, c = I[i + 2] * 3;
         const ax = P[a], ay = P[a + 1], az = P[a + 2], bx = P[bb], by = P[bb + 1], bz = P[bb + 2], cx = P[c], cy = P[c + 1], cz = P[c + 2];
         const nx = (by - ay) * (cz - az) - (bz - az) * (cy - ay), ny = (bz - az) * (cx - ax) - (bx - ax) * (cz - az), nz = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
@@ -670,7 +671,7 @@ export class Chunks {
     occ?.finish();
     if (this.rainCover) this.rainCover.texture.needsUpdate = true;
     this.collectCamOcc();
-    this.pBox = []; this.pSt = []; this.pRef = []; this.pFlag = [];
+    this.pBox = []; this.pSt = []; this.pRef = []; this.pFlag = []; this.pBottom = [];
   }
 
   /**

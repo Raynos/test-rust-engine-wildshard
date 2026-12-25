@@ -48,8 +48,8 @@
     "leaf strokes 0": [16384, 0.35, 1],
     "leaf strokes 1": [16384, 0.108, 1],
     "leaf strokes 2": [16384, 0.082, 1],
-    "noise": [16384, 0.485, 0.498],
-    "road earth": [1048576, 0.558, 1],
+    "noise": [65536, 0.486, 0.498],
+    "road earth": [1048576, 0.558, 0.117],
     "the lie of the land": [262144, 0.211, 0.418],
     "turf far off": [262144, 0.584, 1],
     "turf near": [1048576, 0.454, 1],
@@ -72,7 +72,7 @@
     "stone": [500319],
     "tree": [737319],
     "vapour": [1120],
-    "water": [9954],
+    "water": [10631],
     "wood": [650525]
   },
   "meshes": {
@@ -212,7 +212,7 @@
     "world/vetch": [837400, 1325],
     "world/villagePollard": [3799, 2],
     "world/villagePollard from afar": [108, 1],
-    "world/water": [9954, 1],
+    "world/water": [10631, 1],
     "world/west-verge-bush": [7252, 4],
     "world/willow": [49947, 34],
     "world/willow from afar": [1836, 17],

@@ -827,6 +827,22 @@ Nothing is open. All settled on 2026-12-22:
 
 Newest first. Each line says what the plan said, what happened, and what replaced it.
 
+- **2026-12-25, release 40 is live, with six new zones instead of ten.** All ten were cooked with one set of rules, but the
+  last checks held four back, which stay as on 39.1: Sky Reach was a third heavier from 500 m, Pine Hollow had slabs of
+  rock in the meadow, Cratefall's outer cliffs were nearly black, and Mossgate had two places nobody can walk out of. The
+  causes are known. Two came from changes in the zones' sources and would have shown in minutes, so a small program now
+  compares every painted picture and all newly drawn surface with the last pack before a cook. Mossgate's came from a rule
+  in the cook that made moss solid; the walk that found it took an hour and came last. It comes first from now on.
+- **2026-12-25, the price at the two dearest places is the first job of 41.** By turns on an M5 Max, 40 costs what 39.1
+  costs, give or take 0.1 ms. The village's middle takes 4.5 ms, but Driftwood's camp 13.5 and Pine Hollow's wood 13.1.
+  120 pictures a second need 8.3.
+- **2026-12-25, the web host is slower per request than our test line.** On the live page the ground was missing for 2.5 s
+  on foot in the village; the same visit against our own server, at 50 Mbit/s, missed nothing. The test line only had a
+  speed. It gets the host's delay per request too, and the ground on the way moves to the top of 41.
+- **2026-12-25, how the loading cure ended.** On the large pool, what is in view loads for the detail shown, below 90
+  degrees a second, and turning looks again after 2 degrees instead of more; the phone gets the 2 degrees and its own
+  rule for detail. Rests with something missing on the phone: 40 of 80 before, 1 now. The middle pool was left out by
+  mistake of scope; its cure is ready for 41 (51 of 80 before, 0 with it).
 - **2026-12-24, loading follows what is shown, not only what is wanted.** When the memory for land and models got nearly
   full, the goal turned coarser at once, but the picture kept its finer detail for a while. Whatever came into view just
   then was missing, for almost a second at one place in Sky Reach. The counter for such gaps had the same blind spot and

@@ -22,6 +22,30 @@ has not run on a zone yet.
 4. **600 walks end no worse** than in the file that is online.
 5. **All side files are there** and stamped: every kind that the zone has online.
 
+**Before any cook: what did the change do?** After every change to a zone's source, build
+its pack and hold it against the last one. It takes seconds and needs no cook and no card:
+
+    node tools/changed/changed.ts <last pack> <new pack>
+
+**The pack needs its half of the roads first.** A zone's build doesn't add them, `node
+tools/world/world.ts ring` does. A pack without them is red here (exit 3, nothing is
+compared), and `node tools/changed/roads.ts <pack> ...` says the same of any number of
+packs. No pack goes to the cook unless that is green.
+
+It compares every painted picture byte for byte (the shade on the ground, the ground's
+colours, all others) and counts every drawn surface that only the new pack has, by thing
+and place. Whatever it names is either wanted, and then the commit says so, or it is
+cured before the zone is cooked. Both faults that kept a zone out of release 40 are in its
+answer:
+
+| Zone | The change | What the tool says |
+| --- | --- | --- |
+| Cratefall | bottoms for the blocks | shade picture: 7.1% darker by over 40 |
+| Pine Hollow | backs for the cliffs | 170 places, up to 345 m2 each, that show |
+
+It doesn't see what a shader's own code changes, nor colours stored on points. Those still
+need pictures.
+
 **On the file.** Three changes can only be judged once a zone is cooked, and there are no
 trial cooks for them. Their checks run right after the zone comes out, as hard stops. So
 these zones are cooked first: Pine Hollow, Sky Reach, Nalati.
@@ -909,8 +933,92 @@ Another rock, 30 to 38 m away, stands before the sun. The room counts everything
 some 40 to 70 m of the player as near shade, and leaves it dark. Ours counts only up to
 24 m and gives the rest the evening's glow (`ROCK` in `zones/brasscap/src/light.ts`).
 
+## Order of a recook: the ways on foot come first
+
+1. **Solids first.** As soon as a zone's solids are cooked, before levels, light, score and
+   pictures, `passages same` and `passages diff` (`crates/physics/examples/passages.rs`)
+   hold them against the file that is online. If no column that one can walk on differs,
+   the ways are done.
+2. **Then the walk of the ways,** `tools/ways/ways.sh OLD NEW START`: both floods, the
+   comparison and the judge, while the rest of the cook goes on beside it. On a busy Mac it
+   took 35 to 90 minutes for a zone on 24 December.
+3. **Read these lines first:** `TRAP` (one gets in and not out), then `SHUT` with many
+   places. A new trap stops the zone. So does a floor, path, room or bridge that can't be
+   reached any more. Everything else gets looked at once and named.
+4. **"exit 0" in a log is not a pass.** Only `ALL WAYS OPEN` is.
+5. **Random walks don't replace it.** Mossgate had nobody stuck in 600 walks, and still had
+   two new places without a way out on foot.
+6. **The number of parts that the walk is split into stays the same** from start to finish.
+   Another number changes the starts and brings up other borderline places.
+
 ## After the recook
 
+- **Brasscap: a pit that holds people, at the zone's south-east corner** (248.5, -25, 248.3).
+  In the world since 39.1. 5 of 24 walks from (255.7, -9.8, 248) end in it, none gets out on
+  foot, F leads out. It isn't meant to be anything: the canyon's floor ran on out of the
+  zone there, and the cut left a scrap 5 m wide, 13 m under the road's bank, with a few
+  tufts of grass and stones. **Cure, in the source and its pack built, not cooked yet:** rock
+  fills it up to the bank (`FILLED` in `zones/brasscap/src/edge.ts`, 18 triangles). Its rim
+  has the bank's own points, so there is no step. **Proof it needs,** on the finished file:
+  - The walking program with real neighbours, from the same place at the same six places in
+    the world: 0 of 24 held.
+  - On the built pack, before any cook: floor and bank equally high all along the rim.
+  - `cook border` without an exception. It reads only a cooked file, so Brasscap is cooked
+    first and checked before the others go on.
+  - No steep step at the rim for a horse: ridden over it both ways, on both sides.
+  - Two pictures at the corner, from the bank at (256.5, -7.5, 243) and from above.
+- **Pine Hollow, number 1: no slabs behind the cliffs.** The back that 10417dd1 drew (5a) is
+  a cone behind the rock, half as deep again. Where a cliff leans or stands free it stands
+  out of the ground as a big flat slab with creases like a fan. That is why release 40
+  kept the zone's file of 37. Seen in pictures at the gate (196, 10, 35), at the pond's
+  cliff (-64.7, 4, 142.7), and at (-126.9, 71, -136.5), (-143, 71, -113) and
+  (104, 31, -236). Counted in the pack: the three cliff shapes have such a back at 170
+  places. **Cure, in the source and its pack built, not cooked yet:** no back at all. The cliffs'
+  rock has two sides, so from behind one sees rock, and both sides hold people.
+  **Proof it needs,** all of it on the finished file:
+  - `tools/changed` finds none of the 170 places.
+  - 600 walks with no more stuck than in the file online (12 of 642), and nobody through
+    anything.
+  - Starts set on purpose inside or behind the cliffs, at least 20 of the largest: each gets
+    out on foot, with F or by the rescue. If the hollows catch people, close them at the
+    bottom, inside the hill, and not with slabs outside.
+  - Drawing both sides costs at most 3 % more clusters and triangles at the pinewood than
+    the file online.
+  - The riders' two traps of section 5, and pictures of these five places from in front and
+    from behind.
+- **Cratefall, number 1: no shade from the blocks' bottoms.** Release 40 kept the zone's file
+  of 37, because long stretches of its outer cliffs were nearly black, from 30 to 560 m.
+  **Why:** the room paints a picture of the shade on its ground from everything that faces
+  down near the land or under it. The bottoms of section 32 count there too, however deep
+  they lie in the hill. The land's shader looks the picture up by place on the map only, so
+  a dark spot on the zone's line darkens the cliff there from top to foot. In the picture
+  the four edges fell from 255 of 255 to about 210, 210, 211 and 244. The cook had no part in
+  it: on the north cliff's points only the painted brightness differs. **Cure, in the
+  source and its pack built, not cooked yet:** the bottoms stay, drawn and solid, but don't count for that
+  picture. **Proof it needs:** the picture is byte for byte that of 37's pack, by
+  `tools/changed`; then pairs from outside at 30, 100, 200 and 560 m.
+- **Sky Reach, too heavy round 500 m.** From 500 m the file that stayed out draws 1,986
+  thousand triangles, 37's 1,486 (+34 %). Weighed by distance, from the two files:
+
+  | From | 37 | New | More |
+  | --- | --- | --- | --- |
+  | 300 m | 3,510 | 3,951 | 13 % |
+  | 450 m | 2,089 | 2,780 | 33 % |
+  | 490 m | 1,613 | 2,188 | 36 % |
+  | 520 m | 1,278 | 1,610 | 26 % |
+  | 600 m | 921 | 1,118 | 21 % |
+  | 750 m | 725 | 848 | 17 % |
+  | 1,000 m | 588 | 718 | 22 % |
+
+  It isn't one joined mesh alone. At 450 m the small loose wood and metal that
+  `src/leave.ts` ends at 500 m makes up 213 of the 690 thousand more, though all of it is
+  about to go; trees make up 51, `world copies` 61 and `world/wood` 43. The mark is at most
+  10 % more. **Not decided and not tried:** a coarser step for what is about to leave, in
+  the cook, or an earlier end in the zone. The second takes things away that 37 shows.
+- **Pine Hollow, the crag's tunnel** (121, 13, -120): in the file that stayed behind, a
+  grey-green post covers part of the arch. Most likely it is the new wall of the giant
+  tree's wood, where the stair cuts through it (dc04360d: 132 m2 new in the pack, bark with
+  upright grain). Walks passed there. Look at it before the next cook all the same.
 - **All zones, the order in the file:** pieces that are seen together should lie side by
   side. Today what the first view wants is scattered over the file, so a first visit at
   50 Mbit/s asks for 1,200 to 1,600 runs of pieces, although each may skip 96 KB (four
@@ -941,6 +1049,45 @@ some 40 to 70 m of the player as near shade, and leaves it dark. Ours counts onl
   ledges, none stuck.
 - **Driftwood, footprints in the sand:** 83 things, the other way round. They still show
   between 95 and 148 m, though their shader has hidden them. Less visible.
+- **Mossgate, 20c with a soft edge** (second on the list, after the single thin things):
+  the cure of 20c starts at 49 degrees, so it also turns steep grassy banks to stone,
+  triangle by triangle, with hard straight edges. **Seen** in release 40's file in
+  pictures of the dam, both banks of the mill race, the bog's edge and one of three
+  walker's views. One zone; no other zone's shader has this rule.
+  **Counted** over all of the zone's ground, 411,666 m2, without the painter's noise.
+  Hard borders are edges where stone meets grass and the land bends under 30 degrees:
+
+  | Own slope counts from | Hard borders | Green on walls |
+  | --- | --- | --- |
+  | never (release 38) | 376 m | 4,413 m2 |
+  | 49 degrees (release 40) | 4,599 m | 10 m2 |
+  | 57 degrees | 735 m | 3,099 m2 |
+  | 63 degrees | 406 m | 3,782 m2 |
+
+  A steeper angle alone therefore gives most of the green points back. **Cure, in the
+  source and its pack built, not cooked yet:** the shader's rule for single triangles is
+  gone. The zone's build paints where the walls are, into the free alpha of `road earth`:
+  only land that is steep itself and has steep land for metres round it. It fades within a
+  metre, so no border follows a triangle's edge. Counted again on a grid of 0.25 m, so not
+  to be held against the table above:
+
+  | Rule | Turned to stone, not so in the room | Green over 60 degrees |
+  | --- | --- | --- |
+  | release 38, as in the room | 0 m2 | 1,166 m2 |
+  | release 40's cure, not online | 5,899 m2 | 0 m2 |
+  | now | 2,077 m2 | 355 m2 |
+
+  Between 53 and 60 degrees 2,328 m2 stay green; the banks are among them. Drawn from
+  eight known views without the card: the banks at the dam and the mill race are turf as in
+  the room, and the points on the walls are gone. **Proof it still needs:** picture pairs
+  from the page of the same places, with the zone's walker's views.
+- **Glowfen, the jetty by the middle island:** seen from above at 360 m its deck is gone
+  except for a thin line, about 7 x 6 points. In release 38 it is there. One jetty; the
+  others weren't looked at.
+- **Sky Reach, before its new file goes out:** the file cooked for release 40 stayed out,
+  since it is too heavy in the wide view. No picture of it was taken. By count, 476 copies
+  lose over 60 of 255 of their stored light against release 37, and 312 gain as much. Look
+  at the darker ones first: things that were light must not turn black. One zone.
 - **Nalati, lighter:** the 47 stone warriors as copies of one shape instead of welded into
   the camp. Main's folder held a first try (`camp-kit.ts`, `copies.ts`, `slim.ts`), never
   finished. What it saves wasn't measured.

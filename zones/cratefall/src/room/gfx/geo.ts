@@ -75,6 +75,8 @@ export class Geo {
   trim = false;
   /** primitive number -> bias (negative for trim), for the primitives recorded with one */
   primK: Map<number, number> | null = null;
+  /** primitive number -> how many indices at its end are a bottom that closes it and doesn't darken the ground (a shape's userData.bottom) */
+  primBottom: Map<number, number> | null = null;
   /**
    * Record everything `fn` adds as one primitive. For things made of many tiny parts that read
    * as a whole (lettering, icons): the world's distance LOD judges a primitive by its own size,
@@ -193,7 +195,10 @@ export class Geo {
         if (flip) this.idx.push(base + i, base + i + 2, base + i + 1); else this.idx.push(base + i, base + i + 1, base + i + 2);
       }
     }
-    if (this.prims) { this.prims.push(base, P.count, idx0, this.idx.length); this.bias(this.prims); }
+    if (this.prims) {
+      this.prims.push(base, P.count, idx0, this.idx.length); this.bias(this.prims);
+      if (g.userData.bottom) (this.primBottom ??= new Map()).set(this.prims.length / 4 - 1, g.userData.bottom);
+    }
     return mat;
   }
 
