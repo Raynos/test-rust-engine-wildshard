@@ -15,7 +15,7 @@ use web_sys::{
 };
 
 use crate::cover::{self, Cover};
-use crate::trunks::{SLOTS, Trunks};
+use crate::trunks::{ASKED, SLOTS, Trunks};
 use crate::crowd::CrowdPainter;
 use crate::names::NamesPainter;
 use crate::device::{ErrorLog, Gpu};
@@ -770,7 +770,7 @@ impl Renderer {
         self.timers.record(
             &encoder,
             &self.pools.args,
-            hiding.then_some(&self.cover.args),
+            hiding.then_some(if slots.is_some() { (&self.trunks.args, ASKED) } else { (&self.cover.args, 4) }),
             frame,
             Ran { warm: report.warmed, bloom: !self.targets.glow.is_empty(), sun: sunned },
         );

@@ -355,7 +355,7 @@ pub fn cover_draw() -> String {
 
 /// Picks near trunks, rocks and houses for the second round: `trunks.rs`.
 pub fn trunks() -> String {
-    let sizes = format!("const HIDE_SLOTS = {}u;\nconst HIDE_ROOM = {}u;\n", crate::rows::HIDE_SLOTS, crate::rows::HIDE_ROOM);
+    let sizes = format!("const HIDE_DRAWS = {}u;\nconst HIDE_ROOM = {}u;\n", crate::rows::HIDE_SLOTS * 2, crate::rows::HIDE_ROOM);
     format!("{sizes}{WORLD}{CUT}{CELL_TABLE}{TRUNKS}")
 }
 

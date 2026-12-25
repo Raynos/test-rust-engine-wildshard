@@ -25,7 +25,12 @@ pub(crate) const ROOM: usize = HIDE_ROOM;
 const INDICES: usize = 288;
 const ARGS: usize = 5;
 /// The words that are new in each frame: the draws, and how many each slot has taken.
-const FRESH: usize = SLOTS * (ARGS + 1);
+const DRAWS: usize = SLOTS * 2;
+const FRESH: usize = DRAWS * (ARGS + 1) + 1;
+/// Where the card counts how many there were, in bytes.
+pub(crate) const ASKED: u32 = (DRAWS * (ARGS + 1) * 4) as u32;
+/// From this share of half the screen's height on a hider is a large one.
+const LARGE: f32 = 0.15;
 const LIMITS: usize = FRESH.next_multiple_of(4);
 const LISTS: usize = 256;
 
@@ -46,14 +51,14 @@ impl Trunks {
     pub(crate) const PIPELINES: usize = 1;
 
     pub(crate) async fn new(gpu: &Gpu, pools: &Pools, before: usize) -> Result<Trunks, String> {
-        let count = WARM_CLUSTERS as usize + SLOTS * ROOM;
+        let count = WARM_CLUSTERS as usize + DRAWS * ROOM;
         let rows = buffer(gpu, "trunks", (count * size_of::<SeenRow>()) as u64, STORAGE)?;
-        let indices = buffer(gpu, "trunks' indices", (SLOTS * ROOM * INDICES * 4) as u64, STORAGE | INDEX)?;
+        let indices = buffer(gpu, "trunks' indices", (DRAWS * ROOM * INDICES * 4) as u64, STORAGE | INDEX)?;
         let bytes = ((LIMITS + 4 + LISTS) * 4) as u64;
         let args = buffer(gpu, "trunks' draws", bytes, STORAGE | INDIRECT | COPY_DST | COPY_SRC)?;
         let fresh = buffer(gpu, "fresh trunks' draws", (FRESH * 4) as u64, COPY_SRC | COPY_DST)?;
         let mut words = [0u32; FRESH];
-        for (slot, draw) in words[..SLOTS * ARGS].chunks_mut(ARGS).enumerate() {
+        for (slot, draw) in words[..DRAWS * ARGS].chunks_mut(ARGS).enumerate() {
             draw.copy_from_slice(&[0, 1, (slot * ROOM * INDICES) as u32, 0, 0]);
         }
         pools.write(&fresh, 0, &words);
@@ -89,6 +94,7 @@ impl Trunks {
         let mut words = vec![0u32; 4 + LISTS];
         words[0] = limits[0].to_bits();
         words[1] = limits[1].to_bits();
+        words[2] = LARGE.to_bits();
         for &(list, slot) in slots {
             words[4 + list] = slot as u32 + 1;
         }
@@ -130,7 +136,9 @@ impl Trunks {
             pass.set_index_buffer(&self.indices, GpuIndexFormat::Uint32);
             for (slot, shape) in shapes {
                 pass.set_pipeline(shape);
-                pass.draw_indexed_indirect_with_u32(&self.args, (slot * ARGS * 4) as u32);
+                for draw in [slot * 2, slot * 2 + 1] {
+                    pass.draw_indexed_indirect_with_u32(&self.args, (draw * ARGS * 4) as u32);
+                }
             }
             pass.end();
         }

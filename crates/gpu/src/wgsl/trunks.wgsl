@@ -2,7 +2,9 @@
 // Each is drawn by the vertex shader the picture itself uses, so it stands, sways and slides exactly as there.
 struct HideDraw { count: atomic<u32>, instances: u32, first: u32, base: u32, first_instance: u32 }
 struct Hide {
-  draws: array<HideDraw, HIDE_SLOTS>, taken: array<atomic<u32>, HIDE_SLOTS>,
+  // Two to each slot, for large ones and for the rest: or many thin trunks would take the room of a thick one.
+  draws: array<HideDraw, HIDE_DRAWS>, taken: array<atomic<u32>, HIDE_DRAWS>,
+  asked: atomic<u32>,   // how many there were, for the reports
   // The least radius as a share of half the screen's height, and the furthest in metres.
   limits: vec4f,
   // For each draw list the slot of its shader + 1. Slot 0 is for all that no shader moves.
@@ -32,7 +34,8 @@ fn trunks(@builtin(global_invocation_id) id: vec3u) {
   let sz = vec3f(inst.r0.z, inst.r1.z, inst.r2.z);
   let radius = c.radius * sqrt(max(dot(sx, sx), max(dot(sy, sy), dot(sz, sz))));
   if (length(at) - radius > ws_hide.limits.y) { return; }
-  if (radius < ws_hide.limits.x * length(ws_frame.up.xyz) * max(dot(at, ws_frame.forward.xyz), 1e-3)) { return; }
+  let one = length(ws_frame.up.xyz) * max(dot(at, ws_frame.forward.xyz), 1e-3);
+  if (radius < ws_hide.limits.x * one) { return; }
   if (!ws_ball_in_view(at, radius)) { return; }
 
   let zone = ws_cell_row(placed.material & 0xffffu);
@@ -49,6 +52,8 @@ fn trunks(@builtin(global_invocation_id) id: vec3u) {
       slot = own - 1u;
     } else { bits &= ~15u; }
   }
+  slot = slot * 2u + select(1u, 0u, radius >= ws_hide.limits.z * one);
+  atomicAdd(&ws_hide.asked, 1u);
   let mine = atomicAdd(&ws_hide.taken[slot], 1u);
   if (mine >= HIDE_ROOM) { return; }
   let place = slot * HIDE_ROOM + mine;
