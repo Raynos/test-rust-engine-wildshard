@@ -470,16 +470,20 @@ people to have it, it still needs the signing key.
 ## Zones
 
 - [ ] **Every zone matches its original.**\
-      Who: Films, then Jake. When: the ten pairs 25 December, 22:00, now that
-      release 44 is online; then it waits for Jake. Needs: a yes to each pair.\
+      Who: Jake. When: waits for Jake: the ten pairs are ready since 25
+      December, 17:38. Needs: a yes to each pair.\
       Proof: the whole-zone check, and Jake's yes to one pair of pictures for
       each.
       The check is right on release 44.1's files (`8880352b`), in ten of ten
       zones: each has all its rooms and movers, the 56 named places have a
       floor, and the 168 named walks work there and back. Given Glowfen's file
       under Mossgate's name it turns red. It doesn't look at how a zone looks.
-      Missing: the ten pictures of release 44 beside their originals, which are
-      ready, and Jake's ten yeses.
+      The ten pairs show release 44 beside the original, one view in each zone,
+      with a list of what still differs. The Village, Nalati and Driftwood come
+      closest. Signal Dunes (dark houses, melted cliffs) and Glowfen (water too
+      bright, the wide glow missing) are farthest away, and Mossgate's hill,
+      Brasscap and Sky Reach are doubtful.
+      Missing: Jake's ten yeses, and a cure for each zone that gets a no.
 - [ ] **Nine Dragon** is light enough and online as the eleventh zone.\
       Who: Kinds. When: not today, because no small file exists. Needs: a
       file under 25 MB.\
