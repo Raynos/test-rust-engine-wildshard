@@ -939,7 +939,10 @@ some 40 to 70 m of the player as near shade, and leaves it dark. Ours counts onl
   has the bank's own points, so there is no step. **Proof it needs,** on the finished file:
   - The walking program with real neighbours, from the same place at the same six places in
     the world: 0 of 24 held.
-  - `cook border` without an exception.
+  - On the built pack, before any cook: floor and bank equally high all along the rim.
+  - `cook border` without an exception. It reads only a cooked file, so Brasscap is cooked
+    first and checked before the others go on.
+  - No steep step at the rim for a horse: ridden over it both ways, on both sides.
   - Two pictures at the corner, from the bank at (256.5, -7.5, 243) and from above.
 - **Pine Hollow, number 1: no slabs behind the cliffs.** The back that 10417dd1 drew (5a) is
   a cone behind the rock, half as deep again. Where a cliff leans or stands free it stands
