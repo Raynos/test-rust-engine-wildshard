@@ -37,7 +37,7 @@ fn @block(m: MaterialRow, along: f32, y: f32, ga: vec2f) -> vec3f {
 
 /** Everything under the sky: strata on the faces, sand on the flats, roads, stones, the river's bed. */
 export const land = shader({
-  name: 'land', uses: ['fall', 'clouds', 'ambient', 'sun', 'end'], textures: [...TEX, 'strata', 'roads'], extra: EXTRA,
+  name: 'land', uses: ['fall', 'clouds', 'ambient', 'sun', 'end'], textures: [...TEX, 'strata', 'roads', 'roadHeight'], extra: EXTRA,
   code: READ + BLOCK + /* wgsl */ `
 fn @stone(m: MaterialRow, q: vec2f, gx: vec2f, gy: vec2f, s: f32, o: f32, reach: f32) -> vec4f {
   let here = @D(m, q, gx, gy, vec2f(s), vec2f(o)).b - .5;
@@ -125,7 +125,8 @@ fn surface_land(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let rx = gx * .002;
   let ry = gy * .002;
   let rd = ws_tex(m, $roads, ruv, rx, ry);
-  let road = rd.r * step(abs(wp.y - rd.g * 512.0), 8.0) * flatness;
+  var road = rd.r * flatness;
+  if (road > 0.0) { road *= step(abs(wp.y - ws_tex(m, $roadHeight, ruv, rx, ry).r * 512.0), 8.0); }
   let scuff = @N(m, xz, gx, gy, .5263158, 0.0).g;
   let w = smoothstep(.08, .8, road + (nMid - .5) * .5 + (nGrain - .5) * .2) * step(.01, road);
   alb = mix(alb, ${rgb(190, 142, 110)} * (scuff * .34 + .8), w * .72);

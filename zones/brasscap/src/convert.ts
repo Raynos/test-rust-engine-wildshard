@@ -1,7 +1,7 @@
 // Turns what the room built into what the engine can carry: the room's metres become the zone's, the light it kept in
 // volumes and lamp lists goes into the points, and every shape gets the shader that draws its stuff.
 import { BufferAttribute, BufferGeometry, Color, InstancedMesh, Matrix4, Mesh, SRGBColorSpace, Vector3, type Material, type Object3D, type Texture } from 'three';
-import { apart, far, kind, surface, type Shader, type SurfaceMaterial } from '@engine2/sdk';
+import { apart, exact, far, kind, surface, type Shader, type SurfaceMaterial } from '@engine2/sdk';
 import { MIDDLE } from '../shaders/common.ts';
 import * as land from '../shaders/land.ts';
 import * as things from '../shaders/things.ts';
@@ -110,12 +110,19 @@ function blocks(g: BufferGeometry, rock: boolean, near: number): (t: number) => 
     return size ? [0, 1, 2].map((k) => Math.floor((b[k] + b[k + 3]) / 2 / size)).join(' ') + ` ${size}` : '';
   };
 }
+/** The room keeps a road's height in the green of a picture. It is a number, which the shader takes to the metre, so it gets a picture of its own that nothing rounds. */
+function roadPictures(roads: Texture): { roads: Texture; roadHeight: Texture } {
+  const canvas = roads.image as { width: number; height: number; getContext(kind: '2d'): { getImageData(x: number, y: number, w: number, h: number): { data: Uint8ClampedArray } } }, { width, height } = canvas;
+  const look = new Uint8Array(canvas.getContext('2d').getImageData(0, 0, width, height).data), high = new Uint8Array(look.length);
+  for (let i = 0; i < look.length; i += 4) { high.fill(look[i + 1], i, i + 3); high[i + 3] = 255; look[i + 1] = 0; }
+  return { roads: table(look, width, height, 'roads'), roadHeight: exact(table(high, width, height, 'how high the roads lie')) };
+}
 const near = (v: number, by = 1000): number => Math.round(v * by);
 
 export function convert(room: Room, world: Object3D, T: Record<string, Texture>): { report: Report; rock: Mesh[] } {
   const rock: Mesh[] = [];
   const { terrain, scene } = room, report: Report = {}, sky = skyAt(), shade = cliffShade(room), shed = lampLight(room), light = [0, 0, 0];
-  T.air = airPicture(room, sky, shade, shed); T.roads = terrain.material.uniforms.tRoads.value;
+  T.air = airPicture(room, sky, shade, shed); Object.assign(T, roadPictures(terrain.material.uniforms.tRoads.value));
   const made = new Map<string, SurfaceMaterial>();
   const material = (s: Shader, settings: Record<string, any> = {}, look: object = {}): SurfaceMaterial => {
     const key = `${s.module.name} ${JSON.stringify(settings, (_k, v) => (v?.isTexture ? v.uuid : v))} ${JSON.stringify(look)}`; let m = made.get(key);

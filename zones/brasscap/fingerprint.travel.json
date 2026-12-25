@@ -24,7 +24,7 @@
     "world/edge, stone": [16, 60122],
     "world/land, stone": [255, 801266],
     "world/mine, stone": [9, 2033],
-    "world/rock leaf, stone": [11, 127],
+    "world/rock leaf, stone": [12, 186],
     "world/tunnel, stone": [16, 5381]
   },
   "movers": {
@@ -57,19 +57,20 @@
   "textures": {
     "air": [1234321, 0.228, 0.00273],
     "bed": [518400, 0.979, 1],
+    "how high the roads lie": [1048576, 0.0473, 1],
+    "roads": [1048576, 0.0137, 1],
     "texture-0": [65536, 0.474, 0.501],
     "texture-1": [262144, 0.415, 0.5],
     "texture-2": [2048, 0.403, 1],
-    "texture-3": [1048576, 0.0475, 1],
-    "texture-4": [262144, 0.533, 1],
-    "texture-5": [6291456, 0.402, 0.99]
+    "texture-5": [262144, 0.533, 1],
+    "texture-6": [6291456, 0.402, 0.99]
   },
   "plants": {},
   "materials": {
     "built": [1114771],
     "copy": [699423],
     "fire": [2208],
-    "land": [676498],
+    "land": [676516],
     "lode": [4611],
     "mine": [51875],
     "mover": [39008],
@@ -168,7 +169,7 @@
     "world/props": [396684, 177],
     "world/reeds": [7598, 262],
     "world/river": [3803, 1],
-    "world/rock leaf": [94, 11],
+    "world/rock leaf": [112, 12],
     "world/sage_a": [130372, 2963],
     "world/sage_b": [61748, 1436],
     "world/sage_c": [57974, 1414],
