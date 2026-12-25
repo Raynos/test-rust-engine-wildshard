@@ -5,8 +5,10 @@
 //   PAGE=<the page> DATA=<the zones' files> SERVER=target/release/server OUT=<folder for the pictures> TURN=<file that says who has the graphics card> \
 //     node tools/people/two-tabs.ts <zone,zone...> [fault]
 //
-// ONLY=<step,step>: `on foot`, `in the water`, `on a lift`, `later` (crates, and who comes afterwards), or alone `landing` or `sooner`. THEN_PAGE, THEN_SERVER, THEN_OUT: the
-// same once more with another page. Needs ImageMagick.
+// ONLY=<step,step>: `on foot`, `in the water`, `on a lift`, `later` (crates, and who comes afterwards), or one alone that isn't in a whole run:
+// `landing`, `sooner`, `crest` (needs a page that tells the height of the drawn water), or `names` (names.ts, which has faults of its own). SLOW=1: who
+// comes later does so on a Mac's slow cores. THEN_PAGE, THEN_SERVER, THEN_OUT: the same once more with another page.
+// Needs ImageMagick.
 //
 // Break check, one fault for each thing: `away` (places 2 m off), `waves` (dropped), `late` (crates that somebody finds moved aren't told) and `pale`
 // (one goes in as the pale spirit and changes after 4 s). Each has to end in WRONG. The first three are in the server: `git apply
@@ -17,6 +19,7 @@
 import { spawn, spawnSync, execFileSync } from 'node:child_process';
 import { mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
+import { names, SIGHTS } from './names.ts';
 import { Chrome, sleep } from '../flight/src/chrome.ts';
 import { heldByParent, takeTurn } from '../flight/src/steps.ts';
 type V = [number, number, number];
@@ -31,7 +34,7 @@ const ZONES: Record<string, Zone> = {
   'signal-dunes': { cell: [-1, 0], flat: [[41, -11.305, 14], [60, -10.258, -5]] },
   cratefall: { cell: [-1, -1], flat: [[24, .594, 41], [43, 1.305, 60]], lift: { name: 'course-lift', at: [-78.9, 8, 99.6], period: 7.5, stops: [], top: 0, apart: [1.1, 0, 0], long: 16 } },
   driftwood: { cell: [1, 1], flat: [[-146, 1.094, 223], [-127, .031, 242]], water: [37, -2.602, 187], way: [18, -1.6, 205], sea: true, crate: [-65.6, 2.4, 100.2], more: [[-65.5, 3.3, 100.2]], lift: { name: 'the Grinning Gull', at: [60.13, -1.3, -143.3], period: 82.65, stops: [[39.5, 39.6]], top: 6, apart: [0, 0, 1.3], long: 16 } },
-  glowfen: { cell: [3, -1], flat: [[114, 2.992, 167], [133, 1.945, 148]], lift: { name: 'raft', at: [8.6, .23, 64.5], period: 110, stops: [[105, 109.7], [50.5, 55]], top: .16, apart: [.9, 0, 0], long: 16 } },
+  glowfen: { cell: [3, -1], flat: [[114, 2.992, 167], [133, 1.945, 148]], lift: { name: 'raft', at: [8.6, .23, 64.5], period: 110, stops: [[105, 109.7]], top: .16, apart: [.9, 0, 0], long: 16 } },
 };
 const zones = process.argv[2]!.split(','), fault = process.argv[3] ?? '', { PAGE, DATA, SERVER, OUT, TURN } = process.env as Record<string, string>;
 const SOFT = !!process.env.SOFT; // software drawing, off the card: only to try the script
@@ -129,11 +132,14 @@ async function own(t: Tab, round = .5) { const n = await t.now(); return (await 
 /** For `ms`, all read in the engines' own memory by the same clock: how far off each of those places is from where the other is in their own tab at
  *  that moment, and `apart`: how much the way from the one to the other differs between the two tabs. On a deck that is what one sees: each tab
  *  draws the deck, and all on it, by its own clock, and those clocks differ by some milliseconds. */
-async function compares(who: Tab, other: Tab, all: number[], ms: number, over = EYES, name = '', known?: number[][]) {
+type Row = [number, number[][]]; type Noted = [Row[], Row[], number[][], number[][]];
+async function compares(who: Tab, other: Tab, all: number[], ms: number, over = EYES, name = '', known?: number[][], noted?: Noted) {
   const [back, ownWho, ownOther] = (known ?? [await finds(other, who), await own(who), await own(other)]) as [number[], number[], number[]];
-  for (const t of [who, other]) await t.ev(RECORD);
-  await who.look('watch', [...all, ...ownWho]); await other.look('watch', [...ownOther, ...back]); await sleep(ms);
-  type Row = [number, number[][]]; const [x, y] = await Promise.all([who, other].map((t) => t.look('got'))) as [Row[], Row[]], [px, py] = await Promise.all([who, other].map((t) => t.ev('(() => { cancelAnimationFrame(window.__f); return window.__q; })()'))) as [number[][], number[][]];
+  const notes = async (): Promise<Noted> => {
+    for (const t of [who, other]) await t.ev(RECORD);
+    await who.look('watch', [...all, ...ownWho]); await other.look('watch', [...ownOther, ...back]); await sleep(ms);
+    return [...await Promise.all([who, other].map((t) => t.look('got'))), ...await Promise.all([who, other].map((t) => t.ev('(() => { cancelAnimationFrame(window.__f); return window.__q; })()')))] as Noted;
+  }, [x, y, px, py] = noted ?? await notes();
   const flat = (o: number[]): V => [o[0]! * PITCH + o[2]!, o[3]!, o[1]! * PITCH + o[4]!], minus = (p: V, q: V): V => [p[0] - q[0], p[1] - q[1], p[2] - q[2]], size = (v: V) => Math.hypot(...v);
   /** Where place `n` of these rows is at that moment, or nothing where the tab stood still. */
   const at = (rows: Row[], n: number, t: number): V | null => { const j = rows.findIndex((o) => o[0] >= t); if (j < 1 || rows[j]![0] - rows[j - 1]![0] > 90) return null; const p = flat(rows[j - 1]![1][n]!), q = flat(rows[j]![1][n]!), u = (t - rows[j - 1]![0]) / (rows[j]![0] - rows[j - 1]![0] || 1); return [0, 1, 2].map((i) => p[i]! + (q[i]! - p[i]!) * u) as V; };
@@ -151,7 +157,7 @@ async function compares(who: Tab, other: Tab, all: number[], ms: number, over = 
   if (name) writeFileSync(`${dir}/${name}.json`, JSON.stringify(rows));
   // Of the many copies the one that fits best; and of one in a hundred moments nothing is said.
   out.forEach((q, n) => { q.mean /= Math.max(1, q.n); q.apart = Math.min(99, ...worst[n]!.filter((l) => l.length > 5).map((l) => l.sort((u, v) => u - v)[Math.floor(l.length * .99) - 1] ?? 99)); });
-  return { each: out, way: Math.hypot(way[1]! - way[0]!, way[3]! - way[2]!, way[5]! - way[4]!), used, samples: x.length };
+  return { each: out, way: Math.hypot(way[1]! - way[0]!, way[3]! - way[2]!, way[5]! - way[4]!), used, samples: x.length, turned: (): Noted => [y.map(([t, l]) => [t, [...l.slice(ownOther.length), ...l.slice(0, ownOther.length)]]), x.map(([t, l]) => [t, [...l.slice(all.length), ...l.slice(0, all.length)]]), py, px] };
 }
 /** Seconds that somebody has waved, as the other tab's engine counts them: a number that goes up with the clock. */
 async function waving(who: Tab, all: number[]) {
@@ -198,25 +204,35 @@ async function onFoot(zone: string, z: Zone, a: Tab, b: Tab) {
   await wave(zone, a, b, EYES, 2.6, 'on foot', () => a.key('KeyV'));
 }
 /** A flies there to the side, lands with F and stands: which way does the body look, for B? Four ways, so that none is right by chance. */
-/** How long it takes until somebody who comes later sees the others, and how long the pictures take meanwhile: on a computer, and at phone size with the
- *  processor slowed four times. One visit is looked at in small pictures, which hold the page up a little, and one isn't. */
+/** How long it takes until somebody who comes later sees the others, and how long the pictures take meanwhile: on a computer and at phone size. One
+ *  visit is looked at in small pictures, which hold the page up a little, and one isn't. Chrome slows no worker, so with SLOW=1 this
+ *  Chrome's own processes go to a Mac's slow cores (`taskpolicy -b`) from the end of the loading until the visit is over; `a sum takes` says how slow
+ *  that really is. */
+function cores(slow: boolean) {
+  const all = execFileSync('ps', ['-axo', 'pid=,ppid='], { encoding: 'utf8' }).trim().split('\n').map((l) => l.trim().split(/\s+/).map(Number)), ours = [c.pid]; if (!c.pid) throw new Error('no process of ours');
+  for (const pid of ours) for (const [p, up] of all) if (up === pid) ours.push(p!);
+  for (const pid of ours) try { execFileSync('taskpolicy', [slow ? '-b' : '-B', '-p', String(pid)], { stdio: 'ignore' }); } catch { /* it has ended meanwhile */ }
+  return ours.length;
+}
 async function sooner(zone: string, z: Zone, a: Tab, b: Tab) {
   const [p, q] = z.flat, pa = mid(p, q, .3), pb = mid(p, q, .36), side: V = [-(q[2] - p[2]), 0, q[0] - p[0]], far = 4.5 / Math.hypot(...side), e: V = [(pa[0] + pb[0]) / 2 + side[0] * far, (pa[1] + pb[1]) / 2 + 1.6, (pa[2] + pb[2]) / 2 + side[2] * far], look = yawTo(e, mid(pa, pb, .5)), up = (v: V): V => [v[0], v[1] + EYES + .6, v[2]];
   await Promise.all([a.pose(z.cell, up(pa), look + Math.PI), b.pose(z.cell, up(pb), look + Math.PI)]); await Promise.all([a.lands(80), b.lands(80)]);
   for (const phone of [false, true]) for (const looks of [true, false]) {
     const t = new Tab('C'); await t.open(phone); const spin = '(() => { const t = performance.now(); let x = 0; for (let i = 0; i < 2e7; i++) x += i % 7; return performance.now() - t + x * 0; })()';
-    const fast = await t.ev(spin, t.w); if (phone) for (const s of [t.s, t.w]) await t.send('Emulation.setCPUThrottlingRate', { rate: 4 }, s).catch((e) => say('not slowed', String(e).slice(0, 90))); const slow = await t.ev(spin, t.w);
+    if (process.env.SLOW) say(`${cores(true)} processes of ours go to the slow cores`); const sum = await t.ev(spin, t.w);
     await t.ev(`(() => { self.__heard = 0; const i = setInterval(() => { if (engine2.progress().others > 1) { self.__heard = performance.timeOrigin + performance.now(); clearInterval(i); } }, 15); void engine2.pose([0,${z.cell},${e},${look},0]); return 1; })()`);
     let heard = 0; for (let i = 0; i < 200 && !heard; i++) { await sleep(20); heard = await t.ev('self.__heard'); }
     let seen: number | null = null; const box = boxOf(e, look, pa, t.size), clip = { x: box[0]!, y: box[1]!, width: box[2]!, height: box[3]!, scale: 1 }, few: [number, Buffer][] = [], cut = async () => execFileSync('magick', ['jpg:-', '-resize', '24x48!', '-depth', '8', 'rgb:-'], { input: Buffer.from((await t.send('Page.captureScreenshot', { format: 'jpeg', quality: 80, clip })).data, 'base64') });
     if (looks) while (Date.now() - heard < 6000) { const at = Date.now(); few.push([(at - heard) / 1000, await cut()]); await sleep(Math.max(0, 60 - Date.now() + at)); } else await sleep(6000);
-    if (looks) { const last = few.at(-1)![1], away = few.map(([s, x]) => [s, Math.sqrt(x.reduce((n, v, i) => n + (v - last[i]!) ** 2, 0) / x.length)] as const), most = Math.max(...away.slice(0, 6).map((x) => x[1])); let i = away.length - 1; while (i > 0 && away[i - 1]![1] < most * .5) i--; seen = i > 0 ? away[i]![0] : null; }
     const [drew, wrote] = await Promise.all([t.ev('self.__drew', t.w), t.ev('self.__wrote', t.w)]) as [number[][], number[][]], in3 = drew.filter((d) => d[0]! > heard && d[0]! < heard + 4000), gaps = in3.slice(1).map((d, i) => d[0]! - in3[i]![0]!).sort((x, y) => y - x), work = in3.map((d) => d[1]!).sort((x, y) => y - x);
     // The poses go to the card in pieces of one size for each hero. The last whole piece says when they were all there.
     const sizes = new Map<number, number[]>(); for (const [at, n] of wrote) if (at! > heard - 500 && n! > 20_000) sizes.set(n!, [...(sizes.get(n!) ?? []), +((at! - heard) / 1000).toFixed(2)]);
     const f1 = (x?: number) => +(x ?? NaN).toFixed(1);
-    is(zone, `C ${phone ? 'at phone size, slowed' : 'on a computer'}, ${looks ? 'looked at' : 'left alone'}`, looks ? seen !== null : true, { 'sees them after s': seen && +seen.toFixed(2), slowed: +(slow / fast).toFixed(1), pictures: in3.length, 'longest between two, ms': gaps.slice(0, 4).map(f1), 'most work in one, ms': work.slice(0, 4).map(f1), 'big pieces written: bytes, times, first, last s': [...sizes].filter((s) => s[1].length > 2).map(([n, s]) => [n, s.length, s[0], s.at(-1)]) });
-    if (looks) await t.shot(zone, `C ${phone ? 'at phone size' : 'on a computer'}, 6 s after`); await c.cdp.send('Target.closeTarget', { targetId: t.id }); await sleep(1500);
+    // Pieces of poses are the sizes that come one a picture, at least ten in a row. While they come nobody is there yet: that is the picture to compare with.
+    const poses = [...sizes].filter((s) => s[1].length >= 10 && s[1].slice(1).every((x, i) => x > s[1][i]! + .004)), until = poses[0]?.[1].at(-1) ?? 0, since = poses[0]?.[1][0] ?? 0, when = wrote.filter((w) => poses.some((s) => s[0] === w[1])).map((w) => w[0]!), filled = in3.filter((d) => when.some((w) => w >= d[0]! && w <= d[0]! + d[1]!)).map((d) => d[1]!), rest = in3.filter((d) => !when.some((w) => w >= d[0]! && w <= d[0]! + d[1]!)).map((d) => d[1]!), half = (x: number[]) => x.length ? f1(x.sort((p, q) => p - q)[x.length >> 1]) : null;
+    if (looks) { const last = few.at(-1)![1], away = few.map(([s, x]) => [s, Math.sqrt(x.reduce((n, v, i) => n + (v - last[i]!) ** 2, 0) / x.length)] as const), none = away.filter((x) => x[0] >= since && x[0] <= until).map((x) => x[1]).sort((x, y) => x - y), most = none[none.length >> 1] ?? 0; let i = away.length - 1; while (i > 0 && away[i - 1]![1] < most * .5) i--; seen = i > 0 && most > 8 ? away[i]![0] : null; }
+    is(zone, `C ${phone ? 'at phone size' : 'on a computer'}, ${looks ? 'looked at' : 'left alone'}`, looks ? seen !== null : true, { 'sees them after s': seen && +seen.toFixed(2), 'a sum takes ms': Math.round(sum), pictures: in3.length, 'longest between two, ms': gaps.slice(0, 4).map(f1), 'most work in one, ms': work.slice(0, 4).map(f1), 'work in pictures with poses, half and most': [half(filled), f1(filled.at(-1))], 'and without': [half(rest), f1(rest.at(-1))], 'poses: bytes, times, first, last s': poses.map(([n, s]) => [n, s.length, s[0], s.at(-1)]) });
+    if (looks) await t.shot(zone, `C ${phone ? 'at phone size' : 'on a computer'}, 6 s after`); await c.cdp.send('Target.closeTarget', { targetId: t.id }); if (process.env.SLOW) cores(false); await sleep(1500);
   }
 }
 async function landing(zone: string, z: Zone, a: Tab, b: Tab) {
@@ -241,6 +257,28 @@ async function inWater(zone: string, z: Zone, a: Tab, b: Tab) {
   for (let i = 0; i < 8; i++) { await b.shot(zone, 'a boat on the waves'); await a.shot(zone, 'the same boat for who sails it'); await sleep(350); }
   await wave(zone, a, b, EYES + .45, 2.5, 'in a boat', () => a.key('KeyV'), 4); await a.key('KeyH'); await sleep(1000);
 }
+/** A in the boat and B swimming beside it, on a sea whose drawn height the page tells (`place().water`): goes the boat up and down with it, in both
+ *  tabs, and what do both see at the same moment, on a crest and in a trough? The height comes some pictures late and the boat follows it softly, so
+ *  the two are laid over each other with up to 1 s between them. */
+async function crest(zone: string, z: Zone, a: Tab, b: Tab) {
+  if (!z.sea) return is(zone, 'a boat on a crest', null);
+  const w = z.water!, k = 4 / Math.hypot(z.way![0] - w[0], z.way![2] - w[2]), pb = mid(w, z.way!, Math.min(k, 1)); pb[1] = w[1];
+  await Promise.all([a.pose(z.cell, [w[0], w[1] + 5, w[2]], yawTo(w, pb)), b.pose(z.cell, [pb[0], w[1] + 5, pb[2]], yawTo(pb, w) + .15, -.05)]); await Promise.all([a.walk(), b.walk()]); await sleep(3000);
+  await a.key('KeyH'); for (let i = 0; i < 60 && !(await a.now()).horse; i++) await sleep(250); if (!(await a.now()).horse) return is(zone, 'a boat on a crest', false, 'nobody got into it'); await sleep(10_000);
+  const all = await finds(b, a, EYES + .45, 1.5), NOTE = '(() => { const g = window; g.__n = []; const go = () => { g.__n.push([performance.timeOrigin + performance.now(), engine2.place()?.water ?? null, engine2.progress().at[1]]); g.__o = requestAnimationFrame(go); }; go(); })()';
+  await Promise.all([a, b].map((t) => t.ev(NOTE))); const r = await compares(b, a, all, 14_000, EYES + .45, 'crest'), notes = await Promise.all([a, b].map((t) => t.ev('(() => { cancelAnimationFrame(window.__o); return window.__n; })()'))) as [number, number | null, number][][];
+  const span = (l: number[]) => l.length ? +(Math.max(...l) - Math.min(...l)).toFixed(3) : null, told = notes.map((n) => n.filter((x) => x[1] !== null) as [number, number, number][]);
+  if (told[0]!.length < 100) return is(zone, 'a boat on a crest', false, { 'the page tells no height of the water': told.map((x) => x.length), 'boat goes, in its own tab': span(notes[0]!.map((x) => x[2])) });
+  const fits = (n: [number, number, number][]) => { let top = [-1, 0]; for (let late = 0; late <= 1000; late += 50) { const xy: number[][] = []; let j = 0; for (const x of n) { while (j < n.length - 1 && n[j + 1]![0] <= x[0] - late) j++; if (n[j]![0] <= x[0] - late) xy.push([n[j]![1], x[2]]); } if (xy.length < 50) continue; const m = [0, 1].map((i) => xy.reduce((q, v) => q + v[i]!, 0) / xy.length), c = (i: number, h: number) => xy.reduce((q, v) => q + (v[i]! - m[i]!) * (v[h]! - m[h]!), 0), v = c(0, 1) / Math.sqrt(c(0, 0) * c(1, 1) || 1); if (v > top[0]!) top = [v, late]; } return [+top[0]!.toFixed(2), top[1]!]; };
+  const e = best(r), seen = e[0] ? +(e[0].went[1]! - e[0].went[0]!).toFixed(3) : null, f = fits(told[0]!), sea = span(told[0]!.map((x) => x[1]))!;
+  writeFileSync(`${dir}/crest-notes.json`, JSON.stringify(notes));
+  is(zone, 'a boat goes up and down with the sea, in both tabs', seen !== null && seen > sea * .3 && f[0]! > .7 && e[0]!.most <= .5, { 'sea goes, m': sea, 'boat goes in its own tab': span(told[0]!.map((x) => x[2])), "and in the other's": seen, 'off between the tabs, most': e[0] && +e[0].most.toFixed(3), 'how alike, and ms late': f, 'the swimmer and the sea round them': [span(told[1]!.map((x) => x[2])), span(told[1]!.map((x) => x[1])), fits(told[1]!)] });
+  const h = told[0]!.map((x) => x[1]).sort((x, y) => x - y), high = h[Math.floor(h.length * .93)]!, low = h[Math.floor(h.length * .07)]!;
+  for (const [what, test] of [['on a crest', `>= ${high}`], ['in a trough', `<= ${low}`]] as const) for (let i = 0; i < 2; i++) {
+    const hit = await a.ev(`new Promise((r) => { const end = Date.now() + 15000, go = () => { const w = engine2.place()?.water; if (w ${test}) r(w); else if (Date.now() > end) r(null); else requestAnimationFrame(go); }; go(); })`); if (hit === null) { is(zone, `both tabs ${what}`, false, 'did not come within 15 s'); break; }
+    const time = Date.now(); await Promise.all([b.shot(zone, `the boat ${what}, water ${(+hit).toFixed(2)} m`, time), a.shot(zone, `the boat ${what}, for who sails it`, time)]); say(`${what}: ${(+hit).toFixed(2)} m, both pictures there after ${Date.now() - time} ms`); await sleep(1200);
+  }
+}
 async function onLift(zone: string, z: Zone, a: Tab, b: Tab) {
   const l = z.lift; if (!l) return is(zone, 'on a lift', null);
   const pa: V = [l.at[0] + l.apart[0], l.at[1] + l.top + EYES + (l.stops.length && !l.top ? .35 : 1), l.at[2] + l.apart[2]], pb: V = [l.at[0] - l.apart[0], pa[1], l.at[2] - l.apart[2]];
@@ -248,8 +286,9 @@ async function onLift(zone: string, z: Zone, a: Tab, b: Tab) {
   if (l.stops.length) { const wait = l.stops.map(([f, u]) => { const t = 0; return [f, u, t]; }), clock = (await a.now()).clock, at = ((clock % l.period) + l.period) % l.period, next = Math.min(...wait.map(([f, u]) => at > f! + .3 && at < u! - 3 ? 0 : (f! + .5 - at + l.period) % l.period)); say(`${l.name}: comes in ${next.toFixed(1)} s`); if (next * 1000 > LIMIT * 1000 - (Date.now() - t0) - 45_000) return is(zone, `on ${l.name}`, false, 'NOT RUN: it comes too late for this turn'); await sleep(next * 1000); }
   await Promise.all([a.lands(70), b.lands(70)]); await sleep(500);
   // The page tells its place some four times a second, and a ship never stops: so far round. Who it is shows in how it goes.
-  const all = await finds(b, a, EYES, 2), back = await finds(a, b, EYES, 2), ownA = await own(a, 2), ownB = await own(b, 2); const go = (async () => [await compares(b, a, all, l.long * 500, EYES, `lift-${zone}-b`, [back, ownB, ownA]), await compares(a, b, back, l.long * 500, EYES, `lift-${zone}-a`, [all, ownA, ownB])] as const)();
-  for (let i = 0; i < 6; i++) { await b.shot(zone, `on ${l.name}, on its way`); await sleep(l.long * 140); }
+  const all = await finds(b, a, EYES, 2), back = await finds(a, b, EYES, 2), ownA = await own(a, 2), ownB = await own(b, 2); const go = (async () => { // both ways from the same seconds: an engine may put its people somewhere else in its memory at any time
+    const r = await compares(b, a, all, l.long * 500, EYES, `lift-${zone}-b`, [back, ownB, ownA]); return [r, await compares(a, b, back, 0, EYES, `lift-${zone}-a`, [all, ownA, ownB], r.turned())] as const; })();
+  for (let i = 0; i < 6; i++) { await b.shot(zone, `on ${l.name}, on its way`); if (i % 3 === 1) await a.shot(zone, `on ${l.name}, on its way`); await sleep(l.long * 70); }
   const [r, s] = await go, [n, m] = await Promise.all([a.now(), b.now()]);
   for (const [who, o, x, y] of [['B', 'A', r, n], ['A', 'B', s, m]] as const) { const e = best(x); is(zone, `${who} has ${o} on ${l.name} for ${l.long / 2} s`, e.length > 0 && e[0]!.mean <= .5 && Math.min(...e.map((q) => q.apart)) <= .5 && x.way > 1.5, { went: +x.way.toFixed(1), 'off in the world, mean and most': e.slice(0, 1).map((q) => [+q.mean.toFixed(3), +q.most.toFixed(3)])[0], 'off on the deck': +Math.min(99, ...e.map((q) => q.apart)).toFixed(3), samples: [x.used, x.samples], at: y.at.map((q) => +q.toFixed(1)) }); }
 }
@@ -293,14 +332,14 @@ async function third(zone: string, z: Zone, a: Tab, b: Tab, crate: V | null) {
   await Promise.all([a.pose(z.cell, up(pa), look + Math.PI), b.pose(z.cell, up(pb), look + Math.PI)]); await Promise.all([a.lands(80), b.lands(80)]);
   const own = ['village', 'glowfen'].includes(zone) ? ['rook', 'hunter'] : ['auto', 'auto'], be = (names: string[]) => Promise.all([a, b].map((x, i) => x.ev(`void engine2.hero("${names[i]}")`)));
   await be(fault === 'pale' ? ['spirit', 'spirit'] : own);
-  const t = new Tab('C'); await t.open(true); const from = Date.now();
+  const t = new Tab('C'); await t.open(true); const slow = !!process.env.SLOW; if (slow) say(`${cores(true)} processes of ours go to the slow cores`); const from = Date.now();
   await t.ev(`void engine2.pose([0,${z.cell},${e},${look},0])`); let first = 0; const start: string[] = [];
-  for (let i = 0; i < 60 && start.length < 13; i++) { const at = Date.now(); if (!first && (await t.now()).others > 0) { first = at; say(`C hears of others after ${((at - from) / 1000).toFixed(2)} s`); } if (first && fault === 'pale' && at - first > 2000 && start.length === 8) await be(own); if (first) start.push(await t.shot(zone, `${((at - first) / 1000).toFixed(2)} s after C first hears of them`, at)); await sleep(Math.max(0, 250 - (Date.now() - at))); }
+  for (let i = 0; i < (slow ? 120 : 60) && start.length < (slow ? 40 : 13); i++) { const at = Date.now(); if (!first && (await t.now()).others > 0) { first = at; say(`C hears of others after ${((at - from) / 1000).toFixed(2)} s`); } if (first && fault === 'pale' && at - first > 2000 && start.length === 8) await be(own); if (first) start.push(await t.shot(zone, `${((at - first) / 1000).toFixed(2)} s after C first hears of them`, at)); await sleep(Math.max(0, 250 - (Date.now() - at))); }
   const files = await t.ev(`performance.getEntriesByType('resource').filter((e) => /wshero/.test(e.name)).map((e) => [e.name.split('/').pop(), performance.timeOrigin + e.startTime, performance.timeOrigin + e.responseEnd])`, t.w) as [string, number, number][];
   say('figures, seconds after C first hears of others: asked for, there', files.map(([n, x, y]) => [n, +((x - first) / 1000).toFixed(2), +((y - first) / 1000).toFixed(2)]));
   const asked = await t.ev('self.__made ?? []', t.w) as [string, number, number][], made = asked.filter((m) => m[1] > first - 500 && m[1] < first + 5000);
   say(`programs for the card that C asked for from then on (${made.length} of ${asked.length} in all): name, asked, there`, made.map(([n, x, y]) => [n, +((x - first) / 1000).toFixed(2), +((y - first) / 1000).toFixed(2)]));
-  await sleep(5000); const last = await t.shot(zone, 'C, 8 s after');
+  if (slow) { say(`${start.length} pictures of the start in ${((Date.now() - first) / 1000).toFixed(1)} s`); cores(false); } await sleep(5000); const last = await t.shot(zone, 'C, 8 s after');
   // What the pale one looks like there, and nobody, to tell them apart.
   await be(['spirit', 'spirit']); await sleep(3000); const pale = await t.shot(zone, 'for comparison: both as the pale spirit'); await be(own); await Promise.all([a.key('KeyF'), b.key('KeyF')]); await sleep(2500); const none = await t.shot(zone, 'for comparison: nobody there'); await Promise.all([a.walk(), b.walk()]);
   starts.push({ zone, start, last, pale, none, boxes: [pa, pb].map((p) => boxOf(e, look, p, PHONE)) });
@@ -344,7 +383,7 @@ try {
   if (met < 2) { await Promise.race([c.close(), sleep(4000)]); console.log('\nNOT VALID: the tabs did not reach the server'); process.exit(4); }
   for (const zone of zones) {
     const z = ZONES[zone]!; say(`---- ${zone}`);
-    for (const [what, step] of [...process.env.ONLY === 'sooner' ? [['sooner', () => sooner(zone, z, a, b)]] as const : [], ...process.env.ONLY === 'landing' ? [['landing', async () => { await landing(zone, z, a, b); await landing(zone, z, b, a); }]] as const : [], ['on foot', () => onFoot(zone, z, a, b)], ['in the water', () => inWater(zone, z, a, b)], ['on a lift', () => onLift(zone, z, a, b)], ['later', async () => third(zone, z, a, b, await withCrates(zone, z, a, b))]] as const) if (!process.env.ONLY || process.env.ONLY.split(',').includes(what))
+    for (const [what, step] of [...process.env.ONLY === 'names' ? [['names', async () => SIGHTS[zone] ? names(zone, z.cell, a, b, SIGHTS[zone], dir, fault, say, is) : is(zone, 'names', null)]] as const : [], ...process.env.ONLY === 'sooner' ? [['sooner', () => sooner(zone, z, a, b)]] as const : [], ...process.env.ONLY === 'crest' ? [['crest', () => crest(zone, z, a, b)]] as const : [], ...process.env.ONLY === 'landing' ? [['landing', async () => { await landing(zone, z, a, b); await landing(zone, z, b, a); }]] as const : [], ['on foot', () => onFoot(zone, z, a, b)], ['in the water', () => inWater(zone, z, a, b)], ['on a lift', () => onLift(zone, z, a, b)], ['later', async () => third(zone, z, a, b, await withCrates(zone, z, a, b))]] as const) if (!process.env.ONLY || process.env.ONLY.split(',').includes(what))
       try { await step(); } catch (e) { is(zone, what, false, `broke off: ${String(e).slice(0, 250)}`); }
     const s = await stats(); is(zone, 'the server believed every word', s.refused === 0, { refused: s.refused, leaps: s.leaps, people: s.people });
   }

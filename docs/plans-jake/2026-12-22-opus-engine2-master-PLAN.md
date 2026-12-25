@@ -827,6 +827,24 @@ Nothing is open. All settled on 2026-12-22:
 
 Newest first. Each line says what the plan said, what happened, and what replaced it.
 
+- **2026-12-25, why a place sometimes looks coarser than a minute ago.** When a place comes into view, detail falls, the
+  pieces load, and detail rises again, but only if the picture's list of triangles is then less than 84 % full. Pine
+  Hollow's wood lands between 82 and 85 %, so the last per cent decides whether it rests at 0.78 or 0.85 of its detail.
+  In the last comparison release 40 came out coarse in 2 of 6 openings and 41's page in 1 of 6. One mark for every rest,
+  without such an edge, is the first item of 42. 41 keeps 40's rule.
+- **2026-12-25, both cures for flickering leaves and ships wait for 42.** The page with both came to rest coarse in 8 of
+  14 openings, release 40 in 4 of 19 over the night. Reading the code found no fault in the cures, and the difference
+  isn't explained. The cure for 8 GB machines (the middle pool) also waits: its page was never tested as a whole.
+- **2026-12-25, only Mossgate is new in 41.** Brasscap missed its price by 0.002 ms, Pine Hollow and Cratefall aren't
+  through their checks. A zone goes in when it has all its yeses, not when a release is due.
+- **2026-12-25, a hundred kinds of zones would still fill memory.** Three things stay for every kind that was ever open:
+  about 2 MB of facts in the drawing worker, 222 KB of lists in the first loader, 38 KB of walking texts. The rule is the
+  same memory for 9 or 1,000 kinds, so zones out of reach will fall asleep. The facts' part is written, its unit tests
+  pass; the other two follow.
+- **2026-12-25, about half of what the wood draws is hidden.** Counted once, at rest in Pine Hollow: something solid
+  covers 49 to 57 % of the pieces drawn. How much of that can be left out, and whether it saves time, is measured after 41.
+- **2026-12-25, page and people's server belong together.** Both carry a number made from the code for walking and for
+  messages, and a server turns away a page of another release. So every release builds its server from the same commit.
 - **2026-12-25, release 40 is live, with six new zones instead of ten.** All ten were cooked with one set of rules, but the
   last checks held four back, which stay as on 39.1: Sky Reach was a third heavier from 500 m, Pine Hollow had slabs of
   rock in the meadow, Cratefall's outer cliffs were nearly black, and Mossgate had two places nobody can walk out of. The
