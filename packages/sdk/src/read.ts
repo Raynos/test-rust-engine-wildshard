@@ -43,7 +43,7 @@ const PACK: Shape = {
     'standard?': { color: 'vec3', rough: 'number', metal: 'number', emissive: 'vec3', 'map?': 'whole', 'normal?': 'whole', vertexColor: 'boolean' },
     'surface?': { shader: 'whole', params: list('number'), textures: list('whole') },
   }),
-  textures: list({ name: 'string', w: 'whole', h: 'whole', layers: 'whole', srgb: 'boolean', wrap: ['repeat', 'clamp'], rgba: 'ref' }),
+  textures: list({ name: 'string', w: 'whole', h: 'whole', layers: 'whole', srgb: 'boolean', wrap: ['repeat', 'clamp'], rgba: 'ref', 'exact?': 'boolean' }),
   shaders: list({ name: 'string', wgsl: 'string', hash: 'string', nodes: 'whole', textures: 'whole', maxOffset: 'number', usesExtra: list('string'), animated: 'boolean' }),
   instances: list({ mesh: 'whole', material: 'whole', space: 'whole', xf: 'ref', 'tint?': 'ref', kind: ['static', 'plant', 'tree', 'rock'], 'far?': ['auto', 'none', 'card', 'keep'], 'gone?': 'number', 'thin?': 'number', 'shade?': 'boolean', 'mover?': 'whole' }),
   spaces: list({
@@ -128,7 +128,7 @@ export function checkPack(open: OpenPack): string[] {
       }
       if (idx.some((v) => v >= n)) say(`${at} has an index past its ${n} points`);
     });
-    p.textures.forEach((t, i) => { if (t.w < 1 || t.h < 1 || t.layers < 1 || t.rgba.n !== t.w * t.h * t.layers) say(`textures[${i}] ${t.name} has ${t.rgba.n} pixels for ${t.w} x ${t.h} x ${t.layers}`); open.u8(t.rgba, 4); });
+    p.textures.forEach((t, i) => { if (t.w < 1 || t.h < 1 || t.layers < 1 || t.rgba.n !== t.w * t.h * t.layers) say(`textures[${i}] ${t.name} has ${t.rgba.n} pixels for ${t.w} x ${t.h} x ${t.layers}`); const rgba = open.u8(t.rgba, 4); if (t.exact && (t.srgb || t.layers !== 1 || rgba.some((v, k) => v !== (k % 4 === 3 ? 255 : rgba[k - (k % 4)])))) say(`textures[${i}] ${t.name} is exact, but is sRGB, has layers or has more than one channel`); });
     p.materials.forEach((m, i) => {
       const at = `materials[${i}] ${m.name}`;
       if (Boolean(m.standard) === Boolean(m.surface)) say(`${at} should have one of standard and surface`);

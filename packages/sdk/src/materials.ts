@@ -72,7 +72,7 @@ export class MaterialTable {
     if (at === undefined) {
       const { rgba, ...rest } = readTexture(texture, owner, (text) => this.#lose('', text));
       const row = { name: texture.name || `texture-${this.textures.length}`, ...rest, rgba: this.#data.add(rgba, 4) };
-      at = this.textures.findIndex((t) => t.rgba.at === row.rgba.at && t.w === row.w && t.h === row.h && t.layers === row.layers && t.srgb === row.srgb && t.wrap === row.wrap);
+      at = this.textures.findIndex((t) => t.rgba.at === row.rgba.at && t.w === row.w && t.h === row.h && t.layers === row.layers && t.srgb === row.srgb && t.wrap === row.wrap && t.exact === row.exact);
       if (at < 0) at = this.textures.push(row) - 1;
       this.#textures.set(texture, at);
     }

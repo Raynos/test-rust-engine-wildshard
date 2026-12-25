@@ -170,6 +170,10 @@ json! {
         srgb: bool,
         wrap: Wrap,
         rgba: Ref,
+        /// It holds numbers and not colours, say heights: one channel, alike in red, green and blue, that the file keeps
+        /// without loss. Left out where it is false.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        exact: bool,
     }
     Space {
         name: String,
@@ -439,7 +443,20 @@ impl Pack {
             if t.rgba.n != n {
                 return Err(format!("{what}: {} texels, expected {n}", t.rgba.n));
             }
-            self.texels(t.rgba, &what)?;
+            let texels = self.texels(t.rgba, &what)?;
+            if t.exact {
+                if t.srgb || t.layers != 1 {
+                    return Err(format!("{what}: an exact picture holds numbers, so it has no sRGB and one layer"));
+                }
+                if let Some(at) = texels.iter().position(|p| *p != [p[0], p[0], p[0], 255]) {
+                    let (x, y) = (at as u32 % t.w, at as u32 / t.w);
+                    return Err(format!(
+                        "{what}: texel {x}, {y} is {:?}, but an exact picture has one channel: the same in red, green and \
+                         blue, and 255 in the fourth",
+                        texels[at]
+                    ));
+                }
+            }
         }
         for (i, s) in j.instances.iter().enumerate() {
             let what = format!("instances[{i}]");
@@ -780,8 +797,21 @@ impl PackBuilder {
             srgb: true,
             wrap: Wrap::Clamp,
             rgba: Ref { at, n: rgba.len() as u64 },
+            exact: false,
         });
         self.json.textures.len() - 1
+    }
+    /// A picture of numbers: one channel that the file keeps without loss.
+    pub fn numbers(&mut self, name: &str, w: u32, h: u32, values: &[u8]) -> usize {
+        let i = self.linear(name, w, h, &values.iter().map(|&v| [v, v, v, 255]).collect::<Vec<_>>());
+        self.json.textures[i].exact = true;
+        i
+    }
+    /// As [`Self::texture`], but not sRGB.
+    pub fn linear(&mut self, name: &str, w: u32, h: u32, rgba: &[[u8; 4]]) -> usize {
+        let i = self.texture(name, w, h, rgba);
+        self.json.textures[i].srgb = false;
+        i
     }
     pub fn finish(self) -> Vec<u8> {
         let text = serde_json::to_vec(&self.json).expect("plain data");
