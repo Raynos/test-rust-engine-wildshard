@@ -119,13 +119,18 @@ on 25 December against release 40, the files online: page `f1eb4ca8`, engine
       and every hero. Proof: one table from the ladder test, no gap in it: each
       taken at its left edge, right edge and middle, standing and running, and
       a film from the page.
-      Missing: 1 of the 28, and the film from the page. All heroes have one
-      body: nothing in the walker or in what moves it knows who one is. The
-      film takes one ladder with each. On release 40's files 27 are
-      right in everything, in 3 of 3 zones that have any (check `5d61ed40`).
-      At the right edge of Cratefall's wall hw_scramble the last step down is
-      a fall of 0.83 m; its new foot comes with the next files. Six of the 28
-      have starts without room to stand, and those weren't played.
+      On release 42's files (`eb985ad1`) 28 of 28 are right in everything, in 3
+      of 3 zones that have any: Brasscap 12, Cratefall 10, Nalati 6. All 393
+      starts at the edges, between them and in the middle are right, standing,
+      walking and running. Cratefall's hw_scramble, the one that was wrong on
+      40, has a foot 0.6 m lower: its last step down is 0.25 m instead of
+      0.83. With release 40's list the same check still calls it wrong.
+      27 more starts, on six ladders, have no room to stand and weren't
+      played. On two of the six, ladderB and eyrie-3, that is every start at
+      a run.
+      All heroes have one body: nothing in the walker or in what moves it
+      knows who one is.
+      Missing: the film from the page, all 28 up and down, nine heroes.
 - [ ] **Lifts keep you,** wherever you stand on them. Proof: ten rounds each in
       the real zones from places all over the deck, its edges too: standing,
       walking, running, on the board and jumping on late; no head in a beam;
@@ -186,9 +191,10 @@ on 25 December against release 40, the files online: page `f1eb4ca8`, engine
       In release 38. Played once: H calls it, and it carries.
       Missing: the film, and clean rides. Of 538 without a page, on the file
       online, none passed a wall or fell out, but 3 end inside something and 4
-      are trapped, at open cliffs of the zone. Waits for release 42: 41 keeps
-      40's file for Pine Hollow, because the new pack, where those cliffs are
-      closed, broke beams that are whole today (docs/next-cook.md, 36).
+      are trapped, at open cliffs of the zone. Waits for a new file of Pine
+      Hollow: 41 keeps 40's, and so does 42 (`eb985ad1`), because the new
+      pack, where those cliffs are closed, broke beams that are whole today
+      (docs/next-cook.md, 36).
 - [x] **The flying ship** in Sky Reach. Proof: it lands at three islands, and
       never flies through one. In release 38. Played once: H calls it in the
       air, it flies, and it stops at a rock.
