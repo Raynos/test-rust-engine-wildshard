@@ -36,6 +36,7 @@ pub mod shader;
 pub mod sheen;
 pub mod sheet;
 pub mod simplify;
+pub mod thick;
 pub mod size;
 pub mod solid;
 pub mod stand_ins;
