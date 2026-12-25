@@ -92,6 +92,10 @@ How boughs and trunks share their 10.98 M is worked out: trunks painted in one c
   them through because only the land itself hides things. Trees are copies of models and never do.
 - Worse than nothing: the leaves' depth first costs 1.4 M more, and 128 steps of order cost more in choosing than they
   give back.
+- Leaving out a tree's inner boughs by the side one looks from gives 2 to 6 % of the spruces' drawn pixels and nothing
+  on the pine. Counted without the card on the three commonest trees, from 8 sides, 25 and 80 m away, in clusters of up
+  to 10 sprays. From any single eye 20 to 28 % of a spruce's sprays are hidden, but they are others a few steps on. A
+  spruce alone is 7 layers deep, so most of the 47 layers in the wood are other trees.
 - Less detail on purpose gives about 0.65 M for each 5 %, worked out, and changes the look.
 
 ## What a measurement has to show
