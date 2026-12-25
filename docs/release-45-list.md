@@ -172,6 +172,18 @@ than with the file that is online.
 
 ## On foot and on rides
 
+**Five rides on lifts that still go wrong,** of 704 with 44's walker on the files online:
+
+- Two boards that start on the outermost rim of Mossgate's root-lift fall beside it, 83 and 86 m, onto the floor at its
+  foot and a ledge 3 m above. Unharmed, and they can ride again.
+- Three people who stand in the middle of Cratefall's course-lift are pushed 0.52 to 0.55 m aside once, on the first way
+  up. Half a metre is the limit. Cratefall's new file has none of the three.
+- Not explained yet: a test walker that stepped onto the root-lift at its foot lost it on the way up in 5 of 16 tries.
+  Perhaps that is how it steps on, perhaps a real fault. This comes first.
+
+Yes when that is explained, the 704 rides and the root-lift's 64 have none wrong by the rules in [DONE.md](DONE.md), and
+the film shows all 11 lifts for one whole round each.
+
 Places where a ride gets caught, found on release 42's files (`eb985ad1`) without a page, in each zone's own metres:
 
 - The sailboat in Driftwood: 5 of 400 voyages, and turning round doesn't free it. Four times at (-229, -207), once at
