@@ -191,23 +191,7 @@ fn the_same_sheet_wins_wherever_its_page_lies() {
     let Some(ties) = ties(&pages, &seeds, &placed) else {
         return eprintln!("no graphics card, so nothing was tested");
     };
-    // The upper 24 bits are the key that gives it its place in its list, `KEYED` in wgsl/cut.wgsl among them.
-    let keys = |t: &u32| t >> 8;
-    assert!(ties.values().map(keys).all(|k| k >= 0x80_0000));
-    for (&(cluster, copy), tie) in &ties {
-        let same = ties.iter().filter(|(_, t)| keys(t) == keys(tie));
-        let slot = cluster as usize / PAGE;
-        let twin = |c: u32| {
-            c % PAGE as u32 == cluster % PAGE as u32
-                && [slot, 3 - slot].contains(&(c as usize / PAGE))
-        };
-        assert!(
-            same.clone().all(|(&(c, i), _)| i == copy && twin(c)),
-            "cluster {cluster}, copy {copy}"
-        );
-        assert_eq!(same.count(), if slot == 1 { 1 } else { 2 });
-    }
-    let ties: BTreeMap<_, _> = ties.iter().map(|(&k, t)| (k, t & 255)).collect();
+    assert!(ties.values().all(|&t| t < 256));
     for copy in 0..seeds.len() as u32 {
         let of = |slot, n| ties[&(at(slot, n), copy)];
         for n in 0..4 {

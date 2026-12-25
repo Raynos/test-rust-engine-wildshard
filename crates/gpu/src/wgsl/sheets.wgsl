@@ -1,4 +1,5 @@
-// What covers without hiding is drawn from far to near, or a sheet would show through the one before it. So `sheets`
+// What covers without hiding is drawn from far to near. The lists fill in a different order in every frame,
+// and where two sheets of one material lie behind each other, the picture would flicker. So `sheets`
 // gives each such cluster its own place in the index buffer: the nearest comes at the end of its list.
 struct DrawArgs { count: u32, instances: u32, first: u32, base: u32, first_instance: u32 }
 @group(0) @binding(3) var<storage, read_write> ws_lists: Lists;
@@ -9,7 +10,7 @@ fn sheets(@builtin(global_invocation_id) id: vec3u) {
   let count = min(atomicLoad(&ws_lists.sheets), SHEETS);
   if (id.x >= count) { return; }
   let mine = ws_lists.sheet[id.x];
-  // Those further away stay without a place, and `fill` puts them first, by their keys.
+  // Those further away stay without a place, and `fill` puts them first, in any order.
   if (ws_ring(mine.far) >= ws_lists.rings_in_order) { return; }
   let list = mine.list & 0xffffu;
   var after = mine.list >> 16u;

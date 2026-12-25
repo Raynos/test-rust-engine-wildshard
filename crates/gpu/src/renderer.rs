@@ -32,8 +32,6 @@ use crate::wgsl::{self, Alpha, Variant};
 /// Frames the graphics card may be behind before we skip one instead of piling up more.
 pub const MOST_IN_FLIGHT: u64 = 4;
 const WARM_SIZE: u32 = 16;
-/// `carry` among `wgsl::cut_steps`.
-const CARRY_STEP: usize = 11;
 /// Sizes the glow is added up from, each half the last, starting from half the screen.
 const GLOW_SIZES: usize = 5;
 const ARGS: usize = size_of::<DrawArgs>();
@@ -169,8 +167,6 @@ pub struct Renderer {
     first_copy: u32,
     /// Blocks of plants in the next frame.
     jobs: u32,
-    /// What the card has of [`Renderer::carry`].
-    carries: Vec<Carry>,
     // Reused every frame.
     cover: Cover,
     cull_pass: Object,
@@ -337,7 +333,6 @@ impl Renderer {
             entries: 0,
             first_copy: 0,
             jobs: 0,
-            carries: Vec::new(),
             cover,
             cull_pass,
             cull_last,
@@ -465,16 +460,6 @@ impl Renderer {
     pub fn grow(&mut self, jobs: &[FieldJob]) {
         self.pools.write_jobs(jobs);
         self.jobs = jobs.len() as u32;
-    }
-
-    /// Where the movers of all kinds in sight are now, and to which zones they go. At most `POSES` and `CARRIES`.
-    pub fn carry(&mut self, poses: &[[f32; 12]], to: &[Carry]) {
-        self.pools.write_poses(poses);
-        if self.carries != to {
-            self.pools.write_carries(to);
-            self.carries.clear();
-            self.carries.extend_from_slice(to);
-        }
     }
 
     pub fn set_skies(&mut self, skies: [Option<Handle>; SKIES]) {
@@ -798,7 +783,6 @@ impl Renderer {
             );
         }
         encoder.clear_buffer(&self.pools.lists);
-        encoder.clear_buffer_with_u32_and_u32(&self.pools.order, 0, ORDER_CLEARED * 4);
         let mut timed = &self.cull_pass;
         if hiding {
             self.cover
@@ -806,15 +790,9 @@ impl Renderer {
             timed = &self.cull_last;
         }
         let pass = encoder.begin_compute_pass_with_descriptor(timed.unchecked_ref());
-        // What hides others stands still, so the movers may come after it.
-        if !self.carries.is_empty() {
-            pass.set_pipeline(&self.engine.cut[CARRY_STEP]);
-            pass.set_bind_group(0, Some(&self.pools.cut[CARRY_STEP].1));
-            pass.dispatch_workgroups(self.carries.len() as u32);
-        }
         pass.set_bind_group(1, Some(&self.targets.cover.seen));
         // The first five again, for the frame in which not everything fitted: `crowd` says so.
-        const ORDER: [(usize, bool); 16] = [
+        const ORDER: [(usize, bool); 14] = [
             (0, false),
             (1, false),
             (2, false),
@@ -829,8 +807,6 @@ impl Renderer {
             (6, false),
             (7, false),
             (8, false),
-            (9, false),
-            (10, false),
         ];
         for (step, again) in ORDER {
             let placed = self.entries == 0 && (step < 3 || step == 5 || again);
@@ -847,9 +823,8 @@ impl Renderer {
                 2 => pass.dispatch_workgroups_indirect_with_u32(&steps.chores, 0),
                 3 => pass.dispatch_workgroups(self.jobs),
                 4 => pass.dispatch_workgroups_indirect_with_u32(&steps.clusters, 0),
-                5 | 6 | 9 => pass.dispatch_workgroups(1),
+                5 | 6 => pass.dispatch_workgroups(1),
                 7 => pass.dispatch_workgroups(SHEETS / 64),
-                8 => pass.dispatch_workgroups_indirect_with_u32(&steps.fill, 16),
                 _ => pass.dispatch_workgroups_indirect_with_u32(&steps.fill, 0),
             }
         }

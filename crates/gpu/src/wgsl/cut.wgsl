@@ -44,7 +44,7 @@ fn ws_rank(cell: vec2i, copies: bool) -> u32 {
   return min(u32(4.0 * log2(1.0 + far / 100.0)), RANKS / 2u - 1u) * 2u + select(0u, 1u, copies);
 }
 
-// For each draw list, the indices it needs, then where they start.
+// For each draw list, the indices it needs, then where its next ones go.
 // `hidden`: clusters that `cull` left out because something hides them, and their triangles.
 // `sheet`: blended clusters near by, for `sheets`. `list` has the triangles in its upper half, and `name` comes
 // from the file. `rings`: how many there are at which distance. Those in the first `rings_in_order` get an
@@ -57,7 +57,7 @@ struct Lists {
   sheet: array<Sheet, SHEETS>,
   steps: array<atomic<u32>, 1024>,
 }
-// `steps`: the indices of each step of distance in a list, then its first bucket: see order.wgsl. What is near is drawn first, since the card needn't
+// `steps`: the same as `rows` for each step of distance in a list. What is near is drawn first, since the card needn't
 // work out what lies behind something it has. What one sees through has an order of its own and stays in one step.
 const STEPS = 4u;
 // How many metres off a step ends.
@@ -66,9 +66,6 @@ fn ws_list_step(away: f32) -> u32 { return dot(vec3u(1u), select(vec3u(0u), vec3
 // A cluster's list and step, in the bits that no draw looks at.
 fn ws_step_of(bits: u32) -> u32 { return ((bits >> 4u) & 0xffu) * STEPS + ((bits >> 12u) & 3u); }
 const RINGS = 64u;
-const BUCKETS = 65536u;
-// In the upper 24 bits of `SeenRow::tie`: from here on it is a key. Below, it is the number of its sheet + 1.
-const KEYED = 0x800000u;
 const SHEETS = 8192u;
 const IN_ORDER = 2048u;   // of them
 // The corner of the last neighbour is 1,600 m away. Near by the rings are narrow.
