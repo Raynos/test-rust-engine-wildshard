@@ -53,7 +53,7 @@ release 42's files, byte for byte. A number from an older release says so.
       Missing: the film of the ten zones on release 43, and the sky on first
       visits.
 - [ ] **No holes in thin things.**\
-      Who: nobody yet. When: not today, because the zones have to be cooked
+      Who: Zones. When: not today, because the zones have to be cooked
       anew. Needs: steps of a model that open no holes.\
       Posts, ropes, masts, rails, roots and walkways may get coarser far away,
       but never lose a piece. Proof: the cook counts every thin part at every
@@ -97,7 +97,7 @@ release 42's files, byte for byte. A number from an older release says so.
 ## Size and loading
 
 - [ ] **All ten zones under 240 MB.**\
-      Who: nobody yet, then Jake. When: not today, because release 44 makes no
+      Who: Zones, then Jake. When: not today, because release 44 makes no
       zone smaller. Needs: 150 MB less; then it waits for Jake: the pairs of
       pictures.\
       Proof: the sum of the files online. About 360 is possible without any
@@ -265,7 +265,7 @@ release 42's files, byte for byte. A number from an older release says so.
       (Sky Reach 8, Driftwood 2). That no passage is closed was shown on
       `3ba5dcb9`, not since.
 - [ ] **The pond in Mossgate** ends at its bank.\
-      Who: nobody yet. When: not today, because two zones need new water.
+      Who: Water. When: not today, because two zones need new water.
       Needs: water that ends at its bank at 19 places.\
       Proof: no water over open ground in any zone, and pictures from below.
       One place is left out, because it is drawn open on purpose: the
@@ -418,7 +418,7 @@ branches of its own.
       each.
       Missing: the check on release 43's files, and Jake's ten yeses.
 - [ ] **Nine Dragon** is light enough and online as the eleventh zone.\
-      Who: nobody yet. When: not today, because no small file exists. Needs: a
+      Who: Kinds. When: not today, because no small file exists. Needs: a
       file under 25 MB.\
       Proof: under 25 MB, and the slowest corner stays under 7.0 ms.
       Missing: a small enough file. The last cook had 267 MB.
