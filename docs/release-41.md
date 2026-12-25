@@ -61,13 +61,15 @@ Sky Reach's abyss is left out: who falls into it on 40 or 41 is put back at its 
 ## Known faults
 
 - **Mossgate:** the millpond's shore just under the dam now has small teeth, seen from near
+- **Brasscap:** the pit at its corner is still open, as in 40. In a test, 27 of 208 rides across its rim on horse and elk
+  ended in it
 - Driftwood: if you swim into the Maelstrom's throat, you fall to the Deep, and there is no way back up on foot. Press F
   to fly out. It is the same in 40
 
 ## Moved to 42
 
 - **Brasscap cooked anew,** with the pit at its corner filled. Its price in the middle of the zone isn't settled: five pairs
-  gave 0.05 ms more on average, but scattered too much for a yes. Until then some rides across the rim still end in the pit
+  gave 0.05 ms more on average, but scattered too much for a yes
 - **Driftwood:** a way out of the Deep first, then the ledge at the Maelstrom's throat
 - **The sea of cloud round the world, and its wall.** Still missing: its price, Safari's start, the dive and the
   pictures of the wall
