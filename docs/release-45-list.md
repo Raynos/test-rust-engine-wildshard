@@ -340,11 +340,17 @@ of them; 2 get stuck, 54 never reached the ladder. For 45:
   pressed back and to the side against its rim, and S alone frees them. With 44's walker it is the same.
 - Under a flat overhang right over a wall's middle, W with a little sideways gets nobody further; sideways alone does.
   Only seen on a wall made for a test, with 44's walker too. Still to count: the way up in all directions.
-- `hw_scramble` in Cratefall, right edge, x 131.5, z 89.65: 2 of 604 who got there hang under the wall's foot until they
-  let go.
-- `eyrie-1` in Nalati: 24 of 315 come out wrong by the test, most because they touch the rock 4 to 6 cm deep while they
-  climb, where 2 cm are allowed.
-- The other 21 have not been tried this way. It runs without the card, in the night after 44.
+- `hw_scramble` in Cratefall stays as it is, 1.6 m to each side: 2 of 603 who aim at its right edge hang under the
+  wall's foot, at x 131.5, z 89.65, until they let go. Narrower is worse: 1.5 m gives 12, 1.4 m 9, 1.3 m 6.
+- `eyrie-1` in Nalati: 27 of 309 came out wrong, most because they touch the rock 4 to 6 cm deep while they climb, where
+  2 cm are allowed. A wall 0.9 m wide and 0.15 m aside gave 0 of 300. `zones/nalati/zone.ts` has it since `441d981e`, for
+  the next cook, **but the exact wall that comes out of it isn't counted yet:** its foot is 9 cm lower and 1 cm further
+  aside. If it is worse than 0, the source goes to the wall that was counted.
+- Of the 14 others that people came running to, 11 have nobody wrong. `wallA` 9 of 308, `dl_chamber` 2 of 56 and `walk_3`
+  1 of 100 are open.
+- **On the way up with W and a sideways key held** 24 hang (`walk_1` 11, `walk_6` 2, `hw_scramble` 11) and 40 go in circles
+  (`snow-1` 20, `snow-3` 20), with the cured walker. Whether it is the same with 44's is being counted. If the cure made
+  it worse, that is mended first.
 
 Yes when all 28 are played by people who come running and nobody gets stuck on any of them, and then the film.
 
