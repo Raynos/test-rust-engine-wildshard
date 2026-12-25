@@ -39,7 +39,8 @@ export function village(zone: Zone, clear: Clear): void {
   const r = rng('village') as any;
   const mats: Record<string, Material> = {
     wall: matterMaterial('plaster'), stone: matterMaterial('stone'), wood: matterMaterial('wood'), straw: matterMaterial('straw'), thatch: thatchMaterial(strawPicture(512)),
-    straws: plantMaterial('loose straw', { through: 0.12, rough: 0.75, sway: 0 }), cloth: plantMaterial('washing', { through: 0.45, rough: 0.9, sway: 0.62 }), leafy: plantMaterial('vegetables', { through: 0.4, rough: 0.6, sway: 0.3 }),
+    // 'grass' in the name: the cook makes nothing solid of what grows. Without it every straw on a roof is something to stand on.
+    straws: plantMaterial('loose straw grass', { through: 0.12, rough: 0.75, sway: 0 }), cloth: plantMaterial('washing', { through: 0.45, rough: 0.9, sway: 0.62 }), leafy: plantMaterial('vegetables', { through: 0.4, rough: 0.6, sway: 0.3 }),
     glass: new MeshStandardMaterial({ name: 'glass', vertexColors: true, roughness: 0.12, metalness: 0.1 }),
   };
   const plain = matterMaterial('plain');
