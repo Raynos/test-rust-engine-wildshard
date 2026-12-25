@@ -55,7 +55,8 @@ fn grow(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) threa
   let away = vec2f(cell.cell - ws_frame.cam_cell.xy) * CELL;
   let from_eye = pos + vec3f(away.x, 0.0, away.y) - ws_frame.cam_pos.xyz;
   let far = length(from_eye - ws_frame.detail.xyz);
-  let thin = ws_thin(far, reach, ws_frame.cut.y, plant.rank);
+  let own = ws_ff(f + 21u);   // how much further out this field stands whole: `FURTHER` in crates/client/src/plants.rs
+  let thin = ws_thin(far, reach, ws_frame.cut.y * select(1.0, own, own > 0.0), plant.rank);
   let grown = ws_grown(thin.x, plant.rank);
   if (grown <= 0.0) { return; }
   let tall = select(plant.tall, dot(vec4f(a >> vec4u(24u)), mixed) / 255.0, (ws_fields[f + 6u] & TALL) != 0u);
@@ -63,10 +64,12 @@ fn grow(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) threa
 
   // The coarsest step that looks the same from here. Plants hide each other's mistakes, so more
   // is allowed than elsewhere: `cut.z` metres away for each metre of error.
+  // A field may forbid its last ones: `STEPS` in crates/client/src/plants.rs.
   let steps = ws_fields[f + 4u];
+  let most = select(steps, min(ws_fields[f + 22u], steps), ws_fields[f + 22u] > 0u);
   let shape = SHAPES_AT + (ws_fields[f + 2u] + plant.shape * steps) * 4u;
   var chosen = shape;
-  for (var s = 1u; s < steps; s++) {
+  for (var s = 1u; s < most; s++) {
     // Not all at one distance, or a line would run over the field.
     if (ws_ff(shape + s * 4u + 2u) * size * ws_frame.cut.z * (0.8 + 0.4 * plant.tall) < far) { chosen = shape + s * 4u; }
   }

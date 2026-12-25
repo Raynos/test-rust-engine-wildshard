@@ -124,7 +124,7 @@ fn the_shader_and_the_cook_agree_on_every_plant() {
             ..f
         }
         .plant(start, i, n);
-        let (d, more) = (k as f32 * 0.03, 0.5 + (k % 3) as f32 * 0.5);
+        let (d, more) = (k as f32 * 0.03, [0.5, 1.0, 6.0][k % 3]);
         let t = f.thin_more(d, more);
         asks.push([f.seed, packed, tile[0] as u32, tile[1] as u32]);
         thin.push([d, f.reach, more, p.rank]);
