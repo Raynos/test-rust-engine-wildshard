@@ -66,6 +66,8 @@ Sky Reach's abyss is left out: who falls into it on 40 or 41 is put back at its 
 
 ## Moved to 42
 
+- **Brasscap cooked anew,** with the pit at its corner filled. Its price in the middle of the zone isn't settled: five pairs
+  gave 0.05 ms more on average, but scattered too much for a yes. Until then some rides across the rim still end in the pit
 - **Driftwood:** a way out of the Deep first, then the ledge at the Maelstrom's throat
 - **The sea of cloud round the world, and its wall.** Still missing: its price, Safari's start, the dive and the
   pictures of the wall
