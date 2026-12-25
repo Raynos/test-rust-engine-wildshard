@@ -1,0 +1,29 @@
+# Release 42: the looks release
+
+> Written by: Claude, 25 December 2026. The list is closed. Five things, nothing else. What isn't proven at the last
+> call stays out, and nothing new comes in.
+
+Last call: 25 December, 12:00. The upload follows when every check is green.
+
+1. **One mark for every rest.** A place looks the same however you got there. Yes when, in each of the ten zones, every
+   opening and every way of arriving rests within 0.02 of the best one, and the best one isn't below 41's best. On all
+   three sizes of pool. No opening lands on the coarse side, not even one.
+2. **Firs keep their needles after a turn,** on phones and on laptops with 8 GB. Yes when Sky Reach's start is at 0.95
+   of its detail or more ten seconds after the last quick turn, in three openings of three, and the pictures show whole
+   firs. The cure for the middle pool belongs here, tested as a whole page.
+3. **Grass as thick as in the original, out to 45 m, Mossgate first.** Near and far: the hill right in front of you
+   counts as much as the slope across the valley. Yes when the pairs beside the original room hold at both distances.
+   Cratefall and Pine Hollow follow if they have their own yes by the last call.
+4. **Leaves stop flickering.** Yes when, standing still, at most 2.4 pixels change per moment in every zone, and point 1
+   still holds with it.
+5. **The forest's time.** First whether 41 is dearer there than 40, then what the time in the wood is spent on, then
+   win it back: 1 to 3 cost something. Yes when 42 is nowhere slower than 41, and faster in the wood.
+
+**How it is judged:** one page of pictures for Jake, the original, 41 and 42 side by side, from the same spot, near and
+far, all ten zones, the ugliest pair on top. No numbers on it.
+
+## In 43, each the minute it has its yeses
+
+Lifts that lose nobody; a way out of the Maelstrom's Deep; the sea of cloud and its wall; Brasscap with its pit filled;
+Pine Hollow, Cratefall and Sky Reach cooked anew; memory that stays the same with a hundred kinds of zones; far ships
+that move in every picture; files of one release that never reach another's page.
