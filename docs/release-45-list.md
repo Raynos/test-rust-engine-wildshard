@@ -148,6 +148,28 @@ where the textures don't fit even at their coarsest. A cure is written, not buil
 Yes when somebody who stands still there for 60 seconds causes no more asks after the first 10, the same in the built page
 at phone size, and no other place in ten zones is found that never comes to rest.
 
+## Cratefall
+
+Cooked for 44 on 25 December and turned down the same day: 43 % more triangles at 500 m than the file that is online, and
+it still loses its rails. In the sheet of all models, railings, struts and posts lose up to 98 % of themselves between
+about 260 and 600 m, and single pieces stay hanging. 471 of 13,553 things and crowns are red there. Which of these losses
+the online file has too is being counted.
+
+**The cure, before the next cook:** the rule for rarely used models, which healed 35 of 45 in Pine Hollow for 7 % more
+triangles, and a new one: a thin part may get coarser, but never vanishes as a whole while it covers a pixel. Each rule is
+tried alone and then both together, on the worst models first.
+
+**Pale patches in the flat ground around z 0,** from x 60 to 220: from about 280 m on they break into speckles or lie
+mostly under the ground beside them. Two at (-148, -28) and (-172, -44) are nearly covered from 163 m and 56 m. Seen in
+the sheet only, not in the game yet; the cause isn't known.
+
+**What held in that cook:** 192 rides on the lifts, none wrong, with 44's walker; all 10 ladders; no gap in 129,132 looks.
+The next cook is another file, so all of it is run again.
+
+Yes when the new sheet shows no thin part that vanishes while it covers a pixel, and the patches are whole from the same
+distances in the game's own picture. Only then come lifts, walks and price, where no view may cost over 0.2 M clocks more
+than with the file that is online.
+
 ## On foot and on rides
 
 Places where a ride gets caught, found on release 42's files (`eb985ad1`) without a page, in each zone's own metres:
