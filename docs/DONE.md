@@ -168,9 +168,15 @@ on 25 December against release 40, the files online: page `f1eb4ca8`, engine
 
 ## Other people
 
-- [ ] **Shared crates.** Proof: two tabs, one pushes, the other sees it, and
-      somebody who comes later finds it in the same place. In the engine since
-      release 38, tested with a server on this Mac, not yet in two real tabs.
+- [x] **Shared crates.** Proof: two tabs, one pushes, the other sees it, and
+      somebody who comes later finds it in the same place. `073f550f`, on
+      release 40's page and files, one push in each of the two zones that have
+      loose crates. Compared one by one: Brasscap 1 crate, Driftwood 2. In the
+      other tab they are 1 to 4 mm off, for who comes later 0. Driftwood moved
+      0.33 m more that belongs to none of the two; there only the sum was
+      compared: 3.264, 3.261 and 3.261 m. Films: two-tabs-<zone>.jpg. With
+      crates not told by the server every line about them goes red; that fault
+      also kept them from the second tab, not only from who came later.
 - [ ] **Others look right:** boats follow the waves, riders lean, and nobody
       starts as a pale figure. Proof: pictures from two tabs.
 - [ ] **Names over heads.** Proof: two tabs, readable at 40 m, hidden behind
