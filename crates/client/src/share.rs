@@ -35,6 +35,14 @@ fn counts(edition: &str) -> bool {
 /// Smooth edges aren't here, because they go with the smallest size.
 const SUSPECTS: [&str; 4] = ["transient targets", "warm draws", "own shaders", "hiding"];
 
+/// What a smaller size, or anything else given up, has been charged with. A visit that ended by itself while it loaded may
+/// have been a browser that was closed by force, so it counts less than a card that was lost for sure.
+const ENDED: u32 = 1;
+const LOST: u32 = 2;
+/// With so many strikes, so many good visits must follow before a page tries again what it gave up last. A good visit had
+/// all in and then a minute without a loss. Nothing is given up for ever: a machine may have had one bad day.
+const WAITS: [u32; 5] = [0, 1, 3, 10, 30];
+
 /// All that a page takes of the graphics card.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Taken {
@@ -49,10 +57,20 @@ pub struct Taken {
     plain: bool,
     /// How many of `SUSPECTS` are given up.
     without: usize,
+    /// See `WAITS`. The good visits since the last strike, or since the last try to get something back.
+    strikes: u32,
+    good: u32,
+    /// If this visit goes well, it takes a strike away: it tries what was given up, or has everything already.
+    clears: bool,
+    /// Something was given up, and no good visit has followed yet. What else is given up now belongs to the same strike.
+    down: bool,
+    /// The size was picked by hand, and stays.
+    picked: bool,
 }
 
 const AGAIN: &str = "again";
 const PLAIN: &str = "plain";
+const DOWN: &str = "down";
 
 impl Taken {
     /// `known`: what an earlier visit remembered.
@@ -61,13 +79,71 @@ impl Taken {
         let same = parts.next().is_some_and(counts);
         let rest: Vec<_> = parts.filter(|_| same).collect();
         let without = rest.iter().find_map(|n| n.parse().ok());
+        let number = |mark: char| rest.iter().find_map(|n| n.strip_prefix(mark)?.parse().ok()).unwrap_or(0);
         Taken {
             share,
             clock,
             again: rest.contains(&AGAIN),
             plain: rest.contains(&PLAIN),
             without: without.unwrap_or(0).min(SUSPECTS.len()),
+            strikes: number('s').min(WAITS.len() as u32 - 1),
+            good: number('g'),
+            clears: false,
+            down: rest.contains(&DOWN),
+            picked: known.is_some_and(|k| !k.contains(' ') && Share::named(k).is_some()),
         }
+    }
+
+    /// What a visit begins with, and what the next one must know from now on, if that is new: a visit may end without a word.
+    /// The arguments are those of `Share::fitting`.
+    pub fn begin(memory: Option<f64>, phone: bool, clock: bool, known: Option<&str>, died: Option<&str>) -> (Taken, Option<String>) {
+        let most = Share::fitting(memory, phone, None, None);
+        let mut taken = Taken::new(Share::fitting(memory, phone, known, died), clock, known);
+        if died.and_then(Share::named).is_some() {
+            taken = taken.struck(ENDED);
+            return (taken, Some(taken.to_remember()));
+        }
+        if taken.picked {
+            return (taken, None);
+        }
+        let Some(more) = taken.more(most) else {
+            taken.clears = taken.strikes > 0;
+            return (taken, None);
+        };
+        // From before pages counted. Then only a lost card took anything away for good.
+        if taken.strikes == 0 {
+            taken.strikes = LOST;
+        }
+        if taken.good < WAITS[taken.strikes as usize] {
+            return (taken, None);
+        }
+        // However this try ends, the next visit doesn't try the same at once. Only if it goes well, it says so itself.
+        let rests = Taken { good: 0, down: false, ..taken }.to_remember();
+        // A loss leads straight back, without another try at the same.
+        (Taken { again: true, clears: true, down: false, good: 0, strikes: taken.strikes, ..more }, Some(rests))
+    }
+
+    /// With what was given up last. None if `most` is all this machine ever gets, and it has that.
+    fn more(self, most: Share) -> Option<Taken> {
+        if self.without > 0 {
+            return Some(Taken { without: self.without - 1, ..self });
+        }
+        if self.share.size > most.size {
+            let share = Share { size: self.share.size - 1 };
+            return Some(Taken { share, ..self });
+        }
+        (self.plain && most.samples() > 1).then_some(Taken { plain: false, ..self })
+    }
+
+    /// Going down several steps with no good visit between them counts once, also if the page loads itself again for each.
+    fn struck(self, by: u32) -> Taken {
+        let strikes = if self.down { self.strikes.max(by) } else { self.strikes + by };
+        Taken { strikes: strikes.min(WAITS.len() as u32 - 1), good: 0, clears: false, down: true, picked: false, ..self }
+    }
+
+    /// The card said at once that the size is too large for it.
+    pub fn smaller(self) -> Option<Taken> {
+        self.share.less().map(|share| Taken { share, ..self.struck(LOST) })
     }
 
     /// What to try after a loss: first without the clock, which costs nobody anything, or once more
@@ -79,36 +155,37 @@ impl Taken {
             return Some(Taken {
                 clock,
                 again,
+                clears: false,
                 ..self
             });
         }
         if !self.again {
             return Some(Taken {
                 again: true,
+                clears: false,
                 ..self
             });
         }
         if !self.plain && self.share.samples() > 1 {
             return Some(Taken {
                 plain: true,
-                ..self
+                ..self.struck(LOST)
             });
         }
         if let Some(share) = self.share.less() {
-            return Some(Taken { share, ..self });
+            return Some(Taken { share, ..self.struck(LOST) });
         }
         (self.without < SUSPECTS.len()).then_some(Taken {
             without: self.without + 1,
-            ..self
+            ..self.struck(LOST)
         })
     }
 
     /// The card has had its minute of peace, so the next loss counts as the first.
     pub fn proven(self) -> Taken {
-        Taken {
-            again: false,
-            ..self
-        }
+        let strikes = self.strikes - u32::from(self.clears && self.strikes > 0);
+        let good = if self.clears || strikes == 0 { 0 } else { self.good + 1 };
+        Taken { again: false, clears: false, down: false, strikes, good, ..self }
     }
 
     pub fn setup(self, samples: u32) -> Setup {
@@ -136,7 +213,13 @@ impl Taken {
         };
         let again = if self.again { " again" } else { "" };
         let plain = if self.plain { " plain" } else { "" };
-        format!("{} {EDITION}{without}{again}{plain}", self.share.name())
+        if self.picked {
+            return self.share.name().into();
+        }
+        let count = |mark, n: u32| if n > 0 { format!(" {mark}{n}") } else { String::new() };
+        let (strikes, good) = (count('s', self.strikes), count('g', self.good));
+        let down = if self.down { " down" } else { "" };
+        format!("{} {EDITION}{without}{again}{plain}{strikes}{good}{down}", self.share.name())
     }
 
     /// For the loading screen and for the details that a player can copy.
@@ -147,7 +230,8 @@ impl Taken {
             n => format!(", without {}", SUSPECTS[..n].join(", ")),
         };
         let plain = if self.plain { ", one sample" } else { "" };
-        format!("pools {}{plain}{clock}{without}", self.share.name())
+        let tries = if self.clears && self.again { ", tried again" } else { "" };
+        format!("pools {}{plain}{clock}{without}{tries}", self.share.name())
     }
 }
 
@@ -295,6 +379,181 @@ mod tests {
         assert_eq!(all[..2], ["pools large", "pools large, one sample"]);
         assert_eq!(all[2], "pools middle, one sample");
         assert_eq!(all[3], "pools small, one sample");
+    }
+
+    /// How a visit ends.
+    #[derive(Clone, Copy, PartialEq)]
+    enum End {
+        /// All in, and a minute without a loss.
+        Well,
+        /// Left before that.
+        Early,
+        /// The browser is gone while it loads, or the power is.
+        Killed,
+        /// The browser is gone after that. Nobody hears of it.
+        KilledLater,
+        /// The card is lost, over and over, until the page takes so little that it holds, and then it ends well.
+        Bears(usize, bool),
+    }
+    use End::*;
+
+    /// What a page remembers, over many visits.
+    struct Machine {
+        memory: Option<f64>,
+        known: Option<String>,
+        died: Option<String>,
+    }
+
+    impl Machine {
+        fn new(gb: f64) -> Machine {
+            Machine { memory: Some(gb), known: None, died: None }
+        }
+
+        /// As `page.rs` and `draw.rs` do it. Returns what the visit began with.
+        fn visit(&mut self, end: End) -> String {
+            let (mut taken, news) = Taken::begin(self.memory, false, false, self.known.as_deref(), self.died.take().as_deref());
+            let began = format!("{}{}", taken.share.name(), if taken.plain { " plain" } else { "" });
+            self.known = news.or(self.known.take());
+            match end {
+                Early | KilledLater => {}
+                Killed => self.died = Some(taken.share.name().into()),
+                Well => self.known = Some(taken.proven().to_remember()),
+                Bears(size, plain) => {
+                    while taken.share.size < size || (plain && !taken.plain) {
+                        taken = taken.less().unwrap();
+                        self.known = Some(taken.to_remember());
+                    }
+                    self.known = Some(taken.proven().to_remember());
+                }
+            }
+            began
+        }
+
+        /// How many visits it takes until one begins with `with`, if all before it go well.
+        fn visits_until(&mut self, with: &str) -> usize {
+            (0..100).find(|_| self.visit(Well) == with).unwrap()
+        }
+    }
+
+    #[test]
+    fn a_browser_that_was_killed_costs_one_visit() {
+        let mut m = Machine::new(32.0);
+        assert_eq!(m.visit(Well), "large");
+        assert_eq!(m.visit(Killed), "large");
+        assert_eq!(m.visit(Well), "middle");
+        assert_eq!(m.visit(Well), "large");
+        // All is forgotten.
+        assert_eq!(m.known.as_deref(), Some(&*format!("large {EDITION}")));
+        assert_eq!(m.visit(Well), "large");
+    }
+
+    #[test]
+    fn a_lost_card_waits_longer_than_a_killed_browser_and_longer_each_time() {
+        let waits = |end: End| {
+            let mut m = Machine::new(32.0);
+            [(); 4].map(|()| {
+                m.visit(end);
+                m.visits_until("large plain")
+            })
+        };
+        // In the first visit it still had smooth edges.
+        let lost = waits(Bears(1, true));
+        // The visit in which it was lost ended well, and is the first of three.
+        assert_eq!(lost[..2], [2, 9], "{lost:?}");
+        assert!(lost[2..].iter().all(|n| *n >= 9), "{lost:?}");
+        let mut m = Machine::new(32.0);
+        let killed = [(); 4].map(|()| {
+            m.visit(Killed);
+            m.visits_until("large")
+        });
+        assert_eq!(killed[0], 1);
+        assert!(killed[0] < lost[0], "{killed:?} {lost:?}");
+    }
+
+    /// A machine that can't hold the large size, whatever way it fails there.
+    #[test]
+    fn never_the_same_crash_twice_in_a_row() {
+        for (end, name) in [(Killed, "killed"), (KilledLater, "killed later"), (Bears(1, true), "lost")] {
+            let mut m = Machine::new(32.0);
+            // One loss for sure, so that something was given up.
+            m.visit(Bears(1, true));
+            let mut tries = vec![];
+            for n in 0..200 {
+                let known = m.known.clone();
+                let (taken, _) = Taken::begin(m.memory, false, false, known.as_deref(), m.died.as_deref());
+                let large = taken.share.size == 0;
+                m.visit(if large { end } else { Well });
+                if large {
+                    tries.push(n);
+                }
+            }
+            assert!(tries.len() > 1, "{name}: it does try again");
+            assert!(tries.windows(2).all(|w| w[1] - w[0] > 1), "{name}: {tries:?}");
+            let last = tries[tries.len() - 1] - tries[tries.len() - 2];
+            assert!(end == KilledLater || last >= 30, "{name}: seldom in the end, {tries:?}");
+        }
+    }
+
+    /// While it opens there is no picture to carry on from, so each loss loads the page again.
+    #[test]
+    fn going_down_counts_once_over_several_reloads_too() {
+        let mut known: Option<String> = None;
+        for _ in 0..3 {
+            let (taken, _) = Taken::begin(Some(32.0), false, false, known.as_deref(), None);
+            known = Some(taken.less().unwrap().to_remember());
+        }
+        assert_eq!(known.as_deref(), Some(&*format!("middle {EDITION} again plain s2 down")));
+        let mut m = Machine { known, ..Machine::new(32.0) };
+        assert_eq!(m.visits_until("large plain"), 3);
+        assert_eq!(m.visits_until("large"), 1);
+    }
+
+    #[test]
+    fn a_visit_that_is_left_early_neither_helps_nor_harms() {
+        let mut m = Machine::new(32.0);
+        m.visit(Killed);
+        for _ in 0..5 {
+            assert_eq!(m.visit(Early), "middle");
+        }
+        m.visit(Well);
+        assert_eq!(m.visit(Early), "large");
+        // That was no proof, so it needs a good visit again.
+        assert_eq!(m.visit(Well), "middle");
+        assert_eq!(m.visit(Well), "large");
+    }
+
+    #[test]
+    fn a_page_from_before_gets_back_too() {
+        for old in ["middle", "small"].map(|n| format!("{n} {EDITION}")).into_iter().chain([format!("large {EDITION} plain"), format!("small {EDITION} 2 plain")]) {
+            let mut m = Machine { known: Some(old.clone()), ..Machine::new(32.0) };
+            let visits = m.visits_until("large");
+            assert!((3..=20).contains(&visits), "{old}: {visits}");
+            m.visit(Well);
+            assert_eq!(m.visit(Well), "large", "{old}");
+        }
+    }
+
+    #[test]
+    fn nobody_gets_more_than_the_machine_owns_up_to() {
+        for (gb, name) in [(8.0, "middle"), (4.0, "small")] {
+            let mut m = Machine::new(gb);
+            for end in [Well, Killed, Well, Well, Killed, Killed, Well, Well, Well, Well, Well, Well] {
+                let began = m.visit(end);
+                assert!(Share::named(&began).unwrap().size >= Share::named(name).unwrap().size, "{gb}: {began}");
+            }
+            m.visits_until(name);
+        }
+        let phone = |known: &str| Taken::begin(None, true, false, Some(known), None).0.share.name();
+        assert_eq!(phone(&format!("small {EDITION} s1 g30")), "small");
+    }
+
+    #[test]
+    fn what_was_picked_by_hand_stays() {
+        let mut m = Machine { known: Some("middle".into()), ..Machine::new(32.0) };
+        for _ in 0..50 {
+            assert_eq!(m.visit(Well), "middle");
+        }
+        assert_eq!(m.known.as_deref(), Some("middle"));
     }
 
     #[test]
