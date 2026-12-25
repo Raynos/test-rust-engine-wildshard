@@ -6,7 +6,7 @@ import { ridge } from '../trailer/ground.js';
 import { noise } from '../trailer/noise.js';
 import { height, map, mix3, smooth, STEP } from './land.ts';
 import { groundMaterial } from '../shaders/index.ts';
-import { asChannel, cloudShade } from './shade.ts';
+import { asChannel, landShade } from './shade.ts';
 
 /** In the film every blade shaded the next. Here none does, so what stands thick starts darker: measured against the film's own frames. */
 export const DEEP = { grass: 0.62, corn: 0.64, soil: 0.7, earth: 0.7 } as const;
@@ -49,7 +49,7 @@ function pictures(size: number): { colour: Texture; mask: Texture } {
     c = mix3(c, rock, bare);
     c = mix3(c, [rock[0] * 0.62, rock[1] * 0.62, rock[2] * 0.62], lip * 0.85);
     mask.set([at(deep * grown * (1 - trod) * (1 - soilHere) * (1 - wheat) * (1 - bare)), at(core + 0.035 * lip * (1 - core)), at(trod * (1 - bare)), at((wheat + 0.5 * soilHere * (1 - wheat)) * (1 - bare))], (py * size + px) * 4);
-    return [...grade(c).map(srgb), asChannel(cloudShade(x, z))];
+    return [...grade(c).map(srgb), asChannel(landShade(x, z))];
   }, { wrap: 'clamp', name: 'land colour' });
   return { colour, mask: paint(size, size, (_u, _v, x, y) => mask.subarray((y * size + x) * 4, (y * size + x) * 4 + 4) as unknown as number[], { wrap: 'clamp', srgb: false, name: 'land mask' }) };
 }
