@@ -130,14 +130,31 @@ on 25 December against release 40, the files online: page `f1eb4ca8`, engine
       the real zones from places all over the deck, its edges too: standing,
       walking, running, on the board and jumping on late; no head in a beam;
       and a film from the page.
-      Missing: the film from the page, and 41 of 704 rides. So many go wrong on
-      release 40's files, from places all over the floor of the 11 lifts, ten
-      rounds each: root-lift 16 (its side at x -37.73; the shaft is narrower
-      than the deck), Hollis Shaft 9, Consolidated 6 and Powder Hoist 4
-      (corners, left behind going down), whisper-lift 3, course-lift 2 (z
-      101.01), gallery-lift 1; Long Drop, deep-lift, Winze 2 and express-lift
-      none. Jumping on late is right: 1,246 got on at 10 lifts, none was lost.
-      At the express-lift there is nowhere to jump from.
+      What is no fault, set before the count: (1) somebody walks or runs off
+      by their own will within half a metre of a stop, onto a landing where a
+      way leads on; whoever only stands never may. (2) Somebody who stands is
+      moved aside by at most half a metre because a beam or a ledge really
+      comes through their place, and is on the deck at the end. (3) A board
+      starts where its middle is over the deck. The count names beside it how
+      many of the same rides would be wrong without these three.
+      Counted without these three, with the walker that is online: 41 of 704
+      rides wrong on release 40's files, from places all over the floor of
+      the 11 lifts, ten rounds each: root-lift 16, Hollis Shaft 9,
+      Consolidated 6, Powder Hoist 4, whisper-lift 3, course-lift 2,
+      gallery-lift 1; Long Drop, deep-lift, Winze 2 and express-lift none.
+      Release 41's files have a new root-lift: 4 of its 64, three on the board
+      and one running, all from the deck's rim and lost at the upper stop. The
+      other lifts are as in 40. Jumping on late: 1,246 got on at 10 lifts,
+      none was lost. At the express-lift there is nowhere to jump from.
+      Missing:
+      - The cure in the walker. It is written and green in the lift tests, but
+        not online: nobody hangs on a ledge that a lift goes down past, or
+        walks onto one. It comes with release 43.
+      - The 704 rides again with that cure, and the root-lift's 64 before and
+        after, by the three rules.
+      - Why two runners ended on the roof of the whisper-lift's cage.
+      - Two boards that slide off the root-lift's rim while it rests.
+      - The film from the page, all 11 lifts, on release 43.
 - [ ] **Nobody gets stuck.** Proof: 600 random walks in each zone end free, and
       no open passage is closed.
       Release 40, the files online, 600 walks in each of the ten zones, among
