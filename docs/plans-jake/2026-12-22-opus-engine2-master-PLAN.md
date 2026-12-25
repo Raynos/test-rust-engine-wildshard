@@ -826,7 +826,9 @@ Newest first. Each line says what the plan said, what happened, and what replace
 - **2026-12-24, a fast flight can run into the web host's limit.** Flying off right after "Fly early" asks for about 6,000
   pieces in 160 seconds, twice a calm visit. In a test with a server that refuses after 1,500, the page went on by itself
   and was whole in the end, but it didn't say why it waited, and whoever landed hung in the air for 13 and 41 seconds.
-  For 40: the page says so, and the ground is fetched on the way and first after a pause. For 41: fewer requests.
+  For 40: the page says so, and the ground comes first after a pause. For 41: fewer requests, and the ground fetched on
+  the way. That last part was meant for 40, but a test on the ten real zone files was red: a landing needs up to 95
+  pieces straight below, not a few, so they have to be asked for in groups.
 - **2026-12-24, the server for other people goes onto Jake's own machine.** The plan had it as a late step with a machine of
   its own. It runs there now, not yet reachable from outside; its own address is still to come.
 - **2026-12-24, whoever gets under the ground gets out again.** Closed models stop most of it; for the rest the walker is to
