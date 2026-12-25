@@ -333,6 +333,8 @@ pub struct World {
     sun_share: f32,
     sky_look: f32,
     looks: Looks,
+    /// The picture gets darker towards its corners, where the zone's original does.
+    pub frames: bool,
     /// Nothing may take time, for comparing pictures.
     pub still: bool,
     last_at: Option<WorldPos>,
@@ -383,6 +385,19 @@ const SHADE: [(&str, f32); 2] = [("signal-dunes", 1.0), ("village", 2.0)];
 /// Zones that take the sun from the shadow picture and not from what the cook stored at the corners of triangles.
 /// The others stay as they are until they had a look of their own.
 const SHADOWS: [&str; 3] = ["signal-dunes", "brasscap", "village"];
+
+/// How much darker the corners of the picture are, and from where on: `Looks::frame`. From the originals' last steps,
+/// fitted to their own formulas. Glowfen's and the Village's have none.
+const FRAMES: [(&str, [f32; 2]); 8] = [
+    ("brasscap", [0.180, 0.0]),
+    ("cratefall", [0.166, 0.2]),
+    ("driftwood", [0.130, 0.15]),
+    ("mossgate", [0.037, 0.3]),
+    ("nalati", [0.354, 0.2]),
+    ("pine-hollow", [0.288, 0.15]),
+    ("signal-dunes", [0.246, 0.0]),
+    ("sky-reach", [0.118, 0.3]),
+];
 
 /// `ZoneRow::light` of a zone's space.
 fn light_of(zone: &str, space: usize) -> [f32; 4] {
@@ -600,6 +615,7 @@ impl World {
             sun_share: 0.0,
             sky_look: 0.0,
             looks: Looks::default(),
+            frames: true,
             still: false,
             showed: vec![NO_PART; entries],
             pages_on: vec![[0; PART_STEPS]; layout.places.len()],
@@ -1166,6 +1182,7 @@ impl World {
         self.sky_views = Default::default();
         (self.to_sun, self.sun_share) = (None, 0.0);
         let mut light = [0.0; SKIES];
+        let mut frames = [([0.0; 2], 0.0); SKIES];
         for (i, s) in self.skies.shown.iter().enumerate() {
             let Some(kind) = kind_of(s.cell).filter(|_| s.share > 0.0) else {
                 continue;
@@ -1195,6 +1212,8 @@ impl World {
                 (self.to_sun, self.sun_share) = (Some([x, y, z].into()), s.share);
             }
             looks[i] = (look, s.share);
+            let frame = FRAMES.iter().find(|f| self.frames && f.0 == k.name);
+            frames[i] = (frame.map_or([0.0; 2], |f| f.1), s.share);
             let both = [row.sky_zenith, row.sky_horizon].map(|c| c[0] + 2.0 * c[1] + c[2]);
             light[i] = (both[0] + both[1]) * row.sun_col[3];
         }
@@ -1204,7 +1223,8 @@ impl World {
         }
         r.set_skies(shaders);
         self.sky_look = self.looks.sky(looks);
-        if looks[1].1 > 0.0 {
+        let framed = self.looks.frame(frames);
+        if framed || looks[1].1 > 0.0 {
             r.write_looks(&self.looks);
         }
     }

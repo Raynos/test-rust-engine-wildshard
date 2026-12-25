@@ -185,6 +185,19 @@ impl Looks {
         code
     }
 
+    /// The picture gets darker towards its corners: by how much there, and from where on, from 0 in the middle to 1
+    /// in a corner. It belongs to the camera and not to a place, so neighbours mix by their share of the sky. Gives
+    /// whether it is another than before. After [`Looks::sky`], whose rows it shares.
+    pub fn frame(&mut self, frames: [([f32; 2], f32); SKIES]) -> bool {
+        let dark: f32 = frames.iter().map(|([d, _], share)| d * share).sum();
+        let from: f32 = frames.iter().map(|([d, f], share)| d * f * share).sum();
+        let new = [dark, if dark > 0.0 { from / dark } else { 0.0 }];
+        let row = &mut self.rows[LOOKS];
+        let other = row[2..] != new;
+        row[2..].copy_from_slice(&new);
+        other
+    }
+
     /// The binary digits of a number, read in base 5. Four of these add up without a carry, so
     /// their average is only one of them if all four are the same. Exact as a 16-bit float.
     fn code_of(number: u32) -> f32 {
@@ -828,6 +841,12 @@ pub(crate) mod tests {
         assert!(both != code && both != first);
         assert_eq!(looks.rows[LOOKS][..2], [4.0, 0.75]);
         assert_eq!(looks.rows[LOOKS + 1][..2], [3.0, 0.25]);
+        // The dark frame of two zones, by their shares. One without any only makes the other's weaker.
+        let none = ([0.0; 2], 0.0);
+        assert!(looks.frame([([0.4, 0.2], 0.75), ([0.0, 0.0], 0.25), none, none]));
+        assert!((looks.rows[LOOKS][2] - 0.3).abs() < 1e-6 && (looks.rows[LOOKS][3] - 0.2).abs() < 1e-6);
+        assert_eq!(looks.rows[LOOKS][..2], [4.0, 0.75]);
+        assert!(!looks.frame([([0.4, 0.2], 0.75), ([0.0, 0.0], 0.25), none, none]));
     }
 
     #[test]
