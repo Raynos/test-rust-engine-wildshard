@@ -112,7 +112,7 @@ fn scan(
                         let points = &p.points[c.first_point as usize..][..c.point_count as usize];
                         let loose = c.flags & cf::LOOSE != 0;
                         let stride = if loose {
-                            ((c.flags >> 8) & 255) as usize
+                            ((c.flags >> 8) & 127) as usize
                         } else {
                             0
                         };
