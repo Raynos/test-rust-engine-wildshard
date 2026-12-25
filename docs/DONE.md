@@ -372,8 +372,8 @@ branches of its own.
       Proof: closed and opened again at five places, once by a crash.
       Missing: the five places.
 - [ ] **Heroes, rides, water, lifts, gliding, crates and board.**\
-      Who: Mac app. When: 26 December, 18:00. Needs: the film in the app, next
-      to the page's.\
+      Who: Mac app. When: not today; the hour follows on 26 December, 11:00.
+      Needs: a way to play the page's film path in the app.\
       Proof: the page's own film, taken in the app, next to the page's.
       Missing: the film.
 - [ ] **Other people, names and waving.**\
@@ -406,7 +406,8 @@ branches of its own.
       Proof: the app's own log, on a quiet Mac.
       Missing: the ten minutes.
 - [ ] **At least as fast as Chrome** in the slowest corner.\
-      Who: Mac app. When: 26 December, 18:00. Needs: one quiet slot for both.\
+      Who: Mac app, then Jake. When: waits for Jake: the yes to a window on
+      this screen. Needs: one quiet slot for both, with that window.\
       Proof: both measured in the same quiet slot.
       Missing: the measurement.
 
