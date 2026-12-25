@@ -349,9 +349,10 @@ of them; 2 get stuck, 54 never reached the ladder. For 45:
 - The place beside `eyrie-3`, (-116.7, 66.0, -203.1), holds nobody: 0 of 9 people put down there are stuck.
 - Of the 14 others that people came running to, 11 have nobody wrong. `wallA` 9 of 308, `dl_chamber` 2 of 56 and `walk_3`
   1 of 100 are open.
-- **On the way up with W and a sideways key held** 24 hang (`walk_1` 11, `walk_6` 2, `hw_scramble` 11) and 40 go in circles
-  (`snow-1` 20, `snow-3` 20), with the cured walker. Whether it is the same with 44's is being counted. If the cure made
-  it worse, that is mended first.
+- **On the way up with W and a sideways key held** 24 of 5,544 tries hang under something that juts out (`walk_1` 11,
+  `walk_6` 2, `hw_scramble` 11) and 40 go in circles (`snow-1` 20, `snow-3` 20). With 44's walker it was 39 and 40, so the
+  cure made nothing worse: the 15 on `eyrie-3` are gone. S or a jump frees each who hangs, and any key each who circles.
+  The 24 begin at only three places, all at a wall's very edge. First the hangs, then the circles.
 
 Yes when all 28 are played by people who come running and nobody gets stuck on any of them, and then the film.
 
