@@ -40,8 +40,9 @@ have release 42's files, byte for byte. A number from an older release says so.
       it: 11.5 ms when last measured. Driftwood's camp has come down from 12.6
       to about 6.9 ms with release 44.1.
 - [ ] **200 other players.**\
-      Who: People. When: 25 December, 17:30. Needs: one quiet turn at the
-      card.\
+      Who: People. When: 25 December, 21:00, if the card is free for it by
+      20:30; not at 17:30, because the first try ran on the wrong files. Needs:
+      one quiet turn at the card.\
       Proof: at most 1.0 ms on the card in Glowfen and in the village, quiet.
       No number now: the old ones were taken while
       the card's clock was low, so they said more about the clock.
@@ -344,8 +345,9 @@ have release 42's files, byte for byte. A number from an older release says so.
       release 45. Needs: a boat that follows the waves, seen from two tabs.\
       Proof: pictures from two tabs.
 - [ ] **Names over heads.**\
-      Who: People. When: 25 December, 17:30. Needs: the cost of 200 names, in
-      one quiet turn at the card.\
+      Who: People. When: 25 December, 21:00, if the card is free for it by
+      20:30; not at 17:30, because the first try ran on the wrong files. Needs:
+      the Village, and the cost of 200 names.\
       Proof: two tabs, readable at 40 m, hidden behind a wall, and still at
       most 1.0 ms for 200 players.
       Over the inhabitants since release 38.
