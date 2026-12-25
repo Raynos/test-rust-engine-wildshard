@@ -17,6 +17,10 @@ village is cooked anew, the nine other zones keep their files.
   ledge or a boulder for as long as you pressed S. Of 1,358 climbs 2 still get stuck, instead of 34, and 1,302 go right,
   up and down. The other 54 never reached the ladder, so they say nothing. Whoever starts at the top comes down in 540 of
   540 tries, and all 28 ladders and walls work. Played with 44's walker on the files that were online before
+  - The 1,358 climbs are on six of the 28 ladders and walls. A seventh, `eyrie-1` in Nalati, shows 24 of 315 wrong; the
+    other 21 haven't been tried yet with people who come running. In the wrong climbs at `eyrie-1` that we looked into,
+    nobody was stuck for good: they touched the rock 4 to 6 cm deep while climbing, where 2 cm is the limit, and one
+    didn't find the way down from the top
 - **The other zones cost nearly what they cost in 42 again.** 43 had made them a little dearer, because every zone ran the
   shader's new parts, which only the village uses. Now a zone leaves out what it doesn't use. In millions of the card's
   clocks for a picture of 2560 x 1440; our limit was 0.1 over 42:
