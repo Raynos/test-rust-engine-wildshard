@@ -17,6 +17,7 @@ use web_sys::{
 use crate::cover::{self, Cover};
 use crate::crowd::CrowdPainter;
 use crate::names::NamesPainter;
+use crate::open::Open;
 use crate::device::{ErrorLog, Gpu};
 use crate::gently::{LOT, Order, compile};
 use crate::heaves::Heaves;
@@ -86,12 +87,14 @@ struct Targets {
     glow: Vec<GlowPass>,
     glow_textures: Vec<GpuTexture>,
     cover: cover::Screen,
-    /// While there is mist: a picture of nothing but the sky.
+    /// While there is mist, and for `View::small_sky`: a picture of nothing but the sky.
     sky: Option<SkyPicture>,
 }
 
 /// So many times narrower and lower than the light picture. The sky has no fine lines, and what shows is mist.
 const SKY_SMALLER: u32 = 4;
+/// Less open sky than this isn't worth a small picture: it ends below the first and begins above the second.
+const SKY_SHARE: (f32, f32) = (0.2, 0.3);
 
 struct SkyPicture {
     pass: Object,
@@ -116,6 +119,8 @@ struct Engine {
     /// The baked look, one for each `Variant::bits`.
     baked: Vec<GpuRenderPipeline>,
     sky: GpuRenderPipeline,
+    sky_small: GpuRenderPipeline,
+    sky_open: GpuRenderPipeline,
     tone: GpuRenderPipeline,
     tone_layout: GpuBindGroupLayout,
     /// First step, further steps down, steps back up. Empty when bloom is off.
@@ -189,6 +194,11 @@ pub struct Renderer {
     on_done: Vec<Function>,
     /// `MOST_IN_FLIGHT`, or less for a test.
     pub most_in_flight: u64,
+    /// Pictures since one last wanted the picture of the sky.
+    sky_idle: u32,
+    /// The sky of this picture comes from its small one where that is smooth.
+    pub small_sky: bool,
+    open: Open,
     /// Of `Pools::written`, what `lot` has told the page.
     told: Cell<f64>,
     frame: u64,
@@ -290,7 +300,7 @@ impl Renderer {
         context
             .configure(d.unchecked_ref())
             .map_err(|e| message(&e))?;
-        let own = engine.cut.len() + engine.baked.len() + engine.glow.len() + 2;
+        let own = engine.cut.len() + engine.baked.len() + engine.glow.len() + 4;
         let cover = Cover::new(&gpu, &pools, &timers, own).await?;
         let targets = Targets::new(&gpu, &engine, &timers, &cover, width, height)?;
         let pipelines = manager(&gpu, &engine.pipeline_layout);
@@ -307,6 +317,7 @@ impl Renderer {
         let tone_target = obj(&[("loadOp", "clear".into()), ("storeOp", "store".into())]);
         let tone_pass = obj(&[("colorAttachments", list(&[&tone_target]))]);
         timers.time(&tone_pass, Pass::Tone, true, true);
+        let open = Open::new(&gpu)?;
         let reports = Rc::<Reports>::default();
         let on_done = (0..KEPT).map(|place| {
             let (reports, longest) = (reports.clone(), gpu.longest_wait.clone());
@@ -352,6 +363,9 @@ impl Renderer {
             warm_pass,
             reports,
             most_in_flight: MOST_IN_FLIGHT,
+            sky_idle: 0,
+            small_sky: false,
+            open,
             told: Cell::default(),
             frame: 0,
             counter: 0,
@@ -388,6 +402,7 @@ impl Renderer {
             return Ok(());
         }
         self.timers.forget(&[Pass::Main, Pass::Bloom]);
+        self.open.new_pass();
         let fresh = Targets::new(
             &self.gpu,
             &self.engine,
@@ -759,7 +774,15 @@ impl Renderer {
         let mut row = view.row(self.targets.width, self.targets.height);
         let [w, h] = self.picture().map(|n| n as f32);
         row.screen = [w, h, 1.0 / w, 1.0 / h];
-        row.mist_from[2] = self.make_sky_picture(view.mist.is_some()) as i32;
+        let small_sky = self.small_sky_pays(view) && !view.names && view.holes.is_none();
+        let there = self.make_sky_picture(view.mist.is_some() || small_sky || row.mist_eye[3] > 0.0);
+        if !there {
+            row.mist_eye[3] = 0.0;
+        }
+        row.mist_from[2] = (there && view.mist.is_some()) as i32;
+        self.small_sky = there && small_sky;
+        row.mist_from[3] = self.small_sky as i32;
+        self.open.begin(frame, &self.targets.main_pass);
         let scaled = [
             w,
             h,
@@ -800,6 +823,7 @@ impl Renderer {
             frame,
             Ran { warm: report.warmed, bloom: !self.targets.glow.is_empty(), sun: sunned },
         );
+        self.open.record(&encoder);
         self.submit_list.set(0, encoder.finish().into());
         self.frame_queue.submit_array(&self.submit_list);
         report.submitted = now_ms();
@@ -808,6 +832,7 @@ impl Renderer {
         let done = self.frame_queue.work_done();
         done.tell(&self.on_done[place], &self.on_done[place]);
         self.timers.submitted();
+        self.open.submitted();
         report.drawn = true;
         report.work.started = self.pipelines.start(frame);
         report
@@ -1001,11 +1026,32 @@ impl Renderer {
         }
     }
 
+    /// How much of the picture is open sky, 0 to 1, as far as the card has said.
+    pub fn sky_share(&self) -> f32 {
+        self.open.share()
+    }
+
+    fn small_sky_pays(&self, view: &View) -> bool {
+        match view.small_sky {
+            0 => false,
+            1 => {
+                let least = if self.small_sky { SKY_SHARE.0 } else { SKY_SHARE.1 };
+                let mut skies = view.skies.iter().filter(|s| s.share > 0.0);
+                skies.any(|s| !s.cheap) && self.sky_share() >= least
+            }
+            _ => true,
+        }
+    }
+
     /// While there is mist, whatever waits in it has the colours of the sky behind it, from a picture of its own.
-    /// Without mist that is gone. Is it there?
+    /// With `View::small_sky` the sky itself is drawn from it where it is smooth. Else that is gone. Is it there?
     fn make_sky_picture(&mut self, wanted: bool) -> bool {
+        self.sky_idle = if wanted { 0 } else { self.sky_idle.saturating_add(1) };
         if !wanted {
-            self.drop_sky_picture();
+            // Not at once: a test draws each picture with it and without.
+            if self.sky_idle > 4 {
+                self.drop_sky_picture();
+            }
         } else if self.targets.sky.is_none() {
             let size = [self.targets.width, self.targets.height].map(|n| n.div_ceil(SKY_SMALLER));
             let Ok(new) = SkyPicture::new(&self.gpu, size) else { return false };
@@ -1029,7 +1075,7 @@ impl Renderer {
         view: &View,
         frame: u64,
     ) {
-        if self.targets.sky.is_none() {
+        if self.targets.sky.is_none() || self.sky_idle > 0 {
             return;
         }
         let skies = self.skies_now(view, frame, &mut 0);
@@ -1038,6 +1084,8 @@ impl Renderer {
             return;
         };
         pass.set_bind_group(0, Some(&self.pools.world_plain));
+        let [w, h] = self.picture().map(|n| n as f32 / SKY_SMALLER as f32);
+        pass.set_viewport(0.0, 0.0, w, h, 0.0, 1.0);
         Self::lay_skies(&self.engine.whole, &pass, &skies, view);
         pass.end();
     }
@@ -1074,6 +1122,11 @@ impl Renderer {
             }
             for crowd in crowds() {
                 crowd.draw(&main, &self.pools);
+            }
+            self.open.draw(&main, &self.engine.sky_open);
+            if self.small_sky {
+                main.set_pipeline(&self.engine.sky_small);
+                main.draw(3);
             }
             Self::lay_skies(&self.engine.whole, &main, &skies, view);
             for crowd in crowds() {
@@ -1466,6 +1519,18 @@ impl Engine {
             d.set_module(&m);
             start(&d.whole, m)
         }));
+        orders.push(Order::new("small sky", || {
+            let m = module(wgsl::sky_small());
+            let d = WorldDescriptor::sky_small(gpu, &pipeline_layout);
+            d.set_module(&m);
+            start(&d.whole, m)
+        }));
+        orders.push(Order::new("open sky", || {
+            let m = module(wgsl::sky_open());
+            let d = WorldDescriptor::sky_open(gpu, &pipeline_layout);
+            d.set_module(&m);
+            start(&d.whole, m)
+        }));
 
         if bloom {
             for entry in ["first", "down", "up"] {
@@ -1505,7 +1570,9 @@ impl Engine {
         let mut done: Vec<GpuRenderPipeline> =
             done.into_iter().map(|p| p.unchecked_into()).collect();
         let tone = done.pop().expect_throw("tone");
-        let glow = done.split_off(9);
+        let glow = done.split_off(11);
+        let sky_open = done.pop().expect_throw("open sky");
+        let sky_small = done.pop().expect_throw("small sky");
         let sky = done.pop().expect_throw("sky");
         let d = obj(&[
             ("magFilter", "linear".into()),
@@ -1527,6 +1594,8 @@ impl Engine {
             cut: steps,
             baked: done,
             sky,
+            sky_small,
+            sky_open,
             tone,
             tone_layout,
             glow,

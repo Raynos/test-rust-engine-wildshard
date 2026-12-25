@@ -5,12 +5,13 @@ struct Frame {
   view_proj: mat4x4f,        // from metres relative to the camera
   planes: array<vec4f, 5>,   // the view's sides and front, relative to the camera
   cam_pos: vec4f,            // metres inside the camera's cell; w = time in seconds
-  cam_cell: vec4i,           // xy = cell; z = 1 while pixels name their shape; w: 1 looks for holes, 2 for missing colours, 4 loses some
+  cam_cell: vec4i,           // xy = cell; z = 1 while pixels name their shape; w: 1 looks for holes, 2 for missing colours, 4 loses some,
+                             // 8 has a sea of cloud round the land
   screen: vec4f,             // width, height, 1/width, 1/height
   blend: vec4f,              // real shaders fully in at x metres, fully out at y; z = the sky's look;
                              // w = metres to the side of the camera in which the shadow picture is read
-  right: vec4f, up: vec4f, forward: vec4f,   // right and up reach the edge of the view; forward.w
-                             // = metres to the near plane
+  right: vec4f, up: vec4f, forward: vec4f,   // right and up reach the edge of the view, and their w's are the cell
+                             // of that zone; forward.w = metres to the near plane
   world: vec4f,              // least x, z and greatest x, z of the land, relative to the camera
   cut: vec4f,                // x = metres of reach for each metre of error; z = the same for plants in
                              // fields; y = how much further out than usual all of them stand
@@ -20,8 +21,10 @@ struct Frame {
                              // blocks of plants
   detail: vec4f,             // from the camera to where detail is judged from: 0, but for tests
   skies: array<vec4f, 4>,    // space, material, and x and z of the zone's middle in the camera's cell
-  mist_from: vec4i,          // the first of 16 x 16 cells; z = 1 while there is mist
-  mist_eye: vec4f,           // from the camera to the place that it was hidden from
+  mist_from: vec4i,          // the first of 16 x 16 cells; z = 1 while there is mist;
+                             // w = 1 while the sky comes from its small picture
+  mist_eye: vec4f,           // from the camera to the place that it was hidden from; w = how near a zone is that
+                             // is open below: `ws_sunk`
   mist: array<vec4u, 16>,    // a byte for the zone in each of them: 255 is nothing but sky
   // The shadow picture, which lies in strips side by side: sun.rs. To the right across them; w = metres from the first
   // one's side to the camera. Up along them; w = pixels across one. Then metres across one, pixels to its middle, 1 /

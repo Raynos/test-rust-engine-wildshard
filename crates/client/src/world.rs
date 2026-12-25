@@ -58,7 +58,7 @@ use crate::plants::{self, Eye, Tile};
 use crate::pushed::{Pushed, WIDE, WIDE_AT};
 use crate::report::{Parts, part};
 use crate::rooms::{News, Room, Rooms, Rows, Took, Want};
-use crate::skies::{Own, Skies, shares_of_light};
+use crate::skies::{Own, Skies, is_cheap, is_open_below, shares_of_light};
 use crate::steering;
 use crate::steps::group_name;
 use crate::waiting::{Call, REACH, Taken};
@@ -336,6 +336,7 @@ pub struct World {
     to_sun: Option<glam::Vec3>,
     sun_share: f32,
     sky_look: f32,
+    open_below: Option<[i32; 2]>,
     looks: Looks,
     /// The picture gets darker towards its corners, where the zone's original does.
     pub frames: bool,
@@ -587,6 +588,7 @@ impl World {
             to_sun: None,
             sun_share: 0.0,
             sky_look: 0.0,
+            open_below: None,
             looks: Looks::default(),
             frames: true,
             still: false,
@@ -1167,6 +1169,13 @@ impl World {
         {
             self.busy_at = self.last_time;
         }
+        let round = (-1..=1).flat_map(|x| (-1..=1).map(move |z| [at.cell[0] + x, at.cell[1] + z]));
+        let is_open = |c: &[i32; 2]| kind_of(*c).is_some_and(|k| is_open_below(&self.kinds[k as usize].name));
+        let far = |c: &[i32; 2]| {
+            let [x, z] = from(*c);
+            (at.pos.x - x).abs().max((at.pos.z - z).abs())
+        };
+        self.open_below = round.filter(is_open).min_by(|a, b| far(a).total_cmp(&far(b)));
         let first_shared = self.shared_space();
         let (mut shaders, mut looks) = ([None; SKIES], [(0.0, 0.0); SKIES]);
         self.sky_views = Default::default();
@@ -1188,6 +1197,8 @@ impl World {
                 material,
                 from: from(s.cell),
                 share: s.share,
+                // The engine's own sky is a plain one.
+                cheap: own.is_none() || is_cheap(&k.name),
             };
             shaders[i] = own.and_then(|_| k.sky_job());
             let shut = shut.map(|_| space_row(&k.brief.space, &k.brief.head.bounds));
@@ -1217,6 +1228,11 @@ impl World {
         if framed || looks[1].1 > 0.0 {
             r.write_looks(&self.looks);
         }
+    }
+
+    /// The nearest zone without ground, if one is near: `View::open`.
+    pub fn open_below(&self) -> Option<[i32; 2]> {
+        self.open_below
     }
 
     /// The skies the camera sees, and the code of their look.

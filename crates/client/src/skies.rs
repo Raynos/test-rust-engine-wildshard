@@ -18,6 +18,24 @@ const JUMPED: f32 = 0.45;
 /// After so many seconds a sky comes without its clouds, if all else of it is there: a tile may be broken for good.
 const PATIENCE: f32 = 20.0;
 
+/// Zones whose sky is always drawn in full, for it costs the card next to nothing: 0.13 to 0.30 ms in a picture of
+/// 2938 x 1670 with nothing but sky, where the other zones' take 0.6 to 3.3 ms (24 December, an M-series Mac). A
+/// smaller picture of a sky costs about 0.2 ms however simple the sky is, so here it would only make it dearer.
+/// Who isn't named counts as dear.
+const CHEAP: [&str; 3] = ["driftwood", "glowfen", "mossgate"];
+
+/// Is a smaller picture of this zone's sky dearer than the sky itself?
+pub fn is_cheap(zone: &str) -> bool {
+    CHEAP.contains(&zone)
+}
+
+/// Zones without ground, whose sky one also sees below: their neighbours' deep sides sink into it.
+const OPEN_BELOW: [&str; 1] = ["sky-reach"];
+
+pub fn is_open_below(zone: &str) -> bool {
+    OPEN_BELOW.contains(&zone)
+}
+
 /// What there is of a zone's own sky.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Own {
@@ -227,6 +245,12 @@ mod tests {
             }
         }
         most
+    }
+
+    #[test]
+    fn only_the_cheap_skies_are_always_drawn_in_full() {
+        assert!(["driftwood", "glowfen", "mossgate"].into_iter().all(is_cheap));
+        assert!(!["sky-reach", "village", "a new zone", ""].into_iter().any(is_cheap));
     }
 
     #[test]

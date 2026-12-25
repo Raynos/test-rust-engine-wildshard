@@ -39,3 +39,5 @@ pub mod renderer;
 pub(crate) mod sun_picture;
 #[cfg(target_arch = "wasm32")]
 pub mod timers;
+#[cfg(target_arch = "wasm32")]
+pub(crate) mod open;

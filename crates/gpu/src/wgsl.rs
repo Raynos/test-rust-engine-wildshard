@@ -12,6 +12,10 @@ const ENTRY: &str = include_str!("wgsl/entry.wgsl");
 /// Noise and hashes. The shader tools run this same file, so their pictures match ours.
 const HELPERS: &str = include_str!("../../../packages/shader/prelude/helpers.wgsl");
 const SKY: &str = include_str!("wgsl/sky.wgsl");
+/// The sea of cloud round the world: only skies have it.
+const SEA: &str = include_str!("wgsl/sea.wgsl");
+const SKY_SMALL: &str = include_str!("wgsl/sky_small.wgsl");
+const SKY_OPEN: &str = include_str!("wgsl/sky_open.wgsl");
 const CUT: &str = include_str!("wgsl/cut.wgsl");
 const CELL_TABLE: &str = include_str!("wgsl/cells.wgsl");
 const OFFER: &str = include_str!("wgsl/offer.wgsl");
@@ -277,22 +281,32 @@ fn hole(shaders: &[ZoneShader]) -> String {
 /// The sky: the engine's own gradient, or a zone's sky shader.
 pub fn sky(shader: Option<&ZoneShader>) -> String {
     let body = match shader {
-        None => "  let light = ws_space_sky(d, z);\n".to_string(),
+        None => "  light = ws_space_sky(d, z);\n".to_string(),
         Some(s) => format!(
             "  let m = ws_materials[u32(own.y)];\n  \
              let eye = ws_frame.cam_pos.xyz - vec3f(own.z, 0.0, own.w);\n  \
              let p = PixelIn(eye, d, vec2f(0.0), vec4f(1.0), vec4f(0.0), -d, 1e6, 1.0, 1.0, \
              ws_frame.cam_pos.w, 0.0, vec2f(0.0), vec2f(0.0), \
              across, down, vec3f(0.0), true, v.clip.xy, 1e6);\n  \
-             let s = surface_{}(p, m, z);\n  let light = s.color + s.glow;\n",
+             let s = surface_{}(p, m, z);\n  light = s.color + s.glow;\n",
             s.name
         ),
     };
     join(
         shader.map_or(&[][..], std::slice::from_ref),
         None,
-        &SKY.replace("//@SKY\n", &body),
+        &format!("{SEA}{SKY}").replace("//@SKY\n", &body),
     )
+}
+
+/// The open sky from its small picture, where that is smooth.
+pub fn sky_small() -> String {
+    join(&[], None, SKY_SMALL)
+}
+
+/// Single pixels where the sky would be, to ask how much of it is seen.
+pub fn sky_open() -> String {
+    join(&[], None, SKY_OPEN)
 }
 
 /// How many workgroups of `fill` go in one row, since they may be more than fit.
@@ -484,7 +498,11 @@ mod tests {
             check(&group(&[], alpha));
         }
         check(&sky(None));
-        check(&sky(Some(&shader("dusk", false))));
+        let dusk = sky(Some(&shader("dusk", false)));
+        check(&dusk);
+        // The dear part comes only where something of it is seen.
+        let [asks, draws] = ["if (!ws_sea_hides(", "let s = surface_dusk("].map(|w| dusk.find(w).unwrap());
+        assert!(asks < draws);
         for (entry, code) in cut_steps(&crate::rows::PoolSizes::LAPTOP) {
             let module = check(&code);
             assert_eq!(module.entry_points[0].name, entry);

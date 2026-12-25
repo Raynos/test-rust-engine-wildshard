@@ -200,10 +200,32 @@ fn ws_mist(cell: vec2i, p: PixelIn) -> f32 {
   let away = length(rel);
   return amount * smoothstep(-0.01, 0.02, rel.y / max(away, 1.0)) * smoothstep(150.0, 300.0, away);
 }
+// How deep a neighbour's side is in the clouds of a zone that is open below: `View::open_below`. `home` is the cell of
+// what is drawn. The open zone's own islands stay, from wherever one looks.
+const SUNK_FROM = -60.0;   // metres; the foot of the rock under the roads
+const SUNK_ALL = -115.0;
+const SUNK_HALF = 281.25;  // from a zone's middle to its edge
+// Driftwood's side, the only one that is a wall, stands 30.2 to 31.3 m behind the edge, below the roads. Up to there
+// the eye is still out in the open, and behind it in the neighbour itself, which has caves.
+const SUNK_FACE = vec2f(30.2, 31.7);
+fn ws_sunk(p: PixelIn, home: vec2i) -> f32 {
+  if (ws_frame.mist_eye.w <= 0.0 || p.pos.y >= SUNK_FROM) { return 0.0; }
+  if (all(home == vec2i(i32(ws_frame.right.w), i32(ws_frame.up.w)))) { return 0.0; }
+  let eye = abs(p.pos.xz + p.view.xz * p.dist);
+  let inside = SUNK_HALF - max(eye.x, eye.y);
+  let at = vec2f(p.pos.x + p.pos.z, p.pos.y) * vec2f(0.013, 0.021);
+  let heaps = ws_noise2(at) * 0.7 + ws_noise2(at * 3.0 + 7.0) * 0.3;
+  let down = saturate((SUNK_FROM - p.pos.y) / (SUNK_FROM - SUNK_ALL));
+  let deep = saturate(down + (heaps - 0.5) * 2.4 * down * (1.0 - down));
+  return ws_frame.mist_eye.w * smoothstep(0.0, 1.0, deep) * (1.0 - smoothstep(SUNK_FACE.x, SUNK_FACE.y, inside));
+}
+// So many pixels of the finished picture lie in one of the small picture of the sky, each way: `SKY_SMALLER` in renderer.rs.
+const SKY_SMALLER = 4.0;
 // The sky behind a pixel, with its look in alpha.
 fn ws_sky_behind(at: vec2f) -> vec4f {
-  let edge = 0.5 / vec2f(textureDimensions(ws_sky_picture));
-  let sky = textureSampleLevel(ws_sky_picture, ws_linear, clamp(at * ws_frame.screen.zw, edge, 1.0 - edge), 0.0);
+  let last = floor(ws_frame.screen.xy / SKY_SMALLER) - 0.5;
+  let to = clamp(at / SKY_SMALLER, vec2f(0.5), max(last, vec2f(0.5))) / vec2f(textureDimensions(ws_sky_picture));
+  let sky = textureSampleLevel(ws_sky_picture, ws_linear, to, 0.0);
   return vec4f(sky.rgb, ws_frame.blend.z);
 }
 // Evenly spread over neighbouring pixels, 0 to 1.
