@@ -6,8 +6,10 @@
 //! passages leave ZONE POINTS x,z    from each point to 16 sides, walking and then running with a jump: how many get away
 //! BREAK=x,y,z,size puts a box into NEW, to see that `diff` and `flood` find it. `tools/ways/ways.sh` runs all of it.
 //! passages same OLD NEW x,z         ends with 0 if what is solid is the same in both, byte for byte, and else with 1
+//! passages alike OLD NEW x,z        the same, but the triangles of a page may be in another order and begin at another
+//!                                   corner, as the packer of small files leaves them
 //! passages compare NEWZONE A B x,z what A has and B lacks: places, steps, and how far round it is now
-use format::solid::{DOUBLE, LAND, SLOT, Solid, SolidPage, write_tables, write_triangles};
+use format::solid::{DOUBLE, LAND, SLOT, Solid, SolidPage, SolidView, write_tables, write_triangles};
 use glam::Vec3;
 use physics::{Ask, Body, EYES, Near, TALL, Touch, Walker, Wish};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -314,7 +316,7 @@ fn main() {
         (Vec3::new(n[0], n[1], n[2]), extra(n[3] * 0.5))
     });
     // BREAK belongs to the new file.
-    let path = if ["diff", "same"].contains(&args[0].as_str()) { &args[2] } else { &args[1] };
+    let path = if ["diff", "same", "alike"].contains(&args[0].as_str()) { &args[2] } else { &args[1] };
     let (file, pages, top, low) = open(path);
     let new_eye = || {
         let mut near = vec![Near { zone: 0, at: Vec3::ZERO }];
@@ -330,6 +332,53 @@ fn main() {
             let same = old_file.tables() == file.tables() && old_pages == pages;
             println!("what is solid is {} in both", if same { "the same byte for byte" } else { "not the same" });
             std::process::exit(i32::from(!same));
+        }
+        "alike" => {
+            let (old_file, old_pages, ..) = open(&args[1]);
+            // Every triangle by place, from its least corner on: the side it is solid from stays. One with two corners
+            // in one place has no area, and the packer makes a point of it: those are only counted.
+            let sorted = |page: &[u32]| {
+                let v = SolidView::new(page);
+                let tris = v.tris.iter().zip(v.kinds).map(|(t, &kind)| {
+                    let mut t = t.map(|i| v.points[i as usize]);
+                    let least = (0..3).min_by_key(|&i| t[i]).unwrap();
+                    t.rotate_left(least);
+                    (t, kind)
+                });
+                let (mut tris, flat): (Vec<_>, Vec<_>) =
+                    tris.partition(|(t, _)| t[0] != t[1] && t[1] != t[2] && t[2] != t[0]);
+                tris.sort_unstable();
+                let copies: Vec<[u32; 13]> = v.copies.iter().map(|c| bytemuck::cast(*c)).collect();
+                let grid = (v.head.origin.map(f32::to_bits), v.head.step.to_bits());
+                (v.head.kind, grid, tris, flat.len(), copies)
+            };
+            let count = pages.len().max(old_pages.len());
+            let (mut other, mut order, mut tris, mut flat) = (vec![], 0, 0, 0);
+            for p in 0..count {
+                let (Some(a), Some(b)) = (old_pages.get(p), pages.get(p)) else {
+                    other.push(p);
+                    continue;
+                };
+                order += usize::from(a != b);
+                let (a, b) = (sorted(&a[..]), sorted(&b[..]));
+                (tris, flat) = (tris + a.2.len(), flat + a.3);
+                if a != b {
+                    other.push(p);
+                }
+            }
+            println!(
+                "{count} pages, {order} in another order; of {tris} triangles, and {flat} without area, others on {} pages {:?}",
+                other.len(),
+                &other[..other.len().min(9)]
+            );
+            // The tables name the stored bytes, which differ; the shapes and needs mustn't.
+            let (a, b) = (old_file.solid(), file.solid());
+            let tables = a.shapes == b.shapes && a.needs == b.needs && a.head == b.head;
+            println!(
+                "shapes and needs are {}",
+                if tables { "the same" } else { "NOT the same" }
+            );
+            std::process::exit(i32::from(!other.is_empty() || !tables));
         }
         "diff" => {
             let (old_file, old_pages, old_top, old_low) = open(&args[1]);
