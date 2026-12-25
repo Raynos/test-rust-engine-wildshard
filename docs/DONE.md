@@ -533,8 +533,9 @@ few places were looked at.
       land, trees and props at full detail in each.
       Missing: that flight on release 44.
 - [ ] **Gliding, climbing, map, music, the spirit and eight heroes.**\
-      Who: Films. When: 25 December, 19:30; not at 17:00, because release 44
-      and 44.1 had the card. Needs: one film, 5 minutes at the card.\
+      Who: Films. When: 25 December, 21:20; not at 19:00, because the card's
+      line is long and the climbing has to be filmed again. Needs: two films,
+      12 minutes at the card.\
       Only the music was counted: 11 pieces, tested on a stand-in page. Proof:
       glides and climbs in all ten zones, the map and the music in each on the
       real page, and every hero walking, jumping, climbing and gliding.
@@ -552,8 +553,11 @@ few places were looked at.
       jump (1.27 m) and glide (8.2 m/s ahead, 2.0 m/s down). All pictures
       looked at. With the keys not pressed, all three turned red for the
       hunter.
-      Missing: one film from the page on release 44: the map and the music in
-      each zone.
+      On a ladder all nine were last filmed on release 41 (`2a7a54df`),
+      Brasscap's tower: all up and down. That doesn't count any more, because
+      the walker has changed since.
+      Missing: two films from the page on release 44: the map and the music in
+      each zone, and all nine on a ladder.
 - [x] **Swimming, diving, ferries, horse, camel, boar and sailboat.**
       Proof: swims in every zone with deep water, rides on each animal and the
       boat from many places, every ferry for a whole round, and every hero
