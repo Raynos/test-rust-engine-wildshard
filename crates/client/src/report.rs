@@ -351,7 +351,6 @@ pub enum Now {
     WorldY,
     WorldZ,
     Heading,
-    Pitch,
     /// The kind of zone there, counted from 1, or 0.
     KindHere,
     /// Seconds on the clock that moves everything in the world.
@@ -374,6 +373,8 @@ pub enum Now {
     OthersStep6,
     /// Metres that crates and barrels are from home, all together.
     Pushed,
+    /// How far down the eye looks, as in a pose. New ones stand at the end: error reports name the others by number.
+    Pitch,
     Count,
 }
 
