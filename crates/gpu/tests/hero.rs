@@ -530,6 +530,8 @@ fn the_shaders_are_valid() {
     }
 }
 
+/// The draw list that the water is on.
+const LIST: u32 = 5;
 /// A page with one square of 20 m round the middle at each of these heights, each a cluster. The baked sun grows with x from
 /// 0 to 1, and the sky is what is given. Water is a mirror.
 fn squares(levels: &[(f32, u8)], water: Option<f32>) -> (Vec<u32>, Vec<SeenRow>) {
@@ -567,7 +569,8 @@ fn squares(levels: &[(f32, u8)], water: Option<f32>) -> (Vec<u32>, Vec<SeenRow>)
         seen.push(SeenRow {
             cluster: at as u32,
             material: 65535 << 16,
-            bits: if n == levels.len() { 0x8000 } else { 0 },
+            // A mirror that its own shader moves, on a list of its own.
+            bits: if n == levels.len() { 0x8000 | 8 | LIST << 4 } else { 0 },
             lamps: [n as u32 + 1, 0],
             lamp_base: 70 + n as u32,
             ..Zeroable::zeroed()
@@ -1143,4 +1146,25 @@ fn the_water_round_the_body_is_found() {
         assert!((high - 3.0 - water).abs() < 0.01, "{high} for {water}");
     }
     assert!(board(-14.3) < -1e5, "too far below");
+}
+
+/// Water that its zone's own shader lifts: by half a metre at the middle, and by 0.1 m more for each metre to the east.
+const LIFTS: &str = "fn move_water(v: VertexIn, m: MaterialRow, z: ZoneRow) -> vec3f { return vec3f(0.0, 0.5 + 0.1 * v.pos.x, 0.0); }
+fn surface_water(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface { return Surface(vec3f(0.1), 1.0, p.nrm, 1.0, vec3f(0.0), 0.0, 0.0); }";
+
+#[test]
+fn water_is_as_high_as_its_own_shader_draws_it() {
+    let at = |x: f32, board: f32| Stand {
+        from_camera: Vec3::new(x, -2.0, 0.0),
+        board,
+        ..stand(0.0, 1.0).0
+    };
+    for (x, board) in [(1.0, 0.0), (-3.0, 0.0), (4.0, DIPS)] {
+        let Some(all) = ground_light(&[(-2.0, 255)], Some(-1.2), &[at(x, board)]) else {
+            return eprintln!("no graphics card here: nothing checked");
+        };
+        // The feet are at 1 in the cell, 2 m below the camera.
+        let (high, drawn) = (all[0].2, 3.0 - 1.2 + 0.5 + 0.1 * x);
+        assert!((high - drawn).abs() < 0.01, "at {x}: {high}, and it is drawn at {drawn}");
+    }
 }
