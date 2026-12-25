@@ -67,10 +67,12 @@ in every picture. They don't get the graphics card or the processor before the h
 off, both cost the same within 0.1 M clocks. Measured on 25 December on 42's page while other programs drew too, so the
 start view's price is rough. Walls, thatch and stones are not worth a look, nor are the meadow flowers beyond 136 m.
 
-1. **The dense grass near the eye** is the dearest part: two fields that end at 44 m (lawn) and 48 m (tall grass). They
-   are 0.55 million triangles at the start view, nearly all that 43 has there over 42, and cost about 0.7 M clocks
-   there and 0.45 M on the path. Idea: let both end at 32 m. Yes when nobody sees a difference in pictures from the
-   start, the path, near the house and the lawn, and it saves at least 0.4 M clocks at the start view.
+1. **The dense grass near the eye**: two fields that end at 44 m (lawn) and 48 m (tall grass). They are about 0.26
+   million triangles at the start view. That is counted on paper, from where the plants stand, and not measured; the
+   0.55 million that stood here came from a measurement too noisy to say so. Leaving them out saved 0.45 M clocks on the
+   path and about 0.7 M at the start view, the latter measured roughly. Idea: let both end at 32 m. Yes when nobody sees
+   a difference in pictures from the start, the path, near the house and the lawn, and it saves at least 0.4 M clocks at
+   the start view.
 2. **The other 0.9 M on the path.** Probably the wider blades of the lawn and the tall grass, which cover more of the
    picture; not measured by itself yet. Yes when it is known what costs it, and any cure passes the same four pictures.
 
