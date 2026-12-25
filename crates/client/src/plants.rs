@@ -67,28 +67,44 @@ pub fn tiles(f: &FieldRow, map: &[Sample]) -> Vec<Tile> {
     out
 }
 
-/// How far each field of a zone stands whole, in metres and in the order of the zone's file.
-/// Mossgate's are as in the room it comes from, whose meadow is whole to 45 m ahead of the eye and gone
-/// at 54 m; here the grass is gone at 60 m. Who isn't named has an eighth of its reach, and so have
-/// all where the card has room only for the maps near the camera, as on phones: nobody has timed
-/// more plants there.
-const WHOLE: [(&str, &[f32]); 1] = [("mossgate", &[45.0; 4])];
+/// What a zone's fields need so that they look as in the room it comes from.
+struct Meadow {
+    zone: &'static str,
+    /// How far each field stands whole, in metres and in the order of the zone's file.
+    whole: &'static [f32],
+    /// How much light the painted look of each loses in shade, as `ModelRow::dark` has it. Far plants know
+    /// only that look, and without a number they stand on dark ground as bright as in the sun.
+    dark: &'static [u32],
+}
 
+/// Mossgate's room has its meadow whole to 45 m ahead of the eye and gone at 54 m; here the grass is
+/// gone at 60 m. Its light comes from the zone's own shaders, run with sun and without.
+/// Who isn't named stands whole to an eighth of its reach, and so do all where the card has room only for
+/// the maps near the camera, as on phones: nobody has timed more plants there.
+const MEADOWS: [Meadow; 1] = [Meadow {
+    zone: "mossgate",
+    whole: &[45.0; 4],
+    dark: &[0xed9a_d4e3, 0xff84_a0ae, 0xff84_a0ae, 0xff84_a0ae],
+}];
+
+/// The word that says how much light a field loses in shade. A zone's tables may have it, and then it stays.
+const DARK: usize = 0;
 /// The word of `FieldRow::reserved` that says how many times as far out as an eighth of its reach a field
 /// stands whole. The files have 0 there, which counts as once. `wgsl/grow.wgsl` reads it as well. (It has no
 /// name in crates/format because the tables of all zones go by the files there.)
 const FURTHER: usize = 1;
 
-/// Tells a zone's fields how far they stand whole.
+/// Tells a zone's fields how far they stand whole, and how dark they are in shade.
 pub fn stand_whole(zone: &str, near_only: bool, fields: &mut [FieldRow]) {
-    let own = WHOLE
-        .iter()
-        .find(|w| w.0 == zone && !near_only)
-        .map_or(&[][..], |w| w.1);
+    let own = MEADOWS.iter().find(|m| m.zone == zone);
     for (i, f) in fields.iter_mut().enumerate() {
-        f.reserved[FURTHER] = own
-            .get(i)
-            .map_or(0, |metres| (metres * 8.0 / f.reach).to_bits());
+        let whole = own.filter(|_| !near_only).and_then(|m| m.whole.get(i));
+        f.reserved[FURTHER] = whole.map_or(0, |metres| (metres * 8.0 / f.reach).to_bits());
+        if let Some(&dark) = own.and_then(|m| m.dark.get(i))
+            && f.reserved[DARK] == 0
+        {
+            f.reserved[DARK] = dark;
+        }
     }
 }
 
@@ -267,7 +283,29 @@ mod tests {
             assert!(now.iter().all(|f| further(f) == 1.0), "{zone}");
         }
         stand_whole("mossgate", true, &mut moss);
-        assert_eq!(moss, phone);
+        assert!(moss.iter().all(|f| further(f) == 1.0));
+        for (f, was) in moss.iter_mut().zip(&phone) {
+            assert_ne!(f.reserved[DARK], 0, "bright in shade");
+            f.reserved[DARK] = 0;
+            assert_eq!(f, was);
+        }
+        // What the zone's tables say goes first.
+        moss[0].reserved[DARK] = 7;
+        stand_whole("mossgate", false, &mut moss);
+        assert_eq!(moss[0].reserved[DARK], 7);
+    }
+
+    /// Far off, grass on dark ground was as bright as in the sun.
+    #[test]
+    fn far_grass_in_shade_is_a_third_as_bright_as_in_the_sun_at_most() {
+        let mut moss = vec![meadow().0];
+        stand_whole("mossgate", false, &mut moss);
+        let [red, green, blue, away] = moss[0].reserved[DARK].to_le_bytes().map(|b| b as f32 / 255.0);
+        // As `ws_dark` does it, for a face that looks away from the sun: that one loses least.
+        for (lost, name) in [(red, "red"), (green, "green"), (blue, "blue")] {
+            assert!(1.0 - lost * away < 0.5, "{name}");
+        }
+        assert!(1.0 - green * away < 1.0 / 3.0);
     }
 
     /// How many metres ahead of the eye a tenth of the leaves is missing first, up to 60, when detail is
