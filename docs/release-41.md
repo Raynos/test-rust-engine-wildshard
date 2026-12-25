@@ -95,6 +95,8 @@ detail, in Pine Hollow's wood, on one Mac.
   in 40, and the cure is on 42's list
 - **"Failed to fetch":** if the line breaks while the world loads, the page can write this one error line. We saw no harm
   from it
+- **Whoever has 40 open and is still loading while 41 goes up** gets no map until they reload. The page tells them that
+  there is a new version and shows the button for it
 - Driftwood: if you swim into the Maelstrom's throat, you fall to the Deep, and there is no way back up on foot. Press F
   to fly out. It is the same in 40
 
@@ -115,6 +117,8 @@ detail, in Pine Hollow's wood, on one Mac.
   comparison, where 40 never did. In eight other openings it did so twice. The cause isn't found yet
 - **Room for everything that hides what lies behind it.** Full places have more of it than there is room for, so too much
   is drawn there. Still missing: a price that counts, and a check of fast turns that can judge it
+- **A page never gets another release's files.** Today both releases' files have the same names, and the sum behind the
+  question mark doesn't keep them apart. With the sum in the file's name, an open page asks for its own file or none
 - **The small files for winds, water, lifts and ways are kept by the page like everything else.** Today only the browser
   keeps them, for ten minutes, so each later visit fetches 0.2 MB again. After that a return visit fetches nothing.
   They have to go into the page's own list of files with their sums (`tools/pages/online.ts`, `isolate.js`), so that a
