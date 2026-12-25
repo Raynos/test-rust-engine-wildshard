@@ -22,6 +22,23 @@ test('settings are packed without splitting a vector, and $names point at them',
   assert.deepEqual([m.alpha, m.cutoff, m.screen, m.surface!.textures], ['mask', 0.5, 'refract', [0]]);
 });
 
+test('a look that keeps its picture far away reaches the pack, and needs its function', async () => {
+  const far = (name: string): string => `fn far_${name}(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Far { return Far(vec3f(0.0), vec3f(1.0), 0.0); }`;
+  const cliff = wgsl({ name: 'cliff', textures: ['grain', 'beds'], code: `${body('cliff')} ${far('cliff')}` }), plain = wgsl({ name: 'plain', textures: ['beds'], code: body('plain') });
+  const beds = paint(2, 2, () => [1, 2, 3]), maps = { grain: beds, beds };
+  // It runs in a pipeline of its own, so the shader costs its group no more than without it.
+  const helper = 'fn cliff_a(x: f32) -> f32 { return x * 2.0; }', own = body('cliff', 'let a = cliff_a(p.dist);'), dear = 'fn cliff_b(x: f32) -> f32 { return x * x + cliff_a(x) * 3.0; }';
+  const count = (code: string): number => wgsl({ name: 'cliff', code }).module.nodes;
+  assert.equal(count(`${helper} ${dear} ${far('cliff').replace('0.0)', 'cliff_b(1.0) + 2.0)')} ${own}`), count(`${helper} ${own}`));
+  const open = await build((zone) => zone.add(box('a', surface(cliff, maps, { far: { look: 'red', turns: { beds: 0.02 } } })), box('b', surface(cliff, maps))));
+  assert.deepEqual(open.pack.materials.map((m) => m.far), [{ look: 'red', turns: [0, 0.02] }, undefined]);
+  assert.ok(!('far' in open.pack.materials[1]), 'nothing is said where nothing is kept');
+  await refuses(() => surface(plain, { beds }, { far: { look: 'red', turns: { beds: 1 } } }), /plain/, /no fn far_plain/);
+  await refuses(() => surface(cliff, maps, { far: { look: 'red', turns: { sand: 1 } } }), /cliff/, /for 'sand'/);
+  await refuses(() => surface(cliff, maps, { alpha: 'blend', far: { look: 'red', turns: {} } }), /cliff/, /not opaque/);
+  await assert.rejects(build((z) => { for (const [i, look] of ['red', 'tan', 'grey'].entries()) z.add(box(look, surface(cliff, { ...maps, beds: paint(2, 2, () => [i, 0, 0]) }, { far: { look, turns: { beds: 1 } } }))); }), /3 looks that keep/);
+});
+
 test('extra point data reaches the pack, and data for each copy is refused with the way out', async () => {
   const flow = wgsl({ name: 'flow', extra: ['dir', 'wet'], maxOffset: 0.5, code: `${body('flow')} fn move_flow(v: VertexIn, m: MaterialRow, z: ZoneRow) -> vec3f { return vec3f(0.0, sin(v.time) * 0.5, 0.0); }` });
   assert.equal(flow.module.animated, true);

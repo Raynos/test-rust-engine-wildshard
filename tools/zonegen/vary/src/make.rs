@@ -262,7 +262,7 @@ fn order(page: &[u8], seed: u64) -> Result<Vec<u16>, Error> {
     let tail = p.clusters.iter().map(|c| c.first_point as usize + c.point_count as usize).max().unwrap_or(0);
     let own = p.clusters.iter().map(|c| {
         // Leaves that all scale alike are counted off: this many points to a leaf.
-        let leaf = if c.flags & cluster_flags::LOOSE != 0 { (c.flags >> 8 & 255) as usize } else { 0 };
+        let leaf = if c.flags & cluster_flags::LOOSE != 0 { (c.flags >> 8 & 127) as usize } else { 0 };
         (c.first_point as usize, c.first_point as usize + c.point_count as usize, leaf)
     });
     for (start, end, leaf) in own.chain([(tail, out.len(), 0)]) {

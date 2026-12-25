@@ -27,6 +27,7 @@ pub mod names;
 pub mod reports;
 pub mod rows;
 pub mod scheduler;
+pub mod sun;
 pub mod wgsl;
 
 #[cfg(any(target_arch = "wasm32", feature = "native"))]
@@ -45,5 +46,7 @@ pub mod pipelines;
 pub mod pools;
 #[cfg(any(target_arch = "wasm32", feature = "native"))]
 pub mod renderer;
+#[cfg(any(target_arch = "wasm32", feature = "native"))]
+pub(crate) mod sun_picture;
 #[cfg(any(target_arch = "wasm32", feature = "native"))]
 pub mod timers;

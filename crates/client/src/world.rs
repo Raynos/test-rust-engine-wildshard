@@ -43,9 +43,11 @@ use crate::grade::Grades;
 use crate::layout::{Layout, Place};
 use crate::loader::{MAP, SOLID, near_out};
 use crate::loaders::{LOADERS, Loaders};
+use crate::looks::{frame_of, light_of, light_of_all, takes_shadows};
 use crate::maps;
 use crate::mover::{Pose, pose};
 use crate::needs::{self, SEATS};
+use crate::numbers::Numbers;
 use crate::openings::BESIDE;
 use crate::order::AROUND;
 use crate::packed::Message;
@@ -60,7 +62,7 @@ use crate::skies::{Own, Skies, shares_of_light};
 use crate::steering;
 use crate::steps::group_name;
 use crate::waiting::{Call, REACH, Taken};
-use crate::zone::{Facts, Job, PAGES_AT, PART_STEPS, SKY, record_page};
+use crate::zone::{FAR, Facts, Job, PAGES_AT, PART_STEPS, SKY, record_page};
 
 const PAGE_WORDS: usize = PAGE_BYTES as usize / 4;
 use seated::{At, PLANT_SLOTS, Tables};
@@ -281,8 +283,10 @@ pub struct World {
     page_part: Vec<u32>,
     /// Copies that somebody has pushed.
     pub pushed: Pushed,
-    /// By ticket: which kind of zone it asked.
-    asked_of: Vec<u32>,
+    /// By ticket: which kind of zone it asked, and for which group or first tile.
+    asked_of: Vec<[u32; 2]>,
+    /// Where tiles of numbers lie.
+    pub numbers: Numbers,
     /// `Params::detail`.
     detail: f32,
     /// `Params::back` and `Params::view`.
@@ -318,8 +322,13 @@ pub struct World {
     skies: Skies,
     /// What the renderer gets of them.
     sky_views: [SkyView; SKIES],
+    /// The sun of the zone in `skies` that has most of the sky, of those in `SHADOWS`.
+    to_sun: Option<glam::Vec3>,
+    sun_share: f32,
     sky_look: f32,
     looks: Looks,
+    /// The picture gets darker towards its corners, where the zone's original does.
+    pub frames: bool,
     /// Nothing may take time, for comparing pictures.
     pub still: bool,
     last_at: Option<WorldPos>,
@@ -562,8 +571,11 @@ impl World {
             first_shared: r.pools.sizes.spaces - 2,
             skies: Skies::default(),
             sky_views: Default::default(),
+            to_sun: None,
+            sun_share: 0.0,
             sky_look: 0.0,
             looks: Looks::default(),
+            frames: true,
             still: false,
             showed: vec![NO_PART; entries],
             pages_on: vec![[0; PART_STEPS]; layout.places.len()],
@@ -613,7 +625,8 @@ impl World {
             view: p.view,
             page_part: vec![NO_PART; brain.cfg.page_slots as usize],
             pushed: Pushed::new(brain.cfg.page_slots as usize),
-            asked_of: vec![NONE; TICKETS],
+            asked_of: vec![[NONE; 2]; TICKETS],
+            numbers: Numbers::new(brain.cfg.tile_slots, r.pools.sizes.numbers),
             grades: Grades::default(),
             grades_far: Vec::new(),
             grades_wait: false,
@@ -712,6 +725,7 @@ impl World {
         self.loaders.forget(self.turn);
         self.came.forget();
         self.pushed.forget();
+        self.numbers.forget();
         self.solid_inbox.borrow_mut().clear();
         self.map_inbox.borrow_mut().clear();
         let shapes = shape_slots(&self.layout, self.kinds.len());
@@ -882,6 +896,7 @@ impl World {
         let shut = kinds.map(|k| {
             let mut row = space_row(&k.brief.space, &k.brief.head.bounds);
             row.sky_ground[3] = looks.code(0, row.sky_ground[3]);
+            row.light = light_of(&k.name, 0);
             row
         });
         r.pools
@@ -952,6 +967,7 @@ impl World {
         let [x, y, z, w] = row.sun_dir;
         let sun = glam::Vec3::new(x, y, z).normalize_or(glam::Vec3::Y);
         row.sun_dir = sun.extend(w).into();
+        row.light = light_of_all(self.kinds.iter().map(|k| k.name.as_str()));
         row.amb_down[3] = 0.0;
         row.sun_fog[3] *= self.kinds.len() as f32 / f32::max(warm, 1.0);
         for k in [0, 2] {
@@ -1149,7 +1165,9 @@ impl World {
         let first_shared = self.shared_space();
         let (mut shaders, mut looks) = ([None; SKIES], [(0.0, 0.0); SKIES]);
         self.sky_views = Default::default();
+        (self.to_sun, self.sun_share) = (None, 0.0);
         let mut light = [0.0; SKIES];
+        let mut frames = [([0.0; 2], 0.0); SKIES];
         for (i, s) in self.skies.shown.iter().enumerate() {
             let Some(kind) = kind_of(s.cell).filter(|_| s.share > 0.0) else {
                 continue;
@@ -1174,7 +1192,13 @@ impl World {
                 None => self.looks.code(0, other.sky_ground[3]),
             };
             let row = k.spaces.first().unwrap_or(other);
+            if takes_shadows(light_of(&k.name, 0)) && s.share > self.sun_share {
+                let [x, y, z, _] = row.sun_dir;
+                (self.to_sun, self.sun_share) = (Some([x, y, z].into()), s.share);
+            }
             looks[i] = (look, s.share);
+            let frame = if self.frames { frame_of(&k.name) } else { [0.0; 2] };
+            frames[i] = (frame, s.share);
             let both = [row.sky_zenith, row.sky_horizon].map(|c| c[0] + 2.0 * c[1] + c[2]);
             light[i] = (both[0] + both[1]) * row.sun_col[3];
         }
@@ -1184,7 +1208,8 @@ impl World {
         }
         r.set_skies(shaders);
         self.sky_look = self.looks.sky(looks);
-        if looks[1].1 > 0.0 {
+        let framed = self.looks.frame(frames);
+        if framed || looks[1].1 > 0.0 {
             r.write_looks(&self.looks);
         }
     }
@@ -1192,6 +1217,11 @@ impl World {
     /// The skies the camera sees, and the code of their look.
     pub fn skies(&self) -> ([SkyView; SKIES], f32) {
         (self.sky_views, self.sky_look)
+    }
+
+    /// To the sun of the zone in view that takes its shadows from the shadow picture: `View::sun`.
+    pub fn sun(&self) -> Option<glam::Vec3> {
+        self.to_sun
     }
 
     /// The mist in the next picture: see `View::mist`.
@@ -1499,7 +1529,19 @@ impl World {
             };
             if c.tiles {
                 let from = c.part as u32 * TILE_BYTES;
-                r.pools.write_tile_from(c.slot as u32, made.bytes(), from);
+                let [kind, first] = self.asked_of[c.ticket as usize % TICKETS];
+                let facts = &self.kinds[kind as usize].facts;
+                let numbers = facts.holds_numbers(first + c.part as u32);
+                match self.numbers.came(c.slot, numbers) {
+                    Some(place) => {
+                        if let Err(e) = r.pools.make_numbers(&r.gpu) {
+                            r.gpu.errors.borrow_mut().add(e);
+                        }
+                        r.pools.write_numbers_from(place, made.bytes(), from);
+                    }
+                    None if numbers => {} // no place left, as the table will say
+                    None => r.pools.write_tile_from(c.slot as u32, made.bytes(), from),
+                }
             } else {
                 let from = PAGES_AT as u32 + c.part as u32 * PAGE_BYTES;
                 r.pools.write_page_from(c.slot as u32, made.bytes(), from);
@@ -1510,7 +1552,7 @@ impl World {
                     _ => NO_PART,
                 };
                 let is_copies = stamp.what == PageUse::Copies as u32;
-                let kind = self.asked_of[c.ticket as usize % TICKETS];
+                let [kind, _] = self.asked_of[c.ticket as usize % TICKETS];
                 let page = is_copies.then_some([kind, stamp.number]);
                 self.pushed.came(c.slot as u32, page);
             }
@@ -1585,7 +1627,7 @@ impl World {
                 false => a.due_in,
             };
             ask.set(6, rank.into());
-            self.asked_of[a.ticket as usize % TICKETS] = a.content;
+            self.asked_of[a.ticket as usize % TICKETS] = [a.content, a.what];
             self.loaders.ask(a.content, ask);
         }
         for s in self.brain.sooner() {

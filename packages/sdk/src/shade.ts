@@ -2,7 +2,7 @@
 // stone in the open and wrong for one with the edge of a shadow across it. Here every copy is lit both ways, and those that would show it are welded.
 import { BufferAttribute, BufferGeometry, Color, InstancedMesh, Matrix4, Mesh, Vector3, type DirectionalLight, type HemisphereLight, type Light, type Material, type Object3D } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { marksOf, offsetOfLight, solid, takesShade, throwsShade, kind, far, TINTS, type Marks, type Space } from './author.ts';
+import { castsShadow, marksOf, offsetOfLight, solid, takesShade, throwsShade, kind, far, TINTS, type Marks, type Space } from './author.ts';
 import { ZoneError } from './errors.ts';
 import { leavesOf } from './leaves.ts';
 import type { SunOffset } from './pack.ts';
@@ -37,7 +37,7 @@ function standing(space: Space, each?: (mesh: InstancedMesh, first: number, mark
     if (mesh.isMesh) {
       const materials = [mesh.material].flat() as Material[], first = shades.casters.length, copies = mesh.isInstancedMesh ? (mesh as InstancedMesh) : null;
       if (marks.shade !== false && marks.kind !== 'plant' && !materials.every((m) => m.transparent)) {
-        if (copies) for (let i = 0; i < copies.count; i++) { copies.getMatrixAt(i, one); shades.add(mesh.geometry, one.clone().premultiply(mesh.matrixWorld)); } else shades.add(mesh.geometry, mesh.matrixWorld);
+        if (copies) for (let i = 0; i < copies.count; i++) { copies.getMatrixAt(i, one); shades.add(mesh.geometry, one.clone().premultiply(mesh.matrixWorld), marks.casts !== false); } else shades.add(mesh.geometry, mesh.matrixWorld, marks.casts !== false);
       }
       if (copies && copies.count && marks.kind !== 'plant' && !leavesOf(copies.geometry) && each) each(copies, shades.casters.length > first ? first : -1, marks);
     }
@@ -129,7 +129,7 @@ function apart(mesh: InstancedMesh, gone: readonly number[], marks: Marks, mater
   });
   const whole = mergeGeometries(shapes); if (!whole) throw new ZoneError(who, 'its copies could not be joined into one shape', 'keep them as copies: leave them out with `only`');
   whole.name = `${mesh.geometry.name || who} welded`; const welded = new Mesh(whole, material); welded.name = `${who} welded`; welded.matrix.copy(mesh.matrix); welded.matrix.decompose(welded.position, welded.quaternion, welded.scale);
-  if (marks.kind) kind(welded, marks.kind); if (marks.far) far(welded, marks.far, marks.leaving); if (marks.solid) solid(welded, marks.solid); if (marks.shade === false) throwsShade(welded, false); if (marks.takes === false) takesShade(welded, false);
+  if (marks.kind) kind(welded, marks.kind); if (marks.far) far(welded, marks.far, marks.leaving); if (marks.solid) solid(welded, marks.solid); if (marks.shade === false) throwsShade(welded, false); if (marks.takes === false) takesShade(welded, false); if (marks.casts === false) castsShadow(welded, false);
   mesh.parent!.add(welded);
   let k = 0; for (let i = 0; i < mesh.count; i++) { if (out.has(i)) continue; if (k !== i) { mesh.getMatrixAt(i, one); mesh.setMatrixAt(k, one); if (mesh.instanceColor) { mesh.getColorAt(i, tint); mesh.setColorAt(k, tint); } own?.copyWithin(k * 4, i * 4, i * 4 + 4); } k++; }
   mesh.count = k; if (!k) mesh.removeFromParent();

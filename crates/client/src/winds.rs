@@ -89,7 +89,7 @@ impl<T: Send + 'static> Coming<T> {
             _ => None,
         })?;
         self.state.replace(State::Coming);
-        let (url, state) = (format!("./data/{name}.{}", self.ending), self.state.clone());
+        let (url, state) = (p.beside(name, self.ending), self.state.clone());
         let read = self.read;
         spawn_local(async move {
             let got = match crate::hero::fetch(&url, false).await {

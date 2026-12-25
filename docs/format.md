@@ -301,10 +301,13 @@ the cluster, and a zero), then zeros.
   colour. `NO_FOG` means the engine leaves its result alone. `LOOSE` on a cluster means
   leaves: each is a closed piece of its own, and one that a coarser level leaves out
   shrinks to its middle while those that stay grow.
-- **Leaves that all scale alike:** then bits 8 to 15 of a `LOOSE` cluster's flags give the
-  points of each leaf (at least 3), and bits 16 to 31 how much wider those that stay get,
+- **Leaves that all scale alike:** then bits 8 to 14 of a `LOOSE` cluster's flags give the
+  points of each leaf (3 to 127), and bits 16 to 31 how much wider those that stay get,
   x 4096. The page lets their area change evenly, not their width: a crown keeps its cover
-  while it changes. 0 in bits 8 to 15 means the plain way, as in older files.
+  while it changes. 0 in bits 8 to 14 means the plain way, as in older files.
+- **No shadow:** bit 15 (`NO_SHADOW`) of any cluster's flags means that the thing throws no shadow, at every distance
+  and also as a plant of a field. The page leaves it out of its picture of what the sun sees. It comes from
+  `casts: false` in the pack, see below. Older files never set it: there everything throws one.
 - **Balls hold what they are for,** since the page never draws what is outside. A cluster's holds each of its points and
   where that goes. A model's holds all of its points and its groups' spheres, that of a page of copies each copy's model
   sphere. The cook writes no file that breaks this, and `cook check` finds it.
@@ -351,6 +354,10 @@ It belongs to a group with the `BATCH` flag.
   `sun.offset { normal, along }` says so: `max(0.02, normal)` metres along the point's normal, then `along` metres
   towards the sun. That is what `normalBias` and `bias` of a room's shadow picture do: what stands nearer throws no
   shade there, such as a beam on its own wall. The sky's light always starts at 2 cm.
+- **`casts: false`** on copies or on a field is a three.js mesh whose `castShadow` is false: the sun shines through it, in
+  the baked light too. The sky's light doesn't, since a room has none of it to compare with. This is about what one
+  sees; `shade: false` is about the bake alone, for shapes that stand in for others, and leaves out both sun and sky.
+  A zone has to say it. Without it nothing changes, not a byte.
 - **`takesShade: false`** on a material gives all that wears it the whole sun, wherever it stands. The sky's light stays
   as it is, and it still throws shade. In a space without a sun nothing changes.
 - `PageHeader::mover` names the mover that carries them. Those batches never merge.
@@ -381,6 +388,22 @@ ASTC 4 x 4. A tile is 128 x 128 texels, exactly 16,384 bytes, with no header.
 - `GEOM`, `TEXD` and `SOLD` are the last three chunks. Everything before them is needed to
   open a zone, and can be loaded alone from the front of a file.
 - Tile segments hold up to 16 tiles. Tails come first, then small mips to large.
+
+**Pictures of numbers.** A picture may hold heights or distances and not colours. Blocks of ASTC mix up
+what lies side by side: on Brasscap's roads 5 % of the heights were 8 m or more off before any packing, and
+the shader paints no road from 8 m on. So a zone can mark such a picture as **exact** (`exact(texture)`
+in the SDK, `exact: true` in the pack, left out otherwise). It has one channel, the same in red, green
+and blue, 255 in the fourth, no sRGB and one layer; the cook refuses any other.
+
+- `Texture::form` is 1. Its tiles have the same size, gutter, mips and tails, but a byte a texel: 16,384 bytes
+  as well. Mips are rounded to whole steps of 255.
+- `ws_tex` gives the number as red, green and blue alike, and 1 as the fourth, so a shader reads it as before.
+- On the card these tiles have a pool of their own (r8unorm, 256 tiles, 4 MiB), since one texture can't hold both
+  forms. It is made when the first such tile comes; a world without one takes nothing for it. The streamer knows nothing of it: a tile gets its slot as always, and the page keeps a list of
+  which slot has which place in that pool. If all places are taken, a smaller mip stands in, and the report counts it
+  (`numbers_lost`).
+- One number a picture. What changes at a hard edge or is a place in metres needs it; how much moss lies
+  somewhere doesn't.
 
 ## 6. The picture of the ground
 
@@ -697,7 +720,10 @@ of 20 bits), and where every 256th pack starts
   example `pictures`. Readers open a tile alike everywhere, but the cook chooses with logarithms, so two kinds of
   machine may write different tiles from the same picture. A better way of making blocks needs no new number, only new pictures to compare with.
 - **Textures** say how their tiles are stored in `Texture::form`. 0 is ASTC 4 x 4 in tiles of
-  128 x 128.
+  128 x 128. 1 is a byte a texel in tiles of the same size, for numbers: see section 5.
+- **Tiles of packing 7** are those of form 1: zstd of the 16,384 texels as they are. They are never packed in another
+  way, not even where that is shorter, so a reader from before this refuses them and doesn't take them for blocks.
+  The cook holds every one against its source, texel by texel.
 
 ### A group's record
 
@@ -804,8 +830,11 @@ Which parts a cluster has is in its `parts`:
   there. Files made before 24 December 2026 have the u, v of what stands more than once in both.
 - **What a coarser step keeps** follows from the baked look, which is taken from 400 m, and from what a zone's own
   shader makes of the points' values from 12 m. Haze can hide from afar that a wall is dark in its middle.
-- **Part 5** has only its share of ground in use: for a cluster in the baked look without u, v that has
-  any. Its three colours are 0.
+- **Part 5** has three of its numbers in use, for a cluster in the baked look without u, v. The fourth is its
+  share of ground. The first two say how much a point is of each look that keeps its picture far away
+  (`material_flags::KEEPS`), in 63rds; the third is 0. In a zone without such looks both are 0 and cost nothing, and
+  files from before them read the same way. A page has the two as one whole number in v, `a + 64 b`, in 4096ths:
+  take them apart before anything is averaged (`far.rs`). A cluster with any such point has `FAR_LOOK` in its flags.
 - **An end that no point of the coarser form says right** is a hidden point of its own.
 - **The author's colour and the extra values have no end**: a renderer reads a point's own through the whole
   change. What a near page says for an end means nothing.

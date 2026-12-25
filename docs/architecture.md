@@ -255,7 +255,19 @@ struct Surface { color: vec3f, alpha: f32, nrm: vec3f, rough: f32, glow: vec3f, 
 
 fn move_NAME(v: VertexIn, m: MaterialRow, z: ZoneRow) -> vec3f      // offset in metres
 fn surface_NAME(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface
+
+struct Far { bend: vec3f, tone: vec3f, sun: f32 }
+fn far_NAME(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Far          // only with the mark `far`
 ```
+
+- **`far_NAME`** is for a material that keeps its picture far away: the cracks and beds of a mesa. Far shapes know
+  only the colours at their points, metres apart, and this says what the picture does to them. `bend` is taken off
+  the normal, `tone` multiplies the colour and has to have a mean of 1 over the picture, and `sun` is the part of the
+  light a point keeps as glow that turns with the normal. It has to lay its picture at the same places as
+  `surface_NAME`, or things move where the one takes over from the other. It fades out from 700 to 1,100 m.
+  The mark is `surface(shader, settings, { far: { look, turns } })`, for two looks a zone at most. A far look costs
+  one shader and one draw list for a zone, and 1 byte a far point at most.
+
 
 - `lit` 0 means the engine lights `color`. `lit` 1 means `color` is finished light.
 - `sun` and `sky` are baked sun and sky visibility, 0 to 1.

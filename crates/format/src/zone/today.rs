@@ -958,7 +958,7 @@ impl Sheet<'_> {
                 }
                 raw.uv
             } else if material == BAKED {
-                [p.lit[3] as f64 / 63.0, 0.0]
+                [p.lit[3] as f64 / 63.0, if finished { 0.0 } else { crate::far::join([p.lit[0], p.lit[1]]) as f64 / 4096.0 }]
             } else {
                 [0.0; 2]
             };
@@ -1361,7 +1361,7 @@ fn squeeze(ends: &[Seen], own: usize, ghosts: &mut Vec<u32>, number: &mut [u16])
         let s = &ends[g as usize];
         let fits = |h: &u32| {
             let o = &ends[*h as usize];
-            o.frame != 0 && o.lit == s.lit && o.point.pos() == s.point.pos() && o.point.color() == s.point.color() && (ground(o) - ground(s)).abs() < 0.002 && (0..2).all(|k| apart(o, s)[k] <= CLOSE[k])
+            o.frame != 0 && o.lit == s.lit && o.point.uv()[1] == s.point.uv()[1] && o.point.pos() == s.point.pos() && o.point.color() == s.point.color() && (ground(o) - ground(s)).abs() < 0.002 && (0..2).all(|k| apart(o, s)[k] <= CLOSE[k])
         };
         // Those of other looks stay, so one that is found here has a number of its own.
         match ghosts.iter().position(fits).filter(|_| s.frame == 0) {

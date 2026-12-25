@@ -1,4 +1,4 @@
-// From the trailer: hub/core/mesh.js at shard-showcase@65485a9eae81. Changed: small boxes have no worn edges, stones are one step coarser, surface() is gone, and hex() fits colours to the engine's curve.
+// From the trailer: hub/core/mesh.js at shard-showcase@65485a9eae81. Changed: a mesh may have places in a picture, small boxes have no worn edges, stones are one step coarser, surface() is gone, and hex() fits colours to the engine's curve.
 // Building shapes in code: points, faces and a colour on each point, merged
 // into one mesh per material.
 import * as THREE from 'three';
@@ -23,6 +23,8 @@ export class Mesher {
     return this.p.length / 3 - 1;
   }
   tri(a, b, c) { this.i.push(a, b, c); }
+  /** where point `id` is in the material's picture; all points of a mesh, or none */
+  uv(id, u, v) { (this.t ??= [])[id * 2] = u; this.t[id * 2 + 1] = v; return id; }
   quad(a, b, c, d) { this.i.push(a, b, c, a, c, d); }
   /** flat face from points in order, counter-clockwise from outside */
   face(points, c, extra = 0) {
@@ -89,22 +91,24 @@ export class Mesher {
   }
 
   /** a stone: a ball of points pushed about until it looks broken, not rolled */
-  stone(cx, cy, cz, rx, ry, rz, c, { seed = 0, detail = 1, sharp = 0.5, flat = true, top = null, extra = 0 } = {}) {
+  stone(cx, cy, cz, rx, ry, rz, c, { seed = 0, detail = 1, sharp = 0.5, flat = true, top = null, extra = 0, hidden = null } = {}) {
     const g = stones(Math.max(0, detail - 1)), pos = g.p.map((q, k) => {
       let d = 1; // cut the ball with a few planes
       for (let j = 0; j < 9; j++) { const a = noise2(j * 5.1 + seed, 1.3) * 9, b = noise2(j * 3.7 - seed, 7.9) * 1.6, n = [Math.cos(a) * Math.cos(b), Math.sin(b), Math.sin(a) * Math.cos(b)], o = 0.62 + 0.3 * Math.abs(noise2(j * 2.3 + seed * 1.7, 3.3)), dot = q[0] * n[0] + q[1] * n[1] + q[2] * n[2]; if (dot > 0.05) d = Math.min(d, o / dot); }
       d = 1 + (d - 1) * sharp + 0.06 * noise2(q[0] * 3 + seed, q[1] * 3 + q[2] * 2.2 + k * 0);
       return [cx + q[0] * rx * d, cy + q[1] * ry * d, cz + q[2] * rz * d];
     });
-    if (flat) for (const [a, b, d] of g.f) { const u = pos[a], v = pos[b], w = pos[d]; const up = (v[2] - u[2]) * (w[0] - u[0]) - (v[0] - u[0]) * (w[2] - u[2]), l = Math.hypot(up, (v[1] - u[1]) * (w[2] - u[2]) - (v[2] - u[2]) * (w[1] - u[1]), (v[0] - u[0]) * (w[1] - u[1]) - (v[1] - u[1]) * (w[0] - u[0])) || 1;
+    // `hidden`: a direction from which nobody looks. Faces that only show from there are left out.
+    if (flat) for (const [a, b, d] of g.f) { const u = pos[a], v = pos[b], w = pos[d]; if (hidden && [0, 1, 2].reduce((q, k) => q + (g.p[a][k] + g.p[b][k] + g.p[d][k]) / 3 * hidden[k], 0) > 0.15) continue; const up = (v[2] - u[2]) * (w[0] - u[0]) - (v[0] - u[0]) * (w[2] - u[2]), l = Math.hypot(up, (v[1] - u[1]) * (w[2] - u[2]) - (v[2] - u[2]) * (w[1] - u[1]), (v[0] - u[0]) * (w[1] - u[1]) - (v[1] - u[1]) * (w[0] - u[0])) || 1;
       this.face([u, v, w], top && up / l > 0.55 ? top : c, extra); }
-    else { const ids = pos.map((q, k) => this.v(...q, c, g.p[k], extra)); for (const [a, b, d] of g.f) this.tri(ids[a], ids[b], ids[d]); }
+    else { const ids = [], at = (k) => (ids[k] ??= this.v(...pos[k], c, g.p[k], extra)); for (const [a, b, d] of g.f) if (!hidden || [0, 1, 2].reduce((q, k) => q + (g.p[a][k] + g.p[b][k] + g.p[d][k]) / 3 * hidden[k], 0) <= 0.35) this.tri(at(a), at(b), at(d)); }
     return this;
   }
 
   geometry({ normals = 'keep' } = {}) {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(this.p, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(this.c, 3)); g.setAttribute('extra', new THREE.Float32BufferAttribute(this.x, 1));
+    if (this.t) g.setAttribute('uv', new THREE.Float32BufferAttribute(this.t, 2));
     g.setIndex(this.i); if (normals === 'smooth') g.computeVertexNormals(); else g.setAttribute('normal', new THREE.Float32BufferAttribute(this.n, 3));
     g.computeBoundingSphere(); return g;
   }

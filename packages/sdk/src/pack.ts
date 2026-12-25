@@ -26,7 +26,7 @@ export interface Mesh {
 }
 export type Kind = 'static' | 'plant' | 'tree' | 'rock';
 export type Far = 'auto' | 'none' | 'card' | 'keep';
-export interface Instances { mesh: number; material: number; space: number; xf: Ref; tint?: Ref; kind: Kind; far?: Far; /** Metres by which a `far: 'none'` is gone, and where it starts to thin out. */ gone?: number; thin?: number; /** Throws no shade; left out, it does. */ shade?: false; mover?: number }
+export interface Instances { mesh: number; material: number; space: number; xf: Ref; tint?: Ref; kind: Kind; far?: Far; /** Metres by which a `far: 'none'` is gone, and where it starts to thin out. */ gone?: number; thin?: number; /** Throws no shade; left out, it does. */ shade?: false; /** Throws no shadow in the sun, baked or moving; left out, it does. */ casts?: false; mover?: number }
 export interface Standard { color: Vec3; rough: number; metal: number; emissive: Vec3; map?: number; normal?: number; vertexColor: boolean }
 export interface Material {
   name: string; side: 'front' | 'double'; alpha: 'opaque' | 'mask' | 'blend' | 'add'; cutoff?: number;
@@ -34,11 +34,12 @@ export interface Material {
   fog?: false;
   /** Gets the whole sun, whatever stands before it. */ takesShade?: false;
   standard?: Standard; surface?: { shader: number; params: number[]; textures: number[] };
+  /** `surface` only: it keeps its picture far away. See `SurfaceOptions`. */ far?: { look: string; turns: number[] };
 }
 export interface ShaderModule {
   name: string; wgsl: string; hash: string; nodes: number; textures: number; maxOffset: number; usesExtra: string[]; animated: boolean;
 }
-export interface Texture { name: string; w: number; h: number; layers: number; srgb: boolean; wrap: 'repeat' | 'clamp'; rgba: Ref }
+export interface Texture { name: string; w: number; h: number; layers: number; srgb: boolean; wrap: 'repeat' | 'clamp'; rgba: Ref; /** Numbers in one channel, kept without loss. */ exact?: true }
 export interface SunOffset { normal: number; along: number }
 export interface Space {
   name: string; sun: { dir: Vec3; color: Vec3; /** Where the test for its shade starts, in metres: out along the surface's normal, and on towards the sun. */ offset?: SunOffset } | null;
@@ -64,7 +65,7 @@ export interface Field {
   name: string; meshes: number[]; material: number; space: number;
   origin: [number, number]; step: number; w: number; h: number;
   height: Ref; density: Ref; tint?: Ref; tall?: Ref;
-  perM2: number; size: [number, number]; upright: number; reach: number;
+  perM2: number; size: [number, number]; upright: number; reach: number; casts?: false;
 }
 export interface Ride {
   name: string; kind: 'board' | 'animal' | 'boat' | 'flyer' | 'swimmer'; pos: Vec3; facing: number; mover: number; cruise: number; boost: number;

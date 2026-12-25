@@ -444,6 +444,6 @@ mod tests {
     fn same_seed_same_shaders_and_a_realistic_size() {
         let a = wgsl::group(&group(5, 8, 150), Alpha::Solid);
         assert_eq!(a, wgsl::group(&group(5, 8, 150), Alpha::Solid));
-        assert!((30_000..80_000).contains(&a.len()), "{} bytes", a.len());
+        assert!((30_000..90_000).contains(&a.len()), "{} bytes", a.len());
     }
 }

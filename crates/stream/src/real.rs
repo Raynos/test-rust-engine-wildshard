@@ -20,7 +20,7 @@ use std::collections::BTreeMap;
 use crate::pos::{Box3, PITCH};
 use format::field::{Fields, WIDEST};
 use format::codec::Decoder;
-use format::{BAKED, GROUND_BANDS, GROUND_MIPS, NEVER, NONE, Page, Segment, Shard, cluster_flags, group_flags, lod, page_kind};
+use format::{BAKED, GROUND_BANDS, GROUND_MIPS, NEVER, NONE, Page, Segment, Shard, cluster_flags, group_flags, lod, material_flags, page_kind};
 
 type Sphere = [f32; 4];
 
@@ -391,6 +391,7 @@ impl RealZone {
         let (blocks, field_blocks) = plants_wear(shard)?;
         unlisted += hang(&mut tex[top as usize], blocks);
         unlisted += hang(&mut tex[top as usize], skies_wear(shard));
+        unlisted += hang(&mut tex[top as usize], far_looks_wear(shard));
         // Nearer than this error can be seen, finer groups stand in for all of a group. Of a model's
         // copies the smallest counts, whose finer parts come in nearest.
         let bare = |i: usize| {
@@ -519,6 +520,24 @@ const PLANT_TEXELS: u16 = 256;
 /// their own cell.
 const SKY_TEXELS: u16 = 256;
 const SKY_REACH: [f32; 2] = [1.5 * PITCH, 0.5 * PITCH + 300.0];
+
+/// How far a look that keeps its picture is worn, in metres: `FAR_LOOK_ENDS.y` in shade.wgsl.
+const FAR_LOOK_END: f32 = 1100.0;
+
+/// The texture blocks that far shapes wear, which have no material of their own: `material_flags::KEEPS`.
+fn far_looks_wear(shard: &Shard<'_>) -> Vec<TexRef> {
+    let mut worn = Blocks::new();
+    for look in material_flags::KEEPS {
+        let Some(m) = shard.materials.iter().find(|m| m.flags & look != 0) else { continue };
+        for (&t, &turns) in m.textures.iter().zip(&m.turns) {
+            let Some(t) = shard.textures.get(t as usize).filter(|_| turns != 0) else { continue };
+            add_mips(&mut worn, shard, t, f32::from(t.width.max(t.height)) * half_to_f32(turns) / STRETCH);
+        }
+    }
+    let mut list: Vec<_> = worn.into_iter().map(|(block, (tiles, reach))| TexRef { block, reach: reach.min(FAR_LOOK_END), tiles }).collect();
+    list.sort_by(|a, b| b.reach.total_cmp(&a.reach));
+    list
+}
 
 /// The texture blocks that the zone's skies wear.
 fn skies_wear(shard: &Shard<'_>) -> Vec<TexRef> {

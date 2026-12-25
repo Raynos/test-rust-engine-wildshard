@@ -1,4 +1,4 @@
-export { defineZone, far, kind, pulse, solid, Space, takesShade, throwsShade, Zone } from './author.ts';
+export { castsShadow, defineZone, far, kind, pulse, solid, Space, takesShade, throwsShade, Zone } from './author.ts';
 export type {
   FieldOptions, FogOptions, GroundOptions, Leaving, LightOptions, OpeningOptions, Placement, Pulse, RideOptions, RouteOptions, ScatterOptions, SkyOptions, SolidOptions, SpaceOptions, SunOptions, Swap,
   ZoneDefinition, ZoneIdentity,
@@ -24,7 +24,7 @@ export { keepShade, lightOn } from './shade.ts';
 export type { PointLight, ShadeOptions, ShadeReport } from './shade.ts';
 export { LiveValue, surface, SurfaceMaterial, wgsl } from './shader.ts';
 export type { ParamSlot, ParamValue, Shader, SurfaceOptions, WgslOptions } from './shader.ts';
-export { image, paint, pixels } from './texture.ts';
+export { exact, image, paint, pixels } from './texture.ts';
 export type { TextureOptions } from './texture.ts';
 export type { LooseOptions } from './loose.ts';
 export type { Water, WaterOptions } from './water.ts';

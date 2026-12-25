@@ -4,14 +4,16 @@ One page, one WebAssembly file, two workers. Rust draws every frame in a worker;
 only passes on the mouse and keys.
 
 ```sh
-web/build.sh                 # builds everything into dist/ (about 40 s from nothing)
+web/build.sh                 # builds everything into dist/ (from nothing: minutes, see below)
 web/build.sh target-gpu/try  # or into another folder
 web/run.sh                   # serves dist/ and prints the address
 web/run.sh --port 8300 --mbps 50 --latency-ms 30   # a slower line
 ```
 
 You need Rust from `rust-toolchain.toml`, `wasm-bindgen` 0.2.130 and `wasm-opt`
-(`brew install binaryen`). The server listens on this Mac only. `--data out` is the folder
+(`brew install binaryen`). From nothing, `web/build.sh` took about 9 minutes on 25 December 2026, with
+four compilers at the lowest priority on a busy Mac: 7 to compile and 2 for `wasm-opt`. The first `web/run.sh` also
+builds the server, over 2 minutes there. On a quiet Mac both are shorter; nobody has timed that lately. The server listens on this Mac only. `--data out` is the folder
 it serves under `/data/`.
 
 One source tree, one build folder. Cargo tells what is new by the files' times and not by where they are.
@@ -21,7 +23,12 @@ own. `web/build.sh` warns when the last build in the folder came from somewhere 
 `.tables` hold a fingerprint of the code, and `tools/pages/prepare.ts` stops when the page's is another one.
 
 An address without options opens the one world, `data/world.wsworld`. `?zone=glowfen` draws single
-zones; see below. With `?mode=scene` and no zone or world the page draws a made-up test world of
+zones; see below. For that, `out/glowfen.wshard` is enough, as `wshard build glowfen` writes it.
+Online the world's files and the tables have the release in their names, such as
+`world-43.wsworld` and `village-43.tables`, so that the page of the release before goes on finding
+its own. `tools/pages/names.ts` has the number and says how long old names stay; the page reads the
+ending from `<meta name="made">`, which only a page that goes online has.
+With `?mode=scene` and no zone or world the page draws a made-up test world of
 12 zones: 4 million triangles, about half of
 them in view, in 48 draw calls with 48 different pipelines. It is built as real geometry
 pages, so shard files take the same path.

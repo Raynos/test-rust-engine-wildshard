@@ -306,6 +306,12 @@ impl PipelineManager {
         self.scheduler.state(h)
     }
 
+    /// The name and the code of a group that is there or coming.
+    pub(crate) fn code(&self, h: Handle) -> Option<(u64, &JsString)> {
+        let name = self.scheduler.key(h)?.content;
+        Some((name, self.code[h.index()].as_ref()?))
+    }
+
     /// The pipeline, if it is ready, marked as used this frame.
     pub fn draw_with(&mut self, h: Handle, frame: u64) -> Option<&GpuRenderPipeline> {
         if self.scheduler.state(h) != State::Ready {

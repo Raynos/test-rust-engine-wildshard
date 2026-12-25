@@ -13,6 +13,7 @@ import type { AddressInfo } from 'node:net';
 import { extname, join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { createGzip } from 'node:zlib';
+import { givenOut } from './names.ts';
 import { online, renamed } from './online.ts';
 
 const TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'application/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8', '.wasm': 'application/wasm', '.webp': 'image/webp', '.m4a': 'audio/mp4', '.mp3': 'audio/mpeg', '.png': 'image/png', '.jpg': 'image/jpeg' };
@@ -41,10 +42,11 @@ export async function serve(dist: string, data: string, work: string, card = tru
     const size = text?.length ?? s.size;
     files.set(name, { path: text ? undefined : path, text, size, packedSize: 0, tag: `${Math.floor(s.mtimeMs).toString(16)}-${size.toString(16)}`, changed: s.mtime.toUTCString() });
   };
-  for (const n of readdirSync(dist)) add(n, join(dist, n));
-  for (const n of readdirSync(data)) if (/\.(wshard|wsworld|kinds|winds|water|carries|ways|tables|wshero|m4a|json|bin)$/.test(n)) add(`data/${n}`, join(data, n));
   // The folder of a page that is online already, as `prepare.ts` left it, goes out as it is.
-  const pages = existsSync(join(dist, 'isolate.js')) ? Object.fromEntries(['index.html', 'page.html', 'isolate.js'].filter((n) => files.has(n)).map((n) => [n, readFileSync(join(dist, n), 'utf8')])) : online(dist, data);
+  const ready = existsSync(join(dist, 'isolate.js')), given = givenOut(data);
+  for (const n of readdirSync(dist)) add(n, join(dist, n));
+  for (const n of readdirSync(data)) if (/\.(wshard|wsworld|kinds|winds|water|carries|ways|tables|wshero|m4a|json|bin)$/.test(n)) add(`data/${ready ? n : given(n)}`, join(data, n));
+  const pages = ready ? Object.fromEntries(['index.html', 'page.html', 'isolate.js'].filter((n) => files.has(n)).map((n) => [n, readFileSync(join(dist, n), 'utf8')])) : online(dist, data);
   // The page's workers get an ear, and it has to know them as they are then.
   for (const [n, f] of files) if (/(worker|download)[^/]*\.js$/.test(n)) {
     const text = Buffer.from(`${ear}\n${readFileSync(f.path!, 'utf8')}`);

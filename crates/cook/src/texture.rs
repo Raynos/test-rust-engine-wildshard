@@ -4,6 +4,7 @@ use crate::wspack::{Pack, Result, Wrap};
 use glam::{Vec2, Vec4};
 use format::types::{Texture, TextureMip, codec_id};
 use format::write::{PackedSegment, ShardParts};
+use format::zone::texture_form;
 use rayon::prelude::*;
 
 pub struct Mip {
@@ -18,6 +19,8 @@ pub struct Picture {
     pub repeat: bool,
     pub srgb: bool,
     pub layers: usize,
+    /// Numbers in one channel, stored without loss: `texture_form::EXACT8`.
+    pub exact: bool,
 }
 
 pub struct Pictures(pub Vec<Picture>);
@@ -53,6 +56,7 @@ impl Pictures {
                     repeat: t.wrap == Wrap::Repeat,
                     srgb: t.srgb,
                     layers: t.layers as usize,
+                    exact: t.exact,
                 })
             })
             .collect::<Result<Vec<_>>>()
@@ -160,7 +164,8 @@ impl Picture {
         (rgba, used)
     }
     fn tile(&self, sheet: &Sheet) -> Vec<u8> {
-        blocks(&self.texels(sheet).0).flatten().collect()
+        let texels = self.texels(sheet).0;
+        if self.exact { numbers(&texels) } else { cooked(&texels) }
     }
 }
 
@@ -231,6 +236,7 @@ fn cut(pictures: &Pictures, pack: &Pack, out: &mut ShardParts) -> Vec<Sheet> {
             first_mip,
             average: p.average().to_array(),
             first_tail_mip: first_tail as u32,
+            form: if p.exact { texture_form::EXACT8 } else { texture_form::ASTC4 },
             ..Default::default()
         });
     }
@@ -256,6 +262,10 @@ fn blocks(texels: &[[u8; 4]]) -> impl Iterator<Item = [u8; 16]> {
 pub fn cooked(texels: &[[u8; 4]]) -> Vec<u8> {
     blocks(texels).flatten().collect()
 }
+/// The same for a picture of numbers: its one channel.
+pub fn numbers(texels: &[[u8; 4]]) -> Vec<u8> {
+    texels.iter().map(|t| t[0]).collect()
+}
 /// Was this tile made from these texels?
 pub fn is_tile(texels: &[[u8; 4]], tile: &[u8]) -> bool {
     blocks(texels).flatten().eq(tile.iter().copied())
@@ -271,7 +281,7 @@ pub fn sources(pictures: &Pictures, pack: &Pack) -> Vec<crate::picture::Texels> 
     let one = |s: &Sheet| {
         let p = &pictures.0[s.texture];
         let (source, used) = p.texels(s);
-        crate::picture::Texels { source, used, opacity: p.srgb }
+        crate::picture::Texels { source, used, opacity: p.srgb, exact: p.exact }
     };
     sheets.par_iter().map(one).collect()
 }

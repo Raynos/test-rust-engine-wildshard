@@ -5,6 +5,7 @@ import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { zstdDecompressSync } from 'node:zlib';
+import { MADE, named, lying } from './names.ts';
 
 const START = '<script type="module">', CHARSET = '<meta charset="utf-8">', here = import.meta.dirname, read = (name: string) => readFileSync(join(here, name), 'utf8');
 const once = (text: string, what: string, name: string) => { if (text.split(what).length !== 2) throw new Error(`${name} should have exactly one ${what}`); };
@@ -57,23 +58,23 @@ export function online(dist: string, data: string): Record<string, string> {
   const begin = readdirSync(data).filter((n) => /^begin\..*\.bin$/.test(n)).map((n) => `data/${n}`);
   if (begin.length > 1) throw new Error(`${data} has ${begin.length} begin files, and only one can be the right one: ${begin.join(' ')}`);
   // The page knows the file by its name before it asks, so it can see on its disk whether it has it already.
-  const named = begin.length ? `${CHARSET}\n<meta name="begin" content="${begin[0]}">` : CHARSET;
+  const heads = `${CHARSET}\n<meta name="made" content="${MADE}">${begin.length ? `\n<meta name="begin" content="${begin[0]}">` : ''}`;
   once(html, CHARSET, 'index.html');
-  const world = join(data, 'world.wsworld'), zones = existsSync(world) ? zonesOf(readFileSync(world), data) : null;
+  const world = lying(data, 'world.wsworld'), zones = existsSync(world) ? zonesOf(readFileSync(world), data) : null;
   // Each address in the page names the file's content too: Safari takes what it has in memory without asking anybody,
   // for ten minutes, and that may be of the last release.
-  const own = filesOf(dist), ofWorld = zones ? ['data/world.wsworld', 'data/world.kinds'].filter((n) => existsSync(join(data, n.slice(5)))) : [];
+  const own = filesOf(dist), ofWorld = zones ? ['world.wsworld', 'world.kinds'].filter((n) => existsSync(lying(data, n))) : [];
   // Heroes and music are kept too, but nobody asks for one ahead of time.
   const late = readdirSync(data).filter((n) => LATE.test(n)).map((n) => `data/${n}`);
-  const kept = { ...own, ...Object.fromEntries([...ofWorld, ...late].map((n) => [n, hashOf(readFileSync(join(data, n.slice(5))))])) };
+  const kept = { ...own, ...Object.fromEntries([...ofWorld.map((n) => [`data/${named(n)}`, lying(data, n)]), ...late.map((n) => [n, join(data, n.slice(5))])].map(([n, path]) => [n, hashOf(readFileSync(path!))])) };
   const files = `\n<script type="application/json" id="files">${JSON.stringify(kept)}</script>`;
   const address = (name: string) => (own[name] ? `${name}?v=${own[name]}` : name);
   const list = zones ? `\n<script type="application/json" id="zones">${JSON.stringify(zones).replaceAll('<', '\\u003c')}</script>` : '';
-  const first = [...FIRST.filter((n) => n === 'page.html' || existsSync(join(dist, n))).map(address), ...(begin.length ? begin : ofWorld.length ? ofWorld : ['data/world.wsworld'])];
+  const first = [...FIRST.filter((n) => n === 'page.html' || existsSync(join(dist, n))).map(address), ...(begin.length ? begin : (ofWorld.length ? ofWorld : ['world.wsworld']).map((n) => `data/${named(n)}`))];
   return {
     'index.html': opens.replace(empty, () => wait),
     // Without shared memory the engine can't run, and the loading screen says so.
-    'page.html': html.replace(/"\.\/([\w/-]+\.\w+)"/g, (_, name) => `"./${address(name)}"`).replace(CHARSET, () => named + files + list).replace(START, `${START}\n  if (!crossOriginIsolated) await new Promise(() => {});`),
+    'page.html': html.replace(/"\.\/([\w/-]+\.\w+)"/g, (_, name) => `"./${address(name)}"`).replace(CHARSET, () => heads + files + list).replace(START, `${START}\n  if (!crossOriginIsolated) await new Promise(() => {});`),
     'isolate.js': js.replace(none, `const BEGIN = ${JSON.stringify(first)};`).replace(empty, () => wait),
   };
 }

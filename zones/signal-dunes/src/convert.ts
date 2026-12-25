@@ -1,7 +1,7 @@
 // Turns what the room built into what the engine can carry. The room hides twenty stuffs behind one number on each point; here every
 // shape is split by that number, and each part gets the short shader that draws its stuff.
 import { BufferAttribute, BufferGeometry, Color, Matrix4, Mesh, ShaderLib, Vector3, type Material, type Object3D, type Texture } from 'three';
-import type { SurfaceMaterial } from '@engine2/sdk';
+import { castsShadow, type SurfaceMaterial } from '@engine2/sdk';
 import { kiteMaterial } from '../shaders/kite.ts';
 import { barkMaterial, castingMaterial, frondMaterial, greenMaterial, poolMaterial } from '../shaders/palms.ts';
 import { propMaterial } from '../shaders/props.ts';
@@ -52,11 +52,14 @@ const visible = (o: Object3D): boolean => { for (let p: Object3D | null = o; p; 
 export function convert(room: Room, maps: Maps, add: (m: Mesh) => void, cuts?: Record<Side, Cut[]>): Report {
   const report: Report = {}, made = new Map<string, SurfaceMaterial>(); room.scene.updateMatrixWorld(true);
   const once = (key: string, make: () => SurfaceMaterial): SurfaceMaterial => { let m = made.get(key); if (!m) made.set(key, (m = make())); return m; };
+  /** Whether the mesh at hand throws a shadow in the room: into three's own sun map, or into the room's second one for what stands far. The Sleeper's stones do it through their batches. */
+  const throws = (o: Object3D): boolean => { if (o.castShadow || o.userData.sunCaster) return true; for (let p: Object3D | null = o; p; p = p.parent) if (p === room.sleeper) return true; return false; };
+  let casts = true;
   const put = (what: string, name: string, whole: BufferGeometry, m: SurfaceMaterial, at: Matrix4): void => {
     const g = clip(whole, at); if (!g) return;
     const mesh = new Mesh(g, m); mesh.name = name; at.decompose(mesh.position, mesh.quaternion, mesh.scale);
     if (cuts && what === 'rock' && g !== whole) cutAt(g, at, cuts);
-    const r = (report[what] ??= { meshes: 0, triangles: 0 }); r.meshes++; r.triangles += g.index!.count / 3; add(mesh);
+    const r = (report[what] ??= { meshes: 0, triangles: 0 }); r.meshes++; r.triangles += g.index!.count / 3; add(casts ? mesh : castsShadow(mesh, false));
   };
   const split = (g: BufferGeometry, by: (first: number, tri: number[]) => string): Map<string, Part> => {
     const parts = new Map<string, Part>(), P = g.getAttribute('position'), I = g.index?.array, n = I ? I.length : P.count;
@@ -70,6 +73,7 @@ export function convert(room: Room, maps: Maps, add: (m: Mesh) => void, cuts?: R
     const mesh = o as Mesh; if (!mesh.isMesh || !visible(mesh)) return;
     // The Sleeper's batches hold every stone of it, also what is hidden at rest, and only their shader puts the stones in place. The stones themselves are in the scene too.
     if (batches.has(mesh)) return;
+    casts = throws(mesh);
     if ((mesh.geometry as BufferGeometry).getAttribute('aPiece')) throw new Error(`signal-dunes: '${mesh.name}' is a batch that its shader puts in place; add it to the batches that are left out, and see that its pieces are drawn`);
     const g = mesh.geometry as BufferGeometry, m = mesh.material as any, name = mesh.name || mesh.parent?.name || 'thing', at = mesh.matrixWorld;
     if (g.getAttribute('aSurf')) return props(name, g, m, at);

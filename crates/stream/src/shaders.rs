@@ -22,10 +22,17 @@ const PAINTED_FROM: f32 = 40.0;
 /// the painted one, so where detail is high it would show, and its near pages would take room and upload.
 pub const OWN_LOOK: f32 = 0.7;
 
+/// TRIAL: so many times as far, as the bits of a float. 0 is as ever. The page's address sets it: `longer`.
+pub static LONGER: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
 /// How far off zones' own shaders draw anything, when a metre of error may show from `reach` metres and
 /// land and copies keep these shares of their distances. Coarser shapes than these have no near pages.
 pub fn live_until(reach: f32, [land, copies]: [f32; 2]) -> f32 {
-    (PAINTED * reach * land.min(copies).min(OWN_LOOK)).clamp(PAINTED_FROM, LIVE_AT)
+    let now = (PAINTED * reach * land.min(copies).min(OWN_LOOK)).clamp(PAINTED_FROM, LIVE_AT);
+    match f32::from_bits(LONGER.load(std::sync::atomic::Ordering::Relaxed)) {
+        n if n > 0.0 => (now * n).min(1100.0),
+        _ => now,
+    }
 }
 
 /// A zone lets go a little further out than it takes hold, so it can't flicker.

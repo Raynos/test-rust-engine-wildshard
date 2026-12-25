@@ -29,7 +29,9 @@ fn surface_ground(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let fy = gy / ${SOIL};
   let sf = ws_tex(m, $soil, xz / ${SOIL}, fx, fy);
   let sm = ws_tex(m, $soil, xz / 23.0 + .37, gx / 23.0, gy / 23.0);
-  let lean = ws_tex(m, $relief, xz / ${SOIL}, fx, fy);
+  // (the relief ends at 70 m, and river stones lie only on the bars, up to 32 m: elsewhere they aren't read)
+  var lean = vec4f(.5);
+  if (p.dist < 70.0) { lean = ws_tex(m, $relief, xz / ${SOIL}, fx, fy); }
   let mot = sf.r * .45 + sm.r * .55;
   let e = slow.g - .5 + (fine.b - .5) * .35;
   // The meadow: under the blades a short dark turf, past them the canopy's own colour.
@@ -57,7 +59,8 @@ fn surface_ground(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let river = step(96.0, xz.y) * step(xz.y, 262.0);
   let bars = @q(.45, what.g + e * .35);
   let sand = mix(mix(${hex(150, 146, 140)}, ${hex(190, 184, 172)}, @q(.5, slow.g + (fine.b - .5) * .3)), ${hex(110, 108, 112)}, @q(.7, fine.g + (slow.r - .5) * .2) * .55);
-  let st = ws_tex(m, $stones, xz / ${STONES}.0, gx / ${STONES}.0, gy / ${STONES}.0);
+  var st = vec4f(.5);
+  if (bars > 0.0 && p.dist < 32.0) { st = ws_tex(m, $stones, xz / ${STONES}.0, gx / ${STONES}.0, gy / ${STONES}.0); }
   c = mix(c, mix(sand, st.rgb * mix(.9, 1.1, slow.b), 1.0 - smoothstep(9.0, 32.0, p.dist)), bars);
   // Rock where it shows through, scree below it, snow on top.
   let rock_v = what.b + e * .4 + (fine.g - .5) * .35;
@@ -105,7 +108,8 @@ fn surface_ground(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let slope = (lean.rg - .5) * 2.0 * near * mix(.35, 1.0, bare) * (1.0 - snow) * (1.0 - rock * .9);
   let n = normalize(p.nrm - vec3f(slope.x, 0.0, slope.y));
   let blades = (1.0 - far) * (1.0 - bare) * (1.0 - snow);
-  let shadow = p.sun * @clouds(p, m) * (1.0 - .4 * blades);
+  var shadow = p.sun;
+  if (shadow > 0.0) { shadow *= @clouds(p, m) * (1.0 - .4 * blades); }
   let ao = 1.0 - line.a * .45;
   let rough = mix(.9, .35, wet * max(bare, silt));
   c = @lit(c, n, mix(.55, .12, bare), 0.0, 0.0, ao, shadow, 0.0, p, z) + @shine(n, rough, ao, shadow, p, z);
