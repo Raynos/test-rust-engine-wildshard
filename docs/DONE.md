@@ -78,8 +78,8 @@ release 42's files, byte for byte. A number from an older release says so.
       places in Brasscap differed, by 500 to 862 pixels. Release 43 isn't
       filmed.
 - [ ] **Still good after 30 minutes.**\
-      Who: Films. When: 26 December, 04:00. Needs: two hours alone at the
-      card, from 00:30.\
+      Who: Films. When: the two hours of memory 26 December, 04:00, the rest
+      has no hour yet. Needs: a count that sees a second source of sound.\
       Proof: one page open for 30 real minutes in each of the ten zones; the
       picture at second 1800 looks as good as at minute 1, no late frames, the
       music unchanged, and memory stops rising within two hours in Village and
