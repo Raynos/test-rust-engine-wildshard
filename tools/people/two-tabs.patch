@@ -1,0 +1,34 @@
+diff --git a/crates/server/src/room.rs b/crates/server/src/room.rs
+index af9a62df..3808c6a6 100644
+--- a/crates/server/src/room.rs
++++ b/crates/server/src/room.rs
+@@ -568,7 +568,13 @@ impl Room {
+         self.first = [NOBODY; LISTS];
+         for (i, slot) in self.slots.iter().enumerate() {
+             let Some(k) = slot.shown() else { continue };
+-            self.packed[i] = k.state.pack(slot.id, now.wrapping_sub(k.at));
++            let mut state = k.state;
++            match std::env::var("FAULT").as_deref() {
++                Ok("away") => state.feet[0] += 2.0,
++                Ok("waves") if state.stance == net::Stance::Waves => state.stance = net::Stance::Plain,
++                _ => {}
++            }
++            self.packed[i] = state.pack(slot.id, now.wrapping_sub(k.at));
+             let first = &mut self.first[list(k.state.cell)];
+             (self.next[i], *first) = (*first, i as u16);
+         }
+diff --git a/crates/server/src/yards.rs b/crates/server/src/yards.rs
+index 1a0573d2..75994cc4 100644
+--- a/crates/server/src/yards.rs
++++ b/crates/server/src/yards.rs
+@@ -428,6 +428,10 @@ impl Yards {
+         to: &mut [u8],
+     ) -> Option<usize> {
+         let until = knows.filter(|k| k.cell == cell).map(|k| k.until);
++        if until.is_none() && std::env::var("FAULT").as_deref() == Ok("late") {
++            *knows = Some(Knows { cell, until: self.clock });
++            return None;
++        }
+         let yard = self.yards.get(&cell);
+         let is_all = until.is_none_or(|u| yard.is_some_and(|y| y.anew > u));
+         let since = if is_all { 0 } else { until.unwrap_or(0) };

@@ -122,6 +122,9 @@ the machine may do other work beside it:
 `tools/people/try.ts` tries the whole way in real browsers on one computer: a page on https, a program in front
 that speaks wss, and the server as above. `tools/people/put-up.test.ts` tries `--send` with a stand-in for ssh.
 
+`tools/people/two-tabs.ts` looks at people in the real page: two tabs and a third that comes later, on foot, on a mount,
+in the water, on a lift, waving and pushing crates, zone by zone, with a film of each.
+
 ## Measured
 
 23 December 2026, MacBook, with much other work on it. Everybody on 400 x 400 m, a quarter of them riding
