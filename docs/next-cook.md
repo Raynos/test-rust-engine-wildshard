@@ -938,9 +938,17 @@ some 40 to 70 m of the player as near shade, and leaves it dark. Ours counts onl
   (104, 31, -236). Counted in the pack: the three cliff shapes have such a back at 170
   places. **Cure, in the source, not built and not cooked yet:** no back at all. The cliffs'
   rock has two sides, so from behind one sees rock, and both sides hold people.
-  **Proof it needs:** the walkers behind the cliffs and the riders' two traps of section 5
-  (a shell with two sides may hold somebody inside its hollow), and pictures of these five
-  places from in front and from behind.
+  **Proof it needs,** all of it on the finished file:
+  - `tools/changed` finds none of the 170 places.
+  - 600 walks with no more stuck than in the file online (12 of 642), and nobody through
+    anything.
+  - Starts set on purpose inside or behind the cliffs, at least 20 of the largest: each gets
+    out on foot, with F or by the rescue. If the hollows catch people, close them at the
+    bottom, inside the hill, and not with slabs outside.
+  - Drawing both sides costs at most 3 % more clusters and triangles at the pinewood than
+    the file online.
+  - The riders' two traps of section 5, and pictures of these five places from in front and
+    from behind.
 - **Cratefall, number 1: no shade from the blocks' bottoms.** Release 40 kept the zone's file
   of 37, because long stretches of its outer cliffs were nearly black, from 30 to 560 m.
   **Why:** the room paints a picture of the shade on its ground from everything that faces
@@ -952,6 +960,24 @@ some 40 to 70 m of the player as near shade, and leaves it dark. Ours counts onl
   source, not built yet:** the bottoms stay, drawn and solid, but don't count for that
   picture. **Proof it needs:** the picture is byte for byte that of 37's pack, by
   `tools/changed`; then pairs from outside at 30, 100, 200 and 560 m.
+- **Sky Reach, too heavy round 500 m.** From 500 m the file that stayed out draws 1,986
+  thousand triangles, 37's 1,486 (+34 %). Weighed by distance, from the two files:
+
+  | From | 37 | New | More |
+  | --- | --- | --- | --- |
+  | 300 m | 3,510 | 3,951 | 13 % |
+  | 450 m | 2,089 | 2,780 | 33 % |
+  | 490 m | 1,613 | 2,188 | 36 % |
+  | 520 m | 1,278 | 1,610 | 26 % |
+  | 600 m | 921 | 1,118 | 21 % |
+  | 750 m | 725 | 848 | 17 % |
+  | 1,000 m | 588 | 718 | 22 % |
+
+  It isn't one joined mesh alone. At 450 m the small loose wood and metal that
+  `src/leave.ts` ends at 500 m makes up 213 of the 690 thousand more, though all of it is
+  about to go; trees make up 51, `world copies` 61 and `world/wood` 43. The mark is at most
+  10 % more. **Not decided and not tried:** a coarser step for what is about to leave, in
+  the cook, or an earlier end in the zone. The second takes things away that 37 shows.
 - **Pine Hollow, the crag's tunnel** (121, 13, -120): in the file that stayed behind, a
   grey-green post covers part of the arch. Most likely it is the new wall of the giant
   tree's wood, where the stair cuts through it (dc04360d: 132 m2 new in the pack, bark with
