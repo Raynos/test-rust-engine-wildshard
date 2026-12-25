@@ -146,6 +146,15 @@ and walls come out as before, line for line.
 Yes when the 1,358 climbs and the 28 are played again on 44's own files with no more than those 2 stuck, and somebody
 has looked at the ledge on `eyrie-3` and the hollow on `hw_scramble`: these two are not cured.
 
+**Safari's engine once loaded the world file again.** Tried on one Mac, going from 42 to 43: on the second visit to 43 it
+fetched `world-43.wsworld`, 0.75 MB, although the first visit had just brought it. That was one visit of one. Chrome kept
+it, and from 41 to 42 Safari's engine did too. Everything worked, it only cost the loading. We don't know whether it was
+chance or comes with the new name. The page's own store and the villagers' worker both ask for this file, and the
+worker goes through the browser's cache alone.
+
+Yes when Safari's engine comes back to an unchanged release five times, each in a new profile, and fetches nothing of the
+world but the small files, about 0.2 MB. If it does fetch more, when the cause is known and cured.
+
 ## The Mac app
 
 It goes to main with this release. Its proofs are being made on its own branch: it remembers where one stood, even after
