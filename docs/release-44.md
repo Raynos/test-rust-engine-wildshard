@@ -1,16 +1,18 @@
 # Release 44
 
-Big white clouds over the village, and nobody hangs on a lift's ledge or a climbing wall any more. The village is cooked
-anew, the nine other zones keep their files.
+Big white clouds over the village, lifts that lose far fewer people, and climbing walls one comes down from again. The
+village is cooked anew, the nine other zones keep their files.
 
 ## In
 
 - **The village has the trailer's clouds.** Large white clouds with grey bellies stand over the horizon, where there were
   thin smears. They drift so slowly that you don't see it. Only the village has them. Their shade on the land isn't there
   yet, so the grass by the path is still lighter than the trailer's. [? price on 44's page]
-- **The signpost and the second hay cart** are back at the village's crossroads. [? in the file, seen in the picture]
-- **Lifts let go of nobody.** When a lift went down past a ledge, whoever stood at the deck's edge could stay behind on it.
-  [? rides wrong before and after, on 44's files]
+- **The signpost, the second hay cart and the well** are back at the village's crossroads, just outside the free way. [? in
+  the file, seen in the picture]
+- **Lifts lose far fewer people.** When a lift went down past a ledge, whoever stood at the deck's edge could stay behind on
+  it. Of 704 rides on eleven lifts 5 still go wrong, instead of 30 with 42's walker. Which ones stands under the known
+  faults
 - **You come down from climbing walls again.** On three walls, two in Nalati and one in Cratefall, you could hang over a
   ledge or a boulder for as long as you pressed S. [? 1,358 climbs, how many still stuck]
 - **The other zones cost what they cost in 42 again.** [? price at Nalati far, Brasscap near, Cratefall near and far]
@@ -31,7 +33,10 @@ anew, the nine other zones keep their files.
 
 ## Known faults
 
-- [? what isn't fully met]
+- **5 of 704 rides on lifts still go wrong.** On Mossgate's root-lift two people on a board, on the outermost rim of the
+  deck, fall 83 and 86 m. They aren't hurt and can ride again. On Cratefall's course-lift three people are pushed 0.52 to
+  0.55 m aside once and ride on. The cure is on 45's list
+- [? what else isn't fully met]
 
 ## Not in, though it was on the list
 
