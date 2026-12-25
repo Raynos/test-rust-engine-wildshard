@@ -1,7 +1,7 @@
 //! Gaps in narrow things: a ring that opens is as near to its first shape as one that doesn't, since what bridges the gap
 //! is a line. But a line isn't drawn.
 
-use glam::{Vec2, Vec3};
+use glam::{UVec2, Vec2, Vec3};
 use rayon::prelude::*;
 
 /// How far round a spot something must be drawn, in half pixels: an outline may lie 1.7 pixels beside its place.
@@ -31,7 +31,7 @@ fn from_side(to: Vec3, fine: &[[Vec3; 3]], now: &[[Vec3; 3]], list: &[usize], sa
     let (right, up) = to.any_orthonormal_pair();
     let flat = |t: &[Vec3; 3]| t.map(|p| Vec2::new(p.dot(right), p.dot(up)) / sample);
     let (lo, hi) = list.iter().flat_map(|&t| flat(&fine[t])).fold((Vec2::MAX, Vec2::MIN), |r, p| (r.0.min(p), r.1.max(p)));
-    let size = (hi - lo).ceil().as_uvec2().saturating_add(glam::UVec2::splat(2 * ROUND as u32 + 1));
+    let size = (hi - lo).ceil().as_uvec2().saturating_add(UVec2::splat(2 * ROUND as u32 + 1));
     let (w, h) = (size.x as usize, size.y as usize);
     if w.saturating_mul(h) > LARGEST {
         return Vec::new();
@@ -131,5 +131,19 @@ mod tests {
         assert!(gaps(&whole, &ring(18), &narrow, 0.05, 2.0).is_empty());
         // What isn't narrow is another rule's.
         assert!(gaps(&whole, &ring(21), &[false; 48], 0.02, 0.5).is_empty());
+    }
+
+    /// A step without any error has pixels without any width, and its picture has no end. Such a step only moves points
+    /// along a plank that stays where it is, so there is no gap to find, and the cook must not stop on it.
+    #[test]
+    fn a_step_without_error_has_no_gaps() {
+        // Six pieces in a row, 6 cm wide. Then the points between them slide along it.
+        let plank = |slid: f32| -> Vec<[Vec3; 3]> {
+            let at = |i: usize, y: f32| Vec3::new(i as f32 + if i % 6 == 0 { 0.0 } else { slid }, y, 0.0);
+            (0..6).flat_map(|i| [[at(i, 0.0), at(i + 1, 0.0), at(i + 1, 0.06)], [at(i, 0.0), at(i + 1, 0.06), at(i, 0.06)]]).collect()
+        };
+        for pixel in [0.0, f32::MIN_POSITIVE, 1e-12] {
+            assert_eq!(gaps(&plank(0.0), &plank(0.5), &[true; 12], pixel, 0.5), [0u32; 0], "{pixel}");
+        }
     }
 }
