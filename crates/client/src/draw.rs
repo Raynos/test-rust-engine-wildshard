@@ -1559,6 +1559,12 @@ impl App {
         }
         let Some(w) = &self.world else { return };
         let s = w.stats();
+        #[cfg(feature = "count")]
+        {
+            let (groups, px) = w.missing();
+            self.put(Now::Missing, groups as f64);
+            self.put(Now::MissingPx, px as f64);
+        }
         let seats = w.seats_taken();
         let ahead = self.camera.looks_at();
         let kind = |cell| w.kind_at(cell).map_or(0.0, |k| (k + 1) as f64);
