@@ -15,7 +15,9 @@ Dunes gets new shader texts, and the eight other zones keep their files.
     triangles. Not measured at a phone's size
 - **Thin straw.** The haystack and the hay on the carts are round piles with thin single straws, where there were thick
   spikes with gaps between them. Over the doors the straw's edge hangs down in single straws instead of a row of teeth
-- **The signpost, the second hay cart and the well** are back at the village's crossroads, just outside the free way
+- **The signpost, the second hay cart and the well** are back at the village's crossroads, just outside the free way. So the
+  signpost stands a little farther along than the trailer's, closer to the big house, and in the walk-in film the camera
+  passes it a moment later
 - **Lifts lose far fewer people.** When a lift went down past a ledge, whoever stood at the deck's edge could stay behind on
   it. Of 704 rides on eleven lifts 5 still go wrong, instead of 30 with 42's walker. Which ones stands under the known
   faults
