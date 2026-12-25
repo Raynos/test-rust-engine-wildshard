@@ -11,9 +11,15 @@ fn @hash1(x: f32) -> f32 { return ws_hash2(vec2f(x, 7.31)); }
 fn @field(m: MaterialRow, q: vec3f, n: vec3f, px: f32) -> f32 {
   var a = n * n;
   a = a * a;
+  // a side is read only where it has a fiftieth of the look
+  a *= step(vec3f(.02 * (a.x + a.y + a.z)), a);
   a = a / max(.001, a.x + a.y + a.z);
   let g = vec2f(px, 0.0);
-  return ws_tex(m, $plate, q.zy, g, g.yx).g * a.x + ws_tex(m, $plate, q.xz, g, g.yx).g * a.y + ws_tex(m, $plate, q.xy, g, g.yx).g * a.z;
+  var f = 0.0;
+  if (a.x > 0.0) { f += ws_tex(m, $plate, q.zy, g, g.yx).g * a.x; }
+  if (a.y > 0.0) { f += ws_tex(m, $plate, q.xz, g, g.yx).g * a.y; }
+  if (a.z > 0.0) { f += ws_tex(m, $plate, q.xy, g, g.yx).g * a.z; }
+  return f;
 }
 fn @rock(p: PixelIn, m: MaterialRow, q: vec3f, n1: f32, n2: f32, n3: f32, px: f32) -> vec3f {
   let tint = fract(p.uv.x * .5) * 2.0;
@@ -104,10 +110,11 @@ fn surface_ground(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
     albedo = mix(albedo, $dirt * vec3f(.413, .321, .231) * (.42 + .95 * tuft), soil * (1.0 - smoothstep(.77, 1.0, fringe)));
   }
   var ao = p.uv.y;
-  let wash = ws_tex(m, $plate, xz * .022, p.ddx_pos.xz * .022, p.ddy_pos.xz * .022);
+  let close = (1.0 - smoothstep(22.0, 65.0, p.dist)) * smoothstep(.63, .89, n.y);
+  var wash = vec4f(.5);
+  if (max(rockM, pathM) < 1.0 || close * pathM > 0.0) { wash = ws_tex(m, $plate, xz * .022, p.ddx_pos.xz * .022, p.ddy_pos.xz * .022); }
   let till = smoothstep(.31, .72, wash.r + .24 * n2 - .11);
   albedo *= mix(mix(vec3f(.40, .71, .57), vec3f(1.02, .83, .46), till), vec3f(1.0), max(rockM, pathM));
-  let close = (1.0 - smoothstep(22.0, 65.0, p.dist)) * smoothstep(.63, .89, n.y);
   if (close > 0.0) {
     let uv = xz / 8.0;
     let dx = p.ddx_pos.xz / 8.0;
@@ -124,7 +131,7 @@ fn surface_ground(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
     let stones = mix(.6, 1.0, pathM) * close;
     albedo *= mix(vec3f(1.0), mix(vec3f(.56, .45, .41), vec3f(1.15, 1.09, .98), mud), pathM * close * .67);
     albedo *= mix(1.0, pebble + .26 * (grain.g - .5) + .19 * (grit.g - .5), stones);
-    if ($wheelUV.z > 0.0) {
+    if ($wheelUV.z > 0.0 && pathM > 0.0) {
       let c = (xz - $wheelUV.xy + (grit.rg - .5) * .067) * $wheelUV.zw;
       let rut = ws_tex(m, $wheels, c, p.ddx_pos.xz * $wheelUV.zw, p.ddy_pos.xz * $wheelUV.zw).r * pathM * close * smoothstep(.12, .67, 1.0 - body) * (.846 + .33 * grain.g);
       albedo *= 1.0 - rut * vec3f(.42, .52, .55);
