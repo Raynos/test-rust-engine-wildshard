@@ -751,6 +751,8 @@ pub struct Brain {
     snap_until: f64,
     /// Since a jump, until all is there: nobody has seen this place yet, so quality needn't slide.
     pub(crate) settling: bool,
+    /// Seconds that the camera has neither moved nor turned.
+    pub(crate) rested_s: f32,
     /// Was the picture good enough to fly once since the last jump?
     pub(crate) landed: bool,
     /// Seconds since the frame before, at most a tenth.
@@ -1020,6 +1022,7 @@ impl Brain {
             loads: 0.0,
             blur: 0.0,
             blur_at: 0.0,
+            rested_s: 0.0,
             settling: true,
             landed: false,
             dt: 0.0,
@@ -1330,6 +1333,7 @@ impl Brain {
             self.start_coarse();
         }
         self.snap = i.now < self.snap_until;
+        self.count_rest(&i.cam);
         self.cam = i.cam;
         // How fast the nearest surface is coming, for each metre flown.
         if self.jump || self.moved > 500.0 {
