@@ -14,10 +14,10 @@ December, 15:45, and those who do the work haven't confirmed them yet. What isn'
 | Engine and page: last change on main | 26 December, 22:00 |
 | Zones: last cooked file ready | 27 December, 09:00 |
 | All checks on the final files | 27 December, 09:00 to 15:00 |
-| Online | 27 December, 16:00 |
+| Online | 27 December, 17:15 |
 
 The 48 hours without a new error begin anew with each release. 44.1 went online on 25 December at 17:12, so they run
-until 27 December at 17:12. So 45 either waits until then, an hour and a quarter longer than planned above, or that box in [DONE.md](DONE.md) starts over with 45.
+until 27 December at 17:12, and 45 goes up right after. Earlier only for a hole or a fall.
 
 **First, the headline.** It gets the graphics card and the processor before everything else.
 
