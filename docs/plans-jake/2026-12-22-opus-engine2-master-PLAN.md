@@ -827,6 +827,22 @@ Nothing is open. All settled on 2026-12-22:
 
 Newest first. Each line says what the plan said, what happened, and what replaced it.
 
+- **2026-12-24, loading follows what is shown, not only what is wanted.** When the memory for land and models got nearly
+  full, the goal turned coarser at once, but the picture kept its finer detail for a while. Whatever came into view just
+  then was missing, for almost a second at one place in Sky Reach. The counter for such gaps had the same blind spot and
+  found 40 of 477 pieces taken away on purpose; the new one finds all of them. So the earlier gap counts don't hold.
+  The cure: what is in view loads for the detail shown, and only what is out of view follows the coarser goal. It is
+  written and being measured; release 40 waits for the result.
+- **2026-12-24, a fast flight can run into the web host's limit.** Flying off right after "Fly early" asks for about 6,000
+  pieces in 160 seconds, twice a calm visit. In a test with a server that refuses after 1,500, the page went on by itself
+  and was whole in the end, but it didn't say why it waited, and whoever landed hung in the air for 13 and 41 seconds.
+  For 40: the page says so, and the ground comes first after a pause. For 41: fewer requests, and the ground fetched on
+  the way. That last part was meant for 40, but a test on the ten real zone files was red: a landing needs up to 95
+  pieces straight below, not a few, so they have to be asked for in groups.
+- **2026-12-24, the server for other people goes onto Jake's own machine.** The plan had it as a late step with a machine of
+  its own. It runs there now, not yet reachable from outside; its own address is still to come.
+- **2026-12-24, whoever gets under the ground gets out again.** Closed models stop most of it; for the rest the walker is to
+  be put back on the ground after a few seconds. Cratefall's crag blocks also got a bottom. Not tested to the end yet.
 - **2026-12-24, all ten zones get cooked once more, together.** Late faults turned up one zone at a time, and each cure
   wanted a cook of its own. Instead every change to a zone went onto main first (`docs/next-cook.md` lists them), the
   zones are frozen at `fa63af48`, and one version of the cook makes all ten. Mossgate comes first, as proof. What the cook

@@ -30,6 +30,17 @@ was a first one. Four times in one night a yes came from too few looks.
       some.
 - [ ] **No flicker in leaves, smoke and mist.** Proof: ten still seconds in
       each zone differ only where something moves.
+- [ ] **Still good after 30 minutes.** Proof: one page open for 30 real minutes
+      in each of the ten zones; the picture at second 1800 looks as good as at
+      minute 1, no late frames, the music unchanged, and memory stops rising
+      within two hours in Village and Sky Reach (after the browser has tidied
+      up). Faults put in on purpose turn red. `63bc7c7f`, 10 places in 10
+      zones: nothing builds up in the picture, no late frames, the music is
+      the same. Still open: the page's memory rose from 686 to 716 MB on
+      average, and it isn't known where that stops. At second 1800 the water
+      is wrong at three places (`81cb582c`): Mossgate's mill race, Brasscap's
+      river and Pine Hollow's waterfall. They are checked on the recooked
+      files. A second source of sound put in on purpose wasn't counted.
 
 ## Size and loading
 
