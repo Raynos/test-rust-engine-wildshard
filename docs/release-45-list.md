@@ -178,10 +178,14 @@ than with the file that is online.
   foot and a ledge 3 m above. Unharmed, and they can ride again.
 - Three people who stand in the middle of Cratefall's course-lift are pushed 0.52 to 0.55 m aside once, on the first way
   up. Half a metre is the limit. Cratefall's new file has none of the three.
-- Not explained yet: a test walker that stepped onto the root-lift at its foot lost it on the way up in 5 of 16 tries.
-  Perhaps that is how it steps on, perhaps a real fault. This comes first.
+- A test walker that stepped onto the root-lift at its foot lost it on the way up in 5 of 16 tries. **That is real, and it
+  is the same fault as the two boards:** they stand outside the rail. The rail runs straight from post to post, so in the
+  middle between two posts up to 0.35 m of deck lie outside it. Whoever comes from the side without the gap gets onto that
+  strip, the rail holds them there, and at a height of -67 m the shaft wipes them off. All who came in by the gap were kept.
+  The cure is the zone's: something solid but unseen round the deck's edge, from post to post, with the gap left open. It
+  needs a cook of Mossgate. Not built yet.
 
-Yes when that is explained, the 704 rides and the root-lift's 64 have none wrong by the rules in [DONE.md](DONE.md), and
+Yes when nobody can stand outside that rail, the 704 rides and the root-lift's 64 have none wrong by the rules in [DONE.md](DONE.md), and
 the film shows all 11 lifts for one whole round each.
 
 Places where a ride gets caught, found on release 42's files (`eb985ad1`) without a page, in each zone's own metres:
