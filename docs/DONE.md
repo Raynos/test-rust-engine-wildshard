@@ -457,12 +457,10 @@ people to have it, it still needs the signing key.
       `3867e1f2`, with the Village's and Mossgate's files swapped, both turned
       red, and Nalati, unchanged, stayed right. Not tested: the way to the
       loudspeaker, and whether a visit was a first one.
-- [ ] **It says what went wrong** and starts again after the graphics card is
-      lost.\
-      Who: Release. When: 25 December, 21:20. Needs: the app's cure
-      (`2d6d8789`) on main; everything else is there.\
-      Proof: both faults made on purpose.
-      On `2d6d8789`, 25 December, with release 44.1's world and without a
+- [x] **It says what went wrong** and starts again after the graphics card is
+      lost. Proof: both faults made on purpose.
+      `7b5eca5d` on main; the build that was looked at is `2d6d8789`, with the
+      same three files. 25 December, with release 44.1's world and without a
       window: 16 runs, all right, in 4 of 10 zones, and the pictures looked at.
       With nothing damaged the app says nothing.
       Files: the Village's file missing, cut in half or damaged, its tables
@@ -478,7 +476,6 @@ people to have it, it still needs the signing key.
       and tables missing, for the Village and for Glowfen. The losses were made
       up by a switch for tests; no real card was lost. "Get it anew" names no
       address, because there is no download yet.
-      Missing: the cure on main.
 - [ ] **Smooth:** 120 pictures a second without a late one for 10 minutes over
       all ten zones.\
       Who: Mac app, then Jake. When: waits for Jake: the yes to a window on
