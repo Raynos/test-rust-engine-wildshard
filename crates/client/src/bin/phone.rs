@@ -237,6 +237,7 @@ mod native {
                 config.tile_limit = (config.tile_slots as f32 * f) as u32;
             }
             (config.gaps_most, config.gaps_floor, config.gaps_up_to) = tries.gaps;
+            config.shown_loads = std::env::args().any(|a| a == "--shown");
             // Rule 0: as before the cure. 1: in turns. 2: at rest, from free pages.
             config.fill_gaps = [stream::Fill::Moved, stream::Fill::InTurns, stream::Fill::AtRest][tries.rule.min(2) as usize];
             let mut brain = Brain::new(config, world)?;

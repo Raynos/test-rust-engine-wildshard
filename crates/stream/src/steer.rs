@@ -1230,7 +1230,13 @@ impl Brain {
         let pools = self.fullest(3);
         self.loads = if pools > POOLS_FULL { self.aims } else { self.aims.min(self.down) };
         self.soft_load = self.soft_at(self.loads);
+        self.see_shown();
         self.soft_least = self.soft_at(self.aims.max(self.down));
+    }
+
+    /// What comes into view while the picture slides towards less must be there as finely as the rest is still shown.
+    fn see_shown(&mut self) {
+        self.soft_seen = if self.cfg.shown_loads && self.winners.by_view { self.soft_at(self.loads.min(self.down)) } else { self.soft_load };
     }
 
     /// Thresholds moved, so any sleeper may be wrong. Wake them; the budget spreads it.
@@ -1254,6 +1260,7 @@ impl Brain {
         (self.down, self.glide) = (down, down);
         [self.stats.quality, self.stats.models] = detail_at(down);
         self.soft = self.soft_at(down);
+        self.see_shown();
         let there = down == self.aims;
         if there {
             self.sizes.changed_at = self.now;

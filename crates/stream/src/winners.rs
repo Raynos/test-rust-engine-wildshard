@@ -237,6 +237,12 @@ impl Brain {
         if self.winners.on { far.max(self.ladder(reach)) } else { far }
     }
 
+    /// The distance within which something is loaded.
+    #[inline]
+    pub(crate) fn loads_from(&self, reach: [f32; 2], seen: bool) -> f32 {
+        self.far(if seen { &self.soft_seen } else { &self.soft_load }, reach, seen)
+    }
+
     /// Something that is seen can't be drawn before all its coarser groups are. Some of them may hide
     /// behind other things, so nobody else asks for them.
     pub(crate) fn call(&mut self, id: u32) {

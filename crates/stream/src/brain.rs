@@ -154,6 +154,8 @@ pub struct Config {
     /// Trial: so many look again in a picture, and the least degrees that one sleeps.
     pub gaps_most: usize,
     pub gaps_floor: f32,
+    /// Trial: what is in view loads for the detail that is shown.
+    pub shown_loads: bool,
     pub gaps_up_to: f32,
     /// The least and the most halvings of its distance that it gives.
     pub behind: [f32; 2],
@@ -211,6 +213,7 @@ impl Config {
             fill_gaps: Fill::InTurns,
             gaps_most: 256,
             gaps_floor: 0.0,
+            shown_loads: false,
             gaps_up_to: 0.95,
             behind: crate::winners::BEHIND,
             sabotage: Sabotage::None,
@@ -770,6 +773,8 @@ pub struct Brain {
     pub(crate) soft: Soft,
     /// The same for what loads, which is ahead of what is shown.
     pub(crate) soft_load: Soft,
+    /// For what is in view: never less than what is shown.
+    pub(crate) soft_seen: Soft,
     /// The coarsest of what is shown and what is aimed at.
     pub(crate) soft_least: Soft,
     /// How far down the ladder of `steer.rs` the picture is, where it should be, and where
@@ -1003,6 +1008,7 @@ impl Brain {
             reach: cfg.reach(),
             soft: Soft::NONE,
             soft_load: Soft::NONE,
+            soft_seen: Soft::NONE,
             soft_least: Soft::NONE,
             stands: vec![Stands::default(); costs.len()],
             nearest: Nearest::new(),

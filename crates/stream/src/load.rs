@@ -384,7 +384,7 @@ impl Brain {
     /// What `wanted` says then. The clamps and the order of the sums are the same, so the last bit is too.
     #[inline]
     fn round_wanted(&self, d: f32, [reach, cap]: [f32; 2], lead: f32, [have, seen]: [bool; 2]) -> (bool, f32) {
-        let reach = self.far(&self.soft_load, [reach, cap], seen).min(f32::MAX);
+        let reach = self.loads_from([reach, cap], seen).min(f32::MAX);
         let lead = if seen { lead } else { lead.min(reach) };
         let keep = if have { reach * 0.02 + 4.0 } else { 0.0 };
         let gap = d - ((reach + lead).min(f32::MAX) + keep);
@@ -407,7 +407,7 @@ impl Brain {
     fn wanted(&self, [eye, path]: [f32; 2], [reach, cap, held]: [f32; 3], lead_s: f32, [have, seen]: [bool; 2]) -> (bool, f32) {
         let held = loads_to(held);
         let mut lead = lead_s * self.stats.margin * self.top;
-        let reach = self.far(&self.soft_load, [reach, cap], seen).min(held);
+        let reach = self.loads_from([reach, cap], seen).min(held);
         if !seen {
             lead = lead.min(reach);
         }
@@ -428,7 +428,7 @@ impl Brain {
         let seen = !n.is(UNSEEN) || !self.winners.by_view;
         let on = n.is(ON);
         // What is drawn needs them, whatever it is held for.
-        let own = if on { f32::MAX } else { self.far(&self.soft_load, [n.reach, n.cap], seen).min(loads_to(self.held_worn(n, false))) };
+        let own = if on { f32::MAX } else { self.loads_from([n.reach, n.cap], seen).min(loads_to(self.held_worn(n, false))) };
         let live = self.live[1];
         let (gap, lead) = (box_dist(at, &n.bx).max(self.nearest(at, n.cell, n.group, false)), self.live_lead);
         let gap = gap - live.min(own) - lead - if have { 4.0 } else { 0.0 };
@@ -932,7 +932,7 @@ impl Brain {
     fn need_at(&self, who: u32, reach: f32) -> f64 {
         let n = &self.nodes[who as usize];
         let at = self.local(n.cell);
-        let reach = self.far(&self.soft_load, [reach, n.cap], !n.is(UNSEEN)).min(self.held(n));
+        let reach = self.loads_from([reach, n.cap], !n.is(UNSEEN)).min(self.held(n));
         let least = self.nearest(at, n.cell, n.group, false);
         let mut t = (box_dist(at, &n.bx).max(least) - reach) / self.top;
         if t > 0.0 {
@@ -1291,7 +1291,7 @@ mod tests {
             for &behind in fades {
                 (b.winners.behind, b.winners.fade) = (behind, (-behind).exp2());
                 for soft in [Soft::NONE, Soft { land: [0.81, 1.25], models: [0.7, 0.5] }, Soft { land: [0.02, 1.25], models: [0.02, 0.5] }] {
-                    b.soft_load = soft;
+                    (b.soft_load, b.soft_seen) = (soft, soft);
                     for (reach, cap) in [(0.0, NO_CAP), (3.5, NO_CAP), (153.125, NO_CAP), (8192.0, NO_CAP), (730.0, 355.5)] {
                         for (seconds, lead) in [(b.cfg.lead_s, page), (b.cfg.tile_lead_s, tile)] {
                             for how in [[false, false], [false, true], [true, false], [true, true]] {

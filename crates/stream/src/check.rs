@@ -833,7 +833,7 @@ fn gaps(b: &Brain, mut found: impl FnMut([u32; 2], f32)) {
         let d = box_dist(at, &bx).max(if k.tier & MODEL != 0 { b.nearest(at, cell, k.group, false) } else { 0.0 });
         let (reach, cap) = b.reach_of(k, up.reach, up.cap);
         let held = b.seats.held(b.places[cell as usize].content, Needing::of(k), tighter(up.tight));
-        let far = b.far(&b.soft, [reach, cap], true).min(b.far(&b.soft_load, [reach, cap], true)).min(held);
+        let far = b.far(&b.soft, [reach, cap], true).min(held);
         if b.sees(cell, &bx) && d < far * 0.9 && b.by_key.get(key(cell, k.group)).is_none() && done.insert([cell, k.group]) {
             found([cell, k.group], b.cfg.limit_px * b.whole(reach) / d.max(1.0));
         }
@@ -945,8 +945,8 @@ pub fn tell_group(b: &Brain, [cell, group]: [u32; 2]) -> String {
         if n.is(ON) { "on" } else { "OFF" },
         n.w,
         b.far(&b.soft, [n.reach, n.cap], true).min(b.held(n)),
-        b.far(&b.soft_load, [n.reach, n.cap], !n.is(crate::brain::UNSEEN)).min(b.held(n)),
-        b.far(&b.soft_load, [n.reach, n.cap], true).min(b.held(n)),
+        b.loads_from([n.reach, n.cap], !n.is(crate::brain::UNSEEN)).min(b.held(n)),
+        b.loads_from([n.reach, n.cap], true).min(b.held(n)),
         a.n,
         part(a),
     ) + &format!(" #{id}")
