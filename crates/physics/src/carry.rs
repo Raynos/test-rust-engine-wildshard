@@ -36,11 +36,17 @@ const THROWS: f32 = 6.0;
 const TOUCHES: f32 = 0.01;
 const SQUEEZED: f32 = 0.015;
 const SQUEEZES: u8 = 6;
-/// Whoever a lift carries up under a beam gives way to it: so many seconds before, as far to a side as this, and at
-/// least and at most at so many metres a second.
+/// Whoever a lift carries up under a beam or down onto a ledge beside it gives way to that: so many seconds before, as
+/// far to a side as this, and at least and at most at so many metres a second.
 const SEES_AHEAD: f32 = 0.8;
 const ASIDE: [f32; 5] = [0.15, 0.3, 0.45, 0.6, 0.8];
 const GIVES_WAY: [f32; 2] = [0.5, 14.0];
+/// It is a lift that goes down if it sinks so many metres in that time, and more than twice as far as it goes along.
+const SINKS: f32 = 0.05;
+/// A ledge is one that it goes past if it sinks so many metres below it, in so many times that time. Else it is the
+/// ground that it ends on.
+const PASSES: f32 = 0.6;
+const DEEPER: u8 = 6;
 
 /// Which one: its zone, where that is, and its place in the zone's list.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -668,9 +674,21 @@ impl Carried {
                     } else {
                         past(touch.still(), near, body, *feet + middle, way) - middle
                     };
-                    if let Some(rises) = rises.filter(|_| rose && long <= PAUSE) {
-                        let up = rises.of(*feet) - *feet;
-                        *feet += gives_way(touch, near, body, *feet + middle, up, on) * long;
+                    if let Some(rises) = rises.filter(|_| long <= PAUSE) {
+                        let goes = rises.of(*feet) - *feet;
+                        let falls = goes.y < -SINKS.max(2.0 * goes.with_y(0.0).length());
+                        // How deep it takes them at last, or at least a good way below where they are.
+                        let deepest = || {
+                            let later = (0..DEEPER).map(|i| ahead + (i as f32 * SEES_AHEAD) as f64);
+                            later
+                                .filter_map(|to| self.by(touch, near, on, now, to))
+                                .map(|b| b.of(*feet).y - feet.y)
+                                .fold(0.0, f32::min)
+                        };
+                        if rose || falls && !on.is_ship() {
+                            let at = *feet + middle;
+                            *feet += gives_way(touch, near, body, at, goes, &deepest, on) * long;
+                        }
                     }
                     by = Some(b);
                     self.place = Some(b.1);
@@ -790,14 +808,24 @@ fn is_overhead(touch: Here, near: &[Near], body: &Body, at: Vec3) -> bool {
     touch.sweep(near, &head, at, up).is_some()
 }
 
-/// Metres a second to the side, out from under a beam that the head would go into on the next `up` metres. Only as
-/// far as the floor of the lift goes.
-fn gives_way(touch: Here, near: &[Near], body: &Body, at: Vec3, up: Vec3, on: On) -> Vec3 {
+/// Metres a second to the side, out from under a beam that the head would go into on the next `up` metres, or off a
+/// ledge that the feet would stay on if that leads down, and at last to `deepest`. Only as far as the floor of the lift
+/// goes.
+fn gives_way(
+    touch: Here,
+    near: &[Near],
+    body: &Body,
+    at: Vec3,
+    up: Vec3,
+    deepest: &dyn Fn() -> f32,
+    on: On,
+) -> Vec3 {
     let still = touch.still();
-    let Some(hit) = (up.y > 0.001)
+    let Some(hit) = (up.y.abs() > 0.001)
         .then(|| still.sweep(near, body, at, up))
         .flatten()
-        .filter(|h| h.normal.y < -0.2)
+        .filter(|h| h.normal.y * up.y.signum() < -0.2)
+        .filter(|h| up.y > 0.0 || deepest() < up.y * h.part - PASSES)
     else {
         return Vec3::ZERO;
     };
