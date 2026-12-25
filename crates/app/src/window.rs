@@ -21,14 +21,13 @@ use winit::platform::macos::{ActivationPolicy, EventLoopBuilderExtMacOS};
 use winit::window::{CursorGrabMode, CursorIcon, Fullscreen, Window, WindowId, WindowLevel};
 
 use crate::Asked;
+use crate::losses::{Losses, RESTARTING, Verdict, without_losses};
 use crate::music::Music;
 use crate::play::{Heard, Player, lands, leave};
 use crate::saved::{Frame, Saved, Shelf};
 use crate::screen::{Beating, Screen};
 use crate::ui::{Ask, Front, Scene};
 
-/// `Now::State`: the card was lost, and comes back.
-const RESTARTING: f64 = 4.0;
 const TITLE: &str = "Wildshard";
 /// Between two pictures if the screen doesn't say how many it shows.
 const PERIOD: Duration = Duration::from_nanos(1_000_000_000 / 60);
@@ -38,13 +37,6 @@ const LOOK: Duration = Duration::from_millis(50);
 const TICK: Duration = Duration::from_millis(2);
 /// A smaller window has no room for the menu.
 const LEAST: LogicalSize<f64> = LogicalSize::new(900.0, 560.0);
-/// More losses of the card than this in such a time, and it isn't tried again by itself.
-const MANY: usize = 3;
-const MANY_IN: Duration = Duration::from_secs(60);
-/// A card that isn't open again after so long won't be. Only a new engine helps then.
-const REOPENS: Duration = Duration::from_secs(30);
-/// The same as `MANY_IN` for these, which take their time.
-const MANY_SLOW_IN: Duration = Duration::from_secs(600);
 
 /// If the drawing thread hasn't begun a picture for so long, it hangs: usually in a call to the card.
 const HANGS: Duration = Duration::from_secs(20);
@@ -96,10 +88,7 @@ struct App {
     music: Option<Music>,
     /// The window is somewhere where one can see it.
     is_seen: bool,
-    /// When the card was lost and a new engine began.
-    lost: Vec<Instant>,
-    /// Since when the engine waits for a new card.
-    reopens: Option<Instant>,
+    losses: Losses,
     pulse: Pulse,
     /// The drawing thread hangs. It can't be ended, and holds what a new one would need.
     hangs: bool,
@@ -136,8 +125,7 @@ pub fn open(asked: Asked) -> Result<(), String> {
         player,
         music,
         is_seen: true,
-        lost: Vec::new(),
-        reopens: None,
+        losses: Losses::default(),
         pulse: Pulse {
             beat: 0.0,
             since: Instant::now(),
@@ -252,34 +240,20 @@ impl App {
     }
     /// What went wrong, if anything did.
     fn care(&mut self) -> Result<(), String> {
-        let (error, again) = {
-            let mut heard = self.heard.borrow_mut();
-            (heard.error.clone(), heard.again.take())
+        let Some(open) = &mut self.open else {
+            return Ok(());
         };
-        let mut why = error;
-        let again = match again {
-            Some(says) => Some((says, MANY_IN)),
-            None => self.waits_too_long().then(|| {
-                let says = "it went away and doesn't come back";
-                (says.into(), MANY_SLOW_IN)
-            }),
+        let verdict = {
+            let heard = &mut self.heard.borrow_mut();
+            self.losses.judge(heard, &open.engine, self.is_seen)
         };
-        if let (None, Some((says, within))) = (&why, again) {
-            let now = Instant::now();
-            self.lost.retain(|t| now - *t < MANY_SLOW_IN);
-            let times = self.lost.iter().filter(|t| now - **t < within).count();
-            if times < MANY {
-                self.lost.push(now);
+        let why = match verdict {
+            None => return Ok(()),
+            Some(Verdict::Anew(says)) => {
                 eprintln!("app: a new engine: {says}");
                 return self.renew();
             }
-            why = Some(format!(
-                "The graphics card was lost {} times: {says}.",
-                times + 1
-            ));
-        }
-        let (Some(why), Some(open)) = (why, &mut self.open) else {
-            return Ok(());
+            Some(Verdict::Failed(why)) => why,
         };
         let Some(front) = &mut open.front else {
             return Err(why);
@@ -298,20 +272,6 @@ impl App {
             front.fail(&why, report);
         }
         Ok(())
-    }
-    /// The engine asked for a new card, and none comes.
-    fn waits_too_long(&mut self) -> bool {
-        let state = self.open.as_ref().map(|o| o.engine.now(Now::State));
-        if !self.is_seen || state != Some(RESTARTING) {
-            self.reopens = None;
-            return false;
-        }
-        let now = Instant::now();
-        let is_long = now - *self.reopens.get_or_insert(now) > REOPENS;
-        if is_long {
-            self.reopens = None;
-        }
-        is_long
     }
     /// Whether pictures still come.
     fn feel(&mut self) {
@@ -423,12 +383,6 @@ impl App {
         self.end = end;
         events.exit();
     }
-}
-
-/// The options without those that have a test lose the card: `lose`, `lose_at` and `lose_why`.
-fn without_losses(query: &str) -> String {
-    let all = query.split('&').filter(|o| !o.starts_with("lose"));
-    all.collect::<Vec<_>>().join("&")
 }
 
 /// How long the window's screen shows a picture.
@@ -723,12 +677,6 @@ impl ApplicationHandler<Ring> for App {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_new_engine_loses_no_card_on_purpose() {
-        let q = "world=world&lose_at=9,12&seed=1&lose_why=unknown";
-        assert_eq!(without_losses(q), "world=world&seed=1");
-    }
 
     #[test]
     fn a_thread_that_draws_nothing_hangs_only_when_it_should_draw() {
