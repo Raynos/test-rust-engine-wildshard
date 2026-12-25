@@ -24,6 +24,11 @@ fn main() {
 fn main() {}
 
 #[cfg(not(target_arch = "wasm32"))]
+#[path = "../../../physics/examples/zone/mod.rs"]
+#[allow(dead_code)]
+mod solids;
+
+#[cfg(not(target_arch = "wasm32"))]
 mod native {
     use std::collections::VecDeque;
     use std::path::Path;
@@ -196,6 +201,8 @@ mod native {
         vel: [f32; 3],
         /// The card counts this part of what the streamer reckons with. Without it there is no card that answers.
         card: Option<f32>,
+        over: [f32; 4],
+        step: Option<f64>,
     }
 
     impl<'w> Try<'w> {
@@ -231,6 +238,8 @@ mod native {
                 now: 1.0,
                 vel: [0.0; 3],
                 card: None,
+                over: [0.0; 4],
+                step: None,
             })
         }
 
@@ -280,7 +289,7 @@ mod native {
         }
 
         pub fn frame(&mut self, at: WorldPos, dir: [f32; 3], jump: bool) {
-            self.now += FRAME;
+            self.now += self.step.unwrap_or(FRAME);
             self.answers();
             self.brain.look(dir);
             let kind = self.world.kind_at(at.cell).unwrap_or(0);
@@ -296,6 +305,12 @@ mod native {
             });
             if let Some(part) = self.card {
                 check::card(&mut self.brain, part);
+                let full = check::card_full(&self.brain, part);
+                // By the card's count: its list has room for 1/.9 of the limit.
+                self.over[0] = self.over[0].max(full);
+                self.over[1] += f32::from(full > 1.0);
+                self.over[2] += f32::from(full > 1.0 / 0.9);
+                self.over[3] += 1.0;
             }
             for s in self.brain.tables_gone() {
                 self.line.tables.retain(|t| t.1 != *s);
@@ -392,6 +407,88 @@ mod native {
         }
     }
 
+    /// What is solid straight above and below one point: height, whether its face looks up, whether it is solid from both sides, whether it is land.
+    type Column = Vec<(f32, bool, bool, bool)>;
+
+    /// The columns over so many points of a zone, out of its solid shapes.
+    fn columns(file: &Path, points: &[[f32; 2]]) -> Result<Vec<Column>, String> {
+        use format::solid::{COPIES, DOUBLE, LAND, LEAF, SLOT, SolidView};
+        let zone = crate::solids::Zone::open(file.to_str().ok_or("a path")?);
+        let solid = zone.solid();
+        let mut pages: Vec<Vec<u32>> = Vec::new();
+        for (k, stored) in zone.pages.iter().enumerate() {
+            let mut page = [0; SLOT];
+            solid.unpack(k, stored, &mut page).map_err(|e| format!("{e:?}"))?;
+            pages.push(page.to_vec());
+        }
+        let mut out: Vec<Column> = vec![Vec::new(); points.len()];
+        let mut add = |t: [[f32; 3]; 3], double: bool, land: bool| {
+            let [a, b, c] = t;
+            let area = (b[2] - a[2]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[2] - a[2]);
+            if area.abs() < 1.0e-6 {
+                return;
+            }
+            for (k, p) in points.iter().enumerate() {
+                let side = |u: [f32; 3], v: [f32; 3]| ((v[2] - u[2]) * (p[0] - u[0]) - (v[0] - u[0]) * (p[1] - u[2])) / area;
+                let (wc, wa, wb) = (side(a, b), side(b, c), side(c, a));
+                if wa >= 0.0 && wb >= 0.0 && wc >= 0.0 {
+                    out[k].push((wa * a[1] + wb * b[1] + wc * c[1], area > 0.0, double, land));
+                }
+            }
+        };
+        for page in &pages {
+            let v = SolidView::new(page);
+            if v.head.kind == LAND {
+                for (t, kind) in v.tris.iter().zip(v.kinds) {
+                    add(t.map(|i| v.at(v.points[i as usize])), kind & DOUBLE != 0, true);
+                }
+            } else if v.head.kind == COPIES {
+                for c in v.copies {
+                    let shape = &solid.shapes[c.shape as usize];
+                    let v = SolidView::new(&pages[shape.page as usize]);
+                    let m = &c.m;
+                    let from = shape.first_leaf as usize * LEAF;
+                    for k in from..from + shape.leaves as usize * LEAF {
+                        let t = v.tris[k].map(|i| {
+                            let q = v.at(v.points[i as usize]);
+                            [0, 1, 2].map(|r| m[r * 4] * q[0] + m[r * 4 + 1] * q[1] + m[r * 4 + 2] * q[2] + m[r * 4 + 3])
+                        });
+                        add(t, v.kinds[k] & DOUBLE != 0, false);
+                    }
+                }
+            }
+        }
+        Ok(out)
+    }
+
+    /// Is this height inside something? Then the next face above is seen from its back.
+    fn inside(column: &Column, y: f32) -> bool {
+        let above = column.iter().filter(|h| h.0 > y).min_by(|a, b| a.0.total_cmp(&b.0));
+        above.is_some_and(|&(_, up, double, _)| up && !double)
+    }
+
+    impl Try<'_> {
+        /// Rests here until detail hasn't changed for 2 s: whether it did within 60 s.
+        fn rest(&mut self, at: WorldPos, d: [f32; 3], jump: bool) -> bool {
+            let from = self.now;
+            let mut still = self.settle(at, d, 60.0, jump).is_some();
+            let (mut same, mut was) = (0, self.brain.stats.quality);
+            while still && same < 120 {
+                self.frame(at, d, false);
+                let now = self.brain.stats.quality;
+                (same, was) = if (now - was).abs() < 0.0005 { (same + 1, was) } else { (0, now) };
+                still = self.now - from < 60.0;
+            }
+            still
+        }
+
+        fn say(&self, what: &str, name: &str, at: WorldPos, up: f32, yaw: f32, still: bool) {
+            let s = &self.brain.stats;
+            println!("{what} {name} {},{} {:.1},{:.1},{:.1} up {up:.0} yaw {yaw:.3} land {:.4} models {:.4} pool {:.3} list {:.3} margin {:.2} {}", at.cell[0], at.cell[1],
+                at.m[0], at.m[1], at.m[2], s.quality, s.models, s.full[0], s.full[6], s.margin, if still { "still" } else { "RESTLESS" });
+        }
+    }
+
     /// Pixels of the picture's own rows that count as wrong in a turn: twice the usual limit.
     const WRONG_PX: f32 = 3.4;
 
@@ -454,6 +551,128 @@ mod native {
         println!(
             "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|"
         );
+        if let Some(pose) = text("--pose") {
+            // `x,z of the zone, x, y, z, yaw, pitch`: the film of twice42.ts; does anything change between two pictures of one moment?
+            let v: Vec<f32> = pose.split(',').filter_map(|n| n.parse().ok()).collect();
+            let at = WorldPos { cell: [v[0] as i32, v[1] as i32], m: [v[2], v[3], v[4]] };
+            for card in [0.25f32, 0.5, 0.9] {
+                let mut t = Try::new(&world, &sizes, [rows, aspect], mb_s, tries)?;
+                t.card = Some(card);
+                let d = dir(v[5], v[6]);
+                let long = t.settle(at, d, 60.0, true);
+                let state = |t: &Try| (t.brain.entries().to_vec(), t.brain.softness().all, t.brain.softness_of_models().all, t.brain.softness_of_models().far);
+                let (mut once, mut late, mut moved) = (0, 0, 0); let mut busy = [0usize; 5]; let add = |t: &Try, b: &mut [usize; 5]| { b[0] += t.brain.tile_changes().len(); b[1] += t.brain.near_changes().len(); b[2] += t.brain.copies().len(); b[3] += t.brain.asks().len(); b[4] += t.brain.changed().len(); };
+                for _ in 0..53 {
+                    let was = state(&t);
+                    t.step = Some(0.2);
+                    t.frame(at, d, false); add(&t, &mut busy);
+                    let a = state(&t);
+                    moved += u32::from(a != was);
+                    t.step = Some(0.0);
+                    t.frame(at, d, false); add(&t, &mut busy);
+                    once += u32::from(state(&t) != a);
+                    for _ in 0..14 { t.frame(at, d, false); add(&t, &mut busy); }
+                    let e = state(&t);
+                    t.frame(at, d, false); add(&t, &mut busy);
+                    late += u32::from(state(&t) != e);
+                }
+                let s = t.brain.stats;
+                println!("POSE {pose} card {card}: settled {long:?}; land {:.3} models {:.3} list {:.3} pool {:.3}; of 53 moments {moved} moved the scene, {once} pairs at once and {late} later pairs differ; changes of tiles, near pages, copies, asks, entries in all these pictures: {busy:?}", s.quality, s.models, s.full[6], s.full[0]);
+            }
+            return Ok(());
+        }
+        if let Some(list) = text("--views") {
+            // `cx,cz,x,y,z,yaw;…`: only these, each a first visit.
+            for v in list.split(';').filter(|v| !v.is_empty()) {
+                let v: Vec<f32> = v.split(',').filter_map(|n| n.parse().ok()).collect();
+                let at = WorldPos { cell: [v[0] as i32, v[1] as i32], m: [v[2], v[3], v[4]] };
+                let mut t = Try::new(&world, &sizes, [rows, aspect], mb_s, tries)?;
+                t.card = Some(num("--card", 0.3)? as f32);
+                let still = t.rest(at, dir(v[5], 0.0), true);
+                t.say("VIEW", &world.names[world.kind_at(at.cell).unwrap_or(0)], at, 0.0, v[5], still);
+                // And then 20 s more: what is asked for, what changes on the card, and how sharp it stays.
+                let (mut asks, mut kb, mut tiles, mut sharp) = (0, 0u64, 0, [9.0f32, 0.0]); let mut kinds = [0u32; 3]; let s0 = t.brain.stats; let mut copies = 0; let mut drops = 0; let mut each = std::collections::BTreeMap::<u32, u32>::new();
+                let mut again = std::collections::HashMap::<(u32, u32), u32>::new();
+                for _ in 0..1200 {
+                    t.frame(at, dir(v[5], 0.0), false);
+                    for a in t.brain.asks() {
+                        asks += 1;
+                        kb += u64::from(a.pages) * 16;
+                        *again.entry((a.content, a.what)).or_default() += 1;
+                    }
+                    for a in t.brain.asks() { kinds[if a.tiles { 0 } else if a.near { 1 } else { 2 }] += 1; *each.entry(a.content).or_default() += 1; }
+                    copies += t.brain.copies().len(); drops += t.brain.drops().len();
+                    tiles += t.brain.tile_changes().len();
+                    let now = t.brain.stats.sharp;
+                    sharp = [sharp[0].min(now), sharp[1].max(now)];
+                }
+                { let s = t.brain.stats; println!("  tiles, near, shapes asked {kinds:?}; copies {copies} drops {drops}; cancelled {} retries {}; by zone file {each:?}; full {:.3?} behind {:.2} blur, goal {:.3}", s.cancelled - s0.cancelled, s.retries - s0.retries, s.full, s.behind, s.goal); }
+                println!("  20 s more: {asks} asks for {} different things, {kb} KB unpacked, {tiles} tile changes, sharp {sharp:.3?}, tiles {:.3} full, needed {}", again.len(), t.brain.stats.full[1], t.brain.stats.tiles_needed);
+            }
+            return Ok(());
+        }
+        if args.iter().any(|a| a == "--grid") {
+            let (card, only, heavy) = (num("--card", 0.3)? as f32, text("--zones"), args.iter().any(|a| a == "--heavy"));
+            const HALF: f32 = 281.25;
+            for kind in 0..world.names.len() {
+                let name = &world.names[kind];
+                if only.is_some_and(|o| !o.split(',').any(|z| z == name)) {
+                    continue;
+                }
+                let cells = world.cells(kind);
+                let Some(&cell) = (if heavy { cells.get(1) } else { cells.first() }) else { continue };
+                let step = HALF * 2.0 / 8.0;
+                let points: Vec<[f32; 2]> = (0..64).map(|k| [(k % 8) as f32, (k / 8) as f32].map(|n| (n + 0.5) * step - HALF)).collect();
+                let over = columns(&Path::new(folder).join(format!("{name}.wshard")), &points)?;
+                let base = world.briefs[kind].head.ground;
+                let (mut bare, mut solid) = (0, 0);
+                let mut top = f32::MIN;
+                for (p, column) in points.iter().zip(&over) {
+                    // The highest land that looks up. Where there is none, the zone's one ground.
+                    let ground = column.iter().filter(|h| h.3 && h.1).map(|h| h.0).max_by(f32::total_cmp);
+                    bare += u32::from(ground.is_none());
+                    let ground = ground.unwrap_or(base);
+                    top = top.max(ground);
+                    for up in [2.0f32, 30.0, 90.0] {
+                        if inside(column, ground + up) {
+                            solid += 1;
+                            println!("SOLID {name} {},{} {:.1},{:.1},{:.1} up {up:.0}", cell[0], cell[1], p[0], ground + up, p[1]);
+                            continue;
+                        }
+                        let at = WorldPos { cell, m: [p[0], ground + up, p[1]] };
+                        let mut t = Try::new(&world, &sizes, [rows, aspect], mb_s, tries)?;
+                        t.card = Some(card);
+                        for k in 0..4 {
+                            let yaw = 0.4 + k as f32 * std::f32::consts::FRAC_PI_2;
+                            let still = t.rest(at, dir(yaw, 0.0), k == 0);
+                            t.say("GRID", name, at, up, yaw, still);
+                        }
+                    }
+                }
+                println!("POINTS {name} cell {cell:?}: 64, of them {bare} without land under them; {solid} of 192 places inside something solid; the zone's ground {base:.1}, highest point's ground {top:.1}");
+                // Across the zone and out of it, corner to corner, 60 m over its highest point, at 100 m a second.
+                let from = WorldPos { cell, m: [HALF, top + 60.0, HALF] };
+                let d = dir(std::f32::consts::FRAC_PI_4, 0.0);
+                let mut t = Try::new(&world, &sizes, [rows, aspect], mb_s, tries)?;
+                t.card = Some(card);
+                t.rest(from, d, true);
+                let (mut least, mut place, mut n, mut under) = (t.brain.stats.quality, from, 0, 0);
+                let frames = (HALF * 2.0 * 2.0f32.sqrt() / 100.0 / FRAME as f32) as u32;
+                for k in 1..=frames {
+                    t.vel = d.map(|v| v * 100.0);
+                    let at = from.moved(d.map(|v| v * 100.0 * FRAME as f32 * k as f32));
+                    t.frame(at, d, false);
+                    let now = t.brain.stats.quality;
+                    n += 1;
+                    under += u32::from(now < 0.6);
+                    if now < least {
+                        (least, place) = (now, at);
+                    }
+                }
+                println!("FLIGHT {name} {:?} least land {least:.4} at {:?}, {n} pictures, {under} under .6", place.cell, place.m);
+            }
+            return Ok(());
+        }
         if args.iter().any(|a| a == "--rests") {
             let (card, only) = (num("--card", 0.25)? as f32, text("--zones"));
             for kind in 0..world.names.len() {
@@ -475,6 +694,7 @@ mod native {
                         let mut t = Try::new(&world, &sizes, [rows, aspect], speed, tries)?;
                         t.card = Some(card);
                         t.take(way, at, yaw, WorldPos { cell: [1, 1], m: [-62.0, 4.5, 122.0] });
+                        let way_over = std::mem::take(&mut t.over);
                         // Whatever is on its way comes first.
                         let long = t.settle(at, dir(yaw, 0.0), 60.0, false).unwrap_or(60.0);
                         // The detail right after, then 10 s of rest, in which nothing may get coarser.
@@ -486,6 +706,7 @@ mod native {
                             last = t.brain.stats.quality;
                         }
                         let (s, gone) = (t.brain.stats, check::absent(&t.brain));
+                        println!("OVER {name} {place} {} card {card}: on the way at most {:.3}, over the limit in {:.0} and over the end in {:.0} of {:.0} pictures; at rest at most {:.3}, {:.0} and {:.0} of {:.0}", way.replace(' ', "-"), way_over[0], way_over[1], way_over[2], way_over[3], t.over[0], t.over[1], t.over[2], t.over[3]);
                         println!("REST {name} {place} {}: land {:.4} models {:.4} pool {:.3} tiles {:.3} list {:.3}; after {after:.3}, coarser at rest by {least:.4}; missing {} by {:.1} px; left {}, still after {long:.1} s",
                             way.replace(' ', "-"), s.quality, s.models, s.full[0], s.full[1], s.full[6], gone.0, gone.1, s.queued + s.in_flight);
                     }

@@ -907,3 +907,9 @@ pub fn card(b: &mut Brain, part: f32) {
     let real = b.sizes.expected.map(|e| e * part);
     b.drawn(real[0] / 96.0, real[1], false);
 }
+
+/// How full the card's list is then, as a part of the limit: it ends at 1/.9 of it.
+pub fn card_full(b: &Brain, part: f32) -> f32 {
+    let real = b.sizes.expected.map(|e| e * part);
+    (real[0] / b.cfg.view_tris).max(real[1] / b.cfg.seen_tris)
+}
