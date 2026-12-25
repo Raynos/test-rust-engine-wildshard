@@ -72,8 +72,8 @@ export function village(zone: Zone, clear: Clear): void {
   const heaped = (g: Group, stretches: Leave[]): Group => {
     const straws = g.children.find((c) => c.name === `${g.name} straws`) as Mesh; if (!zone.travel) return g;
     // Seen from its back, a stalk asks for its sun a little way inside the heap, and its foot turned black. So the skin throws no shadow: a core a hand's breadth or two inside it does, down to the same foot, and the stalks throw none.
-    const skin = g.children.find((c) => c.name === `${g.name} straw`) as Mesh, inner = skin.geometry.clone(), box = (inner.computeBoundingBox(), inner.boundingBox!), mid = box.getCenter(new Vector3()), size = box.getSize(new Vector3());
-    inner.translate(-mid.x, -box.min.y, -mid.z).scale(1 - 2 * CORE / size.x, 1 - CORE / size.y, 1 - 2 * CORE / size.z).translate(mid.x, box.min.y, mid.z); inner.name = `${g.name} core`;
+    const skin = g.children.find((c) => c.name === `${g.name} straw`) as Mesh, inner = skin.geometry.clone(), box = (inner.computeBoundingBox(), inner.boundingBox!), mid = box.getCenter(new Vector3()), size = box.getSize(new Vector3()), foot = box.min.y;     // the box moves along with the shape
+    inner.translate(-mid.x, -foot, -mid.z).scale(1 - 2 * CORE / size.x, 1 - CORE / size.y, 1 - 2 * CORE / size.z).translate(mid.x, foot, mid.z); inner.name = `${g.name} core`;
     const core = new Mesh(inner, skin.material); core.name = inner.name; castsShadow(skin, false); g.add(core);
     const all = straws.geometry, index = all.index!; g.remove(straws);
     stretches.forEach(([thin, gone], share) => {
