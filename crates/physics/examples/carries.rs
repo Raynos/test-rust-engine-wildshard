@@ -7,14 +7,11 @@
 //! with `SAY=0.5` where the rider is every half second. `ROUNDS=10` rides ten rounds.
 //! `ALL=16` rides from so many places spread over all of its floor, its corners and edges among them, and then somebody
 //! runs up from the landing and jumps on as it leaves, from 16 sides and at eight moments: whoever got on has to stay.
-//! Two things are no fault there. **Getting off:** whoever walks or runs, by their own will of that moment away from the
-//! deck's middle, onto a landing while the deck is at most half a metre from its stop, and stands there at the stop's
-//! height half a second later, has got off, if a way leads on from there: somebody can walk five metres away. Whoever
-//! only stands never may, nor may anybody on the way between two stops. **Giving way:** whoever only stands may be moved
-//! aside if something of the world comes through their old place on the deck within a second and a half, by half a metre
-//! at most, and has to be on the deck at the end; without that it is sliding. And the board starts where its middle is
-//! over the deck: at a round deck's rim that is up to a hand's breadth further in than feet can stand. How many would be
-//! wrong without these rules stands beside it, from the same rides.
+//! Two things are no fault there. **Giving way:** whoever only stands may be moved aside if something of the world comes
+//! through their old place on the deck within a second and a half, by half a metre at most, and has to be on the deck at
+//! the end; without that it is sliding. **The board's start:** it starts where its middle is over the deck's floor. At a
+//! round deck's rim feet can stand up to a hand's breadth further out. How many would be wrong without these two stands
+//! beside it, from the same rides.
 //! With `ALL=16`: `PLACE="0.71 -1.06 stands"` rides only from that place on the deck, `LAST=1` tells the last 2.4 seconds
 //! of a ride that went wrong (`LAST=300` the last 30), `DECK=1` only what a film from the page needs to know, `HEIGHTS=1` only which floor it
 //! takes, `OLD=1` begins where it used to, on a cage perhaps on its roof. `SOLID=file`: the solids of another file, such
@@ -251,9 +248,6 @@ impl World<'_> {
     }
 }
 
-/// Metres that it may have moved from its stop when somebody walks off it onto the landing: a step's height.
-const LEAVES: f32 = 0.5;
-
 /// Rides from `many` places spread over its floor, and then jumps on late. Says how often that went wrong.
 fn everywhere(
     world: &mut World,
@@ -351,7 +345,7 @@ fn everywhere(
         );
         return 0;
     }
-    let (mut bad, mut rides, mut walked, mut gave, mut before) = (0, 0, 0, 0, 0);
+    let (mut bad, mut rides, mut gave, mut before) = (0, 0, 0, 0);
     for place in &taken {
         for how in ["stands", "walks", "runs", "board"] {
             world.touch.set_time(begin);
@@ -364,14 +358,15 @@ fn everywhere(
                 continue;
             }
             world.fetch(*place);
-            // At a round deck's rim feet stand with their middle beside it. A board falls over any edge there.
+            // At a round deck's rim feet stand with their middle beside it. A board slides off there.
             let mut from = *place;
             let on_deck = |w: &World, p: Vec3| {
                 let h = w.touch.sweep(
                     &[HERE],
                     &Body::ball(0.01),
                     p + Vec3::Y * 0.5,
-                    Vec3::Y * -0.8,
+                    // Its floor, and not the slope of its rim.
+                    Vec3::Y * -0.55,
                 );
                 h.is_some_and(|h| h.on.is_some_and(|o| o.number() == i))
             };
@@ -394,18 +389,12 @@ fn everywhere(
                     .with_y(0.0)
                     .clamp_length_max(1.0);
                 let (mut t, mut last, mut head, mut why) = (0.0f64, *place, 0.0f32, None);
-                // `goes` is their own will of the last tenths of a second, `off` when they left it and whether that was fair.
-                // When they got off, and where they stood then.
-                let mut got = (0.0f64, *place);
-                let (mut goes, mut rest, mut off, mut fair) =
-                    (Vec3::ZERO, pose(world, begin).pos.y, None, false);
                 let mut ring: Vec<String> = vec![];
                 let tells: usize = std::env::var("LAST").map_or(0, |n| n.parse().unwrap_or(0));
                 let mut settled = None;
                 // What the ride would be called without the rules, and since when and from where it gives way.
-                let (mut plain, mut gives, mut given, mut asked) =
-                    (None, None::<(f64, Vec3)>, false, None);
-                while t < period * rounds + 2.0 && (why.is_none() && !fair || plain.is_none()) {
+                let (mut plain, mut gives, mut given) = (None, None::<(f64, Vec3)>, false);
+                while t < period * rounds + 2.0 && why.is_none() {
                     t += DT as f64;
                     let now = begin + t;
                     world.touch.set_time(now);
@@ -467,31 +456,6 @@ fn everywhere(
                             ring.remove(0);
                         }
                     }
-                    let deck = pose(world, now);
-                    if deck.pos.distance(pose(world, now + 0.1).pos) < 0.002 {
-                        rest = deck.pos.y;
-                    }
-                    goes = goes.lerp(wish.way, 0.1);
-                    if let Who::Foot(w) = &who {
-                        if w.rides_along() {
-                            off = None;
-                        } else if !fair {
-                            let outwards = goes.dot(
-                                (feet - deck.pos - deck.turn * local(world, begin, middle))
-                                    .with_y(0.0),
-                            ) > 0.0;
-                            let by_will =
-                                how != "stands" && outwards && (deck.pos.y - rest).abs() < LEAVES;
-                            let (since, by_will) = *off.get_or_insert((t, by_will));
-                            let on_land =
-                                w.stands_on().is_some() && (feet.y - rest - first.y).abs() < LEAVES;
-                            if by_will && on_land && t - since > 0.5 && asked != Some(since) {
-                                asked = Some(since);
-                                fair = leads_on(world, now, feet, deck.pos);
-                                got = (since, feet);
-                            }
-                        }
-                    }
                     let shift = (p - first).with_y(0.0).length();
                     let wrong = if put > 0 {
                         Some("put back")
@@ -502,9 +466,7 @@ fn everywhere(
                     } else {
                         None
                     };
-                    if !fair {
-                        why = why.or(wrong);
-                    }
+                    why = why.or(wrong);
                     plain = plain.or(wrong);
                     if let Some((since, was)) = gives {
                         if (p - was).with_y(0.0).length() > 0.5 {
@@ -514,7 +476,6 @@ fn everywhere(
                             (gives, settled) = (None, Some(p));
                         }
                     } else if wrong.is_none()
-                        && !fair
                         && how == "stands"
                         && secs > 1.0
                         && (p - *settled.get_or_insert(p)).with_y(0.0).length() > 0.3
@@ -553,13 +514,6 @@ fn everywhere(
                     continue;
                 }
                 rides += 1;
-                walked += fair as u32;
-                if fair {
-                    println!(
-                        "{name:26} {how:8} from {place:.2} ({first:.2} on it): got off by themselves after {:.1} s at {:.2}",
-                        got.0, got.1
-                    );
-                }
                 if let Some(why) = why {
                     bad += 1;
                     for line in &ring {
@@ -573,7 +527,7 @@ fn everywhere(
         }
     }
     println!(
-        "{name:26} {} places on its floor, {rides} rides of {rounds} rounds, {bad} wrong ({before} without the rules); {walked} got off by themselves, {gave} times one gave way",
+        "{name:26} {} places on its floor, {rides} rides of {rounds} rounds, {bad} wrong ({before} without the rules); {gave} times one gave way",
         taken.len()
     );
     // The moments at which it leaves a stop.
@@ -701,38 +655,6 @@ fn everywhere(
     }
     println!("{name:26} {tries} late jumps, {got} got on, {lost} of them lost it");
     bad + lost
-}
-
-/// Whether somebody who got off there can walk five metres on, away from the deck at `from`, as the world is `now`.
-fn leads_on(world: &mut World, now: f64, feet: Vec3, from: Vec3) -> bool {
-    let out = (feet - from).with_y(0.0).normalize_or(Vec3::X);
-    let leads = [0.0f32, 0.5, -0.5, 1.0, -1.0, 1.5, -1.5]
-        .iter()
-        .any(|turn| {
-            let way = glam::Quat::from_rotation_y(*turn) * out;
-            let mut w = Walker::new(feet + Vec3::Y * EYES, Vec3::ZERO);
-            for _ in 0..240 {
-                world.touch.set_time(now);
-                world.fetch(w.feet());
-                w.go(
-                    &world.touch,
-                    &[HERE],
-                    Wish {
-                        way,
-                        ..Default::default()
-                    },
-                    DT,
-                );
-                let gone = w.feet() - feet;
-                if gone.with_y(0.0).length() > 5.0 {
-                    return gone.y > -1.0 && w.stands_on().is_some() && !w.rides_along();
-                }
-            }
-            false
-        });
-    world.touch.set_time(now);
-    world.fetch(feet);
-    leads
 }
 
 enum Who {
