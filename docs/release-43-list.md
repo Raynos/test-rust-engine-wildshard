@@ -15,6 +15,10 @@ houses in shade are nearly black, the cliffs look like wax, and no palm throws a
    shows the same patches of sun and shade.
 3. **Cracks and layers back in the cliffs,** near and at 300 m. Yes when the pair beside the original holds.
 
+Found on the way and part of the headline: folds in far rock no longer shine (a corner's glow was blended the wrong way;
+needs a look at all ten zones, and nothing that is meant to glow from afar may go dark), and the dark edge of the
+picture that eight of the ten originals have, each zone its own, blended like the sky.
+
 **How it is built.** Signal Dunes first, in the page alone if that is possible. Then the same cure in Brasscap, to see
 whether it holds. Then the other zones where the patches of sun are missing: Cratefall, Driftwood, Pine Hollow. A zone
 keeps its old light until its own pictures have been looked at.
