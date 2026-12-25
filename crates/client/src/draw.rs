@@ -1401,7 +1401,8 @@ impl App {
             }
         }
         // Once a frame, or detail would go twice as fast where two answers come together.
-        if let (Some(w), Some(s)) = (&mut self.world, &newest) {
+        // Not while two pictures are compared: with everything drawn there is more on the lists, and detail would differ.
+        if let (Some(w), Some(s), false) = (&mut self.world, &newest, self.still) {
             w.counted(s);
         }
         while self.done_seen < r.submits_done() {
