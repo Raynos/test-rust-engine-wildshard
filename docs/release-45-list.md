@@ -140,6 +140,14 @@ advises to reload, the app to get it anew.
 **The shore of Mossgate's pond** (`7d2074f5`) needs a cook of the zone and its proof. Yes when no water ends over open
 ground there and the walks along the shore are as good as online.
 
+**A phone that never stops loading,** in one corner of Driftwood: cell [1, 1], x 246, z 246, 2 m up. Whoever only stands
+there makes the page ask for the same 946 things over and over, 91 MB unpacked in 20 seconds. Counted without a browser,
+at the memory a phone gets; 41 did it too. Nothing of it can be seen, but it costs battery and perhaps data. It happens
+where the textures don't fit even at their coarsest. A cure is written, not built and not proven.
+
+Yes when somebody who stands still there for 60 seconds causes no more asks after the first 10, the same in the built page
+at phone size, and no other place in ten zones is found that never comes to rest.
+
 ## On foot and on rides
 
 Places where a ride gets caught, found on release 42's files (`eb985ad1`) without a page, in each zone's own metres:
