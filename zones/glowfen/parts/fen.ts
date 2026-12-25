@@ -2,11 +2,11 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { far, kind, pulse, solid, surface, type LiveValue, type Zone } from '@engine2/sdk';
-import { drift, glowing, rise, tree as treeShader, water as waterShader } from '../shaders/index.ts';
+import { drift, rise, tree as treeShader, water as waterShader } from '../shaders/index.ts';
 import { channelX, LANTERNS, lerp, mangroveSpots, SHRINE, SPAWN, stream, WATER_LEVEL, WATER_RADIUS, type Land } from './land.ts';
 
-export function materials(travel = false) {
-  const M = {
+export function materials() {
+  return {
     bark: new THREE.MeshStandardMaterial({ name: 'bark', color: '#2b2219', roughness: 0.9 }),
     leaf: new THREE.MeshStandardMaterial({ name: 'leaf', color: '#1f3d2a', roughness: 0.85, flatShading: true }),
     capCyan: new THREE.MeshStandardMaterial({ name: 'cap-cyan', color: '#3ff2e0', emissive: '#3ff2e0', emissiveIntensity: 2.2, roughness: 0.5 }),
@@ -20,11 +20,6 @@ export function materials(travel = false) {
     reed: new THREE.MeshStandardMaterial({ name: 'reed', color: '#2c4a2a', roughness: 0.8, side: THREE.DoubleSide }),
     litBark: surface(treeShader, { colour: '#2b2219', rough: 0.9 }, { name: 'bark' }), litLeaf: surface(treeShader, {}, { name: 'leaf' }),
   };
-  if (travel) for (const name of ['capCyan', 'capPink', 'lotus', 'rune', 'lantern'] as const) {
-    const m = M[name] as THREE.MeshStandardMaterial;
-    M[name] = surface(glowing, { colour: '#' + m.color.getHexString(), light: '#' + m.emissive.getHexString(), bright: m.emissiveIntensity, rough: m.roughness }, { name: m.name, fog: false }) as never;
-  }
-  return M;
 }
 export type Materials = ReturnType<typeof materials>;
 

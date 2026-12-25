@@ -39,6 +39,7 @@ pub mod others;
 pub mod packed;
 pub mod params;
 pub mod patches;
+pub mod pause;
 pub mod people;
 pub mod pieces;
 pub mod plan;

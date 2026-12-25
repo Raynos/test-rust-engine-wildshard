@@ -29,7 +29,7 @@ use format::Shard;
 use crate::brief;
 use crate::closing::{Closing, Next, ROOM};
 use crate::desk::Key;
-use crate::fetcher::{Fetcher, eye_in, pieces_out, says, tells};
+use crate::fetcher::{Fetcher, eye_in, pieces_out, refusal, says, tells};
 use crate::front::{self, Start, Way};
 use crate::jobs::{Jobs, Ready};
 use crate::kept::{FRONT, Keeper, Kept, Reader, TABLES, sealed, unsealed};
@@ -39,6 +39,7 @@ use crate::moved;
 use crate::order::Cutter;
 use crate::packed::{message_of, to_message};
 use crate::patches;
+use crate::pause::Pause;
 use crate::pieces::{Ask, PACKS, PACKS_IN_MEMORY, Pieces, pages_of, unpacked, unpacked_words};
 use crate::plan::Wrong;
 use crate::shelf;
@@ -91,6 +92,9 @@ const FULL_MS: i32 = 50;
 /// So often may a file come from its start in one download.
 const STARTS: usize = 3;
 
+/// After so long a pause that the server asked for, a worker that hears nothing asks again by itself.
+const ALONE_MS: i32 = 180_000;
+
 /// The fetcher hears of the bytes that a worker loads itself each time it's so many.
 const TELL_BYTES: f64 = 1e6;
 
@@ -98,15 +102,23 @@ thread_local! {
     /// To the fetcher.
     static LINE: RefCell<Option<MessagePort>> = const { RefCell::new(None) };
     /// While the visit has downloaded too much: all that wait until it may go on.
-    static STOPPED: RefCell<Option<Vec<Function>>> = const { RefCell::new(None) };
+    static STOPPED: Gate = const { RefCell::new(None) };
+    /// The same while the server has asked for a pause. What is under way comes to its end.
+    static PAUSED: Gate = const { RefCell::new(None) };
+    /// How often it has asked this worker.
+    static PAUSES_ASKED: Cell<u32> = const { Cell::new(0) };
 }
+
+/// While it is shut: all that wait before it.
+type Gate = RefCell<Option<Vec<Function>>>;
 
 fn is_stopped() -> bool {
     STOPPED.with_borrow(Option::is_some)
 }
 
-fn set_stopped(stopped: bool) {
-    let waiting = STOPPED.replace(stopped.then(Vec::new));
+/// Shuts a gate or opens it. All that waited look again: see `may_load`.
+fn shut(gate: &Gate, shut: bool) {
+    let waiting = gate.replace(shut.then(Vec::new));
     for go in waiting.into_iter().flatten() {
         let _ = go.call0(&JsValue::NULL);
     }
@@ -114,12 +126,39 @@ fn set_stopped(stopped: bool) {
 
 /// Waits as long as nothing may be loaded.
 async fn may_load() {
-    while is_stopped() {
-        let go = Promise::new(&mut |go, _| {
-            STOPPED.with_borrow_mut(|all| all.iter_mut().for_each(|all| all.push(go.clone())));
-        });
+    let wait = |gate: &Gate| {
+        let mut gate = gate.borrow_mut();
+        let all = gate.as_mut()?;
+        Some(Promise::new(&mut |go, _| all.push(go)))
+    };
+    while let Some(go) = STOPPED.with(wait).or_else(|| PAUSED.with(wait)) {
         let _ = JsFuture::from(go).await;
     }
+}
+
+/// The server has asked for a pause. The fetcher tells all workers when it's over. Should it never do that, this one
+/// goes on by itself.
+fn refused(kind: usize, url: &str, asked: f64) {
+    PAUSED.with(|p| shut(p, true));
+    let say = Array::of4(
+        &says::REFUSED.into(),
+        &(kind as u32).into(),
+        &asked.into(),
+        &url.into(),
+    );
+    LINE.with_borrow(|line| {
+        if let Some(line) = line {
+            let _ = line.post_message(&say);
+        }
+    });
+    let times = PAUSES_ASKED.get() + 1;
+    PAUSES_ASKED.set(times);
+    spawn_local(async move {
+        let _ = JsFuture::from(sleep(ALONE_MS + (asked.min(600.0) * 1000.0) as i32)).await;
+        if PAUSES_ASKED.get() == times {
+            PAUSED.with(|p| shut(p, false));
+        }
+    });
 }
 
 /// What one request of this worker costs. The fetcher hears of it while it comes, so that a file
@@ -183,6 +222,8 @@ enum Broken {
     ForGood(String),
     /// Nobody may load anything for now.
     Stopped,
+    /// The server wants a pause, of so many seconds or 0 if it doesn't say.
+    Refused(f64),
 }
 
 /// Where a download goes.
@@ -481,7 +522,7 @@ async fn fetch(
     file: &mut dyn Sink,
 ) -> Result<(), String> {
     let (mut whole, mut tries, mut early) = (None, 0, 0);
-    let (mut again, mut starts) = (false, 1);
+    let (mut again, mut starts, mut pause) = (false, 1, Pause::default());
     loop {
         let before = file.size();
         let limits = EARLY_MS
@@ -521,6 +562,19 @@ async fn fetch(
             Ok(()) => return Ok(()),
             Err(Broken::ForGood(e)) => return Err(e),
             Err(Broken::Stopped) => continue,
+            // Nothing is wrong with the file, so this was no try.
+            Err(Broken::Refused(asked)) if let Some(kind) = steps.zone() => {
+                refused(kind, url, asked);
+                continue;
+            }
+            // The world file: before that is here nobody could tell the others.
+            Err(Broken::Refused(asked)) => {
+                let wait = pause.again(asked, js_sys::Math::random());
+                steps.tell("slower", obj(&[("wait", wait.into())]).into());
+                let _ = JsFuture::from(sleep((wait * 1000.0) as i32)).await;
+                steps.tell("faster", JsValue::NULL);
+                continue;
+            }
             Err(Broken::Quiet(e)) if early < EARLY_MS.len() => {
                 early += 1;
                 steps.at(&format!("asking again for {url}: {e}"));
@@ -591,7 +645,10 @@ async fn fetch_on(
     // Asked for a part, no server packs the file for the way. What is there may even have come with an earlier visit:
     // `Filling::done` checks whether it all fits together.
     let ask = if file.size() > 0 || file.only_start() {
-        obj(&[("headers", obj(&[("Range", range(file.size()).into())]).into())])
+        obj(&[(
+            "headers",
+            obj(&[("Range", range(file.size()).into())]).into(),
+        )])
     } else {
         obj(&[])
     };
@@ -620,9 +677,12 @@ async fn fetch_on(
         };
         return Err(Broken::Now(why.into()));
     }
+    if let Some(asked) = refusal(&response) {
+        return Err(Broken::Refused(asked));
+    }
     if !response.ok() {
         let text = format!("{url}: {STATUS}{status}");
-        let passing = status >= 500 || status == 429;
+        let passing = status >= 500;
         return Err(if passing {
             Broken::Now(text)
         } else {
@@ -697,6 +757,10 @@ async fn fetch_on(
         // Its last byte, or it goes on elsewhere.
         let is_over = |end| file.size() >= end || file.size() != at;
         if file.is_enough() || status == 206 && until.is_some_and(is_over) {
+            // Read to its end, or the browser takes it for one that was broken off.
+            if status == 206 && until.is_some_and(|end| at >= end) {
+                let _ = JsFuture::from(reader.read()).await;
+            }
             return Ok(());
         }
         if is_stopped() && size != Some(file.size()) {
@@ -1263,7 +1327,8 @@ impl Loader {
                 // The fetcher has said so in the console, once. The streamer asks again and again.
                 lost.iter().for_each(|ask| self.refuse(ask));
             }
-            tells::STOPPED => set_stopped(n(1) == 1),
+            tells::STOPPED => STOPPED.with(|s| shut(s, n(1) == 1)),
+            tells::PAUSED => PAUSED.with(|p| shut(p, n(1) == 1)),
             tells::OPEN => {
                 let kind = n(1);
                 self.bare.borrow_mut().retain(|&k| k != kind);
@@ -1782,6 +1847,14 @@ impl Loader {
         }
     }
 
+    /// An older question is more urgent now, or less. If its bytes are here already, that changes nothing.
+    fn sooner(&self, key: Key, rank: &JsValue) {
+        for w in self.waiting.borrow().iter().filter(|w| w.key == key) {
+            w.ask.set(6, rank.clone());
+            self.tell_line(says::WANT, w.kind, rank.as_f64(), &w.missing);
+        }
+    }
+
     pub fn answer(&self, ask: &Array, bytes: Result<&[u8], String>) {
         self.send(ask, bytes.map(Uint8Array::from));
     }
@@ -2089,6 +2162,7 @@ async fn open(
 /// `instead` says why another worker is gone, if this one takes over from it. The first worker then gets
 /// `{line, share, open}`: see `Fetcher::replaced`.
 ///
+/// `[turn, ticket, rank]` is the new rank of a question that was asked earlier.
 /// The first worker also takes `{stuck: [count, seconds]}` for the page's report, and what `eye_out` makes, and sends six numbers now and then while
 /// something comes: bytes a second, bytes missing of the coarse looks, 1 if nothing at all is
 /// missing, seconds until an answer begins, bytes missing of all that comes by itself, and how many
@@ -2174,15 +2248,16 @@ pub async fn start(data: &JsValue) {
         }
         // Each message is known by its own form. Zones that are opened without a world have no fetcher, and
         // what is said to one means nothing there: it must never be taken for a question.
-        if let Some((eye, speed, flies, shown)) = eye_in(&e.data()) {
+        if let Some((eye, speed, stage, shown)) = eye_in(&e.data()) {
             if let Some(fetcher) = &fetcher {
-                fetcher.look_from(eye, speed, flies, &shown);
+                fetcher.look_from(eye, speed, stage, &shown);
             }
             return;
         }
         if let Some(ask) = e.data().dyn_ref::<Array>() {
             return match ask.length() {
                 2 => loader.forget(question(ask)),
+                3 => loader.sooner(question(ask), &ask.get(2)),
                 _ => loader.hear_ask(ask),
             };
         }

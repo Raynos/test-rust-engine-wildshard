@@ -338,6 +338,17 @@ impl Loaders {
         let _ = self.workers.borrow()[0].post_message(news);
     }
 
+    /// A question that was asked already has another rank now. Whoever takes over later hears only that one.
+    pub fn sooner(&self, [turn, ticket]: [u32; 2], rank: f32) {
+        if let Some(a) = self.asked.borrow().get(&(turn, ticket)) {
+            a.ask.set(6, rank.into());
+            if self.lives.borrow().is_there(a.of) {
+                let news = Array::of3(&turn.into(), &ticket.into(), &rank.into());
+                let _ = self.workers.borrow()[a.of].post_message(&news);
+            }
+        }
+    }
+
     /// Something for all of them. Whoever takes over later hears the last of it too.
     pub fn tell_all(&self, news: JsValue) {
         for w in &*self.workers.borrow() {

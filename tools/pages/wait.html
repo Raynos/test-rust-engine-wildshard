@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Wildshard Engine 2</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="icon" href="data:,">
+<style>
+  html { height: 100%; background: #0d1a26; color: #dce8f0; font: 17px/1.5 system-ui, sans-serif; }
+  body { height: 100%; margin: 0; display: grid; place-content: center; text-align: center; padding: 0 24px; box-sizing: border-box; }
+</style>
+<p id="slower" role="status"></p>
+<script>
+// Stands in place of the page while the server refuses to send it (status 429 or 503) and the browser has none from
+// before. It waits, asks for one small answer, and opens the page when that comes.
+(async () => {
+  const STEPS = [5, 10, 20, 40], host = /(^|\.)github\.io$/.test(location.hostname) ? "GitHub" : "The server";
+  const say = document.getElementById("slower"), sleep = (ms) => new Promise((go) => setTimeout(go, ms));
+  for (let turn = 0; ; turn++) {
+    for (let left = Math.round(STEPS[Math.min(turn, 3)] * (0.8 + Math.random() * 0.4)); left > 0; left--) {
+      say.textContent = `${host} has asked us to slow down. The page opens by itself in about ${left} s.`;
+      await sleep(1000);
+    }
+    const answer = await fetch("page.html", { method: "HEAD", cache: "no-store" }).catch(() => null);
+    if (answer && ![429, 503].includes(answer.status)) return location.reload();
+  }
+})();
+</script>
+</html>

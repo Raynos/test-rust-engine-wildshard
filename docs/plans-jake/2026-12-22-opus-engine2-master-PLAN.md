@@ -817,6 +817,72 @@ Nothing is open. All settled on 2026-12-22:
 
 Newest first. Each line says what the plan said, what happened, and what replaced it.
 
+- **2026-12-24, all ten zones get cooked once more, together.** Late faults turned up one zone at a time, and each cure
+  wanted a cook of its own. Instead every change to a zone went onto main first (`docs/next-cook.md` lists them), the
+  zones are frozen at `fa63af48`, and one version of the cook makes all ten. Mossgate comes first, as proof. What the cook
+  itself may still change: what makes a hole, and nothing else.
+- **2026-12-24, from 500 m on, everything may be 2 pixels off.** The stricter rule of the recook made the far view
+  heavier than 37's without anybody seeing a difference. In Brasscap the far rule brings it back to at most 3.4 % over
+  37. Small plants in crowds take 37's rule from 60 m on.
+- **2026-12-24, wide blocks went too early.** The distance at which a thing leaves counts from its middle, so whoever
+  stood at the end of a wide block of small things saw them shrink beside them. No such block in Sky Reach starts to go
+  nearer than 250 m from its outermost piece now, and Driftwood's walls under the road stay whole up to 1,600 m. The
+  loose straws of the Village's roofs do the opposite: from 60 m on they are gone, because they looked like a noisy ring.
+  Seen on the zone files before the cook only; the pictures from the cooked files are still to come.
+- **2026-12-24, prices get measured in one shared quiet half hour.** With cooks running, the card keeps a low clock
+  (540 to 860 MHz) that follows the scene, even when nobody else draws. So two versions measured in turns still can't be
+  compared well. All prices for 40 wait until the last cook is done, and then run in one row with everything else at rest.
+- **2026-12-24, release 39.1 online (18:34), engine `63bc7c7f`: when GitHub refuses, the page waits and goes on.** All
+  zones share one pause (5, 10, 20, 40 s, with one single byte as the question whether it goes on), the people's files
+  and the page's own files have one each, and the page says that it was asked to slow down. Whoever was here before gets
+  the page from what the browser kept. Until the picture is sharp, small requests, after that larger ones.
+  **Proof.** Whole visits at 50 Mbit/s until all of the world was there: 2,600 to 2,920 requests in Chrome and 2,480 to
+  2,540 in Safari's engine, none refused. With a server that refuses after 1,500 in 60 s: 16 refused requests in 75 s,
+  nobody asked twice within their pause, and all of the world came. Refused at seven different moments, in both engines:
+  each time it waited, said so and went on. Somebody played the finished page for 162 s: after 30 s, everything near was
+  sharp within 1.3 s of each landing, turn and jump.
+  **Known faults.** In the first seconds after "Fly early" near things still get denser. The played visit made 6,030
+  requests, twice a plain one; why is being counted. Whoever flies into a hill and mounts there falls under the land, as
+  in 39.
+  **What the checks taught.** Three of its reds were the check's own: it refused without being asked to, a name was
+  wrong that only a real visit reads, and it took a refused request for a whole file. A type check over the page's tools
+  is one of the tests from release 40 on.
+- **2026-12-24, the recooked zones may not get heavier.** Closing holes and keeping thin parts also kept what nobody
+  sees: Mossgate's daisies had 274,000 triangles at 250 m instead of 15,000, Nalati's shrubs 1.6 million at 500 m instead
+  of 0.6. The first alarm was wrong by its measure: `cook compare` adds up a world of 6,561 copies of one zone, hidden
+  things included, so its "261 % of the limit" for Sky Reach isn't what a card draws (37's: 13 %). The gate is now one
+  zone alone, all round, at 250, 500 and 1,000 m: at most 15 % more triangles or clusters than 37, and more only after the
+  card has measured it. A ring that opened from 64 m on brought a check for every ring-shaped thing.
+- **2026-12-24, the card's room for hiders is too small, also online.** What hides other things has 8,192 places. Dense
+  spots want 10,000 to 15,000, and the surplus was dropped at random. With room for all, Brasscap's middle draws 32,700
+  clusters instead of 45,400 to 66,400. For 40, with the largest kept first should it ever be full again.
+- **2026-12-24, GitHub refused the page (429), and the first cure made it slower.** After many scripted visits in a row
+  GitHub Pages answered this Mac with "Rate limit exceeded" for about five minutes, also for `index.html`. A first
+  visit with release 39 makes 6,200 (Chrome) to 7,700 (Safari's engine) requests in its first minute, counted at the
+  server (the replay had said 4,400 and 5,300), because every small gap between two wanted pieces splits a request. What replaces it, for 39.1: all loaders share one pause when the server refuses, and
+  the page itself is kept on the computer and says that it waits. The third part, fewer and larger requests, halved
+  their number, but in ten clean visits in turns the picture was sharp after 20.3 instead of 16.2 s in Chrome and after
+  26.5 instead of 18.6 s in Safari's engine: 29 and 47 MB came along that nobody needed yet. The replay had not shown
+  it. So: small gaps until the picture is sharp, larger ones after that, and a real visit decides, not the replay.
+  What was asked for before a turn moves up when it comes into view, and once the picture is sharp, what nobody sees
+  comes in at most 8 requests at once. Measured in turns at 50 Mbit/s with equal load: 3,300 to 3,700 requests in
+  Chrome and 5,000 in Safari's engine, the picture as early sharp as in 39 (17.6 against 18.4 s in Safari's engine), and
+  after a sudden turn as soon whole (4.0 against 3.9 s). The first aim, 3,500 for a whole visit, is dropped: the
+  shared pause and the kept page are the cure, fewer requests only make it rarer.
+- **2026-12-24, "nobody gets stuck" has a yardstick.** At the end of a walk and wherever somebody counts as inside, eight
+  directions are tried with and without a jump, for 10 s in all. Who doesn't get 3 m away is stuck, and none may be. In
+  600 walks a zone, today's files: 0 in Brasscap, Glowfen, Mossgate, Nalati, the Village and Signal Dunes (the bottom of
+  a cleft there is a trap that none of the walks reached; it gets a stone), 2 in Cratefall (plant cards that were solid by their name, cured in the zone), 6 in
+  Pine Hollow (cliffs open at the back, 0 on the new file; by the final rule 3, all one walk), 4 in Sky Reach (whoever
+  fell before they ever stood hung in the air; with the walker's cure 0), 0 in Driftwood with water. F frees everybody.
+- **2026-12-24, the recook's gates.** Every model is compared with its source from twelve distances, worst first. A zone
+  passes with fewer red things than release 37's file and none nearer than 200 m that isn't as red there. What is nearer
+  than 60 m and no worse than online today goes on the list for afterwards; what is visibly worse is looked at. Pictures
+  found what no number showed, and each became a rule: flower heads turned into flat scraps (fields are never made
+  coarser than in the last release), pines lost their branches at 218 m (a branch goes only where it is under half a
+  pixel wide), strips turned at an angle lost their edge, and Glowfen's big lanterns lost their glow (the check that
+  a look doesn't change with distance now has to run; "not checked" counts as red). Until 500 m a missing piece over 10
+  pixels long that 37 has stops a zone; farther out only if it is over 2 pixels wide or in over 100 copies.
 - **2026-12-24, release 39 online (14:27), engine `81cb582c`: what stands behind you is there when you turn round.**
   On a computer, shapes that were let go behind the camera now come back when one looks that way again: in eight zones
   41 of 160 looks round had gaps before, none now. Phones and computers with little memory don't have it yet, because
@@ -828,13 +894,15 @@ Newest first. Each line says what the plan said, what happened, and what replace
   **Proof.** 939 tests without the card on `81cb582c`, 42 on the card, 548 again after main was joined. 600 random walks
   in each zone, beside 38: 7 end inside something (38: 6), none is stuck for good (38: 1, in Driftwood; the 4 and 3
   counted in Sky Reach fell off right at the start and hung in the air), 94 put back out of a hole (75; 9 of these 19
-  more in the Village, being looked at). `early.ts` in both engines, with marks that change all the time: no whole
+  more in the Village, which was chance: 17.2 on average over 20 runs, 38 has 18). `early.ts` in both engines, with marks that change all the time: no whole
   file. Three lost cards in a row, and a zone's file that is gone, the latter with 20 inhabitants after 23 to 25 s.
   Played for four minutes: no gap, no message, no error.
   **Known faults.** Turning slowly in Signal Dunes costs 0.8 ms more on the mean, 0.3 at the 99th percentile. In
   Brasscap's Long Drop one sees only the cage's roof (the other half comes with the recook), and its Powder Hoist leaves
   without whoever stands in the middle. Who mounts the boar sees a second one until they look away. The mouse
-  stands still for 175 ms when the music starts (two longer hitches in the play test came from its own screenshots).
+  stands still for 175 ms when the music starts. A hitch of about 0.2 s soon after the start has another cause than we
+  wrote at first: when Chrome paints the small map for the very first time on a computer, it builds its own drawing
+  programs and holds the graphics process for 207 ms.
 - **2026-12-24, release 38.1 online (13:19), engine `c6ba4d2b`: zones load to their end.** Twenty minutes after 38 went
   up, a visit to the public page found that it gave up Pine Hollow and Signal Dunes after a minute and said that a new
   version of the world was there. There was none. GitHub Pages keeps each file on several servers, each with a time and
@@ -859,8 +927,8 @@ Newest first. Each line says what the plan said, what happened, and what replace
   with elk, horse and camel, on `3ba5dcb9`. 600 random walks in each of the ten zones end as with 37, number for
   number and at the same places: 6 inside something, 4 stuck for good. "Fly early" against 37, in turns on a
   busy Mac at 50 Mbit/s: 5.6 and 5.8 s instead of 9.0 to 9.7 in Chrome, 4.8 and 5.5 s instead of 6.9 to 10.2 in Safari's
-  engine at phone size. 200 people cost 1.67 ms on the card in Glowfen,
-  2.49 with the old hero files; the goal of 1.0 is missed.
+  engine at phone size. What 200 people cost on the card has no number: the
+  ones written here (1.67 ms, 2.49 with the old hero files) were taken while the card ran at a low clock.
   **Known faults.** Sky Reach has no floor: 478 of 600 random walkers run off its islands, the same as in 37. One can
   hang between steep rocks, most often there: jump while walking, or F, fly a little aside, F. A train in Brasscap can
   still push somebody through the track, 3 of 4,000 tries. On Cratefall's course lift, who waits until it stands at

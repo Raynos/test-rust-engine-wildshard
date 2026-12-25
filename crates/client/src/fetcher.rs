@@ -19,8 +19,9 @@ use web_sys::{
 use crate::kept::{FRONT, Keeper, MOST};
 use crate::openings::{FAR_MOST, Openings};
 use crate::order::{Cutter, Fetch, Line, Piece, cell_of};
+use crate::pause::{self, Pause};
 use crate::stash::Stash;
-use crate::steps::{Steps, Watch, let_go, part_in};
+use crate::steps::{Steps, Watch, let_go, part_in, sleep};
 use crate::tally::{Limit, Tally, Why};
 
 /// What a worker says to the fetcher, as the first thing in a list. A kind comes next.
@@ -48,6 +49,8 @@ pub mod says {
     pub const LOADED: u32 = 8;
     /// The zone couldn't be opened.
     pub const FAILED: u32 = 9;
+    /// The server has asked this worker for a pause. The seconds that it asks for or 0, and the address.
+    pub const REFUSED: u32 = 10;
 }
 
 /// What the fetcher says to a worker.
@@ -69,11 +72,18 @@ pub mod tells {
     pub const OPEN: u32 = 5;
     /// One can fly, so the plants of the zones that were opened without them may come.
     pub const PLANTS: u32 = 6;
+    /// In place of a kind 1: the server has asked for a pause, so nobody asks for anything new. What is under way comes
+    /// to its end. 0: go on.
+    pub const PAUSED: u32 = 7;
 }
+/// While the server has asked for a pause, the page hears that somebody is awake each time it's so many seconds.
+const AWAKE: f64 = 1.0;
 /// Seconds after which the other zones open although one can't fly yet.
 const ALONE: f64 = 30.0;
 /// For so many seconds at most the first view goes before everything that is loaded ahead.
 const FIRST_VIEW: f64 = 30.0;
+/// And for so many at most each request is for what the first picture lacks and hardly anything else.
+const SHARPENS: f64 = 60.0;
 /// Metres the camera has to move before what lies ahead is sorted anew.
 const MOVED: f32 = 50.0;
 /// More than this between two looks, in metres, was no flight: somebody has put the camera elsewhere.
@@ -154,6 +164,8 @@ enum Ended {
     Other(String, u64),
     /// The answer ended as if all were well, before all of it was there.
     Short,
+    /// The server wants a pause, of so many seconds or 0 if it doesn't say.
+    Refused(f64),
     Broke(String),
 }
 
@@ -194,6 +206,8 @@ pub struct Fetcher {
     eye: Cell<([f32; 3], f32)>,
     /// Until when the first view goes first, in seconds. None: nobody has said yet where the camera is.
     view_until: Cell<Option<f64>>,
+    /// Until when somebody waits for the first picture to get sharp.
+    sharp_until: Cell<Option<f64>>,
     /// Since when the first zone is open, while the other zones wait for the one at the start.
     alone_from: Cell<Option<f64>>,
     /// When it was last said, in seconds.
@@ -222,6 +236,8 @@ pub struct Fetcher {
     told: Cell<u64>,
     /// Nobody may load anything just now.
     is_stopped: Cell<bool>,
+    /// The server has asked for a pause.
+    pause: RefCell<Pause>,
 }
 
 impl Fetcher {
@@ -239,6 +255,7 @@ impl Fetcher {
         first.iter().for_each(|&k| line.opens(k as usize, true));
         // Beside the fronts only coarse looks come: see `has_opened`.
         line.open_first(f64::INFINITY);
+        line.sharpens(true);
         line.set_left(tally.left());
         line.set_room(keeper.room());
         if let Some(kb) = gap {
@@ -266,6 +283,7 @@ impl Fetcher {
             begun: Cell::new(false),
             eye: Cell::new(([0.0; 3], 0.0)),
             view_until: Cell::new(None),
+            sharp_until: Cell::new(None),
             alone_from: Cell::new(None),
             looked: Cell::new(None),
             way: Cell::default(),
@@ -282,6 +300,7 @@ impl Fetcher {
             beside: Cell::new(0),
             told: Cell::new(0),
             is_stopped: Cell::default(),
+            pause: RefCell::default(),
         });
         for (w, port) in fetcher.workers.iter().enumerate() {
             fetcher.listen(w, &port.borrow());
@@ -337,6 +356,9 @@ impl Fetcher {
         let _ = port.post_message(&self.files);
         if self.is_stopped.get() {
             let _ = port.post_message(&Array::of2(&tells::STOPPED.into(), &1.into()));
+        }
+        if self.pause.borrow().is_on() {
+            let _ = port.post_message(&Array::of2(&tells::PAUSED.into(), &1.into()));
         }
         place.replace(port);
         self.blind.borrow_mut()[w] = false;
@@ -516,6 +538,11 @@ impl Fetcher {
                 all.send(&self.worker_of(kind), tells::PLACES, kind);
             }
             says::RESTED => self.rest(w, Some(kind)),
+            says::REFUSED => {
+                drop(line);
+                let url = said.get(3).as_string().unwrap_or_default();
+                return self.refused(url, n(2));
+            }
             says::LOADED => {
                 let why = if n(2) == 1.0 {
                     Why::Tables
@@ -535,6 +562,69 @@ impl Fetcher {
         if is_over {
             self.tell_rest(0.0);
         }
+    }
+
+    /// The server has asked for a pause of so many seconds, or 0 if it doesn't say. Everybody waits.
+    fn refused(self: &Rc<Self>, url: String, asked: f64) {
+        let (now, chance) = (now_ms() / 1000.0, js_sys::Math::random());
+        let wait = self.pause.borrow_mut().begin(now, asked, chance);
+        if let Some(wait) = wait {
+            self.tell_paused(true);
+            self.tell_slower(wait);
+            spawn_local(self.clone().wait_out(url, wait));
+        }
+    }
+
+    async fn wait_out(self: Rc<Self>, url: String, mut wait: f64) {
+        loop {
+            let until = now_ms() / 1000.0 + wait;
+            loop {
+                // Otherwise a wait like this looks as if a worker had died over its questions.
+                self.tell_rest(0.0);
+                let left = until - now_ms() / 1000.0;
+                if left <= 0.0 {
+                    break;
+                }
+                let _ = JsFuture::from(sleep((left.min(AWAKE) * 1000.0) as i32 + 1)).await;
+            }
+            let Err(asked) = self.ask_one_byte(&url).await else {
+                break;
+            };
+            let chance = js_sys::Math::random();
+            wait = self.pause.borrow_mut().again(asked, chance);
+            self.tell_slower(wait);
+        }
+        self.pause.borrow_mut().end(now_ms() / 1000.0);
+        self.tell_paused(false);
+        self.steps.tell("faster", JsValue::NULL);
+        self.tell_rest(0.0);
+        self.pump();
+    }
+
+    /// Whether the server answers again. If not, how many seconds it asks for, or 0. An answer that says something else
+    /// is one too: whoever gets it next knows what to do. No answer is none.
+    async fn ask_one_byte(&self, url: &str) -> Result<(), f64> {
+        let watch = Watch::new(None, SILENT_MS).map_err(|_| 0.0)?;
+        let headers = obj(&[("Range", "bytes=0-0".into())]);
+        let ask = obj(&[("headers", headers.into()), ("cache", "no-store".into())]);
+        set(&ask, "signal", &watch.signal());
+        let answer = self.scope.fetch_with_str_and_init(url, ask.unchecked_ref());
+        let answer = JsFuture::from(answer).await.map_err(|_| 0.0)?;
+        refusal(&answer.unchecked_into()).map_or(Ok(()), Err)
+    }
+
+    fn tell_paused(&self, paused: bool) {
+        self.line.borrow_mut().pause(paused);
+        let say = Array::of2(&tells::PAUSED.into(), &(paused as u32).into());
+        for port in &self.workers {
+            let _ = port.borrow().post_message(&say);
+        }
+    }
+
+    fn tell_slower(&self, wait: f64) {
+        let requests = self.tally.borrow().requests() as f64;
+        let say = obj(&[("wait", wait.into()), ("requests", requests.into())]);
+        self.steps.tell("slower", say.into());
     }
 
     /// One zone less is being opened.
@@ -732,9 +822,10 @@ impl Fetcher {
         let _ = self.worker_of(kind).post_message(&lost);
     }
 
-    /// The camera: metres from the middle of the world, and metres a second. `flies`: one can fly there. `shown`:
-    /// see `Openings::begins`.
-    pub fn look_from(self: &Rc<Self>, eye: [f32; 3], speed: f32, flies: bool, shown: &[u32]) {
+    /// The camera: metres from the middle of the world, and metres a second. `stage`: what has been reached there.
+    /// `shown`: see `Openings::begins`.
+    pub fn look_from(self: &Rc<Self>, eye: [f32; 3], speed: f32, stage: Stage, shown: &[u32]) {
+        let flies = stage >= Stage::Flies;
         let (old, _) = self.eye.replace((eye, speed));
         let now = now_ms() / 1000.0;
         let since = self.looked.replace(Some(now)).map_or(0.0, |at| now - at);
@@ -764,6 +855,14 @@ impl Fetcher {
         };
         self.view_until.set(Some(until));
         self.line.borrow_mut().view_first(until);
+        // Also only the first time.
+        let until = match self.sharp_until.get() {
+            _ if stage == Stage::Sharp => 0.0,
+            None => now + SHARPENS,
+            Some(until) => until,
+        };
+        self.sharp_until.set(Some(until));
+        self.line.borrow_mut().sharpens(now < until);
         self.pump();
         let beside = self.openings.borrow().coming_beside(eye);
         if !self.heard.replace(true) || self.beside.get() != beside {
@@ -821,11 +920,19 @@ impl Fetcher {
         }
         self.running.set(self.running.get() - 1);
         // A request that was lost without a word is made again at once, and nobody is told.
-        let lost = matches!(result, Err(Ended::Lost));
+        // So is one that the server refused, once the pause for everybody is over.
+        let lost = matches!(result, Err(Ended::Lost | Ended::Refused(_)));
+        if let Err(Ended::Refused(asked)) = result {
+            let url = self.sources.borrow()[fetch.zone].url.clone();
+            self.refused(url, asked);
+        }
         let failed = result.is_err() && !lost;
         let mut broken = Vec::new();
         let pause = {
             let mut line = self.line.borrow_mut();
+            if let Err(Ended::Refused(_)) = &result {
+                self.count(&mut line, fetch.zone, fetch.why, 1, 0);
+            }
             if let Err(Ended::Other(why, bytes)) = &result {
                 self.count(&mut line, fetch.zone, fetch.why, 1, *bytes);
                 if let Some(awaited) = line.is_another(fetch.zone, now) {
@@ -943,10 +1050,13 @@ impl Fetcher {
             .fetch_with_str_and_init(&url, ask.unchecked_ref());
         let answer = JsFuture::from(answer).await.map_err(failed)?;
         let answer: Response = answer.unchecked_into();
+        if let Some(asked) = refusal(&answer) {
+            return Err(Ended::Refused(asked));
+        }
         let status = answer.status();
         match status {
             206 => {}
-            408 | 429 | 500.. => return Err(format!("status {status}").into()),
+            408 | 500.. => return Err(format!("status {status}").into()),
             // The file is another one now, or shorter, or gone, or the server can't send parts.
             // Nobody can see how much of a whole one was on its way.
             _ => {
@@ -1004,16 +1114,22 @@ impl Fetcher {
             cutter.add(&held, |piece, bytes| {
                 came.push((piece as u32, bytes.to_vec(), false))
             });
-            // Of a file that was given up meanwhile nobody waits for anything.
-            came.retain(|c| !self.line.borrow().is_broken(kind, c.0 as usize));
+            // Of a file that was given up meanwhile nobody waits for anything. And between two pieces that were missing
+            // there may be some that are here.
+            came.retain(|c| self.line.borrow().is_asked(kind, c.0 as usize));
             if !came.is_empty() {
                 if self.stash.is_some() {
                     spawn_local(self.clone().stash_away(kind, came.clone()));
                 }
                 self.arrived(kind, came);
+                // So much less is under way, so what waited for that may go.
+                self.pump();
             }
             self.measure(held.len(), first_byte);
         }
+        // All of it is here. Its end comes with the last bytes or right behind them, and a request that isn't read to
+        // its end is one that the browser breaks off.
+        let _ = JsFuture::from(reader.read()).await;
         Ok(())
     }
 
@@ -1162,26 +1278,48 @@ impl Fetcher {
                 quickest,
                 missing + opens,
                 beside as f64,
+                self.pause.borrow().is_on() as u8 as f64,
             ];
             let _ = self.scope.post_message(&Float64Array::from(&news[..]));
         }
     }
 }
 
-/// The message that tells the first loading worker where the camera is, whether one can fly there, and which kinds
-/// the first picture needs.
-pub fn eye_out(eye: [f32; 3], speed: f32, flies: bool, shown: &[u32]) -> JsValue {
-    let mut numbers = vec![eye[0], eye[1], eye[2], speed, flies as u8 as f32];
+/// If the server asks for a pause: for how many seconds, or 0 if it doesn't say.
+pub fn refusal(answer: &Response) -> Option<f64> {
+    let says = answer.headers().get("retry-after").ok().flatten();
+    pause::is_refusal(answer.status()).then(|| pause::asked_for(says.as_deref()))
+}
+
+/// How far the picture has come where the camera is.
+#[derive(Clone, Copy, Debug, PartialEq, PartialOrd)]
+pub enum Stage {
+    Opens,
+    /// One can fly.
+    Flies,
+    /// And for a while nothing was missing in view.
+    Sharp,
+}
+
+/// The message that tells the first loading worker where the camera is, how far the picture has come there, and which
+/// kinds the first picture needs.
+pub fn eye_out(eye: [f32; 3], speed: f32, stage: Stage, shown: &[u32]) -> JsValue {
+    let mut numbers = vec![eye[0], eye[1], eye[2], speed, stage as u8 as f32];
     numbers.extend(shown.iter().map(|&k| k as f32));
     Float32Array::from(&numbers[..]).into()
 }
 
 /// None if the message is something else.
-pub fn eye_in(data: &JsValue) -> Option<([f32; 3], f32, bool, Vec<u32>)> {
+pub fn eye_in(data: &JsValue) -> Option<([f32; 3], f32, Stage, Vec<u32>)> {
     let numbers = data.dyn_ref::<Float32Array>()?.to_vec();
-    let &[x, y, z, speed, flies, ref shown @ ..] = &numbers[..] else {
+    let &[x, y, z, speed, stage, ref shown @ ..] = &numbers[..] else {
         return None;
     };
     let shown = shown.iter().map(|&k| k as u32).collect();
-    Some(([x, y, z], speed, flies > 0.0, shown))
+    let stage = match stage as u8 {
+        0 => Stage::Opens,
+        1 => Stage::Flies,
+        _ => Stage::Sharp,
+    };
+    Some(([x, y, z], speed, stage, shown))
 }

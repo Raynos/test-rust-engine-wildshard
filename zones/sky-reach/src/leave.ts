@@ -15,6 +15,8 @@ const PLAIN = new Set(['wood', 'stone', 'metal', 'cloth', 'foliage', 'hide']);
 
 /** Metres by which a block is gone, and where the cook lets it start to thin out. A wide one it keeps whole for longer: see `whole` in crates/cook/src/cook.rs. */
 const GONE = 500, THIN = 175;
+/** No piece of a block that stands still starts to go nearer than this, in metres: the longest is six pixels long there. */
+const NEAR = 250;
 
 /** Ends a mesh at 500 m. It shrinks away towards its own middle, so its points are set round that first. `still`: it hangs on nothing that moves,
  * so it can be told to stay whole for whoever stands at its far end: distance counts from the middle. */
@@ -28,8 +30,9 @@ export function leaves(mesh: Mesh, middle?: Vector3, still = false): Mesh {
   g.computeBoundingBox(); const p = g.attributes.position, v = new Vector3(), grow = mesh.matrixWorld.getMaxScaleOnAxis(), half = g.boundingBox!.getSize(new Vector3()).length() / 2 * grow; let reach = 0;
   for (let i = 0; i < p.count; i++) reach = Math.max(reach, v.fromBufferAttribute(p, i).length() * grow);
   const whole = GONE - (GONE - THIN) / Math.min(11, Math.max(1, (GONE ** 2 - THIN ** 2) / (450 * half)));
-  // The widest would start to go while someone still stands at their far end.
-  return reach < whole ? far(mesh, 'none') : far(mesh, 'none', { gone: Math.max(GONE, Math.ceil(reach / .8)), thin: Math.ceil(reach) });
+  // A wide one would start to go while someone still stands beside its outermost pieces, and those slide through the air as it shrinks.
+  const thin = Math.ceil(reach + NEAR);
+  return thin < whole ? far(mesh, 'none') : far(mesh, 'none', { gone: Math.max(GONE, Math.ceil(thin / .8)), thin });
 }
 
 /** Parts a shape in two: its one biggest loose piece, by surface, and all the rest. */
