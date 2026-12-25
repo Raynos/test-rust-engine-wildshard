@@ -103,6 +103,8 @@ on 25 December against release 40, the files online: page `f1eb4ca8`, engine
 - [ ] **It fits a phone.** Proof: the smallest memory on the graphics card
       that turns without a coarse moment. Now about 760 MB; 298 was too few.
       Missing: 1 of 80 rests on release 40 still lacks something, in Sky Reach.
+      That was counted without a browser. In the page the land at Sky Reach's
+      start stands at 78 and 80 % ten seconds after quick turns, in 2 visits.
 - [ ] **A real iPhone 17 Pro** opens the page, flies and walks for 10 minutes.
       Proof: Jake's phone, and no error report from it.
       Missing: Jake's ten minutes.
