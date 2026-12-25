@@ -1280,12 +1280,14 @@ some 40 to 70 m of the player as near shade, and leaves it dark. Ours counts onl
   in the recook's file 6bcf69c3, in two of 26 pairs of pictures, at (118, 11.7, 56) and
   east of (124, 12, 50): from 6 and 12 m, not from 25 or 40 m. By eye the teeth are 30 to
   50 cm long, and at the first place white foam lies on them. No hole, no open edge.
-  **Probably why** (read in `zones/mossgate/src/pond.ts`, not tried): where the bank is
-  higher than the water that runs down to the race, each point of the sheet is laid 3 cm
-  over the land (`FILM`). Between the points the land comes through, and that is the
-  shore. **Cure to try:** let the sheet go on under the bank there, so that the shore is
-  where the two surfaces meet. **Proof:** the same two pairs, and 20b's count of water over
-  the race (1.0 m2) and of bare bank (2.0 m2) once more.
+  **Why:** where the bank was higher than the water that runs down to the race, each point
+  of the sheet was laid 3 cm over the land. Between the points the land came through.
+  **Cure, in the source on the branch `shore-cure`, not built or cooked:** the sheet goes
+  on under the bank, and the shore is where the two meet. **Counted** from above on the
+  land's own triangles, over the whole pond: water over the race 0.8 m2 instead of 1.8,
+  bare bank under the pond's level 3.7 m2 instead of 2.0, in strips up to some 25 cm wide.
+  Drawn as a map, the shore is a smooth line on both sides. The zone's two other pools
+  don't change. **Proof it needs:** the same two pairs of pictures on the cooked file.
 - **Mossgate, 20c with a soft edge** (second on the list, after the single thin things):
   the cure of 20c starts at 49 degrees, so it also turns steep grassy banks to stone,
   triangle by triangle, with hard straight edges. **Seen** in release 40's file in
