@@ -2,7 +2,7 @@
 //! most of a pixel, and its colour moves towards the ground's by as much as it's too wide now. So a pixel keeps the mean it
 //! had. Where no ground is near, as before the sky, the colour stays as it is.
 use crate::mesh::{Mesh, Vert, grid_vec};
-use glam::DVec3;
+use glam::{DMat3, DVec3};
 use rustc_hash::{FxHashMap, FxHashSet};
 
 /// A part is long if it's so many times as long as it gets wide.
@@ -14,6 +14,9 @@ const FLAT: f64 = 0.65;
 const OPEN: f64 = 0.25;
 /// Below this share of the new width nothing is left to be seen.
 const LEAST: f64 = 0.1;
+/// How far the straight pieces that a ring is made of may cut into its bend, as a share of its width, and how many there are.
+const BEND: f64 = 0.3;
+const PIECES: [usize; 2] = [8, 24];
 /// From so many sides one looks for the widest and the narrowest.
 const SIDES: usize = 16;
 
@@ -54,6 +57,84 @@ impl Part {
     fn end(&self, i: usize) -> DVec3 {
         self.middle + self.along * self.ends[i]
     }
+}
+
+/// A bar bent to a circle and shut: a lifebelt, a wheel, a hoop.
+struct Ring {
+    points: Vec<u32>,
+    middle: DVec3,
+    /// Two ways in its plane, the first towards its first point, and the one out of it.
+    axes: [DVec3; 3],
+    radius: f64,
+    wide: f64,
+    pieces: usize,
+}
+impl Ring {
+    /// Where a point lies on it: the way round in turns, from the middle outwards, and out of the plane.
+    fn at(&self, p: DVec3) -> [f64; 3] {
+        let [x, y, z] = self.axes.map(|a| (p - self.middle).dot(a));
+        [(y.atan2(x) / std::f64::consts::TAU).rem_euclid(1.0), x.hypot(y), z]
+    }
+}
+
+fn ring(mesh: &Mesh, points: &[u32], goal: &Goal) -> Option<Ring> {
+    use std::f64::consts::{PI, TAU};
+    if points.len() < 3 * PIECES[0] {
+        return None;
+    }
+    let at: Vec<DVec3> = points.iter().map(|&v| grid_vec(mesh.verts[v as usize].pos)).collect();
+    let mean = at.iter().sum::<DVec3>() / at.len() as f64;
+    // The way in which it is least wide. Of the whole spread less its own, that one has the most.
+    let own = at.iter().map(|p| *p - mean).fold(DMat3::ZERO, |m, d| m + DMat3::from_cols(d * d.x, d * d.y, d * d.z));
+    let all = own.x_axis.x + own.y_axis.y + own.z_axis.z;
+    if all <= 0.0 {
+        return None;
+    }
+    let rest = (DMat3::from_diagonal(DVec3::splat(all)) - own) * (1.0 / all);
+    let across = [DVec3::X, DVec3::Y, DVec3::Z].map(|mut n| {
+        for _ in 0..60 {
+            n = (rest * n).normalize_or_zero();
+        }
+        n
+    });
+    let out = across.into_iter().max_by(|a, b| a.dot(rest * *a).total_cmp(&b.dot(rest * *b)))?;
+    // The circle that fits best: |p|^2 = 2 p.m + c, by least squares in the plane.
+    let (u, v) = out.any_orthonormal_pair();
+    let (mut left, mut right) = (DMat3::ZERO, DVec3::ZERO);
+    for p in &at {
+        let d = *p - mean;
+        let q = DVec3::new(d.dot(u), d.dot(v), 1.0);
+        left += DMat3::from_cols(q * q.x, q * q.y, q * q.z);
+        right += q * (q.x * q.x + q.y * q.y);
+    }
+    if left.determinant().abs() < 1e-9 {
+        return None;
+    }
+    let fit = left.inverse() * right;
+    let span = |out: DVec3| at.iter().map(|p| (*p - mean).dot(out)).fold((f64::MAX, f64::MIN), |r, x| (r.0.min(x), r.1.max(x)));
+    // One of the three corners points out of the plane, two lie on the other side. The next step has to find them so again.
+    let out = if span(out).0 + span(out).1 < 0.0 { -out } else { out };
+    let high = span(out);
+    let middle = mean + u * (fit.x / 2.0) + v * (fit.y / 2.0) + out * ((high.0 + high.1) / 2.0);
+    let first = at[0] - middle;
+    let first = (first - out * first.dot(out)).normalize_or_zero();
+    let mut ring = Ring { points: points.to_vec(), middle, axes: [first, out.cross(first), out], radius: 0.0, wide: 0.0, pieces: 0 };
+    let on: Vec<[f64; 3]> = at.iter().map(|p| ring.at(*p)).collect();
+    let far = on.iter().map(|p| p[1]).fold((f64::MAX, f64::MIN), |r, x| (r.0.min(x), r.1.max(x)));
+    let thick = [far.1 - far.0, high.1 - high.0];
+    ring.radius = (far.0 + far.1) / 2.0;
+    ring.wide = (thick[0] + thick[1]) / 2.0;
+    let wide = goal.width.max(ring.wide);
+    // As with a bar. A wheel with a disc in it, or a ball, has points further in.
+    if thick[0].max(thick[1]) >= goal.limit || ring.wide < LEAST * goal.width || ring.radius < 1.5 * wide {
+        return None;
+    }
+    ring.pieces = ((PI / (1.0 - BEND * wide / ring.radius).acos()).ceil() as usize).clamp(PIECES[0], PIECES[1]);
+    // All the way round: no piece of it without a point.
+    let mut seen = vec![false; ring.pieces];
+    on.iter().for_each(|p| seen[(p[0] * ring.pieces as f64).round() as usize % ring.pieces] = true);
+    debug_assert!(TAU * ring.radius >= LONG * wide);
+    seen.iter().all(|s| *s).then_some(ring)
 }
 
 fn find(root: &mut [u32], mut i: u32) -> u32 {
@@ -135,16 +216,20 @@ fn part(mesh: &Mesh, points: &[u32], open: &FxHashMap<u32, Vec<[u32; 2]>>, goal:
 /// `None` if nothing in the mesh is that slim.
 pub fn thicken(mesh: &Mesh, goal: &Goal) -> Option<Thick> {
     let mut parts: Vec<Part> = Vec::new();
+    let mut rings: Vec<Ring> = Vec::new();
     let open = open_edges(mesh);
     let mut rest: Vec<u32> = Vec::new();
     for p in pieces(mesh) {
         let free = !p.iter().any(|&v| (goal.locked)(&mesh.verts[v as usize]));
         match if free { part(mesh, &p, &open, goal) } else { None } {
             Some(p) => parts.push(p),
-            None => rest.extend(p),
+            None => match if free { ring(mesh, &p, goal) } else { None } {
+                Some(r) => rings.push(r),
+                None => rest.extend(p),
+            },
         }
     }
-    if parts.is_empty() {
+    if parts.is_empty() && rings.is_empty() {
         return None;
     }
     // Side by side: the nearest first, each only once.
@@ -172,6 +257,23 @@ pub fn thicken(mesh: &Mesh, goal: &Goal) -> Option<Thick> {
     }
     let mut out = Thick { to: mesh.verts.clone(), held: Vec::new(), moved: 0.0, parts: [0, 0] };
     let max = format::point::COORD_MAX as f64;
+    let whole = |p: DVec3| p.to_array().map(|v| v.round().clamp(0.0, max) as u32);
+    // The ground beside it, which is what one sees behind most of it from afar. `share` is how much of the new width it fills.
+    let mixes = |middle: DVec3, share: f64| {
+        let ground = rest
+            .iter()
+            .map(|&v| (grid_vec(mesh.verts[v as usize].pos).distance(middle), v))
+            .filter(|g| g.0 <= goal.ground)
+            .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)))
+            .map(|g| mesh.verts[g.1 as usize]);
+        move |v: &Vert| {
+            let Some(g) = ground else { return (v.color, v.light) };
+            // Colours are stored as their roots.
+            let root = |a: u8, b: u8| (share * (a as f64).powi(2) + (1.0 - share) * (b as f64).powi(2)).sqrt().round() as u8;
+            let even = |a: u8, b: u8| (share * a as f64 + (1.0 - share) * b as f64).round() as u8;
+            (std::array::from_fn(|k| root(v.color[k], g.color[k])), std::array::from_fn(|k| even(v.light[k], g.light[k])))
+        }
+    };
     for (i, a) in parts.iter().enumerate() {
         if taken[i] && mate[i].is_none() {
             continue;
@@ -191,27 +293,16 @@ pub fn thicken(mesh: &Mesh, goal: &Goal) -> Option<Thick> {
         } else {
             (0..3).map(|k| k as f64 / 3.0 * std::f64::consts::TAU).map(|t| (a.up * t.cos() + side * t.sin()) * wide / 1.5).collect()
         };
-        let place = |e: usize, c: usize| (ends[e] + corners[c]).to_array().map(|v| v.round().clamp(0.0, max) as u32);
-        // The ground beside it, which is what one sees behind most of it from afar.
-        let middle = (ends[0] + ends[1]) / 2.0;
-        let ground = rest
-            .iter()
-            .map(|&v| (grid_vec(mesh.verts[v as usize].pos).distance(middle), v))
-            .filter(|g| g.0 <= goal.ground)
-            .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)))
-            .map(|g| mesh.verts[g.1 as usize]);
-        let mixed = |v: &Vert| {
-            let Some(g) = ground else { return (v.color, v.light) };
-            // Colours are stored as their roots.
-            let root = |a: u8, b: u8| (share * (a as f64).powi(2) + (1.0 - share) * (b as f64).powi(2)).sqrt().round() as u8;
-            let even = |a: u8, b: u8| (share * a as f64 + (1.0 - share) * b as f64).round() as u8;
-            (std::array::from_fn(|k| root(v.color[k], g.color[k])), std::array::from_fn(|k| even(v.light[k], g.light[k])))
-        };
+        let place = |e: usize, c: usize| whole(ends[e] + corners[c]);
+        let mixed = mixes((ends[0] + ends[1]) / 2.0, share);
         let mut put = |v: u32, e: usize, c: usize| {
             let from = &mesh.verts[v as usize];
             let (color, light) = mixed(from);
             let to = Vert { pos: place(e, c), color, light, ..*from };
-            out.moved = out.moved.max(grid_vec(from.pos).distance(grid_vec(to.pos)));
+            // How far the shape is off there. That a point halfway slides along its bar to the end, nobody sees.
+            let (p, way) = (grid_vec(from.pos), ends[1] - ends[0]);
+            let on = ends[0] + way * ((p - ends[0]).dot(way) / way.length_squared().max(1.0)).clamp(0.0, 1.0);
+            out.moved = out.moved.max(p.distance(on + corners[c]));
             out.to[v as usize] = to;
         };
         for &v in &a.points {
@@ -239,6 +330,28 @@ pub fn thicken(mesh: &Mesh, goal: &Goal) -> Option<Thick> {
         for e in 0..2 {
             out.held.extend((0..corners.len()).map(|c| crate::mesh::pos_key(place(e, c))));
         }
+    }
+    for r in &rings {
+        let wide = goal.width.max(r.wide);
+        let mixed = mixes(r.middle, (r.wide / wide).min(1.0));
+        let corner = |t: f64, c: usize| {
+            let (o, h) = (c as f64 / 3.0 * std::f64::consts::TAU).sin_cos();
+            let away = r.axes[0] * (t * std::f64::consts::TAU).cos() + r.axes[1] * (t * std::f64::consts::TAU).sin();
+            r.middle + away * (r.radius + o * wide / 1.5) + r.axes[2] * h * wide / 1.5
+        };
+        let place = |k: usize, c: usize| whole(corner(k as f64 / r.pieces as f64, c));
+        for &v in &r.points {
+            let from = &mesh.verts[v as usize];
+            let p = grid_vec(from.pos);
+            let [t, o, h] = r.at(p);
+            let a = (o - r.radius).atan2(h) / std::f64::consts::TAU + 1.0 + 1.0 / 6.0 + 1e-3;
+            let (k, c) = ((t * r.pieces as f64).round() as usize % r.pieces, (a * 3.0) as usize % 3);
+            let (color, light) = mixed(from);
+            out.moved = out.moved.max(p.distance(corner(t, c)));
+            out.to[v as usize] = Vert { pos: place(k, c), color, light, ..*from };
+        }
+        out.parts[0] += 1;
+        out.held.extend((0..r.pieces).flat_map(|k| (0..3).map(move |c| (k, c))).map(|(k, c)| crate::mesh::pos_key(place(k, c))));
     }
     out.held.sort_unstable();
     out.held.dedup();
@@ -328,6 +441,57 @@ mod tests {
         assert!(last.tris.len() <= n.tris.len());
         let rail = last.verts.iter().map(|v| v.color[0]).filter(|c| *c != 60).max().unwrap();
         assert!((90..100).contains(&rail), "half wood, half meadow by the roots: {rail}");
+    }
+    /// A ring with a round cut, `around` pieces by `cut`, standing a little askew.
+    fn hoop(radius: f64, thick: f64, around: usize, cut: usize) -> Vec<[Vert; 3]> {
+        use std::f64::consts::TAU;
+        let v = |i: usize, k: usize| {
+            let (a, b) = ((i % around) as f64 / around as f64 * TAU, (k % cut) as f64 / cut as f64 * TAU);
+            let r = radius + thick / 2.0 * b.cos();
+            let p = DVec3::new(r * a.cos(), r * a.sin(), thick / 2.0 * b.sin());
+            vert(glam::DQuat::from_rotation_x(0.4) * glam::DQuat::from_rotation_y(0.7) * p, [180, 60, 40, 0])
+        };
+        (0..around).flat_map(|i| (0..cut).flat_map(move |k| {
+            [[v(i, k), v(i + 1, k), v(i + 1, k + 1)], [v(i, k), v(i + 1, k + 1), v(i, k + 1)]]
+        })).collect()
+    }
+    #[test]
+    fn a_ring_stays_shut_and_faces_outwards() {
+        let mut m = Mesh::build(hoop(2400.0, 90.0, 32, 8).into_iter());
+        let mut before = usize::MAX;
+        for width in [165.0, 330.0, 660.0] {
+            let g = Goal { limit: 3.6 * width, reach: 1.8 * width, ..goal(width) };
+            let t = thicken(&m, &g).unwrap();
+            assert_eq!(t.parts, [1, 0]);
+            assert!(t.moved < 0.9 * width, "{} at {width}", t.moved);
+            let (n, _) = made(&m, &t.to);
+            assert!(n.tris.len() < before && n.tris.len() % 6 == 0, "{} at {width}", n.tris.len());
+            assert!(open_edges(&n).is_empty(), "open at {width}");
+            // What it encloses is more than nothing: no face looks inwards by more than the others look out.
+            let p = |v: u32| grid_vec(n.verts[v as usize].pos) - O;
+            let volume: f64 = n.tris.iter().map(|t| p(t[0]).dot(p(t[1]).cross(p(t[2]))) / 6.0).sum();
+            let bar = (3f64.sqrt() * 0.75) * (width / 1.5).powi(2) * std::f64::consts::TAU * 2400.0;
+            assert!((0.8..1.1).contains(&(volume / bar)), "{volume} of {bar} at {width}");
+            before = n.tris.len();
+            m = n;
+        }
+    }
+    #[test]
+    fn half_a_ring_and_a_disc_and_a_ball_are_no_ring() {
+        let half: Vec<_> = hoop(2400.0, 90.0, 32, 8).into_iter().take(32 * 8).collect();
+        assert!(thicken(&Mesh::build(half.into_iter()), &goal(165.0)).is_none());
+        let v = |x: f64, y: f64| vert(DVec3::new(x, y, 0.0), [90, 90, 90, 0]);
+        let edge = |i: usize| (i as f64 / 32.0 * std::f64::consts::TAU).sin_cos();
+        let disc = (0..32).map(|i| [v(0.0, 0.0), v(2400.0 * edge(i).1, 2400.0 * edge(i).0), v(2400.0 * edge(i + 1).1, 2400.0 * edge(i + 1).0)]);
+        assert!(thicken(&Mesh::build(disc), &goal(165.0)).is_none());
+        assert!(thicken(&Mesh::build(hoop(300.0, 590.0, 24, 12).into_iter()), &Goal { limit: 600.0, ..goal(165.0) }).is_none());
+    }
+    #[test]
+    fn a_bar_with_points_halfway_isnt_off_by_its_length() {
+        let post = |y: f64| beam(DVec3::new(0.0, y, 0.0), DVec3::new(100.0, 1000.0, 100.0), [120, 80, 50, 0]);
+        let long: Vec<_> = (0..6).flat_map(|i| post(i as f64 * 1000.0)).filter(|t| t.iter().any(|v| v.pos[1] != t[0].pos[1])).collect();
+        let t = thicken(&Mesh::build(long.into_iter()), &goal(165.0)).unwrap();
+        assert!(t.parts == [1, 0] && t.moved < 100.0, "{:?} {}", t.parts, t.moved);
     }
     #[test]
     fn before_the_sky_it_keeps_its_colour() {
