@@ -48,7 +48,7 @@ have release 42's files, byte for byte. A number from an older release says so.
       Missing: a quiet measurement in both places.
 - [ ] **No jumps between models.**\
       Who: Films. When: 26 December, 12:00. Needs: the first visits to ten
-      zones, for the sky; the flight is in line for this afternoon.\
+      zones, for the sky; the flight is in line for tonight.\
       Proof: the film of a half turn and of a fast flight in every zone, looked
       at frame by frame, shows no change.
       The first visit to every zone shows no step in the sky either; in
@@ -128,8 +128,8 @@ have release 42's files, byte for byte. A number from an older release says so.
       once, 0.69 and 0.94 MB twice, nothing more often. At the end of the
       second one 5,771 pieces lay in the browser's cache.
 - [ ] **32 kinds of zones.**\
-      Who: Films. When: 25 December, 17:30. Needs: the flight, 10 minutes at
-      the card.\
+      Who: Films. When: 25 December, 20:00; not at 17:30, because release 44
+      and 44.1 had the card. Needs: the flight, 10 minutes at the card.\
       Proof: a world with 32 different zone files flies with the same memory on
       the card, and downloads only what is around you.
       Missing: the flight. The 32 files are made, nobody has flown over them.
@@ -509,7 +509,7 @@ few places were looked at.
 
 - [ ] **Ten zones in one world of 81 × 81, at full detail.**\
       Who: Films. When: 26 December, 12:00. Needs: the flight over ten zones,
-      in line for this afternoon.\
+      in line for tonight.\
       The seven test flights went over 2 of the 10 zones, and trees and props
       fell to 60% in them. Films of four zones show sky only in Sky Reach, and
       sky between and under Sky Reach's islands doesn't count. What counts
@@ -519,8 +519,8 @@ few places were looked at.
       land, trees and props at full detail in each.
       Missing: that flight on release 44.
 - [ ] **Gliding, climbing, map, music, the spirit and eight heroes.**\
-      Who: Films. When: 25 December, 17:00. Needs: two films, 10 minutes at
-      the card.\
+      Who: Films. When: 25 December, 19:00; not at 17:00, because release 44
+      and 44.1 had the card. Needs: two films, 10 minutes at the card.\
       Only the music was counted: 11 pieces, tested on a stand-in page. Proof:
       glides and climbs in all ten zones, the map and the music in each on the
       real page, and every hero walking, jumping, climbing and gliding.
@@ -536,8 +536,9 @@ few places were looked at.
       Missing: two films from the page on release 44: the map and the music in
       each zone, and every hero walking, jumping and gliding.
 - [ ] **Swimming, diving, ferries, horse, camel, boar and sailboat.**\
-      Who: Films. When: 25 December, 17:00. Needs: the film of nine divers, 5
-      minutes at the card.\
+      Who: Films. When: 25 December, 19:00; not at 17:00, because release 44
+      and 44.1 had the card. Needs: the film of nine divers, 5 minutes at the
+      card.\
       Each was filmed in one zone, one ferry was ridden for 79 m, and only the
       spirit was filmed diving. Proof: swims in every zone with deep water,
       rides on each animal and the boat from many places, every ferry for a
