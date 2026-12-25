@@ -139,6 +139,10 @@ Places where a ride gets caught, found on release 42's files (`eb985ad1`) withou
 
 Yes when the same rides, from the same starts, leave none of them caught.
 
+**Boats follow the waves.** Built on the branch `sea41` (`0a6b8ee0`), which changes 65 files of the engine, so it was too
+big for the evening of 44. Yes when that branch is merged with all tests green, a boat rises and falls with the water
+under it in Driftwood, and a second tab sees the same. The box "Others look right" waits for this.
+
 ## Rides along if green
 
 Cratefall's and Pine Hollow's grass out to 45 m, and Brasscap's street, whose dark patches probably come from a height

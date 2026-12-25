@@ -91,7 +91,8 @@ advises to reload, the app to get it anew.
 
 Cratefall, Driftwood, Pine Hollow and Signal Dunes, each only if its pictures have a yes by 19:00. Nobody waits for them.
 
-## Six boxes that go with it
+## Five boxes that go with it
 
-It remembers, it says what went wrong, lifts, ladders, names over heads, others look right: ticked in
-[DONE.md](DONE.md) with this release, each only with its proof in the file.
+It remembers, it says what went wrong, lifts, ladders, names over heads: ticked in [DONE.md](DONE.md) with this release,
+each only with its proof in the file. "Others look right" gets its riders and pale figures proven, but stays open: the
+boats on the waves come with 45.
