@@ -68,6 +68,8 @@ Sky Reach's abyss is left out: who falls into it on 40 or 41 is put back at its 
 - **Mossgate:** the millpond's shore just under the dam now has small teeth, seen from near
 - **Brasscap:** the pit at its south-east corner is still open, as in 40. In a test, 19 of 52 rides from the east bank
   ended in it. On foot nobody got out of it again; press F to fly out
+- **Pine Hollow's wood** may come to rest at 0.78 of its full detail instead of 0.85, so trees turn simpler a little nearer
+  by. It depends on how a visit begins, and happens in 40 too. The cure is on 42's list
 - **Sky Reach,** on phones and on laptops with 8 GB of memory or less: after a turn, firs and the crowns of other trees
   can stay coarse while you stand still. The cure comes with 42
 - Driftwood: if you swim into the Maelstrom's throat, you fall to the Deep, and there is no way back up on foot. Press F
