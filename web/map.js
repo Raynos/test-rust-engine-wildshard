@@ -713,12 +713,15 @@
   if (!looks) return;
   Object.assign(style, { rel: "stylesheet", href: looks });
   style.addEventListener("load", () => {
+    // After an error the menu is gone for good and the page lives on. The first click there fetches this script.
+    const menuBox = document.getElementById("menu");
+    if (!menuBox) return;
     document.body.append(small, root);
     addEventListener("resize", () => {
       if (!root.hidden) measure();
       if (!small.hidden) fit();
     });
-    new MutationObserver(look).observe(document.getElementById("menu"), { attributes: true, attributeFilter: ["data-mode"] });
+    new MutationObserver(look).observe(menuBox, { attributes: true, attributeFilter: ["data-mode"] });
     // The list of zones may come later than this script.
     void (async () => {
       for (const since = performance.now(); !world() && performance.now() - since < NEVER_COMES;) await sleep(500);
