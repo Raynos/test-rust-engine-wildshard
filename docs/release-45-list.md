@@ -105,6 +105,22 @@ First numbers, from 43's first village at the same camera: at nine spots of gras
 film, on the path itself 1.7 to 1.8 times. By the film's formula nearly all these spots lie in half sun, which explains
 at most twice. So the path may be the shade alone, and the grass has a second cause.
 
+**The haystack's loose stalks come in bursts.** For the Village's next repack. Seen from afar the stalks sink into the
+heap in five shares, each over 11 to 15 m of the way. But a share lies just under the skin for nearly all of that, and
+comes into sight within 1 to 2 m. Measured on 25 December in 413 pictures of the walk from 60 to 6 m, on a trial of 44's
+village with the same stalks: light dots cover 4.9 % of the heap's upper part at 44 m and 11.0 % at 42 m; smaller bursts
+follow near 33 and 28 m. The heap is about 130 pixels wide there, and its outline and colour stay. How the heap of 43
+does on the same walk isn't measured yet.
+
+Yes when, on the same walk, the share of light dots, averaged over each metre, never rises by more than 1 percentage
+point from one metre to the next.
+
+**The hay hangs through the cart.** For the same repack. The load is a round body, and its underside reaches 39 cm below
+the top of the planks. From wheel height one sees it under the cart, dark and in the shade. 43 has it too.
+
+Yes when no corner of the hay lies below the top of the planks, at both carts, checked by the zone's own test beside the
+one for the heaps' cores.
+
 **Faint squares inside one thin cloud,** seen from the footpath when looking away from the sun, at the upper right. The
 cloud itself is soft; the cause is how the cook packs the picture. 44 keeps the root of the opacity in it, which made the
 cloud's stepped edge soft. A grain against the squares puts dots on the other thin clouds, so that isn't the cure.
