@@ -1,5 +1,6 @@
 /target/
 /target-*/
+/tools/*/target/
 /out/
 /dist/
 node_modules/
