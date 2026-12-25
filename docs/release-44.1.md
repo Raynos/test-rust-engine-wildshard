@@ -23,9 +23,9 @@ other zones, all heroes and the music.
 
 - Driftwood's file is 44's with these words and nothing else: compared part by part, every shape, every place and every
   picture is the same, byte for byte. So everything counted on 44's file about walks, climbs, rides and water still holds
-- The files of the world end in `-441`. 44's names stay online for one release. 16 small files get the new name, 4.5 MB in
-  all, though only four of them have other bytes: a page asks for all of them with one ending. Whoever comes back loads
-  them again as they are needed
+- The files of the world end in `-441`. 44's names stay online for one release, all but Driftwood's own table, which wouldn't
+  fit the new file. 16 small files get the new name, 4.5 MB in all, though only four of them have other bytes: a page asks
+  for all of them with one ending. Whoever comes back loads them again as they are needed
 
 ## How it was checked
 
