@@ -1,0 +1,140 @@
+//! What each zone has of its own in light: how its shade is lit, whether it takes the sun from the shadow picture, and how
+//! dark the corners of the picture are. `world` writes them into the card's rows.
+
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+
+/// How a zone's original lights what is in the shade, for zones that had a look beside it. All others dim the
+/// light of sky and ground, together, by the share of open sky that the cook found.
+/// 1: a plain hemisphere light, which nothing dims.
+/// 2: the sky's light by the share of sky that is seen, and the light off the ground on top of it.
+/// It holds for a zone's first space, under the open sky. Caves and vaults are spaces of their own and stay.
+const SHADE: [(&str, f32); 2] = [("signal-dunes", 1.0), ("village", 2.0)];
+
+/// Zones that take the sun from the shadow picture and not from what the cook stored at the corners of triangles.
+/// The others stay as they are until they had a look of their own.
+const SHADOWS: [&str; 3] = ["signal-dunes", "brasscap", "village"];
+
+/// How much darker the corners of the picture are, and from where on: `Looks::frame`. From the originals' last steps,
+/// fitted to their own formulas. Glowfen's and the Village's have none.
+const FRAMES: [(&str, [f32; 2]); 8] = [
+    ("brasscap", [0.180, 0.0]),
+    ("cratefall", [0.166, 0.2]),
+    ("driftwood", [0.130, 0.15]),
+    ("mossgate", [0.037, 0.3]),
+    ("nalati", [0.354, 0.2]),
+    ("pine-hollow", [0.288, 0.15]),
+    ("signal-dunes", [0.246, 0.0]),
+    ("sky-reach", [0.118, 0.3]),
+];
+
+/// What of all this somebody has looked at in a zone, with the very file of it that goes online. The rest stays switched
+/// off, and such a zone looks as it did in release 42. So one zone can go online alone.
+struct Goes {
+    zone: &'static str,
+    shade: bool,
+    shadows: bool,
+    frame: bool,
+    /// How bright a painted point glows goes across a triangle, and not how many times its colour: `ws_glow` in shade.wgsl.
+    glow: bool,
+}
+const GOES: [Goes; 1] = [Goes {
+    zone: "village",
+    shade: true,
+    shadows: false,
+    frame: false,
+    glow: false,
+}];
+
+/// `?looks=1`, for trials: everything in every zone, whoever has looked at it.
+pub static ALL: AtomicBool = AtomicBool::new(false);
+
+fn goes(zone: &str, all: bool) -> Goes {
+    let none = Goes {
+        zone: "",
+        shade: all,
+        shadows: all,
+        frame: all,
+        glow: all,
+    };
+    GOES.into_iter()
+        .find(|g| !all && g.zone == zone)
+        .unwrap_or(none)
+}
+
+/// In `ZoneRow::light`'s second number.
+const SHADOW: u32 = 1;
+const GLOW: u32 = 2;
+
+fn light(zone: &str, space: usize, all: bool) -> [f32; 4] {
+    let goes = goes(zone, all);
+    let shade = SHADE
+        .iter()
+        .find(|s| goes.shade && space == 0 && s.0 == zone);
+    let shadow = goes.shadows && space == 0 && SHADOWS.contains(&zone);
+    let bits = if shadow { SHADOW } else { 0 } | if goes.glow { GLOW } else { 0 };
+    [shade.map_or(0.0, |s| s.1), bits as f32, 0.0, 0.0]
+}
+
+/// `ZoneRow::light` of a zone's space.
+pub fn light_of(zone: &str, space: usize) -> [f32; 4] {
+    light(zone, space, ALL.load(Relaxed))
+}
+
+/// The same for a shape that belongs to many zones at once: only what all of them have.
+pub fn light_of_all<'a>(mut zones: impl Iterator<Item = &'a str>) -> [f32; 4] {
+    let glows = zones.all(|z| goes(z, ALL.load(Relaxed)).glow);
+    [0.0, if glows { GLOW as f32 } else { 0.0 }, 0.0, 0.0]
+}
+
+pub fn takes_shadows(light: [f32; 4]) -> bool {
+    light[1] as u32 & SHADOW != 0
+}
+
+/// `Looks::frame` of a zone, or none.
+pub fn frame_of(zone: &str) -> [f32; 2] {
+    let known = FRAMES
+        .iter()
+        .find(|f| f.0 == zone && goes(zone, ALL.load(Relaxed)).frame);
+    known.map_or([0.0; 2], |f| f.1)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_zones_with_a_look_get_their_own_shade() {
+        let shade = |zone, space| light(zone, space, true)[0];
+        assert_eq!(shade("signal-dunes", 0), 1.0);
+        assert_eq!(shade("signal-dunes", 1), 0.0, "the Undercroft");
+        assert_eq!(shade("village", 0), 2.0);
+        assert_eq!(shade("pine-hollow", 0), 0.0);
+    }
+
+    /// The nine other zones go online with the files of release 42, so nothing of theirs may look different.
+    #[test]
+    fn what_nobody_has_looked_at_stays_as_it_was() {
+        for (zone, frame) in FRAMES {
+            assert_eq!(light(zone, 0, false), [0.0; 4], "{zone}");
+            assert!(frame[0] > 0.0 && !goes(zone, false).frame && goes(zone, true).frame);
+        }
+        assert_eq!(light("village", 0, false), [2.0, 0.0, 0.0, 0.0]);
+        assert_eq!(light("village", 0, true), [2.0, 3.0, 0.0, 0.0]);
+        assert!(
+            takes_shadows(light("brasscap", 0, true)) && !takes_shadows(light("nalati", 0, true))
+        );
+    }
+
+    #[test]
+    fn every_name_is_a_zone() {
+        let zones = concat!(env!("CARGO_MANIFEST_DIR"), "/../../zones");
+        let names = SHADE.iter().map(|s| s.0).chain(SHADOWS);
+        for name in names
+            .chain(FRAMES.iter().map(|f| f.0))
+            .chain(GOES.iter().map(|g| g.zone))
+        {
+            let there = std::path::Path::new(zones).join(name).is_dir();
+            assert!(there, "{name}: nobody would notice a wrong name");
+        }
+    }
+}

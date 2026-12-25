@@ -1,7 +1,7 @@
 // Turns what the room built into what the engine can carry: the room's metres become the zone's, the light it kept in
 // volumes and lamp lists goes into the points, and every shape gets the shader that draws its stuff.
 import { BufferAttribute, BufferGeometry, Color, InstancedMesh, Matrix4, Mesh, SRGBColorSpace, Vector3, type Material, type Object3D, type Texture } from 'three';
-import { apart, far, kind, surface, type Shader, type SurfaceMaterial } from '@engine2/sdk';
+import { apart, castsShadow, far, kind, surface, type Shader, type SurfaceMaterial } from '@engine2/sdk';
 import { MIDDLE } from '../shaders/common.ts';
 import * as land from '../shaders/land.ts';
 import * as things from '../shaders/things.ts';
@@ -11,12 +11,13 @@ import { SIDES, cutsOf, walls, type Cut, type Side } from './edge.ts';
 import { KEPT, way, whole } from './grain.ts';
 import { hueOf, strength } from './hues.ts';
 import { airPicture, cliffShade, lampLight, skyAt, table } from './light.ts';
+import { LAYER_SHADOW_FAR, LAYER_SHADOW_NEAR } from './room/render/shadows.ts';
 import { cloudTexture, detailTexture } from './room/base/detail.ts';
 import { noiseTexture } from './room/render/noiseTex.ts';
 import { strataTexture } from './room/world/terrain.ts';
 
 type Room = Awaited<ReturnType<typeof buildRoom>>;
-interface Bins { /** How far each point's paint is drawn in, as @pale in shaders/things.ts does it. */ drawn: number[]; name: string; g: BufferGeometry; plant: boolean; wind: number; wrap: number; past: number; at: Matrix4[]; tints: Color[] }
+interface Bins { /** How far each point's paint is drawn in, as @pale in shaders/things.ts does it. */ drawn: number[]; /** Whether it throws a shadow in the room. */ casts: boolean; name: string; g: BufferGeometry; plant: boolean; wind: number; wrap: number; past: number; at: Matrix4[]; tints: Color[] }
 export interface Report { [what: string]: { shapes: number; copies: number; stored: number; placed: number } }
 export const pictures = (): Record<string, Texture> => ({ noise: noiseTexture(), detail: detailTexture(), cloud: cloudTexture(), strata: strataTexture() });
 
@@ -123,13 +124,17 @@ export function convert(room: Room, world: Object3D, T: Record<string, Texture>)
     return m;
   };
   const tell = (what: string, tris: number, copies: number): void => { const r = (report[what] ??= { shapes: 0, copies: 0, stored: 0, placed: 0 }); r.shapes++; r.copies += copies; r.stored += tris; r.placed += tris * copies; };
-  const add = (name: string, g: BufferGeometry, m: Material): Mesh | null => { if (!g.index!.count) return null; const mesh = new Mesh(g, m); mesh.name = name; world.add(mesh); tell(name, g.index!.count / 3, 1); return mesh; };
+  /** Whether the mesh at hand throws a shadow in the room, which says so by layers (room/render/shadows.ts), and not at all for low plants, small stones and what stands in the mines. The rock inside
+   *  the mines throws one here all the same: it lies under rock that does. */
+  const throws = (o: Object3D): boolean => o.layers.isEnabled(LAYER_SHADOW_NEAR) || o.layers.isEnabled(LAYER_SHADOW_FAR);
+  let casts = true;
+  const add = (name: string, g: BufferGeometry, m: Material): Mesh | null => { if (!g.index!.count) return null; const mesh = new Mesh(g, m); mesh.name = name; if (!casts) castsShadow(mesh, false); world.add(mesh); tell(name, g.index!.count / 3, 1); return mesh; };
   /** Something that is gone from 500 m on. It shrinks into its own middle as it goes. */
   const fading = (name: string, g: BufferGeometry, m: Material): Mesh | null => { g.computeBoundingBox(); const at = g.boundingBox!.getCenter(new Vector3()), mesh = add(name, g.translate(-at.x, -at.y, -at.z), m); if (mesh) { mesh.position.copy(at); far(mesh, 'none'); } return mesh; };
 
   // ---- the rock, by what it is where: the room asks the first corner of each triangle ----
   const ROCK = [...PLACE, ['color', 4], ['aOpen', 1], ['aEarth', 1], ['aSky', 1], ['aShade', 1]] as const;
-  const stuff = [['land', material(land.land)], ['tunnel', material(land.mine)], ['mine', material(land.mine, { hewn: 1 })], ['lode', material(land.lode)]] as const, which = [0, 0, 1, 2, 3, 0];
+  const stuff = [['land', material(land.land, {}, { far: { look: 'mesa', turns: { noise: .0053, detail: .0091, strata: .00195 } } })], ['tunnel', material(land.mine)], ['mine', material(land.mine, { hewn: 1 })], ['lode', material(land.lode)]] as const, which = [0, 0, 1, 2, 3, 0];
   const cuts = Object.fromEntries(SIDES.map((k) => [k, []])) as unknown as Record<Side, Cut[]>;
   for (const c of terrain.chunks) {
     const A = c.mesh.geometry.attributes.att, N = c.mesh.geometry.attributes.sn, P = c.positions, I = c.indices, shapes = stuff.map(() => new Shape(ROCK));
@@ -178,6 +183,7 @@ export function convert(room: Room, world: Object3D, T: Record<string, Texture>)
     if (!o.isMesh) return;
     const g = o.geometry as BufferGeometry, P = g.attributes.position, C = g.attributes.color, u = o.material.uniforms ?? {};
     if (g.attributes.sn) return;
+    casts = throws(o);
     if (o.isInstancedMesh) return copies(o);
     if (g.attributes.grain) {
       const tint = u.uTint.value.r, both = new Map<string, Shape>(), hues = new Map<string, Set<number>>(), of = blocks(g, o.userData.rock, o.userData.near), known = new Map<string, [number, number][]>();
@@ -210,7 +216,7 @@ export function convert(room: Room, world: Object3D, T: Record<string, Texture>)
     const u = (o.material as any).uniforms, wind = u.uWind.value as number, tint = u.uTint.value.r as number, name = String(o.userData.cost).replace('kind:', ''), m = new Matrix4(), c = new Color(), at: Matrix4[] = [], tints: Color[] = [];
     for (let i = 0; i < o.count; i++) { o.getMatrixAt(i, m); if (!inside(m.elements[12], m.elements[14])) continue; at.push(m.clone().setPosition(m.elements[12] - MIDDLE, m.elements[13] - MIDDLE, m.elements[14] - MIDDLE)); if (o.instanceColor) { o.getColorAt(i, c); tints.push(c.clone()); } }
     if (!at.length) return;
-    const shape = shapeOf(o.geometry, name, tint, wind > 0, o.userData.past), bin = shape.bins;
+    const shape = shapeOf(o.geometry, name, tint, wind > 0, o.userData.past), bin = shape.bins; bin.casts ||= casts;
     at.forEach((x, i) => { bin.at.push(x); if (tints.length) bin.tints[bin.at.length - 1] = tints[i]; });
   }
   // The room keeps a shape's copies in squares of ground for its own culling; here all of a shape's copies are one list.
@@ -220,7 +226,7 @@ export function convert(room: Room, world: Object3D, T: Record<string, Texture>)
     faces(g, (tri, n, lay, w, end) => { const face = `${near(n[0], 50)} ${near(n[1], 50)} ${near(n[2], 50)} ${w}`; s.index.push(...tri.map((i) => s.point(`${i} ${face}`, () => { const k = tint * (1 - end * .22 * w), a = C.itemSize > 3 ? C.getW(i) : 0, x = P.getX(i), y = P.getY(i), z = P.getZ(i), base = [x, y, z, ...n, C.getX(i) * k, C.getY(i) * k, C.getZ(i) * k, a];
       drawn.push(1 / (Math.max([.2126, .7152, .0722].reduce((l, w, c) => l + w * Math.min(1, C.getComponent(i, c) * tint), 0) - .3, 0) * 2 + 1)); return plant ? base : [...base, ...lay(x, y, z), w]; }))); });
     const wind = name.startsWith('dead') ? .006 : /^(grass|bunch|sage)/.test(name) ? .5 : .035;
-    shapes.set(id, (e = { bins: { drawn, name, g: s.geometry(), plant, wind, wrap: wind === .006 ? .3 : .35, past, at: [], tints: [] } })); return e;
+    shapes.set(id, (e = { bins: { drawn, casts: false, name, g: s.geometry(), plant, wind, wrap: wind === .006 ? .3 : .35, past, at: [], tints: [] } })); return e;
   }
   for (const { bins: b } of shapes.values()) {
     // What is a light, or is made far brighter than its paint, stays as it was.
@@ -228,7 +234,7 @@ export function convert(room: Room, world: Object3D, T: Record<string, Texture>)
     if (calm) b.drawn.forEach((k, i) => paint.setXYZ(i, paint.getX(i) * k, paint.getY(i) * k, paint.getZ(i) * k));
     const mesh = new InstancedMesh(b.g, b.plant ? material(things.plant, { wind: b.wind, wrap: b.wrap }, { side: b.wind === .006 ? 'front' : 'double' }) : material(things.copy, { drawn: calm ? 1 : 0 }), b.at.length);
     b.at.forEach((m, i) => { mesh.setMatrixAt(i, m); if (b.tints.length) mesh.setColorAt(i, b.tints[i] ?? new Color(1, 1, 1)); });
-    mesh.name = b.name; world.add(mesh); tell(b.plant ? 'plants' : 'copies of things', b.g.index!.count / 3, b.at.length);
+    mesh.name = b.name; if (!b.casts) castsShadow(mesh, false); world.add(mesh); tell(b.plant ? 'plants' : 'copies of things', b.g.index!.count / 3, b.at.length);
     if (!b.plant && b.past < 1e8) far(mesh, 'none');
     if (b.plant) kind(mesh, /cottonwood|juniper|mesquite|willow/.test(b.name) ? 'tree' : 'plant'); else if (/stone|pebble/.test(b.name)) kind(mesh, 'rock');
   }

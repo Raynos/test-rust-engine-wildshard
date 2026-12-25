@@ -675,11 +675,18 @@ impl<'a> Things<'a> {
             if n == 0 || !within(t.first_mip, n, self.texture_mips.len()) {
                 return bad("texture mips");
             }
+            let numbers = t.form == crate::zone::texture_form::EXACT8;
+            if t.form != crate::zone::texture_form::ASTC4 && !numbers {
+                return bad("a texture stored in a way that this reader doesn't know");
+            }
+            if numbers && (t.flags & 1 != 0 || t.layers != 1) {
+                return bad("a texture of numbers with colours or layers");
+            }
         }
         if let Some(g) = self.ground {
             let t = self.textures.get(g.texture as usize).ok_or(Error::Bad("ground texture"))?;
             let sizes = self.texture_mips[t.first_mip as usize..].iter().map(|m| [m.width, m.height]);
-            if t.layers != 1 || t.flags != 1 || !sizes.take(t.mips as usize).eq(GROUND_MIPS.map(|m| [m; 2])) {
+            if t.layers != 1 || t.flags != 1 || t.form != crate::zone::texture_form::ASTC4 || !sizes.take(t.mips as usize).eq(GROUND_MIPS.map(|m| [m; 2])) {
                 return bad("ground picture");
             }
             // The renderer takes these as given, so far.

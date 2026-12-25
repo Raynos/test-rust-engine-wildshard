@@ -11,6 +11,7 @@
 struct LampRow { pos: vec3f, range: f32, color: vec3f, live: i32, dir: vec3f, pulse_min: f32, cone: vec2f, pulse_rate: f32, spare: f32 }
 @group(0) @binding(12) var ws_sky_picture: texture_2d<f32>;   // a small picture of nothing but the sky, while there is mist
 @group(0) @binding(14) var<storage, read> ws_lamps: array<LampRow>;
+@group(0) @binding(17) var ws_numbers: texture_2d_array<f32>;   // tiles of numbers, not colours: one channel, no loss
 var<private> ws_lamps_here: vec3u;   // the lamps that reach this cluster, as in SeenRow
 
 struct VertexIn {
@@ -39,10 +40,10 @@ fn ws_own(z: ZoneRow) -> vec2u {
 
 // A texture is cut into 128 x 128 tiles: 120 useful texels and a gutter of 4, so filtering
 // never needs a neighbour. The table holds, in words:
-//   a texture, 4 words:  where its mips start; mips; flags (1 sRGB, 2 repeats); width | height << 16
+//   a texture, 4 words:  where its mips start; mips; flags (1 sRGB, 2 repeats, 4 numbers); width | height << 16
 //   a mip, 4 words:      where its tile entries start; tiles across; first texel x | y << 16;
 //                        width | height << 16
-//   a tile entry:        its slot in the pool, or NONE while it isn't loaded
+//   a tile entry:        its slot in the pool, or NONE while it isn't loaded. Tiles of numbers have a pool of their own
 // The first two begin on a multiple of four, so each is one read. Reads that wait for each other are most of what a
 // leaf costs.
 // While a tile is missing, the next smaller mip stands in.
@@ -59,6 +60,7 @@ fn ws_tile(first_mip: u32, mips: u32, flags: u32, uv: vec2f, want: u32) -> vec4f
       let place = vec2f(f32(slot & 3u), f32((slot >> 2u) & 1u)) * 128.0;
       let spot = (place + corner + texel - vec2f(tile * 120u)) / vec2f(512.0, 256.0);
       if ((flags & 1u) != 0u) { return textureSampleLevel(ws_tiles_srgb, ws_linear, spot, slot >> 3u, 0.0); }
+      if ((flags & 4u) != 0u) { return vec4f(textureSampleLevel(ws_numbers, ws_linear, spot, slot >> 3u, 0.0).rrr, 1.0); }
       return textureSampleLevel(ws_tiles, ws_linear, spot, slot >> 3u, 0.0);
     }
   }
@@ -121,6 +123,32 @@ fn ws_ground(weight: f32, at: vec2f, dist: f32, z: ZoneRow) {
   var color = ws_ground_mip(tiles, spot, low);
   if (fract(mip) > 0.0) { color = mix(color, ws_ground_mip(tiles, spot, low + 1u), fract(mip)); }
   ws_ground_seen = vec4f(color, min(s, 1.0));
+}
+
+// ---- looks that keep their picture far away ----
+// A far shape knows only the colours at its points, which are metres apart. Where it is a look that a zone's author
+// has marked, `far_<name>` says what the picture does to those colours and to the normal: see format::far.
+
+// `bend` is taken off the normal. `tone` multiplies the colour; its mean over the picture has to be 1, since that much
+// is in the points already. `sun`: the part of the light a point keeps as glow that comes from the sun and turns with the
+// normal, 0 to 1.
+struct Far { bend: vec3f, tone: vec3f, sun: f32 }
+// Between these two, in metres, it goes. The page has the pictures and the shader for at least so far.
+const FAR_LOOK_ENDS = vec2f(700.0, 1100.0);
+var<private> ws_far_bend: vec3f = vec3f(0.0);
+var<private> ws_far_tone: vec3f = vec3f(1.0);
+var<private> ws_far_sun: f32 = 1.0;
+// How much a point is of the zone's two looks, from what it stores. Taken apart before anything is averaged.
+fn ws_kept(stored: u32) -> vec2f { return vec2f(vec2u(stored, stored >> 6u) & vec2u(63u)) / 63.0; }
+fn ws_wear(f: Far, share: f32, p: PixelIn, z: ZoneRow) {
+  let bend = f.bend * share;
+  ws_far_bend += bend;
+  ws_far_tone *= mix(vec3f(1.0), f.tone, share);
+  // The sun in a point's glow fell on the smooth face. A face that hardly sees it has none to turn.
+  let to_sun = z.sun_dir.xyz;
+  let flat_on = max(dot(p.nrm, to_sun), 0.0);
+  let bent = max(dot(normalize(p.nrm - bend), to_sun), 0.0);
+  ws_far_sun *= mix(1.0, min(bent / max(flat_on, 0.1), 2.0), p.sun * smoothstep(0.05, 0.3, flat_on) * f.sun);
 }
 
 // ---- light, fog and sky ----
@@ -211,9 +239,18 @@ fn ws_lamp(l: LampRow, s: Surface, p: PixelIn) -> vec3f {
   if (l.live >= 0) { strength *= ws_live_values[l.live]; }
   return ws_light_from(to, strength, s, p.view);
 }
+// The light of sky and ground on a surface that looks `up` and sees `sky` of the whole sky.
+fn ws_sky_light(up: f32, sky: f32, z: ZoneRow) -> vec3f {
+  let facing = up * 0.5 + 0.5;
+  if (z.light.x < 1.5) { return mix(z.amb_down.rgb, z.amb_up.rgb, facing) * sky; }
+  // `sky` counts already which way the surface looks. The ground's light comes on top of the sky's, and a
+  // quarter of it reaches even where no sky does.
+  let open = min(sky / max(facing, 0.05), 1.0);
+  return z.amb_up.rgb * facing * open + z.amb_down.rgb * (0.55 - 0.45 * up) * (0.25 + 0.75 * open);
+}
 fn ws_shade(s: Surface, p: PixelIn, z: ZoneRow) -> vec3f {
   if (s.lit >= 0.5) { return s.color + s.glow; }
-  let ambient = mix(z.amb_down.rgb, z.amb_up.rgb, s.nrm.y * 0.5 + 0.5) * p.sky;
+  let ambient = ws_sky_light(s.nrm.y, p.sky, z);
   var light = s.color * (1.0 - s.metal) * ambient / PI;
   light += ws_light_from(z.sun_dir.xyz, z.sun_col.rgb * p.sun, s, p.view);
   for (var i = 0u; i < 8u; i++) {
@@ -223,16 +260,24 @@ fn ws_shade(s: Surface, p: PixelIn, z: ZoneRow) -> vec3f {
   }
   return light + s.glow;
 }
-// The baked look: what the build painted onto the points. `baked.a` is glow.
+fn ws_bright(c: vec3f) -> f32 { return dot(c, vec3f(0.2126, 0.7152, 0.0722)); }
+// A point keeps how many times its colour it glows: 16 on black, nearly 0 on paint. Between the two a pixel would get the
+// mean of each, and their product is many times what either point has. So how bright it glows goes across a triangle.
+fn ws_glow_across(kept: vec4f) -> vec4f { return vec4f(kept.rgb, kept.a * ws_bright(kept.rgb)); }
+fn ws_glow(across: vec4f) -> vec3f { return across.rgb * (across.a / max(ws_bright(across.rgb), 1e-5)); }
+// Only in zones that somebody has looked at with it: `ZoneRow.light.y`. In the others the product comes as it always did.
+var<private> ws_glows: bool = false;
+// The baked look: what the build painted onto the points. `baked.a` is how bright it glows, or how many
+// times its colour.
 // `finish` is how rough and how metallic it is.
 fn ws_baked(baked: vec4f, alpha: f32, unlit: bool, finish: vec2f, p: PixelIn) -> Surface {
-  let glow = baked.rgb * baked.a;
+  let glow = select(baked.rgb * baked.a, ws_glow(baked), ws_glows) * ws_far_tone * ws_far_sun;
   let ground = ws_ground_seen;
   if (unlit) {
     let seen = mix(glow, ground.rgb * ws_ground_light, ground.a);
     return Surface(seen, alpha, p.nrm, 1.0, vec3f(0.0), 0.0, 1.0);
   }
-  return Surface(mix(baked.rgb, ground.rgb, ground.a), alpha, p.nrm, finish.x, glow, finish.y, 0.0);
+  return Surface(mix(baked.rgb * ws_far_tone, ground.rgb, ground.a), alpha, normalize(p.nrm - ws_far_bend), finish.x, glow, finish.y, 0.0);
 }
 // A standard material keeps these two in its row; everything else gets a plain matt finish.
 fn ws_finish(ids: vec4u) -> vec2f {

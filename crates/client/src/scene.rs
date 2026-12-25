@@ -586,6 +586,7 @@ fn spaces(sink: &mut impl Sink, r: &mut Rng) {
                 box_min: ZoneRow::NO_EDGE.map(|v| -v),
                 box_max: ZoneRow::NO_EDGE,
                 sun_fog: [0.0; 4],
+                light: [0.0; 4],
             }
         })
         .collect();

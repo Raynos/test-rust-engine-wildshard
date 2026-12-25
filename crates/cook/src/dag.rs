@@ -309,6 +309,8 @@ pub struct Surfaces {
     pub plans: Vec<Plan>,
     index: FxHashMap<Surface, u32>,
     puffs: Vec<bool>,
+    /// By material: which look that keeps its picture far away it is. See `format::far`.
+    keeps: Vec<Option<u8>>,
     /// By `Vert::near`: how much more of each colour a point shows from near than its baked colour says, in 127ths of
     /// the screen's range. A zone's own shader may fade into haze, and then the bake is one colour everywhere.
     pub more: Vec<[i8; 3]>,
@@ -321,8 +323,13 @@ impl Surfaces {
         c.verts.iter().any(|v| self.bright.get(v.near as usize).is_some_and(|b| *b))
     }
     /// `puffs` by material, see `marks::puffs`.
-    pub fn new(puffs: Vec<bool>) -> Self {
-        Self { puffs, ..Self::default() }
+    pub fn new(puffs: Vec<bool>, keeps: Vec<Option<u8>>) -> Self {
+        Self { puffs, keeps, ..Self::default() }
+    }
+    /// What a point of this surface says of such looks once it wears the painted one.
+    fn kept(&self, surface: u32) -> i32 {
+        let look = self.keeps.get(self.list[surface as usize].material as usize).copied().flatten();
+        format::far::join(std::array::from_fn(|k| if look == Some(k as u8) { format::far::WHOLE } else { 0 }))
     }
     pub fn is_puff(&self, surface: u32) -> bool {
         self.puffs.get(self.list[surface as usize].material as usize).is_some_and(|p| *p)
@@ -2476,7 +2483,8 @@ impl Builder<'_> {
                             let uv = if self.surfaces.list[v.surface as usize].material == BAKED {
                                 v.uv
                             } else {
-                                let uv = Ground::uv(self.ground, &self.grid, &v);
+                                let mut uv = Ground::uv(self.ground, &self.grid, &v);
+                                uv[1] = self.surfaces.kept(v.surface);
                                 if uv[0] > 0
                                     && let Some(g) = self.ground
                                 {
@@ -2673,14 +2681,18 @@ impl Builder<'_> {
             for (i, c) in gathered_looks(&mesh, &s.to).into_iter().enumerate() {
                 let v = &mut verts[i];
                 let differs = |a: &[u8], b: &[u8]| a.iter().zip(b).any(|(a, b)| a.abs_diff(*b) > 5);
-                if let Some((.., ground)) = c
+                if let Some((.., ground, kept)) = c
                     && self.surfaces.list[v.surface as usize].material == BAKED
                     && locked.binary_search(&v.key()).is_err()
-                    && ground.abs_diff(v.uv[0]) > 80
                 {
-                    v.uv[0] = ground;
+                    if ground.abs_diff(v.uv[0]) > 80 {
+                        v.uv[0] = ground;
+                    }
+                    if differs(&kept, &format::far::split(v.uv[1])) {
+                        v.uv[1] = format::far::join(kept);
+                    }
                 }
-                if let Some((color, light, _)) = c
+                if let Some((color, light, ..)) = c
                     && locked.binary_search(&v.key()).is_err()
                     && (differs(&color, &v.color) || differs(&light, &v.light))
                 {

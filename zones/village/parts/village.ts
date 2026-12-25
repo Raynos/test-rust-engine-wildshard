@@ -1,18 +1,19 @@
 // The houses and all that stands about them. What repeats (sheaves, hives, vegetables, animals) is stored once and copied.
 import { BufferAttribute, BufferGeometry, Color, Group, Matrix4, Mesh, MeshStandardMaterial, Object3D, type Material } from 'three';
 import { far, solid, type Zone } from '@engine2/sdk';
-import { FIELDS, PLACES, fromField } from '../trailer/ground.js';
+import { FIELDS, PLACES, WORN, fromField } from '../trailer/ground.js';
 import { house } from '../trailer/house.js';
 import { Mesher, hex, tint } from '../trailer/mesh.js';
 import { barrel, basket, cart, crop, gardens, hay, hen, hive, rails, sheep, signpost, stook, washing, wattle, well } from '../trailer/props.js';
 import { rng } from '../trailer/rng.js';
 import { HOUSES, windmill } from '../trailer/village.js';
 import { noise2 } from '../trailer/rng.js';
-import { matterMaterial, plantMaterial } from '../shaders/index.ts';
+import { matterMaterial, plantMaterial, thatchMaterial } from '../shaders/index.ts';
+import { strawPicture } from './straw.ts';
 import { height } from './land.ts';
 import { swing } from './trees.ts';
 
-const NAMES = ['wall', 'stone', 'wood', 'straw', 'straws', 'glass', 'cloth', 'leafy'] as const;
+const NAMES = ['wall', 'stone', 'wood', 'straw', 'thatch', 'straws', 'glass', 'cloth', 'leafy'] as const;
 type Kit = Record<(typeof NAMES)[number], any> & { turn(x: number, y: number, z: number, ry: number, fn: () => void): void };
 export type Clear = (x: number, z: number) => boolean;
 
@@ -25,11 +26,21 @@ function kit(): Kit {
   return m;
 }
 
+/** Feet wear the grass away before a door and round the well. Call it before anything asks for the maps. */
+export function worn(): void {
+  for (const o of HOUSES as unknown as { at: [number, number]; to: [number, number]; d: number; door?: number }[]) {
+    const a = Math.atan2(o.to[0] - o.at[0], o.to[1] - o.at[1]), s = Math.sin(a), c = Math.cos(a), at = (side: number, out: number): [number, number] => [o.at[0] + side * c + out * s, o.at[1] - side * s + out * c];
+    WORN.push([...at(o.door ?? 0, o.d / 2 + 0.7), ...at((o.door ?? 0) * 0.6, o.d / 2 + 2.3), 0.75] as never);
+  }
+  WORN.push([9.6, 8.4, 8, 6.6, 1.9] as never);
+}
+
 export function village(zone: Zone, clear: Clear): void {
   const r = rng('village') as any;
   const mats: Record<string, Material> = {
-    wall: matterMaterial('plaster'), stone: matterMaterial('stone'), wood: matterMaterial('wood'), straw: matterMaterial('straw'),
-    straws: plantMaterial('loose straw', { through: 0.12, rough: 0.75, sway: 0 }), cloth: plantMaterial('washing', { through: 0.45, rough: 0.9, sway: 0.62 }), leafy: plantMaterial('vegetables', { through: 0.4, rough: 0.6, sway: 0.3 }),
+    wall: matterMaterial('plaster'), stone: matterMaterial('stone'), wood: matterMaterial('wood'), straw: matterMaterial('straw'), thatch: thatchMaterial(strawPicture(512)),
+    // 'grass' in the name: the cook makes nothing solid of what grows. Without it every straw on a roof is something to stand on.
+    straws: plantMaterial('loose straw grass', { through: 0.12, rough: 0.75, sway: 0 }), cloth: plantMaterial('washing', { through: 0.45, rough: 0.9, sway: 0.62 }), leafy: plantMaterial('vegetables', { through: 0.4, rough: 0.6, sway: 0.3 }),
     glass: new MeshStandardMaterial({ name: 'glass', vertexColors: true, roughness: 0.12, metalness: 0.1 }),
   };
   const plain = matterMaterial('plain');
@@ -37,7 +48,7 @@ export function village(zone: Zone, clear: Clear): void {
   const shapes = (name: string, fn: (m: Kit) => void): Group => {
     const m = kit(), g = new Group(); g.name = name; fn(m);
     for (const n of NAMES) if (m[n].i.length) {
-      const geometry = m[n].geometry({ normals: n === 'straw' ? 'smooth' : 'keep' }) as BufferGeometry;
+      const geometry = m[n].geometry({ normals: n === 'straw' || n === 'thatch' ? 'smooth' : 'keep' }) as BufferGeometry;
       if (n === 'cloth' || n === 'leafy') swing(geometry, (_x, _y, _z, extra) => extra * extra); else if (n === 'straws') swing(geometry, () => 0); else geometry.deleteAttribute('extra');
       geometry.name = `${name} ${n}`;
       const mesh = new Mesh(geometry, mats[n]); mesh.name = geometry.name;

@@ -1,6 +1,9 @@
 @group(0) @binding(3) var<storage, read> ws_seen: array<SeenRow>;
 @group(0) @binding(4) var<storage, read> ws_instances: array<InstanceRow>;
 
+@group(0) @binding(15) var ws_sun_picture: texture_depth_2d;
+@group(0) @binding(16) var ws_sun_nearer: sampler_comparison;
+
 struct Varying {
   @builtin(position) clip: vec4f,
   // With several samples the middle of a pixel may lie outside the triangle, and what is read
@@ -58,7 +61,7 @@ fn ws_point(at: u32) -> Stored {
     let to = ws_point(c.page_points + (ws_pages[at + 1u] >> 22u) * 5u);
     let k = 1.0 - f32(weight) / 65535.0;
     var slide = k;
-    let stride = (c.flags >> 8u) & 255u;
+    let stride = (c.flags >> 8u) & 127u;
     if ((c.flags & LOOSE) != 0u && stride >= 3u) {
       // Dropped leaves send every corner to one point. Kept ones scale
       // about their centre. Interpolate area, then recover the width.
@@ -71,7 +74,10 @@ fn ws_point(at: u32) -> Stored {
     own.pos += (to.pos - own.pos) * slide;
     own.nrm = mix(own.nrm, to.nrm, k);
     own.uv += (to.uv - own.uv) * k;
-    own.col = mix(own.col, to.col, k);
+    if (z.light.y >= 2.0) {
+      own.col = mix(ws_glow_across(own.col), ws_glow_across(to.col), k);
+      own.col.a /= max(ws_bright(own.col.rgb), 1e-5);
+    } else { own.col = mix(own.col, to.col, k); }
     own.light = mix(own.light, to.light, k);
   }
 
@@ -88,6 +94,7 @@ fn ws_point(at: u32) -> Stored {
   // Finished light was painted for full sun. A copy in the shade of something else gets less.
   if ((c.flags & UNLIT) != 0u) { baked = vec4f(baked.rgb * (1.0 - ws_dark(inst, v.nrm, z.sun_dir.xyz)), baked.a); }
   v.col = vec4f(baked.rgb, inst.tint.a);
+  if (z.light.y >= 2.0) { baked = ws_glow_across(baked); }
   var near = ws_near_page[placed.cluster / PAGE_WORDS];
   // For test tools: a fault on purpose, in one page of twenty.
   if ((ws_frame.cam_cell.w & 4) != 0 && near != NONE && ws_pcg(placed.cluster / PAGE_WORDS) % 20u == 0u) { near = MISSING; }
@@ -145,6 +152,7 @@ fn ws_point(at: u32) -> Stored {
     if (c.uv_step.x < 2e-5) { o.extra.x *= f32(weight) / 65535.0; }
     o.uv = local.xz / CELL + 0.5;
   }
+//@KEPT
   // The draw list isn't needed any more; bit 4 now says the material has standard numbers.
   let bits = (placed.bits & 0xffc00fu) | select(0u, 16u, (placed.bits & STANDARD) != 0u) | select(0u, BARE, bare);
   o.ids = vec4u(space, look, bits | (c.flags << 24u), placed.instance);
@@ -160,9 +168,40 @@ fn ws_point(at: u32) -> Stored {
   return o;
 }
 
+// How much sun gets to a point. `baked` has it from the cook, stored at the corners of a triangle only. A zone may
+// take it from the shadow picture instead, as far as that reaches: one or the other, never both.
+fn ws_sun(baked: f32, rel: vec3f, nrm: vec3f, space: u32) -> f32 {
+  let to_sun = ws_frame.sun[3];
+  if (to_sun.w == 0.0 || (u32(ws_zones[space].light.y) & 1u) == 0u || distance(ws_zones[space].sun_dir.xyz, to_sun.xyz) > 1e-4) { return baked; }
+  // A little off the surface, more where the sun only grazes it.
+  let off = to_sun.w * (1.0 + 2.0 * (1.0 - saturate(dot(nrm, to_sun.xyz))));
+  let at = vec4f(rel + nrm * off, 1.0);
+  let to = vec2f(dot(ws_frame.sun[0], at), dot(ws_frame.sun[1], at));
+  // How far to the side of the camera, and not of the picture's middle: that one jumps when a new one is drawn. So
+  // much of it is always there: `room` in sun.rs.
+  let size = vec2f(textureDimensions(ws_sun_picture));
+  let reach = ws_frame.blend.w;
+  let aside = length(rel - to_sun.xyz * dot(rel, to_sun.xyz));
+  if (aside >= reach) { return baked; }
+  let depth = dot(ws_frame.sun[2], at);
+  // Three by three pixels, the middle ones counting most, from four looks that each blend four pixels.
+  let corner = floor(to * size + 0.5);
+  let s = to * size + 0.5 - corner;
+  let near = 3.0 - 2.0 * s;
+  let far = 1.0 + 2.0 * s;
+  let a = (corner - 0.5 + (2.0 - s) / near - 1.0) / size;
+  let b = (corner - 0.5 + s / far + 1.0) / size;
+  let sun = near.x * near.y * textureSampleCompareLevel(ws_sun_picture, ws_sun_nearer, a, depth)
+    + far.x * near.y * textureSampleCompareLevel(ws_sun_picture, ws_sun_nearer, vec2f(b.x, a.y), depth)
+    + near.x * far.y * textureSampleCompareLevel(ws_sun_picture, ws_sun_nearer, vec2f(a.x, b.y), depth)
+    + far.x * far.y * textureSampleCompareLevel(ws_sun_picture, ws_sun_nearer, b, depth);
+  return mix(sun / 16.0, baked, smoothstep(0.7, 1.0, aside / reach));
+}
+
 // `dx` and `dy` are how far the surface moves across a pixel. They come from `to_eye`, which is
 // small near the camera, so they stay exact where zone metres would have run out of digits.
 fn ws_pixel(v: Varying, front: bool, ddx: vec2f, ddy: vec2f, dx: vec3f, dy: vec3f) -> PixelIn {
+  ws_glows = ws_zones[v.ids.x].light.y >= 2.0;
   let dist = length(v.to_eye);
   let view = v.to_eye / max(dist, 1e-4);
   var nrm = normalize(v.nrm) * select(-1.0, 1.0, front);
@@ -176,7 +215,7 @@ fn ws_pixel(v: Varying, front: bool, ddx: vec2f, ddy: vec2f, dx: vec3f, dy: vec3
   let r2 = ws_instances[v.ids.w].r2.w;
   let air = ws_air(v.pos, view, dist, ws_zones[v.ids.x].box_min.xyz, ws_zones[v.ids.x].box_max.xyz);
   return PixelIn(v.pos, nrm, v.uv, v.col, v.extra, view, dist,
-                 v.light.x, v.light.y, ws_frame.cam_pos.w, fract(ws_instances[v.ids.w].seed),
+                 ws_sun(v.light.x, -v.to_eye, nrm, v.ids.x), select(v.light.y, 1.0, ws_zones[v.ids.x].light.x == 1.0), ws_frame.cam_pos.w, fract(ws_instances[v.ids.w].seed),
                  ddx, ddy, dx, dy, vec3f(r0, r1, r2), front, v.clip.xy, air);
 }
 
@@ -190,6 +229,7 @@ fn ws_pixel(v: Varying, front: bool, ddx: vec2f, ddy: vec2f, dx: vec3f, dy: vec3
   let keep = select(live, 0.0, bare);
   ws_lamps_here = v.lamps;
   ws_ground(select(0.0, v.extra.x, v.ids.y == BAKED), v.uv, p.dist, z);
+//@FAR
 //@SCREEN
   var light = vec3f(0.0);
   var alpha = 1.0;

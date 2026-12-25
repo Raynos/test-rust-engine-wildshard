@@ -26,7 +26,8 @@ use crate::pools::{COPY_DST, Pools, STEP_BYTES, UNIFORM, buffer};
 use crate::reports::{KEPT, Reports, Silence};
 use crate::rows::*;
 use crate::scheduler::{Blame, Handle, Limits, State};
-use crate::timers::{GpuSample, NOTES, Pass, Timers};
+use crate::timers::{GpuSample, NOTES, Pass, Ran, Timers};
+use crate::sun_picture::{self, HOLES, SOLID, SunPicture};
 use crate::wgsl::{self, Alpha, Variant};
 
 /// Frames the graphics card may be behind before we skip one instead of piling up more.
@@ -162,6 +163,8 @@ pub struct Renderer {
     order: Vec<u32>,
     /// The shaders of the skies in `View::skies`.
     skies: [Option<Handle>; SKIES],
+    /// Only while a zone in view takes its shadows from it.
+    sun: Option<SunPicture>,
     /// Pages in the cut, or 0 while somebody else has placed the clusters.
     entries: u32,
     first_copy: u32,
@@ -172,6 +175,8 @@ pub struct Renderer {
     cull_pass: Object,
     /// The same after `cover`, which starts the clock.
     cull_last: Object,
+    /// The same steps for the shadow picture. Its time ends with `SunPicture::pass`.
+    sun_cut: Object,
     tone_target: Object,
     tone_pass: Object,
     warm_pass: Object,
@@ -294,7 +299,7 @@ impl Renderer {
         let warm_light = small("warm light", gpu.light_format)?;
         let (warm_pass, _) = world_pass(&gpu, &warm_light)?;
         timers.time(&warm_pass, Pass::Warm, true, true);
-        let (cull_pass, cull_last) = (obj(&[]), obj(&[]));
+        let (cull_pass, cull_last, sun_cut) = (obj(&[]), obj(&[]), obj(&[]));
         timers.time(&cull_pass, Pass::Cull, true, true);
         timers.time(&cull_last, Pass::Cull, false, true);
         let tone_target = obj(&[("loadOp", "clear".into()), ("storeOp", "store".into())]);
@@ -330,12 +335,14 @@ impl Renderer {
             in_order_from: usize::MAX,
             order: Vec::with_capacity(sizes.draw_lists as usize),
             skies: [None; SKIES],
+            sun: None,
             entries: 0,
             first_copy: 0,
             jobs: 0,
             cover,
             cull_pass,
             cull_last,
+            sun_cut,
             tone_target,
             tone_pass,
             warm_pass,
@@ -735,11 +742,16 @@ impl Renderer {
         row.counts = [frame as u32, self.entries, self.first_copy, self.jobs];
         let hiding = view.hiding && self.entries > 0;
         row.soft[3] = hiding as u32 as f32;
+        let sun = self.sun_due(view, &mut row, frame);
+        let sunned = sun.is_some();
         self.pools.write(&self.pools.frame, 0, &[row]);
         self.write_test(view, number);
 
         let encoder = self.gpu.device.create_command_encoder();
-        self.cut(&encoder, hiding);
+        if let Some(sun) = sun {
+            self.draw_sun(&encoder, &sun, &row);
+        }
+        self.cut(&encoder, hiding, false);
         self.prepare_people(&encoder);
         self.draw_sky_picture(&encoder, view, frame);
         self.draw_world(&encoder, view, frame, &mut report);
@@ -753,8 +765,7 @@ impl Renderer {
             &self.pools.args,
             hiding.then_some(&self.cover.args),
             frame,
-            report.warmed,
-            !self.targets.glow.is_empty(),
+            Ran { warm: report.warmed, bloom: !self.targets.glow.is_empty(), sun: sunned },
         );
         self.submit_list.set(0, encoder.finish().into());
         self.frame_queue.submit_array(&self.submit_list);
@@ -770,7 +781,8 @@ impl Renderer {
     }
 
     /// From pages to draws, all on the graphics card. `wgsl::cut_steps` lists the steps.
-    fn cut(&self, encoder: &web_sys::GpuCommandEncoder, hiding: bool) {
+    /// `sun`: for the shadow picture, without the fields of plants.
+    fn cut(&self, encoder: &web_sys::GpuCommandEncoder, hiding: bool, sun: bool) {
         let steps = &self.pools.steps;
         let first = [&steps.spots, &steps.chores, &steps.clusters];
         for (i, to) in first.into_iter().enumerate() {
@@ -790,7 +802,11 @@ impl Renderer {
                 .draw(encoder, &self.targets.cover, self.picture(), self.entries);
             timed = &self.cull_last;
         }
-        let pass = encoder.begin_compute_pass_with_descriptor(timed.unchecked_ref());
+        let pass = if sun {
+            encoder.begin_compute_pass_with_descriptor(self.sun_cut.unchecked_ref())
+        } else {
+            encoder.begin_compute_pass_with_descriptor(timed.unchecked_ref())
+        };
         pass.set_bind_group(1, Some(&self.targets.cover.seen));
         // The first five again, for the frame in which not everything fitted: `crowd` says so.
         const ORDER: [(usize, bool); 16] = [
@@ -813,7 +829,7 @@ impl Renderer {
         ];
         for (step, again) in ORDER {
             let placed = self.entries == 0 && (step < 3 || step == 5 || again);
-            if placed || step == 3 && self.jobs == 0 {
+            if placed || step == 3 && (self.jobs == 0 || sun) {
                 continue; // the clusters are already placed, or nothing grows here
             }
             pass.set_pipeline(&self.engine.cut[step]);
@@ -833,6 +849,75 @@ impl Renderer {
             }
         }
         pass.end();
+    }
+
+    /// Is it time for another shadow picture? Then this is the record it is drawn with. The eye's own gets told
+    /// where the picture lies.
+    fn sun_due(&mut self, view: &View, row: &mut FrameRow, frame: u64) -> Option<FrameRow> {
+        let to_sun = view.sun.filter(|_| self.entries > 0);
+        if let Some(old) = self.sun.take_if(|s| to_sun.is_none() || s.edge != view.sun_edge) {
+            self.timers.forget(&[Pass::Sun]);
+            self.pools.show_sun(&self.gpu, None);
+            old.destroy();
+        }
+        let to_sun = to_sun?;
+        if self.sun.is_none() {
+            let new = SunPicture::new(&self.gpu, view.sun_edge).ok()?;
+            self.timers.time(&self.sun_cut, Pass::Sun, true, false);
+            self.timers.time(&new.pass, Pass::Sun, false, true);
+            self.pools.show_sun(&self.gpu, Some(new.view.clone()));
+            self.sun = Some(new);
+        }
+        let sun = self.sun.as_mut()?;
+        let layout = &self.engine.pipeline_layout;
+        sun.shapes.look();
+        for name in [SOLID, HOLES] {
+            sun.shapes.want(&self.gpu, layout, name, || sun_picture::code(name));
+        }
+        for l in self.lists.iter().filter(|l| l.variant.alpha == Alpha::Mask && !l.idle) {
+            // After its own shader, which the picture needs more.
+            let ready = l.group.filter(|&g| self.pipelines.state(g) == State::Ready);
+            if let Some((name, code)) = ready.and_then(|g| self.pipelines.code(g)) {
+                sun.shapes.want(&self.gpu, layout, name, || code.clone());
+            }
+        }
+        let due = sun.due(view, to_sun, row, frame, self.pools.changes(), view.sun_always);
+        row.sun = sun.lies(view, to_sun);
+        row.blend[3] = sun.reach();
+        due
+    }
+
+    /// Draws the shadow picture. The steps and the shaders read the frame's record, so it changes in between.
+    fn draw_sun(&self, encoder: &web_sys::GpuCommandEncoder, row: &FrameRow, eye: &FrameRow) {
+        let Some(sun) = &self.sun else { return };
+        let show = |from: &GpuBuffer| {
+            let bytes = size_of::<FrameRow>() as u32;
+            let _ = encoder.copy_buffer_to_buffer_with_u32_and_u32_and_u32(from, 0, &self.pools.frame, 0, bytes);
+        };
+        self.pools.write(&sun.rows[0], 0, &[*row]);
+        self.pools.write(&sun.rows[1], 0, &[*eye]);
+        show(&sun.rows[0]);
+        self.cut(encoder, false, true);
+        if let Ok(pass) = encoder.begin_render_pass(sun.pass.unchecked_ref()) {
+            pass.set_bind_group(0, Some(&self.pools.world_plain));
+            pass.set_index_buffer(&self.pools.indices, GpuIndexFormat::Uint32);
+            for (i, l) in self.lists.iter().enumerate().filter(|(_, l)| !l.idle) {
+                let shape = match l.variant.alpha {
+                    Alpha::Solid => sun.shapes.get(SOLID),
+                    Alpha::Mask => match l.group.filter(|&g| self.pipelines.state(g) != State::Dropped) {
+                        Some(g) => self.pipelines.code(g).and_then(|(name, _)| sun.shapes.get(name)),
+                        None => sun.shapes.get(HOLES),
+                    },
+                    Alpha::Blend | Alpha::Add => None,
+                };
+                if let Some(shape) = shape {
+                    pass.set_pipeline(shape);
+                    pass.draw_indexed_indirect_with_u32(&self.pools.args, (i * ARGS) as u32);
+                }
+            }
+            pass.end();
+        }
+        show(&sun.rows[1]);
     }
 
     /// The shaders of the skies in view, those that are ready.

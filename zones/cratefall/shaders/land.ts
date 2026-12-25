@@ -22,7 +22,9 @@ fn surface_land(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   var cm = ws_tex(m, $ground, mu, gx * .002, gy * .002);
   var sp = ws_tex(m, $splat, mu, gx * .002, gy * .002);
   let st = ws_tex(m, $story, mu, gx * .002, gy * .002);
-  let worn = smoothstep(.22, .55, st.r + (@z(m, p, .15, 0.0).b - .5) * .4);
+  // Every picture is read only where it shows: a look costs more than all the sums around it.
+  var worn = 0.0;
+  if (st.r > .02) { worn = smoothstep(.22, .55, st.r + (@z(m, p, .15, 0.0).b - .5) * .4); }
   sp = vec4f(max(sp.r, worn), sp.g, sp.b * (1.0 - worn * .6), sp.a);
   cm = vec4f(mix(cm.rgb, cm.rgb * vec3f(.95, .88, .8), worn * .6), cm.a * (1.0 - worn));
   let wn = p.nrm;
@@ -34,28 +36,8 @@ fn surface_land(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let bg = ${turn(.92, .39)};
   let bd = ${turn(.8, -.6)};
   let bv = ${turn(.97, .26)};
-  let ug = @r(bg, xz) * .39;
   let ud = @r(bd, xz) * .7;
-  let uv = @r(bv, xz) * .47;
-  let gA0 = ws_tex(m, $grass, ug, @r(bg, gx) * .39, @r(bg, gy) * .39);
-  let dA = ws_tex(m, $dirt, ud, @r(bd, gx) * .7, @r(bd, gy) * .7);
-  let vA = ws_tex(m, $gravel, uv, @r(bv, gx) * .47, @r(bv, gy) * .47);
-  let gN = ws_tex(m, $grass_n, ug, @r(bg, gx) * .39, @r(bg, gy) * .39);
-  let dN = ws_tex(m, $dirt_n, ud, @r(bd, gx) * .7, @r(bd, gy) * .7);
-  let vN = ws_tex(m, $gravel_n, uv, @r(bv, gx) * .47, @r(bv, gy) * .47);
-  let fray = @z(m, p, .19, 0.0).gb;
-  let edge = (fray.x - .5) * .9 + (fray.y - .5) * .35;
-  let dW = smoothstep(.38, .62, sp.r + (edge + (dA.r - gA0.r) * .6) * step(.02, sp.r) * (1.0 - smoothstep(.85, 1.0, sp.r)));
-  let stones = smoothstep(.6, .72, @z(m, p, .047, .71).r + (vA.r - .5) * .25) * .85;
-  let gA = vec4f(mix(gA0.rgb, ws_tex(m, $grass, ug * .13, @r(bg, gx) * .0507, @r(bg, gy) * .0507).rgb * 1.04, far * .75), gA0.a);
-  var eA = mix(dA, vec4f(vA.rgb * 1.05, vA.a), stones);
-  eA = vec4f(mix(eA.rgb, ws_tex(m, $dirt, ud * .11, @r(bd, gx) * .077, @r(bd, gy) * .077).rgb, far * .75), eA.a);
-  let vT = @back(bv, vN.xy - .5);
-  let vW = smoothstep(.38, .62, sp.b + (edge + (vA.r - .5) * .5) * step(.02, sp.b) * (1.0 - smoothstep(.85, 1.0, sp.b)));
-  let nW = smoothstep(.15, .35, sp.a + edge * .5 * step(.01, sp.a) * (1.0 - smoothstep(.42, .5, sp.a)));
-  let sand = ws_tex(m, $sand, ud.yx * .9, @r(bd, gx).yx * .63, @r(bd, gy).yx * .63);
-  let sA = mix(mix(mix(gA, eA, dW), vA, vW), sand, nW);
-  var sN = mix(mix(mix(@back(bg, gN.xy - .5), mix(@back(bd, dN.xy - .5), vT, stones), dW), vT, vW), vec2f(0.0), nW * .7);
+  let ug = @r(bg, xz) * .39;
   let topP = smoothstep(.62, .8, wn.y);
   let an = abs(wn);
   let bx = smoothstep(.35, .65, an.x / (an.x + an.z + 1e-4));
@@ -71,36 +53,43 @@ fn surface_land(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
     rA = ws_tex(m, $rock, side * .09, sx * .09, sy * .09);
     rN = ws_tex(m, $rock_n, side * .09, sx * .09, sy * .09).xy - .5;
     rw = clamp((rockW - .5 + (rA.r - .5) * .6) * 3.0 + .5, 0.0, 1.0);
-    let big = ws_tex(m, $rock, side * .0126 + .37, sx * .0126, sy * .0126).rgb;
-    var c = rA.rgb * mix(1.0, .42 + 1.25 * dot(big, vec3f(.3333)), .8 * far);
+    var c = rA.rgb;
+    if (far > 0.0) { c *= mix(1.0, .42 + 1.25 * dot(ws_tex(m, $rock, side * .0126 + .37, sx * .0126, sy * .0126).rgb, vec3f(.3333)), .8 * far); }
     let wall = @y(m, vec2f(dot(xz, vec2f(.0092, .0071)), at.y * .019) + .21, g * .015).b;
-    c = mix(c, ws_tex(m, $rock, side * .031 + .37, sx * .031, sy * .031).rgb * 1.05, smoothstep(.28, .72, wall) * .62) * mix(.82, 1.15, smoothstep(.25, .75, macro2 * .45 + wall * .55));
+    if (wall > .28) { c = mix(c, ws_tex(m, $rock, side * .031 + .37, sx * .031, sy * .031).rgb * 1.05, smoothstep(.28, .72, wall) * .62); }
+    c *= mix(.82, 1.15, smoothstep(.25, .75, macro2 * .45 + wall * .55));
     let bed = @y(m, vec2f((at.y + (macro2 - .5) * 5.0 + (macro_ - .5) * 9.0) * .021, .37), g * .021).rg;
     c = c * (mix(.76, 1.1, smoothstep(.3, .7, bed.x)) * (1.0 - (1.0 - smoothstep(0.0, .035, abs(bed.x - .5))) * .32 * (1.0 - topP))) * mix(vec3f(1.0), vec3f(1.14, .98, .84), smoothstep(.6, .64, bed.y));
-    var sb = (at.y - 2.6 * sin(at.x * .021 + at.z * .013) - 3.1 * sin(at.z * .017 - at.x * .009) - .13 * at.z + .08 * at.x) / 11.0;
-    sb += (@y(m, xz * .019 + at.y * .004, g * .019).r - .5) * .3 + (@z(m, p, .083, 0.0).g - .5) * .12;
-    let sf = fract(sb);
-    let on = smoothstep(.36, .46, @y(m, vec2f(dot(xz, vec2f(.0087, .0061)), floor(sb) * .173 + .31), g * .01).g) * wallK;
-    let lip = smoothstep(.875, .89, sf);
-    c *= 1.0 - on * .42 * smoothstep(.3, .875, sf) * (1.0 - lip);
-    c = mix(c, c * vec3f(1.46, 1.38, 1.22) + .02, on * lip);
-    let jr = floor(sb * 2.0);
-    let jw = @z(m, p, .013, 0.0).r * 1.7;
-    let ja = (at.x * .62 + at.z * .78) / 4.6 + jr * .43 + jw;
-    let jb = (at.x * .78 - at.z * .62) / 5.3 + jr * .29 - jw;
-    let tone = @y(m, vec2f(floor(ja) * .173 + floor(jb) * .117, jr * .091) + .05, 0.0).g;
-    let fa = fract(ja);
-    let fb = fract(jb);
-    let fc = fract(sb * 2.0);
-    let gap = min(min(min(fa, 1.0 - fa) * 4.6, min(fb, 1.0 - fb) * 5.3), min(fc, 1.0 - fc) * 5.5);
-    let jf = wallK * (1.0 - smoothstep(160.0, 240.0, p.dist));
-    c *= 1.0 + jf * ((tone - .5) * .42 - .36 * (1.0 - smoothstep(.08, .42, gap)));
-    lean = (@y(m, vec2f(floor(ja) * .291 + jr * .153, floor(jb) * .217) + .41, 0.0).rg - .5) * vec2f(1.7, 1.1) * jf;
-    let across = mix(at.z, at.x, smoothstep(-.25, .25, an.z - an.x));
-    let wet = smoothstep(.55, .72, @y(m, vec2f(across * .021, at.y * .0023 + .2), g * .021).r) * (.5 + .5 * smoothstep(.3, .7, @y(m, vec2f(across * .11, at.y * .012), g * .11).g));
-    let lime = smoothstep(.6, .77, @y(m, vec2f(across * .017 + .63, at.y * .0019 + .71), g * .017).g) * (1.0 - wet);
-    c *= mix(vec3f(1.0), vec3f(.6, .62, .68), wallK * wet * .8);
-    c = mix(c, c * vec3f(1.36, 1.31, 1.2), wallK * lime * .6);
+    // what only a wall has: ledges, joints, wet streaks and lime
+    if (wallK > 0.0) {
+      var sb = (at.y - 2.6 * sin(at.x * .021 + at.z * .013) - 3.1 * sin(at.z * .017 - at.x * .009) - .13 * at.z + .08 * at.x) / 11.0;
+      sb += (@y(m, xz * .019 + at.y * .004, g * .019).r - .5) * .3 + (@z(m, p, .083, 0.0).g - .5) * .12;
+      let sf = fract(sb);
+      let on = smoothstep(.36, .46, @y(m, vec2f(dot(xz, vec2f(.0087, .0061)), floor(sb) * .173 + .31), g * .01).g) * wallK;
+      let lip = smoothstep(.875, .89, sf);
+      c *= 1.0 - on * .42 * smoothstep(.3, .875, sf) * (1.0 - lip);
+      c = mix(c, c * vec3f(1.46, 1.38, 1.22) + .02, on * lip);
+      let jf = wallK * (1.0 - smoothstep(160.0, 240.0, p.dist));
+      if (jf > 0.0) {
+        let jr = floor(sb * 2.0);
+        let jw = @z(m, p, .013, 0.0).r * 1.7;
+        let ja = (at.x * .62 + at.z * .78) / 4.6 + jr * .43 + jw;
+        let jb = (at.x * .78 - at.z * .62) / 5.3 + jr * .29 - jw;
+        let tone = @y(m, vec2f(floor(ja) * .173 + floor(jb) * .117, jr * .091) + .05, 0.0).g;
+        let fa = fract(ja);
+        let fb = fract(jb);
+        let fc = fract(sb * 2.0);
+        let gap = min(min(min(fa, 1.0 - fa) * 4.6, min(fb, 1.0 - fb) * 5.3), min(fc, 1.0 - fc) * 5.5);
+        c *= 1.0 + jf * ((tone - .5) * .42 - .36 * (1.0 - smoothstep(.08, .42, gap)));
+        lean = (@y(m, vec2f(floor(ja) * .291 + jr * .153, floor(jb) * .217) + .41, 0.0).rg - .5) * vec2f(1.7, 1.1) * jf;
+      }
+      let across = mix(at.z, at.x, smoothstep(-.25, .25, an.z - an.x));
+      var wet = smoothstep(.55, .72, @y(m, vec2f(across * .021, at.y * .0023 + .2), g * .021).r);
+      if (wet > 0.0) { wet *= .5 + .5 * smoothstep(.3, .7, @y(m, vec2f(across * .11, at.y * .012), g * .11).g); }
+      let lime = smoothstep(.6, .77, @y(m, vec2f(across * .017 + .63, at.y * .0019 + .71), g * .017).g) * (1.0 - wet);
+      c *= mix(vec3f(1.0), vec3f(.6, .62, .68), wallK * wet * .8);
+      c = mix(c, c * vec3f(1.36, 1.31, 1.2), wallK * lime * .6);
+    }
     c = mix(c, c * vec3f(1.13, 1.1, 1.04) + .01, topP);
     let survey = smoothstep(120.0, 140.0, at.x) * smoothstep(80.0, 101.0, at.z) * rw;
     if (survey > .001) {
@@ -113,6 +102,50 @@ fn surface_land(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
     rA = vec4f(c, rA.a);
   }
   let soil = 1.0 - rw;
+  // the loose ground, only where rock doesn't cover it: turf, then earth with stones in it, gravel, and sand
+  var sA = vec4f(0.0);
+  var sN = vec2f(0.0);
+  var vA = vec4f(0.0);
+  var vT = vec2f(0.0);
+  var sand = vec4f(0.0);
+  var dW = 0.0;
+  if (soil > 0.0) {
+    let glassy = sp.a > .6;
+    var edge = 0.0;
+    if (max(sp.r, sp.b) >= .02 || sp.a >= .01) {
+      let fray = @z(m, p, .19, 0.0).gb;
+      edge = (fray.x - .5) * .9 + (fray.y - .5) * .35;
+    }
+    var gA0 = vec4f(0.0);
+    var dA = vec4f(0.0);
+    if (sp.r < 1.0) { gA0 = ws_tex(m, $grass, ug, @r(bg, gx) * .39, @r(bg, gy) * .39); }
+    if (sp.r >= .02) {
+      dA = ws_tex(m, $dirt, ud, @r(bd, gx) * .7, @r(bd, gy) * .7);
+      dW = smoothstep(.38, .62, sp.r + (edge + (dA.r - gA0.r) * .6) * (1.0 - smoothstep(.85, 1.0, sp.r)));
+    }
+    let uv = @r(bv, xz) * .47;
+    let vx = @r(bv, gx) * .47;
+    let vy = @r(bv, gy) * .47;
+    if (dW > 0.0 || sp.b >= .02 || glassy) { vA = ws_tex(m, $gravel, uv, vx, vy); }
+    let vW = smoothstep(.38, .62, sp.b + (edge + (vA.r - .5) * .5) * step(.02, sp.b) * (1.0 - smoothstep(.85, 1.0, sp.b)));
+    if (dW > 0.0 || vW > 0.0 || glassy) { vT = @back(bv, ws_tex(m, $gravel_n, uv, vx, vy).xy - .5); }
+    if (dW < 1.0) {
+      sN = @back(bg, ws_tex(m, $grass_n, ug, @r(bg, gx) * .39, @r(bg, gy) * .39).xy - .5);
+      sA = gA0;
+      if (far > 0.0) { sA = vec4f(mix(gA0.rgb, ws_tex(m, $grass, ug * .13, @r(bg, gx) * .0507, @r(bg, gy) * .0507).rgb * 1.04, far * .75), gA0.a); }
+    }
+    if (dW > 0.0) {
+      let stones = smoothstep(.6, .72, @z(m, p, .047, .71).r + (vA.r - .5) * .25) * .85;
+      var eA = mix(dA, vec4f(vA.rgb * 1.05, vA.a), stones);
+      if (far > 0.0) { eA = vec4f(mix(eA.rgb, ws_tex(m, $dirt, ud * .11, @r(bd, gx) * .077, @r(bd, gy) * .077).rgb, far * .75), eA.a); }
+      sA = mix(sA, eA, dW);
+      sN = mix(sN, mix(@back(bd, ws_tex(m, $dirt_n, ud, @r(bd, gx) * .7, @r(bd, gy) * .7).xy - .5), vT, stones), dW);
+    }
+    let nW = smoothstep(.15, .35, sp.a + edge * .5 * step(.01, sp.a) * (1.0 - smoothstep(.42, .5, sp.a)));
+    if (nW > 0.0 || glassy) { sand = ws_tex(m, $sand, ud.yx * .9, @r(bd, gx).yx * .63, @r(bd, gy).yx * .63); }
+    sA = mix(mix(sA, vA, vW), sand, nW);
+    sN = mix(mix(sN, vT, vW), vec2f(0.0), nW * .7);
+  }
   var alb = cm.rgb * mix(sA.rgb * 1.25, rA.rgb * 1.2, rw) * ((.86 + .3 * macro_ + .1 * macro2) * mix(1.0, .62, cm.a * soil));
   let lum0 = dot(alb, vec3f(.27, .56, .17));
   alb = mix(alb, mix(vec3f(lum0), alb, .85), dW * soil);
@@ -154,6 +187,8 @@ fn surface_land(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   hard = normalize(hard + rx * lean.x + up * lean.y);
   let nn = normalize(mix(soft, hard, rw) + tilt);
   let open = ws_tex(m, $track, mu, gx * .002, gy * .002).a;
-  let c = @lit(told.rgb, nn, told.a, 0.0, open, p.sun * @clouds(p, m, z), p, z) + told.rgb * @lamps(m, p, nn, .62, -12.0) * (.3183099 * mix(1.0, open, .6));
+  var sun = p.sun;
+  if (sun > 0.0) { sun *= @clouds(p, m, z); }
+  let c = @lit(told.rgb, nn, told.a, 0.0, open, sun, p, z) + told.rgb * @lamps(m, p, nn, .62, -12.0) * (.3183099 * mix(1.0, open, .6));
   return @end(c, 1.0, nn, p, z);
 }` });
