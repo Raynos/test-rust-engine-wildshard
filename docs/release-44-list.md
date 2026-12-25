@@ -59,6 +59,20 @@ Lifts that lose nobody; a way out of the Maelstrom's Deep; the sea of cloud and 
 with a hundred kinds of zones; lids over Pine Hollow's clefts; steps of a model that open no holes; far ships that move
 in every picture. They don't get the graphics card or the processor before the headline does.
 
+**The village's grass, cheaper.** 43's village costs the card more than 42's, and all of that is plants: with the plants
+off, both cost the same within 0.1 M clocks. Measured on 25 December on 42's page while other programs drew too, so the
+start view's price is rough. Walls, thatch and stones are not worth a look, nor are the meadow flowers beyond 136 m.
+
+1. **The dense grass near the eye** is the dearest part: two fields that end at 44 m (lawn) and 48 m (tall grass). They
+   are 0.55 million triangles at the start view, nearly all that 43 has there over 42, and cost about 0.7 M clocks
+   there and 0.45 M on the path. Idea: let both end at 32 m. Yes when nobody sees a difference in pictures from the
+   start, the path, near the house and the lawn, and it saves at least 0.4 M clocks at the start view.
+2. **The other 0.9 M on the path.** Probably the wider blades of the lawn and the tall grass, which cover more of the
+   picture; not measured by itself yet. Yes when it is known what costs it, and any cure passes the same four pictures.
+
+Two small things for the eye in the same place: a little more brown earth between the tufts right before the house, and
+flowers in the near lawn like the film's. Yes when both hold beside the film's picture.
+
 Places where a ride gets caught, found on release 42's files (`eb985ad1`) without a page, in each zone's own metres:
 
 - The sailboat in Driftwood: 5 of 400 voyages, and turning round doesn't free it. Four times at (-229, -207), once at
