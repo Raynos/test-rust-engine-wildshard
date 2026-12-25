@@ -14,7 +14,8 @@
 // The world's own file is kept the same way. The zones aren't: the engine keeps those on disk itself.
 //
 // When the server asks for a pause (status 429 or 503), a page that was here before opens from what is kept. The page's
-// own files wait here behind one pause for all, and the page hears of it. The engine sees to the world's files itself.
+// own files wait here behind one pause for all, and the page hears of it. So do the four small files of the world that
+// inhabitants and feet need. The engine sees to the world's other files itself.
 const BEGIN = []; // `online.ts` puts the addresses here
 /** What stands there while the server refuses the page and none is kept: `wait.html`. */
 const WAIT = "";
@@ -28,6 +29,8 @@ const QUIET = 5000;
 const AFTER = 30_000;
 
 const KEPT = "page-files", DATA = /^data\/(world\.(wsworld|kinds)|[\w-]+\.wshero|music-[\w-]+\.m4a)$/, OWN = /^(menu\/)?[\w-]+\.(js|css|wasm|webp)$/;
+/** They are never kept, but they wait like the page's own. */
+const SMALL = /^data\/[\w-]+\.(winds|water|carries|ways)$/;
 /** Where a file is kept, and where the list of the page that was opened last is. */
 const place = (name, hash) => new URL(`kept/${hash}/${name}`, self.registration.scope).href, LIST = ["list", "last"], PAGE = ["page", "last"];
 const sleep = (ms) => new Promise((go) => setTimeout(go, ms));
@@ -113,7 +116,7 @@ async function own(name, request, taken, stop) {
   if (kept) return { answer: ours(kept) };
   // What the browser itself remembers may be from the last release: with `no-cache` it asks if that still holds.
   const line = new AbortController(), first = taken && await taken, ask = () => get(request.url, hash ? "no-cache" : request.cache, line.signal);
-  const r = OWN.test(name) ? await patiently(ask, first) : first ?? await ask();
+  const r = OWN.test(name) || SMALL.test(name) ? await patiently(ask, first) : first ?? await ask();
   if (!hash || !r.ok) return { answer: ours(r) };
   const file = { at: Date.now(), stop: stop ?? (() => line.abort()) };
   file.stored = keep(name, hash, r.clone(), () => { file.at = Date.now(); }).catch(() => {}).finally(() => { if (coming.get(name) === file) coming.delete(name); });
@@ -227,7 +230,7 @@ self.addEventListener("fetch", (e) => {
   }
   // The page's addresses end in ?v= and the hash, but others ask for a file by its bare name.
   const name = url.startsWith(scope) ? bare(url).slice(scope.length) : "";
-  if (plain && (OWN.test(name) || DATA.test(name))) {
+  if (plain && (OWN.test(name) || DATA.test(name) || SMALL.test(name))) {
     const file = own(name, request, taken, take?.stop);
     e.waitUntil(file.then((f) => f.stored).catch(() => {}));
     return e.respondWith(file.then((f) => f.answer));

@@ -2,12 +2,13 @@
 // It plays the server for `crates/client/src/live.rs`: the same messages in the same shared memory as `live.js`, but
 // they come from the WebAssembly beside it, and nothing here asks the network for anything but this page's own files.
 //
-// Whatever goes wrong here ends this worker, and the world is as empty as it would be without it. Why, it says
-// once: the page puts that in the console and in a report.
+// While the line is gone or the server refuses, this waits and asks again. Whatever else goes wrong here ends this
+// worker, and the world is as empty as it would be without it. Why, it says once: the page puts that in the console
+// and in a report.
 
 self.onmessage = async ({ data: first }) => {
   const { counters, times, lengths, mine, news, name, place, says, ask, hello, eyes, world, began, every, seed, phone } = first;
-  // As in live.rs. WANTED: so many there should be. THERE: so many there are, and -1 when this has ended.
+  // As in live.rs. WANTED: so many there should be. THERE: so many there are, and -2 when this has ended.
   const CAME = 0, SAID = 1, STOP = 2, CALLED = 3, WANTED = 4, THERE = 5, places = times.length, say = mine.length / says;
 
   const zones = [], waits = [];
@@ -15,13 +16,23 @@ self.onmessage = async ({ data: first }) => {
   self.onmessage = ({ data }) => (data.zone ? zones : waits).push(data);
   const end = (why) => {
     if (why) self.postMessage(String(why));
-    Atomics.store(counters, THERE, -1);
+    Atomics.store(counters, THERE, -2);
     self.close();
   };
+  const sleep = (ms) => new Promise((go) => setTimeout(go, ms));
+  /** Seconds until a file is asked for again: after the line broke, and after the server refused. The last one stays. */
+  const BREAKS = [1, 2, 4, 8, 15, 30], REFUSED = [5, 10, 20, 40];
   const file = async (path, kind) => {
-    const got = await fetch(path);
-    if (!got.ok) throw new Error(`${path}: ${got.status}`);
-    return got[kind]();
+    for (let times = 0; !Atomics.load(counters, STOP); times++) {
+      const got = await fetch(path).catch(() => null);
+      if (got && !got.ok && got.status !== 429 && got.status < 500) throw new Error(`${path}: ${got.status}`);
+      const all = got?.ok ? await got[kind]().catch(() => null) : null;
+      if (all !== null) return all;
+      const steps = [429, 503].includes(got?.status) ? REFUSED : BREAKS, asked = Math.min(Number(got?.headers.get("retry-after")) || 0, 600);
+      await sleep(Math.max(asked, steps[Math.min(times, steps.length - 1)] * (0.8 + Math.random() * 0.4)) * 1000);
+    }
+    end();                                                   // a real server answers by now, and nobody waits for these
+    return new Promise(() => {});
   };
   let village, texts, ways;
   /** The page's number of each zone, by the number here. */

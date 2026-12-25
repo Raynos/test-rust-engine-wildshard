@@ -9,6 +9,15 @@ const MOST: f64 = 600.0;
 /// Seconds after a pause in which being refused again means that it was too short.
 const CALM: f64 = 120.0;
 
+/// Seconds until a file is asked for again after the line broke. The last one stays.
+const BREAKS: [f64; 6] = [1.0, 2.0, 4.0, 8.0, 15.0, 30.0];
+
+/// The line broke, or the server had a fault, `times` times in a row before this one. Seconds until the next try:
+/// nobody gives up, since without the file something is missing for the whole visit.
+pub fn after_break(times: usize, chance: f64) -> f64 {
+    BREAKS[times.min(BREAKS.len() - 1)] * (0.8 + 0.4 * chance)
+}
+
 /// Does this answer mean that one has to ask less often?
 pub fn is_refusal(status: u16) -> bool {
     matches!(status, 429 | 503)
@@ -87,6 +96,14 @@ mod tests {
         assert_eq!(p.begin(101.0, 0.0, 0.5), Some(40.0));
         p.end(150.0);
         assert_eq!(p.begin(271.0, 0.0, 0.5), Some(5.0));
+    }
+
+    #[test]
+    fn a_line_that_is_gone_for_a_while_is_tried_until_it_is_back() {
+        // Three tries at once, as it was, are over before a line is back that is gone for five seconds.
+        let tries = (0..4).map(|n| after_break(n, 0.0)).sum::<f64>();
+        assert!(tries > 5.0, "{tries}");
+        assert_eq!([0, 5, 1000].map(|n| after_break(n, 0.5)), [1.0, 30.0, 30.0]);
     }
 
     #[test]

@@ -9,16 +9,13 @@ use wasm_bindgen_futures::spawn_local;
 use crate::feet::Feet;
 use crate::params::Params;
 
-/// Times it is asked for, if the line breaks off.
-const TRIES: u32 = 3;
-
 #[derive(Default)]
 enum State {
     #[default]
     Off,
     Coming,
     Here(String),
-    /// The feet have it, or there is none.
+    /// The feet have it, or it can't be had. While the line is gone `fetch` goes on asking.
     Done,
 }
 
@@ -29,7 +26,6 @@ pub struct Coming {
     ending: &'static str,
     give: Give,
     state: Rc<RefCell<State>>,
-    tries: u32,
 }
 
 impl Coming {
@@ -59,7 +55,6 @@ impl Coming {
             ending,
             give,
             state: Default::default(),
-            tries: 0,
         }
     }
 
@@ -79,8 +74,7 @@ impl Coming {
     /// Asks for the file when it is first called, and gives its text once it is there.
     pub fn come(&mut self, p: &Params) -> Option<String> {
         match &*self.state.borrow() {
-            State::Off if self.tries < TRIES => {}
-            State::Here(_) => {}
+            State::Off | State::Here(_) => {}
             _ => return None,
         }
         if let State::Here(text) = self.state.replace(State::Done) {
@@ -91,14 +85,12 @@ impl Coming {
             [one] => Some(one),
             _ => None,
         })?;
-        self.tries += 1;
         self.state.replace(State::Coming);
         let (url, state) = (format!("./data/{name}.{}", self.ending), self.state.clone());
         spawn_local(async move {
             let got = match crate::hero::fetch(&url, false).await {
                 Ok(bytes) => State::Here(String::from_utf8_lossy(&bytes).into_owned()),
-                Err(e) if e.ends_with("status 404") => State::Done,
-                Err(_) => State::Off,
+                Err(_) => State::Done,
             };
             state.replace(got);
         });

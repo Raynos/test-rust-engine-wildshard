@@ -8,8 +8,6 @@ use hero::Hero;
 use wasm_bindgen_futures::spawn_local;
 
 const URL: &str = "./data/moves.wshero";
-/// Times it is asked for, if the line breaks off.
-const TRIES: u32 = 3;
 
 #[derive(Default)]
 enum State {
@@ -17,14 +15,13 @@ enum State {
     Off,
     Coming,
     Here(Vec<u8>),
-    /// It has been read, or there is none.
+    /// It has been read, or it can't be had. While the line is gone `fetch` goes on asking.
     Done,
 }
 
 #[derive(Default)]
 pub struct Moves {
     state: Rc<RefCell<State>>,
-    tries: u32,
     teachers: Vec<Hero>,
 }
 
@@ -32,8 +29,7 @@ impl Moves {
     /// Every frame, once somebody is here to learn. Returns what went wrong, once.
     pub fn load(&mut self) -> Option<String> {
         match &*self.state.borrow() {
-            State::Off if self.tries < TRIES => {}
-            State::Here(_) => {}
+            State::Off | State::Here(_) => {}
             _ => return None,
         }
         if let State::Here(file) = self.state.replace(State::Done) {
@@ -45,14 +41,12 @@ impl Moves {
                 Err(e) => Some(format!("no moves: {e}")),
             };
         }
-        self.tries += 1;
         self.state.replace(State::Coming);
         let state = self.state.clone();
         spawn_local(async move {
             let got = match crate::hero::fetch(URL, false).await {
                 Ok(file) => State::Here(file),
-                Err(e) if e.ends_with("status 404") => State::Done,
-                Err(_) => State::Off,
+                Err(_) => State::Done,
             };
             state.replace(got);
         });
@@ -61,12 +55,7 @@ impl Moves {
 
     /// It won't come any more, or it is here and nobody can learn from it.
     pub fn over(&self) -> bool {
-        self.teachers.is_empty()
-            && match &*self.state.borrow() {
-                State::Off => self.tries >= TRIES,
-                State::Done => true,
-                _ => false,
-            }
+        self.teachers.is_empty() && matches!(&*self.state.borrow(), State::Done)
     }
 
     /// None until it is here.

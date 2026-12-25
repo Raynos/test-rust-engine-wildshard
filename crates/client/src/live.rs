@@ -19,6 +19,7 @@ use web_sys::{DedicatedWorkerGlobalScope, Event, Worker, WorkerOptions};
 
 use crate::camera::WorldPos;
 use crate::others::Other;
+use crate::pause::after_break;
 use crate::people::{Decks, Me, People, SERVER, Said, may_ask};
 use crate::report::heard;
 use crate::world::World;
@@ -29,7 +30,7 @@ const SAID: u32 = 1;
 const STOP: u32 = 2;
 /// How often one had a new name.
 const CALLED: u32 = 3;
-/// How many inhabitants there should be, and how many there are: -1 if there can't be any.
+/// How many inhabitants there should be, and how many there are: -1 if their worker broke, -2 if there can't be any.
 const WANTED: u32 = 4;
 const THERE: u32 = 5;
 /// 1: there is no server here.
@@ -124,6 +125,8 @@ struct Home {
     /// Seconds for which nobody has been there although it is slow, and whether that has shown whose fault it isn't.
     without: f32,
     is_free: bool,
+    /// Somebody has been there, so what broke wasn't the line.
+    lived: bool,
 }
 
 #[derive(Default)]
@@ -133,7 +136,9 @@ enum Village {
     Waits,
     Since(f64),
     Here(Box<Home>),
-    /// It didn't work, and isn't tried again.
+    /// Their worker didn't start, for want of a line perhaps. It is tried again at this time.
+    Rests(f64),
+    /// It can't work, and isn't tried again.
     Failed,
 }
 
@@ -157,6 +162,8 @@ pub struct Live {
     /// None inside: this page doesn't ask.
     server: Option<Option<Side>>,
     village: Village,
+    /// So many times in a row their worker didn't start.
+    broke: usize,
     page: Vec<u8>,
     name: Option<Name>,
     others: Vec<Other>,
@@ -171,7 +178,12 @@ fn scope() -> DedicatedWorkerGlobalScope {
 
 /// The inhabitants have ended, or never came. The world goes on without them, but not without a word.
 fn nobody(why: &str) {
+    thread_local!(static SAID: RefCell<String> = RefCell::default());
     let text = format!("Nobody lives in this world: {why}");
+    // Once for each reason, however often it is tried.
+    if SAID.replace(text.clone()) == text {
+        return;
+    }
     let _ = scope().post_message(&obj(&[("nobody", text.as_str().into())]));
 }
 
@@ -348,6 +360,7 @@ impl Home {
             took: [0.0; 2],
             without: 0.0,
             is_free: !a.is_phone,
+            lived: false,
         })
     }
 
@@ -480,6 +493,7 @@ impl Live {
     fn inhabit(&mut self, now: f64, a: &Around, answers: bool, none: bool) {
         match &mut self.village {
             Village::Waits if none && a.name.is_some() => self.village = Village::Since(now),
+            Village::Rests(at) if now > *at => self.village = Village::Waits,
             Village::Since(_) if answers => self.village = Village::Waits,
             Village::Since(at) if a.is_quiet || now - *at > WAITS * 1000.0 => {
                 self.village = match Home::open(now, a) {
@@ -497,9 +511,14 @@ impl Live {
                 let counters = &h.side.line.counters;
                 let _ = Atomics::store(counters, WANTED, wanted);
                 let there = h.side.line.count(THERE);
+                h.lived |= there > 0;
                 if there < 0 || answers && there == 0 {
                     let _ = Atomics::store(counters, STOP, 1);
-                    self.village = if there < 0 {
+                    self.village = if there == -1 && !h.lived {
+                        let wait = after_break(self.broke, js_sys::Math::random());
+                        self.broke += 1;
+                        Village::Rests(now + wait * 1000.0)
+                    } else if there < 0 {
                         Village::Failed
                     } else {
                         Village::Waits
