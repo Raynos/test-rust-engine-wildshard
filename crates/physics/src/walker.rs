@@ -588,6 +588,8 @@ impl Walker {
             return;
         }
         self.no_ground = None;
+        self.carried.wants = wish.way;
+        self.carried.leads = (self.velocity * STEP + wish.way * 0.1).with_y(0.0);
         if let Some(by) =
             (self.carried).along(touch, near, &body(), middle(Vec3::ZERO), &mut self.feet)
         {
@@ -595,6 +597,12 @@ impl Walker {
             (self.anchor, self.hangs) = (by.of(self.anchor), by.of(self.hangs));
             self.pit = self.pit.map(|p| by.of(p));
             self.climb.goes_along(|p| by.of(p), |v| by.turn(v));
+        }
+        // A jump still leads off.
+        let mut wish = wish;
+        if !wish.jump && self.ground.is_some() {
+            wish.way = self.carried.keeps_out(wish.way);
+            self.velocity = self.carried.keeps_out(self.velocity);
         }
         if !self.climb.is_pushed(self.before, self.feet) {
             self.feet = self.before;

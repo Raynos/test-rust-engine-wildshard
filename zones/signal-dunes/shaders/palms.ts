@@ -99,7 +99,7 @@ export const pool: Shader = wgsl({
   name: 'dunes_pool', params: { shallow: '#3fa39a', deep: '#0d3b46' }, textures: ['noise'], extra: ['aDepth'],
   code: /* wgsl */ `
 fn surface_dunes_pool(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
-  let V = p.view; let L = z.sun_dir.xyz; let SUNC = ${SUNC}; let d = max(0.0, p.extra.x); let wind = ${f(0.48 + 0.59 * WIND.gust)}; let t = p.time * ${f(0.78 + 0.24 * (0.48 + 0.59 * WIND.gust))}; let w = ${wind}; let al = vec2f(-w.y, w.x); let q0 = vec2f(dot(p.pos.xz, w), dot(p.pos.xz, al));
+  let V = p.view; let L = z.sun_dir.xyz; let SUNC = ${SUNC}; let d = max(0.0, p.extra.x); let wind = ${f(0.48 + 0.59 * WIND.gust)}; let t = p.time * ${f(0.78 + 0.24 * (0.48 + 0.59 * WIND.gust))}; const w = ${wind}; let al = vec2f(-w.y, w.x); let q0 = vec2f(dot(p.pos.xz, w), dot(p.pos.xz, al));
   let dx = p.ddx_pos.xz; let dy = p.ddy_pos.xz; let n1 = ws_tex(m, $noise, q0 * 0.089 - vec2f(0.024, 0.009) * t, dx * 0.089, dy * 0.089).rgb; let n2 = ws_tex(m, $noise, q0 * 0.32 + vec2f(-0.033, 0.027) * t, dx * 0.32, dy * 0.32).rgb; let n3 = ws_tex(m, $noise, p.pos.xz * 0.971 + vec2f(-0.055, 0.021) * t, dx * 0.971, dy * 0.971).rgb;
   let near = 1.0 - smoothstep(0.034, 0.22, max(length(dx), length(dy))); let q = q0 + 0.32 * (n1.rg - 0.5) + 0.106 * (n2.gb - 0.5);
   var gr = vec2f(1.0, 0.12) * sin(dot(q, vec2f(5.6, 0.672)) - 3.25 * t) * 0.019 + vec2f(0.854, -0.52) * sin(dot(q, vec2f(10.9, -6.64)) - 5.43 * t) * 0.016 + vec2f(0.83, 0.55) * sin(dot(q, vec2f(18.65, 12.32)) - 7.62 * t) * 0.012 + vec2f(0.38, 0.92) * sin(dot(q, vec2f(15.73, 38.07)) - 10.41 * t) * 0.008 * near;

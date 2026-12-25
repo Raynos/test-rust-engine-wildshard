@@ -83,6 +83,35 @@ impl Variant {
     }
 }
 
+/// What a zone's shaders use of the engine's code. The rest is left out of the pipeline and not of the text, so there
+/// is one pipeline for each group as before.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Uses {
+    /// Some of its textures hold numbers and not colours.
+    pub numbers: bool,
+}
+
+impl Uses {
+    pub const ALL: Uses = Uses { numbers: true };
+    /// How many there are of `bits`.
+    pub const ALL_BITS: usize = 2;
+
+    pub fn bits(self) -> u8 {
+        self.numbers as u8
+    }
+
+    pub fn from_bits(bits: u8) -> Uses {
+        Uses {
+            numbers: bits & 1 != 0,
+        }
+    }
+
+    /// The constants in shade.wgsl. A pipeline that is made without them has all.
+    pub fn constants(self) -> [(&'static str, bool); 1] {
+        [("ws_has_numbers", self.numbers)]
+    }
+}
+
 /// One of a zone's shaders.
 #[derive(Clone, Debug)]
 pub struct ZoneShader {
@@ -531,6 +560,31 @@ mod tests {
         let code = group(&[water], Alpha::Blend);
         check(&code);
         assert!(code.contains("ws_mirrors = ") && code.contains("ws_mirror_picture"));
+    }
+
+    /// A browser refuses a pipeline that sets a constant its module doesn't have.
+    #[test]
+    fn every_module_of_a_zone_has_the_constants() {
+        let own = [shader("own", true)];
+        let mut codes = vec![sky(None), sky(own.first())];
+        for alpha in [Alpha::Solid, Alpha::Mask, Alpha::Blend, Alpha::Add] {
+            codes.push(group(&own, alpha));
+        }
+        for code in codes {
+            let module = check(&code);
+            let mut names: Vec<_> = module.overrides.iter().filter_map(|(_, o)| o.name.as_deref()).collect();
+            names.sort_unstable();
+            let mut ours = Uses::ALL.constants().map(|c| c.0);
+            ours.sort_unstable();
+            assert_eq!(names, ours);
+            // Whatever reads the numbers asks first, or the compiler couldn't leave it out.
+            let reads = code.lines().filter(|l| l.contains("textureSampleLevel(ws_numbers"));
+            assert!(reads.into_iter().all(|l| l.contains("if (ws_has_numbers && ")));
+        }
+        for bits in 0..Uses::ALL_BITS as u8 {
+            assert_eq!(Uses::from_bits(bits).bits(), bits);
+        }
+        assert_eq!(Uses::ALL.bits() as usize + 1, Uses::ALL_BITS);
     }
 
     #[test]

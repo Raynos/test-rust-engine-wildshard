@@ -3,6 +3,8 @@ export type {
   FieldOptions, FogOptions, GroundOptions, Leaving, LightOptions, OpeningOptions, Placement, Pulse, RideOptions, RouteOptions, ScatterOptions, SkyOptions, SolidOptions, SpaceOptions, SunOptions, Swap,
   ZoneDefinition, ZoneIdentity,
 } from './author.ts';
+export { clouds } from './clouds.ts';
+export type { CloudOptions, Clouds } from './clouds.ts';
 export { linear } from './colour.ts';
 export { ZoneError } from './errors.ts';
 export { splitFlat } from './flat.ts';

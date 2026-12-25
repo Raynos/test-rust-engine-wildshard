@@ -1159,13 +1159,33 @@ some 40 to 70 m of the player as near shade, and leaves it dark. Ours counts onl
   zone, and needs no cook. Whoever stands within some 20 cm of the deck's edge overlaps the
   landing's ledge a little under it, and stays there when the lift goes down. On release
   40's files that is 22 of 704 rides: Hollis Shaft 9, Consolidated 6, Powder Hoist 4,
-  whisper-lift 2, gallery-lift 1. **A first cure doesn't do:** they give way to the
-  ledge as they do to a beam on the way up. It cleared 12 of those on four lifts, but it
-  also pushes people aside at the last stop, where they only arrive: on the Long Drop 8
-  of 64 rides wrong instead of 0, on the Powder Hoist 13 instead of 4. Its own test is red
-  for walkers, too. **What's missing:** it must know a ledge that the lift goes past from
-  the ground that it ends on. The try, its test and the lift test are on a branch,
-  `ledge-cure`, and not on main.
+  whisper-lift 2, gallery-lift 1. **Cure, on the branch
+  `ledge-cure2`, not on main:** on the way down people give way to a ledge that the deck goes
+  past, not to the ground that it ends on. A first form (branch `ledge-cure`) didn't tell
+  the two apart and pushed people off at the last stop.
+  **Measured** on 40's files with the same starts for both walkers: eleven lifts, 704 rides
+  of ten rounds each. All faults together, not only the ledge's: 42 wrong before, 29 with
+  the cure. Of the single starts 15 are mended and 2 are newly wrong.
+
+  | lift           | main | cure |
+  |----------------|-----:|-----:|
+  | root-lift      |   16 |   14 |
+  | Hollis Shaft   |    9 |    4 |
+  | Consolidated   |    6 |    2 |
+  | Powder Hoist   |    4 |    4 |
+  | course-lift    |    3 |    3 |
+  | whisper-lift   |    3 |    2 |
+  | gallery-lift   |    1 |    0 |
+  | the other four |    0 |    0 |
+
+  By kind: standing 22 to 9, walking 7 to 8, running 9 to 9, on the board 4 to 3. Nobody who
+  got on by a late jump lost the lift, before or after. **The two new ones:** on the
+  root-lift one who walks from (-1.23, 0, 0) on the deck stays behind at the lower stop, on
+  the whisper-lift one who runs from (1.05, 0, 1.48) at the upper stop. **Still open:** the
+  Powder Hoist gains nothing: one stander is carried 115 m further than before and then
+  slides, the three others stay behind at the upper stop as before. On balance
+  the cure doesn't help those who walk or run. 41's root-lift
+  (6bcf69c3) has new solids: 3 of 64 wrong instead of 4, and none new.
 - **Lifts, three open ones:** on Cratefall's course-lift a person at (-78.9, 8, 101) sinks
   through the deck's edge at the upper stop. On Pine Hollow's whisper-lift a runner ends up
   on the cage's roof and is lost at the upper landing. On Mossgate's root-lift, with the new
@@ -1280,12 +1300,29 @@ some 40 to 70 m of the player as near shade, and leaves it dark. Ours counts onl
   in the recook's file 6bcf69c3, in two of 26 pairs of pictures, at (118, 11.7, 56) and
   east of (124, 12, 50): from 6 and 12 m, not from 25 or 40 m. By eye the teeth are 30 to
   50 cm long, and at the first place white foam lies on them. No hole, no open edge.
-  **Probably why** (read in `zones/mossgate/src/pond.ts`, not tried): where the bank is
-  higher than the water that runs down to the race, each point of the sheet is laid 3 cm
-  over the land (`FILM`). Between the points the land comes through, and that is the
-  shore. **Cure to try:** let the sheet go on under the bank there, so that the shore is
-  where the two surfaces meet. **Proof:** the same two pairs, and 20b's count of water over
-  the race (1.0 m2) and of bare bank (2.0 m2) once more.
+  **Why:** where the bank was higher than the water that runs down to the race, each point
+  of the sheet was laid 3 cm over the land. Between the points the land came through.
+  **Cure, in the source on the branch `shore-cure`, not built or cooked:** the sheet goes
+  on under the bank, and the shore is where the two meet. **Counted** from above on the
+  land's own triangles, over the whole pond: water over the race 0.8 m2 instead of 1.8,
+  bare bank under the pond's level 3.7 m2 instead of 2.0. **The price** is that bank: its
+  strips run on along both sides, 32 to 41 cm wide at the six widest places, the widest at
+  (126.34, 11.8, 61.7) by the mill's things. In 41 they are broken pieces, 36 cm at the
+  widest, measured the same way. Drawn as a map, the shore is a smooth line on both sides. The zone's two other
+  pools don't change. **Proof it needs,** on the cooked file beside 41 and the source:
+  - The two pairs where the teeth were: from (120.97, 12.57, 61.15) to (118, 11.74, 56),
+    and from (124, 13.66, 61.88) to (124, 11.99, 50).
+  - The widest strip from 4 m: from (123.28, 14.37, 61.7) to (126.34, 11.8, 61.7).
+- **Mossgate, corners "seen apart" on the root bank: nothing to cure.** `cook check` counts
+  2,708 on 6bcf69c3, up to 1.75 m. They are 32 places at nine oaks on the bank (x -49 to
+  -70, z -27 to -60). Such an oak stands there twice as far as its trunk goes: the common
+  oak, whole, and a foot of its own that follows the slope (`bank roots` in
+  `zones/mossgate/src/convert.ts`, 430 triangles each). Above 1.2 m the foot is the same
+  shape as the trunk, so both have the same corners. Far away each gets simpler on its
+  own, and such a corner slides along the trunk. Nothing can open there, since the whole
+  trunk stands behind the foot. That is read in the source and in the check's own rule,
+  and pictures from 195 and 490 m show nothing. A limit on how far a point may slide would
+  cost triangles and mend nothing one can see.
 - **Mossgate, 20c with a soft edge** (second on the list, after the single thin things):
   the cure of 20c starts at 49 degrees, so it also turns steep grassy banks to stone,
   triangle by triangle, with hard straight edges. **Seen** in release 40's file in
