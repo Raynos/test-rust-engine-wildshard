@@ -53,6 +53,14 @@ Places where a ride gets caught, found on release 42's files (`eb985ad1`) withou
 
 Yes when the same rides, from the same starts, leave none of them caught.
 
+**A climbing wall where one gets stuck half a body over the ground:** `hw_scramble` in Cratefall, foot at (131, 5.7, 88),
+found on 42's files with 42's walker. A boulder stands in front of its left half. Whoever climbs down over it, between
+z 87.5 and 88.2, stops at (131.6, 7, 87.9), 0.9 to 1.3 m over the foot, and hangs there for as long as they press S. A
+jump always frees them, going right does too, going left doesn't. Nobody falls and nobody is lost. The way down onto the
+boulder is too steep to stand on, and the walker only lets go over ground that one can stand on. Yes when people come
+down from 21 places across the wall and from every place round its foot, and none of them still hangs there, and when
+the other 27 ladders and walls come out as before.
+
 ## The Mac app
 
 It goes to main with this release. Its proofs are being made on its own branch: it remembers where one stood, even after
