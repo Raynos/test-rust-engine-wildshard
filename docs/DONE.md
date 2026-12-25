@@ -183,8 +183,9 @@ release 42's files, byte for byte. A number from an older release says so.
 
 - [ ] **All 28 ladders, up and down,** on and off at both ends, for the spirit
       and every hero.\
-      Who: Ladders and lifts. When: 25 December, 19:45, with release 44.
-      Needs: the film of all 28 on 44's page.\
+      Who: Ladders and lifts. When: with release 45, no hour yet; not today,
+      because 2 of 1,358 climbs still get stuck. Needs: the ledge beside
+      eyrie-3 in Nalati, then the film.\
       Proof: one table from the ladder test, no gap in it: each taken at its
       left edge, right edge and middle, standing and running, and a film from
       the page.
@@ -199,24 +200,27 @@ release 42's files, byte for byte. A number from an older release says so.
       one is needed, and climbed up and down: 658 at a run, 700 at a walk.
       With release 44's walker, on the files that stay online, the table is as
       before, 28 of 28, and 1,302 of these 1,358 climbs come out right. 54
-      never got to the ladder. 2 get stuck on the way down, both walkers in
-      Nalati who went up eyrie-2 and came down on the ledge beside eyrie-3, at
-      (-126, 73.9, -197): they hang there while they press sideways against
-      the rock too, S alone gets them down. With release 42's walker 34 got
-      stuck, 26 of them on hw_scramble. From the top 540 of 540 come down, on
-      26 of the 28; on chimney_2 and walk_4 there is no room to start there. A
-      drop of up to 1 m at the foot counts as a step in this count, not 0.7 m
-      as in the table: 56 runners stepped down 0.7 to 1 m. Broken on purpose,
-      with nothing marked to climb, none came out right (tried with 42's).
+      never got to the ladder and have no verdict. 2 get stuck on the way down,
+      both walkers in Nalati who went up eyrie-2 and came down on the ledge
+      beside eyrie-3, at (-126, 73.9, -197): they hang there while they press
+      sideways against the rock too, S alone gets them down. With release 42's
+      walker 34 got stuck, 26 of them on hw_scramble. From the top 540 of 540
+      come down, on 26 of the 28; on chimney_2 and walk_4 there is no room to
+      start there. A drop of up to 1 m at the foot counts as a step in this
+      count, not 0.7 m as in the table: 56 runners stepped down 0.7 to 1 m.
+      Broken on purpose, with nothing marked to climb, none came out right
+      (tried with 42's).
       All heroes have one body: nothing in the walker or in what moves it
       knows who one is.
       The film from the page, on release 42, has 6 of the 28 so far, all in
       Brasscap, right up and down with the spirit, Rook and the Rider; 36
       pictures looked at. A hero who goes back over the head on purpose turns
       it red.
-      Missing: the film of all 28 on release 44's page, with the spirit and
-      all eight heroes. The six from release 42 don't count any more, because
-      the walker has changed. And the ledge beside eyrie-3 for those 2.
+      Missing: a cure for the ledge beside eyrie-3, and the film of all 28 with
+      the spirit and all eight heroes. The film is made on release 44's page in
+      the night to 26 December, after the upload. The six from release 42 don't
+      count any more, because the walker has changed; if the cure changes it
+      again, the film has to be made again too.
 - [ ] **Lifts keep you,** wherever you stand on them.\
       Who: Ladders and lifts. When: with release 45, no hour yet; not today,
       because 5 of 704 rides are still wrong. Needs: a cure for these five.\
