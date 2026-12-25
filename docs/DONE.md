@@ -279,6 +279,14 @@ from an older release says so.
       further on; the limit was 26, so 44 went out with a named exception.
       1,800 walks with the same dice on both files had 61 of those in 44 and 55
       in 43. The walks of 60 s weren't repeated since 40.
+      One place in Driftwood where the play test stood still for 21 s, on
+      release 44's file (`8880352b`): in the camp, under the front edge of the
+      red awning, feet at (-72.0, 2.4, 100.7). Whoever walks out towards the
+      fire there stops dead with nothing in sight, and a jump doesn't help;
+      west and the back are free. By the rule above nobody is stuck: 0 of 120
+      walks from there, the slowest away after 7.6 s. But walkers were set down
+      further on 51 times. Probably the cloth hangs lower than a body is tall;
+      that isn't proven.
       Missing: none instead of these. Pine Hollow's narrow clefts need lids,
       and those need a new cook of the zone. The limits: 107 starts in closed
       places weren't walked, though somebody did stand in 10 of them on a walk
