@@ -107,6 +107,12 @@ half: it gets the whole sun, whatever stands before it. Use it only for what the
 shadows on it, which in three.js is a mesh whose `receiveShadow` is false. The SDK doesn't read that
 flag, because it is false on every new `Mesh`, and most zones never set it.
 
+`castsShadow(object, false)` is for what throws no shadow in the room, a mesh whose `castShadow` is false:
+grass, wires, a skirt of land. The sun shines through it, in the baked light and in the page's moving
+shadows. For a field of plants say `casts: false` in its options. The SDK doesn't read this flag either,
+for the same reason. `throwsShade` is something else: it is about the bake alone, and what stands in for
+another shape far away says it and still throws a moving shadow. A sheet that light comes through needs both.
+
 **Where shade begins.** A three.js room looks for the sun's shade a little way off each surface, so what
 stands nearer than that shades nothing: a batten on its roof, a shutter on its wall. The cook looks from
 2 cm off, and would draw those shadows. Give the sun the room's own distances, in metres:

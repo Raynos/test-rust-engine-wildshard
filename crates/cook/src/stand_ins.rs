@@ -162,8 +162,8 @@ impl StandIns {
                 let light = match lights {
                     Some(l) => LightOf::Copy(mean(l.into_iter(), &shares.of(&seen, sets))),
                     None => LightOf::Without(Instead {
-                        gone: others.iter().map(|&(i, _)| Thing::new(sets[i].mesh, p.to)).collect(),
-                        here: Thing::new(s.mesh, p.to),
+                        gone: others.iter().map(|&(i, _)| Thing::new(sets[i].mesh, p.to, sets[i].casts)).collect(),
+                        here: Thing::new(s.mesh, p.to, s.casts),
                     }),
                 };
                 Some(((s.mesh, to), light))

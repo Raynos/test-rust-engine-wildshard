@@ -31,7 +31,7 @@ fn from_side(to: Vec3, fine: &[[Vec3; 3]], now: &[[Vec3; 3]], list: &[usize], sa
     let (right, up) = to.any_orthonormal_pair();
     let flat = |t: &[Vec3; 3]| t.map(|p| Vec2::new(p.dot(right), p.dot(up)) / sample);
     let (lo, hi) = list.iter().flat_map(|&t| flat(&fine[t])).fold((Vec2::MAX, Vec2::MIN), |r, p| (r.0.min(p), r.1.max(p)));
-    let size = (hi - lo).ceil().as_uvec2() + 2 * ROUND as u32 + 1;
+    let size = (hi - lo).ceil().as_uvec2().saturating_add(glam::UVec2::splat(2 * ROUND as u32 + 1));
     let (w, h) = (size.x as usize, size.y as usize);
     if w.saturating_mul(h) > LARGEST {
         return Vec::new();

@@ -88,9 +88,12 @@ pub mod cluster_flags {
     pub const ADD: u32 = 32;
     /// The points have UVs.
     pub const HAS_UV: u32 = 64;
+    /// Throws no shadow in the picture that the page makes of what the sun sees. For a loose leaf too, so it lies
+    /// above the points per leaf. Not set in older files: there everything throws one.
+    pub const NO_SHADOW: u32 = 1 << 15;
     /// Loose leaves: no triangle shares an edge with anything but its own leaf. Between
     /// levels each one shrinks to its middle or grows about it.
-    /// On a uniform leaf slide bits 8..15 give points per leaf and bits
+    /// On a uniform leaf slide bits 8..14 give points per leaf and bits
     /// 16..31 the surviving width ratio times 4096. Zero stride keeps
     /// the ordinary linear morph, including in older files.
     pub const LOOSE: u32 = 128;

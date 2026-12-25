@@ -120,6 +120,10 @@ json! {
         /// False if it throws no shade, such as a ceiling of water.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         shade: Option<bool>,
+        /// False if it throws no shadow in the room: neither in the light that is baked from the sun, nor in the page's
+        /// picture of what the sun sees. It still takes sky from what stands around it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        casts: Option<bool>,
     }
     Material {
         name: String,
@@ -300,6 +304,9 @@ json! {
         size: [f32; 2],
         upright: f32,
         reach: f32,
+        /// As for instances.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        casts: Option<bool>,
     }
     Route { name: String, pts: Ref, width: f32, from: Edge, to: Edge, }
 }
@@ -781,6 +788,7 @@ impl PackBuilder {
             thin: None,
             mover: None,
             shade: None,
+            casts: None,
         });
         self.json.instances.len() - 1
     }

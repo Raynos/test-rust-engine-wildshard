@@ -49,7 +49,7 @@ fn heads(petals: u32, wide: f32) -> Vec<usize> {
     let height = b.floats(&[[0.0f32]; 16]);
     let mut density = b.texels(&[[255; 4]; 4]);
     density.n = 16;
-    b.json.fields.push(Field { name: "flowers".into(), meshes: vec![mesh], material: 0, space: 0, origin: [0.0; 2], step: 1.0, w: 4, h: 4, height, density, tint: None, tall: None, per_m2: 12.0, size: [0.25, 1.3], upright: 0.0, reach: 110.0 });
+    b.json.fields.push(Field { name: "flowers".into(), meshes: vec![mesh], material: 0, space: 0, origin: [0.0; 2], step: 1.0, w: 4, h: 4, height, density, tint: None, tall: None, per_m2: 12.0, size: [0.25, 1.3], upright: 0.0, reach: 110.0, casts: None });
     let file = cook(&b.finish(), &Options::default()).unwrap().file;
     let s = Shard::parse(&file).unwrap();
     let (materials, spaces) = (s.materials.len() as u32, s.spaces.len() as u32);

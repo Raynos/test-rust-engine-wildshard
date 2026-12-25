@@ -301,10 +301,13 @@ the cluster, and a zero), then zeros.
   colour. `NO_FOG` means the engine leaves its result alone. `LOOSE` on a cluster means
   leaves: each is a closed piece of its own, and one that a coarser level leaves out
   shrinks to its middle while those that stay grow.
-- **Leaves that all scale alike:** then bits 8 to 15 of a `LOOSE` cluster's flags give the
-  points of each leaf (at least 3), and bits 16 to 31 how much wider those that stay get,
+- **Leaves that all scale alike:** then bits 8 to 14 of a `LOOSE` cluster's flags give the
+  points of each leaf (3 to 127), and bits 16 to 31 how much wider those that stay get,
   x 4096. The page lets their area change evenly, not their width: a crown keeps its cover
-  while it changes. 0 in bits 8 to 15 means the plain way, as in older files.
+  while it changes. 0 in bits 8 to 14 means the plain way, as in older files.
+- **No shadow:** bit 15 (`NO_SHADOW`) of any cluster's flags means that the thing throws no shadow, at every distance
+  and also as a plant of a field. The page leaves it out of its picture of what the sun sees. It comes from
+  `casts: false` in the pack, see below. Older files never set it: there everything throws one.
 - **Balls hold what they are for,** since the page never draws what is outside. A cluster's holds each of its points and
   where that goes. A model's holds all of its points and its groups' spheres, that of a page of copies each copy's model
   sphere. The cook writes no file that breaks this, and `cook check` finds it.
@@ -351,6 +354,10 @@ It belongs to a group with the `BATCH` flag.
   `sun.offset { normal, along }` says so: `max(0.02, normal)` metres along the point's normal, then `along` metres
   towards the sun. That is what `normalBias` and `bias` of a room's shadow picture do: what stands nearer throws no
   shade there, such as a beam on its own wall. The sky's light always starts at 2 cm.
+- **`casts: false`** on copies or on a field is a three.js mesh whose `castShadow` is false: the sun shines through it, in
+  the baked light too. The sky's light doesn't, since a room has none of it to compare with. This is about what one
+  sees; `shade: false` is about the bake alone, for shapes that stand in for others, and leaves out both sun and sky.
+  A zone has to say it. Without it nothing changes, not a byte.
 - **`takesShade: false`** on a material gives all that wears it the whole sun, wherever it stands. The sky's light stays
   as it is, and it still throws shade. In a space without a sun nothing changes.
 - `PageHeader::mover` names the mover that carries them. Those batches never merge.

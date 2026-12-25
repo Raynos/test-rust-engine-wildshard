@@ -717,7 +717,7 @@ impl<'a> Frames<'a> {
 fn leaf_slide(c: &Cluster, targets: &[Vert], error: f32) -> u32 {
     let Some(first) = c.leaves.first() else { return 0 };
     let n = usize::from(first.verts);
-    if n < 3 || c.source_error * 2.0 > error || c.leaves.iter().any(|l| l.verts != first.verts) {
+    if !(3..128).contains(&n) || c.source_error * 2.0 > error || c.leaves.iter().any(|l| l.verts != first.verts) {
         return 0;
     }
     let pos = |v: &Vert| DVec3::from_array(v.pos.map(f64::from));
