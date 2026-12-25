@@ -79,6 +79,30 @@ function numbers(who: string, name: string, given: ParamValue): { value: number[
   return { value, colour };
 }
 
+/**
+ * What a shader's own pipeline runs. `far_<name>` runs in one of its own, so it doesn't count here, nor does a helper
+ * that only it calls. Code without it stays as it is.
+ */
+function near(name: string, code: string): string {
+  if (!new RegExp(`\\bfn\\s+far_${name}\\s*\\(`).test(code)) return code;
+  const parts = new Map<string, string>();
+  let rest = '', at = 0;
+  for (const m of code.matchAll(/\bfn\s+(\w+)\s*\(/g)) {
+    if (m.index < at) continue;
+    let end = code.indexOf('{', m.index), deep = 1;
+    if (end < 0) return code;
+    while (deep > 0 && ++end < code.length) deep += code[end] === '{' ? 1 : code[end] === '}' ? -1 : 0;
+    rest += code.slice(at, m.index); at = end + 1; parts.set(m[1], code.slice(m.index, at));
+  }
+  const used = new Set<string>(), left = [`surface_${name}`, `move_${name}`];
+  for (let fn = left.pop(); fn !== undefined; fn = left.pop()) {
+    const text = parts.get(fn);
+    if (text === undefined || used.has(fn)) continue;
+    used.add(fn); left.push(...(text.match(/\w+(?=\s*\()/g) ?? []));
+  }
+  return rest + code.slice(at) + [...parts].filter(([fn]) => used.has(fn)).map(([, text]) => text).join('\n');
+}
+
 /** Makes a shader from hand-written WGSL. */
 export function wgsl(options: WgslOptions): Shader {
   const who = `shader '${options.name}'`, params = slotsFor(who, options.params ?? {}), textures = [...(options.textures ?? [])];
@@ -92,7 +116,7 @@ export function wgsl(options: WgslOptions): Shader {
   const plain = strip(code);
   const module: ShaderModule = {
     name: options.name, wgsl: code, hash: createHash('sha256').update(code).digest('hex'),
-    nodes: options.nodes ?? (plain.match(/[-+*/%](?![=>])|\b[a-z]\w*\s*\(|[<>]=?|&&|\|\|/g) ?? []).length,
+    nodes: options.nodes ?? (near(options.name, plain).match(/[-+*/%](?![=>])|\b[a-z]\w*\s*\(|[<>]=?|&&|\|\|/g) ?? []).length,
     textures: textures.length, maxOffset: options.maxOffset ?? 0, usesExtra: [...(options.extra ?? [])], animated: /\.time\b|\bws_live\b/.test(plain),
   };
   checkModule(module);

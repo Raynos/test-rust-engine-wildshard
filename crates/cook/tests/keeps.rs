@@ -126,6 +126,10 @@ fn without_a_mark_nothing_is_said_and_nothing_paid() {
     let (new, _) = ::cook::renew::renew(&file).expect("new form");
     let marked = cook_pack(&builder(true).finish(), &options).expect("cook").file;
     let (marked, _) = ::cook::renew::renew(&marked).expect("new form");
+    // KEEPS_OUT=file writes the one without, to lay it beside another build's.
+    if let Ok(to) = std::env::var("KEEPS_OUT") {
+        std::fs::write(to, &new).expect("written");
+    }
     println!("{} bytes without, {} with the mark; sum of the one without {:016x}; pages' file {:016x}", new.len(), marked.len(), sum(&new), sum(&file));
     assert!(new.len() < marked.len());
 }

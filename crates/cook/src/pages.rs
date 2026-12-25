@@ -712,14 +712,14 @@ impl<'a> Frames<'a> {
     }
 }
 
-/// Only independent leaves scaling about their centres. A crown fitted
-/// from the same points is a different kind of morph. Leave it alone.
 /// `FAR_LOOK`, if any point says so, here or where it ends.
 fn keeps(s: &crate::mesh::Surface, c: &Cluster, targets: &[Vert]) -> u32 {
     let bare = s.material == BAKED && s.flags & (cluster_flags::HAS_UV | cluster_flags::LOOSE) == 0;
     if bare && c.verts.iter().chain(targets).any(|v| v.uv[1] != 0) { cluster_flags::FAR_LOOK } else { 0 }
 }
 
+/// Only independent leaves scaling about their centres. A crown fitted
+/// from the same points is a different kind of morph. Leave it alone.
 fn leaf_slide(c: &Cluster, targets: &[Vert], error: f32) -> u32 {
     let Some(first) = c.leaves.first() else { return 0 };
     let n = usize::from(first.verts);
