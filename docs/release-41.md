@@ -1,0 +1,49 @@
+# Release 41
+
+Smaller and quicker than 40: what is proven goes, and nothing waits for the recook. The zones are those of 40.
+
+## In
+
+- **The ground is there before you are.** On the public page a player was held for about 2.5 s right after "Fly early",
+  because the ground was still loading. The feet asked for one page of ground at a time, among some thirty other
+  requests. Now it is four at once, each in a small request of its own, and while somebody waits for ground nothing
+  else begins, for 1.5 s at most. What lies under a player who flies low is fetched while the picture still gets sharp.
+  Measured with one first visit each, at eleven places in ten zones, on a line like GitHub's (table below)
+- **Nothing is given up because the line was gone for a moment.** Winds, water, lifts, the heroes and their moves, the
+  inhabitants and the map are asked for again, less and less often, until they come
+- **While the server refuses,** the inhabitants' files and the heroes wait behind the same pause as the page's own
+- **No time left in the corner before there is a sound one.** It said 27 minutes first and 2 minutes half a minute later
+- **The middle pool** fills gaps in turns too, and a page that went down to smaller pools tries the larger ones again
+
+| 20 Mbit/s, 120 ms a request | 40 | 41 |
+| --- | --- | --- |
+| Looks without ground after "Fly early" | 51 of 146 | 0 of 145 |
+| The same in Pine Hollow | 13 of 145 | 0 of 145 |
+| The same at the nine other places | 0 | 0 |
+| Longest wait after a landing | 1.7 s | 0 s |
+| At the mill race with 10 Mbit/s | 1.6 s | 0 s |
+
+How long the picture takes to get sharp after a landing stays the same: 17.0 s with 41 and 17.9 s with 40, on the same
+line, as the mean of three runs each. In the first minute 41 asks for 1 % more files (2,827 instead of 2,805).
+
+## On phones
+
+Flying low doesn't fetch the ground ahead there, because phones have no memory to spare. A landing on a phone still waits
+for its ground, about a second at most, much as with 40. Once on foot, the ground is there before the player.
+
+Measured with a page in a phone's size and with its pools, on this Mac, one first visit each. No real phone was used.
+The first number of each pair is Chrome's, the second Safari's engine.
+
+| 20 Mbit/s, 120 ms a request | 40 | 41 |
+| --- | --- | --- |
+| Longest wait after a landing | 1.2 s, 1.4 s | 1.2 s, 1.2 s |
+| Looks without ground, Pine Hollow | 5, 0 of 145 | 0, 0 |
+| Looks without ground, Driftwood's camp | 5, 19 of 144 | 0, 0 |
+| Steps held back there on foot | 47, 165 | 0, 0 |
+
+Sky Reach's abyss is left out: who falls into it on 40 or 41 is put back at its edge.
+
+## In the world
+
+- **Cratefall:** at the scramble the climb reaches lower. Whoever came down at the wall's right edge fell the last 0.8 m,
+  now it is 0.25 m
