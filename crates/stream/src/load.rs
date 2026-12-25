@@ -818,7 +818,11 @@ impl Brain {
     }
 
     fn release(&mut self, h: u32) {
+        let keeps = self.cfg.sabotage == Sabotage::KeepAll;
         let a = self.asset_mut(h);
+        if keeps && a.refs == 1 && a.state == State::Live {
+            return;
+        }
         a.refs -= 1;
         if a.refs > 0 {
             return;

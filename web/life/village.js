@@ -7,7 +7,7 @@
 // and in a report.
 
 self.onmessage = async ({ data: first }) => {
-  const { counters, times, lengths, mine, news, name, place, says, ask, hello, eyes, world, began, every, seed, phone } = first;
+  const { counters, times, lengths, mine, news, name, place, says, ask, hello, eyes, world, made, began, every, seed, phone } = first;
   // As in live.rs. WANTED: so many there should be. THERE: so many there are, and -2 when this has ended.
   const CAME = 0, SAID = 1, STOP = 2, CALLED = 3, WANTED = 4, THERE = 5, places = times.length, say = mine.length / says;
 
@@ -34,18 +34,26 @@ self.onmessage = async ({ data: first }) => {
     end();                                                   // a real server answers by now, and nobody waits for these
     return new Promise(() => {});
   };
-  let village, texts, ways;
+  let village;
+  /** Zones whose own texts are here too, and what the page is told of a kind that it shall bring again. */
+  const ready = [], FORGOTTEN = -1;
+  let without = 0;
+  /** What a zone says besides its file, and its ways. Where it has no ways nobody lives, and the first of those is told. */
+  const learn = async (zone) => {
+    try {
+      const [walk, ways] = await Promise.all([file(`./data/${zone.zone}${made}.walk`, "text").catch(() => ""), file(`./data/${zone.zone}${made}.wsways`, "arrayBuffer")]);
+      ready.push({ ...zone, walk, ways: new Uint8Array(ways) });
+    } catch (e) {
+      if (!without++) self.postMessage(String(e));
+    }
+  };
   /** The page's number of each zone, by the number here. */
   const numbers = new Map();
   /** What the page was asked for: its number of the zone, which shape, and when. */
   const open = new Map();
   try {
-    const [code, plan, all, ...told] = await Promise.all([
-      file("./life_bg.wasm", "arrayBuffer"), file(`./data/${world}.wsworld`, "arrayBuffer"), file(`./data/${world}.ways`, "arrayBuffer"),
-      ...["winds", "water", "carries"].map((e) => file(`./data/${world}.${e}`, "text").catch(() => "")),
-    ]);
+    const [code, plan] = await Promise.all([file("./life_bg.wasm", "arrayBuffer"), file(`./data/${world}.wsworld`, "arrayBuffer")]);
     await wasm_bindgen({ module_or_path: code });
-    [texts, ways] = [told, new Uint8Array(all)];
     village = new wasm_bindgen.Village(new Uint8Array(plan), began, seed);
     if (phone) village.only_boards();
     village.hear(hello);
@@ -64,9 +72,15 @@ self.onmessage = async ({ data: first }) => {
     if (n !== draws) [draws, drew] = [n, at];
     if (at - last < every * 0.5 || at - drew > 2000) return;
     last = at;
-    for (const { zone, root, movers, keys, kind } of zones.splice(0, 1)) {
-      const number = village.open(zone, root, ...texts, movers, keys, ways);
+    zones.splice(0).forEach(learn);
+    for (const { zone, root, movers, keys, kind, walk, ways } of ready.splice(0, 1)) {
+      const number = village.open(zone, root, walk, movers, keys, ways);
       if (number >= 0) numbers.set(number, kind);
+    }
+    const left = village.close();
+    if (left >= 0) {
+      self.postMessage([numbers.get(left), FORGOTTEN]);
+      numbers.delete(left);
     }
     // The page may have lost its card, and with it what it was asked. "It can't be had" would hold for good.
     for (const ask of open.values()) if (at - ask[2] > 10_000) {

@@ -55,35 +55,36 @@ impl Village {
     }
 
     /// A zone is loaded. `root`: the 16 first bytes of its file's `root_hash`. `movers` and `keys`: as in the file.
-    /// `ways`: the file with those of all zones. Gives the zone's number here, or -1 if nobody goes there.
-    #[allow(clippy::too_many_arguments, reason = "a page calls it")]
+    /// `walk` and `ways`: its own `name.walk` and `name.wsways`. Gives the zone's number here, or -1 if nobody goes there.
     pub fn open(
         &mut self,
         name: &str,
         root: &[u8],
-        winds: &str,
-        water: &str,
-        carries: &str,
+        walk: &str,
         movers: &[u8],
         keys: &[u8],
         ways: &[u8],
     ) -> Result<i32, JsError> {
-        let number = self.names.iter().position(|n| n == name);
-        let ways = bots::ways::one(ways, name);
-        let Some((number, ways)) = number.zip(ways) else {
+        let Some(number) = self.names.iter().position(|n| n == name) else {
             return Ok(-1);
         };
+        let texts = bots::data::texts_of(walk, name);
         let root = root.try_into().map_err(|_| wrong("16 bytes"))?;
         let (movers, keys) = (records(movers), records(keys));
         let is_open = self.life.open(&Zone {
             number,
             root,
-            texts: [winds, water, carries],
+            texts: texts.each_ref().map(String::as_str),
             movers: &movers,
             keys: &keys,
             ways,
         });
         Ok(if is_open { number as i32 } else { -1 })
+    }
+
+    /// The number of a zone that is forgotten now, since the player is far from it, or -1. `open` brings it back.
+    pub fn close(&mut self) -> i32 {
+        self.life.close().map_or(-1, |n| n as i32)
     }
 
     /// Nobody has a mount from now on.

@@ -15,6 +15,7 @@ use crate::known::Known;
 use crate::line::{Pipe, Talk};
 use crate::ways::{Stamp, Ways, What};
 use client::camera::WorldPos;
+use client::naps::all_sit;
 use client::who::Who;
 use format::{ClipKey, Mover};
 use glam::Vec3;
@@ -27,6 +28,8 @@ use touch::Ask;
 
 /// They are in the cells so many round the player's.
 const WIDE: i32 = 1;
+/// Zones stay while one of their kind is in the cells so many round the player's.
+const KEPT: i32 = 2;
 /// Pages of solid shapes that they keep, and those that the shared crates keep, at 16 KiB each.
 const PAGES: [usize; 2] = [160, 48];
 /// Beyond so many metres nobody is seen, and behind the player's back beyond so many.
@@ -77,7 +80,7 @@ pub struct Zone<'a> {
     pub number: usize,
     /// The first bytes of its file's `root_hash`.
     pub root: [u8; 16],
-    /// The world's winds, water and carries, whole.
+    /// Winds, water and carries, with those of other zones or without: see `data::texts` and `data::texts_of`.
     pub texts: [&'a str; 3],
     pub movers: &'a [Mover],
     pub keys: &'a [ClipKey],
@@ -184,6 +187,32 @@ impl Life {
             known.put(z.number, ways, stops);
         }
         true
+    }
+
+    /// Forgets a zone that is far from the player, if there is one, and gives its number: `open` brings it back. In a
+    /// world of few kinds all of them stay.
+    pub fn close(&mut self) -> Option<usize> {
+        let count = self.crowd.world.kinds.len();
+        let home = self.home.filter(|_| !all_sit(count))?;
+        let kind = (0..count).find(|k| {
+            let in_there = |b: &Bot| self.crowd.world.kind(b.body.cell) == Some(*k);
+            self.crowd.world.is_left(*k, home, KEPT) && !self.crowd.bots.iter().any(in_there)
+        })?;
+        let world = Arc::get_mut(&mut self.crowd.world)?;
+        world.kinds[kind] = Kind::empty(&world.kinds[kind].name);
+        self.crowd.touch.lose(kind as u32);
+        self.crowd.places.forget(kind);
+        if let Some(known) = self.crowd.finder.knows() {
+            known.forget(kind);
+        }
+        if let Some(yards) = &mut self.room.yards {
+            yards.remove(kind as u32);
+        }
+        self.waits.retain(|a| {
+            let (Ask::Tables { zone } | Ask::Page { zone, .. }) = a;
+            *zone as usize != kind
+        });
+        Some(kind)
     }
 
     /// On a phone: mounts would have to be loaded, and boards are there anyway.
@@ -510,7 +539,7 @@ const _: () = assert!(TICK_MS == 50);
 mod tests {
     use super::*;
     use crate::body::Body;
-    use crate::data::made;
+    use crate::data::{made, texts_of};
     use crate::ways::{Place, Way};
 
     /// A square of ways round the floor of 180 m.
@@ -630,6 +659,72 @@ mod tests {
         assert_eq!(t.life.people(), 2);
         assert!(heard >= 5, "the page has heard of {heard}");
     }
+
+    /// A world of 41 x 41 cells and 30 kinds, whose own cell is in the middle: all others are far from there.
+    #[test]
+    fn a_zone_far_behind_is_forgotten_and_comes_back() {
+        let names: Vec<String> = (0..30).map(|n| format!("zone-{n}")).collect();
+        let mut cells = vec![1; 41 * 41];
+        cells[20 * 41 + 20] = 0;
+        let mut life = Life::new(&names, cells.clone(), 1.7e12, 5);
+        let list = "loose 1\nbox crate 0.4 0.4 0.4 0 0.4 0 40\nat 3 0 0 0 0 0 1 1\n";
+        let walk = format!("winds 1\n{list}water 1\ncell 2\nrow 0 0 -5 0*4\n");
+        let texts = texts_of(&walk, "zone-0");
+        let texts = texts.each_ref().map(String::as_str);
+        // What the ways were made for says the same as the zone's own text.
+        let world = format!("zone zone-7\nwinds 1\nzone zone-0\nwinds 1\n{list}zone zone-9\nwinds 1\n");
+        let water = "zone zone-0\nwater 1\ncell 2\nrow 0 0 -5 0*4\n";
+        let stamp = told([&world, water, ""], "zone-0");
+        assert_eq!(stamp, told(texts, "zone-0"));
+        let ways = Ways {
+            stamp: Stamp([1; 16], stamp),
+            ..square()
+        };
+        let ways = ways.write();
+        let zone = Zone {
+            number: 0,
+            root: [1; 16],
+            texts,
+            movers: &[],
+            keys: &[],
+            ways: &ways,
+        };
+        life.should_be(3);
+        let mut now = 0.0;
+        let mut stays = |life: &mut Life, x: i32| {
+            let mut closed = vec![];
+            for _ in 0..400 {
+                now += 50.0;
+                let at = WorldPos::new([x, 0], Vec3::Y * 1.7);
+                let ahead = Vec3::Z;
+                life.go(now, Some(Eyes { at, ahead }));
+                while let Some(ask) = life.wants() {
+                    life.bring(ask, None);
+                }
+                closed.extend(life.close());
+            }
+            closed
+        };
+        for _ in 0..3 {
+            assert!(life.open(&zone), "{:?}", life.notes);
+            assert_eq!(life.crowd.touch.under_water(&[NEAR_IT], Vec3::Y * -1.0), Some(1.0));
+            assert_eq!(life.room.yards.as_ref().unwrap().homes().len(), 1);
+            assert_eq!(stays(&mut life, 2), [], "two cells away it stays");
+            assert_eq!(stays(&mut life, 3), [0], "three cells away it goes, once");
+            assert_eq!(life.crowd.touch.under_water(&[NEAR_IT], Vec3::Y * -1.0), None);
+            assert!(life.room.yards.as_ref().unwrap().homes().is_empty());
+            assert!(life.crowd.finder.ways_of(0).is_none() && !life.crowd.world.kinds[0].is_solid());
+            assert_eq!(life.crowd.world.kinds[0].name, "zone-0");
+        }
+        // Of few kinds none goes.
+        let mut few = Life::new(&names[..10], cells, 1.7e12, 5);
+        assert!(few.open(&zone));
+        assert_eq!(stays(&mut few, 9), []);
+    }
+    const NEAR_IT: touch::Near = touch::Near {
+        zone: 0,
+        at: Vec3::ZERO,
+    };
 
     #[test]
     fn where_no_way_leads_by_the_others_come_all_the_same() {

@@ -32,6 +32,8 @@ const _: () = assert!((Tumble::STEP * STEPS as f32 * 1000.0 - net::TICK_MS as f3
 /// Metres round a body, and below it, in which its ground is fetched before it moves.
 const GROUND: [f32; 2] = [2.0, 4.0];
 const NONE: u8 = u8::MAX;
+/// The zone of a place in `Yards::kinds` that is free again.
+const GONE: u32 = u32::MAX;
 
 /// A kind of zone that has loose things.
 struct Kind {
@@ -204,7 +206,9 @@ impl Yards {
         carries: Option<Carries>,
         water: Option<Water>,
     ) -> bool {
-        let fits = !loose.is_empty() && loose.len() <= MOST_THINGS && self.kinds.len() < CELLS;
+        let place = self.kinds.iter().position(|k| k.zone == GONE);
+        let place = place.unwrap_or(self.kinds.len());
+        let fits = !loose.is_empty() && loose.len() <= MOST_THINGS && place < CELLS;
         if !fits || cells.len() != self.cells.len() || self.kinds.iter().any(|k| k.zone == zone) {
             return false;
         }
@@ -216,13 +220,30 @@ impl Yards {
             self.pages.put_water(zone, w);
         }
         for (to, _) in self.cells.iter_mut().zip(cells).filter(|c| *c.1 == zone) {
-            *to = self.kinds.len() as u8;
+            *to = place as u8;
         }
-        self.kinds.push(Kind {
+        let kind = Kind {
             zone,
             solid: Solids::Asked,
-        });
+        };
+        match self.kinds.get_mut(place) {
+            Some(k) => *k = kind,
+            None => self.kinds.push(kind),
+        }
         true
+    }
+
+    /// Forgets a kind of zone of `add` that nobody is near any more, with all that was pushed there. Another one may
+    /// take its place.
+    pub fn remove(&mut self, zone: u32) {
+        let Some(place) = self.kinds.iter().position(|k| k.zone == zone) else {
+            return;
+        };
+        self.kinds[place].zone = GONE;
+        self.yards.retain(|_, y| y.kind != place);
+        let of = |c: &&mut u8| usize::from(**c) == place;
+        self.cells.iter_mut().filter(of).for_each(|c| *c = NONE);
+        self.pages.lose(zone);
     }
 
     /// The answer to one of `wants`, as the zone file has it unpacked. None: it can't be had.

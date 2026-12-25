@@ -47,6 +47,7 @@ use crate::loaders::{LOADERS, Loaders};
 use crate::looks::{frame_of, light_of, light_of_all, takes_shadows};
 use crate::maps;
 use crate::mover::{Pose, pose};
+use crate::naps::{Naps, STAYS};
 use crate::needs::{self, SEATS};
 use crate::numbers::Numbers;
 use crate::openings::BESIDE;
@@ -309,6 +310,8 @@ pub struct World {
     /// This frame's blocks of plants, and how many found no room.
     jobs: Vec<FieldJob>,
     pub plants_lost: u32,
+    /// Who sleeps.
+    pub naps: Naps,
     /// Seats filled so far, on all rungs.
     pub seats_filled: u32,
     /// The place the camera is in, or was in last.
@@ -401,19 +404,24 @@ impl World {
         names.join("\n")
     }
 
-    /// The number of a kind of zone, its movers and their keys, once its file is open. No name: the only one.
-    pub fn movers_of(&self, name: &str) -> Option<(u32, &[Mover], &[ClipKey])> {
-        let i = self
-            .kinds
-            .iter()
-            .position(|k| name.is_empty() || k.name == name)?;
-        let k = Some(&self.kinds[i]).filter(|k| k.is_open)?;
-        Some((i as u32, &k.facts.movers, &k.facts.keys))
+    pub fn kinds(&self) -> usize {
+        self.kinds.len()
+    }
+    pub fn name_of(&self, kind: u32) -> &str {
+        &self.kinds[kind as usize].name
+    }
+
+    /// The movers of a kind of zone and their keys, once its file is open.
+    pub fn movers_of(&self, kind: u32) -> Option<(&[Mover], &[ClipKey])> {
+        let k = self.kinds.get(kind as usize);
+        let k = k.filter(|k| k.knows_movers())?;
+        Some((&k.facts.movers, &k.facts.keys))
     }
 
     /// The name of an open kind, its file's `root_hash`, and what moves in it.
     pub fn file_of(&self, kind: u32) -> Option<OfFile<'_>> {
-        let k = self.kinds.get(kind as usize).filter(|k| k.is_open)?;
+        let k = self.kinds.get(kind as usize)?;
+        k.knows_movers().then_some(())?;
         Some((&k.name, &k.brief.hash, &k.facts.movers, &k.facts.keys))
     }
 
@@ -648,6 +656,7 @@ impl World {
             jobs: Vec::with_capacity(r.pools.sizes.jobs as usize),
             plants_lost: 0,
             seats_filled: 0,
+            naps: Naps::new(kinds.len()),
             kinds,
             layout,
             source,
@@ -705,6 +714,19 @@ impl World {
             }
             return;
         }
+        if let Some(o) = next
+            .as_ref()
+            .filter(|o| self.naps.woke(o.kind as u32, self.last_time))
+        {
+            let kind = o.kind;
+            if let Some(o) = next {
+                self.kinds[kind].wake(o);
+                // Its fields came as they are in the file.
+                self.stand_whole();
+            }
+            self.measure_grades(at.cell);
+            return;
+        }
         // One that took over from another loader opens again what it is asked about.
         let is_new = |o: &Opened| self.kinds.get(o.kind).is_some_and(|k| !k.is_open);
         let Some(o) = next.filter(is_new) else {
@@ -713,6 +735,7 @@ impl World {
         let kind = o.kind;
         self.kinds[kind].open(o);
         self.stand_whole();
+        self.naps.used(kind as u32, self.last_time);
         self.brain.opened(kind as u32);
         self.measure_grades(at.cell);
     }
@@ -728,6 +751,41 @@ impl World {
             let kind = self.layout.places[place as usize].kind;
             if !std::mem::replace(&mut self.was_near[kind as usize], true) {
                 self.brain.may_come(kind);
+            }
+            self.wake(kind);
+        }
+    }
+
+    /// Somebody needs this kind. If it sleeps, a loader sends what it had.
+    fn wake(&mut self, kind: u32) {
+        if self.naps.wake(kind, self.last_time) {
+            self.loaders.wake(kind);
+        }
+    }
+
+    /// Puts to sleep who is far away and has no seat for more than its file and models. What models need went to the
+    /// card and to the streamer when they got theirs.
+    fn put_to_sleep(&mut self, cell: [i32; 2]) {
+        if let Some(late) = self.naps.overdue(self.last_time) {
+            self.loaders.wake(late);
+        }
+        for kind in self.naps.round() {
+            let k = &self.kinds[kind as usize];
+            // Without its far shape in the world's file it couldn't go to a new card.
+            let may = k.is_open && !k.is_bare && self.layout.far.len() > kind as usize;
+            if !may || self.naps.is_asleep(kind) {
+                continue;
+            }
+            let near = |&place: &u32| {
+                let p = self.layout.places[place as usize].cell;
+                (0..2).all(|i| p[i].abs_diff(cell[i]) <= STAYS)
+            };
+            let in_use = k.at.is_used()
+                || self.tables.waits(kind)
+                || self.zones_of[kind as usize].iter().any(near);
+            if self.naps.sleeps(kind, in_use, self.last_time) {
+                self.kinds[kind as usize].sleep();
+                self.measure_grades(cell);
             }
         }
     }
@@ -787,7 +845,7 @@ impl World {
         let of = self.kinds.len() + 1;
         for (i, k) in self.kinds.iter().enumerate() {
             // The same shape either way.
-            let far = self.layout.far.get(i).filter(|_| !k.is_open);
+            let far = self.layout.far.get(i).filter(|_| k.facts.record.is_empty());
             let page = far.map(record_page).transpose()?;
             let page = page.as_ref().unwrap_or(&k.facts.record);
             pools.write_page(first_shape + i as u32, bytemuck::cast_slice(page));
@@ -844,7 +902,7 @@ impl World {
         self.grades_far.fill(u32::MAX);
         for p in &self.layout.places {
             let k = &self.kinds[p.kind as usize];
-            if !k.is_open {
+            if !k.is_open || self.naps.is_asleep(p.kind) {
                 continue;
             }
             let away = [0, 1].map(|i| p.cell[i].abs_diff(from[i]));
@@ -872,8 +930,10 @@ impl World {
         };
         for k in &mut self.kinds {
             if let Some(i) = of(k, swap.table) {
-                let table = &k.facts.grades[i * GRADE_WORDS..][..GRADE_WORDS];
-                r.write_grade(swap.place, bytemuck::cast_slice(table));
+                // One that has just fallen asleep has none.
+                if let Some(table) = k.facts.grades.get(i * GRADE_WORDS..(i + 1) * GRADE_WORDS) {
+                    r.write_grade(swap.place, bytemuck::cast_slice(table));
+                }
             }
         }
         self.write_spaces(r);
@@ -1591,6 +1651,7 @@ impl World {
         if self.seat(r) {
             self.busy_at = now;
         }
+        self.put_to_sleep(at.cell);
         self.write_tiles(r);
         for &i in self.tables.sits(FILE) {
             let k = &mut self.kinds[i as usize];
@@ -2251,6 +2312,26 @@ impl Kind {
         self.poses = vec![Pose::NONE; facts.movers.len()];
         (self.facts, self.codes, self.is_open) = (facts, o.codes, true);
         self.is_bare = o.bare;
+    }
+
+    fn knows_movers(&self) -> bool {
+        self.is_open && self.facts.movers.len() == self.brief.movers as usize
+    }
+
+    /// Lets go of nearly all, see `naps`. Call it again once its models have gone.
+    fn sleep(&mut self) {
+        self.facts.rest(self.at.models.is_some());
+        self.poses.truncate(self.facts.movers.len());
+        self.codes = Vec::new();
+    }
+
+    /// It has again what it had before it slept. What it has on the card stays as it is.
+    fn wake(&mut self, o: Opened) {
+        (self.facts, self.codes, self.is_bare) = (o.facts, o.codes, o.bare);
+        if self.poses.len() != self.facts.movers.len() {
+            self.poses = vec![Pose::NONE; self.facts.movers.len()];
+            self.moved_at = f64::NAN;
+        }
     }
 
     /// Its plants are here now.

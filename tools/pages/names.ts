@@ -4,6 +4,7 @@
 // So one name never stands for two different files: whoever comes back within these minutes would get the old one, and
 // a tab that is still open would get a new one. That is true even where the form stays the same: from release 41 to 42
 // 16 bytes of `world.ways` changed, and with 41's file nobody lives in Mossgate. So the names carry the release: `world.kinds` in a working folder is `world-44.kinds` online, and `village.tables` is `village-44.tables`.
+// So do `village.walk` and `village.wsways`: what a zone says of its winds, water and lifts, and where its inhabitants go.
 // Working folders, the people's server and all other tools know nothing of it: `prepare.ts` renames, `online.ts` tells
 // the page in <meta name="made">, and the page and its engine put that behind the names.
 // The zones themselves keep their names: a page of another release sees by their hash that they aren't its own.
@@ -29,9 +30,9 @@ import { join } from 'node:path';
 export const MADE = '-44';
 
 /** The world's own files, then what goes with a zone. */
-const WORLD = /^([\w-]+)\.(wsworld|kinds|winds|water|carries|ways)$/, TABLES = /^([\w-]+)\.tables$/;
+const WORLD = /^([\w-]+)\.(wsworld|kinds|winds|water|carries|ways)$/, ZONES = /^([\w-]+)\.(tables|walk|wsways)$/;
 /** A name as it is online. One that is already stays, and so does any other file. */
-export const named = (name: string, made = MADE) => (made && name.includes(`${made}.`) ? name : name.replace(WORLD, `$1${made}.$2`).replace(TABLES, `$1${made}.tables`));
+export const named = (name: string, made = MADE) => (made && name.includes(`${made}.`) ? name : name.replace(WORLD, `$1${made}.$2`).replace(ZONES, `$1${made}.$2`));
 /** Whether a folder goes online: its files have today's names, and those of the release before may lie beside them. */
 const goesOnline = (data: string) => files(data).some((n) => release(n) === MADE);
 /** Where today's file lies. In a folder that goes online it is never the one of the release before, even if today's is missing. */
@@ -53,7 +54,7 @@ const LIST = join(import.meta.dirname, 'before.json');
 export const BEFORE: Before = JSON.parse(readFileSync(LIST, 'utf8'));
 
 const sum = (path: string) => createHash('sha256').update(readFileSync(path)).digest('hex');
-const files = (data: string) => readdirSync(data).filter((n) => WORLD.test(n) || TABLES.test(n)).sort();
+const files = (data: string) => readdirSync(data).filter((n) => WORLD.test(n) || ZONES.test(n)).sort();
 /** Of which release a name is: "-42", or nothing. */
 const release = (name: string) => /(-\d+)\.\w+$/.exec(name)?.[1] ?? '';
 
@@ -65,12 +66,12 @@ export function note(data: string, number: number, page: string, made = MADE): B
   return { release: number, page, made, files: of(own), zones: of(readdirSync(data).filter((n) => n.endsWith('.wshard')).sort()) };
 }
 
-/** Which of the old files have to go up with these zones. Its page takes tables only for the zone they were made for, so
- *  those of a zone that is another one now help nobody. If the names are still today's, nothing is old. */
+/** Which of the old files have to go up with these zones. Its page takes a zone only as it was, so what goes with one that
+ *  is another one now helps nobody. If the names are still today's, nothing is old. */
 export function stay(data: string, before = BEFORE, made = MADE): string[] {
   if (before.made === made) return [];
-  const same = (n: string) => { const zone = n.slice(0, -`${before.made}.tables`.length) + '.wshard', now = join(data, zone); return existsSync(now) && sum(now) === before.zones[zone]; };
-  return Object.keys(before.files).filter((n) => !TABLES.test(n) || same(n));
+  const same = (n: string) => { const zone = `${ZONES.exec(n)![1]!.slice(0, -before.made.length || undefined)}.wshard`, now = join(data, zone); return existsSync(now) && sum(now) === before.zones[zone]; };
+  return Object.keys(before.files).filter((n) => !ZONES.test(n) || same(n));
 }
 
 /** Puts the old files beside the new ones, out of the folder `old`. */
@@ -93,9 +94,10 @@ export function wrongNames(data: string, number?: number, before = BEFORE, made 
     if (existsSync(join(data, n)) && sum(join(data, n)) !== before.files[n]) wrong.push(`${n} has other bytes under a name that is online already: raise MADE in tools/pages/names.ts`);
   }
   if (number !== undefined && made && number < -Number(made)) wrong.push(`release ${number} with the names of release ${made.slice(1)}`);
-  // Every world file that the release before had, today's page asks for too.
-  const world = Object.keys(before.files).filter((n) => WORLD.test(n)).map((n) => n.replace(`${before.made}.`, '.'));
-  for (const n of new Set(['world.wsworld', 'world.kinds', ...world])) if (!existsSync(join(data, named(n, made)))) wrong.push(`${named(n, made)} is missing, which this release's page asks for`);
+  // Without one of a zone's two nobody could swim there or use a lift, or nobody would live there, and the page says nothing
+  // of it. Tables may be missing: then it works them out itself.
+  const zones = readdirSync(data).filter((n) => n.endsWith('.wshard')).flatMap((n) => ['walk', 'wsways'].map((e) => n.replace(/wshard$/, e)));
+  for (const n of ['world.wsworld', 'world.kinds', ...zones]) if (!existsSync(join(data, named(n, made)))) wrong.push(`${named(n, made)} is missing, which this release's page asks for`);
   for (const n of old) {
     if (!existsSync(join(data, n))) wrong.push(`${n} is missing, which release ${before.release}'s page asks for`);
     else if (sum(join(data, n)) !== before.files[n]) wrong.push(`${n} isn't the one that was online with release ${before.release}`);

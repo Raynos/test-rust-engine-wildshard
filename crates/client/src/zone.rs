@@ -218,6 +218,24 @@ impl Facts {
         self.plant_pages = from.plant_pages;
     }
 
+    /// Lets go of all that only a kind in use needs, which is nearly all of it: see `naps`. `moves`: its models are
+    /// shown, so what moves there goes on.
+    pub fn rest(&mut self, moves: bool) {
+        let all = std::mem::take(self);
+        *self = Facts {
+            head: all.head,
+            spaces: all.spaces,
+            skies: all.skies,
+            looks: all.looks,
+            jobs: all.jobs,
+            movers: if moves { all.movers } else { Vec::new() },
+            keys: if moves { all.keys } else { Vec::new() },
+            fields: all.fields,
+            field_blocks: all.field_blocks,
+            ..Facts::default()
+        };
+    }
+
     /// Hands over each part as its length in bytes and then its bytes.
     pub fn pack(&self, out: &mut dyn FnMut(&[u8])) {
         let mut put = |bytes: &[u8]| {
@@ -1308,6 +1326,40 @@ mod tests {
             ..around
         };
         assert!(patch(&mut page_with(&clusters), &fewer, NONE).is_err());
+    }
+
+    /// What the drawing worker keeps of a kind, awake and asleep. With real files too, with their `.tables`:
+    /// `SHARDS="a.wshard b.wshard" cargo test -p client sleeps -- --nocapture`.
+    #[test]
+    fn a_kind_that_sleeps_keeps_next_to_nothing() {
+        let mut facts = Facts {
+            grades: vec![1; 9],
+            costs: vec![2; 9],
+            parts: vec![PartShape::default(); 9],
+            looks: vec![Look::zeroed(); 9],
+            movers: vec![Mover::zeroed()],
+            ..Default::default()
+        };
+        facts.head.ground = 7.0;
+        facts.rest(true);
+        assert!(facts.grades.is_empty() && facts.costs.is_empty() && facts.parts.is_empty());
+        assert_eq!((facts.head.ground, facts.looks.len()), (7.0, 9));
+        assert_eq!(facts.movers.len(), 1);
+        facts.rest(false);
+        assert_eq!((facts.movers.len(), facts.looks.len()), (0, 9));
+        for name in std::env::var("SHARDS").unwrap_or_default().split_whitespace() {
+            let tables = std::fs::read(name.replace(".wshard", ".tables")).ok();
+            let file = std::fs::read(name).unwrap();
+            let (_, mut facts, codes) = Zone::open(Box::new(file), tables.as_deref()).unwrap();
+            let code: usize = codes.iter().map(String::len).sum();
+            let (awake, costs) = (all_bytes(&facts).len(), size_of_val(&facts.costs[..]));
+            facts.rest(true);
+            let moving = all_bytes(&facts).len();
+            facts.rest(false);
+            let asleep = all_bytes(&facts).len();
+            println!("{name}: {awake} bytes of facts, {costs} of them costs, and {code} of shaders; asleep {asleep}, or {moving} while its models show");
+            assert!(asleep < 20_000, "{name}: {asleep}");
+        }
     }
 
     /// `ZONE_FILE=/path/x.wshard cargo test -p client` also tries a real one, of either form.

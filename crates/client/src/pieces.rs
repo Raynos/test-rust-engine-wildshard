@@ -444,6 +444,9 @@ mod tests {
                 all.first_end(front),
                 all.list.iter().filter(|p| p.error == 0.0).count(),
             );
+            let mut line = crate::order::Line::new(1);
+            line.add(0, all.list.clone(), &[], vec![[0.0; 3]]);
+            println!("  the first loader's lists about it: {} bytes", line.weight(0));
             assert!(end(all.list.last().unwrap()) <= file.len() as u64);
             // A zone file has its first look in its front, and some packs that are a little finer.
             let apart = |p: &Piece| p.at >= front || today.is_some() && end(p) <= front;

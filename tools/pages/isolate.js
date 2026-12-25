@@ -30,7 +30,7 @@ const AFTER = 30_000;
 
 const KEPT = "page-files", DATA = /^data\/(world(-\d+)?\.(wsworld|kinds)|[\w-]+\.wshero|music-[\w-]+\.m4a)$/, OWN = /^(menu\/)?[\w-]+\.(js|css|wasm|webp)$/;
 /** They wait like the page's own. */
-const SMALL = /^data\/[\w-]+\.(winds|water|carries|ways|wshero)$/;
+const SMALL = /^data\/[\w-]+\.(walk|wsways|winds|water|carries|ways|wshero)$/;
 /** Where a file is kept, and where the list of the page that was opened last is. */
 const place = (name, hash) => new URL(`kept/${hash}/${name}`, self.registration.scope).href, LIST = ["list", "last"], PAGE = ["page", "last"];
 const sleep = (ms) => new Promise((go) => setTimeout(go, ms));

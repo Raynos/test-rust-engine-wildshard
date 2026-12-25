@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { readSeen } from "../src/glass.ts";
 import { writeBroken } from "../src/report.ts";
 import { Unfit } from "../src/run.ts";
-import { heldByParent, Steps, takeTurn } from "../src/steps.ts";
+import { heldByParent, leaveTurn, Steps, takeTurn } from "../src/steps.ts";
 
 const temp = () => mkdtempSync(join(tmpdir(), "flight-test-"));
 
@@ -41,6 +41,17 @@ test("a flight may use the turn of the program that started it, and of nobody el
   assert.equal(heldByParent(file, 4242, 77), false, "not its child");
   assert.equal(heldByParent(file, 424, 424), false, "another program has it");
   assert.equal(heldByParent(file, NaN, 4242), false, "not told of any");
+});
+test("who gives the place back between two flights stands behind those who waited", () => {
+  const file = join(temp(), "running");
+  assert.equal(takeTurn(file, () => true), null);
+  writeFileSync(join(`${file}.line`, "4242"), `${Date.now() - 1000} swaps x`);
+  leaveTurn(file);
+  assert.equal(existsSync(file), false);
+  assert.deepEqual(takeTurn(file, () => true), { other: "4242 swaps x, first in the line" });
+  writeFileSync(file, "4242 swaps x");
+  leaveTurn(file);
+  assert.equal(readFileSync(file, "utf8"), "4242 swaps x", "nobody gives back what another holds");
 });
 test("who asked first comes first, unless they are gone or have stopped asking", () => {
   const file = join(temp(), "running"), line = `${file}.line`, first = join(line, "4242");

@@ -373,6 +373,14 @@ pub fn texts(data: &Path, name: &str) -> [String; 3] {
     })
 }
 
+/// The same of one zone, from its own `name.walk`: see `client::texts`.
+pub fn texts_of(walk: &str, zone: &str) -> [String; 3] {
+    client::texts::parts(walk).map(|t| match t.is_empty() {
+        true => t,
+        false => format!("zone {zone}\n{t}"),
+    })
+}
+
 /// `hash16` of what those say of a zone.
 pub fn told(texts: [&str; 3], zone: &str) -> [u8; 16] {
     let mut all = String::new();
@@ -449,6 +457,13 @@ impl World {
             only_boards: false,
             wants: Mutex::default(),
         }
+    }
+
+    /// Whether a zone of this kind, which somebody else has, is here and in no cell within `wide` of `home`.
+    pub fn is_left(&self, kind: usize, home: [i32; 2], wide: i32) -> bool {
+        let mut cells = (-wide..=wide).flat_map(|x| (-wide..=wide).map(move |z| [x, z]));
+        let is_it = |c: [i32; 2]| self.kind([home[0] + c[0], home[1] + c[1]]) == Some(kind);
+        self.kinds[kind].asks && !cells.any(is_it)
     }
 
     /// Bots may go to all cells within `wide` of `home` whose zones are here, and to no others.

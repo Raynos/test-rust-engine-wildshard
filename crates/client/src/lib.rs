@@ -34,6 +34,9 @@ pub mod loss;
 pub mod made_up;
 pub mod maps;
 pub mod names;
+pub mod naps;
+#[cfg(test)]
+mod grows_test;
 pub mod needs;
 pub mod numbers;
 pub mod openings;
@@ -66,6 +69,7 @@ pub mod steps;
 #[cfg(target_arch = "wasm32")]
 pub mod store;
 pub mod tally;
+pub mod texts;
 pub mod under;
 pub mod ups;
 pub mod waiting;
@@ -76,13 +80,13 @@ pub use touch::mover;
 #[cfg(target_arch = "wasm32")]
 mod alloc;
 #[cfg(target_arch = "wasm32")]
-mod carries;
-#[cfg(target_arch = "wasm32")]
 mod company;
 #[cfg(target_arch = "wasm32")]
 mod draw;
 #[cfg(target_arch = "wasm32")]
 mod fetcher;
+#[cfg(target_arch = "wasm32")]
+mod hear;
 #[cfg(target_arch = "wasm32")]
 mod hero;
 #[cfg(target_arch = "wasm32")]
@@ -110,8 +114,6 @@ mod stable;
 #[cfg(target_arch = "wasm32")]
 #[cfg_attr(not(feature = "page"), allow(dead_code))]
 mod start;
-#[cfg(target_arch = "wasm32")]
-mod winds;
 #[cfg(target_arch = "wasm32")]
 mod world;
 #[cfg(target_arch = "wasm32")]

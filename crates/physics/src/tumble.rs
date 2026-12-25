@@ -351,6 +351,13 @@ impl Things {
         self.away.retain(|a| a.zone != zone);
         self.zones.push((zone, loose));
     }
+    pub fn lose(&mut self, zone: u32) {
+        self.zones.retain(|z| z.0 != zone);
+        self.away.retain(|a| a.zone != zone);
+    }
+    pub fn any_away(&self, zone: u32) -> bool {
+        self.away.iter().any(|a| a.zone == zone)
+    }
     pub fn is_quiet(&self) -> bool {
         self.away.is_empty()
     }
@@ -443,6 +450,11 @@ impl Default for Tumble {
 impl Tumble {
     /// Seconds that one step takes.
     pub const STEP: f32 = STEP;
+
+    /// The kind of zone whose things are bodies now.
+    pub fn zone(&self) -> u32 {
+        self.zone
+    }
 
     pub fn new() -> Self {
         let mut world = PhysicsWorld::new();

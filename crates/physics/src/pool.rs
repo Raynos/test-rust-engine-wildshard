@@ -274,7 +274,7 @@ impl Pages {
         }
     }
 
-    /// The water of a zone, which stays from then on.
+    /// The water of a zone, which stays until `lose`.
     pub fn put_water(&mut self, zone: u32, water: Water) {
         self.waters.put(zone, water);
     }
@@ -283,9 +283,21 @@ impl Pages {
     pub fn under_water(&self, near: &[Near], at: Vec3) -> Option<f32> {
         Some(self.waters.over(near, at)? - at.y)
     }
-    /// The winds of a zone, which stay from then on.
+    /// The winds of a zone, which stay until `lose`.
     pub fn put_winds(&mut self, zone: u32, winds: Winds) {
         self.air.put(zone, winds);
+    }
+
+    /// Forgets the air, the water and the loose things of a zone, and what carries people there. Only if it isn't of use.
+    pub fn lose(&mut self, zone: u32) {
+        self.air.lose(zone);
+        self.waters.lose(zone);
+        self.things.lose(zone);
+        self.carries.retain(|c| c.0 != zone);
+    }
+    /// Its solid shapes are here or on their way, or one of its things isn't at home.
+    pub fn is_of_use(&self, zone: u32) -> bool {
+        self.find(zone).is_some() || self.things.any_away(zone)
     }
 
     /// Whether a place lies in rock that a wind carries people through: there is nothing to see there.

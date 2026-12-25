@@ -227,7 +227,7 @@ impl Params {
         self.world.is_some() || !self.zones.is_empty()
     }
 
-    /// The address of a file that goes with the world as a whole.
+    /// The address of a file of the world, or of one of its zones, whose name has the release in it.
     pub fn beside(&self, name: &str, ending: &str) -> String {
         let made = &self.made;
         format!("./data/{name}{made}.{ending}")

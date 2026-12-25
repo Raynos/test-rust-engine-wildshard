@@ -17,6 +17,7 @@ use crate::crowd::Sight;
 use crate::layout::Place;
 use crate::others::Other;
 use crate::steeds::{Steed, ride_of};
+use crate::texts::Texts;
 use crate::waiting::REACH;
 
 /// The flying camera is a ball this large, in metres.
@@ -205,6 +206,12 @@ const SHORT: f32 = 0.3;
 pub struct Feet {
     /// 32 MB, made when it is first needed and kept from then on.
     touch: Option<Box<Touch>>,
+    /// Whoever has these feet says of each kind of zone what is in `Texts`. Until then its ground isn't here for them.
+    pub hears: bool,
+    /// Of these that is said.
+    told: Vec<u32>,
+    /// The solid tables of kinds of which it isn't said yet.
+    kept_back: Vec<(u32, Vec<u8>)>,
     /// The things that somebody pushes, once there are any.
     tumble: Option<Box<Tumble>>,
     /// Metres a second along x and z that somebody means to go who has such a thing beside them.
@@ -414,7 +421,52 @@ impl Feet {
         self.waits || self.rider.is_none() && self.walker.is_some_and(|w| w.is_lost())
     }
 
-    /// The winds of a kind of zone, which stay from then on. Only once `idle` was false.
+    /// What there is in a kind of zone but its ground, which may be walked on from now on.
+    pub fn tell(&mut self, zone: u32, all: Texts) {
+        if let Some(winds) = all.winds {
+            self.put_winds(zone, winds);
+        }
+        if let Some(loose) = all.loose {
+            self.put_loose(zone, loose);
+        }
+        if let Some(water) = all.water {
+            self.put_water(zone, water);
+        }
+        if let Some(carries) = all.carries {
+            self.put_carries(zone, carries);
+        }
+        self.told.push(zone);
+        let Some(touch) = &mut self.touch else { return };
+        for (_, tables) in self.kept_back.extract_if(.., |h| h.0 == zone) {
+            touch.fill_tables(zone, tables.len(), |to| to.copy_from_slice(&tables));
+        }
+    }
+    /// The kinds of zone whose ground only waits for `tell`.
+    pub fn untold(&self) -> impl Iterator<Item = u32> {
+        self.kept_back.iter().map(|h| h.0)
+    }
+    /// Somebody may go on foot, so that what is told has a place to stay.
+    pub fn has_room(&self) -> bool {
+        self.touch.is_some()
+    }
+    /// Forgets what was told of a kind of zone that is far away. Not while any of it is of use: they may be on one of
+    /// its ships, and its ground mustn't be here without its water.
+    pub fn lets_go(&mut self, zone: u32) -> bool {
+        let deck = self.deck().is_some_and(|d| d.0.zone().0 == zone);
+        let near = self.near[..self.count].iter().any(|n| n.zone == zone);
+        let things = self.tumble.as_ref().is_some_and(|t| t.zone() == zone);
+        let of_use = |t: &Touch| t.is_of_use(zone);
+        if deck || near || things || self.touch.as_deref().is_some_and(of_use) {
+            return false;
+        }
+        if let Some(touch) = &mut self.touch {
+            touch.lose(zone);
+        }
+        self.told.retain(|t| *t != zone);
+        true
+    }
+
+    /// The winds of a kind of zone, which stay until `lets_go`. Only once `idle` was false.
     pub fn put_winds(&mut self, zone: u32, winds: Winds) {
         if let Some(touch) = &mut self.touch {
             touch.put_winds(zone, winds);
@@ -552,7 +604,7 @@ impl Feet {
         }
     }
 
-    /// What carries people in a kind of zone, which stays from then on. Only once `idle` was false.
+    /// What carries people in a kind of zone, in the same way.
     pub fn put_carries(&mut self, zone: u32, carries: Carries) {
         if let Some(touch) = &mut self.touch {
             touch.put_carries(zone, carries);
@@ -822,6 +874,12 @@ impl Feet {
         let Some(touch) = &mut self.touch else { return };
         match ask_of(ticket) {
             Ask::Tables { zone } => match len {
+                Some(len) if self.hears && !self.told.contains(&zone) => {
+                    let mut tables = vec![0; len];
+                    fill(&mut tables);
+                    self.kept_back.retain(|h| h.0 != zone);
+                    self.kept_back.push((zone, tables));
+                }
                 Some(len) => touch.fill_tables(zone, len, fill),
                 None => touch.no_tables(zone),
             },
@@ -836,6 +894,7 @@ impl Feet {
     /// The loader started again: nothing that was asked for will come.
     pub fn forget(&mut self) {
         self.under_way = 0;
+        self.kept_back.clear();
         if let Some(t) = &mut self.touch {
             t.forget_asked();
         }

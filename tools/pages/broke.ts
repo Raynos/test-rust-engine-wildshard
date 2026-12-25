@@ -2,9 +2,9 @@
 //
 //   PLAYWRIGHT=/path/to/playwright-core node tools/pages/broke.ts <built page> <shard files> [chrome|safari] [--turn <file>]
 //
-// One first visit in each engine: it flies early and presses F. When the first one asks for the world's winds, be it the
-// feet or the inhabitants, the line breaks: what is on its way ends, and whoever asks in the next five seconds gets an
-// error at once. After that all four small files of the world have to come, somebody has to live there, the map has to be there, and one walks.
+// One first visit in each engine: it flies early and presses F. When the first one asks for what a zone says of winds and
+// water, be it the feet or the inhabitants, the line breaks: what is on its way ends, and whoever asks in the next five seconds gets an
+// error at once. After that all small files that were asked for have to come, somebody has to live there, the map has to be there, and one walks.
 // It needs the real graphics card, so it stands in the shared line (out/flight/running).
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -25,12 +25,12 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '../..'), out = join(
 mkdirSync(out, { recursive: true });
 /** Seconds after the line is back within which all has to be there, and what the feet ask for: the inhabitants begin
  *  20 s after the player, and ask for the same files themselves. */
-const SOON = 45, FEET = 9, SMALL = ['winds', 'water', 'carries', 'ways'].map((e) => `data/${named(`world.${e}`, madeOf(page))}`);
+const SOON = 45, FEET = 9, SMALL = /\.(walk|wsways)$/;
 
 async function visit(name: string, engine: string): Promise<string[]> {
   const wrong: string[] = [], site = await serve(page!, data!, work);
   site.line(Number(o.mbit), 50);
-  const began = site.breaks((n) => n === SMALL[0], Number(o.seconds));
+  const began = site.breaks((n) => n.endsWith('.walk'), Number(o.seconds));
   const context = await pw[engine].launchPersistentContext(mkdtempSync(join(work, 'profile-')), { headless: true, viewport: { width: 1280, height: 720 }, ...(name === 'chrome'
     ? { channel: 'chrome', args: ['--mute-audio', '--use-mock-keychain', '--password-store=basic', site.trust] } : { ignoreHTTPSErrors: true }) });
   try {
@@ -53,11 +53,14 @@ async function visit(name: string, engine: string): Promise<string[]> {
     if (!began()) return [...wrong, 'nobody asked for the winds'];
     const here = (n: string) => site.asked.find((a) => a.name === n && a.at > began() && a.status === 200 && !a.cut);
     const lives = async () => Number(await read('/"bots":(\\d+)/.exec(JSON.stringify(window.engine2.results(true)))?.[1] ?? 0'));
+    /** Those that somebody has asked for, some for the feet and some for the inhabitants. */
+    const small = () => [...new Set(site.asked.map((a) => a.name).filter((n) => SMALL.test(n)))], all = () => small().some((n) => n.endsWith('.wsways')) && small().every(here);
     let people = 0;
-    for (const end = began() + (Number(o.seconds) + SOON) * 1000; Date.now() < end && !(SMALL.every(here) && people > 0); await sleep(300)) people = await lives();
-    const came = SMALL.map((n) => [n, here(n)] as const), late = (at: number) => `${((at - began()) / 1000).toFixed(1)} s`;
-    console.log(`      ${name}: ${site.asked.filter((a) => a.status === 0).length} requests broke; ${came.map(([n, a]) => `${n.replace(/.*\./, '')} ${a ? `after ${late(a.at)}` : 'never'}`).join(', ')}; ${people} people near`);
-    for (const [n, a] of came) if (a && !n.endsWith('.ways') && a.at > began() + (Number(o.seconds) + FEET) * 1000) wrong.push(`the feet gave up ${n}: it came after ${late(a.at)}`);
+    for (const end = began() + (Number(o.seconds) + SOON) * 1000; Date.now() < end && !(all() && people > 0); await sleep(300)) people = await lives();
+    const came = small().map((n) => [n, here(n)] as const), late = (at: number) => `${((at - began()) / 1000).toFixed(1)} s`;
+    console.log(`      ${name}: ${site.asked.filter((a) => a.status === 0).length} requests broke; ${came.map(([n, a]) => `${n.slice(5)} ${a ? `after ${late(a.at)}` : 'never'}`).join(', ')}; ${people} people near`);
+    for (const [n, a] of came) if (a && !n.endsWith('.wsways') && a.at > began() + (Number(o.seconds) + FEET) * 1000) wrong.push(`the feet gave up ${n}: it came after ${late(a.at)}`);
+    if (!came.some(([n]) => n.endsWith('.wsways'))) wrong.push('nobody asked for the ways');
     for (const [n, a] of came) if (!a) wrong.push(`${n} never came: asked for ${site.asked.filter((r) => r.name === n).length} times`);
     if (!people) wrong.push(`nobody lives there ${SOON} s after the line is back`);
     if (!(await until(20, "'map' in document.body.dataset"))) wrong.push('the map never came');

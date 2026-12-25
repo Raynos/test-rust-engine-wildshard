@@ -5,8 +5,8 @@
 //! See `links.rs`.
 //!
 //! `name.shade` beside a zone says how much light its models lose in shade: see `dark_of`. It isn't put online.
-//! `name.winds`, `name.water` and `name.carries` beside a zone go into the world's own, if a world file is given, and
-//! `name.loose` goes into its winds: see `write_texts`.
+//! `name.winds`, `name.water` and `name.carries` beside a zone go into its `name.walk` and into the world's own, if a
+//! world file is given, and `name.loose` goes into the winds: see `write_texts`.
 //!
 //! It opens each zone as a loader does, and fails if that takes too much memory. A loader's memory
 //! never shrinks, so what is needed for a moment is gone from a phone until the page is closed.
@@ -16,7 +16,7 @@ use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::RefCell;
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 use std::time::Instant;
 
@@ -26,6 +26,7 @@ use client::front::Start;
 use client::layout;
 use client::links::{Links, WANTED};
 use client::pushed;
+use client::texts::Texts;
 use client::zone::{Body, Zone, check_all};
 use format::Shard;
 use format::field::Fields;
@@ -172,46 +173,79 @@ const TEXTS: [(&str, Fault); 3] = [
     ("carries", |t| touch::Carries::read(t).err()),
 ];
 
-/// Writes or checks `name.winds`, `name.water` or `name.carries` for a world: those of all its zones that have any, each with its
-/// name before it. The winds have the loose things too.
-fn write_texts(name: &str, (what, fault): (&str, Fault), only_check: bool) -> Result<(), String> {
+/// Writes or checks what the zones of a world say besides their files: `name.walk` for each of them, which a page takes
+/// for the zones round whoever is on foot (`texts.rs`), and `world.winds`, `world.water` and `world.carries`, those of
+/// all its zones that have any, each with its name before it. These are for the people's server and the inhabitants.
+/// The winds have the loose things too.
+fn write_texts(name: &str, only_check: bool) -> Result<(), String> {
     let path = Path::new(name);
     let file = std::fs::read(path).map_err(|e| e.to_string())?;
-    let to = path.with_extension(what);
-    let mut out = String::new();
+    let mut all = [const { String::new() }; 3];
     for f in layout::from_world(&file)?.0 {
         let from = |end: &str| path.with_file_name(format!("{}.{end}", f.name));
-        let said = |end: &str, e: String| format!("{}: {e}", from(end).display());
-        let own = std::fs::read_to_string(from(what)).ok();
-        let loose = std::fs::read_to_string(from("loose")).ok();
-        let loose = loose.filter(|_| what == "winds");
-        if own.is_none() && loose.is_none() {
-            continue;
+        let mut own = String::new();
+        for ((what, fault), all) in TEXTS.iter().zip(&mut all) {
+            if let Some(text) = text_of(&from, what, *fault)? {
+                *all += &format!("zone {}\n{text}", f.name);
+                own += &text;
+                if !own.ends_with('\n') {
+                    own.push('\n');
+                }
+            }
         }
-        let own = own.unwrap_or_else(|| "winds 1\n".into());
-        if let Some(e) = fault(&own) {
-            return Err(said(what, e));
+        let (_, faults) = Texts::read(&own);
+        if let Some(e) = faults.first() {
+            return Err(format!("{}: {e}", f.name));
         }
-        out += &format!("zone {}\n{own}", f.name);
-        if let Some(text) = loose {
-            let body = std::fs::read(from("wshard")).map_err(|e| said("wshard", e.to_string()))?;
-            let mut start = Start::read(&body)?;
-            let found = pushed::look_up(&text, &mut start, &body);
-            out += &found.map_err(|e| said("loose", e))?;
+        // Also if there is nothing to say, so that no page asks for what isn't there.
+        write_text(&from("walk"), &own, only_check)?;
+    }
+    touch::Loose::read_all(&all[0])?;
+    for ((what, _), text) in TEXTS.iter().zip(&all) {
+        let to = path.with_extension(what);
+        if to.exists() || !text.is_empty() {
+            write_text(&to, text, only_check)?;
         }
     }
-    touch::Loose::read_all(&out)?;
-    let old = std::fs::read_to_string(&to).unwrap_or_default();
-    if old == out {
+    Ok(())
+}
+
+/// A zone's winds, water or what carries people there, if it has any. `from` gives the path of each of its files.
+fn text_of(
+    from: &dyn Fn(&str) -> PathBuf,
+    what: &str,
+    fault: Fault,
+) -> Result<Option<String>, String> {
+    let said = |end: &str, e: String| format!("{}: {e}", from(end).display());
+    let own = std::fs::read_to_string(from(what)).ok();
+    let loose = std::fs::read_to_string(from("loose")).ok();
+    let loose = loose.filter(|_| what == "winds");
+    if own.is_none() && loose.is_none() {
+        return Ok(None);
+    }
+    let mut own = own.unwrap_or_else(|| "winds 1\n".into());
+    if let Some(e) = fault(&own) {
+        return Err(said(what, e));
+    }
+    if let Some(text) = loose {
+        let body = std::fs::read(from("wshard")).map_err(|e| said("wshard", e.to_string()))?;
+        let mut start = Start::read(&body)?;
+        let found = pushed::look_up(&text, &mut start, &body);
+        own += &found.map_err(|e| said("loose", e))?;
+    }
+    Ok(Some(own))
+}
+
+fn write_text(to: &Path, text: &str, only_check: bool) -> Result<(), String> {
+    if std::fs::read_to_string(to).is_ok_and(|old| old == text) {
         return Ok(());
     }
     if only_check {
-        return Err(format!(
-            "its {what} are missing or older than those of its zones: make them anew"
-        ));
+        let to = to.display();
+        return Err(format!("{to} is missing or older than the zones: make it anew"));
     }
-    put(&to, out.as_bytes())?;
-    println!("{}: {} bytes", to.display(), out.len());
+    put(to, text.as_bytes())?;
+    println!("{}: {} bytes", to.display(), text.len());
     Ok(())
 }
 
@@ -311,11 +345,7 @@ fn main() {
                 // An older one would pass for this world's. Without one nobody packs it.
                 std::fs::remove_file(Path::new(name).with_extension("kinds")).ok();
             }
-            kinds.and_then(|()| {
-                TEXTS
-                    .iter()
-                    .try_for_each(|t| write_texts(name, *t, only_check))
-            })
+            kinds.and_then(|()| write_texts(name, only_check))
         } else {
             write(name, only_check).and_then(|()| check_memory(name))
         };

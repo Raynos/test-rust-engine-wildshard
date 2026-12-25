@@ -126,6 +126,9 @@ impl Waters {
         self.zones.retain(|z| z.0 != zone);
         self.zones.push((zone, water));
     }
+    pub fn lose(&mut self, zone: u32) {
+        self.zones.retain(|z| z.0 != zone);
+    }
     /// The height of the water over a place, if it is in water.
     pub fn over(&self, near: &[Near], at: Vec3) -> Option<f32> {
         let (near, water) = self.of(near, at)?;

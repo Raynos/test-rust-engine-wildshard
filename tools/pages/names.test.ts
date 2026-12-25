@@ -20,13 +20,13 @@ const folder = (files: Record<string, string>) => {
 };
 /** Release 42 as it was online, and what 43 lays out: the Village is another one, Glowfen stays. */
 const OLD = { 'world.wsworld': 'w42', 'world.kinds': 'k42', 'world.ways': 'p42', 'village.tables': 'tv42', 'glowfen.tables': 'tg42', 'village.wshard': 'v42', 'glowfen.wshard': 'g' };
-const NEW = { 'world-43.wsworld': 'w43', 'world-43.kinds': 'k43', 'world-43.ways': 'p43', 'village-43.tables': 'tv43', 'glowfen-43.tables': 'tg43', 'village.wshard': 'v43', 'glowfen.wshard': 'g', 'rook.wshero': 'r' };
+const NEW = { 'world-43.wsworld': 'w43', 'world-43.kinds': 'k43', 'village-43.walk': 'av43', 'village-43.wsways': 'pv43', 'glowfen-43.walk': '', 'glowfen-43.wsways': 'pg43', 'village-43.tables': 'tv43', 'glowfen-43.tables': 'tg43', 'village.wshard': 'v43', 'glowfen.wshard': 'g', 'rook.wshero': 'r' };
 const before = note(folder(OLD), 42, 'abc', '');
 const laid = () => { const old = folder(OLD), data = folder(NEW); lay(old, data, before); return data; };
 const wrong = (data: string, release?: number) => wrongNames(data, release, before, '-43');
 
-test('only the names of the world and the tables get the release, and only once', () => {
-  for (const [is, will] of [['world.wsworld', 'world-43.wsworld'], ['world.kinds', 'world-43.kinds'], ['pine-hollow.tables', 'pine-hollow-43.tables'], ['world-43.ways', 'world-43.ways']] as const) assert.equal(named(is, '-43'), will);
+test('only the names of the world and of what goes with a zone get the release, and only once', () => {
+  for (const [is, will] of [['world.wsworld', 'world-43.wsworld'], ['world.kinds', 'world-43.kinds'], ['pine-hollow.tables', 'pine-hollow-43.tables'], ['pine-hollow.walk', 'pine-hollow-43.walk'], ['village.wsways', 'village-43.wsways'], ['world-43.ways', 'world-43.ways']] as const) assert.equal(named(is, '-43'), will);
   for (const name of ['village.wshard', 'rook.wshero', 'music-roads.m4a', 'begin.1f.bin', 'worlds.json']) assert.equal(named(name, '-43'), name);
   assert.equal(named('world.kinds', ''), 'world.kinds');
 });
@@ -62,13 +62,23 @@ test('a name stays only for the very same bytes', () => {
 });
 
 test('red: one of today\'s own names is missing, and no old one takes its place', () => {
-  for (const name of ['kinds', 'ways']) {
+  for (const [of, end] of [['world', 'kinds'], ['village', 'walk'], ['glowfen', 'wsways']] as const) {
     const data = laid();
-    rmSync(join(data, `world-43.${name}`));
-    assert.deepEqual(wrong(data), [`world-43.${name} is missing, which this release's page asks for`]);
-    const today = folder({ [named('world.wsworld')]: 'w', [`world.${name}`]: 'the old one' });
-    assert.equal(lying(today, `world.${name}`), join(today, named(`world.${name}`)));
+    rmSync(join(data, `${of}-43.${end}`));
+    assert.deepEqual(wrong(data), [`${of}-43.${end} is missing, which this release's page asks for`]);
+    const today = folder({ [named('world.wsworld')]: 'w', [`${of}.${end}`]: 'the old one' });
+    assert.equal(lying(today, `${of}.${end}`), join(today, named(`${of}.${end}`)));
   }
+});
+
+/** From one release with a zone's own files to the next: those of a zone that is the same stay for one release, and the
+ *  others go with their zone. */
+test('what goes with a zone stays as long as the zone is the same one', () => {
+  const was = note(folder(NEW), 43, 'def', '-43'), next = Object.fromEntries(Object.entries({ ...NEW, 'village.wshard': 'v44' }).map(([n, text]) => [n.replace('-43.', '-44.'), text]));
+  const data = folder(next);
+  const stays = lay(folder(NEW), data, was, '-44');
+  assert.deepEqual(stays.sort(), ['glowfen-43.tables', 'glowfen-43.walk', 'glowfen-43.wsways', 'world-43.kinds', 'world-43.wsworld']);
+  assert.deepEqual(wrongNames(data, 44, was, '-44'), []);
 });
 
 /** A page before `prepare.ts` with the data after it: what `like.ts` and `line.ts` may be given. */

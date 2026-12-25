@@ -54,6 +54,8 @@ pub enum Sabotage {
     NearLast,
     /// While less is aimed for than is shown, load only that, in view as well.
     LoadForGoal,
+    /// Never let go of anything that was once here.
+    KeepAll,
 }
 
 #[derive(Clone, Copy, Debug)]

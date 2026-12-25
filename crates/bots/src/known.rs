@@ -95,6 +95,12 @@ impl Known {
         self.zones[kind] = Some((ways, stops));
     }
 
+    pub fn forget(&mut self, kind: usize) {
+        if let Some(zone) = self.zones.get_mut(kind) {
+            *zone = None;
+        }
+    }
+
     pub fn of(&self, kind: usize) -> Option<&Ways> {
         self.zones.get(kind)?.as_ref().map(|z| &z.0)
     }

@@ -56,6 +56,8 @@ pub(super) struct Tables {
     filling: maps::Waits<Filling, Blocks>,
     /// Seats for plants whose zone was opened without them, and hasn't got them yet.
     bare: Vec<Seat>,
+    /// Seats for kinds that slept and are waking.
+    sleepers: Vec<Seat>,
     /// The card has no room for the maps of all kinds that sit, only for what is near the camera.
     near: bool,
     /// Frames since a seat was last filled.
@@ -152,6 +154,10 @@ impl At {
     pub fn maps(&self) -> Option<&[u32]> {
         self.plants.as_ref().map(|p| &p.blocks[..])
     }
+    /// It has a seat whose tables are read again while it sits.
+    pub fn is_used(&self) -> bool {
+        self.tables.is_some() || self.plants.is_some() || self.shaders
+    }
     pub fn lamps(&self) -> Option<u32> {
         self.tables.map(|t| t.lamps)
     }
@@ -235,6 +241,7 @@ impl Tables {
             baked,
             filling: maps::Waits::new(2 * SEATS[PLANTS] as usize),
             bare: Vec::new(),
+            sleepers: Vec::new(),
             near: blocks < p[needs::MAP_BLOCKS],
             quiet: 0,
             sits: SEATS.map(|n| Vec::with_capacity(n as usize)),
@@ -287,7 +294,12 @@ impl Tables {
     /// Nothing is on its way into a seat, and the streamer has looked at all places since it last
     /// filled one.
     pub fn calm(&self) -> bool {
-        self.filling.is_empty() && self.quiet > QUIET
+        self.filling.is_empty() && self.sleepers.is_empty() && self.quiet > QUIET
+    }
+
+    /// A seat of this kind waits for its facts.
+    pub fn waits(&self, kind: u32) -> bool {
+        self.sleepers.iter().any(|s| s.content == kind)
     }
 
     fn change(&mut self, kind: u32, light: bool) {
@@ -307,8 +319,20 @@ impl World {
             let s = self.brain.tables_gone()[i];
             self.leave_seat(r, s);
         }
-        for i in 0..self.brain.table_asks().len() {
-            let s = self.brain.table_asks()[i];
+        let naps = &self.naps;
+        let is_awake = |s: &mut Seat| !naps.is_asleep(s.content);
+        let mut asks: Vec<Seat> = self.tables.sleepers.extract_if(.., is_awake).collect();
+        asks.extend_from_slice(self.brain.table_asks());
+        for s in asks {
+            // For its file alone nobody has to wake.
+            if usize::from(s.rung) != FILE {
+                self.wake(s.content);
+                if self.naps.is_asleep(s.content) {
+                    self.tables.sleepers.push(s);
+                    self.tables.quiet = 0;
+                    continue;
+                }
+            }
             if self.fill_seat(r, s) == Some(false) {
                 self.tables.quiet = 0;
                 continue; // more of it goes to the card in the next frames
@@ -348,7 +372,7 @@ impl World {
             self.write_spaces(r);
         }
         self.show_places(r);
-        self.tables.quiet == 0 || !self.tables.filling.is_empty()
+        self.tables.quiet == 0 || !self.tables.filling.is_empty() || !self.tables.sleepers.is_empty()
     }
 
     fn sits(&self, s: Seat) -> bool {
@@ -717,6 +741,8 @@ impl World {
         let light = matches!(usize::from(s.rung), FILE | TABLES);
         self.tables.change(s.content, light);
         self.tables.sits[usize::from(s.rung)].retain(|&k| k != s.content);
+        self.tables.sleepers.retain(|other| *other != s);
+        self.naps.used(s.content, self.last_time);
         let k = &mut self.kinds[n];
         match usize::from(s.rung) {
             FILE => {
@@ -742,6 +768,9 @@ impl World {
             }
             MODELS => {
                 k.at.models = None;
+                if self.naps.is_asleep(s.content) {
+                    k.sleep();
+                }
                 self.tables.models.leave(s.seat, s.turn);
                 for i in 0..self.active.len() {
                     let place = self.active[i] as usize;

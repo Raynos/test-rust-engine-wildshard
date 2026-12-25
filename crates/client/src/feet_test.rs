@@ -10,6 +10,7 @@ use touch::{Ask, Wish};
 use super::{Feet, Leaves, Way, ask_of, ticket, waits_for};
 use crate::camera::WorldPos;
 use crate::layout::Place;
+use crate::texts::Texts;
 
 const ZONE: u32 = 3;
 const HOME: [Place; 1] = [Place {
@@ -794,4 +795,60 @@ fn who_waits_for_the_ground_reads_why_while_the_server_refuses() {
         let end = |s: &str| s.rsplit(". ").next().unwrap().to_string();
         assert_eq!(end(loads), end(refused));
     }
+}
+
+fn at_once(_: Ask, _: usize) -> (f32, bool) {
+    (0.02, true)
+}
+/// Water 3 m deep over all of the zone.
+fn wet() -> Texts {
+    let rows = (-45..45).map(|z| format!("row -45 {z} -9 3*90\n"));
+    let text = format!("water 1\ncell 2\n{}", rows.collect::<String>());
+    let (all, faults) = Texts::read(&text);
+    assert!(faults.is_empty(), "{faults:?}");
+    all
+}
+
+#[test]
+fn nobody_walks_in_a_zone_before_its_water_is_known() {
+    let come = |hears: bool| {
+        let mut g = Game::new(&zone(), Vec3::Y * 3.0, at_once);
+        g.feet.hears = hears;
+        g.press(Way::Walking);
+        let y = g.go(Vec3::ZERO, 3.0);
+        (g, y)
+    };
+    // This is what the rule is for: without it they stand on the ground of the sea by then.
+    let (g, _) = come(false);
+    assert!(g.feet.stands() && g.feet.untold().next().is_none());
+    let (mut g, y) = come(true);
+    assert!(y.iter().all(|y| (y - 3.0).abs() < 0.01), "{y:?}");
+    assert!(g.feet.waits() && !g.feet.stands());
+    assert_eq!(g.feet.untold().collect::<Vec<_>>(), [ZONE]);
+    g.feet.tell(ZONE, wet());
+    assert!(g.feet.untold().next().is_none());
+    let [low, _] = g.go(Vec3::ZERO, 4.0);
+    assert!(g.feet.swims().is_some() && low > 2.0, "{low}");
+    // The loader began anew before it was said: the ground is asked for once more, and comes.
+    let (mut g, _) = come(true);
+    g.feet.forget();
+    g.feet.tell(ZONE, Texts::default());
+    g.go(Vec3::ZERO, 3.0);
+    assert!(g.feet.stands());
+}
+
+#[test]
+fn what_is_told_stays_as_long_as_it_is_of_use() {
+    let mut g = Game::new(&zone(), Vec3::Y * 3.0, at_once);
+    g.feet.hears = true;
+    g.press(Way::Walking);
+    g.feet.tell(ZONE, wet());
+    g.feet.tell(ZONE + 1, wet());
+    g.go(Vec3::ZERO, 3.0);
+    assert!(g.feet.lets_go(ZONE + 1), "nobody is there");
+    assert!(!g.feet.lets_go(ZONE), "they swim there");
+    // Far away its ground is still here, and with it the water has to stay.
+    g.at = WorldPos::new([40, 0], Vec3::Y * 3.0);
+    g.go(Vec3::ZERO, 0.1);
+    assert!(g.feet.near[..g.feet.count].is_empty() && !g.feet.lets_go(ZONE));
 }

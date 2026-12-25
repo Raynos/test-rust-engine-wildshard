@@ -7,28 +7,28 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
-import { along, COUNT, type Drew, type Flown, judgeKinds, madeFor, openingEnd, type Part, passed, sorted } from "../src/kinds.ts";
+import { along, COUNT, type Drew, type Flown, judgeBreak, judgeFull, judgeKinds, madeFor, openingEnd, type Part, passed, sorted, storeLimit } from "../src/kinds.ts";
 import { mayKeep, openLine } from "../src/line.ts";
 import { loadScenario } from "../src/scenario.ts";
 import { type Look, storedIn } from "../src/stored.ts";
 import { cellsOf, fileOf, SOURCES, sourceAt, worldOf } from "../../zonegen/kinds.ts";
 
 const MB = 1e6, bytes = (mb: number) => ({ gpu: mb * 6e5, page: mb * 3e5, rest: mb * 1e5 });
-const drew = (o: Partial<Drew> = {}): Drew => ({ detail: 1, copies: 0.9, triangles: 4e6, leftOut: 0, waiting: 0, spare: 5000, rows: 1870, seats: { seats_file: 9, seats_tables: 9, seats_plants: 4, seats_models: 9, seats_shaders: 9 }, ...o });
+const drew = (o: Partial<Drew> = {}): Drew => ({ detail: 1, copies: 0.9, triangles: 4e6, leftOut: 0, waiting: 0, spare: 5000, late: 3, latePx: 1.9, rows: 1870, seats: { seats_file: 9, seats_tables: 9, seats_plants: 4, seats_models: 9, seats_shaders: 9 }, ...o });
 /** A store that fills up at `most` MB while the flight goes on downloading 2 MB a second; `speed` is what it keeps. */
 const kept = (most: number, speed = 10): Look[] => Array.from({ length: 50 }, (_, i) => ({ at: i * 2, disk: Math.min(most, i * speed) * MB, told: Math.min(most, i * speed) * MB * 0.9, came: i * 4 * MB }));
 const NONE: Part = { zones: 0, bytes: 0, most: 0 };
 /** What a good page does: 9 kinds fit on the disk, from 32 on it keeps 240 MB, and the way decides the download. */
 const flown = (kinds: number, mb: number, o: Partial<Flown> = {}): Flown => {
   const zones = Math.min(kinds, 30);
-  return { kinds, zones: kinds, again: false, failed: "", seconds: 5, started: true, tables: true, cpu: 1.5, draws: 120, empty: bytes(250), rest: bytes(mb), flying: bytes(mb), peak: bytes(mb + 300), card: 2000 * MB, until: 50 * MB, came: (kinds > 9 ? 200 : 100) * MB,
+  return { kinds, zones: kinds, again: false, failed: "", seconds: 5, started: true, tables: true, cpu: 1.5, draws: 120, empty: bytes(250), rest: bytes(mb), flying: bytes(mb), peak: bytes(mb + 300), card: 2000 * MB, inPage: 120 * MB, until: 50 * MB, came: (kinds > 9 ? 200 : 100) * MB,
     start: { zones: 9, bytes: 150 * MB }, route: { zones, bytes: zones * 16 * MB }, first: { twice: NONE, openings: NONE, detail: NONE }, whole: { twice: NONE, openings: NONE, detail: NONE }, outside: null, kept: kinds > 9 ? kept(240) : kept(100).map((l) => ({ ...l, came: Math.min(l.came, 100 * MB) })), drew: [drew(), drew(), drew()], errors: 0, refused: 0, load: 3, build: "a", ...o };
 };
 const WORLDS = [9, 32, 100, 1000];
 /** All worlds as a good page flies them, but for what is said here. */
 const all = (change: Record<number, Partial<Flown>> = {}, twin: Partial<Flown> = {}) => judgeKinds([...WORLDS.map((k) => flown(k, 1000, change[k])), flown(9, 1010, { again: true, ...twin })], WORLDS);
-/** One for the twin, five for the first world, thirteen for each of the others. */
-const LINES = 1 + 6 + 3 * 14;
+/** One for the twin, six for the first world, sixteen for each of the others. */
+const LINES = 1 + 6 + 3 * 16;
 const failed = (marks: { name: string; ok: boolean }[]) => { assert.ok(marks.length > 0); return marks.filter((m) => !m.ok).map((m) => m.name); };
 
 test("a page that takes the same for any number of kinds passes, with a line for each rule and world", () => {
@@ -130,6 +130,23 @@ test("disk: never over 1 GB, whatever the number of kinds; below that it may dif
   // A page that keeps nothing keeps a fixed amount.
   assert.deepEqual(failed(all(Object.fromEntries(WORLDS.map((k) => [k, { kept: kept(0) }])))), []);
 });
+test("disk: the limit is the page's own, and it's said when a flight didn't reach it", () => {
+  assert.equal(storeLimit(), 1e9);
+  assert.equal(storeLimit("// x\npub const MOST: u64 = 250_000_000;\n"), 250 * MB);
+  assert.throws(() => storeLimit("const LESS: u64 = 1;"), /doesn't say/);
+  const told = (most: number) => all({ 100: { kept: kept(most, 50) } }).find((m) => m.name === "100 kinds: disk")!;
+  assert.match(told(500).detail, /the limit wasn't reached/);
+  assert.doesNotMatch(told(950).detail, /wasn't reached/);
+});
+test("little room on disk: the store has to get full, stay within it, and nothing may be missing", () => {
+  const full = (most: number, o: Partial<Flown> = {}) => judgeFull(flown(100, 1000, { quota: 300 * MB, came: 600 * MB, kept: kept(most).map((l) => ({ ...l, cache: 0 })), ...o }));
+  assert.equal(full(245).ok, true);
+  assert.equal(full(301).ok, false);
+  assert.match(full(150).detail, /shows nothing/);
+  assert.equal(full(245, { came: 200 * MB }).ok, false);
+  assert.equal(full(245, { drew: [drew({ leftOut: 1 })] }).ok, false);
+  assert.equal(full(245, { failed: "it broke off" }).ok, false);
+});
 test("disk: one that was never read doesn't pass", () => { assert.deepEqual(failed(all({ 1000: { kept: [] } })), ["1000 kinds: disk"]); });
 test("download: it may depend on the way, never on the number of kinds in the world", () => {
   // Whole files of all the kinds there are, as today's page does it.
@@ -146,13 +163,13 @@ test("download: it may depend on the way, never on the number of kinds in the wo
 });
 test("a world that never got ready, wasn't made or wasn't flown fails every line, with its reason and what had come", () => {
   const marks = all({ 1000: { failed: "never got ready: 42 shaders queued", started: false, rest: null, flying: null, drew: [], came: 16_000 * MB, kept: kept(300, 20) } }), bad = marks.filter((m) => !m.ok);
-  assert.equal(bad.length, 14);
+  assert.equal(bad.length, 16);
   assert.ok(bad.every((m) => m.name.startsWith("1000 kinds") && m.detail.includes("never got ready: 42 shaders queued")));
   assert.match(bad.find((m) => m.name.endsWith("in all"))!.detail, /16000 MB had come by then/);
   assert.match(bad.find((m) => m.name.endsWith("disk"))!.detail, /300 MB kept until then/);
-  assert.equal(failed(judgeKinds([9, 32, 100].map((k) => flown(k, 1000)).concat(flown(9, 1000, { again: true })), WORLDS)).length, 14);
+  assert.equal(failed(judgeKinds([9, 32, 100].map((k) => flown(k, 1000)).concat(flown(9, 1000, { again: true })), WORLDS)).length, 16);
   assert.equal(failed(judgeKinds([], WORLDS)).length, LINES);
-  assert.ok(failed(all({ 1000: { drew: [] } })).length === 13);
+  assert.ok(failed(all({ 1000: { drew: [] } })).length === 15);
   // The world to compare the download with failed: the larger ones can't pass there.
   assert.ok(failed(all({ 32: { failed: "x" } })).includes("1000 kinds: download in all"));
 });
@@ -262,4 +279,29 @@ test("the worlds hold every kind, and each cell comes from the same source in al
   const near = (cells: number[]) => new Set(cells.filter((_, i) => [0, 1].includes((i % size) - 16) && Math.abs(Math.floor(i / size) - 16) <= 4)).size;
   assert.ok(near(worlds[3].cells) === 18 && near(worlds[0].cells) <= 9);
   assert.throws(() => cellsOf(1000, 9));
+});
+
+test("free slots are only compared where the way meets as many zones: ten kinds stand there several times over", () => {
+  // Nine kinds need 9 zones at once, 32 need 30. The same slots, and more of them in use.
+  assert.deepEqual(failed(all({ 9: { drew: [drew({ spare: 13_000 })] } }, { drew: [drew({ spare: 13_000 })] })), []);
+  assert.match(all({ 9: { drew: [drew({ spare: 13_000 })] } }, { drew: [drew({ spare: 13_000 })] }).find((m) => m.name === "32 kinds: free page slots")!.detail, /told only/);
+});
+test("late pieces and the workers' memory have rules of their own", () => {
+  const late = (to: number) => ({ drew: [drew(), drew({ late: 3 + to })] });
+  assert.deepEqual(failed(all({ 100: late(20) })), []);
+  assert.deepEqual(failed(all({ 100: late(21) })), ["100 kinds: late pieces"]);
+  assert.deepEqual(failed(all({ 100: { inPage: 125 * MB } })), []);
+  assert.deepEqual(failed(all({ 100: { inPage: 127 * MB } })), ["100 kinds: memory of the page's own workers"]);
+});
+test("a page that never lets go has to be found out, and has to fly for that", () => {
+  const good = [flown(10, 1000), flown(10, 1010, { again: true })];
+  assert.ok(judgeBreak(good, flown(100, 1000, { drew: [drew({ detail: 0.06 })] }), 10).ok);
+  assert.ok(judgeBreak(good, flown(100, 1200), 10).ok);
+  // Nothing is wrong with it: then the rules prove nothing. The same if it didn't fly.
+  assert.ok(!judgeBreak(good, flown(100, 1000), 10).ok);
+  assert.ok(!judgeBreak(good, flown(100, 1000, { failed: "never got ready" }), 10).ok);
+  // Something else about it is red: that doesn't show the break.
+  assert.ok(!judgeBreak(good, flown(100, 1000, { draws: 300 }), 10).ok);
+  // The first world doesn't agree with itself: nothing can be said.
+  assert.ok(!judgeBreak([good[0], flown(10, 1300, { again: true, card: 2600 * MB })], flown(100, 1200), 10).ok);
 });
