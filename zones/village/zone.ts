@@ -48,7 +48,7 @@ export default defineZone({
     'grass: a blade no longer leans with its neighbours; tufts share a height instead, and a steady wind leans them all',
     'relief: fine bumps on stone, wood and earth are shades of colour, not dents that catch the light',
     'table: the nine stones are plain slabs with a faint glow; their carved signs and the way they wake are gone',
-    'sky: the heaped clouds are marched through once, for a picture, and drift past in it; their shadows on the land are gone',
+    'sky: the heaped clouds are marched through once, for a picture, and drift past in it; their shade on the land stands still',
     'haze: one colour in all directions; in the trailer it warms towards the sun',
     'light: no bloom, depth of field or film grain',
   ]) zone.loss(text);

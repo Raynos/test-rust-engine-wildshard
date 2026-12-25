@@ -4,6 +4,7 @@ import { clouds, surface, wgsl, type SurfaceMaterial, type Vec3 } from '@engine2
 import { grade, gradeLight } from '../trailer/grade.js';
 import { CHANNEL } from '../parts/shade.ts';
 import { ACROSS } from './sun.ts';
+import { FIELDS } from '../trailer/ground.js';
 
 /** From the air you look down on lit tips, not in among shaded stems. How much brighter that is, measured against the film's own frames, and between which distances it comes in. */
 export const AIR = { grass: [1.7, 1.55, 0.9], corn: [1.8, 1.88, 1.6], from: 60, to: 190 } as const;
@@ -12,6 +13,30 @@ export const AIR = { grass: [1.7, 1.55, 0.9], corn: [1.8, 1.88, 1.6], from: 60, 
 export const LAWN = { under: [0.54, 0.6, 0.3], tone: [1.85, 1.42, 0.4], from: 9, to: 32, earth: grade([0.13, 0.084, 0.05]) as number[], much: 0.35, soil: grade([0.105, 0.066, 0.04]) as number[] } as const;
 export const TALL = { under: [0.78, 0.75, 0.42], tone: [1.25, 1.15, 0.6], from: 14, to: 45 } as const;
 const AIR_CODE = `smoothstep(${AIR.from.toFixed(1)}, ${AIR.to.toFixed(1)}, p.dist)`, vec = (c: readonly number[]): string => `vec3f(${c.join(', ')})`;
+
+/** Where the vegetables and the corn have faded out, the land takes their colours: green rows with brown soil between them, as `gardens` in trailer/props.js plants them, and ears in the corn. What a pixel can't show goes over into its mean, and the cook paints the coarse land with that. Measured against the film's own pictures from 45 and 85 m up. */
+const BEDS = (FIELDS as unknown as { kind: string; at: number[]; half: number[]; c: number; s: number }[]).filter((f) => f.kind === 'veg' || f.kind === 'green'), n1 = (v: number): string => v.toFixed(4);
+const FIELDS_FROM_AFAR = `  if (k.a > 0.25 && p.dist > 30.0) {
+    let corn = smoothstep(0.6, 0.9, k.a); let bed = smoothstep(0.3, 0.45, k.a) * (1.0 - corn) * (1.0 - smoothstep(0.1, 0.3, k.r)) * smoothstep(45.0, 110.0, p.dist);
+    let pixel = max(length(p.ddx_pos), length(p.ddy_pos));
+    if (corn > 0.0) {
+      let ears = mix(0.3, smoothstep(0.5, 0.78, ws_noise2(p.pos.xz * vec2f(6.1, 4.7))), 1.0 - smoothstep(0.09, 0.25, pixel)); let tufts = mix(0.5, ws_noise2(p.pos.xz * vec2f(1.9, 1.5) + 7.0), 1.0 - smoothstep(0.3, 0.9, pixel));
+      let tone = mix(vec3f(1.05, 1.11, 1.28), vec3f(0.84, 0.84, 0.98), smoothstep(110.0, 260.0, p.dist));
+      col *= mix(vec3f(1.0), tone * (0.61 + 0.8 * ears + 0.3 * tufts), corn * smoothstep(30.0, 80.0, p.dist));
+    }
+    if (bed > 0.0) {
+      let beds = array<vec4f, ${BEDS.length}>(${BEDS.map((f) => `vec4f(${[f.at[0], f.at[1], f.c, f.s].map(n1).join(', ')})`).join(', ')}); let halves = array<vec3f, ${BEDS.length}>(${BEDS.map((f) => `vec3f(${[f.half[0], f.half[1], f.kind === 'veg' ? 0.95 : 0.8].map(n1).join(', ')})`).join(', ')});
+      for (var i = 0; i < ${BEDS.length}; i++) {
+        let d = p.pos.xz - beds[i].xy; let u = dot(d, beds[i].zw); let v = dot(d, vec2f(-beds[i].w, beds[i].z)); let h = halves[i]; if (abs(u) > h.x + 1.0 || abs(v) > h.y + 1.0) { continue; }
+        let at = (v + h.y - 0.8) / h.z + 0.5; let ragged = 0.3 * (ws_noise2(p.pos.xz * 2.3) - 0.5);
+        let leaf = mix(0.58, 1.0 - smoothstep(0.42, 0.72, abs(fract(at) - 0.5) * 2.0 + ragged), 1.0 - smoothstep(0.35, 0.8, pixel / h.z));
+        col *= mix(vec3f(1.0), mix(vec3f(0.8, 0.68, 0.9), vec3f(0.8, 1.86, 1.0), leaf), bed); break;
+      }
+    }
+  }
+  // From the air a path is less yellow than at your feet.
+  col *= mix(vec3f(1.0), vec3f(1.03, 1.06, 1.35), k.b * smoothstep(90.0, 220.0, p.dist));
+`;
 
 const ground = wgsl({
   name: 'village_ground', textures: ['colour', 'mask', 'grain'],
@@ -36,7 +61,7 @@ fn surface_village_ground(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let lawn = mix(${vec(LAWN.under)}, ${vec(LAWN.tone)}, smoothstep(${LAWN.from.toFixed(1)}, ${LAWN.to.toFixed(1)}, p.dist));
   let tall = mix(${vec(TALL.under)}, ${vec(TALL.tone)}, smoothstep(${TALL.from.toFixed(1)}, ${TALL.to.toFixed(1)}, p.dist));
   col *= mix(vec3f(1.0), mix(mix(tall, lawn, short / max(cover, 0.001)), ${vec(AIR.grass)}, air), cover) * mix(vec3f(1.0), ${vec(AIR.corn)}, air * k.a);
-  // A cloud's shade takes some of the sun and leaves the sky: parts/shade.ts.
+${FIELDS_FROM_AFAR}  // A cloud's shade takes some of the sun and leaves the sky: parts/shade.ts.
   let left = clamp(0.5 + 0.5 * (seen.a * 255.0 - ${CHANNEL.half.toFixed(1)}) / ${(CHANNEL.all - CHANNEL.half).toFixed(1)}, 0.5, 1.0);
   let sky = mix(z.amb_down.rgb, z.amb_up.rgb, p.nrm.y * 0.5 + 0.5) * p.sky; let sun = z.sun_col.rgb * p.sun * max(dot(p.nrm, z.sun_dir.xyz), 0.0);
   col *= (sky + sun * left) / max(sky + sun, vec3f(1e-4));
