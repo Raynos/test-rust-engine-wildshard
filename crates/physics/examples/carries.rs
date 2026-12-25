@@ -395,6 +395,8 @@ fn everywhere(
                     .clamp_length_max(1.0);
                 let (mut t, mut last, mut head, mut why) = (0.0f64, *place, 0.0f32, None);
                 // `goes` is their own will of the last tenths of a second, `off` when they left it and whether that was fair.
+                // When they got off, and where they stood then.
+                let mut got = (0.0f64, *place);
                 let (mut goes, mut rest, mut off, mut fair) =
                     (Vec3::ZERO, pose(world, begin).pos.y, None, false);
                 let mut ring: Vec<String> = vec![];
@@ -486,6 +488,7 @@ fn everywhere(
                             if by_will && on_land && t - since > 0.5 && asked != Some(since) {
                                 asked = Some(since);
                                 fair = leads_on(world, now, feet, deck.pos);
+                                got = (since, feet);
                             }
                         }
                     }
@@ -553,7 +556,8 @@ fn everywhere(
                 walked += fair as u32;
                 if fair {
                     println!(
-                        "{name:26} {how:8} from {place:.2} ({first:.2} on it): got off by themselves after {t:.1} s at {last:.2}"
+                        "{name:26} {how:8} from {place:.2} ({first:.2} on it): got off by themselves after {:.1} s at {:.2}",
+                        got.0, got.1
                     );
                 }
                 if let Some(why) = why {
