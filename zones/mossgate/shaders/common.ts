@@ -101,7 +101,7 @@ export type Piece = keyof typeof PIECES;
 export function shader(options: WgslOptions & { uses?: Piece[] }) {
   const { uses = [], code, textures = [], ...rest } = options;
   const full = [...uses.map((u) => PIECES[u]), code].join('\n').replaceAll(/@(?=[a-z])/g, `${options.name}_`);
-  return wgsl({ ...rest, textures: uses.includes('nz') ? [...textures, 'noise'] : textures, code: tidy(full) });
+  return wgsl({ ...rest, textures: uses.includes('nz') && !textures.includes('noise') ? [...textures, 'noise'] : textures, code: tidy(full) });
 }
 const tidy = (s: string): string => s.replace(/\/\/[^\n]*/g, '').replace(/\n\s*\n+/g, '\n').replace(/(?<![\w.])\.(\d)/g, '0.$1').trim();
 /** Metres: below the weir the mill stream is nowhere deeper. */
