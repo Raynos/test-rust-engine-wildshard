@@ -83,8 +83,8 @@ impl Variant {
     }
 }
 
-/// What a zone's shaders use of the engine's code. The rest is left out of the pipeline and not of the text, so there
-/// is one pipeline for each group as before.
+/// What a zone's shaders use of the engine's code. The rest is switched off in the text just before a group's module is
+/// made, so there is one module and one pipeline for each group as before.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Uses {
     /// Some of its textures hold numbers and not colours.
@@ -106,9 +106,23 @@ impl Uses {
         }
     }
 
-    /// The constants in shade.wgsl. A pipeline that is made without them has all.
-    pub fn constants(self) -> [(&'static str, bool); 1] {
-        [("ws_has_numbers", self.numbers)]
+    /// The words of shade.wgsl to replace, each with what stands there instead. As it is written a module has all.
+    pub fn changes(self) -> impl Iterator<Item = (&'static str, &'static str)> {
+        let numbers = (
+            "const ws_has_numbers: bool = true;",
+            "const ws_has_numbers: bool = false;",
+        );
+        [(self.numbers, numbers)]
+            .into_iter()
+            .filter(|c| !c.0)
+            .map(|c| c.1)
+    }
+
+    /// The code of a group for a zone that uses no more than this. The page does the same with its own strings.
+    pub fn code(self, code: &str) -> String {
+        let all = code.to_string();
+        self.changes()
+            .fold(all, |code, (from, to)| code.replacen(from, to, 1))
     }
 }
 
@@ -562,21 +576,24 @@ mod tests {
         assert!(code.contains("ws_mirrors = ") && code.contains("ws_mirror_picture"));
     }
 
-    /// A browser refuses a pipeline that sets a constant its module doesn't have.
     #[test]
-    fn every_module_of_a_zone_has_the_constants() {
+    fn every_module_of_a_zone_can_do_without_what_it_has_no_use_for() {
         let own = [shader("own", true)];
-        let mut codes = vec![sky(None), sky(own.first())];
+        let mut codes = vec![sky(None), sky(own.first()), group(&[], Alpha::Solid)];
         for alpha in [Alpha::Solid, Alpha::Mask, Alpha::Blend, Alpha::Add] {
             codes.push(group(&own, alpha));
         }
         for code in codes {
-            let module = check(&code);
-            let mut names: Vec<_> = module.overrides.iter().filter_map(|(_, o)| o.name.as_deref()).collect();
-            names.sort_unstable();
-            let mut ours = Uses::ALL.constants().map(|c| c.0);
-            ours.sort_unstable();
-            assert_eq!(names, ours);
+            assert_eq!(Uses::ALL.code(&code), code);
+            for bits in 0..Uses::ALL_BITS as u8 {
+                let uses = Uses::from_bits(bits);
+                assert!(uses.changes().all(|(from, _)| code.matches(from).count() == 1));
+                let less = uses.code(&code);
+                assert_eq!(less == code, uses == Uses::ALL);
+                assert!(uses.changes().all(|(from, to)| !less.contains(from) && less.contains(to)));
+                // With an `override` naga works the module over for each pipeline, and refuses some.
+                assert!(check(&less).overrides.is_empty());
+            }
             // Whatever reads the numbers asks first, or the compiler couldn't leave it out.
             let reads = code.lines().filter(|l| l.contains("textureSampleLevel(ws_numbers"));
             assert!(reads.into_iter().all(|l| l.contains("if (ws_has_numbers && ")));
@@ -585,6 +602,53 @@ mod tests {
             assert_eq!(Uses::from_bits(bits).bits(), bits);
         }
         assert_eq!(Uses::ALL.bits() as usize + 1, Uses::ALL_BITS);
+    }
+
+    /// What wgpu does with a module for each pipeline: it leaves one entry point, works out the constants and checks what
+    /// has come of it. Only that last look finds some faults: a module can be read and checked, and still be refused.
+    fn pipeline(code: &str, given: &[(&str, f64)]) -> Result<(), String> {
+        let (module, info) = (check(code), module_info(&check(code)));
+        let given = given.iter().map(|&(name, v)| (name.to_string(), v)).collect();
+        module.entry_points.iter().try_for_each(|e| {
+            let at = Some((e.stage, e.name.as_str()));
+            naga::back::pipeline_constants::process_overrides(&module, &info, at, &given)
+                .map(|_| ())
+                .map_err(|e| format!("{e:?}"))
+        })
+    }
+
+    #[test]
+    fn every_shader_of_the_engine_becomes_a_pipeline() {
+        let mut all = vec![
+            ("heroes", crate::hero::code()),
+            ("light of a hero", crate::hero::light_code()),
+            ("crowd", crate::crowd::code()),
+            ("steps of the crowd", crate::crowd::steps_code()),
+            ("names", crate::names::code()),
+            ("what hides", cover_draw()),
+            ("pyramid", PYRAMID.into()),
+            ("bloom", BLOOM.into()),
+            ("tone", TONE.into()),
+        ];
+        all.extend(cut_steps(&crate::rows::PoolSizes::LAPTOP));
+        for uses in (0..Uses::ALL_BITS as u8).map(Uses::from_bits) {
+            all.push(("sky", uses.code(&sky(None))));
+            for alpha in [Alpha::Solid, Alpha::Mask, Alpha::Blend, Alpha::Add] {
+                all.push(("painted look", uses.code(&group(&[], alpha))));
+            }
+        }
+        for (name, code) in all {
+            pipeline(&code, &[]).unwrap_or_else(|e| panic!("{name}: {e}"));
+        }
+        pipeline(&cover(), &[("LEAST", 0.05), ("MOST", 9.0)]).unwrap();
+        // And it sees the fault that naga has with a constant and part of a vector: four looks of Signal Dunes had it.
+        let fault = "@fragment fn fs(@builtin(position) p: vec4f) -> @location(0) vec4f {
+  let w = vec2f(0.94, 0.342);
+  return vec4f(vec2f(w.y, w.x) * p.xy, select(0.0, 1.0, on), 1.0);
+}";
+        assert_eq!(pipeline(&format!("const on = true;\n{fault}"), &[]), Ok(()));
+        let said = pipeline(&format!("override on: bool = true;\n{fault}"), &[]);
+        assert!(said.is_err_and(|e| e.contains("ExpressionAlreadyInScope")), "naga is cured: `override` may come back");
     }
 
     #[test]
