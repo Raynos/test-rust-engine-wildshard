@@ -110,6 +110,9 @@ const CLOSED = SEA - 16, OVER = 2;
 const MIDST: Record<Exclude<Where, 'air'>, [number, number, number]> = { sea: [0, -40, 0], trench: [TRENCH.x, -160, TRENCH.z], deep: [0, -165, 0] };
 /** Palms are a few pixels tall by the time they go, and the ground takes on their colour. */
 const PALMS = { thin: 1500, gone: 4000 };
+/** The walls under the road round the zone. On its last stretch what leaves shrinks towards its middle, so a wall 500 m long hangs below the road with a gap
+ * over it. Left to its size that began 314 m from its middle, and from its corner to its middle it's 280 m already. */
+const WALLS = { thin: 1600, gone: 2000 };
 /** The hot air over the peak's vents is gone when the seam's simple bed is all there is of the fire. */
 const AIR = { thin: 300, gone: 500 };
 /** The molten seam's colour from afar: fire and dark crust together. */
@@ -229,7 +232,7 @@ export function convert(room: Room, spaces: Record<Where, Space>, make: Maker, s
 
   if (room.causeway) {
     const rim = new Soup(GROUND), below = [0, 1, 2, 3].map(() => new Soup(GROUND)), inner = new Soup(GROUND); edges(room.world.terrain, (r) => rim.row(r), (side) => (r) => below[side].row(r), (r) => inner.row(r));
-    add('edge of the zone', 'air', rim.geometry(), ground.air, true); for (const b of below) add('edge under the road', 'air', b.geometry(), ground.air, true, true); add('edge of the zone', 'deep', inner.geometry(), ground.deep, true);
+    add('edge of the zone', 'air', rim.geometry(), ground.air, true); for (const b of below) add('edge under the road', 'air', b.geometry(), ground.air, true, WALLS); add('edge of the zone', 'deep', inner.geometry(), ground.deep, true);
     for (const l of room.causeway.lengths) { const look = make(things.BUILT.air, {}, BOTH); for (const [shape, name] of [[l.deck, 'boardwalk'], [l.planks, 'boardwalk planks']] as const) { const g = rowsOf(shape, 'built', 'air', kitHigh).geometry(), many = new InstancedMesh(g, look, l.at.length); many.name = name; l.at.forEach((m, i) => many.setMatrixAt(i, m)); if (shape === l.planks) far(many, 'none'); spaces.air.add(many); tell(name, g.index!.count / 3, l.at.length); } const under = new InstancedMesh(floor(), look, l.at.length); l.at.forEach((m, i) => under.setMatrixAt(i, m)); under.name = 'boardwalk floor'; under.visible = false; spaces.air.add(under); solids.push(under); }
   }
 

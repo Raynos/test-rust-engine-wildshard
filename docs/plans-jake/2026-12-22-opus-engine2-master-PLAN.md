@@ -827,6 +827,21 @@ Nothing is open. All settled on 2026-12-22:
 
 Newest first. Each line says what the plan said, what happened, and what replaced it.
 
+- **2026-12-24, all ten zones get cooked once more, together.** Late faults turned up one zone at a time, and each cure
+  wanted a cook of its own. Instead every change to a zone went onto main first (`docs/next-cook.md` lists them), the
+  zones are frozen at `fa63af48`, and one version of the cook makes all ten. Mossgate comes first, as proof. What the cook
+  itself may still change: what makes a hole, and nothing else.
+- **2026-12-24, from 500 m on, everything may be 2 pixels off.** The stricter rule of the recook made the far view
+  heavier than 37's without anybody seeing a difference. In Brasscap the far rule brings it back to at most 3.4 % over
+  37. Small plants in crowds take 37's rule from 60 m on.
+- **2026-12-24, wide blocks went too early.** The distance at which a thing leaves counts from its middle, so whoever
+  stood at the end of a wide block of small things saw them shrink beside them. No such block in Sky Reach starts to go
+  nearer than 250 m from its outermost piece now, and Driftwood's walls under the road stay whole up to 1,600 m. The
+  loose straws of the Village's roofs do the opposite: from 60 m on they are gone, because they looked like a noisy ring.
+  Seen on the zone files before the cook only; the pictures from the cooked files are still to come.
+- **2026-12-24, prices get measured in one shared quiet half hour.** With cooks running, the card keeps a low clock
+  (540 to 860 MHz) that follows the scene, even when nobody else draws. So two versions measured in turns still can't be
+  compared well. All prices for 40 wait until the last cook is done, and then run in one row with everything else at rest.
 - **2026-12-24, release 39.1 online (18:34), engine `63bc7c7f`: when GitHub refuses, the page waits and goes on.** All
   zones share one pause (5, 10, 20, 40 s, with one single byte as the question whether it goes on), the people's files
   and the page's own files have one each, and the page says that it was asked to slow down. Whoever was here before gets

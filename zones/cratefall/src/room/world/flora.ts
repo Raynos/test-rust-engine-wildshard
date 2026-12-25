@@ -92,6 +92,13 @@ export function jointBlock(variant: number, weathered = false) {
     positions.push(.17,.93,-.05);
     for(let i=0;i<count;i++) indices.push(top,3*count+(i+1)%count,3*count+i);
   }
+  // The room leaves the bottom open. Tilted on a slope the lower side stands clear of the ground, and people got in under it.
+  // It has points of its own, so that the sides keep their normals.
+  const foot = positions.length / 3;
+  let fx = 0, fz = 0;
+  for (let i = 0; i < count; i++) { fx += positions[i * 3] / count; fz += positions[i * 3 + 2] / count; positions.push(positions[i * 3], 0, positions[i * 3 + 2]); }
+  positions.push(fx, 0, fz);
+  for (let i = 0; i < count; i++) indices.push(foot + count, foot + i, foot + (i + 1) % count);
   const geo=new THREE.BufferGeometry();
   geo.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
   geo.setIndex(indices);

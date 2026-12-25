@@ -27,8 +27,6 @@ export const SPAWN: Spot = { x: 0, z: 70 };
 export const SHRINE: Spot = { x: 0, z: -70 };
 export const WATER_LEVEL = 0.05;
 export const WATER_RADIUS = 196;
-/** The travel version's mist: how thick at the ground, and after how many metres upwards it is down to a third. */
-export const HAZE = { density: 0.02, height: 8 };
 export const LANTERNS: readonly Spot[] = [
   { x: -8, z: 58 }, { x: 9, z: 55 }, { x: 2, z: 47 },
   { x: -30, z: 20 }, { x: -14, z: -30 }, { x: 28, z: -8 },

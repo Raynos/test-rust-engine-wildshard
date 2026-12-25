@@ -97,11 +97,16 @@ Who: **zones** (sources and picture blocks), **cook** (cook and file form), **gr
 | 20d | The mill wheel doesn't turn | Mossgate | zones | none, stays out |
 | 21 | Border without holes, lighter | Brasscap | zones | 809a796 to f7fd40b |
 | 22 | Off the course lift at the top | Cratefall | zones | 791ea465 |
-| 23 | Trees no longer pure black | Glowfen | zones | 091917f8, ba832d6d |
+| 23 | Trees no longer pure black | Glowfen | zones | 091917f8 to d9a7cee3 |
 | 24 | Pale things as dull as the room's | Brasscap | zones | 220d1fa7 |
 | 25 | Each lamp's own colour | Brasscap | zones | 418e525d |
 | 26 | Soft round lights | Glowfen | zones | 74818675, 49577afb |
 | 27 | Plants aren't solid | Cratefall | zones | 2c2614ae |
+| 28 | The waterfall doesn't come to rest | Pine Hollow | zones | 3028fa29 |
+| 29 | Walls under the road stay whole | Driftwood | zones | 30e41d76 |
+| 30 | Small things don't slide near by | Sky Reach | zones | 9126325b |
+| 31 | No loose straws on far roofs | Village | zones | 6c2a29af |
+| 32 | Nobody gets in under the crag | Cratefall | zones | see its commit |
 
 ## Proof, and what it costs
 
@@ -147,11 +152,16 @@ and not measured.
 | 20d | Not a fault: it stands in the room too | out | 0 |
 | 21 | Border check; 30 pairs of pictures | **yes** | in the files |
 | 22 | Off the lift at the top; 600 walks; one pair | **yes**, pair due | 0 |
-| 23 | Pairs with the glow on; at most 0.5 MB more | on the file | open |
+| 23 | 12 pairs with the glow on | **yes** | +0.54 |
 | 24 | Nearer to the room in 4 views; 3 other things | **yes** | 0 est. |
 | 25 | Nearer to the room in 12 views | **yes**, 10 of 12 | ? |
 | 26 | Pairs at 1, 5, 40 m; film; card's time | **yes** | in 23 |
 | 27 | Cooked with and without it | **yes** | -0.08 |
+| 28 | Pair after 10 s and after 10 min | see its commit | 0 |
+| 29 | Pairs at 90, 150, 300, 600 m | on the file | 0 |
+| 30 | 14 views beside the widest blocks | on the file | 0 |
+| 31 | Pair of the mill at 100 m | on the file | 0 |
+| 32 | 600 walks, and walks from two spots | on the file | ? |
 
 11 blocks everything else: the writer rightly refuses Driftwood's file as it is, and all
 ten zones have to pass that check. 12 is in tonight's files already.
@@ -635,10 +645,11 @@ the original the crowns are dark too, but its mist and the wide glow round the c
 their shape. Our travel version has much thinner mist, 0.003 for 0.02, so that the fen can
 be seen from its neighbours, and before a bright sky the trees stood there pure black.
 
-- **Cure:** the original's mist comes back, but low: it is down to a third 8 m up. What
-  glows (caps, lotus, runes, lanterns) shines through it with today's thin haze. The caps
-  at a tree's feet light its trunk and crown from below, faintly, stored at each point.
-- **Colour of a crown,** drawn on the processor without the page's glow, one tree:
+- **Cure:** the caps at a tree's feet light its trunk and crown from below, faintly,
+  stored at each point. First the original's mist came back too, low between the trunks:
+  see the end of this entry.
+- **Colour of a crown with the low mist,** drawn on the processor without the page's
+  glow, one tree:
 
 | From | Original | Before | Now |
 | --- | --- | --- | --- |
@@ -651,22 +662,22 @@ be seen from its neighbours, and before a bright sky the trees stood there pure 
 - **The same as before:** shapes and places of everything but the trees' stored colours,
   walls, lifts. The room's own version is the same byte for byte. Chrome takes the
   shaders.
-- **On the finished file, two conditions:** it is at most 0.5 MB larger than the one
-  online, and pairs from the real page, with the glow of lamps and caps, are right from
-  12, 40 and 150 m and from a neighbour. If not, 091917f8 is taken back alone.
+- **Seen on a cooked file,** in the form that people download, beside the one online: 12
+  views from the real page with the glow, from 13 to 400 m and from two neighbours. The
+  water is the same in all twelve, the lanterns are within 5 of 255, and the crown at 60 m
+  is 22, 14, 29 where it was 0, 0, 0. The file has 3,151,054 bytes instead of 2,615,236.
 - **The crowns' corners stay.** The original has them.
-- **A fault of 091917f8, cured in ba832d6d.** The first cooked file lost the glow of the
-  gate lanterns from 90 m on. What glows worked out a haze of its own from the distance,
-  and the cook paints the far look as seen from 400 m, so that haze lay on it everywhere.
-  Now it has none. `hides` was red on the first pack and is green without the haze. A
-  haze that ends at 150 m was tried and dropped: `hides` found two things, and the glow
-  turned orange. Light of a lantern close up, mean of 255, one lantern cooked alone:
-
-| From | Online | First file | Now |
-| --- | --- | --- | --- |
-| gate, 90 m | 130 | 67 | 134 |
-| gate, 200 m | 68 | 32 | 84 |
-| neighbour in the west | 129 | 53 | 131 |
+- **The low mist is out again.** It took more than it gave. Seen from a neighbour, a fifth
+  of the water's colour was left, from above two thirds. Worked out with the engine's own
+  formula in seven views, the loss is all the mist's. A thinner mist, 0.006 for 0.02,
+  still takes half of the water, and gives the trees next to nothing.
+- **What glows** has the room's plain material again, with the zone's thin haze, as
+  online. For the low mist it had a shader of its own with a haze of its own. The cook
+  paints the far look as seen from 400 m, so that haze lay on it everywhere, and the gate
+  lanterns lost their glow from 90 m on. ba832d6d took the haze out, and now the shader is
+  gone too.
+- **The trees** keep the light of the caps, and get a fifth of the mist's blue on top, the
+  same at every distance. So the cook can't store it wrong.
 
 ## 24. Brasscap: pale things that shone
 
@@ -756,22 +767,93 @@ the cook goes by the name. Now it is "herb leaves".
 - **File:** cooked with and without it, all that is drawn is the same byte for byte. 91 KB
   less is solid, and the file is 82 KB smaller.
 
+## 28. Pine Hollow: the waterfall comes to rest
+
+The pattern was pushed along for as long as the page was open, and a number on the
+graphics card runs out of digits. After half an hour the waterfall moved a third less,
+after two hours it nearly stood still. Now the pattern begins again every 289 squares.
+Against the pack before only the two water shaders differ.
+
+## 29. Driftwood: the walls under the road
+
+**A change that people can see, and wanted.** From about 300 m on, the walls under the
+road at the zone's edge came away from it, and a gap opened at the corner.
+
+- **Why:** they are things that leave with distance. Such a thing shrinks towards its own
+  middle, and each wall is 279 m from middle to end. It began to shrink while one stood 4
+  to 21 m from its end. The larger radius of the new cook made that worse, by up to 26 m.
+- **Cure:** they stay whole up to 1,600 m and are gone at 2,000 m. In the pack only these
+  eight numbers differ.
+- **On the finished file:** the wall is whole up to the road from 90, 150, 300 and 600 m,
+  and the corner between two walls is closed.
+
+## 30. Sky Reach: small things that slid through the air
+
+**A change that people can see, and wanted.** It is entry 29's fault, only worse, and also
+online.
+
+- **Why:** the zone's small loose pieces are gathered into 251 blocks, and some reach
+  across the whole island: up to 343 m from middle to end. Such a block began to shrink
+  towards its middle while one stood 1 m from its outermost piece.
+- **Cure:** no piece of a block that stands still starts to go nearer than 250 m, where the
+  longest is 6 pixels long. It changes 41 blocks and 4 soft lights, about 100,000 triangles. The widest is
+  gone at 742 m instead of 500. The wide soft lights are gone at 560 m instead of 400,
+  since their shader shows them in full up to 150 m.
+- **Counted in all ten zones:** 569 things over 50 m that leave with distance, 398 of them
+  outside. Besides these and the four walls, only a thin rope in Pine Hollow begins to
+  shrink with less than 100 m to its end (49 m). It stays as it is.
+
+## 31. Village: loose straws on far roofs
+
+**A change that people can see, and wanted.** The new cook keeps slim parts for longer, so
+the loose straws on the roofs stayed too. On the mill they stand up to 0.66 m off the roof,
+as in the original, and from 100 m they looked like a ring of noise.
+
+- **Cure:** the straws of the 13 houses and the mill are shapes of their own. They sink into
+  their roof from 40 m on and are gone at 60 m. The roof below stays as it is.
+
+## 32. Cratefall: the crag's blocks are open below
+
+Test walkers got in under two rocks on the west rim and ran about behind their faces, at
+-227.8, 1.5, -126.2 and at -228.4, 2.2, 78.9.
+
+- **Why:** the rim's rocks are blocks with sides and a top but no bottom (`jointBlock` in
+  `src/room/world/flora.ts`). On a slope the lower side stands clear of the ground.
+- **Cure:** ten triangles close each block from below, drawn and solid. All 32 shapes of
+  the block have no open edge left, and their sides and top are number for number the same.
+  The bed outcrops of the works' cliffs use the same block. The small
+  loose stones are closed balls. The large boulder is open below too, but it stands nearly
+  upright and sunk in: at 0.3 m over the ground none of its 46 copies has a way in.
+- **The pack:** all 187,196 rock triangles of the old one are in their places, and 8,436
+  are new, 50,345 m2. All that isn't rock is the same, but for a new name and order.
+- **Drawn** from both packs at walker's height, three views at each spot: between 886 and
+  109,249 of 921,600 points differ, and all of them show the underside of a rock.
+- **On the finished file:** nobody gets in behind a face, from 600 starts and from the two
+  spots.
+- **Left open, older, and not in this recook:** at the zone's line `inward()` in
+  `src/convert.ts` pushes a copy that reaches past it back in, by up to 9 m. Of two of the
+  six rocks a few triangles are stored apart from the copies, and those stay where they
+  were. About 20 of their 64 copies have a hole there, in the file online too. Of the
+  edges that hang in the air, 4,218 before, 306 are left, all from this.
+
 ## The ten packs
 
-Built from main on 24 December, about 10:00, with Chrome's check of the shaders, and held
+Built from main on 24 December, about 10:00, and Glowfen, Driftwood, Pine Hollow,
+Sky Reach, Village and Cratefall again in the evening, with Chrome's check of the shaders, and held
 against the packs behind the files online, list by list: shapes, places, solids, shaders,
 pictures, movers. Everything that differs:
 
 | Zone | What differs from online | Entry |
 | --- | --- | --- |
-| Village, Driftwood | nothing, byte for byte | |
-| Glowfen | low mist, light on trees, shader for what glows, lights | 23, 26 |
+| Village | from where the roofs' straws leave | 31 |
+| Driftwood | from where the four walls leave | 29 |
+| Glowfen | light on trees, lights | 23, 26 |
 | Nalati | the wooden solid faces up | 18b |
-| Cratefall | lift's mast 0.5 m higher; 81 unused points; a name | 22, 27 |
+| Cratefall | lift's mast 0.5 m higher; a name; crag's bottoms | 22, 27, 32 |
 | Signal Dunes | two spaces in one shader | |
-| Sky Reach | the wall round the zone; the ponds' floor holds | 3, 4b |
+| Sky Reach | the wall round the zone; ponds' floor; far blocks | 3, 4b, 30 |
 | Mossgate | water, noise, 11 shaders that read it | 2, 15d, 20 |
-| Pine Hollow | 3 cliffs, crag, tree, coals, river's shader | 5, 18c, 20f |
+| Pine Hollow | 3 cliffs, crag, tree, coals, water's shaders | 5, 18c, 20f, 28 |
 | Brasscap | river, hoist's pier, border, 7 paints, lamps | 6, 20e, 21, 24, 25 |
 
 Signal Dunes is held against the pack of its new file. In Cratefall all 3,318 triangles

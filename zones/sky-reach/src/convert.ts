@@ -237,7 +237,7 @@ export function convert(root: Object3D, zone: Zone): Report {
       else if (mesh.geometry.attributes.aCorner) halos(mesh);
       else if (mesh.geometry.attributes.aColor) {
         const c = mesh.geometry.attributes.aColor, t = mesh.geometry.attributes.aUv;
-        soft(place(mesh, glowGeo(mesh.geometry, (i) => [c.getX(i), c.getY(i), c.getZ(i)], (i) => [t.getX(i), t.getY(i)], (i) => [c.getW(i) > .5 ? 2 : 1, 0, 0]), light(), 'soft light'), 400, true);
+        soft(place(mesh, glowGeo(mesh.geometry, (i) => [c.getX(i), c.getY(i), c.getZ(i)], (i) => [t.getX(i), t.getY(i)], (i) => [c.getW(i) > .5 ? 2 : 1, 0, 0]), light(), 'soft light'), 560, true);
       } else if (u.uStrength) drop("the Bellwing's silver thread, a quest's hint");
       else throw new Error(`sky-reach: no shader here stands in for ${mesh.name || hold.name || 'a mesh'} (${Object.keys(u).join(' ')})`);
     }
