@@ -330,7 +330,7 @@ It belongs to a group with the `BATCH` flag.
   `source` is the batch. They are the model's coarsest form, so the change can't be seen.
 - A batch with `FADES` has no merged form. Placement `rank` / 65535 thins it out: all are
   there up to `thin_from`, none at `gone_at`.
-- `InstanceRun::shown`, times 2 m: nearer than that the model's own shader hides all of it (a tree's coarser crown
+- `InstanceRun::flags`, times 2 m (`batch::SHOWN`): nearer than that the model's own shader hides all of it (a tree's coarser crown
   inside its full one), so a copy that lies wholly nearer isn't drawn at all. 0, as in every older file: always drawn.
   A model whose painted steps can show nearer than zones' own shaders end must have 0, since no shader hides those.
   `cook shown OLD NEW SHADER=NUMBER` writes it into a finished file and changes nothing else.

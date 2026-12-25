@@ -165,6 +165,25 @@ fn a_file_comes_back_as_it_was() {
 }
 
 #[test]
+fn copies_say_up_to_where_their_shader_hides_them() {
+    let count = |parts: &ZoneParts| {
+        let file = parts.write(&zstd_off).unwrap();
+        let words = aligned(&file);
+        format::batch::hiding(&ZoneFile::read(&bytemuck::cast_slice(&words)[..file.len()]).unwrap()).unwrap()
+    };
+    let mut parts = zone(2);
+    assert_eq!(count(&parts), 0, "older files say nothing");
+    let g = parts.groups.iter().position(|g| g.record.flags & group_flags::BATCH != 0).unwrap();
+    let copies = 3;
+    let mut batch = format::batch::Batch { mover: -1, list: vec![Default::default(); 5], runs: vec![Default::default(); 2] };
+    (batch.runs[0].count, batch.runs[1].first, batch.runs[1].count, batch.runs[1].flags) = (2, 2, copies, (105.0 / format::batch::SHOWN) as u8);
+    let mut line = Vec::new();
+    batch.write_line(&mut line).unwrap();
+    parts.groups[g].base = plain(line);
+    assert_eq!((count(&parts), batch.runs[1].flags), (copies as usize, 52));
+}
+
+#[test]
 fn a_pack_from_another_place_is_noticed() {
     let mut parts = zone(4);
     parts.tiles[1].stored = vec![9; 100];

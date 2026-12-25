@@ -1190,7 +1190,7 @@ pub fn relink(file: &[u8]) -> Result<Vec<u8>, String> {
 }
 /// Metres of error on the ground from which painted steps show on every screen: about where zones' own shaders end, `live_reach`.
 const PAINTED: f32 = 0.2;
-/// A finished zone file whose copies say from where on their shader shows them ([`format::InstanceRun::shown`]). `hides`: a shader and
+/// A finished zone file whose copies say from where on their shader shows them ([`format::batch::SHOWN`]). `hides`: a shader and
 /// which of its values says so in metres. Only a model that such a shader draws whole gets it, and of several distances the
 /// nearest. A model whose painted steps, which no shader can hide, would show nearer than others do on its smallest copy is left
 /// as it is ([`PAINTED`]). Nothing else changes: every other pack is the same to the last byte, which is checked.
@@ -1252,9 +1252,9 @@ pub fn shown_from(file: &[u8], hides: &[(String, usize)]) -> Result<(Vec<u8>, St
             if from.is_finite() && from > 0.0 && painted[r.model as usize] * small[r.model as usize] < PAINTED {
                 left += r.count as usize;
             } else if from.is_finite() && from > 0.0 {
-                r.shown = (from / 2.0).min(255.0) as u8;
+                r.flags = (from / format::batch::SHOWN).min(255.0) as u8;
                 (runs, copies) = (runs + 1, copies + r.count as usize);
-                *by.entry(r.shown).or_default() += r.count as usize;
+                *by.entry(r.flags).or_default() += r.count as usize;
             }
         }
         if b != was {
@@ -1286,7 +1286,7 @@ pub fn shown_from(file: &[u8], hides: &[(String, usize)]) -> Result<(Vec<u8>, St
         let read = |z: &format::zone::ZoneFile<'_>| -> Result<Batch, String> {
             let mut b = Batch::default();
             b.read_line(z.group(g as u32, false, &mut format::zone::Unpacker::default()).map_err(text)?).map_err(text)?;
-            b.runs.iter_mut().for_each(|r| r.shown = 0);
+            b.runs.iter_mut().for_each(|r| r.flags = 0);
             Ok(b)
         };
         if read(&z)? != read(&y)? {
@@ -1294,7 +1294,7 @@ pub fn shown_from(file: &[u8], hides: &[(String, usize)]) -> Result<(Vec<u8>, St
         }
         packs += 1;
     }
-    let by: Vec<_> = by.iter().map(|(s, n)| format!("{n} from {} m", *s as u32 * 2)).collect();
+    let by: Vec<_> = by.iter().map(|(s, n)| format!("{n} from {} m", f32::from(*s) * format::batch::SHOWN)).collect();
     Ok((new, format!("{copies} copies in {runs} runs aren't drawn nearer than their shader shows them: {}. {left} small ones stay as they are, since their painted steps show near by. {packs} of {} packs of groups changed, and nothing in them but that; all else is the same to the byte.", by.join(", "), a.groups.len())))
 }
 

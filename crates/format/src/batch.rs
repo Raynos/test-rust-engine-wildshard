@@ -3,13 +3,17 @@
 use crate::group::RUN_WORDS;
 use crate::read::{Error, Result};
 use crate::types::{Instance, InstanceRun};
-use crate::zone::{join_lanes, split_lanes};
+use crate::zone::{Unpacker, ZoneFile, join_lanes, split_lanes};
 use bytemuck::{cast_slice, cast_slice_mut};
 
 /// The first byte of a line form: the numbers of `group::Kind`, and this.
 pub const PLACED: u8 = 2;
 /// Words before the runs on the card.
 pub const HEAD_WORDS: usize = 4;
+/// `InstanceRun::flags` times so many metres: nearer than that the shader of the model hides all of it, a tree's coarser crown inside
+/// its full one, so a copy that lies wholly nearer isn't drawn at all. 0, as in every older file: always drawn. It is told here
+/// and not in types.rs, because each change there makes every player fetch all zones' tables again.
+pub const SHOWN: f32 = 2.0;
 const LINE_HEAD: usize = 12;
 pub const MAX_RUNS: usize = 1024;
 pub const MAX_PLACED: usize = 8192;
@@ -90,4 +94,14 @@ impl Batch {
         out.resize(start + (out.len() - start).next_multiple_of(RUN_WORDS), 0);
         (out.len() - start) / RUN_WORDS
     }
+}
+
+/// How many copies in a zone say up to where their shader hides them: see [`SHOWN`].
+pub fn hiding(z: &ZoneFile<'_>) -> Result<usize> {
+    let (mut unpacker, mut batch, mut copies) = (Unpacker::default(), Batch::default(), 0);
+    for (g, _) in z.groups.records.iter().enumerate().filter(|(_, r)| r.flags & crate::group_flags::BATCH != 0) {
+        batch.read_line(z.group(g as u32, false, &mut unpacker)?)?;
+        copies += batch.runs.iter().filter(|r| r.flags != 0).map(|r| r.count as usize).sum::<usize>();
+    }
+    Ok(copies)
 }
