@@ -26,7 +26,7 @@ use crate::floats::floats;
 use crate::moves::Moves;
 use crate::others::Other;
 use crate::params::Choice;
-use crate::pause::Pause;
+use crate::pause::{Pause, after_break};
 use crate::steeds::{Steed, ride_of};
 use crate::steps::sleep;
 use crate::under::{Seen, Under};
@@ -718,8 +718,22 @@ thread_local! {
     pub static PAUSED: Cell<bool> = const { Cell::new(false) };
 }
 
-/// After everything that the world still wants, unless the player waits for it.
+/// After everything that the world still wants, unless the player waits for it. While the line is gone, or the server has
+/// a fault, it asks again now and then: an error means that the file can't be had at all.
 pub async fn fetch(url: &str, soon: bool) -> Result<Vec<u8>, String> {
+    let mut breaks = 0;
+    loop {
+        if let Some(file) = once(url, soon).await? {
+            return Ok(file);
+        }
+        let wait = after_break(breaks, js_sys::Math::random());
+        let _ = JsFuture::from(sleep((wait * 1000.0) as i32)).await;
+        breaks += 1;
+    }
+}
+
+/// None: the line broke, or the server had a fault.
+async fn once(url: &str, soon: bool) -> Result<Option<Vec<u8>>, String> {
     let text = |e: JsValue| message(&e);
     let scope: DedicatedWorkerGlobalScope = js_sys::global().unchecked_into();
     let ask = obj(&[("priority", if soon { "high" } else { "low" }.into())]);
@@ -729,7 +743,9 @@ pub async fn fetch(url: &str, soon: bool) -> Result<Vec<u8>, String> {
             let _ = JsFuture::from(sleep(500)).await;
         }
         let response = scope.fetch_with_str_and_init(url, ask.unchecked_ref());
-        let response = JsFuture::from(response).await.map_err(text)?;
+        let Ok(response) = JsFuture::from(response).await else {
+            return Ok(None);
+        };
         let response: Response = response.unchecked_into();
         // The server wants a pause. Nothing is wrong with the file, so nobody hears of it.
         let Some(asked) = refusal(&response) else {
@@ -738,10 +754,12 @@ pub async fn fetch(url: &str, soon: bool) -> Result<Vec<u8>, String> {
         let wait = pause.again(asked, js_sys::Math::random());
         let _ = JsFuture::from(sleep((wait * 1000.0) as i32)).await;
     };
-    if !response.ok() {
-        return Err(format!("{url}: status {}", response.status()));
+    match response.status() {
+        500.. => return Ok(None),
+        _ if response.ok() => {}
+        status => return Err(format!("{url}: status {status}")),
     }
     let bytes = response.array_buffer().map_err(text)?;
-    let bytes = JsFuture::from(bytes).await.map_err(text)?;
-    Ok(Uint8Array::new(&bytes).to_vec())
+    let bytes = JsFuture::from(bytes).await.ok();
+    Ok(bytes.map(|b| Uint8Array::new(&b).to_vec()))
 }

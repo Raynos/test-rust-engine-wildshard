@@ -3,17 +3,16 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use gpu::js::now_ms;
 use wasm_bindgen_futures::spawn_local;
 
 use crate::feet::Feet;
 use crate::naps::{STAYS, all_sit};
 use crate::order::AROUND;
-use crate::texts::{Heard, Now, Texts};
+use crate::texts::{Heard, Texts};
 use crate::world::World;
 
-/// A kind of zone and its text, or none if it is worth another try.
-type Answer = (u32, Option<String>);
+/// A kind of zone and its text, or why there is none.
+type Answer = (u32, Result<String, String>);
 
 #[derive(Default)]
 pub struct Coming {
@@ -25,16 +24,17 @@ impl Coming {
     /// Call it in each frame before the feet get what is solid. `cell` is the camera's. Returns what to tell the
     /// console.
     pub fn step(&mut self, world: &World, feet: &mut Feet, cell: [i32; 2]) -> Vec<String> {
-        let (now, mut faults) = (now_ms() / 1000.0, Vec::new());
+        let mut faults = Vec::new();
         feet.hears = true;
         for (zone, text) in self.inbox.take() {
-            let texts = text.map(|t| {
-                let (texts, odd) = Texts::read(&t);
-                let name = world.name_of(zone);
-                faults.extend(odd.iter().map(|e| format!("{name}.walk: {e}")));
-                texts
+            let text = text.unwrap_or_else(|e| {
+                faults.push(e);
+                String::new()
             });
-            self.heard.came(zone, texts, now);
+            let (texts, odd) = Texts::read(&text);
+            let name = world.name_of(zone);
+            faults.extend(odd.iter().map(|e| format!("{name}.walk: {e}")));
+            self.heard.came(zone, texts);
         }
         let round = |wide: i32| {
             let cells = (-wide..=wide).flat_map(move |x| (-wide..=wide).map(move |z| [x, z]));
@@ -42,10 +42,8 @@ impl Coming {
         };
         let near = round(AROUND).filter(|_| !feet.idle());
         for zone in feet.untold().chain(near) {
-            match self.heard.wants(zone, now) {
-                Now::Rest => {}
-                Now::Ask => self.ask(zone, world.name_of(zone)),
-                Now::GiveUp => faults.push(format!("{}.walk can't be had", world.name_of(zone))),
+            if self.heard.wants(zone) {
+                self.ask(zone, world.name_of(zone));
             }
         }
         self.heard.give(|zone, mut texts| {
@@ -75,11 +73,8 @@ impl Coming {
     fn ask(&self, zone: u32, name: &str) {
         let (url, inbox) = (format!("./data/{name}.walk"), self.inbox.clone());
         spawn_local(async move {
-            let got = match crate::hero::fetch(&url, true).await {
-                Ok(bytes) => Some(String::from_utf8_lossy(&bytes).into_owned()),
-                Err(e) if e.ends_with("status 404") => Some(String::new()),
-                Err(_) => None,
-            };
+            let got = crate::hero::fetch(&url, true).await;
+            let got = got.map(|bytes| String::from_utf8_lossy(&bytes).into_owned());
             inbox.borrow_mut().push((zone, got));
         });
     }

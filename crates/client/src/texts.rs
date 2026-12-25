@@ -9,12 +9,6 @@ use std::collections::BTreeMap;
 
 use touch::{Carries, Loose, Water, Winds};
 
-/// Seconds after which an answer counts as lost, and until it is asked for again if none can be had.
-const PATIENCE: f64 = 8.0;
-const AGAIN: f64 = 1.0;
-/// Times it is asked for. After that they go without, until they come back to the zone.
-const TRIES: u32 = 3;
-
 #[derive(Default)]
 pub struct Texts {
     pub winds: Option<Winds>,
@@ -62,8 +56,8 @@ impl Texts {
 }
 
 enum Is {
-    /// When, and how often so far.
-    Asked(f64, u32),
+    /// `hero::fetch` goes on asking while the line is gone.
+    Asked,
     /// It waits until the feet can have it.
     Here(Box<Texts>),
     Told,
@@ -77,45 +71,19 @@ pub struct Heard {
     last: Option<u32>,
 }
 
-#[derive(Debug, PartialEq)]
-pub enum Now {
-    /// Nothing is to be done.
-    Rest,
-    Ask,
-    /// Nothing can be had, and they go without.
-    GiveUp,
-}
-
 impl Heard {
-    /// Somebody may soon be in such a zone.
-    pub fn wants(&mut self, zone: u32, now: f64) -> Now {
-        let is = self
-            .of
-            .entry(zone)
-            .or_insert(Is::Asked(f64::NEG_INFINITY, 0));
-        match is {
-            Is::Asked(at, tries) if now - *at > PATIENCE => {
-                if *tries == TRIES {
-                    *is = Is::Here(Box::default());
-                    return Now::GiveUp;
-                }
-                (*at, *tries) = (now, *tries + 1);
-                Now::Ask
-            }
-            _ => Now::Rest,
-        }
+    /// Somebody may soon be in such a zone. Whether it has to be asked for now.
+    pub fn wants(&mut self, zone: u32) -> bool {
+        let is_new = !self.of.contains_key(&zone);
+        self.of.entry(zone).or_insert(Is::Asked);
+        is_new
     }
 
-    /// An answer. None: there was none, and it is worth another try.
-    pub fn came(&mut self, zone: u32, texts: Option<Texts>, now: f64) {
-        let Some(is) = self.of.get_mut(&zone) else {
-            return;
-        };
-        if let Is::Asked(at, _) = is {
-            match texts {
-                Some(texts) => *is = Is::Here(Box::new(texts)),
-                None => *at = now - PATIENCE + AGAIN,
-            }
+    /// The answer. Without a file there is nothing of the sort in that zone.
+    pub fn came(&mut self, zone: u32, texts: Texts) {
+        let asked = self.of.get_mut(&zone);
+        if let Some(is) = asked.filter(|is| matches!(is, Is::Asked)) {
+            *is = Is::Here(Box::new(texts));
         }
     }
 
@@ -166,31 +134,32 @@ mod tests {
     }
 
     #[test]
-    fn it_is_asked_for_again_and_in_the_end_they_go_without() {
+    fn it_is_asked_for_once_and_told_once() {
         let mut h = Heard::default();
-        assert_eq!([0.0, 1.0].map(|t| h.wants(3, t)), [Now::Ask, Now::Rest]);
-        h.came(3, None, 2.0);
-        assert_eq!([2.5, 3.1].map(|t| h.wants(3, t)), [Now::Rest, Now::Ask]);
-        // No answer at all.
-        assert_eq!([9.0, 11.2].map(|t| h.wants(3, t)), [Now::Rest, Now::Ask]);
-        assert_eq!(h.wants(3, 20.0), Now::GiveUp);
+        assert_eq!([h.wants(3), h.wants(3)], [true, false]);
         let mut got = vec![];
-        h.give(|z, _| {
-            got.push(z);
-            None
-        });
-        // An answer that is late changes nothing.
-        h.came(3, Some(Texts::default()), 21.0);
-        h.give(|_, t| Some(t));
-        assert_eq!((got, h.wants(3, 99.0)), (vec![3], Now::Rest));
+        let mut give = |h: &mut Heard, when| {
+            h.give(|z, _| {
+                got.push((z, when));
+                None
+            })
+        };
+        // However long the line is gone, they don't go without.
+        give(&mut h, "before");
+        h.came(3, Texts::default());
+        give(&mut h, "after");
+        // Asked for twice, since it left meanwhile: the later answer changes nothing.
+        h.came(3, Texts::default());
+        give(&mut h, "late");
+        assert_eq!((got, h.wants(3)), (vec![(3, "after")], false));
     }
 
     #[test]
     fn who_cant_take_it_yet_gets_it_later_and_all_come_round() {
         let mut h = Heard::default();
         for z in [0, 4, 9] {
-            h.wants(z, 0.0);
-            h.came(z, Some(Texts::default()), 0.0);
+            h.wants(z);
+            h.came(z, Texts::default());
         }
         h.give(|z, t| (z == 4).then_some(t));
         let mut late = vec![];
@@ -202,10 +171,10 @@ mod tests {
         let seen: Vec<u32> = (0..6).filter_map(|_| h.round()).collect();
         assert_eq!(seen, [0, 4, 9, 0, 4, 9]);
         h.left(4);
-        assert_eq!((h.count(), h.wants(4, 1.0)), (2, Now::Ask));
+        assert_eq!((h.count(), h.wants(4)), (2, true));
         // It left while it was asked for: what comes then is of no use, and does no harm.
         h.left(9);
-        h.came(9, Some(Texts::default()), 2.0);
+        h.came(9, Texts::default());
         assert_eq!(h.count(), 2);
     }
 }

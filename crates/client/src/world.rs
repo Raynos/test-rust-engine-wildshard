@@ -1085,9 +1085,14 @@ impl World {
         &self.layout.places
     }
 
-    /// Asks the loader for solid shapes round the player, before all that one sees: see `order::GROUND`.
-    pub fn ask_solid(&self, ask: touch::Ask) {
-        self.ask_solid_by(ask, feet::ticket(ask), crate::order::GROUND);
+    /// Asks the loader for solid shapes round the player, before all that one sees: see `order::GROUND`. `waits`:
+    /// somebody can't go on without them.
+    pub fn ask_solid(&self, ask: touch::Ask, waits: bool) {
+        let rank = match waits {
+            true => crate::order::GROUND,
+            false => crate::order::GROUND_SOON,
+        };
+        self.ask_solid_by(ask, feet::ticket(ask), rank);
     }
 
     /// The same for the page's own inhabitants, so that both get their answers.

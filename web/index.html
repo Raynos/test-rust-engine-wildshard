@@ -297,10 +297,23 @@
     /** The address of a file that isn't in this page's text. Online it names the content, and is null for one that
      *  isn't there: see `online.ts`. */
     window.fileAt = (name) => (files[name] ? `./${name}?v=${files[name]}` : files["menu.js"] ? null : `./${name}`);
+    /** Puts what `make` makes into the page, and makes it anew if its file didn't come: the line may be gone for a
+     *  while. After two minutes nobody asks any more. Resolves with whether it came. */
+    window.addFile = async (make) => {
+      for (const wait of [1, 2, 4, 8, 15, 30, 30, 30, 0]) {
+        const e = make(), came = await new Promise((next) => {
+          e.addEventListener("load", () => next(true));
+          e.addEventListener("error", () => next(false));
+          document.head.append(e);
+        });
+        if (came) return true;
+        e.remove();
+        await new Promise((go) => setTimeout(go, wait * 1000));
+      }
+      return false;
+    };
     const added = {};
-    const add = (src) => added[src] ??= new Promise((next) => {
-      document.head.append(Object.assign(document.createElement("script"), { src, onload: next, onerror: next }));
-    });
+    const add = (src) => added[src] ??= window.addFile(() => Object.assign(document.createElement("script"), { src }));
     // The first sound holds the page still for a fifth of a second, and so does the first map on a computer that has
     // never painted one. That is at the first press, while the menu goes, and not when somebody flies already. The
     // music itself still waits for the sharp picture, and so do the map's pictures of the zones.

@@ -9,7 +9,7 @@ mod walk;
 pub use boat::BOAT;
 pub use body::{Body, Hit, ray};
 pub use carry::{Carries, On, Ride};
-pub use pool::{Ask, Near, Pages, Stats, TABLES, Touch, ZONES};
+pub use pool::{Ask, Near, Pages, ROUND, Stats, TABLES, Touch, ZONES};
 #[cfg(not(target_arch = "wasm32"))]
 mod crowd;
 #[cfg(not(target_arch = "wasm32"))]

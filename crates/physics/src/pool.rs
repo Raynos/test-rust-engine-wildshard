@@ -24,7 +24,7 @@ const SLOTS: usize = (31 * 1024 * 1024 / 4 - ZONES * TABLES) / SLOT;
 /// Slots whose memory is taken together: 512 KiB.
 const BLOCK: usize = 32;
 /// Metres round the camera in which pages are wanted, and seconds ahead of it.
-const ROUND: f32 = 200.0;
+pub const ROUND: f32 = 200.0;
 const AHEAD: f32 = 2.0;
 /// Metres to either side of the way ahead.
 const BESIDE: f32 = 40.0;
@@ -375,11 +375,25 @@ impl Pages {
     /// What to fetch next, most urgent first; returns how many. Looks at one zone a call, so
     /// call it every frame. What it names counts as asked for until its answer comes.
     pub fn plan(&mut self, near: &[Near], from: Vec3, velocity: Vec3, out: &mut [Ask]) -> usize {
+        self.plan_round(near, from, velocity, ROUND, out)
+    }
+    /// The same, with nothing that is further off than `round` metres and not on the way either.
+    pub fn plan_round(
+        &mut self,
+        near: &[Near],
+        from: Vec3,
+        velocity: Vec3,
+        round: f32,
+        out: &mut [Ask],
+    ) -> usize {
         if near.is_empty() || out.is_empty() {
             return 0;
         }
         self.clock = self.clock.wrapping_add(1);
-        for n in near {
+        // Zones that nobody gets to by then have to wait.
+        let reach = format::GROUND_CELL * 0.5 + round + velocity.length() * AHEAD;
+        let comes = |n: &&Near| (from - n.at).with_y(0.0).abs().max_element() <= reach;
+        for n in near.iter().filter(|n| round >= ROUND || comes(n)) {
             if let Some(t) = self.find(n.zone) {
                 self.tables[t].used = self.clock;
                 if self.tables[t].state == State::Wanted {
@@ -435,7 +449,7 @@ impl Pages {
             let (min, max) = (Vec3::from(p.min), Vec3::from(p.max));
             let far = from.distance(from.clamp(min, max));
             let on_the_way = ahead.meets(min, max, 1.0);
-            if far > ROUND && !on_the_way {
+            if far > round && !on_the_way {
                 continue;
             }
             let far = if on_the_way && path.meets(min, max, 1.) {

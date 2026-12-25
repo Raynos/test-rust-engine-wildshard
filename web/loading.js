@@ -232,13 +232,15 @@
   /** All of them. Those that run do so side by side. */
   const every = () => [...first, ...(real ? [p.world] : []), ...(p.moves.state === "wait" ? [] : [p.moves]), ...zones, ...last];
 
-  let zones = [], shaderNames = [], pools = [], slowest = [0, ""], cardName = "", numbers = null;
+  let zones = [], shaderNames = [], pools = [], slowest = [0, ""], cardName = "", takes = "", numbers = null;
   let gone = false, faulty = false, shown = 0, finish = 0, timer = 0, offered = false, asked = false;
   /** What broke off and waits for the server: a zone, or the world file. Only its own bytes end that. */
   const broken = new Map();
   let jobsSeen = 0, toldAt = 0, topRate = 0, frames = 0, lastFrame = 0, pause = 0, back = false, sentToCard = 0, ended = 0, corner = null, machine = "", saved = 0, silent = false;
   /** What of the world is still to come: `{missing, total, rate}`. Null where whole files are loaded first. */
   let rest = null, restTold = false, kindsKnown = false, cameWith = null, restRate = 0, restBroke = false;
+  /** The speed that has held its own since `at`, within a quarter, and how often it was told. */
+  let steady = { rate: 0, at: 0, times: 0, is: false };
   /** This visit downloaded more than the world needs: `{stopped, came, needed, text}`. While it is `stopped`
    *  nothing comes, until the player lets it. */
   let much = null, hadBytes = 0, pausedBox = null;
@@ -377,7 +379,7 @@
       if (restTold || !kindsKnown || !zones.every((z) => z.byPart && z.of)) return;
       const all = zones.reduce((sum, z) => sum + z.of, 0), here = zones.reduce((sum, z) => sum + z.n, 0);
       rest = { missing: all - here, total: all };
-      restRate = line.amount(zones.reduce((sum, z) => sum + (z.cached ? 0 : z.n), 0)).speed(clock());
+      goesAt(line.amount(zones.reduce((sum, z) => sum + (z.cached ? 0 : z.n), 0)).speed(clock()));
       if (!rest.missing && fit) leave();
     },
     /** What has to be here before one can fly early, in bytes: every zone in simple form, and what is seen
@@ -390,7 +392,7 @@
       if (!all.total) return onlyNeeded();
       [rest, restTold] = [all, true];
       news = clock();
-      if (all.rate && !much?.stopped) restRate = restRate ? restRate + (all.rate - restRate) * 0.1 : all.rate;
+      if (all.rate && !much?.stopped) goesAt(all.rate);
       zones.forEach((z, i) => {
         if (!all.zones[2 * i + 1]) return;
         z.rest = [all.zones[2 * i], all.zones[2 * i + 1]];
@@ -758,6 +760,12 @@
     if (typeof data.error === "string") return hear.fail(data.error);
     if (typeof data.machine === "string") machine = data.machine;
     if (typeof data.sharp === "boolean") sharp = data.sharp;
+    if (typeof data.takes === "string") {
+      takes = data.takes.replace(/^pools /, "");
+      // Beside the version, so that a screenshot tells it too: with a smaller size far things are much coarser.
+      const line = document.getElementById("version");
+      if (line) line.textContent = `${line.dataset.is ??= line.textContent} · ${takes.split(",")[0]} pools`;
+    }
     if (typeof data.lost === "string") {
       back = true;
       const why = data.lost.trim().replace(/:$/, "") || "the browser gave no reason";
@@ -858,10 +866,22 @@
     return FILES_FROM + (FILES_TO - FILES_FROM) * (total() ? got() / total() : 0);
   }
 
+  /** So fast the rest of the world comes now. The first files are small and come one by one, so a time made from their
+   *  speed was ten times too long: nobody reads one until the speed has stayed the same for a few seconds. */
+  function goesAt(rate) {
+    if (!rate) return;
+    steady.times++;
+    restRate += (rate - restRate) * Math.max(0.1, 1 / steady.times);
+    const now = clock();
+    if (steady.is) return;
+    if (Math.abs(restRate / steady.rate - 1) > 0.25) [steady.rate, steady.at] = [restRate, now];
+    else steady.is = now - steady.at > 4000;
+  }
+
   /** Milliseconds left, or nothing while there is too little to judge by. */
   function left(now) {
     if (!real || (!total() && !(rest && !reading()))) return null;
-    if (rest?.missing) return restRate ? rest.missing / restRate * 1000 : null;
+    if (rest?.missing) return steady.is && restRate ? rest.missing / restRate * 1000 : null;
     const zone = reading();
     if (zone) {
       // By all the time the files took so far, with the unpacking.
@@ -1016,7 +1036,7 @@
     const line = ([at, text]) => `${(at / 1000).toFixed(3).padStart(8)} ${text}`;
     const latest = log.slice(0, 8), start = oldest.filter((l) => !latest.includes(l));
     const running = every().filter((s) => s.state === "on").map((s) => s.name);
-    return [`build    ${build}`, ...(engine ? [`engine   ${engine}`] : []), `card     ${cardName || "not opened"}`, `address  ${address()}`, `browser  ${navigator.userAgent}`,
+    return [`build    ${build}`, ...(engine ? [`engine   ${engine}`] : []), `card     ${cardName || "not opened"}`, `pools    ${takes || "not chosen"}`, `address  ${address()}`, `browser  ${navigator.userAgent}`,
       `window   ${innerWidth} x ${innerHeight} at ${devicePixelRatio}`,
       `time     ${new Date().toISOString()}, after ${took(clock())}`, `doing    ${gone ? "flying" : running.join(", ") || "starting"}`,
       `quiet    ${took(clock() - news)} since anything new`, ...[...heard.values()].map(([when, text]) => `heard    ${text}, ${took(clock() - when)} ago`),
@@ -1168,7 +1188,7 @@
       // Early on nobody knows yet how much is missing, and the server may refuse all the same.
       if (slower) set(corner, `${HOST} has asked us to slow down. ${missing ? `${mb(missing)} to go, and it` : "It"} goes on by itself.`);
       else if (missing && restBroke) set(corner, `The download broke off, ${mb(missing)} to go. It goes on by itself.`);
-      else if (missing) set(corner, `Loading the world: ${mb(missing)} to go${restRate ? `, ${about(missing / restRate)}` : ""}`);
+      else if (missing) set(corner, `Loading the world: ${mb(missing)} to go${steady.is && restRate ? `, ${about(missing / restRate)}` : ""}`);
       else if (n) set(corner, `Sharpening: ${count(n.coming)} groups to come`);
     }, PAINT_MS);
   }

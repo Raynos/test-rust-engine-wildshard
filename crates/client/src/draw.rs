@@ -36,7 +36,7 @@ use crate::others::Other;
 use crate::params::{Choice, Mode, Params};
 use crate::people::Me;
 use crate::report::{Now, Parts, flag, frame, job, part};
-use crate::share::{Share, Taken};
+use crate::share::Taken;
 use crate::shared::{In, Shared};
 use crate::shown::Shown;
 use crate::source::Recipe;
@@ -690,17 +690,18 @@ impl App {
         });
     }
 
-    /// Fetches what is under who flies low, once the picture is complete. Not on phones, which have no
-    /// memory to spare.
+    /// Fetches what is under who flies low, also while the picture still gets sharp: with a slow line that lasts for
+    /// minutes. Not on phones, which have no memory to spare.
     fn look_below(&mut self, height: f32) {
         self.hear_texts();
         self.take_solids();
         let (Some(w), feet) = (&self.world, &mut self.feet) else {
             return;
         };
-        if !self.phone && self.settled_at.is_some() && w.unsettled() == 0 {
-            let (at, velocity) = (self.camera.at, self.camera.velocity());
-            feet.look_below(w.places(), at, velocity, height, &mut |a| w.ask_solid(a));
+        if !self.phone && (self.flies || self.settled_at.is_some()) {
+            let (at, velocity, calm) = (self.camera.at, self.camera.velocity(), w.unsettled() == 0);
+            let send = &mut |a, waits| w.ask_solid(a, waits);
+            feet.look_below(w.places(), at, velocity, height, calm, send);
         }
     }
 
@@ -714,8 +715,8 @@ impl App {
         };
         let (at, calm) = (self.camera.at, w.unsettled() == 0);
         feet.set_time(self.clock);
-        feet.load(w.places(), at, self.camera.velocity(), calm, dt, &mut |a| {
-            w.ask_solid(a)
+        feet.load(w.places(), at, self.camera.velocity(), calm, dt, &mut |a, waits| {
+            w.ask_solid(a, waits)
         });
         if self.walking && feet.known() == Known::Nothing {
             return self.choose(raf);
@@ -1738,6 +1739,7 @@ async fn restart(app: Rc<RefCell<App>>) {
             a.taken = less;
             a.most_pixels = a.most_pixels.min(less.share.pixels());
             tell(&a.scope, "pools", less.share.name());
+            tell(&a.scope, "takes", &less.says());
             tell(&a.scope, "known", &less.to_remember());
         }
         (state, a.params.clone(), a.groups.clone(), blame)
@@ -1833,10 +1835,13 @@ async fn run(
     let phone = get(data, "phone").is_truthy();
     let known = get(data, "known").as_string();
     let died = get(data, "died").as_string();
-    let share = params
-        .pools
-        .unwrap_or_else(|| Share::fitting(memory, phone, known.as_deref(), died.as_deref()));
-    let mut taken = Taken::new(share, params.clock, known.as_deref());
+    let (mut taken, news) = match params.pools {
+        Some(share) => (Taken::new(share, params.clock, known.as_deref()), None),
+        None => Taken::begin(memory, phone, params.clock, known.as_deref(), died.as_deref()),
+    };
+    if let Some(news) = news {
+        tell(scope, "known", &news);
+    }
     let limits = Limits {
         live: params.cap,
         outstanding: params.compiles,
@@ -1850,14 +1855,15 @@ async fn run(
     let mut size;
     let mut renderer = loop {
         tell(scope, "pools", taken.share.name());
+        tell(scope, "takes", &taken.says());
         size = wanted_size(shared, &params, taken.share.pixels());
         let (canvas, sizes) = (canvas.clone(), taken.share.sizes());
         let (bloom, grades) = (params.bloom, params.real());
         let setup = taken.setup(params.aa);
         match Renderer::open(canvas, sizes, limits, size, bloom, grades, setup).await {
             Ok(r) => break r,
-            Err(e) => match taken.share.less() {
-                Some(less) if gpu::device::too_large(&e) => taken.share = less,
+            Err(e) => match taken.smaller() {
+                Some(less) if gpu::device::too_large(&e) => taken = less,
                 _ => return Err(e),
             },
         }

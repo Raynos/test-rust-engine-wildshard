@@ -13,10 +13,10 @@ const WEB = join(import.meta.dirname, '../../web'), TYPES: Record<string, string
 const HEARS = '<head><script>window.wrong = []; addEventListener("error", (e) => { if (e.message) wrong.push(e.message); }); addEventListener("unhandledrejection", (e) => wrong.push(String(e.reason)));</script>';
 const ENGINE = 'export default async () => {}; export const page_main = () => { window.engine2 = { state: () => "loading", canFly: () => false, overlay() {}, stop() {} }; window.began = true; };';
 
-/** Runs `what` on a fresh page. The map's style waits there until `style()`. */
-async function page(what: (chrome: Chrome, until: (expression: string) => Promise<void>, style: () => void) => Promise<void>) {
+/** Runs `what` on a fresh page. The map's style waits there until `style()`. The first two answers for each of `broken` are an error. */
+async function page(what: (chrome: Chrome, until: (expression: string) => Promise<void>, style: () => void) => Promise<void>, broken: string[] = []) {
   let style = () => {};
-  const free = new Promise<void>((go) => { style = go; });
+  const free = new Promise<void>((go) => { style = go; }), left = new Map(broken.map((f) => [f, 2]));
   const server = createServer(async (ask, answer) => {
     const url = new URL(ask.url!, 'http://x'), file = url.pathname === '/' ? '/index.html' : url.pathname;
     answer.setHeader('cross-origin-opener-policy', 'same-origin').setHeader('cross-origin-embedder-policy', 'require-corp').setHeader('cache-control', 'no-store');
@@ -24,6 +24,7 @@ async function page(what: (chrome: Chrome, until: (expression: string) => Promis
     if (file === '/client.js') return void answer.setHeader('content-type', 'text/javascript').end(ENGINE);
     if (file === '/worker.js') return void answer.end('postMessage({ here: true });');
     if (file === '/client_bg.wasm') return void answer.end();
+    if (left.get(file)) { left.set(file, left.get(file)! - 1); return void answer.writeHead(500).end(); }
     if (file === '/map.css') await free;
     try {
       const body = readFileSync(join(WEB, file));
@@ -79,3 +80,11 @@ test('a menu that goes before the map has its style leaves no map', () => page(a
   await until(STYLED);
   await leftAlone(chrome);
 }));
+
+test('the map comes too when its files were an error at first', () => page(async (chrome, until, style) => {
+  style();
+  await chrome.evaluate(CLICK);
+  await until(STYLED);
+  await until('document.querySelector("#minimap") && document.querySelector("#map")');
+  assert.deepEqual(await chrome.evaluate('wrong'), []);
+}, ['/map.js', '/map.css']));

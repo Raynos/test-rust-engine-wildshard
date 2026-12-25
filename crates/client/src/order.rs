@@ -81,6 +81,13 @@ const HURRIES: f32 = -stream::follow::SLOW_PX;
 /// The rank of the ground and the walls round the player: before all that one sees, or whoever lands hangs in the air.
 /// After a pause that the server asked for, 292 other requests once went first. `Feet` asks for a few pages at a time.
 pub const GROUND: f32 = -1e9;
+/// The same for ground that nobody waits for yet, but that somebody may stand on in a moment.
+pub const GROUND_SOON: f32 = -1e8;
+/// While somebody waits for ground, nothing else begins, so that it has the line to itself, but no longer than so many
+/// seconds: an answer that hangs mustn't hold up the world.
+const ALONE: f64 = 1.5;
+/// Ground never waits until another request ends: it may have so many more at once than anything else.
+const FOR_GROUND: usize = 8;
 /// After so many seconds without coming it counts as new.
 const NEW_AGAIN: f64 = 120.0;
 /// So often in a row may answers for a piece end as if all were well, and bring none.
@@ -303,6 +310,8 @@ pub struct Line {
     /// Requests under way for what is wanted, by number, how much of each is still to come, and whether somebody sees
     /// that it is missing.
     coming: Vec<(u32, u64, bool)>,
+    /// Requests under way for ground that somebody waits for, and when the first of them began.
+    grounds: (Vec<u32>, f64),
     /// The next request would go past the limit.
     full: bool,
     /// Something that was loaded ahead isn't here any more, and is in no line.
@@ -915,10 +924,17 @@ impl Line {
 
     /// Is there a free request, and does the line have room for more?
     fn may_ask(&self, zone: usize, piece: usize, wanted: bool) -> bool {
+        let is_ground = wanted && self.files[zone].wanted[piece] <= GROUND_SOON;
         let most = match self.fronts && wanted {
+            _ if is_ground => REQUESTS[0] + FOR_GROUND,
             true => BESIDE_FRONTS,
             false => REQUESTS[!wanted as usize],
         };
+        let (grounds, since) = &self.grounds;
+        let waits = !grounds.is_empty() && self.now - since < ALONE;
+        if waits && !is_ground && !self.files[zone].stashed[piece] {
+            return false;
+        }
         let coming: u64 = self.coming.iter().map(|c| c.1).sum();
         // What is missing in the picture never waits for that.
         let f = &self.files[zone];
@@ -935,6 +951,8 @@ impl Line {
         let f = &self.files[zone];
         let stashed = f.stashed[piece];
         let is_urgent = self.is_urgent();
+        // All answers under way share the line alike, so what comes along would hold up the ground.
+        let is_ground = wanted && f.wanted[piece] <= GROUND_SOON;
         let gap = match (stashed, is_urgent, wanted) {
             // From the second store nothing comes along that nobody wants.
             (true, ..) => 0,
@@ -944,9 +962,11 @@ impl Line {
         };
         let most = match stashed {
             true => LEAST,
+            _ if is_ground => LEAST.min(left),
             false => self.request_bytes(wanted).min(left),
         };
         let fits = |i: usize| match wanted {
+            true if is_ground => f.wanted[i] <= GROUND_SOON,
             true => f.wanted[i] < f32::INFINITY,
             // The coarse looks go by themselves, or a finer piece would hold them up. All else comes in any case, and
             // what lies side by side comes together.
@@ -1016,6 +1036,12 @@ impl Line {
         }
         self.running[!wanted as usize] += 1;
         self.asked += 1;
+        if wanted && !stashed && f.wanted[from..to].iter().any(|w| *w <= GROUND) {
+            if self.grounds.0.is_empty() {
+                self.grounds.1 = self.now;
+            }
+            self.grounds.0.push(self.asked);
+        }
         if wanted && !stashed {
             let is_seen = f.wanted[piece] < 0.0;
             self.coming
@@ -1212,6 +1238,7 @@ impl Line {
     pub fn over(&mut self, fetch: &Fetch, failed: bool, now: f64) -> f64 {
         self.running[!fetch.wanted as usize] -= 1;
         self.coming.retain(|c| c.0 != fetch.number);
+        self.grounds.0.retain(|n| *n != fetch.number);
         self.on_way -= fetch.bytes.end - fetch.bytes.start;
         let f = &mut self.files[fetch.zone];
         if let Some(t) = f.trial.as_mut().filter(|t| t.number == fetch.number) {
@@ -2231,9 +2258,32 @@ mod tests {
         l.want(0, 130, GROUND);
         assert_eq!(l.next(0.0), None);
         l.pause(false);
-        let first = [0; 2].map(|_| l.next(0.0).unwrap().pieces);
-        assert_eq!(first, [120..121, 130..131]);
-        assert!(l.next(0.0).unwrap().pieces.contains(&20));
+        let first = [0; 2].map(|_| l.next(0.0).unwrap());
+        assert_eq!(first.clone().map(|f| f.pieces), [120..121, 130..131]);
+        // It has the line to itself, unless its answers hang.
+        assert_eq!(l.next(0.0), None);
+        finish(&mut l, &first[0]);
+        assert_eq!(l.next(ALONE - 0.1), None);
+        assert!(l.next(ALONE).unwrap().pieces.contains(&20));
+    }
+
+    #[test]
+    fn ground_comes_by_itself_and_however_much_is_under_way() {
+        let mut l = alike(4000, false);
+        l.set_room(0);
+        l.sharpens(true);
+        l.measured(1e8, 0.1); // so that nothing under way is ever enough
+        l.fronts_first(true);
+        (0..4000).step_by(8).for_each(|i| l.want(0, i, 1.0));
+        assert_eq!(std::iter::from_fn(|| l.next(0.0)).count(), BESIDE_FRONTS);
+        l.fronts_first(false);
+        assert!(std::iter::from_fn(|| l.next(0.0)).count() > 1);
+        // What lies beside it and is wanted for the picture stays out, and more ground comes along.
+        (3001..3006).for_each(|i| l.want(0, i, 1.0));
+        l.want(0, 3003, GROUND_SOON);
+        l.want(0, 3002, GROUND_SOON);
+        assert_eq!(l.next(0.0).unwrap().pieces, 3002..3004);
+        assert_eq!(l.next(0.0), None);
     }
 
     #[test]
