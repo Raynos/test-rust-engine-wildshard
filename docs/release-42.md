@@ -89,7 +89,9 @@ the other changes wins the difference on the slope.
   the graphics card. On the card, 46 more passed
 - 600 walks of 15 seconds in each of the ten zones, on exactly the files that go online: in each zone the same counts as
   with 41, and nobody stuck for good
-- [?play test: one sentence]
+- Played for seven minutes on the finished page, in all ten zones, on foot, on the board and over a slow line: nobody
+  fell through the ground. The page had one error, right after the test cut the line on purpose, as in 41. Ground was late
+  in 2 of 124 looks right after "Fly early" on a line of 10 Mbit/s, as in 41
 - What was measured for phones and small laptops was a page with their pools on one Mac. No real phone was used
 
 ## Known faults
