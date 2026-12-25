@@ -54,18 +54,18 @@ pub const RED: f32 = 25.0;
 /// Of things that look alike, so many are looked at.
 const ALIKE: usize = 6;
 
-type Tri = [Vec3; 3];
-type Colors = [[u8; 4]; 3];
+pub(crate) type Tri = [Vec3; 3];
+pub(crate) type Colors = [[u8; 4]; 3];
 
-struct Part {
-    group: u32,
-    source: u32,
-    flags: u32,
-    leaves: bool,
-    lo: Vec3,
-    hi: Vec3,
-    tris: Vec<Tri>,
-    colors: Vec<Colors>,
+pub(crate) struct Part {
+    pub(crate) group: u32,
+    pub(crate) source: u32,
+    pub(crate) flags: u32,
+    pub(crate) leaves: bool,
+    pub(crate) lo: Vec3,
+    pub(crate) hi: Vec3,
+    pub(crate) tris: Vec<Tri>,
+    pub(crate) colors: Vec<Colors>,
 }
 
 /// The leaves that stand where a thing stands. What they hide in the source isn't missed.
@@ -81,19 +81,19 @@ struct Veil {
 }
 
 #[derive(Clone, Copy)]
-struct Copy {
-    model: u32,
-    batch: u32,
-    to: Affine3A,
-    size: f32,
-    gone: f32,
+pub(crate) struct Copy {
+    pub(crate) model: u32,
+    pub(crate) batch: u32,
+    pub(crate) to: Affine3A,
+    pub(crate) size: f32,
+    pub(crate) gone: f32,
 }
 
 /// A zone file as the engine draws it.
 pub struct Zone {
-    groups: Vec<Group>,
-    models: Vec<Vec<Part>>,
-    copies: Vec<Copy>,
+    pub(crate) groups: Vec<Group>,
+    pub(crate) models: Vec<Vec<Part>>,
+    pub(crate) copies: Vec<Copy>,
     /// Leaves out this share of all coarser clusters, to see that the score notices.
     pub break_one_in: u32,
     /// Everything gets the second look: slow, to prove that nothing is missed otherwise.
@@ -240,7 +240,7 @@ fn mix(v: u32) -> u32 {
     v ^ (v >> 16)
 }
 
-fn bounds(tris: &[Tri]) -> (Vec3, Vec3) {
+pub(crate) fn bounds(tris: &[Tri]) -> (Vec3, Vec3) {
     tris.iter().flatten().fold((Vec3::MAX, Vec3::MIN), |b, p| (b.0.min(*p), b.1.max(*p)))
 }
 

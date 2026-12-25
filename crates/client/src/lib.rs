@@ -48,6 +48,8 @@ pub mod loss;
 pub mod made_up;
 pub mod maps;
 pub mod names;
+#[cfg(any(target_arch = "wasm32", feature = "native"))]
+mod trees;
 pub mod needs;
 pub mod numbers;
 pub mod openings;

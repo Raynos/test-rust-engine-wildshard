@@ -32,6 +32,7 @@ use crate::live::{Around, Live};
 use crate::loss;
 use crate::made_up::MadeUp;
 use crate::names::{NamesOnCard, Scale};
+use crate::trees::TreesOnCard;
 use crate::others::Other;
 use crate::params::{Choice, Mode, Params};
 use crate::people::Me;
@@ -247,6 +248,7 @@ struct App {
     made_up: MadeUp,
     live: Live,
     over_heads: NamesOnCard,
+    trees: TreesOnCard,
     /// How many names one had, and presses of V, and when one began to wave, by `time`.
     named: i32,
     wavings: i32,
@@ -1250,6 +1252,9 @@ impl App {
         if let Some(why) = self.over_heads.go(r, others, here, scale) {
             tell(&self.scope, "warning", &why);
         }
+        if let Some(why) = self.trees.go(r, &self.params, self.world.as_ref()) {
+            tell(&self.scope, "warning", &why);
+        }
         if let Some(w) = &mut self.world
             && r.has_room()
         {
@@ -1832,6 +1837,7 @@ async fn restart(app: Rc<RefCell<App>>) {
             a.hero.new_card();
             a.company.new_card();
             a.over_heads.new_card();
+            a.trees.new_card();
             a.done_seen = 0; // it counts its submits from 1 again
             let loading = a.settled_at.is_none();
             let most_in_flight = most_ahead(&a.params, a.taken.share);
@@ -2035,6 +2041,7 @@ async fn run(
         made_up: MadeUp::default(),
         live: Live::default(),
         over_heads: NamesOnCard::default(),
+        trees: TreesOnCard::default(),
         named: 0,
         wavings: shared.load(In::Wave),
         waved: None,

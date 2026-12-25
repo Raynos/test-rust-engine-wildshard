@@ -386,6 +386,24 @@ impl World {
         }
     }
 
+    /// The trees of the zone that the pictures were taken in learn which of their models stay away while they wear one.
+    fn wear(&self, r: &Renderer, kind: usize, first: u32) {
+        let Some(trees) = r.far_trees.as_ref().filter(|_| self.kinds[kind].name.starts_with("pine-hollow")) else { return };
+        let mut rows: Vec<ModelRow> = self.kinds[kind].facts.models.clone();
+        for (i, m) in rows.iter_mut().enumerate() {
+            m.tree |= trees.file.mark(i as u32);
+        }
+        r.pools.write_models(first, &rows);
+    }
+
+    pub fn wear_pictures(&self, r: &Renderer) {
+        for (n, k) in self.kinds.iter().enumerate() {
+            if let Some(rows) = &k.at.models {
+                self.wear(r, n, rows[0].first);
+            }
+        }
+    }
+
     /// Writes what a kind needs on a rung. False if that takes more than this frame, and nothing if
     /// there is no room for it.
     fn fill_seat(&mut self, r: &mut Renderer, s: Seat) -> Option<bool> {
@@ -403,6 +421,7 @@ impl World {
                 let rows = self.tables.models.sit(s.seat, s.turn, needs).ok()?;
                 let models: &[ModelRow] = &f.models;
                 r.pools.write_models(rows[0].first, models);
+                self.wear(r, n, rows[0].first);
                 r.pools.write_part_shapes(rows[1].first, &f.parts);
                 self.kinds[n].at.models = Some(rows);
                 self.tables.change(s.content, false);

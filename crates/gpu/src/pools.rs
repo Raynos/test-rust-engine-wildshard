@@ -10,6 +10,7 @@ use web_sys::{
 };
 
 use crate::device::Gpu;
+use crate::far_trees;
 use crate::gently::{first_use, first_use_of_tiles};
 use crate::js::{message, obj, set};
 use crate::sun_picture::{all_strips, depth_texture};
@@ -43,6 +44,8 @@ pub struct Pools {
     parts: GpuBuffer,
     spots: GpuBuffer,
     chores: GpuBuffer,
+    /// Trees that wear a picture: `FarTrees` in wgsl/far_trees.wgsl.
+    pub(crate) far_trees: GpuBuffer,
     jobs: GpuBuffer,
     fields: GpuBuffer,
     lamps: GpuBuffer,
@@ -218,6 +221,7 @@ impl Pools {
         let parts = store("model parts", sizes.parts, size_of::<PartRow>(), 0)?;
         let spots = store("copies", sizes.spots, 16, 0)?;
         let chores = store("copies' parts", sizes.chores, 16, 0)?;
+        let far_trees = store("far trees", 1, (far_trees::HEAD + far_trees::ROOM * 8) as usize, INDIRECT)?;
         let jobs = store("field jobs", sizes.jobs, size_of::<FieldJob>(), 0)?;
         let fields = store("fields", sizes.field_words, 4, 0)?;
         let lamps = store("lamps", sizes.lamps, size_of::<LampRow>(), 0)?;
@@ -399,6 +403,7 @@ impl Pools {
                 (&instances, rw),
                 (&steps.chores, rw),
                 (&steps.spots, ro),
+                (&far_trees, rw),
             ]),
             step(&[
                 (&chores, ro),
@@ -469,6 +474,7 @@ impl Pools {
             parts,
             spots,
             chores,
+            far_trees,
             jobs,
             fields,
             lamps,

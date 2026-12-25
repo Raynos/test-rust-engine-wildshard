@@ -1,0 +1,428 @@
+//! Far trees as pictures: how much there is to win, and the pictures themselves.
+
+use crate::sheet::{Zone, bounds};
+use format::lod::K_OVER_LIMIT;
+use format::{NONE, lod::distance};
+use glam::{Vec3, vec3};
+use std::collections::BTreeMap;
+
+/// Where somebody stands and looks.
+pub struct Eye {
+    pub at: Vec3,
+    pub yaw: f32,
+    pub pitch: f32,
+    pub rows: f32,
+    pub wide: f32,
+}
+
+impl Eye {
+    /// Pixels of a metre that is one metre away, at 60 degrees from top to bottom.
+    pub fn focal(&self) -> f32 {
+        self.rows * 0.5 / 30f32.to_radians().tan()
+    }
+    fn axes(&self) -> [Vec3; 3] {
+        let (sy, cy) = self.yaw.sin_cos();
+        let (sp, cp) = self.pitch.sin_cos();
+        let forward = vec3(-sy * cp, sp, -cy * cp);
+        let right = vec3(cy, 0.0, -sy);
+        [right, right.cross(forward), forward]
+    }
+    pub fn sees(&self, at: Vec3, ball: f32) -> bool {
+        let [r, u, f] = self.axes();
+        let v = at - self.at;
+        let (x, y, z) = (v.dot(r).abs(), v.dot(u).abs(), v.dot(f));
+        let (ty, tx) = (30f32.to_radians().tan(), 30f32.to_radians().tan() * self.wide / self.rows);
+        z > -ball && (x - z * tx) / (1.0 + tx * tx).sqrt() < ball && (y - z * ty) / (1.0 + ty * ty).sqrt() < ball
+    }
+}
+
+/// What a view draws, without anything that hides: by height on the screen in pixels, copies, clusters and triangles.
+pub fn count(z: &Zone, eye: &Eye) {
+    let near = eye.rows / 1964.0;
+    let drawn = |group: u32, from: Vec3| {
+        let g = &z.groups[group as usize];
+        distance(g.sphere, from.to_array()) < g.error * K_OVER_LIMIT * near
+    };
+    let edges = [20.0, 30.0, 40.0, 60.0, 80.0, 120.0, 200.0, 1e9];
+    let ways = [120.0, 160.0, 240.0, 300.0, 360.0, 450.0, 1e9];
+    // [copies, clusters, triangles, share of the picture covered by their boxes]
+    let mut by_high = [[0f64; 4]; 8];
+    let mut by_way = [[0f64; 4]; 7];
+    let mut by_model = BTreeMap::<u32, [f64; 6]>::new();
+    let mut others = [[0f64; 4]; 7];
+    let boxes: Vec<(Vec3, Vec3)> = z.models.iter().map(|m| m.iter().fold((Vec3::MAX, Vec3::MIN), |b, p| (b.0.min(p.lo), b.1.max(p.hi)))).collect();
+    let mut merged = 0;
+    for c in &z.copies {
+        let parts = &z.models[c.model as usize];
+        let (lo, hi) = boxes[c.model as usize];
+        let middle = c.to.transform_point3((lo + hi) / 2.0);
+        let ball = (hi - lo).length() / 2.0 * c.size;
+        if !drawn(c.batch, eye.at) {
+            merged += 1;
+            continue;
+        }
+        let away = middle.distance(eye.at);
+        if (c.gone > 0.0 && away > c.gone) || !eye.sees(middle, ball) {
+            continue;
+        }
+        let here = c.to.inverse().transform_point3(eye.at);
+        let (mut clusters, mut tris) = (0, 0);
+        for p in parts {
+            if drawn(p.group, here) && (p.source == NONE || !drawn(p.source, here)) {
+                clusters += 1;
+                tris += p.tris.len();
+            }
+        }
+        let high = (hi.y - lo.y) * c.size * eye.focal() / away;
+        let wide = (hi.x - lo.x).max(hi.z - lo.z) * c.size * eye.focal() / away;
+        let add = [1.0, clusters as f64, tris as f64, (high * wide) as f64 / (eye.rows * eye.wide) as f64];
+        let tree = parts.iter().any(|p| p.leaves);
+        let w = ways.iter().position(|&e| away < e).unwrap();
+        let list = if tree { &mut by_way[w] } else { &mut others[w] };
+        (0..4).for_each(|k| list[k] += add[k]);
+        if tree {
+            let h = edges.iter().position(|&e| high < e).unwrap();
+            (0..4).for_each(|k| by_high[h][k] += add[k]);
+        }
+        let m = by_model.entry(c.model).or_default();
+        m[0] += 1.0;
+        m[1] += tris as f64;
+        if away > 240.0 {
+            m[2] += 1.0;
+            m[3] += tris as f64;
+        }
+        if high < 60.0 {
+            m[4] += 1.0;
+            m[5] += tris as f64;
+        }
+    }
+    println!("{merged} of {} copies are part of the land from here", z.copies.len());
+    let table = |name: &str, ends: &[f32], rows: &[[f64; 4]]| {
+        println!("{name:>12} {:>8} {:>9} {:>11} {:>8} {:>8}", "copies", "clusters", "triangles", "each", "screens");
+        for (e, r) in ends.iter().zip(rows) {
+            println!("{:>12} {:>8} {:>9} {:>11} {:>8.0} {:>8.2}", format!("< {e:.0}"), r[0], r[1], r[2], r[2] / r[0].max(1.0), r[3]);
+        }
+    };
+    table("trees, px", &edges, &by_high);
+    table("trees, m", &ways, &by_way);
+    table("rest, m", &ways, &others);
+    // The land's own shape.
+    let mut land = [[0f64; 4]; 7];
+    for p in &z.models[0] {
+        if !drawn(p.group, eye.at) || !(p.source == NONE || !drawn(p.source, eye.at)) {
+            continue;
+        }
+        for t in p.tris.iter() {
+            let (lo, hi) = bounds(std::slice::from_ref(t));
+            let middle = (lo + hi) / 2.0;
+            if eye.sees(middle, (hi - lo).length() / 2.0) {
+                let w = ways.iter().position(|&e| middle.distance(eye.at) < e).unwrap();
+                land[w][2] += 1.0;
+                land[w][0] += p.leaves as u32 as f64;
+            }
+        }
+    }
+    println!("the land's own (copies: triangles of leaves)");
+    table("land, m", &ways, &land);
+    let mut list: Vec<_> = by_model.into_iter().collect();
+    list.sort_by(|a, b| b.1[3].total_cmp(&a.1[3]));
+    println!("{:>6} {:>7} {:>9} | {:>7} {:>9} | {:>7} {:>9} | m high, all steps' triangles, leaves", "model", "copies", "triangles", "> 240 m", "triangles", "< 60 px", "triangles");
+    for (m, v) in list.iter().take(40) {
+        let (lo, hi) = boxes[*m as usize];
+        let finest: usize = z.models[*m as usize].iter().filter(|p| p.source == NONE).map(|p| p.tris.len()).sum();
+        println!("{m:>6} {:>7} {:>9} | {:>7} {:>9} | {:>7} {:>9} | {:.1} {finest} {}", v[0], v[1], v[2], v[3], v[4], v[5], hi.y - lo.y, z.models[*m as usize].iter().any(|p| p.leaves));
+    }
+}
+
+/// A kind of tree: models that stand together in the same places. The picture is taken of the finest wood and the finest
+/// crown among them; the one that is drawn furthest away carries it, and the others stay away while it stands there.
+pub struct Kind {
+    pub carrier: u32,
+    pub others: Vec<u32>,
+    pub seen: Vec<u32>,
+    pub copies: usize,
+}
+
+pub fn kinds(z: &Zone, least: usize) -> Vec<Kind> {
+    let mut places = BTreeMap::<[i32; 3], Vec<u32>>::new();
+    for c in &z.copies {
+        let at = c.to.translation;
+        places.entry([at.x, at.y, at.z].map(|v| (v * 100.0).round() as i32)).or_default().push(c.model);
+    }
+    let mut sets = BTreeMap::<Vec<u32>, usize>::new();
+    for mut list in places.into_values() {
+        list.sort_unstable();
+        list.dedup();
+        *sets.entry(list).or_default() += 1;
+    }
+    let gone = |m: u32| z.copies.iter().find(|c| c.model == m).map_or(0.0, |c| if c.gone > 0.0 { c.gone } else { 1e9 });
+    let leaves = |m: u32| z.models[m as usize].iter().any(|p| p.leaves);
+    let finest = |m: u32| z.models[m as usize].iter().filter(|p| p.source == NONE).map(|p| p.tris.len()).sum::<usize>();
+    let mut out = Vec::new();
+    for (list, copies) in sets.into_iter().filter(|s| s.1 >= least) {
+        let (crowns, wood): (Vec<u32>, Vec<u32>) = list.iter().partition(|&&m| leaves(m));
+        let high = list.iter().flat_map(|&m| &z.models[m as usize]).fold(0f32, |h, p| h.max(p.hi.y));
+        println!("{copies} places: crowns {:?}, rest {:?}, {high:.1} m high", crowns.iter().map(|&m| (m, finest(m), gone(m))).collect::<Vec<_>>(), wood.iter().map(|&m| (m, finest(m), gone(m))).collect::<Vec<_>>());
+        if high < 6.0 || crowns.is_empty() || wood.len() < 2 {
+            continue;
+        }
+        let carrier = *list.iter().max_by(|a, b| gone(**a).total_cmp(&gone(**b)).then(finest(**b).cmp(&finest(**a)))).unwrap();
+        let most = |of: &[u32]| *of.iter().max_by_key(|&&m| finest(m)).unwrap();
+        out.push(Kind { carrier, others: list.iter().copied().filter(|&m| m != carrier).collect(), seen: vec![most(&crowns), most(&wood)], copies });
+    }
+    out
+}
+
+/// What a point has besides its place.
+#[derive(Clone, Copy, Default)]
+struct Look {
+    color: [f32; 3],
+    glow: f32,
+    nrm: Vec3,
+    light: [f32; 2],
+    /// 1 for what has its light in its colour already, as crowns do.
+    done: f32,
+}
+
+type Seen = ([Vec3; 3], [Look; 3]);
+
+fn read(file: &[u8], wanted: &[u32]) -> Result<BTreeMap<u32, Vec<Seen>>, String> {
+    use format::{Page, Shard, page_kind, point};
+    let say = |e| format!("{e:?}");
+    let s = Shard::parse(file).map_err(say)?;
+    let raw = s.decode_all_pages().map_err(say)?;
+    let mut words = vec![0u128; raw.len().div_ceil(16)];
+    bytemuck::cast_slice_mut::<u128, u8>(&mut words)[..raw.len()].copy_from_slice(&raw);
+    let bytes: &[u8] = bytemuck::cast_slice(&words);
+    let mut out = BTreeMap::<u32, Vec<Seen>>::new();
+    let mut unlit = BTreeMap::<u32, [usize; 2]>::new();
+    for (i, _) in s.tables.pages.iter().enumerate().filter(|e| e.1.kind == page_kind::GEOMETRY) {
+        let p = Page::parse(&bytes[i * format::PAGE_SIZE..][..format::PAGE_SIZE]).map_err(say)?;
+        for c in p.clusters.iter().filter(|c| c.source == NONE) {
+            let Some(g) = s.tables.groups.get(c.group) else { continue };
+            if !wanted.contains(&(g.model as u32)) {
+                continue;
+            }
+            unlit.entry(g.model as u32).or_default()[(c.flags & 4 != 0) as usize] += 1;
+            let scale = 2f32.powi(-(c.grid_log2 as i32));
+            let point = |v: u8| &p.points[c.first_point as usize + v as usize];
+            let at = |v: u8| Vec3::from(c.origin) + Vec3::from(point(v).pos().map(|v| v as f32)) * scale;
+            let look = |v: u8| {
+                let [r, g, b, a] = point(v).color();
+                Look {
+                    color: [r, g, b].map(point::decode_channel),
+                    glow: point::decode_glow(a),
+                    nrm: point::decode_normal(point(v).normal()).into(),
+                    light: point(v).light().map(|l| l as f32 / 255.0),
+                    done: (c.flags & 4 != 0) as u32 as f32,
+                }
+            };
+            for t in &p.triangles[c.first_triangle as usize..][..c.triangle_count as usize] {
+                let t = [t[0], t[1], t[2]];
+                out.entry(g.model as u32).or_default().push((t.map(at), t.map(look)));
+            }
+        }
+    }
+    println!("lit and finished clusters: {unlit:?}");
+    Ok(out)
+}
+
+/// Pixels of one picture, how many go round a tree, and how many times as fine they are drawn first.
+pub const TILE: [usize; 2] = [128, 256];
+pub const ROUND: usize = 8;
+const FINE: usize = 4;
+/// From so far above the ground they are taken.
+pub const ABOVE: f32 = 0.10;
+const LEVELS: usize = 6;
+
+/// One pixel of a picture: how much of it is tree, and the sums of what is there.
+#[derive(Clone, Copy, Default)]
+struct Texel {
+    cover: f32,
+    color: [f32; 3],
+    glow: f32,
+    nrm: Vec3,
+    light: [f32; 2],
+    done: f32,
+}
+impl Texel {
+    fn mean(of: &[Texel]) -> Texel {
+        let k = 1.0 / of.len() as f32;
+        let mut out = Texel::default();
+        for t in of {
+            out.cover += t.cover * k;
+            (0..3).for_each(|i| out.color[i] += t.color[i] * k);
+            out.glow += t.glow * k;
+            out.nrm += t.nrm * k;
+            out.done += t.done * k;
+            (0..2).for_each(|i| out.light[i] += t.light[i] * k);
+        }
+        out
+    }
+}
+
+/// `PIC1`, then the numbers of kinds, a tile's width and height, views and levels, `ABOVE`. For each kind 16 words: the
+/// middle's height, half the width, half the height, the carrier, how many others, and up to eleven of them. Then for each
+/// level each kind's row of tiles: r, g, b as roots and the cover; then the same way the normal, sun and sky; then the glow.
+pub fn bake(file: &[u8], kinds: &[Kind]) -> Result<(Vec<u8>, Vec<(usize, usize, Vec<u8>)>), String> {
+    let wanted: Vec<u32> = kinds.iter().flat_map(|k| k.seen.iter().copied()).collect();
+    let models = read(file, &wanted)?;
+    let mut out = b"PIC1".to_vec();
+    let put = |out: &mut Vec<u8>, v: u32| out.extend(v.to_le_bytes());
+    for n in [kinds.len(), TILE[0], TILE[1], ROUND, LEVELS] {
+        put(&mut out, n as u32);
+    }
+    put(&mut out, ABOVE.to_bits());
+    let mut rows = Vec::new();
+    for k in kinds {
+        let tris: Vec<Seen> = k.seen.iter().flat_map(|m| models[m].iter().copied()).collect();
+        let points = || tris.iter().flat_map(|t| t.0);
+        let wide = points().map(|p| p.x.hypot(p.z)).fold(0.0, f32::max) * 1.02;
+        let (lo, hi) = points().fold((f32::MAX, f32::MIN), |b, p| (b.0.min(p.y), b.1.max(p.y)));
+        let middle = (lo + hi) / 2.0;
+        // Seen from a little above, its foot and its tip reach out by its width as well.
+        let half = ((hi - lo) / 2.0 * ABOVE.cos() + wide * ABOVE.sin()) * 1.01;
+        println!("carrier {}: {} copies, {} triangles, {:.1} m wide, {lo:.1} to {hi:.1} m high", k.carrier, k.copies, tris.len(), 2.0 * wide);
+        for v in [middle.to_bits(), wide.to_bits(), half.to_bits(), k.carrier, k.others.len() as u32] {
+            put(&mut out, v);
+        }
+        for i in 0..11 {
+            put(&mut out, k.others.get(i).copied().unwrap_or(0));
+        }
+        let mut row = vec![Texel::default(); TILE[0] * ROUND * TILE[1]];
+        for view in 0..ROUND {
+            for (y, line) in one(&tris, view, middle, wide, half).chunks(TILE[0]).enumerate() {
+                row[(y * ROUND + view) * TILE[0]..][..TILE[0]].copy_from_slice(line);
+            }
+        }
+        rows.push(row);
+    }
+    // Every level, each from the finest. A level's cover is raised until as much of it is over a half as there is tree.
+    let mut pictures = Vec::new();
+    let (mut a, mut b, mut c) = (Vec::new(), Vec::new(), Vec::new());
+    for level in 0..LEVELS {
+        let step = 1 << level;
+        let [w, h] = [TILE[0] * ROUND / step, TILE[1] / step];
+        for row in &rows {
+            let full = TILE[0] * ROUND;
+            let mut now: Vec<Texel> = Vec::with_capacity(w * h);
+            for y in 0..h {
+                for x in 0..w {
+                    let of: Vec<Texel> = (0..step * step).map(|i| row[(y * step + i / step) * full + x * step + i % step]).collect();
+                    now.push(Texel::mean(&of));
+                }
+            }
+            let up: Vec<f32> = (0..ROUND)
+                .map(|v| {
+                    let tile = w / ROUND;
+                    let mut list: Vec<f32> = (0..h).flat_map(|y| (0..tile).map(move |x| (x, y))).map(|(x, y)| now[y * w + v * tile + x].cover).collect();
+                    let there = list.iter().sum::<f32>().round() as usize;
+                    list.sort_by(|a, b| b.total_cmp(a));
+                    0.5 / list.get(there).copied().unwrap_or(0.5).clamp(0.12, 0.88)
+                })
+                .collect();
+            // Holes next to leaves take their colours, or the filter would blend in black.
+            let mut filled = now.clone();
+            for _ in 0..4 {
+                let from = filled.clone();
+                for y in 0..h {
+                    for x in 0..w {
+                        if from[y * w + x].cover > 0.0 {
+                            continue;
+                        }
+                        let tile = w / ROUND;
+                        let near: Vec<Texel> = (-1i32..=1).flat_map(|dy| (-1i32..=1).map(move |dx| (x as i32 + dx, y as i32 + dy)))
+                            .filter(|&(nx, ny)| nx >= 0 && ny >= 0 && (nx as usize) < w && (ny as usize) < h && nx as usize / tile == x / tile)
+                            .map(|(nx, ny)| from[ny as usize * w + nx as usize])
+                            .filter(|t| t.cover > 0.0)
+                            .collect();
+                        if !near.is_empty() {
+                            filled[y * w + x] = Texel::mean(&near);
+                        }
+                    }
+                }
+            }
+            for (i, (t, own)) in filled.iter().zip(&now).enumerate() {
+                let k = 1.0 / t.cover.max(1e-6);
+                let cover = (own.cover * up[i % w / (w / ROUND)]).min(1.0);
+                a.extend(t.color.map(|v| point_root(v * k)));
+                a.push((cover * 255.0).round() as u8);
+                let n = format::point::encode_normal(t.nrm.normalize_or(Vec3::Y).to_array()).map(|v| (v as i32 + 127) as u8);
+                b.extend(n);
+                b.extend(t.light.map(|v| (v * k * 255.0).round().min(255.0) as u8));
+                c.push(format::point::encode_glow(t.glow / bright(t.color).max(1e-6)));
+                c.push((t.done * k * 255.0).round().min(255.0) as u8);
+            }
+        }
+        if level == 0 {
+            pictures.push((w, h * rows.len(), a.clone()));
+            pictures.push((w, h * rows.len(), b.clone()));
+        }
+    }
+    out.extend(a);
+    out.extend(b);
+    out.extend(c);
+    Ok((out, pictures))
+}
+
+/// How bright a colour is. A pixel keeps the mean of what glows, and not of how many times its colour each part does.
+fn bright(c: [f32; 3]) -> f32 {
+    c[0] * 0.2126 + c[1] * 0.7152 + c[2] * 0.0722
+}
+
+fn point_root(v: f32) -> u8 {
+    format::point::encode_channel(v)
+}
+
+/// The tree from one side, a row of pixels after the other from the top.
+fn one(tris: &[Seen], view: usize, middle: f32, wide: f32, half: f32) -> Vec<Texel> {
+    let turn = view as f32 / ROUND as f32 * std::f32::consts::TAU;
+    let (w, h) = (TILE[0] * FINE, TILE[1] * FINE);
+    let to_eye = vec3(turn.sin() * ABOVE.cos(), ABOVE.sin(), turn.cos() * ABOVE.cos());
+    let right = vec3(turn.cos(), 0.0, -turn.sin());
+    let up = to_eye.cross(right);
+    let mut depth = vec![f32::MIN; w * h];
+    let mut fine = vec![Texel::default(); w * h];
+    for (t, l) in tris {
+        let p = t.map(|p| {
+            let p = p - Vec3::Y * middle;
+            vec3((p.dot(right) / wide * 0.5 + 0.5) * w as f32, (0.5 - p.dot(up) / half * 0.5) * h as f32, p.dot(to_eye))
+        });
+        let area = (p[1] - p[0]).truncate().perp_dot((p[2] - p[0]).truncate());
+        if area.abs() < 1e-9 {
+            continue;
+        }
+        let face = (t[1] - t[0]).cross(t[2] - t[0]).dot(to_eye);
+        let (lo, hi) = p.iter().fold((Vec3::MAX, Vec3::MIN), |b, v| (b.0.min(*v), b.1.max(*v)));
+        for y in (lo.y - 0.5).ceil().max(0.0) as usize..((hi.y + 0.5).floor().max(0.0) as usize).min(h) {
+            for x in (lo.x - 0.5).ceil().max(0.0) as usize..((hi.x + 0.5).floor().max(0.0) as usize).min(w) {
+                let at = glam::vec2(x as f32 + 0.5, y as f32 + 0.5);
+                let part = |a: usize, b: usize| (p[b].truncate() - p[a].truncate()).perp_dot(at - p[a].truncate()) / area;
+                let k = [part(1, 2), part(2, 0), part(0, 1)];
+                if k.iter().any(|v| *v < 0.0) {
+                    continue;
+                }
+                let z = k[0] * p[0].z + k[1] * p[1].z + k[2] * p[2].z;
+                let i = y * w + x;
+                if z <= depth[i] {
+                    continue;
+                }
+                depth[i] = z;
+                let mix = |f: &dyn Fn(&Look) -> f32| (0..3).map(|j| k[j] * f(&l[j])).sum::<f32>();
+                let mut nrm = l[0].nrm * k[0] + l[1].nrm * k[1] + l[2].nrm * k[2];
+                if face < 0.0 {
+                    nrm = -nrm;
+                }
+                fine[i] = Texel { cover: 1.0, color: [0, 1, 2].map(|c| mix(&|l| l.color[c])), glow: mix(&|l| l.glow * bright(l.color)), done: l[0].done, nrm: nrm.normalize_or_zero(), light: [0, 1].map(|c| mix(&|l| l.light[c])) };
+            }
+        }
+    }
+    let mut out = Vec::with_capacity(TILE[0] * TILE[1]);
+    for y in 0..TILE[1] {
+        for x in 0..TILE[0] {
+            let of: Vec<Texel> = (0..FINE * FINE).map(|i| fine[(y * FINE + i / FINE) * w + x * FINE + i % FINE]).collect();
+            out.push(Texel::mean(&of));
+        }
+    }
+    out
+}
