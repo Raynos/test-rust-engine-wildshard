@@ -1347,3 +1347,8 @@ some 40 to 70 m of the player as near shade, and leaves it dark. Ours counts onl
   corners are and from where on. They stand in the page now (`FRAMES` in
   `crates/client/src/world.rs`), fitted to the originals. They belong into the zone's file,
   so that whoever writes a zone can set them. `SHADE` and `SHADOWS` beside them as well.
+- **Signal Dunes, the foot of the dome house:** seen from -32, -4, 50 (the far picture),
+  the tops of two or three footing stones show as a flat grey-blue strip along the
+  wall. The original's ground covers them. Release 41 has them at the same place, only
+  dark; with the shade of release 43 they are easier to see. One house looked at. Why the
+  ground lies lower there wasn't looked into.
