@@ -92,6 +92,9 @@ Dunes gets new shader texts, and the eight other zones keep their files.
   list
 - **Some ends of the hay's stalks can look black on small graphics cards**, because the shadow picture is coarser there.
   This is worked out, not seen
+- **From 250 m on the village loses a few more thin parts than in 43**, most about a pixel wide. Of all models, 43 lose a
+  clear part by 500 m (35 in 43) and 106 by 1 km (93 in 43). The new well is among them from 512 m, the signpost from
+  729 m. Nearer than 250 m nothing changed
 - [? what else isn't fully met]
 
 ## Not in, though it was on the list
