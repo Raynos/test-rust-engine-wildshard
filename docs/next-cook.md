@@ -1403,3 +1403,11 @@ them near by already. Goes together with 31, the same straws. **Proof it needs:*
   69 %; ours come to 74 % and 84 %. To do: leave the colour whole and take the missing part off
   the sky's light alone, where `SKYLIGHT` in `shaders/light.ts` gives it back. Only text of
   shaders changes. Worked out from the source, not tried yet.
+
+### 44. The gap check says nothing where its picture would be too large
+
+`crates/cook/src/gaps.rs` looks from nine sides for gaps that a coarser step tears into narrow things. Where such a
+picture would have more than 16.8 million spots it skips that side and finds no gap. Counted on 25 December: 895 of some
+80,000 looks in Signal Dunes, 3 in the Village, none in Glowfen. A coarser look at each found no gap.
+**Cure:** the coarser look instead of none, and the cook says at its end how many looks were coarser or skipped.
+**Proof it needs:** the count for all ten zones, and which steps change.
