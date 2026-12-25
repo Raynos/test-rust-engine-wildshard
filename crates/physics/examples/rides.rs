@@ -36,6 +36,19 @@ impl Rng {
     }
 }
 
+/// Whether somebody on foot gets 3 m away from there, to a place outside of everything, in one of 16 ways of 2 s.
+fn gets_out(touch: &Touch, near: &[Near], from: Walker) -> bool {
+    (0..16).any(|k| {
+        let (mut w, (s, c)) = (from, ((k % 8) as f32 * std::f32::consts::FRAC_PI_4).sin_cos());
+        (0..(2.0 / DT) as u32).any(|step| {
+            let wish = Wish { way: Vec3::new(c, 0.0, s), run: true, jump: k > 7 && step % 60 == 0, ..Default::default() };
+            w.go(touch, near, wish, DT + 1e-6);
+            let far = (w.feet() - from.feet()).with_y(0.0).length() > 3.0;
+            far && w.counts.rescued == from.counts.rescued && !touch.inside(near, w.feet() + Vec3::Y * (TALL * 0.5))
+        })
+    })
+}
+
 struct Loader<'a> {
     file: &'a Zone,
     solid: Solid<'a>,
@@ -149,6 +162,7 @@ fn main() {
     let (mut on_time, mut fast, mut freed) = (0.0, 0, 0);
     // How often somebody got off, was inside something then or fell out of the world, and how often it leapt.
     let (mut offs, mut off_inside, mut off_fell, mut leaps) = (0, 0, 0, 0);
+    let (mut off_walked, mut off_held) = (0u32, 0u32);
     // How often there was no room, and the longest that anybody looked for some, in seconds.
     let (mut stay, mut off_slow) = (0, 0.0f64);
     // Metres up, and the deepest water that it stood in.
@@ -212,13 +226,13 @@ fn main() {
                         if s % 6 == 0 && !was_in && touch.inside(&near, at + Vec3::Y * (TALL * 0.5))
                         {
                             was_in = true;
-                            println!(
-                                "  gets off into something at {at:.2}, off at {:.2}",
-                                r.feet()
-                            );
+                            // Set down in it, or walked into it, as through the open back of a cliff.
+                            let (how, out) = (if s == 0 { "gets off into" } else { "walks into" }, gets_out(&touch, &near, w));
+                            off_inside += u32::from(s == 0);
+                            (off_walked, off_held) = (off_walked + u32::from(s > 0), off_held + u32::from(!out));
+                            println!("  {how} something at {at:.2}, off at {:.2}, gets out again: {out}", r.feet());
                         }
                     }
-                    off_inside += was_in as u32;
                     off_fell += w.counts.rescued;
                     // Up into the saddle as in the game: as far as there is room.
                     let head = Body::ball(0.3);
@@ -367,7 +381,8 @@ fn main() {
     if mount.paces.is_some() {
         println!(
             "{leaps} jumps, {climbed:.0} m up, {deepest:.2} m of water at most; got off and on {offs} times: \
-             {off_inside} into something, {off_fell} fell out of the world, {stay} found no room and stayed up, \
+             {off_inside} into something, {off_walked} walked into something right after, {off_held} of these didn't get \
+             out again, {off_fell} fell out of the world, {stay} found no room and stayed up, \
              {:.1} ms at most to look for it",
             off_slow * 1e3
         );
