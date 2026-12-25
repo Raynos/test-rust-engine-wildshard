@@ -125,12 +125,25 @@ on 25 December against release 40, the files online: page `f1eb4ca8`, engine
       walking and running. Cratefall's hw_scramble, the one that was wrong on
       40, has a foot 0.6 m lower: its last step down is 0.25 m instead of
       0.83. With release 40's list the same check still calls it wrong.
-      27 more starts, on six ladders, have no room to stand and weren't
-      played. On two of the six, ladderB and eyrie-3, that is every start at
-      a run.
+      27 more starts, on six ladders, have no room to stand. So people came to
+      those six from the ground round them, round corners and with a jump where
+      one is needed, and climbed up and down: 658 at a run, 700 at a walk.
+      1,270 came out right. 54 never got to the ladder. 34 got stuck on the
+      way down, on three climbing walls: 26 on hw_scramble in Cratefall, 8 on
+      eyrie-2 and eyrie-3 in Nalati. They hang there as long as they press S;
+      a jump or going back up helps, and nobody is lost. The places are on
+      release 44's list. A drop of up to 1 m at the foot counts as a step in
+      this count, not 0.7 m as in the table: 48 runners stepped down 0.7 to
+      1 m at the two eyries. Broken on purpose, with nothing marked to climb,
+      none come out right.
       All heroes have one body: nothing in the walker or in what moves it
       knows who one is.
-      Missing: the film from the page, all 28 up and down, nine heroes.
+      The film from the page, on release 42, has 6 of the 28 so far, all in
+      Brasscap, right up and down with the spirit, Rook and the Rider; 36
+      pictures looked at. A hero who goes back over the head on purpose turns
+      it red.
+      Missing: the cure for the three walls, and the film of the other 22 with
+      the other six heroes.
 - [ ] **Lifts keep you,** wherever you stand on them. Proof: ten rounds each in
       the real zones from places all over the deck, its edges too: standing,
       walking, running, on the board and jumping on late; no head in a beam;
@@ -154,12 +167,12 @@ on 25 December against release 40, the files online: page `f1eb4ca8`, engine
       Missing:
       - The cure in the walker. It is written and green in the lift tests, but
         not online: nobody hangs on a ledge that a lift goes down past, or
-        walks onto one. It comes with release 43.
+        walks onto one. It comes with release 44.
       - The 704 rides again with that cure, and the root-lift's 64 before and
         after, by the three rules.
       - Why two runners ended on the roof of the whisper-lift's cage.
       - Two boards that slide off the root-lift's rim while it rests.
-      - The film from the page, all 11 lifts, on release 43.
+      - The film from the page, all 11 lifts, on release 44.
 - [ ] **Nobody gets stuck.** Proof: 600 random walks in each zone end free, and
       no open passage is closed.
       Release 40, the files online, 600 walks in each of the ten zones, among
@@ -251,7 +264,13 @@ branches of its own.
 - [ ] **An app with an icon** that starts with a double click, with the world
       inside. Proof: it starts on this Mac with the network off. For other
       Macs it needs a signing key, which only Jake can give.
-      Missing: the start with the network off.
+      The start with the network off is right on `97ebdc73`, without a window
+      and with the world of release 42: with the network blocked for the app
+      alone it starts from its own world, and all ten zones are there, one
+      place in each, 150 m flown, no error. The block was checked too: with it
+      a try at this Mac and one outside fail, without it both succeed.
+      Missing: the double click with its real window, the release, and for
+      other Macs the signing key.
 - [ ] **It remembers** where you stood, as whom, the window and the settings.
       Proof: closed and opened again at five places, once by a crash.
       Missing: the five places.

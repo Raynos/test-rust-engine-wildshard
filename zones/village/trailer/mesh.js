@@ -99,9 +99,9 @@ export class Mesher {
       return [cx + q[0] * rx * d, cy + q[1] * ry * d, cz + q[2] * rz * d];
     });
     // `hidden`: a direction from which nobody looks. Faces that only show from there are left out.
-    if (flat) for (const [a, b, d] of g.f) { const u = pos[a], v = pos[b], w = pos[d]; if (hidden && [0, 1, 2].reduce((q, k) => q + (g.p[a][k] + g.p[b][k] + g.p[d][k]) / 3 * hidden[k], 0) > 0.3) continue; const up = (v[2] - u[2]) * (w[0] - u[0]) - (v[0] - u[0]) * (w[2] - u[2]), l = Math.hypot(up, (v[1] - u[1]) * (w[2] - u[2]) - (v[2] - u[2]) * (w[1] - u[1]), (v[0] - u[0]) * (w[1] - u[1]) - (v[1] - u[1]) * (w[0] - u[0])) || 1;
+    if (flat) for (const [a, b, d] of g.f) { const u = pos[a], v = pos[b], w = pos[d]; if (hidden && [0, 1, 2].reduce((q, k) => q + (g.p[a][k] + g.p[b][k] + g.p[d][k]) / 3 * hidden[k], 0) > 0.15) continue; const up = (v[2] - u[2]) * (w[0] - u[0]) - (v[0] - u[0]) * (w[2] - u[2]), l = Math.hypot(up, (v[1] - u[1]) * (w[2] - u[2]) - (v[2] - u[2]) * (w[1] - u[1]), (v[0] - u[0]) * (w[1] - u[1]) - (v[1] - u[1]) * (w[0] - u[0])) || 1;
       this.face([u, v, w], top && up / l > 0.55 ? top : c, extra); }
-    else { const ids = pos.map((q, k) => this.v(...q, c, g.p[k], extra)); for (const [a, b, d] of g.f) this.tri(ids[a], ids[b], ids[d]); }
+    else { const ids = [], at = (k) => (ids[k] ??= this.v(...pos[k], c, g.p[k], extra)); for (const [a, b, d] of g.f) if (!hidden || [0, 1, 2].reduce((q, k) => q + (g.p[a][k] + g.p[b][k] + g.p[d][k]) / 3 * hidden[k], 0) <= 0.35) this.tri(at(a), at(b), at(d)); }
     return this;
   }
 
