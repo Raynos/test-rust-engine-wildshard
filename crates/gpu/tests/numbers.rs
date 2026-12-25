@@ -31,8 +31,15 @@ fn height(x: i64, y: i64) -> u8 {
     }
 }
 
-/// What `ws_tile` reads at each place, in texels, with these flags of the texture.
-fn read(at: &[[f32; 2]], flags: u32) -> Option<Vec<[f32; 4]>> {
+/// The whole line that begins so.
+fn line<'a>(code: &'a str, start: &str) -> &'a str {
+    let at = code.find(start).unwrap_or_else(|| panic!("no {start}"));
+    code[at..].lines().next().unwrap()
+}
+
+/// What `ws_tile` reads at each place, in texels, with these flags of the texture. `has`: the pipeline is made for a zone
+/// with numbers, or for one without: `wgsl::Uses`.
+fn read(at: &[[f32; 2]], flags: u32, has: bool) -> Option<Vec<[f32; 4]>> {
     let instance = wgpu::Instance::default();
     let adapter = pollster::block_on(instance.request_adapter(&Default::default())).ok()?;
     let (device, queue) = pollster::block_on(adapter.request_device(&Default::default())).ok()?;
@@ -45,9 +52,8 @@ fn read(at: &[[f32; 2]], flags: u32) -> Option<Vec<[f32; 4]>> {
 @group(0) @binding(4) var ws_linear: sampler;
 @group(0) @binding(5) var<storage, read> asks: array<vec2f>;
 @group(0) @binding(6) var<storage, read_write> out: array<vec4f>;",
-        &SHADE[SHADE.find("fn ws_tile_slot(").unwrap()..][..SHADE[SHADE.find("fn ws_tile_slot(").unwrap()..]
-            .find('\n')
-            .unwrap()],
+        line(SHADE, "override ws_has_numbers"),
+        line(SHADE, "fn ws_tile_slot("),
         part(SHADE, "fn ws_tile("),
         &format!(
             "@compute @workgroup_size(64) fn main(@builtin(global_invocation_id) id: vec3u) {{
@@ -66,7 +72,10 @@ fn read(at: &[[f32; 2]], flags: u32) -> Option<Vec<[f32; 4]>> {
         layout: None,
         module: &module,
         entry_point: Some("main"),
-        compilation_options: Default::default(),
+        compilation_options: wgpu::PipelineCompilationOptions {
+            constants: &[("ws_has_numbers", f64::from(u8::from(has)))],
+            ..Default::default()
+        },
         cache: None,
     });
     let side = SIDE as u32;
@@ -175,7 +184,7 @@ fn read(at: &[[f32; 2]], flags: u32) -> Option<Vec<[f32; 4]>> {
 fn the_page_reads_every_number_as_it_was() {
     let texels = || (0..SIDE * SIDE).map(|i| [i % SIDE, i / SIDE]);
     let middles: Vec<[f32; 2]> = texels().map(|p| p.map(|v| v as f32 + 0.5)).collect();
-    let Some(read_at) = read(&middles, 4) else {
+    let Some(read_at) = read(&middles, 4, true) else {
         println!("no graphics card here: nothing tested");
         return;
     };
@@ -189,7 +198,7 @@ fn the_page_reads_every_number_as_it_was() {
     let between: Vec<[f32; 2]> = texels()
         .map(|[x, y]| [x as f32 + (x * 7 + y) as f32 % 16.0 / 16.0, y as f32 + (y * 5 + x) as f32 % 16.0 / 16.0])
         .collect();
-    for (p, v) in between.iter().zip(read(&between, 4).unwrap()) {
+    for (p, v) in between.iter().zip(read(&between, 4, true).unwrap()) {
         let q = p.map(|v| v - 0.5);
         let (i, f) = (q.map(|v| v.floor() as i64), q.map(|v| v - v.floor()));
         let at = |dx, dy| height(i[0] + dx, i[1] + dy) as f32;
@@ -197,7 +206,13 @@ fn the_page_reads_every_number_as_it_was() {
         let want = row(0) * (1.0 - f[1]) + row(1) * f[1];
         assert!((v[1] * 255.0 - want).abs() < 2.1, "{p:?}: {} and not {want}", v[1] * 255.0);
     }
-    // Any other picture comes out of the pool of colours, as before.
-    let plain = read(&middles[..64], 0).unwrap();
+    // Any other picture comes out of the pool of colours, as before, and is the same for a zone that has no numbers.
+    let plain = read(&middles[..64], 0, true).unwrap();
     assert!(plain.iter().all(|v| (v[1] * 255.0 - COLOUR as f32).abs() < 0.01));
+    assert_eq!(plain, read(&middles[..64], 0, false).unwrap());
+    let srgb = read(&middles[..64], 1, true).unwrap();
+    assert_eq!(srgb, read(&middles[..64], 1, false).unwrap());
+    // And the constant does what it says: without it numbers would come out of the wrong pool.
+    let without = read(&middles[..64], 4, false).unwrap();
+    assert_eq!(plain, without);
 }

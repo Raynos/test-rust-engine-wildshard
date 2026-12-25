@@ -12,6 +12,9 @@ struct LampRow { pos: vec3f, range: f32, color: vec3f, live: i32, dir: vec3f, pu
 @group(0) @binding(12) var ws_sky_picture: texture_2d<f32>;   // a small picture of nothing but the sky, while there is mist
 @group(0) @binding(14) var<storage, read> ws_lamps: array<LampRow>;
 @group(0) @binding(17) var ws_numbers: texture_2d_array<f32>;   // tiles of numbers, not colours: one channel, no loss
+// What a zone uses of all this, as its pipelines are made with: `wgsl::Uses`. Where it is false the card's compiler leaves
+// that code out, so a zone that has no use for it doesn't pay for it.
+override ws_has_numbers: bool = true;   // some of its textures are tiles of numbers
 var<private> ws_lamps_here: vec3u;   // the lamps that reach this cluster, as in SeenRow
 
 struct VertexIn {
@@ -60,7 +63,7 @@ fn ws_tile(first_mip: u32, mips: u32, flags: u32, uv: vec2f, want: u32) -> vec4f
       let place = vec2f(f32(slot & 3u), f32((slot >> 2u) & 1u)) * 128.0;
       let spot = (place + corner + texel - vec2f(tile * 120u)) / vec2f(512.0, 256.0);
       if ((flags & 1u) != 0u) { return textureSampleLevel(ws_tiles_srgb, ws_linear, spot, slot >> 3u, 0.0); }
-      if ((flags & 4u) != 0u) { return vec4f(textureSampleLevel(ws_numbers, ws_linear, spot, slot >> 3u, 0.0).rrr, 1.0); }
+      if (ws_has_numbers && (flags & 4u) != 0u) { return vec4f(textureSampleLevel(ws_numbers, ws_linear, spot, slot >> 3u, 0.0).rrr, 1.0); }
       return textureSampleLevel(ws_tiles, ws_linear, spot, slot >> 3u, 0.0);
     }
   }
