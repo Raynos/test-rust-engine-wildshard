@@ -206,6 +206,8 @@ dependencies = [
  "bytemuck",
  "format",
  "glam 0.34.4",
+ "gpu",
+ "naga",
  "pollster",
  "rayon",
  "rustc-hash 2.1.5",
