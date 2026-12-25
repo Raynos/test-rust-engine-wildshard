@@ -334,20 +334,29 @@ impl Life {
         } else {
             return;
         };
-        let cell = if comes || few {
-            here
-        } else {
+        // At the corner of a zone no way may lead by. That must not keep all the others away.
+        let by = comes.then(|| self.way_in(&world, here, &eyes, true));
+        let by = by.flatten();
+        let comes_by = by.is_some();
+        let mut found = by.map(|w| (here, w));
+        if found.is_none() && few {
+            let way = self.way_in(&world, here, &eyes, false);
+            found = way.map(|w| (here, w));
+        }
+        if found.is_none() && (who.is_none() || who == lost) {
             let any = self.rng.one(&world.allowed);
-            any.copied().unwrap_or(here)
-        };
-        let Some((way, runs)) = self.way_in(&world, cell, &eyes, comes) else {
+            let cell = any.copied().unwrap_or(here);
+            let way = self.way_in(&world, cell, &eyes, false);
+            found = way.map(|w| (cell, w));
+        }
+        let Some((cell, (way, runs))) = found else {
             return;
         };
-        if alone {
+        if alone && comes_by {
             // The next one only if this one doesn't come after all.
             self.company_at = now + 20_000.0;
         }
-        if comes {
+        if comes && comes_by {
             self.dull_at = now + NEXT * 1000.0;
         }
         let number = who.map_or_else(|| self.free_number(), |i| self.crowd.bots[i].number);
@@ -620,6 +629,16 @@ mod tests {
         );
         assert_eq!(t.life.people(), 2);
         assert!(heard >= 5, "the page has heard of {heard}");
+    }
+
+    #[test]
+    fn where_no_way_leads_by_the_others_come_all_the_same() {
+        let (mut t, _) = Trial::new(1);
+        t.life.should_be(6);
+        // Every way is over 180 m away.
+        t.eyes.at.pos = Vec3::new(270.0, 1.7, 270.0);
+        (0..400).for_each(|_| t.go());
+        assert_eq!(t.life.people(), 6);
     }
 
     #[test]
