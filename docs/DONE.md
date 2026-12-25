@@ -251,7 +251,13 @@ branches of its own.
 - [ ] **An app with an icon** that starts with a double click, with the world
       inside. Proof: it starts on this Mac with the network off. For other
       Macs it needs a signing key, which only Jake can give.
-      Missing: the start with the network off.
+      The start with the network off is right on `97ebdc73`, without a window
+      and with the world of release 42: with the network blocked for the app
+      alone it starts from its own world, and all ten zones are there, one
+      place in each, 150 m flown, no error. The block was checked too: with it
+      a try at this Mac and one outside fail, without it both succeed.
+      Missing: the double click with its real window, the release, and for
+      other Macs the signing key.
 - [ ] **It remembers** where you stood, as whom, the window and the settings.
       Proof: closed and opened again at five places, once by a crash.
       Missing: the five places.
