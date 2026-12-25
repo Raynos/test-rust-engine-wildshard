@@ -23,12 +23,20 @@ picture that eight of the ten originals have, each zone its own, blended like th
 whether it holds. Then the other zones where the patches of sun are missing: Cratefall, Driftwood, Pine Hollow. A zone
 keeps its old light until its own pictures have been looked at.
 
+**Where it stands,** 25 December, 08:15. In Signal Dunes all three are on one trial page, and twelve measured spots are
+within 7 % of the original's brightness. Light and shadows also hold in Brasscap and the Village. Open: Brasscap's far
+cliffs, the cracks on sunlit rock (fainter than in the original), the film for edges that crawl, and the price.
+
 **What it costs.** Shadows take time. Their price is given in the card's clocks, next to what drawing trunks before
 boughs gives back in the forest.
 
 **How it is judged.** The same picture again, the original, 41 and the new one side by side.
 
 ## Rides along if green
+
+First the Village's lawn and thatch: near the big house the ground is bare and the roof smooth where the film has a full
+lawn and a full cover of straw, and it is the first picture everyone sees. Then Cratefall's and Pine Hollow's grass out
+to 45 m, and Brasscap's street, whose dark patches probably come from a height that was stored with loss.
 
 Lifts that lose nobody; a way out of the Maelstrom's Deep; the sea of cloud and its wall; memory that stays the same
 with a hundred kinds of zones; lids over Pine Hollow's clefts; steps of a model that open no holes; far ships that move
