@@ -35,6 +35,7 @@ fn ${name}_flat(axis: i32, q: vec3f) -> vec2f { return select(select(q.xy, q.xz,
 /** `name_tri(p, m, t, place, scale)`: one noise lookup laid that way. */
 export const TRI = (name: string): string => /* wgsl */ `${SIDES(name)}
 fn ${name}_tri(p: PixelIn, m: MaterialRow, t: ${name}_Two, q: vec3f, s: f32) -> vec4f {
-  return ws_tex(m, $noise, ${name}_flat(t.a, q) * s, ${name}_flat(t.a, p.ddx_pos) * s, ${name}_flat(t.a, p.ddy_pos) * s) * t.wa
-    + ws_tex(m, $noise, ${name}_flat(t.b, q) * s, ${name}_flat(t.b, p.ddx_pos) * s, ${name}_flat(t.b, p.ddy_pos) * s) * t.wb;
+  let a = ws_tex(m, $noise, ${name}_flat(t.a, q) * s, ${name}_flat(t.a, p.ddx_pos) * s, ${name}_flat(t.a, p.ddy_pos) * s) * t.wa;
+  if (t.wb <= 0.0) { return a; }
+  return a + ws_tex(m, $noise, ${name}_flat(t.b, q) * s, ${name}_flat(t.b, p.ddx_pos) * s, ${name}_flat(t.b, p.ddy_pos) * s) * t.wb;
 }`;
