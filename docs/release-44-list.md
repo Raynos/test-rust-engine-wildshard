@@ -74,7 +74,8 @@ that began at a run or a walk from the ground round six ladders and walls:
 - `hw_scramble` in Cratefall, 26 times: a boulder stands in front of its left half. Whoever climbs down over it stops
   between (131.6, 7, 87.9) and (131.6, 6.2, 88.7), 0.5 to 1.3 m over the foot.
 - `eyrie-2` in Nalati, 6 times: at (-128.5, 72.4, -195.1), 1.7 m over the foot.
-- `eyrie-3` in Nalati, twice: at (-126.05, 73.9, -197.1), 4 m up, they go round and round above a ledge. Once, in
+- `eyrie-3` in Nalati, twice, by people who went up `eyrie-2` and came down next door: at
+  (-126.05, 73.9, -197.1), 4 m up, they go round and round above a ledge. Once, in
   another run, somebody stepped off that ledge and fell 5.5 m.
 
 They hang there for as long as they press S. A jump or going back up helps, going aside to one of the two sides too.
