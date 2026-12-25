@@ -928,6 +928,24 @@ Another rock, 30 to 38 m away, stands before the sun. The room counts everything
 some 40 to 70 m of the player as near shade, and leaves it dark. Ours counts only up to
 24 m and gives the rest the evening's glow (`ROCK` in `zones/brasscap/src/light.ts`).
 
+## Order of a recook: the ways on foot come first
+
+1. **Solids first.** As soon as a zone's solids are cooked, before levels, light, score and
+   pictures, `passages same` and `passages diff` (`crates/physics/examples/passages.rs`)
+   hold them against the file that is online. If no column that one can walk on differs,
+   the ways are done.
+2. **Then the walk of the ways,** `tools/ways/ways.sh OLD NEW START`: both floods, the
+   comparison and the judge, while the rest of the cook goes on beside it. On a busy Mac it
+   took 35 to 90 minutes for a zone on 24 December.
+3. **Read these lines first:** `TRAP` (one gets in and not out), then `SHUT` with many
+   places. A new trap stops the zone. So does a floor, path, room or bridge that can't be
+   reached any more. Everything else gets looked at once and named.
+4. **"exit 0" in a log is not a pass.** Only `ALL WAYS OPEN` is.
+5. **Random walks don't replace it.** Mossgate had nobody stuck in 600 walks, and still had
+   13 places without a way out on foot.
+6. **The number of parts that the walk is split into stays the same** from start to finish.
+   Another number changes the starts and brings up other borderline places.
+
 ## After the recook
 
 - **Brasscap: a pit that holds people, at the zone's south-east corner** (248.5, -25, 248.3).
