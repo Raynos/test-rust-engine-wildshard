@@ -208,6 +208,11 @@ pub enum Now {
     NearFlips,
     NearLate,
     LatePx,
+    /// Groups in view that would be drawn and aren't there, and the most pixels one is off by.
+    #[cfg(feature = "count")]
+    Missing,
+    #[cfg(feature = "count")]
+    MissingPx,
     /// How far copies of models keep their detail, of the distance they should: now, and at
     /// its lowest.
     CopyDetail,
@@ -787,6 +792,10 @@ pub fn results(f: &Facts) -> String {
         ("near_flips", Now::NearFlips),
         ("near_late", Now::NearLate),
         ("late_px", Now::LatePx),
+        #[cfg(feature = "count")]
+        ("missing", Now::Missing),
+        #[cfg(feature = "count")]
+        ("missing_px", Now::MissingPx),
         ("detail", Now::Quality),
         ("copy_detail", Now::CopyDetail),
         ("copy_detail_lowest", Now::CopyDetailLowest),

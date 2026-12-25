@@ -1196,6 +1196,12 @@ impl World {
         })
     }
 
+    /// Groups in view that would be drawn and aren't there, and the most pixels one is off by.
+    #[cfg(feature = "count")]
+    pub fn missing(&self) -> (u32, f32) {
+        stream::check::absent(&self.brain)
+    }
+
     pub fn config(&self) -> &Config {
         &self.brain.cfg
     }

@@ -23,7 +23,7 @@ if [ "$have" != "$want" ]; then
 fi
 command -v wasm-opt >/dev/null || { echo "web/build.sh needs wasm-opt (brew install binaryen)." >&2; exit 1; }
 
-cargo build --release --target wasm32-unknown-unknown -p client
+cargo build --release --target wasm32-unknown-unknown -p client ${FEATURES:+--features "$FEATURES"}
 out="$CARGO_TARGET_DIR/web"
 rm -rf "$out"
 mkdir -p "$out" "$dist"
