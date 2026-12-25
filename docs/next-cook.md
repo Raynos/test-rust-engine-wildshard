@@ -1088,6 +1088,26 @@ some 40 to 70 m of the player as near shade, and leaves it dark. Ours counts onl
   since it is too heavy in the wide view. No picture of it was taken. By count, 476 copies
   lose over 60 of 255 of their stored light against release 37, and 312 gain as much. Look
   at the darker ones first: things that were light must not turn black. One zone.
+- **Nalati, cliffs that one gets in under from behind.** Not in the joint recook with
+  Cratefall, Pine Hollow, Brasscap and Mossgate, but on the list after it. **Found** by a
+  walk that stuck at (81.8, 30.1, -152.7): 1 of 600 walks, 15 s on the spot, F leads out.
+  The land there is an open grassy slope. The walker stands behind a cliff that is a face
+  without a back. Its top hangs 1.2 m over the grass, too low for a person of 1.8 m, and
+  from the slope's side nothing stops one from stepping in under it. **Counted roughly in
+  the pack:** 209 of the 695 cliffs that hold only from the front have such a place. The
+  other 233 stand near the zone's edge or on its outer face and have two sides already.
+  **Cure, in the source:** close by, every cliff is rock from both sides, to the eye and to
+  the foot (one line in `zones/nalati/src/convert.ts`). Its pack is built, not cooked: no
+  picture and no surface that shows differs from the last one. The plain rocks from afar
+  stay as they are. So does the Snow Crag, which by the same count has one open spot near
+  (-214, 84, -158); look at it on foot. A rule for the open ones alone wasn't worth it: any cheap one took in over half
+  of them. **Proof it needs,** on the finished file:
+  - 600 walks: nobody stuck at that spot, no more stuck than online, nobody through
+    anything.
+  - Starts set behind at least 20 of the cliffs with the widest gaps: each gets out on foot,
+    with F or by the rescue.
+  - Clusters and triangles at the cliffs no more than 3 % above the file online.
+  - Pictures of some cliffs from behind: there was a hole to see through before.
 - **Nalati, lighter:** the 47 stone warriors as copies of one shape instead of welded into
   the camp. Main's folder held a first try (`camp-kit.ts`, `copies.ts`, `slim.ts`), never
   finished. What it saves wasn't measured.

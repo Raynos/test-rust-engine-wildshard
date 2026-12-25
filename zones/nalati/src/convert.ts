@@ -113,7 +113,8 @@ export async function convert(room: Room, zone: Zone, maps: Meadow, world: Objec
   // ---- cliffs, scree, fallen blocks, the crag, and grass on the ledges ----
   // Half of every wall is inside the hill, a different half each time: copies buried alike share a mesh without that part.
   const whole = !!process.env.NALATI_WHOLE, height = (x: number, z: number): number => (inside(x, z, 1) ? w.zone.heightAt(x, z) : -Infinity);   // (no ground past the edge to hide anything)
-  // They have no backs. Those that stand along the zone's edge are seen from the road behind them as well.
+  // They have no backs. Many stand clear of the slope behind them, and whoever came down it got in under the rock and stuck there. So close by each wall is
+  // rock from both sides, to the eye and to the foot. Far off only those along the zone's edge are, which are seen from the road behind them.
   const both = material(land.rock, {}, { side: 'double' }), RIM = 16;
   // The walls on the outer face, where the mountains end at the border, stand there only near by: the land is painted as the same rock and has the
   // big folds itself. They sink into it one by one, for each wall's origin is in the hill. The highest stay to the end, for they are the skyline.
@@ -131,7 +132,7 @@ export async function convert(room: Room, zone: Zone, maps: Meadow, world: Objec
       && (part === 'sinks' ? sinks.has(m) : part === 'skyline' ? skyline.has(m) : !sinks.has(m) && !skyline.has(m) && inside(m.elements[12], m.elements[14], RIM) !== rim));
     const wall = CLIFF_NAMES.some(name => s.near.geometry === kit[name]?.near);
     if (list.length) for (const { g, at } of unburied(plain(s.near.geometry, 'aColor'), list, whole ? 0 : rim ? 4 : 8, height)) {
-      const full = copies(part === 'sinks' ? 'outer cliffs' : 'cliffs', g, rim ? both : stone, at);
+      const full = copies(part === 'sinks' ? 'outer cliffs' : 'cliffs', g, both, at);
       if (full && wall) kind(full, 'rock');
       if (!full || !travel.on) continue;
       if (part === 'sinks') { far(full, 'none', SINKS); continue; }
