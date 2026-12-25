@@ -54,8 +54,8 @@ village is cooked anew, the nine other zones keep their files.
 - **At two climbing walls one can still get caught.** Nobody is lost at either
   - `eyrie-3` in Nalati: 2 of 1,358 climbs. Whoever presses S and sideways together goes round and round on the ledge under
     its left edge. S alone gets you down
-  - `hw_scramble` in Cratefall: of 642 people sent at exactly its right edge, 2 took hold just under the wall's foot and
-    hung there until they let go. In the usual count, 185 climbs there, nobody was caught
+  - `hw_scramble` in Cratefall: of 604 people who reached the wall at exactly its right edge, 2 took hold just under its
+    foot and hung there until they let go. In the usual count, 178 climbs there, nobody was caught
 - **Faint squares in one thin cloud** over the village can be seen when one looks away from the sun. Its edge is soft. The
   squares are on 45's list
 - [? what else isn't fully met]
