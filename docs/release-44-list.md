@@ -86,8 +86,9 @@ Decided at 14:09. Cratefall's new file was the only one near ready, but its shee
 posts losing most of themselves between 260 and 600 m. It goes into [45](release-45-list.md) with Driftwood, Pine Hollow
 and Signal Dunes.
 
-## Four boxes that go with it
+## Three boxes that go with it
 
-It remembers, it says what went wrong, ladders, names over heads: ticked in [DONE.md](DONE.md) with this release, each only
-with its proof in the file. "Lifts" stays open for the five rides above. "Others look right" gets its riders and pale
-figures proven, but stays open: the boats on the waves come with 45.
+It remembers, it says what went wrong, names over heads: ticked in [DONE.md](DONE.md) with this release, each only with its
+proof in the file. Three stay open although their cure or half their proof comes tonight: "Lifts" for the five rides above,
+"Ladders" for the two who still hang beside eyrie-3 in Nalati, and "Others look right" for the boats, which follow the waves
+with 45.
