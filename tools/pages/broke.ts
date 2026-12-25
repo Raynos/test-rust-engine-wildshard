@@ -4,7 +4,7 @@
 //
 // One first visit in each engine: it flies early and presses F. When the first one asks for the world's winds, be it the
 // feet or the inhabitants, the line breaks: what is on its way ends, and whoever asks in the next five seconds gets an
-// error at once. After that all four small files of the world have to come, somebody has to live there, and one walks.
+// error at once. After that all four small files of the world have to come, somebody has to live there, the map has to be there, and one walks.
 // It needs the real graphics card, so it stands in the shared line (out/flight/running).
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -34,7 +34,8 @@ async function visit(name: string, engine: string): Promise<string[]> {
   try {
     await context.addInitScript("Object.defineProperty(Navigator.prototype, 'webdriver', { get: () => false });");
     const p = await context.newPage();
-    p.on('pageerror', (e: Error) => wrong.push(`an error: ${e.message.slice(0, 200)}`));
+    // While the line is gone Safari calls each request that fails an error of the page.
+    p.on('pageerror', (e: Error) => { if (!began() || Date.now() > began() + (Number(o.seconds) + 1) * 1000) wrong.push(`an error: ${e.message.slice(0, 200)}`); });
     p.on('console', (m: any) => { if (/Nobody lives|panicked/.test(m.text())) wrong.push(`the page says: ${m.text().slice(0, 200)}`); });
     const read = (what: string) => Promise.race([p.evaluate(what).catch(() => null), sleep(2000).then(() => null)]);
     const until = async (seconds: number, what: string) => {
@@ -49,14 +50,14 @@ async function visit(name: string, engine: string): Promise<string[]> {
     for (const end = Date.now() + 60_000; !began() && Date.now() < end; ) await sleep(200);
     if (!began()) return [...wrong, 'nobody asked for the winds'];
     const here = (n: string) => site.asked.find((a) => a.name === n && a.at > began() && a.status === 200 && !a.cut);
-    // The number of people is what `place` lists: the player's own hero isn't among them.
-    const lives = async () => Number(await read('window.engine2?.place?.()?.people?.length ?? 0'));
+    const lives = async () => Number(await read('/"bots":(\\d+)/.exec(JSON.stringify(window.engine2.results(true)))?.[1] ?? 0'));
     let people = 0;
     for (const end = began() + (Number(o.seconds) + SOON) * 1000; Date.now() < end && !(SMALL.every(here) && people > 0); await sleep(300)) people = await lives();
     const came = SMALL.map((n) => [n, here(n)] as const), late = (at: number) => `${((at - began()) / 1000).toFixed(1)} s`;
     console.log(`      ${name}: ${site.asked.filter((a) => a.status === 0).length} requests broke; ${came.map(([n, a]) => `${n.slice(11)} ${a ? `after ${late(a.at)}` : 'never'}`).join(', ')}; ${people} people near`);
     for (const [n, a] of came) if (!a) wrong.push(`${n} never came: asked for ${site.asked.filter((r) => r.name === n).length} times`);
     if (!people) wrong.push(`nobody lives there ${SOON} s after the line is back`);
+    if (!(await until(20, "'map' in document.body.dataset"))) wrong.push('the map never came');
     if (!(await until(20, 'window.engine2.place().walking && !window.engine2.progress().solidWaits'))) wrong.push('one doesn\'t get to walk');
     await p.screenshot({ path: join(out, `${name}.png`), timeout: 10_000 }).catch(() => {});
   } finally {

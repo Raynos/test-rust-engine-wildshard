@@ -709,10 +709,10 @@
 
   // ---- the start -----------------------------------------------------------------------------
 
-  const style = make("link"), looks = fileAt("map.css");
+  const looks = fileAt("map.css");
   if (!looks) return;
-  Object.assign(style, { rel: "stylesheet", href: looks });
-  style.addEventListener("load", () => {
+  void window.addFile(() => Object.assign(make("link"), { rel: "stylesheet", href: looks })).then((came) => {
+    if (!came) return;
     // After an error the menu is gone for good and the page lives on. The first click there fetches this script.
     const menuBox = document.getElementById("menu");
     if (!menuBox) return;
@@ -732,5 +732,4 @@
       void whenQuiet();
     })();
   });
-  document.head.append(style);
 })();
