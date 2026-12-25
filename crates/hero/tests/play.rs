@@ -3,7 +3,9 @@
 mod files;
 
 use glam::{Quat, Vec3};
-use hero::{Climb, Error, Hero, Holds, Joint, MOST_BONES, Matrix, Motion, Player, Pose, Ride};
+use hero::{
+    Climb, Drive, Error, Hero, Holds, Joint, MOST_BONES, Matrix, Motion, Player, Pose, Ride,
+};
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 
@@ -814,4 +816,51 @@ fn a_hand_on_a_rung_stays_there_until_it_moves_on() {
         last = now;
     }
     assert!(still.iter().all(|&n| n >= 33), "{still:?}");
+}
+
+/// Rook's scarf stood straight up over his head from the top of every jump to the ground, like a board.
+#[test]
+fn nothing_loose_stands_up_over_the_head_in_the_air() {
+    let mut seen = 0;
+    for (name, hero) in files::all() {
+        let Some(head) = hero.joint(Joint::Head) else {
+            continue;
+        };
+        // Of the body: what hangs on it with no joint of its own further out. The board lies on the ground until it is ridden.
+        let own = |i: usize| hero.joints.contains(&Some(i as u16));
+        let up = |i: usize| hero.bones[i].parent.map(usize::from);
+        let on_the_trunk = |i: usize| {
+            let first = std::iter::successors(Some(i), |&i| up(i))
+                .take_while(|&i| !own(i))
+                .last();
+            let from = first.and_then(up);
+            from.is_some_and(|p| {
+                [Joint::Hips, Joint::Spine, Joint::Chest]
+                    .iter()
+                    .any(|&j| hero.joint(j) == Some(p))
+            })
+        };
+        let loose: Vec<_> = (0..hero.bones.len())
+            .filter(|&i| !own(i) && on_the_trunk(i))
+            .collect();
+        for (n, clip) in hero.clips.iter().enumerate() {
+            if clip.added || !matches!(clip.drive, Drive::Rise | Drive::Fall) {
+                continue;
+            }
+            for sample in 0..clip.samples {
+                let places = Pose::at(&hero, n, sample as f32).places(&hero);
+                for &i in &loose {
+                    let over = places[i].translation.y - places[head].translation.y;
+                    assert!(
+                        over < 0.35,
+                        "{name}, {} {sample}: {} is {over:.2} m over the head",
+                        clip.name,
+                        hero.bones[i].name
+                    );
+                    seen += 1;
+                }
+            }
+        }
+    }
+    assert!(seen > 1000, "only {seen} places looked at");
 }
