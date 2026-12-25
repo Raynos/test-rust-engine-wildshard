@@ -36,7 +36,7 @@ use crate::others::Other;
 use crate::params::{Choice, Mode, Params};
 use crate::people::Me;
 use crate::report::{Now, Parts, flag, frame, job, part};
-use crate::share::Taken;
+use crate::share::{Share, Taken};
 use crate::shared::{In, Shared};
 use crate::shown::Shown;
 use crate::source::Recipe;
@@ -236,8 +236,8 @@ struct App {
     steed: &'static Steed,
     swings: f32,
     feet: Feet,
-    winds: crate::winds::Coming,
-    water: crate::winds::Coming,
+    winds: crate::winds::Coming<crate::winds::Give>,
+    water: crate::winds::Coming<crate::winds::Give>,
     carries: crate::carries::Coming,
     /// Unless `Params::hero` says nobody.
     hero: Walks,
@@ -956,7 +956,7 @@ impl App {
                 self.settled_at = Some(now);
                 if let Some(r) = &mut self.renderer {
                     r.pipelines.make_way();
-                    r.most_in_flight = self.params.ahead.min(self.taken.share.ahead());
+                    r.most_in_flight = most_ahead(&self.params, self.taken.share);
                 }
                 let all = [ready, ("sharp", true.into())];
                 let _ = self.scope.post_message(&obj(&all[self.flies as usize..]));
@@ -1293,8 +1293,17 @@ impl App {
         if turned || world.as_deref().is_some_and(|w| w.jumped) {
             self.hiding.jumped();
         }
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.params.ms == Params::default().ms {
+            // One picture at a time while it loads says nothing.
+            self.pace.beat(r.most_in_flight == 1 || r.has_room());
+        }
         if !self.still {
             self.pace.passed(dt, r.frame_number() + 1);
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        if r.most_in_flight > 1 {
+            r.most_in_flight = most_ahead(&self.params, self.taken.share).min(self.pace.ahead);
         }
         // Pictures for comparing are always whole.
         let part = if self.still { 1.0 } else { self.pace.part };
@@ -1426,6 +1435,7 @@ impl App {
         while self.done_seen < r.submits_done() {
             self.done_seen += 1;
             let (frame, row) = self.frame_of_submit[self.done_seen as usize % 64];
+            self.pace.waited(r.waited(self.done_seen) as f32);
             if !self.taken.clock {
                 self.pace.answered(frame, r.busy(self.done_seen) as f32);
             }
@@ -1506,6 +1516,7 @@ impl App {
         self.put(Now::WorldY, at.pos.y as f64);
         self.put(Now::WorldZ, world(1, at.pos.z));
         self.put(Now::Heading, self.camera.yaw as f64);
+        self.put(Now::Pitch, self.camera.pitch as f64);
         self.put(Now::Clock, self.clock);
         let kind = w.kind_at(at.cell).map_or(0, |k| k + 1);
         self.put(Now::KindHere, kind as f64);
@@ -1823,7 +1834,7 @@ async fn restart(app: Rc<RefCell<App>>) {
             a.over_heads.new_card();
             a.done_seen = 0; // it counts its submits from 1 again
             let loading = a.settled_at.is_none();
-            let most_in_flight = a.params.ahead.min(a.taken.share.ahead());
+            let most_in_flight = most_ahead(&a.params, a.taken.share);
             if let Some(r) = &mut a.renderer {
                 r.show_counter(block);
                 r.most_in_flight = if loading { 1 } else { most_in_flight };
@@ -1955,7 +1966,11 @@ async fn run(
     };
     let above = scene::ground(0.0, CELL_METRES as f64 * 0.4) + 12.0;
     let camera = match &world {
-        Some(w) => w.start(),
+        // A place where no zone is now would only show sky.
+        Some(w) => match params.at.as_ref().map(camera_at) {
+            Some(c) if w.places().iter().any(|p| p.cell == c.at.cell) => c,
+            _ => w.start(),
+        },
         None if params.autopilot => route(0.0),
         None => {
             let at = Vec3::new(0.0, above, CELL_METRES * 0.4);
@@ -2151,4 +2166,11 @@ impl App {
                 .request_animation_frame(f.as_ref().unchecked_ref());
         }
     }
+}
+
+/// So many pictures may be under way at the card. The app hears the screen's own beat, so for it a longer line would
+/// only be one that every key waits behind.
+fn most_ahead(params: &Params, share: Share) -> u64 {
+    let most = if cfg!(target_arch = "wasm32") { 4 } else { 3 };
+    params.ahead.min(share.ahead()).min(most)
 }

@@ -307,7 +307,11 @@ impl Loaders {
     fn says(&self, i: usize, said: JsValue) {
         if let Some(answer) = said.dyn_ref::<Array>() {
             let n = |i| answer.get(i).as_f64().unwrap_or(0.0) as u32;
-            self.asked.borrow_mut().remove(&(n(0), n(1)));
+            let asked = self.asked.borrow_mut().remove(&(n(0), n(1)));
+            // Its bytes would keep others from lying where the card can read them.
+            if cfg!(feature = "native") && asked.is_none() {
+                return; // nobody waits for it any more
+            }
         } else if let Some(kinds) = get(&said, "kinds").dyn_ref::<Array>() {
             // One without its plants counts only when they are there, so whoever takes over opens it anew.
             let kinds = kinds.iter().filter(|k| !get(k, "bare").is_truthy());
