@@ -453,9 +453,8 @@ people to have it, it still needs the signing key.
       loudspeaker, and whether a visit was a first one.
 - [ ] **It says what went wrong** and starts again after the graphics card is
       lost.\
-      Who: Mac app. When: 26 December, 21:00, with release 45; not today,
-      because the cure needs a new build. Needs: a message when a zone's file
-      is missing.\
+      Who: Mac app. When: 25 December, 23:45, on a new build that is being made
+      now. Needs: a message when a zone's file is missing.\
       Proof: both faults made on purpose.
       On `870889d0`, without a window: the check with a lost card is right. Of
       five faults in the world's files two are wrong: when a zone's file or its
