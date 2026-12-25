@@ -1,0 +1,11 @@
+[package]
+name = "nagaboth"
+version = "0.0.0"
+edition = "2024"
+# A workspace of its own, so that the second naga stays out of the engine's Cargo.lock.
+[workspace]
+[dependencies]
+client = { path = "../../crates/client" }
+gpu = { path = "../../crates/gpu" }
+naga30 = { package = "naga", version = "=30.0.0", features = ["wgsl-in", "msl-out"] }
+naga31 = { package = "naga", version = "=31.0.1", features = ["wgsl-in", "msl-out"] }

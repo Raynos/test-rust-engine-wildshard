@@ -604,6 +604,53 @@ mod tests {
         assert_eq!(Uses::ALL.bits() as usize + 1, Uses::ALL_BITS);
     }
 
+    /// What wgpu does with a module for each pipeline: it leaves one entry point, works out the constants and checks what
+    /// has come of it. Only that last look finds some faults: a module can be read and checked, and still be refused.
+    fn pipeline(code: &str, given: &[(&str, f64)]) -> Result<(), String> {
+        let (module, info) = (check(code), module_info(&check(code)));
+        let given = given.iter().map(|&(name, v)| (name.to_string(), v)).collect();
+        module.entry_points.iter().try_for_each(|e| {
+            let at = Some((e.stage, e.name.as_str()));
+            naga::back::pipeline_constants::process_overrides(&module, &info, at, &given)
+                .map(|_| ())
+                .map_err(|e| format!("{e:?}"))
+        })
+    }
+
+    #[test]
+    fn every_shader_of_the_engine_becomes_a_pipeline() {
+        let mut all = vec![
+            ("heroes", crate::hero::code()),
+            ("light of a hero", crate::hero::light_code()),
+            ("crowd", crate::crowd::code()),
+            ("steps of the crowd", crate::crowd::steps_code()),
+            ("names", crate::names::code()),
+            ("what hides", cover_draw()),
+            ("pyramid", PYRAMID.into()),
+            ("bloom", BLOOM.into()),
+            ("tone", TONE.into()),
+        ];
+        all.extend(cut_steps(&crate::rows::PoolSizes::LAPTOP));
+        for uses in (0..Uses::ALL_BITS as u8).map(Uses::from_bits) {
+            all.push(("sky", uses.code(&sky(None))));
+            for alpha in [Alpha::Solid, Alpha::Mask, Alpha::Blend, Alpha::Add] {
+                all.push(("painted look", uses.code(&group(&[], alpha))));
+            }
+        }
+        for (name, code) in all {
+            pipeline(&code, &[]).unwrap_or_else(|e| panic!("{name}: {e}"));
+        }
+        pipeline(&cover(), &[("LEAST", 0.05), ("MOST", 9.0)]).unwrap();
+        // And it sees the fault that naga has with a constant and part of a vector: four looks of Signal Dunes had it.
+        let fault = "@fragment fn fs(@builtin(position) p: vec4f) -> @location(0) vec4f {
+  let w = vec2f(0.94, 0.342);
+  return vec4f(vec2f(w.y, w.x) * p.xy, select(0.0, 1.0, on), 1.0);
+}";
+        assert_eq!(pipeline(&format!("const on = true;\n{fault}"), &[]), Ok(()));
+        let said = pipeline(&format!("override on: bool = true;\n{fault}"), &[]);
+        assert!(said.is_err_and(|e| e.contains("ExpressionAlreadyInScope")), "naga is cured: `override` may come back");
+    }
+
     #[test]
     fn variants_survive_packing() {
         for bits in 0..8 {
