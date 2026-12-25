@@ -15,6 +15,10 @@ committed last (`--here`: as they lie in the folder), and opens the cooked file 
 It ends with 0 if all is there, 1 if something is missing, 2 if a file can't be read. `tools/pages/publish.sh` runs it
 over the ten files before it uploads anything.
 
+**It needs the zone's travel version:** `zones/<zone>/fingerprint.travel.json`, which `wshard build <zone> --variant travel`
+writes. The file has to be called `<zone>.wshard`, or `<something>-<zone>.wshard`. `build` calls it `<zone>.travel.wshard`,
+so copy it to its plain name in another folder first, or the check says "no zone on main is called <zone>.travel".
+
 `--long` lists every fault and searches much longer for a way before it calls one blocked. `--held` says where something
 held the walker up although it got round it.
 
@@ -33,5 +37,6 @@ from point to point, a few steps round what holds it, and searches for a way if 
 doors and lifts that move aren't there.
 
 - **After a change of a zone's rooms or movers**, `node tools/whole/names.ts out/<zone>.travel.wspack` writes the names.
-- **For a new room** add a `place` and a `walk` by hand. `whole heights <file.wshard> <list>` fills in the heights of walks
-  whose later points are only `x,z`.
+- **For a new room** add a `place` and a `walk` by hand. A place ends with the name of its space, `outside` for the open.
+- **Heights of a walk:** give the first point as `x,y,z` and the others as `x,z`. `whole heights <file.wshard> <list>`
+  prints the walk with all heights. Put that line into the list: the check itself refuses a point without a height.

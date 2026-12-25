@@ -61,6 +61,15 @@ boulder is too steep to stand on, and the walker only lets go over ground that o
 down from 21 places across the wall and from every place round its foot, and none of them still hangs there, and when
 the other 27 ladders and walls come out as before.
 
+## A new zone that can go into the world
+
+Somebody new followed the instructions on 25 December and had a zone of their own cooked. It can be looked at alone, but
+not go into the world: the zone that `wshard new` makes fails `wshard check --variant travel` with 12 faults, untouched.
+No route reaches any of the four gates, the gates aren't joined, and no ride waits at them or in the middle.
+
+- Yes when a zone fresh from `wshard new` passes `wshard check` and `wshard check --variant travel` without a change,
+  a test makes one and runs both, and that zone stands in a small world between two others, with its roads joined.
+
 ## The Mac app
 
 It goes to main with this release. Its proofs are being made on its own branch: it remembers where one stood, even after
