@@ -1,7 +1,7 @@
 # Release 44
 
 Big white clouds over the village, lifts that lose far fewer people, and climbing walls one comes down from again. The
-village is cooked anew, the nine other zones keep their files.
+village is cooked anew, Signal Dunes gets new shader texts, and the eight other zones keep their files.
 
 ## In
 
@@ -33,13 +33,18 @@ village is cooked anew, the nine other zones keep their files.
   | Cratefall near | [? | | | ] |
 
   So nearly 42's price again, but not exactly. Nalati is 0.06 and 0.08 over in two clean pairs. Brasscap is 0.05 to 0.11
-  over in four, where 43 was 0.2 to 0.3 over, so the limit isn't held in every pair there. 0.1 is less than 0.1 ms.
-  Measured with the cure on 43's page
+  over in four, where 43 was 0.2 to 0.3 over, so the limit isn't held in every pair there. In the pairs with the upper
+  values the cured page also drew 0.05 to 0.09 M more triangles, so those are probably a little too high. 0.1 is less than
+  0.1 ms. Measured with the cure on 43's page
 
 ## In the world
 
-- **The village** is cooked anew. [? MB]
-- The nine other zones have 43's files, byte for byte. [? do they look as in 43]
+- **The village** is cooked anew, with thin straw on its roofs and stacks. [? MB; the straw as the last file has it]
+- **Signal Dunes** has new texts for three of its shaders, and nothing else in its file changed. [? the comparison]
+  Without that, browsers that read shaders with naga, as Firefox does, would refuse four of its shaders on 44's page and
+  show the land without its own ground and sky. [? 131 of 131 through naga 30.0.0 and 31.0.1]. We haven't seen the page in
+  Firefox on a graphics card: the Firefox we test with, 159.0, gets none
+- The eight other zones have 43's files, byte for byte. [? do they look as in 43]
 - The files of the world end in `-44`. 43's names stay online for one release
 
 ## How it was checked
@@ -68,4 +73,3 @@ village is cooked anew, the nine other zones keep their files.
 
 - **The Mac app** comes to main right after this release. Its message for a part of the world that can't be read comes
   to the page with 45
-- [? the straw]
