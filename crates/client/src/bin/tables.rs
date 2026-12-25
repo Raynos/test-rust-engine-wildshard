@@ -252,12 +252,37 @@ fn put(to: &Path, bytes: &[u8]) -> Result<(), String> {
     std::fs::rename(&half, to).map_err(|e| e.to_string())
 }
 
+/// Zones whose trees hide a coarser crown inside the full one, by the names of their files.
+const HIDES: [&str; 1] = ["pine-hollow"];
+
+/// Their file has to say up to where: see `format::batch::SHOWN`. Without it every picture comes out right and costs about a third
+/// more leaves, so nobody would notice that a new cook lost it.
+fn says_what_it_hides(zone: &str, file: &[u8]) -> Result<(), String> {
+    if !HIDES.iter().any(|n| zone == *n || zone.ends_with(&format!("-{n}"))) {
+        return Ok(());
+    }
+    let mut words = vec![0u128; file.len().div_ceil(16)];
+    let bytes = &mut bytemuck::cast_slice_mut::<u128, u8>(&mut words)[..file.len()];
+    bytes.copy_from_slice(file);
+    let z = format::zone::ZoneFile::read(bytes).map_err(|e| e.to_string())?;
+    match format::batch::hiding(&z).map_err(|e| e.to_string())? {
+        0 => Err("no copy says up to where its shader hides it, so crowns nobody sees cost as much as the others: \
+                  `cook shown OLD NEW pine_bough=3` writes it in, see docs/format.md"
+            .into()),
+        n => {
+            println!("{zone}: {n} copies aren't drawn where their shader hides them");
+            Ok(())
+        }
+    }
+}
+
 fn write(name: &str, only_check: bool) -> Result<(), String> {
     let path = Path::new(name);
     let file = std::fs::read(path).map_err(|e| e.to_string())?;
     // Both kinds of files: see `front.rs`.
     let mut start = Start::read(&file)?;
     check_all(&file)?;
+    says_what_it_hides(&path.file_stem().unwrap_or_default().to_string_lossy(), &file)?;
     let to = path.with_extension("tables");
     let old = std::fs::read(&to).unwrap_or_default();
     let began = Instant::now();

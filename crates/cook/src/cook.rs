@@ -1851,7 +1851,7 @@ fn make_batch(
                     first: instances.len() as u16,
                     count: 1,
                     space: models[p.model].space as u8,
-                    shown: 0,
+                    flags: 0,
                     thin_from,
                     gone_at,
                 });

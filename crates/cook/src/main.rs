@@ -102,7 +102,8 @@ fn run(args: &[String]) -> Result<(), String> {
         [cmd, input, output, hides @ ..] if cmd == "shown" && !hides.is_empty() => {
             let hides = hides.iter().map(|h| h.split_once('=').and_then(|(n, v)| Some((n.to_owned(), v.parse().ok().filter(|v| *v < 32)?))).ok_or_else(|| format!("'{h}' isn't SHADER=NUMBER")));
             let (new, said) = cook::renew::shown_from(&read(input)?, &hides.collect::<Result<Vec<_>, _>>()?)?;
-            println!("{said}");
+            let known = |f: &[u8]| format::hash16(f).iter().map(|b| format!("{b:02x}")).collect::<String>();
+            println!("{said}\nhash16, as its .shade has it: before {}, now {}", known(&read(input)?), known(&new));
             write(output, &new)
         }
         [cmd, input, output] if cmd == "relink" => write(output, &cook::renew::relink(&read(input)?)?),
