@@ -1,7 +1,7 @@
 @group(0) @binding(3) var<storage, read> ws_seen: array<SeenRow>;
 @group(0) @binding(4) var<storage, read> ws_instances: array<InstanceRow>;
 
-@group(0) @binding(15) var ws_sun_picture: texture_depth_2d;
+@group(0) @binding(15) var ws_sun_picture: texture_depth_2d_array;
 @group(0) @binding(16) var ws_sun_nearer: sampler_comparison;
 
 struct Varying {
@@ -176,25 +176,32 @@ fn ws_sun(baked: f32, rel: vec3f, nrm: vec3f, space: u32) -> f32 {
   // A little off the surface, more where the sun only grazes it.
   let off = to_sun.w * (1.0 + 2.0 * (1.0 - saturate(dot(nrm, to_sun.xyz))));
   let at = vec4f(rel + nrm * off, 1.0);
-  let to = vec2f(dot(ws_frame.sun[0], at), dot(ws_frame.sun[1], at));
-  // How far to the side of the camera, and not of the picture's middle: that one jumps when a new one is drawn. So
-  // much of it is always there: `room` in sun.rs.
+  let across = dot(ws_frame.sun[0], at);
+  let which = clamp(floor(across / ws_frame.sun[2].x), 0.0, 8.0);
+  let strip = ws_frame.strips[u32(which)];
+  if (strip.w == 0.0) { return baked; }
+  let layer = u32(strip.z);
+  // In pixels.
+  let to = vec2f((across - which * ws_frame.sun[2].x) / to_sun.w + ws_frame.sun[2].w,
+                 ws_frame.sun[2].y - (dot(ws_frame.sun[1].xyz, at.xyz) + strip.x) / to_sun.w);
+  // How far to the side of the camera, and not of a strip's middle: that one jumps when it is drawn again. So much
+  // of them is always there: `there` in sun.rs.
   let size = vec2f(textureDimensions(ws_sun_picture));
   let reach = ws_frame.blend.w;
   let aside = length(rel - to_sun.xyz * dot(rel, to_sun.xyz));
   if (aside >= reach) { return baked; }
-  let depth = dot(ws_frame.sun[2], at);
+  let depth = dot(to_sun.xyz, at.xyz) * ws_frame.sun[2].z + strip.y;
   // Three by three pixels, the middle ones counting most, from four looks that each blend four pixels.
-  let corner = floor(to * size + 0.5);
-  let s = to * size + 0.5 - corner;
+  let corner = floor(to + 0.5);
+  let s = to + 0.5 - corner;
   let near = 3.0 - 2.0 * s;
   let far = 1.0 + 2.0 * s;
   let a = (corner - 0.5 + (2.0 - s) / near - 1.0) / size;
   let b = (corner - 0.5 + s / far + 1.0) / size;
-  let sun = near.x * near.y * textureSampleCompareLevel(ws_sun_picture, ws_sun_nearer, a, depth)
-    + far.x * near.y * textureSampleCompareLevel(ws_sun_picture, ws_sun_nearer, vec2f(b.x, a.y), depth)
-    + near.x * far.y * textureSampleCompareLevel(ws_sun_picture, ws_sun_nearer, vec2f(a.x, b.y), depth)
-    + far.x * far.y * textureSampleCompareLevel(ws_sun_picture, ws_sun_nearer, b, depth);
+  let sun = near.x * near.y * textureSampleCompareLevel(ws_sun_picture, ws_sun_nearer, a, layer, depth)
+    + far.x * near.y * textureSampleCompareLevel(ws_sun_picture, ws_sun_nearer, vec2f(b.x, a.y), layer, depth)
+    + near.x * far.y * textureSampleCompareLevel(ws_sun_picture, ws_sun_nearer, vec2f(a.x, b.y), layer, depth)
+    + far.x * far.y * textureSampleCompareLevel(ws_sun_picture, ws_sun_nearer, b, layer, depth);
   return mix(sun / 16.0, baked, smoothstep(0.7, 1.0, aside / reach));
 }
 

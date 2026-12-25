@@ -12,7 +12,7 @@ use web_sys::{
 use crate::device::Gpu;
 use crate::gently::{first_use, first_use_of_tiles};
 use crate::js::{message, obj, set};
-use crate::sun_picture::depth_texture;
+use crate::sun_picture::{all_strips, depth_texture};
 use crate::rows::*;
 
 // GPUBufferUsage and GPUShaderStage values, from the WebGPU specification.
@@ -113,7 +113,7 @@ pub(crate) fn layout(gpu: &Gpu, entries: &[(u32, u32, &str)]) -> GpuBindGroupLay
             "tiles" => ("texture", obj(&[("viewDimension", "2d-array".into())])),
             "picture" => ("texture", obj(&[])),
             "sampler" => ("sampler", obj(&[])),
-            "depth" => ("texture", obj(&[("sampleType", "depth".into())])),
+            "depth" => ("texture", obj(&[("sampleType", "depth".into()), ("viewDimension", "2d-array".into())])),
             "nearer" => ("sampler", obj(&[("type", "comparison".into())])),
             "uniform" => ("buffer", obj(&[])),
             _ => ("buffer", obj(&[("type", kind.into())])),
@@ -365,8 +365,8 @@ impl Pools {
                 (16, nearer.into()),
                 (NUMBERS, no_numbers),
         ];
-        let none = depth_texture(gpu, 1)?.create_view().map_err(|e| message(&e))?;
-        let empty_views = [empty_picture, none.into()];
+        let none = all_strips(&depth_texture(gpu, [1, 1], 1)?)?;
+        let empty_views = [empty_picture, none];
         let world_plain = with_pictures(gpu, &world_layout, &world_parts, &empty_views);
         // What each step reads (`ro`) and writes, from binding 3 on; 0 and 1 are the frame
         // and the pages. The buffer that says how much work a step has may only be read by it.
