@@ -190,6 +190,7 @@ fn ws_pixel(v: Varying, front: bool, ddx: vec2f, ddy: vec2f, dx: vec3f, dy: vec3
   let keep = select(live, 0.0, bare);
   ws_lamps_here = v.lamps;
   ws_ground(select(0.0, v.extra.x, v.ids.y == BAKED), v.uv, p.dist, z);
+  ws_rock(v.ids.y, p, z);
 //@SCREEN
   var light = vec3f(0.0);
   var alpha = 1.0;

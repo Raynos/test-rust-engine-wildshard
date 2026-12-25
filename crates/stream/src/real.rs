@@ -391,6 +391,7 @@ impl RealZone {
         let (blocks, field_blocks) = plants_wear(shard)?;
         unlisted += hang(&mut tex[top as usize], blocks);
         unlisted += hang(&mut tex[top as usize], skies_wear(shard));
+        unlisted += hang(&mut tex[top as usize], rock_wears(shard));
         // Nearer than this error can be seen, finer groups stand in for all of a group. Of a model's
         // copies the smallest counts, whose finer parts come in nearest.
         let bare = |i: usize| {
@@ -519,6 +520,25 @@ const PLANT_TEXELS: u16 = 256;
 /// their own cell.
 const SKY_TEXELS: u16 = 256;
 const SKY_REACH: [f32; 2] = [1.5 * PITCH, 0.5 * PITCH + 300.0];
+
+/// TRIAL: whether these are the first numbers of the red sandstone of Signal Dunes.
+pub fn is_rock(first: &[f32]) -> bool {
+    first.iter().zip([0.162_029, 0.080_220, 0.049_707]).all(|(a, b)| (a - b).abs() < 1.0e-5)
+}
+
+/// The texture blocks that far rock wears, which has no material of its own: `ws_rock` in shade.wgsl.
+fn rock_wears(shard: &Shard<'_>) -> Vec<TexRef> {
+    let mut worn = Blocks::new();
+    let rock = shard.materials.iter().find(|m| is_rock(bytemuck::cast_slice(&m.params[..])));
+    for (k, t) in rock.iter().flat_map(|m| &m.textures[..2]).enumerate() {
+        let Some(t) = shard.textures.get(*t as usize) else { continue };
+        // Turns of the picture to a metre, as `ws_rock` lays it.
+        add_mips(&mut worn, shard, t, f32::from(t.width) * [0.021, 0.03][k]);
+    }
+    let mut list: Vec<_> = worn.into_iter().map(|(block, (tiles, reach))| TexRef { block, reach: reach.min(1700.0), tiles }).collect();
+    list.sort_by(|a, b| b.reach.total_cmp(&a.reach));
+    list
+}
 
 /// The texture blocks that the zone's skies wear.
 fn skies_wear(shard: &Shard<'_>) -> Vec<TexRef> {

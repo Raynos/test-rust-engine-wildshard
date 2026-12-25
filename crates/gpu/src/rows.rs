@@ -68,6 +68,8 @@ pub struct ZoneRow {
     pub box_max: [f32; 4],
     /// What the fog's colour turns to towards the sun. `w`: power, 0 for one colour all round.
     pub sun_fog: [f32; 4],
+    /// `z`: 1 + the material whose cracks far rock wears, or 0. `ws_rock` in shade.wgsl reads it.
+    pub light: [f32; 4],
 }
 
 #[repr(C)]

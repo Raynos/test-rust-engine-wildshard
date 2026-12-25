@@ -123,6 +123,61 @@ fn ws_ground(weight: f32, at: vec2f, dist: f32, z: ZoneRow) {
   ws_ground_seen = vec4f(color, min(s, 1.0));
 }
 
+// ---- cracks and layers of far rock ----
+// A far shape knows only the colours at its points, which are metres apart. So where it is rock, the picture of
+// beds and joints that the zone's own rock wears near by is laid over it, at the same place and size.
+
+var<private> ws_rock_seen: vec4f;   // how it bends the normal, and what it does to the colour
+// TRIAL: where Signal Dunes has rock, seen from above, 64 x 64 squares over its cell.
+const ws_rock_chart = array<u32, 128>(0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0xfffffff8u, 0x1fffffffu, 0x8u, 0x10000000u, 0x8u, 0x10000600u, 0x200008u, 0x10000200u, 0xf80208u, 0x11000040u, 0xf81008u, 0x10820000u, 0x2d80808u, 0x1380a140u, 0xf80008u, 0x100cc000u, 0xf00408u, 0x16800200u, 0x8u, 0x16a38000u, 0x20008u, 0x1207c080u, 0x8u, 0x1001a180u, 0x8u, 0x1180c180u, 0x8u, 0x10900040u, 0x8u, 0x10300880u, 0x108u, 0x10460900u, 0x112088u, 0x10004400u, 0x820008u, 0x13cb0000u, 0x2008u, 0x1ffbd000u, 0x8u, 0x1ffff060u, 0x8u, 0x1e3ff1f0u, 0x8u, 0x1c3f71b0u, 0x8u, 0x1e3d38f0u, 0x8u, 0x1f7cf8e0u, 0x8u, 0x1ffff800u, 0x3c000008u, 0x1ffff000u, 0xfc000008u, 0x1fffc003u, 0xf6000008u, 0x1ff82001u, 0x3e000008u, 0x1c270000u, 0x1c000008u, 0x13ff8000u, 0x8u, 0x1fff8000u, 0x308u, 0x1fffc000u, 0x108u, 0x1ffdc000u, 0x208u, 0x1ef8c000u, 0x8u, 0x1f38c000u, 0x8u, 0x1d3dc000u, 0x8u, 0x1c3cc000u, 0x8u, 0x1e7fc000u, 0x8u, 0x1fffc000u, 0x40008u, 0x1ff780c0u, 0xe0008u, 0x17e304c0u, 0x1c0008u, 0x12000000u, 0x180008u, 0x10000000u, 0x8u, 0x10000000u, 0x8u, 0x10000000u, 0x8u, 0x10000000u, 0x10008u, 0x10000000u, 0x8u, 0x10000000u, 0x8u, 0x10000000u, 0x8u, 0x10000000u, 0x8u, 0x10000000u, 0x1000008u, 0x10000000u, 0x1000008u, 0x10000000u, 0x8u, 0x10000000u, 0x8u, 0x10000000u, 0x8u, 0x10000000u, 0x8u, 0x10000000u, 0xfffffff8u, 0x1fffffffu, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u);
+fn ws_rock_bit(x: i32, y: i32) -> f32 {
+  if (x < 0 || y < 0 || x > 63 || y > 63) { return 0.0; }
+  return f32((ws_rock_chart[y * 2 + (x >> 5u)] >> (u32(x) & 31u)) & 1u);
+}
+fn ws_rock_at(at: vec2f) -> f32 {
+  let q = (at / CELL + 0.5) * 64.0 - 0.5; let i = vec2i(floor(q)); let f = q - floor(q);
+  return mix(mix(ws_rock_bit(i.x, i.y), ws_rock_bit(i.x + 1, i.y), f.x), mix(ws_rock_bit(i.x, i.y + 1), ws_rock_bit(i.x + 1, i.y + 1), f.x), f.y);
+}
+fn ws_side(axis: i32, q: vec3f) -> vec2f { return select(select(q.xy, q.xz, axis == 1), q.zy, axis == 0); }
+fn ws_unside(axis: i32, t: vec2f) -> vec3f { return select(select(vec3f(t.x, t.y, 0.0), vec3f(t.x, 0.0, t.y), axis == 1), vec3f(0.0, t.y, t.x), axis == 0); }
+struct RockSides { a: i32, b: i32, wa: f32, wb: f32 }
+fn ws_rock_noise(m: MaterialRow, t: RockSides, p: PixelIn, s: f32) -> vec4f {
+  return ws_tex(m, 0u, ws_side(t.a, p.pos) * s, ws_side(t.a, p.ddx_pos) * s, ws_side(t.a, p.ddy_pos) * s) * t.wa
+    + ws_tex(m, 0u, ws_side(t.b, p.pos) * s, ws_side(t.b, p.ddx_pos) * s, ws_side(t.b, p.ddy_pos) * s) * t.wb;
+}
+struct RockBed { slope: vec3f, tone: vec2f }
+fn ws_rock_bed(m: MaterialRow, t: RockSides, p: PixelIn, q: vec3f, s: vec3f) -> RockBed {
+  let push = array<vec2f, 3>(vec2f(0.0), vec2f(0.27, 0.45), vec2f(0.17, 0.0)); let dx = p.ddx_pos * s; let dy = p.ddy_pos * s;
+  let a = ws_tex(m, 1u, ws_side(t.a, q) + push[t.a], ws_side(t.a, dx), ws_side(t.a, dy)); let b = ws_tex(m, 1u, ws_side(t.b, q) + push[t.b], ws_side(t.b, dx), ws_side(t.b, dy));
+  let g = (ws_unside(t.a, a.rg - 0.5) * t.wa + ws_unside(t.b, b.rg - 0.5) * t.wb) * 4.24;
+  return RockBed(g - p.nrm * dot(p.nrm, g), a.ba * t.wa + b.ba * t.wb);
+}
+fn ws_rock(look: u32, p: PixelIn, z: ZoneRow) {
+  ws_rock_seen = vec4f(0.0, 0.0, 0.0, 1.0);
+  if (z.light.z <= 0.0) { return; }
+  let m = ws_materials[u32(z.light.z) - 1u];
+  var weight = 1.0 - smoothstep(1300.0, 1700.0, p.dist);
+  if (look == 0xffffu) {
+    weight *= smoothstep(0.18, 0.42, 1.0 - abs(p.nrm.y)) * smoothstep(0.1, 0.5, ws_rock_at(p.pos.xz));
+  } else if (ws_materials[look].tex[1] != m.tex[1]) { return; }
+  if (weight <= 0.0) { return; }
+  let n = p.nrm; let w = pow(abs(n), vec3f(5.0)); var t: RockSides;
+  if (w.x >= w.y && w.x >= w.z) { t.a = 0; t.b = select(2, 1, w.y >= w.z); } else if (w.y >= w.z) { t.a = 1; t.b = select(2, 0, w.x >= w.z); } else { t.a = 2; t.b = select(1, 0, w.x >= w.y); }
+  let ka = select(select(w.z, w.y, t.a == 1), w.x, t.a == 0); let kb = select(select(w.z, w.y, t.b == 1), w.x, t.b == 0);
+  t.wa = ka / (ka + kb); t.wb = 1.0 - t.wa;
+  // The place, bent as the zone's own shader bends it, or the cracks would move where the one takes over from the other.
+  let low = ws_rock_noise(m, t, p, 0.017); let mid = ws_rock_noise(m, t, p, 0.066); let strata = m.p[2].w;
+  let sy = (p.pos.y + dot(p.pos.xz, vec2f(0.034, 0.019)) + (mid.b - 0.5) * 0.71 + (ws_tex(m, 0u, p.pos.xz * 0.021, p.ddx_pos.xz * 0.021, p.ddy_pos.xz * 0.021).r - 0.5) * 3.6) * strata;
+  let bed = vec3f(p.pos.x, sy, p.pos.z); let vein = (low.rgb - 0.5) * vec3f(6.67, 1.84, 5.03) + (mid.brg - 0.5) * vec3f(0.91, 0.25, 0.75);
+  let s1 = vec3f(0.024, 0.030, 0.024); let s2 = vec3f(0.083, 0.106, 0.083);
+  let main = ws_rock_bed(m, t, p, (bed + vein) * s1, s1); let chip = ws_rock_bed(m, t, p, (bed + vein * 0.34) * s2 + 0.37, s2);
+  let mineral = mix(main.tone.y, chip.tone.y, 0.42); let lichen = 0.97 + (mineral - 0.5) * 1.32 + (chip.tone.y - 0.54) * 0.51;
+  let cavity = clamp(main.tone.x * 0.78 + chip.tone.x * 0.41 - 0.10, 0.06, 1.0);
+  let dark = max(0.25, lichen) * (0.49 + 0.62 * cavity) * (0.42 + 0.72 * smoothstep(0.21, 0.91, cavity));
+  // 1.33 is what the mean of the picture comes to, and that much is in the points' colours already.
+  ws_rock_seen = vec4f((main.slope * 0.94 + chip.slope * 0.64) * (0.48 + 0.42 * (1.0 - abs(n.y))) * weight, mix(1.0, dark / 1.33, weight));
+}
+
 // ---- light, fog and sky ----
 
 fn ws_space_sky(dir: vec3f, z: ZoneRow) -> vec3f {
@@ -226,13 +281,13 @@ fn ws_shade(s: Surface, p: PixelIn, z: ZoneRow) -> vec3f {
 // The baked look: what the build painted onto the points. `baked.a` is glow.
 // `finish` is how rough and how metallic it is.
 fn ws_baked(baked: vec4f, alpha: f32, unlit: bool, finish: vec2f, p: PixelIn) -> Surface {
-  let glow = baked.rgb * baked.a;
+  let glow = baked.rgb * baked.a * ws_rock_seen.w;
   let ground = ws_ground_seen;
   if (unlit) {
     let seen = mix(glow, ground.rgb * ws_ground_light, ground.a);
     return Surface(seen, alpha, p.nrm, 1.0, vec3f(0.0), 0.0, 1.0);
   }
-  return Surface(mix(baked.rgb, ground.rgb, ground.a), alpha, p.nrm, finish.x, glow, finish.y, 0.0);
+  return Surface(mix(baked.rgb * ws_rock_seen.w, ground.rgb, ground.a), alpha, normalize(p.nrm - ws_rock_seen.xyz), finish.x, glow, finish.y, 0.0);
 }
 // A standard material keeps these two in its row; everything else gets a plain matt finish.
 fn ws_finish(ids: vec4u) -> vec2f {
