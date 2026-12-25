@@ -348,7 +348,7 @@ impl Front {
             "mode": format!("{:?}", self.mode),
             "note": self.line(),
             "ready": self.is_ready,
-            "trouble": self.trouble.is_some(),
+            "trouble": self.trouble.as_ref().map(Trouble::title),
             "cards": self.menu.row,
             "chosen": self.menu.chosen,
         })
@@ -1291,8 +1291,20 @@ mod tests {
         let one = hear("./data/village.wshard: status 404").unwrap();
         assert!(one.contains(": village.wshard. The app"), "{one}");
         assert_eq!(hear("./data/village.wshard: status 404"), Some(one));
-        let two = hear("./data/nalati.wshard: checksum mismatch").unwrap();
+        let one = hear("the tables of ./data/village.wshard: there are none");
+        assert!(one.unwrap().contains(": village.wshard. The app"));
+        let two = hear("no hero: ./data/spirit.wshero: status 404").unwrap();
         assert!(two.contains("village.wshard and 1 more."), "{two}");
+        // As `fetcher.rs` writes them into the console.
+        for said in [
+            "./data/nalati.wshard: piece 1550 stays broken",
+            "./data/nalati.wshard can't be had, or is another file on the server now: status 416",
+        ] {
+            stand::console::error_1(&said.into());
+        }
+        heard.listen();
+        assert_eq!(heard.lacks.last().unwrap(), "nalati.wshard");
+        assert_eq!(heard.lacks.len(), 3);
     }
 
     #[test]

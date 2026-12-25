@@ -1022,6 +1022,9 @@ impl Trouble {
             is_copied: false,
         }
     }
+    pub fn title(&self) -> &'static str {
+        self.fault().1
+    }
     fn fault(&self) -> &'static Fault {
         let fits = |f: &&Fault| f.0.iter().any(|sign| self.why.contains(sign));
         FAULTS.iter().find(fits).unwrap_or(&STOPPED)

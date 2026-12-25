@@ -78,23 +78,38 @@ pub mod hand {
 }
 
 pub mod console {
+    use std::sync::{Mutex, PoisonError};
+
     use crate::JsValue;
 
-    fn say(sort: &str, v: &JsValue) {
+    /// More than this nobody reads, and whoever doesn't ask for them needn't keep them.
+    const MOST: usize = 256;
+    static ERRORS: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+    fn say(sort: &str, v: &JsValue) -> String {
         let text = v.as_string().unwrap_or_else(|| format!("{v:?}"));
         eprintln!("{sort}: {text}");
+        text
     }
     pub fn error_1(v: &JsValue) {
-        say("error", v);
+        let text = say("error", v);
+        let mut all = ERRORS.lock().unwrap_or_else(PoisonError::into_inner);
+        if all.len() < MOST {
+            all.push(text);
+        }
+    }
+    /// The errors of all threads since this was last asked. In a page the player could open the console and read them.
+    pub fn take_errors() -> Vec<String> {
+        std::mem::take(&mut *ERRORS.lock().unwrap_or_else(PoisonError::into_inner))
     }
     pub fn warn_1(v: &JsValue) {
-        say("warning", v);
+        let _ = say("warning", v);
     }
     pub fn info_1(v: &JsValue) {
-        say("info", v);
+        let _ = say("info", v);
     }
     pub fn log_1(v: &JsValue) {
-        say("info", v);
+        let _ = say("info", v);
     }
 }
 
