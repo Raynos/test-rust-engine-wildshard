@@ -50,7 +50,7 @@ const STOOD_S: f32 = 0.5;
 /// The lists hardly notice detail near the top: on real land 1 % of them was 12 % of detail. So where they end has to be
 /// near their limit, or what the forecast is off by decides what is seen.
 const REST_TO: [f32; 2] = [0.975, 0.965];
-/// So long it goes on trying. Nobody wants to see a picture change that they have looked at for a while.
+/// So long it tries for more than the forecast says. Nobody wants to see a picture change that they have looked at for a while.
 const REST_TRIES_S: f32 = 8.0;
 /// What the forecast says is only the first guess then: 0.5 % of a pool can be 7 % of detail. From there it tries by
 /// so many halvings, twice as many each time it worked, and half as many as failed. This little is not worth a try.
@@ -1233,13 +1233,13 @@ impl Brain {
             return aims;
         }
         let z = &self.sizes;
-        if full || self.stood_s > REST_TRIES_S || z.begun.min(z.begun_here) < z.changed_at + 0.05 {
+        if full || z.begun.min(z.begun_here) < z.changed_at + 0.05 {
             return aims;
         }
         // What the forecast allows is asked for at once and in one go, while the last of the way here still loads: nobody
         // should wait for the same thing twice.
         let guess = down - pools;
-        if guess < PROBE_LEAST && (self.loads > down || !self.still()) {
+        if guess < PROBE_LEAST && (self.loads > down || !self.still() || self.stood_s > REST_TRIES_S) {
             return aims;
         }
         let step = if guess >= PROBE_LEAST { guess } else { z.raise.min(REST_RAISE) };
@@ -1419,7 +1419,8 @@ impl Brain {
 
     /// Only where gaps are filled in turns: a phone's pool is so small that what is in view would miss the room.
     fn rests_full(&self) -> bool {
-        self.cfg.fill_gaps == Fill::InTurns && self.cfg.back_px_per_s > 0.0
+        static OFF: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        self.cfg.fill_gaps == Fill::InTurns && self.cfg.back_px_per_s > 0.0 && !*OFF.get_or_init(|| std::env::var_os("REST_OFF").is_some())
     }
 
     /// It has been in one place for a while, whether it turns or not.

@@ -730,6 +730,17 @@ mod native {
                             println!("HOLES {} {cell:?} {name} after {what}: {} missing, {} whose coarser one isn't drawn, {} of which it shows nothing (at most {:.2} px, box {:.1} m); {} models, {} copies, {} from the far shape", world.names[kind], n[0], n[1], n[2], most[0], most[1], n[3], n[4], n[5]);
                             println!("ABSENT {} {cell:?} {name}: at rest after {what} {:?}, behind {:.2}, pages full {:.2}", world.names[kind], check::absent(&t.brain), t.brain.stats.behind, t.brain.stats.full[0]);
                         }
+                        // A look aside, 20 degrees within half a second, and back after 4 s: what it costs, and what is there again.
+                        let was = t.brain.stats;
+                        let mut least = [was.quality, was.models];
+                        for k in 0..540 {
+                            let part = (k as f32 / 30.0).min(1.0) - ((k as f32 - 270.0) / 30.0).clamp(0.0, 1.0);
+                            t.frame(at, dir(0.8 + 20.0 * d * part, pitch), false);
+                            let s = &t.brain.stats;
+                            least = [least[0].min(s.quality), least[1].min(s.models)];
+                        }
+                        let s = t.brain.stats;
+                        println!("LOOK {} {cell:?} {name}: land {:.3} least {:.3} after {:.3}, models {:.3} least {:.3} after {:.3}", world.names[kind], was.quality, least[0], s.quality, was.models, least[1], s.models);
                         if args.iter().any(|a| a == "--pan") {
                             continue; // only the turns
                         }
