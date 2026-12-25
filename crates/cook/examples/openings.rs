@@ -15,7 +15,7 @@ fn main() {
     bytemuck::cast_slice_mut::<u128, u8>(&mut words)[..pages.len()].copy_from_slice(&pages);
     let bytes: &[u8] = bytemuck::cast_slice(&words);
     let number = |k: usize| a.get(k).map(|n| n.parse::<f32>().unwrap());
-    let place = number(5).map(|far| (number(1).unwrap() as u32, Vec3::new(number(2).unwrap(), number(3).unwrap(), number(4).unwrap()), far));
+    let place = number(5).map(|far| (number(1).unwrap() as u16, Vec3::new(number(2).unwrap(), number(3).unwrap(), number(4).unwrap()), far));
     // By group: each triangle as it is, and as it is where the next step takes over. In grid steps, as the cook has them.
     let mut groups: BTreeMap<u32, [Vec<[Vec3; 3]>; 2]> = BTreeMap::new();
     for (i, _) in s.tables.pages.iter().enumerate().filter(|(_, e)| e.kind == format::page_kind::GEOMETRY) {
