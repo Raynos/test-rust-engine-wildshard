@@ -1288,6 +1288,16 @@ some 40 to 70 m of the player as near shade, and leaves it dark. Ours counts onl
   bare bank under the pond's level 3.7 m2 instead of 2.0, in strips up to some 25 cm wide.
   Drawn as a map, the shore is a smooth line on both sides. The zone's two other pools
   don't change. **Proof it needs:** the same two pairs of pictures on the cooked file.
+- **Mossgate, corners "seen apart" on the root bank: nothing to cure.** `cook check` counts
+  2,708 on 6bcf69c3, up to 1.75 m. They are 32 places at nine oaks on the bank (x -49 to
+  -70, z -27 to -60). Such an oak stands there twice as far as its trunk goes: the common
+  oak, whole, and a foot of its own that follows the slope (`bank roots` in
+  `zones/mossgate/src/convert.ts`, 430 triangles each). Above 1.2 m the foot is the same
+  shape as the trunk, so both have the same corners. Far away each gets simpler on its
+  own, and such a corner slides along the trunk. Nothing can open there, since the whole
+  trunk stands behind the foot. That is read in the source and in the check's own rule,
+  and pictures from 195 and 490 m show nothing. A limit on how far a point may slide would
+  cost triangles and mend nothing one can see.
 - **Mossgate, 20c with a soft edge** (second on the list, after the single thin things):
   the cure of 20c starts at 49 degrees, so it also turns steep grassy banks to stone,
   triangle by triangle, with hard straight edges. **Seen** in release 40's file in
