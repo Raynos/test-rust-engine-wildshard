@@ -9,7 +9,7 @@ import { plants } from './parts/plants.ts';
 import { crossing } from './parts/travel.ts';
 import { trees } from './parts/trees.ts';
 import { table, village, worn } from './parts/village.ts';
-import { SKY, sky } from './shaders/index.ts';
+import { SKY, heaped, sky } from './shaders/index.ts';
 
 /** Linear light, not a screen colour. */
 const colour = (c: readonly number[]): Color => new Color(c[0], c[1], c[2]);
@@ -24,7 +24,7 @@ export default defineZone({
   // A clear late morning. The numbers are the trailer's: sunlight, and its sky added up over the half dome.
   zone.sun({ azimuth: 128, elevation: 42, colour: colour([1, 0.9, 0.74]), intensity: 5 });
   zone.ambient(colour([0.368, 0.66, 1.387]), colour([0.34, 0.34, 0.17]));
-  zone.sky({ zenith: colour(SKY.zenith), horizon: colour(SKY.horizon), ground: colour(SKY.below), shader: surface(sky) });
+  zone.sky({ zenith: colour(SKY.zenith), horizon: colour(SKY.horizon), ground: colour(SKY.below), shader: surface(sky, { clouds: heaped.paint() }) });
   zone.fog({ colour: colour([0.52, 0.68, 0.88]), density: 0.00023, start: 60, low: { density: 0.00022, height: 60 } });
   zone.halo(colour([0.9, 0.85, 0.6]));
   zone.exposure(1);
@@ -47,7 +47,7 @@ export default defineZone({
     'grass: a blade no longer leans with its neighbours; tufts share a height instead',
     'relief: fine bumps on stone, wood and earth are shades of colour, not dents that catch the light',
     'table: the nine stones are plain slabs with a faint glow; their carved signs and the way they wake are gone',
-    'sky: heaped clouds are painted on the dome, not marched through; their shadows on the land are gone',
+    'sky: the heaped clouds are marched through once, for a picture, and drift past in it; their shadows on the land are gone',
     'haze: one colour in all directions; in the trailer it warms towards the sun',
     'light: no bloom, depth of field or film grain',
   ]) zone.loss(text);

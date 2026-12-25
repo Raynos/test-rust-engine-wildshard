@@ -1,0 +1,83 @@
+// Heaped clouds for a zone's own sky: fat and white on the sun's side, with a flat grey belly. They are marched through once, while the zone
+// is built, and painted into one picture of the sky all round. The zone's sky shader lays that picture over its own sky and lets it drift, so
+// on screen they cost one or two looks at a picture, on a phone as well. A zone that wants none leaves this out; the engine knows nothing of it.
+import type { Texture } from 'three';
+import { PER, heaps, march, noiseBox } from './clouds-march.ts';
+import type { Vec3 } from './pack.ts';
+import { pixels } from './texture.ts';
+
+export interface CloudOptions {
+  /** The sun as in `zone.sun`: degrees from north, clockwise, and degrees up. */
+  sun: { azimuth: number; elevation: number };
+  /** The colour of a cloud in full sun and of its belly, linear light. */
+  lit: Vec3; shade: Vec3;
+  /** The colour of far air in a direction, which far clouds take on. */
+  air: (d: Vec3) => Vec3;
+  /** Turns finished light into what the zone's sky shader returns. As it is, if left out. */
+  grade?: (light: Vec3) => Vec3;
+  /** 0 to 1: how much of the sky they fill. Half, if left out. */
+  cover?: number;
+  /** Other words, other clouds. */
+  seed?: string;
+  /** Where the clouds are seen from, in metres, and how far they lie further along. */
+  eye?: Vec3; shift?: readonly [number, number];
+  /** Metres a second along x and z. They are some 7 km away. */
+  wind?: readonly [number, number];
+  /** Seconds until the same clouds come by again. In between they fade into others. */
+  round?: number;
+  /** The picture's size. Its rows lie closest at the horizon. */
+  wide?: number; high?: number;
+}
+export interface Clouds {
+  /** Marches through the clouds, which takes some ten seconds, and gives the picture that the sky shader calls `clouds`. */
+  paint: () => Texture;
+  /** WGSL for a sky shader called `name` with a picture called `clouds`: `name_clouds(p, m, under) -> vec3f` lays them over the sky's colour. */
+  code: (name: string) => string;
+}
+
+/** Rows from the horizon to straight up: at the horizon as close as `1 / EVEN` times as many even ones, overhead half as close as there. */
+const EVEN = 0.6, BOW = 1 - EVEN, TOP = Math.PI / 2, AWAY = 7000;
+/** Light over 1 is kept in the picture as the root of its half. */
+const MOST = 2, f = (v: number): string => (Number.isInteger(v) ? v.toFixed(1) : String(+v.toPrecision(7)));
+
+export function clouds(o: CloudOptions): Clouds {
+  const { cover = 0.5, seed = 'heaps', eye = [0, 2, 0], shift = [0, 0], wind = [-4.7, -1.7], round = 480, wide = 4096, high = 640, grade = (c: Vec3): Vec3 => c } = o;
+  const a = (o.sun.azimuth * Math.PI) / 180, e = (o.sun.elevation * Math.PI) / 180, sun: Vec3 = [Math.sin(a) * Math.cos(e), Math.sin(e), -Math.cos(a) * Math.cos(e)];
+  const heights = Array.from({ length: high }, (_, j) => { const v = (j + 0.5) / high; return v * (EVEN + BOW * v) * TOP; });
+  const paint = (): Texture => {
+  const seen = march({ sun, eye, cover, seed, shift, wide, heights }, noiseBox(), heaps(seed, cover), 0, high), data = new Uint8Array(wide * high * 4);
+  for (let j = 0, p = 0, q = 0; j < high; j++) for (let i = 0; i < wide; i++, p += PER, q += 4) {
+    const lit = seen[p]!, shade = seen[p + 1]!, far = seen[p + 2]!, left = seen[p + 3]!, ice = seen[p + 4]!, cloud = 1 - left, all = 1 - left * (1 - ice);
+    const az = ((i + 0.5) / wide - 0.5) * Math.PI * 2, el = heights[j]!, air = o.air([Math.cos(el) * Math.cos(az), Math.sin(el), Math.cos(el) * Math.sin(az)]), haze = far > 0 ? 1 - Math.exp(-Math.max(far - 2500, 0) / 26000) : 0;
+    // Where there is no cloud, the picture has the colour of one, so that no dark rim comes in between two pixels.
+    const thin = (k: number): number => o.lit[k]! * 0.42 + o.shade[k]! * 0.5, own = [0, 1, 2].map((k) => {
+      if (all < 0.004) return thin(k);
+      const heap = o.lit[k]! * lit + o.shade[k]! * shade; return (heap + (air[k]! * cloud - heap) * haze + left * ice * thin(k)) / all;
+    }) as unknown as Vec3, c = grade(own);
+    for (let k = 0; k < 3; k++) data[q + k] = Math.round(Math.sqrt(Math.min(1, Math.max(0, c[k]! / MOST))) * 255);
+    data[q + 3] = Math.round(all * 255);
+  }
+  return pixels(data, wide, high, { srgb: false, name: 'clouds' });
+  };
+  const about = Math.atan2(sun[2], sun[0]) / Math.PI / 2 + 0.5;
+  // The same picture serves twice, the second time turned over at the sun: the light on it stays right, and the clouds are others.
+  const code = (name: string): string => /* wgsl */ `
+fn ${name}_heaps(m: MaterialRow, d: vec3f, s: f32, along: f32, turned: bool) -> vec4f {
+  let flat = max(length(d.xz), 1e-4);
+  let at = d.xz / flat * ${f(AWAY)} - vec2f(${f(wind[0])}, ${f(wind[1])}) * along;     // they stand on a ring that far away, which moves past the eye
+  let up = clamp(atan(d.y / flat * length(at) / ${f(AWAY)}) / ${f(TOP)}, 0.0, 1.0);
+  let bow = sqrt(${f(EVEN * EVEN)} + ${f(4 * BOW)} * up);
+  let u = atan2(at.y, at.x) * 0.15915494 + 0.5;
+  return ws_tex(m, $clouds, vec2f(select(u, ${f(2 * about)} - u, turned), clamp((bow - ${f(EVEN)}) / ${f(2 * BOW)}, ${f(1 / high)}, ${f(1 - 1 / high)})),
+    vec2f(s * 0.079577 / max(flat, 0.05), 0.0), vec2f(0.0, s * ${f(0.5 / TOP)} / bow));
+}
+fn ${name}_clouds(p: PixelIn, m: MaterialRow, under: vec3f) -> vec3f {
+  let d = normalize(p.nrm); if (d.y <= 0.012) { return under; }
+  let s = length(p.ddx_pos) + length(p.ddy_pos); let round = fract(p.time / ${f(round)} + 0.5); let other = fract(round + 0.5);
+  let share = smoothstep(0.3, 0.7, 1.0 - abs(2.0 * round - 1.0)); var c = under;
+  if (share > 0.0) { let k = ${name}_heaps(m, d, s, (round - 0.5) * ${f(round)}, false); c = mix(c, k.rgb * k.rgb * ${f(MOST)}, k.a * share); }
+  if (share < 1.0) { let k = ${name}_heaps(m, d, s, (other - 0.5) * ${f(round)}, true); c = mix(c, k.rgb * k.rgb * ${f(MOST)}, k.a * (1.0 - share)); }
+  return c;
+}`;
+  return { paint, code };
+}
