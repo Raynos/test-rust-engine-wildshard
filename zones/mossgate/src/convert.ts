@@ -1,6 +1,6 @@
 // Turns what the room built into what the engine can carry. The room swaps plants for plainer ones by distance and keeps its grass round the camera;
 // here every plant stands once, from its best build, the grass is a field, and the engine does the rest.
-import { BufferAttribute, BufferGeometry, Color, DoubleSide, Group, InstancedMesh, Matrix4, Mesh, Vector3, type Material, type Object3D, type ShaderMaterial, type Texture } from 'three';
+import { BufferAttribute, BufferGeometry, Color, DoubleSide, Group, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, Vector3, type Material, type Object3D, type ShaderMaterial, type Texture } from 'three';
 import { far, kind, leaves, shareRepeats, solid, surface, throwsShade, type Leaving, type Shader, type SurfaceMaterial, type Zone, fadesOut } from '@engine2/sdk';
 import * as air from '../shaders/air.ts';
 import { BROOK } from '../shaders/common.ts';
@@ -15,7 +15,7 @@ import { Boar } from './room/art/mounts.ts';
 import { streamRibbon } from './room/render/water.ts';
 import { runsDown, streamAt } from './pond.ts';
 import { CELL, GRID_N, HOLE_A, HOLE_B } from './room/world/heights.ts';
-import { ways } from './ways.ts';
+import { railFill, ways } from './ways.ts';
 import { apart, crownSkin, part, trunkAndCrown, unburied } from './small.ts';
 import { travel } from './travel.ts';
 import { BOG_WATER_Y, MILLPOND_Y, P, POND_Y, TARN_Y, WEIR_FOOT } from './room/world/layout.ts';
@@ -277,6 +277,9 @@ export function convert(room: Room, zone: Zone, land: Land, ground: SurfaceMater
     // The root lift goes up and down by itself. It takes the light of the market, where it waits longest in the dark.
     const { x, z, top, bottom } = way.lift, deck = new Group(); way.deck.position.set(x, bottom, z); way.deck.updateMatrixWorld(true);
     way.deck.traverse((o: any) => { if (!o.isMesh) return; const paint = paintOf(o.material, 1), g = shapeOf(o.geometry, paint).applyMatrix4(o.matrixWorld); deck.add(new Mesh(('uMottle' in o.material.uniforms ? bake(g, false, true) : g).translate(-x, -bottom, -z), paint.m)); tell('root lift', g.index!.count / 3, 1); });
+    // The rail runs straight from post to post, so between two posts up to 0.35 m of deck lay outside it. Whoever got onto that strip was wiped off by the shaft. This fills it, unseen: as high as
+    // the rail beside the rail, and too steep outwards to stand on. The gap one steps on by stays open.
+    const fill = new Mesh(railFill(), new MeshBasicMaterial()); fill.name = 'root lift rail'; fill.visible = false; solid(fill, { surface: 'wood', always: true }); deck.add(fill);
     deck.position.set(x, bottom - HALF, z); zone.mover('root lift', deck, { seconds: 34, path: [[x, bottom - HALF, z], [x, top - HALF, z]], wait: 7, back: true });
     glowworms();
 

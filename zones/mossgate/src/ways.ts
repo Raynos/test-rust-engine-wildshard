@@ -8,6 +8,26 @@ import { glow, toon } from './room/render/toon.ts';
 import type { Heights } from './room/world/heights.ts';
 
 const WAY = { x: -170, z: -28 }, LIFT = { x: -36.5, z: 5.5 };
+/** What fills the strip of deck outside the root lift's straight rail, in the deck's own metres: at the rail as high as the rail, at the deck's rim 0.1 m, so 60 degrees and more: nobody stands on it. */
+export function railFill(): THREE.BufferGeometry {
+  const at = (deg: number, r: number, y: number): number[] => { const a = (deg - 30) * Math.PI / 180 + 0.52; return [Math.cos(a) * r, y, Math.sin(a) * r]; };
+  const RAIL = 1.85, MID = RAIL * Math.cos(Math.PI / 6), RIM = 2.1, p: number[] = [];
+  const quad = (a: number[], b: number[], c: number[], d: number[]): void => { p.push(...a, ...b, ...c, ...a, ...c, ...d); };
+  // The posts stand at 90, 150, 210, 270 and 330 degrees; from 330 to 90 is the way on.
+  for (let d = 90; d < 330; d += 60) {
+    const m = d + 30, e = d + 60;
+    quad(at(d, RAIL, 0), at(e, RAIL, 0), at(e, RAIL, 1.02), at(d, RAIL, 1.02));
+    for (const [f, rf, g, rg] of [[d, RAIL, m, MID], [m, MID, e, RAIL]] as const) {
+      quad(at(f, rf, 1.02), at(g, rg, 1.02), at(g, RIM, 0.1), at(f, RIM, 0.1));
+      quad(at(f, RIM, 0.1), at(g, RIM, 0.1), at(g, RIM, -0.3), at(f, RIM, -0.3));
+    }
+  }
+  quad(at(90, RAIL, 0), at(90, RAIL, 1.02), at(90, RIM, 0.1), at(90, RIM, -0.3));
+  quad(at(330, RAIL, 1.02), at(330, RAIL, 0), at(330, RIM, -0.3), at(330, RIM, 0.1));
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(p), 3)); g.setIndex([...Array(p.length / 3).keys()]); g.computeVertexNormals();
+  return g;
+}
+
 export interface Ways { lid: THREE.Group; down: THREE.Group; deck: THREE.Group; lift: { x: number; z: number; top: number; bottom: number } }
 
 /** Two pitches of 53 degrees that the room's hero climbs and a walker here can't (50 at most). Each gets a few steps like the stairs' own:
