@@ -1235,8 +1235,8 @@ impl Brain {
     }
 
     /// What comes into view while the picture slides towards less must be there as finely as the rest is still shown.
-    fn see_shown(&mut self) {
-        self.soft_seen = if self.cfg.shown_loads && self.winners.by_view { self.soft_at(self.loads.min(self.down)) } else { self.soft_load };
+    pub(crate) fn see_shown(&mut self) {
+        self.soft_seen = if self.cfg.shown_loads && self.gaps.calm && self.winners.by_view { self.soft_at(self.loads.min(self.down)) } else { self.soft_load };
     }
 
     /// Thresholds moved, so any sleeper may be wrong. Wake them; the budget spreads it.

@@ -54,6 +54,9 @@ pub(crate) struct Gaps {
     dir: V3,
     /// Whether it turns too fast for any eye, and for how many seconds the camera has been at rest.
     quick: bool,
+    /// Seconds since the view last turned quickly, and whether that is long enough.
+    calm_s: f32,
+    pub(crate) calm: bool,
     rests_s: f32,
 }
 
@@ -70,6 +73,8 @@ impl Gaps {
             list: Vec::with_capacity(count),
             dir: [0.0; 3],
             quick: false,
+            calm_s: 1.0,
+            calm: true,
             rests_s: 0.0,
         }
     }
@@ -131,6 +136,14 @@ impl Brain {
         }
         let degrees = self.sizes.swung();
         self.gaps.turn(degrees, self.sizes.dir(), self.dt);
+        self.gaps.calm_s = if self.gaps.quick { 0.0 } else { self.gaps.calm_s + self.dt };
+        let calm = self.gaps.calm_s >= RESTS_S;
+        if calm != std::mem::replace(&mut self.gaps.calm, calm) {
+            self.see_shown();
+            if calm && self.cfg.shown_loads && self.loads > self.down {
+                self.wake(false, true);
+            }
+        }
         self.gaps.rests_s = if self.holds() { self.gaps.rests_s + self.dt } else { 0.0 };
         match self.cfg.fill_gaps {
             Fill::InTurns if !self.gaps.quick => self.wake_gaps(None),
