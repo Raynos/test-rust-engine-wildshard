@@ -101,6 +101,15 @@ check still finds no hole, and the same walks still find none.
 
 **The grass by the path** is lighter and more even than in the trailer. The missing shade above is one cause; whether it
 is the only one isn't known. Yes when both hold beside the film's picture from the path.
+First numbers, from 43's first village at the same camera: at nine spots of grass it is 1.3 to 4 times as bright as in the
+film, on the path itself 1.7 to 1.8 times. By the film's formula nearly all these spots lie in half sun, which explains
+at most twice. So the path may be the shade alone, and the grass has a second cause.
+
+**One thin cloud has a hard, stepped edge,** seen from the footpath when looking away from the sun, at the upper right.
+The cloud itself is soft. The squares in which the cook packs a picture drop its faintest opacity all at once. Tried for
+44: with the root of the opacity in the picture the edge is soft, but the squares still show faintly inside the cloud,
+and a grain against them puts dots on the other thin clouds. The try is `cc191099`, on a branch, and isn't merged.
+Yes when, in the three views from the footpath, no square and no dot shows, even with three times the contrast.
 
 **The clouds' price at phone size** has to be known. Yes when it is measured in Safari's engine at phone size, with and
 without them.
