@@ -96,17 +96,6 @@ shasum -a 256 < "$work/index-page" >> "$work/sums"
 browsers >> "$work/sums" 2>/dev/null
 sum=$(shasum -a 256 < "$work/sums" | cut -d' ' -f1)
 passed=$root/out/browsers/passed.txt
-if [ -n "${PLAYWRIGHT:-}" ] && grep -qx "$sum" "$passed" 2>/dev/null; then
-  echo "This page has passed loads.ts and twice.ts before, with the same tools and browsers."
-else
-  (cd "$work/commit" && node tools/pages/loads.ts "$work/page" && node tools/pages/twice.ts "$work/page") || {
-    mkdir -p out/browsers && cp -R "$work/commit/out/browsers/." out/browsers/ || true
-    echo "Not uploaded: the page doesn't pass. What is wrong stands above, the pictures are in out/browsers."
-    exit 1
-  }
-  mkdir -p out/browsers && echo "$sum" >> "$passed"
-fi
-
 # The world's folder, and the music beside it if the page plays any. Music is never in git: tools/music makes it.
 mkdir "$work/in"
 ln -s "$data"/* "$work/in/"
@@ -122,30 +111,80 @@ asked "$work/page" "$work/in"
 node "$work/commit/tools/pages/prepare.ts" "$work/page" "$work/in" "$world" "$work"
 asked "$work/site" "$work/data"
 
-# Every room, every mover, every named place and every walk of the zones' source has to be in these files.
-# rustup's cargo takes the compiler that rust-toolchain.toml names. Homebrew's own one may be older and stand first in PATH.
-if [ -d /opt/homebrew/opt/rustup/bin ]; then PATH=/opt/homebrew/opt/rustup/bin:$PATH; fi
-(cd "$root" && CARGO_TARGET_DIR=$root/target-whole cargo build -q --release --locked --manifest-path "$work/commit/tools/whole/Cargo.toml") || {
-  echo "Not uploaded: tools/whole, which compares the files with their source, didn't build. Why stands above."
-  exit 1
+# From here on everything that goes online lies ready, and none of these checks changes it. So they run side by side: they take
+# as long as the longest, not as long as all together. Each writes a log of its own, and all logs stand below in the old order.
+side() {
+  local name=$1 since=$SECONDS end=0
+  (set -euo pipefail; "$name") >> "$work/$name.log" 2>&1 & wait $! || end=$?
+  echo "$end $((SECONDS - since))" >> "$work/$name.end"
 }
-REPO=$root "$root/target-whole/release/whole" "$work"/data/*.wshard || {
-  echo "Not uploaded: a zone's file lacks something of its source. What it is stands above."
-  exit 1
+the_browsers() {
+  if [ -n "${PLAYWRIGHT:-}" ] && grep -qx "$sum" "$passed" 2>/dev/null; then
+    echo "This page has passed loads.ts and twice.ts before, with the same tools and browsers."
+  else
+    (cd "$work/commit" && node tools/pages/loads.ts "$work/page" && node tools/pages/twice.ts "$work/page") || {
+      mkdir -p out/browsers && cp -R "$work/commit/out/browsers/." out/browsers/ || true
+      echo "Not uploaded: the page doesn't pass. What is wrong stands above, the pictures are in out/browsers."
+      exit 1
+    }
+    mkdir -p out/browsers && echo "$sum" >> "$passed"
+  fi
 }
+the_source() {
+  # Every room, every mover, every named place and every walk of the zones' source has to be in these files.
+  # rustup's cargo takes the compiler that rust-toolchain.toml names. Homebrew's own one may be older and stand first in PATH.
+  if [ -d /opt/homebrew/opt/rustup/bin ]; then PATH=/opt/homebrew/opt/rustup/bin:$PATH; fi
+  (cd "$root" && CARGO_TARGET_DIR=$root/target-whole cargo build -q --release --locked --manifest-path "$work/commit/tools/whole/Cargo.toml") || {
+    echo "Not uploaded: tools/whole, which compares the files with their source, didn't build. Why stands above."
+    exit 1
+  }
+  REPO=$root "$root/target-whole/release/whole" "$work"/data/*.wshard || {
+    echo "Not uploaded: a zone's file lacks something of its source. What it is stands above."
+    exit 1
+  }
+}
+who_comes_back() {
+  # Whoever was here before comes back with the service worker of the page that is online now.
+  mkdir "$work/was" "$work/was/site"
+  ln -s "$work/data" "$work/was/data"
+  was=
+  if gh release download $tag --pattern site.tar.gz --dir "$work/was" 2>/dev/null; then
+    tar -xzf "$work/was/site.tar.gz" -C "$work/was/site"
+    was=$work/was/site
+  fi
+  node "$work/commit/tools/pages/back.ts" "$work/site" ${was:+"$was"} || {
+    echo "Not uploaded: who comes back doesn't find the page. What is wrong stands above."
+    exit 1
+  }
+}
+on_the_card() {
+  # A first visit as a person has it: the button has to come, and the world has to go on after it.
+  if [ -z "$card" ]; then
+    echo "NOT LOOKED AT: whether \"Fly early\" comes and works with the real engine (--no-card)."
+  elif ! node "$work/commit/tools/pages/early.ts" "$work/site" "$work/data" --turn "$root/out/flight/running"; then
+    mkdir -p out/early && cp -R "$work/commit/out/early/." out/early/ || true
+    echo "Not uploaded: a first visit goes wrong. The page's own words stand above, the pictures are in out/early."
+    exit 1
+  fi
+  # Every zone alone and in the whole world, with the real engine on the real card, and no error in any console.
+  REPO=$root node "$work/commit/tools/pages/alone.ts" "$work/site" "$work/data" || {
+    echo "Not uploaded: a zone doesn't stay well alone or in the world. What is wrong stands above."
+    exit 1
+  }
+}
+sides="the_browsers the_source who_comes_back on_the_card"
+for name in $sides; do side $name & done
+wait
+bad=
+for name in $sides; do
+  end=1 took=?
+  read -r end took < "$work/$name.end" || true
+  cat "$work/$name.log"
+  echo "== $name: exit $end, $took s"
+  [ "$end" = 0 ] || bad="$bad $name"
+done
+[ -z "$bad" ] || { echo "Not uploaded:$bad. What is wrong stands above."; exit 1; }
 
-# Whoever was here before comes back with the service worker of the page that is online now.
-mkdir "$work/was" "$work/was/site"
-ln -s "$work/data" "$work/was/data"
-was=
-if gh release download $tag --pattern site.tar.gz --dir "$work/was" 2>/dev/null; then
-  tar -xzf "$work/was/site.tar.gz" -C "$work/was/site"
-  was=$work/was/site
-fi
-node "$work/commit/tools/pages/back.ts" "$work/site" ${was:+"$was"} || {
-  echo "Not uploaded: who comes back doesn't find the page. What is wrong stands above."
-  exit 1
-}
 # The start keeps what it has reached: when the download begins, and that nothing comes twice.
 # A busy Mac only makes it later, never earlier, so one good run of three is enough.
 good=
@@ -160,19 +199,6 @@ if [ -z "$good" ]; then
   echo "Not uploaded: the start got worse in three runs. The last waterfall stands above."
   exit 1
 fi
-# A first visit as a person has it: the button has to come, and the world has to go on after it.
-if [ -z "$card" ]; then
-  echo "NOT LOOKED AT: whether \"Fly early\" comes and works with the real engine (--no-card)."
-elif ! node "$work/commit/tools/pages/early.ts" "$work/site" "$work/data" --turn "$root/out/flight/running"; then
-  mkdir -p out/early && cp -R "$work/commit/out/early/." out/early/ || true
-  echo "Not uploaded: a first visit goes wrong. The page's own words stand above, the pictures are in out/early."
-  exit 1
-fi
-# Every zone alone and in the whole world, with the real engine on the real card, and no error in any console.
-REPO=$root node "$work/commit/tools/pages/alone.ts" "$work/site" "$work/data" || {
-  echo "Not uploaded: a zone doesn't stay well alone or in the world. What is wrong stands above."
-  exit 1
-}
 if [ -n "$try" ]; then echo "Only tried: nothing is uploaded."; exit 0; fi
 if [ -n "$gate" ]; then
   echo "All checks passed, $(date +%T). Nothing is uploaded before $gate says yes."
