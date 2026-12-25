@@ -210,9 +210,10 @@ impl Cover {
             (p.unchecked_into(), m)
         };
         let pick = |sizes| compute(wgsl::cover(), &pick_layout, Some(sizes));
+        let small = [crate::rows::least_hider(), SIZES[1]];
         let orders = vec![
             Order::new("large hiders", || pick(&SIZES[1..])),
-            Order::new("small hiders", || pick(&[crate::rows::least_hider(), SIZES[1]])),
+            Order::new("small hiders", || pick(&small)),
             Order::new("depth in steps", || {
                 compute(wgsl::PYRAMID.into(), &pyramid_layout, None)
             }),
