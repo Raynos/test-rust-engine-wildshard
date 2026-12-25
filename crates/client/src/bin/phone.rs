@@ -590,6 +590,10 @@ mod native {
                 t.card = Some(num("--card", 0.3)? as f32);
                 let still = t.rest(at, dir(v[5], 0.0), true);
                 t.say("VIEW", &world.names[world.kind_at(at.cell).unwrap_or(0)], at, 0.0, v[5], still);
+                let ([won, seen, around, near, idle], _) = check::held_for(&t.brain);
+                let s = &t.brain.stats;
+                println!("  HOLDS shapes in view {} around {around}, near {near}, nobody's {idle}; tiles {:.3} full, needed {}; behind {:.2}; sharp {:.3}", won + seen, s.full[1], s.tiles_needed, s.behind, s.sharp);
+                println!("  land, models, copies: in view / around, each pages, only behind finer, drawn: {:.0?}; near pages in view, behind: {:?}", check::uses(&t.brain), check::near_uses(&t.brain));
                 // And then 20 s more: what is asked for, what changes on the card, and how sharp it stays.
                 let (mut asks, mut kb, mut tiles, mut sharp) = (0, 0u64, 0, [9.0f32, 0.0]); let mut kinds = [0u32; 3]; let s0 = t.brain.stats; let mut copies = 0; let mut drops = 0; let mut each = std::collections::BTreeMap::<u32, u32>::new();
                 let mut again = std::collections::HashMap::<(u32, u32), u32>::new();

@@ -579,6 +579,25 @@ pub fn uses(b: &Brain) -> [[[f32; 3]; 2]; 3] {
     out
 }
 
+/// Near pages that something needs, by sort as in [`uses`]: those of shapes in the view, and those of shapes out of it.
+pub fn near_uses(b: &Brain) -> [[u32; 2]; 3] {
+    let mut of: HashMap<u32, (usize, bool)> = HashMap::new();
+    for n in b.nodes.iter().filter(|n| n.is(USED) && !n.is(FIXED)) {
+        let sort = if !n.is(COPIES) { 0 } else if n.cap != NO_CAP { 1 } else { 2 };
+        let Some(near) = b.pages.table.get(b.pages.assets[n.asset as usize].key ^ u64::from(NEAR)) else { continue };
+        let (_, seen) = of.entry(near).or_insert((sort, false));
+        *seen = *seen || !n.is(crate::brain::UNSEEN);
+    }
+    let mut out = [[0; 2]; 3];
+    for (near, (sort, seen)) in of {
+        let a = &b.pages.assets[near as usize];
+        if a.state == State::Live && a.refs > 0 {
+            out[sort][usize::from(!seen)] += u32::from(a.n);
+        }
+    }
+    out
+}
+
 /// What is on: zone, group, pages, and the finer groups that stand in for a part of it.
 pub fn standing(b: &Brain) -> Vec<([u32; 3], Vec<u32>)> {
     let on = (0..b.nodes.len()).filter(|&i| b.nodes[i].is(USED) && b.nodes[i].is(ON) && !b.nodes[i].is(FIXED));
