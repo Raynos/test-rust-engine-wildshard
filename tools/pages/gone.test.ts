@@ -1,4 +1,4 @@
-// What the page tells our reports when the server no longer gives a file: once a visit, the files' names and what the
+// What the page says of the time left, and what it tells our reports when the server no longer gives a file: once a visit, the files' names and what the
 // server said, and nothing about whoever is there. In Chrome without a window and without a graphics card, with a
 // stand-in for the engine. No report leaves this computer: the page's `fetch` is a stand-in, too.
 import assert from 'node:assert/strict';
@@ -12,7 +12,7 @@ import { Chrome, sleep } from '../flight/src/chrome.ts';
 const WEB = join(import.meta.dirname, '../../web'), TYPES: Record<string, string> = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.webp': 'image/webp' };
 const HEARS = `<head><script>{ const was = fetch; window.fetch = (to, how) => String(to).includes("workers.dev") ? was("/report?" + String(to).split("?")[1], { method: "POST", body: how.body }) : was(to, how); }</script>`;
 
-test('files that the server no longer gives are reported once, by name and by what it said', async () => {
+test('files that the server no longer gives are reported once, by name and by what it said, and no time is said before there is a sound one', async () => {
   const reports: { kind: string; text: string }[] = [];
   const server = createServer(async (ask, answer) => {
     const url = new URL(ask.url!, 'http://x'), file = url.pathname === '/' ? '/index.html' : url.pathname;
@@ -51,6 +51,14 @@ test('files that the server no longer gives are reported once, by name and by wh
     assert.match(head!, /^build \S*.*, engine/);
     assert.deepEqual(lines, ['glowfen.wshard: the server said 404', 'nalati.wshard: the server said 200', 'mossgate.wshard: another part than asked for']);
     assert.doesNotMatch(all[0]!.text, /Mozilla|Chrome|somebody|localhost/);
+
+    // The same page says how long the rest takes. As on the public page on 2026-12-25, where it said 27 minutes first and
+    // 2 minutes half a minute later: the speed only grows at first, and until it stays there is no time.
+    const left = async (rate: number) => { await say('rest', { missing: 330e6, total: 380e6, rate, zones: [] }); return await chrome.evaluate('loadingScreen.progress().left') as number | null; };
+    for (const rate of [2e5, 4e5, 8e5, 1.6e6, 2.4e6]) { assert.equal(await left(rate), null, `at ${rate} bytes a second`); await sleep(400); }
+    let time: number | null = null;
+    for (const until = Date.now() + 15_000; Date.now() < until && time === null; await sleep(100)) time = await left(2.5e6);
+    assert.ok(time !== null && time > 100 && time < 200, `${time} s`);
   } finally {
     await chrome.close();
     server.close();
