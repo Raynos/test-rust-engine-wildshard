@@ -533,8 +533,8 @@ few places were looked at.
       land, trees and props at full detail in each.
       Missing: that flight on release 44.
 - [ ] **Gliding, climbing, map, music, the spirit and eight heroes.**\
-      Who: Films. When: 25 December, 19:00; not at 17:00, because release 44
-      and 44.1 had the card. Needs: two films, 10 minutes at the card.\
+      Who: Films. When: 25 December, 19:30; not at 17:00, because release 44
+      and 44.1 had the card. Needs: one film, 5 minutes at the card.\
       Only the music was counted: 11 pieces, tested on a stand-in page. Proof:
       glides and climbs in all ten zones, the map and the music in each on the
       real page, and every hero walking, jumping, climbing and gliding.
@@ -547,16 +547,17 @@ few places were looked at.
       missed in Signal Dunes, 2 in Pine Hollow).
       The Village again in its new shape, on release 44's file with its walker
       (`8880352b`): 400 of 400 glides land, and 12 of 12 climbs get there.
-      Missing: two films from the page on release 44: the map and the music in
-      each zone, and every hero walking, jumping and gliding.
-- [ ] **Swimming, diving, ferries, horse, camel, boar and sailboat.**\
-      Who: Films. When: 25 December, 19:00; not at 17:00, because release 44
-      and 44.1 had the card. Needs: the film of nine divers, 5 minutes at the
-      card.\
-      Each was filmed in one zone, one ferry was ridden for 79 m, and only the
-      spirit was filmed diving. Proof: swims in every zone with deep water,
-      rides on each animal and the boat from many places, every ferry for a
-      whole round, and every hero diving.
+      From the page on release 44 (`8880352b`), at two places in 1 of 10 zones,
+      Driftwood: the spirit and all eight heroes walk (about 3 m in 1.6 s),
+      jump (1.27 m) and glide (8.2 m/s ahead, 2.0 m/s down). All pictures
+      looked at. With the keys not pressed, all three turned red for the
+      hunter.
+      Missing: one film from the page on release 44: the map and the music in
+      each zone.
+- [x] **Swimming, diving, ferries, horse, camel, boar and sailboat.**
+      Proof: swims in every zone with deep water, rides on each animal and the
+      boat from many places, every ferry for a whole round, and every hero
+      diving.
       Without a page, on release 42's files (`eb985ad1`), which 43 keeps for
       all but the Village:
       Swims of 60 s, 400 in each of the 3 zones with water to swim in,
@@ -571,7 +572,13 @@ few places were looked at.
       (-229, -207) and 1 at (-67, 238). These places are on release 45's list.
       The Village again on release 44's file (`8880352b`): 292 rides on the
       horse, none passes a wall and none gets caught.
-      Missing: the film of every hero diving, on release 44.
+      Every hero diving, filmed on release 44's page and files (`8880352b`) at
+      one place in 1 of 10 zones, Driftwood: the spirit and all eight heroes
+      swim 4.3 to 4.5 m, dive 2.5 m and come up again to within 1 cm. All
+      pictures looked at. With the keys not pressed, the hunter's swim and dive
+      turned red. The film itself ends with one fault, which isn't about water:
+      after the change to the hunter it took more than 20 s until they were
+      there, on a busy Mac (load 37 to 46).
 - [x] **Two tabs in one world on one computer.** Proof: two tabs see each
       other in all ten zones, on foot, on a mount, in the water and on a lift.
       `586262cd`, on release 40's page and files, each tab against the other's
