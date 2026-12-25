@@ -113,8 +113,9 @@ on 25 December against release 40, the files online: page `f1eb4ca8`, engine
       and every hero. Proof: one table from the ladder test, no gap in it: each
       taken at its left edge, right edge and middle, standing and running, and
       a film from the page.
-      Missing: 1 of the 28, the film from the page, and a look at whether all
-      heroes have the one body of the table. On release 40's files 27 are
+      Missing: 1 of the 28, and the film from the page. All heroes have one
+      body: nothing in the walker or in what moves it knows who one is. The
+      film takes one ladder with each. On release 40's files 27 are
       right in everything, in 3 of 3 zones that have any (check `5d61ed40`).
       At the right edge of Cratefall's wall hw_scramble the last step down is
       a fall of 0.83 m; its new foot comes with the next files. Six of the 28
@@ -146,11 +147,12 @@ on 25 December against release 40, the files online: page `f1eb4ca8`, engine
 - [ ] **The pond in Mossgate** ends at its bank. Proof: no water over open
       ground in any zone, and pictures from below. Mossgate's pond and
       Cratefall's lake are right in release 37.
-      Missing: water stands in open air at 145 places in 3 zones: Driftwood
-      126 (x 110 to 170, z -176 to -114, water at -14.1), Mossgate 17 along
-      the mill race, Pine Hollow 2 (168, 6.6, -172). The water of the
-      other seven is only drawn and isn't counted. And the pictures from
-      below.
+      Missing: water ends in open air at 19 places on release 40's files:
+      Mossgate 17 at the steps of its brook, Pine Hollow 2 (168, 6.6, -172). In
+      Driftwood there are 126 more, all at the Maelstrom's throat, which is
+      meant to be open; the check has to be told (docs/next-cook.md, 35). The
+      water of the other seven is only drawn and isn't counted. And the
+      pictures from below.
 
 ## Rides
 
