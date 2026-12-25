@@ -58,6 +58,8 @@ Sky Reach's abyss is left out: who falls into it on 40 or 41 is put back at its 
 ## Moved to 42
 
 - **Driftwood:** a way out of the Deep first, then the ledge at the Maelstrom's throat
+- **The sea of cloud round the world, and its wall.** Still missing: its price, Safari's start, the dive and the
+  pictures of the wall
 - **The small files for winds, water, lifts and ways are kept by the page like everything else.** Today only the browser
   keeps them, for ten minutes, so each later visit fetches 0.2 MB again. After that a return visit fetches nothing.
   They have to go into the page's own list of files with their sums (`tools/pages/online.ts`, `isolate.js`), so that a
