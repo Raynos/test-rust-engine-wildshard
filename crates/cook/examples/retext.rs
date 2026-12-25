@@ -16,7 +16,8 @@ fn main() -> Result<(), String> {
     let old = std::fs::read(large).map_err(|e| format!("{large}: {e}"))?;
     let mut room = vec![0u128; old.len().div_ceil(16)];
     bytemuck::cast_slice_mut::<u128, u8>(&mut room)[..old.len()].copy_from_slice(&old);
-    let shard = Shard::parse(&bytemuck::cast_slice::<u128, u8>(&room)[..old.len()]).map_err(|e| e.to_string())?;
+    let shard = Shard::parse(&bytemuck::cast_slice::<u128, u8>(&room)[..old.len()])
+        .map_err(|e| e.to_string())?;
     let mut parts = ShardParts::of(&shard).map_err(|e| e.to_string())?;
     let before = std::mem::take(&mut parts.wgsl);
     for [was, _] in pairs {
@@ -35,6 +36,11 @@ fn main() -> Result<(), String> {
         parts.wgsl.push_str(&text);
     }
     let new = parts.write().map_err(|e| e.to_string())?;
-    println!("{large}: {} bytes, {out}: {} bytes{}", old.len(), new.len(), if new == old { ", the same ones" } else { "" });
+    println!(
+        "{large}: {} bytes, {out}: {} bytes{}",
+        old.len(),
+        new.len(),
+        if new == old { ", the same ones" } else { "" }
+    );
     std::fs::write(out, new).map_err(|e| format!("{out}: {e}"))
 }
