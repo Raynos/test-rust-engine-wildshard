@@ -1,7 +1,7 @@
 // The ground and the water.
 import { DAY, UP, hex, num, shader, v3 } from './common.ts';
 
-/** `turf`, `far`: the turf's colour near and far. `lay`: road, mud, leaf litter, how deep in the wood. `low`: wash, marsh, hidden sky, broad noise. `earth`: the road's own colour. */
+/** `turf`, `far`: the turf's colour near and far. `lay`: road, mud, leaf litter, how deep in the wood. `low`: wash, marsh, hidden sky, broad noise. `earth`: the road's own colour, and how steep the walls are. */
 export const ground = shader({
   name: 'ground', uses: ['nz', 'luma', 'paint', 'under', 'end'], textures: ['turf', 'far', 'lay', 'low', 'earth'], params: { granite: 0 },
   code: /* wgsl */ `
@@ -32,10 +32,6 @@ fn surface_ground(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let w = p.pos + vec3f(0.0, ${num(UP)}, 0.0);
   let n = p.nrm;
   let sh = p.sun;
-  // On a wall the triangle's own steepness counts. The corners' normals, blended, let the grass run up it in sharp green points, one from each corner at its foot.
-  let facet = cross(p.ddx_pos, p.ddy_pos);
-  let own = select(1.0 - n.y, 1.0 - abs(facet.y) / max(length(facet), 1e-12), dot(facet, facet) > 1e-18);
-  let slope = mix(1.0 - n.y, max(1.0 - n.y, own), smoothstep(.34, .44, own));
   let f = @foot(p);
   let maps = @map(m, p);
   let lay = maps[0];
@@ -43,6 +39,9 @@ fn surface_ground(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let uv = p.pos.xz * .002 + .5;
   let dx = p.ddx_pos.xz * .002;
   let dy = p.ddy_pos.xz * .002;
+  let soil = ws_tex(m, $earth, uv, dx, dy);
+  // The corners' normals, blended, let the grass run up a wall in sharp green points, one from each corner at its foot. So the picture says where the walls are.
+  let slope = max(1.0 - n.y, soil.a * (1.0 - $granite));
   let far = smoothstep(12.0, 84.0, p.dist);
   let rp = w.xz + w.y * vec2f(.58, .81);
   let n2 = @nz(m, w.xz * .063, f * .063).g;
@@ -64,7 +63,7 @@ fn surface_ground(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let tongue = smoothstep(.37, .61, n2 * .65 + n1 * .35 + (n3.x - .5) * .22);
   var road = smoothstep(.35, .6, lay.r + (n3.x - .5) * .25 + (n3.y - .5) * .1);
   road = smoothstep(.26, .78, road + shoulder * (n2 - .5) * .86) * (1.0 - shoulder * (.29 * smoothstep(.42, .66, n3.x * .43 + n2 * .57) + .67 * tongue));
-  var dirt = ws_tex(m, $earth, uv, dx, dy).rgb * (.94 + .12 * n3.x) * mix(vec3f(1.0), vec3f(.83, .79, .84), shoulder * (1.0 - tongue));
+  var dirt = soil.rgb * (.94 + .12 * n3.x) * mix(vec3f(1.0), vec3f(.83, .79, .84), shoulder * (1.0 - tongue));
   let pc = w.xz * 2.1;
   let ph = ws_hash2(floor(pc));
   let pd = fract(pc) - (vec2f(fract(ph * 7.3), fract(ph * 13.7)) * .6 + .2);

@@ -4,7 +4,7 @@ import { pixels } from '@engine2/sdk';
 import type { Texture } from 'three';
 import { rgb } from '../shaders/common.ts';
 import { G } from './room/render/globals.ts';
-import type { Heights } from './room/world/heights.ts';
+import { CELL, GRID_N, type Heights } from './room/world/heights.ts';
 
 export type C = [number, number, number];
 const clamp = (v: number): number => Math.min(1, Math.max(0, v));
@@ -41,6 +41,22 @@ export interface Land {
   flowers: (x: number, z: number) => { keep: number; big: number; kinds: [number, number, number]; petals: [C, C, C] };
 }
 const PETALS = [0xffffff, 0xffd93b, 0xf58fc0, 0xf2452e, 0xffe055, 0x6f9bf5, 0xb884e8, 0xf4f1e6, 0xffc93d, 0x6a7cf0, 0xf2f6ff, 0xd86fc0].map(rgb);
+
+/** How steep the land's walls are, 0 to 1, on `n` x `n` places: only what is steep itself and has steep land for metres round it. A grassy bank of one or two
+ *  triangles is no wall. It fades within a metre, so stone and turf never meet along a triangle's edge. */
+export function wallsOf(H: Heights, n: number): Float32Array {
+  const HALF = CELL * (GRID_N - 1) / 2, N = n * 2, wide = HALF * 2 / N, own = new Float32Array(N * N), out = new Float32Array(n * n), h = (i: number, j: number): number => H.h(i * CELL - HALF, j * CELL - HALF);
+  const lean = (a: number, b: number): number => 1 - 1 / Math.hypot(1, a / CELL, b / CELL), two = new Float32Array((GRID_N - 1) ** 2 * 2);
+  for (let j = 0, k = 0; j < GRID_N - 1; j++) for (let i = 0; i < GRID_N - 1; i++) { const a = h(i, j), b = h(i + 1, j), c = h(i, j + 1), d = h(i + 1, j + 1); two[k++] = lean(b - a, c - a); two[k++] = lean(d - c, d - b); }
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const x = (i + .5) * wide / CELL, z = (j + .5) * wide / CELL, a = Math.min(GRID_N - 2, Math.floor(x)), b = Math.min(GRID_N - 2, Math.floor(z)); own[j * N + i] = two[(b * (GRID_N - 1) + a) * 2 + (x - a + z - b < 1 ? 0 : 1)]; }
+  /** The mean over `r` places to every side, the nearer the heavier. */
+  const mean = (from: Float32Array, r: number): Float32Array => [1, N].reduce((src, step) => {
+    const to = new Float32Array(N * N); for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const o = j * N + i, at = step === 1 ? i : j; let s = 0, w = 0; for (let k = Math.max(-r, -at); k <= Math.min(r, N - 1 - at); k++) { const f = r + 1 - Math.abs(k); s += f * src[o + k * step]; w += f; } to[o] = s / w; } return to;
+  }, from);
+  const near = mean(own, 2), round = mean(own, 10), wall = (o: number): number => near[o] * smooth(.28, .38, near[o]) * smooth(.25, .35, round[o]);
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const o = (j * N + i) * 2; out[j * n + i] = (wall(o) + wall(o + 1) + wall(o + N) + wall(o + N + 1)) / 4; }
+  return out;
+}
 
 /** `mask`: the ground shader's own (road and wheel wear, mud, flowers, leaf litter). */
 export function landMaps(H: Heights, uniforms: Record<string, { value: any }>, plantMask: Texture): Land {
@@ -90,10 +106,10 @@ export function landMaps(H: Heights, uniforms: Record<string, { value: any }>, p
     return blend(d, blend(times(d, [.82, .72, .75]), times(d, [1.06, .97, .93]), smooth(.42, .64, p.n1 * .44 + p.n2 * .56)), .82 * smooth(.35, .6, p.road));
   };
 
-  const S = 1024, make = (): Uint8Array => new Uint8Array(S * S * 4), near = make(), off = make(), lay = make(), low = make(), soil = make();
+  const S = 1024, make = (): Uint8Array => new Uint8Array(S * S * 4), near = make(), off = make(), lay = make(), low = make(), soil = make(), walls = wallsOf(H, S);
   for (let j = 0; j < S; j++) for (let i = 0; i < S; i++) {
     const x = ((i + .5) / S - .5) * 500, z = ((j + .5) / S - .5) * 500, o = (j * S + i) * 4, p = place(x, z), a = turf(x, z, p, 9), b = turf(x, z, p, 130), e = earth(x, z, p), c = copse(p.u, p.v), w = marshAt(p.u, p.v);
-    near.set([screen(a[0]), screen(a[1]), screen(a[2]), 255], o); off.set([screen(b[0]), screen(b[1]), screen(b[2]), 255], o); soil.set([screen(e[0]), screen(e[1]), screen(e[2]), 255], o);
+    near.set([screen(a[0]), screen(a[1]), screen(a[2]), 255], o); off.set([screen(b[0]), screen(b[1]), screen(b[2]), 255], o); soil.set([screen(e[0]), screen(e[1]), screen(e[2]), byte(walls[j * S + i])], o);
     lay.set([byte(p.road), byte(p.mud), byte(c[0]), byte(c[1])], o); low.set([byte(p.wash), byte(w[0]), byte(w[1]), byte(p.n1)], o);
   }
   const map = (data: Uint8Array, name: string, srgb: boolean, s = S): Texture => asIs(pixels(data, s, s, { srgb, wrap: 'clamp', name }));

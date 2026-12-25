@@ -1064,11 +1064,23 @@ some 40 to 70 m of the player as near shade, and leaves it dark. Ours counts onl
   | 57 degrees | 735 m | 3,099 m2 |
   | 63 degrees | 406 m | 3,782 m2 |
 
-  A steeper angle alone therefore gives most of the green points back. **Cure, not
-  built:** only on real walls, and with a soft border. Likely in the zone's source: a row
-  of corners just above a wall's foot, so that the change from grass to stone happens
-  there, and the shader's rule goes. **Proof it needs:** both columns near the best of
-  each, and the same picture pairs.
+  A steeper angle alone therefore gives most of the green points back. **Cure, in the
+  source and its pack built, not cooked yet:** the shader's rule for single triangles is
+  gone. The zone's build paints where the walls are, into the free alpha of `road earth`:
+  only land that is steep itself and has steep land for metres round it. It fades within a
+  metre, so no border follows a triangle's edge. Counted again on a grid of 0.25 m, so not
+  to be held against the table above:
+
+  | Rule | Turned to stone, not so in the room | Green over 60 degrees |
+  | --- | --- | --- |
+  | release 38, as in the room | 0 m2 | 1,166 m2 |
+  | release 40's cure, not online | 5,899 m2 | 0 m2 |
+  | now | 2,077 m2 | 355 m2 |
+
+  Between 53 and 60 degrees 2,328 m2 stay green; the banks are among them. Drawn from
+  eight known views without the card: the banks at the dam and the mill race are turf as in
+  the room, and the points on the walls are gone. **Proof it still needs:** picture pairs
+  from the page of the same places, with the zone's walker's views.
 - **Glowfen, the jetty by the middle island:** seen from above at 360 m its deck is gone
   except for a thin line, about 7 x 6 points. In release 38 it is there. One jetty; the
   others weren't looked at.
