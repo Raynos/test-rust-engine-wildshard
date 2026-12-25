@@ -362,6 +362,10 @@ each zone is walked with three dice, 600 walks each, on the old file and on the 
 
 Yes when the judge of the walks works that way for all ten zones, and turns red on a file made worse on purpose.
 
+**Done:** `tools/walks/pairs.ts`. A Village with holes made on purpose turns red. 43 against 44, three dice of 600 walks in each
+of ten zones: nine are not worse. The Village asks to be looked at, for one walk that stayed caught only in 44: it is pocket
+a, right below. Falls and holes there are 8 and 8, 55 and 61, which chance alone gives.
+
 **Two pockets at the foot of the Village's outer hills**, a at x -228.9, y -6.3, z -70.5 and b at x 107.4, y -4.3,
 z -236.5. In 44 a walker stayed caught there in 2 of 4,800 walks, in 43 in none, but both files have both pockets. 600
 people at each, within 3 m, from the same starts and with the same dice; how many are still within 3 m of their start:
