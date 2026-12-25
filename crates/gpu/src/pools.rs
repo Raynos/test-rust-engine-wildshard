@@ -490,7 +490,9 @@ impl Pools {
         let at = slot as f64 * PAGE_BYTES as f64 + byte as f64;
         self.count(words.len() * 4);
         let bytes = bytemuck::cast_slice(words);
-        let _ = self.queue.write_buffer_with_f64_and_u8_slice(&self.pages, at, bytes);
+        let _ = self
+            .queue
+            .write_buffer_with_f64_and_u8_slice(&self.pages, at, bytes);
     }
 
     /// Copies one 128 x 128 ASTC 4x4 tile into a slot. Allowed during a frame.
@@ -508,8 +510,8 @@ impl Pools {
             );
     }
 
-    /// The same, from byte `at` of a buffer JavaScript holds.
-    pub fn write_tile_from(&self, slot: u32, from: &js_sys::Uint8Array, at: u32) {
+    /// The same, from byte `at` of what a loader has made.
+    pub fn write_tile_from(&self, slot: u32, from: &crate::js::Made, at: u32) {
         assert!(slot < self.sizes.tiles);
         self.count(TILE_BYTES as usize);
         self.aim_tile(slot, at);
@@ -580,7 +582,7 @@ impl Pools {
         );
     }
     /// One block of a field's map, straight from a loader's message. `at` is where it starts there.
-    pub fn write_field_map_from(&self, block: u32, from: &js_sys::Uint8Array, at: u32) {
+    pub fn write_field_map_from(&self, block: u32, from: &crate::js::Made, at: u32) {
         let size = FIELD_BLOCK_WORDS * 4;
         self.count(size as usize);
         let to = (FIELD_MAPS + block * FIELD_BLOCK_WORDS) as f64 * 4.0;
@@ -611,9 +613,8 @@ impl Pools {
         self.write(&self.tables, word, words);
     }
 
-    /// Copies one page, from byte `at` of a buffer JavaScript holds, straight to the graphics
-    /// card.
-    pub fn write_page_from(&self, slot: u32, from: &js_sys::Uint8Array, at: u32) {
+    /// Copies one page, from byte `at` of what a loader has made, straight to the graphics card.
+    pub fn write_page_from(&self, slot: u32, from: &crate::js::Made, at: u32) {
         assert!(slot < self.sizes.pages);
         self.count(PAGE_BYTES as usize);
         self.queue

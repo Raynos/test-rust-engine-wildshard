@@ -47,6 +47,10 @@ impl ErrorLog {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+use stand::hand::call_after;
+
+#[cfg(target_arch = "wasm32")]
 #[wasm_bindgen]
 extern "C" {
     #[wasm_bindgen(js_name = setTimeout)]

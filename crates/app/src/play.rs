@@ -1,0 +1,453 @@
+//! Steps that a test has the player do, and pictures of what they lead to. Everything but the window is
+//! the same as in play.
+
+use std::cell::RefCell;
+use std::collections::VecDeque;
+use std::fs::File;
+use std::io::BufWriter;
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+use std::sync::Arc;
+use std::sync::mpsc::Receiver;
+use std::time::{Duration, Instant};
+
+use client::native::{Engine, Said};
+use client::report::{FrameRow, Now, frame};
+use stand::{Canvas, Shot};
+
+use crate::Asked;
+use crate::lands::Lands;
+use crate::saved::Shelf;
+use crate::ui::{Front, Scene};
+
+#[derive(Clone, Debug)]
+pub enum Step {
+    /// `press:KeyF`, `down:KeyW`, `up:KeyW`
+    Key(String, bool, bool),
+    /// `wait:2.5`, in seconds
+    Wait(f64),
+    /// `look:300,0`: the mouse, in points
+    Look(i32, i32),
+    /// `go:0,0,0,10,30,-20,1.5,-0.2`: a pose as in `flight.rs`. Goes on once everything there is in.
+    Go(Box<[f64; 8]>),
+    /// `shot:/some/where.png`
+    Shot(PathBuf),
+    /// `tap:640,400`: a click there, in points
+    Tap([f64; 2]),
+    /// `type:Heron`
+    Type(String),
+    /// `hero`: the next one
+    Hero,
+    /// `still`: from now on wind, water and light stand still
+    Still,
+    /// `size:0.85`: from now on the world is drawn that large each way, and not as large as the card can
+    Size(f64),
+    /// `say`: a line of numbers
+    Say,
+    /// `shown`: what the screen showed since the last time. Only with a window that is on it.
+    Shown,
+}
+
+pub fn steps(all: &str) -> Result<Vec<Step>, String> {
+    all.split_whitespace()
+        .map(|s| step(s).ok_or(format!("{s} is no step")))
+        .collect()
+}
+fn step(s: &str) -> Option<Step> {
+    let (what, with) = s.split_once(':').unwrap_or((s, ""));
+    Some(match what {
+        "press" => Step::Key(with.into(), true, true),
+        "down" => Step::Key(with.into(), true, false),
+        "up" => Step::Key(with.into(), false, true),
+        "wait" => Step::Wait(with.parse().ok()?),
+        "look" => {
+            let (x, y) = with.split_once(',')?;
+            Step::Look(x.parse().ok()?, y.parse().ok()?)
+        }
+        "go" => {
+            let all: Vec<f64> = with.split(',').map_while(|n| n.parse().ok()).collect();
+            Step::Go(Box::new(all.try_into().ok()?))
+        }
+        "shot" => Step::Shot(with.into()),
+        "tap" => {
+            let (x, y) = with.split_once(',')?;
+            Step::Tap([x.parse().ok()?, y.parse().ok()?])
+        }
+        "type" => Step::Type(with.into()),
+        "hero" => Step::Hero,
+        "still" => Step::Still,
+        "size" => Step::Size(with.parse().ok()?),
+        "say" => Step::Say,
+        "shown" => Step::Shown,
+        _ => return None,
+    })
+}
+
+/// For so long at most a step may wait for the engine.
+const PATIENCE: Duration = Duration::from_secs(120);
+
+/// Does one step after another, a little in each round, so that a window's loop can drive it too.
+pub struct Player {
+    steps: VecDeque<Step>,
+    waits: Waits,
+    since: Instant,
+    began: Instant,
+    asked: u32,
+    is_still: bool,
+    size: Option<f64>,
+    frames: (f64, Instant),
+}
+enum Waits {
+    Nothing,
+    Until(Instant),
+    Request,
+    Shot(PathBuf, Receiver<Shot>),
+}
+
+/// What the engine has said so far.
+#[derive(Default)]
+pub struct Heard {
+    pub error: Option<String>,
+    /// It asks for a new one of itself, because it can't go on: why.
+    pub again: Option<String>,
+    /// What it runs on.
+    pub machine: String,
+    /// The last things it said.
+    pub log: VecDeque<String>,
+    pub done: Vec<u32>,
+    /// For [`crate::saved::Saved::heed`].
+    pub known: Option<String>,
+    pub pools: Option<String>,
+}
+impl Heard {
+    pub fn hear(&mut self, s: Said) {
+        match s {
+            Said::Error(e) => {
+                self.error.get_or_insert(e);
+            }
+            Said::Done(id) => self.done.push(id),
+            Said::Word(name, text) if name == "machine" => self.machine = text,
+            Said::Word(name, text) if name == "known" => self.known = Some(text),
+            // Long, and for reports.
+            Said::Word(name, _) if name == "zones" => {}
+            Said::Word(name, text) => {
+                println!("{name}: {text}");
+                if name == "pools" {
+                    self.pools = Some(text.clone());
+                }
+                if name == "again" {
+                    self.again = Some(text.clone());
+                }
+                if self.log.len() >= 40 {
+                    self.log.pop_front();
+                }
+                self.log.push_back(format!("{name}: {text}"));
+            }
+        }
+    }
+    pub fn is_done(&self, id: u32) -> bool {
+        self.done.contains(&id)
+    }
+}
+
+impl Player {
+    pub fn new(steps: &[Step]) -> Player {
+        let now = Instant::now();
+        Player {
+            steps: steps.iter().cloned().collect(),
+            waits: Waits::Nothing,
+            since: now,
+            began: now,
+            asked: 0,
+            is_still: false,
+            size: None,
+            frames: (0.0, now),
+        }
+    }
+
+    /// True once all is done.
+    pub fn go_on(&mut self, s: &mut Scene, mut front: Option<&mut Front>) -> Result<bool, String> {
+        let (engine, canvas, heard) = (s.engine, s.canvas, s.heard);
+        if let (Some(e), None) = (&heard.error, &front) {
+            return Err(e.clone());
+        }
+        loop {
+            match &self.waits {
+                Waits::Nothing => {}
+                Waits::Until(t) if *t <= Instant::now() => {}
+                Waits::Request if heard.is_done(self.asked) => {
+                    let s = self.since.elapsed().as_secs_f64();
+                    println!("there after {s:.2} s");
+                }
+                Waits::Shot(to, from) => match from.try_recv() {
+                    Ok(shot) => {
+                        save(&shot, to)?;
+                        println!("{} is {} x {}", to.display(), shot.width, shot.height);
+                    }
+                    Err(_) if self.since.elapsed() < PATIENCE => return Ok(false),
+                    Err(_) => return Err("no picture came".into()),
+                },
+                Waits::Request if self.since.elapsed() > PATIENCE => {
+                    let s = PATIENCE.as_secs();
+                    self.say(engine);
+                    return Err(format!("the engine didn't get there in {s} s"));
+                }
+                _ => return Ok(false),
+            }
+            (self.waits, self.since) = (Waits::Nothing, Instant::now());
+            let Some(step) = self.steps.pop_front() else {
+                return Ok(true);
+            };
+            match step {
+                Step::Key(code, down, up) => {
+                    let mut press = |is_down: bool| {
+                        let is_taken = match &mut front {
+                            Some(f) => f.key(s, &code, is_down, false, None),
+                            None => false,
+                        };
+                        if !is_taken || !is_down {
+                            engine.key(&code, is_down);
+                        }
+                    };
+                    if down {
+                        press(true);
+                    }
+                    if up {
+                        press(false);
+                    }
+                }
+                Step::Wait(s) => {
+                    self.waits = Waits::Until(self.since + Duration::from_secs_f64(s.max(0.0)));
+                }
+                Step::Tap(at) => {
+                    if let Some(f) = &mut front {
+                        f.moved(at);
+                        f.button(s, true);
+                        f.button(s, false);
+                    }
+                }
+                Step::Type(text) => {
+                    for c in text.chars() {
+                        if let Some(f) = &mut front {
+                            f.key(s, "", true, false, Some(&c.to_string()));
+                        }
+                    }
+                }
+                Step::Look(x, y) => engine.look(x, y),
+                Step::Go(pose) => {
+                    self.asked += 1;
+                    engine.go(self.asked, &pose);
+                    self.waits = Waits::Request;
+                }
+                Step::Still => {
+                    self.is_still = true;
+                    self.test(engine);
+                }
+                Step::Size(size) => {
+                    self.size = Some(size);
+                    self.test(engine);
+                }
+                Step::Shot(to) => self.waits = Waits::Shot(to, canvas.shoot()),
+                Step::Hero => println!("on foot now: {}", engine.next_hero()),
+                Step::Say => self.say(engine),
+                Step::Shown => println!("{}", crate::screen::report()),
+            }
+        }
+    }
+
+    fn test(&mut self, engine: &Engine) {
+        self.asked += 1;
+        engine.test(self.asked, self.is_still, self.size);
+        self.waits = Waits::Request;
+    }
+
+    fn say(&mut self, engine: &Engine) {
+        let n = |n| engine.now(n);
+        let (frames, now) = (n(Now::Frames), Instant::now());
+        let new = frames - self.frames.0;
+        let rate = new / (now - self.frames.1).as_secs_f64();
+        let rows = engine.frames((new as usize).min(frame::ROWS / 2));
+        let (cpu, card) = (spread(&rows, frame::CPU), spread(&rows, frame::GPU));
+        let parts = [frame::CULL, frame::MAIN, frame::BLOOM, frame::TONE];
+        let parts = parts.map(|p| spread(&rows, p)).join(", ");
+        // They are known once the card has drawn the frame.
+        let counted = rows.iter().rev().map(|r| r[frame::TRIANGLES]);
+        let millions = counted.into_iter().find(|t| *t > 0.0).unwrap_or(0.0) / 1e6;
+        let mut gaps = rows.clone();
+        for i in (1..gaps.len()).rev() {
+            gaps[i][frame::RAF] -= gaps[i - 1][frame::RAF];
+        }
+        let gaps = spread(gaps.get(1..).unwrap_or_default(), frame::RAF);
+        // From handing the picture over until the card says that it is done.
+        let mut waits = rows.clone();
+        waits.retain(|r| r[frame::DONE] > 0.0 && r[frame::SUBMIT] > 0.0);
+        waits
+            .iter_mut()
+            .for_each(|r| r[frame::DONE] -= r[frame::SUBMIT]);
+        let done = spread(&waits, frame::DONE);
+        self.frames = (frames, now);
+        println!(
+            "{:.1} s: state {}, {frames} frames, {rate:.0} a second, {gaps} ms apart, {}x{}, at {:.1} {:.1} {:.1}, \
+             {:.1} above the ground, speed {:.1}, way {}, processor {cpu} ms, card {card} ms (cull, main, bloom, tone: {parts}), done \
+             after {done} ms, \
+             {millions:.2} M triangles, \
+             {} shaders ready, {} failed, {} errors, {} losses, \
+             body {}, could fly at {:.0} ms, {} others, {} live here, in {}, waits for {}, {:.1} MB loaded, \
+             picture {:.0}%, at the least {:.0}%",
+            self.began.elapsed().as_secs_f64(),
+            n(Now::State),
+            n(Now::Width),
+            n(Now::Height),
+            n(Now::WorldX),
+            n(Now::WorldY),
+            n(Now::WorldZ),
+            n(Now::HeightAbove),
+            n(Now::Speed),
+            n(Now::Way),
+            n(Now::Ready),
+            n(Now::Failed),
+            n(Now::GpuErrors),
+            n(Now::DeviceLosses),
+            engine.hero(),
+            n(Now::FliesAt),
+            n(Now::Others),
+            n(Now::Bots),
+            engine.place().map_or(String::new(), |p| p.kind),
+            engine.hint().unwrap_or("nothing"),
+            stand::fetched() as f64 / 1e6,
+            n(Now::Picture) * 100.0,
+            n(Now::PictureLowest) * 100.0,
+        );
+        let l = client::native::loading();
+        println!(
+            "loading took {:.3} ms of a picture, {:.2} at most, over its limit in {} of {}",
+            l.all / l.pictures.max(1) as f64,
+            l.worst,
+            l.over,
+            l.pictures,
+        );
+        // What would have to be cut into smaller pieces.
+        for p in client::native::pieces() {
+            println!(
+                "  {:>6} x {:<16} {:.3} ms, {:.2} at most",
+                p.count,
+                p.name,
+                p.all / p.count as f64,
+                p.worst,
+            );
+        }
+    }
+}
+
+/// A column's middle and what one frame in a hundred is over. Below 0 stands for unknown.
+fn spread(rows: &[FrameRow], column: usize) -> String {
+    let mut all: Vec<f64> = rows
+        .iter()
+        .map(|r| r[column])
+        .filter(|v| *v >= 0.0)
+        .collect();
+    all.sort_by(f64::total_cmp);
+    let at = |part: usize| all.get(all.len() * part / 100);
+    match (at(50), at(99)) {
+        (Some(half), Some(most)) => format!("{half:.2} ({most:.2})"),
+        _ => "unknown".into(),
+    }
+}
+
+fn save(shot: &Shot, to: &Path) -> Result<(), String> {
+    let text = |e: &dyn std::fmt::Display| format!("{}: {e}", to.display());
+    let file = File::create(to).map_err(|e| text(&e))?;
+    let mut png = png::Encoder::new(BufWriter::new(file), shot.width, shot.height);
+    png.set_color(png::ColorType::Rgba);
+    png.set_depth(png::BitDepth::Eight);
+    let mut png = png.write_header().map_err(|e| text(&e))?;
+    png.write_image_data(&shot.pixels).map_err(|e| text(&e))
+}
+
+/// Gives the card back before the program ends.
+pub fn leave(engine: &Engine) {
+    engine.leave();
+    let until = Instant::now() + Duration::from_secs(1);
+    // Rings now and then, so that it is looked at.
+    while engine.now(Now::Gone) == 0.0 && Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+/// Which zones the world has, for the menu and the map.
+pub fn lands(a: &Asked) -> Lands {
+    let world = a.query.split('&').find_map(|o| o.strip_prefix("world="));
+    let world = world.unwrap_or("world");
+    let file = stand::path_of(&format!("{world}.wsworld"));
+    let file = file.and_then(|f| std::fs::read(f).ok());
+    // As it goes online it is packed.
+    let file = file.and_then(|f| client::pieces::unpacked(f).ok());
+    let lands = file.and_then(|f| Lands::read(&f, world));
+    lands.unwrap_or_default()
+}
+
+/// Without a window.
+pub fn unseen(a: &Asked, steps: &[Step]) -> Result<(), String> {
+    let canvas: Arc<Canvas> = Canvas::new(
+        None,
+        a.size,
+        Duration::from_nanos(1_000_000_000 / u64::from(a.rate)),
+    );
+    let heard = Rc::new(RefCell::new(Heard::default()));
+    let h = heard.clone();
+    let (mut shelf, mut saved) = Shelf::open(a.saved.clone());
+    let query = a.query.clone() + &saved.options();
+    let hear = move |s| h.borrow_mut().hear(s);
+    let engine = Engine::start(&canvas, a.size, &query, &saved.before(), hear)?;
+    engine.resize(a.size, a.scale);
+    if a.saved.is_some() {
+        saved.tell(&engine);
+    }
+    let mut front = a.menu.then(|| Front::new(lands(a), &saved, None));
+    let mut player = Player::new(steps);
+    let done = loop {
+        stand::pump();
+        canvas.set_dark(engine.is_dark());
+        if saved.heed(&mut heard.borrow_mut(), &engine) {
+            shelf.hurry();
+        }
+        let now = Instant::now();
+        if shelf.is_due(now) {
+            if front.as_ref().is_none_or(Front::is_in_world) {
+                saved.look(&engine);
+            }
+            shelf.keep(now, &saved);
+        }
+        let heard = heard.borrow();
+        let mut scene = Scene {
+            engine: &engine,
+            canvas: &canvas,
+            saved: &mut saved,
+            heard: &heard,
+            size: a.size,
+            scale: a.scale,
+            is_full: false,
+        };
+        if let Some(f) = &mut front {
+            for ask in f.go_on(&mut scene, true) {
+                println!("asks for {ask:?}");
+            }
+            if let (Some(e), false) = (&heard.error, f.has_failed()) {
+                let report = f.report(e, &scene);
+                f.fail(e, report);
+            }
+        }
+        match player.go_on(&mut scene, front.as_mut()) {
+            Ok(false) => std::thread::sleep(Duration::from_millis(2)),
+            Ok(true) => break Ok(()),
+            Err(e) => break Err(e),
+        }
+    };
+    if front.as_ref().is_none_or(Front::is_in_world) {
+        saved.look(&engine);
+    }
+    saved.starting = None;
+    shelf.end(&saved);
+    leave(&engine);
+    done
+}

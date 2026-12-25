@@ -1,0 +1,19 @@
+[package]
+name = "stand"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+bytemuck = { workspace = true }
+image-webp = "0.2.5"
+pollster = "1.0.3"
+wgpu = { version = "31.0.1", default-features = false, features = ["metal", "wgsl"] }
+
+[dev-dependencies]
+# A card that only pretends, for tests on machines without one.
+wgpu = { version = "31.0.1", default-features = false, features = ["noop"] }

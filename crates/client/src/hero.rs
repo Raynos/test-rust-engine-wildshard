@@ -27,6 +27,7 @@ use crate::moves::Moves;
 use crate::others::Other;
 use crate::params::Choice;
 use crate::pause::{Pause, after_break};
+use crate::ready;
 use crate::steeds::{Steed, ride_of};
 use crate::steps::sleep;
 use crate::under::{Seen, Under};
@@ -63,7 +64,8 @@ enum State {
 }
 
 enum News {
-    File(Vec<u8>),
+    /// The file, and what is in it.
+    File(Vec<u8>, Box<Result<Hero, String>>),
     Painter(Box<HeroPainter>),
     Failed(String),
 }
@@ -98,6 +100,8 @@ pub struct Body {
     state: State,
     inbox: Inbox,
     file: Rc<Vec<u8>>,
+    /// What is in it, until it goes to the card. For another card it is read once more.
+    read: Option<Result<Hero, String>>,
     /// It has the `Moves` too.
     learnt: bool,
 }
@@ -113,7 +117,10 @@ impl Body {
     ) -> Option<String> {
         let news = self.inbox.borrow_mut().take();
         match news {
-            Some(News::File(file)) => (self.file, self.state) = (Rc::new(file), State::Here),
+            Some(News::File(file, read)) => {
+                (self.file, self.read) = (Rc::new(file), Some(*read));
+                self.state = State::Here;
+            }
             Some(News::Painter(p)) => {
                 (*to, self.state) = (Some(*p), State::Ready);
                 self.learnt = false;
@@ -126,17 +133,21 @@ impl Body {
                 self.state = State::Busy;
                 let inbox = self.inbox.clone();
                 spawn_local(async move {
-                    let news = fetch(&url, soon)
-                        .await
-                        .map_or_else(News::Failed, News::File);
+                    let news = match fetch(&url, soon).await {
+                        Ok(file) => {
+                            let read = move || (read(&file), file);
+                            let (read, file) = ready::aside(read).await;
+                            News::File(file, Box::new(read))
+                        }
+                        Err(e) => News::Failed(e),
+                    };
                     *inbox.borrow_mut() = Some(news);
                 });
             }
             State::Here => {
                 self.state = State::Busy;
-                let made = Hero::read(&self.file)
-                    .map_err(|e| e.to_string())
-                    .and_then(|h| Ok((Tools::new(gpu, pools, &h, &self.file)?, h)));
+                let read = self.read.take().unwrap_or_else(|| read(&self.file));
+                let made = read.and_then(|h| Ok((Tools::new(gpu, pools, &h, &self.file)?, h)));
                 let (inbox, file) = (self.inbox.clone(), self.file.clone());
                 spawn_local(async move {
                     let made = match made {
@@ -716,6 +727,10 @@ impl Horse {
 thread_local! {
     /// The loaders wait because the server has asked for a pause, so this worker does too.
     pub static PAUSED: Cell<bool> = const { Cell::new(false) };
+}
+
+fn read(file: &[u8]) -> Result<Hero, String> {
+    Hero::read(file).map_err(|e| e.to_string())
 }
 
 /// After everything that the world still wants, unless the player waits for it. While the line is gone, or the server has

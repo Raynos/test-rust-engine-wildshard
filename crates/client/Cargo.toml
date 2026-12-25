@@ -15,6 +15,8 @@ page = []
 # For test pages only: counts in every frame which groups are missing in view. It walks all that is loaded, so no page that
 # people visit has it. `FEATURES=count web/build.sh DIR` builds one.
 count = []
+# The engine in a program of its own instead of a browser: see crates/stand.
+native = ["dep:stand", "gpu/native"]
 
 [lints]
 workspace = true
@@ -29,6 +31,8 @@ net = { path = "../net" }
 ruzstd = { version = "0.9", default-features = false, features = ["std"] }
 stream = { workspace = true }
 touch = { package = "physics", path = "../physics" }
+
+stand = { workspace = true, optional = true }
 
 [dev-dependencies]
 server = { path = "../server" }
