@@ -8,7 +8,11 @@ Dunes gets new shader texts, and the eight other zones keep their files.
 
 - **The village has the trailer's clouds.** Large white clouds with grey bellies stand over the horizon, where there were
   thin smears. They drift so slowly that you don't see it. Only the village has them. Their shade on the land isn't there
-  yet, so the grass by the path is still lighter than the trailer's. [? price on 44's page]
+  yet, so the grass by the path is still lighter than the trailer's
+  - They cost no more than 43's sky did in the village: in millions of the card's clocks 8.77 instead of 9.00 on the path,
+    6.38 instead of 6.98 looking at the sky, 6.96 instead of 7.18 in the middle of the village. Two pairs at each place,
+    and the clouds were cheaper in all six; on the path and in the middle a part of that may come from 0.3 to 3.6 % fewer
+    triangles. Not measured at a phone's size
 - **Thin straw.** The haystack and the hay on the carts are round piles with thin single straws, where there were thick
   spikes with gaps between them. Over the doors the straw's edge hangs down in single straws instead of a row of teeth
 - **The signpost, the second hay cart and the well** are back at the village's crossroads, just outside the free way
@@ -31,13 +35,11 @@ Dunes gets new shader texts, and the eight other zones keep their files.
   | --- | --- | --- | --- | --- |
   | Nalati far | 7.93 | 8.18 | 8.00 | 0.07 |
   | Brasscap near | 6.87 | 7.10 | 6.97 | 0.10 |
-  | Cratefall far | [? | | | ] |
-  | Cratefall near | [? | | | ] |
 
   So nearly 42's price again, but not exactly. Nalati is 0.06 and 0.08 over in two clean pairs. Brasscap is 0.05 to 0.11
   over in four, where 43 was 0.2 to 0.3 over, so the limit isn't held in every pair there. In the pairs with the upper
   values the cured page also drew 0.05 to 0.09 M more triangles, so those are probably a little too high. 0.1 is less than
-  0.1 ms. Measured with the cure on 43's page
+  0.1 ms. Measured with the cure on 43's page. Cratefall wasn't measured in time
 
 ## In the world
 
