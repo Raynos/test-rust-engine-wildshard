@@ -243,6 +243,44 @@ fn a_lift_keeps_who_walks_about_on_it_under_a_low_beam() {
 }
 
 #[test]
+fn a_lift_leaves_nobody_behind_on_a_ledge_beside_it() {
+    let keys = way(Vec3::new(0., 20.3, 0.), Vec3::new(0., 0.3, 0.));
+    let mut world = floor(0.0);
+    // The landing's sill a little under the deck, 5 cm beside it, and another ledge halfway down.
+    for (low, high) in [(19.8, 20.15), (9., 10.)] {
+        world.extend(block(Vec3::new(-6., low, 2.05), Vec3::new(6., high, 6.)));
+    }
+    for (how, wide) in [("stands", 0.0), ("walks", 0.5), ("runs", 1.0)] {
+        let mut t = zone(&world, mover(&keys), &keys, false);
+        let mut w = on(Vec3::new(0., 20.4, 1.85));
+        let (mut now, mut off) = (0.0, 0);
+        while now < 40.0 {
+            now += DT as f64;
+            t.set_time(now);
+            // In a round that touches the edge.
+            let s = now as f32 * 3.0;
+            let to = Vec3::new(s.sin(), 0.0, s.cos()) * wide + Vec3::Z * (1.9 - wide);
+            let way = ((to - w.feet()) * 3.0).with_y(0.0).clamp_length_max(1.0);
+            let wish = Wish {
+                run: how == "runs",
+                ..walks(if how == "stands" { Vec3::ZERO } else { way })
+            };
+            w.go(&t, &HERE, wish, DT);
+            let high = w.eyes().y - EYES - place(&keys, now).y;
+            // Whoever walks at the ledge may step onto it as onto any landing, and comes back down with their round.
+            let rides = w.rides_along() && high.abs() < 0.4;
+            off = if rides { 0 } else { off + 1 };
+            let most = if how == "stands" { 0 } else { 90 };
+            assert!(
+                now < 0.5 || off <= most,
+                "{how}: {high} at {now}, {off} steps off it: {w:?}"
+            );
+        }
+        assert!(w.counts.rescued + w.counts.freed == 0, "{w:?}");
+    }
+}
+
+#[test]
 fn a_lift_takes_nobodys_head_into_a_beam() {
     // As fast as Cratefall's course lift, with its beam 1.5 m over where it rests.
     let keys = way(Vec3::new(0., 0.2, 0.), Vec3::new(0., 12.2, 0.));
