@@ -1285,9 +1285,14 @@ some 40 to 70 m of the player as near shade, and leaves it dark. Ours counts onl
   **Cure, in the source on the branch `shore-cure`, not built or cooked:** the sheet goes
   on under the bank, and the shore is where the two meet. **Counted** from above on the
   land's own triangles, over the whole pond: water over the race 0.8 m2 instead of 1.8,
-  bare bank under the pond's level 3.7 m2 instead of 2.0, in strips up to some 25 cm wide.
-  Drawn as a map, the shore is a smooth line on both sides. The zone's two other pools
-  don't change. **Proof it needs:** the same two pairs of pictures on the cooked file.
+  bare bank under the pond's level 3.7 m2 instead of 2.0. **The price** is that bank: its
+  strips run on along both sides, 32 to 41 cm wide at the six widest places, the widest at
+  (126.34, 11.8, 61.7) by the mill's things. In 41 they are broken pieces, 36 cm at the
+  widest, measured the same way. Drawn as a map, the shore is a smooth line on both sides. The zone's two other
+  pools don't change. **Proof it needs,** on the cooked file beside 41 and the source:
+  - The two pairs where the teeth were: from (120.97, 12.57, 61.15) to (118, 11.74, 56),
+    and from (124, 13.66, 61.88) to (124, 11.99, 50).
+  - The widest strip from 4 m: from (123.28, 14.37, 61.7) to (126.34, 11.8, 61.7).
 - **Mossgate, corners "seen apart" on the root bank: nothing to cure.** `cook check` counts
   2,708 on 6bcf69c3, up to 1.75 m. They are 32 places at nine oaks on the bank (x -49 to
   -70, z -27 to -60). Such an oak stands there twice as far as its trunk goes: the common
