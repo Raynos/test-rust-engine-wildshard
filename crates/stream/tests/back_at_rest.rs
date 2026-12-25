@@ -187,6 +187,9 @@ fn all_that_a_long_rest_had_comes_back() {
     assert!(coarse.is_empty(), "not all of it came back: {coarse:.3?}");
 }
 
+/// How somebody gets to a place.
+type Way<'a> = &'a dyn Fn(&mut Rig);
+
 /// One place, one way to look, five ways to get there: the detail at rest is the same, whether somebody jumped there, turned
 /// round quickly or slowly, flew in, or came on foot from a rest close by. Otherwise chance decides what one sees.
 #[test]
@@ -209,7 +212,7 @@ fn the_same_rest_whatever_the_way() {
                 rig.frame(at(-left), [now, 0.0, 0.0], false, &mut |work| work());
             }
         };
-        let ways: [(&str, &dyn Fn(&mut Rig)); 5] = [
+        let ways: [(&str, Way<'_>); 5] = [
             ("jump", &|_| {}),
             ("quick rounds", &|rig| turn_round(rig)),
             ("slow round", &|rig| (0..120 * 16).for_each(|f| { look(rig, f as f32 / 960.0 * std::f32::consts::PI, false); })),

@@ -54,9 +54,11 @@ const NEAR_BY: f32 = 20.0;
 /// The one mark for every rest: as full as this, whichever way one came, by a jump as well.
 const MARK: f32 = 0.935;
 /// So much over it is still that mark.
-const MARK_IS_HELD: f32 = 0.002;
+const MARK_ISHELD: f32 = 0.002;
 /// Seconds after coming to rest in which detail may still give way to reach it.
 const CALM_S: f32 = 2.5;
+/// Halvings to give way by at rest in one go, at least.
+const DOWN_STEP: f32 = 0.12;
 /// Fewer halvings than this aren't worth a change at rest.
 const REST_STEP: f32 = 0.01;
 /// Seconds of rest after which it is forgotten what a look aside took.
@@ -263,6 +265,10 @@ pub(crate) struct Sizes {
     raised_by: f32,
     /// It rests, so nothing is kept only because it was there.
     lets_go: bool,
+    /// And how long it had rested at the last rise.
+    risen_s: f32,
+    /// The level that turned out too fine in this rest. What fits lies between it and what is shown.
+    too_fine: Option<f32>,
     /// How often detail was taken back in this rest.
     pub(crate) rest_rises: u32,
     /// The last rest, and the one that a look aside took detail from. It isn't taken back there, or it would come and
@@ -358,6 +364,8 @@ impl Sizes {
             raised_by: 0.0,
             barred: 0.0,
             lets_go: false,
+            risen_s: 0.0,
+            too_fine: None,
             rest_rises: 0,
             rest: Rest::default(),
             kept: Rest::default(),
@@ -498,6 +506,7 @@ impl Sizes {
 
     /// Learns from what the graphics card counted.
     pub fn compare(&mut self, real: Two<f32>, short: bool, down: f32, dt: f32, settling: bool) {
+        let rests = self.lets_go && std::env::var_os("OLDFIX").is_none();
         let same = dot(self.dir, self.swept_dir) > SAME_VIEW && (down - self.expected_at).abs() < 0.04;
         if !same {
             return;
@@ -508,8 +517,9 @@ impl Sizes {
                 continue;
             }
             let ratio = (real[k] / self.expected[k]).clamp(0.2, 2.0);
-            let ratio = if ratio > *fix { ratio } else { (ratio * CARD_MARGIN).min(*fix) };
-            let seconds = if ratio > *fix || settling { UP_S } else { DOWN_S };
+            // At rest it ends at the same share above the count, from both sides.
+            let ratio = if rests { ratio * CARD_MARGIN } else if ratio > *fix { ratio } else { (ratio * CARD_MARGIN).min(*fix) };
+            let seconds = if ratio > *fix || settling || rests { UP_S } else { DOWN_S };
             if ratio > *fix || !short {
                 *fix += (ratio - *fix) * (dt / seconds).min(1.0);
             }
@@ -1029,7 +1039,8 @@ impl Brain {
         }
         // Check the sums against the truth whenever nothing is on the move.
         let halvings = self.down;
-        let quiet = self.winners.behind == 0.0 && self.now - z.changed_at > 1.0 && self.down == self.aims && self.queued.len() + self.held.len() + self.want_due.len() + self.easing.len() < 32;
+        let rests = z.lets_go && std::env::var_os("OLDTRUE").is_none();
+        let quiet = (self.winners.behind == 0.0 || rests) && self.now - z.changed_at > if rests { 0.5 } else { 1.0 } && self.down == self.aims && self.queued.len() + self.held.len() + self.want_due.len() + self.easing.len() < 32;
         let learn = |truth: f32, said: f32, by: &mut f32| *by += ((truth / said.max(1.0e-6)).clamp(0.8, 1.25) - *by) * 0.5;
         if quiet && z.here && z.view_now > 1.0e5 {
             // `drawn` is already corrected by the old value.
@@ -1112,7 +1123,9 @@ impl Brain {
     fn choose(&mut self) {
         // The pools gave up what is shown, though it still stands there. So they tell what the goal needs, and that
         // looks like room for more.
-        if self.loads > self.down && self.holds() && self.cfg.back_px_per_s == 0.0 {
+        // So where the slide towards it goes on at rest, it goes on to its end.
+        let stands = self.cfg.back_px_per_s > 0.0 && self.moved == 0.0 && !self.sizes.turned && !self.settling;
+        if self.loads > self.down && (stands || self.holds()) {
             return;
         }
         let z = &self.sizes;
@@ -1138,7 +1151,7 @@ impl Brain {
         let (pools, pools_least) = ((at(&z.pools[0], halvings) + least[0]) * scale, (at(&z.pools[1], halvings) + least[1]) * scale);
         let mut share = POOLS_GOAL;
         // After a jump loading ahead gives way before detail does, so that the first rest is like every other.
-        let ahead = if self.settling && self.cfg.back_px_per_s > 0.0 { MARK } else { POOLS_FULL };
+        let ahead = if self.settling && self.cfg.back_px_per_s > 0.0 { knob("MARK", MARK) } else { POOLS_FULL };
         if pools > ahead && m > MARGIN_MIN {
             if pools_least < POOLS_GOAL {
                 new_m = MARGIN_MIN + (m - MARGIN_MIN) * (POOLS_GOAL - pools_least) / (pools - pools_least).max(1.0e-6);
@@ -1157,19 +1170,28 @@ impl Brain {
         let tight: Levels = std::array::from_fn(|k| entries[k].max((z.pools[1][k] + least[1]) * scale));
         let may_rise = |goal: f32| fit(&drawn, goal).min(last).max(fit(&tight, goal));
         let rests = self.rests();
-        let back = may_rise(MARK).max(if self.rested_s < FORGETS_S { self.sizes.kept.asked } else { 0.0 });
+        let back = may_rise(knob("MARK", MARK)).max(if self.rested_s < FORGETS_S { self.sizes.kept.asked } else { 0.0 });
+        let back = back.max(self.sizes.too_fine.map_or(0.0, |f| (f + halvings) * 0.5));
         let mut new = halvings;
         // A slide takes its time, so it begins before a list is full. Where all may change at
         // once, it's soon enough when it is.
         let (over, to) = match (self.settling, self.cfg.back_px_per_s > 0.0) {
-            (true, true) => (MARK + MARK_IS_HELD, MARK),
-            (false, true) if self.moved == 0.0 && !self.sizes.turned => (MARK + MARK_IS_HELD, MARK),
-            (false, true) => (GIVES, MARK),
+            (true, true) => (knob("MARK", MARK) + MARK_ISHELD, knob("MARK", MARK)),
+            (false, true) if self.moved == 0.0 && !self.sizes.turned => (knob("MARK", MARK) + MARK_ISHELD, knob("MARK", MARK)),
+            (false, true) => (GIVES.max(knob("MARK", MARK) + 0.02), knob("MARK", MARK)),
             (true, false) => (FULL, GOAL),
             (false, false) => (GOAL, RAISE_TO),
         };
         if at(&drawn, halvings) > over && halvings < last || at(&entries, halvings).max(share) > over {
             new = fits(to).max(halvings);
+            if stands {
+                // How much is enough is only known once it is shown. So at rest it goes half the way at a time, or it would
+                // go too far and come back.
+                new = new.min(halvings + knob("DOWN", DOWN_STEP).max((new - halvings) * 0.5));
+            }
+            if stands && new > halvings && !self.holds() {
+                self.sizes.too_fine = Some(halvings);
+            }
             if new > halvings && self.now - self.sizes.raised_at < TAKEN_BACK {
                 self.sizes.patience = (self.sizes.patience * 2.0).clamp(2.0, 30.0);
                 self.sizes.raise = (self.sizes.raised_by * 0.5).max(RAISE_LEAST);
@@ -1178,13 +1200,17 @@ impl Brain {
             }
         } else if rests && aims < halvings {
             // What was taken back at rest stays the goal while it fits.
-            new = may_rise(MARK + MARK_IS_HELD).clamp(aims, halvings);
+            new = may_rise(knob("MARK", MARK) + MARK_ISHELD).clamp(aims, halvings);
+            if new > aims {
+                self.sizes.too_fine = Some(aims);
+            }
         } else if rests && halvings > 0.0 && self.sizes.rest_rises < REST_RISES && back < halvings - REST_STEP {
             // Nothing new comes into view, so there is no need to wait for as much room as a flight wants. On arrival the pool
             // may get as full as that and stays so. And what had to go on the way here says nothing about this place.
             if z.begun.min(z.begun_here) >= z.changed_at + 0.05 && at(&z.blind, halvings) <= 16.0 + 0.02 * self.pages.needed as f32 {
                 new = back;
                 self.sizes.rest_rises += 1;
+                self.sizes.risen_s = self.rested_s;
                 (self.sizes.barred, self.sizes.raised_at) = (0.0, f64::MIN);
                 new_m = MARGIN_MIN;
             }
@@ -1417,7 +1443,7 @@ impl Brain {
                 z.rest = Rest { at: self.cam, dir: z.dir, had: self.down.max(self.aims), asked: 0.0, turned: 1.0 };
             }
             z.rest.turned = z.rest.turned.min(dot(z.dir, z.rest.dir));
-            (z.rest_rises, z.lets_go) = (0, false);
+            (z.rest_rises, z.lets_go, z.risen_s, z.too_fine) = (0, false, 0.0, None);
         }
         // The goal goes back up as soon as nobody turns, and then what a look aside would have needed is forgotten.
         z.rest.asked = z.rest.asked.max(self.aims);
@@ -1455,7 +1481,7 @@ impl Brain {
     /// stands still, unless it is about to overflow, or it has only just come to rest.
     pub(crate) fn holds(&self) -> bool {
         self.moved == 0.0 && !self.sizes.turned && !self.settling && self.brims() == 0.0
-            && (self.cfg.back_px_per_s == 0.0 || self.rested_s >= CALM_S)
+            && (self.cfg.back_px_per_s == 0.0 || self.rested_s - self.sizes.risen_s >= CALM_S)
     }
 
     /// Goes a little further down or up the ladder, towards what fits: only in flight, and too
@@ -1670,4 +1696,9 @@ mod tests {
             }
         }
     }
+}
+
+/// Trial only.
+pub(crate) fn knob(name: &'static str, or: f32) -> f32 {
+    std::env::var(name).map_or(or, |t| t.parse().unwrap())
 }

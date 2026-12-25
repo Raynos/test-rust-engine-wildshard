@@ -30,6 +30,9 @@ fn whoever_stands_still_lets_it_rest() {
     let (mut all, mut there, mut restless) = (0, 0, Vec::new());
     for (view_first, to) in [(false, 0.975), (true, 0.975), (false, 1.0), (true, 1.0)] {
         for limit in (0..8).map(|k| 1500 + 300 * k) {
+            if std::env::var("ONLY").is_ok_and(|o| o != format!("{view_first} {to} {limit}")) {
+                continue;
+            }
             let cfg = Config {
                 page_slots: 2 * limit,
                 page_limit: limit,
@@ -76,6 +79,10 @@ fn whoever_stands_still_lets_it_rest() {
                     let changed = frame(&mut rig);
                     changes += u32::from(changed && f >= 120 * 10);
                     fullest = fullest.max(rig.brain.stats.full[0]);
+                    if changed && std::env::var_os("TRACE").is_some() && f >= 120 * 8 {
+                        let s = &rig.brain.stats;
+                        println!("   {look} {:.2} goal {:.4} shown {:.4}/{:.4} behind {:.3} margin {:.3} full {:.3}", f as f32 / 120.0, s.goal, s.quality, s.models, s.behind, s.margin, s.full[0]);
+                    }
                 }
             }
             let s = &rig.brain.stats;
