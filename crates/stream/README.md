@@ -47,23 +47,3 @@ To count again:
 
     replay --layout WORLD.json --measure-only --aspect 1.5397 --seen-tris 1e12 --rows 1117 \
       --ride tools/flight/scenarios/by-hand.json --holds 10,44,75
-
-## Detail that comes back at rest (release 41)
-
-After a turn, what is in view gets its detail back within 3 s of rest. On the large pool, over
-all ten zones, 8 of 60 rests stay more than 2% coarser than for somebody who just came; in
-release 40 it was 40 of 60.
-
-**What it costs:** there is more in the lists when somebody whirls round out of a full rest.
-Gaps per picture, summed over 180° in 0.25 s and in 1 s from four directions each, large pool:
-
-| Place    | Release 40 | Release 41 | Change |
-|----------|------------|------------|--------|
-| Mossgate |      544.3 |      391.3 |   -28% |
-| Nalati   |      193.7 |      219.9 |   +14% |
-| Sum      |      738.0 |      611.2 |   -17% |
-
-Nalati has more gaps on such a turn than in release 40. The longest lasts as long as before
-(0.68 s), and none is left when the view rests.
-
-Counted by replay (`phone --full`, not on `main`) at 60 MB/s, 25 December 2026.
