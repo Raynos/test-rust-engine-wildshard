@@ -2,9 +2,10 @@
 // of these it is: `Looks::code`. Where smooth edges averaged two spaces, the average is never
 // itself a code, so such a pixel gives itself away.
 // x = place of the space's table of final colours, from 1, or 0 for the engine's curve;
-// y = strength of the glow; z = the code, or far below zero for an empty row.
+// y = strength of the glow; z = the code, or far below zero for an empty row; w = above 0 if it has the wide glow too.
 const LOOKS = 32u;
-// The look of several skies at once. Behind the table stand the place and the share of each.
+// The look of several skies at once. Behind the table stand the place and the share of each, and in the second row's z how
+// strong the wide glow is where the camera is.
 const SKY_LOOK = 31u;
 // Behind those: the size of the picture in pixels, which may fill only the top left of its
 // texture, and that size as a part of the screen's.

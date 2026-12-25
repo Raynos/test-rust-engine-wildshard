@@ -25,7 +25,6 @@ export interface Spot { readonly x: number; readonly z: number }
 /** The spawn bank is south (+z), the shrine island north (-z). */
 export const SPAWN: Spot = { x: 0, z: 70 };
 export const SHRINE: Spot = { x: 0, z: -70 };
-export const WATER_LEVEL = 0.05;
 export const WATER_RADIUS = 196;
 export const LANTERNS: readonly Spot[] = [
   { x: -8, z: 58 }, { x: 9, z: 55 }, { x: 2, z: 47 },

@@ -249,6 +249,7 @@ fn assemble(
         .replace("//@SCREEN\n", screen)
         .replace("//@MOVES\n", &moves)
         .replace("//@HOLE\n", &holes)
+        .replace("//@LAID\n", &laid(shaders))
         .replace("//@SURFACES\n", &surfaces)
         .replace("//@FAR\n", wear)
         .replace("//@KEPT\n", if wear.is_empty() { "" } else { KEPT })
@@ -263,6 +264,27 @@ fn assemble(
 }
 
 const SUN_HOLES: &str = include_str!("wgsl/sun_holes.wgsl");
+
+/// What flat water mirrors stands there a second time, upside down below it, with a shader that says how high the water
+/// is: `fn <name>_level() -> f32`. The water and the ground under it are solid and would hide it. So its depth becomes that
+/// of the water where one sees it, and a thousandth nearer, and of two such things the nearer one still wins. The depth at a
+/// point is near / distance, and on the way to the water that is linear in the height, so it holds for each pixel exactly.
+/// What sticks out of the water ends at its edge, and seen from below there is none of it.
+fn laid(shaders: &[ZoneShader]) -> String {
+    let mut out = String::new();
+    for (i, s) in shaders.iter().enumerate() {
+        if s.wgsl.contains(&format!("fn {}_level() -> f32", s.name)) {
+            writeln!(
+                out,
+                "  if ((placed.bits & 7u) == {i}u) {{\n    let up = ws_frame.cam_pos.y - {}_level();\n    \
+                 o.clip.z *= (ws_frame.cam_pos.y - v.pos.y) / max(up, 1e-3) + 0.001;\n  }}",
+                s.name
+            )
+            .unwrap();
+        }
+    }
+    out
+}
 
 /// What a zone's shader cuts out by a picture it cuts at any distance, and without its near page too, though
 /// there the painted look gives the colours: that knows no picture, and a fir on a square would stand there as a
@@ -603,6 +625,18 @@ mod tests {
         assert!(after.contains(" ws_in_light(") && !before.contains(" ws_in_light("));
         assert!(shadows.contains("{ discard; return") && !shadows.contains(" ws_shade("));
         assert!(!group(&shaders, Alpha::Solid).contains("discard;"));
+    }
+
+    #[test]
+    fn only_what_lies_on_water_gets_its_depth() {
+        let mut low = shader("low", false);
+        let plain = group(&[low.clone()], Alpha::Solid);
+        assert!(!plain.contains("o.clip.z *= (ws_frame"));
+        low.wgsl.push_str("\nfn low_level() -> f32 { return 0.05; }\n");
+        let both = group(&[shader("high", false), low], Alpha::Solid);
+        check(&both);
+        assert!(both.contains("if ((placed.bits & 7u) == 1u) {\n    let up = ws_frame.cam_pos.y - low_level();"));
+        assert!(!both.contains("high_level()"));
     }
 
     #[test]

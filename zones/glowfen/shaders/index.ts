@@ -26,32 +26,69 @@ fn surface_fen_sky(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
 }`,
 });
 
-/** Still, dark water: more mirror towards the horizon, with a faint ripple. */
+/** How high the water stands. What lies upside down in it needs the number too: the engine asks `_level()` for it. */
+export const WATER_LEVEL = 0.05;
+const MIST = v3(linear('#14243a'));
+/**
+ * The room's mist, 0.02, by itself and only on what is the fen's: as the zone's own it would hide the neighbours. Never more than 0.6 of it, or
+ * the trees far off would be gone too, which the room doesn't mind.
+ */
+const mist = (name: string): string => `fn ${name}_mist(dist: f32) -> f32 { return min(1.0 - exp(-0.0004 * dist * dist), 0.6); }`;
+/**
+ * What the room does with its mirror's picture: three's Reflector lays its colour over it, #2a5f66, in the way of "overlay", and above the mirror lies
+ * a film, #03141a at 0.45, which the mist reaches. No Fresnel. That is almost black, but for what shines.
+ */
+const inWater = (name: string): string => `
+fn ${name}_in_water(seen: vec3f, dist: f32) -> vec3f {
+  let over = ${v3(linear('#2a5f66'))};
+  let laid = select(1.0 - 2.0 * (1.0 - seen) * (1.0 - over), 2.0 * seen * over, seen < vec3f(0.5));
+  return mix(laid, mix(${v3(linear('#03141a'))}, ${MIST}, ${name}_mist(dist)), 0.45);
+}`;
+
+/** Still, dark water: a mirror of the sky, with a faint ripple. What stands in the fen lies in it upside down: `parts/mirror.ts`. */
 export const water = wgsl({
   name: 'fen_water',
-  params: { tint: '#2a5f66', cast: [0.82, 0.78, 0.86], fresnel: [0.35, 3], ripple: [3, 0.0022, 1] },
-  code: `
+  params: { ripple: [3, 0.0022, 1] },
+  code: `${mist('fen_water')}${inWater('fen_water')}
 fn surface_fen_water(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let ripple = $ripple;
   let w = p.pos.xz * ripple.x;
   let t = p.time * ripple.z;
   let push = vec2f(sin(w.x * 1.03 + t * 1.3) + sin(w.y * 0.77 - t * 0.9), cos(w.y * 1.23 + t * 1.1) + sin(w.x * 0.57 + w.y * 0.7 + t)) * ripple.y;
-  let seen = ws_screen(p, push) * $cast;
-  let edge = $fresnel.x + (1.0 - $fresnel.x) * pow(1.0 - clamp(p.view.y, 0.0, 1.0), $fresnel.y);
-  return Surface(mix($tint, seen, edge), 1.0, vec3f(0.0, 1.0, 0.0), 0.08, vec3f(0.0), 0.0, 1.0);
+  return Surface(fen_water_in_water(ws_screen(p, push), p.dist), 1.0, vec3f(0.0, 1.0, 0.0), 0.08, vec3f(0.0), 0.0, 1.0);
+}`,
+});
+
+const level = (name: string): string => `
+fn ${name}_level() -> f32 { return ${WATER_LEVEL}; }`;
+/** How far the water is on the way to something below it. */
+const reach = (name: string): string => `${level(name)}
+fn ${name}_reach(p: PixelIn) -> f32 {
+  let eye = p.pos.y + p.view.y * p.dist;
+  return p.dist * clamp((eye - ${name}_level()) / max(eye - p.pos.y, 1e-3), 0.0, 1.0);
+}`;
+/** What stands in the fen, seen in the water. By night only what shines shows there; all else is a shape against the sky, in the mist. */
+export const mirrored = wgsl({
+  name: 'fen_mirrored',
+  params: { shine: [0, 0, 0] },
+  code: `${mist('fen_mirrored')}${inWater('fen_mirrored')}${reach('fen_mirrored')}
+fn surface_fen_mirrored(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
+  let seen = mix($shine, ${MIST}, fen_mirrored_mist(p.dist));
+  return Surface(fen_mirrored_in_water(seen, fen_mirrored_reach(p)), 1.0, p.nrm, 1.0, vec3f(0.0), 0.0, 1.0);
 }`,
 });
 
 /**
- * Bark and leaves of the travel version: matt, with the light of the caps below, which `parts/fen.ts` puts into the points' colours. `dim` is
- * a fifth of the mist's colour, the same at every distance: before a bright neighbour the trees would stand there pure black.
+ * Bark and leaves of the travel version: matt, in the room's mist, with a trace of the light of the caps below, which `parts/fen.ts` puts into the
+ * points' colours.
  */
 export const tree = wgsl({
   name: 'fen_tree',
-  params: { colour: '#1f3d2a', rough: 0.85, dim: '#050b16' },
-  code: `
+  params: { colour: '#1f3d2a', rough: 0.85, below: 0.15 },
+  code: `${mist('fen_tree')}
 fn surface_fen_tree(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
-  return Surface($colour, 1.0, p.nrm, $rough, p.col.rgb + $dim, 0.0, 0.0);
+  let mist = fen_tree_mist(p.dist);
+  return Surface($colour * (1.0 - mist), 1.0, p.nrm, $rough, p.col.rgb * $below + ${MIST} * mist, 0.0, 0.0);
 }`,
 });
 
@@ -68,36 +105,42 @@ fn ${name}_soft(uv: vec2f) -> f32 {
   return select(0.6 * (1.0 - r) / 0.7, 1.0 - r * 0.4 / 0.3, r < 0.3);
 }`;
 
-/** Fireflies: each wanders round its own spot. */
-export const drift = wgsl({
-  name: 'fen_drift',
+/** What of a mote's light the water gives back: "overlay" of the mirror's colour, under the film. */
+const DIM = 1.1;
+
+/** Fireflies: each wanders round its own spot. `low`: the same ones in the water. */
+const drifting = (name: string, low: boolean) => wgsl({
+  name,
   params: { colour: '#c6ff6a', opacity: 0.9, rate: 0.3, radius: 0.8, size: 0.0635 },
   maxOffset: 1.5,
-  code: `${dot('fen_drift')}
-fn move_fen_drift(v: VertexIn, m: MaterialRow, z: ZoneRow) -> vec3f {
+  code: `${dot(name)}${low ? level(name) : ''}
+fn move_${name}(v: VertexIn, m: MaterialRow, z: ZoneRow) -> vec3f {
   let t = v.time * $rate;
-  return fen_drift_open(v, vec3f(sin(t + v.seed * 6.2831853), 0.42 * sin(t * 2.3 + v.seed * 12.5), cos(t * 0.83 + v.seed * 6.2831853)) * $radius, $size);
+  return ${name}_open(v, vec3f(sin(t + v.seed * 6.2831853), ${low ? '-' : ''}0.42 * sin(t * 2.3 + v.seed * 12.5), cos(t * 0.83 + v.seed * 6.2831853)) * $radius, $size);
 }
-fn surface_fen_drift(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
-  return Surface($colour, $opacity * fen_drift_soft(p.uv), p.view, 1.0, vec3f(0.0), 0.0, 1.0);
+fn surface_${name}(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
+  return Surface($colour${low ? ` * ${v3(linear('#2a5f66'))} * ${DIM}` : ''}, $opacity * ${name}_soft(p.uv), p.view, 1.0, vec3f(0.0), 0.0, 1.0);
 }`,
 });
 
+export const drift = drifting('fen_drift', false), driftLow = drifting('fen_low_drift', true);
+
 /** Spores: each climbs out of the trees, spreads and fades, then starts again. Offsets are from the middle of the climb. */
-export const rise = wgsl({
-  name: 'fen_rise',
+const rising = (name: string, low: boolean) => wgsl({
+  name,
   params: { colour: '#6af0ff', opacity: 0.5, rate: 0.1, height: 3, spread: 1, size: 0.0866 },
   maxOffset: 1.96,
-  code: `${dot('fen_rise')}
-fn fen_rise_part(seed: f32, time: f32, rate: f32) -> f32 { return fract(seed * 7.0 + time * rate); }
-fn move_fen_rise(v: VertexIn, m: MaterialRow, z: ZoneRow) -> vec3f {
-  let k = fen_rise_part(v.seed, v.time, $rate);
+  code: `${dot(name)}${low ? level(name) : ''}
+fn ${name}_part(seed: f32, time: f32, rate: f32) -> f32 { return fract(seed * 7.0 + time * rate); }
+fn move_${name}(v: VertexIn, m: MaterialRow, z: ZoneRow) -> vec3f {
+  let k = ${name}_part(v.seed, v.time, $rate);
   let turn = v.seed * 40.0;
   // (a point may move 2 m at most, so it closes over the last eighth of the climb, where nothing of it is seen any more)
-  return fen_rise_open(v, vec3f(cos(turn) * $spread * k, $height * (k - 0.5), sin(turn) * $spread * k), $size * min(1.0, (1.0 - k) * 8.0));
+  return ${name}_open(v, vec3f(cos(turn) * $spread * k, ${low ? '-' : ''}$height * (k - 0.5), sin(turn) * $spread * k), $size * min(1.0, (1.0 - k) * 8.0));
 }
-fn surface_fen_rise(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
-  let fade = (1.0 - fen_rise_part(p.seed, p.time, $rate)) * $opacity;
-  return Surface($colour, fade * fen_rise_soft(p.uv), p.view, 1.0, vec3f(0.0), 0.0, 1.0);
+fn surface_${name}(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
+  let fade = (1.0 - ${name}_part(p.seed, p.time, $rate)) * $opacity;
+  return Surface($colour${low ? ` * ${v3(linear('#2a5f66'))} * ${DIM}` : ''}, fade * ${name}_soft(p.uv), p.view, 1.0, vec3f(0.0), 0.0, 1.0);
 }`,
 });
+export const rise = rising('fen_rise', false), riseLow = rising('fen_low_rise', true);

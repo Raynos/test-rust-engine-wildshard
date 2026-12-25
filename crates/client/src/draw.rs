@@ -1317,7 +1317,7 @@ impl App {
         }
         // Pictures for comparing have it on all the time, or never.
         let pays = self.hiding.now(r.frame_number() + 1) || self.still;
-        let hiding = self.params.hiding && self.taken.hiding() && !self.show_hidden && pays;
+        let hiding = self.params.hiding && self.taken.hiding() && !self.show_hidden && pays && !world.as_deref().is_some_and(World::laid);
         let small = r.pools.sizes.pages < gpu::rows::PoolSizes::LAPTOP.pages;
         let view = View {
             cell: here.cell,

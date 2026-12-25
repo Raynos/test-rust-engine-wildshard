@@ -43,7 +43,7 @@ use crate::grade::Grades;
 use crate::layout::{Layout, Place};
 use crate::loader::{MAP, SOLID, near_out};
 use crate::loaders::{LOADERS, Loaders};
-use crate::looks::{frame_of, light_of, light_of_all, takes_shadows};
+use crate::looks::{frame_of, light_of, light_of_all, laid_in, takes_shadows, wide_of};
 use crate::maps;
 use crate::mover::{Pose, pose};
 use crate::needs::{self, SEATS};
@@ -325,6 +325,7 @@ pub struct World {
     /// The sun of the zone in `skies` that has most of the sky, of those in `SHADOWS`.
     to_sun: Option<glam::Vec3>,
     sun_share: f32,
+    laid: bool,
     sky_look: f32,
     looks: Looks,
     /// The picture gets darker towards its corners, where the zone's original does.
@@ -573,6 +574,7 @@ impl World {
             sky_views: Default::default(),
             to_sun: None,
             sun_share: 0.0,
+            laid: false,
             sky_look: 0.0,
             looks: Looks::default(),
             frames: true,
@@ -884,10 +886,10 @@ impl World {
             let Some(first) = k.at.spaces() else {
                 continue;
             };
-            for (row, s) in k.spaces.iter_mut().zip(&k.facts.spaces) {
+            for (space, (row, s)) in k.spaces.iter_mut().zip(&k.facts.spaces).enumerate() {
                 let own = s.grade.checked_sub(1);
                 let place = own.map_or(0, |own| self.grades.place(k.first_grade + own));
-                row.sky_ground[3] = looks.code(place, s.sky_ground[3]);
+                row.sky_ground[3] = looks.code_wide(place, s.sky_ground[3], wide_of(&k.name, space));
             }
             r.pools.write_spaces(first, &k.spaces);
         }
@@ -1165,7 +1167,7 @@ impl World {
         let first_shared = self.shared_space();
         let (mut shaders, mut looks) = ([None; SKIES], [(0.0, 0.0); SKIES]);
         self.sky_views = Default::default();
-        (self.to_sun, self.sun_share) = (None, 0.0);
+        (self.to_sun, self.sun_share, self.laid) = (None, 0.0, false);
         let mut light = [0.0; SKIES];
         let mut frames = [([0.0; 2], 0.0); SKIES];
         for (i, s) in self.skies.shown.iter().enumerate() {
@@ -1173,6 +1175,7 @@ impl World {
                 continue;
             };
             let k = &self.kinds[kind as usize];
+            self.laid |= laid_in(&k.name);
             // Until it sits, the engine's own sky in the light that its land has.
             let shut = self.shut_space(kind as usize);
             let own = k.sky().filter(|_| !s.plain);
@@ -1207,11 +1210,17 @@ impl World {
             view.share = share;
         }
         r.set_skies(shaders);
+        let wide = self.looks.wide();
         self.sky_look = self.looks.sky(looks);
-        let framed = self.looks.frame(frames);
+        let framed = self.looks.frame(frames) || self.looks.wide() != wide;
         if framed || looks[1].1 > 0.0 {
             r.write_looks(&self.looks);
         }
+    }
+
+    /// The camera is where things lie upside down on the water: `looks::laid_in`.
+    pub fn laid(&self) -> bool {
+        self.laid
     }
 
     /// The skies the camera sees, and the code of their look.

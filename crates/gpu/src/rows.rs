@@ -138,7 +138,7 @@ const SKY_LOOK: usize = LOOKS - 1;
 /// leaves the code of its space's look in the light picture's alpha.
 #[derive(Clone, Debug)]
 pub struct Looks {
-    /// Place, strength and code, as looks.wgsl has them. Then place and share of each sky.
+    /// Place, strength, code and wide glow, as looks.wgsl has them. Then place and share of each sky.
     pub rows: [[f32; 4]; LOOKS + SKIES],
     used: usize,
 }
@@ -156,16 +156,21 @@ impl Looks {
     /// The code of a look, for `sky_ground.w`. Without room for another, the nearest strength
     /// with the same table must do.
     pub fn code(&mut self, place: u32, glow: f32) -> f32 {
+        self.code_wide(place, glow, 0.0)
+    }
+
+    /// The same for a space whose bright things have a second, wide glow: `wide` in bloom.wgsl. `wide` is how strong.
+    pub fn code_wide(&mut self, place: u32, glow: f32, wide: f32) -> f32 {
         debug_assert!(place <= GRADES);
         let glow = (glow.clamp(0.0, 1.0) * 63.0).round() / 63.0;
         let used = &self.rows[..self.used];
-        let same = used.iter().find(|r| r[0] == place as f32 && r[1] == glow);
+        let same = used.iter().find(|r| r[0] == place as f32 && r[1] == glow && r[3] == wide);
         if let Some(row) = same {
             return row[2];
         }
         if self.used < SKY_LOOK {
             let code = Self::code_of(self.used as u32);
-            self.rows[self.used] = [place as f32, glow, code, 0.0];
+            self.rows[self.used] = [place as f32, glow, code, wide];
             self.used += 1;
             return code;
         }
@@ -176,6 +181,12 @@ impl Looks {
 
     /// The code for the skies the camera sees, from the code and the share of each.
     pub fn sky(&mut self, skies: [(f32, f32); SKIES]) -> f32 {
+        let wide = skies.map(|(code, share)| {
+            let own = self.rows[..self.used].iter().find(|r| r[2] == code);
+            own.map_or(0.0, |r| r[3]) * share.max(0.0)
+        });
+        let wide = wide.iter().sum::<f32>();
+        self.rows[LOOKS + 1][2] = wide;
         if skies[1].1 <= 0.0 {
             return skies[0].0;
         }
@@ -183,12 +194,18 @@ impl Looks {
         for (i, (code, share)) in skies.into_iter().enumerate() {
             let own = self.rows[..self.used].iter().find(|r| r[2] == code);
             let [place, own_glow, ..] = own.copied().unwrap_or_default();
-            self.rows[LOOKS + i] = [place, share, 0.0, 0.0];
+            self.rows[LOOKS + i][..2].copy_from_slice(&[place, share]);
             glow += own_glow * share;
         }
         let code = Self::code_of(SKY_LOOK as u32);
-        self.rows[SKY_LOOK] = [0.0, glow, code, 0.0];
+        self.rows[SKY_LOOK] = [0.0, glow, code, wide];
         code
+    }
+
+    /// How strong the wide glow is where the camera is: that of its zone, and less the more of another's sky it sees.
+    /// 0 nearly everywhere, and then nothing of it is drawn.
+    pub fn wide(&self) -> f32 {
+        self.rows[LOOKS + 1][2]
     }
 
     /// The picture gets darker towards its corners: by how much there, and from where on, from 0 in the middle to 1
@@ -878,6 +895,16 @@ pub(crate) mod tests {
         assert!((looks.rows[LOOKS][2] - 0.3).abs() < 1e-6 && (looks.rows[LOOKS][3] - 0.2).abs() < 1e-6);
         assert_eq!(looks.rows[LOOKS][..2], [4.0, 0.75]);
         assert!(!looks.frame([([0.4, 0.2], 0.75), ([0.0, 0.0], 0.25), none, none]));
+        assert_eq!(looks.wide(), 0.0);
+        let mut looks = Looks::default();
+        let (narrow, wide) = (looks.code(0, 0.5), looks.code_wide(0, 0.5, 0.4));
+        assert_ne!(narrow, wide, "or the glow of one zone would be another's too");
+        looks.sky([(narrow, 1.0), (0.0, 0.0), (0.0, 0.0), (0.0, 0.0)]);
+        assert_eq!(looks.wide(), 0.0);
+        assert_eq!(looks.sky([(wide, 1.0), (0.0, 0.0), (0.0, 0.0), (0.0, 0.0)]), wide);
+        assert_eq!(looks.wide(), 0.4);
+        looks.sky([(narrow, 0.75), (wide, 0.25), (0.0, 0.0), (0.0, 0.0)]);
+        assert!((looks.wide() - 0.1).abs() < 1e-6);
     }
 
     #[test]

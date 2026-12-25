@@ -2,8 +2,8 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { far, kind, pulse, solid, surface, type LiveValue, type Zone } from '@engine2/sdk';
-import { drift, rise, tree as treeShader, water as waterShader } from '../shaders/index.ts';
-import { channelX, LANTERNS, lerp, mangroveSpots, SHRINE, SPAWN, stream, WATER_LEVEL, WATER_RADIUS, type Land } from './land.ts';
+import { drift, rise, tree as treeShader, water as waterShader, WATER_LEVEL } from '../shaders/index.ts';
+import { channelX, LANTERNS, lerp, mangroveSpots, SHRINE, SPAWN, stream, WATER_RADIUS, type Land } from './land.ts';
 
 export function materials() {
   return {
@@ -50,7 +50,7 @@ function capRows(land: Land): { pink: boolean; tree: number; x: number; z: numbe
 }
 /**
  * The light of the caps on a tree, as colours of its points: each side gets what shines on it from below. Many times what so small
- * lamps would give, or it wouldn't show at all; never more than MOST, so the fen stays dark.
+ * lamps would give; never more than MOST. The shader lets a trace of it through, or a crown before a bright neighbour would have no shape.
  */
 const CAPLIGHT = 0.35, MOST = 0.028;
 function litFromBelow(geometry: THREE.BufferGeometry, tree: THREE.Object3D, caps: readonly { at: THREE.Vector3; colour: THREE.Color; s: number }[], flat: boolean): THREE.BufferGeometry {

@@ -36,6 +36,11 @@ const FRAMES: [(&str, [f32; 2]); 8] = [
     ("sky-reach", [0.118, 0.3]),
 ];
 
+/// The wide glow round bright things, `wide` in bloom.wgsl, and how strong each of its three sizes is. Glowfen's is that of
+/// its original: UnrealBloomPass at strength 0.9 and radius 0.55, whose five sizes count 0.50 to 0.58. The engine's own glow
+/// stands for the two narrow ones.
+const WIDE: [(&str, f32); 1] = [("glowfen", 0.55)];
+
 /// What of all this somebody has looked at in a zone, with the very file of it that goes online. The rest stays switched
 /// off, and such a zone looks as it did in release 42. So one zone can go online alone.
 struct Goes {
@@ -130,6 +135,20 @@ pub fn frame_of(zone: &str) -> [f32; 2] {
     known.map_or([0.0; 2], |f| f.1)
 }
 
+/// How strong the wide glow of a zone's first space is, or 0.
+pub fn wide_of(zone: &str, space: usize) -> f32 {
+    let known = WIDE.iter().find(|w| space == 0 && w.0 == zone);
+    known.map_or(0.0, |w| w.1)
+}
+
+/// Zones with things that lie upside down on flat water: `laid` in crates/gpu/src/wgsl.rs.
+const LAID: [&str; 1] = ["glowfen"];
+
+/// Whether that is one of them. What hides behind near ground can't be told there: they stand under it.
+pub fn laid_in(zone: &str) -> bool {
+    LAID.contains(&zone)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -156,6 +175,7 @@ mod tests {
             [0.0, 2.0, 0.0, 0.0],
             "the Undercroft"
         );
+        assert!(wide_of("glowfen", 0) > 0.0 && wide_of("glowfen", 1) == 0.0 && wide_of("village", 0) == 0.0);
         assert_eq!(light("village", 0, false), [2.0, 1.8, 0.0, 0.0]);
         assert_eq!(light("village", 0, true), [2.0, 3.8, 0.0, 0.0]);
         assert_eq!(light("village", 1, false), [0.0; 4], "under a roof");
@@ -167,7 +187,8 @@ mod tests {
     #[test]
     fn every_name_is_a_zone() {
         let zones = concat!(env!("CARGO_MANIFEST_DIR"), "/../../zones");
-        let names = SHADE.iter().chain(&CROWNS).map(|s| s.0);
+        let names = SHADE.iter().chain(&CROWNS).chain(&WIDE).map(|s| s.0);
+        let names = names.chain(LAID);
         for name in names
             .chain(FRAMES.iter().map(|f| f.0))
             .chain(GOES.iter().map(|g| g.zone))
