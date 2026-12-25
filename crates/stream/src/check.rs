@@ -980,3 +980,62 @@ pub fn absent_each(b: &Brain, mut found: impl FnMut([u32; 2], f32)) -> ([u32; 2]
 pub fn lead(_: &Brain) -> f32 {
     0.0
 }
+
+/// One gap: what it is and where.
+#[derive(Clone, Copy, Debug)]
+pub struct Absent {
+    pub who: [u32; 2],
+    pub px: f32,
+    /// Degrees of its middle from the picture's edge inwards, the degrees of its half width, and metres.
+    pub inside: f32,
+    pub wide: f32,
+    pub away: f32,
+    pub tier: u8,
+    pub model: bool,
+    pub pages: u8,
+    /// The coarser group: when it came on, in frames ago, and whether it waits to be looked at.
+    pub up_on: u32,
+    pub up_due: bool,
+    /// Seconds since this one was last let go, if it ever was.
+    pub gone: Option<f64>,
+}
+
+pub fn absent_where(b: &Brain) -> Vec<Absent> {
+    let mut out = Vec::new();
+    let mut done = std::collections::HashSet::new();
+    for (id, n) in b.nodes.iter().enumerate().filter(|(_, n)| n.is(USED) && n.is(ON) && !n.is(FIXED)) {
+        let a = &b.pages.assets[n.asset as usize];
+        let mut list = a.kids;
+        for bit in 0..if a.has_record { usize::from(a.kids_n) } else { 0 } {
+            let k = b.kid_lists.step(&mut list, bit);
+            if n.kids >> bit & 1 == 1 {
+                continue;
+            }
+            let (at, bx) = (b.local(n.cell), k.bounds());
+            let model = k.tier & MODEL != 0;
+            let d = box_dist(at, &bx).max(if model { b.nearest(at, n.cell, k.group, false) } else { 0.0 });
+            let (reach, cap) = b.reach_of(&k, n.reach, n.cap);
+            let held = b.seats.held(b.places[n.cell as usize].content, Needing::of(&k), tighter(n.tight));
+            let far = b.far(&b.soft, [reach, cap], true).min(b.far(&b.soft_load, [reach, cap], true)).min(held);
+            let key = key(n.cell, k.group);
+            if b.sees(n.cell, &bx) && d < far * 0.9 && b.by_key.get(key).is_none() && done.insert([n.cell, k.group]) {
+                let c: [f32; 3] = std::array::from_fn(|i| (bx[i] + bx[i + 3]) * 0.5 - at[i]);
+                let half = 0.5 * len(std::array::from_fn(|i| bx[i + 3] - bx[i]));
+                out.push(Absent {
+                    who: [n.cell, k.group],
+                    px: b.cfg.limit_px * b.whole(reach) / d.max(1.0),
+                    inside: b.sizes.inside(c),
+                    wide: (half / len(c).max(0.01)).min(1.0).asin().to_degrees(),
+                    away: d,
+                    tier: k.tier & !(MODEL | crate::meta::COPIES),
+                    model,
+                    pages: k.pages,
+                    up_on: b.frame.saturating_sub(n.on_at),
+                    up_due: b.want_due.has(id as u32),
+                    gone: b.churn.as_ref().and_then(|c| c.gone.get(&key)).map(|t| b.now - t),
+                });
+            }
+        }
+    }
+    out
+}

@@ -115,6 +115,9 @@ impl Due {
         self.inside[n as usize] = false;
         Some(n)
     }
+    pub fn has(&self, n: u32) -> bool {
+        self.inside[n as usize]
+    }
     pub fn len(&self) -> usize {
         self.len
     }

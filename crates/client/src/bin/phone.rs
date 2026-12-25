@@ -595,6 +595,7 @@ mod native {
         let one = args.iter().any(|a| a == "--one-cell");
         let gaps = args.iter().any(|a| a == "--gaps");
         let wobble = args.iter().any(|a| a == "--wobble");
+        let each = args.iter().any(|a| a == "--each");
         let (takeoffs, shift) = (num("--takeoffs", 0.0)? as u32, num("--shift", 0.0)?);
         let world = World::read(Path::new(folder))?;
         println!(
@@ -663,13 +664,20 @@ mod native {
                         for (what, a_second, frames) in legs {
                             // Swings between 60 and 120 degrees a second, twice a second.
                             let extra = |k: i32| if what == "wobble" { 30.0 * d / 12.566 * (1.0 - (12.566 * k as f32 / 60.0).cos()) } else { 0.0 };
-                            t.brain.churn = wobble.then(Default::default);
+                            t.brain.churn = (wobble || each).then(Default::default);
                             let woken = t.brain.view_woken;
                             t.cpu.clear();
                             for k in 0..frames {
                                 t.frame(at, dir(0.8 + k as f32 / 60.0 * a_second + extra(k), pitch), false);
                                 if gaps {
                                     watch.look(&t.brain);
+                                }
+                                if each && what == "slow" {
+                                    let s = t.brain.stats;
+                                    for a in check::absent_where(&t.brain) {
+                                        println!("EACH {name} {k} {} {} px {:.2} inside {:.2} wide {:.2} away {:.0} tier {} model {} pages {} up_on {} up_due {} gone {:.2} | goal {:.3} land {:.3} models {:.3} behind {:.2} full {:.3} due {}", a.who[0], a.who[1], a.px, a.inside, a.wide, a.away,
+                                            a.tier, u8::from(a.model), a.pages, a.up_on, u8::from(a.up_due), a.gone.unwrap_or(-1.0), s.goal, s.quality, s.models, s.behind, s.full[0], s.want_left);
+                                    }
                                 }
                             }
                             // And after it, while the camera rests.

@@ -440,6 +440,12 @@ impl Sizes {
         self.dir
     }
 
+    /// Trial: degrees from the picture's edge inwards, for a point. Below 0 outside.
+    pub fn inside(&self, c: V3) -> f32 {
+        let far = len(c).max(0.01);
+        self.aims[0].iter().map(|p| (dot(*p, c) / far).clamp(-1.0, 1.0).asin()).fold(f32::MAX, f32::min).to_degrees()
+    }
+
     pub fn turned(&self) -> bool {
         self.turned
     }
