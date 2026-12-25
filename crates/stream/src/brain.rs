@@ -749,6 +749,8 @@ pub struct Brain {
     pub(crate) settling: bool,
     /// Seconds that the camera has neither moved nor turned.
     pub(crate) stood_s: f32,
+    /// Seconds that it hasn't moved, turned or not.
+    pub(crate) here_s: f32,
     /// Was the picture good enough to fly once since the last jump?
     pub(crate) landed: bool,
     /// Seconds since the frame before, at most a tenth.
@@ -1024,6 +1026,7 @@ impl Brain {
             blur_at: 0.0,
             settling: true,
             stood_s: 0.0,
+            here_s: 0.0,
             landed: false,
             dt: 0.0,
             glide: 0.0,
@@ -1332,6 +1335,7 @@ impl Brain {
             self.start_coarse();
         }
         self.snap = i.now < self.snap_until;
+        self.here_s = if self.moved == 0.0 { self.here_s + self.dt } else { 0.0 };
         let stood = self.stood_s;
         self.stood_s = if self.moved == 0.0 && !self.sizes.turned { stood + self.dt } else { 0.0 };
         if stood == 0.0 && self.stood_s > 0.0 {

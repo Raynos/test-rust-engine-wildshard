@@ -49,14 +49,14 @@ const STOOD_S: f32 = 0.5;
 /// The lists hardly notice detail near the top: on real land 1 % of them was 12 % of detail. So where they end has to be
 /// near their limit, or what the forecast is off by decides what is seen.
 const REST_TO: [f32; 2] = [0.975, 0.965];
+/// So long it goes on trying. Nobody wants to see a picture change that they have looked at for a while.
+const REST_TRIES_S: f32 = 8.0;
 /// What the forecast says is only the first guess then: 0.5 % of a pool can be 7 % of detail. From there it tries by
 /// so many halvings, twice as many each time it worked, and half as many as failed. This little is not worth a try.
 const PROBE: f32 = 1.0 / 16.0;
 const PROBE_LEAST: f32 = 1.0 / 32.0;
 /// The most that is tried in one go beyond what the forecast says.
 const REST_RAISE: f32 = 0.5;
-/// For trials: rest as it was before.
-pub static OLD_REST: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 /// Pools are held a little lower, because other things share them for a while.
 const POOLS_FULL: f32 = 0.97;
 const POOLS_GOAL: f32 = 0.92;
@@ -1090,7 +1090,7 @@ impl Brain {
         // The pools gave up what is shown, though it still stands there. So they tell what the goal needs, and that
         // looks like room for more.
         if self.loads > self.down && self.holds() {
-            if self.stands() && self.stats.full[0] < GOAL && !self.sizes.asked_again {
+            if self.stands() && self.stats.full[0] < POOL_BRIM[0] && !self.sizes.asked_again {
                 // At rest what is shown is asked for again, but once: the pools may have to give it up again.
                 self.sizes.asked_again = true;
                 self.set_goal(self.down, self.stats.margin);
@@ -1143,9 +1143,11 @@ impl Brain {
         // A slide takes its time, so it begins before a list is full. Where all may change at
         // once, it's soon enough when it is.
         // At rest it may fill up to where `at_rest` ends, and only what is about to overflow turns it round.
-        let (over, to) = if self.settling { (FULL, GOAL) } else if stands { (POOL_BRIM[0], REST_TO[1]) } else { (GOAL, RAISE_TO) };
+        // Whoever only turns the head keeps it as well, or each look aside would cost detail that comes back a moment later.
+        let stays = stands || self.stays() && !self.settling;
+        let (over, to) = if self.settling { (FULL, GOAL) } else if stays { (POOL_BRIM[0], REST_TO[1]) } else { (GOAL, RAISE_TO) };
         // The lists have room of their own above their limit.
-        let over_lists = if stands { FULL } else { over };
+        let over_lists = if stays { FULL } else { over };
         if at(&drawn, halvings) > over_lists && halvings < last || at(&entries, halvings) > over_lists || share > over {
             new = fits(to).max(halvings);
             if stands && aims < halvings {
@@ -1230,7 +1232,7 @@ impl Brain {
             return aims;
         }
         let z = &self.sizes;
-        if full || z.begun.min(z.begun_here) < z.changed_at + 0.05 {
+        if full || self.stood_s > REST_TRIES_S || z.begun.min(z.begun_here) < z.changed_at + 0.05 {
             return aims;
         }
         // What the forecast allows is asked for at once and in one go, while the last of the way here still loads: nobody
@@ -1411,13 +1413,22 @@ impl Brain {
     /// Does what is shown stay, though less would be better? Nothing gets coarser before the eyes of somebody who
     /// stands still, unless it is about to overflow.
     pub(crate) fn holds(&self) -> bool {
-        let turned = self.sizes.turned && OLD_REST.load(std::sync::atomic::Ordering::Relaxed);
-        self.moved == 0.0 && !turned && !self.settling && self.brims() == 0.0
+        self.moved == 0.0 && (!self.sizes.turned || self.rests_full()) && !self.settling && self.brims() == 0.0
+    }
+
+    /// Only where gaps are filled in turns: a phone's pool is so small that what is in view would miss the room.
+    fn rests_full(&self) -> bool {
+        self.cfg.fill_gaps == Fill::InTurns && self.cfg.back_px_per_s > 0.0
+    }
+
+    /// It has been in one place for a while, whether it turns or not.
+    fn stays(&self) -> bool {
+        self.here_s >= STOOD_S && self.rests_full()
     }
 
     /// It has stood still for long enough to get all that fits, and what comes back slides in.
     fn stands(&self) -> bool {
-        self.stood_s >= STOOD_S && self.cfg.back_px_per_s > 0.0 && !OLD_REST.load(std::sync::atomic::Ordering::Relaxed)
+        self.stood_s >= STOOD_S && self.rests_full()
     }
 
     /// Goes a little further down or up the ladder, towards what fits: only in flight, and too
