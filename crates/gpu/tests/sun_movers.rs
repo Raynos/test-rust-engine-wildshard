@@ -1,5 +1,6 @@
-//! Things that move by themselves stay out of the shadow picture, checked on this machine's own card. Without one the
-//! test says so and passes. The picture stays for seconds, so their shadow would stand still while they go on.
+//! What stays out of the shadow picture, checked on this machine's own card; without one the tests say so and pass.
+//! Things that move by themselves: the picture stays for seconds, so their shadow would stand still while they go on.
+//! And zones that don't take their sun from it: their mountains would darken a neighbour's land up to the border.
 
 use bytemuck::Zeroable;
 use gpu::rows::{CellRow, EntryRow, FrameRow, PoolSizes};
@@ -8,9 +9,20 @@ use wgpu::util::DeviceExt as _;
 const PAGE: usize = 4096;
 const COPIES: u32 = 7;
 
+/// Where the zone is that the page belongs to, whether it throws shadows, and where the camera is.
+#[derive(Clone, Copy)]
+struct Zone {
+    cell: [i32; 2],
+    throws: bool,
+    eye: [i32; 2],
+    pos: [f32; 3],
+}
+
+const HOME: Zone = Zone { cell: [0, 0], throws: true, eye: [0, 0], pos: [0.0; 3] };
+
 /// How many copies the cut takes from a page of them. `mover`: what carries it, -1 for the ground. `soft`: 1 for the
-/// eye, -1 for the sun.
-fn takes(mover: i32, soft: f32) -> Option<u32> {
+/// eye, -1 for the sun. The rest: see `Zone`.
+fn takes(mover: i32, soft: f32, zone: Zone) -> Option<u32> {
     let instance = wgpu::Instance::default();
     let adapter = pollster::block_on(instance.request_adapter(&Default::default())).ok()?;
     let limits = adapter.limits();
@@ -33,6 +45,8 @@ fn takes(mover: i32, soft: f32) -> Option<u32> {
     let mut frame = FrameRow::zeroed();
     frame.counts[1] = 1;
     frame.soft[3] = soft;
+    frame.cam_cell[..2].copy_from_slice(&zone.eye);
+    frame.cam_pos[..3].copy_from_slice(&zone.pos);
     let mut page = vec![0u32; PAGE];
     page[3] = 1 << 16; // one run
     page[4] = 64; // where it is, in bytes
@@ -41,7 +55,11 @@ fn takes(mover: i32, soft: f32) -> Option<u32> {
     page[17] = COPIES;
     let mut tables = vec![0u32; 1 << 14];
     let at = gpu::rows::TABLE_CELLS as usize;
-    tables[at..][..size_of::<CellRow>() / 4].copy_from_slice(bytemuck::cast_slice(&[CellRow::default()]));
+    tables[at..][..size_of::<CellRow>() / 4].copy_from_slice(bytemuck::cast_slice(&[CellRow {
+        cell: zone.cell,
+        open: if zone.throws { CellRow::THROWS } else { 0 },
+        ..Default::default()
+    }]));
 
     let buffer = |contents: &[u8], usage| {
         let usage = usage | wgpu::BufferUsages::COPY_SRC;
@@ -109,12 +127,29 @@ fn takes(mover: i32, soft: f32) -> Option<u32> {
 
 #[test]
 fn what_moves_by_itself_throws_no_shadow() {
-    let Some(still) = takes(-1, 1.0) else {
+    let Some(still) = takes(-1, 1.0, HOME) else {
         println!("no card here");
         return;
     };
     assert_eq!(still, COPIES);
-    assert_eq!(takes(-1, -1.0), Some(COPIES), "the sun sees what stands still");
-    assert_eq!(takes(0, 1.0), Some(COPIES), "the eye sees what moves");
-    assert_eq!(takes(0, -1.0), Some(0), "the sun doesn't");
+    assert_eq!(takes(-1, -1.0, HOME), Some(COPIES), "the sun sees what stands still");
+    assert_eq!(takes(0, 1.0, HOME), Some(COPIES), "the eye sees what moves");
+    assert_eq!(takes(0, -1.0, HOME), Some(0), "the sun doesn't");
+}
+
+/// At the border, with the eye on either side of it.
+#[test]
+fn only_a_zone_with_shadows_of_its_own_throws_any() {
+    let here = Zone { pos: [225.0, 14.0, 225.0], ..HOME };
+    let beyond = Zone { eye: [0, 1], pos: [225.0, 14.0, -260.0], ..HOME };
+    for eye in [here, beyond] {
+        let neighbour = Zone { cell: [0, 1], throws: false, ..eye };
+        let Some(seen) = takes(-1, 1.0, neighbour) else {
+            println!("no card here");
+            return;
+        };
+        assert_eq!(seen, COPIES, "the eye sees the neighbour's things");
+        assert_eq!(takes(-1, -1.0, neighbour), Some(0), "but the sun doesn't");
+        assert_eq!(takes(-1, -1.0, eye), Some(COPIES), "the zone's own throw, wherever the eye is");
+    }
 }

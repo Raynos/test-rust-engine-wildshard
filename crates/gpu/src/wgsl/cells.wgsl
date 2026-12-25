@@ -10,7 +10,7 @@ struct Cell {
   parts: u32, movers: u32, lamps: u32, lamp_count: u32, record: u32,
   cell: vec2i,
   part_count: u32,   // it has room for so many; models with later parts aren't shown
-  open: u32,         // bit 0: the zone shows more than its far shape. From bit 8: the list of its far looks, or 0
+  open: u32,         // bit 0: the zone shows more than its far shape. Bit 1: it throws shadows into the shadow picture. From bit 8: the list of its far looks, or 0
   late: u32,         // not 0: models with so many parts or later ones had no room until `came`
   came: f32,
   shapes: u32,       // where the parts of its kind start: `ws_part_error`
