@@ -890,8 +890,9 @@ impl Kind {
             &self.facts,
             self.spaces.first().map_or(0.0, |s| s.box_max[3]),
         );
-        let rows = f.spaces.iter().zip(&f.skies).map(|(s, &sky)| {
+        let rows = f.spaces.iter().zip(&f.skies).enumerate().map(|(i, (s, &sky))| {
             let mut row = space_row(s, &f.head.bounds);
+            row.light = light_of(&self.name, i);
             if f.head.picture[0] != NONE {
                 row.box_min[3] = (file.picture + PICTURE_ROW + 1) as f32;
                 row.box_max[3] = shows;
@@ -1059,6 +1060,14 @@ const fn rows_fit() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_zones_with_a_look_get_their_own_shade() {
+        assert_eq!(light_of("signal-dunes", 0)[0], 1.0);
+        assert_eq!(light_of("signal-dunes", 1)[0], 0.0, "the Undercroft");
+        assert_eq!(light_of("village", 0)[0], 2.0);
+        assert_eq!(light_of("pine-hollow", 0)[0], 0.0);
+    }
     use crate::rooms::{News, Rooms, Want};
 
     /// Kinds take turns on the seats for models. In every picture each zone that shows models finds the

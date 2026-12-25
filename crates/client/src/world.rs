@@ -370,6 +370,19 @@ fn far_errors(layout: &Layout) -> Vec<f32> {
     layout.far.iter().map(|f| f.header.error).collect()
 }
 
+/// How a zone's original lights what is in the shade, for zones that had a look beside it. All others dim the
+/// light of sky and ground, together, by the share of open sky that the cook found.
+/// 1: a plain hemisphere light, which nothing dims.
+/// 2: the sky's light by the share of sky that is seen, and the light off the ground on top of it.
+/// It holds for a zone's first space, under the open sky. Caves and vaults are spaces of their own and stay.
+const SHADE: [(&str, f32); 2] = [("signal-dunes", 1.0), ("village", 2.0)];
+
+/// `ZoneRow::light` of a zone's space.
+fn light_of(zone: &str, space: usize) -> [f32; 4] {
+    let known = SHADE.iter().find(|s| space == 0 && s.0 == zone);
+    [known.map_or(0.0, |s| s.1), 0.0, 0.0, 0.0]
+}
+
 /// `bounds` is the box round the whole zone.
 fn space_row(s: &format::Space, bounds: &[f32; 6]) -> ZoneRow {
     const FIXED: usize = std::mem::offset_of!(ZoneRow, box_min);
@@ -880,6 +893,7 @@ impl World {
         let shut = kinds.map(|k| {
             let mut row = space_row(&k.brief.space, &k.brief.head.bounds);
             row.sky_ground[3] = looks.code(0, row.sky_ground[3]);
+            row.light = light_of(&k.name, 0);
             row
         });
         r.pools

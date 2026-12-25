@@ -266,9 +266,18 @@ fn ws_lamp(l: LampRow, s: Surface, p: PixelIn) -> vec3f {
   if (l.live >= 0) { strength *= ws_live_values[l.live]; }
   return ws_light_from(to, strength, s, p.view);
 }
+// The light of sky and ground on a surface that looks `up` and sees `sky` of the whole sky.
+fn ws_sky_light(up: f32, sky: f32, z: ZoneRow) -> vec3f {
+  let facing = up * 0.5 + 0.5;
+  if (z.light.x < 1.5) { return mix(z.amb_down.rgb, z.amb_up.rgb, facing) * sky; }
+  // `sky` counts already which way the surface looks. The ground's light comes on top of the sky's, and a
+  // quarter of it reaches even where no sky does.
+  let open = min(sky / max(facing, 0.05), 1.0);
+  return z.amb_up.rgb * facing * open + z.amb_down.rgb * (0.55 - 0.45 * up) * (0.25 + 0.75 * open);
+}
 fn ws_shade(s: Surface, p: PixelIn, z: ZoneRow) -> vec3f {
   if (s.lit >= 0.5) { return s.color + s.glow; }
-  let ambient = mix(z.amb_down.rgb, z.amb_up.rgb, s.nrm.y * 0.5 + 0.5) * p.sky;
+  let ambient = ws_sky_light(s.nrm.y, p.sky, z);
   var light = s.color * (1.0 - s.metal) * ambient / PI;
   light += ws_light_from(z.sun_dir.xyz, z.sun_col.rgb * p.sun, s, p.view);
   for (var i = 0u; i < 8u; i++) {
