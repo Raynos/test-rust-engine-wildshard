@@ -115,6 +115,20 @@ does on the same walk isn't measured yet.
 Yes when, on the same walk, the share of light dots, averaged over each metre, never rises by more than 1 percentage
 point from one metre to the next.
 
+**The fences vanish from 280 to 480 m on,** whole stretches of 11 m at once, and the bean poles with them; the well goes at
+512 m and the signpost at 729 m. In the sheet of all models 43 lose a clear part by 500 m and 106 by 1 km (43: 35 and 93).
+The cure is the one for Cratefall's rails, the rule for thin parts below. It counts more here, because these models stand
+close to where people start.
+
+Yes when, in the sheet, no fence, pole, well or signpost vanishes as a whole while it covers a pixel, and the start view
+costs no more than 0.1 M clocks more.
+
+**A loose board** lies in the middle of the village's crossroads, in 43 too. Yes when it is known where it comes from, and it
+is gone or lies where the trailer has it.
+
+**Old pictures in the menu.** Its large picture and the village's small one still show the old village with pale trees. Yes
+when both are taken in the village that is online.
+
 **The hay hangs through the cart.** For the same repack. The load is a round body, and its underside reaches 39 cm below
 the top of the planks. From wheel height one sees it under the cart, dark and in the shade. 43 has it too.
 
@@ -129,7 +143,17 @@ Yes when, in the three views from the footpath, no square and no dot shows, even
 **The clouds' price at phone size** has to be known. Yes when it is measured in Safari's engine at phone size, with and
 without them.
 
+## Signal Dunes
+
+**Its town wall has gaps.** The bottom row of bricks has black gaps between the bricks, and one dark opening floats at the
+wall's top edge. To see from (-9.9, 54.3) at heading 2.2. First look whether the original room has both too. Yes when the
+wall looks like the original's from there, or it is written down that the original has them.
+
 ## Loading
+
+**"Fly early" on a slow line.** At 10 Mbit/s 44 let go after 5.4 s and then held the walker for 43 steps, because the ground
+was still loading; 43 let go after 6.7 s and held nobody. One visit each, so nobody may call it a change yet. Yes when 43 and
+44 have been measured in turn, at least six visits each at 10 Mbit/s, and nobody is held after "Fly early".
 
 **What a really cold start costs.** Loading must be fast for somebody who comes for the first time, and our "first visits"
 don't show that yet. Each has a new, empty browser profile, but in a trial on 25 December only the first visit of a turn

@@ -66,7 +66,12 @@ Dunes gets new shader texts, and the eight other zones keep their files.
 - From 43 to 44 in Chrome and in Safari's engine, three ways each: somebody who had 43 comes back, 44 opens beside a tab
   that still runs 43, and somebody comes while only half the zones are new. All 92 points right, and no page asks for
   the other release's files
-- [? played]
+- Every part was played for four minutes on the finished page: the village's crossroads, house and door, the hoverboard, a
+  horse along the south edge and over the corner into Driftwood, one climb in Cratefall, map, menu and music, and a look
+  and a short walk in each of the other nine zones. No page error, no hole, nobody had to be put back. The clouds were only
+  seen over the horizon there and Signal Dunes' pool from one distance; lifts and other people weren't part of it
+- On foot in the village, every place one could reach in 43 can still be reached, but for the ground right under the new
+  well and the new cart and 99 spots of one or two places at the edges of things, which were only counted
 - No real phone was used
 
 ## Known faults
@@ -95,7 +100,12 @@ Dunes gets new shader texts, and the eight other zones keep their files.
 - **From 250 m on the village loses a few more thin parts than in 43**, most about a pixel wide. Of all models, 43 lose a
   clear part by 500 m (35 in 43) and 106 by 1 km (93 in 43). The new well is among them from 512 m, the signpost from
   729 m. Nearer than 250 m nothing changed
-- [? what else isn't fully met]
+- **On a slow line "Fly early" may let you go before the ground is there.** At 10 Mbit/s it came after 5.4 s, and right
+  after it the page held the walker for 43 steps with "The ground here is still loading", then let them go on by itself.
+  In 43 it came after 6.7 s and nobody was held. That was one visit each, so it isn't known whether 44 is worse
+- **Seen while playing, all on 45's list:** the bottom row of bricks in Signal Dunes' town wall has black gaps, a loose
+  board lies at the village's crossroads, and the menu's large picture and the village's small one still show the old
+  village. The last two are in 43 too
 
 ## Not in, though it was on the list
 
