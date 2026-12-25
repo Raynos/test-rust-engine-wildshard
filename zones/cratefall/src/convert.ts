@@ -1,6 +1,6 @@
 // Turns what the room built into what the engine can carry: its packed cells, sorted by paint; its loose parts; its stones, cloth and water.
 import { BufferAttribute, BufferGeometry, Color, Group, InstancedMesh, Matrix4, Mesh, Object3D, Vector3, type Material, type Texture } from 'three';
-import { far, kind, leaves, shareRepeats, surface, type Shader, type SurfaceMaterial, throwsShade } from '@engine2/sdk';
+import { castsShadow, far, kind, leaves, shareRepeats, surface, type Shader, type SurfaceMaterial, throwsShade } from '@engine2/sdk';
 import { WIDE, sift, type Goes } from './petty.ts';
 import { OPEN, travel, unmissed } from './travel.ts';
 import { SQUARES, trimmed } from './firs.ts';
@@ -175,9 +175,9 @@ export function convert(room: Room, maps: Maps, worlds: Record<Place, Object3D>)
     if (im.isInstancedMesh) { const many = new InstancedMesh(g, m, copies), x = new Matrix4(), c = new Color(); for (let i = 0; i < copies; i++) { im.getMatrixAt(stand[i], x); x.premultiply(from.matrixWorld); if (at === 'outside') inward(g, x); many.setMatrixAt(i, x); if (im.instanceColor) { im.getColorAt(stand[i], c); many.setColorAt(i, c); } } mesh = many; }
     else { mesh = new Mesh(at === 'outside' ? pressed(g, from.matrixWorld) : g, m); mesh.matrixAutoUpdate = false; mesh.matrix.copy(from.matrixWorld); mesh.matrix.decompose(mesh.position, mesh.quaternion, mesh.scale); mesh.matrixAutoUpdate = true; }
     if (travel.on && at === 'outside' && name in LEAVES && !(name === 'herbs' && im.isInstancedMesh)) far(mesh, 'none', { ...LEAVES[name], from: 'own middle' });     // (herbs that are copies are firs, up to 11 m high)
-    if (travel.on && at === 'outside' && name === 'herbs' && im.isInstancedMesh) { const firs = mesh as InstancedMesh, slim = new InstancedMesh(trimmed(g), m, copies); shadeless(slim); slim.instanceMatrix.copy(firs.instanceMatrix); slim.instanceColor = firs.instanceColor; slim.name = 'firs'; worlds[at].add(slim); loose.set(slim, from); tell('firs', slim.geometry.index!.count / 3, copies, !seen.has(slim.geometry)); far(mesh, 'none', { ...SQUARES, from: 'own middle' }); }
+    if (travel.on && at === 'outside' && name === 'herbs' && im.isInstancedMesh) { const firs = mesh as InstancedMesh, slim = new InstancedMesh(trimmed(g), m, copies); shadeless(slim); if (!from.castShadow) castsShadow(slim, false); slim.instanceMatrix.copy(firs.instanceMatrix); slim.instanceColor = firs.instanceColor; slim.name = 'firs'; worlds[at].add(slim); loose.set(slim, from); tell('firs', slim.geometry.index!.count / 3, copies, !seen.has(slim.geometry)); far(mesh, 'none', { ...SQUARES, from: 'own middle' }); }
     if (travel.on && at !== 'outside') far(mesh, 'none', { ...INDOORS, from: 'own middle' });
-    if (at !== 'outside' && !from.castShadow) shadeless(mesh);
+    if (!from.castShadow) { castsShadow(mesh, false); if (at !== 'outside') shadeless(mesh); }
     mesh.name = name; worlds[at].add(mesh); loose.set(mesh, from); tell(name, g.index!.count / 3, copies, !seen.has(g)); seen.add(g);
   };
   const walk = (o: Object3D, shown: boolean): void => {
@@ -237,7 +237,7 @@ export function convert(room: Room, maps: Maps, worlds: Record<Place, Object3D>)
       const lake = [...size].sort((q, r) => r[1] - q[1])[0]?.[0], kept = I.filter((_, k) => top(I[k - (k % 3)]) === lake); I.length = 0; for (const i of kept) I.push(i);
     }
     const g = new BufferGeometry(); g.setAttribute('position', new BufferAttribute(Float32Array.from(P), 3)); g.setAttribute('aDeep', new BufferAttribute(Float32Array.from(D), 1)); g.setAttribute('uv', new BufferAttribute(new Float32Array(P.length / 3 * 2), 2)); g.setIndex(I); g.computeVertexNormals();
-    const mesh = new Mesh(g, material(things.water, { shallow: tuple(u.uA.value), bed: tuple(u.uB.value), dye: u.uAbsorb.value.toArray(), ...(bed ? { bank: [.3, .25, .17], banks: .46 } : o.name === 'Movers Run coolant' ? { bank: [.2, .22, .19], banks: .3 } : {}) }, { alpha: 'blend' })); mesh.name = 'water'; worlds[at].add(mesh); tell('water', I.length / 3, 1);
+    const mesh = new Mesh(g, material(things.water, { shallow: tuple(u.uA.value), bed: tuple(u.uB.value), dye: u.uAbsorb.value.toArray(), ...(bed ? { bank: [.3, .25, .17], banks: .46 } : o.name === 'Movers Run coolant' ? { bank: [.2, .22, .19], banks: .3 } : {}) }, { alpha: 'blend' })); mesh.name = 'water'; worlds[at].add(castsShadow(mesh, false)); tell('water', I.length / 3, 1);
   }
   if (process.env.CRATEFALL_TELL) { console.log('triangles left out:', gone); console.log('not carried over:', odd); }
   /** One of the room's packed shapes, ready to be hung on something that moves. */
