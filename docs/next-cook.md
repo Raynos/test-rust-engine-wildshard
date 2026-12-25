@@ -875,6 +875,25 @@ Test walkers got in under two rocks on the west rim and ran about behind their f
   were. About 20 of their 64 copies have a hole there, in the file online too. Of the
   edges that hang in the air, 4,218 before, 306 are left, all from this.
 
+## 33. Four tight places in the open
+
+**Not built, not for the recook of 41.** Walks of 60 s on the files online with 40, among
+their real neighbours, end in places where nobody gets away from within 10 s on foot or by
+jumps. They are not inside anything, so the walker takes them for a place like any other.
+Flying (F) gets everybody out. At their feet:
+
+| Zone | Place | What is there |
+| --- | --- | --- |
+| Village | -227.7, -8.5, -71.2 | not looked up yet |
+| Pine Hollow | -140.1, 10.6, -48.3 | not looked up yet |
+| Signal Dunes | 178.0, -2.3, 31.5 | between `mesa_kestrel` and `butte_gate_s` |
+| Signal Dunes | 220.0, -3.6, -40.6 | between `butte_e` and the sand |
+
+- **Pine Hollow's** was found with a changed walker that isn't in the engine. The walker
+  that is online didn't get there in its 600 walks.
+- **Cure:** fill each cleft, or lay a stone in it that one can walk out over.
+- **Proof:** `stroll` with SECS=60 on the new file: nobody ends there.
+
 ## The ten packs
 
 Built from main on 24 December, about 10:00, and Glowfen, Driftwood, Pine Hollow,
