@@ -392,19 +392,21 @@ branches of its own.
       Proof: the page's own film, taken in the app, next to the page's.
       Missing: the film.
 - [ ] **Other people, names and waving.**\
-      Who: Mac app. When: 25 December, 22:00, right after release 44. Needs: a
-      clean run of the meeting, and its two breaks on purpose.\
+      Who: Mac app. When: no hour yet; not before 25 December, 22:00, because
+      it has to run on the app that goes to main. Needs: a clean run of the
+      meeting there, and its two breaks on purpose.\
       Proof: the app and a tab meet.
       Missing: the meeting.
 - [ ] **Menu, map with travel, settings, hints, hero sheet, "Fly by itself" and
       credits.**\
-      Who: Mac app. When: 25 December, 22:00, right after release 44. Needs: a
-      clean run, and its three breaks on purpose.\
+      Who: Mac app. When: no hour yet; not before 25 December, 22:00, because
+      it has to run on the app that goes to main. Needs: a clean run there,
+      and its three breaks on purpose.\
       Proof: one picture of each, and each does what it says.
       Missing: the pictures.
 - [ ] **Music.**\
       Who: Mac app. When: 25 December, 22:00, right after release 44. Needs:
-      only the app on main and in a release.\
+      the same run once more on the app that goes to main.\
       Proof: every zone's piece plays, checked without sound.
       Proven on `3867e1f2`, waits for the release. Without a window and without
       sound: the app wrote its music into memory, 10 s in each place, and 5 s
