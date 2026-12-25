@@ -243,6 +243,178 @@ fn a_lift_keeps_who_walks_about_on_it_under_a_low_beam() {
 }
 
 #[test]
+fn a_lift_leaves_nobody_behind_on_a_ledge_beside_it() {
+    let keys = way(Vec3::new(0., 20.3, 0.), Vec3::new(0., 0.3, 0.));
+    let mut world = floor(0.0);
+    // The landing's sill a little under the deck, 5 cm beside it, and another ledge halfway down.
+    for (low, high) in [(19.8, 20.15), (9., 10.)] {
+        world.extend(block(Vec3::new(-6., low, 2.05), Vec3::new(6., high, 6.)));
+    }
+    for (how, wide) in [("stands", 0.0), ("walks", 0.5), ("runs", 1.0)] {
+        let mut t = zone(&world, mover(&keys), &keys, false);
+        let mut w = on(Vec3::new(0., 20.4, 1.85));
+        let (mut now, mut off) = (0.0, 0);
+        while now < 40.0 {
+            now += DT as f64;
+            t.set_time(now);
+            // In a round that touches the edge.
+            let s = now as f32 * 3.0;
+            let to = Vec3::new(s.sin(), 0.0, s.cos()) * wide + Vec3::Z * (1.9 - wide);
+            let way = ((to - w.feet()) * 3.0).with_y(0.0).clamp_length_max(1.0);
+            let wish = Wish {
+                run: how == "runs",
+                ..walks(if how == "stands" { Vec3::ZERO } else { way })
+            };
+            w.go(&t, &HERE, wish, DT);
+            let high = w.eyes().y - EYES - place(&keys, now).y;
+            // Whoever walks at the ledge may step onto it as onto any landing, and comes back down with their round.
+            let rides = w.rides_along() && high.abs() < 0.4;
+            off = if rides { 0 } else { off + 1 };
+            let most = if how == "stands" { 0 } else { 90 };
+            assert!(
+                now < 0.5 || off <= most,
+                "{how}: {high} at {now}, {off} steps off it: {w:?}"
+            );
+        }
+        assert!(w.counts.rescued + w.counts.freed == 0, "{w:?}");
+    }
+}
+
+#[test]
+fn a_lift_leaves_nobody_hanging_by_a_hairs_breadth() {
+    let keys = way(Vec3::new(0., 20.3, 0.), Vec3::new(0., 0.3, 0.));
+    let mut world = floor(0.0);
+    // The landing's floor, level with the deck and 5 cm beside it.
+    world.extend(block(Vec3::new(-6., 19.8, 2.05), Vec3::new(6., 20.3, 6.)));
+    let mut held = vec![];
+    // From 12 cm over its edge to 2 cm beside it.
+    for k in 0..56 {
+        let z = 1.87 - k as f32 * 0.0025;
+        let mut t = zone(&world, mover(&keys), &keys, false);
+        let mut w = on(Vec3::new(0., 20.4, z));
+        go(&mut t, &mut w, Wish::default(), 0.0, 9.0, |_, _| {});
+        let high = w.eyes().y - EYES - place(&keys, 9.0).y;
+        if !w.rides_along() || high.abs() > 0.1 {
+            held.push((z, high));
+        }
+    }
+    assert!(
+        held.is_empty(),
+        "left behind, by where they stood: {held:.4?}"
+    );
+}
+
+/// Landings 5 cm beside the deck where it rests at the top and at the bottom, a ledge as near halfway down, and between
+/// them a wall 20 cm further off.
+fn shaft() -> (Vec<ClipKey>, Vec<Tri>) {
+    let keys = way(Vec3::new(0., 20.3, 0.), Vec3::new(0., 0.3, 0.));
+    let mut world = floor(0.0);
+    for (low, high, z) in [
+        (19.8, 20.3, 2.05),
+        (9., 10., 2.05),
+        (0., 0.3, 2.05),
+        (2.5, 19.8, 2.25),
+    ] {
+        world.extend(block(Vec3::new(-6., low, z), Vec3::new(6., high, 20.)));
+    }
+    (keys, world)
+}
+
+#[test]
+fn nobody_can_walk_off_a_lift_into_a_ledge_that_it_goes_past() {
+    let (keys, world) = shaft();
+    let mut left = vec![];
+    for run in [false, true] {
+        // They walk at it from the moment the lift leaves, or only on the way down.
+        for start in [2.0, 2.05, 2.1, 2.2, 3.0, 4.0, 5.0, 5.5, 6.0] {
+            let mut t = zone(&world, mover(&keys), &keys, false);
+            let mut w = on(Vec3::new(0., 20.4, 1.2));
+            go(&mut t, &mut w, Wish::default(), 0.0, start, |_, _| {});
+            let wish = Wish {
+                run,
+                ..walks(Vec3::Z)
+            };
+            // On the first half metre they may still step off, onto the landing and nowhere else.
+            let (mut far, mut off) = (0.0f32, false);
+            go(&mut t, &mut w, wish, start, 9.0, |w, now| {
+                // Well past the landing and not yet near the ledge, nothing holds them back from the wall.
+                if (3.3..3.6).contains(&now) {
+                    far = far.max(w.feet().z);
+                }
+                let sunk = 20.3 - place(&keys, now).y;
+                off |= w.feet().z > 2.05 && sunk < 0.5 && (w.feet().y - 20.3).abs() < 0.05;
+            });
+            if off {
+                continue;
+            }
+            let high = w.eyes().y - EYES - place(&keys, 9.0).y;
+            if !w.rides_along() || high.abs() > 0.1 || start < 2.5 && far < 1.85 {
+                left.push((run, start, high, far));
+            }
+        }
+    }
+    assert!(left.is_empty(), "left behind or held: {left:.2?}");
+}
+
+#[test]
+fn whoever_gets_off_a_lift_that_rests_or_arrives_is_not_held() {
+    let (keys, world) = shaft();
+    // It rests at the top from 0 to 2 s and from 20 to 22 s, and at the bottom from 10 to 12 s. When their middle is
+    // over the landing if they begin to walk then, and whether they stand on that a second later.
+    let off = |run: bool, bottom: bool, start: f64| {
+        let mut t = zone(&world, mover(&keys), &keys, false);
+        let (from, high) = if start < 10.5 {
+            (0.1, 20.3)
+        } else {
+            (10.1, 0.3)
+        };
+        t.set_time(from);
+        let mut w = on(Vec3::new(0., high + 0.1, 1.2));
+        go(&mut t, &mut w, Wish::default(), from, start, |_, _| {});
+        let mut over = None;
+        let wish = Wish {
+            run,
+            ..walks(Vec3::Z)
+        };
+        go(&mut t, &mut w, wish, start, start + 1.5, |w, now| {
+            if w.feet().z > 2.05 && over.is_none() {
+                over = Some(now);
+            }
+        });
+        let floor = if bottom { 0.3 } else { 20.3 };
+        let stands = !w.rides_along() && (w.feet().y - floor).abs() < 0.1;
+        (over.unwrap_or(f64::INFINITY), stands)
+    };
+    let mut late = vec![];
+    for run in [false, true] {
+        let needs = off(run, false, 0.6).0 - 0.6;
+        assert!(needs < 0.6, "{needs}");
+        for (bottom, stops, leaves) in [(false, 20.0, 2.0), (true, 10.0, 12.0)] {
+            // While it still goes its last half metre, as it stops, and soon after: as early as whoever waits for the
+            // stop, or as whoever has all the time.
+            for k in [-0.2, -0.1, -0.05, 0.0, 0.05, 0.2] {
+                let start = stops + k;
+                let (over, stands) = off(run, bottom, start);
+                let slow = over - (start.max(if bottom { start } else { stops }) + needs);
+                if slow > 0.034 || !stands {
+                    late.push((run, bottom, "arrives", k, slow, stands));
+                }
+            }
+            // Just before it leaves.
+            for k in [0.04, 0.1, 0.2, 0.4, 0.6, 0.8] {
+                let start = leaves - needs - k;
+                let (over, stands) = off(run, bottom, start);
+                let slow = over - (start + needs);
+                if slow > 0.034 || !stands {
+                    late.push((run, bottom, "leaves", k, slow, stands));
+                }
+            }
+        }
+    }
+    assert!(late.is_empty(), "held or lost: {late:.3?}");
+}
+
+#[test]
 fn a_lift_takes_nobodys_head_into_a_beam() {
     // As fast as Cratefall's course lift, with its beam 1.5 m over where it rests.
     let keys = way(Vec3::new(0., 0.2, 0.), Vec3::new(0., 12.2, 0.));
@@ -531,7 +703,10 @@ fn whoever_stands_between_a_mover_and_a_wall_or_a_floor_stays_on_their_side() {
                     } else {
                         feet.x < -0.2
                     };
-                    assert!(stays && w.counts.hopped == 0, "{speed} m/s, {more}, at {now}: {w:?}");
+                    assert!(
+                        stays && w.counts.hopped == 0,
+                        "{speed} m/s, {more}, at {now}: {w:?}"
+                    );
                 });
             }
         }

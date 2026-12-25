@@ -36,11 +36,26 @@ const THROWS: f32 = 6.0;
 const TOUCHES: f32 = 0.01;
 const SQUEEZED: f32 = 0.015;
 const SQUEEZES: u8 = 6;
-/// Whoever a lift carries up under a beam gives way to it: so many seconds before, as far to a side as this, and at
-/// least and at most at so many metres a second.
+/// Whoever a lift carries up under a beam or down onto a ledge beside it gives way to that: so many seconds before, as
+/// far to a side as this, and at least and at most at so many metres a second.
 const SEES_AHEAD: f32 = 0.8;
 const ASIDE: [f32; 5] = [0.15, 0.3, 0.45, 0.6, 0.8];
 const GIVES_WAY: [f32; 2] = [0.5, 14.0];
+/// It is a lift that goes down if it sinks so many metres in that time, and more than twice as far as it goes along.
+const SINKS: f32 = 0.05;
+/// A ledge is one that it goes past if it sinks so many metres below it, in so many times that time. Else it is the
+/// ground that it ends on.
+const PASSES: f32 = 0.6;
+const DEEPER: u8 = 6;
+/// Metres that they keep from a beam or a ledge as they give way to it. Whoever only just gets clear of an edge still
+/// hangs on it by the last millimetres.
+const ROOM: f32 = 0.02;
+/// So many seconds before a beam or a ledge meets them, their own will leads them into it no more.
+const HOLDS: f32 = 0.25;
+/// And only on a lift that goes at least so many metres a second: whoever leaves it while it rests is free to.
+const MOVES: f32 = 0.1;
+/// Metres above their feet at which somebody still steps onto such a ledge.
+const STEPS_UP: f32 = 0.5;
 
 /// Which one: its zone, where that is, and its place in the zone's list.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -527,6 +542,11 @@ pub(crate) struct Carried {
     /// what carries it.
     low: bool,
     squeezed: u8,
+    /// The way on which it gives way to something that is about to meet it, along x and along z.
+    aside: Vec3,
+    /// Where its own will leads, and how far it may get by itself in this step.
+    pub wants: Vec3,
+    pub leads: Vec3,
     /// Movers are near.
     pub awake: bool,
     /// Radians by which it was turned, and metres by which it was lifted, since somebody set them to 0.
@@ -634,6 +654,7 @@ impl Carried {
         feet: &mut Vec3,
     ) -> Option<By> {
         self.awake = touch.has_movers(near, *feet);
+        self.aside = Vec3::ZERO;
         let Some(moves) = touch.moves else {
             self.on = None;
             return None;
@@ -668,9 +689,44 @@ impl Carried {
                     } else {
                         past(touch.still(), near, body, *feet + middle, way) - middle
                     };
-                    if let Some(rises) = rises.filter(|_| rose && long <= PAUSE) {
-                        let up = rises.of(*feet) - *feet;
-                        *feet += gives_way(touch, near, body, *feet + middle, up, on) * long;
+                    if let Some(rises) = rises.filter(|_| long <= PAUSE) {
+                        let goes = rises.of(*feet) - *feet;
+                        let falls = goes.y < -SINKS.max(2.0 * goes.with_y(0.0).length());
+                        // How deep it takes them at last, or at least a good way below where they are.
+                        let (this, from) = (*self, *feet);
+                        let deepest = || {
+                            let later = (0..DEEPER).map(|i| ahead + (i as f32 * SEES_AHEAD) as f64);
+                            later
+                                .filter_map(|to| this.by(touch, near, on, now, to))
+                                .map(|b| b.of(from).y - from.y)
+                                .fold(0.0, f32::min)
+                        };
+                        if rose || falls && !on.is_ship() {
+                            let at = *feet + middle;
+                            let (way, soon) = gives_way(touch, near, body, at, goes, &deepest, on);
+                            let moves = self.speed.y.abs() > MOVES;
+                            if moves || self.wants.dot(way) >= 0.0 {
+                                *feet += way * long;
+                            }
+                            if moves && soon {
+                                self.aside = way.normalize_or_zero();
+                            }
+                            if moves && !rose {
+                                // Clear of the ledge isn't enough if the next step leads back over it.
+                                let at = *feet + middle;
+                                let meets = |to| {
+                                    meets_ledge(touch.still(), near, body, at + to, goes, &deepest)
+                                };
+                                let [x, z] = [Vec3::X * self.leads.x, Vec3::Z * self.leads.z];
+                                let mut held = [x, z].map(|to| to != Vec3::ZERO && meets(to));
+                                if held == [false; 2] && x != Vec3::ZERO && z != Vec3::ZERO {
+                                    held = [meets(x + z); 2];
+                                }
+                                for (to, _) in [x, z].iter().zip(held).filter(|h| h.1) {
+                                    self.aside -= to.normalize_or_zero();
+                                }
+                            }
+                        }
                     }
                     by = Some(b);
                     self.place = Some(b.1);
@@ -714,6 +770,16 @@ impl Carried {
             self.squeezed = 0;
         }
         by
+    }
+
+    /// The own will or speed of whoever gives way, without what leads back into it.
+    pub fn keeps_out(&self, way: Vec3) -> Vec3 {
+        let keeps = |way: f32, aside: f32| if way * aside < 0.0 { 0.0 } else { way };
+        Vec3::new(
+            keeps(way.x, self.aside.x),
+            way.y,
+            keeps(way.z, self.aside.z),
+        )
     }
 
     /// After a step: what the body stands on now, or that it is in the air. `floats` says that nothing but gravity
@@ -790,23 +856,38 @@ fn is_overhead(touch: Here, near: &[Near], body: &Body, at: Vec3) -> bool {
     touch.sweep(near, &head, at, up).is_some()
 }
 
-/// Metres a second to the side, out from under a beam that the head would go into on the next `up` metres. Only as
-/// far as the floor of the lift goes.
-fn gives_way(touch: Here, near: &[Near], body: &Body, at: Vec3, up: Vec3, on: On) -> Vec3 {
+/// Metres a second to the side, and whether it is urgent: out from under a beam that the head would go into on the next
+/// `up` metres, or off a ledge that the feet would stay on if that leads down, and at last to `deepest`. Only as far as
+/// the floor of the lift goes.
+fn gives_way(
+    touch: Here,
+    near: &[Near],
+    body: &Body,
+    at: Vec3,
+    up: Vec3,
+    deepest: &dyn Fn() -> f32,
+    on: On,
+) -> (Vec3, bool) {
     let still = touch.still();
-    let Some(hit) = (up.y > 0.001)
-        .then(|| still.sweep(near, body, at, up))
+    // As tall as they are, and a little wider.
+    let roomy = Body {
+        half: body.half - body.half.normalize_or_zero() * ROOM,
+        radius: body.radius + ROOM,
+    };
+    let Some(hit) = (up.y.abs() > 0.001)
+        .then(|| still.sweep(near, &roomy, at, up))
         .flatten()
-        .filter(|h| h.normal.y < -0.2)
+        .filter(|h| h.normal.y * up.y.signum() < -0.2)
+        .filter(|h| up.y > 0.0 || deepest() < up.y * h.part - PASSES)
     else {
-        return Vec3::ZERO;
+        return (Vec3::ZERO, false);
     };
     // The head may be in it already.
     let half = body.half.y + body.radius;
     let chest = Body::capsule(body.radius, half);
     let low = at - Vec3::Y * half * 0.5;
     let foot = Body::ball(0.05);
-    let goes = |to: &Vec3| {
+    let goes = |body: &Body, to: &Vec3| {
         let down = Vec3::Y * -(half + 0.6);
         let floor = touch.movers().sweep(near, &foot, at + *to, down);
         floor.is_some_and(|h| h.on == Some(on))
@@ -814,10 +895,31 @@ fn gives_way(touch: Here, near: &[Near], body: &Body, at: Vec3, up: Vec3, on: On
             && touch.sweep(near, &chest, low, *to).is_none()
     };
     let ways = [Vec3::X, Vec3::NEG_X, Vec3::Z, Vec3::NEG_Z];
-    let mut all = ASIDE.iter().flat_map(|&far| ways.map(|w| w * far));
-    let to = all.find(goes).unwrap_or(Vec3::ZERO);
-    let fast = to.length() / (hit.part * SEES_AHEAD).max(STEP);
-    to.normalize_or_zero() * fast.clamp(GIVES_WAY[0], GIVES_WAY[1])
+    let all = || ASIDE.iter().flat_map(|&far| ways.map(|w| w * far));
+    let to = (all().find(|to| goes(&roomy, to)))
+        .or_else(|| all().find(|to| goes(body, to)))
+        .unwrap_or(Vec3::ZERO);
+    let left = hit.part * SEES_AHEAD;
+    let fast = to.length() / left.max(STEP);
+    let way = to.normalize_or_zero() * fast.clamp(GIVES_WAY[0], GIVES_WAY[1]);
+    (way, left < HOLDS)
+}
+
+/// Whether a lift that goes `down` in the time that is looked ahead, and at last to `deepest`, takes somebody who is
+/// there onto a ledge that it goes past, very soon or just now: as long as they could step up onto it.
+fn meets_ledge(
+    still: Here,
+    near: &[Near],
+    body: &Body,
+    at: Vec3,
+    down: Vec3,
+    deepest: &dyn Fn() -> f32,
+) -> bool {
+    let way = Vec3::Y * (down.y * HOLDS / SEES_AHEAD - STEPS_UP);
+    still
+        .sweep(near, body, at + Vec3::Y * STEPS_UP, way)
+        .filter(|h| h.normal.y > 0.2)
+        .is_some_and(|h| deepest() < STEPS_UP + way.y * h.part - PASSES)
 }
 
 /// How far a body gets that something moves, past what stands still. At a lip it gives way to the side.

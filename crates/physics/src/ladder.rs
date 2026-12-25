@@ -67,6 +67,10 @@ const CENTRES: f32 = 1.0;
 const PUSHED: f32 = 0.3;
 /// Metres below its foot and over its head at which there is still something to hold.
 const ENDS: [f32; 2] = [1.0, 0.4];
+/// On the way down something may hold them up that is too steep to stand on. They let go and slide down it if there is
+/// ground no more than so many metres below, that far in front of it.
+const SLIDES: f32 = 2.0;
+const IN_FRONT: [f32; 2] = [0.35, 0.7];
 /// Somebody pushes at least so much of the way, or they hold still.
 const PUSHES: f32 = 0.25;
 
@@ -511,13 +515,21 @@ impl Held {
         let middle = Vec3::Y * (body.half.y + body.radius);
         self.pace += (want - self.pace).clamp(-HASTE * dt, HASTE * dt);
         let rise = self.pace;
-        let stands = || {
-            let below = touch.sweep(near, body, feet + middle, Vec3::Y * -0.06);
-            below.is_some_and(|h| h.normal.y > 0.7)
+        let below = |deep: f32| touch.sweep(near, body, feet + middle, Vec3::Y * -deep);
+        let stands = |deep: f32| below(deep).is_some_and(|h| h.normal.y > 0.7);
+        let slides = || {
+            let from = feet + middle;
+            below(LOOKS + 0.02).is_some()
+                && IN_FRONT.iter().any(|&far| {
+                    let out = self.face.out * far;
+                    let down = Vec3::Y * -SLIDES;
+                    touch.sweep(near, body, from, out).is_none()
+                        && touch.sweep(near, body, from + out, down).is_some()
+                })
         };
         // Down on the ground.
         let above = feet.y - self.face.foot.y;
-        if up < 0.0 && (above <= 0.02 || above < NEAR_TOP && stands()) {
+        if up < 0.0 && (above <= 0.02 || above < NEAR_TOP && stands(0.06)) {
             return Goes::Off;
         }
         let y = (feet.y + rise * dt).clamp(
@@ -577,18 +589,22 @@ impl Held {
             }
         }
         // Beside the middle a ledge may jut into a wall that is free there: past it.
-        let past = self.face.wall && self.aside.abs() > STALLS[2] && self.stalls.tries < 3;
+        let beside = self.face.off(feet)[1].abs() > STALLS[2];
+        let past = self.face.wall && beside && self.stalls.tries < 3;
         if up < 0.0 && !found && above >= NEAR_TOP && past {
             let s = &mut self.stalls;
             if s.tries < 2 {
-                (s.high, s.waits, s.tries) = (feet.y, STALLS[1], 1);
+                // They wait on where it takes longer: set back each time, the wait would never end.
+                (s.high, s.waits, s.tries) = (feet.y, s.waits.max(STALLS[1]), 1);
             }
-        } else if up < 0.0 && !found && (above < NEAR_TOP || stands()) {
-            // Down where the ground slants, or on a ledge that is too wide to climb round.
-            return if above < NEAR_TOP {
-                Goes::Off
-            } else {
+        } else if up < 0.0 && !found && (above < NEAR_TOP || stands(LOOKS + 0.02) || slides()) {
+            // Down where the ground slants, or on a ledge or a rock that is too wide to climb round. No way was found
+            // as soon as it lies less than `LOOKS` below them: so far down it has to count, or they hang over it.
+            // And from so high they mustn't take hold again before they are down.
+            return if above >= NEAR_TOP && stands(0.06) {
                 Goes::Ledge
+            } else {
+                Goes::Off
             };
         }
         self.out = self.face.off(to)[0].max(OUT[0]);

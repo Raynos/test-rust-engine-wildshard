@@ -505,12 +505,19 @@ impl Rider {
         } else {
             touch
         };
+        self.carried.wants = wish.way;
+        self.carried.leads = (self.velocity * STEP + wish.way * 0.1).with_y(0.0);
         if let Some(by) =
             (self.carried).along(touch, near, &body(), middle(Vec3::ZERO), &mut self.at)
         {
             self.velocity = by.turn(self.velocity);
             self.yaw = apart(0.0, self.yaw + by.yaw());
             (self.anchor, self.hangs) = (by.of(self.anchor), by.of(self.hangs));
+        }
+        let mut wish = wish;
+        if !wish.jump && self.rides {
+            wish.way = self.carried.keeps_out(wish.way);
+            self.velocity = self.carried.keeps_out(self.velocity);
         }
         let touch = self.carried.seen(touch);
         let [at, way, wide] = self.needs();
