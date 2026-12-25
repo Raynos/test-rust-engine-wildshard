@@ -39,7 +39,7 @@ village is cooked anew, Signal Dunes gets new shader texts, and the eight other 
 
 ## In the world
 
-- **The village** is cooked anew, with thin straw on its roofs and stacks. [? MB; the straw as the last file has it]
+- **The village** is cooked anew, 25.5 MB, with thin straw on its roofs and stacks. [? its pictures have their yes]
 - **Signal Dunes** has new texts for three of its shaders, and nothing else in its file changed. [? the comparison]
   Without that, browsers that read shaders with naga, as Firefox does, would refuse four of its shaders on 44's page and
   show the land without its own ground and sky. [? 131 of 131 through naga 30.0.0 and 31.0.1]. We haven't seen the page in
@@ -67,6 +67,8 @@ village is cooked anew, Signal Dunes gets new shader texts, and the eight other 
     foot and hung there until they let go. In the usual count, 178 climbs there, nobody was caught
 - **Faint squares in one thin cloud** over the village can be seen when one looks away from the sun. Its edge is soft. The
   squares are on 45's list
+- **Some ends of the hay's stalks can look black on small graphics cards**, because the shadow picture is coarser there.
+  This is worked out, not seen
 - [? what else isn't fully met]
 
 ## Not in, though it was on the list
