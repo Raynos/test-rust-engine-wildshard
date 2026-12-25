@@ -55,6 +55,11 @@ impl<'a> Old<'a> {
         let uv = self.points[p].uv();
         std::array::from_fn(|k| self.c.uv_offset[k] as f64 + uv[k] as f64 * 2f64.powi(-(self.c.uv_log2[k] as i32)))
     }
+    /// How much a point of the painted look is of each look that keeps its picture.
+    pub fn kept(&self, p: usize) -> [u8; 2] {
+        let bare = self.c.material == BAKED && !self.has_uv();
+        if bare { format::far::split((self.uv(p)[1] * 4096.0).round() as i32) } else { [0; 2] }
+    }
     pub fn has_uv(&self) -> bool {
         self.c.flags & cluster_flags::HAS_UV != 0
     }
@@ -322,7 +327,7 @@ impl<'a> Source<'a> {
                 // Everything that the old page has, for whoever may read it. The share of ground has its place
                 // beside the finished light.
                 let mut ends = (0..o.own().len()).flat_map(|i| [o.c.first_point as usize + i, o.target(i)]);
-                let ground = o.c.material == BAKED && !o.has_uv() && ends.any(|p| o.uv(p)[0] > 0.0);
+                let ground = o.c.material == BAKED && !o.has_uv() && ends.any(|p| o.uv(p) != [0.0; 2]);
                 base |= if o.has_uv() { UV } else { 0 } | if ground { LIT } else { 0 };
             }
             // What the group has itself its near part leaves out: a reader takes it from there.
@@ -692,7 +697,9 @@ fn look(src: &Source<'_>, o: &Old<'_>, p: usize, has: u8, uv: i8, r: &[[f32; 2];
     if on(parts::LIT) {
         out.lit = src.finished(o, p, lamps);
         if !src.form.frozen {
-            out.lit = [0, 0, 0, out.lit[3]];
+            // Finished light has no use here. See `format::far` for the first two.
+            let [a, b] = o.kept(p);
+            out.lit = [a, b, 0, out.lit[3]];
         }
     }
     if on(parts::AUTHOR | parts::EXTRA) {
@@ -859,10 +866,12 @@ fn renew_group(src: &Source<'_>, plans: &[Vec<Plan>], g: u32) -> Result<(Group, 
                     // too, whatever the end belongs to.
                     let bare = c.material == BAKED && !o.has_uv();
                     let ground = if bare { ((a.uv[0] - uv[0]).abs() * 255.0).round() as u32 } else { 0 };
+                    let shares = |v: f32| format::far::split((v * 4096.0).round() as i32);
+                    let kept = if bare { shares(a.uv[1]).iter().zip(shares(uv[1])).map(|(a, b)| a.abs_diff(b) as u32 * 4).max().unwrap_or(0) } else { 0 };
                     let slid = if o.has_uv() { (a.uv[0] - uv[0]).hypot(a.uv[1] - uv[1]).min(1e3) } else { 0.0 };
                     // The look counts first. Coordinates of another material mean nothing.
                     let other = a.material != c.material;
-                    ([color + turned + ground, other as u32, if other { 0 } else { (slid * 1024.0) as u32 }], color)
+                    ([color + turned + ground + kept, other as u32, if other { 0 } else { (slid * 1024.0) as u32 }], color)
                 };
                 // The nearest look. Of equals the first, which is in its own group if it can be: a page then has one
                 // point less.
@@ -1897,7 +1906,7 @@ fn looks(
     }
     let lamps = if c.parts & parts::LIT != 0 { src.lamps(o) } else { vec![] };
     // With a colour to be lit on the page it may say no more than the share of ground.
-    let lit = |old: [u8; 4], new: [u8; 4], painted: bool| new == old || painted && new == [0, 0, 0, old[3]];
+    let lit = |old: [u8; 4], new: [u8; 4], painted: bool| new == old || painted && new[2..] == [0, old[3]];
     let close = |c: &Cluster, r: &[[f32; 2]; 8], p: &Point, q: usize| {
         let on = |part| c.parts & part != 0;
         let old = &o.points[q];
@@ -1914,6 +1923,7 @@ fn looks(
             && (!on(parts::COLOR) || bytes(&p.color, &old.color(), 63.0))
             && (!on(parts::UV) || (0..2).all(|k| (p.uv[k] as f64 * unit - uv[k]).abs() <= unit * 0.501))
             && (!on(parts::LIT) || lit(src.finished(o, q, &lamps), p.lit, on(parts::COLOR)))
+            && (!on(parts::LIT) || !on(parts::COLOR) || src.form.frozen || p.lit[..2] == o.kept(q))
             && (0..4).all(|k| !on(parts::AUTHOR) || (p.author[k] as f32 / 255.0 - share(v[k], r[k]).sqrt()).abs() <= 0.51 / 255.0)
             && (4..8).all(|k| !on(parts::EXTRA) || (group::extra(p.extra[k - 4], r[k]) - v[k]).abs() <= told(v[k]) * 1.001)
     };

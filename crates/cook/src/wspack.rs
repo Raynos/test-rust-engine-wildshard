@@ -139,7 +139,12 @@ json! {
         standard: Option<Standard>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         surface: Option<SurfaceUse>,
+        /// It keeps its picture far away. `surface` only, and its shader has `far_NAME`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        far: Option<Keeps>,
     }
+    /// `look`: materials of one name share one look out there, that of the first. `turns`: see `Material::turns`.
+    Keeps { look: String, turns: Vec<f32>, }
     Standard {
         color: V3,
         rough: f32,
@@ -309,6 +314,38 @@ pub struct Pack {
 const MAGIC: &[u8; 8] = b"WSPACK1\n";
 
 impl Pack {
+    /// By material: which of the zone's looks that keep their picture far away it is, counted by the first material
+    /// of each. See `format::far`.
+    pub fn far_looks(&self) -> Result<Vec<Option<u8>>> {
+        let mut names: Vec<&str> = Vec::new();
+        let list = self.json.materials.iter().enumerate().map(|(i, m)| {
+            let Some(far) = &m.far else { return Ok(None) };
+            let bad = |what: &str| Err(format!("materials[{i}] ({}): keeps its picture far away, but {what}", m.name));
+            let Some(s) = &m.surface else { return bad("has no shader of the zone's") };
+            let Some(shader) = self.json.shaders.get(s.shader) else { return bad("its shader isn't there") };
+            if m.alpha != Alpha::Opaque {
+                return bad("one can see through it");
+            }
+            if !shader.wgsl.contains(&format!("fn far_{}(", shader.name)) {
+                return bad(&format!("its shader has no function far_{}", shader.name));
+            }
+            if far.turns.len() != s.textures.len() || far.turns.iter().any(|t| !(0.0..=1000.0).contains(t)) {
+                return bad("`turns` isn't one number from 0 to 1000 for each texture");
+            }
+            if far.turns.iter().skip(6).any(|t| *t > 0.0) {
+                return bad("`far_` may read the first six textures only");
+            }
+            let k = names.iter().position(|n| *n == far.look).unwrap_or_else(|| {
+                names.push(&far.look);
+                names.len() - 1
+            });
+            if k > 1 {
+                return bad("the zone has two such looks already");
+            }
+            Ok(Some(k as u8))
+        });
+        list.collect()
+    }
     pub fn read(bytes: &[u8]) -> Result<Self> {
         if bytes.len() < 16 || &bytes[..8] != MAGIC {
             return Err("not a scene pack: it doesn't start with WSPACK1".into());
@@ -676,6 +713,7 @@ impl PackBuilder {
                     vertex_color: true,
                 }),
                 surface: None,
+                far: None,
             }],
             textures: vec![],
             shaders: vec![],

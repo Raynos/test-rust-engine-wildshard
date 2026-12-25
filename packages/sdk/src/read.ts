@@ -42,6 +42,7 @@ const PACK: Shape = {
     name: 'string', side: ['front', 'double'], alpha: ['opaque', 'mask', 'blend', 'add'], 'cutoff?': 'number', 'screen?': ['refract', 'mirror'], 'fog?': 'boolean', 'takesShade?': 'boolean',
     'standard?': { color: 'vec3', rough: 'number', metal: 'number', emissive: 'vec3', 'map?': 'whole', 'normal?': 'whole', vertexColor: 'boolean' },
     'surface?': { shader: 'whole', params: list('number'), textures: list('whole') },
+    'far?': { look: 'string', turns: list('number') },
   }),
   textures: list({ name: 'string', w: 'whole', h: 'whole', layers: 'whole', srgb: 'boolean', wrap: ['repeat', 'clamp'], rgba: 'ref' }),
   shaders: list({ name: 'string', wgsl: 'string', hash: 'string', nodes: 'whole', textures: 'whole', maxOffset: 'number', usesExtra: list('string'), animated: 'boolean' }),
@@ -134,6 +135,7 @@ export function checkPack(open: OpenPack): string[] {
       if (Boolean(m.standard) === Boolean(m.surface)) say(`${at} should have one of standard and surface`);
       if ((m.alpha === 'mask') !== (m.cutoff !== undefined)) say(`${at} should have a cutoff only with alpha mask`);
       link(`${at} map`, m.standard?.map, p.textures); link(`${at} normal`, m.standard?.normal, p.textures);
+      if (m.far && (!m.surface || m.alpha !== 'opaque' || m.far.turns.length !== m.surface.textures.length)) say(`${at} keeps its picture far away, and should be an opaque surface with a number of turns for each texture`);
       if (m.surface) {
         link(`${at} shader`, m.surface.shader, p.shaders);
         for (const t of m.surface.textures) link(`${at} texture`, t, p.textures);
@@ -142,6 +144,7 @@ export function checkPack(open: OpenPack): string[] {
         if (wants !== undefined && wants !== m.surface.textures.length) say(`${at} gives ${m.surface.textures.length} textures to a shader that reads ${wants}`);
       }
     });
+    const kept = new Set(p.materials.flatMap((m) => m.far?.look ?? [])); if (kept.size > 2) say(`it has ${kept.size} looks that keep their picture far away; the most is 2`);
     const names = new Set<string>();
     p.shaders.forEach((s, i) => { if (names.has(s.name)) say(`shaders[${i}] repeats the name ${s.name}`); names.add(s.name); if (s.maxOffset < 0 || s.maxOffset > 2) say(`shaders[${i}] ${s.name} moves points ${s.maxOffset} m; the most is 2`); });
     p.instances.forEach((g, i) => {

@@ -3,10 +3,28 @@ import type { Color, Texture } from 'three';
 import { surface, wgsl, type Shader, type SurfaceMaterial } from '@engine2/sdk';
 import { AMBS, LIGHT, SUNC, TRI } from './common.ts';
 
+/** What the beds and joints do far away, where only the colours at the points are known. The place is bent as below, or the cracks would move where the one takes over from the other. */
+const FAR = (name: string): string => /* wgsl */ `
+fn far_${name}(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Far {
+  let n = p.nrm; let tp = p.pos; let t = ${name}_two(n, 5.0); let steep = 1.0 - abs(n.y); let on = smoothstep(0.18, 0.42, steep);
+  let nLo = ${name}_tri(p, m, t, tp, 0.017); let nMid = ${name}_tri(p, m, t, tp, 0.066);
+  let sy = (tp.y + dot(tp.xz, vec2f(0.034, 0.019)) + (nMid.b - 0.5) * 0.71 + (${name}_n(p, m, tp.xz * 0.021, p.ddx_pos.xz * 0.021, p.ddy_pos.xz * 0.021).r - 0.5) * 3.6) * $strata;
+  let bed = vec3f(tp.x, sy, tp.z); let vein = (nLo.rgb - 0.5) * vec3f(6.67, 1.84, 5.03) + (nMid.brg - 0.5) * vec3f(0.91, 0.25, 0.75);
+  let s1 = vec3f(0.024, 0.030, 0.024); let s2 = vec3f(0.083, 0.106, 0.083);
+  let main = ${name}_bed(p, m, t, n, (bed + vein) * s1, s1); let chip = ${name}_bed(p, m, t, n, (bed + vein * 0.34) * s2 + 0.37, s2);
+  let lichen = 0.97 + (mix(main.tone.y, chip.tone.y, 0.42) - 0.5) * 1.32 + (chip.tone.y - 0.54) * 0.51; let cavity = clamp(main.tone.x * 0.78 + chip.tone.x * 0.41 - 0.10, 0.06, 1.0);
+  // 1.33 is the mean of this over the picture. Three quarters of what a point keeps as glow is sun.
+  let dark = max(0.25, lichen) * (0.49 + 0.62 * cavity) * (0.42 + 0.72 * smoothstep(0.21, 0.91, cavity)) / 1.33;
+  return Far((main.slope * 0.94 + chip.slope * 0.64) * ((0.48 + 0.42 * steep) * on), vec3f(mix(1.0, dark, on)), 0.75);
+}`;
+
+/** The red and the tan rock are most of what stands far off, and their beds lie at other heights. */
+const KEPT: Record<number, string> = { 1: 'red', 1.2: 'tan' };
+
 /** `own` stone carries its beds with it, as the Sleeper's do: its extra numbers are where its texture lies, less where it stands. */
 const make = (name: string, own: boolean, toll = false): Shader => wgsl({
   name, params: { dark: '#70503f', light: '#be906b', dust: '#d19e70', strata: 1, dustAmount: 0.8, facet: 0.22, ...(own ? { atX: 0, atY: 0, atZ: 0, yaw: 0 } : {}) }, textures: ['noise', 'beds', ...(toll ? ['toll'] : [])], extra: own ? ['aOff', 'aDust'] : ['aDust', 'aHollow'],
-  code: /* wgsl */ `${LIGHT(name)}${TRI(name)}
+  code: /* wgsl */ `${LIGHT(name)}${TRI(name)}${own ? '' : FAR(name)}
 fn ${name}_n(p: PixelIn, m: MaterialRow, uv: vec2f, dx: vec2f, dy: vec2f) -> vec4f { return ws_tex(m, $noise, uv, dx, dy); }
 fn ${name}_slope(axis: i32, t: vec2f) -> vec3f { return select(select(vec3f(t.x, t.y, 0.0), vec3f(t.x, 0.0, t.y), axis == 1), vec3f(0.0, t.y, t.x), axis == 0); }
 struct ${name}_Bed { slope: vec3f, tone: vec2f }
@@ -61,4 +79,4 @@ ${toll ? `  // The raiders' toll painted on both walls of the Red Gate. The pigm
 export const rock = make('dunes_rock', false), stone = make('dunes_sleeper', true), painted = make('dunes_toll', false, true);
 export interface RockSettings { dark: Color; light: Color; dust: Color; strata: number; dustAmount: number; facet: number }
 export const rockMaterial = (name: string, s: RockSettings, maps: { noise: Texture; beds: Texture }, double: boolean, own?: { atX: number; atY: number; atZ: number; yaw: number }, toll?: Texture): SurfaceMaterial =>
-  surface(own ? stone : toll ? painted : rock, { ...s, noise: maps.noise, beds: maps.beds, ...own, ...(toll ? { toll } : {}) } as any, { name, ...(double ? { side: 'double' as const } : {}) });
+  surface(own ? stone : toll ? painted : rock, { ...s, noise: maps.noise, beds: maps.beds, ...own, ...(toll ? { toll } : {}) } as any, { name, ...(double ? { side: 'double' as const } : {}), ...(!own && KEPT[s.strata] ? { far: { look: KEPT[s.strata], turns: { noise: 0.017, beds: 0.024 } } } : {}) });

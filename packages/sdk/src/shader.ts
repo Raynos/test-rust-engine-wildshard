@@ -55,7 +55,7 @@ export function checkModule(module: ShaderModule): void {
   if (module.maxOffset > 2) fail(`it moves points ${module.maxOffset} m, and the most is 2 m`, 'make the thing a mover');
   for (const [pattern, fix] of BANNED) { const hit = pattern.exec(code); if (hit) fail(`it uses ${hit[0].trim()}`, fix); }
   for (const [, fn] of code.matchAll(/\bfn\s+(\w+)/g)) {
-    if (fn !== `surface_${module.name}` && fn !== `move_${module.name}` && !fn.startsWith(`${module.name}_`)) fail(`its helper ${fn} could clash with another shader's`, `call it ${module.name}_${fn}`);
+    if (fn !== `surface_${module.name}` && fn !== `move_${module.name}` && fn !== `far_${module.name}` && !fn.startsWith(`${module.name}_`)) fail(`its helper ${fn} could clash with another shader's`, `call it ${module.name}_${fn}`);
   }
 }
 
@@ -109,6 +109,13 @@ export interface SurfaceOptions {
   screen?: 'refract' | 'mirror';
   /** The shader does its own fog, so the engine adds none. */
   fog?: false;
+  /**
+   * Keeps its picture far away, where all else wears the painted look: cracks and beds of a mesa, say. The shader then
+   * also has `far_<name>(p, m, z) -> Far`. A zone may have two such looks: materials with the same `look` share the first
+   * one's numbers. `turns`: for each texture that `far_` reads, one of the shader's first six, the fewest times it lays
+   * it on a metre.
+   */
+  far?: { look: string; turns: Record<string, number> };
 }
 
 /** A three.js material that carries one of the zone's own shaders. */
@@ -122,6 +129,12 @@ export class SurfaceMaterial extends Material {
     super();
     if (/\bws_screen\b/.test(strip(shader.module.wgsl)) && !look.screen) {
       throw new ZoneError(`shader '${shader.module.name}'`, 'it calls ws_screen, and its material does not say which picture it reads', "add screen: 'refract' or 'mirror' to surface()'s last argument");
+    }
+    if (look.far) {
+      const who = `shader '${shader.module.name}'`, bad = Object.entries(look.far.turns).find(([name, t]) => !(t > 0 && t <= 1000) || !shader.textures.slice(0, 6).includes(name));
+      if (!new RegExp(`\\bfn\\s+far_${shader.module.name}\\s*\\(`).test(strip(shader.module.wgsl))) throw new ZoneError(who, `its material keeps its picture far away, and it has no fn far_${shader.module.name}`, `write fn far_${shader.module.name}(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Far`);
+      if (bad) throw new ZoneError(who, `far.turns says ${bad[1]} for '${bad[0]}'`, 'give each of its first six textures that far_ reads a number above 0 and up to 1000');
+      if ((look.alpha ?? 'opaque') !== 'opaque') throw new ZoneError(who, 'its material keeps its picture far away and is not opaque', 'leave far out');
     }
     this.type = 'SurfaceMaterial';
     this.shader = shader; this.values = values; this.pictures = pictures; this.look = look;

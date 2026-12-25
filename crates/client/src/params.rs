@@ -335,13 +335,6 @@ impl Params {
                 let n: f32 = between(value, 0.1, 4.0)?;
                 stream::shaders::LONGER.store(n.to_bits(), std::sync::atomic::Ordering::Relaxed);
             }
-            // TRIAL: rock=<slope %>,<tone %>,<quarters of a mip sharper, 8 more: the sun in the glow bends too>.
-            "rock" => {
-                let mut n = value.split(',').map(|v| v.parse::<u32>().ok());
-                let [slope, tone, sharp] = [n.next()??, n.next()??, n.next()??];
-                let all = slope.min(999) + 1000 * tone.min(999) + 1_000_000 * sharp.min(15);
-                stream::shaders::ROCK.store(all, std::sync::atomic::Ordering::Relaxed);
-            }
             "back" => self.back = between(value, 0.0, 4.0)?,
             "view" => self.view = on()?,
             "hiding" => self.hiding = on()?,

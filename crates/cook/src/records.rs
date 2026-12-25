@@ -215,7 +215,8 @@ pub fn fill(
             quad,
         });
     }
-    for m in &j.materials {
+    let looks = pack.far_looks()?;
+    for (m, look) in j.materials.iter().zip(&looks) {
         let mut r = Material {
             name: name_hash(&m.name),
             alpha: match m.alpha {
@@ -253,6 +254,12 @@ pub fn fill(
             }
             for (i, t) in s.textures.iter().enumerate() {
                 r.textures[i] = *t as u32;
+            }
+        }
+        if let (Some(k), Some(far)) = (look, &m.far) {
+            r.flags |= material_flags::KEEPS[*k as usize];
+            for (turns, t) in r.turns.iter_mut().zip(&far.turns) {
+                *turns = crate::half::encode(*t);
             }
         }
         out.materials.push(r);

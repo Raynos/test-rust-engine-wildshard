@@ -89,6 +89,36 @@ pub struct ZoneShader {
     pub moves: bool,
 }
 
+/// The painted look of a zone that has looks which keep their picture far away. `looks`: the shader of each, whose text
+/// also has `far_<name>`; one that has come in another's text already brings none.
+pub fn far(looks: &[ZoneShader]) -> String {
+    assert!(looks.len() <= 2, "a zone has two such looks at most");
+    let mut wear = String::from(
+        "  let kept = v.extra.yz * (1.0 - smoothstep(FAR_LOOK_ENDS.x, FAR_LOOK_ENDS.y, p.dist));\n",
+    );
+    for (look, x) in looks.iter().zip(["x", "y"]) {
+        let row = if x == "x" { "z" } else { "w" };
+        writeln!(
+            wear,
+            "  if (kept.{x} > 0.004 && z.light.{row} > 0.0) {{ \
+             ws_wear(far_{}(p, ws_materials[u32(z.light.{row}) - 1u], z), kept.{x}, p, z); }}",
+            look.name
+        )
+        .unwrap();
+    }
+    assemble(None, &[], looks, Alpha::Solid, &wear)
+}
+
+/// How much a point is of each look. It slides as all else does, but each by itself.
+const KEPT: &str = "  if (c.material == BAKED && (c.flags & HAS_UV) == 0u) {
+    var kept = ws_kept(ws_pages[at + 4u] >> 16u);
+    if (weight != 65535u) {
+      kept = mix(kept, ws_kept(ws_pages[c.page_points + (ws_pages[at + 1u] >> 22u) * 5u + 4u] >> 16u), 1.0 - f32(weight) / 65535.0);
+    }
+    o.extra.y = kept.x; o.extra.z = kept.y;
+  }
+";
+
 /// The whole module for a group. With no shaders it is the baked look.
 pub fn group(shaders: &[ZoneShader], alpha: Alpha) -> String {
     group_under(None, shaders, alpha)
@@ -96,6 +126,17 @@ pub fn group(shaders: &[ZoneShader], alpha: Alpha) -> String {
 
 /// A group whose mirrors show `sky`, the sky shader of its zone.
 pub fn group_under(sky: Option<&ZoneShader>, shaders: &[ZoneShader], alpha: Alpha) -> String {
+    assemble(sky, shaders, &[], alpha, "")
+}
+
+/// `text`: shaders whose text goes in, though the painted look draws. `wear`: what that look does before it draws.
+fn assemble(
+    sky: Option<&ZoneShader>,
+    shaders: &[ZoneShader],
+    text: &[ZoneShader],
+    alpha: Alpha,
+    wear: &str,
+) -> String {
     assert!(
         shaders.len() <= GROUP_SIZE,
         "a group holds up to {GROUP_SIZE} shaders"
@@ -160,6 +201,8 @@ pub fn group_under(sky: Option<&ZoneShader>, shaders: &[ZoneShader], alpha: Alph
         .replace("//@SCREEN\n", screen)
         .replace("//@MOVES\n", &moves)
         .replace("//@SURFACES\n", &surfaces)
+        .replace("//@FAR\n", wear)
+        .replace("//@KEPT\n", if wear.is_empty() { "" } else { KEPT })
         .replace("//@ALPHA\n", cut)
         .replace("//@MIST\n", mist);
     let mut entry = entry;
@@ -167,7 +210,7 @@ pub fn group_under(sky: Option<&ZoneShader>, shaders: &[ZoneShader], alpha: Alph
         // For the shadow picture: nothing but the holes, so that leaves throw the shadows of leaves.
         entry.push_str(&SUN_HOLES.replace("//@HOLE\n", &hole(shaders).replace("return vec4f(0.0);", "return;")));
     }
-    join(shaders, sky, &entry)
+    join(if text.is_empty() { shaders } else { text }, sky, &entry)
 }
 
 const SUN_HOLES: &str = r"
@@ -358,6 +401,33 @@ mod tests {
         .validate(&module)
         .unwrap_or_else(|e| panic!("{}", e.emit_to_string(code)));
         module
+    }
+
+    /// A look that keeps its picture, and the painted look without one, which must not pay for it.
+    #[test]
+    fn far_looks_build_and_others_keep_their_code() {
+        let far = |name: &str, text: bool| {
+            let mut s = shader(name, false);
+            let own = format!(
+                "\nfn far_{name}(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Far {{
+                   let t = ws_tex(m, 0u, p.pos.xz, p.ddx_pos.xz, p.ddy_pos.xz);
+                   return Far(t.rgb - 0.5, t.bbb * 2.0, 0.75); }}"
+            );
+            s.wgsl.push_str(&own);
+            if !text {
+                s.wgsl.clear();
+            }
+            s
+        };
+        let one = [far("rock", true)];
+        for looks in [&one[..], &[far("rock", true), far("land", true)], &[far("rock", true), far("rock", false)]] {
+            let code = super::far(looks);
+            check(&code);
+            assert!(!code.contains("//@"));
+            assert_eq!(code.matches("ws_wear(far_").count(), looks.len());
+        }
+        let plain = group(&[], Alpha::Solid);
+        assert!(!plain.contains("//@") && !plain.contains("ws_wear(far_") && !plain.contains("ws_kept(ws_pages"));
     }
 
     fn shader(name: &str, moves: bool) -> ZoneShader {

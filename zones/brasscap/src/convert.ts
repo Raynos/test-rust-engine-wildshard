@@ -129,7 +129,7 @@ export function convert(room: Room, world: Object3D, T: Record<string, Texture>)
 
   // ---- the rock, by what it is where: the room asks the first corner of each triangle ----
   const ROCK = [...PLACE, ['color', 4], ['aOpen', 1], ['aEarth', 1], ['aSky', 1], ['aShade', 1]] as const;
-  const stuff = [['land', material(land.land)], ['tunnel', material(land.mine)], ['mine', material(land.mine, { hewn: 1 })], ['lode', material(land.lode)]] as const, which = [0, 0, 1, 2, 3, 0];
+  const stuff = [['land', material(land.land, {}, { far: { look: 'mesa', turns: { noise: .0053, detail: .0091, strata: .00195 } } })], ['tunnel', material(land.mine)], ['mine', material(land.mine, { hewn: 1 })], ['lode', material(land.lode)]] as const, which = [0, 0, 1, 2, 3, 0];
   const cuts = Object.fromEntries(SIDES.map((k) => [k, []])) as unknown as Record<Side, Cut[]>;
   for (const c of terrain.chunks) {
     const A = c.mesh.geometry.attributes.att, N = c.mesh.geometry.attributes.sn, P = c.positions, I = c.indices, shapes = stuff.map(() => new Shape(ROCK));

@@ -150,6 +150,7 @@ fn ws_point(at: u32) -> Stored {
     if (c.uv_step.x < 2e-5) { o.extra.x *= f32(weight) / 65535.0; }
     o.uv = local.xz / CELL + 0.5;
   }
+//@KEPT
   // The draw list isn't needed any more; bit 4 now says the material has standard numbers.
   let bits = (placed.bits & 0xffc00fu) | select(0u, 16u, (placed.bits & STANDARD) != 0u) | select(0u, BARE, bare);
   o.ids = vec4u(space, look, bits | (c.flags << 24u), placed.instance);
@@ -216,7 +217,7 @@ fn ws_pixel(v: Varying, front: bool, ddx: vec2f, ddy: vec2f, dx: vec3f, dy: vec3
   let keep = select(live, 0.0, bare);
   ws_lamps_here = v.lamps;
   ws_ground(select(0.0, v.extra.x, v.ids.y == BAKED), v.uv, p.dist, z);
-  ws_rock(v.ids.y, p, z);
+//@FAR
 //@SCREEN
   var light = vec3f(0.0);
   var alpha = 1.0;

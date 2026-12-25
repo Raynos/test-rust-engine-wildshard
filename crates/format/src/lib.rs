@@ -11,6 +11,7 @@ pub mod batch;
 pub mod check;
 pub mod codec;
 pub mod coder;
+pub mod far;
 pub mod field;
 pub mod group;
 pub mod lod;

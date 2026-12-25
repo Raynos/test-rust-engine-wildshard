@@ -19,7 +19,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   let end = atomicLoad(&ws_spots_next.of_copies);
   let rank = ws_rank(cell.cell, false);
   // A zone whose ground has to go shows its far shape instead.
-  let instead = end != 0u && rank >= end && cell.open == 1u;
+  let instead = end != 0u && rank >= end && (cell.open & 1u) == 1u;
   if (kind > 1u || (slot == NO_SLOT && !(instead && kind == 1u))) { return; }
   let test = u32(ws_frame.cut.w);      // `FrameView::test`
   if (test > 3u) {

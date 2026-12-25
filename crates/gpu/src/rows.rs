@@ -71,7 +71,7 @@ pub struct ZoneRow {
     pub sun_fog: [f32; 4],
     /// Ours, and not in a zone's file. `x`: 1 where things in the shade get all the light of sky and
     /// ground, 0 where the cook's share of open sky dims it.
-    /// `z`: 1 + the material whose cracks far rock wears, or 0. `ws_rock` in shade.wgsl reads it.
+    /// `z`, `w`: 1 + the materials of the zone's looks that keep their picture far away, or 0. See `wgsl::far`.
     pub light: [f32; 4],
 }
 
@@ -286,7 +286,8 @@ pub struct CellRow {
     pub cell: [i32; 2],
     /// How many parts it has room for: those of the models that can be seen from here.
     pub part_count: u32,
-    /// 1 while it shows more than its far shape.
+    /// Bit 0: it shows more than its far shape. From bit 8: the draw list of its looks that keep their picture far
+    /// away, or 0.
     pub open: u32,
     /// Models with parts from this one on, counted from 1, only got their room at `came`, in the
     /// world's seconds, and grow in from then on. 0: there are none.

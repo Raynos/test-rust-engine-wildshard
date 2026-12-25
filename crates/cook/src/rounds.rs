@@ -216,6 +216,7 @@ fn settle(t: usize, like: &dyn Fn(usize, usize) -> bool, taken: &mut [Option<usi
 fn apart(p: &Old<'_>, q: &Old<'_>, l: &Triangle, r: &Triangle, by: &Bounds<'_>) -> ([f32; 6], [bool; 4]) {
     // A surface without a look of its own says in u how much it is ground.
     let ground = |o: &Old<'_>, i: usize| if o.c.material == BAKED && !o.has_uv() { o.uv(i)[0] as f32 * 255.0 } else { 0.0 };
+    let kept = |o: &Old<'_>, i: usize| o.kept(i).map(|v| v * 4);
     let (mut worst, mut passed) = ([0f32; 6], [false; 4]);
     // What has shrunk to nothing at an end shows nothing of it.
     for end in (0..2).filter(|&e| area(&l.0, e)) {
@@ -260,7 +261,7 @@ fn apart(p: &Old<'_>, q: &Old<'_>, l: &Triangle, r: &Triangle, by: &Bounds<'_>) 
             let by = [
                 most(&m.color(), &n.color()),
                 most(&m.light(), &n.light()),
-                (ground(p, u) - ground(q, v)).abs(),
+                (ground(p, u) - ground(q, v)).abs().max(most(&kept(p, u), &kept(q, v))),
                 turned.clamp(-1.0, 1.0).acos().to_degrees(),
                 slid,
                 read,

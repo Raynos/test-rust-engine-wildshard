@@ -61,7 +61,7 @@ use crate::steering;
 use crate::steps::group_name;
 use crate::waiting::{Call, REACH, Taken};
 use crate::zone::{
-    COARSER_AT, Facts, Job, MOST_KIDS, PAGES_AT, PART_STEPS, SKY, TEXTURES_AT, record_page,
+    COARSER_AT, FAR, Facts, Job, MOST_KIDS, PAGES_AT, PART_STEPS, SKY, TEXTURES_AT, record_page,
 };
 
 /// Where a page's header says what it is for.

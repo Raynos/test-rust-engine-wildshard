@@ -331,7 +331,7 @@ impl<'a> Baker<'a> {
             shade,
             stand_ins,
             faces: Faces::default(),
-            surfaces: Surfaces::new(crate::marks::puffs(pack, sources)),
+            surfaces: Surfaces::new(crate::marks::puffs(pack, sources), pack.far_looks().unwrap_or_default()),
             stuck: Default::default(),
             near: Vec::new(),
             crown_at: None,

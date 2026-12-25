@@ -38,6 +38,7 @@ struct PixelIn {
   air: f32,
 }
 struct Surface { color: vec3f, alpha: f32, nrm: vec3f, rough: f32, glow: vec3f, metal: f32, lit: f32 }
+struct Far { bend: vec3f, tone: vec3f, sun: f32 }
 struct SpotIn {
   pos: vec3f, material: u32, nrm: vec3f, space: u32, col: vec4f, extra: vec4f,
   uv: vec2f, uv_size: f32, size: f32, origin: vec3f, sun: f32, sky: f32, a: f32, b: f32, c: f32,

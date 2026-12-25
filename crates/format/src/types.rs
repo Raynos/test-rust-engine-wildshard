@@ -94,6 +94,9 @@ pub mod cluster_flags {
     /// 16..31 the surviving width ratio times 4096. Zero stride keeps
     /// the ordinary linear morph, including in older files.
     pub const LOOSE: u32 = 128;
+    /// In the painted look, not loose: some of its points are of a look that keeps its picture. See [`crate::far`].
+    /// Loose leaves have other uses for the bit, and never wear one.
+    pub const FAR_LOOK: u32 = 256;
 }
 pub mod material_flags {
     /// `standard` only: the point's colour multiplies `color`.
@@ -102,6 +105,10 @@ pub mod material_flags {
     pub const NO_FOG: u32 = 2;
     /// Keeps its own shader at every distance: no painted colours, and no blend towards them.
     pub const LIVE: u32 = 4;
+    /// It keeps its picture far away, where all else wears the painted look: its shader has `far_NAME`, and each far
+    /// point says how much of it is this material. A zone has two such looks at most. `KEEPS[k]` is on every material
+    /// of look `k`; the first of them speaks for all. See [`crate::far`].
+    pub const KEEPS: [u32; 2] = [8, 16];
 }
 pub mod alpha {
     pub const OPAQUE: u8 = 0;
@@ -407,9 +414,11 @@ records! {
         rough: f32,
         emissive: [f32; 3],
         metal: f32,
-        /// Bit 0: multiply by point colour.
+        /// See `material_flags`.
         flags: u32,
-        reserved: [u32; 3],
+        /// With `KEEPS`, for each of its first six textures: the fewest times that `far_NAME` lays it on a metre, as
+        /// a half float. 0 if it doesn't read it. The page keeps as much of the texture as that shows.
+        turns: [u16; 6],
         params: [[f32; 4]; 8],
         /// Texture numbers or NONE. Standard materials: 0 is colour, 1 is normal.
         textures: [u32; 16],
@@ -436,7 +445,7 @@ records! {
         group: u32,
         nodes: u32,
         textures: u16,
-        /// Bit 0: has `move_NAME`. Bit 1: animated. Bit 2: reads the extra value.
+        /// Bit 0: has `move_NAME`. Bit 1: animated. Bit 2: reads the extra value. Bit 3: has `far_NAME`.
         flags: u16,
         /// Metres `move_NAME` may shift a point.
         max_offset: f32,

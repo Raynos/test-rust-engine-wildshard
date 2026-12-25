@@ -34,6 +34,7 @@ export interface Material {
   fog?: false;
   /** Gets the whole sun, whatever stands before it. */ takesShade?: false;
   standard?: Standard; surface?: { shader: number; params: number[]; textures: number[] };
+  /** `surface` only: it keeps its picture far away. See `SurfaceOptions`. */ far?: { look: string; turns: number[] };
 }
 export interface ShaderModule {
   name: string; wgsl: string; hash: string; nodes: number; textures: number; maxOffset: number; usesExtra: string[]; animated: boolean;

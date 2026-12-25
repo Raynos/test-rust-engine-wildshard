@@ -35,7 +35,7 @@ struct ZoneRow {
   sun_fog: vec4f,            // what the fog's colour turns to towards the sun; w = power, 0 = it doesn't
   light: vec4f,              // x: 1 = nothing dims the light of sky and ground, 2 = see ws_sky_light;
                              // y: 1 = takes the sun from the shadow picture, see `PixelIn.sky`
-                             // z: 1 + the material whose cracks far rock wears, or 0: see ws_rock
+                             // z, w: 1 + the materials of the looks that far_<name> gives, or 0
 }
 struct MaterialRow { p: array<vec4f, 8>, tex: array<u32, 16> }
 // `space` is the first space of its zone, then baked sun and sky << 16 and << 24. Whole numbers in

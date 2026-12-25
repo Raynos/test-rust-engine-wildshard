@@ -130,6 +130,7 @@ export class MaterialTable {
       name: m.name, side: look.side === 'double' ? 'double' : 'front', alpha, ...(alpha === 'mask' ? { cutoff: look.cutoff ?? 0.5 } : {}),
       ...(look.screen ? { screen: look.screen } : {}), ...(look.fog === false ? { fog: false as const } : {}), ...(takes ? {} : { takesShade: false as const }),
       surface: { shader: this.shader(module), params: m.values, textures: m.pictures.map((t) => this.#texture(t, label)) },
+      ...(look.far ? { far: { look: look.far.look, turns: m.shader.textures.map((name) => look.far!.turns[name] ?? 0) } } : {}),
     }, m);
     return { index, opacity: 1, need: { flat: false, back: look.side === 'back', uv: { channel: 0, matrix: [1, 0, 0, 0, 1, 0, 0, 0, 1] }, extra: module.usesExtra } };
   }

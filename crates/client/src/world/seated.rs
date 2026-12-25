@@ -673,6 +673,9 @@ impl World {
         }
         k.at.shaders = true;
         k.write_bits(r, &self.tables.baked);
+        if !k.facts.keeps.is_empty() {
+            self.tables.change(n as u32, false);
+        }
         Some(())
     }
 
@@ -750,6 +753,9 @@ impl World {
             _ => {
                 k.at.shaders = false;
                 k.write_bits(r, &self.tables.baked);
+                if !k.facts.keeps.is_empty() {
+                    self.tables.change(n as u32, false);
+                }
                 for (list, job) in k.lists.iter_mut().zip(&k.facts.jobs) {
                     let list = std::mem::replace(list, NONE);
                     if list == NONE {
@@ -845,7 +851,7 @@ impl World {
             shapes,
             parts,
             part_count,
-            open: (self.opened[place] > 0) as u32,
+            open: (self.opened[place] > 0) as u32 | k.far_list() << 8,
             movers: room.map_or(NONE, |r| r.poses.first),
             lamps: tables.map_or(0, |t| t.lamps),
             lamp_count: tables.map_or(0, |_| k.facts.lamps.len() as u32),
@@ -897,10 +903,8 @@ impl Kind {
                 row.box_min[3] = (file.picture + PICTURE_ROW + 1) as f32;
                 row.box_max[3] = shows;
             }
-            // TRIAL: the red sandstone of Signal Dunes, by its darkest colour.
-            let rock = f.materials.iter().position(|m| stream::real::is_rock(&m.params[0]));
-            row.light[2] = self.at.tables.zip(rock).map_or(0.0, |(t, i)| (t.materials + i as u32 + 1) as f32);
-            row.light[3] = stream::shaders::ROCK.load(std::sync::atomic::Ordering::Relaxed) as f32;
+            let kept = |k: usize| f.keeps.get(k).zip(self.at.tables).map_or(0.0, |(&m, t)| (t.materials + m + 1) as f32);
+            [row.light[2], row.light[3]] = [kept(0), kept(1)];
             // Mirrors only know the first space's sky shader.
             let known = sky != NONE && sky == f.skies[0];
             row.amb_down[3] = self.at.tables.map_or(0.0, |t| {
@@ -911,6 +915,13 @@ impl Kind {
         let rows: Vec<_> = rows.collect();
         self.spaces.clear();
         self.spaces.extend(rows);
+    }
+
+    /// The draw list of its looks that keep their picture far away, or 0, which is the painted look's.
+    fn far_list(&self) -> u32 {
+        let job = self.facts.jobs.iter().position(|j| j.kind == FAR);
+        let list = job.and_then(|j| self.lists.get(j)).copied().filter(|&l| l != NONE);
+        list.filter(|_| self.at.shaders && self.at.tables.is_some()).unwrap_or(0)
     }
 
     /// Which draw list each material is on: that of its own shader, or a baked one.

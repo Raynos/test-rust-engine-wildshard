@@ -45,16 +45,17 @@ async function drawGroups(list: { wgsl: string; count: number; alpha: string; do
   if (!ad) throw new Error('this Chrome has no WebGPU adapter');
   const need = Math.max(8, Math.min(ad.limits.maxStorageBuffersPerShaderStage, 10)), dev = await ad.requestDevice({ requiredLimits: { maxStorageBuffersPerShaderStage: need } }), S = 256, out: any[] = [];
   const storage = (binding: number) => ({ binding, visibility: 3, buffer: { type: 'read-only-storage' } }), pic = (binding: number, viewDimension = '2d') => ({ binding, visibility: 2, texture: { viewDimension } });
-  const entries = [{ binding: 0, visibility: 3, buffer: { type: 'uniform' } }, ...[1, 2, 3, 4, 5, 6, 7, 8].map(storage), pic(9, '2d-array'), { binding: 10, visibility: 2, sampler: {} }, pic(11, '2d-array'), pic(12), pic(13), storage(14)];
+  const entries = [{ binding: 0, visibility: 3, buffer: { type: 'uniform' } }, ...[1, 2, 3, 4, 5, 6, 7, 8].map(storage), pic(9, '2d-array'), { binding: 10, visibility: 2, sampler: {} }, pic(11, '2d-array'), pic(12), pic(13), storage(14), { binding: 15, visibility: 2, texture: { sampleType: 'depth' } }, { binding: 16, visibility: 2, sampler: { type: 'comparison' } }];
   const layout = dev.createBindGroupLayout({ entries }), whole = dev.createPipelineLayout({ bindGroupLayouts: [layout] });
   const frame = new Float32Array(256); frame.set([1e9, 2e9], 48); frame.set([1, 0, 0, 0, 0, 0.577, 0, 0, 0, 0, -1, 0], 52); // blend, then right, up and forward
   const buf = (data: Float32Array | Uint32Array, usage: number) => { const b = dev.createBuffer({ size: data.byteLength, usage: usage | 8 }); dev.queue.writeBuffer(b, 0, data); return b; };
   const placed = new Uint32Array(4 * 64); for (let i = 0; i < 8; i++) placed[4 * i + 3] = i | 8;
-  const near = new Uint32Array(64).fill(0xffffffff), zones = new Float32Array(40); zones.set([-281, -100, -281, 0, 281, 400, 281, 0], 32); zones.set([0.4, 0.8, 0.45, 0, 3, 2.8, 2.5, 1, 0.2, 0.4, 0.8, 0, 0.7, 0.8, 0.9, 0, 0.3, 0.25, 0.2, 0, 1, 1, 1.2, 0, 0.5, 0.45, 0.4, 0, 0.7, 0.8, 0.9, 0.005]);
+  const near = new Uint32Array(64).fill(0xffffffff), zones = new Float32Array(48); zones.set([-281, -100, -281, 0, 281, 400, 281, 0], 32); zones.set([0.4, 0.8, 0.45, 0, 3, 2.8, 2.5, 1, 0.2, 0.4, 0.8, 0, 0.7, 0.8, 0.9, 0, 0.3, 0.25, 0.2, 0, 1, 1, 1.2, 0, 0.5, 0.45, 0.4, 0, 0.7, 0.8, 0.9, 0.005]);
   const zero = () => buf(new Float32Array(16384), 128), tex = (layers: number) => dev.createTexture({ size: [4, 4, layers], format: 'rgba8unorm', usage: 4 });
   const bufs = [buf(frame, 64), zero(), buf(near, 128), buf(placed, 128), zero(), buf(zones, 128), zero(), zero(), zero()], arr = tex(2).createView({ dimension: '2d-array' }), one = tex(1).createView();
   const lamps = dev.createBuffer({ size: 80, usage: 128 });
-  const bind = dev.createBindGroup({ layout, entries: [...bufs.map((buffer, binding) => ({ binding, resource: { buffer } })), { binding: 9, resource: arr }, { binding: 10, resource: dev.createSampler() }, { binding: 11, resource: arr }, { binding: 12, resource: one }, { binding: 13, resource: one }, { binding: 14, resource: { buffer: lamps } }] });
+  const shade = dev.createTexture({ size: [1, 1], format: 'depth32float', usage: 4 });
+  const bind = dev.createBindGroup({ layout, entries: [...bufs.map((buffer, binding) => ({ binding, resource: { buffer } })), { binding: 9, resource: arr }, { binding: 10, resource: dev.createSampler() }, { binding: 11, resource: arr }, { binding: 12, resource: one }, { binding: 13, resource: one }, { binding: 14, resource: { buffer: lamps } }, { binding: 15, resource: shade.createView() }, { binding: 16, resource: dev.createSampler({ compare: 'less' }) }] });
   const target = dev.createTexture({ size: [S, S], format: 'rgba16float', usage: 16 }), depth = dev.createTexture({ size: [S, S], format: 'depth32float', usage: 16 });
   for (const g of list) {
     const r: any = {}; out.push(r); dev.pushErrorScope('validation');
@@ -84,6 +85,7 @@ struct MaterialRow { p: array<vec4f, 8>, tex: array<u32, 16> }
 struct VertexIn { pos: vec3f, nrm: vec3f, uv: vec2f, col: vec4f, extra: vec4f, origin: vec3f, seed: f32, time: f32, eye: vec3f }
 struct PixelIn { pos: vec3f, nrm: vec3f, uv: vec2f, col: vec4f, extra: vec4f, view: vec3f, dist: f32, sun: f32, sky: f32, time: f32, seed: f32, ddx_uv: vec2f, ddy_uv: vec2f, ddx_pos: vec3f, ddy_pos: vec3f, origin: vec3f, front: bool, px: vec2f, air: f32 }
 struct Surface { color: vec3f, alpha: f32, nrm: vec3f, rough: f32, glow: vec3f, metal: f32, lit: f32 }
+struct Far { bend: vec3f, tone: vec3f, sun: f32 }
 @group(0) @binding(0) var<storage, read> bench_in: array<f32>;
 @group(0) @binding(1) var<storage, read> bench_mat: array<MaterialRow>;
 @group(0) @binding(2) var<storage, read> bench_zone: array<ZoneRow>;

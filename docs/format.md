@@ -804,8 +804,11 @@ Which parts a cluster has is in its `parts`:
   there. Files made before 24 December 2026 have the u, v of what stands more than once in both.
 - **What a coarser step keeps** follows from the baked look, which is taken from 400 m, and from what a zone's own
   shader makes of the points' values from 12 m. Haze can hide from afar that a wall is dark in its middle.
-- **Part 5** has only its share of ground in use: for a cluster in the baked look without u, v that has
-  any. Its three colours are 0.
+- **Part 5** has three of its numbers in use, for a cluster in the baked look without u, v. The fourth is its
+  share of ground. The first two say how much a point is of each look that keeps its picture far away
+  (`material_flags::KEEPS`), in 63rds; the third is 0. In a zone without such looks both are 0 and cost nothing, and
+  files from before them read the same way. A page has the two as one whole number in v, `a + 64 b`, in 4096ths:
+  take them apart before anything is averaged (`far.rs`). A cluster with any such point has `FAR_LOOK` in its flags.
 - **An end that no point of the coarser form says right** is a hidden point of its own.
 - **The author's colour and the extra values have no end**: a renderer reads a point's own through the whole
   change. What a near page says for an end means nothing.

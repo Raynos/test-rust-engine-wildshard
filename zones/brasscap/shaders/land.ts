@@ -45,6 +45,45 @@ fn @stone(m: MaterialRow, q: vec2f, gx: vec2f, gy: vec2f, s: f32, o: f32, reach:
   let body = abs(here);
   return vec4f(smoothstep(.06, .12, here), smoothstep(.06, .12, -here), max(body - to, 0.0), max(to - body, 0.0));
 }
+// Far away only the colours at the points are known. This is what blocks, beds and partings do to them, at the same places.
+fn @rock(m: MaterialRow, yy: f32, gx: f32, gy: f32) -> vec3f {
+  let c = ws_tex(m, $strata, vec2f(.5, yy * .001953125), vec2f(0.0, gx * .00195), vec2f(0.0, gy * .00195)).rgb;
+  let paleK = smoothstep(.2, .44, dot(c * vec3f(.86, .65, .78), vec3f(.3, .5, .2)));
+  return c * mix(vec3f(.5, .86, 1.36), vec3f(.74, .62, .54), paleK) * (1.0 - paleK * .54);
+}
+fn far_land(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Far {
+  let wp = p.pos + 250.0;
+  let xz = wp.xz;
+  let gx = p.ddx_pos.xz;
+  let gy = p.ddy_pos.xz;
+  let sn = p.nrm;
+  let on = 1.0 - smoothstep(.5, .9, sn.y);
+  let sideways = abs(sn.x) > abs(sn.z);
+  let along = select(wp.x, wp.z, sideways);
+  let ga = vec2f(select(p.ddx_pos.x, p.ddx_pos.z, sideways), select(p.ddy_pos.x, p.ddy_pos.z, sideways));
+  let wall = vec2f(along, wp.y);
+  let wx = vec2f(ga.x, p.ddx_pos.y);
+  let wy = vec2f(ga.y, p.ddy_pos.y);
+  let blk = @block(m, along, wp.y, ga);
+  let column = @D(m, wall, wx, wy, vec2f(.015625, .00909091), vec2f(0.0));
+  let course = @D(m, wall, wx, wy, vec2f(.04545455, .1), vec2f(0.0));
+  let yy = wp.y + (@N(m, xz, gx, gy, .00322581, 0.0).r - .5) * 16.0 + (@N(m, xz, gx, gy, .02173913, 0.0).g - .5) * 3.0;
+  // The points know the strata as they are over some twenty metres; what is finer comes from the picture.
+  let beds = clamp(@rock(m, yy, p.ddx_pos.y, p.ddy_pos.y) / max(@rock(m, yy, 20.0, 20.0), vec3f(.01)), vec3f(.4), vec3f(2.0));
+  let face = ws_tex(m, $noise, vec2f((wp.x + wp.z) / 23.0, wp.y / 90.0), vec2f((gx.x + gx.y) / 23.0, p.ddx_pos.y / 90.0), vec2f((gy.x + gy.y) / 23.0, p.ddy_pos.y / 90.0)).g;
+  // As in surface_land. .8 is about its mean over the pictures.
+  let tone = (1.0 - smoothstep(.56, .78, face) * .42) * (column.g * .3 + .85) * (course.g * .2 + .9)
+    * (1.0 - @fall(0.0, max(.3, min(p.dist, 240.0) * .0035), blk.z) * .4) * (1.0 - smoothstep(.3, .7, column.r) * .08) * (1.0 - course.r * .09) / .8;
+  let side = normalize(vec3f(sn.z, 0.0, -sn.x) + vec3f(1e-4, 0.0, 0.0));
+  let toSun = (dot(side, ${SUN}) * (blk.x - .5) + (blk.y - .5) * ${SKY.towards[1].toFixed(5)}) * 2.0;
+  let tint = mix(vec3f(.84, .74, .8), vec3f(1.12, 1.2, 1.02), smoothstep(-.5, .5, toSun)) / vec3f(.98, .97, .91);
+  let cg = column.g - .5;
+  let kg = (course.g - .5) * .2;
+  let tilt = side * clamp((blk.x - .5) * 1.5 + cg * .35 + kg, -.55, .55) + vec3f(0.0, clamp((blk.y - .5) * 1.1 - cg * .25 + kg, -.55, .55), 0.0);
+  // The zone's light is finished: how much of it is sun follows from the room's sun and its light from around.
+  let sun = 3.2 * max(dot(sn, ${SUN}), 0.0);
+  return Far(tilt * (-1.8 * on), mix(vec3f(1.0), beds * tint * tone, on), sun / (sun + .9));
+}
 fn surface_land(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let wp = p.pos + 250.0;
   let xz = wp.xz;
