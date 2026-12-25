@@ -78,9 +78,11 @@ Right after the upload, the same evening. Its branch has 20,500 new lines in the
 44's page is built without it. Its proofs run on an app built from 44 and the branch together. The page's words for a
 damaged zone file come with [45](release-45-list.md).
 
-## Zones that may ride along
+## No other zone rides along
 
-Cratefall, Driftwood, Pine Hollow and Signal Dunes, each only if its pictures have a yes by 19:00. Nobody waits for them.
+Decided at 14:09. Cratefall's new file was the only one near ready, but its sheet of all models shows railings, struts and
+posts losing most of themselves between 260 and 600 m. It goes into [45](release-45-list.md) with Driftwood, Pine Hollow
+and Signal Dunes.
 
 ## Five boxes that go with it
 
