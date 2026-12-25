@@ -78,6 +78,9 @@ const REPEATS: [f64; 2] = [1.0, 32.0];
 /// What leaves the picture so many pixels wrong goes even before the coarse look of other zones: it is what one
 /// has to see to fly. The streamer gives such pixels as a negative rank.
 const HURRIES: f32 = -stream::follow::SLOW_PX;
+/// The rank of the ground and the walls round the player: before all that one sees, or whoever lands hangs in the air.
+/// After a pause that the server asked for, 292 other requests once went first. `Feet` asks for a few pages at a time.
+pub const GROUND: f32 = -1e9;
 /// After so many seconds without coming it counts as new.
 const NEW_AGAIN: f64 = 120.0;
 /// So often in a row may answers for a piece end as if all were well, and bring none.
@@ -1969,6 +1972,24 @@ mod tests {
         assert!(a.wanted && a.pieces.contains(&30));
         assert_eq!(l.next(0.0).unwrap().pieces, 0..2, "the coarse look");
         assert!(l.next(0.0).unwrap().pieces.contains(&60));
+    }
+
+    #[test]
+    fn after_a_pause_the_ground_comes_before_all_that_one_sees() {
+        let mut l = line_of(140);
+        l.aim([0.0; 3], 100.0);
+        l.sharpens(true);
+        l.pause(true);
+        // Asked for one after the other while the server refuses, the ground last of all.
+        (20..60).for_each(|i| l.want(0, i, 5.0 * HURRIES));
+        (60..90).for_each(|i| l.want(0, i, i as f32));
+        l.want(0, 120, GROUND);
+        l.want(0, 130, GROUND);
+        assert_eq!(l.next(0.0), None);
+        l.pause(false);
+        let first = [0; 2].map(|_| l.next(0.0).unwrap().pieces);
+        assert_eq!(first, [120..121, 130..131]);
+        assert!(l.next(0.0).unwrap().pieces.contains(&20));
     }
 
     #[test]

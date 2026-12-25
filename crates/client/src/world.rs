@@ -1027,17 +1027,17 @@ impl World {
         &self.layout.places
     }
 
-    /// Asks the loader for solid shapes.
+    /// Asks the loader for solid shapes round the player, before all that one sees: see `order::GROUND`.
     pub fn ask_solid(&self, ask: touch::Ask) {
-        self.ask_solid_by(ask, feet::ticket(ask));
+        self.ask_solid_by(ask, feet::ticket(ask), crate::order::GROUND);
     }
 
     /// The same for the page's own inhabitants, so that both get their answers.
     pub fn ask_solid_for_village(&self, ask: touch::Ask) {
-        self.ask_solid_by(ask, feet::ticket(ask) | feet::VILLAGE);
+        self.ask_solid_by(ask, feet::ticket(ask) | feet::VILLAGE, 0.0);
     }
 
-    fn ask_solid_by(&self, ask: touch::Ask, ticket: u32) {
+    fn ask_solid_by(&self, ask: touch::Ask, ticket: u32, rank: f32) {
         let (zone, what) = match ask {
             touch::Ask::Tables { zone } => (zone, 0),
             touch::Ask::Page { zone, page } => (zone, page + 1),
@@ -1049,6 +1049,7 @@ impl World {
             &what.into(),
             &SOLID.into(),
         );
+        ask.set(6, rank.into());
         self.loaders.ask(zone, ask);
     }
 
