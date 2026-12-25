@@ -825,6 +825,47 @@ pub fn absent(b: &Brain) -> (u32, f32) {
     (count, most)
 }
 
+/// Tries [`absent`] itself: takes groups that stand in view away, one at a time, with nothing finer on them, and puts each back.
+/// With `coarser`, while far less is loaded for than is shown. Returns how many it took, and for how many exactly that one
+/// was found on top of what is missing anyway.
+pub fn finds_each(b: &mut Brain, most: u32, coarser: bool) -> [u32; 2] {
+    let kept = (b.soft_load, b.soft_seen);
+    if coarser {
+        let less = b.soft_at(4.0);
+        (b.soft_load, b.soft_seen) = (less, less);
+    }
+    let all = |b: &Brain| {
+        let mut v = Vec::new();
+        gaps(b, |who, _| v.push(who));
+        v
+    };
+    let before = all(b);
+    let mut out = [0; 2];
+    for id in 0..b.nodes.len() {
+        let n = b.nodes[id];
+        if out[0] == most || !n.is(USED) || !n.is(ON) || n.is(FIXED) || n.kids != 0 || !b.sees(n.cell, &n.bx) {
+            continue;
+        }
+        let at = b.local(n.cell);
+        let d = box_dist(at, &n.bx).max(b.nearest(at, n.cell, n.group, false));
+        let hangs = n.parents().iter().map(|&p| &b.nodes[(p >> 5) as usize]).any(|p| p.is(ON) && !p.is(FIXED));
+        if !hangs || d >= b.far(&b.soft, [n.reach, n.cap], true).min(b.held(&n)) * 0.85 {
+            continue;
+        }
+        let of = key(n.cell, n.group);
+        b.by_key.remove(of);
+        n.parents().iter().for_each(|&p| b.nodes[(p >> 5) as usize].kids &= !(1 << (p & 31)));
+        let now = all(b);
+        out[0] += 1;
+        out[1] += u32::from(now.len() == before.len() + 1 && now.contains(&[n.cell, n.group]));
+        n.parents().iter().for_each(|&p| b.nodes[(p >> 5) as usize].kids |= 1 << (p & 31));
+        b.by_key.insert(of, id as u32);
+    }
+    assert_eq!(all(b), before, "each is back");
+    (b.soft_load, b.soft_seen) = kept;
+    out
+}
+
 /// Calls `found` with the cell, the group and the pixels of each.
 fn gaps(b: &Brain, mut found: impl FnMut([u32; 2], f32)) {
     let mut done = std::collections::HashSet::new();
@@ -833,7 +874,8 @@ fn gaps(b: &Brain, mut found: impl FnMut([u32; 2], f32)) {
         let d = box_dist(at, &bx).max(if k.tier & MODEL != 0 { b.nearest(at, cell, k.group, false) } else { 0.0 });
         let (reach, cap) = b.reach_of(k, up.reach, up.cap);
         let held = b.seats.held(b.places[cell as usize].content, Needing::of(k), tighter(up.tight));
-        let far = b.far(&b.soft, [reach, cap], true).min(b.far(&b.soft_load, [reach, cap], true)).min(held);
+        // By what is shown. Asking what is loaded for as well would excuse whatever isn't.
+        let far = b.far(&b.soft, [reach, cap], true).min(held);
         if b.sees(cell, &bx) && d < far * 0.9 && b.by_key.get(key(cell, k.group)).is_none() && done.insert([cell, k.group]) {
             found([cell, k.group], b.cfg.limit_px * b.whole(reach) / d.max(1.0));
         }

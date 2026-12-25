@@ -24,8 +24,9 @@ const TURNS: f32 = 0.9;
 /// The least degrees for that. Without it one looks again ever more often the nearer it gets. Eight degrees round the
 /// view count as in it, so this is never seen.
 const LEAST: f32 = 2.0;
-/// At rest: so long after the last movement, in seconds, up to this share of what the pool may hold, and at most so many
-/// in a frame. Pages that nobody has read yet may lead to so many more. The steering gives way at 0.97.
+/// So many seconds after the last quick turn the view is calm, and after the last movement at rest. Then what was let go
+/// comes back up to this share of what the pool may hold, and at most so many in a frame. Pages that nobody has read yet
+/// may lead to so many more. The steering gives way at 0.97.
 const RESTS_S: f32 = 0.1;
 const UP_TO: f32 = 0.965;
 const MOST_AT_REST: usize = 64;
@@ -58,6 +59,9 @@ pub(crate) struct Gaps {
     dir: V3,
     /// Whether it turns too fast for any eye, and for how many seconds the camera has been at rest.
     quick: bool,
+    /// Seconds since the view last turned quickly, and whether that is long enough.
+    calm_s: f32,
+    pub calm: bool,
     rests_s: f32,
 }
 
@@ -74,6 +78,8 @@ impl Gaps {
             list: Vec::with_capacity(count),
             dir: [0.0; 3],
             quick: false,
+            calm_s: RESTS_S,
+            calm: true,
             rests_s: 0.0,
         }
     }
@@ -131,6 +137,14 @@ impl Brain {
     pub(crate) fn turn_gaps(&mut self) {
         let degrees = self.sizes.swung();
         self.gaps.turn(degrees, self.sizes.dir(), self.dt);
+        self.gaps.calm_s = if self.gaps.quick { 0.0 } else { self.gaps.calm_s + self.dt };
+        let calm = self.gaps.calm_s >= RESTS_S;
+        if calm != std::mem::replace(&mut self.gaps.calm, calm) {
+            self.load_for_shown();
+            if calm && self.loads > self.down && self.cfg.fill_gaps == Fill::InTurns {
+                self.wake(false, true);
+            }
+        }
         self.gaps.rests_s = if self.holds() { self.gaps.rests_s + self.dt } else { 0.0 };
         match self.cfg.fill_gaps {
             Fill::InTurns if !self.gaps.quick => self.wake_gaps(None),

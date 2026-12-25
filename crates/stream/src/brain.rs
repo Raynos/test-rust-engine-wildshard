@@ -52,6 +52,8 @@ pub enum Sabotage {
     FirstUserCounts,
     /// Ask for a shape's near pages by how far its zone's own shader reaches, though the shape waits for them.
     NearLast,
+    /// While less is aimed for than is shown, load only that, in view as well.
+    LoadForGoal,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -770,6 +772,8 @@ pub struct Brain {
     pub(crate) soft: Soft,
     /// The same for what loads, which is ahead of what is shown.
     pub(crate) soft_load: Soft,
+    /// For what is in view: never less than what is shown.
+    pub(crate) soft_seen: Soft,
     /// The coarsest of what is shown and what is aimed at.
     pub(crate) soft_least: Soft,
     /// How far down the ladder of `steer.rs` the picture is, where it should be, and where
@@ -1004,6 +1008,7 @@ impl Brain {
             reach: cfg.reach(),
             soft: Soft::NONE,
             soft_load: Soft::NONE,
+            soft_seen: Soft::NONE,
             soft_least: Soft::NONE,
             stands: vec![Stands::default(); costs.len()],
             nearest: Nearest::new(),
