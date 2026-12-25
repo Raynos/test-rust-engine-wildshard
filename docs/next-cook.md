@@ -998,6 +998,22 @@ some 40 to 70 m of the player as near shade, and leaves it dark. Ours counts onl
 
 ## After the recook
 
+- **Lifts: a ledge beside a sinking deck holds people back.** This is the walker, not a
+  zone, and needs no cook. Whoever stands within some 20 cm of the deck's edge overlaps the
+  landing's ledge a little under it, and stays there when the lift goes down. On release
+  40's files that is 22 of 704 rides: Hollis Shaft 9, Consolidated 6, Powder Hoist 4,
+  whisper-lift 2, gallery-lift 1. **A first cure doesn't do:** they give way to the
+  ledge as they do to a beam on the way up. It cleared 12 of those on four lifts, but it
+  also pushes people aside at the last stop, where they only arrive: on the Long Drop 8
+  of 64 rides wrong instead of 0, on the Powder Hoist 13 instead of 4. Its own test is red
+  for walkers, too. **What's missing:** it must know a ledge that the lift goes past from
+  the ground that it ends on. The try, its test and the lift test are on a branch,
+  `ledge-cure`, and not on main.
+- **Lifts, three open ones:** on Cratefall's course-lift a person at (-78.9, 8, 101) sinks
+  through the deck's edge at the upper stop. On Pine Hollow's whisper-lift a runner ends up
+  on the cage's roof and is lost at the upper landing. On Mossgate's root-lift, with the new
+  solids, a hoverboard that starts at the very edge slides off the resting deck, twice down
+  the shaft; and one runner stays behind at the upper stop.
 - **Brasscap: the filled corner is bright where the bank round it lies in dark shade**
   (248, -11.5, 248). Seen in the page on the recook's file 484099e6: the sand is
   (214, 103, 48), the bank a hand's breadth beside it (55, 18, 35), so the rim is a hard
