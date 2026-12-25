@@ -158,9 +158,10 @@ has looked at the ledge on `eyrie-3` and the hollow on `hw_scramble`: these two 
 
 **The other zones cost no more than in 42.** With 43 every zone runs the longer shader, although only the village uses its
 new parts. In millions of the card's clocks a picture, at full size, that is 0.16 more at Nalati far (2 %) and 0.32 more
-at Brasscap near (4 %). The cure is in work: a zone's shader leaves out the parts that the zone doesn't use.
+at Brasscap near (4 %). Cratefall far costs 0.08 to 0.16 more (2 %, 4.68 to 4.79); near it other browsers disturbed the
+measuring, so there is no number yet. The cure is in work: a zone's shader leaves out the parts that the zone doesn't use.
 
-Yes when it is at most 0.1 more than in 42 at both places, and the zones look the same.
+Yes when it is at most 0.1 more than in 42 at all three places and at Cratefall near, and the zones look the same.
 
 **Safari's engine once loaded the world file again.** Tried on one Mac, going from 42 to 43: on the second visit to 43 it
 fetched `world-43.wsworld`, 0.75 MB, although the first visit had just brought it. That was one visit of one. Chrome kept
