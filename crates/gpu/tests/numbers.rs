@@ -52,7 +52,7 @@ fn read(at: &[[f32; 2]], flags: u32, has: bool) -> Option<Vec<[f32; 4]>> {
 @group(0) @binding(4) var ws_linear: sampler;
 @group(0) @binding(5) var<storage, read> asks: array<vec2f>;
 @group(0) @binding(6) var<storage, read_write> out: array<vec4f>;",
-        line(SHADE, "override ws_has_numbers"),
+        line(SHADE, "const ws_has_numbers"),
         line(SHADE, "fn ws_tile_slot("),
         part(SHADE, "fn ws_tile("),
         &format!(
@@ -63,6 +63,7 @@ fn read(at: &[[f32; 2]], flags: u32, has: bool) -> Option<Vec<[f32; 4]>> {
         ),
     ]
     .join("\n");
+    let code = gpu::wgsl::Uses { numbers: has }.code(&code);
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: None,
         source: wgpu::ShaderSource::Wgsl(code.into()),
@@ -72,10 +73,7 @@ fn read(at: &[[f32; 2]], flags: u32, has: bool) -> Option<Vec<[f32; 4]>> {
         layout: None,
         module: &module,
         entry_point: Some("main"),
-        compilation_options: wgpu::PipelineCompilationOptions {
-            constants: &[("ws_has_numbers", f64::from(u8::from(has)))],
-            ..Default::default()
-        },
+        compilation_options: Default::default(),
         cache: None,
     });
     let side = SIDE as u32;
