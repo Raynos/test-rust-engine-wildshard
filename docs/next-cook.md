@@ -42,19 +42,19 @@ A yes names its proof with three numbers: what was counted, in how many places, 
 many of the ten zones. "Proven" is about the change itself. The pictures of the
 finished files come on top, for every zone.
 
-**Light in the shade, before the tables.** Three zones need a shade file beside their
-finished file: Pine Hollow, Driftwood and, from this recook on, Nalati. It says how much
-light each model loses where it stands in shade.
+**Light in the shade, before the tables.** Two zones need a shade file beside their
+finished file: Pine Hollow and Driftwood. It says how much light each model loses where it
+stands in shade. Nalati gets one with release 41; for 40 its tables are made without.
 
 1. The cook writes the zone's file.
 2. `<zone>.shade` is made from the unpacked `.wshard`, anew after every cook, since models
    get other numbers each time.
 3. The zone is packed, and its tables are made after that, with the shade file beside it.
 
-Why Nalati too: the copies of its cliffs wear light that is painted for full sun, though
+Why Nalati from 41 on: the copies of its cliffs wear light that is painted for full sun, though
 they stand in the mountain's shade. At middle distances they were brown, and nearer and
 farther blue-grey. **A missing shade file gives no error:** the `tables` program only stops
-if the file belongs to another cook. So check that all three are there. They don't go
+if the file belongs to another cook. So check that they are there. They don't go
 online.
 
 **Two times.** Every zone's picture check has one pair at 10 seconds of page time and one
