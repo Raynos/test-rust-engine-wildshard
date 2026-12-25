@@ -133,17 +133,16 @@ on 25 December against release 40, the files online: page `f1eb4ca8`, engine
       The film from the page is missing too.
 - [ ] **Nobody gets stuck.** Proof: 600 random walks in each zone end free, and
       no open passage is closed.
-      Release 40, the files online, all ten zones among their real neighbours,
-      6,000 walks, by two measures. Ended inside something: 3 (Pine Hollow,
-      Signal Dunes, Cratefall 1 each). Can't get 3 m away within 10 s, at the
-      end or wherever they were inside something: 10 of 6,062 looks, by 4
-      walkers (Pine Hollow 2, Cratefall 1, Nalati 1). F frees each of them.
-      Missing: 0 instead of 4, and two known places in Brasscap where this run
-      came by without harm. The limits: each walk lasts 15 s, and in a trial
-      with 60 s, on a changed walker, more got stuck. 142 starts in closed
-      places weren't walked; in one of the 16 in Sky Reach somebody stood on a
-      walk, in the other zones nobody did. In Sky Reach 422 of 600 fall off the
-      islands. That no passage is closed was shown on `3ba5dcb9`, not on 40.
+      Release 40, the files online, 600 walks in each of the ten zones, among
+      their real neighbours. Stuck means not 3 m away after 10 s of trying.
+      Walks of 60 s (`5d61ed40`): 17 of 6,000 walkers, by the zone they began
+      in Pine Hollow 8, Nalati, Signal Dunes and Driftwood 2 each, Village,
+      Brasscap and Sky Reach 1 each; Glowfen, Mossgate and Cratefall none. 11
+      end inside something. Walks of 15 s: 4 stuck. F frees every one of them.
+      Missing: none instead of these. The limits: 107 starts in closed places
+      weren't walked, though somebody did stand in 10 of them on a walk (Sky
+      Reach 8, Driftwood 2). That no passage is closed was shown on
+      `3ba5dcb9`, not on 40.
 - [ ] **The pond in Mossgate** ends at its bank. Proof: no water over open
       ground in any zone, and pictures from below. Mossgate's pond and
       Cratefall's lake are right in release 37.
