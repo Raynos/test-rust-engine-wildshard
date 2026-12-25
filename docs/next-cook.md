@@ -1275,6 +1275,17 @@ some 40 to 70 m of the player as near shade, and leaves it dark. Ours counts onl
   ledges, none stuck.
 - **Driftwood, footprints in the sand:** 83 things, the other way round. They still show
   between 95 and 148 m, though their shader has hidden them. Less visible.
+- **Mossgate: the millpond's shore runs in teeth under the dam.** New with 20b, the cure of
+  the second sheet over the mill race; in release 40 the shore is a smooth line. **Seen**
+  in the recook's file 6bcf69c3, in two of 26 pairs of pictures, at (118, 11.7, 56) and
+  east of (124, 12, 50): from 6 and 12 m, not from 25 or 40 m. By eye the teeth are 30 to
+  50 cm long, and at the first place white foam lies on them. No hole, no open edge.
+  **Probably why** (read in `zones/mossgate/src/pond.ts`, not tried): where the bank is
+  higher than the water that runs down to the race, each point of the sheet is laid 3 cm
+  over the land (`FILM`). Between the points the land comes through, and that is the
+  shore. **Cure to try:** let the sheet go on under the bank there, so that the shore is
+  where the two surfaces meet. **Proof:** the same two pairs, and 20b's count of water over
+  the race (1.0 m2) and of bare bank (2.0 m2) once more.
 - **Mossgate, 20c with a soft edge** (second on the list, after the single thin things):
   the cure of 20c starts at 49 degrees, so it also turns steep grassy banks to stone,
   triangle by triangle, with hard straight edges. **Seen** in release 40's file in
