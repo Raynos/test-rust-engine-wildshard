@@ -382,7 +382,7 @@ const SHADE: [(&str, f32); 2] = [("signal-dunes", 1.0), ("village", 2.0)];
 
 /// Zones that take the sun from the shadow picture and not from what the cook stored at the corners of triangles.
 /// The others stay as they are until they had a look of their own.
-const SHADOWS: [&str; 1] = ["signal-dunes"];
+const SHADOWS: [&str; 3] = ["signal-dunes", "brasscap", "village"];
 
 /// `ZoneRow::light` of a zone's space.
 fn light_of(zone: &str, space: usize) -> [f32; 4] {
