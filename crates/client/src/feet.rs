@@ -23,9 +23,10 @@ use crate::waiting::REACH;
 const BALL: Body = Body::ball(0.5);
 /// The own cell and those around it.
 const CELLS: usize = 9;
-/// Answers under way at once: while the picture still loads, and when it is there or
-/// somebody waits for them.
-const BUSY: u32 = 1;
+/// Answers under way at once: while the picture still loads, for who flies and for who is on foot or on a ride, and
+/// when it is there or somebody waits for them. With one at a time, who runs is faster than the ground: each answer of
+/// a server far away takes a third of a second.
+const BUSY: [u32; 2] = [1, 4];
 const CALM: u32 = 6;
 const WAITED_FOR: u32 = 16;
 
@@ -185,10 +186,14 @@ const WALKS: f32 = 4.0;
 const HEAD: f32 = 0.3;
 /// Metres below somebody in the air from which the shapes are asked for first.
 const DROP: f32 = 300.0;
+/// Metres round somebody in which shapes are fetched ahead: once the picture is complete, and until then.
+const AROUND: f32 = touch::ROUND;
+const NEAR: f32 = 50.0;
 /// Who flies lower and slower than this may soon want to walk: so many shapes at a time are fetched ahead,
 /// from so far round them.
 const LOW: f32 = 150.0;
-const SLOW: f32 = 60.0;
+/// The first while the picture still loads.
+const SLOW: [f32; 2] = [20.0, 60.0];
 const QUIET: u32 = 2;
 const UNDER: f32 = 3.0;
 /// Pages kept of what is fetched ahead, 16 KiB each.
@@ -683,7 +688,8 @@ impl Feet {
     }
 
     /// Call it every frame, before moving, with noclip off or on foot. Asks for what is
-    /// missing through `send`; `calm` says that the picture is complete. `dt` is in seconds.
+    /// missing through `send`, and says whether somebody waits for it; `calm` says that the picture is complete. `dt` is
+    /// in seconds.
     pub fn load(
         &mut self,
         places: &[Place],
@@ -691,7 +697,7 @@ impl Feet {
         velocity: Vec3,
         calm: bool,
         dt: f32,
-        send: &mut dyn FnMut(Ask),
+        send: &mut dyn FnMut(Ask, bool),
     ) {
         if self.idle() {
             return;
@@ -733,7 +739,7 @@ impl Feet {
         } else if calm || falls || rides.is_some() {
             CALM
         } else {
-            BUSY
+            BUSY[self.walker.is_some() as usize]
         };
         let asks = &mut asks[..most.saturating_sub(self.under_way) as usize];
         let mut n = 0;
@@ -747,12 +753,15 @@ impl Feet {
         if falls && rides.is_none() {
             n += touch.plan_here(near, here, wide, DROP, &mut asks[n..]);
         }
+        let waits = n > 0;
         if n == 0 {
-            n = touch.plan(near, at.pos, velocity, asks);
+            // While the picture still loads, only as far as one gets in a few seconds.
+            let round = if calm { AROUND } else { NEAR };
+            n = touch.plan_round(near, at.pos, velocity, round, asks);
         }
         for a in &asks[..n] {
             self.under_way += 1;
-            send(*a);
+            send(*a, waits);
         }
         let ready = match self.walker {
             Some(_) => touch.ready(near, at.pos, 1.0, 0.0),
@@ -774,17 +783,19 @@ impl Feet {
         self.ready = ready;
     }
 
-    /// With noclip on, every frame in which the picture is complete: what is under the camera, so that F
-    /// needn't wait for it. `height` is how far off the nearest surface is.
+    /// With noclip on, every frame: what is under the camera, so that F needn't wait for it. `height` is how far off the
+    /// nearest surface is, and `calm` says that the picture is complete.
     pub fn look_below(
         &mut self,
         places: &[Place],
         at: WorldPos,
         velocity: Vec3,
         height: f32,
-        send: &mut dyn FnMut(Ask),
+        calm: bool,
+        send: &mut dyn FnMut(Ask, bool),
     ) {
-        if !self.idle() || height > LOW || velocity.length() > SLOW || self.under_way >= QUIET {
+        let is_fast = velocity.length() > SLOW[calm as usize];
+        if !self.idle() || height > LOW || is_fast || self.under_way >= QUIET {
             return;
         }
         self.look_round(places, at);
@@ -800,7 +811,7 @@ impl Feet {
         n += touch.plan_here(near, at.pos, UNDER, DROP, &mut asks[n..]);
         for a in &asks[..n] {
             self.under_way += 1;
-            send(*a);
+            send(*a, false);
         }
     }
 

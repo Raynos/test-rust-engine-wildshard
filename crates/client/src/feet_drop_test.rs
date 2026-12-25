@@ -82,13 +82,13 @@ impl Page<'_> {
             .collect();
         let mut new = vec![];
         self.feet
-            .load(&places, self.at, self.velocity, calm, DT, &mut |a| {
+            .load(&places, self.at, self.velocity, calm, DT, &mut |a, _| {
                 new.push(ticket(a))
             });
         if self.feet.idle() {
-            let send = &mut |a| new.push(ticket(a));
+            let send = &mut |a, _| new.push(ticket(a));
             self.feet
-                .look_below(&places, self.at, self.velocity, 50.0, send);
+                .look_below(&places, self.at, self.velocity, 50.0, calm, send);
             self.at = self.at.moved(self.velocity * DT);
         }
         let due = now + self.wait;

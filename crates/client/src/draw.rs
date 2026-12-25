@@ -684,16 +684,17 @@ impl App {
         });
     }
 
-    /// Fetches what is under who flies low, once the picture is complete. Not on phones, which have no
-    /// memory to spare.
+    /// Fetches what is under who flies low, also while the picture still gets sharp: with a slow line that lasts for
+    /// minutes. Not on phones, which have no memory to spare.
     fn look_below(&mut self, height: f32) {
         self.take_solids();
         let (Some(w), feet) = (&self.world, &mut self.feet) else {
             return;
         };
-        if !self.phone && self.settled_at.is_some() && w.unsettled() == 0 {
-            let (at, velocity) = (self.camera.at, self.camera.velocity());
-            feet.look_below(w.places(), at, velocity, height, &mut |a| w.ask_solid(a));
+        if !self.phone && (self.flies || self.settled_at.is_some()) {
+            let (at, velocity, calm) = (self.camera.at, self.camera.velocity(), w.unsettled() == 0);
+            let send = &mut |a, waits| w.ask_solid(a, waits);
+            feet.look_below(w.places(), at, velocity, height, calm, send);
         }
     }
 
@@ -718,8 +719,8 @@ impl App {
             web_sys::console::warn_1(&e.into());
         }
         feet.set_time(self.clock);
-        feet.load(w.places(), at, self.camera.velocity(), calm, dt, &mut |a| {
-            w.ask_solid(a)
+        feet.load(w.places(), at, self.camera.velocity(), calm, dt, &mut |a, waits| {
+            w.ask_solid(a, waits)
         });
         if self.walking && feet.known() == Known::Nothing {
             return self.choose(raf);

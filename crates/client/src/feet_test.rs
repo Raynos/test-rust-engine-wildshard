@@ -161,7 +161,7 @@ impl Game {
             self.answer(ticket, there);
         }
         let mut new = vec![];
-        let mut send = |a: Ask| new.push(a);
+        let mut send = |a: Ask, _: bool| new.push(a);
         // The picture isn't complete yet.
         self.feet
             .load(&HOME, self.at, velocity, false, self.dt, &mut send);
@@ -520,7 +520,7 @@ fn who_flies_low_falls_at_once_and_who_flies_high_fetches_nothing() {
             }
             let mut new = vec![];
             g.feet
-                .look_below(&HOME, g.at, speed, height, &mut |a| new.push(a));
+                .look_below(&HOME, g.at, speed, height, true, &mut |a, _| new.push(a));
             for a in new {
                 g.asked.push(a);
                 g.under_way.push((now + 0.3, ticket(a), true));
@@ -542,6 +542,20 @@ fn who_flies_low_falls_at_once_and_who_flies_high_fetches_nothing() {
         fell += g.dt;
     }
     assert!(fell < 1.4 && g.feet.counts()[0] == 0, "{fell}");
+}
+
+#[test]
+fn who_runs_isnt_faster_than_the_ground_while_the_picture_still_loads() {
+    // Stripes of 1.5 m, and each answer takes as long as one from a server far away, on a line with much else on it.
+    let stripes: Vec<_> = (0..40).map(|i| i as f32 * 1.5 - 10.0).collect();
+    let stripes: Vec<_> = stripes.iter().map(|x| ground(*x, x + 1.5)).collect();
+    let mut g = Game::new(&stripes, Vec3::Y * 1.7, |_, _| (0.7, true));
+    g.press(Way::Walking);
+    g.go(Vec3::ZERO, 2.2);
+    let held = g.feet.counts()[0];
+    g.go(Vec3::X * 10.0, 5.0);
+    assert!(g.at.pos.x > 20.0, "{}", g.at.pos.x);
+    assert_eq!(g.feet.counts()[0], held);
 }
 
 /// Goes on as `Game::go` does, with a clock, by which decks go.
