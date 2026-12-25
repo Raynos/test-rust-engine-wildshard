@@ -78,11 +78,17 @@ pub mod packing {
     /// A group by the same, written with the coarser groups in view that its slots name. No other group leads into
     /// one of these, so a reader never has to open more than those first.
     pub const LINKED: u8 = 6;
+    /// A tile of `texture_form::EXACT8`: zstd of its 16,384 texels, each as it was. A number of its own, so that a
+    /// reader from before refuses such a tile and doesn't show it as blocks.
+    pub const EXACT: u8 = 7;
 }
 /// `Texture::form`.
 pub mod texture_form {
     /// Tiles of 128 x 128 texels, ASTC 4 x 4.
     pub const ASTC4: u32 = 0;
+    /// The same tiles with one byte a texel: a single channel of numbers, without loss. Shaders read it as red, green and
+    /// blue alike, with 1 in the fourth. Never sRGB, and one layer.
+    pub const EXACT8: u32 = 1;
 }
 /// Bits of `Record::flags` beside those of `group_flags`.
 pub mod record_flags {
@@ -262,6 +268,12 @@ impl Unpacker {
                 let coder = crate::coder::picture::Opener::ours();
                 coder.open(crate::coder::Tables::ours(), stored, &mut self.tile)?;
                 Ok(&self.tile)
+            }
+            packing::EXACT => {
+                self.room.resize(self.room.len().max(crate::PAGE_SIZE), 0);
+                let to = &mut self.room[..crate::PAGE_SIZE];
+                let n = self.zstd.decode_all(stored, to).map_err(|_| Error::Decode("zstd"))?;
+                if n == crate::PAGE_SIZE { Ok(&self.room[..n]) } else { Err(Error::Bad("length of a tile of numbers")) }
             }
             packing::ZSTD => {
                 if self.room.len() < most {

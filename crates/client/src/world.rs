@@ -47,6 +47,7 @@ use crate::loaders::{LOADERS, Loaders};
 use crate::maps;
 use crate::mover::{Pose, pose};
 use crate::needs::{self, SEATS};
+use crate::numbers::Numbers;
 use crate::openings::BESIDE;
 use crate::order::AROUND;
 use crate::packed::Message;
@@ -291,8 +292,10 @@ pub struct World {
     page_part: Vec<u32>,
     /// Copies that somebody has pushed.
     pub pushed: Pushed,
-    /// By ticket: which kind of zone it asked.
-    asked_of: Vec<u32>,
+    /// By ticket: which kind of zone it asked, and for which group or first tile.
+    asked_of: Vec<[u32; 2]>,
+    /// Where tiles of numbers lie.
+    pub numbers: Numbers,
     /// `Params::detail`.
     detail: f32,
     /// `Params::back` and `Params::view`.
@@ -649,7 +652,8 @@ impl World {
             view: p.view,
             page_part: vec![NO_PART; brain.cfg.page_slots as usize],
             pushed: Pushed::new(brain.cfg.page_slots as usize),
-            asked_of: vec![NONE; TICKETS],
+            asked_of: vec![[NONE; 2]; TICKETS],
+            numbers: Numbers::new(brain.cfg.tile_slots, r.pools.sizes.numbers),
             grades: Grades::default(),
             grades_far: Vec::new(),
             grades_wait: false,
@@ -736,6 +740,7 @@ impl World {
         self.loaders.forget(self.turn);
         self.held.fill(None);
         self.pushed.forget();
+        self.numbers.forget();
         self.inbox.borrow_mut().clear();
         self.solid_inbox.borrow_mut().clear();
         self.map_inbox.borrow_mut().clear();
@@ -1508,7 +1513,19 @@ impl World {
             };
             if c.tiles {
                 let from = c.part as u32 * TILE_BYTES;
-                r.pools.write_tile_from(c.slot as u32, bytes, from);
+                let [kind, first] = self.asked_of[c.ticket as usize % TICKETS];
+                let facts = &self.kinds[kind as usize].facts;
+                let numbers = facts.holds_numbers(first + c.part as u32);
+                match self.numbers.came(c.slot, numbers) {
+                    Some(place) => {
+                        if let Err(e) = r.pools.make_numbers(&r.gpu) {
+                            r.gpu.errors.borrow_mut().add(e);
+                        }
+                        r.pools.write_numbers_from(place, bytes, from);
+                    }
+                    None if numbers => {} // no place left, as the table will say
+                    None => r.pools.write_tile_from(c.slot as u32, bytes, from),
+                }
             } else {
                 let from = PAGES_AT as u32 + c.part as u32 * PAGE_BYTES;
                 r.pools.write_page_from(c.slot as u32, bytes, from);
@@ -1527,7 +1544,7 @@ impl World {
                     let at = from + std::mem::offset_of!(format::PageHeader, page) as u32;
                     bytes.subarray(at, at + 4).copy_to(&mut number);
                     [
-                        self.asked_of[c.ticket as usize % TICKETS],
+                        self.asked_of[c.ticket as usize % TICKETS][0],
                         u32::from_le_bytes(number),
                     ]
                 });
@@ -1600,7 +1617,7 @@ impl World {
                 false => a.due_in,
             };
             ask.set(6, rank.into());
-            self.asked_of[a.ticket as usize % TICKETS] = a.content;
+            self.asked_of[a.ticket as usize % TICKETS] = [a.content, a.what];
             self.loaders.ask(a.content, ask);
         }
         for s in self.brain.sooner() {

@@ -1358,16 +1358,17 @@ pub fn renew_as(file: &[u8], form: Form, sources: Option<&[picture::Texels]>) ->
 
 /// The shard's texture tiles, each packed as small as it comes out.
 fn tiles(file: &[u8], sources: Option<&[picture::Texels]>) -> Result<Vec<Pack>, String> {
-    let tiles = {
+    let (tiles, numbers) = {
         let room = aligned(file);
-        let s = Shard::parse(&bytemuck::cast_slice::<u128, u8>(&room)[..file.len()]);
-        s.and_then(|s| s.decode_all_tiles()).map_err(|e| e.to_string())?
+        let s = Shard::parse(&bytemuck::cast_slice::<u128, u8>(&room)[..file.len()]).map_err(|e| e.to_string())?;
+        (s.decode_all_tiles().map_err(|e| e.to_string())?, numbers_in(&s))
     };
     let small = match sources {
         Some(sources) => picture::pack_all(&tiles, sources)?,
         None => (0..tiles.len() / PAGE_SIZE).map(|_| picture::Made::Same).collect(),
     };
-    let pack = |(t, made): (&[u8], picture::Made)| match made {
+    let pack = |((i, t), made): ((usize, &[u8]), picture::Made)| match made {
+        _ if numbers.contains(&(i as u32)) => pack_numbers(t),
         // A picture that repeats may be smaller as it is.
         picture::Made::Small(stored) => {
             let plain = pack(t);
@@ -1376,7 +1377,19 @@ fn tiles(file: &[u8], sources: Option<&[picture::Texels]>) -> Result<Vec<Pack>, 
         picture::Made::Better(blocks) => pack(&blocks),
         picture::Made::Same => pack(t),
     };
-    Ok(tiles.par_chunks(PAGE_SIZE).zip(small).map(pack).collect())
+    Ok(tiles.par_chunks(PAGE_SIZE).enumerate().zip(small).map(pack).collect())
+}
+
+/// The tiles of all textures that hold numbers and not colours.
+fn numbers_in(s: &Shard) -> rustc_hash::FxHashSet<u32> {
+    let of = s.textures.iter().filter(|t| t.form == format::zone::texture_form::EXACT8);
+    let mips = of.flat_map(|t| &s.texture_mips[t.first_mip as usize..][..t.mips as usize]);
+    mips.flat_map(|m| m.first_tile..m.first_tile + m.tiles_x as u32 * m.tiles_y as u32).collect()
+}
+/// A tile of numbers, without loss. In no other way, even if one is shorter: a reader that doesn't know such tiles
+/// has to refuse it.
+fn pack_numbers(tile: &[u8]) -> Pack {
+    Pack { packing: packing::EXACT, stored: zstd::bulk::compress(tile, 19).expect("zstd into memory") }
 }
 
 /// As it lies in memory, which is how the page passes it between its workers.
@@ -1680,10 +1693,20 @@ pub fn same_from(old: &[u8], new: &[u8], form: Form, sources: Option<&[picture::
         .collect::<Result<_, String>>()?;
     let mut u = format::zone::Unpacker::default();
     let tiles = src.s.decode_all_tiles().map_err(text)?;
+    let numbers = numbers_in(&src.s);
     let (mut others, mut kept, mut coarse, mut worst) = (0, 0, 0, picture::Opacity::default());
     let (careful, mut better) = (picture::Careful::default(), 0);
     for (i, t) in tiles.chunks(PAGE_SIZE).enumerate() {
         let new = z.pack(format::zone::TILES, i, &mut u).map_err(text)?;
+        if numbers.contains(&(i as u32)) {
+            if new != t {
+                return Err(format!("texture tile {i} holds numbers, and some are others"));
+            }
+            if let Some(from) = sources.and_then(|s| s.get(i)) {
+                picture::numbers(i, new, from)?;
+            }
+            continue;
+        }
         match sources {
             // Its own form. How far it is off is only said, since the cook made it like that before.
             Some(sources) if new == t && i < sources.len() => {

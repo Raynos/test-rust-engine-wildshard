@@ -394,6 +394,9 @@ pub struct Setup {
 pub struct PoolSizes {
     pub pages: u32,
     pub tiles: u32,
+    /// Tiles of pictures that hold numbers: a byte a texel, as many bytes as the others. Not in `bytes`, since they are only
+    /// made when the first one comes: see `Pools::make_numbers`.
+    pub numbers: u32,
     /// Clusters that may be drawn, before culling.
     pub placed: u32,
     /// Clusters in view. `fill` takes four at a time, in rows of 4,096 workgroups.
@@ -479,6 +482,8 @@ impl PoolSizes {
     pub const LAPTOP: PoolSizes = PoolSizes {
         pages: 49_152,
         tiles: 16_384,
+        // 4 MiB. Brasscap's roads have 121.
+        numbers: 256,
         placed: 393_216,
         seen: 393_216,
         // The list of the streamer, and one for each zone and block of zones.

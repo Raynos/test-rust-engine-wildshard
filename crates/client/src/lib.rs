@@ -33,6 +33,7 @@ pub mod made_up;
 pub mod maps;
 pub mod names;
 pub mod needs;
+pub mod numbers;
 pub mod openings;
 pub mod order;
 pub mod others;

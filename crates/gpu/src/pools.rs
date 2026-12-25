@@ -60,6 +60,9 @@ pub struct Pools {
     tile_origin: js_sys::Object,
     tile_layout: GpuTexelCopyBufferLayout,
     tile_size: GpuExtent3dDict,
+    /// Tiles of numbers, laid out like the others, and how to write there. Not made before the first one comes.
+    numbers: Option<(GpuTexture, GpuTexelCopyTextureInfo)>,
+    numbers_layout: GpuTexelCopyBufferLayout,
     pub(crate) world_layout: GpuBindGroupLayout,
     pub(crate) world: GpuBindGroup,
     /// The same without a picture of the sky, to draw that picture with.
@@ -145,6 +148,31 @@ pub(crate) fn bind(
 const SKY_PICTURE: u32 = 12;
 /// That of the shadow picture.
 const SUN_PICTURE: u32 = 15;
+/// `ws_numbers` in `wgsl/shade.wgsl`.
+const NUMBERS: u32 = 17;
+
+/// The world's bind group with these pictures of the sky and of shadows.
+fn with_pictures(gpu: &Gpu, layout: &GpuBindGroupLayout, parts: &[(u32, JsValue)], pictures: &[JsValue; 2]) -> GpuBindGroup {
+    let mut parts = parts.to_vec();
+    parts.extend([SKY_PICTURE, SUN_PICTURE].into_iter().zip(pictures.clone()));
+    bind(gpu, layout, &parts)
+}
+/// A pool for tiles of numbers, and how shaders see it.
+fn numbers_of(gpu: &Gpu, size: [u32; 3]) -> Result<(GpuTexture, JsValue), String> {
+    let [w, h, layers] = size.map(JsValue::from);
+    let d = obj(&[
+        ("label", "tiles of numbers".into()),
+        ("size", Array::of3(&w, &h, &layers).into()),
+        ("format", "r8unorm".into()),
+        ("usage", (0x2 | 0x4).into()), // COPY_DST | TEXTURE_BINDING
+    ]);
+    let made = gpu.device.create_texture(d.unchecked_ref());
+    let texture = made.map_err(|e| message(&e))?;
+    let d = obj(&[("dimension", "2d-array".into())]);
+    let view = texture.create_view_with_descriptor(d.unchecked_ref());
+    let view = view.map_err(|e| message(&e))?.into();
+    Ok((texture, view))
+}
 
 impl Pools {
     /// The buffers that `crowd.rs` reads: the frame, the pages, what is seen, the copies, and for its light the
@@ -267,6 +295,8 @@ impl Pools {
             ("minFilter", "linear".into()),
         ]);
         let sampler = gpu.device.create_sampler_with_descriptor(d.unchecked_ref());
+        // One texel, until a zone brings numbers.
+        let (_, no_numbers) = numbers_of(gpu, [1; 3])?;
 
         // Room for the sky's picture, and for the mirror, which `ws_screen` will read. The layout
         // is part of every compiled shader, so it has to hold them from the start.
@@ -304,6 +334,7 @@ impl Pools {
                 (14, f, ro),
                 (SUN_PICTURE, f, "depth"),
                 (16, f, "nearer"),
+                (NUMBERS, f, "tiles"),
             ],
         );
         let d = obj(&[
@@ -313,7 +344,7 @@ impl Pools {
         ]);
         let nearer = gpu.device.create_sampler_with_descriptor(d.unchecked_ref());
         let whole = |b: &GpuBuffer| JsValue::from(obj(&[("buffer", b.into())]));
-        let mut world_parts = vec![
+        let world_parts = vec![
                 (0, whole(&frame)),
                 (1, whole(&pages)),
                 (2, whole(&near_pages)),
@@ -329,13 +360,11 @@ impl Pools {
                 (13, empty_picture.clone()),
                 (14, whole(&lamps)),
                 (16, nearer.into()),
+                (NUMBERS, no_numbers),
         ];
         let none = depth_texture(gpu, 1)?.create_view().map_err(|e| message(&e))?;
-        let empty = [(SKY_PICTURE, empty_picture), (SUN_PICTURE, none.into())];
-        world_parts.extend(empty.clone());
-        let world_plain = bind(gpu, &world_layout, &world_parts);
-        world_parts.truncate(world_parts.len() - empty.len());
-        let empty_views = empty.map(|e| e.1);
+        let empty_views = [empty_picture, none.into()];
+        let world_plain = with_pictures(gpu, &world_layout, &world_parts, &empty_views);
         // What each step reads (`ro`) and writes, from binding 3 on; 0 and 1 are the frame
         // and the pages. The buffer that says how much work a step has may only be read by it.
         let rw = "storage";
@@ -420,6 +449,7 @@ impl Pools {
         ]);
         let tile_layout = obj(&[("bytesPerRow", 512.into()), ("rowsPerImage", 32.into())]);
         let tile_size = obj(&[("width", 128.into()), ("height", 128.into())]);
+        let numbers_layout = obj(&[("bytesPerRow", 128.into()), ("rowsPerImage", 128.into())]);
         Ok(Pools {
             sizes,
             queue: gpu.queue.clone(),
@@ -451,6 +481,8 @@ impl Pools {
             tile_origin,
             tile_layout: tile_layout.unchecked_into(),
             tile_size: tile_size.unchecked_into(),
+            numbers: None,
+            numbers_layout: numbers_layout.unchecked_into(),
             world_layout,
             world: world_plain.clone(),
             world_plain,
@@ -474,14 +506,39 @@ impl Pools {
 
     fn show(&mut self, gpu: &Gpu, which: usize, view: Option<JsValue>) {
         self.seen_now[which] = view.unwrap_or_else(|| self.empty_views[which].clone());
-        let mut parts = self.world_parts.clone();
-        parts.extend([SKY_PICTURE, SUN_PICTURE].into_iter().zip(self.seen_now.clone()));
-        self.world = bind(gpu, &self.world_layout, &parts);
+        self.world = with_pictures(gpu, &self.world_layout, &self.world_parts, &self.seen_now);
     }
 
     /// Changes whenever other pages are drawn.
     pub(crate) fn changes(&self) -> u64 {
         self.changes.get()
+    }
+
+    /// Room for tiles of numbers, if there is none yet. Most worlds have no such picture, and take nothing for them.
+    pub fn make_numbers(&mut self, gpu: &Gpu) -> Result<(), String> {
+        if self.numbers.is_some() {
+            return Ok(());
+        }
+        let layers = self.sizes.numbers.div_ceil(TILES_PER_LAYER);
+        let (texture, view) = numbers_of(gpu, [512, 256, layers])?;
+        let to = obj(&[
+            ("texture", (&texture).into()),
+            ("origin", (&self.tile_origin).into()),
+        ]);
+        self.numbers = Some((texture, to.unchecked_into()));
+        for part in self.world_parts.iter_mut().filter(|p| p.0 == NUMBERS) {
+            part.1 = view.clone();
+        }
+        self.world_plain = with_pictures(gpu, &self.world_layout, &self.world_parts, &self.empty_views);
+        self.world = with_pictures(gpu, &self.world_layout, &self.world_parts, &self.seen_now);
+        crate::js::step("memory", (self.bytes() as f64).into());
+        Ok(())
+    }
+
+    /// What it takes of the card's memory now.
+    pub fn bytes(&self) -> u64 {
+        let numbers = self.numbers.is_some() as u64 * self.sizes.numbers as u64;
+        self.sizes.bytes() + numbers * TILE_BYTES as u64
     }
 
     /// Bytes sent to the card so far.
@@ -547,6 +604,22 @@ impl Pools {
             self.tile_to.unchecked_ref(),
             from,
             self.tile_layout.unchecked_ref(),
+            self.tile_size.unchecked_ref(),
+        );
+    }
+
+    /// A tile of numbers into its own pool, from byte `at` of a buffer JavaScript holds.
+    pub fn write_numbers_from(&self, slot: u32, from: &js_sys::Uint8Array, at: u32) {
+        assert!(slot < self.sizes.numbers);
+        let Some((_, to)) = &self.numbers else { return };
+        self.count(TILE_BYTES as usize);
+        self.aim_tile(slot, 0);
+        set(&self.numbers_layout, "offset", &at.into());
+        let queue = self.queue.unchecked_ref::<crate::js::FrameQueue>();
+        let _ = queue.write_texture(
+            to.unchecked_ref(),
+            from,
+            self.numbers_layout.unchecked_ref(),
             self.tile_size.unchecked_ref(),
         );
     }
@@ -702,5 +775,8 @@ impl Pools {
             b.destroy();
         }
         self.tiles.destroy();
+        if let Some((numbers, _)) = &self.numbers {
+            numbers.destroy();
+        }
     }
 }

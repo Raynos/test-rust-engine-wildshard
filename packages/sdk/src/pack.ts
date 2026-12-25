@@ -39,7 +39,7 @@ export interface Material {
 export interface ShaderModule {
   name: string; wgsl: string; hash: string; nodes: number; textures: number; maxOffset: number; usesExtra: string[]; animated: boolean;
 }
-export interface Texture { name: string; w: number; h: number; layers: number; srgb: boolean; wrap: 'repeat' | 'clamp'; rgba: Ref }
+export interface Texture { name: string; w: number; h: number; layers: number; srgb: boolean; wrap: 'repeat' | 'clamp'; rgba: Ref; /** Numbers in one channel, kept without loss. */ exact?: true }
 export interface SunOffset { normal: number; along: number }
 export interface Space {
   name: string; sun: { dir: Vec3; color: Vec3; /** Where the test for its shade starts, in metres: out along the surface's normal, and on towards the sun. */ offset?: SunOffset } | null;

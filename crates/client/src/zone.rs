@@ -11,6 +11,7 @@ use format::world::{
     FAR_TRI_FLAT, FAR_TRI_UNLIT, FarBlock, FarHeader, FarRecord, unpack_far_triangle,
     unpack_triangle,
 };
+use format::zone::texture_form;
 use format::zone::today::Today;
 use format::{
     BAKED, ClipKey, Cluster, GROUND_MIPS, Instance, InstanceRun, MAX_CLUSTER_POINTS,
@@ -946,6 +947,15 @@ const TILE_SIDE: u32 = 120;
 const COARSE_SKY: u32 = 256;
 
 impl Facts {
+    /// Does this tile hold numbers and not colours?
+    pub fn holds_numbers(&self, tile: u32) -> bool {
+        let of = self.textures.iter().filter(|t| t[2] & 4 != 0);
+        let mut mips = of.flat_map(|t| self.mips.iter().skip(t[0] as usize).take(t[1] as usize));
+        mips.any(|&[first, wide, _, size]| {
+            tile.wrapping_sub(first) < wide * (size >> 16).div_ceil(TILE_SIDE)
+        })
+    }
+
     /// The blocks of tiles without which the sky of its first space has no clouds.
     pub fn clouds(&self) -> Vec<u32> {
         let sky = self.spaces.first();
@@ -973,7 +983,8 @@ fn textures(shard: &Shard) -> (Vec<[u32; 4]>, Vec<[u32; 4]>) {
     let pair = |a: u16, b: u16| a as u32 | (b as u32) << 16;
     let rows = shard.textures.iter().map(|t| {
         let size = pair(t.width, t.height);
-        [t.first_mip, t.mips as u32, t.flags & 3, size]
+        let numbers = (t.form == texture_form::EXACT8) as u32;
+        [t.first_mip, t.mips as u32, t.flags & 3 | numbers << 2, size]
     });
     let mips = shard.texture_mips.iter().map(|m| {
         let size = pair(m.width, m.height);

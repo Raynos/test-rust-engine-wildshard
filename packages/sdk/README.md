@@ -185,6 +185,10 @@ own. `boxed` turns each loose piece into a box, which is right for planks and ba
 near to each other, sideways and in height, for ships and beasts. `wshard carries <pack>` writes the shapes to
 `name.carries` beside the pack without a cook, and `build` does it too.
 
+**Pictures of numbers**, such as heights: `exact(texture)` keeps every one of them. It has one channel, the same
+in red, green and blue, and `srgb: false`. Without the mark a picture is packed like a photograph, and
+single texels can be off by half their range where values jump. It costs as much on the card as a picture of colours.
+
 **Textures:** `image('textures/bark.png')`, `paint(w, h, (u, v) => [r, g, b, a])`,
 `pixels(bytes, w, h)` or a `DataTexture`. Say `srgb: false` for normal maps and masks. For
 canvas painting, add `@napi-rs/canvas` to the zone and use `canvasTexture` from

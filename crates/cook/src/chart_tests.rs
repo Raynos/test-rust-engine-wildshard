@@ -354,7 +354,7 @@ fn compressed_tiles_still_show_the_picture() {
         }
     }
     let mips = vec![Mip { w: from.w, h: from.h, texels }];
-    let decoded = Picture { mips, repeat: false, srgb: true, layers: 1 };
+    let decoded = Picture { mips, repeat: false, srgb: true, layers: 1, exact: false };
     for m in [SIGN, WALL] {
         let (plain, _) = compare(&s, &c, &paint, m, 0, None);
         let (packed, bright) = compare(&s, &c, &paint, m, 0, Some(&decoded));

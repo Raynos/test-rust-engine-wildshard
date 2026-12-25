@@ -11,6 +11,7 @@
 struct LampRow { pos: vec3f, range: f32, color: vec3f, live: i32, dir: vec3f, pulse_min: f32, cone: vec2f, pulse_rate: f32, spare: f32 }
 @group(0) @binding(12) var ws_sky_picture: texture_2d<f32>;   // a small picture of nothing but the sky, while there is mist
 @group(0) @binding(14) var<storage, read> ws_lamps: array<LampRow>;
+@group(0) @binding(17) var ws_numbers: texture_2d_array<f32>;   // tiles of numbers, not colours: one channel, no loss
 var<private> ws_lamps_here: vec3u;   // the lamps that reach this cluster, as in SeenRow
 
 struct VertexIn {
@@ -39,10 +40,10 @@ fn ws_own(z: ZoneRow) -> vec2u {
 
 // A texture is cut into 128 x 128 tiles: 120 useful texels and a gutter of 4, so filtering
 // never needs a neighbour. The table holds, in words:
-//   a texture, 4 words:  where its mips start; mips; flags (1 sRGB, 2 repeats); width | height << 16
+//   a texture, 4 words:  where its mips start; mips; flags (1 sRGB, 2 repeats, 4 numbers); width | height << 16
 //   a mip, 4 words:      where its tile entries start; tiles across; first texel x | y << 16;
 //                        width | height << 16
-//   a tile entry:        its slot in the pool, or NONE while it isn't loaded
+//   a tile entry:        its slot in the pool, or NONE while it isn't loaded. Tiles of numbers have a pool of their own
 // The first two begin on a multiple of four, so each is one read. Reads that wait for each other are most of what a
 // leaf costs.
 // While a tile is missing, the next smaller mip stands in.
@@ -59,6 +60,7 @@ fn ws_tile(first_mip: u32, mips: u32, flags: u32, uv: vec2f, want: u32) -> vec4f
       let place = vec2f(f32(slot & 3u), f32((slot >> 2u) & 1u)) * 128.0;
       let spot = (place + corner + texel - vec2f(tile * 120u)) / vec2f(512.0, 256.0);
       if ((flags & 1u) != 0u) { return textureSampleLevel(ws_tiles_srgb, ws_linear, spot, slot >> 3u, 0.0); }
+      if ((flags & 4u) != 0u) { return vec4f(textureSampleLevel(ws_numbers, ws_linear, spot, slot >> 3u, 0.0).rrr, 1.0); }
       return textureSampleLevel(ws_tiles, ws_linear, spot, slot >> 3u, 0.0);
     }
   }
