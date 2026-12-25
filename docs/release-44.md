@@ -40,16 +40,19 @@ village is cooked anew, Signal Dunes gets new shader texts, and the eight other 
 ## In the world
 
 - **The village** is cooked anew, 25.4 MB, with thin straw on its roofs and stacks
-- **Signal Dunes** has new texts for three of its shaders, and nothing else in its file changed: compared part by
-  part with the file that was online. Without that, browsers that read shaders with naga, as Firefox does, would refuse four of its shaders on 44's page and
-  show the land without its own ground and sky. [? 131 of 131 through naga 30.0.0 and 31.0.1]. We haven't seen the page in
-  Firefox on a graphics card: the Firefox we test with, 159.0, gets none
-- The eight other zones have 43's files, byte for byte. [? do they look as in 43]
+- **Signal Dunes** has new texts for three of its shaders, and nothing else in its file changed: compared part by part
+  with the file that was online. Without that, browsers that read shaders with naga, as Firefox does, would refuse four
+  of its shaders on 44's page and show the land without its own ground and sky. All 195 shaders of the page and its ten
+  zones now pass naga 30.0.0 and 31.0.1. We haven't seen the page in Firefox on a graphics card: the Firefox we test
+  with, 159.0, gets none
+- The eight other zones have 43's files, byte for byte. On 44's page they look as they did: 16 places in the eight
+  zones, each beside 43's own picture. Only what moves by itself differs
 - The files of the world end in `-44`. 43's names stay online for one release
 
 ## How it was checked
 
-- [? tests]
+- 887 tests without a graphics card passed and none failed; 8 are left out as always. All 19 test programs that need the
+  card passed too
 - [? 600 walks in each of the ten zones, beside 43's]
 - [? from 43 to 44, in Chrome and in Safari's engine]
 - [? played]
