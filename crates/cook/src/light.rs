@@ -7,6 +7,8 @@ use glam::{Affine3A, Vec3};
 struct Placed {
     mesh: usize,
     to_local: Affine3A,
+    /// False: the sun shines through it, and only the sky doesn't.
+    casts: bool,
 }
 
 /// One thing that casts a shadow: its mesh, and where that stands.
@@ -14,11 +16,12 @@ struct Placed {
 pub struct Thing {
     mesh: usize,
     to_local: Affine3A,
+    casts: bool,
 }
 
 impl Thing {
-    pub fn new(mesh: usize, to_zone: Affine3A) -> Self {
-        Self { mesh, to_local: to_zone.inverse() }
+    pub fn new(mesh: usize, to_zone: Affine3A, casts: bool) -> Self {
+        Self { mesh, to_local: to_zone.inverse(), casts }
     }
 }
 
@@ -55,7 +58,7 @@ impl Stand {
         }
         let placed = casters
             .iter()
-            .map(|c| Placed { mesh: c.mesh, to_local: c.to_zone.inverse() })
+            .map(|c| Placed { mesh: c.mesh, to_local: c.to_zone.inverse(), casts: c.casts })
             .collect();
         Self { placed, nodes, order }
     }
@@ -78,6 +81,8 @@ const LIFT: f32 = 0.02;
 pub struct Caster {
     pub mesh: usize,
     pub to_zone: Affine3A,
+    /// See `Set::casts`.
+    pub casts: bool,
     pub min: Vec3,
     pub max: Vec3,
 }
@@ -98,7 +103,9 @@ impl Shade {
         Self { meshes, spaces, sky, offsets }
     }
 
-    fn blocked(&self, space: usize, origin: Vec3, dir: Vec3, far: f32, but: Option<&Instead>) -> bool {
+    /// `sun`: whether the light comes from there, which some things let through.
+    fn blocked(&self, space: usize, origin: Vec3, dir: Vec3, sun: bool, but: Option<&Instead>) -> bool {
+        let far = if sun { SUN_REACH } else { SKY_REACH };
         let Some(s) = self.spaces.get(space) else { return false };
         let inv = dir.recip();
         let mut stack = [0u32; 64];
@@ -115,7 +122,9 @@ impl Shade {
             if n.count > 0 {
                 for &p in &s.order[n.at as usize..(n.at + n.count) as usize] {
                     let p = &s.placed[p as usize];
-                    if but.is_some_and(|b| b.gone.iter().any(|b| b.mesh == p.mesh && b.to_local == p.to_local)) {
+                    if sun && !p.casts
+                        || but.is_some_and(|b| b.gone.iter().any(|b| b.mesh == p.mesh && b.to_local == p.to_local))
+                    {
                         continue;
                     }
                     // Not made unit length, so distances along the ray stay the same.
@@ -133,6 +142,9 @@ impl Shade {
         }
         // It throws no shade on others, but its own hollows are as dark as those of what it stands for.
         but.is_some_and(|b| {
+            if sun && !b.here.casts {
+                return false;
+            }
             let (o, d) = (b.here.to_local.transform_point3(origin), b.here.to_local.transform_vector3(dir));
             self.meshes[b.here.mesh].blocked(o, d, far, |_| true)
         })
@@ -161,7 +173,7 @@ impl Shade {
             for k in 0..n {
                 let a = k as f32 * 2.4;
                 let d = (sun + (side * a.cos() + up * a.sin()) * 0.012).normalize();
-                if !self.blocked(space, spots[k % spots.len()] + start, d, SUN_REACH, but) {
+                if !self.blocked(space, spots[k % spots.len()] + start, d, true, but) {
                     lit += 1.0 / n as f32;
                 }
             }
@@ -171,7 +183,7 @@ impl Shade {
             let w = d.dot(normal);
             if w > 0.05 {
                 all += w;
-                if !self.blocked(space, spots[k % spots.len()] + lift, d, SKY_REACH, but) {
+                if !self.blocked(space, spots[k % spots.len()] + lift, d, false, but) {
                     open += w;
                 }
             }
@@ -262,7 +274,7 @@ mod tests {
     fn shade(blocks: &[[Vec3; 2]], offset: [f32; 2]) -> Shade {
         let t: Vec<[Vec3; 3]> = blocks.iter().flat_map(|b| block(b[0], b[1])).collect();
         let (min, max) = blocks.iter().fold((Vec3::INFINITY, Vec3::NEG_INFINITY), |a, b| (a.0.min(b[0]), a.1.max(b[1])));
-        Shade::new(vec![Bvh::new(&t)], &[vec![Caster { mesh: 0, to_zone: Affine3A::IDENTITY, min, max }]], vec![offset])
+        Shade::new(vec![Bvh::new(&t)], &[vec![Caster { mesh: 0, to_zone: Affine3A::IDENTITY, casts: true, min, max }]], vec![offset])
     }
     const OUT: f32 = 0.35;
 
