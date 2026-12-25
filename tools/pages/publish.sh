@@ -1,11 +1,12 @@
 #!/bin/bash
 # Puts a built page and a world online with GitHub Pages. Only files that changed are uploaded.
 #
-#   tools/pages/publish.sh [built page] [shard files] [world] [--try] [--people] [--no-card]     (default: dist out all)
+#   tools/pages/publish.sh [built page] [shard files] [world] [--try] [--people] [--no-card] [--gate=<program>]     (default: dist out all)
 #
 # A page that was built for a server where people see each other (docs/people.md) only goes up with --people.
 #
-# With --try it does everything but upload.
+# With --try it does everything but upload. With --gate it does all its checks and then waits, before it uploads anything, until
+# that program, given the folder that goes online, ends with 0.
 #
 # Only the lead runs this: what it uploads is public. The music comes from out/music, or from the folder in MUSIC.
 #
@@ -29,8 +30,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 root=$PWD
-try= people= card=1 rest=()
-for word in "$@"; do if [ "$word" = --try ]; then try=1; elif [ "$word" = --people ]; then people=1; elif [ "$word" = --no-card ]; then card=; else rest+=("$word"); fi; done
+try= people= card=1 gate= rest=()
+for word in "$@"; do if [ "$word" = --try ]; then try=1; elif [ "$word" = --people ]; then people=1; elif [ "$word" = --no-card ]; then card=; elif [ "${word#--gate=}" != "$word" ]; then gate=${word#--gate=}; else rest+=("$word"); fi; done
 set -- ${rest[@]+"${rest[@]}"}
 full() { case "$1" in /*) echo "$1" ;; *) echo "$root/$1" ;; esac; }
 dist=$(full "${1:-dist}") data=$(full "${2:-out}") world=${3:-all}
@@ -173,6 +174,10 @@ REPO=$root node "$work/commit/tools/pages/alone.ts" "$work/site" "$work/data" ||
   exit 1
 }
 if [ -n "$try" ]; then echo "Only tried: nothing is uploaded."; exit 0; fi
+if [ -n "$gate" ]; then
+  echo "All checks passed, $(date +%T). Nothing is uploaded before $gate says yes."
+  until "$gate" "$work/data"; do sleep 20; done
+fi
 
 ls "$work/data" > "$work/site/files.txt"
 # The same bytes in give the same archive out.
