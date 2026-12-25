@@ -581,6 +581,11 @@ mod native {
             }
             return Ok(());
         }
+        if let Some(share) = text("--live-share") {
+            // TRIAL: zones' own shaders reach only this share as far, whatever the pool holds.
+            let share: f32 = share.parse().map_err(|_| "--live-share wants a number")?;
+            stream::shaders::LONGER.store(share.to_bits(), std::sync::atomic::Ordering::Relaxed);
+        }
         if let Some(list) = text("--views") {
             // `cx,cz,x,y,z,yaw;…`: only these, each a first visit.
             for v in list.split(';').filter(|v| !v.is_empty()) {
@@ -592,6 +597,7 @@ mod native {
                 t.say("VIEW", &world.names[world.kind_at(at.cell).unwrap_or(0)], at, 0.0, v[5], still);
                 let ([won, seen, around, near, idle], _) = check::held_for(&t.brain);
                 let s = &t.brain.stats;
+                println!("  LIVE own look until {:.1} m", t.brain.live_reach());
                 println!("  HOLDS shapes in view {} around {around}, near {near}, nobody's {idle}; tiles {:.3} full, needed {}; behind {:.2}; sharp {:.3}", won + seen, s.full[1], s.tiles_needed, s.behind, s.sharp);
                 println!("  land, models, copies: in view / around, each pages, only behind finer, drawn: {:.0?}; near pages in view, behind: {:?}", check::uses(&t.brain), check::near_uses(&t.brain));
                 // And then 20 s more: what is asked for, what changes on the card, and how sharp it stays.
