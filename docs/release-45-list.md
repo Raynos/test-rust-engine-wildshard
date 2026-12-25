@@ -315,6 +315,17 @@ Places where a ride gets caught, found on release 42's files (`eb985ad1`) withou
 
 Yes when the same rides, from the same starts, leave none of them caught.
 
+**A gap behind the camp's awning in Driftwood** where one slides back again and again, but nobody is caught. It lies between
+the striped awning and the cliff, at x -79.5 to -80.3, y 5.0 to 6.5, z 97.9 to 98.2. In the play test of 44 somebody ran
+from the hilltop over the edge near (-75, 11.4, 87.8), fell in behind the awning and pressed on due west against the rock.
+For 14 s they ran up a leaning stone and slid back, about once a second; one jump the same way didn't help, and they never
+tried another way. Counted afterwards on 44's file, without the card: 120 walks from six places in the gap, every other one
+without a jump, and nobody was stuck; the slowest needed 4.9 s. What helps is a stone that is less steep, or the gap closed.
+
+**The camp in Driftwood near (-72, 2.4, 99),** a2f47f70, after the ten pairs: in 9 of those 120 walks somebody got nowhere
+for a while and was set down a little further on; over the whole zone it was 2 of 600. Nobody stays stuck. To find out:
+what holds them there.
+
 **The ladders and climbing walls, all 28 with people who come running.** With 44's walker 1,358 climbs were played on six
 of them; 2 get stuck, 54 never reached the ladder. For 45:
 
