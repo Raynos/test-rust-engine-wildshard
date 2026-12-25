@@ -3,7 +3,7 @@
 //! pipeline: read, check, work out the constants, check again, write it for Metal. Ends with 1 if one is refused. First it tries
 //! a small text that both must refuse, or it would be blind. DUMP=folder writes the texts there.
 //! Built with `cargo build --release` in this folder.
-use gpu::wgsl::{self, Alpha, Uses};
+use gpu::wgsl::{self, Uses};
 
 macro_rules! with {
     ($name:ident, $naga:ident) => {
@@ -60,27 +60,9 @@ fn main() {
             }
         }
     };
-    for alpha in [Alpha::Solid, Alpha::Mask, Alpha::Blend, Alpha::Add] {
-        for bits in 0..Uses::ALL_BITS as u8 {
-            look("engine", format!("{alpha:?} {bits}"), &Uses::from_bits(bits).code(&wgsl::group(&[], alpha)), &[]);
-        }
+    for (name, code, given) in wgsl::own() {
+        look("engine", name, &code, given);
     }
-    look("engine", "sky".into(), &wgsl::sky(None), &[]);
-    let others = [
-        ("heroes", gpu::hero::code()),
-        ("light of a hero", gpu::hero::light_code()),
-        ("crowd", gpu::crowd::code()),
-        ("steps of the crowd", gpu::crowd::steps_code()),
-        ("names", gpu::names::code()),
-        ("what hides", wgsl::cover_draw()),
-        ("pyramid", wgsl::PYRAMID.into()),
-        ("bloom", wgsl::BLOOM.into()),
-        ("tone", wgsl::TONE.into()),
-    ];
-    for (what, code) in others.into_iter().chain(wgsl::cut_steps(&gpu::rows::PoolSizes::LAPTOP)) {
-        look("engine", what.into(), &code, &[]);
-    }
-    look("engine", "cover".into(), &wgsl::cover(), &[("LEAST", 0.05), ("MOST", 9.0)]);
     for path in &files {
         let name = path.rsplit('/').next().unwrap();
         let (_, facts, codes) = client::zone::Zone::open(Box::new(std::fs::read(path).unwrap()), None).unwrap();
@@ -94,6 +76,7 @@ fn main() {
         }
         println!("{name}: {} shaders", codes.len());
     }
-    println!("{all} shaders (the engine's own among them), {} zone files; naga 30.0.0 refuses {}, naga 31.0.1 refuses {}", files.len(), bad[0], bad[1]);
+    let own = wgsl::own().len();
+    println!("{all} shaders, {own} of the engine and {} of {} zones; naga 30.0.0 refuses {}, naga 31.0.1 refuses {}", all - own, files.len(), bad[0], bad[1]);
     std::process::exit((bad != [0, 0]) as i32);
 }

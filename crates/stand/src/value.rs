@@ -497,6 +497,11 @@ impl JsString {
     pub fn length(&self) -> u32 {
         self.0.text().map_or(0, |s| s.encode_utf16().count() as u32)
     }
+    /// The first place alone, as in the browser. There `$` in `to` would mean something, so nobody may write one.
+    pub fn replace(&self, from: &str, to: &str) -> JsString {
+        debug_assert!(!to.contains('$'));
+        self.0.text().map_or_else(|| self.clone(), |s| s.replacen(from, to, 1).into())
+    }
 }
 impl From<&str> for JsString {
     fn from(s: &str) -> JsString {

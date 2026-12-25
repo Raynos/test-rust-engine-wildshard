@@ -413,6 +413,42 @@ fn join(shaders: &[ZoneShader], sky: Option<&ZoneShader>, entry: &str) -> String
     out
 }
 
+/// Every text that the engine makes a module of by itself: its name, the text, and values for the constants that the page
+/// works out from the card. A check that asks all browsers asks for these. What makes a new module belongs in here.
+pub fn own() -> Vec<(String, String, &'static [(&'static str, f64)])> {
+    use crate::rows::PoolSizes;
+    let mut all: Vec<(String, String, &'static [(&'static str, f64)])> = Vec::new();
+    let mut put = |name: String, code: String| all.push((name, code, &[]));
+    for bits in 0..Uses::ALL_BITS as u8 {
+        for alpha in [Alpha::Solid, Alpha::Mask, Alpha::Blend, Alpha::Add] {
+            put(format!("painted look, {alpha:?}, uses {bits}"), Uses::from_bits(bits).code(&group(&[], alpha)));
+        }
+    }
+    put("sky".into(), sky(None));
+    put("heroes".into(), crate::hero::code());
+    put("light of a hero".into(), crate::hero::light_code());
+    put("a hero's picture, halved".into(), crate::hero::HALVE.into());
+    put("crowd".into(), crate::crowd::code());
+    put("steps of the crowd".into(), crate::crowd::steps_code());
+    put("names".into(), crate::names::code());
+    put("what hides".into(), cover_draw());
+    put("pyramid".into(), PYRAMID.into());
+    put("bloom".into(), BLOOM.into());
+    put("tone".into(), TONE.into());
+    for (pools, sizes) in [
+        ("large", PoolSizes::LAPTOP),
+        ("middle", PoolSizes::MIDDLE),
+        ("small", PoolSizes::SMALL),
+        ("tiny", PoolSizes::TINY),
+    ] {
+        for (step, code) in cut_steps(&sizes) {
+            put(format!("{step}, {pools} pools"), code);
+        }
+    }
+    all.push(("cover".into(), cover(), &[("LEAST", 0.05), ("MOST", 9.0)]));
+    all
+}
+
 /// Names a group by its code (FNV-1a, 64 bits). The cook may supply a stronger hash.
 pub fn content_hash(wgsl: &str) -> u64 {
     wgsl.bytes().fold(0xcbf2_9ce4_8422_2325, |h, b| {
@@ -619,28 +655,11 @@ mod tests {
 
     #[test]
     fn every_shader_of_the_engine_becomes_a_pipeline() {
-        let mut all = vec![
-            ("heroes", crate::hero::code()),
-            ("light of a hero", crate::hero::light_code()),
-            ("crowd", crate::crowd::code()),
-            ("steps of the crowd", crate::crowd::steps_code()),
-            ("names", crate::names::code()),
-            ("what hides", cover_draw()),
-            ("pyramid", PYRAMID.into()),
-            ("bloom", BLOOM.into()),
-            ("tone", TONE.into()),
-        ];
-        all.extend(cut_steps(&crate::rows::PoolSizes::LAPTOP));
-        for uses in (0..Uses::ALL_BITS as u8).map(Uses::from_bits) {
-            all.push(("sky", uses.code(&sky(None))));
-            for alpha in [Alpha::Solid, Alpha::Mask, Alpha::Blend, Alpha::Add] {
-                all.push(("painted look", uses.code(&group(&[], alpha))));
-            }
+        let all = own();
+        assert_eq!(all.len(), 64, "a text more or less than before: is every one that the engine makes a module of in `own`?");
+        for (name, code, given) in all {
+            pipeline(&code, given).unwrap_or_else(|e| panic!("{name}: {e}"));
         }
-        for (name, code) in all {
-            pipeline(&code, &[]).unwrap_or_else(|e| panic!("{name}: {e}"));
-        }
-        pipeline(&cover(), &[("LEAST", 0.05), ("MOST", 9.0)]).unwrap();
         // And it sees the fault that naga has with a constant and part of a vector: four looks of Signal Dunes had it.
         let fault = "@fragment fn fs(@builtin(position) p: vec4f) -> @location(0) vec4f {
   let w = vec2f(0.94, 0.342);
