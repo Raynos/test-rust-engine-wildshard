@@ -1059,9 +1059,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_the_open_sky_of_named_zones_is_undimmed() {
+    fn only_zones_with_a_look_get_their_own_shade() {
         assert_eq!(light_of("signal-dunes", 0)[0], 1.0);
         assert_eq!(light_of("signal-dunes", 1)[0], 0.0, "the Undercroft");
+        assert_eq!(light_of("village", 0)[0], 2.0);
         assert_eq!(light_of("pine-hollow", 0)[0], 0.0);
     }
     use crate::rooms::{News, Rooms, Want};

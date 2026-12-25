@@ -370,16 +370,17 @@ fn far_errors(layout: &Layout) -> Vec<f32> {
     layout.far.iter().map(|f| f.header.error).collect()
 }
 
-/// Zones whose original lights things in the shade with all the light of sky and ground, however little sky
-/// they see: a plain hemisphere light, which nothing dims. The cook's share of open sky made walls there up to
-/// eight times too dark. It holds for a zone's first space, under the open sky; caves and vaults are spaces of
-/// their own and stay as they are. A zone comes onto this list after a look at it beside its original.
-const OPEN_SKY: [&str; 1] = ["signal-dunes"];
+/// How a zone's original lights what is in the shade, for zones that had a look beside it. All others dim the
+/// light of sky and ground, together, by the share of open sky that the cook found.
+/// 1: a plain hemisphere light, which nothing dims.
+/// 2: the sky's light by the share of sky that is seen, and the light off the ground on top of it.
+/// It holds for a zone's first space, under the open sky. Caves and vaults are spaces of their own and stay.
+const SHADE: [(&str, f32); 2] = [("signal-dunes", 1.0), ("village", 2.0)];
 
 /// `ZoneRow::light` of a zone's space.
 fn light_of(zone: &str, space: usize) -> [f32; 4] {
-    let open = space == 0 && OPEN_SKY.contains(&zone);
-    [open as u32 as f32, 0.0, 0.0, 0.0]
+    let known = SHADE.iter().find(|s| space == 0 && s.0 == zone);
+    [known.map_or(0.0, |s| s.1), 0.0, 0.0, 0.0]
 }
 
 /// `bounds` is the box round the whole zone.
