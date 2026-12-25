@@ -83,6 +83,10 @@ fn place(@builtin(global_invocation_id) id: vec3u) {
 
   let at = ws_from_eye(inst, ball.xyz);
   if (!ws_ball_in_view(at, ball.w * big + 2.0)) { return; }   // a shader may move a point 2 m
+  // A tree's coarser crown stands inside its full one, and its shader hides it up to there. It isn't even drawn while all of it is
+  // nearer. Painted steps no shader can hide, so from where they begin it is drawn as ever.
+  let shown = min(f32(ws_pages[spot.run + 1u] >> 24u) * 2.0, ws_frame.blend.y);
+  if (length(at) + ball.w * big + 2.0 < shown) { return; }
   if (ws_hidden(at, ball.w * big + 2.0)) { atomicAdd(&ws_chores_next.hidden, 1u); return; }
 
   // Shrinking away doesn't change which detail it asks for: that goes by its full size.
