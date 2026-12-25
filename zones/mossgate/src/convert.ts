@@ -212,7 +212,7 @@ export function convert(room: Room, zone: Zone, land: Land, ground: SurfaceMater
       before = first;
     });
     const race = streamAt({ pos: [...pos], index: [...index], cols: COLS });
-    const pool = ([x, z]: readonly number[], r: number, y: number, murk: number): void => sheet(x - r, z - r, x + r, z + r, y, murk, poolOf((a, b) => H.h(a, b), [x, z], r, y), runsDown(race, y));
+    const pool = ([x, z]: readonly number[], r: number, y: number, murk: number): void => sheet(x - r, z - r, x + r, z + r, y, murk, poolOf((a, b) => H.h(a, b), [x, z], r, y), runsDown(race, y, (a, b) => H.h(a, b)));
     pool(P.pond, 12.5, POND_Y, .05); pool(P.millpond, 27, MILLPOND_Y, .12); pool(P.tarn, 22, TARN_Y, 0);
     sheet(40, 40, 250, 250, BOG_WATER_Y, 1, () => true);
     const g = new BufferGeometry(); g.setAttribute('position', new BufferAttribute(Float32Array.from(pos), 3)); g.setAttribute('uv', new BufferAttribute(Float32Array.from(uv), 2)); g.setAttribute('aDepth', new BufferAttribute(Float32Array.from(deep), 3)); g.setIndex(index); g.computeVertexNormals();

@@ -4,7 +4,7 @@
 export interface Ribbon { pos: readonly number[]; index: readonly number[]; cols: number }
 
 /** Metres over which a pond runs down to the stream. */
-const RUN = 1.2, UNDER = .02;
+const RUN = 1.2, UNDER = .02, FILM = .03;
 
 /** The stream's water at a place: its height if it is there, else how far off its nearest edge is and how high that is. */
 export function streamAt({ pos, index, cols }: Ribbon): (x: number, z: number) => { on: boolean; far: number; y: number } {
@@ -26,14 +26,11 @@ export function streamAt({ pos, index, cols }: Ribbon): (x: number, z: number) =
   };
 }
 
-/**
- * The pond's water at a place beside the stream: `level` further off. Where a bank stands higher than the way down, the water goes on under it, and the shore
- * is where the two meet. Laid on the land there, point by point, it came through between the points and the shore ran in teeth.
- */
-export function runsDown(at: ReturnType<typeof streamAt>, level: number): (x: number, z: number) => { y: number; gone: boolean; near: boolean } {
+/** The pond's water at a place beside the stream: `level` further off, on the land where that is higher than the way down. */
+export function runsDown(at: ReturnType<typeof streamAt>, level: number, land: (x: number, z: number) => number): (x: number, z: number) => { y: number; gone: boolean; near: boolean } {
   return (x, z) => {
     const s = at(x, z); if (s.on) return { y: Math.min(level, s.y - UNDER), gone: true, near: true };
-    const t = Math.min(1, s.far / RUN), low = Math.min(level, s.y - UNDER);
-    return { y: low + (level - low) * t * t * (3 - 2 * t), gone: false, near: s.far < RUN };
+    const t = Math.min(1, s.far / RUN), low = Math.min(level, s.y - UNDER), y = low + (level - low) * t * t * (3 - 2 * t);
+    return { y: Math.max(y, Math.min(level, land(x, z) + FILM)), gone: false, near: s.far < RUN };
   };
 }
