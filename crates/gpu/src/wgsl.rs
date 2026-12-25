@@ -413,12 +413,20 @@ fn join(shaders: &[ZoneShader], sky: Option<&ZoneShader>, entry: &str) -> String
     out
 }
 
-/// Every text that the engine makes a module of by itself: its name, the text, and values for the constants that the page
-/// works out from the card. A check that asks all browsers asks for these. What makes a new module belongs in here.
-pub fn own() -> Vec<(String, String, &'static [(&'static str, f64)])> {
+/// A shader of the engine's own.
+pub struct Own {
+    pub name: String,
+    pub code: String,
+    /// Values for the constants that the page works out from the card.
+    pub given: &'static [(&'static str, f64)],
+}
+
+/// Every text that the engine makes a module of by itself. A check that asks all browsers asks for these. What makes a new
+/// module belongs in here.
+pub fn own() -> Vec<Own> {
     use crate::rows::PoolSizes;
-    let mut all: Vec<(String, String, &'static [(&'static str, f64)])> = Vec::new();
-    let mut put = |name: String, code: String| all.push((name, code, &[]));
+    let mut all = Vec::new();
+    let mut put = |name, code| all.push(Own { name, code, given: &[] });
     for bits in 0..Uses::ALL_BITS as u8 {
         for alpha in [Alpha::Solid, Alpha::Mask, Alpha::Blend, Alpha::Add] {
             put(format!("painted look, {alpha:?}, uses {bits}"), Uses::from_bits(bits).code(&group(&[], alpha)));
@@ -445,7 +453,7 @@ pub fn own() -> Vec<(String, String, &'static [(&'static str, f64)])> {
             put(format!("{step}, {pools} pools"), code);
         }
     }
-    all.push(("cover".into(), cover(), &[("LEAST", 0.05), ("MOST", 9.0)]));
+    all.push(Own { name: "cover".into(), code: cover(), given: &[("LEAST", 0.05), ("MOST", 9.0)] });
     all
 }
 
@@ -657,7 +665,7 @@ mod tests {
     fn every_shader_of_the_engine_becomes_a_pipeline() {
         let all = own();
         assert_eq!(all.len(), 64, "a text more or less than before: is every one that the engine makes a module of in `own`?");
-        for (name, code, given) in all {
+        for Own { name, code, given } in all {
             pipeline(&code, given).unwrap_or_else(|e| panic!("{name}: {e}"));
         }
         // And it sees the fault that naga has with a constant and part of a vector: four looks of Signal Dunes had it.

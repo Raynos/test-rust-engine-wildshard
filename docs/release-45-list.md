@@ -243,17 +243,17 @@ advises to reload, the app to get it anew.
 
 **Shaders that only some browsers take.** Firefox and the Mac app read our shaders with a library called naga. It refuses
 some correct ones while it makes a pipeline, though it reads and checks the same text without complaint: 4 of 131 in 44,
-all in Signal Dunes, cured there in the zone's own text. A zone by somebody else can hit the same fault. The page's half
-of the cure and the first and third check are on the branch `nooverride44`, not built yet. Three checks, each through
-naga the whole way that a pipeline goes:
+all in Signal Dunes, cured there in the zone's own text. A zone by somebody else can't hit this fault any more: the page's
+shaders have no `override` in them now, the word that sets it off. Three checks, each through naga the whole way that a
+pipeline goes:
 
-1. **In the release checks:** every shader of all ten zones, with each version of naga that Firefox and the app use. By
-   hand for 44. Yes when the checks for a release run it by themselves, it says 0 refused, and it first refuses a small text
-   that has the fault. The old files of Signal Dunes can't show that any more: with the page's half of the cure they pass.
-2. **In the cook:** a shader that naga refuses is an error. Yes when a zone with such a shader isn't cooked, the message
-   names the shader and the line in the author's own text, and all ten zones still cook.
-3. **In the unit tests of `crates/gpu`:** the engine's own shaders, `cover.wgsl` with its two constants among them. Yes when
-   the test is green, and turns red with the old constant beside a shader that hits the fault.
+1. **In the release checks:** `tools/nagaboth` takes a release's data folder and reads every shader of its zones and the 64
+   of the engine, with both versions of naga that Firefox and the app use. Before that it must refuse a small text that has
+   the fault. Yes when the checks for 45 run it by themselves and it says 195 shaders and 0 refused.
+2. **In the cook:** a shader that naga refuses is an error, which names the shader and the line in the author's own text.
+   Yes when all ten zones still cook.
+3. **In the unit tests of `crates/gpu`:** done. The engine's own shaders stand in one list, `wgsl::own`, `cover.wgsl` with
+   its two constants among them. The test fails when a text is refused, or when the list gets longer or shorter.
 
 **The shore of Mossgate's pond** (`7d2074f5`) needs a cook of the zone and its proof. Yes when no water ends over open
 ground there and the walks along the shore are as good as online.

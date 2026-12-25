@@ -60,7 +60,7 @@ fn main() {
             }
         }
     };
-    for (name, code, given) in wgsl::own() {
+    for wgsl::Own { name, code, given } in wgsl::own() {
         look("engine", name, &code, given);
     }
     for path in &files {
