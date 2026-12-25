@@ -32,6 +32,20 @@ fn is_zone_file(start: &[u8]) -> bool {
     start.get(8..10) == Some(&ZONE_MAJOR.to_le_bytes())
 }
 
+/// The page looks for "has changed since this world was made": then it loads itself anew, once for each world.
+pub fn changed(url: &str) -> String {
+    format!("{url} has changed since this world was made: cook the world again")
+}
+
+/// What stopped a file from being opened. One of a newer release, by its number or by the program that made its tables,
+/// counts as one that has changed: this page can't read it, and the page that can is online by then.
+pub fn or_changed(url: &str, why: String) -> String {
+    match why.ends_with(" not supported") || why.contains(crate::links::WANTED) {
+        true => format!("{url} has changed since this world was made, by a newer version ({why})"),
+        false => why,
+    }
+}
+
 /// Bytes at an address that records can start at.
 fn aligned(bytes: &[u8]) -> Vec<u32> {
     let mut words = vec![0u32; bytes.len().div_ceil(4)];
@@ -223,5 +237,28 @@ impl Start {
     /// The words of the front, how many bytes of them count, and what finds the packs.
     pub fn into_parts(self) -> (Vec<u32>, usize, Option<Box<Today>>) {
         (self.words, self.len, self.today)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_file_of_a_newer_release_counts_as_changed() {
+        let url = "./data/village.wshard";
+        // A number that no reader knows yet, on a whole front.
+        let mut start = vec![0u8; 64 << 10];
+        start[..8].copy_from_slice(&format::MAGIC);
+        start[8..10].copy_from_slice(&9u16.to_le_bytes());
+        let why = front_len(&start).unwrap_err().to_string();
+        assert!(way(&start).unwrap().is_none() && Start::of(&start).is_err());
+        let said = or_changed(url, why);
+        // What web/loading.js looks for.
+        assert!(said.contains("has changed since this world was made, by a newer version"), "{said}");
+        let tables = format!("the tables of {url}: {}", crate::links::WANTED);
+        assert!(or_changed(url, tables).contains("by a newer version"));
+        let broke = "./data/village.wshard ends too early".to_string();
+        assert_eq!(or_changed(url, broke.clone()), broke);
     }
 }

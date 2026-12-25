@@ -913,7 +913,7 @@ async fn bring_plants(loader: &Loader, bare: &Bare, name: &str) -> Result<(Zone,
     let start = file.start.map(|s| s.0);
     let start = start.ok_or_else(|| format!("{url} ends too early"))?;
     if start.hash != bare.hash {
-        return Err(changed(&url));
+        return Err(front::changed(&url));
     }
     for (number, part) in sealed(FRONT, &file.bytes) {
         loader.keep(kind, number, &part);
@@ -983,7 +983,7 @@ async fn open_front(
             fetch(scope, &url, steps, &mut file).await?;
             let (start, pieces) = file.start.ok_or_else(|| format!("{url} ends too early"))?;
             if start.hash != *hash {
-                return Err(changed(&url));
+                return Err(front::changed(&url));
             }
             let kept = Kept::new(kind, reader.clone(), pieces, start.size);
             let cut = match file.way {
@@ -1094,10 +1094,6 @@ async fn open_front(
         cached,
         ahead,
     })
-}
-
-fn changed(url: &str) -> String {
-    format!("{url} has changed since this world was made: cook the world again")
 }
 
 /// Opens a zone from its whole file.
@@ -1689,9 +1685,10 @@ impl Loader {
         steps.about(kind);
         let url = format!("./data/{name}.wshard");
         let opened = match hash.as_ref().filter(|_| in_pieces) {
-            Some(hash) => open_front(self, steps, kind, &name, hash).await?,
-            None => open_whole(self, steps, &name, hash.as_ref()).await?,
+            Some(hash) => open_front(self, steps, kind, &name, hash).await,
+            None => open_whole(self, steps, &name, hash.as_ref()).await,
         };
+        let opened = opened.map_err(|e| front::or_changed(&url, e))?;
         let again = self.closing.borrow().was_open(kind as u32);
         let fetched = [
             ("bytes", (opened.bytes as f64).into()),
@@ -1702,7 +1699,7 @@ impl Loader {
             steps.tell("fetched", obj(&fetched).into());
         }
         if hash.is_some_and(|h| h != opened.held.zone.hash()) {
-            return Err(changed(&url));
+            return Err(front::changed(&url));
         }
         let groups = opened.codes.iter();
         let groups = groups.map(|c| JsValue::from(steps::group_name(c)));
@@ -1995,7 +1992,7 @@ async fn open(
             fetch(scope, url, &steps, &mut file).await?;
             let (size, world_size) = (file.size, file.size as u64);
             steps.tell("world", (world_size as f64).into());
-            let odd = |e: String| format!("{url}: {e}");
+            let odd = |e: String| front::or_changed(url, format!("{url}: {e}"));
             let (file, size) = unpacked_words(file.whole(), size).map_err(odd)?;
             let world = layout::from_world(&bytemuck::cast_slice(&file)[..size]);
             drop(file);

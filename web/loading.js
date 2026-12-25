@@ -534,7 +534,7 @@
         if (next) next.start(); else p.lay.start();
       }
       renewed.add(name);
-      unknown ||= /version \d+\.\d+ not supported/.test(why);
+      unknown ||= /by a newer version/.test(why);
       sayRenewed();
     },
     /** It gives that version again, so the rest of the file still comes. */
@@ -1218,6 +1218,7 @@
     [/the pools need/, "This graphics chip can't open the world yet", ["The world needs larger pieces of graphics memory than this chip gives. That is so on many phones, and nothing you set here changes it.", "Open this page on a computer."]],
     [/no room for the pools/, "This graphics card has too little room", ["The world needs more memory than this card or this browser gives.", "Close other programs and pages that draw a lot."]],
     [/^(?!.*(HTTP status|MIME)).*(CompileError|WebAssembly)/i, "This browser is too old", ["It can't read the engine's code.", BROWSER]],
+    [/has changed since this world was made, by a newer version/, "A new version of the world is here", ["This page is of the version before it. Open it again.", "If it says the same again, wait ten minutes: until then the old page may still come from the browser or the server."]],
     [/has changed since this world was made/, "The files don't fit together", ["A zone was made again after the world file. Open this page again; if that doesn't help, make the world file again."]],
     [/no room on disk for whole zone files/, "This page needs room on the disk", ["A private window doesn't give it. Open this page in a normal window.", "In a normal window: close other tabs with this page, make about 1 GB of room on the disk, and open this page again."]],
     [/wshard.*status 404/, "A zone file is missing", ["The world names a zone that isn't on the server. Make that zone, or make the world file again without it."]],
