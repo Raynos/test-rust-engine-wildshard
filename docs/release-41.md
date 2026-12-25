@@ -60,6 +60,8 @@ Sky Reach's abyss is left out: who falls into it on 40 or 41 is put back at its 
 - **Driftwood:** a way out of the Deep first, then the ledge at the Maelstrom's throat
 - **The sea of cloud round the world, and its wall.** Still missing: its price, Safari's start, the dive and the
   pictures of the wall
+- **The small sky:** the smooth parts of the sky come from a small picture, the rest in full. Still missing: a price that
+  counts
 - **Room for everything that hides what lies behind it.** Full places have more of it than there is room for, so too much
   is drawn there. Still missing: a price that counts, and a check of fast turns that can judge it
 - **The small files for winds, water, lifts and ways are kept by the page like everything else.** Today only the browser
