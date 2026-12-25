@@ -39,10 +39,10 @@ pub fn number(from: &mut impl Source) -> Option<u32> {
     Some(u32::from_le_bytes(n))
 }
 
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", feature = "native"))]
 pub use browser::{Message, message_of, to_message};
 
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", feature = "native"))]
 mod browser {
     use js_sys::Uint8Array;
 

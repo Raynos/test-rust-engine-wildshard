@@ -4,7 +4,7 @@
 //! disk goes to that worker as it is.
 
 use std::cell::{Cell, OnceCell, Ref, RefCell};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::collections::btree_map::Entry;
 use std::rc::Rc;
 
@@ -219,6 +219,8 @@ pub struct Fetcher {
     came: Cell<f64>,
     since: Cell<f64>,
     running: Cell<u32>,
+    /// Kinds of which the page knows that a piece can't be read. Once for each is enough.
+    unread: RefCell<BTreeSet<usize>>,
     /// The loading screen was told that the line broke.
     broke: Cell<bool>,
     /// By kind, the start of a piece that is here already: see `says::ADD`.
@@ -291,6 +293,7 @@ impl Fetcher {
             came: Cell::new(0.0),
             since: Cell::new(0.0),
             running: Cell::new(0),
+            unread: RefCell::default(),
             broke: Cell::new(false),
             ahead: RefCell::default(),
             answers: RefCell::default(),
@@ -983,8 +986,12 @@ impl Fetcher {
 
     /// One piece can't be had, and the rest of its file can.
     fn give_up_one(&self, kind: usize, piece: usize) {
-        let url = &self.sources.borrow()[kind].url;
+        let url = self.sources.borrow()[kind].url.clone();
         web_sys::console::error_1(&format!("{url}: piece {piece} stays broken").into());
+        if self.unread.borrow_mut().insert(kind) {
+            self.steps.about(kind);
+            self.steps.tell("unread", url.into());
+        }
         self.tell_broken(kind, piece);
     }
 
