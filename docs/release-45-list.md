@@ -14,10 +14,10 @@ December, 15:45, and those who do the work haven't confirmed them yet. What isn'
 | Engine and page: last change on main | 26 December, 22:00 |
 | Zones: last cooked file ready | 27 December, 09:00 |
 | All checks on the final files | 27 December, 09:00 to 15:00 |
-| Online | 27 December, 16:00 |
+| Online | 27 December, 17:15 |
 
 The 48 hours without a new error begin anew with each release. 44.1 went online on 25 December at 17:12, so they run
-until 27 December at 17:12. So 45 either waits until then, an hour and a quarter longer than planned above, or that box in [DONE.md](DONE.md) starts over with 45.
+until 27 December at 17:12, and 45 goes up right after. Earlier only for a hole or a fall.
 
 **First, the headline.** It gets the graphics card and the processor before everything else.
 
@@ -116,17 +116,19 @@ boughs gives back in the forest.
 **Their shade on the land.** In the film the grass by the path lies in half sun. That shade is no cloud's: it is a noise
 pattern over the ground, its broadest patches about 240 m wide, and it takes away up to half the sunlight. The Village's
 own shaders get the same pattern at the same depth, standing still, and darken each surface by the sun's share of its
-light; the cook then carries it into the far land. Not cooked and not built yet. Yes when
+light; the cook then carries it into the far land. Cooked on 25 December, price not measured yet. Yes when
 
 - the grass by the path lies in half sun like the film's, in a picture from the same camera;
 - near and far land match, with no edge where one becomes the other;
 - its price and the clouds' together stay within the clouds' bar;
 - people and animals in the shade don't stand out. They don't darken with it, so this needs a picture of its own.
 
-On paper there is room for it without another read on the ground: the fourth channel of the land's colour picture is
-empty, and the shader reads that picture anyway. The mask's four channels are all taken. Grass, houses and trees don't
-read that picture, so they need the pattern some other way. Open: what a fourth channel does to the picture's size and
-to the cook, which may take it for opacity.
+It is in the fourth channel of the land's colour picture and in the colour of all that grows, so nothing is read twice.
+Where corn grows it is a third weaker. Houses, trees, people and animals don't get darker. By the path, in a trial before
+the cook, eleven spots of grass and path are 0.85 to 1.25 times as bright as in the film; 44 had 1.21 to 2.04. From the
+air the cooked land's lower half has a brightness of 0.152, the film 0.136, 44 0.218. Up close neither the two houses in
+the darkest patches nor the windmill stands out. Open: the price, people and animals in the shade, and the path on the
+cooked file.
 
 **In front of the big house** two things differ from the trailer, seen in the last three seconds of the walk-in film. The
 barrel and the basket stand to the right of the red door and the bench to its left; in the trailer it is the other way
@@ -160,6 +162,8 @@ is the only one isn't known. Yes when both hold beside the film's picture from t
 First numbers, from 43's first village at the same camera: at nine spots of grass it is 1.3 to 4 times as bright as in the
 film, on the path itself 1.7 to 1.8 times. By the film's formula nearly all these spots lie in half sun, which explains
 at most twice. So the path may be the shade alone, and the grass has a second cause.
+With the shade, in a trial before the cook, the nine spots are 0.85 to 1.25 times as bright as in the film. So most of it was
+the shade, and no second cause has to be looked for now. The grass is still a little more even than the film's.
 
 **The haystack's loose stalks come in bursts.** For the Village's next repack. Seen from afar the stalks sink into the
 heap in five shares, each over 11 to 15 m of the way. But a share lies just under the skin for nearly all of that, and
@@ -349,9 +353,10 @@ of them; 2 get stuck, 54 never reached the ladder. For 45:
 - The place beside `eyrie-3`, (-116.7, 66.0, -203.1), holds nobody: 0 of 9 people put down there are stuck.
 - Of the 14 others that people came running to, 11 have nobody wrong. `wallA` 9 of 308, `dl_chamber` 2 of 56 and `walk_3`
   1 of 100 are open.
-- **On the way up with W and a sideways key held** 24 hang (`walk_1` 11, `walk_6` 2, `hw_scramble` 11) and 40 go in circles
-  (`snow-1` 20, `snow-3` 20), with the cured walker. Whether it is the same with 44's is being counted. If the cure made
-  it worse, that is mended first.
+- **On the way up with W and a sideways key held** 24 of 5,544 tries hang under something that juts out (`walk_1` 11,
+  `walk_6` 2, `hw_scramble` 11) and 40 go in circles (`snow-1` 20, `snow-3` 20). With 44's walker it was 39 and 40, so the
+  cure made nothing worse: the 15 on `eyrie-3` are gone. S or a jump frees each who hangs, and any key each who circles.
+  The 24 begin at only three places, all at a wall's very edge. First the hangs, then the circles.
 
 Yes when all 28 are played by people who come running and nobody gets stuck on any of them, and then the film.
 

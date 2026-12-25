@@ -12,11 +12,12 @@ Under the title of each open box stands who has it, when its proof will be in
 this file, and the one thing it still needs. An hour is a plan, not a promise.
 "Missing" says more, where there is more to say.
 
-Online is release 44 since 25 December, 15:35: page `afe310fd`, engine
-`8880352b`. The Village has a new file. Signal Dunes differs from 43 only in
-three shader texts, so walks, climbs, holes and sizes counted there still
-count. The other eight zones have release 42's files, byte for byte. A number
-from an older release says so.
+Online is release 44.1 since 25 December, 17:12, with release 44's page
+`afe310fd` and engine `8880352b`. Only Driftwood's file is new in it, and in
+that only the texts of five shaders. Release 44 had a new Village, and three new
+shader texts in Signal Dunes. So what was counted in Driftwood and Signal Dunes
+about walks, climbs, rides, water and holes still counts. The other seven zones
+have release 42's files, byte for byte. A number from an older release says so.
 
 ## Speed
 
@@ -29,25 +30,26 @@ from an older release says so.
       Missing: 3 ms. Release 40 took 9.96 ms there, from one pair only. Nobody
       has measured this corner since.
 - [ ] **120 FPS over the whole world.**\
-      Who: Prices, then Jake. When: no hour yet; the wood and the camp come
-      first. Needs: both places under 8.3 ms; then it waits for Jake: the yes
-      to a window.\
+      Who: Prices, then Jake. When: no hour yet; Pine Hollow's wood comes
+      first. Needs: the wood under 8.3 ms; then it waits for Jake: the yes to a
+      window.\
       Proof: a 10-minute flight through all ten zones in a visible Chrome
       window on the M5 Max, with at most 1 frame in 1,000 late. Needs Jake's
       yes for the window.
-      Missing: Jake's yes, and the flight. Two places are too slow for it: when
-      last measured, Pine Hollow's wood took 11.5 ms and Driftwood's camp 12.6.
-      They are the headline of release 45.
+      Missing: Jake's yes, and the flight. Pine Hollow's wood is too slow for
+      it: 11.5 ms when last measured. Driftwood's camp has come down from 12.6
+      to about 6.9 ms with release 44.1.
 - [ ] **200 other players.**\
-      Who: People. When: 25 December, 17:30. Needs: one quiet turn at the
-      card.\
+      Who: People. When: 25 December, 21:00, if the card is free for it by
+      20:30; not at 17:30, because the first try ran on the wrong files. Needs:
+      one quiet turn at the card.\
       Proof: at most 1.0 ms on the card in Glowfen and in the village, quiet.
       No number now: the old ones were taken while
       the card's clock was low, so they said more about the clock.
       Missing: a quiet measurement in both places.
 - [ ] **No jumps between models.**\
       Who: Films. When: 26 December, 12:00. Needs: the first visits to ten
-      zones, for the sky; the flight is in line for this afternoon.\
+      zones, for the sky; the flight is in line for tonight.\
       Proof: the film of a half turn and of a fast flight in every zone, looked
       at frame by frame, shows no change.
       The first visit to every zone shows no step in the sky either; in
@@ -105,7 +107,7 @@ from an older release says so.
       Proof: the sum of the files online. About 360 is possible without any
       change of the picture. The rest changes the zones, so Jake sees each pair
       of pictures first.
-      Missing: 151 MB. The ten zone files of release 44 have 390.7 MB, and the
+      Missing: 151 MB. The ten zone files of release 44.1 have 390.7 MB, and the
       music, the heroes and the page come on top.
 - [x] **"Fly early" within 6 seconds** at 50 Mbit/s, in Chrome and in Safari's
       engine at phone size. Proof: the first-visit timeline, quiet. `06a76f31`:
@@ -127,8 +129,8 @@ from an older release says so.
       once, 0.69 and 0.94 MB twice, nothing more often. At the end of the
       second one 5,771 pieces lay in the browser's cache.
 - [ ] **32 kinds of zones.**\
-      Who: Films. When: 25 December, 17:30. Needs: the flight, 10 minutes at
-      the card.\
+      Who: Films. When: 25 December, 20:00; not at 17:30, because release 44
+      and 44.1 had the card. Needs: the flight, 10 minutes at the card.\
       Proof: a world with 32 different zone files flies with the same memory on
       the card, and downloads only what is around you.
       Missing: the flight. The 32 files are made, nobody has flown over them.
@@ -343,8 +345,9 @@ from an older release says so.
       release 45. Needs: a boat that follows the waves, seen from two tabs.\
       Proof: pictures from two tabs.
 - [ ] **Names over heads.**\
-      Who: People. When: 25 December, 17:30. Needs: the cost of 200 names, in
-      one quiet turn at the card.\
+      Who: People. When: 25 December, 21:00, if the card is free for it by
+      20:30; not at 17:30, because the first try ran on the wrong files. Needs:
+      the Village, and the cost of 200 names.\
       Proof: two tabs, readable at 40 m, hidden behind a wall, and still at
       most 1.0 ms for 200 players.
       Over the inhabitants since release 38.
@@ -377,8 +380,9 @@ from an older release says so.
 
 ## Mac app
 
-The app is on main since 25 December (`972cdcc6`): the build of `870889d0`, with
-release 44's world. For other people to have it, it still needs the signing key.
+The app is on main since 25 December (`7e726805`), with release 44's world. Its
+build is called `870889d0`; on main that is `3a17bc61`, file for file. For other
+people to have it, it still needs the signing key.
 
 - [ ] **An app with an icon** that starts with a double click, with the world
       inside.\
@@ -466,16 +470,21 @@ release 44's world. For other people to have it, it still needs the signing key.
 ## Zones
 
 - [ ] **Every zone matches its original.**\
-      Who: Films, then Jake. When: the ten pairs 25 December, 22:00, now that
-      release 44 is online; then it waits for Jake. Needs: a yes to each pair.\
+      Who: Jake. When: waits for Jake: the ten pairs are ready since 25
+      December, 17:38. Needs: a yes to each pair.\
       Proof: the whole-zone check, and Jake's yes to one pair of pictures for
       each.
-      The check is right on release 44's files (`8880352b`), in ten of ten
+      The check is right on release 44.1's files (`8880352b`), in ten of ten
       zones: each has all its rooms and movers, the 56 named places have a
       floor, and the 168 named walks work there and back. Given Glowfen's file
       under Mossgate's name it turns red. It doesn't look at how a zone looks.
-      Missing: the ten pictures of release 44 beside their originals, which are
-      ready, and Jake's ten yeses.
+      The ten pairs show release 44 beside the original, one view in each zone,
+      with a list of what still differs. The Village and Driftwood come
+      closest, then Nalati, where things in front are missing. Signal Dunes
+      (dark houses, melted cliffs) and Glowfen (water too bright, the wide glow
+      missing) are farthest away, then Sky Reach. Mossgate's hill, where a pale
+      trunk stands for a thick brown tree, and Brasscap are doubtful.
+      Missing: Jake's ten yeses, and a cure for each zone that gets a no.
 - [ ] **Nine Dragon** is light enough and online as the eleventh zone.\
       Who: Kinds. When: not today, because no small file exists. Needs: a
       file under 25 MB.\
@@ -485,9 +494,10 @@ release 44's world. For other people to have it, it still needs the signing key.
 ## The end
 
 - [ ] **No unknown error report** for 48 hours after the last release.\
-      Who: Release. When: 27 December, 15:35. Needs: 48 hours without a new
-      kind of error.\
-      Missing: the 48 hours. Release 44 went online on 25 December at 15:35.
+      Who: Release. When: 27 December, 17:12; release 45 goes up after that,
+      unless there is a hole or a fall. Needs: 48 hours without a new kind of
+      error.\
+      Missing: the 48 hours. Release 44.1 went online on 25 December at 17:12.
       They begin anew with each release.
 - [ ] **All tests green** on this Mac on the last commit, and the README says
       how to build a zone.\
@@ -506,7 +516,7 @@ few places were looked at.
 
 - [ ] **Ten zones in one world of 81 × 81, at full detail.**\
       Who: Films. When: 26 December, 12:00. Needs: the flight over ten zones,
-      in line for this afternoon.\
+      in line for tonight.\
       The seven test flights went over 2 of the 10 zones, and trees and props
       fell to 60% in them. Films of four zones show sky only in Sky Reach, and
       sky between and under Sky Reach's islands doesn't count. What counts
@@ -516,8 +526,8 @@ few places were looked at.
       land, trees and props at full detail in each.
       Missing: that flight on release 44.
 - [ ] **Gliding, climbing, map, music, the spirit and eight heroes.**\
-      Who: Films. When: 25 December, 17:00. Needs: two films, 10 minutes at
-      the card.\
+      Who: Films. When: 25 December, 19:00; not at 17:00, because release 44
+      and 44.1 had the card. Needs: two films, 10 minutes at the card.\
       Only the music was counted: 11 pieces, tested on a stand-in page. Proof:
       glides and climbs in all ten zones, the map and the music in each on the
       real page, and every hero walking, jumping, climbing and gliding.
@@ -533,8 +543,9 @@ few places were looked at.
       Missing: two films from the page on release 44: the map and the music in
       each zone, and every hero walking, jumping and gliding.
 - [ ] **Swimming, diving, ferries, horse, camel, boar and sailboat.**\
-      Who: Films. When: 25 December, 17:00. Needs: the film of nine divers, 5
-      minutes at the card.\
+      Who: Films. When: 25 December, 19:00; not at 17:00, because release 44
+      and 44.1 had the card. Needs: the film of nine divers, 5 minutes at the
+      card.\
       Each was filmed in one zone, one ferry was ridden for 79 m, and only the
       spirit was filmed diving. Proof: swims in every zone with deep water,
       rides on each animal and the boat from many places, every ferry for a
