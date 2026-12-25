@@ -235,9 +235,11 @@ fn assemble(
         }
         Alpha::Blend | Alpha::Add => "      alpha *= clear;\n",
     };
-    if alpha == Alpha::Mask {
-        surfaces = format!("{}{surfaces}", hole(shaders));
-    }
+    let holes = if alpha == Alpha::Mask {
+        hole(shaders)
+    } else {
+        String::new()
+    };
     let screen = if uses_screen(shaders) {
         "  ws_space = v.ids.x;\n  ws_mirrors = (v.ids.z & 0x8000u) != 0u;\n"
     } else {
@@ -246,6 +248,7 @@ fn assemble(
     let entry = ENTRY
         .replace("//@SCREEN\n", screen)
         .replace("//@MOVES\n", &moves)
+        .replace("//@HOLE\n", &holes)
         .replace("//@SURFACES\n", &surfaces)
         .replace("//@FAR\n", wear)
         .replace("//@KEPT\n", if wear.is_empty() { "" } else { KEPT })
@@ -597,6 +600,8 @@ mod tests {
         let (pixels, shadows) = code[code.find("fn fs(").unwrap()..].split_once("fn fs_sun(").unwrap();
         let (before, after) = pixels.split_once("{ discard; return").expect("no holes");
         assert!(after.contains(" ws_shade(") && !before.contains(" ws_shade("));
+        // Its shadow and its haze come after the holes too.
+        assert!(after.contains(" ws_in_light(") && !before.contains(" ws_in_light("));
         assert!(shadows.contains("{ discard; return") && !shadows.contains(" ws_shade("));
         assert!(!group(&shaders, Alpha::Solid).contains("discard;"));
     }

@@ -1411,9 +1411,17 @@ impl Brain {
         }
     }
 
-    /// Is there next to nothing left to load or to ease in?
+    /// Is there next to nothing left to load or to ease in? What can't be had doesn't count, or nobody would ever arrive.
     fn still(&self) -> bool {
-        self.queued.len() + self.held.len() + self.want_due.len() + self.easing.len() < 32
+        let never = (self.stats.lost_queued + self.stats.no_room) as usize;
+        // Until textures are as little sharp as they have to be, more goes.
+        let blurs = self.stats.full[TILES] > POOLS_FULL && !self.blurs_no_more();
+        !blurs && self.queued.len().saturating_sub(never) + self.held.len() + self.want_due.len() + self.easing.len() < 32
+    }
+
+    /// Are the textures as little sharp as they may get?
+    pub(crate) fn blurs_no_more(&self) -> bool {
+        self.blur >= COARSEST
     }
 
     /// Is all in view there that belongs to so much detail? What is most wrong loads first, so detail can come as fast

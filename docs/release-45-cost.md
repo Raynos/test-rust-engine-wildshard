@@ -75,28 +75,45 @@ Measured on release 43's page. Its file for Pine Hollow is the same as 44's. The
 
 How boughs and trunks share their 10.98 M is worked out: trunks painted in one colour give back 0.59.
 
-| Cut | M | How sure |
-| --- | --- | --- |
-| Holes in leaves end first | -2.1 | measured, clean |
-| Solid things hide what is behind | -3.45 | measured, upper limit |
-| What that test costs | +0.5 | guessed |
-| Finer order, 32 steps | -0.27 | measured without the hiding |
-| **Left of 17.76** | **12.4** | **8.35 ms at 1.49 GHz** |
-| In reserve: leaves hide too | -1.9 | measured, upper limit |
+**The cuts, measured in turns** of old and new page, each opened three times, every block clean:
 
-**That has no room. The goal for the wood is 11.5 M**, and it counts only when it is measured.
+| Cut, one on top of the other | M before | M after | In pairs |
+| --- | --- | --- | --- |
+| Holes in leaves end first | 17.05 | 15.2 | -1.8 to -2.7 |
+| Near trunks and rocks hide | 15.3 | 14.0 | -1.0 to -1.4 |
 
-- The first cut is built (`1d31adf9`). As a real page it gives back 1.8 to 2.1 M in the wood and nothing at the camp.
-  1,019 single pixels on leaf edges, 0.02 %, differ by at most 23 of 255.
-- 176,525 clusters are drawn. Solid things would hide 100,705 of them, and 142,591 with the leaves. Today's test lets
-  them through because only the land itself hides things. Trees are copies of models and never do.
+**With what is measured the wood stands at 14.0 M. That is 9.4 ms at the quiet Mac's 1.49 GHz, and it was 10.0 to
+10.5 ms in the turns themselves, at 1.34 to 1.40 GHz. Missing to 8.3 ms: 1.1 ms, or 1.6 M.**
+
+The 17.93 M above and the 15.2 to 15.5 M of the later turns aren't the same condition: the first is release 43's page
+with the measuring layer inside, nothing cut. 44's own page without the layer takes 17.05 M, and the later turns
+already had the first cut in.
+
+- **Holes** (`1d31adf9`): ready for main. Nothing changes at the camp. 1,019 single pixels on leaf edges, 0.02 %,
+  differ by at most 23 of 255.
+- **Trunks and rocks**: a trial page (`eafc68b4`), not ready for release. They go into the depth picture in the same
+  frame, by their own shader, so they sway as in the picture. 2.0 M fewer triangles; choosing costs 0.28 M more, which
+  is in the numbers. The first two trials gave +0.1 to +0.24 M, since a mistake of mine kept the bark out. A
+  full turn in a quarter of a second, on the page with more room below: 39 single pixels differ in 15 pictures, 20 in
+  the control, never more than 2 in one square of 16.
+
+**Not measured as a page, so not in the table:**
+
+- Limits, from a test that knows the finished picture: near solid things alone give back 1.5 to 1.7 M of the main pass,
+  all solid things 3.3 to 3.4, leaves as hiders 1.9 on top. A real test finds less.
+- More room for the land's own hiders, 65,536 for 8,192: 13.6 M, but in another turn and not in pairs.
+- 32 steps of order gave 0.27 M on top of the holes, without any hiding. With it: not measured.
+- Less detail on purpose gives about 0.65 M for each 5 %, worked out, and changes the look.
+
+What was tried and gives nothing:
+
+- Smaller pieces of land as hiders: +0.11 to +0.19 M.
 - Worse than nothing: the leaves' depth first costs 1.4 M more, and 128 steps of order cost more in choosing than they
   give back.
 - Leaving out a tree's inner boughs by the side one looks from gives 2 to 6 % of the spruces' drawn pixels and nothing
   on the pine. Counted without the card on the three commonest trees, from 8 sides, 25 and 80 m away, in clusters of up
   to 10 sprays. From any single eye 20 to 28 % of a spruce's sprays are hidden, but they are others a few steps on. A
   spruce alone is 7 layers deep, so most of the 47 layers in the wood are other trees.
-- Less detail on purpose gives about 0.65 M for each 5 %, worked out, and changes the look.
 
 ## What a measurement has to show
 

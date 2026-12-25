@@ -494,6 +494,9 @@ pub struct Stats {
     pub lost_pages: u32,
     /// The same of those in the queue, one for each thing.
     pub lost_queued: u32,
+    /// So many textures in the queue that find no room, though nothing is on its way that could change it and none can
+    /// get any less sharp. What isn't there is shown less sharp for as long as somebody stands here.
+    pub no_room: u32,
     pub easing: u32,
     pub queued: u32,
     pub in_flight: u32,
@@ -580,9 +583,10 @@ pub struct Stats {
 
 impl Stats {
     /// What is still to be loaded, slid or looked at. 0 while standing still. What can't be had is finished, too,
-    /// though it is asked for again now and then: else a world without one zone's file would never come to rest.
+    /// though it is asked for again now and then: else a world without one zone's file would never come to rest, nor
+    /// a place whose textures don't fit.
     pub fn unsettled(&self) -> u32 {
-        let lost = self.lost_queued + self.lost_pages;
+        let lost = self.lost_queued + self.lost_pages + self.no_room;
         (self.queued + self.in_flight).saturating_sub(lost) + self.easing + self.cut_left + self.want_left
     }
 }
@@ -1158,6 +1162,10 @@ impl Brain {
             (a.state == State::Live).then(|| a.shows(self.now, self.cfg.ease_s))
         };
         mips.into_iter().filter_map(shows).fold(0.0, f32::max)
+    }
+    /// Has it finished with the last jump? From then on nothing changes at once any more.
+    pub fn is_settled(&self) -> bool {
+        !self.settling
     }
     /// Set when nothing has come in for seconds although something is waiting. It should never
     /// happen, and nobody would notice at once: the picture stays whole, only coarse. So show it.

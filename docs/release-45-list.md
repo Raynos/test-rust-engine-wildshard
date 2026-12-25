@@ -1,65 +1,60 @@
-# Release 45: 120 pictures a second
+# Release 45: the Village, Signal Dunes and Glowfen
 
 > Written by: Claude, 25 December 2026. Split off from [release 44](release-44-list.md), which is the clouds and what was
 > already built.
 
-## The order, with a name and an hour for each
+## The plan for 26 December
 
-Release 44 has been online since 25 December, 15:35. Names as in [DONE.md](DONE.md). An hour says when it is on main with
-its proof, or when its cooked file is ready. It is a plan and not a promise: the release's keeper wrote the hours down on 25
-December, 15:45, and those who do the work haven't confirmed them yet. What isn't there at its hour waits for 46.
+Online now are 44, and 44.1 with Driftwood's cheaper ground. 45 goes up on 26 December, with what is ready by then. What
+isn't there at its hour rides in 46, and nobody waits for anybody. Names as in [DONE.md](DONE.md).
 
-| Step | When |
+| Step | Hour |
 | --- | --- |
-| Engine and page: last change on main | 26 December, 22:00 |
-| Zones: last cooked file ready | 27 December, 09:00 |
-| All checks on the final files | 27 December, 09:00 to 15:00 |
-| Online | 27 December, 17:15 |
+| Engine and page: last change on main | 11:00 |
+| Zones: last cooked file ready | 11:30 |
+| All checks on the final files | 11:30 to 16:30 |
+| Online | about 17:00 |
 
-The 48 hours without a new error begin anew with each release. 44.1 went online on 25 December at 17:12, so they run
-until 27 December at 17:12, and 45 goes up right after. Earlier only for a hole or a fall.
+**In.** An hour says when it is on main with its proof, or when the cooked file is ready.
 
-**First, the headline.** It gets the graphics card and the processor before everything else.
-
-| What | Who | When |
+| What | How | Hour |
 | --- | --- | --- |
-| [Where the 4 ms go](release-45-cost.md): wood and camp | Prices | done |
-| The cuts, both places under 8.3 ms | Prices | 26th, 18:00 |
-| The village's dense grass ends at 32 m | Village | 26th, 18:00 |
+| The Village's final file | cooked | there |
+| The same with the flowers' cure, if that cook is green | cook | 10:00 |
+| Signal Dunes: its light and its shadows | page | 11:00 |
+| Signal Dunes: the far cliffs | cook | 11:30 |
+| Glowfen: black water and the wide glow | page, cook | 11:00, 11:30 |
+| Climbing walls | page | on main |
+| Ducking, if green | page | 11:00 |
+| The phone that never stops loading | page | on main |
+| Shaders that only some browsers take | page | on main |
+| The wood's cuts that are measured by then | page | 11:00 |
 
-**What rides along,** in this order when two want the same hour.
+**When a zone rides:** its pair beside the original is a yes, and its price is at most 0.3 M of the card's clocks over 44's.
+Both, or it waits for 46.
 
-| What | Who | When |
+**In 46, unless finished on their own by the hours above:** Cratefall, Nalati, Mossgate, Pine Hollow's cook, boats that
+follow the waves, the sea, Brasscap and Driftwood.
+
+**What the final files have to pass,** between 11:30 and 16:30. No turn at the graphics card lasts longer than 5 minutes.
+
+| Check | Which zones | Card |
 | --- | --- | --- |
-| Walks judged by pairs | Release | 25th, 18:00 |
-| Words for a damaged zone file, with the app | Mac app | 25th, 22:00 |
-| The other 21 ladders, people come running | Ladders and lifts | 26th, 08:00 |
-| The narrow wall at `eyrie-3`, no cook | Ladders and lifts | 26th, 12:00 |
-| "Fly early" at 10 Mbit/s, 43 against 44 | Release | 26th, 10:00 |
-| naga: the page's cure, checks 1 and 3 | Page | 26th, 12:00 |
-| naga: check 2, in the cook | Page | 26th, 18:00 |
-| The rule for thin parts, on the worst models | Zones | 26th, 12:00 |
-| Cratefall cooked with it, sheet and walks | Zones | 26th, 23:00 |
-| Driftwood cooked, sheet and walks | Zones | 27th, 05:00 |
-| Mossgate, one cook: the lift's rail, pond | Ladders and lifts | 26th, 22:00 |
-| The Village, one cook: see below | Village | 27th, 05:00 |
-| The menu's pictures, from that file | Village | 27th, 09:00 |
-| The phone that never stops loading | Phone | 26th, 18:00 |
-| Boats follow the waves | People | 26th, 18:00 |
-| A really cold start; Safari's second loading | Release | 26th, 22:00 |
-| Signal Dunes' town wall beside the original | Light | 26th, 12:00 |
-| Light and rock: Signal Dunes, then Brasscap | Light | 27th, 05:00 |
+| 600 walks with each of three dice, old and new in pairs | changed | no |
+| Climbs, rides and water, if a solid is another one | changed | no |
+| Every shader through both versions of naga, for Firefox | all | no |
+| Pictures beside the original and beside 44's | changed | yes |
+| Price, in clean pairs against 44 | changed | yes |
+| From 44 to 45, three ways, Chrome and Safari's engine | all | yes |
+| The size of a phone, both ways up | changed | yes |
+| Each changed zone drawn in Safari's engine | changed | yes |
+| Rehearsal of the upload | all | yes |
+| Somebody plays, as the last gate | changed | yes |
 
-**The Village's one cook** takes all its leftovers together: barrel and bench, the straw's shadow on the wall, the shade on
-the land, the grass by the path, the stalks that come in bursts, the hay through the cart, the loose board, the fences, the
-squares in the thin cloud, the hard line and the black step at its edge, and the two pockets. Whatever isn't ready at 22:00
-on the 26th stays out of the cook, and the cook doesn't wait for it.
+## 120 pictures a second in the two heaviest places
 
-**Not in 45 unless somebody has time left:** Pine Hollow's cook with lids over its clefts and thin parts, light and rock in
-Cratefall, Driftwood and Pine Hollow, the clouds' price at phone size, the three rides that get caught, `hw_scramble`'s right
-edge, and everything under "Rides along if green" at the end.
-
-## The headline: 120 pictures a second in the two heaviest places
+This is no longer what 45 is about. 45 takes the cuts that are measured by 26 December, 11:00; the rest goes on in 46.
+Driftwood's camp is done with 44.1: 12.6 to 6.9 ms. Pine Hollow's wood is still over.
 
 A picture may take 8.3 ms. When last measured, Pine Hollow's wood took 11.5 and Driftwood's camp 12.6, and nobody has
 written down where the 4 ms come from. First comes a table for each of the two: every thing in that picture, what it
@@ -94,7 +89,7 @@ flowers in the near lawn like the film's. Yes when both hold beside the film's p
    shows the same patches of sun and shade.
 3. **Cracks and layers back in the cliffs,** near and at 300 m. Yes when the pair beside the original holds.
 
-Found on the way and part of the headline: folds in far rock no longer shine (a corner's glow was blended the wrong way;
+Found on the way: folds in far rock no longer shine (a corner's glow was blended the wrong way;
 needs a look at all ten zones, and nothing that is meant to glow from afar may go dark), and the dark edge of the
 picture that eight of the ten originals have, each zone its own, blended like the sky.
 
@@ -307,6 +302,11 @@ than with the file that is online.
   The cure is the zone's: something solid but unseen round the deck's edge, from post to post, with the gap left open. It
   is written on the branch `rail-cure` (`1a2cd44b`), and needs a cook of Mossgate; not cooked or ridden yet.
 
+**From where a player can really get to, nobody falls off a lift.** 400 people were put down at each stop of four lifts,
+in Brasscap, Cratefall and Pine Hollow, and only those counted who could have walked there. Out of place at the end: 0 of 82
+on the course-lift, 0 of 115 on Consolidated, 4 of 108 on the Powder Hoist, 0 of 63 at the whisper-lift's top and 15 of 103
+at its foot. All 19 stand safe on the landing: they stepped off or never got on. The root-lift waits for its rail.
+
 Yes when nobody can stand outside that rail, the 704 rides and the root-lift's 64 have none wrong by the rules in [DONE.md](DONE.md), and
 the film shows all 11 lifts for one whole round each.
 
@@ -401,4 +401,4 @@ beside the island. On phones the land in Sky Reach gets too coarse in places, as
 
 A way out of the Maelstrom's Deep; the sea of cloud and its wall; memory that stays the same
 with a hundred kinds of zones; lids over Pine Hollow's clefts; steps of a model that open no holes; far ships that move
-in every picture. They don't get the graphics card or the processor before the headline does.
+in every picture. They don't get the graphics card or the processor before what is in the plan above.
