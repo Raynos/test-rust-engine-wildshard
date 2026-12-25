@@ -1325,7 +1325,7 @@ impl App {
             reach: world.as_deref().map_or(1.0, World::reach),
             soft: world.as_deref().map_or([1.0, 0.0, 1.0], World::soft),
             test: self.test,
-            crowns: self.crowns,
+            crowns: self.crowns | self.params.inner << 8,
             names: self.names,
             show_missing: self.show_missing,
             lose_near: self.lose_near,

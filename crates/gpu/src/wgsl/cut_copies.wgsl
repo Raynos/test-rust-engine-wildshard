@@ -83,6 +83,12 @@ fn place(@builtin(global_invocation_id) id: vec3u) {
 
   let at = ws_from_eye(inst, ball.xyz);
   if (!ws_ball_in_view(at, ball.w * big + 2.0)) { return; }   // a shader may move a point 2 m
+  // TRIAL, Pine Hollow only: a crown its shader hides up to `shown` isn't drawn while all of it is nearer than that.
+  if (tree && (test & 256u) != 0u) {
+    let ends = vec2f(ws_f32(spot.run + 2u), gone_at);
+    let shown = select(0.0, 105.0, all(ends == vec2f(330.0, 490.0))) + select(0.0, 230.0, all(ends == vec2f(700.0, 1100.0)));
+    if (length(at - ws_frame.detail.xyz) + ball.w * big + 2.0 < shown) { return; }
+  }
   if (ws_hidden(at, ball.w * big + 2.0)) { atomicAdd(&ws_chores_next.hidden, 1u); return; }
 
   // Shrinking away doesn't change which detail it asks for: that goes by its full size.

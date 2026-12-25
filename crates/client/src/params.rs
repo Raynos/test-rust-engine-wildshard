@@ -132,6 +132,8 @@ pub struct Params {
     pub hiding: bool,
     /// The least size of a near trunk that hides things, in thousandths of half the screen's height. 0: none does.
     pub trunks: u32,
+    /// Trial: 1 leaves out crowns whose shader hides them this near.
+    pub inner: u32,
     pub trunks_far: f32,
     /// The same for large leaves. 0: none does.
     pub boughs: u32,
@@ -206,6 +208,7 @@ impl Default for Params {
             view: true,
             hiding: true,
             trunks: 0,
+            inner: 0,
             trunks_far: 150.0,
             boughs: 0,
             sun: 1,
@@ -360,6 +363,7 @@ impl Params {
             "view" => self.view = on()?,
             "hiding" => self.hiding = on()?,
             "trunks" => self.trunks = between(value, 0, 1000)?,
+            "inner" => self.inner = between(value, 0, 1)?,
             "leasthider" => gpu::rows::LEAST_HIDER.store(between(value, 1, 800)?, std::sync::atomic::Ordering::Relaxed),
             "boughs" => self.boughs = between(value, 0, 1000)?,
             "trunksfar" => self.trunks_far = between(value, 1.0, 1e6)?,
