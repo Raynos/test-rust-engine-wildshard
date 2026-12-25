@@ -718,7 +718,11 @@ fn comes(world: &mut World, name: &str, m: &Mark) {
         let (mut wrong, mut full, mut stepped) = (Vec::new(), Vec::new(), 0);
         // An odd step, so that all five parts get their turn.
         let each = (places.len() / 150) | 1;
-        let each = if each % 5 == 0 { each + 2 } else { each };
+        let each = if each.is_multiple_of(5) {
+            each + 2
+        } else {
+            each
+        };
         for (k, &(start, _, way, _)) in places.iter().enumerate().step_by(each) {
             // Whoever runs needs some way for it.
             if run && way < 2.0 {
@@ -735,7 +739,7 @@ fn comes(world: &mut World, name: &str, m: &Mark) {
             // What they did, every tenth of a second, and for how long they have been on another one than this.
             let (mut ring, mut other) = (Vec::new(), 0);
             let tell = |i: usize, e: &One, ring: &mut Vec<String>| {
-                if i % 6 == 0 {
+                if i.is_multiple_of(6) {
                     ring.push(format!(
                         "{:5.1} s {:.2} {:?} {}",
                         i as f32 / 60.0,
@@ -924,6 +928,8 @@ fn from_the_top(world: &mut World, name: &str, m: &Mark) {
     let side = Vec3::new(-m.out.z, 0.0, m.out.x);
     let most = (60.0 * (5.0 + m.head.y - m.foot.y)) as usize;
     let (mut tries, mut fine) = (0, 0);
+    // A short one ends sooner.
+    let far = ((m.head.y - m.foot.y) * 0.6).min(1.0);
     let mut told = Vec::new();
     for k in -10..=10 {
         let part = k as f32 * 0.1;
@@ -948,7 +954,7 @@ fn from_the_top(world: &mut World, name: &str, m: &Mark) {
             if e.w.feet().y < low - 0.05 {
                 (low, since) = (e.w.feet().y, 0);
             }
-            if held && e.stands() && e.w.feet().y < m.head.y - 1.0 || since > 300 {
+            if held && e.stands() && e.w.feet().y < m.head.y - far || since > 300 {
                 break;
             }
         }
@@ -958,7 +964,7 @@ fn from_the_top(world: &mut World, name: &str, m: &Mark) {
         }
         tries += 1;
         let at = e.w.feet();
-        if e.stands() && at.y < m.head.y - 1.0 {
+        if e.stands() && at.y < m.head.y - far {
             fine += 1;
             // Every step on the ground beside it counts, also one that lies higher than its foot.
             if at.y > m.foot.y + 0.9 {
