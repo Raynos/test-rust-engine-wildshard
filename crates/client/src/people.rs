@@ -342,7 +342,8 @@ fn state(me: &Me, yaw: &mut Option<f32>, id: Option<Id>) -> State {
         None if vx.hypot(vz) > TURNS => (vx.atan2(vz), 0.0, 0.0),
         None => (yaw.map_or(me.looks, |y| y + me.turned), 0.0, 0.0),
     };
-    *yaw = Some(body);
+    // Whoever flies has no body. It begins as on their own page: looking where the eyes do when they land.
+    *yaw = (!me.watches).then_some(body);
     let at = me.at.moved(Vec3::ZERO);
     // The message has one cell for both. Out of its own zone's cell a deck isn't told of.
     let own = me.deck.filter(|(_, middle, _)| middle.cell == at.cell);
@@ -528,6 +529,13 @@ mod tests {
         };
         assert!((seen(&still, &mut yaw, [-3, 7]).yaw - o.yaw).abs() < 0.01);
         assert!((seen(&still, &mut None, [-3, 7]).yaw - 3.0).abs() < 0.01);
+        // Whoever has flown there looks where their eyes do, not along their flight.
+        let flies = Me {
+            watches: true,
+            ..me()
+        };
+        state(&flies, &mut yaw, None);
+        assert!((seen(&still, &mut yaw, [-3, 7]).yaw - 3.0).abs() < 0.01);
 
         let rides = Me {
             velocity: Vec3::new(0.0, 0.0, 20.0),
