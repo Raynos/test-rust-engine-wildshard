@@ -70,6 +70,13 @@ Counted by the build itself.
 - Two dry tongues of sand lead from the boardwalks to Driftwood Isle and to Port Barnacle (`SPITS`
   in `src/travel.ts`). Only Wrecker's Teeth and Gullwing Shoals need a boat.
 - Root lifts whose island moved are left out.
+- **The way up out of the Deep** is on foot: all 11 risers carry people, and so does the root lift
+  (`src/winds.ts`). A riser that has rock over it in this version goes on through it, the shortest
+  way, and the picture is dark for that long.
+- **Some hollows down there have no way out on foot** (`src/pits.ts`). Whoever stays in one for 4
+  seconds is back where they came from. In the room a spring of air breaks out beside them.
+- `tools/deep-places.ts` and `deepway` in `crates/physics/examples` check both. If the land of the
+  Deep changes, `deepway ... people` ends with the ground where somebody was held.
 
 ## What leaves with distance
 

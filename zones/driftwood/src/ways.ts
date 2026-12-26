@@ -1,15 +1,14 @@
 // What the room's game hangs in the world as it starts: the falls and risers of the Dry Deep, Emberpeak's vents and molten seam, the root lifts,
 // the lines between islands, and the pirate ship on her round. The room: game/traversal.ts, game/setpieces.ts, setpieceFx.ts. All at rest but the ship.
 import { CatmullRomCurve3, Group, Matrix4, Vector3, type BufferGeometry, type Mesh, type Object3D } from 'three';
-import { CEIL } from '../shaders/common.ts';
 import { BoatView } from './room/render/boatView.ts';
 import { T } from './room/render/geo.ts';
 import { ship } from './room/render/models/ship.ts';
 import { Site } from './room/render/models/kit.ts';
 import { TraversalFx } from './room/render/traversalFx.ts';
 import { WorldFx } from './room/render/worldFx.ts';
-import { LIFT_SPOTS, RISER_SPOTS, VENT_SPOTS, ZIP_SPOTS } from './room/sim/quests/content/traversal.ts';
-import { moveOf } from './room/world/layout.ts';
+import { VENT_SPOTS, ZIP_SPOTS } from './room/sim/quests/content/traversal.ts';
+import { lifts, risers } from './rises.ts';
 import { ROUND as SHORT, travel as easy } from './travel.ts';
 import type { GameWorld } from './room/world/world.ts';
 
@@ -19,12 +18,9 @@ export interface Tube { shape: BufferGeometry; at: Vector3; way: -1 | 1 | 2; lon
 export interface Ways { tubes: Tube[]; seam: BufferGeometry; timber: BufferGeometry; gull: BufferGeometry; boat: Object3D; manta: Object3D }
 
 export function buildWays(world: GameWorld): Ways {
-  const land = world.terrain, ends = (path: Vector3[]): number => path.slice(1).reduce((s, p, i) => s + p.distanceTo(path[i]), 0);
+  const land = world.terrain;
   const travel = {
-    // (a riser that would run up into an island's root ends under it)
-    risers: RISER_SPOTS.map((s) => ({ ...s, floorY: land.lowerAt(s.x, s.z), topY: s.water ? -6 : land.upperRawAt(s.x, s.z) > CEIL + 1 ? CEIL : CEIL + 10 })),
-    // (a root lift hangs between a place in the Deep and the island over it: one whose island stepped aside is left out)
-    lifts: LIFT_SPOTS.filter((s) => moveOf(s.id as any).every((v) => !v)).map((s) => { const path = s.path.map(v3); if (easy.on) for (const p of path) if (p.y > -110) p.x = Math.min(p.x, -30); const a = path[0], b = path[path.length - 1]; a.y = land.lowerAt(a.x, a.z) + .05; b.y = land.upperAt(b.x, b.z) + .05; return { ...s, path, length: ends(path) }; }),
+    risers: risers(land), lifts: lifts(land),
     zips: ZIP_SPOTS.map((s) => { const climb = s.climb ? s.climb.map(v3) : null, cable = s.cable.map(v3); if (climb) climb[0].y = land.upperAt(s.at[0], s.at[1]) + .05; return { ...s, climb, cable, to: cable[cable.length - 1] }; }),
     vents: VENT_SPOTS,
   };

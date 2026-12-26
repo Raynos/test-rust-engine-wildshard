@@ -938,9 +938,9 @@ to 32.0 m. No water stands over land.
   a page. Who swims in and stops at the wall falls 24 to 65 m to the sea's floor; from there
   all of them got back into the water and up to the surface, in about 15 s. Who keeps on
   inwards falls 57 to 105 m into the Deep. No way
-  leads out of there on foot: 111 people who roamed it for 10 minutes each (1,161 of the
-  zone's 2,500 squares of 10 m) neither got out nor came to water, and its risers and root
-  lifts are only drawn, they carry nobody. F frees everybody, from both.
+  led out of there on foot up to 41: 111 people who roamed it for 10 minutes each (1,161 of
+  the zone's 2,500 squares of 10 m) neither got out nor came to water, and its risers and
+  root lifts were only drawn, they carried nobody. F frees everybody, from both.
 - **Cure:** in that ring the water stands as high as the drawn wall does there:
   `const t = .4 * (1 - ((r - rHole) / (rWall - rHole)) ** (1 / 2.6))`, height
   `top + (foot - top) * t` with `top` and `foot` of `throat()`, and no water only for
@@ -949,6 +949,14 @@ to 32.0 m. No water stands over land.
   -52.3, and water at all 96 of those places instead of at 6. **But it takes the ledge away:**
   of 72 who stop at the wall 15 m deep or more, 45 then fall into the Deep; on the old list
   all 72 land on the sea's floor. So the Deep needs a way out first.
+- **The way out is built, and needs no cook:** `driftwood.winds` beside the zone's file, from
+  `wshard winds zones/driftwood --variant travel`, and the world's list made anew with
+  `tables`. All 11 risers and the root lift carry people (`zones/driftwood/src/winds.ts`), and
+  whoever stays 4 s in a hollow without a way out is back where they came from (`pits.ts`).
+  **Half proven, on release 41's file:** 532 of 532 mouths of these ways let everybody off standing free. Of the first 720
+  of 1,440 people 45 began inside something, and all other 675 came up: half within 28 s, nine of ten within 82, the
+  longest took 633. No floor is left where somebody was held. Not run: the other 720, the same with the cured water, and
+  the check that turns red on purpose, with ways that end 30 m over their beginning.
 - **What stays:** the wall of the throat itself, since that opening is meant. The zone names it
   (`zone.water.open`, a line `open 140 -145 32` in its list of water), and `brims` leaves out
   what lies in that circle and says how much: 126 places now, 110 with the cure. One circle in
