@@ -75,16 +75,33 @@ pub fn cook(bytes: &[u8], options: &Options) -> Result<Cooked> {
     crate::browsers::take(&pack_file)?;
     let json = &pack_file.json;
     let src = sources(&pack_file)?;
-    let mut all = sets(&pack_file)?;
-    crate::scene::mark_wood(&mut all, |s| json.meshes[s.mesh].leaves.is_some());
-    crate::scene::mark_small(&mut all, &src, &pack_file);
-    crate::scene::mark_cards(&mut all, &src, &pack_file);
+    let marked = |pack: &Pack, src: &[crate::scene::Source]| -> Result<Vec<Set>> {
+        let mut all = sets(pack)?;
+        crate::scene::mark_wood(&mut all, |s| pack.json.meshes[s.mesh].leaves.is_some());
+        crate::scene::mark_small(&mut all, src, pack);
+        crate::scene::mark_cards(&mut all, src, pack);
+        Ok(all)
+    };
+    let all = marked(&pack_file, &src)?;
     if options.progress {
         for s in all.iter().filter(|s| s.cards || s.small || s.hangs) {
             eprintln!("cook: {} x {}: {}", json.meshes[s.mesh].name, s.list.len(), if s.cards { "a bush of cards" } else if s.hangs { "a hanging plant in a crowd" } else { "a small plant in a crowd" });
         }
     }
-    let shadows = shade(&pack_file, &src, &all);
+    let shadows = match &options.light {
+        None => shade(&pack_file, &src, &all),
+        Some(was) => {
+            let was = Pack::read(was)?;
+            let old_src = sources(&was)?;
+            let old_all = marked(&was, &old_src)?;
+            let names = |p: &Pack| p.json.meshes.iter().map(|m| m.name.clone()).collect::<Vec<_>>();
+            let place = |s: &Set| (s.mesh, s.space, s.list.iter().map(|p| p.to).collect::<Vec<_>>());
+            if names(&was) != names(&pack_file) || all.len() != old_all.len() || all.iter().zip(&old_all).any(|(a, b)| place(a) != place(b)) {
+                return Err("light=: that pack has other things, or has them in other places".into());
+            }
+            shade(&was, &old_src, &old_all)
+        }
+    };
     let pictures = Pictures::new(&pack_file)?;
     let looks = Looks::new(&pack_file, &pictures)?;
     lap("read");

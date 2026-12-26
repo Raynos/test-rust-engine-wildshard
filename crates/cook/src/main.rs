@@ -168,8 +168,9 @@ fn run(args: &[String]) -> Result<(), String> {
             println!("{}", world.report);
             Ok(())
         }
-        [input, output, how @ ..] if how.iter().all(|h| h == "rounded" || h == "shut" || h.starts_with("shut=") || h.starts_with("held=")) => {
-            let mut options = cook::Options { progress: true, rounded: how.iter().any(|h| h == "rounded"), ..Default::default() };
+        [input, output, how @ ..] if how.iter().all(|h| h == "rounded" || h == "shut" || h.starts_with("shut=") || h.starts_with("held=") || h.starts_with("light=")) => {
+            let light = how.iter().find_map(|h| h.strip_prefix("light=")).map(read).transpose()?.map(std::sync::Arc::new);
+            let mut options = cook::Options { progress: true, rounded: how.iter().any(|h| h == "rounded"), light, ..Default::default() };
             // `held=<file>`: the open borders that an earlier cook named, one a line as it said them, held from the start.
             if let Some(h) = how.iter().find_map(|h| h.strip_prefix("held=")) {
                 options.open = cook::rim::named(&String::from_utf8_lossy(&read(h)?))?;
