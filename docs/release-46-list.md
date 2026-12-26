@@ -49,7 +49,10 @@
   it, so the group stays loaded and drawn, however little detail there is room for.
   - Counted without the card on 26 December, in 8 views in each of the ten zones on a phone: 330 to 1,930 of the 21,838 pages
     on average, most in Sky Reach. In its hardest view it was 2,516, and with a pool 20 % smaller 2,370 of 17,470.
-  - That is the most there is to win. Part of it is really close by, and how much isn't known yet.
+  - Two thirds of these pages are Sky Reach's: 1,438 groups, 590 of them in one box of 892 m. It reaches over the border, so
+    in Glowfen, Nalati and Brasscap about 1,000 pages of Sky Reach's finest detail are loaded. The Village has 14 %, Driftwood 8 %,
+    Pine Hollow and Nalati 5 % each; Signal Dunes has none of its own.
+  - That is the most there is to win. In the zone itself part of it is really close by, and how much isn't known yet.
   - The cure belongs in the cook: a group takes in only what lies close together, by the distance from which it shows. It gives
     more groups, so files may get a little larger.
   - Done when one zone, Sky Reach first, is cooked that way and both are measured: pages needed in the same views, triangles
