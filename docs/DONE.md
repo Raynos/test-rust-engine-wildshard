@@ -569,15 +569,19 @@ people to have it, it still needs the signing key.
 
 - [ ] **All tests green** on this Mac on the last commit, and the README says
       how to build a zone.\
-      Who: Release. When: 25 December, 23:30; not at 22:00, because the
-      newcomer's picture still stands in the line for the card, and the tests
-      have to run on the last commit, not on release 44's. Needs: that picture,
-      and all tests on the commit of release 45's rehearsal.\
+      Who: Release. When: 26 December, 15:00, on release 45's last commit; not
+      on 25 December, because one test is red and gets its cure first. Needs:
+      that cure, all tests from 11:00 on, and the newcomer's picture.\
       Proof: somebody new follows it once.
-      Missing: somebody new, who is at it now, and the tests on the last
-      commit. For release 44 887 tests without a graphics card passed, none was
-      red and 8 were left out. The 19 test programs that need the card passed
-      too.
+      On the commit of release 45's rehearsal (`2dc91114`), 25 December: 1,145
+      tests in Rust without the graphics card passed, none was red; the 19
+      programs that need the card passed too, with 50 tests. In TypeScript 516
+      passed and one is red, in Nine Dragon, which isn't in the release: it has
+      3.53 million triangles of its own, and 3.2 are allowed. 12 were left out:
+      8 in Rust, of which three passed by themselves on the real zone files, 1
+      at the card, and 3 in TypeScript that need a real world or a saved visit.
+      Missing: that one test, all of them on the last commit, and somebody new,
+      who is at it now.
 
 ## Online, but not proven
 
