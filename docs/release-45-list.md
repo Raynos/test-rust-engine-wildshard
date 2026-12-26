@@ -43,7 +43,7 @@ or on 27 December. No check is dropped to hold the hour.
 | A page that loads slowly doesn't load itself again | page | on main |
 | Maybe: finer land in Sky Reach on phones, models with a floor | page | 10:00 |
 | Maybe: light and shadows for Brasscap, Driftwood and Nalati | page | 10:30 |
-| Maybe: the Village's tall meadow no longer ends in an edge at 35 m | page | 10:30 |
+| Maybe: the Village's tall meadow without its edge at 35 m | page | 10:30 |
 
 **When a zone rides:** its pair beside the original is a yes, and its price is at most 0.3 M of the card's clocks over 44's.
 Both, or it waits for 46.
