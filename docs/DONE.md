@@ -191,27 +191,27 @@ have release 42's files, byte for byte. A number from an older release says so.
       place in ten zones under 60%.
       Counted without the card on release 44's files, at rest: 29,184 views, in
       two cells of each of the ten zones (the Village one), upright and
-      sideways, at 64 points, 3 heights and 4 directions. 150 views are under
-      60%, all in Sky Reach. The lowest has 23%: 2 m above the ground at (-35,
-      -7, 35), sideways. In Cratefall and Nalati the lowest is 96% and 99%, in
-      the other seven zones 100%.
-      1,207 views hadn't come to rest when they were counted, 815 of them in
+      sideways, at 64 points, 3 heights and 4 directions, with the rows of the
+      picture that the page draws. 70 views are under 60%, all in Sky Reach: 38
+      upright, the lowest at 39%, and 32 sideways, the lowest at 46%. The
+      lowest of both are at the same place, 2 m above the ground at (-35, -7,
+      35). In the other nine zones every view has 100%.
+      1,335 views hadn't come to rest when they were counted, 940 of them in
       Cratefall, none in Sky Reach. 37 of the 64 points in Sky Reach have no
       land under them and count all the same.
-      Sideways this was too strict: it counted with 960 rows of the picture,
-      and the page draws 830 there. Those views are being counted again.
-      Upright the numbers stand: 38 of 14,592 views are under 60%, the lowest
-      at 39%, all in Sky Reach. Broken on purpose, by taking away one rule,
-      zones that are right turned red: upright, in one cell each, 40 of 768
-      views in Brasscap and 12 in Cratefall, but none in Pine Hollow.
+      Broken on purpose, by taking away one rule, zones that are right turned
+      red: upright, in one cell each, 40 of 768 views in Brasscap and 12 in
+      Cratefall, but none in Pine Hollow.
+      With the cure planned for release 45, counted the same way after 6
+      seconds of rest: 15 of 29,184 views stay under 60%, 8 upright and 7
+      sideways, all in Sky Reach, the lowest at 53%. Without it, on the same
+      main, 68.
       On the page, at the card, 12 seconds of standing still at five of the bad
       views in Sky Reach: with today's streaming 39 to 51% at four of them and
-      12% at the fifth. With the cure planned for release 45 the four sideways
-      ones have 57, 57, 60 and 15%. Why the last one stays so coarse isn't
-      known. Without the card, with the strict count, 55 of 3,072 views stay
-      under 60%.
-      Missing: the sideways count anew, a cure that is enough, and more than
-      one fast flight in each cell.
+      12% at the fifth. With the cure the four sideways ones have 57, 57, 60
+      and 15%. The last one is worse than the count says, and why isn't known.
+      Missing: a cure that is enough, the reason for that one view, and more
+      than one fast flight in each cell.
 - [ ] **It fits a phone.**\
       Who: Phone. When: no hour yet; not today, because there is no cure to
       measure. Needs: a fast half turn without a coarse moment.\
