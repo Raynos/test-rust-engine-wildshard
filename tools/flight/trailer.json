@@ -1,0 +1,21 @@
+{
+  "about": "Where the Village is laid beside the trailer's. Places: metres in the zone's space, then yaw and pitch in radians; 60 degrees up and down, 16:9. f0, f300 and f435 stand on the trailer's own footpath. Boxes: left, top, right, bottom in a picture of 1920 x 1080. The way goes from f0 towards f300.",
+  "places": {
+    "f0": [-53.3157, 2.4048, 71.7732, -0.6457, -0.02],
+    "f300": [-21.4715, 1.6877, 32.7842, -0.5318, -0.02],
+    "f435": [-8.9096, 1.6658, 12.2151, -0.1354, -0.02],
+    "five": [-70, 3.461, 64, -0.664, -0.03],
+    "seven": [18, 3.964, 27, -0.953, -0.03],
+    "bed70": [-85, 6, 120, -0.87, -0.05]
+  },
+  "boxes": [
+    ["f0", "far grass, right of the path", 1120, 560, 1760, 800],
+    ["f0", "far grass, left of the path", 200, 600, 760, 810],
+    ["f0", "earth beside the path", 690, 860, 760, 960],
+    ["f300", "thin lawn, near", 700, 960, 1000, 1070],
+    ["f300", "the same lawn, farther in", 1000, 760, 1280, 860],
+    ["f300", "earth beside the path", 700, 790, 800, 850],
+    ["f435", "thin lawn, near", 900, 900, 1200, 1060],
+    ["bed70", "meadow, middle distance", 700, 610, 1500, 720]
+  ]
+}

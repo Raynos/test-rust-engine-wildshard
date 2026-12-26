@@ -52,6 +52,23 @@ node pair.ts script --old "<command>" --new "<command>"             # any script
 A script of your own calls `hand({ address, browser, size, mbit, delay, wrong, numbers })` from
 `src/pair.ts` at the end of its visit, and prints its lines through `timeless()`.
 
+## The Village beside the trailer's
+
+`trailer.ts` draws the trailer's own village and ours from the same six places (`trailer.json`; f0, f300 and
+f435 stand on the trailer's footpath) and lays them side by side, with light, colour and the share of brown
+pixels in eight boxes. The trailer's code isn't in this repo: `docs/research/village.md` says where its `hub/` is.
+
+```sh
+O=../../out/village-trailer                       # git ignores out/; the tool refuses other folders in the repo
+node trailer.ts film HUB $O                       # once: film-f0.png ...
+node trailer.ts page BUILD DATA 46 $O             # 46-f0.png ...; what web/build.sh wrote, and a whole world
+node trailer.ts sheet $O film 45 46               # sheet.png and the numbers
+node trailer.ts flicker BUILD DATA 46 $O [way]    # which pixels go up and down again, standing or walking
+```
+
+All but `sheet` take one turn at the card, 280 s at most, without a window. `DRY=1` checks everything up to the
+browser. For a picture without card or cook there is `zones/village/tools/compare.ts`: coarser, drawn in software.
+
 ## Several pages in one quiet moment
 
 ```sh
