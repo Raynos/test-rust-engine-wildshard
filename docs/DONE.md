@@ -508,6 +508,7 @@ and holes still counts. A number from an older release says so.
       hand is there in the film, and at 46 m no name is.
       GitHub's page has no people, by Jake's choice, but a button that leads to
       the page that has them (on main, not yet online).
+      Jake tried it too, on 26 December with two Chromes: "it worked".
       Missing: the second network.
       The server has to be built from the same source as each release: it
       doesn't let in a page with other messages or other rules of movement.
