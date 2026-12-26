@@ -912,6 +912,30 @@ impl<'a> Work<'a> {
         }
         let uv_scale = if uv_area > 0.0 { (area / uv_area).sqrt() } else { 0.0 };
         let c = self.goal.budget / self.goal.color_tolerance;
+        // TRIAL: sun and sky as one sees them where this step is drawn, that is over a pixel round each point.
+        let seen: Vec<[f64; 2]> = if crate::off("pixellight") {
+            let r = self.goal.budget / 1.7;
+            let mut next: Vec<Vec<u32>> = vec![Vec::new(); self.mesh.verts.len()];
+            let mut weight = vec![0.0; self.mesh.verts.len()];
+            for t in &self.mesh.tris {
+                let a = cross(&self.pos, t.map(|v| self.place[v as usize] as usize)).length();
+                for k in 0..3 { weight[t[k] as usize] += a; next[t[k] as usize].extend([t[(k + 1) % 3], t[(k + 2) % 3]]); }
+            }
+            (0..self.mesh.verts.len()).map(|i| {
+                let at = |v: usize| self.pos[self.place[v] as usize];
+                let (mut found, mut k) = (vec![i], 0);
+                let (mut sum, mut all) = ([0.0; 2], 0.0);
+                while k < found.len() {
+                    let v = found[k];
+                    let w = (1.0 - at(v).distance(at(i)) / (r * 1.0001)).max(0.0) * weight[v] + 1e-9;
+                    for j in 0..2 { sum[j] += w * self.mesh.verts[v].light[j] as f64; }
+                    all += w;
+                    if found.len() < 200 { for &n in &next[v] { let n = n as usize; if at(n).distance(at(i)) < r && !found.contains(&n) { found.push(n); } } }
+                    k += 1;
+                }
+                sum.map(|s| s / all)
+            }).collect()
+        } else { Vec::new() };
         for (i, v) in self.mesh.verts.iter().enumerate() {
             let s = &self.surfaces[v.surface as usize];
             let n = decode_normal(v.normal);
@@ -926,8 +950,8 @@ impl<'a> Work<'a> {
                 byte(v.color[1]),
                 byte(v.color[2]),
                 byte(v.color[3]),
-                byte(v.light[0]) * 0.7,
-                byte(v.light[1]) * 0.7,
+                seen.get(i).map_or(byte(v.light[0]), |s| s[0] / 255.0 * c) * 0.7,
+                seen.get(i).map_or(byte(v.light[1]), |s| s[1] / 255.0 * c) * 0.7,
                 n[0] as f64 * nw,
                 n[1] as f64 * nw,
                 n[2] as f64 * nw,

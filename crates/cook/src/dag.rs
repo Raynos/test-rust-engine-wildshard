@@ -431,6 +431,7 @@ impl Builder<'_> {
     /// group waits for a larger step, and falls in with others there.
     fn light_jumps(&self, members: &[&Cluster], targets: &[Vec<Vert>], coarse: &[Cluster]) -> bool {
         use format::zone::light::{SHOWN, falling, finish, lamps_shown};
+        if crate::off("lamps") { return false }
         let Some(all) = self.lamps else { return false };
         // The renderer gives no lamps to what lights itself.
         let unlit = |v: &Vert| self.surfaces.list[v.surface as usize].flags & format::types::cluster_flags::UNLIT != 0;
@@ -2300,7 +2301,7 @@ impl Builder<'_> {
         let room = group_room(step.tier);
         let room = if step.tier >= GATHER_STEP { room * 19 / 20 } else { room };
         let mut sets = Vec::new();
-        let kinds: Vec<[bool; 2]> = pending.iter().map(|c| [self.surfaces.is_bright(c), c.crown]).collect();
+        let kinds: Vec<[bool; 2]> = pending.iter().map(|c| [!crate::off("bright") && self.surfaces.is_bright(c), c.crown]).collect();
         for kind in [[false, false], [false, true], [true, false], [true, true]] {
             let of: Vec<u32> = (0..pending.len() as u32).filter(|&i| kinds[i as usize] == kind).collect();
             if of.is_empty() {
@@ -2316,7 +2317,7 @@ impl Builder<'_> {
             .par_iter()
             .map(|set| {
                 let members: Vec<&Cluster> = set.iter().map(|&c| &pending[c as usize]).collect();
-                let thin = if self.cards { self.thin_cards(&members, &locked, step) } else { None };
+                let thin = if self.cards && !crate::off("bushes") { self.thin_cards(&members, &locked, step) } else { None };
                 let r = thin.or_else(|| self.simplify_group(&members, &locked, step))?;
                 Some((self.sphere(&members), r))
             })
@@ -2601,7 +2602,7 @@ impl Builder<'_> {
         let far = step.error * self.scale;
         // Only the zone's own shape has the squares of its border.
         let ours = self.squares.iter().any(Option::is_some) && step.baked && !step.halve && step.target.is_none();
-        if !ours || far < FAR_CARE * 0.999 || far > THICK_UNTIL * 1.001 || members.iter().any(|c| c.crown) {
+        if crate::off("thick") || !ours || far < FAR_CARE * 0.999 || far > THICK_UNTIL * 1.001 || members.iter().any(|c| c.crown) {
             return None;
         }
         let grid = self.grid.step();
@@ -2666,9 +2667,9 @@ impl Builder<'_> {
             0
         };
         let far = step.error * self.scale;
-        let near = far <= NEAR * 1.001;
+        let near = far <= NEAR * 1.001 && !crate::off("near");
         // In pixels: what is slimmer than this out there is nobody's care.
-        let wide = if far >= FAR_CARE * 0.999 { if self.few { FEW_CARE } else { 2.0 } } else { 0.0 };
+        let wide = if far >= FAR_CARE * 0.999 && !crate::off("wide") { if self.few { FEW_CARE } else { 2.0 } } else { 0.0 };
         // A hanging plant is mostly strands. Without them a curtain of it covers a seventh less, so it has no step after that of its beads.
         if self.hangs && far >= FAR_CARE * 0.999 {
             return None;
@@ -2693,12 +2694,12 @@ impl Builder<'_> {
             carry: !step.whole,
             rough: false,
             // The far record has only so many points for a whole zone. A post that keeps its width there takes them from the land.
-            parts: !self.plant && !(self.small && far >= CROWDED * 0.999) && step.target.is_none() && step.error * self.scale <= if self.hidden { HIDDEN } else { OLD_RULES } * 1.001,
+            parts: !crate::off("parts") && !self.plant && !(self.small && far >= CROWDED * 0.999) && step.target.is_none() && step.error * self.scale <= if self.hidden { HIDDEN } else { OLD_RULES } * 1.001,
             faint: if wide > 0.0 { wide / 1.7 } else { FAINT },
             stays: false,
             near,
-            strip: if wide > 0.0 { wide } else if far <= CROWDED * 1.001 { 0.5 } else { 1.0 },
-            tells: self.hidden && step.target.is_none() && step.error * self.scale > HIDDEN * 1.001,
+            strip: if crate::off("strip") { 0.0 } else if wide > 0.0 { wide } else if far <= CROWDED * 1.001 { 0.5 } else { 1.0 },
+            tells: !crate::off("branches") && self.hidden && step.target.is_none() && step.error * self.scale > HIDDEN * 1.001,
         };
         let is_locked = |k| locked.binary_search(&k).is_ok();
         // The far record has a number of points to reach, whatever the error.
@@ -2771,7 +2772,7 @@ impl Builder<'_> {
         }
         // A model that stands once or a few times is looked at as one thing, and it costs little to keep it whole: while a
         // step would open something that one sees, it begins further off, and if that doesn't help the finer form stays.
-        if self.few && target.is_none() {
+        if self.few && target.is_none() && !crate::off("few") {
             let place = |p: [u32; 3]| grid_vec(p).as_vec3();
             let fine: Vec<_> = mesh.tris.iter().map(|t| t.map(|v| place(mesh.verts[v as usize].pos))).collect();
             let now: Vec<_> = mesh.tris.iter().map(|t| t.map(|v| place(s.pos[s.to[v as usize] as usize]))).collect();

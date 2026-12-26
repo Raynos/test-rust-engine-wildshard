@@ -69,7 +69,6 @@ fn save(name: String, p: &[[u8; 3]]) {
 }
 fn main() {
     let a: Vec<String> = std::env::args().skip(1).collect();
-    let cap: Option<usize> = std::env::var("MOST").ok().and_then(|v| v.parse().ok());
     let lines: Vec<String> = a[1..].par_iter().map(|path| {
         let name = std::path::Path::new(path).file_stem().unwrap().to_string_lossy().to_string();
         let file = std::fs::read(path).unwrap();
@@ -77,9 +76,9 @@ fn main() {
         bytemuck::cast_slice_mut::<u128, u8>(&mut room)[..file.len()].copy_from_slice(&file);
         let z = ZoneFile::read(&bytemuck::cast_slice::<u128, u8>(&room)[..file.len()]).unwrap();
         let old = z.look.far;
-        let most = cap.unwrap_or(old.header.triangle_count as usize);
         let start = std::time::Instant::now();
-        let made = [false, true].map(|own| calm(&z, &old, most, own));
+        if std::env::var("GAPS").is_ok() { eprint!("\n{name} ({}):", old.header.triangle_count); }
+        let made = [false, true].map(|own| calm(&z, &old, own));
         let took = start.elapsed().as_secs_f32() / 2.0;
         let mut line = format!("{name}: was {} points {} triangles; ", old.header.point_count, old.header.triangle_count);
         let ground = z.look.far.points().iter().map(|p| Vec3::from(z.look.far.position(p))).filter(|p| p.x.abs().max(p.z.abs()) > 280.0).map(|p| p.y).fold(f32::MIN, f32::max);

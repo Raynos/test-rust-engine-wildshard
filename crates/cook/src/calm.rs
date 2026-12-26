@@ -31,6 +31,8 @@ const DEEP: f64 = 5.0;
 const BROAD: i32 = 2;
 /// Square metres from which on a floating rock is the land itself.
 const LAND: f64 = 12_000.0;
+/// With more than this share of it under tall trees, a zone is a wood.
+const WOOD: f64 = 0.12;
 /// Metres of air under a rock that floats.
 const AIR: f64 = 25.0;
 /// Points and triangles of a lump, and how wide in metres one has to be.
@@ -427,6 +429,76 @@ impl Net {
     }
 }
 
+/// How much of a zone lies under leaves high over the road.
+fn woody(seen: &[Seen], top: &Field, road: f64) -> f64 {
+    let mut leaves = vec![false; top.at.len()];
+    for t in seen.iter().filter(|t| t.leaves) {
+        under(&t.at, |i, y| leaves[i] |= y > road + AIR && y > top.at[i] - 1.0);
+    }
+    leaves.iter().filter(|l| **l).count() as f64 / leaves.len() as f64
+}
+
+/// Metres between two treetops, how far beside each other two of them have a gap between them, and how much higher than the wood
+/// round it one stands.
+const TOPS: f64 = 34.0;
+const GAP: f64 = 95.0;
+const OVER: f64 = 40.0;
+
+/// Points for a wood, so that its upper edge is ragged: a low rim of it all round, the tops of its tall trees, and the gaps between them.
+fn treetops(top: &Field, most: usize) -> Vec<DVec3> {
+    let n = top.n;
+    let place = |i: usize| top.middle(i);
+    // The low wood: what a third of the squares round here lie under.
+    let around = |x: i32, z: i32, r: i32, share: f64| {
+        let mut v: Vec<f64> = (-r..=r).flat_map(|b| (-r..=r).map(move |a| (a, b))).map(|(a, b)| top.get(x + a, z + b)).collect();
+        v.sort_by(f64::total_cmp);
+        v[((v.len() - 1) as f64 * share) as usize]
+    };
+    let mut out = vec![];
+    let inset = (28.0 / SQUARE) as i32;
+    for k in 0..20 {
+        let (side, t) = (k / 5, inset + (n - 1 - 2 * inset) * (k % 5) / 5);
+        let [x, z] = [[t, inset], [n - 1 - inset, t], [n - 1 - t, n - 1 - inset], [inset, n - 1 - t]][side as usize];
+        let [px, pz] = place((z * n + x) as usize);
+        out.push(DVec3::new(px, around(x, z, 3, 0.5), pz));
+    }
+    // A top is as high as the mean of what lies within 6 m, so that no twig makes one.
+    let mean = |i: usize| (-1..=1).flat_map(|b| (-1..=1).map(move |a| (a, b))).map(|(a, b)| top.get(i as i32 % n + a, i as i32 / n + b)).sum::<f64>() / 9.0;
+    let mut order: Vec<(f64, usize)> = (0..top.at.len()).map(|i| (mean(i), i)).collect();
+    order.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
+    let mut tops: Vec<DVec3> = vec![];
+    for (y, i) in order {
+        let [x, z] = place(i);
+        let free = tops.iter().all(|p| (p.x - x).hypot(p.z - z) > TOPS);
+        if tops.len() < most * 2 / 5 && free && y > around(i as i32 % n, i as i32 / n, 9, 0.3) + OVER {
+            tops.push(DVec3::new(x, y, z));
+        }
+    }
+    let mut gaps: Vec<(f64, DVec3)> = vec![];
+    for (i, a) in tops.iter().enumerate() {
+        for b in &tops[i + 1..] {
+            let (far, m) = ((a.x - b.x).hypot(a.z - b.z), (*a + *b) / 2.0);
+            // Only between neighbours: no third one nearer to the middle.
+            if far > GAP || tops.iter().any(|c| c != a && c != b && (c.x - m.x).hypot(c.z - m.z) < far / 2.0) {
+                continue;
+            }
+            // The lowest place across the way from one to the other, near its middle.
+            let to = |v: f64| (((v + HALF) / SQUARE).floor() as i32).clamp(0, n - 1);
+            let (x, z) = (to(m.x), to(m.z));
+            let near = (-2..=2).flat_map(|b| (-2..=2).map(move |a| (x + a, z + b))).filter(|p| (0..n).contains(&p.0) && (0..n).contains(&p.1));
+            let Some((x, z)) = near.min_by(|p, q| top.get(p.0, p.1).total_cmp(&top.get(q.0, q.1))) else { continue };
+            let [px, pz] = place((z * n + x) as usize);
+            let y = around(x, z, 1, 0.5);
+            gaps.push((a.y.min(b.y) - y, DVec3::new(px, y, pz)));
+        }
+    }
+    gaps.sort_by(|a, b| b.0.total_cmp(&a.0));
+    out.extend(tops);
+    out.extend(gaps.into_iter().map(|g| g.1));
+    out.truncate(most);
+    out
+}
+
 /// What the new record is like, for a report.
 #[derive(Clone, Debug, Default)]
 pub struct Told {
@@ -439,10 +511,13 @@ pub struct Told {
     pub hollow: f64,
     /// The most metres it stands above the zone within 8 m, before it is rounded.
     pub above: f64,
+    /// Share of it under leaves high over the road.
+    pub leaves: f64,
+    pub wood: bool,
 }
 
-/// `most`: triangles it may have. `own_colors`: each point has the colour of what lies round it, and not the zone's.
-pub fn calm(z: &ZoneFile<'_>, old: &FarRecord, most: usize, own_colors: bool) -> Result<(FarRecord, Told), String> {
+/// `own_colors`: each point has the colour of what lies round it, and not the zone's.
+pub fn calm(z: &ZoneFile<'_>, old: &FarRecord, own_colors: bool) -> Result<(FarRecord, Told), String> {
     let seen: Vec<Seen> = cut(z, CUT, true)?.into_iter().filter(|t| !t.moves).collect();
     // The border is the old one's, point for point: the zones beside it and its own finer steps meet it there.
     let used: BTreeSet<u32> = old.triangles().iter().flat_map(|&t| unpack_far_triangle(t).0).collect();
@@ -457,7 +532,8 @@ pub fn calm(z: &ZoneFile<'_>, old: &FarRecord, most: usize, own_colors: bool) ->
     let (rocks, mut top) = part(&seen, Field::new(0.0).n, road);
     let mut told = Told { floating: rocks.len(), ..Default::default() };
     // Where a third of a zone has no ground, what stands high is a rock that lost its underside, not a hill.
-    if top.at.iter().filter(|y| **y == f64::MIN).count() * 3 > top.at.len() {
+    let groundless = top.at.iter().filter(|y| **y == f64::MIN).count() * 3 > top.at.len();
+    if groundless {
         top.at.iter_mut().filter(|y| **y > road + AIR).for_each(|y| *y = f64::MIN);
     }
     let bare: Vec<bool> = top.at.iter().map(|y| *y == f64::MIN).collect();
@@ -492,8 +568,13 @@ pub fn calm(z: &ZoneFile<'_>, old: &FarRecord, most: usize, own_colors: bool) ->
     rim.dedup_by(|a, b| (a.x - b.x).abs() < 0.01 && (a.z - b.z).abs() < 0.01);
     let floor = road - DEEP;
     top.at.iter_mut().for_each(|y| *y = y.max(floor));
-    let wide = top.spread(FILL, false);
-    let calm = wide.spread(FILL, true).without_small(FEW).turned().without_small(FEW).turned();
+    told.leaves = woody(&seen, &top, road);
+    let wood = told.leaves > WOOD;
+    // A wood's edge and floating rocks need more than a hill does.
+    let most = if wood || groundless { format::world::FAR_TRIANGLES } else { old.header.triangle_count as usize };
+    let fill = if wood { 1 } else { FILL };
+    let wide = top.spread(fill, false);
+    let calm = wide.spread(fill, true).without_small(FEW).turned().without_small(FEW).turned();
 
     for p in rim {
         if !net.at.iter().any(|q| (q.x - p.x).abs() < 0.01 && (q.z - p.z).abs() < 0.01) {
@@ -502,6 +583,7 @@ pub fn calm(z: &ZoneFile<'_>, old: &FarRecord, most: usize, own_colors: bool) ->
     }
     told.border = net.at.len();
     let fixed = net.at.len();
+    told.wood = wood;
 
     // Only where one sees it float: over the road and over the land under it.
     let high = net.at[..fixed].iter().map(|p| p.y).fold(f64::MIN, f64::max);
@@ -511,7 +593,14 @@ pub fn calm(z: &ZoneFile<'_>, old: &FarRecord, most: usize, own_colors: bool) ->
     lumps.truncate((most.saturating_sub(base) * 7 / 10 / LUMP[1]).min((format::world::FAR_POINTS - fixed) * 6 / 10 / LUMP[0]));
     let room = most.saturating_sub(base + lumps.len() * LUMP[1]) / 2;
     let room = room.min(format::world::FAR_POINTS - fixed - lumps.len() * LUMP[0]);
-    for _ in 0..room {
+    if wood {
+        for p in treetops(&wide, room * 9 / 10) {
+            if !net.at.iter().any(|q| (p.x - q.x).hypot(p.z - q.z) < NEAR) {
+                net.add(p);
+            }
+        }
+    }
+    while net.at.len() < fixed + room {
         let off = Field { n: calm.n, at: (0..calm.at.len()).map(|i| calm.middle(i)).zip(&calm.at).map(|([x, z], y)| y - net.height(x, z)).collect() };
         let mut worst = (1.0, None);
         for i in 0..calm.at.len() {
@@ -529,17 +618,18 @@ pub fn calm(z: &ZoneFile<'_>, old: &FarRecord, most: usize, own_colors: bool) ->
         let Some(p) = worst.1 else { break };
         net.add(p);
     }
-    // Nowhere above the zone.
+    // Nowhere above the zone, nor under its floor.
+    let bound = if wood { top.spread(FILL, false) } else { wide.clone() };
     for _ in 0..600 {
         let mut lower = vec![0.0f64; net.at.len()];
-        for i in 0..wide.at.len() {
-            let [x, z] = wide.middle(i);
+        for i in 0..bound.at.len() {
+            let [x, z] = bound.middle(i);
             let (t, w) = net.find(x, z);
             let t = net.tris[t];
-            let over = (0..3).map(|k| net.at[t[k]].y * w[k]).sum::<f64>() - wide.at[i];
-            let free: f64 = (0..3).filter(|&k| t[k] >= fixed).map(|k| w[k] * w[k]).sum();
+            let over = (0..3).map(|k| net.at[t[k]].y * w[k]).sum::<f64>() - bound.at[i];
+            let free: f64 = (0..3).filter(|&k| t[k] >= fixed && net.at[t[k]].y > floor).map(|k| w[k] * w[k]).sum();
             if over > 0.25 && free > 0.01 {
-                for k in (0..3).filter(|&k| t[k] >= fixed) {
+                for k in (0..3).filter(|&k| t[k] >= fixed && net.at[t[k]].y > floor) {
                     lower[t[k]] = lower[t[k]].max((over * w[k] / free).min(over));
                 }
             }
@@ -547,11 +637,11 @@ pub fn calm(z: &ZoneFile<'_>, old: &FarRecord, most: usize, own_colors: bool) ->
         if lower.iter().all(|l| *l == 0.0) {
             break;
         }
-        net.at.iter_mut().zip(&lower).for_each(|(p, l)| p.y -= l * 0.7);
+        net.at.iter_mut().zip(&lower).for_each(|(p, l)| p.y = (p.y - l * 0.7).max(floor.min(p.y)));
     }
-    for i in 0..wide.at.len() {
-        let [x, z] = wide.middle(i);
-        told.above = told.above.max(net.height(x, z) - wide.at[i]);
+    for i in 0..bound.at.len() {
+        let [x, z] = bound.middle(i);
+        told.above = told.above.max(net.height(x, z) - bound.at[i]);
     }
 
     let mut tris: Vec<[usize; 3]> = net.tris.clone();

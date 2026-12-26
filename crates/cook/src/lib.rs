@@ -6,6 +6,8 @@ pub mod back;
 pub mod browsers;
 pub mod bvh;
 pub mod cards;
+/// TRIAL: whether a rule is switched off, or a trial one on.
+pub fn off(rule: &str) -> bool { static L: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new(); L.get_or_init(|| std::env::var("COOK_OFF").unwrap_or_default().split(',').map(String::from).collect()).iter().any(|r| r == rule) }
 /// Unfinished, and nothing calls it: here for its own tests alone.
 #[cfg(test)]
 #[allow(dead_code)]
