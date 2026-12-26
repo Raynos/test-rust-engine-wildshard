@@ -73,7 +73,7 @@
 - [ ] **Everybody sees the same wave at the same moment.** In 45 every tab has waves of its own, which begin when its page
   loads. The sea gets a time of its own: the server's, with the computer's clock until the server answers.
   - Driftwood's wave speeds are rounded so that all of them fit into 20 minutes a whole number of times, so the sea can
-    begin again without a jump. That needs Driftwood cooked anew, together with the zone's other wishes.
+    begin again without a jump. They stand in the shader's text alone, so this needs no cook.
   - When the server's time differs from the computer's, the sea slides over within a few seconds. It never jumps, and it
     never visibly runs backwards.
   - Done when two tabs have the same height at the same place and moment, also at 10 days on the server's clock and after
@@ -87,11 +87,14 @@
   - Done when nobody is more than 5 cm off the drawn water in their own tab, and nobody trembles.
 - [ ] **Driftwood's sea has no straight seams.** Seen from the water, light and dark patches break off along straight and slanted
   lines, some of them dotted, and a pale upright strip stands in the water off the camp. 44.1 has all three too.
-  - The lines: probably because `surface_sea` takes the water's lean from each flat triangle of 2 m, so the tone jumps at its
-    edges. The lean of the waves themselves would have no edges. That goes into the zone's next cook.
+  - The lines: `surface_sea` took the water's lean from each flat triangle of 2 m, so the tone jumped at its edges. Now it is
+    the lean of the waves themselves, and it turns over a metre on each side of a crest. That is text alone, without a cook.
+  - The dots: gaps between blocks of the sheet, a millimetre wide. How much of the waves reaches a point is kept in steps of
+    each group's own range, so two groups lift the same point to different heights: 1,843 of the 2,120 points that groups
+    share (`seagaps`). As whole numbers both read the same. That needs the zone cooked anew.
   - The strip: the Palace Riser, a column of bubbles in the Trench 125 m away, 5 m wide, that ends 5 m under the surface. It
     belongs there, but the water between doesn't swallow it, as it does the land. That goes into its own shader's text.
-  - Done when ten pictures from the water at fixed sea times show none of the three, on middle and on large pools.
+  - Done when ten pictures from the water at fixed sea times show none of these, on middle and on large pools.
 
 ## Walking
 

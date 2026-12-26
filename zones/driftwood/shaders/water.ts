@@ -39,7 +39,8 @@ fn @swell(q: vec2f, k: vec4f, t: f32) -> f32 {
     + (${SHORT.map((h, j) => `${n(h)} * (@train(${train(j)}, q, t) + ${n(LIFT - 2 / 3)})`).join(' + ')}) * k.z + k.w;
 }`;
 /** How the waves of `MOVE` lean at a place: metres that they rise a metre further along x and along z. From the waves themselves and not from the sheet, whose
- * flat triangles of 2 m would each have one lean, with an edge to the next. */
+ * flat triangles of 2 m would each have one lean, with an edge to the next. On a crest, which is a kink, it turns over a metre to each side, as the sheet does:
+ * a jump there would be an edge again. */
 const LEAN = /* wgsl */ `
 fn @train_lean(s: vec2f, a: vec4f, q: vec2f, t: f32) -> vec2f {
   let j = s.x;
@@ -54,8 +55,9 @@ fn @train_lean(s: vec2f, a: vec4f, q: vec2f, t: f32) -> vec2f {
   var c = fract((al - a.w * t + 1.6 * sin(b1) + .6 * sin(b2)) * .15915494 + .5) - .5;
   let cd = (along + 1.6 * cos(b1) * (.35 * across + 1.7 * w1d) + .6 * cos(b2) * (.83 * across + .21 * along)) * .15915494;
   c -= select(0.0, 1.0, c > .34);
-  let steep = select(-.757576, 1.470588, c > 0.0);
-  let r = 1.0 - 2.0 * c * steep;
+  let r = 1.0 - 2.0 * c * select(-.757576, 1.470588, c > 0.0);
+  let turn = clamp(length(cd), .01, .3);
+  let steep = mix(-.757576, 1.470588, clamp(.5 + .5 * c / turn, 0.0, 1.0));
   let b3 = uk * .37 - 2.0 * w1 + al * .23 - s.y * t + j * 1.3;
   let e = clamp((sin(b3) + .1) * 1.25, 0.0, 1.0);
   return e * e * (3.0 - 2.0 * e) * r * -4.0 * steep * cd + 7.5 * e * (1.0 - e) * cos(b3) * (r * r - .3333) * (.37 * across - 2.0 * w1d + .23 * along);

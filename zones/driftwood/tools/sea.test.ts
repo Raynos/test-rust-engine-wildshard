@@ -28,14 +28,18 @@ test('the waves begin anew without a jump', () => {
   assert.ok(most < .002, `${most} m at the end of the round, ${moves} m in a picture`);
   assert.ok(moves > .005, 'and they do move');
 });
-test('the lean is that of the height', () => {
-  let bad = 0, n = 0; const h = .02;
+test('the lean is that of the sheet, whose points stand 2 m apart', () => {
+  let sum = 0, all = 0, most = 0; const h = 1;
   for (const [x, z] of places) for (const t of [0, 47.5, 611.3, 1190]) {
     const [lx, lz] = lean(x, z, open, t), dx = (high(x + h, z, open, t)[0]! - high(x - h, z, open, t)[0]!) / (2 * h), dz = (high(x, z + h, open, t)[0]! - high(x, z - h, open, t)[0]!) / (2 * h);
-    n++; if (Math.hypot(lx! - dx, lz! - dz) > .01) bad++;
+    const off = Math.hypot(lx! - dx, lz! - dz); sum += off; all += Math.hypot(dx, dz); most = Math.max(most, off);
   }
-  // Right on a crest, which is a kink, the two sides differ.
-  assert.ok(bad <= n * .03, `${bad} of ${n} places`);
+  assert.ok(sum < all * .2 && most < .12, `off by ${(sum / all).toFixed(3)} of the lean, at most ${most.toFixed(3)}`);
+});
+test('no edge lies on a crest: the lean turns there and does not jump', () => {
+  let most = 0; const s = .02;
+  for (const [x, z] of places) for (const t of [45, 47.5]) for (let i = 0, was = lean(x, z, open, t); i < 400; i++) { const now = lean(x + (i + 1) * s, z, open, t); most = Math.max(most, Math.hypot(now[0]! - was[0]!, now[1]! - was[1]!)); was = now; }
+  assert.ok(most < .02, `${most.toFixed(3)} from one place to the next, 2 cm on`);
 });
 test('hardly a wave runs at another speed than in the room', () => {
   const off = (w: number): number => Math.abs(rounded(w) / w - 1), trains = [0, 1, ...SWELL_RIDE.map(([j]) => j)].map((j) => swellTab(j)[3]);
