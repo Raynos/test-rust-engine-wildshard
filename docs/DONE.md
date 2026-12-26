@@ -12,12 +12,14 @@ Under the title of each open box stands who has it, when its proof will be in
 this file, and the one thing it still needs. An hour is a plan, not a promise.
 "Missing" says more, where there is more to say.
 
-Online is release 44.1 since 25 December, 17:12, with release 44's page
-`afe310fd` and engine `8880352b`. Only Driftwood's file is new in it, and in
-that only the texts of five shaders. Release 44 had a new Village, and three new
-shader texts in Signal Dunes. So what was counted in Driftwood and Signal Dunes
-about walks, climbs, rides, water and holes still counts. The other seven zones
-have release 42's files, byte for byte. A number from an older release says so.
+Online is release 45 since 26 December, 07:09, with engine and page
+`2e485a4f`. Four zones have new files. The Village and Signal Dunes were cooked
+anew, so there only the walks count that were done again: 1,800 in each of the
+ten zones, and no zone is worse beyond chance. In Glowfen and Pine Hollow only
+shader texts changed since release 42. The other six have release 44.1's files,
+byte for byte, and those are release 42's but for the texts of five shaders in
+Driftwood. So in these eight zones what was counted about climbs, rides, water
+and holes still counts. A number from an older release says so.
 
 ## Speed
 
@@ -97,8 +99,7 @@ have release 42's files, byte for byte. A number from an older release says so.
       Who: Films. When: no hour yet; not on 26 December at 12:00, because
       release 45 goes online earlier and the two hours at the card had no turn
       before it. Needs: that run, in Village and in Sky Reach with nothing
-      attached to the page (branch `memory-run`), and Pine Hollow's new file in
-      release 45.\
+      attached to the page (branch `memory-run`).\
       Proof: one page open for 30 real minutes in each of the ten zones; the
       picture at second 1800 looks as good as at minute 1, no late frames, the
       music unchanged, and memory stops rising within two hours in Village and
@@ -131,8 +132,8 @@ have release 42's files, byte for byte. A number from an older release says so.
       then, and the river turns to fine grain where its way changes. With their
       cures in a new file (`4ab862be`), on the same page made for release 45,
       both are right at second 1800: the grain is gone, and by the card's
-      pictures the waterfall moves as much as at minute 1. That file isn't
-      online yet.
+      pictures the waterfall moves as much as at minute 1. That file is online
+      since release 45.
       A second source of sound put in on purpose wasn't counted in that first
       run.
       Counted from outside the page now, on release 44's page (`8880352b`), 25
@@ -149,8 +150,7 @@ have release 42's files, byte for byte. A number from an older release says so.
       source, begun once and never ended, one output, no media element. A
       second source put in on purpose turned a page of two minutes red. The
       page for release 45 plays with the same program (`music.js`).
-      Missing: memory that stops rising, and Pine Hollow's new file in release
-      45.
+      Missing: memory that stops rising.
 
 ## Size and loading
 
@@ -233,7 +233,7 @@ have release 42's files, byte for byte. A number from an older release says so.
       Missing: both, in all ten zones.
 - [ ] **The land stays fine on a phone.**\
       Who: Phone. When: no hour yet; the count is there since 25 December, and
-      the cure planned for release 45 isn't enough. Needs: a cure for the
+      the cure in release 45 isn't enough. Needs: a cure for the
       middle of Sky Reach that leaves no view under 60%.\
       In the worst place of Sky Reach its detail fell to 7% before. Proof: no
       place in ten zones under 60%.
@@ -250,7 +250,7 @@ have release 42's files, byte for byte. A number from an older release says so.
       Broken on purpose, by taking away one rule, zones that are right turned
       red: upright, in one cell each, 40 of 768 views in Brasscap and 12 in
       Cratefall, but none in Pine Hollow.
-      With the cure planned for release 45, counted the same way after 6
+      With the cure in release 45, counted the same way after 6
       seconds of rest: 15 of 29,184 views stay under 60%, 8 upright and 7
       sideways, all in Sky Reach, the lowest at 53%. Without it, on the same
       main, 68.
@@ -321,10 +321,13 @@ have release 42's files, byte for byte. A number from an older release says so.
       Brasscap, right up and down with the spirit, Rook and the Rider; 36
       pictures looked at. A hero who goes back over the head on purpose turns
       it red.
+      The ledge beside eyrie-3 no longer holds or drops anybody in release 45
+      (`2e485a4f`): on the finished page, at the card, 12 tries in 1 of 10
+      zones, down past it with S and a sideways key, and nobody fell; on
+      release 44.1 4 of the same 12 did.
       Missing: all 28 with people who come running, on release 45's files; a
-      cure for eyrie-1; the ledge beside eyrie-3 and the hollow at
-      hw_scramble's right edge, whose cure in the zones' lists of walls isn't
-      proven yet; and after that the film of all 28 on release 45's page, with
+      cure for eyrie-1; the hollow at hw_scramble's right edge, whose cure in
+      the zone's list of walls isn't proven yet; and after that the film of all 28 on release 45's page, with
       the spirit and all eight heroes. The six from release 42 don't count any
       more, because the walker has changed.
 - [ ] **Lifts keep you,** wherever you stand on them.\
@@ -438,11 +441,8 @@ have release 42's files, byte for byte. A number from an older release says so.
       Driftwood; one with `586262cd` leaves 0). Films: two-tabs-<zone>.jpg. With
       crates not told by the server every line about them goes red; that fault
       also kept them from the second tab, not only from who came later.
-- [ ] **Others look right:** boats follow the waves, riders lean, and nobody
-      starts as a pale figure.\
-      Who: People. When: 26 December, 21:00, if boats on the waves are on main
-      by 11:00 and ride in release 45; if not, with release 46. Needs: a boat
-      that follows the waves, seen from two tabs.\
+- [x] **Others look right:** boats follow the waves, riders lean, and nobody
+      starts as a pale figure.
       Proof: pictures from two tabs.
       On release 44's page (`8880352b`), 25 December, with three tabs on this
       Mac, in 3 of 10 zones, Village, Cratefall and Nalati, pictures looked at.
@@ -451,7 +451,14 @@ have release 42's files, byte for byte. A number from an older release says so.
       look after 0.75 to 1.25 s, and the pale spirit in none of 13 pictures
       over 3 s. Broken on purpose in Cratefall, both checks turned red: the
       rider rides straight on, and the others begin as the spirit.
-      Missing: the boat on the waves.
+      The boat on the waves, on release 45's page and files (`2e485a4f`), 26
+      December, with three tabs on this Mac at the card, in Driftwood, the
+      only zone with boats, one place, pictures looked at: for the other tab
+      the boat goes up and down by 0.58 m with the water. There a rider leans
+      too, and nobody is pale in the first 3 s. The boat's check wasn't broken
+      on purpose on this page.
+      Left over: only near boats ride the waves, up to about 29 m away. Further
+      out they stay at the height of the still sea. Every tab has its own waves.
 - [x] **Names over heads.**
       Proof: two tabs, readable at 40 m, hidden behind a wall, and still at
       most 1.0 ms for 200 players.
@@ -732,7 +739,7 @@ few places were looked at.
       Not part of this proof, but wrong on release 44: whoever stands and
       chooses another hero while others are near can stay who they were for
       over a minute, because no body is free for the new one. Cured in
-      `1aa319bd`, for release 45.
+      `1aa319bd`, online since release 45.
 - [x] **Swimming, diving, ferries, horse, camel, boar and sailboat.**
       Proof: swims in every zone with deep water, rides on each animal and the
       boat from many places, every ferry for a whole round, and every hero
