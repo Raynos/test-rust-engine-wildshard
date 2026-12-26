@@ -466,6 +466,8 @@ people to have it, it still needs the signing key.
       m in 7 s, and nothing to take over), and nothing kept between two starts
       (all settings forgotten). Not tried: the full-screen switch, because it
       needs a window, and with it Jake's yes to windows.
+      All 17 checks right again on the newer build `2d6d8789`, with release
+      44.1's world, 18 pictures looked at. The breaks weren't repeated there.
 - [x] **Music.** Proof: every zone's piece plays, checked without sound.
       `870889d0`, 25 December, without a window and without sound: the app
       wrote its music into memory, 10 s in each place, and 5 s of that were
@@ -476,6 +478,9 @@ people to have it, it still needs the signing key.
       `3867e1f2`, with the Village's and Mossgate's files swapped, both turned
       red, and Nalati, unchanged, stayed right. Not tested: the way to the
       loudspeaker, and whether a visit was a first one.
+      Right again on the newer build `2d6d8789`, with release 44.1's world, in
+      3 of the 11 places: the Village, Nalati and a road. The break wasn't
+      repeated there.
 - [x] **It says what went wrong** and starts again after the graphics card is
       lost. Proof: both faults made on purpose.
       `7b5eca5d` on main; the build that was looked at is `2d6d8789`, with the
