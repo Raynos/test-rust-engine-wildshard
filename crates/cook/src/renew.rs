@@ -1193,8 +1193,8 @@ const PAINTED: f32 = 0.2;
 /// A finished zone file whose copies say from where on their shader shows them ([`format::batch::SHOWN`]). `hides`: a shader and
 /// which of its values says so in metres. Only a model that such a shader draws whole gets it, and of several distances the
 /// nearest. A model whose painted steps, which no shader can hide, would show nearer than others do on its smallest copy is left
-/// as it is ([`PAINTED`]). Nothing else changes: every other pack is the same to the last byte, which is checked.
-pub fn shown_from(file: &[u8], hides: &[(String, usize)]) -> Result<(Vec<u8>, String), String> {
+/// as it is ([`PAINTED`]). `sooner`: copies that are gone at the first distance are gone at the second instead. Nothing else changes: every other pack is the same to the last byte, which is checked.
+pub fn shown_from(file: &[u8], hides: &[(String, usize)], sooner: Option<(f32, f32)>) -> Result<(Vec<u8>, String), String> {
     let text = |e: format::Error| e.to_string();
     let made = crate::back::back(file)?;
     let words = aligned(&made);
@@ -1242,12 +1242,21 @@ pub fn shown_from(file: &[u8], hides: &[(String, usize)]) -> Result<(Vec<u8>, St
     if parts.write(&zip).map_err(text)? != file {
         return Err("this packer doesn't write the file as it is, so it can't say what it changed".into());
     }
+    let leave = |r: &mut format::InstanceRun| match sooner {
+        Some((was, now)) if r.gone_at == was && r.thin_from < now => {
+            r.gone_at = now;
+            r.count as usize
+        }
+        _ => 0,
+    };
+    let mut leaving = 0;
     let (mut runs, mut copies, mut by) = (0, 0, std::collections::BTreeMap::<u8, usize>::new());
     for (g, p) in parts.groups.iter_mut().enumerate().filter(|(_, p)| p.record.flags & group_flags::BATCH != 0) {
         let mut b = Batch::default();
         b.read_line(z.group(g as u32, false, &mut format::zone::Unpacker::default()).map_err(text)?).map_err(text)?;
         let was = b.clone();
         for r in &mut b.runs {
+            leaving += leave(r);
             let from = models[r.model as usize];
             if from.is_finite() && from > 0.0 && painted[r.model as usize] * small[r.model as usize] < PAINTED {
                 left += r.count as usize;
@@ -1286,7 +1295,10 @@ pub fn shown_from(file: &[u8], hides: &[(String, usize)]) -> Result<(Vec<u8>, St
         let read = |z: &format::zone::ZoneFile<'_>| -> Result<Batch, String> {
             let mut b = Batch::default();
             b.read_line(z.group(g as u32, false, &mut format::zone::Unpacker::default()).map_err(text)?).map_err(text)?;
-            b.runs.iter_mut().for_each(|r| r.flags = 0);
+            for r in &mut b.runs {
+                r.flags = 0;
+                leave(r);
+            }
             Ok(b)
         };
         if read(&z)? != read(&y)? {
@@ -1295,7 +1307,7 @@ pub fn shown_from(file: &[u8], hides: &[(String, usize)]) -> Result<(Vec<u8>, St
         packs += 1;
     }
     let by: Vec<_> = by.iter().map(|(s, n)| format!("{n} from {} m", f32::from(*s) * format::batch::SHOWN)).collect();
-    Ok((new, format!("{copies} copies in {runs} runs aren't drawn nearer than their shader shows them: {}. {left} small ones stay as they are, since their painted steps show near by. {packs} of {} packs of groups changed, and nothing in them but that; all else is the same to the byte.", by.join(", "), a.groups.len())))
+    Ok((new, format!("{copies} copies in {runs} runs aren't drawn nearer than their shader shows them: {}. {left} small ones stay as they are, since their painted steps show near by. {packs} of {} packs of groups changed, and nothing in them but that and when {leaving} copies are gone; all else is the same to the byte.", by.join(", "), a.groups.len())))
 }
 
 /// A group in the new packing, and its near part if it has one.
