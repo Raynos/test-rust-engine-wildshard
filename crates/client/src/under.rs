@@ -9,7 +9,7 @@ use hero::{Hero, Library, Motion, Player, Ride, Saddle, Steps, Walker};
 use touch::Mount;
 
 use crate::camera::WorldPos;
-use crate::floats::floats;
+use crate::floats::Lift;
 use crate::steeds::Steed;
 
 /// Seconds in which it is there, or gone again.
@@ -145,13 +145,9 @@ impl Under {
         [helm, sail(self.sail, dt)]
     }
 
-    /// Where somebody else's boat stands with the waves. `at`: on the still water; `water`: how high the drawn one
-    /// is there, in metres of the cell, if the card has said so.
-    pub fn on_waves(&mut self, at: WorldPos, water: Option<f32>, dt: f32) -> WorldPos {
-        let was = self.floats;
-        self.floats = floats(was, water.map(|high| high - at.pos.y), dt);
-        self.lifts = (self.floats - was) / dt.max(1e-3);
-        at.moved(Vec3::Y * self.floats)
+    /// Somebody else's boat is so many metres over the still water, with the waves.
+    pub fn on_waves(&mut self, floats: f32, lift: &Lift) {
+        (self.floats, self.lifts) = (floats, lift.climbs);
     }
     /// And its bow, once it is there.
     pub fn nod(&mut self, velocity: Vec3, dt: f32) {
@@ -224,21 +220,20 @@ mod tests {
 
     #[test]
     fn it_goes_up_and_down_with_the_waves() {
-        let still = WorldPos::new([0, 0], Vec3::new(0.0, 2.0, 0.0));
-        let mut boat = there(0.0);
+        let (mut boat, mut lift) = (there(0.0), Lift::default());
         let (mut high, mut low, mut bow) = (0.0f32, 0.0f32, 0.0f32);
         for i in 0..600 {
             let wave = 0.6 * (i as f32 * DT * TAU / 5.0).sin();
-            let at = boat.on_waves(still, Some(2.0 + wave), DT);
+            boat.on_waves(lift.go(Some(wave), DT), &lift);
             boat.nod(Vec3::ZERO, DT);
-            (high, low) = (high.max(at.pos.y), low.min(at.pos.y - 2.0));
+            (high, low) = (high.max(boat.floats), low.min(boat.floats));
             bow = bow.max(boat.nods.abs());
         }
-        assert!(high > 2.5 && low < -0.5, "{high} {low}");
+        assert!(high > 0.5 && low < -0.5, "{high} {low}");
         assert!((0.05..=PITCHES).contains(&bow), "{bow}");
         // Nobody says any more how high the water is.
         for _ in 0..120 {
-            boat.on_waves(still, None, DT);
+            boat.on_waves(lift.go(None, DT), &lift);
         }
         assert!(boat.floats.abs() < 0.01);
     }

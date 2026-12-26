@@ -12,7 +12,7 @@ use touch::OnWater;
 
 use crate::camera::WorldPos;
 use crate::change::{Place, Worn};
-use crate::floats::floats;
+use crate::floats::Lift;
 use crate::others::{MOST, Other};
 use crate::params::Choice;
 use crate::steeds::{KINDS, LIKE_A_HORSE, Steed};
@@ -151,7 +151,8 @@ struct One {
     /// What they ride, or got off a moment ago.
     steed: Option<&'static Steed>,
     under: Under,
-    /// Metres that the waves lift them, swimming or in their boat.
+    /// Metres that the waves lift them, swimming or in their boat: the same waves, so nobody jumps who gets in or out.
+    lift: Lift,
     floats: f32,
     /// Metres from the eye with the usual lens, and pixels from head to foot.
     off: f32,
@@ -359,16 +360,17 @@ impl Others {
             let one = &mut all[i as usize];
             let Some(mut o) = one.now else { continue };
             // From here on they are where their boat is drawn.
-            if o.steed.is_some_and(|s| s.mount.water == OnWater::Floats) {
-                let water = |steed: &Steed| herds[steed.number()].as_ref()?.water[one.near?];
-                o.at = one.under.on_waves(o.at, one.steed.and_then(water), dt);
-                one.floats = one.under.floats;
-            } else {
-                let swims = o.stance == Stance::Swims && o.steed.is_none();
-                let off = one.near.filter(|_| swims).and_then(|place| sea(&o, place));
-                one.floats = floats(one.floats, off, dt);
-                o.at = o.at.moved(Vec3::Y * one.floats);
-            }
+            let off = match o.steed {
+                Some(s) if s.mount.water == OnWater::Floats => {
+                    let water = |steed: &Steed| herds[steed.number()].as_ref()?.water[one.near?];
+                    one.steed.and_then(water).map(|high| high - o.at.pos.y)
+                }
+                None if o.stance == Stance::Swims => one.near.and_then(|place| sea(&o, place)),
+                _ => None,
+            };
+            one.floats = one.lift.go(off, dt);
+            one.under.on_waves(one.floats, &one.lift);
+            o.at = o.at.moved(Vec3::Y * one.floats);
             one.now = Some(o);
             one.wear(&o, kinds, &hero_of, dt, takes);
             let Some(worn) = one.worn else { continue };
@@ -598,6 +600,7 @@ impl Others {
                     now: Some(*o),
                     steed: None,
                     under: Under::default(),
+                    lift: Lift::default(),
                     floats: 0.0,
                     off: 0.0,
                     pixels: 0.0,
@@ -1182,13 +1185,82 @@ mod tests {
         assert_eq!(stands(Stance::Swims, None, 5.0), Some([0.0; 2]));
     }
 
+    /// The card says only for the nearest how high their water is. A boat that jumps up a wave when it becomes one of
+    /// them would be worse than one that stands still.
+    #[test]
+    fn whoever_becomes_one_of_the_nearest_gets_onto_the_waves_softly() {
+        const HIGH: f32 = 0.7;
+        let (boat, mut t) = (mount("boat"), Two::new());
+        let steed = Steed::numbered(2);
+        assert!(steed.is_some_and(|s| s.mount.water == OnWater::Floats));
+        let (mut was, mut most) = ([None::<f32>; 5], 0.0f32);
+        let mut stand = |metres: [f32; 5], sails: bool, seconds: f32| {
+            for _ in 0..(seconds / DT) as usize {
+                let all: [Other; 5] = std::array::from_fn(|i| Other {
+                    stance: if sails { Stance::Plain } else { Stance::Swims },
+                    steed: steed.filter(|_| sails),
+                    ..person(i as u32, Vec3::new(i as f32, 0.0, -metres[i]))
+                });
+                let [a, b] = &mut t.crowds;
+                let kind = |who, crowd| Kind {
+                    who,
+                    hero: &t.hero,
+                    library: &t.library,
+                    crowd,
+                };
+                let kinds = &mut [Some(kind(Who::SPIRIT, a)), Some(kind(Who::ROOK, b)), None];
+                let mut herds: [Option<Herd>; KINDS] = Default::default();
+                herds[2] = Some(Herd {
+                    hero: &boat,
+                    water: [Some(HIGH); PLACES],
+                    far: None,
+                });
+                let (herds, sea) = (&mut herds, |_: &Other, _: usize| Some(HIGH));
+                (t.people).go(&all, sight(), kinds, herds, |_| None, |_| 0, sea, DT, TAKES);
+                for one in &t.people.all {
+                    let (high, i) = (one.now.unwrap().at.pos.y, one.id as usize);
+                    most = most.max((high - was[i].unwrap_or(high)).abs());
+                    was[i] = Some(high);
+                }
+            }
+            was.map(|h| (h.unwrap() * 100.0).round() / 100.0)
+        };
+        assert_eq!(
+            stand([3.0, 4.0, 5.0, 9.0, 70.0], false, 3.0),
+            [HIGH, HIGH, HIGH, 0.0, 0.0]
+        );
+        // The fourth comes to the front, and the third goes away.
+        assert_eq!(
+            stand([3.0, 4.0, 40.0, 2.0, 70.0], false, 3.0),
+            [HIGH, HIGH, 0.0, HIGH, 0.0]
+        );
+        // They get into their boats, and out again.
+        let nearest = |all: [f32; 5]| [all[0], all[1], all[3]];
+        assert_eq!(
+            nearest(stand([3.0, 4.0, 40.0, 2.0, 70.0], true, 3.0)),
+            [HIGH; 3]
+        );
+        assert_eq!(
+            nearest(stand([3.0, 4.0, 40.0, 2.0, 70.0], false, 3.0)),
+            [HIGH; 3]
+        );
+        // As fast as a wave of that height goes by itself, and no faster.
+        let speed = most / DT;
+        assert!((0.5..1.2).contains(&speed), "{speed} m/s");
+    }
+
     /// The mounts aren't in git, and without this one the tests fail.
     fn horse() -> Hero {
+        mount("horse")
+    }
+    fn mount(name: &str) -> Hero {
         let here = concat!(env!("CARGO_MANIFEST_DIR"), "/../../out/heroes");
         let folder = std::env::var("HEROES").unwrap_or_else(|_| here.into());
-        let path = format!("{folder}/horse.wshero");
+        let path = format!("{folder}/{name}.wshero");
         let file = std::fs::read(&path).unwrap_or_else(|e| {
-            panic!("{path}: {e}. `wshard hero horse` makes it, or HEROES=<folder> says where it is")
+            panic!(
+                "{path}: {e}. `wshard hero {name}` makes it, or HEROES=<folder> says where it is"
+            )
         });
         Hero::read(&file).unwrap()
     }

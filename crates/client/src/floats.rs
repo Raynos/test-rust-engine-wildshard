@@ -20,6 +20,42 @@ pub fn floats(now: f32, off: Option<f32>, dt: f32) -> f32 {
     }
 }
 
+/// Seconds in which somebody else gets onto the waves, and off them again.
+const FADES: f32 = 1.0;
+
+/// The same for somebody else. Only for the few who are nearest does the card say how high their water is, so they come
+/// onto the waves and leave them while one looks on: softly then, instead of with a jump as high as the wave.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Lift {
+    /// How far the drawn water is over the still one, as last heard of, and how much of that lifts them.
+    off: f32,
+    part: f32,
+    /// Metres a second by which the waves lift them now. Getting onto them doesn't count.
+    pub climbs: f32,
+}
+impl Lift {
+    /// Metres that they are over the still water, after `dt` more seconds. `off`: as in `floats`.
+    pub fn go(&mut self, off: Option<f32>, dt: f32) -> f32 {
+        let off = off.filter(|o| o.abs() < MOST);
+        let was = self.off;
+        self.off = match off {
+            // Nothing of it was to be seen yet.
+            Some(o) if self.part == 0.0 => o,
+            Some(_) => floats(was, off, dt),
+            None => was,
+        };
+        let part = self.part * self.part * (3.0 - 2.0 * self.part);
+        let step = if off.is_some() { dt } else { -dt } / FADES;
+        self.climbs = if self.part == 0.0 {
+            0.0
+        } else {
+            (self.off - was) / dt.max(1e-3) * part
+        };
+        self.part = (self.part + step).clamp(0.0, 1.0);
+        self.off * self.part * self.part * (3.0 - 2.0 * self.part)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
