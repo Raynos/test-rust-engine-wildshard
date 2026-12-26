@@ -1,6 +1,6 @@
 # Release 46
 
-Built and checked on 26 December 2026, not yet online.
+Online since 26 December 2026, 18:53.
 
 GitHub's page gets a button that leads to other people, and a phone that can't go on says why and leaves a report. Nothing
 else is new: the ten zones, all heroes and the music are [45's](release-45.md).

@@ -12,7 +12,8 @@ Under the title of each open box stands who has it, when its proof will be in
 this file, and the one thing it still needs. An hour is a plan, not a promise.
 "Missing" says more, where there is more to say.
 
-Online is release 45 since 26 December, 07:09, with engine and page
+Online is release 46 since 26 December, 18:53, page `a355d9ba`, with 45's
+world. Release 45 came the same day at 07:09, with engine and page
 `2e485a4f`. Four zones have new files. The Village and Signal Dunes were cooked
 anew, so there only the walks count that were done again: 1,800 in each of the
 ten zones, and no zone is worse beyond chance. In Glowfen and Pine Hollow only

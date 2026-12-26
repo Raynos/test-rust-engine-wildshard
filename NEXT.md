@@ -11,8 +11,7 @@ and [docs/architecture.md](docs/architecture.md) how it works.
 
 | What | State |
 |---|---|
-| Page | release 45, `2e485a4f`, online since 26 December, 07:09 |
-| Built and checked | release 46, `a355d9ba`, not yet online |
+| Page | release 46, `a355d9ba`, online since 26 December, 18:53 |
 | Mac app | 0.45.0, 455 MB, not offered for download (section 2) |
 | People's server | online since 26 December, 12:02: <https://rust-engine-test.wildshard.io> |
 | Proven | 22 of 48 boxes in [docs/DONE.md](docs/DONE.md) |
