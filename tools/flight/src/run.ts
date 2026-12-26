@@ -303,7 +303,7 @@ export async function fly(o: RunOptions): Promise<Outcome> {
 }
 
 export async function openChrome(o: Pick<RunOptions, "headed" | "fullscreen" | "width" | "height" | "steps">): Promise<Chrome> {
-  const chrome = await o.steps.within("starting Chrome", 90, () => Chrome.start({ headed: o.headed, kiosk: o.fullscreen, width: o.width, height: o.height }));
+  const chrome = await o.steps.within("starting Chrome", 90, () => Chrome.start({ headed: o.headed, keepFrames: true, kiosk: o.fullscreen, width: o.width, height: o.height }));
   if (o.fullscreen) await sleep(1500);         // macOS slides the window into its own space
   return chrome;
 }

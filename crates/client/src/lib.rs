@@ -79,6 +79,7 @@ pub mod steeds;
 pub mod stash;
 pub mod steering;
 pub mod steps;
+pub mod table;
 #[cfg(any(target_arch = "wasm32", feature = "native"))]
 pub mod store;
 pub mod tally;

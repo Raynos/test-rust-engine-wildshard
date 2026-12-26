@@ -14,6 +14,8 @@ export interface ChromeOptions {
   width?: number;
   height?: number;
   flags?: string[];
+  /** For flights over a minute: the page keeps all its frames for `results()`, not only the last 7,200. Costs it 25 MB. */
+  keepFrames?: boolean;
 }
 
 export interface ConsoleLine { level: string; text: string }
@@ -80,6 +82,8 @@ export class Chrome {
       await chrome.send("Page.enable");
       await chrome.send("Runtime.enable");
       await chrome.send("Log.enable");
+      // Not in the address, as pages from before `keep=` would refuse that. They keep as many anyway.
+      if (options.keepFrames) await chrome.send("Page.addScriptToEvaluateOnNewDocument", { source: "window.keepFrames = 131072" });
       await chrome.send("Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: false, flatten: true });
       return chrome;
     } catch (e) {

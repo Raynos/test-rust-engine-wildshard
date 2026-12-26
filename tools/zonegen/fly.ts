@@ -52,7 +52,7 @@ async function main(): Promise<void> {
   const turn = resolve(import.meta.dirname, '../../out/flight/running'), until = Date.now() + 60_000; let other = takeTurn(turn);
   while (other && Date.now() < until) { await sleep(500); other = takeTurn(turn); }
   if (other) { console.log(`the card is taken: ${other.other}`); process.exitCode = 75; return; }
-  const chrome = await Chrome.start({ headed: false, width: width / 2, height: height / 2, flags: ['--force-color-profile=srgb', SHARP] });
+  const chrome = await Chrome.start({ headed: false, keepFrames: true, width: width / 2, height: height / 2, flags: ['--force-color-profile=srgb', SHARP] });
   // What macOS charges each process for, graphics memory included, in MB.
   const meter = new MemoryMeter(chrome), memory = async (): Promise<Record<string, number | null>> => { try { if (!meter.gpuPid) await meter.attach(); const m = await meter.sample(0, 0, null), mb = (n: number | null): number | null => (n === null ? null : n / 1e6); return { gpu: mb(m.gpu), page: mb(m.renderer), jsHeap: mb(m.jsHeap) }; } catch (e) { console.log(`  memory wasn't read: ${(e as Error).message}`); return {}; } };
   try {

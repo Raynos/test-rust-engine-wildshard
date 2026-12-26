@@ -152,7 +152,7 @@ const HOW = `(() => { const names = ${JSON.stringify(NOTED)}, rows = window.__ri
   const look = () => { if (!on) return; const s = engine2.results(true).stream; rows.push([performance.now(), ...names.map((n) => n.split(".").reduce((o, k) => o?.[k], s) ?? null)]); requestAnimationFrame(look); }; look(); })()`;
 
 export async function ride(o: { url: string; scenario: Scenario; legs: Leg[]; movie: boolean; folder: string; steps: Steps; width: number; height: number }): Promise<RideReport> {
-  const { steps } = o, chrome = await steps.within("starting Chrome", 90, () => Chrome.start({ headed: false, width: Math.round(o.width / 2), height: Math.round(o.height / 2), flags: ["--force-color-profile=srgb", SHARP] }));
+  const { steps } = o, chrome = await steps.within("starting Chrome", 90, () => Chrome.start({ headed: false, keepFrames: true, width: Math.round(o.width / 2), height: Math.round(o.height / 2), flags: ["--force-color-profile=srgb", SHARP] }));
   mkdirSync(o.folder, { recursive: true });
   try {
     await steps.within(`opening ${o.url}`, 240, async () => {

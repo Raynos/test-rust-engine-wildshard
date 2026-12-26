@@ -50,6 +50,7 @@ repeats what they say.
 | `warmup`        | 2, or 0  | Seconds to settle first; 0 with a real zone    |
 | `cam`           | `auto`   | `free` starts with the camera in your hands    |
 | `overlay`       | 1        | 0 hides the numbers                            |
+| `keep`          | 7200     | Frames that `results()` knows, up to 131072    |
 | `loading`       | 1        | 0: no loading screen                           |
 | `menu`          | 1        | 0: no main menu. Off by itself for test tools  |
 | `back`          | 0.8      | Pixels of error by which detail returns a second |
@@ -550,7 +551,8 @@ once everything is in. `engine2.ready` and `state()` wait for that, so scripts a
 finished picture. `results().stream.flies_at_ms` has the first moment.
 
 With `secs` set, wait for `state()` to be `"done"`, then call `results()`. The numbers are
-written into shared memory as they happen, so asking never stops the drawing worker.
+written into shared memory as they happen, so asking never stops the drawing worker. Ask at once: the
+page goes on drawing, and what is older than the last 7,200 frames is gone. More than a minute needs `keep`.
 
 ### Other people
 
@@ -699,7 +701,10 @@ interface Results1 {
 `flags` adds up: 1 a compile was started, 2 one finished, 4 a hidden first draw, 8 a group
 became ready, 16 the frame was skipped, 32 a group was first shown. `gpu_ms` is -1 in
 `series` until the card has answered, and for good unless its clock runs: see `clock`. The page keeps the
-last 131,072 frames and 16,384 compiles.
+last 7,200 frames, a minute at 120 a second, and 16,384 compiles. `frames.first` and `frames.seconds` tell
+what is left of a longer time. `?keep=131072` keeps 18 minutes and takes 25 MB, and as much again once somebody
+asks; a tool that also opens older pages sets `window.keepFrames` before the page starts, as they refuse the
+option. Either changes the size of the table and nothing else.
 
 `requestAnimationFrame` times show when our code ran, not what reached the glass. Judge
 dropped frames with `tools/flight`.

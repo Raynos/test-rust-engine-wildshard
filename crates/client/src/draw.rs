@@ -1420,7 +1420,6 @@ impl App {
                 self.shared.put(now, v as f64);
             }
             if n == s.frame {
-                let at = (row % frame::ROWS * frame::COLUMNS) as u32;
                 for (c, v) in [
                     (frame::GPU, s.total),
                     (frame::GPU_WARM, s.warm),
@@ -1430,7 +1429,7 @@ impl App {
                     (frame::TONE, s.tone),
                     (frame::TRIANGLES, s.triangles as f32),
                 ] {
-                    self.shared.frames.set_index(at + c as u32, v as f64);
+                    self.shared.frames.set(row, c, v as f64);
                 }
             }
         }
@@ -1445,8 +1444,8 @@ impl App {
             if !self.taken.clock {
                 self.pace.answered(frame, r.busy(self.done_seen) as f32);
             }
-            let at = (row % frame::ROWS * frame::COLUMNS + frame::DONE) as u32;
-            self.shared.frames.set_index(at, r.done_at(self.done_seen));
+            let done = r.done_at(self.done_seen);
+            self.shared.frames.set(row, frame::DONE, done);
         }
         if report.drawn {
             self.frame_of_submit[report.submit as usize % 64] = (number, self.rows);
@@ -1472,7 +1471,7 @@ impl App {
             row[job::WARM_FRAME] = j.warm_frame as f64;
             row[job::OK] = j.ok as u8 as f64;
             row[job::WHICH] = self.world.as_ref().map_or(-1.0, |w| w.which(j.content));
-            Shared::put_row(&self.shared.jobs, self.job_rows % job::ROWS, &row);
+            self.shared.jobs.put(self.job_rows, &row);
             self.job_rows += 1;
         }
 
@@ -1507,7 +1506,7 @@ impl App {
         self.parts.was(part::REST, end);
         row[frame::PART..].copy_from_slice(&self.parts.ms);
         row[frame::CPU] = end - start;
-        Shared::put_row(&self.shared.frames, self.rows % frame::ROWS, &row);
+        self.shared.frames.put(self.rows, &row);
         self.rows += 1;
         self.put(Now::Frames, self.rows as f64);
         true

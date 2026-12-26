@@ -5,6 +5,8 @@
 
 use std::fmt::Write;
 
+use crate::table::{Cells, Table};
+
 /// One row a frame.
 pub mod frame {
     /// The time the browser gave to `requestAnimationFrame`.
@@ -39,8 +41,10 @@ pub mod frame {
     pub const PARTS: [&str; 9] = [
         "move", "stream", "pages", "tables", "list", "things", "draw", "rest", "others",
     ];
-    /// The last 18 minutes at 120 frames a second.
-    pub const ROWS: usize = 1 << 17;
+    /// So many are kept: the last minute at 120 a second.
+    pub const ROWS: usize = 7_200;
+    /// As many as one can ask for with `keep=`: 18 minutes.
+    pub const MOST_ROWS: usize = 1 << 17;
 }
 
 /// Times the parts of a frame on the drawing worker, always. Looking at the clock costs well under a microsecond.
@@ -407,15 +411,21 @@ pub struct Spread {
 }
 
 pub fn spread(values: impl Iterator<Item = f64>) -> Spread {
-    let mut v: Vec<f64> = values.filter(|x| x.is_finite()).collect();
-    v.sort_by(f64::total_cmp);
+    spread_in(&mut Vec::new(), values)
+}
+
+/// The same with room for the values that is used again.
+fn spread_in(v: &mut Vec<f64>, values: impl Iterator<Item = f64>) -> Spread {
+    v.clear();
+    v.extend(values.filter(|x| x.is_finite()));
+    v.sort_unstable_by(f64::total_cmp);
     Spread {
         n: v.len(),
         mean: v.iter().sum::<f64>() / v.len() as f64,
-        p50: percentile(&v, 0.5),
-        p95: percentile(&v, 0.95),
-        p99: percentile(&v, 0.99),
-        max: percentile(&v, 1.0),
+        p50: percentile(v, 0.5),
+        p95: percentile(v, 0.95),
+        p99: percentile(v, 0.99),
+        max: percentile(v, 1.0),
     }
 }
 
@@ -423,6 +433,7 @@ pub fn spread(values: impl Iterator<Item = f64>) -> Spread {
 #[derive(Default)]
 pub struct Json {
     pub text: String,
+    sorted: Vec<f64>,
 }
 
 impl Json {
@@ -483,7 +494,8 @@ impl Json {
         }
         self.close(']')
     }
-    fn spread(&mut self, name: &str, s: Spread) -> &mut Self {
+    fn spread(&mut self, name: &str, values: impl Iterator<Item = f64>) -> &mut Self {
+        let s = spread_in(&mut self.sorted, values);
         self.key(name).open('{');
         self.key("n").number(s.n as f64);
         for (k, v) in [
@@ -501,6 +513,36 @@ impl Json {
 
 pub type FrameRow = [f64; frame::COLUMNS];
 pub type JobRow = [f64; job::COLUMNS];
+pub type Frames<C> = Table<C, { frame::COLUMNS }>;
+pub type Jobs<C> = Table<C, { job::COLUMNS }>;
+
+/// What `results()` reads the tables into. WebAssembly's memory never shrinks, so everybody who asks gets the same
+/// room, and the first one makes it as large as it will ever have to be.
+#[derive(Default)]
+pub struct Asked {
+    pub frames: Vec<FrameRow>,
+    pub jobs: Vec<JobRow>,
+    pub sorted: Vec<f64>,
+}
+
+impl Asked {
+    /// Rows `from..to` of each, as there are `written` by now. Says which picture is the first.
+    pub fn read<C: Cells>(
+        &mut self,
+        (frames, of_frames): (&Frames<C>, [usize; 3]),
+        (jobs, of_jobs): (&Jobs<C>, [usize; 3]),
+    ) -> usize {
+        // `reserve` counts from the length.
+        self.frames.clear();
+        self.frames.reserve_exact(frames.kept());
+        self.sorted.clear();
+        self.sorted.reserve_exact(frames.kept().max(jobs.kept()));
+        let [from, to, written] = of_jobs;
+        jobs.read(from, to, written, &mut self.jobs);
+        let [from, to, written] = of_frames;
+        frames.read(from, to, written, &mut self.frames)
+    }
+}
 
 /// Moves times from the worker's clock to one that started `ms` earlier. A 0 means that the
 /// thing never happened, and stays.
@@ -521,13 +563,13 @@ pub struct Gap {
 }
 
 /// The screen's refresh time, from the usual gap between frames.
-pub fn period(frames: &[FrameRow]) -> f64 {
-    spread(
-        frames
-            .windows(2)
-            .map(|w| w[1][frame::RAF] - w[0][frame::RAF]),
-    )
-    .p50
+fn period(frames: &[FrameRow], sorted: &mut Vec<f64>) -> f64 {
+    spread_in(sorted, between_frames(frames)).p50
+}
+
+fn between_frames(frames: &[FrameRow]) -> impl Iterator<Item = f64> {
+    let ms = |w: &[FrameRow]| w[1][frame::RAF] - w[0][frame::RAF];
+    frames.windows(2).map(ms)
 }
 
 pub fn gaps(frames: &[FrameRow], period: f64) -> Vec<Gap> {
@@ -610,10 +652,15 @@ pub fn played(p: &Played, now: &[f64], fov_degrees: f64) -> String {
     j.text
 }
 
-pub fn results(f: &Facts) -> String {
+/// `sorted` is room for numbers, and is used again by the next call: see [`Asked`].
+pub fn results(f: &Facts, sorted: &mut Vec<f64>) -> String {
     let now = |n: Now| f.now[n as usize];
     let column = |c: usize| f.frames.iter().map(move |r| r[c]);
-    let period = period(f.frames);
+    let mut j = Json {
+        text: String::new(),
+        sorted: std::mem::take(sorted),
+    };
+    let period = period(f.frames, &mut j.sorted);
     let gaps = gaps(f.frames, period);
     let span = match (f.frames.first(), f.frames.last()) {
         (Some(a), Some(b)) => b[frame::RAF] - a[frame::RAF],
@@ -621,7 +668,6 @@ pub fn results(f: &Facts) -> String {
     };
     let has = |r: &FrameRow, bit: u32| r[frame::FLAGS] as u32 & bit != 0;
 
-    let mut j = Json::default();
     j.open('{');
     j.key("schema").number(1.0);
     j.key("state")
@@ -665,24 +711,17 @@ pub fn results(f: &Facts) -> String {
         .number(f.frames.iter().filter(|r| has(r, flag::SKIPPED)).count() as f64);
     j.key("most_allocations")
         .number(column(frame::ALLOCS).fold(0.0, f64::max));
-    j.spread(
-        "gap_ms",
-        spread(
-            f.frames
-                .windows(2)
-                .map(|w| w[1][frame::RAF] - w[0][frame::RAF]),
-        ),
-    );
-    j.spread("cpu_ms", spread(column(frame::CPU)));
+    j.spread("gap_ms", between_frames(f.frames));
+    j.spread("cpu_ms", column(frame::CPU));
     // Only pictures: what is skipped takes no time and would hide what the others take.
     let drawn = || f.frames.iter().filter(|r| !has(r, flag::SKIPPED));
     j.key("drawn").number(drawn().count() as f64);
     j.key("cpu_parts_ms").open('{');
     for (i, name) in frame::PARTS.iter().enumerate() {
-        j.spread(name, spread(drawn().map(|r| r[frame::PART + i])));
+        j.spread(name, drawn().map(|r| r[frame::PART + i]));
     }
     j.close('}');
-    j.spread("gpu_ms", spread(column(frame::GPU).filter(|v| *v >= 0.0)));
+    j.spread("gpu_ms", column(frame::GPU).filter(|v| *v >= 0.0));
     for (name, c) in [
         ("gpu_cull_ms", frame::CULL),
         ("gpu_main_ms", frame::MAIN),
@@ -690,12 +729,9 @@ pub fn results(f: &Facts) -> String {
         ("gpu_tone_ms", frame::TONE),
     ] {
         let known = f.frames.iter().filter(|r| r[frame::GPU] >= 0.0);
-        j.spread(name, spread(known.map(|r| r[c])));
+        j.spread(name, known.map(|r| r[c]));
     }
-    j.spread(
-        "triangles",
-        spread(column(frame::TRIANGLES).filter(|v| *v > 0.0)),
-    );
+    j.spread("triangles", column(frame::TRIANGLES).filter(|v| *v > 0.0));
     j.close('}');
 
     j.key("gaps").open('[');
@@ -721,7 +757,7 @@ pub fn results(f: &Facts) -> String {
     j.close(']');
 
     let good = || f.jobs.iter().filter(|r| r[job::OK] == 1.0);
-    let between = |a: usize, b: usize| spread(good().map(move |r| r[b] - r[a]));
+    let between = |a: usize, b: usize| good().map(move |r| r[b] - r[a]);
     j.key("compile").open('{');
     j.key("finished").number(good().count() as f64);
     let first = good().map(|r| r[job::READY]).fold(f64::INFINITY, f64::min);
@@ -747,17 +783,14 @@ pub fn results(f: &Facts) -> String {
     j.spread("wait_ms", between(job::ASKED, job::STARTED));
     j.spread("service_ms", between(job::STARTED, job::FINISHED));
     j.spread("warm_ms", between(job::FINISHED, job::READY));
-    j.spread("start_cost_ms", spread(good().map(|r| r[job::START_COST])));
-    j.spread(
-        "finish_cost_ms",
-        spread(good().map(|r| r[job::FINISH_COST])),
-    );
+    j.spread("start_cost_ms", good().map(|r| r[job::START_COST]));
+    j.spread("finish_cost_ms", good().map(|r| r[job::FINISH_COST]));
     let warm = f
         .frames
         .iter()
         .filter(|r| has(r, flag::WARMED))
         .map(|r| r[frame::GPU_WARM]);
-    j.spread("warm_gpu_ms", spread(warm.filter(|v| *v >= 0.0)));
+    j.spread("warm_gpu_ms", warm.filter(|v| *v >= 0.0));
     j.close('}');
 
     j.key("memory").open('{');
@@ -927,6 +960,7 @@ pub fn results(f: &Facts) -> String {
         j.close('}');
     }
     j.close('}');
+    *sorted = j.sorted;
     j.text
 }
 
@@ -990,17 +1024,20 @@ mod tests {
         rows[4][frame::PART..].copy_from_slice(&parts.ms);
         // One that drew nothing doesn't count among the parts.
         rows[1][frame::FLAGS] = flag::SKIPPED as f64;
-        let text = results(&Facts {
-            now: &vec![0.0; Now::Count as usize],
-            first_frame: 0,
-            frames: &rows,
-            jobs: &[],
-            texts: &[],
-            warnings: &[],
-            time_origin: 0.0,
-            hidden: 0,
-            brief: true,
-        });
+        let text = results(
+            &Facts {
+                now: &vec![0.0; Now::Count as usize],
+                first_frame: 0,
+                frames: &rows,
+                jobs: &[],
+                texts: &[],
+                warnings: &[],
+                time_origin: 0.0,
+                hidden: 0,
+                brief: true,
+            },
+            &mut Vec::new(),
+        );
         check_json(&text);
         let said = "\"longest_part_before\":\"pages\",\"longest_part_before_ms\":251";
         assert!(text.replace(' ', "").contains(said), "{text}");
@@ -1021,8 +1058,8 @@ mod tests {
             *x += 0.3 * p; // wobble, not a miss
         }
         let f = frames(&t);
-        assert!((period(&f) - p).abs() < 1e-9);
-        let g = gaps(&f, period(&f));
+        assert!((period(&f, &mut Vec::new()) - p).abs() < 1e-9);
+        let g = gaps(&f, period(&f, &mut Vec::new()));
         assert_eq!(
             g.iter().map(|g| (g.index, g.missed)).collect::<Vec<_>>(),
             [(50, 1), (120, 3)]
@@ -1043,17 +1080,20 @@ mod tests {
         let jobs = [[1.0, 2.0, 900.0, 905.0, 0.2, 0.01, 1.0, 3.0, 1.0, 0.0]];
         let now = vec![0.0; Now::Count as usize];
         for (frames, jobs) in [(&rows[..], &jobs[..]), (&[], &[])] {
-            let text = results(&Facts {
-                now: &now,
-                first_frame: 7,
-                frames,
-                jobs,
-                texts: &[("error", "a \"quoted\"\nline\\".into())],
-                warnings: &["one".into(), "two".into()],
-                time_origin: 1.5,
-                hidden: 0,
-                brief: false,
-            });
+            let text = results(
+                &Facts {
+                    now: &now,
+                    first_frame: 7,
+                    frames,
+                    jobs,
+                    texts: &[("error", "a \"quoted\"\nline\\".into())],
+                    warnings: &["one".into(), "two".into()],
+                    time_origin: 1.5,
+                    hidden: 0,
+                    brief: false,
+                },
+                &mut Vec::new(),
+            );
             check_json(&text);
         }
     }

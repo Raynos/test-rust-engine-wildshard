@@ -5,7 +5,8 @@ use net::{MOST_LETTERS, Name};
 use wasm_bindgen::prelude::*;
 
 use crate::camera::Input;
-use crate::report::{Now, frame, job};
+use crate::report::{FrameRow, Frames, Jobs, Now, frame, job};
+use crate::table::{Cells, Table};
 
 /// Places in the input array.
 #[derive(Clone, Copy)]
@@ -50,8 +51,21 @@ pub enum In {
 pub struct Shared {
     pub input: Int32Array,
     pub now: Float64Array,
-    pub frames: Float64Array,
-    pub jobs: Float64Array,
+    pub frames: Frames<Float64Array>,
+    pub jobs: Jobs<Float64Array>,
+}
+
+impl Cells for Float64Array {
+    fn count(&self) -> usize {
+        self.length() as usize
+    }
+    fn put(&self, at: usize, v: f64) {
+        self.set_index(at as u32, v);
+    }
+    fn read(&self, at: usize, out: &mut [f64]) {
+        self.subarray(at as u32, (at + out.len()) as u32)
+            .copy_to(out);
+    }
 }
 
 fn floats(n: usize) -> Float64Array {
@@ -59,17 +73,20 @@ fn floats(n: usize) -> Float64Array {
 }
 
 impl Shared {
-    pub fn new() -> Shared {
+    /// With room for the last `rows` frames.
+    pub fn new(rows: usize) -> Shared {
+        let frames = Table(floats(rows * frame::COLUMNS));
+        frames.touch();
         Shared {
             input: Int32Array::new(&SharedArrayBuffer::new(In::Count as u32 * 4)),
             now: floats(Now::Count as usize),
-            frames: floats(frame::ROWS * frame::COLUMNS),
-            jobs: floats(job::ROWS * job::COLUMNS),
+            frames,
+            jobs: Table(floats(job::ROWS * job::COLUMNS)),
         }
     }
 
     pub fn to_js(&self) -> JsValue {
-        js_sys::Array::of4(&self.input, &self.now, &self.frames, &self.jobs).into()
+        js_sys::Array::of4(&self.input, &self.now, &self.frames.0, &self.jobs.0).into()
     }
 
     pub fn from_js(v: &JsValue) -> Shared {
@@ -77,8 +94,8 @@ impl Shared {
         Shared {
             input: a.get(0).unchecked_into(),
             now: a.get(1).unchecked_into(),
-            frames: a.get(2).unchecked_into(),
-            jobs: a.get(3).unchecked_into(),
+            frames: Table(a.get(2).unchecked_into()),
+            jobs: Table(a.get(3).unchecked_into()),
         }
     }
 
@@ -149,31 +166,11 @@ impl Shared {
         }
     }
 
-    pub fn put_row(array: &Float64Array, row: usize, values: &[f64]) {
-        let at = (row * values.len()) as u32;
-        for (i, v) in values.iter().enumerate() {
-            array.set_index(at + i as u32, *v);
-        }
-    }
-
-    /// Rows `from..to`, or as many of the last ones as are still kept.
-    pub fn rows<const N: usize>(
-        array: &Float64Array,
-        kept: usize,
-        from: usize,
-        to: usize,
-    ) -> (usize, Vec<[f64; N]>) {
-        // A little less than all, as the worker may be writing the oldest row now.
-        let from = from.max(to.saturating_sub(kept - 64));
-        let mut out = vec![[0.0; N]; to.saturating_sub(from)];
-        let mut done = 0;
-        while done < out.len() {
-            let row = (from + done) % kept;
-            let run = (kept - row).min(out.len() - done);
-            let part = array.subarray((row * N) as u32, ((row + run) * N) as u32);
-            part.copy_to(out[done..done + run].as_flattened_mut());
-            done += run;
-        }
-        (from, out)
+    /// The last so many frames.
+    pub fn last(&self, frames: usize) -> Vec<FrameRow> {
+        let (to, mut out) = (self.get(Now::Frames) as usize, Vec::new());
+        self.frames
+            .read(to.saturating_sub(frames), to, to, &mut out);
+        out
     }
 }

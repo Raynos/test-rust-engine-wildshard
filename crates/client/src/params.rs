@@ -1,6 +1,7 @@
 //! The options in the page's address. `web/README.md` lists them.
 
 use crate::flight::Pose;
+use crate::report::frame;
 use crate::share::Share;
 use crate::who::Who;
 
@@ -100,6 +101,8 @@ pub struct Params {
     pub mist: f32,
     pub autopilot: bool,
     pub overlay: bool,
+    /// Of so many frames `results()` knows all.
+    pub keep: usize,
     /// The loading screen; `web/loading.js` reads it for itself.
     pub loading: bool,
     /// The camera goes through everything. Key N.
@@ -195,6 +198,7 @@ impl Default for Params {
             mist: 0.0,
             autopilot: true,
             overlay: true,
+            keep: frame::ROWS,
             loading: true,
             noclip: true,
             walk: false,
@@ -338,6 +342,7 @@ impl Params {
             "loaders" => self.loaders = between(value, 1, 4)?,
             "ahead" => self.ahead = between(value, 1, 4)?,
             "overlay" => self.overlay = on()?,
+            "keep" => self.keep = between(value, frame::ROWS, frame::MOST_ROWS)?,
             "loading" => self.loading = on()?,
             "menu" => _ = on()?, // for web/menu.js
             "noclip" => self.noclip = on()?,
@@ -513,6 +518,8 @@ mod tests {
             "?rate=-1",
             "?shaders=9",
             "?secs=NaN",
+            "?keep=7199",
+            "?keep=131073",
             "?zone=../x",
             "?zone=",
             "?zone=a,",

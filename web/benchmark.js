@@ -151,7 +151,8 @@ window.benchmark = (() => {
       for (const [i, at] of [18.8, 39.8].entries()) {
         await Promise.race([wait(Math.max(0, from + at * 1000 - performance.now())), ended]);
         if (stopped) break;
-        seen.push(engine.results(true));
+        // All of it, as the engine only keeps the last minute of pictures.
+        seen.push(engine.results(false));
         tell(i + 1, `Benchmark, ${i + 2} of 3. Esc stops.`);
       }
       await Promise.race([flown, ended, wait(from + 75_000 - performance.now())]);
@@ -161,9 +162,19 @@ window.benchmark = (() => {
     } finally { stopping = null; tell(3, ""); }
   }
 
+  /** The pictures of all looks in one. Where two have the same picture the later one counts, as the card has answered by then. */
+  function joined(looks) {
+    const out = {};
+    for (const [i, { frames, series }] of looks.entries()) {
+      const next = looks[i + 1]?.frames.first ?? Infinity;
+      for (const [name, values] of Object.entries(series)) (out[name] ??= []).push(...values.slice(0, Math.max(0, next - frames.first)));
+    }
+    return out;
+  }
+
   function result({ rows, data }, r, seen, m) {
     // The engine counts from its own opening, which is this page's as well.
-    const s = r.series, shown = s.raf_ms.map((_, i) => i).filter((i) => s.number[i] > 0), times = shown.map((i) => s.raf_ms[i]), card = shown.map((i) => s.gpu_ms[i]);
+    const s = joined(seen), shown = s.raf_ms.map((_, i) => i).filter((i) => s.number[i] > 0), times = shown.map((i) => s.raf_ms[i]), card = shown.map((i) => s.gpu_ms[i]);
     const legs = LEGS.filter(([, a, b]) => a < m.lasted - 3 && (b <= m.lasted + 0.5 || m.stopped)).map(([name, a, b], i) => {
       const to = Math.min(b - EDGE, m.lasted - EDGE), stream = seen[Math.min(i, seen.length - 1)].stream ?? {};
       // The worker was called, but drew nothing, because the card was behind.
@@ -250,5 +261,5 @@ window.benchmark = (() => {
     return { name: "tour", laps: 100, lapSeconds: poses[poses.length - 1][0], poses };
   }
 
-  return { start, stop: () => stopping?.(), facts, tour, flight, judge, clean };
+  return { start, stop: () => stopping?.(), facts, tour, flight, judge, joined, clean };
 })();

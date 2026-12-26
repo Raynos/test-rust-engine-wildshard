@@ -16,7 +16,7 @@ use web_sys::{
 use crate::camera::keys;
 use crate::params::Choice;
 use crate::params::Params;
-use crate::report::{self, Facts, FrameRow, JobRow, Now, STATES, frame, job};
+use crate::report::{self, Asked, Facts, FrameRow, Now, STATES, frame, job};
 use crate::asleep::{LOOK_MS, Next, Seen, Watch};
 use crate::shared::{In, Shared};
 use crate::spawn_worker;
@@ -46,6 +46,8 @@ struct Page {
     zones: RefCell<String>,
     error: RefCell<String>,
     lost: RefCell<String>,
+    /// Room for `results()`, used again by every call.
+    asked: RefCell<Asked>,
     hidden: Cell<u32>,
     gpu_errors: RefCell<Vec<String>>,
     warnings: RefCell<Vec<String>>,
@@ -220,36 +222,32 @@ impl Page {
         let _ = o.resolve.call1(&JsValue::NULL, &value);
     }
 
-    fn frames(&self, from: usize, to: usize) -> (usize, Vec<FrameRow>) {
-        Shared::rows(&self.shared.frames, frame::ROWS, from, to)
-    }
-
     fn results(&self, brief: bool) -> String {
         let now = |n| self.shared.get(n) as usize;
         let end = |to: usize, all: usize| if to == 0 { all } else { to };
-        let (first_frame, mut frames) = match now(Now::State) {
-            0 => (0, Vec::new()),
-            _ => self.frames(now(Now::From), end(now(Now::To), now(Now::Frames))),
+        // How many there are has to be asked first of all: more may come at any time.
+        let (all, all_jobs) = (now(Now::Frames), now(Now::Jobs));
+        let frames = match now(Now::State) {
+            0 => [0, 0, all],
+            _ => [now(Now::From), end(now(Now::To), all), all],
         };
-        let (_, mut jobs): (_, Vec<JobRow>) = Shared::rows(
-            &self.shared.jobs,
-            job::ROWS,
-            now(Now::FromJob),
-            end(now(Now::ToJob), now(Now::Jobs)),
-        );
+        let jobs = [now(Now::FromJob), end(now(Now::ToJob), all_jobs), all_jobs];
+        let mut asked = self.asked.borrow_mut();
+        let asked = &mut *asked;
+        let first_frame = asked.read((&self.shared.frames, frames), (&self.shared.jobs, jobs));
         let performance = self.window.performance();
         let time_origin = performance.map_or(0.0, |p| p.time_origin());
         // The worker's clock started later than the page's.
         let later = self.shared.get(Now::ClockStart) - time_origin;
         let times = [frame::RAF, frame::START, frame::SUBMIT, frame::DONE];
-        report::shift(&mut frames, &times, later);
+        report::shift(&mut asked.frames, &times, later);
         let times = [job::ASKED, job::STARTED, job::FINISHED, job::READY];
-        report::shift(&mut jobs, &times, later);
-        report::results(&Facts {
+        report::shift(&mut asked.jobs, &times, later);
+        let facts = Facts {
             now: &self.shared.now.to_vec(),
             first_frame,
-            frames: &frames,
-            jobs: &jobs,
+            frames: &asked.frames,
+            jobs: &asked.jobs,
             texts: &[
                 ("query", self.query.clone()),
                 ("seed", self.seed.borrow().clone()),
@@ -267,7 +265,8 @@ impl Page {
             warnings: &self.warnings.borrow(),
             hidden: self.hidden.get(),
             brief,
-        })
+        };
+        report::results(&facts, &mut asked.sorted)
     }
 
     /// The zone the camera is in and the one it looks at, so that anybody can say where
@@ -334,7 +333,8 @@ impl Page {
         let (seen, longest) = (Cell::new(0), Cell::new(0.0f64));
         let counts = Closure::<dyn FnMut() -> JsValue>::new(move || {
             let all = p.shared.get(Now::Frames) as usize;
-            let (_, rows) = p.frames(seen.replace(all).saturating_sub(1), all);
+            let (from, mut rows) = (seen.replace(all).saturating_sub(1), Vec::new());
+            p.shared.frames.read(from, all, all, &mut rows);
             for w in rows.windows(2) {
                 longest.set(longest.get().max(w[1][frame::RAF] - w[0][frame::RAF]));
             }
@@ -368,8 +368,9 @@ impl Page {
         let p = self.clone();
         let jobs = Closure::<dyn FnMut(u32) -> JsValue>::new(move |from: u32| {
             let all = p.shared.get(Now::Jobs) as usize;
-            let (_, rows): (_, Vec<JobRow>) =
-                Shared::rows(&p.shared.jobs, job::ROWS, (from as usize).min(all), all);
+            let mut rows = Vec::new();
+            let from = (from as usize).min(all);
+            p.shared.jobs.read(from, all, all, &mut rows);
             let made = rows.iter().map(|r| {
                 let ms = r[job::FINISHED] - r[job::STARTED];
                 Array::of3(
@@ -391,8 +392,7 @@ impl Page {
         if !self.error.borrow().is_empty() {
             return format!("{state}\n{}", self.error.borrow());
         }
-        let all = now(Now::Frames) as usize;
-        let (_, rows) = self.frames(all.saturating_sub(600), all);
+        let rows = self.shared.last(600);
         let recent = &rows[rows.len().saturating_sub(121)..];
         let gap = |w: &[FrameRow]| w[1][frame::RAF] - w[0][frame::RAF];
         let gaps = report::spread(recent.windows(2).map(gap));
@@ -1069,8 +1069,13 @@ pub fn start() -> Result<(), JsValue> {
         overlay.set_text_content(Some(text));
         return Err(text.into());
     }
-    let shared = Shared::new();
     let query = Params::ours(&window.location().search()?).to_string();
+    // A tool that also opens older pages can't put `keep=` into the address: they'd refuse it.
+    let keep = match get(&window, "keepFrames").as_f64() {
+        Some(n) => (n as usize).clamp(frame::ROWS, frame::MOST_ROWS),
+        None => Params::parse(&query).map_or(frame::ROWS, |p| p.keep),
+    };
+    let shared = Shared::new(keep);
     let page = Rc::new(Page {
         shared: shared.clone(),
         query: query.clone(),
@@ -1081,6 +1086,7 @@ pub fn start() -> Result<(), JsValue> {
         error: RefCell::default(),
         zones: RefCell::default(),
         lost: RefCell::default(),
+        asked: RefCell::default(),
         hidden: Cell::new(document.hidden() as u32),
         window: window.clone(),
         gpu_errors: RefCell::default(),
