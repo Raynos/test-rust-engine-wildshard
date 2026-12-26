@@ -431,7 +431,10 @@ impl Held {
                 self.dodge = 0.0;
                 return None;
             }
-            if s.tries == 1 && aside.abs() < STALLS[2] && self.out < SLANTS {
+            // At its head they found no way over it. From there they would only look at the same places again: they go down
+            // a little, and look from other heights on their way up.
+            let at_head = way > 0.0 && feet.y > self.face.head.y - 0.05;
+            if s.tries == 1 && aside.abs() < STALLS[2] && self.out < SLANTS && !at_head {
                 return None;
             }
             let times = f32::from(s.tries - 1);
