@@ -210,6 +210,8 @@ pub fn torn(file: &[u8]) -> Result<Vec<Moves>, String> {
         }
     }
 
+    /// The widest at a place, the place, and the widest in the finest form.
+    type Gap = (f32, [f64; 3], Option<f32>);
     let mut by: Vec<Moves> = Vec::new();
     for (m, mover) in movers.iter().enumerate().filter_map(|(m, v)| Some((m, v.as_ref()?))) {
         let mut out = Moves { material: m, ..Default::default() };
@@ -223,7 +225,7 @@ pub fn torn(file: &[u8]) -> Result<Vec<Moves>, String> {
         out.name = mover.name.clone();
         let (material, space) = (&things.materials[m], &things.spaces[0]);
         let own: Vec<_> = places.iter().filter(|(k, _)| k.1 as usize == m).collect();
-        let gaps = own.par_iter().map(|(_, list)| -> Result<Option<(f32, [f64; 3], Option<f32>)>, String> {
+        let gaps = own.par_iter().map(|(_, list)| -> Result<Option<Gap>, String> {
             let mut widest = None;
             let mut finest: Option<f32> = None;
             for (i, (g, at, a)) in list.iter().enumerate() {
