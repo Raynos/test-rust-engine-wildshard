@@ -66,13 +66,24 @@ pub fn fields(
             meshes.push((grid, baker.shape(&[(&set, &one[..])], grid, false)?));
         }
     }
-    let Baker { surfaces, near, .. } = baker;
+    let Baker { mut surfaces, mut near, .. } = baker;
+    // Which of them are flowers: the stalk, and each head with its one colour from far away.
+    let mut flowers = Vec::new();
+    for (grid, (mesh, leaves)) in &meshes {
+        let parts = if leaves.is_empty() { heads::parts(*grid, mesh) } else { None };
+        flowers.push(parts.map(|(stalk, list)| {
+            let paint = |head: Vec<_>| (heads::Paint::of(*grid, &head, &mut near), head);
+            (stalk, list.into_iter().map(paint).collect::<Vec<_>>())
+        }));
+    }
+    surfaces.more.resize(near.len(), [0; 3]);
+    surfaces.bright.resize(near.len(), false);
 
     // Each shape at each step is a model of one group. The page writer thinks the first is
     // the zone.
     let mut dags: Vec<Dag> = Vec::new();
     let mut errors: Vec<f32> = Vec::new();
-    for (grid, (mesh, leaves)) in &meshes {
+    for ((grid, (mesh, leaves)), flower) in meshes.iter().zip(&flowers) {
         let build = |mesh: &Mesh, source_error: f32| {
             let options = Options { source_error, ..options.clone() };
             let b = Builder { grid: *grid, surfaces: &surfaces, options: &options, scale: 1.0, squares: [None; 2], rim: Default::default(), ground: None, few: false, hidden: false, plant: true, small: false, hangs: false, cards: false, lamps: None };
@@ -81,16 +92,14 @@ pub fn fields(
             c
         };
         let first = build(mesh, 0.0);
-        if leaves.is_empty()
-            && let Some((stalk, flowers)) = heads::parts(*grid, mesh)
-        {
+        if let Some((stalk, heads)) = flower {
             // Ever coarser stalks that still hold them up, and from which error on.
-            let mut stalks = vec![(build(&stalk, 0.0), 0.0)];
+            let mut stalks = vec![(build(stalk, 0.0), 0.0)];
             let mut error = 0.002;
             while error < 0.2 {
-                let next = build(&stalk, error);
+                let next = build(stalk, error);
                 let had = stalks.last().map_or(0, |s| count(&s.0));
-                if (1..had).contains(&count(&next)) && heads::is_stalk(*grid, &stalk, &next) {
+                if (1..had).contains(&count(&next)) && heads::is_stalk(*grid, stalk, &next) {
                     stalks.push((next, error));
                 }
                 error *= 1.5;
@@ -98,14 +107,16 @@ pub fn fields(
             dags.push(one_group(*grid, first));
             errors.push(0.0);
             let mut lost = 0.0f32;
-            for most in heads::steps(flowers.len()) {
-                let made: Vec<_> = flowers.iter().map(|f| heads::simple(*grid, f, most)).collect();
-                for (f, m) in flowers.iter().zip(&made) {
+            for most in heads::steps(heads.len()) {
+                let made: Vec<_> = heads.iter().map(|(p, h)| heads::simple(*grid, h, most, *p)).collect();
+                for ((_, f), m) in heads.iter().zip(&made) {
                     lost = lost.max(heads::error(*grid, f, m));
                 }
                 // The whole step never waits for a stalk.
-                let thin = stalks.iter().rev().find(|s| s.1 <= lost).unwrap_or(&stalks[0]);
-                dags.push(one_group(*grid, heads::joined(&thin.0, made.into_iter().flatten(), lost)));
+                let thin = stalks.iter().rev().find(|s| s.1 <= lost).map_or(&stalks[0].0, |s| &s.0);
+                // Where a head is one triangle, a stalk is far thinner than a pixel, and it would cost as much as the heads.
+                let thin = if most == 1 { &[][..] } else { &thin[..] };
+                dags.push(one_group(*grid, heads::joined(thin, made.into_iter().flatten(), lost)));
                 errors.push(lost);
             }
             continue;

@@ -5,7 +5,11 @@
 
 use crate::bvh::triangle_distance2;
 use crate::cluster::clusterize;
+use crate::look::split_glow;
+use crate::half;
 use crate::mesh::{Cluster, Grid, Mesh, Vert};
+use format::point::{decode_channel, decode_glow, encode_channel, encode_glow};
+use format::{NONE, NearPoint};
 use glam::{DVec3, Vec3};
 
 /// A plant has heads if they are this share of its surface.
@@ -15,8 +19,9 @@ const HEAD: f64 = 0.25;
 const HUE: f64 = 0.08;
 /// A stalk begins this near to the plant's lowest point, as a share of its height.
 const ROOT: f64 = 0.05;
-/// Blades hide each other's mistakes, and a field's plants may be six pixels wrong for that. A head stands out: two.
-const SHOWS: f32 = 3.0;
+/// Blades hide each other's mistakes, and a field's plants may be six pixels wrong for that. A head stands out: one. With
+/// two, Nalati's daisies were bare squares from 4 m on.
+const SHOWS: f32 = 6.0;
 /// A coarser stalk still reaches to this share of its height.
 const REACHES: f64 = 0.75;
 
@@ -128,8 +133,52 @@ pub fn steps(heads: usize) -> [usize; 2] {
     if heads == 1 { [4, 2] } else { [2, 1] }
 }
 
+/// The one colour of a simpler head: what all of the head sends out together, both as it is baked and as a zone's own
+/// shader reads it from near. A pink flower with a yellow middle isn't the colour of its petals from far away.
+#[derive(Clone, Copy, Debug)]
+pub struct Paint {
+    pub color: [u8; 4],
+    pub near: u32,
+}
+impl Paint {
+    /// Its near point goes to the end of the list.
+    pub fn of(grid: Grid, head: &[[Vert; 3]], points: &mut Vec<NearPoint>) -> Self {
+        let (mut all, mut read) = (0.0f64, 0.0f64);
+        let (mut paint, mut glow, mut near) = ([0.0f64; 3], [0.0f64; 3], [0.0f64; 8]);
+        for t in head {
+            let part = area(t.map(|v| grid.decode(v.pos)));
+            for v in t {
+                all += part;
+                let strength = decode_glow(v.color[3]);
+                for k in 0..3 {
+                    let c = decode_channel(v.color[k]);
+                    paint[k] += c as f64 * part;
+                    glow[k] += (c * strength) as f64 * part;
+                }
+                if let Some(p) = points.get(v.near as usize) {
+                    read += part;
+                    for (sum, c) in near.iter_mut().zip(p.color.iter().chain(&p.extra)) {
+                        *sum += half::decode(*c) as f64 * part;
+                    }
+                }
+            }
+        }
+        let [paint, glow] = [paint, glow].map(|c| Vec3::from(c.map(|v| (v / all.max(1e-12)) as f32)));
+        let look = split_glow(paint, glow);
+        let c = look.color.map(encode_channel);
+        let near = if read > 0.0 {
+            let n = near.map(|v| half::encode((v / read) as f32));
+            points.push(NearPoint { color: [n[0], n[1], n[2], n[3]], extra: [n[4], n[5], n[6], n[7]] });
+            points.len() as u32 - 1
+        } else {
+            NONE
+        };
+        Paint { color: [c[0], c[1], c[2], encode_glow(look.glow)], near }
+    }
+}
+
 /// A head as a cap of 4 triangles, a tent of 2, or a single one. As it was if it has no more than that.
-pub fn simple(grid: Grid, head: &[[Vert; 3]], most_of_it: usize) -> Vec<[Vert; 3]> {
+pub fn simple(grid: Grid, head: &[[Vert; 3]], most_of_it: usize, paint: Paint) -> Vec<[Vert; 3]> {
     if head.len() <= most_of_it {
         return head.to_vec();
     }
@@ -190,7 +239,6 @@ pub fn simple(grid: Grid, head: &[[Vert; 3]], most_of_it: usize) -> Vec<[Vert; 3
         let s = (less + more) / 2.0;
         if size(s) < is.area { less = s } else { more = s }
     }
-    let colour = is.colour.map(|c| c.round() as u8);
     let off = |v: &&Vert| {
         (0..4).map(|k| (v.color[k] as f64 - is.colour[k]).powi(2)).sum::<f64>()
     };
@@ -204,7 +252,7 @@ pub fn simple(grid: Grid, head: &[[Vert; 3]], most_of_it: usize) -> Vec<[Vert; 3
                 let far = |v: &&Vert| grid.decode(v.pos).distance_squared(middle + p);
                 let nearest = head.iter().flatten().min_by(|a, b| far(a).total_cmp(&far(b)));
                 let uv = nearest.map_or(like.uv, |v| v.uv);
-                Vert { pos: grid.encode(middle + p), color: colour, uv, ..*like }
+                Vert { pos: grid.encode(middle + p), color: paint.color, near: paint.near, uv, ..*like }
             })
         })
         .collect()

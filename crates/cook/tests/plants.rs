@@ -4,7 +4,8 @@ use ::cook::wspack::{Field, IDENTITY, Kind, PackBuilder};
 use ::cook::{Options, cook};
 use ::cook::heads;
 use ::cook::mesh::{Grid, Vert};
-use format::{PAGE_SIZE, Page, Shard};
+use format::zone::half;
+use format::{NearPoint, PAGE_SIZE, Page, Shard};
 use glam::{DVec3, Vec3};
 
 /// Bent stalks, each with a star of `petals` on it, as Nalati grows them: `wide` is from the middle to a petal's tip.
@@ -122,8 +123,8 @@ fn steps(plant: impl Fn(&mut PackBuilder) -> usize) -> Told {
     }
 }
 
-/// Plants of a field change to a coarser step some metres off. No step is a stalk without a head or a head without a stalk:
-/// Nalati's far meadows were bare for that, and the Village had no poppies or daisies.
+/// Plants of a field change to a coarser step some metres off. No step is a stalk without a head, and no head hangs in the
+/// air as long as somebody could see its stalk: Nalati's far meadows were bare for that, and the Village had no poppies or daisies.
 #[test]
 fn a_flower_is_a_flower_at_every_step() {
     // Nalati's daisies and its smallest flowers.
@@ -144,6 +145,8 @@ fn three_flowers_are_three_at_every_step() {
     let t = steps(|b| flower(b, 3, 5, 0.072, true));
     let seen: Vec<_> = t.seen.iter().map(|s| s[0]).collect();
     assert_eq!(seen, [30, 6, 3], "{:?}", t.seen);
+    // From there on nobody could see a stalk.
+    assert_eq!(t.seen[2][1], 0, "{:?}", t.seen);
     // The change to single triangles comes later than the first.
     assert!(t.errors[2] > 1.5 * t.errors[1], "{:?}", t.errors);
 }
@@ -152,7 +155,10 @@ fn three_flowers_are_three_at_every_step() {
 #[test]
 fn a_far_head_shows_as_much_as_the_whole_one() {
     let grid = Grid::fit(Vec3::splat(-1.0), Vec3::splat(2.0));
-    let point = |at: [f32; 3], color: [u8; 4]| Vert { pos: grid.encode(Vec3::from(at).as_dvec3()), uv: [0; 2], color, normal: [0; 2], light: [0; 2], near: 0, surface: 0 };
+    let point = |at: [f32; 3], color: [u8; 4]| Vert { pos: grid.encode(Vec3::from(at).as_dvec3()), uv: [0; 2], color, normal: [0; 2], light: [0; 2], near: (color[2] < 100) as u32, surface: 0 };
+    // What a zone's own shader reads: two parts of the petals' colour and one of the middle's.
+    let read = |c: [f32; 4]| NearPoint { color: c.map(half::encode), extra: [0; 4] };
+    let mut near = vec![read([0.2, 0.1, 0.6, 1.0]), read([0.8, 0.4, 0.0, 1.0])];
     // Flat and hanging petals, from above and from the side.
     for (petals, droop) in [(5u32, 0.0f32), (5, 0.45), (9, 0.45), (4, 1.0)] {
         for lies in [false, true] {
@@ -162,8 +168,9 @@ fn a_far_head_shows_as_much_as_the_whole_one() {
                 point(turn([a.cos() * r, 1.0 - r * droop, a.sin() * r]), [250, 240, 230, 9])
             };
             let whole: Vec<_> = (0..petals * 2).map(|k| [point(turn([0.0, 1.0, 0.0]), [255, 180, 20, 9]), tip(k + 1), tip(k)]).collect();
+            let paint = heads::Paint::of(grid, &whole, &mut near);
             for few in [4, 2, 1] {
-                let far = heads::simple(grid, &whole, few);
+                let far = heads::simple(grid, &whole, few, paint);
                 let area = |list: &[[Vert; 3]]| list.iter().map(|t| { let [a, b, c] = t.map(|v| grid.decode(v.pos)); (b - a).cross(c - a) / 2.0 }).fold((0.0, DVec3::ZERO), |s, n| (s.0 + n.length(), s.1 + n));
                 let ((was, faced), (is, faces)) = (area(&whole), area(&far));
                 let what = format!("{petals} petals, droop {droop}, lies {lies}, few {few}: {was:.5} m2, then {is:.5}");
@@ -171,7 +178,9 @@ fn a_far_head_shows_as_much_as_the_whole_one() {
                 assert!((0.8..1.05).contains(&(is / was)), "{what}");
                 // It faces the same way.
                 assert!(faces.normalize().dot(faced.normalize()) > 0.95, "{what}");
-                assert!(far.iter().flatten().all(|v| v.color == [252, 220, 160, 9]), "{what}: {:?}", far[0][0].color);
+                assert!(far.iter().flatten().all(|v| v.color == [252, 222, 188, 9]), "{what}: {:?}", far[0][0].color);
+                let from_near = near[far[0][0].near as usize].color.map(half::decode);
+                assert!(from_near.iter().zip([0.4, 0.2, 0.4, 1.0]).all(|(a, b)| (a - b).abs() < 0.001), "{what}: {from_near:?}");
             }
         }
     }
