@@ -11,6 +11,12 @@ names the folder of the music if that lies apart. It is signed for the Mac it wa
 made on. For others it needs a Developer ID (`SIGN`), which only the owner can
 give.
 
+    tools/app/release.sh COMMIT DATA APP RELEASE VERSION
+
+makes the app of a release with it. It stops if the clone stands at another
+commit, if a zone is missing in DATA, if the build fails, or if the finished app
+names another release. At the end it says version, commit and SHA-256.
+
 ## How it is made
 
 - **The world lies in the .app** and is read from there. A start needs no line,
