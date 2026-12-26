@@ -41,13 +41,16 @@
   - A page that loads itself again, or that opens the card again, hasn't given up.
   - Done when a test counts the bytes the server sent after the message: nothing new is asked for, and only what was already on
     the line may still come. The same test has to be red on today's code.
+  - Written, on branch `giveup46` and in `next46`. In software drawing, three pairs: 214 to 330 MB came after giving up before,
+    0.0 MB with the change. The test is `tools/pages/gaveup.ts`, red on the code before. Pages that load themselves again keep what
+    is on the disk, 0.0 MB each time in two pairs. Not tried: giving up in flight, and Safari's engine.
 
 - [ ] **Land comes sharp again after a flight.** Whoever lets go in full flight can keep coarse land until they move. On a phone
   that was 8 of 96 views in Sky Reach under 60 % of their distances, and none in the other nine zones; with middle and large
   pools none either. A step of 28 m within one picture ends the same way, at 13 to 22 %. In 45 it is as before.
   - The cause: what was loaded ahead for the flight still counted as needed for seconds after stopping. Detail gave way for it
     and then stayed there.
-  - The cure is `f5f4c4e3` on branch `let46`, and it hasn't met all of its bars yet. Not again: the one line on branch
+  - The cure is on branch `let46` (`f5f4c4e3` and `ca2aec1d`) and in `next46`. Not again: the one line on branch
     `slide45` (`6aac45a6`), with which detail turned round and round in a small pool for somebody who only stands there.
   - Done when all of these hold:
     - Becoming sharp is one turn, and that one is free. After it detail falls back by at most 3 % in one go, at most twice, and
@@ -55,8 +58,26 @@
     - Where today's rule gets sharp, there are no more turns than today.
     - The gaps along the way, summed over all views, are no more than today's, and no piece within 200 m is missing for longer
       than two pictures.
-  - Order on main: `let46` first, then `hero-ahead` (a hero who comes late) with the tests of both on top. Both touch what
-    loads first in flight.
+  - Counted without the card in Sky Reach's three hardest views on a phone, upright and sideways: after letting go .529 of the
+    distances or more, before as little as .103. At most two turns, detail falls back by at most 2.5 %, and nothing moves after 11 s.
+    With a pool 20 % smaller it comes to rest within 25 s and stays as coarse as before: the pool is simply too small.
+  - One bar isn't met there: setting off again, 7 pieces within 200 m come late instead of 3, by at most 2.7 pixels for at most
+    9 pictures. All four new ones are in one view, and a picture of it, before and after, has to show whether anybody sees it.
+  - Open: the count over all views. 4 of its 14 jobs are through, the hard ones. Missing are all of Sky Reach on a phone, with the
+    whole pool and with the smaller one, the Village and Sky Reach on middle and large pools, Cratefall and Pine Hollow.
+  - Order on main: `let46`, `giveup46`, `outside46`, then `hero-ahead` (a hero who comes late), then `fartrees`. The first three
+    are together on branch `next46`.
+
+- [ ] **The wait for Play doesn't grow with the number of kinds.** Before one can fly, zones outside the 5 x 5 cells round the
+  player came too, and in a world that fits on the disk even their detail. Measured on release 44's page at the graphics card, with
+  32 kinds of zones on a first visit: 32 MB from nine zones outside, about 24 MB of it detail.
+  - Now nothing of them comes until one can fly. Then they open, the nearest first, and their detail follows once all have their
+    first look. Until then they stand there as the world file's coarse shapes, so those need calm new ones.
+  - Written, on branch `outside46` and in `next46`, with tests of the rule that were red before. Where every kind stands in the
+    5 x 5, as in today's world, a test finds the same zones opening in the same order.
+  - Open, all on a real page: with 32 kinds nothing from outside before one can fly; with nine kinds the same files and MB as
+    45; the time until one can fly and until the first view is sharp, no longer than before, in two pairs; and a picture at the
+    first flight and one 10 s later.
 
 - [ ] **Fine detail of things that move is loaded all along their way.** The streamer takes a moving thing for near from every
   place on its way, wherever it is just now. Sky Reach's great animal flies a round about 600 m wide, so most of its finest
