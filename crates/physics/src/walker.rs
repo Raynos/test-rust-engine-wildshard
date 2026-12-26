@@ -765,7 +765,10 @@ impl Walker {
     fn walk(&mut self, touch: Here, near: &[Near], velocity: Vec3, face: Vec3) {
         let start = *self;
         self.motion(touch, near, velocity, Some(face));
-        if start.duck > 0.0 && !self.is_clear(touch, near) && start.is_clear(touch, near) {
+        let enters = |w: &Self| w.feet != start.feet && touch.inside(near, w.middle(w.feet));
+        let squeezes = start.duck > 0.0 && !self.is_clear(touch, near) && start.is_clear(touch, near);
+        // Nor any further in behind the faces of a rock, where nobody gets at full height.
+        if squeezes || start.duck > 0.0 && enters(self) && !touch.inside(near, start.middle(start.feet)) {
             (self.feet, self.velocity) = (start.feet, Vec3::ZERO);
             return;
         }
@@ -800,7 +803,7 @@ impl Walker {
                 ..start
             };
             low.motion(touch, near, velocity, Some(face));
-            if got(&low) > got(self) + 0.1 * long && low.is_clear(touch, near) {
+            if got(&low) > got(self) + 0.1 * long && low.is_clear(touch, near) && !enters(&low) {
                 *self = low;
                 return;
             }
