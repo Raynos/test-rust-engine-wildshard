@@ -86,6 +86,13 @@
     minutes in all would be too short: single readings scatter by more than the limit allows. A leak put in on purpose runs
     beside them and has to be found.
 
+- [ ] **People meet on the page at GitHub, too.** With 45 they only meet on the page that the server itself hands out, because the
+  server lets in no other page. GitHub's page is built without a server's address until then.
+  - The server lets GitHub's page in as well, which is one line outside this repository, plus a run by Jake.
+  - GitHub's page is built with `PEOPLE_SERVER` and goes up with `--people`.
+  - Done when somebody on each of the two pages sees the other, and when GitHub's page starts as fast as without the address,
+    with inhabitants and without a panel, while the server is missing, refuses or stays silent.
+
 - [ ] **On a phone the button says what it does.** It reads WALK all the time (`web/touch.js`), also for somebody who walks or
   swims and wants to fly. It reads WALK while one flies, and FLY while one walks or swims, so nobody caught somewhere has to
   guess.
