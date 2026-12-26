@@ -107,9 +107,10 @@ machine of its own: `tools/people/put-up.sh --build <folder>`, then `--send`; th
 
 ### The Mac app
 
-[docs/mac-app.md](docs/mac-app.md). `crates/app` has a Cargo workspace of its own, so the commands above don't test it:
-`cargo test --release --manifest-path crates/app/Cargo.toml`. 45's app is made from branch `wip/mac-app`, one commit after
-`2e485a4f`: before it the app knows no server but one on its own Mac.
+[docs/mac-app.md](docs/mac-app.md). `crates/app` has a Cargo workspace of its own, so the commands above don't test it: `cargo
+test --release --manifest-path crates/app/Cargo.toml`. 45's app is made from branch `wip/mac-app`, build `c681597`, two commits
+after `2e485a4f`. Without them the app knows no server but one on its own Mac, and its picture can freeze for good in a window,
+and then it doesn't quit either: two threads each waited for a lock that the other one held.
 
 - **To build it** with the public people's server:
 
@@ -120,14 +121,18 @@ machine of its own: `tools/people/put-up.sh --build <folder>`, then `--send`; th
 
   Without `PEOPLE_SERVER` it looks for a server only on its own Mac, port 8200. If the music lies elsewhere than in the world's
   folder, `MUSIC=<folder>` names it; without any the app is silent.
-- **Tried so far,** all without a window: with the network blocked it starts from its own world, one place in each of the ten
-  zones; it remembers after being killed; a missing or silent server doesn't hold it up, and the 20 inhabitants come. Its 38
-  tests pass. **OPEN: music and heroes on this build, and the test in a window.**
+- **Tried on this build,** all without a window: 200,000 beats of a screen against a drawing thread, which hung before; four
+  ways of quitting, each gone within a second with its place kept; it remembers after being killed. Its 40 tests pass, and those
+  of `stand` and `client`.
+- **Tried on the build before it only** (`fc329ca`): with the network blocked it starts from its own world, one place in each of
+  the ten zones; a missing or silent server doesn't hold it up, and the 20 inhabitants come.
+- **OPEN: a flight in a real window, and music, heroes and the ten zones without a network on this build.**
 - **Not tried:** meeting somebody over the internet, and notarisation by Apple. It is signed only for the Mac that made it and
   isn't offered for download: without a Developer ID macOS warns everybody else. With one, put `SIGN="Developer ID Application:
   ..."` before the same command.
 - **Traps:** macOS lets only one Wildshard run at a time. `--hidden`, `--ghost` and `--seen` all make a window; a run without one is
-  `--play "STEPS"` alone.
+  `--play "STEPS"` alone. Such a run hears no beats of a screen, so it can't show faults between the screen's thread and the
+  drawing thread.
 
 ### A release
 
@@ -375,7 +380,7 @@ They are at origin as `wip/<name>`. [docs/release-46-list.md](docs/release-46-li
 | `whole46` | a zone says how far a field stands whole | the same |
 | `zones46-clefts` | the same with Pine Hollow's clefts closed | counts, 3.5 |
 | `ducking-46` | ducking, ladders | Cratefall's new file |
-| `mac-app` | the app of 45, over the internet | test in a window |
+| `mac-app` | app of 45: internet, freeze cured | test in a window |
 | `nalati45` | Nalati's light | price on 46 |
 | `nalati-placed` | its targets, flags and sheep | price, cook |
 | `nalati-cure` | its cliffs are rock from both sides | cook |
