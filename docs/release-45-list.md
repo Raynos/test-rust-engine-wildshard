@@ -28,7 +28,7 @@ or on 27 December. No check is dropped to hold the hour.
 | --- | --- | --- |
 | The Village's final file, 513989f8, with ears and flowers | cooked | there |
 | Pine Hollow: hidden crowns aren't drawn | page, file changed | on main |
-| Pine Hollow: the texts of its water anew, so that it runs on | file changed | 09:30 |
+| Pine Hollow: its water runs on, 4ab862be | file changed | there |
 | Signal Dunes: its light and its shadows, adac27dc | page, cooked | there |
 | Glowfen: black water, mist and the wide glow, fa8cb070 | page, cooked | there |
 | Climbing walls | page | on main |
@@ -40,15 +40,15 @@ or on 27 December. No check is dropped to hold the hour.
 | Trunks, rocks and houses hide what stands behind them | page | on main |
 | The wood's cuts that are measured by then | page | 11:00 |
 | The cure for walkers left hanging: not needed, see the ladders | page | out |
-| Maybe: a page that loads slowly doesn't load itself again | page | 10:00 |
-| Maybe: finer land in Sky Reach on phones, models with a floor | page | 10:00 |
-| Maybe: light and shadows for Brasscap, Driftwood and Nalati | page | 10:30 |
+| A page that loads slowly doesn't load itself again | page | on main |
+| Finer land in Sky Reach on phones, models with a floor | page | on main |
+| Maybe: light and shadows for Nalati | page | 10:30 |
 
 **When a zone rides:** its pair beside the original is a yes, and its price is at most 0.3 M of the card's clocks over 44's.
 Both, or it waits for 46.
 
 **In 46, unless finished on their own by the hours above:** Cratefall, Nalati, Mossgate, Pine Hollow's cook,
-the sea, Brasscap and Driftwood, and heroes that come before far land.
+the sea, Brasscap and Driftwood with their light, and heroes that come before far land.
 
 **Ducking is out, and waits for 46.** With it, walkers went through a rock in Cratefall 36 times in 2,880 walks; without it,
 never. The places are (-218.6, 24.8, 237.7) and (-229.5, 32.2, 246.2). So the red awning in Driftwood goes on holding
@@ -59,6 +59,10 @@ placements (sum 595f7716), the page's part for it (`d7ee80ff`) and the guard (`4
 out a world refuses 44's Pine Hollow. A tree no longer draws its coarser crown where its own shader hides it anyway.
 Measured in the wood: 15.1 to 14.4 M clocks, 0.67 and 0.76 M less in two pairs, and the same picture. The file keeps 44's
 tables, needs new ways, and passes every check below like a cooked one.
+
+In the night to 26 December 4ab862be took its place: the same file with two new texts, for the river and the waterfall, so
+that both still move right after half an hour. The river costs 0.60 M less, the waterfall 0.16 M more. A cheaper formula for
+the waterfall drew the same picture, but wasn't cheaper when measured, so it is dropped.
 
 **What the final files have to pass,** between 11:30 and 16:30. No turn at the graphics card lasts longer than 5 minutes.
 

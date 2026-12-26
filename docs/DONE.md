@@ -94,25 +94,46 @@ have release 42's files, byte for byte. A number from an older release says so.
       places in Brasscap differed, by 500 to 862 pixels. Release 43 isn't
       filmed.
 - [ ] **Still good after 30 minutes.**\
-      Who: Films. When: 26 December, 10:30; the memory and the sound at 06:30.
-      Needs: the memory run, that count, and Pine Hollow's new file
-      (`4ab862be`) laid into release 45.\
+      Who: Films. When: 26 December, 12:00, if the run starts by 08:45, else 27
+      December, 01:00; not at 06:30, because our own measuring made the memory
+      rise. Needs: two hours in Village and in Sky Reach with nothing attached
+      to the page, and Pine Hollow's new file in release 45.\
       Proof: one page open for 30 real minutes in each of the ten zones; the
       picture at second 1800 looks as good as at minute 1, no late frames, the
       music unchanged, and memory stops rising within two hours in Village and
       Sky Reach (after the browser has tidied up). Faults put in on purpose
       turn red. `63bc7c7f`, 10 places in 10 zones: nothing builds up in the
-      picture, no late frames, the music is the same. Still open: the page's
-      memory rose from 686 to 716 MB on average, and it isn't known where that
-      stops. At second 1800 the water was wrong in three zones (`81cb582c`). On
-      release 44.1's files, 25 December, one place each, pictures looked at:
-      Mossgate's mill race and Brasscap's river are right now. In Pine Hollow
-      the waterfall moves a third less by then, and the river turns to fine
-      grain where its way changes. With their cures in a new file (`4ab862be`),
-      on a page made for release 45 (`8405f171`), both are right at second
-      1800: the grain is gone, and by the card's pictures the waterfall moves
-      as much as at minute 1. That file isn't online yet. A second source of
-      sound put in on purpose wasn't counted.
+      picture, no late frames, the music is the same.
+      Memory, on a page made for release 45 (`8405f171`), 26 December: neither
+      right nor wrong yet, because our own measuring made the page grow. It
+      copied the engine's table of the last pictures out of the page again and
+      again, and the page keeps the room for such a copy.
+      Measured that way, the page didn't stop rising. Two hours at 9 pictures a
+      second, the Village twice and Sky Reach once: 0.40 to 0.42 MB a minute,
+      where 0.1 is allowed. About half of that isn't explained. Ten minutes in
+      Sky Reach at 120 pictures a second: 3.1 MB a minute, and 2.9 on release
+      44.1, so release 45 is no worse than what is online.
+      With nothing attached to the page, Sky Reach at 120 pictures a second
+      went from 577 to 578 MB in 2.6 minutes, too short to say more: single
+      readings differ by up to 4 MB. The table itself does belong to the page.
+      By its size in the code it ends at 25 MB, after some 18 minutes at that
+      rate.
+      A leak put in on purpose had turned the check red in the rehearsal, with
+      the old way of measuring.
+      At second 1800 the water was wrong in three zones (`81cb582c`). On
+      release 44.1's files, 25 December, and on the page made for release 45,
+      26 December, pictures looked at: Mossgate's mill race and Brasscap's
+      river are right now, the river at two places on the 26th. At one of them
+      the check says that the river moves a third less by then, on both days;
+      in the picture it's another part of the pattern, with lines as wide and
+      as sharp as before. In Pine Hollow the waterfall moves a third less by
+      then, and the river turns to fine grain where its way changes. With their
+      cures in a new file (`4ab862be`), on the same page made for release 45,
+      both are right at second 1800: the grain is gone, and by the card's
+      pictures the waterfall moves as much as at minute 1. That file isn't
+      online yet.
+      A second source of sound put in on purpose wasn't counted in that first
+      run.
       Counted from outside the page now, on release 44's page (`8880352b`), 25
       December, drawn in software: one source at the start, in three zones
       after a change, on the map, in the menu and back, and with the tab away
@@ -121,9 +142,14 @@ have release 42's files, byte for byte. A number from an older release says so.
       window, so the page was only told that it was hidden. Broken on purpose,
       each turned the count red: a second source, a second output, a media
       element, and the page's own stop taken out.
-      Missing: the two hours of memory, that file in release 45, and that count
-      for 30 minutes in each of the ten zones, because the run of 30 minutes
-      counted no sources at all.
+      The same count for 30 minutes in each of the ten zones, 26 December,
+      02:48 to 04:57, one place each, standing still, on the same page and
+      drawn in software: from the first look to the last of 180 exactly one
+      source, begun once and never ended, one output, no media element. A
+      second source put in on purpose turned a page of two minutes red. The
+      page for release 45 plays with the same program (`music.js`).
+      Missing: memory that stops rising, and Pine Hollow's new file in release
+      45.
 
 ## Size and loading
 
@@ -156,13 +182,34 @@ have release 42's files, byte for byte. A number from an older release says so.
       once, 0.69 and 0.94 MB twice, nothing more often. At the end of the
       second one 5,771 pieces lay in the browser's cache.
 - [ ] **32 kinds of zones.**\
-      Who: Films. When: 26 December, 06:00; not on 25 December at 20:00,
-      because some 35 jobs stood before it in the line for the card, and the
-      two-hour memory run has the night. Needs: the flight, 10 minutes at the
-      card.\
+      Who: Films. When: with release 46's page, in the night of 26 December or
+      on 27 December; moved from 26 December, 06:00 and then 17:00, because the
+      flight at 04:15 had a busy Mac, and release 45's page can only end wrong:
+      it lacks the cure for the downloads. Needs: that page, and a quiet Mac
+      for nine kinds three times and 32 once.\
       Proof: a world with 32 different zone files flies with the same memory on
       the card, and downloads only what is around you.
-      Missing: the flight. The 32 files are made, nobody has flown over them.
+      Flown on release 44's page (`8880352b`), 26 December, 04:15, load 64 to
+      78, at 3456 x 2234: nine kinds twice, then 32, each a first visit. All 32
+      zones came, no error of the card, nothing left out of the picture, the
+      same detail.
+      Memory on the card at its highest: 4,211 and 4,900 MB with nine kinds,
+      4,302 with 32. The same world twice differs by 16%, and 5% is allowed, so
+      this shows nothing either way.
+      What counts as around you: before one can fly, only the 5 x 5 cells round
+      the start, and from outside nothing, not even a zone's first look. After
+      that, detail may come from everywhere if the world fits on the disk.
+      Downloads: 547 MB in all, and the 32 zones along the way are 535 MB; no
+      zone came twice. Before one could fly it was 421 MB, 388 without the
+      zones outside; the 23 zones round the start are 377. So 32 MB came from
+      nine zones outside, and that's wrong. Their first looks have 8 MB, the
+      rest is detail.
+      The page allows detail from everywhere at any time if all files of the
+      world fit on its disk (1 GB), and these 32 do. Counted without the card:
+      with 32 kinds detail came from eight zones outside, with 100, which don't
+      fit, from none, but 75 MB of first looks from 75 zones.
+      Missing: memory on a quiet Mac, and nothing from outside before one can
+      fly. Release 45 doesn't have that cure yet, release 46 is to bring it.
 - [ ] **100 kinds of zones.**\
       Who: Release. When: no hour yet; not today. Needs:
       memory that stays the same with 100 kinds.\
@@ -191,27 +238,27 @@ have release 42's files, byte for byte. A number from an older release says so.
       place in ten zones under 60%.
       Counted without the card on release 44's files, at rest: 29,184 views, in
       two cells of each of the ten zones (the Village one), upright and
-      sideways, at 64 points, 3 heights and 4 directions. 150 views are under
-      60%, all in Sky Reach. The lowest has 23%: 2 m above the ground at (-35,
-      -7, 35), sideways. In Cratefall and Nalati the lowest is 96% and 99%, in
-      the other seven zones 100%.
-      1,207 views hadn't come to rest when they were counted, 815 of them in
+      sideways, at 64 points, 3 heights and 4 directions, with the rows of the
+      picture that the page draws. 70 views are under 60%, all in Sky Reach: 38
+      upright, the lowest at 39%, and 32 sideways, the lowest at 46%. The
+      lowest of both are at the same place, 2 m above the ground at (-35, -7,
+      35). In the other nine zones every view has 100%.
+      1,335 views hadn't come to rest when they were counted, 940 of them in
       Cratefall, none in Sky Reach. 37 of the 64 points in Sky Reach have no
       land under them and count all the same.
-      Sideways this was too strict: it counted with 960 rows of the picture,
-      and the page draws 830 there. Those views are being counted again.
-      Upright the numbers stand: 38 of 14,592 views are under 60%, the lowest
-      at 39%, all in Sky Reach. Broken on purpose, by taking away one rule,
-      zones that are right turned red: upright, in one cell each, 40 of 768
-      views in Brasscap and 12 in Cratefall, but none in Pine Hollow.
+      Broken on purpose, by taking away one rule, zones that are right turned
+      red: upright, in one cell each, 40 of 768 views in Brasscap and 12 in
+      Cratefall, but none in Pine Hollow.
+      With the cure planned for release 45, counted the same way after 6
+      seconds of rest: 15 of 29,184 views stay under 60%, 8 upright and 7
+      sideways, all in Sky Reach, the lowest at 53%. Without it, on the same
+      main, 68.
       On the page, at the card, 12 seconds of standing still at five of the bad
       views in Sky Reach: with today's streaming 39 to 51% at four of them and
-      12% at the fifth. With the cure planned for release 45 the four sideways
-      ones have 57, 57, 60 and 15%. Why the last one stays so coarse isn't
-      known. Without the card, with the strict count, 55 of 3,072 views stay
-      under 60%.
-      Missing: the sideways count anew, a cure that is enough, and more than
-      one fast flight in each cell.
+      12% at the fifth. With the cure the four sideways ones have 57, 57, 60
+      and 15%. The last one is worse than the count says, and why isn't known.
+      Missing: a cure that is enough, the reason for that one view, and more
+      than one fast flight in each cell.
 - [ ] **It fits a phone.**\
       Who: Phone. When: no hour yet; not today, because there is no cure to
       measure. Needs: a fast half turn without a coarse moment.\

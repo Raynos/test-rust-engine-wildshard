@@ -23,7 +23,9 @@
 - **Pine Hollow's water runs on.** The longer the page was open, the slower the waterfall fell: worked out, it lost a third
   of its motion after half an hour and nine tenths after two hours. The river turned to fine grain where its way changes.
   The cure stood in the source and had never got into the zone's file. Now it is in: at second 1800 the waterfall moves as
-  much as at minute 1, and the river looks as it did then. [? holds only with file 4ab862be, whose price is still open]
+  much as at minute 1, and the river looks as it did then. At the
+  river that takes 0.60 M fewer of the card's clocks (9.73 to 9.14). Right in front of the waterfall it takes 0.16 M more
+  (12.31 to 12.46), a tenth of a millisecond
 - **Trunks, rocks and houses hide what stands behind them,** in the same picture and not one later. In the wood that takes
   off another 0.9 to 1.2 M of the card's clocks. Where it saves too little it turns itself off, and phones go without it.
   [? the price of all ten zones against 44.1]
@@ -31,10 +33,18 @@
 - **A phone that never stopped loading comes to rest.** Where a zone's pictures found no room in a small phone's memory, the
   page went on asking for them. Now it shows them a little less sharp and says that it is done. In the 24 places of the
   test the arrival ends within 5 seconds of the last load. [? tried on the built page at a phone's size]
+- **Far land in Sky Reach is finer on a phone.** Where a small phone's memory is full, land was shown too coarse in 68 of
+  29,184 views over all ten zones, and now it is in 15, all in Sky Reach. Too coarse means at less than 60 % of the distances
+  it should have. Models give way a little for it, never below half of theirs. This is counted without the card, standing
+  still after a jump. Whoever stops out of full flight there can still get land that is too coarse, in 8 of 96 views tried,
+  and it stays so until they move. The cause is known, and the cure is for 46
 - **Whoever chooses another hero becomes them, also among others.** With people of other kinds near, the new hero came only
   after 12 to 24 seconds, sometimes not for over a minute. Now it takes under 2.4
 - **Boats and swimmers ride Driftwood's waves.** They used to stay at the height of the still sea while the waves went
   through them. How far off that ends stands under the known faults
+- **A slow graphics card may load in peace.** Whoever's card took long over a shader had the page load itself again, up to
+  three times, and then read that the card was lost. Now it only does so after a minute in which nothing moved at all, and
+  the next page says why
 - **Rook's scarf** no longer stands straight up over his head in every jump
 - **A zone by anybody can't trip Firefox or the Mac app any more** over the way our page switched off what a zone doesn't use.
   They refused some shaders that are right. All ten zones were fine in 44 already; this is for those to come
@@ -68,5 +78,9 @@
   away, other swimmers up to about 15 m, and of all of them the three nearest. Further out they stay at the height of the
   still sea, as in 44. Every tab has its own waves: each shows everybody on the waves that it draws, so two people don't
   see the same wave at the same moment
+- In Driftwood, whoever dives to the bottom at the shore by the Trench's edge can get caught under the shore. Press F to
+  fly out; on a phone tap WALK, which flies too. 44.1 has it too, and 46 cures it
 - In the desert there's a hollow at the foot of a rock where you may need F to get out
+- The page keeps a record of its last pictures, which takes up to 25 MB in the first 18 minutes and then stops. 44.1 has it
+  too. In 46 it gets much smaller
 - Firefox gets no graphics card in our tests, so nobody has seen the page there

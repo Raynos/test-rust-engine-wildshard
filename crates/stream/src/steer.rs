@@ -21,7 +21,7 @@ use crate::brain::{BLOCK_TRIS, Brain, Config, NO_CAP, Node, Soft, FAR_PAGE_TRIS,
 use crate::gaps::Fill;
 use crate::pool::State;
 use crate::seats::{Needing, loads_to, tighter};
-use crate::shaders::{LIVE_AT, live_until};
+use crate::shaders::{LIVE_AT, PAINTED_FROM, live_until};
 use crate::costs::{Clump, cost};
 use crate::meta::MODEL;
 use crate::pos::{Box3, V3, WorldPos, box_dist, dot, len, scale};
@@ -29,9 +29,12 @@ use crate::view::{EYE, WIDE, PerView, VIEWS, Views, add, add_times, axes_of, pla
 use crate::wheel::NONE;
 use std::cell::Cell;
 
-/// Levels of quality, eight to each halving, from 1 down to 1/64.
+/// Levels of quality, eight to each halving. The last lets the land give as much as six halvings did when nothing but
+/// it gave way at the end: see `LOOK_STEP`.
 const PER_HALVING: f32 = 8.0;
-const LEVELS: usize = 49;
+const LEVELS: usize = 50;
+const LAST: f32 = (LEVELS - 1) as f32 / PER_HALVING;
+/// So many halvings less sharp textures get at most.
 const COARSEST: f32 = 6.0;
 /// Over this share of a limit, give way.
 const FULL: f32 = 1.0;
@@ -79,9 +82,17 @@ const AHEAD_S: f32 = 3.0;
 const FIRST_STEP: f32 = 0.234_465;
 const SECOND_STEP: f32 = 0.502_5;
 const BOTH_STEPS: f32 = FIRST_STEP + SECOND_STEP;
-/// Its end. Further down the card's lists no longer matter: they drop the farthest things. Only
-/// for the brain's own pools does the land go on.
+/// Its end for the card's lists. Further down they no longer matter: they drop the farthest things. Only
+/// for the brain's own pools does it go on: first zones' own shaders reach less far, for their near pages
+/// fill the pool as well, and then land and models give way together, so that neither looks poor beside the other.
 const FLOOR: f32 = 2.0 * BOTH_STEPS;
+/// Where nothing has near pages this gives nothing, so it is as short as a level. The reach takes its time by itself.
+const LOOK_STEP: f32 = 1.0 / PER_HALVING;
+const LOOK_GIVES: f32 = 0.8;
+const LOOK_END: f32 = FLOOR + LOOK_STEP;
+/// So many halvings both give together then, and past that the land alone again: models stay at half their distances or
+/// more, for a coarse model is worse to look at than coarse land. With `f32::INFINITY` they never part.
+const TOGETHER: f32 = 1.0 - BOTH_STEPS;
 /// The first level at which copies have given anything, and the first at which they gave all.
 const FIRST_GIVE: usize = (FIRST_STEP * PER_HALVING) as usize + 1;
 const LAST_GIVE: usize = (FLOOR * PER_HALVING) as usize + 1;
@@ -543,9 +554,10 @@ impl Sizes {
 /// How many halvings of their distances the land and copies of models have given, so far down
 /// the ladder.
 fn given_at(down: f32) -> [f32; 2] {
-    let land = down.min(FIRST_STEP) + (down - 2.0 * FIRST_STEP).clamp(0.0, SECOND_STEP) + (down - FLOOR).max(0.0);
+    let both = (down - LOOK_END).max(0.0);
+    let land = down.min(FIRST_STEP) + (down - 2.0 * FIRST_STEP).clamp(0.0, SECOND_STEP);
     let models = (down - FIRST_STEP).clamp(0.0, FIRST_STEP) + (down - FIRST_STEP - BOTH_STEPS).clamp(0.0, SECOND_STEP);
-    [land, models]
+    [land + both, models + both.min(TOGETHER)]
 }
 
 /// The share of their distances that the land and copies of models keep, so far down.
@@ -553,19 +565,28 @@ pub(crate) fn detail_at(down: f32) -> [f32; 2] {
     given_at(down).map(|h| (-h).exp2())
 }
 
-/// How far down until the land has given more than so many halvings.
-fn land_gives(halvings: f32) -> f32 {
-    halvings + if halvings < FIRST_STEP { 0.0 } else if halvings < BOTH_STEPS { FIRST_STEP } else { BOTH_STEPS }
+/// How far zones' own shaders draw, so far down the ladder.
+fn live_at(reach: f32, down: f32) -> f32 {
+    let own = live_until(reach, detail_at(down.min(FLOOR))) * (-LOOK_GIVES * ((down - FLOOR) / LOOK_STEP).clamp(0.0, 1.0)).exp2();
+    // Never nearer than the painted look may come, nor so far that shapes would stand there that know no other.
+    own.max(PAINTED_FROM).min(live_until(reach, detail_at(down)))
 }
 
-/// The same for models, which never give more than both steps.
+/// How far down until the land has given more than so many halvings.
+fn land_gives(halvings: f32) -> f32 {
+    halvings + if halvings < FIRST_STEP { 0.0 } else if halvings < BOTH_STEPS { FIRST_STEP } else { BOTH_STEPS + LOOK_STEP }
+}
+
+/// The same for models.
 fn models_give(halvings: f32) -> f32 {
     if halvings < FIRST_STEP {
         halvings + FIRST_STEP
     } else if halvings < BOTH_STEPS {
         halvings + BOTH_STEPS
+    } else if halvings < BOTH_STEPS + TOGETHER {
+        halvings + BOTH_STEPS + LOOK_STEP
     } else {
-        COARSEST
+        LAST
     }
 }
 
@@ -606,7 +627,7 @@ impl Steps {
             return land_gives(own);
         }
         if d < *self.floor.get_or_insert_with(|| b.near_floor(self.reach)) {
-            return COARSEST;
+            return LAST;
         }
         let land = b.falls_at(self.cap, d, &mut self.land);
         models_give(own).min(if land < 0.0 { land } else { land_gives(land) })
@@ -945,7 +966,8 @@ impl Brain {
             };
             let view = self.sizes.views.of(middle, c.radius, 1.0);
             if let Some(level) = level {
-                let mut coarser = at_level(level);
+                // Past the lists' end nobody asks what they hold.
+                let mut coarser = at_level(level.min(LAST_GIVE));
                 for (i, by) in coarser.into_iter().enumerate() {
                     add_times(&mut self.sizes.sum.lists[i][level], &view, by);
                 }
@@ -1103,7 +1125,7 @@ impl Brain {
         }
         z.restart(now);
         let reach = self.cfg.reach();
-        z.live = std::array::from_fn(|k| live_until(reach, detail_at(k as f32 / PER_HALVING)) * LIVE_MORE);
+        z.live = std::array::from_fn(|k| live_at(reach, k as f32 / PER_HALVING) * LIVE_MORE);
     }
 
     /// How full the pools are at every quality.
@@ -1179,7 +1201,7 @@ impl Brain {
             share = pools;
         }
         // What can't be had without falling off the ladder isn't asked of the card's lists.
-        let last = if self.cfg.lists_drop { FLOOR } else { COARSEST };
+        let last = if self.cfg.lists_drop { FLOOR } else { LAST };
         let own: Levels = std::array::from_fn(|k| entries[k].max((z.pools[which][k] + least[which]) * scale));
         let fits = |goal: f32| fit(&drawn, goal).min(last).max(fit(&own, goal));
         // Detail comes before loading far ahead. So whether it may rise is judged by the smallest margin, or
@@ -1285,7 +1307,7 @@ impl Brain {
         if new > halvings && self.holds() {
             new = halvings;
         }
-        self.set_goal(new.min(COARSEST), new_m);
+        self.set_goal(new.min(LAST), new_m);
         self.let_go_behind(behind);
     }
 
@@ -1595,11 +1617,14 @@ impl Brain {
     /// the painted look, and comes back within two seconds. Near pages are loaded for the detail that is aimed for.
     fn slide_live(&mut self) {
         let reach = self.cfg.reach();
-        let now = live_until(reach, detail_at(self.glide.max(self.down)));
+        let down = self.glide.max(self.down);
+        // Where shapes are there that know no other look it goes at once, and else as slowly as it comes back.
+        let slow = if self.settling { 0.0 } else { self.live[0] / (1.0 + LIVE_RISES * self.dt) };
+        let now = live_at(reach, down).max(slow.min(live_until(reach, detail_at(down))));
         // What it takes in must have its near pages by then.
         let up = if self.settling && !self.landed { f32::MAX } else { self.live[0] * (1.0 + LIVE_RISES * self.dt) };
         self.live[0] = now.min(up);
-        self.live[1] = live_until(reach, detail_at(self.aims.min(self.down))).max(self.live[0]) * LIVE_MORE;
+        self.live[1] = live_at(reach, self.aims.min(self.down)).max(self.live[0]) * LIVE_MORE;
     }
 
     /// Zones' own shaders draw nothing further off than this, in metres.
@@ -1732,12 +1757,41 @@ mod tests {
         near(2.0 * FIRST_STEP, 0.85, 0.85);
         near(FIRST_STEP + BOTH_STEPS, 0.6, 0.85);
         near(FLOOR, 0.6, 0.6);
-        near(FLOOR + 1.0, 0.3, 0.6);
-        // Only one of them moves at a time, and by as much as the ladder does.
+        near(LOOK_END, 0.6, 0.6);
+        near(LOOK_END + TOGETHER, 0.5, 0.5);
+        near(LOOK_END + TOGETHER + 1.0, 0.25, 0.5);
+        // Only one of them moves at a time, and by as much as the ladder does. Then neither, then both, then the land alone.
         for k in 0..600 {
             let [a, b] = [k, k + 1].map(|k| given_at(k as f32 / 100.0));
-            assert!((a[0] + a[1] + 0.01 - b[0] - b[1]).abs() < 1.0e-5);
+            let down = (k as f32 + 0.5) / 100.0;
+            let moves = if down < FLOOR { 1.0 } else if down < LOOK_END { 0.0 } else if down < LOOK_END + TOGETHER { 2.0 } else { 1.0 };
+            assert!((a[0] + a[1] + 0.01 * moves - b[0] - b[1]).abs() < 0.0201 * f32::from(u8::from((down - FLOOR).abs() < 0.01 || (down - LOOK_END).abs() < 0.01 || (down - LOOK_END - TOGETHER).abs() < 0.01)) + 1.0e-5);
         }
+    }
+
+    /// Zones' own shaders draw as far as before until land and models have given their turns. Then they come nearer in
+    /// one short step, never nearer than the painted look may, and stay ahead of the shapes that know no other.
+    #[test]
+    fn own_looks_come_nearer_before_both_give_way() {
+        for reach in [300.0f32, 460.0, 900.0, 1_500.0] {
+            let mut was = live_at(reach, 0.0);
+            for down in (0..600).map(|k| k as f32 / 100.0) {
+                let (now, before) = (live_at(reach, down), live_until(reach, detail_at(down)));
+                assert!(now <= was && now >= was * 0.93, "{reach} at {down}: {was} to {now}");
+                assert!((PAINTED_FROM..=before).contains(&now), "{reach} at {down}: {now} of {before}");
+                assert!(down > FLOOR || now == before, "{reach} at {down}: {now} and not {before}");
+                was = now;
+            }
+        }
+        // At a phone's rows all of it is used up when both begin to give.
+        assert!(live_at(488.0, LOOK_END) < 41.0 && live_at(488.0, FLOOR) > 60.0, "{} {}", live_at(488.0, FLOOR), live_at(488.0, LOOK_END));
+    }
+
+    /// In a pool that is far too small all of it is needed: with less, a storm of jumps ends in one that never rests.
+    #[test]
+    fn at_the_end_both_have_given_all() {
+        let [land, models] = given_at(LAST);
+        assert!(land >= 6.0 - BOTH_STEPS - 1.0e-5 && models >= BOTH_STEPS + TOGETHER.min(1.0) - 1.0e-5, "{land} {models}");
     }
 
     /// What `soften` lets go at some point of the ladder, `land_gives` and `models_give` find there.
@@ -1748,7 +1802,7 @@ mod tests {
             let [land, models] = given_at(down);
             for own in (0..400).map(|k| k as f32 / 100.0 + 0.0031) {
                 assert_eq!(land > own, down > land_gives(own), "land, {own} at {down}");
-                if own < BOTH_STEPS {
+                if own < BOTH_STEPS + TOGETHER {
                     assert_eq!(models > own, down > models_give(own), "models, {own} at {down}");
                 }
             }
