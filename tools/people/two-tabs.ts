@@ -6,7 +6,7 @@
 //     node tools/people/two-tabs.ts <zone,zone...> [fault]
 //
 // ONLY=<step,step>: `on foot`, `in the water`, `on a lift`, `later` (crates, and who comes afterwards), or one alone that isn't in a whole run:
-// `landing`, `sooner`, `crest` (needs a page that tells the height of the drawn water; PRICE=1: and what that costs the card), `lean` (who rides a bend
+// `landing`, `sooner`, `crest` (needs a page that tells the height of the drawn water; PRICE=1: and what that costs the card, PRICE=only: nothing but that), `lean` (who rides a bend
 // leans), or `names` (names.ts, which has faults of its own). SLOW=1: who comes later does so on a Mac's slow cores. THEN_PAGE, THEN_SERVER, THEN_OUT:
 // the same once more with another page.
 // Needs ImageMagick.
@@ -297,7 +297,7 @@ async function crest(zone: string, z: Zone, a: Tab, b: Tab) {
   if (!z.sea) return is(zone, 'a boat on a crest', null);
   const w = z.water!, k = 4 / Math.hypot(z.way![0] - w[0], z.way![2] - w[2]), pb = mid(w, z.way!, Math.min(k, 1)); pb[1] = w[1];
   await Promise.all([a.pose(z.cell, [w[0], w[1] + 5, w[2]], yawTo(w, pb)), b.pose(z.cell, [pb[0], w[1] + 5, pb[2]], yawTo(pb, w) + .15, -.05)]); await Promise.all([a.walk(), b.walk()]); await sleep(3000);
-  await a.key('KeyH'); for (let i = 0; i < 60 && !(await a.now()).horse; i++) await sleep(250); if (!(await a.now()).horse) return is(zone, 'a boat on a crest', false, 'nobody got into it'); await sleep(10_000);
+  await a.key('KeyH'); for (let i = 0; i < 60 && !(await a.now()).horse; i++) await sleep(250); if (!(await a.now()).horse) return is(zone, 'a boat on a crest', false, 'nobody got into it'); await sleep(10_000); if (process.env.PRICE === 'only') return priceOfWaves(zone, a);
   const all = await finds(b, a, EYES + .45, 1.5), NOTE = '(() => { const g = window; g.__n = []; const go = () => { g.__n.push([performance.timeOrigin + performance.now(), engine2.place()?.water ?? null, engine2.progress().at[1] + (engine2.place()?.lifted ?? 0)]); g.__o = requestAnimationFrame(go); }; go(); })()';
   await Promise.all([a, b].map((t) => t.ev('self.__waters = []; self.__watersOn = 1', t.w)));
   await Promise.all([a, b].map((t) => t.ev(NOTE))); const r = await compares(b, a, all, 14_000, EYES + .45, 'crest'), notes = await Promise.all([a, b].map((t) => t.ev('(() => { cancelAnimationFrame(window.__o); return window.__n; })()'))) as [number, number | null, number][][];
@@ -327,13 +327,20 @@ async function priceOfWaves(zone: string, a: Tab) {
   const card = async () => await a.ev('(() => { const g = engine2.results(true).frames.gpu_ms; return [g.n, g.mean, g.p50]; })()') as [number, number, number];
   await a.ev('engine2.clock(true)'); await a.ev('engine2.reset()');
   for (let i = 0; ; i++) { await sleep(500); if ((await card())[0] > 60) break; if (i > 40) return is(zone, what, false, 'NO RESULT: the card tells no times'); }
-  const was = await steps(), rows: [number, number, number][][] = [[], []];
-  for (let i = 0; i < 32; i++) { const off = [0, 1, 1, 0][i % 4]!; await times(off ? 0 : TIMES); await sleep(400); await a.ev('engine2.reset()'); await sleep(1600); rows[off]!.push(await card()); }
-  await times(1); const pairs = rows[0]!.map((v, i) => [v, rows[1]![i]!] as const).filter(([x, y]) => x[0] > 30 && y[0] > 30);
-  if (pairs.length < 12) return is(zone, what, false, { 'NO RESULT': `only ${pairs.length} of 16 pairs have times`, rows });
-  const of = (k: 1 | 2) => { const each = pairs.map(([x, y]) => (x[k] - y[k]) / TIMES), mean = each.reduce((s, v) => s + v, 0) / each.length; return [mean, 2 * Math.sqrt(each.reduce((s, v) => s + (v - mean) ** 2, 0) / (each.length - 1) / each.length)] as const; };
-  const [mean, give] = of(1), [mid, midGive] = of(2), ran = await steps() - was;
-  is(zone, what, ran > 100 && mean + give <= .05 && mid + midGive <= .05, { 'one step, ms': +mean.toFixed(5), 'give or take': +give.toFixed(5), 'by the middle picture': [+mid.toFixed(5), +midGive.toFixed(5)], pairs: pairs.length, 'steps in that time': ran, '64 times, ms': rows[0]!.map((r) => r[1] && +r[1].toFixed(2)), 'none, ms': rows[1]!.map((r) => r[1] && +r[1].toFixed(2)) });
+  // `n` times against none. The same with none against none has to say about 0, or the number says nothing.
+  const against = async (n: number) => {
+    const rows: [number, number, number][][] = [[], []];
+    for (let i = 0; i < 32; i++) { const off = [0, 1, 1, 0][i % 4]!; await times(off ? 0 : n); await sleep(400); await a.ev('engine2.reset()'); await sleep(1600); rows[off]!.push(await card()); }
+    const pairs = rows[0]!.map((v, i) => [v, rows[1]![i]!] as const).filter(([x, y]) => x[0] > 30 && y[0] > 30);
+    const of = (k: 1 | 2) => { const each = pairs.map(([x, y]) => (x[k] - y[k]) / TIMES), mean = each.reduce((s, v) => s + v, 0) / each.length; return [mean, 2 * Math.sqrt(each.reduce((s, v) => s + (v - mean) ** 2, 0) / (each.length - 1) / each.length)] as const; };
+    const mean = of(1), middle = of(2), short = (l: readonly number[]) => l.map((v) => +v.toFixed(5));
+    return { mean, middle, enough: pairs.length >= 12, told: { 'one step, ms, give or take': short(mean), 'by the middle picture': short(middle), pairs: pairs.length, 'with, ms': rows[0]!.map((r) => r[1] && +r[1].toFixed(2)), 'without, ms': rows[1]!.map((r) => r[1] && +r[1].toFixed(2)) } };
+  };
+  const was = await steps(), real = await against(TIMES), ran = await steps() - was, none = await against(0); await times(1);
+  // About 0: what is found lies within its own give or take, and that is narrow enough to have seen the limit.
+  const zero = none.enough && [none.mean, none.middle].every(([m, g]) => Math.abs(m) <= g * 1.5 && g <= .025);
+  is(zone, 'the same measurement without any step says 0', zero, none.told);
+  is(zone, what, zero && real.enough && ran > 100 && [real.mean, real.middle].every(([m, g]) => m + g <= .05), { ...real.told, 'steps in that time': ran });
 }
 /** Every tab has its own waves. So everybody in it, also who is somebody else's, has to stand on the water that this very tab draws in this very
  *  picture: A sits in the boat, B swims. How far the water and the body go apart, which is to be no more for the other's than 5 cm, or than for one's own. */
