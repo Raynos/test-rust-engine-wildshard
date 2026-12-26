@@ -3,7 +3,7 @@
 @group(0) @binding(1) var ws_glow: texture_2d<f32>;   // a single black pixel when bloom is off
 @group(0) @binding(2) var ws_linear: sampler;
 // For test tools: x 1 = paint the frame's number, 2 = show holes, 4 = as it is, 8 = show where a zone's
-// own shader lacks its colours; y = the number;
+// own shader lacks its colours, 16 = smooth the edges (not a test: `Renderer::edges`); y = the number;
 // z = the size of a block in pixels. w is where the text panel starts, in pixels from the
 // top left, or 0 for no panel.
 @group(0) @binding(3) var<uniform> ws_test: vec4u;
@@ -84,6 +84,60 @@ fn ws_scaled(at: vec2f) -> vec3f {
   return low / max(1.0 - max(low.r, max(low.g, low.b)), 1e-4);
 }
 
+fn ws_low(at: vec2i) -> vec3f {
+  let c = textureLoad(ws_light, clamp(at, vec2i(0), vec2i(ws_looks[PICTURE].xy) - 1), 0).rgb;
+  return c / (1.0 + max(c.r, max(c.g, c.b)));
+}
+fn ws_seems(low: vec3f) -> f32 { return sqrt(dot(low, vec3f(0.3, 0.6, 0.1))); }
+
+// With one sample for each pixel an edge is a stair. Here a pixel at a step looks along it for both its ends, and takes as
+// much of the pixel across as a straight edge would let it see. A lone bright or dark dot is mixed a little too.
+const EDGE_REACH = 10;
+fn ws_edged(at: vec2i) -> vec3f {
+  let own = ws_low(at);
+  let c = ws_seems(own);
+  let n = ws_seems(ws_low(at + vec2i(0, -1)));
+  let s = ws_seems(ws_low(at + vec2i(0, 1)));
+  let w = ws_seems(ws_low(at + vec2i(-1, 0)));
+  let e = ws_seems(ws_low(at + vec2i(1, 0)));
+  let most = max(c, max(max(n, s), max(w, e)));
+  let range = most - min(c, min(min(n, s), min(w, e)));
+  var low = own;
+  if (range >= max(0.03, most * 0.1)) {
+    let nw = ws_seems(ws_low(at + vec2i(-1, -1)));
+    let ne = ws_seems(ws_low(at + vec2i(1, -1)));
+    let sw = ws_seems(ws_low(at + vec2i(-1, 1)));
+    let se = ws_seems(ws_low(at + vec2i(1, 1)));
+    let rows = abs(nw + sw - 2.0 * w) + 2.0 * abs(n + s - 2.0 * c) + abs(ne + se - 2.0 * e);
+    let columns = abs(nw + ne - 2.0 * n) + 2.0 * abs(w + e - 2.0 * c) + abs(sw + se - 2.0 * s);
+    let lies = rows >= columns;
+    let along = select(vec2i(0, 1), vec2i(1, 0), lies);
+    let both = select(vec2f(w, e), vec2f(n, s), lies);
+    let back = abs(both.x - c) > abs(both.y - c);
+    let across = select(vec2i(1, 1) - along, along - vec2i(1, 1), back);
+    let other = select(both.y, both.x, back);
+    let middle = (c + other) * 0.5;
+    let enough = abs(other - c) * 0.25;
+    var far = vec2f(f32(EDGE_REACH) + 0.5);
+    var end = vec2f(0.0);
+    for (var side = 0; side < 2; side++) {
+      for (var i = 1; i <= EDGE_REACH; i++) {
+        let on = at + along * (i * (1 - 2 * side));
+        end[side] = (ws_seems(ws_low(on)) + ws_seems(ws_low(on + across))) * 0.5 - middle;
+        if (abs(end[side]) >= enough) { far[side] = f32(i) - 0.5; break; }
+      }
+    }
+    let near = select(end.y, end.x, far.x < far.y);
+    // Only the side of the step that sticks out: there the edge ends on the other's colour.
+    let sticks_out = (near < 0.0) != (c < middle) && abs(near) >= enough;
+    let share = select(0.0, 0.5 - min(far.x, far.y) / (far.x + far.y), sticks_out);
+    let mean = (2.0 * (n + s + w + e) + nw + ne + sw + se) / 12.0;
+    let alone = smoothstep(0.0, 1.0, abs(mean - c) / range);
+    low = mix(own, ws_low(at + across), max(share, alone * alone * 0.5));
+  }
+  return low / max(1.0 - max(low.r, max(low.g, low.b)), 1e-4);
+}
+
 @fragment fn fs(@builtin(position) at: vec4f) -> @location(0) vec4f {
   if ((ws_test.x & 1u) != 0u) {
     let block = vec2u(at.xy) / max(ws_test.z, 1u);
@@ -101,7 +155,7 @@ fn ws_scaled(at: vec2f) -> vec3f {
     return vec4f(0.0, 1.0, 1.0, 1.0);
   }
   if ((ws_test.x & 4u) != 0u) { return vec4f(light, 1.0); }
-  if (smaller) { light = ws_scaled(p); }
+  if (smaller) { light = ws_scaled(p); } else if ((ws_test.x & 16u) != 0u) { light = ws_edged(vec2i(at.xy)); }
   let uv = p / vec2f(textureDimensions(ws_light));
   let glow = textureSampleLevel(ws_glow, ws_linear, uv, 0.0).rgb;
   let look = ws_look(vec2i(p), seen.a);

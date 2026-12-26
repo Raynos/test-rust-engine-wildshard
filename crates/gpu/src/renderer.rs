@@ -208,6 +208,8 @@ pub struct Renderer {
     pub stop: u32,
     /// The card's counts are read back once in so many pictures.
     pub reads: u64,
+    /// The last step smooths the stairs that one sample for each pixel leaves: `ws_edged` in `wgsl/tone.wgsl`.
+    pub edges: bool,
     /// Of `Pools::written`, what `lot` has told the page.
     told: Cell<f64>,
     frame: u64,
@@ -257,7 +259,7 @@ impl Renderer {
         let errors = self.gpu.errors.clone();
         self.gpu.device.destroy();
         let (frame, ahead) = (self.frame, self.most_in_flight);
-        let (stop, reads) = (self.stop, self.reads);
+        let (stop, reads, edges) = (self.stop, self.reads, self.edges);
         let mut pipelines = self.pipelines;
         let bloom = !self.engine.glow.is_empty();
         let alpha = self.gpu.light_format == "rgba16float";
@@ -269,7 +271,7 @@ impl Renderer {
         .await?;
         fresh.frame = frame;
         fresh.most_in_flight = ahead;
-        (fresh.stop, fresh.reads) = (stop, reads);
+        (fresh.stop, fresh.reads, fresh.edges) = (stop, reads, edges);
         if gently {
             fresh.reports.be_patient();
         }
@@ -382,6 +384,7 @@ impl Renderer {
             most_in_flight: MOST_IN_FLIGHT,
             stop: 0,
             reads: 1,
+            edges: false,
             told: Cell::default(),
             frame: 0,
             counter: 0,
@@ -612,7 +615,8 @@ impl Renderer {
             counting as u32
                 | (view.holes.is_some() as u32) << 1
                 | (view.names as u32) << 2
-                | (view.show_missing as u32) << 3,
+                | (view.show_missing as u32) << 3
+                | (self.edges as u32) << 4,
             if counting { number } else { 0 },
             self.counter,
             if counting { 0 } else { self.panel_edge },

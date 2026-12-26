@@ -127,7 +127,7 @@ pub struct Params {
     pub names: bool,
     /// Samples a pixel: 1, or 4 for smooth edges.
     pub aa: u32,
-    /// How many times as far out all plants of a field stand. 0 is no plants.
+    /// How many times as far out all plants of a field stand. 0 is no plants. Below 1 they are wider, too: `grow.wgsl`.
     pub plants: f32,
     /// The share of its full distance out to which every step of detail is shown, land, copies
     /// and plants alike.
@@ -170,6 +170,8 @@ pub struct Params {
     /// `Renderer::stop` and `Renderer::reads`.
     pub stop: u32,
     pub reads: u32,
+    /// `Renderer::edges`.
+    pub edges: bool,
     /// The glow round things brighter than white.
     pub bloom: bool,
     /// Kills the graphics device this long after measuring starts, to test recovery.
@@ -249,6 +251,7 @@ impl Default for Params {
             within: 0,
             stop: 0,
             reads: 1,
+            edges: false,
             bloom: false,
             lose: None,
             lose_at: Vec::new(),
@@ -292,6 +295,7 @@ impl Params {
         self.floors = true;
         // Four samples took three quarters of the time there: Pine Hollow went from 14 pictures a second to 58.
         self.aa = 1;
+        self.edges = true;
         // The size stays as it is picked, or the picture would get soft and sharp by itself.
         (self.density, self.ms) = (1.0, 0.0);
         self.sun = 0;
@@ -466,6 +470,7 @@ impl Params {
             "stop" => self.stop = between(value, 0, 2)?,
             "reads" => self.reads = between(value, 1, 60)?,
             "bloom" => self.bloom = on()?,
+            "edges" => self.edges = on()?,
             "lose" => self.lose = Some(between(value, 0.0, 86_400.0)?),
             "lose_at" => {
                 let all = value.split(',').map(|v| between(v, 0.0, 86_400.0));
