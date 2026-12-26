@@ -10,6 +10,7 @@ workspace = true
 
 [dependencies]
 bytemuck = { workspace = true, features = ["min_const_generics"] }
+format = { workspace = true }
 glam = { workspace = true }
 hero = { workspace = true }
 
@@ -43,7 +44,6 @@ web-sys = { workspace = true, features = [
 ] }
 
 [dev-dependencies]
-format = { workspace = true }
 naga = { version = "31", features = ["wgsl-in"] }
 pollster = "1.0.3"
 wgpu = { version = "31.0.1", default-features = false, features = ["metal", "wgsl"] }

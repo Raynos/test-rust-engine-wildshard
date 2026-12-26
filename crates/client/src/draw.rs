@@ -1810,7 +1810,7 @@ async fn restart(app: Rc<RefCell<App>>) {
         a.put(Now::Height, size.1 as f64);
         (sizes, size, a.taken)
     };
-    let (block, setup) = (old.counter_block(), Setup { sky_smaller: params.skies, ..taken.setup(params.aa) });
+    let (block, setup) = (old.counter_block(), Setup { sky_smaller: params.skies, floors: params.floors, ..taken.setup(params.aa) });
     let blame = if taken.own_shaders() {
         blame
     } else {
@@ -1915,7 +1915,7 @@ async fn run(
         size = wanted_size(shared, &params, taken.share.pixels());
         let (canvas, sizes) = (canvas.clone(), taken.share.sizes());
         let (bloom, grades) = (params.bloom, params.real());
-        let setup = Setup { sky_smaller: params.skies, ..taken.setup(params.aa) };
+        let setup = Setup { sky_smaller: params.skies, floors: params.floors, ..taken.setup(params.aa) };
         match Renderer::open(canvas, sizes, limits, size, bloom, grades, setup).await {
             Ok(r) => break r,
             Err(e) => match taken.smaller() {

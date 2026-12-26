@@ -118,6 +118,8 @@ struct File {
 #[derive(Clone, Copy)]
 struct InTables {
     materials: u32,
+    /// The first of its rows of textures, which are four words each.
+    textures: u32,
     lamps: u32,
     live: u32,
     /// The first word of its tiles.
@@ -449,12 +451,6 @@ impl World {
         // Textures, then their mips, then the tiles. Every stretch is a multiple of four words.
         let mips = words.first + f.textures.len() as u32 * 4;
         let tiles = mips + f.mips.len() as u32 * 4;
-        let first = words.first / 4;
-        let rows = f.materials.iter().map(|m| MaterialRow {
-            textures: m.textures.map(|t| if t == NONE { NONE } else { first + t }),
-            ..*m
-        });
-        pools.write_materials(materials.first, &rows.collect::<Vec<_>>());
         k.lamps.clear();
         k.moved_at = f64::NAN; // its movers carry some of them
         k.lamps.extend(f.lamps.iter().map(|l| LampRow {
@@ -482,10 +478,12 @@ impl World {
         pools.write_tex_table(tiles, &vec![NONE; f.head.tiles as usize]);
         k.at.tables = Some(InTables {
             materials: materials.first,
+            textures: words.first / 4,
             lamps: lamps.first,
             live: live.first,
             tiles,
         });
+        k.write_materials(pools);
         k.request(r, self.own_shaders, TABLES, is_here);
         k.light();
         k.write_bits(r, &self.tables.baked);
@@ -959,6 +957,26 @@ impl Kind {
         list.filter(|_| self.at.shaders && self.at.tables.is_some()).unwrap_or(0)
     }
 
+    /// Puts on this picture of its floors, or takes it off.
+    pub(super) fn wear(&mut self, r: &Renderer, floor: Option<Worn>, baked: &[u32; 8]) {
+        self.floor = floor;
+        self.write_materials(&r.pools);
+        self.write_bits(r, baked);
+    }
+
+    fn write_materials(&self, pools: &Pools) {
+        let Some(t) = self.at.tables else { return };
+        let rows = self.facts.materials.iter().map(|m| MaterialRow {
+            textures: m.textures.map(|id| if id == NONE { NONE } else { t.textures + id }),
+            ..*m
+        });
+        let mut rows: Vec<_> = rows.collect();
+        if let Some(f) = &self.floor {
+            f.wear(&mut rows);
+        }
+        pools.write_materials(t.materials, &rows);
+    }
+
     /// Which draw list each material is on: that of its own shader, or a baked one.
     fn write_bits(&self, r: &Renderer, baked: &[u32; 8]) {
         let Some(tables) = self.at.tables else {
@@ -977,7 +995,10 @@ impl Kind {
             .map(|(i, (l, sheet))| {
                 let list = own(Some(sheet)).or_else(|| own(self.lists.get(l.job as usize)));
                 let list = list.filter(|_| !self.own.passes_by(&self.facts, i));
-                l.bits | list.unwrap_or(baked[l.variant as usize & 7]) << 4
+                // The painted look of what is solid has room for a layer: floor.wgsl.
+                let is_painted = list.is_none() && Variant::from_bits(l.variant as u8).alpha == Alpha::Solid;
+                let floor = self.floor.as_ref().filter(|_| is_painted).map_or(0, |f| f.bits(i));
+                l.bits | floor | list.unwrap_or(baked[l.variant as usize & 7]) << 4
             });
         r.pools
             .write_material_bits(tables.materials, &bits.collect::<Vec<_>>());

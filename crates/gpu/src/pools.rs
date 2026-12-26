@@ -10,6 +10,7 @@ use web_sys::{
 };
 
 use crate::device::Gpu;
+use crate::floors::Floors;
 use crate::gently::{first_use, first_use_of_tiles};
 use crate::js::{message, obj, set};
 use crate::sun_picture::{all_strips, depth_texture};
@@ -76,6 +77,7 @@ pub struct Pools {
     empty_views: [JsValue; 2],
     /// How often `entries` was written.
     changes: Cell<u64>,
+    floors: Option<Floors>,
     /// Layout and buffers of each of `wgsl::cut_steps`.
     pub(crate) cut: Vec<(GpuBindGroupLayout, GpuBindGroup)>,
 }
@@ -152,6 +154,8 @@ const SKY_PICTURE: u32 = 12;
 const SUN_PICTURE: u32 = 15;
 /// `ws_numbers` in `wgsl/shade.wgsl`.
 const NUMBERS: u32 = 17;
+/// `ws_floors` in `wgsl/floor.wgsl`, with `Setup::floors`.
+const FLOORS: u32 = 18;
 
 /// The world's bind group with these pictures of the sky and of shadows.
 fn with_pictures(gpu: &Gpu, layout: &GpuBindGroupLayout, parts: &[(u32, JsValue)], pictures: &[JsValue; 2]) -> GpuBindGroup {
@@ -311,6 +315,12 @@ impl Pools {
             ("magFilter", "linear".into()),
             ("minFilter", "linear".into()),
         ]);
+        let floors = gpu.setup.floors.then(|| Floors::new(gpu)).transpose()?;
+        if floors.is_some() {
+            // Only they have mips of the card's own, and one looks along them. All else reads the mip that it names.
+            set(&d, "mipmapFilter", &"linear".into());
+            set(&d, "maxAnisotropy", &4.into());
+        }
         let sampler = gpu.device.create_sampler_with_descriptor(d.unchecked_ref());
         // One texel, until a zone brings numbers.
         let (_, no_numbers) = numbers_of(gpu, [1; 3])?;
@@ -331,9 +341,7 @@ impl Pools {
 
         let (v, f, vf) = (VERTEX, FRAGMENT, VERTEX | FRAGMENT);
         let ro = "read-only-storage";
-        let world_layout = layout(
-            gpu,
-            &[
+        let mut kinds = vec![
                 (0, vf, "uniform"),
                 (1, v, ro),
                 (2, v, ro),
@@ -352,8 +360,9 @@ impl Pools {
                 (SUN_PICTURE, f, "depth"),
                 (16, f, "nearer"),
                 (NUMBERS, f, "tiles"),
-            ],
-        );
+        ];
+        kinds.extend(floors.as_ref().map(|_| (FLOORS, f, "tiles")));
+        let world_layout = layout(gpu, &kinds);
         let d = obj(&[
             ("magFilter", "linear".into()),
             ("minFilter", "linear".into()),
@@ -361,7 +370,7 @@ impl Pools {
         ]);
         let nearer = gpu.device.create_sampler_with_descriptor(d.unchecked_ref());
         let whole = |b: &GpuBuffer| JsValue::from(obj(&[("buffer", b.into())]));
-        let world_parts = vec![
+        let mut world_parts = vec![
                 (0, whole(&frame)),
                 (1, whole(&pages)),
                 (2, whole(&near_pages)),
@@ -379,6 +388,7 @@ impl Pools {
                 (16, nearer.into()),
                 (NUMBERS, no_numbers),
         ];
+        world_parts.extend(floors.as_ref().map(|f| (FLOORS, f.view.clone())));
         let none = all_strips(&depth_texture(gpu, [1, 1], 1)?)?;
         let empty_views = [empty_picture, none];
         let world_plain = with_pictures(gpu, &world_layout, &world_parts, &empty_views);
@@ -510,6 +520,7 @@ impl Pools {
             seen_now: empty_views.clone(),
             empty_views,
             changes: Cell::default(),
+            floors,
             cut,
         })
     }
@@ -562,10 +573,19 @@ impl Pools {
         Ok(())
     }
 
+    /// The picture of a zone's floors, `format::floor::Floor::blocks`. Does nothing without `Setup::floors`.
+    pub fn write_floor(&self, layer: u32, blocks: &[u8]) {
+        if let Some(f) = &self.floors {
+            self.count(blocks.len());
+            f.write(&self.queue, layer, blocks);
+        }
+    }
+
     /// What it takes of the card's memory now.
     pub fn bytes(&self) -> u64 {
         let numbers = self.numbers.is_some() as u64 * self.sizes.numbers as u64;
-        self.sizes.bytes() + numbers * TILE_BYTES as u64
+        let floors = if self.floors.is_some() { Floors::bytes() } else { 0 };
+        self.sizes.bytes() + numbers * TILE_BYTES as u64 + floors
     }
 
     /// Bytes sent to the card so far.

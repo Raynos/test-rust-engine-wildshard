@@ -142,6 +142,8 @@ pub struct Params {
     pub painted: u32,
     /// So many times smaller each way the sky is drawn: `gpu::rows::Setup::sky_smaller`.
     pub skies: u32,
+    /// Painted floors take their colours from a picture of them: `floors.rs`.
+    pub floors: bool,
     /// Leave out what near ground and buildings hide.
     pub hiding: bool,
     /// The least size of a near trunk that hides things, in thousandths of half the screen's height. 0: none does.
@@ -224,6 +226,7 @@ impl Default for Params {
             low: false,
             painted: 0,
             skies: 1,
+            floors: false,
             hiding: true,
             trunks: 20,
             looks: false,
@@ -271,6 +274,7 @@ impl Params {
     fn go_low(&mut self) {
         self.low = true;
         self.painted = 1;
+        self.floors = true;
         self.hold = 30.0;
     }
 
@@ -417,6 +421,7 @@ impl Params {
             "view" => self.view = on()?,
             "low" => _ = on()?, // `on_page` has read it before all others
             "painted" => self.painted = between(value, 0, 2)?,
+            "floors" => self.floors = on()?,
             "skies" => self.skies = between(value, 1, 8)?,
             "hiding" => self.hiding = on()?,
             "trunks" => self.trunks = between(value, 0, 1000)?,

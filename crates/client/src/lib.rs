@@ -36,6 +36,7 @@ pub mod fit;
 pub mod fits;
 pub mod flight;
 pub mod floats;
+pub mod floors;
 pub mod front;
 pub mod grade;
 pub mod held;

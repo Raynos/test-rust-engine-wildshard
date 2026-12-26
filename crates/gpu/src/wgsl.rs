@@ -13,6 +13,7 @@ const ENTRY: &str = include_str!("wgsl/entry.wgsl");
 const HELPERS: &str = include_str!("../../../packages/shader/prelude/helpers.wgsl");
 const SKY: &str = include_str!("wgsl/sky.wgsl");
 const SMALL_SKY: &str = include_str!("wgsl/small_sky.wgsl");
+const FLOOR: &str = include_str!("wgsl/floor.wgsl");
 const CUT: &str = include_str!("wgsl/cut.wgsl");
 const CELL_TABLE: &str = include_str!("wgsl/cells.wgsl");
 const OFFER: &str = include_str!("wgsl/offer.wgsl");
@@ -170,6 +171,14 @@ const KEPT: &str = "  if (c.material == BAKED && (c.flags & HAS_UV) == 0u) {
 /// The whole module for a group. With no shaders it is the baked look.
 pub fn group(shaders: &[ZoneShader], alpha: Alpha) -> String {
     group_under(None, shaders, alpha)
+}
+
+/// The painted look of solid things, whose floors take their colours from a picture: `Setup::floors`.
+pub fn floored() -> String {
+    let plain = "ws_baked(v.baked, ";
+    let code = group(&[], Alpha::Solid);
+    debug_assert_eq!(code.matches(plain).count(), 1);
+    code.replace(plain, "ws_baked(ws_floor(v, p, unlit), ") + FLOOR
 }
 
 /// A group whose mirrors show `sky`, the sky shader of its zone.
@@ -448,6 +457,7 @@ pub fn own() -> Vec<Own> {
             put(format!("painted look, {alpha:?}, uses {bits}"), Uses::from_bits(bits).code(&group(&[], alpha)));
         }
     }
+    put("painted look with floors".into(), floored());
     put("sky".into(), sky(None));
     put("heroes".into(), crate::hero::code());
     put("light of a hero".into(), crate::hero::light_code());
@@ -555,6 +565,9 @@ mod tests {
 
     #[test]
     fn engine_shaders_are_valid() {
+        let floored = super::floored();
+        check(&floored);
+        assert_eq!(floored.matches("ws_floor(v, p, unlit)").count(), 1);
         for alpha in [Alpha::Solid, Alpha::Mask, Alpha::Blend, Alpha::Add] {
             check(&group(&[], alpha));
         }
@@ -684,7 +697,7 @@ mod tests {
     #[test]
     fn every_shader_of_the_engine_becomes_a_pipeline() {
         let all = own();
-        assert_eq!(all.len(), 65, "a text more or less than before: is every one that the engine makes a module of in `own`?");
+        assert_eq!(all.len(), 66, "a text more or less than before: is every one that the engine makes a module of in `own`?");
         for Own { name, code, given } in all {
             pipeline(&code, given).unwrap_or_else(|e| panic!("{name}: {e}"));
         }

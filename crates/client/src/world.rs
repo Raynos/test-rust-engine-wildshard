@@ -57,6 +57,7 @@ use crate::plants::{self, Eye, Tile};
 use crate::pushed::{Pushed, WIDE, WIDE_AT};
 use crate::ready::{self, Made};
 use crate::report::{Parts, part};
+use crate::floors::{self, Floors, Worn};
 use crate::rooms::{News, Room, Rooms, Rows, Took, Want};
 use crate::skies::{Own, Skies, shares_of_light};
 use crate::steering;
@@ -80,6 +81,8 @@ const ROOM_BYTES: u32 = 1 << 18;
 /// Movers up to so many zones away get a new pose in every frame, others in one of so many.
 const NEAR_CELLS: i32 = 3;
 const FAR_TURNS: usize = 16;
+/// In one of so many frames somebody looks which pictures of floors are needed.
+const FLOORS_EVERY: u32 = 8;
 /// When nothing has been on its way for so many seconds although something is missing, it has no
 /// room. Then what is there is all there will be: one can fly, and the view is complete.
 const NO_MORE: [f32; 2] = [1.0, 3.0];
@@ -170,6 +173,8 @@ struct Kind {
     poses: Vec<Pose>,
     /// How much of its reach each field of plants has: `plants::spread`.
     spread: Vec<f32>,
+    /// The picture of its floors, while that is on the card.
+    floor: Option<Worn>,
 }
 
 pub struct World {
@@ -321,6 +326,7 @@ pub struct World {
     shared: [ZoneRow; 2],
     first_shared: u32,
     skies: Skies,
+    floors: Floors,
     /// What the renderer gets of them.
     sky_views: [SkyView; SKIES],
     /// The sun of the zone in `skies` that has most of the sky, of those in `SHADOWS`.
@@ -557,6 +563,7 @@ impl World {
             shared: Default::default(),
             first_shared: r.pools.sizes.spaces - 2,
             skies: Skies::new(p.low),
+            floors: Floors::new(p),
             sky_views: Default::default(),
             to_sun: None,
             sun_share: 0.0,
@@ -713,6 +720,7 @@ impl World {
         self.came.forget();
         self.pushed.forget();
         self.numbers.forget();
+        self.floors.forget();
         self.solid_inbox.borrow_mut().clear();
         self.map_inbox.borrow_mut().clear();
         let shapes = shape_slots(&self.layout, self.kinds.len());
@@ -727,6 +735,7 @@ impl World {
         self.stand_whole();
         for k in &mut self.kinds {
             k.at = At::default();
+            k.floor = None;
             k.jobs.fill(Handle::NONE);
             k.lists.fill(NONE);
             k.through.fill(NONE);
@@ -1628,6 +1637,41 @@ impl World {
         self.move_things(r, clock);
         let known = !self.still && self.skies.shown[0].share > 0.0;
         self.move_skies(r, at, known.then_some(dt.clamp(0.0, 0.1)));
+        // Not before one can fly: all that is needed for that comes first.
+        if self.floors.is_on() && self.fit_here && self.brain.frame.is_multiple_of(FLOORS_EVERY) {
+            self.bring_floors(r, at);
+        }
+    }
+
+    /// The pictures of floors of the zones near by come, one after another.
+    fn bring_floors(&mut self, r: &Renderer, at: WorldPos) {
+        let cells = (-1..=1).flat_map(|x| (-1..=1).map(move |z| [at.cell[0] + x, at.cell[1] + z]));
+        let mut near: Vec<(f32, u32)> = Vec::new();
+        for cell in cells {
+            let Some(kind) = self.kind_at(cell).filter(|&k| self.kinds[k as usize].is_open) else {
+                continue;
+            };
+            let from = |k: usize| (cell[k] - at.cell[k]) as f32 * CELL_METRES;
+            let out = |k: usize, v: f32| ((v - from(k)).abs() - CELL_METRES / 2.0).max(0.0);
+            near.push((out(0, at.pos.x).hypot(out(1, at.pos.z)), kind));
+        }
+        near.retain(|n| n.0 < floors::NEAR);
+        near.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut kinds: Vec<u32> = Vec::new();
+        for (_, k) in near {
+            if !kinds.contains(&k) {
+                kinds.push(k);
+            }
+        }
+        let name_of = |k: u32| self.kinds[k as usize].name.clone();
+        let Some(came) = self.floors.step(&kinds, name_of) else { return };
+        if let Some(left) = came.left {
+            self.kinds[left as usize].wear(r, None, &self.tables.baked);
+        }
+        if let Some(floor) = format::floor::read(&came.file) {
+            r.pools.write_floor(came.worn.layer, floor.blocks);
+            self.kinds[came.kind as usize].wear(r, Some(came.worn), &self.tables.baked);
+        }
     }
 
     /// Tells the worker that downloads where the camera is, so that it can load ahead.
@@ -2171,6 +2215,7 @@ impl Kind {
             first_grade: 0,
             poses: Vec::new(),
             spread: Vec::new(),
+            floor: None,
         }
     }
 

@@ -1556,7 +1556,9 @@ impl Engine {
             let (module, pipeline_layout) = (&module, &pipeline_layout);
             orders.push(Order::new(format!("baked look {bits}"), move || {
                 let variant = Variant::from_bits(bits);
-                let m = module(wgsl::group(&[], variant.alpha));
+                let has_floors = gpu.setup.floors && variant.alpha == Alpha::Solid;
+                let code = if has_floors { wgsl::floored() } else { wgsl::group(&[], variant.alpha) };
+                let m = module(code);
                 let d = WorldDescriptor::new(gpu, pipeline_layout, variant);
                 d.set_module(&m);
                 start(&d.whole, m)
