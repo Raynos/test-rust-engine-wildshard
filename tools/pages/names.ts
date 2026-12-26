@@ -26,7 +26,7 @@ import { copyFileSync, existsSync, readFileSync, readdirSync, writeFileSync } fr
 import { join } from 'node:path';
 
 /** The release that these very files first came with. A small release between two others, 44.1, is `-441` here: a dot would end the name. */
-export const MADE = '-441';
+export const MADE = '-45';
 /** The number of the release in such an ending: 44 in "-44", 44.1 in "-441". */
 const numberOf = (made: string) => Number(made.slice(1, 3)) + Number(made.slice(3) || 0) / 10;
 /** After 44 comes 44.1 or 45, and after 44.1 comes 45. */
