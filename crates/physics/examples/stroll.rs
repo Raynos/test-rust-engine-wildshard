@@ -14,7 +14,13 @@
 //! traps. Whoever hasn't got 0.7 m away in 3 s tries 16 ways from there for 5 s each: a trap
 //! is where none leads out, first without a jump and then with jumps too.
 //!
-//! HOLDS=1 only asks at each of the `places` whether it holds somebody who is there or half a metre beside it.
+//! HOLDS=1 only asks at each of the `places` whether it holds somebody who is there or half a metre beside it, and how many
+//! of these nine starts lie where nobody gets to. Each start is told: S where they come to stand, E where they end if held.
+//! With GETSOUT=1 whoever is held then tries one side only, for 5 s, each of 16 without a jump and with one: OUT tells how
+//! soon the first side that leads out does so, from where they stood and from where they hang, or FOR GOOD if none does.
+//!
+//! BENCH=1 only asks what the walker's steps cost round each of the `places`. PLUG=file with PLUGAT=x,y,z stands a shape
+//! on trial there: triangles as numbers of 4 bytes, round their own middle.
 //!
 //! SEED=n walks from other starts, each with numbers of its own: the same try is the same walk in two versions of the
 //! walker until they differ. TRACE=n,n tells each picture of those tries and walks no others.
@@ -79,6 +85,38 @@ fn pen(half: Vec3) -> (Vec<u32>, Box<[u32; SLOT]>) {
     bytemuck::cast_slice_mut::<u32, u8>(&mut out[..])[..bytes.len()].copy_from_slice(&bytes);
     let solid = Solid::parse(bytemuck::cast_slice(&tables), 0).expect("a box");
     solid.finish(0, bytes.len(), &mut out).expect("a box");
+    (tables, out)
+}
+
+/// PLUG=file: triangles as numbers of 4 bytes, round their own middle, as a shape on trial. PLUGAT=x,y,z,... stands it there.
+fn plug(file: &str) -> (Vec<u32>, Box<[u32; SLOT]>) {
+    let raw: Vec<f32> =
+        std::fs::read(file).expect("the plug").as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b)).collect();
+    let step = 1.0 / 128.0;
+    let (mut points, mut tris, mut known): (Vec<[u16; 3]>, Vec<[u16; 3]>, HashMap<[u16; 3], u16>) =
+        (vec![], vec![], HashMap::new());
+    let (mut min, mut max) = (Vec3::MAX, Vec3::MIN);
+    for t in raw.as_chunks::<9>().0 {
+        tris.push([0, 1, 2].map(|k| {
+            let v = Vec3::from_slice(&t[k * 3..]);
+            (min, max) = (min.min(v), max.max(v));
+            let q = ((v + 200.0) / step).to_array().map(|v| v.round() as u16);
+            *known.entry(q).or_insert_with(|| {
+                points.push(q);
+                points.len() as u16 - 1
+            })
+        }));
+    }
+    tris.resize(tris.len().next_multiple_of(8), [0; 3]);
+    let kinds = vec![DOUBLE | 2; tris.len()];
+    let bytes = write_triangles(LAND, [-200.0; 3], step, &points, &tris, &kinds);
+    let page = SolidPage { min: min.to_array(), max: max.to_array(), kind: LAND, ..Default::default() };
+    let words = |b: &[u8]| -> Vec<u32> { b.as_chunks::<4>().0.iter().map(|b| u32::from_le_bytes(*b)).collect() };
+    let tables = words(&write_tables(0.05, &[page], &[], &[]));
+    let mut out = Box::new([0u32; SLOT]);
+    bytemuck::cast_slice_mut::<u32, u8>(&mut out[..])[..bytes.len()].copy_from_slice(&bytes);
+    let solid = Solid::parse(bytemuck::cast_slice(&tables), 0).expect("a plug");
+    solid.finish(0, bytes.len(), &mut out).expect("a plug");
     (tables, out)
 }
 
@@ -155,7 +193,12 @@ fn secs() -> f32 {
 }
 
 /// After how many seconds somebody has got away on foot, if they do.
-fn leaves(touch: &mut Touch, near: &[Near], fetch: &mut Fetch, mut w: Walker) -> Option<f32> {
+fn leaves(touch: &mut Touch, near: &[Near], fetch: &mut Fetch, w: Walker) -> Option<f32> {
+    ends(touch, near, fetch, w).ok()
+}
+
+/// The same, and whoever doesn't get away, as they are in the end.
+fn ends(touch: &mut Touch, near: &[Near], fetch: &mut Fetch, mut w: Walker) -> Result<f32, Walker> {
     let (mut from, steps) = (w.feet(), (TRIES / DT) as u32);
     let each = steps / 16;
     for k in 0..steps {
@@ -169,7 +212,36 @@ fn leaves(touch: &mut Touch, near: &[Near], fetch: &mut Fetch, mut w: Walker) ->
             from = w.feet();
         }
         if (w.feet() - from).with_y(0.0).length() > AWAY {
-            return Some(k as f32 * DT);
+            return Ok(k as f32 * DT);
+        }
+    }
+    Err(w)
+}
+
+/// The first of 16 sides, without a jump and then with one, to which somebody gets 3 m away within 5 s by holding that one side:
+/// how many seconds it takes, and whether with a jump. Whoever is put back or freed by the engine hasn't got out by themselves.
+fn out(touch: &mut Touch, near: &[Near], fetch: &mut Fetch, there: &Walker) -> Option<(f32, bool)> {
+    for jumps in [false, true] {
+        for n in 0..16 {
+            let (s, c) = (n as f32 * std::f32::consts::FRAC_PI_8).sin_cos();
+            let (mut w, from) = (*there, there.feet());
+            fetch(touch, from, Vec3::ZERO, true);
+            for k in 0..(5.0 / DT) as u32 {
+                fetch(touch, w.feet(), w.velocity(), false);
+                let back = w.counts.rescued + w.counts.freed;
+                w.go(
+                    touch,
+                    near,
+                    Wish { way: Vec3::new(c, 0.0, s), run: true, jump: jumps && k == 0, ..Default::default() },
+                    DT,
+                );
+                if w.counts.rescued + w.counts.freed > back {
+                    break;
+                }
+                if (w.feet() - from).with_y(0.0).length() > AWAY {
+                    return Some((k as f32 * DT, jumps));
+                }
+            }
         }
     }
     None
@@ -403,9 +475,13 @@ fn main() {
     let mut first: Vec<Vec3> = numbers.as_chunks::<3>().0.iter().rev().map(|n| Vec3::from(*n)).collect();
     let wide: f32 = std::env::var("PEN").map_or(1.0, |w| w.parse().expect("metres"));
     let half = Vec3::new(wide * 0.5, 1.2, wide * 0.5);
-    let (pen_tables, pen_page) = pen(half);
+    let (pen_tables, pen_page) = std::env::var("PLUG").map_or_else(|_| pen(half), |f| plug(&f));
     if std::env::var("PEN").is_ok() {
         near.extend(first.iter().map(|f| Near { zone: 1, at: *f + Vec3::Y * (half.y - 0.05) }));
+    }
+    if let Ok(at) = std::env::var("PLUGAT") {
+        let v: Vec<f32> = at.split(',').map(|n| n.trim().parse().expect("x,y,z")).collect();
+        near.extend(v.as_chunks::<3>().0.iter().map(|v| Near { zone: 1, at: Vec3::from_array(*v) }));
     }
     let mut touch = Touch::new();
     // Its water, if there is a file of it beside the zone: without that people sink where a player swims. Its winds say
@@ -460,23 +536,116 @@ fn main() {
     let (mut closed, mut nowhere): (Vec<Vec3>, Vec<Vec3>) = (vec![], vec![]);
     let (mut trodden, mut by_edge): (HashSet<[i32; 3]>, u32) = (HashSet::new(), 0);
     let mut seen: HashSet<Spot> = HashSet::new();
+    if std::env::var("BENCH").is_ok() {
+        println!(
+            "SOLIDS {} pages, {} bytes stored, {} once loaded",
+            files[0].pages.len(),
+            files[0].pages.iter().map(|p| p.len()).sum::<usize>() + files[0].tables().len(),
+            files[0].pages.len() * SLOT * 4 + files[0].tables().len()
+        );
+    }
     for line in places.lines() {
         let v: Vec<f32> = (line.split_whitespace().take(3))
             .map(|n| n.parse().expect("x y z"))
             .collect();
         let feet = Vec3::from_slice(&v);
+        if std::env::var("BENCH").is_ok() {
+            // Runs, turns and jumps about there for 40 s, five times the same way. Of each step the quickest of the five counts,
+            // so that what else the machine does falls out.
+            let mut all: Vec<f64> = vec![];
+            // From 24 places up to 3 m round it: one path says little, since in each version they part sooner or later.
+            for n in 0..24 {
+                let mut best = vec![f64::MAX; 2400];
+                // From the first place above it that is in no version's stone, so that nobody begins inside of something.
+                let (s, c) = (n as f32 * 2.4).sin_cos();
+                let mut feet = feet + Vec3::new(c, 0.0, s) * (0.125 * (n + 1) as f32);
+                for _ in 0..80 {
+                    fetch(&mut touch, feet, Vec3::ZERO, true);
+                    let clear = (0..6).all(|k| !touch.inside(&near, feet + Vec3::Y * (0.3 + 0.3 * k as f32)));
+                    if clear && air.reaches(&mut touch, &near, &mut fetch, feet + Vec3::Y * 0.9, top + 2.0) {
+                        break;
+                    }
+                    feet.y += 0.5;
+                }
+                for _ in 0..3 {
+                    fetch(&mut touch, feet, Vec3::ZERO, true);
+                    let mut w = Walker::new(feet + Vec3::Y * (EYES + 0.3), Vec3::ZERO);
+                    for (k, b) in best.iter_mut().enumerate() {
+                        if k % 240 == 0 {
+                            w = Walker::new(feet + Vec3::Y * (EYES + 0.3), Vec3::ZERO);
+                        }
+                        let (s, c) = ((k / 240) as f32 * 0.7 + (k % 240) as f32 * 0.02).sin_cos();
+                        fetch(&mut touch, w.feet(), w.velocity(), false);
+                        let wish = Wish {
+                            way: Vec3::new(c, 0.0, s),
+                            run: k % 480 < 240,
+                            jump: k % 80 == 0,
+                            ..Default::default()
+                        };
+                        let from = std::time::Instant::now();
+                        w.go(&touch, &near, wish, DT);
+                        *b = b.min(from.elapsed().as_secs_f64() * 1e6);
+                    }
+                }
+                all.extend(best);
+            }
+            all.sort_by(f64::total_cmp);
+            let of = |n: usize| all[all.len() - 1 - all.len() / n];
+            println!(
+                "  STEP average {:.1} us, 1 of 100 over {:.0}, 1 of 1000 over {:.0}, the ten worst from {:.0} to {:.0}, at {line}",
+                all.iter().sum::<f64>() / all.len() as f64,
+                of(100),
+                of(1000),
+                all[all.len() - 10],
+                all[all.len() - 1]
+            );
+            continue;
+        }
         if std::env::var("HOLDS").is_ok() {
             // Whether somebody who is there, or half a metre beside it, gets away.
-            let mut held = 0;
+            let (mut held, mut shut) = (0, 0);
             for k in 0..9 {
                 let (s, c) = (k as f32 * std::f32::consts::FRAC_PI_4).sin_cos();
                 let at = feet + Vec3::new(c, 0.0, s) * if k == 8 { 0.0 } else { 0.5 };
                 fetch(&mut touch, at, Vec3::ZERO, true);
                 let mut w = Walker::new(at + Vec3::Y * (EYES + 0.05), Vec3::ZERO);
                 (0..30).for_each(|_| w.go(&touch, &near, Wish::default(), DT));
-                held += u32::from(leaves(&mut touch, &near, &mut fetch, w).is_none());
+                // Nobody gets there: it doesn't count.
+                let rested = w.feet();
+                if !air.reaches(&mut touch, &near, &mut fetch, rested + Vec3::Y * 0.9, top + 2.0) {
+                    shut += 1;
+                    continue;
+                }
+                fetch(&mut touch, rested, Vec3::ZERO, true);
+                let end = ends(&mut touch, &near, &mut fetch, w);
+                let stays = end.is_err();
+                if let Some(hung) = end.err().filter(|_| std::env::var("GETSOUT").is_ok()) {
+                    // One side only, for 5 s: from where they came to stand, and from where they hang.
+                    let tell = |o: Option<(f32, bool)>| {
+                        o.map_or("nowhere".into(), |(s, jump)| {
+                            format!("{s:.1} s{}", if jump { " with a jump" } else { "" })
+                        })
+                    };
+                    let (stood, hangs) =
+                        (out(&mut touch, &near, &mut fetch, &w), out(&mut touch, &near, &mut fetch, &hung));
+                    let at = hung.feet();
+                    println!(
+                        "    OUT stood: {}, hangs: {}, at {:.2} {:.2} {:.2}{}",
+                        tell(stood),
+                        tell(hangs),
+                        at.x,
+                        at.y,
+                        at.z,
+                        if hangs.is_none() { " FOR GOOD" } else { "" }
+                    );
+                }
+                held += u32::from(stays);
+                println!("    S {:.2} {:.2} {:.2} {}", rested.x, rested.y, rested.z, if stays { 'H' } else { '.' });
+                if let Some(e) = end.err().map(|e| e.feet()) {
+                    println!("    E {:.2} {:.2} {:.2}", e.x, e.y, e.z);
+                }
             }
-            println!("  HOLDS {held} of 9 at {line}");
+            println!("  HOLDS {held} of 9, nobody gets to {shut}, at {line}");
             continue;
         }
         air.known(&mut touch, &near, &mut fetch, feet + Vec3::Y * 0.9);
