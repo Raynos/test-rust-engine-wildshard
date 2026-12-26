@@ -56,6 +56,11 @@ const NEAR: f32 = 0.5;
 /// From this step on, which is drawn from 500 m, only parts and gaps at least two pixels wide are looked after. With all of
 /// them a zone alone took up to 43 % more clusters from 1 km than release 37, and nobody could tell what they were.
 const FAR_CARE: f32 = 0.5;
+/// How wide the zone's own slim parts get at least, in pixels where a step begins at the latest. A step may begin 1.8 times
+/// nearer, and there it's a whole pixel.
+const THICK: f64 = 0.56;
+/// Up to this step, which begins at 1.1 to 2.2 km. Further off a post is no longer three times as long as it would be wide.
+const THICK_UNTIL: f32 = 2.0;
 /// The same for a model that stands once or a few times, and whether what lies side by side counts as one there. With 1.0 and
 /// `true` Pine Hollow's rings of beams stay, 26 m wide and made of faces of 0.4 m, but a fan of beams went but for its hub and
 /// six bent ones came apart from 257 m on. So both are off until nothing breaks by them: see `docs/next-cook.md`, number 36.
@@ -316,6 +321,8 @@ pub struct Surfaces {
     pub more: Vec<[i8; 3]>,
     /// By `Vert::near`: whether its author made it brighter than `BRIGHT`.
     pub bright: Vec<bool>,
+    /// For the report alone.
+    pub looks: std::sync::Arc<crate::gaps::Looks>,
 }
 impl Surfaces {
     /// Whether something in a cluster is brighter than `BRIGHT`.
@@ -2587,13 +2594,43 @@ impl Builder<'_> {
         Some(Result_ { targets, coarse, error: error.max(own_error), own_error })
     }
 
+    /// See `thick`. Also the error at which such a part is as wide as a pixel: the step begins there at the nearest.
+    fn thicken(&self, members: &[&Cluster], mesh: &Mesh, locked: &[u64], step: &Step) -> Option<(crate::thick::Thick, f32)> {
+        let far = step.error * self.scale;
+        let ours = self.ground.is_some() && step.baked && !step.halve && step.target.is_none();
+        if !ours || far < FAR_CARE * 0.999 || far > THICK_UNTIL * 1.001 || members.iter().any(|c| c.crown) {
+            return None;
+        }
+        let grid = self.grid.step();
+        let pixel = step.error as f64 / 1.7 / grid;
+        let through = |v: &Vert| {
+            use format::types::cluster_flags::{ADD, BLEND, MASK};
+            self.surfaces.list[v.surface as usize].flags & (ADD | BLEND | MASK) != 0
+        };
+        let goal = crate::thick::Goal {
+            width: THICK * pixel,
+            limit: 2.0 * pixel,
+            reach: 0.5 * step.error as f64 / grid,
+            ground: 8.0 / grid,
+            locked: &|v| through(v) || locked.binary_search(&v.key()).is_ok(),
+        };
+        Some((crate::thick::thicken(mesh, &goal)?, (1.7 * goal.width * grid) as f32))
+    }
+
     fn simplify_group(
         &self,
         members: &[&Cluster],
         locked: &[u64],
         step: &Step,
     ) -> Option<Result_> {
-        let (mut mesh, places) = self.one_mesh(members, step);
+        let (mut mesh, mut places) = self.one_mesh(members, step);
+        // What of the zone's own shape is slimmer than a pixel gets thicker and fewer, before anything else gets simpler.
+        let thick = self.thicken(members, &mesh, locked, step).map(|(t, starts)| {
+            let (next, ids) = crate::thick::made(&mesh, &t.to);
+            places.iter_mut().flatten().for_each(|v| *v = ids[*v as usize]);
+            mesh = next;
+            (t.held, (t.moved * self.grid.step()) as f32, starts)
+        });
         mesh.more = self.surfaces.more_of(&mesh.verts);
         let grid = self.grid.step();
         let own = members.iter().map(|c| c.own_error).fold(0.0, f32::max);
@@ -2663,15 +2700,15 @@ impl Builder<'_> {
         let is_locked = |k| locked.binary_search(&k).is_ok();
         // The far record has a number of points to reach, whatever the error.
         let bound = step.target.is_none();
-        let is_held = |k| bound && self.rim.holds(k, nominal);
-        let mut s = simplify(&mesh, &self.surfaces.list, &is_locked, &is_held, goal)?;
+        let is_held = |k| bound && (self.rim.holds(k, nominal) || thick.as_ref().is_some_and(|t| t.0.binary_search(&k).is_ok()));
+        let mut s = simplify(&mesh, &self.surfaces.list, &is_locked, &is_held, goal, &self.surfaces.looks)?;
         // The branches of a tree go where the widest of them is half a pixel. The shape's error can't say so: a branch that is
         // a line now is as near to the first shape as a line can be. While they are seen, they get the care of other slim things.
         let seen = if wide > 0.0 { wide / 1.7 } else { FAR_FAINT };
         let bare = |s: &crate::simplify::Simplified| (s.let_go * grid / seen) as f32;
         if goal.tells && bare(&s) > step.error {
             (goal.tells, goal.parts, goal.near, goal.stays, goal.faint) = (false, true, false, wide == 0.0, seen);
-            s = simplify(&mesh, &self.surfaces.list, &is_locked, &is_held, goal)?;
+            s = simplify(&mesh, &self.surfaces.list, &is_locked, &is_held, goal, &self.surfaces.looks)?;
         }
         let mut verts = mesh.verts.clone();
         for (v, &pos) in verts.iter_mut().zip(&s.pos) {
@@ -2718,8 +2755,9 @@ impl Builder<'_> {
             return None;
         }
         let moved = (s.error * grid) as f32;
-        let own_error = own + moved;
-        let mut error = own_error.max(2.0002 * before).max(step.least);
+        // How far a part moves beside itself counts as its own, not on top of what the rest moves.
+        let own_error = (own + moved).max(thick.as_ref().map_or(0.0, |t| t.1));
+        let mut error = own_error.max(2.0002 * before).max(step.least).max(thick.as_ref().map_or(0.0, |t| t.2));
         if wide > 0.0 {
             // A step begins nearer than its budget says. There, too, what goes is that slim, and up to 500 m half as slim.
             error = error.max(bare(&s)).max((2.0 * bare(&s)).min(FAR_CARE / self.scale));
@@ -2727,6 +2765,20 @@ impl Builder<'_> {
             error = error.max(bare(&s));
         } else if beads {
             error = step.error;
+        }
+        // A model that stands once or a few times is looked at as one thing, and it costs little to keep it whole: while a
+        // step would open something that one sees, it begins further off, and if that doesn't help the finer form stays.
+        if self.few && target.is_none() {
+            let place = |p: [u32; 3]| grid_vec(p).as_vec3();
+            let fine: Vec<_> = mesh.tris.iter().map(|t| t.map(|v| place(mesh.verts[v as usize].pos))).collect();
+            let now: Vec<_> = mesh.tris.iter().map(|t| t.map(|v| place(s.pos[s.to[v as usize] as usize]))).collect();
+            error = error.min(step.error).max(2.0 * before);
+            while crate::gaps::open(&fine, &now, (f64::from(error) / grid / 1.7) as f32, &self.surfaces.looks) {
+                if error >= step.error {
+                    return None;
+                }
+                error = (error * 1.25).min(step.error);
+            }
         }
         Some(Result_ {
             targets,

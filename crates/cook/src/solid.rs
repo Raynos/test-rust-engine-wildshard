@@ -272,7 +272,7 @@ fn simpler(list: &[(Tri, u8)], error: f64, tiles: bool) -> Vec<(Tri, u8)> {
                 let corners = tris.iter().map(|t| t.map(|v| mesh.verts[v as usize]));
                 let part = Mesh::build(corners);
                 let locked = |k: u64| shared.contains(&k);
-                match simplify(&part, &surfaces, &locked, &|_| false, goal) {
+                match simplify(&part, &surfaces, &locked, &|_| false, goal, &Default::default()) {
                     Some(s) => {
                         let at = |v: u32| {
                             Vert { pos: s.pos[v as usize], ..part.verts[v as usize] }

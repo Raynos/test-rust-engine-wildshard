@@ -994,8 +994,18 @@ every piece at 12 distances against its source and against 40's file. px are tho
   - **Six bent beams** (models 2, 9, 12, 14, 18, 23): they come apart at the bends, from 257
     to 363 m on, with gaps 7 to 14 px long and 1.1 to 1.4 px wide. Cause not known. The cook
     also had a new cure for lamps in it, so the two have to be tried apart.
+- **Second cure, on branch `rare45`, instead of the first, which stays off:** in a model that
+  stands 16 times at most, no step may take away anything 0.7 px wide and 8 px long that lies
+  over 2 px from all that is left, seen from nine sides (`open` in
+  `crates/cook/src/gaps.rs`). A gap in a ring is 12 px long then. Else the step begins further
+  off, and if that doesn't help, the finer form stays. Tried on Pine Hollow's 1,783 such
+  models, by the sheet: red 45 before, 10 with it, 35 healed, none newly red. They have
+  881,522 triangles at 501 m instead of 824,143 (+7 %).
+  - **One is worse, from 0 to 24:** model 93, 8 cm thick, loses its edge at 850 m where one
+    looks along it, a line a third of a pixel wide. Nobody sees that, so the rule stays.
+  - **Missing:** the price in clocks, pictures, and Cratefall.
 - **Open:** the zone's own shape, where Brasscap's and Mossgate's places are and 13 of
-  Cratefall's.
+  Cratefall's. The second cure doesn't reach it either.
 - **Proof:** in no recooked zone a gap over 1.5 px wide and 10 px long that the file online
   doesn't have; the triangles of each zone from 500, 1,000 and 2,000 m before any cook; the
   price in the wide view.
@@ -1410,10 +1420,23 @@ them near by already. Goes together with 31, the same straws. **Proof it needs:*
   the sky's light alone, where `SKYLIGHT` in `shaders/light.ts` gives it back. Only text of
   shaders changes. Worked out from the source, not tried yet.
 
-### 44. The gap check says nothing where its picture would be too large
+### 44. The gap check said nothing where its picture would be too large
 
 `crates/cook/src/gaps.rs` looks from nine sides for gaps that a coarser step tears into narrow things. Where such a
-picture would have more than 16.8 million spots it skips that side and finds no gap. Counted on 25 December: 895 of some
-80,000 looks in Signal Dunes, 3 in the Village, none in Glowfen. A coarser look at each found no gap.
-**Cure:** the coarser look instead of none, and the cook says at its end how many looks were coarser or skipped.
-**Proof it needs:** the count for all ten zones, and which steps change.
+picture would have had more than 16.8 million spots it skipped that side and found no gap.
+**Cured in 2a7bed08:** it looks there again without what didn't move, then as finely as fits, and once more at full
+fineness where that finds something. No look is skipped, and the cook says at its end how many were from too near.
+**Counted on 25 December**, whole cooks:
+
+| Zone | Looks | From too near | With a gap |
+|---|---|---|---|
+| The Village | 26,694 | 2 | 0 |
+| Driftwood | 93,024 | 1,983 | 0 |
+| Cratefall | 129,132 | 441 | 0 |
+| Brasscap | 103,446 | 196 | 0 |
+
+Two gaps in Brasscap were named here before. No finished file shows them, neither one made with the old check nor one
+made with the new. They probably came from a first version of the look that also took faces seen on edge for gaps.
+The file online in 42 and 43 has one such place: a sliver 2 cm wide and 4.8 m high in the zone's east wall, at
+250, -133 to -128, -161.9, from 17 m on. Files cooked today don't have it.
+**Open:** Signal Dunes, Pine Hollow and the other four zones.

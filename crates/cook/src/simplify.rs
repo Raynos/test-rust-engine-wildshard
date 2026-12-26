@@ -308,6 +308,7 @@ pub fn simplify(
     locked: &dyn Fn(u64) -> bool,
     held: &dyn Fn(u64) -> bool,
     goal: Goal,
+    looks: &crate::gaps::Looks,
 ) -> Option<Simplified> {
     let mut extra: Vec<bool> = Vec::new();
     let mut budget = goal.budget;
@@ -372,7 +373,7 @@ pub fn simplify(
                 let pixel = (goal.own + error).max(goal.least).min(goal.budget) / 1.7;
                 let open = if round < 7 && narrow.contains(&true) {
                     let moved: Vec<_> = mesh.tris.iter().map(|t| t.map(|v| grid_vec(out.pos[out.to[v as usize] as usize]).as_vec3())).collect();
-                    crate::gaps::gaps(&fine, &moved, &narrow, pixel as f32, goal.seen as f32)
+                    crate::gaps::gaps(&fine, &moved, &narrow, pixel as f32, goal.seen as f32, looks)
                 } else {
                     Vec::new()
                 };
@@ -1989,7 +1990,7 @@ mod tests {
     }
     fn made(mesh: &Mesh, locked: &dyn Fn(u64) -> bool, goal: Goal) -> Vec<[Vert; 3]> {
         let surfaces = [Surface { material: 0, space: 0, flags: 0 }];
-        let Some(s) = simplify(mesh, &surfaces, locked, &|_| false, goal) else {
+        let Some(s) = simplify(mesh, &surfaces, locked, &|_| false, goal, &Default::default()) else {
             return mesh.tris.iter().map(|t| t.map(|v| mesh.verts[v as usize])).collect();
         };
         let at = |v: u32| Vert { pos: s.pos[v as usize], ..mesh.verts[v as usize] };
