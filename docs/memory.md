@@ -6,19 +6,46 @@ around them. No release was ever stopped for its weight. That ends with this pla
 
 ## Where it stands
 
-Release 45 in Chrome on an M5 Max, 3456 x 2234, one minute after everything had loaded. One run, 26 December.
+Release 45 in headless Chrome 159 on an M5 Max, 3456 x 2234, at the start, 21 s after everything was here, with the
+picture's scale held (`ms=0`). One run, 26 December, with other work on the Mac (load 49). The graphics process is split
+by the size of its regions in macOS's `footprint -v`: a buffer or a texture of ours is one region of just its size.
 
-| What                                     |    MB | Known how           |
-|------------------------------------------|------:|---------------------|
-| Our buffers: shapes                      |   805 | from the code       |
-| Our buffers: textures                    |   268 | from the code       |
-| Our buffers: triangle list               |   164 | from the code       |
-| Our buffers: tables, copies, plants      |   138 | from the code       |
-| Corners of triangles, kept by the chip   | 1,236 | very likely that    |
-| Other graphics memory                    |   996 | what is left over   |
-| Finished pictures for the screen         |   177 | measured            |
-| The page: Rust, loaders, physics, tables | 1,300 | 1.2 to 1.4 GB in 19 |
-| **All**                                  | 5,084 |                     |
+| What                                      |    MB | Known how              |
+|-------------------------------------------|------:|------------------------|
+| Our buffers and textures that stay: pools | 1,375 | code, and regions      |
+| Our targets, shadows, the hero's pictures |   214 | regions less pools     |
+| Corners of triangles, kept by the chip    | 1,196 | regions of 0.5 MB      |
+| The driver's blocks of 8 MB               |   604 | regions; use: a guess  |
+| Finished pictures for the screen          |   137 | regions, by name       |
+| Chrome's own in the graphics process      |   174 | regions, by name       |
+| The page: Rust of the drawing thread      |   124 | asked from the page    |
+| The page: Rust of the four loaders        |   299 | asked, in another run  |
+| The page: JavaScript, Chrome's own        |   159 | what is left over      |
+| Chrome's other processes                  |    86 | measured               |
+| **All**                                   | 4,368 |                        |
+
+- **The page weighs 0.6 GB, not 1.3.** 580 to 670 MB in every run at rest, 851 at most while loading. Where 1.2 to 1.4
+  came from is not found. A long flight through many zones has not been weighed yet.
+- **The 996 MB without a name** were the driver's blocks, our targets and Chrome's own. One region of 47 MB has no name.
+- **The driver's blocks** are most likely room for the shaders' own variables: on an empty page the process grew from
+  213 to 1,442 MB as one small shader's own array grew from 16 to 4,096 words.
+- **All of it hangs on the place, and on what was seen before.** What the corners took is seldom given back: the same
+  view of the start had 1,196 MB of them, and 2,524 after shapes were hidden and shown again.
+
+The guess about the corners holds. The same views with `Varying` cut down to the place, two flat numbers and so many
+rows of four numbers; graphics process, MB. One round, scale not held, so triangles differ by up to 4 % where noted *:
+
+| Place          | Today | None   | Nine  |
+|----------------|------:|-------:|------:|
+| Start          | 3,749 | 2,526* | 4,142 |
+| Brasscap, far  | 3,269 | 2,551* | 3,460 |
+| Camp           | 2,925 | 2,588* | 3,558 |
+| Wood           | 4,982 | 2,793* | 7,462 |
+| Sky reach, far | 4,126 | 2,793* | 7,431 |
+| Cratefall, far | 4,041 | 2,787* | 7,451 |
+
+At the start the 0.5 MB regions alone went from 1,207 to 190, in the wood from 2,545 to 422. Our own buffers stayed the
+same. The wood is the heaviest place found: 5.7 GB in all.
 
 ## Where it has to go
 
@@ -29,7 +56,8 @@ Release 45 in Chrome on an M5 Max, 3456 x 2234, one minute after everything had 
 | After step 5      | 2.5 GB       | 1.0 GB               |
 | The goal          | 1.5 GB       | under 1.0 GB         |
 
-1.5 GB is the goal of 22 December. Whether it can be reached is not known before step 1 has split the unknown lots.
+1.5 GB is the goal of 22 December. With no corners at all the start would still weigh about 3.2 GB, so step 3 alone does
+not reach it: the driver's blocks and our own 1.6 GB have to shrink too.
 
 ## The steps
 
