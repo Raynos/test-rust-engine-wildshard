@@ -2093,7 +2093,7 @@ async fn run(
         lost_rows: 0.0,
         crowded: 0.0,
         copies_lowest: 1.0,
-        pace: Pace::new(params.ms),
+        pace: if params.hold > 0.0 { Pace::held(params.hold) } else { Pace::new(params.ms) },
         most_pixels: taken.share.pixels(),
         test: (params.hide, params.within),
         crowns: 0,

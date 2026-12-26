@@ -79,6 +79,9 @@ repeats what they say.
 |                 |          | way, 1 to 8, and then laid behind the rest     |
 | `hiding`        | 1        | leave out what near ground and buildings hide, |
 |                 |          | where that saves time                          |
+| `hold`          | 0        | so many pictures a second to hold: it takes    |
+|                 |          | the largest picture that can, at least half of |
+|                 |          | the screen each way. 0: `ms` decides           |
 | `fps`           | 0        | so many pictures a second are enough; 0: as    |
 |                 |          | many as the screen shows                       |
 | `ms`            | 6        | milliseconds a frame may take on the card; 0   |
