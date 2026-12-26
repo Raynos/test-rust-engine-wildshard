@@ -11,9 +11,9 @@ and [docs/architecture.md](docs/architecture.md) how it works.
 
 | What | State |
 |---|---|
-| Page | release 45, `2e485a4f`. **OPEN: online since when** |
-| Mac app | 0.45.0, 454 MB, not offered for download (section 2) |
-| People's server | `rust-engine-test.wildshard.io`. **OPEN: is it up** |
+| Page | release 45, `2e485a4f`, online since 26 December, 07:09 |
+| Mac app | 0.45.0, 455 MB, not offered for download (section 2) |
+| People's server | runs; its address isn't on. **OPEN: one step** |
 | Proven | 20 of 48 boxes in [docs/DONE.md](docs/DONE.md) |
 | Notes and faults | [docs/release-45.md](docs/release-45.md) |
 | Next release | [docs/release-46-list.md](docs/release-46-list.md) |
@@ -65,15 +65,14 @@ export PATH="/opt/homebrew/opt/rustup/bin:$PATH"   # if Homebrew has a Rust of i
 | Try a release | `tools/pages/publish.sh dist out/world world --try` |
 | Release | the same without `--try` |
 
-Three places here are still open and marked **OPEN**: when 45 went online, the people's server, and the app in a window.
+Two things here are still open and marked **OPEN**: the people's server's address, and the app in a window.
 
 **Tried on 26 December in an empty clone** of `main`, on a very busy Mac:
 
 - `pnpm install`, `web/build.sh` (7 minutes) and `cargo build --release -p server -p cook` (6 minutes) went through.
 - `cargo test --workspace` without `HEROES` is red in three tests of `client`, which ask for the heroes' files. With the fetched
   world as `HEROES` all 347 of that program pass. Cargo stops at the first red program, so what comes after it wasn't run there.
-- `get-world.ts`: all 53 files are the same as those online, 3 minutes. It comes with branch `wip/kinds46`. If `main` doesn't
-  have it yet: `git checkout origin/wip/kinds46 -- tools/pages/get-world.ts tools/pages/get-world.test.ts`.
+- `get-world.ts`: all 53 files are the same as those online, 3 minutes. That was with 44.1.
 - Not run there: clippy, the kit's and the page's tests, the app, and the built page with the fetched world.
 
 `web/run.sh` prints the address, `http://127.0.0.1:8200/`. Two tabs there see each other, because the same program is the
@@ -102,14 +101,15 @@ machine of its own: `tools/people/put-up.sh --build <folder>`, then `--send`; th
 - A folder laid out for a release has names like `world-45.ways`. The server looks for `world.ways` and says "no shared
   crates" otherwise: put the four `world.*` files there under both names (46's list has the cure).
 - **The public one** is <https://rust-engine-test.wildshard.io>, with its line at `wss://rust-engine-test.wildshard.io/live`. It
-  hands out the page and the files itself, and lets in only that page and the Mac app. **OPEN: whether it is up, or what is
-  missing.**
+  hands out the page and the files itself, and lets in only that page and the Mac app. **OPEN: since 26 December
+  the server runs on that machine with 45's page, but the address leads nowhere yet. The machine's owner has to run one prepared
+  script a second time, and then the name is entered in the DNS.** Until then page and app fly as if they were alone.
 
 ### The Mac app
 
 [docs/mac-app.md](docs/mac-app.md). `crates/app` has a Cargo workspace of its own, so the commands above don't test it:
-`cargo test --release --manifest-path crates/app/Cargo.toml`. 45's app is made from branch `wip/mac-app`, build `c681597`, two commits
-after `2e485a4f`. Without them the app knows no server but one on its own Mac, and its picture can freeze for good in a window,
+`cargo test --release --manifest-path crates/app/Cargo.toml`. 45's app is build `c681597`, two commits
+after `2e485a4f`, and `main` has them. Without them the app knows no server but one on its own Mac, and its picture can freeze for good in a window,
 and then it doesn't quit either: two threads each waited for a lock that the other one held.
 
 - **To build it** with the public people's server:
@@ -122,11 +122,11 @@ and then it doesn't quit either: two threads each waited for a lock that the oth
   Without `PEOPLE_SERVER` it looks for a server only on its own Mac, port 8200. If the music lies elsewhere than in the world's
   folder, `MUSIC=<folder>` names it; without any the app is silent.
 - **Tried on this build,** all without a window: 200,000 beats of a screen against a drawing thread, which hung before; four
-  ways of quitting, each gone within a second with its place kept; it remembers after being killed. Its 40 tests pass, and those
-  of `stand` and `client`.
-- **Tried on the build before it only** (`fc329ca`): with the network blocked it starts from its own world, one place in each of
-  the ten zones; a missing or silent server doesn't hold it up, and the 20 inhabitants come.
-- **OPEN: a flight in a real window, and music, heroes and the ten zones without a network on this build.**
+  ways of quitting, each gone within a second with its place kept; it remembers after being killed; with the network blocked it
+  starts from its own world, one place in each of the ten zones; every zone plays its own music (compared, not listened to); all
+  nine heroes stand whole on the ground. Its 40 tests pass, and those of `stand` and `client`.
+- **Tried on the build before it only** (`fc329ca`): a missing or silent server doesn't hold it up, and the 20 inhabitants come.
+- **OPEN: a flight in a real window.**
 - **Not tried:** meeting somebody over the internet, and notarisation by Apple. It is signed only for the Mac that made it and
   isn't offered for download: without a Developer ID macOS warns everybody else. With one, put `SIGN="Developer ID Application:
   ..."` before the same command.
@@ -145,8 +145,8 @@ and then it doesn't quit either: two threads each waited for a lock that the oth
 5. The same without `--try`. It fills the release `online-demo` and starts the workflow that puts the page online.
 
 **To go back to the release before:** `tools/pages/go-back.sh online-44.1 --try`, then without `--try`. It compares every sum with
-what is online, puts back what differs, takes away what is new, and starts the workflow. The script comes to `main`
-after 45.
+what is online, puts back what differs, takes away what is new, and starts the workflow. With `--try` it only says
+what it would do. It has never been needed for real.
 
 **Before each release, put what is online into a release of its own first,** named `online-` and its number. A new release puts
 its changed zone files over the old ones under the same names, so without that copy there is no quick way back.
