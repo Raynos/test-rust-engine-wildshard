@@ -376,7 +376,19 @@ The engine refuses every graphics card without ASTC (`crates/gpu/src/device.rs`)
 as known also nearly every Windows PC with an Nvidia or AMD card. Those read BC7. A block of BC7 is as large as one of
 ASTC 4 x 4, and the reader already makes most ASTC blocks itself (`crates/format/src/coder/astc.rs`), so it could make
 BC7 there and the download would stay the same. Tiles stored as ASTC (form 0) and the ground's need a way across.
-A second hurdle is memory: test visits took about 3.6 GB on the card. Not begun, and not tried on any such computer.
+A second hurdle is memory, see 3.12. Work on it began on 26 December, and it was not tried on any such computer yet.
+
+### 3.12 Five gigabytes
+
+Release 45 in Chrome on an M5 Max, 3456 x 2234, a minute after all had loaded: 3.8 GB in Chrome's graphics process,
+and the page takes about 1.3 GB beside it. The goal of 22 December was 1.5 GB for all.
+
+- **Our fixed buffers: 1,375 MB** (MIDDLE 964, SMALL 692): shapes 805, textures 268, triangle list 164, tables 138.
+- **About 1.2 GB** is very likely the corners of the triangles: each hands 144 bytes from the vertex to the pixel step
+  (`Varying` in `entry.wgsl`), and Apple's chips keep them until the picture is done. Handing on two numbers would take
+  about a tenth by calculation. An early try with 48 to 50 bytes took 113 to 868 MB less in five of six places.
+- **Not split up yet:** 1.0 GB of other graphics memory, and the page's own 1.3 GB.
+- No release was ever stopped for its weight. From 46 on each is weighed, and none may be heavier than the last.
 
 ## 4. Open branches
 
