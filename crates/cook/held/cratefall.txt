@@ -1,0 +1,3 @@
+round 0: open at 250 m, side 0, from -6 to -3 m, at 0.0625 m of error
+round 0: open at 250 m, side 0, from -8 to -2 m, at 0.125 m of error
+round 0: open at 250 m, side 0, from -9 to -2 m, at 0.25 m of error

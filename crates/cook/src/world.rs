@@ -91,6 +91,8 @@ struct Zone {
     lights: Vec<BigLight>,
     /// For zones in the new form: what stands in for them, and what they need of a seat.
     look: Option<(Box<Look>, Kind)>,
+    /// How its far record was made.
+    told: String,
 }
 
 fn turned(p: DVec3, turn: u8) -> DVec3 {
@@ -303,8 +305,14 @@ fn zone(name: &str, file: &[u8]) -> Result<Zone, String> {
             flags: h.flags,
             ..Default::default()
         };
-        let zone = seen(name, file.len(), entry, z.look.far, &things, &|m| load_color_new(&z, m).map_err(say))?;
-        return Ok(Zone { look: Some((z.look, kind)), ..zone });
+        // A calm hill instead of the zone's own shape cut down to a record's size. Land that doesn't fill its cell keeps that.
+        let (far, told) = match crate::calm::calm(&z, &z.look.far) {
+            Ok((far, told)) => (far, told.to_string()),
+            Err(e) => (z.look.far, format!("its own coarsest shape ({e})")),
+        };
+        let look = Box::new(Look { far, ..*z.look });
+        let zone = seen(name, file.len(), entry, far, &things, &|m| load_color_new(&z, m).map_err(say))?;
+        return Ok(Zone { look: Some((look, kind)), told, ..zone });
     }
     let s = Shard::parse(file).map_err(say)?;
     let h = &s.root.header;
@@ -344,7 +352,7 @@ fn seen(name: &str, len: usize, entry: WorldShard, far: FarRecord, s: &Things, c
         sum += a * (p[0].y + p[1].y + p[2].y) / 3.0;
     }
     let level = if area > 0.0 { (sum / area) as f32 } else { entry.ground };
-    Ok(Zone { entry, far, morph, small, level, movers: big_movers(s, color)?, lights: big_lights(s), look: None })
+    Ok(Zone { entry, far, morph, small, level, movers: big_movers(s, color)?, lights: big_lights(s), look: None, told: "its own coarsest shape".into() })
 }
 
 /// The lights that reach furthest and shine brightest. Those on movers or that go on and
@@ -696,6 +704,7 @@ fn report(w: &WorldParts, zones: &[Zone], how: &str) -> String {
             z.movers.len(),
             z.lights.len()
         );
+        let _ = writeln!(t, "    {}", z.told);
     }
     let n = w.cells.len();
     let parts = [
