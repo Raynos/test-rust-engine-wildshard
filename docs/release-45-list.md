@@ -28,7 +28,7 @@ or on 27 December. No check is dropped to hold the hour.
 | --- | --- | --- |
 | The Village's final file, 513989f8, with ears and flowers | cooked | there |
 | Pine Hollow: hidden crowns aren't drawn | page, file changed | on main |
-| Pine Hollow: the texts of its water anew, so that it runs on | file changed | 09:30 |
+| Pine Hollow: its water runs on, 4ab862be | file changed | there |
 | Signal Dunes: its light and its shadows, adac27dc | page, cooked | there |
 | Glowfen: black water, mist and the wide glow, fa8cb070 | page, cooked | there |
 | Climbing walls | page | on main |
@@ -60,6 +60,10 @@ placements (sum 595f7716), the page's part for it (`d7ee80ff`) and the guard (`4
 out a world refuses 44's Pine Hollow. A tree no longer draws its coarser crown where its own shader hides it anyway.
 Measured in the wood: 15.1 to 14.4 M clocks, 0.67 and 0.76 M less in two pairs, and the same picture. The file keeps 44's
 tables, needs new ways, and passes every check below like a cooked one.
+
+In the night to 26 December 4ab862be took its place: the same file with two new texts, for the river and the waterfall, so
+that both still move right after half an hour. The river costs 0.60 M less, the waterfall 0.16 M more. A cheaper formula for
+the waterfall drew the same picture, but wasn't cheaper when measured, so it is dropped.
 
 **What the final files have to pass,** between 11:30 and 16:30. No turn at the graphics card lasts longer than 5 minutes.
 

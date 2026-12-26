@@ -23,7 +23,9 @@
 - **Pine Hollow's water runs on.** The longer the page was open, the slower the waterfall fell: worked out, it lost a third
   of its motion after half an hour and nine tenths after two hours. The river turned to fine grain where its way changes.
   The cure stood in the source and had never got into the zone's file. Now it is in: at second 1800 the waterfall moves as
-  much as at minute 1, and the river looks as it did then. [? holds only with file 4ab862be, whose price is still open]
+  much as at minute 1, and the river looks as it did then. At the
+  river that takes 0.60 M fewer of the card's clocks (9.73 to 9.14). Right in front of the waterfall it takes 0.16 M more
+  (12.31 to 12.46), a tenth of a millisecond
 - **Trunks, rocks and houses hide what stands behind them,** in the same picture and not one later. In the wood that takes
   off another 0.9 to 1.2 M of the card's clocks. Where it saves too little it turns itself off, and phones go without it.
   [? the price of all ten zones against 44.1]
