@@ -57,7 +57,7 @@ function maps(plants: Plants[], wide: number): { perM2: number; density: (x: num
 export async function cover(zone: Zone, clear: (x: number, z: number, more?: number) => boolean = () => false, lift: (x: number, z: number) => number = () => 0, bare?: { at: (x: number, z: number) => boolean; near: (x: number, z: number) => boolean }): Promise<{ rocks: number; wood: number; cliffs: number; ferns: number; grass: number; past: number }> {
   const room = new Scatter(); await room.build(false); await Promise.all(pending);
   const fernMap = tex('tex/fern.webp', true, false), grassMap = tex('tex/grass.webp', true, false), rock = texPair('rock_mossy'), moss = texPair('ground_moss'), frond = fernMaterial(fernMap); await Promise.all(pending);
-  const granite = rockMaterial(rock.map, rock.nra, moss.map), shell = rockMaterial(rock.map, rock.nra, moss.map, 1, 0.15, 'double'), scans = new Map<MeshStandardMaterial, ReturnType<typeof scanMaterial>>(), solids = Map.groupBy(room.solids as Solid[], (s) => s.part.geometry);
+  const granite = rockMaterial(rock.map, rock.nra, moss.map), scans = new Map<MeshStandardMaterial, ReturnType<typeof scanMaterial>>(), solids = Map.groupBy(room.solids as Solid[], (s) => s.part.geometry);
   const told = { rocks: 0, wood: 0, cliffs: 0, ferns: 0, grass: 0, past: 0 }, ferns: Plants[] = [], tufts: Plants[] = [], shapes: Mesh[] = []; let tuft: Mesh | null = null, number = 0;
   for (const kind of (room as unknown as { kinds: Kind[] }).kinds) {
     const { geometry: g, material: m } = kind.mesh, key = askedOf(m)?.key ?? '', plant = key.startsWith('fern') || key.startsWith('grass');
@@ -75,7 +75,7 @@ export async function cover(zone: Zone, clear: (x: number, z: number, more?: num
     if (key.startsWith('fern')) { const one = new Mesh(g, frond); one.name = `fern ${shapes.length}`; shapes.push(one); continue; }
     if (key.startsWith('grass')) { g.name = 'grass tuft'; tuft = new Mesh(g, grassMaterial(grassMap)); tuft.name = 'grass tuft'; continue; }
     const cliff = key.startsWith('rock'), model = key.replace('model:', ''), name = `${cliff ? 'cliff' : model} ${number++}`;
-    let material = cliff ? shell : granite;
+    let material = granite;
     if (!cliff) { material = scans.get(m)!; if (!material) scans.set(m, (material = scanMaterial(model, paint(model, m.map!), bumps(model, m.normalMap!, m.roughnessMap!)))); }
     g.name = name;
     // What stands under knee height is walked over, as in the room. Its cliff pieces are only pictures on the land; here they are solid too.
@@ -85,8 +85,6 @@ export async function cover(zone: Zone, clear: (x: number, z: number, more?: num
     // Loose rocks are 1 to 3 m wide.
     if (!cliff && model.startsWith('rock')) far(one, 'none', { thin: 300, gone: 700 });
     // A cliff leaves too, but a plain rock stays in its place.
-    // The scans are a rock's face without a back. Both sides are rock and hold people, so nobody gets through from behind.
-    // A drawn back stood out of the ground as a slab wherever a cliff leans.
     const whole = new Group(); whole.add(one);
     if (cliff) { const plain = await plainRock(g, PLAIN); plain.name = `${name} far`; firm(far(one, 'none'), { surface: 'stone' }); whole.add(throwsShade(new Mesh(plain, material), false)); }
     for (const solid of [true, false]) {
