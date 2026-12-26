@@ -62,6 +62,8 @@ const MARK_IS_HELD: f32 = 0.002;
 const CALM_S: f32 = 2.5;
 /// Halvings to give way by at rest in one go, at least.
 const DOWN_STEP: f32 = 0.12;
+/// Seconds after a change at rest from which on the pool holds only what is needed now, so that its sums can be believed.
+const STOOD_S: f64 = 0.5;
 /// Fewer halvings than this aren't worth a change at rest.
 const REST_STEP: f32 = 0.01;
 /// Seconds of rest after which it is forgotten what a look aside took.
@@ -285,8 +287,8 @@ pub(crate) struct Sizes {
     /// Something behind the camera was brought back in this rest. And the halvings it had to go again by, if it didn't fit.
     brought_back: bool,
     behind_least: f32,
-    /// The level that turned out too fine in this rest. What fits lies between it and what is shown.
-    too_fine: Option<f32>,
+    /// The level that turned out too fine in this rest, and how full all was with it. What fits lies between it and what is shown.
+    too_fine: Option<[f32; 2]>,
     /// What was shown before the last rise of this rest. That fitted, so giving way goes no further back.
     fitted: Option<f32>,
     /// How often detail was taken back in this rest.
@@ -1075,7 +1077,7 @@ impl Brain {
         // Check the sums against the truth whenever nothing is on the move.
         let halvings = self.down;
         let rests = z.lets_go;
-        let quiet = (self.winners.behind == 0.0 || rests) && self.now - z.changed_at > if rests { 0.5 } else { 1.0 } && self.down == self.aims && self.queued.len() + self.held.len() + self.want_due.len() + self.easing.len() < 32;
+        let quiet = (self.winners.behind == 0.0 || rests) && self.now - z.changed_at > if rests { STOOD_S } else { 1.0 } && self.down == self.aims && self.queued.len() + self.held.len() + self.want_due.len() + self.easing.len() < 32;
         let learn = |truth: f32, said: f32, by: &mut f32| *by += ((truth / said.max(1.0e-6)).clamp(0.8, 1.25) - *by) * 0.5;
         if quiet && z.here && z.view_now > 1.0e5 {
             // `drawn` is already corrected by the old value.
@@ -1210,7 +1212,10 @@ impl Brain {
         let may_rise = |goal: f32| fit(&drawn, goal).min(last).max(fit(&tight, goal));
         let rests = self.rests();
         let back = may_rise(MARK).max(if self.rested_s < FORGETS_S { self.sizes.kept.asked } else { 0.0 });
-        let back = back.max(self.sizes.too_fine.map_or(0.0, |f| (f + halvings) * 0.5));
+        let full = at(&drawn, halvings).max(at(&entries, halvings)).max(share);
+        // What a finer level needs is said too low, by what isn't there yet to be counted. So what was measured there tells how
+        // far one can go: as far as the mark lies between the two.
+        let back = back.max(self.sizes.too_fine.map_or(0.0, |[f, was]| halvings - (halvings - f) * ((MARK - full) / (was - full).max(1.0e-6)).clamp(0.0, 1.0)));
         let mut new = halvings;
         // A slide takes its time, so it begins before a list is full. Where all may change at
         // once, it's soon enough when it is.
@@ -1231,9 +1236,11 @@ impl Brain {
                     new = new.min(fitted);
                 }
             }
-            // Only a rise of this rest can tell. Before it, what was kept from the way here filled the pool.
-            if stands && new > halvings && self.sizes.rest_rises > 0 && !self.holds() {
-                self.sizes.too_fine = Some(halvings);
+            // Only a rise of this rest can tell, or a level that has stood for a while. Before it, what was kept from the way
+            // here filled the pool.
+            let stood = rests && self.down == halvings && self.now - self.sizes.changed_at > STOOD_S;
+            if stands && new > halvings && (self.sizes.rest_rises > 0 || stood) && !self.holds() {
+                self.sizes.too_fine = Some([halvings, full]);
             }
             if new > halvings && self.now - self.sizes.raised_at < TAKEN_BACK {
                 self.sizes.patience = (self.sizes.patience * 2.0).clamp(2.0, 30.0);
