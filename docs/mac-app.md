@@ -7,7 +7,8 @@ and order.
     crates/app/mac/bundle.sh DATA Wildshard.app [VERSION]
 
 builds it: the program, the icon, and the world (about 440 MB) inside. `MUSIC`
-names the folder of the music if that lies apart. It is signed for the Mac it was
+names the folder of the music if that lies apart, and `PEOPLE_SERVER` the server
+where one meets others. It is signed for the Mac it was
 made on. For others it needs a Developer ID (`SIGN`), which only the owner can
 give.
 
@@ -26,7 +27,12 @@ give.
   own. It is there before the engine is, and stays when the engine has lost the
   card. In flight the sheet is hidden. The small map, the numbers and the notes
   are painted into the engine's own picture.
-- **Other people** only through a server on the same Mac (127.0.0.1:8200).
+- **Other people** through the server that the app was built for
+  (`PEOPLE_SERVER`), or that `--people` names. Without either it asks only its own
+  Mac (127.0.0.1:8200). It starts without waiting for an answer.
+- **Quitting takes a second at most** (`quit.rs`), whatever hangs: first what it
+  remembers is written, then the card gets 200 ms, then the program ends. The
+  window's button, the menu, Cmd-Q and the Dock all go this one way.
 - **Who lives here.** Without a server twenty inhabitants, as in the page, on a
   thread of their own and without any network (`village.rs`).
 - **After a lost card** that the engine can't mend itself, a new engine begins
@@ -63,7 +69,16 @@ give.
 - **Larger pools.** No limit of a browser on one buffer or on all of them.
 
 Two were chosen: the beat with its fast thread, and loading taken off the drawing
-thread. Both are written, and neither has been measured yet.
+thread. Loading keeps its promise: in ten minutes of flight it took 0.007 ms of a
+picture, 0.24 at most. The beat alone doesn't make the flight smooth, see "In a
+real window".
+
+**Between the screen's thread and the drawing thread** no lock may be held while
+the other one is rung. `Canvas::beat` once did that, and the drawing thread looked
+at the beat while it held its own post: each waited for the other, the picture
+froze for good, and the app didn't quit. Now the beat lets go before it rings
+(`card.rs`), and a test sends 200,000 beats against a drawing thread. Only a run
+with a screen can meet this fault, or that test.
 
 ## Loading beside drawing
 
@@ -99,8 +114,8 @@ things have the baked look. `say` counts them.
 
 ## What the page has, and the app
 
-Gone through on the code of both, point by point. Nothing of it has been looked
-at on a Mac yet.
+Gone through on the code of both, point by point. Which of it was looked at, and
+how, stands in [DONE.md](DONE.md) under "Mac app".
 
 | The page                                   | The app                       |
 |--------------------------------------------|-------------------------------|
@@ -118,9 +133,9 @@ at on a Mac yet.
 | Numbers in the corner                      | The same, without the         |
 |                                            | browser's own memory          |
 | Music, quieter behind the menu             | The same                      |
-| Meets others, and comes back to them.      | Only through this Mac's own   |
-| Says when the server lets nobody in        | server. For another release it |
-|                                            | says "update to see others"   |
+| Meets others, and comes back to them.      | The same, at the server it was|
+| Says when the server lets nobody in        | built for. For another release|
+|                                            | "update to see others"        |
 | Takes less of the card after losses, and   | The same. After a start that  |
 | knows that the next time                   | died only the second time     |
 | Loads itself again when pictures stop      | Says so after 20 s, and "Start|
@@ -134,8 +149,10 @@ at on a Mac yet.
 
 - **News of a newer world.** `--update` gets it, but nobody is told that there is
   one. That needs an address, which the owner has to name.
-- **Others from other computers.** Only 127.0.0.1 is ever asked.
-- **A signature for other Macs.**
+- **A meeting over the internet.** The app can ask a server elsewhere, but it has
+  met others only through one on its own Mac.
+- **A signature for other Macs,** and a start on any other Mac.
+- **Smooth flight, and Chrome's speed:** see "In a real window".
 
 ## What it changes for the page
 
@@ -164,8 +181,9 @@ before a release:
 
 Out of sight means steps with `--play`, drawn into a picture. `--menu` begins
 them at the menu and shows all that a player sees. `--rate 120` draws as often
-as a screen with 120 pictures a second would ask for. `--ghost` is a real window that
-nobody sees and that takes neither mouse nor keyboard.
+as a screen with 120 pictures a second would ask for, but no beat of a real screen
+comes. `--ghost` is a real window that nobody sees and that takes neither mouse nor
+keyboard. `--seen` is one that everybody sees, and it goes by the steps.
 
 | What                      | Proof                                       |
 |---------------------------|---------------------------------------------|
@@ -185,9 +203,44 @@ nobody sees and that takes neither mouse nor keyboard.
 |                           | (34,35), in turns                           |
 | The page loses nothing    | Its .wasm with and without all this         |
 
-Proven so far, on the world of release 35 and without the menu: flying, noclip,
-walking, jumping, sprinting, and a hidden window. Everything else is written and
-waits for its proof.
+What is proven, on which build and in how many places, stands in
+[DONE.md](DONE.md).
+
+## In a real window
+
+Measured once, on 26 December 2026, 07:19 to 07:34: release 45's app (`c681597b`)
+on an M5 Max with a screen of 120 beats a second.
+
+| What                                 | Seen                             |
+|--------------------------------------|----------------------------------|
+| Opened as Finder does it             | In front, icon in the Dock       |
+| Quit as the Dock asks, three times   | Gone after 0.08 to 0.09 s        |
+| Started again                        | 0.00 m beside, settings the same |
+| Full screen on and off, twice        | 1496 x 938 points, 1280 x 800    |
+| Ten minutes in full screen           | No freeze, **3.1% of beats late**|
+| Card in the slowest corner           | **5.14 ms, Chrome 4.65**         |
+
+**The late pictures.** One lap of 617.5 s through all ten zones at 2992 x 1876:
+71,801 pictures shown, 2,301 beats without one, 41.7 ms at the longest.
+
+- *Where* is known only for the first 62.6 s, because `shown` names no more than
+  40 late moments. Along roads in three zones, for 60 s, 3 beats were missed. Then
+  the camera rose from 34 to 60 m at Sky Reach's edge, and 42 were missed in 1.7 s,
+  one in five.
+- *Why:* in the time of that flight the app looked 73,577 times whether it could
+  draw, and 1,757 times the card still had the pictures before. So about three in
+  four misses waited for the card. For the other 530 or so the drawing thread began
+  no picture, and nothing says why.
+- *The size helped:* the picture went down to 70% of its width and height at some
+  time, which `fit.rs` does only when smaller ones come faster. At the end it was
+  whole again.
+- *Not known:* whether the card was busy with our pictures or with another
+  program's. The card's own time wasn't taken in this flight, and nothing was
+  written down about other programs.
+
+Standing in the slowest corner at 2560 x 1600 not one beat of 3,600 was missed.
+The next flight needs a log of every late moment: the place, whether the card had
+room, the card's time, and what other programs took.
 
 ## Left out on purpose
 

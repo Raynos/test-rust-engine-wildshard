@@ -509,11 +509,15 @@ The app is on main since 25 December (`7e726805`), with release 44's world. Its
 build is called `870889d0`; on main that is `3a17bc61`, file for file. For other
 people to have it, it still needs the signing key.
 
+Release 45's app is build `c681597b`, on main since 26 December. On that day,
+07:19 to 07:34, the app was measured in a real window for the first time, on an
+M5 Max with macOS 26 and with no other work of ours on the card. What was seen
+then stands under each box as "in a window".
+
 - [ ] **An app with an icon** that starts with a double click, with the world
       inside.\
-      Who: Mac app, then Jake. When: waits for Jake: the yes to a window on
-      this screen, and for other Macs the signing key. Needs: a double click
-      that opens the real window.\
+      Who: Mac app, then Jake. When: waits for Jake. Needs: the signing key,
+      then a start on another Mac.\
       Proof: it starts on this Mac with the network off. For other Macs it
       needs a signing key, which only Jake can give.
       On `2d6d8789` (`7b5eca5d` on main), with the world of release 44.1, 25
@@ -530,8 +534,13 @@ people to have it, it still needs the signing key.
       at 21:06. At 17:05 the check had cut it off on the way to Driftwood,
       after 30 seconds without a word; on the second run that arrival took 24,
       and the check waits 125 now.
-      Missing: the double click with its real window, and for other Macs the
-      signing key.
+      In a window, `c681597b`: opened by the system's own `open`, as Finder
+      does it, the app stands in front with 1280 x 832 points and its icon is
+      in the Dock. Asked to quit as the Dock does it, it is gone after 0.08 to
+      0.09 s, three times of three. The network was on for that. With the
+      network blocked the same build starts from its own world, one place in
+      each of ten zones, but without a window.
+      So it works on this Mac. Missing: the signing key, and any other Mac.
 - [x] **It remembers** where you stood, as whom, the window and the settings.
       Proof: closed and opened again at five places, once by a crash.
       `870889d0`, with release 44's world: closed and started again at five
@@ -539,9 +548,11 @@ people to have it, it still needs the signing key.
       Brasscap), four times by quitting and once by a crash. Each time the
       place, the view, the hero, walking or flying, the name, the mouse, the
       music, the numbers and the window's size came back as they were. Without
-      its file the same check turns red in all nine. Not looked at: a real
-      window on the screen. All of it ran without one, so the size is what the
-      app asked for.
+      its file the same check turns red in all nine. All of that ran without
+      a window, so the size is what the app asked for.
+      In a window, `c681597b`: closed and started again once, in 1 zone
+      (Glowfen), it stood 0.00 m beside, turned by 0.000, with all settings as
+      they were.
 - [ ] **Heroes, rides, water, lifts, gliding, crates and board.**\
       Who: Mac app. When: 26 December, 18:00, with release 45; the film is
       there, but in it choosing a hero goes wrong. Needs: a film in which the
@@ -595,8 +606,11 @@ people to have it, it still needs the signing key.
       same build, and only what had to turn red did: the place measured 100 m
       beside the click ("Go here" 100 m off), nobody presses "Fly by itself" (0
       m in 7 s, and nothing to take over), and nothing kept between two starts
-      (all settings forgotten). Not tried: the full-screen switch, because it
-      needs a window, and with it Jake's yes to windows.
+      (all settings forgotten). The full-screen switch needs a window, so it
+      wasn't tried there.
+      In a window, `c681597b`: full screen on and off twice, by a step of the
+      check and not by the menu's own switch: 1496 x 938 points, and back to
+      1280 x 800 each time. Pictures went on coming in both.
       All 17 checks right again on the newer build `2d6d8789`, with release
       44.1's world, 18 pictures looked at. The breaks weren't repeated there.
 - [x] **Music.** Proof: every zone's piece plays, checked without sound.
@@ -633,15 +647,42 @@ people to have it, it still needs the signing key.
       address, because there is no download yet.
 - [ ] **Smooth:** 120 pictures a second without a late one for 10 minutes over
       all ten zones.\
-      Who: Mac app, then Jake. When: waits for Jake: the yes to a window on
-      this screen. Needs: ten quiet minutes with that window.\
+      Who: nobody. When: no hour yet. Needs: the cause of the late pictures,
+      then the ten minutes again.\
       Proof: the app's own log, on a quiet Mac.
-      Missing: the ten minutes.
+      Flown once in a window, and it isn't smooth: `c681597b`, 26 December,
+      07:20, full screen, 2992 x 1876, one lap of 617.5 s through all ten
+      zones, mostly along roads at 3 m, 15% of the time high up. 71,801
+      pictures were shown and 2,301 beats of the screen got none: 3.1%. The
+      longest gap was 41.7 ms, five beats. It didn't freeze, and nothing failed.
+      Right before it the Mac was 12% busy; during it nobody wrote that down.
+      Where: only the first 40 late moments are written down, and they end after
+      62.6 s. Three beats were missed in the first 60 s, along roads in the
+      Village, Pine Hollow and Sky Reach. Then 42 in 1.7 s, one beat in five,
+      while the camera rose from 34 to 60 m at Sky Reach's edge, where Glowfen,
+      Pine Hollow and Cratefall meet it. Of the other 2,256 the place isn't
+      known.
+      Why: for about 1,750 of them the app was ready to draw, but the card still
+      had the pictures before. For about 530 the app began no picture at all,
+      and the log doesn't say why. The picture gave way to 70% of its width and
+      height, which it does only if smaller ones come faster. Loading took 0.24
+      ms of a picture at most. Whether the card was busy with our pictures or
+      with another program's isn't in the log.
+      Standing still in the slowest corner, at 2560 x 1600, no beat was missed
+      in twice 1,800 pictures.
+      Missing: a log with the place and the cause of every late picture, a
+      cure, and ten minutes without one.
 - [ ] **At least as fast as Chrome** in the slowest corner.\
-      Who: Mac app, then Jake. When: waits for Jake: the yes to a window on
-      this screen. Needs: one quiet slot for both, with that window.\
+      Who: nobody. When: no hour yet. Needs: half a millisecond less on the
+      card, then both once more.\
       Proof: both measured in the same quiet slot.
-      Missing: the measurement.
+      Measured in a window, and the app is slower: `c681597b` against release
+      45 in Chrome 159, 26 December, 07:31 to 07:34, 2560 x 1600, 0.92 million
+      triangles in both, in turns (app, Chrome, Chrome, app). On the card the
+      app took 5.15 and 5.13 ms, Chrome 4.72 and 4.59. Between the medians,
+      5.14 and 4.65, lie 10%. Both showed 120 pictures a second. 1 place in 1 of
+      10 zones, the corner (34,35).
+      Missing: where the half millisecond goes, and a cure.
 
 ## Zones
 

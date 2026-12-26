@@ -30,7 +30,9 @@ box stands what it still needs. Read it before you believe any number, also thos
 pictures a second. All at 2938 x 1670 on an M5 Max.
 
 - **120 FPS isn't proven.** Pine Hollow's wood takes 12.8 M, 8.6 ms. The slowest corner of the world, cell (34,35), took
-  9.96 ms with release 40, and nobody has measured it since. A ten-minute flight in a window has never been done.
+  9.96 ms with release 40, and nobody has measured it since at that size. In Chrome the ten-minute flight has never been done.
+- **The Mac app isn't smooth either.** Its ten minutes in full screen, 2992 x 1876, missed 2,301 beats of 74,102, 3.1%. In the
+  slowest corner it takes 5.14 ms of the card and Chrome 4.65, both at 2560 x 1600 (section 2, "The Mac app").
 - **The download is too big.** The ten zone files have 390.7 MB in 44.1 and about 2 MB more in 45. The goal is 240. A first
   visit doesn't wait for all of it: "Fly early" comes within 6 s at 50 Mbit/s.
 - **The phone** was only tried at a phone's size on a Mac, never on a real one. Standing still after a jump, 15 of 29,184
@@ -65,7 +67,7 @@ export PATH="/opt/homebrew/opt/rustup/bin:$PATH"   # if Homebrew has a Rust of i
 | Try a release | `tools/pages/publish.sh dist out/world world --try` |
 | Release | the same without `--try` |
 
-Two things here are still open and marked **OPEN**: the people's server's address, and the app in a window.
+Two things here are still open and marked **OPEN**: the people's server's address, and the app's late pictures.
 
 **Tried on 26 December in an empty clone** of `main`, on a very busy Mac:
 
@@ -126,13 +128,23 @@ and then it doesn't quit either: two threads each waited for a lock that the oth
   starts from its own world, one place in each of the ten zones; every zone plays its own music (compared, not listened to); all
   nine heroes stand whole on the ground. Its 40 tests pass, and those of `stand` and `client`.
 - **Tried on the build before it only** (`fc329ca`): a missing or silent server doesn't hold it up, and the 20 inhabitants come.
-- **OPEN: a flight in a real window.**
-- **Not tried:** meeting somebody over the internet, and notarisation by Apple. It is signed only for the Mac that made it and
-  isn't offered for download: without a Developer ID macOS warns everybody else. With one, put `SIGN="Developer ID Application:
+- **Seen in a real window,** 26 December, 07:19 to 07:34, on one M5 Max: it opens in front with its icon in the Dock, quits
+  within 0.09 s, stands where one stood, and goes to full screen and back twice. It flew ten minutes in full screen without
+  freezing.
+- **OPEN: two misses in that window.**
+  1. *Late pictures:* 3.1% of the beats got none, 41.7 ms at the longest. Only the first 40 late moments are written down: 3 beats
+     in the first 60 s along roads, then 42 in 1.7 s while the camera rose at Sky Reach's edge. For about three in four of all
+     misses the card still had the pictures before; for the rest the app began none, and nobody knows why. So first let `shown`
+     (`crates/app/src/screen.rs`, `take(40)`) write down every late moment, with its place and whether the card had room, and
+     write down beside it what other programs take. Then fly again.
+  2. *Slower than Chrome:* 10% more of the card in the slowest corner. Nobody has looked for the cause.
+- **Not tried:** meeting somebody over the internet, any other Mac, and notarisation by Apple. It is signed only for the
+  Mac that made it and isn't offered for download: without a Developer ID macOS warns everybody else. With one, put `SIGN="Developer ID Application:
   ..."` before the same command.
 - **Traps:** macOS lets only one Wildshard run at a time. `--hidden`, `--ghost` and `--seen` all make a window; a run without one is
   `--play "STEPS"` alone. Such a run hears no beats of a screen, so it can't show faults between the screen's thread and the
-  drawing thread.
+  drawing thread, and no late pictures. Nor does the system's "quit" reach it. The first pictures after a start are always late:
+  while the world loads, only one at a time goes to the card. So begin to count after that.
 
 ### A release
 
@@ -380,7 +392,7 @@ They are at origin as `wip/<name>`. [docs/release-46-list.md](docs/release-46-li
 | `whole46` | a zone says how far a field stands whole | the same |
 | `zones46-clefts` | the same with Pine Hollow's clefts closed | counts, 3.5 |
 | `ducking-46` | ducking, ladders | Cratefall's new file |
-| `mac-app` | app of 45: internet, freeze cured | test in a window |
+| `mac-app` | app of 45: internet, freeze cured | late pictures, section 2 |
 | `nalati45` | Nalati's light | price on 46 |
 | `nalati-placed` | its targets, flags and sheep | price, cook |
 | `nalati-cure` | its cliffs are rock from both sides | cook |
@@ -416,8 +428,8 @@ older copies, named after the folder they came from. Nobody has gone through the
 
 ## 5. What waits for Jake
 
-- **A yes to a window** on the M5 Max for ten minutes: the 120 FPS flight in Chrome, the app's smooth flight, and app against
-  Chrome in the slowest corner. Nothing else may run on the Mac.
+- **A yes to a window** on the M5 Max for ten minutes: the 120 FPS flight in Chrome. Later once more for the app, when its two
+  misses have a cure. Nothing else may run on the Mac.
 - **Ten minutes with a real iPhone 17 Pro.**
 - **The ten pairs of pictures,** zone beside original: a yes or no to each.
 - **The pairs of pictures for smaller zones,** once somebody has made them (3.10).
