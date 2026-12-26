@@ -177,10 +177,11 @@ have release 42's files, byte for byte. A number from an older release says so.
       once, 0.69 and 0.94 MB twice, nothing more often. At the end of the
       second one 5,771 pieces lay in the browser's cache.
 - [ ] **32 kinds of zones.**\
-      Who: Films. When: 26 December, 17:00, for the memory, right after release
-      45 is online; not at 06:00, because the flight at 04:15 had a busy Mac
-      and its memory can't be judged. Needs: the same flight on a quiet Mac,
-      nine kinds three times and 32 once.\
+      Who: Films. When: with release 46's page, in the night of 26 December or
+      on 27 December; moved from 26 December, 06:00 and then 17:00, because the
+      flight at 04:15 had a busy Mac, and release 45's page can only end wrong:
+      it lacks the cure for the downloads. Needs: that page, and a quiet Mac
+      for nine kinds three times and 32 once.\
       Proof: a world with 32 different zone files flies with the same memory on
       the card, and downloads only what is around you.
       Flown on release 44's page (`8880352b`), 26 December, 04:15, load 64 to
