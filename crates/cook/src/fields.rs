@@ -136,7 +136,7 @@ pub fn fields(
         let both = first.iter().any(|c| surfaces.list[c.surface as usize].flags & cluster_flags::DOUBLE_SIDED != 0);
         let share = |now: &[Cluster]| outline::share(&whole, &outline::triangles(now, *grid), both);
         // What is folded up covers nothing, and the field has a hole there. Loose blades take each other's place.
-        let body = !both && outline::is_body(&first);
+        let body = !both && outline::is_body(&first, *grid);
         let keeps = |now: &[Cluster]| {
             let s = share(now);
             !body || (s.sides >= KEEPS && s.above >= KEEPS)
