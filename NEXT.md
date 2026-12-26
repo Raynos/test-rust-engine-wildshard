@@ -370,6 +370,14 @@ Then, on top and each with its own tests:
 - **First:** find out what takes the room in the four largest files: Sky Reach 70 MB, Cratefall 63, Brasscap 47, Signal Dunes 42.
 - **Trap:** if the 240 MB come back one day, every pair of pictures goes to Jake before the file goes in.
 
+### 3.11 Cards that can't read ASTC
+
+The engine refuses every graphics card without ASTC (`crates/gpu/src/device.rs`). That is every Intel Mac, and as far
+as known also nearly every Windows PC with an Nvidia or AMD card. Those read BC7. A block of BC7 is as large as one of
+ASTC 4 x 4, and the reader already makes most ASTC blocks itself (`crates/format/src/coder/astc.rs`), so it could make
+BC7 there and the download would stay the same. Tiles stored as ASTC (form 0) and the ground's need a way across.
+A second hurdle is memory: test visits took about 3.6 GB on the card. Not begun, and not tried on any such computer.
+
 ## 4. Open branches
 
 They are at origin as `wip/<name>`. [docs/release-46-list.md](docs/release-46-list.md) has the details of most.
