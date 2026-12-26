@@ -14,7 +14,8 @@ You need Rust from `rust-toolchain.toml`, `wasm-bindgen` 0.2.130 and `wasm-opt`
 (`brew install binaryen`). From nothing, `web/build.sh` took about 9 minutes on 25 December 2026, with
 four compilers at the lowest priority on a busy Mac: 7 to compile and 2 for `wasm-opt`. The first `web/run.sh` also
 builds the server, over 2 minutes there. On a quiet Mac both are shorter; nobody has timed that lately. The server listens on this Mac only. `--data out` is the folder
-it serves under `/data/`.
+it serves under `/data/`. When it says `no shared crates: world.wsworld: No such file or directory`, there is no whole
+world in that folder. With `?zone=` that is harmless.
 
 One source tree, one build folder. Cargo tells what is new by the files' times and not by where they are.
 So two copies of the source that share one `CARGO_TARGET_DIR` can get each other's old parts, without an
@@ -194,7 +195,7 @@ server on the same computer they are the same for everybody: `docs/people.md`.
 every hero who can't do these learns them, fitted to their own bones (`crates/hero/src/learn.rs`, `moves.rs`).
 
 **Water.** `name.water` says in the same way where people swim, `wshard water <zone>`, `world.water`. It is still
-water: its height every 2 m, and how far down it goes. Without that file everybody walks on the bed
+water: its height every 2 m, and how far down it goes. A zone alone, with `?zone=`, brings its own. Without that file everybody walks on the bed
 (`crates/physics/src/water.rs`, `swim.rs`).
 
 **Lifts and ferries.** `name.carries` beside a zone holds solid shapes for what moves along a path and carries
