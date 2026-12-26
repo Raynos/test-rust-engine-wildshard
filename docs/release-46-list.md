@@ -134,6 +134,13 @@
     cut sprays, since the wood has nothing to spare.
   - **Cratefall, Mossgate, Sky Reach and Glowfen** hardly change, so something else is missing there. In Mossgate it is a
     large shadow on the meadow that the original has.
+  - **Brasscap** looks right and costs +0.23 M at the start (11.0 to 11.3 M, 7.7 to 7.9 ms, load 38 to 61), but on foot
+    5.0 % of its pictures go over 12.4 M with it, 0.8 % without.
+  - **Driftwood** looks right and costs +0.26 M at the start (9.6 to 9.9 M, 7.2 to 7.5 ms, load 39 to 81). At 40 m/s the
+    middle picture goes from 12.4 to 12.9 M, and on foot 6.8 % come late instead of 2.1 %.
+  - In both the walk is filmed again: the first films ran in a world folder that lacked four zones.
+  - **Nalati: a tree's shadow changes in one step.** On the bridge a piece of it, 0.15 % of the picture, comes or goes about
+    10 m ahead when the shadows are drawn anew, in four of five walks. Most likely the crown changes its detail there.
 - [ ] **Signal Dunes: no picture later for its shadows.** With a moving camera 11 of 3,690 pictures took over 8.33 ms in 45
   with the shadows, 5 of 3,872 without (25 December, load 24). What is known and what is open:
   - Flying costs more than standing because the shadow picture is drawn anew more often, one of its 11 strips at a time.
