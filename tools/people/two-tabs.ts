@@ -60,7 +60,7 @@ c.cdp.on('Target.attachedToTarget', (p: any, from: string) => { if (/worker/.tes
 const WATERS = `(() => { if (!self.GPUDevice || self.__waters) return; self.__waters = []; const D = GPUDevice.prototype, Q = GPUQueue.prototype, E = GPUCommandEncoder.prototype, cb = D.createBuffer, cp = E.copyBufferToBuffer, wb = Q.writeBuffer, su = Q.submit;
   const P = GPUComputePassEncoder.prototype, ck = D.createComputePipelineAsync, sp = P.setPipeline, dw = P.dispatchWorkgroups, waves = new Set(); let isWaves = false;
   D.createComputePipelineAsync = function(d) { const p = ck.call(this, d); if (d.label === 'heave' || d.compute.entryPoint === 'heave') p.then((x) => waves.add(x), () => {}); return p; };
-  P.setPipeline = function(p) { isWaves = waves.has(p); return sp.call(this, p); }; P.dispatchWorkgroups = function(...n) { if (isWaves) { self.__heaved = (self.__heaved ?? 0) + 1; if (self.__noWaves) return; } return dw.apply(this, n); };
+  P.setPipeline = function(p) { isWaves = waves.has(p); return sp.call(this, p); }; P.dispatchWorkgroups = function(...n) { if (isWaves) { self.__heaved = (self.__heaved ?? 0) + 1; for (let i = self.__waveTimes ?? 1; i > 0; i--) dw.apply(this, n); return; } return dw.apply(this, n); };
   const rows = [], kept = [], falls = [], stands = []; let due = new Set(), dev = null;
   D.createBuffer = function(d) { const b = cb.call(this, d); dev = this; ({ hero: rows, "hero's light": kept, 'under the shadow': falls })[d.label]?.push(b); return b; };
   Q.writeBuffer = function(b, o, d, ...m) { const k = rows.indexOf(b); if (k >= 0 && o === 0 && d.byteLength >= 112) { const f = new Float32Array(d.buffer.slice(d.byteOffset, d.byteOffset + 112)); stands[k] = [f[0], f[1], f[2], f[23]]; } return wb.call(this, b, o, d, ...m); };
@@ -320,12 +320,20 @@ async function crest(zone: string, z: Zone, a: Tab, b: Tab) {
   }
   if (process.env.PRICE) await priceOfWaves(zone, a);
 }
-/** What it costs the card to say how high the waves are round A, who sails, and round B beside: with that step and without it, in turns. */
+/** What it costs the card to say how high the waves are round A, who sails, and round B beside. One such step is far less than what a picture's time goes
+ *  up and down by, so it's done 64 times in a picture and not at all, in turns: it reads the same and writes the same each time. */
 async function priceOfWaves(zone: string, a: Tab) {
-  await a.ev('engine2.clock(true)'); await sleep(1500); const ms: number[][] = [[], []]; const steps = async () => await a.ev('self.__heaved ?? 0', a.w) as number, was = await steps();
-  for (let i = 0; i < 20; i++) { const off = [0, 1, 1, 0][i % 4]!; await a.ev(`self.__noWaves = ${off}`, a.w); await sleep(400); await a.ev('engine2.reset()'); await sleep(2100); const f = await a.ev('(() => { const f = engine2.results(true).frames; return [f.gpu_ms, f.drawn]; })()') as [Record<string, number>, number]; ms[off]!.push(f[0].median ?? f[0].p50 ?? NaN); if (!i) say('gpu_ms has', JSON.stringify(f)); }
-  await a.ev('self.__noWaves = 0', a.w); const each = ms[0]!.map((v, i) => v - ms[1]![i]!).sort((x, y) => x - y), mean = each.reduce((s, v) => s + v, 0) / each.length, spread = Math.sqrt(each.reduce((s, v) => s + (v - mean) ** 2, 0) / (each.length - 1) / each.length);
-  is(zone, 'the waves cost the card at most 0.05 ms a picture', mean + 2 * spread <= .05 && await steps() > was, { 'with, ms': ms[0], 'without, ms': ms[1], 'more, ms': +mean.toFixed(4), 'give or take': +(2 * spread).toFixed(4), 'steps in that time': await steps() - was });
+  const TIMES = 64, what = 'the waves cost the card at most 0.05 ms a picture', times = (n: number) => a.ev(`self.__waveTimes = ${n}`, a.w), steps = async () => await a.ev('self.__heaved ?? 0', a.w) as number;
+  const card = async () => await a.ev('(() => { const g = engine2.results(true).frames.gpu_ms; return [g.n, g.mean, g.p50]; })()') as [number, number, number];
+  await a.ev('engine2.clock(true)'); await a.ev('engine2.reset()');
+  for (let i = 0; ; i++) { await sleep(500); if ((await card())[0] > 60) break; if (i > 40) return is(zone, what, false, 'NO RESULT: the card tells no times'); }
+  const was = await steps(), rows: [number, number, number][][] = [[], []];
+  for (let i = 0; i < 32; i++) { const off = [0, 1, 1, 0][i % 4]!; await times(off ? 0 : TIMES); await sleep(400); await a.ev('engine2.reset()'); await sleep(1600); rows[off]!.push(await card()); }
+  await times(1); const pairs = rows[0]!.map((v, i) => [v, rows[1]![i]!] as const).filter(([x, y]) => x[0] > 30 && y[0] > 30);
+  if (pairs.length < 12) return is(zone, what, false, { 'NO RESULT': `only ${pairs.length} of 16 pairs have times`, rows });
+  const of = (k: 1 | 2) => { const each = pairs.map(([x, y]) => (x[k] - y[k]) / TIMES), mean = each.reduce((s, v) => s + v, 0) / each.length; return [mean, 2 * Math.sqrt(each.reduce((s, v) => s + (v - mean) ** 2, 0) / (each.length - 1) / each.length)] as const; };
+  const [mean, give] = of(1), [mid, midGive] = of(2), ran = await steps() - was;
+  is(zone, what, ran > 100 && mean + give <= .05 && mid + midGive <= .05, { 'one step, ms': +mean.toFixed(5), 'give or take': +give.toFixed(5), 'by the middle picture': [+mid.toFixed(5), +midGive.toFixed(5)], pairs: pairs.length, 'steps in that time': ran, '64 times, ms': rows[0]!.map((r) => r[1] && +r[1].toFixed(2)), 'none, ms': rows[1]!.map((r) => r[1] && +r[1].toFixed(2)) });
 }
 /** Every tab has its own waves. So everybody in it, also who is somebody else's, has to stand on the water that this very tab draws in this very
  *  picture: A sits in the boat, B swims. How far the water and the body go apart, which is to be no more for the other's than 5 cm, or than for one's own. */
