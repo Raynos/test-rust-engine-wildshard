@@ -200,23 +200,20 @@ Then, on top and each with its own tests:
 ### 3.2 The download is slow
 
 - **Why:** Jake finds it slow, and it is the first thing that anybody sees.
-- **Known,** measured once on 26 December on one Mac's Wi-Fi (2.4 GHz, 30 Mbit/s by the system's own test, Mac very busy):
-
-  | From | Connections | MB/s |
-  |---|---:|---:|
-  | GitHub | 1 | 0.8 to 1.0 |
-  | GitHub | 4 | 1.8 |
-  | GitHub | 12 | 2.9 |
-  | Cloudflare | 1 | 2.4 |
-  | GitHub, the page itself | many | about 2 |
-
-  The world is ten cooked files, asked for in about 615 pieces. One error report says that 34 requests stood open for 3 s
-  without a byte coming.
-- **Not known:** whether the page gets as much as `curl` does on the same line. The line may be only a part of the cause.
-- **First:** on a calm, fast line, the page against 12 `curl` at once, three pairs in turns.
-- **Then:** the loading screen says whose limit it is (46's list), and the files get smaller (3.10). The files could also come from
-  a second host; nobody has measured whether that helps.
-- **Trap:** a slow line, a busy Mac and a slow page look the same on the loading screen. Change nothing before the three pairs.
+- **Known since 26 December,** one Mac's Wi-Fi (2.4 GHz), other work on the same line, so these are rough:
+  - A whole first visit from GitHub took 94 s. The bytes at the line's best speed need 59 of them.
+  - It asks 3,283 times for zone data, half of the answers 16 KB or less, all on one HTTP/2 connection. An older note here said
+    615 requests; that was wrong.
+  - **The page's own fault:** while anything small is wanted it loads nothing ahead, and the line runs half empty.
+  - Bigger pieces are faster: 256 KB 2.0 MB/s, 1 MB 3.0, whole packs 4.3 (three turns each). More connections aren't clearly so.
+  - Unpacking and the disk aren't the limit: without a limit on the line all of it is here in 7.3 s.
+- **In work:** the line is kept full beside the small wanted pieces. On a steady line of 50 Mbit/s with 300 ms, one visit each, all
+  was here after 69 s instead of 118; the bytes alone need 67. Not on main yet.
+- **Where the files lie,** measured in turns with one file: Cloudflare's storage (R2) isn't faster than GitHub, 3.2 against
+  3.1 MB/s on six connections. It is faster than our own server, 4.1 against 3.3, with the first byte after 0.15 s instead of 0.8.
+  So GitHub's page stays as it is, and the page with people is to get its zone files from a bucket of its own,
+  `rust-test-engine`. Its files must end in `.bin`: Cloudflare keeps that ending at its edge without a rule.
+- **Trap:** a slow line, a busy Mac and a slow page look the same on the loading screen. Measure in turns only.
 
 ### 3.3 One cook for 46: Pine Hollow, Cratefall, Driftwood
 
