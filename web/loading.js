@@ -1040,6 +1040,13 @@
     return [card && `${mb(card)} on the card`, n.wasmBytes && `${mb(n.wasmBytes)} in the drawing worker`, heap && `${mb(heap)} in the page's scripts`].filter(Boolean).join(", ") || "not known";
   }
 
+  /** What found no room in a list on the card, so that something far away was left out. "" if all did. */
+  function full() {
+    const n = hear.counts?.() ?? numbers ?? {};
+    return [n.listsFull && `${count(n.listsFull)} things were left out`, n.crowded && `in ${count(n.crowded)} pictures zones far away went without what stands on them, last from ${count(n.crowdedFrom)} m on`,
+      n.roomsShort && `${count(n.roomsShort)} zones have no room for their models`].filter(Boolean).join(", ");
+  }
+
   /** Older browsers on Android name the phone's model in their line. Nobody needs that. */
   const browser = navigator.userAgent.replace(/(Android [\d.]+)[^)]*/, "$1");
   /** What the browser says of itself: its line hides the real version of Android and its own. Never the phone's model. */
@@ -1080,7 +1087,7 @@
       `window   ${innerWidth} x ${innerHeight} at ${devicePixelRatio}`,
       `time     ${new Date().toISOString()}, after ${took(clock())}`, `doing    ${gone ? "flying" : running.join(", ") || "starting"}`,
       `quiet    ${took(clock() - news)} since anything new`, ...[...heard.values()].map(([when, text]) => `heard    ${text}, ${took(clock() - when)} ago`),
-      `memory   ${memory()}`,
+      `memory   ${memory()}`, ...(full() ? [`full     ${full()}`] : []),
       `lost     ${losses.length ? `the graphics card, ${losses.length === 1 ? "once" : `${losses.length} times`}` : "nothing"}`, ...losses.slice(-4).map((l) => `         ${l}`),
       ...(lostBefore.length ? ["lost on earlier visits:", ...lostBefore.map((l) => `         ${l}`)] : []),
       ...(much ? [muchSaid()] : []),
@@ -1231,7 +1238,12 @@
     ended = clock();
     clearInterval(timer);
     saved = -FLIGHT_MS;                      // the first moments of a flight are the likeliest to end it
-    if (phone) flight = setInterval(() => (faulty ? clearInterval(flight) : remember(clock())), 1000);
+    if (phone) flight = setInterval(() => {
+      if (faulty) return clearInterval(flight);
+      remember(clock());
+      // The lists of a phone are small, and nobody would write to us of something that isn't there.
+      if (full()) send("full", report());
+    }, 1000);
     // In one step: a fade would have the card draw both pictures, just when it has most to do.
     root.remove();
     if (!sharp || lacks()) inCorner();

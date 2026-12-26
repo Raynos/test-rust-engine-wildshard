@@ -84,7 +84,7 @@ repeats what they say.
 | `live`          | `all`    | Metres at which real shaders fade out          |
 | `w`, `h`        | window   | Fixed picture size in pixels                   |
 | `scale`         | 1        | Picture size as a part of the window's         |
-| `pools`         | fits     | `large`, `middle`, `small` or `tiny`, below    |
+| `pools`         | fits     | one of the sizes in the table below            |
 | `ahead`         | 4        | Frames the card may be behind, 1 to 4          |
 | `loaders`       | 4        | Workers that load, 1 to 4                      |
 | `pipelines`     | 48       | Draw lists, each with its own group            |
@@ -123,8 +123,14 @@ twice, or when the last visit died while loading, and the next visit starts with
 | -------- | ----------: | ------------------------------------- |
 | `large`  |    1,382 MB | nothing is known                      |
 | `middle` |      965 MB | the card isn't Apple's, 8 GB, or a loss |
-| `small`  |      723 MB | a phone, or less than 8 GB            |
-| `tiny`   |      287 MB | never by itself, for quick checks     |
+| `small`  |      723 MB | less than 8 GB                        |
+| `phone`  |      472 MB | a phone whose card isn't Apple's      |
+| `iphone` |      395 MB | an iPhone, or a phone nobody knows    |
+| `tiny`   |      176 MB | never by itself: the last way out     |
+
+The report names the size (`pools`), and in how many buffers its pages lie. In the last three every list holds at
+least twice the most that the ten zones put into it. If one is full all the same, what is farthest is left out, the
+report has the line `full`, and a phone sends one by itself.
 
 When the card goes away the page waits 1.5 s, opens it again (`crates/client/src/loss.rs`) and
 compiles one shader at a time from then on. The first time it only stops
@@ -153,18 +159,18 @@ nothing at all comes from the card for 10 s, or for 25 s while shaders are being
 again, at most three times. The first time takes nothing away from the picture. If it isn't open after 30 s, the page loads itself again, at most three times in ten minutes
 (`crates/gpu/src/reports.rs`). After that a message says so.
 
-With `middle` the card may be two frames behind. With `small` it is one, and the picture has one
+With `middle` the card may be two frames behind. With `small` and less it is one, and the picture has one
 sample for each pixel instead of four, whatever `ahead` and `aa` say.
 
 Detail follows what the pages hold, at most one row of pixels for every 25 of them
-(`PoolSizes::rows`): 960 rows with `small`. A phone held upright has more rows than that, and so
+(`PoolSizes::rows`): 960 rows with `small`, 655 with `phone` and 491 with `iphone`. A phone held upright has more rows than that, and so
 small that nobody sees the coarser shapes.
 
 With noclip off the flying camera waits up to about two seconds where the solid shapes ahead of it
 aren't loaded yet. `held` in the numbers counts those frames, and the steps on foot.
 
-The canvas has at most 3 million pixels with `middle` and 1.5 million with `small`. With those
-two it also shrinks when the smallest picture (0.7) still takes too long for three seconds: then
+The canvas has at most 3 million pixels with `middle`, 1.5 million with `small` and 1 million with less. With
+all of those it also shrinks when the smallest picture (0.7) still takes too long for three seconds: then
 the canvas gets as small as that picture was, which nobody sees, and frees half its memory. It
 never grows again until the page is opened anew. A size in the address (`w`, `h`) stands.
 

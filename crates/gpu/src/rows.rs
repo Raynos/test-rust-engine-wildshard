@@ -578,22 +578,32 @@ impl PoolSizes {
         field_words: FIELD_MAPS + 288 * FIELD_BLOCK_WORDS,
         ..Self::LAPTOP
     };
-    /// For phones.
+    /// For phones. Each list holds at least twice the most that ten zones put into it at this size's rows of pixels, plants
+    /// and half a turn and all. What finds no room is the farthest, and the report has a line for it.
     pub const PHONE: PoolSizes = PoolSizes {
         pages: 16_384,
         tiles: 6_144,
+        placed: 131_072,
+        seen: 131_072,
+        entries: 65_536,
+        spots: 131_072,
+        parts: 400_000,
+        instances: 131_072,
+        indices: 21 * 512 * 1024,
         ..Self::SMALL
     };
-    /// About 350 MB, for an iPhone 13 ends a page that takes 1.5 GB in all.
+    /// An iPhone 13 ends a page that takes 1.5 GB in all, so its first try takes far less.
     pub const IPHONE: PoolSizes = PoolSizes {
         pages: 12_288,
+        // It draws fewer rows, and so fewer triangles.
+        indices: 8 * 1024 * 1024,
         ..Self::PHONE
     };
     /// The last way out, where not even that is to be had. Land is lumps then, but it's there.
     pub const TINY: PoolSizes = PoolSizes {
         pages: 4_096,
         tiles: 1_024,
-        ..Self::PHONE
+        ..Self::IPHONE
     };
 
     /// Rows of pixels for which these pages hold about half the detail of the one world, or more. A
