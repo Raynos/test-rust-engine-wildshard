@@ -59,11 +59,13 @@
 The goal is 8.3 ms, which is 12.4 M of the card's clocks. Release 45 stands at 12.8 M, 8.6 ms. All numbers here were measured on
 25 December at one place in the wood, standing still, at 2938 x 1670.
 
-- [ ] **Sprays without their empty edges.** Every spray stays, only its card is cut to what is on it: 12.33 M instead of 12.86.
-  Birches cut the same way brought nothing that could be shown, so they stay. The file is cooked and passes every check: sum
-  `fe7dde0bd50cc923`, 39,374,048 bytes, solids the same byte for byte as in 45's. Its source is `4d336dd9`, and goes on main once
-  45 is online.
-  - Done when pictures from 5 m to 5 km look the same.
+- [ ] **Pine Hollow with cut sprays.** Every spray of a conifer is cut to its leaf, none is missing, and the birches are untouched.
+  The file for 46 is there: fe7dde0b, 39,374,048 bytes, cooked by `ed1e1538`. What is solid is byte for byte as in 45's file.
+  - Its source is `4d336dd9` (branch `sprays-final`) and goes on main only once 45 is online: until then Pine Hollow's source
+    on main has to fit 45's file.
+  - Price in the wood: 12.33 M of the card's clocks instead of 12.86, before the far trees. The number for the wood in 46 is
+    the one with the far trees, measured in the night after 26 December.
+  - Done when the pictures beside today's file are a yes, the far trees are made for this file, and both are measured together.
 - [ ] **Far trees as pictures.** 12.08 M instead of 12.78, on one page and in one world. The still pair looks the same.
   - Done when the films from the side at 20 and 100 m/s and the views from above show nothing that jumps, and two more places in
     the wood are measured.
@@ -84,14 +86,6 @@ The goal is 8.3 ms, which is 12.4 M of the card's clocks. Release 45 stands at 1
   sizes and daisies per square metre as in the trailer, and two forms of the leaves, on every oak, linden and poplar, or only on
   those within 30 m of a road or a path. Done when both places look like the trailer, old and new beside it, the spots are counted
   again, and start, door and way cost at most 0.3 million triangles more, measured together with the clouds' shade.
-
-- [ ] **Pine Hollow with cut sprays.** Every spray of a conifer is cut to its leaf, none is missing, and the birches are untouched.
-  The file for 46 is there: fe7dde0b, 39,374,048 bytes, cooked by `ed1e1538`. What is solid is byte for byte as in 45's file.
-  - Its source is `4d336dd9` (branch `sprays-final`) and goes on main only once 45 is online: until then Pine Hollow's source
-    on main has to fit 45's file.
-  - Price in the wood: 12.33 M of the card's clocks instead of 12.86, before the far trees. The number for the wood in 46 is
-    the one with the far trees, measured in the night after 26 December.
-  - Done when the pictures beside today's file are a yes, the far trees are made for this file, and both are measured together.
 
 ## Zones that aren't in the world yet
 
