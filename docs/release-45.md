@@ -20,9 +20,10 @@
 - **Pine Hollow draws less that nobody sees.** A tree has a coarser crown inside its full one, which its own shader hides up
   to a distance. Now such a crown isn't drawn at all as long as it is hidden. In the wood that is 14.4 M of the card's clocks
   instead of 15.1 M, about half a millisecond for each picture, and the picture is the same
-- **Pine Hollow's water runs on.** In 44 the waterfall got thinner and showed gaps after half an hour, and the river turned
-  to fine grain. The cure stood in the source and had never got into the zone's file. [? which of the two is cured, with
-  pictures at second 1800]
+- **Pine Hollow's water runs on.** The longer the page was open, the slower the waterfall fell: worked out, it lost a third
+  of its motion after half an hour and nine tenths after two hours. The river turned to fine grain where its way changes.
+  The cure stood in the source and had never got into the zone's file. Now it is in: at second 1800 the waterfall moves as
+  much as at minute 1, and the river looks as it did then. [? holds only with file 4ab862be, whose price is still open]
 - **Trunks, rocks and houses hide what stands behind them,** in the same picture and not one later. In the wood that takes
   off another 0.9 to 1.2 M of the card's clocks. Where it saves too little it turns itself off, and phones go without it.
   [? the price of all ten zones against 44.1]
