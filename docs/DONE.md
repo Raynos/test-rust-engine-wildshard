@@ -425,16 +425,20 @@ people to have it, it still needs the signing key.
       that opens the real window.\
       Proof: it starts on this Mac with the network off. For other Macs it
       needs a signing key, which only Jake can give.
-      On `870889d0`, the app on main, it isn't proven: with the network blocked
-      eight zones are right, then the app hung before Driftwood and never came
-      to the last two. The reason isn't found yet.
-      The start with the network off was right on `97ebdc73`, without a window
-      and with the world of release 42: with the network blocked for the app
+      On `2d6d8789` (`7b5eca5d` on main), with the world of release 44.1, 25
+      December, 20:54, without a window: with the network blocked for the app
       alone it starts from its own world, and all ten zones are there, one
-      place in each, 150 m flown, no error. The block was checked too: with it
-      a try at this Mac and one outside fail, without it both succeed.
-      Missing: the double click with its real window, all ten zones without a
-      network on the app on main, and for other Macs the signing key.
+      place in each, 150 m flown, no error, no failed shader. The longest
+      arrival was Cratefall with 19 seconds, on a busy Mac; the others took 2
+      to 9. The block was checked too: with it a try at this Mac and one
+      outside fail, without it both succeed, and with a block that blocks
+      nothing the check turns red.
+      The test flight goes through solid things, so three of the ten pictures
+      (Pine Hollow, Mossgate, Signal Dunes) are taken from under the land. On
+      `870889d0` the same run hung before Driftwood. A likely cause is cured
+      since (`7457ae29`), but it isn't shown yet that it was this one.
+      Missing: the double click with its real window, and for other Macs the
+      signing key.
 - [x] **It remembers** where you stood, as whom, the window and the settings.
       Proof: closed and opened again at five places, once by a crash.
       `870889d0`, with release 44's world: closed and started again at five
