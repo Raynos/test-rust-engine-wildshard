@@ -27,7 +27,8 @@ export default defineZone({
   zone.glow(0.9);
   const glow = zone.live('glowfen.glow', 0.2);
 
-  zone.ground(FEN.height, { step: 500 / 256, colour: FEN.colour, material: zone.travel ? surface(floor, {}, { name: 'fen-floor' }) : new THREE.MeshStandardMaterial({ name: 'fen-floor', vertexColors: true, roughness: 0.95 }), surface: 'mud' });
+  // By this name the ring of roads knows that its verges want the same mist: tools/world/src/ring.ts.
+  zone.ground(FEN.height, { step: 500 / 256, colour: FEN.colour, material: zone.travel ? surface(floor, {}, { name: 'land-and-verges' }) : new THREE.MeshStandardMaterial({ name: 'fen-floor', vertexColors: true, roughness: 0.95 }), surface: 'mud' });
   zone.part('water', water);
   zone.part('mangroves', (part) => mangroves(part, M, land));
   caps(zone, M, land);
