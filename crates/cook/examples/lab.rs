@@ -33,7 +33,7 @@ fn main() {
                 let mesh = Mesh::build(now.iter().copied());
                 let goal = Goal { budget: (error / STEP) as f64, color_tolerance: 0.12, target: None, enough: 0, reach: 0.0, aim: 0, fair: 0, stretch: 1.0, squares: [None; 2], whole: false, carry: true, rough: false, parts, faint: if error > 0.6 { 0.1 } else { 0.05 }, stays: error > 0.6, near: error < 0.6, tells: false, strip: 0.0, own: 0.0, least: 0.0, seen: 0.0, beads: 0.0, together: false };
                 let surfaces = [Surface { material: 0, space: 0, flags: 0 }];
-                if let Some(s) = simplify(&mesh, &surfaces, &|_| false, &|_| false, goal) {
+                if let Some(s) = simplify(&mesh, &surfaces, &|_| false, &|_| false, goal, &Default::default()) {
                     now = s.tris.iter().map(|t| t.map(|v| Vert { pos: s.pos[v as usize], ..mesh.verts[v as usize] })).collect();
                 }
                 let drawn: Vec<[Vec3; 3]> = now.iter().map(|t| t.map(|v| Vec3::from(v.pos.map(|c| c as f32)) * STEP + zero)).collect();

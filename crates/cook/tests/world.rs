@@ -106,7 +106,7 @@ fn a_world_of_new_zones_comes_in_pieces() {
     let was = format::world::World::parse(&was).expect("old world");
 
     let front = WorldFront::read(&file[..WorldFront::read(&file).expect("front").head.front_len as usize]).expect("front alone");
-    assert_eq!((front.cells.as_slice(), front.blocks.as_slice()), (was.cells, was.blocks));
+    assert_eq!((front.cells.as_slice(), front.blocks.len()), (was.cells, was.blocks.len()));
     let mut u = format::zone::Unpacker::default();
     for k in 0..2 {
         let zone = format::zone::ZoneFile::read(&new[k]).expect("zone");
@@ -120,7 +120,9 @@ fn a_world_of_new_zones_comes_in_pieces() {
         let e = front.entries().unwrap().get(front.kinds[k].piece as usize).expect("piece");
         let stored = &file[e.offset as usize..][..e.len as usize];
         let piece = front.piece(k, stored, &mut u).expect("piece");
-        assert!(piece.look == *zone.look && piece.look.far == was.far[k]);
+        // All but the far record, which is made anew.
+        assert!(zone.look.far == was.far[k] && piece.look.far != zone.look.far);
+        assert!(format::zone::Look { far: zone.look.far, ..piece.look } == *zone.look);
         assert!(front.piece(1 - k, stored, &mut u).is_err(), "another kind's piece");
     }
     // Any changed bit in the front is noticed, and none makes the reader panic.
@@ -159,4 +161,57 @@ fn old_and_new_zones_share_a_world() {
             assert_eq!((w.shards[k].name, w.shards[k].bounds_max), (was.shards[k].name, was.shards[k].bounds_max));
         }
     }
+}
+
+/// What stands in for a zone is one closed skin that meets its neighbours where the old one did, and no higher than the zone.
+#[test]
+fn a_far_record_is_a_calm_hill() {
+    use format::{world::unpack_far_triangle, worldfile::WorldFront};
+    use std::collections::{BTreeMap, BTreeSet};
+    let zones = [562.5, 500.0].map(|wide| ::cook::renew::renew(&zone("a", wide, [0.2, 0.5, 0.1, 1.0])).expect("new form").0);
+    let made = cook_world(&layout(4, 2, ",\"new_form\":true"), &zones).expect("world");
+    println!("{}", made.report);
+    let front = WorldFront::read(&made.file[..WorldFront::read(&made.file).expect("front").head.front_len as usize]).expect("front alone");
+    let mut u = format::zone::Unpacker::default();
+    for (k, reach) in [281.25f32, 250.0].into_iter().enumerate() {
+        let old = format::zone::ZoneFile::read(&zones[k]).expect("zone").look.far;
+        let e = front.entries().unwrap().get(front.kinds[k].piece as usize).expect("piece");
+        let far = front.piece(k, &made.file[e.offset as usize..][..e.len as usize], &mut u).expect("piece").look.far;
+        assert!(far != old && far.header.triangle_count <= old.header.triangle_count);
+        let border = |f: &format::world::FarRecord| -> BTreeSet<[u32; 3]> {
+            let used: BTreeSet<u32> = f.triangles().iter().flat_map(|&t| unpack_far_triangle(t).0).collect();
+            let all = used.into_iter().map(|v| f.points()[v as usize]);
+            all.filter(|p| f.position(p).into_iter().step_by(2).any(|v| (v.abs() - reach).abs() < 0.05)).map(|p| p.pos()).collect()
+        };
+        assert!(border(&far).len() >= 4 && border(&far).is_subset(&border(&old)), "zone {k} meets its neighbours elsewhere");
+        // The land under it is whole: every edge has two triangles, but for those along the border.
+        let mut edges: BTreeMap<[u32; 2], u32> = BTreeMap::new();
+        let mut seen = 0.0;
+        for &t in far.triangles() {
+            let v = unpack_far_triangle(t).0;
+            let p = v.map(|v| far.position(&far.points()[v as usize]));
+            seen += ((p[2][0] - p[0][0]) * (p[1][2] - p[0][2]) - (p[1][0] - p[0][0]) * (p[2][2] - p[0][2])) / 2.0;
+            for (a, b) in [(0, 1), (1, 2), (2, 0)] {
+                *edges.entry([v[a].min(v[b]), v[a].max(v[b])]).or_default() += 1;
+            }
+        }
+        for (e, n) in &edges {
+            let [a, b] = e.map(|v| far.position(&far.points()[v as usize]));
+            let rim = [0, 2].into_iter().any(|k| (a[k].abs() - reach).abs() < 0.05 && a[k] == b[k]);
+            assert_eq!(*n, if rim { 1 } else { 2 }, "zone {k}: a hole or a loose triangle at {a:?} {b:?}");
+        }
+        assert!((seen / (4.0 * reach * reach) - 1.0).abs() < 0.001, "zone {k}: {seen} square metres");
+        let high = far.points().iter().map(|p| far.position(p)[1]).fold(f32::MIN, f32::max);
+        assert!((40.0..=53.3).contains(&high), "zone {k}: its tower is {high} m high");
+        let s = far.header.sphere;
+        for p in far.points() {
+            let q = far.position(p);
+            assert!((0..3).map(|k| (q[k] - s[k]).powi(2)).sum::<f32>().sqrt() <= s[3] + 0.01, "a point outside its ball");
+        }
+    }
+    // No zone is lost in the coarser pictures either.
+
+    let share = area(&front.super_blocks[0]) / (81.0 * 562.5 * 562.5);
+    println!("the 9 x 9 block keeps {:.1}% of the land", share * 100.0);
+    assert!((share - 1.0).abs() < 0.01);
 }

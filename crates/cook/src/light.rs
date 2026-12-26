@@ -39,6 +39,8 @@ pub struct Shade {
     sky: Vec<Vec3>,
     /// For each space, how far from a point the sun's rays start: metres along its normal, and then towards the sun.
     offsets: Vec<[f32; 2]>,
+    /// For each space, how far towards the sun something may stand and still throw its shadow on a point: `reaching`.
+    reaches: Vec<Option<f32>>,
 }
 
 /// What stands in one space.
@@ -75,6 +77,8 @@ struct Node {
 pub const SKY_RAYS: usize = 48;
 const SKY_REACH: f32 = 250.0;
 const SUN_REACH: f32 = 2_000.0;
+/// From this share of a space's own reach on, shadows fade.
+const FADES_FROM: f32 = 0.8;
 /// Metres off a face where rays start, so that it doesn't shade itself.
 const LIFT: f32 = 0.02;
 
@@ -100,12 +104,36 @@ impl Shade {
                 Vec3::new(r * a.cos(), y, r * a.sin())
             })
             .collect();
-        Self { meshes, spaces, sky, offsets }
+        Self { meshes, spaces, sky, offsets, reaches: vec![] }
     }
 
-    /// `sun`: whether the light comes from there, which some things let through.
-    fn blocked(&self, space: usize, origin: Vec3, dir: Vec3, sun: bool, but: Option<&Instead>) -> bool {
-        let far = if sun { SUN_REACH } else { SKY_REACH };
+    /// Shadows only reach so many metres in a space that has a number here, as in the shadow picture of a room.
+    pub fn reaching(mut self, reaches: Vec<Option<f32>>) -> Self {
+        self.reaches = reaches;
+        self
+    }
+
+    /// How much of one ray of the sun gets through where shadows end after `reach` metres: all of it past what stands
+    /// further off, none past what stands nearer than `FADES_FROM` of that, and in between the more the further off.
+    fn passes(&self, space: usize, origin: Vec3, dir: Vec3, reach: f32, but: Option<&Instead>) -> f32 {
+        let within = |far: f32| self.blocked(space, origin, dir, far, true, but);
+        let (mut near, mut far) = (reach * FADES_FROM, reach);
+        if !within(far) {
+            return 1.0;
+        }
+        if within(near) {
+            return 0.0;
+        }
+        // What stands nearest lies between the two. Eight halvings find it to a tenth of a metre.
+        for _ in 0..8 {
+            let mid = (near + far) / 2.0;
+            if within(mid) { far = mid } else { near = mid }
+        }
+        (far / reach - FADES_FROM) / (1.0 - FADES_FROM)
+    }
+
+    /// By something nearer than `far`. `sun`: whether the light comes from there, which some things let through.
+    fn blocked(&self, space: usize, origin: Vec3, dir: Vec3, far: f32, sun: bool, but: Option<&Instead>) -> bool {
         let Some(s) = self.spaces.get(space) else { return false };
         let inv = dir.recip();
         let mut stack = [0u32; 64];
@@ -170,10 +198,14 @@ impl Shade {
             let [out, along] = self.offsets.get(space).copied().unwrap_or_default();
             let start = if along > 0.0 { normal * out.max(LIFT) + sun * along } else { normal * out.max(LIFT) };
             let n = spots.len().max(4);
+            let reach = self.reaches.get(space).copied().flatten();
             for k in 0..n {
                 let a = k as f32 * 2.4;
                 let d = (sun + (side * a.cos() + up * a.sin()) * 0.012).normalize();
-                if !self.blocked(space, spots[k % spots.len()] + start, d, true, but) {
+                let from = spots[k % spots.len()] + start;
+                if let Some(reach) = reach {
+                    lit += self.passes(space, from, d, reach, but) / n as f32;
+                } else if !self.blocked(space, from, d, SUN_REACH, true, but) {
                     lit += 1.0 / n as f32;
                 }
             }
@@ -183,7 +215,7 @@ impl Shade {
             let w = d.dot(normal);
             if w > 0.05 {
                 all += w;
-                if !self.blocked(space, spots[k % spots.len()] + lift, d, false, but) {
+                if !self.blocked(space, spots[k % spots.len()] + lift, d, SKY_REACH, false, but) {
                     open += w;
                 }
             }
@@ -336,6 +368,28 @@ mod tests {
             }
         }
         (sunny, all, deep)
+    }
+
+    /// A wall 100 m away, 80 m high, and points on the ground whose rays to the sun, which stands at 45 degrees, meet it.
+    #[test]
+    fn a_shadow_ends_where_the_sun_reaches_no_further_and_fades_before() {
+        let wall = [Vec3::new(100.0, 0.0, -500.0), Vec3::new(101.0, 80.0, 500.0)];
+        let sun = Some(Vec3::new(1.0, 1.0, 0.0).normalize());
+        // `x`: metres before the wall, so its face is met after x times the root of 2.
+        let lit = |reach: Option<f32>, x: f32| shade(&[wall], [0.0; 2]).reaching(vec![reach]).at(0, &[Vec3::new(100.0 - x, 0.0, 0.0)], Vec3::Y, sun);
+        for x in [5.0, 30.0, 60.0, 75.0] {
+            assert_eq!(lit(None, x)[0], 0.0, "{x} m before it, in a shadow without an end");
+            assert_eq!(lit(None, x)[1], lit(Some(70.0), x)[1], "the sky's light stays as it is");
+        }
+        let far = 70.0 / 2f32.sqrt();
+        assert_eq!(lit(Some(70.0), far * 0.7)[0], 0.0, "nearer than where it fades");
+        assert!(lit(Some(70.0), far * 1.05)[0] > 0.999, "past its end");
+        // In between it gets lighter step by step, and never by much at once.
+        let steps: Vec<f32> = (0..=40).map(|i| lit(Some(70.0), far * (0.76 + i as f32 * 0.007))[0]).collect();
+        assert!(steps[0] == 0.0 && steps[40] > 0.999, "{steps:?}");
+        assert!(steps.windows(2).all(|w| w[1] >= w[0] - 1e-4 && w[1] - w[0] < 0.08), "{steps:?}");
+        // Past the shadow of the top there was sun before, and there is now.
+        assert_eq!(lit(None, 90.0)[0].to_bits(), lit(Some(70.0), 90.0)[0].to_bits());
     }
 
     /// A room that asks for its shade nearly a metre on towards the sun sees through a thin roof just below it. So does

@@ -3,7 +3,7 @@
 import { Matrix4, Vector3, type BufferGeometry } from 'three';
 
 /** Rays to the sky from a point, metres off the surface, and how far shade reaches: the cook's own numbers. */
-export const RAYS = 48, LIFT = .02, SKY_REACH = 250, SUN_REACH = 2000;
+export const RAYS = 48, LIFT = .02, SKY_REACH = 250, SUN_REACH = 2000, FADES_FROM = .8;
 /** Evenly spread directions, the same at every point. */
 export const SKY: readonly Vector3[] = Array.from({ length: RAYS }, (_, i) => { const y = 1 - (i + .5) * 2 / RAYS, r = Math.sqrt(1 - y * y); return new Vector3(r * Math.cos(i * 2.399963), y, r * Math.sin(i * 2.399963)); });
 /** Four rays in a narrow cone round the sun, whose edge makes shadows a little soft. */
@@ -12,13 +12,21 @@ export function sunRays(sun: Vector3): Vector3[] {
   return [0, 1, 2, 3].map((k) => to.clone().addScaledVector(side, Math.cos(k * 2.4) * .012).addScaledVector(up, Math.sin(k * 2.4) * .012).normalize());
 }
 /** Where the sun's rays start from a surface: so far out along its normal, and so much on towards the sun. */
-export interface Start { lift: number; on: Vector3 }
+export interface Start { lift: number; on: Vector3; /** Metres in which things throw their shadow, if the sun says so. */ reach?: number }
 /** Without an offset of the sun's own it is the cook's 2 cm, and an offset is never less than that. */
 export const startOf = (sun?: Vector3, offset?: { normal: number; along: number }): Start => ({ lift: Math.max(LIFT, offset?.normal ?? 0), on: sun ? sun.clone().normalize().multiplyScalar(offset?.along ?? 0) : new Vector3() });
 const NEAR = startOf();
+/** How much of one ray of the sun gets past what stands around: all of it, none, or a part where the sun's own reach ends (`passes` in light.rs). */
+export function passes(shades: Shades, p: Vector3, d: Vector3, reach?: number, but = -1): number {
+  const within = (far: number): boolean => shades.blocked(p, d, far, but, true);
+  if (reach === undefined) return within(SUN_REACH) ? 0 : 1;
+  if (!within(reach)) return 1; let near = reach * FADES_FROM, far = reach; if (within(near)) return 0;
+  for (let i = 0; i < 8; i++) { const mid = (near + far) / 2; if (within(mid)) far = mid; else near = mid; }
+  return (far / reach - FADES_FROM) / (1 - FADES_FROM);
+}
 /** The share of the sun, 0 to 1, that reaches a point just over a surface. `spots` lie closely round it. */
-export function sunAt(shades: Shades, spots: readonly Vector3[], n: Vector3, rays: readonly Vector3[], p = new Vector3(), { lift, on }: Start = NEAR): number {
-  let lit = 0; rays.forEach((d, k) => { if (!shades.blocked(p.copy(spots[k % spots.length]).addScaledVector(n, lift).add(on), d, SUN_REACH, -1)) lit++; }); return lit / rays.length;
+export function sunAt(shades: Shades, spots: readonly Vector3[], n: Vector3, rays: readonly Vector3[], p = new Vector3(), { lift, on, reach }: Start = NEAR): number {
+  let lit = 0; rays.forEach((d, k) => { lit += passes(shades, p.copy(spots[k % spots.length]).addScaledVector(n, lift).add(on), d, reach); }); return lit / rays.length;
 }
 /** The share of the sky, 0 to 1. */
 export function skyAt(shades: Shades, spots: readonly Vector3[], n: Vector3, p = new Vector3()): number {
@@ -91,10 +99,10 @@ export class Shades {
     });
     return back;
   }
-  /** Whether anything stands in the way from `p` along `d`, leaving out one caster by its number. As far as `SUN_REACH` it is the sun that is asked for. */
-  blocked(p: Vector3, d: Vector3, reach: number, but: number): boolean {
+  /** Whether anything stands in the way from `p` along `d`, leaving out one caster by its number. `sun`: whether it is the sun that is asked for, which some things let through. */
+  blocked(p: Vector3, d: Vector3, reach: number, but: number, sun = false): boolean {
     return meets(this.top, p.x, p.y, p.z, d.x, d.y, d.z, reach, this.outer, (i) => {
-      const { shape, back: m, casts } = this.casters[i]; if (i === but || !m.length || !casts && reach === SUN_REACH) return false;
+      const { shape, back: m, casts } = this.casters[i]; if (i === but || !m.length || !casts && sun) return false;
       const x = m[0] * p.x + m[4] * p.y + m[8] * p.z + m[12], y = m[1] * p.x + m[5] * p.y + m[9] * p.z + m[13], z = m[2] * p.x + m[6] * p.y + m[10] * p.z + m[14];
       const dx = m[0] * d.x + m[4] * d.y + m[8] * d.z, dy = m[1] * d.x + m[5] * d.y + m[9] * d.z, dz = m[2] * d.x + m[6] * d.y + m[10] * d.z, T = shape.at;
       return meets(shape.tree, x, y, z, dx, dy, dz, reach, this.inner, (t) => { const h = cross(T, t * 9, x, y, z, dx, dy, dz); return !!h && h.far < reach; });

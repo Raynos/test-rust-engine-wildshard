@@ -275,13 +275,15 @@ pub fn sources_of(pack: &[u8]) -> Result<Vec<crate::picture::Texels>> {
     let pack = Pack::read(pack)?;
     Ok(sources(&Pictures::new(&pack)?, &pack))
 }
+/// A picture of colours that is as wide as this and doesn't repeat lies over land.
+const LAND: usize = 2048;
 /// The texels of every tile of a zone, in the order of its file.
 pub fn sources(pictures: &Pictures, pack: &Pack) -> Vec<crate::picture::Texels> {
     let sheets = cut(pictures, pack, &mut ShardParts::default());
     let one = |s: &Sheet| {
         let p = &pictures.0[s.texture];
         let (source, used) = p.texels(s);
-        crate::picture::Texels { source, used, opacity: p.srgb, exact: p.exact }
+        crate::picture::Texels { source, used, opacity: p.srgb, exact: p.exact, land: p.srgb && !p.repeat && p.mips[0].w.min(p.mips[0].h) >= LAND }
     };
     sheets.par_iter().map(one).collect()
 }
