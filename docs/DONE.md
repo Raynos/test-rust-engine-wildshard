@@ -196,8 +196,11 @@ have release 42's files, byte for byte. A number from an older release says so.
       Cratefall, none in Sky Reach. 37 of the 64 points in Sky Reach have no
       land under them and count all the same.
       Sideways this was too strict: it counted with 960 rows of the picture,
-      and the page draws 830 there. Those views are being counted again;
-      upright the numbers stand.
+      and the page draws 830 there. Those views are being counted again.
+      Upright the numbers stand: 38 of 14,592 views are under 60%, the lowest
+      at 39%, all in Sky Reach. Broken on purpose, by taking away one rule,
+      zones that are right turned red: upright, in one cell each, 40 of 768
+      views in Brasscap and 12 in Cratefall, but none in Pine Hollow.
       On the page, at the card, 12 seconds of standing still at five of the bad
       views in Sky Reach: with today's streaming 39 to 51% at four of them and
       12% at the fifth. With the cure planned for release 45 the four sideways
