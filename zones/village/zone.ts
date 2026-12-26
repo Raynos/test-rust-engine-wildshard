@@ -44,7 +44,7 @@ export default defineZone({
     'birds, butterflies and drifting seeds: left out; the smoke is one ribbon over each chimney, not puffs',
     'animals: hens and sheep stand still; in the trailer hens peck and sheep shift their weight',
     'houses: a tenth of the triangles; most straws of a roof are painted, the loose ones are fewer and gone from 60 m on; walls and roofs coarser',
-    'trees: about a third of the leaves near to, each bigger by the same measure; the apples are gone',
+    'trees: all leaves only on oaks, lindens and poplars within 30 m of a road or a path; else about a third of them near to, each bigger by the same measure; the apples are gone',
     'grass: a blade no longer leans with its neighbours; tufts share a height instead, and a steady wind leans them all',
     'relief: fine bumps on stone, wood and earth are shades of colour, not dents that catch the light',
     'table: the nine stones are plain slabs with a faint glow; their carved signs and the way they wake are gone',
