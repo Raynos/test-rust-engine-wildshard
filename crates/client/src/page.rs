@@ -310,6 +310,7 @@ impl Page {
                 "water",
                 Some(now(Now::WaterHere)).filter(|h| *h > -1e5).into(),
             ),
+            ("lifted", now(Now::Lifted).into()),
             ("people", (now(Now::Others) + 1.0).into()),
         ])
         .into()

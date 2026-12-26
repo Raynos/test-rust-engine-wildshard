@@ -18,7 +18,7 @@ use format::{
     MAX_CLUSTER_TRIANGLES, Mover, NONE, PAGE_SIZE, PageEntry, PageHeader, PageLimits, Point, Shard,
     Space, Tables, U64, cluster_flags, material_flags, page_kind, tag,
 };
-use gpu::rows::{LampRow, MaterialRow, ModelRow, PageUse, PartShape, PlacedRow, SKIP};
+use gpu::rows::{LampRow, MaterialRow, ModelRow, PageUse, PartShape, PlacedRow, SKIP, ZoneRow};
 use gpu::wgsl::{self, GROUP_SIZE, Variant, ZoneShader};
 use stream::meta::{MAX_PAGES, MAX_PARENTS, MAX_TEX};
 use stream::nearest::Stands;
@@ -122,6 +122,20 @@ pub struct Look {
     pub variant: u32,
     /// `PlacedRow::bits` without the draw list.
     pub bits: u32,
+}
+
+/// `bounds` is the box round the whole zone.
+pub fn space_row(s: &format::Space, bounds: &[f32; 6]) -> ZoneRow {
+    const FIXED: usize = std::mem::offset_of!(ZoneRow, box_min);
+    let [a, b, c, d, e, f] = *bounds;
+    let mut row = ZoneRow {
+        box_min: [a, b, c, 0.0],
+        box_max: [d, e, f, 0.0],
+        sun_fog: s.sun_fog,
+        ..Default::default()
+    };
+    bytemuck::bytes_of_mut(&mut row)[..FIXED].copy_from_slice(&bytemuck::bytes_of(s)[..FIXED]);
+    row
 }
 
 /// The small facts about a zone that stay loaded while it is near.
@@ -1143,6 +1157,9 @@ fn far_page(
 #[cfg(test)]
 #[path = "zone_cut_test.rs"]
 mod cut_test;
+#[cfg(test)]
+#[path = "zone_sea_test.rs"]
+mod sea_test;
 #[cfg(test)]
 mod tests {
     use super::*;

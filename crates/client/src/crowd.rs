@@ -163,8 +163,9 @@ pub struct Mounted<'a> {
     pub shows: f32,
     pub player: &'a Player,
     pub round: f32,
-    /// It floats on water.
+    /// It floats on water, and the waves have lifted `at` so many metres.
     pub floats: bool,
+    pub lifted: f32,
 }
 
 /// One of the places for the nearest.
@@ -522,6 +523,7 @@ impl Others {
                     player,
                     round: steed.round,
                     floats: steed.mount.water == OnWater::Floats,
+                    lifted: under.floats,
                 };
                 each(place, mounted);
             }

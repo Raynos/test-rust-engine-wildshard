@@ -309,6 +309,7 @@ impl Company {
                 to_sun,
                 shows: n.shows,
                 board: if n.rides { DIPS } else { 0.0 },
+                lifted: 0.0,
                 part: n.part,
                 other: true,
             };
@@ -344,6 +345,7 @@ impl Company {
                 shows: m.shows,
                 // What floats is over water too, and between two waves that is below it.
                 board: if m.floats { DIPS } else { 0.0 },
+                lifted: m.lifted,
                 part: Part::ALL,
                 other: true,
             };

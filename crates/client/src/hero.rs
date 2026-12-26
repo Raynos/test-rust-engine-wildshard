@@ -427,6 +427,11 @@ impl Walks {
         })
     }
 
+    /// Metres that the waves lift whoever is on foot or rides, as drawn.
+    pub fn lifted(&self) -> f32 {
+        self.now.as_ref().map_or(0.0, |n| n.floats)
+    }
+
     /// The height of the water around whoever is on foot, in metres of the zone's cell.
     pub fn water(&self, r: &Renderer) -> Option<f32> {
         let who = self.now.as_ref()?.worn.who();
@@ -587,11 +592,11 @@ impl Walks {
         now.floats = floats(now.floats, off, dt);
         // Not into the ground or a jetty.
         let lift = Vec3::Y * now.floats;
-        let part = match o.feet.sweep(0.25, swims_at + Vec3::Y * 0.9, lift) {
+        let part_up = match o.feet.sweep(0.25, swims_at + Vec3::Y * 0.9, lift) {
             Some(hit) if now.floats != 0.0 => hit.part,
             _ => 1.0,
         };
-        let feet = feet.moved(lift * part);
+        let feet = feet.moved(lift * part_up);
         if afloat {
             let climbs = (now.floats - was) / dt.max(1e-3);
             (self.horse.under).goes_with_waves(feet, climbs, motion.velocity, dt);
@@ -659,7 +664,13 @@ impl Walks {
                 feet_lit,
                 to_sun,
                 shows: shot.shows,
-                board: if player.rides() { DIPS } else { 0.0 },
+                board: match (player.rides(), afloat) {
+                    (true, _) => DIPS,
+                    // The still water is at their feet, or a little below.
+                    (_, true) => -DIPS,
+                    _ => 0.0,
+                },
+                lifted: lift.y * part_up,
                 part,
                 other: false,
             };
@@ -687,6 +698,7 @@ impl Walks {
                     to_sun,
                     shows: shown * self.horse.under.shows,
                     board: 0.0,
+                    lifted: 0.0,
                     part: Part::ALL,
                     other: false,
                 };

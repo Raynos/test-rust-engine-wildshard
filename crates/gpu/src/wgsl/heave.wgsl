@@ -13,14 +13,14 @@ fn heave_across(a: vec2f, b: vec2f) -> f32 { return a.x * b.y - a.y * b.x; }
 @compute @workgroup_size(1) fn heave() {
   let wet = atomicLoad(&heave_found[HEAVE_WET]);
   if (wet == NONE) { return; }
-  let id = wet & 0x7ffffu;
+  let id = ((wet & 127u) << 12u) | ((wet >> 7u) & 0xfffu);   // `hero_wet`
   let seen = ws_seen[id];
   // Some frames ago the water here was on the list that this module draws. Now it may be another one.
   let list = bitcast<vec4u>(heave_hero[5]).z;
   if ((seen.bits & 8u) == 0u || ((seen.bits >> 4u) & 0x3ffu) + 1u != list) { return; }
   // Two waters equally high there may have left the triangle of the other one. Then this frame does without.
   let which = atomicLoad(&heave_found[HEAVE_TRI]);
-  if (((which ^ (wet << 7u)) & 0x7ff80u) != 0u) { return; }
+  if (((which ^ wet) & 0x7ff80u) != 0u) { return; }
   let c = ws_cluster(seen.cluster);
   let tri = ws_pages[c.triangles_at + (which & 127u)];
   var p: array<vec3f, 3>;

@@ -16,8 +16,8 @@ struct SeenLists { rows: array<u32, 256>, seen: u32, lost: u32 }
 // `cluster`: how far down, 0 if its lamps are the body's already, then its place in `ws_seen`, which is another in
 // every frame: where two clusters meet, the lamps would take turns. `water`: how far up, in millimetres. Under a
 // board the highest water counts: how far it is below the most that water may be up.
-// `wet`: the same height, coarser, << 19, and that water's place in `ws_seen`. `tri`: that height again, 12 bits of the
-// place, and which triangle of it. `waves`: metres from the feet up to where its own shader draws it, as a float: heave.wgsl.
+// `wet`: the same height, coarser, << 19, and that water's place in `ws_seen`, its last 12 bits first. `tri`: that height
+// again, those 12 bits, and which triangle of it. So of two waters that meet right here, both name the same one. `waves`: metres from the feet up to where its own shader draws it, as a float: heave.wgsl.
 struct Found { light: array<atomic<u32>, POINTS>, cluster: atomic<u32>, water: atomic<u32>, wet: atomic<u32>, tri: atomic<u32>, waves: atomic<u32> }
 // The triangles that the shadow may fall on, as an indirect draw and then its corners, as in `fill`.
 struct FallsOn { corners: atomic<u32>, copies: u32, first: u32, first_copy: u32, list: array<u32> }
@@ -35,6 +35,8 @@ const BLENDED = 16u;
 const MIRROR = 0x8000u;
 const WADES = array(1.7, 3.0);
 const NO_WATER = -1e6;
+
+fn hero_wet(id: u32) -> u32 { return ((id & 0xfffu) << 7u) | (id >> 12u); }
 
 fn hero_point(i: u32) -> vec2f {
   if (i == 0u) { return vec2f(0.0); }
@@ -66,9 +68,11 @@ fn find(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) threa
   let radius = c.radius * sqrt(max(dot(sx, sx), max(dot(sy, sy), dot(sz, sz))));
   if (wet) {
     let most = WADES[select(0u, 1u, mirror)];
-    let board = hero.sky.w > 0.0;
-    let least = select(0.1, -hero.sky.w, board);
-    if (length(away.xz) > radius || away.y + radius < least || away.y - radius > most) { return; }
+    let board = hero.sky.w != 0.0;
+    let least = select(0.1, -abs(hero.sky.w), board);
+    // Heights here count from where the feet would be without waves.
+    let lifted = bitcast<f32>(hero.place.w);
+    if (length(away.xz) > radius || away.y + lifted + radius < least || away.y + lifted - radius > most) { return; }
     let weight = f32(seen.material >> 16u) / 65535.0;
     for (var t = 0u; t < min(c.triangles, 96u); t++) {
       let tri = ws_pages[c.triangles_at + t];
@@ -80,12 +84,12 @@ fn find(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) threa
       let area = hero_across(q.xz, r.xz);
       let u = hero_across(-p.xz, r.xz) / area;
       let v = hero_across(q.xz, -p.xz) / area;
-      let high = p.y + q.y * u + r.y * v;
+      let high = p.y + q.y * u + r.y * v + lifted;
       if (u < 0.0 || v < 0.0 || u + v > 1.0 || high < least || high > most) { continue; }
       let off = select(high, WADES[1] - high, board);
       atomicMin(&hero_found.water, u32(off * 1000.0));
       let coarse = min(u32(off * 500.0), 8190u) << SEEN_BITS;
-      atomicMin(&hero_found.wet, coarse | id);
+      atomicMin(&hero_found.wet, coarse | hero_wet(id));
       atomicMin(&hero_found.tri, coarse | ((id & 0xfffu) << 7u) | t);
     }
     return;
@@ -158,10 +162,10 @@ fn keep() {
   let waves = atomicExchange(&hero_found.waves, NONE);
   if (high != NONE) {
     let up = f32(high) / 1000.0;
-    let calm = select(up, WADES[1] - up, hero.sky.w > 0.0);
+    let calm = select(up, WADES[1] - up, hero.sky.w != 0.0) - bitcast<f32>(hero.place.w);
     hero_light.water.x = hero.at.y + select(calm, bitcast<f32>(waves), waves != NONE);
     // Whose shader has to be asked for its waves: 1 + the draw list, or 0.
-    let bits = ws_seen[wet & (OTHER - 1u)].bits;
+    let bits = ws_seen[((wet & 127u) << 12u) | ((wet >> 7u) & 0xfffu)].bits;
     hero_light.water.y = f32(select(0u, ((bits >> 4u) & 0x3ffu) + 1u, (bits & 8u) != 0u));
   } else if (middle != NONE) {
     hero_light.water = vec4f(NO_WATER, 0.0, 0.0, 0.0);

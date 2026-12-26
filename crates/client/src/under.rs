@@ -53,7 +53,7 @@ pub struct Under {
     helm: f32,
     pub sail: f32,
     /// Metres that it is over the still water, with the waves.
-    floats: f32,
+    pub floats: f32,
     lifts: f32,
     /// Where it was last, for as long as it fades, and which way it looks.
     pub stands: Option<(WorldPos, f32)>,

@@ -97,8 +97,12 @@ pub struct Stand {
     pub to_sun: Vec3,
     /// How much of it to draw, 0 to 1.
     pub shows: f32,
-    /// On its board, which hovers over water too: water is looked for so many metres below. 0: on foot.
+    /// On its board, which hovers over water too: water is looked for so many metres below. 0: on foot. Less than 0: it
+    /// sits in a boat, where water is looked for as far below, and has no board.
     pub board: f32,
+    /// How many metres of `feet` the waves have lifted it. Water is looked for from where it would stand without them,
+    /// or in a deep trough the still water would be out of reach, and the body would never come up again.
+    pub lifted: f32,
     pub part: Part,
     /// Somebody else, who changes into one of the crowd and back (`crowd.rs`).
     pub other: bool,
@@ -176,7 +180,7 @@ impl HeroRow {
         self.sky = [s.light[1], s.follow, s.feet_lit as u8 as f32, s.board];
         self.sun = s.to_sun.extend(s.part.shade).into();
         self.change = [s.part.from, s.part.to, s.part.colours, s.part.light];
-        self.place = [s.space, s.other as u32, 0, 0];
+        self.place = [s.space, s.other as u32, 0, s.lifted.to_bits()];
     }
 
     /// 1 + the draw list of the water around it, if its own shader moves that, or 0. After `stand`.

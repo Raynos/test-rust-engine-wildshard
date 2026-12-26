@@ -319,6 +319,8 @@ pub enum Now {
     WalkRescued,
     /// How high the card found the water around the hero, in metres of the cell, or less than -1e5.
     WaterHere,
+    /// Metres that the waves lift the hero as drawn, or what the hero rides.
+    Lifted,
     Stands,
     /// On the hoverboard.
     Rides,

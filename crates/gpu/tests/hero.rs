@@ -504,6 +504,7 @@ fn stand(yaw: f32, shows: f32) -> (Stand, Quat) {
         feet_lit: true,
         shows,
         board: 0.0,
+        lifted: 0.0,
         part: Part::ALL,
         other: false,
     };
@@ -1231,6 +1232,32 @@ fn the_water_round_the_body_is_found() {
 /// Water that its zone's own shader lifts: by half a metre at the middle, and by 0.1 m more for each metre to the east.
 const LIFTS: &str = "fn move_water(v: VertexIn, m: MaterialRow, z: ZoneRow) -> vec3f { return vec3f(0.0, 0.5 + 0.1 * v.pos.x, 0.0); }
 fn surface_water(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface { return Surface(vec3f(0.1), 1.0, p.nrm, 1.0, vec3f(0.0), 0.0, 0.0); }";
+
+/// Waves of 1.4 m from top to bottom, by the clock alone.
+const ROLLS: &str = "fn move_water(v: VertexIn, m: MaterialRow, z: ZoneRow) -> vec3f { return vec3f(0.0, -0.7, 0.0); }
+fn surface_water(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface { return Surface(vec3f(0.1), 1.0, p.nrm, 1.0, vec3f(0.0), 0.0, 0.0); }";
+
+#[test]
+fn whoever_the_waves_took_down_or_up_still_finds_the_water() {
+    // Somebody who swims has the still water 1.4 m over their feet, and somebody in a boat 5 cm below.
+    for (still, board, lifted) in [(1.4, 0.0, -0.7), (1.4, 0.0, 1.35), (-0.05, -DIPS, -0.7), (-0.05, -DIPS, 0.7)] {
+        let at = Stand {
+            from_camera: Vec3::new(1.0, -2.0 + lifted, 0.0),
+            feet: Vec3::new(3.0, 1.0 + lifted, -7.0),
+            board,
+            lifted,
+            ..stand(0.0, 1.0).0
+        };
+        // No ground is in reach, as over the deep sea.
+        let ask = |lifts| ground_light_with(&[], Some(still - 2.0), &[at], lifts);
+        let Some(calm) = ask(None) else {
+            return eprintln!("no graphics card here: nothing checked");
+        };
+        assert!((calm[0].2 - 1.0 - still).abs() < 0.01, "{still} {lifted}: {}", calm[0].2);
+        let drawn = ask(Some((ROLLS, LIST))).unwrap()[0].2;
+        assert!((drawn - 1.0 - still + 0.7).abs() < 0.01, "{still} {lifted}: {drawn}");
+    }
+}
 
 #[test]
 fn water_is_as_high_as_its_own_shader_draws_it() {
