@@ -1,0 +1,200 @@
+// One run on the real iPhone: opens the page that serve.ts hands out, stands, flies and walks in some zones, and says
+// how much memory it took, how many pictures a second came, how long the start was, and where it ended if it did.
+//
+//   PHONE_QUEUE=<phone-queue.mjs> node tools/iphone/run.ts                      the Village alone, about a minute
+//   ... run.ts --zones village,pine-hollow,sky-reach,brasscap                    the whole tour
+//   ... run.ts --query 'pools=tiny&hiding=0' --name tiny                         the page's own options, and a name
+//
+// The phone is shared. A run started by hand only puts itself into the phone's queue, whose keeper cools the phone, holds
+// its lock, starts this file again and parks Safari afterwards. The page is silent: its volume is 0 before its first line
+// runs, and it takes this for a test tool, which gets no music at all.
+import { execFile, spawnSync } from "node:child_process";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
+import { parseArgs } from "node:util";
+import { connect, Gone, openSafari, type Page, phone } from "./inspector.ts";
+import { ended, type Memory, type Sample, watchMemory } from "./phone-memory.ts";
+import { served } from "./serve.ts";
+
+const ROOT = resolve(import.meta.dirname, "../..");
+const { values: o } = parseArgs({ options: {
+  zones: { type: "string", default: "village" }, query: { type: "string", default: "" }, name: { type: "string", default: "run" },
+  out: { type: "string" }, seconds: { type: "string", default: "8" }, start: { type: "string", default: "180" }, does: { type: "string", default: "stand,fly,walk" },
+} });
+const zones = o.zones.split(","), secs = Number(o.seconds), does = o.does.split(",");
+const out = resolve(ROOT, o.out ?? join("out/iphone", `${new Date().toISOString().slice(5, 19).replace(/[-:]/g, "").replace("T", "-")}-${o.name}`));
+
+/** Where the camera stands in each zone: the good spots of web/menu.js. */
+const SPOTS: Record<string, number[]> = Object.fromEntries([...readFileSync(join(ROOT, "web/menu.js"), "utf8").split("const SPOTS")[1]!.split("};")[0]!
+  .matchAll(/"?([a-z-]+)"?: \[([^\]]+)\]/g)].map((m) => [m[1]!, m[2]!.split(",").map(Number)]));
+
+/** For each kind of zone the cell nearest to the middle, from the start of the world's file. */
+function cells(file: string): Record<string, [number, number]> {
+  const b = readFileSync(file), text = (at: number, n: number) => b.toString("utf8", at, at + n).replace(/\0.*$/s, "");
+  const table = (name: string) => {
+    for (let at = 128; at < b.readUInt32LE(12); at += 32) if (text(at, 4) === name) return { stride: b.readUInt32LE(at + 4), from: b.readUInt32LE(at + 8), rows: b.readUInt32LE(at + 12) };
+    throw new Error(`${file} has no ${name}`);
+  };
+  const kinds = table("SHRD"), places = table("CELL"), side = Math.round(Math.sqrt(places.rows)), half = side >> 1;
+  const best: Record<string, [number, number]> = {}, far = (c: [number, number]) => c[0] ** 2 + c[1] ** 2;
+  for (let i = 0; i < places.rows; i++) {
+    const kind = b.readUInt32LE(places.from + i * places.stride);
+    if (kind >= kinds.rows) continue;
+    const name = text(kinds.from + kind * kinds.stride + 40, 40).split(".")[0]!, at: [number, number] = [i % side - half, Math.floor(i / side) - half];
+    if (!best[name] || far(at) < far(best[name])) best[name] = at;
+  }
+  return best;
+}
+
+/** What stands before the page's first line. */
+const BEFORE = `
+  try { localStorage.setItem("engine2-settings", JSON.stringify({ ...JSON.parse(localStorage.getItem("engine2-settings") ?? "{}"), music: 0, numbers: false })); } catch {}
+  Object.defineProperty(navigator, "webdriver", { get: () => true });`;
+
+/** A round of ${secs} s and more at 40 m/s, 25 m over the spot, always looking ahead. */
+function round([cx, cz]: [number, number], [x, y, z]: number[]) {
+  const r = 90, lap = (2 * Math.PI * r) / 40, steps = 48;
+  const poses = Array.from({ length: steps + 1 }, (_, i) => {
+    const a = (i / steps) * 2 * Math.PI;
+    return [(i / steps) * lap, cx, cz, x! + r * (Math.cos(a) - 1), y! + 25, z! - r * Math.sin(a), a, -0.15];
+  });
+  return { name: "round", poses, laps: 50, lapSeconds: lap };
+}
+
+interface Step { what: string; from: number; to: number; fps?: number; numbers?: Record<string, unknown> }
+const steps: Step[] = [], notes: string[] = [];
+let opened = 0;
+
+/** The page's numbers since the last reset, as few as we need. */
+const READ = `(() => { const r = engine2.results(true), f = r.frames, s = r.stream; return {
+  fps: f.drawn / f.seconds, seconds: f.seconds, asked: f.fps, gap95: f.gap_ms.p95, gapMost: f.gap_ms.max, cpu50: f.cpu_ms.p50, cpu95: f.cpu_ms.p95, triangles: f.triangles.p50, trianglesMost: f.triangles.max,
+  width: r.width, height: r.height, picture: s.picture, detail: s.detail, pages: s.pages, waiting: s.waiting, wasm: r.memory.wasm_bytes / 1e6, pools: r.memory.pool_bytes / 1e6, targets: r.memory.target_bytes / 1e6,
+  size: r.pools, unsettled: r.view_to.unsettled, lost: r.device_losses, why: r.device_lost, errors: r.gpu_errors, error: r.error, state: r.state, fliesAt: s.brain?.flies_at_ms ?? s.flies_at_ms, warnings: r.warnings.slice(0, 5) }; })()`;
+
+async function tour(page: Page, origin: string, at: Record<string, [number, number]>) {
+  await page.before(BEFORE);
+  const url = `${origin}/?menu=0${o.query ? `&${o.query}` : ""}`;
+  opened = Date.now();
+  const step = async <T>(what: string, run: () => Promise<T>) => {
+    const s: Step = { what, from: Date.now(), to: 0 };
+    steps.push(s);
+    try { return await run(); } finally { s.to = Date.now(); console.log(`${((s.from - opened) / 1000).toFixed(1).padStart(6)} s  ${what}  ${((s.to - s.from) / 1000).toFixed(1)} s`); }
+  };
+  /** Looks now and then whether it's still the same page: Safari and the engine both load a page again by themselves.
+   *  Not by `performance.timeOrigin`: Safari works it out anew for each question, some milliseconds apart. */
+  const still = async () => { if (!await page.ask<boolean>("window.sameVisit === true")) throw new Gone("the page was loaded again"); };
+  const until = async (test: string, ms: number) => {
+    for (const end = Date.now() + ms; Date.now() < end; await sleep(500)) {
+      await still();
+      if (await page.ask<boolean>(`!!(${test})`)) return true;
+    }
+    return false;
+  };
+  const wait = async (ms: number) => { for (const end = Date.now() + ms; Date.now() < end; await still()) await sleep(Math.min(2000, end - Date.now())); };
+  const measure = async (what: string, ms: number) => {
+    // The page's own `fps` begins only when all of the world is there, so the pictures are counted here.
+    const count = "[engine2.progress().frames, performance.now()]";
+    await page.ask("engine2.reset(), 1");
+    const a = await page.ask<number[]>(count);
+    await step(what, () => wait(ms));
+    const b = await page.ask<number[]>(count), n = await page.ask<Record<string, unknown>>(READ);
+    Object.assign(steps.at(-1)!, { fps: (b[0]! - a[0]!) / (b[1]! - a[1]!) * 1000, numbers: n });
+  };
+  /** Taken by the phone itself, so the page does nothing for it. The page has to stay as it is until then. */
+  const shoot = (name: string) => new Promise<void>((ok) => {
+    execFile("xcrun", ["devicectl", "device", "capture", "screenshot", "--device", udid, "--destination", join(out, `${name}.png`)], { timeout: 30_000 }, (e, _, err) => {
+      if (e) notes.push(`no picture ${name}: ${(err || e.message).trim().split("\n").at(-1)}`);
+      ok();
+    });
+  });
+  const key = (code: string) => page.ask(`for (const t of ["keydown", "keyup"]) document.body.dispatchEvent(new KeyboardEvent(t, { code: "${code}", bubbles: true, cancelable: true })); 1`);
+
+  await step("open", () => page.open(url));
+  await page.ask("window.sameVisit = true");
+  const flies = await step("start", () => until("window.engine2?.canFly?.()", Number(o.start) * 1000));
+  if (!flies) {
+    notes.push(`it could not be flown within ${o.start} s: ${await page.ask<string>("(document.getElementById('loading')?.innerText ?? document.body.innerText).slice(0, 700)")}`);
+    await shoot("start");
+    return;
+  }
+  for (const zone of zones) {
+    const cell = at[zone], spot = SPOTS[zone];
+    if (!cell || !spot) throw new Error(`no zone ${zone}`);
+    const go = `engine2.pose(${JSON.stringify([0, ...cell, ...spot])}).catch(() => {}), 1`;
+    await page.ask(go);
+    await sleep(500);
+    if (!await step(`${zone}: go`, () => until("engine2.canFly()", 60_000))) notes.push(`${zone}: not ready to fly after 60 s`);
+    await step(`${zone}: settle`, () => until("!engine2.results(true).view_to.unsettled", 10_000));
+    if (does.includes("stand")) await measure(`${zone}: stand`, secs * 1000);
+    await shoot(zone);
+    if (does.includes("fly")) {
+      await page.ask(`engine2.play(${JSON.stringify(round(cell, spot))}).catch(() => {}), 1`);
+      await measure(`${zone}: fly`, secs * 1000);
+      await shoot(`${zone}-fly`);
+      await page.ask("engine2.stop(), 1");
+    }
+    if (does.includes("walk")) {
+      await page.ask(go);
+      await sleep(1000);
+      await key("KeyF");
+      if (!await step(`${zone}: feet`, () => until("engine2.progress().way === 2 && engine2.progress().solidHere", 15_000))) notes.push(`${zone}: walking didn't begin`);
+      await page.ask("engine2.push(0, 1), 1");
+      await measure(`${zone}: walk`, secs * 1000);
+      await page.ask("engine2.push(0, 0), 1");
+      await shoot(`${zone}-walk`);
+      await key("KeyF");
+    }
+  }
+}
+
+const most = (rows: Sample[], from: number, to: number) => Math.round(rows.filter((r) => r.at >= from && r.at <= to).reduce((m, r) => Math.max(m, r.mb), 0));
+
+function say(memory: Memory, end: string): string {
+  const lines = [`${o.name}: ${end || "to its end"}`, `${"".padEnd(22)}${["at s", "takes", "fps", "gap95", "cpu50", "M tri", "page MB", "card MB"].map((h) => h.padStart(7)).join("")}`];
+  for (const s of steps) {
+    const n = s.numbers as Record<string, number> | undefined, f = (v: number | undefined, d = 1) => (typeof v === "number" ? v.toFixed(d) : "").padStart(7);
+    lines.push(`${s.what.padEnd(22)}${f((s.from - opened) / 1000)}${f((s.to - s.from) / 1000)}${f(s.fps)}${f(n?.gap95)}${f(n?.cpu50)}${f(n && n.triangles! / 1e6, 2)}${String(most(memory.page, s.from, s.to + 500)).padStart(7)} ${String(most(memory.card, s.from, s.to + 500)).padStart(7)}`);
+  }
+  const last = steps.findLast((s) => s.numbers)?.numbers;
+  if (last) lines.push(`${last.size}; canvas ${last.width} x ${last.height}, picture ${last.picture}, detail ${last.detail}; pools ${Math.round(last.pools as number)} MB, targets ${Math.round(last.targets as number)} MB, wasm ${Math.round(last.wasm as number)} MB; losses ${last.lost}, errors ${last.errors}`);
+  return [...lines, ...notes].join("\n");
+}
+
+const site = served();
+if (!site) throw new Error("nothing is served: node tools/iphone/serve.ts");
+if (!process.env.WS_PHONE_JOB) {
+  const queue = process.env.PHONE_QUEUE;
+  if (!queue) throw new Error("PHONE_QUEUE has to name the program that keeps the phone's queue: nobody takes the phone past it");
+  const r = spawnSync(process.execPath, [queue, "submit", "--base", `${site.origin}/`, "--max-hold", "12", "--", import.meta.filename, ...process.argv.slice(2).filter((a, i, all) => a !== "--out" && all[i - 1] !== "--out"), "--out", out],
+    { stdio: "inherit", env: { WS_LANE_NAME: "engine2-iphone", WS_PHONE_PRIORITY: "other", ...process.env } });
+  process.exit(r.status ?? 1);
+}
+
+mkdirSync(out, { recursive: true });
+const udid = phone(), began = Date.now();
+// The first page of a new Safari is ours already, though an empty one: the page that is measured stays in its process.
+// It asks for the card, so that the graphics process is there before anybody looks for it.
+openSafari(udid, `${site.origin}/robots.txt`);
+const inspector = await connect(udid);
+let page = await inspector.page(site.origin);
+await page.ask("navigator.gpu?.requestAdapter(), 1").catch(() => {});
+const memory = watchMemory(udid, out, 700);
+for (const until = Date.now() + 15_000; Date.now() < until && !(memory.now().page.length && memory.now().card.length); ) await sleep(250);
+let end = "", failed = false;
+try {
+  await tour(page, site.origin, cells(resolve(ROOT, "out/world/world.wsworld")));
+} catch (e) {
+  if (e instanceof Gone) end = `ENDED in "${steps.at(-1)?.what}", ${((Date.now() - opened) / 1000).toFixed(0)} s after opening: ${e.message}`;
+  else { end = `the tool stopped: ${(e as Error).message}`; failed = true; }
+}
+const console_ = page.console;
+page.close();
+inspector.stop();
+const all = await memory.stop();
+if (end) notes.push(...ended(udid, began));
+const text = say(all, end);
+writeFileSync(join(out, "run.json"), JSON.stringify({ name: o.name, query: o.query, end, opened, steps, notes, console: console_, memory: all }, null, 1));
+writeFileSync(join(out, "run.txt"), `${text}\n`);
+console.log(`\n${text}\n${out}`);
+process.exit(failed ? 1 : 0);
