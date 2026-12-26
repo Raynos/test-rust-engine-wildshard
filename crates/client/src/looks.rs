@@ -54,7 +54,15 @@ struct Goes {
     /// How bright a painted point glows goes across a triangle, and not how many times its colour: `ws_glow` in shade.wgsl.
     glow: bool,
 }
-const GOES: [Goes; 2] = [
+const GOES: [Goes; 3] = [
+    Goes {
+        zone: "nalati",
+        shade: true,
+        shadows: true,
+        crowns: false,
+        frame: true,
+        glow: true,
+    },
     Goes {
         zone: "signal-dunes",
         shade: true,
@@ -183,11 +191,15 @@ mod tests {
     /// The other zones look as they did in release 42 until somebody has seen their own pictures.
     #[test]
     fn what_nobody_has_looked_at_stays_as_it_was() {
-        for (zone, frame) in FRAMES.into_iter().filter(|f| f.0 != "signal-dunes") {
+        for (zone, frame) in FRAMES
+            .into_iter()
+            .filter(|f| !GOES.iter().any(|g| g.zone == f.0))
+        {
             assert_eq!(light(zone, 0, false), [0.0; 4], "{zone}");
             assert!(frame[0] > 0.0 && !goes(zone, false).frame && goes(zone, true).frame);
         }
         assert_eq!(light("signal-dunes", 0, false), [1.0, 3.0, 0.0, 0.0]);
+        assert_eq!(light("nalati", 0, false), [1.0, 3.0, 0.0, 0.0]);
         assert_eq!(
             light("signal-dunes", 1, false),
             [0.0, 2.0, 0.0, 0.0],
@@ -198,7 +210,8 @@ mod tests {
         assert_eq!(light("village", 0, true), [2.0, 3.8, 0.0, 0.0]);
         assert_eq!(light("village", 1, false), [0.0; 4], "under a roof");
         assert!(
-            takes_shadows(light("nalati", 0, true)) && !takes_shadows(light("nalati", 0, false))
+            takes_shadows(light("mossgate", 0, true))
+                && !takes_shadows(light("mossgate", 0, false))
         );
     }
 
