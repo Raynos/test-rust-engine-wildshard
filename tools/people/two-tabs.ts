@@ -6,7 +6,7 @@
 //     node tools/people/two-tabs.ts <zone,zone...> [fault]
 //
 // ONLY=<step,step>: `on foot`, `in the water`, `on a lift`, `later` (crates, and who comes afterwards), or one alone that isn't in a whole run:
-// `landing`, `sooner`, `crest` (needs a page that tells the height of the drawn water), or `names` (names.ts, which has faults of its own). SLOW=1: who
+// `landing`, `sooner`, `crest` (needs a page that tells the height of the drawn water; PRICE=1: and what that costs the card), or `names` (names.ts, which has faults of its own). SLOW=1: who
 // comes later does so on a Mac's slow cores. THEN_PAGE, THEN_SERVER, THEN_OUT: the same once more with another page.
 // Needs ImageMagick.
 //
@@ -49,10 +49,25 @@ const stats = () => fetch(`http://127.0.0.1:${port}/live/stats`).then((r) => r.j
 const c = await Chrome.start({ headed: false, width: 960, height: 600, flags: ['--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--disable-background-timer-throttling', ...SOFT ? ['--use-webgpu-adapter=swiftshader', '--enable-unsafe-webgpu', '--use-angle=swiftshader'] : []] }), workers = new Map<string, string[]>();
 c.cdp.on('Target.attachedToTarget', (p: any, from: string) => { if (/worker/.test(p.targetInfo.type)) { workers.set(from, [...(workers.get(from) ?? []), p.sessionId]); c.cdp.send('Runtime.enable', {}, p.sessionId).catch(() => {}); c.cdp.send('Runtime.evaluate', { expression: MADE }, p.sessionId).catch(() => {}); } });
 
+/** In every worker: for each picture and each body with bones, where its feet are drawn, and how high the card found the drawn water round it in that
+ *  same picture. Rows of `HeroRow` and `HeroLight` (crates/gpu/src/hero.rs): time, body, x, y, z, metres that waves lift it, the water, its draw list + 1. */
+const WATERS = `(() => { if (!self.GPUDevice || self.__waters) return; self.__waters = []; const D = GPUDevice.prototype, Q = GPUQueue.prototype, E = GPUCommandEncoder.prototype, cb = D.createBuffer, cp = E.copyBufferToBuffer, wb = Q.writeBuffer, su = Q.submit;
+  const P = GPUComputePassEncoder.prototype, ck = D.createComputePipelineAsync, sp = P.setPipeline, dw = P.dispatchWorkgroups, waves = new Set(); let isWaves = false;
+  D.createComputePipelineAsync = function(d) { const p = ck.call(this, d); if (d.label === 'heave' || d.compute.entryPoint === 'heave') p.then((x) => waves.add(x), () => {}); return p; };
+  P.setPipeline = function(p) { isWaves = waves.has(p); return sp.call(this, p); }; P.dispatchWorkgroups = function(...n) { if (isWaves) { self.__heaved = (self.__heaved ?? 0) + 1; if (self.__noWaves) return; } return dw.apply(this, n); };
+  const rows = [], kept = [], falls = [], stands = []; let due = new Set(), dev = null;
+  D.createBuffer = function(d) { const b = cb.call(this, d); dev = this; ({ hero: rows, "hero's light": kept, 'under the shadow': falls })[d.label]?.push(b); return b; };
+  Q.writeBuffer = function(b, o, d, ...m) { const k = rows.indexOf(b); if (k >= 0 && o === 0 && d.byteLength >= 112) { const f = new Float32Array(d.buffer.slice(d.byteOffset, d.byteOffset + 112)); stands[k] = [f[0], f[1], f[2], f[23]]; } return wb.call(this, b, o, d, ...m); };
+  E.copyBufferToBuffer = function(...a) { const k = falls.indexOf(typeof a[1] === 'number' ? a[2] : a[1]); if (k >= 0) due.add(k); return cp.apply(this, a); };
+  Q.submit = function(l) { su.call(this, l); if (!due.size || !dev || !self.__watersOn) return due.clear(); const n = [...due], at = performance.timeOrigin + performance.now(), were = n.map((k) => stands[k]); due.clear();
+    const to = cb.call(dev, { size: 16 * n.length, usage: 9 }), e = dev.createCommandEncoder(); n.forEach((k, i) => cp.call(e, kept[k], 32, to, i * 16, 16)); su.call(this, [e.finish()]);
+    to.mapAsync(1).then(() => { const f = new Float32Array(to.getMappedRange().slice(0)); to.destroy(); n.forEach((k, i) => were[i] && self.__waters.push([at, k, ...were[i], f[i * 4], f[i * 4 + 1]])); }, () => {}); }; })()`;
+
 /** Runs first in every worker: writes down when the graphics card's programs were asked for, and when they were there. */
 const MADE = `(() => { if (!self.GPUDevice || self.__made) return; self.__made = []; for (const m of ['createRenderPipelineAsync', 'createComputePipelineAsync', 'createRenderPipeline', 'createComputePipeline']) { const was = GPUDevice.prototype[m]; GPUDevice.prototype[m] = function(d) { const e = [d.label || m, performance.timeOrigin + performance.now(), 0], there = () => { e[2] = performance.timeOrigin + performance.now(); }; self.__made.push(e); const r = was.call(this, d); r?.then ? r.then(there, there) : there(); return r; }; }
   self.__drew = []; const raf = self.requestAnimationFrame; self.requestAnimationFrame = (f) => raf.call(self, (t) => { const at = performance.now(); f(t); self.__drew.push([performance.timeOrigin + at, performance.now() - at]); });
-  self.__wrote = []; const w = GPUQueue.prototype.writeBuffer; GPUQueue.prototype.writeBuffer = function(b, o, d, ...m) { const n = d.byteLength ?? 0; if (n > 8000) self.__wrote.push([performance.timeOrigin + performance.now(), m[1] ? m[1] * (d.BYTES_PER_ELEMENT ?? 1) : n]); return w.call(this, b, o, d, ...m); }; })()`;
+  self.__wrote = []; const w = GPUQueue.prototype.writeBuffer; GPUQueue.prototype.writeBuffer = function(b, o, d, ...m) { const n = d.byteLength ?? 0; if (n > 8000) self.__wrote.push([performance.timeOrigin + performance.now(), m[1] ? m[1] * (d.BYTES_PER_ELEMENT ?? 1) : n]); return w.call(this, b, o, d, ...m); }; })();
+  ${WATERS}`;
 const who = (s?: string) => tabs.find((t) => t.s === s || (workers.get(t.s) ?? []).includes(s!))?.name ?? '?', tabs: Tab[] = [];
 c.cdp.on('Runtime.consoleAPICalled', (p: any, s?: string) => { if (/error|warning|assert/.test(p.type)) say(`console ${who(s)}:`, p.args.map((x: any) => x.value ?? x.description ?? x.type).join(' ').slice(0, 300)); });
 c.cdp.on('Runtime.exceptionThrown', (p: any, s?: string) => say(`exception ${who(s)}:`, String(p.exceptionDetails.exception?.description ?? p.exceptionDetails.text).slice(0, 300)));
@@ -267,6 +282,7 @@ async function crest(zone: string, z: Zone, a: Tab, b: Tab) {
   await Promise.all([a.pose(z.cell, [w[0], w[1] + 5, w[2]], yawTo(w, pb)), b.pose(z.cell, [pb[0], w[1] + 5, pb[2]], yawTo(pb, w) + .15, -.05)]); await Promise.all([a.walk(), b.walk()]); await sleep(3000);
   await a.key('KeyH'); for (let i = 0; i < 60 && !(await a.now()).horse; i++) await sleep(250); if (!(await a.now()).horse) return is(zone, 'a boat on a crest', false, 'nobody got into it'); await sleep(10_000);
   const all = await finds(b, a, EYES + .45, 1.5), NOTE = '(() => { const g = window; g.__n = []; const go = () => { g.__n.push([performance.timeOrigin + performance.now(), engine2.place()?.water ?? null, engine2.progress().at[1] + (engine2.place()?.lifted ?? 0)]); g.__o = requestAnimationFrame(go); }; go(); })()';
+  await Promise.all([a, b].map((t) => t.ev('self.__waters = []; self.__watersOn = 1', t.w)));
   await Promise.all([a, b].map((t) => t.ev(NOTE))); const r = await compares(b, a, all, 14_000, EYES + .45, 'crest'), notes = await Promise.all([a, b].map((t) => t.ev('(() => { cancelAnimationFrame(window.__o); return window.__n; })()'))) as [number, number | null, number][][];
   const span = (l: number[]) => l.length ? +(Math.max(...l) - Math.min(...l)).toFixed(3) : null, told = notes.map((n) => n.filter((x) => x[1] !== null) as [number, number, number][]);
   if (told[0]!.length < 100) return is(zone, 'a boat on a crest', false, { 'the page tells no height of the water': told.map((x) => x.length), 'boat goes, in its own tab': span(notes[0]!.map((x) => x[2])) });
@@ -275,11 +291,37 @@ async function crest(zone: string, z: Zone, a: Tab, b: Tab) {
   const f = fits(told[0]!), sea = span(told[0]!.map((x) => x[1]))!, e = best(r).filter((x) => x.most <= .5 + sea).sort((x, y) => y.went[1]! - y.went[0]! - x.went[1]! + x.went[0]!), seen = e[0] ? +(e[0].went[1]! - e[0].went[0]!).toFixed(3) : null;
   const stays = Math.max(...told.map((n) => { let from = n[0]?.[0] ?? 0, most = 0; for (let i = 1; i < n.length; i++) { if (n[i]![1] !== n[i - 1]![1]) from = n[i]![0]; most = Math.max(most, n[i]![0] - from); } return most; }));
   writeFileSync(`${dir}/crest-notes.json`, JSON.stringify(notes));
+  const waters = await Promise.all([a, b].map((t) => t.ev('self.__watersOn = 0; JSON.stringify(self.__waters)', t.w).then(JSON.parse))) as number[][][]; writeFileSync(`${dir}/crest-waters.json`, JSON.stringify(waters));
+  onOwnSea(zone, waters, [await a.now(), await b.now()].map((n) => n.at));
   is(zone, 'a boat goes up and down with the sea, in both tabs', seen !== null && sea > .1 && seen > sea * .3 && f[0]! > .7 && stays < 1000, { 'sea goes, m': sea, 'its height stays for ms, most': Math.round(stays), 'boat goes in its own tab': span(told[0]!.map((x) => x[2])), "and in the other's": seen, 'off between the tabs, most': e[0] && +e[0].most.toFixed(3), 'how alike, and ms late': f, 'the swimmer and the sea round them': [span(told[1]!.map((x) => x[2])), span(told[1]!.map((x) => x[1])), fits(told[1]!)] });
-  const h = told[0]!.map((x) => x[1]).sort((x, y) => x - y), high = h[Math.floor(h.length * .93)]!, low = h[Math.floor(h.length * .07)]!;
+  // The lowest quarter: a bar that only 7 in 100 heights are under isn't reached again within 15 s in 30 of 100 tries on Driftwood's sea, this one
+  // within 45 s in all but 1 of 1000.
+  const h = told[0]!.map((x) => x[1]).sort((x, y) => x - y), high = h[Math.floor(h.length * .75)]!, low = h[Math.floor(h.length * .25)]!;
   for (const [what, test] of [['on a crest', `>= ${high}`], ['in a trough', `<= ${low}`]] as const) for (let i = 0; i < 2; i++) {
-    const hit = await a.ev(`new Promise((r) => { const end = Date.now() + 15000, go = () => { const w = engine2.place()?.water; if (w ${test}) r(w); else if (Date.now() > end) r(null); else requestAnimationFrame(go); }; go(); })`); if (hit === null) { is(zone, `both tabs ${what}`, false, 'did not come within 15 s'); break; }
+    const hit = await a.ev(`new Promise((r) => { const end = Date.now() + 45000, go = () => { const w = engine2.place()?.water; if (w ${test}) r(w); else if (Date.now() > end) r(null); else requestAnimationFrame(go); }; go(); })`); if (hit === null) { is(zone, `both tabs ${what}`, false, 'did not come within 45 s'); break; }
     const time = Date.now(); await Promise.all([b.shot(zone, `the boat ${what}, water ${(+hit).toFixed(2)} m`, time), a.shot(zone, `the boat ${what}, for who sails it`, time)]); say(`${what}: ${(+hit).toFixed(2)} m, both pictures there after ${Date.now() - time} ms`); await sleep(1200);
+  }
+  if (process.env.PRICE) await priceOfWaves(zone, a);
+}
+/** What it costs the card to say how high the waves are round A, who sails, and round B beside: with that step and without it, in turns. */
+async function priceOfWaves(zone: string, a: Tab) {
+  await a.ev('engine2.clock(true)'); await sleep(1500); const ms: number[][] = [[], []]; const steps = async () => await a.ev('self.__heaved ?? 0', a.w) as number, was = await steps();
+  for (let i = 0; i < 20; i++) { const off = [0, 1, 1, 0][i % 4]!; await a.ev(`self.__noWaves = ${off}`, a.w); await sleep(400); await a.ev('engine2.reset()'); await sleep(2100); const f = await a.ev('(() => { const f = engine2.results(true).frames; return [f.gpu_ms, f.drawn]; })()') as [Record<string, number>, number]; ms[off]!.push(f[0].median ?? f[0].p50 ?? NaN); if (!i) say('gpu_ms has', JSON.stringify(f)); }
+  await a.ev('self.__noWaves = 0', a.w); const each = ms[0]!.map((v, i) => v - ms[1]![i]!).sort((x, y) => x - y), mean = each.reduce((s, v) => s + v, 0) / each.length, spread = Math.sqrt(each.reduce((s, v) => s + (v - mean) ** 2, 0) / (each.length - 1) / each.length);
+  is(zone, 'the waves cost the card at most 0.05 ms a picture', mean + 2 * spread <= .05 && await steps() > was, { 'with, ms': ms[0], 'without, ms': ms[1], 'more, ms': +mean.toFixed(4), 'give or take': +(2 * spread).toFixed(4), 'steps in that time': await steps() - was });
+}
+/** Every tab has its own waves. So everybody in it, also who is somebody else's, has to stand on the water that this very tab draws in this very
+ *  picture: A sits in the boat, B swims. How far the water and the body go apart, which is to be no more for the other's than 5 cm, or than for one's own. */
+function onOwnSea(zone: string, waters: number[][][], [boat, swimmer]: V[]) {
+  const mid2 = (l: number[]) => [...l].sort((x, y) => x - y)[l.length >> 1]!;
+  const of = (rows: number[][], at: V) => { // the bodies there that have moving water, each with its own numbers
+    const by = new Map<number, number[][]>(); for (const o of rows) if (Math.hypot(o[2]! - at[0], o[4]! - at[2]) < 1.5) by.set(o[1]!, [...(by.get(o[1]!) ?? []), o]);
+    return [...by].map(([k, all]) => { const l = all.filter((o) => o[6]! > -1e5 && o[7]! > 0), off = l.map((o) => o[6]! - o[3]!), m = mid2(off), far = off.map((v) => Math.abs(v - m)).sort((x, y) => x - y), sea = l.map((o) => o[6]!), feet = l.map((o) => o[3]!);
+      return { body: k, pictures: all.length, 'with water': l.length, 'sea goes, m': +(Math.max(...sea) - Math.min(...sea)).toFixed(3), 'body goes, m': +(Math.max(...feet) - Math.min(...feet)).toFixed(3), 'water over the feet, m': +m.toFixed(3), 'off, most': +far.at(-1)!?.toFixed(3), 'off, 99 of 100': +far[Math.floor(far.length * .99)]!?.toFixed(3) }; }).filter((o) => o['with water'] > 100).sort((x, y) => x['off, most'] - y['off, most']);
+  };
+  for (const [what, at, own, other] of [["A's boat", boat, 0, 1], ['B, swimming,', swimmer, 1, 0]] as const) {
+    const [mine] = of(waters[own]!, at!), [theirs] = of(waters[other]!, at!), most = Math.max(.05, (mine?.['off, most'] ?? 0) + .01);
+    is(zone, `${what} stands on the sea of the other's tab as on that of the own`, !!mine && !!theirs && theirs['sea goes, m'] > .1 && theirs['off, most'] <= most && Math.abs(theirs['water over the feet, m'] - mine['water over the feet, m']) <= .05, { 'in the own': mine, "in the other's": theirs });
   }
 }
 async function onLift(zone: string, z: Zone, a: Tab, b: Tab) {

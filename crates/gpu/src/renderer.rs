@@ -714,7 +714,7 @@ impl Renderer {
             return;
         }
         let float = self.heroes.iter().flatten();
-        let float = float.chain(self.steeds.iter().flatten());
+        let float = float.chain(self.others.iter().chain(&self.steeds).flatten());
         for list in float.filter_map(HeroPainter::waves) {
             let group = self.lists.get(list).and_then(|l| l.group);
             if let Some((content, code)) = group.and_then(|g| self.pipelines.ready(g)) {
@@ -734,11 +734,12 @@ impl Renderer {
         near().for_each(|n| n.begin(encoder));
         if near().any(HeroPainter::is_there) || crowds().any(CrowdPainter::is_there) {
             let pass = encoder.begin_compute_pass();
-            // Only heroes and what others ride are asked for their water: `HeroPainter::water`.
-            let still = self.others.iter().flatten().chain(&self.mount);
+            // One's own mount goes by who sits on it. Everybody else is asked for their water: `HeroPainter::water`.
+            let still = self.mount.iter();
             still.for_each(|n| n.find(&pass, &self.pools, None));
             let float = self.heroes.iter().flatten();
-            float.chain(self.steeds.iter().flatten()).for_each(|n| {
+            let others = self.others.iter().chain(&self.steeds).flatten();
+            float.chain(others).for_each(|n| {
                 n.find(&pass, &self.pools, self.heave_of(n));
             });
             crowds().for_each(|c| c.prepare(&pass, &self.pools));

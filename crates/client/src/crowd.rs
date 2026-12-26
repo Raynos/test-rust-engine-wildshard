@@ -12,6 +12,7 @@ use touch::OnWater;
 
 use crate::camera::WorldPos;
 use crate::change::{Place, Worn};
+use crate::floats::floats;
 use crate::others::{MOST, Other};
 use crate::params::Choice;
 use crate::steeds::{KINDS, LIKE_A_HORSE, Steed};
@@ -124,6 +125,8 @@ pub struct Nearest<'a> {
     pub rides: bool,
     /// `Cone::sees_near` wants it.
     pub round: f32,
+    /// The waves have lifted `at` so many metres.
+    pub lifted: f32,
 }
 
 #[derive(Clone, Debug)]
@@ -148,6 +151,8 @@ struct One {
     /// What they ride, or got off a moment ago.
     steed: Option<&'static Steed>,
     under: Under,
+    /// Metres that the waves lift them, swimming or in their boat.
+    floats: f32,
     /// Metres from the eye with the usual lens, and pixels from head to foot.
     off: f32,
     pixels: f32,
@@ -319,6 +324,8 @@ impl Others {
     }
 
     /// Goes on for `dt` seconds and fills the crowds. `herds`: the mounts that are here, by kind. `takes`: seconds in which one body turns into another.
+    /// `sea`: how far the drawn water is over the still one round a swimmer who has that place among the nearest. Every
+    /// page has its own waves, so nobody sends theirs: each lays everybody on its own.
     #[allow(clippy::too_many_arguments)]
     pub fn go(
         &mut self,
@@ -328,6 +335,7 @@ impl Others {
         herds: &mut [Option<Herd>; KINDS],
         hero_of: impl Fn([i32; 2]) -> Option<Who>,
         space_of: impl Fn([i32; 2]) -> u32,
+        sea: impl Fn(&Other, usize) -> Option<f32>,
         dt: f32,
         takes: f32,
     ) {
@@ -354,8 +362,14 @@ impl Others {
             if o.steed.is_some_and(|s| s.mount.water == OnWater::Floats) {
                 let water = |steed: &Steed| herds[steed.number()].as_ref()?.water[one.near?];
                 o.at = one.under.on_waves(o.at, one.steed.and_then(water), dt);
-                one.now = Some(o);
+                one.floats = one.under.floats;
+            } else {
+                let swims = o.stance == Stance::Swims && o.steed.is_none();
+                let off = one.near.filter(|_| swims).and_then(|place| sea(&o, place));
+                one.floats = floats(one.floats, off, dt);
+                o.at = o.at.moved(Vec3::Y * one.floats);
             }
+            one.now = Some(o);
             one.wear(&o, kinds, &hero_of, dt, takes);
             let Some(worn) = one.worn else { continue };
             one.grow(rank, near, herds, dt);
@@ -497,6 +511,7 @@ impl Others {
                         player,
                         rides,
                         round: one.round(),
+                        lifted: one.floats,
                     },
                 );
             }
@@ -583,6 +598,7 @@ impl Others {
                     now: Some(*o),
                     steed: None,
                     under: Under::default(),
+                    floats: 0.0,
                     off: 0.0,
                     pixels: 0.0,
                 });
@@ -840,6 +856,7 @@ mod tests {
                     &mut Default::default(),
                     east,
                     |_| 0,
+                    |_, _| None,
                     DT,
                     TAKES,
                 );
@@ -883,7 +900,17 @@ mod tests {
                 let rook = (i as f32 * DT >= comes).then(|| kind(Who::ROOK, b));
                 let kinds = &mut [Some(kind(Who::SPIRIT, a)), rook, None];
                 let herds = &mut Default::default();
-                people.go(&[one], sight(), kinds, herds, |_| None, |_| 0, DT, TAKES);
+                people.go(
+                    &[one],
+                    sight(),
+                    kinds,
+                    herds,
+                    |_| None,
+                    |_| 0,
+                    |_, _| None,
+                    DT,
+                    TAKES,
+                );
                 light |= people.all[0]
                     .worn
                     .is_some_and(|w| w.part(Who::SPIRIT).is_some());
@@ -1013,6 +1040,7 @@ mod tests {
                     &mut Default::default(),
                     east,
                     |_| 0,
+                    |_, _| None,
                     DT,
                     TAKES,
                 );
@@ -1050,6 +1078,7 @@ mod tests {
                     &mut Default::default(),
                     |_| None,
                     |_| 0,
+                    |_, _| None,
                     DT,
                     TAKES,
                 );
@@ -1105,6 +1134,54 @@ mod tests {
         assert!(lies > 0.3, "{lies}");
     }
 
+    /// Once only boats went up and down: whoever swam beside one hung in the air over a trough.
+    #[test]
+    fn a_swimmer_goes_up_and_down_with_the_waves_that_this_page_draws() {
+        let mut t = Two::new();
+        let mut stands = |stance, off: Option<f32>, metres: f32| {
+            let one = Other {
+                stance,
+                on_ground: false,
+                ..person(1, Vec3::new(0.0, 0.0, -metres))
+            };
+            // Waves let go within two seconds.
+            for _ in 0..150 {
+                let [a, b] = &mut t.crowds;
+                let kind = |who, crowd| Kind {
+                    who,
+                    hero: &t.hero,
+                    library: &t.library,
+                    crowd,
+                };
+                let kinds = &mut [Some(kind(Who::SPIRIT, a)), Some(kind(Who::ROOK, b)), None];
+                let herds = &mut Default::default();
+                let sea = |_: &Other, _: usize| off;
+                (t.people).go(
+                    &[one],
+                    sight(),
+                    kinds,
+                    herds,
+                    |_| None,
+                    |_| 0,
+                    sea,
+                    DT,
+                    TAKES,
+                );
+            }
+            let mut seen = None;
+            (t.people).nearest(sight().eye, |_, _, n| seen = Some([n.at.pos.y, n.lifted]));
+            seen
+        };
+        for off in [-0.6, 0.4] {
+            let [y, lifted] = stands(Stance::Swims, Some(off), 5.0).unwrap();
+            assert!((y - off).abs() < 1e-3 && lifted == y, "{y} {lifted}");
+        }
+        // Under the water, on the ground, and where nobody knows of any, they are where they say.
+        assert_eq!(stands(Stance::Dives, Some(0.4), 5.0), Some([0.0; 2]));
+        assert_eq!(stands(Stance::Plain, Some(0.4), 5.0), Some([0.0; 2]));
+        assert_eq!(stands(Stance::Swims, None, 5.0), Some([0.0; 2]));
+    }
+
     /// The mounts aren't in git, and without this one the tests fail.
     fn horse() -> Hero {
         let here = concat!(env!("CARGO_MANIFEST_DIR"), "/../../out/heroes");
@@ -1138,7 +1215,17 @@ mod tests {
                     far: None,
                 };
                 let herds = &mut steeds.map(|hero| hero.map(herd));
-                (t.people).go(&[other], sight(), kinds, herds, |_| None, |_| 0, DT, TAKES);
+                (t.people).go(
+                    &[other],
+                    sight(),
+                    kinds,
+                    herds,
+                    |_| None,
+                    |_| 0,
+                    |_, _| None,
+                    DT,
+                    TAKES,
+                );
             }
             let (mut mount, mut sits) = (None, false);
             t.people
@@ -1250,6 +1337,7 @@ mod tests {
                     &mut herds,
                     |_| None,
                     |_| 0,
+                    |_, _| None,
                     DT,
                     TAKES,
                 );
