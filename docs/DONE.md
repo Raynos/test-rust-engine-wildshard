@@ -442,10 +442,13 @@ people to have it, it still needs the signing key.
       window on the screen. All of it ran without one, so the size is what the
       app asked for.
 - [ ] **Heroes, rides, water, lifts, gliding, crates and board.**\
-      Who: Mac app. When: not today; the hour follows on 26 December, 11:00.
-      Needs: a way to play the page's film path in the app.\
+      Who: Mac app. When: 26 December, 11:00, if two repeats are enough. Needs:
+      two turns at the card, a look at the pictures, and a turn without keys
+      that has to come out wrong.\
       Proof: the page's own film, taken in the app, next to the page's.
-      Missing: the film.
+      Missing: the film. Its ten steps are one list, and one player drives the
+      page and the app at the same time with the same keys; nothing of it has
+      been at the card yet.
 - [x] **Other people, names and waving.** Proof: the app and a tab meet.
       `870889d0`, 25 December, with a tab of release 44's page (`8880352b`) and
       a people's server on this Mac: one place in 1 of 10 zones, Cratefall,
