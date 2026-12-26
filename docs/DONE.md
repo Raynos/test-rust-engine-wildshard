@@ -195,10 +195,17 @@ have release 42's files, byte for byte. A number from an older release says so.
       1,207 views hadn't come to rest when they were counted, 815 of them in
       Cratefall, none in Sky Reach. 37 of the 64 points in Sky Reach have no
       land under them and count all the same.
-      With the cure planned for release 45, 55 of Sky Reach's 3,072 views are
-      still under 60%, the lowest at 27%.
-      Missing: a cure that is enough, a look at that place on the page, and
-      more than one fast flight in each cell.
+      Sideways this was too strict: it counted with 960 rows of the picture,
+      and the page draws 830 there. Those views are being counted again;
+      upright the numbers stand.
+      On the page, at the card, 12 seconds of standing still at five of the bad
+      views in Sky Reach: with today's streaming 39 to 51% at four of them and
+      12% at the fifth. With the cure planned for release 45 the four sideways
+      ones have 57, 57, 60 and 15%. Why the last one stays so coarse isn't
+      known. Without the card, with the strict count, 55 of 3,072 views stay
+      under 60%.
+      Missing: the sideways count anew, a cure that is enough, and more than
+      one fast flight in each cell.
 - [ ] **It fits a phone.**\
       Who: Phone. When: no hour yet; not today, because there is no cure to
       measure. Needs: a fast half turn without a coarse moment.\
