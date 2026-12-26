@@ -60,7 +60,7 @@ const DIM = 0.35, FOOT: C = [0.55, 0.55, 0.28], TIP: C = [1.25, 1.2, 0.42];
 
 export function plants(zone: Zone): void {
   const r = rng('blades') as (() => number) & { range(a: number, b: number): number }, four = [0, 1, 2, 3];
-  const grass = bladeMaterial('grass', AIR.grass), stalk = plantMaterial('stalk', { through: 0.6, lift: 0.4, rough: 0.75, sway: 0.6, grown: true, air: AIR.grass }), corn = plantMaterial('corn', { through: 0.5, lift: 0.4, rough: 0.75, sway: 0.3, grown: true, air: AIR.corn });
+  const grass = bladeMaterial('grass', AIR.grass), stalk = plantMaterial('stalk', { through: 0.6, lift: 0.4, rough: 0.75, sway: 1, grown: true, tip: 1, air: AIR.grass }), corn = plantMaterial('corn', { through: 0.5, lift: 0.4, rough: 0.75, sway: 0.62, grown: true, tip: 0.85, air: AIR.corn });
   const tall = (x: number, z: number): number => map('grows', 3, x, z) * 1.2, span = (lo: number, hi: number, at: (x: number, z: number) => number) => ({ size: [lo, hi] as const, tall: (x: number, z: number) => (at(x, z) - lo) / (hi - lo) });
   // The maps say things in steps that no eye sees: their last digits are noise, and noise is what a player would download.
   const steps = (n: number, f: (x: number, z: number) => number) => (x: number, z: number): number => Math.round(f(x, z) * n) / n;
@@ -103,7 +103,7 @@ export function plants(zone: Zone): void {
   add('wheat', four.map((k) => {
     const t = new Tuft();
     for (let i = 0; i < 5; i++) {
-      const a = r() * 6.28, d = 0.14 * Math.sqrt(r()), tone = DEEP.corn * r.range(0.8, 1.2), at = t.stem(Math.cos(a) * d, Math.sin(a) * d, { tall: r.range(0.86, 1.04), lean: r.range(0.08, 0.26), turn: r() * 6.28, width: 0.006, parts: 2, foot: by(shown(0.3, 0.24, 0.08), tone), tip: by(STRAW, tone) }), top = at(1);
+      const a = r() * 6.28, d = 0.14 * Math.sqrt(r()), tone = DEEP.corn * r.range(0.8, 1.2), at = t.stem(Math.cos(a) * d, Math.sin(a) * d, { tall: r.range(0.6, 1.24), lean: r.range(0.08, 0.26), turn: r() * 6.28, width: 0.006, parts: 2, foot: by(shown(0.3, 0.24, 0.08), tone), tip: by(STRAW, tone) }), top = at(1);
       t.head(at(0.9), [top[0] * 1.03, top[1] + 0.09, top[2] * 1.03], 0.016, by(EAR, tone), by(shown(0.8, 0.6, 0.26), tone), 0.9);
       if (i % 2) t.petal(at(0.55), r() * 6.28, 0.17, 0.008, 0.05, by(STRAW, tone), by(shown(0.6, 0.46, 0.18), tone), 0.3);
     }
