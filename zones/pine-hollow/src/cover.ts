@@ -1,12 +1,13 @@
 // The forest floor's cover: the room's own dice decide where everything goes. Rocks, dead wood and cliffs become copies; ferns and
 // grass become two fields, whose maps say how thick and how tall the room's plants stand at each place.
-import { DataTexture, Group, Mesh, RepeatWrapping, Vector3, type BufferGeometry, type InstancedMesh, type MeshStandardMaterial, type Texture } from 'three';
+import { DataTexture, Group, Matrix4, Mesh, RepeatWrapping, Vector3, type BufferGeometry, type InstancedMesh, type MeshStandardMaterial, type Texture } from 'three';
 import { far, solid as firm, throwsShade, type Zone } from '@engine2/sdk';
 import { fernMaterial, grassMaterial, rockMaterial, scanMaterial } from '../shaders/cover.ts';
 import type { Pixels } from './cuts/browser.ts';
 import { askedOf, pending, tex, texPair } from './cuts/gfx.ts';
 import { fit } from './pictures.ts';
 import { groundHeight } from './room/world/layout.ts';
+import { closeClefts, stone as laid, type Rock } from './clefts.ts';
 import { plainRock } from './middle.ts';
 import { Scatter, type Solid } from './room/world/scatter.ts';
 import { solidHulls } from './room/world/solids.ts';
@@ -58,7 +59,7 @@ export async function cover(zone: Zone, clear: (x: number, z: number, more?: num
   const room = new Scatter(); await room.build(false); await Promise.all(pending);
   const fernMap = tex('tex/fern.webp', true, false), grassMap = tex('tex/grass.webp', true, false), rock = texPair('rock_mossy'), moss = texPair('ground_moss'), frond = fernMaterial(fernMap); await Promise.all(pending);
   const granite = rockMaterial(rock.map, rock.nra, moss.map), shell = rockMaterial(rock.map, rock.nra, moss.map, 1, 0.15, 'double'), scans = new Map<MeshStandardMaterial, ReturnType<typeof scanMaterial>>(), solids = Map.groupBy(room.solids as Solid[], (s) => s.part.geometry);
-  const told = { rocks: 0, wood: 0, cliffs: 0, ferns: 0, grass: 0, past: 0 }, ferns: Plants[] = [], tufts: Plants[] = [], shapes: Mesh[] = []; let tuft: Mesh | null = null, number = 0;
+  const told = { rocks: 0, wood: 0, cliffs: 0, ferns: 0, grass: 0, past: 0 }, ferns: Plants[] = [], tufts: Plants[] = [], shapes: Mesh[] = [], rocks: Rock[] = []; let tuft: Mesh | null = null, number = 0;
   for (const kind of (room as unknown as { kinds: Kind[] }).kinds) {
     const { geometry: g, material: m } = kind.mesh, key = askedOf(m)?.key ?? '', plant = key.startsWith('fern') || key.startsWith('grass');
     g.computeBoundingBox(); const box = g.boundingBox!, corner = new Vector3(), list: number[] = [];
@@ -93,12 +94,17 @@ export async function cover(zone: Zone, clear: (x: number, z: number, more?: num
       const some = list.filter((o) => blocks(o) === solid);
       if (some.length) zone.scatter(`${name}${solid ? '' : ' low'}`, whole, some.length, (at, i) => { kind.mesh.matrix.fromArray(kind.items, some[i]).decompose(at.position, at.quaternion, at.scale); at.position.y += lift(at.position.x, at.position.z); }, solid && !cliff ? { solid: { surface: model.startsWith('rock') ? 'stone' : 'wood' } } : {});
     }
+    if (cliff) for (const o of list) { const matrix = new Matrix4().fromArray(kind.items, o); matrix.elements[13] += lift(matrix.elements[12], matrix.elements[14]); rocks.push({ geometry: g, matrix }); }
     told[cliff ? 'cliffs' : model.startsWith('rock') ? 'rocks' : 'wood'] += list.length;
   }
   told.ferns = ferns.length; told.grass = tufts.length;
   const height = (x: number, z: number): number => groundHeight(x, z) + lift(x, z), off = (d: (x: number, z: number) => number) => (x: number, z: number): number => (clear(x, z, 0.2) || bare?.near(x, z) ? 0 : d(x, z)), fern = maps(ferns, 3), blade = maps(tufts, 2.5);
   zone.field('ferns', shapes, { height: (x, z) => height(x, z) - 0.02, step: STEP, perM2: fern.perM2, density: off(fern.density), size: fern.size, tall: fern.tall, upright: 0.4, reach: 200 });
   zone.field('grass', [tuft!], { height: (x, z) => height(x, z) - 0.02, step: STEP, perM2: blade.perM2, density: off(blade.density), size: blade.size, tall: blade.tall, upright: 0, reach: 160 });
+  const { stone, gaps, boxes, lost, back, tight } = closeClefts(rocks, HALF, height); if (stone) zone.scene.add(stone);
+  // In the mines a slanting beam at the height of one's head meets a post, and whoever slid along the beam stayed in the corner.
+  zone.scene.add(laid('stone at the post', [[-97.35, -57.28], [-98.6, -56.55], [-98.6, -56.9]], -104.2, -102.45));
+  console.log(`clefts: ${(['closed', 'filled', 'left', 'left alone', 'too large'] as const).map((how) => { const list = gaps.filter((o) => o.how === how); return `${list.length} ${how}, ${list.reduce((a, o) => a + o.m2, 0).toFixed(0)} m2`; }).join('; ')}; ${boxes} boxes; ${lost.toFixed(1)} m2 of floor that people came to and left are gone; ${back.toFixed(0)} m2 taken back; ${tight.toFixed(0)} m2 of cracks`);
   console.log(`cover: ferns up to ${fern.perM2.toFixed(2)} a square metre, grass ${blade.perM2.toFixed(2)}`);
   return told;
 }
