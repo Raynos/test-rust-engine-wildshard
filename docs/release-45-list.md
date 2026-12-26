@@ -30,7 +30,6 @@ or on 27 December. No check is dropped to hold the hour.
 | Pine Hollow: hidden crowns aren't drawn | page, file changed | on main |
 | Pine Hollow: the texts of its water anew, so that it runs on | file changed | 09:30 |
 | Signal Dunes: its light and its shadows, adac27dc | page, cooked | there |
-| Maybe: cracks in Signal Dunes' far cliffs from both sides | page | 10:30 |
 | Glowfen: black water, mist and the wide glow, fa8cb070 | page, cooked | there |
 | Climbing walls | page | on main |
 | Rook's scarf, which stood straight up in every jump | page, his file | on main |

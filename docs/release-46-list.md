@@ -40,6 +40,34 @@
   - Done when Glowfen's two pictures have a dark horizon, when pictures from every bright zone towards its neighbours are the
     same as before, when no step shows on a walk across the border, and when no place costs more than 0.1 million clocks.
 
+- [ ] **Far rock keeps its beds and cracks.** A far cliff is smooth today, since far shapes only know one colour at each of
+  their points. For Signal Dunes the cure is written, on `cracks45`: far cliffs look like the original's, from both sides,
+  and nothing shows where the rock's own shader takes over, about 123 m away at 1440 rows. It isn't in 45 because of its
+  price. Three pairs each against 44, 25 December, load 21 to 28, at 2938 x 1670:
+
+  | Place | 44 | with it | more |
+  | --- | --- | --- | --- |
+  | Start | 6.51 ms, 8.23 M | 6.53 ms, 8.43 M | 0.21 M |
+  | Pool | 5.45 ms, 7.49 M | 5.98 ms, 8.36 M | 0.87 M |
+
+  - What it isn't: drawing the far shapes in a pass of their own costs 0.07 M. Reading one size of each picture, only one
+    side of it, or taking the far look out of the rock's own shader changed nothing at the pool that could be measured.
+  - Next: find out what the rest at the pool is, with more than one pair for each thing left out.
+  - Then the other zones, by what one sees most: **Brasscap** (function and mark for the mesa are written, but it isn't
+    cooked with them, and the mean tone in it is a guess), **Cratefall** (neither is written), and **the Village's rock
+    hill,** if a picture beside the trailer's shows that it lacks something.
+  - Done for a zone when its far picture is nearer to the original's than before, when a slow flight to the rock shows no
+    line, and when no place costs more than the lead allows for it. For Signal Dunes that was 0.6 M.
+- [ ] **The new light in the other zones.** Looked at with everything switched on, beside the original and 44:
+  - **Pine Hollow** gets nearer to the original, and the black pit in its floor opens up. It waits for the far trees and the
+    cut sprays, since the wood has nothing to spare.
+  - **Cratefall, Mossgate, Sky Reach and Glowfen** hardly change, so something else is missing there. In Mossgate it is a
+    large shadow on the meadow that the original has.
+- [ ] **Cratefall's great wheel is gold.** In the original it stands lit and golden over the fountain, in ours it is grey.
+- [ ] **Signal Dunes: a way out of the hollow at the foot of the rock,** at (178.7, -2.0, 31.5). 3 of 9 starts around it can't get
+  out by running and jumping, in 44's file as in 45's; only the F key frees them. Close it or give it a step at the
+  zone's next cook.
+
 ## Walking
 
 - [ ] **Ducking.** Whoever comes to something low bends down and goes on, such as under Driftwood's red awning. It was meant for
