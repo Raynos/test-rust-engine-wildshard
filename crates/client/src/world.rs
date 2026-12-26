@@ -1638,7 +1638,8 @@ impl World {
         let known = !self.still && self.skies.shown[0].share > 0.0;
         self.move_skies(r, at, known.then_some(dt.clamp(0.0, 0.1)));
         // Not before one can fly: all that is needed for that comes first.
-        if self.floors.is_on() && self.fit_here && self.brain.frame.is_multiple_of(FLOORS_EVERY) {
+        let looks = self.brain.frame.is_multiple_of(FLOORS_EVERY) || self.floors.has_come();
+        if self.floors.is_on() && self.fit_here && looks {
             self.bring_floors(r, at);
         }
     }

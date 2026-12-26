@@ -70,6 +70,11 @@ impl Floors {
         self.on
     }
 
+    /// Something has come that `step` will take.
+    pub fn has_come(&self) -> bool {
+        self.got.borrow().is_some()
+    }
+
     /// The card has lost them.
     pub fn forget(&mut self) {
         self.layers = Default::default();
