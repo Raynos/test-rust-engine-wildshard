@@ -58,6 +58,8 @@ pub(crate) enum Mail {
 
 #[derive(Default)]
 pub(crate) struct Inbox {
+    /// Whoever holds this one may take `ready` and the canvas's beat, and nothing else. So nobody rings, puts or
+    /// nudges while holding one of those two.
     mail: Mutex<VecDeque<Mail>>,
     /// Futures that can go on.
     ready: Mutex<VecDeque<u64>>,
@@ -76,6 +78,12 @@ impl Inbox {
         // The lock is the one that the waiting thread sleeps on.
         drop(self.mail.lock().unwrap());
         self.wake();
+    }
+    pub fn hang(&self) {
+        let _mail = self.mail.lock().unwrap();
+        loop {
+            std::thread::park();
+        }
     }
     fn wake(&self) {
         self.bell.notify_one();
@@ -965,5 +973,37 @@ mod tests {
         live(|| is_drawn.get());
         assert!(began.elapsed() < SILENCE);
         screen.join().unwrap();
+    }
+
+    #[test]
+    fn a_beat_and_the_thread_that_draws_never_wait_for_each_other() {
+        const BEATS: u64 = 200_000;
+        let canvas = Canvas::new(None, [16, 16], Duration::from_secs(9));
+        let (tell, told) = std::sync::mpsc::channel();
+        let (theirs, over) = (canvas.clone(), tell.clone());
+        std::thread::spawn(move || {
+            draws_on(theirs.clone());
+            // Always wants the next picture, as the engine does.
+            fn again() {
+                let f = JsValue::call(|_, _| {
+                    again();
+                    Ok(JsValue::UNDEFINED)
+                });
+                HOME.with(|h| h.frame.replace(Some(f.unchecked_into())));
+            }
+            again();
+            live(|| theirs.last_beat().is_some_and(|b| b.0 >= BEATS));
+            let _ = tell.send("draws");
+        });
+        std::thread::spawn(move || {
+            for _ in 0..BEATS {
+                canvas.beat(Instant::now());
+            }
+            let _ = over.send("beats");
+        });
+        for _ in 0..2 {
+            let ended = told.recv_timeout(Duration::from_secs(20));
+            assert!(ended.is_ok(), "they wait for each other");
+        }
     }
 }

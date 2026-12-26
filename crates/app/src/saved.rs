@@ -14,6 +14,8 @@ use client::report::Now;
 use serde::{Deserialize, Serialize};
 
 const EVERY: Duration = Duration::from_secs(5);
+/// At the end the one who writes may take so long to get done.
+const PATIENCE: Duration = Duration::from_millis(300);
 /// `Now::Way`.
 const NOCLIP: f64 = 0.0;
 const WALKING: f64 = 2.0;
@@ -230,32 +232,42 @@ impl Shelf {
         let (file, new) = (file.clone(), s.clone());
         self.lies = Some(s.clone());
         self.writer = Some(std::thread::spawn(move || {
-            if let Err(e) = write(&file, &new) {
+            if let Err(e) = write(&file, "new", &new, true) {
                 eprintln!("app: can't keep where you are: {e}");
             }
         }));
     }
-    /// The last time. It is on the disk when this returns.
+    /// The last time. The system has it when this returns, and a slow disk isn't waited for.
     pub fn end(&mut self, s: &Saved) {
+        let Some(file) = &self.file else { return };
         if let Some(w) = self.writer.take() {
-            let _ = w.join();
+            let until = Instant::now() + PATIENCE;
+            while !w.is_finished() && Instant::now() < until {
+                std::thread::sleep(Duration::from_millis(2));
+            }
         }
-        self.keep(Instant::now(), s);
-        if let Some(w) = self.writer.take() {
-            let _ = w.join();
+        if let Err(e) = write(file, "last", s, false) {
+            eprintln!("app: can't keep where you are: {e}");
         }
+    }
+    /// For tests: its writer never ends.
+    #[cfg(test)]
+    pub fn hangs(&mut self) {
+        self.writer = Some(std::thread::spawn(std::thread::park));
     }
 }
 
-/// Beside the old file first, so that there is always a whole one.
-fn write(file: &Path, s: &Saved) -> std::io::Result<()> {
+/// Beside the old file first, so that there is always a whole one. `is_sure`: also after a power cut.
+fn write(file: &Path, beside: &str, s: &Saved, is_sure: bool) -> std::io::Result<()> {
     if let Some(folder) = file.parent() {
         fs::create_dir_all(folder)?;
     }
-    let new = file.with_extension("new");
+    let new = file.with_extension(beside);
     let mut f = File::create(&new)?;
     f.write_all(&serde_json::to_vec_pretty(s)?)?;
-    f.sync_all()?;
+    if is_sure {
+        f.sync_all()?;
+    }
     fs::rename(new, file)
 }
 

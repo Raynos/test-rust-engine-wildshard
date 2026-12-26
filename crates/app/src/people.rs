@@ -1,5 +1,6 @@
-//! Others who fly here too, from a server on this computer: what `web/live.js` is for the page. The engine
-//! starts it by that name, and both write into memory that they share (`crates/client/src/live.rs`).
+//! Others who fly here too, from a server on this computer or the one that the app was built for: what
+//! `web/live.js` is for the page. The engine starts it by that name, and both write into memory that they share
+//! (`crates/client/src/live.rs`).
 
 use std::cell::Cell;
 use std::io::{self, Read, Write};
@@ -10,6 +11,8 @@ use std::time::Duration;
 
 use client::native::Why;
 use server::wire::{Gone, WebSocket, Wire};
+
+use crate::far::Far;
 use stand::{Atomics, Float64Array, Int32Array, JsCast, JsValue, Reflect, Uint8Array, now_ms};
 
 const CAME: u32 = 0;
@@ -38,11 +41,26 @@ fn is_fresh(first: Option<i32>, word: i32, since: f64) -> bool {
     since >= FRESH || first.is_some_and(|f| word.wrapping_sub(f) >= 2)
 }
 
-static PORT: OnceLock<u16> = OnceLock::new();
+/// Where a server may be.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Server {
+    /// At this port of this computer.
+    Here(u16),
+    /// `wss://<name>/live`
+    Far(String),
+}
+impl Server {
+    /// The one that the app was built for, as a page is: PEOPLE_SERVER, which `crates/client/build.rs` checks.
+    pub fn built_in() -> Option<Server> {
+        let far = option_env!("PEOPLE_SERVER").filter(|s| !s.is_empty());
+        far.map(|s| Server::Far(s.into()))
+    }
+}
+static SERVER: OnceLock<Server> = OnceLock::new();
 
-/// Before the engine starts: there is a server at this port.
-pub fn use_port(port: u16) {
-    let _ = PORT.set(port);
+/// Before the engine starts: there may be a server.
+pub fn use_server(at: Server) {
+    let _ = SERVER.set(at);
     stand::use_script("./live.js", |shared| {
         Box::pin(async move { Line::of(&shared).keep() })
     });
@@ -114,7 +132,11 @@ impl Line {
         let mut waits = WAITS[0];
         while !self.is_over() {
             let heard = self.count(CAME);
-            let _ = join().map(|line| self.talk(line));
+            let _ = match SERVER.get() {
+                Some(Server::Here(port)) => join(*port).map(|mut l| self.talk(&mut l)).ok(),
+                Some(Server::Far(name)) => Far::new(name).map(|mut l| self.talk(&mut l)),
+                None => None,
+            };
             if self.count(CAME) != heard {
                 waits = WAITS[0];
             }
@@ -131,8 +153,8 @@ impl Line {
     }
 
     /// Until the line is lost.
-    fn talk(&self, (stream, mut wire): (TcpStream, WebSocket)) -> Result<(), Gone> {
-        send(&mut wire, &self.hello)?;
+    fn talk(&self, line: &mut dyn End) -> Result<(), Gone> {
+        send(line, &self.hello)?;
         let mut said = vec![0; self.place as usize];
         let (mut heard, mut asks_at, mut asked) = (now_ms(), 0.0, 0);
         let (mut says_at, mut last, mut last_at) = (0.0, self.count(SAID), 0.0);
@@ -140,7 +162,7 @@ impl Line {
         // Here nobody knows the name yet.
         let mut called = 0;
         while !self.is_over() {
-            while let Some(len) = next(&mut wire, &mut said).map_err(|why| {
+            while let Some(len) = next(line, &mut said).map_err(|why| {
                 self.ended.set(why);
                 Gone
             })? {
@@ -161,29 +183,29 @@ impl Line {
                 let pause = if asked < 10 { 100.0 } else { 1000.0 };
                 asks_at = now + pause + self.chance() * self.tick;
                 asked += 1;
-                if wire.is_free()? {
-                    send(&mut wire, &self.what_time())?;
+                if line.is_free()? {
+                    send(line, &self.what_time())?;
                 }
             }
             if now >= says_at {
                 says_at = now + self.tick;
                 // Before any place, so that whoever sees somebody come soon reads who it is.
                 let names = self.count(CALLED);
-                if names != called && wire.is_free()? {
+                if names != called && line.is_free()? {
                     called = names;
-                    send(&mut wire, &self.own_name())?;
+                    send(line, &self.own_name())?;
                 }
                 let n = self.count(SAID);
                 // What doesn't get away now is old when it does.
                 let is_due = n != last || now - last_at > STILL_HERE;
-                if n != 0 && is_due && is_fresh(first, n, now - opened) && wire.is_free()? {
+                if n != 0 && is_due && is_fresh(first, n, now - opened) && line.is_free()? {
                     (last, last_at) = (n, now);
                     let own = self.own(n);
-                    send(&mut wire, &own)?;
+                    send(line, &own)?;
                 }
             }
-            let _ = wire.is_free()?; // what is left of the last message goes on its way
-            wait(&stream, asks_at.min(says_at) - now_ms());
+            let _ = line.is_free()?; // what is left of the last message goes on its way
+            line.wait(asks_at.min(says_at) - now_ms());
         }
         Ok(())
     }
@@ -218,34 +240,56 @@ impl Line {
     }
 }
 
+/// Our end of a line.
+trait End: Wire {
+    /// Until something comes, or so many milliseconds.
+    fn wait(&mut self, ms: f64);
+}
+impl End for Far {
+    fn wait(&mut self, ms: f64) {
+        self.wait(ms);
+    }
+}
+struct Near(WebSocket, TcpStream);
+impl Wire for Near {
+    fn hear(&mut self, into: &mut [u8]) -> Result<Option<usize>, Gone> {
+        self.0.hear(into)
+    }
+    fn is_free(&mut self) -> Result<bool, Gone> {
+        self.0.is_free()
+    }
+    fn send(&mut self, write: &mut dyn FnMut(&mut [u8]) -> usize) -> Result<(), Gone> {
+        self.0.send(write)
+    }
+}
+impl End for Near {
+    fn wait(&mut self, ms: f64) {
+        let mut one = libc::pollfd {
+            fd: self.1.as_raw_fd(),
+            events: libc::POLLIN,
+            revents: 0,
+        };
+        // SAFETY: one entry, which lives until the call is over.
+        unsafe { libc::poll(&mut one, 1, ms.clamp(1.0, 100.0).ceil() as i32) };
+    }
+}
+
 /// The next message. At the end of the line the number that the server gave for it, or 0.
-fn next(wire: &mut WebSocket, into: &mut [u8]) -> Result<Option<usize>, u16> {
+fn next<W: Wire + ?Sized>(wire: &mut W, into: &mut [u8]) -> Result<Option<usize>, u16> {
     into[..2].fill(0);
     // The last word is put there like any other, just before `hear` says that it is over.
     let heard = wire.hear(into);
     heard.map_err(|Gone| u16::from_be_bytes([into[0], into[1]]))
 }
 
-fn send(wire: &mut WebSocket, all: &[u8]) -> Result<(), Gone> {
+fn send<W: Wire + ?Sized>(wire: &mut W, all: &[u8]) -> Result<(), Gone> {
     wire.send(&mut |to| {
         to[..all.len()].copy_from_slice(all);
         all.len()
     })
 }
 
-/// Until something comes, or so many milliseconds.
-fn wait(stream: &TcpStream, ms: f64) {
-    let mut one = libc::pollfd {
-        fd: stream.as_raw_fd(),
-        events: libc::POLLIN,
-        revents: 0,
-    };
-    // SAFETY: one entry, which lives until the call is over.
-    unsafe { libc::poll(&mut one, 1, ms.clamp(1.0, 100.0).ceil() as i32) };
-}
-
-fn join() -> io::Result<(TcpStream, WebSocket)> {
-    let port = *PORT.get().ok_or(io::ErrorKind::NotFound)?;
+fn join(port: u16) -> io::Result<Near> {
     let mut s = TcpStream::connect(("127.0.0.1", port))?;
     s.set_read_timeout(Some(Duration::from_secs(5)))?;
     write!(
@@ -262,7 +306,8 @@ fn join() -> io::Result<(TcpStream, WebSocket)> {
     if !head.starts_with(b"HTTP/1.1 101") {
         return Err(io::ErrorKind::ConnectionRefused.into());
     }
-    Ok((s.try_clone()?, WebSocket::new(s, true)?))
+    let same = s.try_clone()?;
+    Ok(Near(WebSocket::new(s, true)?, same))
 }
 
 #[cfg(test)]
