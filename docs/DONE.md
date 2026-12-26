@@ -438,9 +438,11 @@ people to have it, it still needs the signing key.
       outside fail, without it both succeed, and with a block that blocks
       nothing the check turns red.
       The test flight goes through solid things, so three of the ten pictures
-      (Pine Hollow, Mossgate, Signal Dunes) are taken from under the land. On
-      `870889d0` the same run hung before Driftwood. A likely cause is cured
-      since (`7457ae29`), but it isn't shown yet that it was this one.
+      (Pine Hollow, Mossgate, Signal Dunes) are taken from under the land. The
+      app before it, `870889d0`, came through all ten zones in the same check
+      at 21:06. At 17:05 the check had cut it off on the way to Driftwood,
+      after 30 seconds without a word; on the second run that arrival took 24,
+      and the check waits 125 now.
       Missing: the double click with its real window, and for other Macs the
       signing key.
 - [x] **It remembers** where you stood, as whom, the window and the settings.
