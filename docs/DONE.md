@@ -94,9 +94,10 @@ have release 42's files, byte for byte. A number from an older release says so.
       places in Brasscap differed, by 500 to 862 pixels. Release 43 isn't
       filmed.
 - [ ] **Still good after 30 minutes.**\
-      Who: Films. When: no hour yet; not on the morning of 26 December, because
-      our own measuring made the memory rise. Needs: a long run in Village and
-      in Sky Reach with nothing attached to the page.\
+      Who: Films. When: 26 December, 12:00, if the run starts by 08:45, else 27
+      December, 01:00; not at 06:30, because our own measuring made the memory
+      rise. Needs: two hours in Village and in Sky Reach with nothing attached
+      to the page, and Pine Hollow's new file in release 45.\
       Proof: one page open for 30 real minutes in each of the ten zones; the
       picture at second 1800 looks as good as at minute 1, no late frames, the
       music unchanged, and memory stops rising within two hours in Village and
