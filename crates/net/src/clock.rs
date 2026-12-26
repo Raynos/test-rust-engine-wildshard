@@ -2,6 +2,10 @@
 //! when it was sent, but not how long it took. So the server's news and its answers to a page's own asks are laid
 //! side by side: what is lost on the way there and on the way back is as good as the same, and cancels out.
 
+/// Seconds after which a sea begins its waves anew: each of them fits into it a whole number of times. The server's clock
+/// starts at the computer's place in this round, so pages can guess it before the server has answered.
+pub const ROUND: f64 = 1200.0;
+
 /// By so many milliseconds a second the shortest way ever seen counts for less, since clocks run apart.
 const CREEPS: f64 = 0.1;
 /// By this part the world's clock runs faster or slower, until it is right.

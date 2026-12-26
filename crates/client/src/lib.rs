@@ -73,6 +73,7 @@ pub mod shadergen;
 pub mod share;
 pub mod shelf;
 pub mod shown;
+pub mod tide;
 pub mod skies;
 pub mod steeds;
 #[cfg(target_arch = "wasm32")]

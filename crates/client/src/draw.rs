@@ -39,6 +39,7 @@ use crate::report::{Now, Parts, flag, frame, job, part};
 use crate::share::{Share, Taken};
 use crate::shared::{In, Shared};
 use crate::shown::Shown;
+use crate::tide::{self, Tide};
 use crate::source::Recipe;
 use crate::steeds::Steed;
 use crate::waiting::Call;
@@ -268,6 +269,9 @@ struct App {
     /// `time`: 0 for whoever is alone. Only `frame` sets the clock.
     clock: f64,
     ahead: Follows,
+    /// The clock of the sea's waves, and what it says for this picture.
+    tide: Tide,
+    sea: [f32; 2],
     route_time: f64,
     last_raf: f64,
     /// Where the time of this frame went.
@@ -1073,6 +1077,13 @@ impl App {
             let server = self.live.time(raf);
             self.ahead.go(self.time, dt.into(), server)
         };
+        self.sea = if self.still {
+            self.tide = Tide::default();
+            [self.still_at.rem_euclid(tide::ROUND) as f32, 1.0]
+        } else {
+            let own = (gpu::js::CLOCK_START.with(|v| *v) + raf) / 1000.0;
+            self.tide.go(own, self.live.servers_time(raf), gap)
+        };
 
         if self.renderer.is_none() {
             return true; // a new device is on its way
@@ -1333,6 +1344,7 @@ impl App {
             sky_look,
             mist: world.as_deref().and_then(World::mist),
             time: self.shown_time as f32,
+            sea: self.sea,
             blend: (far * 160.0 / 240.0, far),
             holes: self.show_holes.then_some(cells),
             reach: world.as_deref().map_or(1.0, World::reach),
@@ -2057,6 +2069,8 @@ async fn run(
         elsewhere: false,
         clock: 0.0,
         ahead: Follows::default(),
+        tide: Tide::default(),
+        sea: [0.0, 1.0],
         route_time: 0.0,
         last_raf: now_ms(),
         parts: Parts::default(),

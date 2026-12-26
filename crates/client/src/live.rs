@@ -592,6 +592,11 @@ impl Live {
             .is_some_and(|was| was != is_real)
     }
 
+    /// The same, but never from the villagers whom a page has for itself: their clock is only that page's.
+    pub fn servers_time(&self, now: f64) -> Option<f64> {
+        let server = self.server.iter().flatten();
+        server.filter_map(|s| s.people.time(now)).next()
+    }
     /// The server's clock at that time, in seconds, once it is known. Whatever has a path goes by it.
     pub fn time(&self, now: f64) -> Option<f64> {
         self.known(|p| p.time(now))

@@ -472,11 +472,15 @@ impl Yards {
     }
 }
 
-/// Seconds since this was first asked.
+/// Seconds since this was first asked, and where in the sea's round (`net::ROUND`) the computer's clock was then.
 fn seconds_here() -> f64 {
-    static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
-    let start = START.get_or_init(std::time::Instant::now);
-    start.elapsed().as_secs_f64()
+    static START: std::sync::OnceLock<(std::time::Instant, f64)> = std::sync::OnceLock::new();
+    let (start, round) = START.get_or_init(|| {
+        let since = std::time::UNIX_EPOCH.elapsed();
+        let round = since.map_or(0.0, |t| t.as_secs_f64().rem_euclid(net::ROUND));
+        (std::time::Instant::now(), round)
+    });
+    round + start.elapsed().as_secs_f64()
 }
 
 /// The world's time: everybody's lifts go by it.

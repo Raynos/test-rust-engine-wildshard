@@ -311,6 +311,9 @@ impl Card {
     fn frame(&self, time: f32, seen: &[SeenRow], stand: &Stand, eye: Vec3, list: u32) -> [f32; 2] {
         let frame = FrameRow {
             cam_pos: eye.extend(time).into(),
+            // The sea's own clock, and its waves standing: `ws_sea`.
+            right: [0.0, 0.0, 0.0, time],
+            up: [0.0, 0.0, 0.0, 1.0],
             blend: [160.0, 240.0, 0.0, 0.0],
             ..Zeroable::zeroed()
         };

@@ -564,6 +564,9 @@ export class Terrain {
       if (was <= CEIL) this.root[k] = Math.min(CEIL, Math.max(CEIL - 12 * ridged(x / 14, z / 14, 3, 777), this.lower[k] + 12));
       if (isNew(h, was)) this.isle[k] = ISLE_LIST.findIndex((o) => o.id === 'sands');
     }
+    // (zone: where the Deep's floor comes up through the sea's bed, by the Trench, the underside hung 12 m over the ground in open water. Its face looks
+    // down, so nobody saw it from above and divers sank through it, but nobody came up again. An underside stays under its own ground.)
+    for (let k = 0; k < n * n; k++) if (this.upper[k] > CEIL) this.root[k] = Math.min(this.root[k], this.upper[k] - 1);
   }
 
   /** The line of a trail with every y filled in (a missing y is the land's own height there). */

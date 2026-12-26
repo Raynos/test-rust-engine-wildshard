@@ -8,6 +8,7 @@ use std::fmt::Write;
 const WORLD: &str = include_str!("wgsl/world.wgsl");
 const SHADE: &str = include_str!("wgsl/shade.wgsl");
 const SCREEN: &str = include_str!("wgsl/screen.wgsl");
+const TIDE: &str = include_str!("wgsl/tide.wgsl");
 const ENTRY: &str = include_str!("wgsl/entry.wgsl");
 /// Noise and hashes. The shader tools run this same file, so their pictures match ours.
 const HELPERS: &str = include_str!("../../../packages/shader/prelude/helpers.wgsl");
@@ -404,11 +405,16 @@ fn far_sky(sky: Option<&ZoneShader>) -> String {
 
 fn join(shaders: &[ZoneShader], sky: Option<&ZoneShader>, entry: &str) -> String {
     let zone: usize = shaders.iter().map(|s| s.wgsl.len() + 1).sum();
-    let ours = WORLD.len() + HELPERS.len() + SHADE.len() + SCREEN.len() + entry.len();
+    let ours = WORLD.len() + HELPERS.len() + SHADE.len() + SCREEN.len() + TIDE.len() + entry.len();
     let mut out = String::with_capacity(ours + zone);
     out.push_str(WORLD);
     out.push_str(HELPERS);
     out.push_str(SHADE);
+    // A mirror's sky comes in with its own text, which may ask for it too.
+    let skies = sky.filter(|_| uses_screen(shaders));
+    if shaders.iter().chain(skies).any(|s| s.wgsl.contains("ws_sea(")) {
+        out.push_str(TIDE);
+    }
     if uses_screen(shaders) {
         out.push_str(SCREEN);
         out.push_str(sky.map_or("", |s| &s.wgsl));

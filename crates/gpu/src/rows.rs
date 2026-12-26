@@ -656,6 +656,8 @@ pub struct View {
     pub mist: Option<Mist>,
     /// Seconds.
     pub time: f32,
+    /// Of the sea's own clock, and how high its waves stand: see tide.wgsl.
+    pub sea: [f32; 2],
     /// The real shaders are fully in at `.0` metres and gone at `.1`.
     pub blend: (f32, f32),
     /// For test tools: marks sky that shows through where there should be land. Holds the
@@ -714,7 +716,7 @@ impl View {
         let (x, y, w) = (r.x_axis, r.y_axis, r.w_axis);
         // The front plane sits at the eye, which is a little safe.
         let planes = [w + x, w - x, w + y, w - y, w].map(|p| (p / p.truncate().length()).into());
-        let axis = |v: Vec3, scale: f32| (self.rotation * v * scale).extend(0.0).into();
+        let axis = |v: Vec3, scale: f32, w: f32| (self.rotation * v * scale).extend(w).into();
         let (first, last) = self.holes.unwrap_or_default();
         let edge = |cell: i32, i: usize, side: f32| {
             ((cell - self.cell[i]) as f32 + side) * CELL_METRES - [self.pos.x, self.pos.z][i]
@@ -744,8 +746,8 @@ impl View {
                 1.0 / height as f32,
             ],
             blend: [self.blend.0, self.blend.1, self.sky_look, 0.0],
-            right: axis(Vec3::X, aspect / f),
-            up: axis(Vec3::Y, 1.0 / f),
+            right: axis(Vec3::X, aspect / f, self.sea[0]),
+            up: axis(Vec3::Y, 1.0 / f, self.sea[1]),
             forward: (self.rotation * Vec3::NEG_Z).extend(self.near).into(),
             world,
             cut: [
@@ -760,12 +762,9 @@ impl View {
             skies: self
                 .skies
                 .map(|s| [s.space as f32, s.material as f32, s.from[0], s.from[1]]),
-            mist_from: self
-                .mist
-                .map_or([0; 4], |m| [m.first[0], m.first[1], 1, 0]),
+            mist_from: self.mist.map_or([0; 4], |m| [m.first[0], m.first[1], 1, 0]),
             mist_eye: self.mist.map_or([0.0; 4], |m| {
-                let [x, z] =
-                    [0, 1].map(|k| (m.cell[k] - self.cell[k]) as f32 * CELL_METRES);
+                let [x, z] = [0, 1].map(|k| (m.cell[k] - self.cell[k]) as f32 * CELL_METRES);
                 (Vec3::new(x, 0.0, z) + m.eye - self.pos).extend(0.0).into()
             }),
             mist: self.mist.map_or([[0; 4]; 16], |m| m.amounts),
@@ -790,6 +789,7 @@ pub(crate) mod tests {
             sky_look: 0.0,
             mist: None,
             time: 0.0,
+            sea: [0.0, 1.0],
             blend: (160.0, 240.0),
             holes: None,
             reach: 1000.0,
@@ -891,7 +891,9 @@ pub(crate) mod tests {
         // The dark frame of two zones, by their shares. One without any only makes the other's weaker.
         let none = ([0.0; 2], 0.0);
         assert!(looks.frame([([0.4, 0.2], 0.75), ([0.0, 0.0], 0.25), none, none]));
-        assert!((looks.rows[LOOKS][2] - 0.3).abs() < 1e-6 && (looks.rows[LOOKS][3] - 0.2).abs() < 1e-6);
+        assert!(
+            (looks.rows[LOOKS][2] - 0.3).abs() < 1e-6 && (looks.rows[LOOKS][3] - 0.2).abs() < 1e-6
+        );
         assert_eq!(looks.rows[LOOKS][..2], [4.0, 0.75]);
         assert!(!looks.frame([([0.4, 0.2], 0.75), ([0.0, 0.0], 0.25), none, none]));
         // The wide glow stands beside them, and neither writes over the other.

@@ -53,6 +53,7 @@ fn view(rotation: Quat) -> View {
         sky_look: 0.0,
         mist: None,
         time: 0.0,
+        sea: [0.0, 1.0],
         blend: (0.0, 0.0),
         holes: None,
         show_missing: false,

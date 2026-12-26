@@ -8,7 +8,7 @@ const usesScreen = (list: readonly ShaderModule[]): boolean => list.some((s) => 
 /** What a mirror shows where it has no picture. The engine uses the zone's sky shader if there is one. */
 const FAR_SKY = 'fn ws_far_sky(d: vec3f, z: ZoneRow) -> vec3f {\n  return ws_space_sky(d, z);\n}\n';
 function join(list: readonly ShaderModule[], entry: string): string {
-  const all = [engineText('world'), HELPERS_WGSL, engineText('shade'), usesScreen(list) ? `${engineText('screen')}\n${FAR_SKY}` : '', ...list.map((s) => `${s.wgsl}\n`), entry].join('');
+  const all = [engineText('world'), HELPERS_WGSL, engineText('shade'), list.some((s) => s.wgsl.includes('ws_sea(')) ? engineText('tide') : '', usesScreen(list) ? `${engineText('screen')}\n${FAR_SKY}` : '', ...list.map((s) => `${s.wgsl}\n`), entry].join('');
   const left = /\/\/@\w+/.exec(all); if (left) throw new ShaderError(`the engine's code has a new marker, ${left[0]}: bring src/check/engine.ts up to date with crates/gpu/src/wgsl.rs`);
   return all;
 }

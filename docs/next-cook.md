@@ -886,10 +886,13 @@ Flying (F) gets everybody out. At their feet:
 | --- | --- | --- |
 | Village | -227.7, -8.5, -71.2 | not looked up yet |
 | Pine Hollow | -140.1, 10.6, -48.3 | a placed cliff (`cliff 23`) on the forest floor |
-| Driftwood | 154.2, -54.2, 224.3 | not looked up yet |
+| Driftwood | 154.2, -54.2, 224.3 | a closed hollow under the shore; nobody gets in |
 | Signal Dunes | 178.0, -2.3, 31.5 | between `mesa_kestrel` and `butte_gate_s` |
 | Signal Dunes | 220.0, -3.6, -40.6 | between `butte_e` and the sand |
 
+- **Driftwood's** needs no cure. In the travel version the shore reaches out over the edge of the Trench, and its underside
+  closes a hollow 36 to 71 m down. None of 4,000 divers who pushed at it for 20 s got in, and none of 1,500 at a second
+  one at (149.5, -50.7, 144). The walks had begun inside: the test let a ball find the way, and a ball fits through slits.
 - **Pine Hollow's** was found with a changed walker that isn't in the engine. The walker
   that is online didn't get there in its 600 walks.
 - **Cure:** fill each cleft, or lay a stone in it that one can walk out over.
@@ -922,7 +925,10 @@ and with jumps. How many got no further:
 
 ## 35. Driftwood: the sea ends before the Maelstrom's wall
 
-**Not built. For 42.** `brims` finds water in open air at 126 places in the file of 40,
+**Not to be built until the Deep has a way out on foot.** Decided on 26 December: with water in that ring 45 of 72
+people who stop at the wall fall into the Deep and stay there; today all 72 land on the sea's floor and get out.
+
+`brims` finds water in open air at 126 places in the file of 40,
 round 110..170, -14.1, -176..-114. All 126 are the edge of the Maelstrom's throat: a ring
 round 140, -145, the last wet cell 32.0 to 33.8 m from its middle, the first dry one 30.0
 to 32.0 m. No water stands over land.
@@ -1398,9 +1404,8 @@ them near by already. Goes together with 31, the same straws. **Proof it needs:*
   SDK only hands it on from a mesh to its repeats (`packages/sdk/src/repeats.ts:198`). To do:
   a mark on each part, set from the room's `castShadow`, that keeps it out of the shadow
   picture and out of the baked sun. Seen without it: dark fringes under the grass that hangs
-  over Driftwood's cliff, near the camp. (Its cable's line on the sand is another matter. The
-  room lets that cable throw a shadow, `render/traversalFx.ts:216`. In our world the
-  cable runs over the beach, and in the room it doesn't, so there the mark must be set by hand.)
+  over Driftwood's cliff, near the camp. (Its cable's line on the sand is right and stays:
+  the room's own cable throws the same line over the camp's sand and tent, as its pictures show.)
 - **Pine Hollow, the wood is too bright in the shade,** by 22 % in release 41 at
   119.1, 9.8, 133.8. The room dims the light of the sky by the dark places in its
   textures, in full (`src/core/gfx.ts:175`), and leaves the sun alone. Ours takes half of that,

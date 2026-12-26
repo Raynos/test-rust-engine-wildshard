@@ -18,7 +18,7 @@ pub mod say;
 pub mod state;
 pub mod things;
 
-pub use clock::{Follows, Shared};
+pub use clock::{Follows, ROUND, Shared};
 pub use company::{Company, LATE_MS, Person};
 pub use fleet::{Berth, Fleet, Left, SHIP, SHIPS, Ship, ship_of};
 pub use name::{Called, IsBot, MOST_LETTERS, Name, Names};
