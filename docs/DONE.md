@@ -192,10 +192,14 @@ have release 42's files, byte for byte. A number from an older release says so.
       this shows nothing either way.
       Downloads: 547 MB in all, and the 32 zones along the way are 535 MB; no
       zone came twice. But before one could fly, 32 of the 421 MB came from
-      nine zones that don't lie round the start, only along the way. The check
-      calls that wrong.
-      Missing: memory on a quiet Mac, and those nine zones not before the
-      flight.
+      nine zones outside the 5 x 5 cells round the start, and that's wrong.
+      Their first looks have 8 MB, so the rest is detail.
+      The page allows detail from everywhere if all files of the world fit on
+      its disk (1 GB), and these 32 do. Counted without the card: with 32 kinds
+      detail came from eight zones outside, with 100, which don't fit, from
+      none.
+      Missing: memory on a quiet Mac, and no detail from outside before one can
+      fly (release 46).
 - [ ] **100 kinds of zones.**\
       Who: Release. When: no hour yet; not today. Needs:
       memory that stays the same with 100 kinds.\
