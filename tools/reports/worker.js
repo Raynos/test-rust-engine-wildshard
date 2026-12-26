@@ -5,7 +5,7 @@
 //
 // Nobody can read reports here, not even with this address: see README.md for how we do it.
 // No IP address or name is kept.
-const PAGES = [/^https:\/\/raynos\.github\.io$/, /^http:\/\/(127\.0\.0\.1|([a-z]+\.)?localhost)(:\d+)?$/];
+const PAGES = [/^https:\/\/raynos\.github\.io$/, /^https:\/\/rust-engine-test\.wildshard\.io$/, /^http:\/\/(127\.0\.0\.1|([a-z]+\.)?localhost)(:\d+)?$/];
 const MOST_BYTES = 64 * 1024, KEPT = 2000, A_DAY = 1000;
 
 export default {
