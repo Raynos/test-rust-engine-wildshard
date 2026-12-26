@@ -256,6 +256,9 @@ The goal is 8.3 ms, which is 12.4 M of the card's clocks. Release 45 stands at 1
     newcomer's had.
   - The cure is in the cook. Cards stay whole cards, with their picture and the zone's shader. Loose blades become two or three
     broad ones in their mean colour. Bodies keep half of their outline. The cook names once per zone what still loses most of it.
+  - **The Village's tall meadow ends in an edge at about 35 m.** Tried for 45 on 26 December: its grass skips the coarsest step, in the
+    page alone. The edge goes, but at 3456 x 1964 the meadow costs 0.82 M more (13.00 M, and 12.4 are allowed) and the start 0.48 M
+    more, for 4.7 % of the points. So it needs the cook's fuller far tufts.
   - Order: Pine Hollow, with its one cook for 46, and Cratefall with its own; the Village's tall meadow; Nalati.
   - Cratefall's cook gets the cure at a price of its own, at most 0.2 M more in the meadow, and also the rock at (-237, 31, 248)
     that is already written.
