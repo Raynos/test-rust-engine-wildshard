@@ -3,14 +3,17 @@
 > Draft of 25 December 2026. What stands in `[? ]` isn't measured, tried or decided yet, and the upload refuses the file
 > as long as one such gap is left.
 
-[? one sentence: what somebody notices first]
+The village, Signal Dunes and Glowfen look more like their originals, Pine Hollow's water no longer slows down, and boats and
+swimmers ride the waves.
 
 ## In
 
 - **The village looks more like its trailer.** Barrel, baskets and bench stand where the trailer has them at all 13 houses.
   The straws under the eaves throw their fine shade on the walls. Five hoverboards have the shape of the hero's own, and
   none floats over the crossroads any more. No grass stands in the beds by the trailer's path. It costs 0.22 M more of the
-  card's clocks. [? what still differs]
+  card's clocks. What still differs from the trailer:
+  our oaks and lindens have fewer and larger leaves, the thin lawns show less bare earth, and the tall meadow ends in an edge
+  at about 35 m
 - **Signal Dunes has its light and its shadows.** Things in the shade are as bright as in the original, the shadows move with
   what throws them, and the picture gets its dark edge. It costs 0.12 M more of the card's clocks at
   the dearest place. While the camera moves, a few more pictures come late: 11 of 3,690 took the card over 8.33 ms with the
@@ -29,7 +32,9 @@
 - **Trunks, rocks and houses hide what stands behind them,** in the same picture and not one later. In the wood that takes
   off another 0.9 to 1.2 M of the card's clocks. Where it saves too little it turns itself off, and phones go without it.
   [? the price of all ten zones against 44.1]
-- **You can climb walls** that [? which ones, how many climbs, how many go right]
+- **At a climbing wall, whoever presses to a side gets past a ledge and keeps their hold.** On `eyrie-3` in Nalati, pressing
+  back in 11 directions, 57 of 165 fell more than 7 m before, and now none does. Counted without the page, by the walker
+  alone. What still goes wrong at walls and ladders stands under the known faults
 - **A phone that never stopped loading comes to rest.** Where a zone's pictures found no room in a small phone's memory, the
   page went on asking for them. Now it shows them a little less sharp and says that it is done. In the 24 places of the
   test the arrival ends within 5 seconds of the last load. [? tried on the built page at a phone's size]
@@ -72,7 +77,12 @@
 
 ## Known faults
 
-- Those of [release 44](release-44.md) [? which of them are cured]
+- Those of [release 44](release-44.md), except these, which are cured: the ledge at the climbing wall `eyrie-3`, barrel, bench and
+  the straw's shadow in front of the big house, and the loose board at the crossroads. Whether the two places at the foot of the
+  village's outer hills are among the pits that were filled hasn't been tried
+- Four of Brasscap's ladders (`tower`, `walk_1`, `walk_4`, `chimney_1`) can hold whoever takes hold of them out of the air. On
+  Nalati's `snow-1` and `snow-3` one key held can lead over the top, down the next wall and up again without an end. At the end
+  of Nalati's six walls, whoever presses only sideways gets no further; any other key frees them. 46 cures the first two
 - In Driftwood's camp, whoever walks out from under the red awning towards the fire still stops dead. Walking west leads out
 - In Driftwood, boats and swimmers go up and down with the waves only near by: other people's boats up to about 29 m
   away, other swimmers up to about 15 m, and of all of them the three nearest. Further out they stay at the height of the
