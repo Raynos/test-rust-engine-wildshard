@@ -158,7 +158,7 @@ impl Shapes {
         let Some(done) = self.inbox.borrow_mut().take() else { return };
         if let Some((name, code)) = self.busy.take() {
             if let Err(e) = &done {
-                let of = crate::refusals::group_name(&String::from(&code));
+                let of = crate::refusals::group_name(&code.as_string().unwrap_or_default());
                 crate::refusals::tell_error(format!("the depth alone of {of}"), e);
             }
             self.fresh |= done.is_ok();
