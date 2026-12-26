@@ -3,6 +3,7 @@
 pub mod across;
 pub mod astc;
 pub mod back;
+pub mod blades;
 pub mod browsers;
 pub mod bvh;
 pub mod calm;
