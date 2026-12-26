@@ -132,6 +132,14 @@
   - Done when the sentence is right at 10, 30 and 200 Mbit/s and on a slow card, when the minutes are at most a third off after the
     first ten seconds, and when it fits on a phone.
 
+- [ ] **In flight a slow computer keeps its page.** After about 5 s without a picture, while its worker still answers, the page takes the
+  graphics card for lost and opens itself again. The rule is 44's; only while loading does 45 wait a minute. Seen in 2 of 2 tries of 45
+  with the processor drawing at a load of about 57 to 60: it flew after 75 and 90 s, and 30 to 70 s later it opened itself again.
+  - The patience goes by how long the last pictures took, not by a fixed time. While shaders are still being made for what has just come
+    into sight, that counts as a sign of life, as it does while loading.
+  - Done when the start in software flies on for 5 minutes at such a load without opening again, in 5 of 5 tries, and when a page whose
+    card has really died still opens itself again within 10 s on a fast computer.
+
 - [ ] **On a phone the button says what it does.** It reads WALK all the time (`web/touch.js`), also for somebody who walks or
   swims and wants to fly. It reads WALK while one flies, and FLY while one walks or swims, so nobody caught somewhere has to
   guess.

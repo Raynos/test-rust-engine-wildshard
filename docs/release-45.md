@@ -68,7 +68,7 @@ swimmers ride the waves.
 
 - [? tests in Rust and in TypeScript, how many]
 - All 323 shaders of the page and its ten zones pass naga 30.0.0 and 31.0.1, which is how Firefox and the Mac app read
-  them, and Chrome's own reader takes all [? 134] texts of the zones
+  them, and Chrome's own reader takes all 258 texts of the zones
 - Walks: 1,800 in each of the ten zones, with the same dice on 44's walker and files and on 45's. [? none worse]
 - [? pictures of the changed zones beside the original and beside 44.1's, how many places in how many zones]
 - [? the changed zones in Safari's engine, and at the size of a phone, upright and on its side]
@@ -84,6 +84,8 @@ swimmers ride the waves.
 - Four of Brasscap's ladders (`tower`, `walk_1`, `walk_4`, `chimney_1`) can hold whoever takes hold of them out of the air. On
   Nalati's `snow-1` and `snow-3` one key held can lead over the top, down the next wall and up again without an end. At the end
   of Nalati's six walls, whoever presses only sideways gets no further; any other key frees them. 46 cures the first two
+- On a very slow computer the page can open itself again in flight, as in 44: after about 5 seconds without a new picture it takes the
+  graphics card for lost. Seen twice in two tries with the processor drawing on a busy Mac. While it loads it now waits a minute
 - In Driftwood's camp, whoever walks out from under the red awning towards the fire still stops dead. Walking west leads out
 - In Driftwood, boats and swimmers go up and down with the waves only near by: other people's boats up to about 29 m
   away, other swimmers up to about 15 m, and of all of them the three nearest. Further out they stay at the height of the
