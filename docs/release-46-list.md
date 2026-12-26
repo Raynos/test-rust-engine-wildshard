@@ -62,8 +62,10 @@
   - How it was found, 26 December in Sky Reach at 120 pictures a second: with our measuring script, 44.1 grew by 2.9 to 3.3 MB
     a minute and 45 by 3.1. Left alone, 45 grew by 1.5 MB in 2.6 minutes, one short run. About half of the 0.4 MB a minute of a
     two-hour run at 9 pictures a second has no explanation yet.
-  - Done when the record takes the same memory after 1,000 and after 200,000 pictures, and when 40 minutes at 120 pictures a
-    second, with nothing attached to the page, rise by at most 0.1 MB a minute from minute 20 on.
+  - Done when the record takes the same memory after 1,000 and after 200,000 pictures, and when two hours in the Village
+    and in Sky Reach, with nothing attached between the readings, rise by at most 0.1 MB a minute from minute 40 to 120. Forty
+    minutes in all would be too short: single readings scatter by more than the limit allows. A leak put in on purpose runs
+    beside them and has to be found.
 
 ## Light
 
