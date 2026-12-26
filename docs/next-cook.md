@@ -922,7 +922,10 @@ and with jumps. How many got no further:
 
 ## 35. Driftwood: the sea ends before the Maelstrom's wall
 
-**Not built. For 42.** `brims` finds water in open air at 126 places in the file of 40,
+**Not to be built until the Deep has a way out on foot.** Decided on 26 December: with water in that ring 45 of 72
+people who stop at the wall fall into the Deep and stay there; today all 72 land on the sea's floor and get out.
+
+`brims` finds water in open air at 126 places in the file of 40,
 round 110..170, -14.1, -176..-114. All 126 are the edge of the Maelstrom's throat: a ring
 round 140, -145, the last wet cell 32.0 to 33.8 m from its middle, the first dry one 30.0
 to 32.0 m. No water stands over land.

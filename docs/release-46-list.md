@@ -95,6 +95,14 @@
   - The strip: the Palace Riser, a column of bubbles in the Trench 125 m away, 5 m wide, that ends 5 m under the surface. It
     belongs there, but the water between doesn't swallow it, as it does the land. That goes into its own shader's text.
   - Done when ten pictures from the water at fixed sea times show none of these, on middle and on large pools.
+- [ ] **Driftwood's one cook for 46.** In it: numbers that move a point stored exactly, for the dots above.
+  - Looked at before the cook, in pictures beside the original: the shadow that a cable throws on the beach, the light on the
+    floor of the Maelstrom, and the pit at (154.2, -54.2, 224.3), from which nobody gets out on foot. The pit counts first.
+  - Left out: the footprints that are still drawn from 95 to 148 m, since their shader has hidden them there. And water in the
+    ring behind the Maelstrom's wall: 45 of 72 people would fall into the Deep, which has no way out on foot
+    ([why](next-cook.md#35-driftwood-the-sea-ends-before-the-maelstroms-wall)).
+  - Done when no shared point is torn by more than 0.05 mm in either sheet of water at all 12 moments (`cook check-moved`), the
+    file is at most 3 % larger, borders are closed, walks end no worse, and no level jumps.
 
 ## Walking
 
