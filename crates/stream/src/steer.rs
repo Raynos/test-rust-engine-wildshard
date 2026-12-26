@@ -277,7 +277,7 @@ pub(crate) struct Sizes {
     raise: f32,
     raised_by: f32,
     /// It rests, so nothing is kept only because it was there.
-    lets_go: bool,
+    pub(crate) lets_go: bool,
     /// And how long it had rested at the last rise.
     risen_s: f32,
     /// Seconds of this rest in which nothing was on its way any more.
@@ -1533,6 +1533,11 @@ impl Brain {
             }
         }
         if wake {
+            // In flight what lies ahead needs room as well. Nobody who stands still needs it, so that goal ends here, and what
+            // fits is judged anew from what is shown. Else detail slid on for many seconds beside a pool with room.
+            if self.aims > self.down {
+                self.set_goal(self.down, self.stats.margin);
+            }
             self.wake(false, true);
         }
     }

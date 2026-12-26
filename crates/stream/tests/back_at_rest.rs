@@ -190,8 +190,9 @@ fn all_that_a_long_rest_had_comes_back() {
 /// How somebody gets to a place.
 type Way<'a> = &'a dyn Fn(&mut Rig);
 
-/// One place, one way to look, five ways to get there: the detail at rest is the same, whether somebody jumped there, turned
-/// round quickly or slowly, flew in, or came on foot from a rest close by. Otherwise chance decides what one sees.
+/// One place, one way to look, seven ways to get there: the detail at rest is the same, whether somebody jumped there, turned
+/// round quickly or slowly, flew in, let the key go in full flight, was put there from close by within one picture, or came
+/// on foot from a rest close by. Otherwise chance decides what one sees.
 #[test]
 fn the_same_rest_whatever_the_way() {
     let world = world();
@@ -212,16 +213,40 @@ fn the_same_rest_whatever_the_way() {
                 rig.frame(at(-left), [now, 0.0, 0.0], false, &mut |work| work());
             }
         };
-        let ways: [(&str, Way<'_>); 5] = [
+        // The page's camera eases out within 0.08 s once the key is let go.
+        let let_go = |rig: &mut Rig| {
+            for f in 0..120 * 20 {
+                rig.brain.look([1.0, 0.0, 0.0]);
+                rig.frame(at(-600.0), [0.0; 3], f == 0, &mut |work| work());
+            }
+            let (mut left, mut now) = (600.0f32, 100.0f32);
+            while now > 0.02 {
+                now *= if left > 8.0 { 1.0 } else { (-1.0f32 / 120.0 / 0.08).exp() };
+                left -= now / 120.0;
+                rig.brain.look([1.0, 0.0, 0.0]);
+                rig.frame(at(-left), [now, 0.0, 0.0], false, &mut |work| work());
+            }
+        };
+        let step = |rig: &mut Rig| {
+            for f in 0..120 * 20 {
+                rig.brain.look([1.0, 0.0, 0.0]);
+                rig.frame(at(-14.0), [0.0; 3], f == 0, &mut |work| work());
+            }
+            rig.brain.look([1.0, 0.0, 0.0]);
+            rig.frame(at(0.0), [14.0 * 120.0, 0.0, 0.0], false, &mut |work| work());
+        };
+        let ways: [(&str, Way<'_>); 7] = [
             ("jump", &|_| {}),
             ("quick rounds", &|rig| turn_round(rig)),
             ("slow round", &|rig| (0..120 * 16).for_each(|f| { look(rig, f as f32 / 960.0 * std::f32::consts::PI, false); })),
             ("flight", &|rig| come(rig, 600.0, 100.0)),
             ("on foot", &|rig| come(rig, 40.0, 5.0)),
+            ("let go", &let_go),
+            ("one step", &step),
         ];
         let ends = ways.map(|(name, way)| {
             // Whoever comes from elsewhere has not stood here before.
-            let far = matches!(name, "flight" | "on foot");
+            let far = matches!(name, "flight" | "on foot" | "let go" | "one step");
             let mut rig = if far { visit(&world, limit) } else { stand(&world, limit) };
             way(&mut rig);
             for _ in 0..120 * 15 {
