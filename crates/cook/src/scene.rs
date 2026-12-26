@@ -307,6 +307,9 @@ pub struct Baker<'a> {
     pub crown_at: Option<Affine3A>,
     near_index: FxHashMap<NearKey, u32>,
 }
+/// So far from a point to the middle of each triangle round it its colour is asked too. Half way: there lies what the
+/// point stands for. Its light is asked nearer, where a wall that ends at the point doesn't get in the way.
+const COLOUR_IN: f32 = 0.5;
 /// What the bake gives each point: its colour, its light, and its [`Surfaces::more`].
 type Baked<'a> = (&'a mut Vec<([u8; 4], [u8; 2])>, &'a mut Vec<[i8; 3]>);
 /// What makes a point's own values, and how much more it shows from near: see `Surfaces::more`.
@@ -637,7 +640,7 @@ impl<'a> Baker<'a> {
             })
             .collect();
         let has: &[([u8; 4], [u8; 2])] = done;
-        let spots: Vec<(u32, Spot)> = (0..new)
+        let (spots, places): (Vec<(u32, Spot)>, Vec<Vec<(u32, Spot)>>) = (0..new)
             .into_par_iter()
             .map(|i| {
                 let v = list[i];
@@ -687,7 +690,7 @@ impl<'a> Baker<'a> {
                 // A block that stands once is looked at where it stands, as it is lit there: a
                 // shader may go by its place in the zone.
                 let (at, facing, stands) = self.stood(p, normals[i], r.origin);
-                (r.material, Spot {
+                let spot = Spot {
                     pos: at,
                     normal: facing,
                     uv: r.uv,
@@ -698,10 +701,27 @@ impl<'a> Baker<'a> {
                     space: surface.space as usize,
                     size,
                     origin: stands,
-                })
+                };
+                // And so far into each triangle round it, with what the triangle has there.
+                let round = around[i].iter().filter(|_| self.looks.has_shader(r.material));
+                let round = round.map(|&t| {
+                    let t = tris[t as usize].map(|v| (place(v), &raws[v as usize]));
+                    let third = |of: &dyn Fn(&Raw) -> Vec4| (of(t[0].1) + of(t[1].1) + of(t[2].1)) / 3.0;
+                    let to = (t[0].0 + t[1].0 + t[2].0) / 3.0;
+                    let uv = (t[0].1.uv + t[1].1.uv + t[2].1.uv) / 3.0;
+                    (i as u32, Spot {
+                        pos: self.stood(p.lerp(to, COLOUR_IN), normals[i], r.origin).0,
+                        uv: r.uv.lerp(uv, COLOUR_IN),
+                        color: spot.color.lerp(third(&|r| r.col * r.tint), COLOUR_IN),
+                        extra: r.extra.lerp(third(&|r| r.extra), COLOUR_IN),
+                        ..spot
+                    })
+                });
+                ((r.material, spot), round.collect::<Vec<_>>())
             })
-            .collect();
-        let (looks, seen) = self.looks.with_near(&spots, |m| self.looks.needs_near(m as usize))?;
+            .unzip();
+        let places = places.concat();
+        let (looks, seen) = self.looks.with_near(&spots, &places, |m| self.looks.needs_near(m as usize))?;
         for (((&v, n), seen), (look, (_, spot))) in list.iter().zip(normals).zip(seen).zip(looks.iter().zip(&spots)) {
             let c = look.color.map(encode_channel);
             let light = spot.light.map(|v| (v * 255.0).round() as u8);

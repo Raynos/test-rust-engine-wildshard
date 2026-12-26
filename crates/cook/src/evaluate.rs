@@ -205,6 +205,18 @@ impl SpotOut {
         let more = self.seen() - far.seen();
         more.to_array().map(|v| (v.signum() * (v.abs() - UNSEEN).max(0.0) * 127.0).round() as i8)
     }
+    /// Adds what another place looks like, without the parts that no look has.
+    pub fn add(&mut self, other: &Self) {
+        for k in 0..3 {
+            self.color[k] += other.color[k];
+            self.glow[k] += other.glow[k];
+        }
+        self.lit += other.lit;
+    }
+    /// So much of it.
+    pub fn part(&self, share: f32) -> Self {
+        Self { color: self.color.map(|v| v * share), glow: self.glow.map(|v| v * share), lit: self.lit * share, ..*self }
+    }
     pub fn look(&self, unlit: bool) -> Look {
         let c = Vec3::from(self.color);
         if unlit {
