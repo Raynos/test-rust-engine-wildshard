@@ -54,6 +54,21 @@
   (`crates/physics/examples/circles.rs`, with `UP=1`, and with `AIR=1` too) has none of either on all 28, except
   `hw_scramble`, which stays as it is.
 
+## Pine Hollow's wood
+
+The goal is 8.3 ms, which is 12.4 M of the card's clocks. Release 45 stands at 12.8 M, 8.6 ms. All numbers here were measured on
+25 December at one place in the wood, standing still, at 2938 x 1670.
+
+- [ ] **Sprays without their empty edges.** Every spray stays, only its card is cut to what is on it: 12.33 M instead of 12.86.
+  Birches cut the same way brought nothing that could be shown, so they stay. The file is cooked and passes every check: sum
+  `fe7dde0bd50cc923`, 39,374,048 bytes, solids the same byte for byte as in 45's. Its source is `4d336dd9`, and goes on main once
+  45 is online.
+  - Done when pictures from 5 m to 5 km look the same.
+- [ ] **Far trees as pictures.** 12.08 M instead of 12.78, on one page and in one world. The still pair looks the same.
+  - Done when the films from the side at 20 and 100 m/s and the views from above show nothing that jumps, and two more places in
+    the wood are measured.
+- [ ] **Both together.** Nobody adds the two up: one measurement of today, cut, and cut with far trees decides.
+
 ## Plants
 
 - [ ] **Mossgate's flowers, before its cook.** The new cook gives a far flower the mean of its numbers. Mossgate kept a spike's
