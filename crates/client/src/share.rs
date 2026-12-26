@@ -1,4 +1,4 @@
-//! How much of the graphics card the page takes: one of three sizes, chosen from what the browser
+//! How much of the graphics card the page takes: one of six sizes, chosen from what the browser
 //! says about the machine, and one lower whenever the card turns out to have too little.
 //!
 //! A card can refuse a single command although there is room for the pools, because the command
@@ -9,18 +9,24 @@ use gpu::rows::{Card, PoolSizes, Setup};
 
 /// The most pixels a canvas gets with each, beside the pools: four samples and their depth take
 /// 48 bytes for each pixel. How much detail they get is up to `PoolSizes::rows`.
-const PIXELS: [f64; 4] = [f64::INFINITY, 3.0e6, 1.5e6, f64::INFINITY];
+const PIXELS: [f64; 6] = [f64::INFINITY, 3.0e6, 1.5e6, 1.0e6, 1.0e6, 1.0e6];
 
 /// The largest first. The names are for the address, `?pools=`, and for the numbers on screen.
 /// Whoever changes what a size holds does it in `PoolSizes`, and nowhere else.
-const SIZES: [(&str, PoolSizes); 4] = [
+const SIZES: [(&str, PoolSizes); 6] = [
     ("large", PoolSizes::LAPTOP),
     ("middle", PoolSizes::MIDDLE),
     ("small", PoolSizes::SMALL),
-    // For quick checks. Nobody gets it without asking.
+    ("phone", PoolSizes::PHONE),
+    ("iphone", PoolSizes::IPHONE),
     ("tiny", PoolSizes::TINY),
 ];
-const SMALLEST: usize = 2;
+/// What a machine with little memory begins with, and what a phone does.
+const SMALL: usize = 2;
+const PHONE: usize = 3;
+/// The same, if Apple made it, or if nobody knows.
+const IPHONE: usize = 4;
+const SMALLEST: usize = 5;
 
 /// Goes up by one with every release that needs clearly less memory, or that cures losses of the card.
 /// What a page remembers from before that no longer counts, so every machine gets one fresh try.
@@ -32,7 +38,7 @@ fn counts(edition: &str) -> bool {
 
 /// What a card may be unable to bear beside the amount of memory, in the order it is given up.
 /// Each loss takes away one more, so the report of a page that runs in the end says which it was.
-/// Smooth edges aren't here, because they go with the smallest size.
+/// Smooth edges aren't here, because they go with the small sizes.
 const SUSPECTS: [&str; 4] = ["transient targets", "warm draws", "own shaders", "hiding"];
 
 /// What a smaller size, or anything else given up, has been charged with. A visit that ended by itself while it loaded may
@@ -266,8 +272,9 @@ impl Share {
     /// `died`: the size with which the last visit ended before its picture was there.
     pub fn fitting(machine: Machine, known: Option<&str>, died: Option<&str>) -> Share {
         let by_memory = match machine.memory {
-            _ if machine.phone => 2,
-            Some(gb) if gb < 8.0 => 2,
+            _ if machine.phone && machine.card.is_some_and(|c| !c.apple) => PHONE,
+            _ if machine.phone => IPHONE,
+            Some(gb) if gb < 8.0 => SMALL,
             // An older browser says 8 for all that have more, too.
             Some(8.0) => 1,
             _ if machine.card.is_some_and(|c| !c.apple) => 1,
@@ -300,12 +307,12 @@ impl Share {
 
     /// Samples for each pixel, at most.
     pub fn samples(self) -> u32 {
-        if self.size == SMALLEST { 1 } else { 4 }
+        if self.size >= SMALL { 1 } else { 4 }
     }
 
     /// Frames the card may be behind, at most.
     pub fn ahead(self) -> u64 {
-        [4, 2, 1, 4][self.size]
+        [4, 2, 1, 1, 1, 1][self.size]
     }
 
     pub fn name(self) -> &'static str {
@@ -361,7 +368,7 @@ mod tests {
         assert_eq!(name(Some(32.0)), "large");
         assert_eq!(name(Some(16.0)), "large");
         assert_eq!(name(None), "large");
-        assert_eq!(Share::fitting(Machine { phone: true, ..computer(None) }, None, None).name(), "small");
+        assert_eq!(Share::fitting(Machine { phone: true, ..computer(None) }, None, None).name(), "iphone");
         assert_eq!(name(Some(8.0)), "middle");
         assert_eq!(name(Some(4.0)), "small");
         assert_eq!(name(Some(0.5)), "small");
@@ -374,7 +381,10 @@ mod tests {
         assert_eq!(name(Some(32.0), "middle"), "small");
         assert_eq!(name(Some(8.0), "large"), "middle");
         assert_eq!(name(Some(8.0), "middle"), "small");
-        assert_eq!(name(Some(32.0), "small"), "small");
+        assert_eq!(name(Some(32.0), "small"), "phone");
+        assert_eq!(name(Some(32.0), "phone"), "iphone");
+        assert_eq!(name(Some(32.0), "iphone"), "tiny");
+        assert_eq!(name(Some(32.0), "tiny"), "tiny");
         assert_eq!(name(Some(32.0), "nonsense"), "large");
     }
 
@@ -583,7 +593,11 @@ mod tests {
             m.visits_until(name);
         }
         let phone = |known: &str| Taken::begin(Machine { phone: true, ..computer(None) }, false, Some(known), None).0.share.name();
-        assert_eq!(phone(&format!("small {EDITION} s1 g30")), "small");
+        // Also one that got by with more before phones had a size of their own.
+        for known in ["small", "phone", "iphone"] {
+            assert_eq!(phone(&format!("{known} {EDITION} s1 g30")), "iphone");
+        }
+        assert_eq!(phone(&format!("tiny {EDITION} s2 g0")), "tiny");
     }
 
     #[test]
@@ -605,11 +619,11 @@ mod tests {
         }
         assert_eq!(all[0], "pools middle, passes timed");
         assert_eq!(all[1..3], ["pools middle", "pools middle, one sample"]);
-        assert_eq!(all[3], "pools small, one sample");
-        assert_eq!(all[4], "pools small, one sample, without transient targets");
+        assert_eq!(all[3..7], ["small", "phone", "iphone", "tiny"].map(|n| format!("pools {n}, one sample")));
+        assert_eq!(all[7], "pools tiny, one sample, without transient targets");
         let last =
-            "pools small, one sample, without transient targets, warm draws, own shaders, hiding";
-        assert_eq!((all.len(), all[7].as_str()), (8, last));
+            "pools tiny, one sample, without transient targets, warm draws, own shaders, hiding";
+        assert_eq!((all.len(), all[10].as_str()), (11, last));
         assert!(!taken.setup(4).transient && !taken.own_shaders() && !taken.hiding());
         assert_eq!(taken.setup(4).samples, 1);
 
@@ -619,8 +633,8 @@ mod tests {
         assert_eq!(Taken::new(taken.share, false, Some(&known)), taken);
         let old = known.replace(&format!(" {EDITION} "), " 1 ");
         assert_eq!(Taken::new(taken.share, false, Some(&old)).without, 0);
-        let odd = [" x", " "].map(|rest| format!("small {EDITION}{rest}"));
-        for odd in ["small", "", &odd[0], &odd[1]] {
+        let odd = [" x", " "].map(|rest| format!("tiny {EDITION}{rest}"));
+        for odd in ["tiny", "", &odd[0], &odd[1]] {
             assert_eq!(Taken::new(taken.share, false, Some(odd)).without, 0);
         }
         // One loss a day costs nothing.
@@ -634,11 +648,13 @@ mod tests {
     }
 
     #[test]
-    fn goes_down_to_the_small_one_and_no_further() {
+    fn goes_down_to_the_smallest_one_and_no_further() {
         let large = Share::named("laptop").unwrap();
         let small = large.less().and_then(Share::less).unwrap();
-        assert_eq!((small.name(), small.less()), ("small", None));
         assert_eq!((small.samples(), small.ahead()), (1, 1));
+        let last = small.less().and_then(Share::less).and_then(Share::less).unwrap();
+        assert_eq!((small.name(), last.name(), last.less()), ("small", "tiny", None));
+        assert_eq!((last.samples(), last.ahead()), (1, 1));
         assert_eq!(Share::named("huge"), None);
     }
 
@@ -646,7 +662,7 @@ mod tests {
     fn each_takes_less_than_the_one_before() {
         let mb = |i: usize| SIZES[i].1.bytes() >> 20;
         assert!((1..SIZES.len()).all(|i| mb(i) < mb(i - 1)));
-        println!("{:?}", [0, 1, 2, 3].map(mb));
+        println!("{:?}", [0, 1, 2, 3, 4, 5].map(mb));
     }
 
     /// The streamer loads what the card then chooses, so both have to know the same rule.

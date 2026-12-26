@@ -463,8 +463,12 @@ mod card {
                 (8, &rows, "uniform"),
                 (9, &falls_on, rw),
             ];
-            let light_layout = layout(gpu, &parts.map(|(n, _, kind)| (n, COMPUTE, kind)));
-            let ground_light = bind(gpu, &light_layout, &parts.map(|(n, b, _)| (n, whole(b))));
+            let on = pools.pages_on.as_ref().map(|b| (crate::wgsl::PAGES_ON, b, ro));
+            let parts: Vec<_> = parts.into_iter().chain(on).collect();
+            let kinds: Vec<_> = parts.iter().map(|p| (p.0, COMPUTE, p.2)).collect();
+            let light_layout = layout(gpu, &kinds);
+            let buffers: Vec<_> = parts.iter().map(|p| (p.0, whole(p.1))).collect();
+            let ground_light = bind(gpu, &light_layout, &buffers);
             Ok(Self {
                 heave: crate::heaves::own(gpu, &found, &rows),
                 rows,
@@ -509,6 +513,7 @@ mod card {
         /// The format of the light that is drawn to, and samples of a pixel.
         pub light: &'static str,
         pub samples: u32,
+        in_two: bool,
     }
     impl Maker {
         pub fn new(gpu: &Gpu) -> Self {
@@ -516,6 +521,7 @@ mod card {
                 device: gpu.device.clone(),
                 light: gpu.light_format,
                 samples: gpu.setup.samples,
+                in_two: gpu.in_two,
             }
         }
         pub fn layout(&self, parts: &[(u32, &str, Object)]) -> Result<GpuBindGroupLayout, String> {
@@ -542,8 +548,7 @@ mod card {
             tied(&self.device, layout, parts)
         }
         pub fn module(&self, code: &str) -> GpuShaderModule {
-            self.device
-                .create_shader_module(obj(&[("code", code.into())]).unchecked_ref())
+            crate::device::world_module(&self.device, self.in_two, code.into())
         }
         pub fn start(&self, d: &Object, m: GpuShaderModule) -> (Promise, GpuShaderModule) {
             let p = self.device.create_render_pipeline_async(d.unchecked_ref());

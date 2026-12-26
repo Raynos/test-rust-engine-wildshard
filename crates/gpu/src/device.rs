@@ -6,10 +6,10 @@ use std::rc::Rc;
 use js_sys::Object;
 use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::JsFuture;
-use web_sys::{GpuAdapter, GpuDevice, GpuErrorFilter, GpuQueue};
+use web_sys::{GpuAdapter, GpuDevice, GpuErrorFilter, GpuQueue, GpuShaderModule};
 
 use crate::js::{get, list, message, now_ms, obj, set};
-use crate::rows::{Card, PAGE_BYTES, PoolSizes, Setup, TILES_PER_LAYER};
+use crate::rows::{Card, PoolSizes, Setup, TILES_PER_LAYER};
 
 const KEPT_ERRORS: usize = 8;
 
@@ -112,6 +112,8 @@ pub struct Gpu {
     pub(crate) small_format: &'static str,
     pub canvas_format: String,
     pub setup: Setup,
+    /// The pages lie in two buffers, since this card binds too little at once.
+    pub(crate) in_two: bool,
     lost: Rc<Cell<bool>>,
     lost_reason: Rc<RefCell<String>>,
     /// The longest the card has kept us waiting for something we sent, in milliseconds.
@@ -128,6 +130,15 @@ fn early_adapter() -> Option<js_sys::Promise> {
     let asked = get(&global, "earlyAdapter").dyn_into().ok()?;
     set(&global, "earlyAdapter", &JsValue::UNDEFINED);
     Some(asked)
+}
+
+/// A module of any shader that reads the world, as this card needs it.
+pub(crate) fn world_module(device: &GpuDevice, in_two: bool, code: JsValue) -> GpuShaderModule {
+    let code = match code.as_string().filter(|_| in_two) {
+        Some(code) => crate::wgsl::in_two(&code).into(),
+        None => code,
+    };
+    device.create_shader_module(obj(&[("code", code)]).unchecked_ref())
 }
 
 impl Card {
@@ -226,7 +237,9 @@ impl Gpu {
             features.push("shader-f16".into());
         }
 
-        let biggest = (sizes.pages as f64 * PAGE_BYTES as f64).max(sizes.indices as f64 * 4.0);
+        let binds = get(&adapter.limits(), "maxStorageBufferBindingSize").as_f64().unwrap_or(0.0);
+        let in_two = sizes.in_two(binds);
+        let biggest = sizes.biggest(in_two);
         let needs = [
             ("maxBufferSize", biggest),
             ("maxStorageBufferBindingSize", biggest),
@@ -234,6 +247,8 @@ impl Gpu {
                 "maxTextureArrayLayers",
                 sizes.tiles.div_ceil(TILES_PER_LAYER) as f64,
             ),
+            // Several steps use all eight that every card has.
+            ("maxStorageBuffersPerShaderStage", 8.0 + in_two as u32 as f64),
         ];
         let limits = Object::new();
         for (name, need) in needs {
@@ -242,10 +257,10 @@ impl Gpu {
                 return Err(format!("{NEED}{name} of {need}, but it is {have} here"));
             }
             // Never ask for less than the default, or other limits could trip over it.
-            let default: f64 = if name == "maxTextureArrayLayers" {
-                256.0
-            } else {
-                268_435_456.0
+            let default: f64 = match name {
+                "maxTextureArrayLayers" => 256.0,
+                "maxStorageBuffersPerShaderStage" => 8.0,
+                _ => 268_435_456.0,
             };
             set(&limits, name, &need.max(default.min(have)).into());
         }
@@ -306,6 +321,7 @@ impl Gpu {
             small_format,
             canvas_format,
             setup,
+            in_two,
             lost,
             lost_reason,
             longest_wait: Rc::default(),

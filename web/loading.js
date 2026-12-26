@@ -1283,7 +1283,7 @@
     [/has no WebGPU/, "This browser can't draw this world", ["The engine needs WebGPU, and this browser has none, or it is switched off.", BROWSER]],
     [/ASTC/, "This graphics card can't show this world", ["The world's textures need a card that reads ASTC. Every Mac with an Apple chip can, and no Mac with an Intel chip.", "Nothing you set here changes that. Open this page on another computer."]],
     // Both only come after the engine has tried its smallest size by itself.
-    [/the pools need/, "This graphics chip can't open the world yet", ["The world needs larger pieces of graphics memory than this chip gives. That is so on many phones, and nothing you set here changes it.", "Open this page on a computer."]],
+    [/the pools need/, "This graphics chip can't open the world yet", ["Even its smallest form needs larger pieces of graphics memory than this chip gives, and nothing you set here changes it.", "Open this page on a computer."]],
     [/no room for the pools/, "This graphics card has too little room", ["The world needs more memory than this card or this browser gives.", "Close other programs and pages that draw a lot."]],
     [/^(?!.*(HTTP status|MIME)).*(CompileError|WebAssembly)/i, "This browser is too old", ["It can't read the engine's code.", BROWSER]],
     [/has changed since this world was made/, "The files don't fit together", ["A zone was made again after the world file. Open this page again; if that doesn't help, make the world file again."]],

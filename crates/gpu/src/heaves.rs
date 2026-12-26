@@ -35,6 +35,7 @@ struct Heave {
 
 pub(crate) struct Heaves {
     device: GpuDevice,
+    in_two: bool,
     layout: JsValue,
     pub world: GpuBindGroup,
     all: Vec<Heave>,
@@ -54,7 +55,7 @@ pub(crate) fn own(gpu: &Gpu, found: &GpuBuffer, rows: &GpuBuffer) -> GpuBindGrou
 
 impl Heaves {
     pub fn new(gpu: &Gpu, pools: &Pools) -> Self {
-        // With `Found` that makes eight, and no card must have more.
+        // With `Found` that makes eight, and no card must have more. Pages in two buffers make nine.
         let parts = pools.vertex_parts();
         let kind = |n| {
             if n == 0 {
@@ -63,13 +64,14 @@ impl Heaves {
                 "read-only-storage"
             }
         };
-        let world = layout(gpu, &parts.map(|(n, _)| (n, COMPUTE, kind(n))));
+        let world = layout(gpu, &parts.iter().map(|&(n, _)| (n, COMPUTE, kind(n))).collect::<Vec<_>>());
         let both = [&world, &own_layout(gpu)].map(JsValue::from);
         let d = obj(&[("bindGroupLayouts", js_sys::Array::from_iter(both).into())]);
         Heaves {
             device: gpu.device.clone(),
+            in_two: gpu.in_two,
             layout: gpu.device.create_pipeline_layout(d.unchecked_ref()).into(),
-            world: bind(gpu, &world, &parts.map(|(n, b)| (n, whole(b)))),
+            world: bind(gpu, &world, &parts.iter().map(|&(n, b)| (n, whole(b))).collect::<Vec<_>>()),
             all: Vec::with_capacity(KEPT),
         }
     }
@@ -91,11 +93,8 @@ impl Heaves {
         if self.all.len() == KEPT {
             self.all.remove(0);
         }
-        let d = obj(&[
-            ("label", "heave".into()),
-            ("code", heave_code(&code.as_string().unwrap_or_default()).into()),
-        ]);
-        let module = self.device.create_shader_module(d.unchecked_ref());
+        let code = heave_code(&code.as_string().unwrap_or_default());
+        let module = crate::device::world_module(&self.device, self.in_two, code.into());
         let step = obj(&[("module", (&module).into()), ("entryPoint", "heave".into())]);
         let d = obj(&[("layout", self.layout.clone()), ("compute", step.into())]);
         let promise = self.device.create_compute_pipeline_async(d.unchecked_ref());

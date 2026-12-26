@@ -423,6 +423,42 @@ fn join(shaders: &[ZoneShader], sky: Option<&ZoneShader>, entry: &str) -> String
     out
 }
 
+/// Where a shader finds the pages from `PAGES_A_PIECE` on, if they lie in two buffers.
+pub const PAGES_ON: u32 = 18;
+
+/// The same shader for a card that binds no more than 128 MiB at once, where the pages lie in two buffers. Only there: each
+/// word of a page costs a comparison more. What it was made of doesn't change, and doing it twice does no harm.
+pub fn in_two(code: &str) -> String {
+    const ONE: &str = "@group(0) @binding(1) var<storage, read> ws_pages: array<u32>;\n";
+    const READ: &str = "ws_pages[";
+    let two = format!(
+        "@group(0) @binding(1) var<storage, read> ws_pages_1: array<u32>;\n\
+         @group(0) @binding({PAGES_ON}) var<storage, read> ws_pages_2: array<u32>;\n\
+         fn ws_page_word(at: u32) -> u32 {{\n  \
+           if (at < {0}u) {{ return ws_pages_1[at]; }}\n  \
+           return ws_pages_2[at - {0}u];\n}}\n",
+        crate::rows::PAGES_A_PIECE * (crate::rows::PAGE_BYTES / 4)
+    );
+    let code = code.replacen(ONE, &two, 1);
+    let mut out = String::with_capacity(code.len() + 4096);
+    let mut rest = code.as_str();
+    // For each bracket that is open: whether it was one of ours.
+    let mut open = Vec::new();
+    while let Some(at) = rest.find(['[', ']']) {
+        let ours = rest[..=at].ends_with(READ);
+        if rest.as_bytes()[at] == b'[' {
+            open.push(ours);
+            out.push_str(if ours { &rest[..=at - READ.len()] } else { &rest[..=at] });
+            out.push_str(if ours { "ws_page_word(" } else { "" });
+        } else {
+            out.push_str(&rest[..at]);
+            out.push(if open.pop() == Some(true) { ')' } else { ']' });
+        }
+        rest = &rest[at + 1..];
+    }
+    out + rest
+}
+
 /// A shader of the engine's own.
 pub struct Own {
     pub name: String,
@@ -458,6 +494,8 @@ pub fn own() -> Vec<Own> {
         ("large", PoolSizes::LAPTOP),
         ("middle", PoolSizes::MIDDLE),
         ("small", PoolSizes::SMALL),
+        ("phone", PoolSizes::PHONE),
+        ("iphone", PoolSizes::IPHONE),
         ("tiny", PoolSizes::TINY),
     ] {
         for (step, code) in cut_steps(&sizes) {
@@ -465,6 +503,11 @@ pub fn own() -> Vec<Own> {
         }
     }
     all.push(Own { name: "cover".into(), code: cover(), given: &[("LEAST", 0.05), ("MOST", 9.0)] });
+    // And as a card gets them that needs the pages in two buffers, which only phones' sizes ever have.
+    let two = all.iter().filter(|o| o.code.contains("ws_pages[") && !["large", "middle", "small"].iter().any(|n| o.name.ends_with(&format!(", {n} pools"))));
+    let two = two.map(|o| Own { name: format!("{}, pages in two", o.name), code: in_two(&o.code), given: o.given });
+    let two: Vec<_> = two.collect();
+    all.extend(two);
     all
 }
 
@@ -545,6 +588,24 @@ mod tests {
             wgsl,
             moves,
         }
+    }
+
+    /// Every text of the engine, and a zone's, also reads pages that lie in two buffers.
+    #[test]
+    fn pages_may_lie_in_two_buffers() {
+        let heave = crate::hero::heave_code(&in_two(&group(&[shader("sea", true)], Alpha::Solid)));
+        let zone = [shader("rock", false), shader("leaf", true)];
+        let all = own().into_iter().filter(|o| !o.name.ends_with("pages in two")).map(|o| o.code);
+        let mut read = 0;
+        for code in all.chain([heave, group(&zone, Alpha::Mask), super::far(&[])]) {
+            let two = in_two(&code);
+            check(&two);
+            assert!(!two.contains("ws_pages[") && !two.contains("ws_pages:"));
+            assert_eq!(in_two(&two), two);
+            assert_eq!(two == code, !code.contains("ws_pages"));
+            read += two.matches("ws_page_word(").count();
+        }
+        assert!(read > 100, "{read}");
     }
 
     #[test]
@@ -677,7 +738,8 @@ mod tests {
     #[test]
     fn every_shader_of_the_engine_becomes_a_pipeline() {
         let all = own();
-        assert_eq!(all.len(), 65, "a text more or less than before: is every one that the engine makes a module of in `own`?");
+        let one = all.iter().filter(|o| !o.name.ends_with("pages in two")).count();
+        assert_eq!(one, 87, "a text more or less than before: is every one that the engine makes a module of in `own`?");
         for Own { name, code, given } in all {
             pipeline(&code, given).unwrap_or_else(|e| panic!("{name}: {e}"));
         }

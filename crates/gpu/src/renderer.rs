@@ -1470,7 +1470,7 @@ impl Engine {
             device.create_pipeline_layout(d.unchecked_ref())
         };
         let module = |code: String| {
-            device.create_shader_module(obj(&[("code", code.into())]).unchecked_ref())
+            crate::device::world_module(device, gpu.in_two, code.into())
         };
         let pipeline_layout = layout_of(&pools.world_layout);
 

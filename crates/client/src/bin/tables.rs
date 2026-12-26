@@ -144,7 +144,7 @@ fn write_kinds(name: &str, only_check: bool) -> Result<(), String> {
         ));
     }
     let briefs: Vec<&Brief> = all.iter().collect();
-    for sizes in [PoolSizes::LAPTOP, PoolSizes::SMALL] {
+    for sizes in [PoolSizes::LAPTOP, PoolSizes::SMALL, PoolSizes::IPHONE] {
         fits::rows(&layout, &briefs, &sizes)?;
     }
     let (out, to) = (brief::to_bytes(&all), path.with_extension("kinds"));
