@@ -61,6 +61,9 @@ fn main() {
         }
     };
     for wgsl::Own { name, code, given } in wgsl::own() {
+        if let Ok(to) = std::env::var("DUMP") {
+            std::fs::write(format!("{to}/engine-{}.wgsl", name.replace(|c: char| !c.is_alphanumeric(), "-")), &code).unwrap();
+        }
         look("engine", name, &code, given);
     }
     for path in &files {
