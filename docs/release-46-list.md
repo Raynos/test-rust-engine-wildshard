@@ -63,6 +63,13 @@
     cut sprays, since the wood has nothing to spare.
   - **Cratefall, Mossgate, Sky Reach and Glowfen** hardly change, so something else is missing there. In Mossgate it is a
     large shadow on the meadow that the original has.
+- [ ] **Signal Dunes: no picture later for its shadows.** With a moving camera 11 of 3,690 pictures took over 8.33 ms in 45
+  with the shadows, 5 of 3,872 without (25 December, load 24). Two things to find out:
+  - Why flying costs more than standing: whether the shadow picture is drawn anew at every step. A low flight at 100 m/s
+    cost 0.42 M more in its middle picture, standing with nothing to draw anew 0.35 M.
+  - Whether the walk's one picture of 14.6 ms comes from the shadows: more pictures, at low load. Without them the longest
+    took 9.8 ms.
+  - Done when a moving camera has no more pictures over 8.33 ms with the shadows than without.
 - [ ] **Cratefall's great wheel is gold.** In the original it stands lit and golden over the fountain, in ours it is grey.
 - [ ] **Signal Dunes: a way out of the hollow at the foot of the rock,** at (178.7, -2.0, 31.5). 3 of 9 starts around it can't get
   out by running and jumping, in 44's file as in 45's; only the F key frees them. Close it or give it a step at the

@@ -13,7 +13,8 @@
   card's clocks. [? what still differs]
 - **Signal Dunes has its light and its shadows.** Things in the shade are as bright as in the original, the shadows move with
   what throws them, and the picture gets its dark edge. It costs 0.12 M more of the card's clocks at
-  the dearest place
+  the dearest place. While the camera moves, a few more pictures come late: 11 of 3,690 took the card over 8.33 ms with the
+  shadows, 5 of 3,872 without them
 - **Glowfen's water is black and its light glows far out.** Mist lies on its land, its verges and its cliffs as in the
   original. It costs at most 0.08 M more
 - **Pine Hollow draws less that nobody sees.** A tree has a coarser crown inside its full one, which its own shader hides up
