@@ -148,10 +148,9 @@ pub struct Looks {
 
 impl Default for Looks {
     fn default() -> Self {
-        Looks {
-            rows: [[0.0, 0.0, -1e9, 0.0]; LOOKS + SKIES],
-            used: 0,
-        }
+        let mut rows = [[0.0, 0.0, -1e9, 0.0]; LOOKS + SKIES];
+        rows[LOOKS..].fill([0.0; 4]);
+        Looks { rows, used: 0 }
     }
 }
 
@@ -186,7 +185,7 @@ impl Looks {
         for (i, (code, share)) in skies.into_iter().enumerate() {
             let own = self.rows[..self.used].iter().find(|r| r[2] == code);
             let [place, own_glow, ..] = own.copied().unwrap_or_default();
-            self.rows[LOOKS + i] = [place, share, 0.0, 0.0];
+            self.rows[LOOKS + i][..2].copy_from_slice(&[place, share]);
             glow += own_glow * share;
         }
         let code = Self::code_of(SKY_LOOK as u32);
@@ -205,6 +204,16 @@ impl Looks {
         let other = row[2..] != new;
         row[2..].copy_from_slice(&new);
         other
+    }
+
+    /// How strong the wide glow is, `shrink` in bloom.wgsl. It too belongs to the camera and mixes by the share of the sky.
+    /// 0 nearly everywhere, and then no step of it is drawn. Gives whether it is another than before.
+    pub fn set_wide(&mut self, wide: f32) -> bool {
+        std::mem::replace(&mut self.rows[LOOKS + 1][2], wide) != wide
+    }
+
+    pub fn wide(&self) -> f32 {
+        self.rows[LOOKS + 1][2]
     }
 
     /// The binary digits of a number, read in base 5. Four of these add up without a carry, so
@@ -888,6 +897,10 @@ pub(crate) mod tests {
         assert!((looks.rows[LOOKS][2] - 0.3).abs() < 1e-6 && (looks.rows[LOOKS][3] - 0.2).abs() < 1e-6);
         assert_eq!(looks.rows[LOOKS][..2], [4.0, 0.75]);
         assert!(!looks.frame([([0.4, 0.2], 0.75), ([0.0, 0.0], 0.25), none, none]));
+        // The wide glow stands beside them, and neither writes over the other.
+        assert!(looks.wide() == 0.0 && looks.set_wide(0.5) && !looks.set_wide(0.5));
+        looks.sky([(code, 0.75), (code, 0.25), (0.0, 0.0), (0.0, 0.0)]);
+        assert!(looks.wide() == 0.5 && (looks.rows[LOOKS][3] - 0.2).abs() < 1e-6);
     }
 
     #[test]

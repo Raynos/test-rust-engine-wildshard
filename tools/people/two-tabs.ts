@@ -6,18 +6,21 @@
 //     node tools/people/two-tabs.ts <zone,zone...> [fault]
 //
 // ONLY=<step,step>: `on foot`, `in the water`, `on a lift`, `later` (crates, and who comes afterwards), or one alone that isn't in a whole run:
-// `landing`, `sooner`, `crest` (needs a page that tells the height of the drawn water), or `names` (names.ts, which has faults of its own). SLOW=1: who
-// comes later does so on a Mac's slow cores. THEN_PAGE, THEN_SERVER, THEN_OUT: the same once more with another page.
+// `landing`, `sooner`, `crest` (needs a page that tells the height of the drawn water), `lean` (who rides a bend leans), or `names` (names.ts, which
+// has faults of its own). SLOW=1: who comes later does so on a Mac's slow cores. THEN_PAGE, THEN_SERVER, THEN_OUT: the same once more with another page.
 // Needs ImageMagick.
 //
 // Break check, one fault for each thing: `away` (places 2 m off), `waves` (dropped), `late` (crates that somebody finds moved aren't told) and `pale`
-// (one goes in as the pale spirit and changes after 4 s). Each has to end in WRONG. The first three are in the server: `git apply
-// tools/people/two-tabs.patch` before building it, and never commit that.
+// (one goes in as the pale spirit and changes after 4 s). With ONLY=lean it is `straight` (rides on without a bend). Each has to end in WRONG. The
+// first three are in the server: `git apply tools/people/two-tabs.patch` before building it, and never commit that.
+//
+// NOT VALID at the end means that the tabs never met, so the run says nothing about the page.
 //
 // A tab's engine doesn't say where it has somebody. So this looks for it in the engine's own memory: a place is two whole numbers, the cell, and three
 // metres in it, and what follows is read by how far it is from there.
 import { spawn, spawnSync, execFileSync } from 'node:child_process';
-import { mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { names, SIGHTS } from './names.ts';
 import { Chrome, sleep } from '../flight/src/chrome.ts';
@@ -46,6 +49,7 @@ const LIMIT = Number(process.env.LIMIT ?? 290); setTimeout(() => { say('OVER TIM
 const server = spawn(SERVER!, ['--dir', PAGE!, '--data', DATA!, '--port', '0'], { stdio: ['ignore', 'pipe', 'inherit'], env: { ...process.env, FAULT: fault } }); process.on('exit', () => server.kill());
 const port = await new Promise<string>((g) => server.stdout.on('data', (d) => { const m = /127\.0\.0\.1:(\d+)/.exec(String(d)); if (m) g(m[1]!); }));
 const stats = () => fetch(`http://127.0.0.1:${port}/live/stats`).then((r) => r.json() as any);
+if (process.env.FLIGHT_TURN && existsSync(join(tmpdir(), `two-tabs-${process.env.FLIGHT_TURN}.gave-up`))) { console.log('NOT BEGUN: a run before it in this turn had no two tabs at the server'); process.exit(4); }
 const c = await Chrome.start({ headed: false, width: 960, height: 600, flags: ['--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--disable-background-timer-throttling', ...SOFT ? ['--use-webgpu-adapter=swiftshader', '--enable-unsafe-webgpu', '--use-angle=swiftshader'] : []] }), workers = new Map<string, string[]>();
 c.cdp.on('Target.attachedToTarget', (p: any, from: string) => { if (/worker/.test(p.targetInfo.type)) { workers.set(from, [...(workers.get(from) ?? []), p.sessionId]); c.cdp.send('Runtime.enable', {}, p.sessionId).catch(() => {}); c.cdp.send('Runtime.evaluate', { expression: MADE }, p.sessionId).catch(() => {}); } });
 
@@ -55,7 +59,7 @@ const MADE = `(() => { if (!self.GPUDevice || self.__made) return; self.__made =
   self.__wrote = []; const w = GPUQueue.prototype.writeBuffer; GPUQueue.prototype.writeBuffer = function(b, o, d, ...m) { const n = d.byteLength ?? 0; if (n > 8000) self.__wrote.push([performance.timeOrigin + performance.now(), m[1] ? m[1] * (d.BYTES_PER_ELEMENT ?? 1) : n]); return w.call(this, b, o, d, ...m); }; })()`;
 const who = (s?: string) => tabs.find((t) => t.s === s || (workers.get(t.s) ?? []).includes(s!))?.name ?? '?', tabs: Tab[] = [];
 c.cdp.on('Runtime.consoleAPICalled', (p: any, s?: string) => { if (/error|warning|assert/.test(p.type)) say(`console ${who(s)}:`, p.args.map((x: any) => x.value ?? x.description ?? x.type).join(' ').slice(0, 300)); });
-c.cdp.on('Runtime.exceptionThrown', (p: any, s?: string) => say(`exception ${who(s)}:`, String(p.exceptionDetails.exception?.description ?? p.exceptionDetails.text).slice(0, 300)));
+let errors = 0; c.cdp.on('Runtime.exceptionThrown', (p: any, s?: string) => ++errors && say(`exception ${who(s)}:`, String(p.exceptionDetails.exception?.description ?? p.exceptionDetails.text).slice(0, 300)));
 c.cdp.on('Page.frameNavigated', (p: any, s?: string) => say(`${who(s)} goes to`, p.frame.url.slice(0, 80))); c.cdp.on('Inspector.targetCrashed', (_: any, s?: string) => say(`${who(s)} CRASHED`)); c.cdp.on('Target.detachedFromTarget', (p: any) => say(`${who(p.sessionId)}: a worker ended`));
 
 // ---- what runs in a tab's engine: it looks into the engine's own memory for what is where somebody is ----
@@ -193,15 +197,24 @@ async function onFoot(zone: string, z: Zone, a: Tab, b: Tab) {
   await a.key('KeyH'); for (let i = 0; i < 60 && !(await a.now()).horse; i++) await sleep(250); await sleep(2500);
   const on = (await a.now()).horse === 1; if (!on) return is(zone, 'a mount', false, 'nobody got on it');
   await sees(zone, 'on a mount', a, b, EYES + .45); await b.shot(zone, 'on a mount, at rest');
-  let m = cands.get('b')!; if (m.length) writeFileSync(`${dir}/words-mount.json`, JSON.stringify({ a: await a.now(), all: m, w: await b.look('words', m.slice(0, 4)) }));
+  const m = cands.get('b')!; if (m.length) writeFileSync(`${dir}/words-mount.json`, JSON.stringify({ a: await a.now(), all: m, w: await b.look('words', m.slice(0, 4)) }));
+  await wave(zone, a, b, EYES + .45, 4, 'on a mount', () => a.key('KeyV')); await bend(zone, a, b);
+  await wave(zone, a, b, EYES, 2.6, 'on foot', () => a.key('KeyV'));
+}
+/** Only this: A gets on its mount and rides into a bend. Leans it, for B? Fault `straight`: it rides on without a bend. */
+async function lean(zone: string, z: Zone, a: Tab, b: Tab) {
+  const [p, q] = z.flat, pa = mid(p, q, .3), pb = mid(p, q, .48), up = (v: V): V => [v[0], v[1] + EYES + .6, v[2]];
+  await Promise.all([a.pose(z.cell, up(pa), yawTo(pa, pb)), b.pose(z.cell, up(pb), yawTo(pb, pa) + .15, -.05)]); await a.lands();
+  await a.key('KeyH'); for (let i = 0; i < 60 && !(await a.now()).horse; i++) await sleep(250); if (!(await a.now()).horse) return is(zone, 'A leans in a bend, for B', false, 'nobody got on it');
+  await sleep(2500); await bend(zone, a, b);
+}
+async function bend(zone: string, a: Tab, b: Tab) {
   // Into a bend, and out of it: W and A, as people do.
-  await wave(zone, a, b, EYES + .45, 4, 'on a mount', () => a.key('KeyV')); m = await nearTo(b, a, EYES + .45, 7, 7, 4);
-  const calm = await b.look('words', m); await a.key('KeyW', true); await a.key('KeyA', true); const bank: any[] = [];
-  for (let i = 0; i < 5; i++) { await sleep(300); await b.shot(zone, 'rides a bend'); bank.push(await b.look('words', m)); } await a.key('KeyA', false); await a.key('KeyW', false);
+  const m = await nearTo(b, a, EYES + .45, 7, 7, 4), calm = await b.look('words', m), straight = fault === 'straight'; await a.key('KeyW', true); if (!straight) await a.key('KeyA', true); const bank: any[] = [];
+  for (let i = 0; i < 5; i++) { await sleep(300); await b.shot(zone, straight ? 'rides straight on' : 'rides a bend'); bank.push(await b.look('words', m)); } if (!straight) await a.key('KeyA', false); await a.key('KeyW', false);
   writeFileSync(`${dir}/words-bend.json`, JSON.stringify({ all: m, calm, bank })); 
   const f = (n: number) => new Float32Array(new Int32Array([n]).buffer)[0]!, lean = m.map((_, n) => bank.reduce((x, w) => Math.max(x, Math.abs(f(w[n][15]))), 0)).filter((x, n) => f(calm[n][15]) === 0 && x > .05 && x < 1.1);
   is(zone, 'A leans in a bend, for B', lean.length > 0, { most: lean.map((x) => +x.toFixed(2)).slice(0, 3) }); await sleep(1500); await a.key('KeyH'); await sleep(1500); if ((await a.now()).horse) { await a.key('KeyH'); await sleep(1500); }
-  await wave(zone, a, b, EYES, 2.6, 'on foot', () => a.key('KeyV'));
 }
 /** A flies there to the side, lands with F and stands: which way does the body look, for B? Four ways, so that none is right by chance. */
 /** How long it takes until somebody who comes later sees the others, and how long the pictures take meanwhile: on a computer and at phone size. One
@@ -375,15 +388,21 @@ function judge(s: Start) {
     return { line: s.start.map((f) => { const x = cut(f, b), d = [far(x, h), far(x, p), far(x, n)], least = Math.min(...d); return least > .6 * Math.min(...apart) ? '?' : 'hP-'[d.indexOf(least)]; }).join(''), apart }; });
 }
 const a = new Tab('A'), b = new Tab('B'); let over = '';
+// A run whose tabs don't get to the server ends soon and says why, and so do the ones after it in the same turn: 20 s, or 35 s if a tab is there and nothing broke.
+const GAVE_UP = join(tmpdir(), `two-tabs-${process.env.FLIGHT_TURN ?? process.pid}.gave-up`); let there = false;
+const giveUp = async (why: string) => { console.log(`\nNOT VALID: ${why}`); writeFileSync(GAVE_UP, why); await Promise.race([c.close(), sleep(4000)]); process.exit(4); };
+for (const s of [20, 35]) setTimeout(async () => {
+  if (there) return; const n = (await stats().catch(() => ({ people: 0 }))).people, words = `after ${s} s ${n} of 2 tabs at the server, ${errors} errors in the page`; say(words); if (n < 2 && (s > 20 || errors || !n)) await giveUp(words);
+}, s * 1000).unref();
 try {
   await a.open(); await b.open();
   // Tabs that never met say nothing about what is looked at here, so such a run counts neither for nor against anything.
   let met = 0; for (let i = 0; i < 40 && met < 2; i++) { met = (await stats()).people; await sleep(500); }
-  say('people at the server', met);
+  say('people at the server', met); there = met > 1;
   if (met < 2) { await Promise.race([c.close(), sleep(4000)]); console.log('\nNOT VALID: the tabs did not reach the server'); process.exit(4); }
   for (const zone of zones) {
     const z = ZONES[zone]!; say(`---- ${zone}`);
-    for (const [what, step] of [...process.env.ONLY === 'names' ? [['names', async () => SIGHTS[zone] ? names(zone, z.cell, a, b, SIGHTS[zone], dir, fault, say, is) : is(zone, 'names', null)]] as const : [], ...process.env.ONLY === 'sooner' ? [['sooner', () => sooner(zone, z, a, b)]] as const : [], ...process.env.ONLY === 'crest' ? [['crest', () => crest(zone, z, a, b)]] as const : [], ...process.env.ONLY === 'landing' ? [['landing', async () => { await landing(zone, z, a, b); await landing(zone, z, b, a); }]] as const : [], ['on foot', () => onFoot(zone, z, a, b)], ['in the water', () => inWater(zone, z, a, b)], ['on a lift', () => onLift(zone, z, a, b)], ['later', async () => third(zone, z, a, b, await withCrates(zone, z, a, b))]] as const) if (!process.env.ONLY || process.env.ONLY.split(',').includes(what))
+    for (const [what, step] of [...process.env.ONLY === 'names' ? [['names', async () => SIGHTS[zone] ? names(zone, z.cell, a, b, SIGHTS[zone], dir, fault, say, is) : is(zone, 'names', null)]] as const : [], ...process.env.ONLY === 'sooner' ? [['sooner', () => sooner(zone, z, a, b)]] as const : [], ...process.env.ONLY?.split(',').includes('lean') ? [['lean', () => lean(zone, z, a, b)]] as const : [], ...process.env.ONLY === 'crest' ? [['crest', () => crest(zone, z, a, b)]] as const : [], ...process.env.ONLY === 'landing' ? [['landing', async () => { await landing(zone, z, a, b); await landing(zone, z, b, a); }]] as const : [], ['on foot', () => onFoot(zone, z, a, b)], ['in the water', () => inWater(zone, z, a, b)], ['on a lift', () => onLift(zone, z, a, b)], ['later', async () => third(zone, z, a, b, await withCrates(zone, z, a, b))]] as const) if (!process.env.ONLY || process.env.ONLY.split(',').includes(what))
       try { await step(); } catch (e) { is(zone, what, false, `broke off: ${String(e).slice(0, 250)}`); }
     const s = await stats(); is(zone, 'the server believed every word', s.refused === 0, { refused: s.refused, leaps: s.leaps, people: s.people });
   }

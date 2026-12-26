@@ -33,10 +33,34 @@
   45 and is on `wip/ducking-45`. Walkers went through a rock in Cratefall with it, 36 times in 2,880 walks and never without
   it: (-218.6, 24.8, 237.7) and (-229.5, 32.2, 246.2). Done when nobody goes through anything in all ten zones, and one
   walks straight out from under the awning.
+- [ ] **Ladders grabbed out of the air, and the snow walls.** Whoever starts on a ladder or a wall gets up on 27 of 28. Out of the
+  air, on the 26 counted so far, some hold on and get no further with W and a sideways key, until S or a jump frees them:
+  234 of 2,106 tries on Brasscap's `tower` (wedged between the roof's rim and the tower, just under the ladder's foot), 26 of
+  2,412 on `walk_1`, 12 of 2,922 on `chimney_1`, 2 of 2,514 on `walk_4`, and 6 of 2,724 on Nalati's `eyrie-3`. On `snow-1` and
+  `snow-3` about one in ten goes round in circles until they let go of a key. Done when the count
+  (`crates/physics/examples/circles.rs`, with `UP=1`, and with `AIR=1` too) has none of either on all 28, except
+  `hw_scramble`, which stays as it is.
+
+## Plants
+
+- [ ] **Mossgate's flowers, before its cook.** The new cook gives a far flower the mean of its numbers. Mossgate kept a spike's
+  tone and which of its parts it is in one number, so from about 55 m on some would get a wrong brightness. They are two
+  numbers now (`zones/mossgate/shaders/plants.ts`, `src/convert.ts`); not cooked or looked at yet. Done when a meadow with spikes
+  looks the same at 5, 12 and 60 m, old beside new, and its price is known: its three fields go from 97 to 293 thousand
+  triangles by the count, with everything in sight.
+
+- [ ] **The Village's flowers and leaves have the trailer's form.** By the recipe ours are coarser: the blue meadow's flowers have four
+  wide petals that close to a square, where the trailer's have five; oaks and lindens have about a third of the trailer's leaves,
+  each about three times as large. From the tall meadow we also show too many flowers: 323 white spots against the trailer's
+  115, 194 yellow against 10, 111 blue against 28, and ours are larger (7 to 9 pixels against 5). Written, not built yet: petals,
+  sizes and daisies per square metre as in the trailer, and two forms of the leaves, on every oak, linden and poplar, or only on
+  those within 30 m of a road or a path. Done when both places look like the trailer, old and new beside it, the spots are counted
+  again, and start, door and way cost at most 0.3 million triangles more, measured together with the clouds' shade.
 
 ## Zones that aren't in the world yet
 
-- [ ] **Nine Dragon has too many triangles of its own.** Its test "repeats stay copies" is red: 3,527,817, and 3,200,000 are
-  allowed. Nobody saw it, because the release's run of all tests left out the ones in TypeScript, so since when is not
-  known. Nobody works on it before it is this zone's turn. Done when the test is green, or when the number it allows is
-  another one, with the reason beside it.
+- [x] **Nine Dragon had too many triangles of its own.** Its test "repeats stay copies" was red: 3,527,817, and 3,200,000 are
+  allowed. Since `b488787f` of 22 December: it joined copies of up to 3,000 triangles instead of 1,000, to have fewer models.
+  Nobody saw it, because the release's run of all tests left out the ones in TypeScript. The 1,000 are back, and the zone has
+  3,011,947 of its own. It draws as many as before, 16,731,988, but has 2,587 groups of copies instead of 2,244. The test and
+  the number it allows are unchanged. All 7 tests of the zone and all 148 of the SDK pass.

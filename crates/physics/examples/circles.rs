@@ -2,7 +2,9 @@
 //! From five parts of the width and four heights they press away from the wall in 11 directions, 75 degrees to either
 //! side of straight back, and keep on for 15 s longer than the way down takes. Whoever still holds on then is caught: in
 //! a circle if they went up again in the last 5 s, else hanging. Then they press straight back for 8 s. `BARE=1`: nothing can be climbed.
-//! `UP=1`: the same on the way up, until they are over the top; then they press straight on for 8 s.
+//! `UP=1`: the same on the way up, until they are over the top. For each who is caught it tells which key frees them within
+//! 8 s. `AIR=1`: they begin everywhere in the air round the upper 6 m where somebody has room, not only on the wall.
+//! Nobody begins inside something: put there, they were pushed out to where nobody gets by themselves, and hung there.
 
 #![allow(dead_code)]
 
@@ -240,6 +242,8 @@ fn main() {
         zone: &zone,
     };
     let rises_up = std::env::var("UP").is_ok();
+    // TRACE=part,height,degrees: where that one is, ten times a second.
+    let trace = std::env::var("TRACE").ok();
     let ahead = if rises_up { -1.0 } else { 1.0 };
     for line in text.lines() {
         let mut parts = line.split_whitespace();
@@ -263,89 +267,144 @@ fn main() {
         let side = Vec3::new(-m.out.z, 0.0, m.out.x);
         let (mut tries, mut off, mut circles, mut hangs, mut fast) = (0, 0, 0, 0, 0);
         let mut told = Vec::new();
-        for part in [-1.0f32, -0.5, 0.0, 0.5, 1.0] {
-            for k in if rises_up {
-                [0.05f32, 0.25, 0.5, 0.7]
+        let air = std::env::var("AIR").is_ok();
+        let long = m.head.y - m.foot.y;
+        let mut inside = 0;
+        let starts: Vec<[f32; 3]> = if air {
+            let outs = (0..5).map(|o| 0.32 + o as f32 * 0.25);
+            let all = outs.flat_map(|out| (-6..=6).map(move |p| [out, p as f32 * 0.17 / m.half]));
+            all.flat_map(|[out, part]| {
+                let high = move |h| [out, part, 1.0 - (0.6 + h as f32 * 0.4) / long];
+                (0..16).map(high)
+            })
+            .filter(|s| s[2] > 0.0)
+            .collect()
+        } else {
+            let ks = if rises_up {
+                [0.05, 0.25, 0.5, 0.7]
             } else {
                 [0.3, 0.5, 0.75, 0.95]
-            } {
-                for turn in (-75..=75).step_by(15) {
-                    let from = m.foot.lerp(m.head, k) + m.out * 0.35 + side * m.half * part;
-                    let mut e = One::at(world, from);
-                    for _ in 0..12 {
-                        e.go(world, m, -m.out, false);
+            };
+            let parts = [-1.0, -0.5, 0.0, 0.5, 1.0];
+            parts
+                .iter()
+                .flat_map(|&p| ks.map(|k| [0.35, p, k]))
+                .collect()
+        };
+        for [gap, part, k] in starts {
+            let from = m.foot.lerp(m.head, k) + m.out * gap + side * m.half * part;
+            world.fetch(from);
+            let person = Body::capsule(0.3, TALL);
+            let middle = from + Vec3::Y * TALL * 0.5;
+            if world.touch.out_of(&world.near, &person, middle).length() > 0.005 {
+                inside += 1;
+                continue;
+            }
+            for turn in (-75..=75).step_by(if air { 30 } else { 15 }) {
+                let mut e = One::at(world, from);
+                for _ in 0..if air { 40 } else { 12 } {
+                    e.go(world, m, -m.out, false);
+                }
+                if e.w.climbing().is_none_or(|c| c.how == How::Ledge) {
+                    continue;
+                }
+                tries += 1;
+                let (s, c) = (turn as f32).to_radians().sin_cos();
+                let way = m.out * c * ahead + side * s;
+                let (mut low, mut high, mut free, mut done, mut left) =
+                    (f32::MAX, f32::MIN, 0, false, Vec3::ZERO);
+                let left_to_go = if rises_up {
+                    m.head.y - from.y
+                } else {
+                    from.y - m.foot.y
+                };
+                let most = 900 + (left_to_go.max(0.0) / (2.5 * c) * 60.0) as usize;
+                let (mut last, mut rises) = (e.w.feet().y, 0.0f32);
+                for i in 0..most {
+                    e.go(world, m, way, false);
+                    let y = e.w.feet().y;
+                    if i % 6 == 0
+                        && i < 1800
+                        && trace.as_deref() == Some(&format!("{part},{k},{turn}"))
+                    {
+                        let to = e.w.feet() - m.foot;
+                        println!(
+                            "T {:.1} s up {:.2} out {:.2} aside {:.2} {:?} | {}",
+                            i as f32 * DT,
+                            to.y,
+                            to.dot(m.out),
+                            to.dot(side),
+                            e.w.climbing().map(|c| c.how),
+                            world.stops(e.w.feet())
+                        );
                     }
-                    if e.w.climbing().is_none_or(|c| c.how == How::Ledge) {
-                        continue;
+                    if i + 300 >= most {
+                        rises += ((y - last) * ahead).max(0.0);
+                        (low, high) = (low.min(y), high.max(y));
                     }
-                    tries += 1;
-                    let (s, c) = (turn as f32).to_radians().sin_cos();
-                    let way = m.out * c * ahead + side * s;
-                    let (mut low, mut high, mut free, mut done, mut left) =
-                        (f32::MAX, f32::MIN, 0, false, Vec3::ZERO);
-                    let left_to_go = if rises_up {
-                        m.head.y - from.y
+                    last = y;
+                    if e.w.climbing().is_some() {
+                        left = e.w.feet();
+                    }
+                    free = if e.w.climbing().is_none() {
+                        free + 1
                     } else {
-                        from.y - m.foot.y
+                        0
                     };
-                    let most = 900 + (left_to_go.max(0.0) / (2.5 * c) * 60.0) as usize;
-                    let (mut last, mut rises) = (e.w.feet().y, 0.0f32);
-                    for i in 0..most {
-                        e.go(world, m, way, false);
-                        let y = e.w.feet().y;
-                        if i + 300 >= most {
-                            rises += ((y - last) * ahead).max(0.0);
-                            (low, high) = (low.min(y), high.max(y));
-                        }
-                        last = y;
-                        if e.w.climbing().is_some() {
-                            left = e.w.feet();
-                        }
-                        free = if e.w.climbing().is_none() {
-                            free + 1
-                        } else {
-                            0
-                        };
-                        if free > 90 {
-                            done = true;
+                    if free > 90 {
+                        done = true;
+                        break;
+                    }
+                }
+                if done {
+                    off += 1;
+                    if e.fastest > 12.0 {
+                        fast += 1;
+                        told.push(format!("    FALLS {part} from {:.1} m up, {turn} degrees: let go at {left:.2}, {:.1} m up, {:.2} beside its middle, now {:.2}, {:.1} m/s",
+                                from.y - m.foot.y, left.y - m.foot.y, (left - m.foot).dot(side), e.w.feet(), e.fastest));
+                    }
+                    continue;
+                }
+                let round = rises > 0.3;
+                if round {
+                    circles += 1
+                } else {
+                    hangs += 1
+                }
+                let at = e.w.feet();
+                // Which key frees them within 8 s, and how they hold on.
+                let how = e.w.climbing().map(|c| c.how);
+                let keys = [
+                    ("on", m.out * ahead, false),
+                    ("back", -m.out * ahead, false),
+                    ("left", side, false),
+                    ("right", -side, false),
+                    ("jump", m.out, true),
+                ];
+                let mut frees = Vec::new();
+                for (key, way, jump) in keys {
+                    let mut w = One {
+                        w: e.w,
+                        ..One::at(world, at)
+                    };
+                    for i in 0..480 {
+                        w.go(world, m, way, jump && i == 0);
+                        if w.stands() || w.w.feet().distance(at) > 2.0 {
+                            frees.push(key);
                             break;
                         }
                     }
-                    if done {
-                        off += 1;
-                        if e.fastest > 12.0 {
-                            fast += 1;
-                            told.push(format!("    FALLS {part} from {:.1} m up, {turn} degrees: let go at {left:.2}, {:.1} m up, {:.2} beside its middle, now {:.2}, {:.1} m/s",
-                                from.y - m.foot.y, left.y - m.foot.y, (left - m.foot).dot(side), e.w.feet(), e.fastest));
-                        }
-                        continue;
-                    }
-                    let round = rises > 0.3;
-                    if round {
-                        circles += 1
-                    } else {
-                        hangs += 1
-                    }
-                    let at = e.w.feet();
-                    let mut freed = false;
-                    for _ in 0..480 {
-                        e.go(world, m, m.out * ahead, false);
-                        freed |= e.stands() && e.w.climbing().is_none();
-                    }
-                    told.push(format!(
-                        "    {} part {part} from {:.1} m up, {turn} degrees: at {at:.2}, {low:.2} to {high:.2} m; S or W alone frees them: {}",
-                        if round { "CIRCLES" } else { "HANGS" }, from.y - m.foot.y, say(freed)
-                    ));
                 }
+                let freed = format!("{frees:?}, {how:?}, put at {:.2}", from);
+                told.push(format!(
+                        "    {} part {part} from {:.1} m up, {turn} degrees: at {at:.2}, {low:.2} to {high:.2} m; freed by {}",
+                        if round { "CIRCLES" } else { "HANGS" }, from.y - m.foot.y, freed
+                    ));
             }
         }
         println!(
-            "ROUND {name}: {tries} held on, {off} came off ({fast} of them faster than 12 m/s), {circles} in a circle, {hangs} hang"
+            "ROUND {name}: {tries} held on, {off} came off ({fast} of them faster than 12 m/s), {circles} in a circle, {hangs} hang; {inside} places had no room"
         );
         told.iter().for_each(|t| println!("{t}"));
     }
-}
-
-fn say(good: bool) -> &'static str {
-    if good { "yes" } else { "NO" }
 }
