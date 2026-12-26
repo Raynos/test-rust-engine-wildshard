@@ -492,6 +492,11 @@ impl Brain {
         self.closed[content as usize] = std::mem::take(&mut self.zones[content as usize].top.pages);
     }
 
+    /// Is the file of a kind not open yet that stands somewhere?
+    pub fn is_any_shut(&self) -> bool {
+        self.places.iter().any(|p| self.closed[p.content as usize] > 0)
+    }
+
     /// The file of this kind is open from now on: it may sit, and its groups may be asked for.
     pub fn opened(&mut self, content: u32) {
         let pages = std::mem::take(&mut self.closed[content as usize]);

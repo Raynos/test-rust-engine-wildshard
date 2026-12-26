@@ -215,6 +215,9 @@ fn refused_pages_are_asked_for_at_once_when_they_may_come() {
         assert!(b.asset(h).not_before > b.now);
         b.may_come(a.content);
         assert!(b.asset(h).not_before <= b.now && b.asset(h).tries == 0);
+        (b.asset_mut(h).tries, b.asset_mut(h).not_before) = (5, f64::MAX);
+        b.all_may_come();
+        assert!(b.asset(h).not_before <= b.now && b.asset(h).tries == 0);
         return;
     }
     panic!("nothing was asked for");
