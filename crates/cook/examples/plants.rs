@@ -14,7 +14,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let shade = scene::shade(&pack, &src, &sets);
         let pictures = Pictures::new(&pack)?;
         let looks = Looks::new(&pack, &pictures)?;
-        made = cook::fields::fields(&pack, &src, &looks, &shade, &cook::Options::default())?;
+        let (bytes, warnings) = cook::fields::fields(&pack, &src, &looks, &shade, &cook::Options::default())?;
+        warnings.iter().for_each(|w| eprintln!("{w}"));
+        made = bytes;
         (&made[..], pack.json.materials.len() as u32, pack.json.spaces.len() as u32)
     } else {
         let s = format::Shard::parse(&file)?;

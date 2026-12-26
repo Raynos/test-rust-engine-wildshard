@@ -4,6 +4,7 @@ use ::cook::wspack::{Field, IDENTITY, Kind, PackBuilder};
 use ::cook::{Options, cook};
 use ::cook::heads;
 use ::cook::mesh::{Grid, Vert};
+use ::cook::outline::{self, Share};
 use format::zone::half;
 use format::{NearPoint, PAGE_SIZE, Page, Shard};
 use glam::{DVec3, Vec3};
@@ -69,11 +70,19 @@ struct Told {
     seen: Vec<[usize; 2]>,
     errors: Vec<f32>,
     clusters: Vec<u32>,
+    /// How much of the first step's outline each one keeps.
+    share: Vec<Share>,
+    warnings: Vec<String>,
     /// Changes with any byte of the steps.
     sum: u64,
 }
 
 fn steps(plant: impl Fn(&mut PackBuilder) -> usize) -> Told {
+    steps_of(plant, |_| 0)
+}
+
+/// The same with a material of its own.
+fn steps_of(plant: impl Fn(&mut PackBuilder) -> usize, look: impl Fn(&mut PackBuilder) -> usize) -> Told {
     let mut b = PackBuilder::new("plants", [-250.0, -1.0, -250.0, 250.0, 60.0, 250.0]);
     // Rolling land, or the zone would have nothing to make coarser.
     let n = 12u32;
@@ -88,12 +97,13 @@ fn steps(plant: impl Fn(&mut PackBuilder) -> usize) -> Told {
     }
     let land = b.mesh("land", &pos, &tris, &vec![[0.3, 0.5, 0.2, 1.0]; pos.len()]);
     b.place(land, 0, Kind::Static, &[IDENTITY]);
-    let mesh = plant(&mut b);
+    let (mesh, material) = (plant(&mut b), look(&mut b));
     let height = b.floats(&[[0.0f32]; 16]);
     let mut density = b.texels(&[[255; 4]; 4]);
     density.n = 16;
-    b.json.fields.push(Field { name: "flowers".into(), meshes: vec![mesh], material: 0, space: 0, origin: [0.0; 2], step: 1.0, w: 4, h: 4, height, density, tint: None, tall: None, per_m2: 12.0, size: [0.25, 1.3], upright: 0.0, reach: 110.0, casts: None });
-    let file = cook(&b.finish(), &Options::default()).unwrap().file;
+    b.json.fields.push(Field { name: "flowers".into(), meshes: vec![mesh], material, space: 0, origin: [0.0; 2], step: 1.0, w: 4, h: 4, height, density, tint: None, tall: None, per_m2: 12.0, size: [0.25, 1.3], upright: 0.0, reach: 110.0, casts: None });
+    let made = cook(&b.finish(), &Options::default()).unwrap();
+    let file = made.file;
     let s = Shard::parse(&file).unwrap();
     let (materials, spaces) = (s.materials.len() as u32, s.spaces.len() as u32);
     let fields = format::field::Fields::parse(s.fields, materials, spaces).unwrap();
@@ -111,6 +121,17 @@ fn steps(plant: impl Fn(&mut PackBuilder) -> usize) -> Told {
                 n
             })
     };
+    let shape = |row: &format::field::ShapeRow| -> (Vec<outline::Triangle>, bool) {
+        let p = Page::parse(&bytes[row.page as usize * PAGE_SIZE..][..PAGE_SIZE]).unwrap();
+        let of = || p.clusters.iter().skip(row.first_cluster.into()).take(row.clusters.into());
+        let at = |c: &format::Cluster, v: u8| {
+            let (q, step) = (p.points[c.first_point as usize + v as usize].pos(), 2f64.powi(-(c.grid_log2 as i32)));
+            Vec3::from(c.origin).as_dvec3() + DVec3::from(q.map(f64::from)) * step
+        };
+        let tris = of().flat_map(|c| p.triangles[c.first_triangle as usize..][..c.triangle_count as usize].iter().map(move |t| [t[0], t[1], t[2]].map(|v| at(c, v))));
+        (tris.collect(), of().any(|c| c.flags & format::types::cluster_flags::DOUBLE_SIDED != 0))
+    };
+    let shapes: Vec<_> = fields.shapes.iter().map(shape).collect();
     let mut sum = 0xcbf2_9ce4_8422_2325u64;
     for b in bytemuck::cast_slice::<_, u8>(fields.shapes).iter().chain(&pages) {
         sum = (sum ^ *b as u64).wrapping_mul(0x100_0000_01b3);
@@ -119,6 +140,8 @@ fn steps(plant: impl Fn(&mut PackBuilder) -> usize) -> Told {
         seen: fields.shapes.iter().map(head).collect(),
         errors: fields.shapes.iter().map(|s| s.error).collect(),
         clusters: fields.shapes.iter().map(|s| s.clusters.into()).collect(),
+        share: shapes.iter().map(|s| outline::share(&shapes[0].0, &s.0, s.1)).collect(),
+        warnings: made.report.text.lines().map(String::from).collect(),
         sum,
     }
 }
@@ -209,4 +232,44 @@ fn of_a_flowers_steps_one_is_drawn_at_every_distance() {
             assert!(t.seen[k] != t.seen[k - 1] || t.errors[k] == t.errors[k - 1], "{what}");
         }
     }
+}
+
+/// A sprig as the second newcomer grew it: a closed cone, eight triangles round it and eight below. `split`: its sides
+/// share no points, as three.js makes it with hard edges.
+fn cone(b: &mut PackBuilder, split: bool) -> usize {
+    let round = |k: u32| (k % 8) as f32 / 8.0 * std::f32::consts::TAU;
+    let foot = |k: u32| [round(k).cos() * 0.08, 0.0, round(k).sin() * 0.08];
+    let (mut pos, mut tris) = (vec![], vec![]);
+    if split {
+        for k in 0..8 {
+            let from = pos.len() as u32;
+            pos.extend([foot(k), foot(k + 1), [0.0, 1.0, 0.0], [0.0; 3]]);
+            tris.extend([[from, from + 2, from + 1], [from, from + 1, from + 3]]);
+        }
+    } else {
+        pos.extend((0..8).map(foot));
+        pos.extend([[0.0, 1.0, 0.0], [0.0; 3]]);
+        tris.extend((0..8).flat_map(|k| [[k, 8, (k + 1) % 8], [k, (k + 1) % 8, 9]]));
+    }
+    b.mesh("cone", &pos, &tris, &vec![[0.45, 0.25, 0.5, 1.0]; pos.len()])
+}
+
+/// Such a sprig was gone from 10 m on: its last step was folded flat. It may get coarser, but never leave a hole.
+#[test]
+fn a_closed_sprig_stands_at_every_step() {
+    for split in [false, true] {
+        let t = steps(|b| cone(b, split));
+        let what = format!("split {split}: {:?} {:?} {:?}", t.seen, t.errors, t.share);
+        assert!(t.share.iter().all(|s| s.sides >= 0.5 && s.above >= 0.5), "{what}");
+        assert!(t.errors.windows(2).all(|e| e[0] <= e[1]), "{what}");
+        assert!(!t.warnings.iter().any(|w| w.contains("outline")), "{:?}", t.warnings);
+    }
+}
+
+/// Loose blades lose most of their outline at the last step. Their author reads it once, with the plant's name.
+#[test]
+fn whoever_grows_what_thins_away_reads_it_once() {
+    let t = steps(|b| clump(b, 16));
+    let told: Vec<_> = t.warnings.iter().filter(|w| w.contains("outline")).collect();
+    assert!(told.len() == 1 && told[0].contains("'clump' of field 'flowers'"), "{:?}", t.warnings);
 }

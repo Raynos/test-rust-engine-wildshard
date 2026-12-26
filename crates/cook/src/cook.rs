@@ -419,7 +419,8 @@ pub fn cook(bytes: &[u8], options: &Options) -> Result<Cooked> {
         g.paint(&pack_file, &src, &all, &looks)?.add(&mut shard)?;
     }
     lap("picture of the ground");
-    shard.fields = crate::fields::fields(&pack_file, &src, &looks, &shadows, options)?;
+    let (fields, bare) = crate::fields::fields(&pack_file, &src, &looks, &shadows, options)?;
+    shard.fields = fields;
     let sets = crate::scene::sets(&pack_file)?;
     let solids = crate::solid::solid(&pack_file, &src, &sets, looks.shaders())?;
     (shard.solid, shard.solid_pages) = (solids.tables, solids.pages);
@@ -439,6 +440,7 @@ pub fn cook(bytes: &[u8], options: &Options) -> Result<Cooked> {
     let warnings = streamable(&file)?;
     lap("write and check");
     report.warn(warnings);
+    report.warn(bare);
     report.warn(jumps);
     report.warn(stuck.iter().map(|(&m, n)| format!(
         "material '{}': {n} of its folded triangles have two corners that agree in everything, so its shader can't open them, and they are left out. Give the corners different numbers in `uv` or `extra` that the shader reads",
