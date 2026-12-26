@@ -12,6 +12,7 @@ const ENTRY: &str = include_str!("wgsl/entry.wgsl");
 /// Noise and hashes. The shader tools run this same file, so their pictures match ours.
 const HELPERS: &str = include_str!("../../../packages/shader/prelude/helpers.wgsl");
 const SKY: &str = include_str!("wgsl/sky.wgsl");
+const SMALL_SKY: &str = include_str!("wgsl/small_sky.wgsl");
 const CUT: &str = include_str!("wgsl/cut.wgsl");
 const CELL_TABLE: &str = include_str!("wgsl/cells.wgsl");
 const OFFER: &str = include_str!("wgsl/offer.wgsl");
@@ -313,6 +314,11 @@ pub fn sky(shader: Option<&ZoneShader>) -> String {
     )
 }
 
+/// The sky out of a small picture that was drawn before: `Setup::sky_smaller`.
+pub fn small_sky() -> String {
+    join(&[], None, SMALL_SKY)
+}
+
 /// How many workgroups of `fill` go in one row, since they may be more than fit.
 pub(crate) const FILL_ROW: &str = "const FILL_ROW = 4096u;\n";
 
@@ -553,6 +559,7 @@ mod tests {
             check(&group(&[], alpha));
         }
         check(&sky(None));
+        check(&small_sky());
         check(&sky(Some(&shader("dusk", false))));
         for (entry, code) in cut_steps(&crate::rows::PoolSizes::LAPTOP) {
             let module = check(&code);

@@ -149,6 +149,8 @@ pub struct Facts {
     pub skies: Vec<u32>,
     /// The first material of each look that keeps its picture far away: `material_flags::KEEPS`.
     pub keeps: Vec<u32>,
+    /// The materials that its ground wears: `is_ground`.
+    pub grounds: Vec<u32>,
     pub materials: Vec<MaterialRow>,
     pub looks: Vec<Look>,
     pub jobs: Vec<Job>,
@@ -243,6 +245,7 @@ impl Facts {
         put(cast_slice(&self.grades));
         put(cast_slice(&self.skies));
         put(cast_slice(&self.keeps));
+        put(cast_slice(&self.grounds));
         put(cast_slice(&self.materials));
         put(cast_slice(&self.looks));
         put(cast_slice(&self.jobs));
@@ -279,6 +282,7 @@ impl Facts {
             grades: take(b)?,
             skies: take(b)?,
             keeps: take(b)?,
+            grounds: take(b)?,
             materials: take(b)?,
             looks: take(b)?,
             jobs: take(b)?,
@@ -803,6 +807,12 @@ fn lamps(shard: &Shard) -> (Vec<LampRow>, Vec<i32>) {
     )
 }
 
+/// TRIAL: does the ground wear a shader with this name? The files don't say it yet, only authors do.
+fn is_ground(name: &str) -> bool {
+    let mut words = name.split('_');
+    words.any(|w| matches!(w, "ground" | "land" | "floor" | "bed" | "heartwood"))
+}
+
 /// Materials, and the pipelines they need. A group of shaders in the file can hold solid and
 /// see-through ones, which can't share a pipeline, so each kind that is used gets its own.
 fn looks(shard: &Shard) -> Result<(Facts, Vec<String>), String> {
@@ -894,6 +904,12 @@ fn looks(shard: &Shard) -> Result<(Facts, Vec<String>), String> {
         plans.push(Plan { group, kind: FAR, functions });
     }
     facts.keeps = keeps;
+    let wears = |m: &format::Material| {
+        let f = shard.shader_functions.get(m.shader as usize);
+        f.is_some_and(|f| is_ground(String::from_utf8_lossy(&f.name).trim_end_matches('\0')))
+    };
+    let grounds = shard.materials.iter().enumerate().filter(|(_, m)| wears(m));
+    facts.grounds = grounds.map(|(i, _)| i as u32).collect();
     let part = |f: u32, wgsl: &str| -> ZoneShader {
         let f = &shard.shader_functions[f as usize];
         let name = String::from_utf8_lossy(&f.name);

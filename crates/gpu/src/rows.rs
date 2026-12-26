@@ -427,6 +427,8 @@ pub struct Setup {
     pub transient: bool,
     /// Draws every new shader once out of sight before it is used.
     pub warm_draws: bool,
+    /// So many times smaller each way the sky is drawn, and then laid behind everything. 1: straight into the picture.
+    pub sky_smaller: u32,
 }
 
 /// How many of everything. Taken once at the start, never grown.

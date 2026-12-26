@@ -125,6 +125,8 @@ struct Engine {
     /// The baked look, one for each `Variant::bits`.
     baked: Vec<GpuRenderPipeline>,
     sky: GpuRenderPipeline,
+    /// Lays the small picture of the sky behind everything, with `Setup::sky_smaller`.
+    small_sky: Option<GpuRenderPipeline>,
     tone: GpuRenderPipeline,
     tone_layout: GpuBindGroupLayout,
     /// First step, further steps down, steps back up, then first and last step of the wide glow. Empty when bloom is off.
@@ -787,7 +789,9 @@ impl Renderer {
         let mut row = view.row(self.targets.width, self.targets.height);
         let [w, h] = self.picture().map(|n| n as f32);
         row.screen = [w, h, 1.0 / w, 1.0 / h];
-        row.mist_from[2] = self.make_sky_picture(view.mist.is_some()) as i32;
+        let is_mist = view.mist.is_some();
+        let there = self.make_sky_picture(is_mist || self.engine.small_sky.is_some());
+        row.mist_from[2] = (is_mist && there) as i32;
         let scaled = [
             w,
             h,
@@ -1076,12 +1080,16 @@ impl Renderer {
     }
 
     /// While there is mist, whatever waits in it has the colours of the sky behind it, from a picture of its own.
-    /// Without mist that is gone. Is it there?
+    /// With `Setup::sky_smaller` that picture is the sky, else it is gone without mist. Is it there?
     fn make_sky_picture(&mut self, wanted: bool) -> bool {
         if !wanted {
             self.drop_sky_picture();
         } else if self.targets.sky.is_none() {
-            let size = [self.targets.width, self.targets.height].map(|n| n.div_ceil(SKY_SMALLER));
+            let smaller = match self.gpu.setup.sky_smaller {
+                0 | 1 => SKY_SMALLER,
+                n => n,
+            };
+            let size = [self.targets.width, self.targets.height].map(|n| n.div_ceil(smaller));
             let Ok(new) = SkyPicture::new(&self.gpu, size) else { return false };
             let Ok(seen) = new.light.create_view() else { return false };
             self.pools.show_sky(&self.gpu, Some(seen.into()));
@@ -1149,7 +1157,14 @@ impl Renderer {
             for crowd in crowds() {
                 crowd.draw(&main, &self.pools);
             }
-            Self::lay_skies(&self.engine.whole, &main, &skies, view);
+            match self.engine.small_sky.as_ref().filter(|_| self.targets.sky.is_some()) {
+                Some(small) => {
+                    let _ = main.set_blend_constant_with_gpu_color_dict(&self.engine.whole);
+                    main.set_pipeline(small);
+                    main.draw(3);
+                }
+                None => Self::lay_skies(&self.engine.whole, &main, &skies, view),
+            }
             for crowd in crowds() {
                 crowd.draw_light(&main, &self.pools);
             }
@@ -1586,6 +1601,15 @@ impl Engine {
             let d = simple(&m, &layout_of(&tone_layout), &gpu.canvas_format);
             start(&d, m)
         }));
+        let is_small = gpu.setup.sky_smaller > 1;
+        if is_small {
+            orders.push(Order::new("small sky", || {
+                let m = module(wgsl::small_sky());
+                let d = WorldDescriptor::sky(gpu, &pipeline_layout);
+                d.set_module(&m);
+                start(&d.whole, m)
+            }));
+        }
 
         let trunks = if Trunks::fit(pools) { Trunks::PIPELINES } else { 0 };
         let all = orders.len() + Cover::PIPELINES + trunks;
@@ -1594,6 +1618,7 @@ impl Engine {
         let steps = steps.into_iter().map(|p| p.unchecked_into()).collect();
         let mut done: Vec<GpuRenderPipeline> =
             done.into_iter().map(|p| p.unchecked_into()).collect();
+        let small_sky = done.pop_if(|_| is_small);
         let tone = done.pop().expect_throw("tone");
         let glow = done.split_off(9);
         let sky = done.pop().expect_throw("sky");
@@ -1617,6 +1642,7 @@ impl Engine {
             cut: steps,
             baked: done,
             sky,
+            small_sky,
             tone,
             tone_layout,
             glow,

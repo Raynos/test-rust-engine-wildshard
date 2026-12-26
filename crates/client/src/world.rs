@@ -147,6 +147,8 @@ struct Kind {
     is_bare: bool,
     facts: Facts,
     codes: Vec<JsString>,
+    /// Which of its shaders were asked for.
+    own: Shaders,
     /// The blocks of tiles without which its sky has no clouds.
     clouds: Vec<u32>,
     /// What it has on the card.
@@ -2156,6 +2158,7 @@ impl Kind {
                 ..Facts::default()
             },
             codes: Vec::new(),
+            own: Shaders::All,
             clouds: Vec::new(),
             at: At::default(),
             moved_at: f64::NAN,

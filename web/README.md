@@ -74,7 +74,9 @@ repeats what they say.
 |                 |          | of detail is shown, 0.25 to 2                  |
 | `painted`       | 0        | 1: the painted look also close by; of zones'   |
 |                 |          | own shaders only skies and what is cut out of  |
-|                 |          | a picture, as leaves are                       |
+|                 |          | a picture, as leaves are. 2: the ground's too  |
+| `skies`         | 1        | the sky is drawn so many times smaller each    |
+|                 |          | way, 1 to 8, and then laid behind the rest     |
 | `hiding`        | 1        | leave out what near ground and buildings hide, |
 |                 |          | where that saves time                          |
 | `fps`           | 0        | so many pictures a second are enough; 0: as    |

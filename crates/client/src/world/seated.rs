@@ -973,8 +973,10 @@ impl Kind {
             .looks
             .iter()
             .zip(&self.through)
-            .map(|(l, sheet)| {
+            .enumerate()
+            .map(|(i, (l, sheet))| {
                 let list = own(Some(sheet)).or_else(|| own(self.lists.get(l.job as usize)));
+                let list = list.filter(|_| !self.own.passes_by(&self.facts, i));
                 l.bits | list.unwrap_or(baked[l.variant as usize & 7]) << 4
             });
         r.pools
@@ -988,8 +990,9 @@ impl Kind {
         let uses = Uses {
             numbers: self.facts.textures.iter().any(|t| t[2] & 4 != 0),
         };
+        self.own = own;
         let jobs = self.facts.jobs.iter().zip(&self.codes).enumerate();
-        for (i, (job, code)) in jobs.filter(|j| own.has(j.1.0) && needs::rung_of(j.1.0) == rung) {
+        for (i, (job, code)) in jobs.filter(|j| own.has(&self.facts, j.0) && needs::rung_of(j.1.0) == rung) {
             let hash = content(job);
             let handle = if job.kind == SKY {
                 r.pipelines.request_sky(hash, uses, code, now)

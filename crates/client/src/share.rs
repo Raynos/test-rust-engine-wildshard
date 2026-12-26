@@ -194,6 +194,7 @@ impl Taken {
             clock: self.clock,
             transient: self.without < 1,
             warm_draws: self.without < 2,
+            sky_smaller: 1,
         }
     }
 
