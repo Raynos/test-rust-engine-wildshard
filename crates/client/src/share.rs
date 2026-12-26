@@ -1,26 +1,32 @@
-//! How much of the graphics card the page takes: one of three sizes, chosen from what the browser
+//! How much of the graphics card the page takes: one of six sizes, chosen from what the browser
 //! says about the machine, and one lower whenever the card turns out to have too little.
 //!
 //! A card can refuse a single command although there is room for the pools, because the command
 //! needs memory of its own: for every corner in view and for every sample of the picture. So a
 //! smaller size is smaller in all of that.
 
-use gpu::rows::{PoolSizes, Setup};
+use gpu::rows::{Card, PoolSizes, Setup};
 
 /// The most pixels a canvas gets with each, beside the pools: four samples and their depth take
 /// 48 bytes for each pixel. How much detail they get is up to `PoolSizes::rows`.
-const PIXELS: [f64; 4] = [f64::INFINITY, 3.0e6, 1.5e6, f64::INFINITY];
+const PIXELS: [f64; 6] = [f64::INFINITY, 3.0e6, 1.5e6, 1.0e6, 1.0e6, 1.0e6];
 
 /// The largest first. The names are for the address, `?pools=`, and for the numbers on screen.
 /// Whoever changes what a size holds does it in `PoolSizes`, and nowhere else.
-const SIZES: [(&str, PoolSizes); 4] = [
+const SIZES: [(&str, PoolSizes); 6] = [
     ("large", PoolSizes::LAPTOP),
     ("middle", PoolSizes::MIDDLE),
     ("small", PoolSizes::SMALL),
-    // For quick checks. Nobody gets it without asking.
+    ("phone", PoolSizes::PHONE),
+    ("iphone", PoolSizes::IPHONE),
     ("tiny", PoolSizes::TINY),
 ];
-const SMALLEST: usize = 2;
+/// What a machine with little memory begins with, and what a phone does.
+const SMALL: usize = 2;
+const PHONE: usize = 3;
+/// The same, if Apple made it, or if nobody knows.
+const IPHONE: usize = 4;
+const SMALLEST: usize = 5;
 
 /// Goes up by one with every release that needs clearly less memory, or that cures losses of the card.
 /// What a page remembers from before that no longer counts, so every machine gets one fresh try.
@@ -32,7 +38,7 @@ fn counts(edition: &str) -> bool {
 
 /// What a card may be unable to bear beside the amount of memory, in the order it is given up.
 /// Each loss takes away one more, so the report of a page that runs in the end says which it was.
-/// Smooth edges aren't here, because they go with the smallest size.
+/// Smooth edges aren't here, because they go with the small sizes.
 const SUSPECTS: [&str; 4] = ["transient targets", "warm draws", "own shaders", "hiding"];
 
 /// What a smaller size, or anything else given up, has been charged with. A visit that ended by itself while it loaded may
@@ -42,6 +48,17 @@ const LOST: u32 = 2;
 /// With so many strikes, so many good visits must follow before a page tries again what it gave up last. A good visit had
 /// all in and then a minute without a loss. Nothing is given up for ever: a machine may have had one bad day.
 const WAITS: [u32; 5] = [0, 1, 3, 10, 30];
+
+/// What the page can know of a machine before it takes anything.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Machine {
+    /// The gigabytes the browser owns up to. It rounds them and stops at a number of its own.
+    pub memory: Option<f64>,
+    /// A phone's browser ends a page that takes too much, and may say nothing of its memory.
+    pub phone: bool,
+    /// None if nothing is known of it yet.
+    pub card: Option<Card>,
+}
 
 /// All that a page takes of the graphics card.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -96,9 +113,9 @@ impl Taken {
 
     /// What a visit begins with, and what the next one must know from now on, if that is new: a visit may end without a word.
     /// The arguments are those of `Share::fitting`.
-    pub fn begin(memory: Option<f64>, phone: bool, clock: bool, known: Option<&str>, died: Option<&str>) -> (Taken, Option<String>) {
-        let most = Share::fitting(memory, phone, None, None);
-        let mut taken = Taken::new(Share::fitting(memory, phone, known, died), clock, known);
+    pub fn begin(machine: Machine, clock: bool, known: Option<&str>, died: Option<&str>) -> (Taken, Option<String>) {
+        let most = Share::fitting(machine, None, None);
+        let mut taken = Taken::new(Share::fitting(machine, known, died), clock, known);
         if died.and_then(Share::named).is_some() {
             taken = taken.struck(ENDED);
             return (taken, Some(taken.to_remember()));
@@ -250,27 +267,25 @@ impl Share {
         Some(Share { size })
     }
 
-    /// `memory`: the gigabytes the browser owns up to. It rounds them and stops at a number of its
-    /// own, so they only ever speak for a smaller size. The smaller ones have far less detail, so
-    /// everybody else starts with the large one, and only a loss leads away from it.
-    /// `phone`: a phone's browser ends a page that takes too much, and may say nothing of its memory.
+    /// Memory only ever speaks for a smaller size, since browsers stop counting early. The smaller ones have
+    /// far less detail, so everybody else with an Apple chip starts with the large one, and only a loss leads
+    /// away from it. With any other card that memory is the computer's, and nothing tells how much the card has.
     /// `known`: the size that earlier visits ended up with, or ran well with.
     /// `died`: the size with which the last visit ended before its picture was there.
-    pub fn fitting(
-        memory: Option<f64>,
-        phone: bool,
-        known: Option<&str>,
-        died: Option<&str>,
-    ) -> Share {
-        let by_memory = match memory {
-            _ if phone => 2,
-            Some(gb) if gb < 8.0 => 2,
+    pub fn fitting(machine: Machine, known: Option<&str>, died: Option<&str>) -> Share {
+        let by_memory = match machine.memory {
+            _ if machine.phone && machine.card.is_some_and(|c| !c.apple) => PHONE,
+            _ if machine.phone => IPHONE,
+            Some(gb) if gb < 8.0 => SMALL,
             // An older browser says 8 for all that have more, too.
             Some(8.0) => 1,
+            _ if machine.card.is_some_and(|c| !c.apple) => 1,
             _ => 0,
         };
-        let known = known.and_then(Share::remembered);
-        let known = known.map_or(by_memory, |s| s.size);
+        // What was picked by hand may be more than the machine would get by itself.
+        let picked = known.is_some_and(|k| !k.contains(' '));
+        let known = known.and_then(Share::remembered).map(|s| s.size);
+        let known = known.map_or(by_memory, |s| if picked { s } else { s.max(by_memory) });
         let after = died.and_then(Share::named).map_or(0, |s| s.size + 1);
         Share {
             size: known.max(after).min(SMALLEST),
@@ -294,12 +309,12 @@ impl Share {
 
     /// Samples for each pixel, at most.
     pub fn samples(self) -> u32 {
-        if self.size == SMALLEST { 1 } else { 4 }
+        if self.size >= SMALL { 1 } else { 4 }
     }
 
     /// Frames the card may be behind, at most.
     pub fn ahead(self) -> u64 {
-        [4, 2, 1, 4][self.size]
+        [4, 2, 1, 1, 1, 1][self.size]
     }
 
     pub fn name(self) -> &'static str {
@@ -318,13 +333,44 @@ impl Share {
 mod tests {
     use super::*;
 
+    fn computer(memory: Option<f64>) -> Machine {
+        Machine { memory, ..Machine::default() }
+    }
+
+    #[test]
+    fn a_card_that_isnt_apples_starts_in_the_middle() {
+        let with = |gb: Option<f64>, apple| Machine { card: Some(Card { apple }), ..computer(gb) };
+        let name = |gb, apple| Share::fitting(with(gb, apple), None, None).name();
+        for gb in [None, Some(16.0), Some(32.0)] {
+            assert_eq!((name(gb, true), name(gb, false)), ("large", "middle"));
+        }
+        assert_eq!((name(Some(8.0), false), name(Some(4.0), false)), ("middle", "small"));
+        // Too little memory still leads one down, and good visits back to the middle, never past it.
+        let pc = with(Some(32.0), false);
+        let (taken, _) = Taken::begin(pc, false, None, None);
+        assert_eq!(taken.smaller().unwrap().share.name(), "small");
+        let mut known = Some(taken.smaller().unwrap().proven().to_remember());
+        let mut names = vec![];
+        for _ in 0..40 {
+            let (taken, news) = Taken::begin(pc, false, known.as_deref(), None);
+            names.push(taken.share.name());
+            known = Some(taken.proven().to_remember()).or(news);
+        }
+        assert_eq!((names[0], names[39]), ("small", "middle"));
+        assert!(!names.contains(&"large"));
+        let kept = format!("large {EDITION}");
+        assert_eq!(Share::fitting(pc, Some(&kept), None).name(), "middle", "a page from before knew no cards");
+        // Picked by hand it's anybody's.
+        assert_eq!(Share::fitting(pc, Some("large"), None).name(), "large");
+    }
+
     #[test]
     fn memory_only_speaks_for_less() {
-        let name = |gb| Share::fitting(gb, false, None, None).name();
+        let name = |gb| Share::fitting(computer(gb), None, None).name();
         assert_eq!(name(Some(32.0)), "large");
         assert_eq!(name(Some(16.0)), "large");
         assert_eq!(name(None), "large");
-        assert_eq!(Share::fitting(None, true, None, None).name(), "small");
+        assert_eq!(Share::fitting(Machine { phone: true, ..computer(None) }, None, None).name(), "iphone");
         assert_eq!(name(Some(8.0)), "middle");
         assert_eq!(name(Some(4.0)), "small");
         assert_eq!(name(Some(0.5)), "small");
@@ -332,18 +378,21 @@ mod tests {
 
     #[test]
     fn a_visit_that_died_starts_smaller() {
-        let name = |gb, died| Share::fitting(gb, false, None, Some(died)).name();
+        let name = |gb, died| Share::fitting(computer(gb), None, Some(died)).name();
         assert_eq!(name(Some(32.0), "large"), "middle");
         assert_eq!(name(Some(32.0), "middle"), "small");
         assert_eq!(name(Some(8.0), "large"), "middle");
         assert_eq!(name(Some(8.0), "middle"), "small");
-        assert_eq!(name(Some(32.0), "small"), "small");
+        assert_eq!(name(Some(32.0), "small"), "phone");
+        assert_eq!(name(Some(32.0), "phone"), "iphone");
+        assert_eq!(name(Some(32.0), "iphone"), "tiny");
+        assert_eq!(name(Some(32.0), "tiny"), "tiny");
         assert_eq!(name(Some(32.0), "nonsense"), "large");
     }
 
     #[test]
     fn goes_by_what_earlier_visits_found_out() {
-        let name = |known, died| Share::fitting(Some(32.0), false, Some(known), died).name();
+        let name = |known, died| Share::fitting(computer(Some(32.0)), Some(known), died).name();
         assert_eq!(name("large", None), "large");
         assert_eq!(name("small", None), "small");
         assert_eq!(name("large", Some("large")), "middle");
@@ -357,7 +406,7 @@ mod tests {
     #[test]
     fn a_new_edition_gives_one_fresh_try() {
         let open = |known: &str| {
-            let share = Share::fitting(Some(32.0), false, Some(known), None);
+            let share = Share::fitting(computer(Some(32.0)), Some(known), None);
             Taken::new(share, false, Some(known))
         };
         let fresh = Taken::new(Share::named("large").unwrap(), false, None);
@@ -400,20 +449,20 @@ mod tests {
     use End::*;
 
     /// What a page remembers, over many visits.
-    struct Machine {
+    struct Visitor {
         memory: Option<f64>,
         known: Option<String>,
         died: Option<String>,
     }
 
-    impl Machine {
-        fn new(gb: f64) -> Machine {
-            Machine { memory: Some(gb), known: None, died: None }
+    impl Visitor {
+        fn new(gb: f64) -> Visitor {
+            Visitor { memory: Some(gb), known: None, died: None }
         }
 
         /// As `page.rs` and `draw.rs` do it. Returns what the visit began with.
         fn visit(&mut self, end: End) -> String {
-            let (mut taken, news) = Taken::begin(self.memory, false, false, self.known.as_deref(), self.died.take().as_deref());
+            let (mut taken, news) = Taken::begin(computer(self.memory), false, self.known.as_deref(), self.died.take().as_deref());
             let began = format!("{}{}", taken.share.name(), if taken.plain { " plain" } else { "" });
             self.known = news.or(self.known.take());
             match end {
@@ -439,7 +488,7 @@ mod tests {
 
     #[test]
     fn a_browser_that_was_killed_costs_one_visit() {
-        let mut m = Machine::new(32.0);
+        let mut m = Visitor::new(32.0);
         assert_eq!(m.visit(Well), "large");
         assert_eq!(m.visit(Killed), "large");
         assert_eq!(m.visit(Well), "middle");
@@ -452,7 +501,7 @@ mod tests {
     #[test]
     fn a_lost_card_waits_longer_than_a_killed_browser_and_longer_each_time() {
         let waits = |end: End| {
-            let mut m = Machine::new(32.0);
+            let mut m = Visitor::new(32.0);
             [(); 4].map(|()| {
                 m.visit(end);
                 m.visits_until("large plain")
@@ -463,7 +512,7 @@ mod tests {
         // The visit in which it was lost ended well, and is the first of three.
         assert_eq!(lost[..2], [2, 9], "{lost:?}");
         assert!(lost[2..].iter().all(|n| *n >= 9), "{lost:?}");
-        let mut m = Machine::new(32.0);
+        let mut m = Visitor::new(32.0);
         let killed = [(); 4].map(|()| {
             m.visit(Killed);
             m.visits_until("large")
@@ -476,13 +525,13 @@ mod tests {
     #[test]
     fn never_the_same_crash_twice_in_a_row() {
         for (end, name) in [(Killed, "killed"), (KilledLater, "killed later"), (Bears(1, true), "lost")] {
-            let mut m = Machine::new(32.0);
+            let mut m = Visitor::new(32.0);
             // One loss for sure, so that something was given up.
             m.visit(Bears(1, true));
             let mut tries = vec![];
             for n in 0..200 {
                 let known = m.known.clone();
-                let (taken, _) = Taken::begin(m.memory, false, false, known.as_deref(), m.died.as_deref());
+                let (taken, _) = Taken::begin(computer(m.memory), false, known.as_deref(), m.died.as_deref());
                 let large = taken.share.size == 0;
                 m.visit(if large { end } else { Well });
                 if large {
@@ -501,18 +550,18 @@ mod tests {
     fn going_down_counts_once_over_several_reloads_too() {
         let mut known: Option<String> = None;
         for _ in 0..3 {
-            let (taken, _) = Taken::begin(Some(32.0), false, false, known.as_deref(), None);
+            let (taken, _) = Taken::begin(computer(Some(32.0)), false, known.as_deref(), None);
             known = Some(taken.less().unwrap().to_remember());
         }
         assert_eq!(known.as_deref(), Some(&*format!("middle {EDITION} again plain s2 down")));
-        let mut m = Machine { known, ..Machine::new(32.0) };
+        let mut m = Visitor { known, ..Visitor::new(32.0) };
         assert_eq!(m.visits_until("large plain"), 3);
         assert_eq!(m.visits_until("large"), 1);
     }
 
     #[test]
     fn a_visit_that_is_left_early_neither_helps_nor_harms() {
-        let mut m = Machine::new(32.0);
+        let mut m = Visitor::new(32.0);
         m.visit(Killed);
         for _ in 0..5 {
             assert_eq!(m.visit(Early), "middle");
@@ -527,7 +576,7 @@ mod tests {
     #[test]
     fn a_page_from_before_gets_back_too() {
         for old in ["middle", "small"].map(|n| format!("{n} {EDITION}")).into_iter().chain([format!("large {EDITION} plain"), format!("small {EDITION} 2 plain")]) {
-            let mut m = Machine { known: Some(old.clone()), ..Machine::new(32.0) };
+            let mut m = Visitor { known: Some(old.clone()), ..Visitor::new(32.0) };
             let visits = m.visits_until("large");
             assert!((3..=20).contains(&visits), "{old}: {visits}");
             m.visit(Well);
@@ -538,20 +587,24 @@ mod tests {
     #[test]
     fn nobody_gets_more_than_the_machine_owns_up_to() {
         for (gb, name) in [(8.0, "middle"), (4.0, "small")] {
-            let mut m = Machine::new(gb);
+            let mut m = Visitor::new(gb);
             for end in [Well, Killed, Well, Well, Killed, Killed, Well, Well, Well, Well, Well, Well] {
                 let began = m.visit(end);
                 assert!(Share::named(&began).unwrap().size >= Share::named(name).unwrap().size, "{gb}: {began}");
             }
             m.visits_until(name);
         }
-        let phone = |known: &str| Taken::begin(None, true, false, Some(known), None).0.share.name();
-        assert_eq!(phone(&format!("small {EDITION} s1 g30")), "small");
+        let phone = |known: &str| Taken::begin(Machine { phone: true, ..computer(None) }, false, Some(known), None).0.share.name();
+        // Also one that got by with more before phones had a size of their own.
+        for known in ["small", "phone", "iphone"] {
+            assert_eq!(phone(&format!("{known} {EDITION} s1 g30")), "iphone");
+        }
+        assert_eq!(phone(&format!("tiny {EDITION} s2 g0")), "tiny");
     }
 
     #[test]
     fn what_was_picked_by_hand_stays() {
-        let mut m = Machine { known: Some("middle".into()), ..Machine::new(32.0) };
+        let mut m = Visitor { known: Some("middle".into()), ..Visitor::new(32.0) };
         for _ in 0..50 {
             assert_eq!(m.visit(Well), "middle");
         }
@@ -568,11 +621,11 @@ mod tests {
         }
         assert_eq!(all[0], "pools middle, passes timed");
         assert_eq!(all[1..3], ["pools middle", "pools middle, one sample"]);
-        assert_eq!(all[3], "pools small, one sample");
-        assert_eq!(all[4], "pools small, one sample, without transient targets");
+        assert_eq!(all[3..7], ["small", "phone", "iphone", "tiny"].map(|n| format!("pools {n}, one sample")));
+        assert_eq!(all[7], "pools tiny, one sample, without transient targets");
         let last =
-            "pools small, one sample, without transient targets, warm draws, own shaders, hiding";
-        assert_eq!((all.len(), all[7].as_str()), (8, last));
+            "pools tiny, one sample, without transient targets, warm draws, own shaders, hiding";
+        assert_eq!((all.len(), all[10].as_str()), (11, last));
         assert!(!taken.setup(4).transient && !taken.own_shaders() && !taken.hiding());
         assert_eq!(taken.setup(4).samples, 1);
 
@@ -582,8 +635,8 @@ mod tests {
         assert_eq!(Taken::new(taken.share, false, Some(&known)), taken);
         let old = known.replace(&format!(" {EDITION} "), " 1 ");
         assert_eq!(Taken::new(taken.share, false, Some(&old)).without, 0);
-        let odd = [" x", " "].map(|rest| format!("small {EDITION}{rest}"));
-        for odd in ["small", "", &odd[0], &odd[1]] {
+        let odd = [" x", " "].map(|rest| format!("tiny {EDITION}{rest}"));
+        for odd in ["tiny", "", &odd[0], &odd[1]] {
             assert_eq!(Taken::new(taken.share, false, Some(odd)).without, 0);
         }
         // One loss a day costs nothing.
@@ -597,11 +650,13 @@ mod tests {
     }
 
     #[test]
-    fn goes_down_to_the_small_one_and_no_further() {
+    fn goes_down_to_the_smallest_one_and_no_further() {
         let large = Share::named("laptop").unwrap();
         let small = large.less().and_then(Share::less).unwrap();
-        assert_eq!((small.name(), small.less()), ("small", None));
         assert_eq!((small.samples(), small.ahead()), (1, 1));
+        let last = small.less().and_then(Share::less).and_then(Share::less).unwrap();
+        assert_eq!((small.name(), last.name(), last.less()), ("small", "tiny", None));
+        assert_eq!((last.samples(), last.ahead()), (1, 1));
         assert_eq!(Share::named("huge"), None);
     }
 
@@ -609,7 +664,7 @@ mod tests {
     fn each_takes_less_than_the_one_before() {
         let mb = |i: usize| SIZES[i].1.bytes() >> 20;
         assert!((1..SIZES.len()).all(|i| mb(i) < mb(i - 1)));
-        println!("{:?}", [0, 1, 2, 3].map(mb));
+        println!("{:?}", [0, 1, 2, 3, 4, 5].map(mb));
     }
 
     /// The streamer loads what the card then chooses, so both have to know the same rule.

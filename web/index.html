@@ -8,6 +8,32 @@
 <meta name="engine" content="@engine@">
 <link rel="icon" href="data:,">
 <script>
+  // For browsers too old to read the scripts below, or when the loading screen doesn't come: says so, and reports it.
+  // So this one is written the way browsers from 2012 on can read. Once the loading screen is there, it says all else.
+  (function () {
+    var said = [];
+    window.addEventListener("error", function (e) {
+      if (said.length < 5) said.push(e.message ? e.message + " (" + String(e.filename).split(/[?#]/)[0].split("/").pop() + ":" + e.lineno + ")" : "didn't come: " + String((e.target && (e.target.src || e.target.href)) || "a file").split(/[?#]/)[0].split("/").pop());
+    }, true);
+    document.addEventListener("DOMContentLoaded", function () {
+      if (window.loadingScreen || window.held || document.documentElement.className === "bare") return;
+      var meta = function (name) { var m = document.querySelector("meta[name=" + name + "]"); return m ? m.content : "unknown"; };
+      var text = ["build    " + meta("build"), "engine   " + meta("engine"), "browser  " + navigator.userAgent.replace(/(Android [\d.]+)[^)]*/, "$1"), "window   " + innerWidth + " x " + innerHeight + " at " + devicePixelRatio,
+        "error    the loading screen didn't start", "webgpu " + (navigator.gpu ? "yes" : "no"), "isolated " + (window.crossOriginIsolated ? "yes" : "no")].concat(said).join("\n");
+      var box = document.createElement("div");
+      box.setAttribute("role", "alert");
+      box.style.cssText = "position:fixed;top:0;left:0;right:0;bottom:0;z-index:99;overflow:auto;padding:24px;background:#0d1a26;color:#e6f2f8;font:16px/1.5 sans-serif;white-space:pre-wrap";
+      box.textContent = "This page couldn't start.\n\nThe browser may be too old for it, or a file didn't arrive. Update the browser, or open this page in the newest Chrome.\n\n" + text;
+      document.body.appendChild(box);
+      if (/^(127\.0\.0\.1|localhost)$/.test(location.hostname)) return;
+      var ask = new XMLHttpRequest();
+      ask.open("POST", "https://wildshard-engine2-reports.wildshard.workers.dev/?kind=no-start");
+      ask.setRequestHeader("content-type", "text/plain");
+      ask.send(text);
+    });
+  })();
+</script>
+<script>
   // Whatever can begin before the engine's code is here begins now, side by side: that code itself, and the
   // drawing worker, which asks for the graphics card. `spawn_worker` in start.rs takes them from here.
   // After "Remove the saved world" nothing begins that would hold it open, or bring it back: see `menu.js`.

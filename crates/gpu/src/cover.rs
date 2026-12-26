@@ -10,13 +10,13 @@ use web_sys::{
     GpuRenderPipeline, GpuTexture,
 };
 
-use crate::device::Gpu;
+use crate::device::{Gpu, world_module};
 use crate::gently::{Order, compile};
 use crate::js::{list, message, obj, set};
 use crate::pools::{COPY_SRC, INDIRECT, Pools, STORAGE, buffer};
 use crate::rows::{PlacedRow, PoolSizes};
 use crate::timers::{Pass, Timers};
-use crate::wgsl;
+use crate::wgsl::{self, PAGES_ON};
 
 /// Clusters that may hide others. The nearest ones come from the first pages of the cut.
 pub const HIDERS: u32 = 65_536;
@@ -105,7 +105,9 @@ pub(crate) fn world_group(
     let ro = "read-only-storage";
     let all = [(&pools.frame, "uniform"), (&pools.pages, ro)];
     let numbers = [0, 1].into_iter().chain(3..);
-    let all: Vec<_> = numbers.zip(all.iter().chain(parts)).collect();
+    let on = pools.pages_on.as_ref().map(|b| (b, ro));
+    let on = on.iter().map(|b| (PAGES_ON, b));
+    let all: Vec<_> = numbers.zip(all.iter().chain(parts)).chain(on).collect();
     let entries = Array::new();
     for (binding, (_, kind)) in &all {
         entries.push(&obj(&[
@@ -147,7 +149,7 @@ impl Cover {
 
         let device = &gpu.device;
         let module = |code: String| {
-            device.create_shader_module(obj(&[("code", code.into())]).unchecked_ref())
+            world_module(device, gpu.in_two, code.into())
         };
         let layout_of = |l: &GpuBindGroupLayout| {
             let d = obj(&[("bindGroupLayouts", list(&[l]))]);

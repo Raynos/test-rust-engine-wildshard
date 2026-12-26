@@ -136,7 +136,7 @@ twice, or when the last visit died while loading, and the next visit starts with
 | Size     | Card memory | Taken when                            |
 | -------- | ----------: | ------------------------------------- |
 | `large`  |    1,382 MB | nothing is known                      |
-| `middle` |      965 MB | `large` was lost, or there are 8 GB   |
+| `middle` |      965 MB | the card isn't Apple's, 8 GB, or a loss |
 | `small`  |      723 MB | a phone, or less than 8 GB            |
 | `tiny`   |      287 MB | never by itself, for quick checks     |
 

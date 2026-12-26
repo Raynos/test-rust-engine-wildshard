@@ -15,6 +15,7 @@ use crate::gently::{first_use, first_use_of_tiles};
 use crate::js::{message, obj, set};
 use crate::sun_picture::{all_strips, depth_texture};
 use crate::rows::*;
+use crate::wgsl::PAGES_ON;
 
 // GPUBufferUsage and GPUShaderStage values, from the WebGPU specification.
 pub(crate) const MAP_READ: u32 = 0x1;
@@ -36,6 +37,8 @@ pub struct Pools {
     written: Cell<f64>,
     pub(crate) frame: GpuBuffer,
     pub(crate) pages: GpuBuffer,
+    /// The pages from `PAGES_A_PIECE` on, on a card that can't bind them all at once.
+    pub(crate) pages_on: Option<GpuBuffer>,
     near_pages: GpuBuffer,
     pub(crate) placed: GpuBuffer,
     pub(crate) seen: GpuBuffer,
@@ -155,7 +158,7 @@ const SUN_PICTURE: u32 = 15;
 /// `ws_numbers` in `wgsl/shade.wgsl`.
 const NUMBERS: u32 = 17;
 /// `ws_floors` in `wgsl/floor.wgsl`, with `Setup::floors`.
-const FLOORS: u32 = 18;
+const FLOORS: u32 = 19;
 
 /// The world's bind group with these pictures of the sky and of shadows.
 fn with_pictures(gpu: &Gpu, layout: &GpuBindGroupLayout, parts: &[(u32, JsValue)], pictures: &[JsValue; 2]) -> GpuBindGroup {
@@ -182,8 +185,8 @@ fn numbers_of(gpu: &Gpu, size: [u32; 3]) -> Result<(GpuTexture, JsValue), String
 
 impl Pools {
     /// What a group's vertex stage reads, by its place in the group of the world.
-    pub(crate) fn vertex_parts(&self) -> [(u32, &GpuBuffer); 8] {
-        [
+    pub(crate) fn vertex_parts(&self) -> Vec<(u32, &GpuBuffer)> {
+        let all = [
             (0, &self.frame),
             (1, &self.pages),
             (2, &self.near_pages),
@@ -192,7 +195,8 @@ impl Pools {
             (5, &self.zones),
             (6, &self.materials),
             (7, &self.live),
-        ]
+        ];
+        all.into_iter().chain(self.pages_on.as_ref().map(|b| (PAGES_ON, b))).collect()
     }
 
     /// The buffers that `crowd.rs` reads: the frame, the pages, what is seen, the copies, and for its light the
@@ -227,7 +231,10 @@ impl Pools {
             size_of::<FrameRow>() as u64,
             UNIFORM | COPY_DST,
         )?;
-        let pages = store("pages", sizes.pages, PAGE_BYTES as usize, 0)?;
+        let first = if gpu.in_two { PAGES_A_PIECE } else { sizes.pages };
+        let pages = store("pages", first, PAGE_BYTES as usize, 0)?;
+        let more = || store("more pages", sizes.pages - first, PAGE_BYTES as usize, 0);
+        let pages_on = gpu.in_two.then(more).transpose()?;
         let near_pages = store("near pages", sizes.pages, 4, 0)?;
         let placed = store("placed", sizes.placed, size_of::<PlacedRow>(), 0)?;
         let seen = store("seen", sizes.seen, size_of::<SeenRow>(), 0)?;
@@ -284,6 +291,9 @@ impl Pools {
             ],
         )
         .await?;
+        if let Some(b) = &pages_on {
+            first_use(gpu, &[("more pages", b)]).await?;
+        }
 
         let layers = sizes.tiles.div_ceil(TILES_PER_LAYER);
         let size = js_sys::Array::of3(&512.into(), &256.into(), &layers.into());
@@ -362,6 +372,7 @@ impl Pools {
                 (NUMBERS, f, "tiles"),
         ];
         kinds.extend(floors.as_ref().map(|_| (FLOORS, f, "tiles")));
+        kinds.extend(pages_on.iter().map(|_| (PAGES_ON, v, ro)));
         let world_layout = layout(gpu, &kinds);
         let d = obj(&[
             ("magFilter", "linear".into()),
@@ -389,6 +400,7 @@ impl Pools {
                 (NUMBERS, no_numbers),
         ];
         world_parts.extend(floors.as_ref().map(|f| (FLOORS, f.view.clone())));
+        world_parts.extend(pages_on.iter().map(|b| (PAGES_ON, whole(b))));
         let none = all_strips(&depth_texture(gpu, [1, 1], 1)?)?;
         let empty_views = [empty_picture, none];
         let world_plain = with_pictures(gpu, &world_layout, &world_parts, &empty_views);
@@ -401,6 +413,10 @@ impl Pools {
             for (i, &(b, kind)) in parts.iter().enumerate() {
                 kinds.push((i as u32 + 3, COMPUTE, kind));
                 buffers.push((i as u32 + 3, whole(b)));
+            }
+            if let Some(b) = &pages_on {
+                kinds.push((PAGES_ON, COMPUTE, ro));
+                buffers.push((PAGES_ON, whole(b)));
             }
             let l = layout(gpu, &kinds);
             let b = bind(gpu, &l, &buffers);
@@ -485,6 +501,7 @@ impl Pools {
             written: Cell::default(),
             frame,
             pages,
+            pages_on,
             near_pages,
             placed,
             seen,
@@ -611,21 +628,19 @@ impl Pools {
     pub fn write_page(&self, slot: u32, page: &[u8]) {
         assert!(slot < self.sizes.pages && page.len() == PAGE_BYTES as usize);
         self.count(page.len());
-        let at = slot as f64 * PAGE_BYTES as f64;
-        let _ = self
-            .queue
-            .write_buffer_with_f64_and_u8_slice(&self.pages, at, page);
+        let (to, at) = self.page_at(slot);
+        let _ = self.queue.write_buffer_with_f64_and_u8_slice(to, at, page);
     }
 
     /// Writes a few words into a page that is there already.
     pub fn write_in_page(&self, slot: u32, byte: u32, words: &[u32]) {
         assert!(slot < self.sizes.pages && byte as usize + words.len() * 4 <= PAGE_BYTES as usize);
-        let at = slot as f64 * PAGE_BYTES as f64 + byte as f64;
+        let (to, at) = self.page_at(slot);
         self.count(words.len() * 4);
         let bytes = bytemuck::cast_slice(words);
         let _ = self
             .queue
-            .write_buffer_with_f64_and_u8_slice(&self.pages, at, bytes);
+            .write_buffer_with_f64_and_u8_slice(to, at + byte as f64, bytes);
     }
 
     /// Copies one 128 x 128 ASTC 4x4 tile into a slot. Allowed during a frame.
@@ -767,15 +782,19 @@ impl Pools {
     pub fn write_page_from(&self, slot: u32, from: &crate::js::Made, at: u32) {
         assert!(slot < self.sizes.pages);
         self.count(PAGE_BYTES as usize);
+        let (to, byte) = self.page_at(slot);
         self.queue
             .unchecked_ref::<crate::js::FrameQueue>()
-            .write_part(
-                &self.pages,
-                slot as f64 * PAGE_BYTES as f64,
-                from,
-                at,
-                PAGE_BYTES,
-            );
+            .write_part(to, byte, from, at, PAGE_BYTES);
+    }
+
+    /// The buffer a page lies in, and from which byte on.
+    fn page_at(&self, slot: u32) -> (&GpuBuffer, f64) {
+        let (to, slot) = match &self.pages_on {
+            Some(on) if slot >= PAGES_A_PIECE => (on, slot - PAGES_A_PIECE),
+            _ => (&self.pages, slot),
+        };
+        (to, slot as f64 * PAGE_BYTES as f64)
     }
 
     /// How the cut starts each frame: with nothing, or with `placed` clusters.
@@ -793,6 +812,9 @@ impl Pools {
 
     /// Gives the memory back at once, instead of when the browser gets round to it.
     pub fn destroy(&self) {
+        if let Some(b) = &self.pages_on {
+            b.destroy();
+        }
         for b in [
             &self.frame,
             &self.pages,

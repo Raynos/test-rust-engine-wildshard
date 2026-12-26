@@ -1,6 +1,6 @@
 
 // The floors of the zones near by, seen from above, a layer for each zone: format::floor. Only the low graphics have them.
-@group(0) @binding(18) var ws_floors: texture_2d_array<f32>;
+@group(0) @binding(19) var ws_floors: texture_2d_array<f32>;
 // In metres. Further away the points are no further apart than pixels.
 const FLOOR_ENDS = vec2f(160.0, 220.0);
 

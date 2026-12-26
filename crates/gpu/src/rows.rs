@@ -9,6 +9,9 @@ use crate::sun::STRIPS;
 /// Metres from one cell's centre to the next.
 pub const CELL_METRES: f32 = 562.5;
 pub const PAGE_BYTES: u32 = 16_384;
+/// So many pages are 128 MiB, the most that every card binds at once. Where they are more than the card binds, they lie
+/// in two buffers: `wgsl::in_two`.
+pub const PAGES_A_PIECE: u32 = 8_192;
 /// Tiles are 128 x 128 ASTC 4x4, eight to a layer of the pool texture.
 pub const TILE_BYTES: u32 = 16_384;
 pub const TILES_PER_LAYER: u32 = 8;
@@ -520,6 +523,13 @@ pub const CELLS: u32 = 7_680;
 pub const TABLE_MODELS: u32 = TABLE_CELLS + CELLS * 16;
 pub const TABLE_SHAPES: u32 = TABLE_MODELS + PoolSizes::LAPTOP.models * 8;
 
+/// What a size is chosen by. It's known before the card opens: see `Card::asked`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Card {
+    /// Apple's chips share all of the computer's memory. Any other card may have far less of its own.
+    pub apple: bool,
+}
+
 impl PoolSizes {
     pub fn table_words(&self) -> u32 {
         TABLE_SHAPES + self.part_shapes * (size_of::<PartShape>() / 4) as u32
@@ -575,11 +585,22 @@ impl PoolSizes {
         field_words: FIELD_MAPS + 288 * FIELD_BLOCK_WORDS,
         ..Self::LAPTOP
     };
-    /// Same shape, small enough for a quick check.
+    /// For phones.
+    pub const PHONE: PoolSizes = PoolSizes {
+        pages: 16_384,
+        tiles: 6_144,
+        ..Self::SMALL
+    };
+    /// About 350 MB, for an iPhone 13 ends a page that takes 1.5 GB in all.
+    pub const IPHONE: PoolSizes = PoolSizes {
+        pages: 12_288,
+        ..Self::PHONE
+    };
+    /// The last way out, where not even that is to be had. Land is lumps then, but it's there.
     pub const TINY: PoolSizes = PoolSizes {
         pages: 4_096,
         tiles: 1_024,
-        ..Self::SMALL
+        ..Self::PHONE
     };
 
     /// Rows of pixels for which these pages hold about half the detail of the one world, or more. A
@@ -592,6 +613,17 @@ impl PoolSizes {
     /// Triangles in view. The index buffer holds a few more.
     pub fn triangles(&self) -> u32 {
         self.indices / 3 - 131_072
+    }
+
+    /// Whether a card that binds so many bytes at once needs the pages in two buffers.
+    pub fn in_two(&self, binds: f64) -> bool {
+        self.pages > PAGES_A_PIECE && self.pages as f64 * PAGE_BYTES as f64 > binds
+    }
+
+    /// The most that has to be bound at once, and lie in one buffer.
+    pub fn biggest(&self, in_two: bool) -> f64 {
+        let pages = if in_two { PAGES_A_PIECE.max(self.pages - PAGES_A_PIECE) } else { self.pages };
+        (pages as f64 * PAGE_BYTES as f64).max(self.indices as f64 * 4.0)
     }
 
     pub fn bytes(&self) -> u64 {

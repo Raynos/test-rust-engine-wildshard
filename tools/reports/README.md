@@ -1,8 +1,13 @@
 # Error reports
 
 When the page stops, it sends the same text that "Copy details" gives: the build, the browser, the
-graphics card, the error and the last steps. No name, IP address or file is kept. The newest 2,000
+graphics card, the error and the last steps. No name, phone model, IP address or file is kept. The newest 2,000
 stay, at most 1,000 come in a day.
+
+A page that the browser ended can't say so: the next one does, as `died`. While it loads it writes
+down once a second what it does, and on phones every 10 seconds in flight too. A page that is left,
+or a phone's page that nobody sees, takes that back. `no-start` is a browser that can't read the
+page's scripts.
 
     cd tools/reports
     wrangler d1 execute wildshard-engine2-reports --remote --command \

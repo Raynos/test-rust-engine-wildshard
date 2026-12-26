@@ -12,8 +12,7 @@
     }
   };
 
-  // A phone's browser ends a page that takes as much memory as the full size does. Set once, so that what
-  // is picked by hand afterwards stays.
+  // The engine gives a phone a size of its own: `share.rs`.
   const phone = /iPhone|iPad|Android/.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && matchMedia("(pointer: coarse)").matches);
   // The low graphics: what is picked in the settings, or else what fits. The engine reads it when it starts.
   window.lowGraphics = phone;
@@ -30,11 +29,14 @@
     try { if (JSON.parse(localStorage.getItem("engine2-settings"))?.numbers === false) window.engine2.overlay(false); } catch { /* none */ }
   }, 5);
   try {
-    if (localStorage.getItem("engine2.phone")) return;
-    localStorage.setItem("engine2.pools", "small");
+    const was = localStorage.getItem("engine2.phone");
+    if (was === "2") return;
+    // Until release 45 this page wrote "small" there itself, as if it had been picked by hand, and that is too much.
+    if (was === "1" && localStorage.getItem("engine2.pools") === "small") localStorage.removeItem("engine2.pools");
+    localStorage.setItem("engine2.phone", "2");
+    if (was) return;
     // They can be switched on in the settings.
     const settings = JSON.parse(localStorage.getItem("engine2-settings") ?? "{}");
     localStorage.setItem("engine2-settings", JSON.stringify({ ...settings, numbers: false }));
-    localStorage.setItem("engine2.phone", "1");
   } catch { /* no storage: the engine picks a size */ }
 })();

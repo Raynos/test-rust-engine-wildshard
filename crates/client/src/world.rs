@@ -1666,11 +1666,11 @@ impl World {
         let name_of = |k: u32| self.kinds[k as usize].name.clone();
         let Some(came) = self.floors.step(&kinds, name_of) else { return };
         if let Some(left) = came.left {
-            self.kinds[left as usize].wear(r, None, &self.tables.baked);
+            self.kinds[left as usize].wear(r, None, self.tables.baked());
         }
         if let Some(floor) = format::floor::read(&came.file) {
             r.pools.write_floor(came.worn.layer, floor.blocks);
-            self.kinds[came.kind as usize].wear(r, Some(came.worn), &self.tables.baked);
+            self.kinds[came.kind as usize].wear(r, Some(came.worn), self.tables.baked());
         }
     }
 

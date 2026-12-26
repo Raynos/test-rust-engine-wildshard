@@ -37,7 +37,7 @@ use crate::others::Other;
 use crate::params::{Choice, Mode, Params};
 use crate::people::Me;
 use crate::report::{Now, Parts, flag, frame, job, part};
-use crate::share::{Share, Taken};
+use crate::share::{Machine, Share, Taken};
 use crate::shared::{In, Shared};
 use crate::shown::Shown;
 use crate::source::Recipe;
@@ -1889,11 +1889,18 @@ async fn run(
     let canvas: OffscreenCanvas = get(data, "canvas").unchecked_into();
     let memory = get(&get(scope, "navigator"), "deviceMemory").as_f64();
     let phone = get(data, "phone").is_truthy();
+    // The files come in while the card gets ready.
+    let loading = params
+        .real()
+        .then(|| Loading::start(&params, &get(data, "steps")))
+        .transpose()?;
+    let card = gpu::rows::Card::asked().await;
+    let machine = Machine { memory, phone, card };
     let known = get(data, "known").as_string();
     let died = get(data, "died").as_string();
     let (mut taken, news) = match params.pools {
         Some(share) => (Taken::new(share, params.clock, known.as_deref()), None),
-        None => Taken::begin(memory, phone, params.clock, known.as_deref(), died.as_deref()),
+        None => Taken::begin(machine, params.clock, known.as_deref(), died.as_deref()),
     };
     if let Some(news) = news {
         tell(scope, "known", &news);
@@ -1903,11 +1910,6 @@ async fn run(
         outstanding: params.compiles,
         ..Limits::default()
     };
-    // The files come in while the card gets ready.
-    let loading = params
-        .real()
-        .then(|| Loading::start(&params, &get(data, "steps")))
-        .transpose()?;
     let mut size;
     let mut renderer = loop {
         tell(scope, "pools", taken.share.name());

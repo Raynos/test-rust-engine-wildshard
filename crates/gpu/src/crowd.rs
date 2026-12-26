@@ -379,6 +379,7 @@ mod card {
         make: Maker,
         kind: Rc<Kind>,
         world: [GpuBuffer; 8],
+        pages_on: Option<GpuBuffer>,
         lights: Rc<Lights>,
         own: [GpuBuffer; 7],
     }
@@ -421,6 +422,7 @@ mod card {
                 make: Maker::new(gpu),
                 kind,
                 world: pools.for_a_crowd(),
+                pages_on: pools.pages_on.clone(),
                 lights,
                 own,
             })
@@ -444,6 +446,7 @@ mod card {
                         live,
                         lamps,
                     ],
+                pages_on,
                 lights,
                 own: [what, rows, moments, bones, found, asks, orders],
             } = parts;
@@ -487,13 +490,15 @@ mod card {
                 (3, both, reads(), &lights.0),
                 (4, VERTEX, reads(), &orders),
             ])?;
-            let scene = group(&[
+            let mut scene = vec![
                 (0, COMPUTE, plain(), &frame),
                 (1, COMPUTE, reads(), &pages),
                 (3, COMPUTE, reads(), &seen_lists),
                 (4, COMPUTE, reads(), &seen),
                 (5, COMPUTE, reads(), &instances),
-            ])?;
+            ];
+            scene.extend(pages_on.iter().map(|b| (crate::wgsl::PAGES_ON, COMPUTE, reads(), b)));
+            let scene = group(&scene)?;
             let bones_group = group(&[
                 (0, COMPUTE, plain(), &what),
                 (1, COMPUTE, reads(), &rows),
