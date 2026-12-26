@@ -34,8 +34,8 @@
 - **Far land in Sky Reach is finer on a phone.** Where a small phone's memory is full, land was shown too coarse in 68 of
   29,184 views over all ten zones, and now it is in 15, all in Sky Reach. Too coarse means at less than 60 % of the distances
   it should have. Models give way a little for it, never below half of theirs. This is counted without the card, standing
-  still. One spot there is known to stay too coarse after a step of 28 m within one picture, until one moves. That was so
-  before
+  still after a jump. Whoever stops out of full flight there can still get land that is too coarse, in 8 of 96 views tried,
+  and it stays so until they move. The cause is known, and the cure is for 46
 - **Whoever chooses another hero becomes them, also among others.** With people of other kinds near, the new hero came only
   after 12 to 24 seconds, sometimes not for over a minute. Now it takes under 2.4
 - **Boats and swimmers ride Driftwood's waves.** They used to stay at the height of the still sea while the waves went
