@@ -50,4 +50,3 @@ else is new: the ten zones, all heroes and the music are [45's](release-45.md).
   a stop in full flight in Sky Reach, two of the ladders, the shore by the Trench, Signal Dunes' cliffs from afar, and the smaller
   record of the last pictures. All of it comes later
 - The new words and reports for phones were only tried in tests that play the phone's part. No real phone was used
-- While 46 goes online, a 45 page that is still open can't meet anybody new until it is loaded again
