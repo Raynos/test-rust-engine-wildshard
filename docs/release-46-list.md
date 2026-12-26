@@ -15,6 +15,18 @@
   - A full server gets its line at the same place: "Too many people are here right now. You come in when there is room."
   - Done when a picture of each shows the line with a server of another version, and none shows it with the right one.
 
+## Light
+
+- [ ] **At night the neighbours aren't lit like noon.** Whoever stands in Glowfen sees the other zones in bright daylight above
+  its black horizon. After the water, that is the biggest difference from the original, where all is dark out there:
+  [the original left, 44 right](research/img/night-neighbours.jpg).
+  - The idea: what lies in another zone goes, with distance, into the haze and night of the zone one stands in. Colour
+    and strength come from that zone's own light, and they change slowly while one crosses.
+  - One rule for every pair of zones. By day nothing changes: from a bright zone the great view stays as it is.
+  - Work begins once 45 is online.
+  - Done when Glowfen's two pictures have a dark horizon, when pictures from every bright zone towards its neighbours are the
+    same as before, when no step shows on a walk across the border, and when no place costs more than 0.1 million clocks.
+
 ## Walking
 
 - [ ] **Ducking.** Whoever comes to something low bends down and goes on, such as under Driftwood's red awning. It was meant for
