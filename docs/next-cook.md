@@ -1440,3 +1440,136 @@ made with the new. They probably came from a first version of the look that also
 The file online in 42 and 43 has one such place: a sliver 2 cm wide and 4.8 m high in the zone's east wall, at
 250, -133 to -128, -161.9, from 17 m on. Files cooked today don't have it.
 **Open:** Signal Dunes, Pine Hollow and the other four zones.
+
+### 46. The three cooks of 46: Pine Hollow, Cratefall, Driftwood
+
+**One source for all three:** branch `zones46`. It holds the cook, the sea and the three rooms. The same with Pine
+Hollow's clefts closed is `zones46-clefts`. Nothing has been cooked from either yet. **Freeze the source before the
+first cook:** a change of the cook after that means all three again.
+
+Before the first, from a clean checkout:
+
+```
+cargo test --release -p format -p cook
+cargo build --release -p cook --bin cook --example sunless --example matlist --example shadefile
+cargo build --release -p stream --bin audit
+```
+
+**The pack** is made without a cook and without the shader check in Chrome, in the zone's own folder, and then gets its
+roads in the main folder:
+
+```
+export WSHARD_FINGERPRINT=off WSHARD_SHADERS=off
+node ../../packages/sdk/src/cli.ts build . --variant travel --no-cook --out PACKS/zone.wspack
+node tools/world/world.ts ring PACKS/zone.wspack PACKS/zone-r.wspack --look ONLINE/zone.wshard --audit target/release/audit
+```
+
+`ONLINE` is the folder with the zones as they are online: the roads take the colour of the zone's sides from there.
+
+**After each cook:** `cook check LARGE`, then `cook renew LARGE SMALL PACK`. SMALL goes online, LARGE stays for the checks.
+Then the shade file (Pine Hollow and Driftwood), the pictures of far trees (Pine Hollow), and the world with its tables, as
+in [tools/world/README.md](../tools/world/README.md). All times here are from a busy Mac.
+
+**The shade file** is made from LARGE, for SMALL. `WS_LIT` has to be set and empty for `sunless`. The programs `matlist` and
+`shadefile` came into this repository on 26 December and haven't been built here yet. Try them first on a zone whose shade
+file is known, such as Pine Hollow as it is online: the file has to come out the same.
+
+```
+target/release/examples/matlist LARGE > mats.txt
+target/release/examples/sunless PACK mats.txt zone.txt
+target/release/examples/shadefile LARGE zone.txt zone.shade SMALL
+```
+
+#### Pine Hollow
+
+- **Two packs:** the zone as it is, and the same without the cut needles, whose light steers the shapes. For the second one
+  take the commit "Pine Hollow's conifers have sprays cut to their leaf" back on a throwaway branch.
+- **Cook, 4 minutes with 8 threads:** `cook PACK LARGE rounded light=PACK_WITHOUT_CUT_NEEDLES`
+- **Small file, shade and world, 20 minutes:** `cook renew LARGE PLAIN PACK`, then `cook shown PLAIN SMALL pine_bough=3`.
+- **In it:** cut needles, water that stays right, the sun's reach, ferns that stay cards, a forest floor that reads fewer
+  pictures (0.7 to 1.5 M less at two places, the same picture).
+- **Waits for:** the clefts. If they aren't settled, cook without them.
+- **A trial without the clefts** had 75,944,028 bytes large and 39,597,927 small. Its river bank is clean, the black shards
+  are gone and the sun lies on it. The sea's cure and the forest floor weren't in it, so it isn't the final file.
+- **Checks afterwards:**
+  - The price at the wood and at the river bank, against the file online: together no dearer than today. If it is dearer,
+    find out which part costs it. The sun is worth the most, then ferns and shards, then the clefts.
+  - Ferns and shards alone at the river bank: at most +0.2 M.
+  - 600 walks, 192 ways, 28 ladders: nothing worse than online.
+  - With the clefts: `zones/pine-hollow/tools/clefts/count.py ONLINE NEW places`, then `traps` and `steps`. At most 100
+    held in all, none at the post, at most five places worse than online, the worst step at most 10 % dearer.
+  - Triangles at 0.5, 1 and 2 km: 924, 498 and 173 thousand in the trial.
+  - `cook check-moved SMALL 60,1800,7200`, and pictures of the river bank and the wood beside today's.
+
+#### Cratefall
+
+- **Cook:** `cook PACK LARGE rounded shut held=crates/cook/held/cratefall.txt`
+- **In it:** the rim. In a trial on its solid shapes nobody walked into its rock in 400 walks, today 3 do. And plants that
+  stay cards in the meadow.
+- **Waits for:** nothing. The walker that ducks (`ducking-46`) goes online only together with this file.
+- **Checks afterwards:**
+  - `cook border`, both places of the rim again and the walk in from the roads, the rides, 10 ladders and walls.
+  - Whole views from the ground and from 400 m up: at most 10 % more triangles and 15 % more clusters than online.
+  - The card at the start, in the far view and from 400 m up: at most 0.3 M dearer than release 44. The meadow: at most
+    +0.2 M.
+  - The sheet of all models, and pictures from the ground near and far. A film along the north edge near (-235, 30), where
+    two rocks lie less than 1 mm apart.
+
+#### Driftwood
+
+- **Cook:** `cook PACK LARGE rounded shut`, without `light=`. Only a program from this source knows `ws_sea`. An older one
+  stops with an error in the shader `sea`.
+- **Pack:** one is made from `ece64715`: 163,464,496 bytes, sha256
+  `9fff7197aa82b0b74822ffa454b4e182366e458d5144bd91e794560e65bafa0c`. Against 45's pack the roots differ, the shaders
+  `sea`, `under` and `column`, and the places in one list of copies.
+- **In it:** one clock for the sea, waves that lean, a column of bubbles that isn't swallowed, and land by the Trench under
+  which nobody should get caught.
+- **Waits for:** the page of 46. A visitor who still has 45's page open must get the old file.
+- **Checks afterwards:**
+  - `cook check-moved SMALL 60,1800,7200`: no gap over 0.05 mm.
+  - `cargo run --release -p physics --example dives -- SMALL WATER 6000 160,165,84,58 0.6 1.5`: nobody caught, where 45's
+    file has 7 of 6,000. Then without the last three arguments, for the whole zone.
+  - The small file is at most 3 % larger than 45's.
+  - What is solid differs from 45's only at x 68 to 228, z 116 to 224.
+  - A picture from the water at the same time of the sea: the dots are gone. Look where the baked far form of the sea
+    begins.
+
+### 47. A calm far record
+
+A zone's far record stands in the world file for the whole zone until the zone's own file is open. It was made of the zone's
+coarsest triangles, so single ones hung in the air. `cook world` now makes a new one from above, in `crates/cook/src/calm.rs`:
+one closed hill under the zone's own height, with colours by place, and floating rocks as bodies of their own. A zone needs no
+cook for it. To look at it from 600 m, 2 km and high above:
+`cargo run --release -p cook --example calmsheet -- OUT ZONE.wshard`
+
+- **Triangles:** as many as before or fewer, but up to 224 in Pine Hollow (before 112) and Sky Reach (87). In the widest view
+  from the Village that is at most 43,000 more, and at most 163,000 more from high above the whole world. Both are worked out
+  from the layout, with nothing hidden.
+- **Tested:** all ten zones were looked at from 600 m and 2 km, and a world of the ten was cooked: as large as before. In the
+  last full run 98 of the cook's 99 library tests passed. The one that failed compared 80.00000000000001 with 80; it is
+  mended but hasn't run since. **Not run yet:** the tests in `crates/cook/tests/world.rs`, and `calmsheet`.
+- **To do:** its price on the card, at most +0.1 M. A film over three borders, first with the records alone and then with the
+  zones coming in.
+- **One line in the page:** `fill` in `crates/client/src/world.rs` takes the old record out of the zone's own file if that is
+  open already then, also after a lost card. It should always take the one in the world file.
+
+### 48. Why Pine Hollow has 6 % more triangles at 1 km
+
+With this cook it has 432 thousand triangles at 1 km, before it had 408. Ten rules, each the cure of a fault, were to be
+switched off one at a time on branch `trace46` (`COOK_OFF=lamps` and so on), without the new sun. Thousand triangles:
+
+| Switched off | 0.5 km | 1 km  | 2 km  | 4 km |
+|--------------|--------|-------|-------|------|
+| nothing      | 849.0  | 431.7 | 159.9 | 59.1 |
+| all ten      | 831.3  | 414.0 | 157.4 | 46.3 |
+| `lamps`      | 848.3  | 429.4 | 155.8 | 52.8 |
+| `parts`      | 828.8  | 429.7 | 161.0 | 60.1 |
+| `few`        | 848.4  | 431.3 | 159.9 | 59.1 |
+| `bright`     | 849.0  | 431.7 | 159.9 | 59.1 |
+| `branches`   | 852.1  | 431.7 | 159.9 | 59.1 |
+| `thick`      | 847.7  | 433.0 | 162.4 | 61.8 |
+
+The ten together make 18 of the 24 thousand. These six alone make about 3, so most of it lies in the four that weren't
+measured, or in rules together. **To go on:** `wide`, `near`, `strip` and `bushes`, one cook of 4 minutes each. Then
+`pixellight`, which weighs light over a pixel at the distance where a step is drawn. The other 6 thousand come from
+something without a switch.

@@ -265,8 +265,12 @@ fn part(seen: &[Seen], n: i32, road: f64) -> (Vec<Vec<Hang>>, Field) {
             match (up, &mut open) {
                 (false, None) if last.is_none_or(|l| y > l + AIR) => open = Some(Hang { low: y, high: y, square: i }),
                 (false, Some(o)) if y > o.high + AIR => {
-                    by[i].push(hangs.len());
-                    hangs.push(*o);
+                    // The lowest is the land itself, also where that has an underside.
+                    if last.is_some() || !by[i].is_empty() || o.low > road + AIR {
+                        by[i].push(hangs.len());
+                        hangs.push(*o);
+                    }
+                    last = Some(o.high);
                     *o = Hang { low: y, high: y, square: i };
                 }
                 (true, Some(o)) => o.high = y,
@@ -826,7 +830,7 @@ mod tests {
         slab(&mut s, [-250.0, 50.0], [90.0, 91.0], [70.0, 73.0]);
         let (rocks, top) = part(&s, Field::new(0.0).n, 0.0);
         assert_eq!(rocks.len(), 1);
-        assert!(rocks[0].len() > 100 && rocks[0].iter().all(|h| (h.low, h.high) == (80.0, 110.0)));
-        assert!(top.at.iter().all(|y| *y <= 0.0), "a rock or a rope counts as land");
+        assert!(rocks[0].len() > 100 && rocks[0].iter().all(|h| (h.low - 80.0).abs() < 1e-6 && (h.high - 110.0).abs() < 1e-6));
+        assert!(top.at.iter().all(|y| *y < 1e-6), "a rock or a rope counts as land");
     }
 }
