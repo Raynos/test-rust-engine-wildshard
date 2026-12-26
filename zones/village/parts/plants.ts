@@ -110,17 +110,18 @@ export function plants(zone: Zone): void {
     return t.mesh(`wheat ${k}`, corn);
   }), { perM2: 34, reach: 220, density: (x, z) => smooth(0.35, 0.75, map('grows', 0, x, z)), ...span(0.86, 1.02, (x, z) => 0.86 + 0.16 * noise(x * 0.35, z * 0.35)) });
 
-  const flower = (name: string, heads: number, size: number, up: number, petals: number, col: C, tip: C, eye: C): Mesh[] => four.map((k) => {
+  const flower = (name: string, heads: number, size: number, up: number, petals: number, col: C, tip: C, eye: C, wide = petals > 4 ? 0.36 : 0.62): Mesh[] => four.map((k) => {
     const t = new Tuft();
     for (let i = 0; i < heads; i++) {
       const a = r() * 6.28, d = heads > 1 ? 0.2 * Math.sqrt(r()) : 0, at = t.stem(Math.cos(a) * d, Math.sin(a) * d, { tall: r.range(0.8, 1.08), lean: r.range(0.05, 0.4), turn: r() * 6.28, width: 0.005, parts: 1, foot: GREEN, tip: GREEN }), top = at(1);
-      for (let j = 0; j < petals; j++) t.petal(top, (j / petals) * 6.283 + k, size, size * (petals > 4 ? 0.36 : 0.62), up, col, tip, 1);
+      for (let j = 0; j < petals; j++) t.petal(top, (j / petals) * 6.283 + k, size, size * wide, up, col, tip, 1);
       t.head([top[0], top[1] - 0.005, top[2]], [top[0], top[1] + size * 0.3, top[2]], size * 0.26, eye, eye, 1);
       t.petal(at(0.35), r() * 6.28, 0.14, 0.014, 0.08, GREEN, GREEN, 0.12);
     }
     return t.mesh(`${name} ${k}`, stalk);
   });
-  add('flax', flower('flax', 3, 0.04, 0.012, 4, shown(0.16, 0.24, 0.7), shown(0.34, 0.45, 0.95), shown(0.6, 0.6, 0.3)), { perM2: 34, reach: 170, density: (x, z) => smooth(0.4, 0.8, map('wear', 0, x, z)), ...span(0.5, 0.64, (x, z) => 0.5 + 0.14 * noise(x * 0.6, z * 0.6)) });
+  // The trailer's own: five petals of 14 mm on a plant about 57 cm tall, 110 heads to a square metre. Three of them stand together, or it would be three times as many plants.
+  add('flax', flower('flax', 3, 0.0246, 0.0105, 5, shown(0.16, 0.24, 0.7), shown(0.34, 0.45, 0.95), shown(0.6, 0.6, 0.3), 0.62), { perM2: 36.7, reach: 170, density: (x, z) => smooth(0.4, 0.8, map('wear', 0, x, z)), ...span(0.5, 0.64, (x, z) => 0.5 + 0.14 * noise(x * 0.6, z * 0.6)) });
   const wild: [string, number, number, C, C, C, number, number, number, (x: number, z: number) => number][] = [
     ['poppy', 1.6, 0.36, shown(0.75, 0.06, 0.02), shown(0.95, 0.16, 0.05), shown(0.03, 0.02, 0.03), 4, 0.09, 0.06, (x, z) => smooth(0.56, 0.72, noise(x * 0.11 + 21, z * 0.11 + 21))],
     ['daisy', 8, 0.24, shown(0.82, 0.82, 0.78), shown(0.95, 0.95, 0.92), shown(0.75, 0.45, 0.04), 6, 0.08, 0.015, (x, z) => smooth(0.5, 0.7, noise(x * 0.13 + 5, z * 0.13 + 5))],
