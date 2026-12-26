@@ -275,6 +275,8 @@ impl Params {
         self.low = true;
         self.painted = 1;
         self.floors = true;
+        // Four samples took three quarters of the time there: Pine Hollow went from 14 pictures a second to 58.
+        self.aa = 1;
         self.hold = 30.0;
     }
 
