@@ -46,6 +46,14 @@
   looks the same at 5, 12 and 60 m, old beside new, and its price is known: its three fields go from 97 to 293 thousand
   triangles by the count, with everything in sight.
 
+- [ ] **The Village's flowers and leaves have the trailer's form.** By the recipe ours are coarser: the blue meadow's flowers have four
+  wide petals that close to a square, where the trailer's have five; oaks and lindens have about a third of the trailer's leaves,
+  each about three times as large. From the tall meadow we also show too many flowers: 323 white spots against the trailer's
+  115, 194 yellow against 10, 111 blue against 28, and ours are larger (7 to 9 pixels against 5). Written, not built yet: petals,
+  sizes and daisies per square metre as in the trailer, and two forms of the leaves, on every oak, linden and poplar, or only on
+  those within 30 m of a road or a path. Done when both places look like the trailer, old and new beside it, the spots are counted
+  again, and start, door and way cost at most 0.3 million triangles more, measured together with the clouds' shade.
+
 ## Zones that aren't in the world yet
 
 - [ ] **Nine Dragon has too many triangles of its own.** Its test "repeats stay copies" is red: 3,527,817, and 3,200,000 are
