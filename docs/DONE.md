@@ -595,8 +595,7 @@ people to have it, it still needs the signing key.
       how to build a zone.\
       Who: Release. When: 26 December, 15:00; not on 25 December, because all
       tests run once more on release 45's last commit, from 11:00 on. Needs:
-      that run without a red test, and somebody new who follows the README's
-      finished section from top to bottom.\
+      that run without a red test.\
       Proof: somebody new follows it once.
       On the commit of release 45's rehearsal (`2dc91114`), 25 December: 1,145
       tests in Rust without the graphics card passed, none was red; the 19
@@ -607,14 +606,19 @@ people to have it, it still needs the signing key.
       the zone pass. 12 were left out: 8 in Rust, of which three passed by
       themselves on the real zone files, 1 at the card, and 3 in TypeScript
       that need a real world or a saved visit.
-      Somebody new built a zone of their own, a stone circle with trees, a pond
-      and a lamp, from an empty clone of `eb985ad1` up to three pictures from
-      the engine, looked at. But the README said nothing about zones then. They
-      found the way through two other READMEs, some guesses and the source, and
-      wrote the section "Build a zone of your own" from that (`85fdc452`,
-      `3e5a0e61`). Nobody new has followed that section yet.
-      Missing: all tests on the last commit, and somebody new who follows the
-      section once; they are at it now.
+      The README is proven: on 25 December somebody new followed "Build a zone
+      of your own" from top to bottom, from an empty clone of `e3086273`, with
+      only the two pages it links to and without opening the source. They came
+      out with a zone of their own in the engine, a moor with a copper kettle
+      as big as a house, a tea pond and heather; log read and pictures looked
+      at.
+      One big gap on the way: a field of small closed cones was gone in the
+      engine from about 10 m on, without a warning; with flat blades it stands,
+      but gets thin from 40 m on. And ten small ones, such as a type that the
+      example uses and the kit doesn't give out, or where `--accept` belongs.
+      The first newcomer had found no word about zones in the README and wrote
+      the section from what they learned (`85fdc452`, `3e5a0e61`).
+      Missing: all tests on the last commit.
 
 ## Online, but not proven
 
