@@ -752,10 +752,23 @@ impl Walker {
         }
     }
 
+    /// Whether it is in nothing while it ducks. On which side of a face somebody is goes by their middle, and that comes down with
+    /// the head: behind the face of a leaning rock, which then counts no more, and they walked into it and out behind.
+    /// So it is asked from where their middle is at full height.
+    fn is_clear(&self, touch: Here, near: &[Near]) -> bool {
+        let at = self.middle(self.feet);
+        touch.deepest(near, &self.body(), at).0 > -0.01
+            && touch.deepest_from(near, &self.body(), at, middle(self.feet)) > -0.01
+    }
+
     /// A step on the ground. If only something over the head is in the way it ducks, no deeper than it must.
     fn walk(&mut self, touch: Here, near: &[Near], velocity: Vec3, face: Vec3) {
         let start = *self;
         self.motion(touch, near, velocity, Some(face));
+        if start.duck > 0.0 && !self.is_clear(touch, near) && start.is_clear(touch, near) {
+            (self.feet, self.velocity) = (start.feet, Vec3::ZERO);
+            return;
+        }
         let Some(ahead) = velocity.with_y(0.0).try_normalize() else {
             return;
         };
@@ -787,7 +800,7 @@ impl Walker {
                 ..start
             };
             low.motion(touch, near, velocity, Some(face));
-            if got(&low) > got(self) + 0.1 * long {
+            if got(&low) > got(self) + 0.1 * long && low.is_clear(touch, near) {
                 *self = low;
                 return;
             }

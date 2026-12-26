@@ -178,3 +178,32 @@ fn a_low_roof_is_no_pit() {
         assert!(w.feet().x < 1.0 && has_room(&t, &w), "{low} {high}: {w:?}");
     }
 }
+
+/// On which side of a face somebody is goes by their middle, and that is lower while they duck. In Cratefall people who were
+/// behind the face of a leaning rock ducked, got further into it than they ever do at full height, and went through it.
+#[test]
+fn nobody_ducks_through_a_leaning_face_from_behind() {
+    // It lies 4 m ahead at the height of somebody's middle, and further off lower down.
+    let p = |y: f32, z: f32| Vec3::new(4.0 - 0.5 * (y - TALL * 0.5), y, z);
+    let face = vec![
+        [p(-1.0, -5.0), p(6.0, -5.0), p(6.0, 5.0)],
+        [p(-1.0, -5.0), p(6.0, 5.0), p(-1.0, 5.0)],
+    ];
+    let normal = (face[0][1] - face[0][0]).cross(face[0][2] - face[0][0]);
+    let face: Vec<Tri> = if normal.x > 0.0 { face } else { face.into_iter().map(|[a, b, c]| [a, c, b]).collect() };
+    for low in [1.76, 1.71, 1.66] {
+        let beam = block(Vec3::new(3.6, low, -5.0), Vec3::new(6.0, 6.0, 5.0));
+        let t = land(&[floor(0.0), face.clone(), beam].concat(), false);
+        for run in [false, true] {
+            for aside in [0.0, 0.6, 1.5] {
+                let mut w = on(Vec3::new(0.0, 0.0, -2.0));
+                let (way, mut far) = (Vec3::new(1.0, 0.0, aside).normalize(), 0.0f32);
+                for _ in 0..300 {
+                    go(&mut w, &t, way, run, false);
+                    far = far.max(w.feet().x);
+                }
+                assert!(far < 4.005, "{low} {run} {aside}: {far} {w:?}");
+            }
+        }
+    }
+}

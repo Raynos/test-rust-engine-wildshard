@@ -403,7 +403,7 @@ impl Here<'_> {
     fn comes_out(self, near: &[Near], body: &Body, at: Vec3, straight: bool) -> Result<Vec3, Vec3> {
         let mut out = Vec3::ZERO;
         for _ in 0..8 {
-            let (deepest, correction) = self.deepest_by(near, body, at + out, straight);
+            let (deepest, correction) = self.deepest_by(near, body, at + out, at + out, straight);
             if deepest >= -0.00001 {
                 return Ok(out);
             }
@@ -414,10 +414,21 @@ impl Here<'_> {
 
     /// How far the body is in what it is deepest in, below 0, and the way out of that.
     pub(crate) fn deepest(self, near: &[Near], body: &Body, at: Vec3) -> (f32, Vec3) {
-        self.deepest_by(near, body, at, false)
+        self.deepest_by(near, body, at, at, false)
+    }
+    /// The same for a body whose side of each face is told from another place than its middle.
+    pub(crate) fn deepest_from(self, near: &[Near], body: &Body, at: Vec3, seen: Vec3) -> f32 {
+        self.deepest_by(near, body, at, seen, false).0
     }
     /// `straight`: out of a face that the body's line goes through the way is along its normal, never past its edge.
-    fn deepest_by(self, near: &[Near], body: &Body, at: Vec3, straight: bool) -> (f32, Vec3) {
+    fn deepest_by(
+        self,
+        near: &[Near],
+        body: &Body,
+        at: Vec3,
+        seen: Vec3,
+        straight: bool,
+    ) -> (f32, Vec3) {
         let mut scene = self.scene.borrow_mut();
         let capsule = body.shape();
         let ball = Ball::new(body.radius);
@@ -448,7 +459,7 @@ impl Here<'_> {
             }
             let normal = t.normal().unwrap();
             let rel = pose.translation - t.a;
-            let side = normal.dot(rel);
+            let side = normal.dot(rel + v(seen - at));
             if side < 0. && co.user_data & 256 == 0 || hides(co, self.sees) {
                 continue;
             }
