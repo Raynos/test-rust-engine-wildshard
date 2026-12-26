@@ -571,7 +571,8 @@ people to have it, it still needs the signing key.
       how to build a zone.\
       Who: Release. When: 26 December, 15:00, on release 45's last commit; not
       on 25 December, because one test is red and gets its cure first. Needs:
-      that cure, all tests from 11:00 on, and the newcomer's picture.\
+      that cure, all tests from 11:00 on, and somebody new who follows the
+      README's finished section from top to bottom.\
       Proof: somebody new follows it once.
       On the commit of release 45's rehearsal (`2dc91114`), 25 December: 1,145
       tests in Rust without the graphics card passed, none was red; the 19
@@ -580,8 +581,14 @@ people to have it, it still needs the signing key.
       3.53 million triangles of its own, and 3.2 are allowed. 12 were left out:
       8 in Rust, of which three passed by themselves on the real zone files, 1
       at the card, and 3 in TypeScript that need a real world or a saved visit.
-      Missing: that one test, all of them on the last commit, and somebody new,
-      who is at it now.
+      Somebody new built a zone of their own, a stone circle with trees, a pond
+      and a lamp, from an empty clone of `eb985ad1` up to three pictures from
+      the engine, looked at. But the README said nothing about zones then. They
+      found the way through two other READMEs, some guesses and the source, and
+      wrote the section "Build a zone of your own" from that (`85fdc452`,
+      `3e5a0e61`). Nobody new has followed that section yet.
+      Missing: that one test, all of them on the last commit, and somebody new
+      who follows the section once.
 
 ## Online, but not proven
 
