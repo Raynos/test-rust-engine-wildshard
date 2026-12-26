@@ -2,7 +2,8 @@
 //!
 //! `phone <folder with world.wsworld, world.kinds and the .tables> [--pages N] [--tiles N] [--rows R]
 //! [--aspect A] [--turn SECONDS] [--mb-s N] [--behind HALVINGS]
-//! [--behind-most HALVINGS] [--fill SHARE] [--quick] [--zones A,B] [--holds]`
+//! [--behind-most HALVINGS] [--fill SHARE] [--quick] [--zones A,B] [--holds]
+//! [--longer TIMES]`
 //!
 //! `--holds` also prints, for each place, what kinds of model and which models hold the pages: a hash of the name, as in the
 //! file, kind (0 the zone's own shape, 1 fixed things, 2 plants, 3 trees, 4 rocks), shapes in view, shapes around, near pages.
@@ -180,7 +181,8 @@ mod native {
             if let std::collections::hash_map::Entry::Vacant(e) = models.entry(content) {
                 let path = folder.join(format!("{}.wshard", world.names[content as usize]));
                 let file = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-                let shard = format::Shard::parse(&file).map_err(|e| format!("{e:?}"))?;
+                let (words, front, _) = client::front::Start::read(&file)?.into_parts();
+                let shard = format::Shard::parse_front(&bytemuck::cast_slice(&words)[..front]).map_err(|e| format!("{e:?}"))?;
                 let of: Vec<(u8, u32)> = shard.tables.groups.iter().map(|g| {
                     let m = &shard.tables.models[g.model as usize];
                     (m.kind, m.name)
@@ -465,6 +467,9 @@ mod native {
             let n = text(name).map(|_| num(name, 0.0)).transpose()?;
             Ok(n.map(|n| n as f32))
         };
+        if let Some(n) = given("--longer")? {
+            stream::shaders::LONGER.store(n.to_bits(), std::sync::atomic::Ordering::Relaxed);
+        }
         let tries = Tries {
             behind: given("--behind")?,
             behind_most: given("--behind-most")?,
@@ -589,7 +594,7 @@ mod native {
                         s.sharp,
                     );
                     if args.iter().any(|a| a == "--holds") {
-                        holds(folder, &world, &t.brain, name)?;
+                        holds(Path::new(folder), &world, &t.brain, name)?;
                     }
                     sum.needed = sum.needed.max(needed);
                     sum.tiles = sum.tiles.max(tiles);
