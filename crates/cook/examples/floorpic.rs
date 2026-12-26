@@ -3,9 +3,9 @@
 fn main() {
     let a: Vec<String> = std::env::args().collect();
     let file = std::fs::read(&a[1]).expect("file");
-    let floor = format::floor::read(&file).expect("a floor");
+    let floor = format::coder::floor::read(&file).expect("a floor");
     println!("{:#?}", floor.rows);
-    let [w, h] = format::floor::SIZE;
+    let [w, h] = format::coder::floor::SIZE;
     let mut out = vec![0u8; w * 2 * h * 3];
     for (b, block) in floor.blocks[..w * h].as_chunks::<16>().0.iter().enumerate() {
         let (x0, y0) = (b % (w / 4) * 4, b / (w / 4) * 4);

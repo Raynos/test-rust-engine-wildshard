@@ -1,10 +1,10 @@
-//! The pictures of floors, `name.floor` beside the zones: [`format::floor`]. Only the low graphics have them, where no
+//! The pictures of floors, `name.floor` beside the zones: [`format::coder::floor`]. Only the low graphics have them, where no
 //! ground wears the zone's own shader. Those of the four zones nearest by are on the card: so many meet at a corner.
 
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use format::floor::{self, Row};
+use format::coder::floor::{self, Row};
 use gpu::rows::{FLOOR_LAYERS, MaterialRow};
 
 use crate::params::Params;

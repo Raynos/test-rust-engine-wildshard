@@ -7,7 +7,7 @@ use web_sys::GpuTexture;
 use crate::device::Gpu;
 use crate::js::{message, obj};
 use crate::rows::FLOOR_LAYERS;
-use format::floor::{MIPS, SIZE, mips};
+use format::coder::floor::{MIPS, SIZE, mips};
 
 pub(crate) struct Floors {
     texture: GpuTexture,
@@ -32,7 +32,7 @@ impl Floors {
         Ok(Floors { texture, view })
     }
 
-    /// `blocks`: those of `format::floor::Floor`.
+    /// `blocks`: those of `format::coder::floor::Floor`.
     pub fn write(&self, queue: &web_sys::GpuQueue, layer: u32, blocks: &[u8]) {
         assert!(layer < FLOOR_LAYERS);
         let mut rest = blocks;

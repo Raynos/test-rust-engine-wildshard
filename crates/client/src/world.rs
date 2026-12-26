@@ -1672,7 +1672,7 @@ impl World {
         if let Some(left) = came.left {
             self.kinds[left as usize].wear(r, None, self.tables.baked());
         }
-        if let Some(floor) = format::floor::read(&came.file) {
+        if let Some(floor) = format::coder::floor::read(&came.file) {
             r.pools.write_floor(came.worn.layer, floor.blocks);
             self.kinds[came.kind as usize].wear(r, Some(came.worn), self.tables.baked());
         }

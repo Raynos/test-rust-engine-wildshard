@@ -8,14 +8,14 @@
 //! over the forest's. Where one lies over itself, the part holds from a height up. Whatever it can't say for sure it
 //! leaves out, and there the points keep their colours.
 //!
-//! The file itself is written down in [`format::floor`].
+//! The file itself is written down in [`format::coder::floor`].
 
 use crate::ground::spot_on;
 use crate::look::{Look, Looks, Spot};
 use crate::scene::{Set, Source, shade, sets, sources};
 use crate::texture::{Pictures, to_srgb};
 use crate::wspack::{Alpha, Pack, Result};
-use format::floor::{MIPS, PLAIN, Row, SIZE};
+use format::coder::floor::{MIPS, PLAIN, Row, SIZE};
 use glam::{Vec2, Vec3};
 use rayon::prelude::*;
 
@@ -243,7 +243,7 @@ pub fn floor(pack: &[u8]) -> Result<Option<Vec<u8>>> {
         }));
     }
     let all: Vec<u8> = mips(picture).into_iter().flat_map(|(size, texels)| blocks(size, &texels)).collect();
-    Ok(Some(format::floor::write(&rows, &all)))
+    Ok(Some(format::coder::floor::write(&rows, &all)))
 }
 
 /// All mips as bytes. Texels without floor take the colours round them, for the edge must not get dark.

@@ -590,7 +590,7 @@ impl Pools {
         Ok(())
     }
 
-    /// The picture of a zone's floors, `format::floor::Floor::blocks`. Does nothing without `Setup::floors`.
+    /// The picture of a zone's floors, `format::coder::floor::Floor::blocks`. Does nothing without `Setup::floors`.
     pub fn write_floor(&self, layer: u32, blocks: &[u8]) {
         if let Some(f) = &self.floors {
             self.count(blocks.len());

@@ -13,7 +13,6 @@ pub mod codec;
 pub mod coder;
 pub mod far;
 pub mod field;
-pub mod floor;
 pub mod group;
 pub mod lod;
 pub mod point;

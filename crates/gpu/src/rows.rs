@@ -432,7 +432,7 @@ pub struct Setup {
     pub warm_draws: bool,
     /// So many times smaller each way the sky is drawn, and then laid behind everything. 1: straight into the picture.
     pub sky_smaller: u32,
-    /// Has room for `FLOOR_LAYERS` pictures of floors, and the painted look wears them: `format::floor`.
+    /// Has room for `FLOOR_LAYERS` pictures of floors, and the painted look wears them: `format::coder::floor`.
     pub floors: bool,
 }
 
