@@ -36,11 +36,13 @@ swimmers ride the waves.
   disturbed by other work on the computer. Sky Reach and Mossgate cost no more on the page before the last one. Brasscap, Cratefall,
   Nalati and Driftwood have no clean pair on a page of 45: in the trial of this change alone they took at most 0.14 M more
 - **At a climbing wall, whoever presses to a side gets past a ledge and keeps their hold.** On `eyrie-3` in Nalati, pressing
-  back in 11 directions, 57 of 165 fell more than 7 m before, and now none does. Counted without the page, by the walker
-  alone. What still goes wrong at walls and ladders stands under the known faults
+  back in 11 directions, 57 of 165 fell more than 7 m before, and now none does. That was counted without the page, by the
+  walker alone. On the finished page 4 of 12 tries with the keys fell on 44.1 and none on 45. What still goes wrong at walls and ladders stands under the known faults
 - **A phone that never stopped loading comes to rest.** Where a zone's pictures found no room in a small phone's memory, the
   page went on asking for them. Now it shows them a little less sharp and says that it is done. In the 24 places of the
-  test the arrival ends within 5 seconds of the last load. [? tried on the built page at a phone's size]
+  test the arrival ends within 5 seconds of the last load. On the finished page at a phone's
+  size and memory, in the corner of Driftwood where 44.1 never came to rest, 45 loaded nothing more after 7 seconds. That was
+  in Chrome on a Mac, not on a real phone
 - **Far land in Sky Reach is finer on a phone.** Where a small phone's memory is full, land was shown too coarse in 68 of
   29,184 views over all ten zones, and now it is in 15, all in Sky Reach. Too coarse means at less than 60 % of the distances
   it should have. Models give way a little for it, never below half of theirs. This is counted without the card, standing
