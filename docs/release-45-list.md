@@ -1,9 +1,97 @@
-# Release 45: 120 pictures a second
+# Release 45: the Village, Signal Dunes and Glowfen
 
 > Written by: Claude, 25 December 2026. Split off from [release 44](release-44-list.md), which is the clouds and what was
 > already built.
 
-## The headline: 120 pictures a second in the two heaviest places
+## The plan for 26 December
+
+Online now are 44, and 44.1 with Driftwood's cheaper ground. 45 goes up on 26 December, with what is ready by then. What
+isn't there at its hour rides in 46, and nobody waits for anybody. Names as in [DONE.md](DONE.md).
+
+| Step | Hour |
+| --- | --- |
+| Every branch for main is with the release's helper | 10:30 |
+| Engine and page: last change on main | 11:00 |
+| Zones: last cooked file ready | 11:30 |
+| All checks on the final files | 11:30 to 16:30 |
+| The card is for 45 alone | 11:40 to 16:15 |
+| Yes to the pairs and prices, and the notes closed | 14:45 |
+| Rehearsal of the upload, then somebody plays | 15:15, 15:45 |
+| Online | about 17:00 |
+
+**After 14:00** nothing new comes in; things are only taken out. If the code itself is at fault by then, 45 goes online later
+or on 27 December. No check is dropped to hold the hour.
+
+**In.** An hour says when it is on main with its proof, or when the cooked file is ready.
+
+| What | How | Hour |
+| --- | --- | --- |
+| The Village's final file, 513989f8, with ears and flowers | cooked | there |
+| Pine Hollow: hidden crowns aren't drawn | page, file changed | on main |
+| Pine Hollow: the texts of its water anew, so that it runs on | file changed | 09:30 |
+| Signal Dunes: its light and its shadows, adac27dc | page, cooked | there |
+| Glowfen: black water, mist and the wide glow, fa8cb070 | page, cooked | there |
+| Climbing walls | page | on main |
+| Rook's scarf, which stood straight up in every jump | page, his file | on main |
+| Another hero comes at once, also among others | page | on main |
+| The phone that never stops loading | page | on main |
+| Shaders that only some browsers take | page | on main |
+| Trunks, rocks and houses hide what stands behind them | page | on main |
+| The wood's cuts that are measured by then | page | 11:00 |
+| The cure for walkers left hanging: not needed, see the ladders | page | out |
+| Maybe: a page that loads slowly doesn't load itself again | page | 10:00 |
+| Maybe: finer land in Sky Reach on phones, models with a floor | page | 10:00 |
+| Maybe: boats that follow the waves | page | 10:30 |
+| Maybe: light and shadows for Brasscap, Driftwood and Nalati | page | 10:30 |
+
+**When a zone rides:** its pair beside the original is a yes, and its price is at most 0.3 M of the card's clocks over 44's.
+Both, or it waits for 46.
+
+**In 46, unless finished on their own by the hours above:** Cratefall, Nalati, Mossgate, Pine Hollow's cook,
+the sea, Brasscap and Driftwood, and heroes that come before far land.
+
+**Ducking is out, and waits for 46.** With it, walkers went through a rock in Cratefall 36 times in 2,880 walks; without it,
+never. The places are (-218.6, 24.8, 237.7) and (-229.5, 32.2, 246.2). So the red awning in Driftwood goes on holding
+people back, and the release notes say so.
+
+**Pine Hollow is in, without a new cook** (the lead, 25 December): the finished file with one byte changed in 69 packs of
+placements (sum 595f7716), the page's part for it (`d7ee80ff`) and the guard (`47f92262`): with it, the program that lays
+out a world refuses 44's Pine Hollow. A tree no longer draws its coarser crown where its own shader hides it anyway.
+Measured in the wood: 15.1 to 14.4 M clocks, 0.67 and 0.76 M less in two pairs, and the same picture. The file keeps 44's
+tables, needs new ways, and passes every check below like a cooked one.
+
+**What the final files have to pass,** between 11:30 and 16:30. No turn at the graphics card lasts longer than 5 minutes.
+
+| Check | Which zones | Card |
+| --- | --- | --- |
+| 600 walks with each of three dice, old and new in pairs | changed | no |
+| Climbs, rides and water, if a solid is another one | changed | no |
+| Every test of the final commit, in Rust and in TypeScript | all | a minute |
+| Every shader through both versions of naga and Chrome's reader | all | no |
+| Every shader text in a file is the one in the source, or on a list | all | no |
+| The page starts in software and opens itself only once | all | no |
+| Pictures beside the original and beside 44's | changed | yes |
+| Price, in clean pairs against 44: trunks and rocks hide everywhere | all | yes |
+| Zones with 44.1's file look as before, near and far | all others | yes |
+| From 44.1 to 45, three ways, Chrome and Safari's engine | all | yes |
+| The size of a phone, both ways up | changed | yes |
+| Each changed zone drawn in Safari's engine | changed | yes |
+| Rehearsal of the upload | all | yes |
+| Somebody plays, as the last gate | changed | yes |
+
+**Page, Mac app and people's server come from one commit.** `crates/net/build.rs` makes a mark from all source files of
+`crates/net` and `crates/physics`, and a server lets in only programs with its own mark. One changed line there, and the
+app and a tab no longer see each other. So before 45's app goes to anybody, all three are built from the page's commit.
+If a cure in one of the two crates comes in after that, all three are built again. Yes when app and tab have met with
+those three: they see each other, see each other wave and read the names.
+
+**What the play test does,** besides flying, walking and climbing in the changed zones: it stands among others, in Driftwood
+for one, and chooses three heroes, one after the other. Yes when each has come within 5 s.
+
+## 120 pictures a second in the two heaviest places
+
+This is no longer what 45 is about. 45 takes the cuts that are measured by 26 December, 11:00; the rest goes on in 46.
+Driftwood's camp is done with 44.1: 12.6 to 6.9 ms. Pine Hollow's wood is still over.
 
 A picture may take 8.3 ms. When last measured, Pine Hollow's wood took 11.5 and Driftwood's camp 12.6, and nobody has
 written down where the 4 ms come from. First comes a table for each of the two: every thing in that picture, what it
@@ -38,7 +126,7 @@ flowers in the near lawn like the film's. Yes when both hold beside the film's p
    shows the same patches of sun and shade.
 3. **Cracks and layers back in the cliffs,** near and at 300 m. Yes when the pair beside the original holds.
 
-Found on the way and part of the headline: folds in far rock no longer shine (a corner's glow was blended the wrong way;
+Found on the way: folds in far rock no longer shine (a corner's glow was blended the wrong way;
 needs a look at all ten zones, and nothing that is meant to glow from afar may go dark), and the dark edge of the
 picture that eight of the ten originals have, each zone its own, blended like the sky.
 
@@ -60,17 +148,19 @@ boughs gives back in the forest.
 **Their shade on the land.** In the film the grass by the path lies in half sun. That shade is no cloud's: it is a noise
 pattern over the ground, its broadest patches about 240 m wide, and it takes away up to half the sunlight. The Village's
 own shaders get the same pattern at the same depth, standing still, and darken each surface by the sun's share of its
-light; the cook then carries it into the far land. Not cooked and not built before 43 is online. Yes when
+light; the cook then carries it into the far land. Cooked on 25 December, price not measured yet. Yes when
 
 - the grass by the path lies in half sun like the film's, in a picture from the same camera;
 - near and far land match, with no edge where one becomes the other;
 - its price and the clouds' together stay within the clouds' bar;
 - people and animals in the shade don't stand out. They don't darken with it, so this needs a picture of its own.
 
-On paper there is room for it without another read on the ground: the fourth channel of the land's colour picture is
-empty, and the shader reads that picture anyway. The mask's four channels are all taken. Grass, houses and trees don't
-read that picture, so they need the pattern some other way. Open: what a fourth channel does to the picture's size and
-to the cook, which may take it for opacity.
+It is in the fourth channel of the land's colour picture and in the colour of all that grows, so nothing is read twice.
+Where corn grows it is a third weaker. Houses, trees, people and animals don't get darker. By the path, in a trial before
+the cook, eleven spots of grass and path are 0.85 to 1.25 times as bright as in the film; 44 had 1.21 to 2.04. From the
+air the cooked land's lower half has a brightness of 0.152, the film 0.136, 44 0.218. Up close neither the two houses in
+the darkest patches nor the windmill stands out. Open: the price, people and animals in the shade, and the path on the
+cooked file.
 
 **In front of the big house** two things differ from the trailer, seen in the last three seconds of the walk-in film. The
 barrel and the basket stand to the right of the red door and the bench to its left; in the trailer it is the other way
@@ -104,6 +194,8 @@ is the only one isn't known. Yes when both hold beside the film's picture from t
 First numbers, from 43's first village at the same camera: at nine spots of grass it is 1.3 to 4 times as bright as in the
 film, on the path itself 1.7 to 1.8 times. By the film's formula nearly all these spots lie in half sun, which explains
 at most twice. So the path may be the shade alone, and the grass has a second cause.
+With the shade, in a trial before the cook, the nine spots are 0.85 to 1.25 times as bright as in the film. So most of it was
+the shade, and no second cause has to be looked for now. The grass is still a little more even than the film's.
 
 **The haystack's loose stalks come in bursts.** For the Village's next repack. Seen from afar the stalks sink into the
 heap in five shares, each over 11 to 15 m of the way. But a share lies just under the skin for nearly all of that, and
@@ -187,17 +279,17 @@ advises to reload, the app to get it anew.
 
 **Shaders that only some browsers take.** Firefox and the Mac app read our shaders with a library called naga. It refuses
 some correct ones while it makes a pipeline, though it reads and checks the same text without complaint: 4 of 131 in 44,
-all in Signal Dunes, cured there in the zone's own text. A zone by somebody else can hit the same fault. The page's half
-of the cure and the first and third check are on the branch `nooverride44`, not built yet. Three checks, each through
-naga the whole way that a pipeline goes:
+all in Signal Dunes, cured there in the zone's own text. A zone by somebody else can't hit this fault any more: the page's
+shaders have no `override` in them now, the word that sets it off. Three checks, each through naga the whole way that a
+pipeline goes:
 
-1. **In the release checks:** every shader of all ten zones, with each version of naga that Firefox and the app use. By
-   hand for 44. Yes when the checks for a release run it by themselves, it says 0 refused, and it first refuses a small text
-   that has the fault. The old files of Signal Dunes can't show that any more: with the page's half of the cure they pass.
-2. **In the cook:** a shader that naga refuses is an error. Yes when a zone with such a shader isn't cooked, the message
-   names the shader and the line in the author's own text, and all ten zones still cook.
-3. **In the unit tests of `crates/gpu`:** the engine's own shaders, `cover.wgsl` with its two constants among them. Yes when
-   the test is green, and turns red with the old constant beside a shader that hits the fault.
+1. **In the release checks:** `tools/nagaboth` takes a release's data folder and reads every shader of its zones and the 64
+   of the engine, with both versions of naga that Firefox and the app use. Before that it must refuse a small text that has
+   the fault. Yes when the checks for 45 run it by themselves and it says 195 shaders and 0 refused.
+2. **In the cook:** a shader that naga refuses is an error, which names the shader and the line in the author's own text.
+   Yes when all ten zones still cook.
+3. **In the unit tests of `crates/gpu`:** done. The engine's own shaders stand in one list, `wgsl::own`, `cover.wgsl` with
+   its two constants among them. The test fails when a text is refused, or when the list gets longer or shorter.
 
 **The shore of Mossgate's pond** (`7d2074f5`) needs a cook of the zone and its proof. Yes when no water ends over open
 ground there and the walks along the shore are as good as online.
@@ -247,6 +339,11 @@ than with the file that is online.
   The cure is the zone's: something solid but unseen round the deck's edge, from post to post, with the gap left open. It
   is written on the branch `rail-cure` (`1a2cd44b`), and needs a cook of Mossgate; not cooked or ridden yet.
 
+**From where a player can really get to, nobody falls off a lift.** 400 people were put down at each stop of four lifts,
+in Brasscap, Cratefall and Pine Hollow, and only those counted who could have walked there. Out of place at the end: 0 of 82
+on the course-lift, 0 of 115 on Consolidated, 4 of 108 on the Powder Hoist, 0 of 63 at the whisper-lift's top and 15 of 103
+at its foot. All 19 stand safe on the landing: they stepped off or never got on. The root-lift waits for its rail.
+
 Yes when nobody can stand outside that rail, the 704 rides and the root-lift's 64 have none wrong by the rules in [DONE.md](DONE.md), and
 the film shows all 11 lifts for one whole round each.
 
@@ -259,19 +356,45 @@ Places where a ride gets caught, found on release 42's files (`eb985ad1`) withou
 
 Yes when the same rides, from the same starts, leave none of them caught.
 
+**The camp's red awning in Driftwood holds back whoever walks out from under it,** a2f47f70, after the ten pairs. At its front
+edge, feet at (-72.0, 2.4, 100.7), one stops dead on the way to the fire with nothing to see in front, and a jump doesn't
+help. In the play test of 44.1 somebody stood there for 21 s, pressing south-west, south and south-east; west let them out
+at once. Counted on 44's file, without the card: 120 walks of 15 s from there, nobody stuck, the slowest away after 7.6 s,
+and 51 times somebody was put back out of something. F isn't needed. Likely, not proven: the front edge hangs lower than a
+body is tall, 1.8 m.
+
+Yes when one walks straight out to the fire from anywhere under the awning, and the picture stays the same.
+
+**The gap behind the camp's yellow-striped awning is no trap,** and is only written down. Feet from (-79.5, 3.3, 98.2) to
+(-80.1, 4.5, 98.1), between the awning and the cliff: whoever keeps pressing west there runs up a leaning stone and slides
+back, 14 s in the play test of 44. 120 walks from there: nobody stuck, the slowest away after 3.0 s.
+
 **The ladders and climbing walls, all 28 with people who come running.** With 44's walker 1,358 climbs were played on six
 of them; 2 get stuck, 54 never reached the ladder. For 45:
 
-- `eyrie-3` in Nalati: whoever climbs `eyrie-2` and comes down on `eyrie-3`'s outermost left edge circles there with S and
-  sideways together, at x -126, z -197, 73.5 m up; S alone gets them down. Cure on the branch `narrow-wall` (`c88f37f5`):
-  the wall is 0.8 m wide instead of 1.2. With it 569 of 585 climbs on `eyrie-2` and `eyrie-3` came out right, 16 never
-  reached the wall and nobody got stuck. It needs the new list of walls and no cook. Still to do: the plain table, and
-  the same count with more people.
-- `hw_scramble` in Cratefall, right edge, x 131.5, z 89.65: 2 of 604 who got there hang under the wall's foot until they
-  let go.
-- `eyrie-1` in Nalati: 24 of 315 come out wrong by the test, most because they touch the rock 4 to 6 cm deep while they
-  climb, where 2 cm are allowed.
-- The other 21 have not been tried this way. It runs without the card, in the night after 44.
+- **`eyrie-3` in Nalati: cured, in the walker and not at the wall.** Whoever got stuck beside a ledge was brought to the
+  wall's middle, and the sideways key pulled them straight back: they went round and round there or lost their hold. Now
+  they stay in the middle until they are 1 m past it. Pressing back in 11 directions, 57 of 165 fell more than 7 m from
+  `eyrie-3` before and none does now. On 27 of the 28 there were 4,114 such tries, and nobody hangs or goes in circles.
+  On `dl_chamber` in Cratefall the count found no hold to begin from, so it isn't tried this way yet.
+- One of 2,135 people who came to `eyrie-2` and `eyrie-3` stood still on top of the crag at (-127.8, 79.5, -198.1). They
+  pressed back and to the side against its rim, and S alone frees them. With 44's walker it is the same.
+- Under a flat overhang right over a wall's middle, W with a little sideways gets nobody further; sideways alone does.
+  Only seen on a wall made for a test, with 44's walker too. Still to count: the way up in all directions.
+- `hw_scramble` in Cratefall stays as it is, 1.6 m to each side: 2 of 603 who aim at its right edge hang under the
+  wall's foot, at x 131.5, z 89.65, until they let go. Narrower is worse: 1.5 m gives 12, 1.4 m 9, 1.3 m 6.
+- **`eyrie-1` in Nalati: cured in the zone's source, waits for the next list of walls.** 27 of 309 came out wrong, most
+  because they touch the rock 4 to 6 cm deep while they climb, where 2 cm are allowed. A wall 0.9 m wide and 0.155 m aside:
+  0 of 300, 21 of 21 down from the top, 15 of 15 edges. A first try with a foot 9 cm lower had 4 of 306 wrong, so it goes
+  by centimetres there: whoever changes that crag counts again.
+- The place beside `eyrie-3`, (-116.7, 66.0, -203.1), holds nobody: 0 of 9 people put down there are stuck.
+- Of the 14 others that people came running to, 11 have nobody wrong. `wallA` 9 of 308, `dl_chamber` 2 of 56 and `walk_3`
+  1 of 100 are open.
+- **On the way up with W and a sideways key held** nobody hangs on 27 of the 28 when everybody begins where they have
+  room: 3,894 tries. The 13 counted before on `walk_1` and `walk_6` had been put inside a beam, which was the count's
+  fault, so no cure goes into 45. The 11 on `hw_scramble` hang under the wall's foot at its very edge; S or a jump frees
+  them, and its width stays, as above. Who grabs `chimney_1` out of the air 0.6 m under its head and 0.34 m aside stays
+  there too, from 2 of 487 places; S or a jump frees them, for 46. 40 go in circles (`snow-1` 20, `snow-3` 20), and any key frees them.
 
 Yes when all 28 are played by people who come running and nobody gets stuck on any of them, and then the film.
 
@@ -281,6 +404,10 @@ each zone is walked with three dice, 600 walks each, on the old file and on the 
 `crates/physics/examples/stroll.rs`), and the sums are compared.
 
 Yes when the judge of the walks works that way for all ten zones, and turns red on a file made worse on purpose.
+
+**Done:** `tools/walks/pairs.ts`. A Village with holes made on purpose turns red. 43 against 44, three dice of 600 walks in each
+of ten zones: nine are not worse. The Village asks to be looked at, for one walk that stayed caught only in 44: it is pocket
+a, right below. Falls and holes there are 8 and 8, 55 and 61, which chance alone gives.
 
 **Two pockets at the foot of the Village's outer hills**, a at x -228.9, y -6.3, z -70.5 and b at x 107.4, y -4.3,
 z -236.5. In 44 a walker stayed caught there in 2 of 4,800 walks, in 43 in none, but both files have both pockets. 600
@@ -312,4 +439,4 @@ beside the island. On phones the land in Sky Reach gets too coarse in places, as
 
 A way out of the Maelstrom's Deep; the sea of cloud and its wall; memory that stays the same
 with a hundred kinds of zones; lids over Pine Hollow's clefts; steps of a model that open no holes; far ships that move
-in every picture. They don't get the graphics card or the processor before the headline does.
+in every picture. They don't get the graphics card or the processor before what is in the plan above.

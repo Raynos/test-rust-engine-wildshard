@@ -15,6 +15,7 @@ use web_sys::{
 };
 
 use crate::cover::{self, Cover};
+use crate::trunks::{ASKED, SLOTS, Trunks};
 use crate::crowd::CrowdPainter;
 use crate::names::NamesPainter;
 use crate::device::{ErrorLog, Gpu};
@@ -35,6 +36,10 @@ pub const MOST_IN_FLIGHT: u64 = 4;
 const WARM_SIZE: u32 = 16;
 /// Sizes the glow is added up from, each half the last, starting from half the screen.
 const GLOW_SIZES: usize = 5;
+/// The same for the wide glow, which goes on where those end: `shrink` in bloom.wgsl.
+const WIDE_SIZES: usize = 3;
+/// Rows of the largest of them, on every screen: halved to the last without a rest.
+const WIDE_ROWS: u32 = 24;
 const ARGS: usize = size_of::<DrawArgs>();
 
 // GPUTextureUsage values, from the WebGPU specification.
@@ -101,6 +106,10 @@ struct SkyPicture {
 struct GlowPass {
     /// How many times its picture is half of the whole one.
     halved: u32,
+    /// Only for the wide glow.
+    wide: bool,
+    /// Its picture is as large whatever the size of the whole one.
+    fixed: Option<[u32; 2]>,
     pass: Object,
     pipeline: GpuRenderPipeline,
     bind: GpuBindGroup,
@@ -117,7 +126,7 @@ struct Engine {
     sky: GpuRenderPipeline,
     tone: GpuRenderPipeline,
     tone_layout: GpuBindGroupLayout,
-    /// First step, further steps down, steps back up. Empty when bloom is off.
+    /// First step, further steps down, steps back up, then first and last step of the wide glow. Empty when bloom is off.
     glow: Vec<GpuRenderPipeline>,
     glow_layout: GpuBindGroupLayout,
     smooth: GpuSampler,
@@ -170,8 +179,12 @@ pub struct Renderer {
     first_copy: u32,
     /// Blocks of plants in the next frame.
     jobs: u32,
+    /// The camera is where bright things have the wide glow.
+    wide: Cell<bool>,
     // Reused every frame.
     cover: Cover,
+    /// Not on phones: it takes 10 MB, and nobody knows its price there.
+    trunks: Option<Trunks>,
     cull_pass: Object,
     /// The same after `cover`, which starts the clock.
     cull_last: Object,
@@ -232,6 +245,7 @@ impl Renderer {
     ) -> Result<Renderer, String> {
         self.pools.destroy();
         self.cover.destroy();
+        self.trunks.iter().for_each(Trunks::destroy);
         let errors = self.gpu.errors.clone();
         self.gpu.device.destroy();
         let (frame, ahead) = (self.frame, self.most_in_flight);
@@ -290,6 +304,10 @@ impl Renderer {
             .map_err(|e| message(&e))?;
         let own = engine.cut.len() + engine.baked.len() + engine.glow.len() + 2;
         let cover = Cover::new(&gpu, &pools, &timers, own).await?;
+        let trunks = match Trunks::fit(&pools) {
+            true => Some(Trunks::new(&gpu, &pools, own + Cover::PIPELINES).await?),
+            false => None,
+        };
         let targets = Targets::new(&gpu, &engine, &timers, &cover, width, height)?;
         let pipelines = manager(&gpu, &engine.pipeline_layout);
 
@@ -339,7 +357,9 @@ impl Renderer {
             entries: 0,
             first_copy: 0,
             jobs: 0,
+            wide: Cell::new(false),
             cover,
+            trunks,
             cull_pass,
             cull_last,
             sun_cut,
@@ -529,6 +549,7 @@ impl Renderer {
         self.context.unconfigure();
         self.pools.destroy();
         self.cover.destroy();
+        self.trunks.iter().for_each(Trunks::destroy);
         self.gpu.device.destroy();
     }
 
@@ -608,6 +629,7 @@ impl Renderer {
     /// The looks whose codes the spaces have. Write both between the same two frames.
     pub fn write_looks(&self, looks: &Looks) {
         self.pools.write(&self.engine.looks, 0, &looks.rows);
+        self.wide.set(looks.wide() > 0.0);
     }
 
     /// Puts a space's table of final colours into a place, counted from 1. [`Looks`] says
@@ -650,6 +672,11 @@ impl Renderer {
     /// Starts or stops the card's clock, if the device was opened with one.
     pub fn run_clock(&self, on: bool) {
         self.timers.run(on);
+    }
+
+    /// Milliseconds from sending that submit to the word that it is done.
+    pub fn waited(&self, submit: u64) -> f64 {
+        self.done_at(submit) - self.reports.sent_at(submit)
     }
 
     /// How long the card was busy with a finished submit, in milliseconds, by our own clock. It
@@ -751,7 +778,8 @@ impl Renderer {
         if let Some(sun) = sun {
             self.draw_sun(&encoder, &sun, &row);
         }
-        self.cut(&encoder, hiding, false);
+        let groups = view.trunks.filter(|_| hiding).and_then(|least| self.trunks_due(least));
+        self.cut(&encoder, hiding, false, self.trunks.as_ref().zip(groups.as_deref()));
         self.prepare_people(&encoder);
         self.draw_sky_picture(&encoder, view, frame);
         self.draw_world(&encoder, view, frame, &mut report);
@@ -763,7 +791,10 @@ impl Renderer {
         self.timers.record(
             &encoder,
             &self.pools.args,
-            hiding.then_some(&self.cover.args),
+            hiding.then_some(match &self.trunks {
+                Some(t) if groups.is_some() => (&t.args, ASKED),
+                _ => (&self.cover.args, 4),
+            }),
             frame,
             Ran { warm: report.warmed, bloom: !self.targets.glow.is_empty(), sun: sunned },
         );
@@ -783,7 +814,8 @@ impl Renderer {
     /// From pages to draws, all on the graphics card. `wgsl::cut_steps` lists the steps.
     /// `sun`: for the shadow picture, without the fields of plants. It has only depth, so its lists need no order, and
     /// there is no second round for what found no room. Each step costs the card a pause, however little it does.
-    fn cut(&self, encoder: &web_sys::GpuCommandEncoder, hiding: bool, sun: bool) {
+    /// `trunks`: what copies of models hide counts too, see `trunks.rs`. With it the group of each slot from 1 on.
+    fn cut(&self, encoder: &web_sys::GpuCommandEncoder, hiding: bool, sun: bool, trunks: Option<(&Trunks, &[u64])>) {
         let steps = &self.pools.steps;
         let first = [&steps.spots, &steps.chores, &steps.clusters];
         for (i, to) in first.into_iter().enumerate() {
@@ -805,8 +837,10 @@ impl Renderer {
                 .draw(encoder, &self.targets.cover, self.picture(), self.entries);
             timed = &self.cull_last;
         }
-        let pass = if sun {
+        let mut pass = if sun {
             encoder.begin_compute_pass_with_descriptor(self.sun_cut.unchecked_ref())
+        } else if trunks.is_some() {
+            encoder.begin_compute_pass()
         } else {
             encoder.begin_compute_pass_with_descriptor(timed.unchecked_ref())
         };
@@ -836,6 +870,15 @@ impl Renderer {
             if placed || unasked || step == 3 && self.jobs == 0 {
                 continue; // the clusters are already placed, or nothing grows here
             }
+            if let (Some((trunks, groups)), 4, false) = (trunks, step, again) {
+                pass.end();
+                let names = std::iter::once(&SOLID).chain(groups).enumerate();
+                let shapes: Vec<_> = names.filter_map(|(slot, &g)| Some((slot, trunks.shapes.get(g)?))).collect();
+                let screen = &self.targets.cover;
+                trunks.draw(encoder, &self.pools, screen, self.picture(), &shapes, || self.cover.pyramid(encoder, screen));
+                pass = encoder.begin_compute_pass_with_descriptor(self.cull_last.unchecked_ref());
+                pass.set_bind_group(1, Some(&screen.seen));
+            }
             pass.set_pipeline(&self.engine.cut[step]);
             pass.set_bind_group(0, Some(&self.pools.cut[step].1));
             match step {
@@ -853,6 +896,36 @@ impl Renderer {
             }
         }
         pass.end();
+    }
+
+    /// Tells the card which lists may hide things in this frame: those whose own shader draws them, in the picture and in
+    /// the depth picture alike. The names of their groups, in the order of the slots from 1 on.
+    fn trunks_due(&mut self, least: f32) -> Option<Vec<u64>> {
+        let trunks = self.trunks.as_mut()?;
+        let layout = &self.engine.pipeline_layout;
+        let there = trunks.ready(&self.gpu, layout);
+        let (mut names, mut slots) = (Vec::new(), Vec::new());
+        for (i, l) in self.lists.iter().enumerate() {
+            if l.idle || l.variant != Variant::SOLID {
+                continue;
+            }
+            let ready = l.group.filter(|&g| self.pipelines.state(g) == State::Ready);
+            let Some((name, code)) = ready.and_then(|g| self.pipelines.code(g)) else { continue };
+            if !trunks.moves(name, code) {
+                continue;
+            }
+            trunks.shapes.want(&self.gpu, layout, name, || code.clone());
+            if trunks.shapes.get(name).is_none() || names.len() + 1 == SLOTS && !names.contains(&name) {
+                continue;
+            }
+            let at = names.iter().position(|&n| n == name).unwrap_or_else(|| {
+                names.push(name);
+                names.len() - 1
+            });
+            slots.push((i, at + 1));
+        }
+        trunks.tell(&self.pools, least, &slots);
+        there.then_some(names)
     }
 
     /// Is it time for another shadow picture? Then this is the record it is drawn with. The eye's own gets told
@@ -901,7 +974,7 @@ impl Renderer {
         self.pools.write(&sun.rows[0], 0, &[*row]);
         self.pools.write(&sun.rows[1], 0, &[*eye]);
         show(&sun.rows[0]);
-        self.cut(encoder, false, true);
+        self.cut(encoder, false, true, None);
         if let Ok(pass) = encoder.begin_render_pass(sun.pass.unchecked_ref()) {
             pass.set_bind_group(0, Some(&self.pools.world_plain));
             pass.set_index_buffer(&self.pools.indices, GpuIndexFormat::Uint32);
@@ -1087,13 +1160,14 @@ impl Renderer {
     }
 
     fn draw_glow(&self, encoder: &web_sys::GpuCommandEncoder) {
-        for g in &self.targets.glow {
+        for g in self.targets.glow.iter().filter(|g| !g.wide || self.wide.get()) {
             let Ok(pass) = encoder.begin_render_pass(g.pass.unchecked_ref()) else {
                 return;
             };
             pass.set_pipeline(&g.pipeline);
             pass.set_bind_group(0, Some(&g.bind));
-            let [w, h] = self.picture().map(|n| (n >> g.halved).max(1) as f32);
+            let halved = || self.picture().map(|n| (n >> g.halved).max(1));
+            let [w, h] = g.fixed.unwrap_or_else(halved).map(|n| n as f32);
             pass.set_viewport(0.0, 0.0, w, h, 0.0, 1.0);
             pass.draw(3);
             pass.end();
@@ -1292,18 +1366,28 @@ impl Targets {
 
         let mut glow_textures = Vec::new();
         let mut glow = Vec::new();
-        if let [first, down, up] = &engine.glow[..] {
-            for i in 1..=GLOW_SIZES {
-                let (w, h) = ((width >> i).max(1), (height >> i).max(1));
+        if let [first, down, up, shrink, join] = &engine.glow[..] {
+            let across = (WIDE_ROWS * width / height.max(1)).clamp(4, 256).next_multiple_of(4);
+            let fixed = |i: usize| {
+                let n = i.checked_sub(GLOW_SIZES)?;
+                Some([across >> n, WIDE_ROWS >> n])
+            };
+            for i in 0..GLOW_SIZES + WIDE_SIZES {
+                let halved = [width, height].map(|n| (n >> (i + 1)).max(1));
+                let [w, h] = fixed(i).unwrap_or(halved);
                 glow_textures.push(texture(gpu, "glow", gpu.small_format, w, h, usage)?);
             }
             // Down through every size, then up again, adding to what is there.
-            let last = GLOW_SIZES * 2 - 2;
+            // The wide glow goes on from the last of the others, and joins it on the way up.
+            let all = GLOW_SIZES + WIDE_SIZES;
+            let last = all * 2 - 2;
             for step in 0..=last {
-                let going_up = step >= GLOW_SIZES;
+                let going_up = step >= all;
                 let to = if going_up { last - step } else { step };
                 let (pipeline, from) = match step {
                     0 => (first, &light),
+                    GLOW_SIZES => (shrink, &glow_textures[to - 1]),
+                    _ if going_up && to == GLOW_SIZES - 1 => (join, &glow_textures[to + 1]),
                     _ if going_up => (up, &glow_textures[to + 1]),
                     _ => (down, &glow_textures[to - 1]),
                 };
@@ -1316,6 +1400,9 @@ impl Targets {
                 timers.time(&pass, Pass::Bloom, step == 0, step == last);
                 glow.push(GlowPass {
                     halved: to as u32 + 1,
+                    fixed: fixed(to),
+                    // From the first of its sizes until it lies on the others'.
+                    wide: (GLOW_SIZES..=last - GLOW_SIZES + 1).contains(&step),
                     pass,
                     pipeline: pipeline.clone(),
                     bind: bind(
@@ -1435,13 +1522,14 @@ impl Engine {
         }));
 
         if bloom {
-            for entry in ["first", "down", "up"] {
+            for entry in ["first", "down", "up", "shrink", "join"] {
                 let target = obj(&[("format", gpu.small_format.into())]);
-                if entry == "up" {
+                if matches!(entry, "up" | "join") {
                     let add = blend_add("one", "one");
                     let add = obj(&[("color", (&add).into()), ("alpha", add.into())]);
                     set(&target, "blend", &add);
                 }
+                let vertex = if matches!(entry, "shrink" | "join") { "vs_wide" } else { "vs" };
                 let (module, layout) = (&module, layout_of(&glow_layout));
                 orders.push(Order::new(format!("glow {entry}"), move || {
                     let m = module(wgsl::BLOOM.into());
@@ -1452,7 +1540,7 @@ impl Engine {
                     ]);
                     let d = obj(&[
                         ("layout", layout.into()),
-                        ("vertex", obj(&[("module", (&m).into())]).into()),
+                        ("vertex", obj(&[("module", (&m).into()), ("entryPoint", vertex.into())]).into()),
                         ("fragment", fragment.into()),
                     ]);
                     start(&d, m)
@@ -1465,7 +1553,8 @@ impl Engine {
             start(&d, m)
         }));
 
-        let all = orders.len() + Cover::PIPELINES;
+        let trunks = if Trunks::fit(pools) { Trunks::PIPELINES } else { 0 };
+        let all = orders.len() + Cover::PIPELINES + trunks;
         let mut steps = compile(orders, 0, all).await?;
         let done = steps.split_off(cut);
         let steps = steps.into_iter().map(|p| p.unchecked_into()).collect();

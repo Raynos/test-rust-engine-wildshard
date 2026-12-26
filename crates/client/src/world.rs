@@ -27,13 +27,13 @@ use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::JsFuture;
 use web_sys::DedicatedWorkerGlobalScope;
 
-use stream::meta::{
-    ChildRef, MAX_PARENTS, MAX_TEX, Placement, Record, TexRef, WorldSource, ZoneInfo,
-};
+use stream::meta::{Placement, Record, WorldSource, ZoneInfo};
 use stream::seats::{FILE, Needs, PLANTS, SHADERS, TABLES};
 use stream::{Brain, Config, Costs, DrawEntry, FrameInput};
 
 use crate::brief::{self, Brief, GRADE_WORDS};
+use crate::budget::{self, Budget};
+use crate::came::{Answer, Came, Inbox, inbox};
 use crate::camera::{Camera, Edge, WorldPos};
 use crate::closing::ROOM;
 use crate::feet;
@@ -41,10 +41,9 @@ use crate::fetcher::{Stage, eye_out};
 use crate::fits;
 use crate::grade::Grades;
 use crate::layout::{Layout, Place};
-use crate::links::kid_from;
 use crate::loader::{MAP, SOLID, near_out};
 use crate::loaders::{LOADERS, Loaders};
-use crate::looks::{frame_of, light_of, light_of_all, takes_shadows};
+use crate::looks::{frame_of, light_of, light_of_all, takes_shadows, wide_of};
 use crate::maps;
 use crate::mover::{Pose, pose};
 use crate::needs::{self, SEATS};
@@ -56,19 +55,15 @@ use crate::params::Params;
 use crate::patches;
 use crate::plants::{self, Eye, Tile};
 use crate::pushed::{Pushed, WIDE, WIDE_AT};
+use crate::ready::{self, Made};
 use crate::report::{Parts, part};
 use crate::rooms::{News, Room, Rooms, Rows, Took, Want};
 use crate::skies::{Own, Skies, shares_of_light};
 use crate::steering;
 use crate::steps::group_name;
 use crate::waiting::{Call, REACH, Taken};
-use crate::zone::{
-    COARSER_AT, FAR, Facts, Job, MOST_KIDS, PAGES_AT, PART_STEPS, SKY, TEXTURES_AT, record_page,
-};
+use crate::zone::{FAR, Facts, Job, PAGES_AT, PART_STEPS, SKY, record_page};
 
-/// Where a page's header says what it is for.
-/// Its use, and then for a model's page its part.
-const PAGE_USE_AT: u32 = std::mem::offset_of!(format::PageHeader, stamp) as u32;
 const PAGE_WORDS: usize = PAGE_BYTES as usize / 4;
 use seated::{At, PLANT_SLOTS, Tables};
 
@@ -116,14 +111,6 @@ const ZONE_RECORD: u8 = 1;
 const BLOCK_RECORD: u8 = 2;
 const SUPER_RECORD: u8 = 3;
 
-struct Answer {
-    turn: u32,
-    ticket: u32,
-    /// Empty if the file was damaged there.
-    bytes: Option<Uint8Array>,
-}
-
-type Inbox = Rc<RefCell<VecDeque<Answer>>>;
 /// `World::file_of`.
 type OfFile<'a> = (&'a str, &'a [u8; 32], &'a [Mover], &'a [ClipKey]);
 
@@ -193,18 +180,21 @@ pub struct World {
     /// Rows of pixels the pools hold detail for.
     most_rows: f32,
     loaders: Rc<Loaders>,
-    inbox: Inbox,
+    came: Came<Made>,
+    /// The time for all this in one picture.
+    budget: Budget,
+    /// `Config::frame_bytes` and `Config::open_bytes`, if copying takes no time.
+    most_bytes: [u32; 2],
     /// Kinds that have been opened just now.
     just_open: Rc<RefCell<VecDeque<Opened>>>,
     /// The same for solid shapes: see `feet`.
-    solid_inbox: Inbox,
+    solid_inbox: Inbox<Uint8Array>,
     /// The same for maps of fields: see `maps::Waits`.
-    map_inbox: Inbox,
+    map_inbox: Inbox<Made>,
     /// How long each loader has worked on answers, in milliseconds.
     pub loader_ms: Rc<Cell<[f64; LOADERS as usize]>>,
     /// Goes up when the device is lost, so that old answers can't be taken for new ones.
     turn: u32,
-    held: Vec<Option<(u32, Uint8Array)>>,
     changed: Vec<u32>,
     rows: Vec<EntryRow>,
     moved: Vec<InstanceRow>,
@@ -476,11 +466,11 @@ impl World {
             kinds.get_mut(o.kind).ok_or(odd)?.open(o);
         }
 
-        let inbox: Inbox = Rc::new(RefCell::new(VecDeque::with_capacity(TICKETS)));
-        let to = inbox.clone();
-        let solid_inbox: Inbox = Rc::new(RefCell::new(VecDeque::with_capacity(TICKETS)));
+        let came = Came::new(TICKETS);
+        let to = came.inbox.clone();
+        let solid_inbox = inbox(TICKETS);
         let to_solid = solid_inbox.clone();
-        let map_inbox: Inbox = Rc::new(RefCell::new(VecDeque::with_capacity(MOST_MAPS)));
+        let map_inbox = inbox(MOST_MAPS);
         let to_maps = map_inbox.clone();
         let line_at = Rc::new(Cell::new(f64::NEG_INFINITY));
         let line = line_at.clone();
@@ -526,18 +516,15 @@ impl World {
             ms[from] += a.get(4).as_f64().unwrap_or(0.0);
             worked.set(ms);
             let n = |i| a.get(i).as_f64().unwrap_or(0.0) as u32;
-            let to = if a.get(3).is_truthy() {
-                &to_maps
-            } else if n(1) & feet::TICKET != 0 {
-                &to_solid
-            } else {
-                &to
-            };
-            to.borrow_mut().push_back(Answer {
-                turn: n(0),
-                ticket: n(1),
-                bytes: a.get(2).dyn_into().ok(),
-            });
+            let (turn, ticket, made) = (n(0), n(1), a.get(2));
+            let is_map = a.get(3).is_truthy();
+            if !is_map && ticket & feet::TICKET != 0 {
+                let made = made.dyn_into().ok();
+                return to_solid.borrow_mut().push_back(Answer { turn, ticket, made });
+            }
+            let made = Made::from(made);
+            let to = if is_map { &to_maps } else { &to };
+            to.borrow_mut().push_back(Answer { turn, ticket, made });
         };
         let open = kinds.iter().zip(0..).filter(|(k, _)| k.is_open);
         let open: Vec<u32> = open.map(|(_, i)| i).collect();
@@ -649,16 +636,17 @@ impl World {
             kinds,
             layout,
             source,
+            budget: Budget::new(budget::MS),
+            most_bytes: [brain.cfg.frame_bytes, brain.cfg.open_bytes],
             brain,
             most_rows: r.pools.sizes.rows(),
             loaders,
-            inbox,
+            came,
             just_open: late,
             solid_inbox,
             map_inbox,
             loader_ms,
             turn: 0,
-            held: vec![None; TICKETS],
             changed: Vec::with_capacity(entries),
             rows: Vec::with_capacity(entries),
             moved: Vec::with_capacity(gpu::rows::CELLS as usize),
@@ -709,6 +697,7 @@ impl World {
             return;
         };
         let kind = o.kind;
+        let _piece = budget::piece("facts of a zone");
         self.kinds[kind].open(o);
         self.stand_whole();
         self.brain.opened(kind as u32);
@@ -734,10 +723,9 @@ impl World {
     pub async fn refill(&mut self, r: &mut Renderer) -> Result<(), String> {
         self.turn += 1;
         self.loaders.forget(self.turn);
-        self.held.fill(None);
+        self.came.forget();
         self.pushed.forget();
         self.numbers.forget();
-        self.inbox.borrow_mut().clear();
         self.solid_inbox.borrow_mut().clear();
         self.map_inbox.borrow_mut().clear();
         let shapes = shape_slots(&self.layout, self.kinds.len());
@@ -1103,11 +1091,18 @@ impl World {
 
     /// Hands over what came of that: a ticket and the bytes, if there are any.
     pub fn solid_answers(&self, mut take: impl FnMut(u32, Option<Uint8Array>)) {
-        while let Some(a) = self.solid_inbox.borrow_mut().pop_front() {
+        self.budget.starts(now_ms());
+        let mut done = 0;
+        while self.budget.goes_on(done, 1.0, now_ms) {
+            let Some(a) = self.solid_inbox.borrow_mut().pop_front() else {
+                break;
+            };
+            done += 1;
             if a.turn == self.turn {
-                take(a.ticket, a.bytes);
+                take(a.ticket, a.made);
             }
         }
+        self.budget.stops(now_ms());
     }
 
     pub fn cells(&self) -> ([i32; 2], [i32; 2]) {
@@ -1173,6 +1168,7 @@ impl World {
         (self.to_sun, self.sun_share) = (None, 0.0);
         let mut light = [0.0; SKIES];
         let mut frames = [([0.0; 2], 0.0); SKIES];
+        let mut wide = 0.0;
         for (i, s) in self.skies.shown.iter().enumerate() {
             let Some(kind) = kind_of(s.cell).filter(|_| s.share > 0.0) else {
                 continue;
@@ -1204,6 +1200,7 @@ impl World {
             looks[i] = (look, s.share);
             let frame = if self.frames { frame_of(&k.name) } else { [0.0; 2] };
             frames[i] = (frame, s.share);
+            wide += wide_of(&k.name) * s.share;
             let both = [row.sky_zenith, row.sky_horizon].map(|c| c[0] + 2.0 * c[1] + c[2]);
             light[i] = (both[0] + both[1]) * row.sun_col[3];
         }
@@ -1214,7 +1211,8 @@ impl World {
         r.set_skies(shaders);
         self.sky_look = self.looks.sky(looks);
         let framed = self.looks.frame(frames);
-        if framed || looks[1].1 > 0.0 {
+        let widened = self.looks.set_wide(wide);
+        if framed || widened || looks[1].1 > 0.0 {
             r.write_looks(&self.looks);
         }
     }
@@ -1433,8 +1431,20 @@ impl World {
         [now, time, clock]: [f64; 3],
         parts: &mut Parts,
     ) {
+        let took = self.budget.begin();
+        #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+        crate::native::loading_took(took);
+        #[cfg(target_arch = "wasm32")]
+        let _ = took;
+        self.budget.starts(now_ms());
         self.take_answers();
         self.take_opened(at);
+        self.budget.stops(now_ms());
+        if !self.budget.is_endless() {
+            let most = self.budget.most_copies().saturating_mul(PAGE_BYTES);
+            let [frame, open] = self.most_bytes.map(|b| b.min(most));
+            (self.brain.cfg.frame_bytes, self.brain.cfg.open_bytes) = (frame, open);
+        }
         if let Some([rate, answer]) = self.line_brings.take() {
             self.brain.line_brings(rate, answer);
         }
@@ -1504,18 +1514,16 @@ impl World {
             let says = format!("nothing has loaded for {STUCK} s, and {left} groups are missing");
             r.gpu.errors.borrow_mut().add(says);
         }
+        let copies = budget::piece("copies");
+        let began = now_ms();
+        self.budget.starts(began);
         // A hair more or less is still the same picture.
         for &t in self.brain.drops() {
             self.loaders.give_up(self.turn, t);
-            // The place may have gone to a newer ticket already.
-            let place = &mut self.held[t as usize % TICKETS];
-            if place.as_ref().is_some_and(|h| h.0 == t) {
-                *place = None;
-            }
+            self.came.let_go(t);
         }
         for c in self.brain.copies() {
-            let place = &mut self.held[c.ticket as usize % TICKETS];
-            let Some((_, bytes)) = place.as_ref().filter(|h| h.0 == c.ticket) else {
+            let Some(made) = self.came.get(c.ticket) else {
                 r.gpu
                     .errors
                     .borrow_mut()
@@ -1532,39 +1540,32 @@ impl World {
                         if let Err(e) = r.pools.make_numbers(&r.gpu) {
                             r.gpu.errors.borrow_mut().add(e);
                         }
-                        r.pools.write_numbers_from(place, bytes, from);
+                        r.pools.write_numbers_from(place, made.bytes(), from);
                     }
                     None if numbers => {} // no place left, as the table will say
-                    None => r.pools.write_tile_from(c.slot as u32, bytes, from),
+                    None => r.pools.write_tile_from(c.slot as u32, made.bytes(), from),
                 }
             } else {
                 let from = PAGES_AT as u32 + c.part as u32 * PAGE_BYTES;
-                r.pools.write_page_from(c.slot as u32, bytes, from);
-                let mut stamp = [0; 8];
-                let at = from + PAGE_USE_AT;
-                bytes.subarray(at, at + 8).copy_to(&mut stamp);
-                let [what, part] = bytemuck::cast::<_, [u32; 2]>(stamp);
-                self.page_part[c.slot as usize] = match what {
-                    w if w == PageUse::Model as u32 => part,
+                r.pools.write_page_from(c.slot as u32, made.bytes(), from);
+                let stamp = made.stamp(c.part as u32);
+                self.page_part[c.slot as usize] = match stamp.what {
+                    w if w == PageUse::Model as u32 => stamp.part,
                     w if w == PageUse::Copies as u32 => COPIES,
                     _ => NO_PART,
                 };
-                let is_copies = what == PageUse::Copies as u32;
-                let page = is_copies.then(|| {
-                    let mut number = [0; 4];
-                    let at = from + std::mem::offset_of!(format::PageHeader, page) as u32;
-                    bytes.subarray(at, at + 4).copy_to(&mut number);
-                    [
-                        self.asked_of[c.ticket as usize % TICKETS][0],
-                        u32::from_le_bytes(number),
-                    ]
-                });
+                let is_copies = stamp.what == PageUse::Copies as u32;
+                let [kind, _] = self.asked_of[c.ticket as usize % TICKETS];
+                let page = is_copies.then_some([kind, stamp.number]);
                 self.pushed.came(c.slot as u32, page);
             }
             if c.last {
-                *place = None;
+                self.came.done(c.ticket);
             }
         }
+        let copied = now_ms();
+        drop(copies);
+        self.budget.copied(self.brain.copies().len() as u32, copied - began);
         for (slot, byte, words) in self.pushed.due() {
             r.pools.write_in_page(slot, byte, words);
             r.pools.write_in_page(slot, WIDE_AT, &[WIDE.to_bits()]);
@@ -1576,6 +1577,7 @@ impl World {
             self.busy_at = now;
         }
         self.write_tiles(r);
+        self.budget.stops(now_ms());
         for &i in self.tables.sits(FILE) {
             let k = &mut self.kinds[i as usize];
             let mips = k.facts.head.picture;
@@ -1764,63 +1766,25 @@ impl World {
         }
     }
 
+    /// Takes what has come, as far as there is time in this picture.
     fn take_answers(&mut self) {
-        let mut inbox = self.inbox.borrow_mut();
-        while let Some(a) = inbox.pop_front() {
-            if a.turn != self.turn {
-                continue;
-            }
-            let Some(bytes) = a.bytes else {
-                self.brain.arrived(a.ticket, None);
+        let _piece = budget::piece("answers");
+        let mut done = 0;
+        while self.budget.goes_on(done, budget::ANSWERS, now_ms) {
+            let Some((ticket, made)) = self.came.next(self.turn) else {
+                return;
+            };
+            done += 1;
+            let brain = &mut self.brain;
+            let Some(made) = made else {
+                brain.arrived(ticket, None);
                 continue;
             };
-            let place = a.ticket as usize % TICKETS;
-            // The workers overtake each other, so this may be for a ticket that was given up while
-            // the answer to the next one with its place is here already.
-            if self.held[place]
-                .as_ref()
-                .is_some_and(|h| newer(h.0, a.ticket))
-            {
-                continue;
-            }
-            let is_tiles = bytes.byte_length().is_multiple_of(TILE_BYTES);
-            if is_tiles {
-                self.held[place] = Some((a.ticket, bytes));
-                self.brain.arrived(a.ticket, Some(Record::default()));
-                continue;
-            }
-            let mut head = [0u32; PAGES_AT / 4];
-            bytes
-                .subarray(0, PAGES_AT as u32)
-                .copy_to(bytemuck::cast_slice_mut(&mut head));
-            let mut kids = [ChildRef::default(); MOST_KIDS];
-            let count = (head[0] as usize).min(MOST_KIDS);
-            for (kid, words) in kids[..count].iter_mut().zip(head[4..].as_chunks::<8>().0) {
-                *kid = kid_from(words);
-            }
-            let mut tex = [TexRef::default(); MAX_TEX];
-            let blocks = (head[1] as usize).min(MAX_TEX);
-            let words = head[TEXTURES_AT / 4..].as_chunks::<3>().0;
-            for (t, &[block, reach, tiles]) in tex[..blocks].iter_mut().zip(words) {
-                *t = TexRef {
-                    block,
-                    reach: f32::from_bits(reach),
-                    tiles,
-                };
-            }
-            let mut ups = [ChildRef::default(); MAX_PARENTS];
-            let coarser = (head[2] as usize).min(MAX_PARENTS);
-            let words = head[COARSER_AT / 4..].as_chunks::<8>().0;
-            for (up, words) in ups[..coarser].iter_mut().zip(words) {
-                *up = kid_from(words);
-            }
-            self.held[place] = Some((a.ticket, bytes));
-            let record = Record {
-                kids: &kids[..count],
-                tex: &tex[..blocks],
-            };
-            self.brain
-                .arrived_with(a.ticket, Some(record), &ups[..coarser]);
+            made.head(|head| match head {
+                None => brain.arrived(ticket, Some(Record::default())),
+                Some(h) => brain.arrived_with(ticket, Some(h.record()), h.coarser()),
+            });
+            self.came.hold(ticket, made);
         }
     }
 
@@ -2178,12 +2142,11 @@ struct Opened {
 impl Opened {
     /// None if it is something odd.
     fn from(k: &JsValue) -> Option<Opened> {
-        let mut packed = Message::new(get(k, "facts").dyn_into().ok()?);
         let codes: Array = get(k, "codes").dyn_into().ok()?;
         Some(Opened {
             kind: get(k, "kind").as_f64()? as usize,
             name: get(k, "name").as_string().unwrap_or_default(),
-            facts: Facts::from_packed(&mut packed)?,
+            facts: ready::facts_in(get(k, "facts"))?,
             codes: codes.iter().map(|c| c.unchecked_into()).collect(),
             bare: get(k, "bare").is_truthy(),
         })
@@ -2245,11 +2208,6 @@ impl Kind {
         self.spread = (0..to.fields.len() as u32).map(bare).collect();
         self.is_bare = false;
     }
-}
-
-/// Whether ticket `a` was given out after `b`. Their numbers go round.
-fn newer(a: u32, b: u32) -> bool {
-    a != b && a.wrapping_sub(b) < 1 << 31
 }
 
 /// How many bytes of zones all loaders together keep open. The smaller sizes are for phones.

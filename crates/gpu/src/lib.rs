@@ -5,8 +5,21 @@
 //! - [`rows`]: the fixed-size records and pools the shaders read.
 //! - [`reports`]: which pictures the card has finished, and what to do when it says nothing.
 //!
-//! Those four have no browser in them and are tested natively. The rest only exists in
-//! WebAssembly: the device, the pools, the pipeline manager, the timers and the renderer.
+//! Those four have no browser in them and are tested natively. The rest talks to the browser: the
+//! device, the pools, the pipeline manager, the timers and the renderer. It exists in WebAssembly, and
+//! with the feature `native`, where the crate `stand` takes the browser's place for a program of its own.
+
+// `stand` has one sort of number and of future where the browser has several.
+#![cfg_attr(feature = "native", allow(clippy::useless_conversion))]
+
+#[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+extern crate stand as js_sys;
+#[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+extern crate stand as wasm_bindgen;
+#[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+extern crate stand as wasm_bindgen_futures;
+#[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+extern crate stand as web_sys;
 
 pub mod crowd;
 pub mod hero;
@@ -17,23 +30,25 @@ pub mod scheduler;
 pub mod sun;
 pub mod wgsl;
 
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", feature = "native"))]
 pub(crate) mod cover;
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", feature = "native"))]
 pub mod device;
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", feature = "native"))]
 pub mod gently;
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", feature = "native"))]
 pub mod js;
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", feature = "native"))]
 pub(crate) mod machine;
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", feature = "native"))]
 pub mod pipelines;
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", feature = "native"))]
 pub mod pools;
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", feature = "native"))]
 pub mod renderer;
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", feature = "native"))]
 pub(crate) mod sun_picture;
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", feature = "native"))]
 pub mod timers;
+#[cfg(any(target_arch = "wasm32", feature = "native"))]
+pub(crate) mod trunks;

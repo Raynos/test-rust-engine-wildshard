@@ -237,7 +237,7 @@ impl Timers {
         &mut self,
         encoder: &GpuCommandEncoder,
         args: &GpuBuffer,
-        hiders: Option<&GpuBuffer>,
+        hiders: Option<(&GpuBuffer, u32)>,
         frame: u64,
         ran: Ran,
     ) {
@@ -264,11 +264,11 @@ impl Timers {
             TIME_BYTES,
             (self.lists * size_of::<DrawArgs>()) as u32,
         );
-        if let Some(hiders) = hiders {
+        if let Some((hiders, from)) = hiders {
             let at = (self.lists - NOTES) * size_of::<DrawArgs>() + offset_of!(DrawArgs, base);
             let _ = encoder.copy_buffer_to_buffer_with_u32_and_u32_and_u32(
                 hiders,
-                4,
+                from,
                 &slot.buffer,
                 TIME_BYTES + at as u32,
                 4,

@@ -19,6 +19,9 @@ pub const MISSING: u32 = u32::MAX - 1;
 /// The first placed clusters are kept for hidden first draws: one for each of the eight
 /// functions in a group.
 pub const WARM_CLUSTERS: u32 = 8;
+/// Of the second round of hiders, see `trunks.rs`: so many shaders, each with two lists of so many clusters.
+pub const HIDE_SLOTS: usize = 16;
+pub const HIDE_ROOM: usize = 256;
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Pod, Zeroable)]
@@ -145,10 +148,9 @@ pub struct Looks {
 
 impl Default for Looks {
     fn default() -> Self {
-        Looks {
-            rows: [[0.0, 0.0, -1e9, 0.0]; LOOKS + SKIES],
-            used: 0,
-        }
+        let mut rows = [[0.0, 0.0, -1e9, 0.0]; LOOKS + SKIES];
+        rows[LOOKS..].fill([0.0; 4]);
+        Looks { rows, used: 0 }
     }
 }
 
@@ -183,7 +185,7 @@ impl Looks {
         for (i, (code, share)) in skies.into_iter().enumerate() {
             let own = self.rows[..self.used].iter().find(|r| r[2] == code);
             let [place, own_glow, ..] = own.copied().unwrap_or_default();
-            self.rows[LOOKS + i] = [place, share, 0.0, 0.0];
+            self.rows[LOOKS + i][..2].copy_from_slice(&[place, share]);
             glow += own_glow * share;
         }
         let code = Self::code_of(SKY_LOOK as u32);
@@ -202,6 +204,16 @@ impl Looks {
         let other = row[2..] != new;
         row[2..].copy_from_slice(&new);
         other
+    }
+
+    /// How strong the wide glow is, `shrink` in bloom.wgsl. It too belongs to the camera and mixes by the share of the sky.
+    /// 0 nearly everywhere, and then no step of it is drawn. Gives whether it is another than before.
+    pub fn set_wide(&mut self, wide: f32) -> bool {
+        std::mem::replace(&mut self.rows[LOOKS + 1][2], wide) != wide
+    }
+
+    pub fn wide(&self) -> f32 {
+        self.rows[LOOKS + 1][2]
     }
 
     /// The binary digits of a number, read in base 5. Four of these add up without a carry, so
@@ -671,6 +683,9 @@ pub struct View {
     pub detail_from: Vec3,
     /// Leave out what near ground and buildings hide. The picture is the same without.
     pub hiding: bool,
+    /// Trunks, rocks and houses hide things too: the least radius of one as a share of half the screen's height. None: only the
+    /// land does.
+    pub trunks: Option<f32>,
     /// To the sun of a zone that takes its shadows from the shadow picture, as its `ZoneRow` has it. None: no such picture.
     pub sun: Option<Vec3>,
     /// For test tools: draw that picture anew each time.
@@ -787,6 +802,7 @@ pub(crate) mod tests {
             lose_near: false,
             detail_from: Vec3::ZERO,
             hiding: true,
+            trunks: None,
             sun: None,
             sun_always: false,
             sun_edge: 4096,
@@ -878,6 +894,10 @@ pub(crate) mod tests {
         assert!((looks.rows[LOOKS][2] - 0.3).abs() < 1e-6 && (looks.rows[LOOKS][3] - 0.2).abs() < 1e-6);
         assert_eq!(looks.rows[LOOKS][..2], [4.0, 0.75]);
         assert!(!looks.frame([([0.4, 0.2], 0.75), ([0.0, 0.0], 0.25), none, none]));
+        // The wide glow stands beside them, and neither writes over the other.
+        assert!(looks.wide() == 0.0 && looks.set_wide(0.5) && !looks.set_wide(0.5));
+        looks.sky([(code, 0.75), (code, 0.25), (0.0, 0.0), (0.0, 0.0)]);
+        assert!(looks.wide() == 0.5 && (looks.rows[LOOKS][3] - 0.2).abs() < 1e-6);
     }
 
     #[test]
