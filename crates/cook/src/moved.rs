@@ -4,6 +4,9 @@
 //!
 //! So every place that two blocks share is moved here as the card does it, by the shader's own text, at several moments
 //! and heights of the waves. No card is needed: see `run`.
+//!
+//! What it doesn't look at: a surface that moves beside one of another material, one that stands still, or the painted form
+//! that a thing wears far away. "No crack" says nothing about those borders: look at them in a picture.
 
 use crate::run::{Num, Text, Value};
 use format::group::{self, Cluster, Group, parts};
@@ -17,9 +20,11 @@ use rustc_hash::{FxHashMap, FxHashSet};
 /// Metres. A pixel at a metre's distance is a hundred times as wide.
 pub const SEEN: f32 = 0.00001;
 /// Seconds of the waves and of the wind, and how high the waves stand.
-const MOMENTS: [(f32, f32); 12] = [
+const MOMENTS: [(f32, f32); 14] = [
     (0.0, 1.0), (2.4, 1.0), (7.31, 0.5), (47.5, 1.0), (61.3, 1.0), (149.0, 0.25),
     (333.3, 1.0), (611.0, 0.5), (900.7, 1.0), (1003.9, 1.0), (1190.0, 1.0), (1199.9, 0.0),
+    // Some faults grow for as long as the page is open: half an hour, and two hours.
+    (1800.0, 1.0), (7200.0, 1.0),
 ];
 
 /// What the vertex shader gets of a point, and how far each number may be off in this block.
@@ -81,7 +86,7 @@ impl Mover {
         zone.extend(rows(&[[0.0; 4]; 4]));
         // What the engine knows and a zone file doesn't.
         let asked = |name: &str, args: &[Value]| match (name, args) {
-            ("ws_sea", _) => Some(Ok(Value::row(&[moment.0, moment.1]))),
+            ("ws_sea", _) => Some(Ok(Value::row(&[moment.0 % 1200.0, moment.1]))),
             ("ws_live", [Value::One(Num::U(i))]) => {
                 Some(self.live.get(*i as usize).map(|v| Value::One(Num::F(v * louder))).ok_or(format!("no live value {i}")))
             }
@@ -145,6 +150,11 @@ fn alike(a: &Told, b: &Told) -> bool {
 /// Goes over all places of a finished zone file that blocks share, moved by their shader. One line of numbers for each
 /// material that moves.
 pub fn torn(file: &[u8]) -> Result<Vec<Moves>, String> {
+    torn_at(file, &MOMENTS)
+}
+
+/// The same at moments of one's own: seconds that the page is open, and the height of the waves.
+pub fn torn_at(file: &[u8], moments: &[(f32, f32)]) -> Result<Vec<Moves>, String> {
     let mut room = vec![0u128; file.len().div_ceil(16)];
     bytemuck::cast_slice_mut::<u128, u8>(&mut room)[..file.len()].copy_from_slice(file);
     let z = ZoneFile::read(&bytemuck::cast_slice::<u128, u8>(&room)[..file.len()]).map_err(|e| e.to_string())?;
@@ -235,7 +245,7 @@ pub fn torn(file: &[u8]) -> Result<Vec<Moves>, String> {
                     }
                     let mut gap = 0f32;
                     let same = Told { off: a.off, finest: a.finest, ..*b } == *a;
-                    for moment in MOMENTS.iter().filter(|_| !same) {
+                    for moment in moments.iter().filter(|_| !same) {
                         for louder in [1.0, 2.0] {
                             let [p, q] = [a, b].map(|t| mover.away(*at, t, material, space, *moment, louder));
                             let d: f32 = p?.iter().zip(q?).map(|(p, q)| (p - q).powi(2)).sum();

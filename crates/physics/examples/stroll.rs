@@ -1,8 +1,8 @@
 //! Walks about in a cooked zone, 15 s at a time (or SECS=n), each from a random place on top of whatever
 //! is there: `cargo run --release -p physics --example stroll -- zone.wshard [walks] [places]`
 //!
-//! A walk starts only where somebody can get to: under the open sky, or where a ball as wide as
-//! a body finds a way through the air to it. Other starts, such as the space in the rock round a
+//! A walk starts only where somebody can get to: under the open sky, or where a standing body
+//! finds a way through the air to it. (A ball as wide as a body finds one through slits too.) Other starts, such as the space in the rock round a
 //! hall, are told in a list of their own and not walked. A hall that is reached only by a closed
 //! lift needs help: `places` is a file with a place in it on each line, `x y z`, at the feet.
 //!
@@ -40,7 +40,7 @@
 
 use format::solid::{DOUBLE, LAND, SLOT, Solid, SolidPage, write_tables, write_triangles};
 use glam::Vec3;
-use physics::{Ask, Body, EYES, Near, Touch, Walker, Wish};
+use physics::{Ask, Body, EYES, Near, TALL, Touch, Walker, Wish};
 use std::collections::{BinaryHeap, HashMap, HashSet};
 
 #[allow(dead_code)]
@@ -269,8 +269,9 @@ fn beside(s: Spot) -> impl Iterator<Item = Spot> {
     })
 }
 fn clear(touch: &Touch, near: &[Near], from: Vec3, to: Vec3) -> bool {
-    let ball = Body::ball(0.3);
-    touch.sweep(near, &ball, from, to - from).is_none()
+    // (a little slimmer and shorter, so that whoever stands on the ground doesn't rub on it)
+    let body = Body::capsule(0.28, TALL - 0.08);
+    touch.sweep(near, &body, from, to - from).is_none()
 }
 
 impl Air {
