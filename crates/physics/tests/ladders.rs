@@ -675,6 +675,10 @@ fn with_a_sideways_key_held_nobody_hangs_under_a_rim() {
             ] {
                 for z in [-0.4, 0.0, 0.4] {
                     let mut w = on(Vec3::new(2.2, 0.0, z));
+                    // (put down with a key pressed already, their feet are in the floor itself)
+                    for _ in 0..30 {
+                        go(&mut w, &t, Vec3::ZERO, false);
+                    }
                     for _ in 0..90 {
                         go(&mut w, &t, Vec3::X, false);
                     }
