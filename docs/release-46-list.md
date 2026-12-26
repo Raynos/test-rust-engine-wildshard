@@ -68,6 +68,30 @@
   out by running and jumping, in 44's file as in 45's; only the F key frees them. Close it or give it a step at the
   zone's next cook.
 
+## Sea
+
+- [ ] **Everybody sees the same wave at the same moment.** In 45 every tab has waves of its own, which begin when its page
+  loads. The sea gets a time of its own: the server's, with the computer's clock until the server answers.
+  - Driftwood's wave speeds are rounded so that all of them fit into 20 minutes a whole number of times, so the sea can
+    begin again without a jump. That needs Driftwood cooked anew, together with the zone's other wishes.
+  - When the server's time differs from the computer's, the sea slides over within a few seconds. It never jumps, and it
+    never visibly runs backwards.
+  - Done when two tabs have the same height at the same place and moment, also at 10 days on the server's clock and after
+    a lost connection. The box "Others look right" waits for this.
+- [ ] **Boats and swimmers ride the waves further out.** In 45 the card says only for the three nearest how high their water
+  is: up to about 29 m for boats and 15 m for swimmers.
+  - Done when every boat and swimmer up to 60 m away goes up and down with the water under it, with nobody jumping when they
+    come nearer, and at a price of at most 0.05 ms a picture.
+- [ ] **Boats and swimmers sit closer on a fast wave.** In 45 they are up to 12 cm (boat) and 15 cm (swimmer) off the water for
+  a moment: the card's word comes some pictures late, and the body follows within 0.1 s. Before 45 they didn't follow at all.
+  - Done when nobody is more than 5 cm off the drawn water in their own tab, and nobody trembles.
+- [ ] **Driftwood's sea has no straight seams.** Seen from the water, light and dark patches break off along straight and slanted
+  lines, some of them dotted, and a pale upright strip stands in the water off the camp. 44.1 has all three too.
+  - The lines: probably because `surface_sea` takes the water's lean from each flat triangle of 2 m, so the tone jumps at its
+    edges. The lean of the waves themselves would have no edges. That goes into the zone's next cook.
+  - The strip: cause not found yet. It isn't a reflection, for this sea mirrors only the sky's colour.
+  - Done when ten pictures from the water at fixed sea times show none of the three, on middle and on large pools.
+
 ## Walking
 
 - [ ] **Ducking.** Whoever comes to something low bends down and goes on, such as under Driftwood's red awning. It was meant for

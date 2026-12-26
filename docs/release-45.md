@@ -60,5 +60,9 @@
 
 - Those of [release 44](release-44.md) [? which of them are cured]
 - In Driftwood's camp, whoever walks out from under the red awning towards the fire still stops dead. Walking west leads out
+- In Driftwood, boats and swimmers go up and down with the waves only near by: other people's boats up to about 29 m
+  away, other swimmers up to about 15 m, and of all of them the three nearest. Further out they stay at the height of the
+  still sea, as in 44. Every tab has its own waves: each shows everybody on the waves that it draws, so two people don't
+  see the same wave at the same moment
 - In the desert there's a hollow at the foot of a rock where you may need F to get out
 - Firefox gets no graphics card in our tests, so nobody has seen the page there

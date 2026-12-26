@@ -18,7 +18,7 @@ use format::{
     MAX_CLUSTER_TRIANGLES, Mover, NONE, PAGE_SIZE, PageEntry, PageHeader, PageLimits, Point, Shard,
     Space, Tables, U64, cluster_flags, material_flags, page_kind, tag,
 };
-use gpu::rows::{LampRow, MaterialRow, ModelRow, PageUse, PartShape, PlacedRow, SKIP};
+use gpu::rows::{LampRow, MaterialRow, ModelRow, PageUse, PartShape, PlacedRow, SKIP, ZoneRow};
 use gpu::wgsl::{self, GROUP_SIZE, Variant, ZoneShader};
 use stream::meta::{MAX_PAGES, MAX_PARENTS, MAX_TEX};
 use stream::nearest::Stands;
@@ -122,6 +122,20 @@ pub struct Look {
     pub variant: u32,
     /// `PlacedRow::bits` without the draw list.
     pub bits: u32,
+}
+
+/// `bounds` is the box round the whole zone.
+pub fn space_row(s: &format::Space, bounds: &[f32; 6]) -> ZoneRow {
+    const FIXED: usize = std::mem::offset_of!(ZoneRow, box_min);
+    let [a, b, c, d, e, f] = *bounds;
+    let mut row = ZoneRow {
+        box_min: [a, b, c, 0.0],
+        box_max: [d, e, f, 0.0],
+        sun_fog: s.sun_fog,
+        ..Default::default()
+    };
+    bytemuck::bytes_of_mut(&mut row)[..FIXED].copy_from_slice(&bytemuck::bytes_of(s)[..FIXED]);
+    row
 }
 
 /// The small facts about a zone that stay loaded while it is near.
@@ -1144,6 +1158,9 @@ fn far_page(
 #[path = "zone_cut_test.rs"]
 mod cut_test;
 #[cfg(test)]
+#[path = "zone_sea_test.rs"]
+mod sea_test;
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::front::{cut, front_len, mended, way};
@@ -1345,7 +1362,12 @@ mod tests {
         let text = codes.iter().zip(&facts.jobs).filter(|(_, j)| j.kind == SKY);
         let text = text.map(|(c, _)| c.len()).sum::<usize>();
         println!("{} blocks of coarse sky, {text} bytes of shader", clouds.len());
-        for (code, job) in codes.iter().zip(&facts.jobs) {
+        // Water of any of them can be asked how high it is drawn.
+        let land = codes.iter().zip(&facts.jobs).filter(|(_, j)| j.kind != SKY);
+        let heaves = land.map(|(c, j)| (gpu::hero::heave_code(c), j));
+        let both = codes.iter().cloned().zip(&facts.jobs).chain(heaves);
+        for (code, job) in both {
+            let code = &code;
             let module = naga::front::wgsl::parse_str(code)
                 .unwrap_or_else(|e| panic!("{}", e.emit_to_string(code)));
             naga::valid::Validator::new(Default::default(), naga::valid::Capabilities::all())
@@ -1355,6 +1377,16 @@ mod tests {
         let bench = &mut Bench::default();
         let groups = zone.shard.tables.groups.len() as u32;
         let coarser_of = coarser_groups(&file, zone.today().is_some());
+        // Every tile and every solid page is where its number says.
+        if let Some(today) = zone.today() {
+            use format::zone::today::Of;
+            let is = |p: Option<u32>| today.pieces()[p.unwrap() as usize].of;
+            let (solid, tiles) = (pages_of_solid(&zone), zone.shard.root.header.tile_count);
+            assert!((0..tiles).all(|t| is(today.tile_piece(t)) == Of::Tile(t)));
+            assert!((0..solid).all(|p| is(today.solid_piece(p)) == Of::Solid(p)));
+            assert!((0..solid).all(|p| zone.solid(p + 1).is_ok()));
+            println!("{tiles} tiles and {solid} solid pages, each in its place");
+        }
         // What it doesn't have is refused, and ends nothing.
         let tiles = zone.shard.root.header.tile_count;
         for g in [groups, groups + 137, NONE] {
@@ -1400,6 +1432,14 @@ mod tests {
             codes.len(),
             facts.fields.len()
         );
+    }
+
+    fn pages_of_solid(zone: &Zone) -> u32 {
+        let tables = zone.solid(0).unwrap();
+        match tables.len() {
+            0 => 0,
+            _ => Solid::trusted(&tables).unwrap().pages.len() as u32,
+        }
     }
 
     /// The coarser groups of each group as somebody else reads them out of the file, their numbers in order. A shard
