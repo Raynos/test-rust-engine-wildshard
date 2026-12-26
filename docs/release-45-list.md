@@ -41,7 +41,7 @@ or on 27 December. No check is dropped to hold the hour.
 | The wood's cuts that are measured by then | page | 11:00 |
 | The cure for walkers left hanging: not needed, see the ladders | page | out |
 | A page that loads slowly doesn't load itself again | page | on main |
-| Maybe: finer land in Sky Reach on phones, models with a floor | page | 10:00 |
+| Finer land in Sky Reach on phones, models with a floor | page | on main |
 | Maybe: light and shadows for Brasscap, Driftwood and Nalati | page | 10:30 |
 | Maybe: the Village's tall meadow without its edge at 35 m | page | 10:30 |
 
