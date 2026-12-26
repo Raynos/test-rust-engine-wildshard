@@ -346,14 +346,30 @@ have release 42's files, byte for byte. A number from an older release says so.
       by 11:00 and ride in release 45; if not, with release 46. Needs: a boat
       that follows the waves, seen from two tabs.\
       Proof: pictures from two tabs.
+      On release 44's page (`8880352b`), 25 December, with three tabs on this
+      Mac, in 3 of 10 zones, Village, Cratefall and Nalati, pictures looked at.
+      Riders lean: one bend in each zone, seen from the other tab. Nobody is
+      pale: somebody who comes later sees the two others fade in with their own
+      look after 0.75 to 1.25 s, and the pale spirit in none of 13 pictures
+      over 3 s. Broken on purpose in Cratefall, both checks turned red: the
+      rider rides straight on, and the others begin as the spirit.
+      Missing: the boat on the waves.
 - [ ] **Names over heads.**\
       Who: People. When: 25 December, 21:00, if the card is free for it by
       20:30; not at 17:30, because the first try ran on the wrong files. Needs:
-      the Village, and the cost of 200 names.\
+      the cost of 200 names.\
       Proof: two tabs, readable at 40 m, hidden behind a wall, and still at
       most 1.0 ms for 200 players.
       Over the inhabitants since release 38.
-      Missing: two tabs, 40 m, a wall, and the cost of 200.
+      On release 44's page (`8880352b`), 25 December, with two tabs on this
+      Mac, in 2 of 10 zones, pictures looked at. In the Village the name can be
+      read at 5 m and, in both tabs, at 40 m; it is gone at 46 m and behind a
+      house at 12.7 m, and back after one step out. The same in Cratefall, but
+      for the 46 m: there the other one stayed at 40 m on purpose, and that
+      check turned red. With everybody called the same, all three checks for a
+      name turned red. The check behind the wall was broken on purpose on
+      release 42 only.
+      Missing: the cost of 200.
 - [x] **Waving.** Proof: two tabs, on foot and from a mount, on a computer and
       with the button at phone size. `b6ac299b`, on release 40's page and files:
       11 of 11 waves seen in the other tab, the arm up in the picture, in 4 of
@@ -418,20 +434,23 @@ people to have it, it still needs the signing key.
       Needs: a way to play the page's film path in the app.\
       Proof: the page's own film, taken in the app, next to the page's.
       Missing: the film.
-- [ ] **Other people, names and waving.**\
-      Who: Mac app. When: 25 December, 23:45; not 21:20, because one check of
-      the waving is worth nothing yet. Needs: a check that sees by itself
-      whether the tab waves, then the good run and both breaks again.\
-      Proof: the app and a tab meet.
-      On `870889d0`, with a tab of release 44 (`8880352b`) and its people's
-      server on this Mac: one place in 1 of 10 zones, Cratefall, once. App and
-      tab see each other, the tab sees the app wave, the names can be read both
-      ways at 40 m, there is none at 46 m and none behind a wall. The server
-      refused nothing. Broken on purpose, with nobody waving: the tab's look at
-      the app's wave turned red, as it should. The app's look at the tab's wave
-      stayed right, so its result doesn't count, in the good run either; there
-      the wave is only seen in a picture.
-      Missing: that check, cured; the good run once more; and the breaks.
+- [x] **Other people, names and waving.** Proof: the app and a tab meet.
+      `870889d0`, 25 December, with a tab of release 44's page (`8880352b`) and
+      a people's server on this Mac: one place in 1 of 10 zones, Cratefall,
+      once; 12 of 12 checks right, pictures looked at. Each sees the other
+      where the other says it stands. The tab sees the app wave, and the app
+      sees the tab wave: 992 to 1,336 pixels change where the raised hand is, 7
+      at rest. The name can be read close by and at 40 m, is gone at 46 m and
+      behind a wall, and comes back when one steps out from behind it. The
+      server refused nothing.
+      Broken on purpose: with nobody waving both checks of the waving turn red
+      and the other four of that run stay right; with everybody called the
+      same, all four checks that look for a name turn red.
+      Limits: not over the internet and not at the live server. In the app the
+      name was only looked at from 40 m; close by, 46 m and the wall were
+      looked at from the tab. App, page and server have to be built from the
+      same `crates/net` and `crates/physics`, or the app sees nobody. So this
+      has to run again with release 45's three before its app goes to anybody.
 - [x] **Menu, map with travel, settings, hints, hero sheet, "Fly by itself" and
       credits.** Proof: one picture of each, and each does what it says.
       `870889d0`, 25 December, without a window and without sound: 17 of 17
@@ -447,6 +466,8 @@ people to have it, it still needs the signing key.
       m in 7 s, and nothing to take over), and nothing kept between two starts
       (all settings forgotten). Not tried: the full-screen switch, because it
       needs a window, and with it Jake's yes to windows.
+      All 17 checks right again on the newer build `2d6d8789`, with release
+      44.1's world, 18 pictures looked at. The breaks weren't repeated there.
 - [x] **Music.** Proof: every zone's piece plays, checked without sound.
       `870889d0`, 25 December, without a window and without sound: the app
       wrote its music into memory, 10 s in each place, and 5 s of that were
@@ -457,17 +478,28 @@ people to have it, it still needs the signing key.
       `3867e1f2`, with the Village's and Mossgate's files swapped, both turned
       red, and Nalati, unchanged, stayed right. Not tested: the way to the
       loudspeaker, and whether a visit was a first one.
-- [ ] **It says what went wrong** and starts again after the graphics card is
-      lost.\
-      Who: Mac app. When: 25 December, 23:45, on a new build that is being made
-      now. Needs: a message when a zone's file is missing.\
-      Proof: both faults made on purpose.
-      On `870889d0`, without a window: the check with a lost card is right. Of
-      five faults in the world's files two are wrong: when a zone's file or its
-      tables are missing altogether, the app doesn't name them, neither in the
-      menu nor in flight. Half a file, a damaged one and a missing hero are
-      right.
-      Missing: those two messages, and then the whole run again.
+      Right again on the newer build `2d6d8789`, with release 44.1's world, in
+      3 of the 11 places: the Village, Nalati and a road. The break wasn't
+      repeated there.
+- [x] **It says what went wrong** and starts again after the graphics card is
+      lost. Proof: both faults made on purpose.
+      `7b5eca5d` on main; the build that was looked at is `2d6d8789`, with the
+      same three files. 25 December, with release 44.1's world and without a
+      window: 16 runs, all right, in 4 of 10 zones, and the pictures looked at.
+      With nothing damaged the app says nothing.
+      Files: the Village's file missing, cut in half or damaged, its tables
+      missing, the spirit's file missing, and Glowfen's file or tables missing:
+      one line names the part, in the menu and in flight, and one can fly on in
+      Nalati. The world's own file missing, cut in half or damaged: a panel
+      says so, with a report to copy.
+      Card: lost once, and once for want of memory: it goes on by itself at the
+      same spot. Lost nine times in a row: a panel says so, and "Start again"
+      brings the world back at the same spot, with a coarser picture on
+      purpose.
+      The same check on the old app, `870889d0`, turned red four times: file
+      and tables missing, for the Village and for Glowfen. The losses were made
+      up by a switch for tests; no real card was lost. "Get it anew" names no
+      address, because there is no download yet.
 - [ ] **Smooth:** 120 pictures a second without a late one for 10 minutes over
       all ten zones.\
       Who: Mac app, then Jake. When: waits for Jake: the yes to a window on
@@ -532,12 +564,9 @@ few places were looked at.
       north gate. Proof: a flight over all ten zones without a hole, and
       land, trees and props at full detail in each.
       Missing: that flight on release 44.
-- [ ] **Gliding, climbing, map, music, the spirit and eight heroes.**\
-      Who: Films. When: 25 December, 19:00; not at 17:00, because release 44
-      and 44.1 had the card. Needs: two films, 10 minutes at the card.\
-      Only the music was counted: 11 pieces, tested on a stand-in page. Proof:
-      glides and climbs in all ten zones, the map and the music in each on the
-      real page, and every hero walking, jumping, climbing and gliding.
+- [x] **Gliding, climbing, map, music, the spirit and eight heroes.**
+      Proof: glides and climbs in all ten zones, the map and the music in each
+      on the real page, and every hero walking, jumping, climbing and gliding.
       Without a page, on release 42's files (`eb985ad1`), in ten of ten zones,
       the Village still in its old shape:
       4,000 glides, 400 in each, and none ends stuck. 230 in Sky Reach and 4 in
@@ -547,16 +576,25 @@ few places were looked at.
       missed in Signal Dunes, 2 in Pine Hollow).
       The Village again in its new shape, on release 44's file with its walker
       (`8880352b`): 400 of 400 glides land, and 12 of 12 climbs get there.
-      Missing: two films from the page on release 44: the map and the music in
-      each zone, and every hero walking, jumping and gliding.
-- [ ] **Swimming, diving, ferries, horse, camel, boar and sailboat.**\
-      Who: Films. When: 25 December, 19:00; not at 17:00, because release 44
-      and 44.1 had the card. Needs: the film of nine divers, 5 minutes at the
-      card.\
-      Each was filmed in one zone, one ferry was ridden for 79 m, and only the
-      spirit was filmed diving. Proof: swims in every zone with deep water,
-      rides on each animal and the boat from many places, every ferry for a
-      whole round, and every hero diving.
+      Map and music, on release 44.1's page and files as they are online
+      (`8880352b`), at one place in each of ten zones: by the map, "Go here"
+      leads to the middle of the clicked zone, 0 m off, and there the zone's
+      own piece plays and no other, measured without sound. From there a glide
+      in each: 6.0 to 6.3 m/s ahead, 1.8 to 1.9 m/s down. Broken on purpose,
+      both noticed: a click one zone too far east ends 562 m off, and without
+      the music's file nothing plays.
+      Every hero, on release 44's page (`8880352b`), at two places in Driftwood
+      and one in Brasscap: the spirit and all eight heroes walk (about 3 m in
+      1.6 s), jump (1.27 m), glide (8.2 m/s ahead, 2.0 m/s down), and go up and
+      down the 5.5 m ladder of Brasscap's tower (2 s each way). With the keys
+      not pressed, walking, jumping and gliding turned red for the hunter; the
+      ladder film had no such run today. All pictures looked at.
+      Not part of this proof, but seen: after a change of hero it sometimes
+      took more than 20 s until they were there, on a busy Mac (load 37 to 54).
+- [x] **Swimming, diving, ferries, horse, camel, boar and sailboat.**
+      Proof: swims in every zone with deep water, rides on each animal and the
+      boat from many places, every ferry for a whole round, and every hero
+      diving.
       Without a page, on release 42's files (`eb985ad1`), which 43 keeps for
       all but the Village:
       Swims of 60 s, 400 in each of the 3 zones with water to swim in,
@@ -571,7 +609,13 @@ few places were looked at.
       (-229, -207) and 1 at (-67, 238). These places are on release 45's list.
       The Village again on release 44's file (`8880352b`): 292 rides on the
       horse, none passes a wall and none gets caught.
-      Missing: the film of every hero diving, on release 44.
+      Every hero diving, filmed on release 44's page and files (`8880352b`) at
+      one place in 1 of 10 zones, Driftwood: the spirit and all eight heroes
+      swim 4.3 to 4.5 m, dive 2.5 m and come up again to within 1 cm. All
+      pictures looked at. With the keys not pressed, the hunter's swim and dive
+      turned red. The film itself ends with one fault, which isn't about water:
+      after the change to the hunter it took more than 20 s until they were
+      there, on a busy Mac (load 37 to 46).
 - [x] **Two tabs in one world on one computer.** Proof: two tabs see each
       other in all ten zones, on foot, on a mount, in the water and on a lift.
       `586262cd`, on release 40's page and files, each tab against the other's

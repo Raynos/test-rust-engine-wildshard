@@ -10,10 +10,18 @@ isn't there at its hour rides in 46, and nobody waits for anybody. Names as in [
 
 | Step | Hour |
 | --- | --- |
+| Every branch for main is with the release's helper | 10:30 |
+| Pine Hollow: yes or no, file and code together | 10:30 |
 | Engine and page: last change on main | 11:00 |
 | Zones: last cooked file ready | 11:30 |
 | All checks on the final files | 11:30 to 16:30 |
+| The card is for 45 alone | 11:40 to 16:15 |
+| Yes to the pairs and prices, and the notes closed | 14:45 |
+| Rehearsal of the upload, then somebody plays | 15:15, 15:45 |
 | Online | about 17:00 |
+
+**After 14:00** nothing new comes in; things are only taken out. If the code itself is at fault by then, 45 goes online later
+or on 27 December. No check is dropped to hold the hour.
 
 **In.** An hour says when it is on main with its proof, or when the cooked file is ready.
 
@@ -25,10 +33,12 @@ isn't there at its hour rides in 46, and nobody waits for anybody. Names as in [
 | Signal Dunes: the far cliffs | cook | 11:30 |
 | Glowfen: black water and the wide glow | page, cook | 11:00, 11:30 |
 | Climbing walls | page | on main |
-| Ducking, if green | page | 11:00 |
+| Rook's scarf, which stood straight up in every jump | page, his file | on main |
 | The phone that never stops loading | page | on main |
 | Shaders that only some browsers take | page | on main |
 | The wood's cuts that are measured by then | page | 11:00 |
+| Maybe: the cure for walkers left hanging, alone | page | 11:00 |
+| Maybe: the hero loads before far land | page | 09:30 |
 
 **When a zone rides:** its pair beside the original is a yes, and its price is at most 0.3 M of the card's clocks over 44's.
 Both, or it waits for 46.
@@ -36,13 +46,23 @@ Both, or it waits for 46.
 **In 46, unless finished on their own by the hours above:** Cratefall, Nalati, Mossgate, Pine Hollow's cook, boats that
 follow the waves, the sea, Brasscap and Driftwood.
 
+**Ducking is out, and waits for 46.** With it, walkers went through a rock in Cratefall 36 times in 2,880 walks; without it,
+never. The places are (-218.6, 24.8, 237.7) and (-229.5, 32.2, 246.2). So the red awning in Driftwood goes on holding
+people back, and the release notes say so.
+
+**Pine Hollow without a new cook,** if it is ready by then: the finished file with one byte changed in 69 packs of
+placements (sum 595f7716), and the page's part for it (`038a931b`). A tree then doesn't draw its coarser crown where its own
+shader hides it anyway. The new file keeps 44's tables, needs new ways, and passes every check below like a cooked one. File and code
+come together or not at all: with the code, the program that lays out a world refuses 44's Pine Hollow (`9b42531d`).
+
 **What the final files have to pass,** between 11:30 and 16:30. No turn at the graphics card lasts longer than 5 minutes.
 
 | Check | Which zones | Card |
 | --- | --- | --- |
 | 600 walks with each of three dice, old and new in pairs | changed | no |
 | Climbs, rides and water, if a solid is another one | changed | no |
-| Every shader through both versions of naga, for Firefox | all | no |
+| Every test of the final commit, in Rust and in TypeScript | all | a minute |
+| Every shader through both versions of naga and Chrome's reader | all | no |
 | Pictures beside the original and beside 44's | changed | yes |
 | Price, in clean pairs against 44 | changed | yes |
 | From 44.1 to 45, three ways, Chrome and Safari's engine | all | yes |
@@ -55,7 +75,7 @@ follow the waves, the sea, Brasscap and Driftwood.
 `crates/net` and `crates/physics`, and a server lets in only programs with its own mark. One changed line there, and the
 app and a tab no longer see each other. So before 45's app goes to anybody, all three are built from the page's commit.
 If a cure in one of the two crates comes in after that, all three are built again. Yes when app and tab have met with
-those three.
+those three: they see each other, see each other wave and read the names.
 
 ## 120 pictures a second in the two heaviest places
 

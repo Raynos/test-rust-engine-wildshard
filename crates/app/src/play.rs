@@ -112,15 +112,36 @@ fn step(s: &str) -> Option<Step> {
 
 /// For so long at most a step may wait for the engine.
 const PATIENCE: Duration = Duration::from_secs(120);
+/// So often it says what a place still waits for.
+const TELLS: Duration = Duration::from_secs(10);
 
 /// If no picture comes for so long after the engine has stopped, none will.
 const NO_PICTURE: Duration = Duration::from_secs(3);
+
+/// Why the picture at a place isn't as good as it gets yet.
+fn waits_for(e: &Engine, since: Duration) -> String {
+    let n = |n| e.now(n);
+    format!(
+        "not there after {:.0} s: state {}, {} frames, {} groups on their way, {} pages wait \
+         for the card, shaders: {} queued, {} being made, {} drawn once",
+        since.as_secs_f64(),
+        n(Now::State),
+        n(Now::Frames),
+        n(Now::InFlight),
+        n(Now::PagesWaiting),
+        n(Now::Queued),
+        n(Now::Compiling),
+        n(Now::Warming),
+    )
+}
 
 /// Does one step after another, a little in each round, so that a window's loop can drive it too.
 pub struct Player {
     steps: VecDeque<Step>,
     waits: Waits,
     since: Instant,
+    /// When it last said what it waits for.
+    told: Instant,
     began: Instant,
     asked: u32,
     is_still: bool,
@@ -192,10 +213,11 @@ impl Heard {
             }
         }
     }
-    /// What the engine only wrote into the console: a player of the app has none.
+    /// What the engine only wrote into the console: a player of the app has none. A file that is missing altogether
+    /// is only a warning there, as a page would tell its player in another way.
     pub fn listen(&mut self) {
-        for e in stand::console::take_errors() {
-            self.lack(&e);
+        for said in stand::console::take_said() {
+            self.lack(&said);
         }
     }
     fn lack(&mut self, said: &str) {
@@ -218,6 +240,7 @@ impl Player {
             steps: steps.iter().cloned().collect(),
             waits: Waits::Nothing,
             since: now,
+            told: now,
             began: now,
             asked: 0,
             is_still: false,
@@ -262,6 +285,11 @@ impl Player {
                     let s = PATIENCE.as_secs();
                     self.say(engine);
                     return Err(format!("the engine didn't get there in {s} s"));
+                }
+                Waits::Request if self.told.elapsed() > TELLS => {
+                    self.told = Instant::now();
+                    println!("{}", waits_for(engine, self.since.elapsed()));
+                    return Ok(false);
                 }
                 _ => return Ok(false),
             }
@@ -327,8 +355,9 @@ impl Player {
                 Step::Look(x, y) => engine.look(x, y),
                 Step::Go(pose) => {
                     self.asked += 1;
+                    println!("goes to cell {:.0} {:.0}", pose[1], pose[2]);
                     engine.go(self.asked, &pose);
-                    self.waits = Waits::Request;
+                    (self.waits, self.told) = (Waits::Request, Instant::now());
                 }
                 Step::Still => {
                     self.is_still = true;
