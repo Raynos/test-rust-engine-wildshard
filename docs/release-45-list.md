@@ -30,7 +30,7 @@ or on 27 December. No check is dropped to hold the hour.
 | Pine Hollow: hidden crowns aren't drawn | page, file changed | on main |
 | Signal Dunes: its light and its shadows, adac27dc | page, cooked | there |
 | Signal Dunes: cracks in the far cliffs, if they come back | page or cook | 09:30 |
-| Glowfen: black water and the wide glow | page, cook | 11:00, 11:30 |
+| Glowfen: black water and the wide glow, both a yes | page, cooked | 11:00, 11:30 |
 | Climbing walls | page | on main |
 | Rook's scarf, which stood straight up in every jump | page, his file | on main |
 | The phone that never stops loading | page | on main |
@@ -38,13 +38,14 @@ or on 27 December. No check is dropped to hold the hour.
 | Trunks, rocks and houses hide what stands behind them | page | on main |
 | The wood's cuts that are measured by then | page | 11:00 |
 | The cure for walkers left hanging: not needed, see the ladders | page | out |
-| Maybe: the hero loads before far land | page | 09:30 |
+| Maybe: a page that loads slowly doesn't load itself again | page | 10:00 |
+| Maybe: finer land in Sky Reach on phones | page | 10:00 |
 
 **When a zone rides:** its pair beside the original is a yes, and its price is at most 0.3 M of the card's clocks over 44's.
 Both, or it waits for 46.
 
 **In 46, unless finished on their own by the hours above:** Cratefall, Nalati, Mossgate, Pine Hollow's cook, boats that
-follow the waves, the sea, Brasscap and Driftwood.
+follow the waves, the sea, Brasscap and Driftwood, and heroes that come before far land.
 
 **Ducking is out, and waits for 46.** With it, walkers went through a rock in Cratefall 36 times in 2,880 walks; without it,
 never. The places are (-218.6, 24.8, 237.7) and (-229.5, 32.2, 246.2). So the red awning in Driftwood goes on holding
