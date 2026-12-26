@@ -142,9 +142,14 @@ have release 42's files, byte for byte. A number from an older release says so.
       window, so the page was only told that it was hidden. Broken on purpose,
       each turned the count red: a second source, a second output, a media
       element, and the page's own stop taken out.
-      Missing: memory that stops rising, Pine Hollow's new file in release 45,
-      and that count for 30 minutes in each of the ten zones, because the run
-      of 30 minutes counted no sources at all.
+      The same count for 30 minutes in each of the ten zones, 26 December,
+      02:48 to 04:57, one place each, standing still, on the same page and
+      drawn in software: from the first look to the last of 180 exactly one
+      source, begun once and never ended, one output, no media element. A
+      second source put in on purpose turned a page of two minutes red. The
+      page for release 45 plays with the same program (`music.js`).
+      Missing: memory that stops rising, and Pine Hollow's new file in release
+      45.
 
 ## Size and loading
 
