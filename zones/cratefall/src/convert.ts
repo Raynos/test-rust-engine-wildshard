@@ -4,6 +4,7 @@ import { far, kind, leaves, shareRepeats, surface, type Shader, type SurfaceMate
 import { WIDE, sift, type Goes } from './petty.ts';
 import { OPEN, travel, unmissed } from './travel.ts';
 import { SQUARES, trimmed } from './firs.ts';
+import { squeezed } from './rim.ts';
 import { cut, inWay } from './ways.ts';
 import * as W from '../shaders/world.ts';
 import * as things from '../shaders/things.ts';
@@ -112,6 +113,8 @@ export function convert(room: Room, maps: Maps, worlds: Record<Place, Object3D>)
     // What the room built again and again is stored once. A copy shows the first one's shade in its creases, and its place in the paint.
     // (A way down is seen from the air as well, straight down its open shaft: it stays in one piece at every distance, and gets coarser as the yard does.)
     if (way === '1') { const mesh = own.children[0] as Mesh; if (at !== 'arena') shadeless(mesh); worlds[at].add(mesh); tell(`${at} ${name}`, h.I.length / 3, 1); continue; }
+    // The rock at the south edge that people walked into ends before the edge, whole and at its place (rim.ts). All others there still move in.
+    if (at === 'outside' && layer === T.ROCK && s !== '1') { const n = squeezed((own.children[0] as Mesh).geometry, EDGE, TORN); if (n !== 1) throw new Error(`cratefall: ${n} rocks at the torn one's place`); }
     const found = shareRepeats(own, { ignore: layer < 64 ? ['aFoot', 'aEave', 'uv'] : ['aFoot', 'aEave'], ...(travel.on ? { shade: .16, error: .01 } : {}) });
     for (const mesh of [...own.children] as Mesh[]) {
       const many = (mesh as InstancedMesh).isInstancedMesh ? (mesh as InstancedMesh) : null, x = new Matrix4(), places = many ? Array.from({ length: many.count }, (_, i) => { many.getMatrixAt(i, x); return x.clone(); }) : [HOME];
@@ -246,6 +249,8 @@ export function convert(room: Room, maps: Maps, worlds: Record<Place, Object3D>)
   const board = (): Object3D => { const craft = new Group(), o = room.board!; o.updateMatrixWorld(true); o.traverse((c: any) => { if (!c.isMesh) return; const m = new Mesh(dyed(c.geometry, c.material), material(things.board, { base: picture(c.material.map2.value) })); c.matrixWorld.decompose(m.position, m.quaternion, m.scale); m.name = 'hoverboard'; craft.add(m); }); const turned = new Group(); craft.rotation.y = Math.PI; turned.add(craft); return turned; };
   return { report, land: lands, loose, dress, material, picture, board };
 }
+/** Where the rock stands whose sides moved in without its bottom and top. */
+const TORN = [[-239.6, 249.1, 1]] as const;
 /** Only the land ends on the line itself. All else, the paving at the gates too, stops 2 cm before it: the cook holds
  *  what is on the line in place however far away, and a thing's edge there would count as the top of the land. */
 const EDGE = 249.98, side = (v: number): number => Math.min(EDGE, Math.max(-EDGE, v));
