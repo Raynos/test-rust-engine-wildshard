@@ -261,7 +261,12 @@
     items[name] = { button: b, fact };
     return b;
   };
-  const nav = make("nav", "", play, come, soon, item("Fly by itself", null, flyByItself), item("Benchmark", null, measure), item("Controls", controlsSheet), item("Settings", settingsSheet));
+  // Real people meet on the page that the people's server hands out itself. It lets no other page in, so GitHub's leads there.
+  const withOthers = item("Play with others", null, () => location.assign("https://rust-engine-test.wildshard.io/"));
+  withOthers.classList.add("others");
+  withOthers.hidden = !location.hostname.endsWith(".github.io");
+  set(items["Play with others"].fact, "online");
+  const nav = make("nav", "", play, come, soon, withOthers, item("Fly by itself", null, flyByItself), item("Benchmark", null, measure), item("Controls", controlsSheet), item("Settings", settingsSheet));
   items["Fly by itself"].button.hidden = items.Benchmark.button.hidden = true;
   set(items.Benchmark.fact, "one minute");
   const board = make("section", "sheet");

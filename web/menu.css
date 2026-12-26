@@ -70,6 +70,7 @@
   background: var(--glass); border-left: 3px solid transparent; transition: background .15s, border-color .15s;
 }
 #menu .item b { font: 700 20px/28px var(--wide); letter-spacing: .12em; text-transform: uppercase; }
+#menu .others b { white-space: nowrap; }
 #menu .item span { color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #menu .item:hover, #menu .item:focus-visible, #menu .item[aria-expanded=true] { background: rgba(20, 44, 62, .86); border-color: var(--cyan); }
 #menu .item:hover b, #menu .item:focus-visible b, #menu .item[aria-expanded=true] b { color: var(--cyan); }
@@ -206,7 +207,7 @@
   #menu .tag { margin-top: 3px; }
   #menu .middle { padding-bottom: 10px; }
   #menu nav { display: grid; grid-template-columns: 1fr 1fr; gap: 1px; }
-  #menu .play, #menu .come, #menu .early { grid-column: 1 / -1; }
+  #menu .play, #menu .come, #menu .early, #menu .others { grid-column: 1 / -1; }
   #menu .play { height: 64px; gap: 3px; }
   #menu .play b { font-size: 28px; }
   #menu .come { height: 24px; padding: 3px 11px 0; margin-bottom: 4px; }
@@ -233,7 +234,7 @@
   #menu .shade { background: linear-gradient(90deg, rgba(3, 8, 15, .72), rgba(3, 8, 15, .3) 60%, rgba(3, 8, 15, .5)); }
   #menu .middle { padding-bottom: 12px; }
   #menu nav { width: 100%; display: grid; grid-template-columns: 1fr 1fr; gap: 1px; }
-  #menu .play, #menu .come, #menu .early { grid-column: 1 / -1; }
+  #menu .play, #menu .come, #menu .early, #menu .others { grid-column: 1 / -1; }
   #menu .play { height: 60px; padding: 0 18px; gap: 3px; }
   #menu .play b { font-size: 28px; }
   #menu .play small { font-size: 11px; }
