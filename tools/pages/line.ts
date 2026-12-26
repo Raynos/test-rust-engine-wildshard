@@ -22,7 +22,7 @@ const AS_THEY_ARE = ['.webp', '.png', '.jpg', '.m4a', '.mp3'], TICK_MS = 4, PART
 
 export interface Asked { /** Address without the first slash. */ name: string; at: number; /** First and last byte that went out. */ from: number | null; to: number | null; /** Bytes on the line, and which bytes of the plain file that is. */ sent: number; start: number; end: number; size: number; status: number; cut: boolean; /** The part that was asked for, `0-0` for the first byte. Empty: the whole file. */ range: string }
 export interface Heard { thread: string; load: number; heard: [kind: string, name: string, from: number, to: number | null, more: any][] }
-export interface Site { url: string; /** What Chrome needs to trust this certificate: with errors only ignored, it would keep nothing in its cache. */ trust: string; asked: Asked[]; heard: Heard[]; /** When this server itself stood still for more than 0.1 s, and for how many ms. */ hung: [at: number, ms: number][]; /** Bytes on the line in each 50 ms, by the time they began. */ filled: Map<number, number>; /** The same, of what the browser didn't take though the line was free. */ held: Map<number, number>; line(mbit: number | null, delay: number, /** `name`, `name:bytes` or `name@ms`: the first request for this file gets no answer, or no more than that, or gets it so late. */ hang?: string): void; /** From now on every file has another mark (ETag) and another time, and is the same as before: GitHub Pages does that whenever another of its servers answers. */ another(): void; /** From now on, whoever asks more than `most` times in `seconds` gets status 429 and nothing else, until it is less again. What is refused counts too. As GitHub Pages on 2026-12-24, for everything that came from one address. */ refuse(most: number, seconds: number): void; /** One answer in `every`, always for the same requests, begins only after `ms`: GitHub Pages has to fetch some parts of a file from further away. */ late(ms: number, every: number): void; /** The line breaks when the first one asks for one of these, and is gone for so long: what is on its way ends, and whoever asks meanwhile gets an error at once. Says when that was, or 0. */ breaks(which: (name: string) => boolean, seconds: number): () => number; /** Refuses these as well, by name. */ refuseThese(which: (name: string) => boolean): void; /** A file that is there and has status 404 in `asked` hasn't been answered yet. */ has(name: string): boolean; close(): void }
+export interface Site { url: string; /** What Chrome needs to trust this certificate: with errors only ignored, it would keep nothing in its cache. */ trust: string; asked: Asked[]; heard: Heard[]; /** When this server itself stood still for more than 0.1 s, and for how many ms. */ hung: [at: number, ms: number][]; /** Bytes on the line in each 50 ms, by the time they began. */ filled: Map<number, number>; /** The same, of what the browser didn't take though the line was free. */ held: Map<number, number>; line(mbit: number | null, delay: number, /** `name`, `name:bytes` or `name@ms`: the first request for this file gets no answer, or no more than that, or gets it so late. */ hang?: string): void; /** From now on every file has another mark (ETag) and another time, and is the same as before: GitHub Pages does that whenever another of its servers answers. */ another(): void; /** From now on, whoever asks more than `most` times in `seconds` gets status 429 and nothing else, until it is less again. What is refused counts too. As GitHub Pages on 2026-12-24, for everything that came from one address. */ refuse(most: number, seconds: number): void; /** One answer in `every`, always for the same requests, begins only after `ms`: GitHub Pages has to fetch some parts of a file from further away. */ late(ms: number, every: number): void; /** The line breaks when the first one asks for one of these, and is gone for so long: what is on its way ends, and whoever asks meanwhile gets an error at once. Says when that was, or 0. */ breaks(which: (name: string) => boolean, seconds: number): () => number; /** From now on whoever asks for a zone or its tables is sent on to this address, which ends in a slash, and gets them over the real line. */ sendOn(to: string): void; /** Refuses these as well, by name. */ refuseThese(which: (name: string) => boolean): void; /** A file that is there and has status 404 in `asked` hasn't been answered yet. */ has(name: string): boolean; close(): void }
 export const BIN = 50;
 
 interface File { path?: string; text?: Buffer; packed?: string; size: number; packedSize: number; tag: string; changed: string }
@@ -71,7 +71,7 @@ export async function serve(dist: string, data: string, work: string, card = tru
 
   files.set('', files.get('index.html')!);
 
-  let bytesPerMs: number | null = null, delay = 0, late = [0, 0], lost = '', most = Infinity, within = 0, refuses: (name: string) => boolean = () => false;
+  let bytesPerMs: number | null = null, delay = 0, late = [0, 0], lost = '', most = Infinity, within = 0, refuses: (name: string) => boolean = () => false, elsewhere = '';
   const asked: Asked[] = [], heard: Heard[] = [], sending = new Set<Sending>(), filled = new Map<number, number>(), held = new Map<number, number>();
   const count = (map: Map<number, number>, at: number, bytes: number) => { const bin = Math.floor(at / BIN) * BIN; map.set(bin, (map.get(bin) ?? 0) + bytes); };
   let breaking: { which: (name: string) => boolean; seconds: number; from: number } | null = null;
@@ -135,6 +135,10 @@ export async function serve(dist: string, data: string, work: string, card = tru
       setTimeout(() => { if (!answer.stream.destroyed) answer.writeHead(429, { 'content-type': 'text/html', 'retry-after': '0' }).end('Rate limit exceeded'); }, wait);
       return;
     }
+    if (elsewhere && /^data\/[\w-]+\.(wshard|tables)$/.test(row.name)) {
+      row.status = 302;
+      return void answer.writeHead(302, { location: elsewhere + row.name.slice(5), 'access-control-allow-origin': '*', 'cache-control': 'no-store' }).end();
+    }
     const [, whose, how, much] = /^(.*?)(?:([:@])(\d+))?$/.exec(lost)!, hangs = whose === row.name && !!lost && ask.method === 'GET', stops = hangs && how !== '@' ? Number(much ?? 0) : Infinity;
     if (hangs) lost = '';
     if (!stops) return;
@@ -174,6 +178,7 @@ export async function serve(dist: string, data: string, work: string, card = tru
     late(ms, every) { late = [ms, every]; },
     refuse(n, seconds) { [most, within] = [n, seconds * 1000]; },
     refuseThese(which) { refuses = which; },
+    sendOn(to) { elsewhere = to; },
     breaks(which, seconds) { const b = breaking = { which, seconds, from: 0 }; return () => b.from; },
     line(mbit, ms, hang = '') { bytesPerMs = mbit === null ? null : mbit * 125; delay = ms; lost = hang; },
     close() { clearInterval(pulse); server.close(); if (timer) clearTimeout(timer); for (const s of sessions) s.destroy(); },

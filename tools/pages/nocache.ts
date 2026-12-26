@@ -9,6 +9,8 @@
 //   --times 3        so many visits of each page
 //   --mbit 50        the line of the served pages, for everything together; 0: as fast as this Mac
 //   --delay 100      milliseconds until an answer begins, and so much more on a new connection
+//   --from <address> a served page gets the zones and their tables from there, over the real line, such as
+//                    https://example.org/data/ : so a page that isn't online yet is measured against the real host
 //   --flight 30      as soon as one can fly it goes straight north for so many seconds, 100 m/s and 60 m up, and the
 //                    page says ten times a second how many pixels off the worst missing thing is, near by and in view
 //   --until fly      ends each visit as soon as one can fly
@@ -31,7 +33,7 @@ import { serve, type Site } from './line.ts';
 
 const { values: o, positionals } = parseArgs({ allowPositionals: true, options: {
   times: { type: 'string', default: '3' }, mbit: { type: 'string', default: '50' }, delay: { type: 'string', default: '100' }, limit: { type: 'string', default: '900' }, until: { type: 'string', default: 'all' }, flight: { type: 'string', default: '0' },
-  json: { type: 'string' }, root: { type: 'string', default: join(import.meta.dirname, '../..') },
+  json: { type: 'string' }, from: { type: 'string' }, root: { type: 'string', default: join(import.meta.dirname, '../..') },
 } });
 if (!positionals.length) throw new Error('Usage: nocache.ts <address, or built page,shard files> ... [options], see the top of the file');
 
@@ -128,6 +130,11 @@ function covered(spans: [number, number][]): number {
   for (const [a, b] of [...spans].sort((x, y) => x[0] - y[0])) if (b > end) { sum += b - Math.max(a, end); end = b; }
   return sum;
 }
+/** Requests for parts of zones that had been made when one could fly, and the MB of them that had come. */
+function untilFly(v: Visit): [requests: number, mb: number] {
+  const fly = v.fly ?? Infinity, own = v.asks.filter((a) => ZONE.test(a.url) && a.bytes > 1 && a.from <= fly);
+  return [own.length, own.reduce((n, a) => n + a.came * (a.to <= fly ? 1 : a.first && a.first < fly ? (fly - a.first) / (a.to - a.first) : 0), 0) / 1e6];
+}
 function tell(v: Visit): string {
   const parts = v.asks.filter((a) => ZONE.test(a.url) && a.bytes > 1), span = [Math.min(...parts.map((a) => a.from)), Math.max(...parts.map((a) => a.to))] as const, lasts = span[1] - span[0];
   const over = parts.filter((a) => a.to > a.from), under = covered(over.map((a) => [a.from, a.to])), coming = covered(over.filter((a) => a.first).map((a) => [a.first, a.to])), sizes = parts.map((a) => a.bytes / 1024);
@@ -135,10 +142,11 @@ function tell(v: Visit): string {
   for (const a of parts) hosts.set(a.host, (hosts.get(a.host) ?? 0) + a.came);
   const n = (x: number | null, d = 1) => (x === null || Number.isNaN(x) ? '-' : x.toFixed(d)), share = (s: number) => `${(100 * s / lasts).toFixed(1)}%`;
   const off = (k: 1 | 2, from: number) => { const l = v.flown.map((f) => f[k]); return `${(l.filter((px) => px > from).length / l.length * v.flown.at(-1)![0]).toFixed(1)} s over ${from} px, at most ${Math.max(...l).toFixed(0)}`; };
+  const [asked, came] = untilFly(v);
   return [
     `${v.at} ${v.page}: fly ${n(v.fly)} s, clear ${n(v.clear)} s (lacks something for ${v.lacks.toFixed(1)} s), sharp ${n(v.sharp)} s, all ${n(v.all)} s ${v.why}, ${v.mb.toFixed(1)} MB (zones ${v.world.toFixed(1)}), ${(v.world / lasts).toFixed(2)} MB/s; this Mac ${v.whole.toFixed(2)} MB/s, load ${v.load.toFixed(0)}; memory at most ${v.most.page.toFixed(0)} MB, the card's ${v.most.card.toFixed(0)}`,
     `   ${parts.length} parts, ${conns.size} connections ${[...new Set(parts.map((a) => a.proto))].join()}; KB median ${n(median(sizes), 0)}, under 64: ${sizes.filter((s) => s < 64).length}, 64-256: ${sizes.filter((s) => s >= 64 && s < 256).length}, 256-1024: ${sizes.filter((s) => s >= 256 && s < 1024).length}, 1024 and more: ${sizes.filter((s) => s >= 1024).length}`,
-    `   at once ${(over.reduce((s, a) => s + a.to - a.from, 0) / lasts).toFixed(1)}; first byte median ${n(median(parts.map((a) => a.first - a.from)), 2)} s; nothing under way ${share(lasts - under)}, all only waiting ${share(under - coming)}; not 206: ${parts.filter((a) => a.status !== 206).length}; from ${[...hosts].map(([h, b]) => `${h} ${(b / 1e6).toFixed(0)} MB`).join(', ')}`,
+    `   at once ${(over.reduce((s, a) => s + a.to - a.from, 0) / lasts).toFixed(1)}; first byte median ${n(median(parts.map((a) => a.first - a.from)), 2)} s; nothing under way ${share(lasts - under)}, all only waiting ${share(under - coming)}; until one could fly ${asked} parts and ${came.toFixed(1)} MB; not 206: ${parts.filter((a) => a.status !== 206).length}; from ${[...hosts].map(([h, b]) => `${h} ${(b / 1e6).toFixed(0)} MB`).join(', ')}`,
     ...(v.flown.length ? [`   in flight, near by: ${off(1, 4)}, ${off(1, 16)}; in view: ${off(2, 4)}, ${off(2, 16)}`] : []),
     ...(Object.keys(v.stores).length ? [`   on disk: ${Object.entries(v.stores).map(([k, d]) => `${k} ${(d.ms / 1000).toFixed(2)} s, ${(d.bytes / 1e6).toFixed(0)} MB in ${d.calls}`).join('; ')}`] : []),
   ].join('\n');
@@ -155,6 +163,7 @@ for (const [i, p] of positionals.entries()) {
   mkdirSync(work, { recursive: true });
   const site = await serve(dist, data, work);
   site.line(Number(o.mbit) || null, Number(o.delay));
+  if (o.from) site.sendOn(o.from);
   pages.push({ name, url: site.url, trust: [site.trust], site });
 }
 const all: Visit[] = [];

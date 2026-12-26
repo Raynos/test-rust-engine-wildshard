@@ -28,7 +28,7 @@ use crate::tally::{Limit, Why};
 pub const REQUESTS: [usize; 2] = [32, 4];
 /// What is loaded ahead often lies in short runs between pieces that are here already. Then four requests are less than
 /// the line brings while the next ones wait for their answer, so up to so many go, until this many seconds are under way.
-/// While somebody waits for the picture, see `FILLS_EARLY`.
+/// While anything is wanted, see `FILLS`.
 const MORE_AHEAD: usize = 16;
 const AHEAD: f64 = 2.0;
 /// So many for what is wanted while zones open that the first picture shows. All requests share the line alike, and a
@@ -45,12 +45,14 @@ const LASTS: [f64; 2] = [0.25, 2.5];
 const ENOUGH: f64 = 0.4;
 /// But so many bytes at least, also before anybody knows the line.
 const ENOUGH_LEAST: u64 = 1 << 20;
-/// What the line brings in so many seconds is under way at any time, whatever is wanted: see `Line::fill`.
-const FILLS: f64 = 1.0;
-/// While somebody waits for the first view, and then until it is sharp, only so many times what comes until an answer
-/// begins. That is enough for a full line. More would hold up the small pieces, and each of them leads to the next
-/// ones: with `FILLS` the picture was sharp 4 to 13 s later at 50 Mbit/s and 60 ms.
-const FILLS_EARLY: [f64; 2] = [1.0, 2.0];
+/// While somebody waits for the first view, and then as long as anything is wanted, so many times what comes until an
+/// answer begins is under way: see `Line::fill`. That is enough for a full line. More would hold up the small pieces, and
+/// each of them leads to the next ones: with a second of the line, all that is near was here 4 to 13 s later at
+/// 50 Mbit/s and 60 ms.
+const FILLS: [f64; 2] = [1.0, 2.0];
+/// Nothing has been wanted for so many seconds: then nobody waits any more. Between two lots of small pieces the streamer
+/// wants nothing for a moment, and large requests that went in it held up the next lot by half a second at 200 Mbit/s.
+const QUIET: f64 = 0.5;
 /// Bytes between two pieces of a request that nobody asked for, and that come along rather than asking twice. They would
 /// come by themselves too, or are here already, and hold up what somebody waits for.
 /// First: until the picture is sharp, for what it lacks. Second: the same for what nobody sees missing, and once it is
@@ -58,11 +60,12 @@ const FILLS_EARLY: [f64; 2] = [1.0, 2.0];
 /// is sharp, for what nobody sees missing.
 const GAPS: [u64; 3] = [16 << 10, 40 << 10, 256 << 10];
 /// Once the picture is sharp, so many requests at once for what nobody sees missing. The streamer asks for a hundred
-/// pieces at a time and for the next ones as these come: with more requests each would go alone.
-const UNSEEN: usize = 8;
+/// pieces at a time and for the next ones as these come: with more requests each would go alone. With 8 beside what is
+/// loaded ahead, all that is near was here 2 to 5 s later than with 8 alone; with 16 it is here as early.
+const UNSEEN: usize = 16;
 /// Until the picture is sharp, a request is as large as what comes in so many times the wait for an answer.
 const WAITS: [f64; 2] = [4.0, 8.0];
-/// Until then, pieces ahead go into one request if they are needed within so many seconds of each other.
+/// While anything is wanted, pieces ahead go into one request if they are needed within so many seconds of each other.
 const TOGETHER: f32 = 4.0;
 /// Of the pieces that nobody sees missing yet, among so many of the most urgent the one goes first whose request brings
 /// the most of them. One that lies alone waits a little, and by then its neighbours are often wanted too. In the picture
@@ -301,6 +304,8 @@ pub struct Line {
     held_back: bool,
     /// Until then somebody waits for the first view.
     view_until: f64,
+    /// Something was wanted until a moment ago, see `QUIET`.
+    waits_until: f64,
     /// Until then zones are being opened, and nothing is loaded ahead beside that.
     open_until: f64,
     /// Zones are being opened that the first picture shows.
@@ -669,6 +674,9 @@ impl Line {
         let files = &self.files;
         self.waiting
             .retain(|&(z, i)| files[z].states[i] == State::Missing);
+        if !self.waiting.is_empty() || self.coming.iter().any(|c| c.wanted) {
+            self.waits_until = now + QUIET;
+        }
         let left = self.left.saturating_sub(self.on_way);
         let looked = Looked::default();
         let may = |w: &&(usize, usize)| may_ask_now(files, self.paused, w, now, left, &looked);
@@ -881,6 +889,8 @@ impl Line {
         let f = &self.files[zone];
         let stashed = f.stashed[piece];
         let is_urgent = self.is_urgent();
+        // Then the nearest come first, and nothing from far away goes with them.
+        let nearest = !wanted && self.somebody_waits();
         // All answers under way share the line alike, so what comes along would hold up the ground.
         let is_ground = wanted && f.wanted[piece] <= GROUND_SOON;
         let gap = match (stashed, is_urgent, wanted) {
@@ -901,7 +911,7 @@ impl Line {
             // The coarse looks go by themselves, or a finer piece would hold them up. All else comes in any case, and
             // what lies side by side comes together.
             false => {
-                let together = !is_urgent || f.ahead[i] <= f.ahead[piece] + TOGETHER;
+                let together = !nearest || f.ahead[i] <= f.ahead[piece] + TOGETHER;
                 f.fits[i] && together && f.pieces[i].first == f.pieces[piece].first
             }
         };
@@ -1022,17 +1032,17 @@ impl Line {
     }
 
     fn fills(&self) -> u64 {
-        let answer = |times: f64| ((self.rate * self.first_byte * times) as u64).max(LEAST);
-        match self.sharpens {
-            _ if self.now < self.view_until => answer(FILLS_EARLY[0]),
-            true => answer(FILLS_EARLY[1]),
-            false => ((self.rate * FILLS) as u64).max(ENOUGH_LEAST),
-        }
+        let times = FILLS[(self.now >= self.view_until) as usize];
+        ((self.rate * self.first_byte * times) as u64).max(LEAST)
     }
 
-    /// For the first view, or for it to get sharp.
+    /// For the first view, or for anything else that the streamer has asked for: near things, in view or behind one.
     fn somebody_waits(&self) -> bool {
-        self.sharpens || self.now < self.view_until
+        self.sharpens
+            || self.now < self.view_until
+            || self.now < self.waits_until
+            || !self.waiting.is_empty()
+            || self.coming.iter().any(|c| c.wanted)
     }
 
     /// So many wanted bytes under way fill the line.
@@ -1726,9 +1736,14 @@ mod tests {
         for f in under_way {
             finish(&mut l, &f);
         }
-        l.set_left(700_000 - sum);
-        assert_eq!(l.next(0.0), None);
-        assert!(l.is_full());
+        let mut all = sum;
+        l.set_left(700_000 - all);
+        while let Some(f) = l.next(0.0) {
+            all += f.bytes.end - f.bytes.start;
+            finish(&mut l, &f);
+            l.set_left(700_000 - all);
+        }
+        assert!(all > 500_000 && l.is_full(), "{all}");
         l.set_left(1 << 30);
         assert!(l.next(0.0).is_some() && !l.is_full());
     }
@@ -2169,7 +2184,7 @@ mod tests {
 
     #[test]
     fn small_wanted_pieces_never_leave_the_line_empty_and_large_ones_have_it_alone() {
-        // 6 MB/s, sharp, and a hundred small pieces that lead to more: eight at once, that is 0.4 MB.
+        // 6 MB/s, sharp, and a hundred small pieces that lead to more: sixteen at once, that is 0.8 MB.
         let mut l = alike(4_000, false);
         l.measured(6e6, 0.3);
         l.aim([0.0; 3], 100.0);
@@ -2181,12 +2196,11 @@ mod tests {
             of.map(|f| f.bytes.end - f.bytes.start).sum::<u64>()
         };
         assert!(all[..UNSEEN].iter().all(|f| f.wanted), "they go first");
-        assert!(bytes(true) < 500_000);
-        assert!(
-            bytes(true) + bytes(false) >= 6_000_000,
-            "a second of the line"
-        );
-        // On a slow line these eight are more than a second of it, and nothing goes beside them.
+        assert!(bytes(true) < 1_000_000);
+        let sum = bytes(true) + bytes(false);
+        assert!(sum >= 3_600_000, "twice what comes before an answer");
+        assert!(sum < 6_000_000, "or it would hold up the small ones");
+        // On a slow line these are more than a second of it, and nothing goes beside them.
         let mut slow = alike(4_000, false);
         slow.measured(3e5, 0.3);
         slow.aim([0.0; 3], 100.0);
@@ -2221,10 +2235,10 @@ mod tests {
         assert_eq!(kinds(&mut line(14), 1.0), (14, 0), "all of the line");
         assert_eq!(kinds(&mut line(4), 1.0), (4, 1), "they leave it empty");
         assert_eq!(kinds(&mut line(0), 1.0), (0, 2), "nobody asks");
-        let mut l = line(14);
-        assert_eq!(kinds(&mut l, 1.0).1, 0);
-        l.sharpens(false);
-        assert!(kinds(&mut l, 30.0).1 >= REQUESTS[1], "never for longer");
+        let mut l = line(4);
+        kinds(&mut l, 1.0);
+        let at_first = l.fills();
+        assert!(kinds(&mut l, 30.0).1 > 0 && l.fills() > at_first);
         // One can fly, and it isn't sharp yet: the small pieces fill the line, or large ones do where they don't.
         let early = |wanted: usize| {
             let mut l = line(wanted);
@@ -2236,11 +2250,18 @@ mod tests {
         let mut l = line(14);
         l.view_first(0.0);
         l.sharpens(false);
-        let (wanted, ahead) = kinds(&mut l, 1.0);
-        assert!(
-            wanted >= UNSEEN && ahead >= REQUESTS[1],
-            "it is sharp: {wanted}, {ahead}"
-        );
+        let all: Vec<Fetch> = std::iter::from_fn(|| l.next(1.0)).collect();
+        assert_eq!(all.iter().filter(|f| f.wanted).count(), 14);
+        // Once nobody waits for anything, large requests have the line.
+        l.waiting.clear();
+        all.iter().for_each(|f| finish(&mut l, f));
+        let mut under_way = |now: f64| {
+            while l.next(now).is_some_and(|f| !f.wanted) {}
+            (l.under_way(false), l.fills())
+        };
+        let (at_once, fills) = under_way(1.0);
+        assert!(at_once < 2 * fills, "more may be wanted in a moment");
+        assert!(under_way(1.0 + 2.0 * QUIET).0 > 4 * fills);
     }
 
     #[test]

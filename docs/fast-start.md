@@ -18,9 +18,9 @@ started 0.13 s after the second load began, measured on 2026-12-22, so it needs 
 place in the `<head>`. It alone writes the disk, with one handle, because no engine here allows a second
 one. Which zones open when is in `architecture.md` ("Which kinds open, and when"). It has up to 32 requests
 under way for what the picture lacks. What comes ahead fills the line beside those, at most 16 requests of 256 KB to
-16 MB at once: until one can fly as much as comes before an answer begins, then twice that until the picture is
-sharp, and after that a second of the line. All have `no-store`. How long a whole first visit takes, old and new in
-turns: `tools/pages/nocache.ts`.
+16 MB at once: until one can fly as much as comes before an answer begins, then twice that, the nearest first, until
+nothing near has been wanted for half a second, and after that two seconds of the line. All have `no-store`. How long a
+whole first visit takes, old and new in turns: `tools/pages/nocache.ts`.
 
 **The drawing worker** starts in the `<head>`, before its code is there. The engine is compiled while it
 comes. The worker first says that it is there, and only then gets the engine. If its script doesn't come it
