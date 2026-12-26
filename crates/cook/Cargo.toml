@@ -26,4 +26,6 @@ wgpu = { version = "31.0.1", default-features = false, features = ["metal", "wgs
 pollster = "1.0.3"
 
 [dev-dependencies]
+# Reads BC7 blocks, to hold ours against.
+texture2ddecoder = "0.1.2"
 touch.workspace = true
